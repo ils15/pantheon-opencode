@@ -654,6 +654,7 @@ export function createShellTool(fallbackDir?: string): V2ToolDef {
           maxBuffer: 10 * 1024 * 1024,
           timeout: SHELL_TIMEOUT_MS,
           shell: SHELL_BIN,
+          windowsHide: true,
         })
         const output = [stdout, stderr].filter(Boolean).join('\n')
         return { output, ok: true }

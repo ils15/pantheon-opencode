@@ -378,6 +378,7 @@ export async function queryStdioLspDiagnostics(
     const child = spawn(bin, args, {
       cwd: options.cwd,
       stdio: ['pipe', 'pipe', 'ignore'],
+      windowsHide: true,
     })
 
     const finish = (items: LspDiagnosticItem[]) => {
@@ -475,6 +476,7 @@ async function defaultRunner(
       cwd: options.cwd,
       timeout: options.timeoutMs,
       maxBuffer: 2 * 1024 * 1024,
+      windowsHide: true,
     })
     return { stdout: stdout ?? '', stderr: stderr ?? '', exitCode: 0 }
   } catch (err: unknown) {

@@ -1,9 +1,9 @@
-<!-- pantheon:cookbook-version v2.4 -->
+<!-- pantheon:cookbook-version v2.5 -->
 # Pantheon Cookbook: Everyday Practical Recipes
 
 > 🇧🇷 **Versão em Português disponível:** [Leia em Português](../pt-BR/guides/cookbook.md)
 
-This practical cookbook gathers copy-paste recipes for everyday development in **Pantheon `v2.4.0` (`OpenCode 2.x` native)** — covering zero-init setup, the **8 canonical agents** (+ `spawn_ephemeral` slice workers), **31 native in-process tools**, **9 server commands**, and **5 interactive TUI surfaces**.
+This practical cookbook gathers copy-paste recipes for everyday development in **Pantheon (`OpenCode 2.x` native)** — covering zero-init setup, the **8 canonical agents** (+ `spawn_ephemeral` slice workers), **31 native in-process tools**, **8 server commands**, **4 interactive TUI commands**, and the **OpenCode Desktop Cockpit**.
 
 ---
 
@@ -13,14 +13,14 @@ This practical cookbook gathers copy-paste recipes for everyday development in *
 
 **Command:**
 ```bash
-opencode plugin add pantheon-opencode@2.2.0
+opencode plugin add pantheon-opencode
 # or update later:
 opencode plugin update pantheon-opencode
 ```
 
 **Why this works:**
-- All **8 canonical agents**, **9 server commands**, global instructions, and **31 native TypeScript tools** load directly in memory.
-- Inside the TUI, run `/pantheon-updates` to check registry updates or clean stale npm plugin caches cleanly.
+- All **8 canonical agents**, **8 server commands**, global instructions, and **31 native TypeScript tools** load directly in memory.
+- Inside the TUI, run `/pantheon-settings` (**Updates** tab) to check registry updates or clean stale npm plugin caches cleanly.
 
 ---
 
@@ -187,13 +187,13 @@ or directly:
 
 ---
 
-## Recipe 11: Persistent Memory, Focus & Cross-Repo Federation (`/pantheon-focus`, `/pantheon-consolidate`)
+## Recipe 11: Persistent Memory, Focus & Cross-Repo Federation (`/pantheon-focus`, `/pantheon-optimize --consolidate`)
 
 **Scenario:** Keep goals sharp across compactions and search architectural decisions stored in peer repositories.
 
 **Commands & Tools:**
 - **`/pantheon-focus`** — inspect or update durable session goals (`goal_create`, `goal_get`, `goal_update`, `goal_done`).
-- **`/pantheon-consolidate`** — compact, deduplicate, and merge local `node:sqlite` FTS5 memory entries.
+- **`/pantheon-optimize --consolidate`** — delegate to `@iris` to compact, deduplicate, and merge local `node:sqlite` FTS5 memory entries.
 - **`memory_search` with federation** — set `PANTHEON_FEDERATED_REPOS` or `~/.pantheon/federation.json` so `memory_search(federated=true)` queries peer `.pantheon/memory/memory.db` stores strictly read-only.
 
 ---
@@ -205,31 +205,30 @@ or directly:
 **Commands:**
 - **`/pantheon-forge`** — runs `detect_stack` (`package.json`, `pyproject.toml`, `requirements.txt`, `Cargo.toml`, `go.mod`) and scaffolds specialized agents into `.opencode/agents/` via `pantheon_agent_forge`.
 - **`/pantheon-model`** — inspect or configure per-agent model overrides cleanly in `active-preset.json`.
-- **`/pantheon-optimize`** — analyze and prune stale Deepwork artifacts, leftover worktrees, and context overhead.
+- **`/pantheon-optimize`** — analyze and prune stale Deepwork artifacts, leftover worktrees, context overhead, and duplicate memories (`--consolidate`).
 
 ---
 
-## Recipe 13: Real-Time Terminal Mission Control (`/pantheon-cockpit`, `/pantheon-artifacts`, `/pantheon-whats-new`)
+## Recipe 13: Real-Time Terminal & Desktop Mission Control (`/pantheon-cockpit`, `/pantheon-artifacts`, `/pantheon-todo`)
 
-**Scenario:** Monitor active subagents, gates, Step-Ledger state, Mermaid plans, and release updates without leaving OpenCode.
+**Scenario:** Monitor active subagents, gates, Step-Ledger state, Mermaid plans, and Todo progress without leaving OpenCode CLI or Desktop.
 
 ![Pantheon Mission Control Cockpit Flightdeck tab](../assets/tui/cockpit-flightdeck.png)
 
-- **`/pantheon-cockpit`** (or `/cockpit`) — opens the 3-tab Mission Control dashboard:
-  - `1 Overview`: token velocity, context meter, runtime health (`Native Tools (31)`), and topology map.
-  - `2 Swarm`: subagent concurrency Gantt timeline, per-agent cost breakdown, **Goal -> Threads -> Workstreams** grouping from `pantheon_board` (`#seq` refs and ephemeral worker badges), and the ranked **Attention Queue** (`decision > failure > review > stuck > quota`).
-  - `3 Flightdeck`: `GATE` safety/guardrail matrix, `Step-Ledger` states (`spawn_ephemeral` + `pantheon_board` watchdog alerts), live cross-process event stream, and **`x` Export Replay Trace** to `.pantheon/reports/`.
-- **`/pantheon-artifacts`** (or `/artifacts`) — browse project plans/reports and inspect `flowchart`, `sequenceDiagram`, and `stateDiagram` Mermaid diagrams rendered natively as Unicode terminal boxes.
-- **`/pantheon-whats-new`** — review curated release highlights cleanly inside OpenCode.
+- **`/pantheon-cockpit`** (or `/cockpit`) — opens the 3-tab TUI Mission Control dashboard (or the 6-tab Desktop Cockpit via the `Pantheon` `TitlebarItem` / `ComposerPill`: *Team & Flow*, *Team Board*, *Runs & Subagents*, *Safety & Steps*, *Docs & Plans*, *Settings & Costs*):
+  - `1 Overview`: token velocity, context meter, runtime health (**Tools & Health**), recent **Docs & Plans** (`[done/total]`), and topology map.
+  - `2 Team`: subagent concurrency Gantt timeline, per-agent cost breakdown, **Goals & Workstreams** grouping from `Team Board` (`#seq` refs and ephemeral worker badges), and the ranked **Needs Your Attention** queue (`decision > failure > review > stuck > quota`).
+  - `3 Safety & Steps`: `Safety Checks` guardrail matrix, `Task Steps` states (`spawn_ephemeral` + `Team Board` watchdog alerts), live cross-process event stream, and **`x` Export Replay Trace** to `.pantheon/reports/`.
+- **`/pantheon-artifacts`** (or `/artifacts`) — full-screen (`ui.router` `<scrollbox>`) & modal **Docs & Plans** viewer (`Plan`, `Report`, `Decision (ADR)`) with `/` live search, `r` refresh, `[done/total]` plan progress, box-drawn tables, and Unicode Mermaid diagrams.
+- **`/pantheon-todo`** — open the interactive session **Tasks** panel (or click the sidebar **Tasks** block) with wrapped text, `f` status filter, and live `todowrite` updates.
 
 ---
 
-## Recipe 14: Configuration, Legacy Cache Cleanup & Health Checks (`/pantheon-settings`, `/pantheon-updates`, `doctor`)
+## Recipe 14: Configuration, Legacy Cache Cleanup & Health Checks (`/pantheon-settings`, `doctor`)
 
 **Scenario:** Inspect active gates/autonomy presets, purge outdated plugin caches, or diagnose host integration issues.
 
-- **`/pantheon-settings`** — opens the interactive 10-tab configuration panel (`Gates`, `Decision`, `Preset`, `TUI`, `Autonomy`, `J1 Safety`, `Updates`, `Changelog`, `Doctor`, `About`).
-- **`/pantheon-updates`** — opens directly on **Updates & Cleanup**, checking npm for newer Pantheon releases and removing stale coexisting `~/.cache/opencode/npm/pantheon-opencode*` caches.
+- **`/pantheon-settings`** — opens the interactive 10-tab configuration panel (`Gates`, `Smart Routing (Jev)`, `Models`, `Appearance (TUI)`, `Autonomy`, `Risk Filter (J1)`, `Updates`, `Changelog`, `Diagnostics`, `About`) — use **Updates** to check npm for newer Pantheon releases and remove stale `~/.cache/opencode/npm/pantheon-opencode*` caches, or **About** to review release highlights.
 - **CLI diagnostics:**
   ```bash
   npx pantheon-opencode doctor
@@ -259,5 +258,5 @@ curl -s http://127.0.0.1:4747/ | head -c 400
 
 | Surface | Commands |
 |---|---|
-| **Server Commands** | `/pantheon`, `/pantheon-deepwork`, `/pantheon-audit`, `/pantheon-consolidate`, `/pantheon-focus`, `/pantheon-forge`, `/pantheon-model`, `/pantheon-optimize`, `/pantheon-vision` |
-| **TUI Commands** | `/pantheon-cockpit`, `/pantheon-artifacts`, `/pantheon-settings`, `/pantheon-updates`, `/pantheon-whats-new` |
+| **Server Commands** | `/pantheon`, `/pantheon-deepwork`, `/pantheon-audit`, `/pantheon-focus`, `/pantheon-forge`, `/pantheon-model`, `/pantheon-optimize`, `/pantheon-vision` |
+| **TUI Commands** | `/pantheon-cockpit`, `/pantheon-artifacts`, `/pantheon-todo`, `/pantheon-settings` |

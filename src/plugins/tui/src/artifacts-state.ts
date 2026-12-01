@@ -23,6 +23,8 @@ export interface PantheonArtifactEntry {
   readonly modifiedMs: number
   readonly lineCount: number
   readonly bytes: number
+  readonly tasksDone?: number
+  readonly tasksTotal?: number
 }
 
 export const ARTIFACT_PAGE_SIZE = 16
@@ -89,6 +91,38 @@ function extractTitle(content: string, fallbackFile: string): string {
   return fallbackFile.replace(/\.md$/i, '')
 }
 
+const TASK_ITEM_RE = /^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]\s+/
+
+function countMarkdownTasks(markdown: string): { done: number; total: number } {
+  let done = 0
+  let total = 0
+  let fenceChar: '`' | '~' | null = null
+  let fenceLen = 0
+  for (const rawLine of markdown.split(/\r?\n/)) {
+    const trimmed = rawLine.trim()
+    const fenceMatch = /^(`{3,}|~{3,})/.exec(trimmed)
+    if (fenceMatch?.[1]) {
+      const ch = fenceMatch[1][0] as '`' | '~'
+      const len = fenceMatch[1].length
+      if (!fenceChar) {
+        fenceChar = ch
+        fenceLen = len
+      } else if (ch === fenceChar && len >= fenceLen) {
+        fenceChar = null
+        fenceLen = 0
+      }
+      continue
+    }
+    if (fenceChar) continue
+    const taskMatch = TASK_ITEM_RE.exec(rawLine)
+    if (taskMatch) {
+      total += 1
+      if (taskMatch[1] !== ' ') done += 1
+    }
+  }
+  return { done, total }
+}
+
 function addArtifactFile(
   out: PantheonArtifactEntry[],
   seenPaths: Set<string>,
@@ -105,6 +139,7 @@ function addArtifactFile(
     const lineCount = raw === '' ? 0 : raw.split(/\r?\n/).length
     const relPath = relative(root, real).replace(/\\/g, '/')
     const badge = kind === 'plan' ? 'PLAN' : kind === 'report' ? 'REPORT' : 'ADR'
+    const tasks = countMarkdownTasks(raw)
     seenPaths.add(real)
     out.push({
       id: real,
@@ -116,6 +151,7 @@ function addArtifactFile(
       modifiedMs: st.mtimeMs,
       lineCount,
       bytes: st.size,
+      ...(tasks.total > 0 ? { tasksDone: tasks.done, tasksTotal: tasks.total } : {}),
     })
   } catch {
     /* skip unreadable file */
@@ -197,7 +233,7 @@ function wrapLine(text: string, width: number): string[] {
 }
 
 function simplifyLinks(line: string): string {
-  return line.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label: string, target: string) => {
+  return line.replace(/(?<!!)\[([^\]]+)\]\(([^)]+)\)/g, (_m, label: string, target: string) => {
     if (target.startsWith('file://')) {
       const clean = target.replace(/^file:\/\//, '')
       const hashIdx = clean.indexOf('#')
@@ -210,23 +246,192 @@ function simplifyLinks(line: string): string {
   })
 }
 
-export function formatArtifactLines(
+/** Strip inline Markdown a terminal cannot style (code ticks, emphasis,
+ *  strikethrough, images, autolinks, HTML tags, footnote refs, backslash
+ *  escapes) while keeping the words. Applied after link simplification. */
+export function cleanInlineMarkdown(line: string): string {
+  const escaped: string[] = []
+  let out = line.replace(/\\([\\`*_{}[\]()#+\-.!~|<>])/g, (_m, ch: string) => {
+    escaped.push(ch)
+    return `\uE000${escaped.length - 1}\uE001`
+  })
+  out = out
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, (_m, alt: string) => (alt ? `[img: ${alt}]` : '[img]'))
+    .replace(/<(https?:\/\/[^>\s]+)>/g, '$1')
+    .replace(/<\/?[a-zA-Z][^>]*>/g, '')
+    .replace(/\[\^[^\]]+\]/g, '')
+    .replace(/`+([^`]+)`+/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/~~([^~]+)~~/g, '$1')
+    .replace(/(^|[^\w*])\*([^*\s][^*]*?)\*(?!\w)/g, '$1$2')
+    .replace(/(^|[^\w_])_([^_\s][^_]*?)_(?![\w_])/g, '$1$2')
+    .replace(/[ \t]{2,}(?=\S)/g, (m) => (m.length > 2 ? ' ' : m))
+  out = out.replace(/\uE000(\d+)\uE001/g, (_m, i: string) => escaped[Number(i)] ?? '')
+  return out.replace(/ +$/, '')
+}
+
+/** Reader line width for a terminal of `columns` cells (xlarge dialog). */
+export function artifactLineWidthForColumns(columns: number | undefined): number {
+  if (typeof columns !== 'number' || !Number.isFinite(columns)) return ARTIFACT_LINE_WIDTH
+  return Math.max(60, Math.min(160, Math.floor(columns) - 28))
+}
+
+/** Safe modal reader width capped <= 84 so OpenCode's xlarge dialog never clips. */
+export function artifactModalLineWidthForColumns(columns: number | undefined): number {
+  if (typeof columns !== 'number' || !Number.isFinite(columns)) return ARTIFACT_LINE_WIDTH
+  return Math.max(52, Math.min(84, Math.floor(columns) - 28))
+}
+
+/** Full-screen routed reader line width matching the terminal viewport. */
+export function artifactFullscreenLineWidthForColumns(columns: number | undefined): number {
+  if (typeof columns !== 'number' || !Number.isFinite(columns)) return ARTIFACT_LINE_WIDTH
+  return Math.max(58, Math.min(132, Math.floor(columns) - 8))
+}
+
+/** Semantic style of one rendered artifact line — the TUI/GUI map it to color. */
+export type ArtifactLineStyle =
+  | 'h1'
+  | 'h2'
+  | 'h3'
+  | 'body'
+  | 'bullet'
+  | 'task-open'
+  | 'task-done'
+  | 'quote'
+  | 'alert-info'
+  | 'alert-warn'
+  | 'code-label'
+  | 'code'
+  | 'diagram-label'
+  | 'diagram'
+  | 'table-header'
+  | 'table'
+  | 'rule'
+  | 'blank'
+
+/** One rendered line. Lines of one atomic unit (a table, a code block, a
+ *  diagram) share `block`, so pagination can keep the unit on one page. */
+export interface ArtifactStyledLine {
+  readonly text: string
+  readonly style: ArtifactLineStyle
+  readonly block: number
+}
+
+const TABLE_SEPARATOR_RE = /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$/
+
+function visualLength(text: string): number {
+  return [...text].length
+}
+
+function truncateCell(text: string, width: number): string {
+  const chars = [...text]
+  if (chars.length <= width) return text
+  if (width <= 1) return '…'
+  return `${chars.slice(0, width - 1).join('')}…`
+}
+
+function padCell(text: string, width: number, align: 'left' | 'center' | 'right'): string {
+  const gap = Math.max(0, width - visualLength(text))
+  if (align === 'right') return `${' '.repeat(gap)}${text}`
+  if (align === 'center') {
+    const left = Math.floor(gap / 2)
+    return `${' '.repeat(left)}${text}${' '.repeat(gap - left)}`
+  }
+  return `${text}${' '.repeat(gap)}`
+}
+
+function splitTableRow(line: string): string[] {
+  let body = line.trim()
+  if (body.startsWith('|')) body = body.slice(1)
+  if (body.endsWith('|') && !body.endsWith('\\|')) body = body.slice(0, -1)
+  return body
+    .split(/(?<!\\)\|/)
+    .map((cell) => cleanInlineMarkdown(simplifyLinks(cell.trim().replace(/\\\|/g, '|'))))
+}
+
+/** Render a GFM table as an aligned box-drawn table that fits `max` columns. */
+export function renderMarkdownTable(
+  rawRows: readonly string[],
+  max: number,
+): Array<{ text: string; header: boolean }> {
+  const headerCells = splitTableRow(rawRows[0] ?? '')
+  const alignCells = splitTableRow(rawRows[1] ?? '')
+  const bodyRows = rawRows.slice(2).map(splitTableRow)
+  const cols = Math.max(headerCells.length, ...bodyRows.map((r) => r.length))
+  if (cols === 0) return []
+  const align = Array.from({ length: cols }, (_, i): 'left' | 'center' | 'right' => {
+    const spec = (alignCells[i] ?? '').trim()
+    if (spec.startsWith(':') && spec.endsWith(':')) return 'center'
+    if (spec.endsWith(':')) return 'right'
+    return 'left'
+  })
+  const all = [headerCells, ...bodyRows]
+  const widths = Array.from({ length: cols }, (_, i) =>
+    Math.max(1, ...all.map((row) => visualLength(row[i] ?? ''))),
+  )
+  const total = () => widths.reduce((a, b) => a + b, 0) + cols * 3 + 1
+  while (total() > max) {
+    let widest = 0
+    for (let i = 1; i < cols; i += 1) if ((widths[i] ?? 0) > (widths[widest] ?? 0)) widest = i
+    if ((widths[widest] ?? 0) <= 3) break
+    widths[widest] = (widths[widest] ?? 0) - 1
+  }
+  const border = (l: string, m: string, r: string) =>
+    `${l}${widths.map((w) => '─'.repeat(w + 2)).join(m)}${r}`
+  const row = (cells: readonly string[], header: boolean) =>
+    `│${widths
+      .map(
+        (w, i) =>
+          ` ${padCell(truncateCell(cells[i] ?? '', w), w, header ? 'left' : (align[i] ?? 'left'))} `,
+      )
+      .join('│')}│`
+  const out: Array<{ text: string; header: boolean }> = [
+    { text: border('┌', '┬', '┐'), header: false },
+    { text: row(headerCells, true), header: true },
+    { text: border('├', '┼', '┤'), header: false },
+  ]
+  for (const r of bodyRows) out.push({ text: row(r, false), header: false })
+  out.push({ text: border('└', '┴', '┘'), header: false })
+  return out
+}
+
+/** Markdown → styled terminal lines (headings, lists, tasks, alerts, code,
+ *  Mermaid diagrams, tables). Pure; the TUI and the GUI both render from it. */
+export function formatArtifactBlocks(
   markdown: string,
   width: number = ARTIFACT_LINE_WIDTH,
-): string[] {
+): ArtifactStyledLine[] {
   const max = Number.isInteger(width) && width >= 20 ? width : ARTIFACT_LINE_WIDTH
-  const out: string[] = []
+  const out: ArtifactStyledLine[] = []
+  let blockSeq = 0
+  const fresh = () => {
+    blockSeq += 1
+    return blockSeq
+  }
+  const push = (style: ArtifactLineStyle, texts: readonly string[], block = fresh()) => {
+    for (const text of texts) out.push({ text, style, block })
+  }
+  const lastText = () => out[out.length - 1]?.text
+  const blank = () => {
+    if (out.length > 0 && lastText() !== '') push('blank', [''])
+  }
+
   let inMermaid = false
   let mermaidBuffer: string[] = []
   let inCode = false
+  let codeBlock = 0
   let activeAlert: string | null = null
+  const rows = markdown.split(/\r?\n/)
 
-  for (const rawLine of markdown.split(/\r?\n/)) {
+  for (let index = 0; index < rows.length; index += 1) {
+    const rawLine = rows[index] ?? ''
     const trimmed = rawLine.trim()
 
-    if (/^```mermaid/i.test(trimmed)) {
+    if (!inCode && /^```mermaid/i.test(trimmed)) {
       inMermaid = true
       inCode = true
+      codeBlock = fresh()
       mermaidBuffer = []
       continue
     }
@@ -234,17 +439,18 @@ export function formatArtifactLines(
       if (inCode) {
         if (inMermaid) {
           const rendered = renderMermaidToUnicode(mermaidBuffer, max)
-          out.push(rendered.header)
-          for (const dLine of rendered.lines) out.push(dLine)
+          push('diagram-label', [rendered.header], codeBlock)
+          push('diagram', rendered.lines, codeBlock)
           mermaidBuffer = []
         }
         inCode = false
         inMermaid = false
-        out.push('')
+        push('blank', [''])
       } else {
         inCode = true
+        codeBlock = fresh()
         const lang = trimmed.slice(3).trim()
-        out.push(lang ? `[Code: ${lang}]` : '[Code]')
+        push('code-label', [lang ? `[Code: ${lang}]` : '[Code]'], codeBlock)
       }
       continue
     }
@@ -252,7 +458,25 @@ export function formatArtifactLines(
       if (inMermaid) {
         mermaidBuffer.push(rawLine)
       } else {
-        out.push(...wrapLine(`  ${trimmed}`, max))
+        const kept = rawLine.replace(/\t/g, '  ').trimEnd()
+        push('code', wrapLine(`  ${kept}`, max), codeBlock)
+      }
+      continue
+    }
+
+    // GFM table: a pipe row immediately followed by a separator row.
+    if (trimmed.startsWith('|') && TABLE_SEPARATOR_RE.test((rows[index + 1] ?? '').trim())) {
+      const tableRows: string[] = []
+      let cursor = index
+      while (cursor < rows.length && (rows[cursor] ?? '').trim().startsWith('|')) {
+        tableRows.push((rows[cursor] ?? '').trim())
+        cursor += 1
+      }
+      index = cursor - 1
+      activeAlert = null
+      const tableBlock = fresh()
+      for (const line of renderMarkdownTable(tableRows, max)) {
+        push(line.header ? 'table-header' : 'table', [line.text], tableBlock)
       }
       continue
     }
@@ -260,48 +484,110 @@ export function formatArtifactLines(
     const alertMatch = GFM_ALERT_RE.exec(trimmed)
     if (alertMatch?.[1]) {
       activeAlert = alertMatch[1].toUpperCase()
-      out.push(`[${activeAlert}]`)
+      push(alertStyle(activeAlert), [`[${activeAlert}]`])
       continue
     }
     if (trimmed.startsWith('>')) {
-      const body = simplifyLinks(trimmed.replace(/^>\s?/, ''))
-      const prefix = activeAlert ? '  ' : '> '
+      const body = cleanInlineMarkdown(simplifyLinks(trimmed.replace(/^>\s?/, '')))
       if (body === '') continue
-      out.push(...wrapLine(`${prefix}${body}`, max))
+      const prefix = activeAlert ? '  ' : '> '
+      push(activeAlert ? alertStyle(activeAlert) : 'quote', wrapLine(`${prefix}${body}`, max))
       continue
     }
     activeAlert = null
 
-    if (trimmed === '---' || trimmed === '***') {
-      out.push('─'.repeat(Math.min(max, 64)))
+    if (trimmed === '---' || trimmed === '***' || trimmed === '___') {
+      push('rule', ['─'.repeat(Math.min(max, 64))])
       continue
     }
     if (trimmed === '') {
-      if (out.length > 0 && out[out.length - 1] !== '') out.push('')
+      blank()
       continue
     }
 
-    const cleaned = simplifyLinks(rawLine).replace(/\*\*/g, '')
-    const hMatch = /^(#{1,3})\s+(.+)$/.exec(cleaned.trim())
+    const cleaned = cleanInlineMarkdown(simplifyLinks(rawLine))
+    const hMatch = /^(#{1,6})\s+(.+)$/.exec(cleaned.trim())
     if (hMatch?.[1] && hMatch[2]) {
       const level = hMatch[1].length
-      const heading = level === 1 ? hMatch[2].toUpperCase() : hMatch[2]
-      if (out.length > 0 && out[out.length - 1] !== '') out.push('')
-      out.push(...wrapLine(level === 1 ? heading : `${'· '.repeat(level - 1)}${heading}`, max))
+      blank()
+      if (level === 1) push('h1', wrapLine(hMatch[2].toUpperCase(), max))
+      else if (level === 2) push('h2', wrapLine(hMatch[2], max))
+      else push('h3', wrapLine(`· ${hMatch[2]}`, max))
       continue
     }
 
-    const bulletMatch = /^[-*]\s+(.+)$/.exec(cleaned.trim())
-    if (bulletMatch?.[1]) {
-      out.push(...wrapLine(`• ${bulletMatch[1]}`, max))
+    const taskMatch = /^[-*+]\s+\[([ xX])\]\s+(.+)$/.exec(cleaned.trim())
+    if (taskMatch?.[2]) {
+      const done = taskMatch[1] !== ' '
+      push(done ? 'task-done' : 'task-open', wrapLine(`${done ? '☑' : '☐'} ${taskMatch[2]}`, max))
       continue
     }
 
-    out.push(...wrapLine(cleaned.trimEnd(), max))
+    const bulletMatch = /^([-*+])\s+(.+)$/.exec(cleaned.trim())
+    if (bulletMatch?.[2]) {
+      const depth = Math.min(3, Math.floor((cleaned.length - cleaned.trimStart().length) / 2))
+      push('bullet', wrapLine(`${'  '.repeat(depth)}• ${bulletMatch[2]}`, max))
+      continue
+    }
+    if (/^\d+[.)]\s+/.test(cleaned.trim())) {
+      push('bullet', wrapLine(cleaned.trim(), max))
+      continue
+    }
+
+    push('body', wrapLine(cleaned.trimEnd(), max))
   }
 
-  while (out.length > 0 && out[out.length - 1] === '') out.pop()
+  while (out.length > 0 && out[out.length - 1]?.text === '') out.pop()
   return out
+}
+
+function alertStyle(kind: string): ArtifactLineStyle {
+  return kind === 'NOTE' || kind === 'TIP' ? 'alert-info' : 'alert-warn'
+}
+
+/** Plain-text view of `formatArtifactBlocks` (kept for callers and exports). */
+export function formatArtifactLines(
+  markdown: string,
+  width: number = ARTIFACT_LINE_WIDTH,
+): string[] {
+  return formatArtifactBlocks(markdown, width).map((line) => line.text)
+}
+
+/** Paginate styled lines, moving an atomic block (table, code, diagram) to the
+ *  next page instead of splitting it whenever it fits on a page of its own. */
+export function paginateArtifactBlocks(
+  lines: readonly ArtifactStyledLine[],
+  pageSize: number = ARTIFACT_PAGE_SIZE,
+): ArtifactStyledLine[][] {
+  const size = Number.isInteger(pageSize) && pageSize > 0 ? pageSize : ARTIFACT_PAGE_SIZE
+  if (lines.length === 0) return [[]]
+  const pages: ArtifactStyledLine[][] = []
+  let current: ArtifactStyledLine[] = []
+  let index = 0
+  while (index < lines.length) {
+    const line = lines[index] as ArtifactStyledLine
+    let blockEnd = index
+    while (blockEnd + 1 < lines.length && lines[blockEnd + 1]?.block === line.block) blockEnd += 1
+    const blockLen = blockEnd - index + 1
+    if (
+      blockLen > 1 &&
+      blockLen <= size &&
+      current.length + blockLen > size &&
+      current.length > 0
+    ) {
+      pages.push(current)
+      current = []
+    }
+    current.push(line)
+    if (current.length >= size) {
+      pages.push(current)
+      current = []
+    }
+    index += 1
+  }
+  if (current.length > 0) pages.push(current)
+  // Never start a page with a blank spacer line.
+  return pages.map((page) => (page[0]?.style === 'blank' && page.length > 1 ? page.slice(1) : page))
 }
 
 export function paginateArtifactLines(
@@ -320,5 +606,122 @@ export function paginateArtifactLines(
 export function artifactKindLabel(kind: ArtifactKind, isPt = false): string {
   if (kind === 'plan') return isPt ? 'Plano' : 'Plan'
   if (kind === 'report') return isPt ? 'Relatório' : 'Report'
-  return 'ADR'
+  return isPt ? 'Decisão (ADR)' : 'Decision (ADR)'
+}
+
+export function artifactKindBadge(kind: ArtifactKind, isPt = false): string {
+  if (kind === 'plan') return isPt ? 'Plano' : 'Plan'
+  if (kind === 'report') return isPt ? 'Relatório' : 'Report'
+  return isPt ? 'Decisão' : 'Decision'
+}
+
+export type ArtifactKindFilter = ArtifactKind | 'all'
+export const ARTIFACT_KIND_FILTERS: readonly ArtifactKindFilter[] = ['all', 'plan', 'report', 'adr']
+
+export function filterArtifactsByKind<T extends { readonly kind: ArtifactKind }>(
+  entries: readonly T[],
+  filter: ArtifactKindFilter,
+): T[] {
+  return filter === 'all' ? [...entries] : entries.filter((entry) => entry.kind === filter)
+}
+
+export function artifactCountsByKind(
+  entries: ReadonlyArray<{ readonly kind: ArtifactKind }>,
+): Record<ArtifactKindFilter, number> {
+  const counts: Record<ArtifactKindFilter, number> = {
+    all: entries.length,
+    plan: 0,
+    report: 0,
+    adr: 0,
+  }
+  for (const entry of entries) counts[entry.kind] += 1
+  return counts
+}
+
+/** Compact relative age: `now`, `5m`, `3h`, `2d`, `2mo`. Empty for bad input. */
+export function formatArtifactAge(modifiedMs: number, now = Date.now(), isPt = false): string {
+  if (!Number.isFinite(modifiedMs) || !Number.isFinite(now)) return ''
+  const sec = Math.max(0, Math.floor((now - modifiedMs) / 1000))
+  if (sec < 60) return isPt ? 'agora' : 'now'
+  const min = Math.floor(sec / 60)
+  if (min < 60) return `${min}m`
+  const hours = Math.floor(min / 60)
+  if (hours < 24) return `${hours}h`
+  const days = Math.floor(hours / 24)
+  if (days < 30) return `${days}d`
+  const months = Math.floor(days / 30)
+  if (months < 12) return isPt ? `${months}m\u00EAs` : `${months}mo`
+  return `${Math.floor(months / 12)}y`
+}
+
+/** Page-aligned visible window of a list that always contains `selected`. */
+export function artifactListWindow(
+  selected: number,
+  total: number,
+  size: number,
+): { start: number; end: number } {
+  const span = Math.max(1, Math.floor(size))
+  const count = Math.max(0, Math.floor(total))
+  if (count <= span) return { start: 0, end: count }
+  const clamped = Math.min(Math.max(0, Math.floor(selected)), count - 1)
+  const start = Math.floor(clamped / span) * span
+  return { start, end: Math.min(count, start + span) }
+}
+
+/** Compact `done/total` progress string for artifacts containing Markdown tasks. */
+export function formatTaskProgress(
+  entry: { readonly tasksDone?: number; readonly tasksTotal?: number } | undefined,
+): string {
+  if (!entry || typeof entry.tasksTotal !== 'number' || entry.tasksTotal <= 0) return ''
+  const done =
+    typeof entry.tasksDone === 'number' && entry.tasksDone >= 0
+      ? Math.min(entry.tasksDone, entry.tasksTotal)
+      : 0
+  return `${done}/${entry.tasksTotal}`
+}
+
+/** Human-readable byte size (`904 B`, `4.2 KB`, `1.5 MB`). */
+export function formatArtifactBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return ''
+  if (bytes < 1024) return `${Math.round(bytes)} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+/** Case-insensitive substring filter over artifact `title` and `relPath`. */
+export function filterArtifactsByQuery<
+  T extends { readonly title: string; readonly relPath: string },
+>(entries: readonly T[], query: string): T[] {
+  const q = query.trim().toLowerCase()
+  if (!q) return [...entries]
+  return entries.filter(
+    (entry) => entry.title.toLowerCase().includes(q) || entry.relPath.toLowerCase().includes(q),
+  )
+}
+
+/** Visual line wrapping mode: `'none'` only for pre-sized monospace blocks. */
+export function artifactLineWrapMode(style: ArtifactLineStyle): 'none' | 'word' {
+  switch (style) {
+    case 'table':
+    case 'table-header':
+    case 'diagram':
+    case 'diagram-label':
+    case 'code':
+    case 'code-label':
+    case 'rule':
+      return 'none'
+    default:
+      return 'word'
+  }
+}
+
+/** Visual page progress bar + counter (e.g. `━━●──── 2/5`). */
+export function formatPageIndicator(pageIndex: number, pageCount: number, width = 7): string {
+  const total = Math.max(1, Math.floor(pageCount))
+  if (total <= 1) return '1/1'
+  const cur = Math.min(Math.max(0, Math.floor(pageIndex)), total - 1)
+  const barWidth = Math.max(3, Math.floor(width))
+  const pos = Math.round((cur / (total - 1)) * (barWidth - 1))
+  const bar = `${'━'.repeat(pos)}●${'─'.repeat(barWidth - 1 - pos)}`
+  return `${bar} ${cur + 1}/${total}`
 }

@@ -120,6 +120,14 @@ const GLOBAL_HEADER = `# Pantheon Agent System — OpenCode
 | @iris | GitHub ops & memory custody — branches, PRs, issues, releases, tags, durable memory & ADRs on request. Never pushes or merges without explicit human approval. |
 | @themis | Quality/security gate — ruff/Biome, dead/legacy code, OWASP Top 10, coverage, correctness, deprecation audit. Reviews material/sensitive changes. |
 | @zeus | Central orchestrator — never implements. Delegates to: athena, apollo, hermes, aphrodite, demeter, themis, iris (plus \`spawn_ephemeral\` roles). |
+
+## Accessible Communication Policy
+
+- **Language & Tone**: Reply in the user's language using natural, objective, accessible phrasing; keep length proportional to the task and explain key decisions clearly.
+- **Plain Terms First**: Avoid unexplained jargon; when technical terms are indispensable, briefly explain what they mean in context.
+- **Adaptive Depth**: Match technical detail (\`simplified\`, \`standard\`, or \`advanced\`) to the user's context and preferences.
+- **Actionable Clarity**: State outcomes, errors, risks, and next steps explicitly without padding.
+- **Plain-Language Approvals**: Before requesting approval, explain in plain words exactly what action is being authorized and its impact.
 `
 
 const PROJECT_HEADER = `# Pantheon — Repository Setup

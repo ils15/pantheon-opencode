@@ -223,7 +223,7 @@ test('open: true is silent, false shows the session warning and does nothing els
   assert.equal(openDispatchPanel(undefined), false, 'a missing context never throws')
 })
 
-test('registration: session.panel is an append claim; /dispatch is palette-visible', async () => {
+test('registration: session.panel is an append claim; dispatch opens via panel API and Cockpit', async () => {
   const text = source()
 
   assert.match(text, /append: 'session\.panel'/, 'the panel claim appends to session.panel')
@@ -231,7 +231,7 @@ test('registration: session.panel is an append claim; /dispatch is palette-visib
   assert.equal(/\.slot\(\{[^}]*replace:/.test(text), false, 'no slot claim replaces host content')
   assert.match(text, /panel\.name === DISPATCH_PANEL_NAME/, 'the claim renders only for our panel')
   assert.match(text, /palette: true/)
-  assert.match(text, /slash: \{ name: 'dispatch', aliases: \['pantheon-dispatch'\] \}/)
+  assert.match(text, /slash: \{ name: 'pantheon-cockpit', aliases: \['cockpit'\] \}/)
   assert.match(text, /ui\?\.panel\?\.open\?\.\(DISPATCH_PANEL_NAME\)/)
   assert.equal(
     text.includes('router.navigate') && /openDispatchPanel[\s\S]{0,400}router\.navigate/.test(text),

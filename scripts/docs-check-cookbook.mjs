@@ -42,10 +42,17 @@ function extractServerCommands(pluginSource) {
 }
 
 function extractTuiCommands(tuiIndexSource) {
-  const start = tuiIndexSource.indexOf('function PantheonSettingsCommandLayer')
-  if (start === -1) return []
-  const slice = tuiIndexSource.slice(start, start + 2500)
-  return [...slice.matchAll(/slash:\s*\{\s*name:\s*['"]([a-z0-9-]+)['"]/g)].map((m) => m[1])
+  const layerNames = ['PantheonSessionCommandLayer', 'PantheonSettingsCommandLayer']
+  const found = new Set()
+  for (const layerName of layerNames) {
+    const start = tuiIndexSource.indexOf(`function ${layerName}`)
+    if (start === -1) continue
+    const slice = tuiIndexSource.slice(start, start + 2500)
+    for (const match of slice.matchAll(/slash:\s*\{\s*name:\s*['"]([a-z0-9-]+)['"]/g)) {
+      found.add(match[1])
+    }
+  }
+  return [...found]
 }
 
 function expectedMinorTag(version) {

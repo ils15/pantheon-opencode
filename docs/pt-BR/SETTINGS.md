@@ -5,33 +5,36 @@
 
 O Pantheon oferece uma interface TUI interativa e não destrutiva dentro do OpenCode 2.x,
 presente na **tela inicial (Home)**, **autocomplete de comandos**, **barra lateral da
-sessão**, painel **`/dispatch`**, **`/pantheon-settings`**, **`/pantheon-artifacts`** e
-no card **`What's New`**.
+sessão**, **Mission Control Cockpit (`/pantheon-cockpit`)**, **`/pantheon-settings`**,
+**`/pantheon-artifacts`**, **`/pantheon-todo`** e no **OpenCode Desktop Cockpit**
+(`TitlebarItem`, `ComposerPill` e `SettingsPage`).
 
 ---
 
 ## 1. Pontos de Entrada & Paleta de Comandos
 
-- **Tela inicial (Home):** exibe o selo de versão ativo (`Pantheon v2.2.0`) e permite
-  abrir `/pantheon-settings` direto em diálogo centralizado (`large`), mesmo sem
-  sessão aberta.
+- **Tela inicial (Home) & Barra lateral:** exibe o selo de versão ativo do Pantheon
+  (abrindo `/pantheon-settings` direto em diálogo centralizado), além de blocos
+  clicáveis para `▸ Plan`, `◈ Artefatos (N)`, `◈ Cockpit`, `◈ Dispatch`, tools/gate
+  e `Todo`.
 
-![Tela inicial do OpenCode com Pantheon v2.2.0 ativo](../assets/tui/home-status.png)
+![Tela inicial do OpenCode com Pantheon ativo](../assets/tui/home-status.png)
 
-- **Comandos (`/pantheon*`) & `Ctrl+P`:** digitar `/pantheon` lista todos os
-  comandos integrados; clicar no selo de atualização `↑ vX.Y.Z` na Home ou na
-  barra lateral também abre direto a aba **Atualizações**.
+- **Comandos (`/pantheon*`) & `Ctrl+P`:** digitar `/pantheon` lista os comandos
+  integrados; clicar no selo `↑ vX.Y.Z` abre a aba **Atualizações** em
+  `/pantheon-settings`, e o card **What's New** abre automaticamente após uma
+  atualização (permanecendo acessível via **Configurações → Sobre / Changelog**).
 
 ![Autocomplete de comandos /pantheon na TUI do OpenCode](../assets/tui/commands-autocomplete.png)
 
 | Comando | Alias / Paleta | O que abre |
 |---|---|---|
-| `/pantheon-settings` | `Pantheon: Settings` | Janela interativa de 10 abas (`docked` / `dialog` / `fullscreen`) |
-| `/pantheon-cockpit` | `/cockpit` · `Pantheon: Mission Control Cockpit` | Cockpit de Controle em 3 páginas (`Overview`, `Swarm`, `Flightdeck`) |
-| `/pantheon-updates` | `Pantheon: Updates & Cleanup` | Abre direto na aba **Atualizações & Limpeza** |
-| `/pantheon-whats-new` | `/whats-new` · `Pantheon: What's New` | Reabre o card paginado com novidades da versão |
-| `/pantheon-artifacts` | `/artifacts` · `Pantheon: Artifacts` | Lista e pagina `PLAN.md`, relatórios e ADRs |
-| `/pantheon-dispatch` | `/dispatch` · `Pantheon: Dispatch` | Painel amplo de subagentes e custos |
+| `/pantheon-settings` | `Pantheon: Settings` | Janela interativa de 10 abas (`docked` / `dialog` / `fullscreen`, incluindo **Atualizações** & **Changelog**) |
+| `/pantheon-cockpit` | `/cockpit` · `Pantheon: Mission Control Cockpit` | Cockpit de Controle em 3 páginas (`Visão Geral`, `Equipe`, `Segurança & Passos`) — também abre o painel de 6 abas no Desktop |
+| `/pantheon-artifacts` | `/artifacts` · `Pantheon: Docs & Planos` | Leitor em tela cheia (`ui.router` `<scrollbox>`) e modal para `Plano`, `Relatório` e `Decisão (ADR)` com busca e progresso `[feitos/total]` |
+| `/pantheon-todo` | `Pantheon: Tarefas` | Painel interativo de Tarefas da sessão com texto quebrado, filtro (`f`) e atualização ao vivo |
+
+> **Comandos TUI consolidados:** `/pantheon-updates`, `/pantheon-whats-new` (`/whats-new`) e `/dispatch` (`/pantheon-dispatch`) foram removidos da lista de comandos em favor de `/pantheon-settings` (abas Atualizações/Changelog), anúncio automático de **What's New**, `/pantheon-cockpit` e clique direto no bloco **Dispatch** da barra lateral.
 
 Todos os painéis suportam **teclado** (`Tab`, `↑`/`↓`, `←`/`→`, `Enter`, `Ctrl+S`,
 `Ctrl+R`, `Esc`) e **mouse** (clique em abas, linhas, seletores e botões).
@@ -92,10 +95,10 @@ tetos mensais/por consulta em USD para o roteamento Jev.
 
 ![Aba Doctor no Pantheon Settings](../assets/tui/settings-doctor.png)
 
-- **Sobre:** resumo de plataforma/governança e inventário agrupado das **30
+- **Sobre:** resumo de plataforma/governança e inventário agrupado das **31
   Ferramentas Nativas TypeScript** registradas pelo plugin.
 
-![Aba Sobre listando as 30 ferramentas nativas](../assets/tui/settings-about.png)
+![Aba Sobre listando ferramentas nativas](../assets/tui/settings-about.png)
 
 ---
 
@@ -111,12 +114,17 @@ tetos mensais/por consulta em USD para o roteamento Jev.
 
 ![Cockpit Mission Control — aba Flightdeck](../assets/tui/cockpit-flightdeck.png)
 
-- **`What's New` (`/whats-new`):** card paginado com navegação (`‹ Anterior` /
-  `Próxima ›`) e botão dedicado (`OK, Entendido`). Veja [The What's-new TUI window](../reference/whats-new.md).
+- **`What's New`:** card paginado exibido automaticamente uma vez ao atualizar a
+  versão, com navegação (`‹ Anterior` / `Próxima ›`) e botão dedicado
+  (`OK, Entendido`). Veja [The What's-new TUI window](../reference/whats-new.md).
 
 ![Janela What's New na TUI do OpenCode](../assets/tui/whats-new.png)
 
-- **Visualizador `/pantheon-artifacts`:** explore planos, relatórios e ADRs no
-  terminal — veja [Artefatos & `/pantheon-artifacts`](ARTIFACTS.md).
-- **Sidebar ao vivo & `/dispatch`:** acompanhe tokens, cache e custo de cada
-  subagente em tempo real — veja [OpenCode 2.x](../opencode.md#dispatch-sidebar-block).
+- **Visualizador `/pantheon-artifacts`:** explore planos, relatórios e ADRs em
+  tela cheia (`<scrollbox>`) ou modal no terminal — veja
+  [Artefatos & `/pantheon-artifacts`](ARTIFACTS.md).
+- **Todo interativo (`/pantheon-todo`):** acompanhe os itens `todowrite` com
+  texto quebrado, filtro por status (`f`) e atualização ao vivo.
+- **Sidebar ao vivo & Painel Dispatch:** acompanhe tokens, cache e custo de cada
+  subagente clicando no bloco **Dispatch** da sidebar — veja
+  [OpenCode 2.x](../opencode.md#dispatch-sidebar-block).

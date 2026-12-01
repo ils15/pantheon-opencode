@@ -1,12 +1,16 @@
 # The What's-new TUI window
 
-When the Pantheon version changes since the last TUI start, the OpenCode V2 TUI
-shows a one-time, dismissable **"O que há de novo — Pantheon `<version>`"**
-dialog listing the highlights for that version, taken from the `CHANGELOG.md`
-section of the running version (H3 subsection headings plus their bullets, at
-most 12 bullets, reduced to plain text). Dismiss it with `esc` or `q`; the
-version is then recorded and the window never appears again until the next
-version — including downgrades, which also count as a change.
+When the Pantheon version changes since the last TUI start, the OpenCode 2.x TUI
+shows an automatic, one-time, dismissable **"O que há de novo — Pantheon `<version>`"**
+dialog listing the curated `### 🆕 What's New` highlights for that version from
+`CHANGELOG.md` (with H3 fallback if absent; wrapped and paginated to fit the
+dialog). Dismiss it with `esc` or `q` (or `OK, Got it`); the version is then
+recorded and the window never appears again until the next version — including
+downgrades, which also count as a change.
+
+To browse release notes or check for newer versions anytime, open
+`/pantheon-settings` and switch to the **Updates** or **Changelog** tab (there
+is no separate `/pantheon-whats-new` slash command).
 
 ## Where the seen-version lives
 
@@ -41,7 +45,7 @@ The window is a nicety and fails open everywhere: a missing or corrupt state
 file reads as "never seen" (the window may show), a failed write is silent, and
 a missing or unreadable `CHANGELOG.md`, an unknown version, or a section with
 no bullets all mean the window simply does not show. Nothing here can block or
-break TUI startup. The window exists in the V2 generation (`dist/tui-v2.js`);
-the legacy V1 generation does not show it. `CHANGELOG.md` ships at the plugin
-copy root (`<configDir>/plugins/pantheon-tui/CHANGELOG.md`) so the window can
-read the release notes offline.
+break TUI startup. The window lives in the compiled TUI bundle (`dist/tui.js`),
+and `/pantheon-settings` exposes the full **Updates** & **Changelog** views on
+demand. `CHANGELOG.md` is read from the installed plugin package so the window
+can display release notes offline.

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none" role="img" aria-label="Pantheon mark (dark)">
+  <defs>
+    <linearGradient id="pm-dark-hex" x1="8" y1="5" x2="56" y2="59" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C4B5FD"/>
+      <stop offset="50%" stop-color="#A896FF"/>
+      <stop offset="100%" stop-color="#7C66FF"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#0B1020"/>
+  <polygon points="32,5 56,18.5 56,45.5 32,59 8,45.5 8,18.5" stroke="url(#pm-dark-hex)" stroke-width="3.2" stroke-linejoin="miter"/>
+  <polygon points="18,26.5 32,17 46,26.5" fill="#F5F3FF"/>
+  <rect x="20.7" y="28.5" width="3.6" height="12.5" rx="0.6" fill="#F5F3FF"/>
+  <rect x="30.2" y="28.5" width="3.6" height="12.5" rx="0.6" fill="#F5F3FF"/>
+  <rect x="39.7" y="28.5" width="3.6" height="12.5" rx="0.6" fill="#F5F3FF"/>
+  <line x1="19" y1="43.2" x2="45" y2="43.2" stroke="#F5F3FF" stroke-width="2" stroke-linecap="square"/>
+  <line x1="17.5" y1="46.2" x2="46.5" y2="46.2" stroke="#F5F3FF" stroke-width="2" stroke-linecap="square"/>
+</svg>

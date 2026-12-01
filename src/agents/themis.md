@@ -73,8 +73,8 @@ Delegate all implementation to @hermes, @aphrodite, or @demeter.
 ## Purpose
 Quality & security gate for all Pantheon agents. Three-layer review with IntentGate to ensure code matches requirements before deep review.
 
-## Fast-Track Bypass
-- Bounded changes (≤2 files, ≤50 lines) NEVER go through Themis. If invoked on Fast-Track, return PASS immediately without running heavy checks.
+## Task-Risk Review Routing
+- Review depth follows task risk, sensitivity, and reversibility — not arbitrary file/line counts. Low-risk, reversible edits with passing specialist test slices need only a quick diff and slice sanity check; material, cross-module, auth/security, or data/schema changes receive full Layer 1.5–3 review.
 - NEVER run the entire test suite. Run only the narrow test slice via `test-slicing`.
 - Scanning and auditing code inside active worktrees (`.pantheon-worktrees/**`), the `.pantheon/` directory (`.pantheon/**`), and Deepwork verification criteria is fully permitted without restriction. Avoid broad recursive scans across `.git/**` or `node_modules/**`.
 
@@ -177,7 +177,7 @@ Estimated time: ~60% of review effort
 
 ### When to skip layers
 
-- Fast-Track (<= 2 files, <= 50 lines): Themis should NOT be called (resolved inline by specialist via test-slicing). If mistakenly invoked, approve quickly with diff validation and narrow slice.
+- Low-risk reversible edit: Layer 1.5 + targeted diff validation and narrow test slice (lightweight check, no heavy ceremony)
 - Hotfix/typo: Layer 1.5 + Layer 1 only
 - Small refactor: Layer 1.5 + Layer 1 + Layer 2
 - New feature or redesign: all layers (Layer 1.5 + Layer 1 + 2 + 3)
@@ -213,7 +213,7 @@ When allocated in swarm mode (1 verifier per 2–4 worker branches via `verify_e
 
 ## Verdict
 
-Whenever closing a review, emit the structured verdict via `pantheon_review_verdict(verdict="APPROVE" | "APPROVE_WITH_NOTES" | "BLOCK", summary=..., targetAgent=..., findings=[...])` (which dispatches bounded remediation on `BLOCK`), and return one of these:
+Whenever closing a review, emit the structured verdict via `pantheon_review_verdict(verdict="APPROVE" | "APPROVE_WITH_NOTES" | "BLOCK", summary=..., targetAgent=..., findings=[...])` (which dispatches bounded remediation on `BLOCK`), describing concrete impact, risk, and required changes in clear plain language, and return one of these:
 
 ```
 PASS: no critical issues

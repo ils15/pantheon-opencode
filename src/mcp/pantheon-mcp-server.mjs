@@ -728,7 +728,7 @@ async function handleToolCall(name, params = {}) {
         execFile(
           interpreter,
           [scriptPath, ...scriptArgs],
-          { timeout: 30000, cwd: getProjectRoot(), env: buildSandboxedEnv() },
+          { timeout: 30000, cwd: getProjectRoot(), env: buildSandboxedEnv(), windowsHide: true },
           (err, stdout, stderr) => {
             if (err) resolvePromise({ exitCode: err.code || 1, stderr: stderr || err.message })
             else resolvePromise({ exitCode: 0, stdout })

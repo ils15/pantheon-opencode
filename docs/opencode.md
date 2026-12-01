@@ -19,7 +19,7 @@ host never loads two Pantheon plugins.
 
 ## Tools
 
-The plugin registers **30 native TypeScript tools** through `ctx.tool.transform()`
+The plugin registers **31 native TypeScript tools** through `ctx.tool.transform()`
 with zero external Python dependency, automatically available in any workspace via
 `opencode plugin add pantheon-opencode` (check the live inventory in `/pantheon-settings`
 → **About**):
@@ -46,8 +46,9 @@ with zero external Python dependency, automatically available in any workspace v
   relative paths + post-edit TypeScript/Pyright/stdio + pooled TCP LSP proxy via `PANTHEON_LSP_TCP_ENDPOINTS`),
   `shell`, `todowrite`/`todoread`, `pantheon_cost`, `pantheon_model`, and `pantheon_local_decision` (Zeus-only advisory selector).
 - **Native worktree orchestration & commands:** `ctx.worktree.transform` (`create`, `remove`,
-  `list`) in `.pantheon-worktrees/<repo>/<task>`, plus **9 slash commands** including
-  `/pantheon-forge` and `/pantheon-cockpit`.
+  `list`) in `.pantheon-worktrees/<repo>/<task>`, plus **8 server slash commands**
+  and **4 interactive TUI commands** (`/pantheon-cockpit`, `/pantheon-artifacts`,
+  `/pantheon-todo`, `/pantheon-settings`).
 - **Host-conditional tools:** `vision_describe` when the host exposes its model catalog,
   and `pantheon_bounded_read` when the host exposes its permission and session APIs
   (root Zeus sessions only).
@@ -333,12 +334,13 @@ are running.
 
 *OpenCode 2.3.2 · pantheon-opencode 2.2.0 — live session capture (`Dispatch` roll-up per agent, token telemetry, and git status).*
 
-## `/dispatch` panel
+## Dispatch panel (via Sidebar)
 
-`/dispatch` (also in the palette as *Pantheon: Dispatch*) opens
+Clicking the sidebar **Dispatch** block opens
 `pantheon.dispatch` in the host's `session.panel` slot: a full-width view of the
 same delegation tree, rendered from the same collector as the sidebar block, so
-a child is never listed twice.
+a child is never listed twice. (The standalone `/dispatch` slash command was
+consolidated into `/pantheon-cockpit`.)
 
 The header is `◈ Dispatch — <session>` (+ `[fullscreen]`) with counters for the
 whole tree (`2 rodando · 70 concluídos · 1 falha · $3.59`; a zero counter is

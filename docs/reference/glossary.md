@@ -1,0 +1,32 @@
+# Pantheon Plain-Language Glossary
+
+> 🇧🇷 **Versão em Português disponível:** [Leia em Português](../pt-BR/reference/glossary.md)
+
+Pantheon uses simple, role-first labels across its **Terminal TUI** and **OpenCode Desktop** interfaces so newcomers can understand what each panel does without memorizing internal jargon.
+
+> [!NOTE]
+> **Backward Compatibility:** Internal tool IDs (`pantheon_step_ledger`, `pantheon_board`, `spawn_ephemeral`), slash commands (`/pantheon-cockpit`, `/pantheon-artifacts`, `/pantheon-todo`, `/pantheon-settings`), and on-disk directories (`.pantheon/`, `docs/adr/`) remain **unchanged**. Only user-facing UI labels and onboarding docs were simplified.
+
+## Nomenclature & Concept Map
+
+| Current Nomenclature | Proposed EN | Proposed pt-BR | Simplified Description | Why Changed | Technical & Compatibility Impact |
+|---|---|---|---|---|---|
+| **Artifacts** | **Docs & Plans** (`Plan` · `Report` · `Decision (ADR)`) | **Docs & Planos** (`Plano` · `Relatório` · `Decisão (ADR)`) | Markdown plans, audit reports, and architecture decisions generated for your project. | "Artifacts" sounds abstract to newcomers; "Docs & Plans" states what is inside. | `/pantheon-artifacts` command and `.pantheon/` / `docs/adr/` paths stay unchanged. |
+| **Dispatch** | **Subagents (Dispatch)** | **Subagentes (Dispatch)** | Live list of delegated child agents currently running or finished. | Clarifies that the block tracks subagent tasks rather than an internal queue. | Sidebar key and `collectDispatch` API remain unchanged. |
+| **Swarm** | **Team** / **Team & Flow** | **Equipe** / **Equipe & Fluxo** | Live view of all active agents, their timeline, and handoffs. | Replaces sci-fi terminology with plain team collaboration language. | `pantheon_board` and swarm runtime internals stay unchanged. |
+| **Flightdeck** | **Safety & Steps** | **Segurança & Passos** | Action queue showing pending approvals, blockers, and step progress. | Aviation jargon obscured that this tab shows safety checks and step progress. | Tab ID `'flightdeck'` and replay export stay unchanged. |
+| **Cockpit** | **Pantheon Cockpit** / **Mission Control** | **Pantheon Cockpit** | Main visual dashboard for monitoring agents, tasks, plans, and settings. | Kept as product surface name paired with plain-language sub-tab titles. | `/pantheon-cockpit` command and `cockpit` panel ID stay unchanged. |
+| **Step Ledger** | **Task Steps** | **Etapas das Tarefas** | Verified checklist of planned steps, test runs, and completion status. | "Ledger" sounds like accounting; "Task Steps" is immediately intuitive. | `pantheon_step_ledger` tool and `.pantheon/ledger/step-ledger.json` stay unchanged. |
+| **Receipts** | **Verification Proof** | **Comprovantes de Verificação** | Recorded file hashes and test exit codes proving a step actually passed. | Explains why checks are recorded without sounding bureaucratic. | `receiptId` fields and JSON schema stay unchanged. |
+| **Gates** | **Approval Gates** / **Safety Checks** | **Portões de Aprovação** / **Verificações de Segurança** | Checkpoints where Pantheon pauses for your approval or runs automated checks. | Makes clear that gates protect the user rather than blocking arbitrarily. | `pantheon-overrides.json` gate keys stay unchanged. |
+| **Agent Forge** | **Custom Specialists** (`/pantheon-forge`) | **Especialistas Sob Medida** (`/pantheon-forge`) | Wizard that detects your tech stack and creates project-specific agents. | Describes the practical outcome instead of a metaphor. | `/pantheon-forge` and `pantheon_agent_forge` stay unchanged. |
+| **Checkpoints** | **Saved Snapshots** | **Pontos de Restauração** | Git-tracked baselines saved before edits so failed steps can roll back safely. | Clarifies that checkpoints protect your working tree from broken edits. | `refs/pantheon/step-baselines/*` and git checkpoint logic stay unchanged. |
+| **Deepwork** | **Multi-Phase Project** (`/pantheon-deepwork`) | **Projeto Multifase** (`/pantheon-deepwork`) | Saved multi-step workflow that resumes cleanly across sessions. | Connects the command name to durable, resumable project execution. | `/pantheon-deepwork` and `.pantheon/deepwork/<slug>/` stay unchanged. |
+| **Handoff** | **Agent Handoffs** | **Trocas entre Agentes** | Structured brief passed when one specialist delegates or returns work to another. | Adds context ("Agent") so users know it tracks inter-agent communication. | `pantheon_board` and handoff brief structure stay unchanged. |
+| **Harness** | **Orchestration Runtime** | **Ambiente de Orquestração** | The plugin, tools, and guardrails coordinating OpenCode agents together. | Avoids internal engineering jargon in user-facing onboarding. | Documentation-only clarification; zero code impact. |
+| **ADR** | **Decision (ADR)** | **Decisão (ADR)** | Architecture Decision Record documenting why a key technical choice was made. | Expands the acronym on first sight so newcomers understand its purpose. | `docs/adr/<NNN>-<slug>.md` path and `'adr'` kind stay unchanged. |
+| **Worktree** | **Isolated Branch Copy (Worktree)** | **Cópia Isolada (Worktree)** | Separate Git working directory so parallel agents do not overwrite each other. | Explains Git worktrees in one sentence for developers unfamiliar with them. | `.pantheon-worktrees/` and `ctx.worktree.transform` stay unchanged. |
+| **Ephemeral** | **Runs & Subagents** | **Execuções & Subagentes** | Temporary single-task subagents spawned for bounded parallel work. | Replaces "Ephemeral & Bots" with what the user actually inspects: subagent runs. | `spawn_ephemeral` tool and `'ephemeral'` tab ID stay unchanged. |
+| **Agora Board** | **Team Board** | **Mural da Equipe** | Shared coordination feed where agents post updates and you can reply. | Replaces Greek/internal naming with a familiar collaboration concept. | `pantheon_board` and `.pantheon/board/messages.ndjson` stay unchanged. |
+| **J1** | **Risk Filter (J1)** | **Filtro de Risco (J1)** | Safety filter that logs, warns, or blocks risky actions before execution. | Explains what `J1` actually does while keeping the short ID for reference. | `j1` override keys and environment variables stay unchanged. |
+| **Decision (Jev)** | **Smart Routing (Jev)** | **Roteamento Inteligente (Jev)** | Advisory model selector that resolves ambiguous routing choices automatically. | Clarifies the feature's role instead of exposing an internal codename alone. | `pantheon_local_decision` and `decision-router.json` stay unchanged. |

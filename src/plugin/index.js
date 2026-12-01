@@ -3065,7 +3065,8 @@ async function runGit(cwd, args, envExtra) {
     cwd,
     maxBuffer: 8 * 1024 * 1024,
     timeout: 1e4,
-    env: envExtra ? { ...process.env, ...envExtra } : process.env
+    env: envExtra ? { ...process.env, ...envExtra } : process.env,
+    windowsHide: true
   });
   return stdout.trim();
 }
@@ -3288,7 +3289,8 @@ async function runGit2(cwd, args, signal) {
     cwd,
     signal,
     timeout: 15e3,
-    maxBuffer: 4 * 1024 * 1024
+    maxBuffer: 4 * 1024 * 1024,
+    windowsHide: true
   });
   return stdout;
 }
@@ -3437,7 +3439,8 @@ async function git(cwd, args) {
       cwd,
       timeout: 3e4,
       maxBuffer: 32 * 1024 * 1024,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+      windowsHide: true
     });
     return { ok: true, code: 0, stdout, stderr };
   } catch (err) {
@@ -5314,7 +5317,8 @@ async function runGit3(cwd, args) {
   const { stdout } = await execFileAsync4("git", [...args], {
     cwd,
     timeout: 15e3,
-    maxBuffer: 4 * 1024 * 1024
+    maxBuffer: 4 * 1024 * 1024,
+    windowsHide: true
   });
   return stdout;
 }
@@ -14857,7 +14861,8 @@ var defaultExecRunner = async (cmd, args, { cwd, timeoutMs }) => {
     const res = await execFileAsync5(cmd, args, {
       cwd,
       timeout: timeoutMs,
-      maxBuffer: 512 * 1024
+      maxBuffer: 512 * 1024,
+      windowsHide: true
     });
     return { stdout: res.stdout ?? "", stderr: res.stderr ?? "", exitCode: 0 };
   } catch (err) {
@@ -15502,7 +15507,8 @@ async function queryStdioLspDiagnostics(filePath, options) {
     let buf = Buffer.alloc(0);
     const child = spawn(bin, args, {
       cwd: options.cwd,
-      stdio: ["pipe", "pipe", "ignore"]
+      stdio: ["pipe", "pipe", "ignore"],
+      windowsHide: true
     });
     const finish = (items) => {
       if (settled) return;
@@ -15583,7 +15589,8 @@ async function defaultRunner(cmd, args, options) {
     const { stdout, stderr } = await execFileAsync6(cmd, args, {
       cwd: options.cwd,
       timeout: options.timeoutMs,
-      maxBuffer: 2 * 1024 * 1024
+      maxBuffer: 2 * 1024 * 1024,
+      windowsHide: true
     });
     return { stdout: stdout ?? "", stderr: stderr ?? "", exitCode: 0 };
   } catch (err) {
@@ -24446,7 +24453,7 @@ function defaultIsExecutable(path6) {
 }
 function defaultExecFile(file, args) {
   return new Promise((resolve27, reject) => {
-    execFile7(file, [...args], { encoding: "utf8" }, (error, stdout, stderr) => {
+    execFile7(file, [...args], { encoding: "utf8", windowsHide: true }, (error, stdout, stderr) => {
       if (error) {
         const failure = error;
         if (typeof failure.stdout !== "string") failure.stdout = stdout;
@@ -27793,7 +27800,8 @@ function createShellTool(fallbackDir) {
           cwd,
           maxBuffer: 10 * 1024 * 1024,
           timeout: SHELL_TIMEOUT_MS,
-          shell: SHELL_BIN
+          shell: SHELL_BIN,
+          windowsHide: true
         });
         const output = [stdout, stderr].filter(Boolean).join("\n");
         return { output, ok: true };
@@ -28190,10 +28198,6 @@ var CANONICAL_SLASH_COMMANDS = [
     description: "Run zero-token heuristic static scan and Themis 3-layer security review"
   },
   {
-    name: "pantheon-consolidate",
-    description: "Merge and consolidate memory entries"
-  },
-  {
     name: "pantheon-focus",
     description: "Manage persistent session goals and focus boundaries across compactions"
   },
@@ -28207,7 +28211,7 @@ var CANONICAL_SLASH_COMMANDS = [
   },
   {
     name: "pantheon-optimize",
-    description: "Analyze and prune stale artifacts, worktrees, and context overhead"
+    description: "Analyze and prune stale artifacts, worktrees, context overhead, and duplicate memories"
   },
   {
     name: "pantheon-vision",

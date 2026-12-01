@@ -4,32 +4,38 @@
 > Design background: [Pantheon 2.0 — Modern Install, Settings UI, and Update Flow](design/2.0-settings-and-install.md).
 
 Pantheon exposes an interactive, non-destructive TUI inside OpenCode 2.x across
-the **Home screen**, **Composer autocomplete**, **Session Sidebar**, **`/dispatch`
-panel**, **`/pantheon-settings`**, **`/pantheon-artifacts`**, and **`What's New`**.
+the **Home screen**, **Composer autocomplete**, **Session Sidebar**, **Mission
+Control Cockpit (`/pantheon-cockpit`)**, **`/pantheon-settings`**,
+**`/pantheon-artifacts`**, **`/pantheon-todo`**, and the **OpenCode Desktop
+Cockpit** (`TitlebarItem`, `ComposerPill`, and `SettingsPage`).
 
 ---
 
 ## 1. Entry Points & Command Palette
 
-- **Home screen:** displays the active `Pantheon v2.2.0` status badge and opens
-  `/pantheon-settings` directly in a centered large floating dialog.
+- **Home screen & Sidebar:** displays the active Pantheon status badge
+  (opening `/pantheon-settings` directly in a centered large floating dialog)
+  plus clickable `▸ Plan`, `◈ Artefatos (N)`, `◈ Cockpit`, `◈ Dispatch`, tools/gate,
+  and `Todo` blocks.
 
-![OpenCode Home screen with Pantheon v2.2.0 active](assets/tui/home-status.png)
+![OpenCode Home screen with Pantheon active](assets/tui/home-status.png)
 
 - **Slash commands (`/pantheon*`) & `Ctrl+P`:** typing `/pantheon` shows the
   native command popup; clicking the `↑ vX.Y.Z` update badge in the Home footer
-  or Sidebar header also opens **Updates** directly.
+  or Sidebar header also opens **Updates** inside `/pantheon-settings`, and the
+  **What's New** card opens automatically once after an upgrade (and remains
+  accessible in **Settings → About / Changelog**).
 
 ![Pantheon slash commands autocomplete in OpenCode TUI](assets/tui/commands-autocomplete.png)
 
 | Command | Alias / Palette | What it opens |
 |---|---|---|
-| `/pantheon-settings` | `Pantheon: Settings` | 10-tab interactive settings window (`docked` / `dialog` / `fullscreen`) |
-| `/pantheon-cockpit` | `/cockpit` · `Pantheon: Mission Control Cockpit` | 3-page Mission Control Cockpit (`Overview`, `Swarm`, `Flightdeck`) |
-| `/pantheon-updates` | `Pantheon: Updates & Cleanup` | Jumps directly to the **Updates & Legacy Cleanup** tab |
-| `/pantheon-whats-new` | `/whats-new` · `Pantheon: What's New` | Reopens the paginated release highlights card dialog |
-| `/pantheon-artifacts` | `/artifacts` · `Pantheon: Artifacts` | Lists and paginates `PLAN`, `REPORT`, and `ADR` files |
-| `/pantheon-dispatch` | `/dispatch` · `Pantheon: Dispatch` | Full-width delegation & subagent telemetry panel |
+| `/pantheon-settings` | `Pantheon: Settings` | 10-tab interactive settings window (`docked` / `dialog` / `fullscreen`, including **Updates** & **Changelog**) |
+| `/pantheon-cockpit` | `/cockpit` · `Pantheon: Mission Control Cockpit` | 3-page Mission Control Cockpit (`Overview`, `Team`, `Safety & Steps`) — also opens the 6-tab Desktop Cockpit |
+| `/pantheon-artifacts` | `/artifacts` · `Pantheon: Docs & Plans` | Full-screen (`ui.router` `<scrollbox>`) & modal viewer for `Plan`, `Report`, and `Decision (ADR)` files with search & `[done/total]` progress |
+| `/pantheon-todo` | `Pantheon: Tasks` | Interactive session Tasks panel with wrapped text, status filter (`f`), and live updates |
+
+> **Consolidated TUI commands:** `/pantheon-updates`, `/pantheon-whats-new` (`/whats-new`), and `/dispatch` (`/pantheon-dispatch`) were retired from the slash-command list in favor of `/pantheon-settings` (Updates/Changelog tabs), automatic upgrade **What's New**, `/pantheon-cockpit`, and clicking the sidebar **Dispatch** block directly.
 
 All interactive dialogs support both **keyboard navigation** (`Tab`, `↑`/`↓`,
 `←`/`→`, `Enter`, `Ctrl+S`, `Ctrl+R`, `Esc`) and **mouse clicks** (tabs, rows,
@@ -91,9 +97,9 @@ monthly / per-decision USD caps alongside the read-only decision gradient refere
 ![Pantheon Settings Doctor tab](assets/tui/settings-doctor.png)
 
 - **Sobre / About:** live summary of runtime, active preset/Jev/J1 state, and
-  the grouped inventory of all **30 Native TypeScript Tools**.
+  the grouped inventory of all **31 Native TypeScript Tools**.
 
-![Pantheon Settings About tab showing 30 native tools inventory](assets/tui/settings-about.png)
+![Pantheon Settings About tab showing native tools inventory](assets/tui/settings-about.png)
 
 ---
 
@@ -109,14 +115,18 @@ monthly / per-decision USD caps alongside the read-only decision gradient refere
 
 ![Pantheon Mission Control Cockpit Flightdeck tab](assets/tui/cockpit-flightdeck.png)
 
-- **What's New (`What's-New`):** rounded card layout with pagination (`‹ Anterior`
-  / `Próxima ›`) and dedicated close button (`OK, Entendido` / `OK, Got it`). See
+- **What's New:** rounded card layout shown once automatically on version
+  upgrade, with pagination (`‹ Anterior` / `Próxima ›`) and dedicated close
+  button (`OK, Entendido` / `OK, Got it`). See
   [The What's-new TUI window](reference/whats-new.md).
 
 ![What's New dialog in OpenCode TUI](assets/tui/whats-new.png)
 
 - **Built-in Artifacts Viewer (`/pantheon-artifacts`):** inspect Deepwork `PLAN.md`,
-  reports, and ADRs in the terminal without leaving your session — see
-  [Artifacts & `/pantheon-artifacts`](ARTIFACTS.md).
-- **Live Sidebar & `/dispatch` Panel:** track token/cache telemetry and subagent
-  costs in real time — see [OpenCode 2.x](opencode.md#dispatch-sidebar-block).
+  reports, and ADRs in full-screen `<scrollbox>` or modal mode without leaving
+  your session — see [Artifacts & `/pantheon-artifacts`](ARTIFACTS.md).
+- **Interactive Todo (`/pantheon-todo`):** inspect wrapped session `todowrite`
+  items with status filter (`f`) and live updates.
+- **Live Sidebar & Dispatch Panel:** track token/cache telemetry and subagent
+  costs in real time by clicking the sidebar **Dispatch** block — see
+  [OpenCode 2.x](opencode.md#dispatch-sidebar-block).

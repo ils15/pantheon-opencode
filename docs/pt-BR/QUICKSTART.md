@@ -20,7 +20,7 @@ Certifique-se de que seu ambiente atende aos seguintes requisitos:
 
 ### Instalação Nativa como Plugin do OpenCode (Fluxo Único na v2.2.2+)
 
-Um único comando registra em memória os 8 agentes canônicos, 26 skills, 9 comandos, 31 tools nativas em TypeScript e a interface TUI, sem copiar arquivos redundantes para o disco (e limpando automaticamente MCPs Python legados e cópias antigas da TUI/CLI):
+Um único comando registra em memória os 8 agentes canônicos, 26 skills, 8 comandos de servidor (mais 4 comandos TUI), 31 tools nativas em TypeScript e as interfaces TUI/Desktop, sem copiar arquivos redundantes para o disco (e limpando automaticamente MCPs Python legados e cópias antigas da TUI/CLI):
 
 ```bash
 opencode plugin add pantheon-opencode
@@ -28,13 +28,13 @@ opencode plugin add pantheon-opencode
 
 Por que esse é o fluxo ideal:
 - Funciona imediatamente em **qualquer diretório** (repositórios existentes, worktrees Git ou pastas vazias) sem `init` nem lixo no cache `_npx/`.
-- Atualiza de forma limpa com `opencode plugin update pantheon-opencode` (ou `/pantheon-updates`) sem deixar cópias antigas em `.opencode/agents/` ou `plugins/pantheon-tui/` coexistindo.
+- Atualiza de forma limpa com `opencode plugin update pantheon-opencode` (ou `/pantheon-settings` → **Atualizações**) sem deixar cópias antigas em `.opencode/agents/` ou `plugins/pantheon-tui/` coexistindo.
 
 ---
 
 ## 2. Validar Saúde e Limpar Caches Antigos
 
-Dentro do OpenCode, use `/pantheon-settings` (ou `/pantheon-updates`) para rodar o **Doctor** e a seção **Legados, Drift & Limpeza** (que detecta/remove caches antigos, MCPs Python legados e também permite resetar os stores `.pantheon/` com segurança).
+Dentro do OpenCode, use `/pantheon-settings` para rodar o **Doctor** e **Atualizações → Legados, Drift & Limpeza** (que detecta/remove caches antigos, MCPs Python legados e também permite resetar os stores `.pantheon/` com segurança).
 
 Em desenvolvimento local no repositório, você também pode rodar `npm run doctor`.
 
@@ -54,8 +54,26 @@ opencode
 > ```
 
 ### O que você verá na interface:
-- **Barra Lateral Rica (TUI):** Exibe a versão ativa do Pantheon (`v2.2.0`), o preset em uso, o estado do Git, o painel de **Contexto** com contadores por domínio (`mem`, `ctx`, `code`, `edit`, `shell`), **Todo** nativo e **Dispatch** com verbos ao vivo e badges `?`/`!`.
-- **Anúncios Interativos de Atualização e Novidades:** Ao atualizar, abre o diálogo **NOVIDADES** (`/pantheon-whats-new` para reabrir quando quiser) e o badge clicável `↑ vX.Y.Z` abre `/pantheon-updates`.
+- **Barra Lateral & Cockpit (TUI):** Exibe a versão ativa do Pantheon, preset, estado do Git, **Contexto** com contadores por domínio (`mem`, `ctx`, `code`, `edit`, `shell`), **Tarefas** (clicável ou `/pantheon-todo`), **Subagentes (Dispatch)** com verbos ao vivo e badges `?`/`!`, além do **Mission Control Cockpit** (`/pantheon-cockpit` · *Visão Geral*, *Equipe*, *Segurança & Passos*) e **Docs & Planos** em tela cheia (`/pantheon-artifacts`).
+- **Cockpit no Desktop (OpenCode Desktop):** Adiciona `TitlebarItem` (**Pantheon**), indicador de status (`ComposerPill`), página **Configurações** e o **Pantheon Cockpit** de 6 abas (*Equipe & Fluxo*, *Mural da Equipe*, *Execuções & Subagentes*, *Segurança & Passos*, *Docs & Planos*, *Config & Custos*).
+- **Anúncios Interativos de Atualização e Novidades:** Ao atualizar, abre o diálogo **NOVIDADES** automaticamente, e o badge clicável `↑ vX.Y.Z` abre `/pantheon-settings` → **Atualizações**.
+
+![Visão Geral do Pantheon Cockpit na TUI](../assets/tui/cockpit-overview.png)
+
+![Cockpit Desktop do Pantheon — aba Equipe & Fluxo](../assets/gui/cockpit-team.png)
+
+### Glossário em Linguagem Simples
+
+| Termo | Significado |
+|---|---|
+| **Deepwork** | Modo de projeto salvo em múltiplas fases que continua entre sessões. |
+| **Mural da Equipe** | Feed compartilhado de coordenação entre agentes (você pode ler e responder). |
+| **Etapas das Tarefas** | Checklist verificado de passos concluídos e testes executados. |
+| **Segurança & Passos** | Fila de ações: aprovações pendentes, bloqueios e progresso das etapas. |
+| **Docs & Planos** | Visualizador de `Plano`, `Relatório` e `Decisão (ADR)` em Markdown. |
+| **Execuções & Subagentes** | Execuções ativas e concluídas de subagentes temporários. |
+| **Worktree** | Cópia isolada do repositório para agentes em paralelo não colidirem. |
+| **Filtro de Risco (J1)** | Portão de segurança que registra, avisa ou bloqueia ações arriscadas antes da aprovação. |
 - **Suporte Multimodal Nativo (Pantheon Vision):** Cole uma captura de tela (`Ctrl+V` / `Cmd+V`) ou use `vision_describe` quando o catálogo de modelos do host estiver exposto.
 
 ---
@@ -69,11 +87,11 @@ Para novas funcionalidades, aprimoramentos e fluxos estruturados:
 ```text
 @zeus Implemente um middleware de autenticação com verificação de JWT, rate limiting e testes unitários.
 ```
-**Como o Zeus coordena:**
-- **Desvio Fast-Track:** Mudanças pontuais (≤2 arquivos, ≤50 linhas) pulam a fase de planejamento e vão direto para o `@hermes` ou `@aphrodite`.
-- **Planejamento Arquitetural:** Tarefas complexas são encaminhadas para a `@athena` gerar o blueprint em fases.
+**Como o `Coordenador (Zeus)` roteia o trabalho:**
+- **Desvio Fast-Track:** Mudanças pontuais e bem delimitadas pulam o planejamento e vão direto para `Construtor (Hermes)` ou `UI/UX (Aphrodite)`.
+- **Planejamento Arquitetural:** Tarefas complexas são encaminhadas para `Arquiteta (Athena)` gerar o blueprint em fases.
 - **Portão de Perguntas Interativo:** Qualquer decisão técnica pendente (`decisions_needed`) aciona a ferramenta nativa `question` do OpenCode, exibindo opções estruturadas com a indicação `(Recomendado)`.
-- **Implementação em TDD:** Após a aprovação do plano, Zeus despacha o `@hermes` em modo TDD (RED -> GREEN -> REFACTOR) e a `@themis` para auditoria estrita.
+- **Implementação em TDD:** Após a aprovação do plano, `Coordenador (Zeus)` despacha `Construtor (Hermes)` em modo TDD (RED -> GREEN -> REFACTOR) e `Revisora (Themis)` para auditoria estrita.
 
 ### B. Projetos Complexos em Múltiplas Fases via `/pantheon-deepwork`
 Para tarefas com mais de 10 turnos, múltiplas sessões ou grandes refatorações que exigem persistência de progresso:
@@ -94,29 +112,28 @@ Para trade-offs arquiteturais, seleção de tecnologias ou revisões de seguran�
 - Retorna uma síntese assertiva com recomendações claras.
 
 ### D. Chamada Direta de Agentes Especialistas com `@`
-- **`@hermes` (Backend, Infra & Execução Rápida):** Correções cirúrgicas e implementação backend/infra em TDD (ou `spawn_ephemeral` com `role="hotfix"` para slices isolados):
+- **`Construtor (Hermes)` (`@hermes` — Backend, Infra & Execução Rápida):** Correções cirúrgicas e implementação backend/infra em TDD (ou subagentes temporários para slices isolados):
   ```text
   @hermes Corrija o erro de importação no arquivo src/server.ts e atualize a porta do servidor.
   ```
-- **`@apollo` (Batedor Read-Only):** Para explorar e entender o código, mapear dependências e encontrar trechos sem qualquer risco de edições:
+- **`Explorador (Apollo)` (`@apollo` — Batedor Read-Only):** Para explorar e entender o código, mapear dependências e encontrar trechos sem qualquer risco de edições:
   ```text
   @apollo Localize onde as conexões WebSocket são autenticadas e resuma o fluxo com números de linha.
   ```
-- **`@hermes` (Especialista Backend):** Implementação backend com testes em TDD (RED -> GREEN -> REFACTOR).
-- **`@aphrodite` (Especialista Frontend):** Criação de componentes visuais, Tailwind CSS e acessibilidade WCAG.
-- **`@themis` (Auditora Independente):** Verificação independente de qualidade, testes, linters e segurança.
+- **`UI/UX (Aphrodite)` (`@aphrodite` — Especialista Frontend):** Criação de componentes visuais, Tailwind CSS e acessibilidade WCAG.
+- **`Revisora (Themis)` (`@themis` — Auditora Independente):** Verificação independente de qualidade, testes, linters e segurança.
 
 ---
 
 ## 5. Como Funciona a Execução (O Ciclo de Vida do Pantheon)
 
-O diagrama a seguir ilustra a colaboração entre Zeus, Athena, especialistas de código e Themis durante uma tarefa estruturada:
+O diagrama a seguir ilustra a colaboração entre `Coordenador (Zeus)`, `Arquiteta (Athena)`, especialistas de código e `Revisora (Themis)` durante uma tarefa estruturada:
 
 ```mermaid
 flowchart TD
-    User(["👤 Desenvolvedor"]) -->|"Demanda de Tarefa"| Zeus["⚡ @zeus (Orquestrador)"]
+    User(["👤 Desenvolvedor"]) -->|"Demanda de Tarefa"| Zeus["⚡ Coordenador (Zeus)"]
 
-    Zeus -->|Mudança pontual: ≤2 arquivos, ≤50 linhas| FastLane["⚡ Fast-Track (Direto ao Hermes/Aphrodite)"]
+    Zeus -->|Mudança pontual e delimitada| FastLane["⚡ Fast-Track (Direto ao Construtor/UI)"]
 
     Zeus -->|Funcionalidade complexa| Athena["🏛️ @athena (Arquiteta)"]
     Athena -->|"Exploração read-only"| Apollo["🔍 @apollo (Batedor)"]

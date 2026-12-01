@@ -246,6 +246,7 @@ async function git(cwd: string, args: readonly string[]): Promise<GitOutcome> {
       timeout: 30_000,
       maxBuffer: 32 * 1024 * 1024,
       env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+      windowsHide: true,
     })
     return { ok: true, code: 0, stdout, stderr }
   } catch (err: unknown) {

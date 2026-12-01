@@ -4,6 +4,25 @@
 > [CHANGELOG.md](https://github.com/ils15/pantheon-opencode/blob/main/CHANGELOG.md); this
 > page keeps the user-facing highlights that used to sit in the README.
 
+## v2.5.0
+
+- **Accessible EN/pt-BR Nomenclature & Onboarding:** Plain-language labels across TUI and Desktop (`Team & Flow` / `Equipe & Fluxo`, `Team Board`, `Runs & Subagents`, `Safety & Steps`, `Docs & Plans` with `Plan`/`Report`/`Decision (ADR)`, `Tools & Health`, `Risk Filter (J1)`), plus role-first onboarding and glossary.
+- **Full-Screen `/pantheon-artifacts` & Search:** Opens as a full-screen `ui.router` `<scrollbox>` view (with `m` modal toggle fallback), `/` live search, `r` refresh, `[done/total]` plan progress badges, and AA light-theme colors.
+- **Interactive `/pantheon-todo` & Clickable Sidebar:** Wrapped live `todowrite` panel with status filter (`f`), accurate `done/total` + progress bar, and clickable `Subagents (Dispatch)`, tools/gate, version, and `Tasks` sidebar blocks.
+- **OpenCode Desktop Cockpit Parity:** Adds `TitlebarItem`, *Safety & Steps* (`Tools & Health`, `Goals & Workstreams`, `Session Tasks`), *Docs & Plans* (search + `[done/total]` + rich reader), clickable *Runs & Subagents* cards (`ctx.tabs.open`), **Smart Routing** on KPI tiles, and `UI & Cockpit` + `Risk Filter (J1)` Settings.
+- **Streamlined Command Set:** Consolidated to 8 server + 4 TUI commands (folded `/pantheon-consolidate` into `/pantheon-optimize --consolidate`; removed `/pantheon-updates`, `/pantheon-whats-new`, and `/dispatch`).
+
+## v2.4.0
+
+- **Dependent Steps on a Locked Ledger:** `dependsOn` DAG prerequisites, topological `waves`, cycle/dangling detection, cross-process `<pid>:<uuid>` lock, explicit cascade rollback + `unblock_step`, and `.pantheon`-free anchored git checkpoints.
+- **Protected Ephemeral-Branch Merge:** `merge_ephemeral` with non-mutating `preview`, single-use SHA-pinned confirmation tokens, HEAD-drift/lease guards, and verified rollback recovery.
+- **FTS5 Strategy Learning Store & HTTP Cockpit:** `pantheon_strategy` (`candidate` → `proven` → `anti_pattern` with 90-day decay), fail-closed CI merge gate, and opt-in loopback read-only HTTP cockpit (`PANTHEON_COCKPIT=1`).
+
+## v2.3.4
+
+- **Swarm Mode Phase 1–2:** Ephemeral worker hierarchy (`spawn_ephemeral`), `#seq`-ordered `pantheon_board` handoffs, enforced `init_step` file leases and mid-turn `wallClockMs` deadlines, deadlock detection, and `verify_ephemeral`.
+- **Windows & Desktop Hardening:** `resolveShellBin()` auto-detects Git Bash / `COMSPEC` / `cmd.exe`, plus `ctx.layout.open` Desktop Cockpit & `ComposerPill` entry points.
+
 ## v2.2.0
 
 - **30 Native TypeScript Tools & All Roadmap Pillars:** FTS5 memory + multi-repo read-only federation (`PANTHEON_FEDERATED_REPOS`), checkpoints (`context_*`), durable goals (`goal_*`), structural codemap + AST (`code_*`, `ast_search`, `ast_rewrite`), post-edit LSP diagnostics (`tsc`/`pyright`/stdio + pooled TCP `PANTHEON_LSP_TCP_ENDPOINTS`), atomic Step-Ledger git checkpoints + `ctx.session.create` runner (`pantheon_step_ledger`), native `pantheon_worktree` & `ctx.worktree.transform` isolation, typed `pantheon_review_verdict` + `ctx.session.synthetic` remediation, bugfix `RED` reproduction gates, and `/pantheon-forge` stack detection.

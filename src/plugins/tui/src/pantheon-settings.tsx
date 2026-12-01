@@ -438,6 +438,7 @@ export function SettingsWindow(props: {
   fg?: any
   muted?: any
   warn?: any
+  light?: boolean
   hasKeyboard?: () => boolean
   onJumpTab?: (index: number) => void
   onSelectRow?: (id: string) => void
@@ -455,9 +456,76 @@ export function SettingsWindow(props: {
   onMouseDown?: () => void
 }) {
   const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === 'pt-BR'
+  const accent = () => props.warn ?? (props.light ? '#5b46e5' : '#a896ff')
+  const accentFg = () => (props.light ? '#ffffff' : '#0b1020')
+  const selectedBg = () => (props.light ? '#e4e4e7' : '#262626')
+  const selectedFg = () => (props.light ? '#18181b' : '#ffffff')
+  const selectedNoteFg = () => (props.light ? '#475569' : '#e5e7eb')
+  const buttonFg = () => (props.light ? '#18181b' : '#ffffff')
+  const tabDisplayTitle = (tabItem: SettingsTab) => {
+    const pt = isPt()
+    switch (tabItem.id) {
+      case 'gates':
+        return pt ? 'Portões' : 'Gates'
+      case 'decision':
+        return pt ? 'Roteamento Inteligente' : 'Smart Routing'
+      case 'preset':
+        return pt ? 'Modelos' : 'Models'
+      case 'tui':
+        return pt ? 'Visual (TUI)' : 'Appearance (TUI)'
+      case 'autonomy':
+        return pt ? 'Autonomia' : 'Autonomy'
+      case 'j1':
+        return pt ? 'Filtro de Risco (J1)' : 'Risk Filter (J1)'
+      case 'updates':
+        return pt ? 'Atualizações' : 'Updates'
+      case 'changelog':
+        return pt ? 'Novidades' : "What's New"
+      case 'doctor':
+        return pt ? 'Diagnóstico' : 'Diagnostics'
+      case 'about':
+        return pt ? 'Sobre' : 'About'
+      default:
+        return tabItem.title
+    }
+  }
+  const tabHelperSubtitle = (tabId: string) => {
+    const pt = isPt()
+    switch (tabId) {
+      case 'gates':
+        return pt
+          ? 'Ative ou desative verificações automáticas do Pantheon neste projeto.'
+          : 'Enable or disable automatic Pantheon safety checks for this project.'
+      case 'decision':
+        return pt
+          ? 'Escolha se decisões difíceis rodam no seu PC (grátis) ou em modelos na nuvem.'
+          : 'Choose whether tough routing calls run locally (free) or on cloud models.'
+      case 'j1':
+        return pt
+          ? 'Filtro de risco antes de ações destrutivas ou externas (definido via env).'
+          : 'Risk check before destructive or external tool calls (configured via env).'
+      case 'tui':
+        return pt
+          ? 'Idioma, cores, barras e layout da barra lateral no terminal.'
+          : 'Language, accent colors, gauges, and sidebar layout in the terminal.'
+      case 'autonomy':
+        return pt
+          ? 'Limites mensais de gasto e continuação automática de tarefas.'
+          : 'Monthly spend limits and automatic task continuation guardrails.'
+      default:
+        return undefined
+    }
+  }
   const formatValueDisplay = (val: string) => {
+    if (val === 'shadow') return isPt() ? 'só registrar (shadow)' : 'log only (shadow)'
+    if (val === 'warn') return isPt() ? 'avisar' : 'warn'
+    if (val === 'enforce') return isPt() ? 'bloquear' : 'block'
     if (!isPt()) return val
     switch (val) {
+      case 'active':
+        return 'ativo'
+      case 'off (env unset)':
+        return 'desativado (env não definida)'
       case 'enabled':
         return 'ativado'
       case 'disabled':
@@ -510,11 +578,7 @@ export function SettingsWindow(props: {
       border={!props.isDialog}
       {...(props.isDialog ? {} : { borderStyle: 'rounded' as const })}
       borderColor={
-        props.isDialog
-          ? undefined
-          : props.hasKeyboard?.()
-            ? (props.warn ?? '#fba970')
-            : (props.muted ?? '#52525b')
+        props.isDialog ? undefined : props.hasKeyboard?.() ? accent() : (props.muted ?? '#52525b')
       }
       paddingLeft={1}
       paddingRight={1}
@@ -554,14 +618,14 @@ export function SettingsWindow(props: {
                   paddingLeft={1}
                   paddingRight={1}
                   flexShrink={0}
-                  {...(isActive() ? { backgroundColor: '#262626' } : {})}
+                  {...(isActive() ? { backgroundColor: selectedBg() } : {})}
                 >
                   <text
                     wrapMode="none"
-                    fg={isActive() ? (props.warn ?? '#fba970') : props.muted}
+                    fg={isActive() ? accent() : props.muted}
                     {...(isActive() ? { attributes: 1 } : {})}
                   >
-                    {`${t.title}${tabDirty(props.draft(), t) ? ' ●' : ''}`}
+                    {`${tabDisplayTitle(t)}${tabDirty(props.draft(), t) ? ' ●' : ''}`}
                   </text>
                 </box>
               )
@@ -588,6 +652,13 @@ export function SettingsWindow(props: {
           minHeight={0}
           {...(props.maxHeight !== undefined ? { maxHeight: props.maxHeight } : {})}
         >
+          <Show when={tabHelperSubtitle(tab().id)}>
+            {(hint) => (
+              <text fg={props.muted} marginBottom={1}>
+                {hint()}
+              </text>
+            )}
+          </Show>
           <For each={tab().groups}>
             {(group) => (
               <box flexDirection="column" marginBottom={1}>
@@ -618,7 +689,7 @@ export function SettingsWindow(props: {
                     return (
                       <box
                         flexDirection="row"
-                        {...(isSelected() ? { backgroundColor: '#262626' } : {})}
+                        {...(isSelected() ? { backgroundColor: selectedBg() } : {})}
                         onMouseDown={() => {
                           props.onSelectRow?.(row.id)
                         }}
@@ -626,7 +697,7 @@ export function SettingsWindow(props: {
                         <box width={NAME_WIDTH + 2} flexShrink={0}>
                           <text
                             wrapMode="none"
-                            fg={isSelected() ? (props.warn ?? '#fba970') : props.fg}
+                            fg={isSelected() ? accent() : props.fg}
                             {...(isSelected() ? { attributes: 1 } : {})}
                           >
                             {`${gutter()}${row.name}`.padEnd(NAME_WIDTH + 2)}
@@ -644,13 +715,7 @@ export function SettingsWindow(props: {
                           >
                             <text
                               wrapMode="none"
-                              fg={
-                                isSelected()
-                                  ? '#ffffff'
-                                  : staged()
-                                    ? (props.warn ?? props.fg)
-                                    : props.muted
-                              }
+                              fg={isSelected() ? selectedFg() : staged() ? accent() : props.muted}
                               {...(isSelected() || staged() ? { attributes: 1 } : {})}
                             >
                               {`${valueCell()}${staged() ? ' ●' : ''}`.padEnd(VALUE_WIDTH)}
@@ -660,7 +725,9 @@ export function SettingsWindow(props: {
                         </Show>
                         <Show when={row.note !== undefined}>
                           <box flexGrow={1} flexShrink={1}>
-                            <text fg={isSelected() ? '#e5e7eb' : props.muted}>{row.note}</text>
+                            <text fg={isSelected() ? selectedNoteFg() : props.muted}>
+                              {row.note}
+                            </text>
                           </box>
                         </Show>
                       </box>
@@ -703,32 +770,32 @@ export function SettingsWindow(props: {
                   rowGap={1}
                 >
                   <box
-                    backgroundColor="#262626"
+                    backgroundColor={selectedBg()}
                     flexShrink={0}
                     onMouseDown={stopMouseEvent}
                     onMouseUp={(event: any) => handleMouseClick(event, props.onClose)}
                   >
-                    <text fg="#ffffff">{' Close '}</text>
+                    <text fg={buttonFg()}>{isPt() ? ' Fechar ' : ' Close '}</text>
                   </box>
                   <text fg={props.muted} flexShrink={0}>
                     {'  '}
                   </text>
                   <box
-                    backgroundColor="#262626"
+                    backgroundColor={selectedBg()}
                     flexShrink={0}
                     onMouseDown={() => props.onResetPage?.()}
                   >
-                    <text fg="#ffffff">{' Reset page '}</text>
+                    <text fg={buttonFg()}>{isPt() ? ' Resetar aba ' : ' Reset page '}</text>
                   </box>
                   <text fg={props.muted} flexShrink={0}>
                     {'  '}
                   </text>
                   <box
-                    backgroundColor="#262626"
+                    backgroundColor={selectedBg()}
                     flexShrink={0}
                     onMouseDown={() => props.onStageDefaults?.()}
                   >
-                    <text fg="#ffffff">{' Defaults '}</text>
+                    <text fg={buttonFg()}>{isPt() ? ' Padrões ' : ' Defaults '}</text>
                   </box>
                   <box flexGrow={1} minWidth={1} />
                   <text fg={props.muted} flexShrink={0}>
@@ -744,35 +811,31 @@ export function SettingsWindow(props: {
                 flexShrink={0}
                 rowGap={1}
               >
-                <box
-                  backgroundColor={props.warn ?? '#fba970'}
-                  flexShrink={0}
-                  onMouseDown={() => props.onSave?.()}
-                >
-                  <text fg="#000000">{isPt() ? ' Salvar ' : ' Save '}</text>
+                <box backgroundColor={accent()} flexShrink={0} onMouseDown={() => props.onSave?.()}>
+                  <text fg={accentFg()}>{isPt() ? ' Salvar ' : ' Save '}</text>
                 </box>
                 <text fg={props.muted} flexShrink={0}>
                   {'  '}
                 </text>
                 <box
-                  backgroundColor="#262626"
+                  backgroundColor={selectedBg()}
                   flexShrink={0}
                   onMouseDown={() => props.onDiscard?.()}
                 >
-                  <text fg="#ffffff">{isPt() ? ' Descartar ' : ' Discard '}</text>
+                  <text fg={buttonFg()}>{isPt() ? ' Descartar ' : ' Discard '}</text>
                 </box>
                 <text fg={props.muted} flexShrink={0}>
                   {'  '}
                 </text>
                 <box
-                  backgroundColor="#262626"
+                  backgroundColor={selectedBg()}
                   flexShrink={0}
                   onMouseDown={() => props.onResetPage?.()}
                 >
-                  <text fg="#ffffff">{isPt() ? ' Redefinir página ' : ' Reset page '}</text>
+                  <text fg={buttonFg()}>{isPt() ? ' Redefinir página ' : ' Reset page '}</text>
                 </box>
                 <box flexGrow={1} minWidth={1} />
-                <text fg={props.warn ?? '#f59e0b'} flexShrink={0}>
+                <text fg={accent()} flexShrink={0}>
                   {isPt() ? 'alterações não salvas' : 'unsaved changes'}
                 </text>
               </box>
@@ -800,31 +863,31 @@ export function SettingsWindow(props: {
       >
         <box flexDirection="column">
           <box flexDirection="row">
-            <text fg={props.warn ?? '#f59e0b'} attributes={1}>
+            <text fg={accent()} attributes={1}>
               {isPt() ? 'Deseja salvar as alterações?  ' : 'Keep your changes?  '}
             </text>
             <box
-              backgroundColor={props.warn ?? '#fba970'}
+              backgroundColor={accent()}
               onMouseDown={stopMouseEvent}
               onMouseUp={(event: any) => handleMouseClick(event, props.onSave)}
             >
-              <text fg="#000000">{isPt() ? ' Salvar ' : ' Save '}</text>
+              <text fg={accentFg()}>{isPt() ? ' Salvar ' : ' Save '}</text>
             </box>
             <text fg={props.muted}>{'  '}</text>
             <box
-              backgroundColor="#262626"
+              backgroundColor={selectedBg()}
               onMouseDown={stopMouseEvent}
               onMouseUp={(event: any) => handleMouseClick(event, props.onDiscard)}
             >
-              <text fg="#ffffff">{isPt() ? ' Descartar ' : ' Discard '}</text>
+              <text fg={buttonFg()}>{isPt() ? ' Descartar ' : ' Discard '}</text>
             </box>
             <text fg={props.muted}>{'  '}</text>
             <box
-              backgroundColor="#262626"
+              backgroundColor={selectedBg()}
               onMouseDown={stopMouseEvent}
               onMouseUp={(event: any) => handleMouseClick(event, props.onCancelExit)}
             >
-              <text fg="#ffffff">{isPt() ? ' Continuar editando ' : ' Keep editing '}</text>
+              <text fg={buttonFg()}>{isPt() ? ' Continuar editando ' : ' Keep editing '}</text>
             </box>
           </box>
           <text fg={props.muted}>
@@ -1068,7 +1131,12 @@ function createWindowController(
       setUpdating(false)
       setAvailableUpdateVersion(null)
       setNotice('[OK] plugin updated — restart OpenCode to reload')
-      execFile('opencode', ['reload'], { cwd: workspaceDir, timeout: 15_000 }, () => {})
+      execFile(
+        'opencode',
+        ['reload'],
+        { cwd: workspaceDir, timeout: 15_000, windowsHide: true },
+        () => {},
+      )
       try {
         context.ui.toast?.show?.({
           variant: 'info',
@@ -1081,7 +1149,7 @@ function createWindowController(
     execFile(
       'opencode',
       ['plugin', 'update', pkgSpec],
-      { cwd: workspaceDir, timeout: 60_000 },
+      { cwd: workspaceDir, timeout: 60_000, windowsHide: true },
       (err) => {
         if (!err) {
           finishSuccess()
@@ -1090,33 +1158,38 @@ function createWindowController(
         execFile(
           'opencode',
           ['plugin', 'add', pkgSpec],
-          { cwd: workspaceDir, timeout: 60_000 },
+          { cwd: workspaceDir, timeout: 60_000, windowsHide: true },
           (addErr) => {
             if (!addErr) {
               finishSuccess()
               return
             }
-            execFile('npm', ['install', '-g', pkgSpec], { timeout: 60_000 }, (npmErr) => {
-              setUpdating(false)
-              if (npmErr) {
-                setNotice(`run in terminal: opencode plugin update ${pkgSpec}`)
-                try {
-                  context.ui.toast?.show?.({
-                    variant: 'warning',
-                    message: `Update requires terminal permissions: run \`opencode plugin update ${pkgSpec}\``,
-                  })
-                } catch {}
-              } else {
-                setAvailableUpdateVersion(null)
-                setNotice('[OK] update complete — restart OpenCode to reload the plugin')
-                try {
-                  context.ui.toast?.show?.({
-                    variant: 'info',
-                    message: 'Pantheon updated successfully!',
-                  })
-                } catch {}
-              }
-            })
+            execFile(
+              'npm',
+              ['install', '-g', pkgSpec],
+              { timeout: 60_000, windowsHide: true },
+              (npmErr) => {
+                setUpdating(false)
+                if (npmErr) {
+                  setNotice(`run in terminal: opencode plugin update ${pkgSpec}`)
+                  try {
+                    context.ui.toast?.show?.({
+                      variant: 'warning',
+                      message: `Update requires terminal permissions: run \`opencode plugin update ${pkgSpec}\``,
+                    })
+                  } catch {}
+                } else {
+                  setAvailableUpdateVersion(null)
+                  setNotice('[OK] update complete — restart OpenCode to reload the plugin')
+                  try {
+                    context.ui.toast?.show?.({
+                      variant: 'info',
+                      message: 'Pantheon updated successfully!',
+                    })
+                  } catch {}
+                }
+              },
+            )
           },
         )
       },
@@ -1602,8 +1675,16 @@ function SettingsPage(props: {
     navigateBack(context, returnRoute !== undefined ? { returnRoute } : {}),
   )
   const theme = context.theme?.text ?? {}
-  const accent = () => resolveAccentColor(tuiPrefs().theme?.accent, context.theme)
-  const warn = () => accent()
+  const light = () => (context as any).themeMode === 'light'
+  const warn = () => {
+    const pref = tuiPrefs().theme?.accent
+    if (pref && pref !== 'host' && pref !== 'pantheon') {
+      return resolveAccentColor(pref, context.theme)
+    }
+    const hostWarn = context.theme?.text?.feedback?.warning?.base
+    if (pref === 'host' && hostWarn) return hostWarn
+    return light() ? '#5b46e5' : '#a896ff'
+  }
   // The page owns the keyboard while mounted: push an input MODE so the
   // composer's base-mode layers sleep (they eat escape and plain letters —
   // the host's own menus push a mode for exactly this). The page layer is
@@ -1631,6 +1712,7 @@ function SettingsPage(props: {
       fg={theme.base}
       muted={theme.muted}
       warn={warn()}
+      light={light()}
       onJumpTab={(idx) => controller.api.jumpTab(idx)}
       onSelectRow={(id) => controller.api.selectById?.(id)}
       onCycleValue={(id, dir) => controller.api.cycleRowById?.(id, dir)}
@@ -1682,8 +1764,16 @@ let dialogDismiss: () => void = () => {}
 function openSettingsDialog(context: Context): void {
   const controller = createWindowController(context, () => dialogDismiss())
   const theme = context.theme?.text ?? {}
-  const accent = () => resolveAccentColor(tuiPrefs().theme?.accent, context.theme)
-  const warn = () => accent()
+  const light = () => (context as any).themeMode === 'light'
+  const warn = () => {
+    const pref = tuiPrefs().theme?.accent
+    if (pref && pref !== 'host' && pref !== 'pantheon') {
+      return resolveAccentColor(pref, context.theme)
+    }
+    const hostWarn = context.theme?.text?.feedback?.warning?.base
+    if (pref === 'host' && hostWarn) return hostWarn
+    return light() ? '#5b46e5' : '#a896ff'
+  }
   controller.cleanup = () => {
     pageApi = undefined
     setBlocking(false)
@@ -1721,6 +1811,7 @@ function openSettingsDialog(context: Context): void {
           fg={theme.base}
           muted={theme.muted}
           warn={warn()}
+          light={light()}
           isDialog={true}
           maxHeight={maxHeight()}
           onJumpTab={(idx) => controller.api.jumpTab(idx)}
@@ -1852,8 +1943,16 @@ function InSessionSettingsWindow(props: { context: Context; sessionID: string })
   pageApi = controller.api
 
   const theme = (context as any).theme?.text ?? {}
-  const accent = () => resolveAccentColor(tuiPrefs().theme?.accent, context.theme)
-  const warn = () => accent()
+  const light = () => (context as any).themeMode === 'light'
+  const warn = () => {
+    const pref = tuiPrefs().theme?.accent
+    if (pref && pref !== 'host' && pref !== 'pantheon') {
+      return resolveAccentColor(pref, context.theme)
+    }
+    const hostWarn = (context as any).theme?.text?.feedback?.warning?.base
+    if (pref === 'host' && hostWarn) return hostWarn
+    return light() ? '#5b46e5' : '#a896ff'
+  }
 
   return (
     <SettingsWindow
@@ -1875,6 +1974,7 @@ function InSessionSettingsWindow(props: { context: Context; sessionID: string })
       fg={theme.base}
       muted={theme.muted}
       warn={warn()}
+      light={light()}
       hasKeyboard={hasKeyboard}
       onJumpTab={(idx) => controller.api.jumpTab(idx)}
       onSelectRow={(id) => controller.api.selectById?.(id)}

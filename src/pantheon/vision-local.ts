@@ -349,6 +349,7 @@ export function tesseractAvailable(): boolean {
     const result = spawnSync('tesseract', ['--version'], {
       timeout: TESSERACT_PROBE_TIMEOUT_MS,
       encoding: 'utf8',
+      windowsHide: true,
     })
     tesseractProbe = result.status === 0
   } catch {
@@ -370,6 +371,7 @@ export async function runTesseractOcr(bytes: Uint8Array, _mime: string): Promise
       maxBuffer: TESSERACT_MAX_OUTPUT_BYTES,
       timeout: TESSERACT_OCR_TIMEOUT_MS,
       encoding: 'utf8',
+      windowsHide: true,
     })
     if (result.status !== 0 || typeof result.stdout !== 'string') return null
     const text = result.stdout.trim()

@@ -533,7 +533,7 @@ test('gui.tsx and cockpit.tsx expose @mention interaction graph and #seq replay 
   assert.match(guiSrc, /edge\.replyToSeq/)
 
   const cockpitSrc = readFileSync(join(root, 'src/plugins/tui/src/cockpit.tsx'), 'utf8')
-  assert.match(cockpitSrc, /I18N\.cockpit\.interactionGraph/)
+  assert.match(cockpitSrc, /AGENT HANDOFFS|TROCAS ENTRE AGENTES/)
   assert.match(cockpitSrc, /snapshot\(\)\.interactions\.edges/)
 })
 
@@ -647,13 +647,97 @@ test('cockpit marks an unreadable step ledger as corrupt instead of an empty ste
     const corrupt = buildCockpitSnapshot({ workspaceDir: dir, children: [] })
     assert.equal(corrupt.flightdeck.stepsCorrupt, true)
     assert.equal(corrupt.flightdeck.steps.length, 0)
-    const surface = corrupt.overview.surfaces.find((s) => s.label === 'Step-Ledger & Checkpoints')
+    const surface = corrupt.overview.surfaces.find((s) => s.label === 'Task Steps & Checkpoints')
     assert.ok(surface)
     assert.match(surface.status, /unreadable/)
+
+    const corruptPt = buildCockpitSnapshot({ workspaceDir: dir, children: [], isPt: true })
+    const surfacePt = corruptPt.overview.surfaces.find((s) => s.label === 'Etapas & Checkpoints')
+    assert.ok(surfacePt)
+    assert.match(surfacePt.status, /ilegível/)
 
     const replay = formatCockpitReplayArtifact(corrupt)
     assert.match(replay.markdown, /unreadable \(corrupt\)/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('computeTidyDagLayout resolves stale running status, filters probe slugs, and sets nodeKind/taskPreview', async () => {
+  const { computeTidyDagLayout, computeRadialHubLayout } = await import(
+    '../src/plugins/tui/src/cockpit-state.ts'
+  )
+  const NOW = 1_800_000_000_000
+  const layout = computeTidyDagLayout({
+    now: NOW,
+    events: [
+      {
+        kind: 'subagent:start',
+        agent: 'themis',
+        status: 'running',
+        timestamp: NOW - 15 * 60_000,
+      },
+      {
+        kind: 'subagent:start',
+        agent: 'athena',
+        status: 'running',
+        timestamp: NOW - 10 * 60_000,
+      },
+      {
+        kind: 'subagent:stop',
+        agent: 'athena',
+        status: 'done',
+        timestamp: NOW - 9 * 60_000,
+      },
+      {
+        kind: 'ephemeral:worker',
+        baseAgent: 'hermes',
+        agent: 'hermes',
+        stepKey: 'observability',
+        detail: 'Audit telemetry',
+        status: 'done',
+      },
+      {
+        kind: 'ephemeral:worker',
+        baseAgent: 'hermes',
+        role: 'win-val-schema-probe',
+        status: 'done',
+      },
+      {
+        kind: 'ephemeral:worker',
+        baseAgent: 'hermes',
+        role: 'ephemeral-auth',
+        detail: 'Implement passkey endpoint',
+        status: 'done',
+      },
+    ],
+    activeJobs: [
+      {
+        agent: 'apollo',
+        status: 'running',
+        title: 'Inspect artifacts discovery',
+        updatedAt: NOW - 10_000,
+      },
+    ],
+  })
+
+  const ids = new Set(layout.nodes.map((n) => n.id))
+  assert.equal(ids.has('win-val-schema-probe'), false)
+  assert.equal(ids.has('observability'), false)
+  assert.equal(ids.has('ephemeral-auth'), true)
+
+  const byId = new Map(layout.nodes.map((n) => [n.id, n]))
+  assert.equal(byId.get('themis')?.status, 'idle')
+  assert.equal(byId.get('athena')?.status, 'done')
+  assert.equal(byId.get('apollo')?.status, 'running')
+  assert.equal(byId.get('apollo')?.nodeKind, 'agent')
+  assert.equal(byId.get('apollo')?.taskPreview, 'Inspect artifacts discovery')
+  assert.equal(byId.get('ephemeral-auth')?.nodeKind, 'worker')
+  assert.equal(byId.get('ephemeral-auth')?.taskPreview, 'Implement passkey endpoint')
+  assert.equal(byId.get('zeus')?.taskPreview, 'Orchestration & synthesis')
+
+  const radial = computeRadialHubLayout(layout)
+  const radialApollo = radial.nodes.find((n) => n.id === 'apollo')
+  assert.equal(radialApollo?.taskPreview, 'Inspect artifacts discovery')
+  assert.equal(radialApollo?.nodeKind, 'agent')
 })

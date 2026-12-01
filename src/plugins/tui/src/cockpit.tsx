@@ -8,12 +8,15 @@
  */
 
 import type { Context, WindowRoute } from '@opencode/plugin/tui/context'
+import { useTerminalDimensions } from '@opentui/solid'
 import { createSignal, For, onCleanup, onMount, Show } from 'solid-js'
+import { artifactKindBadge, formatTaskProgress } from './artifacts-state.ts'
 import {
   buildCockpitSnapshot,
   type CockpitChildEntry,
   type CockpitLogEntry,
   type CockpitTabId,
+  formatCockpitDuration,
   writeCockpitReplayArtifact,
 } from './cockpit-state.ts'
 import { handleMouseClick, stopMouseEvent } from './mouse-click'
@@ -24,12 +27,13 @@ const ROUTE_NAME = 'pantheon.cockpit'
 const ROUTE_MODE = 'pantheon-cockpit'
 const TABS: ReadonlyArray<{
   readonly id: CockpitTabId
-  readonly label: string
+  readonly en: string
+  readonly pt: string
   readonly key: string
 }> = [
-  { id: 'overview', label: '1 Overview', key: '1' },
-  { id: 'swarm', label: '2 Swarm', key: '2' },
-  { id: 'flightdeck', label: '3 Flightdeck', key: '3' },
+  { id: 'overview', en: '1 Overview', pt: '1 Visão Geral', key: '1' },
+  { id: 'swarm', en: '2 Team', pt: '2 Equipe', key: '2' },
+  { id: 'flightdeck', en: '3 Safety & Steps', pt: '3 Segurança & Passos', key: '3' },
 ]
 
 let routerReady = false
@@ -40,52 +44,34 @@ let cockpitController:
       prevTab: () => void
       moveRow: (delta: number) => void
       toggleDetail: () => void
+      openArtifacts: () => void
       exportReplay: () => void
       refresh: () => void
       close: () => void
     }
   | undefined
 const [cockpitOpen, setCockpitOpen] = createSignal(false)
+/** Tab the next mount starts on (set by `openPantheonCockpit`, consumed once). */
+let pendingInitialTab: CockpitTabId = 'overview'
 
-function collectLiveChildren(context: any, rootSessionID?: string): CockpitChildEntry[] {
-  try {
-    const rawList = context?.data?.session?.list?.()
-    if (!Array.isArray(rawList)) return []
-    return rawList
-      .filter(
-        (s: any) =>
-          s && typeof s.id === 'string' && (!rootSessionID || s.parentID === rootSessionID),
-      )
-      .slice(0, 20)
-      .map((s: any) => {
-        const statusRaw = context?.data?.session?.status?.(s.id)
-        const status: CockpitChildEntry['status'] =
-          statusRaw === 'busy' || statusRaw === 'running'
-            ? 'running'
-            : statusRaw === 'error'
-              ? 'failed'
-              : statusRaw === 'interrupted'
-                ? 'interrupted'
-                : 'completed'
-        const created = typeof s.time?.created === 'number' ? s.time.created : Date.now()
-        const updated = typeof s.time?.updated === 'number' ? s.time.updated : created
-        return {
-          id: s.id,
-          agent: String(s.agent ?? s.title ?? 'specialist').split(/\s+/)[0] ?? 'specialist',
-          kind: String(s.kind ?? 'task'),
-          status,
-          cost: typeof s.cost === 'number' ? s.cost : 0,
-          startedAt: created,
-          updatedAt: updated,
-          tokens:
-            typeof s.tokens?.input === 'number' ? s.tokens.input + (s.tokens?.output ?? 0) : 0,
-          model: typeof s.model === 'string' ? s.model : undefined,
-        }
-      })
-  } catch {
-    return []
-  }
+/** Live data the host-aware layer (index.tsx) feeds the cockpit. Injected so
+ *  the cockpit reuses the exact collectors the sidebar and Dispatch panel use
+ *  (V2 `session.family` / `session.message.list`) instead of its own copy. */
+export interface CockpitTelemetry {
+  readonly title?: string
+  readonly modelName?: string
+  readonly contextTokens: number
+  readonly contextWindow: number
+  readonly sessionCost?: number
 }
+
+export interface CockpitProviders {
+  readonly children?: (context: any, sessionID: string | undefined) => CockpitChildEntry[]
+  readonly telemetry?: (context: any, sessionID: string | undefined) => CockpitTelemetry
+  readonly openArtifacts?: (initialArtifactId?: string) => void
+}
+
+let cockpitProviders: CockpitProviders = {}
 
 function collectHostLogs(): CockpitLogEntry[] {
   const g = globalThis as { __pantheonCockpitLogs?: CockpitLogEntry[] }
@@ -93,65 +79,61 @@ function collectHostLogs(): CockpitLogEntry[] {
   return g.__pantheonCockpitLogs
 }
 
-function collectSessionTelemetry(
-  context: any,
-  sessionID?: string,
-): {
-  title?: string
-  modelName?: string
-  contextTokens: number
-  contextWindow: number
-  sessionCost?: number
-} {
-  const sInfo = sessionID ? context?.data?.session?.info?.(sessionID) : undefined
-  const messages: any[] = sessionID ? (context?.data?.session?.messages?.(sessionID) ?? []) : []
-  let contextTokens = typeof sInfo?.tokens?.input === 'number' ? sInfo.tokens.input : 0
-  let modelName: string | undefined = typeof sInfo?.model === 'string' ? sInfo.model : undefined
-  let totalCost = typeof sInfo?.cost === 'number' ? sInfo.cost : 0
-  let sawMsgCost = false
-  if (Array.isArray(messages) && messages.length > 0) {
-    for (const msg of messages) {
-      if (!msg || typeof msg !== 'object') continue
-      if (typeof msg.cost === 'number' && Number.isFinite(msg.cost)) {
-        totalCost += msg.cost
-        sawMsgCost = true
-      }
-    }
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const msg = messages[i]
-      if (msg?.role === 'assistant' || msg?.type === 'assistant') {
-        const t = msg.tokens
-        if (t && typeof t === 'object') {
-          const total =
-            (Number(t.input) || 0) +
-            (Number(t.output) || 0) +
-            (Number(t.reasoning) || 0) +
-            (Number(t.cache?.read) || 0) +
-            (Number(t.cache?.write) || 0)
-          if (total > 0) {
-            contextTokens = total
-            if (!modelName && typeof msg.modelID === 'string') modelName = msg.modelID
-            break
-          }
-        }
-      }
-    }
+function safeChildren(context: any, sessionID: string | undefined): CockpitChildEntry[] {
+  try {
+    return cockpitProviders.children?.(context, sessionID) ?? []
+  } catch {
+    return []
   }
-  const modelsCatalog = context?.data?.provider?.models?.() ?? []
-  let contextWindow = 1_000_000
-  if (Array.isArray(modelsCatalog) && modelName) {
-    const hit = modelsCatalog.find((m: any) => m?.id === modelName || m?.modelID === modelName)
-    if (typeof hit?.limit?.context === 'number' && hit.limit.context > 0) {
-      contextWindow = hit.limit.context
-    }
+}
+
+function safeTelemetry(context: any, sessionID: string | undefined): CockpitTelemetry {
+  try {
+    const t = cockpitProviders.telemetry?.(context, sessionID)
+    if (t) return t
+  } catch {
+    /* fall through */
   }
-  return {
-    title: typeof sInfo?.title === 'string' ? sInfo.title : undefined,
-    modelName,
-    contextTokens,
-    contextWindow,
-    sessionCost: sawMsgCost || typeof sInfo?.cost === 'number' ? totalCost : undefined,
-  }
+  return { contextTokens: 0, contextWindow: 0 }
+}
+
+function swarmStatusColor(status: string, light = false): string {
+  return status === 'running'
+    ? light
+      ? '#047857'
+      : '#49d9ab'
+    : status === 'failed'
+      ? light
+        ? '#b91c1c'
+        : '#f87171'
+      : status === 'interrupted'
+        ? light
+          ? '#b45309'
+          : '#fbbf24'
+        : light
+          ? '#0369a1'
+          : '#38bdf8'
+}
+
+function kindTone(kind: 'plan' | 'report' | 'adr', light = false): string {
+  return kind === 'plan'
+    ? light
+      ? '#5b46e5'
+      : '#a896ff'
+    : kind === 'report'
+      ? light
+        ? '#1d4ed8'
+        : '#60a5fa'
+      : light
+        ? '#047857'
+        : '#49d9ab'
+}
+
+function clipText(text: string, maxLen: number): string {
+  if (maxLen <= 0) return ''
+  if (text.length <= maxLen) return text
+  if (maxLen === 1) return '…'
+  return `${text.slice(0, maxLen - 1)}…`
 }
 
 export function CockpitView(props: {
@@ -162,11 +144,24 @@ export function CockpitView(props: {
 }) {
   const lang = () => resolveLanguage(tuiPrefs().layout?.language)
   const isPt = () => lang() === 'pt-BR'
-  const [tab, setTab] = createSignal<CockpitTabId>('overview')
+  const [tab, setTab] = createSignal<CockpitTabId>(pendingInitialTab)
+  pendingInitialTab = 'overview'
   const [selectedRow, setSelectedRow] = createSignal(0)
   const [showDetail, setShowDetail] = createSignal(false)
   const [exportNote, setExportNote] = createSignal<string | null>(null)
   const [tick, setTick] = createSignal(0)
+  let dims: (() => { width: number }) | undefined
+  try {
+    dims = useTerminalDimensions()
+  } catch {
+    dims = undefined
+  }
+  /** Terminal columns; 100 when the host does not report them. */
+  const cols = () => dims?.().width ?? 100
+  /** Usable inner width inside the 2-cell horizontal padding. */
+  const innerWidth = () => Math.max(40, Math.min(120, cols() - 4))
+  /** Room left for the task description on a Swarm row. */
+  const descMax = () => Math.max(8, Math.min(60, innerWidth() - (cols() < 76 ? 50 : 56)))
 
   const formatAttentionBadge = (
     category: 'decision' | 'failure' | 'review' | 'stuck' | 'quota',
@@ -188,7 +183,7 @@ export function CockpitView(props: {
   const snapshot = () => {
     tick()
     const sid = activeSid()
-    const telemetry = collectSessionTelemetry(props.context, sid)
+    const telemetry = safeTelemetry(props.context, sid)
     return buildCockpitSnapshot({
       workspaceDir: props.workspaceDir,
       sessionTitle: telemetry.title,
@@ -196,16 +191,27 @@ export function CockpitView(props: {
       contextTokens: telemetry.contextTokens,
       contextWindow: telemetry.contextWindow,
       sessionCost: telemetry.sessionCost,
-      children: collectLiveChildren(props.context, sid),
+      children: safeChildren(props.context, sid),
       events: collectHostLogs(),
       isPt: isPt(),
+      now: Date.now(),
     })
   }
 
   const fg = () => props.context?.theme?.text?.base
   const muted = () => props.context?.theme?.text?.muted ?? fg()
-  const accent = () => resolveAccentColor(tuiPrefs().theme?.accent, props.context?.theme)
-  const success = () => props.context?.theme?.text?.feedback?.success?.base ?? accent()
+  const isLight = () => props.context?.themeMode === 'light'
+  const accent = () => {
+    const pref = tuiPrefs().theme?.accent
+    if (pref && pref !== 'host' && pref !== 'pantheon') {
+      return resolveAccentColor(pref, props.context?.theme)
+    }
+    const hostWarn = props.context?.theme?.text?.feedback?.warning?.base
+    if (pref === 'host' && hostWarn) return hostWarn
+    return isLight() ? '#5b46e5' : '#a896ff'
+  }
+  const success = () =>
+    isLight() ? '#047857' : (props.context?.theme?.text?.feedback?.success?.base ?? '#49d9ab')
   const errFg = () => props.context?.theme?.text?.feedback?.error?.base ?? accent()
 
   onMount(() => {
@@ -239,11 +245,21 @@ export function CockpitView(props: {
             ? snap.swarm.rows.length
             : tab() === 'flightdeck'
               ? Math.max(snap.flightdeck.steps.length, snap.flightdeck.logs.length)
-              : 0
+              : snap.overview.recentArtifacts.length
         if (max <= 0) return
         setSelectedRow((cur) => Math.max(0, Math.min(max - 1, cur + delta)))
       },
-      toggleDetail: () => setShowDetail((v) => !v),
+      toggleDetail: () => {
+        if (tab() === 'overview') cockpitController?.openArtifacts()
+        else setShowDetail((v) => !v)
+      },
+      openArtifacts: () => {
+        if (!cockpitProviders.openArtifacts) return
+        const snap = snapshot()
+        const first =
+          tab() === 'overview' ? snap.overview.recentArtifacts[selectedRow()] : undefined
+        cockpitProviders.openArtifacts(first?.id)
+      },
       exportReplay: () => {
         try {
           const relPath = writeCockpitReplayArtifact(props.workspaceDir, snapshot())
@@ -299,14 +315,14 @@ export function CockpitView(props: {
                 <text
                   fg={active() ? accent() : muted()}
                   attributes={active() ? 1 : 0}
-                >{`[${t.label}]`}</text>
+                >{`[${isPt() ? t.pt : t.en}]`}</text>
               </box>
             )
           }}
         </For>
       </box>
 
-      <text fg={muted()}>{'─'.repeat(72)}</text>
+      <text fg={muted()}>{'─'.repeat(innerWidth())}</text>
 
       {/* Page 1: Overview */}
       <Show when={tab() === 'overview'}>
@@ -314,17 +330,113 @@ export function CockpitView(props: {
           <text fg={accent()} attributes={1}>
             {t(I18N.cockpit.tokenMeter, lang())}
           </text>
-          <text fg={fg()}>
-            {`Velocity: ${snapshot().overview.velocityBars}   Context: ${snapshot().overview.contextGauge}   Spend: $${snapshot().overview.sessionCost.toFixed(4)}`}
-          </text>
+          <box flexDirection="row">
+            <text fg={muted()}>{isPt() ? 'Contexto ' : 'Context '}</text>
+            <text
+              fg={
+                snapshot().overview.contextPercent >= 85
+                  ? errFg()
+                  : snapshot().overview.contextPercent >= 60
+                    ? accent()
+                    : success()
+              }
+            >
+              {snapshot().overview.contextTokens > 0
+                ? snapshot().overview.contextGauge
+                : isPt()
+                  ? '(sem leitura de contexto ainda)'
+                  : '(no context reading yet)'}
+            </text>
+            <text fg={muted()}>{isPt() ? '   Gasto ' : '   Spend '}</text>
+            <text fg={success()}>{`$${snapshot().overview.sessionCost.toFixed(4)}`}</text>
+          </box>
+          <Show when={snapshot().overview.velocityBars !== ''}>
+            <box flexDirection="row">
+              <text fg={muted()}>{isPt() ? 'Tokens/subagente ' : 'Tokens/subagent '}</text>
+              <text fg={accent()}>{snapshot().overview.velocityBars}</text>
+            </box>
+          </Show>
 
           <box marginTop={1} flexDirection="column">
             <text fg={accent()} attributes={1}>
-              {t(I18N.cockpit.runtimeSurfaces, lang())}
+              {isPt() ? 'FERRAMENTAS & SAÚDE' : 'TOOLS & HEALTH'}
             </text>
             <For each={snapshot().overview.surfaces}>
-              {(item) => <text fg={fg()}>{`  ● ${item.label.padEnd(28)} ${item.status}`}</text>}
+              {(item) => {
+                const labelWidth = Math.min(28, Math.max(16, Math.floor(innerWidth() * 0.42)))
+                const statusMax = Math.max(10, innerWidth() - labelWidth - 6)
+                const isIssue =
+                  item.status === 'missing' ||
+                  item.status === 'ausente' ||
+                  item.status.startsWith('unreadable') ||
+                  item.status.startsWith('ilegível')
+                const isIdle = item.status === 'idle' || item.status === 'ocioso'
+                const dotColor = isIssue ? errFg() : isIdle ? muted() : success()
+                const dotGlyph = isIssue ? '  ✗ ' : isIdle ? '  ○ ' : '  ● '
+                return (
+                  <box flexDirection="row">
+                    <text fg={dotColor}>{dotGlyph}</text>
+                    <text fg={fg()}>{clipText(item.label, labelWidth).padEnd(labelWidth)}</text>
+                    <text fg={isIssue ? errFg() : muted()}>
+                      {` ${clipText(item.status, statusMax)}`}
+                    </text>
+                  </box>
+                )
+              }}
             </For>
+          </box>
+
+          {/* Recent docs & plans — Enter/a opens the reader on the selected one */}
+          <box marginTop={1} flexDirection="column">
+            <text fg={accent()} attributes={1}>
+              {`${isPt() ? 'Docs & Planos recentes' : 'Recent Docs & Plans'} (${snapshot().overview.artifactCounts.all})`}
+            </text>
+            <Show
+              when={snapshot().overview.recentArtifacts.length > 0}
+              fallback={
+                <text fg={muted()}>
+                  {isPt()
+                    ? '  nenhum plano, relatório ou decisão ainda'
+                    : '  no plans, reports or decisions yet'}
+                </text>
+              }
+            >
+              <For each={snapshot().overview.recentArtifacts}>
+                {(art, idx) => {
+                  const sel = () => idx() === selectedRow()
+                  const progress = formatTaskProgress(art)
+                  const progressBadge = progress ? `[${progress}] ` : ''
+                  const kindTag = `[${artifactKindBadge(art.kind, isPt()).toUpperCase()}]`
+                  const titleMax = Math.max(
+                    12,
+                    Math.min(44, innerWidth() - 22 - progressBadge.length),
+                  )
+                  const allTasksDone =
+                    progress !== '' &&
+                    art.tasksDone !== undefined &&
+                    art.tasksDone === art.tasksTotal
+                  return (
+                    <box
+                      flexDirection="row"
+                      onMouseDown={stopMouseEvent}
+                      onMouseUp={(event: any) =>
+                        handleMouseClick(event, () => cockpitProviders.openArtifacts?.(art.id))
+                      }
+                    >
+                      <text fg={sel() ? accent() : muted()}>{sel() ? '  ▸ ' : '    '}</text>
+                      <text fg={kindTone(art.kind, isLight())}>{kindTag.padEnd(11)}</text>
+                      <Show when={progressBadge !== ''}>
+                        <text fg={allTasksDone ? success() : accent()}>{progressBadge}</text>
+                      </Show>
+                      <text fg={sel() ? fg() : muted()} attributes={sel() ? 1 : 0}>
+                        {clipText(art.title, titleMax).padEnd(titleMax + 1)}
+                      </text>
+                      <text fg={muted()}>{art.age}</text>
+                    </box>
+                  )
+                }}
+              </For>
+            </Show>
           </box>
 
           <box marginTop={1} flexDirection="column">
@@ -338,17 +450,97 @@ export function CockpitView(props: {
         </box>
       </Show>
 
-      {/* Page 2: Swarm */}
+      {/* Page 2: Team */}
       <Show when={tab() === 'swarm'}>
         <box flexDirection="column" marginTop={1}>
           <text fg={fg()} attributes={1}>
-            {`● ${snapshot().swarm.activeCount} active  ✓ ${snapshot().swarm.completedCount} done  ✗ ${snapshot().swarm.failedCount} failed  · $${snapshot().swarm.totalCost.toFixed(4)}  · ${snapshot().threads.totalMessages} msgs (#${snapshot().threads.headSeq})  · ${snapshot().attention.length} attn`}
+            {isPt()
+              ? `● ${snapshot().swarm.activeCount} ativos  ◐ ${snapshot().swarm.waitingCount} aguardando  ✓ ${snapshot().swarm.completedCount} concluídos  ✗ ${snapshot().swarm.failedCount} falhas  · $${snapshot().swarm.totalCost.toFixed(4)}${cols() >= 100 ? `  · ${snapshot().threads.totalMessages} msgs (#${snapshot().threads.headSeq})` : ''}  · ${snapshot().attention.length} atenção`
+              : `● ${snapshot().swarm.activeCount} active  ◐ ${snapshot().swarm.waitingCount} waiting  ✓ ${snapshot().swarm.completedCount} done  ✗ ${snapshot().swarm.failedCount} failed  · $${snapshot().swarm.totalCost.toFixed(4)}${cols() >= 100 ? `  · ${snapshot().threads.totalMessages} msgs (#${snapshot().threads.headSeq})` : ''}  · ${snapshot().attention.length} attn`}
           </text>
 
-          {/* Ranked Attention Queue */}
+          {/* Team & Timeline */}
           <box marginTop={1} flexDirection="column">
             <text fg={accent()} attributes={1}>
-              {t(I18N.cockpit.attentionQueue, lang())}
+              {isPt() ? 'EQUIPE & CRONOLOGIA' : 'TEAM & TIMELINE'}
+            </text>
+            <Show
+              when={snapshot().swarm.rows.length > 0}
+              fallback={<text fg={muted()}>{t(I18N.cockpit.noSubagents, lang())}</text>}
+            >
+              <For each={snapshot().swarm.rows.slice(0, 12)}>
+                {(row, idx) => {
+                  const sel = () => idx() === selectedRow()
+                  const waiting = row.attention === 'permission' || row.attention === 'question'
+                  const marker = waiting
+                    ? '◐'
+                    : row.status === 'running'
+                      ? '●'
+                      : row.status === 'failed'
+                        ? '✗'
+                        : row.status === 'interrupted'
+                          ? '◌'
+                          : '✓'
+                  const color = waiting
+                    ? isLight()
+                      ? '#b45309'
+                      : '#fbbf24'
+                    : swarmStatusColor(row.status, isLight())
+                  const desc = row.description ?? row.kind
+                  return (
+                    <box
+                      flexDirection="column"
+                      onMouseDown={stopMouseEvent}
+                      onMouseUp={(event: any) =>
+                        handleMouseClick(event, () => {
+                          setSelectedRow(idx())
+                          setShowDetail((v) => !v)
+                        })
+                      }
+                    >
+                      <box flexDirection="row">
+                        <text fg={sel() ? accent() : muted()}>{`${sel() ? '▸' : ' '} `}</text>
+                        <text fg={color}>{`${marker} `}</text>
+                        <text
+                          fg={sel() ? accent() : fg()}
+                          attributes={row.status === 'running' ? 1 : 0}
+                        >
+                          {`@${clipText(row.agent, cols() < 76 ? 8 : 11).padEnd(cols() < 76 ? 8 : 11)} `}
+                        </text>
+                        <text fg={color}>{`${row.ganttBar} `}</text>
+                        <text
+                          fg={muted()}
+                        >{`${formatCockpitDuration(row.durationSec).padStart(6)} `}</text>
+                        <text fg={success()}>{`$${row.cost.toFixed(3)} `}</text>
+                        <text fg={sel() ? fg() : muted()}>
+                          {desc.length > descMax() ? `${desc.slice(0, descMax() - 1)}…` : desc}
+                        </text>
+                      </box>
+                      <Show when={waiting}>
+                        <text fg={isLight() ? '#b45309' : '#fbbf24'}>
+                          {`      ⚠ ${row.attention === 'permission' ? (isPt() ? 'aguardando sua permissão' : 'waiting for your permission') : isPt() ? 'aguardando sua resposta' : 'waiting for your answer'}`}
+                        </text>
+                      </Show>
+                      <Show when={!waiting && row.activityLine !== ''}>
+                        <text fg={muted()}>{`      ↳ ${row.activityLine}`}</text>
+                      </Show>
+                      <Show when={sel() && showDetail()}>
+                        <text fg={muted()}>
+                          {`      id=${row.id} kind=${row.kind} tokens=${row.tokens} model=${row.model ?? 'inherited'}${row.background ? ' background' : ''}`}
+                        </text>
+                      </Show>
+                    </box>
+                  )
+                }}
+              </For>
+              <text fg={muted()}>{`${' '.repeat(17)}${snapshot().swarm.timelineAxis}`}</text>
+            </Show>
+          </box>
+
+          {/* Needs Your Attention */}
+          <box marginTop={1} flexDirection="column">
+            <text fg={accent()} attributes={1}>
+              {isPt() ? 'PRECISA DA SUA ATENÇÃO' : 'NEEDS YOUR ATTENTION'}
             </text>
             <Show
               when={snapshot().attention.length > 0}
@@ -365,9 +557,18 @@ export function CockpitView(props: {
                   const badge = formatAttentionBadge(item.category)
                   const tone =
                     item.category === 'decision' || item.category === 'failure' ? errFg() : accent()
+                  const detailMax = Math.max(
+                    12,
+                    innerWidth() -
+                      badge.length -
+                      (refs ? refs.length + 1 : 0) -
+                      item.agent.length -
+                      item.title.length -
+                      11,
+                  )
                   return (
                     <text fg={tone}>
-                      {`  [${badge}] ${refs ? `${refs} ` : ''}@${item.agent}: ${item.detail.slice(0, 56)}`}
+                      {`  [${badge}] ${refs ? `${refs} ` : ''}@${item.agent}: ${item.title} — ${clipText(item.detail, detailMax)}`}
                     </text>
                   )
                 }}
@@ -375,10 +576,10 @@ export function CockpitView(props: {
             </Show>
           </box>
 
-          {/* Outcome-Grouped Threads (Goal -> Threads -> Workstreams) */}
+          {/* Goals & Workstreams */}
           <box marginTop={1} flexDirection="column">
             <text fg={accent()} attributes={1}>
-              {t(I18N.cockpit.outcomeThreads, lang())}
+              {isPt() ? 'OBJETIVOS & FRENTES' : 'GOALS & WORKSTREAMS'}
             </text>
             <Show
               when={snapshot().threads.groups.length > 0}
@@ -422,10 +623,10 @@ export function CockpitView(props: {
             </Show>
           </box>
 
-          {/* @mention Interaction Graph */}
+          {/* Agent Handoffs */}
           <box marginTop={1} flexDirection="column">
             <text fg={accent()} attributes={1}>
-              {`${t(I18N.cockpit.interactionGraph, lang())} (${snapshot().interactions.edges.length})`}
+              {`${isPt() ? 'TROCAS ENTRE AGENTES (@menções)' : 'AGENT HANDOFFS (@mentions)'} (${snapshot().interactions.edges.length})`}
             </text>
             <Show
               when={snapshot().interactions.edges.length > 0}
@@ -435,12 +636,16 @@ export function CockpitView(props: {
                 {(edge) => {
                   const tagColor =
                     edge.tag === 'done'
-                      ? '#34d399'
+                      ? isLight()
+                        ? '#047857'
+                        : '#49d9ab'
                       : edge.tag === 'blocker' || edge.tag === 'deadlock'
                         ? errFg()
                         : edge.tag === 'claim' || edge.tag === 'handoff'
                           ? accent()
-                          : '#38bdf8'
+                          : isLight()
+                            ? '#0369a1'
+                            : '#38bdf8'
                   const replyRef = edge.replyToSeq !== undefined ? ` re:#${edge.replyToSeq}` : ''
                   const tagPill = edge.tag ? ` [${edge.tag}]` : ''
                   return (
@@ -457,83 +662,77 @@ export function CockpitView(props: {
               </For>
             </Show>
           </box>
+        </box>
+      </Show>
 
-          {/* Olympus Topology (DAG) */}
-          <Show when={snapshot().swarm.rows.length > 0}>
-            <box marginTop={1} flexDirection="column">
-              <text fg={accent()} attributes={1}>
-                {'OLYMPUS TOPOLOGY (DAG)'}
+      {/* Page 3: Safety & Steps */}
+      <Show when={tab() === 'flightdeck'}>
+        <box flexDirection="column" marginTop={1}>
+          <text fg={accent()} attributes={1}>
+            {isPt() ? 'VERIFICAÇÕES DE SEGURANÇA' : 'SAFETY CHECKS'}
+          </text>
+          <text fg={fg()}>{`  ${snapshot().flightdeck.gateGlyphs}`}</text>
+          <text fg={muted()}>{`  ${snapshot().flightdeck.gateSummary}`}</text>
+          <Show
+            when={snapshot().attention.length > 0}
+            fallback={
+              <text fg={muted()}>
+                {isPt() ? '  ✓ 0 itens de atenção pendentes' : '  ✓ 0 attention items pending'}
               </text>
-              <text fg={accent()} attributes={1}>
-                {`  ◉ zeus (root)  ·  ${snapshot().swarm.running} running · ${snapshot().swarm.total} total`}
+            }
+          >
+            <box
+              onMouseDown={stopMouseEvent}
+              onMouseUp={(event: any) => handleMouseClick(event, () => setTab('swarm'))}
+            >
+              <text fg={isLight() ? '#b45309' : '#fbbf24'} attributes={1}>
+                {isPt()
+                  ? `  ⚠ ${snapshot().attention.length} item(ns) aguardando revisão — pressione 2 (Equipe)`
+                  : `  ⚠ ${snapshot().attention.length} item(s) awaiting review — press 2 (Team)`}
               </text>
-              <For each={snapshot().swarm.rows.slice(0, 8)}>
-                {(row, idx) => {
-                  const isLast = () => idx() === Math.min(snapshot().swarm.rows.length, 8) - 1
-                  const branch = () => (isLast() ? '  └─▸ ' : '  ├─▸ ')
-                  const statusColor =
-                    row.status === 'running'
-                      ? '#34d399'
-                      : row.status === 'failed'
-                        ? '#f87171'
-                        : row.status === 'interrupted'
-                          ? '#fbbf24'
-                          : '#38bdf8'
-                  const isEphemeral = row.kind === 'ephemeral' || row.agent.startsWith('eph-')
-                  const marker = isEphemeral
-                    ? '◈'
-                    : row.status === 'running'
-                      ? '●'
-                      : row.status === 'failed'
-                        ? '✗'
-                        : '✓'
-                  const badge =
-                    row.status === 'running'
-                      ? '[RUN]'
-                      : row.status === 'failed'
-                        ? '[ERR]'
-                        : row.status === 'interrupted'
-                          ? '[WAI]'
-                          : '[OK ]'
-                  return (
-                    <box flexDirection="row">
-                      <text fg={muted()}>{branch()}</text>
-                      <text fg={isEphemeral ? '#a78bfa' : statusColor}>{`${marker} `}</text>
-                      <text fg={fg()} attributes={row.status === 'running' ? 1 : 0}>
-                        {`@${row.agent.padEnd(11)} `}
-                      </text>
-                      <text fg={statusColor}>{`${badge} `}</text>
-                      <text fg="#38bdf8">{`${String(row.durationSec).padStart(4)}s `}</text>
-                      <text fg="#34d399">{`$${row.cost.toFixed(3)}`}</text>
-                    </box>
-                  )
-                }}
-              </For>
             </box>
           </Show>
 
-          {/* Workers & Gantt Timeline */}
           <box marginTop={1} flexDirection="column">
             <text fg={accent()} attributes={1}>
-              {t(I18N.cockpit.workersGantt, lang())}
+              {isPt() ? 'ETAPAS DAS TAREFAS' : 'TASK STEPS'}
             </text>
+            <Show when={snapshot().flightdeck.stepsCorrupt}>
+              <text fg={errFg()}>
+                {isPt()
+                  ? '  ⚠ step-ledger.json está ilegível (corrompido) — estado desconhecido'
+                  : '  ⚠ step-ledger.json is unreadable (corrupt) — state unknown, not empty'}
+              </text>
+            </Show>
             <Show
-              when={snapshot().swarm.rows.length > 0}
-              fallback={<text fg={muted()}>{t(I18N.cockpit.noSubagents, lang())}</text>}
+              when={snapshot().flightdeck.steps.length > 0}
+              fallback={
+                <text fg={muted()}>
+                  {isPt() ? '  (nenhuma etapa registrada ainda)' : '  (no active task steps yet)'}
+                </text>
+              }
             >
-              <For each={snapshot().swarm.rows.slice(0, 12)}>
-                {(row, idx) => {
+              <For each={snapshot().flightdeck.steps.slice(0, 6)}>
+                {(st, idx) => {
                   const sel = () => idx() === selectedRow()
-                  const marker =
-                    row.status === 'running' ? '●' : row.status === 'failed' ? '✗' : '✓'
-                  const statusColor =
-                    row.status === 'running'
-                      ? '#34d399'
-                      : row.status === 'failed'
-                        ? '#f87171'
-                        : row.status === 'interrupted'
-                          ? '#fbbf24'
-                          : '#38bdf8'
+                  const keyWidth = Math.max(10, Math.min(20, Math.floor(innerWidth() * 0.24)))
+                  const stateWidth = 11
+                  const objMax = Math.max(
+                    10,
+                    innerWidth() - keyWidth - stateWidth - st.agent.length - 12,
+                  )
+                  const baseColor =
+                    st.state === 'blocked' || st.state === 'rolled_back' ? errFg() : success()
+                  const detailParts = [
+                    `mutated=${st.mutatedCount}`,
+                    st.receiptId ? `receipt=${st.receiptId}` : undefined,
+                    st.blockReason
+                      ? `blockReason=${st.blockReason}`
+                      : st.blockedBy && st.blockedBy.length > 0
+                        ? `blockedBy=${st.blockedBy.join(',')}`
+                        : undefined,
+                    st.updatedAt ? `updatedAt=${st.updatedAt}` : undefined,
+                  ].filter(Boolean)
                   return (
                     <box
                       flexDirection="column"
@@ -545,18 +744,12 @@ export function CockpitView(props: {
                         })
                       }
                     >
-                      <box flexDirection="row">
-                        <text fg={sel() ? accent() : muted()}>{`${sel() ? '▸' : ' '} `}</text>
-                        <text fg={statusColor}>{`${marker} `}</text>
-                        <text fg={sel() ? accent() : fg()}>{`@${row.agent.padEnd(11)} `}</text>
-                        <text fg={statusColor}>{`${row.ganttBar}  `}</text>
-                        <text fg={muted()}>{`${String(row.durationSec).padStart(5)}s  `}</text>
-                        <text fg="#34d399">{`$${row.cost.toFixed(3)}`}</text>
-                      </box>
+                      <text fg={sel() ? accent() : baseColor} attributes={sel() ? 1 : 0}>
+                        {`  ${sel() ? '▸' : ' '} ${clipText(st.stepKey, keyWidth).padEnd(keyWidth)} [${st.state.padEnd(stateWidth)}] @${st.agent}  ${clipText(st.objective, objMax)}`}
+                      </text>
                       <Show when={sel() && showDetail()}>
-                        <text fg={muted()}>
-                          {`    id=${row.id} kind=${row.kind} tokens=${row.tokens} model=${row.model ?? 'inherited'}`}
-                        </text>
+                        <text fg={fg()}>{`      ${st.objective}`}</text>
+                        <text fg={muted()}>{`      ${detailParts.join('  ')}`}</text>
                       </Show>
                     </box>
                   )
@@ -564,57 +757,42 @@ export function CockpitView(props: {
               </For>
             </Show>
           </box>
-        </box>
-      </Show>
-
-      {/* Page 3: Flightdeck */}
-      <Show when={tab() === 'flightdeck'}>
-        <box flexDirection="column" marginTop={1}>
-          <text fg={accent()} attributes={1}>
-            {'GATE (Safety, Guardrails & Step-Ledger)'}
-          </text>
-          <text fg={fg()}>{`  ${snapshot().flightdeck.gateGlyphs}`}</text>
-          <text fg={muted()}>{`  ${snapshot().flightdeck.gateSummary}`}</text>
 
           <box marginTop={1} flexDirection="column">
             <text fg={accent()} attributes={1}>
-              {t(I18N.cockpit.stepLedgerTitle, lang())}
-            </text>
-            <Show when={snapshot().flightdeck.stepsCorrupt}>
-              <text fg={errFg()}>
-                {'  ⚠ step-ledger.json is unreadable (corrupt) — state unknown, not empty'}
-              </text>
-            </Show>
-            <Show
-              when={snapshot().flightdeck.steps.length > 0}
-              fallback={<text fg={muted()}>{'  (no active step-ledger entries)'}</text>}
-            >
-              <For each={snapshot().flightdeck.steps.slice(0, 6)}>
-                {(st) => (
-                  <text
-                    fg={st.state === 'blocked' || st.state === 'rolled_back' ? errFg() : success()}
-                  >
-                    {`  ▸ ${st.stepKey.padEnd(20)} [${st.state.padEnd(11)}] @${st.agent}  ${st.objective.slice(0, 36)}`}
-                  </text>
-                )}
-              </For>
-            </Show>
-          </box>
-
-          <box marginTop={1} flexDirection="column">
-            <text fg={accent()} attributes={1}>
-              {t(I18N.cockpit.eventStreamTitle, lang())}
+              {isPt() ? 'EVENTOS RECENTES' : 'RECENT EVENTS'}
             </text>
             <Show
               when={snapshot().flightdeck.logs.length > 0}
-              fallback={<text fg={muted()}>{'  (no bus telemetry events captured yet)'}</text>}
+              fallback={
+                <text fg={muted()}>
+                  {isPt()
+                    ? '  (nenhum evento de telemetria capturado ainda)'
+                    : '  (no bus telemetry events captured yet)'}
+                </text>
+              }
             >
               <For each={snapshot().flightdeck.logs.slice(0, 8)}>
-                {(ev) => (
-                  <text fg={ev.severity === 'error' ? errFg() : muted()}>
-                    {`  [${ev.kind}] @${ev.agent}: ${ev.detail.slice(0, 56)}`}
-                  </text>
-                )}
+                {(ev, idx) => {
+                  const detailMax = Math.max(
+                    12,
+                    innerWidth() - ev.kind.length - ev.agent.length - 8,
+                  )
+                  const showLogDetail = () =>
+                    snapshot().flightdeck.steps.length === 0 &&
+                    idx() === selectedRow() &&
+                    showDetail()
+                  return (
+                    <box flexDirection="column">
+                      <text fg={ev.severity === 'error' ? errFg() : muted()}>
+                        {`  [${ev.kind}] @${ev.agent}: ${clipText(ev.detail, detailMax)}`}
+                      </text>
+                      <Show when={showLogDetail()}>
+                        <text fg={fg()}>{`      ${ev.detail}`}</text>
+                      </Show>
+                    </box>
+                  )
+                }}
               </For>
             </Show>
           </box>
@@ -627,7 +805,7 @@ export function CockpitView(props: {
               }
             >
               <text fg={accent()} attributes={1}>
-                {'[ x Export Replay Trace ]'}
+                {isPt() ? '[ x Exportar Relatório de Execução ]' : '[ x Export Replay Trace ]'}
               </text>
             </box>
             <Show when={exportNote()}>{(note) => <text fg={success()}>{`✓ ${note()}`}</text>}</Show>
@@ -636,12 +814,16 @@ export function CockpitView(props: {
       </Show>
 
       <text fg={muted()} marginTop={1}>
-        {'─'.repeat(72)}
+        {'─'.repeat(innerWidth())}
       </text>
       <text fg={muted()}>
-        {
-          '1-3 tabs · Tab/Shift+Tab switch · ↑↓ select · Enter detail · x replay · r refresh · Esc/q close'
-        }
+        {isPt()
+          ? innerWidth() < 86
+            ? '1-3 abas · ↑↓ sel · Enter detalhe · a docs · x exportar · Esc/q'
+            : '1-3 abas · Tab alternar · ↑↓ sel · Enter detalhe · a docs · x exportar · r atualizar · Esc/q fechar'
+          : innerWidth() < 86
+            ? '1-3 tabs · ↑↓ sel · Enter detail · a docs · x replay · Esc/q'
+            : '1-3 tabs · Tab switch · ↑↓ select · Enter detail · a docs · x replay · r refresh · Esc/q close'}
       </text>
     </box>
   )
@@ -656,7 +838,12 @@ function plainReturnRoute(cur: any): WindowRoute | undefined {
   return undefined
 }
 
-export function setupPantheonCockpit(context: Context, resolveCwd: () => string): void {
+export function setupPantheonCockpit(
+  context: Context,
+  resolveCwd: () => string,
+  providers: CockpitProviders = {},
+): void {
+  cockpitProviders = providers
   const ui = (context as any)?.ui
   if (typeof ui?.router?.register === 'function') {
     try {
@@ -767,6 +954,15 @@ export function setupPantheonCockpit(context: Context, resolveCwd: () => string)
       },
     },
     {
+      id: 'pantheon.cockpit.artifacts',
+      title: 'Open artifacts from Cockpit',
+      bind: 'a',
+      run: () => {
+        cockpitController?.openArtifacts()
+        return undefined
+      },
+    },
+    {
       id: 'pantheon.cockpit.export',
       title: 'Export Flightdeck replay trace',
       bind: 'x',
@@ -813,7 +1009,12 @@ export function setupPantheonCockpit(context: Context, resolveCwd: () => string)
   }
 }
 
-export function openPantheonCockpit(context: Context, workspaceDir: string): void {
+export function openPantheonCockpit(
+  context: Context,
+  workspaceDir: string,
+  initialTab: CockpitTabId = 'overview',
+): void {
+  pendingInitialTab = initialTab
   const ui = (context as any)?.ui
   if (routerReady && typeof ui?.router?.navigate === 'function') {
     let returnRoute: WindowRoute | undefined

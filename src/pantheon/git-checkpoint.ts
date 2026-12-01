@@ -98,6 +98,7 @@ async function runGit(
     maxBuffer: 8 * 1024 * 1024,
     timeout: 10000,
     env: envExtra ? { ...process.env, ...envExtra } : process.env,
+    windowsHide: true,
   })
   return stdout.trim()
 }

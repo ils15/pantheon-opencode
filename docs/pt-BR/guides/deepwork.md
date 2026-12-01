@@ -139,6 +139,6 @@ O plano é sintetizado pela `@athena`, auditado pela `@themis` e apresentado a v
 
 ## 6. Lendo o Plano Direto no Terminal (`/pantheon-artifacts`)
 
-Para navegar e ler qualquer `PLAN.md`, relatório ou ADR direto na TUI (inclusive a partir de worktrees), execute `/pantheon-artifacts` (`/artifacts`) — veja [Artefatos & `/pantheon-artifacts`](../ARTIFACTS.md):
+Para navegar e ler qualquer `PLAN.md`, relatório ou ADR direto na TUI (com tela cheia via `<scrollbox>`, busca `/`, selo `[feitos/total]` e tabelas/Mermaid desenhados) ou na aba **Artefatos** do Cockpit Desktop, execute `/pantheon-artifacts` (`/artifacts`) — veja [Artefatos & `/pantheon-artifacts`](../ARTIFACTS.md):
 
-![Leitor paginado de artefatos no OpenCode TUI](../../assets/tui/artifacts-reader.png)
+![Leitor de artefatos no OpenCode TUI](../../assets/tui/artifacts-reader.png)

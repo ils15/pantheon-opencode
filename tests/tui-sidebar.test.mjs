@@ -2624,7 +2624,10 @@ test('Dispatch is a single block: one header, the live rows and one rollup', asy
   const source = readFileSync(join(root, 'src/plugins/tui/src/index.tsx'), 'utf8')
 
   assert.equal(
-    (source.match(/label="Dispatch"/g) ?? []).length,
+    (
+      source.match(/label=\{isPt\(\) \? 'Subagentes \(Dispatch\)' : 'Subagents \(Dispatch\)'\}/g) ??
+      []
+    ).length,
     1,
     'exactly one Dispatch header is rendered',
   )
@@ -2633,7 +2636,10 @@ test('Dispatch is a single block: one header, the live rows and one rollup', asy
     0,
     'the duplicated agent list is gone, so the block cannot print the same data twice',
   )
-  assert.match(source, /label="Dispatch"[\s\S]{0,400}summary=\{dispatchSummary\(\)\}/)
+  assert.match(
+    source,
+    /label=\{isPt\(\) \? 'Subagentes \(Dispatch\)' : 'Subagents \(Dispatch\)'\}[\s\S]{0,400}summary=\{dispatchSummary\(\)\}/,
+  )
   assert.match(source, /✓ <total> · \$<soma> · <M> agentes/, 'the summary documents its own shape')
   assert.equal(source.includes('… +N member'), false, 'no per-session `… +N` list survives')
 })
@@ -2670,12 +2676,21 @@ test('sidebar icons are single-width glyphs; the fixed header has none', async (
   }
 
   const source = readFileSync(join(root, 'src/plugins/tui/src/index.tsx'), 'utf8')
-  for (const label of ['Context', 'Git status', 'Todo', 'Dispatch']) {
+  for (const label of ['Git status', 'Todo']) {
     assert.ok(
       source.includes(`label="${label}"`),
       `the ${label} block renders its own labeled header`,
     )
   }
+  assert.ok(
+    source.includes("label={isPt() ? 'Contexto' : 'Context'}"),
+    'the Context block renders its own localized labeled header',
+  )
+  assert.ok(
+    source.includes("label={isPt() ? 'Subagentes (Dispatch)' : 'Subagents (Dispatch)'}"),
+    'the Dispatch block renders its own labeled header',
+  )
+  assert.match(source, /<Show when=\{perf\(\)\.speed\}>/, 'Speed row only renders when present')
   assert.equal((source.match(/<BlockHeader/g) ?? []).length, 4, 'exactly four block headers')
 
   // The fixed header (version / preset / session) takes no icon.
@@ -4272,7 +4287,10 @@ test('Dispatch keeps click-through on live rows and adds no replace claim', asyn
     false,
     'the aggregated rollup rows are not click targets (one row, many sessions)',
   )
-  assert.ok(source.includes('label="Dispatch"'), 'the block header is `Dispatch`')
+  assert.ok(
+    source.includes("label={isPt() ? 'Subagentes (Dispatch)' : 'Subagents (Dispatch)'}"),
+    'the block header is `Subagents (Dispatch)`',
+  )
   assert.equal(
     /\breplace\s*:/.test(source),
     false,
@@ -5247,6 +5265,12 @@ test('v2.1.7 TUI enhancements: turn cost delta, token anatomy, tool health and c
   assert.deepEqual(tools, { total: 3, failures: 1 })
   assert.equal(v2.formatToolCallLine(tools), 'tools: 3 (1 err)')
   assert.equal(v2.formatToolCallLine({ total: 4, failures: 0 }), 'tools: 4 (0 err)')
+  const indexSrc = readFileSync(join(root, 'src/plugins/tui/src/index.tsx'), 'utf8')
+  assert.match(indexSrc, /if \(isPt\) return `ações: \$\{summary\.total\}`/)
+  assert.match(
+    indexSrc,
+    /return `\$\{isPt \? 'ações' : 'tools'\}: \$\{summary\.total\} \(\$\{errText\}\)`/,
+  )
 
   // 4. Session Compactions
   const msgsCompaction = [
@@ -5263,6 +5287,8 @@ test('v2.1.7 TUI enhancements: turn cost delta, token anatomy, tool health and c
   assert.equal(v2.countUserTurns(msgsCompaction), 1)
   assert.equal(v2.formatTurnsBadge(1), '↻ 1 turn')
   assert.equal(v2.formatTurnsBadge(4), '↻ 4 turns')
+  assert.equal(v2.formatTurnsBadge(1, 'pt-BR'), '↻ 1 turno')
+  assert.equal(v2.formatTurnsBadge(4, 'pt-BR'), '↻ 4 turnos')
 
   // 6. Resilient parseTodoItems (stringified JSON, object, or junk)
   const jsonStringInput = JSON.stringify({

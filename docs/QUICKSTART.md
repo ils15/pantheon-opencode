@@ -20,7 +20,7 @@ Ensure your environment satisfies the following requirements:
 
 ### Native OpenCode Plugin Install (Only Supported Flow in v2.2.2+)
 
-One command registers the 8 canonical agents, 26 skills, 9 slash commands, 31 native TypeScript tools, and TUI in-process with zero copied files on disk (and automatically cleans legacy Python MCPs and old TUI/CLI copies):
+One command registers the 8 canonical agents, 26 skills, 8 server commands (plus 4 TUI commands), 31 native TypeScript tools, and TUI/Desktop surfaces in-process with zero copied files on disk (and automatically cleans legacy Python MCPs and old TUI/CLI copies):
 
 ```bash
 opencode plugin add pantheon-opencode
@@ -28,13 +28,13 @@ opencode plugin add pantheon-opencode
 
 Why this is the cleanest approach:
 - Works in **any directory** immediately (existing repos, git worktrees, or new folders) with no `init` step or `npx` cache clutter.
-- Updates cleanly via `opencode plugin update pantheon-opencode` (or `/pantheon-updates`) without leaving stale copied `.opencode/agents/` or `plugins/pantheon-tui/` files behind.
+- Updates cleanly via `opencode plugin update pantheon-opencode` (or `/pantheon-settings` → **Updates**) without leaving stale copied `.opencode/agents/` or `plugins/pantheon-tui/` files behind.
 
 ---
 
 ## 2. Validate Health & Clean Stale Caches
 
-Inside OpenCode, run `/pantheon-settings` (or `/pantheon-updates`) to inspect **Doctor** health checks and **Legacy & Drift Cleanup** (which scans/removes stale caches, legacy Python MCPs, and obsolete `.pantheon/` stores on demand).
+Inside OpenCode, run `/pantheon-settings` to inspect **Doctor** health checks and **Updates → Legacy & Drift Cleanup** (which scans/removes stale caches, legacy Python MCPs, and obsolete `.pantheon/` stores on demand).
 
 From a repo checkout during local development, you can also run `npm run doctor`.
 
@@ -54,8 +54,26 @@ opencode
 > ```
 
 ### What you will see:
-- **Rich Sidebar (TUI):** Displays the active Pantheon version (`v2.2.0`), active model preset, Git repository state, **Context** with native-tool domain counters (`mem`, `ctx`, `code`, `edit`, `shell`), **Todo**, and **Dispatch** with live child activity verbs and `?`/`!` attention badges.
-- **Interactive Update & What's New Dialogs:** Upgrading opens a dismissable **What's New** dialog (`/pantheon-whats-new` to reopen anytime), and clickable `↑ vX.Y.Z` badges jump straight to `/pantheon-updates`.
+- **Rich Sidebar & Cockpit (TUI):** Displays the active Pantheon version, model preset, Git state, **Context** with native-tool counters (`mem`, `ctx`, `code`, `edit`, `shell`), **Tasks** (clickable or `/pantheon-todo`), **Subagents (Dispatch)** with live activity verbs and `?`/`!` badges, plus **Mission Control Cockpit** (`/pantheon-cockpit` · *Overview*, *Team*, *Safety & Steps*) and full-screen **Docs & Plans** (`/pantheon-artifacts`).
+- **Desktop Cockpit (OpenCode Desktop):** Adds a **Pantheon** `TitlebarItem`, status pill (`ComposerPill`), **Settings** page, and 6-tab **Pantheon Cockpit** (*Team & Flow*, *Team Board*, *Runs & Subagents*, *Safety & Steps*, *Docs & Plans*, *Settings & Costs*).
+- **Interactive Update & What's New Dialogs:** Upgrading opens a dismissable **What's New** dialog automatically, and clickable `↑ vX.Y.Z` badges jump straight to `/pantheon-settings` → **Updates**.
+
+![Pantheon Cockpit Overview in OpenCode TUI](assets/tui/cockpit-overview.png)
+
+![Pantheon Desktop Cockpit Team & Flow view](assets/gui/cockpit-team.png)
+
+### Plain-Language Glossary
+
+| Term | Meaning |
+|---|---|
+| **Deepwork** | Saved multi-phase project mode that resumes across sessions. |
+| **Team Board** | Shared agent coordination feed where you can read and reply. |
+| **Task Steps** | Verified checklist of completed steps and test runs. |
+| **Safety & Steps** | Action queue: pending approvals, blockers, and step progress. |
+| **Docs & Plans** | `Plan`, `Report`, and `Decision (ADR)` Markdown viewer. |
+| **Runs & Subagents** | Active and completed temporary single-task subagents. |
+| **Worktree** | Isolated copy of the repo so parallel agents do not collide. |
+| **Risk Filter (J1)** | Safety gate that logs, warns, or blocks risky actions before approval. |
 - **Native Multimodal Vision (Pantheon Vision):** Paste a screenshot (`Ctrl+V` / `Cmd+V`) or call `vision_describe` when exposed by the host model catalog.
 
 ---
@@ -69,11 +87,11 @@ For new features, enhancements, and structured workflows:
 ```text
 @zeus Implement an authentication middleware with JWT verification, rate limiting, and unit tests.
 ```
-**How Zeus coordinates:**
-- **Fast-Track Bypass:** Bounded tasks (≤2 files, ≤50 lines) bypass planning and go straight to `@hermes` or `@aphrodite`.
-- **Architectural Planning:** Complex multi-part tasks are routed to `@athena` for phased blueprinting.
+**How Coordinator (`Zeus`) routes work:**
+- **Fast-Track Bypass:** Clear, bounded edits bypass planning and go straight to `Builder (Hermes)` or `UI/UX (Aphrodite)`.
+- **Architectural Planning:** Complex multi-part tasks are routed to `Planner (Athena)` for phased blueprinting.
 - **Interactive Question Gate:** Any open design decisions (`decisions_needed`) trigger OpenCode's native interactive `question` tool with marked `(Recommended)` defaults.
-- **TDD Implementation:** After approval, Zeus dispatches `@hermes` in TDD mode (RED -> GREEN -> REFACTOR) and `@themis` for read-only compliance audit.
+- **TDD Implementation:** After approval, `Coordinator (Zeus)` dispatches `Builder (Hermes)` in TDD mode (RED -> GREEN -> REFACTOR) and `Reviewer (Themis)` for read-only compliance audit.
 
 ### B. Heavy Multi-Phase Projects via `/pantheon-deepwork`
 For 10+ turns, multi-session tasks, or complex refactorings requiring persistent checkpoints:
@@ -94,29 +112,28 @@ For high-impact architectural trade-offs, technology evaluations, or security ar
 - Returns a single, assertive synthesis with clear recommendations.
 
 ### D. Direct Specialist Invocations with `@`
-- **`@hermes` (Backend, Infra & Fast Execution):** Direct backend/infra fixes and implementation in TDD (or `spawn_ephemeral` with `role="hotfix"` for isolated micro-edits):
+- **`Builder (Hermes)` (`@hermes` — Backend, Infra & Fast Execution):** Direct backend/infra fixes and implementation in TDD (or temporary single-task subagents for isolated micro-edits):
   ```text
   @hermes Fix the import path error in src/server.ts and update the port binding.
   ```
-- **`@apollo` (Read-Only Codebase Scout):** For deep codebase exploration, tracing references, and finding code locations without edit risk:
+- **`Explorer (Apollo)` (`@apollo` — Read-Only Codebase Scout):** For deep codebase exploration, tracing references, and finding code locations without edit risk:
   ```text
   @apollo Find where incoming WebSocket connections are authenticated and summarize the flow with line numbers.
   ```
-- **`@hermes` (Backend Specialist):** Direct backend implementation in TDD (RED -> GREEN -> REFACTOR).
-- **`@aphrodite` (Frontend Specialist):** UI components, Tailwind CSS styling, and WCAG accessibility.
-- **`@themis` (Independent Auditor):** Manual quality, security, and test verification gate.
+- **`UI/UX (Aphrodite)` (`@aphrodite` — Frontend Specialist):** UI components, Tailwind CSS styling, and WCAG accessibility.
+- **`Reviewer (Themis)` (`@themis` — Independent Auditor):** Manual quality, security, and test verification gate.
 
 ---
 
 ## 5. Execution Architecture (The Pantheon Lifecycle)
 
-The following diagram illustrates how Zeus, Athena, implementation specialists, and Themis collaborate during a planned task:
+The following diagram illustrates how `Coordinator (Zeus)`, `Planner (Athena)`, implementation specialists, and `Reviewer (Themis)` collaborate during a planned task:
 
 ```mermaid
 flowchart TD
-    User(["👤 Developer"]) -->|"Task Request"| Zeus["⚡ @zeus (Orchestrator)"]
+    User(["👤 Developer"]) -->|"Task Request"| Zeus["⚡ Coordinator (Zeus)"]
 
-    Zeus -->|Bounded task: ≤2 files, ≤50 lines| FastLane["⚡ Fast-Track (Direct to Hermes/Aphrodite)"]
+    Zeus -->|Clear & bounded task| FastLane["⚡ Fast-Track (Direct to Builder/UI)"]
 
     Zeus -->|Complex feature| Athena["🏛️ @athena (Architect)"]
     Athena -->|"Read-only discovery"| Apollo["🔍 @apollo (Scout)"]

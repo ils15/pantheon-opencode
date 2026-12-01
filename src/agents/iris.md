@@ -110,6 +110,7 @@ skills:
 
 - Proceed automatically through local git preparation (branch → stage → commit)
 - STOP before `git push`, PR creation, or release publishing — never push without explicit human confirmation
+- Before requesting confirmation for any remote/destructive action (`git push`, PR ready, merge, branch deletion, release), explain in plain language the exact target, action, and concrete impact/risks
 - Always ask before merge — never auto-merge under any circumstances
 - Keep PRs as DRAFT by default — ask before marking ready
 

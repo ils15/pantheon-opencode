@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { createComponent, createElement, createTextNode, effect, insert, insertNode, memo, mergeProps, setProp, spread } from "@opentui/solid";
+import { createComponent, createElement, createTextNode, effect, insert, insertNode, memo, mergeProps, setProp, spread, use, useKeyboard, useTerminalDimensions } from "@opentui/solid";
 import { execFile } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
@@ -498,6 +498,39 @@ function extractTitle(content, fallbackFile) {
 	}
 	return fallbackFile.replace(/\.md$/i, "");
 }
+const TASK_ITEM_RE = /^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]\s+/;
+function countMarkdownTasks(markdown) {
+	let done = 0;
+	let total = 0;
+	let fenceChar = null;
+	let fenceLen = 0;
+	for (const rawLine of markdown.split(/\r?\n/)) {
+		const trimmed = rawLine.trim();
+		const fenceMatch = /^(`{3,}|~{3,})/.exec(trimmed);
+		if (fenceMatch?.[1]) {
+			const ch = fenceMatch[1][0];
+			const len = fenceMatch[1].length;
+			if (!fenceChar) {
+				fenceChar = ch;
+				fenceLen = len;
+			} else if (ch === fenceChar && len >= fenceLen) {
+				fenceChar = null;
+				fenceLen = 0;
+			}
+			continue;
+		}
+		if (fenceChar) continue;
+		const taskMatch = TASK_ITEM_RE.exec(rawLine);
+		if (taskMatch) {
+			total += 1;
+			if (taskMatch[1] !== " ") done += 1;
+		}
+	}
+	return {
+		done,
+		total
+	};
+}
 function addArtifactFile(out, seenPaths, root, filePath, kind) {
 	try {
 		const real = realpathSync(filePath);
@@ -508,6 +541,7 @@ function addArtifactFile(out, seenPaths, root, filePath, kind) {
 		const lineCount = raw === "" ? 0 : raw.split(/\r?\n/).length;
 		const relPath = relative(root, real).replace(/\\/g, "/");
 		const badge = kind === "plan" ? "PLAN" : kind === "report" ? "REPORT" : "ADR";
+		const tasks = countMarkdownTasks(raw);
 		seenPaths.add(real);
 		out.push({
 			id: real,
@@ -518,7 +552,11 @@ function addArtifactFile(out, seenPaths, root, filePath, kind) {
 			relPath,
 			modifiedMs: st.mtimeMs,
 			lineCount,
-			bytes: st.size
+			bytes: st.size,
+			...tasks.total > 0 ? {
+				tasksDone: tasks.done,
+				tasksTotal: tasks.total
+			} : {}
 		});
 	} catch {}
 }
@@ -575,7 +613,7 @@ function wrapLine(text, width) {
 	return rows;
 }
 function simplifyLinks(line) {
-	return line.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label, target) => {
+	return line.replace(/(?<!!)\[([^\]]+)\]\(([^)]+)\)/g, (_m, label, target) => {
 		if (target.startsWith("file://")) {
 			const clean = target.replace(/^file:\/\//, "");
 			const hashIdx = clean.indexOf("#");
@@ -587,18 +625,136 @@ function simplifyLinks(line) {
 		return label;
 	});
 }
-function formatArtifactLines(markdown, width = 76) {
+/** Strip inline Markdown a terminal cannot style (code ticks, emphasis,
+*  strikethrough, images, autolinks, HTML tags, footnote refs, backslash
+*  escapes) while keeping the words. Applied after link simplification. */
+function cleanInlineMarkdown(line) {
+	const escaped = [];
+	let out = line.replace(/\\([\\`*_{}[\]()#+\-.!~|<>])/g, (_m, ch) => {
+		escaped.push(ch);
+		return `\uE000${escaped.length - 1}\uE001`;
+	});
+	out = out.replace(/!\[([^\]]*)\]\([^)]*\)/g, (_m, alt) => alt ? `[img: ${alt}]` : "[img]").replace(/<(https?:\/\/[^>\s]+)>/g, "$1").replace(/<\/?[a-zA-Z][^>]*>/g, "").replace(/\[\^[^\]]+\]/g, "").replace(/`+([^`]+)`+/g, "$1").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/__([^_]+)__/g, "$1").replace(/~~([^~]+)~~/g, "$1").replace(/(^|[^\w*])\*([^*\s][^*]*?)\*(?!\w)/g, "$1$2").replace(/(^|[^\w_])_([^_\s][^_]*?)_(?![\w_])/g, "$1$2").replace(/[ \t]{2,}(?=\S)/g, (m) => m.length > 2 ? " " : m);
+	out = out.replace(/\uE000(\d+)\uE001/g, (_m, i) => escaped[Number(i)] ?? "");
+	return out.replace(/ +$/, "");
+}
+/** Safe modal reader width capped <= 84 so OpenCode's xlarge dialog never clips. */
+function artifactModalLineWidthForColumns(columns) {
+	if (typeof columns !== "number" || !Number.isFinite(columns)) return 76;
+	return Math.max(52, Math.min(84, Math.floor(columns) - 28));
+}
+/** Full-screen routed reader line width matching the terminal viewport. */
+function artifactFullscreenLineWidthForColumns(columns) {
+	if (typeof columns !== "number" || !Number.isFinite(columns)) return 76;
+	return Math.max(58, Math.min(132, Math.floor(columns) - 8));
+}
+const TABLE_SEPARATOR_RE = /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$/;
+function visualLength(text) {
+	return [...text].length;
+}
+function truncateCell(text, width) {
+	const chars = [...text];
+	if (chars.length <= width) return text;
+	if (width <= 1) return "…";
+	return `${chars.slice(0, width - 1).join("")}…`;
+}
+function padCell$1(text, width, align) {
+	const gap = Math.max(0, width - visualLength(text));
+	if (align === "right") return `${" ".repeat(gap)}${text}`;
+	if (align === "center") {
+		const left = Math.floor(gap / 2);
+		return `${" ".repeat(left)}${text}${" ".repeat(gap - left)}`;
+	}
+	return `${text}${" ".repeat(gap)}`;
+}
+function splitTableRow(line) {
+	let body = line.trim();
+	if (body.startsWith("|")) body = body.slice(1);
+	if (body.endsWith("|") && !body.endsWith("\\|")) body = body.slice(0, -1);
+	return body.split(/(?<!\\)\|/).map((cell) => cleanInlineMarkdown(simplifyLinks(cell.trim().replace(/\\\|/g, "|"))));
+}
+/** Render a GFM table as an aligned box-drawn table that fits `max` columns. */
+function renderMarkdownTable(rawRows, max) {
+	const headerCells = splitTableRow(rawRows[0] ?? "");
+	const alignCells = splitTableRow(rawRows[1] ?? "");
+	const bodyRows = rawRows.slice(2).map(splitTableRow);
+	const cols = Math.max(headerCells.length, ...bodyRows.map((r) => r.length));
+	if (cols === 0) return [];
+	const align = Array.from({ length: cols }, (_, i) => {
+		const spec = (alignCells[i] ?? "").trim();
+		if (spec.startsWith(":") && spec.endsWith(":")) return "center";
+		if (spec.endsWith(":")) return "right";
+		return "left";
+	});
+	const all = [headerCells, ...bodyRows];
+	const widths = Array.from({ length: cols }, (_, i) => Math.max(1, ...all.map((row) => visualLength(row[i] ?? ""))));
+	const total = () => widths.reduce((a, b) => a + b, 0) + cols * 3 + 1;
+	while (total() > max) {
+		let widest = 0;
+		for (let i = 1; i < cols; i += 1) if ((widths[i] ?? 0) > (widths[widest] ?? 0)) widest = i;
+		if ((widths[widest] ?? 0) <= 3) break;
+		widths[widest] = (widths[widest] ?? 0) - 1;
+	}
+	const border = (l, m, r) => `${l}${widths.map((w) => "─".repeat(w + 2)).join(m)}${r}`;
+	const row = (cells, header) => `│${widths.map((w, i) => ` ${padCell$1(truncateCell(cells[i] ?? "", w), w, header ? "left" : align[i] ?? "left")} `).join("│")}│`;
+	const out = [
+		{
+			text: border("┌", "┬", "┐"),
+			header: false
+		},
+		{
+			text: row(headerCells, true),
+			header: true
+		},
+		{
+			text: border("├", "┼", "┤"),
+			header: false
+		}
+	];
+	for (const r of bodyRows) out.push({
+		text: row(r, false),
+		header: false
+	});
+	out.push({
+		text: border("└", "┴", "┘"),
+		header: false
+	});
+	return out;
+}
+/** Markdown → styled terminal lines (headings, lists, tasks, alerts, code,
+*  Mermaid diagrams, tables). Pure; the TUI and the GUI both render from it. */
+function formatArtifactBlocks(markdown, width = 76) {
 	const max = Number.isInteger(width) && width >= 20 ? width : 76;
 	const out = [];
+	let blockSeq = 0;
+	const fresh = () => {
+		blockSeq += 1;
+		return blockSeq;
+	};
+	const push = (style, texts, block = fresh()) => {
+		for (const text of texts) out.push({
+			text,
+			style,
+			block
+		});
+	};
+	const lastText = () => out[out.length - 1]?.text;
+	const blank = () => {
+		if (out.length > 0 && lastText() !== "") push("blank", [""]);
+	};
 	let inMermaid = false;
 	let mermaidBuffer = [];
 	let inCode = false;
+	let codeBlock = 0;
 	let activeAlert = null;
-	for (const rawLine of markdown.split(/\r?\n/)) {
+	const rows = markdown.split(/\r?\n/);
+	for (let index = 0; index < rows.length; index += 1) {
+		const rawLine = rows[index] ?? "";
 		const trimmed = rawLine.trim();
-		if (/^```mermaid/i.test(trimmed)) {
+		if (!inCode && /^```mermaid/i.test(trimmed)) {
 			inMermaid = true;
 			inCode = true;
+			codeBlock = fresh();
 			mermaidBuffer = [];
 			continue;
 		}
@@ -606,77 +762,220 @@ function formatArtifactLines(markdown, width = 76) {
 			if (inCode) {
 				if (inMermaid) {
 					const rendered = renderMermaidToUnicode(mermaidBuffer, max);
-					out.push(rendered.header);
-					for (const dLine of rendered.lines) out.push(dLine);
+					push("diagram-label", [rendered.header], codeBlock);
+					push("diagram", rendered.lines, codeBlock);
 					mermaidBuffer = [];
 				}
 				inCode = false;
 				inMermaid = false;
-				out.push("");
+				push("blank", [""]);
 			} else {
 				inCode = true;
+				codeBlock = fresh();
 				const lang = trimmed.slice(3).trim();
-				out.push(lang ? `[Code: ${lang}]` : "[Code]");
+				push("code-label", [lang ? `[Code: ${lang}]` : "[Code]"], codeBlock);
 			}
 			continue;
 		}
 		if (inCode) {
 			if (inMermaid) mermaidBuffer.push(rawLine);
-			else out.push(...wrapLine(`  ${trimmed}`, max));
+			else push("code", wrapLine(`  ${rawLine.replace(/\t/g, "  ").trimEnd()}`, max), codeBlock);
+			continue;
+		}
+		if (trimmed.startsWith("|") && TABLE_SEPARATOR_RE.test((rows[index + 1] ?? "").trim())) {
+			const tableRows = [];
+			let cursor = index;
+			while (cursor < rows.length && (rows[cursor] ?? "").trim().startsWith("|")) {
+				tableRows.push((rows[cursor] ?? "").trim());
+				cursor += 1;
+			}
+			index = cursor - 1;
+			activeAlert = null;
+			const tableBlock = fresh();
+			for (const line of renderMarkdownTable(tableRows, max)) push(line.header ? "table-header" : "table", [line.text], tableBlock);
 			continue;
 		}
 		const alertMatch = GFM_ALERT_RE.exec(trimmed);
 		if (alertMatch?.[1]) {
 			activeAlert = alertMatch[1].toUpperCase();
-			out.push(`[${activeAlert}]`);
+			push(alertStyle(activeAlert), [`[${activeAlert}]`]);
 			continue;
 		}
 		if (trimmed.startsWith(">")) {
-			const body = simplifyLinks(trimmed.replace(/^>\s?/, ""));
-			const prefix = activeAlert ? "  " : "> ";
+			const body = cleanInlineMarkdown(simplifyLinks(trimmed.replace(/^>\s?/, "")));
 			if (body === "") continue;
-			out.push(...wrapLine(`${prefix}${body}`, max));
+			const prefix = activeAlert ? "  " : "> ";
+			push(activeAlert ? alertStyle(activeAlert) : "quote", wrapLine(`${prefix}${body}`, max));
 			continue;
 		}
 		activeAlert = null;
-		if (trimmed === "---" || trimmed === "***") {
-			out.push("─".repeat(Math.min(max, 64)));
+		if (trimmed === "---" || trimmed === "***" || trimmed === "___") {
+			push("rule", ["─".repeat(Math.min(max, 64))]);
 			continue;
 		}
 		if (trimmed === "") {
-			if (out.length > 0 && out[out.length - 1] !== "") out.push("");
+			blank();
 			continue;
 		}
-		const cleaned = simplifyLinks(rawLine).replace(/\*\*/g, "");
-		const hMatch = /^(#{1,3})\s+(.+)$/.exec(cleaned.trim());
+		const cleaned = cleanInlineMarkdown(simplifyLinks(rawLine));
+		const hMatch = /^(#{1,6})\s+(.+)$/.exec(cleaned.trim());
 		if (hMatch?.[1] && hMatch[2]) {
 			const level = hMatch[1].length;
-			const heading = level === 1 ? hMatch[2].toUpperCase() : hMatch[2];
-			if (out.length > 0 && out[out.length - 1] !== "") out.push("");
-			out.push(...wrapLine(level === 1 ? heading : `${"· ".repeat(level - 1)}${heading}`, max));
+			blank();
+			if (level === 1) push("h1", wrapLine(hMatch[2].toUpperCase(), max));
+			else if (level === 2) push("h2", wrapLine(hMatch[2], max));
+			else push("h3", wrapLine(`· ${hMatch[2]}`, max));
 			continue;
 		}
-		const bulletMatch = /^[-*]\s+(.+)$/.exec(cleaned.trim());
-		if (bulletMatch?.[1]) {
-			out.push(...wrapLine(`• ${bulletMatch[1]}`, max));
+		const taskMatch = /^[-*+]\s+\[([ xX])\]\s+(.+)$/.exec(cleaned.trim());
+		if (taskMatch?.[2]) {
+			const done = taskMatch[1] !== " ";
+			push(done ? "task-done" : "task-open", wrapLine(`${done ? "☑" : "☐"} ${taskMatch[2]}`, max));
 			continue;
 		}
-		out.push(...wrapLine(cleaned.trimEnd(), max));
+		const bulletMatch = /^([-*+])\s+(.+)$/.exec(cleaned.trim());
+		if (bulletMatch?.[2]) {
+			const depth = Math.min(3, Math.floor((cleaned.length - cleaned.trimStart().length) / 2));
+			push("bullet", wrapLine(`${"  ".repeat(depth)}• ${bulletMatch[2]}`, max));
+			continue;
+		}
+		if (/^\d+[.)]\s+/.test(cleaned.trim())) {
+			push("bullet", wrapLine(cleaned.trim(), max));
+			continue;
+		}
+		push("body", wrapLine(cleaned.trimEnd(), max));
 	}
-	while (out.length > 0 && out[out.length - 1] === "") out.pop();
+	while (out.length > 0 && out[out.length - 1]?.text === "") out.pop();
 	return out;
 }
-function paginateArtifactLines(lines, pageSize = 16) {
+function alertStyle(kind) {
+	return kind === "NOTE" || kind === "TIP" ? "alert-info" : "alert-warn";
+}
+/** Paginate styled lines, moving an atomic block (table, code, diagram) to the
+*  next page instead of splitting it whenever it fits on a page of its own. */
+function paginateArtifactBlocks(lines, pageSize = 16) {
 	const size = Number.isInteger(pageSize) && pageSize > 0 ? pageSize : 16;
 	if (lines.length === 0) return [[]];
 	const pages = [];
-	for (let i = 0; i < lines.length; i += size) pages.push(lines.slice(i, i + size));
-	return pages;
+	let current = [];
+	let index = 0;
+	while (index < lines.length) {
+		const line = lines[index];
+		let blockEnd = index;
+		while (blockEnd + 1 < lines.length && lines[blockEnd + 1]?.block === line.block) blockEnd += 1;
+		const blockLen = blockEnd - index + 1;
+		if (blockLen > 1 && blockLen <= size && current.length + blockLen > size && current.length > 0) {
+			pages.push(current);
+			current = [];
+		}
+		current.push(line);
+		if (current.length >= size) {
+			pages.push(current);
+			current = [];
+		}
+		index += 1;
+	}
+	if (current.length > 0) pages.push(current);
+	return pages.map((page) => page[0]?.style === "blank" && page.length > 1 ? page.slice(1) : page);
 }
 function artifactKindLabel(kind, isPt = false) {
 	if (kind === "plan") return isPt ? "Plano" : "Plan";
 	if (kind === "report") return isPt ? "Relatório" : "Report";
-	return "ADR";
+	return isPt ? "Decisão (ADR)" : "Decision (ADR)";
+}
+function artifactKindBadge(kind, isPt = false) {
+	if (kind === "plan") return isPt ? "Plano" : "Plan";
+	if (kind === "report") return isPt ? "Relatório" : "Report";
+	return isPt ? "Decisão" : "Decision";
+}
+const ARTIFACT_KIND_FILTERS = [
+	"all",
+	"plan",
+	"report",
+	"adr"
+];
+function filterArtifactsByKind(entries, filter) {
+	return filter === "all" ? [...entries] : entries.filter((entry) => entry.kind === filter);
+}
+function artifactCountsByKind(entries) {
+	const counts = {
+		all: entries.length,
+		plan: 0,
+		report: 0,
+		adr: 0
+	};
+	for (const entry of entries) counts[entry.kind] += 1;
+	return counts;
+}
+/** Compact relative age: `now`, `5m`, `3h`, `2d`, `2mo`. Empty for bad input. */
+function formatArtifactAge(modifiedMs, now = Date.now(), isPt = false) {
+	if (!Number.isFinite(modifiedMs) || !Number.isFinite(now)) return "";
+	const sec = Math.max(0, Math.floor((now - modifiedMs) / 1e3));
+	if (sec < 60) return isPt ? "agora" : "now";
+	const min = Math.floor(sec / 60);
+	if (min < 60) return `${min}m`;
+	const hours = Math.floor(min / 60);
+	if (hours < 24) return `${hours}h`;
+	const days = Math.floor(hours / 24);
+	if (days < 30) return `${days}d`;
+	const months = Math.floor(days / 30);
+	if (months < 12) return isPt ? `${months}m\u00EAs` : `${months}mo`;
+	return `${Math.floor(months / 12)}y`;
+}
+/** Page-aligned visible window of a list that always contains `selected`. */
+function artifactListWindow(selected, total, size) {
+	const span = Math.max(1, Math.floor(size));
+	const count = Math.max(0, Math.floor(total));
+	if (count <= span) return {
+		start: 0,
+		end: count
+	};
+	const clamped = Math.min(Math.max(0, Math.floor(selected)), count - 1);
+	const start = Math.floor(clamped / span) * span;
+	return {
+		start,
+		end: Math.min(count, start + span)
+	};
+}
+/** Compact `done/total` progress string for artifacts containing Markdown tasks. */
+function formatTaskProgress(entry) {
+	if (!entry || typeof entry.tasksTotal !== "number" || entry.tasksTotal <= 0) return "";
+	return `${typeof entry.tasksDone === "number" && entry.tasksDone >= 0 ? Math.min(entry.tasksDone, entry.tasksTotal) : 0}/${entry.tasksTotal}`;
+}
+/** Human-readable byte size (`904 B`, `4.2 KB`, `1.5 MB`). */
+function formatArtifactBytes(bytes) {
+	if (!Number.isFinite(bytes) || bytes < 0) return "";
+	if (bytes < 1024) return `${Math.round(bytes)} B`;
+	if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`;
+	return `${(bytes / 1048576).toFixed(1)} MB`;
+}
+/** Case-insensitive substring filter over artifact `title` and `relPath`. */
+function filterArtifactsByQuery(entries, query) {
+	const q = query.trim().toLowerCase();
+	if (!q) return [...entries];
+	return entries.filter((entry) => entry.title.toLowerCase().includes(q) || entry.relPath.toLowerCase().includes(q));
+}
+/** Visual line wrapping mode: `'none'` only for pre-sized monospace blocks. */
+function artifactLineWrapMode(style) {
+	switch (style) {
+		case "table":
+		case "table-header":
+		case "diagram":
+		case "diagram-label":
+		case "code":
+		case "code-label":
+		case "rule": return "none";
+		default: return "word";
+	}
+}
+/** Visual page progress bar + counter (e.g. `━━●──── 2/5`). */
+function formatPageIndicator(pageIndex, pageCount, width = 7) {
+	const total = Math.max(1, Math.floor(pageCount));
+	if (total <= 1) return "1/1";
+	const cur = Math.min(Math.max(0, Math.floor(pageIndex)), total - 1);
+	const barWidth = Math.max(3, Math.floor(width));
+	const pos = Math.round(cur / (total - 1) * (barWidth - 1));
+	return `${`${"━".repeat(pos)}●${"─".repeat(barWidth - 1 - pos)}`} ${cur + 1}/${total}`;
 }
 //#endregion
 //#region src/mouse-click.ts
@@ -1550,9 +1849,19 @@ function isSessionPinned(sessionID) {
 *
 * Scans `.pantheon/deepwork/<slug>/*.md`, `.pantheon/reports/*.md`, and
 * `docs/adr/*.md` (resolving linked git worktrees back to the main repository),
-* lets users browse artifacts with keyboard or mouse, and renders paginated
-* terminal-friendly views of plans, reports, and ADRs.
+* lets users browse artifacts with keyboard or mouse — filtered by kind, with a
+* scrolling list and relative ages — and renders a styled, paginated reader
+* (headings, task lists, alerts, code, box-drawn tables, Mermaid diagrams).
 */
+/** Rows of the list view before it scrolls. */
+const LIST_WINDOW = 12;
+const ROUTE_NAME$2 = "pantheon.artifacts";
+const ROUTE_MODE$2 = "pantheon-artifacts";
+let routerReady$1 = false;
+let pendingInitialArtifactId;
+let pendingWorkspaceDir = "";
+const [routeOpen, setRouteOpen] = createSignal(false);
+let activeRouteController;
 function readArtifactContent(entry) {
 	try {
 		return readFileSync(entry.path, "utf8");
@@ -1560,447 +1869,1280 @@ function readArtifactContent(entry) {
 		return "";
 	}
 }
-function lineColor(line, fg, muted, warn) {
-	if (/^\[(?:IMPORTANT|WARNING|CAUTION)\]/.test(line)) return warn ?? "#fba970";
-	if (/^\[(?:NOTE|TIP|Mermaid Diagram|Code)/.test(line)) return "#60a5fa";
-	if (line.startsWith("• ")) return fg;
-	if (line.startsWith("· ") || line === line.toUpperCase() && /[A-Z]/.test(line) && line.length > 3) return fg;
-	if (line.startsWith("─")) return muted;
-	return muted ?? fg;
+/** Color + bold flag of one styled line. Pure so tests can pin the mapping. */
+function artifactLineAppearance(style, palette) {
+	const info = palette.info ?? "#60a5fa";
+	const accent = palette.accent ?? "#a896ff";
+	switch (style) {
+		case "h1": return {
+			fg: accent,
+			bold: true
+		};
+		case "h2": return {
+			fg: palette.fg,
+			bold: true
+		};
+		case "h3": return {
+			fg: palette.fg,
+			bold: false
+		};
+		case "bullet":
+		case "body":
+		case "table":
+		case "code": return {
+			fg: palette.fg,
+			bold: false
+		};
+		case "task-done": return {
+			fg: palette.success ?? palette.fg,
+			bold: false
+		};
+		case "task-open": return {
+			fg: palette.fg,
+			bold: false
+		};
+		case "alert-warn": return {
+			fg: accent,
+			bold: false
+		};
+		case "alert-info":
+		case "code-label":
+		case "diagram-label": return {
+			fg: info,
+			bold: false
+		};
+		case "diagram": return {
+			fg: info,
+			bold: false
+		};
+		case "table-header": return {
+			fg: palette.fg,
+			bold: true
+		};
+		default: return {
+			fg: palette.muted ?? palette.fg,
+			bold: false
+		};
+	}
+}
+function kindColor(kind, palette) {
+	if (kind === "plan") return palette.accent ?? "#a896ff";
+	if (kind === "report") return palette.info ?? "#60a5fa";
+	return palette.success ?? "#49d9ab";
+}
+function filterLabel$1(filter, isPt) {
+	if (filter === "all") return isPt ? "Todos" : "All";
+	return artifactKindLabel(filter, isPt);
 }
 function ArtifactsDialogContent(props) {
-	const activeEntry = () => props.entries[props.selected()];
+	const fg = props.palette.fg;
+	const muted = props.palette.muted;
+	const accent = props.palette.accent ?? "#a896ff";
+	const accentFg = props.palette.accentFg ?? "#0b1020";
+	const buttonBg = props.palette.selectedBg ?? "#262626";
+	const buttonFg = props.palette.buttonFg ?? "#ffffff";
+	const allEntries = () => typeof props.allEntries === "function" ? props.allEntries() : props.allEntries;
+	const activeEntry = () => props.entries()[props.selected()];
 	const pageCount = () => Math.max(1, props.pages().length);
 	const currentRows = () => props.pages()[Math.min(props.page(), pageCount() - 1)] ?? [];
-	const rule = "─".repeat(76);
+	const fullLines = () => props.styledLines?.() ?? currentRows();
+	const counts = () => artifactCountsByKind(allEntries());
+	const searchQuery = () => props.searchQuery?.() ?? "";
+	const searching = () => props.searching?.() ?? false;
+	const listWindowSize = () => props.listWindowSize ?? LIST_WINDOW;
+	const listWindow = () => artifactListWindow(props.selected(), props.entries().length, listWindowSize());
+	const visibleEntries = () => props.entries().slice(listWindow().start, listWindow().end);
+	const rule = () => "─".repeat(props.lineWidth);
+	const readerTitleMax = () => Math.max(18, props.lineWidth - (props.canToggleViewMode ? 40 : 28));
+	const listColLayout = (progressWidth) => {
+		const fixedCols = 23 + progressWidth;
+		const flexCols = Math.max(20, props.lineWidth - fixedCols);
+		const pathMax = Math.max(10, Math.min(44, Math.floor(flexCols * .35)));
+		return {
+			titleMax: Math.max(10, flexCols - pathMax),
+			pathMax
+		};
+	};
 	return (() => {
-		var _el$ = createElement("box"), _el$2 = createElement("box"), _el$3 = createElement("box"), _el$4 = createElement("box"), _el$5 = createElement("text"), _el$6 = createElement("text"), _el$7 = createElement("box"), _el$8 = createElement("text"), _el$0 = createElement("box"), _el$1 = createElement("text"), _el$12 = createElement("box"), _el$13 = createElement("text"), _el$14 = createElement("box"), _el$15 = createElement("box"), _el$23 = createElement("text"), _el$24 = createElement("box"), _el$25 = createElement("text");
+		var _el$ = createElement("box"), _el$2 = createElement("box"), _el$3 = createElement("box"), _el$4 = createElement("box"), _el$5 = createElement("text"), _el$6 = createElement("box"), _el$1 = createElement("box"), _el$10 = createElement("text"), _el$24 = createElement("box"), _el$25 = createElement("text"), _el$29 = createElement("box"), _el$30 = createElement("text"), _el$31 = createElement("box"), _el$32 = createElement("box"), _el$40 = createElement("text"), _el$41 = createElement("box"), _el$42 = createElement("text");
 		insertNode(_el$, _el$2);
-		insertNode(_el$, _el$0);
-		insertNode(_el$, _el$12);
-		insertNode(_el$, _el$14);
+		insertNode(_el$, _el$24);
+		insertNode(_el$, _el$29);
+		insertNode(_el$, _el$31);
 		setProp(_el$, "flexDirection", "column");
-		setProp(_el$, "borderStyle", "rounded");
-		setProp(_el$, "paddingLeft", 2);
-		setProp(_el$, "paddingRight", 2);
-		setProp(_el$, "paddingTop", 1);
-		setProp(_el$, "paddingBottom", 1);
+		spread(_el$, mergeProps(() => props.fullscreen ? {
+			width: "100%",
+			height: "100%"
+		} : {
+			borderStyle: "rounded",
+			borderColor: accent
+		}, {
+			"paddingLeft": 2,
+			"paddingRight": 2,
+			"paddingTop": 1,
+			"paddingBottom": 1
+		}), true);
 		insertNode(_el$2, _el$3);
-		insertNode(_el$2, _el$7);
+		insertNode(_el$2, _el$6);
 		setProp(_el$2, "flexDirection", "row");
 		setProp(_el$2, "alignItems", "center");
 		setProp(_el$2, "justifyContent", "space-between");
 		insertNode(_el$3, _el$4);
-		insertNode(_el$3, _el$6);
 		setProp(_el$3, "flexDirection", "row");
 		setProp(_el$3, "alignItems", "center");
 		insertNode(_el$4, _el$5);
+		setProp(_el$4, "backgroundColor", accent);
 		setProp(_el$4, "paddingLeft", 1);
 		setProp(_el$4, "paddingRight", 1);
 		setProp(_el$4, "marginRight", 1);
-		setProp(_el$5, "fg", "#000000");
+		setProp(_el$5, "fg", accentFg);
 		setProp(_el$5, "attributes", 1);
-		insert(_el$5, () => props.isPt ? "ARTEFATOS" : "ARTIFACTS");
-		setProp(_el$6, "attributes", 1);
-		insert(_el$6, (() => {
-			var _c$ = memo(() => !!(props.mode() === "read" && activeEntry()));
-			return () => _c$() ? activeEntry()?.title.slice(0, 52) : memo(() => !!props.isPt)() ? `Planos, Relatórios & ADRs (${props.entries.length})` : `Plans, Reports & ADRs (${props.entries.length})`;
-		})());
-		insertNode(_el$7, _el$8);
-		setProp(_el$7, "onMouseDown", stopMouseEvent);
-		setProp(_el$7, "onMouseUp", (event) => handleMouseClick(event, () => props.onClose()));
-		insertNode(_el$8, createTextNode(`[ Esc / Q ]`));
-		insertNode(_el$0, _el$1);
-		setProp(_el$0, "flexDirection", "row");
-		setProp(_el$0, "height", 1);
-		setProp(_el$0, "marginTop", 1);
-		setProp(_el$0, "marginBottom", 1);
-		insert(_el$1, rule);
+		insert(_el$5, () => props.isPt ? "DOCS & PLANOS" : "DOCS & PLANS");
+		insert(_el$3, createComponent(Show, {
+			get when() {
+				return memo(() => props.mode() === "read")() && activeEntry();
+			},
+			get fallback() {
+				return (() => {
+					var _el$43 = createElement("text");
+					setProp(_el$43, "attributes", 1);
+					setProp(_el$43, "fg", fg);
+					insert(_el$43, (() => {
+						var _c$4 = memo(() => !!props.isPt);
+						return () => _c$4() ? `Planos, Relatórios & Decisões (${counts().all})` : `Plans, Reports & Decisions (${counts().all})`;
+					})());
+					return _el$43;
+				})();
+			},
+			children: (entry) => {
+				const titleLimit = readerTitleMax();
+				return (() => {
+					var _el$44 = createElement("box"), _el$45 = createElement("text"), _el$46 = createElement("text");
+					insertNode(_el$44, _el$45);
+					insertNode(_el$44, _el$46);
+					setProp(_el$44, "flexDirection", "row");
+					setProp(_el$45, "wrapMode", "none");
+					insert(_el$45, () => `[${artifactKindBadge(entry().kind, props.isPt).toUpperCase()}] `);
+					setProp(_el$46, "attributes", 1);
+					setProp(_el$46, "fg", fg);
+					setProp(_el$46, "wrapMode", "none");
+					insert(_el$46, (() => {
+						var _c$5 = memo(() => entry().title.length > titleLimit);
+						return () => _c$5() ? `${entry().title.slice(0, titleLimit - 1)}…` : entry().title;
+					})());
+					effect((_$p) => setProp(_el$45, "fg", kindColor(entry().kind, props.palette), _$p));
+					return _el$44;
+				})();
+			}
+		}), null);
+		insertNode(_el$6, _el$1);
+		setProp(_el$6, "flexDirection", "row");
+		setProp(_el$6, "alignItems", "center");
+		setProp(_el$6, "gap", 1);
+		insert(_el$6, createComponent(Show, {
+			get when() {
+				return memo(() => !!props.canToggleViewMode)() && props.onToggleViewMode;
+			},
+			get children() {
+				var _el$7 = createElement("box"), _el$8 = createElement("text");
+				insertNode(_el$7, _el$8);
+				setProp(_el$7, "onMouseDown", stopMouseEvent);
+				setProp(_el$7, "onMouseUp", (event) => handleMouseClick(event, () => props.onToggleViewMode?.()));
+				setProp(_el$8, "fg", muted);
+				insert(_el$8, (() => {
+					var _c$ = memo(() => !!props.fullscreen);
+					return () => _c$() ? props.isPt ? "[ m: Modal ]" : "[ m: Modal ]" : props.isPt ? "[ m: Tela cheia ]" : "[ m: Full ]";
+				})());
+				return _el$7;
+			}
+		}), _el$1);
+		insert(_el$6, createComponent(Show, {
+			get when() {
+				return props.onRefresh;
+			},
+			get children() {
+				var _el$9 = createElement("box"), _el$0 = createElement("text");
+				insertNode(_el$9, _el$0);
+				setProp(_el$9, "onMouseDown", stopMouseEvent);
+				setProp(_el$9, "onMouseUp", (event) => handleMouseClick(event, () => props.onRefresh?.()));
+				setProp(_el$0, "fg", muted);
+				insert(_el$0, () => props.isPt ? "[ ↻ Atualizar ]" : "[ ↻ Refresh ]");
+				return _el$9;
+			}
+		}), _el$1);
+		insertNode(_el$1, _el$10);
+		setProp(_el$1, "onMouseDown", stopMouseEvent);
+		setProp(_el$1, "onMouseUp", (event) => handleMouseClick(event, () => props.onClose()));
+		insertNode(_el$10, createTextNode(`[ Esc / Q ]`));
+		setProp(_el$10, "fg", muted);
+		insert(_el$, createComponent(Show, {
+			get when() {
+				return memo(() => props.mode() === "list")() && counts().all > 0;
+			},
+			get children() {
+				return [(() => {
+					var _el$12 = createElement("box"), _el$13 = createElement("box");
+					insertNode(_el$12, _el$13);
+					setProp(_el$12, "flexDirection", "row");
+					setProp(_el$12, "alignItems", "center");
+					setProp(_el$12, "justifyContent", "space-between");
+					setProp(_el$12, "marginTop", 1);
+					setProp(_el$13, "flexDirection", "row");
+					setProp(_el$13, "gap", 1);
+					insert(_el$13, createComponent(For, {
+						each: ARTIFACT_KIND_FILTERS,
+						children: (filter) => {
+							const active = () => props.filter() === filter;
+							return (() => {
+								var _el$47 = createElement("box"), _el$48 = createElement("text");
+								insertNode(_el$47, _el$48);
+								setProp(_el$47, "paddingLeft", 1);
+								setProp(_el$47, "paddingRight", 1);
+								spread(_el$47, mergeProps(() => active() ? { backgroundColor: props.palette.selectedBg ?? "#262626" } : {}, {
+									"onMouseDown": stopMouseEvent,
+									"onMouseUp": (event) => handleMouseClick(event, () => props.onFilter(filter))
+								}), true);
+								setProp(_el$48, "wrapMode", "none");
+								spread(_el$48, mergeProps({ get fg() {
+									return active() ? accent : muted;
+								} }, () => active() ? { attributes: 1 } : {}), true);
+								insert(_el$48, () => `${filterLabel$1(filter, props.isPt)} ${counts()[filter]}`);
+								return _el$47;
+							})();
+						}
+					}));
+					insert(_el$12, createComponent(Show, {
+						get when() {
+							return memo(() => !!(props.onStartSearch && !searching()))() && searchQuery() === "";
+						},
+						get children() {
+							var _el$14 = createElement("box"), _el$15 = createElement("text");
+							insertNode(_el$14, _el$15);
+							setProp(_el$14, "paddingLeft", 1);
+							setProp(_el$14, "paddingRight", 1);
+							setProp(_el$14, "onMouseDown", stopMouseEvent);
+							setProp(_el$14, "onMouseUp", (event) => handleMouseClick(event, () => props.onStartSearch?.()));
+							setProp(_el$15, "fg", muted);
+							setProp(_el$15, "wrapMode", "none");
+							insert(_el$15, () => props.isPt ? "[ / buscar ]" : "[ / search ]");
+							return _el$14;
+						}
+					}), null);
+					return _el$12;
+				})(), createComponent(Show, {
+					get when() {
+						return searching() || searchQuery() !== "";
+					},
+					get children() {
+						var _el$16 = createElement("box"), _el$17 = createElement("box"), _el$18 = createElement("text"), _el$20 = createElement("text"), _el$21 = createElement("text");
+						insertNode(_el$16, _el$17);
+						setProp(_el$16, "flexDirection", "row");
+						setProp(_el$16, "alignItems", "center");
+						setProp(_el$16, "justifyContent", "space-between");
+						setProp(_el$16, "marginTop", 1);
+						insertNode(_el$17, _el$18);
+						insertNode(_el$17, _el$20);
+						insertNode(_el$17, _el$21);
+						setProp(_el$17, "flexDirection", "row");
+						setProp(_el$17, "alignItems", "center");
+						insertNode(_el$18, createTextNode(`/ `));
+						setProp(_el$18, "fg", accent);
+						setProp(_el$18, "attributes", 1);
+						setProp(_el$18, "wrapMode", "none");
+						setProp(_el$20, "fg", fg);
+						setProp(_el$20, "wrapMode", "none");
+						insert(_el$20, () => `${searchQuery()}${searching() ? "▌" : ""}`);
+						setProp(_el$21, "fg", muted);
+						setProp(_el$21, "wrapMode", "none");
+						insert(_el$21, () => `  (${props.entries().length}/${counts().all})`);
+						insert(_el$16, createComponent(Show, {
+							get when() {
+								return memo(() => !!props.onClearSearch)() && searchQuery() !== "";
+							},
+							get children() {
+								var _el$22 = createElement("box"), _el$23 = createElement("text");
+								insertNode(_el$22, _el$23);
+								setProp(_el$22, "onMouseDown", stopMouseEvent);
+								setProp(_el$22, "onMouseUp", (event) => handleMouseClick(event, () => props.onClearSearch?.()));
+								setProp(_el$23, "fg", muted);
+								setProp(_el$23, "wrapMode", "none");
+								insert(_el$23, () => props.isPt ? "[× limpar]" : "[× clear]");
+								return _el$22;
+							}
+						}), null);
+						return _el$16;
+					}
+				})];
+			}
+		}), _el$24);
+		insertNode(_el$24, _el$25);
+		setProp(_el$24, "flexDirection", "row");
+		setProp(_el$24, "height", 1);
+		setProp(_el$24, "marginTop", 1);
+		setProp(_el$24, "marginBottom", 1);
+		setProp(_el$25, "fg", muted);
+		insert(_el$25, rule);
 		insert(_el$, createComponent(Show, {
 			get when() {
 				return memo(() => props.mode() === "read")() && activeEntry() !== void 0;
 			},
 			get fallback() {
 				return (() => {
-					var _el$26 = createElement("box");
-					setProp(_el$26, "flexDirection", "column");
-					setProp(_el$26, "minHeight", 10);
-					insert(_el$26, createComponent(Show, {
+					var _el$49 = createElement("box");
+					setProp(_el$49, "flexDirection", "column");
+					spread(_el$49, mergeProps(() => props.fullscreen ? {
+						flexGrow: 1,
+						flexBasis: 0,
+						minHeight: 0
+					} : { minHeight: Math.min(10, listWindowSize()) }), true);
+					insert(_el$49, createComponent(Show, {
 						get when() {
-							return props.entries.length > 0;
+							return props.entries().length > 0;
 						},
 						get fallback() {
 							return (() => {
-								var _el$27 = createElement("box"), _el$28 = createElement("text"), _el$29 = createElement("text"), _el$30 = createElement("text"), _el$32 = createElement("text"), _el$34 = createElement("text");
-								insertNode(_el$27, _el$28);
-								insertNode(_el$27, _el$29);
-								insertNode(_el$27, _el$30);
-								insertNode(_el$27, _el$32);
-								insertNode(_el$27, _el$34);
-								setProp(_el$27, "flexDirection", "column");
-								setProp(_el$28, "attributes", 1);
-								insert(_el$28, () => props.isPt ? "Nenhum artefato encontrado neste workspace." : "No artifacts found in this workspace.");
-								setProp(_el$29, "marginTop", 1);
-								insert(_el$29, () => props.isPt ? "Onde o Pantheon salva artefatos:" : "Where Pantheon stores artifacts:");
-								insertNode(_el$30, createTextNode(`• .pantheon/deepwork/&lt;slug>/PLAN.md  (/pantheon-deepwork / @athena)`));
-								insertNode(_el$32, createTextNode(`• .pantheon/reports/*.md             (@apollo / @themis)`));
-								insertNode(_el$34, createTextNode(`• docs/adr/*.md                      (@iris)`));
-								effect((_p$) => {
-									var _v$9 = props.fg, _v$0 = props.muted, _v$1 = props.muted, _v$10 = props.muted, _v$11 = props.muted;
-									_v$9 !== _p$.e && (_p$.e = setProp(_el$28, "fg", _v$9, _p$.e));
-									_v$0 !== _p$.t && (_p$.t = setProp(_el$29, "fg", _v$0, _p$.t));
-									_v$1 !== _p$.a && (_p$.a = setProp(_el$30, "fg", _v$1, _p$.a));
-									_v$10 !== _p$.o && (_p$.o = setProp(_el$32, "fg", _v$10, _p$.o));
-									_v$11 !== _p$.i && (_p$.i = setProp(_el$34, "fg", _v$11, _p$.i));
-									return _p$;
-								}, {
-									e: void 0,
-									t: void 0,
-									a: void 0,
-									o: void 0,
-									i: void 0
-								});
-								return _el$27;
+								var _el$52 = createElement("box"), _el$53 = createElement("text"), _el$54 = createElement("text"), _el$55 = createElement("text"), _el$57 = createElement("text"), _el$59 = createElement("text");
+								insertNode(_el$52, _el$53);
+								insertNode(_el$52, _el$54);
+								insertNode(_el$52, _el$55);
+								insertNode(_el$52, _el$57);
+								insertNode(_el$52, _el$59);
+								setProp(_el$52, "flexDirection", "column");
+								setProp(_el$53, "fg", fg);
+								setProp(_el$53, "attributes", 1);
+								insert(_el$53, (() => {
+									var _c$6 = memo(() => counts().all > 0);
+									return () => _c$6() ? memo(() => searchQuery() !== "")() ? props.isPt ? "Nenhum documento corresponde à busca." : "No docs match this search." : props.isPt ? "Nenhum documento deste tipo." : "No docs of this kind." : props.isPt ? "Nenhum documento ou plano encontrado neste workspace." : "No docs or plans found in this workspace.";
+								})());
+								setProp(_el$54, "fg", muted);
+								setProp(_el$54, "marginTop", 1);
+								insert(_el$54, () => props.isPt ? "Onde o Pantheon salva docs e planos:" : "Where Pantheon stores docs & plans:");
+								insertNode(_el$55, createTextNode(`• .pantheon/deepwork/&lt;slug>/PLAN.md  (/pantheon-deepwork / @athena)`));
+								setProp(_el$55, "fg", muted);
+								insertNode(_el$57, createTextNode(`• .pantheon/reports/*.md             (@apollo / @themis)`));
+								setProp(_el$57, "fg", muted);
+								insertNode(_el$59, createTextNode(`• docs/adr/*.md                      (@iris)`));
+								setProp(_el$59, "fg", muted);
+								return _el$52;
 							})();
 						},
 						get children() {
-							return createComponent(For, {
-								get each() {
-									return props.entries.slice(0, 12);
-								},
-								children: (entry, idx) => {
-									const isSelected = () => idx() === props.selected();
-									const kindTag = `[${artifactKindLabel(entry.kind, props.isPt).toUpperCase()}]`.padEnd(13);
-									const title = (entry.title.length > 30 ? `${entry.title.slice(0, 29)}…` : entry.title).padEnd(32);
-									const pathTail = entry.relPath.length > 26 ? `…${entry.relPath.slice(-25)}` : entry.relPath;
-									return (() => {
-										var _el$36 = createElement("box"), _el$37 = createElement("text"), _el$38 = createElement("text"), _el$39 = createElement("text"), _el$40 = createElement("text");
-										insertNode(_el$36, _el$37);
-										insertNode(_el$36, _el$38);
-										insertNode(_el$36, _el$39);
-										insertNode(_el$36, _el$40);
-										setProp(_el$36, "flexDirection", "row");
-										spread(_el$36, mergeProps(() => isSelected() ? { backgroundColor: "#262626" } : {}, {
-											"onMouseDown": stopMouseEvent,
-											"onMouseUp": (event) => handleMouseClick(event, () => {
-												if (isSelected()) props.onOpen(idx());
-												else props.onSelect(idx());
-											})
-										}), true);
-										setProp(_el$37, "attributes", 1);
-										setProp(_el$37, "wrapMode", "none");
-										insert(_el$37, () => isSelected() ? "▸ " : "  ");
-										setProp(_el$38, "wrapMode", "none");
-										insert(_el$38, kindTag);
-										setProp(_el$39, "wrapMode", "none");
-										spread(_el$39, mergeProps({ get fg() {
-											return memo(() => !!isSelected())() ? props.fg : props.muted;
-										} }, () => isSelected() ? { attributes: 1 } : {}), true);
-										insert(_el$39, title);
-										setProp(_el$40, "wrapMode", "none");
-										insert(_el$40, () => `${pathTail} (${entry.lineCount}L)`);
-										effect((_p$) => {
-											var _v$12 = isSelected() ? props.warn ?? "#fba970" : props.muted, _v$13 = isSelected() ? props.warn ?? "#fba970" : "#60a5fa", _v$14 = props.muted;
-											_v$12 !== _p$.e && (_p$.e = setProp(_el$37, "fg", _v$12, _p$.e));
-											_v$13 !== _p$.t && (_p$.t = setProp(_el$38, "fg", _v$13, _p$.t));
-											_v$14 !== _p$.a && (_p$.a = setProp(_el$40, "fg", _v$14, _p$.a));
-											return _p$;
-										}, {
-											e: void 0,
-											t: void 0,
-											a: void 0
-										});
-										return _el$36;
-									})();
-								}
-							});
+							return [
+								createComponent(Show, {
+									get when() {
+										return listWindow().start > 0;
+									},
+									get children() {
+										var _el$50 = createElement("text");
+										setProp(_el$50, "fg", muted);
+										insert(_el$50, () => `  ↑ ${listWindow().start} ${props.isPt ? "acima" : "more"}`);
+										return _el$50;
+									}
+								}),
+								createComponent(For, {
+									get each() {
+										return visibleEntries();
+									},
+									children: (entry, localIdx) => {
+										const idx = () => listWindow().start + localIdx();
+										const isSelected = () => idx() === props.selected();
+										const progress = formatTaskProgress(entry);
+										const progressTag = progress ? `[${progress}] ` : "";
+										const { titleMax, pathMax } = listColLayout(progressTag.length);
+										const kindTag = `[${artifactKindBadge(entry.kind, props.isPt).toUpperCase()}]`.padEnd(13);
+										const title = (entry.title.length > titleMax ? `${entry.title.slice(0, titleMax - 1)}…` : entry.title).padEnd(titleMax + 1);
+										const age = formatArtifactAge(entry.modifiedMs, props.now, props.isPt).padStart(5);
+										const pathTail = entry.relPath.length > pathMax ? `…${entry.relPath.slice(-(pathMax - 1))}` : entry.relPath;
+										const allDone = progress !== "" && entry.tasksDone !== void 0 && entry.tasksDone === entry.tasksTotal;
+										return (() => {
+											var _el$61 = createElement("box"), _el$62 = createElement("text"), _el$63 = createElement("text"), _el$65 = createElement("text"), _el$66 = createElement("text");
+											insertNode(_el$61, _el$62);
+											insertNode(_el$61, _el$63);
+											insertNode(_el$61, _el$65);
+											insertNode(_el$61, _el$66);
+											setProp(_el$61, "flexDirection", "row");
+											spread(_el$61, mergeProps(() => isSelected() ? { backgroundColor: props.palette.selectedBg ?? "#262626" } : {}, {
+												"onMouseDown": stopMouseEvent,
+												"onMouseUp": (event) => handleMouseClick(event, () => {
+													if (isSelected()) props.onOpen(idx());
+													else props.onSelect(idx());
+												})
+											}), true);
+											setProp(_el$62, "attributes", 1);
+											setProp(_el$62, "wrapMode", "none");
+											insert(_el$62, () => isSelected() ? "▸ " : "  ");
+											setProp(_el$63, "wrapMode", "none");
+											insert(_el$63, kindTag);
+											insert(_el$61, createComponent(Show, {
+												when: progressTag !== "",
+												get children() {
+													var _el$64 = createElement("text");
+													setProp(_el$64, "wrapMode", "none");
+													insert(_el$64, progressTag);
+													effect((_$p) => setProp(_el$64, "fg", allDone ? props.palette.success ?? accent : accent, _$p));
+													return _el$64;
+												}
+											}), _el$65);
+											setProp(_el$65, "wrapMode", "none");
+											spread(_el$65, mergeProps({ get fg() {
+												return isSelected() ? fg : muted;
+											} }, () => isSelected() ? { attributes: 1 } : {}), true);
+											insert(_el$65, title);
+											setProp(_el$66, "fg", muted);
+											setProp(_el$66, "wrapMode", "none");
+											insert(_el$66, `${age}  ${pathTail}`);
+											effect((_p$) => {
+												var _v$ = isSelected() ? accent : muted, _v$2 = kindColor(entry.kind, props.palette);
+												_v$ !== _p$.e && (_p$.e = setProp(_el$62, "fg", _v$, _p$.e));
+												_v$2 !== _p$.t && (_p$.t = setProp(_el$63, "fg", _v$2, _p$.t));
+												return _p$;
+											}, {
+												e: void 0,
+												t: void 0
+											});
+											return _el$61;
+										})();
+									}
+								}),
+								createComponent(Show, {
+									get when() {
+										return listWindow().end < props.entries().length;
+									},
+									get children() {
+										var _el$51 = createElement("text");
+										setProp(_el$51, "fg", muted);
+										insert(_el$51, () => `  ↓ ${props.entries().length - listWindow().end} ${props.isPt ? "abaixo" : "more"}`);
+										return _el$51;
+									}
+								})
+							];
 						}
 					}));
-					return _el$26;
+					return _el$49;
 				})();
 			},
 			get children() {
-				var _el$10 = createElement("box"), _el$11 = createElement("text");
-				insertNode(_el$10, _el$11);
-				setProp(_el$10, "flexDirection", "column");
-				setProp(_el$10, "minHeight", 12);
-				setProp(_el$11, "marginBottom", 1);
-				insert(_el$11, () => `${activeEntry()?.relPath ?? ""} · ${activeEntry()?.lineCount ?? 0} ${props.isPt ? "linhas" : "lines"}`);
-				insert(_el$10, createComponent(For, {
-					get each() {
-						return currentRows();
+				var _el$26 = createElement("box"), _el$27 = createElement("text");
+				insertNode(_el$26, _el$27);
+				setProp(_el$26, "flexDirection", "column");
+				spread(_el$26, mergeProps(() => props.fullscreen ? {
+					flexGrow: 1,
+					flexBasis: 0,
+					minHeight: 0,
+					overflow: "hidden"
+				} : { minHeight: 12 }), true);
+				setProp(_el$27, "fg", muted);
+				setProp(_el$27, "marginBottom", 1);
+				insert(_el$27, () => {
+					const entry = activeEntry();
+					const progress = formatTaskProgress(entry);
+					const size = entry ? formatArtifactBytes(entry.bytes) : "";
+					return [
+						entry?.relPath ?? "",
+						progress ? `${progress} ${props.isPt ? "tarefas" : "tasks"}` : "",
+						`${entry?.lineCount ?? 0} ${props.isPt ? "linhas" : "lines"}`,
+						size,
+						formatArtifactAge(entry?.modifiedMs ?? NaN, props.now, props.isPt)
+					].filter(Boolean).join(" · ");
+				});
+				insert(_el$26, createComponent(Show, {
+					get when() {
+						return props.fullscreen;
 					},
-					children: (line) => (() => {
-						var _el$41 = createElement("text");
-						insert(_el$41, line === "" ? " " : line);
-						effect((_$p) => setProp(_el$41, "fg", lineColor(line, props.fg, props.muted, props.warn), _$p));
-						return _el$41;
-					})()
+					get fallback() {
+						return createComponent(For, {
+							get each() {
+								return currentRows();
+							},
+							children: (line) => {
+								const look = artifactLineAppearance(line.style, props.palette);
+								return (() => {
+									var _el$67 = createElement("text");
+									spread(_el$67, mergeProps({
+										get fg() {
+											return look.fg;
+										},
+										get wrapMode() {
+											return artifactLineWrapMode(line.style);
+										}
+									}, () => look.bold ? { attributes: 1 } : {}), true);
+									insert(_el$67, (() => {
+										var _c$7 = memo(() => line.text === "");
+										return () => _c$7() ? " " : line.text;
+									})());
+									return _el$67;
+								})();
+							}
+						});
+					},
+					get children() {
+						var _el$28 = createElement("scrollbox");
+						use((el) => props.onScrollRef?.(el), _el$28);
+						setProp(_el$28, "flexGrow", 1);
+						setProp(_el$28, "flexBasis", 0);
+						setProp(_el$28, "minHeight", 0);
+						insert(_el$28, createComponent(For, {
+							get each() {
+								return fullLines();
+							},
+							children: (line) => {
+								const look = artifactLineAppearance(line.style, props.palette);
+								return (() => {
+									var _el$68 = createElement("text");
+									spread(_el$68, mergeProps({
+										get fg() {
+											return look.fg;
+										},
+										get wrapMode() {
+											return artifactLineWrapMode(line.style);
+										}
+									}, () => look.bold ? { attributes: 1 } : {}), true);
+									insert(_el$68, (() => {
+										var _c$8 = memo(() => line.text === "");
+										return () => _c$8() ? " " : line.text;
+									})());
+									return _el$68;
+								})();
+							}
+						}));
+						return _el$28;
+					}
 				}), null);
-				effect((_$p) => setProp(_el$11, "fg", props.muted, _$p));
-				return _el$10;
+				return _el$26;
 			}
-		}), _el$12);
-		insertNode(_el$12, _el$13);
-		setProp(_el$12, "flexDirection", "row");
-		setProp(_el$12, "height", 1);
-		setProp(_el$12, "marginTop", 1);
-		insert(_el$13, rule);
-		insertNode(_el$14, _el$15);
-		insertNode(_el$14, _el$24);
-		setProp(_el$14, "flexDirection", "row");
-		setProp(_el$14, "alignItems", "center");
-		setProp(_el$14, "justifyContent", "space-between");
-		setProp(_el$14, "marginTop", 1);
-		insertNode(_el$15, _el$23);
-		setProp(_el$15, "flexDirection", "row");
-		setProp(_el$15, "alignItems", "center");
-		setProp(_el$15, "flexShrink", 1);
-		insert(_el$15, createComponent(Show, {
+		}), _el$29);
+		insertNode(_el$29, _el$30);
+		setProp(_el$29, "flexDirection", "row");
+		setProp(_el$29, "height", 1);
+		setProp(_el$29, "marginTop", 1);
+		setProp(_el$30, "fg", muted);
+		insert(_el$30, rule);
+		insertNode(_el$31, _el$32);
+		insertNode(_el$31, _el$41);
+		setProp(_el$31, "flexDirection", "row");
+		setProp(_el$31, "alignItems", "center");
+		setProp(_el$31, "justifyContent", "space-between");
+		setProp(_el$31, "marginTop", 1);
+		insertNode(_el$32, _el$40);
+		setProp(_el$32, "flexDirection", "row");
+		setProp(_el$32, "alignItems", "center");
+		setProp(_el$32, "flexShrink", 1);
+		insert(_el$32, createComponent(Show, {
 			get when() {
 				return props.mode() === "read";
 			},
 			get children() {
 				return [(() => {
-					var _el$16 = createElement("box"), _el$17 = createElement("text");
-					insertNode(_el$16, _el$17);
-					setProp(_el$16, "backgroundColor", "#262626");
-					setProp(_el$16, "paddingLeft", 1);
-					setProp(_el$16, "paddingRight", 1);
-					setProp(_el$16, "marginRight", 1);
-					setProp(_el$16, "flexShrink", 0);
-					setProp(_el$16, "onMouseDown", stopMouseEvent);
-					setProp(_el$16, "onMouseUp", (event) => handleMouseClick(event, () => props.onBack()));
-					setProp(_el$17, "fg", "#ffffff");
-					setProp(_el$17, "wrapMode", "none");
-					insert(_el$17, () => props.isPt ? "‹ Lista" : "‹ List");
-					return _el$16;
+					var _el$33 = createElement("box"), _el$34 = createElement("text");
+					insertNode(_el$33, _el$34);
+					setProp(_el$33, "backgroundColor", buttonBg);
+					setProp(_el$33, "paddingLeft", 1);
+					setProp(_el$33, "paddingRight", 1);
+					setProp(_el$33, "marginRight", 1);
+					setProp(_el$33, "flexShrink", 0);
+					setProp(_el$33, "onMouseDown", stopMouseEvent);
+					setProp(_el$33, "onMouseUp", (event) => handleMouseClick(event, () => props.onBack()));
+					setProp(_el$34, "fg", buttonFg);
+					setProp(_el$34, "wrapMode", "none");
+					insert(_el$34, () => props.isPt ? "‹ Lista" : "‹ List");
+					return _el$33;
 				})(), createComponent(Show, {
 					get when() {
-						return pageCount() > 1;
+						return props.fullscreen || pageCount() > 1;
 					},
 					get children() {
 						return [
 							(() => {
-								var _el$18 = createElement("box"), _el$19 = createElement("text");
-								insertNode(_el$18, _el$19);
-								setProp(_el$18, "backgroundColor", "#262626");
-								setProp(_el$18, "paddingLeft", 1);
-								setProp(_el$18, "paddingRight", 1);
-								setProp(_el$18, "marginRight", 1);
-								setProp(_el$18, "flexShrink", 0);
-								setProp(_el$18, "onMouseDown", stopMouseEvent);
-								setProp(_el$18, "onMouseUp", (event) => handleMouseClick(event, () => props.onPrevPage()));
-								setProp(_el$19, "fg", "#ffffff");
-								setProp(_el$19, "wrapMode", "none");
-								insert(_el$19, () => props.isPt ? "‹ Anterior" : "‹ Prev");
-								return _el$18;
+								var _el$35 = createElement("box"), _el$36 = createElement("text");
+								insertNode(_el$35, _el$36);
+								setProp(_el$35, "backgroundColor", buttonBg);
+								setProp(_el$35, "paddingLeft", 1);
+								setProp(_el$35, "paddingRight", 1);
+								setProp(_el$35, "marginRight", 1);
+								setProp(_el$35, "flexShrink", 0);
+								setProp(_el$35, "onMouseDown", stopMouseEvent);
+								setProp(_el$35, "onMouseUp", (event) => handleMouseClick(event, () => props.onPrevPage()));
+								setProp(_el$36, "fg", buttonFg);
+								setProp(_el$36, "wrapMode", "none");
+								insert(_el$36, () => props.isPt ? "‹ Anterior" : "‹ Prev");
+								return _el$35;
 							})(),
+							createComponent(Show, {
+								get when() {
+									return !props.fullscreen;
+								},
+								get children() {
+									var _el$37 = createElement("text");
+									setProp(_el$37, "fg", muted);
+									setProp(_el$37, "marginRight", 1);
+									setProp(_el$37, "wrapMode", "none");
+									insert(_el$37, () => formatPageIndicator(props.page(), pageCount()));
+									return _el$37;
+								}
+							}),
 							(() => {
-								var _el$20 = createElement("text");
-								setProp(_el$20, "marginRight", 1);
-								setProp(_el$20, "wrapMode", "none");
-								insert(_el$20, () => `${props.page() + 1}/${pageCount()}`);
-								effect((_$p) => setProp(_el$20, "fg", props.muted, _$p));
-								return _el$20;
-							})(),
-							(() => {
-								var _el$21 = createElement("box"), _el$22 = createElement("text");
-								insertNode(_el$21, _el$22);
-								setProp(_el$21, "backgroundColor", "#262626");
-								setProp(_el$21, "paddingLeft", 1);
-								setProp(_el$21, "paddingRight", 1);
-								setProp(_el$21, "marginRight", 1);
-								setProp(_el$21, "flexShrink", 0);
-								setProp(_el$21, "onMouseDown", stopMouseEvent);
-								setProp(_el$21, "onMouseUp", (event) => handleMouseClick(event, () => props.onNextPage()));
-								setProp(_el$22, "fg", "#ffffff");
-								setProp(_el$22, "wrapMode", "none");
-								insert(_el$22, () => props.isPt ? "Próxima ›" : "Next ›");
-								return _el$21;
+								var _el$38 = createElement("box"), _el$39 = createElement("text");
+								insertNode(_el$38, _el$39);
+								setProp(_el$38, "backgroundColor", buttonBg);
+								setProp(_el$38, "paddingLeft", 1);
+								setProp(_el$38, "paddingRight", 1);
+								setProp(_el$38, "marginRight", 1);
+								setProp(_el$38, "flexShrink", 0);
+								setProp(_el$38, "onMouseDown", stopMouseEvent);
+								setProp(_el$38, "onMouseUp", (event) => handleMouseClick(event, () => props.onNextPage()));
+								setProp(_el$39, "fg", buttonFg);
+								setProp(_el$39, "wrapMode", "none");
+								insert(_el$39, () => props.isPt ? "Próxima ›" : "Next ›");
+								return _el$38;
 							})()
 						];
 					}
 				})];
 			}
-		}), _el$23);
-		setProp(_el$23, "wrapMode", "none");
-		insert(_el$23, (() => {
+		}), _el$40);
+		setProp(_el$40, "fg", muted);
+		setProp(_el$40, "wrapMode", "none");
+		insert(_el$40, (() => {
 			var _c$2 = memo(() => props.mode() === "read");
-			return () => _c$2() ? props.isPt ? "b lista · n/p pág · esc" : "b list · n/p page · esc" : props.isPt ? "↑/↓ mover · enter abrir · esc fechar" : "↑/↓ move · enter open · esc close";
+			return () => _c$2() ? props.fullscreen ? "↑/↓/j/k scroll · n/p pg · g/G · r · b lista · esc" : "b list · n/p · g/G · r · esc" : memo(() => !!searching())() ? props.isPt ? "digite · backspace · enter manter · esc limpar" : "type · backspace · enter keep · esc clear" : memo(() => props.lineWidth < 72)() ? "↑/↓ · / · f · r · enter · esc" : props.isPt ? "↑/↓ · / buscar · f filtro · r atualiz · enter · esc" : "↑/↓ · / search · f filter · r refresh · enter · esc";
 		})());
-		insertNode(_el$24, _el$25);
-		setProp(_el$24, "paddingLeft", 2);
-		setProp(_el$24, "paddingRight", 2);
-		setProp(_el$24, "flexShrink", 0);
-		setProp(_el$24, "onMouseDown", stopMouseEvent);
-		setProp(_el$24, "onMouseUp", (event) => handleMouseClick(event, () => {
-			if (props.mode() === "list" && props.entries.length > 0) props.onOpen();
+		insertNode(_el$41, _el$42);
+		setProp(_el$41, "backgroundColor", accent);
+		setProp(_el$41, "paddingLeft", 2);
+		setProp(_el$41, "paddingRight", 2);
+		setProp(_el$41, "flexShrink", 0);
+		setProp(_el$41, "onMouseDown", stopMouseEvent);
+		setProp(_el$41, "onMouseUp", (event) => handleMouseClick(event, () => {
+			if (props.mode() === "list" && props.entries().length > 0) props.onOpen();
 			else props.onClose();
 		}));
-		setProp(_el$25, "fg", "#000000");
-		setProp(_el$25, "attributes", 1);
-		setProp(_el$25, "wrapMode", "none");
-		insert(_el$25, (() => {
-			var _c$3 = memo(() => !!(props.mode() === "list" && props.entries.length > 0));
+		setProp(_el$42, "fg", accentFg);
+		setProp(_el$42, "attributes", 1);
+		setProp(_el$42, "wrapMode", "none");
+		insert(_el$42, (() => {
+			var _c$3 = memo(() => !!(props.mode() === "list" && props.entries().length > 0));
 			return () => _c$3() ? props.isPt ? "Abrir" : "Open" : props.isPt ? "Fechar" : "Close";
 		})());
-		effect((_p$) => {
-			var _v$ = props.warn ?? "#fba970", _v$2 = props.warn ?? "#fba970", _v$3 = props.fg, _v$4 = props.muted, _v$5 = props.muted, _v$6 = props.muted, _v$7 = props.muted, _v$8 = props.warn ?? "#fba970";
-			_v$ !== _p$.e && (_p$.e = setProp(_el$, "borderColor", _v$, _p$.e));
-			_v$2 !== _p$.t && (_p$.t = setProp(_el$4, "backgroundColor", _v$2, _p$.t));
-			_v$3 !== _p$.a && (_p$.a = setProp(_el$6, "fg", _v$3, _p$.a));
-			_v$4 !== _p$.o && (_p$.o = setProp(_el$8, "fg", _v$4, _p$.o));
-			_v$5 !== _p$.i && (_p$.i = setProp(_el$1, "fg", _v$5, _p$.i));
-			_v$6 !== _p$.n && (_p$.n = setProp(_el$13, "fg", _v$6, _p$.n));
-			_v$7 !== _p$.s && (_p$.s = setProp(_el$23, "fg", _v$7, _p$.s));
-			_v$8 !== _p$.h && (_p$.h = setProp(_el$24, "backgroundColor", _v$8, _p$.h));
-			return _p$;
-		}, {
-			e: void 0,
-			t: void 0,
-			a: void 0,
-			o: void 0,
-			i: void 0,
-			n: void 0,
-			s: void 0,
-			h: void 0
-		});
 		return _el$;
 	})();
 }
-function openArtifactsDialog(context, workspaceDir, options) {
-	const entries = scanPantheonArtifacts(workspaceDir);
-	const initialIndex = options?.initialArtifactId ? entries.findIndex((entry) => entry.id === options.initialArtifactId) : -1;
+/** Reader page height for a terminal of `rows` lines (dialog chrome ≈ 14 rows). */
+function artifactPageSizeForRows(rows) {
+	if (typeof rows !== "number" || !Number.isFinite(rows)) return 16;
+	return Math.max(16, Math.min(48, Math.floor(rows) - 16));
+}
+/** List rows visible before scrolling for a terminal of `rows` lines. */
+function artifactListWindowForRows(rows, fullscreen = false) {
+	if (typeof rows !== "number" || !Number.isFinite(rows)) return LIST_WINDOW;
+	return Math.max(6, Math.min(fullscreen ? 40 : 20, Math.floor(rows) - (fullscreen ? 12 : 16)));
+}
+function resolveArtifactPalette(context) {
+	const theme = context.theme?.text ?? {};
+	const feedback = theme?.feedback ?? {};
+	const light = context.themeMode === "light";
+	return {
+		fg: theme.base,
+		muted: theme.muted,
+		accent: light ? "#5b46e5" : feedback?.accent?.base ?? "#a896ff",
+		accentFg: light ? "#ffffff" : "#0b1020",
+		info: light ? "#1d4ed8" : feedback?.info?.base ?? "#60a5fa",
+		success: light ? "#047857" : feedback?.success?.base ?? "#49d9ab",
+		error: light ? "#b91c1c" : feedback?.error?.base ?? "#f87171",
+		selectedBg: light ? "#e4e4e7" : "#262626",
+		buttonFg: light ? "#18181b" : "#ffffff"
+	};
+}
+function plainReturnRoute$1(cur) {
+	if (!cur || typeof cur.type !== "string") return void 0;
+	if (cur.type === "session" && typeof cur.sessionID === "string") return {
+		type: "session",
+		sessionID: cur.sessionID
+	};
+	if (cur.type === "home") return { type: "home" };
+}
+function buildArtifactsCommands(getCtrl) {
+	return [
+		{
+			id: "pantheon.artifacts.close",
+			title: "Close artifacts viewer or clear search",
+			bind: "escape",
+			run: () => {
+				const c = getCtrl();
+				if (!c?.open()) return false;
+				if (c.searching() || c.mode() === "list" && c.hasSearchQuery()) {
+					c.clearSearch();
+					return;
+				}
+				c.close();
+			}
+		},
+		{
+			id: "pantheon.artifacts.close-q",
+			title: "Close artifacts viewer",
+			bind: "q",
+			run: () => {
+				const c = getCtrl();
+				if (!c?.open() || c.searching()) return false;
+				c.close();
+			}
+		},
+		{
+			id: "pantheon.artifacts.up",
+			title: "Previous artifact or scroll up",
+			bind: "up",
+			run: () => {
+				const c = getCtrl();
+				if (!c?.open()) return false;
+				if (c.mode() === "list" && c.entriesLength() === 0) return false;
+				c.moveUp();
+			}
+		},
+		{
+			id: "pantheon.artifacts.up-k",
+			title: "Previous artifact or scroll up",
+			bind: "k",
+			run: () => {
+				const c = getCtrl();
+				if (!c?.open() || c.searching()) return false;
+				if (c.mode() === "list" && c.entriesLength() === 0) return false;
+				c.moveUp();
+			}
+		},
+		{
+			id: "pantheon.artifacts.down",
+			title: "Next artifact or scroll down",
+			bind: "down",
+			run: () => {
+				const c = getCtrl();
+				if (!c?.open()) return false;
+				if (c.mode() === "list" && c.entriesLength() === 0) return false;
+				c.moveDown();
+			}
+		},
+		{
+			id: "pantheon.artifacts.down-j",
+			title: "Next artifact or scroll down",
+			bind: "j",
+			run: () => {
+				const c = getCtrl();
+				if (!c?.open() || c.searching()) return false;
+				if (c.mode() === "list" && c.entriesLength() === 0) return false;
+				c.moveDown();
+			}
+		},
+		{
+			id: "pantheon.artifacts.filter",
+			title: "Cycle artifact kind filter",
+			bind: "f,tab",
+			run: () => {
+				const c = getCtrl();
+				if (!c?.open() || c.mode() !== "list" || c.searching()) return false;
+				c.cycleFilter();
+			}
+		},
+		{
+			id: "pantheon.artifacts.search",
+			title: "Search artifacts",
+			bind: "/",
+			run: () => {
+				const c = getCtrl();
+				if (!c?.open() || c.mode() !== "list" || c.searching()) return false;
+				c.enterSearch();
+			}
+		},
+		{
+			id: "pantheon.artifacts.refresh",
+			title: "Refresh artifacts",
+			bind: "r",
+			run: () => {
+				const c = getCtrl();
+				if (!c?.open() || c.searching()) return false;
+				c.refresh();
+			}
+		},
+		{
+			id: "pantheon.artifacts.toggle-mode",
+			title: "Toggle fullscreen or modal artifacts view",
+			bind: "m",
+			run: () => {
+				const c = getCtrl();
+				if (!c?.open() || c.searching() || !c.toggleViewMode) return false;
+				c.toggleViewMode();
+			}
+		},
+		{
+			id: "pantheon.artifacts.open-item",
+			title: "Open selected artifact",
+			bind: "enter",
+			run: () => {
+				const c = getCtrl();
+				if (!c?.open()) return false;
+				if (c.searching()) {
+					c.finishSearchTyping();
+					return;
+				}
+				if (c.mode() === "list" && c.entriesLength() > 0) c.openSelected();
+				else c.close();
+			}
+		},
+		{
+			id: "pantheon.artifacts.open-space",
+			title: "Open selected artifact",
+			bind: "space",
+			run: () => {
+				const c = getCtrl();
+				if (!c?.open() || c.searching()) return false;
+				if (c.mode() === "list" && c.entriesLength() > 0) c.openSelected();
+				else c.close();
+			}
+		},
+		{
+			id: "pantheon.artifacts.back",
+			title: "Back to artifacts list",
+			bind: "b",
+			run: () => {
+				const c = getCtrl();
+				if (!c?.open() || c.searching()) return false;
+				if (c.mode() === "read") c.backToList();
+			}
+		},
+		{
+			id: "pantheon.artifacts.back-backspace",
+			title: "Back to artifacts list",
+			bind: "backspace",
+			run: () => {
+				const c = getCtrl();
+				if (!c?.open() || c.mode() !== "read") return false;
+				c.backToList();
+			}
+		},
+		{
+			id: "pantheon.artifacts.next-page",
+			title: "Next artifact page",
+			bind: "n,right,pagedown",
+			run: () => {
+				const c = getCtrl();
+				if (!c?.open() || c.mode() !== "read") return false;
+				c.nextPage();
+			}
+		},
+		{
+			id: "pantheon.artifacts.prev-page",
+			title: "Previous artifact page",
+			bind: "p,left,pageup",
+			run: () => {
+				const c = getCtrl();
+				if (!c?.open() || c.mode() !== "read") return false;
+				c.prevPage();
+			}
+		},
+		{
+			id: "pantheon.artifacts.first-page",
+			title: "First artifact page",
+			bind: "g,home",
+			run: () => {
+				const c = getCtrl();
+				if (!c?.open() || c.mode() !== "read") return false;
+				c.firstPage();
+			}
+		},
+		{
+			id: "pantheon.artifacts.last-page",
+			title: "Last artifact page",
+			bind: "shift+g,end",
+			run: () => {
+				const c = getCtrl();
+				if (!c?.open() || c.mode() !== "read") return false;
+				c.lastPage();
+			}
+		}
+	];
+}
+/** Tracks the terminal height and reports the reader page size it allows. */
+function ArtifactsDialogHost(props) {
+	let dims;
+	try {
+		dims = useTerminalDimensions();
+	} catch {
+		dims = void 0;
+	}
+	try {
+		useKeyboard((key) => {
+			if (props.onSearchKey?.(key)) {
+				key.preventDefault?.();
+				key.stopPropagation?.();
+			}
+		});
+	} catch {}
+	createEffect(() => props.onPageSize(artifactPageSizeForRows(dims?.().height)));
+	createEffect(() => props.onListWindow(artifactListWindowForRows(dims?.().height, Boolean(props.fullscreen))));
+	createEffect(() => props.onWidth(props.fullscreen ? artifactFullscreenLineWidthForColumns(dims?.().width) : artifactModalLineWidthForColumns(dims?.().width)));
+	return props.children;
+}
+function createArtifactsViewerSession(opts) {
+	const initialEntries = scanPantheonArtifacts(opts.workspaceDir);
+	const initialIndex = opts.initialArtifactId ? initialEntries.findIndex((entry) => entry.id === opts.initialArtifactId) : -1;
 	const resolvedIndex = initialIndex >= 0 ? initialIndex : 0;
 	const isPt = resolveLanguage(tuiPrefs().layout?.language) === "pt-BR";
 	const [open, setOpen] = createSignal(false);
+	const [entriesVersion, setEntriesVersion] = createSignal(0);
+	const [allEntries, setAllEntries] = createSignal(initialEntries);
+	const [filter, setFilter] = createSignal("all");
+	const [searching, setSearching] = createSignal(false);
+	const [searchQuery, setSearchQuery] = createSignal("");
 	const [selected, setSelected] = createSignal(resolvedIndex);
-	const [mode, setMode] = createSignal(initialIndex >= 0 || entries.length === 1 ? "read" : "list");
+	const [mode, setMode] = createSignal(initialIndex >= 0 || initialEntries.length === 1 ? "read" : "list");
 	const [page, setPage] = createSignal(0);
-	const pages = () => {
-		const entry = entries[selected()];
-		if (!entry) return [[]];
-		return paginateArtifactLines(formatArtifactLines(readArtifactContent(entry), 76));
-	};
-	let dismiss = () => {};
+	const [pageSize, setPageSize] = createSignal(16);
+	const [listWindowSize, setListWindowSize] = createSignal(LIST_WINDOW);
+	const [lineWidth, setLineWidth] = createSignal(76);
+	let scrollRef;
+	let skipNextSlash = false;
+	const entries = createMemo(() => filterArtifactsByQuery(filterArtifactsByKind(allEntries(), filter()), searchQuery()));
+	const styled = createMemo(() => {
+		entriesVersion();
+		const entry = entries()[selected()];
+		if (!entry || mode() !== "read") return [];
+		return formatArtifactBlocks(readArtifactContent(entry), lineWidth());
+	});
+	const pages = createMemo(() => paginateArtifactBlocks(styled(), pageSize()));
 	const openSelected = (idx) => {
-		if (entries.length === 0) return;
-		if (typeof idx === "number") setSelected(Math.min(Math.max(idx, 0), entries.length - 1));
+		if (entries().length === 0) return;
+		if (typeof idx === "number") setSelected(Math.min(Math.max(idx, 0), entries().length - 1));
+		setSearching(false);
 		setPage(0);
 		setMode("read");
+		scrollRef?.scrollTo?.(0);
 	};
+	const applyFilter = (next) => {
+		setFilter(next);
+		setSelected(0);
+		setPage(0);
+		setMode("list");
+	};
+	const cycleFilter = () => {
+		const idx = ARTIFACT_KIND_FILTERS.indexOf(filter());
+		applyFilter(ARTIFACT_KIND_FILTERS[(idx + 1) % ARTIFACT_KIND_FILTERS.length] ?? "all");
+	};
+	const enterSearch = () => {
+		skipNextSlash = true;
+		queueMicrotask(() => {
+			skipNextSlash = false;
+		});
+		setSearching(true);
+	};
+	const clearSearch = () => {
+		setSearchQuery("");
+		setSearching(false);
+		setSelected(0);
+	};
+	const refreshEntries = () => {
+		const prevId = entries()[selected()]?.id;
+		const rescanned = scanPantheonArtifacts(opts.workspaceDir);
+		setAllEntries(rescanned);
+		setEntriesVersion((v) => v + 1);
+		const nextList = entries();
+		const nextIdx = prevId ? nextList.findIndex((entry) => entry.id === prevId) : -1;
+		if (nextIdx >= 0) setSelected(nextIdx);
+		else setSelected((cur) => Math.min(cur, Math.max(0, nextList.length - 1)));
+		setPage((cur) => Math.min(cur, Math.max(0, pages().length - 1)));
+	};
+	const handleSearchKey = (key) => {
+		if (!open() || mode() !== "list" || !searching()) return false;
+		if (key.name === "backspace") {
+			setSearchQuery((cur) => {
+				const chars = [...cur];
+				chars.pop();
+				return chars.join("");
+			});
+			setSelected(0);
+			return true;
+		}
+		if (key.ctrl || key.meta) return false;
+		const seq = key.sequence ?? "";
+		if (skipNextSlash && seq === "/") {
+			skipNextSlash = false;
+			return true;
+		}
+		if ([...seq].length === 1 && seq >= " " && seq !== "") {
+			setSearchQuery((cur) => `${cur}${seq}`);
+			setSelected(0);
+			return true;
+		}
+		return false;
+	};
+	const scrollStep = () => Math.max(5, pageSize() - 2);
+	const controller = {
+		open,
+		mode,
+		searching,
+		hasSearchQuery: () => searchQuery() !== "",
+		entriesLength: () => entries().length,
+		moveUp: () => {
+			if (mode() === "read" && opts.fullscreen) scrollRef?.scrollBy?.(-1);
+			else if (mode() === "list") setSelected((cur) => Math.max(0, cur - 1));
+		},
+		moveDown: () => {
+			if (mode() === "read" && opts.fullscreen) scrollRef?.scrollBy?.(1);
+			else if (mode() === "list") setSelected((cur) => Math.min(entries().length - 1, cur + 1));
+		},
+		cycleFilter,
+		enterSearch,
+		clearSearch,
+		finishSearchTyping: () => setSearching(false),
+		refresh: refreshEntries,
+		openSelected: () => openSelected(),
+		backToList: () => setMode("list"),
+		nextPage: () => {
+			if (opts.fullscreen) scrollRef?.scrollBy?.(scrollStep());
+			else setPage((cur) => Math.min(cur + 1, Math.max(0, pages().length - 1)));
+		},
+		prevPage: () => {
+			if (opts.fullscreen) scrollRef?.scrollBy?.(-scrollStep());
+			else setPage((cur) => Math.max(0, cur - 1));
+		},
+		firstPage: () => {
+			if (opts.fullscreen) scrollRef?.scrollTo?.(0);
+			else setPage(0);
+		},
+		lastPage: () => {
+			if (opts.fullscreen) scrollRef?.scrollTo?.(Number.POSITIVE_INFINITY);
+			else setPage(Math.max(0, pages().length - 1));
+		},
+		...opts.onToggleViewMode ? { toggleViewMode: () => opts.onToggleViewMode?.(entries()[selected()]?.id) } : {},
+		close: opts.onDismiss
+	};
+	const palette = resolveArtifactPalette(opts.context);
+	const renderView = () => createComponent(ArtifactsDialogHost, {
+		get fullscreen() {
+			return opts.fullscreen;
+		},
+		onWidth: (width) => {
+			if (width !== lineWidth()) {
+				setLineWidth(width);
+				setPage(0);
+			}
+		},
+		onListWindow: (size) => {
+			if (size !== listWindowSize()) setListWindowSize(size);
+		},
+		onPageSize: (size) => {
+			if (size !== pageSize()) {
+				setPageSize(size);
+				setPage(0);
+			}
+		},
+		onSearchKey: handleSearchKey,
+		get children() {
+			return createComponent(ArtifactsDialogContent, {
+				entries,
+				allEntries,
+				filter,
+				selected,
+				mode,
+				page,
+				pages,
+				styledLines: styled,
+				get fullscreen() {
+					return opts.fullscreen;
+				},
+				get canToggleViewMode() {
+					return Boolean(opts.onToggleViewMode);
+				},
+				isPt,
+				palette,
+				get lineWidth() {
+					return lineWidth();
+				},
+				get listWindowSize() {
+					return listWindowSize();
+				},
+				searchQuery,
+				searching,
+				get now() {
+					return Date.now();
+				},
+				onScrollRef: (el) => {
+					scrollRef = el;
+				},
+				onSelect: (idx) => setSelected(idx),
+				onOpen: (idx) => openSelected(idx),
+				onFilter: applyFilter,
+				onRefresh: refreshEntries,
+				onStartSearch: enterSearch,
+				onClearSearch: clearSearch,
+				get onToggleViewMode() {
+					return controller.toggleViewMode;
+				},
+				onBack: () => setMode("list"),
+				get onPrevPage() {
+					return controller.prevPage;
+				},
+				get onNextPage() {
+					return controller.nextPage;
+				},
+				get onClose() {
+					return opts.onDismiss;
+				}
+			});
+		}
+	});
+	return {
+		setOpen,
+		controller,
+		renderView
+	};
+}
+function ArtifactsFullscreenView(props) {
+	const session = createArtifactsViewerSession({
+		context: props.context,
+		workspaceDir: props.workspaceDir,
+		initialArtifactId: props.initialArtifactId,
+		fullscreen: true,
+		onDismiss: props.onClose,
+		onToggleViewMode: props.onSwitchToModal
+	});
+	onMount(() => {
+		setRouteOpen(true);
+		session.setOpen(true);
+		activeRouteController = session.controller;
+		let popMode;
+		try {
+			popMode = props.context?.keymap?.mode?.push?.(ROUTE_MODE$2);
+		} catch {}
+		onCleanup(() => {
+			session.setOpen(false);
+			activeRouteController = void 0;
+			setRouteOpen(false);
+			try {
+				popMode?.();
+			} catch {}
+		});
+	});
+	return session.renderView();
+}
+function setupPantheonArtifacts(context, resolveCwd) {
+	const ui = context?.ui;
+	if (typeof ui?.router?.register === "function") try {
+		ui.router.register({
+			name: ROUTE_NAME$2,
+			render: ({ data }) => {
+				const ret = data?.returnRoute;
+				const initialArtifactId = data?.initialArtifactId ?? pendingInitialArtifactId;
+				pendingInitialArtifactId = void 0;
+				const cwd = pendingWorkspaceDir || resolveCwd();
+				const onClose = () => {
+					if (ret) ui.router.navigate(ret);
+					else ui.router.navigate({ type: "home" });
+				};
+				const onSwitchToModal = (activeId) => {
+					onClose();
+					openArtifactsDialog(context, cwd, {
+						modal: true,
+						...activeId ? { initialArtifactId: activeId } : {}
+					});
+				};
+				return createComponent(ArtifactsFullscreenView, {
+					context,
+					workspaceDir: cwd,
+					initialArtifactId,
+					onClose,
+					onSwitchToModal
+				});
+			}
+		});
+		routerReady$1 = true;
+	} catch {
+		routerReady$1 = false;
+	}
+	const routeGated = () => {
+		try {
+			const r = ui?.router?.current?.();
+			return r?.type === "plugin" && r.name === ROUTE_NAME$2;
+		} catch {
+			return false;
+		}
+	};
+	const commands = buildArtifactsCommands(() => activeRouteController);
+	try {
+		context.keymap?.layer?.(() => ({
+			mode: ROUTE_MODE$2,
+			priority: 1,
+			enabled: () => routeGated() || routeOpen(),
+			commands
+		}));
+		context.keymap?.layer?.(() => ({
+			mode: "global",
+			priority: 1,
+			enabled: () => routeGated() || routeOpen(),
+			commands
+		}));
+	} catch {}
+}
+function openArtifactsDialog(context, workspaceDir, options) {
+	const ui = context?.ui;
+	if (routerReady$1 && typeof ui?.router?.navigate === "function" && !options?.modal) {
+		try {
+			ui?.dialog?.clear?.();
+		} catch {}
+		let returnRoute;
+		try {
+			const cur = ui.router.current();
+			if (!(cur?.type === "plugin" && cur.name === ROUTE_NAME$2)) returnRoute = plainReturnRoute$1(cur);
+		} catch {
+			returnRoute = void 0;
+		}
+		pendingWorkspaceDir = workspaceDir;
+		pendingInitialArtifactId = options?.initialArtifactId;
+		ui.router.navigate({
+			type: "plugin",
+			name: ROUTE_NAME$2,
+			data: {
+				...returnRoute ? { returnRoute } : {},
+				...options?.initialArtifactId ? { initialArtifactId: options.initialArtifactId } : {}
+			}
+		});
+		return;
+	}
+	let dismiss = () => {};
+	const session = createArtifactsViewerSession({
+		context,
+		workspaceDir,
+		initialArtifactId: options?.initialArtifactId,
+		fullscreen: false,
+		onDismiss: () => dismiss(),
+		...routerReady$1 && typeof ui?.router?.navigate === "function" ? { onToggleViewMode: (activeId) => {
+			dismiss();
+			openArtifactsDialog(context, workspaceDir, {
+				modal: false,
+				...activeId ? { initialArtifactId: activeId } : {}
+			});
+		} } : {}
+	});
 	try {
 		context.keymap.layer(() => ({
 			mode: "global",
 			priority: 1,
-			enabled: () => open(),
-			commands: [
-				{
-					id: "pantheon.artifacts.close",
-					title: "Close artifacts viewer",
-					bind: "escape,q",
-					run: () => {
-						if (!open()) return false;
-						dismiss();
-					}
-				},
-				{
-					id: "pantheon.artifacts.up",
-					title: "Previous artifact",
-					bind: "up,k",
-					run: () => {
-						if (!open() || mode() !== "list" || entries.length === 0) return false;
-						setSelected((cur) => Math.max(0, cur - 1));
-					}
-				},
-				{
-					id: "pantheon.artifacts.down",
-					title: "Next artifact",
-					bind: "down,j",
-					run: () => {
-						if (!open() || mode() !== "list" || entries.length === 0) return false;
-						setSelected((cur) => Math.min(entries.length - 1, cur + 1));
-					}
-				},
-				{
-					id: "pantheon.artifacts.open-item",
-					title: "Open selected artifact",
-					bind: "enter,space",
-					run: () => {
-						if (!open()) return false;
-						if (mode() === "list" && entries.length > 0) openSelected();
-						else dismiss();
-					}
-				},
-				{
-					id: "pantheon.artifacts.back",
-					title: "Back to artifacts list",
-					bind: "b,backspace",
-					run: () => {
-						if (!open()) return false;
-						if (mode() === "read") setMode("list");
-					}
-				},
-				{
-					id: "pantheon.artifacts.next-page",
-					title: "Next artifact page",
-					bind: "n,right",
-					run: () => {
-						if (!open() || mode() !== "read") return false;
-						setPage((cur) => Math.min(cur + 1, Math.max(0, pages().length - 1)));
-					}
-				},
-				{
-					id: "pantheon.artifacts.prev-page",
-					title: "Previous artifact page",
-					bind: "p,left",
-					run: () => {
-						if (!open() || mode() !== "read") return false;
-						setPage((cur) => Math.max(0, cur - 1));
-					}
-				}
-			]
+			enabled: () => session.controller.open(),
+			commands: buildArtifactsCommands(() => session.controller)
 		}));
 	} catch {}
-	const close = () => setOpen(false);
+	const close = () => session.setOpen(false);
 	dismiss = () => {
 		try {
 			context.ui.dialog.clear();
 		} catch {}
 		close();
 	};
-	setOpen(true);
+	session.setOpen(true);
 	try {
-		const theme = context.theme?.text ?? {};
-		const warn = theme?.feedback?.warning?.base ?? "#fba970";
-		context.ui.dialog.show(() => createComponent(ArtifactsDialogContent, {
-			entries,
-			selected,
-			mode,
-			page,
-			pages,
-			isPt,
-			get fg() {
-				return theme.base;
-			},
-			get muted() {
-				return theme.muted;
-			},
-			warn,
-			onSelect: (idx) => setSelected(idx),
-			onOpen: (idx) => openSelected(idx),
-			onBack: () => setMode("list"),
-			onPrevPage: () => setPage((cur) => Math.max(0, cur - 1)),
-			onNextPage: () => setPage((cur) => Math.min(cur + 1, Math.max(0, pages().length - 1))),
-			onClose: dismiss
-		}), close);
+		context.ui.dialog.show(session.renderView, close);
 		context.ui.dialog.set({
-			size: "large",
+			size: "xlarge",
 			centered: true
 		});
 	} catch {
-		setOpen(false);
+		session.setOpen(false);
 	}
 }
 //#endregion
@@ -2018,6 +3160,34 @@ function formatGanttBar(startMs, endMs, minMs, maxMs, width = 24) {
 	for (let i = 0; i < width; i += 1) cells.push(i >= s && i < e ? "█" : "░");
 	return cells.join("");
 }
+/** Compact duration: `8s`, `3m25s`, `1h04m`. */
+function formatCockpitDuration(seconds) {
+	const total = Math.max(0, Math.round(Number.isFinite(seconds) ? seconds : 0));
+	if (total < 60) return `${total}s`;
+	if (total < 3600) return `${Math.floor(total / 60)}m${String(total % 60).padStart(2, "0")}s`;
+	return `${Math.floor(total / 3600)}h${String(Math.floor(total % 3600 / 60)).padStart(2, "0")}m`;
+}
+/** Time axis printed under the Gantt bars: `0s ───────── 3m25s`, `width` cells. */
+function formatTimelineAxis(spanSec, width = 24, startLabel = "0s", endLabel) {
+	const end = endLabel ?? formatCockpitDuration(spanSec);
+	const fill = Math.max(1, width - [...startLabel].length - 2 - [...end].length);
+	return `${startLabel} ${"─".repeat(fill)} ${end}`;
+}
+/** Longest stretch of history the swarm Gantt shows. Older children are
+*  clamped to the left edge so a days-old finished run cannot squeeze the live
+*  ones into a single cell. */
+const SWARM_TIMELINE_WINDOW_MS = 18e5;
+/** One-line live activity of a child: `editing · a.ts, b.ts +1`. */
+function formatSwarmActivity(activity) {
+	if (!activity) return "";
+	const head = activity.verb?.trim() || activity.tool?.trim() || "";
+	const files = (activity.files ?? []).filter((f) => typeof f === "string" && f.trim() !== "");
+	const shown = files.slice(0, 2).join(", ");
+	const more = files.length > 2 ? ` +${files.length - 2}` : "";
+	const tail = shown ? `${shown}${more}` : "";
+	if (head && tail) return `${head} · ${tail}`;
+	return head || tail;
+}
 function formatGateMatrixGlyphs(allowed, approved, waiting, blocked) {
 	const cap = (n, ch) => ch.repeat(Math.min(12, Math.max(0, n)));
 	const parts = [
@@ -2032,12 +3202,19 @@ function renderWorkMapLines(counts) {
 	const subs = String(counts.subagents).padStart(2, " ");
 	const arts = String(counts.artifacts).padStart(2, " ");
 	const stps = `${counts.stepsDone}/${counts.stepsTotal}`;
-	return [
-		`  [You] ────── [Zeus] ────── [Swarm (${subs})]`,
+	if (counts.isPt) return [
+		`  [Você] ───── [Zeus] ───── [Equipe (${subs})]`,
 		`                 │                 │`,
-		`  [Artifacts ${arts}] ─┼─ [Step Ledger ${stps}] ─ [Review & Gates]`,
+		`  [Docs/Planos ${arts}] ─┼─ [Etapas ${stps}] ─ [Revisão & Segurança]`,
 		`                 │`,
-		`  [FTS5 Memory] ─┴─ [AST + LSP Diagnostics]`
+		`  [Memória] ─────┴─ [Verificação de Código (LSP/AST)]`
+	];
+	return [
+		`  [You] ────── [Zeus] ────── [Team (${subs})]`,
+		`                 │                 │`,
+		`  [Docs/Plans ${arts}] ─┼─ [Task Steps ${stps}] ─ [Review & Safety]`,
+		`                 │`,
+		`  [Memory] ─────┴─ [Code Checks (LSP/AST)]`
 	];
 }
 function loadStepDependencyField(step, field) {
@@ -2067,6 +3244,7 @@ function loadStepEntries(workspaceDir) {
 				hasBaselineTree: typeof s.baselineTree === "string" && s.baselineTree.length === 40,
 				...loadStepDependencyField(s, "dependsOn"),
 				...loadStepDependencyField(s, "blockedBy"),
+				...typeof s.blockReason === "string" && s.blockReason.trim() ? { blockReason: s.blockReason.trim() } : typeof s.cascadeReason === "string" && s.cascadeReason.trim() ? { blockReason: s.cascadeReason.trim() } : {},
 				updatedAt: String(s.updatedAt ?? "")
 			})).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
 			corrupt: false
@@ -2402,7 +3580,18 @@ function buildRankedAttentionQueue(params) {
 			pushItem("failure", isPt ? `Passo ${st.state}` : `Step ${st.state}`, st.objective || st.stepKey, st.agent, Number.isFinite(parsedTs) ? parsedTs : 0, { stepKey: st.stepKey });
 		}
 	}
-	for (const ch of children) if (ch.status === "failed" || ch.status === "interrupted") pushItem("failure", isPt ? `Subagente ${ch.status}` : `Subagent ${ch.status}`, `${ch.kind} (${ch.id})`, ch.agent, ch.updatedAt, {});
+	for (const ch of children) {
+		if (ch.attention === "permission" || ch.attention === "question") {
+			const what = ch.description ?? ch.kind;
+			pushItem("decision", ch.attention === "permission" ? isPt ? "Subagente aguarda permissão" : "Subagent awaits permission" : isPt ? "Subagente fez uma pergunta" : "Subagent asked a question", `${what} (${ch.id})`, ch.agent, ch.updatedAt, {});
+			continue;
+		}
+		if (ch.attention === "error" && ch.status === "running") {
+			pushItem("failure", isPt ? "Subagente com erro" : "Subagent hit an error", `${ch.description ?? ch.kind} (${ch.id})`, ch.agent, ch.updatedAt, {});
+			continue;
+		}
+		if (ch.status === "failed" || ch.status === "interrupted") pushItem("failure", isPt ? `Subagente ${ch.status}` : `Subagent ${ch.status}`, `${ch.kind} (${ch.id})`, ch.agent, ch.updatedAt, {});
+	}
 	return items.sort((a, b) => {
 		if (a.rank !== b.rank) return a.rank - b.rank;
 		if (b.timestamp !== a.timestamp) return b.timestamp - a.timestamp;
@@ -2479,6 +3668,79 @@ function buildBoardInteractionGraph(messages, maxSeqCap) {
 function sanitizeMermaidParticipant(name) {
 	return name.replace(/[^A-Za-z0-9_-]/g, "") || "specialist";
 }
+function probeWorkspaceSurfaces(opts) {
+	const isPt = Boolean(opts.isPt);
+	const dir = opts.workspaceDir.trim();
+	const dirExists = dir !== "" && existsSync(dir);
+	const localizeState = (state) => {
+		if (!isPt) return state;
+		if (state === "active") return "ativo";
+		if (state === "ready") return "pronto";
+		if (state === "idle") return "ocioso";
+		return "ausente";
+	};
+	let toolsStatus;
+	let memoryWorktreeStatus;
+	let guardrailsStatus;
+	if (!dirExists) {
+		toolsStatus = localizeState("missing");
+		memoryWorktreeStatus = localizeState("missing");
+		guardrailsStatus = localizeState("missing");
+	} else {
+		const hasToolsConfig = [
+			"pantheon.json",
+			".opencode/pantheon.json",
+			"opencode.json",
+			".opencode/opencode.json"
+		].some((rel) => existsSync(join(dir, rel)));
+		const hasPantheonDir = existsSync(join(dir, ".pantheon"));
+		toolsStatus = localizeState(hasToolsConfig || hasPantheonDir ? opts.hasLiveActivity ? "active" : "ready" : "idle");
+		const sharedRoot = resolveSharedTelemetryRoot(dir);
+		const hasMemoryDb = existsSync(join(dir, ".pantheon", "memory", "memory.db")) || sharedRoot !== "" && existsSync(join(sharedRoot, ".pantheon", "memory", "memory.db"));
+		const hasMemoryDir = existsSync(join(dir, ".pantheon", "memory"));
+		const hasGit = existsSync(join(dir, ".git"));
+		memoryWorktreeStatus = localizeState(hasMemoryDb && hasGit ? "active" : hasMemoryDb || hasMemoryDir || hasGit ? "ready" : "idle");
+		const hasLspMarker = [
+			"tsconfig.json",
+			"package.json",
+			"pyproject.toml",
+			"Cargo.toml",
+			"go.mod"
+		].some((rel) => existsSync(join(dir, rel)));
+		const hasGuardrailConfig = [
+			"biome.json",
+			"biome.jsonc",
+			"ruff.toml",
+			".eslintrc.json",
+			".eslintrc.js",
+			".eslintrc.cjs",
+			"pantheon.json"
+		].some((rel) => existsSync(join(dir, rel))) || existsSync(join(dir, ".pantheon", "ledger", "step-ledger.json"));
+		guardrailsStatus = localizeState(opts.events.some((ev) => ev.kind.includes("lsp") || ev.kind.includes("guardrail") || ev.kind.includes("edit")) || hasLspMarker && hasGuardrailConfig ? "active" : hasLspMarker || hasGuardrailConfig ? "ready" : "idle");
+	}
+	return [
+		{
+			label: isPt ? "Ferramentas Pantheon" : "Pantheon Tools",
+			status: toolsStatus
+		},
+		{
+			label: isPt ? "Memória & Branches Isoladas" : "Memory & Isolated Branches",
+			status: memoryWorktreeStatus
+		},
+		{
+			label: isPt ? "Etapas & Checkpoints" : "Task Steps & Checkpoints",
+			status: opts.stepsCorrupt ? isPt ? "ilegível — registro corrompido" : "unreadable — ledger corrupt" : isPt ? `${opts.stepsDone}/${opts.stepsTotal} concluídas` : `${opts.stepsDone}/${opts.stepsTotal} done`
+		},
+		{
+			label: isPt ? "Erros de Código & Proteções" : "Code Checks & Guardrails",
+			status: guardrailsStatus
+		},
+		{
+			label: isPt ? "Docs & Planos (Mermaid)" : "Docs & Plans (Mermaid)",
+			status: isPt ? `${opts.artifactCounts.plan} plano · ${opts.artifactCounts.report} rel. · ${opts.artifactCounts.adr} ADR` : `${opts.artifactCounts.plan} plan · ${opts.artifactCounts.report} report · ${opts.artifactCounts.adr} ADR`
+		}
+	];
+}
 function buildCockpitSnapshot(input) {
 	const isPt = Boolean(input.isPt);
 	const ctxTokens = Math.max(0, input.contextTokens ?? 0);
@@ -2497,14 +3759,38 @@ function buildCockpitSnapshot(input) {
 	const completedCount = input.children.filter((c) => c.status === "completed").length;
 	const failedCount = input.children.filter((c) => c.status === "failed" || c.status === "interrupted").length;
 	const childCost = input.children.reduce((acc, c) => acc + c.cost, 0);
+	const now = Number.isFinite(input.now) ? input.now : Date.now();
+	const endOf = (c) => c.status === "running" ? Math.max(c.updatedAt, now) : c.updatedAt;
 	const minMs = input.children.reduce((m, c) => Math.min(m, c.startedAt), Infinity);
-	const maxMs = input.children.reduce((m, c) => Math.max(m, c.updatedAt), 0);
+	const maxMs = input.children.reduce((m, c) => Math.max(m, endOf(c)), 0);
 	const safeMin = Number.isFinite(minMs) ? minMs : 0;
 	const safeMax = maxMs > safeMin ? maxMs : safeMin + 1e3;
+	const windowed = safeMax - safeMin > SWARM_TIMELINE_WINDOW_MS;
+	const winMin = windowed ? safeMax - SWARM_TIMELINE_WINDOW_MS : safeMin;
 	const swarmRows = input.children.map((c) => ({
 		...c,
-		durationSec: Math.max(0, Math.round((c.updatedAt - c.startedAt) / 100) / 10),
-		ganttBar: formatGanttBar(c.startedAt, Math.max(c.startedAt + 1, c.updatedAt), safeMin, safeMax)
+		durationSec: Math.max(0, Math.round((endOf(c) - c.startedAt) / 100) / 10),
+		ganttBar: formatGanttBar(Math.max(c.startedAt, winMin), Math.max(Math.max(c.startedAt, winMin) + 1, endOf(c)), winMin, safeMax),
+		activityLine: c.status === "running" ? formatSwarmActivity(c.activity) : ""
+	}));
+	const waitingCount = input.children.filter((c) => c.status === "running" && (c.attention === "permission" || c.attention === "question")).length;
+	const artifactCounts = {
+		all: artifacts.length,
+		plan: 0,
+		report: 0,
+		adr: 0
+	};
+	for (const a of artifacts) artifactCounts[a.kind] += 1;
+	const recentArtifacts = artifacts.slice(0, 3).map((a) => ({
+		id: a.id,
+		kind: a.kind,
+		title: a.title,
+		relPath: a.relPath,
+		age: formatArtifactAge(a.modifiedMs, now, isPt),
+		...a.tasksTotal && a.tasksTotal > 0 ? {
+			tasksDone: a.tasksDone ?? 0,
+			tasksTotal: a.tasksTotal
+		} : {}
 	}));
 	const persistedEvents = input.workspaceDir ? loadPersistedCockpitEvents(input.workspaceDir) : [];
 	const mergedEvents = [...input.events ?? [], ...persistedEvents];
@@ -2528,7 +3814,7 @@ function buildCockpitSnapshot(input) {
 	const approved = steps.filter((s) => Boolean(s.receiptId)).length;
 	const waiting = steps.filter((s) => s.state === "in_progress" || s.state === "pending").length + runningCount;
 	const blocked = steps.filter((s) => s.state === "blocked" || s.state === "rolled_back").length + events.filter((e) => e.severity === "error").length + failedCount;
-	const velocityBlocks = input.children.length > 0 ? input.children.slice(0, 14).map((c) => c.tokens > 2e4 ? "█" : c.tokens > 1e4 ? "▆" : c.tokens > 3e3 ? "▄" : "▂").join("") : "▁▃▅▆▄▂";
+	const velocityBlocks = input.children.length > 0 ? input.children.slice(0, 14).map((c) => c.tokens > 2e4 ? "█" : c.tokens > 1e4 ? "▆" : c.tokens > 3e3 ? "▄" : "▂").join("") : "";
 	return {
 		sessionTitle: input.sessionTitle?.trim() || (isPt ? "Sessão ativa" : "Active Session"),
 		modelName: input.modelName?.trim() || "auto",
@@ -2546,36 +3832,29 @@ function buildCockpitSnapshot(input) {
 				subagents: input.children.length,
 				artifacts: artifacts.length,
 				stepsDone,
-				stepsTotal: steps.length
+				stepsTotal: steps.length,
+				isPt
 			}),
-			surfaces: [
-				{
-					label: "Native Tools (30)",
-					status: "active"
-				},
-				{
-					label: "FTS5 Memory + Worktree",
-					status: "ready"
-				},
-				{
-					label: "Step-Ledger & Checkpoints",
-					status: stepLedger.corrupt ? "unreadable — ledger corrupt" : `${stepsDone}/${steps.length} done`
-				},
-				{
-					label: "LSP + Per-Edit Guardrails",
-					status: "active"
-				},
-				{
-					label: "Artifacts & Mermaid",
-					status: `${artifacts.length} file(s)`
-				}
-			]
+			surfaces: probeWorkspaceSurfaces({
+				workspaceDir: input.workspaceDir,
+				hasLiveActivity: events.length > 0 || input.children.length > 0 || boardMessages.length > 0,
+				events,
+				stepsDone,
+				stepsTotal: steps.length,
+				stepsCorrupt: stepLedger.corrupt,
+				artifactCounts,
+				isPt
+			}),
+			artifactCounts,
+			recentArtifacts
 		},
 		swarm: {
 			activeCount: runningCount,
 			completedCount,
 			failedCount,
+			waitingCount,
 			totalCost: childCost,
+			timelineAxis: formatTimelineAxis((safeMax - winMin) / 1e3, 24, windowed ? "-30m" : "0s", windowed ? "now" : void 0),
 			rows: swarmRows
 		},
 		threads,
@@ -2587,7 +3866,7 @@ function buildCockpitSnapshot(input) {
 			waiting,
 			blocked,
 			gateGlyphs: formatGateMatrixGlyphs(allowed, approved, waiting, blocked),
-			gateSummary: `${allowed} allowed · ${approved} receipts · ${waiting} active · ${blocked} blocked`,
+			gateSummary: isPt ? `${allowed} permitidos · ${approved} recibos · ${waiting} ativos · ${blocked} bloqueados` : `${allowed} allowed · ${approved} receipts · ${waiting} active · ${blocked} blocked`,
 			steps,
 			stepsCorrupt: stepLedger.corrupt,
 			logs: events
@@ -2717,105 +3996,87 @@ const ROUTE_MODE$1 = "pantheon-cockpit";
 const TABS = [
 	{
 		id: "overview",
-		label: "1 Overview",
+		en: "1 Overview",
+		pt: "1 Visão Geral",
 		key: "1"
 	},
 	{
 		id: "swarm",
-		label: "2 Swarm",
+		en: "2 Team",
+		pt: "2 Equipe",
 		key: "2"
 	},
 	{
 		id: "flightdeck",
-		label: "3 Flightdeck",
+		en: "3 Safety & Steps",
+		pt: "3 Segurança & Passos",
 		key: "3"
 	}
 ];
 let routerReady = false;
 let cockpitController;
 const [cockpitOpen, setCockpitOpen] = createSignal(false);
-function collectLiveChildren(context, rootSessionID) {
-	try {
-		const rawList = context?.data?.session?.list?.();
-		if (!Array.isArray(rawList)) return [];
-		return rawList.filter((s) => s && typeof s.id === "string" && (!rootSessionID || s.parentID === rootSessionID)).slice(0, 20).map((s) => {
-			const statusRaw = context?.data?.session?.status?.(s.id);
-			const status = statusRaw === "busy" || statusRaw === "running" ? "running" : statusRaw === "error" ? "failed" : statusRaw === "interrupted" ? "interrupted" : "completed";
-			const created = typeof s.time?.created === "number" ? s.time.created : Date.now();
-			const updated = typeof s.time?.updated === "number" ? s.time.updated : created;
-			return {
-				id: s.id,
-				agent: String(s.agent ?? s.title ?? "specialist").split(/\s+/)[0] ?? "specialist",
-				kind: String(s.kind ?? "task"),
-				status,
-				cost: typeof s.cost === "number" ? s.cost : 0,
-				startedAt: created,
-				updatedAt: updated,
-				tokens: typeof s.tokens?.input === "number" ? s.tokens.input + (s.tokens?.output ?? 0) : 0,
-				model: typeof s.model === "string" ? s.model : void 0
-			};
-		});
-	} catch {
-		return [];
-	}
-}
+/** Tab the next mount starts on (set by `openPantheonCockpit`, consumed once). */
+let pendingInitialTab = "overview";
+/** Live data the host-aware layer (index.tsx) feeds the cockpit. Injected so
+*  the cockpit reuses the exact collectors the sidebar and Dispatch panel use
+*  (V2 `session.family` / `session.message.list`) instead of its own copy. */
+let cockpitProviders = {};
 function collectHostLogs() {
 	const g = globalThis;
 	if (!Array.isArray(g.__pantheonCockpitLogs)) return [];
 	return g.__pantheonCockpitLogs;
 }
-function collectSessionTelemetry(context, sessionID) {
-	const sInfo = sessionID ? context?.data?.session?.info?.(sessionID) : void 0;
-	const messages = sessionID ? context?.data?.session?.messages?.(sessionID) ?? [] : [];
-	let contextTokens = typeof sInfo?.tokens?.input === "number" ? sInfo.tokens.input : 0;
-	let modelName = typeof sInfo?.model === "string" ? sInfo.model : void 0;
-	let totalCost = typeof sInfo?.cost === "number" ? sInfo.cost : 0;
-	let sawMsgCost = false;
-	if (Array.isArray(messages) && messages.length > 0) {
-		for (const msg of messages) {
-			if (!msg || typeof msg !== "object") continue;
-			if (typeof msg.cost === "number" && Number.isFinite(msg.cost)) {
-				totalCost += msg.cost;
-				sawMsgCost = true;
-			}
-		}
-		for (let i = messages.length - 1; i >= 0; i--) {
-			const msg = messages[i];
-			if (msg?.role === "assistant" || msg?.type === "assistant") {
-				const t = msg.tokens;
-				if (t && typeof t === "object") {
-					const total = (Number(t.input) || 0) + (Number(t.output) || 0) + (Number(t.reasoning) || 0) + (Number(t.cache?.read) || 0) + (Number(t.cache?.write) || 0);
-					if (total > 0) {
-						contextTokens = total;
-						if (!modelName && typeof msg.modelID === "string") modelName = msg.modelID;
-						break;
-					}
-				}
-			}
-		}
+function safeChildren(context, sessionID) {
+	try {
+		return cockpitProviders.children?.(context, sessionID) ?? [];
+	} catch {
+		return [];
 	}
-	const modelsCatalog = context?.data?.provider?.models?.() ?? [];
-	let contextWindow = 1e6;
-	if (Array.isArray(modelsCatalog) && modelName) {
-		const hit = modelsCatalog.find((m) => m?.id === modelName || m?.modelID === modelName);
-		if (typeof hit?.limit?.context === "number" && hit.limit.context > 0) contextWindow = hit.limit.context;
-	}
+}
+function safeTelemetry(context, sessionID) {
+	try {
+		const t = cockpitProviders.telemetry?.(context, sessionID);
+		if (t) return t;
+	} catch {}
 	return {
-		title: typeof sInfo?.title === "string" ? sInfo.title : void 0,
-		modelName,
-		contextTokens,
-		contextWindow,
-		sessionCost: sawMsgCost || typeof sInfo?.cost === "number" ? totalCost : void 0
+		contextTokens: 0,
+		contextWindow: 0
 	};
+}
+function swarmStatusColor(status, light = false) {
+	return status === "running" ? light ? "#047857" : "#49d9ab" : status === "failed" ? light ? "#b91c1c" : "#f87171" : status === "interrupted" ? light ? "#b45309" : "#fbbf24" : light ? "#0369a1" : "#38bdf8";
+}
+function kindTone(kind, light = false) {
+	return kind === "plan" ? light ? "#5b46e5" : "#a896ff" : kind === "report" ? light ? "#1d4ed8" : "#60a5fa" : light ? "#047857" : "#49d9ab";
+}
+function clipText(text, maxLen) {
+	if (maxLen <= 0) return "";
+	if (text.length <= maxLen) return text;
+	if (maxLen === 1) return "…";
+	return `${text.slice(0, maxLen - 1)}…`;
 }
 function CockpitView(props) {
 	const lang = () => resolveLanguage(tuiPrefs().layout?.language);
 	const isPt = () => lang() === "pt-BR";
-	const [tab, setTab] = createSignal("overview");
+	const [tab, setTab] = createSignal(pendingInitialTab);
+	pendingInitialTab = "overview";
 	const [selectedRow, setSelectedRow] = createSignal(0);
 	const [showDetail, setShowDetail] = createSignal(false);
 	const [exportNote, setExportNote] = createSignal(null);
 	const [tick, setTick] = createSignal(0);
+	let dims;
+	try {
+		dims = useTerminalDimensions();
+	} catch {
+		dims = void 0;
+	}
+	/** Terminal columns; 100 when the host does not report them. */
+	const cols = () => dims?.().width ?? 100;
+	/** Usable inner width inside the 2-cell horizontal padding. */
+	const innerWidth = () => Math.max(40, Math.min(120, cols() - 4));
+	/** Room left for the task description on a Swarm row. */
+	const descMax = () => Math.max(8, Math.min(60, innerWidth() - (cols() < 76 ? 50 : 56)));
 	const formatAttentionBadge = (category) => {
 		const l = lang();
 		if (category === "decision") return t(I18N.cockpit.catDecision, l);
@@ -2828,7 +4089,7 @@ function CockpitView(props) {
 	const snapshot = () => {
 		tick();
 		const sid = activeSid();
-		const telemetry = collectSessionTelemetry(props.context, sid);
+		const telemetry = safeTelemetry(props.context, sid);
 		return buildCockpitSnapshot({
 			workspaceDir: props.workspaceDir,
 			sessionTitle: telemetry.title,
@@ -2836,15 +4097,23 @@ function CockpitView(props) {
 			contextTokens: telemetry.contextTokens,
 			contextWindow: telemetry.contextWindow,
 			sessionCost: telemetry.sessionCost,
-			children: collectLiveChildren(props.context, sid),
+			children: safeChildren(props.context, sid),
 			events: collectHostLogs(),
-			isPt: isPt()
+			isPt: isPt(),
+			now: Date.now()
 		});
 	};
 	const fg = () => props.context?.theme?.text?.base;
 	const muted = () => props.context?.theme?.text?.muted ?? fg();
-	const accent = () => resolveAccentColor(tuiPrefs().theme?.accent, props.context?.theme);
-	const success = () => props.context?.theme?.text?.feedback?.success?.base ?? accent();
+	const isLight = () => props.context?.themeMode === "light";
+	const accent = () => {
+		const pref = tuiPrefs().theme?.accent;
+		if (pref && pref !== "host" && pref !== "pantheon") return resolveAccentColor(pref, props.context?.theme);
+		const hostWarn = props.context?.theme?.text?.feedback?.warning?.base;
+		if (pref === "host" && hostWarn) return hostWarn;
+		return isLight() ? "#5b46e5" : "#a896ff";
+	};
+	const success = () => isLight() ? "#047857" : props.context?.theme?.text?.feedback?.success?.base ?? "#49d9ab";
 	const errFg = () => props.context?.theme?.text?.feedback?.error?.base ?? accent();
 	onMount(() => {
 		setCockpitOpen(true);
@@ -2870,11 +4139,20 @@ function CockpitView(props) {
 			},
 			moveRow: (delta) => {
 				const snap = snapshot();
-				const max = tab() === "swarm" ? snap.swarm.rows.length : tab() === "flightdeck" ? Math.max(snap.flightdeck.steps.length, snap.flightdeck.logs.length) : 0;
+				const max = tab() === "swarm" ? snap.swarm.rows.length : tab() === "flightdeck" ? Math.max(snap.flightdeck.steps.length, snap.flightdeck.logs.length) : snap.overview.recentArtifacts.length;
 				if (max <= 0) return;
 				setSelectedRow((cur) => Math.max(0, Math.min(max - 1, cur + delta)));
 			},
-			toggleDetail: () => setShowDetail((v) => !v),
+			toggleDetail: () => {
+				if (tab() === "overview") cockpitController?.openArtifacts();
+				else setShowDetail((v) => !v);
+			},
+			openArtifacts: () => {
+				if (!cockpitProviders.openArtifacts) return;
+				const snap = snapshot();
+				const first = tab() === "overview" ? snap.overview.recentArtifacts[selectedRow()] : void 0;
+				cockpitProviders.openArtifacts(first?.id);
+			},
 			exportReplay: () => {
 				try {
 					const relPath = writeCockpitReplayArtifact(props.workspaceDir, snapshot());
@@ -2897,12 +4175,12 @@ function CockpitView(props) {
 		});
 	});
 	return (() => {
-		var _el$ = createElement("box"), _el$2 = createElement("box"), _el$3 = createElement("box"), _el$4 = createElement("text"), _el$6 = createElement("text"), _el$7 = createElement("box"), _el$8 = createElement("text"), _el$0 = createElement("box"), _el$1 = createElement("text"), _el$47 = createElement("text"), _el$49 = createElement("text");
+		var _el$ = createElement("box"), _el$2 = createElement("box"), _el$3 = createElement("box"), _el$4 = createElement("text"), _el$6 = createElement("text"), _el$7 = createElement("box"), _el$8 = createElement("text"), _el$0 = createElement("box"), _el$1 = createElement("text"), _el$51 = createElement("text"), _el$52 = createElement("text");
 		insertNode(_el$, _el$2);
 		insertNode(_el$, _el$0);
 		insertNode(_el$, _el$1);
-		insertNode(_el$, _el$47);
-		insertNode(_el$, _el$49);
+		insertNode(_el$, _el$51);
+		insertNode(_el$, _el$52);
 		setProp(_el$, "flexDirection", "column");
 		setProp(_el$, "paddingLeft", 2);
 		setProp(_el$, "paddingRight", 2);
@@ -2930,118 +4208,375 @@ function CockpitView(props) {
 			children: (t) => {
 				const active = () => tab() === t.id;
 				return (() => {
-					var _el$51 = createElement("box"), _el$52 = createElement("text");
-					insertNode(_el$51, _el$52);
-					setProp(_el$51, "onMouseDown", stopMouseEvent);
-					setProp(_el$51, "onMouseUp", (event) => handleMouseClick(event, () => setTab(t.id)));
-					insert(_el$52, () => `[${t.label}]`);
+					var _el$53 = createElement("box"), _el$54 = createElement("text");
+					insertNode(_el$53, _el$54);
+					setProp(_el$53, "onMouseDown", stopMouseEvent);
+					setProp(_el$53, "onMouseUp", (event) => handleMouseClick(event, () => setTab(t.id)));
+					insert(_el$54, () => `[${isPt() ? t.pt : t.en}]`);
 					effect((_p$) => {
-						var _v$22 = active() ? accent() : muted(), _v$23 = active() ? 1 : 0;
-						_v$22 !== _p$.e && (_p$.e = setProp(_el$52, "fg", _v$22, _p$.e));
-						_v$23 !== _p$.t && (_p$.t = setProp(_el$52, "attributes", _v$23, _p$.t));
+						var _v$26 = active() ? accent() : muted(), _v$27 = active() ? 1 : 0;
+						_v$26 !== _p$.e && (_p$.e = setProp(_el$54, "fg", _v$26, _p$.e));
+						_v$27 !== _p$.t && (_p$.t = setProp(_el$54, "attributes", _v$27, _p$.t));
 						return _p$;
 					}, {
 						e: void 0,
 						t: void 0
 					});
-					return _el$51;
+					return _el$53;
 				})();
 			}
 		}));
-		insertNode(_el$1, createTextNode(`────────────────────────────────────────────────────────────────────────`));
+		insert(_el$1, () => "─".repeat(innerWidth()));
 		insert(_el$, createComponent(Show, {
 			get when() {
 				return tab() === "overview";
 			},
 			get children() {
-				var _el$11 = createElement("box"), _el$12 = createElement("text"), _el$13 = createElement("text"), _el$14 = createElement("box"), _el$15 = createElement("text"), _el$16 = createElement("box"), _el$17 = createElement("text");
-				insertNode(_el$11, _el$12);
-				insertNode(_el$11, _el$13);
-				insertNode(_el$11, _el$14);
-				insertNode(_el$11, _el$16);
-				setProp(_el$11, "flexDirection", "column");
-				setProp(_el$11, "marginTop", 1);
-				setProp(_el$12, "attributes", 1);
-				insert(_el$12, () => t(I18N.cockpit.tokenMeter, lang()));
-				insert(_el$13, () => `Velocity: ${snapshot().overview.velocityBars}   Context: ${snapshot().overview.contextGauge}   Spend: $${snapshot().overview.sessionCost.toFixed(4)}`);
-				insertNode(_el$14, _el$15);
-				setProp(_el$14, "marginTop", 1);
-				setProp(_el$14, "flexDirection", "column");
-				setProp(_el$15, "attributes", 1);
-				insert(_el$15, () => t(I18N.cockpit.runtimeSurfaces, lang()));
-				insert(_el$14, createComponent(For, {
+				var _el$10 = createElement("box"), _el$11 = createElement("text"), _el$12 = createElement("box"), _el$13 = createElement("text"), _el$14 = createElement("text"), _el$15 = createElement("text"), _el$16 = createElement("text"), _el$20 = createElement("box"), _el$21 = createElement("text"), _el$22 = createElement("box"), _el$23 = createElement("text"), _el$24 = createElement("box"), _el$25 = createElement("text");
+				insertNode(_el$10, _el$11);
+				insertNode(_el$10, _el$12);
+				insertNode(_el$10, _el$20);
+				insertNode(_el$10, _el$22);
+				insertNode(_el$10, _el$24);
+				setProp(_el$10, "flexDirection", "column");
+				setProp(_el$10, "marginTop", 1);
+				setProp(_el$11, "attributes", 1);
+				insert(_el$11, () => t(I18N.cockpit.tokenMeter, lang()));
+				insertNode(_el$12, _el$13);
+				insertNode(_el$12, _el$14);
+				insertNode(_el$12, _el$15);
+				insertNode(_el$12, _el$16);
+				setProp(_el$12, "flexDirection", "row");
+				insert(_el$13, () => isPt() ? "Contexto " : "Context ");
+				insert(_el$14, (() => {
+					var _c$ = memo(() => snapshot().overview.contextTokens > 0);
+					return () => _c$() ? snapshot().overview.contextGauge : isPt() ? "(sem leitura de contexto ainda)" : "(no context reading yet)";
+				})());
+				insert(_el$15, () => isPt() ? "   Gasto " : "   Spend ");
+				insert(_el$16, () => `$${snapshot().overview.sessionCost.toFixed(4)}`);
+				insert(_el$10, createComponent(Show, {
+					get when() {
+						return snapshot().overview.velocityBars !== "";
+					},
+					get children() {
+						var _el$17 = createElement("box"), _el$18 = createElement("text"), _el$19 = createElement("text");
+						insertNode(_el$17, _el$18);
+						insertNode(_el$17, _el$19);
+						setProp(_el$17, "flexDirection", "row");
+						insert(_el$18, () => isPt() ? "Tokens/subagente " : "Tokens/subagent ");
+						insert(_el$19, () => snapshot().overview.velocityBars);
+						effect((_p$) => {
+							var _v$ = muted(), _v$2 = accent();
+							_v$ !== _p$.e && (_p$.e = setProp(_el$18, "fg", _v$, _p$.e));
+							_v$2 !== _p$.t && (_p$.t = setProp(_el$19, "fg", _v$2, _p$.t));
+							return _p$;
+						}, {
+							e: void 0,
+							t: void 0
+						});
+						return _el$17;
+					}
+				}), _el$20);
+				insertNode(_el$20, _el$21);
+				setProp(_el$20, "marginTop", 1);
+				setProp(_el$20, "flexDirection", "column");
+				setProp(_el$21, "attributes", 1);
+				insert(_el$21, () => isPt() ? "FERRAMENTAS & SAÚDE" : "TOOLS & HEALTH");
+				insert(_el$20, createComponent(For, {
 					get each() {
 						return snapshot().overview.surfaces;
 					},
-					children: (item) => (() => {
-						var _el$53 = createElement("text");
-						insert(_el$53, () => `  ● ${item.label.padEnd(28)} ${item.status}`);
-						effect((_$p) => setProp(_el$53, "fg", fg(), _$p));
-						return _el$53;
-					})()
+					children: (item) => {
+						const labelWidth = Math.min(28, Math.max(16, Math.floor(innerWidth() * .42)));
+						const statusMax = Math.max(10, innerWidth() - labelWidth - 6);
+						const isIssue = item.status === "missing" || item.status === "ausente" || item.status.startsWith("unreadable") || item.status.startsWith("ilegível");
+						const isIdle = item.status === "idle" || item.status === "ocioso";
+						const dotColor = isIssue ? errFg() : isIdle ? muted() : success();
+						const dotGlyph = isIssue ? "  ✗ " : isIdle ? "  ○ " : "  ● ";
+						return (() => {
+							var _el$55 = createElement("box"), _el$56 = createElement("text"), _el$57 = createElement("text"), _el$58 = createElement("text");
+							insertNode(_el$55, _el$56);
+							insertNode(_el$55, _el$57);
+							insertNode(_el$55, _el$58);
+							setProp(_el$55, "flexDirection", "row");
+							setProp(_el$56, "fg", dotColor);
+							insert(_el$56, dotGlyph);
+							insert(_el$57, () => clipText(item.label, labelWidth).padEnd(labelWidth));
+							insert(_el$58, () => ` ${clipText(item.status, statusMax)}`);
+							effect((_p$) => {
+								var _v$28 = fg(), _v$29 = isIssue ? errFg() : muted();
+								_v$28 !== _p$.e && (_p$.e = setProp(_el$57, "fg", _v$28, _p$.e));
+								_v$29 !== _p$.t && (_p$.t = setProp(_el$58, "fg", _v$29, _p$.t));
+								return _p$;
+							}, {
+								e: void 0,
+								t: void 0
+							});
+							return _el$55;
+						})();
+					}
 				}), null);
-				insertNode(_el$16, _el$17);
-				setProp(_el$16, "marginTop", 1);
-				setProp(_el$16, "flexDirection", "column");
-				setProp(_el$17, "attributes", 1);
-				insert(_el$17, () => t(I18N.cockpit.workMap, lang()));
-				insert(_el$16, createComponent(For, {
+				insertNode(_el$22, _el$23);
+				setProp(_el$22, "marginTop", 1);
+				setProp(_el$22, "flexDirection", "column");
+				setProp(_el$23, "attributes", 1);
+				insert(_el$23, () => `${isPt() ? "Docs & Planos recentes" : "Recent Docs & Plans"} (${snapshot().overview.artifactCounts.all})`);
+				insert(_el$22, createComponent(Show, {
+					get when() {
+						return snapshot().overview.recentArtifacts.length > 0;
+					},
+					get fallback() {
+						return (() => {
+							var _el$59 = createElement("text");
+							insert(_el$59, () => isPt() ? "  nenhum plano, relatório ou decisão ainda" : "  no plans, reports or decisions yet");
+							effect((_$p) => setProp(_el$59, "fg", muted(), _$p));
+							return _el$59;
+						})();
+					},
+					get children() {
+						return createComponent(For, {
+							get each() {
+								return snapshot().overview.recentArtifacts;
+							},
+							children: (art, idx) => {
+								const sel = () => idx() === selectedRow();
+								const progress = formatTaskProgress(art);
+								const progressBadge = progress ? `[${progress}] ` : "";
+								const kindTag = `[${artifactKindBadge(art.kind, isPt()).toUpperCase()}]`;
+								const titleMax = Math.max(12, Math.min(44, innerWidth() - 22 - progressBadge.length));
+								const allTasksDone = progress !== "" && art.tasksDone !== void 0 && art.tasksDone === art.tasksTotal;
+								return (() => {
+									var _el$60 = createElement("box"), _el$61 = createElement("text"), _el$62 = createElement("text"), _el$64 = createElement("text"), _el$65 = createElement("text");
+									insertNode(_el$60, _el$61);
+									insertNode(_el$60, _el$62);
+									insertNode(_el$60, _el$64);
+									insertNode(_el$60, _el$65);
+									setProp(_el$60, "flexDirection", "row");
+									setProp(_el$60, "onMouseDown", stopMouseEvent);
+									setProp(_el$60, "onMouseUp", (event) => handleMouseClick(event, () => cockpitProviders.openArtifacts?.(art.id)));
+									insert(_el$61, () => sel() ? "  ▸ " : "    ");
+									insert(_el$62, () => kindTag.padEnd(11));
+									insert(_el$60, createComponent(Show, {
+										when: progressBadge !== "",
+										get children() {
+											var _el$63 = createElement("text");
+											insert(_el$63, progressBadge);
+											effect((_$p) => setProp(_el$63, "fg", allTasksDone ? success() : accent(), _$p));
+											return _el$63;
+										}
+									}), _el$64);
+									insert(_el$64, () => clipText(art.title, titleMax).padEnd(titleMax + 1));
+									insert(_el$65, () => art.age);
+									effect((_p$) => {
+										var _v$30 = sel() ? accent() : muted(), _v$31 = kindTone(art.kind, isLight()), _v$32 = sel() ? fg() : muted(), _v$33 = sel() ? 1 : 0, _v$34 = muted();
+										_v$30 !== _p$.e && (_p$.e = setProp(_el$61, "fg", _v$30, _p$.e));
+										_v$31 !== _p$.t && (_p$.t = setProp(_el$62, "fg", _v$31, _p$.t));
+										_v$32 !== _p$.a && (_p$.a = setProp(_el$64, "fg", _v$32, _p$.a));
+										_v$33 !== _p$.o && (_p$.o = setProp(_el$64, "attributes", _v$33, _p$.o));
+										_v$34 !== _p$.i && (_p$.i = setProp(_el$65, "fg", _v$34, _p$.i));
+										return _p$;
+									}, {
+										e: void 0,
+										t: void 0,
+										a: void 0,
+										o: void 0,
+										i: void 0
+									});
+									return _el$60;
+								})();
+							}
+						});
+					}
+				}), null);
+				insertNode(_el$24, _el$25);
+				setProp(_el$24, "marginTop", 1);
+				setProp(_el$24, "flexDirection", "column");
+				setProp(_el$25, "attributes", 1);
+				insert(_el$25, () => t(I18N.cockpit.workMap, lang()));
+				insert(_el$24, createComponent(For, {
 					get each() {
 						return snapshot().overview.workMap;
 					},
 					children: (line) => (() => {
-						var _el$54 = createElement("text");
-						insert(_el$54, line);
-						effect((_$p) => setProp(_el$54, "fg", muted(), _$p));
-						return _el$54;
+						var _el$66 = createElement("text");
+						insert(_el$66, line);
+						effect((_$p) => setProp(_el$66, "fg", muted(), _$p));
+						return _el$66;
 					})()
 				}), null);
 				effect((_p$) => {
-					var _v$ = accent(), _v$2 = fg(), _v$3 = accent(), _v$4 = accent();
-					_v$ !== _p$.e && (_p$.e = setProp(_el$12, "fg", _v$, _p$.e));
-					_v$2 !== _p$.t && (_p$.t = setProp(_el$13, "fg", _v$2, _p$.t));
-					_v$3 !== _p$.a && (_p$.a = setProp(_el$15, "fg", _v$3, _p$.a));
-					_v$4 !== _p$.o && (_p$.o = setProp(_el$17, "fg", _v$4, _p$.o));
+					var _v$3 = accent(), _v$4 = muted(), _v$5 = snapshot().overview.contextPercent >= 85 ? errFg() : snapshot().overview.contextPercent >= 60 ? accent() : success(), _v$6 = muted(), _v$7 = success(), _v$8 = accent(), _v$9 = accent(), _v$0 = accent();
+					_v$3 !== _p$.e && (_p$.e = setProp(_el$11, "fg", _v$3, _p$.e));
+					_v$4 !== _p$.t && (_p$.t = setProp(_el$13, "fg", _v$4, _p$.t));
+					_v$5 !== _p$.a && (_p$.a = setProp(_el$14, "fg", _v$5, _p$.a));
+					_v$6 !== _p$.o && (_p$.o = setProp(_el$15, "fg", _v$6, _p$.o));
+					_v$7 !== _p$.i && (_p$.i = setProp(_el$16, "fg", _v$7, _p$.i));
+					_v$8 !== _p$.n && (_p$.n = setProp(_el$21, "fg", _v$8, _p$.n));
+					_v$9 !== _p$.s && (_p$.s = setProp(_el$23, "fg", _v$9, _p$.s));
+					_v$0 !== _p$.h && (_p$.h = setProp(_el$25, "fg", _v$0, _p$.h));
 					return _p$;
 				}, {
 					e: void 0,
 					t: void 0,
 					a: void 0,
-					o: void 0
+					o: void 0,
+					i: void 0,
+					n: void 0,
+					s: void 0,
+					h: void 0
 				});
-				return _el$11;
+				return _el$10;
 			}
-		}), _el$47);
+		}), _el$51);
 		insert(_el$, createComponent(Show, {
 			get when() {
 				return tab() === "swarm";
 			},
 			get children() {
-				var _el$18 = createElement("box"), _el$19 = createElement("text"), _el$20 = createElement("box"), _el$21 = createElement("text"), _el$22 = createElement("box"), _el$23 = createElement("text"), _el$24 = createElement("box"), _el$25 = createElement("text"), _el$30 = createElement("box"), _el$31 = createElement("text");
-				insertNode(_el$18, _el$19);
-				insertNode(_el$18, _el$20);
-				insertNode(_el$18, _el$22);
-				insertNode(_el$18, _el$24);
-				insertNode(_el$18, _el$30);
-				setProp(_el$18, "flexDirection", "column");
-				setProp(_el$18, "marginTop", 1);
-				setProp(_el$19, "attributes", 1);
-				insert(_el$19, () => `● ${snapshot().swarm.activeCount} active  ✓ ${snapshot().swarm.completedCount} done  ✗ ${snapshot().swarm.failedCount} failed  · $${snapshot().swarm.totalCost.toFixed(4)}  · ${snapshot().threads.totalMessages} msgs (#${snapshot().threads.headSeq})  · ${snapshot().attention.length} attn`);
-				insertNode(_el$20, _el$21);
-				setProp(_el$20, "marginTop", 1);
-				setProp(_el$20, "flexDirection", "column");
-				setProp(_el$21, "attributes", 1);
-				insert(_el$21, () => t(I18N.cockpit.attentionQueue, lang()));
-				insert(_el$20, createComponent(Show, {
+				var _el$26 = createElement("box"), _el$27 = createElement("text"), _el$28 = createElement("box"), _el$29 = createElement("text"), _el$31 = createElement("box"), _el$32 = createElement("text"), _el$33 = createElement("box"), _el$34 = createElement("text"), _el$35 = createElement("box"), _el$36 = createElement("text");
+				insertNode(_el$26, _el$27);
+				insertNode(_el$26, _el$28);
+				insertNode(_el$26, _el$31);
+				insertNode(_el$26, _el$33);
+				insertNode(_el$26, _el$35);
+				setProp(_el$26, "flexDirection", "column");
+				setProp(_el$26, "marginTop", 1);
+				setProp(_el$27, "attributes", 1);
+				insert(_el$27, (() => {
+					var _c$2 = memo(() => !!isPt());
+					return () => _c$2() ? `● ${snapshot().swarm.activeCount} ativos  ◐ ${snapshot().swarm.waitingCount} aguardando  ✓ ${snapshot().swarm.completedCount} concluídos  ✗ ${snapshot().swarm.failedCount} falhas  · $${snapshot().swarm.totalCost.toFixed(4)}${cols() >= 100 ? `  · ${snapshot().threads.totalMessages} msgs (#${snapshot().threads.headSeq})` : ""}  · ${snapshot().attention.length} atenção` : `● ${snapshot().swarm.activeCount} active  ◐ ${snapshot().swarm.waitingCount} waiting  ✓ ${snapshot().swarm.completedCount} done  ✗ ${snapshot().swarm.failedCount} failed  · $${snapshot().swarm.totalCost.toFixed(4)}${cols() >= 100 ? `  · ${snapshot().threads.totalMessages} msgs (#${snapshot().threads.headSeq})` : ""}  · ${snapshot().attention.length} attn`;
+				})());
+				insertNode(_el$28, _el$29);
+				setProp(_el$28, "marginTop", 1);
+				setProp(_el$28, "flexDirection", "column");
+				setProp(_el$29, "attributes", 1);
+				insert(_el$29, () => isPt() ? "EQUIPE & CRONOLOGIA" : "TEAM & TIMELINE");
+				insert(_el$28, createComponent(Show, {
+					get when() {
+						return snapshot().swarm.rows.length > 0;
+					},
+					get fallback() {
+						return (() => {
+							var _el$67 = createElement("text");
+							insert(_el$67, () => t(I18N.cockpit.noSubagents, lang()));
+							effect((_$p) => setProp(_el$67, "fg", muted(), _$p));
+							return _el$67;
+						})();
+					},
+					get children() {
+						return [createComponent(For, {
+							get each() {
+								return snapshot().swarm.rows.slice(0, 12);
+							},
+							children: (row, idx) => {
+								const sel = () => idx() === selectedRow();
+								const waiting = row.attention === "permission" || row.attention === "question";
+								const marker = waiting ? "◐" : row.status === "running" ? "●" : row.status === "failed" ? "✗" : row.status === "interrupted" ? "◌" : "✓";
+								const color = waiting ? isLight() ? "#b45309" : "#fbbf24" : swarmStatusColor(row.status, isLight());
+								const desc = row.description ?? row.kind;
+								return (() => {
+									var _el$68 = createElement("box"), _el$69 = createElement("box"), _el$70 = createElement("text"), _el$71 = createElement("text"), _el$72 = createElement("text"), _el$73 = createElement("text"), _el$74 = createElement("text"), _el$75 = createElement("text"), _el$76 = createElement("text");
+									insertNode(_el$68, _el$69);
+									setProp(_el$68, "flexDirection", "column");
+									setProp(_el$68, "onMouseDown", stopMouseEvent);
+									setProp(_el$68, "onMouseUp", (event) => handleMouseClick(event, () => {
+										setSelectedRow(idx());
+										setShowDetail((v) => !v);
+									}));
+									insertNode(_el$69, _el$70);
+									insertNode(_el$69, _el$71);
+									insertNode(_el$69, _el$72);
+									insertNode(_el$69, _el$73);
+									insertNode(_el$69, _el$74);
+									insertNode(_el$69, _el$75);
+									insertNode(_el$69, _el$76);
+									setProp(_el$69, "flexDirection", "row");
+									insert(_el$70, () => `${sel() ? "▸" : " "} `);
+									setProp(_el$71, "fg", color);
+									insert(_el$71, `${marker} `);
+									insert(_el$72, () => `@${clipText(row.agent, cols() < 76 ? 8 : 11).padEnd(cols() < 76 ? 8 : 11)} `);
+									setProp(_el$73, "fg", color);
+									insert(_el$73, () => `${row.ganttBar} `);
+									insert(_el$74, () => `${formatCockpitDuration(row.durationSec).padStart(6)} `);
+									insert(_el$75, () => `$${row.cost.toFixed(3)} `);
+									insert(_el$76, (() => {
+										var _c$5 = memo(() => desc.length > descMax());
+										return () => _c$5() ? `${desc.slice(0, descMax() - 1)}…` : desc;
+									})());
+									insert(_el$68, createComponent(Show, {
+										when: waiting,
+										get children() {
+											var _el$77 = createElement("text");
+											insert(_el$77, () => `      ⚠ ${row.attention === "permission" ? isPt() ? "aguardando sua permissão" : "waiting for your permission" : isPt() ? "aguardando sua resposta" : "waiting for your answer"}`);
+											effect((_$p) => setProp(_el$77, "fg", isLight() ? "#b45309" : "#fbbf24", _$p));
+											return _el$77;
+										}
+									}), null);
+									insert(_el$68, createComponent(Show, {
+										get when() {
+											return !waiting && row.activityLine !== "";
+										},
+										get children() {
+											var _el$78 = createElement("text");
+											insert(_el$78, () => `      ↳ ${row.activityLine}`);
+											effect((_$p) => setProp(_el$78, "fg", muted(), _$p));
+											return _el$78;
+										}
+									}), null);
+									insert(_el$68, createComponent(Show, {
+										get when() {
+											return memo(() => !!sel())() && showDetail();
+										},
+										get children() {
+											var _el$79 = createElement("text");
+											insert(_el$79, () => `      id=${row.id} kind=${row.kind} tokens=${row.tokens} model=${row.model ?? "inherited"}${row.background ? " background" : ""}`);
+											effect((_$p) => setProp(_el$79, "fg", muted(), _$p));
+											return _el$79;
+										}
+									}), null);
+									effect((_p$) => {
+										var _v$35 = sel() ? accent() : muted(), _v$36 = sel() ? accent() : fg(), _v$37 = row.status === "running" ? 1 : 0, _v$38 = muted(), _v$39 = success(), _v$40 = sel() ? fg() : muted();
+										_v$35 !== _p$.e && (_p$.e = setProp(_el$70, "fg", _v$35, _p$.e));
+										_v$36 !== _p$.t && (_p$.t = setProp(_el$72, "fg", _v$36, _p$.t));
+										_v$37 !== _p$.a && (_p$.a = setProp(_el$72, "attributes", _v$37, _p$.a));
+										_v$38 !== _p$.o && (_p$.o = setProp(_el$74, "fg", _v$38, _p$.o));
+										_v$39 !== _p$.i && (_p$.i = setProp(_el$75, "fg", _v$39, _p$.i));
+										_v$40 !== _p$.n && (_p$.n = setProp(_el$76, "fg", _v$40, _p$.n));
+										return _p$;
+									}, {
+										e: void 0,
+										t: void 0,
+										a: void 0,
+										o: void 0,
+										i: void 0,
+										n: void 0
+									});
+									return _el$68;
+								})();
+							}
+						}), (() => {
+							var _el$30 = createElement("text");
+							insert(_el$30, () => `${" ".repeat(17)}${snapshot().swarm.timelineAxis}`);
+							effect((_$p) => setProp(_el$30, "fg", muted(), _$p));
+							return _el$30;
+						})()];
+					}
+				}), null);
+				insertNode(_el$31, _el$32);
+				setProp(_el$31, "marginTop", 1);
+				setProp(_el$31, "flexDirection", "column");
+				setProp(_el$32, "attributes", 1);
+				insert(_el$32, () => isPt() ? "PRECISA DA SUA ATENÇÃO" : "NEEDS YOUR ATTENTION");
+				insert(_el$31, createComponent(Show, {
 					get when() {
 						return snapshot().attention.length > 0;
 					},
 					get fallback() {
 						return (() => {
-							var _el$55 = createElement("text");
-							insert(_el$55, () => t(I18N.cockpit.noAttentionItems, lang()));
-							effect((_$p) => setProp(_el$55, "fg", muted(), _$p));
-							return _el$55;
+							var _el$80 = createElement("text");
+							insert(_el$80, () => t(I18N.cockpit.noAttentionItems, lang()));
+							effect((_$p) => setProp(_el$80, "fg", muted(), _$p));
+							return _el$80;
 						})();
 					},
 					get children() {
@@ -3053,31 +4588,32 @@ function CockpitView(props) {
 								const refs = [item.seq !== void 0 ? `#${item.seq}` : void 0, item.stepKey ? `step=${item.stepKey}` : void 0].filter(Boolean).join(" ");
 								const badge = formatAttentionBadge(item.category);
 								const tone = item.category === "decision" || item.category === "failure" ? errFg() : accent();
+								const detailMax = Math.max(12, innerWidth() - badge.length - (refs ? refs.length + 1 : 0) - item.agent.length - item.title.length - 11);
 								return (() => {
-									var _el$56 = createElement("text");
-									setProp(_el$56, "fg", tone);
-									insert(_el$56, () => `  [${badge}] ${refs ? `${refs} ` : ""}@${item.agent}: ${item.detail.slice(0, 56)}`);
-									return _el$56;
+									var _el$81 = createElement("text");
+									setProp(_el$81, "fg", tone);
+									insert(_el$81, () => `  [${badge}] ${refs ? `${refs} ` : ""}@${item.agent}: ${item.title} — ${clipText(item.detail, detailMax)}`);
+									return _el$81;
 								})();
 							}
 						});
 					}
 				}), null);
-				insertNode(_el$22, _el$23);
-				setProp(_el$22, "marginTop", 1);
-				setProp(_el$22, "flexDirection", "column");
-				setProp(_el$23, "attributes", 1);
-				insert(_el$23, () => t(I18N.cockpit.outcomeThreads, lang()));
-				insert(_el$22, createComponent(Show, {
+				insertNode(_el$33, _el$34);
+				setProp(_el$33, "marginTop", 1);
+				setProp(_el$33, "flexDirection", "column");
+				setProp(_el$34, "attributes", 1);
+				insert(_el$34, () => isPt() ? "OBJETIVOS & FRENTES" : "GOALS & WORKSTREAMS");
+				insert(_el$33, createComponent(Show, {
 					get when() {
 						return snapshot().threads.groups.length > 0;
 					},
 					get fallback() {
 						return (() => {
-							var _el$57 = createElement("text");
-							insert(_el$57, () => t(I18N.cockpit.noThreads, lang()));
-							effect((_$p) => setProp(_el$57, "fg", muted(), _$p));
-							return _el$57;
+							var _el$82 = createElement("text");
+							insert(_el$82, () => t(I18N.cockpit.noThreads, lang()));
+							effect((_$p) => setProp(_el$82, "fg", muted(), _$p));
+							return _el$82;
 						})();
 					},
 					get children() {
@@ -3086,21 +4622,21 @@ function CockpitView(props) {
 								return snapshot().threads.groups.slice(0, 4);
 							},
 							children: (group) => (() => {
-								var _el$58 = createElement("box"), _el$59 = createElement("text");
-								insertNode(_el$58, _el$59);
-								setProp(_el$58, "flexDirection", "column");
-								setProp(_el$59, "attributes", 1);
-								insert(_el$59, () => `  ▸ ${group.goal} [#${group.latestSeq} · ${group.statusTag}]`);
-								insert(_el$58, createComponent(For, {
+								var _el$83 = createElement("box"), _el$84 = createElement("text");
+								insertNode(_el$83, _el$84);
+								setProp(_el$83, "flexDirection", "column");
+								setProp(_el$84, "attributes", 1);
+								insert(_el$84, () => `  ▸ ${group.goal} [#${group.latestSeq} · ${group.statusTag}]`);
+								insert(_el$83, createComponent(For, {
 									get each() {
 										return group.threads.slice(0, 3);
 									},
 									children: (thread) => (() => {
-										var _el$60 = createElement("box"), _el$61 = createElement("text");
-										insertNode(_el$60, _el$61);
-										setProp(_el$60, "flexDirection", "column");
-										insert(_el$61, () => `    ├─ ${thread.channel}/${thread.threadId} (#${thread.latestSeq} · ${thread.statusTag})`);
-										insert(_el$60, createComponent(For, {
+										var _el$85 = createElement("box"), _el$86 = createElement("text");
+										insertNode(_el$85, _el$86);
+										setProp(_el$85, "flexDirection", "column");
+										insert(_el$86, () => `    ├─ ${thread.channel}/${thread.threadId} (#${thread.latestSeq} · ${thread.statusTag})`);
+										insert(_el$85, createComponent(For, {
 											get each() {
 												return thread.workstreams.slice(0, 3);
 											},
@@ -3110,38 +4646,38 @@ function CockpitView(props) {
 												const stepRef = ws.stepKey ? ` step=${ws.stepKey}` : "";
 												const bodyPreview = latestMsg ? ` #${latestMsg.seq} @${latestMsg.from}: ${latestMsg.body.slice(0, 32)}` : "";
 												return (() => {
-													var _el$62 = createElement("text");
-													insert(_el$62, () => `    │  • ${ws.workstream}${stepRef}${ephBadge} [${ws.statusTag}]${bodyPreview}`);
-													effect((_$p) => setProp(_el$62, "fg", fg(), _$p));
-													return _el$62;
+													var _el$87 = createElement("text");
+													insert(_el$87, () => `    │  • ${ws.workstream}${stepRef}${ephBadge} [${ws.statusTag}]${bodyPreview}`);
+													effect((_$p) => setProp(_el$87, "fg", fg(), _$p));
+													return _el$87;
 												})();
 											}
 										}), null);
-										effect((_$p) => setProp(_el$61, "fg", muted(), _$p));
-										return _el$60;
+										effect((_$p) => setProp(_el$86, "fg", muted(), _$p));
+										return _el$85;
 									})()
 								}), null);
-								effect((_$p) => setProp(_el$59, "fg", fg(), _$p));
-								return _el$58;
+								effect((_$p) => setProp(_el$84, "fg", fg(), _$p));
+								return _el$83;
 							})()
 						});
 					}
 				}), null);
-				insertNode(_el$24, _el$25);
-				setProp(_el$24, "marginTop", 1);
-				setProp(_el$24, "flexDirection", "column");
-				setProp(_el$25, "attributes", 1);
-				insert(_el$25, () => `${t(I18N.cockpit.interactionGraph, lang())} (${snapshot().interactions.edges.length})`);
-				insert(_el$24, createComponent(Show, {
+				insertNode(_el$35, _el$36);
+				setProp(_el$35, "marginTop", 1);
+				setProp(_el$35, "flexDirection", "column");
+				setProp(_el$36, "attributes", 1);
+				insert(_el$36, () => `${isPt() ? "TROCAS ENTRE AGENTES (@menções)" : "AGENT HANDOFFS (@mentions)"} (${snapshot().interactions.edges.length})`);
+				insert(_el$35, createComponent(Show, {
 					get when() {
 						return snapshot().interactions.edges.length > 0;
 					},
 					get fallback() {
 						return (() => {
-							var _el$63 = createElement("text");
-							insert(_el$63, () => t(I18N.cockpit.noInteractions, lang()));
-							effect((_$p) => setProp(_el$63, "fg", muted(), _$p));
-							return _el$63;
+							var _el$88 = createElement("text");
+							insert(_el$88, () => t(I18N.cockpit.noInteractions, lang()));
+							effect((_$p) => setProp(_el$88, "fg", muted(), _$p));
+							return _el$88;
 						})();
 					},
 					get children() {
@@ -3150,202 +4686,52 @@ function CockpitView(props) {
 								return snapshot().interactions.edges.slice(-8);
 							},
 							children: (edge) => {
-								const tagColor = edge.tag === "done" ? "#34d399" : edge.tag === "blocker" || edge.tag === "deadlock" ? errFg() : edge.tag === "claim" || edge.tag === "handoff" ? accent() : "#38bdf8";
+								const tagColor = edge.tag === "done" ? isLight() ? "#047857" : "#49d9ab" : edge.tag === "blocker" || edge.tag === "deadlock" ? errFg() : edge.tag === "claim" || edge.tag === "handoff" ? accent() : isLight() ? "#0369a1" : "#38bdf8";
 								const replyRef = edge.replyToSeq !== void 0 ? ` re:#${edge.replyToSeq}` : "";
 								const tagPill = edge.tag ? ` [${edge.tag}]` : "";
 								return (() => {
-									var _el$64 = createElement("box"), _el$65 = createElement("text"), _el$66 = createElement("text"), _el$67 = createElement("text");
-									insertNode(_el$64, _el$65);
-									insertNode(_el$64, _el$66);
-									insertNode(_el$64, _el$67);
-									setProp(_el$64, "flexDirection", "row");
-									insert(_el$65, () => `  #${edge.seq} `);
-									insert(_el$66, () => `@${edge.from} → @${edge.target}`);
-									setProp(_el$67, "fg", tagColor);
-									insert(_el$67, tagPill);
-									insert(_el$64, createComponent(Show, {
+									var _el$89 = createElement("box"), _el$90 = createElement("text"), _el$91 = createElement("text"), _el$92 = createElement("text");
+									insertNode(_el$89, _el$90);
+									insertNode(_el$89, _el$91);
+									insertNode(_el$89, _el$92);
+									setProp(_el$89, "flexDirection", "row");
+									insert(_el$90, () => `  #${edge.seq} `);
+									insert(_el$91, () => `@${edge.from} → @${edge.target}`);
+									setProp(_el$92, "fg", tagColor);
+									insert(_el$92, tagPill);
+									insert(_el$89, createComponent(Show, {
 										get when() {
 											return replyRef.length > 0;
 										},
 										get children() {
-											var _el$68 = createElement("text");
-											insert(_el$68, replyRef);
-											effect((_$p) => setProp(_el$68, "fg", muted(), _$p));
-											return _el$68;
+											var _el$93 = createElement("text");
+											insert(_el$93, replyRef);
+											effect((_$p) => setProp(_el$93, "fg", muted(), _$p));
+											return _el$93;
 										}
 									}), null);
 									effect((_p$) => {
-										var _v$24 = muted(), _v$25 = fg();
-										_v$24 !== _p$.e && (_p$.e = setProp(_el$65, "fg", _v$24, _p$.e));
-										_v$25 !== _p$.t && (_p$.t = setProp(_el$66, "fg", _v$25, _p$.t));
+										var _v$41 = muted(), _v$42 = fg();
+										_v$41 !== _p$.e && (_p$.e = setProp(_el$90, "fg", _v$41, _p$.e));
+										_v$42 !== _p$.t && (_p$.t = setProp(_el$91, "fg", _v$42, _p$.t));
 										return _p$;
 									}, {
 										e: void 0,
 										t: void 0
 									});
-									return _el$64;
-								})();
-							}
-						});
-					}
-				}), null);
-				insert(_el$18, createComponent(Show, {
-					get when() {
-						return snapshot().swarm.rows.length > 0;
-					},
-					get children() {
-						var _el$26 = createElement("box"), _el$27 = createElement("text"), _el$29 = createElement("text");
-						insertNode(_el$26, _el$27);
-						insertNode(_el$26, _el$29);
-						setProp(_el$26, "marginTop", 1);
-						setProp(_el$26, "flexDirection", "column");
-						insertNode(_el$27, createTextNode(`OLYMPUS TOPOLOGY (DAG)`));
-						setProp(_el$27, "attributes", 1);
-						setProp(_el$29, "attributes", 1);
-						insert(_el$29, () => `  ◉ zeus (root)  ·  ${snapshot().swarm.running} running · ${snapshot().swarm.total} total`);
-						insert(_el$26, createComponent(For, {
-							get each() {
-								return snapshot().swarm.rows.slice(0, 8);
-							},
-							children: (row, idx) => {
-								const isLast = () => idx() === Math.min(snapshot().swarm.rows.length, 8) - 1;
-								const branch = () => isLast() ? "  └─▸ " : "  ├─▸ ";
-								const statusColor = row.status === "running" ? "#34d399" : row.status === "failed" ? "#f87171" : row.status === "interrupted" ? "#fbbf24" : "#38bdf8";
-								const isEphemeral = row.kind === "ephemeral" || row.agent.startsWith("eph-");
-								const marker = isEphemeral ? "◈" : row.status === "running" ? "●" : row.status === "failed" ? "✗" : "✓";
-								const badge = row.status === "running" ? "[RUN]" : row.status === "failed" ? "[ERR]" : row.status === "interrupted" ? "[WAI]" : "[OK ]";
-								return (() => {
-									var _el$69 = createElement("box"), _el$70 = createElement("text"), _el$71 = createElement("text"), _el$72 = createElement("text"), _el$73 = createElement("text"), _el$74 = createElement("text"), _el$75 = createElement("text");
-									insertNode(_el$69, _el$70);
-									insertNode(_el$69, _el$71);
-									insertNode(_el$69, _el$72);
-									insertNode(_el$69, _el$73);
-									insertNode(_el$69, _el$74);
-									insertNode(_el$69, _el$75);
-									setProp(_el$69, "flexDirection", "row");
-									insert(_el$70, branch);
-									setProp(_el$71, "fg", isEphemeral ? "#a78bfa" : statusColor);
-									insert(_el$71, `${marker} `);
-									insert(_el$72, () => `@${row.agent.padEnd(11)} `);
-									setProp(_el$73, "fg", statusColor);
-									insert(_el$73, `${badge} `);
-									setProp(_el$74, "fg", "#38bdf8");
-									insert(_el$74, () => `${String(row.durationSec).padStart(4)}s `);
-									setProp(_el$75, "fg", "#34d399");
-									insert(_el$75, () => `$${row.cost.toFixed(3)}`);
-									effect((_p$) => {
-										var _v$26 = muted(), _v$27 = fg(), _v$28 = row.status === "running" ? 1 : 0;
-										_v$26 !== _p$.e && (_p$.e = setProp(_el$70, "fg", _v$26, _p$.e));
-										_v$27 !== _p$.t && (_p$.t = setProp(_el$72, "fg", _v$27, _p$.t));
-										_v$28 !== _p$.a && (_p$.a = setProp(_el$72, "attributes", _v$28, _p$.a));
-										return _p$;
-									}, {
-										e: void 0,
-										t: void 0,
-										a: void 0
-									});
-									return _el$69;
-								})();
-							}
-						}), null);
-						effect((_p$) => {
-							var _v$5 = accent(), _v$6 = accent();
-							_v$5 !== _p$.e && (_p$.e = setProp(_el$27, "fg", _v$5, _p$.e));
-							_v$6 !== _p$.t && (_p$.t = setProp(_el$29, "fg", _v$6, _p$.t));
-							return _p$;
-						}, {
-							e: void 0,
-							t: void 0
-						});
-						return _el$26;
-					}
-				}), _el$30);
-				insertNode(_el$30, _el$31);
-				setProp(_el$30, "marginTop", 1);
-				setProp(_el$30, "flexDirection", "column");
-				setProp(_el$31, "attributes", 1);
-				insert(_el$31, () => t(I18N.cockpit.workersGantt, lang()));
-				insert(_el$30, createComponent(Show, {
-					get when() {
-						return snapshot().swarm.rows.length > 0;
-					},
-					get fallback() {
-						return (() => {
-							var _el$76 = createElement("text");
-							insert(_el$76, () => t(I18N.cockpit.noSubagents, lang()));
-							effect((_$p) => setProp(_el$76, "fg", muted(), _$p));
-							return _el$76;
-						})();
-					},
-					get children() {
-						return createComponent(For, {
-							get each() {
-								return snapshot().swarm.rows.slice(0, 12);
-							},
-							children: (row, idx) => {
-								const sel = () => idx() === selectedRow();
-								const marker = row.status === "running" ? "●" : row.status === "failed" ? "✗" : "✓";
-								const statusColor = row.status === "running" ? "#34d399" : row.status === "failed" ? "#f87171" : row.status === "interrupted" ? "#fbbf24" : "#38bdf8";
-								return (() => {
-									var _el$77 = createElement("box"), _el$78 = createElement("box"), _el$79 = createElement("text"), _el$80 = createElement("text"), _el$81 = createElement("text"), _el$82 = createElement("text"), _el$83 = createElement("text"), _el$84 = createElement("text");
-									insertNode(_el$77, _el$78);
-									setProp(_el$77, "flexDirection", "column");
-									setProp(_el$77, "onMouseDown", stopMouseEvent);
-									setProp(_el$77, "onMouseUp", (event) => handleMouseClick(event, () => {
-										setSelectedRow(idx());
-										setShowDetail((v) => !v);
-									}));
-									insertNode(_el$78, _el$79);
-									insertNode(_el$78, _el$80);
-									insertNode(_el$78, _el$81);
-									insertNode(_el$78, _el$82);
-									insertNode(_el$78, _el$83);
-									insertNode(_el$78, _el$84);
-									setProp(_el$78, "flexDirection", "row");
-									insert(_el$79, () => `${sel() ? "▸" : " "} `);
-									setProp(_el$80, "fg", statusColor);
-									insert(_el$80, `${marker} `);
-									insert(_el$81, () => `@${row.agent.padEnd(11)} `);
-									setProp(_el$82, "fg", statusColor);
-									insert(_el$82, () => `${row.ganttBar}  `);
-									insert(_el$83, () => `${String(row.durationSec).padStart(5)}s  `);
-									setProp(_el$84, "fg", "#34d399");
-									insert(_el$84, () => `$${row.cost.toFixed(3)}`);
-									insert(_el$77, createComponent(Show, {
-										get when() {
-											return memo(() => !!sel())() && showDetail();
-										},
-										get children() {
-											var _el$85 = createElement("text");
-											insert(_el$85, () => `    id=${row.id} kind=${row.kind} tokens=${row.tokens} model=${row.model ?? "inherited"}`);
-											effect((_$p) => setProp(_el$85, "fg", muted(), _$p));
-											return _el$85;
-										}
-									}), null);
-									effect((_p$) => {
-										var _v$29 = sel() ? accent() : muted(), _v$30 = sel() ? accent() : fg(), _v$31 = muted();
-										_v$29 !== _p$.e && (_p$.e = setProp(_el$79, "fg", _v$29, _p$.e));
-										_v$30 !== _p$.t && (_p$.t = setProp(_el$81, "fg", _v$30, _p$.t));
-										_v$31 !== _p$.a && (_p$.a = setProp(_el$83, "fg", _v$31, _p$.a));
-										return _p$;
-									}, {
-										e: void 0,
-										t: void 0,
-										a: void 0
-									});
-									return _el$77;
+									return _el$89;
 								})();
 							}
 						});
 					}
 				}), null);
 				effect((_p$) => {
-					var _v$7 = fg(), _v$8 = accent(), _v$9 = accent(), _v$0 = accent(), _v$1 = accent();
-					_v$7 !== _p$.e && (_p$.e = setProp(_el$19, "fg", _v$7, _p$.e));
-					_v$8 !== _p$.t && (_p$.t = setProp(_el$21, "fg", _v$8, _p$.t));
-					_v$9 !== _p$.a && (_p$.a = setProp(_el$23, "fg", _v$9, _p$.a));
-					_v$0 !== _p$.o && (_p$.o = setProp(_el$25, "fg", _v$0, _p$.o));
-					_v$1 !== _p$.i && (_p$.i = setProp(_el$31, "fg", _v$1, _p$.i));
+					var _v$1 = fg(), _v$10 = accent(), _v$11 = accent(), _v$12 = accent(), _v$13 = accent();
+					_v$1 !== _p$.e && (_p$.e = setProp(_el$27, "fg", _v$1, _p$.e));
+					_v$10 !== _p$.t && (_p$.t = setProp(_el$29, "fg", _v$10, _p$.t));
+					_v$11 !== _p$.a && (_p$.a = setProp(_el$32, "fg", _v$11, _p$.a));
+					_v$12 !== _p$.o && (_p$.o = setProp(_el$34, "fg", _v$12, _p$.o));
+					_v$13 !== _p$.i && (_p$.i = setProp(_el$36, "fg", _v$13, _p$.i));
 					return _p$;
 				}, {
 					e: void 0,
@@ -3354,53 +4740,79 @@ function CockpitView(props) {
 					o: void 0,
 					i: void 0
 				});
-				return _el$18;
+				return _el$26;
 			}
-		}), _el$47);
+		}), _el$51);
 		insert(_el$, createComponent(Show, {
 			get when() {
 				return tab() === "flightdeck";
 			},
 			get children() {
-				var _el$32 = createElement("box"), _el$33 = createElement("text"), _el$35 = createElement("text"), _el$36 = createElement("text"), _el$37 = createElement("box"), _el$38 = createElement("text"), _el$41 = createElement("box"), _el$42 = createElement("text"), _el$43 = createElement("box"), _el$44 = createElement("box"), _el$45 = createElement("text");
-				insertNode(_el$32, _el$33);
-				insertNode(_el$32, _el$35);
-				insertNode(_el$32, _el$36);
-				insertNode(_el$32, _el$37);
-				insertNode(_el$32, _el$41);
-				insertNode(_el$32, _el$43);
-				setProp(_el$32, "flexDirection", "column");
-				setProp(_el$32, "marginTop", 1);
-				insertNode(_el$33, createTextNode(`GATE (Safety, Guardrails &amp; Step-Ledger)`));
-				setProp(_el$33, "attributes", 1);
-				insert(_el$35, () => `  ${snapshot().flightdeck.gateGlyphs}`);
-				insert(_el$36, () => `  ${snapshot().flightdeck.gateSummary}`);
+				var _el$37 = createElement("box"), _el$38 = createElement("text"), _el$39 = createElement("text"), _el$40 = createElement("text"), _el$43 = createElement("box"), _el$44 = createElement("text"), _el$46 = createElement("box"), _el$47 = createElement("text"), _el$48 = createElement("box"), _el$49 = createElement("box"), _el$50 = createElement("text");
 				insertNode(_el$37, _el$38);
-				setProp(_el$37, "marginTop", 1);
+				insertNode(_el$37, _el$39);
+				insertNode(_el$37, _el$40);
+				insertNode(_el$37, _el$43);
+				insertNode(_el$37, _el$46);
+				insertNode(_el$37, _el$48);
 				setProp(_el$37, "flexDirection", "column");
+				setProp(_el$37, "marginTop", 1);
 				setProp(_el$38, "attributes", 1);
-				insert(_el$38, () => t(I18N.cockpit.stepLedgerTitle, lang()));
+				insert(_el$38, () => isPt() ? "VERIFICAÇÕES DE SEGURANÇA" : "SAFETY CHECKS");
+				insert(_el$39, () => `  ${snapshot().flightdeck.gateGlyphs}`);
+				insert(_el$40, () => `  ${snapshot().flightdeck.gateSummary}`);
 				insert(_el$37, createComponent(Show, {
+					get when() {
+						return snapshot().attention.length > 0;
+					},
+					get fallback() {
+						return (() => {
+							var _el$94 = createElement("text");
+							insert(_el$94, () => isPt() ? "  ✓ 0 itens de atenção pendentes" : "  ✓ 0 attention items pending");
+							effect((_$p) => setProp(_el$94, "fg", muted(), _$p));
+							return _el$94;
+						})();
+					},
+					get children() {
+						var _el$41 = createElement("box"), _el$42 = createElement("text");
+						insertNode(_el$41, _el$42);
+						setProp(_el$41, "onMouseDown", stopMouseEvent);
+						setProp(_el$41, "onMouseUp", (event) => handleMouseClick(event, () => setTab("swarm")));
+						setProp(_el$42, "attributes", 1);
+						insert(_el$42, (() => {
+							var _c$3 = memo(() => !!isPt());
+							return () => _c$3() ? `  ⚠ ${snapshot().attention.length} item(ns) aguardando revisão — pressione 2 (Equipe)` : `  ⚠ ${snapshot().attention.length} item(s) awaiting review — press 2 (Team)`;
+						})());
+						effect((_$p) => setProp(_el$42, "fg", isLight() ? "#b45309" : "#fbbf24", _$p));
+						return _el$41;
+					}
+				}), _el$43);
+				insertNode(_el$43, _el$44);
+				setProp(_el$43, "marginTop", 1);
+				setProp(_el$43, "flexDirection", "column");
+				setProp(_el$44, "attributes", 1);
+				insert(_el$44, () => isPt() ? "ETAPAS DAS TAREFAS" : "TASK STEPS");
+				insert(_el$43, createComponent(Show, {
 					get when() {
 						return snapshot().flightdeck.stepsCorrupt;
 					},
 					get children() {
-						var _el$39 = createElement("text");
-						insertNode(_el$39, createTextNode(`  ⚠ step-ledger.json is unreadable (corrupt) — state unknown, not empty`));
-						effect((_$p) => setProp(_el$39, "fg", errFg(), _$p));
-						return _el$39;
+						var _el$45 = createElement("text");
+						insert(_el$45, () => isPt() ? "  ⚠ step-ledger.json está ilegível (corrompido) — estado desconhecido" : "  ⚠ step-ledger.json is unreadable (corrupt) — state unknown, not empty");
+						effect((_$p) => setProp(_el$45, "fg", errFg(), _$p));
+						return _el$45;
 					}
 				}), null);
-				insert(_el$37, createComponent(Show, {
+				insert(_el$43, createComponent(Show, {
 					get when() {
 						return snapshot().flightdeck.steps.length > 0;
 					},
 					get fallback() {
 						return (() => {
-							var _el$86 = createElement("text");
-							insertNode(_el$86, createTextNode(`  (no active step-ledger entries)`));
-							effect((_$p) => setProp(_el$86, "fg", muted(), _$p));
-							return _el$86;
+							var _el$95 = createElement("text");
+							insert(_el$95, () => isPt() ? "  (nenhuma etapa registrada ainda)" : "  (no active task steps yet)");
+							effect((_$p) => setProp(_el$95, "fg", muted(), _$p));
+							return _el$95;
 						})();
 					},
 					get children() {
@@ -3408,30 +4820,76 @@ function CockpitView(props) {
 							get each() {
 								return snapshot().flightdeck.steps.slice(0, 6);
 							},
-							children: (st) => (() => {
-								var _el$88 = createElement("text");
-								insert(_el$88, () => `  ▸ ${st.stepKey.padEnd(20)} [${st.state.padEnd(11)}] @${st.agent}  ${st.objective.slice(0, 36)}`);
-								effect((_$p) => setProp(_el$88, "fg", st.state === "blocked" || st.state === "rolled_back" ? errFg() : success(), _$p));
-								return _el$88;
-							})()
+							children: (st, idx) => {
+								const sel = () => idx() === selectedRow();
+								const keyWidth = Math.max(10, Math.min(20, Math.floor(innerWidth() * .24)));
+								const stateWidth = 11;
+								const objMax = Math.max(10, innerWidth() - keyWidth - stateWidth - st.agent.length - 12);
+								const baseColor = st.state === "blocked" || st.state === "rolled_back" ? errFg() : success();
+								const detailParts = [
+									`mutated=${st.mutatedCount}`,
+									st.receiptId ? `receipt=${st.receiptId}` : void 0,
+									st.blockReason ? `blockReason=${st.blockReason}` : st.blockedBy && st.blockedBy.length > 0 ? `blockedBy=${st.blockedBy.join(",")}` : void 0,
+									st.updatedAt ? `updatedAt=${st.updatedAt}` : void 0
+								].filter(Boolean);
+								return (() => {
+									var _el$96 = createElement("box"), _el$97 = createElement("text");
+									insertNode(_el$96, _el$97);
+									setProp(_el$96, "flexDirection", "column");
+									setProp(_el$96, "onMouseDown", stopMouseEvent);
+									setProp(_el$96, "onMouseUp", (event) => handleMouseClick(event, () => {
+										setSelectedRow(idx());
+										setShowDetail((v) => !v);
+									}));
+									insert(_el$97, () => `  ${sel() ? "▸" : " "} ${clipText(st.stepKey, keyWidth).padEnd(keyWidth)} [${st.state.padEnd(stateWidth)}] @${st.agent}  ${clipText(st.objective, objMax)}`);
+									insert(_el$96, createComponent(Show, {
+										get when() {
+											return memo(() => !!sel())() && showDetail();
+										},
+										get children() {
+											return [(() => {
+												var _el$98 = createElement("text");
+												insert(_el$98, () => `      ${st.objective}`);
+												effect((_$p) => setProp(_el$98, "fg", fg(), _$p));
+												return _el$98;
+											})(), (() => {
+												var _el$99 = createElement("text");
+												insert(_el$99, () => `      ${detailParts.join("  ")}`);
+												effect((_$p) => setProp(_el$99, "fg", muted(), _$p));
+												return _el$99;
+											})()];
+										}
+									}), null);
+									effect((_p$) => {
+										var _v$43 = sel() ? accent() : baseColor, _v$44 = sel() ? 1 : 0;
+										_v$43 !== _p$.e && (_p$.e = setProp(_el$97, "fg", _v$43, _p$.e));
+										_v$44 !== _p$.t && (_p$.t = setProp(_el$97, "attributes", _v$44, _p$.t));
+										return _p$;
+									}, {
+										e: void 0,
+										t: void 0
+									});
+									return _el$96;
+								})();
+							}
 						});
 					}
 				}), null);
-				insertNode(_el$41, _el$42);
-				setProp(_el$41, "marginTop", 1);
-				setProp(_el$41, "flexDirection", "column");
-				setProp(_el$42, "attributes", 1);
-				insert(_el$42, () => t(I18N.cockpit.eventStreamTitle, lang()));
-				insert(_el$41, createComponent(Show, {
+				insertNode(_el$46, _el$47);
+				setProp(_el$46, "marginTop", 1);
+				setProp(_el$46, "flexDirection", "column");
+				setProp(_el$47, "attributes", 1);
+				insert(_el$47, () => isPt() ? "EVENTOS RECENTES" : "RECENT EVENTS");
+				insert(_el$46, createComponent(Show, {
 					get when() {
 						return snapshot().flightdeck.logs.length > 0;
 					},
 					get fallback() {
 						return (() => {
-							var _el$89 = createElement("text");
-							insertNode(_el$89, createTextNode(`  (no bus telemetry events captured yet)`));
-							effect((_$p) => setProp(_el$89, "fg", muted(), _$p));
-							return _el$89;
+							var _el$100 = createElement("text");
+							insert(_el$100, () => isPt() ? "  (nenhum evento de telemetria capturado ainda)" : "  (no bus telemetry events captured yet)");
+							effect((_$p) => setProp(_el$100, "fg", muted(), _$p));
+							return _el$100;
 						})();
 					},
 					get children() {
@@ -3439,43 +4897,60 @@ function CockpitView(props) {
 							get each() {
 								return snapshot().flightdeck.logs.slice(0, 8);
 							},
-							children: (ev) => (() => {
-								var _el$91 = createElement("text");
-								insert(_el$91, () => `  [${ev.kind}] @${ev.agent}: ${ev.detail.slice(0, 56)}`);
-								effect((_$p) => setProp(_el$91, "fg", ev.severity === "error" ? errFg() : muted(), _$p));
-								return _el$91;
-							})()
+							children: (ev, idx) => {
+								const detailMax = Math.max(12, innerWidth() - ev.kind.length - ev.agent.length - 8);
+								const showLogDetail = () => snapshot().flightdeck.steps.length === 0 && idx() === selectedRow() && showDetail();
+								return (() => {
+									var _el$101 = createElement("box"), _el$102 = createElement("text");
+									insertNode(_el$101, _el$102);
+									setProp(_el$101, "flexDirection", "column");
+									insert(_el$102, () => `  [${ev.kind}] @${ev.agent}: ${clipText(ev.detail, detailMax)}`);
+									insert(_el$101, createComponent(Show, {
+										get when() {
+											return showLogDetail();
+										},
+										get children() {
+											var _el$103 = createElement("text");
+											insert(_el$103, () => `      ${ev.detail}`);
+											effect((_$p) => setProp(_el$103, "fg", fg(), _$p));
+											return _el$103;
+										}
+									}), null);
+									effect((_$p) => setProp(_el$102, "fg", ev.severity === "error" ? errFg() : muted(), _$p));
+									return _el$101;
+								})();
+							}
 						});
 					}
 				}), null);
-				insertNode(_el$43, _el$44);
-				setProp(_el$43, "marginTop", 1);
-				setProp(_el$43, "flexDirection", "row");
-				setProp(_el$43, "gap", 2);
-				insertNode(_el$44, _el$45);
-				setProp(_el$44, "onMouseDown", stopMouseEvent);
-				setProp(_el$44, "onMouseUp", (event) => handleMouseClick(event, () => cockpitController?.exportReplay()));
-				insertNode(_el$45, createTextNode(`[ x Export Replay Trace ]`));
-				setProp(_el$45, "attributes", 1);
-				insert(_el$43, createComponent(Show, {
+				insertNode(_el$48, _el$49);
+				setProp(_el$48, "marginTop", 1);
+				setProp(_el$48, "flexDirection", "row");
+				setProp(_el$48, "gap", 2);
+				insertNode(_el$49, _el$50);
+				setProp(_el$49, "onMouseDown", stopMouseEvent);
+				setProp(_el$49, "onMouseUp", (event) => handleMouseClick(event, () => cockpitController?.exportReplay()));
+				setProp(_el$50, "attributes", 1);
+				insert(_el$50, () => isPt() ? "[ x Exportar Relatório de Execução ]" : "[ x Export Replay Trace ]");
+				insert(_el$48, createComponent(Show, {
 					get when() {
 						return exportNote();
 					},
 					children: (note) => (() => {
-						var _el$92 = createElement("text");
-						insert(_el$92, () => `✓ ${note()}`);
-						effect((_$p) => setProp(_el$92, "fg", success(), _$p));
-						return _el$92;
+						var _el$104 = createElement("text");
+						insert(_el$104, () => `✓ ${note()}`);
+						effect((_$p) => setProp(_el$104, "fg", success(), _$p));
+						return _el$104;
 					})()
 				}), null);
 				effect((_p$) => {
-					var _v$10 = accent(), _v$11 = fg(), _v$12 = muted(), _v$13 = accent(), _v$14 = accent(), _v$15 = accent();
-					_v$10 !== _p$.e && (_p$.e = setProp(_el$33, "fg", _v$10, _p$.e));
-					_v$11 !== _p$.t && (_p$.t = setProp(_el$35, "fg", _v$11, _p$.t));
-					_v$12 !== _p$.a && (_p$.a = setProp(_el$36, "fg", _v$12, _p$.a));
-					_v$13 !== _p$.o && (_p$.o = setProp(_el$38, "fg", _v$13, _p$.o));
-					_v$14 !== _p$.i && (_p$.i = setProp(_el$42, "fg", _v$14, _p$.i));
-					_v$15 !== _p$.n && (_p$.n = setProp(_el$45, "fg", _v$15, _p$.n));
+					var _v$14 = accent(), _v$15 = fg(), _v$16 = muted(), _v$17 = accent(), _v$18 = accent(), _v$19 = accent();
+					_v$14 !== _p$.e && (_p$.e = setProp(_el$38, "fg", _v$14, _p$.e));
+					_v$15 !== _p$.t && (_p$.t = setProp(_el$39, "fg", _v$15, _p$.t));
+					_v$16 !== _p$.a && (_p$.a = setProp(_el$40, "fg", _v$16, _p$.a));
+					_v$17 !== _p$.o && (_p$.o = setProp(_el$44, "fg", _v$17, _p$.o));
+					_v$18 !== _p$.i && (_p$.i = setProp(_el$47, "fg", _v$18, _p$.i));
+					_v$19 !== _p$.n && (_p$.n = setProp(_el$50, "fg", _v$19, _p$.n));
 					return _p$;
 				}, {
 					e: void 0,
@@ -3485,20 +4960,23 @@ function CockpitView(props) {
 					i: void 0,
 					n: void 0
 				});
-				return _el$32;
+				return _el$37;
 			}
-		}), _el$47);
-		insertNode(_el$47, createTextNode(`────────────────────────────────────────────────────────────────────────`));
-		setProp(_el$47, "marginTop", 1);
-		insertNode(_el$49, createTextNode(`1-3 tabs · Tab/Shift+Tab switch · ↑↓ select · Enter detail · x replay · r refresh · Esc/q close`));
+		}), _el$51);
+		setProp(_el$51, "marginTop", 1);
+		insert(_el$51, () => "─".repeat(innerWidth()));
+		insert(_el$52, (() => {
+			var _c$4 = memo(() => !!isPt());
+			return () => _c$4() ? innerWidth() < 86 ? "1-3 abas · ↑↓ sel · Enter detalhe · a docs · x exportar · Esc/q" : "1-3 abas · Tab alternar · ↑↓ sel · Enter detalhe · a docs · x exportar · r atualizar · Esc/q fechar" : innerWidth() < 86 ? "1-3 tabs · ↑↓ sel · Enter detail · a docs · x replay · Esc/q" : "1-3 tabs · Tab switch · ↑↓ select · Enter detail · a docs · x replay · r refresh · Esc/q close";
+		})());
 		effect((_p$) => {
-			var _v$16 = accent(), _v$17 = fg(), _v$18 = muted(), _v$19 = muted(), _v$20 = muted(), _v$21 = muted();
-			_v$16 !== _p$.e && (_p$.e = setProp(_el$4, "fg", _v$16, _p$.e));
-			_v$17 !== _p$.t && (_p$.t = setProp(_el$6, "fg", _v$17, _p$.t));
-			_v$18 !== _p$.a && (_p$.a = setProp(_el$8, "fg", _v$18, _p$.a));
-			_v$19 !== _p$.o && (_p$.o = setProp(_el$1, "fg", _v$19, _p$.o));
-			_v$20 !== _p$.i && (_p$.i = setProp(_el$47, "fg", _v$20, _p$.i));
-			_v$21 !== _p$.n && (_p$.n = setProp(_el$49, "fg", _v$21, _p$.n));
+			var _v$20 = accent(), _v$21 = fg(), _v$22 = muted(), _v$23 = muted(), _v$24 = muted(), _v$25 = muted();
+			_v$20 !== _p$.e && (_p$.e = setProp(_el$4, "fg", _v$20, _p$.e));
+			_v$21 !== _p$.t && (_p$.t = setProp(_el$6, "fg", _v$21, _p$.t));
+			_v$22 !== _p$.a && (_p$.a = setProp(_el$8, "fg", _v$22, _p$.a));
+			_v$23 !== _p$.o && (_p$.o = setProp(_el$1, "fg", _v$23, _p$.o));
+			_v$24 !== _p$.i && (_p$.i = setProp(_el$51, "fg", _v$24, _p$.i));
+			_v$25 !== _p$.n && (_p$.n = setProp(_el$52, "fg", _v$25, _p$.n));
 			return _p$;
 		}, {
 			e: void 0,
@@ -3519,7 +4997,8 @@ function plainReturnRoute(cur) {
 	};
 	if (cur.type === "home") return { type: "home" };
 }
-function setupPantheonCockpit(context, resolveCwd) {
+function setupPantheonCockpit(context, resolveCwd, providers = {}) {
+	cockpitProviders = providers;
 	const ui = context?.ui;
 	if (typeof ui?.router?.register === "function") try {
 		ui.router.register({
@@ -3620,6 +5099,14 @@ function setupPantheonCockpit(context, resolveCwd) {
 			}
 		},
 		{
+			id: "pantheon.cockpit.artifacts",
+			title: "Open artifacts from Cockpit",
+			bind: "a",
+			run: () => {
+				cockpitController?.openArtifacts();
+			}
+		},
+		{
 			id: "pantheon.cockpit.export",
 			title: "Export Flightdeck replay trace",
 			bind: "x",
@@ -3659,7 +5146,8 @@ function setupPantheonCockpit(context, resolveCwd) {
 		}));
 	} catch {}
 }
-function openPantheonCockpit(context, workspaceDir) {
+function openPantheonCockpit(context, workspaceDir, initialTab = "overview") {
+	pendingInitialTab = initialTab;
 	const ui = context?.ui;
 	if (routerReady && typeof ui?.router?.navigate === "function") {
 		let returnRoute;
@@ -6570,7 +8058,7 @@ async function readChangelogForBundle(bundleUrl) {
 }
 /** The ambient build-time version, or null outside a tsdown build. */
 function embeddedVersion() {
-	return "2.4.0";
+	return "2.5.0";
 }
 /**
 * Resolve the running Pantheon version for the what's-new window: the plugin
@@ -6812,14 +8300,52 @@ function persistUpdateCheckState(previous, latest) {
 	} catch {}
 }
 function resolveRunningVersion() {
-	return "2.4.0";
+	return "2.5.0";
 }
 const VALUE_WIDTH = 32;
 function SettingsWindow(props) {
 	const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === "pt-BR";
+	const accent = () => props.warn ?? (props.light ? "#5b46e5" : "#a896ff");
+	const accentFg = () => props.light ? "#ffffff" : "#0b1020";
+	const selectedBg = () => props.light ? "#e4e4e7" : "#262626";
+	const selectedFg = () => props.light ? "#18181b" : "#ffffff";
+	const selectedNoteFg = () => props.light ? "#475569" : "#e5e7eb";
+	const buttonFg = () => props.light ? "#18181b" : "#ffffff";
+	const tabDisplayTitle = (tabItem) => {
+		const pt = isPt();
+		switch (tabItem.id) {
+			case "gates": return pt ? "Portões" : "Gates";
+			case "decision": return pt ? "Roteamento Inteligente" : "Smart Routing";
+			case "preset": return pt ? "Modelos" : "Models";
+			case "tui": return pt ? "Visual (TUI)" : "Appearance (TUI)";
+			case "autonomy": return pt ? "Autonomia" : "Autonomy";
+			case "j1": return pt ? "Filtro de Risco (J1)" : "Risk Filter (J1)";
+			case "updates": return pt ? "Atualizações" : "Updates";
+			case "changelog": return pt ? "Novidades" : "What's New";
+			case "doctor": return pt ? "Diagnóstico" : "Diagnostics";
+			case "about": return pt ? "Sobre" : "About";
+			default: return tabItem.title;
+		}
+	};
+	const tabHelperSubtitle = (tabId) => {
+		const pt = isPt();
+		switch (tabId) {
+			case "gates": return pt ? "Ative ou desative verificações automáticas do Pantheon neste projeto." : "Enable or disable automatic Pantheon safety checks for this project.";
+			case "decision": return pt ? "Escolha se decisões difíceis rodam no seu PC (grátis) ou em modelos na nuvem." : "Choose whether tough routing calls run locally (free) or on cloud models.";
+			case "j1": return pt ? "Filtro de risco antes de ações destrutivas ou externas (definido via env)." : "Risk check before destructive or external tool calls (configured via env).";
+			case "tui": return pt ? "Idioma, cores, barras e layout da barra lateral no terminal." : "Language, accent colors, gauges, and sidebar layout in the terminal.";
+			case "autonomy": return pt ? "Limites mensais de gasto e continuação automática de tarefas." : "Monthly spend limits and automatic task continuation guardrails.";
+			default: return;
+		}
+	};
 	const formatValueDisplay = (val) => {
+		if (val === "shadow") return isPt() ? "só registrar (shadow)" : "log only (shadow)";
+		if (val === "warn") return isPt() ? "avisar" : "warn";
+		if (val === "enforce") return isPt() ? "bloquear" : "block";
 		if (!isPt()) return val;
 		switch (val) {
+			case "active": return "ativo";
+			case "off (env unset)": return "desativado (env não definida)";
 			case "enabled": return "ativado";
 			case "disabled": return "desativado";
 			case "granted": return "permitido";
@@ -6860,7 +8386,7 @@ function SettingsWindow(props) {
 			}
 		}, () => props.isDialog ? {} : { borderStyle: "rounded" }, {
 			get borderColor() {
-				return memo(() => !!props.isDialog)() ? void 0 : memo(() => !!props.hasKeyboard?.())() ? props.warn ?? "#fba970" : props.muted ?? "#52525b";
+				return memo(() => !!props.isDialog)() ? void 0 : memo(() => !!props.hasKeyboard?.())() ? accent() : props.muted ?? "#52525b";
 			},
 			"paddingLeft": 1,
 			"paddingRight": 1,
@@ -6904,12 +8430,12 @@ function SettingsWindow(props) {
 					setProp(_el$27, "paddingLeft", 1);
 					setProp(_el$27, "paddingRight", 1);
 					setProp(_el$27, "flexShrink", 0);
-					spread(_el$27, mergeProps(() => isActive() ? { backgroundColor: "#262626" } : {}), true);
+					spread(_el$27, mergeProps(() => isActive() ? { backgroundColor: selectedBg() } : {}), true);
 					setProp(_el$28, "wrapMode", "none");
 					spread(_el$28, mergeProps({ get fg() {
-						return memo(() => !!isActive())() ? props.warn ?? "#fba970" : props.muted;
+						return memo(() => !!isActive())() ? accent() : props.muted;
 					} }, () => isActive() ? { attributes: 1 } : {}), true);
-					insert(_el$28, () => `${t.title}${tabDirty(props.draft(), t) ? " ●" : ""}`);
+					insert(_el$28, () => `${tabDisplayTitle(t)}${tabDirty(props.draft(), t) ? " ●" : ""}`);
 					return _el$27;
 				})();
 			}
@@ -6931,27 +8457,39 @@ function SettingsWindow(props) {
 		setProp(_el$11, "flexBasis", 0);
 		setProp(_el$11, "minHeight", 0);
 		spread(_el$11, mergeProps(() => props.maxHeight !== void 0 ? { maxHeight: props.maxHeight } : {}), true);
+		insert(_el$11, createComponent(Show, {
+			get when() {
+				return tabHelperSubtitle(tab().id);
+			},
+			children: (hint) => (() => {
+				var _el$29 = createElement("text");
+				setProp(_el$29, "marginBottom", 1);
+				insert(_el$29, hint);
+				effect((_$p) => setProp(_el$29, "fg", props.muted, _$p));
+				return _el$29;
+			})()
+		}), null);
 		insert(_el$11, createComponent(For, {
 			get each() {
 				return tab().groups;
 			},
 			children: (group) => (() => {
-				var _el$29 = createElement("box");
-				setProp(_el$29, "flexDirection", "column");
-				setProp(_el$29, "marginBottom", 1);
-				insert(_el$29, createComponent(Show, {
+				var _el$30 = createElement("box");
+				setProp(_el$30, "flexDirection", "column");
+				setProp(_el$30, "marginBottom", 1);
+				insert(_el$30, createComponent(Show, {
 					get when() {
 						return group.title !== void 0;
 					},
 					get children() {
-						var _el$30 = createElement("text");
-						setProp(_el$30, "attributes", 1);
-						insert(_el$30, () => group.title);
-						effect((_$p) => setProp(_el$30, "fg", props.warn ?? props.fg, _$p));
-						return _el$30;
+						var _el$31 = createElement("text");
+						setProp(_el$31, "attributes", 1);
+						insert(_el$31, () => group.title);
+						effect((_$p) => setProp(_el$31, "fg", props.warn ?? props.fg, _$p));
+						return _el$31;
 					}
 				}), null);
-				insert(_el$29, createComponent(For, {
+				insert(_el$30, createComponent(For, {
 					get each() {
 						return group.rows;
 					},
@@ -6967,72 +8505,72 @@ function SettingsWindow(props) {
 							return raw.length > maxLen ? `${raw.slice(0, maxLen - 1)}…` : raw;
 						};
 						return (() => {
-							var _el$31 = createElement("box"), _el$32 = createElement("box"), _el$33 = createElement("text"), _el$34 = createElement("box");
-							insertNode(_el$31, _el$32);
-							insertNode(_el$31, _el$34);
-							setProp(_el$31, "flexDirection", "row");
-							spread(_el$31, mergeProps(() => isSelected() ? { backgroundColor: "#262626" } : {}, { "onMouseDown": () => {
+							var _el$32 = createElement("box"), _el$33 = createElement("box"), _el$34 = createElement("text"), _el$35 = createElement("box");
+							insertNode(_el$32, _el$33);
+							insertNode(_el$32, _el$35);
+							setProp(_el$32, "flexDirection", "row");
+							spread(_el$32, mergeProps(() => isSelected() ? { backgroundColor: selectedBg() } : {}, { "onMouseDown": () => {
 								props.onSelectRow?.(row.id);
 							} }), true);
-							insertNode(_el$32, _el$33);
-							setProp(_el$32, "width", 26);
-							setProp(_el$32, "flexShrink", 0);
-							setProp(_el$33, "wrapMode", "none");
-							spread(_el$33, mergeProps({ get fg() {
-								return memo(() => !!isSelected())() ? props.warn ?? "#fba970" : props.fg;
+							insertNode(_el$33, _el$34);
+							setProp(_el$33, "width", 26);
+							setProp(_el$33, "flexShrink", 0);
+							setProp(_el$34, "wrapMode", "none");
+							spread(_el$34, mergeProps({ get fg() {
+								return memo(() => !!isSelected())() ? accent() : props.fg;
 							} }, () => isSelected() ? { attributes: 1 } : {}), true);
-							insert(_el$33, () => `${gutter()}${row.name}`.padEnd(26));
-							setProp(_el$34, "width", 2);
-							setProp(_el$34, "flexShrink", 0);
-							insert(_el$31, createComponent(Show, {
+							insert(_el$34, () => `${gutter()}${row.name}`.padEnd(26));
+							setProp(_el$35, "width", 2);
+							setProp(_el$35, "flexShrink", 0);
+							insert(_el$32, createComponent(Show, {
 								get when() {
 									return memo(() => row.value !== "")() && row.value !== void 0;
 								},
 								get children() {
 									return [(() => {
-										var _el$35 = createElement("box"), _el$36 = createElement("text");
-										insertNode(_el$35, _el$36);
-										setProp(_el$35, "width", 32);
-										setProp(_el$35, "flexShrink", 0);
-										setProp(_el$35, "onMouseDown", () => {
+										var _el$36 = createElement("box"), _el$37 = createElement("text");
+										insertNode(_el$36, _el$37);
+										setProp(_el$36, "width", 32);
+										setProp(_el$36, "flexShrink", 0);
+										setProp(_el$36, "onMouseDown", () => {
 											props.onSelectRow?.(row.id);
 											props.onCycleValue?.(row.id, 1);
 										});
-										setProp(_el$36, "wrapMode", "none");
-										spread(_el$36, mergeProps({ get fg() {
-											return memo(() => !!isSelected())() ? "#ffffff" : memo(() => !!staged())() ? props.warn ?? props.fg : props.muted;
+										setProp(_el$37, "wrapMode", "none");
+										spread(_el$37, mergeProps({ get fg() {
+											return memo(() => !!isSelected())() ? selectedFg() : memo(() => !!staged())() ? accent() : props.muted;
 										} }, () => isSelected() || staged() ? { attributes: 1 } : {}), true);
-										insert(_el$36, () => `${valueCell()}${staged() ? " ●" : ""}`.padEnd(VALUE_WIDTH));
-										return _el$35;
+										insert(_el$37, () => `${valueCell()}${staged() ? " ●" : ""}`.padEnd(VALUE_WIDTH));
+										return _el$36;
 									})(), (() => {
-										var _el$37 = createElement("box");
-										setProp(_el$37, "width", 2);
-										setProp(_el$37, "flexShrink", 0);
-										return _el$37;
+										var _el$38 = createElement("box");
+										setProp(_el$38, "width", 2);
+										setProp(_el$38, "flexShrink", 0);
+										return _el$38;
 									})()];
 								}
 							}), null);
-							insert(_el$31, createComponent(Show, {
+							insert(_el$32, createComponent(Show, {
 								get when() {
 									return row.note !== void 0;
 								},
 								get children() {
-									var _el$38 = createElement("box"), _el$39 = createElement("text");
-									insertNode(_el$38, _el$39);
-									setProp(_el$38, "flexGrow", 1);
-									setProp(_el$38, "flexShrink", 1);
-									insert(_el$39, () => row.note);
-									effect((_$p) => setProp(_el$39, "fg", isSelected() ? "#e5e7eb" : props.muted, _$p));
-									return _el$38;
+									var _el$39 = createElement("box"), _el$40 = createElement("text");
+									insertNode(_el$39, _el$40);
+									setProp(_el$39, "flexGrow", 1);
+									setProp(_el$39, "flexShrink", 1);
+									insert(_el$40, () => row.note);
+									effect((_$p) => setProp(_el$40, "fg", isSelected() ? selectedNoteFg() : props.muted, _$p));
+									return _el$39;
 								}
 							}), null);
-							return _el$31;
+							return _el$32;
 						})();
 					}
 				}), null);
-				return _el$29;
+				return _el$30;
 			})()
-		}));
+		}), null);
 		insert(_el$, createComponent(Show, {
 			get when() {
 				return props.notice() !== void 0;
@@ -7053,132 +8591,143 @@ function SettingsWindow(props) {
 			},
 			get fallback() {
 				return (() => {
-					var _el$40 = createElement("box"), _el$54 = createElement("text");
-					insertNode(_el$40, _el$54);
-					setProp(_el$40, "flexDirection", "column");
-					insert(_el$40, createComponent(Show, {
+					var _el$41 = createElement("box"), _el$55 = createElement("text");
+					insertNode(_el$41, _el$55);
+					setProp(_el$41, "flexDirection", "column");
+					insert(_el$41, createComponent(Show, {
 						get when() {
 							return draftDirty(props.draft());
 						},
 						get fallback() {
 							return (() => {
-								var _el$55 = createElement("box"), _el$56 = createElement("box"), _el$57 = createElement("text"), _el$59 = createElement("text"), _el$61 = createElement("box"), _el$62 = createElement("text"), _el$64 = createElement("text"), _el$66 = createElement("box"), _el$67 = createElement("text"), _el$69 = createElement("box"), _el$70 = createElement("text");
-								insertNode(_el$55, _el$56);
-								insertNode(_el$55, _el$59);
-								insertNode(_el$55, _el$61);
-								insertNode(_el$55, _el$64);
-								insertNode(_el$55, _el$66);
-								insertNode(_el$55, _el$69);
-								insertNode(_el$55, _el$70);
-								setProp(_el$55, "flexDirection", "row");
-								setProp(_el$55, "flexWrap", "wrap");
-								setProp(_el$55, "alignItems", "center");
-								setProp(_el$55, "flexShrink", 0);
-								setProp(_el$55, "rowGap", 1);
+								var _el$56 = createElement("box"), _el$57 = createElement("box"), _el$58 = createElement("text"), _el$59 = createElement("text"), _el$61 = createElement("box"), _el$62 = createElement("text"), _el$63 = createElement("text"), _el$65 = createElement("box"), _el$66 = createElement("text"), _el$67 = createElement("box"), _el$68 = createElement("text");
 								insertNode(_el$56, _el$57);
-								setProp(_el$56, "backgroundColor", "#262626");
+								insertNode(_el$56, _el$59);
+								insertNode(_el$56, _el$61);
+								insertNode(_el$56, _el$63);
+								insertNode(_el$56, _el$65);
+								insertNode(_el$56, _el$67);
+								insertNode(_el$56, _el$68);
+								setProp(_el$56, "flexDirection", "row");
+								setProp(_el$56, "flexWrap", "wrap");
+								setProp(_el$56, "alignItems", "center");
 								setProp(_el$56, "flexShrink", 0);
-								setProp(_el$56, "onMouseDown", stopMouseEvent);
-								setProp(_el$56, "onMouseUp", (event) => handleMouseClick(event, props.onClose));
-								insertNode(_el$57, createTextNode(` Close `));
-								setProp(_el$57, "fg", "#ffffff");
+								setProp(_el$56, "rowGap", 1);
+								insertNode(_el$57, _el$58);
+								setProp(_el$57, "flexShrink", 0);
+								setProp(_el$57, "onMouseDown", stopMouseEvent);
+								setProp(_el$57, "onMouseUp", (event) => handleMouseClick(event, props.onClose));
+								insert(_el$58, () => isPt() ? " Fechar " : " Close ");
 								insertNode(_el$59, createTextNode(`  `));
 								setProp(_el$59, "flexShrink", 0);
 								insertNode(_el$61, _el$62);
-								setProp(_el$61, "backgroundColor", "#262626");
 								setProp(_el$61, "flexShrink", 0);
 								setProp(_el$61, "onMouseDown", () => props.onResetPage?.());
-								insertNode(_el$62, createTextNode(` Reset page `));
-								setProp(_el$62, "fg", "#ffffff");
-								insertNode(_el$64, createTextNode(`  `));
-								setProp(_el$64, "flexShrink", 0);
-								insertNode(_el$66, _el$67);
-								setProp(_el$66, "backgroundColor", "#262626");
-								setProp(_el$66, "flexShrink", 0);
-								setProp(_el$66, "onMouseDown", () => props.onStageDefaults?.());
-								insertNode(_el$67, createTextNode(` Defaults `));
-								setProp(_el$67, "fg", "#ffffff");
-								setProp(_el$69, "flexGrow", 1);
-								setProp(_el$69, "minWidth", 1);
-								setProp(_el$70, "flexShrink", 0);
-								insert(_el$70, () => isPt() ? "sem alterações pendentes" : "no staged changes");
+								insert(_el$62, () => isPt() ? " Resetar aba " : " Reset page ");
+								insertNode(_el$63, createTextNode(`  `));
+								setProp(_el$63, "flexShrink", 0);
+								insertNode(_el$65, _el$66);
+								setProp(_el$65, "flexShrink", 0);
+								setProp(_el$65, "onMouseDown", () => props.onStageDefaults?.());
+								insert(_el$66, () => isPt() ? " Padrões " : " Defaults ");
+								setProp(_el$67, "flexGrow", 1);
+								setProp(_el$67, "minWidth", 1);
+								setProp(_el$68, "flexShrink", 0);
+								insert(_el$68, () => isPt() ? "sem alterações pendentes" : "no staged changes");
 								effect((_p$) => {
-									var _v$11 = props.muted, _v$12 = props.muted, _v$13 = props.muted;
-									_v$11 !== _p$.e && (_p$.e = setProp(_el$59, "fg", _v$11, _p$.e));
-									_v$12 !== _p$.t && (_p$.t = setProp(_el$64, "fg", _v$12, _p$.t));
-									_v$13 !== _p$.a && (_p$.a = setProp(_el$70, "fg", _v$13, _p$.a));
+									var _v$21 = selectedBg(), _v$22 = buttonFg(), _v$23 = props.muted, _v$24 = selectedBg(), _v$25 = buttonFg(), _v$26 = props.muted, _v$27 = selectedBg(), _v$28 = buttonFg(), _v$29 = props.muted;
+									_v$21 !== _p$.e && (_p$.e = setProp(_el$57, "backgroundColor", _v$21, _p$.e));
+									_v$22 !== _p$.t && (_p$.t = setProp(_el$58, "fg", _v$22, _p$.t));
+									_v$23 !== _p$.a && (_p$.a = setProp(_el$59, "fg", _v$23, _p$.a));
+									_v$24 !== _p$.o && (_p$.o = setProp(_el$61, "backgroundColor", _v$24, _p$.o));
+									_v$25 !== _p$.i && (_p$.i = setProp(_el$62, "fg", _v$25, _p$.i));
+									_v$26 !== _p$.n && (_p$.n = setProp(_el$63, "fg", _v$26, _p$.n));
+									_v$27 !== _p$.s && (_p$.s = setProp(_el$65, "backgroundColor", _v$27, _p$.s));
+									_v$28 !== _p$.h && (_p$.h = setProp(_el$66, "fg", _v$28, _p$.h));
+									_v$29 !== _p$.r && (_p$.r = setProp(_el$68, "fg", _v$29, _p$.r));
 									return _p$;
 								}, {
 									e: void 0,
 									t: void 0,
-									a: void 0
+									a: void 0,
+									o: void 0,
+									i: void 0,
+									n: void 0,
+									s: void 0,
+									h: void 0,
+									r: void 0
 								});
-								return _el$55;
+								return _el$56;
 							})();
 						},
 						get children() {
-							var _el$41 = createElement("box"), _el$42 = createElement("box"), _el$43 = createElement("text"), _el$44 = createElement("text"), _el$46 = createElement("box"), _el$47 = createElement("text"), _el$48 = createElement("text"), _el$50 = createElement("box"), _el$51 = createElement("text"), _el$52 = createElement("box"), _el$53 = createElement("text");
-							insertNode(_el$41, _el$42);
-							insertNode(_el$41, _el$44);
-							insertNode(_el$41, _el$46);
-							insertNode(_el$41, _el$48);
-							insertNode(_el$41, _el$50);
-							insertNode(_el$41, _el$52);
-							insertNode(_el$41, _el$53);
-							setProp(_el$41, "flexDirection", "row");
-							setProp(_el$41, "flexWrap", "wrap");
-							setProp(_el$41, "alignItems", "center");
-							setProp(_el$41, "flexShrink", 0);
-							setProp(_el$41, "rowGap", 1);
+							var _el$42 = createElement("box"), _el$43 = createElement("box"), _el$44 = createElement("text"), _el$45 = createElement("text"), _el$47 = createElement("box"), _el$48 = createElement("text"), _el$49 = createElement("text"), _el$51 = createElement("box"), _el$52 = createElement("text"), _el$53 = createElement("box"), _el$54 = createElement("text");
 							insertNode(_el$42, _el$43);
+							insertNode(_el$42, _el$45);
+							insertNode(_el$42, _el$47);
+							insertNode(_el$42, _el$49);
+							insertNode(_el$42, _el$51);
+							insertNode(_el$42, _el$53);
+							insertNode(_el$42, _el$54);
+							setProp(_el$42, "flexDirection", "row");
+							setProp(_el$42, "flexWrap", "wrap");
+							setProp(_el$42, "alignItems", "center");
 							setProp(_el$42, "flexShrink", 0);
-							setProp(_el$42, "onMouseDown", () => props.onSave?.());
-							setProp(_el$43, "fg", "#000000");
-							insert(_el$43, () => isPt() ? " Salvar " : " Save ");
-							insertNode(_el$44, createTextNode(`  `));
-							setProp(_el$44, "flexShrink", 0);
-							insertNode(_el$46, _el$47);
-							setProp(_el$46, "backgroundColor", "#262626");
-							setProp(_el$46, "flexShrink", 0);
-							setProp(_el$46, "onMouseDown", () => props.onDiscard?.());
-							setProp(_el$47, "fg", "#ffffff");
-							insert(_el$47, () => isPt() ? " Descartar " : " Discard ");
-							insertNode(_el$48, createTextNode(`  `));
-							setProp(_el$48, "flexShrink", 0);
-							insertNode(_el$50, _el$51);
-							setProp(_el$50, "backgroundColor", "#262626");
-							setProp(_el$50, "flexShrink", 0);
-							setProp(_el$50, "onMouseDown", () => props.onResetPage?.());
-							setProp(_el$51, "fg", "#ffffff");
-							insert(_el$51, () => isPt() ? " Redefinir página " : " Reset page ");
-							setProp(_el$52, "flexGrow", 1);
-							setProp(_el$52, "minWidth", 1);
-							setProp(_el$53, "flexShrink", 0);
-							insert(_el$53, () => isPt() ? "alterações não salvas" : "unsaved changes");
+							setProp(_el$42, "rowGap", 1);
+							insertNode(_el$43, _el$44);
+							setProp(_el$43, "flexShrink", 0);
+							setProp(_el$43, "onMouseDown", () => props.onSave?.());
+							insert(_el$44, () => isPt() ? " Salvar " : " Save ");
+							insertNode(_el$45, createTextNode(`  `));
+							setProp(_el$45, "flexShrink", 0);
+							insertNode(_el$47, _el$48);
+							setProp(_el$47, "flexShrink", 0);
+							setProp(_el$47, "onMouseDown", () => props.onDiscard?.());
+							insert(_el$48, () => isPt() ? " Descartar " : " Discard ");
+							insertNode(_el$49, createTextNode(`  `));
+							setProp(_el$49, "flexShrink", 0);
+							insertNode(_el$51, _el$52);
+							setProp(_el$51, "flexShrink", 0);
+							setProp(_el$51, "onMouseDown", () => props.onResetPage?.());
+							insert(_el$52, () => isPt() ? " Redefinir página " : " Reset page ");
+							setProp(_el$53, "flexGrow", 1);
+							setProp(_el$53, "minWidth", 1);
+							setProp(_el$54, "flexShrink", 0);
+							insert(_el$54, () => isPt() ? "alterações não salvas" : "unsaved changes");
 							effect((_p$) => {
-								var _v$9 = props.warn ?? "#fba970", _v$0 = props.muted, _v$1 = props.muted, _v$10 = props.warn ?? "#f59e0b";
-								_v$9 !== _p$.e && (_p$.e = setProp(_el$42, "backgroundColor", _v$9, _p$.e));
-								_v$0 !== _p$.t && (_p$.t = setProp(_el$44, "fg", _v$0, _p$.t));
-								_v$1 !== _p$.a && (_p$.a = setProp(_el$48, "fg", _v$1, _p$.a));
-								_v$10 !== _p$.o && (_p$.o = setProp(_el$53, "fg", _v$10, _p$.o));
+								var _v$12 = accent(), _v$13 = accentFg(), _v$14 = props.muted, _v$15 = selectedBg(), _v$16 = buttonFg(), _v$17 = props.muted, _v$18 = selectedBg(), _v$19 = buttonFg(), _v$20 = accent();
+								_v$12 !== _p$.e && (_p$.e = setProp(_el$43, "backgroundColor", _v$12, _p$.e));
+								_v$13 !== _p$.t && (_p$.t = setProp(_el$44, "fg", _v$13, _p$.t));
+								_v$14 !== _p$.a && (_p$.a = setProp(_el$45, "fg", _v$14, _p$.a));
+								_v$15 !== _p$.o && (_p$.o = setProp(_el$47, "backgroundColor", _v$15, _p$.o));
+								_v$16 !== _p$.i && (_p$.i = setProp(_el$48, "fg", _v$16, _p$.i));
+								_v$17 !== _p$.n && (_p$.n = setProp(_el$49, "fg", _v$17, _p$.n));
+								_v$18 !== _p$.s && (_p$.s = setProp(_el$51, "backgroundColor", _v$18, _p$.s));
+								_v$19 !== _p$.h && (_p$.h = setProp(_el$52, "fg", _v$19, _p$.h));
+								_v$20 !== _p$.r && (_p$.r = setProp(_el$54, "fg", _v$20, _p$.r));
 								return _p$;
 							}, {
 								e: void 0,
 								t: void 0,
 								a: void 0,
-								o: void 0
+								o: void 0,
+								i: void 0,
+								n: void 0,
+								s: void 0,
+								h: void 0,
+								r: void 0
 							});
-							return _el$41;
+							return _el$42;
 						}
-					}), _el$54);
-					insert(_el$54, () => {
+					}), _el$55);
+					insert(_el$55, () => {
 						const currentRow = findRow(tab(), props.selectedId() ?? "");
 						if (currentRow?.cycle !== void 0) return isPt() ? "clique ou ›/←/→ alterar · ↑↓ selecionar · tab próxima aba · ctrl+s salvar · ctrl+r redefinir · esc fechar" : "click or ›/←/→ change · ↑↓ select · tab next tab · ctrl+s save · ctrl+r reset page · esc close";
 						if (currentRow?.action !== void 0) return isPt() ? "enter ou espaço executar · ↑↓ selecionar · tab próxima aba · ctrl+s salvar · ctrl+r redefinir · esc fechar" : "enter or space run action · ↑↓ select · tab next tab · ctrl+s save · ctrl+r reset page · esc close";
 						return isPt() ? "[ref] política de referência (somente leitura) · ↑↓ selecionar · tab próxima aba · esc fechar" : "[ref] documented reference (read-only) · ↑↓ select · tab next tab · esc close";
 					});
-					effect((_$p) => setProp(_el$54, "fg", props.muted, _$p));
-					return _el$40;
+					effect((_$p) => setProp(_el$55, "fg", props.muted, _$p));
+					return _el$41;
 				})();
 			},
 			get children() {
@@ -7198,46 +8747,51 @@ function SettingsWindow(props) {
 				insertNode(_el$16, _el$17);
 				setProp(_el$16, "onMouseDown", stopMouseEvent);
 				setProp(_el$16, "onMouseUp", (event) => handleMouseClick(event, props.onSave));
-				setProp(_el$17, "fg", "#000000");
 				insert(_el$17, () => isPt() ? " Salvar " : " Save ");
 				insertNode(_el$18, createTextNode(`  `));
 				insertNode(_el$20, _el$21);
-				setProp(_el$20, "backgroundColor", "#262626");
 				setProp(_el$20, "onMouseDown", stopMouseEvent);
 				setProp(_el$20, "onMouseUp", (event) => handleMouseClick(event, props.onDiscard));
-				setProp(_el$21, "fg", "#ffffff");
 				insert(_el$21, () => isPt() ? " Descartar " : " Discard ");
 				insertNode(_el$22, createTextNode(`  `));
 				insertNode(_el$24, _el$25);
-				setProp(_el$24, "backgroundColor", "#262626");
 				setProp(_el$24, "onMouseDown", stopMouseEvent);
 				setProp(_el$24, "onMouseUp", (event) => handleMouseClick(event, props.onCancelExit));
-				setProp(_el$25, "fg", "#ffffff");
 				insert(_el$25, () => isPt() ? " Continuar editando " : " Keep editing ");
 				insert(_el$26, () => isPt() ? "ctrl+s salvar · d descartar alterações · esc continuar editando" : "ctrl+s save · d discard the changes · esc keep editing");
 				effect((_p$) => {
-					var _v$ = props.warn ?? "#f59e0b", _v$2 = props.warn ?? "#fba970", _v$3 = props.muted, _v$4 = props.muted, _v$5 = props.muted;
+					var _v$ = accent(), _v$2 = accent(), _v$3 = accentFg(), _v$4 = props.muted, _v$5 = selectedBg(), _v$6 = buttonFg(), _v$7 = props.muted, _v$8 = selectedBg(), _v$9 = buttonFg(), _v$0 = props.muted;
 					_v$ !== _p$.e && (_p$.e = setProp(_el$15, "fg", _v$, _p$.e));
 					_v$2 !== _p$.t && (_p$.t = setProp(_el$16, "backgroundColor", _v$2, _p$.t));
-					_v$3 !== _p$.a && (_p$.a = setProp(_el$18, "fg", _v$3, _p$.a));
-					_v$4 !== _p$.o && (_p$.o = setProp(_el$22, "fg", _v$4, _p$.o));
-					_v$5 !== _p$.i && (_p$.i = setProp(_el$26, "fg", _v$5, _p$.i));
+					_v$3 !== _p$.a && (_p$.a = setProp(_el$17, "fg", _v$3, _p$.a));
+					_v$4 !== _p$.o && (_p$.o = setProp(_el$18, "fg", _v$4, _p$.o));
+					_v$5 !== _p$.i && (_p$.i = setProp(_el$20, "backgroundColor", _v$5, _p$.i));
+					_v$6 !== _p$.n && (_p$.n = setProp(_el$21, "fg", _v$6, _p$.n));
+					_v$7 !== _p$.s && (_p$.s = setProp(_el$22, "fg", _v$7, _p$.s));
+					_v$8 !== _p$.h && (_p$.h = setProp(_el$24, "backgroundColor", _v$8, _p$.h));
+					_v$9 !== _p$.r && (_p$.r = setProp(_el$25, "fg", _v$9, _p$.r));
+					_v$0 !== _p$.d && (_p$.d = setProp(_el$26, "fg", _v$0, _p$.d));
 					return _p$;
 				}, {
 					e: void 0,
 					t: void 0,
 					a: void 0,
 					o: void 0,
-					i: void 0
+					i: void 0,
+					n: void 0,
+					s: void 0,
+					h: void 0,
+					r: void 0,
+					d: void 0
 				});
 				return _el$13;
 			}
 		}), null);
 		effect((_p$) => {
-			var _v$6 = props.fg, _v$7 = { fg: props.muted }, _v$8 = props.muted;
-			_v$6 !== _p$.e && (_p$.e = setProp(_el$3, "fg", _v$6, _p$.e));
-			_v$7 !== _p$.t && (_p$.t = setProp(_el$6, "style", _v$7, _p$.t));
-			_v$8 !== _p$.a && (_p$.a = setProp(_el$0, "fg", _v$8, _p$.a));
+			var _v$1 = props.fg, _v$10 = { fg: props.muted }, _v$11 = props.muted;
+			_v$1 !== _p$.e && (_p$.e = setProp(_el$3, "fg", _v$1, _p$.e));
+			_v$10 !== _p$.t && (_p$.t = setProp(_el$6, "style", _v$10, _p$.t));
+			_v$11 !== _p$.a && (_p$.a = setProp(_el$0, "fg", _v$11, _p$.a));
 			return _p$;
 		}, {
 			e: void 0,
@@ -7420,7 +8974,8 @@ function createWindowController(context, exit) {
 			setNotice("[OK] plugin updated — restart OpenCode to reload");
 			execFile("opencode", ["reload"], {
 				cwd: workspaceDir,
-				timeout: 15e3
+				timeout: 15e3,
+				windowsHide: true
 			}, () => {});
 			try {
 				context.ui.toast?.show?.({
@@ -7437,7 +8992,8 @@ function createWindowController(context, exit) {
 			pkgSpec
 		], {
 			cwd: workspaceDir,
-			timeout: 6e4
+			timeout: 6e4,
+			windowsHide: true
 		}, (err) => {
 			if (!err) {
 				finishSuccess();
@@ -7449,7 +9005,8 @@ function createWindowController(context, exit) {
 				pkgSpec
 			], {
 				cwd: workspaceDir,
-				timeout: 6e4
+				timeout: 6e4,
+				windowsHide: true
 			}, (addErr) => {
 				if (!addErr) {
 					finishSuccess();
@@ -7459,7 +9016,10 @@ function createWindowController(context, exit) {
 					"install",
 					"-g",
 					pkgSpec
-				], { timeout: 6e4 }, (npmErr) => {
+				], {
+					timeout: 6e4,
+					windowsHide: true
+				}, (npmErr) => {
 					setUpdating(false);
 					if (npmErr) {
 						setNotice(`run in terminal: opencode plugin update ${pkgSpec}`);
@@ -7928,8 +9488,14 @@ function SettingsPage(props) {
 	const context = props.context;
 	const controller = createWindowController(context, () => navigateBack(context, returnRoute !== void 0 ? { returnRoute } : {}));
 	const theme = context.theme?.text ?? {};
-	const accent = () => resolveAccentColor(tuiPrefs().theme?.accent, context.theme);
-	const warn = () => accent();
+	const light = () => context.themeMode === "light";
+	const warn = () => {
+		const pref = tuiPrefs().theme?.accent;
+		if (pref && pref !== "host" && pref !== "pantheon") return resolveAccentColor(pref, context.theme);
+		const hostWarn = context.theme?.text?.feedback?.warning?.base;
+		if (pref === "host" && hostWarn) return hostWarn;
+		return light() ? "#5b46e5" : "#a896ff";
+	};
 	try {
 		const popMode = context.keymap?.mode?.push?.(ROUTE_MODE);
 		if (popMode !== void 0) onCleanup(() => popMode());
@@ -7968,6 +9534,9 @@ function SettingsPage(props) {
 		get warn() {
 			return warn();
 		},
+		get light() {
+			return light();
+		},
 		onJumpTab: (idx) => controller.api.jumpTab(idx),
 		onSelectRow: (id) => controller.api.selectById?.(id),
 		onCycleValue: (id, dir) => controller.api.cycleRowById?.(id, dir),
@@ -7987,27 +9556,27 @@ function SettingsPage(props) {
 			return window();
 		},
 		get children() {
-			var _el$71 = createElement("box"), _el$72 = createElement("box"), _el$73 = createElement("box");
-			insertNode(_el$71, _el$72);
-			insertNode(_el$71, _el$73);
-			setProp(_el$71, "flexDirection", "row");
-			setProp(_el$71, "flexGrow", 1);
-			setProp(_el$71, "flexBasis", 0);
-			setProp(_el$71, "minHeight", 0);
-			setProp(_el$71, "width", "100%");
-			setProp(_el$72, "flexDirection", "column");
-			setProp(_el$72, "flexGrow", 1);
-			setProp(_el$72, "flexBasis", 0);
-			setProp(_el$72, "minHeight", 0);
-			setProp(_el$72, "minWidth", 0);
-			insert(_el$72, window);
-			setProp(_el$73, "width", 32);
-			setProp(_el$73, "flexShrink", 0);
-			setProp(_el$73, "border", true);
-			setProp(_el$73, "borderStyle", "single");
-			insert(_el$73, sidebar);
-			effect((_$p) => setProp(_el$73, "borderColor", theme.muted ?? "#333333", _$p));
-			return _el$71;
+			var _el$69 = createElement("box"), _el$70 = createElement("box"), _el$71 = createElement("box");
+			insertNode(_el$69, _el$70);
+			insertNode(_el$69, _el$71);
+			setProp(_el$69, "flexDirection", "row");
+			setProp(_el$69, "flexGrow", 1);
+			setProp(_el$69, "flexBasis", 0);
+			setProp(_el$69, "minHeight", 0);
+			setProp(_el$69, "width", "100%");
+			setProp(_el$70, "flexDirection", "column");
+			setProp(_el$70, "flexGrow", 1);
+			setProp(_el$70, "flexBasis", 0);
+			setProp(_el$70, "minHeight", 0);
+			setProp(_el$70, "minWidth", 0);
+			insert(_el$70, window);
+			setProp(_el$71, "width", 32);
+			setProp(_el$71, "flexShrink", 0);
+			setProp(_el$71, "border", true);
+			setProp(_el$71, "borderStyle", "single");
+			insert(_el$71, sidebar);
+			effect((_$p) => setProp(_el$71, "borderColor", theme.muted ?? "#333333", _$p));
+			return _el$69;
 		}
 	});
 }
@@ -8021,8 +9590,14 @@ let dialogDismiss = () => {};
 function openSettingsDialog(context) {
 	const controller = createWindowController(context, () => dialogDismiss());
 	const theme = context.theme?.text ?? {};
-	const accent = () => resolveAccentColor(tuiPrefs().theme?.accent, context.theme);
-	const warn = () => accent();
+	const light = () => context.themeMode === "light";
+	const warn = () => {
+		const pref = tuiPrefs().theme?.accent;
+		if (pref && pref !== "host" && pref !== "pantheon") return resolveAccentColor(pref, context.theme);
+		const hostWarn = context.theme?.text?.feedback?.warning?.base;
+		if (pref === "host" && hostWarn) return hostWarn;
+		return light() ? "#5b46e5" : "#a896ff";
+	};
 	controller.cleanup = () => {
 		pageApi = void 0;
 		setBlocking(false);
@@ -8073,6 +9648,9 @@ function openSettingsDialog(context) {
 			},
 			get warn() {
 				return warn();
+			},
+			get light() {
+				return light();
 			},
 			isDialog: true,
 			get maxHeight() {
@@ -8184,8 +9762,14 @@ function InSessionSettingsWindow(props) {
 	onCleanup(controller.cleanup);
 	pageApi = controller.api;
 	const theme = context.theme?.text ?? {};
-	const accent = () => resolveAccentColor(tuiPrefs().theme?.accent, context.theme);
-	const warn = () => accent();
+	const light = () => context.themeMode === "light";
+	const warn = () => {
+		const pref = tuiPrefs().theme?.accent;
+		if (pref && pref !== "host" && pref !== "pantheon") return resolveAccentColor(pref, context.theme);
+		const hostWarn = context.theme?.text?.feedback?.warning?.base;
+		if (pref === "host" && hostWarn) return hostWarn;
+		return light() ? "#5b46e5" : "#a896ff";
+	};
 	return createComponent(SettingsWindow, {
 		boxRef: (el) => {
 			windowBox = el;
@@ -8226,6 +9810,9 @@ function InSessionSettingsWindow(props) {
 		},
 		get warn() {
 			return warn();
+		},
+		get light() {
+			return light();
 		},
 		hasKeyboard,
 		onJumpTab: (idx) => controller.api.jumpTab(idx),
@@ -8577,6 +10164,453 @@ function cellWidth(value) {
 	let width = 0;
 	for (const { segment } of GRAPHEMES.segment(value)) width += graphemeWidth(segment);
 	return width;
+}
+//#endregion
+//#region src/todo-state.ts
+function summarizeTodos(items) {
+	let done = 0;
+	let inProgress = 0;
+	let pending = 0;
+	let cancelled = 0;
+	for (const item of items) if (item.status === "completed") done += 1;
+	else if (item.status === "in_progress") inProgress += 1;
+	else if (item.status === "pending") pending += 1;
+	else cancelled += 1;
+	const live = items.length - cancelled;
+	return {
+		total: items.length,
+		done,
+		inProgress,
+		pending,
+		cancelled,
+		percent: live > 0 ? Math.round(done / live * 100) : 0,
+		allDone: live > 0 && done === live
+	};
+}
+function formatTodoProgressBar(percent, width = 12) {
+	const cells = Math.max(1, Math.floor(width));
+	const filled = Math.round((Number.isFinite(percent) ? Math.min(100, Math.max(0, percent)) : 0) / 100 * cells);
+	return `${"▰".repeat(filled)}${"▱".repeat(cells - filled)}`;
+}
+function filterTodos(items, filter) {
+	if (filter === "open") return items.filter((i) => i.status === "in_progress" || i.status === "pending");
+	if (filter === "done") return items.filter((i) => i.status === "completed" || i.status === "cancelled");
+	return [...items];
+}
+function nextTodoFilter(filter) {
+	return filter === "all" ? "open" : filter === "open" ? "done" : "all";
+}
+const MARKERS = {
+	in_progress: "▸",
+	pending: "○",
+	completed: "✓",
+	cancelled: "✕"
+};
+const ORDER = [
+	"in_progress",
+	"pending",
+	"completed",
+	"cancelled"
+];
+function wrapWords(text, width) {
+	const words = text.trim().split(/\s+/).filter(Boolean);
+	const lines = [];
+	let current = "";
+	for (const raw of words) {
+		let word = raw;
+		while ([...word].length > width) {
+			if (current) {
+				lines.push(current);
+				current = "";
+			}
+			lines.push([...word].slice(0, width).join(""));
+			word = [...word].slice(width).join("");
+		}
+		if (!current) current = word;
+		else if ([...current].length + 1 + [...word].length <= width) current = `${current} ${word}`;
+		else {
+			lines.push(current);
+			current = word;
+		}
+	}
+	if (current) lines.push(current);
+	return lines.length > 0 ? lines : [""];
+}
+/** Rows grouped live → open → closed, each wrapped to `width` cells with a
+*  marker on the first line and a hanging indent below. Pure. */
+function formatTodoPanelRows(items, width = 60) {
+	const inner = Math.max(8, Math.floor(width) - 2);
+	return items.map((item, index) => ({
+		item,
+		index
+	})).sort((a, b) => ORDER.indexOf(a.item.status) - ORDER.indexOf(b.item.status) || a.index - b.index).map(({ item, index }) => ({
+		status: item.status,
+		index,
+		lines: wrapWords(item.content, inner).map((line, i) => `${i === 0 ? MARKERS[item.status] : " "} ${line}`)
+	}));
+}
+/** Window of `size` rows that always contains `selected`, scrolling smoothly. */
+function todoListWindow(selected, total, size) {
+	const span = Math.max(1, Math.floor(size));
+	const count = Math.max(0, Math.floor(total));
+	if (count <= span) return {
+		start: 0,
+		end: count
+	};
+	const clamped = Math.min(Math.max(0, Math.floor(selected)), count - 1);
+	const start = Math.min(Math.max(0, clamped - Math.floor(span / 2)), count - span);
+	return {
+		start,
+		end: start + span
+	};
+}
+//#endregion
+//#region src/todo.tsx
+/** @jsxImportSource @opentui/solid */
+/**
+* todo.tsx — Interactive `/pantheon-todo` dialog.
+*
+* The sidebar block only fits ~6 truncated rows. This dialog shows the whole
+* `todowrite` list with wrapped text, a progress bar, an all/open/done filter,
+* keyboard + mouse selection, and re-reads the transcript while open so it
+* follows the agent live.
+*/
+const PANEL_WIDTH = 72;
+const ROW_WINDOW = 9;
+const REFRESH_MS = 1e3;
+const FILTERS = [
+	"all",
+	"open",
+	"done"
+];
+function todoPanelWidthForColumns(columns) {
+	if (typeof columns !== "number" || !Number.isFinite(columns)) return PANEL_WIDTH;
+	return Math.max(44, Math.min(92, Math.floor(columns) - 24));
+}
+function todoRowWindowForRows(rows) {
+	if (typeof rows !== "number" || !Number.isFinite(rows)) return ROW_WINDOW;
+	return Math.max(6, Math.min(20, Math.floor(rows) - 16));
+}
+function TodoDialogHost(props) {
+	let dims;
+	try {
+		dims = useTerminalDimensions();
+	} catch {
+		dims = void 0;
+	}
+	createEffect(() => props.onWidth(todoPanelWidthForColumns(dims?.().width)));
+	createEffect(() => props.onRowWindow(todoRowWindowForRows(dims?.().height)));
+	return props.children;
+}
+function filterLabel(filter, isPt) {
+	if (filter === "all") return isPt ? "Todos" : "All";
+	if (filter === "open") return isPt ? "Abertos" : "Open";
+	return isPt ? "Feitos" : "Done";
+}
+function TodoDialogContent(props) {
+	const accent = props.accent ?? (props.light ? "#5b46e5" : "#a896ff");
+	const accentFg = props.accentFg ?? (props.light ? "#ffffff" : "#0b1020");
+	const selectedBg = props.selectedBg ?? (props.light ? "#e4e4e7" : "#262626");
+	const panelWidth = () => props.panelWidth ?? PANEL_WIDTH;
+	const rowWindow = () => props.rowWindow ?? ROW_WINDOW;
+	const summary = createMemo(() => summarizeTodos(props.items()));
+	const rows = createMemo(() => formatTodoPanelRows(filterTodos(props.items(), props.filter()), panelWidth()));
+	const win = createMemo(() => todoListWindow(props.selected(), rows().length, rowWindow()));
+	const toneFor = (status) => status === "in_progress" ? props.info ?? (props.light ? "#1d4ed8" : "#38bdf8") : status === "completed" ? props.success ?? (props.light ? "#047857" : "#49d9ab") : status === "pending" ? props.fg : props.muted;
+	const rule = () => "─".repeat(panelWidth());
+	return (() => {
+		var _el$ = createElement("box"), _el$2 = createElement("box"), _el$3 = createElement("box"), _el$4 = createElement("box"), _el$5 = createElement("text"), _el$6 = createElement("text"), _el$7 = createElement("text"), _el$8 = createElement("box"), _el$9 = createElement("text"), _el$1 = createElement("box"), _el$10 = createElement("text"), _el$11 = createElement("box"), _el$14 = createElement("text"), _el$15 = createElement("text");
+		insertNode(_el$, _el$2);
+		insertNode(_el$, _el$1);
+		insertNode(_el$, _el$10);
+		insertNode(_el$, _el$11);
+		insertNode(_el$, _el$14);
+		insertNode(_el$, _el$15);
+		setProp(_el$, "flexDirection", "column");
+		setProp(_el$, "borderStyle", "rounded");
+		setProp(_el$, "borderColor", accent);
+		setProp(_el$, "paddingLeft", 2);
+		setProp(_el$, "paddingRight", 2);
+		setProp(_el$, "paddingTop", 1);
+		setProp(_el$, "paddingBottom", 1);
+		insertNode(_el$2, _el$3);
+		insertNode(_el$2, _el$8);
+		setProp(_el$2, "flexDirection", "row");
+		setProp(_el$2, "justifyContent", "space-between");
+		insertNode(_el$3, _el$4);
+		insertNode(_el$3, _el$6);
+		insertNode(_el$3, _el$7);
+		setProp(_el$3, "flexDirection", "row");
+		insertNode(_el$4, _el$5);
+		setProp(_el$4, "backgroundColor", accent);
+		setProp(_el$4, "paddingLeft", 1);
+		setProp(_el$4, "paddingRight", 1);
+		setProp(_el$4, "marginRight", 1);
+		setProp(_el$5, "fg", accentFg);
+		setProp(_el$5, "attributes", 1);
+		insert(_el$5, () => props.isPt ? "TAREFAS" : "TASKS");
+		setProp(_el$6, "attributes", 1);
+		insert(_el$6, () => `${summary().done}/${summary().total}`);
+		insert(_el$7, () => `  ${formatTodoProgressBar(summary().percent, 16)} ${summary().percent}%`);
+		insertNode(_el$8, _el$9);
+		setProp(_el$8, "onMouseDown", stopMouseEvent);
+		setProp(_el$8, "onMouseUp", (event) => handleMouseClick(event, () => props.onClose()));
+		insertNode(_el$9, createTextNode(`[ Esc / Q ]`));
+		setProp(_el$1, "flexDirection", "row");
+		setProp(_el$1, "marginTop", 1);
+		setProp(_el$1, "gap", 1);
+		insert(_el$1, createComponent(For, {
+			each: FILTERS,
+			children: (filter) => {
+				const active = () => props.filter() === filter;
+				const count = () => filter === "all" ? summary().total : filter === "open" ? summary().inProgress + summary().pending : summary().done + summary().cancelled;
+				return (() => {
+					var _el$16 = createElement("box"), _el$17 = createElement("text");
+					insertNode(_el$16, _el$17);
+					setProp(_el$16, "paddingLeft", 1);
+					setProp(_el$16, "paddingRight", 1);
+					spread(_el$16, mergeProps(() => active() ? { backgroundColor: selectedBg } : {}, {
+						"onMouseDown": stopMouseEvent,
+						"onMouseUp": (event) => handleMouseClick(event, () => props.onFilter(filter))
+					}), true);
+					setProp(_el$17, "wrapMode", "none");
+					spread(_el$17, mergeProps({ get fg() {
+						return memo(() => !!active())() ? accent : props.muted;
+					} }, () => active() ? { attributes: 1 } : {}), true);
+					insert(_el$17, () => `${filterLabel(filter, props.isPt)} ${count()}`);
+					return _el$16;
+				})();
+			}
+		}));
+		setProp(_el$10, "marginTop", 1);
+		insert(_el$10, rule);
+		setProp(_el$11, "flexDirection", "column");
+		setProp(_el$11, "marginTop", 1);
+		insert(_el$11, createComponent(Show, {
+			get when() {
+				return rows().length > 0;
+			},
+			get fallback() {
+				return (() => {
+					var _el$18 = createElement("text");
+					insert(_el$18, (() => {
+						var _c$ = memo(() => props.items().length === 0);
+						return () => _c$() ? props.isPt ? "Nenhuma tarefa ainda — o agente cria a lista com todowrite." : "No tasks yet — the agent creates the list with todowrite." : props.isPt ? "Nenhuma tarefa neste filtro." : "No tasks in this filter.";
+					})());
+					effect((_$p) => setProp(_el$18, "fg", props.muted, _$p));
+					return _el$18;
+				})();
+			},
+			get children() {
+				return [
+					createComponent(Show, {
+						get when() {
+							return win().start > 0;
+						},
+						get children() {
+							var _el$12 = createElement("text");
+							insert(_el$12, () => `  ↑ ${win().start} ${props.isPt ? "acima" : "more"}`);
+							effect((_$p) => setProp(_el$12, "fg", props.muted, _$p));
+							return _el$12;
+						}
+					}),
+					createComponent(For, {
+						get each() {
+							return rows().slice(win().start, win().end);
+						},
+						children: (row, local) => {
+							const idx = () => win().start + local();
+							const sel = () => idx() === props.selected();
+							return (() => {
+								var _el$19 = createElement("box");
+								setProp(_el$19, "flexDirection", "column");
+								spread(_el$19, mergeProps(() => sel() ? { backgroundColor: selectedBg } : {}, {
+									"onMouseDown": stopMouseEvent,
+									"onMouseUp": (event) => handleMouseClick(event, () => props.onSelect(idx()))
+								}), true);
+								insert(_el$19, createComponent(For, {
+									get each() {
+										return row.lines;
+									},
+									children: (line) => (() => {
+										var _el$20 = createElement("text");
+										setProp(_el$20, "wrapMode", "none");
+										spread(_el$20, mergeProps({ get fg() {
+											return toneFor(row.status);
+										} }, () => row.status === "in_progress" || sel() ? { attributes: 1 } : {}), true);
+										insert(_el$20, () => `${sel() ? "▌" : " "}${line}`);
+										return _el$20;
+									})()
+								}));
+								return _el$19;
+							})();
+						}
+					}),
+					createComponent(Show, {
+						get when() {
+							return win().end < rows().length;
+						},
+						get children() {
+							var _el$13 = createElement("text");
+							insert(_el$13, () => `  ↓ ${rows().length - win().end} ${props.isPt ? "abaixo" : "more"}`);
+							effect((_$p) => setProp(_el$13, "fg", props.muted, _$p));
+							return _el$13;
+						}
+					})
+				];
+			}
+		}));
+		setProp(_el$14, "marginTop", 1);
+		insert(_el$14, rule);
+		setProp(_el$15, "wrapMode", "none");
+		insert(_el$15, () => props.isPt ? "↑/↓ mover · f/tab filtro · atualiza ao vivo · esc fechar" : "↑/↓ move · f/tab filter · live updates · esc close");
+		effect((_p$) => {
+			var _v$ = props.fg, _v$2 = summary().allDone ? props.success ?? (props.light ? "#047857" : "#49d9ab") : accent, _v$3 = props.muted, _v$4 = props.muted, _v$5 = rowWindow(), _v$6 = props.muted, _v$7 = props.muted;
+			_v$ !== _p$.e && (_p$.e = setProp(_el$6, "fg", _v$, _p$.e));
+			_v$2 !== _p$.t && (_p$.t = setProp(_el$7, "fg", _v$2, _p$.t));
+			_v$3 !== _p$.a && (_p$.a = setProp(_el$9, "fg", _v$3, _p$.a));
+			_v$4 !== _p$.o && (_p$.o = setProp(_el$10, "fg", _v$4, _p$.o));
+			_v$5 !== _p$.i && (_p$.i = setProp(_el$11, "minHeight", _v$5, _p$.i));
+			_v$6 !== _p$.n && (_p$.n = setProp(_el$14, "fg", _v$6, _p$.n));
+			_v$7 !== _p$.s && (_p$.s = setProp(_el$15, "fg", _v$7, _p$.s));
+			return _p$;
+		}, {
+			e: void 0,
+			t: void 0,
+			a: void 0,
+			o: void 0,
+			i: void 0,
+			n: void 0,
+			s: void 0
+		});
+		return _el$;
+	})();
+}
+function openTodoDialog(context, readItems) {
+	const isPt = resolveLanguage(tuiPrefs().layout?.language) === "pt-BR";
+	const [open, setOpen] = createSignal(false);
+	const [items, setItems] = createSignal(readItems());
+	const [filter, setFilter] = createSignal("all");
+	const [selected, setSelected] = createSignal(0);
+	const [panelWidth, setPanelWidth] = createSignal(PANEL_WIDTH);
+	const [rowWindow, setRowWindow] = createSignal(ROW_WINDOW);
+	let dismiss = () => {};
+	const visibleCount = () => filterTodos(items(), filter()).length;
+	const applyFilter = (next) => {
+		setFilter(next);
+		setSelected(0);
+	};
+	try {
+		context.keymap.layer(() => ({
+			mode: "global",
+			priority: 1,
+			enabled: () => open(),
+			commands: [
+				{
+					id: "pantheon.todo.close",
+					title: "Close todo panel",
+					bind: "escape,q",
+					run: () => {
+						if (!open()) return false;
+						dismiss();
+					}
+				},
+				{
+					id: "pantheon.todo.up",
+					title: "Previous todo",
+					bind: "up,k",
+					run: () => {
+						if (!open()) return false;
+						setSelected((cur) => Math.max(0, cur - 1));
+					}
+				},
+				{
+					id: "pantheon.todo.down",
+					title: "Next todo",
+					bind: "down,j",
+					run: () => {
+						if (!open()) return false;
+						setSelected((cur) => Math.min(Math.max(0, visibleCount() - 1), cur + 1));
+					}
+				},
+				{
+					id: "pantheon.todo.filter",
+					title: "Cycle todo filter",
+					bind: "f,tab",
+					run: () => {
+						if (!open()) return false;
+						applyFilter(nextTodoFilter(filter()));
+					}
+				}
+			]
+		}));
+	} catch {}
+	dismiss = () => {
+		try {
+			context.ui.dialog.clear();
+		} catch {}
+		setOpen(false);
+	};
+	setOpen(true);
+	try {
+		const theme = context.theme?.text ?? {};
+		const feedback = theme?.feedback ?? {};
+		const light = context.themeMode === "light";
+		context.ui.dialog.show(() => {
+			onMount(() => {
+				const timer = setInterval(() => {
+					try {
+						setItems(readItems());
+						setSelected((cur) => Math.min(cur, Math.max(0, visibleCount() - 1)));
+					} catch {}
+				}, REFRESH_MS);
+				onCleanup(() => clearInterval(timer));
+			});
+			return createComponent(TodoDialogHost, {
+				onWidth: setPanelWidth,
+				onRowWindow: setRowWindow,
+				get children() {
+					return createComponent(TodoDialogContent, {
+						items,
+						filter,
+						selected,
+						isPt,
+						light,
+						get panelWidth() {
+							return panelWidth();
+						},
+						get rowWindow() {
+							return rowWindow();
+						},
+						get fg() {
+							return theme.base;
+						},
+						get muted() {
+							return theme.muted;
+						},
+						accent: light ? "#5b46e5" : "#a896ff",
+						accentFg: light ? "#ffffff" : "#0b1020",
+						get success() {
+							return light ? "#047857" : feedback?.success?.base ?? "#49d9ab";
+						},
+						get info() {
+							return light ? "#1d4ed8" : feedback?.info?.base;
+						},
+						selectedBg: light ? "#e4e4e7" : "#262626",
+						onSelect: (idx) => setSelected(idx),
+						onFilter: applyFilter,
+						onClose: dismiss
+					});
+				}
+			});
+		}, () => setOpen(false));
+		context.ui.dialog.set({
+			size: "large",
+			centered: true
+		});
+	} catch {
+		setOpen(false);
+	}
 }
 //#endregion
 //#region src/whats-new-state.ts
@@ -9879,13 +11913,14 @@ function formatToolDomainLine(summary, max = 34) {
 }
 function formatToolCallLine(summary, locale = "en") {
 	if (!summary || summary.total === 0) return null;
-	const isPt = locale === "pt-BR" || locale === "pt";
+	const resolved = locale === "auto" ? resolveLanguage("auto") : locale;
+	const isPt = resolved === "pt-BR" || resolved === "pt";
 	if (summary.failures > 0) {
 		const errText = isPt ? summary.failures === 1 ? "1 falha" : `${summary.failures} falhas` : `${summary.failures} err`;
-		return `tools: ${summary.total} (${errText})`;
+		return `${isPt ? "ações" : "tools"}: ${summary.total} (${errText})`;
 	}
-	const zeroText = isPt ? "0 falhas" : "0 err";
-	return `tools: ${summary.total} (${zeroText})`;
+	if (isPt) return `ações: ${summary.total}`;
+	return `tools: ${summary.total} (0 err)`;
 }
 /** Extrai contagem de compactações e estimativa de tokens podados. Pure. */
 function extractCompactionInfo(messages) {
@@ -9941,15 +11976,16 @@ function countUserTurns(messages) {
 }
 function formatTurnsBadge(count, locale = "en") {
 	if (count <= 0) return null;
-	if (locale === "pt-BR" || locale === "pt") return count === 1 ? "↻ 1 turno" : `↻ ${count} turnos`;
+	const resolved = locale === "auto" ? resolveLanguage("auto") : locale;
+	if (resolved === "pt-BR" || resolved === "pt") return count === 1 ? "↻ 1 turno" : `↻ ${count} turnos`;
 	return `↻ ${count} turn${count === 1 ? "" : "s"}`;
 }
-function resolveGateStatus(env = process.env) {
+function resolveGateStatus(env = process.env, isPt = false) {
 	const mode = (env.PANTHEON_J1_RISK_SCORE ?? "").trim().toLowerCase();
-	if (mode === "enforce") return "✓ Gate: enforce";
-	if (mode === "warn") return "✓ Gate: warn";
-	if (mode === "shadow" || mode === "1" || mode === "true" || mode === "on") return "✓ Gate: active";
-	return "✓ Gate: shadow";
+	if (mode === "enforce") return isPt ? "✓ Segurança: bloquear" : "✓ Safety: block";
+	if (mode === "warn") return isPt ? "✓ Segurança: avisar" : "✓ Safety: warn";
+	if (mode === "shadow" || mode === "1" || mode === "true" || mode === "on") return isPt ? "✓ Segurança: ativa" : "✓ Safety: active";
+	return isPt ? "✓ Segurança: só registrar" : "✓ Safety: log only";
 }
 /** Column widths for one model row (labels are muted, numbers right-aligned). */
 const MODEL_USAGE_MODEL_WIDTH = 12;
@@ -10144,6 +12180,19 @@ function extractTodoArray(payload) {
 	}
 	return null;
 }
+/** The newest `todowrite` input the host recorded in a code-mode part's
+*  `metadata.toolCalls` (the V2 host lists each inner tool call there). */
+function extractTodoArrayFromToolCalls(metadata) {
+	const calls = metadata?.toolCalls;
+	if (!Array.isArray(calls)) return null;
+	for (let index = calls.length - 1; index >= 0; index--) {
+		const call = calls[index];
+		if (call?.tool !== "todowrite" || call.status === "error") continue;
+		const todos = call.input?.todos;
+		if (Array.isArray(todos)) return todos;
+	}
+	return null;
+}
 function extractTodoArrayFromCode(code) {
 	if (typeof code !== "string" || code === "") return null;
 	const callRe = /\btools\.todowrite\s*\(/g;
@@ -10187,7 +12236,7 @@ function extractTodoArrayFromCode(code) {
 			lastFound = direct.todos;
 			continue;
 		}
-		const normalized = parseJsonValue(snippet.replace(/([{,]\s*)([A-Za-z_][A-Za-z0-9_]*)\s*:/g, "$1\"$2\":"));
+		const normalized = parseJsonValue(snippet.replace(/([{,]\s*)([A-Za-z_][A-Za-z0-9_]*)\s*:/g, "$1\"$2\":").replace(/,(\s*[}\]])/g, "$1"));
 		if (normalized && typeof normalized === "object" && Array.isArray(normalized.todos)) lastFound = normalized.todos;
 	}
 	return lastFound;
@@ -10232,7 +12281,7 @@ function latestTodoItems(messages) {
 				return items.length === 0 ? null : items;
 			}
 			if (toolName === "execute" && resolveEffectiveToolNames(part).includes("todowrite")) {
-				const rawTodos = extractTodoArray(part.state.output) ?? extractTodoArrayFromCode(part.state.input?.code);
+				const rawTodos = extractTodoArray(part.state.output) ?? extractTodoArrayFromToolCalls(part.state.metadata) ?? extractTodoArray(toolContentText(part.state.content)) ?? extractTodoArrayFromCode(part.state.input?.code);
 				if (rawTodos !== null) {
 					const items = parseTodoItems({ todos: rawTodos });
 					return items.length === 0 ? null : items;
@@ -10969,6 +13018,77 @@ function collectDispatch(context, sessionID, options = {}) {
 		entries.push(toDispatchEntry(child, status, now, calls.get(childID) ?? null, activity));
 	}
 	return entries.sort((a, b) => compareDelegations(a.view, b.view));
+}
+/** Agent handle from a child title like `Fix login (@hermes subagent)`. */
+function agentFromChildTitle(title) {
+	if (!title) return null;
+	const mention = /@([a-zA-Z0-9_-]+)/.exec(title);
+	return mention?.[1] ? mention[1].toLowerCase() : null;
+}
+/** Cockpit Swarm rows from the same collector the sidebar and Dispatch panel
+*  use, including the task description, live activity and attention flags. */
+function collectCockpitChildren(context, sessionID) {
+	const now = Date.now();
+	return collectDispatch(context, sessionID, {
+		now,
+		includeChildActivity: true
+	}).map((entry) => {
+		const view = entry.view;
+		const t = entry.tokens;
+		const tokens = (t?.input ?? 0) + (t?.output ?? 0) + (t?.reasoning ?? 0) + (t?.cacheRead ?? 0);
+		const startedAt = view.startedAt ?? now;
+		const activity = view.activity ?? null;
+		return {
+			id: view.id,
+			agent: view.agent ?? agentFromChildTitle(entry.title) ?? "subagent",
+			kind: view.kind ?? (view.background ? "background" : "task"),
+			status: view.state,
+			cost: view.cost ?? 0,
+			startedAt,
+			updatedAt: view.updatedAt ?? startedAt,
+			tokens,
+			...view.model ? { model: view.model } : {},
+			...entry.description || entry.title ? { description: entry.description ?? entry.title ?? void 0 } : {},
+			...activity ? { activity: {
+				...activity.activeVerb ? { verb: activity.activeVerb } : {},
+				...activity.activeTool ? { tool: activity.activeTool } : {},
+				files: activity.filesTouched
+			} } : {},
+			...activity?.attention ? { attention: activity.attention } : {},
+			...view.background ? { background: true } : {}
+		};
+	});
+}
+/** Cockpit header/gauge telemetry via the V2 accessors the sidebar uses. */
+function collectCockpitTelemetry(context, sessionID) {
+	if (!isValidSessionID(sessionID)) return {
+		contextTokens: 0,
+		contextWindow: 0
+	};
+	let session;
+	try {
+		session = context?.data?.session?.get?.(sessionID);
+	} catch {
+		session = void 0;
+	}
+	const list = readSessionMessages(context, sessionID).slice(-400);
+	const ref = resolveActiveModelRef(session?.model, list, null);
+	let models = [];
+	try {
+		const result = context?.data?.location?.model?.list?.(resolveLocation(context));
+		if (Array.isArray(result)) models = result;
+	} catch {}
+	const usage = ref === null ? null : resolveModelContextSnapshot(list, ref, models, session?.revert?.messageID);
+	const title = typeof session?.title === "string" ? session.title : void 0;
+	const modelName = shortModelID(ref) ?? void 0;
+	const sessionCost = typeof session?.cost === "number" ? session.cost : void 0;
+	return {
+		...title ? { title } : {},
+		...modelName ? { modelName } : {},
+		contextTokens: usage?.tokens ?? 0,
+		contextWindow: usage?.limit ?? 0,
+		...sessionCost !== void 0 ? { sessionCost } : {}
+	};
 }
 /** Enrich pre-collected dispatch entries with live child activity from cached
 *  child transcripts (used by the full-width dispatch panel). */
@@ -11932,7 +14052,7 @@ function updateCheckStateFile() {
 *  version via toast, and keeps the persistent Home/Sidebar badge updated. */
 async function checkForPantheonUpdate(context) {
 	const { statePath, readState } = updateCheckStateFile();
-	const currentVersion = "2.4.0";
+	const currentVersion = "2.5.0";
 	const initialState = readState();
 	setAvailableUpdateVersion(resolveCachedAvailableUpdate(currentVersion, initialState));
 	const nowMs = Date.now();
@@ -12356,6 +14476,7 @@ function createSidebarModel(context, sessionID, gitExec = defaultGitExec) {
 	});
 	const usageMessages = createMemo(() => transcript().messages);
 	const todo = createMemo(() => ceilingTodoItems(transcript().todo, 6));
+	const todoAll = createMemo(() => transcript().todo);
 	const messageCostTotal = createMemo(() => {
 		let total = 0;
 		for (const message of usageMessages()) {
@@ -12506,7 +14627,7 @@ function createSidebarModel(context, sessionID, gitExec = defaultGitExec) {
 	const tokenAnatomyLine = createMemo(() => formatTokenAnatomyLine(tokenAnatomy()));
 	const tokenAnatomySplit = createMemo(() => formatTokenAnatomySplit(tokenAnatomy()));
 	const toolCalls = createMemo(() => summarizeToolDomains(messages()));
-	const toolCallsLine = createMemo(() => formatToolCallLine(toolCalls(), tuiPrefs().layout.language));
+	const toolCallsLine = createMemo(() => formatToolCallLine(toolCalls(), resolveLanguage(tuiPrefs().layout.language)));
 	const toolCallsDetailLine = createMemo(() => formatToolDomainLine(toolCalls(), 34));
 	const compactions = createMemo(() => extractCompactionInfo(messages()));
 	const compactionBadge = createMemo(() => {
@@ -12515,7 +14636,7 @@ function createSidebarModel(context, sessionID, gitExec = defaultGitExec) {
 		return "compact";
 	});
 	const userTurns = createMemo(() => countUserTurns(messages()));
-	const turnsBadge = createMemo(() => formatTurnsBadge(userTurns(), tuiPrefs().layout.language));
+	const turnsBadge = createMemo(() => formatTurnsBadge(userTurns(), resolveLanguage(tuiPrefs().layout.language)));
 	const performanceSplit = createMemo(() => {
 		const perf = performance();
 		if (!perf) return null;
@@ -12533,7 +14654,7 @@ function createSidebarModel(context, sessionID, gitExec = defaultGitExec) {
 		if (!usage) return null;
 		return `${formatTokenCount(usage.tokens)} / ${formatContextWindow(usage.limit)}`;
 	});
-	const gateStatus = createMemo(() => resolveGateStatus());
+	const gateStatus = createMemo(() => resolveGateStatus(process.env, resolveLanguage(tuiPrefs().layout?.language) === "pt-BR"));
 	const isPinned = createMemo(() => isSessionPinned(activeSessionID()));
 	const blocks = createMemo(() => {
 		const prefs = tuiPrefs();
@@ -12618,6 +14739,7 @@ function createSidebarModel(context, sessionID, gitExec = defaultGitExec) {
 		cost,
 		modelUsage,
 		todo,
+		todoAll,
 		spend,
 		contextUsage,
 		agentModel,
@@ -12639,7 +14761,14 @@ function createSidebarModel(context, sessionID, gitExec = defaultGitExec) {
 *  cells), the value, the muted gauge tail (empty cells) and the muted unit
 *  suffix (`tokens` / `of 200K` / `spent`). */
 function ContextRowView(props) {
-	const fullWidth = () => cellWidth(`${props.row.lead ?? ""}${props.row.tail ?? ""}${props.row.value}${props.row.suffix ?? ""}`);
+	const displaySuffix = () => {
+		const s = props.row.suffix;
+		if (!s) return s;
+		if (!props.isPt) return s;
+		if (s.startsWith(" of ")) return s.replace(/^ of /, " de ");
+		return s;
+	};
+	const fullWidth = () => cellWidth(`${props.row.lead ?? ""}${props.row.tail ?? ""}${props.row.value}${displaySuffix() ?? ""}`);
 	return createComponent(Show, {
 		get when() {
 			return props.row.suffix !== " spent in session";
@@ -12650,7 +14779,7 @@ function ContextRowView(props) {
 				setProp(_el$3, "flexDirection", "column");
 				insert(_el$3, createComponent(For, {
 					get each() {
-						return sidebarMoneyLines("spent in session", props.row.value);
+						return sidebarMoneyLines(props.isPt ? "gasto na sessão" : "spent in session", props.row.value);
 					},
 					children: (line) => (() => {
 						var _el$4 = createElement("text");
@@ -12673,7 +14802,7 @@ function ContextRowView(props) {
 						setProp(_el$5, "flexDirection", "column");
 						insert(_el$5, createComponent(For, {
 							get each() {
-								return sidebarTextLines(`${props.row.value.trim()}${props.row.suffix ?? ""}`);
+								return sidebarTextLines(`${props.row.value.trim()}${displaySuffix() ?? ""}`);
 							},
 							children: (line) => (() => {
 								var _el$6 = createElement("text");
@@ -12714,7 +14843,7 @@ function ContextRowView(props) {
 					insert(_el$2, () => props.row.value);
 					insert(_el$, createComponent(Show, {
 						get when() {
-							return props.row.suffix;
+							return displaySuffix();
 						},
 						children: (suffix) => (() => {
 							var _el$9 = createElement("text");
@@ -12734,31 +14863,44 @@ function ContextRowView(props) {
 *  header at the top of the sidebar deliberately renders no icon. `summary` is
 *  the muted tail some blocks carry (`· 2 rodando · $0.47`), so the header
 *  stays one line. */
+/** A sidebar row that does something when clicked. Every non-obvious sidebar
+*  element goes through this so nothing on screen is dead text. */
+function Clickable(props) {
+	return (() => {
+		var _el$0 = createElement("box");
+		setProp(_el$0, "flexDirection", "column");
+		setProp(_el$0, "flexShrink", 0);
+		setProp(_el$0, "onMouseDown", stopMouseEvent);
+		setProp(_el$0, "onMouseUp", (event) => handleMouseClick(event, props.onClick));
+		insert(_el$0, () => props.children);
+		return _el$0;
+	})();
+}
 function BlockHeader(props) {
 	return (() => {
-		var _el$0 = createElement("box"), _el$1 = createElement("box"), _el$10 = createElement("text"), _el$11 = createElement("text");
-		insertNode(_el$0, _el$1);
-		setProp(_el$0, "flexDirection", "row");
-		setProp(_el$0, "justifyContent", "space-between");
-		setProp(_el$0, "width", "100%");
+		var _el$1 = createElement("box"), _el$10 = createElement("box"), _el$11 = createElement("text"), _el$12 = createElement("text");
 		insertNode(_el$1, _el$10);
-		insertNode(_el$1, _el$11);
 		setProp(_el$1, "flexDirection", "row");
-		insert(_el$10, () => `${props.icon} `);
-		setProp(_el$11, "attributes", 1);
-		insert(_el$11, () => props.label);
-		insert(_el$1, createComponent(Show, {
+		setProp(_el$1, "justifyContent", "space-between");
+		setProp(_el$1, "width", "100%");
+		insertNode(_el$10, _el$11);
+		insertNode(_el$10, _el$12);
+		setProp(_el$10, "flexDirection", "row");
+		insert(_el$11, () => `${props.icon} `);
+		setProp(_el$12, "attributes", 1);
+		insert(_el$12, () => props.label);
+		insert(_el$10, createComponent(Show, {
 			get when() {
 				return props.summary;
 			},
 			children: (summary) => (() => {
-				var _el$12 = createElement("text");
-				insert(_el$12, () => `${SPEND_LINE_SEPARATOR}${summary()}`);
-				effect((_$p) => setProp(_el$12, "fg", props.muted, _$p));
-				return _el$12;
+				var _el$13 = createElement("text");
+				insert(_el$13, () => `${SPEND_LINE_SEPARATOR}${summary()}`);
+				effect((_$p) => setProp(_el$13, "fg", props.muted, _$p));
+				return _el$13;
 			})()
 		}), null);
-		insert(_el$0, createComponent(Show, {
+		insert(_el$1, createComponent(Show, {
 			get when() {
 				return props.right;
 			},
@@ -12768,14 +14910,14 @@ function BlockHeader(props) {
 		}), null);
 		effect((_p$) => {
 			var _v$ = props.iconFg ?? props.muted, _v$2 = props.fg;
-			_v$ !== _p$.e && (_p$.e = setProp(_el$10, "fg", _v$, _p$.e));
-			_v$2 !== _p$.t && (_p$.t = setProp(_el$11, "fg", _v$2, _p$.t));
+			_v$ !== _p$.e && (_p$.e = setProp(_el$11, "fg", _v$, _p$.e));
+			_v$2 !== _p$.t && (_p$.t = setProp(_el$12, "fg", _v$2, _p$.t));
 			return _p$;
 		}, {
 			e: void 0,
 			t: void 0
 		});
-		return _el$0;
+		return _el$1;
 	})();
 }
 function Sidebar(props) {
@@ -12783,25 +14925,25 @@ function Sidebar(props) {
 	const muted = () => props.context.theme?.text?.muted ?? "#888888";
 	return createComponent(ErrorBoundary, {
 		fallback: (err) => (() => {
-			var _el$13 = createElement("box"), _el$14 = createElement("text"), _el$15 = createElement("text");
-			insertNode(_el$13, _el$14);
-			insertNode(_el$13, _el$15);
-			setProp(_el$13, "flexDirection", "column");
-			setProp(_el$13, "paddingLeft", 1);
-			setProp(_el$13, "paddingRight", 1);
-			setProp(_el$14, "attributes", 1);
-			insert(_el$14, `Pantheon v2.4.0`);
-			insert(_el$15, () => `Erro no painel: ${err?.message ?? "desconhecido"}`);
+			var _el$14 = createElement("box"), _el$15 = createElement("text"), _el$16 = createElement("text");
+			insertNode(_el$14, _el$15);
+			insertNode(_el$14, _el$16);
+			setProp(_el$14, "flexDirection", "column");
+			setProp(_el$14, "paddingLeft", 1);
+			setProp(_el$14, "paddingRight", 1);
+			setProp(_el$15, "attributes", 1);
+			insert(_el$15, `Pantheon v2.5.0`);
+			insert(_el$16, () => `Erro no painel: ${err?.message ?? "desconhecido"}`);
 			effect((_p$) => {
 				var _v$3 = text(), _v$4 = muted();
-				_v$3 !== _p$.e && (_p$.e = setProp(_el$14, "fg", _v$3, _p$.e));
-				_v$4 !== _p$.t && (_p$.t = setProp(_el$15, "fg", _v$4, _p$.t));
+				_v$3 !== _p$.e && (_p$.e = setProp(_el$15, "fg", _v$3, _p$.e));
+				_v$4 !== _p$.t && (_p$.t = setProp(_el$16, "fg", _v$4, _p$.t));
 				return _p$;
 			}, {
 				e: void 0,
 				t: void 0
 			});
-			return _el$13;
+			return _el$14;
 		})(),
 		get children() {
 			return createComponent(SidebarInner, props);
@@ -12813,7 +14955,16 @@ function SidebarInner(props) {
 	const model = createSidebarModel(context, () => props.sessionID);
 	const text = () => context.theme.text?.base;
 	const muted = () => context.theme.text?.muted ?? text();
-	const accent = () => resolveAccentColor(tuiDraftPreview()?.theme?.accent ?? tuiPrefs().theme?.accent, context.theme);
+	const isLight = () => context.themeMode === "light";
+	const successHex = () => isLight() ? "#047857" : "#49d9ab";
+	const olympusHex = () => isLight() ? "#5b46e5" : "#a896ff";
+	const accent = () => {
+		const pref = tuiDraftPreview()?.theme?.accent ?? tuiPrefs().theme?.accent;
+		if (pref && pref !== "host" && pref !== "pantheon") return resolveAccentColor(pref, context.theme);
+		const hostWarn = context.theme?.text?.feedback?.warning?.base;
+		if (pref === "host" && hostWarn) return hostWarn;
+		return olympusHex();
+	};
 	const tone = (value) => context.theme?.text?.feedback?.[value]?.base ?? text();
 	const open = (sessionID) => () => navigateToSession(context.ui?.router, sessionID);
 	const block = (key) => model.blocks().find((entry) => entry.key === key);
@@ -12844,78 +14995,87 @@ function SidebarInner(props) {
 	};
 	const failedSuffix = () => failedSuffixText(dispatchView()?.failures);
 	const header = () => tuiPrefs().sidebar.header;
-	const availableUpdate = useAvailableUpdate("2.4.0");
+	const availableUpdate = useAvailableUpdate("2.5.0");
 	const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === "pt-BR";
-	const updateBadge = () => formatUpdateBadge("2.4.0", availableUpdate(), { isPt: isPt() });
+	const updateBadge = () => formatUpdateBadge("2.5.0", availableUpdate(), { isPt: isPt() });
 	const artifacts = useWorkspaceArtifacts(context);
 	const activePlan = () => artifacts().find((entry) => entry.kind === "plan");
 	return (() => {
-		var _el$16 = createElement("box"), _el$17 = createElement("box"), _el$19 = createElement("box");
-		insertNode(_el$16, _el$17);
-		setProp(_el$16, "flexDirection", "column");
-		setProp(_el$16, "width", "100%");
-		setProp(_el$16, "paddingLeft", 1);
-		setProp(_el$16, "paddingRight", 1);
-		insertNode(_el$17, _el$19);
-		setProp(_el$17, "flexDirection", "row");
-		setProp(_el$17, "justifyContent", "space-between");
-		insert(_el$17, createComponent(Show, {
+		var _el$17 = createElement("box"), _el$18 = createElement("box"), _el$20 = createElement("box");
+		insertNode(_el$17, _el$18);
+		setProp(_el$17, "flexDirection", "column");
+		setProp(_el$17, "width", "100%");
+		setProp(_el$17, "paddingLeft", 1);
+		setProp(_el$17, "paddingRight", 1);
+		insertNode(_el$18, _el$20);
+		setProp(_el$18, "flexDirection", "row");
+		setProp(_el$18, "justifyContent", "space-between");
+		insert(_el$18, createComponent(Show, {
 			get when() {
 				return header().version;
 			},
 			get children() {
-				var _el$18 = createElement("text");
-				setProp(_el$18, "attributes", 1);
-				insert(_el$18, `Pantheon v2.4.0`);
-				effect((_$p) => setProp(_el$18, "fg", text(), _$p));
-				return _el$18;
+				return createComponent(Clickable, {
+					onClick: () => openPantheonCockpit(context, resolveSidebarCwd(context)),
+					get children() {
+						var _el$19 = createElement("text");
+						setProp(_el$19, "attributes", 1);
+						insert(_el$19, `Pantheon v2.5.0 ›`);
+						effect((_$p) => setProp(_el$19, "fg", text(), _$p));
+						return _el$19;
+					}
+				});
 			}
-		}), _el$19);
-		setProp(_el$19, "flexDirection", "row");
-		insert(_el$19, createComponent(Show, {
+		}), _el$20);
+		setProp(_el$20, "flexDirection", "row");
+		insert(_el$20, createComponent(Show, {
 			get when() {
 				return model.turnsBadge();
 			},
 			children: (turns) => (() => {
-				var _el$43 = createElement("text");
-				insert(_el$43, turns);
-				effect((_$p) => setProp(_el$43, "fg", muted(), _$p));
-				return _el$43;
+				var _el$41 = createElement("text");
+				insert(_el$41, turns);
+				effect((_$p) => setProp(_el$41, "fg", muted(), _$p));
+				return _el$41;
 			})()
 		}), null);
-		insert(_el$19, createComponent(Show, {
+		insert(_el$20, createComponent(Show, {
 			get when() {
 				return model.isPinned();
 			},
 			get children() {
-				var _el$20 = createElement("text");
-				insertNode(_el$20, createTextNode(` 📌 fixada`));
-				effect((_$p) => setProp(_el$20, "fg", accent(), _$p));
-				return _el$20;
+				var _el$21 = createElement("text");
+				insert(_el$21, () => isPt() ? " 📌 fixada" : " 📌 pinned");
+				effect((_$p) => setProp(_el$21, "fg", accent(), _$p));
+				return _el$21;
 			}
 		}), null);
-		insert(_el$16, createComponent(Show, {
+		insert(_el$17, createComponent(Show, {
 			get when() {
 				return memo(() => !!header().version)() && updateBadge();
 			},
 			children: (badge) => (() => {
-				var _el$44 = createElement("box"), _el$45 = createElement("text");
-				insertNode(_el$44, _el$45);
-				setProp(_el$44, "onMouseDown", stopMouseEvent);
-				setProp(_el$44, "onMouseUp", (event) => handleMouseClick(event, () => {
+				var _el$42 = createElement("box"), _el$43 = createElement("text");
+				insertNode(_el$42, _el$43);
+				setProp(_el$42, "onMouseDown", stopMouseEvent);
+				setProp(_el$42, "onMouseUp", (event) => handleMouseClick(event, () => {
 					openPantheonSettings(context, { initialTab: "updates" });
 				}));
-				insert(_el$45, badge);
-				effect((_$p) => setProp(_el$45, "fg", accent(), _$p));
-				return _el$44;
+				insert(_el$43, badge);
+				effect((_$p) => setProp(_el$43, "fg", accent(), _$p));
+				return _el$42;
 			})()
 		}), null);
-		insert(_el$16, createComponent(Show, {
+		insert(_el$17, createComponent(Show, {
 			get when() {
 				return header().preset;
 			},
 			children: () => {
-				const badge = () => model.compactionBadge() ? `[${model.compactionBadge()}]` : null;
+				const badge = () => {
+					const raw = model.compactionBadge();
+					if (!raw) return null;
+					return `[${isPt() ? raw.replace(/\bcompact\b/, "compacto") : raw}]`;
+				};
 				const leftPreset = () => {
 					const b = badge();
 					const maxCols = b ? Math.max(10, 31 - cellWidth(b) - 1) : HEADER_MAX_WIDTH;
@@ -12961,32 +15121,32 @@ function SidebarInner(props) {
 					}
 				};
 				return (() => {
-					var _el$46 = createElement("box"), _el$47 = createElement("text");
-					insertNode(_el$46, _el$47);
-					setProp(_el$46, "flexDirection", "row");
-					setProp(_el$46, "justifyContent", "space-between");
-					insert(_el$47, leftPreset);
-					insert(_el$46, createComponent(Show, {
+					var _el$44 = createElement("box"), _el$45 = createElement("text");
+					insertNode(_el$44, _el$45);
+					setProp(_el$44, "flexDirection", "row");
+					setProp(_el$44, "justifyContent", "space-between");
+					insert(_el$45, leftPreset);
+					insert(_el$44, createComponent(Show, {
 						get when() {
 							return badge();
 						},
 						children: (b) => (() => {
-							var _el$48 = createElement("box"), _el$49 = createElement("text");
-							insertNode(_el$48, _el$49);
-							setProp(_el$48, "onMouseDown", triggerCompaction);
-							setProp(_el$48, "flexShrink", 0);
-							setProp(_el$49, "attributes", 1);
-							insert(_el$49, b);
-							effect((_$p) => setProp(_el$49, "fg", accent(), _$p));
-							return _el$48;
+							var _el$46 = createElement("box"), _el$47 = createElement("text");
+							insertNode(_el$46, _el$47);
+							setProp(_el$46, "onMouseDown", triggerCompaction);
+							setProp(_el$46, "flexShrink", 0);
+							setProp(_el$47, "attributes", 1);
+							insert(_el$47, b);
+							effect((_$p) => setProp(_el$47, "fg", accent(), _$p));
+							return _el$46;
 						})()
 					}), null);
-					effect((_$p) => setProp(_el$47, "fg", muted(), _$p));
-					return _el$46;
+					effect((_$p) => setProp(_el$45, "fg", muted(), _$p));
+					return _el$44;
 				})();
 			}
 		}), null);
-		insert(_el$16, createComponent(Show, {
+		insert(_el$17, createComponent(Show, {
 			get when() {
 				return memo(() => !!(header().session && model.activeSessionID() !== ""))() && model.session();
 			},
@@ -12997,43 +15157,43 @@ function SidebarInner(props) {
 					},
 					get fallback() {
 						return (() => {
-							var _el$51 = createElement("box");
-							setProp(_el$51, "height", 0);
-							return _el$51;
+							var _el$49 = createElement("box");
+							setProp(_el$49, "height", 0);
+							return _el$49;
 						})();
 					},
 					get children() {
-						var _el$50 = createElement("text");
-						insert(_el$50, () => sidebarPlaceholder(props.sessionID));
-						effect((_$p) => setProp(_el$50, "fg", muted(), _$p));
-						return _el$50;
+						var _el$48 = createElement("text");
+						insert(_el$48, () => sidebarPlaceholder(props.sessionID));
+						effect((_$p) => setProp(_el$48, "fg", muted(), _$p));
+						return _el$48;
 					}
 				});
 			},
 			children: (current) => (() => {
-				var _el$52 = createElement("box"), _el$53 = createElement("text"), _el$55 = createElement("text"), _el$57 = createElement("text");
-				insertNode(_el$52, _el$53);
-				insertNode(_el$52, _el$55);
-				insertNode(_el$52, _el$57);
-				setProp(_el$52, "flexDirection", "row");
-				insertNode(_el$53, createTextNode(`● `));
-				setProp(_el$53, "fg", "#22c55e");
-				insertNode(_el$55, createTextNode(`Session: `));
-				setProp(_el$57, "attributes", 1);
-				insert(_el$57, () => truncateLabel(current().title || current().id, 18));
+				var _el$50 = createElement("box"), _el$51 = createElement("text"), _el$53 = createElement("text"), _el$54 = createElement("text");
+				insertNode(_el$50, _el$51);
+				insertNode(_el$50, _el$53);
+				insertNode(_el$50, _el$54);
+				setProp(_el$50, "flexDirection", "row");
+				insertNode(_el$51, createTextNode(`● `));
+				setProp(_el$51, "fg", "#22c55e");
+				insert(_el$53, () => isPt() ? "Sessão: " : "Session: ");
+				setProp(_el$54, "attributes", 1);
+				insert(_el$54, () => truncateLabel(current().title || current().id, 18));
 				effect((_p$) => {
 					var _v$7 = muted(), _v$8 = text();
-					_v$7 !== _p$.e && (_p$.e = setProp(_el$55, "fg", _v$7, _p$.e));
-					_v$8 !== _p$.t && (_p$.t = setProp(_el$57, "fg", _v$8, _p$.t));
+					_v$7 !== _p$.e && (_p$.e = setProp(_el$53, "fg", _v$7, _p$.e));
+					_v$8 !== _p$.t && (_p$.t = setProp(_el$54, "fg", _v$8, _p$.t));
 					return _p$;
 				}, {
 					e: void 0,
 					t: void 0
 				});
-				return _el$52;
+				return _el$50;
 			})()
 		}), null);
-		insert(_el$16, createComponent(Show, {
+		insert(_el$17, createComponent(Show, {
 			get when() {
 				return model.blocks().length > 0;
 			},
@@ -13043,14 +15203,13 @@ function SidebarInner(props) {
 				return _el$22;
 			}
 		}), null);
-		insert(_el$16, createComponent(Show, {
+		insert(_el$17, createComponent(Show, {
 			get when() {
 				return block("context");
 			},
 			get children() {
-				var _el$23 = createElement("box"), _el$25 = createElement("text"), _el$27 = createElement("box"), _el$28 = createElement("text");
+				var _el$23 = createElement("box"), _el$25 = createElement("text");
 				insertNode(_el$23, _el$25);
-				insertNode(_el$23, _el$27);
 				setProp(_el$23, "flexDirection", "column");
 				insert(_el$23, createComponent(Show, {
 					get when() {
@@ -13067,7 +15226,9 @@ function SidebarInner(props) {
 						return BLOCK_ICONS.context;
 					},
 					iconFg: "#38bdf8",
-					label: "Context",
+					get label() {
+						return isPt() ? "Contexto" : "Context";
+					},
 					get fg() {
 						return text();
 					},
@@ -13088,17 +15249,28 @@ function SidebarInner(props) {
 									}
 									return l;
 								};
+								const formattedValue = () => {
+									const raw = display().replace(/^Turn:\s*/, "");
+									return isPt() ? raw.replace(/\(prev:\s*/, "(ant: ") : raw;
+								};
 								return (() => {
-									var _el$58 = createElement("box"), _el$59 = createElement("text"), _el$61 = createElement("text");
-									insertNode(_el$58, _el$59);
-									insertNode(_el$58, _el$61);
-									setProp(_el$58, "flexDirection", "row");
-									insertNode(_el$59, createTextNode(`Turn: `));
-									setProp(_el$61, "fg", "#34d399");
-									setProp(_el$61, "attributes", 1);
-									insert(_el$61, () => display().replace(/^Turn:\s*/, ""));
-									effect((_$p) => setProp(_el$59, "fg", muted(), _$p));
-									return _el$58;
+									var _el$55 = createElement("box"), _el$56 = createElement("text"), _el$57 = createElement("text");
+									insertNode(_el$55, _el$56);
+									insertNode(_el$55, _el$57);
+									setProp(_el$55, "flexDirection", "row");
+									insert(_el$56, () => isPt() ? "Turno: " : "Turn: ");
+									setProp(_el$57, "attributes", 1);
+									insert(_el$57, formattedValue);
+									effect((_p$) => {
+										var _v$9 = muted(), _v$0 = successHex();
+										_v$9 !== _p$.e && (_p$.e = setProp(_el$56, "fg", _v$9, _p$.e));
+										_v$0 !== _p$.t && (_p$.t = setProp(_el$57, "fg", _v$0, _p$.t));
+										return _p$;
+									}, {
+										e: void 0,
+										t: void 0
+									});
+									return _el$55;
 								})();
 							}
 						});
@@ -13109,17 +15281,17 @@ function SidebarInner(props) {
 						return contextRows();
 					},
 					children: (rows) => (() => {
-						var _el$62 = createElement("box");
-						setProp(_el$62, "flexDirection", "column");
-						insert(_el$62, createComponent(Show, {
+						var _el$58 = createElement("box");
+						setProp(_el$58, "flexDirection", "column");
+						insert(_el$58, createComponent(Show, {
 							get when() {
 								return rows().percent;
 							},
 							children: (row) => (() => {
-								var _el$63 = createElement("box");
-								setProp(_el$63, "flexDirection", "row");
-								setProp(_el$63, "justifyContent", "space-between");
-								insert(_el$63, createComponent(ContextRowView, {
+								var _el$59 = createElement("box");
+								setProp(_el$59, "flexDirection", "row");
+								setProp(_el$59, "justifyContent", "space-between");
+								insert(_el$59, createComponent(ContextRowView, {
 									get row() {
 										return memo(() => !!model.contextRatioLine())() ? {
 											...row(),
@@ -13131,32 +15303,42 @@ function SidebarInner(props) {
 									},
 									get muted() {
 										return muted();
+									},
+									get isPt() {
+										return isPt();
 									}
 								}), null);
-								insert(_el$63, createComponent(Show, {
+								insert(_el$59, createComponent(Show, {
 									get when() {
 										return model.contextRatioLine();
 									},
 									children: (ratio) => {
 										const parts = ratio().split(" / ");
 										return (() => {
-											var _el$64 = createElement("box"), _el$65 = createElement("text"), _el$66 = createElement("text");
-											insertNode(_el$64, _el$65);
-											insertNode(_el$64, _el$66);
-											setProp(_el$64, "flexDirection", "row");
-											setProp(_el$65, "fg", "#f1f5f9");
-											setProp(_el$65, "attributes", 1);
-											insert(_el$65, () => parts[0]);
-											insert(_el$66, () => ` / ${parts[1] ?? ""}`);
-											effect((_$p) => setProp(_el$66, "fg", muted(), _$p));
-											return _el$64;
+											var _el$60 = createElement("box"), _el$61 = createElement("text"), _el$62 = createElement("text");
+											insertNode(_el$60, _el$61);
+											insertNode(_el$60, _el$62);
+											setProp(_el$60, "flexDirection", "row");
+											setProp(_el$61, "attributes", 1);
+											insert(_el$61, () => parts[0]);
+											insert(_el$62, () => ` / ${parts[1] ?? ""}`);
+											effect((_p$) => {
+												var _v$1 = text() ?? "#f1f5f9", _v$10 = muted();
+												_v$1 !== _p$.e && (_p$.e = setProp(_el$61, "fg", _v$1, _p$.e));
+												_v$10 !== _p$.t && (_p$.t = setProp(_el$62, "fg", _v$10, _p$.t));
+												return _p$;
+											}, {
+												e: void 0,
+												t: void 0
+											});
+											return _el$60;
 										})();
 									}
 								}), null);
-								return _el$63;
+								return _el$59;
 							})()
 						}), null);
-						insert(_el$62, createComponent(Show, {
+						insert(_el$58, createComponent(Show, {
 							get when() {
 								return memo(() => !!rows().tokens)() && !rows().percent;
 							},
@@ -13169,10 +15351,13 @@ function SidebarInner(props) {
 								},
 								get muted() {
 									return muted();
+								},
+								get isPt() {
+									return isPt();
 								}
 							})
 						}), null);
-						insert(_el$62, createComponent(Show, {
+						insert(_el$58, createComponent(Show, {
 							get when() {
 								return rows().spent;
 							},
@@ -13185,10 +15370,13 @@ function SidebarInner(props) {
 								},
 								get muted() {
 									return muted();
+								},
+								get isPt() {
+									return isPt();
 								}
 							})
 						}), null);
-						return _el$62;
+						return _el$58;
 					})()
 				}), _el$25);
 				insert(_el$23, createComponent(Show, {
@@ -13196,57 +15384,60 @@ function SidebarInner(props) {
 						return memo(() => !!tuiPrefs().sidebar.context.tokenAnatomy)() && model.tokenAnatomySplit();
 					},
 					children: (anatomy) => (() => {
-						var _el$67 = createElement("box"), _el$68 = createElement("box"), _el$69 = createElement("text"), _el$71 = createElement("text");
-						insertNode(_el$67, _el$68);
-						setProp(_el$67, "flexDirection", "row");
-						setProp(_el$67, "justifyContent", "space-between");
-						insertNode(_el$68, _el$69);
-						insertNode(_el$68, _el$71);
-						setProp(_el$68, "flexDirection", "row");
-						insertNode(_el$69, createTextNode(`↑`));
-						setProp(_el$69, "fg", "#60a5fa");
-						insert(_el$71, () => anatomy().inOut?.split(" · ")[0]?.replace(/^↑\s*/, "") ?? "");
-						insert(_el$68, createComponent(Show, {
+						var _el$63 = createElement("box"), _el$64 = createElement("box"), _el$65 = createElement("text"), _el$67 = createElement("text");
+						insertNode(_el$63, _el$64);
+						setProp(_el$63, "flexDirection", "row");
+						setProp(_el$63, "justifyContent", "space-between");
+						insertNode(_el$64, _el$65);
+						insertNode(_el$64, _el$67);
+						setProp(_el$64, "flexDirection", "row");
+						insertNode(_el$65, createTextNode(`↑`));
+						setProp(_el$65, "fg", "#60a5fa");
+						insert(_el$67, () => anatomy().inOut?.split(" · ")[0]?.replace(/^↑\s*/, "") ?? "");
+						insert(_el$64, createComponent(Show, {
 							get when() {
 								return anatomy().inOut?.includes(" · ");
 							},
 							get children() {
 								return [
 									(() => {
+										var _el$68 = createElement("text");
+										insertNode(_el$68, createTextNode(` · `));
+										effect((_$p) => setProp(_el$68, "fg", muted(), _$p));
+										return _el$68;
+									})(),
+									(() => {
+										var _el$70 = createElement("text");
+										insertNode(_el$70, createTextNode(`↓`));
+										setProp(_el$70, "fg", "#4ade80");
+										return _el$70;
+									})(),
+									(() => {
 										var _el$72 = createElement("text");
-										insertNode(_el$72, createTextNode(` · `));
+										insert(_el$72, () => anatomy().inOut?.split(" · ")[1]?.replace(/^↓\s*/, "") ?? "");
 										effect((_$p) => setProp(_el$72, "fg", muted(), _$p));
 										return _el$72;
-									})(),
-									(() => {
-										var _el$74 = createElement("text");
-										insertNode(_el$74, createTextNode(`↓`));
-										setProp(_el$74, "fg", "#4ade80");
-										return _el$74;
-									})(),
-									(() => {
-										var _el$76 = createElement("text");
-										insert(_el$76, () => anatomy().inOut?.split(" · ")[1]?.replace(/^↓\s*/, "") ?? "");
-										effect((_$p) => setProp(_el$76, "fg", muted(), _$p));
-										return _el$76;
 									})()
 								];
 							}
 						}), null);
-						insert(_el$67, createComponent(Show, {
+						insert(_el$63, createComponent(Show, {
 							get when() {
 								return anatomy().think;
 							},
 							children: (think) => (() => {
-								var _el$77 = createElement("text");
-								setProp(_el$77, "fg", "#c084fc");
-								setProp(_el$77, "attributes", 1);
-								insert(_el$77, think);
-								return _el$77;
+								var _el$73 = createElement("text");
+								setProp(_el$73, "attributes", 1);
+								insert(_el$73, (() => {
+									var _c$2 = memo(() => !!isPt());
+									return () => _c$2() ? think().replace(/ think$/, " pens.") : think();
+								})());
+								effect((_$p) => setProp(_el$73, "fg", olympusHex(), _$p));
+								return _el$73;
 							})()
 						}), null);
-						effect((_$p) => setProp(_el$71, "fg", muted(), _$p));
-						return _el$67;
+						effect((_$p) => setProp(_el$67, "fg", muted(), _$p));
+						return _el$63;
 					})()
 				}), _el$25);
 				insert(_el$23, createComponent(Show, {
@@ -13254,72 +15445,97 @@ function SidebarInner(props) {
 						return memo(() => !!tuiPrefs().sidebar.context.performance)() && model.performanceSplit();
 					},
 					children: (perf) => (() => {
-						var _el$78 = createElement("box"), _el$79 = createElement("box"), _el$80 = createElement("text"), _el$82 = createElement("text"), _el$83 = createElement("box"), _el$84 = createElement("text"), _el$86 = createElement("text");
-						insertNode(_el$78, _el$79);
-						insertNode(_el$78, _el$83);
-						setProp(_el$78, "flexDirection", "row");
-						setProp(_el$78, "justifyContent", "space-between");
-						insertNode(_el$79, _el$80);
-						insertNode(_el$79, _el$82);
-						setProp(_el$79, "flexDirection", "row");
-						insertNode(_el$80, createTextNode(`Cache: `));
-						setProp(_el$82, "fg", "#34d399");
-						insert(_el$82, () => perf().cache?.replace(/^Cache:\s*/, "") ?? "");
-						insertNode(_el$83, _el$84);
-						insertNode(_el$83, _el$86);
-						setProp(_el$83, "flexDirection", "row");
-						insertNode(_el$84, createTextNode(`Speed: `));
-						setProp(_el$86, "fg", "#38bdf8");
-						insert(_el$86, () => perf().speed?.replace(/^Speed:\s*/, "") ?? "");
-						effect((_p$) => {
-							var _v$9 = muted(), _v$0 = muted();
-							_v$9 !== _p$.e && (_p$.e = setProp(_el$80, "fg", _v$9, _p$.e));
-							_v$0 !== _p$.t && (_p$.t = setProp(_el$84, "fg", _v$0, _p$.t));
-							return _p$;
-						}, {
-							e: void 0,
-							t: void 0
-						});
-						return _el$78;
+						var _el$74 = createElement("box");
+						setProp(_el$74, "flexDirection", "row");
+						setProp(_el$74, "justifyContent", "space-between");
+						insert(_el$74, createComponent(Show, {
+							get when() {
+								return perf().cache;
+							},
+							children: (cache) => (() => {
+								var _el$75 = createElement("box"), _el$76 = createElement("text"), _el$78 = createElement("text");
+								insertNode(_el$75, _el$76);
+								insertNode(_el$75, _el$78);
+								setProp(_el$75, "flexDirection", "row");
+								insertNode(_el$76, createTextNode(`Cache: `));
+								insert(_el$78, () => cache().replace(/^Cache:\s*/, ""));
+								effect((_p$) => {
+									var _v$11 = muted(), _v$12 = successHex();
+									_v$11 !== _p$.e && (_p$.e = setProp(_el$76, "fg", _v$11, _p$.e));
+									_v$12 !== _p$.t && (_p$.t = setProp(_el$78, "fg", _v$12, _p$.t));
+									return _p$;
+								}, {
+									e: void 0,
+									t: void 0
+								});
+								return _el$75;
+							})()
+						}), null);
+						insert(_el$74, createComponent(Show, {
+							get when() {
+								return perf().speed;
+							},
+							children: (speed) => (() => {
+								var _el$79 = createElement("box"), _el$80 = createElement("text"), _el$81 = createElement("text");
+								insertNode(_el$79, _el$80);
+								insertNode(_el$79, _el$81);
+								setProp(_el$79, "flexDirection", "row");
+								insert(_el$80, () => isPt() ? "Vel.: " : "Speed: ");
+								setProp(_el$81, "fg", "#38bdf8");
+								insert(_el$81, () => speed().replace(/^Speed:\s*/, ""));
+								effect((_$p) => setProp(_el$80, "fg", muted(), _$p));
+								return _el$79;
+							})()
+						}), null);
+						return _el$74;
 					})()
 				}), _el$25);
 				insertNode(_el$25, createTextNode(`──────────────────────────────`));
-				setProp(_el$25, "fg", "#374151");
-				insertNode(_el$27, _el$28);
-				setProp(_el$27, "flexDirection", "row");
-				setProp(_el$27, "justifyContent", "space-between");
-				insert(_el$27, createComponent(Show, {
-					get when() {
-						return model.toolCallsLine();
-					},
-					get fallback() {
-						return (() => {
-							var _el$87 = createElement("text");
-							insertNode(_el$87, createTextNode(`tools: 0 (0 err)`));
-							effect((_$p) => setProp(_el$87, "fg", muted(), _$p));
-							return _el$87;
-						})();
-					},
-					children: (line) => (() => {
-						var _el$89 = createElement("text");
-						insert(_el$89, line);
-						effect((_$p) => setProp(_el$89, "fg", muted(), _$p));
-						return _el$89;
-					})()
-				}), _el$28);
-				setProp(_el$28, "fg", "#22c55e");
-				setProp(_el$28, "attributes", 1);
-				insert(_el$28, () => model.gateStatus());
-				insert(_el$23, createComponent(Show, {
-					get when() {
-						return model.toolCallsDetailLine();
-					},
-					children: (line) => (() => {
-						var _el$90 = createElement("text");
-						insert(_el$90, line);
-						effect((_$p) => setProp(_el$90, "fg", muted(), _$p));
-						return _el$90;
-					})()
+				insert(_el$23, createComponent(Clickable, {
+					onClick: () => openPantheonCockpit(context, resolveSidebarCwd(context), "flightdeck"),
+					get children() {
+						return [(() => {
+							var _el$27 = createElement("box"), _el$28 = createElement("text");
+							insertNode(_el$27, _el$28);
+							setProp(_el$27, "flexDirection", "column");
+							insert(_el$27, createComponent(Show, {
+								get when() {
+									return model.toolCallsLine();
+								},
+								get fallback() {
+									return (() => {
+										var _el$82 = createElement("text");
+										insert(_el$82, () => isPt() ? "ações: 0" : "tools: 0");
+										effect((_$p) => setProp(_el$82, "fg", muted(), _$p));
+										return _el$82;
+									})();
+								},
+								children: (line) => (() => {
+									var _el$83 = createElement("text");
+									insert(_el$83, (() => {
+										var _c$3 = memo(() => !!isPt());
+										return () => _c$3() ? line() : line().replace(/ \(0 err\)$/, "");
+									})());
+									effect((_$p) => setProp(_el$83, "fg", muted(), _$p));
+									return _el$83;
+								})()
+							}), _el$28);
+							setProp(_el$28, "attributes", 1);
+							insert(_el$28, () => model.gateStatus());
+							effect((_$p) => setProp(_el$28, "fg", successHex(), _$p));
+							return _el$27;
+						})(), createComponent(Show, {
+							get when() {
+								return model.toolCallsDetailLine();
+							},
+							children: (line) => (() => {
+								var _el$84 = createElement("text");
+								insert(_el$84, line);
+								effect((_$p) => setProp(_el$84, "fg", muted(), _$p));
+								return _el$84;
+							})()
+						})];
+					}
 				}), null);
 				insert(_el$23, createComponent(Show, {
 					get when() {
@@ -13329,35 +15545,35 @@ function SidebarInner(props) {
 						return [
 							(() => {
 								var _el$29 = createElement("text");
-								insertNode(_el$29, createTextNode(`Session · reported cost`));
+								insert(_el$29, () => isPt() ? "Sessão · custo reportado" : "Session · reported cost");
 								effect((_$p) => setProp(_el$29, "fg", muted(), _$p));
 								return _el$29;
 							})(),
 							(() => {
-								var _el$31 = createElement("text");
-								insertNode(_el$31, createTextNode(`Model         Tokens       USD`));
-								effect((_$p) => setProp(_el$31, "fg", muted(), _$p));
-								return _el$31;
+								var _el$30 = createElement("text");
+								insert(_el$30, () => (isPt() ? "Modelo" : "Model").padEnd(12) + "  Tokens".padStart(8) + "  USD".padStart(10));
+								effect((_$p) => setProp(_el$30, "fg", muted(), _$p));
+								return _el$30;
 							})(),
 							createComponent(For, {
 								get each() {
 									return usageRows();
 								},
 								children: (row) => (() => {
-									var _el$91 = createElement("box");
-									setProp(_el$91, "flexDirection", "column");
-									insert(_el$91, createComponent(For, {
+									var _el$85 = createElement("box");
+									setProp(_el$85, "flexDirection", "column");
+									insert(_el$85, createComponent(For, {
 										get each() {
 											return modelUsageRowLines(row);
 										},
 										children: (line) => (() => {
-											var _el$92 = createElement("text");
-											insert(_el$92, line);
-											effect((_$p) => setProp(_el$92, "fg", text(), _$p));
-											return _el$92;
+											var _el$86 = createElement("text");
+											insert(_el$86, line);
+											effect((_$p) => setProp(_el$86, "fg", text(), _$p));
+											return _el$86;
 										})()
 									}));
-									return _el$91;
+									return _el$85;
 								})()
 							}),
 							createComponent(Show, {
@@ -13369,10 +15585,10 @@ function SidebarInner(props) {
 										return sidebarTextLines(line());
 									},
 									children: (part) => (() => {
-										var _el$93 = createElement("text");
-										insert(_el$93, part);
-										effect((_$p) => setProp(_el$93, "fg", muted(), _$p));
-										return _el$93;
+										var _el$87 = createElement("text");
+										insert(_el$87, part);
+										effect((_$p) => setProp(_el$87, "fg", muted(), _$p));
+										return _el$87;
 									})()
 								})
 							})
@@ -13388,35 +15604,36 @@ function SidebarInner(props) {
 							return contextSpendLines(line());
 						},
 						children: (part) => (() => {
-							var _el$94 = createElement("text");
-							insert(_el$94, part);
-							effect((_$p) => setProp(_el$94, "fg", muted(), _$p));
-							return _el$94;
+							var _el$88 = createElement("text");
+							insert(_el$88, part);
+							effect((_$p) => setProp(_el$88, "fg", muted(), _$p));
+							return _el$88;
 						})()
 					})
 				}), null);
+				effect((_$p) => setProp(_el$25, "fg", isLight() ? "#d4d4d8" : "#374151", _$p));
 				return _el$23;
 			}
 		}), null);
-		insert(_el$16, createComponent(Show, {
+		insert(_el$17, createComponent(Show, {
 			get when() {
 				return block("git");
 			},
 			get children() {
-				var _el$33 = createElement("box"), _el$35 = createElement("box");
-				insertNode(_el$33, _el$35);
-				setProp(_el$33, "flexDirection", "column");
-				insert(_el$33, createComponent(Show, {
+				var _el$31 = createElement("box"), _el$33 = createElement("box");
+				insertNode(_el$31, _el$33);
+				setProp(_el$31, "flexDirection", "column");
+				insert(_el$31, createComponent(Show, {
 					get when() {
 						return spacer("git");
 					},
 					get children() {
-						var _el$34 = createElement("box");
-						setProp(_el$34, "height", 1);
-						return _el$34;
+						var _el$32 = createElement("box");
+						setProp(_el$32, "height", 1);
+						return _el$32;
 					}
-				}), _el$35);
-				insert(_el$33, createComponent(BlockHeader, {
+				}), _el$33);
+				insert(_el$31, createComponent(BlockHeader, {
 					get icon() {
 						return BLOCK_ICONS.git;
 					},
@@ -13428,50 +15645,163 @@ function SidebarInner(props) {
 					get muted() {
 						return muted();
 					}
-				}), _el$35);
-				setProp(_el$35, "flexDirection", "row");
-				setProp(_el$35, "justifyContent", "space-between");
-				insert(_el$35, createComponent(Show, {
+				}), _el$33);
+				setProp(_el$33, "flexDirection", "row");
+				setProp(_el$33, "justifyContent", "space-between");
+				insert(_el$33, createComponent(Show, {
 					get when() {
 						return model.branch();
 					},
 					children: (value) => (() => {
-						var _el$95 = createElement("box"), _el$96 = createElement("text"), _el$98 = createElement("text");
-						insertNode(_el$95, _el$96);
-						insertNode(_el$95, _el$98);
-						setProp(_el$95, "flexDirection", "row");
-						insertNode(_el$96, createTextNode(`⎇ `));
-						setProp(_el$96, "fg", "#38bdf8");
-						setProp(_el$98, "attributes", 1);
-						insert(_el$98, () => truncateLabel(value(), 24));
-						effect((_$p) => setProp(_el$98, "fg", text(), _$p));
-						return _el$95;
+						var _el$89 = createElement("box"), _el$90 = createElement("text"), _el$92 = createElement("text");
+						insertNode(_el$89, _el$90);
+						insertNode(_el$89, _el$92);
+						setProp(_el$89, "flexDirection", "row");
+						insertNode(_el$90, createTextNode(`⎇ `));
+						setProp(_el$90, "fg", "#38bdf8");
+						setProp(_el$92, "attributes", 1);
+						insert(_el$92, () => truncateLabel(value(), model.gitLine() ? 18 : 24));
+						effect((_$p) => setProp(_el$92, "fg", text(), _$p));
+						return _el$89;
 					})()
 				}), null);
-				insert(_el$35, createComponent(Show, {
+				insert(_el$33, createComponent(Show, {
 					get when() {
 						return model.gitLine();
 					},
 					children: (line) => (() => {
-						var _el$99 = createElement("text");
-						setProp(_el$99, "fg", "#f59e0b");
-						insert(_el$99, line);
-						return _el$99;
+						var _el$93 = createElement("text");
+						setProp(_el$93, "fg", "#f59e0b");
+						insert(_el$93, line);
+						return _el$93;
 					})()
 				}), null);
-				return _el$33;
+				return _el$31;
 			}
 		}), null);
-		insert(_el$16, createComponent(Show, {
+		insert(_el$17, createComponent(Show, {
 			get when() {
 				return block("todo");
+			},
+			get children() {
+				var _el$34 = createElement("box");
+				setProp(_el$34, "flexDirection", "column");
+				insert(_el$34, createComponent(Show, {
+					get when() {
+						return spacer("todo");
+					},
+					get children() {
+						var _el$35 = createElement("box");
+						setProp(_el$35, "height", 1);
+						return _el$35;
+					}
+				}), null);
+				insert(_el$34, createComponent(Clickable, {
+					onClick: () => openTodoPanel(context),
+					get children() {
+						return [
+							createComponent(BlockHeader, {
+								get icon() {
+									return BLOCK_ICONS.todo;
+								},
+								get iconFg() {
+									return olympusHex();
+								},
+								label: "Todo",
+								get fg() {
+									return text();
+								},
+								get muted() {
+									return muted();
+								},
+								get right() {
+									const sum = summarizeTodos(model.todoAll());
+									return (() => {
+										var _el$94 = createElement("text");
+										insert(_el$94, () => `${sum.done}/${sum.total}`);
+										effect((_$p) => setProp(_el$94, "fg", sum.allDone ? successHex() : muted(), _$p));
+										return _el$94;
+									})();
+								}
+							}),
+							createComponent(Show, {
+								get when() {
+									return model.todoAll().length > 0;
+								},
+								get children() {
+									return (() => {
+										const sum = () => summarizeTodos(model.todoAll());
+										return (() => {
+											var _el$95 = createElement("box"), _el$96 = createElement("text"), _el$97 = createElement("text");
+											insertNode(_el$95, _el$96);
+											insertNode(_el$95, _el$97);
+											setProp(_el$95, "flexDirection", "row");
+											insert(_el$96, () => formatTodoProgressBar(sum().percent, 14));
+											insert(_el$97, () => ` ${sum().percent}%`);
+											effect((_p$) => {
+												var _v$13 = sum().allDone ? successHex() : olympusHex(), _v$14 = muted();
+												_v$13 !== _p$.e && (_p$.e = setProp(_el$96, "fg", _v$13, _p$.e));
+												_v$14 !== _p$.t && (_p$.t = setProp(_el$97, "fg", _v$14, _p$.t));
+												return _p$;
+											}, {
+												e: void 0,
+												t: void 0
+											});
+											return _el$95;
+										})();
+									})();
+								}
+							}),
+							createComponent(For, {
+								get each() {
+									return model.todo().visible;
+								},
+								children: (item) => {
+									const marker = TODO_MARKERS[item.status];
+									const label = truncateLabel(item.content, 28);
+									const markerFg = item.status === "in_progress" ? "#38bdf8" : item.status === "completed" ? successHex() : muted();
+									const labelFg = item.status === "in_progress" ? "#38bdf8" : item.status === "pending" ? text() : muted();
+									return (() => {
+										var _el$98 = createElement("box"), _el$99 = createElement("text"), _el$100 = createElement("text");
+										insertNode(_el$98, _el$99);
+										insertNode(_el$98, _el$100);
+										setProp(_el$98, "flexDirection", "row");
+										setProp(_el$99, "fg", markerFg);
+										insert(_el$99, `${marker} `);
+										setProp(_el$100, "fg", labelFg);
+										insert(_el$100, label);
+										effect((_$p) => setProp(_el$100, "attributes", item.status === "in_progress" ? 1 : 0, _$p));
+										return _el$98;
+									})();
+								}
+							}),
+							createComponent(Show, {
+								get when() {
+									return hiddenTodoText(model.todo().hidden);
+								},
+								children: (line) => (() => {
+									var _el$101 = createElement("text");
+									insert(_el$101, () => `${line()} ›`);
+									effect((_$p) => setProp(_el$101, "fg", muted(), _$p));
+									return _el$101;
+								})()
+							})
+						];
+					}
+				}), null);
+				return _el$34;
+			}
+		}), null);
+		insert(_el$17, createComponent(Show, {
+			get when() {
+				return block("dispatch");
 			},
 			get children() {
 				var _el$36 = createElement("box");
 				setProp(_el$36, "flexDirection", "column");
 				insert(_el$36, createComponent(Show, {
 					get when() {
-						return spacer("todo");
+						return spacer("dispatch");
 					},
 					get children() {
 						var _el$37 = createElement("box");
@@ -13479,243 +15809,183 @@ function SidebarInner(props) {
 						return _el$37;
 					}
 				}), null);
-				insert(_el$36, createComponent(BlockHeader, {
-					get icon() {
-						return BLOCK_ICONS.todo;
-					},
-					iconFg: "#a78bfa",
-					label: "Todo",
-					get fg() {
-						return text();
-					},
-					get muted() {
-						return muted();
-					},
-					get right() {
-						const items = model.todo().visible;
-						const total = items.length + model.todo().hidden;
-						const done = items.filter((t) => t.status === "completed").length;
-						const allDone = total > 0 && done === total;
-						return (() => {
-							var _el$100 = createElement("text");
-							insert(_el$100, `${done}/${total}`);
-							effect((_$p) => setProp(_el$100, "fg", allDone ? "#34d399" : muted(), _$p));
-							return _el$100;
-						})();
-					}
-				}), null);
-				insert(_el$36, createComponent(For, {
-					get each() {
-						return model.todo().visible;
-					},
-					children: (item) => {
-						const marker = TODO_MARKERS[item.status];
-						const label = truncateLabel(item.content, 28);
-						const markerFg = item.status === "in_progress" ? "#38bdf8" : item.status === "completed" ? "#34d399" : muted();
-						const labelFg = item.status === "in_progress" ? "#38bdf8" : item.status === "pending" ? text() : muted();
-						return (() => {
-							var _el$101 = createElement("box"), _el$102 = createElement("text"), _el$103 = createElement("text");
-							insertNode(_el$101, _el$102);
-							insertNode(_el$101, _el$103);
-							setProp(_el$101, "flexDirection", "row");
-							setProp(_el$102, "fg", markerFg);
-							insert(_el$102, `${marker} `);
-							setProp(_el$103, "fg", labelFg);
-							insert(_el$103, label);
-							effect((_$p) => setProp(_el$103, "attributes", item.status === "in_progress" ? 1 : 0, _$p));
-							return _el$101;
-						})();
-					}
-				}), null);
 				insert(_el$36, createComponent(Show, {
-					get when() {
-						return hiddenTodoText(model.todo().hidden);
-					},
-					children: (line) => (() => {
-						var _el$104 = createElement("text");
-						insert(_el$104, line);
-						effect((_$p) => setProp(_el$104, "fg", muted(), _$p));
-						return _el$104;
-					})()
-				}), null);
-				return _el$36;
-			}
-		}), null);
-		insert(_el$16, createComponent(Show, {
-			get when() {
-				return block("dispatch");
-			},
-			get children() {
-				var _el$38 = createElement("box");
-				setProp(_el$38, "flexDirection", "column");
-				insert(_el$38, createComponent(Show, {
-					get when() {
-						return spacer("dispatch");
-					},
-					get children() {
-						var _el$39 = createElement("box");
-						setProp(_el$39, "height", 1);
-						return _el$39;
-					}
-				}), null);
-				insert(_el$38, createComponent(Show, {
 					get when() {
 						return dispatchView();
 					},
 					children: (view) => (() => {
-						var _el$105 = createElement("box");
-						setProp(_el$105, "flexDirection", "column");
-						insert(_el$105, createComponent(BlockHeader, {
-							get icon() {
-								return BLOCK_ICONS.dispatch;
-							},
-							iconFg: "#c084fc",
-							label: "Dispatch",
-							get fg() {
-								return memo(() => view().runningCount > 0)() ? tone("success") : muted();
-							},
-							get muted() {
-								return muted();
-							},
-							get summary() {
-								return dispatchSummary();
+						var _el$102 = createElement("box");
+						setProp(_el$102, "flexDirection", "column");
+						insert(_el$102, createComponent(Clickable, {
+							onClick: () => openDispatchPanel(context),
+							get children() {
+								return createComponent(BlockHeader, {
+									get icon() {
+										return BLOCK_ICONS.dispatch;
+									},
+									get iconFg() {
+										return olympusHex();
+									},
+									get label() {
+										return isPt() ? "Subagentes (Dispatch)" : "Subagents (Dispatch)";
+									},
+									get fg() {
+										return memo(() => view().runningCount > 0)() ? tone("success") : muted();
+									},
+									get muted() {
+										return muted();
+									},
+									get summary() {
+										return dispatchSummary();
+									}
+								});
 							}
 						}), null);
-						insert(_el$105, createComponent(For, {
+						insert(_el$102, createComponent(For, {
 							get each() {
 								return view().running;
 							},
 							children: (row) => (() => {
-								var _el$107 = createElement("box"), _el$108 = createElement("text");
-								insertNode(_el$107, _el$108);
-								setProp(_el$107, "flexShrink", 0);
-								insert(_el$108, () => row.text);
+								var _el$104 = createElement("box"), _el$105 = createElement("text");
+								insertNode(_el$104, _el$105);
+								setProp(_el$104, "flexShrink", 0);
+								insert(_el$105, () => row.text);
 								effect((_p$) => {
-									var _v$1 = open(row.id), _v$10 = tone(row.tone ?? "success");
-									_v$1 !== _p$.e && (_p$.e = setProp(_el$107, "onMouseDown", _v$1, _p$.e));
-									_v$10 !== _p$.t && (_p$.t = setProp(_el$108, "fg", _v$10, _p$.t));
+									var _v$15 = open(row.id), _v$16 = tone(row.tone ?? "success");
+									_v$15 !== _p$.e && (_p$.e = setProp(_el$104, "onMouseDown", _v$15, _p$.e));
+									_v$16 !== _p$.t && (_p$.t = setProp(_el$105, "fg", _v$16, _p$.t));
 									return _p$;
 								}, {
 									e: void 0,
 									t: void 0
 								});
-								return _el$107;
+								return _el$104;
 							})()
 						}), null);
-						insert(_el$105, createComponent(Show, {
-							get when() {
-								return view().runningHidden > 0;
-							},
+						insert(_el$102, createComponent(Clickable, {
+							onClick: () => openDispatchPanel(context),
 							get children() {
-								var _el$106 = createElement("text");
-								insert(_el$106, () => `\u2026 +${view().runningHidden} rodando`);
-								effect((_$p) => setProp(_el$106, "fg", muted(), _$p));
-								return _el$106;
+								return [
+									createComponent(Show, {
+										get when() {
+											return view().runningHidden > 0;
+										},
+										get children() {
+											var _el$103 = createElement("text");
+											insert(_el$103, (() => {
+												var _c$4 = memo(() => !!isPt());
+												return () => _c$4() ? `\u2026 +${view().runningHidden} rodando ›` : `\u2026 +${view().runningHidden} running ›`;
+											})());
+											effect((_$p) => setProp(_el$103, "fg", muted(), _$p));
+											return _el$103;
+										}
+									}),
+									createComponent(Show, {
+										get when() {
+											return view().summary;
+										},
+										children: (line) => (() => {
+											var _el$106 = createElement("box"), _el$107 = createElement("text");
+											insertNode(_el$106, _el$107);
+											setProp(_el$106, "flexDirection", "row");
+											setProp(_el$106, "flexShrink", 0);
+											insert(_el$107, line);
+											insert(_el$106, createComponent(Show, {
+												get when() {
+													return failedSuffix();
+												},
+												children: (suffix) => (() => {
+													var _el$108 = createElement("text");
+													insert(_el$108, () => `${SPEND_LINE_SEPARATOR}${suffix()}`);
+													effect((_$p) => setProp(_el$108, "fg", tone("error"), _$p));
+													return _el$108;
+												})()
+											}), null);
+											effect((_$p) => setProp(_el$107, "fg", muted(), _$p));
+											return _el$106;
+										})()
+									}),
+									createComponent(For, {
+										get each() {
+											return view().agents;
+										},
+										children: (row) => (() => {
+											var _el$109 = createElement("text");
+											insert(_el$109, () => childAgentRowText(row));
+											effect((_$p) => setProp(_el$109, "fg", muted(), _$p));
+											return _el$109;
+										})()
+									}),
+									createComponent(Show, {
+										get when() {
+											return hiddenChildAgentsText(view().agentsHidden, view().agentsHiddenCost);
+										},
+										children: (line) => (() => {
+											var _el$110 = createElement("text");
+											insert(_el$110, () => `${line()} ›`);
+											effect((_$p) => setProp(_el$110, "fg", muted(), _$p));
+											return _el$110;
+										})()
+									})
+								];
 							}
 						}), null);
-						insert(_el$105, createComponent(Show, {
-							get when() {
-								return view().summary;
-							},
-							children: (line) => (() => {
-								var _el$109 = createElement("box"), _el$110 = createElement("text");
-								insertNode(_el$109, _el$110);
-								setProp(_el$109, "flexDirection", "row");
-								setProp(_el$109, "flexShrink", 0);
-								insert(_el$110, line);
-								insert(_el$109, createComponent(Show, {
-									get when() {
-										return failedSuffix();
-									},
-									children: (suffix) => (() => {
-										var _el$111 = createElement("text");
-										insert(_el$111, () => `${SPEND_LINE_SEPARATOR}${suffix()}`);
-										effect((_$p) => setProp(_el$111, "fg", tone("error"), _$p));
-										return _el$111;
-									})()
-								}), null);
-								effect((_$p) => setProp(_el$110, "fg", muted(), _$p));
-								return _el$109;
-							})()
-						}), null);
-						insert(_el$105, createComponent(For, {
-							get each() {
-								return view().agents;
-							},
-							children: (row) => (() => {
-								var _el$112 = createElement("text");
-								insert(_el$112, () => childAgentRowText(row));
-								effect((_$p) => setProp(_el$112, "fg", muted(), _$p));
-								return _el$112;
-							})()
-						}), null);
-						insert(_el$105, createComponent(Show, {
-							get when() {
-								return hiddenChildAgentsText(view().agentsHidden, view().agentsHiddenCost);
-							},
-							children: (line) => (() => {
-								var _el$113 = createElement("text");
-								insert(_el$113, line);
-								effect((_$p) => setProp(_el$113, "fg", muted(), _$p));
-								return _el$113;
-							})()
-						}), null);
-						return _el$105;
+						return _el$102;
 					})()
 				}), null);
-				return _el$38;
+				return _el$36;
 			}
 		}), null);
-		insert(_el$16, createComponent(Show, {
+		insert(_el$17, createComponent(Show, {
 			get when() {
 				return artifacts().length > 0;
 			},
 			get children() {
-				var _el$40 = createElement("box"), _el$41 = createElement("box"), _el$42 = createElement("text");
-				insertNode(_el$40, _el$41);
-				setProp(_el$40, "flexDirection", "column");
-				setProp(_el$40, "marginTop", 1);
-				insert(_el$40, createComponent(Show, {
+				var _el$38 = createElement("box"), _el$39 = createElement("box"), _el$40 = createElement("text");
+				insertNode(_el$38, _el$39);
+				setProp(_el$38, "flexDirection", "column");
+				setProp(_el$38, "marginTop", 1);
+				insert(_el$38, createComponent(Show, {
 					get when() {
 						return activePlan();
 					},
 					children: (plan) => (() => {
-						var _el$114 = createElement("box"), _el$115 = createElement("text");
-						insertNode(_el$114, _el$115);
-						setProp(_el$114, "onMouseDown", stopMouseEvent);
-						setProp(_el$114, "onMouseUp", (event) => handleMouseClick(event, () => {
+						var _el$111 = createElement("box"), _el$112 = createElement("text");
+						insertNode(_el$111, _el$112);
+						setProp(_el$111, "onMouseDown", stopMouseEvent);
+						setProp(_el$111, "onMouseUp", (event) => handleMouseClick(event, () => {
 							openArtifactsDialog(context, resolveSidebarCwd(context), { initialArtifactId: plan().id });
 						}));
-						setProp(_el$114, "flexShrink", 0);
-						insert(_el$115, () => `▸ Plan: ${truncateLabel(plan().title, 22)}`);
-						effect((_$p) => setProp(_el$115, "fg", accent(), _$p));
-						return _el$114;
+						setProp(_el$111, "flexShrink", 0);
+						insert(_el$112, () => `${isPt() ? "▸ Plano" : "▸ Plan"}: ${truncateLabel(plan().title, 22)}`);
+						effect((_$p) => setProp(_el$112, "fg", accent(), _$p));
+						return _el$111;
 					})()
-				}), _el$41);
-				insertNode(_el$41, _el$42);
-				setProp(_el$41, "onMouseDown", stopMouseEvent);
-				setProp(_el$41, "onMouseUp", (event) => handleMouseClick(event, () => {
+				}), _el$39);
+				insertNode(_el$39, _el$40);
+				setProp(_el$39, "onMouseDown", stopMouseEvent);
+				setProp(_el$39, "onMouseUp", (event) => handleMouseClick(event, () => {
 					openArtifactsDialog(context, resolveSidebarCwd(context));
 				}));
-				setProp(_el$41, "flexShrink", 0);
-				insert(_el$42, (() => {
+				setProp(_el$39, "flexShrink", 0);
+				insert(_el$40, (() => {
 					var _c$ = memo(() => !!isPt());
-					return () => _c$() ? `◈ Artefatos (${artifacts().length})` : `◈ Artifacts (${artifacts().length})`;
+					return () => _c$() ? `◈ Docs & Planos (${artifacts().length})` : `◈ Docs & Plans (${artifacts().length})`;
 				})());
-				effect((_$p) => setProp(_el$42, "fg", muted(), _$p));
-				return _el$40;
+				effect((_$p) => setProp(_el$40, "fg", muted(), _$p));
+				return _el$38;
 			}
 		}), null);
 		effect((_p$) => {
 			var _v$5 = tuiPrefs().layout.preset === "compact" ? 0 : 1, _v$6 = tuiPrefs().layout.preset === "compact" ? 0 : 1;
-			_v$5 !== _p$.e && (_p$.e = setProp(_el$16, "paddingTop", _v$5, _p$.e));
-			_v$6 !== _p$.t && (_p$.t = setProp(_el$16, "paddingBottom", _v$6, _p$.t));
+			_v$5 !== _p$.e && (_p$.e = setProp(_el$17, "paddingTop", _v$5, _p$.e));
+			_v$6 !== _p$.t && (_p$.t = setProp(_el$17, "paddingBottom", _v$6, _p$.t));
 			return _p$;
 		}, {
 			e: void 0,
 			t: void 0
 		});
-		return _el$16;
+		return _el$17;
 	})();
 }
 /** Panel actions that only make sense with a row selected. A panel over an
@@ -13784,25 +16054,25 @@ function DispatchPanel(props) {
 			return model.visible().rows;
 		},
 		children: (row) => (() => {
-			var _el$116 = createElement("box"), _el$117 = createElement("text"), _el$118 = createElement("text");
-			insertNode(_el$116, _el$117);
-			insertNode(_el$116, _el$118);
-			setProp(_el$116, "flexDirection", "row");
-			setProp(_el$116, "flexShrink", 0);
-			insert(_el$117, () => selected(row.id) ? `▸ ` : "  ");
-			insert(_el$118, () => row.text);
+			var _el$113 = createElement("box"), _el$114 = createElement("text"), _el$115 = createElement("text");
+			insertNode(_el$113, _el$114);
+			insertNode(_el$113, _el$115);
+			setProp(_el$113, "flexDirection", "row");
+			setProp(_el$113, "flexShrink", 0);
+			insert(_el$114, () => selected(row.id) ? `▸ ` : "  ");
+			insert(_el$115, () => row.text);
 			effect((_p$) => {
-				var _v$11 = selected(row.id) ? text() : muted(), _v$12 = rowFg(row.state), _v$13 = selected(row.id) ? 1 : 0;
-				_v$11 !== _p$.e && (_p$.e = setProp(_el$117, "fg", _v$11, _p$.e));
-				_v$12 !== _p$.t && (_p$.t = setProp(_el$118, "fg", _v$12, _p$.t));
-				_v$13 !== _p$.a && (_p$.a = setProp(_el$118, "attributes", _v$13, _p$.a));
+				var _v$17 = selected(row.id) ? text() : muted(), _v$18 = rowFg(row.state), _v$19 = selected(row.id) ? 1 : 0;
+				_v$17 !== _p$.e && (_p$.e = setProp(_el$114, "fg", _v$17, _p$.e));
+				_v$18 !== _p$.t && (_p$.t = setProp(_el$115, "fg", _v$18, _p$.t));
+				_v$19 !== _p$.a && (_p$.a = setProp(_el$115, "attributes", _v$19, _p$.a));
 				return _p$;
 			}, {
 				e: void 0,
 				t: void 0,
 				a: void 0
 			});
-			return _el$116;
+			return _el$113;
 		})()
 	});
 	const detail = () => createComponent(For, {
@@ -13810,28 +16080,28 @@ function DispatchPanel(props) {
 			return model.detail();
 		},
 		children: (line, index) => (() => {
-			var _el$119 = createElement("text");
-			insert(_el$119, line);
-			effect((_$p) => setProp(_el$119, "fg", index() === 0 ? text() : muted(), _$p));
-			return _el$119;
+			var _el$116 = createElement("text");
+			insert(_el$116, line);
+			effect((_$p) => setProp(_el$116, "fg", index() === 0 ? text() : muted(), _$p));
+			return _el$116;
 		})()
 	});
 	const empty = () => (() => {
-		var _el$120 = createElement("text");
-		insertNode(_el$120, createTextNode(`No delegated sessions`));
-		effect((_$p) => setProp(_el$120, "fg", muted(), _$p));
-		return _el$120;
+		var _el$117 = createElement("text");
+		insertNode(_el$117, createTextNode(`No delegated sessions`));
+		effect((_$p) => setProp(_el$117, "fg", muted(), _$p));
+		return _el$117;
 	})();
 	return (() => {
-		var _el$122 = createElement("box"), _el$123 = createElement("text"), _el$124 = createElement("text"), _el$128 = createElement("box"), _el$129 = createElement("text");
-		insertNode(_el$122, _el$123);
-		insertNode(_el$122, _el$124);
-		insertNode(_el$122, _el$128);
-		insertNode(_el$122, _el$129);
-		setProp(_el$122, "flexDirection", "column");
-		setProp(_el$122, "width", "100%");
-		setProp(_el$122, "padding", 1);
-		insert(_el$122, createComponent(DispatchPanelKeymap, {
+		var _el$119 = createElement("box"), _el$120 = createElement("text"), _el$121 = createElement("text"), _el$125 = createElement("box"), _el$126 = createElement("text");
+		insertNode(_el$119, _el$120);
+		insertNode(_el$119, _el$121);
+		insertNode(_el$119, _el$125);
+		insertNode(_el$119, _el$126);
+		setProp(_el$119, "flexDirection", "column");
+		setProp(_el$119, "width", "100%");
+		setProp(_el$119, "padding", 1);
+		insert(_el$119, createComponent(DispatchPanelKeymap, {
 			get context() {
 				return props.context;
 			},
@@ -13839,30 +16109,30 @@ function DispatchPanel(props) {
 				return props.panel;
 			},
 			model
-		}), _el$123);
-		setProp(_el$123, "attributes", 1);
-		insert(_el$123, () => model.title());
-		insert(_el$122, createComponent(Show, {
+		}), _el$120);
+		setProp(_el$120, "attributes", 1);
+		insert(_el$120, () => model.title());
+		insert(_el$119, createComponent(Show, {
 			get when() {
 				return model.header();
 			},
 			children: (line) => (() => {
-				var _el$130 = createElement("text");
-				insert(_el$130, line);
-				effect((_$p) => setProp(_el$130, "fg", muted(), _$p));
-				return _el$130;
+				var _el$127 = createElement("text");
+				insert(_el$127, line);
+				effect((_$p) => setProp(_el$127, "fg", muted(), _$p));
+				return _el$127;
 			})()
-		}), _el$124);
-		insert(_el$124, () => dispatchPanelRule(props.panel.width - 2));
-		insert(_el$122, createComponent(Show, {
+		}), _el$121);
+		insert(_el$121, () => dispatchPanelRule(props.panel.width - 2));
+		insert(_el$119, createComponent(Show, {
 			get when() {
 				return model.layout().mode === "wide";
 			},
 			get fallback() {
 				return (() => {
-					var _el$131 = createElement("box");
-					setProp(_el$131, "flexDirection", "column");
-					insert(_el$131, createComponent(Show, {
+					var _el$128 = createElement("box");
+					setProp(_el$128, "flexDirection", "column");
+					insert(_el$128, createComponent(Show, {
 						get when() {
 							return model.rows().length > 0;
 						},
@@ -13870,34 +16140,34 @@ function DispatchPanel(props) {
 							return empty();
 						},
 						get children() {
-							var _el$132 = createElement("box");
-							setProp(_el$132, "flexDirection", "column");
-							insert(_el$132, rows);
-							return _el$132;
+							var _el$129 = createElement("box");
+							setProp(_el$129, "flexDirection", "column");
+							insert(_el$129, rows);
+							return _el$129;
 						}
 					}), null);
-					insert(_el$131, createComponent(Show, {
+					insert(_el$128, createComponent(Show, {
 						get when() {
 							return model.selectedID();
 						},
 						get children() {
-							var _el$133 = createElement("box"), _el$134 = createElement("box");
-							insertNode(_el$133, _el$134);
-							setProp(_el$133, "flexDirection", "column");
-							setProp(_el$134, "height", 1);
-							insert(_el$133, detail, null);
-							return _el$133;
+							var _el$130 = createElement("box"), _el$131 = createElement("box");
+							insertNode(_el$130, _el$131);
+							setProp(_el$130, "flexDirection", "column");
+							setProp(_el$131, "height", 1);
+							insert(_el$130, detail, null);
+							return _el$130;
 						}
 					}), null);
-					return _el$131;
+					return _el$128;
 				})();
 			},
 			get children() {
-				var _el$125 = createElement("box"), _el$126 = createElement("box");
-				insertNode(_el$125, _el$126);
-				setProp(_el$125, "flexDirection", "row");
-				setProp(_el$126, "flexDirection", "column");
-				insert(_el$126, createComponent(Show, {
+				var _el$122 = createElement("box"), _el$123 = createElement("box");
+				insertNode(_el$122, _el$123);
+				setProp(_el$122, "flexDirection", "row");
+				setProp(_el$123, "flexDirection", "column");
+				insert(_el$123, createComponent(Show, {
 					get when() {
 						return model.rows().length > 0;
 					},
@@ -13908,55 +16178,67 @@ function DispatchPanel(props) {
 						return rows();
 					}
 				}));
-				insert(_el$125, createComponent(Show, {
+				insert(_el$122, createComponent(Show, {
 					get when() {
 						return model.selectedID();
 					},
 					get children() {
-						var _el$127 = createElement("box");
-						setProp(_el$127, "flexDirection", "column");
-						insert(_el$127, detail);
-						effect((_$p) => setProp(_el$127, "width", model.layout().detailWidth, _$p));
-						return _el$127;
+						var _el$124 = createElement("box");
+						setProp(_el$124, "flexDirection", "column");
+						insert(_el$124, detail);
+						effect((_$p) => setProp(_el$124, "width", model.layout().detailWidth, _$p));
+						return _el$124;
 					}
 				}), null);
-				effect((_$p) => setProp(_el$126, "width", model.layout().listWidth, _$p));
-				return _el$125;
+				effect((_$p) => setProp(_el$123, "width", model.layout().listWidth, _$p));
+				return _el$122;
 			}
-		}), _el$128);
-		setProp(_el$128, "height", 1);
-		insert(_el$129, () => model.footer());
+		}), _el$125);
+		setProp(_el$125, "height", 1);
+		insert(_el$126, () => model.footer());
 		effect((_p$) => {
-			var _v$14 = text(), _v$15 = muted(), _v$16 = muted();
-			_v$14 !== _p$.e && (_p$.e = setProp(_el$123, "fg", _v$14, _p$.e));
-			_v$15 !== _p$.t && (_p$.t = setProp(_el$124, "fg", _v$15, _p$.t));
-			_v$16 !== _p$.a && (_p$.a = setProp(_el$129, "fg", _v$16, _p$.a));
+			var _v$20 = text(), _v$21 = muted(), _v$22 = muted();
+			_v$20 !== _p$.e && (_p$.e = setProp(_el$120, "fg", _v$20, _p$.e));
+			_v$21 !== _p$.t && (_p$.t = setProp(_el$121, "fg", _v$21, _p$.t));
+			_v$22 !== _p$.a && (_p$.a = setProp(_el$126, "fg", _v$22, _p$.a));
 			return _p$;
 		}, {
 			e: void 0,
 			t: void 0,
 			a: void 0
 		});
-		return _el$122;
+		return _el$119;
 	})();
 }
-/** App-level command claim: the only way into the panel. It registers the
-*  `pantheon.dispatch.open` command (palette + `/dispatch`) and renders nothing;
-*  the panel itself lives behind its own `session.panel` claim. */
-function DispatchCommandLayer(props) {
+/** Open the interactive Todo dialog on the newest `todowrite` of the current
+*  session. Re-reads the transcript on every refresh, so it follows the agent. */
+function openTodoPanel(context) {
+	const readItems = () => {
+		try {
+			const route = context?.ui?.router?.current?.();
+			const id = route?.type === "session" ? route.sessionID : void 0;
+			if (!isValidSessionID(id)) return [];
+			return latestTodoItems(readSessionMessages(context, id)) ?? [];
+		} catch {
+			return [];
+		}
+	};
+	openTodoDialog(context, readItems);
+}
+/** App-level session command layer: registers `/pantheon-todo` and renders
+*  nothing; the dispatch panel itself opens from the sidebar click or Cockpit. */
+function PantheonSessionCommandLayer(props) {
+	const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === "pt-BR";
 	props.context.keymap.layer(() => ({
 		mode: "global",
 		commands: [{
-			id: "pantheon.dispatch.open",
-			title: "Pantheon: Dispatch",
+			id: "pantheon.todo.open",
+			title: isPt() ? "Pantheon: Tarefas da Sessão (Todo)" : "Pantheon: Session Tasks (Todo)",
 			group: "Pantheon",
 			palette: true,
-			slash: {
-				name: "dispatch",
-				aliases: ["pantheon-dispatch"]
-			},
+			slash: { name: "pantheon-todo" },
 			run: () => {
-				openDispatchPanel(props.context);
+				openTodoPanel(props.context);
 			}
 		}]
 	}));
@@ -13968,12 +16250,13 @@ function DispatchCommandLayer(props) {
 *  bind would fight it. The window's in-dialog binds stay gated by
 *  `enabled: () => open()` inside pantheon-settings.tsx. */
 function PantheonSettingsCommandLayer(props) {
+	const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === "pt-BR";
 	props.context.keymap.layer(() => ({
 		mode: "global",
 		commands: [
 			{
 				id: "pantheon.settings.open",
-				title: "Pantheon: Settings",
+				title: isPt() ? "Pantheon: Configurações & Preferências" : "Pantheon: Settings & Preferences",
 				group: "Pantheon",
 				palette: true,
 				slash: { name: "pantheon-settings" },
@@ -13982,31 +16265,8 @@ function PantheonSettingsCommandLayer(props) {
 				}
 			},
 			{
-				id: "pantheon.updates.open",
-				title: "Pantheon: Updates & Cleanup",
-				group: "Pantheon",
-				palette: true,
-				slash: { name: "pantheon-updates" },
-				run: () => {
-					openPantheonSettings(props.context, { initialTab: "updates" });
-				}
-			},
-			{
-				id: "pantheon.whats-new.open",
-				title: "Pantheon: What's New",
-				group: "Pantheon",
-				palette: true,
-				slash: {
-					name: "pantheon-whats-new",
-					aliases: ["whats-new"]
-				},
-				run: () => {
-					maybeShowWhatsNew(props.context, { force: true });
-				}
-			},
-			{
 				id: "pantheon.artifacts.open",
-				title: "Pantheon: Artifacts",
+				title: isPt() ? "Pantheon: Ver planos, relatórios e decisões" : "Pantheon: Browse plans, reports & architecture decisions",
 				group: "Pantheon",
 				palette: true,
 				slash: {
@@ -14019,7 +16279,7 @@ function PantheonSettingsCommandLayer(props) {
 			},
 			{
 				id: "pantheon.cockpit.open",
-				title: "Pantheon: Mission Control Cockpit",
+				title: isPt() ? "Pantheon: Painel da Equipe & Segurança (Cockpit)" : "Pantheon: Team & Safety Cockpit",
 				group: "Pantheon",
 				palette: true,
 				slash: {
@@ -14055,13 +16315,21 @@ function useWorkspaceArtifacts(context) {
 *  this keeps a compact Pantheon line visible on the home footer meanwhile. */
 function HomeStatus(props) {
 	const preset = useActivePreset(props.context).preset;
-	const availableUpdate = useAvailableUpdate("2.4.0");
+	const availableUpdate = useAvailableUpdate("2.5.0");
 	const artifacts = useWorkspaceArtifacts(props.context);
 	const activePlan = () => artifacts().find((entry) => entry.kind === "plan");
 	const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === "pt-BR";
-	const accent = () => resolveAccentColor(tuiDraftPreview()?.theme?.accent ?? tuiPrefs().theme?.accent, props.context.theme);
+	const isLight = () => props.context?.themeMode === "light";
+	const olympus = () => isLight() ? "#5b46e5" : "#a896ff";
+	const accent = () => {
+		const pref = tuiDraftPreview()?.theme?.accent ?? tuiPrefs().theme?.accent;
+		if (pref && pref !== "host" && pref !== "pantheon") return resolveAccentColor(pref, props.context.theme);
+		const hostWarn = props.context.theme?.text?.feedback?.warning?.base;
+		if (pref === "host" && hostWarn) return hostWarn;
+		return olympus();
+	};
 	const muted = () => props.context.theme?.text?.muted ?? props.context.theme?.text?.base;
-	const updateBadge = () => formatUpdateBadge("2.4.0", availableUpdate(), {
+	const updateBadge = () => formatUpdateBadge("2.5.0", availableUpdate(), {
 		isPt: isPt(),
 		compact: true
 	});
@@ -14070,78 +16338,114 @@ function HomeStatus(props) {
 			return tuiPrefs().footer.home;
 		},
 		get children() {
-			var _el$135 = createElement("box"), _el$136 = createElement("text"), _el$139 = createElement("box"), _el$140 = createElement("text");
-			insertNode(_el$135, _el$136);
-			insertNode(_el$135, _el$139);
-			setProp(_el$135, "flexDirection", "row");
-			insert(_el$136, () => `Pantheon v2.4.0${preset().name ? ` ▸ ${preset().name}` : ""}`);
-			insert(_el$135, createComponent(Show, {
+			var _el$132 = createElement("box"), _el$133 = createElement("box"), _el$134 = createElement("box"), _el$135 = createElement("text"), _el$137 = createElement("text"), _el$140 = createElement("box"), _el$141 = createElement("text"), _el$142 = createElement("box"), _el$143 = createElement("text"), _el$145 = createElement("box"), _el$146 = createElement("text"), _el$147 = createElement("text");
+			insertNode(_el$132, _el$133);
+			insertNode(_el$132, _el$147);
+			setProp(_el$132, "flexDirection", "column");
+			insertNode(_el$133, _el$134);
+			insertNode(_el$133, _el$140);
+			insertNode(_el$133, _el$142);
+			insertNode(_el$133, _el$145);
+			setProp(_el$133, "flexDirection", "row");
+			setProp(_el$133, "flexWrap", "wrap");
+			insertNode(_el$134, _el$135);
+			insertNode(_el$134, _el$137);
+			setProp(_el$134, "flexDirection", "row");
+			setProp(_el$134, "onMouseDown", stopMouseEvent);
+			setProp(_el$134, "onMouseUp", (event) => handleMouseClick(event, () => {
+				openPantheonCockpit(props.context, resolveSidebarCwd(props.context));
+			}));
+			insertNode(_el$135, createTextNode(`◈ `));
+			setProp(_el$135, "attributes", 1);
+			insert(_el$137, () => `Pantheon v2.5.0${preset().name ? ` ▸ ${preset().name}` : ""}`);
+			insert(_el$133, createComponent(Show, {
 				get when() {
 					return updateBadge();
 				},
 				children: (badge) => (() => {
-					var _el$142 = createElement("box"), _el$143 = createElement("text");
-					insertNode(_el$142, _el$143);
-					setProp(_el$142, "onMouseDown", stopMouseEvent);
-					setProp(_el$142, "onMouseUp", (event) => handleMouseClick(event, () => {
+					var _el$148 = createElement("box"), _el$149 = createElement("text");
+					insertNode(_el$148, _el$149);
+					setProp(_el$148, "onMouseDown", stopMouseEvent);
+					setProp(_el$148, "onMouseUp", (event) => handleMouseClick(event, () => {
 						openPantheonSettings(props.context, { initialTab: "updates" });
 					}));
-					insert(_el$143, () => ` · ${badge()}`);
-					effect((_$p) => setProp(_el$143, "fg", accent(), _$p));
-					return _el$142;
+					insert(_el$149, () => ` · ${badge()}`);
+					effect((_$p) => setProp(_el$149, "fg", accent(), _$p));
+					return _el$148;
 				})()
-			}), _el$139);
-			insert(_el$135, createComponent(Show, {
+			}), _el$140);
+			insert(_el$133, createComponent(Show, {
 				get when() {
 					return activePlan();
 				},
 				children: (plan) => (() => {
-					var _el$144 = createElement("box"), _el$145 = createElement("text");
-					insertNode(_el$144, _el$145);
-					setProp(_el$144, "onMouseDown", stopMouseEvent);
-					setProp(_el$144, "onMouseUp", (event) => handleMouseClick(event, () => {
+					var _el$150 = createElement("box"), _el$151 = createElement("text");
+					insertNode(_el$150, _el$151);
+					setProp(_el$150, "onMouseDown", stopMouseEvent);
+					setProp(_el$150, "onMouseUp", (event) => handleMouseClick(event, () => {
 						openArtifactsDialog(props.context, resolveSidebarCwd(props.context), { initialArtifactId: plan().id });
 					}));
-					insert(_el$145, () => ` · ▸ Plan: ${truncateLabel(plan().title, 20)}`);
-					effect((_$p) => setProp(_el$145, "fg", accent(), _$p));
-					return _el$144;
+					insert(_el$151, () => ` · ${isPt() ? "▸ Plano" : "▸ Plan"}: ${truncateLabel(plan().title, 20)}`);
+					effect((_$p) => setProp(_el$151, "fg", accent(), _$p));
+					return _el$150;
 				})()
-			}), _el$139);
-			insert(_el$135, createComponent(Show, {
+			}), _el$140);
+			insert(_el$133, createComponent(Show, {
 				get when() {
 					return artifacts().length > 0;
 				},
 				get children() {
-					var _el$137 = createElement("box"), _el$138 = createElement("text");
-					insertNode(_el$137, _el$138);
-					setProp(_el$137, "onMouseDown", stopMouseEvent);
-					setProp(_el$137, "onMouseUp", (event) => handleMouseClick(event, () => {
+					var _el$138 = createElement("box"), _el$139 = createElement("text");
+					insertNode(_el$138, _el$139);
+					setProp(_el$138, "onMouseDown", stopMouseEvent);
+					setProp(_el$138, "onMouseUp", (event) => handleMouseClick(event, () => {
 						openArtifactsDialog(props.context, resolveSidebarCwd(props.context));
 					}));
-					insert(_el$138, (() => {
-						var _c$2 = memo(() => !!isPt());
-						return () => _c$2() ? ` · Artefatos (${artifacts().length})` : ` · Artifacts (${artifacts().length})`;
+					insert(_el$139, (() => {
+						var _c$5 = memo(() => !!isPt());
+						return () => _c$5() ? ` · Docs & Planos (${artifacts().length})` : ` · Docs & Plans (${artifacts().length})`;
 					})());
-					effect((_$p) => setProp(_el$138, "fg", muted(), _$p));
-					return _el$137;
+					effect((_$p) => setProp(_el$139, "fg", muted(), _$p));
+					return _el$138;
 				}
-			}), _el$139);
-			insertNode(_el$139, _el$140);
-			setProp(_el$139, "onMouseDown", stopMouseEvent);
-			setProp(_el$139, "onMouseUp", (event) => handleMouseClick(event, () => {
+			}), _el$140);
+			insertNode(_el$140, _el$141);
+			setProp(_el$140, "onMouseDown", stopMouseEvent);
+			setProp(_el$140, "onMouseUp", (event) => handleMouseClick(event, () => {
+				openTodoPanel(props.context);
+			}));
+			insert(_el$141, () => isPt() ? " · Tarefas" : " · Tasks");
+			insertNode(_el$142, _el$143);
+			setProp(_el$142, "onMouseDown", stopMouseEvent);
+			setProp(_el$142, "onMouseUp", (event) => handleMouseClick(event, () => {
 				openPantheonCockpit(props.context, resolveSidebarCwd(props.context));
 			}));
-			insertNode(_el$140, createTextNode(` · ◈ Cockpit`));
+			insertNode(_el$143, createTextNode(` · Cockpit`));
+			insertNode(_el$145, _el$146);
+			setProp(_el$145, "onMouseDown", stopMouseEvent);
+			setProp(_el$145, "onMouseUp", (event) => handleMouseClick(event, () => {
+				openPantheonSettings(props.context);
+			}));
+			insert(_el$146, () => isPt() ? " · Ajustes" : " · Settings");
+			insert(_el$147, () => isPt() ? "Atalhos: /pantheon-cockpit (Equipe) · /pantheon-artifacts (Docs & Planos) · /pantheon-todo (Tarefas) · /pantheon-settings" : "Commands: /pantheon-cockpit (Team) · /pantheon-artifacts (Docs & Plans) · /pantheon-todo (Tasks) · /pantheon-settings");
 			effect((_p$) => {
-				var _v$17 = muted(), _v$18 = muted();
-				_v$17 !== _p$.e && (_p$.e = setProp(_el$136, "fg", _v$17, _p$.e));
-				_v$18 !== _p$.t && (_p$.t = setProp(_el$140, "fg", _v$18, _p$.t));
+				var _v$23 = olympus(), _v$24 = muted(), _v$25 = muted(), _v$26 = accent(), _v$27 = muted(), _v$28 = muted();
+				_v$23 !== _p$.e && (_p$.e = setProp(_el$135, "fg", _v$23, _p$.e));
+				_v$24 !== _p$.t && (_p$.t = setProp(_el$137, "fg", _v$24, _p$.t));
+				_v$25 !== _p$.a && (_p$.a = setProp(_el$141, "fg", _v$25, _p$.a));
+				_v$26 !== _p$.o && (_p$.o = setProp(_el$143, "fg", _v$26, _p$.o));
+				_v$27 !== _p$.i && (_p$.i = setProp(_el$146, "fg", _v$27, _p$.i));
+				_v$28 !== _p$.n && (_p$.n = setProp(_el$147, "fg", _v$28, _p$.n));
 				return _p$;
 			}, {
 				e: void 0,
-				t: void 0
+				t: void 0,
+				a: void 0,
+				o: void 0,
+				i: void 0,
+				n: void 0
 			});
-			return _el$135;
+			return _el$132;
 		}
 	});
 }
@@ -14197,17 +16501,17 @@ function PromptFooter(props) {
 			return memo(() => !!tuiPrefs().footer.prompt)() && model.running() > 0;
 		},
 		get children() {
-			var _el$146 = createElement("text");
-			insert(_el$146, () => `▸${model.preset().name ?? "default"} · ✦${model.running()} ativos`);
-			effect((_$p) => setProp(_el$146, "fg", muted(), _$p));
-			return _el$146;
+			var _el$152 = createElement("text");
+			insert(_el$152, () => `▸${model.preset().name ?? "default"} · ✦${model.running()} ativos`);
+			effect((_$p) => setProp(_el$152, "fg", muted(), _$p));
+			return _el$152;
 		}
 	});
 }
 const plugin = Plugin.define({
 	id: "pantheon.tui",
 	setup(context) {
-		const currentVer = "2.4.0";
+		const currentVer = "2.5.0";
 		const globalState = globalThis;
 		const existing = globalState[SINGLETON];
 		if (existing) {
@@ -14283,7 +16587,7 @@ const plugin = Plugin.define({
 		});
 		const unregisterCommands = context.ui.slot({
 			append: "app",
-			render: () => createComponent(DispatchCommandLayer, { context })
+			render: () => createComponent(PantheonSessionCommandLayer, { context })
 		});
 		const unregisterSettingsCommands = context.ui.slot({
 			append: "app",
@@ -14293,7 +16597,14 @@ const plugin = Plugin.define({
 			setupPantheonSettings(context, { renderSidebar: (ctx) => createComponent(Sidebar, { context: ctx }) });
 		} catch {}
 		try {
-			setupPantheonCockpit(context, () => resolveSidebarCwd(context));
+			setupPantheonCockpit(context, () => resolveSidebarCwd(context), {
+				children: collectCockpitChildren,
+				telemetry: collectCockpitTelemetry,
+				openArtifacts: (initialArtifactId) => openArtifactsDialog(context, resolveSidebarCwd(context), initialArtifactId ? { initialArtifactId } : void 0)
+			});
+		} catch {}
+		try {
+			setupPantheonArtifacts(context, () => resolveSidebarCwd(context));
 		} catch {}
 		const unregisterSettingsSlot = context.ui.slot({
 			append: "session.composer.top",
@@ -14329,6 +16640,6 @@ const plugin = Plugin.define({
 	}
 });
 //#endregion
-export { BLOCK_ICONS, CONTEXT_BAR_CELLS, CONTEXT_BAR_EMPTY_CELL, CONTEXT_BAR_FILLED_CELL, DELEGATION_CHILD_STATUS_GRACE_MS, DISPATCH_AGENT_CEILING, DISPATCH_AGENT_WIDTH, DISPATCH_COST_WIDTH, DISPATCH_COUNT_WIDTH, DISPATCH_DONE_MARKER, DISPATCH_DURATION_WIDTH, DISPATCH_GROUP_COST_WIDTH, DISPATCH_KIND_ORIGIN_LABELS, DISPATCH_MAX_LINES, DISPATCH_MAX_WIDTH, DISPATCH_MIN_AGENT_WIDTH, DISPATCH_MODEL_WIDTH, DISPATCH_PANEL_AGENT_WIDTH, DISPATCH_PANEL_COMMANDS, DISPATCH_PANEL_COST_WIDTH, DISPATCH_PANEL_DASH, DISPATCH_PANEL_DURATION_WIDTH, DISPATCH_PANEL_EMPTY_TEXT, DISPATCH_PANEL_FULLSCREEN_BADGE, DISPATCH_PANEL_HEADER_MARKER, DISPATCH_PANEL_KIND_WIDTH, DISPATCH_PANEL_MIN_AGENT_WIDTH, DISPATCH_PANEL_NAME, DISPATCH_PANEL_PAGE_SIZE, DISPATCH_PANEL_RULE_CHAR, DISPATCH_PANEL_SELECTION_GUTTER, DISPATCH_PANEL_SELECTION_MARKER, DISPATCH_PANEL_TITLE_WIDTH, DISPATCH_PANEL_TOAST, DISPATCH_PANEL_WIDE_MIN_WIDTH, DISPATCH_RUNNING_CEILING, GIT_ARROW_DOWN, GIT_ARROW_UP, GIT_CHANGES_DEBOUNCE_MS, GIT_CLI_DEBOUNCE_MS, GIT_CLI_MAX_BUFFER, GIT_CLI_MIN_INTERVAL_MS, GIT_CLI_TIMEOUT_MS, HEADER_MAX_WIDTH, MODEL_USAGE_COST_WIDTH, MODEL_USAGE_DEBOUNCE_MS, MODEL_USAGE_MESSAGE_LIMIT, MODEL_USAGE_MODEL_WIDTH, MODEL_USAGE_SESSION_LIMIT, MODEL_USAGE_TOKEN_WIDTH, MODEL_USAGE_VISIBLE_CEILING, PRESET_MARKER, SIDEBAR_REFRESH_EVENTS, SIDEBAR_WAITING_LABEL, SPEND_30D_LABEL, SPEND_30D_MS, SPEND_LINE_SEPARATOR, SPEND_PROBE_TOLERANCE_MS, SPEND_PROBE_WINDOW_MS, SPEND_REFRESH_DEBOUNCE_MS, SPEND_TODAY_LABEL, TODO_TEXT_WIDTH, TODO_VISIBLE_CEILING, UNKNOWN_AGENT, agentKey, buildDispatchBlock, cacheHitPercent, ceilingModelUsage, ceilingTodoItems, cellWidth, childAgentRowText, classifyDispatchKind, classifyToolPart, collectChildAgentUsage, collectDispatch, collectModelUsage, collectSubagentCalls, collectWarmupTargets, completedSummaryText, computeContextUsage, contextBar, contextBarFilled, contextBlockRows, contextPerformanceLine, contextProgressColor, contextSpendLine, contextSpendLines, contextUsageTone, countGitChanges, countSessionCompactions, countToolCalls, countUserTurns, createDispatchPanelModel, createFooterModel, createSidebarModel, plugin as default, defaultGitExec, delegationStateFromOutcome, delegationStateFromStatus, detectDelegationCompletions, dispatchAgentText, dispatchElapsed, dispatchHeaderSummary, dispatchKindFromAgent, dispatchKindFromPrefix, dispatchKindSuffix, dispatchModelText, dispatchPanelCell, dispatchPanelDetail, dispatchPanelFooter, dispatchPanelHeader, dispatchPanelKeymapLayer, dispatchPanelLayout, dispatchPanelMarker, dispatchPanelRangeText, dispatchPanelRowText, dispatchPanelRows, dispatchPanelRule, dispatchPanelTitle, dispatchPanelWindow, dispatchTokenLine, dispatchTokens, dispatchTotalCost, enrichDispatchEntries, extractChildActivity, extractCompactionInfo, extractTokenAnatomy, failedSuffixText, formatCompactionBadge, formatContextWindow, formatDispatchCost, formatDispatchDuration, formatGitChanges, formatGitSnapshot, formatSpendUSD, formatSpent, formatTokenAnatomyLine, formatTokenAnatomySplit, formatTokenCount, formatToolCallLine, formatToolDomainLine, formatTurnCostLine, formatTurnCostUSD, formatTurnsBadge, formatUsageCost, formatUsageTokens, gitProbeAllowed, hiddenChildAgentsText, hiddenModelUsageText, hiddenTodoText, isTodoStatus, isValidSessionID, lastAssistantWithTokens, latestTodoItems, latestTurnCost, messageTokensTotal, modelRefID, modelUsageRowLines, modelUsageRowText, modelUsageRows, navigateToSession, openDispatchPanel, orderDispatchEntries, orderTodoItems, padCell, parseGitAheadBehind, parseGitStatusPorcelain, parsePresetOverrides, parseTodoItems, performDispatchPanelAction, presetFromEnv, presetHeaderLine, providerIDFromModels, providerIDFromRef, readGitSnapshot, resetSpendUnit, resolveActiveModelRef, resolveActivePresetForTui, resolveContextLimit, resolveGateStatus, resolveModelContextSnapshot, resolvedSpendUnit, runDispatchPanelCommand, runningChildRowText, shortModelID, shortSessionID, sidebarMoneyLines, sidebarPlaceholder, sidebarTextLines, spendWindows, spinnerFrame, startOfLocalDay, statsCost, statsRangeMatches, summarizeToolDomains, toDelegationView, toDispatchEntry, todoRowText, todoTone, transcriptWindow, truncateLabel, turnTokensPerSecond, withBlockSpacers };
+export { BLOCK_ICONS, CONTEXT_BAR_CELLS, CONTEXT_BAR_EMPTY_CELL, CONTEXT_BAR_FILLED_CELL, DELEGATION_CHILD_STATUS_GRACE_MS, DISPATCH_AGENT_CEILING, DISPATCH_AGENT_WIDTH, DISPATCH_COST_WIDTH, DISPATCH_COUNT_WIDTH, DISPATCH_DONE_MARKER, DISPATCH_DURATION_WIDTH, DISPATCH_GROUP_COST_WIDTH, DISPATCH_KIND_ORIGIN_LABELS, DISPATCH_MAX_LINES, DISPATCH_MAX_WIDTH, DISPATCH_MIN_AGENT_WIDTH, DISPATCH_MODEL_WIDTH, DISPATCH_PANEL_AGENT_WIDTH, DISPATCH_PANEL_COMMANDS, DISPATCH_PANEL_COST_WIDTH, DISPATCH_PANEL_DASH, DISPATCH_PANEL_DURATION_WIDTH, DISPATCH_PANEL_EMPTY_TEXT, DISPATCH_PANEL_FULLSCREEN_BADGE, DISPATCH_PANEL_HEADER_MARKER, DISPATCH_PANEL_KIND_WIDTH, DISPATCH_PANEL_MIN_AGENT_WIDTH, DISPATCH_PANEL_NAME, DISPATCH_PANEL_PAGE_SIZE, DISPATCH_PANEL_RULE_CHAR, DISPATCH_PANEL_SELECTION_GUTTER, DISPATCH_PANEL_SELECTION_MARKER, DISPATCH_PANEL_TITLE_WIDTH, DISPATCH_PANEL_TOAST, DISPATCH_PANEL_WIDE_MIN_WIDTH, DISPATCH_RUNNING_CEILING, GIT_ARROW_DOWN, GIT_ARROW_UP, GIT_CHANGES_DEBOUNCE_MS, GIT_CLI_DEBOUNCE_MS, GIT_CLI_MAX_BUFFER, GIT_CLI_MIN_INTERVAL_MS, GIT_CLI_TIMEOUT_MS, HEADER_MAX_WIDTH, MODEL_USAGE_COST_WIDTH, MODEL_USAGE_DEBOUNCE_MS, MODEL_USAGE_MESSAGE_LIMIT, MODEL_USAGE_MODEL_WIDTH, MODEL_USAGE_SESSION_LIMIT, MODEL_USAGE_TOKEN_WIDTH, MODEL_USAGE_VISIBLE_CEILING, PRESET_MARKER, SIDEBAR_REFRESH_EVENTS, SIDEBAR_WAITING_LABEL, SPEND_30D_LABEL, SPEND_30D_MS, SPEND_LINE_SEPARATOR, SPEND_PROBE_TOLERANCE_MS, SPEND_PROBE_WINDOW_MS, SPEND_REFRESH_DEBOUNCE_MS, SPEND_TODAY_LABEL, TODO_TEXT_WIDTH, TODO_VISIBLE_CEILING, UNKNOWN_AGENT, agentKey, buildDispatchBlock, cacheHitPercent, ceilingModelUsage, ceilingTodoItems, cellWidth, childAgentRowText, classifyDispatchKind, classifyToolPart, collectChildAgentUsage, collectCockpitChildren, collectCockpitTelemetry, collectDispatch, collectModelUsage, collectSubagentCalls, collectWarmupTargets, completedSummaryText, computeContextUsage, contextBar, contextBarFilled, contextBlockRows, contextPerformanceLine, contextProgressColor, contextSpendLine, contextSpendLines, contextUsageTone, countGitChanges, countSessionCompactions, countToolCalls, countUserTurns, createDispatchPanelModel, createFooterModel, createSidebarModel, plugin as default, defaultGitExec, delegationStateFromOutcome, delegationStateFromStatus, detectDelegationCompletions, dispatchAgentText, dispatchElapsed, dispatchHeaderSummary, dispatchKindFromAgent, dispatchKindFromPrefix, dispatchKindSuffix, dispatchModelText, dispatchPanelCell, dispatchPanelDetail, dispatchPanelFooter, dispatchPanelHeader, dispatchPanelKeymapLayer, dispatchPanelLayout, dispatchPanelMarker, dispatchPanelRangeText, dispatchPanelRowText, dispatchPanelRows, dispatchPanelRule, dispatchPanelTitle, dispatchPanelWindow, dispatchTokenLine, dispatchTokens, dispatchTotalCost, enrichDispatchEntries, extractChildActivity, extractCompactionInfo, extractTokenAnatomy, failedSuffixText, formatCompactionBadge, formatContextWindow, formatDispatchCost, formatDispatchDuration, formatGitChanges, formatGitSnapshot, formatSpendUSD, formatSpent, formatTokenAnatomyLine, formatTokenAnatomySplit, formatTokenCount, formatToolCallLine, formatToolDomainLine, formatTurnCostLine, formatTurnCostUSD, formatTurnsBadge, formatUsageCost, formatUsageTokens, gitProbeAllowed, hiddenChildAgentsText, hiddenModelUsageText, hiddenTodoText, isTodoStatus, isValidSessionID, lastAssistantWithTokens, latestTodoItems, latestTurnCost, messageTokensTotal, modelRefID, modelUsageRowLines, modelUsageRowText, modelUsageRows, navigateToSession, openDispatchPanel, openTodoPanel, orderDispatchEntries, orderTodoItems, padCell, parseGitAheadBehind, parseGitStatusPorcelain, parsePresetOverrides, parseTodoItems, performDispatchPanelAction, presetFromEnv, presetHeaderLine, providerIDFromModels, providerIDFromRef, readGitSnapshot, resetSpendUnit, resolveActiveModelRef, resolveActivePresetForTui, resolveContextLimit, resolveGateStatus, resolveModelContextSnapshot, resolvedSpendUnit, runDispatchPanelCommand, runningChildRowText, shortModelID, shortSessionID, sidebarMoneyLines, sidebarPlaceholder, sidebarTextLines, spendWindows, spinnerFrame, startOfLocalDay, statsCost, statsRangeMatches, summarizeToolDomains, toDelegationView, toDispatchEntry, todoRowText, todoTone, transcriptWindow, truncateLabel, turnTokensPerSecond, withBlockSpacers };
 
 //# sourceMappingURL=tui.js.map
