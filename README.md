@@ -60,7 +60,7 @@ flowchart LR
 | **Custodian (`@iris`)** | Manages GitHub workflows, releases, and persistent project memory. |
 | **Reviewer (`@themis`)** | Independent read-only auditor that verifies tests, lint, and security before sign-off. |
 
-> Need temporary parallel help? Pantheon also spawns single-task subagents (`Runs & Subagents`) in isolated Git worktrees (sharing `.pantheon/memory` by default; set `PANTHEON_ISOLATE_WORKTREE_MEMORY=1` to isolate).
+> Need temporary parallel help? Pantheon also spawns single-task subagents (`Runs & Subagents`) in isolated Git worktrees (sharing `.pantheon/memory` by default; set `PANTHEON_ISOLATE_WORKTREE_MEMORY=1` to isolate). Every dispatch uses a concise, role-specific handoff brief routed by qualitative complexity and risk rather than fixed file or line thresholds.
 
 ### Visual Surfaces (Terminal TUI & OpenCode Desktop)
 
