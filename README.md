@@ -4,7 +4,7 @@
 
 > **Multi-agent coding made simple.**
 
-**A multi-agent orchestration plugin for OpenCode** that carries a request from plan to reviewed, tested code with 8 specialized roles, enforced TDD, and explicit human approval gates — without giving up control of your repository.
+**A multi-agent orchestration plugin for OpenCode** that carries a request from plan to reviewed, tested code with 8 specialized agents, enforced TDD, and explicit human approval gates — without giving up control of your repository.
 
 [Português (Brasil)](README.pt-BR.md) · [Docs Portal](https://ils15.github.io/pantheon-opencode/) · [Glossary](docs/reference/glossary.md) · [Repository](https://github.com/ils15/pantheon-opencode) · [MIT License](LICENSE)
 
