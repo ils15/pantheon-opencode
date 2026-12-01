@@ -73,32 +73,39 @@ markdown_extensions:
       permalink: true
 
 nav:
-  - Home: index.md
-  - Overview: OVERVIEW.md
-  - Getting Started:
+  - 1. Welcome: index.md
+  - 2. Overview & Glossary:
+      - How Pantheon Routes Work: OVERVIEW.md
+      - Plain-Language Glossary: reference/glossary.md
+  - 3. Getting Started:
       - Installation: INSTALLATION.md
       - Quick Start: QUICKSTART.md
       - Upgrading: UPGRADING.md
-      - Upgrading (Português): UPGRADING.pt-BR.md
-  - Guides & Tutorials:
+      - Compatibility: COMPATIBILITY.md
+  - 4. First Workflows:
       - First Project (End-to-End): guides/first-project.md
-      - Fast CLI Utility (@talos): guides/cli-tool.md
-      - Agent Capability Matrix: AGENT-CAPABILITY-MATRIX.md
-      - Deepwork Blueprint: guides/deepwork.md
-      - Pantheon Vision: guides/vision.md
-      - Practical Cookbook: guides/cookbook.md
+      - Fast CLI Utility (@hermes): guides/cli-tool.md
       - Execution Modes: guides/execution-modes.md
-  - Compatibility: COMPATIBILITY.md
-  - Settings & TUI: SETTINGS.md
-  - Architecture: ARCHITECTURE.md
-  - Agents & Skills: agents/README.md
-  - Permissions, Gates & Delegation: PERMISSIONS-QUALITY-DELEGATION.md
-  - OpenCode 2.x: opencode.md
-  - MCP: MCP.md
-  - MCP Tools: mcp-tools.md
-  - Memory: MEMORY.md
-  - Platforms: PLATFORMS.md
-  - Reference:
+  - 5. Planning & Docs:
+      - Deepwork Blueprint: guides/deepwork.md
+      - Docs & Plans (`/pantheon-artifacts`): ARTIFACTS.md
+      - Pantheon Vision: guides/vision.md
+  - 6. Visual Surfaces (TUI & Desktop):
+      - Settings, Cockpit & TUI: SETTINGS.md
+      - Visual Identity: design/visual-identity.md
+      - OpenCode 2.x Integration: opencode.md
+      - Platforms: PLATFORMS.md
+  - 7. Practical Recipes:
+      - Practical Cookbook: guides/cookbook.md
+  - 8. Agents, Governance & Architecture:
+      - Agent Capability Matrix: AGENT-CAPABILITY-MATRIX.md
+      - Agents & Skills: agents/README.md
+      - Permissions, Gates & Delegation: PERMISSIONS-QUALITY-DELEGATION.md
+      - Architecture: ARCHITECTURE.md
+      - MCP: MCP.md
+      - MCP Tools: mcp-tools.md
+      - Memory: MEMORY.md
+  - 9. Technical Reference:
       - Local Decision Router: reference/local-decision-router.md
       - Native Decisions (Jev): reference/native-decisions.md
       - Offline Evaluation: reference/offline-evaluation.md
@@ -106,29 +113,32 @@ nav:
       - Skill Search Design: reference/skill-search-design.md
       - Environment Variables: reference/env-vars.md
       - Code Mode: reference/code-mode.md
-  - Release Process:
-      - Release Process: RELEASING.md
+      - What's New Dialog: reference/whats-new.md
+  - 10. Releases & Governance:
       - Release Highlights: releases/highlights.md
-  - Branch Protection: BRANCH-PROTECTION.md
+      - Release Process: RELEASING.md
+      - Branch Protection: BRANCH-PROTECTION.md
+      - Contributing: https://github.com/ils15/pantheon-opencode/blob/main/CONTRIBUTING.md
   - Documentação (Português):
-      - Início: pt-BR/index.md
-      - Começando:
-          - Início Rápido: pt-BR/QUICKSTART.md
+      - 1. Início: pt-BR/index.md
+      - 2. Glossário: pt-BR/reference/glossary.md
+      - 3. Começando:
           - Instalação: pt-BR/INSTALLATION.md
+          - Início Rápido: pt-BR/QUICKSTART.md
           - Atualização: UPGRADING.pt-BR.md
-      - Guias & Tutoriais:
+          - Compatibilidade: pt-BR/COMPATIBILITY.md
+      - 4. Guias & Tutoriais:
           - Primeiro Projeto (Ponta a Ponta): pt-BR/guides/first-project.md
-          - Utilitário CLI (@talos): pt-BR/guides/cli-tool.md
-          - Matriz de Agentes: pt-BR/AGENT-CAPABILITY-MATRIX.md
+          - Utilitário CLI (@hermes): pt-BR/guides/cli-tool.md
           - Blueprint Deepwork: pt-BR/guides/deepwork.md
+          - Docs & Planos (`/pantheon-artifacts`): pt-BR/ARTIFACTS.md
+          - Configurações & TUI: pt-BR/SETTINGS.md
           - Visão Multimodal: pt-BR/guides/vision.md
           - Livro de Receitas (Cookbook): pt-BR/guides/cookbook.md
-      - Sistema & Ferramentas:
+      - 5. Sistema & Governança:
+          - Matriz de Agentes: pt-BR/AGENT-CAPABILITY-MATRIX.md
           - Arquitetura: pt-BR/ARCHITECTURE.md
-          - Compatibilidade: pt-BR/COMPATIBILITY.md
           - Servidores MCP: pt-BR/MCP.md
           - Memória: pt-BR/MEMORY.md
-      - Governança & Release:
           - Processo de Release: pt-BR/RELEASING.md
           - Proteção da Branch main: pt-BR/BRANCH-PROTECTION.md
-  - Contributing: https://github.com/ils15/pantheon-opencode/blob/main/CONTRIBUTING.md

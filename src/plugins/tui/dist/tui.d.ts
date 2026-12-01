@@ -1,5 +1,30 @@
 import { Accessor } from "solid-js";
 import { Context, KeymapLayer, PanelInput } from "@opencode/plugin/tui/context";
+//#region src/cockpit-state.d.ts
+interface CockpitChildEntry {
+  readonly id: string;
+  readonly agent: string;
+  readonly kind: string;
+  readonly status: 'running' | 'completed' | 'failed' | 'interrupted' | 'unknown';
+  readonly cost: number;
+  readonly startedAt: number;
+  readonly updatedAt: number;
+  readonly tokens: number;
+  readonly model?: string;
+  /** What the parent asked this child to do (the `subagent` call description). */
+  readonly description?: string;
+  /** Live activity read from the child's own transcript. */
+  readonly activity?: CockpitChildActivity;
+  /** The child is blocked on the user (permission/question) or hit an error. */
+  readonly attention?: 'permission' | 'question' | 'error';
+  readonly background?: boolean;
+}
+interface CockpitChildActivity {
+  readonly verb?: string;
+  readonly tool?: string;
+  readonly files?: readonly string[];
+}
+//#endregion
 //#region src/context-gauge.d.ts
 /** Shared, data-only formatting and visual helpers for compact context gauges. */
 type ContextProgressTone = 'info' | 'success' | 'warning' | 'error';
@@ -258,7 +283,7 @@ export declare function formatCompactionBadge(info: number | CompactionInfo | nu
 /** Conta mensagens do usuário para mensurar turnos da sessão. Pure. */
 export declare function countUserTurns(messages: readonly any[] | null | undefined): number;
 export declare function formatTurnsBadge(count: number, locale?: string): string | null;
-export declare function resolveGateStatus(env?: Record<string, string | undefined>): string;
+export declare function resolveGateStatus(env?: Record<string, string | undefined>, isPt?: boolean): string;
 /** Column widths for one model row (labels are muted, numbers right-aligned). */
 export declare const MODEL_USAGE_MODEL_WIDTH = 12;
 export declare const MODEL_USAGE_TOKEN_WIDTH = 6;
@@ -683,6 +708,17 @@ export declare function toDispatchEntry(child: any, status: string | undefined, 
  *  deduplicated before the walk, so a duplicate can never double a row or its
  *  cost. */
 export declare function collectDispatch(context: any, sessionID: string | undefined, options?: CollectDispatchOptions): DispatchEntry[];
+/** Cockpit Swarm rows from the same collector the sidebar and Dispatch panel
+ *  use, including the task description, live activity and attention flags. */
+export declare function collectCockpitChildren(context: any, sessionID: string | undefined): CockpitChildEntry[];
+/** Cockpit header/gauge telemetry via the V2 accessors the sidebar uses. */
+export declare function collectCockpitTelemetry(context: any, sessionID: string | undefined): {
+  title?: any;
+  modelName?: string;
+  contextTokens: number;
+  contextWindow: number;
+  sessionCost?: any;
+};
 /** Enrich pre-collected dispatch entries with live child activity from cached
  *  child transcripts (used by the full-width dispatch panel). */
 export declare function enrichDispatchEntries(context: any, entries: readonly DispatchEntry[]): DispatchEntry[];
@@ -1085,6 +1121,8 @@ export type SidebarModel = {
   modelUsage: Accessor<ModelUsageCeiling>;
   /** Todo rows derived from the newest completed `todowrite`, ordered + capped. */
   todo: Accessor<TodoCeiling>;
+  /** The complete todo list (uncapped) — totals and the interactive panel. */
+  todoAll: Accessor<TodoItem[]>;
   /** Local spend for `hoje` / `30d`, null when stats is unavailable/unknown.
    *  Rendered as the Context block's last line, not as its own block. */
   spend: Accessor<SpendTotals | null>;
@@ -1143,6 +1181,9 @@ export declare function runDispatchPanelCommand(action: DispatchPanelAction, pan
  *  focused and the composer lost its keys. `enabled` (the documented gate) makes
  *  the whole layer inert until `panel.focused` is true. Pure. */
 export declare function dispatchPanelKeymapLayer(panel: Pick<PanelInput, 'focused' | 'close' | 'toggleFullscreen'>, model: DispatchPanelModel): KeymapLayer;
+/** Open the interactive Todo dialog on the newest `todowrite` of the current
+ *  session. Re-reads the transcript on every refresh, so it follows the agent. */
+export declare function openTodoPanel(context: any): void;
 /** Lean footer model: only the preset label and the live delegation count. It
  *  deliberately does not reuse `createSidebarModel` — that model owns the
  *  completion toasts and the spinner, and a second instance would double-toast.

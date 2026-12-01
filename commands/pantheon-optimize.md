@@ -1,10 +1,10 @@
 ---
-description: "Scan, clean, cache, and archive Pantheon project files. Scans for bloat, archives completed deepwork, and cleans workspace artifacts. Usage: /pantheon-optimize"
+description: "Scan, clean, archive Pantheon project files, and consolidate duplicate memory entries. Usage: /pantheon-optimize"
 agent: "zeus"
 ---
 # /pantheon-optimize — Pantheon Project Optimizer
 
-**What:** Multi-mode workspace optimization: archives or cleans completed deepwork sessions from `.pantheon/deepwork/`, prunes stale backups and logs, and reports optimization opportunities.
+**What:** Multi-mode workspace optimization: archives or cleans completed deepwork sessions from `.pantheon/deepwork/`, prunes stale backups and logs, consolidates duplicate durable memory entries, and reports optimization opportunities.
 
 ## CLI Usage (Deterministic, Zero-Token)
 
@@ -23,9 +23,17 @@ pantheon-opencode optimize --age 5          # Set inactivity threshold (days)
 /pantheon-optimize                          → Full inspection (preview only)
 /pantheon-optimize --archive                → Archive completed deepwork sessions
 /pantheon-optimize --clean                  → Delete completed deepwork sessions
+/pantheon-optimize --consolidate            → Merge and deduplicate durable memory entries (@iris)
 ```
 
 ## Modes
+
+### Memory Consolidation (`--consolidate`)
+Delegate to `@iris` to merge related memory entries and remove duplicates:
+1. Search related memories via `memory_search`.
+2. Merge overlapping facts into a concise canonical entry.
+3. Remove superseded duplicates via `memory_forget`.
+4. Store the consolidated entry via `memory_store`.
 
 ### Deepwork Optimization
 Completed or inactive deepwork sessions in `.pantheon/deepwork/<slug>/` are identified by:

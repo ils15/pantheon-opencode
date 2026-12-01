@@ -204,6 +204,7 @@ const defaultExecRunner: ExecRunner = async (cmd, args, { cwd, timeoutMs }) => {
       cwd,
       timeout: timeoutMs,
       maxBuffer: 512 * 1024,
+      windowsHide: true,
     })
     return { stdout: res.stdout ?? '', stderr: res.stderr ?? '', exitCode: 0 }
   } catch (err) {

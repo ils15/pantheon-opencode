@@ -13,6 +13,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+## [v2.5.0] - 2026-12-01
+
+### 🆕 What's New
+- **Accessible EN/pt-BR Labels** — Clear titles (`Team & Flow`, `Safety & Steps`, `Docs & Plans`, `Risk Filter (J1)`) across TUI and Desktop.
+- **Full-Screen Docs & Plans** — `/pantheon-artifacts` uses a `<scrollbox>` view with `/` search and `[done/total]` plan progress.
+- **Interactive `/pantheon-todo` & Sidebar Links** — Wrapped live `todowrite` list, real `done/total` counter, and clickable sidebar rows.
+- **Desktop Cockpit Parity** — Adds `Team & Flow`, `Runs & Subagents`, `Safety & Steps`, `Docs & Plans`, `TitlebarItem`, and `Smart Routing`.
+- **Midnight & Olympus Brand Identity** — Sharp-hex 3-pillar SVG/PNG brand kit, `visual-identity.md`, and AA light-theme contrast.
+- **Streamlined Commands & Onboarding** — Consolidated to 8 server + 4 TUI commands, plain-language Glossary, and landing-page READMEs.
+
+### Added
+- **tui** — full-screen `ui.router` `<scrollbox>` `/pantheon-artifacts` with `m` modal toggle, `/` search, `r` refresh, `g`/`G`, `[done/total]` progress, tables, and tasks
+- **tui** — interactive `/pantheon-todo` panel (wrapped text, filter, live updates) and real `done/total` + progress bar in the sidebar `Tasks` block
+- **tui** — Cockpit `Overview` (`Docs & Plans`), `Team` (live task/activity, `Enter` detail, permission/question alerts), and `Safety & Steps`, plus upgraded `HomeStatus`
+- **gui** — Desktop Cockpit adds `TitlebarItem` for Inbox mode, 6 interactive tabs, split/bottom Inspector, `Tools & Health`, `Goals & Workstreams`, and `Session Tasks` (`Todo`)
+- **gui** — clickable `Runs & Subagents` cards inspect `opencode.db` session summaries (`read-session-summary`) and jump to native tabs via `ctx.tabs.open`
+- **gui** — `Docs & Plans` tab adds search, `[done/total]` badges, rich HTML/Markdown reader, and `/pantheon-artifacts`; Settings adds `UI & Cockpit` and `Risk Filter (J1)` controls
+- **brand** — added Midnight (`#0B1020`) / Olympus (`#A896FF`) / Marble (`#F5F3FF`) / Success (`#49D9AB`) sharp-hex 3-pillar SVG kit, `pantheon-logo.png`, `pantheon-banner.png`, and `visual-identity.md`
+- **docs** — added bilingual Glossary (`docs/reference/glossary.md`, `pt-BR`), `Accessible Communication Policy` (`AGENTS.global.md`), `capture-gui-screenshots.mjs`, and `test-desktop-sandbox.sh`
+
+### Changed
+- **ui** — unified accessible EN/pt-BR labels (`Docs & Plans`, `Team & Flow`, `Team Board`, `Runs & Subagents`, `Safety & Steps`, `Risk Filter (J1)`, `Smart Routing`) across TUI and Desktop
+- **tui** — Dispatch, tools/gate, version and Tasks rows in the sidebar are clickable; actionable items carry a `›`
+- **commands** — consolidated 16 commands to 12: folded `/pantheon-consolidate` into `/pantheon-optimize --consolidate` and retired `/pantheon-updates`, `/pantheon-whats-new`, and `/dispatch`
+- **gui** — Cockpit `Done`/`Blocked` KPIs smart-route to `Safety & Steps`, `Runs & Subagents`, or `Team Board` based on active data
+- **agents** — aligned `themis` to risk-based review routing (removed stale 2-file/50-line fast-track rule) and added plain-language approval explanations to `zeus`, `athena`, and `iris`
+- **docs** — rewrote `README.md` / `README.pt-BR.md` as product landing pages with comparison table and screenshots, and reorganized `mkdocs.yml` into a 10-stage progressive journey
+
+### Removed
+- **commands** — removed `/pantheon-consolidate`, `/pantheon-updates`, `/pantheon-whats-new` (`/whats-new`), and `/dispatch` (`/pantheon-dispatch`)
+
+### Fixed
+- **tui** — localized narrow `Sidebar` in pt-BR/EN, omitted empty `Speed:` rows, and stacked tool counts above safety status to prevent mid-parenthesis wrapping
+- **tui** — Todo header counted only visible rows; Cockpit read removed V1 session accessors and showed an invented velocity graph
+- **tui** — Swarm Gantt is windowed to the last 30 minutes (`-30m … now`) so older runs no longer squeeze live subagents into one cell
+- **tui** — light theme: fixed dark selection fill under dark text; prevented right-edge clipping in wide-terminal artifact modals
+- **tui/gui** — light theme: pastel greens/blues/oranges swapped for AA-contrast colors in the artifact reader, Todo, Cockpit, Settings, and Desktop panel
+- **gui** — artifact count read a `.pantheon/plans` directory Pantheon never writes; tab strip no longer wraps and diagram/table borders join
+- **tui** — sidebar Todo block now parses `todowrite` lists stored in `state.content` / `metadata.toolCalls` in code mode
+- **platform** — added `windowsHide: true` across 18 subprocess sites (`src/pantheon/`, `src/mcp/`, `gui.tsx`, `pantheon-settings.tsx`) to stop Windows terminal flashes
 ## [v2.4.0] - 2026-11-28
 
 ### 🆕 What's New

@@ -101,9 +101,9 @@ graph TD
 
 ## 5. Inspecting & Reading Plans (`/pantheon-artifacts`)
 
-Review generated `PLAN.md` files directly inside OpenCode CLI with `/pantheon-artifacts` (`/artifacts`) — see [Artifacts & `/pantheon-artifacts`](../ARTIFACTS.md):
+Review generated `PLAN.md` files directly inside OpenCode CLI with `/pantheon-artifacts` (`/artifacts`) — featuring full-screen `<scrollbox>` scrolling, `/` live search, `[done/total]` task progress badges, and box-drawn tables/Mermaid diagrams — or in the **Artifacts** tab of the Desktop Cockpit. See [Artifacts & `/pantheon-artifacts`](../ARTIFACTS.md):
 
-![Paginated artifact reader in OpenCode TUI](../assets/tui/artifacts-reader.png)
+![Artifact reader in OpenCode TUI](../assets/tui/artifacts-reader.png)
 
 ---
 

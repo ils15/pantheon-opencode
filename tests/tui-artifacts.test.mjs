@@ -133,7 +133,11 @@ test('index.tsx wires /pantheon-artifacts command, Sidebar/Home artifact links, 
   const indexSrc = readFileSync(join(root, 'src/plugins/tui/src/index.tsx'), 'utf8')
   const artifactsSrc = readFileSync(join(root, 'src/plugins/tui/src/artifacts.tsx'), 'utf8')
   const settingsSrc = readFileSync(join(root, 'src/plugins/tui/src/pantheon-settings.tsx'), 'utf8')
-  assert.match(indexSrc, /import \{ openArtifactsDialog \} from '\.\/artifacts'/)
+  assert.match(
+    indexSrc,
+    /import \{ openArtifactsDialog, setupPantheonArtifacts \} from '\.\/artifacts'/,
+  )
+  assert.match(indexSrc, /setupPantheonArtifacts\(context, \(\) => resolveSidebarCwd\(context\)\)/)
   assert.match(indexSrc, /id: 'pantheon\.artifacts\.open'/)
   assert.match(indexSrc, /name: 'pantheon-artifacts'/)
   assert.match(indexSrc, /useWorkspaceArtifacts/)

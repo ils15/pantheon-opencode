@@ -1,9 +1,9 @@
-<!-- pantheon:cookbook-version v2.4 -->
+<!-- pantheon:cookbook-version v2.5 -->
 # Livro de Receitas do Pantheon: Fluxos Práticos do Dia a Dia
 
 > 🇺🇸 **English version available:** [Read in English](../../guides/cookbook.md)
 
-Este livro de receitas reúne fluxos práticos prontos para copiar e colar no **Pantheon `v2.4.0` (`OpenCode 2.x` nativo)** — cobrindo onboarding Zero-Init, os **8 agentes canônicos** (+ workers efêmeros `spawn_ephemeral`), as **31 ferramentas TypeScript nativas**, os **9 comandos de servidor** e as **5 superfícies interativas de TUI**.
+Este livro de receitas reúne fluxos práticos prontos para copiar e colar no **Pantheon (`OpenCode 2.x` nativo)** — cobrindo onboarding Zero-Init, os **8 agentes canônicos** (+ workers efêmeros `spawn_ephemeral`), as **31 ferramentas TypeScript nativas**, os **8 comandos de servidor**, os **4 comandos interativos de TUI** e o **Cockpit no OpenCode Desktop**.
 
 ---
 
@@ -13,14 +13,14 @@ Este livro de receitas reúne fluxos práticos prontos para copiar e colar no **
 
 **Comando:**
 ```bash
-opencode plugin add pantheon-opencode@2.2.0
+opencode plugin add pantheon-opencode
 # ou para atualizar uma instalação existente:
 opencode plugin update pantheon-opencode
 ```
 
 **Por que funciona melhor:**
-- Todos os **8 agentes canônicos**, **9 comandos de servidor**, instruções globais e **31 ferramentas nativas** carregam direto em memória.
-- Na TUI, use `/pantheon-updates` para verificar atualizações no npm e limpar caches obsoletos automaticamente.
+- Todos os **8 agentes canônicos**, **8 comandos de servidor**, instruções globais e **31 ferramentas nativas** carregam direto em memória.
+- Na TUI, use `/pantheon-settings` (aba **Atualizações**) para verificar atualizações no npm e limpar caches obsoletos automaticamente.
 
 ---
 
@@ -187,13 +187,13 @@ ou diretamente:
 
 ---
 
-## Receita 11: Memória Persistente, Foco e Federação Cross-Repo (`/pantheon-focus`, `/pantheon-consolidate`)
+## Receita 11: Memória Persistente, Foco e Federação Cross-Repo (`/pantheon-focus`, `/pantheon-optimize --consolidate`)
 
 **Cenário:** Preservar metas entre compactações de contexto e consultar decisões salvas em repositórios pares.
 
 **Comandos e Ferramentas:**
 - **`/pantheon-focus`** — consultar ou atualizar metas duráveis da sessão (`goal_create`, `goal_get`, `goal_update`, `goal_done`).
-- **`/pantheon-consolidate`** — compactar, deduplicar e consolidar entradas no banco `node:sqlite` FTS5 local.
+- **`/pantheon-optimize --consolidate`** — delegar para `@iris` compactar, deduplicar e consolidar entradas no banco `node:sqlite` FTS5 local.
 - **`memory_search` federado** — configure `PANTHEON_FEDERATED_REPOS` ou `~/.pantheon/federation.json` para que `memory_search(federated=true)` pesquise bancos `.pantheon/memory/memory.db` de outros repositórios em modo estritamente somente leitura.
 
 ---
@@ -205,31 +205,30 @@ ou diretamente:
 **Comandos:**
 - **`/pantheon-forge`** — executa `detect_stack` (`package.json`, `pyproject.toml`, `requirements.txt`, `Cargo.toml`, `go.mod`) e cria agentes customizados em `.opencode/agents/` via `pantheon_agent_forge`.
 - **`/pantheon-model`** — inspeciona ou configura overrides de modelo por agente em `active-preset.json`.
-- **`/pantheon-optimize`** — analisa e remove artefatos Deepwork antigos, worktrees órfãos e excessos de contexto.
+- **`/pantheon-optimize`** — analisa e remove artefatos Deepwork antigos, worktrees órfãos, excessos de contexto e memórias duplicadas (`--consolidate`).
 
 ---
 
-## Receita 13: Observabilidade em Tempo Real no Terminal (`/pantheon-cockpit`, `/pantheon-artifacts`, `/pantheon-whats-new`)
+## Receita 13: Observabilidade em Tempo Real no Terminal e Desktop (`/pantheon-cockpit`, `/pantheon-artifacts`, `/pantheon-todo`)
 
-**Cenário:** Acompanhar subagentes, portões, Step-Ledger, diagramas Mermaid e novidades da versão direto na TUI.
+**Cenário:** Acompanhar subagentes, portões, Step-Ledger, diagramas Mermaid e progresso do Todo direto na TUI ou no Desktop.
 
 ![Aba Flightdeck do Pantheon Mission Control Cockpit](../../assets/tui/cockpit-flightdeck.png)
 
-- **`/pantheon-cockpit`** (ou `/cockpit`) — abre o Mission Control Cockpit em 3 abas:
-  - `1 Overview`: velocidade de tokens, medidor de contexto, saúde das superfícies (`Native Tools (31)`) e mapa de topologia.
-  - `2 Swarm`: linha do tempo Gantt concorrente, custo por subagente, agrupamento **Goal -> Threads -> Workstreams** do `pantheon_board` (referências `#seq` e badges de workers efêmeros) e fila ranqueada de atenção (`decision > failure > review > stuck > quota`).
-  - `3 Flightdeck`: matriz `GATE`, estados do `Step-Ledger` (`spawn_ephemeral` e alertas do watchdog no `pantheon_board`), stream de eventos cross-process e atalho **`x` (`Export Replay Trace`)** para `.pantheon/reports/`.
-- **`/pantheon-artifacts`** (ou `/artifacts`) — navegue por planos/relatórios e visualize diagramas `flowchart`, `sequenceDiagram` e `stateDiagram` renderizados em caixas Unicode no terminal.
-- **`/pantheon-whats-new`** — visualize o resumo curado de novidades da versão instalada.
+- **`/pantheon-cockpit`** (ou `/cockpit`) — abre o Mission Control Cockpit em 3 abas na TUI (ou o painel de 6 abas no Desktop via `TitlebarItem` `Pantheon` / `ComposerPill`: *Equipe & Fluxo*, *Mural da Equipe*, *Execuções & Subagentes*, *Segurança & Passos*, *Docs & Planos*, *Config & Custos*):
+  - `1 Visão Geral`: velocidade de tokens, medidor de contexto, saúde das superfícies (**Ferramentas & Saúde**), **Docs & Planos** recentes (`[feitos/total]`) e mapa de topologia.
+  - `2 Equipe`: linha do tempo Gantt concorrente, custo por subagente, agrupamento **Objetivos & Frentes** do `Mural da Equipe` (referências `#seq` e badges de workers efêmeros) e fila ranqueada **Precisa da sua atenção** (`decision > failure > review > stuck > quota`).
+  - `3 Segurança & Passos`: matriz **Verificações de Segurança**, estados de **Etapas das Tarefas** (`spawn_ephemeral` e alertas do watchdog no `Mural da Equipe`), stream de eventos cross-process e atalho **`x` (`Exportar Relatório de Execução`)** para `.pantheon/reports/`.
+- **`/pantheon-artifacts`** (ou `/artifacts`) — leitor **Docs & Planos** (`Plano`, `Relatório`, `Decisão (ADR)`) em tela cheia (`ui.router` `<scrollbox>`) e modal com busca ao vivo `/`, atualização `r`, progresso `[feitos/total]`, tabelas com bordas e diagramas Mermaid Unicode.
+- **`/pantheon-todo`** — abre o painel interativo de **Tarefas** da sessão (ou clique no bloco **Tarefas** da sidebar) com texto quebrado, filtro `f` e atualização ao vivo via `todowrite`.
 
 ---
 
-## Receita 14: Configurações, Limpeza de Caches Legados e Diagnóstico (`/pantheon-settings`, `/pantheon-updates`, `doctor`)
+## Receita 14: Configurações, Limpeza de Caches Legados e Diagnóstico (`/pantheon-settings`, `doctor`)
 
 **Cenário:** Ajustar presets de autonomia/portões, remover caches antigos de npm ou validar a integração com o OpenCode.
 
-- **`/pantheon-settings`** — abre o painel interativo de 10 abas (`Gates`, `Decisão`, `Preset`, `TUI`, `Autonomia`, `Segurança J1`, `Atualizações`, `Changelog`, `Doctor`, `Sobre`).
-- **`/pantheon-updates`** — abre direto na aba **Atualizações & Limpeza**, verificando novas versões no npm e limpando caches obsoletos coexistentes em `~/.cache/opencode/npm/pantheon-opencode*`.
+- **`/pantheon-settings`** — abre o painel interativo de 10 abas (`Portões`, `Roteamento Inteligente (Jev)`, `Modelos`, `Visual (TUI)`, `Autonomia`, `Filtro de Risco (J1)`, `Atualizações`, `Changelog`, `Diagnóstico`, `Sobre`) — use **Atualizações** para verificar novas versões no npm e limpar caches obsoletos em `~/.cache/opencode/npm/pantheon-opencode*`, ou **Sobre** / **Changelog** para novidades.
 - **Diagnóstico via CLI:**
   ```bash
   npx pantheon-opencode doctor
@@ -259,5 +258,5 @@ curl -s http://127.0.0.1:4747/ | head -c 400
 
 | Superfície | Comandos |
 |---|---|
-| **Comandos de Servidor** | `/pantheon`, `/pantheon-deepwork`, `/pantheon-audit`, `/pantheon-consolidate`, `/pantheon-focus`, `/pantheon-forge`, `/pantheon-model`, `/pantheon-optimize`, `/pantheon-vision` |
-| **Comandos TUI** | `/pantheon-cockpit`, `/pantheon-artifacts`, `/pantheon-settings`, `/pantheon-updates`, `/pantheon-whats-new` |
+| **Comandos de Servidor** | `/pantheon`, `/pantheon-deepwork`, `/pantheon-audit`, `/pantheon-focus`, `/pantheon-forge`, `/pantheon-model`, `/pantheon-optimize`, `/pantheon-vision` |
+| **Comandos TUI** | `/pantheon-cockpit`, `/pantheon-artifacts`, `/pantheon-todo`, `/pantheon-settings` |

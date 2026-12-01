@@ -35,9 +35,38 @@ import {
   Plugin,
   SettingsPage,
   type SetupContext,
+  TitlebarItem,
 } from '@opencode/plugin/gui'
 import { Schema } from 'effect'
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js'
+import { createEffect, createMemo, createSignal, For, type JSX, onCleanup, Show } from 'solid-js'
+
+interface GuiArtifactMeta {
+  id: string
+  kind: 'plan' | 'report' | 'adr'
+  title: string
+  relPath: string
+  path?: string
+  lineCount: number
+  bytes?: number
+  tasksDone?: number
+  tasksTotal?: number
+  age: string
+}
+interface GuiAttentionItem {
+  category: string
+  title: string
+  detail: string
+  agent: string
+  seq?: number
+}
+interface GuiStepItem {
+  stepKey: string
+  state: string
+  agent: string
+  objective: string
+  mutatedCount?: number
+  receiptId?: string
+}
 
 const KNOWN_AGENTS = [
   'zeus',
@@ -51,6 +80,12 @@ const KNOWN_AGENTS = [
 ] as const
 
 import {
+  type ArtifactStyledLine,
+  formatArtifactAge,
+  formatArtifactBlocks,
+  scanPantheonArtifacts,
+} from './artifacts-state'
+import {
   COOLDOWN_MS_CYCLE,
   DEFAULT_DECISION_BUDGETS,
   DEFAULT_GOAL_LOOP_PREFS,
@@ -63,6 +98,7 @@ import {
   parseUsd,
 } from './autonomy-state'
 import {
+  buildCockpitSnapshot,
   computeRadialHubLayout,
   computeTidyDagLayout,
   type TidyDagNodeStatus,
@@ -95,6 +131,7 @@ import {
   purgeAllPantheonData,
   scanLegacyArtifacts,
 } from './legacy-audit'
+import { renderMermaidToUnicode } from './mermaid-ascii'
 import {
   buildAboutTab,
   type ChangelogHighlightItem,
@@ -120,11 +157,15 @@ import {
   writeConfiguredVisionModel,
 } from './preset-state'
 import { resolveLanguage } from './settings-i18n'
+import { formatTodoProgressBar, summarizeTodos, type TodoStatusLike } from './todo-state'
 import {
+  ACCENT_COLORS_CYCLE,
   applyTuiRow,
   DEFAULT_TUI_PREFS,
   LANGUAGE_CYCLE,
+  LAYOUT_PRESETS_CYCLE,
   normalizeTuiPrefs,
+  THEME_MODES_CYCLE,
   type TuiPrefs,
 } from './tui-prefs'
 import {
@@ -221,10 +262,43 @@ interface DoctorHealthSnapshot {
   decisionStatus: string
 }
 
+interface GuiSessionSummary {
+  id: string
+  openableSessionId?: string
+  title: string
+  agent: string
+  model?: string
+  status?: string
+  cost?: number
+  tokensIn?: number
+  tokensOut?: number
+  filesChanged?: number
+  additions?: number
+  deletions?: number
+  promptPreview?: string
+  outputPreview?: string
+  tools: Array<{ name: string; status?: string; target?: string; preview?: string }>
+  mutatedFiles?: string[]
+  events: Array<{ kind: string; detail: string; ts: number }>
+  messages: Array<{ seq: number; from: string; body: string }>
+}
+
 interface GuiSnapshot {
   messages: BoardMsg[]
   events: CockpitEvent[]
-  activeJobs: Array<{ id: string; agent: string; status: string; cost: number }>
+  activeJobs: Array<{
+    id: string
+    agent: string
+    status: string
+    cost: number
+    title?: string
+    updatedAt?: number
+    model?: string
+    filesChanged?: number
+    additions?: number
+    deletions?: number
+    idleOutcome?: string
+  }>
   todayCostUSD: number
   monthCostUSD: number
   modelSpend: ModelSpendItem[]
@@ -234,6 +308,27 @@ interface GuiSnapshot {
   cockpitAutoOpen: boolean
   cockpitShowTodo: boolean
   artifactsCount: number
+  artifacts: GuiArtifactMeta[]
+  attention: GuiAttentionItem[]
+  steps: GuiStepItem[]
+  stepsCorrupt: boolean
+  gateSummary: string
+  surfaces: Array<{ label: string; status: string }>
+  outcomeThreads: {
+    totalMessages: number
+    headSeq: number
+    groups: Array<{
+      goal: string
+      latestSeq: number
+      statusTag: string
+      threadCount: number
+      messageCount: number
+      workstreams: string[]
+    }>
+  }
+  todos: Array<{ content: string; status: TodoStatusLike }>
+  workspaceDirectory: string
+  workspaceMissing: boolean
   activePreset: string
   presetProjectOverride: string | null
   visionModel: string
@@ -428,6 +523,12 @@ async function readOpenCodeCosts(): Promise<{
   return { todayCostUSD: 0, monthCostUSD: 0, modelSpend: [] }
 }
 
+function normalizeWindowsDriveRoot(dir: string): string {
+  const trimmed = dir.trim()
+  if (/^[a-zA-Z]:$/.test(trimmed)) return `${trimmed}\\`
+  return trimmed
+}
+
 function normalizeDirForCompare(dir: string): string {
   return dir.trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 }
@@ -488,6 +589,12 @@ async function readOpenCodeChildSessions(
           cols.has('agent') ? 'agent' : 'NULL AS agent',
           cols.has('title') ? 'title' : "'' AS title",
           cols.has('directory') ? 'directory' : "'' AS directory",
+          cols.has('model') ? 'model' : 'NULL AS model',
+          cols.has('cost') ? 'cost' : '0 AS cost',
+          cols.has('summary_files') ? 'summary_files' : '0 AS summary_files',
+          cols.has('summary_additions') ? 'summary_additions' : '0 AS summary_additions',
+          cols.has('summary_deletions') ? 'summary_deletions' : '0 AS summary_deletions',
+          cols.has('idle_outcome') ? 'idle_outcome' : 'NULL AS idle_outcome',
           timeCol ? `${timeCol} AS time_updated` : '0 AS time_updated',
           cols.has('time_archived') ? 'time_archived' : 'NULL AS time_archived',
         ].join(', ')
@@ -505,6 +612,12 @@ async function readOpenCodeChildSessions(
           agent?: unknown
           title?: unknown
           directory?: unknown
+          model?: unknown
+          cost?: unknown
+          summary_files?: unknown
+          summary_additions?: unknown
+          summary_deletions?: unknown
+          idle_outcome?: unknown
           time_updated?: unknown
           time_archived?: unknown
         }>
@@ -514,7 +627,7 @@ async function readOpenCodeChildSessions(
             ? rows.filter((r) => {
                 const dir =
                   typeof r.directory === 'string' ? normalizeDirForCompare(r.directory) : ''
-                return !dir || dir === normalizedRoot
+                return Boolean(dir && dir === normalizedRoot)
               })
             : rows
 
@@ -526,11 +639,44 @@ async function readOpenCodeChildSessions(
           const isRecentActive = !archived && Number.isFinite(updated) && now - updated < 30_000
           const explicitAgent =
             typeof r.agent === 'string' && r.agent.trim() ? r.agent.trim().toLowerCase() : ''
+          const cleanTitle =
+            typeof r.title === 'string' && r.title.trim() ? r.title.trim() : undefined
+          const modelStr =
+            typeof r.model === 'string' && r.model.trim() ? r.model.trim() : undefined
+          const costNum = typeof r.cost === 'number' && Number.isFinite(r.cost) ? r.cost : 0
+          const filesNum =
+            typeof r.summary_files === 'number' && Number.isFinite(r.summary_files)
+              ? r.summary_files
+              : 0
+          const addNum =
+            typeof r.summary_additions === 'number' && Number.isFinite(r.summary_additions)
+              ? r.summary_additions
+              : 0
+          const delNum =
+            typeof r.summary_deletions === 'number' && Number.isFinite(r.summary_deletions)
+              ? r.summary_deletions
+              : 0
+          const idleOutcome =
+            typeof r.idle_outcome === 'string' && r.idle_outcome.trim()
+              ? r.idle_outcome.trim()
+              : undefined
+          const status = isRecentActive
+            ? 'running'
+            : idleOutcome && /error|fail/i.test(idleOutcome)
+              ? 'error'
+              : 'completed'
           collected.push({
             id: r.id,
             agent: explicitAgent || extractAgentFromSessionTitle(r.title),
-            status: isRecentActive ? 'running' : 'completed',
-            cost: 0,
+            status,
+            cost: costNum,
+            ...(cleanTitle ? { title: cleanTitle } : {}),
+            ...(Number.isFinite(updated) && updated > 0 ? { updatedAt: updated } : {}),
+            ...(modelStr ? { model: modelStr } : {}),
+            ...(filesNum > 0 ? { filesChanged: filesNum } : {}),
+            ...(addNum > 0 ? { additions: addNum } : {}),
+            ...(delNum > 0 ? { deletions: delNum } : {}),
+            ...(idleOutcome ? { idleOutcome } : {}),
           })
         }
       }
@@ -546,6 +692,644 @@ async function readOpenCodeChildSessions(
     }
   }
   return []
+}
+
+const VALID_TODO_STATUSES = new Set<TodoStatusLike>([
+  'in_progress',
+  'pending',
+  'completed',
+  'cancelled',
+])
+
+async function readOpenCodeTodos(
+  directory: string,
+): Promise<Array<{ content: string; status: TodoStatusLike }>> {
+  const dbPaths = resolveOpenCodeDbPaths()
+  if (dbPaths.length === 0) return []
+  const normalizedRoot = normalizeDirForCompare(directory)
+
+  for (const dbPath of dbPaths) {
+    const db = await openSqliteReadOnly(dbPath)
+    if (!db) continue
+    try {
+      const tables = new Set(
+        (
+          db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{
+            name?: unknown
+          }>
+        ).map((r) => String(r.name)),
+      )
+      const getCols = (t: string): Set<string> =>
+        new Set(
+          (db.prepare(`PRAGMA table_info(${t})`).all() as Array<{ name?: unknown }>).map((c) =>
+            String(c.name),
+          ),
+        )
+
+      const matchedSessionIds = new Set<string>()
+      let hasDirectoryFilter = false
+      for (const sTable of ['session_v2', 'session'] as const) {
+        if (!tables.has(sTable)) continue
+        const cols = getCols(sTable)
+        if (!cols.has('id')) continue
+        const timeCol = cols.has('time_updated')
+          ? 'time_updated'
+          : cols.has('time_created')
+            ? 'time_created'
+            : ''
+        const orderClause = timeCol ? `ORDER BY ${timeCol} DESC` : 'ORDER BY rowid DESC'
+        const sel = ['id', cols.has('directory') ? 'directory' : 'NULL AS directory'].join(', ')
+        const sRows = db
+          .prepare(`SELECT ${sel} FROM ${sTable} ${orderClause} LIMIT 30`)
+          .all() as Array<{ id?: unknown; directory?: unknown }>
+        if (cols.has('directory') && normalizedRoot) hasDirectoryFilter = true
+        for (const r of sRows) {
+          if (typeof r.id !== 'string' || !r.id) continue
+          if (cols.has('directory') && normalizedRoot) {
+            const dir = typeof r.directory === 'string' ? normalizeDirForCompare(r.directory) : ''
+            if (!dir || dir !== normalizedRoot) continue
+          }
+          matchedSessionIds.add(r.id)
+          if (matchedSessionIds.size >= 12) break
+        }
+      }
+
+      if (hasDirectoryFilter && matchedSessionIds.size === 0) continue
+
+      for (const pTable of ['part', 'session_part'] as const) {
+        if (!tables.has(pTable)) continue
+        const pCols = getCols(pTable)
+        if (!pCols.has('data')) continue
+        const pSelect = [
+          pCols.has('session_id') ? 'session_id' : 'NULL AS session_id',
+          pCols.has('type') ? 'type' : "'' AS type",
+          pCols.has('time_created') ? 'time_created' : '0 AS time_created',
+          'data',
+        ].join(', ')
+        const pOrder = pCols.has('time_created')
+          ? 'ORDER BY time_created DESC, rowid DESC'
+          : 'ORDER BY rowid DESC'
+        const pRows = db
+          .prepare(`SELECT ${pSelect} FROM ${pTable} ${pOrder} LIMIT 250`)
+          .all() as Array<{
+          session_id?: unknown
+          type?: unknown
+          data?: unknown
+        }>
+        for (const row of pRows) {
+          if (
+            matchedSessionIds.size > 0 &&
+            typeof row.session_id === 'string' &&
+            !matchedSessionIds.has(row.session_id)
+          ) {
+            continue
+          }
+          const data = parseJsonSafe(row.data)
+          if (!data) continue
+          const pType = String(data.type ?? row.type ?? '').toLowerCase()
+          const toolName = String(data.tool ?? data.name ?? '').toLowerCase()
+          if (pType !== 'tool' && toolName !== 'todowrite') continue
+          if (toolName !== 'todowrite') continue
+          const state =
+            data.state && typeof data.state === 'object'
+              ? (data.state as { status?: unknown; input?: unknown })
+              : undefined
+          const status = typeof state?.status === 'string' ? state.status.toLowerCase() : ''
+          if (status && status !== 'completed') continue
+          const inputObj =
+            state?.input && typeof state.input === 'object'
+              ? (state.input as { todos?: unknown })
+              : (data.input as { todos?: unknown } | undefined)
+          const rawTodos = inputObj?.todos
+          if (!Array.isArray(rawTodos)) continue
+          const items: Array<{ content: string; status: TodoStatusLike }> = []
+          for (const entry of rawTodos) {
+            if (!entry || typeof entry !== 'object') continue
+            const rec = entry as { content?: unknown; status?: unknown }
+            if (typeof rec.content !== 'string' || !rec.content.trim()) continue
+            const st = String(rec.status ?? '').trim() as TodoStatusLike
+            if (!VALID_TODO_STATUSES.has(st)) continue
+            items.push({ content: rec.content.trim(), status: st })
+          }
+          return items.slice(0, 40)
+        }
+      }
+    } catch {
+      /* try next candidate db */
+    } finally {
+      try {
+        db.close()
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+  return []
+}
+
+function parseJsonSafe(raw: unknown): Record<string, unknown> | null {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    return raw as Record<string, unknown>
+  }
+  if (typeof raw !== 'string' || !raw.trim()) return null
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null
+  } catch {
+    return null
+  }
+}
+
+function clipSummaryText(raw: string, max: number): string {
+  const clean = raw.trim()
+  if (!clean) return ''
+  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean
+}
+
+function extractDbMessagePayload(dataRaw: unknown): {
+  text: string
+  role?: string
+  model?: string
+  cost?: number
+  tokensIn?: number
+  tokensOut?: number
+  error?: string
+} {
+  const data = parseJsonSafe(dataRaw)
+  if (!data) {
+    return { text: typeof dataRaw === 'string' ? clipSummaryText(dataRaw, 500) : '' }
+  }
+  const chunks: string[] = []
+  const content = data.content
+  if (typeof content === 'string') {
+    chunks.push(content)
+  } else if (Array.isArray(content)) {
+    for (const part of content) {
+      if (typeof part === 'string') {
+        chunks.push(part)
+      } else if (part && typeof part === 'object') {
+        const rec = part as { type?: unknown; text?: unknown; content?: unknown }
+        if (rec.type === 'text' && typeof rec.text === 'string') chunks.push(rec.text)
+        else if (typeof rec.text === 'string' && !rec.type) chunks.push(rec.text)
+        else if (typeof rec.content === 'string') chunks.push(rec.content)
+      }
+    }
+  } else if (typeof data.text === 'string') {
+    chunks.push(data.text)
+  }
+
+  let model: string | undefined
+  if (typeof data.model === 'string' && data.model.trim()) {
+    model = data.model.trim()
+  } else if (data.model && typeof data.model === 'object') {
+    const m = data.model as { providerID?: unknown; modelID?: unknown }
+    if (typeof m.modelID === 'string' && m.modelID) {
+      model =
+        typeof m.providerID === 'string' && m.providerID
+          ? `${m.providerID}/${m.modelID}`
+          : m.modelID
+    }
+  }
+
+  const tokens =
+    data.tokens && typeof data.tokens === 'object'
+      ? (data.tokens as { input?: unknown; output?: unknown })
+      : undefined
+  const errObj =
+    data.error && typeof data.error === 'object' ? (data.error as { message?: unknown }) : undefined
+  const error =
+    typeof data.error === 'string'
+      ? data.error
+      : typeof errObj?.message === 'string'
+        ? errObj.message
+        : undefined
+
+  return {
+    text: clipSummaryText(chunks.join('\n'), 600),
+    role: typeof data.role === 'string' ? data.role : undefined,
+    model,
+    cost: typeof data.cost === 'number' && Number.isFinite(data.cost) ? data.cost : undefined,
+    tokensIn:
+      typeof tokens?.input === 'number' && Number.isFinite(tokens.input) ? tokens.input : undefined,
+    tokensOut:
+      typeof tokens?.output === 'number' && Number.isFinite(tokens.output)
+        ? tokens.output
+        : undefined,
+    error,
+  }
+}
+
+function extractDbToolPart(
+  dataRaw: unknown,
+  fallbackName?: string,
+): {
+  name: string
+  status?: string
+  target?: string
+  preview?: string
+  linkedSessionId?: string
+} {
+  const data = parseJsonSafe(dataRaw)
+  if (!data) {
+    return { name: fallbackName || 'tool' }
+  }
+  const name =
+    (typeof data.name === 'string' && data.name) ||
+    (typeof data.tool === 'string' && data.tool) ||
+    fallbackName ||
+    'tool'
+  const state = parseJsonSafe(data.state) ?? {}
+  const input = parseJsonSafe(state.input) ?? parseJsonSafe(data.input) ?? {}
+  const meta = parseJsonSafe(state.metadata) ?? parseJsonSafe(data.metadata) ?? {}
+
+  const status =
+    typeof state.status === 'string'
+      ? state.status
+      : data.executed === true
+        ? 'completed'
+        : undefined
+  const rawTarget =
+    (typeof state.title === 'string' && state.title) ||
+    (typeof input.filePath === 'string' && input.filePath) ||
+    (typeof input.path === 'string' && input.path) ||
+    (typeof input.command === 'string' && input.command) ||
+    (typeof input.pattern === 'string' && input.pattern) ||
+    (typeof input.description === 'string' && input.description) ||
+    ''
+  const rawPreview =
+    (typeof state.error === 'string' && state.error) ||
+    (typeof state.output === 'string' && state.output) ||
+    ''
+  const linkedCandidate =
+    (typeof meta.sessionId === 'string' && meta.sessionId) ||
+    (typeof meta.sessionID === 'string' && meta.sessionID) ||
+    (typeof state.sessionId === 'string' && state.sessionId) ||
+    ''
+
+  return {
+    name,
+    ...(status ? { status } : {}),
+    ...(rawTarget ? { target: clipSummaryText(rawTarget, 96) } : {}),
+    ...(rawPreview ? { preview: clipSummaryText(rawPreview, 180) } : {}),
+    ...(linkedCandidate.startsWith('ses_') ? { linkedSessionId: linkedCandidate } : {}),
+  }
+}
+
+async function readSessionSummaryFromDisk(
+  rootDirectory: string,
+  sessionId: string,
+  agentHint?: string,
+): Promise<GuiSessionSummary> {
+  let openableSessionId: string | undefined = sessionId.startsWith('ses_') ? sessionId : undefined
+  let title = sessionId
+  let agent = agentHint?.trim().toLowerCase() || 'subagent'
+  let model: string | undefined
+  let status: string | undefined
+  let cost: number | undefined
+  let tokensIn: number | undefined
+  let tokensOut: number | undefined
+  let filesChanged: number | undefined
+  let additions: number | undefined
+  let deletions: number | undefined
+  let promptPreview: string | undefined
+  let outputPreview: string | undefined
+  const tools: GuiSessionSummary['tools'] = []
+  let mutatedFiles: string[] | undefined
+
+  const dbPaths = resolveOpenCodeDbPaths()
+  for (const dbPath of dbPaths) {
+    const db = await openSqliteReadOnly(dbPath)
+    if (!db) continue
+    try {
+      const tables = new Set(
+        (
+          db
+            .prepare(
+              "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('session_v2', 'session', 'session_message', 'message', 'session_part', 'part')",
+            )
+            .all() as Array<{ name?: unknown }>
+        ).map((r) => String(r.name)),
+      )
+
+      const getCols = (table: string) =>
+        new Set(
+          (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name?: unknown }>).map((c) =>
+            String(c.name),
+          ),
+        )
+
+      let targetSessionId = sessionId
+      const partTable = tables.has('session_part')
+        ? 'session_part'
+        : tables.has('part')
+          ? 'part'
+          : null
+
+      // If clicked item is a call_... ID, look up its tool part first to discover any linked child session.
+      if (sessionId.startsWith('call_') && partTable) {
+        const pCols = getCols(partTable)
+        if (pCols.has('call_id') && pCols.has('data')) {
+          const pSelect = [
+            pCols.has('session_id') ? 'session_id' : 'NULL AS session_id',
+            pCols.has('type') ? 'type' : "'' AS type",
+            'data',
+          ].join(', ')
+          const partRow = db
+            .prepare(`SELECT ${pSelect} FROM ${partTable} WHERE call_id = ? LIMIT 1`)
+            .get(sessionId) as { session_id?: unknown; type?: unknown; data?: unknown } | undefined
+          if (partRow) {
+            const parsedTool = extractDbToolPart(partRow.data, String(partRow.type ?? 'tool'))
+            tools.push({
+              name: parsedTool.name,
+              ...(parsedTool.status ? { status: parsedTool.status } : {}),
+              ...(parsedTool.target ? { target: parsedTool.target } : {}),
+              ...(parsedTool.preview ? { preview: parsedTool.preview } : {}),
+            })
+            if (parsedTool.target && title === sessionId) title = parsedTool.target
+            if (parsedTool.preview && !outputPreview) outputPreview = parsedTool.preview
+            if (parsedTool.status && !status) status = parsedTool.status
+            if (parsedTool.linkedSessionId) {
+              targetSessionId = parsedTool.linkedSessionId
+              openableSessionId = parsedTool.linkedSessionId
+            } else if (
+              typeof partRow.session_id === 'string' &&
+              partRow.session_id.startsWith('ses_')
+            ) {
+              openableSessionId = partRow.session_id
+            }
+          }
+        }
+      }
+
+      // Look up the session metadata in session_v2 or session.
+      for (const sTable of ['session_v2', 'session'] as const) {
+        if (!tables.has(sTable)) continue
+        const sCols = getCols(sTable)
+        if (!sCols.has('id')) continue
+        const sSelect = [
+          'id',
+          sCols.has('title') ? 'title' : "'' AS title",
+          sCols.has('agent') ? 'agent' : 'NULL AS agent',
+          sCols.has('model') ? 'model' : 'NULL AS model',
+          sCols.has('cost') ? 'cost' : 'NULL AS cost',
+          sCols.has('tokens_input') ? 'tokens_input' : 'NULL AS tokens_input',
+          sCols.has('tokens_output') ? 'tokens_output' : 'NULL AS tokens_output',
+          sCols.has('summary_files') ? 'summary_files' : 'NULL AS summary_files',
+          sCols.has('summary_additions') ? 'summary_additions' : 'NULL AS summary_additions',
+          sCols.has('summary_deletions') ? 'summary_deletions' : 'NULL AS summary_deletions',
+          sCols.has('summary_diffs') ? 'summary_diffs' : 'NULL AS summary_diffs',
+          sCols.has('idle_outcome') ? 'idle_outcome' : 'NULL AS idle_outcome',
+          sCols.has('time_updated') ? 'time_updated' : '0 AS time_updated',
+          sCols.has('time_archived') ? 'time_archived' : 'NULL AS time_archived',
+        ].join(', ')
+        const sRow = db
+          .prepare(`SELECT ${sSelect} FROM ${sTable} WHERE id = ? LIMIT 1`)
+          .get(targetSessionId) as Record<string, unknown> | undefined
+        if (!sRow) continue
+
+        openableSessionId = String(sRow.id)
+        if (typeof sRow.title === 'string' && sRow.title.trim()) title = sRow.title.trim()
+        if (typeof sRow.agent === 'string' && sRow.agent.trim()) {
+          agent = sRow.agent.trim().toLowerCase()
+        } else if (title !== sessionId) {
+          const guessed = extractAgentFromSessionTitle(title)
+          if (guessed !== 'subagent') agent = guessed
+        }
+        if (typeof sRow.model === 'string' && sRow.model.trim()) model = sRow.model.trim()
+        if (typeof sRow.cost === 'number' && Number.isFinite(sRow.cost)) cost = sRow.cost
+        if (typeof sRow.tokens_input === 'number' && Number.isFinite(sRow.tokens_input)) {
+          tokensIn = sRow.tokens_input
+        }
+        if (typeof sRow.tokens_output === 'number' && Number.isFinite(sRow.tokens_output)) {
+          tokensOut = sRow.tokens_output
+        }
+        if (typeof sRow.summary_files === 'number' && sRow.summary_files > 0) {
+          filesChanged = sRow.summary_files
+        }
+        if (typeof sRow.summary_additions === 'number' && sRow.summary_additions > 0) {
+          additions = sRow.summary_additions
+        }
+        if (typeof sRow.summary_deletions === 'number' && sRow.summary_deletions > 0) {
+          deletions = sRow.summary_deletions
+        }
+        if (typeof sRow.summary_diffs === 'string' && sRow.summary_diffs.trim()) {
+          try {
+            const diffs = JSON.parse(sRow.summary_diffs) as unknown
+            if (Array.isArray(diffs)) {
+              const files = diffs
+                .map((d) =>
+                  d && typeof d === 'object'
+                    ? String(
+                        (d as { file?: unknown; path?: unknown }).file ??
+                          (d as { path?: unknown }).path ??
+                          '',
+                      )
+                    : '',
+                )
+                .filter(Boolean)
+              if (files.length > 0) mutatedFiles = files.slice(0, 20)
+            }
+          } catch {
+            /* ignore malformed diffs JSON */
+          }
+        }
+        const updated = Number(sRow.time_updated ?? 0)
+        const archived = sRow.time_archived !== null && sRow.time_archived !== undefined
+        const recent = !archived && Number.isFinite(updated) && Date.now() - updated < 30_000
+        const outcome = typeof sRow.idle_outcome === 'string' ? sRow.idle_outcome.trim() : undefined
+        status = recent
+          ? 'running'
+          : outcome && /error|fail/i.test(outcome)
+            ? 'error'
+            : outcome || 'completed'
+        break
+      }
+
+      // Query messages (session_message or message) for prompt & latest assistant output.
+      const msgTable = tables.has('session_message')
+        ? 'session_message'
+        : tables.has('message')
+          ? 'message'
+          : null
+      if (msgTable && targetSessionId.startsWith('ses_')) {
+        const mCols = getCols(msgTable)
+        if (mCols.has('session_id') && mCols.has('data')) {
+          const mOrder = mCols.has('seq')
+            ? 'ORDER BY seq ASC'
+            : mCols.has('time_created')
+              ? 'ORDER BY time_created ASC'
+              : 'ORDER BY rowid ASC'
+          const mSelect = [mCols.has('type') ? 'type' : "'' AS type", 'data'].join(', ')
+          const msgRows = db
+            .prepare(`SELECT ${mSelect} FROM ${msgTable} WHERE session_id = ? ${mOrder} LIMIT 60`)
+            .all(targetSessionId) as Array<{ type?: unknown; data?: unknown }>
+          for (const mr of msgRows) {
+            const parsed = extractDbMessagePayload(mr.data)
+            const mType = (typeof mr.type === 'string' && mr.type) || parsed.role || ''
+            if (mType === 'user' && !promptPreview && parsed.text) {
+              promptPreview = clipSummaryText(parsed.text, 400)
+            } else if (mType === 'assistant') {
+              if (parsed.text) outputPreview = parsed.text
+              else if (parsed.error && !outputPreview) outputPreview = `Error: ${parsed.error}`
+              if (!model && parsed.model) model = parsed.model
+              if (cost === undefined && parsed.cost !== undefined) cost = parsed.cost
+              if (tokensIn === undefined && parsed.tokensIn !== undefined)
+                tokensIn = parsed.tokensIn
+              if (tokensOut === undefined && parsed.tokensOut !== undefined) {
+                tokensOut = parsed.tokensOut
+              }
+            }
+          }
+        }
+      }
+
+      // Query tool parts (session_part or part).
+      if (partTable && targetSessionId.startsWith('ses_')) {
+        const pCols = getCols(partTable)
+        if (pCols.has('session_id') && pCols.has('data')) {
+          const pOrder = pCols.has('time_created')
+            ? 'ORDER BY time_created DESC'
+            : pCols.has('ordinal')
+              ? 'ORDER BY ordinal DESC'
+              : 'ORDER BY rowid DESC'
+          const pTypeFilter = pCols.has('type') ? "AND type = 'tool'" : ''
+          const pSelect = [pCols.has('type') ? 'type' : "'tool' AS type", 'data'].join(', ')
+          const pRows = db
+            .prepare(
+              `SELECT ${pSelect} FROM ${partTable} WHERE session_id = ? ${pTypeFilter} ${pOrder} LIMIT 16`,
+            )
+            .all(targetSessionId) as Array<{ type?: unknown; data?: unknown }>
+          for (const pr of pRows.reverse()) {
+            const parsed = extractDbToolPart(pr.data, String(pr.type ?? 'tool'))
+            if (!pCols.has('type')) {
+              const raw = parseJsonSafe(pr.data)
+              if (raw && raw.type !== 'tool') continue
+            }
+            tools.push({
+              name: parsed.name,
+              ...(parsed.status ? { status: parsed.status } : {}),
+              ...(parsed.target ? { target: parsed.target } : {}),
+              ...(parsed.preview ? { preview: parsed.preview } : {}),
+            })
+          }
+        }
+      }
+
+      if (openableSessionId || tools.length > 0 || outputPreview || promptPreview) {
+        break
+      }
+    } catch {
+      /* try next candidate db */
+    } finally {
+      try {
+        db.close()
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  // Merge local disk context from cockpit-events.ndjson, step-ledger.json, and board/messages.ndjson.
+  const allEvents = readNdjsonLines<CockpitEvent>(
+    join(rootDirectory, '.pantheon', 'telemetry', 'cockpit-events.ndjson'),
+    150,
+  )
+  const matchedEvents = allEvents
+    .filter((ev) => {
+      const evAgent = ev.agent?.trim().toLowerCase()
+      return (
+        ev.stepKey === sessionId ||
+        ev.threadId === sessionId ||
+        (agent !== 'subagent' && evAgent === agent)
+      )
+    })
+    .slice(-8)
+    .reverse()
+    .map((ev) => ({
+      kind: ev.kind ?? ev.type ?? 'event',
+      detail: clipSummaryText(ev.detail ?? ev.stepKey ?? ev.status ?? '', 200),
+      ts: typeof ev.timestamp === 'number' ? ev.timestamp : 0,
+    }))
+
+  const ledgerPath = join(rootDirectory, '.pantheon', 'ledger', 'step-ledger.json')
+  if (existsSync(ledgerPath)) {
+    try {
+      const ledger = JSON.parse(readFileSync(ledgerPath, 'utf8')) as {
+        steps?: Array<{
+          stepKey?: string
+          agent?: string
+          state?: string
+          objective?: string
+          mutatedFiles?: unknown[]
+          receiptId?: string
+          blockReason?: string
+        }>
+      }
+      const step = (ledger.steps ?? []).find(
+        (s) =>
+          s.stepKey === sessionId ||
+          (agent !== 'subagent' && s.agent?.trim().toLowerCase() === agent),
+      )
+      if (step) {
+        if (!promptPreview && typeof step.objective === 'string' && step.objective.trim()) {
+          promptPreview = clipSummaryText(step.objective, 400)
+        }
+        if (!status && typeof step.state === 'string') status = step.state
+        if (!outputPreview && typeof step.blockReason === 'string' && step.blockReason.trim()) {
+          outputPreview = `Blocked: ${step.blockReason.trim()}`
+        }
+        if (!mutatedFiles && Array.isArray(step.mutatedFiles)) {
+          const files = step.mutatedFiles.filter((f): f is string => typeof f === 'string')
+          if (files.length > 0) mutatedFiles = files.slice(0, 20)
+        }
+      }
+    } catch {
+      /* ignore corrupt step-ledger.json */
+    }
+  }
+
+  const allMessages = readNdjsonLines<BoardMsg>(
+    join(rootDirectory, '.pantheon', 'board', 'messages.ndjson'),
+    100,
+  )
+  const matchedMessages = allMessages
+    .filter((m) => {
+      if (m.body.includes(sessionId)) return true
+      if (agent === 'subagent') return false
+      const from = m.from.trim().replace(/^@+/, '').toLowerCase()
+      const mentions = m.mentions.map((x) => x.trim().replace(/^@+/, '').toLowerCase())
+      return from === agent || mentions.includes(agent)
+    })
+    .slice(-6)
+    .reverse()
+    .map((m) => ({
+      seq: m.seq,
+      from: m.from,
+      body: clipSummaryText(m.body, 200),
+    }))
+
+  return {
+    id: sessionId,
+    ...(openableSessionId ? { openableSessionId } : {}),
+    title,
+    agent,
+    ...(model ? { model } : {}),
+    ...(status ? { status } : {}),
+    ...(cost !== undefined ? { cost } : {}),
+    ...(tokensIn !== undefined ? { tokensIn } : {}),
+    ...(tokensOut !== undefined ? { tokensOut } : {}),
+    ...(filesChanged !== undefined ? { filesChanged } : {}),
+    ...(additions !== undefined ? { additions } : {}),
+    ...(deletions !== undefined ? { deletions } : {}),
+    ...(promptPreview ? { promptPreview } : {}),
+    ...(outputPreview ? { outputPreview } : {}),
+    tools: tools.slice(-12),
+    ...(mutatedFiles ? { mutatedFiles } : {}),
+    events: matchedEvents,
+    messages: matchedMessages,
+  }
 }
 
 function atomicWriteFile(filePath: string, content: string, mode?: number): void {
@@ -845,7 +1629,9 @@ let guiCachedLegacyAudit: LegacyAuditSummary | null = null
 let guiCachedChangelog: ChangelogHighlightItem[] | null = null
 
 async function readSnapshotFromDisk(directory: string): Promise<GuiSnapshot> {
-  const root = directory.trim() || process.cwd()
+  const explicitDirectory = normalizeWindowsDriveRoot(directory)
+  const root = explicitDirectory || process.cwd()
+  const workspaceMissing = !explicitDirectory || !existsSync(root)
   const runningVersion = resolveRunningVersion()
   const messages = readNdjsonLines<BoardMsg>(
     join(root, '.pantheon', 'board', 'messages.ndjson'),
@@ -962,12 +1748,27 @@ async function readSnapshotFromDisk(directory: string): Promise<GuiSnapshot> {
     const status =
       kind === 'subagent:start' ? 'running' : ev.severity === 'error' ? 'error' : 'completed'
     const existingIdx = eventJobIndex.get(key)
+    const evTitle = (ev.detail || ev.stepKey || '').trim().slice(0, 100) || undefined
+    const evUpdated =
+      typeof ev.timestamp === 'number' && Number.isFinite(ev.timestamp) && ev.timestamp > 0
+        ? ev.timestamp
+        : undefined
     if (existingIdx !== undefined) {
       const existing = activeJobs[existingIdx]
-      if (existing) existing.status = status
+      if (existing) {
+        existing.status = status
+        if (evUpdated) existing.updatedAt = evUpdated
+      }
     } else {
       eventJobIndex.set(key, activeJobs.length)
-      activeJobs.push({ id: key, agent, status, cost: 0 })
+      activeJobs.push({
+        id: key,
+        agent,
+        status,
+        cost: 0,
+        ...(evTitle ? { title: evTitle } : {}),
+        ...(evUpdated ? { updatedAt: evUpdated } : {}),
+      })
     }
   }
 
@@ -1109,15 +1910,92 @@ async function readSnapshotFromDisk(directory: string): Promise<GuiSnapshot> {
     note: r.note ?? '',
   }))
 
-  let artifactsCount = 0
-  const plansDir = join(root, '.pantheon', 'plans')
-  if (existsSync(plansDir)) {
-    try {
-      artifactsCount = readdirSync(plansDir).filter((f) => f.endsWith('.md')).length
-    } catch {
-      /* ignore */
-    }
+  const mainIsPt = resolveLanguage(tuiPrefs.layout?.language) === 'pt-BR'
+
+  // Same scanner as the TUI (deepwork plans, reports, ADRs, worktree-aware).
+  let artifacts: GuiArtifactMeta[] = []
+  try {
+    const now = Date.now()
+    artifacts = scanPantheonArtifacts(root)
+      .slice(0, 60)
+      .map((a) => ({
+        id: a.id,
+        kind: a.kind,
+        title: a.title,
+        relPath: a.relPath,
+        path: a.path,
+        lineCount: a.lineCount,
+        bytes: a.bytes,
+        ...(a.tasksTotal !== undefined
+          ? { tasksDone: a.tasksDone ?? 0, tasksTotal: a.tasksTotal }
+          : {}),
+        age: formatArtifactAge(a.modifiedMs, now, mainIsPt),
+      }))
+  } catch {
+    artifacts = []
   }
+  const artifactsCount = artifacts.length
+
+  let attention: GuiAttentionItem[] = []
+  let steps: GuiStepItem[] = []
+  let stepsCorrupt = false
+  let gateSummary = ''
+  let surfaces: GuiSnapshot['surfaces'] = []
+  let outcomeThreads: GuiSnapshot['outcomeThreads'] = {
+    totalMessages: 0,
+    headSeq: 0,
+    groups: [],
+  }
+  try {
+    const cockpit = buildCockpitSnapshot({
+      workspaceDir: root,
+      children: [],
+      isPt: mainIsPt,
+    })
+    attention = cockpit.attention.slice(0, 8).map((i) => ({
+      category: i.category,
+      title: i.title,
+      detail: i.detail.slice(0, 160),
+      agent: i.agent,
+      ...(i.seq !== undefined ? { seq: i.seq } : {}),
+    }))
+    steps = cockpit.flightdeck.steps.slice(0, 10).map((st) => ({
+      stepKey: st.stepKey,
+      state: st.state,
+      agent: st.agent,
+      objective: st.objective.slice(0, 120),
+      mutatedCount: st.mutatedCount,
+      ...(st.receiptId ? { receiptId: st.receiptId } : {}),
+    }))
+    stepsCorrupt = cockpit.flightdeck.stepsCorrupt
+    gateSummary = cockpit.flightdeck.gateSummary
+    surfaces = cockpit.overview.surfaces.map((s) => ({ label: s.label, status: s.status }))
+    outcomeThreads = {
+      totalMessages: cockpit.threads.totalMessages,
+      headSeq: cockpit.threads.headSeq,
+      groups: cockpit.threads.groups.slice(0, 6).map((g) => {
+        const wsSet = new Set<string>()
+        let messageCount = 0
+        for (const th of g.threads) {
+          messageCount += th.messages.length
+          for (const ws of th.workstreams) {
+            if (ws.workstream) wsSet.add(ws.workstream)
+          }
+        }
+        return {
+          goal: g.goal,
+          latestSeq: g.latestSeq,
+          statusTag: g.statusTag,
+          threadCount: g.threads.length,
+          messageCount,
+          workstreams: [...wsSet].slice(0, 6),
+        }
+      }),
+    }
+  } catch {
+    /* fail-open: the Flightdeck tab just stays empty */
+  }
+  const todos = await readOpenCodeTodos(root)
 
   let costs = guiCachedCosts
   const nowMs = Date.now()
@@ -1145,6 +2023,16 @@ async function readSnapshotFromDisk(directory: string): Promise<GuiSnapshot> {
     cockpitAutoOpen,
     cockpitShowTodo,
     artifactsCount,
+    artifacts,
+    attention,
+    steps,
+    stepsCorrupt,
+    gateSummary,
+    surfaces,
+    outcomeThreads,
+    todos,
+    workspaceDirectory: root,
+    workspaceMissing,
     activePreset,
     presetProjectOverride,
     visionModel,
@@ -1182,7 +2070,7 @@ function appendBoardMessageToDisk(payloadRaw: string): string {
       body?: string
       channel?: string
     }
-    const root = payload.directory?.trim() || process.cwd()
+    const root = normalizeWindowsDriveRoot(payload.directory ?? '') || process.cwd()
     const body = String(payload.body ?? '').trim()
     if (!body) return JSON.stringify({ ok: false, error: 'Empty message' })
 
@@ -1233,7 +2121,7 @@ function saveSettingsToDisk(payloadRaw: string): string {
       tuiPref?: { id: string; value: string }
       updateChannel?: UpdateChannel
     }
-    const root = payload.directory?.trim() || process.cwd()
+    const root = normalizeWindowsDriveRoot(payload.directory ?? '') || process.cwd()
     const pantheonDir = join(root, '.pantheon')
     mkdirSync(pantheonDir, { recursive: true })
 
@@ -1406,9 +2294,45 @@ async function runActionOnDisk(payloadRaw: string): Promise<string> {
       action?: string
       channel?: UpdateChannel
     }
-    const root = payload.directory?.trim() || process.cwd()
+    const root = normalizeWindowsDriveRoot(payload.directory ?? '') || process.cwd()
     const runningVersion = resolveRunningVersion()
     const channel = payload.channel ?? guiSelectedUpdateChannel ?? updateChannelFor(runningVersion)
+
+    if (payload.action === 'read-session-summary') {
+      const req = payload as { sessionId?: string; agent?: string }
+      const sid = typeof req.sessionId === 'string' ? req.sessionId.trim() : ''
+      if (!sid) return JSON.stringify({ ok: false, error: 'missing sessionId' })
+      const summary = await readSessionSummaryFromDisk(root, sid, req.agent)
+      return JSON.stringify({ ok: true, summary })
+    }
+
+    if (payload.action === 'read-artifact') {
+      const wanted = (payload as { artifactId?: string }).artifactId
+      const known = scanPantheonArtifacts(root).find((a) => a.id === wanted)
+      if (!known) return JSON.stringify({ ok: false, error: 'unknown artifact' })
+      try {
+        const rawContent = readFileSync(known.path, 'utf8')
+        const lines = formatArtifactBlocks(readFileSync(known.path, 'utf8'), 110)
+        return JSON.stringify({
+          ok: true,
+          title: known.title,
+          path: known.path,
+          lineCount: known.lineCount,
+          bytes: known.bytes,
+          tasksDone: known.tasksDone,
+          tasksTotal: known.tasksTotal,
+          age: formatArtifactAge(
+            known.modifiedMs,
+            Date.now(),
+            resolveLanguage(readTuiPrefsFromDisk().layout?.language) === 'pt-BR',
+          ),
+          lines,
+          content: rawContent,
+        })
+      } catch {
+        return JSON.stringify({ ok: false, error: 'unreadable artifact' })
+      }
+    }
 
     if (payload.action === 'update-check') {
       const prev = readUpdateCheckState()
@@ -1438,7 +2362,9 @@ async function runActionOnDisk(payloadRaw: string): Promise<string> {
       const pkgSpec = channel === 'beta' ? 'pantheon-opencode@beta' : 'pantheon-opencode'
       const runCmd = (cmd: string, args: string[]) =>
         new Promise<Error | null>((resolve) => {
-          execFile(cmd, args, { cwd: root, timeout: 60_000 }, (err) => resolve(err ?? null))
+          execFile(cmd, args, { cwd: root, timeout: 60_000, windowsHide: true }, (err) =>
+            resolve(err ?? null),
+          )
         })
       let err = await runCmd('opencode', ['plugin', 'update', pkgSpec])
       if (err) err = await runCmd('opencode', ['plugin', 'add', pkgSpec])
@@ -1494,7 +2420,7 @@ async function runActionOnDisk(payloadRaw: string): Promise<string> {
   }
 }
 
-type GuiSubTab = 'topology' | 'board' | 'ephemeral' | 'settings'
+type GuiSubTab = 'topology' | 'board' | 'ephemeral' | 'flightdeck' | 'artifacts' | 'settings'
 
 const [sharedSnapshot, setSharedSnapshot] = createSignal<GuiSnapshot>({
   messages: [],
@@ -1509,6 +2435,16 @@ const [sharedSnapshot, setSharedSnapshot] = createSignal<GuiSnapshot>({
   cockpitAutoOpen: false,
   cockpitShowTodo: true,
   artifactsCount: 0,
+  artifacts: [],
+  attention: [],
+  steps: [],
+  stepsCorrupt: false,
+  gateSummary: '',
+  surfaces: [],
+  outcomeThreads: { totalMessages: 0, headSeq: 0, groups: [] },
+  todos: [],
+  workspaceDirectory: '',
+  workspaceMissing: false,
   activePreset: PRESET_NONE,
   presetProjectOverride: null,
   visionModel: 'auto',
@@ -1565,8 +2501,182 @@ const [sharedSnapshot, setSharedSnapshot] = createSignal<GuiSnapshot>({
 })
 
 const [activeDirectory, setActiveDirectory] = createSignal('')
+const [manualDirectory, setManualDirectory] = createSignal('')
+const [requestedSubTab, setRequestedSubTab] = createSignal<GuiSubTab | null>(null)
 const [uiError, setUiError] = createSignal<string | null>(null)
 const [uiNotice, setUiNotice] = createSignal<string | null>(null)
+const [hostAppearanceMode, setHostAppearanceMode] = createSignal<'light' | 'dark' | null>(null)
+const [domLightTheme, setDomLightTheme] = createSignal(false)
+
+function parseRgbLuminance(color: string): number | null {
+  const parts = color.match(/[\d.]+/g)?.map(Number)
+  if (!parts || parts.length < 3) return null
+  if (parts.length >= 4 && parts[3] === 0) return null
+  const [r = 0, g = 0, b = 0] = parts
+  return 0.299 * r + 0.587 * g + 0.114 * b
+}
+
+function detectDomIsLight(): boolean {
+  try {
+    if (typeof document !== 'undefined') {
+      const bodyLum = document.body
+        ? parseRgbLuminance(getComputedStyle(document.body).backgroundColor)
+        : null
+      if (bodyLum !== null) return bodyLum > 150
+
+      const rootLum = document.documentElement
+        ? parseRgbLuminance(getComputedStyle(document.documentElement).backgroundColor)
+        : null
+      if (rootLum !== null) return rootLum > 150
+
+      for (const el of [document.documentElement, document.body]) {
+        if (!el) continue
+        const attr =
+          el.getAttribute('data-theme') ??
+          el.getAttribute('data-color-scheme') ??
+          el.getAttribute('data-color-mode') ??
+          ''
+        if (/light/i.test(attr)) return true
+        if (/dark/i.test(attr)) return false
+        if (el.classList?.contains('light')) return true
+        if (el.classList?.contains('dark')) return false
+      }
+    }
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      return window.matchMedia('(prefers-color-scheme: light)').matches
+    }
+    return false
+  } catch {
+    return false
+  }
+}
+
+function refreshGuiTheme(): void {
+  setDomLightTheme(detectDomIsLight())
+}
+
+let themeListenerRefCount = 0
+let detachThemeListeners: (() => void) | null = null
+
+function attachGuiThemeListeners(): () => void {
+  refreshGuiTheme()
+  themeListenerRefCount += 1
+  if (themeListenerRefCount === 1) {
+    const cleanups: Array<() => void> = []
+    if (typeof window !== 'undefined') {
+      const onFocus = () => refreshGuiTheme()
+      window.addEventListener('focus', onFocus)
+      cleanups.push(() => window.removeEventListener('focus', onFocus))
+
+      if (typeof window.matchMedia === 'function') {
+        const mql = window.matchMedia('(prefers-color-scheme: light)')
+        const onMediaChange = () => refreshGuiTheme()
+        if (typeof mql.addEventListener === 'function') {
+          mql.addEventListener('change', onMediaChange)
+          cleanups.push(() => mql.removeEventListener('change', onMediaChange))
+        }
+      }
+    }
+    if (typeof document !== 'undefined') {
+      const onVisibility = () => {
+        if (document.visibilityState === 'visible') refreshGuiTheme()
+      }
+      document.addEventListener('visibilitychange', onVisibility)
+      cleanups.push(() => document.removeEventListener('visibilitychange', onVisibility))
+
+      if (typeof MutationObserver !== 'undefined') {
+        const observer = new MutationObserver(() => refreshGuiTheme())
+        const opts = {
+          attributes: true,
+          attributeFilter: ['style', 'class', 'data-theme', 'data-color-scheme', 'data-color-mode'],
+        }
+        if (document.documentElement) observer.observe(document.documentElement, opts)
+        if (document.body) observer.observe(document.body, opts)
+        cleanups.push(() => observer.disconnect())
+      }
+    }
+    detachThemeListeners = () => {
+      for (const fn of cleanups) {
+        try {
+          fn()
+        } catch {
+          /* ignore cleanup errors */
+        }
+      }
+    }
+  }
+  return () => {
+    themeListenerRefCount = Math.max(0, themeListenerRefCount - 1)
+    if (themeListenerRefCount === 0 && detachThemeListeners) {
+      detachThemeListeners()
+      detachThemeListeners = null
+    }
+  }
+}
+
+/** Reactive check for light host theme (`ctx.appearance.mode()` or DOM/media fallback). */
+function guiIsLight(): boolean {
+  const hostMode = hostAppearanceMode()
+  if (hostMode !== null) return hostMode === 'light'
+  return domLightTheme()
+}
+
+/** Semantic accent colors with AA contrast on the host's current background. */
+function guiAccents() {
+  return guiIsLight()
+    ? {
+        warn: '#b45309',
+        info: '#5b46e5',
+        info2: '#1d4ed8',
+        ok: '#047857',
+        bad: '#b91c1c',
+        accentBg: '#5b46e5',
+        accentFg: '#ffffff',
+        muted: '#475569',
+      }
+    : {
+        warn: '#fbbf24',
+        info: '#a896ff',
+        info2: '#7dd3fc',
+        ok: '#49d9ab',
+        bad: '#f87171',
+        accentBg: '#a896ff',
+        accentFg: '#0b1020',
+        muted: '#667085',
+      }
+}
+
+function renderPantheonBrandMark(size = 18): JSX.Element {
+  const light = guiIsLight()
+  const primary = light ? '#5b46e5' : '#a896ff'
+  const ink = light ? '#0b1020' : '#f5f3ff'
+  const bg = light ? '#f5f3ff' : '#0b1020'
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 64 64"
+      fill="none"
+      style={{ 'flex-shrink': 0, display: 'block' }}
+    >
+      <title>Pantheon</title>
+      <polygon
+        points="32,5 56,18.5 56,45.5 32,59 8,45.5 8,18.5"
+        fill={bg}
+        stroke={primary}
+        stroke-width="3.6"
+        stroke-linejoin="miter"
+      />
+      <polygon points="32,17 47,26.5 17,26.5" fill={ink} />
+      <path
+        d="M19.5 29h25M22 29v12.5M32 29v12.5M42 29v12.5M19.5 42.5h25M17.5 46h29"
+        stroke={ink}
+        stroke-width="2.6"
+        stroke-linecap="butt"
+      />
+    </svg>
+  )
+}
 
 function guiLang(): 'pt-BR' | 'en' {
   return resolveLanguage(sharedSnapshot().tuiPrefs.layout?.language)
@@ -1576,15 +2686,178 @@ function tr(en: string, pt: string): string {
   return guiLang() === 'pt-BR' ? pt : en
 }
 
-function resolveActiveDirectory(ctx: SetupContext<any>, explicit?: () => string): string {
-  const direct = explicit?.().trim()
+function guiStatusLabel(rawStatus: string): string {
+  const key = rawStatus.trim().toLowerCase()
+  switch (key) {
+    case 'running':
+      return tr('running', 'em execução')
+    case 'completed':
+      return tr('completed', 'concluído')
+    case 'done':
+      return tr('done', 'concluído')
+    case 'blocked':
+      return tr('blocked', 'bloqueado')
+    case 'rolled_back':
+      return tr('rolled back', 'revertido')
+    case 'error':
+      return tr('error', 'erro')
+    case 'failed':
+      return tr('failed', 'falhou')
+    case 'idle':
+      return tr('idle', 'ocioso')
+    case 'waiting':
+      return tr('waiting', 'aguardando')
+    case 'pending':
+      return tr('pending', 'pendente')
+    case 'active':
+      return tr('active', 'ativo')
+    case 'root':
+      return tr('coordinator', 'coordenador')
+    default:
+      return rawStatus
+  }
+}
+
+function guiArtifactKindLabel(kind: 'all' | 'plan' | 'report' | 'adr'): string {
+  switch (kind) {
+    case 'all':
+      return tr('All', 'Todos')
+    case 'plan':
+      return tr('Plan', 'Plano')
+    case 'report':
+      return tr('Report', 'Relatório')
+    case 'adr':
+      return tr('Decision (ADR)', 'Decisão (ADR)')
+  }
+}
+
+function guiJ1ModeLabel(mode: string): string {
+  switch (mode) {
+    case 'off':
+      return tr('Off', 'Desligado')
+    case 'shadow':
+      return tr('Log only (shadow)', 'Só registrar (shadow)')
+    case 'warn':
+      return tr('Warn', 'Avisar')
+    case 'enforce':
+      return tr('Block (enforce)', 'Bloquear (enforce)')
+    default:
+      return mode
+  }
+}
+
+function guiSurfaceTone(status: string): GuiBadgeTone {
+  if (/corrupt|corromp|missing|ausente|error|erro|ileg[íi]vel/i.test(status)) return 'bad'
+  if (/active|ativo|ready|pronto|done|conclu/i.test(status)) return 'ok'
+  return 'muted'
+}
+
+function formatGuiRelativeTime(ts?: number): string {
+  if (typeof ts !== 'number' || !Number.isFinite(ts) || ts <= 0) return ''
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000))
+  if (diffSec < 60) return tr(`${diffSec}s ago`, `há ${diffSec}s`)
+  const diffMin = Math.floor(diffSec / 60)
+  if (diffMin < 60) return tr(`${diffMin}m ago`, `há ${diffMin}m`)
+  const diffHr = Math.floor(diffMin / 60)
+  if (diffHr < 24) return tr(`${diffHr}h ago`, `há ${diffHr}h`)
+  const diffDays = Math.floor(diffHr / 24)
+  return tr(`${diffDays}d ago`, `há ${diffDays}d`)
+}
+
+function formatGuiClock(ts?: number): string {
+  if (typeof ts !== 'number' || !Number.isFinite(ts) || ts <= 0) return ''
+  try {
+    return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  } catch {
+    return ''
+  }
+}
+
+function pickNonEmptyDir(...candidates: unknown[]): string {
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string') {
+      const normalized = normalizeWindowsDriveRoot(candidate)
+      if (normalized) return normalized
+    }
+  }
+  return ''
+}
+
+function resolveHostDirectory(ctx: SetupContext<any>, explicit?: () => string): string {
+  const direct = normalizeWindowsDriveRoot(explicit?.() ?? '')
   if (direct) return direct
-  const session = ctx.sessions.current() as
-    | { directory?: string; location?: { directory?: string } }
+
+  const session = ctx.sessions?.current?.() as
+    | {
+        directory?: string
+        location?: { directory?: string }
+        listedProject?: { worktree?: string }
+        project?: { worktree?: string }
+        workspace?: { directory?: string }
+      }
     | undefined
-  const sessionDir = session?.directory?.trim() || session?.location?.directory?.trim() || ''
-  if (sessionDir) return sessionDir
-  return activeDirectory().trim()
+  const screenDir = ctx.screen?.current?.()?.file?.root
+  const ctxAny = ctx as unknown as {
+    project?: { directory?: string; worktree?: string }
+    workspace?: { directory?: string }
+  }
+  return pickNonEmptyDir(
+    session?.directory,
+    session?.location?.directory,
+    screenDir,
+    session?.listedProject?.worktree,
+    session?.project?.worktree,
+    session?.workspace?.directory,
+    ctxAny.project?.directory,
+    ctxAny.project?.worktree,
+    ctxAny.workspace?.directory,
+  )
+}
+
+function resolveServerId(ctx: SetupContext<any>): string | undefined {
+  const current = ctx.sessions?.current?.()?.server?.id
+  if (current) return current
+  const firstTab = ctx.sessions?.list?.()?.[0]?.server?.id
+  if (firstTab) return firstTab
+  const serverIds = ctx.servers?.list?.() ?? []
+  const builtin = serverIds.map((id) => ctx.servers.get(id)).find((s) => s?.builtin)?.id
+  return builtin ?? serverIds[0]
+}
+
+function resolveActiveDirectory(ctx: SetupContext<any>, explicit?: () => string): string {
+  const manual = normalizeWindowsDriveRoot(manualDirectory())
+  if (manual) return manual
+
+  const hostDir = resolveHostDirectory(ctx, explicit)
+  if (hostDir) return hostDir
+
+  const cached = normalizeWindowsDriveRoot(activeDirectory())
+  if (cached) return cached
+
+  try {
+    const sessions = ctx.sessions?.list?.() ?? []
+    for (const item of sessions) {
+      const ref = item as unknown as {
+        directory?: string
+        location?: { directory?: string }
+        listedProject?: { worktree?: string }
+        project?: { worktree?: string }
+        workspace?: { directory?: string }
+      }
+      const listedDir = pickNonEmptyDir(
+        ref?.location?.directory,
+        ref?.directory,
+        ref?.listedProject?.worktree,
+        ref?.project?.worktree,
+        ref?.workspace?.directory,
+      )
+      if (listedDir) return listedDir
+    }
+  } catch {
+    /* ignore if sessions.list() is unavailable */
+  }
+
+  return ''
 }
 
 function renderMythEmblem(agentId: string, x: number, y: number, color: string) {
@@ -1620,52 +2893,58 @@ function renderMythEmblem(agentId: string, x: number, y: number, color: string) 
 const OLYMPUS_ROSTER_INFO = [
   {
     id: 'zeus',
-    en: 'Coordinator · orchestrates slices, gates & synthesis',
-    pt: 'Coordenador · orquestra fatias, portões e síntese',
+    en: 'Coordinator · orchestrates tasks, quality checks & synthesis',
+    pt: 'Coordenador · orquestra tarefas, revisões e entrega final',
   },
   {
     id: 'athena',
-    en: 'Planner · architecture, Deepwork blueprints & risk',
-    pt: 'Planejadora · arquitetura, blueprints Deepwork e risco',
+    en: 'Planner · breaks down architecture, plans & risks',
+    pt: 'Planejadora · define arquitetura, planos e riscos',
   },
   {
     id: 'hermes',
-    en: 'Backend Specialist · APIs, services, CLI & tests',
-    pt: 'Especialista Backend · APIs, serviços, CLI e testes',
+    en: 'Builder · implements backend, APIs, CLI & tests',
+    pt: 'Construtor · implementa backend, APIs, CLI e testes',
   },
   {
     id: 'apollo',
-    en: 'Researcher · read-only codebase & web discovery',
-    pt: 'Pesquisador · descoberta read-only de código e web',
+    en: 'Explorer · searches codebase & docs read-only',
+    pt: 'Explorador · pesquisa código e documentos sem alterar arquivos',
   },
   {
     id: 'themis',
-    en: 'Verifier · IntentGate, 3-layer review & branch diff',
-    pt: 'Verificadora · IntentGate, revisão 3 camadas e diff',
+    en: 'Reviewer · checks diffs, quality gates & correctness',
+    pt: 'Revisora · valida diffs, qualidade e correção',
   },
   {
     id: 'aphrodite',
-    en: 'Frontend Specialist · UI/UX, Solid/React & styles',
-    pt: 'Especialista Frontend · UI/UX, Solid/React e estilos',
+    en: 'UI/UX · builds frontend views, styling & accessibility',
+    pt: 'UI/UX · cria telas, estilos e acessibilidade',
   },
   {
     id: 'demeter',
-    en: 'Data Specialist · schemas, migrations & SQLite/SQL',
-    pt: 'Especialista Dados · schemas, migrações e SQLite/SQL',
+    en: 'Data · designs schemas, migrations & SQLite queries',
+    pt: 'Dados · modela schemas, migrações e consultas SQLite',
   },
   {
     id: 'iris',
-    en: 'Custodian · git custody, memory-bank & releases',
-    pt: 'Guardiã · custódia git, memory-bank e releases',
+    en: 'Custodian · keeps memory-bank, git hygiene & releases',
+    pt: 'Guardiã · mantém memória, histórico git e releases',
+  },
+  {
+    id: 'hephaestus',
+    en: 'Infra · automates scripts, builds & sandboxes',
+    pt: 'Infra · automatiza scripts, builds e sandboxes',
   },
   {
     id: 'ephemeral',
-    en: 'Ephemeral Workers · isolated worktree slice executors',
-    pt: 'Workers Efêmeros · executores isolados em worktrees',
+    en: 'Subagents · temporary isolated workers per task',
+    pt: 'Subagentes · executores temporários isolados por tarefa',
   },
 ] as const
 
 function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => string }) {
+  onCleanup(attachGuiThemeListeners())
   const [subTab, setSubTab] = createSignal<GuiSubTab>('topology')
   const [topoView, setTopoView] = createSignal<'dag' | 'gantt' | 'interactions'>('dag')
   const [dagStyle, setDagStyle] = createSignal<'radial' | 'tree'>('radial')
@@ -1673,12 +2952,64 @@ function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => s
   const [panX, setPanX] = createSignal(0)
   const [panY, setPanY] = createSignal(0)
   const [isPanning, setIsPanning] = createSignal(false)
-  const [bottomHeight, setBottomHeight] = createSignal(190)
-  const [bottomTab, setBottomTab] = createSignal<'inspector' | 'members'>('inspector')
+  const [bottomHeight, setBottomHeight] = createSignal(220)
+  const [bottomTab, setBottomTab] = createSignal<'summary' | 'inspector' | 'members'>('summary')
+  const [isWideSplit, setIsWideSplit] = createSignal(false)
   const [selectedAgent, setSelectedAgent] = createSignal('zeus')
   const [scrubberSeq, setScrubberSeq] = createSignal<number | null>(null)
   const [draftMsg, setDraftMsg] = createSignal('')
+  const [quickReply, setQuickReply] = createSignal('')
+  const [artifactFilter, setArtifactFilter] = createSignal<'all' | 'plan' | 'report' | 'adr'>('all')
+  const [artifactQuery, setArtifactQuery] = createSignal('')
+  const [openArtifact, setOpenArtifact] = createSignal<{
+    id: string
+    title: string
+    path?: string
+    lineCount?: number
+    bytes?: number
+    tasksDone?: number
+    tasksTotal?: number
+    age?: string
+    lines: ArtifactStyledLine[]
+    content?: string
+  } | null>(null)
+  const [artifactError, setArtifactError] = createSignal('')
   const [draftChannel, setDraftChannel] = createSignal('default')
+  const [expandedRunId, setExpandedRunId] = createSignal<string | null>(null)
+  const [runSummaryLoading, setRunSummaryLoading] = createSignal(false)
+  const [runSummaries, setRunSummaries] = createSignal<Record<string, GuiSessionSummary>>({})
+
+  createEffect(() => {
+    const req = requestedSubTab()
+    if (req) {
+      setSubTab(req)
+      if (req === 'artifacts') setOpenArtifact(null)
+      setRequestedSubTab(null)
+    }
+  })
+
+  const filteredArtifacts = createMemo(() => {
+    const kind = artifactFilter()
+    const q = artifactQuery().trim().toLowerCase()
+    return sharedSnapshot().artifacts.filter((a) => {
+      if (kind !== 'all' && a.kind !== kind) return false
+      if (!q) return true
+      return (
+        a.title.toLowerCase().includes(q) ||
+        a.relPath.toLowerCase().includes(q) ||
+        a.kind.toLowerCase().includes(q)
+      )
+    })
+  })
+
+  const attachSplitObserver = (el: HTMLDivElement) => {
+    if (typeof ResizeObserver === 'undefined') return
+    const update = () => setIsWideSplit(el.clientWidth >= 720)
+    update()
+    const obs = new ResizeObserver(update)
+    obs.observe(el)
+    onCleanup(() => obs.disconnect())
+  }
 
   let panStartX = 0
   let panStartY = 0
@@ -1706,13 +3037,17 @@ function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => s
   }
 
   const effectiveDirectory = () => resolveActiveDirectory(props.ctx, props.directory)
+  const canPickFolder = () => typeof props.ctx.desktop?.pick === 'function'
   let refreshSeq = 0
+  let lastHostDir = ''
 
   const refresh = async () => {
     const seq = ++refreshSeq
     try {
+      const hostDir = resolveHostDirectory(props.ctx, props.directory)
       const dir = effectiveDirectory()
-      if (dir) setActiveDirectory(dir)
+      if (hostDir) setActiveDirectory(hostDir)
+      else if (dir && !activeDirectory()) setActiveDirectory(dir)
       const raw = await props.ctx.main(PantheonBridge).snapshot(dir)
       if (seq !== refreshSeq) return
       setSharedSnapshot(JSON.parse(raw) as GuiSnapshot)
@@ -1721,8 +3056,85 @@ function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => s
     }
   }
 
-  const sendBoardMsg = async () => {
-    const body = draftMsg().trim()
+  const pickWorkspaceFolder = async () => {
+    try {
+      const picked =
+        (await props.ctx.desktop?.pick?.({
+          directory: true,
+          title: tr('Select Pantheon workspace folder', 'Selecionar pasta do workspace Pantheon'),
+        })) ?? []
+      const folder = normalizeWindowsDriveRoot(picked[0] ?? '')
+      if (!folder) return
+      setManualDirectory(folder)
+      setActiveDirectory(folder)
+      await refresh()
+    } catch (err) {
+      setUiError(
+        err instanceof Error
+          ? err.message
+          : tr('Could not pick folder', 'Não foi possível selecionar a pasta'),
+      )
+    }
+  }
+
+  const copyText = (text: string) => {
+    try {
+      if (typeof props.ctx.system?.copy === 'function') {
+        void props.ctx.system.copy(text)
+      } else if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(text)
+      }
+      setUiNotice(tr('Copied to clipboard', 'Copiado para a área de transferência'))
+    } catch {
+      /* ignore clipboard error */
+    }
+  }
+
+  const loadArtifact = async (id: string) => {
+    setArtifactError('')
+    try {
+      const raw = await props.ctx.main(PantheonBridge).runAction(
+        JSON.stringify({
+          directory: effectiveDirectory(),
+          action: 'read-artifact',
+          artifactId: id,
+        }),
+      )
+      const res = JSON.parse(raw) as {
+        ok: boolean
+        title?: string
+        path?: string
+        lineCount?: number
+        bytes?: number
+        tasksDone?: number
+        tasksTotal?: number
+        age?: string
+        lines?: ArtifactStyledLine[]
+        content?: string
+        error?: string
+      }
+      if (res.ok && res.lines) {
+        const meta = sharedSnapshot().artifacts.find((a) => a.id === id)
+        setOpenArtifact({
+          id,
+          title: res.title ?? '',
+          path: res.path,
+          lineCount: res.lineCount ?? meta?.lineCount,
+          bytes: res.bytes ?? meta?.bytes,
+          tasksDone: res.tasksDone ?? meta?.tasksDone,
+          tasksTotal: res.tasksTotal ?? meta?.tasksTotal,
+          age: res.age ?? meta?.age,
+          lines: res.lines,
+          content: res.content,
+        })
+      } else setArtifactError(res.error ?? 'error')
+    } catch {
+      setArtifactError(tr('Could not read the artifact.', 'Não foi possível ler o artefato.'))
+    }
+  }
+
+  const postBoardText = async (bodyText: string, clearFn: () => void) => {
+    const body = bodyText.trim()
     if (!body) return
     try {
       const raw = await props.ctx.main(PantheonBridge).postBoardMessage(
@@ -1738,16 +3150,372 @@ function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => s
         return
       }
       setUiError(null)
-      setDraftMsg('')
+      clearFn()
       await refresh()
     } catch (err) {
       setUiError(err instanceof Error ? err.message : 'Board IPC unavailable')
     }
   }
 
+  const sendBoardMsg = async () => postBoardText(draftMsg(), () => setDraftMsg(''))
+
+  const sendQuickReply = async (agent: string) => {
+    const raw = quickReply().trim()
+    if (!raw) return
+    const text = raw.startsWith(`@${agent}`) ? raw : `@${agent} ${raw}`
+    await postBoardText(text, () => setQuickReply(''))
+  }
+
+  const insertMentionInComposer = (agent: string) => {
+    const mention = `@${agent} `
+    const composer = props.ctx.screen?.current?.()?.composer
+    if (composer && typeof composer.insert === 'function') {
+      try {
+        composer.insert(mention)
+        composer.focus?.()
+        return
+      } catch {
+        /* fall back to clipboard */
+      }
+    }
+    copyText(mention)
+  }
+
+  const openSessionTab = (sessionId: string) => {
+    const server = resolveServerId(props.ctx)
+    if (!server || typeof props.ctx.tabs?.open !== 'function') {
+      copyText(sessionId)
+      setUiNotice(
+        tr(
+          `Session ID copied (${sessionId}) — host tabs API unavailable`,
+          `ID da sessão copiado (${sessionId}) — API de abas indisponível`,
+        ),
+      )
+      return
+    }
+    try {
+      props.ctx.tabs.open({ server, id: sessionId }, { focus: true })
+    } catch {
+      copyText(sessionId)
+    }
+  }
+
+  const toggleRunDrawer = async (id: string, agent?: string) => {
+    if (expandedRunId() === id) {
+      setExpandedRunId(null)
+      return
+    }
+    setExpandedRunId(id)
+    if (runSummaries()[id]) return
+    setRunSummaryLoading(true)
+    try {
+      const raw = await props.ctx.main(PantheonBridge).runAction(
+        JSON.stringify({
+          directory: effectiveDirectory(),
+          action: 'read-session-summary',
+          sessionId: id,
+          agent,
+        }),
+      )
+      const res = JSON.parse(raw) as { ok?: boolean; summary?: GuiSessionSummary }
+      if (res.ok && res.summary) {
+        const summary = res.summary
+        setRunSummaries((prev) => ({ ...prev, [id]: summary }))
+      }
+    } catch {
+      /* ignore summary fetch error */
+    } finally {
+      setRunSummaryLoading(false)
+    }
+  }
+
+  const renderRunDetailDrawer = (id: string) => {
+    const summary = () => runSummaries()[id]
+    return (
+      <div
+        style={{
+          'margin-top': '6px',
+          'padding-top': '8px',
+          'border-top': '1px solid var(--border-weak-base, #2e2e32)',
+          display: 'flex',
+          'flex-direction': 'column',
+          gap: '8px',
+          cursor: 'default',
+        }}
+      >
+        <Show
+          when={summary()}
+          fallback={
+            <div style={{ 'font-size': '11px', color: 'var(--text-weak, #888)' }}>
+              {runSummaryLoading()
+                ? tr('Loading session summary…', 'Carregando resumo da sessão…')
+                : tr('No additional details found.', 'Nenhum detalhe adicional encontrado.')}
+            </div>
+          }
+        >
+          {(sum) => {
+            const s = sum()
+            const copyableSummary = () =>
+              [
+                `${s.title} (@${s.agent}, ${s.status ?? 'unknown'})`,
+                s.model ? `Model: ${s.model}` : '',
+                s.promptPreview ? `Task: ${s.promptPreview}` : '',
+                s.outputPreview ? `Result: ${s.outputPreview}` : '',
+                s.mutatedFiles?.length ? `Files: ${s.mutatedFiles.join(', ')}` : '',
+              ]
+                .filter(Boolean)
+                .join('\n')
+            return (
+              <>
+                <div
+                  style={{
+                    display: 'flex',
+                    'justify-content': 'space-between',
+                    'align-items': 'center',
+                    'flex-wrap': 'wrap',
+                    gap: '6px',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      'align-items': 'center',
+                      gap: '4px',
+                      'flex-wrap': 'wrap',
+                    }}
+                  >
+                    <Show when={s.model}>
+                      <span
+                        style={{
+                          ...badgeStyle('muted'),
+                          'font-family': 'var(--font-mono, monospace)',
+                        }}
+                      >
+                        {s.model}
+                      </span>
+                    </Show>
+                    <Show when={(s.tokensIn ?? 0) > 0 || (s.tokensOut ?? 0) > 0}>
+                      <span
+                        style={{
+                          ...badgeStyle('muted'),
+                          'font-family': 'var(--font-mono, monospace)',
+                        }}
+                      >
+                        {`${s.tokensIn ?? 0} in · ${s.tokensOut ?? 0} out`}
+                      </span>
+                    </Show>
+                    <Show when={(s.filesChanged ?? 0) > 0}>
+                      <span style={badgeStyle('info')}>
+                        {`${s.filesChanged} ${tr('files', 'arquivos')}${s.additions || s.deletions ? ` (+${s.additions ?? 0}/-${s.deletions ?? 0})` : ''}`}
+                      </span>
+                    </Show>
+                  </div>
+                  <div style={{ display: 'flex', 'align-items': 'center', gap: '6px' }}>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        copyText(copyableSummary())
+                      }}
+                      style={pillButtonStyle(false)}
+                    >
+                      {tr('Copy summary', 'Copiar resumo')}
+                    </button>
+                    <Show when={s.openableSessionId}>
+                      {(sid) => (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            openSessionTab(sid())
+                          }}
+                          style={pillButtonStyle(true)}
+                        >
+                          {tr('Open session ↗', 'Abrir sessão ↗')}
+                        </button>
+                      )}
+                    </Show>
+                  </div>
+                </div>
+
+                <Show when={s.outputPreview}>
+                  <div>
+                    <div style={sectionLabelStyle}>
+                      {tr('What was done / Result', 'O que foi feito / Resultado')}
+                    </div>
+                    <div
+                      style={{
+                        'margin-top': '3px',
+                        padding: '6px 8px',
+                        'border-radius': '6px',
+                        background: 'var(--background-weak, rgba(128, 128, 128, 0.08))',
+                        'font-size': '11.5px',
+                        'white-space': 'pre-wrap',
+                        'overflow-wrap': 'anywhere',
+                        'line-height': '1.45',
+                      }}
+                    >
+                      {s.outputPreview}
+                    </div>
+                  </div>
+                </Show>
+
+                <Show when={s.promptPreview}>
+                  <div>
+                    <div style={sectionLabelStyle}>{tr('Task / Prompt', 'Tarefa / Prompt')}</div>
+                    <div
+                      style={{
+                        'margin-top': '3px',
+                        'font-size': '11.5px',
+                        color: 'var(--text-weak, #888)',
+                        'white-space': 'pre-wrap',
+                        'overflow-wrap': 'anywhere',
+                        'line-height': '1.4',
+                      }}
+                    >
+                      {s.promptPreview}
+                    </div>
+                  </div>
+                </Show>
+
+                <Show when={s.tools.length > 0 || (s.mutatedFiles?.length ?? 0) > 0}>
+                  <div>
+                    <div style={sectionLabelStyle}>
+                      {tr('Tools & Files', 'Ferramentas & Arquivos')}
+                    </div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        'flex-direction': 'column',
+                        gap: '4px',
+                        'margin-top': '3px',
+                      }}
+                    >
+                      <For each={s.tools.slice(-8)}>
+                        {(tool) => (
+                          <div
+                            style={{
+                              display: 'flex',
+                              'align-items': 'center',
+                              gap: '6px',
+                              'flex-wrap': 'wrap',
+                              'font-size': '11px',
+                            }}
+                          >
+                            <span
+                              style={{
+                                ...badgeStyle(tool.status === 'error' ? 'bad' : 'info2'),
+                                'font-family': 'var(--font-mono, monospace)',
+                              }}
+                            >
+                              {tool.name}
+                            </span>
+                            <Show when={tool.target}>
+                              <span
+                                style={{
+                                  'font-family': 'var(--font-mono, monospace)',
+                                  color: 'var(--text-weak, #888)',
+                                }}
+                              >
+                                {tool.target}
+                              </span>
+                            </Show>
+                          </div>
+                        )}
+                      </For>
+                      <Show when={(s.mutatedFiles?.length ?? 0) > 0}>
+                        <div style={{ display: 'flex', 'flex-wrap': 'wrap', gap: '4px' }}>
+                          <For each={s.mutatedFiles ?? []}>
+                            {(f) => (
+                              <span
+                                style={{
+                                  ...badgeStyle('muted'),
+                                  'font-family': 'var(--font-mono, monospace)',
+                                }}
+                              >
+                                {f}
+                              </span>
+                            )}
+                          </For>
+                        </div>
+                      </Show>
+                    </div>
+                  </div>
+                </Show>
+
+                <Show when={s.events.length > 0 || s.messages.length > 0}>
+                  <div>
+                    <div style={sectionLabelStyle}>
+                      {tr('Related Events & Board', 'Eventos & Board relacionados')}
+                    </div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        'flex-direction': 'column',
+                        gap: '3px',
+                        'margin-top': '3px',
+                        'font-size': '11px',
+                      }}
+                    >
+                      <For each={s.events.slice(0, 4)}>
+                        {(ev) => (
+                          <div
+                            style={{
+                              display: 'flex',
+                              gap: '6px',
+                              'align-items': 'center',
+                              'flex-wrap': 'wrap',
+                            }}
+                          >
+                            <span style={badgeStyle('muted')}>{ev.kind}</span>
+                            <span style={{ color: 'var(--text-weak, #888)' }}>{ev.detail}</span>
+                          </div>
+                        )}
+                      </For>
+                      <For each={s.messages.slice(0, 4)}>
+                        {(m) => (
+                          <div
+                            style={{
+                              display: 'flex',
+                              gap: '6px',
+                              'align-items': 'center',
+                              'flex-wrap': 'wrap',
+                            }}
+                          >
+                            <span
+                              style={{
+                                ...badgeStyle('info2'),
+                                'font-family': 'var(--font-mono, monospace)',
+                              }}
+                            >
+                              {`#${m.seq} @${m.from}`}
+                            </span>
+                            <span style={{ color: 'var(--text-weak, #888)' }}>{m.body}</span>
+                          </div>
+                        )}
+                      </For>
+                    </div>
+                  </div>
+                </Show>
+              </>
+            )
+          }}
+        </Show>
+      </div>
+    )
+  }
+
   createEffect(() => {
+    const hostDir = resolveHostDirectory(props.ctx, props.directory)
+    if (hostDir && hostDir !== lastHostDir) {
+      lastHostDir = hostDir
+      if (manualDirectory()) setManualDirectory('')
+      setActiveDirectory(hostDir)
+    } else if (!hostDir) {
+      lastHostDir = ''
+    }
     const dir = effectiveDirectory()
-    if (dir) setActiveDirectory(dir)
+    if (dir && !hostDir) setActiveDirectory(dir)
     void refresh()
     const timer = setInterval(() => void refresh(), 3000)
     const onFocus = () => void refresh()
@@ -1858,6 +3626,9 @@ function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => s
       events: sharedSnapshot().events,
       messages: visibleMessages(),
       activeJobs: sharedSnapshot().activeJobs,
+      steps: sharedSnapshot().steps,
+      nodeWidth: 184,
+      nodeHeight: 54,
     }),
   )
 
@@ -1865,6 +3636,17 @@ function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => s
   const activeDagLayout = createMemo(() =>
     dagStyle() === 'radial' ? radialDagLayout() : treeDagLayout(),
   )
+
+  const unifiedActiveCount = createMemo(() => {
+    const activeSet = new Set<string>()
+    for (const j of sharedSnapshot().activeJobs) {
+      if (j.status === 'running') activeSet.add(j.agent.trim().toLowerCase() || j.id)
+    }
+    for (const n of activeDagLayout().nodes) {
+      if (n.status === 'running') activeSet.add(n.id.trim().toLowerCase())
+    }
+    return activeSet.size
+  })
 
   const selectedNodeInfo = createMemo(() => {
     const id = selectedAgent()
@@ -1877,7 +3659,7 @@ function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => s
         const mentions = m.mentions.map((x) => x.trim().replace(/^@+/, ''))
         return from === nodeId || mentions.includes(nodeId)
       })
-      .slice(-5)
+      .slice(-6)
       .reverse()
     const events = sharedSnapshot()
       .events.filter((ev) => {
@@ -1886,8 +3668,20 @@ function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => s
         const r = ev.role?.trim().replace(/^@+/, '')
         return a === nodeId || b === nodeId || r === nodeId
       })
-      .slice(-5)
+      .slice(-6)
       .reverse()
+    const matchingJobs = sharedSnapshot().activeJobs.filter(
+      (j) => j.agent.trim().toLowerCase() === nodeId.toLowerCase(),
+    )
+    const matchingSteps = sharedSnapshot().steps.filter(
+      (st) => st.agent.trim().toLowerCase() === nodeId.toLowerCase(),
+    )
+    const matchingAttention = sharedSnapshot().attention.filter(
+      (att) => att.agent.trim().toLowerCase() === nodeId.toLowerCase(),
+    )
+    const matchingChildSession = matchingJobs.find((j) => j.id.startsWith('ses_'))
+    const rosterEntry = OLYMPUS_ROSTER_INFO.find((r) => r.id === nodeId)
+    const roleSummary = rosterEntry ? tr(rosterEntry.en, rosterEntry.pt) : ''
     const mentionCount = interactionEdges().filter(
       (e) => e.from === nodeId || e.target === nodeId,
     ).length
@@ -1895,10 +3689,17 @@ function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => s
       id: nodeId,
       label: node?.label ?? nodeId,
       status: node?.status ?? ('idle' as TidyDagNodeStatus),
+      nodeKind: node?.nodeKind ?? 'agent',
+      taskPreview: node?.taskPreview || roleSummary,
+      roleSummary,
       childCount,
       mentionCount,
       msgs,
       events,
+      matchingJobs,
+      matchingSteps,
+      matchingAttention,
+      matchingChildSession,
     }
   })
 
@@ -1906,24 +3707,25 @@ function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => s
     const nodes = activeDagLayout().nodes
     return {
       total: nodes.length,
-      active: nodes.filter((n) => n.status === 'running').length,
+      active: unifiedActiveCount(),
       done: nodes.filter((n) => n.status === 'done').length,
       blocked: nodes.filter((n) => n.status === 'blocked').length,
     }
   })
 
   const dagStatusColor = (status: TidyDagNodeStatus): string => {
+    const a = guiAccents()
     switch (status) {
       case 'root':
-        return '#fba970'
+        return a.info
       case 'running':
-        return '#38bdf8'
+        return a.info2
       case 'done':
-        return '#22c55e'
+        return a.ok
       case 'blocked':
-        return '#ef4444'
+        return a.bad
       default:
-        return '#64748b'
+        return a.muted
     }
   }
 
@@ -1940,39 +3742,76 @@ function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => s
         padding: '12px',
         'font-size': '12px',
         height: '100%',
-        overflow: 'auto',
+        'min-height': 0,
+        overflow: 'hidden',
       }}
     >
       {/* Header */}
       <div
         style={{
           display: 'flex',
+          'flex-shrink': 0,
+          'flex-wrap': 'wrap',
           'justify-content': 'space-between',
           'align-items': 'center',
+          gap: '8px',
           'border-bottom': '1px solid var(--border-weak-base, #2e2e32)',
           'padding-bottom': '8px',
         }}
       >
-        <div style={{ display: 'flex', 'align-items': 'center', gap: '8px' }}>
-          <span style={{ 'font-weight': 600 }}>Pantheon Cockpit</span>
-          <span style={{ opacity: 0.7 }}>{`v${resolveRunningVersion()}`}</span>
-        </div>
-        <div style={{ display: 'flex', 'align-items': 'center', gap: '10px' }}>
-          <span style={{ opacity: 0.8 }}>
-            {`${sharedSnapshot().activeJobs.filter((j) => j.status === 'running').length} ${tr('active', 'ativos')} · $${totalCost().toFixed(2)}`}
+        <div style={{ display: 'flex', 'align-items': 'center', gap: '8px', 'min-width': 0 }}>
+          {renderPantheonBrandMark(18)}
+          <span style={{ 'font-weight': 600, 'font-size': '13px' }}>Pantheon Cockpit</span>
+          <span style={{ ...badgeStyle('muted'), 'font-family': 'var(--font-mono, monospace)' }}>
+            {`v${resolveRunningVersion()}`}
           </span>
-          <button
-            type="button"
-            onClick={() => void refresh()}
+          <span
+            title={sharedSnapshot().workspaceDirectory || effectiveDirectory() || ''}
             style={{
-              padding: '2px 8px',
-              'border-radius': '4px',
-              border: '1px solid var(--border-weak-base, #3f3f46)',
-              background: 'transparent',
-              color: 'inherit',
-              cursor: 'pointer',
+              ...badgeStyle(sharedSnapshot().workspaceMissing ? 'warn' : 'muted'),
+              'font-family': 'var(--font-mono, monospace)',
+              'max-width': '180px',
+              overflow: 'hidden',
+              'text-overflow': 'ellipsis',
+              display: 'inline-block',
             }}
           >
+            {sharedSnapshot().workspaceDirectory || effectiveDirectory() || '—'}
+          </span>
+          <Show when={canPickFolder()}>
+            <button
+              type="button"
+              onClick={() => void pickWorkspaceFolder()}
+              style={pillButtonStyle(Boolean(manualDirectory()))}
+            >
+              {tr('Pick folder', 'Trocar pasta')}
+            </button>
+          </Show>
+          <Show when={Boolean(manualDirectory())}>
+            <button
+              type="button"
+              title={tr('Reset manual folder override', 'Restaurar pasta da sessão')}
+              onClick={() => {
+                setManualDirectory('')
+                void refresh()
+              }}
+              style={pillButtonStyle(false)}
+            >
+              ×
+            </button>
+          </Show>
+        </div>
+        <div style={{ display: 'flex', 'align-items': 'center', gap: '6px' }}>
+          <span style={badgeStyle(unifiedActiveCount() > 0 ? 'ok' : 'muted')}>
+            <span>●</span>
+            {`${unifiedActiveCount()} ${tr('active', 'ativos')}`}
+          </span>
+          <Show when={totalCost() > 0}>
+            <span style={{ ...badgeStyle('muted'), 'font-family': 'var(--font-mono, monospace)' }}>
+              {`$${totalCost().toFixed(2)}`}
+            </span>
+          </Show>
+          <button type="button" onClick={() => void refresh()} style={pillButtonStyle(false)}>
             {tr('Refresh', 'Atualizar')}
           </button>
         </div>
@@ -1983,12 +3822,13 @@ function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => s
         <div
           style={{
             display: 'flex',
+            'flex-shrink': 0,
             'justify-content': 'space-between',
             'align-items': 'center',
             padding: '6px 8px',
             'border-radius': '4px',
-            border: '1px solid #ef4444',
-            color: '#fca5a5',
+            border: `1px solid ${guiAccents().bad}`,
+            color: guiAccents().bad,
           }}
         >
           <span>{uiError()}</span>
@@ -2011,346 +3851,165 @@ function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => s
       <div
         style={{
           display: 'flex',
-          gap: '12px',
+          'flex-shrink': 0,
+          gap: '14px',
+          'overflow-x': 'auto',
+          'overflow-y': 'hidden',
+          'scrollbar-width': 'none',
           'border-bottom': '1px solid var(--border-weak-base, #2e2e32)',
         }}
       >
         {(
           [
-            ['topology', tr('Topology & Timeline', 'Topologia & Linha do Tempo')],
-            ['board', `${tr('Agora Board', 'Board Agora')} (${sharedSnapshot().messages.length})`],
+            ['topology', tr('Team & Flow', 'Equipe & Fluxo'), null],
+            ['board', tr('Team Board', 'Mural da Equipe'), sharedSnapshot().messages.length],
             [
               'ephemeral',
-              `${tr('Ephemeral & Bots', 'Efêmeros & Bots')} (${sharedSnapshot().activeJobs.length})`,
+              tr('Runs & Subagents', 'Execuções & Subagentes'),
+              sharedSnapshot().activeJobs.length,
             ],
-            ['settings', tr('Settings & Cost', 'Configurações & Custo')],
+            [
+              'flightdeck',
+              tr('Safety & Steps', 'Segurança & Passos'),
+              sharedSnapshot().attention.length > 0 ? sharedSnapshot().attention.length : null,
+            ],
+            ['artifacts', tr('Docs & Plans', 'Docs & Planos'), sharedSnapshot().artifacts.length],
+            ['settings', tr('Settings & Costs', 'Config & Custos'), null],
           ] as const
-        ).map(([id, label]) => (
+        ).map(([id, label, count]) => (
           <button
             type="button"
             onClick={() => setSubTab(id)}
             style={{
+              display: 'inline-flex',
+              'align-items': 'center',
+              gap: '6px',
               padding: '4px 2px 8px',
               border: 'none',
-              'border-bottom': subTab() === id ? '2px solid #fba970' : '2px solid transparent',
+              'border-bottom':
+                subTab() === id ? `2px solid ${guiAccents().info}` : '2px solid transparent',
               background: 'transparent',
               color: 'inherit',
-              opacity: subTab() === id ? 1 : 0.65,
+              opacity: subTab() === id ? 1 : 0.7,
               'font-weight': subTab() === id ? 600 : 400,
+              'white-space': 'nowrap',
+              'flex-shrink': 0,
               cursor: 'pointer',
             }}
           >
-            {label}
+            <span>{label}</span>
+            <Show when={count !== null}>
+              <span style={badgeStyle(subTab() === id ? 'info' : 'muted')}>{count}</span>
+            </Show>
           </button>
         ))}
       </div>
 
-      {/* Tab 1: Olympus Topology (DAG + Timeline) */}
+      {/* Tab 1: Olympus Topology (DAG + Timeline + Interactions) */}
       <Show when={subTab() === 'topology'}>
         <div
+          ref={attachSplitObserver}
           style={{
             flex: 1,
             'min-height': 0,
             display: 'flex',
             'flex-direction': 'column',
-            gap: '10px',
+            gap: '8px',
+            overflow: 'hidden',
           }}
         >
+          <div style={{ 'font-size': '11px', color: 'var(--text-weak, #888)', 'flex-shrink': 0 }}>
+            {tr(
+              'Click any agent to inspect active work, messages, and quick actions.',
+              'Clique em qualquer agente para ver tarefas ativas, mensagens e ações rápidas.',
+            )}
+          </div>
+          {/* 1-Row Merged Topology Toolbar */}
           <div
             style={{
               display: 'flex',
+              'flex-shrink': 0,
+              'flex-wrap': 'wrap',
               'justify-content': 'space-between',
               'align-items': 'center',
+              gap: '6px',
             }}
           >
-            <div style={{ display: 'flex', 'align-items': 'center', gap: '8px' }}>
-              <input
-                type="range"
-                min={0}
-                max={Math.max(1, maxSeq())}
-                value={scrubberSeq() ?? maxSeq()}
-                onInput={(e) => {
-                  const val = Number(e.currentTarget.value)
-                  setScrubberSeq(val >= maxSeq() ? null : val)
-                }}
-              />
-              <span style={{ opacity: 0.75 }}>
-                {scrubberSeq() === null
-                  ? `#${maxSeq()} · ${tr('Live', 'Ao vivo')}`
-                  : `#${scrubberSeq()} / ${maxSeq()} · ${tr('Replay', 'Replay')}`}
-              </span>
-            </div>
-            <div style={{ display: 'flex', gap: '6px' }}>
+            <div
+              style={{ display: 'flex', 'align-items': 'center', gap: '4px', 'flex-wrap': 'wrap' }}
+            >
               <button
                 type="button"
-                onClick={() => setTopoView('dag')}
-                style={{
-                  padding: '2px 8px',
-                  'border-radius': '4px',
-                  border: '1px solid var(--border-weak-base, #3f3f46)',
-                  background: topoView() === 'dag' ? '#fba970' : 'transparent',
-                  color: topoView() === 'dag' ? '#111' : 'inherit',
-                  cursor: 'pointer',
+                onClick={() => {
+                  setTopoView('dag')
+                  setDagStyle('radial')
                 }}
+                style={pillButtonStyle(topoView() === 'dag' && dagStyle() === 'radial')}
               >
-                {tr('DAG Pillars', 'Pilares DAG')}
+                {tr('Radial', 'Radial')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTopoView('dag')
+                  setDagStyle('tree')
+                }}
+                style={pillButtonStyle(topoView() === 'dag' && dagStyle() === 'tree')}
+              >
+                {tr('Hierarchy', 'Hierarquia')}
               </button>
               <button
                 type="button"
                 onClick={() => setTopoView('gantt')}
-                style={{
-                  padding: '2px 8px',
-                  'border-radius': '4px',
-                  border: '1px solid var(--border-weak-base, #3f3f46)',
-                  background: topoView() === 'gantt' ? '#fba970' : 'transparent',
-                  color: topoView() === 'gantt' ? '#111' : 'inherit',
-                  cursor: 'pointer',
-                }}
+                style={pillButtonStyle(topoView() === 'gantt')}
               >
-                {tr('Timeline', 'Linha do Tempo')}
+                {tr('Timeline', 'Cronologia')}
               </button>
               <button
                 type="button"
                 onClick={() => setTopoView('interactions')}
-                style={{
-                  padding: '2px 8px',
-                  'border-radius': '4px',
-                  border: '1px solid var(--border-weak-base, #3f3f46)',
-                  background: topoView() === 'interactions' ? '#fba970' : 'transparent',
-                  color: topoView() === 'interactions' ? '#111' : 'inherit',
-                  cursor: 'pointer',
-                }}
+                title={tr(
+                  'Agent handoffs and @mention flow',
+                  'Trocas e fluxo de @menções entre agentes',
+                )}
+                style={pillButtonStyle(topoView() === 'interactions')}
               >
                 {tr('Interactions', 'Interações')}
               </button>
-            </div>
-          </div>
-
-          <Show when={topoView() === 'gantt'}>
-            <div style={{ display: 'flex', 'flex-direction': 'column', gap: '6px' }}>
-              <For each={uniqueAgents()}>
-                {(agent, idx) => (
-                  <div style={{ display: 'flex', 'align-items': 'center', gap: '8px' }}>
-                    <span style={{ width: '96px', 'font-family': 'monospace' }}>{agent}</span>
-                    <div
-                      style={{
-                        flex: 1,
-                        height: '10px',
-                        background: 'rgba(128,128,128,0.18)',
-                        'border-radius': '4px',
-                        overflow: 'hidden',
-                      }}
-                    >
-                      <div
-                        style={{
-                          height: '100%',
-                          width: `${Math.max(20, 95 - idx() * 15)}%`,
-                          background: agent === 'zeus' ? '#fba970' : '#38bdf8',
-                        }}
-                      />
-                    </div>
-                  </div>
-                )}
-              </For>
-            </div>
-          </Show>
-
-          <Show when={topoView() === 'interactions'}>
-            <div style={{ display: 'flex', 'flex-direction': 'column', gap: '8px' }}>
-              <div
-                style={{
-                  display: 'flex',
-                  'justify-content': 'space-between',
-                  'align-items': 'center',
-                  opacity: 0.8,
-                  'font-size': '11px',
-                }}
-              >
-                <span>
-                  {`${interactionEdges().length} ${tr('@mention edges', 'arestas @mention')} · ${visibleMessages().length}/${sharedSnapshot().messages.length} ${tr('msgs up to', 'msgs até')} #${scrubberSeq() ?? maxSeq()}`}
-                </span>
-                <Show when={scrubberSeq() !== null}>
-                  <button
-                    type="button"
-                    onClick={() => setScrubberSeq(null)}
-                    style={{
-                      padding: '1px 6px',
-                      'border-radius': '4px',
-                      border: '1px solid var(--border-weak-base, #3f3f46)',
-                      background: 'transparent',
-                      color: '#fba970',
-                      cursor: 'pointer',
-                      'font-size': '11px',
+              <Show when={maxSeq() > 0}>
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    'align-items': 'center',
+                    gap: '6px',
+                    'margin-left': '4px',
+                  }}
+                >
+                  <input
+                    type="range"
+                    min={0}
+                    max={maxSeq()}
+                    value={scrubberSeq() ?? maxSeq()}
+                    onInput={(e) => {
+                      const val = Number(e.currentTarget.value)
+                      setScrubberSeq(val >= maxSeq() ? null : val)
                     }}
-                  >
-                    {tr('Live', 'Ao vivo')}
-                  </button>
-                </Show>
-              </div>
-              <For
-                each={interactionEdges()}
-                fallback={
-                  <div style={{ opacity: 0.6 }}>
-                    {tr(
-                      'No @mention interactions up to this #seq.',
-                      'Nenhuma interação @mention até este #seq.',
-                    )}
-                  </div>
-                }
-              >
-                {(edge) => {
-                  const tagColor =
-                    edge.tag === 'done'
-                      ? '#34d399'
-                      : edge.tag === 'blocker' || edge.tag === 'deadlock'
-                        ? '#f87171'
-                        : edge.tag === 'claim' || edge.tag === 'handoff'
-                          ? '#fba970'
-                          : '#38bdf8'
-                  return (
-                    <div
-                      style={{
-                        display: 'flex',
-                        'flex-direction': 'column',
-                        gap: '3px',
-                        padding: '6px 8px',
-                        'border-radius': '6px',
-                        border: '1px solid var(--border-weak-base, #2e2e32)',
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: 'flex',
-                          'justify-content': 'space-between',
-                          'align-items': 'center',
-                          gap: '8px',
-                        }}
-                      >
-                        <span style={{ 'font-family': 'monospace' }}>
-                          {`#${edge.seq} ${edge.from} → @${edge.target}`}
-                          {edge.replyToSeq !== undefined ? ` (re:#${edge.replyToSeq})` : ''}
-                        </span>
-                        <Show when={edge.tag}>
-                          <span
-                            style={{
-                              padding: '1px 6px',
-                              'border-radius': '999px',
-                              border: `1px solid ${tagColor}`,
-                              color: tagColor,
-                              'font-size': '10px',
-                              'font-family': 'monospace',
-                            }}
-                          >
-                            {`[${edge.tag}]`}
-                          </span>
-                        </Show>
-                      </div>
-                      <Show when={edge.bodyPreview.length > 0}>
-                        <div style={{ opacity: 0.7, 'font-size': '11px' }}>{edge.bodyPreview}</div>
-                      </Show>
-                    </div>
-                  )
-                }}
-              </For>
+                    style={{ width: '90px' }}
+                  />
+                  <span style={{ 'font-size': '11px', color: 'var(--text-weak, #888)' }}>
+                    {scrubberSeq() === null
+                      ? `#${maxSeq()} · ${tr('Live', 'Ao vivo')}`
+                      : `#${scrubberSeq()}/${maxSeq()}`}
+                  </span>
+                </div>
+              </Show>
             </div>
-          </Show>
-
-          <Show when={topoView() === 'dag'}>
-            {/* biome-ignore lint/a11y/noStaticElementInteractions: interactive pan/wheel-zoom graph canvas */}
-            <div
-              onWheel={(e) => {
-                e.preventDefault()
-                const delta = e.deltaY < 0 ? 0.1 : -0.1
-                setDagZoom((z) => Math.min(2.2, Math.max(0.4, Number((z + delta).toFixed(2)))))
-              }}
-              onMouseDown={(e) => {
-                const target = e.target as Element | null
-                if (target?.closest('g[role="button"], button')) return
-                setIsPanning(true)
-                panStartX = e.clientX
-                panStartY = e.clientY
-                panOriginX = panX()
-                panOriginY = panY()
-              }}
-              onMouseMove={(e) => {
-                if (!isPanning()) return
-                setPanX(panOriginX + (e.clientX - panStartX))
-                setPanY(panOriginY + (e.clientY - panStartY))
-              }}
-              onMouseUp={() => setIsPanning(false)}
-              onMouseLeave={() => setIsPanning(false)}
-              style={{
-                position: 'relative',
-                flex: 1,
-                'min-height': '180px',
-                overflow: 'hidden',
-                cursor: isPanning() ? 'grabbing' : 'grab',
-                'user-select': 'none',
-                border: '1px solid var(--border-weak-base, #2e2e32)',
-                'border-radius': '8px',
-                'background-color': 'rgba(15, 17, 23, 0.55)',
-                'background-image': 'radial-gradient(rgba(255,255,255,0.06) 1px, transparent 1px)',
-                'background-size': '18px 18px',
-                padding: '8px',
-              }}
-            >
-              {/* Floating style + zoom controls */}
-              <div
-                style={{
-                  position: 'absolute',
-                  top: '8px',
-                  right: '8px',
-                  'z-index': 2,
-                  display: 'flex',
-                  gap: '4px',
-                  padding: '4px',
-                  'border-radius': '6px',
-                  background: 'rgba(17, 20, 28, 0.88)',
-                  border: '1px solid var(--border-weak-base, #3f3f46)',
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setDagStyle('radial')}
-                  style={{
-                    padding: '2px 7px',
-                    'border-radius': '4px',
-                    border: '1px solid var(--border-weak-base, #3f3f46)',
-                    background: dagStyle() === 'radial' ? '#fba970' : 'transparent',
-                    color: dagStyle() === 'radial' ? '#111' : 'inherit',
-                    'font-size': '11px',
-                    cursor: 'pointer',
-                  }}
-                >
-                  {tr('Hub Radial', 'Hub Radial')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDagStyle('tree')}
-                  style={{
-                    padding: '2px 7px',
-                    'border-radius': '4px',
-                    border: '1px solid var(--border-weak-base, #3f3f46)',
-                    background: dagStyle() === 'tree' ? '#fba970' : 'transparent',
-                    color: dagStyle() === 'tree' ? '#111' : 'inherit',
-                    'font-size': '11px',
-                    cursor: 'pointer',
-                  }}
-                >
-                  {tr('Tree DAG', 'Árvore DAG')}
-                </button>
+            <Show when={topoView() === 'dag'}>
+              <div style={{ display: 'flex', 'align-items': 'center', gap: '4px' }}>
                 <button
                   type="button"
                   onClick={() => setDagZoom((z) => Math.max(0.4, Number((z - 0.15).toFixed(2))))}
-                  style={{
-                    padding: '2px 6px',
-                    'border-radius': '4px',
-                    border: '1px solid var(--border-weak-base, #3f3f46)',
-                    background: 'transparent',
-                    color: 'inherit',
-                    'font-size': '11px',
-                    cursor: 'pointer',
-                  }}
+                  style={pillButtonStyle(false)}
                 >
                   -
                 </button>
@@ -2362,14 +4021,8 @@ function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => s
                     setPanY(0)
                   }}
                   style={{
-                    padding: '2px 6px',
-                    'border-radius': '4px',
-                    border: '1px solid var(--border-weak-base, #3f3f46)',
-                    background: 'transparent',
-                    color: 'inherit',
-                    'font-size': '11px',
-                    'font-family': 'monospace',
-                    cursor: 'pointer',
+                    ...pillButtonStyle(false),
+                    'font-family': 'var(--font-mono, monospace)',
                   }}
                 >
                   {`${Math.round(dagZoom() * 100)}%`}
@@ -2377,15 +4030,7 @@ function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => s
                 <button
                   type="button"
                   onClick={() => setDagZoom((z) => Math.min(2.2, Number((z + 0.15).toFixed(2))))}
-                  style={{
-                    padding: '2px 6px',
-                    'border-radius': '4px',
-                    border: '1px solid var(--border-weak-base, #3f3f46)',
-                    background: 'transparent',
-                    color: 'inherit',
-                    'font-size': '11px',
-                    cursor: 'pointer',
-                  }}
+                  style={pillButtonStyle(false)}
                 >
                   +
                 </button>
@@ -2396,217 +4041,244 @@ function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => s
                     setPanX(0)
                     setPanY(0)
                   }}
-                  style={{
-                    padding: '2px 6px',
-                    'border-radius': '4px',
-                    border: '1px solid var(--border-weak-base, #3f3f46)',
-                    background: 'transparent',
-                    color: 'inherit',
-                    'font-size': '11px',
-                    cursor: 'pointer',
-                  }}
+                  style={pillButtonStyle(false)}
                 >
                   {tr('Fit', 'Ajustar')}
                 </button>
               </div>
+            </Show>
+          </div>
 
-              <div
+          {/* Slim Interactive KPI Strip */}
+          <div
+            style={{
+              display: 'grid',
+              'flex-shrink': 0,
+              'grid-template-columns': 'repeat(auto-fit, minmax(76px, 1fr))',
+              gap: '6px',
+            }}
+          >
+            {(
+              [
+                [
+                  tr('Agents', 'Agentes'),
+                  String(dagSummaryCounts().total),
+                  'muted' as GuiBadgeTone,
+                  () => setBottomTab('members'),
+                ],
+                [
+                  tr('Active', 'Ativos'),
+                  String(dagSummaryCounts().active),
+                  dagSummaryCounts().active > 0
+                    ? ('info2' as GuiBadgeTone)
+                    : ('muted' as GuiBadgeTone),
+                  () => setSubTab('ephemeral'),
+                ],
+                [
+                  tr('Done', 'Concluídos'),
+                  String(dagSummaryCounts().done),
+                  dagSummaryCounts().done > 0 ? ('ok' as GuiBadgeTone) : ('muted' as GuiBadgeTone),
+                  () => {
+                    const snap = sharedSnapshot()
+                    setSubTab(
+                      snap.steps.length > 0
+                        ? 'flightdeck'
+                        : snap.activeJobs.length > 0 || subagentEvents().length > 0
+                          ? 'ephemeral'
+                          : 'board',
+                    )
+                  },
+                ],
+                [
+                  tr('Blocked', 'Bloqueados'),
+                  String(dagSummaryCounts().blocked),
+                  dagSummaryCounts().blocked > 0
+                    ? ('bad' as GuiBadgeTone)
+                    : ('muted' as GuiBadgeTone),
+                  () => {
+                    const snap = sharedSnapshot()
+                    setSubTab(
+                      snap.attention.length > 0 ||
+                        snap.steps.some((s) => s.state === 'blocked' || s.state === 'rolled_back')
+                        ? 'flightdeck'
+                        : snap.activeJobs.some((j) => j.status === 'error' || j.status === 'failed')
+                          ? 'ephemeral'
+                          : 'board',
+                    )
+                  },
+                ],
+                ['Board', `#${maxSeq()}`, 'muted' as GuiBadgeTone, () => setSubTab('board')],
+                [
+                  tr('Cost', 'Custo'),
+                  `$${totalCost().toFixed(2)}`,
+                  'muted' as GuiBadgeTone,
+                  () => setSubTab('settings'),
+                ],
+              ] as const
+            ).map(([label, val, tone, onClick]) => (
+              <button
+                type="button"
+                onClick={onClick}
                 style={{
-                  width: '100%',
-                  height: '100%',
+                  padding: '5px 8px',
+                  'border-radius': '6px',
+                  background: 'var(--surface-base, transparent)',
+                  border: '1px solid var(--border-weak-base, #2e2e32)',
+                  color: 'inherit',
                   display: 'flex',
+                  'justify-content': 'space-between',
                   'align-items': 'center',
-                  'justify-content': 'center',
-                  transform: `translate(${panX()}px, ${panY()}px) scale(${dagZoom()})`,
-                  'transform-origin': 'center center',
-                  transition: isPanning() ? 'none' : 'transform 80ms ease-out',
+                  gap: '4px',
+                  cursor: 'pointer',
                 }}
               >
-                <svg
-                  width={activeDagLayout().width}
-                  height={activeDagLayout().height}
-                  viewBox={`0 0 ${activeDagLayout().width} ${activeDagLayout().height}`}
-                  style={{ display: 'block', overflow: 'visible' }}
+                <span
+                  style={{
+                    'font-size': '10px',
+                    'text-transform': 'uppercase',
+                    'letter-spacing': '0.04em',
+                    color: 'var(--text-weak, #888)',
+                  }}
                 >
-                  <title>{tr('Olympus Topology DAG', 'Topologia Olympus (DAG)')}</title>
-                  <style>{`
-                    @keyframes pantheonDashFlow {
-                      to { stroke-dashoffset: -20; }
-                    }
-                    @keyframes pantheonPulse {
-                      0%, 100% { opacity: 0.22; }
-                      50% { opacity: 0.78; }
-                    }
-                  `}</style>
-                  {/* Parent-child tree/radial edges */}
-                  <For each={activeDagLayout().edges}>
-                    {(edge) => {
-                      const stroke = dagStatusColor(edge.status)
-                      const isActive = edge.status === 'running'
-                      const pathD =
-                        dagStyle() === 'radial'
-                          ? (() => {
-                              const mx = (edge.x1 + edge.x2) / 2
-                              const my = (edge.y1 + edge.y2) / 2
-                              const dx = edge.x2 - edge.x1
-                              const dy = edge.y2 - edge.y1
-                              const cx = mx - dy * 0.08
-                              const cy = my + dx * 0.08
-                              return `M ${edge.x1} ${edge.y1} Q ${cx} ${cy}, ${edge.x2} ${edge.y2}`
-                            })()
-                          : (() => {
-                              const midY = (edge.y1 + edge.y2) / 2
-                              return `M ${edge.x1} ${edge.y1} C ${edge.x1} ${midY}, ${edge.x2} ${midY}, ${edge.x2} ${edge.y2}`
-                            })()
-                      return (
-                        <path
-                          d={pathD}
-                          fill="none"
-                          stroke={stroke}
-                          stroke-width={isActive ? '2' : '1.6'}
-                          stroke-dasharray={isActive ? '6 4' : undefined}
-                          opacity="0.88"
-                          style={
-                            isActive
-                              ? { animation: 'pantheonDashFlow 1s linear infinite' }
-                              : undefined
-                          }
-                        />
-                      )
-                    }}
-                  </For>
+                  {label}
+                </span>
+                <span
+                  style={{
+                    'font-family': 'var(--font-mono, monospace)',
+                    'font-weight': 700,
+                    color: tone === 'muted' ? 'inherit' : guiAccents()[tone],
+                  }}
+                >
+                  {val}
+                </span>
+              </button>
+            ))}
+          </div>
 
-                  {/* Subtle dashed @mention cross-edges in radial mode */}
-                  <Show when={dagStyle() === 'radial'}>
-                    <For each={interactionEdges().slice(-24)}>
-                      {(edge) => {
-                        const fromNode = activeDagLayout().nodes.find((n) => n.id === edge.from)
-                        const toNode = activeDagLayout().nodes.find((n) => n.id === edge.target)
-                        if (!fromNode || !toNode || fromNode.id === toNode.id) return null
-                        if (toNode.parentId === fromNode.id || fromNode.parentId === toNode.id) {
-                          return null
-                        }
-                        const x1 = fromNode.x + fromNode.width / 2
-                        const y1 = fromNode.y + fromNode.height / 2
-                        const x2 = toNode.x + toNode.width / 2
-                        const y2 = toNode.y + toNode.height / 2
-                        return (
-                          <path
-                            d={`M ${x1} ${y1} Q ${(x1 + x2) / 2} ${(y1 + y2) / 2 - 22}, ${x2} ${y2}`}
-                            fill="none"
-                            stroke="#94a3b8"
-                            stroke-width="1"
-                            stroke-dasharray="4 4"
-                            opacity="0.45"
-                          />
-                        )
-                      }}
-                    </For>
-                  </Show>
-
-                  {/* Richer clickable node cards with mythological emblems */}
-                  <For each={activeDagLayout().nodes}>
-                    {(node) => {
-                      const stroke = dagStatusColor(node.status)
-                      const isSelected = () => selectedAgent() === node.id
-                      const isActive = node.status === 'running'
-                      const label =
-                        node.id === 'zeus'
-                          ? tr('zeus (root)', 'zeus (raiz)')
-                          : node.label.length > 14
-                            ? `${node.label.slice(0, 13)}…`
-                            : node.label
-                      return (
-                        // biome-ignore lint/a11y/useSemanticElements: SVG <g> represents interactive graph node
-                        <g
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => setSelectedAgent(node.id)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') setSelectedAgent(node.id)
-                          }}
-                          style={{ cursor: 'pointer' }}
-                        >
-                          <Show when={isActive}>
-                            <rect
-                              x={node.x - 4}
-                              y={node.y - 4}
-                              width={node.width + 8}
-                              height={node.height + 8}
-                              rx="11"
-                              fill="none"
-                              stroke={stroke}
-                              stroke-width="1.5"
-                              style={{ animation: 'pantheonPulse 1.8s ease-in-out infinite' }}
-                            />
-                          </Show>
-                          <rect
-                            x={node.x}
-                            y={node.y}
-                            width={node.width}
-                            height={node.height}
-                            rx="8"
-                            fill="#131722"
-                            stroke={stroke}
-                            stroke-width={isSelected() ? '2.5' : node.id === 'zeus' ? '2' : '1.4'}
-                          />
-                          {renderMythEmblem(node.id, node.x + 8, node.y + 9, stroke)}
-                          <text
-                            x={node.x + 25}
-                            y={node.y + 19}
-                            fill="currentColor"
-                            font-size={node.id === 'zeus' ? '12' : '11'}
-                            font-weight={node.id === 'zeus' || isSelected() ? '600' : '500'}
-                          >
-                            {label}
-                          </text>
-                          <circle cx={node.x + 14} cy={node.y + 31} r="3" fill={stroke} />
-                          <text
-                            x={node.x + 22}
-                            y={node.y + 34}
-                            fill="#94a3b8"
-                            font-size="9.5"
-                            font-family="monospace"
-                          >
-                            {`${node.status} · L${node.depth}`}
-                          </text>
-                        </g>
-                      )
-                    }}
-                  </For>
-                </svg>
-              </div>
-            </div>
-
-            {/* Resizable 6px split-pane handle */}
-            {/* biome-ignore lint/a11y/noStaticElementInteractions: draggable split-pane divider */}
-            <div
-              onMouseDown={startBottomResize}
-              title={tr('Drag to resize panel', 'Arraste para redimensionar')}
-              style={{
-                height: '6px',
-                cursor: 'row-resize',
-                background: 'rgba(148, 163, 184, 0.16)',
-                'border-radius': '3px',
-                width: '100%',
-                'flex-shrink': 0,
-              }}
-            />
-
-            {/* Bottom Panel: Inspector | Members & Structure */}
+          <Show when={topoView() === 'gantt'}>
             <div
               style={{
-                height: `${bottomHeight()}px`,
-                'min-height': '110px',
-                'border-radius': '8px',
-                border: '1px solid var(--border-weak-base, #2e2e32)',
-                background: 'rgba(19, 23, 34, 0.72)',
-                padding: '8px 10px',
+                flex: 1,
+                'min-height': 0,
+                'overflow-y': 'auto',
                 display: 'flex',
                 'flex-direction': 'column',
-                gap: '6px',
-                overflow: 'hidden',
-                'flex-shrink': 0,
+                gap: '8px',
+              }}
+            >
+              <Show
+                when={sharedSnapshot().activeJobs.length > 0}
+                fallback={
+                  <For
+                    each={uniqueAgents()}
+                    fallback={
+                      <div style={{ ...cardStyle, color: 'var(--text-weak, #888)' }}>
+                        {tr(
+                          'No worker runs or timeline events recorded yet.',
+                          'Nenhuma execução de worker ou evento de linha do tempo registrado ainda.',
+                        )}
+                      </div>
+                    }
+                  >
+                    {(agent) => {
+                      const liveNode = () => activeDagLayout().nodes.find((n) => n.id === agent)
+                      const status = () => liveNode()?.status ?? 'idle'
+                      return (
+                        <div style={{ ...cardStyle, padding: '8px 12px' }}>
+                          <div style={rowStyle}>
+                            <span style={badgeStyle(agent === 'zeus' ? 'info' : 'info2')}>
+                              {`@${agent}`}
+                            </span>
+                            <span
+                              style={badgeStyle(
+                                status() === 'running'
+                                  ? 'info2'
+                                  : status() === 'done'
+                                    ? 'ok'
+                                    : status() === 'blocked'
+                                      ? 'bad'
+                                      : 'muted',
+                              )}
+                            >
+                              {guiStatusLabel(status())}
+                            </span>
+                          </div>
+                        </div>
+                      )
+                    }}
+                  </For>
+                }
+              >
+                <For each={sharedSnapshot().activeJobs}>
+                  {(job) => (
+                    <div style={{ ...cardStyle, padding: '8px 12px', gap: '4px' }}>
+                      <div style={rowStyle}>
+                        <div
+                          style={{
+                            display: 'flex',
+                            'align-items': 'center',
+                            gap: '6px',
+                            'min-width': 0,
+                          }}
+                        >
+                          <span style={badgeStyle(job.agent === 'zeus' ? 'info' : 'info2')}>
+                            {`@${job.agent}`}
+                          </span>
+                          <span
+                            style={{
+                              'font-weight': 600,
+                              overflow: 'hidden',
+                              'text-overflow': 'ellipsis',
+                              'white-space': 'nowrap',
+                            }}
+                          >
+                            {job.title || job.id.slice(0, 12)}
+                          </span>
+                        </div>
+                        <div
+                          style={{
+                            display: 'flex',
+                            'align-items': 'center',
+                            gap: '6px',
+                            'flex-shrink': 0,
+                          }}
+                        >
+                          <Show when={job.updatedAt}>
+                            <span style={{ 'font-size': '11px', color: 'var(--text-weak, #888)' }}>
+                              {formatGuiRelativeTime(job.updatedAt)}
+                            </span>
+                          </Show>
+                          <span
+                            style={badgeStyle(
+                              job.status === 'running'
+                                ? 'info2'
+                                : job.status === 'error' || job.status === 'failed'
+                                  ? 'bad'
+                                  : job.status === 'completed' || job.status === 'done'
+                                    ? 'ok'
+                                    : 'muted',
+                            )}
+                          >
+                            {guiStatusLabel(job.status)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </For>
+              </Show>
+            </div>
+          </Show>
+
+          <Show when={topoView() === 'interactions'}>
+            <div
+              style={{
+                flex: 1,
+                'min-height': 0,
+                'overflow-y': 'auto',
+                display: 'flex',
+                'flex-direction': 'column',
+                gap: '8px',
               }}
             >
               <div
@@ -2614,212 +4286,833 @@ function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => s
                   display: 'flex',
                   'justify-content': 'space-between',
                   'align-items': 'center',
+                  color: 'var(--text-weak, #888)',
+                  'font-size': '11px',
                 }}
               >
-                <div style={{ display: 'flex', 'align-items': 'center', gap: '6px' }}>
-                  <button
-                    type="button"
-                    onClick={() => setBottomTab('inspector')}
-                    style={{
-                      padding: '2px 8px',
-                      'border-radius': '4px',
-                      border: '1px solid var(--border-weak-base, #3f3f46)',
-                      background: bottomTab() === 'inspector' ? '#fba970' : 'transparent',
-                      color: bottomTab() === 'inspector' ? '#111' : 'inherit',
-                      'font-size': '11px',
-                      'font-weight': bottomTab() === 'inspector' ? 600 : 400,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {tr('Inspector', 'Inspetor')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBottomTab('members')}
-                    style={{
-                      padding: '2px 8px',
-                      'border-radius': '4px',
-                      border: '1px solid var(--border-weak-base, #3f3f46)',
-                      background: bottomTab() === 'members' ? '#fba970' : 'transparent',
-                      color: bottomTab() === 'members' ? '#111' : 'inherit',
-                      'font-size': '11px',
-                      'font-weight': bottomTab() === 'members' ? 600 : 400,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {tr('Members & Structure', 'Membros & Estrutura')}
-                  </button>
-                  <Show when={bottomTab() === 'inspector'}>
-                    <span style={{ 'font-weight': 600, 'font-family': 'monospace' }}>
-                      {`@${selectedNodeInfo().id}`}
-                    </span>
-                    <span
-                      style={{
-                        padding: '1px 7px',
-                        'border-radius': '999px',
-                        border: `1px solid ${dagStatusColor(selectedNodeInfo().status)}`,
-                        color: dagStatusColor(selectedNodeInfo().status),
-                        'font-size': '10px',
-                        'font-family': 'monospace',
-                      }}
-                    >
-                      {selectedNodeInfo().status}
-                    </span>
-                  </Show>
-                </div>
-                <span style={{ opacity: 0.75, 'font-size': '11px', 'font-family': 'monospace' }}>
-                  {`${tr('children', 'filhos')}: ${selectedNodeInfo().childCount} · @mentions: ${selectedNodeInfo().mentionCount}`}
+                <span>
+                  {`${interactionEdges().length} ${tr('@mention edges', 'arestas @mention')} · ${visibleMessages().length}/${sharedSnapshot().messages.length} ${tr('msgs up to', 'msgs até')} #${scrubberSeq() ?? maxSeq()}`}
                 </span>
+                <Show when={scrubberSeq() !== null}>
+                  <button
+                    type="button"
+                    onClick={() => setScrubberSeq(null)}
+                    style={pillButtonStyle(false)}
+                  >
+                    {tr('Live', 'Ao vivo')}
+                  </button>
+                </Show>
               </div>
+              <For
+                each={interactionEdges()}
+                fallback={
+                  <div style={{ ...cardStyle, color: 'var(--text-weak, #888)' }}>
+                    {tr(
+                      'No @mention interactions up to this #seq.',
+                      'Nenhuma interação @mention até este #seq.',
+                    )}
+                  </div>
+                }
+              >
+                {(edge) => {
+                  const tone: GuiBadgeTone =
+                    edge.tag === 'done'
+                      ? 'ok'
+                      : edge.tag === 'blocker' || edge.tag === 'deadlock'
+                        ? 'bad'
+                        : edge.tag === 'claim' || edge.tag === 'handoff'
+                          ? 'warn'
+                          : 'info2'
+                  return (
+                    <div style={{ ...cardStyle, padding: '8px 10px', gap: '4px' }}>
+                      <div style={rowStyle}>
+                        <span style={{ 'font-family': 'var(--font-mono, monospace)' }}>
+                          {`#${edge.seq} ${edge.from} → @${edge.target}`}
+                          {edge.replyToSeq !== undefined ? ` (re:#${edge.replyToSeq})` : ''}
+                        </span>
+                        <Show when={edge.tag}>
+                          <span style={badgeStyle(tone)}>{edge.tag}</span>
+                        </Show>
+                      </div>
+                      <Show when={edge.bodyPreview.length > 0}>
+                        <div style={{ color: 'var(--text-weak, #888)', 'font-size': '11px' }}>
+                          {edge.bodyPreview}
+                        </div>
+                      </Show>
+                    </div>
+                  )
+                }}
+              </For>
+            </div>
+          </Show>
 
-              <Show when={bottomTab() === 'inspector'}>
+          <Show when={topoView() === 'dag'}>
+            <div
+              style={{
+                flex: 1,
+                'min-height': 0,
+                display: 'flex',
+                'flex-direction': isWideSplit() ? 'row' : 'column',
+                gap: '8px',
+                overflow: 'hidden',
+              }}
+            >
+              {/* biome-ignore lint/a11y/noStaticElementInteractions: interactive pan/wheel-zoom graph canvas */}
+              <div
+                onWheel={(e) => {
+                  e.preventDefault()
+                  const delta = e.deltaY < 0 ? 0.1 : -0.1
+                  setDagZoom((z) => Math.min(2.2, Math.max(0.4, Number((z + delta).toFixed(2)))))
+                }}
+                onMouseDown={(e) => {
+                  const target = e.target as Element | null
+                  if (target?.closest('g[role="button"], button')) return
+                  setIsPanning(true)
+                  panStartX = e.clientX
+                  panStartY = e.clientY
+                  panOriginX = panX()
+                  panOriginY = panY()
+                }}
+                onMouseMove={(e) => {
+                  if (!isPanning()) return
+                  setPanX(panOriginX + (e.clientX - panStartX))
+                  setPanY(panOriginY + (e.clientY - panStartY))
+                }}
+                onMouseUp={() => setIsPanning(false)}
+                onMouseLeave={() => setIsPanning(false)}
+                style={{
+                  position: 'relative',
+                  flex: 1,
+                  'min-width': 0,
+                  'min-height': '160px',
+                  overflow: 'hidden',
+                  cursor: isPanning() ? 'grabbing' : 'grab',
+                  'user-select': 'none',
+                  border: '1px solid var(--border-weak-base, #2e2e32)',
+                  'border-radius': '8px',
+                  'background-color': guiIsLight()
+                    ? 'var(--background-base, #f5f3ff)'
+                    : 'var(--background-base, #0b1020)',
+                  'background-image': guiIsLight()
+                    ? 'radial-gradient(rgba(91, 70, 229, 0.12) 1px, transparent 1px)'
+                    : 'radial-gradient(rgba(168, 150, 255, 0.10) 1px, transparent 1px)',
+                  'background-size': '18px 18px',
+                  padding: '8px',
+                }}
+              >
                 <div
                   style={{
-                    flex: 1,
-                    'min-height': 0,
-                    overflow: 'auto',
+                    width: '100%',
+                    height: '100%',
                     display: 'flex',
-                    'flex-direction': 'column',
-                    gap: '3px',
-                    'font-size': '11px',
+                    'align-items': 'center',
+                    'justify-content': 'center',
+                    transform: `translate(${panX()}px, ${panY()}px) scale(${dagZoom()})`,
+                    'transform-origin': 'center center',
+                    transition: isPanning() ? 'none' : 'transform 80ms ease-out',
                   }}
                 >
-                  <For each={selectedNodeInfo().msgs}>
-                    {(m) => (
-                      <div style={{ display: 'flex', gap: '6px', opacity: 0.9 }}>
-                        <span style={{ 'font-family': 'monospace', color: '#fba970' }}>
-                          {`#${m.seq}`}
-                        </span>
-                        <Show when={m.tag}>
-                          <span style={{ 'font-family': 'monospace', opacity: 0.75 }}>
-                            {`[${m.tag}]`}
-                          </span>
-                        </Show>
-                        <span style={{ opacity: 0.85 }}>
-                          {m.body.trim().replace(/\s+/g, ' ').slice(0, 96)}
-                        </span>
-                      </div>
-                    )}
-                  </For>
-                  <For each={selectedNodeInfo().events}>
-                    {(ev) => (
-                      <div style={{ display: 'flex', gap: '6px', opacity: 0.75 }}>
-                        <span style={{ 'font-family': 'monospace', color: '#38bdf8' }}>
-                          {ev.kind ?? ev.type ?? 'event'}
-                        </span>
-                        <span>{ev.stepKey ?? ev.role ?? ev.status ?? ''}</span>
-                      </div>
-                    )}
-                  </For>
-                  <Show
-                    when={
-                      selectedNodeInfo().msgs.length === 0 && selectedNodeInfo().events.length === 0
-                    }
+                  <svg
+                    width={activeDagLayout().width}
+                    height={activeDagLayout().height}
+                    viewBox={`0 0 ${activeDagLayout().width} ${activeDagLayout().height}`}
+                    style={{ display: 'block', overflow: 'visible' }}
                   >
-                    <span style={{ opacity: 0.6 }}>
-                      {tr(
-                        'No board messages or telemetry events recorded for this node yet.',
-                        'Nenhuma mensagem ou evento de telemetria registrado para este nó ainda.',
-                      )}
-                    </span>
-                  </Show>
+                    <title>{tr('Olympus Topology DAG', 'Topologia Olympus (DAG)')}</title>
+                    <style>{`
+                      @keyframes pantheonDashFlow {
+                        to { stroke-dashoffset: -20; }
+                      }
+                      @keyframes pantheonPulse {
+                        0%, 100% { opacity: 0.22; }
+                        50% { opacity: 0.78; }
+                      }
+                    `}</style>
+                    {/* Parent-child tree/radial edges */}
+                    <For each={activeDagLayout().edges}>
+                      {(edge) => {
+                        const stroke = dagStatusColor(edge.status)
+                        const isActive = edge.status === 'running'
+                        const pathD =
+                          dagStyle() === 'radial'
+                            ? (() => {
+                                const mx = (edge.x1 + edge.x2) / 2
+                                const my = (edge.y1 + edge.y2) / 2
+                                const dx = edge.x2 - edge.x1
+                                const dy = edge.y2 - edge.y1
+                                const cx = mx - dy * 0.08
+                                const cy = my + dx * 0.08
+                                return `M ${edge.x1} ${edge.y1} Q ${cx} ${cy}, ${edge.x2} ${edge.y2}`
+                              })()
+                            : (() => {
+                                const midY = (edge.y1 + edge.y2) / 2
+                                return `M ${edge.x1} ${edge.y1} C ${edge.x1} ${midY}, ${edge.x2} ${midY}, ${edge.x2} ${edge.y2}`
+                              })()
+                        return (
+                          <path
+                            d={pathD}
+                            fill="none"
+                            stroke={stroke}
+                            stroke-width={isActive ? '2' : '1.6'}
+                            stroke-dasharray={isActive ? '6 4' : undefined}
+                            opacity="0.88"
+                            style={
+                              isActive
+                                ? { animation: 'pantheonDashFlow 1s linear infinite' }
+                                : undefined
+                            }
+                          />
+                        )
+                      }}
+                    </For>
+
+                    {/* Subtle dashed @mention cross-edges in radial mode */}
+                    <Show when={dagStyle() === 'radial'}>
+                      <For each={interactionEdges().slice(-24)}>
+                        {(edge) => {
+                          const fromNode = activeDagLayout().nodes.find((n) => n.id === edge.from)
+                          const toNode = activeDagLayout().nodes.find((n) => n.id === edge.target)
+                          if (!fromNode || !toNode || fromNode.id === toNode.id) return null
+                          if (toNode.parentId === fromNode.id || fromNode.parentId === toNode.id) {
+                            return null
+                          }
+                          const x1 = fromNode.x + fromNode.width / 2
+                          const y1 = fromNode.y + fromNode.height / 2
+                          const x2 = toNode.x + toNode.width / 2
+                          const y2 = toNode.y + toNode.height / 2
+                          return (
+                            <path
+                              d={`M ${x1} ${y1} Q ${(x1 + x2) / 2} ${(y1 + y2) / 2 - 22}, ${x2} ${y2}`}
+                              fill="none"
+                              stroke={guiAccents().muted}
+                              stroke-width="1"
+                              stroke-dasharray="4 4"
+                              opacity="0.45"
+                            />
+                          )
+                        }}
+                      </For>
+                    </Show>
+
+                    {/* Richer clickable node cards with task/role preview */}
+                    <For each={activeDagLayout().nodes}>
+                      {(node) => {
+                        const stroke = dagStatusColor(node.status)
+                        const isSelected = () => selectedAgent() === node.id
+                        const isActive = node.status === 'running'
+                        const isSubordinate = node.nodeKind === 'worker' || node.nodeKind === 'step'
+                        const label =
+                          node.id === 'zeus'
+                            ? tr('zeus', 'zeus')
+                            : node.label.length > 15
+                              ? `${node.label.slice(0, 14)}…`
+                              : node.label
+                        const rosterFallback = OLYMPUS_ROSTER_INFO.find((r) => r.id === node.id)
+                        const rawPreview =
+                          node.taskPreview ||
+                          (rosterFallback ? tr(rosterFallback.en, rosterFallback.pt) : node.status)
+                        const subtitle =
+                          rawPreview.length > 26 ? `${rawPreview.slice(0, 25)}…` : rawPreview
+                        return (
+                          // biome-ignore lint/a11y/useSemanticElements: SVG <g> represents interactive graph node
+                          <g
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => setSelectedAgent(node.id)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') setSelectedAgent(node.id)
+                            }}
+                            style={{ cursor: 'pointer' }}
+                          >
+                            <title>{`${node.id} (${node.status}): ${rawPreview}`}</title>
+                            <Show when={isActive}>
+                              <rect
+                                x={node.x - 4}
+                                y={node.y - 4}
+                                width={node.width + 8}
+                                height={node.height + 8}
+                                rx="11"
+                                fill="none"
+                                stroke={stroke}
+                                stroke-width="1.5"
+                                style={{ animation: 'pantheonPulse 1.8s ease-in-out infinite' }}
+                              />
+                            </Show>
+                            <rect
+                              x={node.x}
+                              y={node.y}
+                              width={node.width}
+                              height={node.height}
+                              rx="8"
+                              fill={
+                                guiIsLight() ? 'var(--surface-raised-base, #ffffff)' : '#0b1020'
+                              }
+                              stroke={isSelected() ? guiAccents().info : stroke}
+                              stroke-dasharray={isSubordinate ? '4 2' : undefined}
+                              stroke-width={isSelected() ? '2.5' : node.id === 'zeus' ? '2' : '1.4'}
+                            />
+                            {renderMythEmblem(node.id, node.x + 8, node.y + 9, stroke)}
+                            <text
+                              x={node.x + 25}
+                              y={node.y + 19}
+                              fill="currentColor"
+                              font-size={node.id === 'zeus' ? '12' : '11'}
+                              font-weight={node.id === 'zeus' || isSelected() ? '600' : '500'}
+                            >
+                              {label}
+                            </text>
+                            <circle
+                              cx={node.x + node.width - 48}
+                              cy={node.y + 15}
+                              r="3"
+                              fill={stroke}
+                            />
+                            <text
+                              x={node.x + node.width - 42}
+                              y={node.y + 18}
+                              fill={stroke}
+                              font-size="9.5"
+                              font-family="monospace"
+                            >
+                              {guiStatusLabel(node.status)}
+                            </text>
+                            <text
+                              x={node.x + 10}
+                              y={node.y + 39}
+                              fill={guiAccents().muted}
+                              font-size="9.5"
+                            >
+                              {subtitle}
+                            </text>
+                          </g>
+                        )
+                      }}
+                    </For>
+                  </svg>
                 </div>
+              </div>
+
+              {/* Resizable split-pane handle in stacked mode */}
+              <Show when={!isWideSplit()}>
+                {/* biome-ignore lint/a11y/noStaticElementInteractions: draggable split-pane divider */}
+                <div
+                  onMouseDown={startBottomResize}
+                  title={tr('Drag to resize panel', 'Arraste para redimensionar')}
+                  style={{
+                    height: '6px',
+                    cursor: 'row-resize',
+                    background: 'rgba(148, 163, 184, 0.16)',
+                    'border-radius': '3px',
+                    width: '100%',
+                    'flex-shrink': 0,
+                  }}
+                />
               </Show>
 
-              <Show when={bottomTab() === 'members'}>
+              {/* Actionable 3-Tab Inspector */}
+              <div
+                style={{
+                  width: isWideSplit() ? '340px' : '100%',
+                  height: isWideSplit() ? '100%' : `${Math.max(220, bottomHeight())}px`,
+                  'min-height': isWideSplit() ? '0' : '220px',
+                  'border-radius': '8px',
+                  border: '1px solid var(--border-weak-base, #2e2e32)',
+                  background: guiIsLight()
+                    ? 'var(--surface-base, rgba(245, 243, 255, 0.92))'
+                    : 'rgba(11, 16, 32, 0.78)',
+                  padding: '10px',
+                  display: 'flex',
+                  'flex-direction': 'column',
+                  gap: '8px',
+                  overflow: 'hidden',
+                  'flex-shrink': 0,
+                }}
+              >
                 <div
                   style={{
-                    flex: 1,
-                    'min-height': 0,
-                    overflow: 'auto',
                     display: 'flex',
-                    'flex-direction': 'column',
-                    gap: '4px',
-                    'font-size': '11px',
+                    'flex-shrink': 0,
+                    'justify-content': 'space-between',
+                    'align-items': 'center',
+                    gap: '6px',
+                    'flex-wrap': 'wrap',
                   }}
                 >
                   <div
                     style={{
-                      opacity: 0.8,
-                      'font-family': 'monospace',
-                      'font-size': '10.5px',
-                      'padding-bottom': '2px',
+                      display: 'flex',
+                      'align-items': 'center',
+                      gap: '4px',
+                      'flex-wrap': 'wrap',
                     }}
                   >
-                    {tr(
-                      'Hierarchy: Zeus (Coordinator) → Athena (Plan) / Specialists → Ephemeral Workers → Themis (Verifier)',
-                      'Hierarquia: Zeus (Coordenador) → Athena (Plano) / Especialistas → Workers Efêmeros → Themis (Verificadora)',
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => setBottomTab('summary')}
+                      style={pillButtonStyle(bottomTab() === 'summary')}
+                    >
+                      {tr('Summary & Actions', 'Resumo & Ações')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBottomTab('inspector')}
+                      style={pillButtonStyle(bottomTab() === 'inspector')}
+                    >
+                      {`${tr('Messages', 'Mensagens')} (${selectedNodeInfo().msgs.length})`}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBottomTab('members')}
+                      style={pillButtonStyle(bottomTab() === 'members')}
+                    >
+                      {tr('Team & Roles', 'Equipe & Papéis')}
+                    </button>
                   </div>
-                  <For each={OLYMPUS_ROSTER_INFO}>
-                    {(member) => {
-                      const liveNode = () => activeDagLayout().nodes.find((n) => n.id === member.id)
-                      const status = () => liveNode()?.status ?? 'idle'
-                      const color = () => dagStatusColor(status())
-                      return (
-                        <button
-                          type="button"
-                          onClick={() => setSelectedAgent(member.id)}
-                          style={{
-                            display: 'flex',
-                            'align-items': 'center',
-                            'justify-content': 'space-between',
-                            gap: '8px',
-                            padding: '3px 6px',
-                            'border-radius': '4px',
-                            border:
-                              selectedAgent() === member.id
-                                ? '1px solid #fba970'
-                                : '1px solid transparent',
-                            background: 'rgba(255, 255, 255, 0.03)',
-                            color: 'inherit',
-                            cursor: 'pointer',
-                            'text-align': 'left',
-                          }}
-                        >
-                          <div style={{ display: 'flex', 'align-items': 'center', gap: '6px' }}>
-                            <svg width="14" height="14" viewBox="0 0 12 12">
-                              <title>{member.id}</title>
-                              {renderMythEmblem(member.id, 0, 0, color())}
-                            </svg>
-                            <span style={{ 'font-family': 'monospace', 'font-weight': 600 }}>
-                              {`@${member.id}`}
-                            </span>
-                            <span style={{ opacity: 0.78 }}>{tr(member.en, member.pt)}</span>
-                          </div>
+                </div>
+
+                {/* Inspector Tab 1: Summary & Actions */}
+                <Show when={bottomTab() === 'summary'}>
+                  <div
+                    style={{
+                      flex: 1,
+                      'min-height': 0,
+                      'overflow-y': 'auto',
+                      display: 'flex',
+                      'flex-direction': 'column',
+                      gap: '8px',
+                    }}
+                  >
+                    <div style={{ ...cardStyle, padding: '8px 10px', gap: '4px' }}>
+                      <div style={rowStyle}>
+                        <div style={{ display: 'flex', 'align-items': 'center', gap: '6px' }}>
                           <span
                             style={{
-                              'font-family': 'monospace',
-                              'font-size': '10px',
-                              color: color(),
+                              'font-weight': 700,
+                              'font-family': 'var(--font-mono, monospace)',
                             }}
                           >
-                            {status()}
+                            {`@${selectedNodeInfo().id}`}
                           </span>
-                        </button>
-                      )
-                    }}
-                  </For>
-                </div>
-              </Show>
+                          <span
+                            style={badgeStyle(
+                              selectedNodeInfo().status === 'running'
+                                ? 'info2'
+                                : selectedNodeInfo().status === 'done'
+                                  ? 'ok'
+                                  : selectedNodeInfo().status === 'blocked'
+                                    ? 'bad'
+                                    : selectedNodeInfo().status === 'root'
+                                      ? 'warn'
+                                      : 'muted',
+                            )}
+                          >
+                            {guiStatusLabel(selectedNodeInfo().status)}
+                          </span>
+                          <Show when={selectedNodeInfo().nodeKind !== 'agent'}>
+                            <span style={badgeStyle('muted')}>{selectedNodeInfo().nodeKind}</span>
+                          </Show>
+                        </div>
+                        <span style={{ 'font-size': '10.5px', color: 'var(--text-weak, #888)' }}>
+                          {`${selectedNodeInfo().mentionCount} msgs · ${selectedNodeInfo().childCount} ${tr('children', 'filhos')}`}
+                        </span>
+                      </div>
+                      <Show when={selectedNodeInfo().taskPreview}>
+                        <div style={{ 'font-size': '11.5px', color: 'var(--text-weak, #888)' }}>
+                          {selectedNodeInfo().taskPreview}
+                        </div>
+                      </Show>
+                    </div>
 
-              <div
-                style={{
-                  display: 'flex',
-                  'justify-content': 'space-between',
-                  'border-top': '1px solid var(--border-weak-base, #2e2e32)',
-                  'padding-top': '4px',
-                  'font-size': '10.5px',
-                  'font-family': 'monospace',
-                  opacity: 0.8,
-                }}
-              >
-                <span>{`Agents: ${dagSummaryCounts().total}`}</span>
-                <span>{`Active: ${dagSummaryCounts().active}`}</span>
-                <span>{`Done: ${dagSummaryCounts().done}`}</span>
-                <span>{`Blocked: ${dagSummaryCounts().blocked}`}</span>
-                <span>{`Board: #${maxSeq()}`}</span>
-                <span>{`Cost: $${totalCost().toFixed(2)}`}</span>
+                    <div style={{ display: 'flex', 'flex-wrap': 'wrap', gap: '6px' }}>
+                      <button
+                        type="button"
+                        onClick={() => insertMentionInComposer(selectedNodeInfo().id)}
+                        style={pillButtonStyle(false)}
+                      >
+                        {tr(
+                          `Insert @${selectedNodeInfo().id} in chat`,
+                          `Inserir @${selectedNodeInfo().id} no chat`,
+                        )}
+                      </button>
+                      <Show when={selectedNodeInfo().matchingChildSession}>
+                        {(sess) => (
+                          <button
+                            type="button"
+                            onClick={() => openSessionTab(sess().id)}
+                            style={pillButtonStyle(false)}
+                          >
+                            {tr('Open session ↗', 'Abrir sessão ↗')}
+                          </button>
+                        )}
+                      </Show>
+                      <button
+                        type="button"
+                        onClick={() => setSubTab('board')}
+                        style={pillButtonStyle(false)}
+                      >
+                        {tr('View in Board', 'Ver no Board')}
+                      </button>
+                    </div>
+
+                    <Show when={selectedNodeInfo().matchingAttention.length > 0}>
+                      <div style={sectionLabelStyle}>
+                        {tr('Attention & Blockers', 'Atenção & Bloqueios')}
+                      </div>
+                      <For each={selectedNodeInfo().matchingAttention.slice(0, 3)}>
+                        {(att) => (
+                          <div
+                            style={{
+                              ...cardStyle,
+                              padding: '6px 8px',
+                              'border-left': `3px solid ${guiAccents().bad}`,
+                              gap: '2px',
+                            }}
+                          >
+                            <div style={{ 'font-weight': 600, 'font-size': '11px' }}>
+                              {`[${att.category}] ${att.title}`}
+                            </div>
+                            <div style={{ 'font-size': '11px', color: 'var(--text-weak, #888)' }}>
+                              {att.detail}
+                            </div>
+                          </div>
+                        )}
+                      </For>
+                    </Show>
+
+                    <Show when={selectedNodeInfo().matchingSteps.length > 0}>
+                      <div style={sectionLabelStyle}>{tr('Steps', 'Passos')}</div>
+                      <For each={selectedNodeInfo().matchingSteps.slice(0, 3)}>
+                        {(st) => (
+                          <div style={{ ...cardStyle, padding: '6px 8px', gap: '2px' }}>
+                            <div style={rowStyle}>
+                              <span
+                                style={{
+                                  'font-family': 'var(--font-mono, monospace)',
+                                  'font-size': '11px',
+                                  'font-weight': 600,
+                                }}
+                              >
+                                {st.stepKey}
+                              </span>
+                              <span
+                                style={badgeStyle(
+                                  st.state === 'done'
+                                    ? 'ok'
+                                    : st.state === 'blocked'
+                                      ? 'bad'
+                                      : 'info2',
+                                )}
+                              >
+                                {st.state}
+                              </span>
+                            </div>
+                            <div style={{ 'font-size': '11px', color: 'var(--text-weak, #888)' }}>
+                              {st.objective}
+                            </div>
+                          </div>
+                        )}
+                      </For>
+                    </Show>
+
+                    <Show when={selectedNodeInfo().matchingJobs.length > 0}>
+                      <div style={sectionLabelStyle}>{tr('Child Runs', 'Execuções')}</div>
+                      <For each={selectedNodeInfo().matchingJobs.slice(0, 3)}>
+                        {(job) => (
+                          <div style={{ ...cardStyle, padding: '6px 8px' }}>
+                            <div style={rowStyle}>
+                              <span style={{ 'font-size': '11px', 'font-weight': 500 }}>
+                                {job.title || job.id.slice(0, 12)}
+                              </span>
+                              <span
+                                style={badgeStyle(
+                                  job.status === 'running'
+                                    ? 'info2'
+                                    : job.status === 'error'
+                                      ? 'bad'
+                                      : 'ok',
+                                )}
+                              >
+                                {job.status}
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                      </For>
+                    </Show>
+
+                    <Show when={sharedSnapshot().outcomeThreads.groups.length > 0}>
+                      <div style={sectionLabelStyle}>
+                        {tr('Goals & Workstreams', 'Objetivos & Frentes')}
+                      </div>
+                      <div style={{ display: 'flex', 'flex-direction': 'column', gap: '4px' }}>
+                        <For each={sharedSnapshot().outcomeThreads.groups.slice(0, 3)}>
+                          {(grp) => (
+                            <div style={{ ...cardStyle, padding: '6px 8px', gap: '3px' }}>
+                              <div style={rowStyle}>
+                                <span style={{ 'font-size': '11px', 'font-weight': 600 }}>
+                                  {grp.goal}
+                                </span>
+                                <span
+                                  style={badgeStyle(
+                                    grp.statusTag === 'done'
+                                      ? 'ok'
+                                      : grp.statusTag === 'blocker' || grp.statusTag === 'deadlock'
+                                        ? 'bad'
+                                        : 'info2',
+                                  )}
+                                >
+                                  {`#${grp.latestSeq} · ${grp.messageCount}m`}
+                                </span>
+                              </div>
+                              <Show when={grp.workstreams.length > 0}>
+                                <div
+                                  style={{
+                                    'font-size': '10px',
+                                    color: 'var(--text-weak, #888)',
+                                    'font-family': 'var(--font-mono, monospace)',
+                                  }}
+                                >
+                                  {grp.workstreams.join(' · ')}
+                                </div>
+                              </Show>
+                            </div>
+                          )}
+                        </For>
+                      </div>
+                    </Show>
+
+                    <Show when={sharedSnapshot().surfaces.length > 0}>
+                      <div style={sectionLabelStyle}>
+                        {tr('Tools & Health', 'Ferramentas & Saúde')}
+                      </div>
+                      <div style={{ display: 'flex', 'flex-wrap': 'wrap', gap: '4px' }}>
+                        <For each={sharedSnapshot().surfaces}>
+                          {(surf) => (
+                            <span
+                              title={`${surf.label}: ${surf.status}`}
+                              style={{
+                                ...badgeStyle(guiSurfaceTone(surf.status)),
+                                'font-size': '10px',
+                              }}
+                            >
+                              {`${surf.label}: ${surf.status}`}
+                            </span>
+                          )}
+                        </For>
+                      </div>
+                    </Show>
+
+                    <div
+                      style={{
+                        display: 'flex',
+                        gap: '6px',
+                        'margin-top': 'auto',
+                        'padding-top': '4px',
+                      }}
+                    >
+                      <input
+                        type="text"
+                        placeholder={tr(
+                          `Send @${selectedNodeInfo().id} on Board...`,
+                          `Enviar @${selectedNodeInfo().id} no Board...`,
+                        )}
+                        value={quickReply()}
+                        onInput={(e) => setQuickReply(e.currentTarget.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') void sendQuickReply(selectedNodeInfo().id)
+                        }}
+                        style={{
+                          flex: 1,
+                          padding: '5px 8px',
+                          'border-radius': '6px',
+                          border: '1px solid var(--border-weak-base, #3f3f46)',
+                          background: 'var(--input-base, transparent)',
+                          color: 'inherit',
+                          'font-size': '11px',
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void sendQuickReply(selectedNodeInfo().id)}
+                        style={pillButtonStyle(true)}
+                      >
+                        {tr('Send', 'Enviar')}
+                      </button>
+                    </div>
+                  </div>
+                </Show>
+
+                {/* Inspector Tab 2: Messages */}
+                <Show when={bottomTab() === 'inspector'}>
+                  <div
+                    style={{
+                      flex: 1,
+                      'min-height': 0,
+                      'overflow-y': 'auto',
+                      display: 'flex',
+                      'flex-direction': 'column',
+                      gap: '6px',
+                      'font-size': '11px',
+                    }}
+                  >
+                    <For
+                      each={selectedNodeInfo().msgs}
+                      fallback={
+                        <span style={{ color: 'var(--text-weak, #888)' }}>
+                          {tr(
+                            'No board messages recorded for this node yet.',
+                            'Nenhuma mensagem registrada no board para este nó ainda.',
+                          )}
+                        </span>
+                      }
+                    >
+                      {(m) => (
+                        <div style={{ ...cardStyle, padding: '6px 8px', gap: '3px' }}>
+                          <div style={rowStyle}>
+                            <div style={{ display: 'flex', 'align-items': 'center', gap: '6px' }}>
+                              <button
+                                type="button"
+                                onClick={() => setSubTab('board')}
+                                style={{
+                                  ...pillButtonStyle(false),
+                                  padding: '1px 6px',
+                                  'font-family': 'var(--font-mono, monospace)',
+                                }}
+                              >
+                                {`#${m.seq}`}
+                              </button>
+                              <span style={badgeStyle('info2')}>{`@${m.from}`}</span>
+                              <Show when={m.tag}>
+                                <span style={badgeStyle('muted')}>{m.tag}</span>
+                              </Show>
+                            </div>
+                            <Show when={m.timestamp > 0}>
+                              <span
+                                style={{ color: 'var(--text-weak, #888)', 'font-size': '10.5px' }}
+                              >
+                                {formatGuiClock(m.timestamp)}
+                              </span>
+                            </Show>
+                          </div>
+                          <div style={{ 'white-space': 'pre-wrap', 'overflow-wrap': 'anywhere' }}>
+                            {m.body.trim().slice(0, 180)}
+                          </div>
+                        </div>
+                      )}
+                    </For>
+                  </div>
+                </Show>
+
+                {/* Inspector Tab 3: Events & Members & Structure */}
+                <Show when={bottomTab() === 'members'}>
+                  <div
+                    style={{
+                      flex: 1,
+                      'min-height': 0,
+                      'overflow-y': 'auto',
+                      display: 'flex',
+                      'flex-direction': 'column',
+                      gap: '6px',
+                      'font-size': '11px',
+                    }}
+                  >
+                    <Show when={selectedNodeInfo().events.length > 0}>
+                      <div style={sectionLabelStyle}>{tr('Recent Events', 'Eventos Recentes')}</div>
+                      <For each={selectedNodeInfo().events}>
+                        {(ev) => (
+                          <div
+                            style={{
+                              display: 'flex',
+                              gap: '6px',
+                              'align-items': 'center',
+                              'flex-wrap': 'wrap',
+                            }}
+                          >
+                            <span style={badgeStyle('info2')}>{ev.kind ?? ev.type ?? 'event'}</span>
+                            <span style={{ color: 'var(--text-weak, #888)' }}>
+                              {ev.stepKey ?? ev.role ?? ev.status ?? ''}
+                            </span>
+                          </div>
+                        )}
+                      </For>
+                    </Show>
+                    <div style={sectionLabelStyle}>{tr('Olympus Roster', 'Equipe Olympus')}</div>
+                    <For each={OLYMPUS_ROSTER_INFO}>
+                      {(member) => {
+                        const liveNode = () =>
+                          activeDagLayout().nodes.find((n) => n.id === member.id)
+                        const status = () => liveNode()?.status ?? 'idle'
+                        const color = () => dagStatusColor(status())
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedAgent(member.id)}
+                            style={{
+                              display: 'flex',
+                              'align-items': 'center',
+                              'justify-content': 'space-between',
+                              gap: '8px',
+                              padding: '4px 6px',
+                              'border-radius': '6px',
+                              border:
+                                selectedAgent() === member.id
+                                  ? `1px solid ${guiAccents().info}`
+                                  : '1px solid transparent',
+                              background: guiIsLight()
+                                ? 'rgba(15, 23, 42, 0.04)'
+                                : 'rgba(255, 255, 255, 0.03)',
+                              color: 'inherit',
+                              cursor: 'pointer',
+                              'text-align': 'left',
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: 'flex',
+                                'align-items': 'center',
+                                gap: '6px',
+                                'min-width': 0,
+                              }}
+                            >
+                              <svg width="14" height="14" viewBox="0 0 12 12">
+                                <title>{member.id}</title>
+                                {renderMythEmblem(member.id, 0, 0, color())}
+                              </svg>
+                              <span
+                                style={{
+                                  'font-family': 'var(--font-mono, monospace)',
+                                  'font-weight': 600,
+                                }}
+                              >
+                                {`@${member.id}`}
+                              </span>
+                              <span
+                                style={{
+                                  color: 'var(--text-weak, #888)',
+                                  overflow: 'hidden',
+                                  'text-overflow': 'ellipsis',
+                                  'white-space': 'nowrap',
+                                }}
+                              >
+                                {tr(member.en, member.pt)}
+                              </span>
+                            </div>
+                            <span
+                              style={{
+                                'font-family': 'var(--font-mono, monospace)',
+                                'font-size': '10px',
+                                color: color(),
+                                'flex-shrink': 0,
+                              }}
+                            >
+                              {status()}
+                            </span>
+                          </button>
+                        )
+                      }}
+                    </For>
+                  </div>
+                </Show>
               </div>
             </div>
           </Show>
@@ -2828,27 +5121,36 @@ function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => s
 
       {/* Tab 2: Interactive Agora Board */}
       <Show when={subTab() === 'board'}>
-        <div style={{ display: 'flex', 'flex-direction': 'column', gap: '8px' }}>
-          <div style={{ display: 'flex', gap: '6px' }}>
+        <div
+          style={{
+            flex: 1,
+            'min-height': 0,
+            'overflow-y': 'auto',
+            display: 'flex',
+            'flex-direction': 'column',
+            gap: '8px',
+          }}
+        >
+          <div style={{ display: 'flex', 'flex-shrink': 0, gap: '6px' }}>
             <input
               type="text"
               placeholder={tr('Channel', 'Canal')}
               value={draftChannel()}
               onInput={(e) => setDraftChannel(e.currentTarget.value)}
               style={{
-                width: '90px',
-                padding: '4px 6px',
-                'border-radius': '4px',
+                width: '96px',
+                padding: '6px 8px',
+                'border-radius': '6px',
                 border: '1px solid var(--border-weak-base, #3f3f46)',
-                background: 'transparent',
+                background: 'var(--input-base, transparent)',
                 color: 'inherit',
               }}
             />
             <input
               type="text"
               placeholder={tr(
-                'Post message to Agora Board (@agent)...',
-                'Enviar mensagem ao Board Agora (@agente)...',
+                'Post message to Team Board (@agent)...',
+                'Enviar mensagem ao Mural da Equipe (@agente)...',
               )}
               value={draftMsg()}
               onInput={(e) => setDraftMsg(e.currentTarget.value)}
@@ -2857,10 +5159,10 @@ function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => s
               }}
               style={{
                 flex: 1,
-                padding: '4px 8px',
-                'border-radius': '4px',
+                padding: '6px 8px',
+                'border-radius': '6px',
                 border: '1px solid var(--border-weak-base, #3f3f46)',
-                background: 'transparent',
+                background: 'var(--input-base, transparent)',
                 color: 'inherit',
               }}
             />
@@ -2868,22 +5170,24 @@ function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => s
               type="button"
               onClick={() => void sendBoardMsg()}
               style={{
-                padding: '4px 10px',
-                'border-radius': '4px',
+                ...pillButtonStyle(true),
                 border: 'none',
-                background: '#fba970',
-                color: '#111',
-                'font-weight': 600,
-                cursor: 'pointer',
+                padding: '6px 12px',
               }}
             >
               {tr('Send', 'Enviar')}
             </button>
           </div>
+          <div style={{ 'font-size': '11px', color: 'var(--text-weak, #888)', 'flex-shrink': 0 }}>
+            {tr(
+              'Messages persist in .pantheon/board/messages.ndjson and are visible to active agents.',
+              'As mensagens são salvas em .pantheon/board/messages.ndjson e compartilhadas com os agentes ativos.',
+            )}
+          </div>
           <For
             each={[...visibleMessages()].reverse().slice(0, 20)}
             fallback={
-              <div style={{ opacity: 0.6 }}>
+              <div style={{ ...cardStyle, color: 'var(--text-weak, #888)' }}>
                 {tr(
                   'No board messages recorded yet.',
                   'Nenhuma mensagem registrada no board ainda.',
@@ -2892,18 +5196,80 @@ function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => s
             }
           >
             {(msg) => (
-              <div
-                style={{
-                  padding: '8px',
-                  'border-radius': '6px',
-                  border: '1px solid var(--border-weak-base, #2e2e32)',
-                }}
-              >
-                <div style={{ display: 'flex', 'justify-content': 'space-between', opacity: 0.75 }}>
-                  <span>{`#${msg.seq} ${msg.from}${msg.mentions.length ? ` → ${msg.mentions.join(', ')}` : ''}`}</span>
-                  <span>{msg.tag ?? ''}</span>
+              <div style={cardStyle}>
+                <div
+                  style={{
+                    display: 'flex',
+                    'justify-content': 'space-between',
+                    'align-items': 'center',
+                    gap: '6px',
+                    'flex-wrap': 'wrap',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      'align-items': 'center',
+                      gap: '6px',
+                      'flex-wrap': 'wrap',
+                    }}
+                  >
+                    <span
+                      style={{
+                        'font-family': 'var(--font-mono, monospace)',
+                        'font-size': '11px',
+                        color: 'var(--text-weak, #888)',
+                      }}
+                    >
+                      {`#${msg.seq}`}
+                    </span>
+                    <span style={badgeStyle('info2')}>{`@${msg.from}`}</span>
+                    <Show when={msg.mentions.length > 0}>
+                      <span style={{ 'font-size': '11px', color: 'var(--text-weak, #888)' }}>
+                        {`→ ${msg.mentions.join(', ')}`}
+                      </span>
+                    </Show>
+                  </div>
+                  <div
+                    style={{
+                      display: 'flex',
+                      'align-items': 'center',
+                      gap: '6px',
+                      'flex-shrink': 0,
+                    }}
+                  >
+                    <Show when={msg.timestamp > 0}>
+                      <span style={{ 'font-size': '11px', color: 'var(--text-weak, #888)' }}>
+                        {formatGuiClock(msg.timestamp)}
+                      </span>
+                    </Show>
+                    <Show when={msg.channel && msg.channel !== 'default'}>
+                      <span style={badgeStyle('muted')}>{msg.channel}</span>
+                    </Show>
+                    <Show when={msg.tag}>
+                      <span
+                        style={badgeStyle(
+                          msg.tag === 'done'
+                            ? 'ok'
+                            : msg.tag === 'blocker' || msg.tag === 'deadlock'
+                              ? 'bad'
+                              : 'warn',
+                        )}
+                      >
+                        {msg.tag}
+                      </span>
+                    </Show>
+                  </div>
                 </div>
-                <div style={{ 'margin-top': '4px' }}>{msg.body}</div>
+                <div
+                  style={{
+                    'line-height': '1.45',
+                    'white-space': 'pre-wrap',
+                    'overflow-wrap': 'anywhere',
+                  }}
+                >
+                  {msg.body}
+                </div>
               </div>
             )}
           </For>
@@ -2912,12 +5278,34 @@ function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => s
 
       {/* Tab 3: Ephemeral & Bots */}
       <Show when={subTab() === 'ephemeral'}>
-        <div style={{ display: 'flex', 'flex-direction': 'column', gap: '8px' }}>
+        <div
+          style={{
+            flex: 1,
+            'min-height': 0,
+            'overflow-y': 'auto',
+            display: 'flex',
+            'flex-direction': 'column',
+            gap: '10px',
+          }}
+        >
+          <div>
+            <div style={sectionLabelStyle}>
+              {tr('Active & Recent Runs', 'Execuções Ativas & Recentes')}
+            </div>
+            <div
+              style={{ 'font-size': '11px', color: 'var(--text-weak, #888)', 'margin-top': '2px' }}
+            >
+              {tr(
+                'Expand any run to inspect prompts, tool outputs, modified files, or open its session.',
+                'Expanda qualquer execução para ver prompts, ferramentas, arquivos alterados ou abrir a sessão.',
+              )}
+            </div>
+          </div>
           <For
             each={sharedSnapshot().activeJobs}
             fallback={
               <Show when={subagentEvents().length === 0}>
-                <div style={{ opacity: 0.6 }}>
+                <div style={{ ...cardStyle, color: 'var(--text-weak, #888)' }}>
                   {tr(
                     'No active background jobs or subagent runs.',
                     'Nenhum job em segundo plano ou subagente ativo.',
@@ -2926,55 +5314,1122 @@ function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => s
               </Show>
             }
           >
-            {(job) => (
+            {(job) => {
+              const isExpanded = () => expandedRunId() === job.id
+              return (
+                <div
+                  style={{
+                    ...cardStyle,
+                    padding: '10px 12px',
+                    gap: '4px',
+                    border: isExpanded()
+                      ? `1px solid ${guiAccents().info}`
+                      : '1px solid var(--border-weak-base, #2e2e32)',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      'justify-content': 'space-between',
+                      'align-items': 'center',
+                      gap: '8px',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => void toggleRunDrawer(job.id, job.agent)}
+                      style={{
+                        flex: 1,
+                        'min-width': 0,
+                        display: 'flex',
+                        'align-items': 'center',
+                        gap: '6px',
+                        padding: 0,
+                        border: 'none',
+                        background: 'transparent',
+                        color: 'inherit',
+                        cursor: 'pointer',
+                        'text-align': 'left',
+                      }}
+                    >
+                      <span style={{ color: 'var(--text-weak, #888)', 'font-size': '11px' }}>
+                        {isExpanded() ? '▾' : '▸'}
+                      </span>
+                      <span
+                        style={{
+                          'font-weight': 600,
+                          overflow: 'hidden',
+                          'text-overflow': 'ellipsis',
+                          'white-space': 'nowrap',
+                        }}
+                      >
+                        {job.title || job.agent}
+                      </span>
+                      <Show when={job.title && job.title !== job.agent}>
+                        <span style={{ ...badgeStyle('info2'), 'flex-shrink': 0 }}>
+                          {`@${job.agent}`}
+                        </span>
+                      </Show>
+                    </button>
+                    <div
+                      style={{
+                        display: 'flex',
+                        'align-items': 'center',
+                        gap: '6px',
+                        'flex-shrink': 0,
+                      }}
+                    >
+                      <span
+                        style={badgeStyle(
+                          job.status === 'running'
+                            ? 'info2'
+                            : job.status === 'error' || job.status === 'failed'
+                              ? 'bad'
+                              : job.status === 'completed' || job.status === 'done'
+                                ? 'ok'
+                                : 'muted',
+                        )}
+                      >
+                        {guiStatusLabel(job.status)}
+                      </span>
+                      <Show when={job.cost > 0}>
+                        <span
+                          style={{
+                            ...badgeStyle('muted'),
+                            'font-family': 'var(--font-mono, monospace)',
+                          }}
+                        >
+                          {`$${job.cost.toFixed(3)}`}
+                        </span>
+                      </Show>
+                      <Show when={job.id.startsWith('ses_')}>
+                        <button
+                          type="button"
+                          onClick={() => openSessionTab(job.id)}
+                          style={pillButtonStyle(false)}
+                        >
+                          {tr('Open session ↗', 'Abrir sessão ↗')}
+                        </button>
+                      </Show>
+                    </div>
+                  </div>
+                  <div
+                    style={{
+                      display: 'flex',
+                      'justify-content': 'space-between',
+                      'align-items': 'center',
+                      'flex-wrap': 'wrap',
+                      gap: '6px',
+                      'font-size': '11px',
+                      color: 'var(--text-weak, #888)',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        'align-items': 'center',
+                        gap: '6px',
+                        'flex-wrap': 'wrap',
+                      }}
+                    >
+                      <span style={{ 'font-family': 'var(--font-mono, monospace)' }}>
+                        {job.id.slice(0, 12)}
+                      </span>
+                      <Show when={job.model}>
+                        <span style={{ 'font-family': 'var(--font-mono, monospace)' }}>
+                          {job.model}
+                        </span>
+                      </Show>
+                      <Show when={(job.filesChanged ?? 0) > 0}>
+                        <span>
+                          {`${job.filesChanged} ${tr('files', 'arquivos')}${job.additions || job.deletions ? ` (+${job.additions ?? 0}/-${job.deletions ?? 0})` : ''}`}
+                        </span>
+                      </Show>
+                    </div>
+                    <Show when={job.updatedAt}>
+                      <span>{formatGuiRelativeTime(job.updatedAt)}</span>
+                    </Show>
+                  </div>
+                  <Show when={isExpanded()}>{renderRunDetailDrawer(job.id)}</Show>
+                </div>
+              )
+            }}
+          </For>
+          <Show when={ephemeralWorkers().length > 0}>
+            <div style={sectionLabelStyle}>{tr('Subagents', 'Subagentes')}</div>
+            <For each={ephemeralWorkers().slice(-6)}>
+              {(msg) => (
+                <div style={{ ...cardStyle, padding: '8px 12px' }}>
+                  <div style={rowStyle}>
+                    <span style={{ 'font-weight': 500 }}>
+                      {`◈ ${msg.ephemeral?.role ?? msg.from}`}
+                    </span>
+                    <span style={badgeStyle('info')}>
+                      {guiStatusLabel(msg.ephemeral?.status ?? 'active')}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </For>
+          </Show>
+          <Show when={subagentEvents().length > 0}>
+            <div>
+              <div style={sectionLabelStyle}>
+                {tr('Subagent Activity', 'Atividade de Subagentes')}
+              </div>
+              <div
+                style={{
+                  'font-size': '11px',
+                  color: 'var(--text-weak, #888)',
+                  'margin-top': '2px',
+                }}
+              >
+                {tr(
+                  'Recent lifecycle events, execution receipts, and review verdicts.',
+                  'Eventos recentes de ciclo de vida, recibos de execução e vereditos de revisão.',
+                )}
+              </div>
+            </div>
+            <For each={[...subagentEvents()].reverse().slice(0, 10)}>
+              {(ev) => {
+                const evKey = ev.stepKey || ev.threadId || ''
+                const isClickable = Boolean(evKey)
+                const isExpanded = () => Boolean(evKey && expandedRunId() === evKey)
+                return (
+                  <div
+                    style={{
+                      ...cardStyle,
+                      padding: '8px 12px',
+                      gap: '4px',
+                      border: isExpanded()
+                        ? `1px solid ${guiAccents().info}`
+                        : '1px solid var(--border-weak-base, #2e2e32)',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        'justify-content': 'space-between',
+                        'align-items': 'center',
+                        gap: '8px',
+                      }}
+                    >
+                      <Show
+                        when={isClickable}
+                        fallback={
+                          <div
+                            style={{
+                              display: 'flex',
+                              'align-items': 'center',
+                              gap: '6px',
+                              'flex-wrap': 'wrap',
+                              'min-width': 0,
+                            }}
+                          >
+                            <span style={{ 'font-weight': 600 }}>{ev.agent ?? 'subagent'}</span>
+                            <span
+                              style={{
+                                ...badgeStyle(ev.severity === 'error' ? 'bad' : 'muted'),
+                                'flex-shrink': 0,
+                              }}
+                            >
+                              {ev.kind ?? ev.type ?? 'event'}
+                            </span>
+                          </div>
+                        }
+                      >
+                        <button
+                          type="button"
+                          onClick={() => void toggleRunDrawer(evKey, ev.agent)}
+                          style={{
+                            flex: 1,
+                            'min-width': 0,
+                            display: 'flex',
+                            'align-items': 'center',
+                            gap: '6px',
+                            'flex-wrap': 'wrap',
+                            padding: 0,
+                            border: 'none',
+                            background: 'transparent',
+                            color: 'inherit',
+                            cursor: 'pointer',
+                            'text-align': 'left',
+                          }}
+                        >
+                          <span style={{ color: 'var(--text-weak, #888)', 'font-size': '11px' }}>
+                            {isExpanded() ? '▾' : '▸'}
+                          </span>
+                          <span style={{ 'font-weight': 600 }}>{ev.agent ?? 'subagent'}</span>
+                          <span
+                            style={{
+                              ...badgeStyle(ev.severity === 'error' ? 'bad' : 'muted'),
+                              'flex-shrink': 0,
+                            }}
+                          >
+                            {ev.kind ?? ev.type ?? 'event'}
+                          </span>
+                        </button>
+                      </Show>
+                      <Show when={ev.timestamp > 0}>
+                        <span
+                          style={{
+                            'font-size': '11px',
+                            color: 'var(--text-weak, #888)',
+                            'flex-shrink': 0,
+                          }}
+                        >
+                          {formatGuiRelativeTime(ev.timestamp)}
+                        </span>
+                      </Show>
+                    </div>
+                    <Show when={ev.detail}>
+                      <div
+                        style={{
+                          'font-size': '11.5px',
+                          color: 'var(--text-weak, #888)',
+                          'white-space': 'pre-wrap',
+                          'overflow-wrap': 'anywhere',
+                          'line-height': '1.45',
+                        }}
+                      >
+                        {ev.detail}
+                      </div>
+                    </Show>
+                    <Show when={isExpanded() && evKey}>{renderRunDetailDrawer(evKey)}</Show>
+                  </div>
+                )
+              }}
+            </For>
+          </Show>
+        </div>
+      </Show>
+
+      {/* Tab: Flightdeck — safety checks, task steps, gate summary */}
+      <Show when={subTab() === 'flightdeck'}>
+        <div
+          style={{
+            flex: 1,
+            'min-height': 0,
+            'overflow-y': 'auto',
+            display: 'flex',
+            'flex-direction': 'column',
+            gap: '12px',
+          }}
+        >
+          <div style={{ 'font-size': '11px', color: 'var(--text-weak, #888)' }}>
+            {tr(
+              'Review safety checks, session tasks, goals, and step checkpoints.',
+              'Acompanhe verificações de segurança, tarefas da sessão, objetivos e checkpoints.',
+            )}
+          </div>
+          <div style={raisedCardStyle}>
+            <div style={rowStyle}>
+              <div style={{ display: 'flex', 'align-items': 'center', gap: '6px' }}>
+                <span style={badgeStyle('info')}>{tr('SAFETY', 'SEGURANÇA')}</span>
+                <span style={{ 'font-weight': 600 }}>
+                  {tr('Safety Checks & Guardrails', 'Verificações de Segurança')}
+                </span>
+              </div>
+              <span
+                style={{ ...badgeStyle('muted'), 'font-family': 'var(--font-mono, monospace)' }}
+              >
+                {sharedSnapshot().gateMode}
+              </span>
+            </div>
+            <div style={{ 'font-size': '12px', color: 'var(--text-weak, #888)' }}>
+              {sharedSnapshot().gateSummary || '—'}
+            </div>
+            <Show when={sharedSnapshot().surfaces.length > 0}>
               <div
                 style={{
                   display: 'flex',
-                  'justify-content': 'space-between',
-                  padding: '8px',
-                  'border-radius': '6px',
-                  border: '1px solid var(--border-weak-base, #2e2e32)',
+                  'flex-wrap': 'wrap',
+                  gap: '6px',
+                  'padding-top': '4px',
+                  'border-top': '1px solid var(--border-weak-base, #2e2e32)',
                 }}
               >
-                <span>{`${job.agent} (${job.id.slice(0, 8)})`}</span>
-                <span>{`${job.status} · $${job.cost.toFixed(3)}`}</span>
+                <For each={sharedSnapshot().surfaces}>
+                  {(surf) => (
+                    <span style={badgeStyle(guiSurfaceTone(surf.status))}>
+                      {`${surf.label} · ${surf.status}`}
+                    </span>
+                  )}
+                </For>
               </div>
-            )}
-          </For>
-          <For each={ephemeralWorkers().slice(-6)}>
-            {(msg) => (
-              <div style={{ opacity: 0.8 }}>
-                {`◈ ${msg.ephemeral?.role ?? msg.from} [${msg.ephemeral?.status ?? 'active'}]`}
+            </Show>
+          </div>
+
+          <Show when={sharedSnapshot().todos.length > 0 && sharedSnapshot().cockpitShowTodo}>
+            {(() => {
+              const summary = () => summarizeTodos(sharedSnapshot().todos)
+              return (
+                <div style={cardStyle}>
+                  <div style={rowStyle}>
+                    <div style={{ display: 'flex', 'align-items': 'center', gap: '6px' }}>
+                      <span style={badgeStyle(summary().allDone ? 'ok' : 'info2')}>TODO</span>
+                      <span style={{ 'font-weight': 600 }}>
+                        {tr('Session Tasks', 'Tarefas da Sessão')}
+                      </span>
+                    </div>
+                    <span
+                      style={{
+                        ...badgeStyle(summary().allDone ? 'ok' : 'muted'),
+                        'font-family': 'var(--font-mono, monospace)',
+                      }}
+                    >
+                      {`${formatTodoProgressBar(summary().percent, 10)} ${summary().done}/${summary().total - summary().cancelled} (${summary().percent}%)`}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', 'flex-direction': 'column', gap: '4px' }}>
+                    <For each={sharedSnapshot().todos.slice(0, 6)}>
+                      {(item) => {
+                        const icon =
+                          item.status === 'in_progress'
+                            ? '▸'
+                            : item.status === 'completed'
+                              ? '✓'
+                              : item.status === 'cancelled'
+                                ? '×'
+                                : '○'
+                        const color =
+                          item.status === 'in_progress'
+                            ? guiAccents().info2
+                            : item.status === 'completed'
+                              ? guiAccents().ok
+                              : 'var(--text-weak, #888)'
+                        return (
+                          <div
+                            style={{
+                              display: 'flex',
+                              'align-items': 'center',
+                              gap: '6px',
+                              'font-size': '11.5px',
+                              color:
+                                item.status === 'cancelled' ? 'var(--text-weak, #888)' : 'inherit',
+                            }}
+                          >
+                            <span
+                              style={{
+                                'font-family': 'var(--font-mono, monospace)',
+                                color,
+                                'font-weight': 700,
+                              }}
+                            >
+                              {icon}
+                            </span>
+                            <span
+                              style={{
+                                'text-decoration':
+                                  item.status === 'cancelled' ? 'line-through' : 'none',
+                              }}
+                            >
+                              {item.content}
+                            </span>
+                          </div>
+                        )
+                      }}
+                    </For>
+                  </div>
+                </div>
+              )
+            })()}
+          </Show>
+
+          <Show when={sharedSnapshot().outcomeThreads.groups.length > 0}>
+            <div style={cardStyle}>
+              <div style={rowStyle}>
+                <span style={{ 'font-weight': 600 }}>
+                  {tr('Goals & Workstreams', 'Objetivos & Frentes')}
+                </span>
+                <span style={{ 'font-size': '11px', color: 'var(--text-weak, #888)' }}>
+                  {`${sharedSnapshot().outcomeThreads.totalMessages} msgs · #${sharedSnapshot().outcomeThreads.headSeq}`}
+                </span>
               </div>
-            )}
+              <div style={{ display: 'flex', 'flex-direction': 'column', gap: '4px' }}>
+                <For each={sharedSnapshot().outcomeThreads.groups.slice(0, 4)}>
+                  {(grp) => (
+                    <div style={{ ...rowStyle, 'font-size': '11.5px' }}>
+                      <span style={{ 'font-weight': 500 }}>{grp.goal}</span>
+                      <div style={{ display: 'flex', 'align-items': 'center', gap: '4px' }}>
+                        <Show when={grp.workstreams.length > 0}>
+                          <span
+                            style={{
+                              'font-size': '10.5px',
+                              color: 'var(--text-weak, #888)',
+                              'font-family': 'var(--font-mono, monospace)',
+                            }}
+                          >
+                            {grp.workstreams.slice(0, 2).join(', ')}
+                          </span>
+                        </Show>
+                        <span style={badgeStyle(grp.statusTag === 'done' ? 'ok' : 'info2')}>
+                          {`#${grp.latestSeq}`}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </For>
+              </div>
+            </div>
+          </Show>
+
+          <div style={sectionLabelStyle}>
+            {tr('Needs Your Attention', 'Precisa da sua atenção')}
+          </div>
+          <For
+            each={sharedSnapshot().attention}
+            fallback={
+              <div style={{ ...cardStyle, color: 'var(--text-weak, #888)' }}>
+                {tr('Nothing pending.', 'Nada pendente.')}
+              </div>
+            }
+          >
+            {(item) => {
+              const tone: GuiBadgeTone =
+                item.category === 'decision' || item.category === 'failure' ? 'bad' : 'warn'
+              return (
+                <div
+                  style={{
+                    ...cardStyle,
+                    'border-left': `3px solid ${guiAccents()[tone]}`,
+                    gap: '6px',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      'justify-content': 'space-between',
+                      'align-items': 'center',
+                      gap: '8px',
+                      'flex-wrap': 'wrap',
+                    }}
+                  >
+                    <div style={{ display: 'flex', 'align-items': 'center', gap: '6px' }}>
+                      <span style={badgeStyle(tone)}>{item.category}</span>
+                      <span style={{ 'font-weight': 600 }}>{item.title}</span>
+                    </div>
+                    <div style={{ display: 'flex', 'align-items': 'center', gap: '4px' }}>
+                      <span style={badgeStyle('muted')}>{`@${item.agent}`}</span>
+                      <Show when={item.seq !== undefined}>
+                        <span
+                          style={{
+                            ...badgeStyle('muted'),
+                            'font-family': 'var(--font-mono, monospace)',
+                          }}
+                        >
+                          {`#${item.seq}`}
+                        </span>
+                      </Show>
+                    </div>
+                  </div>
+                  <div
+                    style={{
+                      'font-size': '11.5px',
+                      color: 'var(--text-weak, #888)',
+                      'line-height': '1.45',
+                    }}
+                  >
+                    {item.detail}
+                  </div>
+                  <div style={{ display: 'flex', 'flex-wrap': 'wrap', gap: '6px' }}>
+                    <button
+                      type="button"
+                      onClick={() => copyText(`[${item.category}] ${item.title}: ${item.detail}`)}
+                      style={pillButtonStyle(false)}
+                    >
+                      {tr('Copy', 'Copiar')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => insertMentionInComposer(item.agent)}
+                      style={pillButtonStyle(false)}
+                    >
+                      {tr(`Insert @${item.agent}`, `Inserir @${item.agent}`)}
+                    </button>
+                    <Show when={item.seq !== undefined}>
+                      <button
+                        type="button"
+                        onClick={() => setSubTab('board')}
+                        style={pillButtonStyle(false)}
+                      >
+                        {tr(`View #${item.seq}`, `Ver #${item.seq}`)}
+                      </button>
+                    </Show>
+                  </div>
+                </div>
+              )
+            }}
           </For>
-          <For each={[...subagentEvents()].reverse().slice(0, 10)}>
-            {(ev) => (
-              <div
-                style={{
-                  display: 'flex',
-                  'justify-content': 'space-between',
-                  padding: '6px 8px',
-                  'border-radius': '6px',
-                  border: '1px solid var(--border-weak-base, #2e2e32)',
-                  opacity: 0.85,
-                }}
-              >
-                <span>{`${ev.agent ?? 'subagent'} · ${ev.kind ?? ev.type ?? 'event'}`}</span>
-                <span style={{ opacity: 0.75 }}>{ev.detail ?? ''}</span>
+
+          <div style={sectionLabelStyle}>{tr('Task Steps', 'Etapas das Tarefas')}</div>
+          <Show when={sharedSnapshot().stepsCorrupt}>
+            <div
+              style={{
+                ...cardStyle,
+                'border-left': `3px solid ${guiAccents().bad}`,
+                border: `1px solid ${guiAccents().bad}`,
+                color: guiAccents().bad,
+                'font-size': '11.5px',
+              }}
+            >
+              {tr(
+                '⚠ step-ledger.json is unreadable (corrupt) — step state is unknown, not empty. Inspect .pantheon/ledger/ before continuing.',
+                '⚠ step-ledger.json está ilegível (corrompido) — estado dos passos desconhecido, não vazio. Inspecione .pantheon/ledger/ antes de continuar.',
+              )}
+            </div>
+          </Show>
+          <For
+            each={sharedSnapshot().steps}
+            fallback={
+              <div style={{ ...cardStyle, color: 'var(--text-weak, #888)', gap: '8px' }}>
+                <div>
+                  {tr(
+                    'No active task steps recorded yet.',
+                    'Nenhuma etapa de tarefa ativa registrada ainda.',
+                  )}
+                </div>
+                <Show when={sharedSnapshot().activeJobs.length > 0}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      'justify-content': 'space-between',
+                      'align-items': 'center',
+                      'flex-wrap': 'wrap',
+                      gap: '8px',
+                      'padding-top': '6px',
+                      'border-top': '1px solid var(--border-weak-base, #2e2e32)',
+                    }}
+                  >
+                    <span style={{ 'font-size': '11.5px', color: 'inherit' }}>
+                      {(() => {
+                        const jobs = sharedSnapshot().activeJobs
+                        const done = jobs.filter(
+                          (j) => j.status === 'completed' || j.status === 'done',
+                        ).length
+                        const err = jobs.filter(
+                          (j) => j.status === 'error' || j.status === 'failed',
+                        ).length
+                        const running = jobs.filter((j) => j.status === 'running').length
+                        return tr(
+                          `${jobs.length} subagent run(s): ${done} completed · ${running} running · ${err} error`,
+                          `${jobs.length} execução(ões) de subagentes: ${done} concluída(s) · ${running} em execução · ${err} erro(s)`,
+                        )
+                      })()}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSubTab('ephemeral')}
+                      style={pillButtonStyle(false)}
+                    >
+                      {tr(
+                        'View runs in Runs & Subagents ›',
+                        'Ver execuções em Execuções & Subagentes ›',
+                      )}
+                    </button>
+                  </div>
+                </Show>
+              </div>
+            }
+          >
+            {(st) => (
+              <div style={{ ...cardStyle, padding: '10px 12px', gap: '6px' }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    'justify-content': 'space-between',
+                    'align-items': 'center',
+                    gap: '8px',
+                    'flex-wrap': 'wrap',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      'align-items': 'center',
+                      gap: '6px',
+                      'flex-wrap': 'wrap',
+                    }}
+                  >
+                    <span
+                      style={{
+                        'font-family': 'var(--font-mono, monospace)',
+                        'font-weight': 600,
+                      }}
+                    >
+                      {st.stepKey}
+                    </span>
+                    <span style={badgeStyle('muted')}>{`@${st.agent}`}</span>
+                    <Show when={(st.mutatedCount ?? 0) > 0}>
+                      <span style={badgeStyle('info')}>
+                        {`${st.mutatedCount} ${tr('files', 'arquivos')}`}
+                      </span>
+                    </Show>
+                    <Show when={st.receiptId}>
+                      <span
+                        style={{
+                          ...badgeStyle('ok'),
+                          'font-family': 'var(--font-mono, monospace)',
+                        }}
+                      >
+                        {st.receiptId}
+                      </span>
+                    </Show>
+                  </div>
+                  <span
+                    style={badgeStyle(
+                      st.state === 'done'
+                        ? 'ok'
+                        : st.state === 'blocked' || st.state === 'rolled_back'
+                          ? 'bad'
+                          : 'info2',
+                    )}
+                  >
+                    {guiStatusLabel(st.state)}
+                  </span>
+                </div>
+                <div style={{ 'font-size': '11.5px', color: 'var(--text-weak, #888)' }}>
+                  {st.objective}
+                </div>
+                <div style={{ display: 'flex', 'flex-wrap': 'wrap', gap: '6px' }}>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      copyText(`${st.stepKey} (${st.state}) @${st.agent}: ${st.objective}`)
+                    }
+                    style={pillButtonStyle(false)}
+                  >
+                    {tr('Copy', 'Copiar')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => insertMentionInComposer(st.agent)}
+                    style={pillButtonStyle(false)}
+                  >
+                    {tr(`Insert @${st.agent}`, `Inserir @${st.agent}`)}
+                  </button>
+                </div>
               </div>
             )}
           </For>
         </div>
       </Show>
 
+      {/* Tab: Artifacts — list with kind filter + rich HTML reader */}
+      <Show when={subTab() === 'artifacts'}>
+        <div
+          style={{
+            flex: 1,
+            'min-height': 0,
+            'min-width': 0,
+            'overflow-y': 'auto',
+            display: 'flex',
+            'flex-direction': 'column',
+            gap: '10px',
+          }}
+        >
+          <Show
+            when={openArtifact()}
+            fallback={
+              <>
+                <div style={{ 'font-size': '11px', color: 'var(--text-weak, #888)' }}>
+                  {tr(
+                    'Browse project plans, reports, and architecture decisions.',
+                    'Explore planos, relatórios e decisões de arquitetura do projeto.',
+                  )}
+                </div>
+                <div
+                  style={{
+                    display: 'flex',
+                    'flex-shrink': 0,
+                    'justify-content': 'space-between',
+                    'align-items': 'center',
+                    'flex-wrap': 'wrap',
+                    gap: '6px',
+                  }}
+                >
+                  <div style={{ display: 'flex', gap: '6px', 'flex-wrap': 'wrap' }}>
+                    {(['all', 'plan', 'report', 'adr'] as const).map((kind) => (
+                      <button
+                        type="button"
+                        onClick={() => setArtifactFilter(kind)}
+                        style={pillButtonStyle(artifactFilter() === kind)}
+                      >
+                        {`${guiArtifactKindLabel(kind)} (${kind === 'all' ? sharedSnapshot().artifacts.length : sharedSnapshot().artifacts.filter((a) => a.kind === kind).length})`}
+                      </button>
+                    ))}
+                  </div>
+                  <div
+                    style={{
+                      display: 'flex',
+                      'align-items': 'center',
+                      gap: '6px',
+                      flex: 1,
+                      'justify-content': 'flex-end',
+                      'min-width': '160px',
+                    }}
+                  >
+                    <input
+                      type="search"
+                      value={artifactQuery()}
+                      onInput={(e) => setArtifactQuery(e.currentTarget.value)}
+                      placeholder={tr('Filter title or path…', 'Filtrar título ou caminho…')}
+                      style={{
+                        flex: '0 1 200px',
+                        'min-width': '120px',
+                        padding: '4px 8px',
+                        'border-radius': '6px',
+                        border: '1px solid var(--border-weak-base, #3f3f46)',
+                        background: 'var(--input-base, transparent)',
+                        color: 'inherit',
+                        'font-size': '11px',
+                      }}
+                    />
+                    <Show when={canPickFolder()}>
+                      <button
+                        type="button"
+                        onClick={() => void pickWorkspaceFolder()}
+                        style={pillButtonStyle(false)}
+                      >
+                        {tr('Pick folder', 'Trocar pasta')}
+                      </button>
+                    </Show>
+                  </div>
+                </div>
+                <Show when={sharedSnapshot().workspaceMissing}>
+                  <div
+                    style={{
+                      ...cardStyle,
+                      'border-left': `3px solid ${guiAccents().warn}`,
+                      color: guiAccents().warn,
+                      'font-size': '11.5px',
+                    }}
+                  >
+                    {tr(
+                      `No active workspace directory resolved (fallback: ${sharedSnapshot().workspaceDirectory || 'cwd'}). Open a project session or pick a folder to discover .pantheon artifacts.`,
+                      `Nenhum diretório de workspace ativo detectado (fallback: ${sharedSnapshot().workspaceDirectory || 'cwd'}). Abra uma sessão de projeto ou selecione uma pasta para descobrir artefatos .pantheon.`,
+                    )}
+                  </div>
+                </Show>
+                <For
+                  each={filteredArtifacts()}
+                  fallback={
+                    <div style={{ ...cardStyle, color: 'var(--text-weak, #888)', gap: '6px' }}>
+                      <div style={{ 'font-weight': 600, color: 'inherit' }}>
+                        {tr(
+                          'No plans, reports or ADRs yet.',
+                          'Nenhum plano, relatório ou ADR ainda.',
+                        )}
+                      </div>
+                      <div
+                        style={{
+                          'font-family': 'var(--font-mono, monospace)',
+                          'font-size': '11px',
+                        }}
+                      >
+                        {`${tr('Scanned folder', 'Pasta verificada')}: ${sharedSnapshot().workspaceDirectory || effectiveDirectory() || '—'}`}
+                      </div>
+                      <div style={{ 'font-size': '11px', 'line-height': '1.45' }}>
+                        {tr('Scanned paths:', 'Caminhos verificados:')}
+                        <div
+                          style={{
+                            'font-family': 'var(--font-mono, monospace)',
+                            'margin-top': '2px',
+                          }}
+                        >
+                          <div>• .pantheon/deepwork/&lt;slug&gt;/*.md</div>
+                          <div>• .pantheon/reports/*.md</div>
+                          <div>• docs/adr/*.md</div>
+                          <div>• .pantheon/memory-bank/adr/*.md</div>
+                        </div>
+                      </div>
+                      <Show when={canPickFolder()}>
+                        <div>
+                          <button
+                            type="button"
+                            onClick={() => void pickWorkspaceFolder()}
+                            style={pillButtonStyle(false)}
+                          >
+                            {tr('Pick folder', 'Trocar pasta')}
+                          </button>
+                        </div>
+                      </Show>
+                    </div>
+                  }
+                >
+                  {(art) => (
+                    <button
+                      type="button"
+                      onClick={() => void loadArtifact(art.id)}
+                      style={{
+                        ...raisedCardStyle,
+                        'text-align': 'left',
+                        color: 'inherit',
+                        cursor: 'pointer',
+                        padding: '10px 12px',
+                        gap: '4px',
+                      }}
+                    >
+                      <div style={rowStyle}>
+                        <div
+                          style={{
+                            display: 'flex',
+                            'align-items': 'center',
+                            gap: '8px',
+                            'min-width': 0,
+                          }}
+                        >
+                          <span
+                            style={badgeStyle(
+                              art.kind === 'plan' ? 'warn' : art.kind === 'report' ? 'info' : 'ok',
+                            )}
+                          >
+                            {guiArtifactKindLabel(art.kind)}
+                          </span>
+                          <Show when={(art.tasksTotal ?? 0) > 0}>
+                            <span
+                              style={{
+                                ...badgeStyle(
+                                  (art.tasksDone ?? 0) >= (art.tasksTotal ?? 0) ? 'ok' : 'info2',
+                                ),
+                                'font-family': 'var(--font-mono, monospace)',
+                              }}
+                            >
+                              {`[${art.tasksDone ?? 0}/${art.tasksTotal}]`}
+                            </span>
+                          </Show>
+                          <span
+                            style={{
+                              'font-weight': 600,
+                              overflow: 'hidden',
+                              'text-overflow': 'ellipsis',
+                              'white-space': 'nowrap',
+                            }}
+                          >
+                            {art.title}
+                          </span>
+                        </div>
+                        <span style={{ color: 'var(--text-weak, #888)', 'font-size': '14px' }}>
+                          ›
+                        </span>
+                      </div>
+                      <div
+                        style={{
+                          display: 'flex',
+                          'justify-content': 'space-between',
+                          'font-size': '11px',
+                          color: 'var(--text-weak, #888)',
+                          'font-family': 'var(--font-mono, monospace)',
+                        }}
+                      >
+                        <span>{art.relPath}</span>
+                        <span>
+                          {`${art.age} · ${art.lineCount}L${art.bytes !== undefined ? ` · ${formatBytes(art.bytes)}` : ''}`}
+                        </span>
+                      </div>
+                    </button>
+                  )}
+                </For>
+                <Show when={artifactError()}>
+                  <div style={{ color: guiAccents().bad }}>{artifactError()}</div>
+                </Show>
+              </>
+            }
+          >
+            {(art) => (
+              <div
+                style={{
+                  flex: 1,
+                  'min-height': 0,
+                  'min-width': 0,
+                  display: 'flex',
+                  'flex-direction': 'column',
+                  gap: '8px',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    'flex-shrink': 0,
+                    'justify-content': 'space-between',
+                    'align-items': 'center',
+                    gap: '8px',
+                    'padding-bottom': '6px',
+                    'border-bottom': '1px solid var(--border-weak-base, #2e2e32)',
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setOpenArtifact(null)}
+                    style={pillButtonStyle(false)}
+                  >
+                    {`‹ ${tr('List', 'Lista')}`}
+                  </button>
+                  <strong
+                    style={{
+                      flex: 1,
+                      'text-align': 'center',
+                      overflow: 'hidden',
+                      'text-overflow': 'ellipsis',
+                      'white-space': 'nowrap',
+                    }}
+                  >
+                    {art().title}
+                  </strong>
+                  <div
+                    style={{
+                      display: 'flex',
+                      'align-items': 'center',
+                      gap: '4px',
+                      'flex-shrink': 0,
+                    }}
+                  >
+                    <Show when={art().path && props.ctx.desktop}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const p = art().path
+                          if (!p) return
+                          if (typeof props.ctx.desktop?.launch === 'function') {
+                            void props.ctx.desktop.launch(p)
+                          } else {
+                            void props.ctx.desktop?.reveal?.(p)
+                          }
+                        }}
+                        style={pillButtonStyle(false)}
+                      >
+                        {tr('Open', 'Abrir')}
+                      </button>
+                    </Show>
+                    <Show when={art().path}>
+                      <button
+                        type="button"
+                        onClick={() => copyText(art().path ?? '')}
+                        style={pillButtonStyle(false)}
+                      >
+                        {tr('Copy path', 'Copiar caminho')}
+                      </button>
+                    </Show>
+                    <Show when={art().content}>
+                      <button
+                        type="button"
+                        onClick={() => copyText(art().content ?? '')}
+                        style={pillButtonStyle(false)}
+                      >
+                        {tr('Copy Markdown', 'Copiar Markdown')}
+                      </button>
+                    </Show>
+                  </div>
+                </div>
+                <Show
+                  when={
+                    art().tasksTotal !== undefined ||
+                    art().lineCount !== undefined ||
+                    art().bytes !== undefined ||
+                    art().age
+                  }
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      'flex-shrink': 0,
+                      'flex-wrap': 'wrap',
+                      gap: '8px',
+                      'font-size': '11px',
+                      'font-family': 'var(--font-mono, monospace)',
+                      color: 'var(--text-weak, #888)',
+                    }}
+                  >
+                    {[
+                      (art().tasksTotal ?? 0) > 0
+                        ? `${art().tasksDone ?? 0}/${art().tasksTotal} ${tr('tasks', 'tarefas')}`
+                        : null,
+                      art().lineCount !== undefined ? `${art().lineCount}L` : null,
+                      art().bytes !== undefined ? formatBytes(art().bytes ?? 0) : null,
+                      art().age || null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </div>
+                </Show>
+                <div
+                  style={{ flex: 1, 'min-height': 0, 'overflow-y': 'auto', 'padding-right': '2px' }}
+                >
+                  <Show
+                    when={art().content}
+                    fallback={
+                      <For each={art().lines}>
+                        {(line) => (
+                          <div
+                            style={{
+                              'white-space': 'pre',
+                              'font-family':
+                                line.style === 'blank' ? 'inherit' : 'var(--font-mono, monospace)',
+                              'line-height':
+                                line.style === 'table' ||
+                                line.style === 'table-header' ||
+                                line.style === 'diagram'
+                                  ? '1.05'
+                                  : '1.4',
+                              'min-height': '1.05em',
+                              'font-weight':
+                                line.style === 'h1' ||
+                                line.style === 'h2' ||
+                                line.style === 'table-header'
+                                  ? 700
+                                  : 400,
+                              color:
+                                line.style === 'h1'
+                                  ? guiAccents().warn
+                                  : line.style === 'alert-warn'
+                                    ? guiAccents().warn
+                                    : line.style === 'alert-info' ||
+                                        line.style === 'diagram' ||
+                                        line.style === 'diagram-label' ||
+                                        line.style === 'code-label'
+                                      ? guiAccents().info
+                                      : line.style === 'task-done'
+                                        ? guiAccents().ok
+                                        : line.style === 'rule' || line.style === 'quote'
+                                          ? guiIsLight()
+                                            ? 'var(--text-weak, #52525b)'
+                                            : 'var(--text-weak, #a1a1aa)'
+                                          : 'inherit',
+                              overflow: 'auto',
+                            }}
+                          >
+                            {line.text === '' ? ' ' : line.text}
+                          </div>
+                        )}
+                      </For>
+                    }
+                  >
+                    {(md) => renderGuiMarkdownBlocks(md(), copyText)}
+                  </Show>
+                </div>
+              </div>
+            )}
+          </Show>
+        </div>
+      </Show>
+
       {/* Tab 4: Settings & Cost */}
       <Show when={subTab() === 'settings'}>
-        <PantheonSettingsControls
-          ctx={props.ctx}
-          directory={effectiveDirectory}
-          onSaved={refresh}
-        />
+        <div
+          style={{
+            flex: 1,
+            'min-height': 0,
+            'overflow-y': 'auto',
+            display: 'flex',
+            'flex-direction': 'column',
+          }}
+        >
+          <PantheonSettingsControls
+            ctx={props.ctx}
+            directory={effectiveDirectory}
+            onSaved={refresh}
+          />
+        </div>
       </Show>
     </div>
   )
@@ -2985,6 +6440,7 @@ type SettingsSectionTab =
   | 'gates'
   | 'preset'
   | 'decision'
+  | 'ui'
   | 'autonomy'
   | 'updates'
   | 'doctor'
@@ -2993,9 +6449,64 @@ const cardStyle = {
   display: 'flex',
   'flex-direction': 'column' as const,
   gap: '8px',
-  padding: '10px',
-  'border-radius': '6px',
+  padding: '12px',
+  'border-radius': '8px',
+  background: 'var(--surface-base, transparent)',
   border: '1px solid var(--border-weak-base, #2e2e32)',
+}
+
+const raisedCardStyle = {
+  display: 'flex',
+  'flex-direction': 'column' as const,
+  gap: '8px',
+  padding: '12px',
+  'border-radius': '8px',
+  background: 'var(--surface-raised-base, var(--surface-base, transparent))',
+  border: '1px solid var(--border-weak-base, #2e2e32)',
+}
+
+const sectionLabelStyle = {
+  'font-size': '10.5px',
+  'font-weight': 600,
+  'letter-spacing': '0.05em',
+  'text-transform': 'uppercase' as const,
+  color: 'var(--text-weak, #888)',
+}
+
+type GuiBadgeTone = 'ok' | 'warn' | 'bad' | 'info' | 'info2' | 'muted'
+
+function badgeStyle(tone: GuiBadgeTone) {
+  const a = guiAccents()
+  const light = guiIsLight()
+  const bgMap: Record<GuiBadgeTone, string> = light
+    ? {
+        ok: 'rgba(4, 120, 87, 0.10)',
+        warn: 'rgba(180, 83, 9, 0.10)',
+        bad: 'rgba(185, 28, 28, 0.10)',
+        info: 'rgba(91, 70, 229, 0.10)',
+        info2: 'rgba(29, 78, 216, 0.10)',
+        muted: 'rgba(71, 85, 105, 0.10)',
+      }
+    : {
+        ok: 'rgba(73, 217, 171, 0.14)',
+        warn: 'rgba(251, 191, 36, 0.14)',
+        bad: 'rgba(248, 113, 113, 0.14)',
+        info: 'rgba(168, 150, 255, 0.15)',
+        info2: 'rgba(125, 211, 252, 0.14)',
+        muted: 'rgba(102, 112, 133, 0.16)',
+      }
+  return {
+    display: 'inline-flex',
+    'align-items': 'center',
+    gap: '4px',
+    padding: '2px 7px',
+    'border-radius': '999px',
+    'font-size': '10.5px',
+    'font-weight': 600,
+    background: bgMap[tone],
+    color: a[tone],
+    'white-space': 'nowrap' as const,
+  }
 }
 
 const rowStyle = {
@@ -3006,17 +6517,507 @@ const rowStyle = {
 }
 
 function pillButtonStyle(active: boolean) {
+  const a = guiAccents()
   return {
-    padding: '2px 8px',
-    'border-radius': '4px',
+    padding: '3px 9px',
+    'border-radius': '6px',
     border: '1px solid var(--border-weak-base, #3f3f46)',
-    background: active ? '#fba970' : 'transparent',
-    color: active ? '#111' : 'inherit',
-    'font-family': 'monospace',
+    background: active ? a.accentBg : 'transparent',
+    color: active ? a.accentFg : 'inherit',
+    'font-family': 'inherit',
     'font-size': '11px',
-    'font-weight': active ? 600 : 400,
+    'font-weight': active ? 600 : 500,
     cursor: 'pointer',
   }
+}
+
+type GuiMdBlock =
+  | { kind: 'heading'; level: number; text: string }
+  | { kind: 'hr' }
+  | { kind: 'code'; lang: string; code: string }
+  | { kind: 'mermaid'; code: string }
+  | { kind: 'alert'; alertType: string; lines: string[] }
+  | { kind: 'quote'; lines: string[] }
+  | { kind: 'table'; headers: string[]; rows: string[][] }
+  | {
+      kind: 'list'
+      ordered: boolean
+      items: Array<{ text: string; checked?: boolean; indent: number; marker?: string }>
+    }
+  | { kind: 'paragraph'; text: string }
+
+function parseTableRow(line: string): string[] {
+  let trimmed = line.trim()
+  if (trimmed.startsWith('|')) trimmed = trimmed.slice(1)
+  if (trimmed.endsWith('|')) trimmed = trimmed.slice(0, -1)
+  return trimmed.split('|').map((cell) => cell.trim())
+}
+
+function isTableSeparatorLine(line: string): boolean {
+  return /^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$/.test(line)
+}
+
+function parseMarkdownBlocks(markdown: string): GuiMdBlock[] {
+  const rawLines = markdown.split(/\r?\n/)
+  const blocks: GuiMdBlock[] = []
+  let i = 0
+
+  while (i < rawLines.length) {
+    const line = rawLines[i] ?? ''
+    const trimmed = line.trim()
+
+    if (!trimmed) {
+      i += 1
+      continue
+    }
+
+    const fenceMatch = /^(`{3,}|~{3,})(.*)$/.exec(trimmed)
+    if (fenceMatch) {
+      const fenceChar = fenceMatch[1]?.[0] ?? '`'
+      const fenceLen = fenceMatch[1]?.length ?? 3
+      const lang = (fenceMatch[2] ?? '').trim().toLowerCase()
+      const codeLines: string[] = []
+      i += 1
+      while (i < rawLines.length) {
+        const inner = rawLines[i] ?? ''
+        const closeMatch = new RegExp(`^\\s*${fenceChar}{${fenceLen},}\\s*$`).test(inner)
+        if (closeMatch) {
+          i += 1
+          break
+        }
+        codeLines.push(inner)
+        i += 1
+      }
+      const code = codeLines.join('\n')
+      if (lang === 'mermaid') blocks.push({ kind: 'mermaid', code })
+      else blocks.push({ kind: 'code', lang, code })
+      continue
+    }
+
+    const headingMatch = /^(#{1,6})\s+(.*)$/.exec(trimmed)
+    if (headingMatch) {
+      blocks.push({
+        kind: 'heading',
+        level: headingMatch[1]?.length ?? 1,
+        text: headingMatch[2]?.trim() ?? '',
+      })
+      i += 1
+      continue
+    }
+
+    if (/^(?:---+|\*\*\*+|___+)$/.test(trimmed)) {
+      blocks.push({ kind: 'hr' })
+      i += 1
+      continue
+    }
+
+    if (
+      trimmed.includes('|') &&
+      i + 1 < rawLines.length &&
+      isTableSeparatorLine(rawLines[i + 1] ?? '')
+    ) {
+      const headers = parseTableRow(line)
+      i += 2
+      const rows: string[][] = []
+      while (i < rawLines.length) {
+        const rowLine = rawLines[i] ?? ''
+        if (!rowLine.trim() || !rowLine.includes('|')) break
+        rows.push(parseTableRow(rowLine))
+        i += 1
+      }
+      blocks.push({ kind: 'table', headers, rows })
+      continue
+    }
+
+    if (/^>\s*/.test(trimmed)) {
+      const quoteLines: string[] = []
+      while (i < rawLines.length && /^\s*>/.test(rawLines[i] ?? '')) {
+        quoteLines.push((rawLines[i] ?? '').replace(/^\s*>\s?/, ''))
+        i += 1
+      }
+      const alertMatch = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*(.*)$/i.exec(
+        (quoteLines[0] ?? '').trim(),
+      )
+      if (alertMatch) {
+        const rest = [alertMatch[2]?.trim() ?? '', ...quoteLines.slice(1)].filter(
+          (l) => l.length > 0,
+        )
+        blocks.push({
+          kind: 'alert',
+          alertType: (alertMatch[1] ?? 'NOTE').toUpperCase(),
+          lines: rest,
+        })
+      } else {
+        blocks.push({ kind: 'quote', lines: quoteLines })
+      }
+      continue
+    }
+
+    const listMatch = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(line)
+    if (listMatch) {
+      const ordered = /\d+[.)]/.test(listMatch[2] ?? '')
+      const items: Array<{ text: string; checked?: boolean; indent: number; marker?: string }> = []
+      while (i < rawLines.length) {
+        const cur = rawLines[i] ?? ''
+        const m = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(cur)
+        if (!m) break
+        const indent = Math.floor((m[1]?.length ?? 0) / 2)
+        const rawText = m[3] ?? ''
+        const taskMatch = /^\[([ xX])\]\s+(.*)$/.exec(rawText)
+        if (taskMatch) {
+          items.push({
+            text: taskMatch[2] ?? '',
+            checked: (taskMatch[1] ?? '').toLowerCase() === 'x',
+            indent,
+          })
+        } else {
+          items.push({ text: rawText, indent, marker: m[2] })
+        }
+        i += 1
+      }
+      blocks.push({ kind: 'list', ordered, items })
+      continue
+    }
+
+    const paraLines: string[] = []
+    while (i < rawLines.length) {
+      const cur = rawLines[i] ?? ''
+      const curTrim = cur.trim()
+      if (
+        !curTrim ||
+        /^(?:#{1,6}\s+|`{3,}|~{3,}|>\s*|---+|\*\*\*+|___+)/.test(curTrim) ||
+        /^\s*(?:[-*+]|\d+[.)])\s+/.test(cur) ||
+        (curTrim.includes('|') &&
+          i + 1 < rawLines.length &&
+          isTableSeparatorLine(rawLines[i + 1] ?? ''))
+      ) {
+        break
+      }
+      paraLines.push(curTrim)
+      i += 1
+    }
+    if (paraLines.length > 0) {
+      blocks.push({ kind: 'paragraph', text: paraLines.join(' ') })
+    } else {
+      i += 1
+    }
+  }
+
+  return blocks
+}
+
+function renderInlineMarkdown(text: string): JSX.Element {
+  const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\))/g)
+  return (
+    <>
+      {parts.map((part) => {
+        if (!part) return null
+        if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
+          return (
+            <code
+              style={{
+                'font-family': 'var(--font-mono, monospace)',
+                'font-size': '11px',
+                padding: '1px 4px',
+                'border-radius': '4px',
+                background: 'var(--background-weak, rgba(128, 128, 128, 0.15))',
+              }}
+            >
+              {part.slice(1, -1)}
+            </code>
+          )
+        }
+        if (part.startsWith('**') && part.endsWith('**') && part.length >= 4) {
+          return <strong>{part.slice(2, -2)}</strong>
+        }
+        const linkMatch = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(part)
+        if (linkMatch) {
+          return (
+            <span
+              title={linkMatch[2]}
+              style={{ color: guiAccents().info, 'text-decoration': 'underline' }}
+            >
+              {linkMatch[1]}
+            </span>
+          )
+        }
+        return part
+      })}
+    </>
+  )
+}
+
+function renderGuiMarkdownBlocks(markdown: string, onCopy?: (text: string) => void): JSX.Element {
+  const blocks = parseMarkdownBlocks(markdown)
+  return (
+    <div style={{ display: 'flex', 'flex-direction': 'column', gap: '10px', 'line-height': '1.5' }}>
+      <For each={blocks}>
+        {(block) => {
+          if (block.kind === 'heading') {
+            const size =
+              block.level === 1
+                ? '15px'
+                : block.level === 2
+                  ? '13.5px'
+                  : block.level === 3
+                    ? '12.5px'
+                    : '12px'
+            return (
+              <div
+                style={{
+                  'font-size': size,
+                  'font-weight': 700,
+                  color: block.level === 1 ? guiAccents().warn : 'inherit',
+                  'border-bottom':
+                    block.level <= 2 ? '1px solid var(--border-weak-base, #2e2e32)' : 'none',
+                  'padding-bottom': block.level <= 2 ? '4px' : '0',
+                  'margin-top': block.level <= 2 ? '4px' : '2px',
+                }}
+              >
+                {renderInlineMarkdown(block.text)}
+              </div>
+            )
+          }
+          if (block.kind === 'hr') {
+            return (
+              <hr
+                style={{
+                  border: 'none',
+                  'border-top': '1px solid var(--border-weak-base, #2e2e32)',
+                  margin: '2px 0',
+                }}
+              />
+            )
+          }
+          if (block.kind === 'alert') {
+            const tone: GuiBadgeTone =
+              block.alertType === 'CAUTION'
+                ? 'bad'
+                : block.alertType === 'WARNING'
+                  ? 'warn'
+                  : block.alertType === 'TIP'
+                    ? 'ok'
+                    : 'info'
+            return (
+              <div
+                style={{
+                  ...cardStyle,
+                  'border-left': `3px solid ${guiAccents()[tone]}`,
+                  gap: '4px',
+                  padding: '8px 10px',
+                }}
+              >
+                <div>
+                  <span style={badgeStyle(tone)}>{block.alertType}</span>
+                </div>
+                <For each={block.lines}>
+                  {(l) => <div style={{ 'font-size': '12px' }}>{renderInlineMarkdown(l)}</div>}
+                </For>
+              </div>
+            )
+          }
+          if (block.kind === 'quote') {
+            return (
+              <div
+                style={{
+                  'border-left': '3px solid var(--border-weak-base, #3f3f46)',
+                  'padding-left': '10px',
+                  color: 'var(--text-weak, #888)',
+                  display: 'flex',
+                  'flex-direction': 'column',
+                  gap: '2px',
+                }}
+              >
+                <For each={block.lines}>{(l) => <div>{renderInlineMarkdown(l)}</div>}</For>
+              </div>
+            )
+          }
+          if (block.kind === 'table') {
+            return (
+              <div
+                style={{
+                  'overflow-x': 'auto',
+                  'border-radius': '8px',
+                  border: '1px solid var(--border-weak-base, #2e2e32)',
+                }}
+              >
+                <table
+                  style={{
+                    width: '100%',
+                    'border-collapse': 'collapse',
+                    'font-size': '11.5px',
+                  }}
+                >
+                  <thead>
+                    <tr style={{ background: 'var(--surface-base, transparent)' }}>
+                      <For each={block.headers}>
+                        {(h) => (
+                          <th
+                            style={{
+                              'text-align': 'left',
+                              padding: '6px 8px',
+                              'font-weight': 600,
+                              'border-bottom': '1px solid var(--border-weak-base, #2e2e32)',
+                            }}
+                          >
+                            {renderInlineMarkdown(h)}
+                          </th>
+                        )}
+                      </For>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <For each={block.rows}>
+                      {(row) => (
+                        <tr>
+                          <For each={block.headers}>
+                            {(_, idx) => (
+                              <td
+                                style={{
+                                  padding: '5px 8px',
+                                  'border-top': '1px solid var(--border-weak-base, #2e2e32)',
+                                  'vertical-align': 'top',
+                                }}
+                              >
+                                {renderInlineMarkdown(row[idx()] ?? '')}
+                              </td>
+                            )}
+                          </For>
+                        </tr>
+                      )}
+                    </For>
+                  </tbody>
+                </table>
+              </div>
+            )
+          }
+          if (block.kind === 'mermaid') {
+            const rendered = renderMermaidToUnicode(block.code.split(/\r?\n/), 88)
+            return (
+              <div style={cardStyle}>
+                <div style={rowStyle}>
+                  <span style={badgeStyle('info')}>MERMAID</span>
+                  <span style={{ 'font-size': '11px', color: 'var(--text-weak, #888)' }}>
+                    {rendered.header}
+                  </span>
+                </div>
+                <pre
+                  style={{
+                    margin: 0,
+                    padding: '8px',
+                    'border-radius': '6px',
+                    background: 'var(--background-weak, rgba(128, 128, 128, 0.1))',
+                    'font-family': 'var(--font-mono, monospace)',
+                    'font-size': '11px',
+                    'line-height': '1.2',
+                    'overflow-x': 'auto',
+                  }}
+                >
+                  {rendered.lines.join('\n')}
+                </pre>
+              </div>
+            )
+          }
+          if (block.kind === 'code') {
+            return (
+              <div
+                style={{
+                  'border-radius': '8px',
+                  border: '1px solid var(--border-weak-base, #2e2e32)',
+                  background: 'var(--background-weak, rgba(128, 128, 128, 0.1))',
+                  overflow: 'hidden',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    'justify-content': 'space-between',
+                    'align-items': 'center',
+                    padding: '4px 8px',
+                    background: 'var(--surface-base, transparent)',
+                    'border-bottom': '1px solid var(--border-weak-base, #2e2e32)',
+                  }}
+                >
+                  <span style={badgeStyle('muted')}>{block.lang || 'code'}</span>
+                  <Show when={onCopy}>
+                    <button
+                      type="button"
+                      onClick={() => onCopy?.(block.code)}
+                      style={pillButtonStyle(false)}
+                    >
+                      {tr('Copy', 'Copiar')}
+                    </button>
+                  </Show>
+                </div>
+                <pre
+                  style={{
+                    margin: 0,
+                    padding: '8px 10px',
+                    'font-family': 'var(--font-mono, monospace)',
+                    'font-size': '11px',
+                    'line-height': '1.4',
+                    'overflow-x': 'auto',
+                  }}
+                >
+                  <code>{block.code}</code>
+                </pre>
+              </div>
+            )
+          }
+          if (block.kind === 'list') {
+            return (
+              <div style={{ display: 'flex', 'flex-direction': 'column', gap: '4px' }}>
+                <For each={block.items}>
+                  {(item, idx) => (
+                    <div
+                      style={{
+                        display: 'flex',
+                        'align-items': 'flex-start',
+                        gap: '6px',
+                        'padding-left': `${item.indent * 14}px`,
+                      }}
+                    >
+                      {item.checked !== undefined ? (
+                        <span
+                          style={{
+                            'font-family': 'var(--font-mono, monospace)',
+                            color: item.checked ? guiAccents().ok : 'var(--text-weak, #888)',
+                            'font-weight': 700,
+                          }}
+                        >
+                          {item.checked ? '☑' : '☐'}
+                        </span>
+                      ) : (
+                        <span
+                          style={{
+                            color: 'var(--text-weak, #888)',
+                            'font-family': 'var(--font-mono, monospace)',
+                          }}
+                        >
+                          {block.ordered ? (item.marker ?? `${idx() + 1}.`) : '•'}
+                        </span>
+                      )}
+                      <span
+                        style={{
+                          opacity: item.checked ? 0.75 : 1,
+                          'text-decoration': item.checked ? 'line-through' : 'none',
+                        }}
+                      >
+                        {renderInlineMarkdown(item.text)}
+                      </span>
+                    </div>
+                  )}
+                </For>
+              </div>
+            )
+          }
+          return (
+            <div style={{ margin: 0, 'font-size': '12px' }}>{renderInlineMarkdown(block.text)}</div>
+          )
+        }}
+      </For>
+    </div>
+  )
 }
 
 function PantheonSettingsControls(props: {
@@ -3145,12 +7146,13 @@ function PantheonSettingsControls(props: {
         <div
           style={{
             display: 'flex',
+            'flex-shrink': 0,
             'justify-content': 'space-between',
             'align-items': 'center',
             padding: '6px 8px',
             'border-radius': '4px',
-            border: '1px solid #fba970',
-            color: '#fdba74',
+            border: `1px solid ${guiAccents().warn}`,
+            color: guiAccents().warn,
             'font-size': '11px',
           }}
         >
@@ -3171,16 +7173,17 @@ function PantheonSettingsControls(props: {
       </Show>
 
       {/* Section Pill Navigation */}
-      <div style={{ display: 'flex', 'flex-wrap': 'wrap', gap: '4px' }}>
+      <div style={{ display: 'flex', 'flex-shrink': 0, 'flex-wrap': 'wrap', gap: '4px' }}>
         {(
           [
-            ['overview', tr('Overview & Cost', 'Visão Geral & Custo')],
-            ['gates', tr('Gates', 'Portões (Gates)')],
+            ['overview', tr('Overview & Costs', 'Visão Geral & Custos')],
+            ['gates', tr('Safety Gates', 'Portões de Segurança')],
             ['preset', tr('Presets & Models', 'Presets & Modelos')],
-            ['decision', tr('Decision (Jev)', 'Decisão (Jev)')],
-            ['autonomy', tr('Autonomy & J1', 'Autonomia & J1')],
+            ['decision', tr('Smart Routing (Jev)', 'Roteamento Inteligente (Jev)')],
+            ['ui', tr('UI & Cockpit', 'UI & Cockpit')],
+            ['autonomy', tr('Autonomy & Risk Filter', 'Autonomia & Filtro de Risco')],
             ['updates', tr('Updates & Cleanup', 'Atualizações & Limpeza')],
-            ['doctor', tr('Doctor & About', 'Doctor & Sobre')],
+            ['doctor', tr('Health & About', 'Saúde & Sobre')],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -3251,13 +7254,32 @@ function PantheonSettingsControls(props: {
             </div>
           </div>
           <div style={rowStyle}>
+            <span>{tr('Risk Filter (J1 Startup Env)', 'Filtro de Risco J1 (Startup Env)')}</span>
+            <span style={{ 'font-family': 'monospace', 'font-size': '11px' }}>
+              {`${guiJ1ModeLabel(sharedSnapshot().j1Mode)} (${sharedSnapshot().j1Threshold})`}
+            </span>
+          </div>
+        </div>
+
+        <div style={{ opacity: 0.75, 'font-size': '11px' }}>
+          {`Preset: ${sharedSnapshot().presetProjectOverride ?? sharedSnapshot().activePreset} · ${tr('Decision', 'Decisão')}: ${sharedSnapshot().decisionEnabled ? sharedSnapshot().decisionMode : tr('off', 'desligado')} · ${tr('Overrides', 'Substituições')}: ${sharedSnapshot().overridesCount} · ${tr('Plans', 'Planos')}: ${sharedSnapshot().artifactsCount} · Jobs: ${sharedSnapshot().activeJobs.length}`}
+        </div>
+      </Show>
+
+      {/* UI & Cockpit Preferences */}
+      <Show when={section() === 'ui'}>
+        <div style={cardStyle}>
+          <div style={{ 'font-weight': 600 }}>
+            {tr('Cockpit Behavior', 'Comportamento do Cockpit')}
+          </div>
+          <div style={rowStyle}>
             <span>{tr('Cockpit Auto-Open', 'Abrir Cockpit Automaticamente')}</span>
             <button
               type="button"
               onClick={() => void savePatch({ cockpitAutoOpen: !sharedSnapshot().cockpitAutoOpen })}
               style={{
                 ...pillButtonStyle(false),
-                color: sharedSnapshot().cockpitAutoOpen ? '#4ade80' : '#f87171',
+                color: sharedSnapshot().cockpitAutoOpen ? guiAccents().ok : guiAccents().bad,
               }}
             >
               {sharedSnapshot().cockpitAutoOpen
@@ -3272,7 +7294,7 @@ function PantheonSettingsControls(props: {
               onClick={() => void savePatch({ cockpitShowTodo: !sharedSnapshot().cockpitShowTodo })}
               style={{
                 ...pillButtonStyle(false),
-                color: sharedSnapshot().cockpitShowTodo ? '#4ade80' : '#f87171',
+                color: sharedSnapshot().cockpitShowTodo ? guiAccents().ok : guiAccents().bad,
               }}
             >
               {sharedSnapshot().cockpitShowTodo
@@ -3280,16 +7302,36 @@ function PantheonSettingsControls(props: {
                 : tr('disabled', 'desativado')}
             </button>
           </div>
+        </div>
+
+        <div style={cardStyle}>
+          <div style={{ 'font-weight': 600 }}>
+            {tr('Language, Theme & Accent', 'Idioma, Tema & Destaque')}
+          </div>
           {renderTuiCycle(
             'tui.layout.language',
             tr('Language / Idioma', 'Idioma / Language'),
             tui().layout.language ?? 'auto',
             LANGUAGE_CYCLE,
           )}
-        </div>
-
-        <div style={{ opacity: 0.75, 'font-size': '11px' }}>
-          {`Preset: ${sharedSnapshot().presetProjectOverride ?? sharedSnapshot().activePreset} · ${tr('Decision', 'Decisão')}: ${sharedSnapshot().decisionEnabled ? sharedSnapshot().decisionMode : tr('off', 'desligado')} · ${tr('Overrides', 'Substituições')}: ${sharedSnapshot().overridesCount} · ${tr('Plans', 'Planos')}: ${sharedSnapshot().artifactsCount} · Jobs: ${sharedSnapshot().activeJobs.length}`}
+          {renderTuiCycle(
+            'tui.theme.accent',
+            tr('Accent Color', 'Cor de Destaque'),
+            tui().theme?.accent ?? 'host',
+            ACCENT_COLORS_CYCLE,
+          )}
+          {renderTuiCycle(
+            'tui.theme.mode',
+            tr('Theme Mode', 'Modo do Tema'),
+            tui().theme?.mode ?? 'auto',
+            THEME_MODES_CYCLE,
+          )}
+          {renderTuiCycle(
+            'tui.layout.preset',
+            tr('Layout Density', 'Densidade do Layout'),
+            tui().layout.preset ?? 'comfortable',
+            LAYOUT_PRESETS_CYCLE,
+          )}
         </div>
       </Show>
 
@@ -3315,7 +7357,7 @@ function PantheonSettingsControls(props: {
             </div>
           </div>
           <Show when={gateScope() === 'global' && sharedSnapshot().corruptGlobalOverrides}>
-            <span style={{ color: '#fca5a5', 'font-size': '11px' }}>
+            <span style={{ color: guiAccents().bad, 'font-size': '11px' }}>
               {tr(
                 'Global overrides file is unreadable — repair with `doctor --fix` before editing.',
                 'Arquivo global de substituições ilegível — repare com `doctor --fix` antes de editar.',
@@ -3363,7 +7405,7 @@ function PantheonSettingsControls(props: {
                         ...pillButtonStyle(false),
                         opacity: blockedByProject() ? 0.45 : 1,
                         cursor: blockedByProject() ? 'not-allowed' : 'pointer',
-                        color: beh.enabled ? '#4ade80' : '#f87171',
+                        color: beh.enabled ? guiAccents().ok : guiAccents().bad,
                       }}
                     >
                       {beh.enabled ? tr('enabled', 'ativado') : tr('disabled', 'desativado')}
@@ -3501,7 +7543,9 @@ function PantheonSettingsControls(props: {
                         padding: '3px 6px',
                         'border-radius': '4px',
                         border: '1px solid var(--border-weak-base, #3f3f46)',
-                        background: '#18181b',
+                        background: guiIsLight()
+                          ? 'var(--input-base, #ffffff)'
+                          : 'var(--input-base, #18181b)',
                         color: 'inherit',
                         'font-size': '11px',
                       }}
@@ -3542,7 +7586,7 @@ function PantheonSettingsControls(props: {
             {tr('Decision Assistant (Jev)', 'Assistente de Decisão (Jev)')}
           </div>
           <Show when={sharedSnapshot().decisionCorrupt}>
-            <span style={{ color: '#fca5a5', 'font-size': '11px' }}>
+            <span style={{ color: guiAccents().bad, 'font-size': '11px' }}>
               {tr(
                 'decision-router.json is corrupt — repair via `decision-router setup-model`.',
                 'decision-router.json está corrompido — repare via `decision-router setup-model`.',
@@ -3554,10 +7598,7 @@ function PantheonSettingsControls(props: {
             <button
               type="button"
               onClick={() => void savePatch({ decisionEnabled: !sharedSnapshot().decisionEnabled })}
-              style={{
-                ...pillButtonStyle(sharedSnapshot().decisionEnabled),
-                color: sharedSnapshot().decisionEnabled ? '#111' : 'inherit',
-              }}
+              style={pillButtonStyle(sharedSnapshot().decisionEnabled)}
             >
               {sharedSnapshot().decisionEnabled
                 ? tr('enabled', 'ativado')
@@ -3606,7 +7647,7 @@ function PantheonSettingsControls(props: {
               onClick={() => void savePatch({ decisionConsent: !sharedSnapshot().decisionConsent })}
               style={{
                 ...pillButtonStyle(false),
-                color: sharedSnapshot().decisionConsent ? '#4ade80' : '#f87171',
+                color: sharedSnapshot().decisionConsent ? guiAccents().ok : guiAccents().bad,
               }}
             >
               {sharedSnapshot().decisionConsent
@@ -3640,7 +7681,7 @@ function PantheonSettingsControls(props: {
                   style={{
                     'font-family': 'monospace',
                     'font-size': '11px',
-                    color: cred.status === 'MISSING' ? '#f87171' : '#4ade80',
+                    color: cred.status === 'MISSING' ? guiAccents().bad : guiAccents().ok,
                   }}
                 >
                   {cred.status}
@@ -3659,7 +7700,7 @@ function PantheonSettingsControls(props: {
               {tr('Auto-Continue Loop (goal_loop)', 'Loop de Continuação Automática (goal_loop)')}
             </span>
             <Show when={sharedSnapshot().goalLoopRestartPending}>
-              <span style={{ color: '#f59e0b', 'font-size': '11px' }}>
+              <span style={{ color: guiAccents().warn, 'font-size': '11px' }}>
                 {tr('Restart OpenCode to apply', 'Reinicie o OpenCode para aplicar')}
               </span>
             </Show>
@@ -3673,7 +7714,7 @@ function PantheonSettingsControls(props: {
               }
               style={{
                 ...pillButtonStyle(false),
-                color: sharedSnapshot().goalLoop.enabled ? '#4ade80' : '#f87171',
+                color: sharedSnapshot().goalLoop.enabled ? guiAccents().ok : guiAccents().bad,
               }}
             >
               {sharedSnapshot().goalLoop.enabled
@@ -3750,12 +7791,40 @@ function PantheonSettingsControls(props: {
         </div>
 
         <div style={cardStyle}>
-          <div style={{ 'font-weight': 600 }}>
-            {tr('J1 Safety Risk Gate (Startup Env)', 'Portão de Risco J1 (Startup Env)')}
+          <div style={rowStyle}>
+            <div style={{ 'font-weight': 600 }}>
+              {tr('Risk Filter (J1)', 'Filtro de Risco (J1)')}
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                void savePatch({
+                  overrideToggle: {
+                    id: 'gate-j1-risk-gate',
+                    scope: gateScope(),
+                    enabled: sharedSnapshot().j1DisabledByOverride,
+                  },
+                })
+              }
+              style={{
+                ...pillButtonStyle(false),
+                color: sharedSnapshot().j1DisabledByOverride ? guiAccents().bad : guiAccents().ok,
+              }}
+            >
+              {sharedSnapshot().j1DisabledByOverride
+                ? tr(`disabled (${gateScope()})`, `desativado (${gateScope()})`)
+                : tr(`enabled (${gateScope()})`, `ativado (${gateScope()})`)}
+            </button>
           </div>
           <div style={rowStyle}>
-            <span>{tr('Operation Mode', 'Modo de Operação')}</span>
-            <span style={{ 'font-family': 'monospace' }}>{sharedSnapshot().j1Mode}</span>
+            <span>{tr('Mode', 'Modo')}</span>
+            <div style={{ display: 'flex', gap: '4px', 'flex-wrap': 'wrap' }}>
+              {(['off', 'shadow', 'warn', 'enforce'] as const).map((mode) => (
+                <span style={badgeStyle(sharedSnapshot().j1Mode === mode ? 'info2' : 'muted')}>
+                  {guiJ1ModeLabel(mode)}
+                </span>
+              ))}
+            </div>
           </div>
           <div style={rowStyle}>
             <span>{tr('Enforce Threshold', 'Limite de Bloqueio')}</span>
@@ -3771,9 +7840,30 @@ function PantheonSettingsControls(props: {
                   : tr('active', 'ativo')}
             </span>
           </div>
-          <span style={{ opacity: 0.65, 'font-size': '10px' }}>
-            {`${J1_FLAG_ENV} / ${J1_THRESHOLD_ENV} · ${tr('read once at startup', 'lido uma vez na inicialização')}`}
-          </span>
+          <div style={rowStyle}>
+            <span style={{ opacity: 0.65, 'font-size': '10px' }}>
+              {`${J1_FLAG_ENV} / ${J1_THRESHOLD_ENV} · ${tr('read once at startup', 'lido uma vez na inicialização')}`}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                const cmd = `${J1_FLAG_ENV}=enforce ${J1_THRESHOLD_ENV}=${sharedSnapshot().j1Threshold}`
+                try {
+                  if (typeof props.ctx.system?.copy === 'function') {
+                    void props.ctx.system.copy(cmd)
+                  } else if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                    void navigator.clipboard.writeText(cmd)
+                  }
+                  setUiNotice(tr('Copied J1 env vars', 'Variáveis J1 copiadas'))
+                } catch {
+                  /* ignore */
+                }
+              }}
+              style={pillButtonStyle(false)}
+            >
+              {tr('Copy env', 'Copiar env')}
+            </button>
+          </div>
         </div>
       </Show>
 
@@ -3868,9 +7958,9 @@ function PantheonSettingsControls(props: {
               onClick={() => void triggerAction('legacy-purge')}
               style={{
                 ...pillButtonStyle(confirmPurge()),
-                border: '1px solid #ef4444',
-                color: confirmPurge() ? '#111' : '#fca5a5',
-                background: confirmPurge() ? '#ef4444' : 'transparent',
+                border: `1px solid ${guiAccents().bad}`,
+                color: confirmPurge() ? guiAccents().accentFg : guiAccents().bad,
+                background: confirmPurge() ? guiAccents().bad : 'transparent',
               }}
             >
               {busyAction() === 'legacy-purge'
@@ -3900,7 +7990,7 @@ function PantheonSettingsControls(props: {
             <span
               style={{
                 'font-family': 'monospace',
-                color: sharedSnapshot().doctor.nodeSupported ? '#4ade80' : '#f87171',
+                color: sharedSnapshot().doctor.nodeSupported ? guiAccents().ok : guiAccents().bad,
               }}
             >
               {`v${sharedSnapshot().doctor.nodeVersion}`}
@@ -3962,6 +8052,7 @@ function PantheonSettingsControls(props: {
 }
 
 function PantheonSettingsView(props: { ctx: SetupContext<any> }) {
+  onCleanup(attachGuiThemeListeners())
   const effectiveDirectory = () => resolveActiveDirectory(props.ctx)
 
   const refresh = async () => {
@@ -3981,33 +8072,39 @@ function PantheonSettingsView(props: { ctx: SetupContext<any> }) {
   })
 
   return (
-    <div style={{ padding: '16px', display: 'flex', 'flex-direction': 'column', gap: '12px' }}>
-      <div style={{ display: 'flex', 'justify-content': 'space-between', 'align-items': 'center' }}>
+    <div
+      style={{
+        padding: '16px',
+        display: 'flex',
+        'flex-direction': 'column',
+        gap: '12px',
+        'min-height': 0,
+        'overflow-y': 'auto',
+      }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          'flex-shrink': 0,
+          'justify-content': 'space-between',
+          'align-items': 'center',
+        }}
+      >
         <h2
           style={{ 'font-size': '16px', 'font-weight': 600 }}
         >{`Pantheon v${resolveRunningVersion()}`}</h2>
-        <button
-          type="button"
-          onClick={() => void refresh()}
-          style={{
-            padding: '2px 8px',
-            'border-radius': '4px',
-            border: '1px solid var(--border-weak-base, #3f3f46)',
-            background: 'transparent',
-            color: 'inherit',
-            cursor: 'pointer',
-          }}
-        >
+        <button type="button" onClick={() => void refresh()} style={pillButtonStyle(false)}>
           {tr('Refresh', 'Atualizar')}
         </button>
       </div>
       <Show when={uiError() !== null}>
         <div
           style={{
+            'flex-shrink': 0,
             padding: '6px 8px',
             'border-radius': '4px',
-            border: '1px solid #ef4444',
-            color: '#fca5a5',
+            border: `1px solid ${guiAccents().bad}`,
+            color: guiAccents().bad,
             'font-size': '12px',
           }}
         >
@@ -4035,36 +8132,68 @@ export default Plugin.define({
     })
   },
   setup(ctx) {
+    onCleanup(attachGuiThemeListeners())
+    createEffect(() => {
+      try {
+        const mode = ctx.appearance?.mode?.()
+        setHostAppearanceMode(mode === 'light' || mode === 'dark' ? mode : null)
+      } catch {
+        setHostAppearanceMode(null)
+      }
+    })
+
     const cockpitTab: PanelTab = {
       id: 'pantheon-cockpit',
       title: 'Pantheon',
       pinned: true,
     }
 
-    const openCockpit = () => {
+    const openCockpit = (targetTab?: GuiSubTab) => {
+      if (targetTab) setRequestedSubTab(targetTab)
       const session = ctx.sessions.current()
       if (session) {
         ctx.layout.open(`${ctx.id}:pantheon-cockpit`, session, { tab: 'open' })
       } else {
         ctx.dialogs.open((dialog) => (
-          <div style={{ padding: '12px' }}>
+          <div
+            style={{
+              width: 'min(1080px, 90vw)',
+              height: 'min(760px, 85vh)',
+              'min-height': 0,
+              display: 'flex',
+              'flex-direction': 'column',
+              padding: '12px',
+              gap: '8px',
+            }}
+          >
             <div
               style={{
                 display: 'flex',
+                'flex-shrink': 0,
                 'justify-content': 'space-between',
-                'margin-bottom': '8px',
+                'align-items': 'center',
               }}
             >
               <strong>Pantheon Cockpit</strong>
-              <button type="button" onClick={() => dialog.close()}>
+              <button type="button" onClick={() => dialog.close()} style={pillButtonStyle(false)}>
                 {tr('Close', 'Fechar')}
               </button>
             </div>
-            <PantheonCockpitView ctx={ctx} directory={() => resolveActiveDirectory(ctx)} />
+            <div style={{ flex: 1, 'min-height': 0, display: 'flex', 'flex-direction': 'column' }}>
+              <PantheonCockpitView ctx={ctx} directory={() => resolveActiveDirectory(ctx)} />
+            </div>
           </div>
         ))
       }
     }
+
+    ctx.add(TitlebarItem, () => ({
+      id: 'pantheon.cockpit',
+      label: 'Pantheon',
+      title: tr('Open Pantheon Cockpit', 'Abrir Cockpit Pantheon'),
+      busy: sharedSnapshot().activeJobs.some((j) => j.status === 'running'),
+      run: () => openCockpit(),
+    }))
 
     ctx.add(Panel, () => ({
       id: 'cockpit',
@@ -4074,7 +8203,15 @@ export default Plugin.define({
       render: (props) => (
         <PantheonCockpitView
           ctx={ctx}
-          directory={() => props.session?.directory ?? props.session?.location?.directory ?? ''}
+          directory={() =>
+            pickNonEmptyDir(
+              props.session?.directory,
+              props.session?.location?.directory,
+              props.screen?.file?.root,
+              props.session?.listedProject?.worktree,
+              props.session?.project?.worktree,
+            )
+          }
         />
       ),
     }))
@@ -4094,7 +8231,13 @@ export default Plugin.define({
               id: 'open-cockpit',
               label: tr('Open Pantheon Cockpit', 'Abrir Cockpit Pantheon'),
               detail: `${sharedSnapshot().messages.length} msgs`,
-              run: openCockpit,
+              run: () => openCockpit(),
+            },
+            {
+              id: 'open-artifacts',
+              label: tr('Open Pantheon Docs & Plans', 'Abrir Docs & Planos Pantheon'),
+              detail: `${sharedSnapshot().artifactsCount}`,
+              run: () => openCockpit('artifacts'),
             },
             {
               id: 'open-settings',
@@ -4113,9 +8256,9 @@ export default Plugin.define({
       entries: [
         {
           id: 'pantheon.overview',
-          title: 'Pantheon Orchestration',
-          description: 'Multi-agent Olympus Topology, Ephemeral Workers, and Cockpit Settings',
-          keywords: 'pantheon cockpit swarm ephemeral todo',
+          title: 'Pantheon',
+          description: 'Team & Flow, Team Board, Safety & Steps, Docs & Plans, and Settings',
+          keywords: 'pantheon cockpit team board runs safety plans docs todo',
         },
       ],
       render: () => <PantheonSettingsView ctx={ctx} />,
@@ -4124,15 +8267,23 @@ export default Plugin.define({
     ctx.add(Command, () => ({
       id: 'cockpit',
       title: 'Open Pantheon Cockpit',
-      description: 'Open Olympus Topology, Agora Board, and Ephemeral Workers',
+      description: 'Open Team & Flow, Team Board, Runs, Safety & Docs',
       slash: { name: 'pantheon-cockpit' },
-      run: openCockpit,
+      run: () => openCockpit(),
+    }))
+
+    ctx.add(Command, () => ({
+      id: 'artifacts',
+      title: 'Open Pantheon Docs & Plans',
+      description: 'Browse plans, reports, and architecture decisions in Cockpit',
+      slash: { name: 'pantheon-artifacts' },
+      run: () => openCockpit('artifacts'),
     }))
 
     ctx.add(Command, () => ({
       id: 'settings',
       title: 'Open Pantheon Settings',
-      description: 'Open Pantheon Desktop Settings page',
+      description: 'Open Pantheon safety, routing, and UI preferences',
       slash: { name: 'pantheon-settings' },
       run: () => {
         ctx.layout.settings('pantheon')

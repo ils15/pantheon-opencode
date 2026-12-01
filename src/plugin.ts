@@ -784,10 +784,6 @@ const CANONICAL_SLASH_COMMANDS: ReadonlyArray<{ name: string; description: strin
     description: 'Run zero-token heuristic static scan and Themis 3-layer security review',
   },
   {
-    name: 'pantheon-consolidate',
-    description: 'Merge and consolidate memory entries',
-  },
-  {
     name: 'pantheon-focus',
     description: 'Manage persistent session goals and focus boundaries across compactions',
   },
@@ -801,7 +797,8 @@ const CANONICAL_SLASH_COMMANDS: ReadonlyArray<{ name: string; description: strin
   },
   {
     name: 'pantheon-optimize',
-    description: 'Analyze and prune stale artifacts, worktrees, and context overhead',
+    description:
+      'Analyze and prune stale artifacts, worktrees, context overhead, and duplicate memories',
   },
   {
     name: 'pantheon-vision',

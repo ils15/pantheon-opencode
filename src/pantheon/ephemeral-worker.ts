@@ -236,6 +236,7 @@ async function runGit(cwd: string, args: readonly string[]): Promise<string> {
     cwd,
     timeout: 15_000,
     maxBuffer: 4 * 1024 * 1024,
+    windowsHide: true,
   })
   return stdout
 }

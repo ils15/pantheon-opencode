@@ -138,6 +138,7 @@ async function runGit(cwd: string, args: readonly string[], signal?: AbortSignal
     signal,
     timeout: 15_000,
     maxBuffer: 4 * 1024 * 1024,
+    windowsHide: true,
   })
   return stdout
 }

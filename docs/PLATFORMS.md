@@ -12,12 +12,21 @@ OpenCode ships as a terminal TUI (`opencode`), a desktop app, and an IDE
 extension. All three share the same `opencode.json` (`plugins: ["pantheon-opencode"]`):
 
 - **CLI (TUI) & Desktop App (Shared backend `./server`):** all 8 canonical agents, 26
-  skills, 9 slash commands, 31 native TypeScript tools, security/edit guardrails,
-  worktree shared `.pantheon/` stores, and GFM/Mermaid artifacts work in both.
-- **CLI-only (`./tui`):** the `@opentui/solid` sidebar (`Context`, `Todo`,
-  `Dispatch`), `/dispatch`, `/pantheon-settings`, `/pantheon-updates`, and
-  `/pantheon-whats-new` run in the terminal TUI only; Desktop uses its own native
-  GUI chrome (and renders Markdown/GFM artifacts inline).
+  skills, 8 server slash commands, 31 native TypeScript tools, security/edit
+  guardrails, worktree shared `.pantheon/` stores, and GFM/Mermaid artifacts work
+  in both.
+- **CLI TUI (`./tui`):** the `@opentui/solid` sidebar (`Context`, `Todo`,
+  `Dispatch` — clicking **Dispatch** opens the full-width panel), plus the 4
+  interactive TUI commands (`/pantheon-cockpit`, `/pantheon-artifacts`,
+  `/pantheon-todo`, `/pantheon-settings`) and automatic one-time **What's New**
+  dialog on version upgrades.
+- **Desktop GUI (`./gui-experimental`):** native OpenCode Desktop surfaces via
+  `TitlebarItem` (**Pantheon**), `ComposerPill`, `SettingsPage` (including
+  **UI & Cockpit** and **Risk Filter (J1)**), and the 6-tab **Pantheon Cockpit**
+  panel (**Team & Flow**, **Team Board**, **Runs & Subagents**, **Safety & Steps**,
+  **Docs & Plans**, **Settings & Costs**), plus `/pantheon-cockpit`, `/pantheon-settings`,
+  and `/pantheon-artifacts` Desktop commands (validated via
+  `bash scripts/test-desktop-sandbox.sh --prepare`).
 - **Windows:** WSL2 (Linux) is the fully supported environment today; native
   `win32` outside WSL2 currently rejects POSIX `getuid`/`0o077` config guards in
   `pantheon_model` / `pantheon_local_decision` and assumes `/bin/bash` in `shell`.

@@ -482,7 +482,8 @@ nor edits `cli.json`, so the native Context block can appear duplicated.
 it). A `cli.json` that is not valid JSON, or whose `plugins` is not an array, is
 never overwritten; the install warns and continues.
 
-The sidebar block and `/dispatch` panel are documented in
+The sidebar block and Dispatch panel (opened by clicking the sidebar **Dispatch**
+block or via `/pantheon-cockpit`) are documented in
 [OpenCode 2.x](opencode.md#dispatch-sidebar-block).
 
 ### TUI dev build
@@ -508,8 +509,7 @@ Type these in the OpenCode chat:
 | `/pantheon-audit` | 3-layer code audit: heuristic scan → Themis deep review → OWASP Top 10 |
 | `/pantheon-deepwork` | Heavy multi-phase task with persisted checkpoints and Themis review gates |
 | `/pantheon-model` actions; `pantheon_model` tool (`status\|show\|set\|reset`) | Manual per-agent overrides in `active-preset.json` (`overrides.agents[agent]`). The tool: explicit actions without a preset wizard, project-only; `status` shows project overrides and warnings; `set` takes `agent`, `model`, optional `effort`, and optionally `scope: project`; `reset` takes `agent` and optionally `scope: project`. Global files are neither read nor applied by the tool; the no-argument command runs a legacy wizard that still accepts global scope with separate `confirm` + `authorize-global`. Atomic write `.bak`+lock; never writes `.env` or top-level `model`. |
-| `/pantheon-optimize` | Project optimization: bloat scan, deepwork archive, cache migration, token report |
-| `/pantheon-consolidate` | Merge and deduplicate memory entries through the persistence MCP server |
+| `/pantheon-optimize` | Project optimization: bloat scan, deepwork archive, cache migration, token report, and `--consolidate` (`@iris` memory deduplication) |
 
 ## Troubleshooting — keys and legacy presets
 

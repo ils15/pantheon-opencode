@@ -6,7 +6,7 @@
 
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
-import { scanPantheonArtifacts } from './artifacts-state.ts'
+import { formatArtifactAge, scanPantheonArtifacts } from './artifacts-state.ts'
 
 export type CockpitTabId = 'overview' | 'swarm' | 'flightdeck'
 
@@ -115,6 +115,29 @@ export interface CockpitChildEntry {
   readonly updatedAt: number
   readonly tokens: number
   readonly model?: string
+  /** What the parent asked this child to do (the `subagent` call description). */
+  readonly description?: string
+  /** Live activity read from the child's own transcript. */
+  readonly activity?: CockpitChildActivity
+  /** The child is blocked on the user (permission/question) or hit an error. */
+  readonly attention?: 'permission' | 'question' | 'error'
+  readonly background?: boolean
+}
+
+export interface CockpitChildActivity {
+  readonly verb?: string
+  readonly tool?: string
+  readonly files?: readonly string[]
+}
+
+export interface CockpitRecentArtifact {
+  readonly id: string
+  readonly kind: 'plan' | 'report' | 'adr'
+  readonly title: string
+  readonly relPath: string
+  readonly age: string
+  readonly tasksDone?: number
+  readonly tasksTotal?: number
 }
 
 export interface CockpitLogEntry {
@@ -140,6 +163,7 @@ export interface CockpitStepEntry {
   readonly hasBaselineTree: boolean
   readonly dependsOn?: readonly string[]
   readonly blockedBy?: readonly string[]
+  readonly blockReason?: string
   readonly updatedAt: string
 }
 
@@ -155,6 +179,8 @@ export interface CockpitInput {
   readonly events?: readonly CockpitLogEntry[]
   readonly boardMessages?: readonly CockpitBoardMessage[]
   readonly isPt?: boolean
+  /** Clock used for running-row durations and artifact ages (tests pin it). */
+  readonly now?: number
 }
 
 export interface CockpitSnapshot {
@@ -169,19 +195,28 @@ export interface CockpitSnapshot {
     readonly cacheRate: number
     readonly subagentCount: number
     readonly runningCount: number
+    /** Tokens per subagent as bars; empty when there is no subagent (never invented). */
     readonly velocityBars: string
     readonly workMap: readonly string[]
     readonly surfaces: ReadonlyArray<{ readonly label: string; readonly status: string }>
+    readonly artifactCounts: Readonly<Record<'all' | 'plan' | 'report' | 'adr', number>>
+    readonly recentArtifacts: readonly CockpitRecentArtifact[]
   }
   readonly swarm: {
     readonly activeCount: number
     readonly completedCount: number
     readonly failedCount: number
+    /** Running children blocked on a permission prompt or a question. */
+    readonly waitingCount: number
     readonly totalCost: number
+    /** `0s ──── 3m25s` axis aligned under the Gantt bars. */
+    readonly timelineAxis: string
     readonly rows: ReadonlyArray<
       CockpitChildEntry & {
         readonly durationSec: number
         readonly ganttBar: string
+        /** `editing · auth.ts, api.ts` — empty when the child reports no activity. */
+        readonly activityLine: string
       }
     >
   }
@@ -223,6 +258,43 @@ export function formatGanttBar(
   return cells.join('')
 }
 
+/** Compact duration: `8s`, `3m25s`, `1h04m`. */
+export function formatCockpitDuration(seconds: number): string {
+  const total = Math.max(0, Math.round(Number.isFinite(seconds) ? seconds : 0))
+  if (total < 60) return `${total}s`
+  if (total < 3600) return `${Math.floor(total / 60)}m${String(total % 60).padStart(2, '0')}s`
+  return `${Math.floor(total / 3600)}h${String(Math.floor((total % 3600) / 60)).padStart(2, '0')}m`
+}
+
+/** Time axis printed under the Gantt bars: `0s ───────── 3m25s`, `width` cells. */
+export function formatTimelineAxis(
+  spanSec: number,
+  width = 24,
+  startLabel = '0s',
+  endLabel?: string,
+): string {
+  const end = endLabel ?? formatCockpitDuration(spanSec)
+  const fill = Math.max(1, width - [...startLabel].length - 2 - [...end].length)
+  return `${startLabel} ${'─'.repeat(fill)} ${end}`
+}
+
+/** Longest stretch of history the swarm Gantt shows. Older children are
+ *  clamped to the left edge so a days-old finished run cannot squeeze the live
+ *  ones into a single cell. */
+export const SWARM_TIMELINE_WINDOW_MS = 30 * 60 * 1000
+
+/** One-line live activity of a child: `editing · a.ts, b.ts +1`. */
+export function formatSwarmActivity(activity: CockpitChildActivity | undefined): string {
+  if (!activity) return ''
+  const head = activity.verb?.trim() || activity.tool?.trim() || ''
+  const files = (activity.files ?? []).filter((f) => typeof f === 'string' && f.trim() !== '')
+  const shown = files.slice(0, 2).join(', ')
+  const more = files.length > 2 ? ` +${files.length - 2}` : ''
+  const tail = shown ? `${shown}${more}` : ''
+  if (head && tail) return `${head} · ${tail}`
+  return head || tail
+}
+
 export function formatGateMatrixGlyphs(
   allowed: number,
   approved: number,
@@ -244,16 +316,26 @@ export function renderWorkMapLines(counts: {
   readonly artifacts: number
   readonly stepsDone: number
   readonly stepsTotal: number
+  readonly isPt?: boolean
 }): string[] {
   const subs = String(counts.subagents).padStart(2, ' ')
   const arts = String(counts.artifacts).padStart(2, ' ')
   const stps = `${counts.stepsDone}/${counts.stepsTotal}`
+  if (counts.isPt) {
+    return [
+      `  [Você] ───── [Zeus] ───── [Equipe (${subs})]`,
+      `                 │                 │`,
+      `  [Docs/Planos ${arts}] ─┼─ [Etapas ${stps}] ─ [Revisão & Segurança]`,
+      `                 │`,
+      `  [Memória] ─────┴─ [Verificação de Código (LSP/AST)]`,
+    ]
+  }
   return [
-    `  [You] ────── [Zeus] ────── [Swarm (${subs})]`,
+    `  [You] ────── [Zeus] ────── [Team (${subs})]`,
     `                 │                 │`,
-    `  [Artifacts ${arts}] ─┼─ [Step Ledger ${stps}] ─ [Review & Gates]`,
+    `  [Docs/Plans ${arts}] ─┼─ [Task Steps ${stps}] ─ [Review & Safety]`,
     `                 │`,
-    `  [FTS5 Memory] ─┴─ [AST + LSP Diagnostics]`,
+    `  [Memory] ─────┴─ [Code Checks (LSP/AST)]`,
   ]
 }
 
@@ -294,6 +376,11 @@ function loadStepEntries(workspaceDir: string): StepLedgerLoad {
         hasBaselineTree: typeof s.baselineTree === 'string' && s.baselineTree.length === 40,
         ...loadStepDependencyField(s, 'dependsOn'),
         ...loadStepDependencyField(s, 'blockedBy'),
+        ...(typeof s.blockReason === 'string' && s.blockReason.trim()
+          ? { blockReason: s.blockReason.trim() }
+          : typeof s.cascadeReason === 'string' && s.cascadeReason.trim()
+            ? { blockReason: s.cascadeReason.trim() }
+            : {}),
         updatedAt: String(s.updatedAt ?? ''),
       }))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
@@ -845,6 +932,35 @@ function buildRankedAttentionQueue(params: {
   }
 
   for (const ch of children) {
+    if (ch.attention === 'permission' || ch.attention === 'question') {
+      const what = ch.description ?? ch.kind
+      pushItem(
+        'decision',
+        ch.attention === 'permission'
+          ? isPt
+            ? 'Subagente aguarda permissão'
+            : 'Subagent awaits permission'
+          : isPt
+            ? 'Subagente fez uma pergunta'
+            : 'Subagent asked a question',
+        `${what} (${ch.id})`,
+        ch.agent,
+        ch.updatedAt,
+        {},
+      )
+      continue
+    }
+    if (ch.attention === 'error' && ch.status === 'running') {
+      pushItem(
+        'failure',
+        isPt ? 'Subagente com erro' : 'Subagent hit an error',
+        `${ch.description ?? ch.kind} (${ch.id})`,
+        ch.agent,
+        ch.updatedAt,
+        {},
+      )
+      continue
+    }
     if (ch.status === 'failed' || ch.status === 'interrupted') {
       pushItem(
         'failure',
@@ -956,6 +1072,117 @@ function sanitizeMermaidParticipant(name: string): string {
   return name.replace(/[^A-Za-z0-9_-]/g, '') || 'specialist'
 }
 
+export function probeWorkspaceSurfaces(opts: {
+  readonly workspaceDir: string
+  readonly hasLiveActivity: boolean
+  readonly events: readonly CockpitLogEntry[]
+  readonly stepsDone: number
+  readonly stepsTotal: number
+  readonly stepsCorrupt: boolean
+  readonly artifactCounts: Readonly<Record<'all' | 'plan' | 'report' | 'adr', number>>
+  readonly isPt?: boolean
+}): ReadonlyArray<{ readonly label: string; readonly status: string }> {
+  const isPt = Boolean(opts.isPt)
+  const dir = opts.workspaceDir.trim()
+  const dirExists = dir !== '' && existsSync(dir)
+
+  const localizeState = (state: 'active' | 'ready' | 'idle' | 'missing'): string => {
+    if (!isPt) return state
+    if (state === 'active') return 'ativo'
+    if (state === 'ready') return 'pronto'
+    if (state === 'idle') return 'ocioso'
+    return 'ausente'
+  }
+
+  let toolsStatus: string
+  let memoryWorktreeStatus: string
+  let guardrailsStatus: string
+
+  if (!dirExists) {
+    toolsStatus = localizeState('missing')
+    memoryWorktreeStatus = localizeState('missing')
+    guardrailsStatus = localizeState('missing')
+  } else {
+    const hasToolsConfig = [
+      'pantheon.json',
+      '.opencode/pantheon.json',
+      'opencode.json',
+      '.opencode/opencode.json',
+    ].some((rel) => existsSync(join(dir, rel)))
+    const hasPantheonDir = existsSync(join(dir, '.pantheon'))
+    toolsStatus = localizeState(
+      hasToolsConfig || hasPantheonDir ? (opts.hasLiveActivity ? 'active' : 'ready') : 'idle',
+    )
+
+    const sharedRoot = resolveSharedTelemetryRoot(dir)
+    const hasMemoryDb =
+      existsSync(join(dir, '.pantheon', 'memory', 'memory.db')) ||
+      (sharedRoot !== '' && existsSync(join(sharedRoot, '.pantheon', 'memory', 'memory.db')))
+    const hasMemoryDir = existsSync(join(dir, '.pantheon', 'memory'))
+    const hasGit = existsSync(join(dir, '.git'))
+    memoryWorktreeStatus = localizeState(
+      hasMemoryDb && hasGit ? 'active' : hasMemoryDb || hasMemoryDir || hasGit ? 'ready' : 'idle',
+    )
+
+    const hasLspMarker = [
+      'tsconfig.json',
+      'package.json',
+      'pyproject.toml',
+      'Cargo.toml',
+      'go.mod',
+    ].some((rel) => existsSync(join(dir, rel)))
+    const hasGuardrailConfig =
+      [
+        'biome.json',
+        'biome.jsonc',
+        'ruff.toml',
+        '.eslintrc.json',
+        '.eslintrc.js',
+        '.eslintrc.cjs',
+        'pantheon.json',
+      ].some((rel) => existsSync(join(dir, rel))) ||
+      existsSync(join(dir, '.pantheon', 'ledger', 'step-ledger.json'))
+    const hasLspOrGuardrailEvent = opts.events.some(
+      (ev) => ev.kind.includes('lsp') || ev.kind.includes('guardrail') || ev.kind.includes('edit'),
+    )
+    guardrailsStatus = localizeState(
+      hasLspOrGuardrailEvent || (hasLspMarker && hasGuardrailConfig)
+        ? 'active'
+        : hasLspMarker || hasGuardrailConfig
+          ? 'ready'
+          : 'idle',
+    )
+  }
+
+  return [
+    { label: isPt ? 'Ferramentas Pantheon' : 'Pantheon Tools', status: toolsStatus },
+    {
+      label: isPt ? 'Memória & Branches Isoladas' : 'Memory & Isolated Branches',
+      status: memoryWorktreeStatus,
+    },
+    {
+      label: isPt ? 'Etapas & Checkpoints' : 'Task Steps & Checkpoints',
+      status: opts.stepsCorrupt
+        ? isPt
+          ? 'ilegível — registro corrompido'
+          : 'unreadable — ledger corrupt'
+        : isPt
+          ? `${opts.stepsDone}/${opts.stepsTotal} concluídas`
+          : `${opts.stepsDone}/${opts.stepsTotal} done`,
+    },
+    {
+      label: isPt ? 'Erros de Código & Proteções' : 'Code Checks & Guardrails',
+      status: guardrailsStatus,
+    },
+    {
+      label: isPt ? 'Docs & Planos (Mermaid)' : 'Docs & Plans (Mermaid)',
+      status: isPt
+        ? `${opts.artifactCounts.plan} plano · ${opts.artifactCounts.report} rel. · ${opts.artifactCounts.adr} ADR`
+        : `${opts.artifactCounts.plan} plan · ${opts.artifactCounts.report} report · ${opts.artifactCounts.adr} ADR`,
+    },
+  ]
+}
+
 export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
   const isPt = Boolean(input.isPt)
   const ctxTokens = Math.max(0, input.contextTokens ?? 0)
@@ -978,15 +1205,42 @@ export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
   ).length
   const childCost = input.children.reduce((acc, c) => acc + c.cost, 0)
 
+  const now = Number.isFinite(input.now) ? (input.now as number) : Date.now()
+  // A running child is still going: its bar and duration run up to `now`.
+  const endOf = (c: CockpitChildEntry) =>
+    c.status === 'running' ? Math.max(c.updatedAt, now) : c.updatedAt
   const minMs = input.children.reduce((m, c) => Math.min(m, c.startedAt), Infinity)
-  const maxMs = input.children.reduce((m, c) => Math.max(m, c.updatedAt), 0)
+  const maxMs = input.children.reduce((m, c) => Math.max(m, endOf(c)), 0)
   const safeMin = Number.isFinite(minMs) ? minMs : 0
   const safeMax = maxMs > safeMin ? maxMs : safeMin + 1000
+  const windowed = safeMax - safeMin > SWARM_TIMELINE_WINDOW_MS
+  const winMin = windowed ? safeMax - SWARM_TIMELINE_WINDOW_MS : safeMin
 
   const swarmRows = input.children.map((c) => ({
     ...c,
-    durationSec: Math.max(0, Math.round((c.updatedAt - c.startedAt) / 100) / 10),
-    ganttBar: formatGanttBar(c.startedAt, Math.max(c.startedAt + 1, c.updatedAt), safeMin, safeMax),
+    durationSec: Math.max(0, Math.round((endOf(c) - c.startedAt) / 100) / 10),
+    ganttBar: formatGanttBar(
+      Math.max(c.startedAt, winMin),
+      Math.max(Math.max(c.startedAt, winMin) + 1, endOf(c)),
+      winMin,
+      safeMax,
+    ),
+    activityLine: c.status === 'running' ? formatSwarmActivity(c.activity) : '',
+  }))
+  const waitingCount = input.children.filter(
+    (c) => c.status === 'running' && (c.attention === 'permission' || c.attention === 'question'),
+  ).length
+  const artifactCounts = { all: artifacts.length, plan: 0, report: 0, adr: 0 }
+  for (const a of artifacts) artifactCounts[a.kind] += 1
+  const recentArtifacts: CockpitRecentArtifact[] = artifacts.slice(0, 3).map((a) => ({
+    id: a.id,
+    kind: a.kind,
+    title: a.title,
+    relPath: a.relPath,
+    age: formatArtifactAge(a.modifiedMs, now, isPt),
+    ...(a.tasksTotal && a.tasksTotal > 0
+      ? { tasksDone: a.tasksDone ?? 0, tasksTotal: a.tasksTotal }
+      : {}),
   }))
 
   const persistedEvents = input.workspaceDir ? loadPersistedCockpitEvents(input.workspaceDir) : []
@@ -1032,7 +1286,7 @@ export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
             c.tokens > 20_000 ? '█' : c.tokens > 10_000 ? '▆' : c.tokens > 3_000 ? '▄' : '▂',
           )
           .join('')
-      : '▁▃▅▆▄▂'
+      : ''
 
   return {
     sessionTitle: input.sessionTitle?.trim() || (isPt ? 'Sessão ativa' : 'Active Session'),
@@ -1052,25 +1306,33 @@ export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
         artifacts: artifacts.length,
         stepsDone,
         stepsTotal: steps.length,
+        isPt,
       }),
-      surfaces: [
-        { label: 'Native Tools (30)', status: 'active' },
-        { label: 'FTS5 Memory + Worktree', status: 'ready' },
-        {
-          label: 'Step-Ledger & Checkpoints',
-          status: stepLedger.corrupt
-            ? 'unreadable — ledger corrupt'
-            : `${stepsDone}/${steps.length} done`,
-        },
-        { label: 'LSP + Per-Edit Guardrails', status: 'active' },
-        { label: 'Artifacts & Mermaid', status: `${artifacts.length} file(s)` },
-      ],
+      surfaces: probeWorkspaceSurfaces({
+        workspaceDir: input.workspaceDir,
+        hasLiveActivity: events.length > 0 || input.children.length > 0 || boardMessages.length > 0,
+        events,
+        stepsDone,
+        stepsTotal: steps.length,
+        stepsCorrupt: stepLedger.corrupt,
+        artifactCounts,
+        isPt,
+      }),
+      artifactCounts,
+      recentArtifacts,
     },
     swarm: {
       activeCount: runningCount,
       completedCount,
       failedCount,
+      waitingCount,
       totalCost: childCost,
+      timelineAxis: formatTimelineAxis(
+        (safeMax - winMin) / 1000,
+        24,
+        windowed ? '-30m' : '0s',
+        windowed ? 'now' : undefined,
+      ),
       rows: swarmRows,
     },
     threads,
@@ -1082,7 +1344,9 @@ export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
       waiting,
       blocked,
       gateGlyphs: formatGateMatrixGlyphs(allowed, approved, waiting, blocked),
-      gateSummary: `${allowed} allowed · ${approved} receipts · ${waiting} active · ${blocked} blocked`,
+      gateSummary: isPt
+        ? `${allowed} permitidos · ${approved} recibos · ${waiting} ativos · ${blocked} bloqueados`
+        : `${allowed} allowed · ${approved} receipts · ${waiting} active · ${blocked} blocked`,
       steps,
       stepsCorrupt: stepLedger.corrupt,
       logs: events,
@@ -1274,6 +1538,7 @@ export function writeCockpitReplayArtifact(
 }
 
 export type TidyDagNodeStatus = 'root' | 'running' | 'done' | 'blocked' | 'idle'
+export type TidyDagNodeKind = 'agent' | 'worker' | 'step'
 
 export interface TidyDagInputEvent {
   kind?: string
@@ -1284,6 +1549,8 @@ export interface TidyDagInputEvent {
   role?: string
   stepKey?: string
   status?: string
+  detail?: string
+  timestamp?: number
 }
 
 export interface TidyDagInputMessage {
@@ -1297,6 +1564,8 @@ export interface TidyDagInputMessage {
 export interface TidyDagInputJob {
   agent: string
   status?: string
+  title?: string
+  updatedAt?: number
 }
 
 export interface TidyDagNode {
@@ -1305,6 +1574,8 @@ export interface TidyDagNode {
   parentId: string | null
   depth: number
   status: TidyDagNodeStatus
+  nodeKind?: TidyDagNodeKind
+  taskPreview?: string
   x: number
   y: number
   width: number
@@ -1330,12 +1601,44 @@ export interface TidyDagLayout {
 }
 
 const TIDY_DAG_IGNORED_AGENTS = new Set(['user', 'pantheon', 'ledger', 'all', 'unknown'])
+const STALE_DAG_RUNNING_MS = 5 * 60 * 1000
+const PROBE_SLUG_RE = /^(?:win-val-|probe-|diag-|smoke-)/i
+const CANONICAL_AGENTS = new Set([
+  'zeus',
+  'athena',
+  'hermes',
+  'apollo',
+  'themis',
+  'hephaestus',
+  'iris',
+  'prometheus',
+])
+const CANONICAL_ROLE_SUMMARIES: Readonly<Record<string, string>> = {
+  zeus: 'Orchestration & synthesis',
+  athena: 'Architecture & planning',
+  hermes: 'Implementation & refactoring',
+  apollo: 'Investigation & diagnostics',
+  themis: 'Verification & quality gate',
+  hephaestus: 'Build, tooling & infra',
+  iris: 'Memory bank & ADRs',
+  prometheus: 'Prompt & skill design',
+}
+
+function isProbeSlug(raw: string | undefined): boolean {
+  return Boolean(raw && PROBE_SLUG_RE.test(raw.trim()))
+}
 
 function normalizeDagAgentId(raw: string | undefined): string | null {
   if (!raw) return null
   const cleaned = raw.trim().replace(/^@+/, '')
   if (!cleaned || TIDY_DAG_IGNORED_AGENTS.has(cleaned.toLowerCase())) return null
   return cleaned
+}
+
+function clipPreview(raw: string | undefined, max = 80): string | undefined {
+  const clean = raw?.replace(/\s+/g, ' ').trim()
+  if (!clean) return undefined
+  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean
 }
 
 function statusFromString(raw: string | undefined): TidyDagNodeStatus | undefined {
@@ -1368,6 +1671,13 @@ export function computeTidyDagLayout(input: {
   events?: readonly TidyDagInputEvent[]
   messages?: readonly TidyDagInputMessage[]
   activeJobs?: readonly TidyDagInputJob[]
+  steps?: ReadonlyArray<{
+    readonly agent?: string
+    readonly stepKey?: string
+    readonly objective?: string
+    readonly state?: string
+  }>
+  now?: number
   nodeWidth?: number
   nodeHeight?: number
   siblingSpacing?: number
@@ -1379,9 +1689,28 @@ export function computeTidyDagLayout(input: {
   const levelSpacing = input.levelSpacing ?? 48
   const padX = 16
   const padY = 12
+  const now = Number.isFinite(input.now) ? (input.now as number) : Date.now()
 
   const parentOf = new Map<string, string>()
   const statusOf = new Map<string, TidyDagNodeStatus>([['zeus', 'root']])
+  const kindOf = new Map<string, TidyDagNodeKind>([['zeus', 'agent']])
+  const previewOf = new Map<string, string>()
+  const hasActiveJobRunning = new Set<string>()
+  const hasDoneRecord = new Set<string>()
+  const latestRunningEvTs = new Map<string, number>()
+
+  const setKind = (id: string, kind: TidyDagNodeKind) => {
+    const existing = kindOf.get(id)
+    if (!existing || existing === 'step' || (existing === 'worker' && kind === 'agent')) {
+      kindOf.set(id, kind)
+    }
+  }
+
+  const setPreview = (id: string, raw: string | undefined, overwrite = false) => {
+    const clipped = clipPreview(raw)
+    if (!clipped) return
+    if (overwrite || !previewOf.has(id)) previewOf.set(id, clipped)
+  }
 
   const wouldCreateCycle = (childId: string, candidateParentId: string): boolean => {
     let cur: string | undefined = candidateParentId
@@ -1398,13 +1727,16 @@ export function computeTidyDagLayout(input: {
     parentRaw: string | undefined,
     childRaw: string | undefined,
     status?: TidyDagNodeStatus,
+    nodeKind?: TidyDagNodeKind,
   ) => {
     const child = normalizeDagAgentId(childRaw)
-    if (!child) return
+    if (!child || isProbeSlug(child)) return
     if (status) statusOf.set(child, mergeDagStatus(statusOf.get(child), status))
+    setKind(child, nodeKind ?? 'agent')
     if (child === 'zeus') return
 
-    const parent = normalizeDagAgentId(parentRaw) ?? 'zeus'
+    const parentCandidate = normalizeDagAgentId(parentRaw)
+    const parent = parentCandidate && !isProbeSlug(parentCandidate) ? parentCandidate : 'zeus'
     if (parent === child) return
 
     const existing = parentOf.get(child)
@@ -1423,27 +1755,60 @@ export function computeTidyDagLayout(input: {
     const st =
       statusFromString(ev.status) ??
       (kind === 'subagent:start' ? 'running' : kind === 'subagent:stop' ? 'done' : undefined)
+    const evTs =
+      typeof ev.timestamp === 'number' && Number.isFinite(ev.timestamp) ? ev.timestamp : undefined
+
+    let targetNode: string | undefined
     if (kind === 'ephemeral:worker') {
-      const child = ev.role || ev.stepKey || ev.agent
+      const roleId = normalizeDagAgentId(ev.role)
+      const agentId = normalizeDagAgentId(ev.agent)
+      const stepId = normalizeDagAgentId(ev.stepKey)
       const parent = ev.baseAgent || ev.parentAgent || 'zeus'
-      linkNode(parent, child, st)
+      if (roleId && !isProbeSlug(roleId)) {
+        targetNode = roleId
+        const inferredKind: TidyDagNodeKind = CANONICAL_AGENTS.has(roleId.toLowerCase())
+          ? 'agent'
+          : 'worker'
+        linkNode(parent, roleId, st, inferredKind)
+      } else if (agentId && !isProbeSlug(agentId)) {
+        targetNode = agentId
+        linkNode(parent, agentId, st, 'agent')
+      } else if (stepId && !isProbeSlug(stepId)) {
+        targetNode = stepId
+        linkNode(parent, stepId, st, 'step')
+      }
     } else if (ev.parentAgent && ev.agent) {
-      linkNode(ev.parentAgent, ev.agent, st)
+      if (!isProbeSlug(ev.agent)) {
+        targetNode = normalizeDagAgentId(ev.agent) ?? undefined
+        linkNode(ev.parentAgent, ev.agent, st, 'agent')
+      }
     } else if (ev.agent) {
-      linkNode('zeus', ev.agent, st)
+      if (!isProbeSlug(ev.agent)) {
+        targetNode = normalizeDagAgentId(ev.agent) ?? undefined
+        linkNode('zeus', ev.agent, st, 'agent')
+      }
+    }
+
+    if (targetNode) {
+      if (st === 'done') hasDoneRecord.add(targetNode)
+      if (st === 'running' && evTs !== undefined) {
+        const prevTs = latestRunningEvTs.get(targetNode) ?? 0
+        if (evTs > prevTs) latestRunningEvTs.set(targetNode, evTs)
+      }
+      setPreview(targetNode, ev.detail || ev.stepKey)
     }
   }
 
   const seqSender = new Map<number, string>()
   for (const m of input.messages ?? []) {
     const sender = normalizeDagAgentId(m.from)
-    if (sender) seqSender.set(m.seq, sender)
+    if (sender && !isProbeSlug(sender)) seqSender.set(m.seq, sender)
   }
 
   for (const m of input.messages ?? []) {
     const from = normalizeDagAgentId(m.from)
     const tagStatus = statusFromString(m.tag)
-    if (from) {
+    if (from && !isProbeSlug(from)) {
       if (m.replyToSeq !== undefined) {
         const origSender = seqSender.get(m.replyToSeq)
         if (origSender && origSender !== from) {
@@ -1456,12 +1821,50 @@ export function computeTidyDagLayout(input: {
       }
     }
     for (const target of m.mentions ?? []) {
-      linkNode(from ?? 'zeus', target, tagStatus)
+      const targetId = normalizeDagAgentId(target)
+      if (!targetId || isProbeSlug(targetId)) continue
+      linkNode(from && !isProbeSlug(from) ? from : 'zeus', targetId, tagStatus)
+    }
+  }
+
+  for (const st of input.steps ?? []) {
+    const agentId = normalizeDagAgentId(st.agent)
+    if (agentId && !isProbeSlug(agentId)) {
+      setPreview(agentId, st.objective || st.stepKey)
     }
   }
 
   for (const job of input.activeJobs ?? []) {
-    linkNode('zeus', job.agent, statusFromString(job.status))
+    const jobAgent = normalizeDagAgentId(job.agent)
+    if (!jobAgent || isProbeSlug(jobAgent)) continue
+    const jobStatus = statusFromString(job.status)
+    const jobFresh =
+      job.updatedAt === undefined ||
+      !Number.isFinite(job.updatedAt) ||
+      now - job.updatedAt <= STALE_DAG_RUNNING_MS
+    if (jobStatus === 'running' && jobFresh) {
+      hasActiveJobRunning.add(jobAgent)
+    } else if (jobStatus === 'done') {
+      hasDoneRecord.add(jobAgent)
+    }
+    linkNode('zeus', jobAgent, jobStatus === 'running' && !jobFresh ? 'idle' : jobStatus)
+    setPreview(jobAgent, job.title, jobStatus === 'running')
+  }
+
+  // Resolve stale historical `'running'` statuses so Topology `ACTIVE` matches real work.
+  for (const [id, st] of statusOf.entries()) {
+    if (st !== 'running') continue
+    if (hasActiveJobRunning.has(id)) continue
+    if (input.activeJobs !== undefined) {
+      statusOf.set(id, hasDoneRecord.has(id) ? 'done' : 'idle')
+    } else if (hasDoneRecord.has(id)) {
+      statusOf.set(id, 'done')
+    } else {
+      const lastTs = latestRunningEvTs.get(id)
+      if (lastTs !== undefined && now - lastTs > STALE_DAG_RUNNING_MS) {
+        statusOf.set(id, 'idle')
+      }
+    }
   }
 
   // Ensure every referenced parent is attached to the root tree.
@@ -1535,12 +1938,15 @@ export function computeTidyDagLayout(input: {
       }
     }
 
+    const taskPreview = previewOf.get(m.id) ?? CANONICAL_ROLE_SUMMARIES[m.id.toLowerCase()]
     const node: TidyDagNode = {
       id: m.id,
       label: m.id === 'zeus' ? 'zeus (root)' : m.id,
       parentId,
       depth,
       status: statusOf.get(m.id) ?? 'idle',
+      nodeKind: kindOf.get(m.id) ?? 'agent',
+      ...(taskPreview ? { taskPreview } : {}),
       x,
       y,
       width: nodeWidth,
@@ -1592,6 +1998,8 @@ interface RadialTreeNode {
   parentId: string | null
   depth: number
   status: TidyDagNodeStatus
+  nodeKind?: TidyDagNodeKind
+  taskPreview?: string
   children: RadialTreeNode[]
   leafCount: number
 }
@@ -1606,6 +2014,8 @@ function toRadialTree(input: TidyDagNode | TidyDagLayout): RadialTreeNode {
         parentId: n.parentId,
         depth: n.depth,
         status: n.status,
+        ...(n.nodeKind ? { nodeKind: n.nodeKind } : {}),
+        ...(n.taskPreview ? { taskPreview: n.taskPreview } : {}),
         children: [],
         leafCount: 1,
       })
@@ -1653,6 +2063,8 @@ function toRadialTree(input: TidyDagNode | TidyDagLayout): RadialTreeNode {
       parentId: n.parentId,
       depth,
       status: n.status,
+      ...(n.nodeKind ? { nodeKind: n.nodeKind } : {}),
+      ...(n.taskPreview ? { taskPreview: n.taskPreview } : {}),
       children,
       leafCount: Math.max(1, leafCount),
     }
@@ -1707,6 +2119,8 @@ export function computeRadialHubLayout(
       parentId: item.parentId,
       depth: item.depth,
       status: item.status,
+      ...(item.nodeKind ? { nodeKind: item.nodeKind } : {}),
+      ...(item.taskPreview ? { taskPreview: item.taskPreview } : {}),
       x,
       y,
       width: nodeWidth,

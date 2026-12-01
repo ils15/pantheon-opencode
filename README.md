@@ -1,86 +1,114 @@
+![Pantheon — Multi-Agent Orchestration for OpenCode](docs/assets/brand/pantheon-banner.png)
+
 # Pantheon
 
-A multi-agent orchestration plugin for OpenCode that carries a request from plan to
-reviewed change with 8 specialized agents, enforced TDD and explicit human approval
-gates — for developers and teams who want structure without giving up control of the code.
+> **Multi-agent coding made simple.**
 
-[Português (Brasil)](README.pt-BR.md) · [Repository](https://github.com/ils15/pantheon-opencode) · [MIT License](LICENSE)
+**A multi-agent orchestration plugin for OpenCode** that carries a request from plan to reviewed, tested code with 8 specialized roles, enforced TDD, and explicit human approval gates — without giving up control of your repository.
+
+[Português (Brasil)](README.pt-BR.md) · [Docs Portal](https://ils15.github.io/pantheon-opencode/) · [Glossary](docs/reference/glossary.md) · [Repository](https://github.com/ils15/pantheon-opencode) · [MIT License](LICENSE)
 
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%E2%89%A526.4.0-339933)](package.json)
 [![OpenCode](https://img.shields.io/badge/opencode-2.x-black)](https://opencode.ai/)
 [![Docs](https://img.shields.io/badge/docs-portal-indigo)](https://ils15.github.io/pantheon-opencode/)
 
-## What it is
+---
 
-One agent planning, writing, testing, reviewing and documenting at the same time gives you
-fragmented context and skipped tests. Pantheon splits that work across specialists that
-share a single workflow: Zeus orchestrates, Athena plans, the implementation agents write,
-Themis reviews, and every phase stops for your approval. Bounded micro-edits skip the
-ceremony and verify in seconds; heavy multi-phase work runs as a checkpointed plan that
-resumes across sessions. It is an OpenCode plugin plus installer — no separate runtime, no
-auto-merge, no silent permission changes.
+## 1. What is Pantheon?
 
-Every dispatch carries a concise handoff brief — objective, bounded scope, relevant inputs,
-constraints, expected return format and verification — and work is routed **qualitatively**,
-by uncertainty, domain expertise, dependencies, risk and verification, not by fixed file or
-line thresholds.
+Pantheon is a native plugin for **OpenCode 2.x** (Terminal TUI and OpenCode Desktop). Instead of asking one overloaded prompt to plan, code, test, and review everything at once, Pantheon coordinates a team of specialized roles with isolated responsibilities, built-in safety checks, and live visual dashboards.
 
-## Installation
+## 2. What problem does it solve?
 
-Requirements: [OpenCode](https://opencode.ai/docs/) **2.x** and Node.js **≥ 26.4.0**
-([compatibility](docs/COMPATIBILITY.md)).
+When a single AI agent plans, edits, runs tests, and declares victory in the same context window, you get skipped tests, silent regressions, and hard-to-audit changes. Pantheon separates **planning**, **implementation**, and **independent review** so nothing is marked done without passing real checks and your approval.
 
-```bash
-# Native OpenCode 2.x plugin (zero copied clutter, works in any directory)
-opencode plugin add pantheon-opencode
+## 3. Why use it? (Single Agent vs. Orchestrated Team)
 
-# Upgrade later:
-opencode plugin update pantheon-opencode
+| Dimension | Single Agent | Pantheon Orchestrated Team |
+|---|---|---|
+| **Context & Focus** | One prompt holds architecture, code, and test logs until it overflows. | Each specialist works with a bounded brief; explorers read without editing. |
+| **Quality & Testing** | Often skips tests or edits assertions to make them pass. | Builder writes failing tests first (TDD); Reviewer audits read-only before completion. |
+| **Control & Safety** | Unstructured edits and hidden assumptions. | Interactive approval gates (`question` tool), Risk Filter (J1), and saved Git snapshots. |
+| **Visibility** | Linear chat scrollback only. | Live Terminal TUI (`Cockpit`, `Tasks`, `Docs & Plans`) and 6-tab OpenCode Desktop Cockpit. |
+| **Small Edits** | Fast for 1-file tweaks. | Small, clear edits bypass planning ceremony automatically and verify in seconds. |
 
-# Check health, clean legacy Python MCPs/TUI copies, or purge .pantheon stores inside OpenCode:
-#   /pantheon-settings -> Updates (Legacy, Drift & Cleanup), /pantheon-updates, /pantheon-whats-new
+## 4. How does it work?
+
+```mermaid
+flowchart LR
+    You(["👤 You"]) -->|"Request"| Coord["⚡ Coordinator (Zeus)"]
+    Coord -->|"Clear & bounded"| Build["🛠️ Builder (Hermes)"]
+    Coord -->|"Complex task"| Plan["🏛️ Planner (Athena)"]
+    Plan -->|"Read-only research"| Explore["🔍 Explorer (Apollo)"]
+    Plan -.->|"Approval gate"| You
+    Coord -->|"Parallel slices"| Build
+    Build -->|"Independent audit"| Review["⚖️ Reviewer (Themis)"]
+    Review -->|"Verified result"| You
 ```
 
-> **Note:** The legacy `npx pantheon-opencode` CLI installer was retired in v2.2.2 in favor of OpenCode's native plugin manager. Existing legacy Python MCPs, old copied TUI folders, and `.venv`/`.py` artifacts are cleaned automatically on install/boot.
+### The 8 Canonical Roles
 
-## Usage
+| Role (Agent) | Responsibility |
+|---|---|
+| **Coordinator (`@zeus`)** | Routes work by risk and scope, presents approval gates, and reports verified outcomes. |
+| **Planner (`@athena`)** | Designs phased plans, dependency graphs, and fail-first acceptance criteria. |
+| **Explorer (`@apollo`)** | Read-only codebase scout that maps files and flows without touching your tree. |
+| **Builder (`@hermes`)** | Implements backend, APIs, and infrastructure changes using TDD (`RED → GREEN → REFACTOR`). |
+| **UI/UX (`@aphrodite`)** | Builds accessible frontend components, layouts, and visual styles. |
+| **Data (`@demeter`)** | Handles database schemas, migrations, queries, and data pipelines. |
+| **Custodian (`@iris`)** | Manages GitHub workflows, releases, and persistent project memory. |
+| **Reviewer (`@themis`)** | Independent read-only auditor that verifies tests, lint, and security before sign-off. |
 
-Inside OpenCode, dispatch the orchestrator or a workflow:
+> Need temporary parallel help? Pantheon also spawns single-task subagents (`Runs & Subagents`) in isolated Git worktrees (sharing `.pantheon/memory` by default; set `PANTHEON_ISOLATE_WORKTREE_MEMORY=1` to isolate).
 
-```text
-@zeus: Add CSV export to the reports page
-/pantheon-deepwork "Implement OAuth2 PKCE authentication flow"
-```
+### Visual Surfaces (Terminal TUI & OpenCode Desktop)
 
-`@zeus` routes to the polyglot specialists (`@hermes` for backend/APIs/infra, `@aphrodite` for UI,
-`@demeter` for data/migrations, `@iris` for GitHub/memory custody, `@themis` for review, plus `spawn_ephemeral` slice workers); `/pantheon`
-arbitrates architectural choices across specialists; `/pantheon-deepwork` runs a multi-phase
-plan with `pantheon_step_ledger` mechanical receipts and gates; and `pantheon_agent_forge`
-creates custom project-specific domain specialists in `.opencode/agents/<name>.md` on demand.
-You approve each gate and you run every commit.
+- **Terminal TUI:** live sidebar (`Context`, `Tasks`, `Subagents (Dispatch)`), **Mission Control Cockpit** (`/pantheon-cockpit` · *Overview*, *Team*, *Safety & Steps*), full-screen **Docs & Plans** (`/pantheon-artifacts`), interactive **Tasks** (`/pantheon-todo`), and `/pantheon-settings` (**31 native tools**).
+- **OpenCode Desktop:** **Pantheon** titlebar button, live status pill, Settings page, and 6-tab **Pantheon Cockpit** (*Team & Flow*, *Team Board*, *Runs & Subagents*, *Safety & Steps*, *Docs & Plans*, *Settings & Costs*).
 
-The OpenCode 2.x TUI surfaces live native-tool domain counters (`mem`, `ctx`, `code`, `edit`,
-`shell`), live child activity and attention badges (`?` / `!`) in `Dispatch` and `/dispatch`,
-the interactive **Mission Control Cockpit** (`/pantheon-cockpit` · `Overview`, `Swarm` threads & ranked attention queue,
-`Flightdeck`), `/pantheon-artifacts` for plans/reports/ADRs, interactive `/pantheon-forge` stack
-detection, `pantheon_board` `#seq` swarm/council coordination, `spawn_ephemeral` slice workers, and the full **31-tool native inventory** in `/pantheon-settings` → **About** (including
-post-edit LSP diagnostics, `ast_search`/`ast_rewrite`, `pantheon_review_verdict`, bugfix `RED`
-reproduction gates, and `ctx.worktree.transform` sibling worktrees). Git worktrees automatically
-share the main repository's `.pantheon/memory`, checkpoints, and goals store (set
-`PANTHEON_ISOLATE_WORKTREE_MEMORY=1` to keep a worktree's memory store isolated).
+![Pantheon Desktop Cockpit — Team & Flow](docs/assets/gui/cockpit-team.png)
+
+![Pantheon Desktop Cockpit — Runs & Subagents](docs/assets/gui/cockpit-runs.png)
+
+| Terminal TUI | Desktop Docs & Plans Reader |
+|---|---|
+| ![Pantheon TUI Cockpit Overview](docs/assets/tui/cockpit-overview.png) | ![Desktop Artifact Reader](docs/assets/gui/artifact-reader.png) |
+
+![Pantheon TUI Docs & Plans Reader](docs/assets/tui/artifacts-reader.png)
+
+## 5. How to start (3 steps)
+
+Requirements: [OpenCode](https://opencode.ai/docs/) **2.x** and Node.js **≥ 26.4.0** ([compatibility](docs/COMPATIBILITY.md)).
+
+1. **Install as a native OpenCode plugin** (zero copied files, works in any directory):
+   ```bash
+   opencode plugin add pantheon-opencode
+   ```
+2. **Start OpenCode and check health** (updates run via `opencode plugin update pantheon-opencode` or `/pantheon-settings` → **Updates**):
+   ```bash
+   opencode
+   ```
+3. **Dispatch your first task** in chat:
+   ```text
+   @zeus Add CSV export to the reports endpoint with unit tests
+   /pantheon-deepwork "Implement OAuth2 PKCE authentication flow"
+   ```
+
+> **New to Pantheon terms?** Read the [Plain-Language Glossary](docs/reference/glossary.md) — it maps every UI term (`Deepwork`, `Team Board`, `Task Steps`, `Safety & Steps`, `Docs & Plans`, `Risk Filter (J1)`) to plain English.
+
+---
 
 ## Structure
 
-```
-src/agents/       8 canonical polyglot agent definitions (roster.json + build-roster)
-src/pantheon/     native TypeScript tools, Agent Forge, Step-Ledger, FTS5 memory, codemap, receipts
+```text
+src/agents/       8 canonical agent definitions (roster.json + build-roster)
+src/pantheon/     native TypeScript tools, Custom Specialists, Task Steps, FTS5 memory, codemap
 src/skills/       26 skills loaded on demand
 src/mcp/          native Node.js MCP bridge (pantheon-mcp-server.mjs)
-src/plugins/      OpenCode plugin + high-density TUI sidebar & settings
+src/plugins/      OpenCode plugin + high-density TUI sidebar & Desktop Cockpit
 scripts/          installer, doctor, test-slice, release tooling
-bin/              pantheon-opencode CLI
-docs/             bilingual documentation portal
+docs/             bilingual documentation portal (EN & pt-BR)
 examples/         runnable reference projects
 tests/            Node and TypeScript test suites
 ```
@@ -90,19 +118,16 @@ tests/            Node and TypeScript test suites
 | Start here | Go deeper |
 |---|---|
 | [Docs portal](https://ils15.github.io/pantheon-opencode/) | [Architecture](docs/ARCHITECTURE.md) |
-| [Quick Start](docs/QUICKSTART.md) | [Overview and routing ladders](docs/OVERVIEW.md) |
-| [Installation](docs/INSTALLATION.md) | [Execution modes](docs/guides/execution-modes.md) |
-| [First project end-to-end](docs/guides/first-project.md) | [Agent Capability Matrix](docs/AGENT-CAPABILITY-MATRIX.md) |
-| [Settings & TUI window](docs/SETTINGS.md) | [Permissions, gates & delegation](docs/PERMISSIONS-QUALITY-DELEGATION.md) |
-| [Artifacts & `/pantheon-artifacts`](docs/ARTIFACTS.md) | [Release highlights](docs/releases/highlights.md) |
-| [CHANGELOG](CHANGELOG.md) | [Architecture](docs/ARCHITECTURE.md) |
+| [Plain-Language Glossary](docs/reference/glossary.md) | [Overview and routing ladders](docs/OVERVIEW.md) |
+| [Quick Start](docs/QUICKSTART.md) | [Execution modes](docs/guides/execution-modes.md) |
+| [Installation](docs/INSTALLATION.md) | [Agent Capability Matrix](docs/AGENT-CAPABILITY-MATRIX.md) |
+| [First project end-to-end](docs/guides/first-project.md) | [Permissions, gates & delegation](docs/PERMISSIONS-QUALITY-DELEGATION.md) |
+| [Settings & TUI window](docs/SETTINGS.md) | [Docs & Plans (`/pantheon-artifacts`)](docs/ARTIFACTS.md) |
+| [Practical Cookbook](docs/guides/cookbook.md) | [Release highlights](docs/releases/highlights.md) |
+| [CHANGELOG](CHANGELOG.md) | [Contributing](CONTRIBUTING.md) |
 
-Runnable examples: [SaaS performance dashboard](examples/saas-dashboard/) and
-[repo health CLI](examples/cli-tool/). Contributing:
-[CONTRIBUTING.md](CONTRIBUTING.md).
+Runnable examples: [SaaS performance dashboard](examples/saas-dashboard/) and [repo health CLI](examples/cli-tool/).
 
 ## License
 
-MIT — see [LICENSE](LICENSE). Cite via Zenodo concept DOI
-[10.5281/zenodo.22650136](https://doi.org/10.5281/zenodo.22650136)
-([CITATION.cff](CITATION.cff)).
+MIT — see [LICENSE](LICENSE). Cite via Zenodo concept DOI [10.5281/zenodo.22650136](https://doi.org/10.5281/zenodo.22650136) ([CITATION.cff](CITATION.cff)).

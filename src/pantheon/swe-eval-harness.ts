@@ -143,6 +143,7 @@ async function runHiddenTest(workspaceDir: string, testRelPath: string): Promise
       cwd: workspaceDir,
       env: childEnv,
       timeout: 15_000,
+      windowsHide: true,
     })
     return 0
   } catch (err) {

@@ -33,10 +33,15 @@ the **Sidebar** or **Home footer** whenever artifacts exist in the workspace:
 
 ![Artifacts list dialog in OpenCode TUI](assets/tui/artifacts-list.png)
 
-### Selecting and Reading
+### Selecting, Searching, and Reading
 
 - Press `↑` / `↓` (`k` / `j`) or click a row to select an artifact, then press
-  `Enter` (or click **Abrir / Open**) to open it in the paginated reader.
+  `Enter` (or click **Open**) to open it in the reader.
+- Press `/` (or click `[ / search ]`) to filter artifacts live by title or path
+  (`Enter` keeps the filter; `Esc` clears it), `f` / `Tab` to cycle by kind, and
+  `r` (or `↻ Refresh`) to rescan the workspace.
+- Plans display a `[done/total]` task-completion badge on list rows and in
+  **Cockpit → Overview**; the reader subheader shows `tasks · lines · size · age`.
 - If the workspace currently has a single artifact, `/pantheon-artifacts` opens
   it directly in reader mode.
 
@@ -47,11 +52,17 @@ the **Sidebar** or **Home footer** whenever artifacts exist in the workspace:
 | Context | Key / Action | Effect |
 |---|---|---|
 | List view | `↑` / `k`, `↓` / `j`, mouse click | Select artifact |
+| List view | `/` / click `[ / search ]` | Live search by title or path |
+| List view | `f` / `Tab` / click a chip | Filter by kind (All · Plan · Report · ADR) |
 | List view | `Enter` / `Space` / second click | Open selected artifact |
-| Reader view | `n` / `→` / click `Próxima ›` | Next page |
-| Reader view | `p` / `←` / click `‹ Anterior` | Previous page |
-| Reader view | `b` / `Backspace` / click `‹ Lista` | Return to artifact list |
-| Any view | `Esc` / `q` / click `[ Esc / Q ]` | Close dialog |
+| Reader view | `↑` / `↓` / `j` / `k` / mouse wheel | Smooth scroll (full-screen `<scrollbox>`) |
+| Reader view | `n` / `→` / `PageDown` / click `Next ›` | Next page (or page jump) |
+| Reader view | `p` / `←` / `PageUp` / click `‹ Prev` | Previous page (or page jump) |
+| Reader view | `g` / `Home`, `G` / `End` | Jump to start or end |
+| Reader view | `b` / `Backspace` / click `‹ List` | Return to artifact list |
+| Any view | `r` / `↻ Refresh` | Rescan workspace artifacts |
+| Any view | `m` / header toggle | Toggle full-screen route vs `xlarge` modal |
+| Any view | `Esc` / `q` / click `[ Esc / Q ]` | Clear search (if active) or close viewer |
 
 The reader automatically formats GFM alerts (`[NOTE]`, `[TIP]`, `[IMPORTANT]`,
 `[WARNING]`, `[CAUTION]`), renders Mermaid diagrams (`flowchart`, `graph`,
@@ -59,9 +70,72 @@ The reader automatically formats GFM alerts (`[NOTE]`, `[TIP]`, `[IMPORTANT]`,
 `file://` line anchors, and wraps headings/bullets so large plans never overflow
 the terminal.
 
+By default `/pantheon-artifacts` opens as a **full-screen `ui.router` page**
+with a `<scrollbox>` for smooth scrolling (and toggles via `m` to an `xlarge`
+modal fallback when needed, capping modal width cleanly so lines never clip).
+Beyond alerts and diagrams the reader styles headings, task lists (`☐` / `☑`),
+code blocks, and renders GFM tables as aligned box-drawn tables (word-wrapping
+prose while keeping tables, code blocks, and diagrams intact). Inline Markdown a
+terminal cannot style (`` `code` ``, `*emphasis*`, `~~strike~~`, images, HTML
+tags, footnote refs, backslash escapes) is cleaned instead of leaking raw
+markers. The list scrolls, shows each artifact's age and `[done/total]` progress,
+and keeps a per-kind count.
+
+Related surfaces: **Cockpit → Overview** lists the three most recent artifacts
+with `[done/total]` badges (`a` / `Enter` opens the reader), and the **Desktop
+cockpit** has an *Artifacts* tab with the same list, search, filter, and rich
+reader (also reachable via `/pantheon-artifacts` in Desktop).
+
+The TUI follows the host's light and dark themes (selection fills and the
+semantic colors are chosen per theme mode):
+
+![Artifact reader in the light theme](assets/tui/artifacts-reader-light.png)
+
+![Cockpit Swarm in the light theme](assets/tui/cockpit-swarm-light.png)
+
+### Interactive Todo (`/pantheon-todo`)
+
+The sidebar Todo block shows the real `done/total` and a progress bar; clicking
+the block (or `/pantheon-todo`) opens the full list with wrapped text, an
+all / open / done filter (`f`), keyboard + mouse selection, and live updates while
+the agent works.
+
+![Interactive Todo panel in OpenCode TUI](assets/tui/todo-panel.png)
+
 ---
 
-## 3. Viewing Artifacts in OpenCode Desktop
+## 3. Viewing Artifacts & Cockpit in OpenCode Desktop
+
+OpenCode Desktop adds a **Pantheon** `TitlebarItem`, a live `ComposerPill`
+(with shortcuts to Cockpit, Docs & Plans, and Settings), a **Pantheon** `SettingsPage`
+(including **UI & Cockpit** preferences and **Risk Filter (J1)** controls), and a
+6-tab **Pantheon Cockpit** panel (**Team & Flow**, **Team Board**,
+**Runs & Subagents** with expandable run cards and `ctx.tabs.open` session tabs,
+**Safety & Steps**, **Docs & Plans**, and **Settings & Costs**):
+
+- **Docs & Plans tab & `/pantheon-artifacts`:** live search input, kind filter
+  (`All` · `Plan` · `Report` · `Decision (ADR)`), `[done/total]` plan progress
+  badges, and a rich Markdown reader (`tasks · lines · size · age`).
+- **Safety & Steps tab:** attention queue, task steps (`Step-Ledger`), workspace
+  health (**Tools & Health**), `Goals & Workstreams`, **Session Tasks** (`Todo`
+  progress), and **Smart Routing** on KPI tiles.
+- **Team & Flow / Runs & Subagents tabs:** radial/hierarchy/timeline/interactions
+  views, role-first agent inspector, and expandable subagent run cards.
+- **Desktop sandbox helper:** run `bash scripts/test-desktop-sandbox.sh --prepare`
+  to seed a local Desktop validation workspace with sample plans, reports, ADRs,
+  board messages, and ledger entries.
+
+![Team & Flow tab in the Desktop cockpit](assets/gui/cockpit-team.png)
+
+![Runs & Subagents tab in the Desktop cockpit](assets/gui/cockpit-runs.png)
+
+![Docs & Plans tab in the Desktop cockpit](assets/gui/cockpit-artifacts.png)
+
+![Artifact reader in the Desktop cockpit](assets/gui/artifact-reader.png)
+
+![Artifact reader on a light host theme](assets/gui/artifact-reader-light.png)
+
+![Flightdeck tab in the Desktop cockpit](assets/gui/cockpit-flightdeck.png)
 
 OpenCode Desktop renders GitHub-Flavored Markdown inline:
 

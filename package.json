@@ -1,6 +1,6 @@
 {
   "name": "pantheon-opencode",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "Multi-agent orchestration for OpenCode — 8 canonical agents + on-demand ephemeral workers, TDD, Themis review gates.",
   "type": "module",
   "workspaces": [
@@ -50,6 +50,7 @@
     "lint": "biome ci .",
     "docs:lint": "node scripts/docs-link-check.mjs",
     "docs:media": "node scripts/docs-media.mjs",
+    "docs:screenshots:gui": "node scripts/capture-gui-screenshots.mjs",
     "docs:check-changelog": "node scripts/docs-check-changelog.mjs",
     "docs:check-cookbook": "node scripts/docs-check-cookbook.mjs",
     "typecheck": "tsc --noEmit",

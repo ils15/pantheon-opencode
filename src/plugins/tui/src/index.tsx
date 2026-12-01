@@ -21,9 +21,10 @@ import {
   onMount,
   Show,
 } from 'solid-js'
-import { openArtifactsDialog } from './artifacts'
+import { openArtifactsDialog, setupPantheonArtifacts } from './artifacts'
 import { type PantheonArtifactEntry, scanPantheonArtifacts } from './artifacts-state.ts'
 import { openPantheonCockpit, setupPantheonCockpit } from './cockpit'
+import type { CockpitChildEntry } from './cockpit-state.ts'
 import {
   CONTEXT_BAR_CELLS,
   type ContextProgressTone,
@@ -48,6 +49,8 @@ import {
 import { PRESET_NONE } from './preset-state'
 import { resolveLanguage } from './settings-i18n'
 import { cellWidth, GRAPHEMES, SIDEBAR_CONTENT_WIDTH } from './sidebar-width'
+import { openTodoDialog } from './todo'
+import { formatTodoProgressBar, summarizeTodos } from './todo-state.ts'
 import {
   initTuiPrefs,
   isSessionPinned,
@@ -1142,17 +1145,18 @@ export function formatToolCallLine(
   locale = 'en',
 ): string | null {
   if (!summary || summary.total === 0) return null
-  const isPt = locale === 'pt-BR' || locale === 'pt'
+  const resolved = locale === 'auto' ? resolveLanguage('auto') : locale
+  const isPt = resolved === 'pt-BR' || resolved === 'pt'
   if (summary.failures > 0) {
     const errText = isPt
       ? summary.failures === 1
         ? '1 falha'
         : `${summary.failures} falhas`
       : `${summary.failures} err`
-    return `tools: ${summary.total} (${errText})`
+    return `${isPt ? 'ações' : 'tools'}: ${summary.total} (${errText})`
   }
-  const zeroText = isPt ? '0 falhas' : '0 err'
-  return `tools: ${summary.total} (${zeroText})`
+  if (isPt) return `ações: ${summary.total}`
+  return `tools: ${summary.total} (0 err)`
 }
 
 export type CompactionInfo = {
@@ -1229,20 +1233,24 @@ export function countUserTurns(messages: readonly any[] | null | undefined): num
 
 export function formatTurnsBadge(count: number, locale = 'en'): string | null {
   if (count <= 0) return null
-  if (locale === 'pt-BR' || locale === 'pt') {
+  const resolved = locale === 'auto' ? resolveLanguage('auto') : locale
+  if (resolved === 'pt-BR' || resolved === 'pt') {
     return count === 1 ? '↻ 1 turno' : `↻ ${count} turnos`
   }
   return `↻ ${count} turn${count === 1 ? '' : 's'}`
 }
 
-export function resolveGateStatus(env: Record<string, string | undefined> = process.env): string {
+export function resolveGateStatus(
+  env: Record<string, string | undefined> = process.env,
+  isPt = false,
+): string {
   const mode = (env.PANTHEON_J1_RISK_SCORE ?? '').trim().toLowerCase()
-  if (mode === 'enforce') return '✓ Gate: enforce'
-  if (mode === 'warn') return '✓ Gate: warn'
+  if (mode === 'enforce') return isPt ? '✓ Segurança: bloquear' : '✓ Safety: block'
+  if (mode === 'warn') return isPt ? '✓ Segurança: avisar' : '✓ Safety: warn'
   if (mode === 'shadow' || mode === '1' || mode === 'true' || mode === 'on') {
-    return '✓ Gate: active'
+    return isPt ? '✓ Segurança: ativa' : '✓ Safety: active'
   }
-  return '✓ Gate: shadow'
+  return isPt ? '✓ Segurança: só registrar' : '✓ Safety: log only'
 }
 
 /* ─── Per-model real usage ────────────────────────────────
@@ -1512,6 +1520,20 @@ function extractTodoArray(payload: unknown): unknown[] | null {
   return null
 }
 
+/** The newest `todowrite` input the host recorded in a code-mode part's
+ *  `metadata.toolCalls` (the V2 host lists each inner tool call there). */
+function extractTodoArrayFromToolCalls(metadata: unknown): unknown[] | null {
+  const calls = (metadata as { toolCalls?: unknown } | null | undefined)?.toolCalls
+  if (!Array.isArray(calls)) return null
+  for (let index = calls.length - 1; index >= 0; index--) {
+    const call = calls[index] as { tool?: unknown; status?: unknown; input?: unknown } | null
+    if (call?.tool !== 'todowrite' || call.status === 'error') continue
+    const todos = (call.input as { todos?: unknown } | null | undefined)?.todos
+    if (Array.isArray(todos)) return todos
+  }
+  return null
+}
+
 function extractTodoArrayFromCode(code: unknown): unknown[] | null {
   if (typeof code !== 'string' || code === '') return null
   const callRe = /\btools\.todowrite\s*\(/g
@@ -1560,7 +1582,9 @@ function extractTodoArrayFromCode(code: unknown): unknown[] | null {
       continue
     }
     // Tolerate unquoted JS object keys like { todos: [{ content: "x", status: "pending" }] }
-    const jsonLike = snippet.replace(/([{,]\s*)([A-Za-z_][A-Za-z0-9_]*)\s*:/g, '$1"$2":')
+    const jsonLike = snippet
+      .replace(/([{,]\s*)([A-Za-z_][A-Za-z0-9_]*)\s*:/g, '$1"$2":')
+      .replace(/,(\s*[}\]])/g, '$1')
     const normalized = parseJsonValue(jsonLike)
     if (
       normalized &&
@@ -1612,7 +1636,10 @@ export function latestTodoItems(messages: readonly any[] | null | undefined): To
       }
       if (toolName === 'execute' && resolveEffectiveToolNames(part).includes('todowrite')) {
         const rawTodos =
-          extractTodoArray(part.state.output) ?? extractTodoArrayFromCode(part.state.input?.code)
+          extractTodoArray(part.state.output) ??
+          extractTodoArrayFromToolCalls(part.state.metadata) ??
+          extractTodoArray(toolContentText(part.state.content)) ??
+          extractTodoArrayFromCode(part.state.input?.code)
         if (rawTodos !== null) {
           const items = parseTodoItems({ todos: rawTodos })
           return items.length === 0 ? null : items
@@ -2616,6 +2643,86 @@ export function collectDispatch(
     entries.push(toDispatchEntry(child, status, now, calls.get(childID) ?? null, activity))
   }
   return entries.sort((a, b) => compareDelegations(a.view, b.view))
+}
+
+/** Agent handle from a child title like `Fix login (@hermes subagent)`. */
+function agentFromChildTitle(title: string | null): string | null {
+  if (!title) return null
+  const mention = /@([a-zA-Z0-9_-]+)/.exec(title)
+  return mention?.[1] ? mention[1].toLowerCase() : null
+}
+
+/** Cockpit Swarm rows from the same collector the sidebar and Dispatch panel
+ *  use, including the task description, live activity and attention flags. */
+export function collectCockpitChildren(
+  context: any,
+  sessionID: string | undefined,
+): CockpitChildEntry[] {
+  const now = Date.now()
+  return collectDispatch(context, sessionID, { now, includeChildActivity: true }).map((entry) => {
+    const view = entry.view
+    const t = entry.tokens
+    const tokens = (t?.input ?? 0) + (t?.output ?? 0) + (t?.reasoning ?? 0) + (t?.cacheRead ?? 0)
+    const startedAt = view.startedAt ?? now
+    const activity = view.activity ?? null
+    return {
+      id: view.id,
+      agent: view.agent ?? agentFromChildTitle(entry.title) ?? 'subagent',
+      kind: view.kind ?? (view.background ? 'background' : 'task'),
+      status: view.state,
+      cost: view.cost ?? 0,
+      startedAt,
+      updatedAt: view.updatedAt ?? startedAt,
+      tokens,
+      ...(view.model ? { model: view.model } : {}),
+      ...(entry.description || entry.title
+        ? { description: entry.description ?? entry.title ?? undefined }
+        : {}),
+      ...(activity
+        ? {
+            activity: {
+              ...(activity.activeVerb ? { verb: activity.activeVerb } : {}),
+              ...(activity.activeTool ? { tool: activity.activeTool } : {}),
+              files: activity.filesTouched,
+            },
+          }
+        : {}),
+      ...(activity?.attention ? { attention: activity.attention } : {}),
+      ...(view.background ? { background: true } : {}),
+    }
+  })
+}
+
+/** Cockpit header/gauge telemetry via the V2 accessors the sidebar uses. */
+export function collectCockpitTelemetry(context: any, sessionID: string | undefined) {
+  if (!isValidSessionID(sessionID)) return { contextTokens: 0, contextWindow: 0 }
+  let session: any
+  try {
+    session = context?.data?.session?.get?.(sessionID)
+  } catch {
+    session = undefined
+  }
+  const list = readSessionMessages(context, sessionID).slice(-MODEL_USAGE_MESSAGE_LIMIT)
+  const ref = resolveActiveModelRef(session?.model, list, null)
+  let models: unknown[] = []
+  try {
+    const result = context?.data?.location?.model?.list?.(resolveLocation(context))
+    if (Array.isArray(result)) models = result
+  } catch {
+    /* unknown limits only hide the gauge */
+  }
+  const usage =
+    ref === null ? null : resolveModelContextSnapshot(list, ref, models, session?.revert?.messageID)
+  const title = typeof session?.title === 'string' ? session.title : undefined
+  const modelName = shortModelID(ref) ?? undefined
+  const sessionCost = typeof session?.cost === 'number' ? session.cost : undefined
+  return {
+    ...(title ? { title } : {}),
+    ...(modelName ? { modelName } : {}),
+    contextTokens: usage?.tokens ?? 0,
+    contextWindow: usage?.limit ?? 0,
+    ...(sessionCost !== undefined ? { sessionCost } : {}),
+  }
 }
 
 /** Enrich pre-collected dispatch entries with live child activity from cached
@@ -4163,6 +4270,8 @@ export type SidebarModel = {
   modelUsage: Accessor<ModelUsageCeiling>
   /** Todo rows derived from the newest completed `todowrite`, ordered + capped. */
   todo: Accessor<TodoCeiling>
+  /** The complete todo list (uncapped) — totals and the interactive panel. */
+  todoAll: Accessor<TodoItem[]>
   /** Local spend for `hoje` / `30d`, null when stats is unavailable/unknown.
    *  Rendered as the Context block's last line, not as its own block. */
   spend: Accessor<SpendTotals | null>
@@ -4501,6 +4610,7 @@ export function createSidebarModel(
   // Ordered + capped todo rows; empty when the transcript has no `todowrite`,
   // so the block stays hidden.
   const todo = createMemo(() => ceilingTodoItems(transcript().todo, TODO_VISIBLE_CEILING))
+  const todoAll = createMemo(() => transcript().todo)
 
   // Session cost is the host's authoritative number for the session; while a
   // session is live it already includes every assistant message. Summing the
@@ -4714,7 +4824,7 @@ export function createSidebarModel(
   const tokenAnatomySplit = createMemo(() => formatTokenAnatomySplit(tokenAnatomy()))
   const toolCalls = createMemo(() => summarizeToolDomains(messages()))
   const toolCallsLine = createMemo(() =>
-    formatToolCallLine(toolCalls(), tuiPrefs().layout.language),
+    formatToolCallLine(toolCalls(), resolveLanguage(tuiPrefs().layout.language)),
   )
   const toolCallsDetailLine = createMemo(() =>
     formatToolDomainLine(toolCalls(), SIDEBAR_CONTENT_WIDTH),
@@ -4727,7 +4837,9 @@ export function createSidebarModel(
     return 'compact'
   })
   const userTurns = createMemo(() => countUserTurns(messages()))
-  const turnsBadge = createMemo(() => formatTurnsBadge(userTurns(), tuiPrefs().layout.language))
+  const turnsBadge = createMemo(() =>
+    formatTurnsBadge(userTurns(), resolveLanguage(tuiPrefs().layout.language)),
+  )
   const performanceSplit = createMemo(() => {
     const perf = performance()
     if (!perf) return null
@@ -4745,7 +4857,9 @@ export function createSidebarModel(
     if (!usage) return null
     return `${formatTokenCount(usage.tokens)} / ${formatContextWindow(usage.limit)}`
   })
-  const gateStatus = createMemo(() => resolveGateStatus())
+  const gateStatus = createMemo(() =>
+    resolveGateStatus(process.env, resolveLanguage(tuiPrefs().layout?.language) === 'pt-BR'),
+  )
   const isPinned = createMemo(() => isSessionPinned(activeSessionID()))
 
   // Which blocks render, and where a blank line goes. The conditions mirror the
@@ -4862,6 +4976,7 @@ export function createSidebarModel(
     cost,
     modelUsage,
     todo,
+    todoAll,
     spend,
     contextUsage,
     agentModel,
@@ -4885,17 +5000,29 @@ export function createSidebarModel(
 /** One `Context` row: an optional toned lead segment (the gauge's filled
  *  cells), the value, the muted gauge tail (empty cells) and the muted unit
  *  suffix (`tokens` / `of 200K` / `spent`). */
-function ContextRowView(props: { row: ContextRow; fg: string; muted: string }) {
+function ContextRowView(props: { row: ContextRow; fg: string; muted: string; isPt?: boolean }) {
+  const displaySuffix = () => {
+    const s = props.row.suffix
+    if (!s) return s
+    if (!props.isPt) return s
+    if (s.startsWith(' of ')) return s.replace(/^ of /, ' de ')
+    return s
+  }
   const fullWidth = () =>
     cellWidth(
-      `${props.row.lead ?? ''}${props.row.tail ?? ''}${props.row.value}${props.row.suffix ?? ''}`,
+      `${props.row.lead ?? ''}${props.row.tail ?? ''}${props.row.value}${displaySuffix() ?? ''}`,
     )
   return (
     <Show
       when={props.row.suffix !== ' spent in session'}
       fallback={
         <box flexDirection="column">
-          <For each={sidebarMoneyLines('spent in session', props.row.value)}>
+          <For
+            each={sidebarMoneyLines(
+              props.isPt ? 'gasto na sessão' : 'spent in session',
+              props.row.value,
+            )}
+          >
             {(line) => <text fg={props.fg}>{line}</text>}
           </For>
         </box>
@@ -4905,7 +5032,7 @@ function ContextRowView(props: { row: ContextRow; fg: string; muted: string }) {
         when={fullWidth() <= SIDEBAR_CONTENT_WIDTH}
         fallback={
           <box flexDirection="column">
-            <For each={sidebarTextLines(`${props.row.value.trim()}${props.row.suffix ?? ''}`)}>
+            <For each={sidebarTextLines(`${props.row.value.trim()}${displaySuffix() ?? ''}`)}>
               {(line) => <text fg={props.fg}>{line}</text>}
             </For>
           </box>
@@ -4915,9 +5042,7 @@ function ContextRowView(props: { row: ContextRow; fg: string; muted: string }) {
           <Show when={props.row.lead}>{(lead) => <text fg={props.fg}>{lead()}</text>}</Show>
           <Show when={props.row.tail}>{(tail) => <text fg={props.muted}>{tail()}</text>}</Show>
           <text fg={props.fg}>{props.row.value}</text>
-          <Show when={props.row.suffix}>
-            {(suffix) => <text fg={props.muted}>{suffix()}</text>}
-          </Show>
+          <Show when={displaySuffix()}>{(suffix) => <text fg={props.muted}>{suffix()}</text>}</Show>
         </box>
       </Show>
     </Show>
@@ -4928,6 +5053,21 @@ function ContextRowView(props: { row: ContextRow; fg: string; muted: string }) {
  *  header at the top of the sidebar deliberately renders no icon. `summary` is
  *  the muted tail some blocks carry (`· 2 rodando · $0.47`), so the header
  *  stays one line. */
+/** A sidebar row that does something when clicked. Every non-obvious sidebar
+ *  element goes through this so nothing on screen is dead text. */
+function Clickable(props: { onClick: () => void; children: JSX.Element }): JSX.Element {
+  return (
+    <box
+      flexDirection="column"
+      flexShrink={0}
+      onMouseDown={stopMouseEvent}
+      onMouseUp={(event: any) => handleMouseClick(event, props.onClick)}
+    >
+      {props.children}
+    </box>
+  )
+}
+
 function BlockHeader(props: {
   icon: string
   label: string
@@ -4980,8 +5120,18 @@ function SidebarInner(props: SidebarProps): JSX.Element {
   const model = createSidebarModel(context, () => props.sessionID)
   const text = () => context.theme.text?.base
   const muted = () => context.theme.text?.muted ?? text()
-  const accent = () =>
-    resolveAccentColor(tuiDraftPreview()?.theme?.accent ?? tuiPrefs().theme?.accent, context.theme)
+  const isLight = () => (context as any).themeMode === 'light'
+  const successHex = () => (isLight() ? '#047857' : '#49d9ab')
+  const olympusHex = () => (isLight() ? '#5b46e5' : '#a896ff')
+  const accent = () => {
+    const pref = tuiDraftPreview()?.theme?.accent ?? tuiPrefs().theme?.accent
+    if (pref && pref !== 'host' && pref !== 'pantheon') {
+      return resolveAccentColor(pref, context.theme)
+    }
+    const hostWarn = context.theme?.text?.feedback?.warning?.base
+    if (pref === 'host' && hostWarn) return hostWarn
+    return olympusHex()
+  }
   const tone = (value: DelegationTone) => context.theme?.text?.feedback?.[value]?.base ?? text()
   const open = (sessionID: string) => () => navigateToSession(context.ui?.router, sessionID)
   /* Spacing comes from the block list, never from the view: a block with no
@@ -5053,12 +5203,14 @@ function SidebarInner(props: SidebarProps): JSX.Element {
     >
       <box flexDirection="row" justifyContent="space-between">
         <Show when={header().version}>
-          <text fg={text()} attributes={1}>{`Pantheon v${__PANTHEON_VERSION__}`}</text>
+          <Clickable onClick={() => openPantheonCockpit(context, resolveSidebarCwd(context))}>
+            <text fg={text()} attributes={1}>{`Pantheon v${__PANTHEON_VERSION__} ›`}</text>
+          </Clickable>
         </Show>
         <box flexDirection="row">
           <Show when={model.turnsBadge()}>{(turns) => <text fg={muted()}>{turns()}</text>}</Show>
           <Show when={model.isPinned()}>
-            <text fg={accent()}> 📌 fixada</text>
+            <text fg={accent()}>{isPt() ? ' 📌 fixada' : ' 📌 pinned'}</text>
           </Show>
         </box>
       </box>
@@ -5082,7 +5234,12 @@ function SidebarInner(props: SidebarProps): JSX.Element {
           never a placeholder. */}
       <Show when={header().preset}>
         {() => {
-          const badge = () => (model.compactionBadge() ? `[${model.compactionBadge()}]` : null)
+          const badge = () => {
+            const raw = model.compactionBadge()
+            if (!raw) return null
+            const label = isPt() ? raw.replace(/\bcompact\b/, 'compacto') : raw
+            return `[${label}]`
+          }
           const leftPreset = () => {
             const b = badge()
             const maxCols = b ? Math.max(10, 31 - cellWidth(b) - 1) : HEADER_MAX_WIDTH
@@ -5168,7 +5325,7 @@ function SidebarInner(props: SidebarProps): JSX.Element {
         {(current: any) => (
           <box flexDirection="row">
             <text fg="#22c55e">{'● '}</text>
-            <text fg={muted()}>{'Session: '}</text>
+            <text fg={muted()}>{isPt() ? 'Sessão: ' : 'Session: '}</text>
             <text fg={text()} attributes={1}>
               {truncateLabel(current().title || current().id, 18)}
             </text>
@@ -5196,7 +5353,7 @@ function SidebarInner(props: SidebarProps): JSX.Element {
           <BlockHeader
             icon={BLOCK_ICONS.context}
             iconFg="#38bdf8"
-            label="Context"
+            label={isPt() ? 'Contexto' : 'Context'}
             fg={text()}
             muted={muted()}
             right={
@@ -5210,11 +5367,15 @@ function SidebarInner(props: SidebarProps): JSX.Element {
                     }
                     return l
                   }
+                  const formattedValue = () => {
+                    const raw = display().replace(/^Turn:\s*/, '')
+                    return isPt() ? raw.replace(/\(prev:\s*/, '(ant: ') : raw
+                  }
                   return (
                     <box flexDirection="row">
-                      <text fg={muted()}>Turn: </text>
-                      <text fg="#34d399" attributes={1}>
-                        {display().replace(/^Turn:\s*/, '')}
+                      <text fg={muted()}>{isPt() ? 'Turno: ' : 'Turn: '}</text>
+                      <text fg={successHex()} attributes={1}>
+                        {formattedValue()}
                       </text>
                     </box>
                   )
@@ -5232,13 +5393,14 @@ function SidebarInner(props: SidebarProps): JSX.Element {
                         row={model.contextRatioLine() ? { ...row(), suffix: null } : row()}
                         fg={gaugeFg(row())}
                         muted={muted()}
+                        isPt={isPt()}
                       />
                       <Show when={model.contextRatioLine()}>
                         {(ratio) => {
                           const parts = ratio().split(' / ')
                           return (
                             <box flexDirection="row">
-                              <text fg="#f1f5f9" attributes={1}>
+                              <text fg={text() ?? '#f1f5f9'} attributes={1}>
                                 {parts[0]}
                               </text>
                               <text fg={muted()}>{` / ${parts[1] ?? ''}`}</text>
@@ -5250,10 +5412,14 @@ function SidebarInner(props: SidebarProps): JSX.Element {
                   )}
                 </Show>
                 <Show when={rows().tokens && !rows().percent}>
-                  {(row) => <ContextRowView row={row()} fg={text()} muted={muted()} />}
+                  {(row) => (
+                    <ContextRowView row={row()} fg={text()} muted={muted()} isPt={isPt()} />
+                  )}
                 </Show>
                 <Show when={rows().spent}>
-                  {(row) => <ContextRowView row={row()} fg={text()} muted={muted()} />}
+                  {(row) => (
+                    <ContextRowView row={row()} fg={text()} muted={muted()} isPt={isPt()} />
+                  )}
                 </Show>
               </box>
             )}
@@ -5276,8 +5442,8 @@ function SidebarInner(props: SidebarProps): JSX.Element {
                 </box>
                 <Show when={anatomy().think}>
                   {(think) => (
-                    <text fg="#c084fc" attributes={1}>
-                      {think()}
+                    <text fg={olympusHex()} attributes={1}>
+                      {isPt() ? think().replace(/ think$/, ' pens.') : think()}
                     </text>
                   )}
                 </Show>
@@ -5287,36 +5453,52 @@ function SidebarInner(props: SidebarProps): JSX.Element {
           <Show when={tuiPrefs().sidebar.context.performance && model.performanceSplit()}>
             {(perf) => (
               <box flexDirection="row" justifyContent="space-between">
-                <box flexDirection="row">
-                  <text fg={muted()}>Cache: </text>
-                  <text fg="#34d399">{perf().cache?.replace(/^Cache:\s*/, '') ?? ''}</text>
-                </box>
-                <box flexDirection="row">
-                  <text fg={muted()}>Speed: </text>
-                  <text fg="#38bdf8">{perf().speed?.replace(/^Speed:\s*/, '') ?? ''}</text>
-                </box>
+                <Show when={perf().cache}>
+                  {(cache) => (
+                    <box flexDirection="row">
+                      <text fg={muted()}>Cache: </text>
+                      <text fg={successHex()}>{cache().replace(/^Cache:\s*/, '')}</text>
+                    </box>
+                  )}
+                </Show>
+                <Show when={perf().speed}>
+                  {(speed) => (
+                    <box flexDirection="row">
+                      <text fg={muted()}>{isPt() ? 'Vel.: ' : 'Speed: '}</text>
+                      <text fg="#38bdf8">{speed().replace(/^Speed:\s*/, '')}</text>
+                    </box>
+                  )}
+                </Show>
               </box>
             )}
           </Show>
-          <text fg="#374151">{'─'.repeat(30)}</text>
-          <box flexDirection="row" justifyContent="space-between">
-            <Show
-              when={model.toolCallsLine()}
-              fallback={<text fg={muted()}>tools: 0 (0 err)</text>}
-            >
+          <text fg={isLight() ? '#d4d4d8' : '#374151'}>{'─'.repeat(30)}</text>
+          <Clickable
+            onClick={() => openPantheonCockpit(context, resolveSidebarCwd(context), 'flightdeck')}
+          >
+            <box flexDirection="column">
+              <Show
+                when={model.toolCallsLine()}
+                fallback={<text fg={muted()}>{isPt() ? 'ações: 0' : 'tools: 0'}</text>}
+              >
+                {(line) => (
+                  <text fg={muted()}>{isPt() ? line() : line().replace(/ \(0 err\)$/, '')}</text>
+                )}
+              </Show>
+              <text fg={successHex()} attributes={1}>
+                {model.gateStatus()}
+              </text>
+            </box>
+            <Show when={model.toolCallsDetailLine()}>
               {(line) => <text fg={muted()}>{line()}</text>}
             </Show>
-            <text fg="#22c55e" attributes={1}>
-              {model.gateStatus()}
-            </text>
-          </box>
-          <Show when={model.toolCallsDetailLine()}>
-            {(line) => <text fg={muted()}>{line()}</text>}
-          </Show>
+          </Clickable>
           <Show when={tuiPrefs().sidebar.context.modelUsage && usageRows().length > 0}>
-            <text fg={muted()}>Session · reported cost</text>
             <text fg={muted()}>
-              {'Model'.padEnd(MODEL_USAGE_MODEL_WIDTH) +
+              {isPt() ? 'Sessão · custo reportado' : 'Session · reported cost'}
+            </text>
+            <text fg={muted()}>
+              {(isPt() ? 'Modelo' : 'Model').padEnd(MODEL_USAGE_MODEL_WIDTH) +
                 '  Tokens'.padStart(8) +
                 '  USD'.padStart(10)}
             </text>
@@ -5371,7 +5553,7 @@ function SidebarInner(props: SidebarProps): JSX.Element {
                 <box flexDirection="row">
                   <text fg="#38bdf8">{'⎇ '}</text>
                   <text fg={text()} attributes={1}>
-                    {truncateLabel(value(), 24)}
+                    {truncateLabel(value(), model.gitLine() ? 18 : 24)}
                   </text>
                 </box>
               )}
@@ -5395,49 +5577,65 @@ function SidebarInner(props: SidebarProps): JSX.Element {
           <Show when={spacer('todo')}>
             <box height={1} />
           </Show>
-          <BlockHeader
-            icon={BLOCK_ICONS.todo}
-            iconFg="#a78bfa"
-            label="Todo"
-            fg={text()}
-            muted={muted()}
-            right={(() => {
-              const items = model.todo().visible
-              const total = items.length + model.todo().hidden
-              const done = items.filter((t) => t.status === 'completed').length
-              const allDone = total > 0 && done === total
-              return <text fg={allDone ? '#34d399' : muted()}>{`${done}/${total}`}</text>
-            })()}
-          />
-          <For each={model.todo().visible}>
-            {(item) => {
-              const marker = TODO_MARKERS[item.status]
-              const label = truncateLabel(item.content, TODO_TEXT_WIDTH)
-              const markerFg =
-                item.status === 'in_progress'
-                  ? '#38bdf8'
-                  : item.status === 'completed'
-                    ? '#34d399'
-                    : muted()
-              const labelFg =
-                item.status === 'in_progress'
-                  ? '#38bdf8'
-                  : item.status === 'pending'
-                    ? text()
-                    : muted()
-              return (
-                <box flexDirection="row">
-                  <text fg={markerFg}>{`${marker} `}</text>
-                  <text fg={labelFg} attributes={item.status === 'in_progress' ? 1 : 0}>
-                    {label}
-                  </text>
-                </box>
-              )
-            }}
-          </For>
-          <Show when={hiddenTodoText(model.todo().hidden)}>
-            {(line) => <text fg={muted()}>{line()}</text>}
-          </Show>
+          <Clickable onClick={() => openTodoPanel(context)}>
+            <BlockHeader
+              icon={BLOCK_ICONS.todo}
+              iconFg={olympusHex()}
+              label="Todo"
+              fg={text()}
+              muted={muted()}
+              right={(() => {
+                const sum = summarizeTodos(model.todoAll())
+                return (
+                  <text
+                    fg={sum.allDone ? successHex() : muted()}
+                  >{`${sum.done}/${sum.total}`}</text>
+                )
+              })()}
+            />
+            <Show when={model.todoAll().length > 0}>
+              {(() => {
+                const sum = () => summarizeTodos(model.todoAll())
+                return (
+                  <box flexDirection="row">
+                    <text fg={sum().allDone ? successHex() : olympusHex()}>
+                      {formatTodoProgressBar(sum().percent, 14)}
+                    </text>
+                    <text fg={muted()}>{` ${sum().percent}%`}</text>
+                  </box>
+                )
+              })()}
+            </Show>
+            <For each={model.todo().visible}>
+              {(item) => {
+                const marker = TODO_MARKERS[item.status]
+                const label = truncateLabel(item.content, TODO_TEXT_WIDTH)
+                const markerFg =
+                  item.status === 'in_progress'
+                    ? '#38bdf8'
+                    : item.status === 'completed'
+                      ? successHex()
+                      : muted()
+                const labelFg =
+                  item.status === 'in_progress'
+                    ? '#38bdf8'
+                    : item.status === 'pending'
+                      ? text()
+                      : muted()
+                return (
+                  <box flexDirection="row">
+                    <text fg={markerFg}>{`${marker} `}</text>
+                    <text fg={labelFg} attributes={item.status === 'in_progress' ? 1 : 0}>
+                      {label}
+                    </text>
+                  </box>
+                )
+              }}
+            </For>
+            <Show when={hiddenTodoText(model.todo().hidden)}>
+              {(line) => <text fg={muted()}>{`${line()} ›`}</text>}
+            </Show>
+          </Clickable>
         </box>
       </Show>
 
@@ -5449,14 +5647,16 @@ function SidebarInner(props: SidebarProps): JSX.Element {
           <Show when={dispatchView()}>
             {(view) => (
               <box flexDirection="column">
-                <BlockHeader
-                  icon={BLOCK_ICONS.dispatch}
-                  iconFg="#c084fc"
-                  label="Dispatch"
-                  fg={view().runningCount > 0 ? tone('success') : muted()}
-                  muted={muted()}
-                  summary={dispatchSummary()}
-                />
+                <Clickable onClick={() => openDispatchPanel(context)}>
+                  <BlockHeader
+                    icon={BLOCK_ICONS.dispatch}
+                    iconFg={olympusHex()}
+                    label={isPt() ? 'Subagentes (Dispatch)' : 'Subagents (Dispatch)'}
+                    fg={view().runningCount > 0 ? tone('success') : muted()}
+                    muted={muted()}
+                    summary={dispatchSummary()}
+                  />
+                </Clickable>
                 <For each={view().running}>
                   {(row: DispatchRunningLine) => (
                     <box onMouseDown={open(row.id)} flexShrink={0}>
@@ -5464,27 +5664,33 @@ function SidebarInner(props: SidebarProps): JSX.Element {
                     </box>
                   )}
                 </For>
-                <Show when={view().runningHidden > 0}>
-                  <text fg={muted()}>{`\u2026 +${view().runningHidden} rodando`}</text>
-                </Show>
-                <Show when={view().summary}>
-                  {(line) => (
-                    <box flexDirection="row" flexShrink={0}>
-                      <text fg={muted()}>{line()}</text>
-                      <Show when={failedSuffix()}>
-                        {(suffix) => (
-                          <text fg={tone('error')}>{`${SPEND_LINE_SEPARATOR}${suffix()}`}</text>
-                        )}
-                      </Show>
-                    </box>
-                  )}
-                </Show>
-                <For each={view().agents}>
-                  {(row: ChildAgentUsage) => <text fg={muted()}>{childAgentRowText(row)}</text>}
-                </For>
-                <Show when={hiddenChildAgentsText(view().agentsHidden, view().agentsHiddenCost)}>
-                  {(line) => <text fg={muted()}>{line()}</text>}
-                </Show>
+                <Clickable onClick={() => openDispatchPanel(context)}>
+                  <Show when={view().runningHidden > 0}>
+                    <text fg={muted()}>
+                      {isPt()
+                        ? `\u2026 +${view().runningHidden} rodando ›`
+                        : `\u2026 +${view().runningHidden} running ›`}
+                    </text>
+                  </Show>
+                  <Show when={view().summary}>
+                    {(line) => (
+                      <box flexDirection="row" flexShrink={0}>
+                        <text fg={muted()}>{line()}</text>
+                        <Show when={failedSuffix()}>
+                          {(suffix) => (
+                            <text fg={tone('error')}>{`${SPEND_LINE_SEPARATOR}${suffix()}`}</text>
+                          )}
+                        </Show>
+                      </box>
+                    )}
+                  </Show>
+                  <For each={view().agents}>
+                    {(row: ChildAgentUsage) => <text fg={muted()}>{childAgentRowText(row)}</text>}
+                  </For>
+                  <Show when={hiddenChildAgentsText(view().agentsHidden, view().agentsHiddenCost)}>
+                    {(line) => <text fg={muted()}>{`${line()} ›`}</text>}
+                  </Show>
+                </Clickable>
               </box>
             )}
           </Show>
@@ -5506,7 +5712,9 @@ function SidebarInner(props: SidebarProps): JSX.Element {
                 }
                 flexShrink={0}
               >
-                <text fg={accent()}>{`▸ Plan: ${truncateLabel(plan().title, 22)}`}</text>
+                <text fg={accent()}>
+                  {`${isPt() ? '▸ Plano' : '▸ Plan'}: ${truncateLabel(plan().title, 22)}`}
+                </text>
               </box>
             )}
           </Show>
@@ -5521,8 +5729,8 @@ function SidebarInner(props: SidebarProps): JSX.Element {
           >
             <text fg={muted()}>
               {isPt()
-                ? `◈ Artefatos (${artifacts().length})`
-                : `◈ Artifacts (${artifacts().length})`}
+                ? `◈ Docs & Planos (${artifacts().length})`
+                : `◈ Docs & Plans (${artifacts().length})`}
             </text>
           </box>
         </box>
@@ -5693,21 +5901,37 @@ function DispatchPanel(props: { context: any; panel: PanelInput }) {
   )
 }
 
-/** App-level command claim: the only way into the panel. It registers the
- *  `pantheon.dispatch.open` command (palette + `/dispatch`) and renders nothing;
- *  the panel itself lives behind its own `session.panel` claim. */
-function DispatchCommandLayer(props: { context: any }) {
+/** Open the interactive Todo dialog on the newest `todowrite` of the current
+ *  session. Re-reads the transcript on every refresh, so it follows the agent. */
+export function openTodoPanel(context: any): void {
+  const readItems = (): TodoItem[] => {
+    try {
+      const route = context?.ui?.router?.current?.()
+      const id = route?.type === 'session' ? route.sessionID : undefined
+      if (!isValidSessionID(id)) return []
+      return latestTodoItems(readSessionMessages(context, id)) ?? []
+    } catch {
+      return []
+    }
+  }
+  openTodoDialog(context, readItems)
+}
+
+/** App-level session command layer: registers `/pantheon-todo` and renders
+ *  nothing; the dispatch panel itself opens from the sidebar click or Cockpit. */
+function PantheonSessionCommandLayer(props: { context: any }) {
+  const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === 'pt-BR'
   props.context.keymap.layer(() => ({
     mode: 'global',
     commands: [
       {
-        id: 'pantheon.dispatch.open',
-        title: 'Pantheon: Dispatch',
+        id: 'pantheon.todo.open',
+        title: isPt() ? 'Pantheon: Tarefas da Sessão (Todo)' : 'Pantheon: Session Tasks (Todo)',
         group: 'Pantheon',
         palette: true,
-        slash: { name: 'dispatch', aliases: ['pantheon-dispatch'] },
+        slash: { name: 'pantheon-todo' },
         run: () => {
-          openDispatchPanel(props.context)
+          openTodoPanel(props.context)
         },
       },
     ],
@@ -5721,12 +5945,15 @@ function DispatchCommandLayer(props: { context: any }) {
  *  bind would fight it. The window's in-dialog binds stay gated by
  *  `enabled: () => open()` inside pantheon-settings.tsx. */
 function PantheonSettingsCommandLayer(props: { context: any }) {
+  const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === 'pt-BR'
   props.context.keymap.layer(() => ({
     mode: 'global',
     commands: [
       {
         id: 'pantheon.settings.open',
-        title: 'Pantheon: Settings',
+        title: isPt()
+          ? 'Pantheon: Configurações & Preferências'
+          : 'Pantheon: Settings & Preferences',
         group: 'Pantheon',
         palette: true,
         slash: { name: 'pantheon-settings' },
@@ -5735,28 +5962,10 @@ function PantheonSettingsCommandLayer(props: { context: any }) {
         },
       },
       {
-        id: 'pantheon.updates.open',
-        title: 'Pantheon: Updates & Cleanup',
-        group: 'Pantheon',
-        palette: true,
-        slash: { name: 'pantheon-updates' },
-        run: () => {
-          void openPantheonSettings(props.context, { initialTab: 'updates' })
-        },
-      },
-      {
-        id: 'pantheon.whats-new.open',
-        title: "Pantheon: What's New",
-        group: 'Pantheon',
-        palette: true,
-        slash: { name: 'pantheon-whats-new', aliases: ['whats-new'] },
-        run: () => {
-          void maybeShowWhatsNew(props.context, { force: true })
-        },
-      },
-      {
         id: 'pantheon.artifacts.open',
-        title: 'Pantheon: Artifacts',
+        title: isPt()
+          ? 'Pantheon: Ver planos, relatórios e decisões'
+          : 'Pantheon: Browse plans, reports & architecture decisions',
         group: 'Pantheon',
         palette: true,
         slash: { name: 'pantheon-artifacts', aliases: ['artifacts'] },
@@ -5766,7 +5975,9 @@ function PantheonSettingsCommandLayer(props: { context: any }) {
       },
       {
         id: 'pantheon.cockpit.open',
-        title: 'Pantheon: Mission Control Cockpit',
+        title: isPt()
+          ? 'Pantheon: Painel da Equipe & Segurança (Cockpit)'
+          : 'Pantheon: Team & Safety Cockpit',
         group: 'Pantheon',
         palette: true,
         slash: { name: 'pantheon-cockpit', aliases: ['cockpit'] },
@@ -5807,11 +6018,17 @@ function HomeStatus(props: { context: any }) {
   const artifacts = useWorkspaceArtifacts(props.context)
   const activePlan = () => artifacts().find((entry) => entry.kind === 'plan')
   const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === 'pt-BR'
-  const accent = () =>
-    resolveAccentColor(
-      tuiDraftPreview()?.theme?.accent ?? tuiPrefs().theme?.accent,
-      props.context.theme,
-    )
+  const isLight = () => props.context?.themeMode === 'light'
+  const olympus = () => (isLight() ? '#5b46e5' : '#a896ff')
+  const accent = () => {
+    const pref = tuiDraftPreview()?.theme?.accent ?? tuiPrefs().theme?.accent
+    if (pref && pref !== 'host' && pref !== 'pantheon') {
+      return resolveAccentColor(pref, props.context.theme)
+    }
+    const hostWarn = props.context.theme?.text?.feedback?.warning?.base
+    if (pref === 'host' && hostWarn) return hostWarn
+    return olympus()
+  }
   const muted = () => props.context.theme?.text?.muted ?? props.context.theme?.text?.base
   const updateBadge = () =>
     formatUpdateBadge(__PANTHEON_VERSION__, availableUpdate(), {
@@ -5820,66 +6037,108 @@ function HomeStatus(props: { context: any }) {
     })
   return (
     <Show when={tuiPrefs().footer.home}>
-      <box flexDirection="row">
-        <text
-          fg={muted()}
-        >{`Pantheon v${__PANTHEON_VERSION__}${preset().name ? ` ${PRESET_MARKER} ${preset().name}` : ''}`}</text>
-        <Show when={updateBadge()}>
-          {(badge) => (
-            <box
-              onMouseDown={stopMouseEvent}
-              onMouseUp={(event: any) =>
-                handleMouseClick(event, () => {
-                  void openPantheonSettings(props.context, { initialTab: 'updates' })
-                })
-              }
-            >
-              <text fg={accent()}>{` · ${badge()}`}</text>
-            </box>
-          )}
-        </Show>
-        <Show when={activePlan()}>
-          {(plan) => (
-            <box
-              onMouseDown={stopMouseEvent}
-              onMouseUp={(event: any) =>
-                handleMouseClick(event, () => {
-                  openArtifactsDialog(props.context, resolveSidebarCwd(props.context), {
-                    initialArtifactId: plan().id,
+      <box flexDirection="column">
+        <box flexDirection="row" flexWrap="wrap">
+          <box
+            flexDirection="row"
+            onMouseDown={stopMouseEvent}
+            onMouseUp={(event: any) =>
+              handleMouseClick(event, () => {
+                openPantheonCockpit(props.context, resolveSidebarCwd(props.context))
+              })
+            }
+          >
+            <text fg={olympus()} attributes={1}>
+              {'◈ '}
+            </text>
+            <text fg={muted()}>
+              {`Pantheon v${__PANTHEON_VERSION__}${preset().name ? ` ${PRESET_MARKER} ${preset().name}` : ''}`}
+            </text>
+          </box>
+          <Show when={updateBadge()}>
+            {(badge) => (
+              <box
+                onMouseDown={stopMouseEvent}
+                onMouseUp={(event: any) =>
+                  handleMouseClick(event, () => {
+                    void openPantheonSettings(props.context, { initialTab: 'updates' })
                   })
+                }
+              >
+                <text fg={accent()}>{` · ${badge()}`}</text>
+              </box>
+            )}
+          </Show>
+          <Show when={activePlan()}>
+            {(plan) => (
+              <box
+                onMouseDown={stopMouseEvent}
+                onMouseUp={(event: any) =>
+                  handleMouseClick(event, () => {
+                    openArtifactsDialog(props.context, resolveSidebarCwd(props.context), {
+                      initialArtifactId: plan().id,
+                    })
+                  })
+                }
+              >
+                <text fg={accent()}>
+                  {` · ${isPt() ? '▸ Plano' : '▸ Plan'}: ${truncateLabel(plan().title, 20)}`}
+                </text>
+              </box>
+            )}
+          </Show>
+          <Show when={artifacts().length > 0}>
+            <box
+              onMouseDown={stopMouseEvent}
+              onMouseUp={(event: any) =>
+                handleMouseClick(event, () => {
+                  openArtifactsDialog(props.context, resolveSidebarCwd(props.context))
                 })
               }
             >
-              <text fg={accent()}>{` · ▸ Plan: ${truncateLabel(plan().title, 20)}`}</text>
+              <text fg={muted()}>
+                {isPt()
+                  ? ` · Docs & Planos (${artifacts().length})`
+                  : ` · Docs & Plans (${artifacts().length})`}
+              </text>
             </box>
-          )}
-        </Show>
-        <Show when={artifacts().length > 0}>
+          </Show>
           <box
             onMouseDown={stopMouseEvent}
             onMouseUp={(event: any) =>
               handleMouseClick(event, () => {
-                openArtifactsDialog(props.context, resolveSidebarCwd(props.context))
+                openTodoPanel(props.context)
               })
             }
           >
-            <text fg={muted()}>
-              {isPt()
-                ? ` · Artefatos (${artifacts().length})`
-                : ` · Artifacts (${artifacts().length})`}
-            </text>
+            <text fg={muted()}>{isPt() ? ' · Tarefas' : ' · Tasks'}</text>
           </box>
-        </Show>
-        <box
-          onMouseDown={stopMouseEvent}
-          onMouseUp={(event: any) =>
-            handleMouseClick(event, () => {
-              openPantheonCockpit(props.context, resolveSidebarCwd(props.context))
-            })
-          }
-        >
-          <text fg={muted()}>{' · ◈ Cockpit'}</text>
+          <box
+            onMouseDown={stopMouseEvent}
+            onMouseUp={(event: any) =>
+              handleMouseClick(event, () => {
+                openPantheonCockpit(props.context, resolveSidebarCwd(props.context))
+              })
+            }
+          >
+            <text fg={accent()}>{' · Cockpit'}</text>
+          </box>
+          <box
+            onMouseDown={stopMouseEvent}
+            onMouseUp={(event: any) =>
+              handleMouseClick(event, () => {
+                void openPantheonSettings(props.context)
+              })
+            }
+          >
+            <text fg={muted()}>{isPt() ? ' · Ajustes' : ' · Settings'}</text>
+          </box>
         </box>
+        <text fg={muted()}>
+          {isPt()
+            ? 'Atalhos: /pantheon-cockpit (Equipe) · /pantheon-artifacts (Docs & Planos) · /pantheon-todo (Tarefas) · /pantheon-settings'
+            : 'Commands: /pantheon-cockpit (Team) · /pantheon-artifacts (Docs & Plans) · /pantheon-todo (Tasks) · /pantheon-settings'}
+        </text>
       </box>
     </Show>
   )
@@ -6049,11 +6308,10 @@ const plugin = Plugin.define({
       ),
     })
     // Command layer: an additive claim at `app` that renders nothing and only
-    // registers the keymap layer, so `/dispatch` and the palette entry exist
-    // even while no panel is open.
+    // registers the session keymap layer (e.g. `/pantheon-todo`).
     const unregisterCommands = context.ui.slot({
       append: 'app',
-      render: () => <DispatchCommandLayer context={context} />,
+      render: () => <PantheonSessionCommandLayer context={context} />,
     })
     // /pantheon-settings trigger — same additive `app` claim shape as the
     // dispatch layer; nothing renders, the command registration is the point.
@@ -6073,9 +6331,23 @@ const plugin = Plugin.define({
       /* settings unavailable on this host — the command toasts/fails open */
     }
     try {
-      setupPantheonCockpit(context, () => resolveSidebarCwd(context))
+      setupPantheonCockpit(context, () => resolveSidebarCwd(context), {
+        children: collectCockpitChildren,
+        telemetry: collectCockpitTelemetry,
+        openArtifacts: (initialArtifactId) =>
+          openArtifactsDialog(
+            context,
+            resolveSidebarCwd(context),
+            initialArtifactId ? { initialArtifactId } : undefined,
+          ),
+      })
     } catch {
       /* cockpit unavailable on this host */
+    }
+    try {
+      setupPantheonArtifacts(context, () => resolveSidebarCwd(context))
+    } catch {
+      /* artifacts route unavailable on this host — modal fallback remains active */
     }
     // In-session settings docked above prompt (session.composer.top)
     const unregisterSettingsSlot = context.ui.slot({

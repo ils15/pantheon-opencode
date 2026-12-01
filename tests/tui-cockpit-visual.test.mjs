@@ -1,0 +1,186 @@
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import {
+  buildCockpitSnapshot,
+  formatSwarmActivity,
+  formatTimelineAxis,
+} from '../src/plugins/tui/src/cockpit-state.ts'
+
+const root = fileURLToPath(new URL('..', import.meta.url))
+const NOW = 1_800_000_000_000
+
+function child(overrides) {
+  return {
+    id: 'ses_a',
+    agent: 'hermes',
+    kind: 'task',
+    status: 'completed',
+    cost: 0.01,
+    startedAt: NOW - 60_000,
+    updatedAt: NOW - 30_000,
+    tokens: 1_000,
+    ...overrides,
+  }
+}
+
+test('swarm rows carry the task description and live activity of each subagent', () => {
+  const snap = buildCockpitSnapshot({
+    workspaceDir: '',
+    now: NOW,
+    children: [
+      child({
+        id: 'ses_run',
+        status: 'running',
+        description: 'Implement passkey API',
+        activity: { verb: 'editing', tool: 'edit', files: ['auth.ts', 'api.ts'] },
+        startedAt: NOW - 20_000,
+        updatedAt: NOW - 15_000,
+      }),
+      child({ id: 'ses_done', description: 'Review diff' }),
+    ],
+  })
+  const run = snap.swarm.rows.find((r) => r.id === 'ses_run')
+  assert.equal(run.description, 'Implement passkey API')
+  assert.equal(run.activityLine, 'editing · auth.ts, api.ts')
+  // A running child is measured up to `now`, not to its last update.
+  assert.equal(run.durationSec, 20)
+  const done = snap.swarm.rows.find((r) => r.id === 'ses_done')
+  assert.equal(done.activityLine, '')
+  assert.equal(done.durationSec, 30)
+})
+
+test('formatSwarmActivity and formatTimelineAxis render compact, width-stable strings', () => {
+  assert.equal(formatSwarmActivity(undefined), '')
+  assert.equal(formatSwarmActivity({ tool: 'bash' }), 'bash')
+  assert.equal(
+    formatSwarmActivity({ verb: 'reading', files: ['a.ts', 'b.ts', 'c.ts'] }),
+    'reading · a.ts, b.ts +1',
+  )
+  const axis = formatTimelineAxis(204.8, 24)
+  assert.equal([...axis].length, 24)
+  assert.ok(axis.startsWith('0s'))
+  assert.ok(axis.endsWith('3m25s'))
+  assert.equal([...formatTimelineAxis(8, 24)].length, 24)
+  assert.ok(formatTimelineAxis(8, 24).endsWith('8s'))
+})
+
+test('subagents waiting on permission or a question surface as decisions in the attention queue', () => {
+  const snap = buildCockpitSnapshot({
+    workspaceDir: '',
+    now: NOW,
+    children: [
+      child({
+        id: 'ses_perm',
+        status: 'running',
+        attention: 'permission',
+        description: 'Run migrations',
+      }),
+      child({ id: 'ses_q', status: 'running', agent: 'athena', attention: 'question' }),
+      child({ id: 'ses_err', status: 'running', agent: 'apollo', attention: 'error' }),
+    ],
+  })
+  const cats = snap.attention.map((a) => `${a.category}:${a.agent}`)
+  assert.ok(cats.includes('decision:hermes'))
+  assert.ok(cats.includes('decision:athena'))
+  assert.ok(cats.includes('failure:apollo'))
+  const perm = snap.attention.find((a) => a.agent === 'hermes')
+  assert.match(perm.detail, /Run migrations/)
+  assert.equal(snap.swarm.waitingCount, 2)
+})
+
+test('overview never fabricates velocity and lists recent artifacts with counts', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'pantheon-cockpit-vis-'))
+  try {
+    mkdirSync(join(tmp, '.pantheon', 'deepwork', 'passkey'), { recursive: true })
+    mkdirSync(join(tmp, '.pantheon', 'reports'), { recursive: true })
+    const plan = join(tmp, '.pantheon', 'deepwork', 'passkey', 'PLAN.md')
+    const report = join(tmp, '.pantheon', 'reports', 'audit.md')
+    writeFileSync(plan, '# Passkey Plan\n')
+    writeFileSync(report, '# Audit Report\n')
+    utimesSync(plan, new Date(NOW - 7_200_000), new Date(NOW - 7_200_000))
+    utimesSync(report, new Date(NOW - 60_000 * 5), new Date(NOW - 60_000 * 5))
+
+    const empty = buildCockpitSnapshot({ workspaceDir: tmp, now: NOW, children: [] })
+    assert.equal(empty.overview.velocityBars, '')
+    assert.deepEqual(empty.overview.artifactCounts, { all: 2, plan: 1, report: 1, adr: 0 })
+    assert.deepEqual(
+      empty.overview.recentArtifacts.map((a) => `${a.kind}:${a.title}:${a.age}`),
+      ['report:Audit Report:5m', 'plan:Passkey Plan:2h'],
+    )
+    const surface = empty.overview.surfaces.find((s) => s.label.startsWith('Docs & Plans'))
+    assert.equal(surface.status, '1 plan · 1 report · 0 ADR')
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
+})
+
+test('cockpit.tsx renders descriptions, activity, axis, recent artifacts and the artifacts shortcut', () => {
+  const src = readFileSync(join(root, 'src/plugins/tui/src/cockpit.tsx'), 'utf8')
+  assert.match(src, /row\.description/)
+  assert.match(src, /row\.activityLine/)
+  assert.match(src, /swarm\.timelineAxis/)
+  assert.match(src, /overview\.recentArtifacts/)
+  assert.match(src, /id: 'pantheon\.cockpit\.artifacts'/)
+  // The V1 accessors removed in OpenCode 2.x must no longer feed the cockpit.
+  assert.doesNotMatch(src, /session\?\.messages\?\.\(/)
+  assert.doesNotMatch(src, /session\?\.info\?\.\(/)
+  const indexSrc = readFileSync(join(root, 'src/plugins/tui/src/index.tsx'), 'utf8')
+  assert.match(indexSrc, /setupPantheonCockpit\(context, \(\) => resolveSidebarCwd\(context\), \{/)
+  assert.match(indexSrc, /export function collectCockpitChildren/)
+})
+
+test('GUI cockpit exposes Flightdeck and Artifacts tabs backed by the shared scanner', () => {
+  const gui = readFileSync(join(root, 'src/plugins/tui/src/gui.tsx'), 'utf8')
+  assert.match(gui, /'flightdeck' \| 'artifacts'/)
+  assert.match(gui, /scanPantheonArtifacts\(root\)/)
+  assert.match(gui, /action === 'read-artifact'/)
+  assert.match(gui, /formatArtifactBlocks\(readFileSync\(known\.path/)
+  // The old count read a directory Pantheon never writes plans to.
+  assert.doesNotMatch(gui, /join\(root, '\.pantheon', 'plans'\)/)
+})
+
+test('sidebar has no dead text: dispatch, tools/gate and version rows are clickable', () => {
+  const idx = readFileSync(join(root, 'src/plugins/tui/src/index.tsx'), 'utf8')
+  assert.match(idx, /function Clickable\(/)
+  assert.match(idx, /<Clickable onClick=\{\(\) => openDispatchPanel\(context\)\}>/)
+  assert.match(idx, /openPantheonCockpit\(context, resolveSidebarCwd\(context\), 'flightdeck'\)/)
+  assert.match(idx, /<Clickable onClick=\{\(\) => openTodoPanel\(context\)\}>/)
+})
+
+test('swarm Gantt is windowed to the last 30 minutes so old runs cannot squeeze live ones', () => {
+  const old = child({
+    id: 'old',
+    startedAt: NOW - 5 * 86_400_000,
+    updatedAt: NOW - 5 * 86_400_000 + 60_000,
+  })
+  const live = child({
+    id: 'live',
+    status: 'running',
+    startedAt: NOW - 20_000,
+    updatedAt: NOW - 2_000,
+  })
+  const snap = buildCockpitSnapshot({ workspaceDir: '', now: NOW, children: [old, live] })
+  const liveRow = snap.swarm.rows.find((r) => r.id === 'live')
+  const oldRow = snap.swarm.rows.find((r) => r.id === 'old')
+  // The live run owns visible cells at the right edge, the old one is clamped left.
+  assert.ok((liveRow.ganttBar.match(/█/g) ?? []).length >= 1)
+  assert.ok(liveRow.ganttBar.endsWith('█'))
+  assert.ok(oldRow.ganttBar.startsWith('█'))
+  assert.equal(snap.swarm.timelineAxis.startsWith('-30m'), true)
+  assert.equal(snap.swarm.timelineAxis.endsWith('now'), true)
+  assert.equal([...snap.swarm.timelineAxis].length, 24)
+  // Short histories keep the plain 0s axis.
+  const flat = buildCockpitSnapshot({ workspaceDir: '', now: NOW, children: [live] })
+  assert.ok(flat.swarm.timelineAxis.startsWith('0s'))
+})
+
+test('GUI cockpit picks AA-contrast accent colors from the host background', () => {
+  const gui = readFileSync(join(root, 'src/plugins/tui/src/gui.tsx'), 'utf8')
+  assert.match(gui, /function guiIsLight\(\)/)
+  assert.match(gui, /function guiAccents\(\)/)
+  assert.match(gui, /guiAccents\(\)\.ok/)
+})

@@ -1253,7 +1253,7 @@ function defaultExecFile(
   args: readonly string[],
 ): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    execFile(file, [...args], { encoding: 'utf8' }, (error, stdout, stderr) => {
+    execFile(file, [...args], { encoding: 'utf8', windowsHide: true }, (error, stdout, stderr) => {
       if (error) {
         // execFile's callback error does not always carry the captured output;
         // attach it so callers can surface cost.mjs's structured {ok:false}.
