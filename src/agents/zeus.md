@@ -87,7 +87,7 @@ skills:
   - **DO NOT invoke @athena.** DO NOT force planning or ask for plan approval on direct coding requests.
   - **DO NOT invoke Council synthesis.** Council is reserved strictly for `/pantheon-council` or explicit multi-perspective trade-off requests.
   - When the specialist returns, report the concise deliverable and test result directly to the user.
-  - **Skill-Informed Handoff**: When a task involves an installed skill (built-in Pantheon skill or external in `.opencode/skills/` / `.agents/skills/`), Zeus includes `Skill: <name> (Path: .opencode/skills/<name>/SKILL.md)` in the brief and instructs the specialist to read `SKILL.md` before implementation.
+  - **Skill-Informed Handoff**: When a task involves an installed skill (built-in Pantheon skill or external in `.opencode/skills/` / `.agents/skills/`), Zeus resolves it with `pantheon_skill_search` (installed source) and includes `Skill: <name> (Path: <returned path>)` in the brief, then instructs the specialist to read `SKILL.md` before implementation.
 - **Asynchronous parallel subagents**: When running long test suites, heavy builds, or independent exploratory research, use `task(..., background: true)` where supported by the runtime so the main workflow does not block.
 - **Multi-Slice & Specialized Ephemeral Workers (Swarm Mode)**:
   - Native `task` delegates to the **8 canonical agents** (`zeus`, `athena`, `apollo`, `hermes`, `aphrodite`, `demeter`, `themis`, `iris`).
@@ -164,7 +164,7 @@ Do not use shared KV to track depth; at most one auxiliary specialist.
 ## Handoff Brief (every delegation)
 
 Before every dispatch, send the target a concise brief with the objective/result, bounded scope and acceptance criteria, only relevant context and inputs, constraints and safety gates, and the expected deliverable plus verification. Do not paste full conversation history.
-- **Skills (Internal & External):** When the task involves specific framework, library, or architectural patterns covered by an installed skill (either built-in Pantheon skill or external in `.opencode/skills/` / `.agents/skills/`), explicitly include `Skill: <name> (Path: .opencode/skills/<name>/SKILL.md)` in the brief and instruct the specialist to read `SKILL.md` before implementation.
+- **Skills (Internal & External):** When the task involves specific framework, library, or architectural patterns covered by an installed skill (either built-in Pantheon skill or external in `.opencode/skills/` / `.agents/skills/`), resolve it via `pantheon_skill_search` and explicitly include `Skill: <name> (Path: <returned path>)` (never guess `.opencode/skills/<name>/SKILL.md` for built-in skills) in the brief and instruct the specialist to read `SKILL.md` before implementation.
 - **Fail-Fast & Anti-Mocking:** Specialists must NEVER create ad-hoc mock servers or fake listeners on real production/service ports to simulate missing dependencies; fail fast with explicit `DEPENDENCY_MISSING`.
 - **Resource Exclusivity:** When dispatching tasks that bind network ports or run servers, explicitly designate single port/resource ownership to avoid concurrent bind collisions.
 - **Decoupled Background Processes:** Long-running services (FastAPI/uvicorn, Vite, dev servers) must always be launched using `setsid nohup <cmd> > <log> 2>&1 &` (or `disown`) so they survive subshell termination.

@@ -13,13 +13,15 @@
  */
 
 import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
+import { isAbsolute, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { appendBoardMessage } from './board-messages.ts'
 import { getSharedBus } from './bus.ts'
+import { NON_EDIT_AGENTS } from './auto-permissions.ts'
 import { PANTHEON_AGENTS } from './delegation-policy.ts'
 import { type KnownAgent, RETIRED_AGENT_ALIASES } from './model-agents.ts'
+import { scanInstalledSkills } from './skill-search-tool.ts'
 import { updateStepLedger } from './step-ledger.ts'
 import {
   DEFAULT_WALL_CLOCK_MS,
@@ -149,6 +151,8 @@ export interface SpawnEphemeralWorkerInput {
   readonly objective: string
   readonly baseAgent?: string
   readonly readOnly?: boolean
+  /** Installed skill IDs (see `pantheon_skill_search`); resolved to absolute SKILL.md paths. */
+  readonly skills?: readonly string[]
   readonly isolateWorktree?: boolean
   readonly keepWorktree?: boolean
   readonly parentSessionID?: string
@@ -370,6 +374,61 @@ export function deriveEphemeralRoleSlug(label: string): string {
   return SAFE_EPHEMERAL_ROLE_RE.test(slug) ? slug : FALLBACK_EPHEMERAL_ROLE
 }
 
+const SAFE_PROJECT_AGENT_RE = /^[a-z][a-z0-9-]{1,48}$/
+
+export interface ProjectAgentRecord {
+  readonly name: string
+  readonly path: string
+  readonly readOnly: boolean
+}
+
+/** Frontmatter permission value (`edit: deny`) for a forged project agent. */
+function frontmatterPermission(raw: string, key: string): string | undefined {
+  const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw)?.[1]
+  if (!fm) return undefined
+  return new RegExp(`^\\s{2}${key}:\\s*["']?([a-z]+)["']?\\s*$`, 'm').exec(fm)?.[1]
+}
+
+/** Resolve `<root>/.opencode/agents/<name>.md` (forged project specialist), if present. */
+export function resolveProjectAgent(root: string, name: string): ProjectAgentRecord | undefined {
+  if (!SAFE_PROJECT_AGENT_RE.test(name)) return undefined
+  const file = join(root, '.opencode', 'agents', `${name}.md`)
+  if (!existsSync(file)) return undefined
+  let raw = ''
+  try {
+    raw = readFileSync(file, 'utf8')
+  } catch {
+    return undefined
+  }
+  const denied = (key: string) => frontmatterPermission(raw, key) === 'deny'
+  const readOnly = denied('edit') && denied('bash') && denied('shell')
+  return { name, path: file, readOnly }
+}
+
+export const SKILL_PATH_HINT =
+  'Read each SKILL.md below (absolute path) before implementing; these paths work inside the isolated worktree.'
+
+function resolveSkillLines(
+  sharedRoot: string,
+  skills: readonly string[],
+): { readonly lines: string[]; readonly unknown: string[] } {
+  const installed = scanInstalledSkills(sharedRoot)
+  const lines: string[] = []
+  const unknown: string[] = []
+  for (const raw of skills) {
+    const id = typeof raw === 'string' ? raw.trim() : ''
+    if (!id) continue
+    const rec = installed.get(id.toLowerCase())
+    if (!rec) {
+      unknown.push(id)
+      continue
+    }
+    const abs = isAbsolute(rec.path) ? rec.path : resolve(sharedRoot, rec.path)
+    lines.push(`- Skill: ${rec.id} (Path: ${abs})`)
+  }
+  return { lines, unknown }
+}
+
 export async function spawnEphemeralWorker(
   input: SpawnEphemeralWorkerInput,
 ): Promise<SpawnEphemeralWorkerResult> {
@@ -399,19 +458,42 @@ export async function spawnEphemeralWorker(
     typeof input.baseAgent === 'string' && input.baseAgent.trim()
       ? input.baseAgent.trim().replace(/^@/, '').toLowerCase()
       : defaultBase
-  if (!PANTHEON_AGENTS.has(baseAgent)) {
-    return {
-      ok: false,
-      workerId: `eph-${input.stepKey}`,
-      role,
-      baseAgent,
-      stepKey: input.stepKey,
-      worktreeCleaned: false,
-      error: `baseAgent "${baseAgent}" is not a canonical Pantheon agent`,
+  const failEarly = (error: string): SpawnEphemeralWorkerResult => ({
+    ok: false,
+    workerId: `eph-${input.stepKey}`,
+    role,
+    baseAgent,
+    stepKey: input.stepKey,
+    worktreeCleaned: false,
+    error,
+  })
+  const sharedRoot = resolveSharedPantheonRoot(input.cwd)
+  const isCanonical = PANTHEON_AGENTS.has(baseAgent)
+  const projectAgent = isCanonical ? undefined : resolveProjectAgent(sharedRoot, baseAgent)
+  if (!isCanonical && !projectAgent) {
+    return failEarly(
+      `baseAgent "${baseAgent}" is not a canonical Pantheon agent or a project agent in .opencode/agents/`,
+    )
+  }
+  // Mechanical only for an explicit `readOnly: true`: archetype-derived readOnly stays a
+  // default that an explicit baseAgent override may supersede (back-compat).
+  const enforceReadOnly = input.readOnly === true
+  if (enforceReadOnly) {
+    // readOnly is mechanical: only agents whose own permissions deny edits may run.
+    const safe = projectAgent ? projectAgent.readOnly : NON_EDIT_AGENTS.has(baseAgent)
+    if (!safe) {
+      return failEarly(
+        `readOnly worker cannot use mutating baseAgent "${baseAgent}"; use apollo or a project agent with edit/bash/shell denied`,
+      )
     }
   }
+  const skillResolution = resolveSkillLines(sharedRoot, input.skills ?? [])
+  if (skillResolution.unknown.length > 0) {
+    return failEarly(
+      `Unknown skill ID(s): ${skillResolution.unknown.join(', ')}. Use pantheon_skill_search to discover installed skills.`,
+    )
+  }
 
-  const sharedRoot = resolveSharedPantheonRoot(input.cwd)
   const workerId = `eph-${role}-${Date.now()}`
   const threadId = input.threadId?.trim() || input.stepKey
   const bus = getSharedBus()
@@ -524,6 +606,10 @@ export async function spawnEphemeralWorker(
       `worktree: ${effectiveCwd}`,
       `boardSeq: #${claimSeq}`,
       ...(archetype ? [`archetype: ${archetype.description}`] : []),
+      ...(projectAgent ? [`projectAgent: ${projectAgent.path}`] : []),
+      ...(skillResolution.lines.length > 0
+        ? ['', 'Skills:', SKILL_PATH_HINT, ...skillResolution.lines]
+        : []),
       ...(input.extraContext?.trim() ? ['', input.extraContext.trim()] : []),
     ]
 
@@ -581,6 +667,21 @@ export async function spawnEphemeralWorker(
       timestamp: Date.now(),
     })
   } finally {
+    if (worktreeCreated && worktreeDir && enforceReadOnly) {
+      // Mechanical readOnly: discard any mutation instead of preserving a branch.
+      try {
+        const dirty = (await runGit(worktreeDir, ['status', '--porcelain'])).trim().length > 0
+        const head = (await runGit(worktreeDir, ['rev-parse', 'HEAD'])).trim()
+        if (dirty || (baseHead !== undefined && head !== baseHead)) {
+          if (baseHead) await runGit(worktreeDir, ['reset', '--hard', baseHead])
+          await runGit(worktreeDir, ['clean', '-fdq'])
+          runOk = false
+          runError = 'readOnly violation: worker mutated files; changes discarded'
+        }
+      } catch {
+        /* best-effort guard */
+      }
+    }
     if (worktreeCreated && worktreeDir) {
       const preserved = await preserveWorktreeChanges(worktreeDir, input.stepKey, role, baseHead)
       preservedBranch = preserved.branch

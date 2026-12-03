@@ -26,8 +26,10 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
+import { homedir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { PANTHEON_AGENTS } from './delegation-policy.ts'
+import { scanInstalledSkills } from './skill-search-tool.ts'
 import { detectRepositoryStacks } from './stack-detector.ts'
 import { resolveToolCwd } from './tool-context.ts'
 import type { PantheonToolDef, PantheonToolResult } from './tools.ts'
@@ -41,6 +43,22 @@ export type ForgeArchetype =
   | 'geospatial'
   | 'custom'
 
+export type ForgeScope = 'project' | 'global'
+export type ForgeReasoningEffort = 'low' | 'medium' | 'high'
+export type ForgeMcpTools = Record<string, 'all' | string[]>
+
+const VALID_ARCHETYPES: readonly ForgeArchetype[] = [
+  'backend',
+  'frontend',
+  'data',
+  'security',
+  'ml-pipeline',
+  'geospatial',
+  'custom',
+]
+const VALID_SCOPES: readonly ForgeScope[] = ['project', 'global']
+const VALID_REASONING_EFFORTS: readonly ForgeReasoningEffort[] = ['low', 'medium', 'high']
+
 const SAFE_AGENT_NAME_RE = /^[a-z][a-z0-9-]{1,48}$/
 
 function isValidAgentSlug(value: unknown): value is string {
@@ -53,10 +71,17 @@ function isValidAgentSlug(value: unknown): value is string {
   )
 }
 
-function resolveAgentsDir(workspaceDir: string): string {
-  const dir = join(workspaceDir, '.opencode', 'agents')
+function resolveAgentsDir(workspaceDir: string, scope: ForgeScope = 'project'): string {
+  const dir =
+    scope === 'global'
+      ? join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'opencode', 'agents')
+      : join(workspaceDir, '.opencode', 'agents')
   mkdirSync(dir, { recursive: true })
   return realpathSync(dir)
+}
+
+function formatAgentPath(scope: ForgeScope, agentsDir: string, fileName: string): string {
+  return scope === 'global' ? join(agentsDir, fileName) : `.opencode/agents/${fileName}`
 }
 
 function resolveConfinedAgentFile(agentsDir: string, name: string): string {
@@ -68,6 +93,73 @@ function resolveConfinedAgentFile(agentsDir: string, name: string): string {
   return filePath
 }
 
+function validateAndResolveSkills(
+  rawSkills: unknown,
+  cwd: string,
+):
+  | { readonly ok: true; readonly skills: string[] }
+  | { readonly ok: false; readonly error: string; readonly unknownSkills?: string[] } {
+  if (rawSkills === undefined) return { ok: true, skills: [] }
+  if (!Array.isArray(rawSkills) || rawSkills.some((entry) => typeof entry !== 'string')) {
+    return { ok: false, error: 'skills must be an array of skill ID strings' }
+  }
+  const requested = Array.from(new Set(rawSkills.map((s) => s.trim()).filter(Boolean)))
+  if (requested.length === 0) return { ok: true, skills: [] }
+
+  const installed = scanInstalledSkills(cwd)
+  const resolved: string[] = []
+  const unknownSkills: string[] = []
+  for (const id of requested) {
+    const record = installed.get(id.toLowerCase())
+    if (!record) {
+      unknownSkills.push(id)
+    } else {
+      resolved.push(record.id)
+    }
+  }
+  if (unknownSkills.length > 0) {
+    return {
+      ok: false,
+      error: `Unknown skill ID(s): ${unknownSkills.join(', ')}. Use pantheon_skill_search to discover installed skills.`,
+      unknownSkills,
+    }
+  }
+  return { ok: true, skills: resolved }
+}
+
+function validateMcpTools(
+  raw: unknown,
+): { readonly ok: true; readonly mcpTools?: ForgeMcpTools } | { readonly ok: false; readonly error: string } {
+  if (raw === undefined) return { ok: true }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return {
+      ok: false,
+      error: 'mcpTools must be an object mapping server names to "all" or string[]',
+    }
+  }
+  const normalized: ForgeMcpTools = {}
+  for (const [rawServer, grant] of Object.entries(raw as Record<string, unknown>)) {
+    const server = rawServer.trim()
+    if (!server) {
+      return { ok: false, error: 'mcpTools server name must be a non-empty string' }
+    }
+    if (grant === 'all') {
+      normalized[server] = 'all'
+    } else if (
+      Array.isArray(grant) &&
+      grant.every((item) => typeof item === 'string' && item.trim().length > 0)
+    ) {
+      normalized[server] = grant.map((item) => item.trim())
+    } else {
+      return {
+        ok: false,
+        error: `mcpTools["${server}"] must be "all" or a non-empty array of tool names`,
+      }
+    }
+  }
+  return { ok: true, mcpTools: normalized }
+}
+
 function buildAgentMarkdown(params: {
   name: string
   description: string
@@ -76,8 +168,22 @@ function buildAgentMarkdown(params: {
   readOnly: boolean
   testCommand: string
   conventions: string[]
+  skills?: string[]
+  reasoningEffort?: ForgeReasoningEffort
+  mcpTools?: ForgeMcpTools
 }): string {
-  const { name, description, archetype, stack, readOnly, testCommand, conventions } = params
+  const {
+    name,
+    description,
+    archetype,
+    stack,
+    readOnly,
+    testCommand,
+    conventions,
+    skills = [],
+    reasoningEffort,
+    mcpTools,
+  } = params
   const stackLine = stack.length > 0 ? stack.join(', ') : 'Polyglot project stack'
   const permEdit = readOnly ? 'deny' : 'allow'
   const permShell = readOnly ? 'deny' : 'allow'
@@ -94,11 +200,27 @@ function buildAgentMarkdown(params: {
           '- Never introduce mock servers on real service ports; fail fast on missing dependencies.',
         ].join('\n')
 
+  const mcpLines: string[] = []
+  if (mcpTools && Object.keys(mcpTools).length > 0) {
+    mcpLines.push('mcp_tools:')
+    for (const [server, grant] of Object.entries(mcpTools)) {
+      if (grant === 'all') {
+        mcpLines.push(`  ${server}: all`)
+      } else {
+        mcpLines.push(`  ${server}: [${grant.map((t) => JSON.stringify(t)).join(', ')}]`)
+      }
+    }
+  }
+
+  const skillLines =
+    skills.length === 0 ? ['skills: []'] : ['skills:', ...skills.map((s) => `  - ${s}`)]
+
   return [
     '---',
     `name: ${name}`,
     `description: ${JSON.stringify(description)}`,
     'mode: subagent',
+    ...(reasoningEffort ? [`reasoning_effort: ${reasoningEffort}`] : []),
     `temperature: ${readOnly ? '0.1' : '0.2'}`,
     'permission:',
     '  read: allow',
@@ -109,11 +231,13 @@ function buildAgentMarkdown(params: {
     `  ast_rewrite: ${permEdit}`,
     `  bash: ${permShell}`,
     `  shell: ${permShell}`,
-    '  execute: allow',
+    `  execute: ${permShell}`,
     '  todowrite: allow',
     '  todoread: allow',
-    '  task:',
+    '  subagent:',
     '    "*": deny',
+    ...mcpLines,
+    ...skillLines,
     '---',
     '',
     `# @${name} — ${description}`,
@@ -195,6 +319,34 @@ export function createAgentForgeTool(fallbackDir?: string): PantheonToolDef {
           type: 'boolean',
           description: 'Allow creating a project override for a built-in Pantheon agent name',
         },
+        skills: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'Installed skill IDs to attach (validated via pantheon_skill_search/scanInstalledSkills; unknown IDs are rejected)',
+        },
+        scope: {
+          type: 'string',
+          enum: ['project', 'global'],
+          description:
+            'project (default): <cwd>/.opencode/agents/<name>.md; global: ~/.config/opencode/agents/<name>.md',
+        },
+        overwrite: {
+          type: 'boolean',
+          description: 'Allow replacing an existing agent file on create (default false)',
+        },
+        reasoningEffort: {
+          type: 'string',
+          enum: ['low', 'medium', 'high'],
+          description: 'Optional reasoning_effort frontmatter value',
+        },
+        mcpTools: {
+          type: 'object',
+          additionalProperties: {
+            anyOf: [{ type: 'string', enum: ['all'] }, { type: 'array', items: { type: 'string' } }],
+          },
+          description: 'Optional MCP grants: server name -> "all" or exact tool name list',
+        },
       },
     },
     output: {},
@@ -207,7 +359,17 @@ export function createAgentForgeTool(fallbackDir?: string): PantheonToolDef {
           return jsonResult({ ok: true, workspace: cwd, ...report })
         }
 
-        const agentsDir = resolveAgentsDir(cwd)
+        let scope: ForgeScope = 'project'
+        if (input.scope !== undefined) {
+          if (typeof input.scope !== 'string' || !VALID_SCOPES.includes(input.scope as ForgeScope)) {
+            return jsonResult({
+              ok: false,
+              error: `Invalid scope "${String(input.scope)}". Expected one of: ${VALID_SCOPES.join(', ')}`,
+            })
+          }
+          scope = input.scope as ForgeScope
+        }
+        const agentsDir = resolveAgentsDir(cwd, scope)
 
         if (action === 'list') {
           const files = readdirSync(agentsDir)
@@ -219,7 +381,7 @@ export function createAgentForgeTool(fallbackDir?: string): PantheonToolDef {
             const descMatch = raw.match(/^description:\s*(.+)$/m)
             return {
               name: id,
-              path: `.opencode/agents/${file}`,
+              path: formatAgentPath(scope, agentsDir, file),
               description: descMatch?.[1]?.replace(/^["']|["']$/g, '') ?? '',
             }
           })
@@ -243,7 +405,7 @@ export function createAgentForgeTool(fallbackDir?: string): PantheonToolDef {
           return jsonResult({
             ok: true,
             name,
-            path: `.opencode/agents/${name}.md`,
+            path: formatAgentPath(scope, agentsDir, `${name}.md`),
             content: readFileSync(filePath, 'utf8'),
           })
         }
@@ -267,19 +429,49 @@ export function createAgentForgeTool(fallbackDir?: string): PantheonToolDef {
             typeof input.description === 'string' && input.description.trim()
               ? input.description.trim()
               : `Custom ${name} specialist`
-          const archetype: ForgeArchetype =
-            typeof input.archetype === 'string' &&
-            [
-              'backend',
-              'frontend',
-              'data',
-              'security',
-              'ml-pipeline',
-              'geospatial',
-              'custom',
-            ].includes(input.archetype)
-              ? (input.archetype as ForgeArchetype)
-              : 'custom'
+          let archetype: ForgeArchetype = 'custom'
+          if (input.archetype !== undefined) {
+            if (
+              typeof input.archetype !== 'string' ||
+              !VALID_ARCHETYPES.includes(input.archetype as ForgeArchetype)
+            ) {
+              return jsonResult({
+                ok: false,
+                error: `Invalid archetype "${String(input.archetype)}". Expected one of: ${VALID_ARCHETYPES.join(', ')}`,
+              })
+            }
+            archetype = input.archetype as ForgeArchetype
+          }
+          let reasoningEffort: ForgeReasoningEffort | undefined
+          if (input.reasoningEffort !== undefined) {
+            if (
+              typeof input.reasoningEffort !== 'string' ||
+              !VALID_REASONING_EFFORTS.includes(input.reasoningEffort as ForgeReasoningEffort)
+            ) {
+              return jsonResult({
+                ok: false,
+                error: `Invalid reasoningEffort "${String(input.reasoningEffort)}". Expected one of: ${VALID_REASONING_EFFORTS.join(', ')}`,
+              })
+            }
+            reasoningEffort = input.reasoningEffort as ForgeReasoningEffort
+          }
+          const skillsCheck = validateAndResolveSkills(input.skills, cwd)
+          if (!skillsCheck.ok) {
+            return jsonResult({
+              ok: false,
+              error: skillsCheck.error,
+              ...(skillsCheck.unknownSkills ? { unknownSkills: skillsCheck.unknownSkills } : {}),
+            })
+          }
+          const mcpCheck = validateMcpTools(input.mcpTools)
+          if (!mcpCheck.ok) return jsonResult({ ok: false, error: mcpCheck.error })
+          if (existsSync(filePath) && input.overwrite !== true) {
+            return jsonResult({
+              ok: false,
+              error: `Agent "${name}" already exists at ${formatAgentPath(scope, agentsDir, `${name}.md`)}. Pass overwrite: true to replace it.`,
+              exists: true,
+            })
+          }
           const readOnly =
             typeof input.readOnly === 'boolean'
               ? input.readOnly
@@ -299,15 +491,20 @@ export function createAgentForgeTool(fallbackDir?: string): PantheonToolDef {
             readOnly,
             testCommand,
             conventions,
+            skills: skillsCheck.skills,
+            ...(reasoningEffort ? { reasoningEffort } : {}),
+            ...(mcpCheck.mcpTools ? { mcpTools: mcpCheck.mcpTools } : {}),
           })
           writeFileSync(filePath, markdown, 'utf8')
           return jsonResult({
             ok: true,
             created: true,
             name,
-            path: `.opencode/agents/${name}.md`,
+            path: formatAgentPath(scope, agentsDir, `${name}.md`),
+            scope,
             readOnly,
             archetype,
+            skills: skillsCheck.skills,
           })
         }
 
