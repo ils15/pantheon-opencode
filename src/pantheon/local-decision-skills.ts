@@ -36,12 +36,21 @@ const KEYWORDS: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'routing',
     'subagent',
   ],
+  'agent-forge': ['agent-forge', 'forge', 'new agent', 'create agent', 'custom agent', 'archetype'],
   'artifact-management': ['artifact', 'artifacts', 'planned', 'multi-phase', 'impl'],
   'auto-continue': ['continue', 'continuation', 'todo', 'todos', 'multi-step', 'idle'],
   clonedeps: ['clone', 'dependency', 'dependencies', 'internals', 'library', 'package'],
   'code-review-checklist': ['review', 'reviews', 'pull request', 'feedback', 'checklist'],
   codemap: ['codemap', 'structure', 'codebase', 'unfamiliar', 'repository', 'overview'],
   'context-compression': ['compact', 'compaction', 'compress', 'context', 'checkpoint', 'resume'],
+  'council-agora': ['council-agora', 'council', 'agora', 'rebuttal', 'rebuttals', 'swarm board'],
+  'fast-path-execution': [
+    'fast-path-execution',
+    'fast-path',
+    'fast path',
+    'fast-track',
+    'lean execution',
+  ],
   'git-workflow-and-versioning': [
     'commit',
     'commits',
@@ -60,8 +69,22 @@ const KEYWORDS: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'implement',
     'implementation',
   ],
+  'instruction-forge': [
+    'instruction-forge',
+    'agents.md',
+    'claude.md',
+    'instruction',
+    'instructions',
+  ],
   'loop-engineering': ['loop', 'iterate', 'iteration', 'refine', 'refinement', 'cycle'],
   'memory-bank': ['memory', 'adr', 'adrs', 'documentation', 'docs', 'knowledge'],
+  'prompt-refinery': [
+    'prompt-refinery',
+    'refine prompt',
+    'vague request',
+    'ambiguous request',
+    'multi-concern',
+  ],
   reflect: ['reflect', 'reflection', 'retro', 'retrospective', 'friction', 'workflow'],
   'security-hardening': [
     'security',
@@ -93,6 +116,7 @@ const KEYWORDS: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'criteria',
   ],
   'tdd-with-agents': ['tdd', 'test', 'tests', 'testing', 'pytest', 'vitest', 'jest', 'coverage'],
+  'test-slicing': ['test-slicing', 'test slice', 'targeted test', 'focused test', 'exact test'],
   'verification-planning': [
     'verification',
     'verify',
@@ -114,6 +138,9 @@ const KEYWORDS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   ],
   worktrees: ['worktree', 'worktrees', 'parallel', 'isolation', 'isolated'],
 })
+
+/** IDs that have a keyword entry (parity-checked against the catalog in tests). */
+export const LOCAL_SKILL_KEYWORD_IDS: readonly string[] = Object.freeze(Object.keys(KEYWORDS))
 
 /**
  * Material gate/planning signals (D2).

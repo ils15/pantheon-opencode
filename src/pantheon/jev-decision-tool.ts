@@ -22,15 +22,19 @@
  * reservation pending (budget held for the period) when no evidence can be
  * minted. A failed or unreconciled call is a refusal, never a retry.
  */
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { readUserDecisionRouterConfig } from '../../scripts/install/decision-router-config.mjs'
 import { observeShadow, type ShadowSink } from './decision-shadow.ts'
 import {
   checkJevEnvelope,
   consumeJevDecisionResult,
   isJevDecisionPreset,
+  JEV_DECISION_MAX_CHOICES,
   JEV_EXPLICIT_ENVELOPE_KEYS,
   JEV_PRESET_ENVELOPE_KEYS,
   type JevDecisionPreparation,
+  type JevHostAgent,
   type JevHostSkill,
   type JevSkillCandidateSource,
   type NativeJevRouteFailure,
@@ -71,6 +75,7 @@ import {
 } from './local-decision-egress-gate.ts'
 import { verifyNativeUsageForReservation } from './local-decision-usage-evidence.internal.ts'
 import type { NativeDecisionRequest, ResolvedNativeDecisionRoute } from './native-decisions.ts'
+import { scanInstalledSkills } from './skill-search-tool.ts'
 import type { V2ToolDef } from './tools.ts'
 
 export interface V2JevDecisionRuntime {
@@ -95,6 +100,11 @@ export interface V2JevDecisionRuntime {
    * the skills preset so installed Agent Skills become decidable.
    */
   readonly listSkills?: () => Promise<unknown>
+  /**
+   * Project/forged agent registry; optional. Absent → the filesystem fallback
+   * scans `<cwd>/.opencode/agents/*.md` frontmatter. Extends `delegation`.
+   */
+  readonly listAgents?: () => Promise<unknown>
   /** Host permission kill-switch (`ctx.permission.assert`), when present. */
   readonly permissionAssert?: (input: Record<string, unknown>) => Promise<unknown>
   /**
@@ -415,27 +425,114 @@ export async function runGatedNativeJevCall(params: {
  * no trust: installation already was the user's manual, reviewed act.
  */
 async function readHostSkills(runtime: V2JevDecisionRuntime): Promise<JevHostSkill[] | undefined> {
-  if (typeof runtime.listSkills !== 'function') return undefined
   let raw: unknown
-  try {
-    raw = await runtime.listSkills()
-  } catch {
-    return undefined
+  if (typeof runtime.listSkills === 'function') {
+    try {
+      raw = await runtime.listSkills()
+    } catch {
+      raw = undefined
+    }
   }
-  if (!Array.isArray(raw)) return undefined
   const skills: JevHostSkill[] = []
-  for (const entry of raw) {
-    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue
-    const record = entry as { id?: unknown; description?: unknown }
-    if (typeof record.id !== 'string' || record.id.length === 0) continue
-    skills.push({
-      id: record.id,
-      ...(typeof record.description === 'string' && record.description.length > 0
-        ? { description: record.description }
-        : {}),
-    })
+  if (Array.isArray(raw)) {
+    for (const entry of raw) {
+      if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue
+      const record = entry as {
+        id?: unknown
+        name?: unknown
+        slug?: unknown
+        description?: unknown
+      }
+      const id = [record.id, record.name, record.slug].find(
+        (value): value is string => typeof value === 'string' && value.length > 0,
+      )
+      if (id === undefined) continue
+      skills.push({
+        id,
+        ...(typeof record.description === 'string' && record.description.length > 0
+          ? { description: record.description }
+          : {}),
+      })
+    }
   }
-  return skills
+  if (skills.length > 0) return skills
+  // Registry absent, empty, or hostile: fall back to the filesystem scan,
+  // skipping Pantheon's own internal catalog (always in the pool already).
+  try {
+    for (const record of scanInstalledSkills(process.cwd()).values()) {
+      if (record.scope === 'internal') continue
+      skills.push({
+        id: record.id,
+        ...(record.description ? { description: record.description } : {}),
+      })
+    }
+  } catch {
+    return Array.isArray(raw) ? skills : undefined
+  }
+  return skills.length > 0 || Array.isArray(raw) ? skills : undefined
+}
+
+function parseAgentFrontmatter(raw: string, fallbackId: string): JevHostAgent {
+  let id = fallbackId
+  let description: string | undefined
+  const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw)
+  if (match?.[1] !== undefined) {
+    for (const line of match[1].split(/\r?\n/)) {
+      const kv = /^(name|description):\s*(.*)$/.exec(line)
+      if (kv?.[1] === undefined || kv[2] === undefined) continue
+      const value = kv[2].trim().replace(/^["']|["']$/g, '')
+      if (value.length === 0) continue
+      if (kv[1] === 'name') id = value
+      else description = value
+    }
+  }
+  return description === undefined ? { id } : { id, description }
+}
+
+/** Project/forged agents: host registry when wired, else `.opencode/agents/*.md`. */
+async function readHostAgents(runtime: V2JevDecisionRuntime): Promise<JevHostAgent[] | undefined> {
+  const agents: JevHostAgent[] = []
+  if (typeof runtime.listAgents === 'function') {
+    try {
+      const raw = await runtime.listAgents()
+      if (Array.isArray(raw)) {
+        for (const entry of raw) {
+          if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue
+          const record = entry as { id?: unknown; name?: unknown; description?: unknown }
+          const id = [record.id, record.name].find(
+            (value): value is string => typeof value === 'string' && value.length > 0,
+          )
+          if (id === undefined) continue
+          agents.push({
+            id,
+            ...(typeof record.description === 'string' && record.description.length > 0
+              ? { description: record.description }
+              : {}),
+          })
+        }
+      }
+    } catch {
+      // degrade to the filesystem fallback
+    }
+  }
+  if (agents.length === 0) {
+    try {
+      const dir = join(process.cwd(), '.opencode', 'agents')
+      for (const file of readdirSync(dir).sort()) {
+        if (!file.endsWith('.md') || file.startsWith('.')) continue
+        try {
+          agents.push(
+            parseAgentFrontmatter(readFileSync(join(dir, file), 'utf8'), file.slice(0, -3)),
+          )
+        } catch {
+          // ignore unreadable files
+        }
+      }
+    } catch {
+      // no project agents directory
+    }
+  }
+  return agents.length > 0 ? agents : undefined
 }
 
 /**
@@ -586,6 +683,7 @@ export async function runJevDecision(
                   preset,
                   input ?? {},
                   preset === 'skills' ? await readHostSkills(runtime) : undefined,
+                  preset === 'delegation' ? await readHostAgents(runtime) : undefined,
                 )
                 if (prepared.ok) candidateSource = prepared.candidateSource
                 return prepared
@@ -790,7 +888,7 @@ const questionSchema = {
     choices: {
       type: 'array',
       minItems: 2,
-      maxItems: 16,
+      maxItems: JEV_DECISION_MAX_CHOICES,
       items: {
         type: 'object',
         additionalProperties: false,
