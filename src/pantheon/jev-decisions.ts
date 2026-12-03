@@ -22,6 +22,7 @@ import {
   DECISION_PROVIDER_ADAPTERS,
   type DecisionProviderId,
 } from './local-decision-provider-matrix.ts'
+import { selectPantheonSkills } from './local-decision-skills.ts'
 import {
   findRouteKind,
   NATIVE_DECISION_MAX_PROMPT_LENGTH,
@@ -506,6 +507,46 @@ export interface JevHostSkill {
 
 const CATALOG_SKILL_IDS = PANTHEON_SKILL_CATALOG.map((entry) => entry.id)
 
+/** One project/forged agent (`.opencode/agents/*.md`) the host or disk reports. */
+export interface JevHostAgent {
+  readonly id: string
+  readonly description?: string
+}
+
+/**
+ * Merge project/forged agents behind the canonical specialists, deduped and
+ * bounded by the choice bound minus `none`. Zeus and malformed ids are skipped.
+ */
+export function mergeHostAgents(
+  specialists: ReadonlyArray<{ value: string; description?: string }>,
+  hostAgents: readonly JevHostAgent[] | undefined,
+): Array<{ value: string; description?: string }> {
+  const bound = JEV_DECISION_MAX_CHOICES - 1
+  const merged = [...specialists].slice(0, bound)
+  if (hostAgents === undefined) return merged
+  const seen = new Set(merged.map((choice) => choice.value))
+  seen.add('zeus')
+  for (const agent of hostAgents) {
+    if (merged.length >= bound) break
+    if (
+      agent === null ||
+      typeof agent !== 'object' ||
+      typeof agent.id !== 'string' ||
+      agent.id.length === 0 ||
+      agent.id.length > JEV_DECISION_MAX_NAME_LENGTH ||
+      agent.id.trim() !== agent.id ||
+      agent.id === 'none' ||
+      seen.has(agent.id)
+    ) {
+      continue
+    }
+    seen.add(agent.id)
+    const description = boundedCatalogDescription(agent.description)
+    merged.push(description === undefined ? { value: agent.id } : { value: agent.id, description })
+  }
+  return merged
+}
+
 /**
  * Merge host-discovered skills behind the catalog pool: the local prefilter
  * (or the whole catalog, when nothing pre-matches) always comes first, then
@@ -562,6 +603,7 @@ export function prepareJevPresetRequest(
   mode: JevDecisionPreset,
   input: { readonly state?: unknown; readonly questions?: unknown },
   hostSkills?: readonly JevHostSkill[],
+  hostAgents?: readonly JevHostAgent[],
 ): JevDecisionPreparation {
   if (input.questions !== undefined) return { ok: false, reasonCode: 'PRESET_INVALID' }
   const state = input.state
@@ -581,7 +623,7 @@ export function prepareJevPresetRequest(
             'Choose one listed specialist only when the described task clearly needs it; ' +
             'otherwise choose none. This is advisory only; nothing is dispatched.',
           choices: [
-            ...SPECIALIST_CHOICES,
+            ...mergeHostAgents(SPECIALIST_CHOICES, hostAgents),
             { value: 'none', description: 'No specialist fits the described task.' },
           ],
         },
@@ -598,7 +640,10 @@ export function prepareJevPresetRequest(
   // caller got.
   const hostHasSkills = Array.isArray(hostSkills) && hostSkills.length > 0
   const candidateSource: JevSkillCandidateSource = hostHasSkills ? 'host-skills' : 'full-catalog'
-  const pool = CATALOG_SKILL_IDS
+  // Relevant built-in skills first, so tail-slicing under many host skills
+  // evicts the least relevant catalog entries rather than the matching ones.
+  const relevant = selectPantheonSkills(state).skillIds
+  const pool = [...relevant, ...CATALOG_SKILL_IDS.filter((id) => !relevant.includes(id))]
   const descriptions = new Map(PANTHEON_SKILL_CATALOG.map((entry) => [entry.id, entry.description]))
   const request = {
     model: route.model,

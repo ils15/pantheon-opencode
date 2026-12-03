@@ -60,22 +60,7 @@ const ACTION_TOKENS = new Set([
 /** Specialist keywords. Scores are local only and never grant permission. */
 const AGENT_KEYWORDS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   athena: ['plan', 'planning', 'architecture', 'architect', 'strategy', 'spec', 'requirements'],
-  apollo: [
-    'investigate',
-    'investigation',
-    'research',
-    'discovery',
-    'explore',
-    'find',
-    'search',
-    'satellite',
-    'spectral',
-    'sar',
-    'geospatial',
-    'imagery',
-    'remote',
-    'sensing',
-  ],
+  apollo: ['investigate', 'investigation', 'research', 'discovery', 'explore', 'find', 'search'],
   hermes: [
     'api',
     'backend',

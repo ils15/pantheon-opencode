@@ -21,7 +21,10 @@ import {
   applyDecisionRouterToPrompt,
   applyTurnDecisionToPrompt,
 } from '../../src/pantheon/local-decision-prompt.ts'
-import { selectPantheonSkills } from '../../src/pantheon/local-decision-skills.ts'
+import {
+  LOCAL_SKILL_KEYWORD_IDS,
+  selectPantheonSkills,
+} from '../../src/pantheon/local-decision-skills.ts'
 import type { TurnDecision } from '../../src/pantheon/local-decision-turn.ts'
 import { localDecisionForTest, shouldRefine } from '../../src/pantheon/local-decision-turn.ts'
 import {
@@ -449,3 +452,16 @@ testAgentSkillFallbackFeedsPtDelegations()
 testDeterministicRefineHeuristic()
 
 console.log('local decision phase 2 tests passed')
+
+// Every built-in catalog skill must be reachable by the local keyword table.
+{
+  assert.deepEqual(
+    PANTHEON_SKILL_CATALOG.filter(({ id }) => !LOCAL_SKILL_KEYWORD_IDS.includes(id)).map(
+      ({ id }) => id,
+    ),
+    [],
+    'every catalog skill has a KEYWORDS entry',
+  )
+  assert.equal(selectPantheonSkills('forge a new agent').skillIds.includes('agent-forge'), true)
+  assert.equal(hasDelegationSignal('inspect satellite imagery'), false)
+}

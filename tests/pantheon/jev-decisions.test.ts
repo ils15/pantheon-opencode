@@ -6,7 +6,7 @@
  * the success path to prove the route never touches a transport.
  */
 import { strict as assert } from 'node:assert'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -527,6 +527,68 @@ function testPresets(): void {
     assert.ok(choices.some((option) => option.value === 'none'))
   }
 
+  // Built-in priority: relevant catalog skills survive tail-slicing when many
+  // host skills are installed.
+  const crowded = Array.from({ length: 28 }, (_, index) => ({ id: `host-skill-${index}` }))
+  const prioritized = prepareJevPresetRequest(
+    route,
+    'skills',
+    { state: 'plan an isolated worktree for parallel work' },
+    crowded,
+  )
+  assert.ok(prioritized.ok)
+  if (prioritized.ok) {
+    const choices = (prioritized.request.questions[0] as { choices: Array<{ value: string }> })
+      .choices
+    assert.ok(
+      choices.some((option) => option.value === 'worktrees'),
+      'a relevant built-in skill is not evicted by host skills',
+    )
+    assert.ok(choices.length <= JEV_DECISION_MAX_CHOICES)
+  }
+
+  // Project/forged agents extend delegation, deduped and bounded.
+  const withAgents = prepareJevPresetRequest(
+    route,
+    'delegation',
+    { state: 'qwertyuiop' },
+    undefined,
+    [
+      { id: 'forged-agent', description: 'A forged project agent.' },
+      { id: 'hermes', description: 'duplicate' },
+      { id: 'zeus' },
+      { id: '' },
+    ],
+  )
+  assert.ok(withAgents.ok)
+  if (withAgents.ok) {
+    const choices = (
+      withAgents.request.questions[0] as { choices: Array<{ value: string; description?: string }> }
+    ).choices
+    assert.equal(
+      choices.find((option) => option.value === 'forged-agent')?.description,
+      'A forged project agent.',
+    )
+    assert.equal(choices.filter((option) => option.value === 'hermes').length, 1)
+    assert.equal(
+      choices.some((option) => option.value === 'zeus'),
+      false,
+    )
+  }
+  const manyAgents = Array.from({ length: 60 }, (_, index) => ({ id: `agent-${index}` }))
+  const cappedAgents = prepareJevPresetRequest(
+    route,
+    'delegation',
+    { state: 'qwertyuiop' },
+    undefined,
+    manyAgents,
+  )
+  assert.ok(cappedAgents.ok)
+  if (cappedAgents.ok) {
+    const choices = (cappedAgents.request.questions[0] as { choices: unknown[] }).choices
+    assert.equal(choices.length, JEV_DECISION_MAX_CHOICES)
+  }
+
   // A preset is exclusive with explicit questions; state bounds still apply.
   assert.equal(
     prepareJevPresetRequest(route, 'skills', { state: 'x', questions: [] }).ok,
@@ -862,6 +924,67 @@ async function testToolGateChain(): Promise<void> {
       'none',
       'a throwing registry degrades to the catalog-only preset',
     )
+    // Host skills reported as { name, description } / { slug, description }.
+    const named = stubRuntime()
+    named.runtime.listSkills = async () => [
+      { name: 'named-skill', description: 'Reported by name.' },
+      { slug: 'slug-skill', description: 'Reported by slug.' },
+    ]
+    await runJevDecision(
+      { schemaVersion: 1, state: 'implement a FastAPI endpoint with pytest', mode: 'skills' },
+      toolContext,
+      named.runtime,
+    )
+    const namedChoices = (
+      named.decideCalls[0] as { questions: Array<{ choices?: Array<{ value: string }> }> }
+    ).questions[0]?.choices
+    assert.ok(namedChoices?.some((option) => option.value === 'named-skill'))
+    assert.ok(namedChoices?.some((option) => option.value === 'slug-skill'))
+
+    // Registry absent → scanInstalledSkills fallback; agents dir → delegation.
+    const fsRoot = mkdtempSync(join(tmpdir(), 'jev-fs-fallback-'))
+    const previousCwd = process.cwd()
+    try {
+      mkdirSync(join(fsRoot, '.opencode', 'skills', 'fs-skill'), { recursive: true })
+      writeFileSync(
+        join(fsRoot, '.opencode', 'skills', 'fs-skill', 'SKILL.md'),
+        '---\nname: fs-skill\ndescription: From disk.\n---\nbody\n',
+      )
+      mkdirSync(join(fsRoot, '.opencode', 'agents'), { recursive: true })
+      writeFileSync(
+        join(fsRoot, '.opencode', 'agents', 'forged.md'),
+        '---\nname: forged-disk\ndescription: "Forged on disk."\n---\nbody\n',
+      )
+      process.chdir(fsRoot)
+      const fsSkills = stubRuntime()
+      await runJevDecision(
+        { schemaVersion: 1, state: 'implement a FastAPI endpoint with pytest', mode: 'skills' },
+        toolContext,
+        fsSkills.runtime,
+      )
+      assert.ok(
+        (
+          fsSkills.decideCalls[0] as { questions: Array<{ choices?: Array<{ value: string }> }> }
+        ).questions[0]?.choices?.some((option) => option.value === 'fs-skill'),
+        'absent registry falls back to scanInstalledSkills',
+      )
+      const fsAgents = stubRuntime()
+      await runJevDecision(
+        { schemaVersion: 1, state: 'who should take this task', mode: 'delegation' },
+        toolContext,
+        fsAgents.runtime,
+      )
+      const agentChoices = (
+        fsAgents.decideCalls[0] as { questions: Array<{ choices?: Array<{ value: string }> }> }
+      ).questions[0]?.choices
+      assert.ok(
+        agentChoices?.some((option) => option.value === 'forged-disk'),
+        'project .opencode/agents/*.md is discovered for delegation',
+      )
+    } finally {
+      process.chdir(previousCwd)
+      rmSync(fsRoot, { recursive: true, force: true })
+    }
     const presetParsed = JSON.parse(presetOutput) as { preset?: string; missing: string[] }
     assert.equal(presetParsed.preset, 'skills')
     assert.deepEqual(presetParsed.missing, ['stack'])
