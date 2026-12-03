@@ -1008,11 +1008,17 @@ export function createStepLedgerTool(
         baseAgent: {
           type: 'string',
           description:
-            'Canonical base agent for spawn_ephemeral (default hermes, or apollo when readOnly)',
+            'Canonical agent or project .opencode/agents/<name>.md specialist for spawn_ephemeral (default hermes, or apollo when readOnly)',
         },
         readOnly: {
           type: 'boolean',
-          description: 'When true on spawn_ephemeral, defaults baseAgent to apollo',
+          description: 'When true on spawn_ephemeral, defaults baseAgent to apollo and mechanically rejects mutating base agents / discards worker mutations',
+        },
+        skills: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'spawn_ephemeral: installed skill IDs (from pantheon_skill_search); absolute SKILL.md paths are injected into the worker context. Unknown IDs are rejected.',
         },
         isolateWorktree: {
           type: 'boolean',
@@ -1447,6 +1453,13 @@ export function createStepLedgerTool(
               ? { baseAgent: input.baseAgent.trim() }
               : {}),
             ...(typeof input.readOnly === 'boolean' ? { readOnly: input.readOnly } : {}),
+            ...(Array.isArray(input.skills)
+              ? {
+                  skills: input.skills.filter(
+                    (entry): entry is string => typeof entry === 'string',
+                  ),
+                }
+              : {}),
             ...(typeof input.isolateWorktree === 'boolean'
               ? { isolateWorktree: input.isolateWorktree }
               : {}),

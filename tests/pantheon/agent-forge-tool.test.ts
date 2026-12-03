@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -66,6 +66,92 @@ test('pantheon_agent_forge creates, lists, inspects, and removes custom domain s
     )
     assert.equal(removed.ok, true)
     assert.equal(removed.removed, true)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+async function run(tool: ReturnType<typeof createAgentForgeTool>, dir: string, input: Record<string, unknown>) {
+  return JSON.parse((await tool.execute(input, { directory: dir })).output)
+}
+
+test('pantheon_agent_forge rejects invalid archetype, unknown skills, and bad scope', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pantheon-forge-val-'))
+  try {
+    const tool = createAgentForgeTool(dir)
+    const a = await run(tool, dir, { action: 'create', name: 'odd-agent', archetype: 'nope' })
+    assert.equal(a.ok, false)
+    assert.match(a.error, /Invalid archetype/)
+    const s = await run(tool, dir, { action: 'create', name: 'odd-agent', skills: ['zzz-missing'] })
+    assert.equal(s.ok, false)
+    assert.deepEqual(s.unknownSkills, ['zzz-missing'])
+    const sc = await run(tool, dir, { action: 'create', name: 'odd-agent', scope: 'galaxy' })
+    assert.equal(sc.ok, false)
+    assert.equal(existsSync(join(dir, '.opencode', 'agents', 'odd-agent.md')), false)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('pantheon_agent_forge refuses overwrite unless overwrite:true and emits skills/readOnly/mcp frontmatter', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pantheon-forge-ow-'))
+  try {
+    const tool = createAgentForgeTool(dir)
+    const base = {
+      action: 'create',
+      name: 'audit-bot',
+      readOnly: true,
+      skills: ['agent-forge'],
+      reasoningEffort: 'low',
+      mcpTools: { 'pantheon-memory': ['memory_search'] },
+    }
+    const first = await run(tool, dir, base)
+    assert.equal(first.ok, true)
+    const md = readFileSync(join(dir, '.opencode', 'agents', 'audit-bot.md'), 'utf8')
+    assert.match(md, /  execute: deny/)
+    assert.match(md, /  subagent:\n    "\*": deny/)
+    assert.doesNotMatch(md, /\n  task:/)
+    assert.match(md, /reasoning_effort: low/)
+    assert.match(md, /mcp_tools:\n  pantheon-memory: \["memory_search"\]/)
+    assert.match(md, /skills:\n  - agent-forge/)
+
+    const dup = await run(tool, dir, base)
+    assert.equal(dup.ok, false)
+    assert.equal(dup.exists, true)
+    const again = await run(tool, dir, { ...base, overwrite: true })
+    assert.equal(again.ok, true)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('pantheon_agent_forge scope:global writes to XDG opencode agents dir', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pantheon-forge-gl-'))
+  const xdg = mkdtempSync(join(tmpdir(), 'pantheon-forge-xdg-'))
+  const prev = process.env.XDG_CONFIG_HOME
+  process.env.XDG_CONFIG_HOME = xdg
+  try {
+    const tool = createAgentForgeTool(dir)
+    const res = await run(tool, dir, { action: 'create', name: 'global-spec', scope: 'global' })
+    assert.equal(res.ok, true)
+    assert.equal(existsSync(join(xdg, 'opencode', 'agents', 'global-spec.md')), true)
+    assert.equal(existsSync(join(dir, '.opencode', 'agents', 'global-spec.md')), false)
+  } finally {
+    if (prev === undefined) delete process.env.XDG_CONFIG_HOME
+    else process.env.XDG_CONFIG_HOME = prev
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(xdg, { recursive: true, force: true })
+  }
+})
+
+test('pantheon_agent_forge blocks traversal names and allows canonical override only when asked', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pantheon-forge-tr-'))
+  try {
+    const tool = createAgentForgeTool(dir)
+    const t = await run(tool, dir, { action: 'create', name: '../evil' })
+    assert.equal(t.ok, false)
+    const o = await run(tool, dir, { action: 'create', name: 'hermes', allowOverrideCanonical: true })
+    assert.equal(o.ok, true)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
