@@ -13,30 +13,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
-### Added
-- **roster** — added `schema_version: 2`, `suggested_model`, `scopes` (`write_scope`, `allowed_shell_patterns`), and read-only permission lint in `check:roster`
-
-### Changed
-- 💥 **roster** — `roster.json` now requires `schema_version >= 2`, `suggested_model`, `scopes`, and `permission.execute: "deny"` on read-only agents (`apollo`, `athena`, `zeus`)
-
-## [v2.5.1] - 2026-12-03
+## [v2.5.1] - 2026-12-09
 
 ### 🆕 What's New
-- **Accurate Async Skill Search** — `pantheon_skill_search` is async, ranks by whole-token matches, and returns real built-in `SKILL.md` paths.
+- **Async Skill Search & Real Paths** — `pantheon_skill_search` is async, ranks whole tokens, and resolves real built-in `SKILL.md` paths.
 - **JEV Sees Your Skills & Agents** — JEV discovers host/project skills and project agents by name with keyword parity.
 - **Smarter Forge & Ephemeral Workers** — Skills, project/global scope, project-agent base, and enforced `readOnly`.
+- **Fast-Path Default & Token Telemetry** — Bounded tasks default to `fast-path-execution` with prompt/token audit and benchmark harness.
+- **KV Cache Preservation** — Deterministic choice, skill, and agent ordering keeps model prompt prefixes cacheable across turns.
+- **Roster Schema v2 & Wave Guard** — Declarative scopes, `suggested_model`, read-only permission lint, and disjoint `ownedFiles` checks.
 
 ### Added
 - **pantheon_agent_forge** — `skills` (validated against installed skills), `scope: project|global`, overwrite guard, `reasoning_effort` and `mcp_tools` frontmatter
 - **ephemeral-worker** — `skills` param injects absolute `SKILL.md` paths; `baseAgent` may be a project `.opencode/agents/<name>.md`
 - **jev** — host and project skill and agent discovery by name
+- **delegation-policy** — `assessDeepWorkNeed`, `assessParallelization`, `buildCachePreservationPlan`, `createReviewCycle`, and `selectDelegationWorkflow` (wired into `local-decision-turn.ts`)
+- **telemetry & audit** — `token-metrics.ts` (`TokenMetricsTracker`, `computeCacheHitRate`), `scripts/audit-prompt-sizes.mjs`, and `scripts/benchmark-subagents.mjs` (equal-budget + 2×2 ablation)
+- **roster** — added `schema_version: 2`, `suggested_model`, `scopes` (`write_scope`, `allowed_shell_patterns`), and read-only permission lint in `check:roster`
 
 ### Changed
+- 💥 **roster** — `roster.json` now requires `schema_version >= 2`, `suggested_model`, `scopes`, and `permission.execute: "deny"` on read-only agents (`apollo`, `athena`, `zeus`)
 - **skill-search** — async API with accurate scoring (short tokens match whole name segments only); Zeus resolves skill paths via `pantheon_skill_search`
-- **ephemeral-worker** — explicit `readOnly: true` is enforced (rejects mutating base agents, discards worktree mutations)
+- **ephemeral-worker** — explicit `readOnly: true` is enforced (rejects mutating base agents, discards worktree mutations) and dynamic metadata moves after static prefix lines
+- **step-ledger** — enforces disjoint `ownedFiles` across same-wave concurrent steps and `isCallerAllowedToTarget` matrix on `execute_step` / `spawn_ephemeral`
 
 ### Fixed
 - **skill-search** — built-in skill path resolution no longer guesses `.opencode/skills/<name>/SKILL.md`
+- **cache** — deterministic ordering in `prepareJevPresetRequest`, `mergeHostSkills`, `mergeHostAgents`, `readHostSkills`, `readHostAgents`, and `transformSkills` avoids prompt/KV cache busts
 
 ## [v2.5.0] - 2026-12-01
 
