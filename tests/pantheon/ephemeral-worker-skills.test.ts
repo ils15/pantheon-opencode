@@ -34,7 +34,10 @@ test('spawnEphemeralWorker injects absolute skill paths and rejects unknown skil
     initGitRepo(repo)
     const skillDir = join(repo, '.agents', 'skills', 'my-proj-skill')
     mkdirSync(skillDir, { recursive: true })
-    writeFileSync(join(skillDir, 'SKILL.md'), '---\nname: my-proj-skill\ndescription: x\n---\nbody\n')
+    writeFileSync(
+      join(skillDir, 'SKILL.md'),
+      '---\nname: my-proj-skill\ndescription: x\n---\nbody\n',
+    )
 
     let prompt = ''
     const ok = await spawnEphemeralWorker({

@@ -1012,7 +1012,8 @@ export function createStepLedgerTool(
         },
         readOnly: {
           type: 'boolean',
-          description: 'When true on spawn_ephemeral, defaults baseAgent to apollo and mechanically rejects mutating base agents / discards worker mutations',
+          description:
+            'When true on spawn_ephemeral, defaults baseAgent to apollo and mechanically rejects mutating base agents / discards worker mutations',
         },
         skills: {
           type: 'array',

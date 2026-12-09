@@ -39,7 +39,7 @@ test('Zeus instructions enforce proactive project-scoped skill decision flow', (
   // Hybrid internal & external skill handoff & verification
   assert.match(zeus, /\.opencode\/skills\//i)
   assert.match(zeus, /Skills \(Internal & External\)/i)
-  assert.match(zeus, /Skill: <name> \(Path: \.opencode\/skills\/<name>\/SKILL\.md\)/i)
+  assert.match(zeus, /Skill: <name> \(Path: <returned path>\)/i)
   assert.match(zeus, /instruct the specialist to read `SKILL\.md` before implementation/i)
 
   // Proactive Project Specialist Decision Flow (Agent Forge)
@@ -69,13 +69,13 @@ test('orchestrate-with-zeus prompt guides proactive project skill installation',
   assert.match(prompt, /never recommend or install global skills/i)
 })
 
-test('skill-search-tool produces project-scoped non-interactive install commands', () => {
+test('skill-search-tool produces project-scoped non-interactive install commands', async () => {
   const def = createV2SkillSearchDefinition()
   assert.match(def.description, /\.agents\/skills\//i)
   assert.match(def.description, /question tool/i)
 
   // Test with a simulated external entry format
-  const searchResult = executeSkillSearch({ query: 'testing', sources: ['installed'] })
+  const searchResult = await executeSkillSearch({ query: 'testing', sources: ['installed'] })
   assert.equal(searchResult.ok, true)
   for (const item of searchResult.results) {
     assert.equal(item.installed, true)

@@ -13,6 +13,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+## [v2.5.1] - 2026-12-03
+
+### 🆕 What's New
+- **Accurate Async Skill Search** — `pantheon_skill_search` is async, ranks by whole-token matches, and returns real built-in `SKILL.md` paths.
+- **JEV Sees Your Skills & Agents** — JEV discovers host/project skills and project agents by name with keyword parity.
+- **Smarter Forge & Ephemeral Workers** — Skills, project/global scope, project-agent base, and enforced `readOnly`.
+
+### Added
+- **pantheon_agent_forge** — `skills` (validated against installed skills), `scope: project|global`, overwrite guard, `reasoning_effort` and `mcp_tools` frontmatter
+- **ephemeral-worker** — `skills` param injects absolute `SKILL.md` paths; `baseAgent` may be a project `.opencode/agents/<name>.md`
+- **jev** — host and project skill and agent discovery by name
+
+### Changed
+- **skill-search** — async API with accurate scoring (short tokens match whole name segments only); Zeus resolves skill paths via `pantheon_skill_search`
+- **ephemeral-worker** — explicit `readOnly: true` is enforced (rejects mutating base agents, discards worktree mutations)
+
+### Fixed
+- **skill-search** — built-in skill path resolution no longer guesses `.opencode/skills/<name>/SKILL.md`
+
 ## [v2.5.0] - 2026-12-01
 
 ### 🆕 What's New

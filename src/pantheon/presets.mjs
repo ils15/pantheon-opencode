@@ -28,7 +28,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { load } from 'js-yaml'
 
-export const EFFORT_RANK = { low: 0, medium: 1, high: 2 }
+export const EFFORT_RANK = { low: 0, medium: 1, high: 2, max: 3 }
 
 /**
  * Capability table: reasoning-effort ceiling + image-input (vision) support.
@@ -83,6 +83,8 @@ export const CAPABILITY_TABLE = [
   // BARE prefix — needed for opencode-go/deepseek-v4-pro (segment match);
   // provider-scoped deepseek/deepseek-v4-pro entry still wins by length.
   { prefix: 'deepseek-v4-pro', maxEffort: 'high', stripEffort: false, vision: false },
+  // deepseek-v4.1-flash (opencode-go): bare segment prefix; vision-capable.
+  { prefix: 'deepseek-v4.1-flash', maxEffort: 'max', stripEffort: false, vision: true },
   // opencode (Zen free tier) — bare segment prefixes for opencode/<model>.
   // big-pickle / nemotron-3-super-free / north-mini-code-free verified
   // text-only via models.dev (2026-08-27).
@@ -113,7 +115,7 @@ export const CAPABILITY_TABLE = [
  * last '/' starts with the prefix. Longest matching prefix wins.
  *
  * @param {string} model model ID (e.g. "deepseek/deepseek-v4-flash")
- * @returns {{prefix: string, maxEffort: 'low'|'medium'|'high'|null, stripEffort: boolean, vision: boolean}}
+ * @returns {{prefix: string, maxEffort: 'low'|'medium'|'high'|'max'|null, stripEffort: boolean, vision: boolean}}
  */
 export function capabilityEntry(model) {
   const matches = CAPABILITY_TABLE.filter((entry) => {
@@ -137,8 +139,8 @@ export function capabilityEntry(model) {
  * - rank(requested) > rank(maxEffort) → clamp to maxEffort.
  *
  * @param {string} model
- * @param {'low'|'medium'|'high'|null|undefined} [requestedEffort]
- * @returns {{variant: 'low'|'medium'|'high'|null, clamped: boolean}}
+ * @param {'low'|'medium'|'high'|'max'|null|undefined} [requestedEffort]
+ * @returns {{variant: 'low'|'medium'|'high'|'max'|null, clamped: boolean}}
  */
 export function normalizeCapability(model, requestedEffort) {
   const entry = capabilityEntry(model)

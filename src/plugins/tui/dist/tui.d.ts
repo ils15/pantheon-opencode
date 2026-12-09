@@ -1,3 +1,4 @@
+import { Plugin } from "@opencode/plugin/tui";
 import { Accessor } from "solid-js";
 import { Context, KeymapLayer, PanelInput } from "@opencode/plugin/tui/context";
 //#region src/cockpit-state.d.ts
@@ -713,11 +714,11 @@ export declare function collectDispatch(context: any, sessionID: string | undefi
 export declare function collectCockpitChildren(context: any, sessionID: string | undefined): CockpitChildEntry[];
 /** Cockpit header/gauge telemetry via the V2 accessors the sidebar uses. */
 export declare function collectCockpitTelemetry(context: any, sessionID: string | undefined): {
-  title?: any;
-  modelName?: string;
+  sessionCost?: any;
   contextTokens: number;
   contextWindow: number;
-  sessionCost?: any;
+  modelName?: string;
+  title?: any;
 };
 /** Enrich pre-collected dispatch entries with live child activity from cached
  *  child transcripts (used by the full-width dispatch panel). */
@@ -1193,10 +1194,7 @@ export type FooterModel = {
   running: Accessor<number>;
 };
 export declare function createFooterModel(context: any, sessionID: () => string | undefined): FooterModel;
-declare const plugin: {
-  id: string;
-  setup(context: Context): (() => void) | undefined;
-};
+declare const plugin: Plugin.Definition;
 //#endregion
 export { type ContextProgressTone, plugin as default };
 //# sourceMappingURL=tui.d.ts.map

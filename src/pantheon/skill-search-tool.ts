@@ -17,6 +17,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 // @ts-expect-error scripts/skill-search.mjs is a plain Node ESM script without bundled .d.ts
 import { searchSkillSources } from '../../scripts/skill-search.mjs'
 import { PANTHEON_SKILL_CATALOG } from './pantheon-decision-catalog.ts'
@@ -42,6 +43,39 @@ export interface InstalledSkillRecord {
   readonly scope: 'internal' | 'project' | 'global'
 }
 
+function readYamlScalar(yaml: string, key: string): string | undefined {
+  const lines = yaml.split(/\r?\n/)
+  const keyRe = new RegExp(`^${key}:\\s*(.*)$`)
+  for (let i = 0; i < lines.length; i++) {
+    const m = (lines[i] as string).match(keyRe)
+    if (!m) continue
+    const rest = (m[1] ?? '').trim()
+    const block = rest.match(/^([|>])[+-]?\s*(?:#.*)?$/)
+    if (block) {
+      const folded = block[1] === '>'
+      const body: string[] = []
+      for (let j = i + 1; j < lines.length; j++) {
+        const line = lines[j] as string
+        if (line.trim() !== '' && !/^\s/.test(line)) break
+        body.push(line.trim())
+      }
+      while (body.length > 0 && body[body.length - 1] === '') body.pop()
+      const text = folded
+        ? body
+            .join('\n')
+            .split(/\n{2,}/)
+            .map((para) => para.split('\n').filter(Boolean).join(' '))
+            .join('\n')
+        : body.join('\n')
+      return text.trim()
+    }
+    const quoted = rest.match(/^(["'])(.*)\1\s*(?:#.*)?$/)
+    if (quoted) return (quoted[2] ?? '').trim()
+    return rest.replace(/\s+#.*$/, '').trim()
+  }
+  return undefined
+}
+
 export function extractSkillMetadata(
   content: string,
   fallbackName: string,
@@ -51,10 +85,10 @@ export function extractSkillMetadata(
   const fmMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---/)
   const yaml = fmMatch?.[1]
   if (yaml) {
-    const nameMatch = yaml.match(/^name:\s*["']?([^"'\r\n]+)["']?/m)
-    if (nameMatch?.[1]) name = nameMatch[1].trim()
-    const descMatch = yaml.match(/^description:\s*["']?([^"'\r\n]+)["']?/m)
-    if (descMatch?.[1]) description = descMatch[1].trim()
+    const n = readYamlScalar(yaml, 'name')
+    if (n) name = n
+    const d = readYamlScalar(yaml, 'description')
+    if (d) description = d
   }
   if (!description) {
     const withoutFm = content.replace(/^---\r?\n[\s\S]*?\r?\n---/, '').trim()
@@ -70,17 +104,26 @@ export function extractSkillMetadata(
   return { name, description }
 }
 
+/** Resolve the package's own `src/skills/` dir (works from src/, bundled plugin/, user projects). */
+export function resolveBuiltinSkillsDir(): string | undefined {
+  const candidates = ['../skills', 'skills', '../src/skills', '../../src/skills', 'src/skills'].map(
+    (rel) => fileURLToPath(new URL(rel, import.meta.url)),
+  )
+  return candidates.find((c) => existsSync(c))
+}
+
 export function scanInstalledSkills(
   cwd: string = process.cwd(),
 ): Map<string, InstalledSkillRecord> {
   const map = new Map<string, InstalledSkillRecord>()
 
   // 1. Built-in Pantheon catalog (internal base)
+  const builtinDir = resolveBuiltinSkillsDir()
   for (const entry of PANTHEON_SKILL_CATALOG) {
     map.set(entry.id.toLowerCase(), {
       id: entry.id,
       description: entry.description,
-      path: `src/skills/${entry.id}/SKILL.md`,
+      path: builtinDir ? join(builtinDir, entry.id, 'SKILL.md') : `src/skills/${entry.id}/SKILL.md`,
       scope: 'internal',
     })
   }
@@ -239,10 +282,19 @@ export function scoreSkillMatch(
   return { score, matchedTokens }
 }
 
-export function executeSkillSearch(
+export type ExternalSearchFn = (
+  query: string,
+  opts: { limit: number; sources: string[] },
+) => Promise<{
+  ok?: boolean
+  entries?: Array<{ skill: string; source: string; installs?: number | null; url?: string }>
+  failures?: string[]
+}>
+
+export async function executeSkillSearch(
   input: Record<string, unknown>,
-  options: { cwd?: string } = {},
-): SkillSearchOutput {
+  options: { cwd?: string; searchExternal?: ExternalSearchFn } = {},
+): Promise<SkillSearchOutput> {
   const query = typeof input.query === 'string' ? input.query.trim() : ''
   if (query.length === 0) {
     return { ok: false, query: '', count: 0, results: [], failures: ['query must be non-empty'] }
@@ -298,11 +350,10 @@ export function executeSkillSearch(
   // 2. External tiers (Anthropic, skills.sh, GitHub)
   const externalSources = ['anthropic', 'skills-sh', 'github'].filter((s) => sources.has(s))
 
-  if (externalSources.length > 0 && scoredResults.length < limit) {
+  if (externalSources.length > 0) {
     try {
-      const extLimit = limit - scoredResults.length
-      const extRes = searchSkillSources(query, {
-        limit: extLimit,
+      const extRes = await (options.searchExternal ?? searchSkillSources)(query, {
+        limit,
         sources: externalSources,
       })
 
@@ -321,7 +372,7 @@ export function executeSkillSearch(
           const installedRecord =
             installedMap.get(entry.skill.toLowerCase()) || installedMap.get(bareName)
 
-          const { score } = scoreSkillMatch(entry.skill, entry.skill, tokens)
+          const { score } = scoreSkillMatch(bareName, bareName, tokens)
           if (score < minThreshold && !isInstalled) {
             continue
           }
@@ -380,7 +431,7 @@ export function createV2SkillSearchDefinition(defaultDir?: string): V2ToolDef {
     execute: async (input: Record<string, unknown>, context?: unknown) => {
       const cwd = resolveToolCwd(context, defaultDir)
       return {
-        output: JSON.stringify(executeSkillSearch(input, { cwd }), null, 2),
+        output: JSON.stringify(await executeSkillSearch(input, { cwd }), null, 2),
       }
     },
   }
