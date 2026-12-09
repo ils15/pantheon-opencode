@@ -649,7 +649,7 @@ async function updateActivePreset(
       }
       const model = args.model
       const effort = args.effort
-      let variantInfo: { variant: 'low' | 'medium' | 'high' | null; clamped: boolean }
+      let variantInfo: { variant: 'low' | 'medium' | 'high' | 'max' | null; clamped: boolean }
       try {
         variantInfo = normalizeCapability(model, effort)
       } catch (error: unknown) {
