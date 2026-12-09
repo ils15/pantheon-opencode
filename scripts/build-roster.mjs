@@ -22,6 +22,119 @@ const ROOT = join(__dirname, '..')
 const ROSTER_PATH = join(ROOT, 'src', 'agents', 'roster.json')
 const AGENTS_DIR = join(ROOT, 'src', 'agents')
 
+const ROSTER_SCHEMA_VERSION = 2
+const MODEL_REF_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._:+-]*$/
+const READ_ONLY_DENIED_TOOLS = ['edit', 'bash', 'shell', 'execute']
+
+function isStringArray(value) {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string' && item.length > 0)
+}
+
+function isReadOnlyAgent(agent) {
+  if (agent.read_only === true) return true
+  const writeScope = agent.scopes?.write_scope
+  const shellPatterns = agent.scopes?.allowed_shell_patterns
+  if (
+    Array.isArray(writeScope) &&
+    writeScope.length === 0 &&
+    Array.isArray(shellPatterns) &&
+    shellPatterns.length === 0
+  ) {
+    return true
+  }
+  const perm = agent.permission ?? {}
+  return perm.edit === 'deny' && (perm.bash === 'deny' || perm.shell === 'deny')
+}
+
+export function lintRoster(manifest) {
+  const errors = []
+
+  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
+    return ['Roster manifest must be a JSON object.']
+  }
+
+  if (
+    typeof manifest.schema_version !== 'number' ||
+    !Number.isInteger(manifest.schema_version) ||
+    manifest.schema_version < ROSTER_SCHEMA_VERSION
+  ) {
+    errors.push(
+      `Roster manifest must declare integer schema_version >= ${ROSTER_SCHEMA_VERSION} (got ${JSON.stringify(manifest.schema_version)}).`,
+    )
+  }
+
+  const agents = manifest.agents
+  if (!agents || typeof agents !== 'object' || Array.isArray(agents)) {
+    errors.push('Roster manifest must declare an "agents" object.')
+    return errors
+  }
+
+  for (const key of Object.keys(agents).sort()) {
+    const agent = agents[key]
+    if (!agent || typeof agent !== 'object' || Array.isArray(agent)) {
+      errors.push(`[${key}] Agent entry must be an object.`)
+      continue
+    }
+
+    if (
+      typeof agent.suggested_model !== 'string' ||
+      !MODEL_REF_PATTERN.test(agent.suggested_model)
+    ) {
+      errors.push(
+        `[${key}] Missing or invalid suggested_model (expected "provider/model-id", got ${JSON.stringify(agent.suggested_model)}).`,
+      )
+    }
+
+    if (!agent.scopes || typeof agent.scopes !== 'object' || Array.isArray(agent.scopes)) {
+      errors.push(`[${key}] Missing "scopes" object (write_scope, allowed_shell_patterns).`)
+    } else {
+      if (!isStringArray(agent.scopes.write_scope)) {
+        errors.push(`[${key}] scopes.write_scope must be an array of non-empty strings.`)
+      }
+      if (!isStringArray(agent.scopes.allowed_shell_patterns)) {
+        errors.push(`[${key}] scopes.allowed_shell_patterns must be an array of non-empty strings.`)
+      }
+    }
+
+    const perm = agent.permission
+    if (!perm || typeof perm !== 'object' || Array.isArray(perm)) {
+      errors.push(`[${key}] Missing "permission" object.`)
+      continue
+    }
+
+    if (
+      perm.edit === 'deny' &&
+      Array.isArray(agent.scopes?.write_scope) &&
+      agent.scopes.write_scope.length > 0
+    ) {
+      errors.push(`[${key}] Agent denies "edit" so scopes.write_scope must be empty.`)
+    }
+
+    if (
+      perm.bash === 'deny' &&
+      perm.shell === 'deny' &&
+      Array.isArray(agent.scopes?.allowed_shell_patterns) &&
+      agent.scopes.allowed_shell_patterns.length > 0
+    ) {
+      errors.push(
+        `[${key}] Agent denies both "bash" and "shell" so scopes.allowed_shell_patterns must be empty.`,
+      )
+    }
+
+    if (isReadOnlyAgent(agent)) {
+      for (const tool of READ_ONLY_DENIED_TOOLS) {
+        if (perm[tool] !== 'deny') {
+          errors.push(
+            `[${key}] Read-only agent must set permission.${tool} to "deny" (got ${JSON.stringify(perm[tool])}).`,
+          )
+        }
+      }
+    }
+  }
+
+  return errors
+}
+
 export function formatFrontmatter(agent) {
   const lines = ['---']
 
@@ -33,6 +146,33 @@ export function formatFrontmatter(agent) {
   if (agent.reasoning_effort) lines.push(`reasoning_effort: ${agent.reasoning_effort}`)
   if (agent.temperature !== undefined && agent.temperature !== null) {
     lines.push(`temperature: ${agent.temperature}`)
+  }
+  if (agent.suggested_model) {
+    lines.push(`suggested_model: ${agent.suggested_model}`)
+  }
+
+  if (agent.scopes && typeof agent.scopes === 'object') {
+    lines.push('scopes:')
+    if (Array.isArray(agent.scopes.write_scope)) {
+      if (agent.scopes.write_scope.length === 0) {
+        lines.push('  write_scope: []')
+      } else {
+        lines.push('  write_scope:')
+        for (const pattern of agent.scopes.write_scope) {
+          lines.push(`    - ${JSON.stringify(pattern)}`)
+        }
+      }
+    }
+    if (Array.isArray(agent.scopes.allowed_shell_patterns)) {
+      if (agent.scopes.allowed_shell_patterns.length === 0) {
+        lines.push('  allowed_shell_patterns: []')
+      } else {
+        lines.push('  allowed_shell_patterns:')
+        for (const pattern of agent.scopes.allowed_shell_patterns) {
+          lines.push(`    - ${JSON.stringify(pattern)}`)
+        }
+      }
+    }
   }
 
   if (agent.permission && Object.keys(agent.permission).length > 0) {
@@ -95,6 +235,15 @@ export function buildRoster({ check = false } = {}) {
 
   const raw = readFileSync(ROSTER_PATH, 'utf8')
   const manifest = JSON.parse(raw)
+  const lintErrors = lintRoster(manifest)
+  if (lintErrors.length > 0) {
+    for (const err of lintErrors) {
+      console.error(`[LINT] ${err}`)
+    }
+    console.error('\n❌ Roster contract lint failed.')
+    process.exit(1)
+  }
+
   const agents = manifest.agents ?? {}
   const agentKeys = Object.keys(agents).sort()
 

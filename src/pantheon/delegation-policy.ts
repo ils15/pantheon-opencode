@@ -213,3 +213,150 @@ export function evaluateV2Delegation(
     caller === 'zeus' || ((caller === 'athena' || caller === 'hermes') && target === 'apollo')
   return pantheonTargets.every(callerMayTarget) ? 'allow' : 'deny'
 }
+
+export type WorkflowMode = 'fast-path' | 'deep-track'
+
+export type TaskRiskLevel = 'low' | 'medium' | 'high'
+
+export interface BoundedTaskInput {
+  touchedFilesCount: number
+  estimatedDiffLines?: number
+  risk?: TaskRiskLevel
+  hasSchemaMigration?: boolean
+  hasAuthOrSecurityChange?: boolean
+  hasBreakingApiChange?: boolean
+  explicitPlanRequested?: boolean
+  ambiguous?: boolean
+  requiredSkills?: readonly string[]
+  requiresReview?: boolean
+}
+
+export interface ReviewCycleSpec {
+  reviewer: 'themis'
+  mode: 'inline-self-check' | 'cycle'
+  maxIterations: number
+  escalateTo: 'zeus'
+  steps: readonly string[]
+  trigger: string
+}
+
+export interface WorkflowSelection {
+  workflow: WorkflowMode
+  defaultSkill: 'fast-path-execution' | 'spec-driven-development'
+  preferSkillOverPersona: boolean
+  skipAthenaPlanning: boolean
+  skipCouncil: boolean
+  reviewCycle: ReviewCycleSpec
+  reason: string
+}
+
+const FAST_PATH_MAX_FILES = 2
+const FAST_PATH_MAX_DIFF_LINES = 50
+const DEFAULT_THEMIS_CYCLE_ITERATIONS = 2
+
+/**
+ * Determine whether a task satisfies the boundedness criteria for fast-path-execution.
+ * Bounded tasks touch <= 2 files, <= 50 diff lines (when estimated), carry low risk,
+ * and have clear, non-ambiguous scope without an explicit plan/deepwork request.
+ */
+export function isBoundedTask(input: BoundedTaskInput): boolean {
+  if (input.explicitPlanRequested || input.ambiguous) return false
+  if (input.hasSchemaMigration || input.hasAuthOrSecurityChange || input.hasBreakingApiChange) {
+    return false
+  }
+  if (input.risk === 'medium' || input.risk === 'high') return false
+  if (!Number.isFinite(input.touchedFilesCount) || input.touchedFilesCount < 0) return false
+  if (input.touchedFilesCount > FAST_PATH_MAX_FILES) return false
+  if (
+    input.estimatedDiffLines !== undefined &&
+    (!Number.isFinite(input.estimatedDiffLines) ||
+      input.estimatedDiffLines > FAST_PATH_MAX_DIFF_LINES)
+  ) {
+    return false
+  }
+  return true
+}
+
+/**
+ * Model review as a bounded cycle with @themis (`implement -> review -> remediate -> re-verify`)
+ * for non-trivial or flagged changes, and inline self-check for low-risk bounded edits.
+ */
+export function createReviewCycle(
+  options: { required?: boolean; maxIterations?: number; trigger?: string } = {},
+): ReviewCycleSpec {
+  const required = options.required ?? true
+  const maxIterations = Math.max(1, options.maxIterations ?? DEFAULT_THEMIS_CYCLE_ITERATIONS)
+  if (!required) {
+    return {
+      reviewer: 'themis',
+      mode: 'inline-self-check',
+      maxIterations,
+      escalateTo: 'zeus',
+      steps: ['implement', 'targeted-test-slice', 'report-receipt'],
+      trigger: options.trigger ?? 'low-risk-bounded-edit',
+    }
+  }
+  return {
+    reviewer: 'themis',
+    mode: 'cycle',
+    maxIterations,
+    escalateTo: 'zeus',
+    steps: ['implement', 'themis-review', 'remediate-findings', 'themis-reverify'],
+    trigger: options.trigger ?? 'risk-or-scope-escalation',
+  }
+}
+
+/**
+ * Select the default workflow for a task.
+ * Bounded tasks default to `fast-path-execution`, favoring attached skills over
+ * spawning extra domain personas and modeling any required review as a @themis cycle.
+ */
+export function selectDelegationWorkflow(input: BoundedTaskInput): WorkflowSelection {
+  const bounded = isBoundedTask(input)
+  if (bounded) {
+    const reviewRequired = input.requiresReview === true
+    return {
+      workflow: 'fast-path',
+      defaultSkill: 'fast-path-execution',
+      preferSkillOverPersona: true,
+      skipAthenaPlanning: true,
+      skipCouncil: true,
+      reviewCycle: createReviewCycle({
+        required: reviewRequired,
+        trigger: reviewRequired ? 'explicit-review-requested' : 'bounded-fast-path-default',
+      }),
+      reason:
+        input.requiredSkills && input.requiredSkills.length > 0
+          ? `Bounded task (<= ${FAST_PATH_MAX_FILES} files): defaulting to fast-path-execution with skill(s) [${input.requiredSkills.join(', ')}] on a single specialist`
+          : `Bounded task (<= ${FAST_PATH_MAX_FILES} files): defaulting to fast-path-execution on a single specialist`,
+    }
+  }
+
+  const triggers: string[] = []
+  if (input.explicitPlanRequested) triggers.push('explicit-plan-requested')
+  if (input.ambiguous) triggers.push('ambiguous-scope')
+  if (input.touchedFilesCount > FAST_PATH_MAX_FILES) triggers.push('files>2')
+  if (
+    input.estimatedDiffLines !== undefined &&
+    input.estimatedDiffLines > FAST_PATH_MAX_DIFF_LINES
+  ) {
+    triggers.push('diff>50')
+  }
+  if (input.hasSchemaMigration) triggers.push('schema-migration')
+  if (input.hasAuthOrSecurityChange) triggers.push('auth-or-security')
+  if (input.hasBreakingApiChange) triggers.push('breaking-api')
+  if (input.risk === 'medium' || input.risk === 'high') triggers.push(`risk=${input.risk}`)
+
+  return {
+    workflow: 'deep-track',
+    defaultSkill: 'spec-driven-development',
+    preferSkillOverPersona: true,
+    skipAthenaPlanning: false,
+    skipCouncil: false,
+    reviewCycle: createReviewCycle({
+      required: true,
+      trigger: triggers.join(', ') || 'unbounded-task',
+    }),
+    reason: `Unbounded or sensitive task (${triggers.join(', ') || 'scope-exceeded'}): routing via deep-track with @themis review cycle`,
+  }
+}

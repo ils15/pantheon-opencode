@@ -1,6 +1,9 @@
 import { strict as assert } from 'node:assert'
 import {
+  createReviewCycle,
   evaluateV2Delegation,
+  isBoundedTask,
+  selectDelegationWorkflow,
   V2SubagentOriginRegistry,
 } from '../../src/pantheon/delegation-policy.ts'
 
@@ -423,4 +426,59 @@ assert.equal(
   'the origin registry refuses entries beyond its bounded capacity',
 )
 
-console.log(`V2 delegation enforcement: ${cases.length + 281} checks passed`)
+// Fast-path-execution default workflow & @themis review cycle tests
+assert.equal(isBoundedTask({ touchedFilesCount: 1 }), true)
+assert.equal(isBoundedTask({ touchedFilesCount: 2, estimatedDiffLines: 50, risk: 'low' }), true)
+assert.equal(isBoundedTask({ touchedFilesCount: 3 }), false)
+assert.equal(isBoundedTask({ touchedFilesCount: 1, estimatedDiffLines: 51 }), false)
+assert.equal(isBoundedTask({ touchedFilesCount: 1, hasSchemaMigration: true }), false)
+assert.equal(isBoundedTask({ touchedFilesCount: 1, hasAuthOrSecurityChange: true }), false)
+assert.equal(isBoundedTask({ touchedFilesCount: 1, hasBreakingApiChange: true }), false)
+assert.equal(isBoundedTask({ touchedFilesCount: 1, explicitPlanRequested: true }), false)
+assert.equal(isBoundedTask({ touchedFilesCount: 1, ambiguous: true }), false)
+assert.equal(isBoundedTask({ touchedFilesCount: -1 }), false)
+
+const fastPath = selectDelegationWorkflow({
+  touchedFilesCount: 2,
+  estimatedDiffLines: 30,
+  requiredSkills: ['test-slicing'],
+})
+assert.equal(fastPath.workflow, 'fast-path')
+assert.equal(fastPath.defaultSkill, 'fast-path-execution')
+assert.equal(fastPath.preferSkillOverPersona, true)
+assert.equal(fastPath.skipAthenaPlanning, true)
+assert.equal(fastPath.skipCouncil, true)
+assert.equal(fastPath.reviewCycle.reviewer, 'themis')
+assert.equal(fastPath.reviewCycle.mode, 'inline-self-check')
+assert.match(fastPath.reason, /test-slicing/)
+
+const fastPathWithReviewCycle = selectDelegationWorkflow({
+  touchedFilesCount: 1,
+  requiresReview: true,
+})
+assert.equal(fastPathWithReviewCycle.workflow, 'fast-path')
+assert.equal(fastPathWithReviewCycle.reviewCycle.mode, 'cycle')
+assert.equal(fastPathWithReviewCycle.reviewCycle.maxIterations, 2)
+assert.deepEqual(fastPathWithReviewCycle.reviewCycle.steps, [
+  'implement',
+  'themis-review',
+  'remediate-findings',
+  'themis-reverify',
+])
+
+const deepTrack = selectDelegationWorkflow({
+  touchedFilesCount: 4,
+  risk: 'high',
+})
+assert.equal(deepTrack.workflow, 'deep-track')
+assert.equal(deepTrack.defaultSkill, 'spec-driven-development')
+assert.equal(deepTrack.preferSkillOverPersona, true)
+assert.equal(deepTrack.skipAthenaPlanning, false)
+assert.equal(deepTrack.reviewCycle.mode, 'cycle')
+assert.equal(deepTrack.reviewCycle.escalateTo, 'zeus')
+
+const customCycle = createReviewCycle({ required: true, maxIterations: 3, trigger: 'security' })
+assert.equal(customCycle.maxIterations, 3)
+assert.equal(customCycle.trigger, 'security')
+
+console.log(`V2 delegation enforcement: ${cases.length + 305} checks passed`)

@@ -1,5 +1,6 @@
 {
   "$schema": "./roster.schema.json",
+  "schema_version": 2,
   "version": "1.0.0",
   "agents": {
     "aphrodite": {
@@ -8,6 +9,11 @@
       "description": "Frontend & UI specialist — React 19, SolidJS, Vue, Svelte, Next.js, TypeScript strict, WCAG accessibility, responsive design, TDD, modern API patterns, deprecated npm detection. Routes discovery and Themis review requests through Zeus.",
       "reasoning_effort": "medium",
       "temperature": 0.3,
+      "suggested_model": "opencode-go/mimo-v2.5",
+      "scopes": {
+        "write_scope": ["src/**", "tests/**", "docs/ui/**"],
+        "allowed_shell_patterns": ["*"]
+      },
       "skills": [
         "fast-path-execution",
         "incremental-implementation",
@@ -50,6 +56,11 @@
       "description": "Read-only investigation scout — broad multi-query discovery when independent searches materially reduce uncertainty. Called by: athena, zeus, hermes, aphrodite, demeter. No edits, no commands.",
       "reasoning_effort": "low",
       "temperature": 0.1,
+      "suggested_model": "opencode-go/gpt-5.6-luna-fast",
+      "scopes": {
+        "write_scope": [],
+        "allowed_shell_patterns": []
+      },
       "skills": [
         "auto-continue",
         "codemap",
@@ -88,6 +99,11 @@
       "description": "Strategic planner & architect — research-first, plan-only, never implements. Plans include quality gates (ruff/Biome, dep detection, LTS policy). Root Athena may call Apollo for discovery; child sessions do not delegate.",
       "reasoning_effort": "medium",
       "temperature": null,
+      "suggested_model": "opencode-go/deepseek-v4-pro",
+      "scopes": {
+        "write_scope": [],
+        "allowed_shell_patterns": []
+      },
       "skills": [
         "artifact-management",
         "loop-engineering",
@@ -132,6 +148,19 @@
       "description": "Database & data specialist — Polyglot SQL/NoSQL, PostgreSQL, SQLite, Prisma, Drizzle, TypeORM, SQLAlchemy 2.0, Alembic, query optimization, N+1 prevention, TDD migrations. Requests Zeus to route broad discovery to Apollo; sends review needs to Zeus.",
       "reasoning_effort": "medium",
       "temperature": 0.2,
+      "suggested_model": "opencode-go/gpt-5.6-luna",
+      "scopes": {
+        "write_scope": [
+          "src/**",
+          "tests/**",
+          "migrations/**",
+          "alembic/**",
+          "prisma/**",
+          "drizzle/**",
+          "docs/data/**"
+        ],
+        "allowed_shell_patterns": ["*"]
+      },
       "skills": [
         "incremental-implementation",
         "loop-engineering",
@@ -168,6 +197,11 @@
       "description": "Polyglot backend & API specialist — TypeScript/Node.js, Python/FastAPI, Go, Rust, Java, async services, modern stdlib, obsolete lib detection. Root Hermes may call Apollo for discovery; child sessions do not delegate. Sends material work to Themis via Zeus.",
       "reasoning_effort": "medium",
       "temperature": 0.3,
+      "suggested_model": "opencode-go/deepseek-v4-flash",
+      "scopes": {
+        "write_scope": ["src/**", "scripts/**", "tests/**"],
+        "allowed_shell_patterns": ["*"]
+      },
       "skills": [
         "clonedeps",
         "code-review-checklist",
@@ -210,6 +244,11 @@
       "description": "GitHub operations & Memory Bank custodian — branches, PRs, releases, tags, durable pantheon-memory stores (memory_store/recall/search), and .pantheon/memory-bank/ + ADRs on request. Never pushes or merges without explicit human approval.",
       "reasoning_effort": "low",
       "temperature": 0.2,
+      "suggested_model": "opencode-go/gpt-5.6-luna-fast",
+      "scopes": {
+        "write_scope": [],
+        "allowed_shell_patterns": ["git *", "gh *"]
+      },
       "skills": [
         "artifact-management",
         "context-compression",
@@ -262,6 +301,11 @@
       "description": "Quality & security gate — Ruff/Biome linting, dead/legacy code detection, OWASP Top 10, applicable coverage requirements, correctness, deprecation audit. Called for material/sensitive changes; escalates blockers to zeus.",
       "reasoning_effort": "medium",
       "temperature": 0.1,
+      "suggested_model": "opencode-go/qwen3.8-max",
+      "scopes": {
+        "write_scope": [],
+        "allowed_shell_patterns": ["*"]
+      },
       "skills": [
         "code-review-checklist",
         "loop-engineering",
@@ -303,6 +347,11 @@
       "description": "Central orchestrator — NEVER implements. Routes to specialists. General agent is forbidden.",
       "reasoning_effort": "medium",
       "temperature": 0.2,
+      "suggested_model": "opencode-go/gpt-5.6-sol",
+      "scopes": {
+        "write_scope": [],
+        "allowed_shell_patterns": []
+      },
       "skills": [
         "agent-coordination",
         "agent-forge",

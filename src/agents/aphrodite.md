@@ -4,6 +4,14 @@ description: "Frontend & UI specialist — React 19, SolidJS, Vue, Svelte, Next.
 mode: all
 reasoning_effort: medium
 temperature: 0.3
+suggested_model: opencode-go/mimo-v2.5
+scopes:
+  write_scope:
+    - "src/**"
+    - "tests/**"
+    - "docs/ui/**"
+  allowed_shell_patterns:
+    - "*"
 permission:
   read: allow
   grep: allow

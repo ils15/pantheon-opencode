@@ -4,6 +4,11 @@ description: "Quality & security gate — Ruff/Biome linting, dead/legacy code d
 mode: all
 reasoning_effort: medium
 temperature: 0.1
+suggested_model: opencode-go/qwen3.8-max
+scopes:
+  write_scope: []
+  allowed_shell_patterns:
+    - "*"
 permission:
   read: allow
   grep: allow
