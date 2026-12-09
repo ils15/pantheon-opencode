@@ -1000,7 +1000,9 @@ function transformSkills(draft: SkillDraft): void {
 
   if (typeof editor.add === 'function') {
     try {
-      const entries = readdirSync(skillsDir, { withFileTypes: true })
+      const entries = readdirSync(skillsDir, { withFileTypes: true }).sort((a, b) =>
+        a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+      )
       for (const entry of entries) {
         if (!entry.isDirectory()) continue
         const skillId = entry.name
