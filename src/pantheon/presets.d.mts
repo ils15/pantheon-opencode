@@ -3,7 +3,7 @@
  * Consumed by src/plugin.ts via `import ... from './pantheon/presets.mjs'`.
  */
 
-export type Effort = 'low' | 'medium' | 'high'
+export type Effort = 'low' | 'medium' | 'high' | 'max'
 
 export declare const EFFORT_RANK: Record<Effort, number>
 
