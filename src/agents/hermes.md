@@ -4,6 +4,14 @@ description: "Polyglot backend & API specialist — TypeScript/Node.js, Python/F
 mode: all
 reasoning_effort: medium
 temperature: 0.3
+suggested_model: opencode-go/deepseek-v4-flash
+scopes:
+  write_scope:
+    - "src/**"
+    - "scripts/**"
+    - "tests/**"
+  allowed_shell_patterns:
+    - "*"
 permission:
   bash: allow
   shell: allow

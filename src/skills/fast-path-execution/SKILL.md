@@ -3,22 +3,18 @@ name: fast-path-execution
 description: "Fast-track and lean execution protocol. Bounded micro-edits (<= 2 files) skip council overhead; every problem gets one owner, no orchestrator re-verification, approval gates only for irreversible actions, and one worktree per specialist."
 ---
 
-# Fast-Path Execution
+# Fast-Path Execution (Default Bounded Workflow)
 
-> **Bounded changes do not require a multi-agent council. Bypass planning, discovery, and review overhead for direct specialist execution with inline verification.**
-
----
+> **Default workflow for bounded tasks.** Bounded changes do not require a multi-agent council or planning phase. Favor loading skills into one specialist over spawning domain personas, verify inline, and model any needed `@themis` review as a bounded cycle.
 
 ## Eligibility Criteria (Fast-Track)
 
-A task qualifies for the Fast-Path if **ALL** of the following hold:
+A task defaults to **Fast-Path Execution** if **ALL** of the following hold:
 - **Scope:** Touches $\le 2$ source files and $\le 50$ lines of diff.
 - **Risk:** Zero database schema migrations, zero auth/credential changes, zero breaking API contract modifications.
 - **Clarity:** The problem and solution are clear (bug fix, typo, CSS adjustment, localized refactor).
 
-If ANY condition is violated, route via **Deep-Track** (Athena planning $\to$ Specialist $\to$ Themis gate).
-
----
+If ANY condition is violated, route via **Deep-Track** (Athena planning $\to$ Specialist $\to$ `@themis` review cycle).
 
 ## Fast-Path Protocol
 
@@ -26,32 +22,36 @@ If ANY condition is violated, route via **Deep-Track** (Athena planning $\to$ Sp
 User Request
      │
      ▼
-[Zeus Assessment: <= 2 files?]
-     ├── YES ──► Dispatch directly to Specialist (@hermes / @aphrodite / spawn_ephemeral hotfix)
-     │                 │
-     │                 ▼
-     │           [Implement change + Targeted Test Slice]
-     │                 │
-     │                 ▼
-     │           [Test passes?] ── YES ──► Report completion directly to User
-     │                 │
-     │                NO (unexpected regression)
-     │                 │
-     ▼                 ▼
-[Deep-Track: Council / Athena / Themis Review]
+[Zeus Assessment: <= 2 files & low risk?]
+     ├── YES (Default) ──► Single Specialist (@hermes / @aphrodite / spawn_ephemeral hotfix)
+     │                        + attach relevant SKILL.md (favor skills over domain personas)
+     │                        │
+     │                        ▼
+     │                  [Implement change + Targeted Test Slice]
+     │                        │
+     │                        ▼
+     │                  [Pass & low risk?] ── YES ──► Report completion directly to User
+     │                        │
+     │                       NO (regression / review triggered)
+     │                        │
+     │                        ▼
+     │                  [@themis Review Cycle (max 2 iterations)]
+     │                   implement ──► @themis review ──► remediate ──► re-verify
+     │                        │
+     │                       (exhausted / architectural)
+     ▼                        ▼
+[Deep-Track: Council / Athena / @themis Review Cycle]
 ```
-
----
 
 ## Execution Rules
 
-1. **Zero-Council:** Do NOT call `pantheon_jev_decide`, local selector, or Athena planning for an obvious route. Dispatch directly via native `subagent`.
-2. **Dedicated Lane:**
-   - Small bug, typo, isolated CSS: dispatch to `@hermes` (or `pantheon_step_ledger(action="spawn_ephemeral", role="hotfix")`).
-   - Backend logic, single endpoint: dispatch to `@hermes`.
+1. **Default for Bounded Tasks & Zero-Council:** Do NOT call `pantheon_jev_decide`, local selector, or Athena planning for a bounded route. Dispatch directly via native `subagent`.
+2. **Favor Skills Over Domain Personas:** When a bounded task needs specialized guidance (testing, security, UI review, DB queries), attach the relevant `SKILL.md` (`Skill: <name> (Path: <path>)`) to the single active implementer instead of spawning multiple domain persona subagents. One owner with the right skill beats multi-persona handoffs.
+3. **Dedicated Lane:**
+   - Small bug, typo, isolated CSS, backend logic, single endpoint: dispatch to `@hermes` (or `pantheon_step_ledger(action="spawn_ephemeral", role="hotfix")`).
    - Frontend component, style: dispatch to `@aphrodite`.
-3. **Inline Verification:** The specialist runs the sliced test (`test-slicing`), verifies GREEN, and completes the turn without requesting `@themis` review.
-4. **Hard Escalation Boundary:** If the fix unexpectedly breaks unrelated tests, touches 3+ files, or uncovers architectural debt, abort Fast-Path immediately and escalate to `@zeus` for Deep-Track orchestration.
+4. **Inline Verification & `@themis` Review Cycle:** For low-risk bounded edits, the specialist runs the sliced test (`test-slicing`), verifies GREEN, and completes without a separate review phase. When review is required or triggered by regression/risk, model review as a **bounded cycle** (`implement -> @themis review -> remediate findings -> @themis re-verify`, max 2 reflex iterations) rather than a one-way handoff.
+5. **Hard Escalation Boundary:** If the fix unexpectedly breaks unrelated tests, touches 3+ files, exhausts the 2-iteration `@themis` review cycle, or uncovers architectural debt, abort Fast-Path immediately and escalate to `@zeus` for Deep-Track orchestration.
 
 ### Execution Guardrails (TRIGGER / VERIFY / ON FAILURE)
 
@@ -92,8 +92,6 @@ trust the green it reports.
 - **ON FAILURE:** Add the missing file→test mapping or fix the message/contract, then re-run all three. A gate whose slice was never proven is not evidence.
 
 Squash merges make `git branch --merged` useless for cleanup: a squashed head is not an ancestor of `main`, so the merged listing never shows it. Delete branches by the PR's head SHA, not by an ancestry query.
-
----
 
 ## Lean Problem Solving
 

@@ -3,6 +3,10 @@ name: athena
 description: "Strategic planner & architect — research-first, plan-only, never implements. Plans include quality gates (ruff/Biome, dep detection, LTS policy). Root Athena may call Apollo for discovery; child sessions do not delegate."
 mode: all
 reasoning_effort: medium
+suggested_model: opencode-go/deepseek-v4-pro
+scopes:
+  write_scope: []
+  allowed_shell_patterns: []
 permission:
   edit: deny
   hashline_edit: deny

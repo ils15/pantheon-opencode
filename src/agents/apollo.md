@@ -4,6 +4,10 @@ description: "Read-only investigation scout — broad multi-query discovery when
 mode: subagent
 reasoning_effort: low
 temperature: 0.1
+suggested_model: opencode-go/gpt-5.6-luna-fast
+scopes:
+  write_scope: []
+  allowed_shell_patterns: []
 permission:
   read: allow
   grep: allow

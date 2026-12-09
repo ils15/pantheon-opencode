@@ -4,6 +4,18 @@ description: "Database & data specialist — Polyglot SQL/NoSQL, PostgreSQL, SQL
 mode: all
 reasoning_effort: medium
 temperature: 0.2
+suggested_model: opencode-go/gpt-5.6-luna
+scopes:
+  write_scope:
+    - "src/**"
+    - "tests/**"
+    - "migrations/**"
+    - "alembic/**"
+    - "prisma/**"
+    - "drizzle/**"
+    - "docs/data/**"
+  allowed_shell_patterns:
+    - "*"
 permission:
   read: allow
   grep: allow

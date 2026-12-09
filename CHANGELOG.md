@@ -13,6 +13,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+### Added
+- **roster** — added `schema_version: 2`, `suggested_model`, `scopes` (`write_scope`, `allowed_shell_patterns`), and read-only permission lint in `check:roster`
+
+### Changed
+- 💥 **roster** — `roster.json` now requires `schema_version >= 2`, `suggested_model`, `scopes`, and `permission.execute: "deny"` on read-only agents (`apollo`, `athena`, `zeus`)
+
 ## [v2.5.1] - 2026-12-03
 
 ### 🆕 What's New

@@ -4,6 +4,12 @@ description: "GitHub operations & Memory Bank custodian — branches, PRs, relea
 mode: all
 reasoning_effort: low
 temperature: 0.2
+suggested_model: opencode-go/gpt-5.6-luna-fast
+scopes:
+  write_scope: []
+  allowed_shell_patterns:
+    - "git *"
+    - "gh *"
 permission:
   read: allow
   grep: allow
