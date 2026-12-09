@@ -9,6 +9,8 @@ module.exports = {
   ignores: [
     (message) => message.startsWith('Changes before error encountered'),
     (message) => message.startsWith('Potential fix for pull request finding'),
+    (message) => /^chore\(deps(?:-dev)?\): bump /.test(message),
+    (message) => /^chore\(ci\): bump /.test(message),
   ],
   rules: {
     // The built-in `subject-case` has no acronym tolerance: its `sentence-case`

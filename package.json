@@ -137,8 +137,11 @@
   "overrides": {
     "@babel/core": "7.29.7",
     "cross-spawn": "7.1.2",
-    "seroval": "1.6.8",
+    "glob": "15.0.3",
+    "minimatch": "11.0.12",
+    "seroval": "1.9.1",
     "solid-js": "1.9.12",
+    "tar": "8.1.6",
     "rolldown": "1.2.7",
     "toml": "5.0.1",
     "zod": "4.6.7"
