@@ -5,7 +5,7 @@ import { capabilityEntry, normalizeCapability } from './presets.mjs'
 
 export interface ModelOverride {
   model: string
-  variant?: 'low' | 'medium' | 'high'
+  variant?: 'low' | 'medium' | 'high' | 'max'
 }
 
 export interface ModelConfiguration {
@@ -25,7 +25,7 @@ interface AgentModelLike {
 }
 
 const MODEL_REF_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._:+-]*$/
-const VARIANTS = new Set(['low', 'medium', 'high'])
+const VARIANTS = new Set(['low', 'medium', 'high', 'max'])
 const KNOWN_AGENTS_SET = new Set<string>(KNOWN_AGENTS)
 
 function isRecord(value: unknown): value is Record<string, unknown> {

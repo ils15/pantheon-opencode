@@ -20,8 +20,66 @@
  *   node scripts/skill-search.mjs "<query>" [--limit 5] [--owner <owner>] [--raw]
  */
 
-import { spawnSync } from 'node:child_process'
+import { spawn as nodeSpawn } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
+
+export function spawnAsync(cmd, args, options = {}) {
+  const { timeout, stdio = ['ignore', 'pipe', 'pipe'] } = options
+  return new Promise((resolve) => {
+    let settled = false
+    let stdout = ''
+    let stderr = ''
+    let timer
+    const finish = (result) => {
+      if (settled) return
+      settled = true
+      if (timer !== undefined) clearTimeout(timer)
+      resolve(result)
+    }
+
+    let child
+    try {
+      child = nodeSpawn(cmd, args, { stdio })
+    } catch (error) {
+      finish({ status: null, stdout: '', stderr: '', error })
+      return
+    }
+
+    if (typeof timeout === 'number' && timeout > 0) {
+      timer = setTimeout(() => {
+        try {
+          child.kill('SIGTERM')
+        } catch {
+          // ignore kill errors
+        }
+        const err = new Error(`Command timed out after ${timeout}ms`)
+        err.code = 'ETIMEDOUT'
+        finish({ status: null, stdout, stderr, error: err })
+      }, timeout)
+    }
+
+    if (child.stdout) {
+      child.stdout.setEncoding('utf8')
+      child.stdout.on('data', (chunk) => {
+        stdout += chunk
+      })
+    }
+    if (child.stderr) {
+      child.stderr.setEncoding('utf8')
+      child.stderr.on('data', (chunk) => {
+        stderr += chunk
+      })
+    }
+
+    child.on('error', (error) => {
+      finish({ status: null, stdout, stderr, error })
+    })
+
+    child.on('close', (status) => {
+      finish({ status, stdout, stderr })
+    })
+  })
+}
 
 const FIND_TIMEOUT_MS = 15_000
 const DEFAULT_LIMIT = 5
@@ -35,7 +93,11 @@ const URL_LINE = /^└?\s*(https:\/\/skills\.sh\/\S+)$/
 export function nameMatchScore(name, tokens) {
   const lower = String(name).toLowerCase()
   const unique = [...new Set(tokens)]
-  return unique.reduce((score, token) => score + (lower.includes(token) ? 1 : 0), 0)
+  const segments = lower.split(/[^a-z0-9]+/).filter(Boolean)
+  // Short tokens ('to', 'ui') only count on a whole-segment match so they don't
+  // match inside unrelated words ('skill-creator' contains 'to').
+  const hit = (token) => (token.length > 2 ? lower.includes(token) : segments.includes(token))
+  return unique.reduce((score, token) => score + (hit(token) ? 1 : 0), 0)
 }
 
 /** '578.8K' / '1.2M' / '489' → absolute integer installs (K=1e3, M=1e6). */
@@ -84,10 +146,13 @@ export function parseSkillSearchOutput(raw, { limit = DEFAULT_LIMIT } = {}) {
 }
 
 /** Run the ecosystem search once and return parsed entries. */
-export function searchSkills(query, { limit = DEFAULT_LIMIT, owner, spawn = spawnSync } = {}) {
+export async function searchSkills(
+  query,
+  { limit = DEFAULT_LIMIT, owner, spawn = spawnAsync } = {},
+) {
   const args = ['skills', 'find', String(query)]
   if (owner !== undefined) args.push('--owner', String(owner))
-  const result = spawn('npx', args, {
+  const result = await spawn('npx', args, {
     encoding: 'utf8',
     timeout: FIND_TIMEOUT_MS,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -105,7 +170,7 @@ export function searchSkills(query, { limit = DEFAULT_LIMIT, owner, spawn = spaw
   // AMBIGUOUS between "nothing exists" and "degraded". Retry once on empty;
   // when still empty the callers treat it as not-found (the cascade moves on).
   if (entries.length === 0) {
-    const retry = spawn('npx', args, {
+    const retry = await spawn('npx', args, {
       encoding: 'utf8',
       timeout: FIND_TIMEOUT_MS,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -129,8 +194,11 @@ const ANTHROPIC_SKILLS_REPO = 'anthropics/skills'
  * Matches query tokens against catalog entry names; returns one entry per
  * matched name.
  */
-export function searchAnthropicCatalog(query, { limit = DEFAULT_LIMIT, spawn = spawnSync } = {}) {
-  const result = spawn(
+export async function searchAnthropicCatalog(
+  query,
+  { limit = DEFAULT_LIMIT, spawn = spawnAsync } = {},
+) {
+  const result = await spawn(
     'gh',
     ['api', `repos/${ANTHROPIC_SKILLS_REPO}/contents/skills`, '--jq', '.[].name'],
     { encoding: 'utf8', timeout: GITHUB_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'] },
@@ -141,7 +209,7 @@ export function searchAnthropicCatalog(query, { limit = DEFAULT_LIMIT, spawn = s
   const tokens = String(query)
     .toLowerCase()
     .split(/[^a-z0-9]+/)
-    .filter((token) => token.length > 2)
+    .filter((token) => token.length > 1)
   const names = String(result.stdout ?? '')
     .split('\n')
     .map((name) => name.trim())
@@ -174,7 +242,10 @@ export function searchAnthropicCatalog(query, { limit = DEFAULT_LIMIT, spawn = s
  * orders of magnitude beyond the skills.sh index, and the weakest trust:
  * every hit is unreviewed third-party instructions).
  */
-export function searchGithubSkills(query, { limit = DEFAULT_LIMIT, spawn = spawnSync } = {}) {
+export async function searchGithubSkills(
+  query,
+  { limit = DEFAULT_LIMIT, spawn = spawnAsync } = {},
+) {
   const terms = String(query)
     .split(/\s+/)
     .filter((term) => term.length > 1)
@@ -182,7 +253,7 @@ export function searchGithubSkills(query, { limit = DEFAULT_LIMIT, spawn = spawn
     .map((term) => encodeURIComponent(term))
     .join('+')
   if (terms === '') return { ok: true, entries: [] }
-  const result = spawn(
+  const result = await spawn(
     'gh',
     ['api', `search/code?q=filename:SKILL.md+${terms}&per_page=${Math.min(limit, 10)}`],
     { encoding: 'utf8', timeout: GITHUB_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'] },
@@ -202,11 +273,13 @@ export function searchGithubSkills(query, { limit = DEFAULT_LIMIT, spawn = spawn
     entries: items.slice(0, limit).map((item) => {
       const repo = String(item?.repository?.full_name ?? 'unknown/repo')
       const path = String(item?.path ?? 'SKILL.md')
-      const name = path.split('/')[Math.max(0, path.split('/').length - 2)] ?? 'skill'
+      const parts = path.split('/').filter(Boolean)
+      const name = parts.length >= 2 ? parts[parts.length - 2] : repo.split('/').at(-1) || 'skill'
+      const branch = String(item?.repository?.default_branch ?? 'main')
       return {
         skill: `${repo}@${name}`,
         installs: null,
-        url: `https://github.com/${repo}/blob/main/${path}`,
+        url: `https://github.com/${repo}/blob/${branch}/${path}`,
         source: 'github',
       }
     }),
@@ -223,9 +296,9 @@ export const SKILL_SEARCH_SOURCES = Object.freeze(['anthropic', 'skills-sh', 'gi
 const SEARCH_CACHE = new Map()
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
 
-export function searchSkillSources(
+export async function searchSkillSources(
   query,
-  { limit = DEFAULT_LIMIT, owner, sources = SKILL_SEARCH_SOURCES, spawn = spawnSync } = {},
+  { limit = DEFAULT_LIMIT, owner, sources = SKILL_SEARCH_SOURCES, spawn = spawnAsync } = {},
 ) {
   const cacheKey = JSON.stringify({
     query: String(query).toLowerCase().trim(),
@@ -233,25 +306,30 @@ export function searchSkillSources(
     owner,
     sources,
   })
-  if (spawn === spawnSync && SEARCH_CACHE.has(cacheKey)) {
+  if (spawn === spawnAsync && SEARCH_CACHE.has(cacheKey)) {
     const cached = SEARCH_CACHE.get(cacheKey)
     if (Date.now() - cached.timestamp < CACHE_TTL_MS) {
       return cached.result
     }
   }
 
-  const perTier = Math.max(1, Math.ceil(limit / sources.length))
+  const perTier = Math.max(1, limit)
   const out = []
   const failures = []
-  for (const source of sources) {
-    const result =
-      source === 'anthropic'
-        ? searchAnthropicCatalog(query, { limit: perTier, spawn })
-        : source === 'skills-sh'
-          ? searchSkills(query, { limit: perTier, owner, spawn })
-          : source === 'github'
-            ? searchGithubSkills(query, { limit: perTier, spawn })
-            : { ok: false, error: `unknown source: ${source}` }
+  const settled = await Promise.all(
+    sources.map(async (source) => {
+      const result =
+        source === 'anthropic'
+          ? await searchAnthropicCatalog(query, { limit: perTier, spawn })
+          : source === 'skills-sh'
+            ? await searchSkills(query, { limit: perTier, owner, spawn })
+            : source === 'github'
+              ? await searchGithubSkills(query, { limit: perTier, spawn })
+              : { ok: false, error: `unknown source: ${source}` }
+      return { source, result }
+    }),
+  )
+  for (const { source, result } of settled) {
     if (result.ok) out.push(...result.entries.map((entry) => ({ ...entry, source })))
     else failures.push(`${source}: ${result.error}`)
   }
@@ -262,7 +340,7 @@ export function searchSkillSources(
   const tokens = String(query)
     .toLowerCase()
     .split(/[^a-z0-9]+/)
-    .filter((token) => token.length > 2)
+    .filter((token) => token.length > 1)
   const tierWeight = (source) => SKILL_SEARCH_SOURCES.indexOf(source)
   const installsWeight = (entry) =>
     typeof entry.installs === 'number' ? -entry.installs : Number.MAX_SAFE_INTEGER
@@ -280,13 +358,13 @@ export function searchSkillSources(
     entries: out.slice(0, limit),
     failures,
   }
-  if (spawn === spawnSync && finalResult.ok) {
+  if (spawn === spawnAsync && finalResult.ok && failures.length === 0) {
     SEARCH_CACHE.set(cacheKey, { timestamp: Date.now(), result: finalResult })
   }
   return finalResult
 }
 
-function main(args = process.argv.slice(2)) {
+async function main(args = process.argv.slice(2)) {
   const get = (flag) => {
     const i = args.indexOf(flag)
     return i >= 0 ? args[i + 1] : undefined
@@ -306,7 +384,7 @@ function main(args = process.argv.slice(2)) {
           .split(',')
           .map((s) => s.trim())
           .filter((s) => s.length > 0)
-  const result = searchSkillSources(query, {
+  const result = await searchSkillSources(query, {
     limit: Number(get('--limit') ?? DEFAULT_LIMIT),
     owner: get('--owner'),
     sources,
@@ -329,4 +407,9 @@ function main(args = process.argv.slice(2)) {
 const invokedDirectly =
   process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href
 
-if (invokedDirectly) main()
+if (invokedDirectly) {
+  main().catch((error) => {
+    console.error(error instanceof Error ? error.message : String(error))
+    process.exit(1)
+  })
+}

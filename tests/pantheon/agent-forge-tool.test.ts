@@ -71,7 +71,11 @@ test('pantheon_agent_forge creates, lists, inspects, and removes custom domain s
   }
 })
 
-async function run(tool: ReturnType<typeof createAgentForgeTool>, dir: string, input: Record<string, unknown>) {
+async function run(
+  tool: ReturnType<typeof createAgentForgeTool>,
+  dir: string,
+  input: Record<string, unknown>,
+) {
   return JSON.parse((await tool.execute(input, { directory: dir })).output)
 }
 
@@ -108,12 +112,12 @@ test('pantheon_agent_forge refuses overwrite unless overwrite:true and emits ski
     const first = await run(tool, dir, base)
     assert.equal(first.ok, true)
     const md = readFileSync(join(dir, '.opencode', 'agents', 'audit-bot.md'), 'utf8')
-    assert.match(md, /  execute: deny/)
-    assert.match(md, /  subagent:\n    "\*": deny/)
-    assert.doesNotMatch(md, /\n  task:/)
+    assert.match(md, / {2}execute: deny/)
+    assert.match(md, / {2}subagent:\n {4}"\*": deny/)
+    assert.doesNotMatch(md, /\n {2}task:/)
     assert.match(md, /reasoning_effort: low/)
-    assert.match(md, /mcp_tools:\n  pantheon-memory: \["memory_search"\]/)
-    assert.match(md, /skills:\n  - agent-forge/)
+    assert.match(md, /mcp_tools:\n {2}pantheon-memory: \["memory_search"\]/)
+    assert.match(md, /skills:\n {2}- agent-forge/)
 
     const dup = await run(tool, dir, base)
     assert.equal(dup.ok, false)
@@ -150,7 +154,11 @@ test('pantheon_agent_forge blocks traversal names and allows canonical override 
     const tool = createAgentForgeTool(dir)
     const t = await run(tool, dir, { action: 'create', name: '../evil' })
     assert.equal(t.ok, false)
-    const o = await run(tool, dir, { action: 'create', name: 'hermes', allowOverrideCanonical: true })
+    const o = await run(tool, dir, {
+      action: 'create',
+      name: 'hermes',
+      allowOverrideCanonical: true,
+    })
     assert.equal(o.ok, true)
   } finally {
     rmSync(dir, { recursive: true, force: true })

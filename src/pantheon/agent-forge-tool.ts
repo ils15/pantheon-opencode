@@ -129,7 +129,9 @@ function validateAndResolveSkills(
 
 function validateMcpTools(
   raw: unknown,
-): { readonly ok: true; readonly mcpTools?: ForgeMcpTools } | { readonly ok: false; readonly error: string } {
+):
+  | { readonly ok: true; readonly mcpTools?: ForgeMcpTools }
+  | { readonly ok: false; readonly error: string } {
   if (raw === undefined) return { ok: true }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return {
@@ -343,7 +345,10 @@ export function createAgentForgeTool(fallbackDir?: string): PantheonToolDef {
         mcpTools: {
           type: 'object',
           additionalProperties: {
-            anyOf: [{ type: 'string', enum: ['all'] }, { type: 'array', items: { type: 'string' } }],
+            anyOf: [
+              { type: 'string', enum: ['all'] },
+              { type: 'array', items: { type: 'string' } },
+            ],
           },
           description: 'Optional MCP grants: server name -> "all" or exact tool name list',
         },
@@ -361,7 +366,10 @@ export function createAgentForgeTool(fallbackDir?: string): PantheonToolDef {
 
         let scope: ForgeScope = 'project'
         if (input.scope !== undefined) {
-          if (typeof input.scope !== 'string' || !VALID_SCOPES.includes(input.scope as ForgeScope)) {
+          if (
+            typeof input.scope !== 'string' ||
+            !VALID_SCOPES.includes(input.scope as ForgeScope)
+          ) {
             return jsonResult({
               ok: false,
               error: `Invalid scope "${String(input.scope)}". Expected one of: ${VALID_SCOPES.join(', ')}`,

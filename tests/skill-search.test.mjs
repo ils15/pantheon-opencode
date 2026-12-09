@@ -64,13 +64,13 @@ test('parseSkillSearchOutput: limit caps and install counts sort stays as printe
   assert.deepEqual(parseSkillSearchOutput(''), [])
 })
 
-test('searchAnthropicCatalog: token match over the curated listing', () => {
+test('searchAnthropicCatalog: token match over the curated listing', async () => {
   const fakeSpawn = () => ({
     status: 0,
     stdout: 'pdf\ndocx\nxlsx\nmcp-builder\nskill-creator\nwebapp-testing\n',
     stderr: '',
   })
-  const result = searchAnthropicCatalog('convert pdf tables to csv', { spawn: fakeSpawn })
+  const result = await searchAnthropicCatalog('convert pdf tables to csv', { spawn: fakeSpawn })
   assert.ok(result.ok)
   assert.deepEqual(result.entries, [
     {
@@ -80,16 +80,16 @@ test('searchAnthropicCatalog: token match over the curated listing', () => {
       source: 'anthropic',
     },
   ])
-  const empty = searchAnthropicCatalog('zzz-unknown-domain', { spawn: fakeSpawn })
+  const empty = await searchAnthropicCatalog('zzz-unknown-domain', { spawn: fakeSpawn })
   assert.ok(empty.ok)
   assert.deepEqual(empty.entries, [])
-  const failed = searchAnthropicCatalog('pdf', {
+  const failed = await searchAnthropicCatalog('pdf', {
     spawn: () => ({ status: 1, stdout: '', stderr: '' }),
   })
   assert.equal(failed.ok, false)
 })
 
-test('searchGithubSkills: code-search items become repo@name entries', () => {
+test('searchGithubSkills: code-search items become repo@name entries', async () => {
   const fakeSpawn = () => ({
     status: 0,
     stdout: JSON.stringify({
@@ -101,7 +101,7 @@ test('searchGithubSkills: code-search items become repo@name entries', () => {
     }),
     stderr: '',
   })
-  const result = searchGithubSkills('satellite imagery', { spawn: fakeSpawn })
+  const result = await searchGithubSkills('satellite imagery', { spawn: fakeSpawn })
   assert.ok(result.ok)
   assert.deepEqual(result.entries, [
     {
@@ -117,11 +117,13 @@ test('searchGithubSkills: code-search items become repo@name entries', () => {
       source: 'github',
     },
   ])
-  const bad = searchGithubSkills('pdf', { spawn: () => ({ status: 1, stdout: '', stderr: '' }) })
+  const bad = await searchGithubSkills('pdf', {
+    spawn: () => ({ status: 1, stdout: '', stderr: '' }),
+  })
   assert.equal(bad.ok, false)
 })
 
-test('searchSkillSources: lexical relevance outranks the canonical boost (field bug beta.5)', () => {
+test('searchSkillSources: lexical relevance outranks the canonical boost (field bug beta.5)', async () => {
   // Field report: 'contract testing' ranked anthropics/skills@webapp-testing
   // (one weak token hit) ABOVE petrkindlmann/qa-skills@contract-testing (the
   // literal two-token match, 1.3K installs). Relevance now sorts first; the
@@ -145,7 +147,7 @@ test('searchSkillSources: lexical relevance outranks the canonical boost (field 
       stderr: '',
     }
   }
-  const result = searchSkillSources('contract testing', { limit: 5, spawn: fakeSpawn })
+  const result = await searchSkillSources('contract testing', { limit: 5, spawn: fakeSpawn })
   assert.ok(result.ok)
   assert.equal(
     result.entries[0].skill,
@@ -167,12 +169,12 @@ test('searchSkillSources: lexical relevance outranks the canonical boost (field 
     }
     return { status: 0, stdout: 'someone/other@pdf-tools 900 installs', stderr: '' }
   }
-  const tie = searchSkillSources('pdf', { limit: 3, spawn: tieSpawn })
+  const tie = await searchSkillSources('pdf', { limit: 3, spawn: tieSpawn })
   assert.equal(tie.entries[0].skill, 'anthropics/skills@pdf', 'equal relevance: canonical first')
   assert.equal(tie.entries[1].skill, 'someone/other@pdf-tools', 'then installs desc')
 })
 
-test('searchSkillSources: tier order preserved, one failed source tolerated', () => {
+test('searchSkillSources: tier order preserved, one failed source tolerated', async () => {
   const fakeSpawn = (bin, args) => {
     if (bin === 'gh' && String(args[1]).startsWith('repos/')) {
       return { status: 0, stdout: 'pdf\n', stderr: '' }
@@ -186,7 +188,7 @@ test('searchSkillSources: tier order preserved, one failed source tolerated', ()
     }
     return { status: 0, stdout: 'x/repo@pdf-tool 5 installs', stderr: '' }
   }
-  const result = searchSkillSources('pdf table', { limit: 4, spawn: fakeSpawn })
+  const result = await searchSkillSources('pdf table', { limit: 4, spawn: fakeSpawn })
   assert.ok(result.ok)
   assert.deepEqual(
     result.entries.map((e) => e.source),
@@ -194,7 +196,7 @@ test('searchSkillSources: tier order preserved, one failed source tolerated', ()
   )
   assert.equal(result.entries[0].skill, 'anthropics/skills@pdf')
   // Every tier failing surfaces the failures but never throws.
-  const allFail = searchSkillSources('pdf', {
+  const allFail = await searchSkillSources('pdf', {
     sources: ['anthropic', 'skills-sh'],
     spawn: () => ({ status: 1, stdout: '', stderr: '' }),
   })
