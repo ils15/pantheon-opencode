@@ -2888,6 +2888,266 @@ import {
 } from "node:fs";
 import { basename as basename5, dirname as dirname10, join as join15, resolve as resolve13, sep as sep5 } from "node:path";
 
+// src/pantheon/delegation-policy.ts
+var PANTHEON_AGENTS = /* @__PURE__ */ new Set([
+  "zeus",
+  "athena",
+  "apollo",
+  "hermes",
+  "aphrodite",
+  "demeter",
+  "themis",
+  "iris"
+]);
+var ORIGIN_TTL_MS2 = 6e4;
+var MAX_PENDING_ORIGINS = 256;
+function originKey2(sessionID, messageID, callID) {
+  return JSON.stringify([sessionID, messageID, callID]);
+}
+function nonEmptyString(value) {
+  if (typeof value !== "string") return void 0;
+  const trimmed = value.trim();
+  return trimmed.length === 0 ? void 0 : trimmed;
+}
+var V2SubagentOriginRegistry = class {
+  entries = /* @__PURE__ */ new Map();
+  capture(rawEvent, now = Date.now()) {
+    this.prune(now);
+    if (rawEvent === null || typeof rawEvent !== "object" || Array.isArray(rawEvent)) {
+      return void 0;
+    }
+    const event = rawEvent;
+    if (event.tool !== "subagent" || event.input === null || typeof event.input !== "object") {
+      return void 0;
+    }
+    const input = event.input;
+    const sessionID = nonEmptyString(event.sessionID);
+    const messageID = nonEmptyString(event.messageID);
+    const callID = nonEmptyString(event.id);
+    const caller = agentName(event.agent);
+    const target = agentName(input.agent);
+    if (sessionID === void 0 || messageID === void 0 || callID === void 0 || caller === void 0 || target === void 0 || !PANTHEON_AGENTS.has(target) || this.entries.size >= MAX_PENDING_ORIGINS) {
+      return void 0;
+    }
+    const origin = { sessionID, messageID, callID, caller, target };
+    this.entries.set(originKey2(sessionID, messageID, callID), { ...origin, capturedAt: now });
+    return origin;
+  }
+  /** Remove and return the matching origin, so one tool event authorizes once. */
+  consume(event, now = Date.now()) {
+    this.prune(now);
+    const source = event.source;
+    if (source?.type !== "tool") return void 0;
+    const sessionID = nonEmptyString(event.sessionID);
+    const messageID = nonEmptyString(source.messageID);
+    const callID = nonEmptyString(source.id);
+    if (sessionID === void 0 || messageID === void 0 || callID === void 0) return void 0;
+    const key = originKey2(sessionID, messageID, callID);
+    const origin = this.entries.get(key);
+    this.entries.delete(key);
+    if (origin === void 0) return void 0;
+    const { capturedAt: _capturedAt, ...result } = origin;
+    return result;
+  }
+  /** Cleanup when a subagent tool exits without reaching permission.evaluate. */
+  forget(rawEvent) {
+    if (rawEvent === null || typeof rawEvent !== "object" || Array.isArray(rawEvent)) return;
+    const event = rawEvent;
+    if (event.tool !== "subagent") return;
+    const sessionID = nonEmptyString(event.sessionID);
+    const messageID = nonEmptyString(event.messageID);
+    const callID = nonEmptyString(event.id);
+    if (sessionID === void 0 || messageID === void 0 || callID === void 0) return;
+    this.entries.delete(originKey2(sessionID, messageID, callID));
+  }
+  prune(now) {
+    for (const [key, origin] of this.entries) {
+      if (now - origin.capturedAt > ORIGIN_TTL_MS2) this.entries.delete(key);
+    }
+  }
+};
+function agentName(value) {
+  if (typeof value !== "string") return void 0;
+  const valueNormalized = value.trim().toLowerCase();
+  return valueNormalized.length === 0 ? void 0 : valueNormalized;
+}
+function v2ResourceTarget(resource) {
+  if (typeof resource === "string") return agentName(resource);
+  if (resource === null || typeof resource !== "object" || Array.isArray(resource)) return void 0;
+  return agentName(resource.target);
+}
+function isCallerAllowedToTarget(caller, target) {
+  const normalizedCaller = agentName(caller);
+  const normalizedTarget = agentName(target);
+  if (normalizedCaller === void 0 || normalizedTarget === void 0) return false;
+  return normalizedCaller === "zeus" || (normalizedCaller === "athena" || normalizedCaller === "hermes") && normalizedTarget === "apollo";
+}
+function evaluateV2Delegation(event, session, existingStatus, origin) {
+  if (existingStatus === "deny") return "preserve-deny";
+  if (!Array.isArray(event.resources)) return "deny";
+  if (event.resources.length === 0) {
+    const action = typeof event.action === "string" ? event.action.trim() : "";
+    if (action !== "" && action !== "subagent" && action !== "task") {
+      return "passthrough";
+    }
+    return "deny";
+  }
+  const rawTargets = event.resources.map(v2ResourceTarget);
+  if (rawTargets.some((target) => target === void 0)) return "deny";
+  const targets = rawTargets.filter((target) => target !== void 0);
+  const pantheonTargets = targets.filter((target) => PANTHEON_AGENTS.has(target));
+  if (pantheonTargets.length === 0) return "passthrough";
+  if (event.action !== "subagent" || targets.length !== 1 || origin === void 0) return "deny";
+  const sessionID = typeof event.sessionID === "string" ? event.sessionID : void 0;
+  const caller = agentName(origin.caller);
+  if (sessionID === void 0 || session === void 0 || session.id !== sessionID || caller === void 0 || origin.sessionID !== sessionID || origin.target !== pantheonTargets[0]) {
+    return "deny";
+  }
+  const source = event.source;
+  if (source?.type !== "tool" || source.messageID !== origin.messageID || source.id !== origin.callID) {
+    return "deny";
+  }
+  const eventCaller = agentName(event.agent);
+  if (eventCaller !== void 0 && eventCaller !== caller) return "deny";
+  if (session.parentID !== void 0 && session.parentID !== null) {
+    return "deny";
+  }
+  return pantheonTargets.every((target) => isCallerAllowedToTarget(caller, target)) ? "allow" : "deny";
+}
+var FAST_PATH_MAX_FILES = 2;
+var FAST_PATH_MAX_DIFF_LINES = 50;
+var DEFAULT_THEMIS_CYCLE_ITERATIONS = 2;
+function assessDeepWorkNeed(input) {
+  const reasons = [];
+  if (input.explicitPlanRequested) reasons.push("explicit-plan-requested");
+  if (input.ambiguous) reasons.push("ambiguous-scope");
+  if (!Number.isFinite(input.touchedFilesCount) || input.touchedFilesCount < 0) {
+    reasons.push("invalid-file-count");
+  } else if (input.touchedFilesCount > FAST_PATH_MAX_FILES) {
+    reasons.push("files>2");
+  }
+  if (input.estimatedDiffLines !== void 0 && (!Number.isFinite(input.estimatedDiffLines) || input.estimatedDiffLines > FAST_PATH_MAX_DIFF_LINES)) {
+    reasons.push("diff>50");
+  }
+  if (input.hasSchemaMigration) reasons.push("schema-migration");
+  if (input.hasAuthOrSecurityChange) reasons.push("auth-or-security");
+  if (input.hasBreakingApiChange) reasons.push("breaking-api");
+  if (input.risk === "medium" || input.risk === "high") reasons.push(`risk=${input.risk}`);
+  return {
+    required: reasons.length > 0,
+    reasons
+  };
+}
+function assessParallelization(input) {
+  const streams = typeof input.independentWorkstreams === "number" && Number.isFinite(input.independentWorkstreams) ? Math.max(1, Math.floor(input.independentWorkstreams)) : 1;
+  if (input.sharedContextHeavy && streams < 2) {
+    return {
+      parallelize: false,
+      recommendedWorkers: 1,
+      reason: "Shared-context work: keep on a single agent to avoid handoff tax and preserve prompt KV cache"
+    };
+  }
+  if (streams >= 2) {
+    const capped = Math.min(streams, 4);
+    return {
+      parallelize: true,
+      recommendedWorkers: capped,
+      reason: `${streams} independent non-overlapping workstreams justify ${capped} parallel workers`
+    };
+  }
+  if (input.needsContextIsolation) {
+    return {
+      parallelize: true,
+      recommendedWorkers: 2,
+      reason: "Context isolation requested (broad discovery, noisy output, or independent review): use isolated subagent"
+    };
+  }
+  return {
+    parallelize: false,
+    recommendedWorkers: 1,
+    reason: "Single cohesive workstream: single-agent execution avoids 4x-15x multi-agent token overhead and keeps prefix cache warm"
+  };
+}
+function buildCachePreservationPlan(workflow, parallelize) {
+  if (workflow === "fast-path" && !parallelize) {
+    return {
+      preservePromptCache: true,
+      keepStaticPrefix: true,
+      avoidMidSessionAgentSwitch: true,
+      appendDynamicContextAtTail: true,
+      reason: "Fast-path single-agent keeps system/tool prefix byte-identical and avoids mid-session agent switches"
+    };
+  }
+  return {
+    preservePromptCache: true,
+    keepStaticPrefix: true,
+    avoidMidSessionAgentSwitch: !parallelize,
+    appendDynamicContextAtTail: true,
+    reason: parallelize ? "Keep each worker prefix static and append task/ledger deltas at the tail to maximize KV cache hits across turns" : "Keep primary prefix static and append dynamic state at the tail while gating @themis review"
+  };
+}
+function createReviewCycle(options = {}) {
+  const required = options.required ?? true;
+  const maxIterations = Math.max(1, options.maxIterations ?? DEFAULT_THEMIS_CYCLE_ITERATIONS);
+  if (!required) {
+    return {
+      reviewer: "themis",
+      mode: "inline-self-check",
+      maxIterations,
+      escalateTo: "zeus",
+      steps: ["implement", "targeted-test-slice", "report-receipt"],
+      trigger: options.trigger ?? "low-risk-bounded-edit"
+    };
+  }
+  return {
+    reviewer: "themis",
+    mode: "cycle",
+    maxIterations,
+    escalateTo: "zeus",
+    steps: ["implement", "themis-review", "remediate-findings", "themis-reverify"],
+    trigger: options.trigger ?? "risk-or-scope-escalation"
+  };
+}
+function selectDelegationWorkflow(input) {
+  const deepWork = assessDeepWorkNeed(input);
+  const parallelization = assessParallelization(input);
+  if (!deepWork.required) {
+    const reviewRequired = input.requiresReview === true;
+    const cacheStrategy2 = buildCachePreservationPlan("fast-path", parallelization.parallelize);
+    return {
+      workflow: "fast-path",
+      defaultSkill: "fast-path-execution",
+      preferSkillOverPersona: true,
+      skipAthenaPlanning: true,
+      skipCouncil: !parallelization.parallelize,
+      deepWork,
+      parallelization,
+      cacheStrategy: cacheStrategy2,
+      reviewCycle: createReviewCycle({
+        required: reviewRequired,
+        trigger: reviewRequired ? "explicit-review-requested" : "bounded-fast-path-default"
+      }),
+      reason: input.requiredSkills && input.requiredSkills.length > 0 ? `Bounded task (<= ${FAST_PATH_MAX_FILES} files): defaulting to fast-path-execution with skill(s) [${input.requiredSkills.join(", ")}] on a single specialist` : `Bounded task (<= ${FAST_PATH_MAX_FILES} files): defaulting to fast-path-execution on a single specialist`
+    };
+  }
+  const cacheStrategy = buildCachePreservationPlan("deep-track", parallelization.parallelize);
+  return {
+    workflow: "deep-track",
+    defaultSkill: "spec-driven-development",
+    preferSkillOverPersona: true,
+    skipAthenaPlanning: false,
+    skipCouncil: !parallelization.parallelize,
+    deepWork,
+    parallelization,
+    cacheStrategy,
+    reviewCycle: createReviewCycle({
+      required: true,
+      trigger: deepWork.reasons.join(", ") || "unbounded-task"
+    }),
+    reason: `Unbounded or sensitive task (${deepWork.reasons.join(", ") || "scope-exceeded"}): routing via deep-track with @themis review cycle`
+  };
+}
+
 // src/pantheon/ephemeral-merge.ts
 import { execFile as execFile3 } from "node:child_process";
 import { createHash as createHash2, randomUUID } from "node:crypto";
@@ -4773,128 +5033,6 @@ import { existsSync as existsSync8, readFileSync as readFileSync6 } from "node:f
 import { isAbsolute as isAbsolute2, join as join10, resolve as resolve8 } from "node:path";
 import { promisify as promisify4 } from "node:util";
 
-// src/pantheon/delegation-policy.ts
-var PANTHEON_AGENTS = /* @__PURE__ */ new Set([
-  "zeus",
-  "athena",
-  "apollo",
-  "hermes",
-  "aphrodite",
-  "demeter",
-  "themis",
-  "iris"
-]);
-var ORIGIN_TTL_MS2 = 6e4;
-var MAX_PENDING_ORIGINS = 256;
-function originKey2(sessionID, messageID, callID) {
-  return JSON.stringify([sessionID, messageID, callID]);
-}
-function nonEmptyString(value) {
-  if (typeof value !== "string") return void 0;
-  const trimmed = value.trim();
-  return trimmed.length === 0 ? void 0 : trimmed;
-}
-var V2SubagentOriginRegistry = class {
-  entries = /* @__PURE__ */ new Map();
-  capture(rawEvent, now = Date.now()) {
-    this.prune(now);
-    if (rawEvent === null || typeof rawEvent !== "object" || Array.isArray(rawEvent)) {
-      return void 0;
-    }
-    const event = rawEvent;
-    if (event.tool !== "subagent" || event.input === null || typeof event.input !== "object") {
-      return void 0;
-    }
-    const input = event.input;
-    const sessionID = nonEmptyString(event.sessionID);
-    const messageID = nonEmptyString(event.messageID);
-    const callID = nonEmptyString(event.id);
-    const caller = agentName(event.agent);
-    const target = agentName(input.agent);
-    if (sessionID === void 0 || messageID === void 0 || callID === void 0 || caller === void 0 || target === void 0 || !PANTHEON_AGENTS.has(target) || this.entries.size >= MAX_PENDING_ORIGINS) {
-      return void 0;
-    }
-    const origin = { sessionID, messageID, callID, caller, target };
-    this.entries.set(originKey2(sessionID, messageID, callID), { ...origin, capturedAt: now });
-    return origin;
-  }
-  /** Remove and return the matching origin, so one tool event authorizes once. */
-  consume(event, now = Date.now()) {
-    this.prune(now);
-    const source = event.source;
-    if (source?.type !== "tool") return void 0;
-    const sessionID = nonEmptyString(event.sessionID);
-    const messageID = nonEmptyString(source.messageID);
-    const callID = nonEmptyString(source.id);
-    if (sessionID === void 0 || messageID === void 0 || callID === void 0) return void 0;
-    const key = originKey2(sessionID, messageID, callID);
-    const origin = this.entries.get(key);
-    this.entries.delete(key);
-    if (origin === void 0) return void 0;
-    const { capturedAt: _capturedAt, ...result } = origin;
-    return result;
-  }
-  /** Cleanup when a subagent tool exits without reaching permission.evaluate. */
-  forget(rawEvent) {
-    if (rawEvent === null || typeof rawEvent !== "object" || Array.isArray(rawEvent)) return;
-    const event = rawEvent;
-    if (event.tool !== "subagent") return;
-    const sessionID = nonEmptyString(event.sessionID);
-    const messageID = nonEmptyString(event.messageID);
-    const callID = nonEmptyString(event.id);
-    if (sessionID === void 0 || messageID === void 0 || callID === void 0) return;
-    this.entries.delete(originKey2(sessionID, messageID, callID));
-  }
-  prune(now) {
-    for (const [key, origin] of this.entries) {
-      if (now - origin.capturedAt > ORIGIN_TTL_MS2) this.entries.delete(key);
-    }
-  }
-};
-function agentName(value) {
-  if (typeof value !== "string") return void 0;
-  const valueNormalized = value.trim().toLowerCase();
-  return valueNormalized.length === 0 ? void 0 : valueNormalized;
-}
-function v2ResourceTarget(resource) {
-  if (typeof resource === "string") return agentName(resource);
-  if (resource === null || typeof resource !== "object" || Array.isArray(resource)) return void 0;
-  return agentName(resource.target);
-}
-function evaluateV2Delegation(event, session, existingStatus, origin) {
-  if (existingStatus === "deny") return "preserve-deny";
-  if (!Array.isArray(event.resources)) return "deny";
-  if (event.resources.length === 0) {
-    const action = typeof event.action === "string" ? event.action.trim() : "";
-    if (action !== "" && action !== "subagent" && action !== "task") {
-      return "passthrough";
-    }
-    return "deny";
-  }
-  const rawTargets = event.resources.map(v2ResourceTarget);
-  if (rawTargets.some((target) => target === void 0)) return "deny";
-  const targets = rawTargets.filter((target) => target !== void 0);
-  const pantheonTargets = targets.filter((target) => PANTHEON_AGENTS.has(target));
-  if (pantheonTargets.length === 0) return "passthrough";
-  if (event.action !== "subagent" || targets.length !== 1 || origin === void 0) return "deny";
-  const sessionID = typeof event.sessionID === "string" ? event.sessionID : void 0;
-  const caller = agentName(origin.caller);
-  if (sessionID === void 0 || session === void 0 || session.id !== sessionID || caller === void 0 || origin.sessionID !== sessionID || origin.target !== pantheonTargets[0]) {
-    return "deny";
-  }
-  const source = event.source;
-  if (source?.type !== "tool" || source.messageID !== origin.messageID || source.id !== origin.callID) {
-    return "deny";
-  }
-  const eventCaller = agentName(event.agent);
-  if (eventCaller !== void 0 && eventCaller !== caller) return "deny";
-  if (session.parentID !== void 0 && session.parentID !== null) {
-    return "deny";
-  }
-  const callerMayTarget = (target) => caller === "zeus" || (caller === "athena" || caller === "hermes") && target === "apollo";
-  return pantheonTargets.every(callerMayTarget) ? "allow" : "deny";
-}
-
 // src/pantheon/model-agents.ts
 var KNOWN_AGENTS = [
   "zeus",
@@ -6222,17 +6360,19 @@ async function spawnEphemeralWorker(input) {
       timestamp: Date.now()
     });
     const effectiveCwd = worktreeDir ?? input.cwd;
+    const sortedSkillLines = [...skillResolution.lines].sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
     const contextLines = [
       `[EPHEMERAL OPERATION WORKER]`,
       `role: ${role}`,
       `baseAgent: ${baseAgent}`,
       `readOnly: ${effectiveReadOnly}`,
-      `worktree: ${effectiveCwd}`,
-      `boardSeq: #${claimSeq}`,
       ...archetype ? [`archetype: ${archetype.description}`] : [],
       ...projectAgent ? [`projectAgent: ${projectAgent.path}`] : [],
-      ...skillResolution.lines.length > 0 ? ["", "Skills:", SKILL_PATH_HINT, ...skillResolution.lines] : [],
-      ...input.extraContext?.trim() ? ["", input.extraContext.trim()] : []
+      ...sortedSkillLines.length > 0 ? ["", "Skills:", SKILL_PATH_HINT, ...sortedSkillLines] : [],
+      ...input.extraContext?.trim() ? ["", input.extraContext.trim()] : [],
+      // Place dynamic per-worker metadata after static context so the prompt prefix stays cacheable.
+      `worktree: ${effectiveCwd}`,
+      `boardSeq: #${claimSeq}`
     ];
     const runRes = await runAtomicStepSubSession({
       sessionDomain: input.sessionDomain,
@@ -6465,7 +6605,7 @@ async function verifyEphemeralBranches(input) {
   const sharedRoot = resolveSharedPantheonRoot(input.sharedRoot);
   const verifierAgent = typeof input.verifierAgent === "string" && input.verifierAgent.trim() ? input.verifierAgent.trim().replace(/^@/, "").toLowerCase() : DEFAULT_VERIFIER_AGENT;
   const baseRef = input.baseRef?.trim() || "HEAD";
-  const targets = input.branches.map(normalizeBranchTarget).filter((t) => t.branch.length > 0);
+  const targets = input.branches.map(normalizeBranchTarget).filter((t) => t.branch.length > 0).sort((a, b) => a.branch < b.branch ? -1 : a.branch > b.branch ? 1 : 0);
   if (targets.length === 0) {
     return { ok: true, verifierAgent, verifiersSpawned: 0, results: [] };
   }
@@ -10755,6 +10895,103 @@ function dependencyFailurePayload(stepKey, result) {
     issues: result.issues
   };
 }
+function normalizeOwnedPattern(raw) {
+  return raw.trim().replace(/\\/g, "/").replace(/^(?:\.\/)+/, "").replace(/\/+$/, "");
+}
+function ownedPatternToRegex(pattern) {
+  const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+  const regexBody = escaped.replace(/\*\*/g, ".*").replace(/\*/g, "[^/]*");
+  return new RegExp(`^${regexBody}$`);
+}
+function patternsOverlap(rawA, rawB) {
+  const a = normalizeOwnedPattern(rawA);
+  const b = normalizeOwnedPattern(rawB);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if (a.includes("*") && ownedPatternToRegex(a).test(b)) return true;
+  if (b.includes("*") && ownedPatternToRegex(b).test(a)) return true;
+  const prefixA = a.split("*")[0] ?? "";
+  const prefixB = b.split("*")[0] ?? "";
+  if (a.includes("*") && b.includes("*")) {
+    return prefixA.startsWith(prefixB) || prefixB.startsWith(prefixA);
+  }
+  return false;
+}
+function findOwnedFilesOverlap(filesA, filesB) {
+  const overlaps = /* @__PURE__ */ new Set();
+  for (const a of filesA) {
+    for (const b of filesB) {
+      if (patternsOverlap(a, b)) {
+        overlaps.add(normalizeOwnedPattern(a));
+      }
+    }
+  }
+  return [...overlaps];
+}
+function validateSameWaveOwnedFilesOverlap(stepKey, dependsOn, ownedFiles, steps) {
+  if (ownedFiles.length === 0) return { ok: true };
+  const candidateNodes = [
+    ...Object.values(steps).filter((entry) => entry.stepKey !== stepKey).map((entry) => ({
+      stepKey: entry.stepKey,
+      state: entry.state,
+      ...entry.dependsOn ? { dependsOn: entry.dependsOn } : {}
+    })),
+    {
+      stepKey,
+      ...dependsOn && dependsOn.length > 0 ? { dependsOn } : {}
+    }
+  ];
+  const plan = computeWaves(candidateNodes);
+  const wave = plan.waves.find((level) => level.includes(stepKey));
+  if (!wave) return { ok: true };
+  const conflictingSteps = [];
+  const overlappingFiles = /* @__PURE__ */ new Set();
+  for (const otherKey of wave) {
+    if (otherKey === stepKey) continue;
+    const other = steps[otherKey];
+    if (!other || other.state === "done" || other.state === "rolled_back") continue;
+    const otherOwned = other.ownedFiles ?? [];
+    if (otherOwned.length === 0) continue;
+    const overlap = findOwnedFilesOverlap(ownedFiles, otherOwned);
+    if (overlap.length > 0) {
+      conflictingSteps.push(otherKey);
+      for (const file of overlap) overlappingFiles.add(file);
+    }
+  }
+  if (conflictingSteps.length === 0) return { ok: true };
+  const filesList = [...overlappingFiles];
+  return {
+    ok: false,
+    failure: {
+      ok: false,
+      stepKey,
+      error: "owned_files_overlap",
+      conflictingSteps,
+      overlappingFiles: filesList,
+      message: `Step "${stepKey}" has overlapping ownedFiles with concurrent same-wave step(s) ${conflictingSteps.map((s) => `"${s}"`).join(", ")}: ${filesList.join(", ")}`
+    }
+  };
+}
+function enforceCallerTargetMatrix(context, targetAgent, action, stepKey) {
+  const rawCaller = context?.agent;
+  if (typeof rawCaller !== "string" || rawCaller.trim().length === 0) {
+    return void 0;
+  }
+  const caller = rawCaller.trim().replace(/^@/, "").toLowerCase();
+  const target = targetAgent.trim().replace(/^@/, "").toLowerCase();
+  if (!isCallerAllowedToTarget(caller, target)) {
+    return {
+      ok: false,
+      stepKey,
+      action,
+      error: "delegation_denied",
+      caller,
+      target,
+      message: `Caller "${caller}" is not allowed to delegate ${action} to "${target}" (zeus -> any; athena/hermes -> apollo only)`
+    };
+  }
+  return void 0;
+}
 async function scrubCheckpointHistory(cwd, options = {}) {
   const dryRun = options.dryRun === true;
   const store2 = readStepLedger(cwd);
@@ -11210,12 +11447,20 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
           const forbiddenFiles = Array.isArray(input.forbiddenFiles) ? input.forbiddenFiles.filter(
             (f) => typeof f === "string" && f.trim().length > 0
           ) : [];
+          const precheckStore = readStepLedger(cwd);
           const precheck = validateDependencies(
             key,
             requestedDeps,
-            Object.values(readStepLedger(cwd).steps)
+            Object.values(precheckStore.steps)
           );
           if (!precheck.ok) return jsonResult4(dependencyFailurePayload(key, precheck));
+          const precheckOverlap = validateSameWaveOwnedFilesOverlap(
+            key,
+            precheck.dependencies,
+            ownedFiles,
+            precheckStore.steps
+          );
+          if (!precheckOverlap.ok) return jsonResult4(precheckOverlap.failure);
           const ckpt = await captureGitCheckpoint(cwd, key);
           const anchor = ckpt.ok && ckpt.treeHash ? await anchorCheckpointTree(cwd, ckpt.treeHash, key) : void 0;
           const outcome = updateStepLedger(cwd, (ledger) => {
@@ -11226,6 +11471,15 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             );
             if (!validation.ok) {
               return { ok: false, failure: dependencyFailurePayload(key, validation) };
+            }
+            const overlapCheck = validateSameWaveOwnedFilesOverlap(
+              key,
+              validation.dependencies,
+              ownedFiles,
+              ledger.steps
+            );
+            if (!overlapCheck.ok) {
+              return { ok: false, failure: overlapCheck.failure };
             }
             const deps = validation.dependencies;
             const unmetDeps = deps.filter((dep) => ledger.steps[dep]?.state !== "done");
@@ -11276,9 +11530,21 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
           if (!launchGate.ok) return jsonResult4({ ...launchGate, stepKey: key });
           const objective = typeof input.objective === "string" && input.objective.trim() ? input.objective.trim() : launchStore.steps[key]?.objective ?? "";
           if (!objective) return jsonResult4({ ok: false, error: "objective is required" });
+          const agent = typeof input.agent === "string" && input.agent.trim() ? input.agent.trim().replace(/^@/, "") : launchStore.steps[key]?.agent ?? "hermes";
+          const delegationDenial = enforceCallerTargetMatrix(context, agent, "execute_step", key);
+          if (delegationDenial) return jsonResult4(delegationDenial);
+          const effectiveOwnedFiles = Array.isArray(input.ownedFiles) ? input.ownedFiles.filter(
+            (entry) => typeof entry === "string" && entry.trim().length > 0
+          ) : launchStore.steps[key]?.ownedFiles ?? [];
+          const overlapCheck = validateSameWaveOwnedFilesOverlap(
+            key,
+            launchStore.steps[key]?.dependsOn,
+            effectiveOwnedFiles,
+            launchStore.steps
+          );
+          if (!overlapCheck.ok) return jsonResult4(overlapCheck.failure);
           const claim = claimStepForLaunch(cwd, key, nowIso);
           if (!claim.ok) return jsonResult4({ ...claim.gate, stepKey: key });
-          const agent = typeof input.agent === "string" && input.agent.trim() ? input.agent.trim().replace(/^@/, "") : launchStore.steps[key]?.agent ?? "hermes";
           const rawTaskType = input.taskType;
           const taskType = rawTaskType === "feature" || rawTaskType === "bugfix" || rawTaskType === "refactor" || rawTaskType === "chore" ? rawTaskType : launchStore.steps[key]?.taskType;
           const parentSid = typeof context?.sessionID === "string" ? context.sessionID ?? void 0 : void 0;
@@ -11319,6 +11585,24 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
           if (!launchGate.ok) return jsonResult4({ ...launchGate, stepKey: key });
           const objective = typeof input.objective === "string" && input.objective.trim() ? input.objective.trim() : launchStore.steps[key]?.objective ?? "";
           if (!objective) return jsonResult4({ ok: false, error: "objective is required" });
+          const targetBaseAgent = typeof input.baseAgent === "string" && input.baseAgent.trim() ? input.baseAgent.trim().replace(/^@/, "") : input.readOnly === true ? "apollo" : "hermes";
+          const delegationDenial = enforceCallerTargetMatrix(
+            context,
+            targetBaseAgent,
+            "spawn_ephemeral",
+            key
+          );
+          if (delegationDenial) return jsonResult4(delegationDenial);
+          const effectiveOwnedFiles = Array.isArray(input.ownedFiles) ? input.ownedFiles.filter(
+            (entry) => typeof entry === "string" && entry.trim().length > 0
+          ) : launchStore.steps[key]?.ownedFiles ?? [];
+          const overlapCheck = validateSameWaveOwnedFilesOverlap(
+            key,
+            launchStore.steps[key]?.dependsOn,
+            effectiveOwnedFiles,
+            launchStore.steps
+          );
+          if (!overlapCheck.ok) return jsonResult4(overlapCheck.failure);
           const claim = claimStepForLaunch(cwd, key, nowIso);
           if (!claim.ok) return jsonResult4({ ...claim.gate, stepKey: key });
           const role = typeof input.role === "string" && input.role.trim() ? input.role.trim() : deriveEphemeralRoleSlug(`worker-${key}`);
@@ -14634,11 +14918,70 @@ var AGENT_SKILL_FALLBACK = Object.freeze({
   demeter: ["incremental-implementation", "tdd-with-agents"],
   iris: ["artifact-management", "git-workflow-and-versioning", "memory-bank"]
 });
+var FILE_COUNT_RE = /\b(\d+)\s+(?:files?|arquivos?)\b/i;
+var DIFF_LINES_RE = /\b(\d+)\s+(?:diff\s+)?lines?\b/i;
+var WORKSTREAM_COUNT_RE = /\b(\d+)\s+(?:independent\s+)?workstreams?\b/i;
+var FILE_PATH_RE = /(?:^|[\s`"'(])([a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)+\.[a-zA-Z0-9]{1,6})\b/g;
+function extractBoundedTaskSignals(request, skillIds, agent, refineRecommended) {
+  const lowered = request.toLowerCase();
+  const fileCountMatch = FILE_COUNT_RE.exec(request);
+  const explicitFileCount = fileCountMatch ? Number(fileCountMatch[1]) : void 0;
+  const pathMatches = new Set(Array.from(request.matchAll(FILE_PATH_RE), (m) => m[1]));
+  const diffMatch = DIFF_LINES_RE.exec(request);
+  const estimatedDiffLines = diffMatch ? Number(diffMatch[1]) : void 0;
+  const hasSchemaMigration = /\b(schema\s+migration|database\s+migration|schema\s+change|migrate\s+table|alter\s+table|migration\s+plan|migration)\b/.test(
+    lowered
+  );
+  const hasAuthOrSecurityChange = /\b(auth|authentication|authorization|oauth|jwt|rbac|security|credential|secret|permission)\b/.test(
+    lowered
+  );
+  const hasBreakingApiChange = /\b(breaking\s+change|breaking\s+api|deprecate|remove\s+endpoint)\b/.test(lowered);
+  const explicitPlanRequested = /\b(plan|planning|spec|specification|roadmap|design\s+doc|implementation\s+plan|rollout\s+plan|deepwork|deep-track|spec-driven|planejar|plano|especifica[cç][aã]o)\b/.test(
+    lowered
+  );
+  const requiresReview = /\b(review|audit|themis|risk\s+review|risk\s+assessment|sign\s+off|signoff|approval|cutover)\b/.test(
+    lowered
+  );
+  const wsMatch = WORKSTREAM_COUNT_RE.exec(request);
+  const explicitWorkstreams = wsMatch ? Number(wsMatch[1]) : void 0;
+  const hasParallelKeyword = /\b(parallel|concurrently|in\s+parallel|independent\s+tasks)\b/.test(
+    lowered
+  );
+  const independentWorkstreams = explicitWorkstreams !== void 0 ? explicitWorkstreams : hasParallelKeyword ? 2 : void 0;
+  const needsContextIsolation = /\b(isolated\s+context|context\s+isolation|broad\s+discovery|unbiased\s+review)\b/.test(lowered);
+  const sharedContextHeavy = /\b(single\s+module|shared\s+context|tightly\s+coupled|preserve\s+cache|kv\s+cache|prompt\s+cache)\b/.test(
+    lowered
+  );
+  const hasFastPathSignal = /\b(fast-path|fast\s+path|quick\s+fix|one-liner|typo|single\s+file|small\s+edit|bounded)\b/.test(
+    lowered
+  );
+  const hasAnySignal = explicitFileCount !== void 0 || pathMatches.size > 0 || estimatedDiffLines !== void 0 || hasSchemaMigration || hasAuthOrSecurityChange || hasBreakingApiChange || explicitPlanRequested || requiresReview || independentWorkstreams !== void 0 || needsContextIsolation || sharedContextHeavy || hasFastPathSignal || refineRecommended || agent !== null || skillIds.length > 0;
+  if (!hasAnySignal) return void 0;
+  const touchedFilesCount = explicitFileCount !== void 0 ? explicitFileCount : pathMatches.size > 0 ? pathMatches.size : 1;
+  return {
+    touchedFilesCount,
+    ...estimatedDiffLines !== void 0 ? { estimatedDiffLines } : {},
+    risk: hasSchemaMigration || hasAuthOrSecurityChange || hasBreakingApiChange ? "high" : "low",
+    ...hasSchemaMigration ? { hasSchemaMigration } : {},
+    ...hasAuthOrSecurityChange ? { hasAuthOrSecurityChange } : {},
+    ...hasBreakingApiChange ? { hasBreakingApiChange } : {},
+    ...explicitPlanRequested ? { explicitPlanRequested } : {},
+    ...refineRecommended ? { ambiguous: true } : {},
+    ...skillIds.length > 0 ? { requiredSkills: skillIds } : {},
+    ...requiresReview ? { requiresReview } : {},
+    ...independentWorkstreams !== void 0 ? { independentWorkstreams } : {},
+    ...needsContextIsolation ? { needsContextIsolation } : {},
+    ...sharedContextHeavy ? { sharedContextHeavy } : {}
+  };
+}
 function localDecisionForTest(request, policy, reasonCode) {
   const selection = selectPantheonSkills(request);
   const agent = hasDelegationSignal(request) ? recommendLocalDecisionAgent(request, policy).agent : null;
   const fallback = agent !== null ? AGENT_SKILL_FALLBACK[agent] : void 0;
   const skillIds = selection.skillIds.length > 0 || fallback === void 0 ? selection.skillIds : [...fallback];
+  const refineRecommended = shouldRefine(request);
+  const workflowSignals = extractBoundedTaskSignals(request, skillIds, agent, refineRecommended);
+  const workflowGuidance = workflowSignals !== void 0 ? selectDelegationWorkflow(workflowSignals) : void 0;
   return {
     schemaVersion: 1,
     active: true,
@@ -14646,7 +14989,8 @@ function localDecisionForTest(request, policy, reasonCode) {
     skillIds,
     agent,
     reasonCode,
-    refineRecommended: shouldRefine(request)
+    refineRecommended,
+    ...workflowGuidance !== void 0 ? { workflowGuidance } : {}
   };
 }
 var CONCERN_MARKERS = [
@@ -17363,7 +17707,12 @@ function mergeHostAgents(specialists, hostAgents) {
   if (hostAgents === void 0) return merged;
   const seen = new Set(merged.map((choice) => choice.value));
   seen.add("zeus");
-  for (const agent of hostAgents) {
+  const sortedHostAgents = [...hostAgents].sort((a, b) => {
+    const aId = a !== null && typeof a === "object" && typeof a.id === "string" ? a.id : "";
+    const bId = b !== null && typeof b === "object" && typeof b.id === "string" ? b.id : "";
+    return aId < bId ? -1 : aId > bId ? 1 : 0;
+  });
+  for (const agent of sortedHostAgents) {
     if (merged.length >= bound) break;
     if (agent === null || typeof agent !== "object" || typeof agent.id !== "string" || agent.id.length === 0 || agent.id.length > JEV_DECISION_MAX_NAME_LENGTH || agent.id.trim() !== agent.id || agent.id === "none" || seen.has(agent.id)) {
       continue;
@@ -17380,7 +17729,12 @@ function mergeHostSkills(pool, hostSkills, descriptions) {
   const merged = [...pool].slice(0, catalogBound);
   const seen = new Set(merged);
   if (hostSkills !== void 0) {
-    for (const skill of hostSkills) {
+    const sortedHostSkills = [...hostSkills].sort((a, b) => {
+      const aId = a !== null && typeof a === "object" && typeof a.id === "string" ? a.id : "";
+      const bId = b !== null && typeof b === "object" && typeof b.id === "string" ? b.id : "";
+      return aId < bId ? -1 : aId > bId ? 1 : 0;
+    });
+    for (const skill of sortedHostSkills) {
       if (merged.length >= bound) break;
       if (skill === null || typeof skill !== "object" || typeof skill.id !== "string" || skill.id.length === 0 || skill.id.length > JEV_DECISION_MAX_NAME_LENGTH || skill.id.trim() !== skill.id || seen.has(skill.id)) {
         continue;
@@ -17420,8 +17774,7 @@ function prepareJevPresetRequest(route, mode, input, hostSkills, hostAgents) {
   }
   const hostHasSkills = Array.isArray(hostSkills) && hostSkills.length > 0;
   const candidateSource = hostHasSkills ? "host-skills" : "full-catalog";
-  const relevant = selectPantheonSkills(state).skillIds;
-  const pool = [...relevant, ...CATALOG_SKILL_IDS.filter((id) => !relevant.includes(id))];
+  const pool = CATALOG_SKILL_IDS;
   const descriptions = new Map(PANTHEON_SKILL_CATALOG.map((entry) => [entry.id, entry.description]));
   const request = {
     model: route.model,
@@ -19425,7 +19778,9 @@ async function readHostSkills(runtime) {
       });
     }
   }
-  if (skills.length > 0) return skills;
+  if (skills.length > 0) {
+    return skills.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  }
   try {
     for (const record2 of scanInstalledSkills(process.cwd()).values()) {
       if (record2.scope === "internal") continue;
@@ -19437,6 +19792,7 @@ async function readHostSkills(runtime) {
   } catch {
     return Array.isArray(raw) ? skills : void 0;
   }
+  skills.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   return skills.length > 0 || Array.isArray(raw) ? skills : void 0;
 }
 function parseAgentFrontmatter(raw, fallbackId) {
@@ -19492,7 +19848,11 @@ async function readHostAgents(runtime) {
     } catch {
     }
   }
-  return agents.length > 0 ? agents : void 0;
+  if (agents.length > 0) {
+    agents.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    return agents;
+  }
+  return void 0;
 }
 async function runJevDecision(input, toolContext2, runtime) {
   const context = toolContext2 !== null && typeof toolContext2 === "object" && !Array.isArray(toolContext2) ? toolContext2 : void 0;
@@ -28828,7 +29188,9 @@ function transformSkills(draft) {
   const editor = draft;
   if (typeof editor.add === "function") {
     try {
-      const entries = readdirSync10(skillsDir, { withFileTypes: true });
+      const entries = readdirSync10(skillsDir, { withFileTypes: true }).sort(
+        (a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0
+      );
       for (const entry of entries) {
         if (!entry.isDirectory()) continue;
         const skillId = entry.name;

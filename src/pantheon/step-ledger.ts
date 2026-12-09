@@ -32,6 +32,7 @@ import {
 } from 'node:fs'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { getSharedBus } from './bus.ts'
+import { isCallerAllowedToTarget } from './delegation-policy.ts'
 import { mergeEphemeralStep } from './ephemeral-merge.ts'
 import {
   deriveEphemeralRoleSlug,
@@ -49,6 +50,7 @@ import {
 import {
   buildDependencyGraph,
   cascadeBlock,
+  computeWaves,
   type DependencyNode,
   type DependencyValidationResult,
   isReservedStepKey,
@@ -630,6 +632,128 @@ function dependencyFailurePayload(
     ...(error === 'cycle_detected' ? { cycles: result.cycles, path: result.cycles[0] } : {}),
     issues: result.issues,
   }
+}
+
+function normalizeOwnedPattern(raw: string): string {
+  return raw
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^(?:\.\/)+/, '')
+    .replace(/\/+$/, '')
+}
+
+function ownedPatternToRegex(pattern: string): RegExp {
+  const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&')
+  const regexBody = escaped.replace(/\*\*/g, '.*').replace(/\*/g, '[^/]*')
+  return new RegExp(`^${regexBody}$`)
+}
+
+function patternsOverlap(rawA: string, rawB: string): boolean {
+  const a = normalizeOwnedPattern(rawA)
+  const b = normalizeOwnedPattern(rawB)
+  if (!a || !b) return false
+  if (a === b) return true
+  if (a.includes('*') && ownedPatternToRegex(a).test(b)) return true
+  if (b.includes('*') && ownedPatternToRegex(b).test(a)) return true
+  // Prefix overlap when both use wildcard suffixes (e.g. `src/a/**` vs `src/a/sub/**`)
+  const prefixA = a.split('*')[0] ?? ''
+  const prefixB = b.split('*')[0] ?? ''
+  if (a.includes('*') && b.includes('*')) {
+    return prefixA.startsWith(prefixB) || prefixB.startsWith(prefixA)
+  }
+  return false
+}
+
+function findOwnedFilesOverlap(filesA: readonly string[], filesB: readonly string[]): string[] {
+  const overlaps = new Set<string>()
+  for (const a of filesA) {
+    for (const b of filesB) {
+      if (patternsOverlap(a, b)) {
+        overlaps.add(normalizeOwnedPattern(a))
+      }
+    }
+  }
+  return [...overlaps]
+}
+
+function validateSameWaveOwnedFilesOverlap(
+  stepKey: string,
+  dependsOn: readonly string[] | undefined,
+  ownedFiles: readonly string[],
+  steps: Record<string, StepLedgerEntry>,
+): { readonly ok: true } | { readonly ok: false; readonly failure: Record<string, unknown> } {
+  if (ownedFiles.length === 0) return { ok: true }
+  const candidateNodes: DependencyNode[] = [
+    ...Object.values(steps)
+      .filter((entry) => entry.stepKey !== stepKey)
+      .map((entry) => ({
+        stepKey: entry.stepKey,
+        state: entry.state,
+        ...(entry.dependsOn ? { dependsOn: entry.dependsOn } : {}),
+      })),
+    {
+      stepKey,
+      ...(dependsOn && dependsOn.length > 0 ? { dependsOn } : {}),
+    },
+  ]
+  const plan = computeWaves(candidateNodes)
+  const wave = plan.waves.find((level) => level.includes(stepKey))
+  if (!wave) return { ok: true }
+
+  const conflictingSteps: string[] = []
+  const overlappingFiles = new Set<string>()
+  for (const otherKey of wave) {
+    if (otherKey === stepKey) continue
+    const other = steps[otherKey]
+    if (!other || other.state === 'done' || other.state === 'rolled_back') continue
+    const otherOwned = other.ownedFiles ?? []
+    if (otherOwned.length === 0) continue
+    const overlap = findOwnedFilesOverlap(ownedFiles, otherOwned)
+    if (overlap.length > 0) {
+      conflictingSteps.push(otherKey)
+      for (const file of overlap) overlappingFiles.add(file)
+    }
+  }
+
+  if (conflictingSteps.length === 0) return { ok: true }
+  const filesList = [...overlappingFiles]
+  return {
+    ok: false,
+    failure: {
+      ok: false,
+      stepKey,
+      error: 'owned_files_overlap',
+      conflictingSteps,
+      overlappingFiles: filesList,
+      message: `Step "${stepKey}" has overlapping ownedFiles with concurrent same-wave step(s) ${conflictingSteps.map((s) => `"${s}"`).join(', ')}: ${filesList.join(', ')}`,
+    },
+  }
+}
+
+function enforceCallerTargetMatrix(
+  context: unknown,
+  targetAgent: string,
+  action: 'execute_step' | 'spawn_ephemeral',
+  stepKey: string,
+): Record<string, unknown> | undefined {
+  const rawCaller = (context as { agent?: unknown } | undefined)?.agent
+  if (typeof rawCaller !== 'string' || rawCaller.trim().length === 0) {
+    return undefined
+  }
+  const caller = rawCaller.trim().replace(/^@/, '').toLowerCase()
+  const target = targetAgent.trim().replace(/^@/, '').toLowerCase()
+  if (!isCallerAllowedToTarget(caller, target)) {
+    return {
+      ok: false,
+      stepKey,
+      action,
+      error: 'delegation_denied',
+      caller,
+      target,
+      message: `Caller "${caller}" is not allowed to delegate ${action} to "${target}" (zeus -> any; athena/hermes -> apollo only)`,
+    }
+  }
+  return undefined
 }
 
 export interface CheckpointScrubOutcome {
@@ -1262,12 +1386,20 @@ export function createStepLedgerTool(
             : []
 
           // Fast reject before touching git; re-validated under the ledger lock.
+          const precheckStore = readStepLedger(cwd)
           const precheck = validateDependencies(
             key,
             requestedDeps,
-            Object.values(readStepLedger(cwd).steps) as DependencyNode[],
+            Object.values(precheckStore.steps) as DependencyNode[],
           )
           if (!precheck.ok) return jsonResult(dependencyFailurePayload(key, precheck))
+          const precheckOverlap = validateSameWaveOwnedFilesOverlap(
+            key,
+            precheck.dependencies,
+            ownedFiles,
+            precheckStore.steps,
+          )
+          if (!precheckOverlap.ok) return jsonResult(precheckOverlap.failure)
 
           const ckpt = await captureGitCheckpoint(cwd, key)
           // Anchor the baseline under a ref so Git GC cannot prune it; the
@@ -1284,6 +1416,15 @@ export function createStepLedgerTool(
             )
             if (!validation.ok) {
               return { ok: false as const, failure: dependencyFailurePayload(key, validation) }
+            }
+            const overlapCheck = validateSameWaveOwnedFilesOverlap(
+              key,
+              validation.dependencies,
+              ownedFiles,
+              ledger.steps,
+            )
+            if (!overlapCheck.ok) {
+              return { ok: false as const, failure: overlapCheck.failure }
             }
             const deps = validation.dependencies
             const unmetDeps = deps.filter((dep) => ledger.steps[dep]?.state !== 'done')
@@ -1359,12 +1500,26 @@ export function createStepLedgerTool(
               ? input.objective.trim()
               : (launchStore.steps[key]?.objective ?? '')
           if (!objective) return jsonResult({ ok: false, error: 'objective is required' })
-          const claim = claimStepForLaunch(cwd, key, nowIso)
-          if (!claim.ok) return jsonResult({ ...claim.gate, stepKey: key })
           const agent =
             typeof input.agent === 'string' && input.agent.trim()
               ? input.agent.trim().replace(/^@/, '')
               : (launchStore.steps[key]?.agent ?? 'hermes')
+          const delegationDenial = enforceCallerTargetMatrix(context, agent, 'execute_step', key)
+          if (delegationDenial) return jsonResult(delegationDenial)
+          const effectiveOwnedFiles = Array.isArray(input.ownedFiles)
+            ? input.ownedFiles.filter(
+                (entry): entry is string => typeof entry === 'string' && entry.trim().length > 0,
+              )
+            : (launchStore.steps[key]?.ownedFiles ?? [])
+          const overlapCheck = validateSameWaveOwnedFilesOverlap(
+            key,
+            launchStore.steps[key]?.dependsOn,
+            effectiveOwnedFiles,
+            launchStore.steps,
+          )
+          if (!overlapCheck.ok) return jsonResult(overlapCheck.failure)
+          const claim = claimStepForLaunch(cwd, key, nowIso)
+          if (!claim.ok) return jsonResult({ ...claim.gate, stepKey: key })
           const rawTaskType = input.taskType
           const taskType: StepTaskType | undefined =
             rawTaskType === 'feature' ||
@@ -1434,6 +1589,31 @@ export function createStepLedgerTool(
               ? input.objective.trim()
               : (launchStore.steps[key]?.objective ?? '')
           if (!objective) return jsonResult({ ok: false, error: 'objective is required' })
+          const targetBaseAgent =
+            typeof input.baseAgent === 'string' && input.baseAgent.trim()
+              ? input.baseAgent.trim().replace(/^@/, '')
+              : input.readOnly === true
+                ? 'apollo'
+                : 'hermes'
+          const delegationDenial = enforceCallerTargetMatrix(
+            context,
+            targetBaseAgent,
+            'spawn_ephemeral',
+            key,
+          )
+          if (delegationDenial) return jsonResult(delegationDenial)
+          const effectiveOwnedFiles = Array.isArray(input.ownedFiles)
+            ? input.ownedFiles.filter(
+                (entry): entry is string => typeof entry === 'string' && entry.trim().length > 0,
+              )
+            : (launchStore.steps[key]?.ownedFiles ?? [])
+          const overlapCheck = validateSameWaveOwnedFilesOverlap(
+            key,
+            launchStore.steps[key]?.dependsOn,
+            effectiveOwnedFiles,
+            launchStore.steps,
+          )
+          if (!overlapCheck.ok) return jsonResult(overlapCheck.failure)
           const claim = claimStepForLaunch(cwd, key, nowIso)
           if (!claim.ok) return jsonResult({ ...claim.gate, stepKey: key })
           const role =

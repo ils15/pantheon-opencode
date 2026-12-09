@@ -13,6 +13,11 @@ import {
   readUserDecisionRouterConfig,
   type UserDecisionRouterConfig,
 } from '../../scripts/install/decision-router-config.mjs'
+import {
+  type BoundedTaskInput,
+  selectDelegationWorkflow,
+  type WorkflowSelection,
+} from './delegation-policy.ts'
 import { hasDelegationSignal, recommendLocalDecisionAgent } from './local-decision-agents.ts'
 import { selectPantheonSkills } from './local-decision-skills.ts'
 import { type LocalDecisionPolicy, loadLocalDecisionPolicy } from './local-orchestration.ts'
@@ -29,6 +34,9 @@ export interface TurnDecision {
   /** Deterministic refinement flag (no model judgment): the request looks
    * multi-concern and without acceptance criteria — refine BEFORE executing. */
   refineRecommended: boolean
+  /** Deterministic workflow, parallelization, and cache-preservation guidance
+   * when bounded or deepwork task signals are present. */
+  workflowGuidance?: WorkflowSelection
 }
 
 export interface TurnDecisionInput {
@@ -77,6 +85,103 @@ const AGENT_SKILL_FALLBACK: Readonly<Record<string, readonly string[]>> = Object
   iris: ['artifact-management', 'git-workflow-and-versioning', 'memory-bank'],
 })
 
+const FILE_COUNT_RE = /\b(\d+)\s+(?:files?|arquivos?)\b/i
+const DIFF_LINES_RE = /\b(\d+)\s+(?:diff\s+)?lines?\b/i
+const WORKSTREAM_COUNT_RE = /\b(\d+)\s+(?:independent\s+)?workstreams?\b/i
+const FILE_PATH_RE = /(?:^|[\s`"'(])([a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)+\.[a-zA-Z0-9]{1,6})\b/g
+
+function extractBoundedTaskSignals(
+  request: string,
+  skillIds: readonly string[],
+  agent: string | null,
+  refineRecommended: boolean,
+): BoundedTaskInput | undefined {
+  const lowered = request.toLowerCase()
+  const fileCountMatch = FILE_COUNT_RE.exec(request)
+  const explicitFileCount = fileCountMatch ? Number(fileCountMatch[1]) : undefined
+  const pathMatches = new Set(Array.from(request.matchAll(FILE_PATH_RE), (m) => m[1]))
+  const diffMatch = DIFF_LINES_RE.exec(request)
+  const estimatedDiffLines = diffMatch ? Number(diffMatch[1]) : undefined
+
+  const hasSchemaMigration =
+    /\b(schema\s+migration|database\s+migration|schema\s+change|migrate\s+table|alter\s+table|migration\s+plan|migration)\b/.test(
+      lowered,
+    )
+  const hasAuthOrSecurityChange =
+    /\b(auth|authentication|authorization|oauth|jwt|rbac|security|credential|secret|permission)\b/.test(
+      lowered,
+    )
+  const hasBreakingApiChange =
+    /\b(breaking\s+change|breaking\s+api|deprecate|remove\s+endpoint)\b/.test(lowered)
+  const explicitPlanRequested =
+    /\b(plan|planning|spec|specification|roadmap|design\s+doc|implementation\s+plan|rollout\s+plan|deepwork|deep-track|spec-driven|planejar|plano|especifica[cç][aã]o)\b/.test(
+      lowered,
+    )
+  const requiresReview =
+    /\b(review|audit|themis|risk\s+review|risk\s+assessment|sign\s+off|signoff|approval|cutover)\b/.test(
+      lowered,
+    )
+  const wsMatch = WORKSTREAM_COUNT_RE.exec(request)
+  const explicitWorkstreams = wsMatch ? Number(wsMatch[1]) : undefined
+  const hasParallelKeyword = /\b(parallel|concurrently|in\s+parallel|independent\s+tasks)\b/.test(
+    lowered,
+  )
+  const independentWorkstreams =
+    explicitWorkstreams !== undefined ? explicitWorkstreams : hasParallelKeyword ? 2 : undefined
+  const needsContextIsolation =
+    /\b(isolated\s+context|context\s+isolation|broad\s+discovery|unbiased\s+review)\b/.test(lowered)
+  const sharedContextHeavy =
+    /\b(single\s+module|shared\s+context|tightly\s+coupled|preserve\s+cache|kv\s+cache|prompt\s+cache)\b/.test(
+      lowered,
+    )
+  const hasFastPathSignal =
+    /\b(fast-path|fast\s+path|quick\s+fix|one-liner|typo|single\s+file|small\s+edit|bounded)\b/.test(
+      lowered,
+    )
+
+  const hasAnySignal =
+    explicitFileCount !== undefined ||
+    pathMatches.size > 0 ||
+    estimatedDiffLines !== undefined ||
+    hasSchemaMigration ||
+    hasAuthOrSecurityChange ||
+    hasBreakingApiChange ||
+    explicitPlanRequested ||
+    requiresReview ||
+    independentWorkstreams !== undefined ||
+    needsContextIsolation ||
+    sharedContextHeavy ||
+    hasFastPathSignal ||
+    refineRecommended ||
+    agent !== null ||
+    skillIds.length > 0
+
+  if (!hasAnySignal) return undefined
+
+  const touchedFilesCount =
+    explicitFileCount !== undefined
+      ? explicitFileCount
+      : pathMatches.size > 0
+        ? pathMatches.size
+        : 1
+
+  return {
+    touchedFilesCount,
+    ...(estimatedDiffLines !== undefined ? { estimatedDiffLines } : {}),
+    risk: hasSchemaMigration || hasAuthOrSecurityChange || hasBreakingApiChange ? 'high' : 'low',
+    ...(hasSchemaMigration ? { hasSchemaMigration } : {}),
+    ...(hasAuthOrSecurityChange ? { hasAuthOrSecurityChange } : {}),
+    ...(hasBreakingApiChange ? { hasBreakingApiChange } : {}),
+    ...(explicitPlanRequested ? { explicitPlanRequested } : {}),
+    ...(refineRecommended ? { ambiguous: true } : {}),
+    ...(skillIds.length > 0 ? { requiredSkills: skillIds } : {}),
+    ...(requiresReview ? { requiresReview } : {}),
+    ...(independentWorkstreams !== undefined ? { independentWorkstreams } : {}),
+    ...(needsContextIsolation ? { needsContextIsolation } : {}),
+    ...(sharedContextHeavy ? { sharedContextHeavy } : {}),
+  }
+}
+
 /** Pure decision core exposed for offline tests (D3 contract).
  * @internal
  */
@@ -96,6 +201,10 @@ export function localDecisionForTest(
   const fallback = agent !== null ? AGENT_SKILL_FALLBACK[agent] : undefined
   const skillIds: string[] =
     selection.skillIds.length > 0 || fallback === undefined ? selection.skillIds : [...fallback]
+  const refineRecommended = shouldRefine(request)
+  const workflowSignals = extractBoundedTaskSignals(request, skillIds, agent, refineRecommended)
+  const workflowGuidance =
+    workflowSignals !== undefined ? selectDelegationWorkflow(workflowSignals) : undefined
   return {
     schemaVersion: 1,
     active: true,
@@ -103,7 +212,8 @@ export function localDecisionForTest(
     skillIds,
     agent,
     reasonCode,
-    refineRecommended: shouldRefine(request),
+    refineRecommended,
+    ...(workflowGuidance !== undefined ? { workflowGuidance } : {}),
   }
 }
 

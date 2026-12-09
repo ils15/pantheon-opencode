@@ -158,6 +158,23 @@ export function v2ResourceTarget(resource: unknown): string | undefined {
 }
 
 /**
+ * Enforce the canonical V2 caller->target delegation matrix:
+ * - `zeus` -> any agent
+ * - `athena` / `hermes` -> `apollo` only
+ * - any other caller -> denied
+ */
+export function isCallerAllowedToTarget(caller: string, target: string): boolean {
+  const normalizedCaller = agentName(caller)
+  const normalizedTarget = agentName(target)
+  if (normalizedCaller === undefined || normalizedTarget === undefined) return false
+  return (
+    normalizedCaller === 'zeus' ||
+    ((normalizedCaller === 'athena' || normalizedCaller === 'hermes') &&
+      normalizedTarget === 'apollo')
+  )
+}
+
+/**
  * Decide whether a permission evaluation is a Pantheon-managed delegation.
  * Native/custom-to-native/custom calls are left entirely to host permissions.
  */
@@ -209,9 +226,9 @@ export function evaluateV2Delegation(
     return 'deny'
   }
 
-  const callerMayTarget = (target: string): boolean =>
-    caller === 'zeus' || ((caller === 'athena' || caller === 'hermes') && target === 'apollo')
-  return pantheonTargets.every(callerMayTarget) ? 'allow' : 'deny'
+  return pantheonTargets.every((target) => isCallerAllowedToTarget(caller, target))
+    ? 'allow'
+    : 'deny'
 }
 
 export type WorkflowMode = 'fast-path' | 'deep-track'
@@ -229,6 +246,12 @@ export interface BoundedTaskInput {
   ambiguous?: boolean
   requiredSkills?: readonly string[]
   requiresReview?: boolean
+  /** Number of genuinely independent, non-overlapping workstreams (>= 2 favors parallelization). */
+  independentWorkstreams?: number
+  /** True when broad read-only discovery, noisy logs/tests, or unbiased review benefits from isolated context. */
+  needsContextIsolation?: boolean
+  /** True when work shares heavy single-module context where handoffs break KV/prompt cache and lose state. */
+  sharedContextHeavy?: boolean
 }
 
 export interface ReviewCycleSpec {
@@ -240,12 +263,34 @@ export interface ReviewCycleSpec {
   trigger: string
 }
 
+export interface DeepWorkAssessment {
+  required: boolean
+  reasons: readonly string[]
+}
+
+export interface ParallelizationAssessment {
+  parallelize: boolean
+  recommendedWorkers: number
+  reason: string
+}
+
+export interface CachePreservationPlan {
+  preservePromptCache: boolean
+  keepStaticPrefix: boolean
+  avoidMidSessionAgentSwitch: boolean
+  appendDynamicContextAtTail: boolean
+  reason: string
+}
+
 export interface WorkflowSelection {
   workflow: WorkflowMode
   defaultSkill: 'fast-path-execution' | 'spec-driven-development'
   preferSkillOverPersona: boolean
   skipAthenaPlanning: boolean
   skipCouncil: boolean
+  deepWork: DeepWorkAssessment
+  parallelization: ParallelizationAssessment
+  cacheStrategy: CachePreservationPlan
   reviewCycle: ReviewCycleSpec
   reason: string
 }
@@ -255,26 +300,118 @@ const FAST_PATH_MAX_DIFF_LINES = 50
 const DEFAULT_THEMIS_CYCLE_ITERATIONS = 2
 
 /**
- * Determine whether a task satisfies the boundedness criteria for fast-path-execution.
- * Bounded tasks touch <= 2 files, <= 50 diff lines (when estimated), carry low risk,
- * and have clear, non-ambiguous scope without an explicit plan/deepwork request.
+ * Evaluate whether deepwork (`deep-track` / `spec-driven-development`) is actually needed
+ * based on scope, ambiguity, risk, and architectural sensitivity.
  */
-export function isBoundedTask(input: BoundedTaskInput): boolean {
-  if (input.explicitPlanRequested || input.ambiguous) return false
-  if (input.hasSchemaMigration || input.hasAuthOrSecurityChange || input.hasBreakingApiChange) {
-    return false
+export function assessDeepWorkNeed(input: BoundedTaskInput): DeepWorkAssessment {
+  const reasons: string[] = []
+  if (input.explicitPlanRequested) reasons.push('explicit-plan-requested')
+  if (input.ambiguous) reasons.push('ambiguous-scope')
+  if (!Number.isFinite(input.touchedFilesCount) || input.touchedFilesCount < 0) {
+    reasons.push('invalid-file-count')
+  } else if (input.touchedFilesCount > FAST_PATH_MAX_FILES) {
+    reasons.push('files>2')
   }
-  if (input.risk === 'medium' || input.risk === 'high') return false
-  if (!Number.isFinite(input.touchedFilesCount) || input.touchedFilesCount < 0) return false
-  if (input.touchedFilesCount > FAST_PATH_MAX_FILES) return false
   if (
     input.estimatedDiffLines !== undefined &&
     (!Number.isFinite(input.estimatedDiffLines) ||
       input.estimatedDiffLines > FAST_PATH_MAX_DIFF_LINES)
   ) {
-    return false
+    reasons.push('diff>50')
   }
-  return true
+  if (input.hasSchemaMigration) reasons.push('schema-migration')
+  if (input.hasAuthOrSecurityChange) reasons.push('auth-or-security')
+  if (input.hasBreakingApiChange) reasons.push('breaking-api')
+  if (input.risk === 'medium' || input.risk === 'high') reasons.push(`risk=${input.risk}`)
+  return {
+    required: reasons.length > 0,
+    reasons,
+  }
+}
+
+/**
+ * Evaluate whether multi-agent parallelization is justified.
+ * Parallelization pays off only for >= 2 independent non-overlapping workstreams or
+ * explicit context isolation needs; shared-context single-module work should stay single-agent
+ * to avoid handoff overhead and preserve model KV/prompt cache.
+ */
+export function assessParallelization(input: BoundedTaskInput): ParallelizationAssessment {
+  const streams =
+    typeof input.independentWorkstreams === 'number' &&
+    Number.isFinite(input.independentWorkstreams)
+      ? Math.max(1, Math.floor(input.independentWorkstreams))
+      : 1
+
+  if (input.sharedContextHeavy && streams < 2) {
+    return {
+      parallelize: false,
+      recommendedWorkers: 1,
+      reason:
+        'Shared-context work: keep on a single agent to avoid handoff tax and preserve prompt KV cache',
+    }
+  }
+
+  if (streams >= 2) {
+    const capped = Math.min(streams, 4)
+    return {
+      parallelize: true,
+      recommendedWorkers: capped,
+      reason: `${streams} independent non-overlapping workstreams justify ${capped} parallel workers`,
+    }
+  }
+
+  if (input.needsContextIsolation) {
+    return {
+      parallelize: true,
+      recommendedWorkers: 2,
+      reason:
+        'Context isolation requested (broad discovery, noisy output, or independent review): use isolated subagent',
+    }
+  }
+
+  return {
+    parallelize: false,
+    recommendedWorkers: 1,
+    reason:
+      'Single cohesive workstream: single-agent execution avoids 4x-15x multi-agent token overhead and keeps prefix cache warm',
+  }
+}
+
+/**
+ * Build a prompt/KV cache preservation plan for the selected workflow.
+ */
+export function buildCachePreservationPlan(
+  workflow: WorkflowMode,
+  parallelize: boolean,
+): CachePreservationPlan {
+  if (workflow === 'fast-path' && !parallelize) {
+    return {
+      preservePromptCache: true,
+      keepStaticPrefix: true,
+      avoidMidSessionAgentSwitch: true,
+      appendDynamicContextAtTail: true,
+      reason:
+        'Fast-path single-agent keeps system/tool prefix byte-identical and avoids mid-session agent switches',
+    }
+  }
+  return {
+    preservePromptCache: true,
+    keepStaticPrefix: true,
+    avoidMidSessionAgentSwitch: !parallelize,
+    appendDynamicContextAtTail: true,
+    reason: parallelize
+      ? 'Keep each worker prefix static and append task/ledger deltas at the tail to maximize KV cache hits across turns'
+      : 'Keep primary prefix static and append dynamic state at the tail while gating @themis review',
+  }
+}
+
+/**
+ * Determine whether a task satisfies the boundedness criteria for fast-path-execution.
+ * Bounded tasks touch <= 2 files, <= 50 diff lines (when estimated), carry low risk,
+ * and have clear, non-ambiguous scope without an explicit plan/deepwork request.
+ */
+export function isBoundedTask(input: BoundedTaskInput): boolean {
+  return !assessDeepWorkNeed(input).required
 }
 
 /**
@@ -309,18 +446,24 @@ export function createReviewCycle(
 /**
  * Select the default workflow for a task.
  * Bounded tasks default to `fast-path-execution`, favoring attached skills over
- * spawning extra domain personas and modeling any required review as a @themis cycle.
+ * spawning extra domain personas, preserving prompt KV cache, and modeling any required review as a @themis cycle.
  */
 export function selectDelegationWorkflow(input: BoundedTaskInput): WorkflowSelection {
-  const bounded = isBoundedTask(input)
-  if (bounded) {
+  const deepWork = assessDeepWorkNeed(input)
+  const parallelization = assessParallelization(input)
+
+  if (!deepWork.required) {
     const reviewRequired = input.requiresReview === true
+    const cacheStrategy = buildCachePreservationPlan('fast-path', parallelization.parallelize)
     return {
       workflow: 'fast-path',
       defaultSkill: 'fast-path-execution',
       preferSkillOverPersona: true,
       skipAthenaPlanning: true,
-      skipCouncil: true,
+      skipCouncil: !parallelization.parallelize,
+      deepWork,
+      parallelization,
+      cacheStrategy,
       reviewCycle: createReviewCycle({
         required: reviewRequired,
         trigger: reviewRequired ? 'explicit-review-requested' : 'bounded-fast-path-default',
@@ -332,31 +475,20 @@ export function selectDelegationWorkflow(input: BoundedTaskInput): WorkflowSelec
     }
   }
 
-  const triggers: string[] = []
-  if (input.explicitPlanRequested) triggers.push('explicit-plan-requested')
-  if (input.ambiguous) triggers.push('ambiguous-scope')
-  if (input.touchedFilesCount > FAST_PATH_MAX_FILES) triggers.push('files>2')
-  if (
-    input.estimatedDiffLines !== undefined &&
-    input.estimatedDiffLines > FAST_PATH_MAX_DIFF_LINES
-  ) {
-    triggers.push('diff>50')
-  }
-  if (input.hasSchemaMigration) triggers.push('schema-migration')
-  if (input.hasAuthOrSecurityChange) triggers.push('auth-or-security')
-  if (input.hasBreakingApiChange) triggers.push('breaking-api')
-  if (input.risk === 'medium' || input.risk === 'high') triggers.push(`risk=${input.risk}`)
-
+  const cacheStrategy = buildCachePreservationPlan('deep-track', parallelization.parallelize)
   return {
     workflow: 'deep-track',
     defaultSkill: 'spec-driven-development',
     preferSkillOverPersona: true,
     skipAthenaPlanning: false,
-    skipCouncil: false,
+    skipCouncil: !parallelization.parallelize,
+    deepWork,
+    parallelization,
+    cacheStrategy,
     reviewCycle: createReviewCycle({
       required: true,
-      trigger: triggers.join(', ') || 'unbounded-task',
+      trigger: deepWork.reasons.join(', ') || 'unbounded-task',
     }),
-    reason: `Unbounded or sensitive task (${triggers.join(', ') || 'scope-exceeded'}): routing via deep-track with @themis review cycle`,
+    reason: `Unbounded or sensitive task (${deepWork.reasons.join(', ') || 'scope-exceeded'}): routing via deep-track with @themis review cycle`,
   }
 }
