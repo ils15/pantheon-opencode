@@ -598,19 +598,19 @@ export async function spawnEphemeralWorker(
     })
 
     const effectiveCwd = worktreeDir ?? input.cwd
+    const sortedSkillLines = [...skillResolution.lines].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
     const contextLines = [
       `[EPHEMERAL OPERATION WORKER]`,
       `role: ${role}`,
       `baseAgent: ${baseAgent}`,
       `readOnly: ${effectiveReadOnly}`,
-      `worktree: ${effectiveCwd}`,
-      `boardSeq: #${claimSeq}`,
       ...(archetype ? [`archetype: ${archetype.description}`] : []),
       ...(projectAgent ? [`projectAgent: ${projectAgent.path}`] : []),
-      ...(skillResolution.lines.length > 0
-        ? ['', 'Skills:', SKILL_PATH_HINT, ...skillResolution.lines]
-        : []),
+      ...(sortedSkillLines.length > 0 ? ['', 'Skills:', SKILL_PATH_HINT, ...sortedSkillLines] : []),
       ...(input.extraContext?.trim() ? ['', input.extraContext.trim()] : []),
+      // Place dynamic per-worker metadata after static context so the prompt prefix stays cacheable.
+      `worktree: ${effectiveCwd}`,
+      `boardSeq: #${claimSeq}`,
     ]
 
     const runRes = await runAtomicStepSubSession({
@@ -915,7 +915,10 @@ export async function verifyEphemeralBranches(
       : DEFAULT_VERIFIER_AGENT
   const baseRef = input.baseRef?.trim() || 'HEAD'
 
-  const targets = input.branches.map(normalizeBranchTarget).filter((t) => t.branch.length > 0)
+  const targets = input.branches
+    .map(normalizeBranchTarget)
+    .filter((t) => t.branch.length > 0)
+    .sort((a, b) => (a.branch < b.branch ? -1 : a.branch > b.branch ? 1 : 0))
 
   if (targets.length === 0) {
     return { ok: true, verifierAgent, verifiersSpawned: 0, results: [] }

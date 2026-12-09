@@ -22,7 +22,6 @@ import {
   DECISION_PROVIDER_ADAPTERS,
   type DecisionProviderId,
 } from './local-decision-provider-matrix.ts'
-import { selectPantheonSkills } from './local-decision-skills.ts'
 import {
   findRouteKind,
   NATIVE_DECISION_MAX_PROMPT_LENGTH,
@@ -526,7 +525,12 @@ export function mergeHostAgents(
   if (hostAgents === undefined) return merged
   const seen = new Set(merged.map((choice) => choice.value))
   seen.add('zeus')
-  for (const agent of hostAgents) {
+  const sortedHostAgents = [...hostAgents].sort((a, b) => {
+    const aId = a !== null && typeof a === 'object' && typeof a.id === 'string' ? a.id : ''
+    const bId = b !== null && typeof b === 'object' && typeof b.id === 'string' ? b.id : ''
+    return aId < bId ? -1 : aId > bId ? 1 : 0
+  })
+  for (const agent of sortedHostAgents) {
     if (merged.length >= bound) break
     if (
       agent === null ||
@@ -569,7 +573,12 @@ export function mergeHostSkills(
   const merged = [...pool].slice(0, catalogBound)
   const seen = new Set(merged)
   if (hostSkills !== undefined) {
-    for (const skill of hostSkills) {
+    const sortedHostSkills = [...hostSkills].sort((a, b) => {
+      const aId = a !== null && typeof a === 'object' && typeof a.id === 'string' ? a.id : ''
+      const bId = b !== null && typeof b === 'object' && typeof b.id === 'string' ? b.id : ''
+      return aId < bId ? -1 : aId > bId ? 1 : 0
+    })
+    for (const skill of sortedHostSkills) {
       if (merged.length >= bound) break
       if (
         skill === null ||
@@ -640,10 +649,9 @@ export function prepareJevPresetRequest(
   // caller got.
   const hostHasSkills = Array.isArray(hostSkills) && hostSkills.length > 0
   const candidateSource: JevSkillCandidateSource = hostHasSkills ? 'host-skills' : 'full-catalog'
-  // Relevant built-in skills first, so tail-slicing under many host skills
-  // evicts the least relevant catalog entries rather than the matching ones.
-  const relevant = selectPantheonSkills(state).skillIds
-  const pool = [...relevant, ...CATALOG_SKILL_IDS.filter((id) => !relevant.includes(id))]
+  // Keep catalog pool order deterministic regardless of query `state` so the
+  // decision model's prompt/KV prefix stays cacheable across queries.
+  const pool = CATALOG_SKILL_IDS
   const descriptions = new Map(PANTHEON_SKILL_CATALOG.map((entry) => [entry.id, entry.description]))
   const request = {
     model: route.model,

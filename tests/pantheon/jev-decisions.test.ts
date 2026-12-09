@@ -527,24 +527,34 @@ function testPresets(): void {
     assert.ok(choices.some((option) => option.value === 'none'))
   }
 
-  // Built-in priority: relevant catalog skills survive tail-slicing when many
-  // host skills are installed.
+  // Deterministic catalog order: different state queries produce the exact same
+  // choice ordering so the decision model's prompt/KV prefix stays cacheable.
   const crowded = Array.from({ length: 28 }, (_, index) => ({ id: `host-skill-${index}` }))
-  const prioritized = prepareJevPresetRequest(
+  const firstQuery = prepareJevPresetRequest(
     route,
     'skills',
     { state: 'plan an isolated worktree for parallel work' },
     crowded,
   )
-  assert.ok(prioritized.ok)
-  if (prioritized.ok) {
-    const choices = (prioritized.request.questions[0] as { choices: Array<{ value: string }> })
+  const secondQuery = prepareJevPresetRequest(
+    route,
+    'skills',
+    { state: 'implement a FastAPI backend endpoint with pytest' },
+    crowded,
+  )
+  assert.ok(firstQuery.ok && secondQuery.ok)
+  if (firstQuery.ok && secondQuery.ok) {
+    const firstChoices = (firstQuery.request.questions[0] as { choices: Array<{ value: string }> })
       .choices
-    assert.ok(
-      choices.some((option) => option.value === 'worktrees'),
-      'a relevant built-in skill is not evicted by host skills',
+    const secondChoices = (
+      secondQuery.request.questions[0] as { choices: Array<{ value: string }> }
+    ).choices
+    assert.deepEqual(
+      firstChoices.map((c) => c.value),
+      secondChoices.map((c) => c.value),
+      'catalog and host skill choice order is invariant across state queries',
     )
-    assert.ok(choices.length <= JEV_DECISION_MAX_CHOICES)
+    assert.ok(firstChoices.length <= JEV_DECISION_MAX_CHOICES)
   }
 
   // Project/forged agents extend delegation, deduped and bounded.

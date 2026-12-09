@@ -424,7 +424,9 @@ export async function runGatedNativeJevCall(params: {
  * registry degrades to the catalog-only preset. Reading the registry applies
  * no trust: installation already was the user's manual, reviewed act.
  */
-async function readHostSkills(runtime: V2JevDecisionRuntime): Promise<JevHostSkill[] | undefined> {
+export async function readHostSkills(
+  runtime: V2JevDecisionRuntime,
+): Promise<JevHostSkill[] | undefined> {
   let raw: unknown
   if (typeof runtime.listSkills === 'function') {
     try {
@@ -455,7 +457,9 @@ async function readHostSkills(runtime: V2JevDecisionRuntime): Promise<JevHostSki
       })
     }
   }
-  if (skills.length > 0) return skills
+  if (skills.length > 0) {
+    return skills.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  }
   // Registry absent, empty, or hostile: fall back to the filesystem scan,
   // skipping Pantheon's own internal catalog (always in the pool already).
   try {
@@ -469,6 +473,7 @@ async function readHostSkills(runtime: V2JevDecisionRuntime): Promise<JevHostSki
   } catch {
     return Array.isArray(raw) ? skills : undefined
   }
+  skills.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   return skills.length > 0 || Array.isArray(raw) ? skills : undefined
 }
 
@@ -490,7 +495,9 @@ function parseAgentFrontmatter(raw: string, fallbackId: string): JevHostAgent {
 }
 
 /** Project/forged agents: host registry when wired, else `.opencode/agents/*.md`. */
-async function readHostAgents(runtime: V2JevDecisionRuntime): Promise<JevHostAgent[] | undefined> {
+export async function readHostAgents(
+  runtime: V2JevDecisionRuntime,
+): Promise<JevHostAgent[] | undefined> {
   const agents: JevHostAgent[] = []
   if (typeof runtime.listAgents === 'function') {
     try {
@@ -532,7 +539,11 @@ async function readHostAgents(runtime: V2JevDecisionRuntime): Promise<JevHostAge
       // no project agents directory
     }
   }
-  return agents.length > 0 ? agents : undefined
+  if (agents.length > 0) {
+    agents.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    return agents
+  }
+  return undefined
 }
 
 /**
