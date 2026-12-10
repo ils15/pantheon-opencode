@@ -354,6 +354,8 @@ interface GuiSnapshot {
   doctor: DoctorHealthSnapshot
   changelogHighlights: ChangelogHighlightItem[]
   aboutToolGroups: Array<{ name: string; value: string; note: string }>
+  /** Computed inventory header (`Native Tools (N)`) from the settings state. */
+  aboutToolsTitle: string
   behaviorsGlobal: BehaviorSettingItem[]
   behaviorsProject: BehaviorSettingItem[]
 }
@@ -1909,6 +1911,8 @@ async function readSnapshotFromDisk(directory: string): Promise<GuiSnapshot> {
     value: r.value,
     note: r.note ?? '',
   }))
+  // The header carries the count the state module computed from the inventory.
+  const aboutToolsTitle = toolsGroup?.title ?? ''
 
   const mainIsPt = resolveLanguage(tuiPrefs.layout?.language) === 'pt-BR'
 
@@ -2058,6 +2062,7 @@ async function readSnapshotFromDisk(directory: string): Promise<GuiSnapshot> {
     doctor,
     changelogHighlights: guiCachedChangelog ?? [],
     aboutToolGroups,
+    aboutToolsTitle,
     behaviorsGlobal,
     behaviorsProject,
   }
@@ -2482,6 +2487,7 @@ const [sharedSnapshot, setSharedSnapshot] = createSignal<GuiSnapshot>({
   },
   changelogHighlights: [],
   aboutToolGroups: [],
+  aboutToolsTitle: '',
   behaviorsGlobal: SETTINGS_BEHAVIORS.map((b) => ({
     id: b.id,
     title: b.title,
@@ -8028,7 +8034,7 @@ function PantheonSettingsControls(props: {
 
         <div style={cardStyle}>
           <div style={{ 'font-weight': 600 }}>
-            {tr('Native Tools (30)', 'Ferramentas Nativas (30)')}
+            {sharedSnapshot().aboutToolsTitle || tr('Native tools', 'Ferramentas nativas')}
           </div>
           <For each={sharedSnapshot().aboutToolGroups}>
             {(grp) => (
