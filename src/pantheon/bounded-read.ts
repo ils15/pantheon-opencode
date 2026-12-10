@@ -3,6 +3,7 @@
 import { constants } from 'node:fs'
 import { lstat, open, realpath } from 'node:fs/promises'
 import path from 'node:path'
+import { ZEUS_DENIED_CODE_ROOTS } from './read-scope.ts'
 import type { V2ToolDef } from './tools.ts'
 
 export const BOUNDED_READ_TOOL = 'pantheon_bounded_read'
@@ -64,9 +65,10 @@ const DENIED_EXTENSIONS = new Set([
 /**
  * Top-level code roots denied for the same reason the Zeus read guard denies
  * them (`ZEUS_READ_DENY_PATTERNS` in delegation-enforce.ts): `src/`, `tests/`,
- * `scripts/`. Mirrors `/^(src\/|tests?\/|scripts?\/)/`.
+ * `scripts/`. The inventory is IMPORTED, not copied, so the two layers cannot
+ * disagree about which roots are code.
  */
-const DENIED_CODE_ROOTS = new Set(['src', 'test', 'tests', 'script', 'scripts'])
+const DENIED_CODE_ROOTS = new Set(ZEUS_DENIED_CODE_ROOTS)
 const DENIED_MEDIA_EXTENSIONS = new Set([
   '.avif',
   '.bmp',

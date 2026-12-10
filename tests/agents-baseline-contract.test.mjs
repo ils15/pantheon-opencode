@@ -13,7 +13,13 @@ const globalArtifact = read('../AGENTS.global.md')
 const antiStall = read('../src/instructions/zeus-anti-stall.instructions.md')
 const timeoutRetry = read('../src/instructions/zeus-timeout-retry.instructions.md')
 const returnContract = read('../src/instructions/agent-return-format.instructions.md')
-const councilSynthesis = read('../src/instructions/zeus-council-synthesis.instructions.md')
+// Council agreement/confidence precision moved out of the always-on Zeus prompt into the
+// council-agora skill reference (prompt-budget fix). The assertions below pin the same rules
+// in their new single source of truth, so no guarantee is lost by the routing change.
+const councilSynthesis = read(
+  '../src/skills/council-agora/references/council-synthesis-protocol.md',
+)
+const councilAlwaysOn = read('../src/instructions/zeus-council-synthesis.instructions.md')
 const routing = read('../src/routing.yml')
 const subtaskPrompt = read('../prompts/subtask.prompt.md')
 const contextCompression = read('../src/skills/context-compression/SKILL.md')
@@ -186,6 +192,25 @@ test('council agreement is derived from visible responses, not first-round guess
     /consensus and agreements are derived by Zeus from compared substantive positions/i,
   )
   assert.doesNotMatch(councilSynthesis, /first-round specialists are dispatched in parallel/i)
+
+  // Progressive disclosure: the always-on body keeps the trigger, the fire-without-a-trigger
+  // rules, the synthesis keys and the convergence tags, and names the resolvable on-demand file.
+  assert.match(councilAlwaysOn, /INLINE COUNCIL SYNTHESIS/)
+  assert.match(councilAlwaysOn, /`\[consensus\]`[\s\S]*`\[deadlock\]`/)
+  assert.match(
+    councilAlwaysOn,
+    /src\/skills\/council-agora\/references\/council-synthesis-protocol\.md/,
+    'the always-on body must point at a resolvable path, never a bare prose reference',
+  )
+  assert.doesNotMatch(
+    councilAlwaysOn,
+    /the source instruction file/i,
+    'a pointer that names no file is the silent-degradation bug this routing replaced',
+  )
+  assert.ok(
+    Buffer.byteLength(councilAlwaysOn, 'utf8') < 4_000,
+    'the always-on council contract must stay minimal',
+  )
   assert.match(returnContract, /Omit `agreement_signals` or write `none` in the first round/i)
   assert.match(returnContract, /whether dispatch is parallel or synchronous\/sequential/i)
   assert.match(returnContract, /without peer responses/i)

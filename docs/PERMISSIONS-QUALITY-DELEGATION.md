@@ -215,7 +215,7 @@ use, which is not always what the hatch's name suggests.
 | Hatch | Where | Consequence on use |
 |---|---|---|
 | Classify as a subtask | [`src/instructions/zeus-timeout-retry.instructions.md:92`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/zeus-timeout-retry.instructions.md#L92) | Reviewer is never invoked. Nothing downstream fails. The transcript contains no review verdict, and no code checks for one. **This is the widest hatch and the only one with no trace.** |
-| `PANTHEON_TODO_ENFORCER=off` | [`src/pantheon/todo-enforcer.ts:79-84`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/todo-enforcer.ts#L79-L84) | Session-level continuation stops. The routing-matrix mirror is explicitly *not* the switch — the env var is ([`src/routing.yml:590-591`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml#L590-L591) says so in a comment). Read once at plugin construction, so it takes effect on the next process start, not mid-session. |
+| `PANTHEON_TODO_ENFORCER=off` | [`src/pantheon/todo-enforcer.ts:79-84`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/todo-enforcer.ts#L79-L84) | Session-level continuation stops. The env var is the only switch; the name and the semantics live in the module, not in YAML. Read once at plugin construction, so it takes effect on the next process start, not mid-session. |
 | `PANTHEON_HOOKS_LOG=1` | [`src/pantheon/logger.ts:97`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/logger.ts#L97), [`src/plugins/pantheon-hooks.ts:192`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugins/pantheon-hooks.ts#L192) | Console echo of the file-only log. Does not change enforcement. |
 | `PANTHEON_TOASTS=off` | [`src/plugins/pantheon-hooks.ts:76`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugins/pantheon-hooks.ts#L76) | TUI notifications suppressed by category. Every suppressed toast is still written to the structured log and the hook log, so the trail stays auditable at any setting. |
 | `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true` | documented in [QUICKSTART](QUICKSTART.md) and [INSTALLATION](INSTALLATION.md) | May enable background child sessions only on host versions that support and document this experimental setting; verify the active runtime rather than treating it as a general prerequisite or guarantee. In the reported Beta 10 Zeus-root inventory, `subagent` was callable but `task_status`/`cancel_task` were not exposed; no tracking or recovery guarantee follows. See [§3.1](#31-two-mechanisms-and-what-each-is-for). |
@@ -235,27 +235,26 @@ one another, no layer validates against another at runtime, and they can disagre
 | # | Layer | Location | What it actually controls | Load-bearing? |
 |---|---|---|---|---|
 | 1 | Per-agent frontmatter | [`src/agents/*.md`](https://github.com/ils15/pantheon-opencode/tree/main/src/agents) | A subset of keys reaches the installed config. The full block reaches the host only if the host reads the agent file. | **Partly** — see [§2.6](#26-which-layer-is-load-bearing) |
-| 2 | Routing matrix + permission keys | [`src/routing.yml`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml) | `presets:` and `presets.<n>.agents.<a>.model` are read at runtime. **Every permission and delegation key in it is decorative** — decorative here means *no code in this repository reads it*; it does **not** mean the host ignores it ([§2.6](#26-which-layer-is-load-bearing)). One narrow CI-time exception: the validator reads `delegation.zeus` ([§2.3](#23-layer-2-routingyml-what-is-read-and-what-is-not)). | **No** — see [§2.3](#23-layer-2-routingyml-what-is-read-and-what-is-not) |
+| 2 | Routing matrix + permission keys | [`src/routing.yml`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml) | `presets:` and `presets.<n>.agents.<a>.model` are read at runtime. The advisory local decision router also reads `agents.<a>.skills` and `permission.task`. **Every other permission and delegation key in it is decorative** — decorative here means *no code in this repository reads it*; it does **not** mean the host ignores it ([§2.6](#26-which-layer-is-load-bearing)). | **No** — see [§2.3](#23-layer-2-routingyml-what-is-read-and-what-is-not) |
 | 3 | Installed config the installer seeds | the user's `opencode.json` | The `agent.<name>.permission` blocks the host reads at session time. | **Yes** — see [§2.4](#24-layer-3-the-config-the-installer-seeds) |
 | 4 | V1→V2 translation map | `scripts/install/config-migration.mjs:49-59` | Only the V2 install path. Converts layer 3's shape; keys outside the six-entry table still pass through — see [§2.5](#25-layer-4-the-v1v2-translation-map). | **Yes, on the V2 path only** |
 
 ### 2.2 Layer 1 — per-agent frontmatter
 
-Fourteen agent files under [`src/agents/`](https://github.com/ils15/pantheon-opencode/tree/main/src/agents). Each declares a `permission:` block.
+Eight agent files under [`src/agents/`](https://github.com/ils15/pantheon-opencode/tree/main/src/agents) — one per entry in `src/agents/roster.json`. Each declares a `permission:` block.
 Selected examples, to show the shapes in use:
 
 | Agent | Shape | Citation |
 |---|---|---|
-| `zeus` | flat allows plus `task: {"*": allow}` | [`src/agents/zeus.md:5`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/zeus.md#L5) |
-| `hermes` | flat allows plus `task: {"*": deny, apollo: allow}` | [`src/agents/hermes.md:20`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/hermes.md#L20) |
-| `mnemosyne` | scoped glob denies on `write` and `edit` | [`src/agents/mnemosyne.md:31-38`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/mnemosyne.md#L31-L38) |
-| `iris` | nested command globs under `bash` | [`src/agents/iris.md:9`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/iris.md#L9) |
-| `apollo` | flat denies **and** a separate `tools:` map | [`src/agents/apollo.md:6`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/apollo.md#L6) |
+| `zeus` | flat allows plus `task: {"*": allow}` | [`src/agents/zeus.md:11`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/zeus.md#L11) |
+| `hermes` | flat allows plus `task: {"*": deny, apollo: allow}` | [`src/agents/hermes.md:15`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/hermes.md#L15) |
+| `themis` | flat allows **and** flat denies on mutating tools | [`src/agents/themis.md:12`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/themis.md#L12) |
+| `iris` | nested command globs under `bash` | [`src/agents/iris.md:13`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/iris.md#L13) |
+| `apollo` | flat denies, no shell | [`src/agents/apollo.md:11`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/apollo.md#L11) |
 
-The per-agent `delegation` intent lives in three more frontmatter-adjacent places,
-and they are three different layers again: `mode:` (`subagent` / `all` / `primary`),
-`visible: false`, and the `tools:` map. Only `mode` reaches the installed config
-(`scripts/install/opencode.mjs:939`).
+The per-agent `delegation` intent also appears in `mode:` (`subagent` / `all` / `primary`).
+Only `mode` — plus `temperature`, `reasoning_effort` and the body — reaches the host, through the
+roster the plugin registers ([`src/plugin.ts:707`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L707)). No agent file declares `visible:` or a `tools:` map.
 
 ### 2.3 Layer 2 — `routing.yml`: what is read, and what is not
 
@@ -266,28 +265,31 @@ Measured, per top-level block, by searching [`src/`](https://github.com/ils15/pa
 |---|---|
 | `presets:` | **Read.** [`src/pantheon/presets.mjs:187`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/presets.mjs#L187) |
 | `presets.<n>.agents.<a>.model` | **Read.** `applyPreset`, [`src/pantheon/presets.mjs:495`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/presets.mjs#L495) (assignment at `:496`) |
-| `agents:` (roles, capabilities, skills, model mapping) | Partly — the validator reads it; the plugin does not |
-| `delegation:` | Partly — the validator reads it, in check G5b (`scripts/validate-routing.mjs:284`); the plugin does not |
-| `permission.task:` | **None** |
-| `fallback_chains:` | **None** |
-| `intent_gate:` | **None** |
+| `agents:` (roles, capabilities, skills, model mapping) | Partly — the validator reads it, and the advisory local decision router reads `skills` ([`src/pantheon/local-orchestration.ts:305`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/local-orchestration.ts#L305)); the plugin does not |
+| `permission.task:` | **Read at runtime**, by the advisory local decision router ([`src/pantheon/local-orchestration.ts:115`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/local-orchestration.ts#L115), applied at `:280`). The plugin's enforcement matrix is code, not this file |
+| `fallback_chains:` | **No code reader.** Prompt text ([`src/instructions/zeus-timeout-retry.instructions.md:31`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/zeus-timeout-retry.instructions.md#L31)) plus one shape assertion ([`tests/agent-instruction-routing.test.mjs:146`](https://github.com/ils15/pantheon-opencode/blob/main/tests/agent-instruction-routing.test.mjs#L146)) |
 | `auto_continue:` | **None** |
 | `background_job_board:` | **None** |
-| `background_delegation:` | Comment references only, plus one parity test |
+| `background_delegation:` | Comment references only, plus parity tests on `read_only_agents` and `retry_count` |
 | `handoffs:` | Read by the validator, for referential integrity only |
-| `todo_enforcer:`, `hashline:`, `full_auto:` | **None** — each self-describes as a doc mirror ([`src/routing.yml:590-591`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml#L590-L591), [`src/routing.yml:595-597`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml#L595-L597), [`src/routing.yml:598-600`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml#L598-L600)) |
+| `delegation:`, `intent_gate:`, `todo_enforcer:`, `hashline:`, `full_auto:` | **Deleted** — no consumer in `src/`, `scripts/` or `tests/`. The validator's only read (`delegation.zeus`, check G5b) duplicated its own G5c check and was removed with the block |
 
 Three of these deserve their own note.
 
-**`permission.task:` is decorative and its value contradicts the frontmatter.**
-[`src/routing.yml:578-580`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml#L578-L580) declares a single global rule, `"*": allow`. Every agent's
+**`permission.task:` is read, and its value contradicts the frontmatter without changing behaviour.**
+[`src/routing.yml:410`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml#L410) declares a single global rule, `"*": allow`. Every agent's
 frontmatter instead declares `"*": deny` except the orchestrator's
-(`scripts/validate-routing.mjs:314`). The module that would read the routing block
-exists — `loadRoutingPermissionTask`, [`src/pantheon/presets.mjs:228`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/presets.mjs#L228) — and has **no
-caller anywhere in [`src/`](https://github.com/ils15/pantheon-opencode/tree/main/src) or `scripts/`**, and no test. Editing it changes nothing.
+(`scripts/validate-routing.mjs:341`). The reader is the advisory local decision router:
+`parsePolicy` requires a non-empty `permission.task` and fails closed to "policy
+unavailable" without it ([`src/pantheon/local-orchestration.ts:115`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/local-orchestration.ts#L115)),
+and a canonical-routing test pins `"*": allow` ([`tests/pantheon/local-decision-router.test.ts:333`](https://github.com/ils15/pantheon-opencode/blob/main/tests/pantheon/local-decision-router.test.ts#L333)).
+Because `isAgentAllowed` treats `"*": allow` as "no restriction", the YAML narrows
+nothing: the enforced matrix is `src/pantheon/delegation-policy.ts` and
+`src/pantheon/delegation-enforce.ts`. `loadRoutingPermissionTask`
+([`src/pantheon/presets.mjs:245`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/presets.mjs#L245)) is a second, uncalled loader for the same block.
 
 **`background_job_board:` is decorative and its values are duplicated in code.**
-[`src/routing.yml:558-559`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml#L558-L559) declares `max_concurrent_per_agent: 3`, a signal directory and
+[`src/routing.yml:390-393`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml#L390-L393) declares `max_concurrent_per_agent: 3`, a signal directory and
 a persistence path. The actual values are hard-coded in the shared-board factory
 ([`src/pantheon/shared-board.ts:25`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/shared-board.ts#L25), [`src/pantheon/shared-board.ts:26`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/shared-board.ts#L26), [`src/pantheon/shared-board.ts:34`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/shared-board.ts#L34)) — identical today, two sources.
 Changing the YAML changes nothing; changing the code changes everything.
@@ -576,14 +578,13 @@ the host's.
 **Layer 1 (frontmatter) is load-bearing only for those seven keys.** The rest of a
 frontmatter block is documentation of intent that the installer will not carry.
 
-**Layer 2 (`routing.yml`) is decorative for permissions and delegation.** Only the
-`presets:` block is read at runtime ([§2.3](#23-layer-2-routingyml-what-is-read-and-what-is-not)).
-Every permission and delegation key in that file is inert *at runtime*. One narrow
-exception on the CI side rather than the runtime side: `delegation.zeus` is read by the
-repo validator's G5b check, which can fail the build
-(`scripts/validate-routing.mjs:284`). No plugin code path reads it, so it changes no
-runtime behaviour — but it is a real read, which is why [§2.3](#23-layer-2-routingyml-what-is-read-and-what-is-not)
-scores that block "Partly" rather than "None".
+**Layer 2 (`routing.yml`) grants and delegates nothing.** Only the
+`presets:` block, `agents.<a>.skills` and `permission.task` are read at runtime
+([§2.3](#23-layer-2-routingyml-what-is-read-and-what-is-not)) — and the last two only by
+the advisory local decision router, which narrows recommendations and dispatches nothing.
+The `*: allow` rule in `permission.task` is the permissive default that reader needs in
+order to load at all; it does not grant anything. The enforced matrix is code
+(`src/pantheon/delegation-policy.ts`, `src/pantheon/delegation-enforce.ts`).
 
 **Layer 4 is load-bearing on the V2 path and absent on the V1 path.**
 
@@ -715,18 +716,20 @@ of substitutes, plus a per-role table of timeouts and retry counts, plus an
 escalation protocol.
 
 **Nothing in the repository executes it.** The routing-matrix validator does not read
-`fallback_chains`; a repo-wide search for a consumer returns nothing. The chain is
+`fallback_chains`, and a repo-wide search for a code consumer returns nothing — only a
+test that asserts the block's shape
+([`tests/agent-instruction-routing.test.mjs:146`](https://github.com/ils15/pantheon-opencode/blob/main/tests/agent-instruction-routing.test.mjs#L146)). The chain is
 model-executed text. Two consequences:
 
 - **The timeouts in the routing file are decorative.** `background_delegation.timeout_ms`
-  ([`src/routing.yml:562-563`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml#L562-L563)) has no consumer; the table that is actually presented to the
+  ([`src/routing.yml:395`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml#L395)) has no consumer; the table that is actually presented to the
   orchestrator is in the instructions file. Where the two disagree, the instructions
   win because they are what the model reads.
 - **No chain step invokes anything.** Every entry is a decision the orchestrator
-  makes, including the terminal ones. For the reviewer, the GitHub operator and the
-  memory-bank owner the chain terminates at the orchestrator itself
-  ([`src/routing.yml:522-523`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml#L522-L523), [`src/routing.yml:534-535`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml#L534-L535), [`src/routing.yml:536-537`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml#L536-L537)), so those
-  three have no route out of the chain except a message to the user.
+  makes, including the terminal ones. For the reviewer and the GitHub/memory-bank
+  owner the chain terminates at the orchestrator itself
+  ([`src/routing.yml:366-369`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml#L366-L369)), so those
+  two have no route out of the chain except a message to the user.
 
 One part of the chain has a code analogue, and it is worth not confusing the two:
 the empty-result guard ([`src/pantheon/task-result-guard.ts:14`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/task-result-guard.ts#L14)) converts an empty
@@ -740,7 +743,7 @@ The reuse protocol is in the instructions
 ([`src/instructions/zeus-timeout-retry.instructions.md:68`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/zeus-timeout-retry.instructions.md#L68)): before dispatching,
 check for a prior session with that agent and continue it, passing the files already
 examined. The retention count is `background_delegation.session_max`
-([`src/routing.yml:567`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml#L567)) — **decorative**; no consumer. So the numeric bound is
+([`src/routing.yml:399`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml#L399)) — **decorative**; no consumer. So the numeric bound is
 whatever the instructions say, and the YAML value is not the limit.
 
 Two reuse mechanisms exist and are unrelated to each other: host-level session

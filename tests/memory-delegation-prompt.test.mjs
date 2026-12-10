@@ -13,7 +13,11 @@ const subtaskPrompt = readPrompt('../prompts/subtask.prompt.md')
 const returnContract = readPrompt('../src/instructions/agent-return-format.instructions.md')
 const delegationQuality = readPrompt('../docs/PERMISSIONS-QUALITY-DELEGATION.md')
 const readme = readPrompt('../README.md')
-const councilSynthesis = readPrompt('../src/instructions/zeus-council-synthesis.instructions.md')
+// The council dispatch-brief rules moved to the council-agora skill reference (prompt-budget
+// fix). Asserting them there keeps the guarantee while the always-on body stays minimal.
+const councilSynthesis = readPrompt(
+  '../src/skills/council-agora/references/council-synthesis-protocol.md',
+)
 const sessionAgents = ['aphrodite', 'demeter', 'hermes'].map((agent) =>
   readPrompt(`../src/agents/${agent}.md`),
 )

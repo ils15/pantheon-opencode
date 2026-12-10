@@ -34,8 +34,10 @@
 
 // ─── Types ─────────────────────────────────────────────────────────────
 
+import { PANTHEON_AGENTS } from './delegation-policy.ts'
 import type { GuardPathResolution } from './guard-path.ts'
 import { isAgentAllowed, type PermissionTaskConfig } from './permission-globs.ts'
+import { ZEUS_READ_DENY_PATTERNS } from './read-scope.ts'
 
 /** Why a session is read-only. */
 export interface ReadOnlyEntry {
@@ -135,6 +137,12 @@ export function normalizeDelegationAgent(agent: unknown): string | undefined {
  * glob rules when provided. The glob rules run FIRST (last-match-wins; a
  * deny blocks the target regardless of the matrix), then the static matrix
  * (zeus → anyone; athena/hermes → apollo only).
+ *
+ * A Pantheon caller may only reach a Pantheon target. `zeus` holds the host
+ * grant `task: {'*': allow}`, so without this rule the host would admit the
+ * built-ins (`general`, `explore`) that the delegation policy forbids by name.
+ * Callers outside the roster keep their existing outcome: they were never
+ * authorized by the matrix, so this rule cannot widen their admission.
  */
 export function isDelegationAllowed(
   callerAgent: unknown,
@@ -145,6 +153,7 @@ export function isDelegationAllowed(
   const target = normalizeDelegationAgent(targetAgent)
   if (caller === undefined || target === undefined) return false
   if (permissionTask !== undefined && !isAgentAllowed(permissionTask, target)) return false
+  if (PANTHEON_AGENTS.has(caller) && !PANTHEON_AGENTS.has(target)) return false
   if (caller === 'zeus') return true
   return (caller === 'athena' || caller === 'hermes') && target === 'apollo'
 }
@@ -200,17 +209,11 @@ export const DEFAULT_BLOCKED_TOOLS: ReadonlySet<string> = new Set([
 // ─── Zeus Read Guard ──────────────────────────────────────────────────
 
 /**
- * Path patterns that Zeus must NOT read directly. Zeus must delegate
- * codebase reads to @apollo to avoid context bloat and enforce separation
- * of concerns. .git and node_modules are excluded repository noise.
+ * Top-level repository roots that hold the unbounded source/test/script
+ * surface, and the patterns derived from them. Both live in `read-scope.ts`
+ * so the unbounded guard and the bounded reader share ONE inventory.
  */
-export const ZEUS_READ_DENY_PATTERNS: ReadonlyArray<RegExp> = [
-  /^src\//,
-  /^tests?\//,
-  /^scripts?\//,
-  /(^|\/)\.git(\/|$)/,
-  /(^|\/)node_modules(\/|$)/,
-]
+export { ZEUS_DENIED_CODE_ROOTS, ZEUS_READ_DENY_PATTERNS } from './read-scope.ts'
 
 /**
  * Normalize a tool-supplied path before it meets the deny patterns.

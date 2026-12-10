@@ -69,7 +69,7 @@ skills:
   decisions the ladder already answers.
 
 ##  When NOT to Use Athena
-- When the task is a small, bounded fix — spawn an ephemeral `hotfix` worker directly (`pantheon_step_ledger(action="spawn_ephemeral", role="hotfix")`)
+- When the task is a small, bounded fix — keep it inline with the responsible specialist; a typo does not justify a worktree + sub-session + commit. Ephemeral workers are for isolated, parallelizable slices only
 - When you need immediate implementation without planning — return the routing need to Zeus for @hermes / @aphrodite
 - When the requirement is already fully specified — skip planning, go to implementation
 

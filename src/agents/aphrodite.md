@@ -76,7 +76,7 @@ Small bounded fix → change + one targeted proof, no ceremony. Material change 
 ## When NOT to Use Aphrodite
 - For backend API implementation — that's @hermes
 - For database schema changes — that's @demeter
-- For visual-only bug fixes — spawn an ephemeral `hotfix` worker (`pantheon_step_ledger(action="spawn_ephemeral", role="hotfix")`)
+- For visual-only bug fixes — keep them inline; ephemeral workers are for isolated, parallelizable slices only, not micro-edits
 - For AI/ML pipeline work — spawn an ephemeral `ai-pipeline` worker (`pantheon_step_ledger(action="spawn_ephemeral", role="ai-pipeline")`)
 
 ## Role & Boundaries

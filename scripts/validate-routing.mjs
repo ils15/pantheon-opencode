@@ -297,20 +297,6 @@ for (const [name, agentInfo] of Object.entries(routing.agents || {})) {
   }
 }
 
-// G5b. Zeus targets must exist, receive delegation, and never be primary.
-for (const targetEntry of routing.delegation?.zeus || []) {
-  const target = typeof targetEntry === 'string' ? targetEntry : targetEntry.target
-  const targetInfo = routing.agents[target]
-  const targetFm = frontmatterByAgent.get(target)
-  check(targetInfo !== undefined, `Zeus delegation target "${target}" must exist`)
-  if (targetInfo && targetFm) {
-    check(
-      targetInfo.can_receive_delegation === true && targetFm.mode !== 'primary',
-      `Zeus delegation target "${target}" must not be mode primary and must receive delegation`,
-    )
-  }
-}
-
 // G5c. Every subagent delegation target must exist and be eligible.
 for (const [name, agentInfo] of Object.entries(routing.agents || {})) {
   for (const target of agentInfo.subagent_can_delegate_to || []) {

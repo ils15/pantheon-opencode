@@ -175,6 +175,29 @@ assert.equal(
   'native targets preserve host policy without requiring Pantheon identity',
 )
 assert.equal(
+  evaluateV2Delegation(event('root', 'explore', 'zeus'), session('root', 'zeus')),
+  'deny',
+  'a Pantheon caller cannot reach a host built-in target (general/explore)',
+)
+assert.equal(
+  evaluateV2Delegation(event('root', 'general', 'hermes'), session('root', 'hermes')),
+  'deny',
+  'every Pantheon caller is bound to the roster, not just zeus',
+)
+assert.equal(
+  evaluateV2Delegation(event('root', 'explore', 'build'), session('root', 'build')),
+  'passthrough',
+  'a non-Pantheon caller keeps host-owned native delegation',
+)
+assert.equal(
+  evaluateV2Delegation(
+    { action: 'read', sessionID: 'root', resources: ['src/index.ts'], agent: 'zeus' },
+    session('root', 'zeus'),
+  ),
+  'passthrough',
+  'a non-delegation action never trips the roster closure',
+)
+assert.equal(
   evaluateV2Delegation(
     resourcesEvent('root', ['explore', 'demeter']),
     session('root', 'athena'),

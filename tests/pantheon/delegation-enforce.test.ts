@@ -23,6 +23,7 @@ import { load } from 'js-yaml'
 import {
   createEnforcementGuard,
   DEFAULT_BLOCKED_TOOLS,
+  isDelegationAllowed,
   isReadOnlyAgent,
   READ_ONLY_AGENTS,
   ReadOnlySessionRegistry,
@@ -30,6 +31,8 @@ import {
   SessionHierarchyRegistry,
   syncReadOnlySession,
   type ToolExecuteBeforeHandler,
+  ZEUS_DENIED_CODE_ROOTS,
+  ZEUS_READ_DENY_PATTERNS,
   zeusReadGuard,
 } from '../../src/pantheon/delegation-enforce.ts'
 
@@ -661,6 +664,99 @@ async function main() {
         ),
         /not an authorized root session/,
         'a seeded non-root session must be denied by the root gate',
+      )
+    },
+  )
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // Roster closure (FATIA A): the runtime matrix must deny host built-ins,
+  // and the two read layers must share one code-root inventory.
+  // ═══════════════════════════════════════════════════════════════════════
+
+  await testAsync(
+    'a host task "*": allow grant cannot admit general/explore for a Pantheon caller',
+    async () => {
+      // The hole: the host glob rule allowed the target, and the matrix then
+      // returned true for `zeus → anyone`, so `subagent_type: general` passed
+      // even though the policy names it FORBIDDEN.
+      assert.equal(
+        isDelegationAllowed('zeus', 'general', { '*': 'allow' }),
+        false,
+        'zeus → general must be denied despite the host wildcard grant',
+      )
+      assert.equal(isDelegationAllowed('zeus', 'explore', { '*': 'allow' }), false)
+      assert.equal(isDelegationAllowed('athena', 'explore', { '*': 'allow' }), false)
+      assert.equal(isDelegationAllowed('apollo', 'general'), false)
+      // Roster edges are unchanged.
+      assert.equal(isDelegationAllowed('zeus', 'themis', { '*': 'allow' }), true)
+      assert.equal(isDelegationAllowed('hermes', 'apollo', { '*': 'allow' }), true)
+      assert.equal(isDelegationAllowed('hermes', 'themis', { '*': 'allow' }), false)
+    },
+  )
+
+  await testAsync('the task() guard denies zeus → general/explore end to end', async () => {
+    const guard = createEnforcementGuard({
+      getReadOnlySessions: () => new Set<string>(),
+      options: {
+        isRootSession: () => true,
+        getSessionAgent: () => 'zeus',
+        permissionTask: { '*': 'allow' },
+      },
+    })
+    for (const target of ['general', 'explore']) {
+      await assert.rejects(
+        guard(
+          { tool: 'task', sessionID: 'ses-zeus', callID: `call-${target}` },
+          { args: { subagent_type: target } },
+        ),
+        /delegation denied/,
+        `zeus → ${target} must be denied by the runtime matrix`,
+      )
+    }
+    await guard(
+      { tool: 'task', sessionID: 'ses-zeus', callID: 'call-themis' },
+      { args: { subagent_type: 'themis' } },
+    )
+  })
+
+  await testAsync('read layers agree: shared code roots are denied by the guard', async () => {
+    for (const root of ZEUS_DENIED_CODE_ROOTS) {
+      assert.throws(
+        () => zeusReadGuard('read', { filePath: `${root}/file.ts` }, 'zeus'),
+        /delegate to @apollo/,
+        `${root}/ must be denied by the unbounded read guard`,
+      )
+      assert.throws(
+        () => zeusReadGuard('glob', { pattern: `${root}/**` }, 'zeus'),
+        /delegate to @apollo/,
+        `${root}/ must be denied by the unbounded glob guard`,
+      )
+    }
+    // Derived, not hand-maintained: one anchored pattern per shared root plus
+    // the two repository-noise patterns.
+    assert.equal(
+      ZEUS_READ_DENY_PATTERNS.length,
+      ZEUS_DENIED_CODE_ROOTS.length + 2,
+      'ZEUS_READ_DENY_PATTERNS must be derived from ZEUS_DENIED_CODE_ROOTS',
+    )
+  })
+
+  await testAsync(
+    'the bounded reader imports the guard inventory instead of copying it',
+    async () => {
+      const source = readFileSync(
+        new URL('../../src/pantheon/bounded-read.ts', import.meta.url),
+        'utf8',
+      )
+      assert.match(
+        source,
+        /import \{ ZEUS_DENIED_CODE_ROOTS \} from '\.\/read-scope\.ts'/,
+        'bounded-read.ts must import the shared inventory',
+      )
+      assert.doesNotMatch(
+        source,
+        /new Set\(\['src'/,
+        'bounded-read.ts must not keep a second copy of the code-root list',
       )
     },
   )

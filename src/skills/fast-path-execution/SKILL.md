@@ -6,6 +6,8 @@ description: "Fast-track and lean execution protocol. Bounded micro-edits (<= 2 
 # Fast-Path Execution (Default Bounded Workflow)
 
 > **Default workflow for bounded tasks.** Bounded changes do not require a multi-agent council or planning phase. Favor loading skills into one specialist over spawning domain personas, verify inline, and model any needed `@themis` review as a bounded cycle.
+>
+> Lightweight subtask delegation (single-specialist mode, return contract, review cycle): [`references/subtask-delegation.md`](references/subtask-delegation.md).
 
 ## Eligibility Criteria (Fast-Track)
 
@@ -18,30 +20,10 @@ If ANY condition is violated, route via **Deep-Track** (Athena planning $\to$ Sp
 
 ## Fast-Path Protocol
 
-```
-User Request
-     │
-     ▼
-[Zeus Assessment: <= 2 files & low risk?]
-     ├── YES (Default) ──► Single Specialist (@hermes / @aphrodite / spawn_ephemeral hotfix)
-     │                        + attach relevant SKILL.md (favor skills over domain personas)
-     │                        │
-     │                        ▼
-     │                  [Implement change + Targeted Test Slice]
-     │                        │
-     │                        ▼
-     │                  [Pass & low risk?] ── YES ──► Report completion directly to User
-     │                        │
-     │                       NO (regression / review triggered)
-     │                        │
-     │                        ▼
-     │                  [@themis Review Cycle (max 2 iterations)]
-     │                   implement ──► @themis review ──► remediate ──► re-verify
-     │                        │
-     │                       (exhausted / architectural)
-     ▼                        ▼
-[Deep-Track: Council / Athena / @themis Review Cycle]
-```
+`<= 2 files & low risk?` → YES (default) → single specialist (`@hermes` / `@aphrodite` / `spawn_ephemeral` hotfix)
++ attached relevant `SKILL.md` → implement + targeted test slice → pass & low risk? → report completion to the user
+→ NO (regression / review triggered) → `@themis` review cycle (max 2 iterations) → exhausted or architectural → Deep-Track
+(Athena planning / council / `@themis` review cycle).
 
 ## Execution Rules
 
@@ -116,3 +98,11 @@ Receipt format: `[PASS|FAIL] <cmd> (targets, duration)`, e.g. `[PASS] pytest tes
 - Ambient `GITHUB_TOKEN`/`GH_TOKEN` lack the `workflow` scope. Run push/PR/merge as `env -u GITHUB_TOKEN -u GH_TOKEN gh ...`; a `.github/workflows/**` edit needs a token that has that scope.
 - `AGENTS.md` is generated: edit the project sections in `scripts/build-agents-md.mjs`, then `npm run build:agents-md`.
 - Any skill edit requires `npm run skills:lock`; `validate-routing` fails on a stale digest.
+
+## Routing
+
+| Action / trigger | Reference |
+|---|---|
+| Needing lightweight subtask mode in detail: when it applies, fast-path criteria, the `subtask_summary` return contract, and the boundary with full-feature modes | [references/subtask-delegation.md](references/subtask-delegation.md) |
+
+A missing reference interrupts the action — read nothing in its place, never improvise from memory.

@@ -111,7 +111,7 @@ test('always-loaded artifacts stay inside their byte and line ceilings', () => {
   }
 })
 
-test('rendered agent prompts (including zeus with inline instructions) stay under MAX_RENDERED_AGENT_PROMPT_BYTES and honor maxBytes', () => {
+test('rendered agent prompts stay under MAX_RENDERED_AGENT_PROMPT_BYTES and never degrade silently', () => {
   const agentsDir = join(ROOT, 'src', 'agents')
   const instructions = readInstructions()
   for (const file of readdirSync(agentsDir).filter((f) => f.endsWith('.md') && f !== 'README.md')) {
@@ -123,14 +123,59 @@ test('rendered agent prompts (including zeus with inline instructions) stay unde
       actualBytes <= MAX_RENDERED_AGENT_PROMPT_BYTES,
       `rendered agent-${agentName}.md is ${actualBytes} bytes, over its ${MAX_RENDERED_AGENT_PROMPT_BYTES}-byte ceiling`,
     )
+    // Regression guard for the silent-degradation bug: the old renderer replaced a whole
+    // body with a pointer that named no file, so council/timeout/anti-stall rules could
+    // vanish while the build stayed green.
+    assert.doesNotMatch(
+      rendered,
+      /Read the full situational protocol from the source instruction file/i,
+      `rendered agent-${agentName}.md contains an unresolved instruction-body stub`,
+    )
+    for (const marker of rendered.matchAll(/<!-- Source: src\/instructions\/([^\s]+) -->/g)) {
+      const sourceBody = read(join(ROOT, 'src', 'instructions', marker[1]))
+      const bodyText = sourceBody.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').trimEnd()
+      assert.ok(
+        rendered.includes(bodyText),
+        `rendered agent-${agentName}.md dropped or shortened the body of ${marker[1]}`,
+      )
+    }
   }
+})
 
-  // Verify configurable maxBytes parameter compacts zeus prompt when a tighter budget is requested
+test('an over-budget render fails loudly instead of truncating or stubbing a body', () => {
+  const agentsDir = join(ROOT, 'src', 'agents')
+  const instructions = readInstructions()
+  const hermesRaw = read(join(agentsDir, 'hermes.md'))
+  const fullBytes = Buffer.byteLength(
+    generateAgentPrompt('hermes', hermesRaw, instructions),
+    'utf8',
+  )
+
+  // A ceiling below the rendered size must throw, not silently compact.
+  assert.throws(
+    () => generateAgentPrompt('hermes', hermesRaw, instructions, { maxBytes: fullBytes - 1 }),
+    (error) => {
+      assert.equal(error.name, 'AgentPromptBudgetError')
+      assert.match(error.message, /Rendered agent-hermes\.md exceeds its \d+-byte prompt budget/)
+      assert.match(
+        error.message,
+        /src\/instructions\/backend-standards\.instructions\.md: \d+ bytes/,
+      )
+      assert.match(error.message, /Overflow is never resolved by truncating/)
+      return true
+    },
+  )
+
+  // Zeus is the widest prompt in the repository; its bodies are named by size on overflow.
   const zeusRaw = read(join(agentsDir, 'zeus.md'))
-  const compactedZeus = generateAgentPrompt('zeus', zeusRaw, instructions, { maxBytes: 24_000 })
-  assert.ok(
-    Buffer.byteLength(compactedZeus, 'utf8') <= 24_000,
-    `compacted zeus prompt (${Buffer.byteLength(compactedZeus, 'utf8')} B) must respect maxBytes=24000`,
+  assert.throws(
+    () => generateAgentPrompt('zeus', zeusRaw, instructions, { maxBytes: 24_000 }),
+    (error) => {
+      assert.equal(error.name, 'AgentPromptBudgetError')
+      assert.match(error.message, /zeus-council-synthesis\.instructions\.md/)
+      assert.match(error.message, /zeus-timeout-retry\.instructions\.md/)
+      return true
+    },
   )
 })
 

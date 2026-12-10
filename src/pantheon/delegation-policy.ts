@@ -162,6 +162,9 @@ export function v2ResourceTarget(resource: unknown): string | undefined {
  * - `zeus` -> any agent
  * - `athena` / `hermes` -> `apollo` only
  * - any other caller -> denied
+ *
+ * The matrix only governs Pantheon targets; `evaluateV2Delegation` rejects
+ * non-Pantheon targets for Pantheon callers before this predicate runs.
  */
 export function isCallerAllowedToTarget(caller: string, target: string): boolean {
   const normalizedCaller = agentName(caller)
@@ -198,7 +201,21 @@ export function evaluateV2Delegation(
   if (rawTargets.some((target) => target === undefined)) return 'deny'
   const targets = rawTargets.filter((target): target is string => target !== undefined)
   const pantheonTargets = targets.filter((target) => PANTHEON_AGENTS.has(target))
-  if (pantheonTargets.length === 0) return 'passthrough'
+  if (pantheonTargets.length === 0) {
+    // Host built-ins (`general`, `explore`) are host-owned ONLY for callers
+    // outside the roster: `native-to-native` delegation is not Pantheon's to
+    // decide. A Pantheon caller is different — Zeus holds `task: {'*': allow}`
+    // on the host side, so returning `passthrough` here let it dispatch the
+    // very built-ins the policy names FORBIDDEN. `event.agent` is the caller
+    // identity the host attaches to the permission event; when it is absent
+    // the target stays host-owned. Scoped to delegation-shaped actions so a
+    // non-delegation resource never trips a roster check, and deny-only (it
+    // can never widen admission).
+    const action = typeof event.action === 'string' ? event.action.trim() : ''
+    if (action !== 'subagent' && action !== 'task') return 'passthrough'
+    const caller = agentName(event.agent)
+    return caller !== undefined && PANTHEON_AGENTS.has(caller) ? 'deny' : 'passthrough'
+  }
   if (event.action !== 'subagent' || targets.length !== 1 || origin === undefined) return 'deny'
   const sessionID = typeof event.sessionID === 'string' ? event.sessionID : undefined
   const caller = agentName(origin.caller)

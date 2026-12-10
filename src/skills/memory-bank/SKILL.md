@@ -68,5 +68,6 @@ targets, rewrite the archive automatically, or create one artifact per phase.
 | Creating/updating files and needing the layout or fill/update cadence | [references/structure-and-frequency.md](references/structure-and-frequency.md) |
 | Unsure whether a write pattern (session files, phase handoffs, duplication) is allowed | [references/anti-patterns.md](references/anti-patterns.md) |
 | Setting up the memory bank in a product repository | [references/product-adoption.md](references/product-adoption.md) |
+| Zeus routing a delegation handoff or a council-decision lookup/write | [references/zeus-delegation-and-council-memory.md](references/zeus-delegation-and-council-memory.md) |
 
 A missing reference interrupts the action — read nothing in its place, never improvise from memory.
