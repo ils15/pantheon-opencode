@@ -96,8 +96,7 @@ The plugin is registered under the plural `plugins` key (via
 `opencode plugin add pantheon-opencode` or `<installed>/src/plugin`).
 `src/plugin/index.js` is the bundled entrypoint built from `src/plugin.ts`; the
 tool-hook registration in `src/plugin.ts` is fed by the native tool definitions
-in `src/pantheon/tools.ts` and sibling TypeScript modules (**26 native tools**
-in total):
+in `src/pantheon/tools.ts` and sibling TypeScript modules:
 
 - **Core editing, cost, model & routing:** `hashline_edit`, `pantheon_cost`,
   `pantheon_model`, `pantheon_local_decision` (Zeus-only advisory selector),

@@ -56,6 +56,14 @@ does not lower the package or CLI support floor.
 
 ## The host gate
 
+> **Retired — no reader in the codebase.** The gate described in this section lived
+> in `scripts/install/opencode-version.mjs`, which has been **deleted**. Nothing in
+> the repository reads `OPENCODE_VERSION` or `OPENCODE_BIN` today — test harnesses
+> may still set `OPENCODE_VERSION=v2`, and it is ignored. The text below is kept as
+> the record of the contract the retired gate implemented, not as current
+> enforcement; the native plugin path (`opencode plugin add pantheon-opencode`) has
+> no host-version probe.
+
 There is exactly one contract to write, and the installer must CONFIRM the
 host is OpenCode 2.x before any file is written. There is no generation to
 select and no fallback: an install decision made on an unconfirmed host would
@@ -140,7 +148,7 @@ to the client instead (`permission.asked`, `GET /permission`, then
 
 ## The OpenCode 2 path
 
-The 2.x path is the only path: it registers **26 native TypeScript tools**
+The 2.x path is the only path: it registers the **native TypeScript toolset**
 (including `memory_*`, `context_*`, `goal_*`, `code_*`, `pantheon_step_ledger`,
 `pantheon_agent_forge`, `hashline_edit`, `pantheon_cost`, `pantheon_model`, and
 `pantheon_local_decision`), event subscriptions, session hooks, a

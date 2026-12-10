@@ -19,7 +19,7 @@ host never loads two Pantheon plugins.
 
 ## Tools
 
-The plugin registers **31 native TypeScript tools** through `ctx.tool.transform()`
+The plugin registers its **native TypeScript toolset** through `ctx.tool.transform()`
 with zero external Python dependency, automatically available in any workspace via
 `opencode plugin add pantheon-opencode` (check the live inventory in `/pantheon-settings`
 → **About**):

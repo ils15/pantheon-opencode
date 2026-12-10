@@ -91,7 +91,7 @@ skills:
 - Version bumping
 
 ### 4. Memory Bank & Durable Memory Custody (on explicit request)
-- Owns durable `pantheon-memory` operations (`memory_store`, `memory_search`, `memory_recall`, `memory_forget`, `memory_list`, `memory_stats`) and `/pantheon-consolidate`.
+- Owns durable `pantheon-memory` operations (`memory_store`, `memory_search`, `memory_recall`, `memory_forget`, `memory_list`, `memory_stats`) and `/pantheon-optimize --consolidate`.
 - Never auto-index a `subtask_summary` or background-agent result; store only on explicit request to preserve one reusable result.
 - Never store secrets, credentials, or tokens: automatic regex scrubbing/redaction is not guaranteed.
 - Curate `.pantheon/memory-bank/` and ADRs only when explicitly requested (or via `spawn_ephemeral` archetype `memory-adr` / `memory-consolidate`).

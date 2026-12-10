@@ -1384,7 +1384,7 @@ test('F5 ref names are injective: auth:1 and auth_1 keep separate baselines', as
 
     const store = readStepLedger(dir)
     const colonRef = store.steps['auth:1']?.baselineRef
-    const underscoreRef = store.steps['auth_1']?.baselineRef
+    const underscoreRef = store.steps.auth_1?.baselineRef
     assert.ok(colonRef)
     assert.ok(underscoreRef)
     assert.notEqual(colonRef, underscoreRef, 'legal keys must not share a ref')
@@ -1397,7 +1397,7 @@ test('F5 ref names are injective: auth:1 and auth_1 keep separate baselines', as
     assert.deepEqual(anchors.map((entry) => entry.ref).sort(), [colonRef, underscoreRef].sort())
     // Each ledger entry still owns its own tree (baselineTree is authoritative).
     assert.ok(store.steps['auth:1']?.baselineTree)
-    assert.ok(store.steps['auth_1']?.baselineTree)
+    assert.ok(store.steps.auth_1?.baselineTree)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

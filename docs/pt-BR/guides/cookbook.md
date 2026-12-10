@@ -19,7 +19,7 @@ opencode plugin update pantheon-opencode
 ```
 
 **Por que funciona melhor:**
-- Todos os **8 agentes canônicos**, **8 comandos de servidor**, instruções globais e **31 ferramentas nativas** carregam direto em memória.
+- Todos os **8 agentes canônicos**, **8 comandos de servidor**, instruções globais e o **toolset nativo em TypeScript** carregam direto em memória.
 - Na TUI, use `/pantheon-settings` (aba **Atualizações**) para verificar atualizações no npm e limpar caches obsoletos automaticamente.
 
 ---

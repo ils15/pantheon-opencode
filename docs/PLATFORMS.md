@@ -12,7 +12,7 @@ OpenCode ships as a terminal TUI (`opencode`), a desktop app, and an IDE
 extension. All three share the same `opencode.json` (`plugins: ["pantheon-opencode"]`):
 
 - **CLI (TUI) & Desktop App (Shared backend `./server`):** all 8 canonical agents, 26
-  skills, 8 server slash commands, 31 native TypeScript tools, security/edit
+  skills, 8 server slash commands, the native TypeScript toolset, security/edit
   guardrails, worktree shared `.pantheon/` stores, and GFM/Mermaid artifacts work
   in both.
 - **CLI TUI (`./tui`):** the `@opentui/solid` sidebar (`Context`, `Todo`,

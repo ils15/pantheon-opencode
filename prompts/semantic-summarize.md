@@ -22,8 +22,8 @@ One sentence describing the core change.
 - For Hermes→Demeter: Include model/schema details, table names, relationships
 - For Demeter→Hermes: Include table/column names, migration version, FK references
 - For Aphrodite→Hermes: Include component name, data requirements, API expectations
-- For Hermes→Prometheus: Include ports, env vars, external dependencies
-- For Prometheus→Hermes: Include service names, ports, healthcheck paths
+- For implementation → deploy/infra handoffs (Hermes owns both): Include ports, env vars, external dependencies
+- For deploy/infra → implementation handoffs: Include service names, ports, healthcheck paths
 - For Themis→any: Include only the verdict and critical issues
 
 ### Sentence 2 — Why it matters to the reader

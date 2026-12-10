@@ -31,7 +31,7 @@ Prompt templates are **not** slash commands. OpenCode slash commands live in
 /pantheon-model status
 /pantheon-optimize
 /pantheon-vision
-/pantheon-consolidate
+/pantheon-optimize --consolidate
 ```
 
 The templates in this directory are loaded by the command or agent that needs

@@ -54,7 +54,7 @@ inherits the host default deny.
 ## 3. What Each Agent CAN and CANNOT Do
 
 ### @zeus (Orchestrator)
-- **CAN:** Decide task flow, dispatch specialists or `spawn_ephemeral` workers (`hotfix`, `infra-ci`, `ai-pipeline`, `observability`, `geospatial`, `memory-adr`), coordinate `pantheon_board`, arbitrate via Jev (`pantheon_jev_decide`), prompt human decisions (`question`), read up to 50 lines for fast routing.
+- **CAN:** Decide task flow, dispatch specialists or `spawn_ephemeral` workers (`hotfix`, `infra-ci`, `ai-pipeline`, `observability`, `geospatial`, `memory-adr`), coordinate `pantheon_board`, arbitrate via Jev (`pantheon_jev_decide`), prompt human decisions (`question`), read up to 400 lines per call for fast routing (2 files, 2 calls and 32 KB per message).
 - **CANNOT:** Edit code directly (`edit: deny`), execute commands in terminal (`bash: deny`), ask user to run terminal commands, or perform broad recursive scans across `.git/**` or `node_modules/**`.
 
 ### @athena (Architect)
@@ -82,7 +82,7 @@ inherits the host default deny.
 - **CANNOT:** Modify files (`edit: deny`), run arbitrary terminal commands (`bash: deny`).
 
 ### @iris (GitHub Ops & Memory Custody)
-- **CAN:** Manage Git branches/PRs/issues/releases (via `git`/`gh`), run `/pantheon-consolidate`, and curate durable `pantheon-memory` entries (`memory_store`/`memory_forget`) and `.pantheon/memory-bank/` ADRs on explicit request.
+- **CAN:** Manage Git branches/PRs/issues/releases (via `git`/`gh`), run `/pantheon-optimize --consolidate`, and curate durable `pantheon-memory` entries (`memory_store`/`memory_forget`) and `.pantheon/memory-bank/` ADRs on explicit request.
 - **CANNOT:** Push or merge without explicit human approval, or edit application source code.
 
 ---

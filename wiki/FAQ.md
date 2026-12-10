@@ -7,7 +7,7 @@ Use o gerenciador nativo de plugins do próprio OpenCode:
 opencode plugin add pantheon-opencode
 ```
 
-Isso carrega os 14 agentes, 25 skills, comandos slash e as 26 ferramentas nativas em memória **sem copiar arquivos para o repositório**, funcionando em qualquer diretório ou worktree. Use `npx pantheon-opencode init` apenas se quiser gerar `.opencode/` ou `AGENTS.md` em disco.
+Isso carrega os agentes canônicos, as skills, os comandos slash e o toolset nativo em memória **sem copiar arquivos para o repositório**, funcionando em qualquer diretório ou worktree. Use `npx pantheon-opencode init` apenas se quiser gerar `.opencode/` ou `AGENTS.md` em disco.
 
 ### 2. Como atualizar e remover caches ou arquivos antigos (evitar dados stale)?
 Dentro do OpenCode, rode `/pantheon-settings` e vá na aba **Atualizações** (`/pantheon-updates`). Lá você pode checar o canal (`latest` vs `beta`), atualizar o plugin e clicar em **Escanear obsoletos** / **Migrar & limpar** para remover cópias antigas em `.opencode/` e caches coexistentes em `~/.cache/opencode/npm/pantheon-opencode*` sem tocar no bundle ativo nem nos seus agentes/skills customizados.
