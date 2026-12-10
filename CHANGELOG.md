@@ -13,6 +13,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+## [v2.5.2] - 2026-12-10
+
+### Changed
+- **instructions** — cut zeus prompt 19% and close delegation gaps
+
+### Fixed
+- **tui** — rebuild dist with root workspace toolchain
+- **tui** — sync seroval 1.9.1 override and rebuild dist
+- **deps** — override tar/glob/minimatch/seroval and unblock Dependabot CI
 ## [v2.5.1] - 2026-12-09
 
 ### 🆕 What's New
@@ -225,7 +234,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- **install** — retired `bin/pantheon-init.mjs`, `scripts/sync-tui.mjs`, `scripts/install-mcp.mjs`, and 21 CLI-installer helpers; simplified `postinstall.mjs`.
+- **install** — retired `bin/pantheon-init.mjs`, `scripts/install/opencode.mjs`, `scripts/sync-tui.mjs`, `scripts/install-mcp.mjs`, and 21 CLI-installer helpers; simplified `postinstall.mjs`.
 - **tui** — updated `/pantheon-settings` Updates tab with two-step `Purge Pantheon data` (`purgeAllPantheonData`) and updated `doctor-state.ts`.
 - **sandbox** — updated `scripts/test-opencode-sandbox.sh` and `validate-sandbox-install.mjs` to mount package root (server + TUI) with zero `.venv`.
 
@@ -786,51 +795,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Security
 
 - The input envelope is closed on every path; hostile-prose scans cover criteria, claims and candidates; gate messages never echo tool input; approvals are hash-pinned to the exact refused call.
-
----
-
-## [Unreleased]
-
-### 🆕 What's New
-
-- **100% Native Plugin-Only Architecture (`opencode plugin add pantheon-opencode`)**: Retired the legacy `npx pantheon-opencode` CLI binary and file-copy installer (`bin/pantheon-init.mjs`, `scripts/install/opencode.mjs`, `sync-tui.mjs`, `install-mcp.mjs`). OpenCode 2.x loads all agents, commands, skills, 30 native TypeScript tools, and TUI in-process with zero copied files or `.venv`.
-- **Full Legacy Upgrade Auto-Cleanup**: Both npm `postinstall` and plugin boot (`ensureLegacyStoresMigratedOnce`) migrate legacy SQLite stores first and automatically remove legacy Python Pantheon MCPs (`pantheon-code-mode`, `pantheon-memory`, `pantheon-persistence`, `pantheon-resources`, `pantheon-vision`) from `opencode.json` & JSONC `opencode.jsonc` (preserving user comments & third-party MCPs), legacy V1 hooks, copied `plugins/pantheon-tui/`, `tui.json`/`cli.json` residue, `configDir/.venv`, `scripts/*.py`, and redundant copied Pantheon agents/commands/skills.
-- **In-App Store Purge & Plugin-Only Sandbox**: Added two-step confirmed **"Purge Pantheon data"** inside TUI `/pantheon-settings` → **Updates** (`purgeAllPantheonData`) and updated `scripts/test-opencode-sandbox.sh` + `scripts/validate-sandbox-install.mjs` to validate clean native plugin installs and full dirty-legacy upgrade cleanup locally.
-
-### Fixed
-
-- **mcp** — resolved `MCP server: pantheon-code-mode` / `ChildProcess.spawn (.venv/bin/python3 scripts/code_mode.py)` ENOENT errors caused by leftover legacy Python MCP entries surviving upgrades.
-- **doctor** — `scripts/doctor.mjs` now recognizes active native `pantheon-opencode` plugin setups without requiring external MCPs or Python `.venv`, and `--fix` removes legacy Python MCPs/plugins automatically.
-
-### 🆕 What's New
-
-- **Global Install Shadowing (#424)**: Doctor check (H2b) detects multiple global binaries, dangling symlinks, and prefix skew.
-- **Strict Test Slice Ordering (#442)**: Fixed `--test-name-pattern` flag ordering in `test:slice` so regex filters work during fix loops.
-- **Security Boundaries (#441)**: Hardened `auto-permissions` and `zeusReadGuard` to exclude `.git/` and `node_modules/` from reads.
-- **Universal Session Todos (#439)**: Granted `todowrite` and `todoread` across all 14 specialist agent manifests.
-- **Session Auto-Discovery (#440)**: Automated active session discovery from environment and SQLite `opencode.db` for vision.
-
-### Fixed
-
-- **install (#424)** — added doctor check (H2b) for PATH shadowing, version skew check in `resolveStablePantheonRoot`, and sanitized npm env in `sync-tui.mjs`.
-- **tests (#442)** — reordered `--test-name-pattern` before test path in `scripts/test-slice.mjs` so Node's test runner enforces filters during fix loops.
-- **security (#441)** — enforced deterministic path checks in `auto-permissions.ts` and `zeusReadGuard` denying `.git/**`, `node_modules/**`, and traversal.
-- **tools (#439)** — granted `todowrite` and `todoread` across all 14 specialist agent manifests in `src/agents/roster.json` and registered tool capabilities.
-- **vision (#440)** — automated session ID resolution from `OPENCODE_SESSION_ID` and SQLite `opencode.db` (`session_v2`) for `vision_describe`.
-
-### ✅ Closed Issues
-
-- #424 - detect and prevent global install shadowing and prefix version skew
-- #439 - expose todowrite and todoread across specialist agents
-- #440 - auto-discover OpenCode session ID for vision_describe
-- #441 - enforce .git and node_modules exclusion in auto-permissions and guards
-- #442 - reorder test-name-pattern filter before file path in test:slice
-
-<!-- Add new changes here.
-     Canonical sections (docs/RELEASING.md): ### 🆕 What's New (curated highlights, ≤6 bullets ≤140 chars) →
-     ### Added / Changed / Deprecated / Removed / Fixed / Security → ### ⚠️ Known Issues / ### ✅ Closed Issues.
-     `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
-     Running apply will move this section to a versioned entry and reset the template below. -->
 
 ## [v2.0.0] - 2026-11-11
 

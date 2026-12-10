@@ -3125,6 +3125,86 @@ function canWriteOverrides(load) {
 }
 Object.freeze(["enabled", "disabled"]);
 Object.freeze(["global", "project"]);
+/**
+* The native tool inventory, grouped as the About tab shows it.
+*
+* Every native-tool count the runtime prints is derived from this array: each
+* row's `N tools` value (its group's `tools.length`) and the group header
+* `Native Tools (N)`. Hand-written totals drifted through 26/29/30/31 in shipped
+* prose while the registered set kept growing, so the header must never be a
+* literal again — adding a tool here moves both counts with it.
+*/
+const NATIVE_TOOL_GROUPS = Object.freeze([
+	{
+		id: "memory",
+		en: "FTS5 Memory",
+		pt: "Memória FTS5",
+		tools: [
+			"memory_store",
+			"memory_recall",
+			"memory_search",
+			"memory_forget",
+			"memory_list",
+			"memory_stats"
+		]
+	},
+	{
+		id: "persistence",
+		en: "Checkpoints & Goals",
+		pt: "Checkpoints & Metas",
+		tools: [
+			"context_save",
+			"context_get",
+			"goal_create",
+			"goal_get",
+			"goal_update",
+			"goal_done"
+		]
+	},
+	{
+		id: "codemap",
+		en: "Codemap & AST",
+		pt: "Codemap & AST",
+		tools: [
+			"code_index",
+			"code_query",
+			"code_neighbors",
+			"ast_search",
+			"ast_rewrite"
+		]
+	},
+	{
+		id: "edit",
+		en: "Edit & Execution",
+		pt: "Edição & Execução",
+		tools: [
+			"hashline_edit",
+			"shell",
+			"todowrite",
+			"todoread"
+		]
+	},
+	{
+		id: "governance",
+		en: "Orchestration & Cost",
+		pt: "Orquestração & Custos",
+		tools: [
+			"pantheon_cost",
+			"pantheon_model",
+			"pantheon_skill_search",
+			"pantheon_deepwork",
+			"pantheon_step_ledger",
+			"pantheon_agent_forge",
+			"pantheon_local_decision",
+			"pantheon_review_verdict",
+			"pantheon_worktree",
+			"pantheon_strategy",
+			"pantheon_board"
+		]
+	}
+]);
+/** Registered native-tool count, summed from {@link NATIVE_TOOL_GROUPS}. */
+const NATIVE_TOOL_COUNT = NATIVE_TOOL_GROUPS.reduce((total, group) => total + group.tools.length, 0);
 function buildAboutTab(version, extra) {
 	const isPt = extra?.languagePref === "pt-BR";
 	const sysRows = [{
@@ -3175,38 +3255,12 @@ function buildAboutTab(version, extra) {
 		value: "ils15/pantheon-opencode",
 		note: "github.com/ils15/pantheon-opencode"
 	}];
-	const toolRows = [
-		{
-			id: "about.tools.memory",
-			name: isPt ? "Memória FTS5" : "FTS5 Memory",
-			value: isPt ? "ativo · 6 tools" : "active · 6 tools",
-			note: "memory_store, memory_recall, memory_search, memory_forget, memory_list, memory_stats"
-		},
-		{
-			id: "about.tools.persistence",
-			name: isPt ? "Checkpoints & Metas" : "Checkpoints & Goals",
-			value: isPt ? "ativo · 6 tools" : "active · 6 tools",
-			note: "context_save, context_get, goal_create, goal_get, goal_update, goal_done"
-		},
-		{
-			id: "about.tools.codemap",
-			name: isPt ? "Codemap & AST" : "Codemap & AST",
-			value: isPt ? "ativo · 5 tools" : "active · 5 tools",
-			note: "code_index, code_query, code_neighbors, ast_search, ast_rewrite"
-		},
-		{
-			id: "about.tools.edit",
-			name: isPt ? "Edição & Execução" : "Edit & Execution",
-			value: isPt ? "ativo · 4 tools" : "active · 4 tools",
-			note: "hashline_edit, shell, todowrite, todoread"
-		},
-		{
-			id: "about.tools.governance",
-			name: isPt ? "Orquestração & Custos" : "Orchestration & Cost",
-			value: isPt ? "ativo · 9 tools" : "active · 9 tools",
-			note: "pantheon_cost, pantheon_model, pantheon_skill_search, pantheon_deepwork, pantheon_step_ledger, pantheon_agent_forge, pantheon_local_decision, pantheon_review_verdict, pantheon_worktree"
-		}
-	];
+	const toolRows = NATIVE_TOOL_GROUPS.map((group) => ({
+		id: `about.tools.${group.id}`,
+		name: isPt ? group.pt : group.en,
+		value: isPt ? `ativo · ${group.tools.length} tools` : `active · ${group.tools.length} tools`,
+		note: group.tools.join(", ")
+	}));
 	const groups = [{
 		title: isPt ? "Sistema & Plataforma" : "System & Platform",
 		rows: sysRows
@@ -3220,7 +3274,7 @@ function buildAboutTab(version, extra) {
 		rows: refRows
 	});
 	groups.push({
-		title: isPt ? "Ferramentas Nativas (30)" : "Native Tools (30)",
+		title: isPt ? `Ferramentas Nativas (${NATIVE_TOOL_COUNT})` : `Native Tools (${NATIVE_TOOL_COUNT})`,
 		rows: toolRows
 	});
 	return {
@@ -5325,7 +5379,7 @@ const KNOWN_AGENTS = [
 	"iris"
 ];
 function resolveRunningVersion() {
-	return "2.5.1";
+	return "2.5.2";
 }
 const PantheonBridge = _opencode_plugin_gui.Ipc.define({
 	id: "pantheon-opencode.bridge",
@@ -6303,17 +6357,19 @@ async function readSnapshotFromDisk(directory) {
 		overridesUnknownCount: overridesHealth.unknownIds.length,
 		decisionStatus: decisionHealth.status
 	};
-	const aboutToolGroups = (buildAboutTab(runningVersion, {
+	const toolsGroup = buildAboutTab(runningVersion, {
 		nodeVersion: process.versions.node,
 		platform: process.platform,
 		preset: projectPreset?.name ?? globalPreset?.name ?? null,
 		decisionEnabled: dec.enabled,
 		j1Mode
-	}).groups.find((g) => g.title?.includes("Native Tools"))?.rows ?? []).map((r) => ({
+	}).groups.find((g) => g.title?.includes("Native Tools"));
+	const aboutToolGroups = (toolsGroup?.rows ?? []).map((r) => ({
 		name: r.name,
 		value: r.value,
 		note: r.note ?? ""
 	}));
+	const aboutToolsTitle = toolsGroup?.title ?? "";
 	const mainIsPt = resolveLanguage(tuiPrefs.layout?.language) === "pt-BR";
 	let artifacts = [];
 	try {
@@ -6460,6 +6516,7 @@ async function readSnapshotFromDisk(directory) {
 		doctor,
 		changelogHighlights: guiCachedChangelog ?? [],
 		aboutToolGroups,
+		aboutToolsTitle,
 		behaviorsGlobal,
 		behaviorsProject
 	};
@@ -6815,6 +6872,7 @@ const [sharedSnapshot, setSharedSnapshot] = (0, solid_js.createSignal)({
 	},
 	changelogHighlights: [],
 	aboutToolGroups: [],
+	aboutToolsTitle: "",
 	behaviorsGlobal: SETTINGS_BEHAVIORS.map((b) => ({
 		id: b.id,
 		title: b.title,
@@ -11082,7 +11140,7 @@ function PantheonSettingsControls(props) {
 					}),
 					(() => {
 						var _el$543 = _tmpl$122(), _el$544 = _el$543.firstChild;
-						(0, solid_js_web.insert)(_el$544, () => tr("Native Tools (30)", "Ferramentas Nativas (30)"));
+						(0, solid_js_web.insert)(_el$544, () => sharedSnapshot().aboutToolsTitle || tr("Native tools", "Ferramentas nativas"));
 						(0, solid_js_web.insert)(_el$543, (0, solid_js_web.createComponent)(solid_js.For, {
 							get each() {
 								return sharedSnapshot().aboutToolGroups;

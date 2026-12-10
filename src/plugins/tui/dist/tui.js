@@ -6006,6 +6006,86 @@ function buildGatesTab(load, languagePref, overridesScope) {
 		groups
 	};
 }
+/**
+* The native tool inventory, grouped as the About tab shows it.
+*
+* Every native-tool count the runtime prints is derived from this array: each
+* row's `N tools` value (its group's `tools.length`) and the group header
+* `Native Tools (N)`. Hand-written totals drifted through 26/29/30/31 in shipped
+* prose while the registered set kept growing, so the header must never be a
+* literal again — adding a tool here moves both counts with it.
+*/
+const NATIVE_TOOL_GROUPS = Object.freeze([
+	{
+		id: "memory",
+		en: "FTS5 Memory",
+		pt: "Memória FTS5",
+		tools: [
+			"memory_store",
+			"memory_recall",
+			"memory_search",
+			"memory_forget",
+			"memory_list",
+			"memory_stats"
+		]
+	},
+	{
+		id: "persistence",
+		en: "Checkpoints & Goals",
+		pt: "Checkpoints & Metas",
+		tools: [
+			"context_save",
+			"context_get",
+			"goal_create",
+			"goal_get",
+			"goal_update",
+			"goal_done"
+		]
+	},
+	{
+		id: "codemap",
+		en: "Codemap & AST",
+		pt: "Codemap & AST",
+		tools: [
+			"code_index",
+			"code_query",
+			"code_neighbors",
+			"ast_search",
+			"ast_rewrite"
+		]
+	},
+	{
+		id: "edit",
+		en: "Edit & Execution",
+		pt: "Edição & Execução",
+		tools: [
+			"hashline_edit",
+			"shell",
+			"todowrite",
+			"todoread"
+		]
+	},
+	{
+		id: "governance",
+		en: "Orchestration & Cost",
+		pt: "Orquestração & Custos",
+		tools: [
+			"pantheon_cost",
+			"pantheon_model",
+			"pantheon_skill_search",
+			"pantheon_deepwork",
+			"pantheon_step_ledger",
+			"pantheon_agent_forge",
+			"pantheon_local_decision",
+			"pantheon_review_verdict",
+			"pantheon_worktree",
+			"pantheon_strategy",
+			"pantheon_board"
+		]
+	}
+]);
+/** Registered native-tool count, summed from {@link NATIVE_TOOL_GROUPS}. */
+const NATIVE_TOOL_COUNT = NATIVE_TOOL_GROUPS.reduce((total, group) => total + group.tools.length, 0);
 function buildAboutTab(version, extra) {
 	const isPt = extra?.languagePref === "pt-BR";
 	const sysRows = [{
@@ -6056,38 +6136,12 @@ function buildAboutTab(version, extra) {
 		value: "ils15/pantheon-opencode",
 		note: "github.com/ils15/pantheon-opencode"
 	}];
-	const toolRows = [
-		{
-			id: "about.tools.memory",
-			name: isPt ? "Memória FTS5" : "FTS5 Memory",
-			value: isPt ? "ativo · 6 tools" : "active · 6 tools",
-			note: "memory_store, memory_recall, memory_search, memory_forget, memory_list, memory_stats"
-		},
-		{
-			id: "about.tools.persistence",
-			name: isPt ? "Checkpoints & Metas" : "Checkpoints & Goals",
-			value: isPt ? "ativo · 6 tools" : "active · 6 tools",
-			note: "context_save, context_get, goal_create, goal_get, goal_update, goal_done"
-		},
-		{
-			id: "about.tools.codemap",
-			name: isPt ? "Codemap & AST" : "Codemap & AST",
-			value: isPt ? "ativo · 5 tools" : "active · 5 tools",
-			note: "code_index, code_query, code_neighbors, ast_search, ast_rewrite"
-		},
-		{
-			id: "about.tools.edit",
-			name: isPt ? "Edição & Execução" : "Edit & Execution",
-			value: isPt ? "ativo · 4 tools" : "active · 4 tools",
-			note: "hashline_edit, shell, todowrite, todoread"
-		},
-		{
-			id: "about.tools.governance",
-			name: isPt ? "Orquestração & Custos" : "Orchestration & Cost",
-			value: isPt ? "ativo · 9 tools" : "active · 9 tools",
-			note: "pantheon_cost, pantheon_model, pantheon_skill_search, pantheon_deepwork, pantheon_step_ledger, pantheon_agent_forge, pantheon_local_decision, pantheon_review_verdict, pantheon_worktree"
-		}
-	];
+	const toolRows = NATIVE_TOOL_GROUPS.map((group) => ({
+		id: `about.tools.${group.id}`,
+		name: isPt ? group.pt : group.en,
+		value: isPt ? `ativo · ${group.tools.length} tools` : `active · ${group.tools.length} tools`,
+		note: group.tools.join(", ")
+	}));
 	const groups = [{
 		title: isPt ? "Sistema & Plataforma" : "System & Platform",
 		rows: sysRows
@@ -6101,7 +6155,7 @@ function buildAboutTab(version, extra) {
 		rows: refRows
 	});
 	groups.push({
-		title: isPt ? "Ferramentas Nativas (30)" : "Native Tools (30)",
+		title: isPt ? `Ferramentas Nativas (${NATIVE_TOOL_COUNT})` : `Native Tools (${NATIVE_TOOL_COUNT})`,
 		rows: toolRows
 	});
 	return {
@@ -8058,7 +8112,7 @@ async function readChangelogForBundle(bundleUrl) {
 }
 /** The ambient build-time version, or null outside a tsdown build. */
 function embeddedVersion() {
-	return "2.5.1";
+	return "2.5.2";
 }
 /**
 * Resolve the running Pantheon version for the what's-new window: the plugin
@@ -8300,7 +8354,7 @@ function persistUpdateCheckState(previous, latest) {
 	} catch {}
 }
 function resolveRunningVersion() {
-	return "2.5.1";
+	return "2.5.2";
 }
 const VALUE_WIDTH = 32;
 function SettingsWindow(props) {
@@ -14052,7 +14106,7 @@ function updateCheckStateFile() {
 *  version via toast, and keeps the persistent Home/Sidebar badge updated. */
 async function checkForPantheonUpdate(context) {
 	const { statePath, readState } = updateCheckStateFile();
-	const currentVersion = "2.5.1";
+	const currentVersion = "2.5.2";
 	const initialState = readState();
 	setAvailableUpdateVersion(resolveCachedAvailableUpdate(currentVersion, initialState));
 	const nowMs = Date.now();
@@ -14932,7 +14986,7 @@ function Sidebar(props) {
 			setProp(_el$14, "paddingLeft", 1);
 			setProp(_el$14, "paddingRight", 1);
 			setProp(_el$15, "attributes", 1);
-			insert(_el$15, `Pantheon v2.5.1`);
+			insert(_el$15, `Pantheon v2.5.2`);
 			insert(_el$16, () => `Erro no painel: ${err?.message ?? "desconhecido"}`);
 			effect((_p$) => {
 				var _v$3 = text(), _v$4 = muted();
@@ -14995,9 +15049,9 @@ function SidebarInner(props) {
 	};
 	const failedSuffix = () => failedSuffixText(dispatchView()?.failures);
 	const header = () => tuiPrefs().sidebar.header;
-	const availableUpdate = useAvailableUpdate("2.5.1");
+	const availableUpdate = useAvailableUpdate("2.5.2");
 	const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === "pt-BR";
-	const updateBadge = () => formatUpdateBadge("2.5.1", availableUpdate(), { isPt: isPt() });
+	const updateBadge = () => formatUpdateBadge("2.5.2", availableUpdate(), { isPt: isPt() });
 	const artifacts = useWorkspaceArtifacts(context);
 	const activePlan = () => artifacts().find((entry) => entry.kind === "plan");
 	return (() => {
@@ -15020,7 +15074,7 @@ function SidebarInner(props) {
 					get children() {
 						var _el$19 = createElement("text");
 						setProp(_el$19, "attributes", 1);
-						insert(_el$19, `Pantheon v2.5.1 ›`);
+						insert(_el$19, `Pantheon v2.5.2 ›`);
 						effect((_$p) => setProp(_el$19, "fg", text(), _$p));
 						return _el$19;
 					}
@@ -16315,7 +16369,7 @@ function useWorkspaceArtifacts(context) {
 *  this keeps a compact Pantheon line visible on the home footer meanwhile. */
 function HomeStatus(props) {
 	const preset = useActivePreset(props.context).preset;
-	const availableUpdate = useAvailableUpdate("2.5.1");
+	const availableUpdate = useAvailableUpdate("2.5.2");
 	const artifacts = useWorkspaceArtifacts(props.context);
 	const activePlan = () => artifacts().find((entry) => entry.kind === "plan");
 	const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === "pt-BR";
@@ -16329,7 +16383,7 @@ function HomeStatus(props) {
 		return olympus();
 	};
 	const muted = () => props.context.theme?.text?.muted ?? props.context.theme?.text?.base;
-	const updateBadge = () => formatUpdateBadge("2.5.1", availableUpdate(), {
+	const updateBadge = () => formatUpdateBadge("2.5.2", availableUpdate(), {
 		isPt: isPt(),
 		compact: true
 	});
@@ -16357,7 +16411,7 @@ function HomeStatus(props) {
 			}));
 			insertNode(_el$135, createTextNode(`◈ `));
 			setProp(_el$135, "attributes", 1);
-			insert(_el$137, () => `Pantheon v2.5.1${preset().name ? ` ▸ ${preset().name}` : ""}`);
+			insert(_el$137, () => `Pantheon v2.5.2${preset().name ? ` ▸ ${preset().name}` : ""}`);
 			insert(_el$133, createComponent(Show, {
 				get when() {
 					return updateBadge();
@@ -16511,7 +16565,7 @@ function PromptFooter(props) {
 const plugin = Plugin.define({
 	id: "pantheon.tui",
 	setup(context) {
-		const currentVer = "2.5.1";
+		const currentVer = "2.5.2";
 		const globalState = globalThis;
 		const existing = globalState[SINGLETON];
 		if (existing) {

@@ -406,6 +406,81 @@ export interface AboutTabExtra {
   languagePref?: string
 }
 
+/** One group of native tools exactly as the About tab lists it. */
+export interface NativeToolGroup {
+  readonly id: string
+  readonly en: string
+  readonly pt: string
+  readonly tools: readonly string[]
+}
+
+/**
+ * The native tool inventory, grouped as the About tab shows it.
+ *
+ * Every native-tool count the runtime prints is derived from this array: each
+ * row's `N tools` value (its group's `tools.length`) and the group header
+ * `Native Tools (N)`. Hand-written totals drifted through 26/29/30/31 in shipped
+ * prose while the registered set kept growing, so the header must never be a
+ * literal again — adding a tool here moves both counts with it.
+ */
+export const NATIVE_TOOL_GROUPS: readonly NativeToolGroup[] = Object.freeze([
+  {
+    id: 'memory',
+    en: 'FTS5 Memory',
+    pt: 'Memória FTS5',
+    tools: [
+      'memory_store',
+      'memory_recall',
+      'memory_search',
+      'memory_forget',
+      'memory_list',
+      'memory_stats',
+    ],
+  },
+  {
+    id: 'persistence',
+    en: 'Checkpoints & Goals',
+    pt: 'Checkpoints & Metas',
+    tools: ['context_save', 'context_get', 'goal_create', 'goal_get', 'goal_update', 'goal_done'],
+  },
+  {
+    id: 'codemap',
+    en: 'Codemap & AST',
+    pt: 'Codemap & AST',
+    tools: ['code_index', 'code_query', 'code_neighbors', 'ast_search', 'ast_rewrite'],
+  },
+  {
+    id: 'edit',
+    en: 'Edit & Execution',
+    pt: 'Edição & Execução',
+    tools: ['hashline_edit', 'shell', 'todowrite', 'todoread'],
+  },
+  {
+    id: 'governance',
+    en: 'Orchestration & Cost',
+    pt: 'Orquestração & Custos',
+    tools: [
+      'pantheon_cost',
+      'pantheon_model',
+      'pantheon_skill_search',
+      'pantheon_deepwork',
+      'pantheon_step_ledger',
+      'pantheon_agent_forge',
+      'pantheon_local_decision',
+      'pantheon_review_verdict',
+      'pantheon_worktree',
+      'pantheon_strategy',
+      'pantheon_board',
+    ],
+  },
+])
+
+/** Registered native-tool count, summed from {@link NATIVE_TOOL_GROUPS}. */
+export const NATIVE_TOOL_COUNT = NATIVE_TOOL_GROUPS.reduce(
+  (total, group) => total + group.tools.length,
+  0,
+)
+
 export function buildAboutTab(version: string, extra?: AboutTabExtra): SettingsTab {
   const isPt = extra?.languagePref === 'pt-BR'
 
@@ -481,38 +556,12 @@ export function buildAboutTab(version: string, extra?: AboutTabExtra): SettingsT
     },
   ]
 
-  const toolRows: SettingsRow[] = [
-    {
-      id: 'about.tools.memory',
-      name: isPt ? 'Memória FTS5' : 'FTS5 Memory',
-      value: isPt ? 'ativo · 6 tools' : 'active · 6 tools',
-      note: 'memory_store, memory_recall, memory_search, memory_forget, memory_list, memory_stats',
-    },
-    {
-      id: 'about.tools.persistence',
-      name: isPt ? 'Checkpoints & Metas' : 'Checkpoints & Goals',
-      value: isPt ? 'ativo · 6 tools' : 'active · 6 tools',
-      note: 'context_save, context_get, goal_create, goal_get, goal_update, goal_done',
-    },
-    {
-      id: 'about.tools.codemap',
-      name: isPt ? 'Codemap & AST' : 'Codemap & AST',
-      value: isPt ? 'ativo · 5 tools' : 'active · 5 tools',
-      note: 'code_index, code_query, code_neighbors, ast_search, ast_rewrite',
-    },
-    {
-      id: 'about.tools.edit',
-      name: isPt ? 'Edição & Execução' : 'Edit & Execution',
-      value: isPt ? 'ativo · 4 tools' : 'active · 4 tools',
-      note: 'hashline_edit, shell, todowrite, todoread',
-    },
-    {
-      id: 'about.tools.governance',
-      name: isPt ? 'Orquestração & Custos' : 'Orchestration & Cost',
-      value: isPt ? 'ativo · 9 tools' : 'active · 9 tools',
-      note: 'pantheon_cost, pantheon_model, pantheon_skill_search, pantheon_deepwork, pantheon_step_ledger, pantheon_agent_forge, pantheon_local_decision, pantheon_review_verdict, pantheon_worktree',
-    },
-  ]
+  const toolRows: SettingsRow[] = NATIVE_TOOL_GROUPS.map((group) => ({
+    id: `about.tools.${group.id}`,
+    name: isPt ? group.pt : group.en,
+    value: isPt ? `ativo · ${group.tools.length} tools` : `active · ${group.tools.length} tools`,
+    note: group.tools.join(', '),
+  }))
 
   const groups = [{ title: isPt ? 'Sistema & Plataforma' : 'System & Platform', rows: sysRows }]
   if (extra?.preset !== undefined || extra?.decisionEnabled !== undefined) {
@@ -520,7 +569,9 @@ export function buildAboutTab(version: string, extra?: AboutTabExtra): SettingsT
   }
   groups.push({ title: isPt ? 'Projeto & Referências' : 'Project & References', rows: refRows })
   groups.push({
-    title: isPt ? 'Ferramentas Nativas (30)' : 'Native Tools (30)',
+    title: isPt
+      ? `Ferramentas Nativas (${NATIVE_TOOL_COUNT})`
+      : `Native Tools (${NATIVE_TOOL_COUNT})`,
     rows: toolRows,
   })
 
