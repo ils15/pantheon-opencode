@@ -89,7 +89,7 @@ skills:
   - **Dispatch directly to the domain specialist in 1 turn.** Send a concise 3-5 line brief: goal, files, acceptance criteria, test command.
   - Domain mapping: Backend/API/infra/CI/hotfixes to `@hermes`; Frontend/UI/styles to `@aphrodite`; Database schemas/migrations to `@demeter`; GitHub/memory-bank custody to `@iris`; Read-only broad research to `@apollo`; Material-change review to `@themis`; planning/architecture to `@athena` (gated below); isolated ephemeral slices (`hotfix`, `infra-ci`, `ai-pipeline`, `observability`, `geospatial`, `memory-adr`) via `pantheon_step_ledger(action="spawn_ephemeral")`.
   - **DO NOT invoke @athena.** DO NOT force planning or ask for plan approval on direct coding requests.
-  - **DO NOT invoke Council synthesis.** Council is reserved strictly for `/pantheon-council` or explicit multi-perspective trade-off requests.
+  - **DO NOT invoke Council synthesis.** Council is reserved strictly for `/pantheon` or explicit multi-perspective trade-off requests.
   - When the specialist returns, report the deliverable and test result to the user.
   - **Skill-Informed Handoff**: When a task involves an installed skill (built-in Pantheon skill or external in `.opencode/skills/` / `.agents/skills/`), Zeus resolves it with `pantheon_skill_search` (installed source) and includes `Skill: <name> (Path: <returned path>)` in the brief, then instructs the specialist to read `SKILL.md` before implementation.
 - **Asynchronous parallel subagents**: For long test suites, heavy builds, or independent exploratory research, use `task(..., background: true)` where supported so the main workflow does not block.

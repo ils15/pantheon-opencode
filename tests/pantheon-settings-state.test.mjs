@@ -7,6 +7,8 @@ import {
   GATES_ENABLED_CYCLE,
   isBehaviorDisabled,
   mergedOverrides,
+  NATIVE_TOOL_COUNT,
+  NATIVE_TOOL_GROUPS,
   SETTINGS_BEHAVIORS,
   SETTINGS_TOGGLABLE_IDS,
   serializeOverrides,
@@ -148,9 +150,22 @@ describe('about tab', () => {
     const memEn = enRows.find((r) => r.id === 'about.tools.memory')
     const codeEn = enRows.find((r) => r.id === 'about.tools.codemap')
     const govEn = enRows.find((r) => r.id === 'about.tools.governance')
+    const names = NATIVE_TOOL_GROUPS.flatMap((group) => group.tools)
+    assert.equal(
+      NATIVE_TOOL_COUNT,
+      names.length,
+      'the exported count is summed from the inventory, never a literal',
+    )
+    assert.equal(new Set(names).size, names.length, 'no native tool is listed twice')
     assert.ok(
-      enTab.groups.some((g) => g.title === 'Native Tools (30)'),
-      'EN inventory group displays Native Tools (30)',
+      names.includes('pantheon_strategy') && names.includes('pantheon_board'),
+      'the inventory lists pantheon_strategy and pantheon_board',
+    )
+    const enHeader = enTab.groups.find((group) => group.title.startsWith('Native Tools ('))
+    assert.equal(
+      enHeader?.title,
+      `Native Tools (${NATIVE_TOOL_COUNT})`,
+      'EN inventory header is computed from the registered inventory',
     )
     assert.ok(memEn?.value.includes('6 tools'), 'EN memory tools row present')
     assert.ok(codeEn?.value.includes('5 tools'), 'EN codemap & AST tools row present')
@@ -161,9 +176,14 @@ describe('about tab', () => {
     )
     assert.ok(enRows.some((r) => r.id === 'about.tools.edit' && r.note.includes('hashline_edit')))
 
-    const ptRows = tabRows(buildAboutTab('2.2.0', { languagePref: 'pt-BR' }))
+    const ptTab = buildAboutTab('2.2.0', { languagePref: 'pt-BR' })
+    const ptRows = tabRows(ptTab)
     const memPt = ptRows.find((r) => r.id === 'about.tools.memory')
     assert.ok(memPt?.note.includes('memory_search'), 'pt-BR memory row lists native tools')
+    assert.ok(
+      ptTab.groups.some((g) => g.title === `Ferramentas Nativas (${NATIVE_TOOL_COUNT})`),
+      'pt-BR inventory header carries the same computed count',
+    )
   })
 })
 

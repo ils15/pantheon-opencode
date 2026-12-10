@@ -12,6 +12,13 @@ noted.
 | `OPENCODE_BIN` | `opencode` | Host binary used for the `--version` probe. A basename of `opencode2` resolves to 2.x without probing. |
 | `OPENCODE_V2_SPEC` | `@opencode/cli@latest` | Sandbox spec that provides the `opencode2` binary. |
 
+> **Retired — no reader in the codebase:** `OPENCODE_VERSION` and `OPENCODE_BIN` are
+> no longer read by any shipped code. `scripts/install/opencode-version.mjs` was
+> deleted with the native-plugin migration, so setting either changes nothing (some
+> test harnesses still set `OPENCODE_VERSION=v2`; it is ignored). They stay listed
+> only so a reader who finds them in older docs knows why. `OPENCODE_V2_SPEC` is
+> still read by the sandbox scripts.
+
 The host gate is described once in
 [Compatibility](../COMPATIBILITY.md#the-host-gate).
 

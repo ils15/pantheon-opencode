@@ -8,7 +8,7 @@ entirely; 1.7.x was the last line with V1 support).
 **Native plugin install (`opencode plugin add`):** in v2.2.2+, loading Pantheon directly
 through OpenCode's native plugin manager is the **only** installation method — the
 legacy `npx pantheon-opencode` CLI installer was retired. OpenCode loads all
-**8 canonical agents, 26 skills, 9 slash commands, 31 native TypeScript tools, and TUI**
+**8 canonical agents, 26 skills, 8 server slash commands (plus 4 TUI commands), the native TypeScript toolset, and the TUI**
 in-process with zero copied files on disk, works in **any directory** (git repos,
 worktrees, or empty folders), and automatically cleans legacy Python MCPs,
 copied TUI folders, and `.venv`/`.py` artifacts during `postinstall` and startup.
@@ -37,7 +37,7 @@ bash scripts/test-opencode-sandbox.sh --prepare && bash scripts/test-opencode-sa
 - **Requirements:** a supported host — **OpenCode 2.x** (Pantheon 2.x does not
   support OpenCode 1.x) — plus **Node.js >=26.4.0** for Pantheon's
   CLI/installer/tooling and **Python 3.11+** (optional, legacy Python MCPs only;
-  the 26 native TypeScript tools require Node.js only).
+  the native TypeScript tools require Node.js only).
 - **Per-agent model behavior:** `pantheon_model` provides manual `status`,
   `show`, `set`, and `reset` overrides; without an explicit override, delegates
   natively inherit the parent chat model.
@@ -828,9 +828,9 @@ block-beta
         end
         block Sessions["▶ Sessions (N total)"]
         end
-        block Commands["▶ Commands (5)"]
+        block Commands["▶ Commands"]
         end
-        block Agents["▶ Agents (14)"]
+        block Agents["▶ Agents"]
         end
         block Config["▶ Config"]
         end

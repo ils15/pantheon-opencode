@@ -3,7 +3,7 @@
 
 > 🇧🇷 **Versão em Português disponível:** [Leia em Português](../pt-BR/guides/cookbook.md)
 
-This practical cookbook gathers copy-paste recipes for everyday development in **Pantheon (`OpenCode 2.x` native)** — covering zero-init setup, the **8 canonical agents** (+ `spawn_ephemeral` slice workers), **31 native in-process tools**, **8 server commands**, **4 interactive TUI commands**, and the **OpenCode Desktop Cockpit**.
+This practical cookbook gathers copy-paste recipes for everyday development in **Pantheon (`OpenCode 2.x` native)** — covering zero-init setup, the **8 canonical agents** (+ `spawn_ephemeral` slice workers), **the native in-process toolset**, **8 server commands**, **4 interactive TUI commands**, and the **OpenCode Desktop Cockpit**.
 
 ---
 
@@ -19,7 +19,7 @@ opencode plugin update pantheon-opencode
 ```
 
 **Why this works:**
-- All **8 canonical agents**, **8 server commands**, global instructions, and **31 native TypeScript tools** load directly in memory.
+- All **8 canonical agents**, **8 server commands**, global instructions, and **the native TypeScript toolset** load directly in memory.
 - Inside the TUI, run `/pantheon-settings` (**Updates** tab) to check registry updates or clean stale npm plugin caches cleanly.
 
 ---

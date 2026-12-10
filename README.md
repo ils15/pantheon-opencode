@@ -64,7 +64,7 @@ flowchart LR
 
 ### Visual Surfaces (Terminal TUI & OpenCode Desktop)
 
-- **Terminal TUI:** live sidebar (`Context`, `Tasks`, `Subagents (Dispatch)`), **Mission Control Cockpit** (`/pantheon-cockpit` · *Overview*, *Team*, *Safety & Steps*), full-screen **Docs & Plans** (`/pantheon-artifacts`), interactive **Tasks** (`/pantheon-todo`), and `/pantheon-settings` (**31 native tools**).
+- **Terminal TUI:** live sidebar (`Context`, `Tasks`, `Subagents (Dispatch)`), **Mission Control Cockpit** (`/pantheon-cockpit` · *Overview*, *Team*, *Safety & Steps*), full-screen **Docs & Plans** (`/pantheon-artifacts`), interactive **Tasks** (`/pantheon-todo`), and `/pantheon-settings` (the **native toolset**, listed under **About**).
 - **OpenCode Desktop:** **Pantheon** titlebar button, live status pill, Settings page, and 6-tab **Pantheon Cockpit** (*Team & Flow*, *Team Board*, *Runs & Subagents*, *Safety & Steps*, *Docs & Plans*, *Settings & Costs*).
 
 ![Pantheon Desktop Cockpit — Team & Flow](docs/assets/gui/cockpit-team.png)

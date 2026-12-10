@@ -64,7 +64,7 @@ flowchart LR
 
 ### Superfícies Visuais (TUI & OpenCode Desktop)
 
-- **TUI no Terminal:** barra lateral ao vivo (`Contexto`, `Tarefas`, `Subagentes (Dispatch)`), **Mission Control Cockpit** (`/pantheon-cockpit` · *Visão Geral*, *Equipe*, *Segurança & Passos*), **Docs & Planos** em tela cheia (`/pantheon-artifacts`), **Tarefas** interativas (`/pantheon-todo`) e `/pantheon-settings` (**31 tools nativas**).
+- **TUI no Terminal:** barra lateral ao vivo (`Contexto`, `Tarefas`, `Subagentes (Dispatch)`), **Mission Control Cockpit** (`/pantheon-cockpit` · *Visão Geral*, *Equipe*, *Segurança & Passos*), **Docs & Planos** em tela cheia (`/pantheon-artifacts`), **Tarefas** interativas (`/pantheon-todo`) e `/pantheon-settings` (o **toolset nativo**, listado em **Sobre**).
 - **OpenCode Desktop:** botão **Pantheon** na barra superior, indicador de status ao vivo, página de Configurações e **Pantheon Cockpit** de 6 abas (*Equipe & Fluxo*, *Mural da Equipe*, *Execuções & Subagentes*, *Segurança & Passos*, *Docs & Planos*, *Config & Custos*).
 
 ![Cockpit Desktop do Pantheon — Equipe & Fluxo](docs/assets/gui/cockpit-team.png)

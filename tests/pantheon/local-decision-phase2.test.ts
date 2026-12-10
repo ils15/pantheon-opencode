@@ -454,14 +454,12 @@ testDeterministicRefineHeuristic()
 console.log('local decision phase 2 tests passed')
 
 // Every built-in catalog skill must be reachable by the local keyword table.
-{
-  assert.deepEqual(
-    PANTHEON_SKILL_CATALOG.filter(({ id }) => !LOCAL_SKILL_KEYWORD_IDS.includes(id)).map(
-      ({ id }) => id,
-    ),
-    [],
-    'every catalog skill has a KEYWORDS entry',
-  )
-  assert.equal(selectPantheonSkills('forge a new agent').skillIds.includes('agent-forge'), true)
-  assert.equal(hasDelegationSignal('inspect satellite imagery'), false)
-}
+assert.deepEqual(
+  PANTHEON_SKILL_CATALOG.filter(({ id }) => !LOCAL_SKILL_KEYWORD_IDS.includes(id)).map(
+    ({ id }) => id,
+  ),
+  [],
+  'every catalog skill has a KEYWORDS entry',
+)
+assert.equal(selectPantheonSkills('forge a new agent').skillIds.includes('agent-forge'), true)
+assert.equal(hasDelegationSignal('inspect satellite imagery'), false)

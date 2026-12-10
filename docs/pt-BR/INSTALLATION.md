@@ -4,7 +4,7 @@
 
 O Pantheon 2.2 **requer o OpenCode 2.x** como host (o contrato da geração OpenCode 1.x foi completamente removido).
 
-**Instalação nativa via plugin (`opencode plugin add`):** a partir da v2.2.2, instalar pelo gerenciador nativo de plugins do OpenCode é o **único** método oficial — o instalador legado `npx pantheon-opencode` foi aposentado. O OpenCode registra em memória os **8 agentes canônicos, 26 skills, 9 comandos, 31 tools nativas em TypeScript e a TUI**, **sem copiar arquivos redundantes para o disco**, funcionando em **qualquer pasta** e removendo automaticamente MCPs Python legados, cópias antigas da TUI (`plugins/pantheon-tui/`) e `.venv`/`.py` no `postinstall` e na inicialização. Você também pode abrir `/pantheon-settings` → **Atualizações** (**Legados, Drift & Limpeza**) para escanear ou purgar os stores `.pantheon/` dentro do próprio OpenCode.
+**Instalação nativa via plugin (`opencode plugin add`):** a partir da v2.2.2, instalar pelo gerenciador nativo de plugins do OpenCode é o **único** método oficial — o instalador legado `npx pantheon-opencode` foi aposentado. O OpenCode registra em memória os **8 agentes canônicos, 26 skills, 8 comandos de servidor (mais 4 comandos TUI), o toolset nativo em TypeScript e a TUI**, **sem copiar arquivos redundantes para o disco**, funcionando em **qualquer pasta** e removendo automaticamente MCPs Python legados, cópias antigas da TUI (`plugins/pantheon-tui/`) e `.venv`/`.py` no `postinstall` e na inicialização. Você também pode abrir `/pantheon-settings` → **Atualizações** (**Legados, Drift & Limpeza**) para escanear ou purgar os stores `.pantheon/` dentro do próprio OpenCode.
 
 ---
 

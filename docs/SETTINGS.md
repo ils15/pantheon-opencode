@@ -97,7 +97,7 @@ monthly / per-decision USD caps alongside the read-only decision gradient refere
 ![Pantheon Settings Doctor tab](assets/tui/settings-doctor.png)
 
 - **Sobre / About:** live summary of runtime, active preset/Jev/J1 state, and
-  the grouped inventory of all **31 Native TypeScript Tools**.
+  the grouped inventory of the **native TypeScript tools**.
 
 ![Pantheon Settings About tab showing native tools inventory](assets/tui/settings-about.png)
 

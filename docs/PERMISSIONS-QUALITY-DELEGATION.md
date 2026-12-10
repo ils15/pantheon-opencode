@@ -591,8 +591,10 @@ order to load at all; it does not grant anything. The enforced matrix is code
 **The `tools:` map and a `permission:` block are not equivalent.** This is the
 distinction that has already bitten this project, and the difference has two halves:
 
-1. **Different reach.** The two agent files that carry a `tools:` map also carry a
-   `permission:` block covering the same tool. Nothing stops a future edit from
+1. **Different reach.** **No agent file carries a `tools:` map today** (§2.2 records
+   the same), so there is no live instance of the conflict — the rule stands for the
+   day one is reintroduced: a `tools:` map and the `permission:` block covering the
+   same tool are enforced by different code, nothing stops a future edit from
    changing one and not the other, and no validator compares them — the routing
    validator checks `permission.task` only
    (`scripts/validate-routing.mjs:313`), and `tools:` is not in its schema.
@@ -617,13 +619,17 @@ artifact against the generator, so it detects a stale generated file but does no
 compare the table with canonical agent definitions. The project `AGENTS.md` is a
 separate generated artifact for repository setup and conventions.
 
-There is also a legacy generator, `scripts/install/agents-md.mjs`, whose dynamic
-frontmatter parser would omit Zeus because [`src/agents/zeus.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/zeus.md) has no `name:` field.
-Repository search finds no importer or installer path for that script; it remains a
-packaged standalone script with its own CLI interface. The active build and installer use
-`scripts/build-agents-md.mjs`, which emits both project and global artifacts and keeps
-all 8 agents in the shared table. Keep the legacy CLI behavior distinct from the
-active generation path when reviewing references to agent tables.
+**Corrected — the legacy generator described here is retired.** An earlier revision of this
+section described a legacy generator, `scripts/install/agents-md.mjs`, as a packaged
+standalone script whose dynamic frontmatter parser would omit Zeus because
+[`src/agents/zeus.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/zeus.md) has no `name:` field. Both claims are false:
+
+- the script **does not exist** (deleted; no packaged standalone generator remains,
+  and repository search finds no importer), and
+- [`src/agents/zeus.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/zeus.md) **does** declare `name: zeus`.
+
+The active build and installer use `scripts/build-agents-md.mjs`, which emits both
+project and global artifacts and keeps all 8 agents in the shared table.
 
 ---
 

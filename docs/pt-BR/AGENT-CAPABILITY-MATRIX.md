@@ -54,7 +54,7 @@ demais agentes herdam o `deny` padrão do host.
 ## 2. O que Cada Agente PODE e NÃO PODE Fazer
 
 ### @zeus (Orquestrador)
-- **PODE:** Decidir fluxos, despachar especialistas ou workers `spawn_ephemeral` (`hotfix`, `infra-ci`, `ai-pipeline`, `observability`, `geospatial`, `memory-adr`), coordenar `pantheon_board`, arbitrar dúvidas via Jev (`pantheon_jev_decide`), abrir perguntas interativas (`question`), ler até 50 linhas para roteamento rápido.
+- **PODE:** Decidir fluxos, despachar especialistas ou workers `spawn_ephemeral` (`hotfix`, `infra-ci`, `ai-pipeline`, `observability`, `geospatial`, `memory-adr`), coordenar `pantheon_board`, arbitrar dúvidas via Jev (`pantheon_jev_decide`), abrir perguntas interativas (`question`), ler até 400 linhas por chamada para roteamento rápido (2 arquivos, 2 chamadas e 32 KB por mensagem).
 - **NÃO PODE:** Editar código diretamente (`edit: deny`), executar comandos no terminal (`bash: deny`), pedir ao usuário para rodar comandos de terminal, ou realizar varreduras recursivas em `.git/**` ou `node_modules/**`.
 
 ### @athena (Arquiteta)
@@ -82,7 +82,7 @@ demais agentes herdam o `deny` padrão do host.
 - **NÃO PODE:** Modificar nenhum arquivo (`edit: deny`), executar scripts/comandos de terminal (`bash: deny`).
 
 ### @iris (GitHub Ops & Custódia de Memória)
-- **PODE:** Gerenciar branches/PRs/issues/releases (via `git`/`gh`), executar `/pantheon-consolidate` e curar entradas duráveis em `pantheon-memory` (`memory_store`/`memory_forget`) e ADRs sob solicitação explícita.
+- **PODE:** Gerenciar branches/PRs/issues/releases (via `git`/`gh`), executar `/pantheon-optimize --consolidate` e curar entradas duráveis em `pantheon-memory` (`memory_store`/`memory_forget`) e ADRs sob solicitação explícita.
 - **NÃO PODE:** Fazer push ou merge sem aprovação humana explícita, nem editar código de aplicação.
 
 ---

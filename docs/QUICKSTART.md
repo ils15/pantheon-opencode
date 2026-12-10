@@ -12,7 +12,7 @@ Ensure your environment satisfies the following requirements:
 
 1. **OpenCode:** Version 2.x installed (native OpenCode 2.x host support).
 2. **Node.js:** Version `>=26.4.0` (required for Pantheon's tooling and TUI).
-3. **Python (Optional / Legacy):** Version `3.11+` only if you opt into legacy Python MCP servers (all 26 core Pantheon tools run natively in TypeScript/Node).
+3. **Python (Optional / Legacy):** Version `3.11+` only if you opt into legacy Python MCP servers (all core Pantheon tools run natively in TypeScript/Node).
 
 ---
 
@@ -20,7 +20,7 @@ Ensure your environment satisfies the following requirements:
 
 ### Native OpenCode Plugin Install (Only Supported Flow in v2.2.2+)
 
-One command registers the 8 canonical agents, 26 skills, 8 server commands (plus 4 TUI commands), 31 native TypeScript tools, and TUI/Desktop surfaces in-process with zero copied files on disk (and automatically cleans legacy Python MCPs and old TUI/CLI copies):
+One command registers the 8 canonical agents, 26 skills, 8 server commands (plus 4 TUI commands), the native TypeScript toolset, and TUI/Desktop surfaces in-process with zero copied files on disk (and automatically cleans legacy Python MCPs and old TUI/CLI copies):
 
 ```bash
 opencode plugin add pantheon-opencode
