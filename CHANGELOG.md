@@ -13,6 +13,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+## [v2.6.0] - 2026-12-10
+
+### 🆕 What's New
+- **Plugin-Only Install** — install docs now describe the one real path: `opencode plugin add pantheon-opencode`
+- **One Command to Upgrade** — `opencode plugin update pantheon-opencode` replaces the installer walkthrough
+- **Never-Read Config Removed** — `routing.yml` drops `auto_continue` and `background_job_board`
+- **Orphan Artifacts Deleted** — `pantheon.schema.json` and two stale generated prompts no longer ship
+- **Retired Agents Purged** — shipped docs, skills, and wiki no longer name agents the roster never registers
+- **Docs Guarded** — a new test fails when shipped prose names a retired CLI verb or an installer that writes files
+
+### Added
+- **tests** — `tests/docs-retired-cli.test.mjs` fails when shipped prose names a retired CLI verb or claims an installer writes, generates, or translates files
+
+### Changed
+- 💥 **migration** — nothing changes for end users beyond `opencode plugin update pantheon-opencode`
+- 💥 **migration** — `routing.yml` no longer accepts `auto_continue` or `background_job_board` (never read); delete both blocks from forks
+- 💥 **migration** — `pantheon.schema.json` is no longer shipped; read `plugin.json` and `src/routing.yml` instead
+- **docs** — installation guide rewritten around the plugin reality: one npm artifact, no `bin`, no installer, no `init`, no copy step
+- **docs** — upgrading reduced to one host command, with the same action available in `/pantheon-settings` → Updates
+- **docs** — compatibility restated against the declared `engines.node` floor `>=26.3.0`, replacing the deleted installer probe
+- **docs** — pt-BR installation, upgrading, compatibility, and settings realigned with the English source
+- **routing** — removed the unread `auto_continue` and `background_job_board` blocks from `src/routing.yml`
+- **presets** — removed `loadRoutingPermissionTask`, `loadRoutingAgentModels`, and `loadRoutingYaml` plus their `.d.mts` types
+- **commands** — `/pantheon-optimize` no longer advertises the retired `pantheon-opencode optimize` CLI
+
+### Removed
+- **schema** — deleted `pantheon.schema.json` and dropped it from `package.json#files`
+- **prompts** — deleted `prompts/dynamic/agora-generated.txt` and `prompts/dynamic/orchestrate-generated.txt`
+- **step-ledger** — removed the deprecated `writeStepLedger` alias; write through `updateStepLedger`
+- **tests** — dropped the preset-loader suite that covered the deleted functions
+
+### Fixed
+- **docs** — purged `@talos`, `@prometheus`, `@hephaestus`, `@gaia`, `@mnemosyne`, and `@nyx` from shipped docs, skills, and wiki
+- **skills** — `agent-coordination` no longer credits Prometheus for model routing; it points at `routing.yml` presets
+- **wiki** — the agent matrix lists only registered agents and explains ephemeral workers instead of retired ones
+
 ## [v2.5.2] - 2026-12-10
 
 ### Changed
