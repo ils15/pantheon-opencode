@@ -17,7 +17,7 @@ of repeating it.
 | Master structured planning, Mermaid DAGs, and interactive approvals | [Deepwork Blueprint](guides/deepwork.md) |
 | Inspect images and screenshots without prompt clutter or artifacts | [Pantheon Vision](guides/vision.md) |
 | Find copy-paste recipes for everyday coding workflows | [Cookbook](guides/cookbook.md) |
-| Install Pantheon, or review installer flags, backups, and uninstall | [Installation](INSTALLATION.md) |
+| Install, configure, upgrade, or remove Pantheon | [Installation](INSTALLATION.md) |
 | Reach a first result in ten minutes | [Quick Start](QUICKSTART.md) |
 | Move an existing install to a newer Pantheon line | [Upgrading](UPGRADING.md) |
 | Know which OpenCode and Node versions are supported | [Compatibility](COMPATIBILITY.md) |

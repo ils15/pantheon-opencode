@@ -1,5 +1,9 @@
 # TUI Mission Control Cockpit — Design Specification (v2.2.0)
 
+Status: historical design record for `v2.2.0`. It specifies the intended cockpit;
+where the shipped TUI differs, the user-facing docs — [OpenCode 2.x](../opencode.md)
+for the sidebar and its blocks — are authoritative.
+
 This document specifies the architecture, visual design, and implementation plan for the **High-Density TUI Mission Control Cockpit**, scheduled as the cornerstone deliverable for Pantheon `v2.2.0`.
 
 ---

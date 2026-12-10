@@ -110,9 +110,9 @@ no-op and existing rows keep working (NULL means "never expires").
 duplicate keys fail rather than silently replacing the old entry.
 
 The installed source also exposes the optional `code_index`, `code_query`, and
-`code_neighbors` codemap tools. The installer uses `src/mcp/memory_mcp.py` as
-the canonical runtime source; the standalone `scripts/memory_mcp.py` copy is
-intentionally lighter. Keep their differences deliberate.
+`code_neighbors` codemap tools. `src/mcp/memory_mcp.py` is the canonical runtime
+source; the `scripts/memory_mcp.py` entrypoint in the source tree delegates to it
+and carries no separate logic.
 
 ## Recall and compaction policy
 

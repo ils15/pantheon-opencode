@@ -18,12 +18,9 @@ minor does not need its own measurement to be supported.
 - **Known broken: OpenCode 2.0.22.** It does not expose
   `ctx.permission.assert` (`src/plugin.ts`;
   `bench/results/p05-permission-matrix-2026-10-22.md:169`), so Pantheon's
-  permission-ordering and bounded-read paths fail there. The host loader also
-  requires the plugin entry to be a directory
-  (`scripts/install/opencode.mjs`); the installer already writes that form for
-  every 2.x host, so it is not a 2.0.22-specific failure. Do not install
+  permission-ordering and bounded-read paths fail there. Do not install
   Pantheon on 2.0.22.
-- **Node.js >=26.4.0** is the package floor; Python **>=3.11** is required for
+- **Node.js >=26.3.0** is the package floor; Python **>=3.11** is required for
   the optional MCP servers. The `node:sqlite` >=22.5 threshold for
   `pantheon_cost` is a capability threshold, not the package floor.
 
@@ -39,9 +36,11 @@ hosts that happen to have a record in this repository.
 
 ## Node runtime floor
 
-Pantheon declares `engines.node` as `>=26.4.0`, its own alignment policy with
-the official OpenCode Node build that CI pins to exactly 26.4.0. Node 22, Node
-24, and Node 26.0–26.3 are outside the supported range.
+Pantheon declares `engines.node` as `>=26.3.0`. CI pins the official OpenCode
+Node build at 26.4.0 for its own jobs, but that pin is a test-environment
+choice, not the package floor; `.nvmrc` keeps 26.4.0 as the recommended
+development version. Node 22, Node 24, and Node 26.0–26.2 are outside the
+supported range.
 
 This package floor does not imply that every OpenCode host runs on Node.
 Official OpenCode 2.x ships a Bun runtime path and a separate Node build
@@ -49,81 +48,70 @@ pinned to Node 26.4.0, so the host runtime you choose does not move Pantheon's
 package floor. No Bun minimum is asserted.
 
 Below the floor the package still installs, but `postinstall` only warns and
-skips the TUI and config sync, and the CLI stops with an explicit version
-message before any setup write. The optional `pantheon_cost` SQLite backend has
-a separate, lower capability threshold — `node:sqlite` on Node >= 22.5 — which
-does not lower the package or CLI support floor.
+skips its legacy-cleanup step; nothing else runs at install time. The
+optional `pantheon_cost` SQLite backend has a separate, lower capability
+threshold — `node:sqlite` on Node >= 22.5 — which does not lower the package
+floor.
 
 ## The host gate
 
-> **Retired — no reader in the codebase.** The gate described in this section lived
-> in `scripts/install/opencode-version.mjs`, which has been **deleted**. Nothing in
-> the repository reads `OPENCODE_VERSION` or `OPENCODE_BIN` today — test harnesses
-> may still set `OPENCODE_VERSION=v2`, and it is ignored. The text below is kept as
-> the record of the contract the retired gate implemented, not as current
-> enforcement; the native plugin path (`opencode plugin add pantheon-opencode`) has
-> no host-version probe.
+The gate runs in the plugin at load, not in an installer. Pantheon reads the
+host version the plugin context reports (`detectHostVersion`, `src/plugin.ts`)
+and fails the load below `2.0.0` (`MIN_SUPPORTED_HOST_VERSION`,
+`src/pantheon/install-guard.mjs:40`) with an explicit
+`OpenCode >= 2.0.0 required` message naming the version it saw. The same check
+also refuses a package below the minimum Pantheon line, one without the `./tui`
+export, and one without the V2 agent roster (`inspectPantheonInstall`).
 
-There is exactly one contract to write, and the installer must CONFIRM the
-host is OpenCode 2.x before any file is written. There is no generation to
-select and no fallback: an install decision made on an unconfirmed host would
-be a guess, and guessing is the defect the gate exists to prevent. The gate
-lives in `scripts/install/opencode-version.mjs` and resolves in this order:
+There is no binary `--version` probe and no install-time decision to make: the
+host either loads the plugin or reports the refusal.
 
-1. An explicit `OPENCODE_VERSION=v2` environment pin skips the probe entirely.
-   It exists so CI, sandboxes, and operators can make the answer deterministic
-   without a runnable host binary. `v1` (or any other value) is refused —
-   `v1` gets the unsupported-host message, anything else an invalid-value
-   error.
-2. An `OPENCODE_BIN` basename of `opencode2` is an explicit operator hint and
-   always resolves to 2.x.
-3. A `--version` probe of the host binary. The probe runs inside a throwaway
-   HOME/XDG sandbox (5-second budget on an apply, 2-second on a dry run — plan
-   and apply must make the SAME decision), captures stdout and stderr, and
-   anchors on the tool name: a version token immediately preceded by
-   `opencode` is the host's own version, so a runtime token ahead of it
-   (`node v22.1.0 (opencode 2.0.29)`) or a trailing build date
-   (`opencode v2.0.29 built 2026.10.04`) cannot flip the answer. A major the
-   gate refuses to interpret (0, or a calendar-year value) is reported, not
-   read.
-
-Every refusal happens before any write:
-
-- **major === 1** — a confirmed 1.x host is a fact, not a detection gap: the
-  `plugins` registry this installer writes would be silently ignored there.
-- **probe failed / unreadable / unparseable / contradictory** — the installer
-  cannot confirm the one premise it writes for, so it refuses loudly instead
-  of guessing.
-
-In every refusal case the message names the deterministic escape hatch:
-`OPENCODE_VERSION=v2`. An operator whose `opencode` is a wrapper that prints a
-bare path is indistinguishable from a real host by construction; the remedy is
-the env pin, not a heuristic.
+> **Retired — no reader in the codebase.** `OPENCODE_VERSION` and
+> `OPENCODE_BIN` were read by `scripts/install/opencode-version.mjs`, which has
+> been **deleted**, together with the installer that called it. Nothing in the
+> repository reads either variable today — test harnesses may still set
+> `OPENCODE_VERSION=v2`, and it is ignored. The resolution order those variables
+> fed (explicit pin, an `opencode2` binary basename, then a sandboxed
+> `--version` probe) is a record of what the deleted script did; it is not a
+> current escape hatch, and no current failure is fixed by setting either
+> variable.
 
 ## Config registration and the host's config merge
 
-Pantheon registers its plugin in `opencode.json`. The installer reads and writes
-**only** that file — it never reads, writes, or edits a sibling
-`opencode.jsonc`.
+There is no config-writing step in this package. Registration is the host's own
+`opencode plugin add pantheon-opencode`, which writes the plugin entry into
+`opencode.json`; Pantheon never writes that file to register itself.
 
 An OpenCode 2.x host also loads `opencode.jsonc` from the same config directory
 when one exists and merges the two files: scalars from the `.jsonc` win, and
 arrays are unioned. A `plugin`/`plugins` entry in `.jsonc` therefore joins the
-effective plugin set instead of replacing the registration Pantheon wrote, and
-the merge is silent. What the installer guarantees is narrower than "the
-effective set is correct": if both files exist, it **warns** and names both
-paths, because anything in the `.jsonc` — including a stale Pantheon entry — is
-outside what it can see. Resolve that by moving the entries you want into
-`opencode.json` and deleting the `.jsonc`.
+effective plugin set instead of replacing the entry the host command wrote, and
+the merge is silent. Keep the entries you want in `opencode.json` and delete the
+duplicate from the `.jsonc`.
 
-Within `opencode.json` the installer strips Pantheon references from both the
-legacy singular `plugin` key and the plural `plugins` key, then registers only
-the current entry, so a host never loads two Pantheon plugins. The singular
-`plugin` key is legacy: a third-party entry found there that the host could
-actually load is additionally registered under the plural `plugins` key (and
-reported), because the 2.x host does not read the singular key and the entry
-would otherwise stop loading silently. Legacy V1-shaped config keys (`agent`,
-`permission`, flat `mcp`, …) are normalized to the 2.x shapes before the write.
+One cleanup does run automatically. From the plugin at setup, and from
+`postinstall`, a one-time legacy migration backs up the config and then removes
+legacy Pantheon entries from `opencode.json`/`.jsonc` — a singular `plugin` key
+reference, a `pantheon-hooks` path, npx and copied-TUI forms, a stale version
+spec — plus legacy MCP blocks (`inspectAndCleanLegacyConfigs`,
+`src/pantheon/legacy-store-migration.mjs`). It removes or replaces those
+entries; it translates no permission or agent keys.
+
+The retired installer did more than that, and **none of it has a replacement**:
+
+- it copied seven frontmatter keys (colour, description, mode, hidden,
+  temperature, the model-invocation flag, `permission`) into per-agent config
+  blocks;
+- it derived native MCP permission rules from each agent's `mcp_tools`
+  allowlist;
+- it filled in top-level defaults only when absent — `default_agent`, a
+  `permission` object, `permission.skill`, the `permission.bash` dev allowlist
+  and per-server `permission.mcp.*`;
+- it translated V1 permission keys to 2.x action names.
+
+If your config needs any of that, write it by hand. The modules survive under
+`scripts/install/` (`config-migration.mjs`, `mcp-permissions.mjs`), but no
+shipped code path calls them; only tests do.
 
 ## Historical note: OpenCode 1.19.x (removed in 2.0)
 

@@ -16,8 +16,6 @@ flowchart TD
 
     Zeus -->|"Planejamento"| Athena["🏛️ Athena (Plano)"]
     Zeus -->|"Descoberta & Varredura"| Apollo["🔍 Apollo (Batedor)"]
-    Zeus -->|"Hotfix Rápido (Linha Expressa)"| Talos["🛡️ Talos (Hotfix)"]
-    Zeus -->|"Gerenciamento de Memória"| Mnemosyne["🧠 Mnemosyne (Memória)"]
     Zeus -->|"Git / PRs no GitHub"| Iris["🌈 Iris (GitHub)"]
 
     Athena -.->|"Plano Estruturado Aprovado"| Zeus
@@ -27,10 +25,7 @@ flowchart TD
         Hermes["✉️ Hermes (Backend)"]
         Aphrodite["🎨 Aphrodite (Frontend)"]
         Demeter["🌾 Demeter (Banco de Dados)"]
-        Prometheus["🔥 Prometheus (Infraestrutura)"]
-        Hephaestus["🔨 Hephaestus (Pipelines de IA)"]
-        Nyx["🌙 Nyx (Observabilidade)"]
-        Gaia["🌍 Gaia (Sensoriamento Remoto)"]
+        Ephemeral["🧩 Workers Efêmeros (hotfix, infra-ci, ai-pipeline, observability, memory-adr)"]
     end
 
     Specialists -->|"Mudanças Materiais e Sensíveis"| Themis["⚖️ Themis (Revisão & Auditoria)"]
@@ -114,14 +109,13 @@ sequenceDiagram
 
 ---
 
-## Modelo do Instalador e Configuração
+## Modelo de Configuração
 
-As fontes canônicas em `src/` são lidas pelo instalador e gravadas na configuração de destino. Não há etapa de geração em runtime.
+O Pantheon não distribui instalador e não faz geração em runtime: o pacote é carregado como plugin do OpenCode, e o host lê a própria configuração. O que o plugin acrescenta à configuração é **limpeza, não autoria**.
 
-- O instalador grava `opencode.json`, nunca `opencode.jsonc`. O host pode mesclar um arquivo `.jsonc` irmão; veja [Compatibilidade](../COMPATIBILITY.md#config-registration-and-the-hosts-config-merge).
-- Ele remove referências legadas ao Pantheon tanto na chave singular `plugin` quanto na chave plural `plugins` antes de escrever o registro atual, garantindo que dois plugins do Pantheon nunca coexistam. Chaves no formato legado V1 são normalizadas para o formato 2.x antes da gravação.
+- O `opencode.json` / `opencode.jsonc` e a ordem de mesclagem pertencem ao host; veja [Compatibilidade](../COMPATIBILITY.md#config-registration-and-the-hosts-config-merge).
+- A migração única de legados inspeciona os diretórios de configuração e remove sobras do Pantheon que consegue identificar: entrada singular `plugin`, entradas MCP Python antigas, diretórios copiados da TUI e arquivos copiados de agentes/comandos/skills da instalação por cópia aposentada. Ela nunca escreve agentes, skills ou entradas MCP.
 - Entradas de plugins e MCPs de terceiros são estritamente preservadas e nunca convertidas.
-- Um inventário versionado de propriedade por arquivo registra o que o instalador possui, permitindo que o comando `reconcile` identifique arquivos não modificados.
 
 O pacote expõe o plugin como a exportação importável `pantheon-opencode/plugin`; o subcaminho `pantheon-opencode/local-decision-router` é a fonte TypeScript do roteador de decisões. Não há exportação de ponte e não há segundo contrato: o plugin opera de forma independente com degradação graciosa.
 
@@ -141,7 +135,7 @@ Elas não são sincronizadas automaticamente. A disponibilidade das ferramentas 
 
 ## Servidores MCP (Pontos de Entrada)
 
-Cinco servidores locais stdio em Python, declarados em `scripts/install-mcp.mjs` e registrados no OpenCode:
+Cinco servidores locais stdio em Python acompanham o pacote. Cada ponto de entrada é um script real, não um `server.py` compartilhado:
 
 | Servidor | Ponto de Entrada | Ferramentas | Recursos |
 |---|---|---|---|
@@ -151,12 +145,12 @@ Cinco servidores locais stdio em Python, declarados em `scripts/install-mcp.mjs`
 | `pantheon-persistence` | `scripts/mcp_persistence.py` | 6 | — |
 | `pantheon-vision` | `src/mcp/pantheon_vision.py` | 3 | — |
 
-A configuração detalhada e allowlists estão em [Servidores MCP](../MCP.md).
+Os pontos de entrada foram renomeados para longe do token compartilhado `*_server.py`; o mapa de nome antigo → atual é `MCP_ENTRYPOINT_RENAMES` em `scripts/install/config-migration.mjs:521`. O Pantheon **não** registra esses servidores: nenhum código do plugin escreve configuração `mcp` e o antigo helper `install-mcp.mjs` não existe mais, então o registro é manual. Configuração, allowlists e o caminho manual estão em [Servidores MCP](../MCP.md).
 
 ---
 
 ## Princípios de Design
 
-- **Uma única casa para cada fato:** A matriz de suporte, a mecânica do instalador, o processo de release e as evidências de benchmark vivem cada um em exatamente uma página.
+- **Uma única casa para cada fato:** A matriz de suporte, a mecânica de configuração, o processo de release e as evidências de benchmark vivem cada um em exatamente uma página.
 - **Configuração mais um runtime enxuto:** O comportamento dos agentes vive em Markdown (`src/agents/*.md`, `src/instructions/*.instructions.md`, `src/skills/*/SKILL.md`); o plugin instalado fornece a orquestração, ferramentas e guardiões.
 - **Fail-closed em identidade e permissões; fail-open em apresentação:** Uma origem de permissão malformada nega a delegação. Um payload de compactação malformado mantém o array de mensagens inalterado.

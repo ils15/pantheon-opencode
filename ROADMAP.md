@@ -69,7 +69,7 @@ Active development on the `2.1.x` line focuses on operational smoothness and dev
 6. **Decoupled Background Server Processes**
    - Standardized persistent server lifecycles using `setsid nohup <cmd> > <log> 2>&1 &` (or `disown`), preventing process termination upon shell turn exits.
 7. **Automated Project Git Initialization**
-   - Automated `git init -q` in `pantheon-opencode init --project` when initializing projects without an existing `.git` directory.
+   - Automated `git init -q` in the project-scaffolding path when initializing projects without an existing `.git` directory.
 8. **Native Vision Fallback Guidance**
    - Updated `pantheon-vision` MCP gateway error handling to include HTTP status codes and provide immediate guidance to OpenCode's native `vision_describe` tool.
 

@@ -12,7 +12,7 @@ O suporte do Pantheon é declarado para a **família** OpenCode, e não para ver
 
 - **OpenCode 2.x — Suportado:** Todas as versões da linha 2.x são suportadas, incluindo versões futuras. A partir da versão 2.0, o contrato legado V1 do OpenCode foi totalmente descontinuado. O Pantheon registra exclusivamente a superfície de plugin nativa documentada em [Arquitetura](ARCHITECTURE.md).
 - **Incompatibilidade Conhecida: OpenCode 2.0.22:** Essa versão específica não expõe o método `ctx.permission.assert`, o que impede a execução segura das regras de ordenação de permissões e leituras limitadas. Não utilize o Pantheon no OpenCode 2.0.22.
-- **Node.js >= 26.4.0:** Requisito de piso do pacote para execução do CLI, empacotador e interface TUI.
+- **Node.js >= 26.3.0:** Requisito de piso do pacote para execução do plugin, do empacotador e da interface TUI.
 - **Python >= 3.11 (Opcional):** Necessário apenas se você for utilizar os servidores MCP locais em Python.
 
 | Linha do Pantheon | OpenCode 1.19.x | OpenCode 2.x | OpenCode 2.0.22 |
@@ -24,45 +24,74 @@ O suporte do Pantheon é declarado para a **família** OpenCode, e não para ver
 
 ## Requisito Mínimo do Runtime Node.js
 
-O Pantheon declara `engines.node` como `>=26.4.0`, em estrito alinhamento com o build oficial de Node do OpenCode fixado na versão 26.4.0. Versões como Node 22, Node 24 e Node 26.0–26.3 não fazem parte do suporte oficial.
+O Pantheon declara `engines.node` como `>=26.3.0`. A CI fixa o build oficial de Node do OpenCode em 26.4.0 para os próprios jobs, mas esse pin é uma escolha de ambiente de teste, não o piso do pacote; o `.nvmrc` mantém 26.4.0 como versão de desenvolvimento recomendada. Versões como Node 22, Node 24 e Node 26.0–26.2 não fazem parte do suporte oficial.
 
-O pacote se recusa a aplicar alterações de configuração quando executado sob versões não suportadas do Node, exibindo uma mensagem de versão explícita antes de qualquer escrita em disco.
+O pacote não grava configuração. Abaixo do piso, o `postinstall` apenas avisa e
+pula sua etapa de limpeza de artefatos legados; nada mais roda no momento da
+instalação.
 
 ---
 
 ## O Portão de Detecção do Host (Host Gate)
 
-Para evitar configurações corrompidas ou suposições sobre o ambiente, o instalador deve **confirmar** que o host é OpenCode 2.x antes de escrever qualquer arquivo. A resolução segue a seguinte ordem:
+O portão roda no plugin no carregamento, não em um instalador. O Pantheon lê a
+versão que o contexto do plugin reporta (`detectHostVersion`, `src/plugin.ts`) e
+falha o carregamento abaixo de `2.0.0` (`MIN_SUPPORTED_HOST_VERSION`,
+`src/pantheon/install-guard.mjs:40`), com a mensagem explícita
+`OpenCode >= 2.0.0 required` informando a versão vista. A mesma verificação
+também recusa um pacote abaixo da linha mínima do Pantheon, um pacote sem o
+export `./tui` e um pacote sem o roster de agentes V2 (`inspectPantheonInstall`).
 
-```mermaid
-flowchart TD
-    Start(["🔍 Detecção de Host"]) --> EnvCheck{"OPENCODE_VERSION definido?"}
-    EnvCheck -->|"OPENCODE_VERSION=v2"| PassV2["✅ Confirmado OpenCode 2.x (Via Env)"]
-    EnvCheck -->|"OPENCODE_VERSION=v1"| FailV1["❌ Recusado: Host 1.x não suportado"]
-    EnvCheck -->|Não definido| BinNameCheck{"Nome do binário é opencode2?"}
+Não existe sondagem de binário (`--version`) nem decisão no momento da
+instalação: ou o host carrega o plugin, ou reporta a recusa.
 
-    BinNameCheck -->|Sim| PassV2
-    BinNameCheck -->|Não| ProbeHost["⚡ Executar opencode --version em Sandbox"]
-
-    ProbeHost --> ParseVersion{"Versão >= 2.0.0?"}
-    ParseVersion -->|Sim| PassV2
-    ParseVersion -->|Não ou Inconclusivo| Refuse["❌ Recusa Segura (Sem escrita em disco)"]
-```
-
-1. **Variável de Ambiente Explícita:** Definir `OPENCODE_VERSION=v2` pula a sondagem externa, permitindo execução determinística em pipelines de CI, contêineres e testes.
-2. **Nome do Binário:** Caso o executável seja nomeado explicitamente como `opencode2`, o instalador assume a versão 2.x.
-3. **Sondagem do Executável (`--version`):** O instalador executa o binário do host dentro de uma sandbox descartável com orçamento estrito de tempo (5s para aplicação, 2s para dry-run), analisando a resposta com âncoras no token do OpenCode.
+> **Aposentado — nenhum leitor no código.** `OPENCODE_VERSION` e `OPENCODE_BIN`
+> eram lidos por `scripts/install/opencode-version.mjs`, que foi **deletado**
+> junto com o instalador que o chamava. Nada no repositório lê essas variáveis
+> hoje — harnesses de teste ainda podem definir `OPENCODE_VERSION=v2`, e o valor
+> é ignorado. A ordem de resolução que elas alimentavam (pin explícito, basename
+> de binário `opencode2`, sondagem `--version` em sandbox) é o registro do que o
+> script deletado fazia; não é um escape hatch atual, e nenhuma falha atual é
+> resolvida definindo qualquer uma delas.
 
 ---
 
-## Mesclagem de Configurações (`opencode.json` vs `opencode.jsonc`)
+## Registro do Plugin e Mesclagem de Configurações (`opencode.json` vs `opencode.jsonc`)
 
-O instalador do Pantheon grava exclusivamente em `opencode.json`. No entanto, quando um arquivo `opencode.jsonc` existe no mesmo diretório:
+Não existe etapa de escrita de configuração neste pacote. O registro é feito pelo
+próprio host, com `opencode plugin add pantheon-opencode`, que grava a entrada do
+plugin em `opencode.json`; o Pantheon não escreve esse arquivo para se registrar.
 
-- O OpenCode 2.x mescla ambos os arquivos em tempo de execução.
+Quando um arquivo `opencode.jsonc` existe no mesmo diretório, o OpenCode 2.x
+carrega os dois e mescla em tempo de execução:
+
 - Valores escalares do arquivo `.jsonc` têm precedência.
+- Arrays são unidos, então uma entrada `plugin`/`plugins` no `.jsonc` se soma ao
+  conjunto efetivo em vez de substituir o que o host gravou.
 - Servidores MCP são mesclados por nome (o objeto mais recente substitui o anterior).
-- O comando `npx pantheon-opencode doctor` analisa a configuração consolidada para alertar sobre conflitos ou sobreposições perigosas.
+- Essa precedência é do host, não do Pantheon: se os dois arquivos divergirem,
+  revise-os manualmente. O `/pantheon-settings` → **Diagnóstico** reporta drift e
+  artefatos legados do Pantheon, não conflitos entre camadas do host.
+
+Uma limpeza roda automaticamente: no setup do plugin e no `postinstall`, uma
+migração única faz backup da configuração e remove entradas legadas do Pantheon
+em `opencode.json`/`.jsonc` — referência na chave singular `plugin`, caminho
+`pantheon-hooks`, formas npx e de TUI copiada, spec de versão antiga — além de
+blocos MCP legados (`inspectAndCleanLegacyConfigs`,
+`src/pantheon/legacy-store-migration.mjs`). Ela remove ou substitui essas
+entradas; não traduz chaves de permissão nem de agente.
+
+O instalador aposentado fazia mais, e **nada disso tem substituto**: copiava sete
+chaves de frontmatter (cor, descrição, modo, hidden, temperature, o flag de
+invocação de modelo e `permission`) para blocos de configuração por agente;
+derivava regras nativas de permissão MCP a partir do allowlist `mcp_tools` de
+cada agente; preenchia padrões de topo apenas quando ausentes (`default_agent`,
+um objeto `permission`, `permission.skill`, o allowlist de desenvolvimento em
+`permission.bash` e `permission.mcp.*` por servidor); e traduzia chaves de
+permissão V1 para os nomes de ação 2.x. Se sua configuração precisa de algo
+disso, escreva à mão: os módulos continuam em `scripts/install/`
+(`config-migration.mjs`, `mcp-permissions.mjs`), mas nenhum caminho de código
+distribuído os chama; apenas os testes.
 
 ---
 

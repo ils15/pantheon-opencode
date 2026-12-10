@@ -58,7 +58,7 @@ Liste e leia planos Deepwork (`.pantheon/deepwork/*/PLAN.md`), relatórios (`.pa
 
 ## 3. Painel `/dispatch` & `What's New`
 
-Acompanhe cada subagente filho (`hermes`, `prometheus`, `athena`, `themis`) com tokens e custo individual em `/dispatch`, e reveja destaques da versão a qualquer momento em `/pantheon-whats-new` (`/whats-new`):
+Acompanhe cada subagente filho (`hermes`, `aphrodite`, `athena`, `themis`) com tokens e custo individual em `/dispatch`, e reveja destaques da versão a qualquer momento em `/pantheon-whats-new` (`/whats-new`):
 
 ![Painel /dispatch em fullscreen](../docs/assets/tui/dispatch-panel.png)
 

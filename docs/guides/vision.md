@@ -63,24 +63,35 @@ If your active chat model does not natively support multimodal vision:
 
 You can configure which model handles visual inspection:
 
-### Option A — Through the TUI
-1. Open the TUI with `pantheon tui`.
-2. Go to the **Settings** tab ➔ **Preset** sub-tab.
-3. Select **Vision Model** (`preset.vision_model`).
-4. Choose from supported providers (e.g., `gemini-2.5-flash`, `qwen3.7-vl`, `claude-3-5-sonnet`).
+### Option A — `/pantheon-vision` (interactive)
 
-### Option B — Via CLI
-Configure the vision model directly from your terminal:
+Run `/pantheon-vision` inside OpenCode. It reports the credential state and the
+effective mode, shows the resolved target and its origin, and then presents a
+picker of vision-capable models with each row's access (free/paid) and whether a
+credential exists for that provider. Choose by number or type a `provider/model`.
+
+### Option B — Via environment variable or config file
+
+Pin the model without the picker:
 
 ```bash
-# List available vision-capable models
-npx pantheon-opencode vision --list
-
-# Set project-scoped vision model
-npx pantheon-opencode vision --set opencode-go/gemini-2.5-flash
-
-# Set globally for all projects
-npx pantheon-opencode vision --global --set opencode-go/gemini-2.5-flash
+# Highest precedence: applies to the current shell/process
+export PANTHEON_VISION_MODEL="opencode-go/gemini-2.5-flash"
 ```
 
-Settings are persisted in `.opencode/opencode-vision.json`.
+Or set `visionModel` in the config file. `/pantheon-vision` writes
+`.opencode/opencode-vision.json` in the project, or
+`~/.config/opencode/opencode-vision.json` with `--global`:
+
+```json
+{
+  "mode": "auto",
+  "visionModel": "opencode-go/gemini-2.5-flash"
+}
+```
+
+Resolution order is env `PANTHEON_VISION_MODEL` → config `visionModel` (project,
+then user) → active preset `vision.model` → automatic discovery in the host
+catalog → built-in default. `PANTHEON_VISION_MODE` overrides the config `mode`.
+The full precedence, credential rules, and degradation chain are in
+[MCP](../MCP.md#pantheon-vision).

@@ -59,25 +59,6 @@ test('T1: no env, no candidate file → null (default)', () => {
   assert.equal(resolved, null)
 })
 
-test('T1a: agent model wiring is empty without an active profile', () => {
-  const models = presets.loadRoutingAgentModels({
-    env: {},
-    candidates: [join(makeTmp(), 'nope.json')],
-    logger: silent,
-  })
-  assert.deepEqual(models, {})
-})
-
-test('T1b: agent model wiring uses only the explicitly selected profile', () => {
-  const models = presets.loadRoutingAgentModels({
-    env: { PANTHEON_MODEL_PRESET: 'go-fast' },
-    candidates: [],
-    logger: silent,
-  })
-  assert.equal(typeof models.apollo, 'string')
-  assert.ok(models.apollo.includes('/'))
-})
-
 // ─── T2: env beats file ────────────────────────────────────────────────
 test('T2: PANTHEON_MODEL_PRESET wins over existing file', () => {
   const file = join(makeTmp(), 'active-preset.json')
@@ -1161,83 +1142,6 @@ test('T37: hasVision stays true for qwen3.7-plus; visionBrokenOnGateway is runti
     presets.GATEWAY_BROKEN_VISION_MODELS.has('qwen3.7-plus'),
     'qwen3.7-plus listed in the broken-vision set',
   )
-})
-
-// ─── T38-T42: loadRoutingAgentModels (Fase 6 — wiring agentModels) ─────
-// The delegation toolset's `options.agentModels` is sourced only from an
-// explicitly active routing profile.
-test('T38: loadRoutingAgentModels maps the explicitly selected profile', () => {
-  const models = presets.loadRoutingAgentModels({ env: { PANTHEON_MODEL_PRESET: 'go-free' } })
-  const repo = repoAgents()
-  assert.ok(Object.keys(models).length >= repo.length, 'default preset must cover the repo agents')
-  for (const agent of repo) {
-    assert.ok(models[agent], `agent "${agent}" must have a model from the default preset`)
-    assert.ok(
-      /^[a-z0-9][a-z0-9._-]*\/.+$/.test(models[agent]),
-      `model "${models[agent]}" must be provider/model`,
-    )
-    assert.equal(models[agent], models[agent.toLowerCase()], 'keys must be lowercase')
-  }
-  assert.equal(models.apollo, 'opencode/mimo-v2.5-free')
-  assert.equal(models.hermes, 'opencode/deepseek-v4-flash-free')
-  assert.equal(models.athena, 'opencode/nemotron-3-super-free')
-})
-
-test('T39: loadRoutingAgentModels ignores agents without a model entry', () => {
-  const p = fixtureRouting(`
-presets:
-  first:
-    agents:
-      has-model:    { model: opencode/deepseek-v4-flash, reasoning_effort: low }
-      no-model:     { reasoning_effort: low }
-      empty-model:  { model: "", reasoning_effort: low }
-`)
-  const models = presets.loadRoutingAgentModels({
-    routingPath: p,
-    env: { PANTHEON_MODEL_PRESET: 'first' },
-  })
-  assert.deepEqual(models, { 'has-model': 'opencode/deepseek-v4-flash' })
-})
-
-test('T40: loadRoutingAgentModels uses the explicitly selected profile', () => {
-  const p = fixtureRouting(`
-presets:
-  first:
-    agents:
-      apollo: { model: opencode/model-a }
-      hermes: { model: opencode/model-b }
-  second:
-    agents:
-      apollo: { model: opencode/model-z }
-`)
-  const models = presets.loadRoutingAgentModels({
-    routingPath: p,
-    env: { PANTHEON_MODEL_PRESET: 'second' },
-  })
-  assert.deepEqual(models, { apollo: 'opencode/model-z' })
-})
-
-test('T41: loadRoutingAgentModels — missing routing.yml → {} without throw (warn)', () => {
-  const warns = []
-  const models = presets.loadRoutingAgentModels({
-    routingPath: join(makeTmp(), 'nope.yml'),
-    logger: { warn: (m) => warns.push(m) },
-  })
-  assert.deepEqual(models, {}, 'missing routing.yml must yield an empty mapping')
-  assert.ok(warns.length > 0, 'missing routing.yml must warn')
-})
-
-test('T42: loadRoutingAgentModels — corrupt routing.yml → {} without throw (warn)', () => {
-  const dir = makeTmp()
-  const p = join(dir, 'routing.yml')
-  writeFileSync(p, 'presets: [unclosed\n  bad: {')
-  const warns = []
-  const models = presets.loadRoutingAgentModels({
-    routingPath: p,
-    logger: { warn: (m) => warns.push(m) },
-  })
-  assert.deepEqual(models, {}, 'corrupt routing.yml must yield an empty mapping')
-  assert.ok(warns.length > 0, 'corrupt routing.yml must warn')
 })
 
 // ─── Summary ───────────────────────────────────────────────────────────

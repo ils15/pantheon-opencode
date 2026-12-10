@@ -13,9 +13,8 @@ for global + project exactly once; overlap is a defect pinned by
   then run `node scripts/build-agents-md.mjs`. The `--check` flag fails on a
   stale artifact — CI and doctor both run it.
 - User content outside the region is preserved verbatim across regeneration
-  (`writeAgentsMdManaged` carves by sentinel). The installer deliberately
-  excludes AGENTS.md from the file inventory: a file carrying user content is
-  never safe to claim or remove.
+  (`writeAgentsMdManaged` carves by sentinel). Nothing claims or removes
+  `AGENTS.md`: a file carrying user content is never safe to own.
 
 ## Global vs project
 

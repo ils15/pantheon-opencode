@@ -11,7 +11,7 @@ This guide takes you from zero to your first working result with **Pantheon** in
 Ensure your environment satisfies the following requirements:
 
 1. **OpenCode:** Version 2.x installed (native OpenCode 2.x host support).
-2. **Node.js:** Version `>=26.4.0` (required for Pantheon's tooling and TUI).
+2. **Node.js:** Version `>=26.3.0` (required for Pantheon's tooling and TUI).
 3. **Python (Optional / Legacy):** Version `3.11+` only if you opt into legacy Python MCP servers (all core Pantheon tools run natively in TypeScript/Node).
 
 ---
@@ -166,4 +166,4 @@ Now that your first dispatch is complete, explore advanced guides:
 - **[Deepwork Blueprint](guides/deepwork.md):** Understand canonical JSON plans, append-only logs, and Mermaid DAG visualization.
 - **[Pantheon Vision](guides/vision.md):** Inspect screenshots and debug visual interfaces without prompt clutter.
 - **[Cookbook](guides/cookbook.md):** Practical everyday recipes ready to copy and paste for common coding workflows.
-- **[Installation Guide](INSTALLATION.md):** Advanced CLI flags, backups, `restore`, and uninstallation procedures.
+- **[Installation Guide](INSTALLATION.md):** Requirements, install and project scope, configuration surfaces, upgrade and rollback, verification, and removal.

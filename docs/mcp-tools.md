@@ -51,11 +51,8 @@ Lexical memory with SQLite FTS5 (BM25). The canonical source,
 [`src/mcp/memory_mcp.py`](https://github.com/ils15/pantheon-opencode/blob/main/src/mcp/memory_mcp.py), registers **9 tools**: 6 `memory_*` tools for storing,
 searching, recalling, forgetting, listing, and inspecting entries, plus 3
 `code_*` codemap operations. `scripts/memory_mcp.py` is a compatibility
-entrypoint that delegates to this canonical implementation. The runtime
-installer copies the canonical source into the installed scripts directory;
-`install-mcp.mjs` prefers that installed script and falls back to the source-tree
-entrypoint when running from a checkout. Keyword retrieval only — no embedding
-or vector index. The Memory server registers no resources.
+entrypoint that delegates to this canonical implementation. Keyword retrieval
+only — no embedding or vector index. The Memory server registers no resources.
 
 This Pantheon-owned SQLite store is separate from external MCP stores such as
 `flashmemory`; matching namespace strings do not share or synchronize entries.

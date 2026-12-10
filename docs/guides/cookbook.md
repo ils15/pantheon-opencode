@@ -3,7 +3,7 @@
 
 > 🇧🇷 **Versão em Português disponível:** [Leia em Português](../pt-BR/guides/cookbook.md)
 
-This practical cookbook gathers copy-paste recipes for everyday development in **Pantheon (`OpenCode 2.x` native)** — covering zero-init setup, the **8 canonical agents** (+ `spawn_ephemeral` slice workers), **the native in-process toolset**, **8 server commands**, **4 interactive TUI commands**, and the **OpenCode Desktop Cockpit**.
+This practical cookbook gathers copy-paste recipes for everyday development in **Pantheon (`OpenCode 2.x` native)** — covering zero-init setup, the **canonical agent roster** (+ `spawn_ephemeral` slice workers), **the native in-process toolset**, the **server and TUI slash commands**, and the **OpenCode Desktop Cockpit**.
 
 ---
 
@@ -19,7 +19,7 @@ opencode plugin update pantheon-opencode
 ```
 
 **Why this works:**
-- All **8 canonical agents**, **8 server commands**, global instructions, and **the native TypeScript toolset** load directly in memory.
+- The **canonical agents**, the **server commands**, global instructions, and **the native TypeScript toolset** load directly in memory.
 - Inside the TUI, run `/pantheon-settings` (**Updates** tab) to check registry updates or clean stale npm plugin caches cleanly.
 
 ---
@@ -229,10 +229,7 @@ or directly:
 **Scenario:** Inspect active gates/autonomy presets, purge outdated plugin caches, or diagnose host integration issues.
 
 - **`/pantheon-settings`** — opens the interactive 10-tab configuration panel (`Gates`, `Smart Routing (Jev)`, `Models`, `Appearance (TUI)`, `Autonomy`, `Risk Filter (J1)`, `Updates`, `Changelog`, `Diagnostics`, `About`) — use **Updates** to check npm for newer Pantheon releases and remove stale `~/.cache/opencode/npm/pantheon-opencode*` caches, or **About** to review release highlights.
-- **CLI diagnostics:**
-  ```bash
-  npx pantheon-opencode doctor
-  ```
+- **Diagnostics & health:** `/pantheon-settings` → **Diagnostics** reports drift and legacy artifacts, and → **About** reports the running version and the surfaces the plugin registered. From a Pantheon repository checkout, `npm run doctor` (equivalently `node scripts/doctor.mjs`, with `--target <dir>` to point it elsewhere) runs the same class of checks from a terminal.
 
 ---
 

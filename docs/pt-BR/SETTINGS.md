@@ -88,15 +88,15 @@ tetos mensais/por consulta em USD para o roteamento Jev.
 
 - **Changelog:** navega pelas notas das versões recentes sem sair do terminal.
 
-### `Doctor` & `Sobre`
-- **Doctor:** verificação rápida baseada em arquivos locais (versão instalada,
-  Node.js ativo, integridade de overrides e presença do `decision-router.json`),
-  complementando `npx pantheon-opencode doctor`.
+### `Diagnóstico` & `Sobre`
+- **Diagnóstico:** verificação rápida baseada em arquivos locais (versão
+  instalada, Node.js ativo, integridade de overrides e presença do
+  `decision-router.json`).
 
 ![Aba Doctor no Pantheon Settings](../assets/tui/settings-doctor.png)
 
-- **Sobre:** resumo de plataforma/governança e inventário agrupado das **31
-  Ferramentas Nativas TypeScript** registradas pelo plugin.
+- **Sobre:** resumo de plataforma/governança e o inventário agrupado das
+  ferramentas nativas TypeScript registradas pelo plugin.
 
 ![Aba Sobre listando ferramentas nativas](../assets/tui/settings-about.png)
 

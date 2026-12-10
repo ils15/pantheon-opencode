@@ -11,12 +11,12 @@ and links out. It does not restate the support matrix — that is
 OpenCode ships as a terminal TUI (`opencode`), a desktop app, and an IDE
 extension. All three share the same `opencode.json` (`plugins: ["pantheon-opencode"]`):
 
-- **CLI (TUI) & Desktop App (Shared backend `./server`):** all 8 canonical agents, 26
-  skills, 8 server slash commands, the native TypeScript toolset, security/edit
-  guardrails, worktree shared `.pantheon/` stores, and GFM/Mermaid artifacts work
-  in both.
+- **CLI (TUI) & Desktop App (Shared backend `./server`):** the canonical agent
+  roster, the skills, the server slash commands, the native TypeScript toolset,
+  security/edit guardrails, worktree shared `.pantheon/` stores, and GFM/Mermaid
+  artifacts work in both.
 - **CLI TUI (`./tui`):** the `@opentui/solid` sidebar (`Context`, `Todo`,
-  `Dispatch` — clicking **Dispatch** opens the full-width panel), plus the 4
+  `Dispatch` — clicking **Dispatch** opens the full-width panel), plus the
   interactive TUI commands (`/pantheon-cockpit`, `/pantheon-artifacts`,
   `/pantheon-todo`, `/pantheon-settings`) and automatic one-time **What's New**
   dialog on version upgrades.
@@ -33,18 +33,15 @@ extension. All three share the same `opencode.json` (`plugins: ["pantheon-openco
 
 ## Install
 
-Use OpenCode's native plugin manager (recommended — zero copied files on disk,
-works in any directory) or the optional CLI installer:
+Use OpenCode's native plugin manager — one package, zero copied files on disk,
+works in any directory:
 
 ```bash
-# Recommended (global or project, works anywhere without init)
 opencode plugin add pantheon-opencode
-
-# Optional CLI installer (materializes .opencode/ files, AGENTS.md, or legacy MCPs)
-npx pantheon-opencode init --project --no-mcp
 ```
 
-Flags, backup, uninstall, and reconcile are in [Installation](INSTALLATION.md).
+Requirements, project scope, version pinning, upgrade, verification, and removal
+are in [Installation](INSTALLATION.md).
 
 ## Headless cockpit on a VPS (SSH tunnel)
 
@@ -316,8 +313,8 @@ agent server rather than a built-in one.
 | Skills not discovered | `permission.skill` allows the skill; skills are installed |
 | Slow responses | Cheaper model for discovery; fewer instruction files |
 
-For MCP-specific failures, see [MCP](MCP.md#troubleshooting). For installer and
-driver problems, see [Installation](INSTALLATION.md).
+For MCP-specific failures, see [MCP](MCP.md#troubleshooting). For install and
+plugin-loading problems, see [Installation](INSTALLATION.md).
 
 ## Dynamic prompts
 

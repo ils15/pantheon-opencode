@@ -58,7 +58,7 @@ flowchart LR
 - **Themis local reflex loops:** Specialist self-healing resolves isolated lint and test slice discrepancies before escalating to Zeus.
 - **Assertive council (`/pantheon`):** Parallel specialist consultations resolved decisively via domain authority and JEV multi-criteria decisions without endless debate turns.
 - **You stay in charge:** Pantheon supports your judgment; it never silently alters permissions or runs unapproved destructive actions.
-- **Non-destructive upgrades:** Updating Pantheon (`pantheon-opencode update`) refreshes skills, MCPs, and instructions while strictly preserving all user models, presets, permissions, and custom configs.
+- **Non-destructive upgrades:** Updating Pantheon (`opencode plugin update pantheon-opencode`) swaps the loaded package version; nothing is copied into your config, so user models, presets, permissions, and custom configs are untouched.
 
 ---
 

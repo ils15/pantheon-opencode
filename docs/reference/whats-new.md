@@ -16,9 +16,9 @@ is no separate `/pantheon-whats-new` slash command).
 
 `<configDir>/.pantheon/whats-new.json`, next to the other OpenCode-level
 Pantheon state (`install-state.json`, the active-preset file). `<configDir>`
-resolves like the rest of the installer: `$XDG_CONFIG_HOME/opencode`, then the
-legacy `~/.opencode` when that is what exists. The file is one small JSON
-document written atomically (unique temp file + rename):
+resolves like the rest of Pantheon's OpenCode-level state: `$XDG_CONFIG_HOME/opencode`,
+then the legacy `~/.opencode` when that is what exists. The file is one small
+JSON document written atomically (unique temp file + rename):
 
 ```json
 { "seenVersion": "1.6.3-beta.4", "updatedAt": "2026-11-04T12:00:00.000Z" }

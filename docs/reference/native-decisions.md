@@ -26,38 +26,29 @@ the catalog. Pantheon never maps or switches providers on your behalf.
 | Decision model | Config candidate | Host reference | Billing / auth | Route requirement |
 | --- | --- | --- | --- | --- |
 | OpenCode Console Jev | `opencode-console-jev` / `jev-1.13` | `{ providerID: "opencode", id: "jev-1.13" }` | Zen workspace credits, via `OPENCODE_API_KEY` (a Go subscription does not include Jev — the host answers 404 without the workspace key) | `OPENCODE_API_KEY` — host-native |
-| TypeSafe Jev direct | `typesafe-jev` / `jev-1.14.0` | `{ providerID: "typesafe-ai", id: "jev-1.14.0" }` | Your TypeSafe key | `setup-model` merges the complete custom provider entry into `opencode.json` (adapter, baseURL, `apiKey: "{env:TYPESAFE_API_KEY}"`, type `"decision"`); then `export TYPESAFE_API_KEY=<your key>` and restart. **`/connect` and `opencode auth login` do not carry custom providers** — models.dev has no typesafe-ai entry |
+| TypeSafe Jev direct | `typesafe-jev` / `jev-1.14.0` | `{ providerID: "typesafe-ai", id: "jev-1.14.0" }` | Your TypeSafe key | Needs a custom provider entry in `opencode.json` (adapter, baseURL, `apiKey: "{env:TYPESAFE_API_KEY}"`, type `"decision"`), merged by hand; then `export TYPESAFE_API_KEY=<your key>` and restart. **`/connect` and `opencode auth login` do not carry custom providers** — models.dev has no typesafe-ai entry |
 | OpenRouter-hosted Jev | `openrouter-jev` / `typesafe/jev-1.13` | `{ providerID: "openrouter", id: "typesafe/jev-1.13" }` | OpenRouter credits (`OPENROUTER_API_KEY`; host-native models.dev provider — `/connect` supports it) | None — host-native |
 | Vercel AI Gateway Jev | `vercel-gateway-jev` / `typesafe-ai/jev` | `{ providerID: "vercel-ai-gateway", id: "typesafe-ai/jev" }` | Vercel AI Gateway (`AI_GATEWAY_API_KEY`; host-native models.dev provider) | None — host-native |
 | Cloudflare Workers AI (Clef) | `cloudflare-workers-jev` / `clef` | `{ providerID: "cloudflare-workers-ai", id: "clef" }` | Workers AI (`CLOUDFLARE_API_TOKEN`, scoped) | Custom entry with your accountId — models.dev does not carry it; the Calibrated-Jev calibration does not transfer to Clef |
 
-Setup in one command (state lives in `~/.config/pantheon/decision-router.json`,
-budget in `~/.local/state/pantheon/decision-budget.sqlite`; the command requires
-explicit caps — there are no defaults):
-
-```sh
-npx pantheon-opencode decision-router setup-model opencode-console-jev/jev-1.13 \
-  --monthly-usd 5 --per-decision-usd 0.10
-npx pantheon-opencode decision-router doctor   # read-only verification with fixes
-```
+There is no setup command: Pantheon ships no CLI. State lives in
+`~/.config/pantheon/decision-router.json` (mode `0600`) and the admission ledger
+in `~/.local/state/pantheon/decision-budget.sqlite`. The JSON is the only file
+you author; it carries the route fields, and the package reads it at runtime. The
+field-by-field contract is in
+[Local decision router](local-decision-router.md#user-level-settings-and-budget-state).
 
 ### Container & JupyterHub Environments
 
 When running in containerized environments (such as JupyterHub, Docker, Kubernetes, or HPC clusters) where `$HOME` or ancestor directories are group-writable (e.g. `/home/jovyan` with mode `2775 root:users`):
 - Pantheon automatically detects JupyterHub (`JUPYTERHUB_USER`, `JUPYTER_IMAGE`) and Kubernetes environments to permit group-writable ancestor directories.
 - In custom containers or environments, export `PANTHEON_ALLOW_GROUP_WRITABLE=1` in your container environment or shell profile to permit group-writable ancestors while keeping the private `0700`/`0600` requirements on the leaf configuration and budget ledger files.
-- The `decision-router status` and `doctor` commands diagnose directory trust issues read-only and report actionable remediation hints instead of failing unhandled.
 
-`setup-model` performs select + enable + consent + caps (user, provider, model)
-+ period confirmation in one write and prints the verification checklist — and
-for the TypeSafe route it also merges the host provider entry into
-`opencode.json` (additive, idempotent). `--no-consent` configures everything
-except egress consent. `doctor` walks the whole native route — config, consent,
-selection, budget admission, unresolved holds, and a route-aware native-route
-check (host-native pass for the Console routes; provider-entry check for
-TypeSafe) — and prints the exact command to run for each failing gate. The
-per-command fallbacks (`select`, `enable`, `consent`, `caps`, `period`) remain
-for one-change-at-a-time edits.
+A working native route needs all of the following in that JSON: `enabled`,
+`egress_consent`, exactly one provider/model selection, explicit caps at the
+user, provider, and model levels, and a confirmed budget period. A missing cap or
+period is a refusal, not a default. The gate chain that consumes them is
+described below.
 
 ### Ready-to-copy provider examples
 
@@ -65,7 +56,7 @@ The stock route needs no `opencode.json` change. The others do — merge (never
 replace) into your own config:
 
 **TypeSafe direct** (your TypeSafe key; the catalog id must equal the config
-candidate's model). `setup-model` merges exactly this — or merge manually:
+candidate's model). Merge this into your own config:
 
 ```json
 {
@@ -85,8 +76,8 @@ candidate's model). `setup-model` merges exactly this — or merge manually:
 }
 ```
 
-Then: `export TYPESAFE_API_KEY=<your key>`, restart OpenCode, and
-`decision-router setup-model typesafe-jev/jev-1.14.0 --monthly-usd 3 --per-decision-usd 0.05`.
+Then: `export TYPESAFE_API_KEY=<your key>`, restart OpenCode, and set
+`typesafe-jev/jev-1.14.0` as the selection with caps of your choice.
 A models-only entry (no adapter/baseURL/apiKey) is inert: the host cannot
 resolve the provider and the decisions call 404s. `/connect` and
 `opencode auth login` list only registry (models.dev) providers — TypeSafe
@@ -612,8 +603,8 @@ ban — new field evidence reopens them.
   (typed questions for allowlisted specialists), Zeus-only presets, and the
   five supported routes cover the current usage; no evidence of demand for
   more.
-- **Dead-route holds: releasable, narrowly.** `decision-router holds release
-  --provider <p> --reason` archives and releases unresolved holds of
-  providers that no longer exist (they can never reconcile and would freeze
-  budget forever). Live providers are refused; their holds settle by
+- **Dead-route holds: releasable, narrowly.** The ledger's `released_holds`
+  audit table (schema v4) archives and releases unresolved holds of providers
+  that no longer exist, with a mandatory reason (they can never reconcile and
+  would freeze budget forever). Live providers are refused; their holds settle by
   reconciliation or roll off with the period.

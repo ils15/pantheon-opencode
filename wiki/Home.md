@@ -1,6 +1,6 @@
 # 🏛️ Bem-vindo à Wiki do Pantheon
 
-> **Pantheon v2.2.0** é um framework de orquestração multi-agente nativo para o **OpenCode 2.x**: 14 agentes especializados, 25 skills canônicas, 30 ferramentas TypeScript nativas, `/pantheon-cockpit` (3 páginas) e uma TUI completa no terminal e Desktop.
+> **Pantheon v2.2.0** é um framework de orquestração multi-agente nativo para o **OpenCode 2.x**: agentes especializados, skills canônicas, ferramentas TypeScript nativas, `/pantheon-cockpit` e uma TUI completa no terminal e Desktop.
 
 ---
 
@@ -9,7 +9,7 @@
 | Página da Wiki | Descrição |
 |---|---|
 | [Tour Visual: TUI, Settings & Artefatos](TUI-and-Artifacts.md) | Prints reais do `/pantheon-settings`, `/pantheon-artifacts`, `/dispatch` e Sidebar |
-| [Matriz de Agentes](Agent-Matrix.md) | Quem é quem no Olimpo: permissões, ferramentas e papéis dos 14 agentes |
+| [Matriz de Agentes](Agent-Matrix.md) | Quem é quem no Olimpo: permissões, ferramentas e papéis dos agentes |
 | [Guia do Deepwork](Deepwork-Guide.md) | Planejamento arquitetural em JSON, DAGs Mermaid, step ledger e `/pantheon-artifacts` |
 | [Pantheon Vision](Pantheon-Vision.md) | Como colar imagens e configurar o modelo de visão sem poluir o chat |
 | [Perguntas Frequentes (FAQ)](FAQ.md) | Instalação nativa, atualização sem lixo legado, worktrees e Windows/WSL2 |
@@ -54,15 +54,16 @@ flowchart TD
     Zeus["⚡ @zeus (Orquestrador)"]
     Athena["🏛️ @athena (Planejamento)"]
     Apollo["🔍 @apollo (Investigação Read-Only)"]
+    Iris["🌈 @iris (Git & Releases)"]
     Hermes["✉️ @hermes (Backend TDD)"]
     Aphrodite["🎨 @aphrodite (Frontend UX)"]
     Demeter["🌾 @demeter (Database SQL)"]
+    Ephemeral["🧩 Workers Efêmeros (hotfix, infra-ci, ai-pipeline, observability, memory-adr)"]
     Themis["⚖️ @themis (Auditora & Qualidade)"]
-    Talos["⚡ @talos (Hotfix Express)"]
-    Prometheus["🔥 @prometheus (DevOps & CI)"]
 
     Zeus --> Athena
+    Zeus --> Iris
     Athena --> Apollo
-    Zeus --> Hermes & Aphrodite & Demeter & Prometheus & Talos
+    Zeus --> Hermes & Aphrodite & Demeter & Ephemeral
     Hermes & Aphrodite & Demeter --> Themis
 ```

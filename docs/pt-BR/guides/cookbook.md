@@ -3,7 +3,7 @@
 
 > 🇺🇸 **English version available:** [Read in English](../../guides/cookbook.md)
 
-Este livro de receitas reúne fluxos práticos prontos para copiar e colar no **Pantheon (`OpenCode 2.x` nativo)** — cobrindo onboarding Zero-Init, os **8 agentes canônicos** (+ workers efêmeros `spawn_ephemeral`), as **31 ferramentas TypeScript nativas**, os **8 comandos de servidor**, os **4 comandos interativos de TUI** e o **Cockpit no OpenCode Desktop**.
+Este livro de receitas reúne fluxos práticos prontos para copiar e colar no **Pantheon (`OpenCode 2.x` nativo)** — cobrindo onboarding Zero-Init, o **roster de agentes canônicos** (+ workers efêmeros `spawn_ephemeral`), o **toolset nativo em TypeScript**, os **comandos de servidor e de TUI** e o **Cockpit no OpenCode Desktop**.
 
 ---
 
@@ -19,7 +19,7 @@ opencode plugin update pantheon-opencode
 ```
 
 **Por que funciona melhor:**
-- Todos os **8 agentes canônicos**, **8 comandos de servidor**, instruções globais e o **toolset nativo em TypeScript** carregam direto em memória.
+- Os **agentes canônicos**, os **comandos de servidor**, as instruções globais e o **toolset nativo em TypeScript** carregam direto em memória.
 - Na TUI, use `/pantheon-settings` (aba **Atualizações**) para verificar atualizações no npm e limpar caches obsoletos automaticamente.
 
 ---
@@ -229,10 +229,7 @@ ou diretamente:
 **Cenário:** Ajustar presets de autonomia/portões, remover caches antigos de npm ou validar a integração com o OpenCode.
 
 - **`/pantheon-settings`** — abre o painel interativo de 10 abas (`Portões`, `Roteamento Inteligente (Jev)`, `Modelos`, `Visual (TUI)`, `Autonomia`, `Filtro de Risco (J1)`, `Atualizações`, `Changelog`, `Diagnóstico`, `Sobre`) — use **Atualizações** para verificar novas versões no npm e limpar caches obsoletos em `~/.cache/opencode/npm/pantheon-opencode*`, ou **Sobre** / **Changelog** para novidades.
-- **Diagnóstico via CLI:**
-  ```bash
-  npx pantheon-opencode doctor
-  ```
+- **Diagnóstico e saúde:** `/pantheon-settings` → **Diagnóstico** reporta drift e artefatos legados, e → **Sobre** reporta a versão em execução e as superfícies que o plugin registrou. Em um checkout do repositório do Pantheon, `npm run doctor` (equivalente a `node scripts/doctor.mjs`, com `--target <dir>` para apontar para outro lugar) roda a mesma classe de checagens pelo terminal.
 
 ---
 

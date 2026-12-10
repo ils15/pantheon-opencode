@@ -17,8 +17,6 @@ flowchart TD
 
     Zeus -->|"Planning"| Athena["🏛️ Athena (Plan)"]
     Zeus -->|"Discovery"| Apollo["🔍 Apollo (Discovery)"]
-    Zeus -->|"Hotfix (Express)"| Talos["🛡️ Talos (Hotfix)"]
-    Zeus -->|"Memory Management"| Mnemosyne["🧠 Mnemosyne (Memory)"]
     Zeus -->|"Git/GitHub PRs"| Iris["🌈 Iris (GitHub)"]
 
     Athena -.->|"Approved Plan"| Zeus
@@ -28,10 +26,7 @@ flowchart TD
         Hermes["✉️ Hermes (Backend)"]
         Aphrodite["🎨 Aphrodite (Frontend)"]
         Demeter["🌾 Demeter (Database)"]
-        Prometheus["🔥 Prometheus (Infra)"]
-        Hephaestus["🔨 Hephaestus (AI Pipelines)"]
-        Nyx["🌙 Nyx (Observability)"]
-        Gaia["🌍 Gaia (Remote Sensing)"]
+        Ephemeral["🧩 Ephemeral Workers (hotfix, infra-ci, ai-pipeline, observability, memory-adr)"]
     end
 
     Specialists -->|"Material & Sensitive Changes"| Themis["⚖️ Themis (Review & Audit)"]
@@ -146,21 +141,20 @@ sequenceDiagram
     Guard-->>Host: Sanitized, bounded and enriched result
 ```
 
-## Installer and config model
+## Config model
 
-Canonical sources in `src/` are read by the installer and written into the
-target config. There is no runtime generation step.
+Pantheon ships no installer and performs no runtime generation step: the package
+is loaded as an OpenCode plugin, and the host reads its own configuration. What
+the plugin contributes to configuration is **cleanup, not authoring**.
 
-- The installer writes `opencode.json`, never `opencode.jsonc`. A host may merge
-  a sibling `.jsonc`; see
+- The host owns `opencode.json` / `opencode.jsonc` and its own merge order; see
   [Compatibility](COMPATIBILITY.md#config-registration-and-the-hosts-config-merge).
-- It strips Pantheon references from the legacy singular `plugin` key and the
-  plural `plugins` key before writing the current registration, so two Pantheon
-  plugins never coexist. Legacy V1-shaped config keys are normalized to the
-  2.x shapes before the write.
+- The one-time legacy migration inspects the config directories and removes
+  Pantheon-owned leftovers it can identify: a singular `plugin` entry, stale
+  Python MCP entries, copied TUI directories, and copied agent/command/skill
+  files from the retired copy-based install. It never authors agents, skills, or
+  MCP entries.
 - Third-party plugin and MCP entries are preserved and never converted.
-- A versioned per-file ownership inventory records what the installer owns, so
-  `reconcile` can find stale, unchanged installer files.
 
 The package exposes the plugin as the importable export
 `pantheon-opencode/plugin`; the `pantheon-opencode/local-decision-router`
@@ -180,8 +174,8 @@ grants; namespaces are organizational filters, not access-control boundaries.
 
 ## MCP entrypoints
 
-Five local Python stdio servers, declared in `scripts/install-mcp.mjs:74-78`
-and registered at `:196-301`:
+Five local Python stdio servers ship with the package. Each entrypoint is a real
+script, not a shared `server.py`:
 
 | Server | Entrypoint |
 |---|---|
@@ -192,13 +186,15 @@ and registered at `:196-301`:
 | `pantheon-vision` | `src/mcp/pantheon_vision.py` |
 
 The entrypoints were renamed away from the shared `*_server.py` token; the
-installer heals stale paths using the mapping in
-`scripts/install/config-migration.mjs:521`. Setup and allowlists are in
-[MCP](MCP.md).
+stale → current basename map is `MCP_ENTRYPOINT_RENAMES` in
+`scripts/install/config-migration.mjs:521`. Pantheon does **not** register these
+servers: no plugin code writes `mcp` configuration and the old `install-mcp.mjs`
+helper is gone, so registration is manual. Setup, allowlists, and the manual
+path are in [MCP](MCP.md).
 
 ## Design principles
 
-- **One home per fact.** The support matrix, installer mechanics, release
+- **One home per fact.** The support matrix, config mechanics, release
   process, and benchmark evidence each live in exactly one page.
 - **Configuration plus a thin runtime.** Agent behavior lives in Markdown
   (`src/agents/*.md`, `src/instructions/*.instructions.md`,

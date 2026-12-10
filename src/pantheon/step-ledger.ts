@@ -513,18 +513,6 @@ export function updateStepLedger<T>(
 }
 
 /**
- * @deprecated Route writes through `updateStepLedger` (read-modify-write). This
- * compatibility export now delegates to it, so it shares the lock/atomic-write
- * path instead of clobbering the store with a stale snapshot under a second
- * acquisition.
- */
-export function writeStepLedger(workspaceDir: string, store: StepLedgerStore): void {
-  updateStepLedger(workspaceDir, (target) => {
-    target.steps = { ...store.steps }
-  })
-}
-
-/**
  * Hard mechanical invariant: a step can transition to `done` if and only if
  * a verification command exited 0 at or after the last file mutation.
  */

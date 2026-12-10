@@ -10,7 +10,7 @@ Este guia ensina a utilizar o **Pantheon** na prática, passo a passo, desde a i
 
 O Pantheon não é um prompt gigante nem um assistente genérico: ele é um **framework de orquestração multi-agente para o OpenCode**.
 
-Em vez de sobrecarregar um único modelo com planejamento, código backend, CSS, banco de dados e testes, o Pantheon divide o trabalho entre **8 agentes canônicos** (além de workers efêmeros `spawn_ephemeral`) com permissões e papéis rigorosamente demarcados.
+Em vez de sobrecarregar um único modelo com planejamento, código backend, CSS, banco de dados e testes, o Pantheon divide o trabalho entre o seu **roster de agentes canônicos** (além de workers efêmeros `spawn_ephemeral`) com permissões e papéis rigorosamente demarcados.
 
 ```mermaid
 flowchart TD
@@ -38,20 +38,12 @@ flowchart TD
 Instale o Pantheon uma única vez como plugin nativo do OpenCode 2.x (funciona em qualquer diretório, sem gerar cópias redundantes por projeto):
 
 ```bash
-# Recomendado: registrar o plugin nativo globalmente ou no projeto
 opencode plugin add pantheon-opencode
-
-# Opcional: injetar AGENTS.md ou overrides locais em .opencode/
-npx pantheon-opencode init --project --no-mcp
 ```
 
-Verifique a saúde da instalação dentro do OpenCode em `/pantheon-settings` (**Doctor**) ou pelo terminal:
+Verifique a saúde da instalação dentro do OpenCode em `/pantheon-settings` → **Diagnóstico** (e → **Sobre** para a versão em execução e as superfícies registradas).
 
-```bash
-npx pantheon-opencode doctor
-```
-
-Se o `doctor` relatar 0 warnings, seu ambiente está pronto!
+Se o **Diagnóstico** não relatar nenhum aviso, seu ambiente está pronto!
 
 ---
 

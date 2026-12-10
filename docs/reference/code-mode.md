@@ -28,9 +28,10 @@ Approve or re-approve a script with the `approve_code_script` MCP tool:
 approve_code_script("checkpoint-session.sh")
 ```
 
-The installer seeds the manifest with the SHA-256 of every bundled script, so
-shipped scripts stay approved across installs. Re-run `approve_code_script`
-after intentionally editing a script.
+The `.pantheon/code-mode/manifest.json` shipped in this repository carries the
+SHA-256 of every bundled script, so a bundled script that matches its entry is
+already approved. An edit is not: re-run `approve_code_script` after
+intentionally changing a script.
 
 Only `.sh` and `.py` files are allowed. Execution has a 30-second timeout, and
 path traversal outside the code-mode directory is blocked.

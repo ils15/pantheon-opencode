@@ -21,7 +21,7 @@
  * So a `.mjs` import is the only form all three consumers can share, and it
  * matches the existing `src/pantheon/presets.mjs` + `.d.mts` precedent.
  *
- * NOT the reason: type-stripping. `package.json#engines` admits Node >=26.4.0,
+ * NOT the reason: type-stripping. `package.json#engines` admits Node >=26.3.0,
  * which defaults to unflagged type-stripping (it landed in 22.18.0), so that argument would not
  * have held on any admitted version. The live hazard is that `engines` is not
  * ENFORCED: a Node 20 user can run `doctor` and would get no type-stripping,
