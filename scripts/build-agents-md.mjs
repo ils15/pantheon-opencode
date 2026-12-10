@@ -440,12 +440,36 @@ const GENERATED_AGENT_BLOCK =
 /** Default hard ceiling (in UTF-8 bytes) for a rendered agent prompt with inline instructions. */
 export const MAX_RENDERED_AGENT_PROMPT_BYTES = 32_000
 
-function compactInstructionBody(body, mode = 'examples') {
-  if (mode === 'examples') {
-    return body.replace(/\n```(?:markdown|text|mermaid)?\n[\s\S]*?\n```/g, '').trimEnd()
+/**
+ * Raised when a rendered agent prompt would exceed its byte ceiling.
+ *
+ * There is deliberately no truncation, stub, or fenced-block stripping fallback:
+ * the previous progressive compaction silently replaced a whole instruction body
+ * with a two-line pointer that named no file, so a rule (council synthesis,
+ * timeout/retry, anti-stall) could disappear from the shipped prompt while the
+ * build stayed green. Overflow is now a build failure that names the offending
+ * bodies and their sizes.
+ */
+export class AgentPromptBudgetError extends Error {
+  /** @param {{ agentName: string, totalBytes: number, maxBytes: number, baseBytes: number, bodies: Array<{ file: string, bytes: number }> }} details */
+  constructor({ agentName, totalBytes, maxBytes, baseBytes, bodies }) {
+    const listed = bodies
+      .map(({ file, bytes }) => `  - src/instructions/${file}: ${bytes} bytes`)
+      .join('\n')
+    super(
+      `Rendered agent-${agentName}.md exceeds its ${maxBytes}-byte prompt budget: ` +
+        `${totalBytes} bytes (+${totalBytes - maxBytes}).\n` +
+        `Base prompt: ${baseBytes} bytes. Appended instruction bodies (largest first):\n${listed}\n` +
+        'Overflow is never resolved by truncating. Move bulk detail into an on-demand ' +
+        'skill reference file (src/skills/<id>/references/) and leave a short pointer naming ' +
+        'that path or the skill id in the always-on body, or raise the ceiling as a reviewed change.',
+    )
+    this.name = 'AgentPromptBudgetError'
+    this.agentName = agentName
+    this.totalBytes = totalBytes
+    this.maxBytes = maxBytes
+    this.bodies = bodies
   }
-  const firstHeading = body.match(/^#+\s+[^\n]+/m)?.[0] ?? '## Situational Reference'
-  return `${firstHeading}\n\n> Read the full situational protocol from the source instruction file when this workflow is invoked.`
 }
 
 /**
@@ -454,8 +478,8 @@ function compactInstructionBody(body, mode = 'examples') {
  * guidance and are never used as agent selectors.
  *
  * Supports an optional `options.maxBytes` (or `PANTHEON_MAX_AGENT_PROMPT_BYTES`)
- * ceiling that progressively compacts verbose examples or switches situational
- * sections to on-demand references when exceeded.
+ * ceiling. Exceeding it throws {@link AgentPromptBudgetError} instead of
+ * degrading the prompt: an always-on body is never stubbed or trimmed.
  *
  * @param {string} agentName - Canonical agent name from the prompt filename
  * @param {string} prompt - Canonical source agent prompt
@@ -463,6 +487,7 @@ function compactInstructionBody(body, mode = 'examples') {
  *   agents?: string[], fallback?: string | null }>} instructions
  * @param {{ maxBytes?: number }} [options]
  * @returns {string}
+ * @throws {AgentPromptBudgetError} when the rendered prompt exceeds the ceiling
  */
 export function generateAgentPrompt(
   agentName,
@@ -493,58 +518,45 @@ export function generateAgentPrompt(
         ? envMax
         : MAX_RENDERED_AGENT_PROMPT_BYTES
 
-  const renderSection = (instr, bodyText) => {
+  const renderSection = (instr) => {
     const scope = instr.applyTo
       ? `\n\n> Apply only when a target workspace file matches \`${instr.applyTo}\`.`
       : ''
-    const fallback =
-      instr.fallback === 'shared'
-        ? '\n\n> For work outside this scope, use the shared rules in AGENTS.md.'
-        : ''
     return [
       `<!-- Source: src/instructions/${instr.file} -->`,
       `## ${instr.name}${scope}`,
       '',
-      `${bodyText.trimEnd()}${fallback}`,
+      instr.body.trimEnd(),
     ].join('\n')
   }
 
-  const bodies = selected.map((instr) => instr.body)
-  const buildFull = () =>
-    [
-      basePrompt,
-      '',
-      '<!-- Pantheon selective instructions: generated -->',
-      selected.map((instr, i) => renderSection(instr, bodies[i])).join('\n\n'),
-      '<!-- /Pantheon selective instructions -->',
-      '',
-    ].join('\n')
+  // The shared-scope pointer is emitted once for the whole block instead of once
+  // per body: five identical copies of the same sentence were pure payload.
+  const sharedFallback = selected.some((instr) => instr.fallback === 'shared')
+    ? '\n\n> For work outside these scopes, use the shared rules in AGENTS.md.'
+    : ''
+  const sections = selected.map((instr) => renderSection(instr)).join('\n\n')
 
-  let rendered = buildFull()
-  if (Buffer.byteLength(rendered, 'utf8') <= maxBytes) {
-    return rendered
-  }
+  const rendered = [
+    basePrompt,
+    '',
+    '<!-- Pantheon selective instructions: generated -->',
+    `${sections}${sharedFallback}`,
+    '<!-- /Pantheon selective instructions -->',
+    '',
+  ].join('\n')
 
-  // Pass 1: strip verbose fenced code-block templates from largest instructions first
-  const indicesBySize = selected
-    .map((_, idx) => idx)
-    .sort((a, b) => Buffer.byteLength(bodies[b], 'utf8') - Buffer.byteLength(bodies[a], 'utf8'))
-
-  for (const idx of indicesBySize) {
-    bodies[idx] = compactInstructionBody(bodies[idx], 'examples')
-    rendered = buildFull()
-    if (Buffer.byteLength(rendered, 'utf8') <= maxBytes) {
-      return rendered
-    }
-  }
-
-  // Pass 2: convert largest situational instructions to concise on-demand stubs
-  for (const idx of indicesBySize) {
-    bodies[idx] = compactInstructionBody(bodies[idx], 'stub')
-    rendered = buildFull()
-    if (Buffer.byteLength(rendered, 'utf8') <= maxBytes) {
-      return rendered
-    }
+  const totalBytes = Buffer.byteLength(rendered, 'utf8')
+  if (totalBytes > maxBytes) {
+    throw new AgentPromptBudgetError({
+      agentName,
+      totalBytes,
+      maxBytes,
+      baseBytes: Buffer.byteLength(basePrompt, 'utf8'),
+      bodies: selected
+        .map((instr) => ({ file: instr.file, bytes: Buffer.byteLength(instr.body, 'utf8') }))
+        .sort((a, b) => b.bytes - a.bytes),
+    })
   }
 
   return rendered

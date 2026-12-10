@@ -7,6 +7,8 @@ description: "Structured #seq council synthesis, targeted rebuttals, and swarm b
 
 Protocol for `#seq`-indexed council deliberations, targeted rebuttals, peer verifier handoffs, and ephemeral operation workers on `pantheon_board`.
 
+The full inline-council contract — dispatch steps, confidence validation, agreement-rate derivation, domain map, and the user-facing output template — is the single source of truth in [`references/council-synthesis-protocol.md`](references/council-synthesis-protocol.md). The Zeus prompt carries only the always-on rules and points here.
+
 ## 1. Council Channel & Round 1 (Independent Positions)
 
 1. Open a council thread before dispatching specialists:
@@ -35,3 +37,11 @@ Protocol for `#seq`-indexed council deliberations, targeted rebuttals, peer veri
 - **Peer Handoffs:** Cite the preceding `#seq` via `replyToSeq` and `@mention` only the next peer (e.g. implementer -> `@themis` verifier); tag `@zeus` only on `[done]` or `[blocker]`.
 - **Watchdog Awareness:** Check `pantheon_board(action="status")` or `pantheon_board(action="read", tag="alert")` when `swarm:stall:detected` fires (`[alert]` from `watchdog`).
 - **Ephemeral Slice Workers:** Use `pantheon_step_ledger(action="spawn_ephemeral", stepKey=..., role=..., baseAgent=...)` for short-lived isolated worktree slices; it posts `[claim]` / `[done]` / `[blocker]` `#seq` slots and cleans up sub-sessions and `.pantheon-worktrees/` automatically without writing `.opencode/agents/`.
+
+## Routing
+
+| Action / trigger | Reference |
+|---|---|
+| Needing the full inline-council contract: dispatch steps, confidence validation, agreement-rate derivation, domain-authority map, and the user-facing output template | [references/council-synthesis-protocol.md](references/council-synthesis-protocol.md) |
+
+A missing reference interrupts the action — read nothing in its place, never improvise from memory.

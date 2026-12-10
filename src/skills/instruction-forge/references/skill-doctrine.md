@@ -56,7 +56,10 @@ cited.
 
 - New skill → add the catalog entry (`src/pantheon/pantheon-decision-catalog.ts`),
   the index (`src/skills/README.md`), then run `node scripts/update-skills-lock.mjs`.
-- Grants: an agent runs a skill only if its frontmatter `skills:` grants it;
-  permissions derive fail-closed (`permission.skill: { '*': 'deny' }`).
+- Grants: `agents.<id>.skills` in `src/agents/roster.json` is the single source of the
+  grant list (rendered into agent frontmatter, mirrored in `src/routing.yml`, pinned by
+  `tests/agent-skills-contract.test.mjs`). It is governance metadata, not a runtime
+  filter: `transformSkills` (`src/plugin.ts`) registers every installed skill for every
+  agent, so an agent can load a skill its frontmatter does not list.
 - Capture the friction through `reflect` first; if the artifact is an agent
   (not a skill), route to `agent-forge` instead.

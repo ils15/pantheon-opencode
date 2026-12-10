@@ -290,6 +290,22 @@ function mergeOverrides(globalRaw, projectRaw) {
 import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import path from "node:path";
+
+// src/pantheon/read-scope.ts
+var ZEUS_DENIED_CODE_ROOTS = [
+  "src",
+  "test",
+  "tests",
+  "script",
+  "scripts"
+];
+var ZEUS_READ_DENY_PATTERNS = [
+  ...ZEUS_DENIED_CODE_ROOTS.map((root) => new RegExp(`^${root}/`)),
+  /(^|\/)\.git(\/|$)/,
+  /(^|\/)node_modules(\/|$)/
+];
+
+// src/pantheon/bounded-read.ts
 var BOUNDED_READ_TOOL = "pantheon_bounded_read";
 var BOUNDED_READ_MAX_CALLS = 2;
 var BOUNDED_READ_MAX_FILES = 2;
@@ -346,7 +362,7 @@ var DENIED_EXTENSIONS = /* @__PURE__ */ new Set([
   ".db",
   ".sql"
 ]);
-var DENIED_CODE_ROOTS = /* @__PURE__ */ new Set(["src", "test", "tests", "script", "scripts"]);
+var DENIED_CODE_ROOTS = new Set(ZEUS_DENIED_CODE_ROOTS);
 var DENIED_MEDIA_EXTENSIONS = /* @__PURE__ */ new Set([
   ".avif",
   ".bmp",
@@ -2996,7 +3012,12 @@ function evaluateV2Delegation(event, session, existingStatus, origin) {
   if (rawTargets.some((target) => target === void 0)) return "deny";
   const targets = rawTargets.filter((target) => target !== void 0);
   const pantheonTargets = targets.filter((target) => PANTHEON_AGENTS.has(target));
-  if (pantheonTargets.length === 0) return "passthrough";
+  if (pantheonTargets.length === 0) {
+    const action = typeof event.action === "string" ? event.action.trim() : "";
+    if (action !== "subagent" && action !== "task") return "passthrough";
+    const caller2 = agentName(event.agent);
+    return caller2 !== void 0 && PANTHEON_AGENTS.has(caller2) ? "deny" : "passthrough";
+  }
   if (event.action !== "subagent" || targets.length !== 1 || origin === void 0) return "deny";
   const sessionID = typeof event.sessionID === "string" ? event.sessionID : void 0;
   const caller = agentName(origin.caller);
@@ -15469,6 +15490,7 @@ function isDelegationAllowed(callerAgent, targetAgent, permissionTask) {
   const target = normalizeDelegationAgent(targetAgent);
   if (caller === void 0 || target === void 0) return false;
   if (permissionTask !== void 0 && !isAgentAllowed(permissionTask, target)) return false;
+  if (PANTHEON_AGENTS.has(caller) && !PANTHEON_AGENTS.has(target)) return false;
   if (caller === "zeus") return true;
   return (caller === "athena" || caller === "hermes") && target === "apollo";
 }
@@ -15497,13 +15519,6 @@ var DEFAULT_BLOCKED_TOOLS = /* @__PURE__ */ new Set([
   // opencode.db.
   "pantheon_model"
 ]);
-var ZEUS_READ_DENY_PATTERNS = [
-  /^src\//,
-  /^tests?\//,
-  /^scripts?\//,
-  /(^|\/)\.git(\/|$)/,
-  /(^|\/)node_modules(\/|$)/
-];
 function normalizeGuardPath(value) {
   let normalized = value.replace(/\\/g, "/");
   while (normalized.startsWith("./")) normalized = normalized.slice(2);

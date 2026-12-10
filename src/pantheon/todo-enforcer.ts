@@ -60,11 +60,11 @@ const log = createPantheonLogger({ module: 'pantheon-todo' })
 
 /**
  * Version-controlled continuation text injected into the idle session.
- * Exported for tests and so the routing.yml comment stays in sync.
+ * Exported for tests so the injected wording is pinned.
  */
 export const TODO_CONTINUATION_PROMPT = 'Continue: pending todos remain — review and proceed.'
 
-/** Defaults matching routing.yml `todo_enforcer`. */
+/** Defaults for the idle todo enforcer (no YAML mirror: this object is the source). */
 export const TODO_ENFORCER_DEFAULTS = {
   enabled: true,
   cooldownBaseMs: 5000,
@@ -78,8 +78,8 @@ export const TODO_ENFORCER_DEFAULTS = {
 
 /**
  * Runtime kill-switch: `PANTHEON_TODO_ENFORCER=off` disables the enforcer.
- * Read at plugin construction — routing.yml is a doc mirror only, this env
- * var is the real runtime switch (COMPACTION_MAX_ITEMS precedent).
+ * Read at plugin construction — this env var is the only runtime switch
+ * (COMPACTION_MAX_ITEMS precedent).
  */
 export function todoEnforcerEnabledFromEnv(
   env: Record<string, string | undefined> = process.env,
