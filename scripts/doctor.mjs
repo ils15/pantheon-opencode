@@ -692,7 +692,7 @@ export function checkLegacyConfigs(args) {
         )
       } else if (mcpCount > 0 || pluginCount > 0) {
         warn(
-          `${fileResult.path}: found deprecated/broken Pantheon entries (MCP: ${fileResult.removedMcp.join(', ') || 'none'}; plugins: ${pluginCount}) — run \`npx pantheon-opencode doctor --fix\` or \`npx pantheon-opencode prune --python --apply\``,
+          `${fileResult.path}: found deprecated/broken Pantheon entries (MCP: ${fileResult.removedMcp.join(', ') || 'none'}; plugins: ${pluginCount}) — clean them with \`/pantheon-settings\` → Updates → Legacy & Drift, or re-run this doctor with \`--fix\``,
         )
       }
     }
@@ -1419,7 +1419,7 @@ function checkVenvLayer(args) {
       info('No dedicated .venv found — validating the Python interpreter on PATH')
     } else {
       error(
-        `Runtime Python not found: ${runtimePython} (set PANTHEON_PYTHON or run \`pantheon-opencode init\` to create a .venv)`,
+        `Runtime Python not found: ${runtimePython} (set PANTHEON_PYTHON to an existing interpreter)`,
       )
       return
     }
@@ -1757,7 +1757,7 @@ export function checkInstallVersionDrift(args) {
   if (drift > 0) {
     warn(
       `Package v${pkgVersion} is newer than the last-synced installation (v${installed}) — ` +
-        'run `npx pantheon-opencode update` (or re-run init) to refresh config, venv and MCP entries',
+        'run `opencode plugin update pantheon-opencode` to refresh the installed plugin and its config entries',
       { code: 'install_version_drift', classification: 'advisory' },
     )
     return 'package-newer'
@@ -1980,8 +1980,8 @@ function reportDanglingPluginRegistrations(refs) {
     error(
       `${ref.configLabel}: Pantheon plugin is registered at ${ref.path}, which does not exist — ` +
         'the host silently drops a plugin it cannot load, so this install runs without the Pantheon tool surface ' +
-        '(an upgrade that did not run `init` leaves the previous absolute path behind). ' +
-        'Run `pantheon-opencode init` to re-resolve the registration to the installed tree',
+        '(an upgrade that did not re-register the plugin leaves the previous absolute path behind). ' +
+        'Run `opencode plugin add pantheon-opencode` to re-register the plugin at the installed tree',
       { code: 'plugin_path_missing', classification: 'error' },
     )
   }
@@ -2104,7 +2104,7 @@ export function checkPluginVersionDrift(args) {
     if (classifyPluginVersionDrift(installed.version, packageVersion) !== 'drift') continue
     driftReported = true
     warn(
-      `${ref.configLabel}: plugin is registered inside pantheon-opencode v${installed.version}, but this package is v${packageVersion} — the registered tool surface is stale (pantheon_delegate was removed in 1.5.0). Run \`npx pantheon-opencode init\`, or update the package, to realign the registered plugin path`,
+      `${ref.configLabel}: plugin is registered inside pantheon-opencode v${installed.version}, but this package is v${packageVersion} — the registered tool surface is stale (pantheon_delegate was removed in 1.5.0). Run \`opencode plugin update pantheon-opencode\` to realign the registered plugin path`,
     )
   }
 
@@ -2235,7 +2235,7 @@ export function describeUnsupportedReduction({ registered, features }) {
       message:
         'No Pantheon plugin registered — this looks like a stale install of the removed ' +
         'generation: the host ignores the singular `plugin` key it wrote, so no Pantheon ' +
-        'plugin is loading. Run `npx pantheon-opencode init` to register the plugin.',
+        'plugin is loading. Run `opencode plugin add pantheon-opencode` to register the plugin.',
     }
   }
   if (features.length === 0) {
@@ -2315,7 +2315,7 @@ export function checkUnsupportedFeatures(args) {
     warn(
       `${legacyRefs.length} Pantheon reference(s) sit in the legacy singular \`plugin\` key, ` +
         'which the host ignores — stale-install residue. ' +
-        'Run `npx pantheon-opencode init` to clean them and register the plugin.',
+        'Remove them from that key, or let `/pantheon-settings` → Updates → Legacy & Drift clean the residue.',
     )
   }
 
@@ -2401,7 +2401,7 @@ export async function checkTuiPlugin(args) {
   if (!existsSync(copyDir)) {
     error(
       `TUI plugin directory is missing: ${copyDir} — the plugins component is recorded as ` +
-        'installed but its payload is absent. Run `npx pantheon-opencode init` to restore it.',
+        'installed but its payload is absent. Re-register the plugin with `opencode plugin add pantheon-opencode`.',
       { code: 'tui_plugin_dir_missing', classification: 'missing' },
     )
     return 'missing-dir'
@@ -2411,7 +2411,7 @@ export async function checkTuiPlugin(args) {
   if (!existsSync(bundle)) {
     error(
       `TUI bundle is missing under ${join(copyDir, 'dist')} — the copied plugin cannot be ` +
-        'loaded by the host. Run `npx pantheon-opencode init` to reinstall it.',
+        'loaded by the host. Remove the stale copy with `/pantheon-settings` → Updates → Legacy & Drift.',
       { code: 'tui_plugin_dist_missing', classification: 'missing' },
     )
     return 'missing-dist'
@@ -2433,7 +2433,7 @@ export async function checkTuiPlugin(args) {
     error(
       `TUI plugin is copied to ${copyDir} but no host discovery finds it: ` +
         `${tuiJsonPath} does not reference it and the plugin-directory discovery files are ` +
-        'incomplete. Run `npx pantheon-opencode init` to re-register it.',
+        'incomplete. Remove the stale copy with `/pantheon-settings` → Updates → Legacy & Drift.',
       { code: 'tui_plugin_not_registered', classification: 'ambiguous' },
     )
     return 'unregistered'
@@ -2445,7 +2445,7 @@ export async function checkTuiPlugin(args) {
   if (stale.length > 0) {
     error(
       `tui.json still registers ${stale.length} stale Pantheon TUI reference(s): ` +
-        `${stale.join(', ')} — run \`npx pantheon-opencode init\` to clean them.`,
+        `${stale.join(', ')} — remove them with \`/pantheon-settings\` → Updates → Legacy & Drift.`,
       { code: 'tui_plugin_stale_ref', classification: 'ambiguous' },
     )
     return 'stale-ref'
@@ -2481,7 +2481,7 @@ function checkAgentsMdFreshness(args) {
       )
     } else {
       warn(
-        'AGENTS.md is not present; freshness cannot be verified for this installed target — run `pantheon-opencode init --components instructions`',
+        'AGENTS.md is not present; freshness cannot be verified for this installed target — reinstall the shipped instructions with `opencode plugin add pantheon-opencode`',
       )
     }
     return
@@ -2503,9 +2503,7 @@ function checkAgentsMdFreshness(args) {
   if (outcome === 'pass') {
     pass('AGENTS.md matches the canonical generated instructions')
   } else if (outcome === 'unverified' && !existsSync(agentsMdPath)) {
-    warn(
-      'AGENTS.md is missing — run `node scripts/build-agents-md.mjs` or `pantheon-opencode init`',
-    )
+    warn('AGENTS.md is missing — run `node scripts/build-agents-md.mjs`')
   } else if (outcome === 'stale') {
     warn('AGENTS.md is stale — run `node scripts/build-agents-md.mjs` to refresh it')
   } else {
@@ -2545,7 +2543,7 @@ function checkSubagentDepthPlacement(args) {
   for (const cfg of configs) {
     if (cfg.data.subagent_depth !== undefined) {
       error(
-        `${cfg.label}: top-level "subagent_depth" is unsupported — run \`pantheon-opencode init\` to migrate it to "experimental.subagent_depth"`,
+        `${cfg.label}: top-level "subagent_depth" is unsupported — move it under "experimental.subagent_depth"`,
       )
     } else if (
       cfg.data.experimental &&
@@ -2642,7 +2640,7 @@ function checkPermissionTaskPresence(args) {
 
   for (const filePath of missing) {
     error(
-      `${basename(filePath)}: missing permission.task in managed agent — run \`pantheon-opencode init\` to update installed agents`,
+      `${basename(filePath)}: missing permission.task in managed agent — reinstall the shipped agents with \`opencode plugin add pantheon-opencode\``,
     )
   }
 }
@@ -2948,7 +2946,7 @@ export function classifyToolRegistration({ profile, surfaces, toolName }) {
     return {
       status: 'unregistered',
       level: 'error',
-      message: `${toolName} is not registered: no Pantheon plugin is declared in any reachable opencode.json, so an available backend does not expose the tool (run \`pantheon-opencode init\`)`,
+      message: `${toolName} is not registered: no Pantheon plugin is declared in any reachable opencode.json, so an available backend does not expose the tool (run \`opencode plugin add pantheon-opencode\`)`,
     }
   }
 

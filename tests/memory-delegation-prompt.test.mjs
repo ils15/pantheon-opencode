@@ -223,7 +223,21 @@ test('memory docs and prompts state the current storage, privacy, and grant cont
   assert.doesNotMatch(mcpGuide, /In this session, the Zeus root exposes/i)
   assert.doesNotMatch(zeusMemoryOps, /The Zeus root\s+in this session exposes/i)
 
-  assert.match(agentMcpGuide, /installed per-agent allowlists[\s\S]*not[\s\S]*guarantee/i)
+  assert.match(
+    agentMcpGuide,
+    /Each canonical `src\/agents\/\*\.md` file declares, in `mcp_tools`, which MCP tools/i,
+    'per-agent grants are declared in agent frontmatter, not installed by a setup step',
+  )
+  assert.match(
+    agentMcpGuide,
+    /declared grants, not a guarantee that the[\s\S]*runtime exposes the same tools/i,
+    'a declaration is intent; the runtime surface is never guaranteed',
+  )
+  assert.doesNotMatch(
+    agentMcpGuide,
+    /installed per-agent allowlists/i,
+    'nothing installs per-agent allowlists any more; the grants are declared',
+  )
 })
 
 test('Iris MCP allowlist names only the registered memory tools', () => {

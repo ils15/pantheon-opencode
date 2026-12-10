@@ -199,6 +199,45 @@ test('the scan covers the shipped documentation surface', () => {
   )
 })
 
+/**
+ * The same rule, applied to the script that PRINTS remediation to users.
+ *
+ * This gate originally walked Markdown only, so `scripts/doctor.mjs` — shipped
+ * via `package.json` `files` (`scripts/*.mjs`) — kept emitting
+ * "Run `pantheon-opencode init`" from template literals for seven releases.
+ *
+ * The scan is whole-file on purpose: the retired patterns require the package
+ * name followed by a verb (or `npx pantheon-opencode`), and in these two
+ * modules that shape occurs only inside user-facing strings — their comments
+ * say `init` or "the installer" without the package prefix. No quote/comment
+ * heuristic is needed, so this cannot rot.
+ *
+ * `scripts/install/*.mjs` is deliberately out of scope: its header comments
+ * record the retired setup phases as history, which the rule allows.
+ */
+test('the shipped script output never names a retired CLI verb', () => {
+  const files = ['scripts/doctor.mjs', 'scripts/postinstall.mjs']
+  const violations = []
+  for (const rel of files) {
+    const lines = readFileSync(join(REPO_ROOT, rel), 'utf8').split('\n')
+    lines.forEach((line, index) => {
+      for (const { name, re } of RETIRED_CLI_PATTERNS) {
+        if (re.test(line)) {
+          violations.push(`${rel}:${index + 1}: [${name}] ${line.trim()}`)
+          return
+        }
+      }
+    })
+  }
+  assert.deepEqual(
+    violations,
+    [],
+    'A shipped script must not print a command the package cannot run — the package ' +
+      'declares no `bin`. Use `opencode plugin add|check|update|remove pantheon-opencode` ' +
+      `or the /pantheon-settings tabs instead. Offenders:\n${violations.join('\n')}`,
+  )
+})
+
 test('the pattern class catches the retired phrasings and spares current ones', () => {
   const matches = (text) => PROSE_PATTERNS.some(({ re }) => re.test(text))
 

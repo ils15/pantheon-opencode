@@ -121,7 +121,7 @@ no CLI flags to remember: every surface below is a slash command.
 
 | Surface | What it does |
 |---|---|
-| `/pantheon-settings` | The configuration panel: **Gates**, **Smart Routing (Jev)**, **Models**, **Appearance (TUI)**, **Autonomy**, **Risk Filter (J1)**, **Updates**, **Changelog**, **Diagnostics**, **About**. |
+| `/pantheon-settings` | The configuration panel: **Gates**, **Smart Routing (Jev)**, **Models**, **Appearance (TUI)**, **Autonomy**, **Risk Filter (J1)**, **Updates**, **What's New**, **Diagnostics**, **About**. |
 | `/pantheon-model` | Per-agent model overrides (see below). |
 | `/pantheon-vision` | Vision mode, vision model, and tool fallback (see below). |
 | `/pantheon-audit` | Three-layer audit: heuristic scan → Themis deep review → OWASP Top 10. |

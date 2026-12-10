@@ -127,7 +127,7 @@ slash.
 
 | Superfície | O que faz |
 |---|---|
-| `/pantheon-settings` | O painel de configuração: **Portões**, **Roteamento Inteligente (Jev)**, **Modelos**, **Visual (TUI)**, **Autonomia**, **Filtro de Risco (J1)**, **Atualizações**, **Changelog**, **Diagnóstico**, **Sobre**. |
+| `/pantheon-settings` | O painel de configuração: **Portões**, **Roteamento Inteligente (Jev)**, **Modelos**, **Visual (TUI)**, **Autonomia**, **Filtro de Risco (J1)**, **Atualizações**, **Novidades**, **Diagnóstico**, **Sobre**. |
 | `/pantheon-model` | Overrides de modelo por agente (veja abaixo). |
 | `/pantheon-vision` | Modo de visão, modelo de visão e fallback de ferramenta (veja abaixo). |
 | `/pantheon-audit` | Auditoria em três camadas: varredura heurística → revisão profunda da Themis → OWASP Top 10. |

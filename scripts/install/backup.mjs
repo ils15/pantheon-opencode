@@ -643,6 +643,6 @@ export function backupWarning(backupPath) {
   return (
     `Backup created at ${backupPath} (mode 0600). It is an exact copy of your ` +
     `current files and therefore also contains any API keys or tokens already ` +
-    `present in them. It is never printed. Restore with: pantheon-opencode restore`
+    `present in them. It is never printed. Restore by copying these files back from that directory.`
   )
 }

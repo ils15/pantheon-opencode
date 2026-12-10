@@ -1,4 +1,4 @@
-<!-- pantheon:cookbook-version v2.5 -->
+<!-- pantheon:cookbook-version v2.6 -->
 # Pantheon Cookbook: Everyday Practical Recipes
 
 > 🇧🇷 **Versão em Português disponível:** [Leia em Português](../pt-BR/guides/cookbook.md)
@@ -13,13 +13,15 @@ This practical cookbook gathers copy-paste recipes for everyday development in *
 
 **Command:**
 ```bash
-opencode plugin add pantheon-opencode
-# or update later:
-opencode plugin update pantheon-opencode
+opencode plugin add pantheon-opencode            # install the one shipped artifact
+opencode plugin check pantheon-opencode          # registry check: is a newer version available?
+opencode plugin update pantheon-opencode         # upgrade in place
+opencode plugin add pantheon-opencode@2.6.0      # pin an exact version — the only rollback path
 ```
 
 **Why this works:**
 - The **canonical agents**, the **server commands**, global instructions, and **the native TypeScript toolset** load directly in memory.
+- Pantheon ships no `bin`, no installer, and no `init`/copy step: the npm package is the whole artifact, loaded as an OpenCode plugin. `opencode plugin add|check|update|remove` is the entire lifecycle, and exact-version pinning is the only rollback.
 - Inside the TUI, run `/pantheon-settings` (**Updates** tab) to check registry updates or clean stale npm plugin caches cleanly.
 
 ---
@@ -124,11 +126,11 @@ Bounded edits go straight to `@hermes` (or `@zeus` via `pantheon_step_ledger(act
 
 **Prompt:**
 ```text
-@apollo Map where incoming WebSocket tokens are validated using code_index, code_query, and code_neighbors.
+@apollo Map where incoming WebSocket tokens are validated using code_query and code_neighbors.
 ```
 
 **Why use @apollo?**
-`@apollo` is strictly read-only (`edit: deny`, `bash: deny`, `ast_rewrite: deny`). Combining `code_index`, `code_query`, and `code_neighbors` avoids broad recursive globs and auto-prunes deleted files.
+`@apollo` is strictly read-only (`edit: deny`, `bash: deny`, `ast_rewrite: deny`). Its exact `pantheon-memory` grants are `code_query` and `code_neighbors` — `code_index` is granted to no agent — so the pair reads the structural code graph instead of broad recursive globs and prunes rows for files that no longer exist.
 
 ---
 
@@ -228,7 +230,7 @@ or directly:
 
 **Scenario:** Inspect active gates/autonomy presets, purge outdated plugin caches, or diagnose host integration issues.
 
-- **`/pantheon-settings`** — opens the interactive 10-tab configuration panel (`Gates`, `Smart Routing (Jev)`, `Models`, `Appearance (TUI)`, `Autonomy`, `Risk Filter (J1)`, `Updates`, `Changelog`, `Diagnostics`, `About`) — use **Updates** to check npm for newer Pantheon releases and remove stale `~/.cache/opencode/npm/pantheon-opencode*` caches, or **About** to review release highlights.
+- **`/pantheon-settings`** — opens the interactive 10-tab configuration panel (`Gates`, `Smart Routing (Jev)`, `Models`, `Appearance (TUI)`, `Autonomy`, `Risk Filter (J1)`, `Updates`, `What's New`, `Diagnostics`, `About`) — use **Updates** to check npm for newer Pantheon releases and remove stale `~/.cache/opencode/npm/pantheon-opencode*` caches, or **What's New** to review release highlights.
 - **Diagnostics & health:** `/pantheon-settings` → **Diagnostics** reports drift and legacy artifacts, and → **About** reports the running version and the surfaces the plugin registered. From a Pantheon repository checkout, `npm run doctor` (equivalently `node scripts/doctor.mjs`, with `--target <dir>` to point it elsewhere) runs the same class of checks from a terminal.
 
 ---

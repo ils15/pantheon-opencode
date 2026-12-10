@@ -140,7 +140,7 @@ export function buildDoctorTab(input: DoctorSectionInput): SettingsTab {
             : 'unknown',
     note:
       version.status === 'older'
-        ? 'refresh with `pantheon-opencode update`'
+        ? 'refresh with `opencode plugin update pantheon-opencode`'
         : 'read from <config>/opencode/.pantheon/install-state.json',
   })
 

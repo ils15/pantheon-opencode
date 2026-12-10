@@ -6431,7 +6431,7 @@ function buildDoctorTab(input) {
 		id: "doctor.version",
 		name: "Install version",
 		value: version.status === "ok" ? `v${version.installed} — matches` : version.status === "older" ? `v${version.installed} older` : version.status === "newer" ? `v${version.installed} newer` : "unknown",
-		note: version.status === "older" ? "refresh with `pantheon-opencode update`" : "read from <config>/opencode/.pantheon/install-state.json"
+		note: version.status === "older" ? "refresh with `opencode plugin update pantheon-opencode`" : "read from <config>/opencode/.pantheon/install-state.json"
 	});
 	const nodeOk = isSupportedNodeFloor(input.nodeVersion);
 	rows.push({
