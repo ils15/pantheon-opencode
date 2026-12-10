@@ -54,8 +54,11 @@ test('the shared seed is a non-empty list of feature markers', () => {
   assert.ok(Array.isArray(SEED), 'the seed must be an array')
   assert.ok(SEED.length > 0, 'the seed must not be empty')
   // The two reductions a migrating user actually loses.
-  assert.ok(SEED.includes('goal-tools'), 'goal-tools must be in the seed')
+  assert.ok(SEED.includes('todo-restore'), 'todo-restore must be in the seed')
   assert.equal(SEED.includes('delegation-matrix'), false, 'the matrix is enforced in V2')
+  // The goal tools ARE registered on V2 (file-backed, no V1 infrastructure),
+  // so claiming their absence was a phantom reduction.
+  assert.equal(SEED.includes('goal-tools'), false, 'the goal tools are present on V2')
 })
 
 test('a returned seed is a copy — a reporter cannot mutate the shared list', () => {

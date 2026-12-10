@@ -10,15 +10,57 @@
  *     as a failed run (kills the child) — a timed-out child can never count as
  *     a completed run
  *   - the spawned command is exactly [opencode, run, --format, json,
- *     --standalone, --auto, --log-level, debug, --agent, zeus, --title, …,
- *     --model, …, <prompt>] (non-interactive, no shell interpolation)
+ *     --standalone, --auto, --archived, --log-level, debug, --agent, zeus,
+ *     --title, …, --model, …, <prompt>] (non-interactive, no shell
+ *     interpolation)
+ *   - hostSupportsArchived gates the CLI preflight: `--archived` is always
+ *     passed, so a host below 2.2.6 must be refused instead of measured
  *
  * Run: node --test tests/bench-runner.test.mjs
  */
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 
-const { extractSessionId, resolveBenchEnv, runOnce } = await import('../bench/lib/runner.mjs')
+const {
+  extractSessionId,
+  hostSupportsArchived,
+  MIN_ARCHIVED_HOST_VERSION,
+  resolveBenchEnv,
+  runOnce,
+} = await import('../bench/lib/runner.mjs')
+
+// ─── host preflight ─────────────────────────────────────────────────────
+
+test('hostSupportsArchived refuses a host below the --archived floor', () => {
+  assert.equal(MIN_ARCHIVED_HOST_VERSION, '2.2.6')
+  // Below the floor: the unknown flag would make every run incomplete.
+  assert.equal(hostSupportsArchived('2.2.5'), false)
+  assert.equal(hostSupportsArchived('v2.1.3'), false)
+  assert.equal(hostSupportsArchived('1.18.33'), false)
+  // At or above it, including a prerelease suffix (shape floor, not a channel gate).
+  assert.equal(hostSupportsArchived('2.2.6'), true)
+  assert.equal(hostSupportsArchived('2.3.2'), true)
+  assert.equal(hostSupportsArchived('2.5.0-beta.1'), true)
+  // Unparseable is NOT optimistically true: the bench cannot verify the floor.
+  assert.equal(hostSupportsArchived(''), false)
+  assert.equal(hostSupportsArchived(undefined), false)
+  assert.equal(hostSupportsArchived('unknown'), false)
+})
+
+test('hostSupportsArchived accepts the exact `opencode --version` output shape', () => {
+  // The real CLI prints a product prefix, not bare semver:
+  //   $ opencode --version
+  //   opencode v2.5.0
+  // This exact shape is what reaches the preflight, so it must pass.
+  assert.equal(hostSupportsArchived('opencode v2.5.0'), true)
+  assert.equal(hostSupportsArchived('opencode v2.5.0\n'), true)
+  assert.equal(hostSupportsArchived('opencode v2.2.6'), true)
+  assert.equal(hostSupportsArchived('opencode v2.2.5'), false)
+  assert.equal(hostSupportsArchived('opencode v2.2.6-beta.1'), true)
+  // Same shape with an extra suffix stays parseable; junk stays unparseable.
+  assert.equal(hostSupportsArchived('opencode v2.5.0 (node 22.1.0)'), true)
+  assert.equal(hostSupportsArchived('opencode unknown'), false)
+})
 
 // ─── resolveBenchEnv ─────────────────────────────────────────────────────
 
@@ -88,10 +130,14 @@ test('runOnce spawns opencode run non-interactively with json format, auto-appro
   assert.equal(args[2], 'json')
   assert.equal(args[3], '--standalone')
   assert.equal(args[4], '--auto')
-  assert.equal(args[5], '--log-level')
-  assert.equal(args[6], 'debug')
-  assert.equal(args[7], '--agent')
-  assert.equal(args[8], 'zeus')
+  // `--archived` keeps a measured session out of the host's session lists; the
+  // harness shares the global opencode.db, so an unarchived run is user-visible
+  // noise. Host >= 2.2.6 only — this harness is a scripted, repo-owned run.
+  assert.equal(args[5], '--archived')
+  assert.equal(args[6], '--log-level')
+  assert.equal(args[7], 'debug')
+  assert.equal(args[8], '--agent')
+  assert.equal(args[9], 'zeus')
   assert.equal(args.join(' ').includes('--model p/m'), true)
   assert.equal(args.at(-1), 'hello', 'prompt rides as the final positional argument')
   assert.equal(opts.cwd, '/sandbox/run-1')

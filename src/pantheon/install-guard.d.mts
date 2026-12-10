@@ -7,6 +7,14 @@ export interface PantheonInstallDetection {
   readonly packageRoot: string | undefined
   readonly version: string | undefined
   readonly reasons: readonly string[]
+  /** Host version the caller supplied, or `null` when none was reported. */
+  readonly hostVersion: string | null
+  /**
+   * Host-gate outcome. `below-floor` is the only one that fails the load;
+   * `unverifiable` means the host reported no version and the load proceeds
+   * with the floor unchecked (reported as a runtime reduction).
+   */
+  readonly hostGate: 'ok' | 'below-floor' | 'unverifiable'
 }
 
 export declare function isBelowSupportedPantheonVersion(

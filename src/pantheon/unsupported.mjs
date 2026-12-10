@@ -63,13 +63,12 @@ export const UNSUPPORTED_FEATURE_SEED = Object.freeze([
   // registered via `SkillEditor.add()` / `SkillDraft.source()` and only marks
   // `'skill-transform'` at runtime when a host lacks both helpers.
   'integration-transform',
-  // Adapter limitation, not a host gap: the goal loop needs a GoalStore, a
-  // GoalLoopClient and a BackgroundJobBoard. V2 has no `client` to build the
-  // loop's session calls, and the bridge the V2 entry injects deliberately
-  // carries the board and the todo enforcer only, so
-  // pantheon_goal_create/get/update stay absent from the V2 surface rather
-  // than being registered as non-functional placeholders.
-  'goal-tools',
+  // NOT a reduction: `goal_create`, `goal_get`, `goal_update` and `goal_done`
+  // ARE registered on the V2 surface (`createNativeMemoryAndPersistenceTools`
+  // in `src/pantheon/native-memory-tools.ts`, pushed by `src/pantheon/tools.ts`).
+  // They are file-backed (`<workdir>/.pantheon/goals`) and need none of V1's
+  // GoalLoopClient/BackgroundJobBoard, so a `goal-tools` marker would claim a
+  // loss the user does not have. Do not re-add it without removing the tools.
   // CONDITIONAL reduction (issue #265/#267): the V2 entry DOES construct the
   // V1 TodoEnforcer and inject it through the bridge, but only when the host's
   // `session` domain exposes the four methods the enforcer uses (`todo`,
@@ -79,6 +78,19 @@ export const UNSUPPORTED_FEATURE_SEED = Object.freeze([
   // not constructed — the limitation is announced here instead of being hidden
   // behind a null bridge. V1 reaches those calls through `client.session`.
   'idle-todo-enforcer',
+  // The turn-to-turn Goal Loop does NOT run: `goal-store.ts` persists a
+  // `continuationCount`, and `goal-loop-config.ts` exposes `maxContinuations`
+  // and `cooldownMs`, but nothing in the tree READS them at runtime. Setup
+  // consumes only `goal_loop.enabled`, and that value gates one thing — whether
+  // open goals are folded into the compaction context
+  // (`buildCompactionContext({ goals: … })`, `src/plugin.ts`). There is no
+  // runner that starts the next turn on idle, so the Settings → Autonomy rows
+  // (Max continuations, Cooldown) persist numbers no code enforces.
+  // DISTINCT from `goal-tools`, whose removal was a different fact: the four
+  // `pantheon_goal_*` tools ARE registered (file-backed). This marker names the
+  // missing LOOP, and it is seeded rather than left implicit so doctor/install
+  // say so instead of the UI implying an active mechanic.
+  'goal-loop',
   // Todo preservation across compaction (`todo-preserve.ts`): V1 captures the
   // session's todo list in `experimental.session.compacting`, activates the
   // snapshot on `session.compacted` and rewrites the first post-compaction
@@ -90,12 +102,16 @@ export const UNSUPPORTED_FEATURE_SEED = Object.freeze([
   // there is no producer for the host-reported remaining context budget and
   // the block is not injected into the compaction context.
   'tool-ceiling',
-  // BackgroundJobBoard bookkeeping: the shared board INSTANCE is reachable on
-  // V2 through the injected bridge, but the transitions that make it useful
-  // (onTerminal audit line, terminal reports on session.idle, dispatch mirror
-  // for native background tasks) are driven from V1's event hook and from
-  // pantheon-hooks.ts, neither of which a V2-only install loads. The board is
-  // present; nothing on V2 writes to it.
+  // DESIGN DECISION, not a pending feature. `BackgroundJobBoard` is a tracked
+  // record of work already running in this process: it is NOT a scheduler and
+  // will not own schedule state, a durable queue or a timer. Recurring and
+  // automated work belong to the HOST, which already owns that durable state;
+  // a second durable queue here would be a competing source of truth. So a
+  // V2-only install does not wire the V1 writers (the `onTerminal` audit line,
+  // terminal reports on `session.idle`, the dispatch mirror) that the removed
+  // generation's event hook and `pantheon-hooks.ts` drove. The board instance
+  // stays reachable through the injected bridge and inert by design. Do not
+  // "restore" this by adding a scheduler to the board.
   'board-transitions',
 ])
 

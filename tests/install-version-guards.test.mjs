@@ -356,3 +356,52 @@ test('below-2.0.0 OpenCode host fails loud with upgrade guidance', () => {
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+/**
+ * The host gate is ADVISORY and has three outcomes. A host that reports no
+ * version must still LOAD (an absent plumbing field is not evidence of an
+ * unsupported host) while reporting that the floor went unverified — the
+ * regression this pins: `hostUnsupported = false` used to be indistinguishable
+ * from "the floor was checked and met".
+ */
+test('the host gate refuses below the floor, allows at/above it, and marks a missing version unverifiable', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pantheon-guard-host-gate-'))
+  try {
+    seedPackage(root, { version: MIN_SUPPORTED_PANTHEON_VERSION })
+
+    // 1. Below the floor — refused, with the host named.
+    const below = inspectPantheonInstall({ packageRoot: root, hostVersion: '1.99.0' })
+    assert.equal(below.ok, false)
+    assert.equal(below.hostGate, 'below-floor')
+    assert.equal(below.hostVersion, '1.99.0')
+    assert.deepEqual(below.reasons, ['host-version'])
+    assert.throws(() =>
+      assertSupportedPantheonInstall({ packageRoot: root, hostVersion: '1.99.0' }),
+    )
+
+    // 2. At and above the floor — allowed, gate reports ok.
+    for (const version of ['2.0.0', '2.5.0', '3.0.1']) {
+      const allowed = inspectPantheonInstall({ packageRoot: root, hostVersion: version })
+      assert.equal(allowed.ok, true, `host ${version} must load`)
+      assert.equal(allowed.hostGate, 'ok', `host ${version} must report a verified gate`)
+      assert.equal(allowed.hostVersion, version)
+      assert.doesNotThrow(() =>
+        assertSupportedPantheonInstall({ packageRoot: root, hostVersion: version }),
+      )
+    }
+
+    // 3. No version reported — loads, gate reports unverifiable (never "ok").
+    const absent = inspectPantheonInstall({ packageRoot: root })
+    assert.equal(absent.ok, true, 'an absent host version must not block the load')
+    assert.equal(absent.hostGate, 'unverifiable')
+    assert.equal(absent.hostVersion, null)
+    assert.deepEqual(absent.reasons, [])
+    assert.doesNotThrow(() => assertSupportedPantheonInstall({ packageRoot: root }))
+    // A blank/whitespace version is the same case as an absent one.
+    const blank = inspectPantheonInstall({ packageRoot: root, hostVersion: '   ' })
+    assert.equal(blank.hostGate, 'unverifiable')
+    assert.equal(blank.ok, true)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

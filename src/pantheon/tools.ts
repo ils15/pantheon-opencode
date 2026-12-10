@@ -4,20 +4,18 @@
  *
  * ## Why four unconditional tools
  *
- * A V2 tool can only be served here when it needs no V1 infrastructure. The
- * three goal tools (`pantheon_goal_create`, `pantheon_goal_get`,
- * `pantheon_goal_update`) are NOT: `GoalLoopDeps` requires a `GoalStore`, a
- * `GoalLoopClient` and a `BackgroundJobBoard`, none of which exist on the V2
- * `PluginContext`, and `getV2BridgeFromContext` resolves to `null` outside V1.
- * They are therefore absent from this surface rather than registered as
- * placeholders that resolve to a message — a placeholder still fails the host's
- * output contract on every call, so it buys nothing. See
- * `V2_UNSUPPORTED_FEATURES` in `../plugin.ts` (marker `goal-tools`).
- *
+ * A V2 tool can only be served here when it needs no V1 infrastructure.
  * `hashline_edit` (pure filesystem), `pantheon_cost` (reads `opencode.db`),
  * `pantheon_model` (reads/writes `active-preset.json`), and the local-only
- * `pantheon_local_decision` selector need none of that. Its execution rejects
- * any host context that does not identify Zeus.
+ * `pantheon_local_decision` selector qualify. Its execution rejects any host
+ * context that does not identify Zeus.
+ *
+ * The `goal_*` tools are NOT built here and are not a reduction either: they
+ * are file-backed (`createNativeMemoryAndPersistenceTools` in
+ * `native-memory-tools.ts`, pushed below as part of that group) and need no
+ * `GoalStore` client, `GoalLoopClient` or `BackgroundJobBoard`. The old
+ * `goal-tools` reduction marker is gone — the tools it claimed were missing
+ * were registered all along.
  *
  * ## Four unconditional tools, up to two host-dependent ones
  *

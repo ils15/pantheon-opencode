@@ -25,6 +25,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - **tests** — `tests/docs-retired-cli.test.mjs` fails when shipped prose names a retired CLI verb or claims an installer writes, generates, or translates files
+- **tests** — the tool canary fails if the plugin emits an `http-request-hook` marker: HTTP interception is a session hook (`ctx.session.hook('http.request')`), and 2.6.0 registers none
+- **capabilities** — the reduction seed reports `goal-loop`: the Autonomy tab persists `maxContinuations`/cooldown but no runner in the tree reads them yet
 
 ### Changed
 - 💥 **migration** — nothing changes for end users beyond `opencode plugin update pantheon-opencode`
@@ -37,6 +39,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **routing** — removed the unread `auto_continue` and `background_job_board` blocks from `src/routing.yml`
 - **presets** — removed `loadRoutingPermissionTask`, `loadRoutingAgentModels`, and `loadRoutingYaml` plus their `.d.mts` types
 - **commands** — `/pantheon-optimize` no longer advertises the retired `pantheon-opencode optimize` CLI
+- **docs** — `docs/opencode.md` documents the host artifact provider, `opencode run --archived`/`-w`, the native Desktop `question` tool, and remote-MCP `pool: false`
+- **skills** — `artifact-management` now says publishing is the host's job under `experimental.artifacts`; the `.pantheon/` paths stay authoring locations
+- **bench** — the harness exits with one explicit preflight below OpenCode `2.2.6`, then spawns `opencode run --archived` to keep measured sessions out of host lists
+- **plugin** — `board-transitions` now states the decision (the board is not a scheduler; recurring work belongs to the host) instead of implying a pending feature
 
 ### Removed
 - **schema** — deleted `pantheon.schema.json` and dropped it from `package.json#files`

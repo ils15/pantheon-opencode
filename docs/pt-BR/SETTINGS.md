@@ -72,8 +72,11 @@ superfície (`docked` / `fullscreen` / `dialog`), estilo de barras (`line`, `blo
 ![Aba TUI no Pantheon Settings](../assets/tui/settings-tui.png)
 
 ### `Autonomia` — Loop Contínuo & Orçamentos Jev
-Defina teto de continuações multi-turn (`1..200`), intervalo mínimo entre turnos e
-tetos mensais/por consulta em USD para o roteamento Jev.
+Revise as configurações do loop contínuo que a aba persiste (teto de
+continuações `1..200`, intervalo mínimo entre turnos — **o loop turno a turno
+ainda não roda**: nenhum caminho de execução lê esses dois valores, e a lacuna é
+reportada como a redução `goal-loop`) e defina tetos mensais/por consulta em USD
+para o roteamento Jev.
 
 ![Aba Autonomia no Pantheon Settings](../assets/tui/settings-autonomy.png)
 

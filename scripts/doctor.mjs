@@ -43,7 +43,7 @@ import { resolveLocalDecisionBudgetDbPath } from './decision-router-budget.mjs'
 import { inspectDecisionBudget } from './decision-router-budget-gates.mjs'
 import { collectGuardrailFindings, isGitRepo } from './guardrails.mjs'
 import { classifyOverrideFiles } from './install/behavior-overrides.bundle.mjs'
-import { describePluginOptionsReachability } from './install/capabilities.mjs'
+import { describePluginOptionsReachability, V2_REGISTERED_TOOLS } from './install/capabilities.mjs'
 import {
   readUserDecisionRouterConfig,
   resolveUserDecisionRouterConfigPath,
@@ -2253,8 +2253,8 @@ export function describeUnsupportedReduction({ registered, features }) {
     status: 'reported',
     level: 'warn',
     message:
-      'Pantheon is registered: 3 unconditional tools ' +
-      '(hashline_edit, pantheon_cost, pantheon_model) plus the host-dependent ones, and a ' +
+      `Pantheon is registered: ${V2_REGISTERED_TOOLS.length} unconditional tools ` +
+      `(${V2_REGISTERED_TOOLS.join(', ')}) plus the host-dependent ones, and a ` +
       'real hook/transform surface. Not provided (static seed — a live host can add ' +
       `runtime markers on top): ${features.join(', ')}`,
   }

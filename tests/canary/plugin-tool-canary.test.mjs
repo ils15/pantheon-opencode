@@ -4740,6 +4740,35 @@ test('pantheon_jev_decide registration matches the host native Decisions capabil
   }
 })
 
+test('Pantheon declares and claims no HTTP interception it never registers', () => {
+  // HTTP interception is a SESSION hook on the host — `ctx.session.hook(
+  // 'http.request', …)`, typed on `SessionHooks` by the pinned
+  // `@opencode/plugin` — not a member of the plugin-facing `experimental`
+  // domain (which carries `terminal`, `generate`, `artifact`, `automation` and
+  // `push`). 2.6.0 registers no handler, so the only repo property worth
+  // pinning is that the plugin emits no `http-request-hook` marker: a reduction
+  // marker for a hook nothing calls would claim a loss the user does not have,
+  // the defect the phantom `goal-tools` marker was removed for. This needs no
+  // host, hence a hermetic test rather than a probe.
+  const source = readFileSync(resolve(CHECKOUT_ROOT, 'src', 'plugin.ts'), 'utf8')
+  // Comment lines are stripped before the negative assertion: the source NAMES
+  // the marker it deliberately does not emit, and a naive scan would match that
+  // prose (same reason capability-seed's scanner skips them).
+  const code = source
+    .split('\n')
+    .filter((line) => {
+      const trimmed = line.trim()
+      return !(trimmed.startsWith('*') || trimmed.startsWith('//') || trimmed.startsWith('/*'))
+    })
+    .join('\n')
+  assert.doesNotMatch(
+    code,
+    /markUnsupported\(\s*['"]http-request-hook['"]/,
+    'nothing calls the host http.request hook yet — a http-request-hook marker would be a ' +
+      'phantom reduction; add it in the same change as the caller',
+  )
+})
+
 test('native V2 Vision sends image data to the live-catalog paid Go MiMo model', {
   skip: skipped,
 }, () => {

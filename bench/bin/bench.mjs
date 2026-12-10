@@ -72,7 +72,13 @@ import {
 } from '../lib/paired-acceptance.mjs'
 import { assertNoSecrets } from '../lib/redact.mjs'
 import { buildRunPlan } from '../lib/run-plan.mjs'
-import { resolveBenchEnv, runOnce } from '../lib/runner.mjs'
+import {
+  hostSupportsArchived,
+  MIN_ARCHIVED_HOST_VERSION,
+  parseHostVersion,
+  resolveBenchEnv,
+  runOnce,
+} from '../lib/runner.mjs'
 
 // ─── fixed protocol constants ────────────────────────────────────────────
 
@@ -348,6 +354,31 @@ async function main() {
   const startedAtIso = new Date().toISOString()
   const rev = gitRev()
   const version = opencodeVersion()
+  // Preflight, and LOUD. `runOnce` always passes `--archived` (it keeps a
+  // measured session out of the user's session lists, and the harness shares
+  // the global opencode.db on purpose), so a host that does not know the flag
+  // would record every run as incomplete. Refusing here says why; running
+  // anyway would produce a result set that looks measured but is not. An
+  // unparseable `--version` output is a DIFFERENT failure: the floor is unknown,
+  // not violated, and the user action is "check the installation", not "upgrade".
+  if (!hostSupportsArchived(version)) {
+    if (parseHostVersion(version) === null) {
+      console.error(
+        `bench: the opencode version could not be verified from \`opencode --version\` ` +
+          `(got ${JSON.stringify(version)}); \`opencode run --archived\` needs an ` +
+          `identifiable host version >= ${MIN_ARCHIVED_HOST_VERSION}. ` +
+          `Check the opencode installation on PATH, then re-run; no run was measured.`,
+      )
+      process.exit(2)
+    }
+    console.error(
+      `bench: reported host version ${JSON.stringify(version)} is below the required ` +
+        `${MIN_ARCHIVED_HOST_VERSION} ` +
+        `(\`opencode run --archived\` is unknown before ${MIN_ARCHIVED_HOST_VERSION}). ` +
+        `Upgrade the host to ${MIN_ARCHIVED_HOST_VERSION}+ and re-run; no run was measured.`,
+    )
+    process.exit(2)
+  }
   const hostConfig = readHostConfig()
 
   // Fixtures must exist before anything is measured — a missing path is a

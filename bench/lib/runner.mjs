@@ -4,9 +4,9 @@
  *
  * Contract highlights (locked by tests/bench-runner.test.mjs):
  *   - the child is spawned NON-interactively: `opencode run --format json
- *     --standalone --auto --log-level debug --agent <selected> --title … --model
- *     <model> <prompt>` — no shell, the prompt rides as the final positional
- *     argument. Two flags are REQUIRED, not cosmetic:
+ *     --standalone --auto --archived --log-level debug --agent <selected>
+ *     --title … --model <model> <prompt>` — no shell, the prompt rides as the
+ *     final positional argument. Two flags are REQUIRED, not cosmetic:
  *       · `--log-level debug` — observed on opencode 2.0.27, the V2 tool-hook
  *         registration only completes under debug logging (without it the
  *         session runs with tools but the plugin's execute.before/after hooks
@@ -20,6 +20,16 @@
  *     config dir (built by the CLI: host content, repo plugin pinned)
  *   - a timed-out child is killed and the run is recorded with timedOut=true;
  *     completion semantics are decided later by aggregate.runIsCompleted
+ *   - `--archived` (host >= 2.2.6) keeps each measured session out of the host's
+ *     session lists. The bench shares the global `opencode.db` on purpose (it is
+ *     the auth source), so without the flag every benchmark run would appear as a
+ *     real session in the user's UI. The flag is unconditional here, so the CLI
+ *     REFUSES to start on a host below {@link MIN_ARCHIVED_HOST_VERSION} with one
+ *     explicit preflight message (see `hostSupportsArchived`) — and refuses with
+ *     a DIFFERENT message when `opencode --version` cannot be parsed at all (the
+ *     floor is unverified, not violated): an unknown flag would otherwise make
+ *     every run incomplete, and dropping the flag silently would pollute the
+ *     user's session lists.
  *
  * @module bench/lib/runner
  */
@@ -28,6 +38,56 @@ import { spawn as nodeSpawn } from 'node:child_process'
 import { performance } from 'node:perf_hooks'
 
 const TAIL_CHARS = 2000
+
+/**
+ * The oldest OpenCode host that accepts `opencode run --archived`. Below it the
+ * flag is unknown and EVERY run would be recorded incomplete, so the CLI
+ * refuses to start instead of measuring nothing.
+ */
+export const MIN_ARCHIVED_HOST_VERSION = '2.2.6'
+
+/**
+ * Extract the semantic version triplet from a reported OpenCode version.
+ *
+ * The input is the RAW output of `opencode --version`, which is not a bare
+ * semver: the real CLI prints a product prefix — `opencode v2.5.0`. Matching is
+ * therefore unanchored (first `X.Y.Z` triplet wins) instead of `^v?\d+\.\d+\.\d+`,
+ * which rejected the real string and made the preflight refuse a supported
+ * host. Tolerates the observed shapes: `opencode v2.5.0`, `v2.2.6`, `2.2.6`,
+ * `2.2.6-beta.1`, `2.5.0 (node 22.1.0)`. Anything without a triplet is `null` —
+ * never a guess.
+ *
+ * @param {unknown} version
+ * @returns {[number, number, number] | null}
+ */
+export function parseHostVersion(version) {
+  const match = /(\d+)\.(\d+)\.(\d+)/.exec(String(version ?? '').trim())
+  if (match === null) return null
+  return [Number(match[1]), Number(match[2]), Number(match[3])]
+}
+
+/**
+ * Whether a reported OpenCode version supports `run --archived`.
+ *
+ * Pure and exported so the preflight is testable without spawning the CLI. An
+ * unparseable version returns `false`: the bench cannot verify the floor, and
+ * guessing "probably fine" is how a whole run set ends up incomplete. Callers
+ * that report the refusal must DISTINGUISH "below the floor" from "could not be
+ * verified" (`parseHostVersion(...) === null`) — different diagnosis, different
+ * user action.
+ *
+ * @param {unknown} version
+ * @returns {boolean}
+ */
+export function hostSupportsArchived(version) {
+  const parsed = parseHostVersion(version)
+  if (parsed === null) return false
+  const minimum = MIN_ARCHIVED_HOST_VERSION.split('.').map(Number)
+  for (let index = 0; index < 3; index += 1) {
+    if (parsed[index] !== minimum[index]) return parsed[index] > minimum[index]
+  }
+  return true
+}
 
 /**
  * Build the child env for one bench run.
@@ -155,6 +215,10 @@ export async function runOnce({
     'json',
     '--standalone',
     '--auto',
+    // Keep the measured session out of the host's session lists: this harness
+    // intentionally shares the global opencode.db, so a benchmark session would
+    // otherwise look like a real one. Host >= 2.2.6 (see the module header).
+    '--archived',
     '--log-level',
     'debug',
     '--agent',

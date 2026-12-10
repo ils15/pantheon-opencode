@@ -21,6 +21,17 @@ Artifacts must not pollute the project root. The Pantheon ecosystem persists art
 
 Note: Files in `.pantheon/deepwork/` are gitignored by default, while `.pantheon/reports/` and `docs/adr/` can be tracked in version control.
 
+### Authoring here, publishing on the host
+
+With `experimental.artifacts` enabled in `opencode.json`, the OpenCode host provides
+the artifact provider: it stores the published bundle (HTML and static files, entry
+`index.html`/`index.md`, or a single-page app rooted at `index.html`) and serves it
+through its own `view` route. Pantheon does not call that API and adds no publish
+step. The paths above are **authoring** locations, not a serving layer — which is
+why this skill's structured-artifact format remains the authoring contract whether
+or not the host provider is enabled. Do not introduce a second artifact store, a
+custom publish path, or a host-dependent branch here.
+
 ---
 
 ## High-Density Visual Artifact Standard (5 Core Blocks)

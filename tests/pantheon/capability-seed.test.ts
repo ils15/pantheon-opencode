@@ -134,6 +134,18 @@ const MECHANISMS: readonly Mechanism[] = [
     seed: 'tool-ceiling',
   },
   {
+    id: 'goal-loop (continuation runner)',
+    state: 'missing',
+    // NOT `goal-tools`: the four `pantheon_goal_*` tools are registered. What is
+    // missing is the LOOP — `goal-store.ts` persists `continuationCount` and
+    // `goal-loop-config.ts` exposes `maxContinuations`/`cooldownMs`, but setup
+    // consumes only `goal_loop.enabled`, and that only gates whether goals are
+    // folded into the compaction context. No runner starts the next turn on
+    // idle, so the settings Autonomy rows persist unenforced numbers.
+    v2: /runGoalLoop\(|goalLoopRunner/,
+    seed: 'goal-loop',
+  },
+  {
     id: 'todo-restore (#266)',
     state: 'missing',
     v1: /todoPreserver\.capture\(/,
@@ -210,7 +222,6 @@ const SEED_ENTRIES_OUTSIDE_THE_TABLE = new Set([
   'legacy-hooks',
   'catalog-transform',
   'integration-transform',
-  'goal-tools',
 ])
 
 // ─── Harness ─────────────────────────────────────────────────────────────

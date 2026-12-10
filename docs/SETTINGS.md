@@ -74,8 +74,11 @@ gauge style (`line`, `block`, `smooth`, `ascii`, `dots`, `braille`), and sidebar
 ![Pantheon Settings TUI customization tab](assets/tui/settings-tui.png)
 
 ### `Autonomia` / `Autonomy` — Continuation Loop & Decision Budgets
-Configure multi-turn continuation limits (`maxContinuations`, cooldown) and Jev
-monthly / per-decision USD caps alongside the read-only decision gradient reference.
+Review the continuation-loop settings the tab persists (`maxContinuations`,
+cooldown — **the turn-to-turn loop does not run yet**: no runtime path reads
+those two values, and the gap is reported as the `goal-loop` reduction) and
+configure Jev monthly / per-decision USD caps alongside the read-only decision
+gradient reference.
 
 ![Pantheon Settings Autonomy tab](assets/tui/settings-autonomy.png)
 
