@@ -10,7 +10,8 @@
  *   and session APIs (root Zeus sessions only).
  *   `pantheon_local_decision` is advisory and rejects execution unless the
  *   host tool context identifies the caller as Zeus.
- *   The goal tools need V1 infrastructure and are absent from this surface.
+ *   The file-backed `goal_*` tools need no V1 infrastructure and ARE part of
+ *   this surface (`src/pantheon/native-memory-tools.ts`).
  * - 5 event subscriptions (session.created, idle, deleted, error, compacted)
  * - Session hooks (prompt, context, compaction)
  * - A tool `execute.before` hook that ENFORCES read-only sessions: the agent
@@ -43,8 +44,17 @@
  * not resolve this: it is a STRUCTURAL DECLARATION task, not a pin
  * reconciliation.
  *
- * A live opencode 2.0.22+ host DOES have these domains, with the shapes this module
- * uses. Measured by `tests/canary/plugin-tool-canary.test.mjs`, which loads
+ * Every 2.x host this repository has MEASURED carries these domains, with the
+ * shapes this module uses. The authority is the evidence table in
+ * `docs/COMPATIBILITY.md` ("Verified versions"), which is a record of what was
+ * exercised — NOT a complete list of 2.x: it holds 2.0.29, 2.0.30, 2.1.0,
+ * 2.1.2, 2.1.3 and 2.3.2, and every other 2.x minor is expected to work
+ * unmeasured. The measured exception is
+ * OpenCode **2.0.22**, which is recorded there as known broken because it does
+ * not expose `ctx.permission.assert`
+ * (`bench/results/p05-permission-matrix-2026-10-22.md:169`) — so "measured on
+ * 2.x" is not the same claim as "works on every 2.x host". Measured by
+ * `tests/canary/plugin-tool-canary.test.mjs`, which loads
  * this file through the real loader and records `Object.keys(ctx)` from inside
  * the host:
  *
@@ -149,7 +159,10 @@ import { resolveGoalLoopConfig } from './pantheon/goal-loop-config.ts'
 import { GoalStore } from './pantheon/goal-store.ts'
 import { createGuardPathResolver } from './pantheon/guard-path.ts'
 import { runSecretScanInProcess } from './pantheon/hook-engine.ts'
-import { assertSupportedPantheonInstall } from './pantheon/install-guard.mjs'
+import {
+  assertSupportedPantheonInstall,
+  MIN_SUPPORTED_HOST_VERSION,
+} from './pantheon/install-guard.mjs'
 import { createJTelemetryMirror } from './pantheon/j-telemetry-file.ts'
 import {
   approvalInputHash,
@@ -406,8 +419,23 @@ interface V2GenerateDomain {
 }
 
 /**
- * The host's experimental generation domain. Only `decisions` is declared: the
- * native Jev route feature-detects it, and every other member stays unknown.
+ * The host's experimental plugin domains. Only members this module reasons
+ * about are declared; everything else stays unknown, and each member is
+ * re-checked at the call site.
+ *
+ * - `generate.decisions` — the native Jev route. Feature-detected by
+ *   `buildV2JevRuntime`; the tool is not registered without it, and the loss is
+ *   reported as `jev-decision-tool`.
+ *
+ * HTTP interception is NOT an experimental domain. The host exposes it as a
+ * SESSION hook — `ctx.session.hook('http.request', …)` — and the pinned
+ * `@opencode/plugin` already types `http.request`/`http.response` on
+ * `SessionHooks`, so there is nothing to declare on this boundary. 2.6.0
+ * registers no handler, because nothing in Pantheon intercepts host HTTP
+ * requests, and therefore marks no reduction: a `http-request-hook` marker for
+ * a hook nothing calls would claim a loss the user does not have, the same
+ * defect the phantom `goal-tools` marker was removed for. When a real caller is
+ * added, add that marker in the SAME change as the caller.
  */
 interface V2ExperimentalDomain {
   generate?: {
@@ -449,7 +477,9 @@ function hostDomains(context: PluginContext): HostPluginContext {
  * not type. Only DATA carriers are read here: a function-valued carrier is not
  * called, because invoking an unmeasured host method during setup is a worse
  * failure than omitting the version from a message. When nothing is exposed the
- * guard simply omits the host line.
+ * guard simply omits the host line — and setup records `host-version-unknown`,
+ * because an unread version means the `MIN_SUPPORTED_HOST_VERSION` floor is
+ * UNVERIFIABLE for this run, not that it was met.
  */
 function detectHostVersion(context: PluginContext): string | undefined {
   try {
@@ -475,6 +505,15 @@ function detectHostVersion(context: PluginContext): string | undefined {
  * `idle-todo-enforcer` marker.
  */
 let idleTodoEnforcer: TodoEnforcer | undefined
+
+/**
+ * Whether the unverifiable-host-floor warning already reached `hooks.log`.
+ * `markUnsupported` is idempotent for the LIST, but a hot-reload re-runs
+ * `setup()`, and a warning repeated once per reload is noise. One line per
+ * process is enough to make the advisory gate visible; the marker itself stays
+ * in `getUnsupportedFeatures()` for as long as the process lives.
+ */
+let hostVersionUnknownLogged = false
 
 /**
  * Named-behavior overrides loaded at setup (project `.pantheon/overrides.json`
@@ -3306,7 +3345,24 @@ export const plugin = define({
     // surfaces as a missing TUI panel plus `Session.AgentNotFoundError: Agent
     // not found: "zeus"` — a message that names neither the package, nor the
     // version, nor the fix.
+    //
+    // The HOST half of the gate is ADVISORY by design. A host that reports a
+    // version below `MIN_SUPPORTED_HOST_VERSION` is refused exactly as before;
+    // a host that reports NO version is let through, because refusing to load
+    // over a plumbing field the host may simply not expose would brick working
+    // installs. The unverifiable gate is recorded as a reduction instead of
+    // being silently assumed to pass, so `getUnsupportedFeatures()` (and every
+    // reporter reading it) shows that the floor could not be checked.
     const hostVersion = detectHostVersion(context)
+    if (hostVersion === undefined) {
+      markUnsupported('host-version-unknown')
+      if (!hostVersionUnknownLogged) {
+        hostVersionUnknownLogged = true
+        appendV2HookLog(
+          `[host-gate] the host reported no version; the OpenCode >= ${MIN_SUPPORTED_HOST_VERSION} floor is unverifiable for this run`,
+        )
+      }
+    }
     assertSupportedPantheonInstall(hostVersion ? { hostVersion } : {})
 
     // ─── Phase -1: Legacy store migration & stale purge (plugin-native) ──
@@ -3632,8 +3688,12 @@ export const plugin = define({
               // Observation must never reach the compaction request.
             }
             const prunerConfig = resolveContextPrunerConfig(context.options)
-            // The Goal Loop caps ride the same read: cooldown/continuations
-            // are enforced by the loop mechanics when enabled (goal-store).
+            // Only `goal_loop.enabled` is consumed here: it decides whether open
+            // goals are folded into the compaction context. `maxContinuations`
+            // and `cooldownMs` are NOT read anywhere at runtime — there is no
+            // turn-to-turn runner — so the settings rows that persist them are
+            // reported as the `goal-loop` reduction instead of being implied to
+            // work.
             const goalLoopConfig = resolveGoalLoopConfig(context.options)
             loadRuntimeOverrides()
             if (gateDisabled('gate-context-pruner')) {

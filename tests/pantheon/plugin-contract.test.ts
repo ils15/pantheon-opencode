@@ -196,6 +196,34 @@ async function main(): Promise<void> {
     assert.equal(V2_UNSUPPORTED_FEATURES.includes('delegation-matrix'), false)
   })
 
+  test('the host-version gate is advisory: it refuses below the floor and records an unreadable version', async () => {
+    // Below the floor: the version the HOST reports reaches the guard, so
+    // setup rejects with the actionable message instead of loading Pantheon
+    // on a host the adapter cannot support.
+    await assert.rejects(
+      () => plugin.setup(makeBaseContext({ app: { version: '1.9.9' } }) as never),
+      /OpenCode >= 2\.0\.0 required \(loaded: opencode 1\.9\.9\)/,
+    )
+
+    // At/above the floor: setup proceeds. The refusal path is not reached.
+    await assert.doesNotReject(() =>
+      plugin.setup(makeBaseContext({ app: { version: '2.5.0' } }) as never),
+    )
+
+    // Unreadable version: setup must LOAD — refusing over a plumbing field the
+    // host may not expose would brick working installs — and must record that
+    // the `2.0.0` floor went UNVERIFIED instead of silently assuming it passed.
+    await assert.doesNotReject(() => plugin.setup(makeBaseContext({}) as never))
+    assert.ok(
+      getUnsupportedFeatures().includes('host-version-unknown'),
+      'an unreadable host version must be reported as an explicit reduction',
+    )
+    // It is a runtime observation, not statically-known loss: it must never be
+    // seeded, or install/doctor would claim it on hosts that do report a version.
+    const { UNSUPPORTED_FEATURE_SEED } = await import('../../src/pantheon/unsupported.mjs')
+    assert.equal(UNSUPPORTED_FEATURE_SEED.includes('host-version-unknown'), false)
+  })
+
   test('getUnsupportedFeatures carries every marker the installer and doctor report', async () => {
     // S0 anti-drift link. Install and doctor report the seed from
     // src/pantheon/unsupported.mjs; the live list here is built from that
@@ -2931,12 +2959,12 @@ async function main(): Promise<void> {
 
   test('V2 registers the self-sufficient tools including the local advisory router', async () => {
     const registered = await registerToolsThroughHostMock()
-    // The 3 goal tools
-    // were REMOVED rather than stubbed — they need a GoalStore, a
-    // GoalLoopClient and a BackgroundJobBoard, none of which exist on the V2
-    // PluginContext. A placeholder would still fail this host contract on
-    // every call, so it bought nothing. See the `goal-tools` entry in
-    // V2_UNSUPPORTED_FEATURES.
+    // The goal tools are file-backed (`<workdir>/.pantheon/goals` in
+    // native-memory-tools.ts): they need no GoalStore client, GoalLoopClient
+    // or BackgroundJobBoard, so this surface registers them outright. They
+    // were once listed as a reduction (`goal-tools`) while the tools were in
+    // fact registered — the marker is gone; do not re-add it without removing
+    // the tools.
     // beta.29 adds `todowrite` (pass-through) so the TUI todo panel renders.
     assert.deepEqual(registered.map((t) => t.name).sort(), [
       'ast_rewrite',

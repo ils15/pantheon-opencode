@@ -36,6 +36,14 @@ export const V2_REGISTERED_TOOLS = Object.freeze([
   'hashline_edit',
   'pantheon_cost',
   'pantheon_model',
+  // File-backed (`<workdir>/.pantheon/goals`, `native-memory-tools.ts`), so they
+  // need none of V1's GoalStore client / GoalLoopClient / BackgroundJobBoard
+  // and are always registered. Omitting them here made the report claim a
+  // smaller surface than the plugin actually registers.
+  'goal_create',
+  'goal_get',
+  'goal_update',
+  'goal_done',
 ])
 
 /** Tools registered only when the host exposes the API they need. */

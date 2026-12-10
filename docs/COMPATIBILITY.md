@@ -9,10 +9,15 @@ link here.
 ## Supported hosts
 
 Support is declared for an OpenCode **family**, not for individual minors. A
-minor does not need its own measurement to be supported.
+minor does not need its own measurement to be *supported* — but "supported" and
+"measured" are different words here, and this page uses them precisely: the
+evidence table below lists every host this repository has actually exercised;
+every other 2.x minor is **expected** to work on the same contract and is
+**not measured**.
 
-- **OpenCode 2.x** — supported. Every 2.x minor is supported, including minors
-  released after this document was written. 2.0 removed the OpenCode V1
+- **OpenCode 2.x** — supported. Expected to work on every 2.x minor, including
+  minors released after this document was written; *measured* only on the hosts
+  in the evidence table (the newest is 2.3.2). 2.0 removed the OpenCode V1
   contract entirely: the package registers only the host-native plugin surface
   described in [Architecture](ARCHITECTURE.md).
 - **Known broken: OpenCode 2.0.22.** It does not expose
@@ -29,10 +34,11 @@ minor does not need its own measurement to be supported.
 | **1.7.x** — **last line with V1 support** | Supported — V1 plugin | Supported — the plugin | Known broken — not supported |
 | **2.0 and later** | Not supported | Supported — the plugin | Known broken — not supported |
 
-A missing measurement is not a support gap. The plugin targets the OpenCode 2
-contract and degrades feature by feature when a host lacks an optional domain;
-it does not require a per-minor blessing. The evidence table below lists the
-hosts that happen to have a record in this repository.
+A missing measurement is not a support gap, and it is not evidence of one
+either. The plugin targets the OpenCode 2 contract and degrades feature by
+feature when a host lacks an optional domain; it does not require a per-minor
+blessing. The evidence table below lists only the hosts that have a record in
+this repository; the rest of the family is expected to work, unmeasured.
 
 ## Node runtime floor
 
@@ -57,11 +63,27 @@ floor.
 
 The gate runs in the plugin at load, not in an installer. Pantheon reads the
 host version the plugin context reports (`detectHostVersion`, `src/plugin.ts`)
-and fails the load below `2.0.0` (`MIN_SUPPORTED_HOST_VERSION`,
-`src/pantheon/install-guard.mjs:40`) with an explicit
+and **refuses** the load below `2.0.0` (`MIN_SUPPORTED_HOST_VERSION`,
+`src/pantheon/install-guard.mjs`) with an explicit
 `OpenCode >= 2.0.0 required` message naming the version it saw. The same check
 also refuses a package below the minimum Pantheon line, one without the `./tui`
 export, and one without the V2 agent roster (`inspectPantheonInstall`).
+
+The host half of that gate is **advisory**, and deliberately so:
+
+| What the host reports | Outcome |
+|---|---|
+| a version below `2.0.0` | **refused** — the load fails with upgrade guidance |
+| `2.0.0` or newer | **allowed** — the floor is verified |
+| no version at all | **allowed, labeled unverifiable** — the plugin loads and `host-version-unknown` is recorded as a runtime reduction |
+
+The third row is the honest one: `ctx.app.version` is plumbing the host is not
+obliged to expose, and refusing to load over an absent field would brick a
+working install for a host detail that says nothing about compatibility. So the
+plugin loads, and `getUnsupportedFeatures()` reports that the floor could not
+be *checked* rather than implying that it was met. `inspectPantheonInstall`
+returns the outcome explicitly as `hostGate: 'ok' | 'below-floor' |
+'unverifiable'`.
 
 There is no binary `--version` probe and no install-time decision to make: the
 host either loads the plugin or reports the refusal.
@@ -146,11 +168,21 @@ it — `permission.evaluate` delegation-matrix enforcement. See
 [Architecture](ARCHITECTURE.md) for the contract and
 [OpenCode 2.x](opencode.md) for user-facing behavior.
 
+## TUI plugin: OpenTUI 0.8 requirement
+
+The `./tui` surface is built against `@opentui/core` and `@opentui/solid`
+**0.9.9** (`src/plugins/tui/package.json`), above the `>=0.8.0` floor the host
+raised for TUI plugins in OpenCode 2.2.3 — no 0.8 migration is outstanding. It
+imports only `useKeyboard` and `useTerminalDimensions` from `@opentui/solid`
+and touches neither the `ScrollBox` facade nor the `RenderContext`
+clock/`onAnimationTick` APIs that 0.8 changed.
+
 ## Verified versions (evidence)
 
 This table is **evidence, not the boundary of support**. It lists only hosts
 with a measurement recorded in this repository. A 2.x minor absent here is still
-supported; it is simply unmeasured.
+supported; it is simply unmeasured. Rows marked **Not measured** are named
+explicitly so the gap is visible instead of being implied as coverage.
 
 | Host | Contract | Evidence |
 |---|---|---|
@@ -161,9 +193,15 @@ supported; it is simply unmeasured.
 | `2.1.2` | 2.x | `bench/results/p05-permission-matrix-2026-10-22.md`; `docs/internal/validation.md` |
 | `2.1.3` | 2.x | `bench/results/p05-permission-matrix-2026-10-22.md` |
 | `2.3.2` | 2.x | E2E sandbox verification for `v2.2.0` (`memory_*`, `goal_*`, `code_*`, `hashline_edit`, `step_ledger`, `worktrees`, TUI `Dispatch` & `Todo`) |
+| `2.4.x` | 2.x | **Not measured.** No gate row, no bench record, no sandbox run in this repository names a 2.4 host. Expected to work on the same contract; treated as unverified, not as covered. |
+| `2.5.x` | 2.x | **Not measured.** The release `host` gate pins its matrix to `2.0.29` and `2.1.3` (`DEFAULT_MATRIX`, `scripts/release-gates.mjs`), so the 2.5.2 release validated its package against those hosts, not against a 2.5 host: that gate's `host.json` records only the two pinned rows. The host on the development PATH reports `opencode v2.5.0` — a version reading, not a compatibility measurement. |
 
 The table above is a measurement record, not a release checklist. A new 2.x
-minor is supported on release day; measuring it is optional evidence work.
+minor is supported on release day; measuring it is optional evidence work, and
+an unmeasured minor is reported here as unmeasured rather than implied to be
+covered. If a 2.4/2.5 row matters for a release, add it to
+`DEFAULT_MATRIX` in `scripts/release-gates.mjs` and record the gate output —
+that is what produces a row.
 
 ## End of life and known issues
 

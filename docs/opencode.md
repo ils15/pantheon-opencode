@@ -299,6 +299,12 @@ tool is closed only if your config closes it.
 
 Deny-by-default, the entrypoints, and custom-server setup are in [MCP](MCP.md).
 
+Pantheon's MCP servers are local stdio processes, so the host's remote-server
+connection pooling does not apply to them: since OpenCode 2.5.0 the host shares
+one connection per **remote** server across all open directories, and
+`pool: false` on such a server opts it out in favour of one connection per
+directory.
+
 ## Dispatch sidebar block
 
 The native sidebar shows the Pantheon version, active preset/source, git
@@ -374,7 +380,9 @@ route. Jumping from a row to the child session is a documented TODO: no
 When you ask for a plan or start `/pantheon-deepwork`, Athena returns the full
 plan to Zeus, who displays it in the main conversation before asking for
 approval. The approval prompt never points to a plan hidden in a child agent's
-conversation.
+conversation. The prompt is the host's `question` tool, which OpenCode Desktop
+renders natively — Pantheon asks through that tool rather than drawing its own
+dialog, so the same approval shows up in the TUI and in the desktop window.
 
 <!-- media: opencode-v2-plan-approval
      alt: "Plan-approval turn: the full plan rendered in the main conversation above the approval question"
@@ -465,6 +473,21 @@ status tool is visible, use synchronous `subagent` dispatch or wait for a
 host-provided completion notification; do not claim deterministic fan-in or job
 recovery without an exposed, verified mechanism.
 
+## Artifacts on the host
+
+`experimental.artifacts: true` in `opencode.json` turns on the host's artifact
+provider. The host then stores a published bundle (HTML and static files, entry
+`index.html` or `index.md`, or a single-page app rooted at `index.html`) and
+serves it from its own `view` route; the provider list and the published set are
+queried per location.
+
+Pantheon does not call that API and does not depend on the flag: the plugin
+registers no artifact handler, so nothing changes in this package whether it is
+on or off. What the flag adds is the host's own publishing and serving layer for
+what the `artifact-management` skill tells agents to author under
+`.pantheon/deepwork/`, `.pantheon/reports/`, and `docs/adr/` — authoring paths
+stay the authoring contract, and serving is the host's business.
+
 ## Headless cockpit (opt-in, loopback only)
 
 A VPS has no terminal sidebar. Set `PANTHEON_COCKPIT=1` (optionally
@@ -497,6 +520,23 @@ header (defence-in-depth, not the boundary). `/healthz` exposes a short
 be checked. Full enable/tunnel/multi-process/threat-model notes are in
 [Platforms](PLATFORMS.md#headless-cockpit-on-a-vps-ssh-tunnel).
 
+## Scripted runs
+
+Two host flags matter to scripted runs, and to nothing in the runtime path:
+
+- `opencode run --archived` (host ≥ 2.2.6) creates the session archived so it
+  stays out of session lists. Pantheon's bench harness (`bench/lib/runner.mjs`)
+  passes it, because that harness spawns throwaway sessions into the shared
+  `opencode.db` and they are noise once measured. It is a maintainer/CI tool, not
+  a user-facing path.
+- `opencode run -w` / `--worktree [=name]` starts the run in a new git worktree.
+  Pantheon does not use it. Worktrees are the plugin's own concern
+  (`ctx.worktree.transform`, `.pantheon-worktrees/<repo>/<task>`), and a scripted
+  run that quietly opened a second checkout would move the paths, ledger, and
+  memory root its own checks assert on.
+
+Neither flag appears in a user-facing Pantheon code path.
+
 ## Unsupported features
 
 The plugin reports these gaps through `getUnsupportedFeatures()` (the seed in
@@ -504,8 +544,11 @@ The plugin reports these gaps through `getUnsupportedFeatures()` (the seed in
 
 - Adapter scope choices: `legacy-hooks` (the hook surface of the removed V1
   plugin line), `catalog-transform`, `integration-transform`,
-  `skill-transform`, `goal-tools` (the goal loop needs infrastructure the
-  host's plugin context does not expose).
+  `skill-transform`.
+- Runtime observations: `host-version-unknown` appears when the host reports no
+  version, which makes the `OpenCode >= 2.0.0` floor unverifiable for that run.
+  The plugin still loads (the gate is advisory), but the reduction is named
+  instead of being assumed to have passed.
 - Host-domain gaps: `idle-todo-enforcer` (the enforcer is constructed only when
   the host's `session` domain exposes `todo`/`messages`/`children`/`promptAsync`;
   the measured 2.x domain does not), `tool-ceiling` (no
@@ -515,6 +558,11 @@ The plugin reports these gaps through `getUnsupportedFeatures()` (the seed in
   reachable through the injected board, but the writers — terminal audit,
   idle reports, dispatch mirror — lived in the removed generation's event hook
   and `pantheon-hooks.ts`).
+- Configuration without a runtime consumer: `goal-loop`. The Autonomy tab
+  persists `maxContinuations` and the cooldown, and only `goal_loop.enabled` is
+  read — it gates whether open goals are folded into the compaction context.
+  Nothing starts the next turn on idle, so the continuation limits are stored
+  but not enforced.
 
 Everything else the removed generation wired is here: the Zeus read guard, the
 compaction context, vision history sanitization, the post-write formatter, and

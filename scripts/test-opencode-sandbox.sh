@@ -1769,6 +1769,10 @@ run_prompt_attempt() { # v idx current_bin — sets ATTEMPT_RESULT / ATTEMPT_DET
   err_file="$(mktemp)"
 
   set +e
+  # `--archived` (host >= 2.2.6) and `-w` are deliberately absent: this leg runs
+  # against whichever host the gate pins (2.0.29 / 2.1.3 in the release matrix,
+  # 2.2.5 in CI), where neither flag exists, and `-w` would open a second
+  # checkout while the probe files this battery verifies live in `project_dir`.
   (cd "$(project_dir)" \
     && timeout "$PANTHEON_PROMPT_TIMEOUT" "$bin" run --auto --format json "$text") \
     > "$out_file" 2> "$err_file"

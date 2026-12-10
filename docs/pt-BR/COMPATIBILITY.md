@@ -8,9 +8,9 @@ Esta página é a fonte de verdade para a política de suporte do Pantheon, regr
 
 ## Hosts Suportados
 
-O suporte do Pantheon é declarado para a **família** OpenCode, e não para versões menores individuais. Qualquer versão minor pertencente a uma família suportada é compatível por padrão.
+O suporte do Pantheon é declarado para a **família** OpenCode, e não para versões menores individuais. "Suportado" e "medido" são coisas diferentes nesta página: qualquer versão menor pertencente à família 2.x é **esperada** como compatível, mas apenas os hosts da tabela de evidências foram realmente exercitados neste repositório.
 
-- **OpenCode 2.x — Suportado:** Todas as versões da linha 2.x são suportadas, incluindo versões futuras. A partir da versão 2.0, o contrato legado V1 do OpenCode foi totalmente descontinuado. O Pantheon registra exclusivamente a superfície de plugin nativa documentada em [Arquitetura](ARCHITECTURE.md).
+- **OpenCode 2.x — Suportado:** Esperado como compatível em toda a linha 2.x, incluindo versões publicadas depois deste documento; **medido** apenas nos hosts da tabela de evidências (o mais recente é 2.3.2). A partir da versão 2.0, o contrato legado V1 do OpenCode foi totalmente descontinuado. O Pantheon registra exclusivamente a superfície de plugin nativa documentada em [Arquitetura](ARCHITECTURE.md).
 - **Incompatibilidade Conhecida: OpenCode 2.0.22:** Essa versão específica não expõe o método `ctx.permission.assert`, o que impede a execução segura das regras de ordenação de permissões e leituras limitadas. Não utilize o Pantheon no OpenCode 2.0.22.
 - **Node.js >= 26.3.0:** Requisito de piso do pacote para execução do plugin, do empacotador e da interface TUI.
 - **Python >= 3.11 (Opcional):** Necessário apenas se você for utilizar os servidores MCP locais em Python.
@@ -36,11 +36,27 @@ instalação.
 
 O portão roda no plugin no carregamento, não em um instalador. O Pantheon lê a
 versão que o contexto do plugin reporta (`detectHostVersion`, `src/plugin.ts`) e
-falha o carregamento abaixo de `2.0.0` (`MIN_SUPPORTED_HOST_VERSION`,
-`src/pantheon/install-guard.mjs:40`), com a mensagem explícita
+**recusa** o carregamento abaixo de `2.0.0` (`MIN_SUPPORTED_HOST_VERSION`,
+`src/pantheon/install-guard.mjs`), com a mensagem explícita
 `OpenCode >= 2.0.0 required` informando a versão vista. A mesma verificação
 também recusa um pacote abaixo da linha mínima do Pantheon, um pacote sem o
 export `./tui` e um pacote sem o roster de agentes V2 (`inspectPantheonInstall`).
+
+A metade do portão referente ao **host** é **consultiva**, e isso é deliberado:
+
+| O que o host reporta | Resultado |
+|---|---|
+| versão abaixo de `2.0.0` | **recusa** — o carregamento falha com instrução de upgrade |
+| `2.0.0` ou superior | **permitido** — o piso foi verificado |
+| nenhuma versão | **permitido, marcado como não verificável** — o plugin carrega e `host-version-unknown` é registrado como redução em runtime |
+
+A terceira linha é a honesta: `ctx.app.version` é um detalhe de encanamento que
+o host não é obrigado a expor, e recusar o carregamento por causa de um campo
+ausente quebraria uma instalação funcional por um detalhe que nada diz sobre
+compatibilidade. Então o plugin carrega e `getUnsupportedFeatures()` informa que
+o piso não pôde ser *verificado*, em vez de insinuar que foi cumprido. O
+`inspectPantheonInstall` devolve o resultado explicitamente como
+`hostGate: 'ok' | 'below-floor' | 'unverifiable'`.
 
 Não existe sondagem de binário (`--version`) nem decisão no momento da
 instalação: ou o host carrega o plugin, ou reporta a recusa.
@@ -92,6 +108,24 @@ permissão V1 para os nomes de ação 2.x. Se sua configuração precisa de algo
 disso, escreva à mão: os módulos continuam em `scripts/install/`
 (`config-migration.mjs`, `mcp-permissions.mjs`), mas nenhum caminho de código
 distribuído os chama; apenas os testes.
+
+---
+
+## Evidências medidas, versões não medidas e TUI (OpenTUI 0.8)
+
+A tabela completa de versões verificadas e o registro de cada evidência ficam na
+[versão em inglês](../COMPATIBILITY.md#verified-versions-evidence): `1.19.4`
+(histórico V1), `2.0.29`, `2.0.30`, `2.1.0`, `2.1.2`, `2.1.3` e `2.3.2` foram
+medidos. **`2.4.x` e `2.5.x` não foram medidos** — o portão de release (`host`)
+fixa a matriz em `2.0.29` e `2.1.3` (`DEFAULT_MATRIX`,
+`scripts/release-gates.mjs`), então essas linhas aparecem como não medidas, e
+não como cobertas.
+
+A superfície `./tui` é compilada contra `@opentui/core` e `@opentui/solid`
+**0.9.9** (`src/plugins/tui/package.json`), acima do piso `>=0.8.0` exigido dos
+plugins de TUI a partir do host 2.2.3. Ela importa apenas `useKeyboard` e
+`useTerminalDimensions`, sem a fachada `ScrollBox` nem o clock de
+`RenderContext`/`onAnimationTick`: não há migração 0.8 pendente.
 
 ---
 
