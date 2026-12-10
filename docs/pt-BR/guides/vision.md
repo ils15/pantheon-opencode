@@ -63,15 +63,16 @@ Se você estiver utilizando um modelo principal que é puramente textual (ou cuj
 
 Você pode escolher qual modelo realiza a inspeção de imagens:
 
-### Opção A — Pela TUI (Interface Gráfica de Terminal)
-1. Abra a TUI com `pantheon tui` ou acesse a aba de configurações.
-2. Navegue até a aba **Settings** ➔ sub-aba **Preset**.
-3. Localize a linha **Vision Model** (`preset.vision_model`).
-4. Alterne para o modelo desejado (padrão `auto`, `opencode-go/mimo-v2.6-flash`, `anthropic/claude-3-5-sonnet`, `google/gemini-2.5-flash`, etc.).
-5. As alterações são salvas automaticamente no arquivo canônico `opencode-vision.json`.
+### Opção A — `/pantheon-vision` (interativo)
+
+Rode `/pantheon-vision` dentro do OpenCode. Ele informa o estado da credencial e o
+modo efetivo, mostra o alvo resolvido e sua origem, e então apresenta um seletor de
+modelos com capacidade de visão, com acesso (grátis/pago) e se existe credencial
+para cada provedor. Escolha por número ou digite `provider/model`.
 
 ### Opção B — Via Arquivo de Configuração
-Crie ou edite `.opencode/opencode-vision.json` no seu projeto:
+Crie ou edite `.opencode/opencode-vision.json` no seu projeto (ou
+`~/.config/opencode/opencode-vision.json` com `--global`):
 
 ```json
 {
@@ -83,6 +84,12 @@ Crie ou edite `.opencode/opencode-vision.json` no seu projeto:
 ```bash
 export PANTHEON_VISION_MODEL="opencode-go/mimo-v2.6-flash"
 ```
+
+A ordem de resolução é env `PANTHEON_VISION_MODEL` → config `visionModel` (projeto,
+depois usuário) → preset ativo `vision.model` → descoberta automática no catálogo do
+host → padrão embutido. `PANTHEON_VISION_MODE` sobrepõe o `mode` da config. A
+precedência completa, as regras de credencial e a cadeia de degradação estão em
+[MCP](../MCP.md#5-pantheon-vision).
 
 ---
 

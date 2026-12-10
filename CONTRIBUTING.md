@@ -66,7 +66,7 @@ elsewhere:
 | Fact | Home |
 |---|---|
 | Support matrix, OpenCode 1.x/2.x, Node floor, EOL, known issues | `docs/COMPATIBILITY.md` |
-| Installer mechanics: flags, exit codes, saved plans, backup, uninstall, reconcile, MCP pins | `docs/INSTALLATION.md` |
+| Installation, the plugin-registration path, MCP setup and pins | `docs/INSTALLATION.md` |
 | Release mechanics, gates, tags, rollback | `docs/RELEASING.md` |
 | Sandbox, latency, and F1–F3 benchmark evidence | `docs/internal/validation.md` |
 

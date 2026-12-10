@@ -9,7 +9,7 @@
 [English](README.md) · [Portal de Docs](https://ils15.github.io/pantheon-opencode/pt-BR/) · [Glossário](docs/pt-BR/reference/glossary.md) · [Repositório](https://github.com/ils15/pantheon-opencode) · [Licença MIT](LICENSE)
 
 [![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-blue)](LICENSE)
-[![Node](https://img.shields.io/badge/node-%E2%89%A526.4.0-339933)](package.json)
+[![Node](https://img.shields.io/badge/node-%E2%89%A526.3.0-339933)](package.json)
 [![OpenCode](https://img.shields.io/badge/opencode-2.x-black)](https://opencode.ai/)
 [![Docs](https://img.shields.io/badge/docs-portal-indigo)](https://ils15.github.io/pantheon-opencode/pt-BR/)
 
@@ -79,7 +79,7 @@ flowchart LR
 
 ## 5. Como começar (3 passos)
 
-Requisitos: [OpenCode](https://opencode.ai/docs/) **2.x** e Node.js **≥ 26.4.0** ([compatibilidade](docs/pt-BR/COMPATIBILITY.md)).
+Requisitos: [OpenCode](https://opencode.ai/docs/) **2.x** e Node.js **≥ 26.3.0** ([compatibilidade](docs/pt-BR/COMPATIBILITY.md)).
 
 1. **Instale como plugin nativo do OpenCode** (zero arquivos copiados, funciona em qualquer pasta):
    ```bash
@@ -107,7 +107,7 @@ src/pantheon/     tools nativas TypeScript, Especialistas Sob Medida, Etapas, me
 src/skills/       26 skills carregadas sob demanda
 src/mcp/          ponte MCP nativa em Node.js (pantheon-mcp-server.mjs)
 src/plugins/      plugin do OpenCode + TUI de alta densidade e Cockpit Desktop
-scripts/          instalador, doctor, test-slice, ferramental de release
+scripts/          build, doctor, test-slice, ferramental de release
 docs/             portal de documentação bilíngue (EN & pt-BR)
 examples/         projetos de referência executáveis
 tests/            suítes de teste em Node e TypeScript

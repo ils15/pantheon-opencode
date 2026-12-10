@@ -7,7 +7,7 @@ Use o gerenciador nativo de plugins do próprio OpenCode:
 opencode plugin add pantheon-opencode
 ```
 
-Isso carrega os agentes canônicos, as skills, os comandos slash e o toolset nativo em memória **sem copiar arquivos para o repositório**, funcionando em qualquer diretório ou worktree. Use `npx pantheon-opencode init` apenas se quiser gerar `.opencode/` ou `AGENTS.md` em disco.
+Isso carrega os agentes canônicos, as skills, os comandos slash e o toolset nativo em memória **sem copiar arquivos para o repositório**, funcionando em qualquer diretório ou worktree. Não existe mais etapa de `init`: nenhum arquivo `.opencode/` ou `AGENTS.md` é gerado, e o pacote não traz CLI.
 
 ### 2. Como atualizar e remover caches ou arquivos antigos (evitar dados stale)?
 Dentro do OpenCode, rode `/pantheon-settings` e vá na aba **Atualizações** (`/pantheon-updates`). Lá você pode checar o canal (`latest` vs `beta`), atualizar o plugin e clicar em **Escanear obsoletos** / **Migrar & limpar** para remover cópias antigas em `.opencode/` e caches coexistentes em `~/.cache/opencode/npm/pantheon-opencode*` sem tocar no bundle ativo nem nos seus agentes/skills customizados.
@@ -22,13 +22,13 @@ Sim! Tanto a memória SQLite FTS5 (`.pantheon/memory/memory.db`) quanto o visual
 O ambiente totalmente suportado hoje no Windows é rodar via **WSL2 (Linux)** (inclusive conectando o OpenCode Desktop ao workspace WSL2). No Windows nativo (`win32`) sem WSL2 há limitações conhecidas por chamadas POSIX e shell `/bin/bash`; veja [Plataformas](../docs/PLATFORMS.md).
 
 ### 6. Por que o `@zeus` não edita código diretamente?
-O Zeus é o orquestrador central (fail-closed: sem acesso de escrita ou shell direto). Ele analisa o pedido, planeja com `@athena`/`@apollo` e delega a execução para especialistas (`@hermes`, `@aphrodite`, `@demeter`, `@prometheus`, `@talos`) com revisão da `@themis`.
+O Zeus é o orquestrador central (fail-closed: sem acesso de escrita ou shell direto). Ele analisa o pedido, planeja com `@athena`/`@apollo` e delega a execução para especialistas (`@hermes`, `@aphrodite`, `@demeter`) ou workers efêmeros, com revisão da `@themis`.
 
 ### 7. Como resolver um bug urgente rapidamente sem planejamento longo?
-Chame diretamente o **`@talos`**:
+Peça ao **`@zeus`** um worker efêmero de `hotfix` (agente base `hermes`) para a fatia isolada:
 
 ```text
-@talos corrija o typo na mensagem de erro do arquivo auth.ts
+@zeus corrija o typo na mensagem de erro do arquivo auth.ts usando um worker hotfix
 ```
 
 ### 8. Onde vejo custos da sessão, subagentes e documentações completas?

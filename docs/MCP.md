@@ -2,10 +2,10 @@
 
 > 🇧🇷 **Versão em Português disponível:** [Leia em Português](pt-BR/MCP.md)
 
-Pantheon ships five local Python stdio MCP servers. They auto-start with
-OpenCode and cover project memory, persistence, resources, confined script
-execution, and vision. This page owns MCP setup, entrypoints, allowlists, and
-pins. Tool signatures live in [MCP Tools](mcp-tools.md); memory policy lives in
+Pantheon ships five local Python stdio MCP servers covering project memory,
+persistence, resources, confined script execution, and vision. They do **not**
+start on their own: registering them is a manual step described below. This page
+owns MCP setup, entrypoints, allowlists, and pins. Tool signatures live in [MCP Tools](mcp-tools.md); memory policy lives in
 [Memory](MEMORY.md).
 
 ```mermaid
@@ -35,14 +35,12 @@ flowchart LR
 The packaged runtime pins the MCP Python SDK to `mcp==2.2.0` and the standalone
 FastMCP server framework to `fastmcp==4.1.2`. Server code imports `FastMCP`
 from `fastmcp`; MCP SDK v2 removed the old `mcp.server.fastmcp` re-export.
-Installation creates the isolated Python environment from the matching manifest
-in `src/mcp/`.
+The matching environment manifest is `src/mcp/requirements-mcp.txt`; creating
+and populating that isolated environment is a manual step, like registration.
 
 ## Entrypoints
 
-The installer declares the five servers in `scripts/install-mcp.mjs:74-78` and
-registers them at `:196-301`. Each entrypoint is a real script, not a shared
-`server.py`:
+Each entrypoint is a real script, not a shared `server.py`:
 
 | Server | Entrypoint | Tools | Resources |
 |---|---|---|---|
@@ -52,9 +50,10 @@ registers them at `:196-301`. Each entrypoint is a real script, not a shared
 | `pantheon-persistence` | `scripts/mcp_persistence.py` | 6 | — |
 | `pantheon-vision` | `src/mcp/pantheon_vision.py` | 3 | — |
 
-The entrypoints were renamed away from the shared `*_server.py` token. The
-installer heals stale paths with the mapping in
-`scripts/install/config-migration.mjs:700-706`:
+The entrypoints were renamed away from the shared `*_server.py` token. Because
+that rename breaks any config still carrying a literal old path, the stale →
+current basename map lives in one place:
+`MCP_ENTRYPOINT_RENAMES` (`scripts/install/config-migration.mjs:521`).
 
 | Old | New |
 |---|---|
@@ -64,16 +63,21 @@ installer heals stale paths with the mapping in
 | `mcp_persistence_server.py` | `mcp_persistence.py` |
 | `pantheon_vision_server.py` | `pantheon_vision.py` |
 
-Installation writes absolute paths for the venv interpreter and the server
-script. `pantheon-memory` uses `src/mcp/memory_mcp.py` as its canonical runtime
-source; `scripts/memory_mcp.py` is a source-tree compatibility entrypoint that
-delegates to it. `pantheon-vision` is deployed from the canonical source to
-`scripts/pantheon_vision.py`; do not maintain a second source copy.
+**Registration is not automated.** The servers are part of the package layout,
+but no plugin code writes `mcp` configuration and the old `install-mcp.mjs`
+helper is gone — there is no supported registration path. A server you add by
+hand is yours to keep working: see
+[Adding a custom MCP server](#adding-a-custom-mcp-server) for the config shape
+and [Per-agent allowlists](#per-agent-allowlists) for the agent-side grant.
+
+`pantheon-memory` uses `src/mcp/memory_mcp.py` as its canonical runtime source;
+`scripts/memory_mcp.py` is a source-tree compatibility entrypoint that delegates
+to it. Do not maintain a second source copy.
 
 ## OpenCode configuration
 
-The installer writes this shape. Add the same shape by hand only for a custom
-server.
+Pantheon does not write this shape for you. Add a server and its agent-side
+grant by hand when you want MCP tools in a session.
 
 ```json
 {
@@ -98,10 +102,10 @@ processes launched by the host.
 
 ## Per-agent allowlists
 
-The installer reads `mcp_tools` from each canonical `src/agents/*.md` file and
-generates native per-agent permissions. For each Pantheon server it denies the
-wildcard first, then allows the declared tools. Undeclared Pantheon servers
-default to deny; unrelated user MCP servers are untouched.
+Each canonical `src/agents/*.md` file declares, in `mcp_tools`, which MCP tools
+that agent may use. For each Pantheon server the declaration denies the wildcard
+first, then allows the named tools. An undeclared Pantheon server is denied for
+that agent; unrelated user MCP servers are untouched.
 
 | Agent | Resources | Code-mode | Memory | Persistence | Vision |
 |---|---|---|---|---|---|
@@ -119,16 +123,13 @@ Rules:
 - `all` allows every tool from that named Pantheon server.
 - A list allows only those tool names; an empty list denies every tool there.
 - A server omitted from an agent's metadata is denied for that agent.
-- Rules are generated into V1 `permission` objects and V2 `permissions` arrays.
-- V1 `permission.task` rules translate to V2's native `subagent` action.
 - Third-party MCP permissions remain the user's configuration.
 
-On OpenCode 2.x the host evaluates a `permissions` rule whose action is
-`<server>_*` (or `<server>_<tool>`) with effect `deny`/`allow`. The V1-shaped
-`permission.mcp.<server>` key is not an action the host evaluates; the installer
-translates `allow`/`deny` into the former. `ask` is not expressible for MCP on
-that host: it hides the tool instead of prompting, so the installer emits no
-rule and warns. In V2, per-agent rules can hide tools from that agent without
+The declaration is the intent. What the host actually enforces is a
+`permissions` rule whose action is `<server>_*` (or `<server>_<tool>`) with
+effect `deny`/`allow`; `permission.mcp.<server>` is not an action the host
+evaluates, and `ask` is not expressible for MCP on that host — it hides the tool
+instead of prompting. Per-agent rules can hide a tool from that agent without
 disconnecting the server.
 
 The Apollo/Athena `code_query` and `code_neighbors` grants are the approved
@@ -136,8 +137,8 @@ read-only code-map choice; `code_index` and per-project binding were not
 selected. Checkpoints are limited to `context_save` and `context_get` on Zeus;
 they are session-qualified temporary persistence, not durable memory writes.
 Iris's canonical allowlist includes durable-memory write tools; always
-check the active tool list. These are installed per-agent allowlists, not a
-guarantee that the root runtime exposes the same tools.
+check the active tool list. These are declared grants, not a guarantee that the
+root runtime exposes the same tools.
 
 ## pantheon-resources
 
@@ -259,9 +260,9 @@ downgrade to `allow` only after verifying read-only safety.
 
 ### Worked example: GitHub MCP over stdio
 
-The installer's own servers use the local shape shown above: `type`, `command`
-as an array, optional `environment`, and `enabled`. A hand-added third-party
-server takes the same keys, with the provider's documented command:
+A local server uses `type`, `command` as an array, optional `environment`, and
+`enabled`. A third-party server takes the same keys, with the provider's
+documented command:
 
 ```json
 {
@@ -295,10 +296,10 @@ docker run -i --rm -e GITHUB_PERSONAL_ACCESS_TOKEN ghcr.io/github/github-mcp-ser
 `-i` keeps stdin open for JSON-RPC, and the token reaches the container through
 the `environment` entry rather than being written into `opencode.json`. If the
 image or command differs in your setup, use whatever the provider documents —
-only the `type`/`command`/`environment`/`enabled` shape is Pantheon's. Note that
-the installer's own catalog configures GitHub as a remote server
-(`https://api.githubcopilot.com/mcp/`) with OAuth, so this stdio entry is for the
-cases where a local process is preferred; do not declare both under one name.
+only the `type`/`command`/`environment`/`enabled` shape is Pantheon's. GitHub also publishes a
+remote server (`https://api.githubcopilot.com/mcp/`) with OAuth; this stdio entry
+is for cases where a local process is preferred. Do not declare both under one
+name.
 
 Best practices: short lowercase server names (they become the tool prefix);
 declare only the tools the agent needs; keep the `mcp_tools` key identical to
@@ -324,9 +325,9 @@ depth; the PID/port rule still governs.
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | Server not found | Not in MCP config | Add it under `mcp` in `opencode.json`, then restart |
-| Connection refused | Python environment issue | Run `npm run setup`; verify `fastmcp` is installed |
+| Connection refused | Python environment issue | Check the interpreter and script paths in your `mcp` entry, and that `fastmcp` is installed in that environment |
 | `memory_recall` empty | No entries stored | Call `memory_store` first |
 | Code-mode script not found | Wrong path | Script must be in `.pantheon/code-mode/` |
 | Vision returns metadata only | No gateway credential | Set `PANTHEON_OPENCODE_API_KEY` / `OPENCODE_API_KEY` or run `opencode auth login` |
 | Path traversal error | Invalid URI segment | Use flat filenames for `pantheon://memory-bank/{path}` |
-| Agent says it lacks a tool | MCP not declared in frontmatter | Add an `mcp_tools:` entry and reinstall |
+| Agent says it lacks a tool | MCP not declared in frontmatter | Add an `mcp_tools:` entry and restart OpenCode |

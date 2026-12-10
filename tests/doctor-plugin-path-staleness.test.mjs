@@ -129,8 +129,8 @@ assert.equal(managedPluginPath(42), null, 'non-string ref is ignored')
     assert.match(finding.message, /does not exist/, 'finding states the path does not exist')
     assert.match(
       finding.message,
-      /pantheon-opencode init/,
-      'finding tells the user the command that re-resolves the registration',
+      /opencode plugin add pantheon-opencode/,
+      'finding tells the user the command that re-registers the plugin',
     )
   } finally {
     rmSync(fixture, { recursive: true, force: true })

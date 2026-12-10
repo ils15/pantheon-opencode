@@ -1,5 +1,5 @@
 {
-  "src/skills/agent-coordination/SKILL.md": "b4351893fe24fd85d31e4e86ae2cf39ab372cfd0590a4574b3f0a3b980885396",
+  "src/skills/agent-coordination/SKILL.md": "5ac953a4aa36e27a8735f205658d04b3ab305a1ff5a51c1c805ba9dfd3696ba0",
   "src/skills/agent-forge/SKILL.md": "1ad14bf5c72ca674b47230494e9088e3ade8fe6560c75dfdf63a8f564ac234d2",
   "src/skills/artifact-management/references/artifact-templates.md": "9f8b2047b64b1132e3830a613be7d81f38570120e9fb219765f810c277bc8fc5",
   "src/skills/artifact-management/SKILL.md": "5e9989a9c605a52492de8de36d73113c01ffbd0fa259f37494167d22b8d789c9",
@@ -16,7 +16,7 @@
   "src/skills/fast-path-execution/SKILL.md": "8b461522505e71ec2363e3793f33a99d3a5723d7ec7d5b7d615deba78436b5d9",
   "src/skills/git-workflow-and-versioning/SKILL.md": "685a94041f1b4ce2a430301f517b89102055696267c369a7e8fb191606659276",
   "src/skills/incremental-implementation/SKILL.md": "28157b3cbb728055d4298ed54e02b7e9c93f13da7bd39ec0bb8806eb96803e03",
-  "src/skills/instruction-forge/references/agents-md-doctrine.md": "029fce667edc332b76fa4f1076f51ad4f9726f2242469f53c2c724fb395757c4",
+  "src/skills/instruction-forge/references/agents-md-doctrine.md": "c2c908187e37f272cd2bada488064d4cd92de44431085f536e9d31be8336b770",
   "src/skills/instruction-forge/references/eval-doctrine.md": "87412d9c9afb16a0cc9eab145df45518805d0e967fe736d65bae9f5cd6a19782",
   "src/skills/instruction-forge/references/skill-doctrine.md": "dcda00e4b188f2b3d9d9510fdebc895e13c4540b09374a3a1e636c37aafad842",
   "src/skills/instruction-forge/SKILL.md": "c8494b9eac42e24c057739da5ea41d51b919ffbaa012bf713879084e617cb675",

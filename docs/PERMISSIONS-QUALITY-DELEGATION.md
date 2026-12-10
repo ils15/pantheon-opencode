@@ -29,7 +29,7 @@ rather than guessing.
 
 1. [Quality gates](#1-quality-gates)
    - [When a review is required](#when-a-review-is-required)
-2. [Agent permissions: four layers at once](#2-agent-permissions-four-layers-at-once)
+2. [Agent permissions: three layers at once](#2-agent-permissions-three-layers-at-once)
    - [Which permission layer is load-bearing](#which-permission-layer-is-load-bearing)
 3. [Delegation](#3-delegation)
    - [Delegation by host generation](#delegation-by-host-generation)
@@ -101,7 +101,7 @@ failing-closed gates, but they are not the reviewer:
 | A child session may not delegate again | same guard, child-session branch | [`src/pantheon/delegation-enforce.ts:353`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L353) |
 | Caller/target delegation matrix | same guard, `isDelegationAllowed` (V1; V2 uses the permission hook — see [§3.5](#35-per-host-generation-what-you-can-rely-on)) | [`src/pantheon/delegation-enforce.ts:138`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L138) |
 | The orchestrator's source-read policy denies checked source targets | `zeusReadGuard` throws for denied targets | [`src/pantheon/delegation-enforce.ts:313`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L313), wired on V1 from the `chat.params` agent map ([`src/plugin.ts:502`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L502)) and on V2 from the `execute.before` event agent ([`src/plugin-v2.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin-v2.ts)) |
-| Code-mode scripts must be approved | SHA-256 manifest, opt-in | `scripts/install/opencode.mjs:138` |
+| Code-mode scripts must be approved | SHA-256 manifest, opt-in | [`src/mcp/code_mode.py`](https://github.com/ils15/pantheon-opencode/blob/main/src/mcp/code_mode.py) via `approve_code_script` |
 | Routing/frontmatter consistency | repo validator script | `scripts/validate-routing.mjs:313` |
 | Secrets | pre-commit gitleaks + CI scan | `.pre-commit-config.yaml:7` |
 
@@ -219,25 +219,28 @@ use, which is not always what the hatch's name suggests.
 | `PANTHEON_HOOKS_LOG=1` | [`src/pantheon/logger.ts:97`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/logger.ts#L97), [`src/plugins/pantheon-hooks.ts:192`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugins/pantheon-hooks.ts#L192) | Console echo of the file-only log. Does not change enforcement. |
 | `PANTHEON_TOASTS=off` | [`src/plugins/pantheon-hooks.ts:76`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugins/pantheon-hooks.ts#L76) | TUI notifications suppressed by category. Every suppressed toast is still written to the structured log and the hook log, so the trail stays auditable at any setting. |
 | `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true` | documented in [QUICKSTART](QUICKSTART.md) and [INSTALLATION](INSTALLATION.md) | May enable background child sessions only on host versions that support and document this experimental setting; verify the active runtime rather than treating it as a general prerequisite or guarantee. In the reported Beta 10 Zeus-root inventory, `subagent` was callable but `task_status`/`cancel_task` were not exposed; no tracking or recovery guarantee follows. See [§3.1](#31-two-mechanisms-and-what-each-is-for). |
-| `OPENCODE_VERSION`, `OPENCODE_BIN` | `scripts/install/opencode-version.mjs` | The host gate. `OPENCODE_VERSION=v2` pins it (any other value is refused); an `opencode2` `OPENCODE_BIN` basename skips the probe; otherwise a `--version` probe must confirm major >= 2. There is no fallback: a confirmed 1.x host, a failed probe, or an unreadable version is refused before any write. |
+| `OPENCODE_VERSION`, `OPENCODE_BIN` | nothing — retired | **Not a hatch, and not a gate switch.** Both were read by `scripts/install/opencode-version.mjs`, which is deleted; nothing reads either today. The live host gate reads the version the host reports at plugin load and refuses below `2.0.0` ([Compatibility](COMPATIBILITY.md#the-host-gate)). |
 | `git commit --no-verify` | `.pre-commit-config.yaml:7` | Skips the secret gate. The config comment names this a security violation; nothing in the repo prevents it. |
 | Editing a decorative layer | see [§2.7](#27-the-agent-table-in-agentsglobalmd) | Silently no-ops. This is the failure mode most likely to waste someone's time, because it produces no error. |
 
 ---
 
-## 2. Agent permissions: four layers at once
+## 2. Agent permissions: three layers at once
 
-Agent permissions are expressed in four separate places. They are not derived from
+Agent permissions are expressed in three separate places. They are not derived from
 one another, no layer validates against another at runtime, and they can disagree.
+A fourth layer existed until the installer was retired — a generated config block
+that copied frontmatter into the user's `opencode.json` — and it is gone: nothing
+in the package writes permission config any more. [§2.5](#25-retired-the-installers-config-generation) records what
+that layer provided and where the capability now has no replacement.
 
-### 2.1 The four layers at a glance
+### 2.1 The three layers at a glance
 
 | # | Layer | Location | What it actually controls | Load-bearing? |
 |---|---|---|---|---|
-| 1 | Per-agent frontmatter | [`src/agents/*.md`](https://github.com/ils15/pantheon-opencode/tree/main/src/agents) | A subset of keys reaches the installed config. The full block reaches the host only if the host reads the agent file. | **Partly** — see [§2.6](#26-which-layer-is-load-bearing) |
+| 1 | Per-agent frontmatter | [`src/agents/*.md`](https://github.com/ils15/pantheon-opencode/tree/main/src/agents) | `mode`, `temperature`, `reasoning_effort` and the body reach the host through the roster the plugin registers. The `permission:` block does **not** reach it. | **Partly** — see [§2.6](#26-which-layer-is-load-bearing) |
 | 2 | Routing matrix + permission keys | [`src/routing.yml`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml) | `presets:` and `presets.<n>.agents.<a>.model` are read at runtime. The advisory local decision router also reads `agents.<a>.skills` and `permission.task`. **Every other permission and delegation key in it is decorative** — decorative here means *no code in this repository reads it*; it does **not** mean the host ignores it ([§2.6](#26-which-layer-is-load-bearing)). | **No** — see [§2.3](#23-layer-2-routingyml-what-is-read-and-what-is-not) |
-| 3 | Installed config the installer seeds | the user's `opencode.json` | The `agent.<name>.permission` blocks the host reads at session time. | **Yes** — see [§2.4](#24-layer-3-the-config-the-installer-seeds) |
-| 4 | V1→V2 translation map | `scripts/install/config-migration.mjs:49-59` | Only the V2 install path. Converts layer 3's shape; keys outside the six-entry table still pass through — see [§2.5](#25-layer-4-the-v1v2-translation-map). | **Yes, on the V2 path only** |
+| 3 | The plugin's runtime guards | `tool.execute.before`, `permission.evaluate` | Blocked-tool set for read-only sessions, the caller/target delegation matrix, and the orchestrator read guard. This is the only layer in the package that can stop a call. | **Yes** — see [§2.4](#24-layer-3-the-plugins-runtime-guards) |
 
 ### 2.2 Layer 1 — per-agent frontmatter
 
@@ -268,8 +271,8 @@ Measured, per top-level block, by searching [`src/`](https://github.com/ils15/pa
 | `agents:` (roles, capabilities, skills, model mapping) | Partly — the validator reads it, and the advisory local decision router reads `skills` ([`src/pantheon/local-orchestration.ts:305`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/local-orchestration.ts#L305)); the plugin does not |
 | `permission.task:` | **Read at runtime**, by the advisory local decision router ([`src/pantheon/local-orchestration.ts:115`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/local-orchestration.ts#L115), applied at `:280`). The plugin's enforcement matrix is code, not this file |
 | `fallback_chains:` | **No code reader.** Prompt text ([`src/instructions/zeus-timeout-retry.instructions.md:31`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/zeus-timeout-retry.instructions.md#L31)) plus one shape assertion ([`tests/agent-instruction-routing.test.mjs:146`](https://github.com/ils15/pantheon-opencode/blob/main/tests/agent-instruction-routing.test.mjs#L146)) |
-| `auto_continue:` | **None** |
-| `background_job_board:` | **None** |
+| `auto_continue:` | **Removed** — no consumer; loop defaults live in `GOAL_LOOP_DEFAULTS` (`src/pantheon/goal-store.ts`) |
+| `background_job_board:` | **Removed** — no consumer; board values are hard-coded in `src/pantheon/shared-board.ts` |
 | `background_delegation:` | Comment references only, plus parity tests on `read_only_agents` and `retry_count` |
 | `handoffs:` | Read by the validator, for referential integrity only |
 | `delegation:`, `intent_gate:`, `todo_enforcer:`, `hashline:`, `full_auto:` | **Deleted** — no consumer in `src/`, `scripts/` or `tests/`. The validator's only read (`delegation.zeus`, check G5b) duplicated its own G5c check and was removed with the block |
@@ -277,7 +280,7 @@ Measured, per top-level block, by searching [`src/`](https://github.com/ils15/pa
 Three of these deserve their own note.
 
 **`permission.task:` is read, and its value contradicts the frontmatter without changing behaviour.**
-[`src/routing.yml:410`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml#L410) declares a single global rule, `"*": allow`. Every agent's
+[`src/routing.yml`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml) declares a single global rule, `"*": allow`. Every agent's
 frontmatter instead declares `"*": deny` except the orchestrator's
 (`scripts/validate-routing.mjs:341`). The reader is the advisory local decision router:
 `parsePolicy` requires a non-empty `permission.task` and fails closed to "policy
@@ -285,91 +288,92 @@ unavailable" without it ([`src/pantheon/local-orchestration.ts:115`](https://git
 and a canonical-routing test pins `"*": allow` ([`tests/pantheon/local-decision-router.test.ts:333`](https://github.com/ils15/pantheon-opencode/blob/main/tests/pantheon/local-decision-router.test.ts#L333)).
 Because `isAgentAllowed` treats `"*": allow` as "no restriction", the YAML narrows
 nothing: the enforced matrix is `src/pantheon/delegation-policy.ts` and
-`src/pantheon/delegation-enforce.ts`. `loadRoutingPermissionTask`
-([`src/pantheon/presets.mjs:245`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/presets.mjs#L245)) is a second, uncalled loader for the same block.
+`src/pantheon/delegation-enforce.ts`. A second loader,
+`loadRoutingPermissionTask`, was uncalled and has been removed; the advisory
+router is the only reader of this block.
 
-**`background_job_board:` is decorative and its values are duplicated in code.**
-[`src/routing.yml:390-393`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml#L390-L393) declares `max_concurrent_per_agent: 3`, a signal directory and
-a persistence path. The actual values are hard-coded in the shared-board factory
-([`src/pantheon/shared-board.ts:25`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/shared-board.ts#L25), [`src/pantheon/shared-board.ts:26`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/shared-board.ts#L26), [`src/pantheon/shared-board.ts:34`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/shared-board.ts#L34)) — identical today, two sources.
-Changing the YAML changes nothing; changing the code changes everything.
+**`background_job_board:` was decorative; its values live in code.**
+The YAML block declared `max_concurrent_per_agent: 3`, a signal directory and
+a persistence path, identical to the hard-coded values in the shared-board
+factory ([`src/pantheon/shared-board.ts:24`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/shared-board.ts#L24)–`34`).
+The block was removed; changing the code is the only way to change the board.
 
-**The two functions that read `presets.<n>.agents.<a>.model` are not interchangeable.**
-The live reader is `applyPreset` ([`src/pantheon/presets.mjs:474`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/presets.mjs#L474)), which walks
-`resolved.agents` at [`src/pantheon/presets.mjs:495`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/presets.mjs#L495) and writes `config.agent[a].model`
-at `:498`. It is reached from the plugin through `applyActivePresetToConfig`
-([`src/pantheon/presets.mjs:534`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/presets.mjs#L534)), called at [`src/plugin.ts:385`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L385). Its sibling
-`loadRoutingAgentModels` ([`src/pantheon/presets.mjs:264`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/presets.mjs#L264)) performs the same read and
-**has no production caller anywhere** — only the test suite and documentation name it.
-The verdict above is about the first; a reader who greps for the function name used in
-`docs/INSTALLATION.md` lands on the dead one.
+**Only one function reads `presets.<n>.agents.<a>.model`.**
+The live reader is `applyPreset` ([`src/pantheon/presets.mjs:411`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/presets.mjs#L411)), which walks
+`resolved.agents` at [`src/pantheon/presets.mjs:432`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/presets.mjs#L432) and writes `config.agent[a].model`.
+Its duplicate `loadRoutingAgentModels` performed the same read with **no
+production caller anywhere** and has been removed. Do not add a second loader
+for the same block.
 
-### 2.4 Layer 3 — the config the installer seeds
+### 2.4 Layer 3 — the plugin's runtime guards
 
-This is the layer that reaches the host, and it is produced by a deliberately narrow
-extraction. The installer reads each agent file's frontmatter and copies **seven keys**
-into the installed config: colour, description, mode, hidden, temperature, the
-model-invocation flag, and `permission` (`scripts/install/opencode.mjs:1840-1859`).
-Those seven are the whole of what provably reaches an installed config; six of them are
-listed in `MANAGED_FIELDS` (`:315-322`) and are overwritten on an existing agent, while
-`description` is written only for a new one (`:1894`).
+This is the only layer in the package that can stop a call, and it runs inside the
+host process, not at install time. Three guards, all in the `tool.execute.before`
+path (`src/plugin.ts` wires it; the logic is
+[`src/pantheon/delegation-enforce.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts)):
 
-Everything else in an agent's frontmatter does not reach it. The installer extracts no
-`tools` map, no `skills`, no `reasoning_effort` and no `visible` flag.
-
-`mcp_tools` is the exception, and it is not decorative. The installer reads it and folds
-it into the managed `permission` field instead of writing a key of its own
-(`scripts/install/opencode.mjs:1855-1859`). `deriveNativeMcpPermissions` (`:346-390`)
-emits one native rule per server: `<server>_*: deny` as the baseline for every server in
-the set, then `<server>_*: allow` when an entry is `all`, or `<server>_<tool>: allow` for
-each named tool (`:354-387`). A bundled server an agent never lists therefore keeps only
-the `deny` — unlisted means closed, which is the fail-closed default. MCP servers a user
-added outside the bundled five are not in the set and are untouched (`:324-330`,
-`:340-341`). The tests assert exactly this shape:
-`tests/install-e2e.test.mjs:404`, `:648`, `:691`, `:743`, `:771`, and
-`tests/install-opencode.test.mjs:55`.
-
-On top of the per-agent blocks, the installer seeds a small set of **top-level**
-defaults. These are declared in code rather than in a packaged template, with an
-explicit contract that nothing personal may be seeded there
-(`scripts/install/opencode.mjs:281-295`). What actually gets seeded, and the rule that
-governs each:
-
-| Seeded value | Rule | Citation |
+| Guard | What it refuses | Where |
 |---|---|---|
-| `default_agent` | only if absent — a user's choice is kept | `scripts/install/opencode.mjs:1930-1931` |
-| `permission` as an object | only if absent | `scripts/install/opencode.mjs:2083` |
-| `permission.skill: {"*": allow}` | only if absent, and only when the skills component is installed | `scripts/install/opencode.mjs:2102-2103` |
-| `permission.bash` dev allowlist | only if absent | `scripts/install/opencode.mjs:2128-2135` |
-| `permission.mcp.<server>` defaults | per server, only if absent; on V2 `allow`/`deny` are translated to `<server>_*`, `ask` emits no rule and warns | `scripts/install/opencode.mjs:966-998` |
+| `DEFAULT_BLOCKED_TOOLS` | A mutating tool call in a read-only session. The set is the blocked-tool default for those sessions. | [`delegation-enforce.ts:191`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L191), applied at `:521` |
+| The caller/target matrix (`isDelegationAllowed`) | A delegation the matrix does not admit: orchestrator → anyone, `athena`/`hermes` → `apollo` only, everything else denied. | [`delegation-enforce.ts:138`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L138) |
+| `zeusReadGuard` | The orchestrator's `read`/`glob`/`grep` of checked source, tests and scripts. | [`delegation-enforce.ts:313`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L313) |
 
-Two properties of this layer matter for everything downstream:
+The read guard's rules are stated in [§1.2](#12-what-the-reviewer-enforces-and-what-it-does-not):
+a non-empty `path` resolving to an existing regular file inside the project root,
+with stable symlink aliases into `src/`, `tests/` or `scripts/` denied, along with
+unresolved paths, directories, `..`, out-of-project paths and every `include`
+filter. Its limit is unchanged: the host opens the target after the pre-execution
+check, so it is a policy boundary against ordinary or accidental access, not
+isolation from a process that can mutate the workspace concurrently.
 
-- **The seed is gap-filling, never overwriting.** Every rule above is conditional on
-  the user not having set the key. So this layer cannot be used to *tighten* a user's
-  config, and a user value always survives an install.
-- **Per-agent permissions behave the opposite way.** The per-agent merge is not
-  gap-filling: for an agent that already exists, the framework-managed fields are
-  overwritten from the canonical source (`scripts/install/opencode.mjs:1883-1887`). So the
-  *agent-level* permissions are authoritative and the *top-level* ones defer to the
-  user. Those two rules are different on purpose and it is worth knowing which side
-  of the line a given setting falls on.
+On a host that exposes the permission domain, the same delegation matrix is also
+enforced through `permission.evaluate` ([§3.5](#35-per-host-generation-what-you-can-rely-on)).
+On a host that does not, the matrix is still enforced by the tool hook above; what
+is lost is the earlier hook point, not the rule.
 
-For a **new** agent the seed is a fresh object, with one repair step: if the
-canonical permission block has no `bash` key, one is copied in
-(`scripts/install/opencode.mjs:1904-1909`). That branch is unreachable for any agent that
-already declares a `bash` entry, which is all of them.
+**What this layer is not.** It does not read `src/agents/*.md` or `src/routing.yml`,
+and it cannot be widened or narrowed by editing either. An agent file's
+`permission:` block is declarative text: it reaches no config file, because nothing
+in the package writes one, so a rule that exists only in frontmatter prevents
+nothing. When an agent can do something it should not, the place to look is this
+table and the code behind it — or a `permission` block you wrote into your own
+`opencode.json`, which the host enforces directly.
 
-### 2.5 Layer 4 — the V1→V2 translation map
+### 2.5 Retired: the installer's config generation
 
-This layer runs only when the installer resolves the V2 generation
-(`scripts/install/opencode.mjs:2188-2190`). It converts the V1-shaped config the
-merge produced into the V2 shape before writing.
+Nothing in the package generates permission config. The modules that did —
+`scripts/install/config-migration.mjs` and `scripts/install/mcp-permissions.mjs` —
+still ship, and only tests import them (`tests/install-config-migration.test.mjs`,
+`tests/opencode-sandbox.test.mjs`). No command, hook, or plugin path invokes
+either, so their output never reaches a config on a machine that installed with
+`opencode plugin add`.
 
-The permission-action map has **six** entries
-(`scripts/install/config-migration.mjs:49-59`):
+**What the retired layer provided, and what has no replacement:**
 
-| V1 key | V2 action | Kind |
+- a per-agent config seed: seven frontmatter keys copied into `agent.<name>` —
+  colour, description, mode, hidden, temperature, the model-invocation flag and
+  `permission` — with the managed fields overwriting an existing agent and
+  `description` written only for a new one;
+- MCP permission rules derived from each agent's `mcp_tools` allowlist
+  (`deriveNativeMcpPermissions`): a `<server>_*: deny` baseline per bundled server,
+  `<server>_*: allow` for an `all` entry, `<server>_<tool>: allow` for each named
+  tool, and no rule for `ask`;
+- top-level defaults, seeded only when absent: `default_agent`, a `permission`
+  object, `permission.skill`, the `permission.bash` dev allowlist, and per-server
+  `permission.mcp.*`;
+- a V1→V2 permission translation with a six-entry action map and a passthrough for
+  keys no host measurement had covered.
+
+None of it is automated today. The `permission:` block and the `mcp_tools` list in
+an agent file are statements of intent; the config the host reads is the one you
+write. There is no generated config to inspect for the current answer: read your
+own `opencode.json`, and read the guards in
+[§2.4](#24-layer-3-the-plugins-runtime-guards).
+
+The conversion table survives as a **vocabulary of host action names** — measured
+facts about the host, not about the retired converter:
+
+| V1 key | 2.x action | Kind |
 |---|---|---|
 | `bash` | `shell` | rename |
 | `task` | `subagent` | rename |
@@ -378,141 +382,51 @@ The permission-action map has **six** entries
 | `skill` | `skill` | identity |
 | `websearch` | `websearch` | identity |
 
-`bash` and `task` are renames; `write` is an alias of `edit`. Every measured V2
-host (`2.0.22`, `2.0.30`, `2.1.0`, `2.1.2`) evaluates a `write` tool call under
-the action name `edit`, so a rule emitted as `write` would never be the rule that
-decides the call — both V1 keys collapse onto `edit`, and a collision is resolved by
-effect restrictiveness rather than key order. The remaining three entries are
-identity mappings.
+`bash` and `task` are renames; `write` is an alias of `edit`. Every measured host
+evaluates a `write` tool call under the action name `edit`, so a rule written as
+`write` would never be the rule that decides the call — both V1 keys collapse onto
+`edit`. The remaining three entries are identity mappings.
 
-Keys outside the table still pass through under their V1 spelling
-(`scripts/install/config-migration.mjs:425`):
-
-```js
-const action = Object.hasOwn(V1_PERMISSION_TO_ACTION, key) ? V1_PERMISSION_TO_ACTION[key] : key
-```
-
-That passthrough is deliberate, not an oversight: only mappings confirmed against a
-host are in the table, and a key with no observed action is kept rather than renamed
-by guess (`scripts/install/config-migration.mjs:32-48`). `read` passes through as
-`read`, which coincides with the host action measured on `2.0.22`/`2.0.30`/`2.1.x`.
-For `webfetch`, `grep`, `glob` and `question` the host action was **observed and
-PASS**ed on all five action-name hosts (`2.0.29`, `2.0.30`, `2.1.0`, `2.1.2`,
-`2.1.3`), under the same spelling the converter emits
-(`evidence/action-names/EVIDENCE.md:16-20`). Two keys that used to be in the
-unverified list are now measured, and neither is an action name: `mcp` is a *server
-map* that the converter translates into `<server>_*` rules — the host never evaluates
-an action called `mcp` (see [MCP rules](#mcp-rules-the-form-the-host-evaluates)) — and
+Keys outside the table keep their own spelling. `read` coincides with the host
+action; for `webfetch`, `grep`, `glob` and `question` the host action was
+**observed and PASS**ed, under the same spelling a rule would use
+(`evidence/action-names/EVIDENCE.md:16-20`). Two keys are not action names: `mcp`
+is a *server map*, not an action — write `<server>_*` rules instead, because the
+host never evaluates an action called `mcp` (see [MCP rules](#mcp-rules-the-form-the-host-evaluates)) — and
 `hashline_edit` is a Code Mode plugin tool for which the host emits no permission
-evaluation at all. `websearch` is the only key **not measured**, and no delivered
-config emits it, so nothing is pending on it; it is neither confirmed nor refuted.
+evaluation at all. `websearch` is the only key **not measured**; it is neither
+confirmed nor refuted.
 
-Current behaviour, verified by running the converter over the permission blocks this
-project actually writes:
-
-| V1 key in the config | V2 action emitted |
-|---|---|
-| `bash` | `shell` |
-| `task` | `subagent` |
-| `write`, `edit` | `edit` |
-| `read` | `read` (not a map entry; the passthrough name matches the measured action) |
-| `mcp` (server map) | one rule per server: `{action: "<server>_*", resource: "*"}`; `ask` emits no rule (see below) |
-| `hashline_edit` | `hashline_edit` (passthrough; the host emits no evaluation for this plugin tool) |
-| `webfetch`, `grep`, `glob`, `question` | the same name — identity passthrough, host action **observed, PASS** on all five hosts (`evidence/action-names/EVIDENCE.md:16-20`) |
-
-**Collisions and ordering are part of the guarantee, not a detail.** Two different
-questions, two different answers:
+**A `deny` cannot be downgraded, and a scoped `allow` can survive a broader
+`deny`.** Two different questions:
 
 - **Same action and same resource:** `deny > ask > allow`. An unrecognized effect
   never replaces a known one and never downgrades a `deny`; a collision merges into
-  the existing entry instead of appending a contradiction
-  (`resolveEffects`, `scripts/install/config-migration.mjs:276-306`;
-  `pushPermission`, `:329-340`). This is why the `write`/`edit` aliasing cannot turn
-  a scoped `deny` into an `allow`.
-- **Different resources: specificity decides.** The converter emits least specific
-  first — `*` → glob → literal (`comparePermissions`,
-  `scripts/install/config-migration.mjs:111-123`) — and the host resolves overlapping
-  rules with `last-match-wins` (measured on all five hosts). The most specific rule
-  for a resource is therefore emitted last and wins. A scoped `allow` **survives** a
+  the existing entry instead of appending a contradiction. This is why the
+  `write`/`edit` aliasing cannot turn a scoped `deny` into an `allow`.
+- **Different resources: specificity decides.** The rule a host applies is
+  `last-match-wins` (measured, `evidence/action-names/EVIDENCE.md`), so write the least
+  specific rule first — `*`, then glob, then literal — and the most specific rule
+  for a resource is the one that decides it. A scoped `allow` **survives** a
   broader `deny` inside its own scope; outside that scope the broad `deny` still
-  applies. Restrictiveness (`allow` → `ask` → unrecognized → `deny`) only breaks ties
-  between rules of the *same* specificity, which is why `deny` is last within a
-  specificity class rather than last for the whole action.
-- **Top-level `permission` (V1) and `permissions` (V2) coexisting:** the V2 array is
-  the base and is never discarded, the converted V1 rules are merged into it, and a
-  conflict on the same action+resource resolves by restrictiveness
-  (`resolveTopLevelPermissions`, `scripts/install/config-migration.mjs:1109-1152`;
-  `mergePermissionArrays`, `:1014-1068`).
+  applies. Restrictiveness (`allow` → `ask` → unrecognized → `deny`) only breaks
+  ties between rules of the *same* specificity.
+- **A V1 `permission` object and a V2 `permissions` array in the same config:** the
+  host reads `permissions`; a `permission` object alone is inert. Nothing in the
+  package merges or rewrites either — that was the converter's job, and it has no
+  caller.
 
-This replaces an earlier description in this document ("`allow → ask → unrecognized →
-deny`, so `deny` is always emitted last for an action"). That ordering was wrong about
-which rule wins when resources differ: it emitted a broad `deny` after a scoped
-`allow` and concluded the scoped allow was dead. The five measured hosts do the
-opposite — the later, more specific rule wins — so the correct reading of, for
-example, `mnemosyne` is that its memory-bank allow is live.
+**Ordering is the safety property, and it is yours to get right.** The host honours
+the *last* matching rule, so a block that puts a literal `deny` before `*: allow`
+lets the `allow` win, and nothing in the package re-sorts your config. No canonical
+agent file demonstrates a resource-scoped allow today — the shipped blocks are flat
+tool keys plus a `task:` map — so this rule only bites once you write a scoped rule
+yourself.
 
-**Suppression is reported, but only when it crosses a source boundary.** A `deny`
-persisted in the V2 `permissions` array that an incoming V1 `allow` neutralizes in a
-narrower scope — or the reverse — produces a warning naming both rules
-(`warnSuppressedPermissions`, `scripts/install/config-migration.mjs:237-264`).
-Intentional scoping written in one source is silent: `mnemosyne`'s `"*": deny` plus
-its `allow` in the memory bank is the shipping example, and warning on it would fire
-for the product's own templates.
-
-**Residual gap — a V2 `permissions` array inside an `agents` block is still
-passthrough.** When the config already carries a V2 `agents` block, its per-agent
-`permissions` arrays are copied into the result **without reordering** and without
-the suppression warning (`mergeManagedAgents`,
-`scripts/install/config-migration.mjs:864-884`; the `agents` branch of
-`migrateV1toV2` is `:1197-1205`). The specificity ordering above therefore holds for
-top-level permissions and for an agent whose rules were converted from V1
-(`:1186-1189`), **not** for a pre-existing V2 agent block: the order there is
-whatever was on disk, and this repository does not re-sort it. Because the host
-honours the *last* matching rule, a hand-written block that puts `<literal>: deny`
-before `*: allow` will let the `allow` win; that is the one place where the emitted
-order is not the safety property.
-
-Two further consequences, both verified by execution rather than reading:
-
-1. **Resource granularity survives.** A nested V1 value becomes one rule per
-   resource, so the orchestrator's `"*": allow` and the scoped denies do not
-   collapse into a single rule.
-2. **The `mnemosyne` template is enforced by scope, not by the broad deny alone.**
-   The scoped write/edit rules produce `{action: "edit", resource: "*",
-   effect: "deny"}` followed by `{action: "edit", resource:
-   ".pantheon/memory-bank/**", effect: "allow"}` and `{action: "edit", resource:
-   ".pantheon/deepwork/**", effect: "allow"}` (the same shape for `edit`) from
-   [`src/agents/mnemosyne.md:31-38`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/mnemosyne.md#L31-L38). Under specificity ordering the two literal
-   allows are emitted last and are the rules that decide writes inside those
-   directories; every other path matches only the `*` deny. The template's intent
-   and the host's behaviour agree.
-
-**Framing, preserved deliberately.** This assessment was made as a **lower bound on
-blast radius, not an estimate**. What is established is the shape of what remains:
-the table contains only mappings confirmed against a host, so keys outside it reach
-the host under their V1 spelling — `read` happens to coincide with a measured
-action, `mcp` has its own server-map translation, and the rest have no observed
-action at all. What is *not* established is how
-many installed configs carry those unobserved keys or what a given host does with an
-unrecognised action — both require inspecting installed configs and host behaviour
-respectively. Treat the count of affected keys as a floor, never as a total.
-
-**A second, documented gap on the same path.** The installer writes the V1 spelling
-`permission` (`scripts/install/opencode.mjs:2083`) while V2 reads `permissions`. Both
-files record this as known debt rather than fixing it
-(`scripts/install/opencode.mjs:308-311`,
-`scripts/install/config-migration.mjs:798-802`), because choosing a winner changes
-what an install writes. The migration's own managed-field list uses the V2 name
-(`scripts/install/config-migration.mjs:804-812`), and a drift guard asserts the two
-managed-field lists match as sets (`scripts/install/config-migration.mjs:830-838`). So
-the *field lists* are kept in sync; the *spelling the installer writes* is not.
-
-Verified consequence: when the migration runs, the agent ends up with a single
-`permissions` key and the installer's canonical value **overwrites** a user's
-hand-written `permissions` on that agent — because `permissions` is
-framework-managed. The user's tightening does not survive an install. This is
-consistent with the managed-field contract, but it is the opposite of what "the
-installer's merge is additive" suggests.
+**The retired known debt is closed with the writer.** The installer wrote the V1
+spelling `permission` while 2.x reads `permissions`, and its per-agent overwrite
+could replace a hand-written `permissions` array. Neither can happen now: there is
+no writer. Nothing in the package touches your permission keys.
 
 #### MCP rules: the form the host evaluates
 
@@ -524,22 +438,18 @@ this round, the host synthesises the action **`<server>_<tool>`** and always pas
 |---|---|
 | `{action: "<server>_*", resource: "*", effect: "deny"}` | **Blocks.** The tool disappears from the catalog; the model never sees it. |
 | `{action: "<server>_*", resource: "*", effect: "allow"}` | **Allows** — the same gate, opposite effect. |
-| `{action: "<server>_<tool>", resource: "*", effect: "deny" \| "allow"}` | Matches that one tool. This is what the installer emits from an agent's `mcp_tools` allowlist (`deriveNativeMcpPermissions`, `scripts/install/opencode.mjs:346-390`), alongside the `_*` form. |
+| `{action: "<server>_<tool>", resource: "*", effect: "deny" \| "allow"}` | Matches that one tool — the per-tool form a hand-written config uses alongside `_*`. |
 | `{action: "<server>_*", resource: "*", effect: "ask"}` | **Not a prompt.** The host hides the tool instead. `ask` is not expressible for MCP in 2.x. |
-| `permission.mcp.<server>: allow \| deny` (the V1 object shape) | **Inert to the host**, but the V2 converter rewrites it to `{action: "<server>_*", resource: "*"}` (`convertMcpPermissions`, `scripts/install/config-migration.mjs:371-401`). So the installed rule gates; the raw key alone would not. |
-| `permission.mcp.<server>: ask` (the V1 object shape) | **No rule is emitted**, with a warning (`:389-396`): translating `ask` would silently hide the tool. |
+| `permission.mcp.<server>: allow \| deny` (the V1 object shape) | **Inert to the host.** Nothing rewrites it any more, so it gates nothing; write the `{action, resource, effect}` rule instead. |
+| `permission.mcp.<server>: ask` (the V1 object shape) | **Inert**, and it hides nothing either: no rule and no warning is produced. |
 | `{action: "mcp", resource: …, effect: …}` | **Inert.** The action name is never produced for an MCP call. |
 | Any `resource` other than `"*"` on an MCP rule | **Inert.** The host supplies `["*"]` itself. |
 
-The installer keeps its `permission.mcp.*` defaults for V1 compatibility
-(`scripts/install/opencode.mjs:966-998`). On V2, `allow` and `deny` defaults are
-translated into `<server>_*` rules, but the two servers whose default is `ask`
-(`pantheon-code-mode`, `pantheon-vision`) produce **no rule**: the user is warned
-that the default is unenforceable (`S.mcpAskNotEnforceable`,
-`scripts/install/strings.mjs:49-52`) instead of being given a silent gate. The
-enforceable form is `<server>_*` with `deny`, or disabling the server in the host's
-MCP config. This is why "`permission.mcp.*` protects the tools" is only true of
-`allow`/`deny`, and only because the converter rewrites them.
+The enforceable form is `<server>_*` with `deny` or `allow`, or disabling the server
+in the host's MCP config. There is no default to inherit: the binder that would have
+translated `permission.mcp.*` defaults — including the two servers whose default was
+`ask`, `pantheon-code-mode` and `pantheon-vision` — was the retired installer's, and
+it is gone.
 
 Two plugin tools are outside this gate entirely. `hashline_edit` and
 `vision_describe` reach the model through Code Mode, and the host emits **no
@@ -550,33 +460,32 @@ direction.
 
 ## Which permission layer is load-bearing
 
-The four layers above can disagree. This section identifies which one decides
+The three layers above can disagree. This section identifies which one decides
 behavior and how the generated agent table relates to the canonical files.
 
 ### 2.6 Which layer is load-bearing
 
 Stated plainly, with the evidence.
 
-**Layer 3, the installed config, is load-bearing.** It is the only layer the host
-reads at session time, and it is built from the seven frontmatter keys in
-[§2.4](#24-layer-3-the-config-the-installer-seeds). Everything the installer does
-not extract is decorative *with respect to that config* — which, per §2.4, includes
-the `tools` map, `skills`, `reasoning_effort` and `visible`. `mcp_tools` is **not** on
-that list: it does reach the config, just never as a key of its own — it is translated
-into per-server `permission` rules by `deriveNativeMcpPermissions`
-(`scripts/install/opencode.mjs:346-390`, folded in at `:1855-1859`). What the host
-reads there is `permission`, not `mcp_tools`.
+**Layer 3, the plugin's runtime guards, is load-bearing.** It is the only layer in
+this package that can stop a call, and it decides the read-only question through
+`DEFAULT_BLOCKED_TOOLS`, the delegation question through the caller/target matrix,
+and the orchestrator's source-read question through `zeusReadGuard`
+([§2.4](#24-layer-3-the-plugins-runtime-guards)).
+
+**Layer 1 (frontmatter) is load-bearing only through the roster.** `mode`,
+`temperature`, `reasoning_effort` and the body reach the host because the plugin
+registers them ([§2.2](#22-layer-1-per-agent-frontmatter)). The rest of a frontmatter
+block is intent that nothing carries: no `permission:`, no `mcp_tools`, no `tools:`
+map, no `skills`, no `visible`.
 
 **A qualification on "decorative", because it is easy to overread.** Decorative here
 means *no code in this repository reads it*. It does not mean the host ignores it.
-The agent files are installed and referenced by path, so a key the installer never
-copies is still available to whatever the host chooses to parse from an agent
-definition. Whether it is honoured is [UNVERIFIED](#5-open-questions-and-known-issues).
+The agent files are installed and referenced by path, so a key nothing copies is
+still available to whatever the host chooses to parse from an agent definition.
+Whether it is honoured is [UNVERIFIED](#5-open-questions-and-known-issues).
 The distinction matters: the claim is about this repository's read graph, not about
 the host's.
-
-**Layer 1 (frontmatter) is load-bearing only for those seven keys.** The rest of a
-frontmatter block is documentation of intent that the installer will not carry.
 
 **Layer 2 (`routing.yml`) grants and delegates nothing.** Only the
 `presets:` block, `agents.<a>.skills` and `permission.task` are read at runtime
@@ -585,8 +494,6 @@ the advisory local decision router, which narrows recommendations and dispatches
 The `*: allow` rule in `permission.task` is the permissive default that reader needs in
 order to load at all; it does not grant anything. The enforced matrix is code
 (`src/pantheon/delegation-policy.ts`, `src/pantheon/delegation-enforce.ts`).
-
-**Layer 4 is load-bearing on the V2 path and absent on the V1 path.**
 
 **The `tools:` map and a `permission:` block are not equivalent.** This is the
 distinction that has already bitten this project, and the difference has two halves:
@@ -604,10 +511,11 @@ distinction that has already bitten this project, and the difference has two hal
    merely fails the call is a host-side question. Recorded here as **UNVERIFIED** —
    the answer is not in this repository.
 
-The practical rule that follows, and the one to check first when an agent can do
-something it should not: **`grep` for the tool name inside `permission:` in the
-agent's own file.** If it is not there, the installed config does not carry it, and
-no permission in this repository prevents the call.
+Today both halves are moot in one respect worth stating: with no config writer, a
+`permission:` block that lives only in an agent file refuses nothing either. The
+practical rule when an agent can do something it should not: check the guards in
+[§2.4](#24-layer-3-the-plugins-runtime-guards) first, then your own `opencode.json`.
+A name absent from both is not prevented by anything in this repository.
 
 ### 2.7 The agent table in `AGENTS.global.md`
 
@@ -628,7 +536,7 @@ standalone script whose dynamic frontmatter parser would omit Zeus because
   and repository search finds no importer), and
 - [`src/agents/zeus.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/zeus.md) **does** declare `name: zeus`.
 
-The active build and installer use `scripts/build-agents-md.mjs`, which emits both
+The active build uses `scripts/build-agents-md.mjs`, which emits both
 project and global artifacts and keeps all 8 agents in the shared table.
 
 ---
@@ -695,7 +603,7 @@ Three layers again, and this time they do not all agree.
 
 | Layer | Says | Enforced by |
 |---|---|---|
-| Frontmatter `permission.task` | Orchestrator: `"*": allow`. `hermes`/`athena`: `"*": deny, apollo: allow`. All others: `"*": deny`. | The host, from the installed config. It reaches the config (verified, [§2.4](#24-layer-3-the-config-the-installer-seeds)), and the host applies the assumed glob semantics — **measured, PASS** on all five hosts: D1 lets `apollo` complete with 1 child session, D2 denies `demeter` with 0 child sessions ([`bench/results/p05-permission-matrix-2026-10-22.md:75-76`](https://github.com/ils15/pantheon-opencode/blob/main/bench/results/p05-permission-matrix-2026-10-22.md#L75-L76); [§5](#5-open-questions-and-known-issues) row 5) |
+| Frontmatter `permission.task` | Orchestrator: `"*": allow`. `hermes`/`athena`: `"*": deny, apollo: allow`. All others: `"*": deny`. | Nothing today, unless you write the rules into your own config. The block reaches no config file ([§2.4](#24-layer-3-the-plugins-runtime-guards)). Where a config carries such rules, the host applies these glob semantics — **measured, PASS**: D1 lets `apollo` complete with 1 child session, D2 denies `demeter` with 0 child sessions ([`bench/results/p05-permission-matrix-2026-10-22.md:75-76`](https://github.com/ils15/pantheon-opencode/blob/main/bench/results/p05-permission-matrix-2026-10-22.md#L75-L76); [§5](#5-open-questions-and-known-issues) row 5) |
 | Routing matrix (`agents.<a>.subagent_can_delegate_to`) | Same intent, per agent. Enforced as a consistency invariant by the repo validator (`scripts/validate-routing.mjs:236`) and `can_delegate` by `scripts/validate-routing.mjs:214`. | The validator, not the runtime |
 | Runtime matrix (`isDelegationAllowed`) | Orchestrator → anyone; `athena`/`hermes` → `apollo` only; **everything else denied** ([`src/pantheon/delegation-enforce.ts:138`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L138)) | **The plugin's tool hook** |
 
@@ -758,21 +666,22 @@ for orchestrator state. A planner should not assume reusing one reuses the other
 
 ## Delegation by host generation
 
-The delegation mechanics above apply to both contracts; what a planner can rely
-on depends on the host generation selected at install time.
+The delegation mechanics above are the package's; what a planner can rely on
+depends on which plugin contract the running host actually exercises.
 
 ### 3.5 Per host generation: what you can rely on
 
-**This section is conditional by construction.** "V1" and "V2" here mean the two
-plugin contracts Pantheon ships, selected at install time by a generation gate
-(`scripts/install/opencode-version.mjs:213`). They are not statements about any
-particular host build. The installer registers a different plugin set per contract
-and strips the other's entries (`scripts/install/opencode.mjs:1075`, `scripts/install/opencode.mjs:1106`), so
-this is a genuine fork, not a preference.
+**This section is conditional by construction.** "V1" and "V2" here name the two
+plugin contracts Pantheon has shipped. They are not statements about any
+particular host build. Nothing selects between them at install time any more: the
+retired installer wrote a different plugin set per contract and stripped the
+other's entries, and no replacement does that. The V1 column is retained because
+the measurements behind it were taken against that contract; it is not a
+configuration this package can put you in.
 
 The V2 adapter maintains an explicit list of what it does not implement, seeded in a
-plain-`.mjs` module so the plugin, the installer and `doctor` all read the same
-strings ([`src/pantheon/v2-unsupported.mjs:55`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/v2-unsupported.mjs#L55)). Two of those entries decide what a
+plain-`.mjs` module the plugin and `doctor` read
+([`src/pantheon/v2-unsupported.mjs:55`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/v2-unsupported.mjs#L55)). Two of those entries decide what a
 planner may rely on.
 
 #### Delegation: available on both contracts, but with a different enforcement floor
@@ -901,7 +810,7 @@ the delegation tool is in their blocked-tool list.
 #### The board: available on V1, absent on V2
 
 This is the part with no existing documentation, and the part whose absence is now
-**announced** rather than silent — at install time and in `doctor`.
+**announced** rather than silent — in `doctor`.
 
 **On the V2 contract there is no board.** Not "a reduced board" — the state machine,
 the store and the client it needs are all reachable only from the V1 plugin, which
@@ -936,19 +845,17 @@ board-shaped bookkeeping simply does not happen. A workflow whose step is "regis
 job, then poll the board for completion" still hangs on the poll with a job that was
 never registered.
 
-What changed is the **notice**, not the capability. Two surfaces now state the
-reduction instead of leaving a planner to infer it from silence:
+What changed is the **notice**, not the capability. `doctor` states the reduction
+instead of leaving a planner to infer it from silence: a standing health finding,
+section H4, at `warn` level when the V2 generation is registered
+(`scripts/doctor.mjs`). It never changes the exit code: a V2 install is a supported
+configuration, not a broken one.
 
-- **At install.** A V2-generation install prints the unsupported-feature list next to
-  the existing V2 target notice (`scripts/install/opencode.mjs:546`).
-- **In `doctor`.** The reduction is a standing health finding, section H4, at `warn`
-  level when the V2 generation is registered (`scripts/doctor.mjs:1560`). It never
-  changes the exit code: a V2 install is a supported configuration, not a broken one.
-
-Both read the same frozen seed the plugin builds its live list from
-([`src/pantheon/v2-unsupported.mjs:55`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/v2-unsupported.mjs#L55)), so the two surfaces cannot report a reduction
-the plugin does not, or miss one it does. Neither surface helps a workflow *mid-flight*:
-the notice arrives before you depend on the board, not when a dispatch goes unrecorded.
+`doctor` reads the same frozen seed the plugin builds its live list from
+([`src/pantheon/v2-unsupported.mjs:55`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/v2-unsupported.mjs#L55)), so the report cannot state a reduction
+the plugin does not, or miss one it does. The notice does not help a workflow
+*mid-flight*: it arrives before you depend on the board, not when a dispatch goes
+unrecorded.
 
 Two V1-specific behaviours worth stating conditionally as well, since both are
 recorded as observations of specific host builds rather than as guarantees:
@@ -997,20 +904,19 @@ layers themselves are described in section 2.
 
 | Disagreement | Consequence |
 |---|---|
-| `routing.yml` global `permission.task` vs per-agent frontmatter | The YAML reads as a global default but is decorative; frontmatter and the installed config carry the rule. |
+| `routing.yml` global `permission.task` vs per-agent frontmatter | The YAML reads as a global default but is decorative; neither reaches a config file unless you write it there. |
 | `routing.yml` board settings vs the shared-board factory | Same values, two sources; editing the YAML no-ops. |
 | `routing.yml` timeouts vs the instructions timeout table | Two independent sources; the instructions table is what the model sees. |
 | `permission:` vs `tools:` | Two mechanisms, no validator comparing them, different failure modes. |
-| Installer writes `permission` (V1) vs V2 reads `permissions` | Known debt: on V2 the installer value overwrites a user's hand-written `permissions` on a managed agent. |
-| Translation map vs emitted action vocabulary | Only host-confirmed mappings are carried; keys outside the table keep the V1 spelling. |
-| INSTALLATION's V2 permission example vs the converter | The example is stale; the converter emits `{action, resource, effect}`. |
-| INSTALLATION's V2 MCP example vs the merge | The wrapper form is normalised away by the converter. |
+| Frontmatter `permission:` vs the plugin's guards | The frontmatter block is intent; only the guards in [§2.4](#24-layer-3-the-plugins-runtime-guards) and your own config refuse a call. |
+| A V1 `permission` object vs the 2.x `permissions` array | The host reads `permissions`; the V1 object is inert, and nothing rewrites it any more. |
+| INSTALLATION's V2 permission example vs the host's form | Write `{action, resource, effect}` yourself; no converter normalises anything. |
 | Routing matrix vs board path | The matrix is enforced on the native path only. |
 | Board concurrency cap vs root dispatch | The per-agent cap is internal and does not bound root `subagent` concurrency. |
 | Orchestrator depth counter vs session hierarchy | The plugin's parent-child hierarchy is the enforced mechanism. |
 | `AGENTS.global.md` role table vs canonical agents | The table is a generator string, not rendered. |
 | Broad coverage report vs focused gates | The broad report is report-only; Python MCP and V2 plugin have separate 80% gates. |
-| `permission.mcp.*` vs what the host evaluates | The host evaluates `<server>_<tool>`; the V2 converter rewrites allow/deny and drops `ask`. |
+| `permission.mcp.*` vs what the host evaluates | The host evaluates `<server>_<tool>`/`<server>_*`; the V1 key is inert and nothing translates it. |
 
 ## 5. Open questions and known issues
 
@@ -1025,10 +931,10 @@ product limitations. They are not silently `UNVERIFIED`:
   hiding or failing; whether `mcp_tools`, `visible`, `skills`, and
   `reasoning_effort` are honoured; whether a blocking status tool exists on a
   given runtime; whether background completion is observable.
-- **Known Issues:** `ask` is not expressible for MCP on 2.x, so the installer
-  warns per server; `hashline_edit` and `vision_describe` have no host
-  permission gate; the number of installed configs affected by the incomplete
-  translation map is covered by remediation, not by a GO gate.
+- **Known Issues:** `ask` is not expressible for MCP on 2.x, so an `ask` rule hides
+  the tool instead of prompting; `hashline_edit` and `vision_describe` have no host
+  permission gate; and no config-generation step exists, so every rule a deployment
+  needs is hand-written and unverified against the next host minor.
 - **Explicitly not measured:** whether `websearch` is gated. No delivered
   config emits it; a `permission.evaluate` probe would settle it.
 

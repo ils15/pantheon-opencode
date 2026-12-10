@@ -1,6 +1,6 @@
 # Matriz de Capacidades dos Agentes
 
-Esta tabela consolida o que cada um dos 14 agentes pode e não pode fazer dentro do OpenCode.
+Esta tabela consolida o que cada agente pode e não pode fazer dentro do OpenCode.
 
 | Agente | Domínio Principal | Edit Code? | Bash / Shell? | Quando Chamar? |
 |---|---|:---:|:---:|---|
@@ -10,11 +10,7 @@ Esta tabela consolida o que cada um dos 14 agentes pode e não pode fazer dentro
 | **@hermes** | Backend & APIs | ✅ `allow` | ✅ `allow` | Endpoints REST, regras de negócio, testes unitários backend. |
 | **@aphrodite** | Frontend & UI/UX | ✅ `allow` | ✅ `allow` | Componentes React/Next, Tailwind, acessibilidade WCAG. |
 | **@demeter** | Banco de Dados & SQL | ✅ `allow` | ✅ `allow` | Migrations (Alembic/Prisma), schemas e otimização de queries. |
-| **@themis** | Auditoria & Segurança | ❌ `deny` | ✅ `allow` (read) | Revisão de código, linters, checagem de segredos e conformidade. |
-| **@talos** | Hotfixes Express | ✅ `allow` | ✅ `allow` | Ajustes rápidos, correção de bugs pontuais e pequenos CSS. |
-| **@prometheus**| DevOps & Docker | ✅ `allow` | ✅ `allow` | Dockerfiles, pipelines CI/CD do GitHub Actions e deploy. |
-| **@hephaestus**| IA & Pipelines LLM | ✅ `allow` | ✅ `allow` | Integração com provedores de IA, prompts e pipelines de embeddings. |
-| **@gaia** | Sensoriamento Remoto | ❌ `deny` | ❌ `deny` | Processamento de imagens de satélite e dados geoespaciais. |
-| **@iris** | Git & Releases | ✅ `allow` | ✅ `allow` (git) | Abertura de PRs, criação de tags e notas de release. |
-| **@mnemosyne** | Memory Bank & ADRs | ⚠️ `.pantheon/**` | ❌ `deny` | Documentação de decisões de arquitetura duráveis. |
-| **@nyx** | Testes Adversariais | ❌ `deny` | ❌ `deny` | Testes de estresse, caos e simulação de entradas anômalas. |
+| **@themis** | Auditoria & Segurança | ❌ `deny` | ✅ `allow` | Revisão de código, linters, checagem de segredos e conformidade. |
+| **@iris** | Git, Releases & Memory Bank | ❌ `deny` | ⚠️ `git`/`gh` | Abertura de PRs, tags, releases e custódia do Memory Bank/ADRs. |
+
+Workers efêmeros (`hotfix`, `infra-ci`, `ai-pipeline`, `observability`, `memory-adr`) não são agentes registrados: são sessões descartáveis criadas pelo orquestrador para fatias isoladas, com o papel e as permissões do agente base correspondente.

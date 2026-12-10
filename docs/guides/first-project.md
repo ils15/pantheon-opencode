@@ -10,7 +10,7 @@ This practical guide walks you through using **Pantheon** step-by-step, from ini
 
 Pantheon is not a monolithic prompt or a generic chatbot: it is a **multi-agent orchestration framework for OpenCode**.
 
-Rather than overloading a single model with architecture, backend, frontend, SQL, and testing, Pantheon delegates tasks to **8 canonical agents** (plus `spawn_ephemeral` slice workers) with clear boundaries and permissions.
+Rather than overloading a single model with architecture, backend, frontend, SQL, and testing, Pantheon delegates tasks to its **canonical agent roster** (plus `spawn_ephemeral` slice workers) with clear boundaries and permissions.
 
 ```mermaid
 flowchart TD
@@ -38,18 +38,10 @@ flowchart TD
 Install Pantheon once as a native OpenCode 2.x plugin (works in any directory, with no per-project copy clutter):
 
 ```bash
-# Recommended: register native plugin globally or in the project
 opencode plugin add pantheon-opencode
-
-# Optional: also inject project AGENTS.md / .opencode overrides if desired
-npx pantheon-opencode init --project --no-mcp
 ```
 
-Verify installation health inside OpenCode via `/pantheon-settings` (**Doctor**) or from the terminal:
-
-```bash
-npx pantheon-opencode doctor
-```
+Verify installation health inside OpenCode via `/pantheon-settings` → **Diagnostics** (and → **About** for the running version and registered surfaces).
 
 ---
 

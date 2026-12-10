@@ -415,7 +415,7 @@ before any release credential is exposed.
 | (f) metadata | `scripts/release-gates.mjs metadata`: `version-check.mjs` + `validate-node-engine-policy.mjs` + `docs:check-cookbook` | manifests drift, the channel/version shape is wrong, or the SHA is not 40 hex | `metadata.json` |
 
 The install canary configures the installed package's `src/plugin-v2` directory
-using the installer's object-form `plugins` entry, so imports resolve against the
+using the object-form `plugins` entry, so imports resolve against the
 installed package's runtime dependencies rather than a checkout shim. A
 preflight turn fails the canary before catalog assertions if the installed plugin
 does not register `hashline_edit` with its output descriptor. The canary then
@@ -499,8 +499,8 @@ product defect.
 ## Memory MCP packaging
 
 [`src/mcp/memory_mcp.py`](https://github.com/ils15/pantheon-opencode/blob/main/src/mcp/memory_mcp.py) is the canonical Memory MCP server. The
-`scripts/memory_mcp.py` source-tree entrypoint delegates to it, and the runtime
-installer copies the canonical source into the installed scripts directory.
+`scripts/memory_mcp.py` source-tree entrypoint delegates to it; both files ship in
+the package, and nothing copies one over the other at install time.
 `tests/test_mcp_scripts_sync.py` checks that the compatibility entrypoint exposes
 the same tool list as the canonical server.
 
@@ -659,10 +659,9 @@ artifact and it does not rewrite history.
 ### Trigger
 
 Roll back when a blocking defect is discovered **after** the stable publication
-and `latest` carries a regression that prevents use — for example an installer
-that cannot complete, or a package that does not start on the supported OpenCode
-line. A defect that can wait for the next patch does not qualify: publish
-forward instead.
+and `latest` carries a regression that prevents use — for example a package that
+does not start on the supported OpenCode line. A defect that can wait for the
+next patch does not qualify: publish forward instead.
 
 ### Restore the stable channel
 
@@ -800,7 +799,7 @@ and fails the run when an archive has stopped landing.
 | Method | Best for | How |
 |---|---|---|
 | **npm package** | Dev workflow / CI | `npm install pantheon-opencode` (stable) or `npm install pantheon-opencode@beta` |
-| **Pantheon Installer** | New / existing projects | `npx pantheon-opencode init` |
+| **OpenCode plugin** | Any project, global or per-project | `opencode plugin add pantheon-opencode` |
 | **GitHub Release** | Downloads / CI | Source archives from [Releases page](https://github.com/ils15/pantheon-opencode/releases) |
 | **GitHub Template** | New projects | "Use this template" on GitHub |
 | **Git clone + copy** | Selective setup | `git clone` and copy only what you need |

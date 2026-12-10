@@ -1,6 +1,6 @@
 {
   "name": "pantheon-opencode",
-  "version": "2.5.2",
+  "version": "2.6.0",
   "description": "Multi-agent orchestration for OpenCode — 8 canonical agents + on-demand ephemeral workers, TDD, Themis review gates.",
   "type": "module",
   "workspaces": [
@@ -86,7 +86,6 @@
     "README.md",
     "src/mcp/*.txt",
     "commands/*.md",
-    "pantheon.schema.json",
     "skills-lock.json",
     "scripts/*.sh",
     "src/agents/*.md",

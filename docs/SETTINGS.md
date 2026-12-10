@@ -89,10 +89,9 @@ monthly / per-decision USD caps alongside the read-only decision gradient refere
 
 - **Changelog:** browse recent release notes right inside the settings window.
 
-### `Doctor` & `Sobre` / `About`
-- **Doctor:** inline file-derived health check (install state version, Node.js
-  runtime floor, overrides validity, and decision config presence) complementing
-  `npx pantheon-opencode doctor`.
+### `Diagnostics` & `Sobre` / `About`
+- **Diagnostics:** inline file-derived health check (install state version,
+  Node.js runtime floor, overrides validity, and decision config presence).
 
 ![Pantheon Settings Doctor tab](assets/tui/settings-doctor.png)
 

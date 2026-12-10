@@ -2,7 +2,7 @@
 
 > 🇺🇸 **English version available:** [Read in English](../MCP.md)
 
-O Pantheon inclui **cinco servidores locais MCP em Python via stdio**. Eles iniciam automaticamente com o OpenCode e cobrem memória de projeto, persistência de checkpoints, recursos do framework, execução confinada de scripts e visão multimodal.
+O Pantheon inclui **cinco servidores locais MCP em Python via stdio** que cobrem memória de projeto, persistência de checkpoints, recursos do framework, execução confinada de scripts e visão multimodal. Eles **não** sobem sozinhos: o registro é um passo manual, descrito abaixo.
 
 Esta página detalha a configuração dos servidores MCP, pontos de entrada, allowlists por agente e pinos de versão. As assinaturas completas das ferramentas estão em [Ferramentas MCP](../mcp-tools.md); a política de gerenciamento de memória está documentada em [Memória](../MEMORY.md).
 
@@ -32,13 +32,13 @@ flowchart LR
 
 ## Pinos de Versão do Runtime
 
-O runtime empacotado fixa o SDK Python do MCP em `mcp==2.2.0` e o framework FastMCP em `fastmcp==4.1.2`. O código dos servidores importa `FastMCP` diretamente de `fastmcp` (o SDK v2 removeu a reexportação legada `mcp.server.fastmcp`). A instalação cria um ambiente virtual Python isolado a partir do manifesto em `src/mcp/`.
+O runtime empacotado fixa o SDK Python do MCP em `mcp==2.2.0` e o framework FastMCP em `fastmcp==4.1.2`. O código dos servidores importa `FastMCP` diretamente de `fastmcp` (o SDK v2 removeu a reexportação legada `mcp.server.fastmcp`). O manifesto do ambiente correspondente é `src/mcp/requirements-mcp.txt`; criar e popular esse ambiente isolado é um passo manual, assim como o registro.
 
 ---
 
 ## Pontos de Entrada (Entrypoints)
 
-O instalador declara os cinco servidores em `scripts/install-mcp.mjs` e os registra na configuração do host. Cada servidor é um script real e independente:
+Cada ponto de entrada é um script real e independente, não um `server.py` compartilhado:
 
 | Servidor | Ponto de Entrada | Ferramentas | Recursos |
 |---|---|---|---|
@@ -48,13 +48,17 @@ O instalador declara os cinco servidores em `scripts/install-mcp.mjs` e os regis
 | `pantheon-persistence` | `scripts/mcp_persistence.py` | 6 | — |
 | `pantheon-vision` | `src/mcp/pantheon_vision.py` | 3 | — |
 
-A instalação grava caminhos absolutos para o interpretador do venv e o script do servidor. O `pantheon-memory` usa `src/mcp/memory_mcp.py` como sua fonte de runtime canônica. O `pantheon-vision` é implementado a partir do código canônico em `scripts/pantheon_vision.py`.
+Os pontos de entrada foram renomeados para longe do token compartilhado `*_server.py`; o mapa de nome antigo → atual é `MCP_ENTRYPOINT_RENAMES` (`scripts/install/config-migration.mjs:521`).
+
+**O registro não é automatizado.** Os servidores fazem parte do layout do pacote, mas nenhum código do plugin escreve configuração `mcp` e o antigo helper `install-mcp.mjs` não existe mais — não há caminho de registro suportado. Um servidor que você adiciona manualmente é responsabilidade sua: veja [Adicionando um servidor MCP customizado](../MCP.md#adding-a-custom-mcp-server) para o formato da config e [Allowlists por agente](#allowlists-de-permisses-por-agente) para a concessão do lado do agente.
+
+O `pantheon-memory` usa `src/mcp/memory_mcp.py` como sua fonte de runtime canônica; `scripts/memory_mcp.py` é um ponto de entrada de compatibilidade na árvore de fontes que delega a ele. Não mantenha uma segunda cópia da fonte.
 
 ---
 
 ## Configuração no OpenCode
 
-O instalador grava o seguinte formato no `opencode.json`:
+O Pantheon não grava este formato por você. Adicione um servidor e sua concessão do lado do agente manualmente quando quiser ferramentas MCP em uma sessão:
 
 ```json
 {
@@ -80,7 +84,7 @@ Reinicie o OpenCode após alterar qualquer configuração MCP. Os servidores sã
 
 ## Allowlists de Permissões por Agente
 
-O instalador lê a lista `mcp_tools` de cada arquivo canônico em `src/agents/*.md` e gera permissões nativas por agente. Para cada servidor do Pantheon, ele bloqueia o coringa (`deny`) primeiro e, em seguida, libera apenas as ferramentas declaradas. Servidores MCP externos do usuário não são alterados.
+Cada arquivo canônico em `src/agents/*.md` declara, em `mcp_tools`, quais ferramentas MCP aquele agente pode usar. Para cada servidor do Pantheon, a declaração bloqueia o coringa primeiro e depois libera apenas as ferramentas nomeadas. Um servidor omitido é negado para aquele agente; servidores MCP externos do usuário não são alterados.
 
 | Agente | Recursos | Code-mode | Memory | Persistence | Vision |
 |---|---|---|---|---|---|
@@ -128,6 +132,6 @@ Lida com dados efêmeros da sessão atual:
 
 ### 5. `pantheon-vision`
 Servidor de visão local que realiza análise e extração de informações de imagens e capturas de tela:
-- `describe_image` — Descrição estruturada de interfaces e gráficos.
-- `ocr_image` — Extração de texto de telas e diagramas.
-- `analyze_ui` — Mapeamento de componentes e hierarquia visual para o `@aphrodite`.
+- `vision_describe` — Descrição estruturada de interfaces e gráficos.
+- `vision_ocr` — Extração de texto de telas e diagramas.
+- `vision_analyze` — Mapeamento de componentes e hierarquia visual para o `@aphrodite`.

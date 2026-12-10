@@ -9,7 +9,7 @@
 [Português (Brasil)](README.pt-BR.md) · [Docs Portal](https://ils15.github.io/pantheon-opencode/) · [Glossary](docs/reference/glossary.md) · [Repository](https://github.com/ils15/pantheon-opencode) · [MIT License](LICENSE)
 
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Node](https://img.shields.io/badge/node-%E2%89%A526.4.0-339933)](package.json)
+[![Node](https://img.shields.io/badge/node-%E2%89%A526.3.0-339933)](package.json)
 [![OpenCode](https://img.shields.io/badge/opencode-2.x-black)](https://opencode.ai/)
 [![Docs](https://img.shields.io/badge/docs-portal-indigo)](https://ils15.github.io/pantheon-opencode/)
 
@@ -79,7 +79,7 @@ flowchart LR
 
 ## 5. How to start (3 steps)
 
-Requirements: [OpenCode](https://opencode.ai/docs/) **2.x** and Node.js **≥ 26.4.0** ([compatibility](docs/COMPATIBILITY.md)).
+Requirements: [OpenCode](https://opencode.ai/docs/) **2.x** and Node.js **≥ 26.3.0** ([compatibility](docs/COMPATIBILITY.md)).
 
 1. **Install as a native OpenCode plugin** (zero copied files, works in any directory):
    ```bash
@@ -107,7 +107,7 @@ src/pantheon/     native TypeScript tools, Custom Specialists, Task Steps, FTS5 
 src/skills/       26 skills loaded on demand
 src/mcp/          native Node.js MCP bridge (pantheon-mcp-server.mjs)
 src/plugins/      OpenCode plugin + high-density TUI sidebar & Desktop Cockpit
-scripts/          installer, doctor, test-slice, release tooling
+scripts/          build, doctor, test-slice, release tooling
 docs/             bilingual documentation portal (EN & pt-BR)
 examples/         runnable reference projects
 tests/            Node and TypeScript test suites

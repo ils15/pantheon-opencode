@@ -75,19 +75,19 @@ present when the process calls it. Unset, empty, and any other value leave it
 disabled. When disabled, it returns `decision: "abstain"` and
 `reasonCode: "DISABLED"`.
 
-The user-level `enabled` flag and `decision-router enable`/`disable` commands
-control the local per-turn recommendation only. They do not activate direct-
-provider egress; no combination of legacy provider/consent/budget settings does.
+The user-level `enabled` flag controls the local per-turn recommendation only.
+It does not activate direct-provider egress; no combination of legacy
+provider/consent/budget settings does.
 
-## User-level settings and budget tooling
+## User-level settings and budget state
 
-The provider, model, consent, cap, period, and ledger commands manage stored
-administrative state. The `enabled` preference alone is consulted by the local
-per-turn recommendation. The remaining state additionally gates the explicit
-native `pantheon_jev_decide` tool: egress requires `enabled`, `egress_consent`,
-exactly one cap-valid native candidate, and a confirmed budget period in the
-ledger. Those settings still do not activate any per-turn provider egress.
-Native candidate mapping and the full gate chain are documented in
+Provider, model, consent, cap, period, and ledger state is stored administrative
+data. The `enabled` preference alone is consulted by the local per-turn
+recommendation. The remaining state additionally gates the explicit native
+`pantheon_jev_decide` tool: egress requires `enabled`, `egress_consent`, exactly
+one cap-valid native candidate, and a confirmed budget period in the ledger.
+Those settings still do not activate any per-turn provider egress. Native
+candidate mapping and the full gate chain are documented in
 [V2 native Decisions](native-decisions.md).
 
 Runtime preferences and caps are user-level, not project-level and not OpenCode
@@ -97,84 +97,34 @@ global configuration. The non-secret JSON file is
 private `0700` Pantheon directory. The separate SQLite admission ledger is
 `$XDG_STATE_HOME/pantheon/decision-budget.sqlite` (default
 `~/.local/state/pantheon/decision-budget.sqlite`), also user-owned/private. Neither
-file stores API credentials. The installer may retain a legacy target preference;
-it is not runtime authority. Only this user-level configuration is consulted.
+file stores API credentials. A `.pantheon/install-state.json` record may retain a
+legacy target preference; it is not runtime authority. Only this user-level
+configuration is consulted.
 
-```sh
-npx pantheon-opencode decision-router help
-npx pantheon-opencode decision-router setup-model opencode-console-jev/jev-1.13 --monthly-usd 5 --per-decision-usd 0.10
-npx pantheon-opencode decision-router doctor
-npx pantheon-opencode decision-router status [--target <dir>]
-npx pantheon-opencode decision-router setup [--apply] [--json] [--target <dir>] [--selection <value>] [--accept-migration]
-npx pantheon-opencode decision-router preview
-npx pantheon-opencode decision-router select openai-decisions/gpt-6-luna
-npx pantheon-opencode decision-router enable openai-decisions gpt-6-luna
-npx pantheon-opencode decision-router enable
-npx pantheon-opencode decision-router consent yes
-npx pantheon-opencode decision-router caps user --monthly-usd 5 --per-decision-usd 0.10
-npx pantheon-opencode decision-router caps provider openai-decisions --monthly-usd 5 --per-decision-usd 0.10
-npx pantheon-opencode decision-router caps model openai-decisions gpt-6-luna --monthly-usd 5 --per-decision-usd 0.10
-npx pantheon-opencode decision-router period confirm --current none --next 2026-10
-npx pantheon-opencode decision-router holds
-npx pantheon-opencode decision-router holds release --provider <dead-provider> --reason "<why>"
-```
+There is **no CLI** for these settings. Pantheon ships as an OpenCode plugin with
+no `bin`, so the user-level JSON is edited by hand; nothing in the package
+provisions, previews, or reconciles it for you. The `enabled` preference alone is
+consulted by the local per-turn recommendation. Every other field is stored
+administrative state that additionally gates the explicit native
+`pantheon_jev_decide` tool: egress requires `enabled`, `egress_consent`, exactly
+one cap-valid native candidate, and a confirmed budget period in the ledger.
 
-`help`, `status`, `setup`/`preview` and `holds` are **read-only**: they do not
-create, migrate, or write the config or the SQLite ledger. They open the ledger
-through a separate read-only surface (`node:sqlite` with `readOnly: true`), so an
-absent database stays absent and an unknown schema is reported instead of being
-migrated. `holds` never reserves, reconciles, releases, or prunes — with one
-deliberate exception: `holds release --provider <p> --reason "<why>"` is the
-administrative correction for **dead routes only**. A provider that no longer
-exists in the route catalog can never reconcile its holds, so they would freeze
-budget forever; release archives every pending/uncertain hold of that provider
-into the ledger's `released_holds` audit table (schema v4) with the mandatory
-reason and frees the reserved budget. A live catalog provider is refused — its
-holds settle by reconciliation or roll off with the period. Earlier
-revisions opened the ledger for write from `status` and `holds`; that is fixed
-here and pinned by tests.
+Setting `provider`/`model` records a preference and nothing else: it never enables
+the router, never records consent, never opens the ledger, and never changes which
+candidates are enabled. Pointing the preference at a different provider/model
+**revokes** the consent recorded for the previous target, because that consent did
+not cover the new one; keeping the same target leaves consent untouched.
+`typesafe-jev` is accepted as a canonical provider id so a stored preference
+survives a read/write round trip instead of resetting to Local.
 
-`select` records a preference and nothing else: it never enables the router, never
-records consent, never opens the ledger, and never changes which candidates are
-enabled. Moving the selection to a different provider/model **revokes** the
-consent recorded for the previous target, because that consent did not cover the
-new one. Selecting the same target again leaves consent untouched.
-
-### Computed artifact preview (not a change plan)
-
-`setup` prints a diff of the artifacts this layer owns, and `preview` is the same
-command with `--apply` refused:
-
-- the user-level config `$XDG_CONFIG_HOME/pantheon/decision-router.json`;
-- with `--target <dir>`, that target's `.pantheon/install-state.json` when it
-  already exists (no state is ever fabricated for an unmanaged target).
-
-The comparison is content-based, using the snapshot method of the idempotency
-probe: `lstat` + SHA-256 + size + mode of the current file against the exact bytes
-the writer would produce (preview and writer share one serializer). Each artifact
-is therefore `create` (missing), `unchanged` (same hash) or `update` (different
-hash), and changed fields are listed by name with the value of an allowlisted set
-of activation flags only — never file contents or hashes.
-
-This deliberately is **not** the installer's "Change plan". A measured second
-idempotent apply announced `112 create` and created nothing, because the
-announcement described what writers were asked to do rather than what the target
-bytes are. The property a test pins here is the opposite: preview → `--apply` →
-preview reports `0 create · 0 update`, and a byte-level edit flips exactly the
-field that changed. `--apply` re-reads every artifact first and refuses the whole
-plan if anything moved since the preview.
-
-`--accept-migration` exists for one case only: rewriting a legacy-schema config
-that would migrate to `enabled: true`. Without the flag the plan is `BLOCKED` and
-nothing is written, so a preview/apply can never activate turn selection as a
-side effect.
-
-### No extra backup, and why that matters
-
-Installer backup sets accumulate one directory per application and contain
-credential-bearing material (API keys/tokens) by the installer's own log. The
-decision-layer setup path creates **no** backup and **no** copy: it writes only
-the artifacts in the preview and says so in its output.
+Budget facts are the same story: caps are local admission controls computed from
+explicit configuration, and they are not invoice guarantees. There are no default
+caps, no automatic period rollover, and no admission from a missing ledger. A
+pending or uncertain hold settles by reconciliation or rolls off with the period;
+the ledger also carries a `released_holds` audit table (schema v4) for the one
+administrative exception — a provider that no longer exists in the route catalog
+can never reconcile, so its holds are archived with a mandatory reason and the
+reserved budget is freed. A live catalog provider is refused that path.
 
 ### Install-state consistency
 
@@ -182,18 +132,9 @@ the artifacts in the preview and says so in its output.
 (`provider`, `egress_consent`). It is not runtime authority. Its only legal value
 is the projection of the user-level config (`projectDecisionRouterInstallState`),
 so the two surfaces cannot disagree about consent: the record never asserts
-consent the config does not have. `status --target <dir>` reports `consistent` or
-the exact divergent fields, and `setup --target <dir> --apply` reconciles them
-without touching `updated_at`. `typesafe-jev` is accepted as a canonical provider
-id so a projected record survives a read/write round trip instead of resetting to
-Local.
+consent the config does not have.
 
-File-ownership tracking is **partial and asymmetric**: `file_inventory` holds 53
-of 106 project artifacts and 0 of 107 global artifacts, and it covers neither
-`opencode.json` nor `AGENTS.md`. This preview therefore makes no claim about
-"everything the installer owns"; it compares the decision-layer artifacts.
-
-Legacy provider/model selection, consent, caps, and period commands only manage
+Legacy provider/model selection, consent, caps, and period settings only manage
 stored administrative state. They do not authorize or activate a production
 provider request. The manual `pantheon_local_decision` tool remains local: it
 does not read provider credentials, reserve provider usage, or call Fetch. The
@@ -309,9 +250,10 @@ npx tsx -e "import('pantheon-opencode/local-decision-router').then((m) => consol
 
 Plain Node cannot import TypeScript from `node_modules` and fails with
 `ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`, so this subpath is not a
-plain-Node JavaScript entry point. The published CLI avoids it by importing a
-committed ESM ledger bundle; the build command and drift gate live in
-[CONTRIBUTING](https://github.com/ils15/pantheon-opencode/blob/main/CONTRIBUTING.md).
+plain-Node JavaScript entry point. Anything that must run under plain Node uses
+the committed ESM ledger bundle instead (`scripts/decision-router-budget.mjs`,
+regenerated by `npm run build:decision-router` and drift-checked by
+`npm run check:decision-router`).
 
 ```ts
 import { recommendLocalDecision } from 'pantheon-opencode/local-decision-router'

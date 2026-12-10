@@ -79,7 +79,7 @@ changes, Zeus presents the complete revised plan and repeats Gate 1.
 
 ## Model Selection
 
-Model routing is handled by Prometheus and the platform configuration. Zeus delegates model selection to the tier system (`fast` / `default` / `coding` / `premium`).
+Model routing is handled by the `src/routing.yml` presets, which the Pantheon plugin applies to each agent's model when a preset is activated. Zeus selects a preset, not an individual model; per-agent model selection lives in that file.
 
 - **Deep tasks** → High-quality models (Claude, GPT-4)
 - **Quick tasks** → Fast/cheap models (Haiku, 4o-mini)

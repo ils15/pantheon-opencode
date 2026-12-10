@@ -4,22 +4,18 @@ Only variables that change Pantheon behavior are listed. Test-only and internal
 diagnostic variables are not user knobs. Values are read at process start unless
 noted.
 
-## Installer and generation
+## Host gate — retired variables
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `OPENCODE_VERSION` | unset | `v2` pins the host gate and skips the probe. Any other value — including `v1` — is refused. |
-| `OPENCODE_BIN` | `opencode` | Host binary used for the `--version` probe. A basename of `opencode2` resolves to 2.x without probing. |
-| `OPENCODE_V2_SPEC` | `@opencode/cli@latest` | Sandbox spec that provides the `opencode2` binary. |
+> **Retired — no reader in the codebase.** `OPENCODE_VERSION` and `OPENCODE_BIN`
+> were read by `scripts/install/opencode-version.mjs`, which was deleted with the
+> native-plugin migration, so setting either changes nothing (some test harnesses
+> still set `OPENCODE_VERSION=v2`; it is ignored). What they used to mean: `v2`
+> pinned the host gate and skipped the probe, `v1` or any other value was refused,
+> and an `OPENCODE_BIN` basename of `opencode2` resolved to 2.x without probing.
+> They stay documented only so a reader who finds them in older text knows why.
 
-> **Retired — no reader in the codebase:** `OPENCODE_VERSION` and `OPENCODE_BIN` are
-> no longer read by any shipped code. `scripts/install/opencode-version.mjs` was
-> deleted with the native-plugin migration, so setting either changes nothing (some
-> test harnesses still set `OPENCODE_VERSION=v2`; it is ignored). They stay listed
-> only so a reader who finds them in older docs knows why. `OPENCODE_V2_SPEC` is
-> still read by the sandbox scripts.
-
-The host gate is described once in
+The live host gate needs no variable: the plugin reads the version the host reports
+at load and refuses below `2.0.0`. It is described once in
 [Compatibility](../COMPATIBILITY.md#the-host-gate).
 
 ## Sandbox runs
@@ -27,7 +23,7 @@ The host gate is described once in
 | Variable | Default | Purpose |
 |---|---|---|
 | `PANTHEON_SANDBOX_ROOT` | `~/pantheon-sandbox` | Isolated sandbox root. Refused if unsafe for `--reset`. |
-| `PANTHEON_SANDBOX_MODEL` | `opencode-go/mimo-v2.5` | Model used by `init` and the prompt battery. |
+| `PANTHEON_SANDBOX_MODEL` | `opencode-go/mimo-v2.5` | Model used by the sandbox prompt battery and the hook canary. |
 | `PANTHEON_PROMPT_TIMEOUT` | `300` | Per-prompt timeout in seconds. |
 
 Sandbox mechanics are in [Release Process](../RELEASING.md).

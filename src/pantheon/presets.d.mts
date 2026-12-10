@@ -84,34 +84,6 @@ export declare function visionBrokenOnGateway(model: string, providerID: string)
 
 export declare function loadPresetDefs(routingPath?: string): Record<string, PresetDef>
 
-export interface RoutingAgentModelsOptions {
-  routingPath?: string
-  candidates?: string[]
-  env?: Record<string, string | undefined>
-  logger?: { warn?: (msg: string) => void }
-}
-
-/**
- * Lowercase agent → "provider/model" mapping from the explicitly active
- * routing profile. No active profile (or a profile without model) → {}.
- */
-export declare function loadRoutingAgentModels(
-  options?: RoutingAgentModelsOptions,
-): Record<string, string>
-
-export interface RoutingRetryPolicyOptions {
-  routingPath?: string
-  logger?: { warn?: (msg: string) => void }
-}
-
-/**
- * O5: permission.task glob rules from routing.yml `permission.task`
- * (glob pattern → 'allow' | 'deny'). Fail-open → null.
- */
-export declare function loadRoutingPermissionTask(
-  options?: RoutingRetryPolicyOptions,
-): Record<string, 'allow' | 'deny'> | null
-
 export declare function resolveActivePreset(options?: ResolveOptions): ResolvedPreset | null
 
 export declare function applyActivePresetToConfig<C extends object>(

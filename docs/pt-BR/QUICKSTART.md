@@ -11,7 +11,7 @@ Este guia foi elaborado para levar você do zero ao seu primeiro resultado funci
 Certifique-se de que seu ambiente atende aos seguintes requisitos:
 
 1. **OpenCode:** Versão 2.x instalada (suporte nativo ao host 2.x).
-2. **Node.js:** Versão `>=26.4.0` (necessária para as ferramentas nativas e interface TUI do Pantheon).
+2. **Node.js:** Versão `>=26.3.0` (necessária para as ferramentas nativas e interface TUI do Pantheon).
 3. **Python (Opcional / Legado):** Versão `3.11+` apenas se você optar pelos servidores MCP legados em Python (todas as ferramentas nativas rodam em TypeScript/Node).
 
 ---
@@ -166,4 +166,4 @@ Agora que seu primeiro despacho foi concluído, explore os tópicos avançados:
 - **[Blueprint do Deepwork](guides/deepwork.md):** Aprenda como funciona o motor de planos em JSON canônico, logs append-only e grafos Mermaid.
 - **[Visão Multimodal](guides/vision.md):** Veja como colar capturas de tela para depurar layouts sem poluir seu contexto de prompt.
 - **[Livro de Receitas (Cookbook)](guides/cookbook.md):** Receitas práticas prontas para copiar e colar em suas demandas diárias.
-- **[Guia Completo de Instalação](INSTALLATION.md):** Flags avançadas do instalador, restauração de backups (`restore`) e procedimentos de desinstalação.
+- **[Guia Completo de Instalação](INSTALLATION.md):** Pré-requisitos, instalação e escopo de projeto, superfícies de configuração, atualização e rollback, verificação e remoção.

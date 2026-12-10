@@ -6,17 +6,6 @@ agent: "zeus"
 
 **What:** Multi-mode workspace optimization: archives or cleans completed deepwork sessions from `.pantheon/deepwork/`, prunes stale backups and logs, consolidates duplicate durable memory entries, and reports optimization opportunities.
 
-## CLI Usage (Deterministic, Zero-Token)
-
-You can run the optimizer directly from the terminal without AI token spend:
-
-```bash
-pantheon-opencode optimize                  # Dry-run inspection (default)
-pantheon-opencode optimize --apply          # Archive completed deepworks and clean old logs
-pantheon-opencode optimize --clean --apply  # Permanently remove resolved deepworks
-pantheon-opencode optimize --age 5          # Set inactivity threshold (days)
-```
-
 ## Slash Command Usage
 
 ```
@@ -60,6 +49,5 @@ Stale backups: 0 candidates (>14 days, keeping 3 latest)
 Stale logs: 0 candidates (>7 days)
 ────────────────────────────────────────────────────────────
 [DRY-RUN] No changes made.
-To archive resolved deepworks: pantheon-opencode optimize --apply
-To permanently delete resolved deepworks: pantheon-opencode optimize --clean --apply
+Ask before applying any archive or delete step.
 ```

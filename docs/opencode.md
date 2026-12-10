@@ -8,14 +8,11 @@ tool-by-tool registration, and the delegation matrix are in
 
 ## The host gate
 
-The installer must confirm the host is OpenCode 2.x before writing. There is
-no generation to select and no fallback: `OPENCODE_VERSION=v2` pins the
-answer, an `OPENCODE_BIN` basename of `opencode2` is an explicit operator
-hint, and otherwise a `--version` probe decides. A confirmed 1.x host, a
-failed probe, or an unreadable version is a hard refusal before any write.
-The resolution order and the exact refusal behavior live in
-[Compatibility](COMPATIBILITY.md#the-host-gate). One plugin is registered; a
-host never loads two Pantheon plugins.
+The plugin reads the host version at load and fails the load below `2.0.0` with
+an explicit message; there is no binary probe, no `OPENCODE_VERSION` pin, and no
+install-time decision to make — the host either loads the plugin or reports the
+refusal. The exact check, and the retired variables, are in
+[Compatibility](COMPATIBILITY.md#the-host-gate). One plugin entry is registered.
 
 ## Tools
 
@@ -284,17 +281,21 @@ is the only supported way to land that branch:
 
 ## Per-agent MCP permissions
 
-The installer reads each agent's `mcp_tools` allowlist and generates native
-per-agent permissions. On OpenCode 2.x the host evaluates a
-`permissions` rule whose action is `<server>_*` (or `<server>_<tool>`) with
-effect `deny`/`allow`. The legacy `permission.mcp.<server>` key is not an
-action the host evaluates; the installer translates `allow`/`deny` into the
-former. `ask` is not expressible for MCP on that host — it hides the tool
-instead of prompting, so the installer emits no rule and warns.
+**Pantheon writes no MCP permission rules.** An agent file carries an `mcp_tools`
+allowlist and a `permission:` block, and neither is copied into your OpenCode
+config — nothing in the package reads an agent file to generate config. On
+OpenCode 2.x the host evaluates a `permissions` rule whose action is
+`<server>_*` (or `<server>_<tool>`) with effect `deny`/`allow`. The legacy
+`permission.mcp.<server>` key is not an action the host evaluates, and `ask` is
+not expressible for MCP on that host — it hides the tool instead of prompting.
 
-An existing native `permissions` array remains authoritative. The installer
-does not append its legacy default grants to that array; it seeds those defaults
-only when the config has no native `permissions` array yet.
+The retired installer derived those rules from `mcp_tools`: a `deny` baseline per
+bundled server, `allow` for a server listed as all, per-tool `allow` for named
+tools, and no rule at all for `ask`. It also seeded default grants only when the
+config had no native `permissions` array, so an existing array stayed
+authoritative. That generation is gone. Write the rules you want into your
+config; the agent-file allowlist is documentation of intent, and an unlisted
+tool is closed only if your config closes it.
 
 Deny-by-default, the entrypoints, and custom-server setup are in [MCP](MCP.md).
 

@@ -330,13 +330,6 @@ agents:
     - session-goal
     - simplify
     - worktrees
-auto_continue:
-  checkpoint_script: .pantheon/code-mode/checkpoint-session.sh
-  heartbeat_interval: 5
-  idle:
-    warning: 60
-    stall: 120
-    pause: 300
 
 handoffs:
   zeus:
@@ -387,10 +380,6 @@ platforms:
     - bash_execution
     - web_fetch
     - web_search
-background_job_board:
-  max_concurrent_per_agent: 3
-  signal_dir: .pantheon/deepwork/board-signals/
-  persistence_path: .pantheon/board/state.json
 background_delegation:
   timeout_ms: 900000        # 15 min
   poll_ms: 250
