@@ -145,7 +145,7 @@ Setup: [INSTALLATION.md](docs/INSTALLATION.md).
 Validate global installation AS A REAL USER in the sandbox \`~/pantheon-sandbox/\` (outside the repo; with dedicated HOME, npm prefix, and venv); the dev environment is NOT suitable for packaging tests.
 
 - Run: \`bash ~/pantheon-sandbox/run-test.sh\` (MCPs, doctor, TUI)
-- Agent rule: validate global installation (npm pack, \`init\`, MCPs, hooks) in the sandbox — NEVER in the development environment
+- Agent rule: validate global installation (npm pack, MCPs, hooks) in the sandbox — NEVER in the development environment
 - Teardown: \`rm -rf ~/pantheon-sandbox\`
 
 ## Worktrees
