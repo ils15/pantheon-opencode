@@ -414,7 +414,7 @@ before any release credential is exposed.
 | (e) changelog | `scripts/release-gates.mjs changelog`: `changelog-extract.mjs` | the `[version]` section is missing or empty; recovery checks the tag instead | `changelog.json`, `changelog.md` |
 | (f) metadata | `scripts/release-gates.mjs metadata`: `version-check.mjs` + `validate-node-engine-policy.mjs` + `docs:check-cookbook` | manifests drift, the channel/version shape is wrong, or the SHA is not 40 hex | `metadata.json` |
 
-The install canary configures the installed package's `src/plugin-v2` directory
+The install canary configures the installed package's `src/plugin.ts` entry
 using the object-form `plugins` entry, so imports resolve against the
 installed package's runtime dependencies rather than a checkout shim. A
 preflight turn fails the canary before catalog assertions if the installed plugin
@@ -492,7 +492,7 @@ product defect.
   (`coverage report --fail-under=80`) and the [`src/plugin.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts) line
   measurement (`npm run coverage:plugin`). Both run in `ci.yml`.
 - **Not PASS:** Node coverage (`npm run coverage`) is report-only and enforces
-  no threshold; TypeScript under [`src/`](https://github.com/ils15/pantheon-opencode/tree/main/src) outside the plugin-v2 measurement is
+  no threshold; TypeScript under [`src/`](https://github.com/ils15/pantheon-opencode/tree/main/src) outside the plugin measurement is
   unmeasured. Neither may be cited as evidence that a threshold passed.
 - No new threshold is introduced by this contract.
 

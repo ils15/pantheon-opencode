@@ -17,8 +17,9 @@ opencode plugin update pantheon-opencode
 A mesma ação está disponível de forma interativa em `/pantheon-settings` →
 **Atualizações**.
 
-- `opencode plugin check` informa se existe versão mais nova para os alvos de
-  pacote configurados; `opencode plugin list` mostra o que está registrado.
+- `opencode plugin check` é uma consulta de atualização: informa se existe versão mais nova para os alvos de
+  pacote configurados (não valida carregamento de plugin); `opencode plugin list` mostra os plugins de pacote
+  registrados — uma entrada path-plugin pode não aparecer ali.
 - `opencode plugin update` sem alvo atualiza todos os plugins de pacote
   desatualizados.
 - A versão nova é carregada no próximo início do OpenCode. Reinicie se o processo

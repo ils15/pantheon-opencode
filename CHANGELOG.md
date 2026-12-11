@@ -13,6 +13,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+## [v2.7.1] - 2026-12-11
+
+### 🆕 What's New
+- **Stale Tokens Cleared** — a re-dispatch that reports nothing now writes explicit `null` instead of stale usage
+- **Unreported Tokens Visible** — the TUI renders `tokens=unreported` for dispatched steps with no reported usage
+- **hops Counts Workers Only** — verifier batches are excluded from `hops`, and the worker-only rule is documented
+- **Dead hostGate Removed** — the install guard returns `hostVersion`, `reasons`, and `host-version-unknown` only
+- **Guards Fail Loud** — routing-skills, council, and doc guards now reject malformed shapes in every home
+- **Acceptance Runs In-Process** — a host-free CI mode and a real `npm pack` guard stop vacuous passes
+
+### Added
+- **acceptance** — `--in-process` mode runs host-free in CI job `acceptance-in-process`, exits 0 with an explicit host-leg-not-run label, and stops vacuous passes
+- **packaging** — the acceptance `files` guard now runs a real `npm pack --dry-run --json` instead of matching literal `dev/…` entries
+- **host** — the host probe records `appVersion`, `sessionKeys`, and whether `session.messages` is present
+
+### Changed
+- **bench** — the version parser prefers the `opencode` version line and only falls back to the first version triplet
+- **optimize** — `scripts/optimize.mjs` no longer advertises the retired `pantheon-opencode optimize` CLI in its header
+
+### Removed
+- **install-guard** — removed the dead `hostGate` surface; the guard returns `hostVersion`, `reasons`, and the `host-version-unknown` marker
+
+### Fixed
+- **ledger** — stale step-token carry-over is cleared: a re-dispatch that reports no usage (or throws) now reports explicit `null` tokens instead of the previous dispatch's numbers
+- **cockpit** — the TUI now renders `tokens=unreported` for a dispatched step (`hops` > 0) whose tokens are `null` or absent, and omits tokens for never-dispatched steps
+- **ledger** — `hops` counts worker dispatches only; verifier batches covering several branches are excluded because they are not attributable to one step
+- **skills** — routing-skills grant rendering anchors to the `agents:` mapping, fails loud on malformed shapes, and rejects duplicate grants
+- **skills** — inline and empty `skills:` grants render without corrupting `routing.yml`, and comments terminating a grants list are preserved
+- **hooks** — the pre-commit hook now checks a staged `src/routing.yml` so a roster change cannot land without its regenerated grants
+- **council** — the numeric-agreement gate is banned in all four protocol homes, and the acceptance check covers every home
+- **docs** — doc-guard parity: both guards exempt `docs/design/`, pt-BR verbs are covered, and shipped modules are scanned
+- **docs** — purged retired `gaia` and dead `src/plugin-v2.ts` / `v2-unsupported.mjs` references from shipped docs
+- **session-goal** — `session-goal` no longer denies the registered `goal_*` tools (`goal_create`, `goal_get`, `goal_update`, `goal_done`)
+
 ## [v2.7.0] - 2026-12-11
 
 ### 🆕 What's New

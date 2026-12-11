@@ -147,8 +147,12 @@ export async function run(ctx) {
     try {
       const quiet = await tokensScenario(runAtomicStepSubSession, quietDir)
       ctx.record.assertion('unreported host usage stays null, never 0', () => {
-        assert.equal(quiet.entry?.tokensIn ?? null, null)
-        assert.equal(quiet.entry?.tokensOut ?? null, null)
+        // Strict on-disk assertion: the ledger entry must carry explicit
+        // nulls. `?? null` would also pass when the keys are absent.
+        assert.equal(quiet.entry?.tokensIn, null)
+        assert.equal(quiet.entry?.tokensOut, null)
+        assert.ok(Object.hasOwn(quiet.entry ?? {}, 'tokensIn'), 'tokensIn key must be on disk')
+        assert.ok(Object.hasOwn(quiet.entry ?? {}, 'tokensOut'), 'tokensOut key must be on disk')
         assert.equal(quiet.orchestration.tokensIn, null)
         assert.equal(quiet.orchestration.tokensOut, null)
         assert.equal(quiet.orchestration.stepsReportingTokens, 0)
@@ -210,13 +214,14 @@ export async function run(ctx) {
       })
       const tokensFile = join(mutantRoot, 'step-runner-tokens.ts')
       const tokensUrl = writeScratchRunner(ctx.repoRoot, tokensFile, (text) => {
+        // Built against the CURRENT `persistStepTokenUsage` body: unreported
+        // usage is written as explicit null. The mutant coerces it to 0.
         const from =
-          '  if (!usage) return\n' +
           '  updateStepLedger(ledgerRoot, (store) => {\n' +
           '    const entry = store.steps[stepKey]\n' +
           '    if (!entry) return\n' +
-          '    if (usage.input !== undefined) entry.tokensIn = usage.input\n' +
-          '    if (usage.output !== undefined) entry.tokensOut = usage.output\n' +
+          '    entry.tokensIn = usage?.input ?? null\n' +
+          '    entry.tokensOut = usage?.output ?? null\n' +
           '  })'
         const to =
           '  updateStepLedger(ledgerRoot, (store) => {\n' +
@@ -256,7 +261,8 @@ export async function run(ctx) {
         )
         try {
           const mutant = await tokensScenario(tokensMutant, mutantDir)
-          assert.equal(mutant.entry?.tokensIn ?? null, null)
+          assert.equal(mutant.entry?.tokensIn, null)
+          assert.equal(mutant.entry?.tokensOut, null)
         } finally {
           rmSync(mutantDir, { recursive: true, force: true })
         }

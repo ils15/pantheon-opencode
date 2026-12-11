@@ -469,30 +469,86 @@ function hostDomains(context: PluginContext): HostPluginContext {
   return context as HostPluginContext
 }
 
+/** What the live host was observed to expose, read once per `setup()`. */
+interface HostCapabilityFacts {
+  /**
+   * `app.version` the host exported, or `undefined` when it exposed none.
+   *
+   * The plugin API (`@opencode-ai/plugin` 1.18.33 `PluginContext`) carries no
+   * version field, so only the untyped `app` domain can supply it. When nothing
+   * is exposed the install guard omits its host line and setup records
+   * `host-version-unknown`: an unread version means the
+   * `MIN_SUPPORTED_HOST_VERSION` floor is UNVERIFIABLE for this run, not that
+   * it was met.
+   */
+  readonly appVersion: string | undefined
+  /** Keys the host `session` domain carries (sorted; empty when it is absent). */
+  readonly sessionKeys: readonly string[]
+  /** True only when `session.messages` is actually a callable method. */
+  readonly sessionMessages: boolean
+}
+
 /**
- * Best-effort host version for the install guard's diagnostic.
+ * Read the host-facing facts the capability claims rest on.
  *
- * The plugin API (`@opencode-ai/plugin` 1.18.33 `PluginContext`) carries no
- * version field, and the live context exposes only an `app` domain the SDK does
- * not type. Only DATA carriers are read here: a function-valued carrier is not
- * called, because invoking an unmeasured host method during setup is a worse
- * failure than omitting the version from a message. When nothing is exposed the
- * guard simply omits the host line — and setup records `host-version-unknown`,
- * because an unread version means the `MIN_SUPPORTED_HOST_VERSION` floor is
- * UNVERIFIABLE for this run, not that it was met.
+ * This exists so those claims are EVIDENCE-BACKED instead of assumed: the
+ * step runner reads usage from `session.messages`, and the idle enforcer's
+ * availability is decided by which methods the `session` domain really
+ * carries. Only DATA carriers are read — a function-valued carrier is
+ * `typeof`-checked, never called, because invoking an unmeasured host method
+ * during setup is a worse failure than omitting a fact. Every read is guarded:
+ * a host that exposes nothing yields `appVersion: undefined`, empty
+ * `sessionKeys` and `sessionMessages: false`, never a thrown setup.
  */
-function detectHostVersion(context: PluginContext): string | undefined {
+function probeHostCapabilities(context: PluginContext): HostCapabilityFacts {
+  const domains = hostDomains(context)
+  let appVersion: string | undefined
   try {
-    const app = (hostDomains(context) as unknown as { app?: unknown }).app
-    if (!app || typeof app !== 'object') return undefined
-    const candidate = (app as Record<string, unknown>).version
-    if (typeof candidate !== 'string') return undefined
-    const trimmed = candidate.trim()
-    return /^\d+\.\d+\.\d+/.test(trimmed) ? trimmed : undefined
+    const app = (domains as unknown as { app?: unknown }).app
+    if (app && typeof app === 'object') {
+      const candidate = (app as Record<string, unknown>).version
+      if (typeof candidate === 'string') {
+        const trimmed = candidate.trim()
+        if (/^\d+\.\d+\.\d+/.test(trimmed)) appVersion = trimmed
+      }
+    }
   } catch {
     /* diagnostic only: never let the host probe affect setup */
   }
-  return undefined
+
+  let sessionKeys: readonly string[] = []
+  let sessionMessages = false
+  try {
+    const session = (domains as unknown as { session?: unknown }).session
+    if (session && typeof session === 'object') {
+      sessionKeys = Object.keys(session).sort()
+      sessionMessages = typeof (session as { messages?: unknown }).messages === 'function'
+    }
+  } catch {
+    /* diagnostic only: never let the host probe affect setup */
+  }
+
+  return { appVersion, sessionKeys, sessionMessages }
+}
+
+/**
+ * Whether the capability-probe line already reached `hooks.log`. One line per
+ * process: a hot-reload re-runs `setup()`, and repeat evidence is noise. The
+ * line is additive instrumentation — no behaviour reads it, and nothing about
+ * the run depends on it.
+ */
+let hostProbeLogged = false
+
+/** Record the observed host facts once per process (best-effort, never throws). */
+function recordHostProbe(facts: HostCapabilityFacts): void {
+  if (hostProbeLogged) return
+  hostProbeLogged = true
+  const sessionKeys = facts.sessionKeys.length > 0 ? facts.sessionKeys.join(',') : '(none)'
+  appendV2HookLog(
+    `[host-probe] appVersion=${facts.appVersion ?? 'unreported'} ` +
+      `session.messages=${facts.sessionMessages ? 'present' : 'absent'} ` +
+      `sessionKeys=${sessionKeys}`,
+  )
 }
 
 // ─── Idle todo enforcer ────────────────────────────────────────────────
@@ -3353,7 +3409,14 @@ export const plugin = define({
     // installs. The unverifiable gate is recorded as a reduction instead of
     // being silently assumed to pass, so `getUnsupportedFeatures()` (and every
     // reporter reading it) shows that the floor could not be checked.
-    const hostVersion = detectHostVersion(context)
+    // The capability probe records what this host actually exposes — the
+    // version the floor is checked against, whether `session.messages` (the
+    // step runner's usage source) is really present, and which keys the
+    // `session` domain carries — so those claims are evidence, not assumptions.
+    // Positioned before the guard so the facts survive a refusal.
+    const hostFacts = probeHostCapabilities(context)
+    recordHostProbe(hostFacts)
+    const hostVersion = hostFacts.appVersion
     if (hostVersion === undefined) {
       markUnsupported('host-version-unknown')
       if (!hostVersionUnknownLogged) {

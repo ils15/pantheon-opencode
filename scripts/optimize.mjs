@@ -1,18 +1,19 @@
 #!/usr/bin/env node
 /**
- * optimize.mjs — Pantheon project and deepwork optimizer CLI
+ * optimize.mjs — internal Pantheon deepwork/workspace optimizer module.
+ *
+ * There is no CLI entrypoint: the package declares no `bin`, and the retired
+ * standalone CLI's `optimize` verb no longer exists. The user-facing surface is
+ * the `/pantheon-optimize` slash command; this module is the implementation it
+ * draws on.
  *
  * Scans, cleans, and archives Pantheon workspace artifacts:
  * - Archives or cleans resolved/completed deepwork sessions in .pantheon/deepwork/
  * - Prunes stale backups in .pantheon/backups/ older than threshold
  * - Cleans old debug logs in .pantheon/logs/
  *
- * Usage:
- *   pantheon-opencode optimize              # dry-run preview (default)
- *   pantheon-opencode optimize --apply      # archive completed deepwork + clean logs
- *   pantheon-opencode optimize --clean      # permanently delete completed deepwork
- *   pantheon-opencode optimize --age <days> # custom age threshold (default: 7)
- *   pantheon-opencode optimize --target <d> # target workspace root
+ * Options understood by the scan: --apply, --clean, --age <days>, --target <dir>
+ * (defaults: dry-run, 7 days, current directory).
  */
 
 import { execSync } from 'node:child_process'
@@ -215,10 +216,8 @@ export function runOptimize(options = {}) {
   if (!apply) {
     console.log('────────────────────────────────────────────────────────────')
     console.log('[DRY-RUN] No changes made.')
-    console.log('To archive resolved deepworks: pantheon-opencode optimize --apply')
-    console.log(
-      'To permanently delete resolved deepworks: pantheon-opencode optimize --clean --apply',
-    )
+    console.log('To archive resolved deepworks: /pantheon-optimize --archive')
+    console.log('To permanently delete resolved deepworks: /pantheon-optimize --clean')
     return { ok: true, changed: false }
   }
 
@@ -280,7 +279,8 @@ export function runOptimize(options = {}) {
 }
 
 function printUsage() {
-  console.log('Usage: pantheon-opencode optimize [options]')
+  console.log('Usage: node scripts/optimize.mjs [options]')
+  console.log('User-facing surface: /pantheon-optimize (--archive, --clean, --consolidate)')
   console.log('')
   console.log('Options:')
   console.log('  --apply, --yes     Apply the changes (default: dry-run)')

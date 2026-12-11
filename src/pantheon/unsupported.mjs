@@ -8,15 +8,15 @@
  *   - `src/plugin.ts` (TypeScript) — owns the LIVE list, appending to it at
  *     runtime via `markUnsupported()` when a host API turns out to be missing,
  *     and exposes it through `getUnsupportedFeatures()`.
- *   - `scripts/install/opencode.mjs` — reports the reduction at install time
- *     for a V2-generation install.
  *   - `scripts/doctor.mjs` — reports it in the health gate.
+ *   - `scripts/install/capabilities.mjs` — builds the capability report from
+ *     this seed and the registered-tool list `doctor` also consumes.
  *
  * The scripts are plain Node ESM and must stay that way, and `.mjs` is a
  * REPO-WIDE INVARIANT rather than a judgement about Node: `tsx` is a
  * devDependency only, and no plain-Node script in `scripts/` or `bin/` imports
  * a `.ts` module — every `.ts` path there is a string to copy, stat or read as
- * text (`scripts/install/opencode.mjs`, `scripts/probe-pantheon-cost.mjs`,
+ * text (`scripts/install/capabilities.mjs`, `scripts/probe-pantheon-cost.mjs`,
  * `scripts/package-evidence.mjs`, `scripts/check-plugin-coverage.mjs`).
  * So a `.mjs` import is the only form all three consumers can share, and it
  * matches the existing `src/pantheon/presets.mjs` + `.d.mts` precedent.
@@ -33,8 +33,9 @@
  * observations about one live host and are deliberately NOT seeded here — they
  * are not known until the plugin runs against a real V2 host.
  *
- * ONE SOURCE OF TRUTH: install and doctor both read the seed from here, so the
- * two cannot drift apart, and what they report IS what this file lists. Note the
+ * ONE SOURCE OF TRUTH: `doctor` and the capability report both read the
+ * seed from here, so the two cannot drift apart, and what they report IS what
+ * this file lists. Note the
  * scope of that claim: it holds between the SEED and the two reporters. The
  * LIVE list `getUnsupportedFeatures()` returns is this seed PLUS markers appended
  * at runtime (`tool-transform`, `event-stream`, …), so it is a superset and the

@@ -2,17 +2,20 @@
 
 > 🇧🇷 **Versão em Português disponível:** [Leia em Português](pt-BR/MCP.md)
 
-Pantheon ships five local Python stdio MCP servers covering project memory,
-persistence, resources, confined script execution, and vision. They do **not**
-start on their own: registering them is a manual step described below. This page
-owns MCP setup, entrypoints, allowlists, and pins. Tool signatures live in [MCP Tools](mcp-tools.md); memory policy lives in
-[Memory](MEMORY.md).
+Pantheon ships one Node MCP bridge (`src/mcp/pantheon-mcp-server.mjs`, exported
+as `./mcp`) serving the five local stdio servers — project memory, persistence,
+resources, confined script execution, and vision — with zero Python
+dependencies. Register each server you want by hand (below); nothing starts on
+its own. The Python FastMCP servers under `scripts/` and `src/mcp/*.py` are the
+legacy opt-in path, kept for existing manual registrations. This page owns MCP
+setup, entrypoints, allowlists, and pins. Tool signatures live in
+[MCP Tools](mcp-tools.md); memory policy lives in [Memory](MEMORY.md).
 
 ```mermaid
 flowchart LR
     Host["💻 OpenCode 2.x Host Engine"]
 
-    subgraph MCP_Venv["🐍 Isolated Python venv (FastMCP 4.1.2 & MCP 2.2.0)"]
+    subgraph MCP_Node["⬢ Node bridge (`pantheon-mcp-server.mjs --server <name>`)"]
         Res["📦 pantheon-resources<br/>(Templates, schemas & prompts)"]
         Code["⚡ pantheon-code-mode<br/>(Confined scripts & approvals)"]
         Mem["🧠 pantheon-memory<br/>(SQLite FTS5 durable facts)"]
@@ -32,15 +35,23 @@ flowchart LR
 
 ## Runtime pins
 
-The packaged runtime pins the MCP Python SDK to `mcp==2.2.0` and the standalone
-FastMCP server framework to `fastmcp==4.1.2`. Server code imports `FastMCP`
-from `fastmcp`; MCP SDK v2 removed the old `mcp.server.fastmcp` re-export.
-The matching environment manifest is `src/mcp/requirements-mcp.txt`; creating
-and populating that isolated environment is a manual step, like registration.
+Default: the shipped Node bridge needs only Node `>=26.3.0` — no venv and no
+Python packages. `package.json` exports it as `./mcp`
+(`src/mcp/pantheon-mcp-server.mjs`); per-server entries pass `--server <name>`
+(see the bridge header for the five names and `all`).
+
+Legacy Python path only: those servers pin `mcp==2.2.0` and `fastmcp==4.1.2`
+(`src/mcp/requirements-mcp.txt`); creating that isolated venv by hand is part
+of opting into them.
 
 ## Entrypoints
 
-Each entrypoint is a real script, not a shared `server.py`:
+The default entrypoint for every server below is the one Node bridge:
+`node <installed>/src/mcp/pantheon-mcp-server.mjs --server <name>` (names:
+`pantheon-resources`, `pantheon-memory`, `pantheon-persistence`,
+`pantheon-code-mode`, `pantheon-vision`, or `all`).
+
+Legacy Python entrypoints (opt-in only) — each is a real script, not a shared `server.py`:
 
 | Server | Entrypoint | Tools | Resources |
 |---|---|---|---|
@@ -63,9 +74,9 @@ current basename map lives in one place:
 | `mcp_persistence_server.py` | `mcp_persistence.py` |
 | `pantheon_vision_server.py` | `pantheon_vision.py` |
 
-**Registration is not automated.** The servers are part of the package layout,
-but no plugin code writes `mcp` configuration and the old `install-mcp.mjs`
-helper is gone — there is no supported registration path. A server you add by
+**Registration is manual.** No plugin code writes `mcp` configuration and the
+old `install-mcp.mjs` helper is gone; add the bridge entry by hand under
+[OpenCode configuration](#opencode-configuration). A server you add by
 hand is yours to keep working: see
 [Adding a custom MCP server](#adding-a-custom-mcp-server) for the config shape
 and [Per-agent allowlists](#per-agent-allowlists) for the agent-side grant.
@@ -84,18 +95,20 @@ grant by hand when you want MCP tools in a session.
   "mcp": {
     "pantheon-resources": {
       "type": "local",
-      "command": ["<venv-python>", "<installed>/scripts/mcp_resources.py"],
+      "command": ["node", "<installed>/src/mcp/pantheon-mcp-server.mjs", "--server", "pantheon-resources"],
       "enabled": true
     },
     "pantheon-code-mode": {
       "type": "local",
-      "command": ["<venv-python>", "<installed>/scripts/code_mode.py"],
+      "command": ["node", "<installed>/src/mcp/pantheon-mcp-server.mjs", "--server", "pantheon-code-mode"],
       "cwd": ".",
       "enabled": true
     }
   }
 }
 ```
+
+Legacy Python registrations keep the `<venv-python> <script.py>` shape from the entrypoint table above.
 
 Restart the client after changing MCP configuration. Servers are separate OS
 processes launched by the host.
@@ -325,7 +338,7 @@ depth; the PID/port rule still governs.
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | Server not found | Not in MCP config | Add it under `mcp` in `opencode.json`, then restart |
-| Connection refused | Python environment issue | Check the interpreter and script paths in your `mcp` entry, and that `fastmcp` is installed in that environment |
+| Server will not start | Bridge path wrong, or (legacy Python) venv issue | Check the `node … --server <name>` command in your `mcp` entry; for a legacy Python entry, check its interpreter, script path, and that `fastmcp` is installed in that venv |
 | `memory_recall` empty | No entries stored | Call `memory_store` first |
 | Code-mode script not found | Wrong path | Script must be in `.pantheon/code-mode/` |
 | Vision returns metadata only | No gateway credential | Set `PANTHEON_OPENCODE_API_KEY` / `OPENCODE_API_KEY` or run `opencode auth login` |

@@ -12,6 +12,7 @@ import {
   formatCockpitReplayArtifact,
   formatGanttBar,
   formatGateMatrixGlyphs,
+  formatStepDetail,
   renderWorkMapLines,
   writeCockpitReplayArtifact,
 } from '../src/plugins/tui/src/cockpit-state.ts'
@@ -740,4 +741,94 @@ test('computeTidyDagLayout resolves stale running status, filters probe slugs, a
   const radialApollo = radial.nodes.find((n) => n.id === 'apollo')
   assert.equal(radialApollo?.taskPreview, 'Inspect artifacts discovery')
   assert.equal(radialApollo?.nodeKind, 'agent')
+})
+
+const makeStep = (overrides = {}) => ({
+  stepKey: 'step-audit',
+  objective: 'Audit step token reporting',
+  agent: 'hermes',
+  state: 'done',
+  mutatedCount: 1,
+  hasBaselineTree: false,
+  updatedAt: '2026-12-11T00:00:00.000Z',
+  ...overrides,
+})
+
+test('formatStepDetail reports tokens=unreported for a dispatched step with explicit null usage', () => {
+  const detail = formatStepDetail(makeStep({ hops: 1, tokensIn: null, tokensOut: null }))
+  assert.ok(detail.includes('hops=1'))
+  assert.ok(detail.includes('tokens=unreported'))
+})
+
+test('formatStepDetail reports tokens=unreported when a dispatched step carries no token keys', () => {
+  const detail = formatStepDetail(makeStep({ hops: 2 }))
+  assert.ok(detail.includes('tokens=unreported'))
+})
+
+test('formatStepDetail labels the missing direction of mixed usage instead of printing null', () => {
+  const detail = formatStepDetail(makeStep({ hops: 1, tokensIn: 120, tokensOut: null }))
+  assert.ok(detail.includes('tokens=120/unreported'))
+  assert.ok(!detail.includes('null'))
+  assert.ok(!detail.includes('undefined'))
+})
+
+test('formatStepDetail omits the tokens segment for a step that was never dispatched', () => {
+  const detail = formatStepDetail(makeStep({ mutatedCount: 0 }))
+  assert.ok(!detail.includes('tokens='))
+  assert.ok(!detail.includes('hops='))
+})
+
+test('formatStepDetail keeps numeric token formatting unchanged', () => {
+  const detail = formatStepDetail(makeStep({ hops: 1, tokensIn: 1234, tokensOut: 5678 }))
+  assert.ok(detail.includes('hops=1'))
+  assert.ok(detail.includes('tokens=1234/5678'))
+})
+
+test('step ledger keeps explicit null distinct from absent token keys end-to-end', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pantheon-cockpit-tokens-'))
+  try {
+    mkdirSync(join(dir, '.pantheon', 'ledger'), { recursive: true })
+    writeFileSync(
+      join(dir, '.pantheon', 'ledger', 'step-ledger.json'),
+      JSON.stringify({
+        version: 1,
+        steps: {
+          'step-silent': {
+            stepKey: 'step-silent',
+            objective: 'Dispatched, host reported no usage',
+            agent: 'hermes',
+            state: 'done',
+            mutatedFiles: ['src/a.ts'],
+            hops: 1,
+            tokensIn: null,
+            tokensOut: null,
+            updatedAt: '2026-12-11T00:00:02.000Z',
+          },
+          'step-never': {
+            stepKey: 'step-never',
+            objective: 'Legacy entry, never dispatched',
+            agent: 'talos',
+            state: 'pending',
+            mutatedFiles: [],
+            updatedAt: '2026-12-11T00:00:01.000Z',
+          },
+        },
+      }),
+    )
+
+    const snapshot = buildCockpitSnapshot({ workspaceDir: dir, children: [] })
+    const byKey = new Map(snapshot.flightdeck.steps.map((step) => [step.stepKey, step]))
+    const silent = byKey.get('step-silent')
+    const never = byKey.get('step-never')
+
+    assert.equal(silent?.tokensIn, null)
+    assert.equal(silent?.tokensOut, null)
+    assert.ok(formatStepDetail(silent).includes('tokens=unreported'))
+
+    assert.equal(Object.hasOwn(never ?? {}, 'tokensIn'), false)
+    assert.equal(Object.hasOwn(never ?? {}, 'tokensOut'), false)
+    assert.ok(!formatStepDetail(never).includes('tokens='))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

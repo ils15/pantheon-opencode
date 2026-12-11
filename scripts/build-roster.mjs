@@ -31,9 +31,52 @@ const AGENTS_DIR = join(ROOT, 'src', 'agents')
 const ROSTER_SCHEMA_VERSION = 2
 const MODEL_REF_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._:+-]*$/
 const READ_ONLY_DENIED_TOOLS = ['edit', 'bash', 'shell', 'execute']
+const SKILLS_DIR = join(ROOT, 'src', 'skills')
 
 function isStringArray(value) {
   return Array.isArray(value) && value.every((item) => typeof item === 'string' && item.length > 0)
+}
+
+/**
+ * Validate the roster's `skills` grants against the installed skill tree.
+ *
+ * `roster.json` is the single source of the grant list, projected into both the
+ * agent frontmatter and `src/routing.yml`. Rendering used to accept any string,
+ * so a typo'd grant shipped into two generated artifacts and only the
+ * independent `tests/agent-skills-contract.test.mjs` backstop noticed. A
+ * repeated grant is rejected too: rendering it twice would duplicate the list
+ * silently, since `--check` compares against the same roster.
+ *
+ * @param {object} manifest Parsed roster.json.
+ * @param {string} [skillsDir] Installed skills root (`src/skills` by default).
+ * @returns {string[]} One human-readable error per offending grant.
+ */
+export function lintSkillGrants(manifest, skillsDir = SKILLS_DIR) {
+  const errors = []
+  const agents = manifest?.agents
+  if (!agents || typeof agents !== 'object' || Array.isArray(agents)) return errors
+
+  for (const key of Object.keys(agents).sort()) {
+    const grants = agents[key]?.skills
+    if (!Array.isArray(grants)) continue
+    const seen = new Set()
+    for (const grant of grants) {
+      if (typeof grant !== 'string' || grant.length === 0) {
+        errors.push(`agent ${key} has an invalid skill grant ${JSON.stringify(grant)}`)
+        continue
+      }
+      if (seen.has(grant)) {
+        errors.push(`agent ${key} references skill ${grant} more than once`)
+        continue
+      }
+      seen.add(grant)
+      if (!existsSync(join(skillsDir, grant, 'SKILL.md'))) {
+        errors.push(`agent ${key} references missing skill ${grant}`)
+      }
+    }
+  }
+
+  return errors
 }
 
 function isReadOnlyAgent(agent) {
@@ -247,6 +290,17 @@ export function buildRoster({ check = false } = {}) {
       console.error(`[LINT] ${err}`)
     }
     console.error('\n❌ Roster contract lint failed.')
+    process.exit(1)
+  }
+
+  // Grants are rendered into two generated artifacts; a grant with no
+  // `src/skills/<name>/SKILL.md` must fail here, before either is written.
+  const grantErrors = lintSkillGrants(manifest)
+  if (grantErrors.length > 0) {
+    for (const err of grantErrors) {
+      console.error(`[LINT] ${err}`)
+    }
+    console.error('\n❌ Roster skill grants reference skills that are not installed.')
     process.exit(1)
   }
 

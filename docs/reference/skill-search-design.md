@@ -1,9 +1,10 @@
 # Skill provenance search with Jev — investigation
 
-**Status: design only. Deliberately unwired.** This document specifies what a
-skill-discovery layer would be, what Jev's role in it is (and is not), and the
-consent surface it requires. Nothing here is implemented; wiring it needs its
-own review, exactly like the native Decisions tool did.
+**Status: shipped design record.** `pantheon_skill_search` is registered in
+`src/pantheon/skill-search-tool.ts` (see also [Architecture](../ARCHITECTURE.md)).
+This document remains the design background — what a skill-discovery layer
+would be, what Jev's role in it is (and is not), and the consent surface it
+requires — not the current status page.
 
 ## The problem
 
@@ -37,7 +38,7 @@ Ranking a short annotated candidate list is exactly the System One shape: one
 typed call, ~150 ms class, no open-ended generation. The expensive part —
 reading a SKILL.md and judging quality — stays a human/dispatched-agent task.
 
-## Consent surface (the reason this is unwired)
+## Consent surface (design background)
 
 Tier 2/3 create a NEW egress class: networked queries with attacker-influenced
 content (registry metadata, ecosystem listings). Wiring requires: an explicit

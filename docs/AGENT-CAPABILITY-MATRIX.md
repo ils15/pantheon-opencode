@@ -39,7 +39,7 @@ flowchart TD
 | **@zeus** | Central Orchestration & Routing | ❌ `deny` | ❌ `deny` | ✅ `all` | ✅ `allow` | `resources`, `memory_search`, `persistence`, `vision` |
 | **@athena** | Architecture & Planning | ❌ `deny` | ❌ `deny` | ❌ `deny` (child) | ✅ `allow` | `resources`, `memory_search` |
 | **@hermes** | Backend, APIs, Infra & Execution | ✅ `allow` | ✅ `allow` | ⚠️ `@apollo` | ❌ `deny` | `resources`, `memory_search`, `code-mode` |
-| **@aphrodite** | Frontend, UX, React & CSS | ✅ `allow` | ✅ `allow` | ⚠️ `@apollo` | ❌ `deny` | `resources`, `memory_search`, `vision`, `code-mode` |
+| **@aphrodite** | Frontend, UX, React & CSS | ✅ `allow` | ✅ `allow` | ❌ `deny` | ❌ `deny` | `resources`, `memory_search`, `vision`, `code-mode` |
 | **@demeter** | Database, SQL & Migrations | ✅ `allow` | ✅ `allow` | ❌ `deny` | ❌ `deny` | `resources`, `memory_search`, `code-mode` |
 | **@themis** | Security Audit & Quality Gate | ❌ `deny` | ✅ `allow` (read-only) | ❌ `deny` | ❌ `deny` | `resources`, `memory_search` |
 | **@apollo** | Codebase Research & Exploration | ❌ `deny` | ❌ `deny` | ❌ `deny` | ❌ `deny` | `resources`, `memory_search`, `webfetch` |
@@ -74,7 +74,7 @@ inherits the host default deny.
 - **CANNOT:** Touch frontend components or implement business logic outside data persistence.
 
 ### @themis (Auditor)
-- **CAN:** Run test suites and linters in read-only evaluation mode (Biome, ruff, pytest), issue compliance verdicts (`PASS`, `PASS_WITH_NOTES`, `BLOCK`, `BLOCK_INTENT`).
+- **CAN:** Run test suites and linters in read-only evaluation mode (Biome, ruff, pytest), issue structured verdicts via `pantheon_review_verdict` (`APPROVE`, `APPROVE_WITH_NOTES`, `BLOCK`).
 - **CANNOT:** Modify files or fix issues found (`edit: deny` absolute — strict separation of powers).
 
 ### @apollo (Investigator)

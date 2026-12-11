@@ -383,8 +383,9 @@ async function main(): Promise<void> {
     // registerV2SessionHooks, registerV2ToolHooks, registerV2PermissionHook,
     // bounded-read preparation, Phase 7's compaction hook, the setup
     // flow's one-shot Jev runtime build (Phase 5, threaded to the tool
-    // registration and the J1 observer), and the install guard's host-version
-    // probe. New host-domain reads must continue to use this declaration.
+    // registration and the J1 observer), and the host capability probe
+    // (`probeHostCapabilities`, which replaced the local `detectHostVersion`
+    // cast). New host-domain reads must continue to use this declaration.
     assert.equal(
       (pluginSource.match(/hostDomains\(context\)/g) ?? []).length,
       10,

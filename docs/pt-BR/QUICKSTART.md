@@ -99,7 +99,7 @@ Para tarefas com mais de 10 turnos, múltiplas sessões ou grandes refatoraçõe
 /pantheon-deepwork Migre a camada de acesso a dados de Prisma para Kysely com scripts de migração zero-downtime.
 ```
 - Salva o progresso e checkpoints em `.pantheon/deepwork/<task-slug>/` (`plan.json`, `PLAN.md`, logs incrementais).
-- Aloca git worktrees isolados (`.pantheon-worktrees/`) para especialistas trabalhando em paralelo.
+- Aloca git worktrees isolados (`<pasta-pai-do-projeto>/.pantheon-worktrees/<repo>/<tarefa>`) para especialistas trabalhando em paralelo.
 - Exige aprovação no portão de auditoria da `@themis` a cada virada de fase antes de mesclar o código.
 
 ### C. Arbitragem de Decisões de Arquitetura via `/pantheon`

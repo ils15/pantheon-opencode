@@ -1,6 +1,6 @@
 # 🏛️ Bem-vindo à Wiki do Pantheon
 
-> **Pantheon v2.2.0** é um framework de orquestração multi-agente nativo para o **OpenCode 2.x**: agentes especializados, skills canônicas, ferramentas TypeScript nativas, `/pantheon-cockpit` e uma TUI completa no terminal e Desktop.
+> **Pantheon v2.7.x** é um framework de orquestração multi-agente nativo para o **OpenCode 2.x**: agentes especializados, skills canônicas, ferramentas TypeScript nativas, `/pantheon-cockpit` e uma TUI completa no terminal e Desktop.
 
 ---
 
@@ -8,7 +8,7 @@
 
 | Página da Wiki | Descrição |
 |---|---|
-| [Tour Visual: TUI, Settings & Artefatos](TUI-and-Artifacts.md) | Prints reais do `/pantheon-settings`, `/pantheon-artifacts`, `/dispatch` e Sidebar |
+| [Tour Visual: TUI, Settings & Artefatos](TUI-and-Artifacts.md) | Prints reais do `/pantheon-settings`, `/pantheon-artifacts`, `/pantheon-cockpit` e o bloco Dispatch da sidebar |
 | [Matriz de Agentes](Agent-Matrix.md) | Quem é quem no Olimpo: permissões, ferramentas e papéis dos agentes |
 | [Guia do Deepwork](Deepwork-Guide.md) | Planejamento arquitetural em JSON, DAGs Mermaid, step ledger e `/pantheon-artifacts` |
 | [Pantheon Vision](Pantheon-Vision.md) | Como colar imagens e configurar o modelo de visão sem poluir o chat |
@@ -58,7 +58,7 @@ flowchart TD
     Hermes["✉️ @hermes (Backend TDD)"]
     Aphrodite["🎨 @aphrodite (Frontend UX)"]
     Demeter["🌾 @demeter (Database SQL)"]
-    Ephemeral["🧩 Workers Efêmeros (hotfix, infra-ci, ai-pipeline, observability, memory-adr)"]
+    Ephemeral["🧩 Workers Efêmeros (hotfix, infra-ci, ai-pipeline, observability, geospatial, memory-adr, memory-consolidate)"]
     Themis["⚖️ @themis (Auditora & Qualidade)"]
 
     Zeus --> Athena

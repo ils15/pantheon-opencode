@@ -4,6 +4,24 @@
 > [CHANGELOG.md](https://github.com/ils15/pantheon-opencode/blob/main/CHANGELOG.md); this
 > page keeps the user-facing highlights that used to sit in the README.
 
+## v2.7.1
+
+- **Maintenance release:** stale dispatch tokens are cleared to explicit `null`, the TUI shows `tokens=unreported`, and `hops` counts worker dispatches only. See [CHANGELOG.md](https://github.com/ils15/pantheon-opencode/blob/main/CHANGELOG.md).
+
+## v2.7.0
+
+- **Evidence-Weighted Council:** factual conflicts escalate to rebuttal on evidence (a claim needs `file:line` or a command plus output), agreement alone is not consensus, and overriding the evidence-weighted majority records dissent with its `#seq` and reason.
+- **One Vote Per Model:** agents sharing a model no longer stack votes, and the judge is not counted as a participant.
+- **Ledger Hops & Honest Tokens:** each step records dispatch `hops` and host-reported `tokensIn`/`tokensOut` — unreported stays `null`, never zero — shown in the Cockpit step details.
+- **Roster Owns Skill Grants:** per-agent skills render from `roster.json`; frontmatter and `routing.yml` grants are generated behind a drift gate, with no grant added or removed.
+
+## v2.6.0
+
+- **Plugin-Only Install:** installation docs now describe the one real path, `opencode plugin add pantheon-opencode`, with `opencode plugin update pantheon-opencode` as the upgrade command.
+- **Never-Read Config Removed:** `routing.yml` drops `auto_continue` and `background_job_board` (never read); delete both blocks from forks.
+- **Orphan Artifacts Deleted:** `pantheon.schema.json` and two stale generated prompts no longer ship.
+- **Retired surfaces purged & docs guarded:** shipped docs, skills, and wiki no longer name agents the roster never registers, and a docs test fails when shipped prose names a retired CLI verb or installer.
+
 ## v2.5.0
 
 - **Accessible EN/pt-BR Nomenclature & Onboarding:** Plain-language labels across TUI and Desktop (`Team & Flow` / `Equipe & Fluxo`, `Team Board`, `Runs & Subagents`, `Safety & Steps`, `Docs & Plans` with `Plan`/`Report`/`Decision (ADR)`, `Tools & Health`, `Risk Filter (J1)`), plus role-first onboarding and glossary.

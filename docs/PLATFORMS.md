@@ -204,9 +204,11 @@ stop workers, read live cost/token telemetry, or reach the repository.
 OpenCode reads `opencode.json` (or `opencode.jsonc`) from the global config
 directory (`~/.config/opencode/`) or project root.
 
-`default_agent: zeus` and `permission.skill` are seeded automatically in-process
-by the plugin (or materialized when running `init`). Contributors who keep a
-project-level `opencode.json` for their own sessions should leave it untracked.
+`default_agent: zeus` and `permission.skill` are not set for you: the retired
+installer filled them in when absent, and no shipped code replaces that step
+(see [Compatibility](COMPATIBILITY.md)). Write both by hand if your config
+needs them. Contributors who keep a project-level `opencode.json` for their
+own sessions should leave it untracked.
 
 Agent definitions live in `src/agents/*.md` (loaded natively by the plugin); do
 not maintain duplicate manual copies under `.opencode/agents/` unless you

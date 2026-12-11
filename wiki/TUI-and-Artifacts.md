@@ -1,6 +1,6 @@
 # 🖥️ Tour Visual: TUI, Configurações & Artefatos
 
-> Guia visual completo das interfaces nativas do Pantheon `v2.2.0` no OpenCode 2.x.
+> Guia visual completo das interfaces nativas do Pantheon `v2.7.x` no OpenCode 2.x.
 > Documentação de referência: [Configurações & TUI](../docs/pt-BR/SETTINGS.md) · [Artefatos](../docs/pt-BR/ARTIFACTS.md).
 
 ---
@@ -56,10 +56,10 @@ Liste e leia planos Deepwork (`.pantheon/deepwork/*/PLAN.md`), relatórios (`.pa
 
 ---
 
-## 3. Painel `/dispatch` & `What's New`
+## 3. Dispatch & `What's New` (superfícies atuais)
 
-Acompanhe cada subagente filho (`hermes`, `aphrodite`, `athena`, `themis`) com tokens e custo individual em `/dispatch`, e reveja destaques da versão a qualquer momento em `/pantheon-whats-new` (`/whats-new`):
+Acompanhe cada subagente filho com tokens e custo no bloco **Dispatch** da sidebar (clique) ou na aba **Equipe** do `/pantheon-cockpit`. Atualizações e destaques da versão ficam no `/pantheon-settings` (aba **Atualizações**; o card **What's New** aparece automaticamente após atualizar):
 
-![Painel /dispatch em fullscreen](../docs/assets/tui/dispatch-panel.png)
+![Dispatch nas superfícies atuais](../docs/assets/tui/dispatch-panel.png)
 
 ![Janela What's New no OpenCode](../docs/assets/tui/whats-new.png)

@@ -14,7 +14,7 @@ This practical cookbook gathers copy-paste recipes for everyday development in *
 **Command:**
 ```bash
 opencode plugin add pantheon-opencode            # install the one shipped artifact
-opencode plugin check pantheon-opencode          # registry check: is a newer version available?
+opencode plugin check pantheon-opencode          # update check only: newer version available? (not a load check)
 opencode plugin update pantheon-opencode         # upgrade in place
 opencode plugin add pantheon-opencode@2.6.0      # pin an exact version — the only rollback path
 ```

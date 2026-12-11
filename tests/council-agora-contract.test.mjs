@@ -5,7 +5,8 @@
  * Run: node --test tests/council-agora-contract.test.mjs
  */
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { load } from 'js-yaml'
@@ -88,4 +89,61 @@ test('agent-coordination, zeus-anti-stall, agent-return-format, and zeus cover p
   assert.match(zeusMd, /pantheon_board/)
   assert.match(zeusMd, /spawn_ephemeral/)
   assert.match(zeusMd, /swarm:stall:detected|watchdog/i)
+})
+
+/**
+ * Council protocol homes: every shipped file that declares or enforces the
+ * council agreement contract. A numeric agreement gate in ANY home breaks
+ * the contract — agreement_rate/agreement_signals are descriptive only.
+ * (1) always-on instruction, (2) full protocol, (3) council-agora skill,
+ * (4) specialist-response return format, (5) /pantheon dispatch command.
+ */
+const COUNCIL_HOMES = [
+  'src/instructions/zeus-council-synthesis.instructions.md',
+  'src/skills/council-agora/references/council-synthesis-protocol.md',
+  'src/skills/council-agora/SKILL.md',
+  'src/instructions/agent-return-format.instructions.md',
+  'commands/pantheon.md',
+]
+
+const AGREEMENT_GATE_PATTERNS = [
+  /agreement_rate`?\s*(?:<|<=|>|>=)/i,
+  /agreement_rate[^.\n]{0,40}\b(?:below|under)\s*\d+\s*%/i,
+  /agreement_signals`?\s*(?:<|<=|>|>=|at least)/i,
+  /\bif\b[^.\n]{0,40}agreement_(?:rate|signals)\b[^.\n]{0,40}\d/i,
+]
+
+function assertNoAgreementGate(text, home) {
+  for (const re of AGREEMENT_GATE_PATTERNS) {
+    assert.doesNotMatch(text, re, `${home} must not gate any decision on a numeric agreement value`)
+  }
+}
+
+function assertCouncilHomesClean(textsByHome) {
+  for (const home of Object.keys(textsByHome)) {
+    assertNoAgreementGate(textsByHome[home], home)
+  }
+}
+
+test('no numeric agreement gate in any council protocol home (scratch mutants)', () => {
+  const realTexts = Object.fromEntries(COUNCIL_HOMES.map((home) => [home, read(home)]))
+  assertCouncilHomesClean(realTexts)
+  const scratch = mkdtempSync(join(tmpdir(), 'pantheon-council-mutant-'))
+  try {
+    for (const home of COUNCIL_HOMES) {
+      const mutantPath = join(scratch, home.replaceAll('/', '_'))
+      writeFileSync(
+        mutantPath,
+        `${read(home)}\nIf \`agreement_rate\` < 50%, escalate to a rebuttal round.\n`,
+      )
+      const texts = { ...realTexts, [home]: readFileSync(mutantPath, 'utf8') }
+      assert.throws(
+        () => assertCouncilHomesClean(texts),
+        /must not gate/,
+        `gate reintroduced in a scratch copy of ${home} must fail`,
+      )
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
 })

@@ -145,7 +145,20 @@ test('credentials and mutations occur only after immutable validation', () => {
   assert.doesNotMatch(validate, /secrets\./)
   assert.doesNotMatch(workflow, /continue-on-error:\s*true/)
   assert.doesNotMatch(workflow, /\|\|\s*(?:true|:)(?:\s|$)/m)
-  assert.doesNotMatch(workflow, /\b(?:SKIP|WARNING|WARN)\b/i)
+  assert.doesNotMatch(workflow, /\bSKIP\b/i)
+  // WARNING/WARN are banned everywhere except the dist-tag reconcile step:
+  // beta/next moves on the latest channel are best-effort by operator
+  // decision, while `latest` (and beta on the beta channel) stay
+  // fail-closed. That step's warning/error contract is pinned and executed
+  // in release-dist-tag-retry.test.mjs, so exempt only its text here.
+  const reconcile = workflow.indexOf('- name: Reconcile and assert npm dist-tags')
+  assert.ok(reconcile >= 0)
+  const afterReconcile = workflow.slice(reconcile).search(/\n {6}- (?:name:|uses:)/)
+  const outsideReconcile =
+    afterReconcile > 0
+      ? workflow.slice(0, reconcile) + workflow.slice(reconcile + afterReconcile)
+      : workflow.slice(0, reconcile)
+  assert.doesNotMatch(outsideReconcile, /\b(?:WARNING|WARN)\b/i)
   assert.doesNotMatch(workflow, /\bfallback\b/i)
 })
 

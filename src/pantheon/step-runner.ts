@@ -382,29 +382,47 @@ function extractSessionTokenUsage(raw: unknown): MessageTokenUsage | undefined {
 }
 
 /**
- * Persist the dispatch's reported usage on the step. Only reported figures are
- * written, so an unreporting host leaves `tokensIn`/`tokensOut` absent rather
- * than coercing them to `0`.
+ * Persist the dispatch's reported usage on the step.
+ *
+ * A dispatch REPLACES the previous dispatch's figures: the usage covers the
+ * most recent dispatch — cumulative for a reused session, because the host then
+ * reports the whole session transcript (see `docs/opencode.md`) — and is never
+ * merged with an older dispatch's numbers. When that dispatch reported nothing
+ * — or reported only one direction — the unreported field is written as
+ * explicit `null` ("the host did not report usage"), not left as a stale figure
+ * from an earlier dispatch and not coerced to `0` (which would read as "free").
+ * A dispatch that started and then threw lands here with `undefined` usage for
+ * the same reason: its figures are unknown, not the previous dispatch's.
+ * Entries that were never dispatched keep no keys at all: this function only
+ * runs after a dispatch, so a legacy record is never backfilled with nulls.
  */
 function persistStepTokenUsage(
   ledgerRoot: string,
   stepKey: string,
   usage: MessageTokenUsage | undefined,
 ): void {
-  if (!usage) return
   updateStepLedger(ledgerRoot, (store) => {
     const entry = store.steps[stepKey]
     if (!entry) return
-    if (usage.input !== undefined) entry.tokensIn = usage.input
-    if (usage.output !== undefined) entry.tokensOut = usage.output
+    entry.tokensIn = usage?.input ?? null
+    entry.tokensOut = usage?.output ?? null
   })
 }
 
 /**
- * Count one delegation hop for the step: every dispatch this module performs
- * (`execute_step`, `spawn_ephemeral`, which both call this runner) is one hop,
- * the initial dispatch included. `updatedAt` is deliberately untouched — hops
- * are instrumentation, not step progress.
+ * Count one delegation hop for the step: every WORKER dispatch this module
+ * performs (`execute_step`, `spawn_ephemeral`, which both call this runner) is
+ * one hop, the initial dispatch included.
+ *
+ * Verifier dispatches are deliberately NOT hops: `verifyEphemeralBranches`
+ * spawns its own session outside this runner, and one verifier batch reviews
+ * 2–4 worker branches, so a verifier dispatch is not attributable to a single
+ * step and must not inflate that step's count.
+ *
+ * `updatedAt` is deliberately untouched — hops are instrumentation, not step
+ * progress. The read-modify-write in `updateStepLedger` preserves the count
+ * across reloads and rollbacks: a rollback restores the tree, not the history
+ * of dispatches.
  */
 function countStepDelegationHop(ledgerRoot: string, stepKey: string): void {
   updateStepLedger(ledgerRoot, (store) => {
@@ -520,6 +538,14 @@ export async function runAtomicStepSubSession(
   const startedAt = Date.now()
   let createdId: string | undefined = reuseId
   let turnsUsed = 0
+  // Set as the hop is counted, i.e. exactly when this run stops being a
+  // validation attempt and becomes a real dispatch. `createdId` alone is not
+  // that signal: it is pre-seeded for a reused session (no `create` call) and
+  // still unset when `create` itself throws.
+  let dispatchAttempted = false
+  // Set once the success path has written this dispatch's own figures, so the
+  // error path never overwrites a usage that the host really reported.
+  let tokensPersisted = false
   let haltedReason: StepHaltReason | undefined
   let haltError: string | undefined
   let lastCostUsd: number | undefined
@@ -540,6 +566,7 @@ export async function runAtomicStepSubSession(
     const activeSessionId = createdId as string
     // One hop per dispatch, the initial one included; extra turns in this same
     // sub-session are not new delegations.
+    dispatchAttempted = true
     countStepDelegationHop(ledgerRoot, stepKey)
     for (let turn = 1; turn <= maxTurns; turn += 1) {
       const preTurnElapsed = Date.now() - startedAt
@@ -639,6 +666,7 @@ export async function runAtomicStepSubSession(
     }
     const tokenUsage = extractSessionTokenUsage(rawMessages)
     persistStepTokenUsage(ledgerRoot, stepKey, tokenUsage)
+    tokensPersisted = true
 
     if (haltedReason !== undefined) {
       const latest = readStepLedger(ledgerRoot).steps[stepKey]
@@ -683,6 +711,23 @@ export async function runAtomicStepSubSession(
       ...(payloadMissingError !== undefined ? { error: payloadMissingError } : {}),
     }
   } catch (err: unknown) {
+    // A dispatch that started and then threw reported nothing usable, so the
+    // step must not keep the previous dispatch's figures looking current: it
+    // draws one hop either way. Clear both directions to explicit `null`
+    // through the same contract as a silent dispatch (never omit the keys, never
+    // a fabricated `0`). Two guards keep this honest:
+    //  - `dispatchAttempted`: a throw BEFORE a session exists (host `create`
+    //    failing, unavailable domain) never dispatched anything, so writing
+    //    nulls there would fabricate usage keys on a never-dispatched entry.
+    //  - `!tokensPersisted`: a throw AFTER the success-path write (a later
+    //    transcript or payload read) must not erase figures the host reported.
+    // Clearing here rather than in `finally` is deliberate: the success path
+    // already owns its own write, so a `finally` would need these same two
+    // guards merely to avoid duplicating it. The catch makes "clear only the
+    // failed dispatch" local and keeps exactly one ledger write per dispatch.
+    if (dispatchAttempted && !tokensPersisted) {
+      persistStepTokenUsage(ledgerRoot, stepKey, undefined)
+    }
     return {
       ok: false,
       stepKey,

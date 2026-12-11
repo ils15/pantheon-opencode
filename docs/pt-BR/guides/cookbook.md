@@ -14,7 +14,7 @@ Este livro de receitas reúne fluxos práticos prontos para copiar e colar no **
 **Comando:**
 ```bash
 opencode plugin add pantheon-opencode            # instala o único artefato publicado
-opencode plugin check pantheon-opencode          # consulta o registry: existe versão mais nova?
+opencode plugin check pantheon-opencode          # apenas consulta de atualização: existe versão mais nova? (não é verificação de carregamento)
 opencode plugin update pantheon-opencode         # atualiza no lugar
 opencode plugin add pantheon-opencode@2.6.0      # fixa uma versão exata — o único caminho de rollback
 ```

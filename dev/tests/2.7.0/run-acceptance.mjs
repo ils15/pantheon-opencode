@@ -15,9 +15,16 @@
  * Usage:
  *   node dev/tests/2.7.0/run-acceptance.mjs
  *   PANTHEON_ACCEPTANCE_HOST=1 node dev/tests/2.7.0/run-acceptance.mjs
+ *   node dev/tests/2.7.0/run-acceptance.mjs --in-process
+ *
+ * `--in-process` is the host-free mode for CI: every check that does not need
+ * a live OpenCode host runs, the runner prints `host leg not run (in-process
+ * mode)`, and it exits 0 on success. It never claims host coverage. Full
+ * mode keeps the stricter contract: a skipped host leg exits non-zero
+ * because a SKIP is never a PASS.
  */
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -37,19 +44,104 @@ const CHECK_IDS = [
 
 // ── packaging guards (fail if `dev/` ever ships) ──────────────────────────
 
-/** True when a package `files` entry would publish the development tree. */
+/** One path segment (`*`/`?` wildcards, no `/`) against a literal segment. */
+function segmentMatches(patternSegment, segment) {
+  const regexSource = [...patternSegment]
+    .map((char) => {
+      if (char === '*') return '.*'
+      if (char === '?') return '.'
+      return char.replace(/[.+^${}()|[\]\\]/g, '\\$&')
+    })
+    .join('')
+  return new RegExp(`^${regexSource}$`).test(segment)
+}
+
+/**
+ * Minimal glob match over `/`-separated paths: `**` spans zero or more
+ * segments, `*`/`?` stay inside one segment. Enough to judge whether a
+ * `node --test` glob or a `files` entry can reach `dev/tests/...`.
+ */
+export function globMatches(pattern, path) {
+  const patternSegments = String(pattern)
+    .split('/')
+    .filter((part) => part !== '' && part !== '.')
+  const pathSegments = String(path)
+    .split('/')
+    .filter((part) => part !== '')
+  const memo = new Map()
+  const walk = (patternIndex, pathIndex) => {
+    const key = `${patternIndex}:${pathIndex}`
+    if (memo.has(key)) return memo.get(key)
+    let matched
+    if (patternIndex === patternSegments.length) {
+      matched = pathIndex === pathSegments.length
+    } else if (patternSegments[patternIndex] === '**') {
+      matched = false
+      for (let skip = pathIndex; skip <= pathSegments.length && !matched; skip += 1) {
+        matched = walk(patternIndex + 1, skip)
+      }
+    } else if (pathIndex >= pathSegments.length) {
+      matched = false
+    } else {
+      matched =
+        segmentMatches(patternSegments[patternIndex], pathSegments[pathIndex]) &&
+        walk(patternIndex + 1, pathIndex + 1)
+    }
+    memo.set(key, matched)
+    return matched
+  }
+  return walk(0, 0)
+}
+
+/**
+ * True when a package `files` entry would publish the development tree.
+ *
+ * A literal `dev/…` entry is the obvious case, but wildcards are just as
+ * dangerous: `files: ["*"]` (or `"**"`, `"./*"`, `"d*"`) ships the whole
+ * tree including `dev/`. The first segment is therefore tested as a glob
+ * against the literal segment `dev`, which catches every spelling that can
+ * match the directory name instead of only the literal one.
+ */
 export function filesEntryShipsDev(entry) {
   const raw = String(entry).trim()
   if (raw.startsWith('!')) return false
-  const normalized = raw.replace(/\/$/, '').replace(/\\/g, '/')
-  return normalized === 'dev' || normalized.startsWith('dev/')
+  let normalized = raw.replace(/\\/g, '/')
+  while (normalized.startsWith('./')) normalized = normalized.slice(2)
+  normalized = normalized.replace(/\/+$/, '')
+  if (normalized === '' || normalized === '.') return true
+  const firstSegment = normalized.split('/')[0]
+  return segmentMatches(firstSegment, 'dev')
 }
 
-/** True when any other suite script would collect the acceptance runner. */
+const ACCEPTANCE_SAMPLE_PATHS = [
+  'dev/tests/2.7.0/run-acceptance.mjs',
+  'dev/tests/2.7.0/checks/council-contract.mjs',
+]
+
+/**
+ * True when any other suite script would collect the acceptance runner.
+ *
+ * Beyond the literal `dev/tests` path, broad glob test scripts collect the
+ * suite too: a recursive `node --test` glob over every `.mjs` file in the tree,
+ * this suite included. Each whitespace/quote-separated token is therefore
+ * also tested as a glob against the acceptance entry points.
+ */
 export function suiteCollectsAcceptance(script) {
   const command = String(script)
   if (command.includes('dev/tests')) return true
   if (command.includes('test:acceptance:2.7.0')) return true
+  const tokens = command
+    .split(/[\s'";|&]+/)
+    .map((token) => token.trim())
+    .filter(Boolean)
+  for (const token of tokens) {
+    const candidate = token.includes('=') ? token.slice(token.indexOf('=') + 1) : token
+    const normalized = candidate.replace(/^\.\//, '')
+    if (!normalized.includes('/') && !normalized.includes('*') && !normalized.includes('?')) {
+      continue
+    }
+    if (ACCEPTANCE_SAMPLE_PATHS.some((sample) => globMatches(normalized, sample))) return true
+  }
   return false
 }
 
@@ -60,6 +152,55 @@ function runGuard({ files, scripts }) {
     .filter(([, command]) => suiteCollectsAcceptance(command))
     .map(([name]) => name)
   return { shipped, collected }
+}
+
+/** Paths under `dev/` in an `npm pack --dry-run --json` file list. */
+export function packListShipsDev(packJson) {
+  const entry = Array.isArray(packJson) ? packJson[0] : packJson
+  const files = Array.isArray(entry?.files) ? entry.files : []
+  return files
+    .map((file) => String(file?.path ?? ''))
+    .filter((path) => path === 'dev' || path.startsWith('dev/'))
+}
+
+/**
+ * Real packaging guard: ask npm itself which files would ship.
+ *
+ * `npm pack --dry-run --json` only — nothing is published. `--ignore-scripts`
+ * keeps the repo's `prepack` build out of a listing check (the file list is
+ * what is under test, not the build) and keeps the guard side-effect free in
+ * CI and locally.
+ */
+export function runNpmPackGuard(cwd) {
+  const output = execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
+    cwd,
+    encoding: 'utf8',
+  })
+  return packListShipsDev(JSON.parse(output))
+}
+
+/**
+ * Prove the pack guard discriminates: a scratch package whose `files` is
+ * `["*"]` must be caught shipping `dev/`. Scratch only — the repo's real
+ * `package.json` is never mutated.
+ */
+function packGuardGoesRedOnWildcard(scratchBase) {
+  const dir = mkdtempSync(join(scratchBase, 'pantheon-acceptance-pack-'))
+  try {
+    mkdirSync(join(dir, 'dev', 'tests', '2.7.0'), { recursive: true })
+    writeFileSync(
+      join(dir, 'package.json'),
+      `${JSON.stringify(
+        { name: 'pantheon-pack-fixture', version: '0.0.0', files: ['*'] },
+        null,
+        2,
+      )}\n`,
+    )
+    writeFileSync(join(dir, 'dev', 'tests', '2.7.0', 'run-acceptance.mjs'), '// fixture\n')
+    return runNpmPackGuard(dir).length > 0
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 }
 
 // ── assertion recorder ───────────────────────────────────────────────────
@@ -159,7 +300,7 @@ async function runCheck(id, shared) {
   return { id, durationMs: Math.round(performance.now() - startedAt), entries: ctx.record.entries }
 }
 
-function writeReport({ results, guards, guardsNegative, hostState, totalMs, version }) {
+function writeReport({ results, guards, guardsNegative, packGuard, hostState, totalMs, version }) {
   const now = new Date().toISOString()
   const statusOf = (result) => {
     const failed = result.entries.some((entry) => entry.status === 'fail')
@@ -194,6 +335,8 @@ function writeReport({ results, guards, guardsNegative, hostState, totalMs, vers
       guards.collected.length === 0 ? 'PASS' : 'FAIL'
     }`,
     `- guards go RED on a synthetic \`dev/\` entry: ${guardsNegative ? 'PASS' : 'FAIL'}`,
+    `- \`npm pack --dry-run --json\` ships no \`dev/\` file: ${packGuard.shipped.length === 0 && !packGuard.error ? 'PASS' : 'FAIL'}`,
+    `- pack guard go RED on a scratch \`files: ["*"]\` package: ${packGuard.negative ? 'PASS' : 'FAIL'}`,
     '',
     '## Checks',
     '',
@@ -224,6 +367,15 @@ function writeReport({ results, guards, guardsNegative, hostState, totalMs, vers
 
 async function main() {
   const started = performance.now()
+  const args = process.argv.slice(2)
+  const unknown = args.filter((arg) => arg !== '--in-process')
+  if (unknown.length > 0) {
+    console.error(`unknown argument(s): ${unknown.join(', ')}`)
+    console.error('usage: node dev/tests/2.7.0/run-acceptance.mjs [--in-process]')
+    process.exitCode = 2
+    return
+  }
+  const inProcess = args.includes('--in-process')
   mkdirSync(SCRATCH_BASE, { recursive: true })
 
   const pkg = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8'))
@@ -232,27 +384,56 @@ async function main() {
     files: [...pkg.files, 'dev/tests'],
     scripts: { ...pkg.scripts, 'test:node': "node --test 'dev/tests/2.7.0/**/*.mjs'" },
   })
+  const wildcardControl = runGuard({ files: ['*'], scripts: {} })
+  const globControl = runGuard({
+    files: pkg.files,
+    scripts: { 'test:node': "node --test '**/*.mjs'" },
+  })
   const guardsNegative =
-    guardControl.shipped.length === 1 && guardControl.collected.includes('test:node')
+    guardControl.shipped.length === 1 &&
+    guardControl.collected.includes('test:node') &&
+    wildcardControl.shipped.includes('*') &&
+    globControl.collected.includes('test:node')
   const scriptsWired = typeof pkg.scripts['test:acceptance:2.7.0'] === 'string'
 
+  // Real packaging guard: npm itself lists what would ship. A failure to run
+  // npm is a guard failure, never a silent pass.
+  const packGuard = { shipped: [], negative: false, error: null }
+  try {
+    packGuard.shipped = runNpmPackGuard(REPO)
+  } catch (error) {
+    packGuard.error = error instanceof Error ? error.message : String(error)
+  }
+  try {
+    packGuard.negative = packGuardGoesRedOnWildcard(SCRATCH_BASE)
+  } catch (error) {
+    packGuard.error = packGuard.error ?? (error instanceof Error ? error.message : String(error))
+  }
+
   console.log('='.repeat(72))
-  console.log('2.7.0 acceptance — in-process + scratch-mutant + opt-in host')
+  console.log(
+    inProcess
+      ? '2.7.0 acceptance — in-process + scratch-mutant (host-free)'
+      : '2.7.0 acceptance — in-process + scratch-mutant + opt-in host',
+  )
   console.log(`repo: ${REPO}  head: ${gitHead()}`)
+  if (inProcess) console.log('host leg not run (in-process mode)')
   console.log('='.repeat(72))
 
   const shared = {
     repoRoot: REPO,
     scratchBase: SCRATCH_BASE,
     record: createRecorder(),
-    hostEnabled: hostEnabled(),
+    // In-process mode is host-free by definition, whatever the env says.
+    hostEnabled: inProcess ? false : hostEnabled(),
     readRepo(relativePath) {
       return readFileSync(join(REPO, relativePath), 'utf8')
     },
   }
 
   const results = []
-  for (const id of CHECK_IDS) {
+  const checkIds = inProcess ? CHECK_IDS.filter((id) => id !== 'host-evidence') : CHECK_IDS
+  for (const id of checkIds) {
     // Each check gets a fresh recorder so its entries stay attributable.
     shared.record = createRecorder()
     const result = await runCheck(id, shared)
@@ -269,14 +450,17 @@ async function main() {
   }
 
   const hostResult = results.find((r) => r.id === 'host-evidence')
-  const hostSkipped = hostResult.entries.some((entry) => entry.status === 'skip')
-  const hostState = hostSkipped
-    ? {
-        label: 'SKIPPED',
-        reason:
-          hostResult.entries.find((entry) => entry.status === 'skip')?.detail ?? 'not attempted',
-      }
-    : { label: 'RUN' }
+  const hostSkipped =
+    !inProcess && (hostResult?.entries.some((entry) => entry.status === 'skip') ?? true)
+  const hostState = inProcess
+    ? { label: 'NOT RUN', reason: 'host leg not run (in-process mode)' }
+    : hostSkipped
+      ? {
+          label: 'SKIPPED',
+          reason:
+            hostResult?.entries.find((entry) => entry.status === 'skip')?.detail ?? 'not attempted',
+        }
+      : { label: 'RUN' }
 
   const failures = results.flatMap((result) =>
     result.entries
@@ -292,9 +476,24 @@ async function main() {
     guardProblems.push(`acceptance is collected by: ${guards.collected.join(', ')}`)
   }
   if (!guardsNegative) guardProblems.push('the packaging guard did not go RED on a dev/ entry')
+  if (packGuard.error) guardProblems.push(`npm pack guard could not run: ${packGuard.error}`)
+  if (packGuard.shipped.length > 0) {
+    guardProblems.push(`npm pack --dry-run ships dev/: ${packGuard.shipped.slice(0, 5).join(', ')}`)
+  }
+  if (!packGuard.negative) {
+    guardProblems.push('the npm pack guard did not go RED on a scratch files:["*"] package')
+  }
 
   const totalMs = Math.round(performance.now() - started)
-  writeReport({ results, guards, guardsNegative, hostState, totalMs, version: pkg.version })
+  writeReport({
+    results,
+    guards,
+    guardsNegative,
+    packGuard,
+    hostState,
+    totalMs,
+    version: pkg.version,
+  })
 
   console.log('')
   console.log('-'.repeat(72))
@@ -304,6 +503,13 @@ async function main() {
     `guard acceptance outside other suite globs: ${guards.collected.length === 0 ? 'PASS' : 'FAIL'}`,
   )
   console.log(`guard goes RED on a synthetic dev/ entry: ${guardsNegative ? 'PASS' : 'FAIL'}`)
+  console.log(
+    `guard npm pack --dry-run ships no dev/: ${packGuard.shipped.length === 0 && !packGuard.error ? 'PASS' : 'FAIL'}`,
+  )
+  console.log(
+    `guard npm pack goes RED on scratch files:["*"]: ${packGuard.negative ? 'PASS' : 'FAIL'}`,
+  )
+  if (inProcess) console.log('host leg not run (in-process mode)')
   console.log(`report: ${REPORT_PATH}`)
   console.log(`duration: ${totalMs}ms`)
 
@@ -325,6 +531,7 @@ async function main() {
   }
 
   console.log('')
+  if (inProcess) console.log('host leg not run (in-process mode) — no host coverage claimed')
   console.log('RESULT: PASS')
 }
 

@@ -17,6 +17,7 @@ import {
   type CockpitLogEntry,
   type CockpitTabId,
   formatCockpitDuration,
+  formatStepDetail,
   writeCockpitReplayArtifact,
 } from './cockpit-state.ts'
 import { handleMouseClick, stopMouseEvent } from './mouse-click'
@@ -723,22 +724,6 @@ export function CockpitView(props: {
                   )
                   const baseColor =
                     st.state === 'blocked' || st.state === 'rolled_back' ? errFg() : success()
-                  const detailParts = [
-                    `mutated=${st.mutatedCount}`,
-                    st.hops !== undefined ? `hops=${st.hops}` : undefined,
-                    st.tokensIn !== undefined || st.tokensOut !== undefined
-                      ? st.tokensIn === null && st.tokensOut === null
-                        ? 'tokens=unreported'
-                        : `tokens=${st.tokensIn ?? '?'}/${st.tokensOut ?? '?'}`
-                      : undefined,
-                    st.receiptId ? `receipt=${st.receiptId}` : undefined,
-                    st.blockReason
-                      ? `blockReason=${st.blockReason}`
-                      : st.blockedBy && st.blockedBy.length > 0
-                        ? `blockedBy=${st.blockedBy.join(',')}`
-                        : undefined,
-                    st.updatedAt ? `updatedAt=${st.updatedAt}` : undefined,
-                  ].filter(Boolean)
                   return (
                     <box
                       flexDirection="column"
@@ -755,7 +740,7 @@ export function CockpitView(props: {
                       </text>
                       <Show when={sel() && showDetail()}>
                         <text fg={fg()}>{`      ${st.objective}`}</text>
-                        <text fg={muted()}>{`      ${detailParts.join('  ')}`}</text>
+                        <text fg={muted()}>{`      ${formatStepDetail(st)}`}</text>
                       </Show>
                     </box>
                   )

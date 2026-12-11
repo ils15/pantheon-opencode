@@ -99,7 +99,7 @@ For 10+ turns, multi-session tasks, or complex refactorings requiring persistent
 /pantheon-deepwork Migrate the data access layer from Prisma to Kysely with zero-downtime migration scripts.
 ```
 - Persists progress to `.pantheon/deepwork/<task-slug>/` (with `plan.json`, `PLAN.md`, append-only checkpoints).
-- Spawns parallel specialists in dedicated Git worktrees (`.pantheon-worktrees/`).
+- Spawns parallel specialists in dedicated Git worktrees (`<project-parent>/.pantheon-worktrees/<repo>/<task>`).
 - Enforces `@themis` audit gates at each phase boundary before merging.
 
 ### C. Architectural Council Arbitration via `/pantheon`

@@ -416,3 +416,26 @@ jobs:
         run: npm run docs:check-changelog
       - name: Cookbook parity
         run: npm run docs:check-cookbook
+
+  # Host-free acceptance leg: runs every acceptance check that does not need a
+  # live OpenCode host and says so in its output (`host leg not run
+  # (in-process mode)`). It is a separate job so its absence or failure is
+  # visible instead of being folded into a green validate step. Full mode
+  # (without --in-process) still exits non-zero on a host skip: SKIP ≠ PASS.
+  acceptance-in-process:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '26.4.0'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            src/plugins/tui/package-lock.json
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+      - name: 2.7.0 acceptance suite (in-process, host leg not run)
+        run: node dev/tests/2.7.0/run-acceptance.mjs --in-process

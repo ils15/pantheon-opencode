@@ -10,7 +10,11 @@
  * These tests pin the honest contract:
  *   - retry only transient conditions (propagation, E404, 5xx, timeouts);
  *   - E401 / E403 / EOTP fail immediately, naming the cause and the remedy;
- *   - the end-state assertion survives and prints the tags it actually read.
+ *   - the end-state assertion survives and prints the tags it actually read;
+ *   - on the latest (stable) channel `latest` is fail-closed, while `beta`
+ *     and `next` are best-effort: a stale beta/next (e.g. trusted publishing
+ *     refusing the dist-tag move with E403, leaving them at 2.4.0) warns
+ *     loudly but must not fail a release whose `latest` is correct.
  *
  * Anti-vacuity: every behavioural test depends on the extractor finding the
  * step and its helper functions. If the step is deleted the extractor returns
@@ -18,7 +22,7 @@
  */
 
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -151,6 +155,43 @@ function runWithHelpers(body, { overrides = '' } = {}) {
       'utf8',
     )
     return execFileSync('bash', [script], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+/**
+ * Run the step's own end-state assertion program (the final
+ * `node <<'NODE'` heredoc, fed by AFTER_JSON) in isolation.
+ *
+ * This exercises the exact JavaScript that ships in the workflow — not a
+ * reimplementation — with stubbed dist-tags, so the exit code and the
+ * `::error::` / `::warning::` annotations can be asserted directly.
+ */
+function runEndStateAssertion({ tags, target = '2.7.1', releaseTag = 'latest' }) {
+  assert.ok(step, `the workflow no longer defines the "${STEP_NAME}" step`)
+  const after = step.slice(step.indexOf('AFTER_JSON='))
+  const heredoc = /<<'NODE'\n([\s\S]*?)\n\s*NODE(?:\s|$)/.exec(after)
+  assert.ok(heredoc, "the end-state assertion must be a node <<'NODE' heredoc")
+  const dir = mkdtempSync(join(tmpdir(), 'pantheon-dist-tag-endstate-'))
+  try {
+    const script = join(dir, 'assert.mjs')
+    writeFileSync(script, heredoc[1], 'utf8')
+    const result = spawnSync(process.execPath, [script], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        AFTER_JSON: JSON.stringify(tags),
+        TARGET_VER: target,
+        RELEASE_TAG: releaseTag,
+      },
+    })
+    return {
+      status: result.status,
+      stdout: result.stdout ?? '',
+      stderr: result.stderr ?? '',
+      output: `${result.stdout ?? ''}${result.stderr ?? ''}`,
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -293,9 +334,12 @@ test('the end-state assertion survives and prints the dist-tags it actually read
   assert.match(endState, /Expected dist-tags\.latest=\$\{target\}, got \$\{tags\.latest\}/)
   assert.match(endState, /Expected dist-tags\.beta=\$\{target\}, got \$\{tags\.beta\}/)
   assert.match(endState, /Expected dist-tags\.next=\$\{target\}, got \$\{tags\.next\}/)
-  // Every end-state assertion must report the full object it read, not just
-  // the single field that happened to differ.
-  const assertionLines = endState.split('\n').filter((line) => /::error::.*dist-tags/.test(line))
+  // `latest` is fail-closed (::error::); `beta`/`next` on the latest channel
+  // are best-effort (::warning::). Every line must report the full object it
+  // read, not just the single field that happened to differ.
+  const assertionLines = endState
+    .split('\n')
+    .filter((line) => /::(?:error|warning)::.*dist-tags/.test(line))
   assert.ok(assertionLines.length >= 4, 'expected the dist-tag assertions to remain')
   for (const line of assertionLines) {
     assert.match(
@@ -304,14 +348,30 @@ test('the end-state assertion survives and prints the dist-tags it actually read
       `assertion must print the actual tags: ${line.trim()}`,
     )
   }
+  assert.match(
+    endState,
+    /::error::[^\n]*Expected dist-tags\.latest=/,
+    'a latest mismatch must stay a hard error',
+  )
+  assert.match(
+    endState,
+    /::warning::[^\n]*Expected dist-tags\.beta=/,
+    'a stale beta on the latest channel must warn, not error',
+  )
+  assert.match(
+    endState,
+    /::warning::[^\n]*Expected dist-tags\.next=/,
+    'a stale next on the latest channel must warn, not error',
+  )
   assert.match(endState, /Verified npm dist-tags:/)
 })
 
-test('beta and next are asserted by exact equality, not by an ordering guess', () => {
+test('beta and next are checked by exact equality, not by an ordering guess', () => {
   const endState = step.slice(step.indexOf('AFTER_JSON='))
-  // A stale or unparseable tag must fail: `lt()` returned false for anything
-  // it could not parse, and `dist-tag add` short-circuits before the PUT when
-  // the tag already holds the target version.
+  // A stale or unparseable tag must be reported: `lt()` returned false for
+  // anything it could not parse, and `dist-tag add` short-circuits before
+  // the PUT when the tag already holds the target version. On the latest
+  // channel that report is a warning for beta/next; `latest` still fails.
   assert.doesNotMatch(endState, /\blt\(tags\.(?:beta|next)/)
   assert.match(
     endState,
@@ -321,6 +381,74 @@ test('beta and next are asserted by exact equality, not by an ordering guess', (
     endState,
     /if \(tags\.next !== target\) \{[\s\S]*?Expected dist-tags\.next=\$\{target\}, got \$\{tags\.next\}/,
   )
+})
+
+test('end-state assertion fails closed when latest is wrong (beta/next wrong too)', () => {
+  const { status, output } = runEndStateAssertion({
+    tags: { latest: '2.4.0', beta: '2.4.0', next: '2.4.0' },
+    target: '2.7.1',
+    releaseTag: 'latest',
+  })
+  assert.equal(status, 1, `a wrong latest must fail the step:\n${output}`)
+  assert.match(output, /::error::[^\n]*Expected dist-tags\.latest=2\.7\.1, got 2\.4\.0/)
+  assert.match(output, /"latest":"2\.4\.0"/, 'the actual dist-tags must be printed')
+})
+
+test('end-state assertion passes with warnings when latest is correct but beta/next are stale', () => {
+  const { status, output } = runEndStateAssertion({
+    tags: { latest: '2.7.1', beta: '2.4.0', next: '2.4.0' },
+    target: '2.7.1',
+    releaseTag: 'latest',
+  })
+  assert.equal(status, 0, `stale beta/next alone must not fail the step:\n${output}`)
+  assert.doesNotMatch(output, /::error::/, 'no error annotation may fire for beta/next alone')
+  assert.match(
+    output,
+    /::warning::[^\n]*Expected dist-tags\.beta=2\.7\.1, got 2\.4\.0[^\n]*"beta":"2\.4\.0"/,
+  )
+  assert.match(
+    output,
+    /::warning::[^\n]*Expected dist-tags\.next=2\.7\.1, got 2\.4\.0[^\n]*"next":"2\.4\.0"/,
+  )
+  assert.match(output, /Verified npm dist-tags:/)
+  assert.match(output, /"latest":"2\.7\.1"/)
+})
+
+test('end-state assertion passes cleanly when every dist-tag is correct', () => {
+  const { status, output } = runEndStateAssertion({
+    tags: { latest: '2.7.1', beta: '2.7.1', next: '2.7.1' },
+    target: '2.7.1',
+    releaseTag: 'latest',
+  })
+  assert.equal(status, 0, output)
+  assert.doesNotMatch(output, /::warning::|::error::/)
+  assert.match(output, /Verified npm dist-tags:/)
+})
+
+test('end-state assertion still fails closed for a beta-channel release', () => {
+  // A beta-channel release publishes under `beta`; that tag is its primary
+  // tag (the analogue of `latest` on the stable channel), so it stays
+  // fail-closed. Only beta/next on the *latest* channel are best-effort.
+  const { status, output } = runEndStateAssertion({
+    tags: { latest: '2.7.0', beta: '2.4.0', next: '2.4.0' },
+    target: '2.7.1-beta.1',
+    releaseTag: 'beta',
+  })
+  assert.equal(status, 1, `a wrong beta on the beta channel must fail:\n${output}`)
+  assert.match(output, /::error::[^\n]*Expected dist-tags\.beta=2\.7\.1-beta\.1, got 2\.4\.0/)
+})
+
+test('beta/next write failures on the latest channel are tolerated as warnings', () => {
+  // The attempt itself is unchanged (same cmds, same dist-tag add), but a
+  // trusted-publishing E403 on a beta/next move must not fail the step
+  // before the end-state assertion ever runs. A `latest` write failure
+  // still exits the step.
+  assert.match(step, /cmds\.push\('latest'\)/)
+  assert.match(step, /cmds\.push\('beta'\)/)
+  assert.match(step, /cmds\.push\('next'\)/)
+  assert.match(step, /if ! dist_tag_write npm dist-tag add/)
+  assert.match(step, /::warning::[^\n]*[Bb]est-effort/)
+  assert.match(step, /\[ "\$TAG" = 'beta' \] \|\| \[ "\$TAG" = 'next' \]/)
 })
 
 test('a stale next tag is advanced with dist-tag add, never removed', () => {

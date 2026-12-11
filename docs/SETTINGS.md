@@ -108,14 +108,15 @@ gradient reference.
 ## 3. Related Interactive Dialogs & Panels
 
 - **TUI Mission Control Cockpit (`/pantheon-cockpit`):** unified 3-page operational
-  cockpit (`Overview`, `Swarm` Gantt & activity stream, `Flightdeck` Gate Matrix),
+  cockpit (`Overview`, `Team` Gantt & activity stream, `Safety & Steps` Gate Matrix;
+  tab IDs `swarm` and `flightdeck` unchanged),
   navigable via `1–3` or `Tab` and from the Home `◈ Cockpit` badge.
 
 ![Pantheon Mission Control Cockpit Overview tab](assets/tui/cockpit-overview.png)
 
-![Pantheon Mission Control Cockpit Swarm tab](assets/tui/cockpit-swarm.png)
+![Pantheon Mission Control Cockpit Team tab](assets/tui/cockpit-swarm.png)
 
-![Pantheon Mission Control Cockpit Flightdeck tab](assets/tui/cockpit-flightdeck.png)
+![Pantheon Mission Control Cockpit Safety & Steps tab](assets/tui/cockpit-flightdeck.png)
 
 - **What's New:** rounded card layout shown once automatically on version
   upgrade, with pagination (`‹ Anterior` / `Próxima ›`) and dedicated close

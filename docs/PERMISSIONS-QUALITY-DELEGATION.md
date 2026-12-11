@@ -100,7 +100,7 @@ failing-closed gates, but they are not the reviewer:
 | Read-only sessions may not mutate | `tool.execute.before` throws | [`src/pantheon/delegation-enforce.ts:181`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L181) (blocked-tool set), [`src/plugin.ts:101`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L101) |
 | A child session may not delegate again | same guard, child-session branch | [`src/pantheon/delegation-enforce.ts:353`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L353) |
 | Caller/target delegation matrix | same guard, `isDelegationAllowed` (V1; V2 uses the permission hook — see [§3.5](#35-per-host-generation-what-you-can-rely-on)) | [`src/pantheon/delegation-enforce.ts:138`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L138) |
-| The orchestrator's source-read policy denies checked source targets | `zeusReadGuard` throws for denied targets | [`src/pantheon/delegation-enforce.ts:313`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L313), wired on V1 from the `chat.params` agent map ([`src/plugin.ts:502`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L502)) and on V2 from the `execute.before` event agent ([`src/plugin-v2.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin-v2.ts)) |
+| The orchestrator's source-read policy denies checked source targets | `zeusReadGuard` throws for denied targets | [`src/pantheon/delegation-enforce.ts:313`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L313), wired on V1 from the `chat.params` agent map ([`src/plugin.ts:502`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L502)) and on V2 from the `execute.before` event agent ([`src/plugin.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts)) |
 | Code-mode scripts must be approved | SHA-256 manifest, opt-in | [`src/mcp/code_mode.py`](https://github.com/ils15/pantheon-opencode/blob/main/src/mcp/code_mode.py) via `approve_code_script` |
 | Routing/frontmatter consistency | repo validator script | `scripts/validate-routing.mjs:313` |
 | Secrets | pre-commit gitleaks + CI scan | `.pre-commit-config.yaml:7` |
@@ -681,7 +681,7 @@ configuration this package can put you in.
 
 The V2 adapter maintains an explicit list of what it does not implement, seeded in a
 plain-`.mjs` module the plugin and `doctor` read
-([`src/pantheon/v2-unsupported.mjs:55`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/v2-unsupported.mjs#L55)). Two of those entries decide what a
+([`src/pantheon/unsupported.mjs:55`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/unsupported.mjs#L55)). Two of those entries decide what a
 planner may rely on.
 
 #### Delegation: available on both contracts, but with a different enforcement floor
@@ -711,7 +711,7 @@ instead (`permission.asked`, `GET /permission`,
 [permission-matrix evidence](https://github.com/ils15/pantheon-opencode/blob/main/bench/results/p05-permission-matrix-2026-10-22.md).
 
 The V2 matrix is implemented by `registerV2PermissionHook`
-([`src/plugin-v2.ts:1528-1658`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin-v2.ts#L1528-L1658), registered best-effort at [`src/plugin-v2.ts:1856`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin-v2.ts#L1856)),
+([`src/plugin.ts:3046-3274`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L3046-L3274), registered best-effort at [`src/plugin.ts:3580`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L3580)),
 which calls `evaluateV2Delegation`
 ([`src/pantheon/v2-delegation-enforce.ts:170-213`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/v2-delegation-enforce.ts#L170-L213)). That decision is: Zeus may
 target any Pantheon agent; Athena and Hermes may target Apollo only; every other
@@ -719,7 +719,7 @@ Pantheon caller is denied; a child session is denied. It is **not** implemented
 by `createEnforcementGuard`.
 
 The guard is built without `getSessionAgent`, `isRootSession` or
-`isChildSession` ([`src/plugin-v2.ts:1323-1325`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin-v2.ts#L1323-L1325)), for two reasons that are easy to
+`isChildSession` ([`src/plugin.ts:2480-2482`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L2480-L2482)), for two reasons that are easy to
 conflate:
 
 1. **Missing `getSessionAgent` — wiring.** V2 learns the active agent from the
@@ -790,7 +790,7 @@ mutating tools in a read-only session (`task` included), but it does not carry
 the caller→target policy. The matrix lives in the permission hook, and that hook
 exists only when the host exposes `ctx.permission.hook`. If the host lacks it or
 registration fails, `markUnsupported('permission-hook')`
-([`src/plugin-v2.ts:1535-1536`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin-v2.ts#L1535-L1536)) and the matrix is **unavailable**; host
+([`src/plugin.ts:3055`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L3055)) and the matrix is **unavailable**; host
 permissions remain in control.
 
 **Runtime evidence.** The runtime canary on OpenCode `v2.0.29` proves both sides:
@@ -800,12 +800,14 @@ Athena→Demeter root dispatch is denied without a child or extra model request
 ([the runtime admission evidence](https://github.com/ils15/pantheon-opencode/blob/main/bench/results/f4a-v229-admission-identity-2026-10-14.md)).
 Reproduce with `bash tests/canary/run-v2-permission-proof.sh`.
 
-**What this means for planning:** on the V2 contract, the restriction "only the
-orchestrator and the two read-only scouts may delegate" is a **control when the
-host registers the permission hook**, and a **convention when it does not**.
-Read the install's unsupported markers and `doctor` output before relying on it;
-the remaining read-only restriction (apollo/gaia cannot delegate) holds because
-the delegation tool is in their blocked-tool list.
+**What this means for planning:** on the V2 contract, the caller/target matrix
+(Zeus may target any Pantheon agent; Athena and Hermes may target Apollo only;
+every other caller is denied) is a **control when the host registers the
+permission hook**, and a **convention when it does not**. Read the install's
+unsupported markers and `doctor` output before relying on it. The separate rule
+that a read-only agent cannot delegate does not depend on that matrix: Apollo is
+the only read-only agent today, and `task` is in its blocked-tool list, so the
+read-only guard enforces it even when the matrix is unavailable.
 
 #### The board: available on V1, absent on V2
 
@@ -814,20 +816,21 @@ This is the part with no existing documentation, and the part whose absence is n
 
 **On the V2 contract there is no board.** Not "a reduced board" — the state machine,
 the store and the client it needs are all reachable only from the V1 plugin, which
-the V2 contract does not register. The adapter lists the goal tooling as absent for
-exactly this reason: it needs a store, a loop client and a board, none of which the
-V2 plugin context exposes ([`src/pantheon/v2-unsupported.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/v2-unsupported.mjs)).
+the V2 contract does not register. The adapter lists `goal-loop` and
+`board-transitions` as absent for exactly this reason: a turn-to-turn loop and the
+board's writers need a store, a loop client and a board, none of which the V2
+plugin context exposes ([`src/pantheon/unsupported.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/unsupported.mjs)). The four
+`goal_create`/`goal_get`/`goal_update`/`goal_done` tools are a separate,
+file-backed surface (`<workdir>/.pantheon/goals`) and remain registered on V2.
 
-**The bridge is wired, and the board is still inert.** `createV2Bridge`/`injectBridge`
-are called from the V2 entry (`installV2Bridge`, [`src/plugin-v2.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin-v2.ts)), so
-`resolveBridge()` is no longer null and `session.idle` reaches the todo enforcer
-when the host's session domain supports it. When V1 loaded first, it publishes its
-own board+enforcer (`registerV2Bridge` in [`src/plugin.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts)) and V2 reuses that
-instance instead of building a second one — two enforcers would answer one idle
-with two continuation prompts. Construction is guarded: a throw degrades the run to
-a bridge-less plugin and appends the runtime marker `v1-bridge`, rather than
+**The idle enforcer is wired, and the board is still inert.** The V2 entry builds
+its own enforcer (`installV2TodoEnforcer`,
+[`src/plugin.ts:679`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L679)) over the shared board, so `session.idle` reaches the
+todo enforcer when the host's session domain exposes the four methods it needs.
+Construction is guarded by that check: when a method is absent the enforcer is
+left unset and the runtime marker `idle-todo-enforcer` is appended, rather than
 rejecting `setup()` and taking the read guard, the secret scan and every tool with
-it. What the injected board does **not** gain is a writer: the transitions below are
+it. What the shared board does **not** gain is a writer: the transitions below are
 driven from V1's event hook and from `pantheon-hooks.ts`, neither of which a
 V2-only install loads, and the reduction is declared as `board-transitions`.
 
@@ -852,7 +855,7 @@ section H4, at `warn` level when the V2 generation is registered
 configuration, not a broken one.
 
 `doctor` reads the same frozen seed the plugin builds its live list from
-([`src/pantheon/v2-unsupported.mjs:55`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/v2-unsupported.mjs#L55)), so the report cannot state a reduction
+([`src/pantheon/unsupported.mjs:55`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/unsupported.mjs#L55)), so the report cannot state a reduction
 the plugin does not, or miss one it does. The notice does not help a workflow
 *mid-flight*: it arrives before you depend on the board, not when a dispatch goes
 unrecorded.
