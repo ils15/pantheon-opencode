@@ -82,6 +82,10 @@ export interface AtomicStepRunResult {
   readonly haltedReason?: StepHaltReason
   readonly elapsedMs?: number
   readonly costUsd?: number
+  /** Provider-reported `tokens.input` for the dispatch; absent when the host reported none. */
+  readonly tokensIn?: number
+  /** Provider-reported `tokens.output` for the dispatch; absent when the host reported none. */
+  readonly tokensOut?: number
   readonly error?: string
 }
 
@@ -315,6 +319,101 @@ async function resolveCumulativeCostUsd(
   }
 }
 
+interface MessageTokenUsage {
+  readonly input?: number
+  readonly output?: number
+}
+
+function reportedTokenCount(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
+}
+
+function messageTokenUsage(msg: unknown): MessageTokenUsage | undefined {
+  if (!msg || typeof msg !== 'object') return undefined
+  const rec = msg as Record<string, unknown>
+  for (const holder of [rec, rec.info, rec.usage]) {
+    if (!holder || typeof holder !== 'object') continue
+    const tokens = (holder as Record<string, unknown>).tokens
+    if (!tokens || typeof tokens !== 'object') continue
+    const bag = tokens as Record<string, unknown>
+    const input = reportedTokenCount(bag.input)
+    const output = reportedTokenCount(bag.output)
+    if (input === undefined && output === undefined) continue
+    return {
+      ...(input !== undefined ? { input } : {}),
+      ...(output !== undefined ? { output } : {}),
+    }
+  }
+  return undefined
+}
+
+/**
+ * Sum provider-reported `tokens.input`/`tokens.output` over the messages of one
+ * sub-session. Returns `undefined` when the host reported no usage at all —
+ * never `0`, which would read as "free" instead of "unknown".
+ */
+function extractSessionTokenUsage(raw: unknown): MessageTokenUsage | undefined {
+  const list = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === 'object' && Array.isArray((raw as { data?: unknown }).data)
+      ? ((raw as { data: unknown[] }).data ?? [])
+      : []
+  let input = 0
+  let output = 0
+  let sawInput = false
+  let sawOutput = false
+  for (const item of list) {
+    const usage = messageTokenUsage(item)
+    if (!usage) continue
+    if (usage.input !== undefined) {
+      input += usage.input
+      sawInput = true
+    }
+    if (usage.output !== undefined) {
+      output += usage.output
+      sawOutput = true
+    }
+  }
+  if (!sawInput && !sawOutput) return undefined
+  return {
+    ...(sawInput ? { input } : {}),
+    ...(sawOutput ? { output } : {}),
+  }
+}
+
+/**
+ * Persist the dispatch's reported usage on the step. Only reported figures are
+ * written, so an unreporting host leaves `tokensIn`/`tokensOut` absent rather
+ * than coercing them to `0`.
+ */
+function persistStepTokenUsage(
+  ledgerRoot: string,
+  stepKey: string,
+  usage: MessageTokenUsage | undefined,
+): void {
+  if (!usage) return
+  updateStepLedger(ledgerRoot, (store) => {
+    const entry = store.steps[stepKey]
+    if (!entry) return
+    if (usage.input !== undefined) entry.tokensIn = usage.input
+    if (usage.output !== undefined) entry.tokensOut = usage.output
+  })
+}
+
+/**
+ * Count one delegation hop for the step: every dispatch this module performs
+ * (`execute_step`, `spawn_ephemeral`, which both call this runner) is one hop,
+ * the initial dispatch included. `updatedAt` is deliberately untouched — hops
+ * are instrumentation, not step progress.
+ */
+function countStepDelegationHop(ledgerRoot: string, stepKey: string): void {
+  updateStepLedger(ledgerRoot, (store) => {
+    const entry = store.steps[stepKey]
+    if (!entry) return
+    entry.hops = (entry.hops ?? 0) + 1
+  })
+}
+
 /** Build the strict single-step contract prompt (objective + ledger key only). */
 export function buildAtomicStepPrompt(input: {
   readonly stepKey: string
@@ -439,6 +538,9 @@ export async function runAtomicStepSubSession(
     }
 
     const activeSessionId = createdId as string
+    // One hop per dispatch, the initial one included; extra turns in this same
+    // sub-session are not new delegations.
+    countStepDelegationHop(ledgerRoot, stepKey)
     for (let turn = 1; turn <= maxTurns; turn += 1) {
       const preTurnElapsed = Date.now() - startedAt
       if (preTurnElapsed > wallClockMs || (wallClockMs === 0 && turn >= 1)) {
@@ -525,6 +627,19 @@ export async function runAtomicStepSubSession(
     }
 
     const elapsedMs = Date.now() - startedAt
+    // One transcript read serves both the finish contract and token accounting;
+    // both are best-effort because the host may expose neither.
+    let rawMessages: unknown
+    if (typeof sessionDomain.messages === 'function') {
+      try {
+        rawMessages = await sessionDomain.messages({ sessionID: activeSessionId })
+      } catch {
+        /* best-effort transcript inspection */
+      }
+    }
+    const tokenUsage = extractSessionTokenUsage(rawMessages)
+    persistStepTokenUsage(ledgerRoot, stepKey, tokenUsage)
+
     if (haltedReason !== undefined) {
       const latest = readStepLedger(ledgerRoot).steps[stepKey]
       return {
@@ -536,20 +651,15 @@ export async function runAtomicStepSubSession(
         haltedReason,
         elapsedMs,
         ...(lastCostUsd !== undefined ? { costUsd: lastCostUsd } : {}),
+        ...(tokenUsage?.input !== undefined ? { tokensIn: tokenUsage.input } : {}),
+        ...(tokenUsage?.output !== undefined ? { tokensOut: tokenUsage.output } : {}),
         ...(latest?.state !== undefined ? { stepState: latest.state } : {}),
         ...(haltError !== undefined ? { error: haltError } : {}),
       }
     }
 
-    let finishPayload: StepFinishPayload | undefined
-    if (typeof sessionDomain.messages === 'function') {
-      try {
-        const msgs = await sessionDomain.messages({ sessionID: activeSessionId })
-        finishPayload = extractFinishPayloadFromMessages(msgs)
-      } catch {
-        /* best-effort finish payload inspection */
-      }
-    }
+    const finishPayload =
+      rawMessages === undefined ? undefined : extractFinishPayloadFromMessages(rawMessages)
 
     const latest = readStepLedger(ledgerRoot).steps[stepKey]
     const payloadMissingError =
@@ -565,6 +675,8 @@ export async function runAtomicStepSubSession(
       turnsUsed,
       elapsedMs,
       ...(lastCostUsd !== undefined ? { costUsd: lastCostUsd } : {}),
+      ...(tokenUsage?.input !== undefined ? { tokensIn: tokenUsage.input } : {}),
+      ...(tokenUsage?.output !== undefined ? { tokensOut: tokenUsage.output } : {}),
       ...(latest?.state !== undefined ? { stepState: latest.state } : {}),
       ...(latest?.receiptId !== undefined ? { receiptId: latest.receiptId } : {}),
       ...(finishPayload !== undefined ? { finishPayload } : {}),

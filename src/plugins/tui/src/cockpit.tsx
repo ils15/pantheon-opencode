@@ -725,6 +725,12 @@ export function CockpitView(props: {
                     st.state === 'blocked' || st.state === 'rolled_back' ? errFg() : success()
                   const detailParts = [
                     `mutated=${st.mutatedCount}`,
+                    st.hops !== undefined ? `hops=${st.hops}` : undefined,
+                    st.tokensIn !== undefined || st.tokensOut !== undefined
+                      ? st.tokensIn === null && st.tokensOut === null
+                        ? 'tokens=unreported'
+                        : `tokens=${st.tokensIn ?? '?'}/${st.tokensOut ?? '?'}`
+                      : undefined,
                     st.receiptId ? `receipt=${st.receiptId}` : undefined,
                     st.blockReason
                       ? `blockReason=${st.blockReason}`

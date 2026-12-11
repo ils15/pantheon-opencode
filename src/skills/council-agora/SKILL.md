@@ -7,7 +7,7 @@ description: "Structured #seq council synthesis, targeted rebuttals, and swarm b
 
 Protocol for `#seq`-indexed council deliberations, targeted rebuttals, peer verifier handoffs, and ephemeral operation workers on `pantheon_board`.
 
-The full inline-council contract — dispatch steps, confidence validation, agreement-rate derivation, domain map, and the user-facing output template — is the single source of truth in [`references/council-synthesis-protocol.md`](references/council-synthesis-protocol.md). The Zeus prompt carries only the always-on rules and points here.
+The full inline-council contract — dispatch steps, confidence validation, evidence weighting, agreement-rate derivation (descriptive only), domain map, and the user-facing output template — is the single source of truth in [`references/council-synthesis-protocol.md`](references/council-synthesis-protocol.md). The Zeus prompt carries only the always-on rules and points here.
 
 ## 1. Council Channel & Round 1 (Independent Positions)
 
@@ -17,13 +17,17 @@ The full inline-council contract — dispatch steps, confidence validation, agre
 3. Record each returned `## specialist_response` onto the board to assign monotonic `#seq` IDs:
    `pantheon_board(action="post", channel="council", threadId="<slug>", from="<agent>", tag="note", body="<summary>")`
 
-## 2. Agreement Rate & Targeted `#seq` Rebuttal
+## 2. Evidence Weight & Targeted `#seq` Rebuttal
 
-- Group substantive positions by issue and compute `agreement_rate = agreeing_pairs / total_comparable_pairs` (`n*(n-1)/2` per comparable issue; exclude issues with `< 2` positions; never trigger rebuttal from an indeterminate zero denominator).
-- Resolve divergences first via **Domain Authority Precedence** (`@themis`, `@demeter`, `@aphrodite`, `spawn_ephemeral` role `infra-ci`, `@hermes`, `@athena`) or **JEV Arbitration** (`pantheon_jev_decide`).
-- If `agreement_rate < 0.5` (with zero timeouts) and an unverified factual contradiction remains, run **one targeted rebuttal round**:
-  - Pass visible Round 1 positions with their exact `#seq` IDs.
+- The decision signal is the per-position count of falsifiable claims carrying `file:line` or a command with its output; an assertion without reproducible evidence weighs less.
+- `agreement_rate = agreeing_pairs / total_comparable_pairs` (`n*(n-1)/2` per comparable issue; exclude issues with `< 2` positions; never trigger rebuttal from an indeterminate zero denominator) is a **descriptive statistic**, never the gate. Harmony is not correctness.
+- Count one vote per **model**, not per agent: same-model specialists are one vote (`suggested_model`, `src/agents/roster.json`); prefer positions whose model differs from the judge's.
+- Resolve divergences by **Domain Authority Precedence** (`@themis`, `@demeter`, `@aphrodite`, `spawn_ephemeral` role `infra-ci`, `@hermes`, `@athena`), then **evidence weight**, then **JEV Arbitration** (`pantheon_jev_decide`). Zeus judges and does not participate.
+- A factual conflict between positions MUST escalate to **one targeted rebuttal round however many positions agree**, citing visible Round 1 `#seq` IDs:
+  - Every rebuttal carries **new evidence**; a reply that only restates or agrees is invalid and contributes nothing.
+  - Each rebuttal states in one line what evidence would change its position. Agreement without a new fact is not consensus.
   - Specialists cite peer `#seq` via `replyToSeq` / `@agent #seq` and declare `[consensus]` or `[deadlock]`.
+- When the synthesis contradicts an evidenced position, record explicit **dissent** with the contradicting `#seq` and the reason — an override is never silent.
 
 ## 3. Convergence (`[consensus]` / `[deadlock]`)
 
@@ -42,6 +46,6 @@ The full inline-council contract — dispatch steps, confidence validation, agre
 
 | Action / trigger | Reference |
 |---|---|
-| Needing the full inline-council contract: dispatch steps, confidence validation, agreement-rate derivation, domain-authority map, and the user-facing output template | [references/council-synthesis-protocol.md](references/council-synthesis-protocol.md) |
+| Needing the full inline-council contract: dispatch steps, confidence validation, evidence weighting and model votes, arbitration order, agreement-rate derivation (descriptive only), domain-authority map, and the user-facing output template with dissent and council metric | [references/council-synthesis-protocol.md](references/council-synthesis-protocol.md) |
 
 A missing reference interrupts the action — read nothing in its place, never improvise from memory.

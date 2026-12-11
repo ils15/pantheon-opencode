@@ -1002,6 +1002,9 @@ function loadStepEntries(workspaceDir) {
 				state: String(s.state ?? "pending"),
 				...typeof s.taskType === "string" ? { taskType: s.taskType } : {},
 				mutatedCount: Array.isArray(s.mutatedFiles) ? s.mutatedFiles.length : 0,
+				...typeof s.hops === "number" && Number.isFinite(s.hops) && s.hops >= 0 ? { hops: s.hops } : {},
+				...typeof s.tokensIn === "number" || s.tokensIn === null ? { tokensIn: s.tokensIn } : {},
+				...typeof s.tokensOut === "number" || s.tokensOut === null ? { tokensOut: s.tokensOut } : {},
 				...typeof s.receiptId === "string" ? { receiptId: s.receiptId } : {},
 				hasBaselineTree: typeof s.baselineTree === "string" && s.baselineTree.length === 40,
 				...loadStepDependencyField(s, "dependsOn"),
@@ -5379,7 +5382,7 @@ const KNOWN_AGENTS = [
 	"iris"
 ];
 function resolveRunningVersion() {
-	return "2.6.0";
+	return "2.7.0";
 }
 const PantheonBridge = _opencode_plugin_gui.Ipc.define({
 	id: "pantheon-opencode.bridge",

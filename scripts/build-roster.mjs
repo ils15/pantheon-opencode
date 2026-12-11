@@ -8,14 +8,20 @@
  * Eliminates copy-paste drift, ensures frontmatter conformance, and enables
  * centralized governance over permissions, model reasoning effort, and skills.
  *
+ * The per-agent skill grants are one piece of roster data projected twice: into
+ * each agent's `skills:` frontmatter and into `agents.<id>.skills` in
+ * `src/routing.yml` (the list the local decision router filters against). Both
+ * projections are rendered here, so one command keeps all three in sync.
+ *
  * Usage:
- *   node scripts/build-roster.mjs          # compiles all agents
+ *   node scripts/build-roster.mjs          # compiles all agents + routing grants
  *   node scripts/build-roster.mjs --check  # verifies zero drift; exits 1 if stale
  */
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { lintRoutingSkills, rosterSkills, syncRoutingSkills } from './routing-skills.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ROOT = join(__dirname, '..')
@@ -270,6 +276,25 @@ export function buildRoster({ check = false } = {}) {
     }
   }
 
+  // Second projection of the same grants: `src/routing.yml` `agents.<id>.skills`.
+  // The rewrite is surgical, so every other routing.yml section stays hand-edited.
+  if (check) {
+    const routingText = readFileSync(join(ROOT, 'src', 'routing.yml'), 'utf8')
+    for (const entry of lintRoutingSkills(routingText, rosterSkills(manifest))) {
+      console.error(`[DRIFT] ${entry}`)
+      hasDrift = true
+    }
+  } else {
+    const routing = syncRoutingSkills({ root: ROOT })
+    for (const entry of routing.errors) {
+      console.error(`[LINT] ${entry}`)
+      hasDrift = true
+    }
+    if (routing.changed) {
+      console.log('[OK] Rendered agents.<id>.skills from roster.json into src/routing.yml.')
+    }
+  }
+
   if (check) {
     if (hasDrift) {
       console.error('\n❌ Roster drift detected. Run `npm run build:roster` to synchronize.')
@@ -278,6 +303,10 @@ export function buildRoster({ check = false } = {}) {
       console.log(`[OK] All ${agentKeys.length} agents are synchronized with roster.json.`)
     }
   } else {
+    if (hasDrift) {
+      console.error('\n❌ Roster generation hit structural errors in src/routing.yml.')
+      process.exit(1)
+    }
     console.log(`[OK] Successfully compiled ${agentKeys.length} agents from roster.json.`)
   }
 }

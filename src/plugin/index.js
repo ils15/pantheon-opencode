@@ -5827,6 +5827,67 @@ async function resolveCumulativeCostUsd(input, sessionID) {
     return void 0;
   }
 }
+function reportedTokenCount(value) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : void 0;
+}
+function messageTokenUsage(msg) {
+  if (!msg || typeof msg !== "object") return void 0;
+  const rec = msg;
+  for (const holder of [rec, rec.info, rec.usage]) {
+    if (!holder || typeof holder !== "object") continue;
+    const tokens = holder.tokens;
+    if (!tokens || typeof tokens !== "object") continue;
+    const bag = tokens;
+    const input = reportedTokenCount(bag.input);
+    const output = reportedTokenCount(bag.output);
+    if (input === void 0 && output === void 0) continue;
+    return {
+      ...input !== void 0 ? { input } : {},
+      ...output !== void 0 ? { output } : {}
+    };
+  }
+  return void 0;
+}
+function extractSessionTokenUsage(raw) {
+  const list = Array.isArray(raw) ? raw : raw && typeof raw === "object" && Array.isArray(raw.data) ? raw.data ?? [] : [];
+  let input = 0;
+  let output = 0;
+  let sawInput = false;
+  let sawOutput = false;
+  for (const item of list) {
+    const usage = messageTokenUsage(item);
+    if (!usage) continue;
+    if (usage.input !== void 0) {
+      input += usage.input;
+      sawInput = true;
+    }
+    if (usage.output !== void 0) {
+      output += usage.output;
+      sawOutput = true;
+    }
+  }
+  if (!sawInput && !sawOutput) return void 0;
+  return {
+    ...sawInput ? { input } : {},
+    ...sawOutput ? { output } : {}
+  };
+}
+function persistStepTokenUsage(ledgerRoot, stepKey, usage) {
+  if (!usage) return;
+  updateStepLedger(ledgerRoot, (store2) => {
+    const entry = store2.steps[stepKey];
+    if (!entry) return;
+    if (usage.input !== void 0) entry.tokensIn = usage.input;
+    if (usage.output !== void 0) entry.tokensOut = usage.output;
+  });
+}
+function countStepDelegationHop(ledgerRoot, stepKey) {
+  updateStepLedger(ledgerRoot, (store2) => {
+    const entry = store2.steps[stepKey];
+    if (!entry) return;
+    entry.hops = (entry.hops ?? 0) + 1;
+  });
+}
 function buildAtomicStepPrompt(input) {
   const owned = input.ownedFiles?.map((f) => f.trim()).filter(Boolean) ?? [];
   const forbidden = input.forbiddenFiles?.map((f) => f.trim()).filter(Boolean) ?? [];
@@ -5908,6 +5969,7 @@ async function runAtomicStepSubSession(input) {
       }
     }
     const activeSessionId = createdId;
+    countStepDelegationHop(ledgerRoot, stepKey);
     for (let turn = 1; turn <= maxTurns; turn += 1) {
       const preTurnElapsed = Date.now() - startedAt;
       if (preTurnElapsed > wallClockMs || wallClockMs === 0 && turn >= 1) {
@@ -5980,6 +6042,15 @@ async function runAtomicStepSubSession(input) {
       }
     }
     const elapsedMs = Date.now() - startedAt;
+    let rawMessages;
+    if (typeof sessionDomain.messages === "function") {
+      try {
+        rawMessages = await sessionDomain.messages({ sessionID: activeSessionId });
+      } catch {
+      }
+    }
+    const tokenUsage = extractSessionTokenUsage(rawMessages);
+    persistStepTokenUsage(ledgerRoot, stepKey, tokenUsage);
     if (haltedReason !== void 0) {
       const latest2 = readStepLedger(ledgerRoot).steps[stepKey];
       return {
@@ -5991,18 +6062,13 @@ async function runAtomicStepSubSession(input) {
         haltedReason,
         elapsedMs,
         ...lastCostUsd !== void 0 ? { costUsd: lastCostUsd } : {},
+        ...tokenUsage?.input !== void 0 ? { tokensIn: tokenUsage.input } : {},
+        ...tokenUsage?.output !== void 0 ? { tokensOut: tokenUsage.output } : {},
         ...latest2?.state !== void 0 ? { stepState: latest2.state } : {},
         ...haltError !== void 0 ? { error: haltError } : {}
       };
     }
-    let finishPayload;
-    if (typeof sessionDomain.messages === "function") {
-      try {
-        const msgs = await sessionDomain.messages({ sessionID: activeSessionId });
-        finishPayload = extractFinishPayloadFromMessages(msgs);
-      } catch {
-      }
-    }
+    const finishPayload = rawMessages === void 0 ? void 0 : extractFinishPayloadFromMessages(rawMessages);
     const latest = readStepLedger(ledgerRoot).steps[stepKey];
     const payloadMissingError = input.requireFinishPayload === true && finishPayload === void 0 ? "missing valid step finish payload" : void 0;
     const ok2 = latest?.state === "done" && payloadMissingError === void 0;
@@ -6014,6 +6080,8 @@ async function runAtomicStepSubSession(input) {
       turnsUsed,
       elapsedMs,
       ...lastCostUsd !== void 0 ? { costUsd: lastCostUsd } : {},
+      ...tokenUsage?.input !== void 0 ? { tokensIn: tokenUsage.input } : {},
+      ...tokenUsage?.output !== void 0 ? { tokensOut: tokenUsage.output } : {},
       ...latest?.state !== void 0 ? { stepState: latest.state } : {},
       ...latest?.receiptId !== void 0 ? { receiptId: latest.receiptId } : {},
       ...finishPayload !== void 0 ? { finishPayload } : {},
@@ -6310,6 +6378,8 @@ async function spawnEphemeralWorker(input) {
   let haltedReason;
   let elapsedMs;
   let costUsd;
+  let tokensIn;
+  let tokensOut;
   let verification;
   let runError;
   try {
@@ -6417,6 +6487,8 @@ async function spawnEphemeralWorker(input) {
     haltedReason = runRes.haltedReason;
     elapsedMs = runRes.elapsedMs;
     costUsd = runRes.costUsd;
+    tokensIn = runRes.tokensIn;
+    tokensOut = runRes.tokensOut;
     if (!runRes.ok && runRes.error) {
       runError = runRes.error;
     }
@@ -6563,6 +6635,8 @@ async function spawnEphemeralWorker(input) {
     ...haltedReason !== void 0 ? { haltedReason } : {},
     ...elapsedMs !== void 0 ? { elapsedMs } : {},
     ...costUsd !== void 0 ? { costUsd } : {},
+    ...tokensIn !== void 0 ? { tokensIn } : {},
+    ...tokensOut !== void 0 ? { tokensOut } : {},
     ...verification !== void 0 ? { verification } : {},
     ...runError !== void 0 ? { error: runError } : {}
   };
@@ -10620,6 +10694,24 @@ var ThemisReflexController = class {
 };
 
 // src/pantheon/step-ledger.ts
+function nonNegative(value) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+}
+function summarizeStepOrchestration(steps) {
+  let hops = 0;
+  let tokensIn = null;
+  let tokensOut = null;
+  let stepsReportingTokens = 0;
+  for (const step of steps) {
+    hops += nonNegative(step.hops) ?? 0;
+    const stepIn = nonNegative(step.tokensIn);
+    const stepOut = nonNegative(step.tokensOut);
+    if (stepIn !== null || stepOut !== null) stepsReportingTokens += 1;
+    if (stepIn !== null) tokensIn = (tokensIn ?? 0) + stepIn;
+    if (stepOut !== null) tokensOut = (tokensOut ?? 0) + stepOut;
+  }
+  return { hops, tokensIn, tokensOut, stepsReportingTokens };
+}
 var SAFE_STEP_KEY_RE = /^[a-zA-Z0-9._:-]{1,128}$/;
 var stepReflex = new ThemisReflexController({ maxRetries: 2 });
 function assertSafeStepKey(stepKey) {
@@ -11407,7 +11499,8 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
         const nowIso = new Date(now).toISOString();
         if (action === "status") {
           const store2 = readStepLedger(cwd);
-          const nodes = Object.values(store2.steps);
+          const entries = Object.values(store2.steps);
+          const nodes = entries;
           if (typeof input.stepKey === "string" && input.stepKey.trim()) {
             const key2 = assertSafeStepKey(input.stepKey.trim());
             const step = store2.steps[key2];
@@ -11422,8 +11515,9 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
           }
           return jsonResult4({
             ok: true,
-            steps: nodes,
-            graph: buildDependencyGraph(nodes)
+            steps: entries,
+            graph: buildDependencyGraph(nodes),
+            orchestration: summarizeStepOrchestration(entries)
           });
         }
         if (action === "verify_ephemeral") {
@@ -12198,7 +12292,8 @@ function reduceStep(entry, full) {
     ...entry.cascadeReason === void 0 ? {} : { cascadeReasonLength: entry.cascadeReason.length },
     ...optional("verificationAttempts", entry.verificationAttempts),
     ...optional("verificationFailures", entry.verificationFailures),
-    ...optional("verificationExitCode", entry.verificationExitCode)
+    ...optional("verificationExitCode", entry.verificationExitCode),
+    ...optional("hops", entry.hops)
   };
   if (!full) return base;
   return {
@@ -12272,6 +12367,7 @@ function buildHeadlessSnapshot(workspaceDir, options = {}) {
     stepsCorrupt: ledger.corrupt,
     steps: entries.map((entry) => reduceStep(entry, full)),
     graph,
+    orchestration: { hops: summarizeStepOrchestration(entries).hops },
     board: {
       head: status.head,
       channels: [...status.channels],

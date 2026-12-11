@@ -39,7 +39,11 @@ import {
   readBoardMessages,
 } from './board-messages.ts'
 import { buildDependencyGraph, type DependencyGraph } from './step-dependencies.ts'
-import { readStepLedgerSnapshot, type StepLedgerEntry } from './step-ledger.ts'
+import {
+  readStepLedgerSnapshot,
+  type StepLedgerEntry,
+  summarizeStepOrchestration,
+} from './step-ledger.ts'
 
 /** Versioned envelope id. A future divergence from the TUI type bumps this. */
 export const COCKPIT_SCHEMA = 'pantheon.cockpit.v1'
@@ -155,6 +159,11 @@ export interface HeadlessCockpitSnapshot {
   readonly stepsCorrupt: boolean
   readonly steps: ReadonlyArray<HeadlessStep>
   readonly graph: DependencyGraph
+  /**
+   * Delegation-hop total only. Token figures stay out of this payload on purpose:
+   * the headless contract (S5-5) forbids `cost`/`token` keys in the served JSON.
+   */
+  readonly orchestration: { readonly hops: number }
   readonly board: HeadlessBoard
 }
 
@@ -180,6 +189,8 @@ export interface HeadlessStep {
   readonly verificationAttempts?: number
   readonly verificationFailures?: number
   readonly verificationExitCode?: number
+  /** Delegation dispatches the ledger performed for this step (no token keys: S5-5). */
+  readonly hops?: number
   readonly lastMutationAt: number | null
   readonly lastVerifiedAt: number | null
   readonly updatedAt: string
@@ -290,6 +301,7 @@ function reduceStep(entry: StepLedgerEntry, full: boolean): HeadlessStep {
     ...optional('verificationAttempts', entry.verificationAttempts),
     ...optional('verificationFailures', entry.verificationFailures),
     ...optional('verificationExitCode', entry.verificationExitCode),
+    ...optional('hops', entry.hops),
   }
   if (!full) return base
   return {
@@ -386,6 +398,7 @@ export function buildHeadlessSnapshot(
     stepsCorrupt: ledger.corrupt,
     steps: entries.map((entry) => reduceStep(entry, full)),
     graph,
+    orchestration: { hops: summarizeStepOrchestration(entries).hops },
     board: {
       head: status.head,
       channels: [...status.channels],

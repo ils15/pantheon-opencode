@@ -1,6 +1,6 @@
 {
   "name": "pantheon-opencode",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "description": "Multi-agent orchestration for OpenCode — 8 canonical agents + on-demand ephemeral workers, TDD, Themis review gates.",
   "type": "module",
   "workspaces": [
@@ -29,6 +29,8 @@
     "build:decision-router": "node scripts/build-decision-router.mjs",
     "build:plugin": "node scripts/build-plugin.mjs",
     "check:decision-router": "node scripts/build-decision-router.mjs --check",
+    "build:routing-skills": "node scripts/routing-skills.mjs",
+    "check:routing-skills": "node scripts/routing-skills.mjs --check",
     "skills:lock": "node scripts/update-skills-lock.mjs",
     "doctor": "node scripts/doctor.mjs",
     "opencode": "OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true opencode",
@@ -43,7 +45,7 @@
     "verify:zenodo": "node scripts/verify-zenodo.mjs",
     "package:evidence": "node scripts/package-evidence.mjs",
     "engine:check": "node scripts/validate-node-engine-policy.mjs",
-    "check:generated": "npm run check:roster && npm run check:tui-dist && npm run check:decision-router && npm run check:plugin && node scripts/build-agents-md.mjs --check",
+    "check:generated": "npm run check:roster && npm run check:routing-skills && npm run check:tui-dist && npm run check:decision-router && npm run check:plugin && node scripts/build-agents-md.mjs --check",
     "check:tui-dist": "node scripts/check-tui-dist.mjs",
     "check:plugin": "node scripts/build-plugin.mjs --check",
     "package:validate": "node scripts/validate-package.mjs && npm run engine:check && npm run check:generated",

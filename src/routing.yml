@@ -134,12 +134,12 @@ agents:
     skills:
     - agent-coordination
     - agent-forge
+    - instruction-forge
     - artifact-management
     - auto-continue
-    - codemap
     - council-agora
     - prompt-refinery
-    - instruction-forge
+    - codemap
     - context-compression
     - fast-path-execution
     - incremental-implementation

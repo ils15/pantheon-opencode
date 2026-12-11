@@ -125,8 +125,74 @@ export interface StepLedgerEntry {
   ownedFiles?: string[]
   /** File paths/globs the worker must never modify. */
   forbiddenFiles?: string[]
+  /**
+   * Delegation dispatches the ledger performed for this step.
+   *
+   * Incremented once per child-session dispatch on the step's behalf:
+   * `execute_step` and `spawn_ephemeral` both funnel through
+   * `runAtomicStepSubSession`, so the **initial dispatch counts as 1** and every
+   * re-dispatch (a fresh sub-session, or a `reuseSessionID` re-run) adds 1. Extra
+   * turns inside the same sub-session are not hops (no new delegation), a caller
+   * session that records mutations/verification by hand is not a hop (`0` until a
+   * dispatch happens), and delegations a worker performs inside its own session
+   * are invisible to the ledger and therefore uncounted. Instrumentation only:
+   * writing it never changes `state`, `updatedAt` or a verification gate.
+   */
+  hops?: number
+  /**
+   * Provider-reported token usage of this step's sub-session, summed from
+   * `tokens.input` / `tokens.output` on the messages the host returns for it.
+   *
+   * `null` — never `0` — means **the host did not report usage**, not "zero
+   * cost": a dispatch that reports nothing leaves these `null` rather than
+   * fabricating a figure from message length. Cache and reasoning tokens are
+   * excluded. The figures cover the most recent dispatch (cumulative when a
+   * session is reused), so a re-dispatch replaces them even though {@link hops}
+   * keeps counting every dispatch.
+   */
+  tokensIn?: number | null
+  tokensOut?: number | null
   ephemeral?: EphemeralStepMetadata
   updatedAt: string
+}
+
+/** Compact orchestration-cost rollup of a set of steps. */
+export interface StepOrchestrationSummary {
+  /** Sum of `hops`; `0` means the ledger never dispatched a worker for these steps. */
+  hops: number
+  /** Sum of reported `tokensIn`; `null` when no step reported usage. */
+  tokensIn: number | null
+  /** Sum of reported `tokensOut`; `null` when no step reported usage. */
+  tokensOut: number | null
+  /** Steps with at least one reported token figure — the rest are unknown, not zero. */
+  stepsReportingTokens: number
+}
+
+function nonNegative(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
+}
+
+/**
+ * Roll up `hops` and reported tokens. Unknown usage stays unknown: a summary over
+ * steps that reported nothing returns `null`, never `0`, so a dashboard cannot
+ * render "free" from silence.
+ */
+export function summarizeStepOrchestration(
+  steps: ReadonlyArray<Pick<StepLedgerEntry, 'hops' | 'tokensIn' | 'tokensOut'>>,
+): StepOrchestrationSummary {
+  let hops = 0
+  let tokensIn: number | null = null
+  let tokensOut: number | null = null
+  let stepsReportingTokens = 0
+  for (const step of steps) {
+    hops += nonNegative(step.hops) ?? 0
+    const stepIn = nonNegative(step.tokensIn)
+    const stepOut = nonNegative(step.tokensOut)
+    if (stepIn !== null || stepOut !== null) stepsReportingTokens += 1
+    if (stepIn !== null) tokensIn = (tokensIn ?? 0) + stepIn
+    if (stepOut !== null) tokensOut = (tokensOut ?? 0) + stepOut
+  }
+  return { hops, tokensIn, tokensOut, stepsReportingTokens }
 }
 
 export interface StepLedgerStore {
@@ -1267,7 +1333,8 @@ export function createStepLedgerTool(
 
         if (action === 'status') {
           const store = readStepLedger(cwd)
-          const nodes = Object.values(store.steps) as DependencyNode[]
+          const entries = Object.values(store.steps) as StepLedgerEntry[]
+          const nodes = entries as DependencyNode[]
           if (typeof input.stepKey === 'string' && input.stepKey.trim()) {
             const key = assertSafeStepKey(input.stepKey.trim())
             const step = store.steps[key]
@@ -1282,8 +1349,9 @@ export function createStepLedgerTool(
           }
           return jsonResult({
             ok: true,
-            steps: nodes,
+            steps: entries,
             graph: buildDependencyGraph(nodes),
+            orchestration: summarizeStepOrchestration(entries),
           })
         }
 
