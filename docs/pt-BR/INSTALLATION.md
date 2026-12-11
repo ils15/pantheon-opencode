@@ -22,10 +22,10 @@ worktrees ou pastas vazias.
 # Instalar como plugin global de pacote
 opencode plugin add pantheon-opencode
 
-# Confirmar que o host o enxerga
+# Listar plugins de pacote registrados (uma entrada path-plugin pode não aparecer aqui)
 opencode plugin list
 
-# Verificar se existe versão mais nova
+# Apenas consulta de atualização — se existe versão mais nova; não é verificação de carregamento
 opencode plugin check pantheon-opencode
 
 # Atualizar depois (também em /pantheon-settings -> Atualizações)
@@ -57,7 +57,7 @@ bash scripts/test-opencode-sandbox.sh --prepare && bash scripts/test-opencode-sa
 - **Quebrado conhecido:** o OpenCode 2.0.22 não expõe `ctx.permission.assert`. A
   família suportada e a exceção conhecida estão em
   [Compatibilidade](COMPATIBILITY.md).
-- Node 22, Node 24 e Node 26.0–26.3 estão fora da faixa suportada. Com a
+- Node 22, Node 24 e Node 26.0–26.2 estão fora da faixa suportada. Com a
   configuração padrão do npm, um runtime incompatível emite `EBADENGINE` como
   aviso e o `postinstall` pula a migração de stores e a limpeza de legados,
   deixando o pacote instalado sem nenhuma das duas. `engine-strict=true` faz o npm
@@ -207,8 +207,9 @@ Para trabalho paralelo ou de risco, o local persistente recomendado é
 `<pasta-pai-do-projeto>/.pantheon-worktrees/<basename-exato-do-diretório-do-repositório>/<tarefa>`
 (por exemplo `/home/user/.pantheon-worktrees/My Project/feature-name`). Use o
 basename exato do diretório do projeto, incluindo espaços; não normalize para slug.
-Isso é orientação para agentes apenas — o Pantheon não cria worktrees nem
-diretórios automaticamente.
+Isso é orientação para agentes apenas — instalação e carregamento do plugin não
+criam worktrees nem diretórios; `pantheon_worktree` e as ferramentas de workers
+efêmeros os criam apenas quando invocadas.
 
 ---
 

@@ -7,7 +7,7 @@ the user documentation and is not in the site navigation.
 
 ## Sandbox validation (V2)
 
-`scripts/test-opencode-v2-sandbox.sh` validates the globally installed package
+`scripts/test-opencode-sandbox.sh` validates the globally installed package
 as a real user inside an isolated sandbox (own `HOME`, npm prefix, and venv) —
 never the development environment. It checks the OpenCode V2 leg: the binary,
 MCP connectivity, `doctor`, and — with `--prompts` — a prompt battery covering
@@ -26,12 +26,12 @@ release channel.
 evidence. The project is V2-exclusive, so there is a single leg.
 
 ```bash
-scripts/test-opencode-v2-sandbox.sh --prepare     # tarball + install + init in the sandbox
+scripts/test-opencode-sandbox.sh --prepare     # tarball + install in the sandbox
 ~/pantheon-sandbox/start-pantheon.sh              # interactive TUI in that isolated beta sandbox
-scripts/test-opencode-v2-sandbox.sh --run v2      # base validation only
-scripts/test-opencode-v2-sandbox.sh --prompts     # base validation + prompt battery
-scripts/test-opencode-v2-sandbox.sh --hooks       # V2 hook callback canary
-scripts/test-opencode-v2-sandbox.sh --reset       # wipe the sandbox root
+scripts/test-opencode-sandbox.sh --run v2      # base validation only
+scripts/test-opencode-sandbox.sh --prompts     # base validation + prompt battery
+scripts/test-opencode-sandbox.sh --hooks       # V2 hook callback canary
+scripts/test-opencode-sandbox.sh --reset       # wipe the sandbox root
 ```
 
 Modes are combinable (for example `--prepare --run v2 --prompts`). `--hooks`
@@ -225,9 +225,9 @@ or whole-file binary classification. The host-backed evidence is in
 
 ## Plugin V2 TypeScript coverage
 
-`npm run coverage:plugin-v2` runs the `tests/pantheon/*.test.ts` suite with
+`npm run coverage:plugin` runs `tests/pantheon/plugin-contract.test.ts` with
 Node's source-mapped native coverage and enforces an 80% line-coverage minimum
-for [`src/plugin-v2.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin-v2.ts) only. It requires Node `>=26.4.0`; branch and function
+for [`src/plugin.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts) only. It requires Node `>=26.3.0`; branch and function
 coverage are reported but are not gates. This is not a repository-wide coverage
 claim.
 
@@ -235,10 +235,10 @@ claim.
 
 [`src/mcp/memory_mcp.py`](https://github.com/ils15/pantheon-opencode/blob/main/src/mcp/memory_mcp.py) is the canonical Memory MCP server and exposes the six
 `memory_*` tools plus three `code_*` codemap tools. `scripts/memory_mcp.py` is a
-source-tree compatibility entrypoint that delegates to it. The runtime installer
-copies the canonical source into the installed scripts directory, while
-`install-mcp.mjs` prefers that installed copy and falls back to the source-tree
-entrypoint when running from a checkout.
+source-tree compatibility entrypoint that delegates to it. No shipped code
+copies it into an install tree and `install-mcp.mjs` is gone; a manual legacy
+Python registration points at the installed package's
+`src/mcp/memory_mcp.py` directly.
 
 ## TUI media gap
 
@@ -281,7 +281,7 @@ Recorded on 2026-10-23 in the documentation environment (OpenCode `v2.1.2`).
 
    Installing them would change the developer environment, which the media task
    explicitly forbids. The Node floor is also unmet for a sandbox install
-   (`node --version` → `v24.15.0`, `package.json` requires `>=26.4.0`).
+   (`node --version` → `v24.15.0`, `package.json` requires `>=26.3.0`).
 
 2. **The required UI state is produced by a real model run.** The sidebar block
    renders only real children: `collectDispatch` reads host-cached
@@ -301,7 +301,7 @@ Recorded on 2026-10-23 in the documentation environment (OpenCode `v2.1.2`).
 On a machine with the prerequisites and a sandbox credential:
 
 ```bash
-scripts/test-opencode-v2-sandbox.sh --prepare   # isolated HOME + install
+scripts/test-opencode-sandbox.sh --prepare   # isolated HOME + install
 npm run docs:media --check                       # all three binaries present
 npm run docs:media                               # records every *.tape
 ```

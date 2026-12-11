@@ -37,7 +37,7 @@ flowchart TD
 |---|---|---|
 | **`pantheon-memory` MCP** | Banco SQLite `memory.db`; entradas com teto de 64 KiB serializados; expiram apenas se gravadas com `ttl_seconds` | Fatos, decisões de design e convenções reutilizáveis do projeto |
 | **`pantheon-persistence` MCP** | Banco SQLite isolado; checkpoints qualificados por ID de sessão com expiração padrão de 4 horas | Checkpoints temporários entre fases e dados transitórios chave/valor |
-| **`.pantheon/memory-bank/`** | Arquivos Markdown reais na árvore de trabalho do projeto; versionados no Git | Contexto de arquitetura, ADRs e especificações de produto revisadas por humanos |
+| **`.pantheon/memory-bank/`** | Arquivos na árvore de trabalho do projeto; o versionamento no Git depende da política de ignore/commit do repositório | Contexto de arquitetura, ADRs e especificações de produto revisadas por humanos |
 
 > [!NOTE]
 > Provedores externos de MCP (como `flashmemory`) utilizam armazenamentos separados do banco SQLite do Pantheon. Usar o mesmo nome de namespace não compartilha nem sincroniza entradas entre provedores distintos.
@@ -54,7 +54,7 @@ O namespace padrão é `default`. Use namespaces nomeados quando as entradas tiv
 
 ### Limites e Governança
 - **Teto por Entrada:** Gravações que excedam 65.536 bytes (64 KiB) serializados em UTF-8 são terminantemente recusadas (para evitar perda silenciosa de dados). O erro reporta o tamanho real, o teto e a variável de ambiente que permite ajustá-lo (`PANTHEON_MEMORY_MAX_ENTRY_BYTES`).
-- **Expiração (TTL):** Entradas podem ter tempo de vida determinado em segundos. Entradas expiradas são automaticamente ocultadas de buscas e expurgadas.
+- **Expiração (TTL):** Entradas podem ter tempo de vida determinado em segundos. Entradas expiradas são ocultadas das buscas, mas nunca apagadas automaticamente; a expurgação é explícita, via `memory_forget(expired_only=true)`.
 
 ---
 
@@ -62,7 +62,7 @@ O namespace padrão é `default`. Use namespaces nomeados quando as entradas tiv
 
 Gerencia o estado efêmero durante a execução de tarefas complexas e fluxos do Deepwork:
 - **`context_save` / `context_get`**: Salva o estado intermediário de uma tarefa antes que uma operação pesada ou uma compactação de contexto ocorra.
-- **`goal_create`, `goal_update`, `goal_done`**: Rastreia metas explícitas da sessão atual, permitindo que o usuário ou o `@zeus` consultem o progresso a qualquer momento.
+- **`goal_create`, `goal_get`, `goal_update`, `goal_done`**: Rastreia metas explícitas da sessão atual, permitindo que o usuário ou o `@zeus` consultem o progresso a qualquer momento.
 
 ---
 

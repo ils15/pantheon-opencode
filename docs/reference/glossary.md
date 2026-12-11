@@ -9,7 +9,7 @@ Pantheon uses simple, role-first labels across its **Terminal TUI** and **OpenCo
 
 ## Nomenclature & Concept Map
 
-| Current Nomenclature | Proposed EN | Proposed pt-BR | Simplified Description | Why Changed | Technical & Compatibility Impact |
+| Current Nomenclature | Current EN | Current pt-BR | Simplified Description | Why Changed | Technical & Compatibility Impact |
 |---|---|---|---|---|---|
 | **Artifacts** | **Docs & Plans** (`Plan` · `Report` · `Decision (ADR)`) | **Docs & Planos** (`Plano` · `Relatório` · `Decisão (ADR)`) | Markdown plans, audit reports, and architecture decisions generated for your project. | "Artifacts" sounds abstract to newcomers; "Docs & Plans" states what is inside. | `/pantheon-artifacts` command and `.pantheon/` / `docs/adr/` paths stay unchanged. |
 | **Dispatch** | **Subagents (Dispatch)** | **Subagentes (Dispatch)** | Live list of delegated child agents currently running or finished. | Clarifies that the block tracks subagent tasks rather than an internal queue. | Sidebar key and `collectDispatch` API remain unchanged. |

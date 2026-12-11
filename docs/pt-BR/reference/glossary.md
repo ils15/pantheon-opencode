@@ -9,7 +9,7 @@ O Pantheon adota rótulos simples e orientados a papéis na **TUI de Terminal** 
 
 ## Mapa de Nomenclatura & Conceitos
 
-| Nomenclatura Atual | EN Proposto | pt-BR Proposto | Descrição Simplificada | Por que Mudou | Impacto Técnico & Compatibilidade |
+| Nomenclatura Atual | EN Atual | pt-BR Atual | Descrição Simplificada | Por que Mudou | Impacto Técnico & Compatibilidade |
 |---|---|---|---|---|---|
 | **Artifacts** | **Docs & Plans** (`Plan` · `Report` · `Decision (ADR)`) | **Docs & Planos** (`Plano` · `Relatório` · `Decisão (ADR)`) | Planos em Markdown, relatórios de auditoria e decisões arquiteturais do projeto. | "Artefatos" soa abstrato para iniciantes; "Docs & Planos" diz exatamente o que há ali. | Comando `/pantheon-artifacts` e caminhos `.pantheon/` / `docs/adr/` permanecem iguais. |
 | **Dispatch** | **Subagents (Dispatch)** | **Subagentes (Dispatch)** | Lista ao vivo dos agentes filhos delegados que estão rodando ou concluídos. | Deixa claro que o bloco acompanha tarefas de subagentes. | Chave da sidebar e API `collectDispatch` permanecem iguais. |

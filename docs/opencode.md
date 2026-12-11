@@ -43,7 +43,7 @@ with zero external Python dependency, automatically available in any workspace v
   relative paths + post-edit TypeScript/Pyright/stdio + pooled TCP LSP proxy via `PANTHEON_LSP_TCP_ENDPOINTS`),
   `shell`, `todowrite`/`todoread`, `pantheon_cost`, `pantheon_model`, and `pantheon_local_decision` (Zeus-only advisory selector).
 - **Native worktree orchestration & commands:** `ctx.worktree.transform` (`create`, `remove`,
-  `list`) in `.pantheon-worktrees/<repo>/<task>`, plus **8 server slash commands**
+  `list`) in `<project-parent>/.pantheon-worktrees/<repo>/<task>`, plus **8 server slash commands**
   and **4 interactive TUI commands** (`/pantheon-cockpit`, `/pantheon-artifacts`,
   `/pantheon-todo`, `/pantheon-settings`).
 - **Host-conditional tools:** `vision_describe` when the host exposes its model catalog,
@@ -413,7 +413,7 @@ Zeus · teampro
   ## Plan: MCP permission audit
 
   1. Read every agent allowlist in src/agents/*.md
-  2. Compare it with the `permissions` rules pantheon-init emits
+  2. Compare it with the permission rules declared for the same tools in agent frontmatter
   3. Report drift and update docs/MCP.md where a rule is undocumented
   4. Verify with npm run test:node and npm run docs:lint
 
@@ -460,10 +460,11 @@ per-request pruning invalidates the provider prompt cache. `keepTurns`,
 `purgeAfterTurns`, `protectedTools`, `minSavingsTokens`, and `charsPerToken`
 tune it.
 
-`init` writes the entry in its object form (`{ "package": …, "options": { … } }`),
-so there is a place to put that key without guessing the syntax — a bare-string
-entry leaves the host with no options at all. The context-pruner option and
-default are listed in the README's *Plugin options* table. Memory retrieval
+The host writes the entry in its object form when you register with
+`opencode plugin add` (`{ "package": …, "options": { … } }`); see
+[Installation](INSTALLATION.md#how-the-host-discovers-a-plugin) for that shape.
+That object is the place to put `context_pruner` — a bare-string entry leaves
+the host with no options at all. `enabled` defaults to `false`. Memory retrieval
 uses the `pantheon-memory` MCP only when an agent explicitly calls
 `memory_search`; see [Memory](MEMORY.md#recall-and-compaction-policy).
 
@@ -546,7 +547,7 @@ Two host flags matter to scripted runs, and to nothing in the runtime path:
   a user-facing path.
 - `opencode run -w` / `--worktree [=name]` starts the run in a new git worktree.
   Pantheon does not use it. Worktrees are the plugin's own concern
-  (`ctx.worktree.transform`, `.pantheon-worktrees/<repo>/<task>`), and a scripted
+  (`ctx.worktree.transform`, `<project-parent>/.pantheon-worktrees/<repo>/<task>`), and a scripted
   run that quietly opened a second checkout would move the paths, ledger, and
   memory root its own checks assert on.
 

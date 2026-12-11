@@ -2,7 +2,7 @@
 
 > 🇺🇸 **English version available:** [Read in English](../MCP.md)
 
-O Pantheon inclui **cinco servidores locais MCP em Python via stdio** que cobrem memória de projeto, persistência de checkpoints, recursos do framework, execução confinada de scripts e visão multimodal. Eles **não** sobem sozinhos: o registro é um passo manual, descrito abaixo.
+O Pantheon inclui uma bridge MCP em Node (`src/mcp/pantheon-mcp-server.mjs`, exportada como `./mcp`) que serve os cinco servidores locais via stdio — memória de projeto, persistência de checkpoints, recursos do framework, execução confinada de scripts e visão multimodal — com zero dependências de Python. Registre cada servidor desejado manualmente (abaixo); nada sobe sozinho. Os servidores Python FastMCP em `scripts/` e `src/mcp/*.py` são o caminho legado opt-in, mantido para registros manuais existentes.
 
 Esta página detalha a configuração dos servidores MCP, pontos de entrada, allowlists por agente e pinos de versão. As assinaturas completas das ferramentas estão em [Ferramentas MCP](../mcp-tools.md); a política de gerenciamento de memória está documentada em [Memória](../MEMORY.md).
 
@@ -10,7 +10,7 @@ Esta página detalha a configuração dos servidores MCP, pontos de entrada, all
 flowchart LR
     Host["💻 Motor do OpenCode 2.x"]
 
-    subgraph MCP_Venv["🐍 Ambiente Virtual Python Isolado (FastMCP 4.1.2 & MCP 2.2.0)"]
+    subgraph MCP_Node["⬢ Bridge Node (`pantheon-mcp-server.mjs --server <nome>`)"]
         Res["📦 pantheon-resources<br/>(Templates, esquemas e prompts)"]
         Code["⚡ pantheon-code-mode<br/>(Scripts confinados e aprovações)"]
         Mem["🧠 pantheon-memory<br/>(Fatos persistentes SQLite FTS5)"]
@@ -32,13 +32,20 @@ flowchart LR
 
 ## Pinos de Versão do Runtime
 
-O runtime empacotado fixa o SDK Python do MCP em `mcp==2.2.0` e o framework FastMCP em `fastmcp==4.1.2`. O código dos servidores importa `FastMCP` diretamente de `fastmcp` (o SDK v2 removeu a reexportação legada `mcp.server.fastmcp`). O manifesto do ambiente correspondente é `src/mcp/requirements-mcp.txt`; criar e popular esse ambiente isolado é um passo manual, assim como o registro.
+Padrão: a bridge Node distribuída precisa apenas de Node `>=26.3.0` — sem venv e sem pacotes Python. O `package.json` a exporta como `./mcp` (`src/mcp/pantheon-mcp-server.mjs`); entradas por servidor passam `--server <nome>` (veja o cabeçalho da bridge para os cinco nomes e `all`).
+
+Apenas o caminho Python legado: esses servidores fixam `mcp==2.2.0` e `fastmcp==4.1.2` (`src/mcp/requirements-mcp.txt`); criar esse venv isolado manualmente faz parte da opção por eles.
 
 ---
 
 ## Pontos de Entrada (Entrypoints)
 
-Cada ponto de entrada é um script real e independente, não um `server.py` compartilhado:
+O ponto de entrada padrão para cada servidor abaixo é a única bridge Node:
+`node <instalado>/src/mcp/pantheon-mcp-server.mjs --server <nome>` (nomes:
+`pantheon-resources`, `pantheon-memory`, `pantheon-persistence`,
+`pantheon-code-mode`, `pantheon-vision` ou `all`).
+
+Pontos de entrada Python legados (apenas opt-in) — cada um é um script real e independente, não um `server.py` compartilhado:
 
 | Servidor | Ponto de Entrada | Ferramentas | Recursos |
 |---|---|---|---|
@@ -50,7 +57,7 @@ Cada ponto de entrada é um script real e independente, não um `server.py` comp
 
 Os pontos de entrada foram renomeados para longe do token compartilhado `*_server.py`; o mapa de nome antigo → atual é `MCP_ENTRYPOINT_RENAMES` (`scripts/install/config-migration.mjs:521`).
 
-**O registro não é automatizado.** Os servidores fazem parte do layout do pacote, mas nenhum código do plugin escreve configuração `mcp` e o antigo helper `install-mcp.mjs` não existe mais — não há caminho de registro suportado. Um servidor que você adiciona manualmente é responsabilidade sua: veja [Adicionando um servidor MCP customizado](../MCP.md#adding-a-custom-mcp-server) para o formato da config e [Allowlists por agente](#allowlists-de-permisses-por-agente) para a concessão do lado do agente.
+**O registro é manual.** Nenhum código do plugin escreve configuração `mcp` e o antigo helper `install-mcp.mjs` não existe mais; adicione a entrada da bridge manualmente na seção de configuração abaixo. Um servidor que você adiciona manualmente é responsabilidade sua: veja [Adicionando um servidor MCP customizado](../MCP.md#adding-a-custom-mcp-server) para o formato da config e [Allowlists por agente](#allowlists-de-permisses-por-agente) para a concessão do lado do agente.
 
 O `pantheon-memory` usa `src/mcp/memory_mcp.py` como sua fonte de runtime canônica; `scripts/memory_mcp.py` é um ponto de entrada de compatibilidade na árvore de fontes que delega a ele. Não mantenha uma segunda cópia da fonte.
 
@@ -65,12 +72,12 @@ O Pantheon não grava este formato por você. Adicione um servidor e sua concess
   "mcp": {
     "pantheon-resources": {
       "type": "local",
-      "command": ["<venv-python>", "<installed>/scripts/mcp_resources.py"],
+      "command": ["node", "<installed>/src/mcp/pantheon-mcp-server.mjs", "--server", "pantheon-resources"],
       "enabled": true
     },
     "pantheon-code-mode": {
       "type": "local",
-      "command": ["<venv-python>", "<installed>/scripts/code_mode.py"],
+      "command": ["node", "<installed>/src/mcp/pantheon-mcp-server.mjs", "--server", "pantheon-code-mode"],
       "cwd": ".",
       "enabled": true
     }

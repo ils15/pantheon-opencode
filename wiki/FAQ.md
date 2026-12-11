@@ -10,7 +10,7 @@ opencode plugin add pantheon-opencode
 Isso carrega os agentes canônicos, as skills, os comandos slash e o toolset nativo em memória **sem copiar arquivos para o repositório**, funcionando em qualquer diretório ou worktree. Não existe mais etapa de `init`: nenhum arquivo `.opencode/` ou `AGENTS.md` é gerado, e o pacote não traz CLI.
 
 ### 2. Como atualizar e remover caches ou arquivos antigos (evitar dados stale)?
-Dentro do OpenCode, rode `/pantheon-settings` e vá na aba **Atualizações** (`/pantheon-updates`). Lá você pode checar o canal (`latest` vs `beta`), atualizar o plugin e clicar em **Escanear obsoletos** / **Migrar & limpar** para remover cópias antigas em `.opencode/` e caches coexistentes em `~/.cache/opencode/npm/pantheon-opencode*` sem tocar no bundle ativo nem nos seus agentes/skills customizados.
+Dentro do OpenCode, abra `/pantheon-settings` e vá na aba **Atualizações**. Lá você pode checar o canal (`latest` vs `beta`), atualizar o plugin e clicar em **Escanear obsoletos** / **Migrar & limpar** para remover cópias antigas em `.opencode/` e caches coexistentes em `~/.cache/opencode/npm/pantheon-opencode*` sem tocar no bundle ativo nem nos seus agentes/skills customizados.
 
 ### 3. Como ler planos Deepwork e relatórios grandes no terminal?
 Execute `/pantheon-artifacts` (ou `/artifacts`). O visualizador lista `PLAN.md` (`.pantheon/deepwork/*/PLAN.md`), relatórios (`.pantheon/reports/*.md`) e ADRs (`docs/adr/*.md`) com leitura paginada e suporte a teclado e mouse — inclusive quando você está trabalhando dentro de uma git worktree.
@@ -32,6 +32,6 @@ Peça ao **`@zeus`** um worker efêmero de `hotfix` (agente base `hermes`) para 
 ```
 
 ### 8. Onde vejo custos da sessão, subagentes e documentações completas?
-- **Sidebar ao vivo & `/dispatch`:** mostram tokens, cache, tool calls e custo agregado por subagente.
+- **Sidebar ao vivo & `/pantheon-cockpit`:** mostram tokens, cache, tool calls e custo agregado por subagente (clique no bloco Dispatch da sidebar ou abra o cockpit).
 - **Tool `pantheon_cost`:** consulta detalhada por período/sessão.
 - **Guias completos:** [Documentação PT-BR](../docs/pt-BR/index.md) · [English Docs](../docs/index.md) · [Site Oficial](https://ils15.github.io/pantheon-opencode/).

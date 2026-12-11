@@ -15,8 +15,10 @@ opencode plugin update pantheon-opencode
 
 The same action is available interactively in `/pantheon-settings` → **Updates**.
 
-- `opencode plugin check` reports whether a newer version exists for the
-  configured package targets; `opencode plugin list` shows what is registered.
+- `opencode plugin check` is an update check: it reports whether a newer
+  version exists for the configured package targets (it does not validate
+  that a plugin loads); `opencode plugin list` shows registered package
+  plugins — a path-plugin entry may not appear there.
 - `opencode plugin update` with no target updates every outdated package plugin.
 - The new version is loaded on the next OpenCode start. Restart if the current
   process still reports the old version in `/pantheon-settings` → **About**.

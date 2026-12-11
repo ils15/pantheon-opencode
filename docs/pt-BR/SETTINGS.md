@@ -108,14 +108,15 @@ para o roteamento Jev.
 ## 3. Diálogos e Painéis Relacionados
 
 - **TUI Mission Control Cockpit (`/pantheon-cockpit`):** cockpit operacional de 3
-  páginas (`Overview`, `Swarm` Gantt + trilha semântica, `Flightdeck` Gate Matrix)
+  páginas (`Overview`, `Equipe` Gantt + trilha semântica, `Segurança & Passos` Gate Matrix;
+  IDs de aba `swarm` e `flightdeck` inalterados)
   navegável via `1–3` / `Tab` ou clicando no selo `◈ Cockpit` da tela inicial.
 
 ![Cockpit Mission Control — aba Overview](../assets/tui/cockpit-overview.png)
 
-![Cockpit Mission Control — aba Swarm](../assets/tui/cockpit-swarm.png)
+![Cockpit Mission Control — aba Equipe](../assets/tui/cockpit-swarm.png)
 
-![Cockpit Mission Control — aba Flightdeck](../assets/tui/cockpit-flightdeck.png)
+![Cockpit Mission Control — aba Segurança & Passos](../assets/tui/cockpit-flightdeck.png)
 
 - **`What's New`:** card paginado exibido automaticamente uma vez ao atualizar a
   versão, com navegação (`‹ Anterior` / `Próxima ›`) e botão dedicado

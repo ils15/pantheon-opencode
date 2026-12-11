@@ -21,10 +21,10 @@ directory** — git repositories, worktrees, or empty folders.
 # Install as a global package plugin
 opencode plugin add pantheon-opencode
 
-# Confirm the host sees it
+# List registered package plugins (a path-plugin entry may not appear here)
 opencode plugin list
 
-# Check whether a newer version is available
+# Update check only — whether a newer version is available; not a load check
 opencode plugin check pantheon-opencode
 
 # Upgrade later (also available inside /pantheon-settings -> Updates)
@@ -56,7 +56,7 @@ bash scripts/test-opencode-sandbox.sh --prepare && bash scripts/test-opencode-sa
 - **Known broken:** OpenCode 2.0.22 does not expose `ctx.permission.assert`. The
   supported OpenCode family and the known-broken exception are in
   [Compatibility](COMPATIBILITY.md).
-- Node 22, Node 24, and Node 26.0–26.3 are outside the supported range. With
+- Node 22, Node 24, and Node 26.0–26.2 are outside the supported range. With
   npm's default configuration a mismatched runtime emits `EBADENGINE` as a
   warning and `postinstall` skips its store migration and legacy cleanup, leaving
   the package installed without either. `engine-strict=true` makes npm stop the
@@ -200,8 +200,9 @@ For parallel or risky work, the recommended persistent location is
 `<project-parent>/.pantheon-worktrees/<exact-repository-directory-basename>/<task>`
 (for example `/home/user/.pantheon-worktrees/My Project/feature-name`). Use the
 project directory's exact basename, including spaces; do not normalize it into a
-slug. This is guidance for agents only — Pantheon does not create worktrees or
-directories automatically.
+slug. This is guidance for agents only — installation and plugin load create no
+worktrees or directories; `pantheon_worktree` and the ephemeral-worker tools
+create them only when invoked.
 
 ## Upgrade
 
@@ -369,7 +370,7 @@ the `Assert rolldown override resolved to the pinned version` step in
 The root and standalone TUI manifests override `@babel/core` (security floor
 `>=7.29.6`) and `seroval` (security floor `>=1.6.3`). The affected packages are
 reachable from the shipped TUI runtime; these pins must stay at or above the
-audited security floors while upstream `@opentui/solid@0.5.10` still pins Babel
+audited security floors while upstream `@opentui/solid@0.9.9` still pins Babel
 `7.28.0` and Solid `1.9.12`.
 
 `solid-js` stays pinned to the exact `1.9.12` peer required by OpenTUI rather

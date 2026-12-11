@@ -124,7 +124,7 @@ and prevents compaction from turning into a second persistence workflow.
 |---|---|---|
 | Find prior decisions or project facts | `memory_search` | One focused query when relevant history is missing from the current context; skip self-contained work and weak matches. |
 | Resume a task in another session | `context_save` / `context_get` | Save one concise checkpoint when the user requests it or a task is expected to cross sessions and lose needed state; retrieve it when resuming. |
-| Preserve a reusable decision across tasks | `memory_store` through Mnemosyne | Only when explicitly requested or authorized; store one concise fact, never routine progress or secrets. |
+| Preserve a reusable decision across tasks | `memory_store` via Iris | Only when explicitly requested and the write grant allows it; store one concise fact, never routine progress or secrets. |
 | Reduce the active conversation | Native OpenCode compaction | Let the host summarize the current session under context pressure. Do not call an MCP to summarize each phase or duplicate the compaction summary. |
 
 Use `top_k=2` for a targeted recall unless the task needs a broader review. A
@@ -182,12 +182,27 @@ Over-limit data is rejected, not truncated; shorten it or omit the optional
 
 ## Manual session goals
 
-The four `goal_*` tools are a direct, manual feature of the Persistence MCP;
-they do not add a V2 plugin proxy or another goal database. Canonical agent
-frontmatter grants them only to Zeus. All other agents are denied.
+Two surfaces share the `goal_*` names but neither signature nor store:
 
-Goals are partitioned by OpenCode session id inside the Persistence deployment
-database; in a global install, projects share that database. FastMCP 4.1.2
+- **Native plugin tools** (`src/pantheon/native-memory-tools.ts`):
+  `goal_create(id?, title, criteria?)`, `goal_get(id?)`,
+  `goal_update(id, status?, notes?)`, and `goal_done(id, summary?)`. They
+  read and write one JSON file per goal under `.pantheon/goals/*.json` —
+  `status` starts `active`, `goal_done` sets `completed`, and `goal_update`
+  takes progress text in `notes`, not `progress`.
+- **Persistence MCP tools** (table above): `goal_create(title, description?)`,
+  `goal_get(goal_id?)`, `goal_update(goal_id, expected_version, title?,
+  description?, clear_description?)`, and `goal_done(goal_id,
+  expected_version)`. Canonical agent frontmatter grants this MCP set only
+  to Zeus; all other agents are denied it.
+
+Do not pass ids across surfaces: a native `id` names a JSON file, while an
+MCP `goal_id` names a row in the Persistence database. The stores are not
+synchronized.
+
+MCP-surface goals are partitioned by OpenCode session id inside the
+Persistence deployment database; in a global install, projects share that
+database. FastMCP 4.1.2
 handlers read the session id from
 `Context.request_context.meta["ai.opencode/sessionID"]`. Missing, malformed, or
 invalid metadata fails closed. The session id is a correlation/scope key, not
@@ -195,7 +210,7 @@ authentication. The supported trust boundary is OpenCode 2.x-mediated local
 stdio (measured on 2.0.30); do not expose the server over HTTP or another
 network transport.
 
-There is one active goal per session. A completed goal stays in history and a
+On the MCP surface, there is one active goal per session. A completed goal stays in history and a
 new one can be created after completion. Status, timestamps, and a monotonically
 increasing version are server-owned. Pass the version from `goal_get` as
 `expected_version`; a stale write returns a conflict. `goal_done` cannot reopen a
@@ -203,23 +218,26 @@ goal, and repeated completion is idempotent. Outputs contain only the goal id,
 editable text, status, timestamps, and version — not the session id, database
 path, or SQL.
 
-These are manual records only. They do not migrate or replace the V1
-`src/pantheon/goal-store.ts` authority, write to it, or trigger continuation,
-reinjection, an evaluator, loop, board, TUI/RPC, or `ctx.storage`. The V1 JSON
-store at `.pantheon/goals/*.json` is untouched and not imported. The V2 plugin's
-own goal tools remain unsupported.
+MCP-surface goals are manual records only: they do not migrate or replace
+the native JSON goals in `.pantheon/goals/*.json`, write to that directory,
+or trigger continuation, reinjection, an evaluator, loop, board, TUI/RPC,
+or `ctx.storage`. Native goals are likewise manual records — `goal_done`
+only flips their JSON `status` to `completed`.
 
-A pristine Persistence **project** database is initialized with both the
-checkpoint and goal schemas. If the project database already contains user
-schema, startup performs no goal-schema DDL. Users who do not use the goal tools
-need do nothing; only users who want them on an existing project database need
+The migration below applies to the MCP surface only; native JSON goals in
+`.pantheon/goals/*.json` need no migration. A pristine Persistence
+**project** database is initialized with both the checkpoint and goal
+schemas. If the project database already contains user schema, startup
+performs no goal-schema DDL. Users who do not use the goal tools need do
+nothing; only users who want the MCP goal tools on an existing project
+database need
 the explicit, human-run migration. When the schema is absent, the goal tools
 fail closed and return the exact command
 `<venv-python> <installed-script> --migrate-goals`. Skipping migration leaves
 checkpoint tools working and goal tools unavailable, without data loss.
 
 The migration target is the Persistence **project** database only — never
-`global.db`, and never the V1 goal store. Before changing schema it makes and
+`global.db`, and never the native JSON goal store. Before changing schema it makes and
 verifies an adjacent, timestamped full copy with mode `0600`; an already-current
 schema needs no backup. To migrate safely:
 
