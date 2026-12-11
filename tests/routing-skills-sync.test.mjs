@@ -112,6 +112,28 @@ test('rebuild is idempotent and reports drift only when grants differ', () => {
   ])
 })
 
+test('inline skills: [] replaced by non-empty grants keeps the skills key', () => {
+  const fixture = ['agents:', '  zeus:', '    skills: []', ''].join('\n')
+  const grants = { zeus: ['worktrees'] }
+  const { text, errors } = applyRoutingSkills(fixture, grants)
+  assert.deepEqual(errors, [])
+  assert.equal(text, ['agents:', '  zeus:', '    skills:', '    - worktrees', ''].join('\n'))
+  // The rendered output must satisfy the module's own --check and re-render
+  // byte-identically (items alone would be invalid YAML with no key line).
+  assert.deepEqual(lintRoutingSkills(text, grants), [])
+  assert.equal(applyRoutingSkills(text, grants).text, text)
+})
+
+test('empty grants in block form collapse to one inline skills: [] line', () => {
+  const fixture = ['agents:', '  zeus:', '    skills:', '    - old-grant', ''].join('\n')
+  const grants = { zeus: [] }
+  const { text, errors } = applyRoutingSkills(fixture, grants)
+  assert.deepEqual(errors, [])
+  assert.equal(text, ['agents:', '  zeus:', '    skills: []', ''].join('\n'))
+  assert.deepEqual(lintRoutingSkills(text, grants), [])
+  assert.equal(applyRoutingSkills(text, grants).text, text)
+})
+
 test('rewrites preserve each line ending and the trailing-newline shape', () => {
   const crlf = FIXTURE.replaceAll('\n', '\r\n')
   const rewritten = applyRoutingSkills(crlf, skillsByAgent).text

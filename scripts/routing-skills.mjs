@@ -235,10 +235,24 @@ export function readRosterSkills({ root = ROOT } = {}) {
   return rosterSkills(manifest)
 }
 
-/** The `skills:` lines the roster demands, in roster order. */
-function renderSkillsLines(grants, eol) {
+/**
+ * The `skills:` lines the roster demands, in roster order.
+ *
+ * The caller splices these lines over a span whose shape depends on the
+ * existing form, so the rendered lines must match that form:
+ *   - inline (`skills: []`) replaced by non-empty grants must keep the key
+ *     line — items alone would leave a bare `- <skill>` list, invalid YAML
+ *     that `--check` then rejects as a missing key;
+ *   - block form replaced by empty grants must collapse the key line into
+ *     the inline `skills: []` form — splicing it into the item span alone
+ *     would duplicate the key.
+ * `inline` selects the first shape; the empty-block collapse is the
+ * caller's splice decision (see `applyRoutingSkills`).
+ */
+function renderSkillsLines(grants, eol, inline) {
   if (grants.length === 0) return [{ body: `${SKILLS_KEY} []`, eol }]
-  return grants.map((skill) => ({ body: `${ITEM_PREFIX}${skill}`, eol }))
+  const items = grants.map((skill) => ({ body: `${ITEM_PREFIX}${skill}`, eol }))
+  return inline ? [{ body: SKILLS_KEY, eol }, ...items] : items
 }
 
 /** Rewrite the per-agent skill blocks; returns `{ text, errors }`. */
@@ -264,9 +278,14 @@ export function applyRoutingSkills(routingText, skillsByAgent) {
     }
     const { range } = located
     if (range.error) errors.push(range.error)
-    const rendered = renderSkillsLines(skillsByAgent[agentId], range.eol)
+    const grants = skillsByAgent[agentId]
+    const rendered = renderSkillsLines(grants, range.eol, range.inline)
     if (range.inline) {
       lines.splice(range.keyIndex, 1, ...rendered)
+    } else if (grants.length === 0) {
+      // Empty grants in block form collapse key + items into the single
+      // inline line; splicing only the item span would duplicate the key.
+      lines.splice(range.keyIndex, range.endItem - range.keyIndex, ...rendered)
     } else {
       lines.splice(range.firstItem, range.endItem - range.firstItem, ...rendered)
     }
