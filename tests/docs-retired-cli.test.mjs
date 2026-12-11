@@ -105,7 +105,7 @@ const INSTALLER_CLAIM_PATTERNS = [
   },
   {
     name: 'instalador performs a write or derivation (pt-BR)',
-    re: /\b(?:o|um)\s+instalador(?:\s+(?:do|da|de)\s+\S+)?\s+(?:já\s+)?(?:grava|escreve|gera|semeia|registra|traduz|emite|confirma|copia)\b/i,
+    re: /\b(?:o|um)\s+instalador(?:\s+(?:do|da|de)\s+\S+)?\s+(?:já\s+)?(?:grava|escreve|gera|semeia|registra|traduz|emite|confirma|copia|instala|remove|apaga|lê|sobrescreve|injeta|normaliza|mescla|funde)(?![\p{L}\p{M}])/iu,
   },
 ]
 
@@ -207,16 +207,54 @@ test('the scan covers the shipped documentation surface', () => {
  * "Run `pantheon-opencode init`" from template literals for seven releases.
  *
  * The scan is whole-file on purpose: the retired patterns require the package
- * name followed by a verb (or `npx pantheon-opencode`), and in these two
+ * name followed by a verb (or `npx pantheon-opencode`), and in the scanned
  * modules that shape occurs only inside user-facing strings — their comments
  * say `init` or "the installer" without the package prefix. No quote/comment
  * heuristic is needed, so this cannot rot.
  *
- * `scripts/install/*.mjs` is deliberately out of scope: its header comments
- * record the retired setup phases as history, which the rule allows.
+ * Scope (extended 2.7.1): top-level `scripts/*.mjs`, plus shipped modules
+ * under `src/pantheon/**` and `src/plugins/**` (built `dist/` bundles
+ * excluded — they are generated). `scripts/install/*.mjs` stays out of
+ * scope: its header comments record the retired setup phases as history,
+ * which the rule allows. Two shipped modules are excluded for the same
+ * reason, pinned by name so the exclusion cannot silently grow:
+ * `SCRIPT_SCAN_COMMENT_ONLY` — their only retired-shape mentions sit in
+ * header comments documenting the historical context, never in output.
  */
+const SCRIPT_SCAN_COMMENT_ONLY = [
+  'src/pantheon/legacy-store-migration.mjs',
+  'src/pantheon/update-notifier.ts',
+]
+
+function walkCode(dir, extensions, out = []) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name)
+    if (entry.isDirectory()) {
+      if (entry.name === 'dist' || entry.name === 'node_modules') continue
+      walkCode(full, extensions, out)
+      continue
+    }
+    if (entry.isFile() && extensions.some((ext) => entry.name.endsWith(ext))) out.push(full)
+  }
+  return out
+}
+
+/** Every shipped code file this gate owns, as repo-relative POSIX paths. */
+function shippedScriptFiles() {
+  const topLevel = readdirSync(join(REPO_ROOT, 'scripts'), { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.mjs'))
+    .map((entry) => join(REPO_ROOT, 'scripts', entry.name))
+  const pantheon = walkCode(join(REPO_ROOT, 'src', 'pantheon'), ['.mjs', '.ts', '.js'])
+  const plugins = walkCode(join(REPO_ROOT, 'src', 'plugins'), ['.ts', '.tsx', '.mjs', '.js'])
+  return [...topLevel, ...pantheon, ...plugins]
+    .map((full) => relative(REPO_ROOT, full).split(sep).join('/'))
+    .filter((rel) => !SCRIPT_SCAN_COMMENT_ONLY.includes(rel))
+    .filter((rel) => !rel.includes('/dist/'))
+    .sort()
+}
+
 test('the shipped script output never names a retired CLI verb', () => {
-  const files = ['scripts/doctor.mjs', 'scripts/postinstall.mjs']
+  const files = shippedScriptFiles()
   const violations = []
   for (const rel of files) {
     const lines = readFileSync(join(REPO_ROOT, rel), 'utf8').split('\n')
@@ -235,6 +273,35 @@ test('the shipped script output never names a retired CLI verb', () => {
     'A shipped script must not print a command the package cannot run — the package ' +
       'declares no `bin`. Use `opencode plugin add|check|update|remove pantheon-opencode` ' +
       `or the /pantheon-settings tabs instead. Offenders:\n${violations.join('\n')}`,
+  )
+})
+
+test('script scan covers shipped modules, not only top-level scripts', () => {
+  const files = shippedScriptFiles()
+  for (const expected of [
+    'scripts/doctor.mjs',
+    'scripts/postinstall.mjs',
+    'scripts/optimize.mjs',
+    'src/pantheon/install-guard.mjs',
+    'src/pantheon/unsupported.mjs',
+    'src/plugins/hook-runner.ts',
+  ]) {
+    assert.ok(files.includes(expected), `the script scan must include ${expected}`)
+  }
+  assert.ok(
+    !files.some((rel) => rel.includes('/dist/')),
+    'built bundles (dist/) must stay out of the script scan',
+  )
+  for (const excluded of SCRIPT_SCAN_COMMENT_ONLY) {
+    assert.ok(!files.includes(excluded), `${excluded} is comment-only historical and excluded`)
+  }
+})
+
+test('docs/design/ is exempt, matching the native-tool-counts guard', () => {
+  const files = scannedDocs()
+  assert.ok(
+    !files.some((rel) => rel.startsWith('docs/design/')),
+    'docs/design/ design records must stay out of scope in both doc guards',
   )
 })
 
@@ -290,6 +357,17 @@ test('the pattern class catches the retired phrasings and spares current ones', 
     'The installer writes the V1 spelling `permission`',
     'On top of the per-agent blocks, the installer seeds a small set of **top-level**',
     'O instalador do Pantheon grava exclusivamente em `opencode.json`.',
+    // pt-BR present-tense installer verbs added in the 2.7.1 guards slice:
+    // same teeth as EN — each of these claims a live installer rewrite.
+    'O instalador instala a configuração em `opencode.json`.',
+    'O instalador remove entradas do arquivo de configuração.',
+    'O instalador apaga o arquivo de configuração existente.',
+    'O instalador lê a configuração atual antes de prosseguir.',
+    'O instalador sobrescreve o arquivo de configuração.',
+    'O instalador injeta as permissões no arquivo.',
+    'O instalador normaliza as chaves do arquivo.',
+    'O instalador mescla os fragmentos de configuração.',
+    'O instalador funde as configurações existentes.',
   ]) {
     assert.ok(matches(text), `pattern class must catch the legacy reference: ${text}`)
   }
@@ -314,6 +392,15 @@ test('the pattern class catches the retired phrasings and spares current ones', 
     'The retired installer did more than that, and none of it has a replacement.',
     '**Retired — no reader in the codebase.** `OPENCODE_VERSION` was read by',
     'O instalador aposentado fazia mais, e **nada disso tem substituto**',
+    // pt-BR past tense is a historical record, allowed by design (as EN).
+    'O instalador instalou a configuração em 2024.',
+    'O instalador removeu entradas do arquivo na migração.',
+    'O instalador apagou o arquivo durante a migração.',
+    'O instalador sobrescreveu o arquivo na versão antiga.',
+    'O instalador injetou as permissões naquele ciclo.',
+    'O instalador normalizou as chaves na configuração antiga.',
+    'O instalador mesclou os fragmentos na migração.',
+    'O instalador fundiu as configurações na versão antiga.',
     'scripts/          build, doctor, test-slice, release tooling',
   ]) {
     assert.ok(!matches(text), `pattern class must not flag current prose: ${text}`)

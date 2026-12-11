@@ -17,7 +17,9 @@
  * Scope — shipped prose only. Historical material is exempt by design, because
  * rewriting a release note to match today's registry would falsify the record:
  * `CHANGELOG.md`, `docs/releases/**`, `docs/archive/**`, `docs/internal/**`
- * ("internal engineering record — not user guidance"), `bench/**`,
+ * ("internal engineering record — not user guidance"), `docs/design/**`
+ * (design records, corrected inline rather than rewritten — same exemption
+ * as the retired-CLI guard), `bench/**`,
  * `benchmarks/**`, session artifacts under `.pantheon/**`, and the `.zcode/`
  * plan archive.
  *
@@ -49,7 +51,7 @@ const SKIP_DIRS = new Set([
 
 /** Historical record paths — exempt, relative to the repo root. */
 const SKIP_PATHS = new Set(['CHANGELOG.md'])
-const SKIP_PREFIXES = ['docs/archive/', 'docs/internal/', 'docs/releases/']
+const SKIP_PREFIXES = ['docs/archive/', 'docs/design/', 'docs/internal/', 'docs/releases/']
 
 /**
  * The pattern class actually used when a doc claimed a native-tool total:
@@ -154,8 +156,21 @@ test('the scan covers the shipped documentation surface', () => {
     assert.ok(files.includes(expected), `the scan must include ${expected}`)
   }
   assert.ok(
-    !files.some((rel) => rel === 'CHANGELOG.md' || rel.startsWith('docs/releases/')),
-    'historical material must stay out of scope',
+    !files.some(
+      (rel) =>
+        rel === 'CHANGELOG.md' ||
+        rel.startsWith('docs/releases/') ||
+        rel.startsWith('docs/design/'),
+    ),
+    'historical material and docs/design/ records must stay out of scope',
+  )
+})
+
+test('docs/design/ is exempt, matching the retired-CLI guard', () => {
+  const files = scannedDocs()
+  assert.ok(
+    !files.some((rel) => rel.startsWith('docs/design/')),
+    'docs/design/ design records must stay out of scope in both doc guards',
   )
 })
 
