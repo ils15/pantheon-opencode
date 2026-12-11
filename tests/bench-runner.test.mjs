@@ -25,6 +25,7 @@ const {
   extractSessionId,
   hostSupportsArchived,
   MIN_ARCHIVED_HOST_VERSION,
+  parseHostVersion,
   resolveBenchEnv,
   runOnce,
 } = await import('../bench/lib/runner.mjs')
@@ -45,6 +46,26 @@ test('hostSupportsArchived refuses a host below the --archived floor', () => {
   assert.equal(hostSupportsArchived(''), false)
   assert.equal(hostSupportsArchived(undefined), false)
   assert.equal(hostSupportsArchived('unknown'), false)
+})
+
+test('parseHostVersion prefers the opencode-labelled version over earlier triplets', () => {
+  // A wrapper/node banner line before the real version must not be mistaken
+  // for the host: 22.1.0 would false-accept any floor.
+  assert.deepEqual(parseHostVersion('node 22.1.0\nopencode v2.5.0'), [2, 5, 0])
+  assert.equal(hostSupportsArchived('node 22.1.0\nopencode v2.1.0'), false)
+  assert.deepEqual(parseHostVersion('wrapper banner ready\nopencode v2.5.0'), [2, 5, 0])
+  assert.deepEqual(parseHostVersion('junk 9.9.9 numbers 1.2.3\nopencode 2.5.0'), [2, 5, 0])
+  assert.deepEqual(parseHostVersion('OPENCODE V2.5.0'), [2, 5, 0])
+})
+
+test('parseHostVersion tolerates suffixes and falls back to the first triplet', () => {
+  assert.deepEqual(parseHostVersion('opencode v2.5.0-beta.1'), [2, 5, 0])
+  assert.deepEqual(parseHostVersion('2.2.6-beta.1'), [2, 2, 6])
+  assert.deepEqual(parseHostVersion('v2.2.6'), [2, 2, 6])
+  assert.deepEqual(parseHostVersion('2.5.0 (node 22.1.0)'), [2, 5, 0])
+  assert.equal(parseHostVersion(''), null)
+  assert.equal(parseHostVersion(undefined), null)
+  assert.equal(parseHostVersion('no version here'), null)
 })
 
 test('hostSupportsArchived accepts the exact `opencode --version` output shape', () => {

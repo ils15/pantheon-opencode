@@ -51,17 +51,23 @@ export const MIN_ARCHIVED_HOST_VERSION = '2.2.6'
  *
  * The input is the RAW output of `opencode --version`, which is not a bare
  * semver: the real CLI prints a product prefix — `opencode v2.5.0`. Matching is
- * therefore unanchored (first `X.Y.Z` triplet wins) instead of `^v?\d+\.\d+\.\d+`,
- * which rejected the real string and made the preflight refuse a supported
- * host. Tolerates the observed shapes: `opencode v2.5.0`, `v2.2.6`, `2.2.6`,
- * `2.2.6-beta.1`, `2.5.0 (node 22.1.0)`. Anything without a triplet is `null` —
- * never a guess.
+ * therefore unanchored instead of `^v?\d+\.\d+\.\d+`, which rejected the real
+ * string and made the preflight refuse a supported host.
+ *
+ * The OpenCode-labelled triplet wins when present: wrapper banners can put
+ * other version-like numbers first (`node 22.1.0\nopencode v2.5.0`), and
+ * taking the first triplet would false-accept a below-floor host. Only when
+ * the banner carries no `opencode` version at all does the first triplet
+ * serve as the fallback. Tolerates the observed shapes: `opencode v2.5.0`,
+ * `v2.2.6`, `2.2.6`, `2.2.6-beta.1`, `2.5.0 (node 22.1.0)`. Anything without a
+ * triplet is `null` — never a guess.
  *
  * @param {unknown} version
  * @returns {[number, number, number] | null}
  */
 export function parseHostVersion(version) {
-  const match = /(\d+)\.(\d+)\.(\d+)/.exec(String(version ?? '').trim())
+  const text = String(version ?? '').trim()
+  const match = /opencode\s+v?(\d+)\.(\d+)\.(\d+)/i.exec(text) ?? /(\d+)\.(\d+)\.(\d+)/.exec(text)
   if (match === null) return null
   return [Number(match[1]), Number(match[2]), Number(match[3])]
 }
