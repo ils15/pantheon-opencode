@@ -7,11 +7,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-<!-- Add new changes here.
-     Canonical sections (docs/RELEASING.md): ### 🆕 What's New (curated highlights, ≤6 bullets ≤140 chars) →
-     ### Added / Changed / Deprecated / Removed / Fixed / Security → ### ⚠️ Known Issues / ### ✅ Closed Issues.
-     `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
-     Running apply will move this section to a versioned entry and reset the template below. -->
+### Changed
+- **docs** — Node support range corrected: 26.0–26.2 are outside the supported range; the floor is `>=26.3.0`
+- **docs** — `MEMORY.md` now documents both `goal_*` surfaces (native plugin tools and Persistence MCP), which share names but not signatures or stores
+- **mcp** — MCP docs now present the shipped Node bridge (`src/mcp/pantheon-mcp-server.mjs`) as the default runtime; the Python servers are legacy opt-in
+- **docs** — retired-surface ghosts purged from shipped docs and generated AGENTS guidance: `init`, `pantheon-init`, `--no-mcp`, `set-tier`, and `default_agent` seeding
+- **docs** — pt-BR wiki refreshed to the current version, with retired slash commands removed
+- **docs** — `pantheon_skill_search` documented as shipped (`src/pantheon/skill-search-tool.ts`), not a design proposal
+- **ci** — beta/next dist-tag reconciliation on the stable channel is now best-effort with labelled warnings; `latest` remains fail-closed
+
+### Fixed
+- **ci** — the workflow-security check now exempts only the dist-tag reconcile step from the `WARNING`/`WARN` ban; the ban holds everywhere else
+
+### ⚠️ Known Issues
+- **release** — npm `beta` and `next` remain at 2.4.0: trusted publishing cannot manage those dist-tags (E403), so v2.7.1 moved `latest` only
 
 ## [v2.7.1] - 2026-12-11
 
