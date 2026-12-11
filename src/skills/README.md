@@ -123,9 +123,11 @@ agent grants, and skill inventory.
 
 Which agent gets which skill is not listed here. That mapping has a single
 authoritative source — `agents.<id>.skills` in [`src/agents/roster.json`](../agents/roster.json) —
-which `npm run build:roster` renders into each agent's `skills:` frontmatter and which
-`src/routing.yml` mirrors under `agents.<id>.skills`. `tests/agent-skills-contract.test.mjs`
-keeps the three in sync. Do not add a second copy to this file.
+which `npm run build:roster` renders into each agent's `skills:` frontmatter and
+into `agents.<id>.skills` in `src/routing.yml`. Those two projections are generated:
+edit the roster, never the mirrors. `tests/agent-skills-contract.test.mjs` keeps the
+three in sync, and `npm run check:routing-skills` fails on routing drift alone.
+Do not add a second copy to this file.
 
 ## How Skills Are Registered
 
