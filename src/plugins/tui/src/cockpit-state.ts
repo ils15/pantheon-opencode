@@ -159,6 +159,11 @@ export interface CockpitStepEntry {
   readonly state: string
   readonly taskType?: string
   readonly mutatedCount: number
+  /** Delegation dispatches the ledger performed for this step. */
+  readonly hops?: number
+  /** `null`/absent means the host reported no usage — not zero cost. */
+  readonly tokensIn?: number | null
+  readonly tokensOut?: number | null
   readonly receiptId?: string
   readonly hasBaselineTree: boolean
   readonly dependsOn?: readonly string[]
@@ -372,6 +377,13 @@ function loadStepEntries(workspaceDir: string): StepLedgerLoad {
         state: String(s.state ?? 'pending'),
         ...(typeof s.taskType === 'string' ? { taskType: s.taskType } : {}),
         mutatedCount: Array.isArray(s.mutatedFiles) ? s.mutatedFiles.length : 0,
+        ...(typeof s.hops === 'number' && Number.isFinite(s.hops) && s.hops >= 0
+          ? { hops: s.hops }
+          : {}),
+        ...(typeof s.tokensIn === 'number' || s.tokensIn === null ? { tokensIn: s.tokensIn } : {}),
+        ...(typeof s.tokensOut === 'number' || s.tokensOut === null
+          ? { tokensOut: s.tokensOut }
+          : {}),
         ...(typeof s.receiptId === 'string' ? { receiptId: s.receiptId } : {}),
         hasBaselineTree: typeof s.baselineTree === 'string' && s.baselineTree.length === 40,
         ...loadStepDependencyField(s, 'dependsOn'),

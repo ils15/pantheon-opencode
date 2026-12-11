@@ -230,7 +230,9 @@ your-project/
 `ledger/step-ledger.json` (`version: 1`) records one entry per step:
 `state` is `pending | in_progress | done | blocked | rolled_back`, plus optional
 `dependsOn`, `blockedBy`/`cascadeReason`, `verificationAttempts`,
-`verificationFailures`, `ownedFiles`, `forbiddenFiles`, and `ephemeral` metadata.
+`verificationFailures`, `ownedFiles`, `forbiddenFiles`, orchestration cost
+(`hops`, `tokensIn`/`tokensOut` — `null` tokens mean the host reported no usage,
+not zero cost), and `ephemeral` metadata.
 `pending` means prerequisites are still open. A step is *ready* when it is
 `pending`, declares at least one dependency, and every dependency is `done`;
 `pantheon_step_ledger(action="status")` returns that as `graph.ready` with the

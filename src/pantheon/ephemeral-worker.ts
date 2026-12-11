@@ -194,6 +194,9 @@ export interface SpawnEphemeralWorkerResult {
   readonly haltedReason?: StepHaltReason
   readonly elapsedMs?: number
   readonly costUsd?: number
+  /** Provider-reported tokens for the worker dispatch; absent when the host reported none. */
+  readonly tokensIn?: number
+  readonly tokensOut?: number
   readonly verification?: VerifyEphemeralBranchesResult
   readonly error?: string
 }
@@ -520,6 +523,8 @@ export async function spawnEphemeralWorker(
   let haltedReason: StepHaltReason | undefined
   let elapsedMs: number | undefined
   let costUsd: number | undefined
+  let tokensIn: number | undefined
+  let tokensOut: number | undefined
   let verification: VerifyEphemeralBranchesResult | undefined
   let runError: string | undefined
 
@@ -638,6 +643,8 @@ export async function spawnEphemeralWorker(
     haltedReason = runRes.haltedReason
     elapsedMs = runRes.elapsedMs
     costUsd = runRes.costUsd
+    tokensIn = runRes.tokensIn
+    tokensOut = runRes.tokensOut
     if (!runRes.ok && runRes.error) {
       runError = runRes.error
     }
@@ -806,6 +813,8 @@ export async function spawnEphemeralWorker(
     ...(haltedReason !== undefined ? { haltedReason } : {}),
     ...(elapsedMs !== undefined ? { elapsedMs } : {}),
     ...(costUsd !== undefined ? { costUsd } : {}),
+    ...(tokensIn !== undefined ? { tokensIn } : {}),
+    ...(tokensOut !== undefined ? { tokensOut } : {}),
     ...(verification !== undefined ? { verification } : {}),
     ...(runError !== undefined ? { error: runError } : {}),
   }

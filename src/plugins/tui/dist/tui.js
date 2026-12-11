@@ -3240,6 +3240,9 @@ function loadStepEntries(workspaceDir) {
 				state: String(s.state ?? "pending"),
 				...typeof s.taskType === "string" ? { taskType: s.taskType } : {},
 				mutatedCount: Array.isArray(s.mutatedFiles) ? s.mutatedFiles.length : 0,
+				...typeof s.hops === "number" && Number.isFinite(s.hops) && s.hops >= 0 ? { hops: s.hops } : {},
+				...typeof s.tokensIn === "number" || s.tokensIn === null ? { tokensIn: s.tokensIn } : {},
+				...typeof s.tokensOut === "number" || s.tokensOut === null ? { tokensOut: s.tokensOut } : {},
 				...typeof s.receiptId === "string" ? { receiptId: s.receiptId } : {},
 				hasBaselineTree: typeof s.baselineTree === "string" && s.baselineTree.length === 40,
 				...loadStepDependencyField(s, "dependsOn"),
@@ -4828,6 +4831,8 @@ function CockpitView(props) {
 								const baseColor = st.state === "blocked" || st.state === "rolled_back" ? errFg() : success();
 								const detailParts = [
 									`mutated=${st.mutatedCount}`,
+									st.hops !== void 0 ? `hops=${st.hops}` : void 0,
+									st.tokensIn !== void 0 || st.tokensOut !== void 0 ? st.tokensIn === null && st.tokensOut === null ? "tokens=unreported" : `tokens=${st.tokensIn ?? "?"}/${st.tokensOut ?? "?"}` : void 0,
 									st.receiptId ? `receipt=${st.receiptId}` : void 0,
 									st.blockReason ? `blockReason=${st.blockReason}` : st.blockedBy && st.blockedBy.length > 0 ? `blockedBy=${st.blockedBy.join(",")}` : void 0,
 									st.updatedAt ? `updatedAt=${st.updatedAt}` : void 0

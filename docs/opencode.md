@@ -98,6 +98,21 @@ A step may declare prerequisites with `dependsOn`:
 - **Verification counters.** `verificationAttempts` counts every
   `record_verification`; `verificationFailures` counts the non-zero exits, so
   `retries = verificationFailures` (a first-try success is `1 / 0`).
+- **Orchestration cost.** A step carries `hops` — the child-session dispatches
+  the ledger performed for it: `execute_step` and `spawn_ephemeral` each add 1
+  (the **initial dispatch counts as 1**), extra turns inside the same sub-session
+  add nothing, and a caller recording mutations by hand starts at `0`.
+  Delegations a worker performs inside its own session are invisible to the
+  ledger and therefore uncounted. `tokensIn`/`tokensOut` are the usage the host
+  reports on the dispatch's messages (`tokens.input` / `tokens.output`); `null`
+  means **the host did not report usage**, never "zero cost", and a dispatch that
+  reports nothing leaves them `null` instead of approximating from message
+  length. They cover the most recent dispatch (cumulative for a reused session),
+  so a re-dispatch replaces the figures while `hops` keeps counting.
+  `status` returns `orchestration: { hops, tokensIn, tokensOut,
+  stepsReportingTokens }`; the headless cockpit snapshot carries `hops` per step
+  plus the hop rollup, but no token keys — its S5-5 redaction contract forbids
+  `cost`/`token` keys in the served JSON.
 - **Recovery from a dangling or self-referential edge.** A ledger that was
   restored, hand-edited, or partially written can leave a step whose `dependsOn`
   points at a deleted key (or at itself). `status.graph.dangling` and
