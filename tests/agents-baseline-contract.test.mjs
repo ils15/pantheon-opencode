@@ -185,7 +185,36 @@ test('council agreement is derived from visible responses, not first-round guess
     councilSynthesis,
     /denominator is zero[\s\S]*indeterminate[\s\S]*(?:never|do not)[\s\S]*trigger rebuttal/i,
   )
-  assert.match(councilSynthesis, /below 50%[\s\S]*only if no agent timed out[\s\S]*rebuttal/i)
+  // Contract change (council protocol v2): `agreement_rate` is descriptive only. The old
+  // "below 50%" gate measured harmony, so a unanimous panel of unverified assertions could
+  // never be challenged. The gate is now a factual conflict, which escalates regardless of
+  // how many positions agree.
+  assert.match(
+    councilSynthesis,
+    /`agreement_rate` is a descriptive statistic in the synthesis, never the decision gate/i,
+  )
+  assert.match(
+    councilSynthesis,
+    /factual conflict between two positions MUST escalate to a rebuttal round \*\*regardless of how many positions agree\*\*/i,
+  )
+  assert.doesNotMatch(councilSynthesis, /below 50%/i)
+  // One vote per underlying model, not per agent.
+  assert.match(councilSynthesis, /count votes per underlying model, not per agent/i)
+  assert.match(councilSynthesis, /prefer positions whose model differs from the judge's/i)
+  assert.match(councilSynthesis, /suggested_model/i)
+  // A rebuttal must carry new evidence; restatement and agreement contribute nothing.
+  assert.match(councilSynthesis, /every rebuttal must carry \*\*new evidence\*\*/i)
+  assert.match(councilSynthesis, /what evidence would change my position/i)
+  assert.match(councilSynthesis, /agreement without a new fact is explicitly not consensus/i)
+  // The judge does not participate; evidence weight outranks assertion, then the user.
+  assert.match(councilSynthesis, /Zeus is the judge and not a participant/i)
+  assert.match(councilSynthesis, /evidence weight[^.]*beat assertions/i)
+  assert.match(councilSynthesis, /when still tied, escalate to the user/i)
+  assert.match(councilSynthesis, /recorded dissent[^.]*contradicting `#seq`/i)
+  // The council's own success metric.
+  assert.match(councilSynthesis, /whether the rebuttal changed any position/i)
+  assert.match(councilSynthesis, /verification rather than deliberation/i)
+  assert.match(councilSynthesis, /1 specialist \+ 1 verifier/i)
   assert.match(councilSynthesis, /divergences[\s\S]*attribute each side to its agent/i)
   assert.match(
     councilSynthesis,
@@ -197,6 +226,12 @@ test('council agreement is derived from visible responses, not first-round guess
   // rules, the synthesis keys and the convergence tags, and names the resolvable on-demand file.
   assert.match(councilAlwaysOn, /INLINE COUNCIL SYNTHESIS/)
   assert.match(councilAlwaysOn, /`\[consensus\]`[\s\S]*`\[deadlock\]`/)
+  assert.match(councilAlwaysOn, /consensus is a decision mechanism, never evidence/i)
+  assert.match(councilAlwaysOn, /same-model agents are one vote/i)
+  assert.match(councilAlwaysOn, /agreement without a new fact is not consensus/i)
+  assert.match(councilAlwaysOn, /Domain Authority Precedence, then evidence weight/i)
+  assert.match(councilAlwaysOn, /did the rebuttal change any position/i)
+  assert.match(councilAlwaysOn, /`agreement_rate` descriptive only/i)
   assert.match(
     councilAlwaysOn,
     /src\/skills\/council-agora\/references\/council-synthesis-protocol\.md/,

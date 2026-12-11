@@ -1,5 +1,5 @@
 ---
-description: "Council synthesis — dispatch 2-3 specialists inline for multi-perspective decisions with precedent fast-path, confidence cross-validation, rebuttal rounds, and Themis audit gate"
+description: "Council synthesis — dispatch 2-3 specialists inline for multi-perspective decisions with precedent fast-path, evidence-weighted arbitration, recorded dissent, and Themis audit gate"
 name: "Zeus Council Synthesis"
 agents: [zeus]
 fallback: shared
@@ -7,16 +7,18 @@ fallback: shared
 
 # INLINE COUNCIL SYNTHESIS — /pantheon
 
-Use an inline specialist council for material trade-offs, architecture/security choices, technology selection, or multi-stakeholder questions. Do not use it for ordinary implementation tasks.
+Material trade-offs, architecture/security, technology selection, multi-stakeholder calls.
 
 ## Always-On Contract
 
-1. **Precedent:** run the `council_decisions` search from `## Memory Protocol` before dispatching.
-2. **Dispatch:** open `pantheon_board(action="channel", channel="council", threadId="<slug>", goal="<question>")`, then dispatch 2–3 agents through the root `subagent` tool with **independent** first-round briefs (`agreement_signals` omitted or `none`); record every returned `## specialist_response` as a `#seq` post.
-3. **Evidence, not self-report:** `confidence` is High only at >=3 verifiable claims (else downgrade to Medium and say why), Medium at >=1, Low when speculative; derive `agreement_rate = agreeing_pairs / total_comparable_pairs` from the specialists' actual substantive positions, never from `agreement_signals`. A zero denominator is indeterminate and never triggers rebuttal.
-4. **Divergence:** resolve by Domain Authority Precedence or `pantheon_jev_decide` first; only below 50%, with no timeout and no arbitration outcome, run ONE targeted rebuttal round requiring `[consensus]` or `[deadlock]`.
-5. **Convergence tags:** `[consensus]` → post `tag="consensus"` with `replyToSeq`, then synthesize. `[deadlock]` → post `tag="deadlock"`, surface in the Cockpit Attention Queue as `decision`, and escalate 2–3 concrete options through the native `question` tool.
-6. **Synthesis keys:** Specialist Perspectives (`Specialist | Domain Authority | Substantive Position | Trade-offs | Confidence`), Agreements, Divergences & Arbitration (attribute each side to its agent), Recommendation & Action Checklist.
-7. **Audit gate:** `@themis` compares raw responses against the synthesis (representation, preserved divergences, attribution, confidence), citing the council `#seq` via `replyToSeq`.
+1. **Dispatch:** after the `council_decisions` search (`## Memory Protocol`), open `pantheon_board(action="channel", channel="council", threadId="<slug>")`, then 2–3 agents via root `subagent`, independent first-round briefs (`agreement_signals` omitted or `none`); post each `## specialist_response` as `#seq`.
+2. **Evidence is the test:** the signal is falsifiable claims per position with `file:line` or command output (High>=3,Med>=1); consensus is a decision mechanism, never evidence. Factual conflict escalates to rebuttal **however many positions agree**.
+3. **One vote per model:** same-model agents are one vote (`suggested_model`, roster.json); prefer positions whose model differs from the judge's.
+4. **New evidence or nothing:** one targeted rebuttal on a surviving conflict; restating or agreeing contributes nothing; each states one line: what evidence would change my view. Agreement without a new fact is not consensus.
+5. **Judge, not participant:** arbitrate Domain Authority Precedence, then evidence weight (`file:line`/command beats assertion), then the user; overriding an evidenced majority records dissent with the contradicting `#seq` and reason, never silently.
+6. **Convergence tags:** `[consensus]` → post `tag="consensus"` with `replyToSeq`, then synthesize. `[deadlock]` → post `tag="deadlock"`, Cockpit Attention Queue `decision`, escalate 2–3 options via native `question`.
+7. **Synthesis keys:** Specialist Perspectives, Agreements, Divergences & Arbitration (dissent recorded), Recommendation & Action Checklist; `agreement_rate` descriptive only.
+8. **Council metric:** did the rebuttal change any position? If not, the outcome was verification, not deliberation; prefer 1 specialist + 1 verifier next time.
+9. **Audit gate:** `@themis` checks the synthesis against raw responses (representation, divergences, dissent, attribution, confidence) citing the council `#seq`.
 
-Full dispatch steps, agreement-rate and confidence rules, domain map, and output template: `src/skills/council-agora/references/council-synthesis-protocol.md` (`skill: council-agora`).
+Full detail: `src/skills/council-agora/references/council-synthesis-protocol.md`.

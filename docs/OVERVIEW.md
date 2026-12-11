@@ -56,7 +56,7 @@ flowchart LR
 - **KV-cache prefix optimization:** Strict invariant-first prompt layering maximizes LLM cache hits (up to 90% cost and latency savings).
 - **Reactive event bus & zero polling:** Process-wide in-memory event bus delivers instant updates across jobs and agents without disk polling.
 - **Themis local reflex loops:** Specialist self-healing resolves isolated lint and test slice discrepancies before escalating to Zeus.
-- **Assertive council (`/pantheon`):** Parallel specialist consultations resolved decisively via domain authority and JEV multi-criteria decisions without endless debate turns.
+- **Assertive council (`/pantheon`):** Parallel specialist consultations resolved decisively via domain authority, evidence weight (reproducible `file:line` claims, one vote per model), and JEV multi-criteria decisions — with dissent recorded instead of silent overrides.
 - **You stay in charge:** Pantheon supports your judgment; it never silently alters permissions or runs unapproved destructive actions.
 - **Non-destructive upgrades:** Updating Pantheon (`opencode plugin update pantheon-opencode`) swaps the loaded package version; nothing is copied into your config, so user models, presets, permissions, and custom configs are untouched.
 

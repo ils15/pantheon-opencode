@@ -32,16 +32,25 @@ When confronting architectural crossroads, technology evaluations, or security t
 ```
 
 - **Parallel dispatch:** dispatches 2–3 specialist agents simultaneously with independent prompts.
+- **Evidence, not harmony:** the decision signal is falsifiable claims carrying `file:line` or a
+  command with its output, counted one vote per **model** (same-model seats are one vote). A
+  factual conflict forces a targeted rebuttal round regardless of how many positions agree, and
+  agreement without new evidence is not consensus.
 - **Assertive arbitration:** rather than looping in repetitive debate rounds, divergences
-  are resolved immediately via **domain authority precedence**:
+  are resolved in order — **domain authority precedence**, then evidence weight, then the user:
   - **Security / Auth:** `@themis` has veto power over vulnerable designs.
   - **Database / Schema:** `@demeter` carries authoritative weight on query performance and transaction safety.
   - **Frontend / UX / A11y:** `@aphrodite` governs user interface responsiveness and accessibility.
   - **API / Backend / Infra:** `@hermes` governs contract consistency, transport schemas, and deployment isolation.
   - **Architecture / Modularity:** `@athena` governs separation of concerns.
+- **Recorded dissent:** Zeus judges and does not participate; when the synthesis contradicts an
+  evidenced position, the dissent is written to the board with its `#seq` and reason, never silently.
 - **JEV multi-criteria decision:** if trade-offs balance competing requirements equally,
   Zeus invokes `pantheon_jev_decide` (or the local decision matrix) to rank candidates
   deterministically in one tool call.
+- **Council metric:** each synthesis states whether the rebuttal changed any position; a council
+  where nothing moved came from verification, not deliberation, and that class of question is
+  better served next time by 1 specialist + 1 verifier.
 
 ## 3. Checkpointed deepwork (`/pantheon-deepwork`)
 
