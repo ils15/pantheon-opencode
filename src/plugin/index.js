@@ -5952,6 +5952,8 @@ async function runAtomicStepSubSession(input) {
   const startedAt = Date.now();
   let createdId = reuseId;
   let turnsUsed = 0;
+  let dispatchAttempted = false;
+  let tokensPersisted = false;
   let haltedReason;
   let haltError;
   let lastCostUsd;
@@ -5968,6 +5970,7 @@ async function runAtomicStepSubSession(input) {
       }
     }
     const activeSessionId = createdId;
+    dispatchAttempted = true;
     countStepDelegationHop(ledgerRoot, stepKey);
     for (let turn = 1; turn <= maxTurns; turn += 1) {
       const preTurnElapsed = Date.now() - startedAt;
@@ -6050,6 +6053,7 @@ async function runAtomicStepSubSession(input) {
     }
     const tokenUsage = extractSessionTokenUsage(rawMessages);
     persistStepTokenUsage(ledgerRoot, stepKey, tokenUsage);
+    tokensPersisted = true;
     if (haltedReason !== void 0) {
       const latest2 = readStepLedger(ledgerRoot).steps[stepKey];
       return {
@@ -6087,6 +6091,9 @@ async function runAtomicStepSubSession(input) {
       ...payloadMissingError !== void 0 ? { error: payloadMissingError } : {}
     };
   } catch (err) {
+    if (dispatchAttempted && !tokensPersisted) {
+      persistStepTokenUsage(ledgerRoot, stepKey, void 0);
+    }
     return {
       ok: false,
       stepKey,

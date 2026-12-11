@@ -298,6 +298,115 @@ test('P2 reported host usage reaches the ledger and round-trips as numbers', asy
   }
 })
 
+test('P2 a dispatch that throws after starting clears the previous dispatch tokens', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pantheon-orch-throw-'))
+  try {
+    initGitRepo(dir)
+    // Dispatch 1 reports usage: 90/15 is the figure a failed re-dispatch must
+    // never leave behind looking current.
+    await runAtomicStepSubSession({
+      sessionDomain: fakeSessionDomain({
+        messages: async () => [{ tokens: { input: 90, output: 15 } }],
+      }) as never,
+      cwd: dir,
+      stepKey: 'throw-1',
+      objective: 'Throwing re-dispatch',
+      agent: 'hermes',
+    })
+    const first = readStepLedger(dir).steps['throw-1']
+    assert.equal(first?.hops, 1)
+    assert.equal(first?.tokensIn, 90)
+    assert.equal(first?.tokensOut, 15)
+
+    // Dispatch 2 creates a session (so the hop is counted) and then the host
+    // prompt throws. The run returns an error, so nothing was reported.
+    const failed = await runAtomicStepSubSession({
+      sessionDomain: fakeSessionDomain({
+        prompt: async () => {
+          throw new Error('dispatch exploded')
+        },
+      }) as never,
+      cwd: dir,
+      stepKey: 'throw-1',
+      objective: 'Throwing re-dispatch',
+      agent: 'hermes',
+    })
+    assert.equal(failed.ok, false)
+    assert.equal(failed.error, 'dispatch exploded')
+
+    // The hop happened, so the dispatch did; its usage is unknown, not the
+    // previous dispatch's numbers.
+    const afterThrow = readStepLedger(dir).steps['throw-1']
+    assert.equal(afterThrow?.hops, 2, 'the throwing dispatch is still a worker dispatch')
+    assert.equal(afterThrow?.tokensIn, null)
+    assert.equal(afterThrow?.tokensOut, null)
+
+    const onDisk = JSON.parse(readFileSync(ledgerFile(dir), 'utf8')) as {
+      steps: Record<string, Json>
+    }
+    assert.ok(
+      Object.hasOwn(onDisk.steps['throw-1'] ?? {}, 'tokensIn'),
+      'a dispatched-but-failed run must write null, not keep stale input tokens',
+    )
+    assert.ok(
+      Object.hasOwn(onDisk.steps['throw-1'] ?? {}, 'tokensOut'),
+      'a dispatched-but-failed run must write null, not keep stale output tokens',
+    )
+
+    const status = await call(createStepLedgerTool(dir), { action: 'status' })
+    assert.deepEqual(status.orchestration, {
+      hops: 2,
+      tokensIn: null,
+      tokensOut: null,
+      stepsReportingTokens: 0,
+    })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('P2 a dispatch that throws before a session exists fabricates no token keys', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pantheon-orch-throw-early-'))
+  try {
+    initGitRepo(dir)
+    const failed = await runAtomicStepSubSession({
+      sessionDomain: fakeSessionDomain({
+        create: async () => {
+          throw new Error('session create exploded')
+        },
+      }) as never,
+      cwd: dir,
+      stepKey: 'early-1',
+      objective: 'Failed spawn',
+      agent: 'hermes',
+    })
+    assert.equal(failed.ok, false)
+    assert.equal(failed.error, 'session create exploded')
+
+    // The step entry is auto-created before the spawn, but no dispatch ever
+    // happened: it must carry no hop and no token keys at all, least of all
+    // fabricated nulls that would read as "dispatched, host reported nothing".
+    const entry = readStepLedger(dir).steps['early-1']
+    assert.ok(entry, 'the step entry itself still exists')
+    assert.equal(entry?.hops, undefined)
+    const onDisk = JSON.parse(readFileSync(ledgerFile(dir), 'utf8')) as {
+      steps: Record<string, Json>
+    }
+    assert.equal(
+      Object.hasOwn(onDisk.steps['early-1'] ?? {}, 'tokensIn'),
+      false,
+      'a run that never dispatched must not gain a tokensIn key',
+    )
+    assert.equal(
+      Object.hasOwn(onDisk.steps['early-1'] ?? {}, 'tokensOut'),
+      false,
+      'a run that never dispatched must not gain a tokensOut key',
+    )
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('P2 hops survive a reload and a rollback, counting worker dispatches only', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pantheon-orch-rollback-'))
   try {
