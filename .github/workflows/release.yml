@@ -879,7 +879,19 @@ jobs:
           )
           while IFS= read -r TAG; do
             [ -z "$TAG" ] && continue
-            dist_tag_write npm dist-tag add "pantheon-opencode@${TARGET_VER}" "$TAG" --registry "$REGISTRY"
+            # Best-effort beta/next on the latest channel: trusted publishing
+            # can refuse those moves (E403) while `latest` already moved, and
+            # a stale beta/next must not fail an otherwise correct release.
+            # The attempt (and its retry/classifier) is unchanged; only its
+            # severity is downgraded for beta/next. `latest` — and `beta` on
+            # the beta channel — stay fail-closed.
+            if ! dist_tag_write npm dist-tag add "pantheon-opencode@${TARGET_VER}" "$TAG" --registry "$REGISTRY"; then
+              if [ "$RELEASE_TAG" = 'latest' ] && { [ "$TAG" = 'beta' ] || [ "$TAG" = 'next' ]; }; then
+                echo "::warning::Best-effort dist-tag move for '${TAG}' to ${TARGET_VER} failed; continuing because 'latest' is the fail-closed tag. Observed dist-tags: $(read_dist_tags 2>&1 || true)" >&2
+              else
+                exit 1
+              fi
+            fi
           done <<< "$ACTIONS"
           AFTER_JSON=$(read_dist_tags)
           AFTER_JSON="$AFTER_JSON" TARGET_VER="$TARGET_VER" RELEASE_TAG="$RELEASE_TAG" node <<'NODE'
@@ -895,13 +907,16 @@ jobs:
               console.error(`::error::Expected dist-tags.latest=${target}, got ${tags.latest}. Actual dist-tags read: ${JSON.stringify(tags)}`);
               process.exit(1);
             }
+            // beta/next are BEST-EFFORT on the latest channel (operator
+            // decision): trusted publishing refuses their moves (E403) and
+            // they can stay at 2.4.0 while `latest` moves correctly. Warn
+            // loudly with actual vs expected, but do not fail the release
+            // for beta/next alone. `latest` above stays fail-closed.
             if (tags.beta !== target) {
-              console.error(`::error::Expected dist-tags.beta=${target}, got ${tags.beta}. Actual dist-tags read: ${JSON.stringify(tags)}`);
-              process.exit(1);
+              console.warn(`::warning::Best-effort dist-tag 'beta' not reconciled (warning only, not a failure) — Expected dist-tags.beta=${target}, got ${tags.beta}. Actual dist-tags read: ${JSON.stringify(tags)}`);
             }
             if (tags.next !== target) {
-              console.error(`::error::Expected dist-tags.next=${target}, got ${tags.next}. Actual dist-tags read: ${JSON.stringify(tags)}`);
-              process.exit(1);
+              console.warn(`::warning::Best-effort dist-tag 'next' not reconciled (warning only, not a failure) — Expected dist-tags.next=${target}, got ${tags.next}. Actual dist-tags read: ${JSON.stringify(tags)}`);
             }
           } else if (releaseTag === 'beta' && tags.beta !== target) {
             console.error(`::error::Expected dist-tags.beta=${target}, got ${tags.beta}. Actual dist-tags read: ${JSON.stringify(tags)}`);
