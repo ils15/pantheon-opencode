@@ -50,6 +50,25 @@ resource/skill content and credentials are not logged. Durations are
 observations only, with no pass/fail latency thresholds. Native Jev capability
 is detected but never invoked by this command.
 
+## 2.7.0 acceptance suite
+
+```sh
+npm run test:acceptance:2.7.0
+PANTHEON_ACCEPTANCE_HOST=1 npm run test:acceptance:2.7.0
+```
+
+`dev/tests/2.7.0/` holds the versioned acceptance harness: council protocol
+contract plus board machinery, ledger `hops`/token honesty, roster-owned skill
+grants, the delegation matrix, and an opt-in host leg. Every check carries a
+negative control on a scratch copy, and the runner writes `REPORT.md` beside
+itself. The in-process checks are NOT host evidence: they run the real modules
+in this Node process, and they say so. The host leg is the only entry labelled
+`host`; it loads the real binary with a mocked absence of any model call and
+asserts the plugin's tool surface. If the host leg is skipped, the runner exits
+non-zero with `host evidence skipped` — a skip is never a PASS, matching the
+convention above. `dev/` remains outside `package.json#files`, and the runner
+fails if that ever changes.
+
 ## Explicit live Jev command (not run by tests)
 
 ```sh
