@@ -27,8 +27,8 @@
  * PACKAGE shape (version, `./tui` export, V2 roster) is still a hard refusal.
  * The HOST version is not: this module refuses only when the caller passes a
  * version that is below {@link MIN_SUPPORTED_HOST_VERSION}. Callers that could
- * not read a version pass none, the load proceeds, and `hostGate` reports
- * `unverifiable` so the caller can announce the unmeasured floor. Refusing to
+ * not read a version pass none, the load proceeds, and `hostVersion` stays
+ * `null` so the caller can announce the unmeasured floor. Refusing to
  * load because a host omitted a plumbing field would penalise a user for a
  * host detail that says nothing about compatibility.
  *
@@ -187,11 +187,12 @@ function hasV2Agents(root) {
  *
  * The host-version half is ADVISORY: it only refuses when the host REPORTED a
  * version below `MIN_SUPPORTED_HOST_VERSION`. A host that reports no version
- * at all yields `hostGate: 'unverifiable'` and does not fail the load — an
+ * at all leaves `hostVersion` at `null` and does not fail the load — an
  * absent plumbing field is not evidence of an unsupported host, and refusing
- * to load over it would brick working installs. `hostGate` is returned so a
- * caller can report which of the three outcomes happened instead of inferring
- * it from `ok` (which also covers the package-shape reasons).
+ * to load over it would brick working installs. `reasons` carries
+ * `host-version` when the reported version is below the floor, so a caller
+ * never has to infer the outcome from `ok` (which also covers the
+ * package-shape reasons).
  *
  * @param {{ packageRoot?: string, hostVersion?: string }} [options]
  * @returns {{
@@ -200,7 +201,6 @@ function hasV2Agents(root) {
  *   version: string | undefined,
  *   reasons: string[],
  *   hostVersion: string | null,
- *   hostGate: 'ok' | 'below-floor' | 'unverifiable',
  * }}
  */
 export function inspectPantheonInstall(options = {}) {
@@ -217,9 +217,6 @@ export function inspectPantheonInstall(options = {}) {
   const hostUnsupported =
     hostVersion !== undefined &&
     isBelowSupportedPantheonVersion(hostVersion, MIN_SUPPORTED_HOST_VERSION)
-  /** @type {'ok' | 'below-floor' | 'unverifiable'} */
-  const hostGate =
-    hostVersion === undefined ? 'unverifiable' : hostUnsupported ? 'below-floor' : 'ok'
 
   if (!packageRoot) {
     return {
@@ -228,7 +225,6 @@ export function inspectPantheonInstall(options = {}) {
       version: undefined,
       reasons: hostUnsupported ? ['host-version'] : [],
       hostVersion: hostVersion ?? null,
-      hostGate,
     }
   }
 
@@ -243,7 +239,6 @@ export function inspectPantheonInstall(options = {}) {
       version: undefined,
       reasons: hostUnsupported ? ['host-version'] : [],
       hostVersion: hostVersion ?? null,
-      hostGate,
     }
   }
   const version =
@@ -263,7 +258,6 @@ export function inspectPantheonInstall(options = {}) {
     version,
     reasons,
     hostVersion: hostVersion ?? null,
-    hostGate,
   }
 }
 

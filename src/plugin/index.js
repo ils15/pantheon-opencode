@@ -6977,15 +6977,13 @@ function inspectPantheonInstall(options = {}) {
   const packageRoot = explicitRoot ?? located?.root;
   const hostVersion = typeof options.hostVersion === "string" && options.hostVersion.trim() ? options.hostVersion.trim() : void 0;
   const hostUnsupported = hostVersion !== void 0 && isBelowSupportedPantheonVersion(hostVersion, MIN_SUPPORTED_HOST_VERSION);
-  const hostGate = hostVersion === void 0 ? "unverifiable" : hostUnsupported ? "below-floor" : "ok";
   if (!packageRoot) {
     return {
       ok: !hostUnsupported,
       packageRoot: void 0,
       version: void 0,
       reasons: hostUnsupported ? ["host-version"] : [],
-      hostVersion: hostVersion ?? null,
-      hostGate
+      hostVersion: hostVersion ?? null
     };
   }
   const manifest = located?.manifest ?? readJson(join11(packageRoot, "package.json"));
@@ -6995,8 +6993,7 @@ function inspectPantheonInstall(options = {}) {
       packageRoot,
       version: void 0,
       reasons: hostUnsupported ? ["host-version"] : [],
-      hostVersion: hostVersion ?? null,
-      hostGate
+      hostVersion: hostVersion ?? null
     };
   }
   const version = typeof manifest?.version === "string" && manifest.version.trim() ? manifest.version.trim() : void 0;
@@ -7010,8 +7007,7 @@ function inspectPantheonInstall(options = {}) {
     packageRoot,
     version,
     reasons,
-    hostVersion: hostVersion ?? null,
-    hostGate
+    hostVersion: hostVersion ?? null
   };
 }
 function pantheonInstallGuardMessage(detection, context = {}) {
@@ -28922,17 +28918,40 @@ function markUnsupported(feature) {
 function hostDomains(context) {
   return context;
 }
-function detectHostVersion(context) {
+function probeHostCapabilities(context) {
+  const domains = hostDomains(context);
+  let appVersion;
   try {
-    const app = hostDomains(context).app;
-    if (!app || typeof app !== "object") return void 0;
-    const candidate = app.version;
-    if (typeof candidate !== "string") return void 0;
-    const trimmed = candidate.trim();
-    return /^\d+\.\d+\.\d+/.test(trimmed) ? trimmed : void 0;
+    const app = domains.app;
+    if (app && typeof app === "object") {
+      const candidate = app.version;
+      if (typeof candidate === "string") {
+        const trimmed = candidate.trim();
+        if (/^\d+\.\d+\.\d+/.test(trimmed)) appVersion = trimmed;
+      }
+    }
   } catch {
   }
-  return void 0;
+  let sessionKeys = [];
+  let sessionMessages = false;
+  try {
+    const session = domains.session;
+    if (session && typeof session === "object") {
+      sessionKeys = Object.keys(session).sort();
+      sessionMessages = typeof session.messages === "function";
+    }
+  } catch {
+  }
+  return { appVersion, sessionKeys, sessionMessages };
+}
+var hostProbeLogged = false;
+function recordHostProbe(facts) {
+  if (hostProbeLogged) return;
+  hostProbeLogged = true;
+  const sessionKeys = facts.sessionKeys.length > 0 ? facts.sessionKeys.join(",") : "(none)";
+  appendV2HookLog(
+    `[host-probe] appVersion=${facts.appVersion ?? "unreported"} session.messages=${facts.sessionMessages ? "present" : "absent"} sessionKeys=${sessionKeys}`
+  );
 }
 var idleTodoEnforcer;
 var hostVersionUnknownLogged = false;
@@ -30418,7 +30437,9 @@ var activeCleanups = [];
 var plugin = define({
   id: "pantheon-opencode",
   async setup(context) {
-    const hostVersion = detectHostVersion(context);
+    const hostFacts = probeHostCapabilities(context);
+    recordHostProbe(hostFacts);
+    const hostVersion = hostFacts.appVersion;
     if (hostVersion === void 0) {
       markUnsupported("host-version-unknown");
       if (!hostVersionUnknownLogged) {
