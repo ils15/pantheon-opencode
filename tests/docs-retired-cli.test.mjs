@@ -238,6 +238,28 @@ test('the shipped script output never names a retired CLI verb', () => {
   )
 })
 
+/**
+ * The optimizer module kept a usage header listing `pantheon-opencode optimize`
+ * verbs after the standalone CLI was retired. Its runtime strings are handled
+ * separately; the header is the part a reader trusts as the entrypoint contract.
+ */
+test('scripts/optimize.mjs header names the slash command, not the retired CLI', () => {
+  const header = readFileSync(join(REPO_ROOT, 'scripts', 'optimize.mjs'), 'utf8')
+    .split('\n')
+    .slice(0, 20)
+    .join('\n')
+  assert.doesNotMatch(
+    header,
+    /\bpantheon-opencode\s+optimize\b/,
+    'the header must not advertise a `pantheon-opencode optimize` invocation',
+  )
+  assert.match(
+    header,
+    /\/pantheon-optimize/,
+    'the header must name the user-facing /pantheon-optimize surface',
+  )
+})
+
 test('the pattern class catches the retired phrasings and spares current ones', () => {
   const matches = (text) => PROSE_PATTERNS.some(({ re }) => re.test(text))
 

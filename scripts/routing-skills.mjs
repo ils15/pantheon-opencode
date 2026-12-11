@@ -27,9 +27,11 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 export const ROSTER_PATH = join('src', 'agents', 'roster.json')
 export const ROUTING_PATH = join('src', 'routing.yml')
 
+const TOP_LEVEL_INDENT = 0
 const AGENT_HEADER_INDENT = 2
-const SKILLS_KEY = `${' '.repeat(4)}skills:`
-const ITEM_PREFIX = `${' '.repeat(4)}- `
+const SKILLS_INDENT = 4
+const SKILLS_KEY = `${' '.repeat(SKILLS_INDENT)}skills:`
+const ITEM_PREFIX = `${' '.repeat(SKILLS_INDENT)}- `
 
 /** Split text into `{ body, eol }` lines so re-emitted lines keep their ending. */
 function toLines(text) {
@@ -44,16 +46,45 @@ function indentOf(body) {
   return body.length - body.trimStart().length
 }
 
-/** Locate the `  <agent>:` block: from its header to the next key at <= 2 indents. */
-function agentBlockRange(lines, agentId) {
-  const header = `${' '.repeat(AGENT_HEADER_INDENT)}${agentId}:`
-  const start = lines.findIndex((line) => line.body === header)
+function isBlank(body) {
+  return body.trim() === ''
+}
+
+function isComment(body) {
+  return body.trimStart().startsWith('#')
+}
+
+/** A YAML list item line (`- x`), regardless of its indentation. */
+function isItemLine(body) {
+  const trimmed = body.trimStart()
+  return trimmed.startsWith('- ') || trimmed === '-'
+}
+
+/** The next non-blank line index in `[from, end)`, or -1. */
+function nextContentIndex(lines, from, end) {
+  for (let index = from; index < end; index += 1) {
+    if (!isBlank(lines[index].body)) return index
+  }
+  return -1
+}
+
+/**
+ * Locate a top-level YAML mapping: the `<key>:` line at indent 0 through the
+ * next indent-0 key. `agents:` and `handoffs:` both nest a `  zeus:` key, so
+ * agent lookups must stay inside the `agents:` span; searching the whole file
+ * would rewrite the first `  <agent>:` it finds anywhere.
+ */
+export function topLevelBlockRange(lines, key) {
+  const header = `${key}:`
+  const start = lines.findIndex(
+    (line) => indentOf(line.body) === TOP_LEVEL_INDENT && line.body.trimEnd() === header,
+  )
   if (start === -1) return null
   let end = lines.length
   for (let index = start + 1; index < lines.length; index += 1) {
     const body = lines[index].body
-    if (body.trim() === '') continue
-    if (indentOf(body) <= AGENT_HEADER_INDENT) {
+    if (isBlank(body) || isComment(body)) continue
+    if (indentOf(body) === TOP_LEVEL_INDENT) {
       end = index
       break
     }
@@ -61,30 +92,127 @@ function agentBlockRange(lines, agentId) {
   return { start, end }
 }
 
+/** Locate the `  <agent>:` block inside the `agents:` mapping. */
+function agentBlockRange(lines, agentId, agentsRange) {
+  const header = `${' '.repeat(AGENT_HEADER_INDENT)}${agentId}:`
+  for (let index = agentsRange.start + 1; index < agentsRange.end; index += 1) {
+    if (lines[index].body.trimEnd() !== header) continue
+    let end = agentsRange.end
+    for (let scan = index + 1; scan < agentsRange.end; scan += 1) {
+      const body = lines[scan].body
+      if (isBlank(body) || isComment(body)) continue
+      if (indentOf(body) <= AGENT_HEADER_INDENT) {
+        end = scan
+        break
+      }
+    }
+    return { start: index, end }
+  }
+  return null
+}
+
 /**
  * Locate the `skills:` entry inside an agent range.
  *
- * Returns `{ keyIndex, inline, firstItem, endItem, eol }`. For the block form,
- * `[firstItem, endItem)` spans the current `    - <skill>` items (empty when
- * the list is empty); `inline` is true for the one-line `skills: []` form.
+ * Returns `{ keyIndex, inline, firstItem, endItem, eol, error }`. For the block
+ * form, `[firstItem, endItem)` spans everything the generator owns; `inline` is
+ * true for the one-line `skills: []` form. Every non-blank line in that span
+ * must be exactly `    - <skill>`: a differently indented item, a comment, or a
+ * blank line between items used to be skipped, so the splice inserted canonical
+ * items *before* the leftovers and the generator exited 0 while its own
+ * `--check` rejected the file. Such shapes now set `error` and the whole span
+ * is replaced, never duplicated.
  */
-function skillsBlockRange(lines, block) {
+function skillsBlockRange(lines, block, agentId) {
   for (let index = block.start + 1; index < block.end; index += 1) {
     const body = lines[index].body
     if (body !== SKILLS_KEY && !body.startsWith(`${SKILLS_KEY} `)) continue
+    const eol = lines[index].eol || '\n'
+    if (body !== SKILLS_KEY) {
+      return {
+        keyIndex: index,
+        inline: true,
+        firstItem: index,
+        endItem: index + 1,
+        eol,
+        error: null,
+      }
+    }
+
     let endItem = index + 1
-    while (endItem < block.end && lines[endItem].body.startsWith(ITEM_PREFIX)) {
-      endItem += 1
+    let error = null
+    for (let scan = index + 1; scan < block.end; ) {
+      const candidate = lines[scan].body
+      if (isBlank(candidate)) {
+        const next = nextContentIndex(lines, scan, block.end)
+        if (next === -1) break
+        const nextBody = lines[next].body
+        if (isItemLine(nextBody)) {
+          error ??= `src/routing.yml "${agentId}" skills list has a blank line between items at line ${scan + 1} — keep the grants contiguous`
+          endItem = next + 1
+          scan = next + 1
+          continue
+        }
+        if (indentOf(nextBody) <= SKILLS_INDENT) break
+        error ??= `src/routing.yml "${agentId}" skills list has an unsupported line at line ${next + 1}: ${nextBody.trim()}`
+        scan = next
+        continue
+      }
+      if (isComment(candidate)) {
+        error ??= `src/routing.yml "${agentId}" skills list has a comment between items at line ${scan + 1}: ${candidate.trim()} — move it above the "skills:" key`
+        endItem = scan + 1
+        scan += 1
+        continue
+      }
+      const indent = indentOf(candidate)
+      if (isItemLine(candidate)) {
+        if (indent !== SKILLS_INDENT) {
+          error ??= `src/routing.yml "${agentId}" skills list has a ${indent}-space item at line ${scan + 1}: ${candidate.trim()} — items must be exactly 4 spaces and "- <skill>"`
+        }
+        endItem = scan + 1
+        scan += 1
+        continue
+      }
+      if (indent <= SKILLS_INDENT) break
+      error ??= `src/routing.yml "${agentId}" skills list has an unsupported line at line ${scan + 1}: ${candidate.trim()}`
+      endItem = scan + 1
+      scan += 1
     }
-    return {
-      keyIndex: index,
-      inline: body !== SKILLS_KEY,
-      firstItem: index + 1,
-      endItem,
-      eol: lines[index].eol || '\n',
-    }
+
+    return { keyIndex: index, inline: false, firstItem: index + 1, endItem, eol, error }
   }
   return null
+}
+
+/**
+ * Resolve one agent's grants block inside `agents:`.
+ *
+ * Returns `{ range, error }`; `error` names a misplaced/missing header or the
+ * missing `skills:` key so the caller never guesses.
+ */
+function locateSkills(lines, agentId, agentsRange) {
+  const block = agentBlockRange(lines, agentId, agentsRange)
+  if (block === null) {
+    const header = `${' '.repeat(AGENT_HEADER_INDENT)}${agentId}:`
+    const outside = lines.some(
+      (line, index) =>
+        (index < agentsRange.start || index >= agentsRange.end) && line.body.trimEnd() === header,
+    )
+    return {
+      range: null,
+      error: outside
+        ? `src/routing.yml "  ${agentId}:" header appears outside the top-level "agents:" mapping — grants are rendered only inside agents:`
+        : `src/routing.yml has no "  ${agentId}:" block to render grants into`,
+    }
+  }
+  const range = skillsBlockRange(lines, block, agentId)
+  return {
+    range,
+    error:
+      range === null
+        ? `src/routing.yml "${agentId}" block has no "${SKILLS_KEY}" key to render grants into`
+        : null,
+  }
 }
 
 /** The canonical grants from the roster, in roster order. */
@@ -110,21 +238,26 @@ function renderSkillsLines(grants, eol) {
 /** Rewrite the per-agent skill blocks; returns `{ text, errors }`. */
 export function applyRoutingSkills(routingText, skillsByAgent) {
   const lines = toLines(routingText)
+
+  if (topLevelBlockRange(lines, 'agents') === null) {
+    return {
+      text: routingText,
+      errors: ['src/routing.yml has no top-level "agents:" mapping to render grants into'],
+    }
+  }
+
   const errors = []
 
   for (const agentId of Object.keys(skillsByAgent)) {
-    const block = agentBlockRange(lines, agentId)
-    if (block === null) {
-      errors.push(`src/routing.yml has no "  ${agentId}:" block to render grants into`)
+    // Recompute per agent: a rewrite shifts every line index below it.
+    const agentsRange = topLevelBlockRange(lines, 'agents')
+    const located = locateSkills(lines, agentId, agentsRange)
+    if (located.range === null) {
+      errors.push(located.error)
       continue
     }
-    const range = skillsBlockRange(lines, block)
-    if (range === null) {
-      errors.push(
-        `src/routing.yml "${agentId}" block has no "${SKILLS_KEY}" key to render grants into`,
-      )
-      continue
-    }
+    const { range } = located
+    if (range.error) errors.push(range.error)
     const rendered = renderSkillsLines(skillsByAgent[agentId], range.eol)
     if (range.inline) {
       lines.splice(range.keyIndex, 1, ...rendered)
@@ -142,10 +275,10 @@ export function lintRoutingSkills(routingText, skillsByAgent) {
   if (errors.length > 0 || text === routingText) return [...errors]
 
   const lines = toLines(routingText)
+  const agentsRange = topLevelBlockRange(lines, 'agents')
   const drift = []
   for (const agentId of Object.keys(skillsByAgent)) {
-    const block = agentBlockRange(lines, agentId)
-    const range = block === null ? null : skillsBlockRange(lines, block)
+    const range = agentsRange === null ? null : locateSkills(lines, agentId, agentsRange).range
     const actual =
       range === null || range.inline
         ? []

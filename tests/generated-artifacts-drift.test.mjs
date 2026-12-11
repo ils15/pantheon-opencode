@@ -16,7 +16,15 @@
  */
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -187,6 +195,16 @@ test('pre-commit rebuilds both generators, backs up unstaged drift, and reports 
   )
   assert.match(
     script,
+    /':src\/routing\.yml'/,
+    'the hook must inspect the STAGED routing.yml, not the rebuilt working copy',
+  )
+  assert.match(
+    script,
+    /src\/routing\.yml grants are stale/,
+    'the hook must fail a commit whose staged routing grants are stale',
+  )
+  assert.match(
+    script,
     /working tree was rewritten/,
     'unstaged normalization must be announced explicitly, not silently',
   )
@@ -199,9 +217,12 @@ test('pre-commit rebuilds both generators, backs up unstaged drift, and reports 
  * touching the working tree.
  */
 const HOOK_SOURCE = fileURLToPath(new URL('../scripts/check-generated-hook.mjs', import.meta.url))
+const ROUTING_SKILLS_SOURCE = fileURLToPath(
+  new URL('../scripts/routing-skills.mjs', import.meta.url),
+)
 
 function makeHookFixture(options = {}) {
-  const { tuiBuildFails = false } = options
+  const { tuiBuildFails = false, routingGrants = false } = options
   const base = mkdtempSync(join(tmpdir(), 'pantheon-hook-fixture-'))
   const tmp = mkdtempSync(join(tmpdir(), 'pantheon-hook-tmp-'))
   mkdirSync(join(base, 'scripts'), { recursive: true })
@@ -212,6 +233,8 @@ function makeHookFixture(options = {}) {
     join(base, 'scripts', 'check-generated-hook.mjs'),
     readFileSync(HOOK_SOURCE, 'utf8'),
   )
+  // The hook imports the grant renderer for the staged-routing.yml check.
+  copyFileSync(ROUTING_SKILLS_SOURCE, join(base, 'scripts', 'routing-skills.mjs'))
   writeFileSync(
     join(base, 'scripts', 'build-roster.mjs'),
     "import { writeFileSync } from 'node:fs'\nwriteFileSync('src/agents/a.md', 'canonical\\n')\n",
@@ -245,6 +268,28 @@ function makeHookFixture(options = {}) {
   writeFileSync(join(base, 'src', 'agents', 'a.md'), 'canonical\n')
   writeFileSync(join(base, 'src', 'plugin', 'index.js'), 'canonical\n')
   writeFileSync(join(base, 'src', 'plugins', 'tui', 'dist', 'tui.js'), 'canonical\n')
+  if (routingGrants) {
+    // A tracked roster + routing.yml pair, in sync at commit time.
+    writeFileSync(
+      join(base, 'src', 'agents', 'roster.json'),
+      JSON.stringify({ schema_version: 2, agents: { zeus: { skills: ['worktrees'] } } }),
+    )
+    writeFileSync(
+      join(base, 'src', 'routing.yml'),
+      [
+        'agents:',
+        '  zeus:',
+        '    role: Orchestrator',
+        '    skills:',
+        '    - worktrees',
+        '',
+        'handoffs:',
+        '  zeus:',
+        '    agent: iris',
+        '',
+      ].join('\n'),
+    )
+  }
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: base })
   execFileSync('git', ['add', '.'], { cwd: base })
   execFileSync(
@@ -319,6 +364,37 @@ test('hook behaviour: an untracked stray under a generated dir fails and is name
     assert.notEqual(result.status, 0, 'an untracked stray must fail the hook')
     assert.match(result.stderr, /unexpected untracked/)
     assert.match(result.stderr, /src\/agents\/stray\.md/)
+  } finally {
+    fixture.cleanup()
+  }
+})
+
+test('hook behaviour: a staged grant change without the regenerated routing.yml fails', () => {
+  const fixture = makeHookFixture({ routingGrants: true })
+  try {
+    const clean = fixture.run()
+    assert.equal(clean.status, 0, clean.stderr)
+    assert.match(clean.stderr, /checking routing grants/)
+
+    writeFileSync(
+      join(fixture.base, 'src', 'agents', 'roster.json'),
+      JSON.stringify({
+        schema_version: 2,
+        agents: { zeus: { skills: ['simplify', 'worktrees'] } },
+      }),
+    )
+    writeFileSync(join(fixture.base, 'src', 'agents', 'zeus.md'), 'regenerated body\n')
+    execFileSync('git', ['add', 'src/agents/roster.json', 'src/agents/zeus.md'], {
+      cwd: fixture.base,
+    })
+
+    const result = fixture.run()
+    assert.equal(result.status, 1, 'a staged grant change with stale routing.yml must fail')
+    assert.match(result.stderr, /agents\.zeus\.skills differs/)
+    assert.match(
+      result.stderr,
+      /src\/routing\.yml grants are stale; run npm run build:roster and stage src\/routing\.yml/,
+    )
   } finally {
     fixture.cleanup()
   }
