@@ -2,13 +2,43 @@
 
 This roadmap records customer-visible themes, maintenance boundaries, and readiness conditions for stable releases. Internal tracking identifiers, per-item evidence bundles, and per-commit history are intentionally not part of this page.
 
-## Current State: 2.2.0 Stable (`v2.2.0`) & 2.1.x Maintenance (`v2.1.6`)
+## Current State: 2.7.1 Stable (`v2.7.1`, published 2026-12-11)
 
-The `2.2.0` release consolidates the **100% Native OpenCode 2.x (`@opencode/plugin`) Architecture**, eliminating legacy V1/V2 split nomenclature, moving durable memory/persistence/goal/codemap operations in-process via `node:sqlite` FTS5, making the core execution roster (`@hermes`, `@demeter`, `@aphrodite`) **polyglot and stack-agnostic**, and delivering all **5 Orchestration Evolution Pillars** alongside the interactive **TUI Mission Control Cockpit** (`Overview`, `Swarm`, `Flightdeck`).
+`v2.7.1` is the current stable release. The 2.7.x line shipped measured delegation hops, per-step token reporting that stays `null` when the host reports nothing, generated skill grants, and a host-free in-process acceptance mode (see the `[v2.7.1]` and `[v2.7.0]` sections in [CHANGELOG](CHANGELOG.md)).
 
-The `2.1.x` release series delivered the canonical Deepwork plan architecture, interactive native Question Gate enforcement, unrestricted `.pantheon/` and worktree access for analytical agents, bilingual documentation portals, live session Todo synchronization, observable test slicing, risk-based validation protocols, unified local/external skill discovery, deepwork resilience normalization, and workspace auto-permissions.
+The sections below the 2.8 candidates are the historical record for the 2.2.0 and 2.1.x deliveries. They are kept as delivered; the candidates section is the only forward-looking content on this page.
 
 See [Compatibility](docs/COMPATIBILITY.md) for supported hosts and the [releases page](https://github.com/ils15/pantheon-opencode/releases) for published packages.
+
+---
+
+## 2.8 Candidates (Evaluation Only)
+
+No dates or commitments attach to this section. Each candidate is gated on evidence from the hops/tokens instrumentation shipped in 2.7.x: a candidate that measured data does not support stays deferred, and the defects below stay listed until their fixes land and are verified.
+
+### Architecture decisions deferred to 2.8 evaluation
+
+- **Athena shell/edit scope** — `src/agents/athena.md:9-15` keeps `allowed_shell_patterns: []`, `edit: deny` (:11), and `shell: deny` (:15), generated from `src/agents/roster.json:102-126`. Decide removal or keep on measured data.
+- **Themis escalation hop** — `src/agents/themis.md:3` describes Themis as escalating blockers to Zeus, while the body narrows escalation to reflex-budget exhaustion or IntentGate mismatch (`src/agents/themis.md:209`, `:217`). Decide removal or keep on measured data.
+- **Three-memory consolidation** — first registration of this candidate. The surfaces involved are the native plugin memory tools (`memory_*` in `src/pantheon/native-memory-tools.ts:145-434`, backed by `.pantheon/memory/memory.db`), the Persistence MCP (`pantheon-persistence`: `context_*`/`goal_*`, `docs/MEMORY.md:143-146`), and the legacy Python MCP memory (`pantheon-memory` via `scripts/memory_mcp.py` delegating to `src/mcp/memory_mcp.py`, `docs/MCP.md:84-85`). Evaluate consolidation on measured evidence.
+- **Host floor raise** — `MIN_SUPPORTED_HOST_VERSION = '2.0.0'` at `src/pantheon/install-guard.mjs:51`. The floor-raise decision is deferred.
+- **BackgroundJobBoard scheduler** — closed by design: the board is a tracked record of running work, not a scheduler (`src/pantheon/unsupported.mjs:106-115`). Listed here so it is not reopened without new evidence.
+- **`pantheon-legacy`** — separate repository and version line, out of scope for this package.
+
+### Deferred defects (confirmed present)
+
+- **TUI ledger merge dead code** — `src/plugins/tui/src/gui.tsx:1258-1292` types `ledger.steps` as an array (:1262) and calls `.find` on it (:1272), but the store is `Record<string, StepLedgerEntry>` (`src/pantheon/step-ledger.ts:200`); the merge throws and the catch at `gui.tsx:1290-1292` swallows it, so the local-context merge never runs.
+- **optimize.mjs shell interpolation** — `scripts/optimize.mjs:57` runs `execSync` with an interpolated path (`git ls-files "${slugDir}"`). Harden to `execFileSync` with an argv array.
+- **routing-skills EOF newline** — a `routing.yml` without a trailing newline gains one: `toLines` preserves an empty eol (`scripts/routing-skills.mjs:37-43`), `skillsBlockRange` forces `'\n'` (:133), and `renderSkillsLines` emits it (:252-256). No EOF test covers this (`tests/routing-skills-sync.test.mjs:137` pins the trailing-newline shape only).
+- **release.yml error-annotation noise** — the dist-tag helper emits `::error::` (`.github/workflows/release.yml:846-853`) even when the caller then tolerates the beta/next move as best-effort, so tolerated attempts still raise error annotations.
+- **dist-tag write-loop unexecuted in tests** — `tests/release-dist-tag-retry.test.mjs` executes the helper and the end-state assertion, but the per-tag write loop (`.github/workflows/release.yml:880-895`) is regex-pinned only; its best-effort warning branch has no execution test.
+- **workflow-security following-step bound** — `tests/release-workflow-security.test.mjs:156` bounds the reconcile-step exemption by searching for a following step that starts with `- name:` or `- uses:`, which misses steps whose first key is `- id:`; the exemption also covers the whole reconcile step text (`:154-161`) instead of allowlisting only its three warning sites (`.github/workflows/release.yml:890`, `:916`, `:919`).
+
+### Validation and operations debts
+
+- **Acceptance host leg** — the full host leg (`PANTHEON_ACCEPTANCE_HOST=1`, `dev/tests/2.7.0/run-acceptance.mjs:282`) has not been run end-to-end in a host environment; CI runs the in-process mode only.
+- **Interactive TUI launch** — interactive TUI launch has not been exercised in the sandbox; it is a TTY-only leg.
+- **beta/next dist-tag move** — operational, not code: a maintainer must enable dist-tag moves for trusted publishing on the npm package (the package's "Allow npm dist-tag" setting), then re-run or move the tags. The workflow is already best-effort for beta/next on the stable channel, and npm `beta`/`next` remain at 2.4.0 until that move happens.
 
 ---
 
