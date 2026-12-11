@@ -1,9 +1,9 @@
 /**
  * council-contract — 2.7.0 council protocol.
  *
- * Positive: the protocol text forbids an `agreement_rate` decision gate, and
- * the board machinery threads `#seq` citations, tags, and mentions in a temp
- * root.
+ * Positive: the protocol text forbids an `agreement_rate` decision gate in
+ * every council protocol home, and the board machinery threads `#seq`
+ * citations, tags, and mentions in a temp root.
  *
  * Negative controls (scratch only): reintroducing an agreement-rate gate in a
  * copy of the protocol must fail the contract assertion, and a consensus
@@ -24,6 +24,47 @@ import {
 const INSTRUCTION_PATH = 'src/instructions/zeus-council-synthesis.instructions.md'
 const PROTOCOL_PATH = 'src/skills/council-agora/references/council-synthesis-protocol.md'
 const CONVERGENCE_TAGS = new Set(['consensus', 'deadlock', 'rebuttal'])
+
+/**
+ * Every shipped file that declares or enforces the council agreement
+ * contract — the same five homes pinned in
+ * `tests/council-agora-contract.test.mjs`. A numeric agreement gate in ANY
+ * home breaks the contract; checking only the first two let the other
+ * three drift unchecked.
+ */
+export const COUNCIL_HOMES = [
+  INSTRUCTION_PATH,
+  PROTOCOL_PATH,
+  'src/skills/council-agora/SKILL.md',
+  'src/instructions/agent-return-format.instructions.md',
+  'commands/pantheon.md',
+]
+
+export const AGREEMENT_GATE_PATTERNS = [
+  /agreement_rate`?\s*(?:<|<=|>|>=)/i,
+  /agreement_rate[^.\n]{0,40}\b(?:below|under)\s*\d+\s*%/i,
+  /agreement_signals`?\s*(?:<|<=|>|>=|at least)/i,
+  /\bif\b[^.\n]{0,40}agreement_(?:rate|signals)\b[^.\n]{0,40}\d/i,
+]
+
+/** No numeric agreement value may gate a decision in `home`. */
+export function assertNoAgreementGate(text, home) {
+  for (const pattern of AGREEMENT_GATE_PATTERNS) {
+    assert.doesNotMatch(
+      text,
+      pattern,
+      `${home} must not gate any decision on a numeric agreement value`,
+    )
+  }
+}
+
+/** The gate check applied to every council protocol home at once. */
+export function assertCouncilHomesClean(textsByHome) {
+  for (const home of COUNCIL_HOMES) {
+    assert.equal(typeof textsByHome[home], 'string', `${home} must be read for the gate check`)
+    assertNoAgreementGate(textsByHome[home], home)
+  }
+}
 
 /** Contract assertions over the always-on instruction and the full protocol. */
 export function assertCouncilContract({ instruction, protocol }) {
@@ -244,9 +285,14 @@ export async function run(ctx) {
   try {
     const instruction = ctx.readRepo(INSTRUCTION_PATH)
     const protocol = ctx.readRepo(PROTOCOL_PATH)
+    const homesText = Object.fromEntries(COUNCIL_HOMES.map((home) => [home, ctx.readRepo(home)]))
 
     ctx.record.assertion('council contract holds on the real protocol text', () => {
       assertCouncilContract({ instruction, protocol })
+    })
+
+    ctx.record.assertion('no numeric agreement gate in any council protocol home', () => {
+      assertCouncilHomesClean(homesText)
     })
 
     await exerciseMachinery(ctx, dir)
@@ -276,6 +322,23 @@ export async function run(ctx) {
       },
       /must name the descriptive-only rule/,
     )
+
+    // Per-home scratch mutants: the gate reintroduced in a copy of ANY home
+    // must fail the all-homes check. Repo files are never mutated.
+    for (const home of COUNCIL_HOMES) {
+      const mutantPath = join(mutantRoot, home.replaceAll('/', '_'))
+      writeFileSync(mutantPath, `${homesText[home]}${gate}`, 'utf8')
+      ctx.record.control(
+        `agreement-rate gate reintroduced in a scratch copy of ${home}`,
+        () => {
+          assertCouncilHomesClean({
+            ...homesText,
+            [home]: readFileSync(mutantPath, 'utf8'),
+          })
+        },
+        /must not gate/,
+      )
+    }
 
     // Negative control B: consensus without replyToSeq must fail threading.
     await upsertBoardChannel(threadRoot, { channel: 'council', threadId: 'bare' })
