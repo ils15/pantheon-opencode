@@ -3152,6 +3152,41 @@ function openArtifactsDialog(context, workspaceDir, options) {
 * Gate Matrix aggregation for the TUI Mission Control Cockpit (`Overview`,
 * `Swarm`, `Flightdeck`).
 */
+/**
+* Token segment of a step's detail row.
+*
+* The step ledger distinguishes two silences on purpose (2.7.1 audit, defect 2):
+* a dispatched step whose host reported nothing writes explicit `null`, while an
+* entry that was never dispatched carries no token keys at all. Collapsing the
+* two hid the difference: `tokens=unreported` existed only as a render branch.
+*
+* - dispatched (`hops > 0`) with both directions null-or-absent → `tokens=unreported`
+*   ("the step ran, the host reported no usage").
+* - never dispatched (no hop, no keys) → `undefined`, so the segment is omitted:
+*   absence is not a measurement, and claiming "unreported" would imply one happened.
+* - mixed reporting (one direction null, the other a number) → the reported
+*   direction is kept and the missing one is labelled `unreported`
+*   (`tokens=120/unreported`), never a literal `null`/`undefined`.
+*/
+function formatStepTokens(step) {
+	const hasIn = step.tokensIn !== void 0;
+	const hasOut = step.tokensOut !== void 0;
+	if (!hasIn && !hasOut) return step.hops !== void 0 && step.hops > 0 ? "tokens=unreported" : void 0;
+	if (step.tokensIn === null && step.tokensOut === null) return "tokens=unreported";
+	const direction = (value) => typeof value === "number" ? String(value) : "unreported";
+	return `tokens=${direction(step.tokensIn)}/${direction(step.tokensOut)}`;
+}
+/** One-line detail row for a Flightdeck task step (pure: no I/O, no JSX). */
+function formatStepDetail(step) {
+	return [
+		`mutated=${step.mutatedCount}`,
+		step.hops !== void 0 ? `hops=${step.hops}` : void 0,
+		formatStepTokens(step),
+		step.receiptId ? `receipt=${step.receiptId}` : void 0,
+		step.blockReason ? `blockReason=${step.blockReason}` : step.blockedBy && step.blockedBy.length > 0 ? `blockedBy=${step.blockedBy.join(",")}` : void 0,
+		step.updatedAt ? `updatedAt=${step.updatedAt}` : void 0
+	].filter(Boolean).join("  ");
+}
 function formatGanttBar(startMs, endMs, minMs, maxMs, width = 24) {
 	const span = Math.max(1, maxMs - minMs);
 	const s = Math.max(0, Math.min(width - 1, Math.floor((startMs - minMs) / span * width)));
@@ -4829,14 +4864,6 @@ function CockpitView(props) {
 								const stateWidth = 11;
 								const objMax = Math.max(10, innerWidth() - keyWidth - stateWidth - st.agent.length - 12);
 								const baseColor = st.state === "blocked" || st.state === "rolled_back" ? errFg() : success();
-								const detailParts = [
-									`mutated=${st.mutatedCount}`,
-									st.hops !== void 0 ? `hops=${st.hops}` : void 0,
-									st.tokensIn !== void 0 || st.tokensOut !== void 0 ? st.tokensIn === null && st.tokensOut === null ? "tokens=unreported" : `tokens=${st.tokensIn ?? "?"}/${st.tokensOut ?? "?"}` : void 0,
-									st.receiptId ? `receipt=${st.receiptId}` : void 0,
-									st.blockReason ? `blockReason=${st.blockReason}` : st.blockedBy && st.blockedBy.length > 0 ? `blockedBy=${st.blockedBy.join(",")}` : void 0,
-									st.updatedAt ? `updatedAt=${st.updatedAt}` : void 0
-								].filter(Boolean);
 								return (() => {
 									var _el$96 = createElement("box"), _el$97 = createElement("text");
 									insertNode(_el$96, _el$97);
@@ -4859,7 +4886,7 @@ function CockpitView(props) {
 												return _el$98;
 											})(), (() => {
 												var _el$99 = createElement("text");
-												insert(_el$99, () => `      ${detailParts.join("  ")}`);
+												insert(_el$99, () => `      ${formatStepDetail(st)}`);
 												effect((_$p) => setProp(_el$99, "fg", muted(), _$p));
 												return _el$99;
 											})()];

@@ -172,6 +172,52 @@ export interface CockpitStepEntry {
   readonly updatedAt: string
 }
 
+/**
+ * Token segment of a step's detail row.
+ *
+ * The step ledger distinguishes two silences on purpose (2.7.1 audit, defect 2):
+ * a dispatched step whose host reported nothing writes explicit `null`, while an
+ * entry that was never dispatched carries no token keys at all. Collapsing the
+ * two hid the difference: `tokens=unreported` existed only as a render branch.
+ *
+ * - dispatched (`hops > 0`) with both directions null-or-absent → `tokens=unreported`
+ *   ("the step ran, the host reported no usage").
+ * - never dispatched (no hop, no keys) → `undefined`, so the segment is omitted:
+ *   absence is not a measurement, and claiming "unreported" would imply one happened.
+ * - mixed reporting (one direction null, the other a number) → the reported
+ *   direction is kept and the missing one is labelled `unreported`
+ *   (`tokens=120/unreported`), never a literal `null`/`undefined`.
+ */
+function formatStepTokens(step: CockpitStepEntry): string | undefined {
+  const hasIn = step.tokensIn !== undefined
+  const hasOut = step.tokensOut !== undefined
+  if (!hasIn && !hasOut) {
+    return step.hops !== undefined && step.hops > 0 ? 'tokens=unreported' : undefined
+  }
+  if (step.tokensIn === null && step.tokensOut === null) return 'tokens=unreported'
+  const direction = (value: number | null | undefined): string =>
+    typeof value === 'number' ? String(value) : 'unreported'
+  return `tokens=${direction(step.tokensIn)}/${direction(step.tokensOut)}`
+}
+
+/** One-line detail row for a Flightdeck task step (pure: no I/O, no JSX). */
+export function formatStepDetail(step: CockpitStepEntry): string {
+  return [
+    `mutated=${step.mutatedCount}`,
+    step.hops !== undefined ? `hops=${step.hops}` : undefined,
+    formatStepTokens(step),
+    step.receiptId ? `receipt=${step.receiptId}` : undefined,
+    step.blockReason
+      ? `blockReason=${step.blockReason}`
+      : step.blockedBy && step.blockedBy.length > 0
+        ? `blockedBy=${step.blockedBy.join(',')}`
+        : undefined,
+    step.updatedAt ? `updatedAt=${step.updatedAt}` : undefined,
+  ]
+    .filter(Boolean)
+    .join('  ')
+}
+
 export interface CockpitInput {
   readonly workspaceDir: string
   readonly sessionTitle?: string
