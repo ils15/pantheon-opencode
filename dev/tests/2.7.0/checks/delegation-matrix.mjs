@@ -3,8 +3,8 @@
  *
  * Positive: Pantheon callers cannot reach host built-ins (`general`,
  * `explore`), `hermes → apollo` and `zeus → themis` are allowed, ordinary
- * actions pass through, and an unknown host version loads while reporting
- * `unverifiable`.
+ * actions pass through, and an absent host version loads while reporting
+ * `hostVersion: null` with no `host-version` reason.
  *
  * Negative controls (scratch only): a policy copy that passes non-Pantheon
  * targets through must lose the `general` denial, and a guard copy that
@@ -97,10 +97,10 @@ export async function run(ctx) {
     })
 
     // ── positive: host-version floor ─────────────────────────────────────
-    ctx.record.assertion('an absent host version loads and reports unverifiable', () => {
+    ctx.record.assertion('an absent host version loads and reports hostVersion null', () => {
       const detected = inspectPantheonInstall({ packageRoot: ctx.repoRoot })
       assert.equal(detected.ok, true)
-      assert.equal(detected.hostGate, 'unverifiable')
+      assert.equal(detected.hostVersion, null)
       assert.deepEqual(detected.reasons, [])
     })
 
@@ -110,13 +110,14 @@ export async function run(ctx) {
         hostVersion: MIN_SUPPORTED_HOST_VERSION,
       })
       assert.equal(detected.ok, true)
-      assert.equal(detected.hostGate, 'ok')
+      assert.equal(detected.hostVersion, MIN_SUPPORTED_HOST_VERSION)
+      assert.equal(detected.reasons.includes('host-version'), false)
     })
 
     ctx.record.assertion('a below-floor host is reported and refuses to load', () => {
       const detected = inspectPantheonInstall({ packageRoot: ctx.repoRoot, hostVersion: '1.9.0' })
       assert.equal(detected.ok, false)
-      assert.equal(detected.hostGate, 'below-floor')
+      assert.equal(detected.hostVersion, '1.9.0')
       assert.ok(detected.reasons.includes('host-version'))
       assert.throws(
         () => assertSupportedPantheonInstall({ packageRoot: ctx.repoRoot, hostVersion: '1.9.0' }),
@@ -176,7 +177,8 @@ export async function run(ctx) {
         assert.equal(typeof guardMutant?.inspectPantheonInstall, 'function', 'mutant did not load')
         const detected = guardMutant.inspectPantheonInstall({ packageRoot: ctx.repoRoot })
         assert.equal(detected.ok, true)
-        assert.equal(detected.hostGate, 'unverifiable')
+        assert.equal(detected.hostVersion, null)
+        assert.deepEqual(detected.reasons, [])
       },
       /false !== true/,
     )
