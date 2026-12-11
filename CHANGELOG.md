@@ -13,6 +13,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+## [v2.7.0] - 2026-12-11
+
+### 🆕 What's New
+- **Roster Owns Skill Grants** — per-agent skills render from `roster.json`; frontmatter and `routing.yml` are generated behind a drift gate
+- **Delegation Hops Counted** — each ledger step records how many dispatches it took, the initial dispatch counting as one
+- **Tokens Stay Honest** — per-step tokens come from host usage and stay `null`, never zero, when the host reports nothing
+- **Evidence Beats Agreement** — a factual conflict escalates to rebuttal however many positions agree; agreement alone is not consensus
+- **One Vote Per Model** — agents sharing a model no longer stack votes, and the judge is not counted as a participant
+- **Dissent Is Recorded** — overriding the evidence-weighted majority writes the contradicting `#seq` and its reason to the board
+
+### Added
+- **council** — the decision signal is now falsifiable evidence: a claim carrying `file:line` or a command plus its output; `agreement_rate` stays descriptive only
+- **council** — a factual conflict escalates to one targeted rebuttal however many positions agree, and every rebuttal must carry new evidence
+- **council** — one vote per underlying model instead of per agent, and positions whose model differs from the judge's are preferred
+- **council** — the judge is not a participant; arbitration runs domain authority, then evidence weight, then the user
+- **council** — overriding the evidence-weighted majority records dissent with the contradicting `#seq` and its reason on the board
+- **council** — each synthesis records whether the rebuttal moved a position; when nothing moved the outcome came from verification, not deliberation
+- **ledger** — `hops` counts delegation dispatches attributable to a step: the initial dispatch counts as 1 and extra turns in the same sub-session do not increment
+- **ledger** — `tokensIn`/`tokensOut` sum the host's reported message usage; an unreported figure stays `null` and is never coerced to zero
+- **ledger** — `status` returns `orchestration { hops, tokensIn, tokensOut, stepsReportingTokens }`
+- **cockpit** — step details show `hops=` and `tokens=`, rendering `tokens=unreported` when the host reports nothing; the headless snapshot carries hops only, per its S5-5 redaction contract
+
+### Changed
+- **skills** — `roster.json` is the only authored source of skill grants; agent frontmatter and `src/routing.yml` `agents.<id>.skills` are generated from it
+- **skills** — `scripts/routing-skills.mjs` rewrites only the skills items inside each agent block, so presets, capabilities, and formatting survive byte for byte
+- **roster** — `build:roster` renders both projections, and `check:routing-skills` joins `check:generated` as a drift gate
+- **skills** — no grant was added or removed; the only visible change is item order in zeus's list
+- **commands** — `/pantheon` dispatches 2-3 specialists (was 2-4) and requires evidence with every rebuttal
+- **docs** — execution modes, platform ledger fields, overview, and the council protocol describe evidence-weighted arbitration and hop/token recording
+- **instructions** — the rendered Zeus prompt did not grow: the new council rules fit the unchanged 32,000-byte ceiling
+- **tests** — new `routing-skills-sync` and step-orchestration suites; the council suite now fails if the agreement gate returns
+
 ## [v2.6.0] - 2026-12-10
 
 ### 🆕 What's New
