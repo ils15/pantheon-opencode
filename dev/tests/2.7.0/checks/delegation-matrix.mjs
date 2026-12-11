@@ -1,0 +1,186 @@
+/**
+ * delegation-matrix — 2.7.0 caller/target matrix and host-floor behavior.
+ *
+ * Positive: Pantheon callers cannot reach host built-ins (`general`,
+ * `explore`), `hermes → apollo` and `zeus → themis` are allowed, ordinary
+ * actions pass through, and an unknown host version loads while reporting
+ * `unverifiable`.
+ *
+ * Negative controls (scratch only): a policy copy that passes non-Pantheon
+ * targets through must lose the `general` denial, and a guard copy that
+ * hard-fails on an unknown host version must lose the unverifiable result.
+ */
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { isDelegationAllowed } from '../../../../src/pantheon/delegation-enforce.ts'
+import {
+  evaluateV2Delegation,
+  isCallerAllowedToTarget,
+} from '../../../../src/pantheon/delegation-policy.ts'
+import {
+  assertSupportedPantheonInstall,
+  inspectPantheonInstall,
+  MIN_SUPPORTED_HOST_VERSION,
+} from '../../../../src/pantheon/install-guard.mjs'
+
+function writeScratchCopy(repoRoot, targetDir, name, mutate) {
+  const source = readFileSync(join(repoRoot, 'src', 'pantheon', name), 'utf8')
+  const text = mutate(source)
+  const target = join(targetDir, name)
+  writeFileSync(target, text)
+  return pathToFileURL(target).href
+}
+
+export async function run(ctx) {
+  const mutantRoot = mkdtempSync(join(ctx.scratchBase, 'pantheon-acceptance-delegation-'))
+  try {
+    // ── positive: matrix denials ─────────────────────────────────────────
+    ctx.record.assertion('zeus cannot reach host built-ins general/explore', () => {
+      for (const target of ['general', 'explore']) {
+        // The raw caller predicate is caller-only ("zeus -> any agent"); the
+        // non-Pantheon restriction is enforced by the policy and runtime layers.
+        assert.equal(isCallerAllowedToTarget('zeus', target), true, target)
+        assert.equal(isDelegationAllowed('zeus', target), false, target)
+        assert.equal(
+          evaluateV2Delegation(
+            { action: 'subagent', agent: 'zeus', resources: [target] },
+            undefined,
+          ),
+          'deny',
+          target,
+        )
+      }
+    })
+
+    ctx.record.assertion('hermes → apollo and zeus → themis are allowed', () => {
+      assert.equal(isCallerAllowedToTarget('hermes', 'apollo'), true)
+      assert.equal(isDelegationAllowed('hermes', 'apollo'), true)
+      assert.equal(isCallerAllowedToTarget('zeus', 'themis'), true)
+      assert.equal(isDelegationAllowed('zeus', 'themis'), true)
+    })
+
+    ctx.record.assertion('a Pantheon target without a captured tool origin is denied', () => {
+      assert.equal(
+        evaluateV2Delegation(
+          { action: 'subagent', agent: 'zeus', resources: ['themis'] },
+          undefined,
+        ),
+        'deny',
+      )
+    })
+
+    ctx.record.assertion('athena → apollo yes, athena → demeter no, iris → anything no', () => {
+      assert.equal(isCallerAllowedToTarget('athena', 'apollo'), true)
+      assert.equal(isCallerAllowedToTarget('athena', 'demeter'), false)
+      assert.equal(isDelegationAllowed('athena', 'demeter'), false)
+      assert.equal(isCallerAllowedToTarget('iris', 'themis'), false)
+      assert.equal(isDelegationAllowed('iris', 'themis'), false)
+    })
+
+    ctx.record.assertion('host permission globs can only narrow the matrix', () => {
+      const denyAll = { task: { '*': 'deny' } }
+      assert.equal(isDelegationAllowed('zeus', 'themis', denyAll), false)
+      assert.equal(isDelegationAllowed('hermes', 'apollo', denyAll), false)
+    })
+
+    ctx.record.assertion('non-delegation actions pass through to host permissions', () => {
+      assert.equal(
+        evaluateV2Delegation({ action: 'read', resources: ['src/app.ts'] }, undefined),
+        'passthrough',
+      )
+      assert.equal(
+        evaluateV2Delegation({ action: 'grep', resources: ['x'] }, undefined),
+        'passthrough',
+      )
+    })
+
+    // ── positive: host-version floor ─────────────────────────────────────
+    ctx.record.assertion('an absent host version loads and reports unverifiable', () => {
+      const detected = inspectPantheonInstall({ packageRoot: ctx.repoRoot })
+      assert.equal(detected.ok, true)
+      assert.equal(detected.hostGate, 'unverifiable')
+      assert.deepEqual(detected.reasons, [])
+    })
+
+    ctx.record.assertion('a supported host version reports ok', () => {
+      const detected = inspectPantheonInstall({
+        packageRoot: ctx.repoRoot,
+        hostVersion: MIN_SUPPORTED_HOST_VERSION,
+      })
+      assert.equal(detected.ok, true)
+      assert.equal(detected.hostGate, 'ok')
+    })
+
+    ctx.record.assertion('a below-floor host is reported and refuses to load', () => {
+      const detected = inspectPantheonInstall({ packageRoot: ctx.repoRoot, hostVersion: '1.9.0' })
+      assert.equal(detected.ok, false)
+      assert.equal(detected.hostGate, 'below-floor')
+      assert.ok(detected.reasons.includes('host-version'))
+      assert.throws(
+        () => assertSupportedPantheonInstall({ packageRoot: ctx.repoRoot, hostVersion: '1.9.0' }),
+        new RegExp(`OpenCode >= ${MIN_SUPPORTED_HOST_VERSION} required`),
+      )
+    })
+
+    // ── scratch mutants ──────────────────────────────────────────────────
+    let policyMutant
+    let guardMutant
+    await ctx.record.assertionAsync('scratch delegation mutants load', async () => {
+      const policyUrl = writeScratchCopy(
+        ctx.repoRoot,
+        mutantRoot,
+        'delegation-policy.ts',
+        (source) => {
+          const from =
+            "    return caller !== undefined && PANTHEON_AGENTS.has(caller) ? 'deny' : 'passthrough'"
+          if (!source.includes(from)) throw new Error('non-Pantheon decision site not found')
+          return source.replace(from, "    return 'passthrough'")
+        },
+      )
+      const guardUrl = writeScratchCopy(ctx.repoRoot, mutantRoot, 'install-guard.mjs', (source) => {
+        const from =
+          '  const hostUnsupported =\n' +
+          '    hostVersion !== undefined &&\n' +
+          '    isBelowSupportedPantheonVersion(hostVersion, MIN_SUPPORTED_HOST_VERSION)'
+        const to =
+          '  const hostUnsupported =\n' +
+          '    hostVersion === undefined ||\n' +
+          '    isBelowSupportedPantheonVersion(hostVersion, MIN_SUPPORTED_HOST_VERSION)'
+        if (!source.includes(from)) throw new Error('host-version gate not found')
+        return source.replace(from, to)
+      })
+      policyMutant = await import(policyUrl)
+      guardMutant = await import(guardUrl)
+    })
+
+    ctx.record.control(
+      'scratch policy passes non-Pantheon targets through',
+      () => {
+        assert.equal(typeof policyMutant?.evaluateV2Delegation, 'function', 'mutant did not load')
+        assert.equal(
+          policyMutant.evaluateV2Delegation(
+            { action: 'subagent', agent: 'zeus', resources: ['general'] },
+            undefined,
+          ),
+          'deny',
+        )
+      },
+      /'passthrough'/,
+    )
+
+    ctx.record.control(
+      'scratch guard hard-fails on an unknown host version',
+      () => {
+        assert.equal(typeof guardMutant?.inspectPantheonInstall, 'function', 'mutant did not load')
+        const detected = guardMutant.inspectPantheonInstall({ packageRoot: ctx.repoRoot })
+        assert.equal(detected.ok, true)
+        assert.equal(detected.hostGate, 'unverifiable')
+      },
+      /false !== true/,
+    )
+  } finally {
+    rmSync(mutantRoot, { recursive: true, force: true })
+  }
+}
