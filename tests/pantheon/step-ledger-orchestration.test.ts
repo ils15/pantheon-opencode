@@ -7,8 +7,10 @@
  * b) `hops` accumulates one per dispatch (initial dispatch included, extra turns
  *    in the same sub-session excluded);
  * c) `null` tokens mean "host reported nothing" and survive a round-trip without
- *    being coerced to `0`;
- * d) reported tokens round-trip and reach the ledger from the host transcript.
+ *    being coerced to `0`; a silent dispatch REPLACES the previous dispatch's
+ *    figures with `null` instead of leaving stale usage behind;
+ * d) reported tokens round-trip and reach the ledger from the host transcript;
+ * e) `hops` counts worker dispatches only and survives a reload and a rollback.
  */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -247,7 +249,9 @@ test('P2 reported host usage reaches the ledger and round-trips as numbers', asy
       stepsReportingTokens: 1,
     })
 
-    // An unreporting host leaves the figures absent, never fabricated as 0.
+    // An unreporting dispatch records the absence EXPLICITLY as `null` — never
+    // as a missing key (which a reader cannot distinguish from "never
+    // dispatched") and never as a fabricated `0`, which would read as "free".
     const silentDomain = fakeSessionDomain({ messages: async () => [{ role: 'assistant' }] })
     await runAtomicStepSubSession({
       sessionDomain: silentDomain as never,
@@ -258,8 +262,88 @@ test('P2 reported host usage reaches the ledger and round-trips as numbers', asy
     })
     const silent = readStepLedger(dir).steps['tokens-2']
     assert.equal(silent?.hops, 1)
-    assert.equal(silent?.tokensIn, undefined)
-    assert.equal(silent?.tokensOut, undefined)
+    assert.equal(silent?.tokensIn, null)
+    assert.equal(silent?.tokensOut, null)
+    const silentOnDisk = JSON.parse(readFileSync(ledgerFile(dir), 'utf8')) as {
+      steps: Record<string, Json>
+    }
+    assert.ok(
+      Object.hasOwn(silentOnDisk.steps['tokens-2'] ?? {}, 'tokensIn'),
+      'an unreported figure must be written as null, not omitted',
+    )
+
+    // Mixed reporting: the first dispatch reported 200/50, this silent
+    // re-dispatch must not leave those numbers looking current.
+    await runAtomicStepSubSession({
+      sessionDomain: silentDomain as never,
+      cwd: dir,
+      stepKey: 'tokens-1',
+      objective: 'Measured dispatch, re-run silently',
+      agent: 'hermes',
+    })
+    const stale = readStepLedger(dir).steps['tokens-1']
+    assert.equal(stale?.hops, 2, 'the re-dispatch is a second worker dispatch')
+    assert.equal(stale?.tokensIn, null, 'a silent re-dispatch must not keep stale input tokens')
+    assert.equal(stale?.tokensOut, null, 'a silent re-dispatch must not keep stale output tokens')
+
+    const afterMixed = await call(createStepLedgerTool(dir), { action: 'status' })
+    assert.deepEqual(afterMixed.orchestration, {
+      hops: 3,
+      tokensIn: null,
+      tokensOut: null,
+      stepsReportingTokens: 0,
+    })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('P2 hops survive a reload and a rollback, counting worker dispatches only', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pantheon-orch-rollback-'))
+  try {
+    initGitRepo(dir)
+    const ledger = createStepLedgerTool(dir)
+    // No finish payload: the dispatch still happened, so it is still one hop.
+    await runAtomicStepSubSession({
+      sessionDomain: fakeSessionDomain() as never,
+      cwd: dir,
+      stepKey: 'rb-1',
+      objective: 'Rollback accounting',
+      agent: 'hermes',
+    })
+    assert.equal(readStepLedger(dir).steps['rb-1']?.hops, 1)
+
+    // Reload path: a read-only `status` and a load-mutate-save round trip must
+    // neither duplicate the count nor drop it.
+    const status = await call(ledger, { action: 'status' })
+    assert.equal((status.steps as Json[])[0]?.hops, 1)
+    await call(ledger, { action: 'record_mutation', stepKey: 'rb-1', files: ['app.ts'] })
+    assert.equal(
+      readStepLedger(dir).steps['rb-1']?.hops,
+      1,
+      'a reload must not double-count the dispatch',
+    )
+
+    // Rollback path: it rewrites `state`, never the instrumentation. The
+    // dispatch is a historical fact and the count must survive the restore.
+    const rolled = await call(ledger, { action: 'rollback_step', stepKey: 'rb-1' })
+    assert.equal(rolled.ok, true)
+    assert.equal((rolled.step as Json).state, 'rolled_back')
+    assert.equal(
+      readStepLedger(dir).steps['rb-1']?.hops,
+      1,
+      'a rollback must not forget the dispatch',
+    )
+
+    // Re-dispatching after the rollback is exactly the second hop.
+    await runAtomicStepSubSession({
+      sessionDomain: fakeSessionDomain() as never,
+      cwd: dir,
+      stepKey: 'rb-1',
+      objective: 'Rollback accounting',
+      agent: 'hermes',
+    })
+    assert.equal(readStepLedger(dir).steps['rb-1']?.hops, 2)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

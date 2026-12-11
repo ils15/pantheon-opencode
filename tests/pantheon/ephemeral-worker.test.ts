@@ -579,6 +579,16 @@ test('spawnEphemeralWorker integrates globalThis.__pantheonFileLeases, wallClock
     assert.match(capturedPrompt, /forbiddenFiles: secret\.ts/)
     assert.equal(okRes.verification?.ok, true)
     assert.equal(okRes.verification?.verifierAgent, 'themis')
+    // `hops` counts WORKER dispatches only. The autoVerify verifier batch
+    // reviews the preserved branch in its own session and is not attributable
+    // to this step, so it must not increment the count: one worker dispatch
+    // here means exactly one hop.
+    const autoVerifiedStep = readStepLedger(repoDir).steps['lease-ok']
+    assert.equal(autoVerifiedStep?.hops, 1, 'a verifier dispatch is not a worker hop')
+    // The fake transcript carries text only, so this dispatch reported no usage
+    // and the ledger must say so explicitly rather than leave stale figures.
+    assert.equal(autoVerifiedStep?.tokensIn, null)
+    assert.equal(autoVerifiedStep?.tokensOut, null)
     assert.deepEqual(leaseEvents, [
       'acquire:lease-conflict:conflict.ts',
       'acquire:lease-ok:leased.ts',

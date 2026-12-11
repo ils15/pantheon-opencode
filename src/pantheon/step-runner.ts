@@ -382,29 +382,44 @@ function extractSessionTokenUsage(raw: unknown): MessageTokenUsage | undefined {
 }
 
 /**
- * Persist the dispatch's reported usage on the step. Only reported figures are
- * written, so an unreporting host leaves `tokensIn`/`tokensOut` absent rather
- * than coercing them to `0`.
+ * Persist the dispatch's reported usage on the step.
+ *
+ * A dispatch REPLACES the previous dispatch's figures: the usage belongs to the
+ * most recent dispatch, so it is never merged with older numbers. When that
+ * dispatch reported nothing — or reported only one direction — the unreported
+ * field is written as explicit `null` ("the host did not report usage"), not
+ * left as a stale figure from an earlier dispatch and not coerced to `0`
+ * (which would read as "free"). Entries that were never dispatched keep no
+ * keys at all: this function only runs after a dispatch, so a legacy record is
+ * never backfilled with nulls.
  */
 function persistStepTokenUsage(
   ledgerRoot: string,
   stepKey: string,
   usage: MessageTokenUsage | undefined,
 ): void {
-  if (!usage) return
   updateStepLedger(ledgerRoot, (store) => {
     const entry = store.steps[stepKey]
     if (!entry) return
-    if (usage.input !== undefined) entry.tokensIn = usage.input
-    if (usage.output !== undefined) entry.tokensOut = usage.output
+    entry.tokensIn = usage?.input ?? null
+    entry.tokensOut = usage?.output ?? null
   })
 }
 
 /**
- * Count one delegation hop for the step: every dispatch this module performs
- * (`execute_step`, `spawn_ephemeral`, which both call this runner) is one hop,
- * the initial dispatch included. `updatedAt` is deliberately untouched — hops
- * are instrumentation, not step progress.
+ * Count one delegation hop for the step: every WORKER dispatch this module
+ * performs (`execute_step`, `spawn_ephemeral`, which both call this runner) is
+ * one hop, the initial dispatch included.
+ *
+ * Verifier dispatches are deliberately NOT hops: `verifyEphemeralBranches`
+ * spawns its own session outside this runner, and one verifier batch reviews
+ * 2–4 worker branches, so a verifier dispatch is not attributable to a single
+ * step and must not inflate that step's count.
+ *
+ * `updatedAt` is deliberately untouched — hops are instrumentation, not step
+ * progress. The read-modify-write in `updateStepLedger` preserves the count
+ * across reloads and rollbacks: a rollback restores the tree, not the history
+ * of dispatches.
  */
 function countStepDelegationHop(ledgerRoot: string, stepKey: string): void {
   updateStepLedger(ledgerRoot, (store) => {

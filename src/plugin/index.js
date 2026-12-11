@@ -5873,12 +5873,11 @@ function extractSessionTokenUsage(raw) {
   };
 }
 function persistStepTokenUsage(ledgerRoot, stepKey, usage) {
-  if (!usage) return;
   updateStepLedger(ledgerRoot, (store2) => {
     const entry = store2.steps[stepKey];
     if (!entry) return;
-    if (usage.input !== void 0) entry.tokensIn = usage.input;
-    if (usage.output !== void 0) entry.tokensOut = usage.output;
+    entry.tokensIn = usage?.input ?? null;
+    entry.tokensOut = usage?.output ?? null;
   });
 }
 function countStepDelegationHop(ledgerRoot, stepKey) {
