@@ -62,8 +62,12 @@ function segmentMatches(patternSegment, segment) {
  * `node --test` glob or a `files` entry can reach `dev/tests/...`.
  */
 export function globMatches(pattern, path) {
-  const patternSegments = String(pattern).split('/').filter((part) => part !== '' && part !== '.')
-  const pathSegments = String(path).split('/').filter((part) => part !== '')
+  const patternSegments = String(pattern)
+    .split('/')
+    .filter((part) => part !== '' && part !== '.')
+  const pathSegments = String(path)
+    .split('/')
+    .filter((part) => part !== '')
   const memo = new Map()
   const walk = (patternIndex, pathIndex) => {
     const key = `${patternIndex}:${pathIndex}`
@@ -454,8 +458,7 @@ async function main() {
       ? {
           label: 'SKIPPED',
           reason:
-            hostResult?.entries.find((entry) => entry.status === 'skip')?.detail ??
-            'not attempted',
+            hostResult?.entries.find((entry) => entry.status === 'skip')?.detail ?? 'not attempted',
         }
       : { label: 'RUN' }
 
@@ -475,9 +478,7 @@ async function main() {
   if (!guardsNegative) guardProblems.push('the packaging guard did not go RED on a dev/ entry')
   if (packGuard.error) guardProblems.push(`npm pack guard could not run: ${packGuard.error}`)
   if (packGuard.shipped.length > 0) {
-    guardProblems.push(
-      `npm pack --dry-run ships dev/: ${packGuard.shipped.slice(0, 5).join(', ')}`,
-    )
+    guardProblems.push(`npm pack --dry-run ships dev/: ${packGuard.shipped.slice(0, 5).join(', ')}`)
   }
   if (!packGuard.negative) {
     guardProblems.push('the npm pack guard did not go RED on a scratch files:["*"] package')
