@@ -116,12 +116,15 @@ function agentBlockRange(lines, agentId, agentsRange) {
  *
  * Returns `{ keyIndex, inline, firstItem, endItem, eol, error }`. For the block
  * form, `[firstItem, endItem)` spans everything the generator owns; `inline` is
- * true for the one-line `skills: []` form. Every non-blank line in that span
- * must be exactly `    - <skill>`: a differently indented item, a comment, or a
- * blank line between items used to be skipped, so the splice inserted canonical
- * items *before* the leftovers and the generator exited 0 while its own
- * `--check` rejected the file. Such shapes now set `error` and the whole span
- * is replaced, never duplicated.
+ * true for the one-line `skills: []` form. A comment indented below the item
+ * level terminates the list — it belongs to the surrounding document and is
+ * preserved. Every other line in that span must be exactly `    - <skill>`;
+ * a differently indented item, a `    #` comment, or a blank line between items
+ * is a malformation. The old scanner silently skipped those lines, so the splice
+ * inserted canonical items *before* the leftovers and left duplicated or
+ * misplaced grants behind, and the old `--check` was too permissive to report
+ * it. Such shapes now set `error` and the whole span is replaced, never
+ * duplicated.
  */
 function skillsBlockRange(lines, block, agentId) {
   for (let index = block.start + 1; index < block.end; index += 1) {
@@ -159,6 +162,9 @@ function skillsBlockRange(lines, block, agentId) {
         continue
       }
       if (isComment(candidate)) {
+        // A comment indented below the item level belongs to the surrounding
+        // document: it ends the grant list rather than sitting between items.
+        if (indentOf(candidate) < SKILLS_INDENT) break
         error ??= `src/routing.yml "${agentId}" skills list has a comment between items at line ${scan + 1}: ${candidate.trim()} — move it above the "skills:" key`
         endItem = scan + 1
         scan += 1

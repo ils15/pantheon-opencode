@@ -206,10 +206,11 @@ test('an agent header outside the agents: mapping is named, never rewritten', ()
 })
 
 /**
- * Shapes the old scanner accepted while its splice inserted canonical items
- * *before* the leftover ones — the generator exited 0 and its own `--check`
- * then rejected the file. Each fixture must now either fail loudly or render
- * output that satisfies `--check`.
+ * Shapes the old scanner silently tolerated: it skipped the stray line, spliced
+ * canonical items *before* the leftovers, and left duplicated or misplaced
+ * grants behind, while the old `--check` was too permissive to report it. Each
+ * fixture must now name its shape in the error and render output that satisfies
+ * `--check` with no leftover grants.
  */
 function malformedFixture(itemLines) {
   return [
@@ -232,19 +233,32 @@ function malformedFixture(itemLines) {
 }
 
 const MALFORMED_SHAPES = {
-  'six-space item': ['    - agent-coordination', '      - worktrees'],
-  'comment between items': ['    - agent-coordination', '    # keep this?', '    - worktrees'],
-  'mixed 4/6-space items': ['    - agent-coordination', '      - codemap', '    - worktrees'],
-  'blank line between items': ['    - agent-coordination', '', '    - worktrees'],
+  'six-space item': {
+    itemLines: ['    - agent-coordination', '      - worktrees'],
+    error: /6-space item/,
+  },
+  'comment between items': {
+    itemLines: ['    - agent-coordination', '    # keep this?', '    - worktrees'],
+    error: /comment between items/,
+  },
+  'mixed 4/6-space items': {
+    itemLines: ['    - agent-coordination', '      - codemap', '    - worktrees'],
+    error: /6-space item/,
+  },
+  'blank line between items': {
+    itemLines: ['    - agent-coordination', '', '    - worktrees'],
+    error: /blank line between items/,
+  },
 }
 
 test('malformed skill lists fail loudly and never leave duplicated grants', () => {
   const grants = { zeus: ['agent-coordination', 'worktrees'], hermes: ['simplify'] }
-  for (const [shape, itemLines] of Object.entries(MALFORMED_SHAPES)) {
+  for (const [shape, { itemLines, error }] of Object.entries(MALFORMED_SHAPES)) {
     const fixture = malformedFixture(itemLines)
     const { text, errors } = applyRoutingSkills(fixture, grants)
     assert.ok(errors.length > 0, `${shape}: the generator must report the shape, not accept it`)
     assert.match(errors[0], /src\/routing\.yml/, `${shape}: the error must name the file`)
+    assert.match(errors[0], error, `${shape}: the error must name the malformation`)
     assert.deepEqual(
       lintRoutingSkills(text, grants),
       [],
@@ -270,6 +284,86 @@ test('a comment above the skills: key stays, a comment inside the list is reject
   ])
   const { errors } = applyRoutingSkills(inside, grants)
   assert.match(errors[0], /comment between items/)
+})
+
+/**
+ * A comment indented below the item level ends the grant list; it is not an
+ * item. It must survive byte-for-byte and must not raise "comment between
+ * items", or the generator silently deletes hand-written document comments.
+ */
+test('a comment after the grant list at indent 0 is preserved, not swallowed as an item', () => {
+  const grants = { zeus: ['agent-coordination', 'worktrees'], hermes: ['simplify'] }
+  const fixture = [
+    'version: 1.0',
+    'agents:',
+    '  zeus:',
+    '    role: Orchestrator',
+    '    skills:',
+    '    - agent-coordination',
+    '    - worktrees',
+    '# end of agents',
+    '  hermes:',
+    '    skills:',
+    '    - simplify',
+    '',
+    'handoffs:',
+    '  zeus:',
+    '    agent: iris',
+    '',
+  ].join('\n')
+  const { text, errors } = applyRoutingSkills(fixture, grants)
+  assert.deepEqual(errors, [], 'an indent-0 comment ends the list; it is not an item')
+  assert.equal(text, fixture, 'the indent-0 comment must survive verbatim')
+  assert.deepEqual(lintRoutingSkills(text, grants), [], 'output must satisfy --check')
+})
+
+test('a comment at indent 2 between agent blocks is preserved, not swallowed as an item', () => {
+  const grants = { zeus: ['agent-coordination', 'worktrees'], hermes: ['simplify'] }
+  const fixture = [
+    'version: 1.0',
+    'agents:',
+    '  zeus:',
+    '    role: Orchestrator',
+    '    skills:',
+    '    - agent-coordination',
+    '    - worktrees',
+    '  # --- apollo ---',
+    '  hermes:',
+    '    skills:',
+    '    - simplify',
+    '',
+    'handoffs:',
+    '  zeus:',
+    '    agent: iris',
+    '',
+  ].join('\n')
+  const { text, errors } = applyRoutingSkills(fixture, grants)
+  assert.deepEqual(errors, [], 'an indent-2 comment ends the list; it is not an item')
+  assert.equal(text, fixture, 'the indent-2 comment must survive verbatim')
+  assert.deepEqual(lintRoutingSkills(text, grants), [], 'output must satisfy --check')
+})
+
+/**
+ * The terminator is strictly "indent < 4". A comment at the item indentation
+ * still sits between grants and must be reported, so the re-render replaces it
+ * instead of leaving a duplicate grant behind it.
+ */
+test('an indent-4 comment between grants is still rejected and never duplicated', () => {
+  const grants = { zeus: ['agent-coordination', 'worktrees'], hermes: ['simplify'] }
+  const fixture = malformedFixture([
+    '    - agent-coordination',
+    '    # keep this?',
+    '    - worktrees',
+  ])
+  const { text, errors } = applyRoutingSkills(fixture, grants)
+  assert.equal(errors.length, 1, 'an indent-4 comment is between items, not a terminator')
+  assert.match(errors[0], /comment between items/)
+  assert.equal(
+    text.match(/^ {4}- worktrees$/gm)?.length,
+    1,
+    'the replaced span must not leave a duplicate grant behind',
+  )
+  assert.deepEqual(lintRoutingSkills(text, grants), [])
 })
 
 test('the committed routing.yml skill grants match roster.json', () => {
