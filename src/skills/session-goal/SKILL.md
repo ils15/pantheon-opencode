@@ -52,18 +52,19 @@ Before each major delegation or decision, run this quick check:
 
 ## Cross-Session Continuity
 
-The V2 plugin does not register the V1 `pantheon_goal_*` tools. `/pantheon-focus`
-only anchors the current conversation and must not be described as surviving
-compaction or a new session. For multi-phase work that needs persistent
-checkpoints, use `/pantheon-deepwork`; otherwise ask before writing a goal to a
-project file.
+`/pantheon-focus` only anchors the current conversation and must not be described
+as surviving compaction or a new session. For multi-phase work that needs
+persistent checkpoints, use `/pantheon-deepwork`.
 
-Pantheon does not implement a `/memories/session/` filesystem store. The V1
-goal tools are deprecated legacy manual record tools: stored goals are not
-automatically continued in the current build. Durable manual goals are
-available through the separate Persistence MCP `goal_*` surface in this branch;
-do not present it as released or as part of the V2 plugin. `/pantheon-focus`
-remains a non-persistent conversation anchor.
+The V2 plugin does register a file-backed goal surface: `goal_create`,
+`goal_get`, `goal_update`, and `goal_done` write under `.pantheon/goals/` and are
+folded into the compaction context when the goal loop is enabled. The tools exist
+and can be called; ask before writing one, because it creates a project file. Do
+not proactively pitch them as a session-persistent or self-continuing loop: no
+runner starts the next turn from a stored goal (`goal-loop` is a declared
+reduction), and a new session does not resume one on its own. Pantheon does not
+implement a `/memories/session/` filesystem store, and the V1 `pantheon_goal_*`
+aliases are not registered on the V2 surface.
 
 ---
 

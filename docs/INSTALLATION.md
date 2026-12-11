@@ -24,6 +24,9 @@ opencode plugin add pantheon-opencode
 # Confirm the host sees it
 opencode plugin list
 
+# Check whether a newer version is available
+opencode plugin check pantheon-opencode
+
 # Upgrade later (also available inside /pantheon-settings -> Updates)
 opencode plugin update pantheon-opencode
 

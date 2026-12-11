@@ -216,10 +216,8 @@ export function runOptimize(options = {}) {
   if (!apply) {
     console.log('────────────────────────────────────────────────────────────')
     console.log('[DRY-RUN] No changes made.')
-    console.log('To archive resolved deepworks: pantheon-opencode optimize --apply')
-    console.log(
-      'To permanently delete resolved deepworks: pantheon-opencode optimize --clean --apply',
-    )
+    console.log('To archive resolved deepworks: /pantheon-optimize --archive')
+    console.log('To permanently delete resolved deepworks: /pantheon-optimize --clean')
     return { ok: true, changed: false }
   }
 
@@ -281,7 +279,8 @@ export function runOptimize(options = {}) {
 }
 
 function printUsage() {
-  console.log('Usage: pantheon-opencode optimize [options]')
+  console.log('Usage: node scripts/optimize.mjs [options]')
+  console.log('User-facing surface: /pantheon-optimize (--archive, --clean, --consolidate)')
   console.log('')
   console.log('Options:')
   console.log('  --apply, --yes     Apply the changes (default: dry-run)')

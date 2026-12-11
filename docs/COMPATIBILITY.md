@@ -82,8 +82,10 @@ obliged to expose, and refusing to load over an absent field would brick a
 working install for a host detail that says nothing about compatibility. So the
 plugin loads, and `getUnsupportedFeatures()` reports that the floor could not
 be *checked* rather than implying that it was met. `inspectPantheonInstall`
-returns the outcome explicitly as `hostGate: 'ok' | 'below-floor' |
-'unverifiable'`.
+returns the outcome explicitly: `hostVersion` is the version it read or `null`,
+and `reasons` carries `host-version` when a reported version is below the floor
+(alongside the package-shape reasons). The plugin records the unread-version
+case itself as the runtime reduction `host-version-unknown`.
 
 There is no binary `--version` probe and no install-time decision to make: the
 host either loads the plugin or reports the refusal.

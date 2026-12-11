@@ -55,8 +55,11 @@ o host não é obrigado a expor, e recusar o carregamento por causa de um campo
 ausente quebraria uma instalação funcional por um detalhe que nada diz sobre
 compatibilidade. Então o plugin carrega e `getUnsupportedFeatures()` informa que
 o piso não pôde ser *verificado*, em vez de insinuar que foi cumprido. O
-`inspectPantheonInstall` devolve o resultado explicitamente como
-`hostGate: 'ok' | 'below-floor' | 'unverifiable'`.
+`inspectPantheonInstall` devolve o resultado explicitamente: `hostVersion` é a
+versão do host lida ou `null`, e `reasons` carrega `host-version` quando a versão
+reportada está abaixo do piso (ao lado dos motivos de forma do pacote). O próprio
+plugin registra o caso de versão ilegível como a redução em runtime
+`host-version-unknown`.
 
 Não existe sondagem de binário (`--version`) nem decisão no momento da
 instalação: ou o host carrega o plugin, ou reporta a recusa.
