@@ -11,6 +11,21 @@ export const PANTHEON_AGENTS: ReadonlySet<string> = new Set([
   'iris',
 ])
 
+/**
+ * Host built-ins a Pantheon caller may never delegate to, with or without a
+ * project file shadowing the name. Checked before any filesystem access and
+ * again at every composition point (defense in depth against a predicate
+ * that wrongly vouches for them).
+ */
+export const DENIED_DELEGATION_TARGETS: ReadonlySet<string> = new Set(['general', 'explore'])
+
+/**
+ * Injected admission predicate for NON-canonical targets (project-local
+ * custom agents). Omitted = deny every non-canonical target, so any caller
+ * that does not wire the resolver stays fail-closed.
+ */
+export type NonCanonicalTargetPredicate = (target: string) => boolean
+
 export interface V2PermissionEvent {
   sessionID?: unknown
   action?: unknown
@@ -56,6 +71,20 @@ function nonEmptyString(value: unknown): string | undefined {
  */
 export class V2SubagentOriginRegistry {
   private readonly entries = new Map<string, StoredV2SubagentOrigin>()
+  private readonly isAllowedNonCanonicalTarget: NonCanonicalTargetPredicate
+
+  constructor(options?: {
+    isAllowedNonCanonicalTarget?: NonCanonicalTargetPredicate | undefined
+  }) {
+    this.isAllowedNonCanonicalTarget = options?.isAllowedNonCanonicalTarget ?? (() => false)
+  }
+
+  /** Canonical, or a non-canonical target the injected predicate vouches for. */
+  private isManagedTarget(target: string): boolean {
+    if (PANTHEON_AGENTS.has(target)) return true
+    if (DENIED_DELEGATION_TARGETS.has(target)) return false
+    return this.isAllowedNonCanonicalTarget(target)
+  }
 
   capture(rawEvent: unknown, now = Date.now()): V2SubagentOrigin | undefined {
     this.prune(now)
@@ -85,7 +114,7 @@ export class V2SubagentOriginRegistry {
       callID === undefined ||
       caller === undefined ||
       target === undefined ||
-      !PANTHEON_AGENTS.has(target) ||
+      !this.isManagedTarget(target) ||
       this.entries.size >= MAX_PENDING_ORIGINS
     ) {
       return undefined
@@ -164,7 +193,8 @@ export function v2ResourceTarget(resource: unknown): string | undefined {
  * - any other caller -> denied
  *
  * The matrix only governs Pantheon targets; `evaluateV2Delegation` rejects
- * non-Pantheon targets for Pantheon callers before this predicate runs.
+ * unmanaged targets for Pantheon callers before this predicate runs, and a
+ * custom (non-canonical) target is admitted for zeus callers only.
  */
 export function isCallerAllowedToTarget(caller: string, target: string): boolean {
   const normalizedCaller = agentName(caller)
@@ -186,7 +216,10 @@ export function evaluateV2Delegation(
   session: AuthoritativeSession | undefined,
   existingStatus?: unknown,
   origin?: V2SubagentOrigin,
+  options?: { isAllowedNonCanonicalTarget?: NonCanonicalTargetPredicate | undefined },
 ): V2DelegationDecision {
+  const isAllowedNonCanonicalTarget: NonCanonicalTargetPredicate =
+    options?.isAllowedNonCanonicalTarget ?? (() => false)
   if (existingStatus === 'deny') return 'preserve-deny'
 
   if (!Array.isArray(event.resources)) return 'deny'
@@ -201,7 +234,17 @@ export function evaluateV2Delegation(
   if (rawTargets.some((target) => target === undefined)) return 'deny'
   const targets = rawTargets.filter((target): target is string => target !== undefined)
   const pantheonTargets = targets.filter((target) => PANTHEON_AGENTS.has(target))
-  if (pantheonTargets.length === 0) {
+  // Non-canonical targets the injected predicate vouches for (valid project
+  // agents) are managed exactly like canonical ones from here on; denied
+  // built-ins stay unmanaged even if the predicate wrongly returns true.
+  const customTargets = targets.filter(
+    (target) =>
+      !PANTHEON_AGENTS.has(target) &&
+      !DENIED_DELEGATION_TARGETS.has(target) &&
+      isAllowedNonCanonicalTarget(target),
+  )
+  const managedTargets = [...pantheonTargets, ...customTargets]
+  if (managedTargets.length === 0) {
     // Host built-ins (`general`, `explore`) are host-owned ONLY for callers
     // outside the roster: `native-to-native` delegation is not Pantheon's to
     // decide. A Pantheon caller is different — Zeus holds `task: {'*': allow}`
@@ -225,7 +268,7 @@ export function evaluateV2Delegation(
     session.id !== sessionID ||
     caller === undefined ||
     origin.sessionID !== sessionID ||
-    origin.target !== pantheonTargets[0]
+    origin.target !== managedTargets[0]
   ) {
     return 'deny'
   }
@@ -243,7 +286,12 @@ export function evaluateV2Delegation(
     return 'deny'
   }
 
-  return pantheonTargets.every((target) => isCallerAllowedToTarget(caller, target))
+  // Canonical targets keep the existing matrix untouched. A custom
+  // (non-canonical) target is reachable by zeus only — it inherits the
+  // "any target" tier, and no other caller gains a new edge.
+  return managedTargets.every((target) =>
+    PANTHEON_AGENTS.has(target) ? isCallerAllowedToTarget(caller, target) : caller === 'zeus',
+  )
     ? 'allow'
     : 'deny'
 }

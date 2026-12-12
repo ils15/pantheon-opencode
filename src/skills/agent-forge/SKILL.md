@@ -73,4 +73,4 @@ Rules that are NOT optional:
 
 ## After forging
 
-Tell the user: restart OpenCode (or start a new session) for the host to load the new agent; invoke it with `@<name>`. If the agent should also appear in the local decision routing later, that is a package-level change — note it as a follow-up, never silently.
+Tell the user: restart OpenCode (or start a new session) for the host to load the new agent — the host does not hot-load agents mid-session (dispatching in the same session fails with the host's `Unknown agent` error); invoke it with `@<name>`. Once loaded, Zeus may delegate to it natively when the frontmatter is valid (`mode: subagent|all`, `name` matching the filename, or no `name`); ephemeral slices still run via `spawn_ephemeral` with the forged agent as `baseAgent`. If the agent should also appear in the local decision routing later, that is a package-level change — note it as a follow-up, never silently.

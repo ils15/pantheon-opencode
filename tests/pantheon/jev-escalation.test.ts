@@ -598,6 +598,20 @@ function testSubagentDispatchPredicate(): void {
   for (const event of invalid) {
     assert.equal(isSubagentDispatchEvent(event), false, JSON.stringify(event)?.slice(0, 60))
   }
+  // Custom (non-canonical) targets: only classified when a predicate vouches
+  // for them; denylisted built-ins never classify, predicate or not.
+  const custom = { tool: 'subagent', input: { agent: 'spec-x', prompt: 'do the thing' } }
+  assert.equal(isSubagentDispatchEvent(custom), false, 'custom target unseen without a predicate')
+  assert.equal(
+    isSubagentDispatchEvent(custom, (t: string) => t === 'spec-x'),
+    true,
+    'vouched custom target is a classifiable dispatch',
+  )
+  assert.equal(
+    isSubagentDispatchEvent({ tool: 'subagent', input: { agent: 'general' } }, () => true),
+    false,
+    'denylist beats an always-true predicate',
+  )
 }
 
 // ─── Observer (offline gate chain, sandboxed HOME) ──────────────────────

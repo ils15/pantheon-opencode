@@ -504,4 +504,157 @@ const customCycle = createReviewCycle({ required: true, maxIterations: 3, trigge
 assert.equal(customCycle.maxIterations, 3)
 assert.equal(customCycle.trigger, 'security')
 
-console.log(`V2 delegation enforcement: ${cases.length + 305} checks passed`)
+// ─── Custom (non-canonical) targets via injected predicate ────────────────
+// Default (no predicate wired) must stay fail-closed for custom targets;
+// with a predicate vouching for a valid project agent, only zeus may reach
+// it, and the denylist still wins over a malicious always-true predicate.
+
+const customPredicate = (target: string) => target === 'spec-x'
+const alwaysTrue = () => true
+
+function captureEvent(caller: string, target: string) {
+  return {
+    tool: 'subagent',
+    sessionID: 'root',
+    messageID: 'message-1',
+    id: 'call-1',
+    agent: caller,
+    input: { agent: target },
+  }
+}
+
+const defaultRegistry = new V2SubagentOriginRegistry()
+assert.equal(
+  defaultRegistry.capture(captureEvent('zeus', 'spec-x')),
+  undefined,
+  'origin capture denies custom targets by default (no predicate wired)',
+)
+const customRegistry = new V2SubagentOriginRegistry({
+  isAllowedNonCanonicalTarget: customPredicate,
+})
+assert.deepEqual(
+  customRegistry.capture(captureEvent('zeus', 'spec-x')),
+  origin('root', 'zeus', 'spec-x'),
+  'origin capture admits a vouched custom target',
+)
+const maliciousRegistry = new V2SubagentOriginRegistry({ isAllowedNonCanonicalTarget: alwaysTrue })
+assert.equal(
+  maliciousRegistry.capture(captureEvent('zeus', 'general')),
+  undefined,
+  'origin capture denylist beats an always-true predicate (general)',
+)
+assert.equal(
+  maliciousRegistry.capture(captureEvent('zeus', 'explore')),
+  undefined,
+  'origin capture denylist beats an always-true predicate (explore)',
+)
+
+assert.equal(
+  evaluateV2Delegation(
+    event('root', 'spec-x'),
+    session('root', 'zeus'),
+    undefined,
+    origin('root', 'zeus', 'spec-x'),
+    {
+      isAllowedNonCanonicalTarget: customPredicate,
+    },
+  ),
+  'allow',
+  'zeus → vouched custom target is allowed',
+)
+assert.equal(
+  evaluateV2Delegation(
+    event('root', 'spec-x', 'zeus'),
+    session('root', 'zeus'),
+    undefined,
+    origin('root', 'zeus', 'spec-x'),
+  ),
+  'deny',
+  'zeus → custom target denies when no predicate is wired',
+)
+assert.equal(
+  evaluateV2Delegation(
+    event('root', 'spec-x'),
+    session('root', 'zeus'),
+    undefined,
+    origin('root', 'zeus', 'spec-x'),
+  ),
+  'passthrough',
+  'without a predicate (or event identity) a custom target stays host-owned, never allowed',
+)
+for (const caller of ['athena', 'hermes', 'apollo']) {
+  assert.equal(
+    evaluateV2Delegation(
+      event('root', 'spec-x'),
+      session('root', caller),
+      undefined,
+      origin('root', caller, 'spec-x'),
+      {
+        isAllowedNonCanonicalTarget: customPredicate,
+      },
+    ),
+    'deny',
+    `${caller} → custom target denies (zeus-only)`,
+  )
+}
+assert.equal(
+  evaluateV2Delegation(
+    event('root', 'spec-x'),
+    session('root', 'spec-x'),
+    undefined,
+    origin('root', 'spec-x', 'spec-x'),
+    {
+      isAllowedNonCanonicalTarget: customPredicate,
+    },
+  ),
+  'deny',
+  'a custom caller cannot delegate to another custom target',
+)
+assert.equal(
+  evaluateV2Delegation(
+    event('root', 'general', 'zeus'),
+    session('root', 'zeus'),
+    undefined,
+    origin('root', 'zeus', 'general'),
+    {
+      isAllowedNonCanonicalTarget: alwaysTrue,
+    },
+  ),
+  'deny',
+  'zeus → general denies even with an always-true predicate',
+)
+assert.equal(
+  evaluateV2Delegation(
+    event('root', 'explore', 'zeus'),
+    session('root', 'zeus'),
+    undefined,
+    origin('root', 'zeus', 'explore'),
+    {
+      isAllowedNonCanonicalTarget: alwaysTrue,
+    },
+  ),
+  'deny',
+  'zeus → explore denies even with an always-true predicate',
+)
+assert.equal(
+  evaluateV2Delegation(
+    event('root', 'spec-x'),
+    session('root', 'zeus'),
+    undefined,
+    origin('root', 'zeus', 'apollo'),
+    {
+      isAllowedNonCanonicalTarget: customPredicate,
+    },
+  ),
+  'deny',
+  'origin/target mismatch denies for custom targets too',
+)
+assert.equal(
+  evaluateV2Delegation(event('root', 'spec-x'), session('root', 'zeus'), undefined, undefined, {
+    isAllowedNonCanonicalTarget: customPredicate,
+  }),
+  'deny',
+  'a vouched custom target without a captured origin denies (no empty-set bypass)',
+)
+
+console.log(`V2 delegation enforcement: ${cases.length + 320} checks passed`)

@@ -761,6 +761,74 @@ async function main() {
     },
   )
 
+  await testAsync(
+    'custom (non-canonical) targets: zeus-only with predicate, denylist beats predicate',
+    async () => {
+      const allowCustom = { isAllowedNonCanonicalTarget: (t: string) => t === 'spec-x' }
+      const allowEverything = { isAllowedNonCanonicalTarget: () => true }
+      // Zeus → valid custom: allowed only when the predicate vouches.
+      assert.equal(isDelegationAllowed('zeus', 'spec-x', undefined, allowCustom), true)
+      assert.equal(isDelegationAllowed('zeus', 'spec-x'), false, 'default predicate denies')
+      assert.equal(
+        isDelegationAllowed('zeus', 'ghost-x', undefined, allowCustom),
+        false,
+        'predicate decides per-target',
+      )
+      // No other caller gains an edge to custom targets.
+      for (const caller of ['athena', 'hermes', 'apollo', 'custom-caller']) {
+        assert.equal(
+          isDelegationAllowed(caller, 'spec-x', undefined, allowCustom),
+          false,
+          `${caller} → spec-x must deny`,
+        )
+      }
+      // Denylist beats even a malicious always-true predicate.
+      assert.equal(isDelegationAllowed('zeus', 'general', undefined, allowEverything), false)
+      assert.equal(isDelegationAllowed('zeus', 'explore', undefined, allowEverything), false)
+      assert.equal(
+        isDelegationAllowed('zeus', 'general', { '*': 'allow' }, allowEverything),
+        false,
+        'glob allow + predicate cannot admit general',
+      )
+      // Canonical matrix unchanged without a predicate.
+      assert.equal(isDelegationAllowed('zeus', 'apollo'), true)
+      assert.equal(isDelegationAllowed('athena', 'apollo'), true)
+      assert.equal(isDelegationAllowed('athena', 'spec-x'), false)
+    },
+  )
+
+  await testAsync('task() guard admits zeus → custom only with the predicate wired', async () => {
+    const mkGuard = (withPredicate: boolean) =>
+      createEnforcementGuard({
+        getReadOnlySessions: () => new Set<string>(),
+        options: {
+          isRootSession: () => true,
+          getSessionAgent: () => 'zeus',
+          ...(withPredicate ? { isAllowedNonCanonicalTarget: (t: string) => t === 'spec-x' } : {}),
+        },
+      })
+    await mkGuard(true)(
+      { tool: 'task', sessionID: 'ses-zeus', callID: 'call-custom-ok' },
+      { args: { subagent_type: 'spec-x' } },
+    )
+    await assert.rejects(
+      mkGuard(false)(
+        { tool: 'task', sessionID: 'ses-zeus', callID: 'call-custom-no' },
+        { args: { subagent_type: 'spec-x' } },
+      ),
+      /delegation denied/,
+      'without the predicate the guard stays fail-closed for custom targets',
+    )
+    await assert.rejects(
+      mkGuard(true)(
+        { tool: 'task', sessionID: 'ses-zeus', callID: 'call-general' },
+        { args: { subagent_type: 'general' } },
+      ),
+      /delegation denied/,
+      'zeus → general stays denied even with the predicate wired',
+    )
+  })
+
   // ═══════════════════════════════════════════════════════════════════════
 
   const passed = results.filter((r) => r.passed).length

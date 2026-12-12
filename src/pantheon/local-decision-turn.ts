@@ -31,8 +31,9 @@ export interface TurnDecision {
   skillIds: string[]
   agent: string | null
   reasonCode: string
-  /** Deterministic refinement flag (no model judgment): the request looks
-   * multi-concern and without acceptance criteria — refine BEFORE executing. */
+  /** Sinal interno de roteamento (invisível ao usuário): o pedido parece
+   * bagunçado/multi-assunto. Hoje só alimenta workflowGuidance — NÃO muda
+   * o prompt (applyTurnDecisionToPrompt ignora) e nunca força question. */
   refineRecommended: boolean
   /** Deterministic workflow, parallelization, and cache-preservation guidance
    * when bounded or deepwork task signals are present. */
@@ -229,20 +230,28 @@ const CONCERN_MARKERS: readonly string[] = [
   // EN + PT: fix / improve / redesign / create / refactor / add
   'corrigir',
   'corrija',
+  'corrige',
   'arrumar',
+  'arruma',
   'consertar',
+  'conserta',
   'melhorar',
   'melhora',
   'refatorar',
   'refatora',
   'redesign',
   'redesenhar',
+  'redesenha',
   'criar',
   'crie',
+  'cria',
   'adicionar',
   'adicione',
+  'adiciona',
   'implementar',
+  'implementa',
   'trocar',
+  'troca',
   'fix',
   'improve',
   'refactor',
@@ -272,8 +281,10 @@ export function shouldRefine(request: string): boolean {
   if (text.length < 24) return false // a one-liner fix never refines
   const lowered = text.toLowerCase()
   if (CRITERIA_MARKERS.some((marker) => lowered.includes(marker))) return false
+  // Fronteira final obrigatória: stem curto só conta como palavra inteira
+  // ('cria' em 'criação' e 'fix' em 'fixture' não contam).
   const concerns = CONCERN_MARKERS.filter((marker) =>
-    new RegExp(`(^|\\s|[^a-zà-ú])${marker}`, 'i').test(lowered),
+    new RegExp(`(^|\\s|[^a-zà-ú])${marker}(?=$|[^a-zà-ú])`, 'i').test(lowered),
   ).length
   if (concerns >= 2) return true
   // Long multi-clause text with a single concern also refines (the shape of a
@@ -281,7 +292,14 @@ export function shouldRefine(request: string): boolean {
   const clauses = text
     .split(/[,;.]|(?:\s[eE]\s)|(?:\sy\s)/)
     .filter((part) => part.trim().length > 8)
-  return concerns >= 1 && clauses.length >= 3
+  if (concerns >= 1 && clauses.length >= 3) return true
+  // Fallback conservador p/ texto SEM pontuação: 1 concern real + texto longo
+  // (>=16 palavras) + >=2 conjunções soltas (' e ' / ' y '), sem depender do
+  // tamanho de cada cláusula curta.
+  if (concerns < 1) return false
+  const words = lowered.split(/\s+/).filter((word) => word.length > 0).length
+  const conjunctions = (lowered.match(/\s+(?:e|y)\s+/g) ?? []).length
+  return words >= 16 && conjunctions >= 2
 }
 
 /**

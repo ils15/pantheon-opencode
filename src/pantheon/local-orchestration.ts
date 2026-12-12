@@ -1,6 +1,10 @@
 import { readFile } from 'node:fs/promises'
 import { load } from 'js-yaml'
-import { PANTHEON_AGENTS } from './delegation-policy.ts'
+import {
+  DENIED_DELEGATION_TARGETS,
+  type NonCanonicalTargetPredicate,
+  PANTHEON_AGENTS,
+} from './delegation-policy.ts'
 import {
   classifyLocalDecisionComplexity,
   LOCAL_DECISION_COMPLEXITY_DIMENSIONS,
@@ -138,7 +142,11 @@ function parsePolicy(raw: unknown): LocalDecisionPolicy | undefined {
       return undefined
     }
     if (
-      canDelegateTo.some((target) => !PANTHEON_AGENTS.has(target)) ||
+      canDelegateTo.some(
+        (target) =>
+          !PANTHEON_AGENTS.has(target) &&
+          (DENIED_DELEGATION_TARGETS.has(target) || !/^[a-z][a-z0-9-]{1,48}$/.test(target)),
+      ) ||
       value.skills.some((skill) => !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(skill))
     ) {
       return undefined
@@ -247,9 +255,10 @@ export function recommendLocalOrchestration(
   input: unknown,
   callerAgent: unknown,
   policy: LocalDecisionPolicy | undefined,
+  options?: { isAllowedNonCanonicalTarget?: NonCanonicalTargetPredicate },
 ): LocalOrchestrationPlan {
   try {
-    return evaluateLocalOrchestration(input, callerAgent, policy)
+    return evaluateLocalOrchestration(input, callerAgent, policy, options)
   } catch {
     return abstain('INVALID_INPUT')
   }
@@ -259,6 +268,7 @@ function evaluateLocalOrchestration(
   input: unknown,
   callerAgent: unknown,
   policy: LocalDecisionPolicy | undefined,
+  options?: { isAllowedNonCanonicalTarget?: NonCanonicalTargetPredicate },
 ): LocalOrchestrationPlan {
   if (callerAgent !== 'zeus') return abstain('CALLER_NOT_ZEUS')
   if (!hasUsablePolicy(policy)) {
@@ -271,14 +281,22 @@ function evaluateLocalOrchestration(
   const zeus = policy.agents.zeus
   if (zeus === undefined) return abstain('POLICY_UNAVAILABLE', gateStatus, input.complexity)
   const eligible = [...new Set(input.candidateAgents)].filter((candidate) => {
-    const target = policy.agents[candidate]
-    return (
-      candidate !== 'zeus' &&
-      PANTHEON_AGENTS.has(candidate) &&
-      target?.canReceiveDelegation === true &&
-      zeus.canDelegateTo.includes(candidate) &&
-      isAgentAllowed(policy.permissionTask, candidate)
-    )
+    if (
+      candidate === 'zeus' ||
+      DENIED_DELEGATION_TARGETS.has(candidate) ||
+      !isAgentAllowed(policy.permissionTask, candidate) ||
+      !zeus.canDelegateTo.includes(candidate)
+    ) {
+      return false
+    }
+    if (PANTHEON_AGENTS.has(candidate)) {
+      return policy.agents[candidate]?.canReceiveDelegation === true
+    }
+    // Custom project candidate: advisory-visible only when the injected
+    // resolver predicate vouches for it. Without a predicate the advisory
+    // abstains (it never asserts a denial); enforcement lives in
+    // delegation-policy.ts either way.
+    return options?.isAllowedNonCanonicalTarget?.(candidate) === true
   })
 
   if (eligible.length === 0) return abstain('NO_ELIGIBLE_CANDIDATE', gateStatus, input.complexity)
@@ -299,7 +317,13 @@ function evaluateLocalOrchestration(
     return abstain('AMBIGUOUS_CANDIDATE', gateStatus, input.complexity)
   }
 
-  const agentPolicy = policy.agents[agent]
+  // A vouched custom agent has no roster policy entry: recommend it with no
+  // skill narrowing (skills come from its own frontmatter, not this catalog).
+  const agentPolicy =
+    policy.agents[agent] ??
+    (PANTHEON_AGENTS.has(agent)
+      ? undefined
+      : { canDelegateTo: [], canReceiveDelegation: true, capabilities: [], skills: [] })
   if (agentPolicy === undefined) return abstain('POLICY_UNAVAILABLE', gateStatus, input.complexity)
   const skillIds = input.candidateSkillIds.filter(
     (skill, index, all) => all.indexOf(skill) === index && agentPolicy.skills.includes(skill),

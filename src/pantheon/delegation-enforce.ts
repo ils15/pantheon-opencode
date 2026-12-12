@@ -34,7 +34,11 @@
 
 // ─── Types ─────────────────────────────────────────────────────────────
 
-import { PANTHEON_AGENTS } from './delegation-policy.ts'
+import {
+  DENIED_DELEGATION_TARGETS,
+  type NonCanonicalTargetPredicate,
+  PANTHEON_AGENTS,
+} from './delegation-policy.ts'
 import type { GuardPathResolution } from './guard-path.ts'
 import { isAgentAllowed, type PermissionTaskConfig } from './permission-globs.ts'
 import { ZEUS_READ_DENY_PATTERNS } from './read-scope.ts'
@@ -138,7 +142,8 @@ export function normalizeDelegationAgent(agent: unknown): string | undefined {
  * deny blocks the target regardless of the matrix), then the static matrix
  * (zeus → anyone; athena/hermes → apollo only).
  *
- * A Pantheon caller may only reach a Pantheon target. `zeus` holds the host
+ * A Pantheon caller may only reach a Pantheon target — or, for `zeus` only,
+ * a custom project target the injected predicate vouches for. `zeus` holds the host
  * grant `task: {'*': allow}`, so without this rule the host would admit the
  * built-ins (`general`, `explore`) that the delegation policy forbids by name.
  * Callers outside the roster keep their existing outcome: they were never
@@ -148,12 +153,21 @@ export function isDelegationAllowed(
   callerAgent: unknown,
   targetAgent: unknown,
   permissionTask?: PermissionTaskConfig,
+  options?: { isAllowedNonCanonicalTarget?: NonCanonicalTargetPredicate | undefined },
 ): boolean {
   const caller = normalizeDelegationAgent(callerAgent)
   const target = normalizeDelegationAgent(targetAgent)
   if (caller === undefined || target === undefined) return false
   if (permissionTask !== undefined && !isAgentAllowed(permissionTask, target)) return false
-  if (PANTHEON_AGENTS.has(caller) && !PANTHEON_AGENTS.has(target)) return false
+  // Denylist first: `general`/`explore` are unreachable for every caller,
+  // even if a predicate wrongly vouches for them (defense in depth).
+  if (DENIED_DELEGATION_TARGETS.has(target)) return false
+  if (!PANTHEON_AGENTS.has(target)) {
+    // Non-canonical target: only zeus may reach a custom target the injected
+    // predicate vouches for (valid project agent). Default = deny.
+    return caller === 'zeus' && (options?.isAllowedNonCanonicalTarget?.(target) ?? false)
+  }
+  if (!PANTHEON_AGENTS.has(caller)) return false
   if (caller === 'zeus') return true
   return (caller === 'athena' || caller === 'hermes') && target === 'apollo'
 }
@@ -181,6 +195,8 @@ export interface EnforcementGuardOptions {
   isChildSession?: (sessionID: string) => boolean
   /** O5 permission.task glob rules — deny removes the target entirely. */
   permissionTask?: PermissionTaskConfig
+  /** Admission predicate for non-canonical custom targets (default deny). */
+  isAllowedNonCanonicalTarget?: NonCanonicalTargetPredicate
   /** Audit sink for denied runtime delegation attempts. */
   logger?: { warn?: (message: string) => void }
 }
@@ -544,7 +560,11 @@ export function createEnforcementGuard(input: {
         )
         throw new Error(`${prefix}: session ${hook.sessionID} is not an authorized root session`)
       }
-      if (!isDelegationAllowed(caller, target, input.options?.permissionTask)) {
+      if (
+        !isDelegationAllowed(caller, target, input.options?.permissionTask, {
+          isAllowedNonCanonicalTarget: input.options?.isAllowedNonCanonicalTarget,
+        })
+      ) {
         const reason =
           caller === undefined ? 'caller agent is unavailable' : 'agent/target is not allowed'
         input.options.logger?.warn?.(
