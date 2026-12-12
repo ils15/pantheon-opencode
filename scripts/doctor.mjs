@@ -3070,6 +3070,20 @@ function checkNodeRuntime(args = {}) {
 }
 
 /**
+ * Count skipped checks among doctor findings. A skipped check is an info
+ * finding whose message reports that it was skipped (e.g. a capability the
+ * current profile/target does not exercise). Sandbox installs can otherwise
+ * exit 0 with most checks skipped — a weak gate that looks all-green.
+ * @param {Array<{ category?: string, message?: string }>} findings
+ * @returns {number}
+ */
+export function countSkippedFindings(findings) {
+  return findings.filter(
+    (finding) => finding.category === 'info' && /skipped/i.test(finding.message ?? ''),
+  ).length
+}
+
+/**
  * Return the final doctor status message without masking blocking errors.
  * @param {{ error: number; warn: number }} summaryCounts
  * @param {number} summaryExitCode
@@ -3428,6 +3442,17 @@ async function main() {
   checkPermissionTaskPresence(args)
   checkUnsupportedFeatures(args)
   checkDecisionRouter(args)
+
+  // Weak gate: when skipped checks outnumber passed checks, most of the
+  // doctor never ran. Surface it as an explicit advisory WARN (exit code
+  // unchanged — warnings stay advisory) instead of an all-green summary.
+  const skippedCount = countSkippedFindings(results)
+  if (skippedCount > counts.pass) {
+    warn(
+      `Weak gate: ${skippedCount} skipped check(s) exceed ${counts.pass} passed check(s) — most checks did not run; do not treat this run as a full pass`,
+      { code: 'doctor_weak_gate', classification: 'weak-gate' },
+    )
+  }
 
   printSummary(args.target)
   if (jsonMode) writeDoctorJson(createDoctorJsonReport(args), exitCode)

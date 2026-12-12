@@ -16,6 +16,7 @@ import {
   classifyRequiredRuntimeFile,
   collectMcpConfigs,
   collectRegisteredPluginRefs,
+  countSkippedFindings,
   deriveInstalledAgentFiles,
   findMissingPermissionTask,
   getMcpServerEntries,
@@ -45,6 +46,22 @@ assert.doesNotMatch(
 
 const warningsOnly = summaryMessage({ error: 0, warn: 1 }, 0)
 assert.match(warningsOnly, /warnings are advisory/i, 'warnings-only summary remains advisory')
+
+// Weak gate (sandbox T02): when skipped checks outnumber passed checks, the
+// doctor must surface it as an explicit advisory WARN instead of an
+// all-green exit 0. Skipped checks are the info findings reporting a skip.
+assert.equal(
+  countSkippedFindings([
+    { category: 'info', message: 'Python runtime check skipped' },
+    { category: 'info', message: 'TUI plugin is not installed — check skipped' },
+    { category: 'info', message: 'Some hint without a skip' },
+    { category: 'pass', message: 'A check that happened to pass, skipped nothing' },
+    { category: 'warn', message: 'A warning mentioning skipped for another reason' },
+  ]),
+  2,
+  'only info findings reporting a skip count as skipped',
+)
+assert.equal(countSkippedFindings([]), 0, 'no findings means no skipped checks')
 
 assert.deepEqual(
   getMcpServerEntries({
