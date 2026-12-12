@@ -394,8 +394,11 @@ background_delegation:
 # map here and only narrows skill/agent recommendations with it. The
 # ENFORCED delegation matrix is code, not this file: see
 # src/pantheon/delegation-policy.ts and src/pantheon/delegation-enforce.ts
-# (zeus → anyone; athena/hermes → apollo only). "*": allow therefore
-# narrows nothing — it is the permissive default the router reads.
+# (zeus → any canonical agent or a valid project custom agent in
+# .opencode/agents/ per src/pantheon/project-agent-resolver.ts;
+# athena/hermes → apollo only; general/explore are denied for every
+# Pantheon caller). "*": allow therefore narrows nothing — it is the
+# permissive default the router reads.
 permission:
   task:
     "*": allow

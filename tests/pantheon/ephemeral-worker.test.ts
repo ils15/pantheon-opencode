@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -600,6 +600,100 @@ test('spawnEphemeralWorker integrates globalThis.__pantheonFileLeases, wallClock
     } else {
       ;(globalThis as { __pantheonFileLeases?: FileLeaseHook }).__pantheonFileLeases = prevLeases
     }
+    rmSync(parent, { recursive: true, force: true })
+  }
+})
+
+test('spawn_ephemeral accepts a valid project custom agent as baseAgent (resolveProjectAgent)', async () => {
+  const parent = mkdtempSync(join(tmpdir(), 'pantheon-eph-custom-'))
+  const repoDir = join(parent, 'repo')
+  try {
+    initGitRepo(repoDir)
+    mkdirSync(join(repoDir, '.opencode', 'agents'), { recursive: true })
+    writeFileSync(
+      join(repoDir, '.opencode', 'agents', 'custom-spec.md'),
+      '---\nname: custom-spec\nmode: subagent\npermission:\n  edit: deny\n  bash: deny\n  shell: deny\n---\nbody\n',
+    )
+    let createdAgent: string | undefined
+    const sessionDomain = {
+      create: async (opts?: { agent?: string }) => {
+        createdAgent = opts?.agent
+        return { id: 'ses-custom-1' }
+      },
+      prompt: async (input: {
+        sessionID: string
+        text: string
+        agents?: ReadonlyArray<{ readonly name: string }>
+      }) => {
+        assert.equal(input.agents?.[0]?.name, 'custom-spec')
+        const wtMatch = /worktree:\s*(\S+)/.exec(input.text)
+        const wt = wtMatch?.[1] ?? repoDir
+        const ledger = createStepLedgerTool(wt)
+        await ledger.execute(
+          {
+            action: 'record_verification',
+            stepKey: 'custom-base',
+            command: 'echo ok',
+            exitCode: 0,
+          },
+          { directory: wt },
+        )
+        await ledger.execute({ action: 'complete_step', stepKey: 'custom-base' }, { directory: wt })
+        return { ok: true }
+      },
+      wait: async () => ({ status: 'completed' }),
+      remove: async () => {},
+    }
+    const res = await spawnEphemeralWorker({
+      sessionDomain,
+      cwd: repoDir,
+      stepKey: 'custom-base',
+      role: 'custom-worker',
+      objective: 'Run with project custom baseAgent',
+      baseAgent: 'custom-spec',
+      isolateWorktree: false,
+    })
+    assert.equal(res.ok, true, res.error ?? 'spawn_ephemeral failed without an error message')
+    assert.equal(res.baseAgent, 'custom-spec')
+    assert.equal(createdAgent, 'custom-spec')
+  } finally {
+    rmSync(parent, { recursive: true, force: true })
+  }
+})
+
+test('spawn_ephemeral denies denylisted general as baseAgent even with a project file present', async () => {
+  const parent = mkdtempSync(join(tmpdir(), 'pantheon-eph-general-'))
+  const repoDir = join(parent, 'repo')
+  try {
+    initGitRepo(repoDir)
+    mkdirSync(join(repoDir, '.opencode', 'agents'), { recursive: true })
+    writeFileSync(
+      join(repoDir, '.opencode', 'agents', 'general.md'),
+      '---\nname: general\nmode: subagent\npermission:\n  edit: deny\n  bash: deny\n  shell: deny\n---\nbody\n',
+    )
+    let createCalls = 0
+    const sessionDomain = {
+      create: async () => {
+        createCalls += 1
+        return { id: 'ses-should-not-exist' }
+      },
+      prompt: async () => ({ ok: true }),
+      wait: async () => ({ status: 'completed' }),
+      remove: async () => {},
+    }
+    const res = await spawnEphemeralWorker({
+      sessionDomain,
+      cwd: repoDir,
+      stepKey: 'general-base',
+      role: 'general-worker',
+      objective: 'Must be denied',
+      baseAgent: 'general',
+      isolateWorktree: false,
+    })
+    assert.equal(res.ok, false)
+    assert.match(res.error ?? '', /general|denied|denylist|not a canonical/i)
+    assert.equal(createCalls, 0, 'no session may be created for a denylisted baseAgent')
+  } finally {
     rmSync(parent, { recursive: true, force: true })
   }
 })

@@ -200,6 +200,7 @@ import {
 } from './pantheon/model-overrides.ts'
 import type { NativeDecisionRequest } from './pantheon/native-decisions.ts'
 import { buildV2VisionPromptContext, type V2VisionRuntime } from './pantheon/native-vision.ts'
+import { createProjectAgentTargetPredicate } from './pantheon/project-agent-resolver.ts'
 import { buildPrefixCachedPrompt } from './pantheon/prompt-cache-order.ts'
 import { evaluateReproductionGate } from './pantheon/reproduction-gate.ts'
 import { getSharedBoard } from './pantheon/shared-board.ts'
@@ -2482,6 +2483,18 @@ const v2EnforcementGuard = createEnforcementGuard({
 })
 
 /**
+ * Admission predicate for non-canonical delegation targets (valid project
+ * agents in `<root>/.opencode/agents/`). The root is read at decision time
+ * from the host location the plugin was set up with, falling back to the
+ * process cwd — the same root the rest of the plugin anchors on. Resolution
+ * is fail-closed (see project-agent-resolver.ts) and touches the filesystem
+ * only for non-canonical, non-denylisted targets.
+ */
+const isAllowedProjectAgentTarget = createProjectAgentTargetPredicate(
+  () => activeHostWorkspaceDir ?? process.cwd(),
+)
+
+/**
  * Project a V2 `execute.before` event onto the two-argument shape
  * `createEnforcementGuard` was built for.
  *
@@ -2899,7 +2912,10 @@ async function registerV2ToolHooks(
         // shadow record per dispatch, and never blocks, retries, or queues.
         // The recorded verdict NEVER changes the dispatched model (shadow
         // contract); undefined (no-op) when the flag is off.
-        if (j3Observer !== undefined && isSubagentDispatchEvent(event)) {
+        if (
+          j3Observer !== undefined &&
+          isSubagentDispatchEvent(event, isAllowedProjectAgentTarget)
+        ) {
           void j3Observer(event)
         }
         // Delegation audit START record (#266). Deliberately AFTER every guard
@@ -3185,7 +3201,12 @@ async function registerV2PermissionHook(
         deny('permission resource target is malformed')
         return
       }
-      const hasPantheonTarget = targets.some((target) => PANTHEON_AGENTS.has(target ?? ''))
+      // A vouched custom project agent counts as a managed target too, so its
+      // origin is consumed and the shared policy evaluates the dispatch
+      // instead of falling into the empty-managed-set deny.
+      const hasPantheonTarget = targets.some(
+        (target) => PANTHEON_AGENTS.has(target ?? '') || isAllowedProjectAgentTarget(target ?? ''),
+      )
       let session: AuthoritativeSession | undefined
       if (hasPantheonTarget) {
         origin = subagentOrigins.consume(event)
@@ -3226,7 +3247,9 @@ async function registerV2PermissionHook(
 
       // Native-only resources remain under host policy. If a Pantheon target
       // appears anywhere, the shared policy evaluates the complete resource set.
-      decision = evaluateV2Delegation(event, session, event.effect, origin)
+      decision = evaluateV2Delegation(event, session, event.effect, origin, {
+        isAllowedNonCanonicalTarget: isAllowedProjectAgentTarget,
+      })
 
       // P8 (Phase 5): read the effect left in place and, only when the flag is
       // on and a declared rule matches, replace it with `deny`. Off by default,
@@ -3569,7 +3592,9 @@ export const plugin = define({
       }
     })
 
-    const subagentOrigins = new V2SubagentOriginRegistry()
+    const subagentOrigins = new V2SubagentOriginRegistry({
+      isAllowedNonCanonicalTarget: isAllowedProjectAgentTarget,
+    })
     const boundedRead = await prepareV2BoundedRead(context).catch(() => undefined)
     if (boundedRead === undefined) markUnsupported('bounded-read')
 

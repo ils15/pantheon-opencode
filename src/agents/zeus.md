@@ -65,6 +65,8 @@ skills:
 
 - **Prefix `>>` (Tier 2 Visual Contract):**
   - When the user's prompt begins with `>>`: DO NOT execute immediately. Trigger Tier 2 Visual Contract.
+  - `>>` counts only as the first token after leading whitespace; mid-text `>>` never triggers Tier 2. Bare `>>` (nothing after it) deepens the conversation's last task; with no prior task: Tier 1 silent + 1 clarifying `question`.
+  - Every Tier 2 starts with `Entendimento atual: <1 frase nas palavras do usuário>`; files are existence-checked or marked `(a confirmar)` — never invented (see `prompt-refinery`).
   - Present the structured engineering brief:
     - Slices table (`Slice | Focus Area | Target Files | Verification Gate`)
     - In Scope, Out of Scope & Negative Constraints

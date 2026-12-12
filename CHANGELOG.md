@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+<!-- Add new changes here.
+     Canonical sections (docs/RELEASING.md): ### 🆕 What's New (curated highlights, ≤6 bullets ≤140 chars) →
+     ### Added / Changed / Deprecated / Removed / Fixed / Security → ### ⚠️ Known Issues / ### ✅ Closed Issues.
+     `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
+     Running apply will move this section to a versioned entry and reset the template below. -->
+
+## [v2.7.2] - 2026-12-12
+
 ### Changed
 - **docs** — Node support range corrected: 26.0–26.2 are outside the supported range; the floor is `>=26.3.0`
 - **docs** — `MEMORY.md` now documents both `goal_*` surfaces (native plugin tools and Persistence MCP), which share names but not signatures or stores
@@ -18,10 +26,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - **ci** — the workflow-security check now exempts only the dist-tag reconcile step from the `WARNING`/`WARN` ban; the ban holds everywhere else
+- **delegation** — Zeus now delegates natively to a valid project custom agent (`.opencode/agents/<slug>.md`, `mode: subagent|all`) — no false `[delegation-deny]`; `general`/`explore` stay denied
+- **delegation** — a custom agent file deleted or edited to `primary` is denied at the next decision (fail-closed, no stale allow)
+- **agent-forge** — forged agents require restart/new session to load (host has no mid-session hot-load); afterwards Zeus delegation/`spawn_ephemeral` apply
 
 ### ⚠️ Known Issues
-- **release** — npm `beta` and `next` remain at 2.4.0: trusted publishing cannot manage those dist-tags (E403), so v2.7.1 moved `latest` only
-
+- **host** — an agent created mid-session is not hot-loaded (`Unknown agent` that session); restart/new session first, then delegate
+- **release** — npm `beta`/`next` stay at 2.4.0 (trusted publishing E403); 2.7.2 moves `latest` only, like 2.7.1
 ## [v2.7.1] - 2026-12-11
 
 ### 🆕 What's New

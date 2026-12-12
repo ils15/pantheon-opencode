@@ -19,7 +19,7 @@ import { promisify } from 'node:util'
 import { NON_EDIT_AGENTS } from './auto-permissions.ts'
 import { appendBoardMessage } from './board-messages.ts'
 import { getSharedBus } from './bus.ts'
-import { PANTHEON_AGENTS } from './delegation-policy.ts'
+import { DENIED_DELEGATION_TARGETS, PANTHEON_AGENTS } from './delegation-policy.ts'
 import { type KnownAgent, RETIRED_AGENT_ALIASES } from './model-agents.ts'
 import { scanInstalledSkills } from './skill-search-tool.ts'
 import { updateStepLedger } from './step-ledger.ts'
@@ -471,6 +471,13 @@ export async function spawnEphemeralWorker(
     error,
   })
   const sharedRoot = resolveSharedPantheonRoot(input.cwd)
+  // Denylisted host built-ins are never a valid baseAgent, even when a
+  // project file shadows the name (same denylist as native delegation).
+  if (DENIED_DELEGATION_TARGETS.has(baseAgent)) {
+    return failEarly(
+      `baseAgent "${baseAgent}" is a denylisted host built-in and cannot run as an ephemeral worker`,
+    )
+  }
   const isCanonical = PANTHEON_AGENTS.has(baseAgent)
   const projectAgent = isCanonical ? undefined : resolveProjectAgent(sharedRoot, baseAgent)
   if (!isCanonical && !projectAgent) {

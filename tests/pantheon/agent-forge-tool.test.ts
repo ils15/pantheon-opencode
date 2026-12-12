@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -160,6 +160,37 @@ test('pantheon_agent_forge blocks traversal names and allows canonical override 
       allowOverrideCanonical: true,
     })
     assert.equal(o.ok, true)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('forged project agent resolves as a valid custom delegation target', async () => {
+  const { resolveDelegationTarget } = await import('../../src/pantheon/project-agent-resolver.ts')
+  const dir = mkdtempSync(join(tmpdir(), 'pantheon-forge-resolve-'))
+  try {
+    const tool = createAgentForgeTool(dir)
+    const created = await run(tool, dir, {
+      action: 'create',
+      name: 'rust-embedded',
+      description: 'Rust no_std & embedded firmware specialist',
+      archetype: 'backend',
+    })
+    assert.equal(created.ok, true)
+    const res = resolveDelegationTarget(dir, 'rust-embedded')
+    assert.equal(res.kind, 'custom')
+    assert.equal(
+      res.allowed,
+      true,
+      'forge output must satisfy the delegation resolver (name + mode)',
+    )
+    // And the pre-fix denial shape is gone only for this valid file: a
+    // hand-broken copy (mode flipped to primary) denies again.
+    const path = join(dir, '.opencode', 'agents', 'rust-embedded.md')
+    writeFileSync(path, readFileSync(path, 'utf8').replace('mode: subagent', 'mode: primary'))
+    const t = new Date(Date.now() + 5000)
+    utimesSync(path, t, t)
+    assert.equal(resolveDelegationTarget(dir, 'rust-embedded').allowed, false)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

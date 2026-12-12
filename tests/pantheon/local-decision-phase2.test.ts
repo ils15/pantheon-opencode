@@ -154,14 +154,46 @@ function testDeterministicRefineHeuristic(): void {
     true,
     'EN multi-concern refines too',
   )
-  // The turn decision carries the flag end to end.
+  // Exemplo exato do dono: sem pontuação e sem acento, verbo conjugado curto
+  // (arruma + melhora = 2 concerns) dispara o refine.
+  assert.equal(
+    shouldRefine(
+      'arruma o login que ta quebrando e melhora o dashboard ta tudo ruim sem teste nenhum',
+    ),
+    true,
+    'pt conjugated stems without punctuation refine',
+  )
+  // Fronteira final obrigatória: 'cria' dentro de 'criação' e 'fix' dentro de
+  // 'fixture' NÃO contam como concern (texto longo com 2 conjunções, 0 concern).
+  assert.equal(
+    shouldRefine(
+      'a criação do fixture de testes ta estranha e o dashboard ta ruim e o login ta quebrado',
+    ),
+    false,
+    'criação/fixture do not count as concerns (final boundary)',
+  )
+  // Fallback conservador: 1 concern real + >=16 palavras + >=2 conjunções,
+  // mesmo com cláusulas curtas descartadas pelo filtro antigo.
+  assert.equal(
+    shouldRefine(
+      'melhora e ta ruim e o dashboard ta todo quebrado sem teste nenhum e a fonte ta pequena demais',
+    ),
+    true,
+    'fallback: 1 concern + long text + 2+ conjunctions refines',
+  )
+  // Sinal interno de roteamento: o flag viaja na decisão da vez, mas NÃO muda
+  // o prompt (applyTurnDecisionToPrompt ignora) e nunca força `question`.
   process.env.PANTHEON_LOCAL_DECISION_ROUTER = '1'
   try {
     const decision = localDecisionForTest(
       'refatora o dashboard: calculos errados, abas separadas, fonte ruim',
       samplePolicy(),
     )
-    assert.equal(decision.refineRecommended, true, 'the flag rides the turn decision')
+    assert.equal(
+      decision.refineRecommended,
+      true,
+      'sinal interno presente na decisão (não altera o prompt)',
+    )
   } finally {
     delete process.env.PANTHEON_LOCAL_DECISION_ROUTER
   }

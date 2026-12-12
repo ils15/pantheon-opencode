@@ -1,5 +1,13 @@
 import { strict as assert } from 'node:assert'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import Module, { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -3612,7 +3620,9 @@ async function main(): Promise<void> {
     return captured
   }
 
-  async function setupCapturingPermissionHooks(): Promise<CapturedPermissionHooks> {
+  async function setupCapturingPermissionHooks(
+    overrides: Record<string, unknown> = {},
+  ): Promise<CapturedPermissionHooks> {
     const captured: CapturedPermissionHooks = {}
     await plugin.setup(
       makeBaseContext({
@@ -3631,6 +3641,7 @@ async function main(): Promise<void> {
         session: {
           get: async ({ sessionID }: { sessionID: string }) => ({ id: sessionID }),
         },
+        ...overrides,
       }) as never,
     )
     return captured
@@ -3686,6 +3697,88 @@ async function main(): Promise<void> {
     await captured.evaluate?.(permissionEvent)
     assert.equal(permissionEvent.effect, 'ask')
     assert.equal(permissionEvent.message, 'host approval required')
+  })
+
+  test('registered hooks admit zeus → valid project custom agent and deny zeus → general', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pantheon-custom-delegation-'))
+    try {
+      mkdirSync(join(dir, '.opencode', 'agents'), { recursive: true })
+      writeFileSync(
+        join(dir, '.opencode', 'agents', 'spec-x.md'),
+        '---\nname: spec-x\nmode: subagent\n---\nbody\n',
+      )
+      // A project file shadowing a denylisted built-in must not admit it.
+      writeFileSync(
+        join(dir, '.opencode', 'agents', 'general.md'),
+        '---\nname: general\nmode: subagent\n---\nbody\n',
+      )
+      const captured = await setupCapturingPermissionHooks({ location: { directory: dir } })
+      assert.equal(typeof captured.toolBefore, 'function')
+      assert.equal(typeof captured.evaluate, 'function')
+
+      // Zeus → spec-x (valid custom): origin captured, evaluate leaves allow.
+      await captured.toolBefore?.({
+        tool: 'subagent',
+        sessionID: 'ses_custom_ok',
+        agent: 'zeus',
+        messageID: 'msg_custom_ok',
+        id: 'call_custom_ok',
+        input: { agent: 'spec-x' },
+      })
+      const customEvent = {
+        action: 'subagent',
+        resources: ['spec-x'],
+        sessionID: 'ses_custom_ok',
+        agent: 'zeus',
+        source: { type: 'tool', messageID: 'msg_custom_ok', id: 'call_custom_ok' },
+        effect: 'allow',
+        message: '',
+      }
+      await captured.evaluate?.(customEvent)
+      assert.equal(
+        customEvent.effect,
+        'allow',
+        'zeus → valid project custom agent must be admitted',
+      )
+
+      // Zeus → general (denylisted, file present): denied, and the
+      // [delegation-deny] diagnostic line is preserved in hooks.log.
+      const hooksLog = join(process.cwd(), '.pantheon', 'logs', 'hooks.log')
+      const hooksBefore = existsSync(hooksLog) ? readFileSync(hooksLog, 'utf8') : ''
+      await captured.toolBefore?.({
+        tool: 'subagent',
+        sessionID: 'ses_custom_deny',
+        agent: 'zeus',
+        messageID: 'msg_custom_deny',
+        id: 'call_custom_deny',
+        input: { agent: 'general' },
+      })
+      const deniedEvent = {
+        action: 'subagent',
+        resources: ['general'],
+        sessionID: 'ses_custom_deny',
+        agent: 'zeus',
+        source: { type: 'tool', messageID: 'msg_custom_deny', id: 'call_custom_deny' },
+        effect: 'allow',
+        message: '',
+      }
+      await captured.evaluate?.(deniedEvent)
+      assert.equal(
+        deniedEvent.effect,
+        'deny',
+        'zeus → general must be denied despite the project file',
+      )
+      assert.match(deniedEvent.message, /delegation denied/)
+      const hooksAfter = existsSync(hooksLog) ? readFileSync(hooksLog, 'utf8') : ''
+      const appended = hooksAfter.slice(hooksBefore.length)
+      assert.match(
+        appended,
+        /\[delegation-deny\] caller=zeus target=general/,
+        'deny diagnostic preserved',
+      )
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   test('the registered evaluate hook leaves decision.egress to the host rules', async () => {

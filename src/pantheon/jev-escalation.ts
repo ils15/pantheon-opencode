@@ -76,7 +76,11 @@
 
 import { createHash } from 'node:crypto'
 import { observeShadow, type ShadowSink } from './decision-shadow.ts'
-import { PANTHEON_AGENTS } from './delegation-policy.ts'
+import {
+  DENIED_DELEGATION_TARGETS,
+  type NonCanonicalTargetPredicate,
+  PANTHEON_AGENTS,
+} from './delegation-policy.ts'
 import { type GatedNativeJevRuntime, runGatedNativeJevCall } from './jev-decision-tool.ts'
 import { consumeJevDecisionResult } from './jev-decisions.ts'
 import { mapGateFailureToSkipReason } from './jev-risk-gate.ts'
@@ -184,12 +188,16 @@ export function containsRiskWord(briefText: unknown): boolean {
 
 /**
  * The delegate target of a native `subagent` dispatch event: the canonical
- * lowercase agent id, or `undefined` for anything else (wrong tool, malformed
- * input, non-canonical target). Mirrors the origin registry's own target
+ * lowercase agent id, a vouched custom project target (when a predicate is
+ * supplied), or `undefined` for anything else (wrong tool, malformed input,
+ * unvouched non-canonical target). Mirrors the origin registry's own target
  * validation so the observer and the delegation policy agree on what a
  * dispatch is.
  */
-export function subagentDispatchTarget(event: unknown): string | undefined {
+export function subagentDispatchTarget(
+  event: unknown,
+  isAllowedNonCanonicalTarget?: NonCanonicalTargetPredicate,
+): string | undefined {
   if (!isRecord(event)) return undefined
   if (event.tool !== 'subagent') return undefined
   const input = event.input
@@ -197,12 +205,20 @@ export function subagentDispatchTarget(event: unknown): string | undefined {
   const agent = input.agent
   if (typeof agent !== 'string') return undefined
   const normalized = agent.trim().toLowerCase()
-  return PANTHEON_AGENTS.has(normalized) ? normalized : undefined
+  if (PANTHEON_AGENTS.has(normalized)) return normalized
+  // Custom project targets classify only when the injected resolver
+  // predicate vouches for them (default: unseen). Denylisted built-ins
+  // never classify, predicate or not.
+  if (DENIED_DELEGATION_TARGETS.has(normalized)) return undefined
+  return isAllowedNonCanonicalTarget?.(normalized) === true ? normalized : undefined
 }
 
 /** Whether one event is a delegate dispatch the observer may classify. */
-export function isSubagentDispatchEvent(event: unknown): boolean {
-  return subagentDispatchTarget(event) !== undefined
+export function isSubagentDispatchEvent(
+  event: unknown,
+  isAllowedNonCanonicalTarget?: NonCanonicalTargetPredicate,
+): boolean {
+  return subagentDispatchTarget(event, isAllowedNonCanonicalTarget) !== undefined
 }
 
 /**

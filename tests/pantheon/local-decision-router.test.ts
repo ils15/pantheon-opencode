@@ -320,6 +320,42 @@ function testOrchestrationFiltersRoutingGrantsAndRequiresZeus(): void {
   assert.equal(missingGrants.reasonCode, 'POLICY_UNAVAILABLE')
 }
 
+function testOrchestrationCustomCandidateRequiresPredicate(): void {
+  const policy = samplePolicy()
+  const zeusPolicy = policy.agents.zeus
+  assert.ok(zeusPolicy)
+  zeusPolicy.canDelegateTo = [...zeusPolicy.canDelegateTo, 'spec-x']
+  const input = sampleOrchestrationInput({ candidateAgents: ['spec-x'], domain: null })
+
+  const withoutPredicate = recommendLocalOrchestration(input, 'zeus', policy)
+  assert.equal(withoutPredicate.decision, 'abstain')
+  assert.equal(withoutPredicate.reasonCode, 'NO_ELIGIBLE_CANDIDATE')
+
+  const withPredicate = recommendLocalOrchestration(input, 'zeus', policy, {
+    isAllowedNonCanonicalTarget: (t: string) => t === 'spec-x',
+  })
+  assert.equal(
+    withPredicate.decision,
+    'recommend',
+    'advisory must not deny a vouched custom candidate',
+  )
+  assert.equal(withPredicate.agent, 'spec-x')
+  assert.equal(withPredicate.action, 'advisory_only')
+
+  const deniedCandidate = recommendLocalOrchestration(
+    sampleOrchestrationInput({ candidateAgents: ['general'], domain: null }),
+    'zeus',
+    policy,
+    { isAllowedNonCanonicalTarget: () => true },
+  )
+  assert.equal(
+    deniedCandidate.decision,
+    'abstain',
+    'denylist beats an always-true predicate in advisory too',
+  )
+  assert.equal(deniedCandidate.reasonCode, 'NO_ELIGIBLE_CANDIDATE')
+}
+
 async function testLocalPolicyLoadsCanonicalRoutingAndGrantData(): Promise<void> {
   const policy = await loadLocalDecisionPolicy()
   assert.ok(policy)
@@ -339,6 +375,7 @@ testOrchestrationFastPathIsAdvisoryAndCatalogFiltered()
 testOrchestrationAbstainsWhenCandidatesAreNotUniquelyResolved()
 testOrchestrationFiltersRoutingGrantsAndRequiresZeus()
 testGateStatusInfluencesTheDecision()
+testOrchestrationCustomCandidateRequiresPredicate()
 await testLocalPolicyLoadsCanonicalRoutingAndGrantData()
 
 console.log('local decision router tests passed')
