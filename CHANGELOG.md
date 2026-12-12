@@ -13,6 +13,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+## [v2.7.3] - 2026-12-12
+
+### Changed
+- **prompts** — rendered Zeus prompt measured via `generateAgentPrompt`: 31,932 bytes now vs 38,448 at v2.5.1, same method (T10)
+- **prompts** — the historical −19% cut figure was not reproduced same-method (cut commit: 38,448 → 31,524 bytes) and is not restated here (T10)
+- **packaging** — brand PNGs in `docs/assets/brand/` stay repo-docs-only: no runtime/TUI/GUI code loads them from the installed package (T05)
+
+### Fixed
+- **mcp** — bridge `serverInfo.version` now reads `package.json` at startup; the stale hardcoded `2.2.0` is gone (T03)
+- **doctor** — skipped checks outnumbering passed checks now emit an advisory `doctor_weak_gate` WARN; exit code unchanged (T02)
+
+### ⚠️ Known Issues
+- **release** — publishing 2.7.3 aligns `beta`/`next`/`latest` at 2.7.3; the v2.7.2 note above (“beta/next stay at 2.4.0”) did not match the live tags, which were all 2.7.2 (T22)
+
 ## [v2.7.2] - 2026-12-12
 
 ### Changed

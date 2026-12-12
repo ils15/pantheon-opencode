@@ -34,6 +34,17 @@ import { ensureLegacyStoresMigratedOnce } from '../pantheon/legacy-store-migrati
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(__dirname, '..', '..')
 
+// Single source of truth for the advertised server version: package.json.
+// A hardcoded copy previously drifted to '2.2.0' while the package was 2.7.2.
+const PACKAGE_VERSION = (() => {
+  try {
+    const version = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version
+    return typeof version === 'string' && version !== '' ? version : '0.0.0'
+  } catch {
+    return '0.0.0'
+  }
+})()
+
 // ── Security & Path Confinement Helpers ────────────────────────────────
 
 const SAFE_SEGMENT_RE = /^[a-zA-Z0-9._:-]{1,128}$/
@@ -829,7 +840,7 @@ rl.on('line', async (line) => {
           },
           serverInfo: {
             name: serverType === 'all' ? 'pantheon-mcp-native' : serverType,
-            version: '2.2.0',
+            version: PACKAGE_VERSION,
           },
         })
         break
