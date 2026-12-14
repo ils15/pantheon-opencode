@@ -165,30 +165,28 @@ function stubRuntime(overrides: Partial<V2JevDecisionRuntime> = {}): {
 
 function testProviderMapping(): void {
   assert.deepEqual(NATIVE_JEV_HOST_PROVIDERS, {
-    'typesafe-jev': 'typesafe-ai',
-    'opencode-console-jev': 'opencode',
     'openrouter-jev': 'openrouter',
-    'vercel-gateway-jev': 'vercel-ai-gateway',
-    'cloudflare-workers-jev': 'cloudflare-workers-ai',
+    'opencode-go-jev': 'opencode-go',
+    'opencode-console-jev': 'opencode',
   })
   assert.equal(isNativeJevProvider('opencode-console-jev'), true)
+  assert.equal(isNativeJevProvider('opencode-go-jev'), true)
   assert.equal(isNativeJevProvider('openrouter-jev'), true)
-  assert.equal(isNativeJevProvider('vercel-gateway-jev'), true)
-  assert.equal(isNativeJevProvider('cloudflare-workers-jev'), true)
   assert.equal(isNativeJevProvider('openai-decisions'), false)
+  assert.equal(isNativeJevProvider('typesafe-jev'), false)
   assert.equal(isNativeJevProvider('local'), false)
 }
 
 function testFilterNativeCandidates(): void {
   const candidates = [
-    { provider: 'opencode-console-jev', model: 'jev-1.13' },
+    { provider: 'opencode-console-jev', model: 'jev-1.13-free' },
     { provider: 'openai-decisions', model: 'gpt-6-luna' },
-    { provider: 'typesafe-jev', model: 'jev-1.14.0' },
+    { provider: 'openrouter-jev', model: 'typesafe/jev-1.14' },
   ]
   const valid = filterNativeCapValidCandidates(candidates, ADMISSION_OK)
   assert.deepEqual(valid, [
-    { provider: 'opencode-console-jev', model: 'jev-1.13' },
-    { provider: 'typesafe-jev', model: 'jev-1.14.0' },
+    { provider: 'opencode-console-jev', model: 'jev-1.13-free' },
+    { provider: 'openrouter-jev', model: 'typesafe/jev-1.14' },
   ])
   assert.deepEqual(filterNativeCapValidCandidates(candidates, ADMISSION_DENIED), [])
 }
@@ -239,11 +237,11 @@ function testRouteSelection(): void {
   assert.ok(resolved.ok)
   assert.deepEqual(resolved.ok ? resolved.selection.route.model : null, {
     providerID: 'opencode',
-    id: 'jev-1.13',
+    id: 'jev-1.13-free',
   })
   if (resolved.ok) {
     assert.equal(resolved.selection.accountingProvider, 'opencode-console')
-    assert.equal(resolved.selection.model, 'jev-1.13')
+    assert.equal(resolved.selection.model, 'jev-1.13-free')
   }
 
   assert.equal(resolveNativeJevRoute(enabled, ADMISSION_DENIED).ok, false)
@@ -272,8 +270,8 @@ function testRouteSelection(): void {
     ...enabled,
     selection: { mode: 'auto' },
     enabled_candidates: [
-      { provider: 'opencode-console-jev', model: 'jev-1.13' },
-      { provider: 'typesafe-jev', model: 'jev-1.14.0' },
+      { provider: 'opencode-console-jev', model: 'jev-1.13-free' },
+      { provider: 'openrouter-jev', model: 'typesafe/jev-1.14' },
     ],
   }
   assert.deepEqual(resolveNativeJevRoute(auto, ADMISSION_OK), {
@@ -872,7 +870,7 @@ async function testToolGateChain(): Promise<void> {
       assert.equal(ok.decideCalls.length, 1)
       assert.deepEqual(ok.permissionRequests.length, 1)
       assert.deepEqual(ok.permissionRequests[0]?.resources, [
-        nativeJevPermissionResource('opencode', 'jev-1.13'),
+        nativeJevPermissionResource('opencode', MODEL),
       ])
       assert.deepEqual(ok.permissionRequests[0]?.agent, 'zeus')
       const parsed = JSON.parse(output) as {
@@ -886,7 +884,7 @@ async function testToolGateChain(): Promise<void> {
       assert.equal(parsed.effect, 'none')
       assert.deepEqual(parsed.route, {
         providerID: 'opencode',
-        id: 'jev-1.13',
+        id: MODEL,
         billing: 'OpenCode Console',
       })
       assert.deepEqual(parsed.answers[0]?.choice, 'hermes')
@@ -1227,6 +1225,140 @@ async function testRefusalDetailIsSanitized(): Promise<void> {
   })
 }
 
+async function testSpecificAdmissionDenialReasons(): Promise<void> {
+  // 1. Period mismatch must surface PERIOD_MISMATCH + hint instead of NO_ELIGIBLE_CANDIDATE.
+  const mismatchEnv = sandbox()
+  await withEnvironment(mismatchEnv, async () => {
+    const provider = 'openrouter-jev'
+    const model = 'typesafe/jev-1.13'
+    writeUserDecisionRouterConfig({
+      schema_version: 2,
+      enabled: true,
+      selection: { mode: 'explicit', provider, model },
+      egress_consent: true,
+      enabled_candidates: [{ provider, model }],
+    })
+    const now = new Date()
+    const prevDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 15))
+    const prevPeriod = prevDate.toISOString().slice(0, 7)
+    const wallPeriod = now.toISOString().slice(0, 7)
+    const ledger = openLocalDecisionBudgetLedger({
+      dbPath: resolveLocalDecisionBudgetDbPath(),
+      clock: () => prevDate.getTime(),
+    })
+    try {
+      ledger.configureUserCaps({ monthlyCapMicros: 5_000_000, perDecisionCapMicros: 100_000 })
+      ledger.configureProviderCaps('openrouter', {
+        monthlyCapMicros: 5_000_000,
+        perDecisionCapMicros: 100_000,
+      })
+      ledger.configureModelCaps('openrouter', model, {
+        monthlyCapMicros: 5_000_000,
+        perDecisionCapMicros: 100_000,
+      })
+      assert.equal(ledger.confirmBudgetPeriod(null, prevPeriod).status, 'confirmed')
+    } finally {
+      ledger.close()
+    }
+    const stub = stubRuntime()
+    const out = JSON.parse(
+      await runJevDecision(
+        TOOL_INPUT,
+        { sessionID: 'ses_pm', messageID: 'msg_pm', agent: 'zeus' },
+        stub.runtime,
+      ),
+    ) as { reasonCode: string; detail?: string; hint?: string }
+    assert.equal(out.reasonCode, 'PERIOD_MISMATCH')
+    assert.equal(out.detail, 'openrouter-jev/typesafe/jev-1.13:period-mismatch')
+    assert.ok(out.hint?.includes(`--current ${prevPeriod} --next ${wallPeriod}`))
+    assert.equal(stub.decideCalls.length, 0)
+  })
+
+  // 2. Unconfirmed period and missing cap must surface PERIOD_UNCONFIRMED / NO_CAP.
+  const noCapEnv = sandbox()
+  await withEnvironment(noCapEnv, async () => {
+    writeEnabledConfig()
+    const stub = stubRuntime()
+    const out = JSON.parse(
+      await runJevDecision(
+        TOOL_INPUT,
+        { sessionID: 'ses_nc', messageID: 'msg_nc', agent: 'zeus' },
+        stub.runtime,
+      ),
+    ) as { reasonCode: string; hint?: string }
+    assert.equal(out.reasonCode, 'NO_CAP')
+    assert.ok(out.hint?.includes('setup-model'))
+  })
+
+  // 3. UnsupportedModelError carries actionable restart/credential hint.
+  const unsupportedEnv = sandbox()
+  await withEnvironment(unsupportedEnv, async () => {
+    writeEnabledConfig()
+    confirmCaps()
+    const err = new Error('model not found')
+    err.name = 'Generate.UnsupportedModelError'
+    const stub = stubRuntime({
+      decide: async () => {
+        throw err
+      },
+    })
+    const out = JSON.parse(
+      await runJevDecision(
+        TOOL_INPUT,
+        { sessionID: 'ses_um', messageID: 'msg_um', agent: 'zeus' },
+        stub.runtime,
+      ),
+    ) as { reasonCode: string; detail?: string; hint?: string }
+    assert.equal(out.reasonCode, 'DECISION_CALL_FAILED')
+    assert.equal(out.detail, 'Generate.UnsupportedModelError')
+    assert.ok(out.hint?.includes('restart OpenCode'))
+  })
+
+  // 4. opencode-go-jev resolves to opencode-go and reconciles usage.
+  const goEnv = sandbox()
+  await withEnvironment(goEnv, async () => {
+    writeUserDecisionRouterConfig({
+      schema_version: 2,
+      enabled: true,
+      selection: { mode: 'explicit', provider: 'opencode-go-jev', model: 'jev-1.14' },
+      egress_consent: true,
+      enabled_candidates: [{ provider: 'opencode-go-jev', model: 'jev-1.14' }],
+    })
+    const ledger = openLocalDecisionBudgetLedger({
+      dbPath: resolveLocalDecisionBudgetDbPath(),
+    })
+    try {
+      const period = new Date().toISOString().slice(0, 7)
+      ledger.configureUserCaps({ monthlyCapMicros: 5_000_000, perDecisionCapMicros: 100_000 })
+      ledger.configureProviderCaps('opencode-go', {
+        monthlyCapMicros: 5_000_000,
+        perDecisionCapMicros: 100_000,
+      })
+      ledger.configureModelCaps('opencode-go', 'jev-1.14', {
+        monthlyCapMicros: 5_000_000,
+        perDecisionCapMicros: 100_000,
+      })
+      assert.equal(ledger.confirmBudgetPeriod(null, period).status, 'confirmed')
+    } finally {
+      ledger.close()
+    }
+    const stub = stubRuntime()
+    const out = JSON.parse(
+      await runJevDecision(
+        TOOL_INPUT,
+        { sessionID: 'ses_go', messageID: 'msg_go', agent: 'zeus' },
+        stub.runtime,
+      ),
+    ) as { advisory: boolean; route?: { providerID: string; id: string } }
+    assert.equal(out.advisory, true)
+    assert.deepEqual(out.route, {
+      providerID: 'opencode-go',
+      id: 'jev-1.14',
+      billing: 'OpenCode Go',
+    })
+  })
+}
+
 testProviderMapping()
 testFilterNativeCandidates()
 testRouteSelection()
@@ -1238,6 +1370,7 @@ testLedgerSettlement()
 await testToolGateChain()
 await testToolEnvelopeAppliesToPresets()
 await testRefusalDetailIsSanitized()
+await testSpecificAdmissionDenialReasons()
 await testCallerMatrix()
 
 testRegistrationContract()

@@ -159,6 +159,41 @@ function runConcurrentConfirm(
   })
 }
 
+function testReleasePriorPeriodHoldsArchivesClosedMonthsOnly(): void {
+  withTempDir((directory) => {
+    const dbPath = join(directory, 'ledger.sqlite')
+    let currentTime = Date.UTC(2026, 10, 15)
+    const ledger = openLocalDecisionBudgetLedger({ dbPath, clock: () => currentTime })
+    try {
+      configure(ledger, {
+        provider: 'openrouter',
+        model: 'typesafe/jev-1.13',
+        period: '2026-11',
+        modelCaps: { monthly: 100, decision: 20 },
+      })
+      const novHold = ledger.reserve('openrouter', 'typesafe/jev-1.13')
+      assert.equal(novHold.status, 'reserved')
+
+      currentTime = Date.UTC(2026, 11, 14)
+      assert.equal(ledger.confirmBudgetPeriod('2026-11', '2026-12').status, 'confirmed')
+      const decHold = ledger.reserve('openrouter', 'typesafe/jev-1.13')
+      assert.equal(decHold.status, 'reserved')
+
+      const released = ledger.releasePriorPeriodHolds('2026-12', 'closed november holds')
+      assert.deepEqual(released, { released: 1, freedMicros: 20 })
+      const archived = ledger.listReleasedHolds(10)
+      assert.equal(archived.length, 1)
+      assert.equal(archived[0]?.period, '2026-11')
+      assert.equal(archived[0]?.reason, 'closed november holds')
+      const remaining = ledger.listUncertainReservations()
+      assert.equal(remaining.length, 1)
+      assert.equal(remaining[0]?.period, '2026-12')
+    } finally {
+      ledger.close()
+    }
+  })
+}
+
 function testDefaultPathUsesUserStateDirectory(): void {
   assert.equal(
     resolveLocalDecisionBudgetDbPath({ XDG_STATE_HOME: '/tmp/user-state', HOME: '/home/example' }),
@@ -1315,5 +1350,6 @@ testFailedVersionOneMigrationRollsBackCompletely()
 testUnversionedNonemptyAndIncompatibleDatabasesAreRejected()
 testCorruptLockedUnavailableAndSymlinkPathsFailClosed()
 testPrivatePathPermissionsAndPruneResolvedButNotPendingPeriods()
+testReleasePriorPeriodHoldsArchivesClosedMonthsOnly()
 
 console.log('local decision budget ledger tests passed')

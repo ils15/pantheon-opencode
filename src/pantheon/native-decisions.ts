@@ -94,6 +94,18 @@ export function findRouteKind(
   if (model.providerID === 'opencode') {
     return { kind: 'custom-decision', billing: 'OpenCode Console' }
   }
+  if (model.providerID === 'opencode-go') {
+    return { kind: 'custom-decision', billing: 'OpenCode Go' }
+  }
+  if (model.providerID === 'vercel-ai-gateway') {
+    return { kind: 'custom-decision', billing: 'Vercel AI Gateway' }
+  }
+  if (model.providerID === 'typesafe-ai') {
+    return { kind: 'custom-decision', billing: 'TypeSafe AI' }
+  }
+  if (model.providerID === 'cloudflare-workers-ai') {
+    return { kind: 'custom-decision', billing: 'Cloudflare Workers AI' }
+  }
   return { kind: 'custom-decision', billing: 'Provider configured in OpenCode' }
 }
 

@@ -95,6 +95,8 @@ export interface V2JevDecisionRuntime {
    * verify) stay Zeus-only regardless.
    */
   readonly specialistCallers?: readonly string[]
+  /** Opt-in: automatically advance a 1-month period mismatch on gated calls. */
+  readonly autoRollover?: boolean
   /**
    * Raw host skill registry (`ctx.skill.list()`); optional. Its entries extend
    * the skills preset so installed Agent Skills become decidable.
@@ -228,6 +230,8 @@ export type GatedNativeJevRuntime = Pick<V2JevDecisionRuntime, 'decide'> & {
    * Zeus only. Preset modes stay Zeus-only regardless.
    */
   readonly specialistCallers?: readonly string[]
+  /** Opt-in: automatically advance a 1-month period mismatch on gated calls. */
+  readonly autoRollover?: boolean
 }
 
 /** One completed, settled native Jev call: gates passed, usage reconciled. */
@@ -247,8 +251,10 @@ export type GatedNativeJevCallResult =
   | {
       readonly ok: false
       readonly reasonCode: GatedNativeJevFailure
-      /** Sanitized error CLASS only (`TypeError`, …); set for call failures. */
+      /** Sanitized error CLASS only (`TypeError`, …) or candidate denial token. */
       readonly detail?: string
+      /** Bounded remediation hint (no secrets, no raw error messages). */
+      readonly hint?: string
       /** Host's provider-layer reason class (`rate_limit`, …); no message text. */
       readonly providerReason?: string
       /** Integer HTTP status from the provider layer, when the host sets one. */
@@ -312,18 +318,47 @@ export async function runGatedNativeJevCall(params: {
 
   const ledger = openLocalDecisionBudgetLedger({ dbPath: resolveLocalDecisionBudgetDbPath() })
   try {
-    const selection = resolveNativeJevRoute(
-      config,
-      (provider, model) => ledger.canReserve(provider, model).status === 'eligible',
+    let selection = resolveNativeJevRoute(config, (provider, model) =>
+      ledger.canReserve(provider, model),
     )
-    if (!selection.ok) return { ok: false, reasonCode: selection.reasonCode }
-
-    // Cloudflare Workers AI has no supported native-usage evidence parser yet.
-    // Reject its Jev route before permission, request preparation, or budget
-    // reservation; otherwise the provider could be called and leave a pending
-    // reservation when reconciliation cannot be verified.
-    if (selection.selection.provider === 'cloudflare-workers-jev') {
-      return { ok: false, reasonCode: 'USAGE_EVIDENCE_UNAVAILABLE' }
+    if (
+      !selection.ok &&
+      selection.reasonCode === 'PERIOD_MISMATCH' &&
+      params.runtime.autoRollover === true
+    ) {
+      const wallPeriod = new Date().toISOString().slice(0, 7)
+      const activePeriod = ledger.getActiveBudgetPeriod()
+      if (activePeriod !== null && activePeriod !== wallPeriod) {
+        const rolled = ledger.confirmBudgetPeriod(activePeriod, wallPeriod)
+        if (rolled.status === 'confirmed') {
+          selection = resolveNativeJevRoute(config, (provider, model) =>
+            ledger.canReserve(provider, model),
+          )
+        }
+      }
+    }
+    if (!selection.ok) {
+      const wallPeriod = new Date().toISOString().slice(0, 7)
+      const activePeriod = ledger.getActiveBudgetPeriod()
+      const hint =
+        selection.reasonCode === 'PERIOD_MISMATCH'
+          ? `Ledger period (${activePeriod ?? 'none'}) != current UTC month (${wallPeriod}). Run: decision-router period confirm --current ${activePeriod ?? 'none'} --next ${wallPeriod}`
+          : selection.reasonCode === 'PERIOD_UNCONFIRMED'
+            ? `Budget period is unconfirmed. Run: decision-router period confirm --current none --next ${wallPeriod}`
+            : selection.reasonCode === 'NO_CAP'
+              ? 'Budget caps are missing for user/provider/model. Run: decision-router setup-model <provider>/<model> --monthly-usd <N> --per-decision-usd <N>'
+              : selection.reasonCode === 'PER_DECISION_CAP_EXCEEDED' ||
+                  selection.reasonCode === 'MONTHLY_CAP_EXCEEDED'
+                ? 'Configured budget cap is exhausted or below the per-decision reservation. Check: decision-router status / caps'
+                : selection.reasonCode === 'BUDGET_FROZEN'
+                  ? 'Budget is frozen for the current period due to an unresolved reconciliation failure. Run: decision-router holds'
+                  : undefined
+      return {
+        ok: false,
+        reasonCode: selection.reasonCode,
+        ...(selection.detail === undefined ? {} : { detail: selection.detail }),
+        ...(hint === undefined ? {} : { hint }),
+      }
     }
 
     if (typeof params.runtime.permissionAssert !== 'function') {
@@ -364,6 +399,7 @@ export async function runGatedNativeJevCall(params: {
         ok: false
         reasonCode: 'DECISION_CALL_FAILED'
         detail: string
+        hint?: string
         providerReason?: string
         status?: number
         retryAfterMs?: number
@@ -385,6 +421,17 @@ export async function runGatedNativeJevCall(params: {
         errRecord.retryAfterMs > 0
       ) {
         failure.retryAfterMs = Math.round(errRecord.retryAfterMs)
+      }
+      if (failure.detail.includes('UnsupportedModel')) {
+        failure.hint =
+          'Host did not recognize the configured provider/model. If you ran setup-model recently, restart OpenCode; also check `decision-router doctor` for missing API key env vars.'
+      } else if (
+        failure.status === 401 ||
+        failure.status === 403 ||
+        failure.providerReason === 'auth'
+      ) {
+        failure.hint =
+          'Provider authentication failed. Export the required API key env var (or run /connect) and restart OpenCode; check `decision-router doctor`.'
       }
       return failure
     }
@@ -715,7 +762,11 @@ export async function runJevDecision(
         runtime.shadowSink,
       )
     }
-    if (result.detail === undefined && result.providerReason === undefined) {
+    if (
+      result.detail === undefined &&
+      result.hint === undefined &&
+      result.providerReason === undefined
+    ) {
       return refusal(result.reasonCode)
     }
     // Refusal with the error CLASS only (`TypeError`, `RangeError`, …) plus
@@ -727,6 +778,7 @@ export async function runJevDecision(
       effect: 'none',
       reasonCode: result.reasonCode,
       ...(result.detail === undefined ? {} : { detail: result.detail }),
+      ...(result.hint === undefined ? {} : { hint: result.hint }),
       ...(result.providerReason === undefined ? {} : { providerReason: result.providerReason }),
       ...(result.status === undefined ? {} : { status: result.status }),
       ...(result.retryAfterMs === undefined ? {} : { retryAfterMs: result.retryAfterMs }),

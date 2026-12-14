@@ -14194,27 +14194,19 @@ var DEFAULT_DECISION_ROUTER_CONFIG = Object.freeze({
   egress_consent: false
 });
 var DECISION_ROUTER_MODELS = Object.freeze({
-  "openai-decisions": Object.freeze(["gpt-6-luna"]),
-  "typesafe-jev": Object.freeze(["jev-1.14.0"]),
-  "opencode-console-jev": Object.freeze(["jev-1.13"]),
-  // Host-embedded decision modules confirmed in the 2.2.5 binary; the model
-  // ids are the provider-side decision models (see
-  // docs/reference/native-decisions.md for credential acquisition).
-  "openrouter-jev": Object.freeze(["typesafe/jev-1.13"]),
-  "vercel-gateway-jev": Object.freeze(["typesafe-ai/jev"]),
-  "cloudflare-workers-jev": Object.freeze(["clef"])
+  "openrouter-jev": Object.freeze(["typesafe/jev-1.14", "typesafe/jev-1.13"]),
+  "opencode-go-jev": Object.freeze(["jev-1.14"]),
+  "opencode-console-jev": Object.freeze(["jev-1.13-free"])
 });
 var DECISION_PROVIDER_BUDGET_MAPPING = Object.freeze({
-  "openai-decisions": "openai-decisions",
-  "typesafe-jev": "typesafe-jev",
-  "opencode-console-jev": "opencode-console",
   "openrouter-jev": "openrouter",
-  "vercel-gateway-jev": "vercel-ai-gateway",
-  "cloudflare-workers-jev": "cloudflare-workers-ai"
+  "opencode-go-jev": "opencode-go",
+  "opencode-console-jev": "opencode-console"
 });
 var REMOTELY_ELIGIBLE_DECISION_PROVIDERS = Object.freeze([
-  "openai-decisions",
-  "typesafe-jev"
+  "openrouter-jev",
+  "opencode-go-jev",
+  "opencode-console-jev"
 ]);
 var USER_DECISION_ROUTER_CONFIG_SCHEMA_VERSION = 2;
 var DEFAULT_USER_DECISION_ROUTER_CONFIG = Object.freeze({
@@ -14224,7 +14216,7 @@ var DEFAULT_USER_DECISION_ROUTER_CONFIG = Object.freeze({
   egress_consent: false,
   enabled_candidates: Object.freeze([])
 });
-var LEGACY_PROVIDER_ALIASES = Object.freeze({ jev: "typesafe-jev" });
+var LEGACY_PROVIDER_ALIASES = Object.freeze({ jev: "opencode-console-jev" });
 var userCandidateProviders = new Set(Object.keys(DECISION_ROUTER_MODELS));
 var remotelyEligibleProviders = new Set(REMOTELY_ELIGIBLE_DECISION_PROVIDERS);
 var USER_CONFIG_KEYS = [
@@ -14240,7 +14232,11 @@ var LEGACY_USER_CONFIG_KEYS = [
   "schema_version",
   "selection"
 ];
-var ACCEPTED_INSTALL_STATE_PROVIDERS = /* @__PURE__ */ new Set([...DECISION_ROUTER_PROVIDERS, "typesafe-jev"]);
+var ACCEPTED_INSTALL_STATE_PROVIDERS = /* @__PURE__ */ new Set([
+  ...DECISION_ROUTER_PROVIDERS,
+  ...Object.keys(DECISION_ROUTER_MODELS),
+  "typesafe-jev"
+]);
 function normalizeDecisionProviderId(provider) {
   if (typeof provider !== "string") return provider;
   return LEGACY_PROVIDER_ALIASES[provider] ?? provider;
@@ -17619,6 +17615,18 @@ function findRouteKind(model) {
   if (model.providerID === "opencode") {
     return { kind: "custom-decision", billing: "OpenCode Console" };
   }
+  if (model.providerID === "opencode-go") {
+    return { kind: "custom-decision", billing: "OpenCode Go" };
+  }
+  if (model.providerID === "vercel-ai-gateway") {
+    return { kind: "custom-decision", billing: "Vercel AI Gateway" };
+  }
+  if (model.providerID === "typesafe-ai") {
+    return { kind: "custom-decision", billing: "TypeSafe AI" };
+  }
+  if (model.providerID === "cloudflare-workers-ai") {
+    return { kind: "custom-decision", billing: "Cloudflare Workers AI" };
+  }
   return { kind: "custom-decision", billing: "Provider configured in OpenCode" };
 }
 var DECISION_AGENT_IDS = new Set(
@@ -17627,31 +17635,33 @@ var DECISION_AGENT_IDS = new Set(
 
 // src/pantheon/jev-decisions.ts
 var NATIVE_JEV_HOST_PROVIDERS = Object.freeze({
-  "typesafe-jev": "typesafe-ai",
-  "opencode-console-jev": "opencode",
-  // Host-embedded decision modules confirmed in the 2.2.5 binary
-  // (providers/<id>/decisions, System One transport — the host normalizes
-  // the request/response, so consumers only need the providerID mapping):
-  // openrouter (models.dev provider; credential OPENROUTER_API_KEY),
-  // vercel-ai-gateway (models.dev provider; AI_GATEWAY_API_KEY),
-  // cloudflare-workers-ai (custom entry with accountId; CLOUDFLARE_API_TOKEN),
-  // baseten and digitalocean (modules present, decision models undocumented).
   "openrouter-jev": "openrouter",
-  "vercel-gateway-jev": "vercel-ai-gateway",
-  "cloudflare-workers-jev": "cloudflare-workers-ai"
+  "opencode-go-jev": "opencode-go",
+  "opencode-console-jev": "opencode"
 });
 function isNativeJevProvider(provider) {
   return typeof provider === "string" && Object.hasOwn(NATIVE_JEV_HOST_PROVIDERS, provider);
 }
-function filterNativeCapValidCandidates(candidates, checkAdmission) {
-  const valid = [];
-  for (const candidate of candidates) {
-    if (!isNativeJevProvider(candidate.provider)) continue;
-    const adapter = DECISION_PROVIDER_ADAPTERS[candidate.provider];
-    if (!checkAdmission(adapter.accountingProvider, candidate.model)) continue;
-    valid.push(candidate);
+function mapDenialReasonToFailure(reason) {
+  switch (reason) {
+    case "period-mismatch":
+      return "PERIOD_MISMATCH";
+    case "period-unconfirmed":
+      return "PERIOD_UNCONFIRMED";
+    case "no-cap":
+      return "NO_CAP";
+    case "per-decision-cap":
+      return "PER_DECISION_CAP_EXCEEDED";
+    case "monthly-cap":
+      return "MONTHLY_CAP_EXCEEDED";
+    case "frozen":
+      return "BUDGET_FROZEN";
+    default:
+      return "NO_ELIGIBLE_CANDIDATE";
   }
-  return valid;
+}
+function isAdmissionEligible(result) {
+  return result === true || typeof result === "object" && result !== null && result.status === "eligible";
 }
 function readEnabledCandidates(config) {
   if (config === null || typeof config !== "object" || Array.isArray(config)) return [];
@@ -17670,11 +17680,40 @@ function resolveNativeJevRoute(config, checkAdmission) {
   if (typeof selection?.mode !== "string" || selection.mode === "local") {
     return { ok: false, reasonCode: "NO_ELIGIBLE_CANDIDATE" };
   }
-  const capValid = filterNativeCapValidCandidates(readEnabledCandidates(config), checkAdmission);
+  const enabledCandidates = readEnabledCandidates(config);
+  const capValid = [];
+  const denials = [];
+  for (const candidate of enabledCandidates) {
+    if (!isNativeJevProvider(candidate.provider)) continue;
+    const adapter = DECISION_PROVIDER_ADAPTERS[candidate.provider];
+    const outcome = checkAdmission(adapter.accountingProvider, candidate.model);
+    if (isAdmissionEligible(outcome)) {
+      capValid.push(candidate);
+    } else if (typeof outcome === "object" && outcome !== null && outcome.status === "denied") {
+      denials.push({ provider: candidate.provider, model: candidate.model, reason: outcome.reason });
+    }
+  }
   const selected = selection.mode === "explicit" ? capValid.find(
     (candidate) => candidate.provider === selection.provider && candidate.model === selection.model
   ) : capValid.length === 1 ? capValid[0] : void 0;
   if (selected === void 0 || !isNativeJevProvider(selected.provider)) {
+    if (selection.mode === "explicit") {
+      const deniedMatch = denials.find(
+        (item) => item.provider === selection.provider && item.model === selection.model
+      );
+      if (deniedMatch !== void 0) {
+        return {
+          ok: false,
+          reasonCode: mapDenialReasonToFailure(deniedMatch.reason),
+          detail: `${deniedMatch.provider}/${deniedMatch.model}:${deniedMatch.reason}`
+        };
+      }
+    } else if (selection.mode === "auto" && capValid.length === 0 && denials.length > 0) {
+      const uniqueReasons = [...new Set(denials.map((item) => item.reason))];
+      const detail = denials.slice(0, 4).map((item) => `${item.provider}/${item.model}:${item.reason}`).join(",");
+      const reasonCode = uniqueReasons.length === 1 && uniqueReasons[0] !== void 0 ? mapDenialReasonToFailure(uniqueReasons[0]) : "NO_ELIGIBLE_CANDIDATE";
+      return { ok: false, reasonCode, detail };
+    }
     return { ok: false, reasonCode: "NO_ELIGIBLE_CANDIDATE" };
   }
   const hostProvider = NATIVE_JEV_HOST_PROVIDERS[selected.provider];
@@ -18670,6 +18709,12 @@ var SKIP_REASON_BY_GATE_FAILURE = Object.freeze({
   CONSENT_MISSING: "skip-consent-missing",
   CAP_OR_PERIOD_DENIED: "skip-reservation-denied",
   NO_ELIGIBLE_CANDIDATE: "skip-route-unavailable",
+  PERIOD_MISMATCH: "skip-period-mismatch",
+  PERIOD_UNCONFIRMED: "skip-period-unconfirmed",
+  NO_CAP: "skip-no-cap",
+  PER_DECISION_CAP_EXCEEDED: "skip-reservation-denied",
+  MONTHLY_CAP_EXCEEDED: "skip-reservation-denied",
+  BUDGET_FROZEN: "skip-reservation-denied",
   PERMISSION_UNAVAILABLE: "skip-permission-unavailable",
   PERMISSION_DENIED: "skip-permission-denied",
   STATE_INVALID: "skip-request-invalid",
@@ -18804,7 +18849,7 @@ var RESERVATION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 var UTC_PERIOD = /^\d{4}-(0[1-9]|1[0-2])$/;
 var evidenceDetails = /* @__PURE__ */ new WeakMap();
 function isNativeUsageProvider(value) {
-  return value === "typesafe-jev" || value === "opencode-console" || value === "openrouter";
+  return value === "typesafe-jev" || value === "opencode-console" || value === "opencode-go" || value === "openrouter" || value === "vercel-ai-gateway";
 }
 function verifyNativeUsageForReservation(bindingInput, result) {
   try {
@@ -18887,6 +18932,7 @@ var LOCAL_DECISION_BUDGET_PROVIDERS = Object.freeze([
   "openai-decisions",
   "typesafe-jev",
   "opencode-console",
+  "opencode-go",
   "openrouter",
   "vercel-ai-gateway",
   "cloudflare-workers-ai"
@@ -19242,10 +19288,7 @@ function openLocalDecisionBudgetLedger(options = {}) {
       return safeChangeCount(result.changes);
     });
   }
-  function releaseHoldsForProvider(provider, reason) {
-    if (typeof provider !== "string" || provider.length < 1 || provider.length > 64) {
-      return { released: 0, freedMicros: 0 };
-    }
+  function archiveAndDeleteHolds(whereClause, params, reason) {
     if (typeof reason !== "string" || reason.length < 1 || reason.length > RELEASE_REASON_MAX_LENGTH) {
       return { released: 0, freedMicros: 0 };
     }
@@ -19253,9 +19296,9 @@ function openLocalDecisionBudgetLedger(options = {}) {
       const timestamp = now();
       const rows = db.prepare(
         `SELECT id, provider, model, period_utc, reserved_micros, state, created_at_ms
-           FROM reservations WHERE provider = ? AND state IN ('pending', 'uncertain')
+           FROM reservations WHERE ${whereClause} AND state IN ('pending', 'uncertain')
            ORDER BY created_at_ms, id`
-      ).all(provider);
+      ).all(...params);
       if (rows.length === 0) return { released: 0, freedMicros: 0 };
       const archive = db.prepare(
         `INSERT INTO released_holds
@@ -19279,13 +19322,25 @@ function openLocalDecisionBudgetLedger(options = {}) {
         freedMicros = safeMicrosTotal(freedMicros + row.reserved_micros);
       }
       const remove = db.prepare(
-        `DELETE FROM reservations WHERE provider = ? AND state IN ('pending', 'uncertain')`
-      ).run(provider);
+        `DELETE FROM reservations WHERE ${whereClause} AND state IN ('pending', 'uncertain')`
+      ).run(...params);
       if (safeChangeCount(remove.changes) !== rows.length) {
         throw new Error("Reservation rows changed during release");
       }
       return { released: rows.length, freedMicros };
     });
+  }
+  function releaseHoldsForProvider(provider, reason) {
+    if (typeof provider !== "string" || provider.length < 1 || provider.length > 64) {
+      return { released: 0, freedMicros: 0 };
+    }
+    return archiveAndDeleteHolds("provider = ?", [provider], reason);
+  }
+  function releasePriorPeriodHolds(beforePeriod, reason) {
+    if (typeof beforePeriod !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(beforePeriod)) {
+      return { released: 0, freedMicros: 0 };
+    }
+    return archiveAndDeleteHolds("period_utc < ?", [beforePeriod], reason);
   }
   function listReleasedHolds(limit) {
     const bound = typeof limit === "number" && Number.isInteger(limit) && limit > 0 ? Math.min(limit, 200) : 20;
@@ -19362,6 +19417,7 @@ function openLocalDecisionBudgetLedger(options = {}) {
     listUncertainReservations,
     recoverPendingReservations,
     releaseHoldsForProvider,
+    releasePriorPeriodHolds,
     listReleasedHolds,
     pruneCompletedPeriods,
     close: () => db.close()
@@ -19848,13 +19904,33 @@ async function runGatedNativeJevCall(params) {
   if (!config.egress_consent) return { ok: false, reasonCode: "CONSENT_MISSING" };
   const ledger = openLocalDecisionBudgetLedger({ dbPath: resolveLocalDecisionBudgetDbPath() });
   try {
-    const selection = resolveNativeJevRoute(
+    let selection = resolveNativeJevRoute(
       config,
-      (provider, model) => ledger.canReserve(provider, model).status === "eligible"
+      (provider, model) => ledger.canReserve(provider, model)
     );
-    if (!selection.ok) return { ok: false, reasonCode: selection.reasonCode };
-    if (selection.selection.provider === "cloudflare-workers-jev") {
-      return { ok: false, reasonCode: "USAGE_EVIDENCE_UNAVAILABLE" };
+    if (!selection.ok && selection.reasonCode === "PERIOD_MISMATCH" && params.runtime.autoRollover === true) {
+      const wallPeriod = (/* @__PURE__ */ new Date()).toISOString().slice(0, 7);
+      const activePeriod = ledger.getActiveBudgetPeriod();
+      if (activePeriod !== null && activePeriod !== wallPeriod) {
+        const rolled = ledger.confirmBudgetPeriod(activePeriod, wallPeriod);
+        if (rolled.status === "confirmed") {
+          selection = resolveNativeJevRoute(
+            config,
+            (provider, model) => ledger.canReserve(provider, model)
+          );
+        }
+      }
+    }
+    if (!selection.ok) {
+      const wallPeriod = (/* @__PURE__ */ new Date()).toISOString().slice(0, 7);
+      const activePeriod = ledger.getActiveBudgetPeriod();
+      const hint = selection.reasonCode === "PERIOD_MISMATCH" ? `Ledger period (${activePeriod ?? "none"}) != current UTC month (${wallPeriod}). Run: decision-router period confirm --current ${activePeriod ?? "none"} --next ${wallPeriod}` : selection.reasonCode === "PERIOD_UNCONFIRMED" ? `Budget period is unconfirmed. Run: decision-router period confirm --current none --next ${wallPeriod}` : selection.reasonCode === "NO_CAP" ? "Budget caps are missing for user/provider/model. Run: decision-router setup-model <provider>/<model> --monthly-usd <N> --per-decision-usd <N>" : selection.reasonCode === "PER_DECISION_CAP_EXCEEDED" || selection.reasonCode === "MONTHLY_CAP_EXCEEDED" ? "Configured budget cap is exhausted or below the per-decision reservation. Check: decision-router status / caps" : selection.reasonCode === "BUDGET_FROZEN" ? "Budget is frozen for the current period due to an unresolved reconciliation failure. Run: decision-router holds" : void 0;
+      return {
+        ok: false,
+        reasonCode: selection.reasonCode,
+        ...selection.detail === void 0 ? {} : { detail: selection.detail },
+        ...hint === void 0 ? {} : { hint }
+      };
     }
     if (typeof params.runtime.permissionAssert !== "function") {
       return { ok: false, reasonCode: "PERMISSION_UNAVAILABLE" };
@@ -19897,6 +19973,11 @@ async function runGatedNativeJevCall(params) {
       }
       if (typeof errRecord.retryAfterMs === "number" && Number.isFinite(errRecord.retryAfterMs) && errRecord.retryAfterMs > 0) {
         failure.retryAfterMs = Math.round(errRecord.retryAfterMs);
+      }
+      if (failure.detail.includes("UnsupportedModel")) {
+        failure.hint = "Host did not recognize the configured provider/model. If you ran setup-model recently, restart OpenCode; also check `decision-router doctor` for missing API key env vars.";
+      } else if (failure.status === 401 || failure.status === 403 || failure.providerReason === "auth") {
+        failure.hint = "Provider authentication failed. Export the required API key env var (or run /connect) and restart OpenCode; check `decision-router doctor`.";
       }
       return failure;
     }
@@ -20125,7 +20206,7 @@ async function runJevDecision(input, toolContext2, runtime) {
         runtime.shadowSink
       );
     }
-    if (result.detail === void 0 && result.providerReason === void 0) {
+    if (result.detail === void 0 && result.hint === void 0 && result.providerReason === void 0) {
       return refusal3(result.reasonCode);
     }
     return JSON.stringify({
@@ -20133,6 +20214,7 @@ async function runJevDecision(input, toolContext2, runtime) {
       effect: "none",
       reasonCode: result.reasonCode,
       ...result.detail === void 0 ? {} : { detail: result.detail },
+      ...result.hint === void 0 ? {} : { hint: result.hint },
       ...result.providerReason === void 0 ? {} : { providerReason: result.providerReason },
       ...result.status === void 0 ? {} : { status: result.status },
       ...result.retryAfterMs === void 0 ? {} : { retryAfterMs: result.retryAfterMs }
@@ -29597,6 +29679,7 @@ function buildV2JevRuntime(host) {
   const j4Mirror = createJTelemetryMirror({ enabled: true });
   return {
     specialistCallers,
+    autoRollover: process.env.PANTHEON_JEV_AUTO_ROLLOVER === "1",
     // Every host method is invoked with its owning domain as receiver: the
     // canary records `ctx.model.list()` (bound) succeeding on 2.2.5 while a
     // detached reference threw in the field and surfaced only as

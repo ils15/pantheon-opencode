@@ -92,9 +92,9 @@ test('user-level config migrates invalid data to local-only without consent', ()
   assert.deepEqual(
     migrateUserDecisionRouterConfig({
       schema_version: 1,
-      selection: { mode: 'explicit', provider: 'openai-decisions', model: 'wrong-model' },
+      selection: { mode: 'explicit', provider: 'openrouter-jev', model: 'wrong-model' },
       egress_consent: true,
-      enabled_candidates: [{ provider: 'openai-decisions', model: 'gpt-6-luna' }],
+      enabled_candidates: [{ provider: 'openrouter-jev', model: 'typesafe/jev-1.14' }],
     }),
     DEFAULT_USER_DECISION_ROUTER_CONFIG,
   )
@@ -107,13 +107,13 @@ test('user config uses a private user-level path and survives atomic read/write'
     const config = {
       schema_version: 2,
       enabled: true,
-      selection: { mode: 'explicit', provider: 'openai-decisions', model: 'gpt-6-luna' },
+      selection: { mode: 'explicit', provider: 'openrouter-jev', model: 'typesafe/jev-1.14' },
       egress_consent: true,
-      enabled_candidates: [{ provider: 'openai-decisions', model: 'gpt-6-luna' }],
+      enabled_candidates: [{ provider: 'openrouter-jev', model: 'typesafe/jev-1.14' }],
     }
     const target = writeUserDecisionRouterConfig(config, { env })
     assert.equal(target, resolveUserDecisionRouterConfigPath(env))
-    assert.equal(readUserDecisionRouterConfig({ env }).selection.provider, 'openai-decisions')
+    assert.equal(readUserDecisionRouterConfig({ env }).selection.provider, 'openrouter-jev')
     assert.equal(readFileSync(target, 'utf8').includes('secret'), false)
     assert.equal(statSync(target).mode & 0o777, 0o600)
     assert.equal(statSync(join(home, '.config', 'pantheon')).mode & 0o777, 0o700)
@@ -126,10 +126,10 @@ test('user config uses a private user-level path and survives atomic read/write'
 })
 
 test('provider selection, egress consent, candidate enablement, and cap validity are independent', () => {
-  const enabled = [{ provider: 'openai-decisions', model: 'gpt-6-luna' }]
+  const enabled = [{ provider: 'openrouter-jev', model: 'typesafe/jev-1.14' }]
   const selectedButNoConsent = {
     schema_version: 1,
-    selection: { mode: 'explicit', provider: 'openai-decisions', model: 'gpt-6-luna' },
+    selection: { mode: 'explicit', provider: 'openrouter-jev', model: 'typesafe/jev-1.14' },
     egress_consent: false,
     enabled_candidates: enabled,
   }
@@ -162,7 +162,7 @@ test('provider selection, egress consent, candidate enablement, and cap validity
 })
 
 test('Auto cardinality counts exact provider/model candidates and excludes unverified Console variants', () => {
-  // The removed Console free variant must not re-enter the matrix: a stale
+  // The removed Console free-variant alias must not re-enter the matrix: a stale
   // candidate for it is unknown data and fails the legacy migration closed.
   assert.equal(DECISION_ROUTER_MODELS['opencode-console-jev-free'], undefined)
   const config = {
@@ -170,9 +170,10 @@ test('Auto cardinality counts exact provider/model candidates and excludes unver
     selection: { mode: 'auto' },
     egress_consent: true,
     enabled_candidates: [
-      { provider: 'openai-decisions', model: 'gpt-6-luna' },
-      { provider: 'jev', model: 'jev-1.14.0' },
-      { provider: 'opencode-console-jev', model: 'jev-1.13' },
+      { provider: 'openrouter-jev', model: 'typesafe/jev-1.14' },
+      { provider: 'openrouter-jev', model: 'typesafe/jev-1.13' },
+      { provider: 'opencode-go-jev', model: 'jev-1.14' },
+      { provider: 'opencode-console-jev', model: 'jev-1.13-free' },
     ],
   }
   assert.equal(resolveUserDecisionRouterCandidate(config, config.enabled_candidates), null)
@@ -184,9 +185,9 @@ test('Auto cardinality counts exact provider/model candidates and excludes unver
 
 test('config update does not couple explicit provider selection to consent or enablement', () => {
   const next = updateUserDecisionRouterConfig(DEFAULT_USER_DECISION_ROUTER_CONFIG, {
-    selection: { mode: 'explicit', provider: 'typesafe-jev', model: 'jev-1.14.0' },
+    selection: { mode: 'explicit', provider: 'opencode-go-jev', model: 'jev-1.14' },
   })
-  assert.equal(next.selection.provider, 'typesafe-jev')
+  assert.equal(next.selection.provider, 'opencode-go-jev')
   assert.equal(next.egress_consent, false)
   assert.deepEqual(next.enabled_candidates, [])
 })
@@ -195,9 +196,9 @@ test('turn selection stays off unless explicitly enabled, even with consent and 
   const config = {
     schema_version: 2,
     enabled: false,
-    selection: { mode: 'explicit', provider: 'openai-decisions', model: 'gpt-6-luna' },
+    selection: { mode: 'explicit', provider: 'openrouter-jev', model: 'typesafe/jev-1.14' },
     egress_consent: true,
-    enabled_candidates: [{ provider: 'openai-decisions', model: 'gpt-6-luna' }],
+    enabled_candidates: [{ provider: 'openrouter-jev', model: 'typesafe/jev-1.14' }],
   }
   assert.equal(isUserDecisionRouterEnabled(config), false)
   assert.equal(resolveUserDecisionRouterCandidate(config, config.enabled_candidates), null)
@@ -207,18 +208,20 @@ test('turn selection stays off unless explicitly enabled, even with consent and 
 test('legacy v1 user config migrates intent to the explicit enabled switch', () => {
   const migrated = migrateUserDecisionRouterConfig({
     schema_version: 1,
-    selection: { mode: 'explicit', provider: 'jev', model: 'jev-1.14.0' },
+    selection: { mode: 'explicit', provider: 'jev', model: 'jev-1.13-free' },
     egress_consent: true,
-    enabled_candidates: [{ provider: 'jev', model: 'jev-1.14.0' }],
+    enabled_candidates: [{ provider: 'jev', model: 'jev-1.13-free' }],
   })
   assert.equal(migrated.schema_version, 2)
   assert.equal(migrated.enabled, true)
   assert.deepEqual(migrated.selection, {
     mode: 'explicit',
-    provider: 'typesafe-jev',
-    model: 'jev-1.14.0',
+    provider: 'opencode-console-jev',
+    model: 'jev-1.13-free',
   })
-  assert.deepEqual(migrated.enabled_candidates, [{ provider: 'typesafe-jev', model: 'jev-1.14.0' }])
+  assert.deepEqual(migrated.enabled_candidates, [
+    { provider: 'opencode-console-jev', model: 'jev-1.13-free' },
+  ])
   assert.equal(
     migrateUserDecisionRouterConfig({
       schema_version: 1,
@@ -237,10 +240,35 @@ test('the user provider matrix maps onto ledger accounting providers exactly onc
   const ledgerProviders = new Set(LOCAL_DECISION_BUDGET_PROVIDERS)
   for (const [provider, accounting] of Object.entries(DECISION_PROVIDER_BUDGET_MAPPING)) {
     assert.ok(DECISION_ROUTER_MODELS[provider], `${provider} is missing from the model matrix`)
-    assert.equal(DECISION_ROUTER_MODELS[provider].length, 1)
+    assert.ok(DECISION_ROUTER_MODELS[provider].length >= 1)
     assert.ok(ledgerProviders.has(accounting), `${provider} maps outside the ledger`)
   }
-  assert.deepEqual(REMOTELY_ELIGIBLE_DECISION_PROVIDERS, ['openai-decisions', 'typesafe-jev'])
+  assert.deepEqual(REMOTELY_ELIGIBLE_DECISION_PROVIDERS, [
+    'openrouter-jev',
+    'opencode-go-jev',
+    'opencode-console-jev',
+  ])
+})
+
+test('expanded decision-router models and opencode-go-jev survive migration', () => {
+  const cases = [
+    { provider: 'openrouter-jev', model: 'typesafe/jev-1.14' },
+    { provider: 'openrouter-jev', model: 'typesafe/jev-1.13' },
+    { provider: 'opencode-go-jev', model: 'jev-1.14' },
+    { provider: 'opencode-console-jev', model: 'jev-1.13-free' },
+  ]
+  for (const candidate of cases) {
+    const migrated = migrateUserDecisionRouterConfig({
+      schema_version: 2,
+      enabled: true,
+      selection: { mode: 'explicit', ...candidate },
+      egress_consent: true,
+      enabled_candidates: [candidate],
+    })
+    assert.equal(migrated.enabled, true, JSON.stringify(candidate))
+    assert.deepEqual(migrated.selection, { mode: 'explicit', ...candidate })
+    assert.deepEqual(migrated.enabled_candidates, [candidate])
+  }
 })
 
 test('the decision-router declaration provider union stays in parity with the runtime matrix', () => {
@@ -261,14 +289,14 @@ test('install-state projection round-trips and reports divergence instead of dri
   const userConfig = {
     schema_version: 2,
     enabled: true,
-    selection: { mode: 'explicit', provider: 'typesafe-jev', model: 'jev-1.14.0' },
+    selection: { mode: 'explicit', provider: 'openrouter-jev', model: 'typesafe/jev-1.14' },
     egress_consent: true,
-    enabled_candidates: [{ provider: 'typesafe-jev', model: 'jev-1.14.0' }],
+    enabled_candidates: [{ provider: 'openrouter-jev', model: 'typesafe/jev-1.14' }],
   }
   const projection = projectDecisionRouterInstallState(userConfig)
   assert.deepEqual(projection, {
     schema_version: 1,
-    provider: 'typesafe-jev',
+    provider: 'openrouter-jev',
     egress_consent: true,
   })
   // The canonical id must survive a read/write round trip instead of resetting
@@ -306,12 +334,12 @@ test('changing the selection revokes the previous consent and never enables', ()
   const consented = {
     schema_version: 2,
     enabled: false,
-    selection: { mode: 'explicit', provider: 'openai-decisions', model: 'gpt-6-luna' },
+    selection: { mode: 'explicit', provider: 'openrouter-jev', model: 'typesafe/jev-1.14' },
     egress_consent: true,
-    enabled_candidates: [{ provider: 'openai-decisions', model: 'gpt-6-luna' }],
+    enabled_candidates: [{ provider: 'openrouter-jev', model: 'typesafe/jev-1.14' }],
   }
   const moved = updateUserDecisionRouterConfig(consented, {
-    selection: { mode: 'explicit', provider: 'typesafe-jev', model: 'jev-1.14.0' },
+    selection: { mode: 'explicit', provider: 'opencode-go-jev', model: 'jev-1.14' },
   })
   assert.equal(moved.egress_consent, false)
   assert.equal(moved.enabled, false, 'select never enables')
@@ -319,7 +347,7 @@ test('changing the selection revokes the previous consent and never enables', ()
 
   // Re-selecting the same target keeps the recorded consent.
   const same = updateUserDecisionRouterConfig(consented, {
-    selection: { mode: 'explicit', provider: 'openai-decisions', model: 'gpt-6-luna' },
+    selection: { mode: 'explicit', provider: 'openrouter-jev', model: 'typesafe/jev-1.14' },
   })
   assert.equal(same.egress_consent, true)
 
@@ -340,9 +368,9 @@ test('group-writable ancestor is rejected with actionable hint unless PANTHEON_A
   const config = {
     schema_version: 2,
     enabled: true,
-    selection: { mode: 'explicit', provider: 'openai-decisions', model: 'gpt-6-luna' },
+    selection: { mode: 'explicit', provider: 'openrouter-jev', model: 'typesafe/jev-1.14' },
     egress_consent: true,
-    enabled_candidates: [{ provider: 'openai-decisions', model: 'gpt-6-luna' }],
+    enabled_candidates: [{ provider: 'openrouter-jev', model: 'typesafe/jev-1.14' }],
   }
 
   try {
@@ -357,14 +385,14 @@ test('group-writable ancestor is rejected with actionable hint unless PANTHEON_A
     const _target = writeUserDecisionRouterConfig(config, { env: envAllowed })
     assert.equal(
       readUserDecisionRouterConfig({ env: envAllowed }).selection.provider,
-      'openai-decisions',
+      'openrouter-jev',
     )
 
     // 3. With JUPYTERHUB_USER auto-detection: succeeds
     const envJupyter = { ...env, JUPYTERHUB_USER: 'jovyan' }
     assert.equal(
       readUserDecisionRouterConfig({ env: envJupyter }).selection.provider,
-      'openai-decisions',
+      'openrouter-jev',
     )
   } finally {
     rmSync(root, { recursive: true, force: true })

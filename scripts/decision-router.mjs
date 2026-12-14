@@ -66,6 +66,7 @@ export function decisionRouterHelp() {
     '  preview                                   alias of `setup` (never writes)',
     '  holds                                     unresolved reservations, read-only',
     '  holds release --provider <p> --reason "<why>"  archive+release dead-route holds',
+    '  holds release --prior-periods --reason "<why>" archive+release closed-period holds',
     '',
     'Explicit actions (each one changes exactly one thing):',
     '  select local|auto|<provider>/<model>       record a selection; enables nothing',
@@ -74,6 +75,7 @@ export function decisionRouterHelp() {
     '  consent yes|no                            record egress consent',
     '  caps user|provider <p>|model <p> <m> --monthly-usd N --per-decision-usd N',
     '  period confirm --current none|YYYY-MM --next YYYY-MM',
+    '  period rollover                           advance active period to current UTC month',
     '',
     'Guided (each does the whole chain in one command):',
     '  setup-model <provider>/<model> --monthly-usd N --per-decision-usd N [--no-consent] [--account-id=<32-hex-id>]',
@@ -147,11 +149,25 @@ export async function runDecisionRouterCommand(
     if (egress) {
       stdout(describeEgressLine(egress))
     }
+    const activeTarget =
+      config?.selection?.mode === 'explicit'
+        ? config.selection.provider
+        : egress?.mode === 'opt-in'
+          ? egress.provider
+          : null
+    if (activeTarget !== null) {
+      const cred = inspectProviderCredential(activeTarget, env)
+      if (cred.envVar !== null) {
+        stdout(`Credential: ${cred.envVar}=${cred.envSet ? 'SET' : 'UNSET'}`)
+      } else {
+        stdout('Credential: host auth store / /connect')
+      }
+    }
     if (ledgerError) {
       stdout(`Ledger: ERROR (${ledgerError.message})`)
     } else if (inspection) {
       stdout(`Ledger: ${formatLedger(inspection, dbPath)}`)
-      stdout(`Budget period: ${formatPeriod(inspection)}`)
+      stdout(`Budget period: ${formatPeriod(inspection, wallPeriod)}`)
       stdout(`Caps: ${formatCaps(inspection)}`)
     }
     if (config && options['--target'] !== undefined) {
@@ -305,23 +321,50 @@ export async function runDecisionRouterCommand(
   }
 
   if (command === 'holds' && rest[0] === 'release') {
-    // Administrative correction for holds of routes that no longer exist:
-    // a dead provider can never reconcile, so its holds would freeze budget
-    // forever. Live providers are refused — their holds roll off with the
-    // period. Every released row is archived with the mandatory reason.
+    // Administrative correction for holds of routes that no longer exist or
+    // closed prior UTC periods. Every released row is archived with the
+    // mandatory reason.
     const [, ...releaseArgs] = rest
+    if (releaseArgs.includes('--prior-periods')) {
+      const filtered = releaseArgs.filter((arg) => arg !== '--prior-periods')
+      const options = parseNamedOptions(filtered, ['--reason'])
+      const reason = options['--reason']
+      const wallPeriod = utcPeriodOf(Date.now())
+      if (!wallPeriod) throw new Error('Unable to determine current UTC period')
+      const ledger = openLedger(env)
+      try {
+        const result = ledger.releasePriorPeriodHolds(wallPeriod, reason)
+        if (result.released === 0) {
+          stdout(`No unresolved holds prior to ${wallPeriod}.`)
+        } else {
+          stdout(
+            `Released ${result.released} prior-period hold(s) (< ${wallPeriod}); ` +
+              `freed ${(result.freedMicros / 1_000_000).toFixed(2)} USD of reserved budget.`,
+          )
+          for (const hold of ledger.listReleasedHolds(5)) {
+            stdout(
+              `Archived ${hold.reservationId}: provider=${hold.provider} model=${hold.model} ` +
+                `period=${hold.period} state_at_release=${hold.stateAtRelease} reason="${hold.reason}"`,
+            )
+          }
+        }
+      } finally {
+        ledger.close()
+      }
+      return
+    }
     const options = parseNamedOptions(releaseArgs, ['--provider', '--reason'])
     const provider = options['--provider']
     const reason = options['--reason']
     if (provider === undefined || reason === undefined) {
       throw new DecisionRouterUsageError(
-        'Usage: decision-router holds release --provider <dead-provider> --reason "<why>"',
+        'Usage: decision-router holds release (--provider <dead-provider> | --prior-periods) --reason "<why>"',
       )
     }
     if (Object.hasOwn(DECISION_ROUTER_MODELS, provider)) {
       throw new DecisionRouterUsageError(
         `Provider ${provider} is a live catalog route — its holds are not releasable; ` +
-          'they reconcile or roll off with the budget period.',
+          'they reconcile or roll off with the budget period (use --prior-periods for closed months).',
       )
     }
     const ledger = openLedger(env)
@@ -349,9 +392,31 @@ export async function runDecisionRouterCommand(
 
   if (command === 'period') {
     const [action, ...periodArgs] = rest
+    if (action === 'rollover' && periodArgs.length === 0) {
+      const wallPeriod = utcPeriodOf(Date.now())
+      if (!wallPeriod) throw new Error('Unable to determine current UTC period')
+      const ledger = openLedger(env)
+      try {
+        const active = ledger.getActiveBudgetPeriod()
+        if (active === wallPeriod) {
+          stdout(`Budget period already active: ${wallPeriod}.`)
+          return
+        }
+        const result = ledger.confirmBudgetPeriod(active, wallPeriod)
+        if (result.status !== 'confirmed') {
+          throw new Error(
+            `Budget period rollover denied (${result.reason}); run: decision-router period confirm --current ${active ?? 'none'} --next ${wallPeriod}`,
+          )
+        }
+        stdout(`Budget period rolled over: ${active ?? 'none'} -> ${result.activePeriod}.`)
+      } finally {
+        ledger.close()
+      }
+      return
+    }
     if (action !== 'confirm')
       throw new DecisionRouterUsageError(
-        'Usage: decision-router period confirm --current none|YYYY-MM --next YYYY-MM',
+        'Usage: decision-router period confirm --current none|YYYY-MM --next YYYY-MM | decision-router period rollover',
       )
     const options = parseNamedOptions(periodArgs, ['--current', '--next'])
     const expected = options['--current'] === 'none' ? null : options['--current']
@@ -443,14 +508,26 @@ export async function runDecisionRouterCommand(
     // decision config stays valid — the call fails at the host until the
     // entry exists).
     if (provider === 'typesafe-jev') {
-      const provision = provisionTypesafeHostProvider({ env })
+      const provision = provisionTypesafeHostProvider({ env, model })
       if (provision.ok) {
         stdout(
-          `TypeSafe provider entry merged into ${provision.path} (adapter + baseURL + apiKey via {env:TYPESAFE_API_KEY}, type "decision"). ` +
+          `TypeSafe provider entry merged into ${provision.path} (adapter + baseURL + apiKey via {env:TYPESAFE_API_KEY}, model "${model}", type "decision"). ` +
             'Activate: export TYPESAFE_API_KEY=<your TypeSafe key> and restart OpenCode. /connect does not carry custom providers.',
         )
       } else {
         stdout(`⚠ TypeSafe provider entry NOT merged: ${provision.reason}`)
+      }
+    }
+
+    const cred = inspectProviderCredential(provider, env)
+    if (cred.envVar !== null) {
+      if (cred.envSet) {
+        stdout(`Credential preflight: ${cred.envVar}=SET.`)
+      } else {
+        stdout(`⚠ CREDENTIAL UNSET: ${cred.envVar} is NOT set in this environment.`)
+        stdout(
+          `  Run: export ${cred.envVar}=<your-key> and restart OpenCode before calling pantheon_jev_decide.`,
+        )
       }
     }
 
@@ -494,7 +571,7 @@ export async function runDecisionRouterCommand(
     // Decision models are not chat models: they never appear in the host
     // model catalog (field evidence 2.2.5: 561 entries, 0 jev, while the
     // decisions API answers the same ref directly). No catalog step here.
-    stdout('  1. Restart OpenCode so the plugin registers pantheon_jev_decide.')
+    stdout('  1. Restart OpenCode so the plugin and any new provider/env changes take effect.')
     stdout('  2. Ask the Zeus agent to call pantheon_jev_decide (mode: "delegation" or "skills").')
     stdout('Read-only verification: decision-router status / doctor / holds.')
     return
@@ -582,11 +659,12 @@ export async function runDecisionRouterCommand(
     }
 
     if (config?.enabled && egress && egress.mode !== 'opt-in' && config.egress_consent) {
-      fail(
-        'budget',
-        `no cap- and period-eligible candidate (${egress.reason})`,
-        'decision-router caps user|provider|model ... and decision-router period confirm',
-      )
+      const activePeriod = inspection?.period.activePeriod ?? null
+      const fix =
+        inspection?.ledger.present && wallPeriod !== null && activePeriod !== wallPeriod
+          ? `decision-router period confirm --current ${activePeriod ?? 'none'} --next ${wallPeriod} (or decision-router period rollover)`
+          : 'decision-router caps user|provider|model ... and decision-router period confirm'
+      fail('budget', `no cap- and period-eligible candidate (${egress.reason})`, fix)
     } else if (config?.enabled && egress && egress.mode === 'opt-in') {
       pass('budget', `admission open for ${egress.provider}/${egress.candidate.model}`)
     }
@@ -594,7 +672,7 @@ export async function runDecisionRouterCommand(
       warn(
         'holds',
         `${inspection.ledger.holds} unresolved hold(s) hold budget until reconciled`,
-        'decision-router holds',
+        'decision-router holds (or `decision-router holds release --prior-periods --reason "archive closed period holds"` for past months)',
       )
     }
 
@@ -608,26 +686,44 @@ export async function runDecisionRouterCommand(
       // Route-aware checks, not a catalog probe: decision models are not chat
       // models and never appear in `opencode models` (field evidence 2.2.5:
       // 561 entries, 0 jev, while the decisions API answers the same ref).
+      const cred = inspectProviderCredential(target.provider, env)
       if (target.provider === 'openrouter-jev' || target.provider === 'vercel-gateway-jev') {
-        const envName =
-          target.provider === 'openrouter-jev' ? 'OPENROUTER_API_KEY' : 'AI_GATEWAY_API_KEY'
+        const envName = cred.envVar
         pass(
           'native-route',
           `host-native ${target.provider === 'openrouter-jev' ? 'openrouter' : 'vercel-ai-gateway'} route; credential ${envName} via /connect or the environment`,
         )
+        if (cred.envSet) {
+          pass('credential', `${envName}=SET (restart OpenCode if newly exported)`)
+        } else {
+          warn(
+            'credential',
+            `${envName} is UNSET in this environment (unless configured via /connect)`,
+            `export ${envName}=<your-key> (or run /connect) and restart OpenCode`,
+          )
+        }
       } else if (target.provider === 'cloudflare-workers-jev') {
         warn(
           'native-route',
           'host module exists but the provider needs a custom entry with your Cloudflare accountId (models.dev does not carry it)',
           'add providers["cloudflare-workers-ai"] with accountId + CLOUDFLARE_API_TOKEN (scoped Workers AI token); model clef',
         )
+        if (cred.envSet) {
+          pass('credential', 'CLOUDFLARE_API_TOKEN=SET')
+        } else {
+          warn(
+            'credential',
+            'CLOUDFLARE_API_TOKEN is UNSET in this environment',
+            'export CLOUDFLARE_API_TOKEN=<your-token> and restart OpenCode',
+          )
+        }
       } else if (target.provider === 'typesafe-jev') {
-        const hostProvider = inspectTypesafeHostProvider({ env })
+        const hostProvider = inspectTypesafeHostProvider({ env, model: target.model })
         if (!hostProvider.present) {
           fail(
             'native-route',
-            `opencode.json has no providers.typesafe-ai entry (${hostProvider.path})`,
-            'decision-router setup-model typesafe-jev/jev-1.14.0 merges the full provider entry (adapter, baseURL, apiKey ref)',
+            `opencode.json has no providers.typesafe-ai entry for ${target.model} (${hostProvider.path})`,
+            `decision-router setup-model typesafe-jev/${target.model} --monthly-usd 5 --per-decision-usd 0.10`,
           )
         } else if (!hostProvider.hasCredential) {
           warn(
@@ -644,7 +740,20 @@ export async function runDecisionRouterCommand(
                 : 'inline in the entry'
             }`,
           )
+          if (hostProvider.viaEnvRef) {
+            if (cred.envSet) {
+              pass('credential', 'TYPESAFE_API_KEY=SET (restart OpenCode if newly exported)')
+            } else {
+              warn(
+                'credential',
+                'TYPESAFE_API_KEY is UNSET in this environment',
+                'export TYPESAFE_API_KEY=<your-key> and restart OpenCode',
+              )
+            }
+          }
         }
+      } else if (target.provider === 'opencode-go-jev') {
+        pass('native-route', 'host-native opencode-go route; uses your OpenCode Go login')
       } else {
         pass(
           'native-route',
@@ -702,11 +811,28 @@ function formatLedger(inspection, dbPath) {
   return `${dbPath} (schema v${ledger.schemaVersion}, ${ledger.holds} unresolved hold(s), ${ledger.reservations} reservation(s))`
 }
 
-function formatPeriod(inspection) {
+function formatPeriod(inspection, wallPeriod = null) {
   const { ledger, period } = inspection
   if (!ledger.present) return 'unconfirmed (no ledger)'
   if (!ledger.readable) return `unknown (${ledger.reason})`
-  return period.activePeriod ?? 'unconfirmed'
+  if (period.activePeriod === null) return 'unconfirmed'
+  if (wallPeriod !== null && period.activePeriod !== wallPeriod) {
+    return `${period.activePeriod} (WARNING: current UTC month is ${wallPeriod}; run \`decision-router period rollover\`)`
+  }
+  return period.activePeriod
+}
+
+function inspectProviderCredential(provider, env) {
+  const envMap = {
+    'typesafe-jev': 'TYPESAFE_API_KEY',
+    'openrouter-jev': 'OPENROUTER_API_KEY',
+    'vercel-gateway-jev': 'AI_GATEWAY_API_KEY',
+    'cloudflare-workers-jev': 'CLOUDFLARE_API_TOKEN',
+  }
+  const envVar = envMap[provider] ?? null
+  if (envVar === null) return { envVar: null, envSet: null }
+  const value = env?.[envVar]
+  return { envVar, envSet: typeof value === 'string' && value.trim().length > 0 }
 }
 
 function formatCaps(inspection) {

@@ -62,23 +62,17 @@ export const DEFAULT_DECISION_CONFIG: DecisionRouterConfig = Object.freeze({
 
 /** The runtime's provider→model matrix (drift-pinned against the installer source). */
 export const DECISION_KNOWN_PROVIDERS: readonly string[] = Object.freeze([
-  'openai-decisions',
-  'typesafe-jev',
-  'opencode-console-jev',
   'openrouter-jev',
-  'vercel-gateway-jev',
-  'cloudflare-workers-jev',
+  'opencode-go-jev',
+  'opencode-console-jev',
 ])
 
 export const DECISION_CONSENT_CYCLE: readonly string[] = Object.freeze(['not granted', 'granted'])
-/** provider → model, straight from the runtime matrix (drift-pinned in tests). */
+/** provider → default model, straight from the runtime matrix (drift-pinned in tests). */
 export const DECISION_KNOWN_MODELS: Readonly<Record<string, string>> = Object.freeze({
-  'openai-decisions': 'gpt-6-luna',
-  'typesafe-jev': 'jev-1.14.0',
-  'opencode-console-jev': 'jev-1.13',
-  'openrouter-jev': 'typesafe/jev-1.13',
-  'vercel-gateway-jev': 'typesafe-ai/jev',
-  'cloudflare-workers-jev': 'clef',
+  'openrouter-jev': 'typesafe/jev-1.14',
+  'opencode-go-jev': 'jev-1.14',
+  'opencode-console-jev': 'jev-1.13-free',
 })
 
 /**
@@ -89,39 +83,27 @@ export const DECISION_KNOWN_MODELS: Readonly<Record<string, string>> = Object.fr
 export const DECISION_PROVIDER_CREDENTIALS: Readonly<
   Record<string, { env?: string; note: string; notePt?: string }>
 > = Object.freeze({
-  'openai-decisions': {
-    note: 'host-configured model — provision via `decision-router setup-model openai-decisions`',
-    notePt: 'modelo do host — configure via `decision-router setup-model openai-decisions`',
-  },
-  'typesafe-jev': {
-    env: 'TYPESAFE_API_KEY',
-    note: 'export TYPESAFE_API_KEY=… then restart',
-    notePt: 'export TYPESAFE_API_KEY=… e depois reinicie',
-  },
-  'opencode-console-jev': {
-    note: 'rides your OpenCode login — no separate key',
-    notePt: 'utiliza login do OpenCode — sem chave separada',
-  },
   'openrouter-jev': {
     env: 'OPENROUTER_API_KEY',
     note: 'export OPENROUTER_API_KEY=… then restart',
     notePt: 'export OPENROUTER_API_KEY=… e depois reinicie',
   },
-  'vercel-gateway-jev': {
-    env: 'AI_GATEWAY_API_KEY',
-    note: 'export AI_GATEWAY_API_KEY=… then restart',
-    notePt: 'export AI_GATEWAY_API_KEY=… e depois reinicie',
+  'opencode-go-jev': {
+    note: 'rides your OpenCode Go login — no separate key',
+    notePt: 'utiliza login do OpenCode Go — sem chave separada',
   },
-  'cloudflare-workers-jev': {
-    env: 'CLOUDFLARE_API_TOKEN',
-    note: 'needs accountId (setup-model --account-id=…) + CLOUDFLARE_API_TOKEN',
-    notePt: 'requer accountId (setup-model --account-id=…) + CLOUDFLARE_API_TOKEN',
+  'opencode-console-jev': {
+    note: 'rides your OpenCode login — no separate key',
+    notePt: 'utiliza login do OpenCode — sem chave separada',
   },
 })
 
-export const DECISION_TARGET_CYCLE: readonly string[] = Object.freeze(
-  DECISION_KNOWN_PROVIDERS.map((provider) => `${provider}/${DECISION_KNOWN_MODELS[provider]}`),
-)
+export const DECISION_TARGET_CYCLE: readonly string[] = Object.freeze([
+  'openrouter-jev/typesafe/jev-1.14',
+  'openrouter-jev/typesafe/jev-1.13',
+  'opencode-go-jev/jev-1.14',
+  'opencode-console-jev/jev-1.13-free',
+])
 
 export function decisionRouterConfigPath(env: Record<string, string | undefined> = process.env) {
   const xdg = env.XDG_CONFIG_HOME
@@ -314,12 +296,9 @@ export function decisionAuthStorePath(env: Record<string, string | undefined> = 
 
 /** Provider ids as they appear in the host auth store / config providers. */
 const PROVIDER_AUTH_NAMES: Readonly<Record<string, readonly string[]>> = Object.freeze({
-  'openai-decisions': Object.freeze(['openai']),
-  'typesafe-jev': Object.freeze(['typesafe-ai']),
-  'opencode-console-jev': Object.freeze([]),
   'openrouter-jev': Object.freeze(['openrouter']),
-  'vercel-gateway-jev': Object.freeze(['vercel-ai-gateway', 'vercel']),
-  'cloudflare-workers-jev': Object.freeze(['cloudflare-workers-ai']),
+  'opencode-go-jev': Object.freeze([]),
+  'opencode-console-jev': Object.freeze([]),
 })
 
 export type CredentialForm = 'env' | 'auth store' | 'config' | 'missing'
@@ -345,7 +324,7 @@ export function credentialStatus(
   for (const name of PROVIDER_AUTH_NAMES[provider] ?? []) {
     if (configProviders.has(name)) return 'config'
   }
-  if (provider === 'opencode-console-jev') return 'auth store'
+  if (provider === 'opencode-console-jev' || provider === 'opencode-go-jev') return 'auth store'
   return 'missing'
 }
 

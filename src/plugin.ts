@@ -1179,6 +1179,7 @@ function buildV2JevRuntime(host: ReturnType<typeof hostDomains>): V2JevDecisionR
   const j4Mirror = createJTelemetryMirror({ enabled: true })
   return {
     specialistCallers,
+    autoRollover: process.env.PANTHEON_JEV_AUTO_ROLLOVER === '1',
     // Every host method is invoked with its owning domain as receiver: the
     // canary records `ctx.model.list()` (bound) succeeding on 2.2.5 while a
     // detached reference threw in the field and surfaced only as

@@ -12,13 +12,7 @@ import {
 } from '../../scripts/install/decision-router-config.mjs'
 import type { BudgetProvider } from './local-decision-budget.ts'
 
-export type DecisionProviderId =
-  | 'openai-decisions'
-  | 'typesafe-jev'
-  | 'opencode-console-jev'
-  | 'openrouter-jev'
-  | 'vercel-gateway-jev'
-  | 'cloudflare-workers-jev'
+export type DecisionProviderId = 'openrouter-jev' | 'opencode-go-jev' | 'opencode-console-jev'
 
 /**
  * Single provider matrix. Model and accounting IDs come from the canonical

@@ -21,6 +21,7 @@ export type BudgetProvider =
   | 'openai-decisions'
   | 'typesafe-jev'
   | 'opencode-console'
+  | 'opencode-go'
   | 'openrouter'
   | 'vercel-ai-gateway'
   | 'cloudflare-workers-ai'
@@ -137,6 +138,12 @@ export interface LocalDecisionBudgetLedger {
    * providers roll their holds off with the period instead.
    */
   releaseHoldsForProvider(provider: string, reason: string): ReleaseHoldsResult
+  /**
+   * Release every unresolved hold from closed periods strictly before
+   * `beforePeriod` (YYYY-MM), archiving each row into `released_holds` with
+   * the mandatory reason. Never touches holds in `beforePeriod` or later.
+   */
+  releasePriorPeriodHolds(beforePeriod: string, reason: string): ReleaseHoldsResult
   /** Recent archived releases, newest first — the audit view of the above. */
   listReleasedHolds(limit?: number): ReleasedHold[]
   /** Prune resolved reservations from past UTC periods with no unresolved holds. */
@@ -166,6 +173,7 @@ export const LOCAL_DECISION_BUDGET_PROVIDERS: readonly BudgetProvider[] = Object
   'openai-decisions',
   'typesafe-jev',
   'opencode-console',
+  'opencode-go',
   'openrouter',
   'vercel-ai-gateway',
   'cloudflare-workers-ai',
@@ -642,10 +650,11 @@ export function openLocalDecisionBudgetLedger(
     })
   }
 
-  function releaseHoldsForProvider(provider: string, reason: string): ReleaseHoldsResult {
-    if (typeof provider !== 'string' || provider.length < 1 || provider.length > 64) {
-      return { released: 0, freedMicros: 0 }
-    }
+  function archiveAndDeleteHolds(
+    whereClause: string,
+    params: readonly string[],
+    reason: string,
+  ): ReleaseHoldsResult {
     if (
       typeof reason !== 'string' ||
       reason.length < 1 ||
@@ -658,10 +667,10 @@ export function openLocalDecisionBudgetLedger(
       const rows = db
         .prepare(
           `SELECT id, provider, model, period_utc, reserved_micros, state, created_at_ms
-           FROM reservations WHERE provider = ? AND state IN ('pending', 'uncertain')
+           FROM reservations WHERE ${whereClause} AND state IN ('pending', 'uncertain')
            ORDER BY created_at_ms, id`,
         )
-        .all(provider) as Array<{
+        .all(...params) as Array<{
         id: string
         provider: string
         model: string
@@ -694,14 +703,28 @@ export function openLocalDecisionBudgetLedger(
       }
       const remove = db
         .prepare(
-          `DELETE FROM reservations WHERE provider = ? AND state IN ('pending', 'uncertain')`,
+          `DELETE FROM reservations WHERE ${whereClause} AND state IN ('pending', 'uncertain')`,
         )
-        .run(provider)
+        .run(...params)
       if (safeChangeCount(remove.changes) !== rows.length) {
         throw new Error('Reservation rows changed during release')
       }
       return { released: rows.length, freedMicros }
     })
+  }
+
+  function releaseHoldsForProvider(provider: string, reason: string): ReleaseHoldsResult {
+    if (typeof provider !== 'string' || provider.length < 1 || provider.length > 64) {
+      return { released: 0, freedMicros: 0 }
+    }
+    return archiveAndDeleteHolds('provider = ?', [provider], reason)
+  }
+
+  function releasePriorPeriodHolds(beforePeriod: string, reason: string): ReleaseHoldsResult {
+    if (typeof beforePeriod !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(beforePeriod)) {
+      return { released: 0, freedMicros: 0 }
+    }
+    return archiveAndDeleteHolds('period_utc < ?', [beforePeriod], reason)
   }
 
   function listReleasedHolds(limit?: number): ReleasedHold[] {
@@ -805,6 +828,7 @@ export function openLocalDecisionBudgetLedger(
     listUncertainReservations,
     recoverPendingReservations,
     releaseHoldsForProvider,
+    releasePriorPeriodHolds,
     listReleasedHolds,
     pruneCompletedPeriods,
     close: () => db.close(),

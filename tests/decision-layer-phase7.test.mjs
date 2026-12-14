@@ -23,8 +23,8 @@ import {
   resolveUserDecisionRouterConfigPath,
 } from '../scripts/install/decision-router-config.mjs'
 
-const OPENAI = { provider: 'openai-decisions', model: 'gpt-6-luna' }
-const JEV = { provider: 'typesafe-jev', model: 'jev-1.14.0' }
+const OPENAI = { provider: 'openrouter-jev', model: 'typesafe/jev-1.14' }
+const JEV = { provider: 'opencode-go-jev', model: 'jev-1.14' }
 
 function sandbox() {
   const root = mkdtempSync(join(tmpdir(), 'pantheon-decision-phase7-'))
@@ -263,9 +263,9 @@ test('a plan that would migrate a legacy file into an enabled router is blocked'
     mkdirSync(join(env.XDG_CONFIG_HOME, 'pantheon'), { recursive: true, mode: 0o700 })
     const legacy = {
       schema_version: 1,
-      selection: { mode: 'explicit', provider: 'jev', model: 'jev-1.14.0' },
+      selection: { mode: 'explicit', provider: 'jev', model: 'jev-1.13-free' },
       egress_consent: true,
-      enabled_candidates: [{ provider: 'jev', model: 'jev-1.14.0' }],
+      enabled_candidates: [{ provider: 'jev', model: 'jev-1.13-free' }],
     }
     writeFileSync(configPath, `${JSON.stringify(legacy, null, 2)}\n`, { mode: 0o600 })
 

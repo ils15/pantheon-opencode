@@ -26,31 +26,23 @@ export const DEFAULT_DECISION_ROUTER_CONFIG = Object.freeze({
  * `decision-provider-budget.ts` maps them onto the ledger's accounting names.
  */
 export const DECISION_ROUTER_MODELS = Object.freeze({
-  'openai-decisions': Object.freeze(['gpt-6-luna']),
-  'typesafe-jev': Object.freeze(['jev-1.14.0']),
-  'opencode-console-jev': Object.freeze(['jev-1.13']),
-  // Host-embedded decision modules confirmed in the 2.2.5 binary; the model
-  // ids are the provider-side decision models (see
-  // docs/reference/native-decisions.md for credential acquisition).
-  'openrouter-jev': Object.freeze(['typesafe/jev-1.13']),
-  'vercel-gateway-jev': Object.freeze(['typesafe-ai/jev']),
-  'cloudflare-workers-jev': Object.freeze(['clef']),
+  'openrouter-jev': Object.freeze(['typesafe/jev-1.14', 'typesafe/jev-1.13']),
+  'opencode-go-jev': Object.freeze(['jev-1.14']),
+  'opencode-console-jev': Object.freeze(['jev-1.13-free']),
 })
 
 /** Single mapping from a user-level provider ID to the local budget provider. */
 export const DECISION_PROVIDER_BUDGET_MAPPING = Object.freeze({
-  'openai-decisions': 'openai-decisions',
-  'typesafe-jev': 'typesafe-jev',
-  'opencode-console-jev': 'opencode-console',
   'openrouter-jev': 'openrouter',
-  'vercel-gateway-jev': 'vercel-ai-gateway',
-  'cloudflare-workers-jev': 'cloudflare-workers-ai',
+  'opencode-go-jev': 'opencode-go',
+  'opencode-console-jev': 'opencode-console',
 })
 
 /** Providers whose usage and price are documented well enough to reconcile. */
 export const REMOTELY_ELIGIBLE_DECISION_PROVIDERS = Object.freeze([
-  'openai-decisions',
-  'typesafe-jev',
+  'openrouter-jev',
+  'opencode-go-jev',
+  'opencode-console-jev',
 ])
 
 export const USER_DECISION_ROUTER_CONFIG_SCHEMA_VERSION = 2
@@ -62,7 +54,7 @@ export const DEFAULT_USER_DECISION_ROUTER_CONFIG = Object.freeze({
   enabled_candidates: Object.freeze([]),
 })
 
-const LEGACY_PROVIDER_ALIASES = Object.freeze({ jev: 'typesafe-jev' })
+const LEGACY_PROVIDER_ALIASES = Object.freeze({ jev: 'opencode-console-jev' })
 const userCandidateProviders = new Set(Object.keys(DECISION_ROUTER_MODELS))
 const remotelyEligibleProviders = new Set(REMOTELY_ELIGIBLE_DECISION_PROVIDERS)
 const USER_CONFIG_KEYS = [
@@ -86,7 +78,11 @@ const LEGACY_USER_CONFIG_KEYS = [
  * instead of resetting to Local (D7). The prompt list above is unchanged, so no
  * new install-time option appears.
  */
-const ACCEPTED_INSTALL_STATE_PROVIDERS = new Set([...DECISION_ROUTER_PROVIDERS, 'typesafe-jev'])
+const ACCEPTED_INSTALL_STATE_PROVIDERS = new Set([
+  ...DECISION_ROUTER_PROVIDERS,
+  ...Object.keys(DECISION_ROUTER_MODELS),
+  'typesafe-jev',
+])
 
 /** Canonicalize the legacy `jev` spelling once, at every user-config boundary. */
 export function normalizeDecisionProviderId(provider) {
@@ -605,10 +601,10 @@ function resolveHostOpenCodeConfigPath(env) {
  * "decision"). Existing provider entries and an existing model entry are
  * preserved. Read-only on the decision-router config; the merge is the one
  * write.
- * @param {{ env?: Record<string, string | undefined> }} [options]
+ * @param {{ env?: Record<string, string | undefined>, model?: string }} [options]
  * @returns {{ ok: true, path: string } | { ok: false, reason: string }}
  */
-export function provisionTypesafeHostProvider({ env = process.env } = {}) {
+export function provisionTypesafeHostProvider({ env = process.env, model = 'jev-1.14.0' } = {}) {
   const configPath = resolveHostOpenCodeConfigPath(env)
   if (!existsSync(configPath)) return { ok: false, reason: 'opencode.json not found' }
   let data
@@ -637,10 +633,11 @@ export function provisionTypesafeHostProvider({ env = process.env } = {}) {
   entry.options.baseURL ??= 'https://api.typesafe.ai/v1'
   entry.options.apiKey ??= '{env:TYPESAFE_API_KEY}'
   entry.models ??= {}
-  if (entry.models['jev-1.14.0'] === undefined) {
-    entry.models['jev-1.14.0'] = {
-      name: 'Jev (TypeSafe direct)',
-      modelID: 'jev-latest',
+  const targetModel = typeof model === 'string' && model.length > 0 ? model : 'jev-1.14.0'
+  if (entry.models[targetModel] === undefined) {
+    entry.models[targetModel] = {
+      name: `Jev (TypeSafe direct — ${targetModel})`,
+      modelID: targetModel === 'jev-1.14.0' ? 'jev-latest' : targetModel,
       type: 'decision',
     }
   }
@@ -712,13 +709,18 @@ export function provisionCloudflareHostProvider({ accountId, env = process.env }
  * @param {{ env?: Record<string, string | undefined> }} [options]
  * @returns {{ present: boolean, path: string }}
  */
-export function inspectTypesafeHostProvider({ env = process.env } = {}) {
+export function inspectTypesafeHostProvider({ env = process.env, model } = {}) {
   const configPath = resolveHostOpenCodeConfigPath(env)
   try {
     const parsed = JSON.parse(readFileSync(configPath, 'utf8'))
     const entry = parsed?.providers?.['typesafe-ai']
-    const model = entry?.models?.['jev-1.14.0']
-    const present = model !== undefined && model !== null
+    const models = entry?.models
+    const present =
+      typeof model === 'string'
+        ? models?.[model] !== undefined && models?.[model] !== null
+        : models !== null &&
+          typeof models === 'object' &&
+          Object.keys(models).some((key) => models[key] !== undefined && models[key] !== null)
     const apiKey = entry?.options?.apiKey
     // Credential states: inline key, `{env:...}` reference, or missing. The
     // referenced env var is resolved by the HOST at call time — the doctor

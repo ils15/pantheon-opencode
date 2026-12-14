@@ -27,11 +27,9 @@ const HOST_TIMEOUT_MS = 30_000
 
 /** Config provider IDs translated to the host's native Decisions provider IDs. */
 export const HOST_PROVIDERS = Object.freeze({
-  'typesafe-jev': 'typesafe-ai',
-  'opencode-console-jev': 'opencode',
   'openrouter-jev': 'openrouter',
-  'vercel-gateway-jev': 'vercel-ai-gateway',
-  'cloudflare-workers-jev': 'cloudflare-workers-ai',
+  'opencode-go-jev': 'opencode-go',
+  'opencode-console-jev': 'opencode',
 })
 
 /** Live scenarios: state → the skill a correct picker would choose. */
