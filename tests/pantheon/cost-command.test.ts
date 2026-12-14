@@ -155,9 +155,12 @@ async function withEnv(
   values: Record<string, string | undefined>,
   fn: () => Promise<void>,
 ): Promise<void> {
-  const previous = new Map(Object.keys(values).map((key) => [key, process.env[key]]))
+  const effective = Object.hasOwn(values, 'OPENCODE_DB')
+    ? values
+    : { ...values, OPENCODE_DB: undefined }
+  const previous = new Map(Object.keys(effective).map((key) => [key, process.env[key]]))
   try {
-    for (const [key, value] of Object.entries(values)) {
+    for (const [key, value] of Object.entries(effective)) {
       if (value === undefined) delete process.env[key]
       else process.env[key] = value
     }
