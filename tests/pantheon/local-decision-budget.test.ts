@@ -188,6 +188,13 @@ function testReleasePriorPeriodHoldsArchivesClosedMonthsOnly(): void {
       const remaining = ledger.listUncertainReservations()
       assert.equal(remaining.length, 1)
       assert.equal(remaining[0]?.period, '2026-12')
+
+      // Floating OpenRouter alias (~typesafe/jev-latest) must be admitted by MODEL_KEY.
+      ledger.configureModelCaps('openrouter', '~typesafe/jev-latest', {
+        monthlyCapMicros: 100,
+        perDecisionCapMicros: 20,
+      })
+      assert.equal(ledger.canReserve('openrouter', '~typesafe/jev-latest').status, 'eligible')
     } finally {
       ledger.close()
     }

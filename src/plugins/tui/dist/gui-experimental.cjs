@@ -2817,6 +2817,7 @@ const DECISION_PROVIDER_CREDENTIALS = Object.freeze({
 const DECISION_TARGET_CYCLE = Object.freeze([
 	"openrouter-jev/typesafe/jev-1.14",
 	"openrouter-jev/typesafe/jev-1.13",
+	"openrouter-jev/~typesafe/jev-latest",
 	"opencode-go-jev/jev-1.14",
 	"opencode-console-jev/jev-1.13-free"
 ]);

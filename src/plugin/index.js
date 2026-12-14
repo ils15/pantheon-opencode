@@ -14239,7 +14239,11 @@ var DEFAULT_DECISION_ROUTER_CONFIG = Object.freeze({
   egress_consent: false
 });
 var DECISION_ROUTER_MODELS = Object.freeze({
-  "openrouter-jev": Object.freeze(["typesafe/jev-1.14", "typesafe/jev-1.13"]),
+  "openrouter-jev": Object.freeze([
+    "typesafe/jev-1.14",
+    "typesafe/jev-1.13",
+    "~typesafe/jev-latest"
+  ]),
   "opencode-go-jev": Object.freeze(["jev-1.14"]),
   "opencode-console-jev": Object.freeze(["jev-1.13-free"])
 });
@@ -18983,7 +18987,7 @@ var LOCAL_DECISION_BUDGET_PROVIDERS = Object.freeze([
   "cloudflare-workers-ai"
 ]);
 var ALLOWED_PROVIDERS = new Set(LOCAL_DECISION_BUDGET_PROVIDERS);
-var MODEL_KEY = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
+var MODEL_KEY = /^[~A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 var RESERVATION_ID2 = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 var CLOCK_ROLLBACK_TOLERANCE_MS = 6e4;
 function resolveLocalDecisionBudgetDbPath(env = process.env) {

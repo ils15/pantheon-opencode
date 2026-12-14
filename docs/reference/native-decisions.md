@@ -25,7 +25,7 @@ the catalog. Pantheon never maps or switches providers on your behalf.
 
 | Decision model | Config candidate | Host reference | Billing / auth | Route requirement |
 | --- | --- | --- | --- | --- |
-| OpenRouter-hosted Jev | `openrouter-jev` / `typesafe/jev-1.14`, `typesafe/jev-1.13` | `{ providerID: "openrouter", id: "<model>" }` | OpenRouter credits (`OPENROUTER_API_KEY`; `/connect` or env) | None — host-native (verified live on OpenCode 2.x) |
+| OpenRouter-hosted Jev | `openrouter-jev` / `typesafe/jev-1.14`, `typesafe/jev-1.13`, `~typesafe/jev-latest` | `{ providerID: "openrouter", id: "<model>" }` | OpenRouter credits (`OPENROUTER_API_KEY`; `/connect` or env) | None — host-native (verified live on OpenCode 2.x) |
 | OpenCode Go Jev | `opencode-go-jev` / `jev-1.14` | `{ providerID: "opencode-go", id: "jev-1.14" }` | OpenCode Go login | None — host-native (verified live on OpenCode 2.x) |
 | OpenCode Console Jev | `opencode-console-jev` / `jev-1.13-free` | `{ providerID: "opencode", id: "jev-1.13-free" }` | Free Console variant via OpenCode login | None — host-native (verified live on OpenCode 2.x) |
 

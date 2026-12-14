@@ -254,6 +254,7 @@ test('expanded decision-router models and opencode-go-jev survive migration', ()
   const cases = [
     { provider: 'openrouter-jev', model: 'typesafe/jev-1.14' },
     { provider: 'openrouter-jev', model: 'typesafe/jev-1.13' },
+    { provider: 'openrouter-jev', model: '~typesafe/jev-latest' },
     { provider: 'opencode-go-jev', model: 'jev-1.14' },
     { provider: 'opencode-console-jev', model: 'jev-1.13-free' },
   ]

@@ -26,7 +26,11 @@ export const DEFAULT_DECISION_ROUTER_CONFIG = Object.freeze({
  * `decision-provider-budget.ts` maps them onto the ledger's accounting names.
  */
 export const DECISION_ROUTER_MODELS = Object.freeze({
-  'openrouter-jev': Object.freeze(['typesafe/jev-1.14', 'typesafe/jev-1.13']),
+  'openrouter-jev': Object.freeze([
+    'typesafe/jev-1.14',
+    'typesafe/jev-1.13',
+    '~typesafe/jev-latest',
+  ]),
   'opencode-go-jev': Object.freeze(['jev-1.14']),
   'opencode-console-jev': Object.freeze(['jev-1.13-free']),
 })
