@@ -342,16 +342,16 @@ export async function runGatedNativeJevCall(params: {
       const activePeriod = ledger.getActiveBudgetPeriod()
       const hint =
         selection.reasonCode === 'PERIOD_MISMATCH'
-          ? `Ledger period (${activePeriod ?? 'none'}) != current UTC month (${wallPeriod}). Run: decision-router period confirm --current ${activePeriod ?? 'none'} --next ${wallPeriod}`
+          ? `Ledger period (${activePeriod ?? 'none'}) != current UTC month (${wallPeriod}). Run: node <pantheon-opencode>/scripts/decision-router.mjs period confirm --current ${activePeriod ?? 'none'} --next ${wallPeriod}`
           : selection.reasonCode === 'PERIOD_UNCONFIRMED'
-            ? `Budget period is unconfirmed. Run: decision-router period confirm --current none --next ${wallPeriod}`
+            ? `Budget period is unconfirmed. Run: node <pantheon-opencode>/scripts/decision-router.mjs period confirm --current none --next ${wallPeriod}`
             : selection.reasonCode === 'NO_CAP'
-              ? 'Budget caps are missing for user/provider/model. Run: decision-router setup-model <provider>/<model> --monthly-usd <N> --per-decision-usd <N>'
+              ? 'Budget caps are missing for user/provider/model. Run: node <pantheon-opencode>/scripts/decision-router.mjs setup-model <provider>/<model> --monthly-usd <N> --per-decision-usd <N>'
               : selection.reasonCode === 'PER_DECISION_CAP_EXCEEDED' ||
                   selection.reasonCode === 'MONTHLY_CAP_EXCEEDED'
-                ? 'Configured budget cap is exhausted or below the per-decision reservation. Check: decision-router status / caps'
+                ? 'Configured budget cap is exhausted or below the per-decision reservation. Check: node <pantheon-opencode>/scripts/decision-router.mjs status'
                 : selection.reasonCode === 'BUDGET_FROZEN'
-                  ? 'Budget is frozen for the current period due to an unresolved reconciliation failure. Run: decision-router holds'
+                  ? 'Budget is frozen for the current period due to an unresolved reconciliation failure. Run: node <pantheon-opencode>/scripts/decision-router.mjs holds'
                   : undefined
       return {
         ok: false,

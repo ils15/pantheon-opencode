@@ -29,7 +29,7 @@ the catalog. Pantheon never maps or switches providers on your behalf.
 | OpenCode Go Jev | `opencode-go-jev` / `jev-1.14` | `{ providerID: "opencode-go", id: "jev-1.14" }` | OpenCode Go login | None — host-native (verified live on OpenCode 2.x) |
 | OpenCode Console Jev | `opencode-console-jev` / `jev-1.13-free` | `{ providerID: "opencode", id: "jev-1.13-free" }` | Free Console variant via OpenCode login | None — host-native (verified live on OpenCode 2.x) |
 
-Use `node scripts/decision-router.mjs` (or `npx pantheon-decision-router`) to manage configuration, caps, period rollover, holds, and diagnostics:
+Use `node scripts/decision-router.mjs` (from the `pantheon-opencode` package directory) to manage configuration, caps, period rollover, holds, and diagnostics:
 - `setup-model <provider>/<model> --monthly-usd N --per-decision-usd N`: configures selection, enablement, consent, caps, and period in one step, and runs a credential preflight warning if the required env var is `UNSET`.
 - `doctor` / `status`: read-only diagnosis including `Credential: <ENV_VAR>=SET|UNSET` and period-mismatch warnings.
 - `period rollover` (or `period confirm --current YYYY-MM --next YYYY-MM`): advances the UTC accounting month (or set `PANTHEON_JEV_AUTO_ROLLOVER=1` for opt-in 1-month auto-rollover).
