@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -250,6 +250,109 @@ test('runAtomicStepSubSession halts cleanly with max_cost_exceeded when cumulati
     assert.equal(res.turnsUsed, 2)
     assert.ok(typeof res.costUsd === 'number' && res.costUsd > 0.5)
     assert.match(res.error ?? '', /max cost exceeded/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('runAtomicStepSubSession inherits parent session model when agent has no configured model', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pantheon-inherit-model-'))
+  try {
+    initGitRepo(dir)
+    const agentsDir = join(dir, '.opencode', 'agents')
+    mkdirSync(agentsDir, { recursive: true })
+    writeFileSync(
+      join(agentsDir, 'custom-spec.md'),
+      '---\nname: custom-spec\nmode: subagent\n---\nSpec\n',
+    )
+    const createCalls: Array<Record<string, unknown> | undefined> = []
+    const sessionDomain = {
+      get: async () => ({ model: { providerID: 'openrouter', id: 'anthropic/claude-sonnet-4' } }),
+      create: async (input?: Record<string, unknown>) => {
+        createCalls.push(input)
+        return { id: 'ses-inh-1' }
+      },
+      prompt: async () => ({ ok: true }),
+      wait: async () => ({ status: 'idle' }),
+      messages: async () => [
+        {
+          info: { role: 'assistant' },
+          parts: [
+            {
+              type: 'text',
+              text: JSON.stringify({ status: 'complete', summary: 'done' }),
+            },
+          ],
+        },
+      ],
+      remove: async () => {},
+    }
+
+    await runAtomicStepSubSession({
+      sessionDomain,
+      cwd: dir,
+      stepKey: 'inh-1',
+      objective: 'Run custom agent',
+      agent: 'custom-spec',
+      parentSessionID: 'ses-parent',
+      maxTurns: 1,
+      requireFinishPayload: false,
+    })
+
+    assert.deepEqual(createCalls[0]?.model, {
+      providerID: 'openrouter',
+      id: 'anthropic/claude-sonnet-4',
+    })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('runAtomicStepSubSession respects explicit agent frontmatter model over parent session model', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pantheon-explicit-model-'))
+  try {
+    initGitRepo(dir)
+    const agentsDir = join(dir, '.opencode', 'agents')
+    mkdirSync(agentsDir, { recursive: true })
+    writeFileSync(
+      join(agentsDir, 'pinned-spec.md'),
+      '---\nname: pinned-spec\nmode: subagent\nmodel: opencode-go/glm-5.3-flash\n---\nSpec\n',
+    )
+    const createCalls: Array<Record<string, unknown> | undefined> = []
+    const sessionDomain = {
+      get: async () => ({ model: { providerID: 'openrouter', id: 'anthropic/claude-sonnet-4' } }),
+      create: async (input?: Record<string, unknown>) => {
+        createCalls.push(input)
+        return { id: 'ses-pin-1' }
+      },
+      prompt: async () => ({ ok: true }),
+      wait: async () => ({ status: 'idle' }),
+      messages: async () => [
+        {
+          info: { role: 'assistant' },
+          parts: [
+            {
+              type: 'text',
+              text: JSON.stringify({ status: 'complete', summary: 'done' }),
+            },
+          ],
+        },
+      ],
+      remove: async () => {},
+    }
+
+    await runAtomicStepSubSession({
+      sessionDomain,
+      cwd: dir,
+      stepKey: 'pin-1',
+      objective: 'Run pinned agent',
+      agent: 'pinned-spec',
+      parentSessionID: 'ses-parent',
+      maxTurns: 1,
+      requireFinishPayload: false,
+    })
+
+    assert.equal(createCalls[0]?.model, undefined)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
