@@ -1049,7 +1049,7 @@ async function testToolReviewGateFailuresRecordSkips(): Promise<void> {
     writeEnabledConfig()
     const ledgerStub = stubRuntime()
     await runJevDecision(reviewInput(), zeusContext(), ledgerStub.runtime)
-    assert.equal(ledgerStub.records[0]?.reason, 'skip-route-unavailable')
+    assert.equal(ledgerStub.records[0]?.reason, 'skip-no-cap')
 
     // The host call throwing: refusal carries the sanitized error CLASS only.
     confirmCaps()

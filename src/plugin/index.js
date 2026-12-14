@@ -6553,7 +6553,7 @@ async function spawnEphemeralWorker(input) {
   if (!isCanonical && !projectAgent) {
     const reason = projectResolution && !projectResolution.allowed ? projectResolution.reason : "not-found";
     return failEarly(
-      `baseAgent "${baseAgent}" is not a canonical Pantheon agent or a valid subagent in .opencode/agents/ (resolve=${reason})`
+      `baseAgent "${baseAgent}" is not a canonical Pantheon agent or a valid project agent in .opencode/agents/ (resolve=${reason})`
     );
   }
   const enforceReadOnly = input.readOnly === true;

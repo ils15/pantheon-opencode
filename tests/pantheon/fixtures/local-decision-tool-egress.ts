@@ -21,9 +21,9 @@ writeUserDecisionRouterConfig(
   {
     schema_version: 2,
     enabled: true,
-    selection: { mode: 'explicit', provider: 'typesafe-jev', model: 'jev-1.14.0' },
+    selection: { mode: 'explicit', provider: 'openrouter-jev', model: 'typesafe/jev-1.14' },
     egress_consent: true,
-    enabled_candidates: [{ provider: 'typesafe-jev', model: 'jev-1.14.0' }],
+    enabled_candidates: [{ provider: 'openrouter-jev', model: 'typesafe/jev-1.14' }],
   },
   { env: { HOME: process.env.HOME, XDG_CONFIG_HOME: rootConfig } },
 )
@@ -31,10 +31,10 @@ writeUserDecisionRouterConfig(
 const ledger = openLocalDecisionBudgetLedger()
 try {
   const caps = { monthlyCapMicros: 5_000_000, perDecisionCapMicros: 1_000_000 }
-  const provider: BudgetProvider = 'typesafe-jev'
+  const provider: BudgetProvider = 'openrouter'
   ledger.configureUserCaps(caps)
   ledger.configureProviderCaps(provider, caps)
-  ledger.configureModelCaps(provider, 'jev-1.14.0', caps)
+  ledger.configureModelCaps(provider, 'typesafe/jev-1.14', caps)
   assert.equal(
     ledger.confirmBudgetPeriod(null, new Date().toISOString().slice(0, 7)).status,
     'confirmed',

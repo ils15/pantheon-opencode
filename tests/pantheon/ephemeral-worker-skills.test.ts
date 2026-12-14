@@ -76,10 +76,10 @@ test('spawnEphemeralWorker resolves project .opencode/agents baseAgent and enfor
     initGitRepo(repo)
     const agents = join(repo, '.opencode', 'agents')
     mkdirSync(agents, { recursive: true })
-    const fm = (edit: string) =>
-      `---\nname: x\nmode: subagent\npermission:\n  edit: ${edit}\n  bash: ${edit}\n  shell: ${edit}\n---\nbody\n`
-    writeFileSync(join(agents, 'rw-spec.md'), fm('allow'))
-    writeFileSync(join(agents, 'ro-spec.md'), fm('deny'))
+    const fm = (name: string, edit: string) =>
+      `---\nname: ${name}\nmode: subagent\npermission:\n  edit: ${edit}\n  bash: ${edit}\n  shell: ${edit}\n---\nbody\n`
+    writeFileSync(join(agents, 'rw-spec.md'), fm('rw-spec', 'allow'))
+    writeFileSync(join(agents, 'ro-spec.md'), fm('ro-spec', 'deny'))
 
     const unknown = await spawnEphemeralWorker({
       sessionDomain: fakeDomain(),

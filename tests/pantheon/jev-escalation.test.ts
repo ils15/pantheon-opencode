@@ -883,7 +883,7 @@ async function testObserverFailOpenLedgerDenied(): Promise<void> {
     const observer = createJ3EscalationObserver({ runtime: stub.runtime, sink })
     await observer(subagentEvent())
     assert.equal(collected.length, 1)
-    assert.equal(collected[0]?.reason, 'skip-route-unavailable')
+    assert.equal(collected[0]?.reason, 'skip-no-cap')
     assert.equal(stub.decideCalls.length, 0)
   })
 }

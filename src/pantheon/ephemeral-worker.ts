@@ -488,7 +488,7 @@ export async function spawnEphemeralWorker(
     const reason =
       projectResolution && !projectResolution.allowed ? projectResolution.reason : 'not-found'
     return failEarly(
-      `baseAgent "${baseAgent}" is not a canonical Pantheon agent or a valid subagent in .opencode/agents/ (resolve=${reason})`,
+      `baseAgent "${baseAgent}" is not a canonical Pantheon agent or a valid project agent in .opencode/agents/ (resolve=${reason})`,
     )
   }
   // Mechanical only for an explicit `readOnly: true`: archetype-derived readOnly stays a
