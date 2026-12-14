@@ -662,8 +662,8 @@ export async function runDecisionRouterCommand(
       const activePeriod = inspection?.period.activePeriod ?? null
       const fix =
         inspection?.ledger.present && wallPeriod !== null && activePeriod !== wallPeriod
-          ? `decision-router period confirm --current ${activePeriod ?? 'none'} --next ${wallPeriod} (or decision-router period rollover)`
-          : 'decision-router caps user|provider|model ... and decision-router period confirm'
+          ? `node scripts/decision-router.mjs period confirm --current ${activePeriod ?? 'none'} --next ${wallPeriod} (or node scripts/decision-router.mjs period rollover)`
+          : 'node scripts/decision-router.mjs caps user|provider|model ... and period confirm'
       fail('budget', `no cap- and period-eligible candidate (${egress.reason})`, fix)
     } else if (config?.enabled && egress && egress.mode === 'opt-in') {
       pass('budget', `admission open for ${egress.provider}/${egress.candidate.model}`)
@@ -672,7 +672,7 @@ export async function runDecisionRouterCommand(
       warn(
         'holds',
         `${inspection.ledger.holds} unresolved hold(s) hold budget until reconciled`,
-        'decision-router holds (or `decision-router holds release --prior-periods --reason "archive closed period holds"` for past months)',
+        'node scripts/decision-router.mjs holds (or `node scripts/decision-router.mjs holds release --prior-periods --reason "archive closed period holds"` for past months)',
       )
     }
 
@@ -817,7 +817,7 @@ function formatPeriod(inspection, wallPeriod = null) {
   if (!ledger.readable) return `unknown (${ledger.reason})`
   if (period.activePeriod === null) return 'unconfirmed'
   if (wallPeriod !== null && period.activePeriod !== wallPeriod) {
-    return `${period.activePeriod} (WARNING: current UTC month is ${wallPeriod}; run \`decision-router period rollover\`)`
+    return `${period.activePeriod} (WARNING: current UTC month is ${wallPeriod}; run \`node scripts/decision-router.mjs period rollover\`)`
   }
   return period.activePeriod
 }
