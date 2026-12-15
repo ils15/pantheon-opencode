@@ -200,6 +200,7 @@ import {
 } from './pantheon/model-overrides.ts'
 import type { NativeDecisionRequest } from './pantheon/native-decisions.ts'
 import { buildV2VisionPromptContext, type V2VisionRuntime } from './pantheon/native-vision.ts'
+import { buildPlaybookContextBlock } from './pantheon/playbook-loop.ts'
 import {
   createProjectAgentTargetPredicate,
   resolveDelegationTarget,
@@ -219,6 +220,7 @@ import {
   type TodoLike,
   todoEnforcerEnabledFromEnv,
 } from './pantheon/todo-enforcer.ts'
+import { resolveSharedPantheonRoot } from './pantheon/tool-context.ts'
 import { createV2ToolDefinitions, type V2ToolResult } from './pantheon/tools.ts'
 import { UNSUPPORTED_FEATURE_SEED } from './pantheon/unsupported.mjs'
 import {
@@ -3843,6 +3845,16 @@ export const plugin = define({
             // silently missing.
             const blocks = await buildCompactionContext({
               ...(sessionID === undefined ? {} : { sessionID }),
+              // ACE playbook loop (PR4): bounded curated rules ride the
+              // dynamic compaction context only — never the static prefix.
+              playbooks: {
+                enabled: true,
+                load: async () =>
+                  buildPlaybookContextBlock(
+                    resolveSharedPantheonRoot(hostLocationDir || process.cwd()),
+                    {},
+                  ),
+              },
               goals: {
                 // Enabled via `options.goal_loop.enabled` (beta.6): the Wave 3
                 // mechanics were hard-disabled by a constant since shipping;

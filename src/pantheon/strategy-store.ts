@@ -50,6 +50,11 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { openMemoryDb } from './native-memory-tools.ts'
+import {
+  type PlaybookReflectionOutcome,
+  reflectAndCurateFromStrategyRun,
+  reflectAndCurateFromThemisBlock,
+} from './playbook-loop.ts'
 
 export const STRATEGY_SCHEMA_VERSION = '2'
 export const STRATEGY_DECAY_DAYS = 90
@@ -116,6 +121,8 @@ export interface StrategyRunInput {
   readonly retries?: number | null
   readonly errorClass?: string | null
   readonly summary?: string | null
+  /** ACE playbook stack for failure reflection (defaults to taskType/strategyId). */
+  readonly stack?: string | null
   readonly createdAt?: string
   readonly runId?: string
   readonly env?: NodeJS.ProcessEnv
@@ -146,6 +153,8 @@ export interface StrategyRecordResult {
   /** True when `strategy_docs.summary` exceeded `MAX_SUMMARY_BYTES` and was cut. */
   readonly summaryTruncated?: boolean
   readonly prune?: StrategyPruneReport
+  /** ACE reflection outcome, present only when a failure was auto-curated. */
+  readonly playbook?: PlaybookReflectionOutcome
   readonly error?: string
 }
 
@@ -247,6 +256,8 @@ export interface ThemisVerdictResult {
   readonly candidates?: StrategyAttachCandidate[]
   /** Row id in `strategy_objections` when the BLOCK could not be attributed. */
   readonly unattributedObjectionId?: number
+  /** ACE reflection outcome, present only when a BLOCK was auto-curated. */
+  readonly playbook?: PlaybookReflectionOutcome
   readonly error?: string
 }
 
@@ -1428,13 +1439,29 @@ export function attachThemisVerdict(
   }
 }
 
-/** Never throws — see module docs (failure policy). */
+/**
+ * Never throws — see module docs (failure policy).
+ *
+ * ACE (PR4): a recorded failure (or a BLOCK-forced failure) is AUTOMATICALLY
+ * reflected into a curated playbook delta here — this Safe seam is what
+ * step-ledger and `pantheon_strategy(record)` already call, so no caller
+ * changes are needed. Reflection failures are swallowed (best-effort).
+ */
 export function recordStrategyRunSafe(
   workspaceDir: string,
   input: StrategyRunInput,
 ): StrategyRecordResult {
   try {
-    return recordStrategyRun(workspaceDir, input)
+    const result = recordStrategyRun(workspaceDir, input)
+    if (result.recorded && result.success === false) {
+      try {
+        const playbook = reflectAndCurateFromStrategyRun(workspaceDir, input, result)
+        if (playbook) return { ...result, playbook }
+      } catch {
+        /* ACE reflection must never fail the recorded step */
+      }
+    }
+    return result
   } catch (err) {
     return {
       ok: false,
@@ -1451,7 +1478,21 @@ export function attachThemisVerdictSafe(
   input: ThemisVerdictInput,
 ): ThemisVerdictResult {
   try {
-    return attachThemisVerdict(workspaceDir, input)
+    const result = attachThemisVerdict(workspaceDir, input)
+    // ACE (PR4): a persisted BLOCK (attached or unattributed objection)
+    // automatically reflects into a curated delta. attached=false with
+    // ambiguous_target demoted nothing — but the objection was still
+    // persisted, so the lesson is still worth curating once.
+    const isBlock = input.verdict.trim().toUpperCase() === 'BLOCK'
+    if (isBlock && result.ok && (result.attached || result.unattributedObjectionId !== undefined)) {
+      try {
+        const playbook = reflectAndCurateFromThemisBlock(workspaceDir, input, result)
+        if (playbook) return { ...result, playbook }
+      } catch {
+        /* ACE reflection must never fail the verdict */
+      }
+    }
+    return result
   } catch (err) {
     return {
       ok: false,

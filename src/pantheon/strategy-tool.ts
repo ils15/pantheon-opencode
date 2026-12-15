@@ -3,14 +3,18 @@
  *
  * A separate tool surface from `memory_*`: strategy tables are never federated
  * and never returned by memory search. Actions:
- * - `record`  — persist one terminal step outcome (FTS5 summary optional)
+ * - `record`  — persist one terminal step outcome (FTS5 summary optional);
+ *   failures auto-reflect into ACE playbooks (see playbook-loop.ts)
  * - `query`   — ladder-ranked strategies (FTS5 BM25 or plain listing)
+ * - `playbook`— bounded ACE playbook excerpt for a stack/task (injector;
+ *   anti-pattern/expired rules excluded) for the next step's dynamic suffix
  * - `stats`   — run/aggregate counts, resolved policy and retention
- * - `prune`   — retention pass (aggregates are never pruned)
+ * - `prune`   — retention pass (aggregates are never pruned; also GCs playbooks)
  *
  * @module pantheon/strategy-tool
  */
 
+import { gcPlaybooks, getPlaybookExcerpt } from './playbook-loop.ts'
 import {
   pruneStrategyRuns,
   queryStrategies,
@@ -41,7 +45,7 @@ export function createStrategyTool(fallbackDir?: string): PantheonToolDef {
     name: 'pantheon_strategy',
     description:
       'Persist and query per-step strategy outcomes (FTS5 BM25, no embeddings). ' +
-      'Actions: record | query | stats | prune. Query ranks by success_rate*decay DESC, ' +
+      'Actions: record | query | playbook | stats | prune. Query ranks by success_rate*decay DESC, ' +
       'attempts DESC and labels proven (>=3 attempts, success >=0.8) or anti_pattern ' +
       '(>=3 attempts, failure >0.6); retention prunes runs only, never aggregates.',
     input: {
@@ -51,9 +55,15 @@ export function createStrategyTool(fallbackDir?: string): PantheonToolDef {
       properties: {
         action: {
           type: 'string',
-          enum: ['record', 'query', 'stats', 'prune'],
-          description: 'record | query | stats | prune',
+          enum: ['record', 'query', 'playbook', 'stats', 'prune'],
+          description: 'record | query | playbook | stats | prune',
         },
+        stack: {
+          type: 'string',
+          description:
+            'ACE playbook stack (e.g. typescript, go); defaults to taskType then "default"',
+        },
+        task: { type: 'string', description: 'Task text used to rank playbook excerpt rules' },
         strategyId: {
           type: 'string',
           description: 'Stable strategy identity (e.g. "hermes:feature" or a decomposition name)',
@@ -117,6 +127,7 @@ export function createStrategyTool(fallbackDir?: string): PantheonToolDef {
             retries: optionalNumber(input.retries),
             errorClass: optionalString(input.errorClass),
             summary: optionalString(input.summary),
+            stack: optionalString(input.stack),
           }
           const result = recordStrategyRunSafe(cwd, runInput)
           return jsonResult({ ...result, action })
@@ -143,6 +154,26 @@ export function createStrategyTool(fallbackDir?: string): PantheonToolDef {
           return jsonResult({ ...result, action })
         }
 
+        if (action === 'playbook') {
+          const stack = optionalString(input.stack) ?? optionalString(input.taskType) ?? undefined
+          const excerpt = getPlaybookExcerpt(cwd, {
+            ...(stack ? { stack } : {}),
+            ...((optionalString(input.task) ?? optionalString(input.query))
+              ? { task: (optionalString(input.task) ?? optionalString(input.query)) as string }
+              : {}),
+            ...(optionalNumber(input.limit)
+              ? { maxLines: optionalNumber(input.limit) as number }
+              : {}),
+          })
+          return jsonResult({
+            ok: true,
+            action,
+            ...(stack ? { stack } : {}),
+            excerpt,
+            hasPlaybook: excerpt.length > 0,
+          })
+        }
+
         if (action === 'stats') {
           const result = strategyStats(cwd)
           return jsonResult({ ...result, action })
@@ -150,6 +181,7 @@ export function createStrategyTool(fallbackDir?: string): PantheonToolDef {
 
         if (action === 'prune') {
           const result = pruneStrategyRuns(cwd, {})
+          const playbookGc = gcPlaybooks(cwd, {})
           return jsonResult({
             ok: result.ok,
             action,
@@ -157,6 +189,7 @@ export function createStrategyTool(fallbackDir?: string): PantheonToolDef {
             deletedByRows: result.deletedByRows,
             remainingRuns: result.remainingRuns,
             aggregateRows: result.aggregateRows,
+            playbookGc,
             ...(result.error ? { error: result.error } : {}),
           })
         }
