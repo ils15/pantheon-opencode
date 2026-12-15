@@ -116,6 +116,7 @@ import {
 import { getSharedBus } from './pantheon/bus.ts'
 import { wireCockpitBusRecorder } from './pantheon/cockpit-events.ts'
 import { startCockpitServer } from './pantheon/cockpit-http.ts'
+import { recordCommandInvocation } from './pantheon/command-autorouting.ts'
 import { buildCompactionContext } from './pantheon/compaction-context.ts'
 import {
   CONTEXT_PRUNER_CONFIG_KEYS,
@@ -908,19 +909,23 @@ const CANONICAL_SLASH_COMMANDS: ReadonlyArray<{
   {
     name: 'pantheon-teamwork',
     description:
-      'Tiered teamwork orchestration: pre-exec interview, dynamic routing, blind-ballot council (concept alias: /teamwork — server aliases unsupported, use /pantheon-teamwork)',
+      'Tiered teamwork orchestration: pre-exec interview, dynamic routing, blind-ballot council (alias: /teamwork)',
+    aliases: ['teamwork'],
   },
   {
     name: 'pantheon-audit',
     description: 'Run zero-token heuristic static scan and Themis 3-layer security review',
+    aliases: ['audit'],
   },
   {
     name: 'pantheon-focus',
     description: 'Manage persistent session goals and focus boundaries across compactions',
+    aliases: ['focus'],
   },
   {
     name: 'pantheon-forge',
     description: 'Interactive wizard to detect repository stacks and forge tailored specialists',
+    aliases: ['forge'],
   },
   {
     name: 'pantheon-model',
@@ -1047,6 +1052,10 @@ function transformCommands(draft: CommandDraft, sessionDomain?: V2SessionDomain)
       for (const cmd of CANONICAL_SLASH_COMMANDS) {
         const template = readCanonicalCommandTemplate(cmd.name, cmd.description)
         const execute = async (invocation?: unknown) => {
+          // Usage counter: canonical name only — alias registrations share
+          // this closure, so /teamwork counts as pantheon-teamwork. The
+          // counter stores names/counts only, never arguments or prompt text.
+          recordCommandInvocation(cmd.name)
           const promptFn = (
             sessionDomain as { prompt?: (input: Record<string, unknown>) => Promise<unknown> }
           )?.prompt

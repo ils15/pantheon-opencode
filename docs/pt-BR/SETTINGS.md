@@ -39,14 +39,22 @@ sessão**, **Mission Control Cockpit (`/pantheon-cockpit`)**, **`/pantheon-setti
 Todos os painéis suportam **teclado** (`Tab`, `↑`/`↓`, `←`/`→`, `Enter`, `Ctrl+S`,
 `Ctrl+R`, `Esc`) e **mouse** (clique em abas, linhas, seletores e botões).
 
-**Sugestões de autorroteamento de comandos (apenas consultivas):** Zeus pode
-sugerir um comando correspondente (ex.: `/pantheon-audit`, `/pantheon-deepwork`,
-`/pantheon`) quando o pedido se encaixa claramente em um único domínio, conforme
-o classificador determinístico em `src/pantheon/command-autorouting.ts`. As
-sugestões nunca são despachadas silenciosamente, pedidos ambíguos são
-abstidos, intenção de conselho continua significando `/pantheon`, e um pin de
-`/pantheon-focus` vale apenas para a conversa (não durável). Desative todas as
-sugestões com `PANTHEON_COMMAND_AUTOSUGGEST=0`.
+**Sugestões de autorroteamento de comandos (apenas consultivas):** o hook de
+prompt executa o classificador determinístico em
+`src/pantheon/command-autorouting.ts` a cada prompt e anexa uma sugestão
+consultiva de uma linha (ex.: `/pantheon-audit`, `/pantheon-deepwork`,
+`/pantheon`) quando o pedido se encaixa claramente em um único domínio; o
+Zeus pode então oferecê-la em uma linha. As sugestões nunca são despachadas
+silenciosamente, pedidos ambíguos são abstidos (nada é anexado), intenção de
+conselho continua significando `/pantheon`, e um pin de `/pantheon-focus`
+vale apenas para a conversa (não durável). Desative todas as sugestões em
+runtime com `PANTHEON_COMMAND_AUTOSUGGEST=0` (`0`/`false`/`off`/`no`); o
+kill-switch é consultado no hook de prompt, então nenhuma linha de sugestão
+é anexada enquanto ele estiver definido. Invocações de slash commands
+incrementam um contador limitado em memória apenas pela chave do nome
+canônico do comando (aliases como `/teamwork` contam para
+`/pantheon-teamwork`); argumentos e texto do prompt nunca são registrados e
+nada é persistido.
 
 ---
 

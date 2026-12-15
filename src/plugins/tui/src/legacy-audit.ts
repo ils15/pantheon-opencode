@@ -105,7 +105,7 @@ const OBSOLETE_AGENT_MD_FILES: readonly string[] = Object.freeze([
   'talos.md',
 ])
 
-// Mirrors the shipped commands/*.md files (the 8 server commands in
+// Mirrors the shipped commands/*.md files (the 9 server commands in
 // CANONICAL_SLASH_COMMANDS) — drift-pinned by tests/docs-command-registry.test.mjs.
 // `pantheon-consolidate.md` was listed here historically but never shipped.
 const CANONICAL_COMMAND_MD_FILES: readonly string[] = Object.freeze([
@@ -116,6 +116,7 @@ const CANONICAL_COMMAND_MD_FILES: readonly string[] = Object.freeze([
   'pantheon-forge.md',
   'pantheon-model.md',
   'pantheon-optimize.md',
+  'pantheon-teamwork.md',
   'pantheon-vision.md',
 ])
 

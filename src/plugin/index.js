@@ -12641,21 +12641,21 @@ function sha256Hex(content) {
   return createHash5("sha256").update(content, "utf8").digest("hex");
 }
 function canonicalJson(value) {
-  const normalize3 = (v) => {
+  const normalize4 = (v) => {
     if (v === null || typeof v === "number") return Number.isFinite(v) ? v : null;
     if (typeof v === "string" || typeof v === "boolean") return v;
-    if (Array.isArray(v)) return v.map((item) => normalize3(item) ?? null);
+    if (Array.isArray(v)) return v.map((item) => normalize4(item) ?? null);
     if (typeof v === "object") {
       const out = {};
       for (const key of Object.keys(v).sort()) {
         const item = v[key];
-        if (item !== void 0) out[key] = normalize3(item);
+        if (item !== void 0) out[key] = normalize4(item);
       }
       return out;
     }
     return null;
   };
-  return JSON.stringify(normalize3(value)) ?? "null";
+  return JSON.stringify(normalize4(value)) ?? "null";
 }
 function verifyDesignEvidenceReceipt(receipt) {
   if (!receipt || typeof receipt.receiptHash !== "string" || receipt.receiptHash.length === 0)
@@ -15459,6 +15459,305 @@ function startCockpitServer(options) {
   return { server, config, ready, close };
 }
 
+// src/pantheon/command-autorouting.ts
+var COMMAND_AUTOSUGGEST_ENV = "PANTHEON_COMMAND_AUTOSUGGEST";
+var COMMAND_AUTOROUTING_POLICY_VERSION = "command-autorouting/v1";
+var DOMAIN_ORDER = [
+  "audit",
+  "deepwork",
+  "focus",
+  "forge",
+  "council",
+  "teamwork"
+];
+var SIGNALS = [
+  { domain: "audit", label: "audit", pattern: /\baudit\b/ },
+  { domain: "audit", label: "security", pattern: /\bsecurity\b/ },
+  { domain: "audit", label: "owasp", pattern: /\bowasp\b/ },
+  { domain: "audit", label: "vulnerabilities", pattern: /vulnerabilit/ },
+  { domain: "audit", label: "penetration test", pattern: /\bpenetration test\b|\bpen test\b/ },
+  { domain: "deepwork", label: "multi-phase", pattern: /multi[-\s]phase/ },
+  { domain: "deepwork", label: "deepwork", pattern: /\bdeepwork\b/ },
+  { domain: "deepwork", label: "checkpoints", pattern: /\bcheckpoint/ },
+  {
+    domain: "deepwork",
+    label: "multi-session",
+    pattern: /multi[-\s]session|across (multiple )?sessions/
+  },
+  { domain: "deepwork", label: "10+ turns", pattern: /\b10\+\s*turns\b/ },
+  {
+    domain: "focus",
+    label: "pin the goal",
+    pattern: /\bpin\b.{0,40}\b(goal|objective|objetivo)\b/
+  },
+  {
+    domain: "focus",
+    label: "session goal",
+    pattern: /\b(session goal|goal for this (session|conversation))\b/
+  },
+  { domain: "focus", label: "stay focused", pattern: /\bstay focused\b|\bkeep focus\b/ },
+  { domain: "focus", label: "this conversation only", pattern: /\bthis conversation only\b/ },
+  { domain: "focus", label: "esta conversa", pattern: /\besta (conversa|sessao)\b/ },
+  {
+    domain: "forge",
+    label: "forge an agent",
+    pattern: /\bforge\b.{0,40}\b(agent|specialist|agente|especialista)\b/
+  },
+  {
+    domain: "forge",
+    label: "create a specialist agent",
+    pattern: /\bcreate (a |an )?(custom |new )?(specialist|agent)\b/
+  },
+  { domain: "forge", label: "custom agent", pattern: /\bcustom (specialist|agent)\b/ },
+  {
+    domain: "forge",
+    label: "scaffold a specialist",
+    pattern: /\bscaffold\b.{0,30}\b(specialist|agent)\b/
+  },
+  {
+    domain: "forge",
+    label: "crie um agente",
+    pattern: /\bcri(e|ar|e um)\b.{0,30}\b(agente|especialista)\b/
+  },
+  { domain: "council", label: "council", pattern: /\bcouncil\b/ },
+  { domain: "council", label: "zeus", pattern: /\bzeus\b/ },
+  {
+    domain: "council",
+    label: "multiple perspectives",
+    pattern: /multiple perspectives|multi[-\s]perspective/
+  },
+  { domain: "council", label: "trade-off", pattern: /trade[-\s]off/ },
+  {
+    domain: "council",
+    label: "architectural decision",
+    pattern: /architectur(e|al) (decision|trade[-\s]off)/
+  },
+  {
+    domain: "council",
+    label: "multi-specialist synthesis",
+    pattern: /multi[-\s]specialist (synthesis|decision|council)/
+  },
+  { domain: "teamwork", label: "teamwork", pattern: /\bteamwork\b/ },
+  {
+    domain: "teamwork",
+    label: "parallel specialists",
+    pattern: /parallel specialists|specialists in parallel/
+  },
+  { domain: "teamwork", label: "mass ulw", pattern: /\bmass ulw\b/ }
+];
+var OVERRIDE_PHRASES = [
+  { phrase: "council mode", target: "council" },
+  { phrase: "mass ulw", target: "teamwork" },
+  { phrase: "teamwork", target: "teamwork" }
+];
+var OVERRIDE_EFFECTIVE_BOOST = 2;
+var OVERRIDE_CONFIDENCE_BOOST = 0.15;
+var DISABLED_VALUES = /* @__PURE__ */ new Set(["0", "false", "off", "no"]);
+function isCommandAutosuggestEnabled(env = process.env) {
+  try {
+    const raw = (env[COMMAND_AUTOSUGGEST_ENV] ?? "").trim().toLowerCase();
+    return !DISABLED_VALUES.has(raw);
+  } catch {
+    return false;
+  }
+}
+function normalize(text2) {
+  return text2.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
+}
+function baseSuggestion(overrides) {
+  return {
+    schemaVersion: 1,
+    policyVersion: COMMAND_AUTOROUTING_POLICY_VERSION,
+    decision: "abstain",
+    command: null,
+    councilTierHint: null,
+    confidence: 0,
+    reasons: [],
+    overrideSignal: null,
+    requiresConfirm: false,
+    pinScope: null,
+    notice: null,
+    suggestTierUp: false,
+    autoDispatch: false,
+    ...overrides
+  };
+}
+function abstain(reasons, extra = {}) {
+  return baseSuggestion({ ...extra, decision: "abstain", command: null, reasons });
+}
+function findOverrideSignal(text2) {
+  let best = null;
+  for (const { phrase, target } of OVERRIDE_PHRASES) {
+    const index = text2.indexOf(phrase);
+    if (index >= 0 && (best === null || index < best.index)) {
+      best = { signal: { kind: "keyword-override", phrase }, target, index };
+    }
+  }
+  return best;
+}
+function scoreDomains(text2, overrideTarget) {
+  const scores = /* @__PURE__ */ new Map();
+  for (const domain of DOMAIN_ORDER) {
+    scores.set(domain, { domain, labels: [], hits: 0, effectiveHits: 0 });
+  }
+  for (const signal of SIGNALS) {
+    if (signal.pattern.test(text2)) {
+      const score = scores.get(signal.domain);
+      score.labels.push(signal.label);
+      score.hits += 1;
+    }
+  }
+  const ranked = [...scores.values()].map((score) => ({
+    ...score,
+    effectiveHits: score.hits + (overrideTarget === score.domain ? OVERRIDE_EFFECTIVE_BOOST : 0)
+  }));
+  ranked.sort(
+    (a, b) => b.effectiveHits - a.effectiveHits || b.hits - a.hits || DOMAIN_ORDER.indexOf(a.domain) - DOMAIN_ORDER.indexOf(b.domain)
+  );
+  return ranked;
+}
+function confidenceFor(winner, overrideTarget) {
+  if (winner.hits === 0) return 0;
+  const base = Math.min(0.95, 0.55 + 0.15 * (winner.hits - 1));
+  const boosted = overrideTarget === winner.domain ? base + OVERRIDE_CONFIDENCE_BOOST : base;
+  return Math.round(Math.min(0.95, boosted) * 100) / 100;
+}
+function evaluate(input) {
+  const segments = [input.prompt, ...input.files ?? [], ...input.riskHints ?? []];
+  if (!segments.every((segment) => typeof segment === "string")) {
+    return abstain(["invalid input: prompt, files and riskHints must be strings"]);
+  }
+  const text2 = normalize(segments.join(" "));
+  if (text2.length === 0) {
+    return abstain(["no confident command intent signals"]);
+  }
+  if (input.gateStatus === "review_required" || input.gateStatus === "human_approval_required") {
+    return abstain([`gate open (${input.gateStatus}): abstaining instead of suggesting`]);
+  }
+  const override = findOverrideSignal(text2);
+  const ranked = scoreDomains(text2, override?.target ?? null);
+  const winner = ranked[0];
+  const runnerUp = ranked[1];
+  const confidence = confidenceFor(winner, override?.target ?? null);
+  const hitReasons = winner.labels.map((label) => `matched ${winner.domain} signal "${label}"`);
+  const overrideReason = override ? [`explicit override phrase "${override.signal.phrase}" boosts ${override.target}`] : [];
+  if (winner.hits === 0) {
+    return abstain(["no confident command intent signals"], {
+      overrideSignal: override?.signal ?? null
+    });
+  }
+  if (runnerUp.effectiveHits > 0 && winner.effectiveHits - runnerUp.effectiveHits < 2) {
+    return abstain(
+      [
+        `ambiguous intent: ${winner.domain} and ${runnerUp.domain} signals are too close`,
+        ...overrideReason
+      ],
+      { confidence, suggestTierUp: true, overrideSignal: override?.signal ?? null }
+    );
+  }
+  const reasons = [...hitReasons, ...overrideReason];
+  switch (winner.domain) {
+    case "audit":
+      return baseSuggestion({
+        decision: "suggest",
+        command: "/pantheon-audit",
+        confidence,
+        reasons,
+        overrideSignal: override?.signal ?? null
+      });
+    case "deepwork":
+      return baseSuggestion({
+        decision: "suggest",
+        command: "/pantheon-deepwork",
+        confidence,
+        reasons,
+        overrideSignal: override?.signal ?? null
+      });
+    case "council":
+      return baseSuggestion({
+        decision: "suggest",
+        command: "/pantheon",
+        councilTierHint: "council",
+        confidence,
+        reasons,
+        overrideSignal: override?.signal ?? null
+      });
+    case "teamwork":
+      return baseSuggestion({
+        decision: "suggest",
+        command: null,
+        councilTierHint: "teamwork",
+        confidence,
+        reasons,
+        overrideSignal: override?.signal ?? null
+      });
+    case "focus":
+      return baseSuggestion({
+        decision: "suggest",
+        command: "/pantheon-focus",
+        confidence,
+        reasons,
+        overrideSignal: override?.signal ?? null,
+        pinScope: "conversation-only-non-durable",
+        notice: "Conversation-only pin: /pantheon-focus anchors this goal for this conversation only \u2014 non-durable, not saved to memory or files, and it does not survive compaction or a new session."
+      });
+    case "forge":
+      return baseSuggestion({
+        decision: "suggest",
+        command: "/pantheon-forge",
+        confidence,
+        reasons: [
+          ...reasons,
+          "forge suggestions require explicit confirmation from the user before any scaffolding"
+        ],
+        overrideSignal: override?.signal ?? null,
+        requiresConfirm: true
+      });
+  }
+}
+function suggestCommandForPrompt(input, options = {}) {
+  try {
+    const enabled = typeof options.autoSuggest === "boolean" ? options.autoSuggest : isCommandAutosuggestEnabled(options.env ?? process.env);
+    if (!enabled) {
+      return abstain([
+        `auto-suggest disabled by kill-switch (${COMMAND_AUTOSUGGEST_ENV}=0): no suggestions`
+      ]);
+    }
+    const structured = typeof input === "string" ? { prompt: input } : input;
+    if (structured === null || typeof structured !== "object") {
+      return abstain(["invalid input: expected a prompt string or structured input"]);
+    }
+    return evaluate(structured);
+  } catch {
+    return abstain(["invalid input: malformed prompt input"]);
+  }
+}
+var COMMAND_USAGE_MAX_DISTINCT_KEYS = 64;
+var COMMAND_USAGE_TOKEN_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
+var COMMAND_ALIAS_TO_CANONICAL = Object.freeze({
+  teamwork: "pantheon-teamwork",
+  focus: "pantheon-focus",
+  forge: "pantheon-forge",
+  audit: "pantheon-audit"
+});
+var commandUsageCounts = /* @__PURE__ */ new Map();
+function recordCommandInvocation(canonicalName) {
+  try {
+    if (typeof canonicalName !== "string") return;
+    const token = canonicalName.trim().replace(/^\//, "").toLowerCase();
+    if (!COMMAND_USAGE_TOKEN_PATTERN.test(token)) return;
+    const canonical = COMMAND_ALIAS_TO_CANONICAL[token] ?? token;
+    const current = commandUsageCounts.get(canonical);
+    if (current !== void 0) {
+      commandUsageCounts.set(canonical, current + 1);
+      return;
+    }
+    if (commandUsageCounts.size >= COMMAND_USAGE_MAX_DISTINCT_KEYS) return;
+    commandUsageCounts.set(canonical, 1);
+  } catch {
+  }
+}
+
 // src/pantheon/compaction-context.ts
 var log3 = createPantheonLogger({ module: "pantheon-compaction" });
 var PANTHEON_COMPACTION_DIRECTIVE = "preserve these sections verbatim in the summarized context";
@@ -17395,7 +17694,7 @@ var AGENT_KEYWORDS = Object.freeze({
     "persistent"
   ]
 });
-function normalize(value) {
+function normalize2(value) {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 }
 function tokenize2(value) {
@@ -17405,7 +17704,7 @@ function tokenize2(value) {
 function hasDelegationSignal(request) {
   if (typeof request !== "string" || request.trim().length === 0) return false;
   if (request.length > MAX_REQUEST_LENGTH) return false;
-  const tokens2 = tokenize2(normalize(request));
+  const tokens2 = tokenize2(normalize2(request));
   for (const token of EXPLICIT_DELEGATION_TOKENS) {
     if (tokens2.has(token)) return true;
   }
@@ -17436,7 +17735,7 @@ function recommendLocalDecisionAgent(request, policy) {
   }
   const eligible = new Set(listEligibleDecisionAgents(policy));
   if (eligible.size === 0) return { agent: null, reasonCode: "NO_ELIGIBLE_CANDIDATE" };
-  const tokens2 = tokenize2(normalize(request));
+  const tokens2 = tokenize2(normalize2(request));
   const scored = [];
   for (const id of eligible) {
     const keywords = AGENT_KEYWORDS[id] ?? [];
@@ -17607,7 +17906,7 @@ var MATERIAL_PLANNING_PHRASES = Object.freeze([
 ]);
 var ARTIFACT_SKILL_ID = "artifact-management";
 var CATALOG_ORDER2 = new Map(PANTHEON_SKILL_CATALOG.map((entry, index) => [entry.id, index]));
-function normalize2(value) {
+function normalize3(value) {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 }
 function tokenize3(value) {
@@ -17650,7 +17949,7 @@ function selectPantheonSkills(request, maxSkills = MAX_SELECTED_SKILLS) {
   if (typeof request !== "string" || request.trim().length === 0 || request.length > MAX_REQUEST_LENGTH2 || !Number.isInteger(maxSkills) || maxSkills < 1 || maxSkills > MAX_SELECTED_SKILLS) {
     return { skillIds: [], reasonCode: "INVALID_INPUT", materialRequirement: null };
   }
-  const normalizedRequest = normalize2(request);
+  const normalizedRequest = normalize3(request);
   const tokens2 = tokenize3(normalizedRequest);
   const material = detectMaterialRequirement(normalizedRequest, tokens2);
   const scored = [];
@@ -17820,7 +18119,7 @@ function isValidInput(value) {
   }
   return exactKeys(value.complexity, LOCAL_DECISION_COMPLEXITY_DIMENSIONS) && classifyLocalDecisionComplexity(value.complexity).label !== "abstain";
 }
-function abstain(reasonCode, gateStatus = "unresolved", complexity) {
+function abstain2(reasonCode, gateStatus = "unresolved", complexity) {
   return {
     schemaVersion: 1,
     policyVersion: LOCAL_DECISION_ROUTER_POLICY_VERSION,
@@ -17839,19 +18138,19 @@ function recommendLocalOrchestration(input, callerAgent, policy, options) {
   try {
     return evaluateLocalOrchestration(input, callerAgent, policy, options);
   } catch {
-    return abstain("INVALID_INPUT");
+    return abstain2("INVALID_INPUT");
   }
 }
 function evaluateLocalOrchestration(input, callerAgent, policy, options) {
-  if (callerAgent !== "zeus") return abstain("CALLER_NOT_ZEUS");
+  if (callerAgent !== "zeus") return abstain2("CALLER_NOT_ZEUS");
   if (!hasUsablePolicy(policy)) {
-    return abstain("POLICY_UNAVAILABLE");
+    return abstain2("POLICY_UNAVAILABLE");
   }
-  if (!isValidInput(input)) return abstain("INVALID_INPUT");
+  if (!isValidInput(input)) return abstain2("INVALID_INPUT");
   const gateStatus = input.gateStatus;
   const complexity = classifyLocalDecisionComplexity(input.complexity);
   const zeus = policy.agents.zeus;
-  if (zeus === void 0) return abstain("POLICY_UNAVAILABLE", gateStatus, input.complexity);
+  if (zeus === void 0) return abstain2("POLICY_UNAVAILABLE", gateStatus, input.complexity);
   const eligible = [...new Set(input.candidateAgents)].filter((candidate) => {
     if (candidate === "zeus" || DENIED_DELEGATION_TARGETS.has(candidate) || !isAgentAllowed(policy.permissionTask, candidate) || !zeus.canDelegateTo.includes(candidate)) {
       return false;
@@ -17861,24 +18160,24 @@ function evaluateLocalOrchestration(input, callerAgent, policy, options) {
     }
     return options?.isAllowedNonCanonicalTarget?.(candidate) === true;
   });
-  if (eligible.length === 0) return abstain("NO_ELIGIBLE_CANDIDATE", gateStatus, input.complexity);
+  if (eligible.length === 0) return abstain2("NO_ELIGIBLE_CANDIDATE", gateStatus, input.complexity);
   let agent;
   if (input.domain !== null) {
     if (!eligible.includes(input.domain)) {
-      return abstain("DOMAIN_NOT_ELIGIBLE", gateStatus, input.complexity);
+      return abstain2("DOMAIN_NOT_ELIGIBLE", gateStatus, input.complexity);
     }
     agent = input.domain;
   } else if (eligible.length === 1) {
     const [onlyEligible] = eligible;
     if (onlyEligible === void 0) {
-      return abstain("NO_ELIGIBLE_CANDIDATE", gateStatus, input.complexity);
+      return abstain2("NO_ELIGIBLE_CANDIDATE", gateStatus, input.complexity);
     }
     agent = onlyEligible;
   } else {
-    return abstain("AMBIGUOUS_CANDIDATE", gateStatus, input.complexity);
+    return abstain2("AMBIGUOUS_CANDIDATE", gateStatus, input.complexity);
   }
   const agentPolicy = policy.agents[agent] ?? (PANTHEON_AGENTS.has(agent) ? void 0 : { canDelegateTo: [], canReceiveDelegation: true, capabilities: [], skills: [] });
-  if (agentPolicy === void 0) return abstain("POLICY_UNAVAILABLE", gateStatus, input.complexity);
+  if (agentPolicy === void 0) return abstain2("POLICY_UNAVAILABLE", gateStatus, input.complexity);
   const skillIds = input.candidateSkillIds.filter(
     (skill, index, all) => all.indexOf(skill) === index && agentPolicy.skills.includes(skill)
   );
@@ -18240,10 +18539,42 @@ function applyTurnDecisionToPrompt(prompt, decision2, skillsDraft) {
     ...interviewRequired ? { interviewRequired: true } : {}
   };
 }
+var COMMAND_SUGGESTION_MARKER = "pantheon-command-suggestion:v1";
+function commandSuggestionGuidance(suggestion) {
+  if (suggestion.decision !== "suggest") return null;
+  const confirmSuffix = suggestion.requiresConfirm ? "; explicit user confirmation required first" : "";
+  const pinSuffix = suggestion.pinScope ? "; conversation-only non-durable pin" : "";
+  if (suggestion.command) {
+    return `
+[${COMMAND_SUGGESTION_MARKER}] Pantheon command suggestion (advisory only, never dispatched): ${suggestion.command}${confirmSuffix}${pinSuffix}.`;
+  }
+  if (suggestion.councilTierHint) {
+    return `
+[${COMMAND_SUGGESTION_MARKER}] Pantheon tier hint (advisory only, never dispatched): ${suggestion.councilTierHint} tier${confirmSuffix}${pinSuffix}.`;
+  }
+  return null;
+}
+function applyCommandSuggestionToPrompt(prompt, sourceText, options) {
+  try {
+    if (prompt === null || typeof prompt !== "object" || Array.isArray(prompt)) return null;
+    if (typeof sourceText !== "string" || sourceText.trim().length === 0) return null;
+    const target = prompt;
+    if (typeof target.text !== "string") return null;
+    const suggestion = suggestCommandForPrompt(sourceText, options ?? {});
+    const guidance = commandSuggestionGuidance(suggestion);
+    if (guidance === null) return null;
+    if (!target.text.includes(COMMAND_SUGGESTION_MARKER)) {
+      target.text = `${target.text}${guidance}`;
+    }
+    return suggestion;
+  } catch {
+    return null;
+  }
+}
 function hasDecisionRouterMarker(text2) {
   return typeof text2 === "string" && MARKER_PATTERN.test(text2);
 }
-async function applyDecisionRouterToPrompt(admission, requestText) {
+async function applyDecisionRouterToPrompt(admission, requestText, autosuggestOptions) {
   const none = (reason) => ({
     markerApplied: false,
     skillsFiltered: false,
@@ -18270,7 +18601,10 @@ async function applyDecisionRouterToPrompt(admission, requestText) {
       sessionID: event.sessionID,
       messageID: event.messageID
     });
-    return applyTurnDecisionToPrompt(prompt, decision2);
+    const applied = applyTurnDecisionToPrompt(prompt, decision2);
+    if (!decision2.active) return applied;
+    const commandSuggestion = applyCommandSuggestionToPrompt(prompt, text2, autosuggestOptions);
+    return commandSuggestion ? { ...applied, commandSuggestion } : applied;
   } catch {
     return none("invalid.payload");
   }
@@ -34354,19 +34688,23 @@ var CANONICAL_SLASH_COMMANDS = [
   },
   {
     name: "pantheon-teamwork",
-    description: "Tiered teamwork orchestration: pre-exec interview, dynamic routing, blind-ballot council (concept alias: /teamwork \u2014 server aliases unsupported, use /pantheon-teamwork)"
+    description: "Tiered teamwork orchestration: pre-exec interview, dynamic routing, blind-ballot council (alias: /teamwork)",
+    aliases: ["teamwork"]
   },
   {
     name: "pantheon-audit",
-    description: "Run zero-token heuristic static scan and Themis 3-layer security review"
+    description: "Run zero-token heuristic static scan and Themis 3-layer security review",
+    aliases: ["audit"]
   },
   {
     name: "pantheon-focus",
-    description: "Manage persistent session goals and focus boundaries across compactions"
+    description: "Manage persistent session goals and focus boundaries across compactions",
+    aliases: ["focus"]
   },
   {
     name: "pantheon-forge",
-    description: "Interactive wizard to detect repository stacks and forge tailored specialists"
+    description: "Interactive wizard to detect repository stacks and forge tailored specialists",
+    aliases: ["forge"]
   },
   {
     name: "pantheon-model",
@@ -34462,6 +34800,7 @@ function transformCommands(draft, sessionDomain) {
       for (const cmd of CANONICAL_SLASH_COMMANDS) {
         const template = readCanonicalCommandTemplate(cmd.name, cmd.description);
         const execute = async (invocation) => {
+          recordCommandInvocation(cmd.name);
           const promptFn = sessionDomain?.prompt;
           if (typeof promptFn !== "function" || !invocation || typeof invocation !== "object") {
             return;

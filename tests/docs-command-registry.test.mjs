@@ -119,7 +119,7 @@ describe('command registry validation', () => {
     assert.ok(findings.some((f) => /retired/.test(f) && f.includes('whats-new')))
   })
 
-  test('accepts the current server(8) + TUI(4) shape without a golden exact set', async () => {
+  test('accepts the current server(9) + TUI(4) shape without a golden exact set', async () => {
     const { extractCommandRegistry, validateCommandRegistry } = await import(SCRIPT)
     const registry = extractCommandRegistry({
       pluginSource: readFileSync(join(ROOT, 'src/plugin.ts'), 'utf8'),
@@ -130,6 +130,7 @@ describe('command registry validation', () => {
     for (const name of [
       'pantheon',
       'pantheon-deepwork',
+      'pantheon-teamwork',
       'pantheon-audit',
       'pantheon-focus',
       'pantheon-forge',
@@ -149,6 +150,10 @@ describe('command registry validation', () => {
     }
     assert.deepEqual(byName.get('pantheon-cockpit').aliases, ['cockpit'])
     assert.deepEqual(byName.get('pantheon-artifacts').aliases, ['artifacts'])
+    assert.deepEqual(byName.get('pantheon-teamwork').aliases, ['teamwork'])
+    assert.deepEqual(byName.get('pantheon-focus').aliases, ['focus'])
+    assert.deepEqual(byName.get('pantheon-forge').aliases, ['forge'])
+    assert.deepEqual(byName.get('pantheon-audit').aliases, ['audit'])
   })
 })
 

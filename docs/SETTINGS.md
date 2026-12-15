@@ -41,13 +41,20 @@ All interactive dialogs support both **keyboard navigation** (`Tab`, `↑`/`↓`
 `←`/`→`, `Enter`, `Ctrl+S`, `Ctrl+R`, `Esc`) and **mouse clicks** (tabs, rows,
 value cyclers, action buttons, and sidebar badges).
 
-**Command autorouting suggestions (advisory only):** Zeus may suggest a
-matching command (e.g. `/pantheon-audit`, `/pantheon-deepwork`, `/pantheon`)
-when a prompt clearly fits a single domain, per the deterministic classifier
-in `src/pantheon/command-autorouting.ts`. Suggestions are never dispatched
-silently, ambiguous prompts abstain, council intent still means `/pantheon`,
-and a `/pantheon-focus` pin is conversation-only and non-durable. Disable all
-suggestions with `PANTHEON_COMMAND_AUTOSUGGEST=0`.
+**Command autorouting suggestions (advisory only):** the prompt hook runs
+the deterministic classifier in `src/pantheon/command-autorouting.ts` on
+every prompt and appends a one-line advisory suggestion (e.g.
+`/pantheon-audit`, `/pantheon-deepwork`, `/pantheon`) when the prompt clearly
+fits a single domain; Zeus may then offer it in one line. Suggestions are
+never dispatched silently, ambiguous prompts abstain (nothing is appended),
+council intent still means `/pantheon`, and a `/pantheon-focus` pin is
+conversation-only and non-durable. Disable all suggestions at runtime with
+`PANTHEON_COMMAND_AUTOSUGGEST=0` (`0`/`false`/`off`/`no`); the kill-switch is
+consulted in the prompt hook, so no suggestion line is appended while it is
+set. Slash-command invocations increment a bounded in-memory counter keyed
+by canonical command name only (aliases such as `/teamwork` count under
+`/pantheon-teamwork`); arguments and prompt text are never recorded, and
+nothing is persisted.
 
 ---
 

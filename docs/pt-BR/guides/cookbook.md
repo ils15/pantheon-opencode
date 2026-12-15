@@ -148,7 +148,7 @@ ou diretamente:
 ```
 
 **Fluxo:**
-- `/pantheon-audit` executa análise estática zero-token seguida da revisão em 3 camadas da `@themis`.
+- `/pantheon-audit` (ou `/audit`) executa análise estática zero-token seguida da revisão em 3 camadas da `@themis`.
 - `@themis` registra o veredito estruturado via `pantheon_review_verdict`: `APPROVE`, `APPROVE_WITH_NOTES` ou `BLOCK`.
 - Ao emitir `BLOCK`, o Pantheon injeta automaticamente até 2 turnos de remediação na sessão pai com os achados estruturados.
 
@@ -191,7 +191,7 @@ ou diretamente:
 - Tarefas paralelas são isoladas em `<project-parent>/.pantheon-worktrees/<repo>/<task>` por meio de `pantheon_worktree` e `ctx.worktree.transform`.
 - Worktrees ligados compartilham automaticamente o `.pantheon/` do repositório principal (`PANTHEON_ISOLATE_WORKTREE_MEMORY=1` permite isolar por worktree).
 - Planos são salvos em `.pantheon/deepwork/<slug>/PLAN.md` e abrem diretamente pelos links clicáveis da Home e Sidebar.
-- **`/pantheon-teamwork`** — orquestração em camadas sobre a mesma maquinaria: entrevista pré-execução, roteamento dinâmico de especialistas e conselho com votação cega cujo nível de aconselhamento é derivado dos sinais (Tier0 inline para trabalho de baixo risco em domínio único, Tier1 amplo para múltiplos domínios ou override manual, Tier2 verify para movimentos irreversíveis/deepwork; abstenção do roteador pergunta primeiro em vez de despachar silenciosamente).
+- **`/pantheon-teamwork`** (ou `/teamwork`) — orquestração em camadas sobre a mesma maquinaria: entrevista pré-execução, roteamento dinâmico de especialistas e conselho com votação cega cujo nível de aconselhamento é derivado dos sinais (Tier0 inline para trabalho de baixo risco em domínio único, Tier1 amplo para múltiplos domínios ou override manual, Tier2 verify para movimentos irreversíveis/deepwork; abstenção do roteador pergunta primeiro em vez de despachar silenciosamente).
 
 ---
 
@@ -200,7 +200,7 @@ ou diretamente:
 **Cenário:** Preservar metas entre compactações de contexto e consultar decisões salvas em repositórios pares.
 
 **Comandos e Ferramentas:**
-- **`/pantheon-focus`** — consultar ou atualizar metas duráveis da sessão (`goal_create`, `goal_get`, `goal_update`, `goal_done`).
+- **`/pantheon-focus`** (ou `/focus`) — consultar ou atualizar metas duráveis da sessão (`goal_create`, `goal_get`, `goal_update`, `goal_done`).
 - **`/pantheon-optimize --consolidate`** — delegar para `@iris` compactar, deduplicar e consolidar entradas no banco `node:sqlite` FTS5 local.
 - **`memory_search` federado** — configure `PANTHEON_FEDERATED_REPOS` ou `~/.pantheon/federation.json` para que `memory_search(federated=true)` pesquise bancos `.pantheon/memory/memory.db` de outros repositórios em modo estritamente somente leitura.
 
@@ -211,7 +211,7 @@ ou diretamente:
 **Cenário:** Adaptar agentes à stack exata do projeto (`Node`, `Python`, `Rust`, `Go`), ajustar modelos por agente ou limpar artefatos antigos.
 
 **Comandos:**
-- **`/pantheon-forge`** — executa `detect_stack` (`package.json`, `pyproject.toml`, `requirements.txt`, `Cargo.toml`, `go.mod`) e cria agentes customizados em `.opencode/agents/` via `pantheon_agent_forge`.
+- **`/pantheon-forge`** (ou `/forge`) — executa `detect_stack` (`package.json`, `pyproject.toml`, `requirements.txt`, `Cargo.toml`, `go.mod`) e cria agentes customizados em `.opencode/agents/` via `pantheon_agent_forge`.
 - **`/pantheon-model`** — inspeciona ou configura overrides de modelo por agente em `active-preset.json` (front-end depreciado — prefira `/pantheon-settings` → **Modelos** ou a ferramenta `pantheon_model`; continua funcionando).
 - **`/pantheon-optimize`** — analisa e remove artefatos Deepwork antigos, worktrees órfãos, excessos de contexto e memórias duplicadas (`--consolidate`).
 
