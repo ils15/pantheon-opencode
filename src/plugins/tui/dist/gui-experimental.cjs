@@ -8337,7 +8337,7 @@ const KNOWN_AGENTS = [
 	"iris"
 ];
 function resolveRunningVersion() {
-	return "2.8.0";
+	return "2.8.1";
 }
 const PantheonBridge = _opencode_plugin_gui.Ipc.define({
 	id: "pantheon-opencode.bridge",
