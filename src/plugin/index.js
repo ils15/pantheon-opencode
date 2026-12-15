@@ -12452,7 +12452,7 @@ function checkPlaceholderText(text2, options) {
       "No text/HTML supplied for the placeholder scan."
     );
   }
-  const stripped = text2.replace(/<script[\s\S]*?<\/script\s*>/gi, " ").replace(/<style[\s\S]*?<\/style\s*>/gi, " ").replace(/<[^>]+>/g, " ");
+  const stripped = text2.replace(/<script[\s\S]*?<\/script[^>]*>/gi, " ").replace(/<style[\s\S]*?<\/style[^>]*>/gi, " ").replace(/<[^>]+>/g, " ");
   if (stripped.trim().length === 0) {
     return unverified(
       "placeholder-text",

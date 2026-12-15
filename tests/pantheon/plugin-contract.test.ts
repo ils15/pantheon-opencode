@@ -1669,9 +1669,14 @@ async function main(): Promise<void> {
 
   test('P9 reads the measured compaction carrier and leaves the payload identical', async () => {
     resetV2IdleEnforcerForTests()
+    // Isolated location root: the compaction handler loads playbook context
+    // from the shared pantheon root, so an ambient .pantheon/playbooks in the
+    // checkout (written by an earlier suite) must not leak into this payload.
+    const root = mkdtempSync(join(tmpdir(), 'pantheon-v2-p9-'))
     let compactionHandler: ((event: unknown) => void | Promise<void>) | undefined
     await plugin.setup(
       makeBaseContext({
+        location: { directory: root },
         session: {
           hook: async (name: string, handler: typeof compactionHandler) => {
             if (name === 'compaction') compactionHandler = handler
@@ -1728,6 +1733,7 @@ async function main(): Promise<void> {
     const afterNested = sink.events()
     assert.equal(afterNested.length, 2)
     assert.equal(afterNested[1]?.reason, 'compaction.session.absent')
+    rmSync(root, { recursive: true, force: true })
   })
 
   test('P11 reads the tool.transform draft and calls none of its mutators', async () => {

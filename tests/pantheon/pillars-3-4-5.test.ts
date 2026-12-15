@@ -133,6 +133,11 @@ test('pantheon_review_verdict emits bus event and routes bounded SessionSyntheti
   const syntheticCalls: Array<Record<string, unknown>> = []
   const busVerdicts: string[] = []
   const off = getSharedBus().on('review:verdict', (e) => busVerdicts.push(e.verdict))
+  // Isolated workspace: a BLOCK verdict auto-attaches to the strategy store
+  // (and reflects a playbook rule) under the context directory. Without it the
+  // cwd/shared-root fallback writes .pantheon/playbooks into the real repo
+  // root, where later suites (plugin-contract P9) read it as ambient state.
+  const dir = mkdtempSync(join(tmpdir(), 'pantheon-review-verdict-'))
 
   try {
     const tool = createReviewVerdictTool({
@@ -153,7 +158,7 @@ test('pantheon_review_verdict emits bus event and routes bounded SessionSyntheti
               { severity: 'critical', file: 'src/auth.ts', message: 'Unhandled null user' },
             ],
           },
-          { sessionID: 'ses_review_1', agent: 'themis' },
+          { sessionID: 'ses_review_1', agent: 'themis', directory: dir },
         )
       ).output,
     ) as {
@@ -182,13 +187,13 @@ test('pantheon_review_verdict emits bus event and routes bounded SessionSyntheti
     // Bounded at 2 per session+agent so a third consecutive BLOCK stops auto-looping
     await tool.execute(
       { verdict: 'BLOCK', summary: 'Still failing', targetAgent: 'hermes' },
-      { sessionID: 'ses_review_1', agent: 'themis' },
+      { sessionID: 'ses_review_1', agent: 'themis', directory: dir },
     )
     const res3 = JSON.parse(
       (
         await tool.execute(
           { verdict: 'BLOCK', summary: 'Still failing x3', targetAgent: 'hermes' },
-          { sessionID: 'ses_review_1', agent: 'themis' },
+          { sessionID: 'ses_review_1', agent: 'themis', directory: dir },
         )
       ).output,
     ) as { syntheticTriggered: boolean }
@@ -196,6 +201,7 @@ test('pantheon_review_verdict emits bus event and routes bounded SessionSyntheti
     assert.equal(res3.syntheticTriggered, false)
   } finally {
     off()
+    rmSync(dir, { recursive: true, force: true })
   }
 })
 
