@@ -1,4 +1,4 @@
-<!-- pantheon:cookbook-version v2.7 -->
+<!-- pantheon:cookbook-version v2.8 -->
 # Livro de Receitas do Pantheon: Fluxos Práticos do Dia a Dia
 
 > 🇺🇸 **English version available:** [Read in English](../../guides/cookbook.md)
