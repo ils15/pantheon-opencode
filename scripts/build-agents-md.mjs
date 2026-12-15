@@ -437,8 +437,12 @@ export function writeAgentsMdManaged(filePath, generated, dryRun = false, record
 const GENERATED_AGENT_BLOCK =
   /\n?<!-- Pantheon selective instructions: generated -->[\s\S]*?<!-- \/Pantheon selective instructions -->\n?/g
 
-/** Default hard ceiling (in UTF-8 bytes) for a rendered agent prompt with inline instructions. */
-export const MAX_RENDERED_AGENT_PROMPT_BYTES = 32_000
+/**
+ * Default hard ceiling (in UTF-8 bytes) for a rendered agent prompt with inline instructions.
+ * Raised 32_000 -> 34_000 for the v2.8 PR15 command-autorouting section on the zeus
+ * base prompt (rendered zeus prompt: 33_345 bytes); all other agents stay far below.
+ */
+export const MAX_RENDERED_AGENT_PROMPT_BYTES = 34_000
 
 /**
  * Raised when a rendered agent prompt would exceed its byte ceiling.

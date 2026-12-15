@@ -146,7 +146,7 @@ export function sanitizePlaybookStack(raw: string | null | undefined): string {
 }
 
 function singleLine(raw: string, max: number): string {
-  return raw.replace(/\s+/g, ' ').replace(/::/g, ':').replace(/-->/g, '').trim().slice(0, max)
+  return raw.replace(/\s+/g, ' ').replace(/::/g, ':').replace(/--!?>/g, '').trim().slice(0, max)
 }
 
 export function normalizeRule(rule: string): string {
