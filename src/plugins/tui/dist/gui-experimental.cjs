@@ -5907,7 +5907,8 @@ async function readSessionSummaryFromDisk(rootDirectory, sessionId, agentHint) {
 	}));
 	const ledgerPath = (0, node_path.join)(rootDirectory, ".pantheon", "ledger", "step-ledger.json");
 	if ((0, node_fs.existsSync)(ledgerPath)) try {
-		const step = (JSON.parse((0, node_fs.readFileSync)(ledgerPath, "utf8")).steps ?? []).find((s) => s.stepKey === sessionId || agent !== "subagent" && s.agent?.trim().toLowerCase() === agent);
+		const ledger = JSON.parse((0, node_fs.readFileSync)(ledgerPath, "utf8"));
+		const step = Object.entries(ledger.steps ?? {}).find(([stepKey, s]) => stepKey === sessionId || s.stepKey === sessionId || agent !== "subagent" && s.agent?.trim().toLowerCase() === agent)?.[1];
 		if (step) {
 			if (!promptPreview && typeof step.objective === "string" && step.objective.trim()) promptPreview = clipSummaryText(step.objective, 400);
 			if (!status && typeof step.state === "string") status = step.state;

@@ -1258,22 +1258,29 @@ async function readSessionSummaryFromDisk(
   const ledgerPath = join(rootDirectory, '.pantheon', 'ledger', 'step-ledger.json')
   if (existsSync(ledgerPath)) {
     try {
+      // The on-disk store is `Record<string, StepLedgerEntry>` keyed by
+      // stepKey (see step-ledger.ts StepLedgerStore), not an array: iterate
+      // its values (and keys) instead of calling Array methods on it.
       const ledger = JSON.parse(readFileSync(ledgerPath, 'utf8')) as {
-        steps?: Array<{
-          stepKey?: string
-          agent?: string
-          state?: string
-          objective?: string
-          mutatedFiles?: unknown[]
-          receiptId?: string
-          blockReason?: string
-        }>
+        steps?: Record<
+          string,
+          {
+            stepKey?: string
+            agent?: string
+            state?: string
+            objective?: string
+            mutatedFiles?: unknown[]
+            receiptId?: string
+            blockReason?: string
+          }
+        >
       }
-      const step = (ledger.steps ?? []).find(
-        (s) =>
+      const step = Object.entries(ledger.steps ?? {}).find(
+        ([stepKey, s]) =>
+          stepKey === sessionId ||
           s.stepKey === sessionId ||
           (agent !== 'subagent' && s.agent?.trim().toLowerCase() === agent),
-      )
+      )?.[1]
       if (step) {
         if (!promptPreview && typeof step.objective === 'string' && step.objective.trim()) {
           promptPreview = clipSummaryText(step.objective, 400)

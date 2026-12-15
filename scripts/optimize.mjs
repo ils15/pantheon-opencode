@@ -16,7 +16,7 @@
  * (defaults: dry-run, 7 days, current directory).
  */
 
-import { execSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import {
   existsSync,
   mkdirSync,
@@ -54,7 +54,7 @@ export function scanDeepwork(targetDir, ageDays = DEFAULT_DEEPWORK_AGE_DAYS) {
 
     // Never clean up directories containing tracked git files
     try {
-      const gitTracked = execSync(`git ls-files "${slugDir}"`, {
+      const gitTracked = execFileSync('git', ['ls-files', slugDir], {
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'ignore'],
       }).trim()

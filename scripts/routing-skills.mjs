@@ -130,7 +130,7 @@ function skillsBlockRange(lines, block, agentId) {
   for (let index = block.start + 1; index < block.end; index += 1) {
     const body = lines[index].body
     if (body !== SKILLS_KEY && !body.startsWith(`${SKILLS_KEY} `)) continue
-    const eol = lines[index].eol || '\n'
+    const eol = lines[index].eol
     if (body !== SKILLS_KEY) {
       return {
         keyIndex: index,
@@ -138,6 +138,7 @@ function skillsBlockRange(lines, block, agentId) {
         firstItem: index,
         endItem: index + 1,
         eol,
+        trailingEol: eol,
         error: null,
       }
     }
@@ -185,7 +186,19 @@ function skillsBlockRange(lines, block, agentId) {
       scan += 1
     }
 
-    return { keyIndex: index, inline: false, firstItem: index + 1, endItem, eol, error }
+    // The eol of the last line in the replaced span (the key line itself when
+    // the span is empty): a span ending the file without a trailing newline
+    // must not gain one when re-rendered.
+    const trailingEol = endItem > index + 1 ? lines[endItem - 1].eol : eol
+    return {
+      keyIndex: index,
+      inline: false,
+      firstItem: index + 1,
+      endItem,
+      eol,
+      trailingEol,
+      error,
+    }
   }
   return null
 }
@@ -249,10 +262,17 @@ export function readRosterSkills({ root = ROOT } = {}) {
  * `inline` selects the first shape; the empty-block collapse is the
  * caller's splice decision (see `applyRoutingSkills`).
  */
-function renderSkillsLines(grants, eol, inline) {
-  if (grants.length === 0) return [{ body: `${SKILLS_KEY} []`, eol }]
-  const items = grants.map((skill) => ({ body: `${ITEM_PREFIX}${skill}`, eol }))
-  return inline ? [{ body: SKILLS_KEY, eol }, ...items] : items
+function renderSkillsLines(grants, eol, inline, trailingEol = eol) {
+  // Intermediate lines always end their line; the final rendered line keeps
+  // the replaced span's own ending, which is '' when the span ended the file
+  // without a trailing newline.
+  const lineEol = eol || '\n'
+  if (grants.length === 0) return [{ body: `${SKILLS_KEY} []`, eol: trailingEol }]
+  const items = grants.map((skill, position) => ({
+    body: `${ITEM_PREFIX}${skill}`,
+    eol: position === grants.length - 1 ? trailingEol : lineEol,
+  }))
+  return inline ? [{ body: SKILLS_KEY, eol: lineEol }, ...items] : items
 }
 
 /** Rewrite the per-agent skill blocks; returns `{ text, errors }`. */
@@ -279,7 +299,7 @@ export function applyRoutingSkills(routingText, skillsByAgent) {
     const { range } = located
     if (range.error) errors.push(range.error)
     const grants = skillsByAgent[agentId]
-    const rendered = renderSkillsLines(grants, range.eol, range.inline)
+    const rendered = renderSkillsLines(grants, range.eol, range.inline, range.trailingEol)
     if (range.inline) {
       lines.splice(range.keyIndex, 1, ...rendered)
     } else if (grants.length === 0) {
@@ -287,7 +307,26 @@ export function applyRoutingSkills(routingText, skillsByAgent) {
       // inline line; splicing only the item span would duplicate the key.
       lines.splice(range.keyIndex, range.endItem - range.keyIndex, ...rendered)
     } else {
+      // Items inserted after a bare `skills:` key that was the file's last
+      // line (no eol) would glue onto the key line; terminate the key first.
+      if (range.firstItem === range.endItem && lines[range.keyIndex].eol === '') {
+        lines[range.keyIndex].eol = '\n'
+      }
       lines.splice(range.firstItem, range.endItem - range.firstItem, ...rendered)
+    }
+  }
+
+  // Preserve the input's trailing-newline shape exactly: no non-final line
+  // may lose its ending, and the final line keeps the input's ending.
+  for (let index = 0; index < lines.length - 1; index += 1) {
+    if (lines[index].eol === '') lines[index].eol = '\n'
+  }
+  if (lines.length > 0) {
+    const lastLine = lines[lines.length - 1]
+    if (routingText.endsWith('\n')) {
+      if (lastLine.eol === '') lastLine.eol = '\n'
+    } else {
+      lastLine.eol = ''
     }
   }
 

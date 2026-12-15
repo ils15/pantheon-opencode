@@ -820,6 +820,13 @@ jobs:
             local class=''
             local detail=''
             local retry='no'
+            # Best-effort moves (beta/next on the latest channel) suppress
+            # this helper's annotation entirely: the write loop's
+            # continuation notice is the annotation that remains for the
+            # move, and the classified failure still reaches the log as
+            # plain text. Fail-closed moves keep the ::error:: annotation.
+            local annotation='::error::'
+            if [ "${DIST_TAG_BEST_EFFORT:-}" = '1' ]; then annotation=''; fi
             while [ "$attempt" -le 5 ]; do
               if output=$("$@" 2>&1); then
                 return 0
@@ -843,14 +850,14 @@ jobs:
                 continue
               fi
               if [ "$class" = 'auth' ]; then
-                echo "::error::npm $* failed with an authentication error and was not retried — ${detail}" >&2
+                echo "${annotation}npm $* failed with an authentication error and was not retried — ${detail}" >&2
               elif [ "$class" = 'propagation' ]; then
-                echo "::error::npm $* failed after ${attempt} attempt(s) — ${detail}. The version resolves, but the tag write is still refused; check the package's publish permissions and re-run." >&2
+                echo "${annotation}npm $* failed after ${attempt} attempt(s) — ${detail}. The version resolves, but the tag write is still refused; check the package's publish permissions and re-run." >&2
               else
-                echo "::error::npm $* failed after ${attempt} attempt(s) — ${detail}" >&2
+                echo "${annotation}npm $* failed after ${attempt} attempt(s) — ${detail}" >&2
               fi
               echo "registry said: ${output}" >&2
-              echo "::error::dist-tags read immediately after the failure: $(read_dist_tags 2>&1 || true)" >&2
+              echo "${annotation}dist-tags read immediately after the failure: $(read_dist_tags 2>&1 || true)" >&2
               return 1
             done
             return 1
@@ -885,6 +892,11 @@ jobs:
             # The attempt (and its retry/classifier) is unchanged; only its
             # severity is downgraded for beta/next. `latest` — and `beta` on
             # the beta channel — stay fail-closed.
+            if [ "$RELEASE_TAG" = 'latest' ] && { [ "$TAG" = 'beta' ] || [ "$TAG" = 'next' ]; }; then
+              DIST_TAG_BEST_EFFORT=1
+            else
+              DIST_TAG_BEST_EFFORT=''
+            fi
             if ! dist_tag_write npm dist-tag add "pantheon-opencode@${TARGET_VER}" "$TAG" --registry "$REGISTRY"; then
               if [ "$RELEASE_TAG" = 'latest' ] && { [ "$TAG" = 'beta' ] || [ "$TAG" = 'next' ]; }; then
                 echo "::warning::Best-effort dist-tag move for '${TAG}' to ${TARGET_VER} failed; continuing because 'latest' is the fail-closed tag. Observed dist-tags: $(read_dist_tags 2>&1 || true)" >&2
@@ -909,7 +921,7 @@ jobs:
             }
             // beta/next are BEST-EFFORT on the latest channel (operator
             // decision): trusted publishing refuses their moves (E403) and
-            // they can stay at 2.4.0 while `latest` moves correctly. Warn
+            // they can stay at 2.4.0 while `latest` moves correctly. Report
             // loudly with actual vs expected, but do not fail the release
             // for beta/next alone. `latest` above stays fail-closed.
             if (tags.beta !== target) {
