@@ -81,12 +81,18 @@ interface DomainSignal {
 }
 
 // Deterministic signal table over normalized text (lowercase, diacritics folded).
+// PT-BR entries use post-fold forms (segurança -> seguranca) and count one hit
+// each, mirroring their EN equivalents above/below.
 const SIGNALS: readonly DomainSignal[] = [
   { domain: 'audit', label: 'audit', pattern: /\baudit\b/ },
   { domain: 'audit', label: 'security', pattern: /\bsecurity\b/ },
   { domain: 'audit', label: 'owasp', pattern: /\bowasp\b/ },
   { domain: 'audit', label: 'vulnerabilities', pattern: /vulnerabilit/ },
   { domain: 'audit', label: 'penetration test', pattern: /\bpenetration test\b|\bpen test\b/ },
+  { domain: 'audit', label: 'auditar', pattern: /\bauditar\b|\bauditando\b|\bauditoria\b/ },
+  { domain: 'audit', label: 'seguranca', pattern: /\bseguranca\b/ },
+  { domain: 'audit', label: 'revisao de seguranca', pattern: /\brevisao de seguranca\b/ },
+  { domain: 'audit', label: 'vulnerabilidades', pattern: /\bvulnerabilidades?\b/ },
   { domain: 'deepwork', label: 'multi-phase', pattern: /multi[-\s]phase/ },
   { domain: 'deepwork', label: 'deepwork', pattern: /\bdeepwork\b/ },
   { domain: 'deepwork', label: 'checkpoints', pattern: /\bcheckpoint/ },
@@ -96,6 +102,10 @@ const SIGNALS: readonly DomainSignal[] = [
     pattern: /multi[-\s]session|across (multiple )?sessions/,
   },
   { domain: 'deepwork', label: '10+ turns', pattern: /\b10\+\s*turns\b/ },
+  { domain: 'deepwork', label: 'projeto grande', pattern: /\bprojeto grande\b/ },
+  { domain: 'deepwork', label: 'varias etapas', pattern: /\bvarias etapas\b/ },
+  { domain: 'deepwork', label: 'refatoracao completa', pattern: /\brefatoracao completa\b/ },
+  { domain: 'deepwork', label: 'migracao completa', pattern: /\bmigracao completa\b/ },
   {
     domain: 'focus',
     label: 'pin the goal',
@@ -109,6 +119,13 @@ const SIGNALS: readonly DomainSignal[] = [
   { domain: 'focus', label: 'stay focused', pattern: /\bstay focused\b|\bkeep focus\b/ },
   { domain: 'focus', label: 'this conversation only', pattern: /\bthis conversation only\b/ },
   { domain: 'focus', label: 'esta conversa', pattern: /\besta (conversa|sessao)\b/ },
+  { domain: 'focus', label: 'focar', pattern: /\bfocar\b/ },
+  { domain: 'focus', label: 'manter foco', pattern: /\bmanter (o )?foco\b/ },
+  {
+    domain: 'focus',
+    label: 'foco na sessao/conversa',
+    pattern: /\bfoco (na|nessa|nesta) (sessao|conversa)\b/,
+  },
   {
     domain: 'forge',
     label: 'forge an agent',
@@ -130,6 +147,13 @@ const SIGNALS: readonly DomainSignal[] = [
     label: 'crie um agente',
     pattern: /\bcri(e|ar|e um)\b.{0,30}\b(agente|especialista)\b/,
   },
+  { domain: 'forge', label: 'novo agente', pattern: /\b(novo|nova) (agente|especialista)\b/ },
+  {
+    domain: 'forge',
+    label: 'gerar um agente',
+    pattern: /\bgerar\b.{0,30}\b(agente|especialista)\b/,
+  },
+  { domain: 'forge', label: 'um agente', pattern: /\bum (agente|especialista)\b/ },
   { domain: 'council', label: 'council', pattern: /\bcouncil\b/ },
   { domain: 'council', label: 'zeus', pattern: /\bzeus\b/ },
   {
@@ -148,6 +172,13 @@ const SIGNALS: readonly DomainSignal[] = [
     label: 'multi-specialist synthesis',
     pattern: /multi[-\s]specialist (synthesis|decision|council)/,
   },
+  { domain: 'council', label: 'conselho', pattern: /\bconselho\b/ },
+  { domain: 'council', label: 'debater', pattern: /\bdebater\b/ },
+  {
+    domain: 'council',
+    label: 'decisao colegiada/coletiva',
+    pattern: /\bdecisao (colegiada|coletiva)\b/,
+  },
   { domain: 'teamwork', label: 'teamwork', pattern: /\bteamwork\b/ },
   {
     domain: 'teamwork',
@@ -155,6 +186,9 @@ const SIGNALS: readonly DomainSignal[] = [
     pattern: /parallel specialists|specialists in parallel/,
   },
   { domain: 'teamwork', label: 'mass ulw', pattern: /\bmass ulw\b/ },
+  { domain: 'teamwork', label: 'trabalho em equipe', pattern: /\btrabalho em equipe\b/ },
+  { domain: 'teamwork', label: 'em equipe', pattern: /\bem equipe\b/ },
+  { domain: 'teamwork', label: 'time de agentes', pattern: /\btime de agentes\b/ },
 ]
 
 // Explicit trigger phrases. The earliest-occurring phrase wins; it is recorded

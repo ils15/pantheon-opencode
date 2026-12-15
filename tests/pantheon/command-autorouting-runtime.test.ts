@@ -31,6 +31,7 @@ const TEAMWORK_PROMPT =
   'Use teamwork: run parallel specialists on frontend, backend and database together'
 const FORGE_PROMPT = 'Forge a custom specialist agent for our GeoServer stack'
 const NO_SIGNAL_PROMPT = 'fix the typo in the README'
+const PT_AUDIT_PROMPT = 'me ajuda a auditar a segurança desse repo'
 
 function testSuggestAppendsOneAdvisoryLine(): void {
   const prompt = { text: AUDIT_PROMPT }
@@ -108,6 +109,29 @@ function testTeamworkHintStillAppendsAdvisoryLine(): void {
   const appended = prompt.text.slice(TEAMWORK_PROMPT.length)
   assert.ok(appended.includes('pantheon-command-suggestion:v1'))
   assert.ok(/teamwork/i.test(appended), 'hint line names the teamwork tier')
+}
+
+function testPtBrSuggestAppendsLineAndKillSwitchSuppresses(): void {
+  const prompt = { text: PT_AUDIT_PROMPT }
+  const suggestion = applyCommandSuggestionToPrompt(prompt, PT_AUDIT_PROMPT)
+  assert.ok(suggestion, 'PT audit prompt must suggest after PT-BR signals')
+  assert.equal(suggestion.decision, 'suggest')
+  assert.equal(suggestion.command, '/pantheon-audit')
+  assert.equal(suggestion.autoDispatch, false, 'PT advisory must never dispatch')
+  assert.ok(prompt.text.startsWith(PT_AUDIT_PROMPT), 'original PT prompt text is preserved')
+  const appended = prompt.text.slice(PT_AUDIT_PROMPT.length)
+  assert.ok(appended.startsWith('\n'), 'guidance is appended after the user text')
+  assert.ok(!appended.trim().includes('\n'), 'guidance must be exactly one line')
+  assert.ok(appended.includes('pantheon-command-suggestion:v1'), 'guidance carries the marker')
+  assert.ok(appended.includes('/pantheon-audit'))
+
+  // Differential now visible for PT: kill-switch off suppresses the baseline.
+  const suppressed = { text: PT_AUDIT_PROMPT }
+  const off = applyCommandSuggestionToPrompt(suppressed, PT_AUDIT_PROMPT, {
+    env: { [COMMAND_AUTOSUGGEST_ENV]: '0' },
+  })
+  assert.equal(off, null, 'kill-switch must suppress the PT suggestion')
+  assert.equal(suppressed.text, PT_AUDIT_PROMPT, 'kill-switch leaves the prompt byte-identical')
 }
 
 function testForgeLineCarriesConfirmationRequirement(): void {
@@ -260,6 +284,7 @@ testKillSwitchAppendsNothingEvenForOverrides()
 testCouncilIntentIsNeverReplaced()
 testTeamworkHintStillAppendsAdvisoryLine()
 testForgeLineCarriesConfirmationRequirement()
+testPtBrSuggestAppendsLineAndKillSwitchSuppresses()
 testMalformedPromptsAreIgnored()
 await testSeamAppendsSuggestionAndExposesField()
 await testSeamKillSwitchOffIsByteIdentical()
