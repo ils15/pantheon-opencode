@@ -340,23 +340,22 @@ test('installed tarball runs postinstall legacy cleanup and serves native plugin
       'installed package must not ship an opencode.json template',
     )
 
-    const isolatedEnv = {
-      ...process.env,
-      XDG_CONFIG_HOME: sandboxConfig,
-      HOME: join(work, 'home'),
-    }
-    delete isolatedEnv.OPENCODE_CONFIG_DIR
-    delete isolatedEnv.OPENCODE_CONFIG
-    delete isolatedEnv.OPENCODE_DB
-    delete isolatedEnv.PANTHEON_SKIP_POSTINSTALL
-
     const postinstall = spawnSync(
       process.execPath,
       [join(installedRoot, 'scripts', 'postinstall.mjs')],
       {
         cwd: work,
         encoding: 'utf8',
-        env: isolatedEnv,
+        env: {
+          ...process.env,
+          XDG_CONFIG_HOME: sandboxConfig,
+          HOME: join(work, 'home'),
+          PANTHEON_HOME: undefined,
+          OPENCODE_CONFIG_DIR: undefined,
+          OPENCODE_CONFIG: undefined,
+          OPENCODE_DB: undefined,
+          PANTHEON_SKIP_POSTINSTALL: undefined,
+        },
       },
     )
     assert.equal(postinstall.status, 0, postinstall.stderr || postinstall.stdout)
@@ -379,6 +378,10 @@ test('installed tarball runs postinstall legacy cleanup and serves native plugin
           HOME: join(work, 'home'),
           XDG_CONFIG_HOME: sandboxConfig,
           XDG_STATE_HOME: join(work, 'state'),
+          PANTHEON_HOME: undefined,
+          OPENCODE_CONFIG_DIR: undefined,
+          OPENCODE_CONFIG: undefined,
+          OPENCODE_DB: undefined,
         },
       },
     )
@@ -396,6 +399,10 @@ test('installed tarball runs postinstall legacy cleanup and serves native plugin
           ...process.env,
           HOME: join(work, 'home'),
           XDG_CONFIG_HOME: sandboxConfig,
+          PANTHEON_HOME: undefined,
+          OPENCODE_CONFIG_DIR: undefined,
+          OPENCODE_CONFIG: undefined,
+          OPENCODE_DB: undefined,
         },
       },
     )
