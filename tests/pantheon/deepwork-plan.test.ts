@@ -539,6 +539,15 @@ describe('pantheon_deepwork Tool execution', () => {
       )
       assert.match(resolveRes.output, /resolvida/)
 
+      // PR8 launch guard: steps cannot launch while decisions are pending —
+      // resolve the remaining decisions before update_task (fail-closed).
+      for (const decisionId of ['D01', 'D02', 'D03', 'D04', 'D05', 'D06', 'D07', 'D08']) {
+        await tool.execute(
+          { action: 'resolve_decision', slug, decisionId, choice: 'resolvido no teste' },
+          {},
+        )
+      }
+
       // update_task must update state without "Plano não encontrado"
       const updateRes = await tool.execute(
         {

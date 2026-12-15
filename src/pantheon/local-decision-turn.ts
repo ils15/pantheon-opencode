@@ -31,10 +31,14 @@ export interface TurnDecision {
   skillIds: string[]
   agent: string | null
   reasonCode: string
-  /** Sinal interno de roteamento (invisível ao usuário): o pedido parece
-   * bagunçado/multi-assunto. Hoje só alimenta workflowGuidance — NÃO muda
-   * o prompt (applyTurnDecisionToPrompt ignora) e nunca força question. */
+  /** Internal routing signal: the request looks vague/multi-concern. PR8: when
+   * combined with multi-domain or high risk it forces the structured interview
+   * (see `requiresStructuredInterview`); otherwise it stays advisory-only. */
   refineRecommended: boolean
+  /** Deterministic domain labels derived from the request (PR8 interview gate). */
+  domains?: readonly string[]
+  /** Deterministic risk label derived from the request signals (PR8). */
+  risk?: 'low' | 'medium' | 'high'
   /** Deterministic workflow, parallelization, and cache-preservation guidance
    * when bounded or deepwork task signals are present. */
   workflowGuidance?: WorkflowSelection
@@ -214,9 +218,70 @@ export function localDecisionForTest(
     agent,
     reasonCode,
     refineRecommended,
+    domains: deriveRequestDomains(request, agent),
+    risk: workflowSignals?.risk ?? 'low',
     ...(workflowGuidance !== undefined ? { workflowGuidance } : {}),
   }
 }
+
+/** Deterministic lexicon mapping the request to canonical domain labels. */
+const DOMAIN_LEXICON: ReadonlyArray<readonly [string, RegExp]> = [
+  ['hermes', /\b(backend|api|endpoint|rest|graphql|microservice|server|servidor|webhook)\b/i],
+  ['demeter', /\b(database|schema|migration|sql|postgres|sqlite|banco de dados|persist)\w*/i],
+  ['aphrodite', /\b(frontend|ui|dashboard|tela|component|componente|layout|acessibilidade)\b/i],
+  [
+    'themis',
+    /\b(auth|autentica\w*|autoriza\w*|seguran\w*|jwt|oauth|credential|secret|permission|permiss\w*|login)\b/i,
+  ],
+  [
+    'athena',
+    /\b(arquitetura|architecture|refatora\w*|refactor|roadmap|planejamento|especifica\w*|modules?|modular)\b/i,
+  ],
+  [
+    'apollo',
+    /\b(discovery|research|investigat\w*|pesquisa|descoberta|audit\w* inventory|invent[áa]rio)\b/i,
+  ],
+  ['iris', /\b(memory|mem[óo]ria|adr|documenta\w*|documentation|runbook)\b/i],
+]
+
+export function deriveRequestDomains(request: string, agent: string | null): readonly string[] {
+  const domains = new Set<string>()
+  for (const [domain, pattern] of DOMAIN_LEXICON) {
+    if (pattern.test(request)) domains.add(domain)
+  }
+  if (agent !== null && agent !== 'zeus') domains.add(agent)
+  return [...domains]
+}
+
+const HIGH_RISK_DEEPWORK_REASONS: ReadonlySet<string> = new Set([
+  'auth-or-security',
+  'schema-migration',
+  'breaking-api',
+  'risk=high',
+])
+
+/**
+ * PR8 pre-exec gate: a vague request (`refineRecommended`) that is ALSO
+ * multi-domain or high-risk must go through a structured question interview
+ * BEFORE dispatch. Clear single-domain low-risk requests never trigger it.
+ */
+export function requiresStructuredInterview(decision: TurnDecision | null | undefined): boolean {
+  if (decision === null || decision === undefined || !decision.active) return false
+  if (decision.refineRecommended !== true) return false
+  if ((decision.domains?.length ?? 0) >= 2) return true
+  if (decision.risk === 'high') return true
+  const reasons = decision.workflowGuidance?.deepWork.reasons ?? []
+  return reasons.some((reason) => HIGH_RISK_DEEPWORK_REASONS.has(reason))
+}
+
+/** Guidance appended to the prompt when the interview gate fires. */
+export const STRUCTURED_INTERVIEW_GUIDANCE =
+  '\n\n[Parallel pre-exec structured interview required BEFORE dispatch: ' +
+  'this request is refine-recommended and multi-domain/high-risk. Use the native `question` tool ' +
+  'to run a structured interview BEFORE dispatching any worker, then persist the outcome to the ' +
+  'deepwork plan.json fields decisions_needed / done_when / out_of_scope and append journal.ndjson ' +
+  'events (recordInterviewOutcome). No step depending on that spec may launch while decisions ' +
+  'remain pending — the deepwork launch guard fails closed.]'
 
 /**
  * DETERMINISTIC refinement trigger (field beta.22→23: the owner wants

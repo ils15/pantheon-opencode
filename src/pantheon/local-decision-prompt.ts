@@ -1,4 +1,9 @@
-import { decideLocalForTurn, type TurnDecision } from './local-decision-turn.ts'
+import {
+  decideLocalForTurn,
+  requiresStructuredInterview,
+  STRUCTURED_INTERVIEW_GUIDANCE,
+  type TurnDecision,
+} from './local-decision-turn.ts'
 import { isPantheonSkillId } from './pantheon-decision-catalog.ts'
 
 // The marker FORMAT stays pinned: prompts that still carry one (saved prompts,
@@ -32,6 +37,8 @@ export type PromptApplicationReason =
 export interface PromptApplicationResult {
   /** Deterministic: this turn's request looks vague/multi-concern — refine first. */
   refineRecommended?: boolean
+  /** PR8: structured question interview guidance was appended BEFORE dispatch. */
+  interviewRequired?: boolean
   /** Always false since beta.10: the visible marker is suppressed. */
   markerApplied: boolean
   skillsFiltered: boolean
@@ -206,11 +213,21 @@ export function applyTurnDecisionToPrompt(
     decision.skillIds.filter((id) => isPantheonSkillId(id)),
     skillsDraft,
   )
+  // PR8 pre-exec interview: only scaffold guidance appended when the gate
+  // fires (refine-recommended AND multi-domain/high-risk); idempotent — a
+  // prompt already carrying the guidance is never duplicated.
+  const interviewRequired = requiresStructuredInterview(decision)
+  if (interviewRequired && typeof target.text === 'string') {
+    if (!target.text.includes('pre-exec structured interview required')) {
+      target.text = `${target.text}${STRUCTURED_INTERVIEW_GUIDANCE}`
+    }
+  }
   return {
     markerApplied: false,
     skillsFiltered: narrowing.skillsFiltered,
     skillsSource: narrowing.skillsSource,
     reason: narrowing.reason,
+    ...(interviewRequired ? { interviewRequired: true } : {}),
   }
 }
 

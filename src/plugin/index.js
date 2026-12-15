@@ -2947,6 +2947,11 @@ var PANTHEON_AGENTS = /* @__PURE__ */ new Set([
   "iris"
 ]);
 var DENIED_DELEGATION_TARGETS = /* @__PURE__ */ new Set(["general", "explore"]);
+var COUNSELOR_CALLER = "counselor";
+var COUNSELOR_CONSULT_TARGETS = /* @__PURE__ */ new Set(["apollo", "themis"]);
+function isCounselorConsult(caller, target, options) {
+  return options?.counselorDepth === 1 && caller === COUNSELOR_CALLER && target !== void 0 && COUNSELOR_CONSULT_TARGETS.has(target);
+}
 var ORIGIN_TTL_MS2 = 6e4;
 var MAX_PENDING_ORIGINS = 256;
 function originKey2(sessionID, messageID, callID) {
@@ -3034,10 +3039,12 @@ function v2ResourceTarget(resource) {
   if (resource === null || typeof resource !== "object" || Array.isArray(resource)) return void 0;
   return agentName(resource.target);
 }
-function isCallerAllowedToTarget(caller, target) {
+function isCallerAllowedToTarget(caller, target, options) {
   const normalizedCaller = agentName(caller);
   const normalizedTarget = agentName(target);
   if (normalizedCaller === void 0 || normalizedTarget === void 0) return false;
+  if (DENIED_DELEGATION_TARGETS.has(normalizedTarget)) return false;
+  if (isCounselorConsult(normalizedCaller, normalizedTarget, options)) return true;
   return normalizedCaller === "zeus" || (normalizedCaller === "athena" || normalizedCaller === "hermes") && normalizedTarget === "apollo";
 }
 function evaluateV2Delegation(event, session, existingStatus, origin, options) {
@@ -3063,7 +3070,9 @@ function evaluateV2Delegation(event, session, existingStatus, origin, options) {
     const action = typeof event.action === "string" ? event.action.trim() : "";
     if (action !== "subagent" && action !== "task") return "passthrough";
     const caller2 = agentName(event.agent);
-    return caller2 !== void 0 && PANTHEON_AGENTS.has(caller2) ? "deny" : "passthrough";
+    if (caller2 !== void 0 && PANTHEON_AGENTS.has(caller2)) return "deny";
+    if (options?.counselorDepth !== void 0) return "deny";
+    return "passthrough";
   }
   if (event.action !== "subagent" || targets.length !== 1 || origin === void 0) return "deny";
   const sessionID = typeof event.sessionID === "string" ? event.sessionID : void 0;
@@ -3077,11 +3086,12 @@ function evaluateV2Delegation(event, session, existingStatus, origin, options) {
   }
   const eventCaller = agentName(event.agent);
   if (eventCaller !== void 0 && eventCaller !== caller) return "deny";
-  if (session.parentID !== void 0 && session.parentID !== null) {
+  const counselorConsult = isCounselorConsult(caller, managedTargets[0], options);
+  if (session.parentID !== void 0 && session.parentID !== null && !counselorConsult) {
     return "deny";
   }
   return managedTargets.every(
-    (target) => PANTHEON_AGENTS.has(target) ? isCallerAllowedToTarget(caller, target) : caller === "zeus"
+    (target) => PANTHEON_AGENTS.has(target) ? isCallerAllowedToTarget(caller, target, options) : caller === "zeus"
   ) ? "allow" : "deny";
 }
 var FAST_PATH_MAX_FILES = 2;
@@ -6388,6 +6398,12 @@ var EPHEMERAL_ARCHETYPES = Object.freeze(
       baseAgent: "iris",
       readOnly: false,
       description: "Memory-bank consolidation, deduplication, and archival."
+    },
+    counselor: {
+      role: "counselor",
+      baseAgent: "athena",
+      readOnly: true,
+      description: "Tier-1 council voter: read-only blind ballot on one CounselQuestion; may CONSULT apollo/themis at depth 1 (see delegation-policy counselor exception)."
     }
   }
 );
@@ -15369,9 +15385,52 @@ function localDecisionForTest(request, policy, reasonCode) {
     agent,
     reasonCode,
     refineRecommended,
+    domains: deriveRequestDomains(request, agent),
+    risk: workflowSignals?.risk ?? "low",
     ...workflowGuidance !== void 0 ? { workflowGuidance } : {}
   };
 }
+var DOMAIN_LEXICON = [
+  ["hermes", /\b(backend|api|endpoint|rest|graphql|microservice|server|servidor|webhook)\b/i],
+  ["demeter", /\b(database|schema|migration|sql|postgres|sqlite|banco de dados|persist)\w*/i],
+  ["aphrodite", /\b(frontend|ui|dashboard|tela|component|componente|layout|acessibilidade)\b/i],
+  [
+    "themis",
+    /\b(auth|autentica\w*|autoriza\w*|seguran\w*|jwt|oauth|credential|secret|permission|permiss\w*|login)\b/i
+  ],
+  [
+    "athena",
+    /\b(arquitetura|architecture|refatora\w*|refactor|roadmap|planejamento|especifica\w*|modules?|modular)\b/i
+  ],
+  [
+    "apollo",
+    /\b(discovery|research|investigat\w*|pesquisa|descoberta|audit\w* inventory|invent[áa]rio)\b/i
+  ],
+  ["iris", /\b(memory|mem[óo]ria|adr|documenta\w*|documentation|runbook)\b/i]
+];
+function deriveRequestDomains(request, agent) {
+  const domains = /* @__PURE__ */ new Set();
+  for (const [domain, pattern] of DOMAIN_LEXICON) {
+    if (pattern.test(request)) domains.add(domain);
+  }
+  if (agent !== null && agent !== "zeus") domains.add(agent);
+  return [...domains];
+}
+var HIGH_RISK_DEEPWORK_REASONS = /* @__PURE__ */ new Set([
+  "auth-or-security",
+  "schema-migration",
+  "breaking-api",
+  "risk=high"
+]);
+function requiresStructuredInterview(decision2) {
+  if (decision2 === null || decision2 === void 0 || !decision2.active) return false;
+  if (decision2.refineRecommended !== true) return false;
+  if ((decision2.domains?.length ?? 0) >= 2) return true;
+  if (decision2.risk === "high") return true;
+  const reasons = decision2.workflowGuidance?.deepWork.reasons ?? [];
+  return reasons.some((reason) => HIGH_RISK_DEEPWORK_REASONS.has(reason));
+}
+var STRUCTURED_INTERVIEW_GUIDANCE = "\n\n[Parallel pre-exec structured interview required BEFORE dispatch: this request is refine-recommended and multi-domain/high-risk. Use the native `question` tool to run a structured interview BEFORE dispatching any worker, then persist the outcome to the deepwork plan.json fields decisions_needed / done_when / out_of_scope and append journal.ndjson events (recordInterviewOutcome). No step depending on that spec may launch while decisions remain pending \u2014 the deepwork launch guard fails closed.]";
 var CONCERN_MARKERS = [
   // EN + PT: fix / improve / redesign / create / refactor / add
   "corrigir",
@@ -15548,11 +15607,18 @@ function applyTurnDecisionToPrompt(prompt, decision2, skillsDraft) {
     decision2.skillIds.filter((id) => isPantheonSkillId(id)),
     skillsDraft
   );
+  const interviewRequired = requiresStructuredInterview(decision2);
+  if (interviewRequired && typeof target.text === "string") {
+    if (!target.text.includes("pre-exec structured interview required")) {
+      target.text = `${target.text}${STRUCTURED_INTERVIEW_GUIDANCE}`;
+    }
+  }
   return {
     markerApplied: false,
     skillsFiltered: narrowing.skillsFiltered,
     skillsSource: narrowing.skillsSource,
-    reason: narrowing.reason
+    reason: narrowing.reason,
+    ...interviewRequired ? { interviewRequired: true } : {}
   };
 }
 function hasDecisionRouterMarker(text2) {
@@ -28509,6 +28575,23 @@ async function appendJournal(cwd = process.cwd(), slug, event) {
 `;
   await appendFile4(journalPath, line, "utf8");
 }
+function evaluateTaskLaunchGuard(plan, taskId) {
+  const reasons = [];
+  const task = plan.tasks.find((t) => t.id === taskId);
+  if (!task) {
+    return { ok: false, reasons: [`task "${taskId}" not found in plan "${plan.plan_id}"`] };
+  }
+  const pendingDecisions = plan.decisions_needed.filter((d) => d.status === "pending");
+  if (pendingDecisions.length > 0) {
+    reasons.push(
+      `launch guard: ${pendingDecisions.length} pending decision(s) (${pendingDecisions.map((d) => d.id).join(", ")}) block step launch`
+    );
+  }
+  if (plan.done_when.length === 0 && task.acceptance.length === 0) {
+    reasons.push("launch guard: spec empty (plan done_when and task acceptance both empty)");
+  }
+  return { ok: reasons.length === 0, reasons };
+}
 async function updateTaskState(cwd = process.cwd(), slug, taskId, state, result) {
   return withPlanLock(cwd, slug, async () => {
     const plan = await readPlan(cwd, slug);
@@ -28519,6 +28602,12 @@ async function updateTaskState(cwd = process.cwd(), slug, taskId, state, result)
     const existingTask = plan.tasks[taskIndex];
     if (taskIndex === -1 || !existingTask) {
       throw new Error(`Task "${taskId}" not found in plan "${slug}"`);
+    }
+    if (state === "in_progress" && (existingTask.state === "pending" || existingTask.state === "ready")) {
+      const guard = evaluateTaskLaunchGuard(plan, taskId);
+      if (!guard.ok) {
+        throw new Error(guard.reasons.join("; "));
+      }
     }
     const updatedResult = result ? { ...existingTask.result ?? {}, ...result } : existingTask.result;
     const updatedTask = {
@@ -31071,6 +31160,10 @@ var CANONICAL_SLASH_COMMANDS = [
   {
     name: "pantheon-deepwork",
     description: "Execute multi-phase Deepwork plan with DAG checkpoints and verification gates"
+  },
+  {
+    name: "pantheon-teamwork",
+    description: "Tiered teamwork orchestration: pre-exec interview, dynamic routing, blind-ballot council (concept alias: /teamwork \u2014 server aliases unsupported, use /pantheon-teamwork)"
   },
   {
     name: "pantheon-audit",
