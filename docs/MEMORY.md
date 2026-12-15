@@ -2,7 +2,11 @@
 
 > 🇧🇷 **Versão em Português disponível:** [Leia em Português](pt-BR/MEMORY.md)
 
-Pantheon has three separate context stores. Use the smallest one that fits:
+Pantheon has three context tiers. Since v2.8.0 the native tools and the Node
+MCP bridge share one unified SQLite WAL store for tiers 1–2 (see
+[Unified memory store](#unified-memory-store-v280)); the Memory Bank (tier 3)
+and the DEPRECATED legacy Python servers stay separate. Use the smallest one
+that fits:
 
 ```mermaid
 flowchart TD
@@ -32,7 +36,7 @@ flowchart TD
 | Store | Lifetime | Use |
 |---|---|---|
 | `pantheon-memory` MCP | SQLite `memory.db`; entries are capped at 64 KiB serialized by default and expire only when stored with `ttl_seconds` (expired entries are hidden from search and purged explicitly) | Reusable project facts and decisions |
-| `pantheon-persistence` MCP | Separate SQLite store; session-qualified context checkpoints default to 4h (heartbeat: 5m) | Explicit checkpoints and temporary key/value data |
+| `pantheon-persistence` MCP (Node bridge + native tools) | Unified SQLite WAL store (`.pantheon/memory/memory.db`, `context_checkpoints`/`manual_goals` tables) since v2.8.0; legacy Python persistence keeps its own database (DEPRECATED, see below) | Explicit checkpoints and temporary key/value data |
 | `.pantheon/memory-bank/` | Project files in the working tree; Git tracking depends on repository ignore/commit policy | Human-reviewed project context and ADRs |
 | `pantheon_strategy` (plugin tool) | Strategy tables in the same `memory.db` file, beside `memories` but never federated or returned by `memory_search`; `strategy_runs` prunes at 30 days / 10k rows, aggregates never prune | Per-step strategy outcomes and success rates (FTS5 BM25 only, no embeddings) |
 
@@ -42,11 +46,16 @@ does not share or synchronize entries. External providers define their own
 retention, TTL, and write semantics; consult the relevant provider and version
 documentation for those behaviors.
 
-These stores are not automatically synchronized. In particular, compaction's
+Since v2.8.0 the native plugin tools and the Node MCP bridge share one
+unified SQLite WAL store (`.pantheon/memory/memory.db`) for durable memories,
+`context_*` checkpoints, and manual `goal_*` records — see
+[Unified memory store](#unified-memory-store-v280). The Memory Bank, external
+MCP providers, and the DEPRECATED legacy Python servers below remain separate
+stores and are not automatically synchronized. In particular, compaction's
 TODO preservation is process-local and does not write to `pantheon-persistence`.
-The `context_*` persistence tools are optional MCP checkpoints, not automatic
-compaction hooks. They are separate from durable `pantheon-memory` entries:
-checkpoint namespaces include the session ID, with the defaults shown above.
+The `context_*` persistence tools are optional checkpoints, not automatic
+compaction hooks; checkpoint namespaces include the session ID, with the
+defaults shown above.
 See [Persistence checkpoints](#persistence-checkpoints) and
 [Manual session goals](#manual-session-goals).
 
@@ -180,25 +189,60 @@ placeholder. Invalid JSON or shape fails closed. Save-side bounds are:
 Over-limit data is rejected, not truncated; shorten it or omit the optional
 `tail`.
 
+## Unified memory store (v2.8.0)
+
+The native plugin tools (`src/pantheon/native-memory-tools.ts`) and the Node
+MCP bridge (`src/mcp/pantheon-mcp-server.mjs`) share one implementation,
+`src/pantheon/memory-store.mjs`, backed by a single SQLite WAL database at
+`.pantheon/memory/memory.db`. The file holds the pre-existing `memories`
+table (FTS5/BM25, unchanged schema) beside three additive tables:
+`context_checkpoints` (for `context_save`/`context_get`), `manual_goals`
+(for the manual `goal_*` tools), and `memory_edges` (light typed graph edges
+written by `memory_link` and read by `memory_traverse`, e.g. `decision
+—affects→ file`, `bugfix —caused_by→ pattern`, `step —superseded_by→ step`;
+traversal is depth-bounded, default 2 hops, clamped to 5). All canonical V2
+tool signatures and return shapes are preserved on both surfaces.
+
+Migration is automatic and idempotent: legacy JSON checkpoints under
+`.pantheon/persistence/` and manual-goal files under `.pantheon/goals/` are
+imported with `INSERT OR IGNORE` (existing rows always win), and the legacy
+Python databases are first materialized as those same files by
+`legacy-store-migration.mjs`. Source files are never deleted or rewritten by
+migration, and writes still mirror to them, so rolling back to the previous
+release loses nothing. GoalStore session goals (`.pantheon/goals/<sessionID>.json`,
+a different record shape owned by the goal loop) are never imported,
+surfaced as manual goals, or overwritten.
+
+> **DEPRECATED (legacy Python servers):** `src/mcp/memory_mcp.py` and
+> `src/mcp/mcp_persistence.py` are deprecated and divergent — they share tool
+> names with the canonical surfaces but neither signatures nor stores. They
+> remain as an opt-in legacy path for existing manual registrations; removal
+> is a follow-up, not part of v2.8.0. New registrations must use the Node
+> bridge or the native tools.
+
 ## Manual session goals
 
-Two surfaces share the `goal_*` names but neither signature nor store:
+The canonical surfaces (native plugin tools and the Node MCP bridge) share
+the `goal_*` signatures and the unified store above. The DEPRECATED legacy
+Python persistence surface diverges in both:
 
-- **Native plugin tools** (`src/pantheon/native-memory-tools.ts`):
+- **Native plugin / Node bridge tools**:
   `goal_create(id?, title, criteria?)`, `goal_get(id?)`,
   `goal_update(id, status?, notes?)`, and `goal_done(id, summary?)`. They
-  read and write one JSON file per goal under `.pantheon/goals/*.json` —
-  `status` starts `active`, `goal_done` sets `completed`, and `goal_update`
-  takes progress text in `notes`, not `progress`.
+  read and write the unified `manual_goals` table, mirrored to one JSON file
+  per goal under `.pantheon/goals/*.json` — `status` starts `active`,
+  `goal_done` sets `completed`, and `goal_update` takes progress text in
+  `notes`, not `progress`. Ids are interchangeable between these two
+  surfaces.
 - **Persistence MCP tools** (table above): `goal_create(title, description?)`,
   `goal_get(goal_id?)`, `goal_update(goal_id, expected_version, title?,
   description?, clear_description?)`, and `goal_done(goal_id,
   expected_version)`. Canonical agent frontmatter grants this MCP set only
   to Zeus; all other agents are denied it.
 
-Do not pass ids across surfaces: a native `id` names a JSON file, while an
-MCP `goal_id` names a row in the Persistence database. The stores are not
-synchronized.
+Do not pass ids to the DEPRECATED Python surface: a canonical `id` names a
+`manual_goals` row (mirrored to a JSON file), while a Python `goal_id` names
+a row in the legacy Persistence database. The stores are not synchronized.
 
 MCP-surface goals are partitioned by OpenCode session id inside the
 Persistence deployment database; in a global install, projects share that

@@ -27,9 +27,29 @@ import {
 } from 'node:fs'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
-import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { ensureLegacyStoresMigratedOnce } from '../pantheon/legacy-store-migration.mjs'
+import {
+  addMemoryEdge,
+  getContextCheckpoint,
+  getLatestManualGoal,
+  getManualGoal,
+  getPersistenceRecord,
+  listPersistenceKeys,
+  migrateFileBackedStores,
+  openUnifiedMemoryStore,
+  readContextFile,
+  readGoalFile,
+  readLatestGoalFile,
+  readPersistenceFile,
+  saveContextCheckpoint,
+  saveManualGoal,
+  savePersistenceRecord,
+  traverseMemoryEdges,
+  writeContextFile,
+  writeGoalFile,
+  writePersistenceFile,
+} from '../pantheon/memory-store.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(__dirname, '..', '..')
@@ -118,6 +138,7 @@ function getProjectRoot() {
 // ── SQLite Memory Setup (with FTS5 + TTL support) ──────────────────────
 
 let dbInstance = null
+let unifiedMigrated = false
 function getMemoryDb() {
   if (dbInstance) return dbInstance
   const projectRoot = getProjectRoot()
@@ -126,50 +147,16 @@ function getMemoryDb() {
   } catch {
     /* fail-open */
   }
-  const memoryDir = join(projectRoot, '.pantheon', 'memory')
-  mkdirSync(memoryDir, { recursive: true })
-  const dbPath = join(memoryDir, 'memory.db')
-  const db = new DatabaseSync(dbPath)
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS memories (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      namespace TEXT NOT NULL,
-      key TEXT NOT NULL,
-      value TEXT NOT NULL,
-      metadata TEXT,
-      created_at TEXT NOT NULL,
-      expires_at TEXT,
-      UNIQUE(namespace, key)
-    );
-    CREATE INDEX IF NOT EXISTS idx_memories_ns_key ON memories(namespace, key);
-  `)
-  try {
-    db.exec(`
-      CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
-        namespace,
-        key,
-        value,
-        content='memories',
-        content_rowid='id',
-        tokenize='porter unicode61'
-      );
-      CREATE TRIGGER IF NOT EXISTS memories_ai AFTER INSERT ON memories BEGIN
-        INSERT INTO memories_fts(rowid, namespace, key, value)
-        VALUES (new.id, new.namespace, new.key, new.value);
-      END;
-      CREATE TRIGGER IF NOT EXISTS memories_ad AFTER DELETE ON memories BEGIN
-        INSERT INTO memories_fts(memories_fts, rowid, namespace, key, value)
-        VALUES ('delete', old.id, old.namespace, old.key, old.value);
-      END;
-      CREATE TRIGGER IF NOT EXISTS memories_au AFTER UPDATE ON memories BEGIN
-        INSERT INTO memories_fts(memories_fts, rowid, namespace, key, value)
-        VALUES ('delete', old.id, old.namespace, old.key, old.value);
-        INSERT INTO memories_fts(rowid, namespace, key, value)
-        VALUES (new.id, new.namespace, new.key, new.value);
-      END;
-    `)
-  } catch {
-    /* FTS5 optional fallback if SQLite build omits fts5 */
+  // Unified v2.8.0 store: same memory.db (WAL) plus context/goal/edge tables,
+  // shared with the native plugin tools via memory-store.mjs.
+  const db = openUnifiedMemoryStore(projectRoot)
+  if (!unifiedMigrated) {
+    unifiedMigrated = true
+    try {
+      migrateFileBackedStores(projectRoot)
+    } catch {
+      /* fail-open: file fallbacks still serve reads */
+    }
   }
   dbInstance = db
   return db
@@ -251,6 +238,36 @@ function getToolsForServer(type) {
         name: 'memory_stats',
         description: 'Get memory storage statistics.',
         inputSchema: { type: 'object', properties: {} },
+      },
+      {
+        name: 'memory_link',
+        description:
+          'Add a typed edge between two memory-graph nodes (e.g. decision --affects--> file). Idempotent.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            from_type: { type: 'string' },
+            from_id: { type: 'string' },
+            edge: { type: 'string' },
+            to_type: { type: 'string' },
+            to_id: { type: 'string' },
+          },
+          required: ['from_type', 'from_id', 'edge', 'to_type', 'to_id'],
+        },
+      },
+      {
+        name: 'memory_traverse',
+        description:
+          'Traverse typed memory-graph edges from a node, up to max_depth hops (clamped to 5).',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            from_type: { type: 'string' },
+            from_id: { type: 'string' },
+            max_depth: { type: 'number' },
+          },
+          required: ['from_type', 'from_id'],
+        },
       },
     )
   }
@@ -583,10 +600,6 @@ async function handleToolCall(name, params = {}) {
     case 'context_save': {
       const ns = assertSafeSegment(params.namespace || 'checkpoints', 'namespace')
       const key = assertSafeSegment(params.session_id, 'session_id')
-      const baseDir = join(getProjectRoot(), '.pantheon', 'persistence')
-      const dir = resolveConfinedPath(baseDir, ns)
-      mkdirSync(dir, { recursive: true })
-      const filePath = resolveConfinedPath(dir, `${key}.json`)
       const record = {
         session_id: key,
         namespace: ns,
@@ -594,22 +607,21 @@ async function handleToolCall(name, params = {}) {
           typeof params.content === 'string' ? params.content : JSON.stringify(params.content),
         updated_at: nowIso,
       }
-      writeFileSync(filePath, JSON.stringify(record, null, 2), 'utf8')
+      saveContextCheckpoint(getMemoryDb(), record)
+      writeContextFile(getProjectRoot(), record)
       return { status: 'saved', session_id: key, updated_at: nowIso }
     }
     case 'context_get': {
       const ns = assertSafeSegment(params.namespace || 'checkpoints', 'namespace')
       const key = assertSafeSegment(params.session_id, 'session_id')
-      const baseDir = join(getProjectRoot(), '.pantheon', 'persistence')
-      const dir = resolveConfinedPath(baseDir, ns)
-      const filePath = resolveConfinedPath(dir, `${key}.json`)
-      if (!existsSync(filePath)) return { error: 'not_found', session_id: key }
-      return JSON.parse(readFileSync(filePath, 'utf8'))
+      const stored = getContextCheckpoint(getMemoryDb(), ns, key)
+      if (stored) return stored
+      const fileRecord = readContextFile(getProjectRoot(), ns, key)
+      if (fileRecord) return fileRecord
+      return { error: 'not_found', session_id: key }
     }
     case 'goal_create': {
       const id = assertSafeSegment(params.id || `goal-${Date.now()}`, 'id')
-      const goalsDir = join(getProjectRoot(), '.pantheon', 'goals')
-      const filePath = resolveConfinedPath(goalsDir, `${id}.json`)
       const goal = {
         id,
         title: String(params.title ?? ''),
@@ -618,66 +630,80 @@ async function handleToolCall(name, params = {}) {
         created_at: nowIso,
         updated_at: nowIso,
       }
-      writeFileSync(filePath, JSON.stringify(goal, null, 2), 'utf8')
+      saveManualGoal(getMemoryDb(), goal)
+      writeGoalFile(getProjectRoot(), goal)
       return goal
     }
     case 'goal_get': {
-      const goalsDir = join(getProjectRoot(), '.pantheon', 'goals')
-      mkdirSync(goalsDir, { recursive: true })
       if (params.id) {
         const id = assertSafeSegment(params.id, 'id')
-        const filePath = resolveConfinedPath(goalsDir, `${id}.json`)
-        if (!existsSync(filePath)) return { error: 'not_found', id }
-        return JSON.parse(readFileSync(filePath, 'utf8'))
+        const stored = getManualGoal(getMemoryDb(), id)
+        if (stored) return stored
+        const fileGoal = readGoalFile(getProjectRoot(), id)
+        if (fileGoal) return fileGoal
+        return { error: 'not_found', id }
       }
-      const files = readdirSync(goalsDir).filter((f) => f.endsWith('.json'))
-      if (files.length === 0) return { error: 'no_active_goals' }
-      const latest = files.sort().at(-1)
-      return JSON.parse(readFileSync(resolveConfinedPath(goalsDir, latest), 'utf8'))
+      const latest = getLatestManualGoal(getMemoryDb()) ?? readLatestGoalFile(getProjectRoot())
+      if (!latest) return { error: 'no_active_goals' }
+      return latest
     }
     case 'goal_update':
     case 'goal_done': {
       const id = assertSafeSegment(params.id, 'id')
-      const goalsDir = join(getProjectRoot(), '.pantheon', 'goals')
-      const filePath = resolveConfinedPath(goalsDir, `${id}.json`)
-      if (!existsSync(filePath)) return { error: 'not_found', id }
-      const existing = JSON.parse(readFileSync(filePath, 'utf8'))
+      const existing = getManualGoal(getMemoryDb(), id) ?? readGoalFile(getProjectRoot(), id)
+      if (!existing) return { error: 'not_found', id }
       const updated = {
         ...existing,
         status: name === 'goal_done' ? 'completed' : String(params.status ?? existing.status),
         notes: params.notes ?? params.summary ?? existing.notes,
         updated_at: nowIso,
       }
-      writeFileSync(filePath, JSON.stringify(updated, null, 2), 'utf8')
+      saveManualGoal(getMemoryDb(), updated)
+      writeGoalFile(getProjectRoot(), updated)
       return updated
+    }
+    case 'memory_link': {
+      const fromType = assertSafeSegment(String(params.from_type ?? ''), 'from_type')
+      const toType = assertSafeSegment(String(params.to_type ?? ''), 'to_type')
+      const edge = assertSafeSegment(String(params.edge ?? ''), 'edge')
+      const fromId = String(params.from_id ?? '').trim()
+      const toId = String(params.to_id ?? '').trim()
+      if (!fromId || fromId.length > 512 || !toId || toId.length > 512) {
+        throw new Error('memory_link from_id and to_id must be non-empty strings (max 512 chars)')
+      }
+      const { created } = addMemoryEdge(getMemoryDb(), { fromType, fromId, edge, toType, toId })
+      return { created, from_type: fromType, from_id: fromId, edge, to_type: toType, to_id: toId }
+    }
+    case 'memory_traverse': {
+      const fromType = assertSafeSegment(String(params.from_type ?? ''), 'from_type')
+      const fromId = String(params.from_id ?? '').trim()
+      if (!fromId) throw new Error('memory_traverse from_id is required')
+      return traverseMemoryEdges(getMemoryDb(), {
+        fromType,
+        fromId,
+        maxDepth: typeof params.max_depth === 'number' ? params.max_depth : undefined,
+      })
     }
     case 'persistence_save': {
       const ns = assertSafeSegment(params.namespace, 'namespace')
       const key = assertSafeSegment(params.key, 'key')
-      const baseDir = join(getProjectRoot(), '.pantheon', 'persistence')
-      const dir = resolveConfinedPath(baseDir, ns)
-      mkdirSync(dir, { recursive: true })
-      const filePath = resolveConfinedPath(dir, `${key}.json`)
-      writeFileSync(filePath, JSON.stringify(params.payload, null, 2), 'utf8')
+      savePersistenceRecord(getMemoryDb(), ns, key, params.payload)
+      writePersistenceFile(getProjectRoot(), ns, key, params.payload)
+      const filePath = join(getProjectRoot(), '.pantheon', 'persistence', ns, `${key}.json`)
       return { status: 'saved', path: filePath }
     }
     case 'persistence_load': {
       const ns = assertSafeSegment(params.namespace, 'namespace')
       const key = assertSafeSegment(params.key, 'key')
-      const baseDir = join(getProjectRoot(), '.pantheon', 'persistence')
-      const dir = resolveConfinedPath(baseDir, ns)
-      const filePath = resolveConfinedPath(dir, `${key}.json`)
-      if (!existsSync(filePath)) return { error: 'not_found' }
-      return JSON.parse(readFileSync(filePath, 'utf8'))
+      const stored = getPersistenceRecord(getMemoryDb(), ns, key)
+      if (stored !== null && stored !== undefined) return stored
+      const fileRecord = readPersistenceFile(getProjectRoot(), ns, key)
+      if (fileRecord !== null && fileRecord !== undefined) return fileRecord
+      return { error: 'not_found' }
     }
     case 'persistence_list': {
       const ns = assertSafeSegment(params.namespace, 'namespace')
-      const baseDir = join(getProjectRoot(), '.pantheon', 'persistence')
-      const dir = resolveConfinedPath(baseDir, ns)
-      if (!existsSync(dir)) return []
-      return readdirSync(dir)
-        .filter((f) => f.endsWith('.json'))
-        .map((f) => f.replace(/\.json$/, ''))
+      return listPersistenceKeys(getMemoryDb(), ns)
     }
     case 'approve_code_script': {
       const scriptName = assertSafeSegment(basename(String(params.script ?? '')), 'script')
