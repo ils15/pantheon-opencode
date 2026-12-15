@@ -51,7 +51,13 @@ The default entrypoint for every server below is the one Node bridge:
 `pantheon-resources`, `pantheon-memory`, `pantheon-persistence`,
 `pantheon-code-mode`, `pantheon-vision`, or `all`).
 
-Legacy Python entrypoints (opt-in only) — each is a real script, not a shared `server.py`:
+Legacy Python entrypoints (**DEPRECATED** since v2.8.0; opt-in only for
+existing manual registrations, removal is a follow-up) — each is a real
+script, not a shared `server.py`. The Node bridge's `pantheon-memory` and
+`pantheon-persistence` servers are canonical: they share the unified SQLite
+WAL store (`.pantheon/memory/memory.db`) and V2 signatures with the native
+plugin tools via `src/pantheon/memory-store.mjs`. The Python servers share
+tool names with those surfaces but neither signatures nor stores:
 
 | Server | Entrypoint | Tools | Resources |
 |---|---|---|---|
@@ -81,9 +87,12 @@ hand is yours to keep working: see
 [Adding a custom MCP server](#adding-a-custom-mcp-server) for the config shape
 and [Per-agent allowlists](#per-agent-allowlists) for the agent-side grant.
 
-`pantheon-memory` uses `src/mcp/memory_mcp.py` as its canonical runtime source;
-`scripts/memory_mcp.py` is a source-tree compatibility entrypoint that delegates
-to it. Do not maintain a second source copy.
+The canonical `pantheon-memory` runtime is the Node bridge above (unified
+store, `src/pantheon/memory-store.mjs`); it also serves `memory_link` and
+`memory_traverse` for the typed memory graph. `src/mcp/memory_mcp.py` is
+DEPRECATED (legacy opt-in only, removal follow-up); `scripts/memory_mcp.py`
+delegates to it for existing registrations. Do not maintain a second source
+copy.
 
 ## OpenCode configuration
 
@@ -192,7 +201,9 @@ contract and status codes.
 
 Persistent SQLite memory with FTS5/BM25 lexical search. It registers six
 `memory_*` tools plus three `code_*` codemap tools; the canonical source is
-`src/mcp/memory_mcp.py`. The database defaults to
+the Node bridge (`src/mcp/pantheon-mcp-server.mjs`), sharing the unified
+store with the native tools. The legacy Python source
+(`src/mcp/memory_mcp.py`) is DEPRECATED. The database defaults to
 `~/.config/opencode/memory/memory.db`, with `PANTHEON_HOME` and
 `XDG_CONFIG_HOME` overrides.
 
@@ -201,9 +212,12 @@ policy, and error contract are in [Memory](MEMORY.md).
 
 ## pantheon-persistence
 
-Session checkpoints plus manual session goals. The surface is exactly six
-tools: `context_save`, `context_get`, `goal_create`, `goal_get`, `goal_update`,
-and `goal_done`. The KV table is internal checkpoint storage; former KV
+Session checkpoints plus manual session goals. On the canonical Node bridge
+the surface is exactly six tools: `context_save`, `context_get`,
+`goal_create`, `goal_get`, `goal_update`, and `goal_done`, backed by the
+unified store (the six-tool description below of session partitioning
+applies to the DEPRECATED Python surface). The KV table is internal
+checkpoint storage; former KV
 management, context list/statistics, rehydration, and summary operations are not
 registered.
 

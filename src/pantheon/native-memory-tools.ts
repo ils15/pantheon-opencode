@@ -8,21 +8,30 @@
  * @module pantheon/native-memory-tools
  */
 
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  writeFileSync,
-} from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import type { DatabaseSync } from 'node:sqlite'
 import {
   ensureLegacyStoresMigratedOnce,
   resolveSafeGlobalConfigDir,
 } from './legacy-store-migration.mjs'
 import { getFederatedStats, searchFederatedMemories } from './memory-federation.ts'
+import {
+  addMemoryEdge,
+  getContextCheckpoint,
+  getLatestManualGoal,
+  getManualGoal,
+  migrateFileBackedStores,
+  openUnifiedMemoryStore,
+  readContextFile,
+  readGoalFile,
+  readLatestGoalFile,
+  saveContextCheckpoint,
+  saveManualGoal,
+  traverseMemoryEdges,
+  writeContextFile,
+  writeGoalFile,
+} from './memory-store.mjs'
 import { resolveMemoryStoreCwd } from './tool-context.ts'
 import type { V2ToolDef, V2ToolResult } from './tools.ts'
 
@@ -52,7 +61,7 @@ function resolveConfinedPath(baseDir: string, ...segments: string[]): string {
   return candidate
 }
 
-const dbCache = new Map<string, DatabaseSync>()
+const migratedWorkspaces = new Set<string>()
 
 function runAutoMigration(workspaceDir: string): void {
   try {
@@ -65,57 +74,19 @@ function runAutoMigration(workspaceDir: string): void {
 
 function getMemoryDb(workspaceDir: string): DatabaseSync {
   runAutoMigration(workspaceDir)
-  const memoryDir = join(workspaceDir, '.pantheon', 'memory')
-  mkdirSync(memoryDir, { recursive: true })
-  const dbPath = resolveConfinedPath(memoryDir, 'memory.db')
-  const cached = dbCache.get(dbPath)
-  if (cached) return cached
-
-  const db = new DatabaseSync(dbPath)
-  db.exec(`
-    PRAGMA busy_timeout = 3000;
-    PRAGMA journal_mode = WAL;
-    CREATE TABLE IF NOT EXISTS memories (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      namespace TEXT NOT NULL,
-      key TEXT NOT NULL,
-      value TEXT NOT NULL,
-      metadata TEXT,
-      created_at TEXT NOT NULL,
-      expires_at TEXT,
-      UNIQUE(namespace, key)
-    );
-    CREATE INDEX IF NOT EXISTS idx_memories_ns_key ON memories(namespace, key);
-  `)
-  try {
-    db.exec(`
-      CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
-        namespace,
-        key,
-        value,
-        content='memories',
-        content_rowid='id',
-        tokenize='porter unicode61'
-      );
-      CREATE TRIGGER IF NOT EXISTS memories_ai AFTER INSERT ON memories BEGIN
-        INSERT INTO memories_fts(rowid, namespace, key, value)
-        VALUES (new.id, new.namespace, new.key, new.value);
-      END;
-      CREATE TRIGGER IF NOT EXISTS memories_ad AFTER DELETE ON memories BEGIN
-        INSERT INTO memories_fts(memories_fts, rowid, namespace, key, value)
-        VALUES ('delete', old.id, old.namespace, old.key, old.value);
-      END;
-      CREATE TRIGGER IF NOT EXISTS memories_au AFTER UPDATE ON memories BEGIN
-        INSERT INTO memories_fts(memories_fts, rowid, namespace, key, value)
-        VALUES ('delete', old.id, old.namespace, old.key, old.value);
-        INSERT INTO memories_fts(rowid, namespace, key, value)
-        VALUES (new.id, new.namespace, new.key, new.value);
-      END;
-    `)
-  } catch {
-    /* FTS5 optional fallback */
+  const db = openUnifiedMemoryStore(workspaceDir)
+  // Import legacy file-backed checkpoints/goals once per workspace per
+  // process (idempotent INSERT OR IGNORE; GoalStore files are skipped).
+  // Runs after the legacy-store migration above, which materializes Python
+  // kv_store/pantheon_goals rows as those same files.
+  if (!migratedWorkspaces.has(workspaceDir)) {
+    migratedWorkspaces.add(workspaceDir)
+    try {
+      migrateFileBackedStores(workspaceDir)
+    } catch {
+      /* fail-open: file fallbacks still serve reads */
+    }
   }
-  dbCache.set(dbPath, db)
   return db
 }
 
@@ -124,10 +95,11 @@ function getMemoryDb(workspaceDir: string): DatabaseSync {
  * same per-path cache the `memory_*` tools share.
  *
  * Thin, contract-preserving export for adjacent stores that must live in the
- * same file (e.g. `strategy-store.ts`). It adds no tables, changes no SQL and
- * does not alter `memory_store`/`memory_search` behaviour: callers that need
- * extra tables create them themselves, and the memory statements never read
- * them.
+ * same file (e.g. `strategy-store.ts`). It opens the unified store
+ * (`memory-store.mjs`): the `memories` schema and FTS setup are unchanged, so
+ * `memory_store`/`memory_search` behaviour is preserved; the unified
+ * checkpoint/goal/edge tables are created alongside and simply never read by
+ * the memory statements.
  */
 export function openMemoryDb(workspaceDir: string): DatabaseSync {
   return getMemoryDb(workspaceDir)
@@ -471,7 +443,8 @@ export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2T
     },
     {
       name: 'context_save',
-      description: 'Save a milestone session checkpoint under .pantheon/persistence.',
+      description:
+        'Save a milestone session checkpoint in the unified memory store (.pantheon/memory/memory.db), mirrored to .pantheon/persistence.',
       input: {
         type: 'object',
         additionalProperties: false,
@@ -497,26 +470,17 @@ export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2T
             return jsonResult({ ok: false, error: 'content must be a non-empty string' })
           }
           const cwd = resolveMemoryStoreCwd(context, fallbackDir)
-          runAutoMigration(cwd)
-          const baseDir = join(cwd, '.pantheon', 'persistence')
-          const dir = resolveConfinedPath(baseDir, ns)
-          mkdirSync(dir, { recursive: true })
-          const filePath = resolveConfinedPath(dir, `${sessionId}.json`)
+          const db = getMemoryDb(cwd)
           const nowIso = new Date().toISOString()
-          writeFileSync(
-            filePath,
-            JSON.stringify(
-              {
-                session_id: sessionId,
-                namespace: ns,
-                content: input.content,
-                updated_at: nowIso,
-              },
-              null,
-              2,
-            ),
-            'utf8',
-          )
+          const record = {
+            session_id: sessionId,
+            namespace: ns,
+            content: input.content,
+            updated_at: nowIso,
+          }
+          saveContextCheckpoint(db, record)
+          // Legacy mirror file: keeps file readers and rollback working.
+          writeContextFile(cwd, record)
           return jsonResult({
             ok: true,
             status: 'saved',
@@ -555,24 +519,22 @@ export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2T
             })
           }
           const cwd = resolveMemoryStoreCwd(context, fallbackDir)
-          runAutoMigration(cwd)
-          const baseDir = join(cwd, '.pantheon', 'persistence')
-          const dir = resolveConfinedPath(baseDir, ns)
-          const filePath = resolveConfinedPath(dir, `${sessionId}.json`)
-          if (!existsSync(filePath)) {
-            const globalDir = resolveSafeGlobalConfigDir()
-            if (globalDir) {
-              const globalNsDir = join(globalDir, '.pantheon', 'persistence', ns)
-              if (existsSync(join(globalNsDir, `${sessionId}.json`))) {
-                const globalFile = resolveConfinedPath(globalNsDir, `${sessionId}.json`)
-                if (existsSync(globalFile)) {
-                  return jsonResult(JSON.parse(readFileSync(globalFile, 'utf8')))
-                }
+          const db = getMemoryDb(cwd)
+          const stored = getContextCheckpoint(db, ns, sessionId)
+          if (stored) return jsonResult(stored)
+          const fileRecord = readContextFile(cwd, ns, sessionId)
+          if (fileRecord) return jsonResult(fileRecord)
+          const globalDir = resolveSafeGlobalConfigDir()
+          if (globalDir) {
+            const globalNsDir = join(globalDir, '.pantheon', 'persistence', ns)
+            if (existsSync(join(globalNsDir, `${sessionId}.json`))) {
+              const globalFile = resolveConfinedPath(globalNsDir, `${sessionId}.json`)
+              if (existsSync(globalFile)) {
+                return jsonResult(JSON.parse(readFileSync(globalFile, 'utf8')))
               }
             }
-            return jsonResult({ ok: false, error: 'not_found', session_id: sessionId })
           }
-          return jsonResult(JSON.parse(readFileSync(filePath, 'utf8')))
+          return jsonResult({ ok: false, error: 'not_found', session_id: sessionId })
         } catch (err) {
           return jsonResult({
             ok: false,
@@ -584,7 +546,7 @@ export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2T
     {
       name: 'goal_create',
       description:
-        'Create a persistent session goal in .pantheon/goals (read by compaction hooks).',
+        'Create a persistent manual session goal in the unified memory store (mirrored to .pantheon/goals; distinct from GoalStore session goals).',
       input: {
         type: 'object',
         additionalProperties: false,
@@ -610,9 +572,7 @@ export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2T
             return jsonResult({ ok: false, error: 'id must be a safe identifier' })
           }
           const cwd = resolveMemoryStoreCwd(context, fallbackDir)
-          runAutoMigration(cwd)
-          const goalsDir = join(cwd, '.pantheon', 'goals')
-          const filePath = resolveConfinedPath(goalsDir, `${rawId}.json`)
+          const db = getMemoryDb(cwd)
           const nowIso = new Date().toISOString()
           const goal = {
             id: rawId,
@@ -622,7 +582,9 @@ export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2T
             created_at: nowIso,
             updated_at: nowIso,
           }
-          writeFileSync(filePath, JSON.stringify(goal, null, 2), 'utf8')
+          saveManualGoal(db, goal)
+          // Legacy mirror file (skipped when a GoalStore record owns the name).
+          writeGoalFile(cwd, goal)
           return jsonResult({ ok: true, goal })
         } catch (err) {
           return jsonResult({
@@ -646,24 +608,21 @@ export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2T
       execute: async (input, context) => {
         try {
           const cwd = resolveMemoryStoreCwd(context, fallbackDir)
-          runAutoMigration(cwd)
-          const goalsDir = join(cwd, '.pantheon', 'goals')
-          mkdirSync(goalsDir, { recursive: true })
+          const db = getMemoryDb(cwd)
           if (typeof input.id === 'string' && input.id.trim()) {
             const id = input.id.trim()
             if (!isSafeSegment(id)) {
               return jsonResult({ ok: false, error: 'id must be a safe identifier' })
             }
-            const filePath = resolveConfinedPath(goalsDir, `${id}.json`)
-            if (!existsSync(filePath)) return jsonResult({ ok: false, error: 'not_found', id })
-            return jsonResult(JSON.parse(readFileSync(filePath, 'utf8')))
+            const stored = getManualGoal(db, id)
+            if (stored) return jsonResult(stored)
+            const fileGoal = readGoalFile(cwd, id)
+            if (fileGoal) return jsonResult(fileGoal)
+            return jsonResult({ ok: false, error: 'not_found', id })
           }
-          const files = readdirSync(goalsDir)
-            .filter((f) => f.endsWith('.json'))
-            .sort()
-          const latest = files.at(-1)
-          if (!latest) return jsonResult({ ok: false, error: 'no_active_goals' })
-          return jsonResult(JSON.parse(readFileSync(resolveConfinedPath(goalsDir, latest), 'utf8')))
+          const latestGoal = getLatestManualGoal(db) ?? readLatestGoalFile(cwd)
+          if (!latestGoal) return jsonResult({ ok: false, error: 'no_active_goals' })
+          return jsonResult(latestGoal)
         } catch (err) {
           return jsonResult({
             ok: false,
@@ -694,18 +653,17 @@ export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2T
             return jsonResult({ ok: false, error: 'valid goal id is required' })
           }
           const cwd = resolveMemoryStoreCwd(context, fallbackDir)
-          runAutoMigration(cwd)
-          const goalsDir = join(cwd, '.pantheon', 'goals')
-          const filePath = resolveConfinedPath(goalsDir, `${id}.json`)
-          if (!existsSync(filePath)) return jsonResult({ ok: false, error: 'not_found', id })
-          const existing = JSON.parse(readFileSync(filePath, 'utf8')) as Record<string, unknown>
+          const db = getMemoryDb(cwd)
+          const existing = getManualGoal(db, id) ?? readGoalFile(cwd, id)
+          if (!existing) return jsonResult({ ok: false, error: 'not_found', id })
           const updated = {
             ...existing,
             status: typeof input.status === 'string' ? input.status : existing.status,
             ...(typeof input.notes === 'string' ? { notes: input.notes } : {}),
             updated_at: new Date().toISOString(),
           }
-          writeFileSync(filePath, JSON.stringify(updated, null, 2), 'utf8')
+          saveManualGoal(db, updated)
+          writeGoalFile(cwd, updated)
           return jsonResult({ ok: true, goal: updated })
         } catch (err) {
           return jsonResult({
@@ -735,19 +693,132 @@ export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2T
             return jsonResult({ ok: false, error: 'valid goal id is required' })
           }
           const cwd = resolveMemoryStoreCwd(context, fallbackDir)
-          runAutoMigration(cwd)
-          const goalsDir = join(cwd, '.pantheon', 'goals')
-          const filePath = resolveConfinedPath(goalsDir, `${id}.json`)
-          if (!existsSync(filePath)) return jsonResult({ ok: false, error: 'not_found', id })
-          const existing = JSON.parse(readFileSync(filePath, 'utf8')) as Record<string, unknown>
+          const db = getMemoryDb(cwd)
+          const existing = getManualGoal(db, id) ?? readGoalFile(cwd, id)
+          if (!existing) return jsonResult({ ok: false, error: 'not_found', id })
           const updated = {
             ...existing,
             status: 'completed',
             ...(typeof input.summary === 'string' ? { summary: input.summary } : {}),
             updated_at: new Date().toISOString(),
           }
-          writeFileSync(filePath, JSON.stringify(updated, null, 2), 'utf8')
+          saveManualGoal(db, updated)
+          writeGoalFile(cwd, updated)
           return jsonResult({ ok: true, goal: updated })
+        } catch (err) {
+          return jsonResult({
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          })
+        }
+      },
+    },
+    {
+      name: 'memory_link',
+      description:
+        'Add a typed edge between two nodes in the unified memory graph (e.g. decision --affects--> file, bugfix --caused_by--> pattern, step --superseded_by--> step). Idempotent.',
+      input: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['from_type', 'from_id', 'edge', 'to_type', 'to_id'],
+        properties: {
+          from_type: {
+            type: 'string',
+            description:
+              'Source node type (decision, bugfix, step, file, pattern, memory, goal, context)',
+          },
+          from_id: { type: 'string', description: 'Source node id (may be a file path)' },
+          edge: {
+            type: 'string',
+            description: 'Edge name (affects, caused_by, superseded_by, ...)',
+          },
+          to_type: { type: 'string', description: 'Target node type' },
+          to_id: { type: 'string', description: 'Target node id (may be a file path)' },
+        },
+      },
+      output: {},
+      execute: async (input, context) => {
+        try {
+          const fromType = typeof input.from_type === 'string' ? input.from_type.trim() : ''
+          const toType = typeof input.to_type === 'string' ? input.to_type.trim() : ''
+          const edge = typeof input.edge === 'string' ? input.edge.trim() : ''
+          const fromId = typeof input.from_id === 'string' ? input.from_id.trim() : ''
+          const toId = typeof input.to_id === 'string' ? input.to_id.trim() : ''
+          const validId = (v: string) =>
+            v.length >= 1 &&
+            v.length <= 512 &&
+            !v.split('').some((ch) => {
+              const code = ch.charCodeAt(0)
+              return code < 0x20 || code === 0x7f
+            })
+          if (!isSafeSegment(fromType) || !isSafeSegment(toType) || !isSafeSegment(edge)) {
+            return jsonResult({
+              ok: false,
+              error: 'from_type, to_type and edge must be safe identifiers',
+            })
+          }
+          if (!validId(fromId) || !validId(toId)) {
+            return jsonResult({
+              ok: false,
+              error: 'from_id and to_id must be non-empty strings (max 512 chars)',
+            })
+          }
+          const cwd = resolveMemoryStoreCwd(context, fallbackDir)
+          const db = getMemoryDb(cwd)
+          const { created } = addMemoryEdge(db, {
+            fromType,
+            fromId,
+            edge,
+            toType,
+            toId,
+          })
+          return jsonResult({
+            ok: true,
+            created,
+            from_type: fromType,
+            from_id: fromId,
+            edge,
+            to_type: toType,
+            to_id: toId,
+          })
+        } catch (err) {
+          return jsonResult({
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          })
+        }
+      },
+    },
+    {
+      name: 'memory_traverse',
+      description:
+        'Traverse typed memory-graph edges from a node, up to max_depth hops (default 2, clamped to 5). Returns reachable nodes and edges.',
+      input: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['from_type', 'from_id'],
+        properties: {
+          from_type: { type: 'string', description: 'Start node type' },
+          from_id: { type: 'string', description: 'Start node id' },
+          max_depth: { type: 'number', description: 'Maximum hops (default 2, clamped to [1, 5])' },
+        },
+      },
+      output: {},
+      execute: async (input, context) => {
+        try {
+          const fromType = typeof input.from_type === 'string' ? input.from_type.trim() : ''
+          const fromId = typeof input.from_id === 'string' ? input.from_id.trim() : ''
+          if (!isSafeSegment(fromType) || !fromId) {
+            return jsonResult({ ok: false, error: 'valid from_type and from_id are required' })
+          }
+          const cwd = resolveMemoryStoreCwd(context, fallbackDir)
+          const db = getMemoryDb(cwd)
+          const result = traverseMemoryEdges(db, {
+            fromType,
+            fromId,
+            maxDepth: typeof input.max_depth === 'number' ? input.max_depth : undefined,
+          })
+          return jsonResult({ ok: true, ...result })
         } catch (err) {
           return jsonResult({
             ok: false,
