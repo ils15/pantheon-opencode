@@ -39,6 +39,15 @@ sessão**, **Mission Control Cockpit (`/pantheon-cockpit`)**, **`/pantheon-setti
 Todos os painéis suportam **teclado** (`Tab`, `↑`/`↓`, `←`/`→`, `Enter`, `Ctrl+S`,
 `Ctrl+R`, `Esc`) e **mouse** (clique em abas, linhas, seletores e botões).
 
+**Sugestões de autorroteamento de comandos (apenas consultivas):** Zeus pode
+sugerir um comando correspondente (ex.: `/pantheon-audit`, `/pantheon-deepwork`,
+`/pantheon`) quando o pedido se encaixa claramente em um único domínio, conforme
+o classificador determinístico em `src/pantheon/command-autorouting.ts`. As
+sugestões nunca são despachadas silenciosamente, pedidos ambíguos são
+abstidos, intenção de conselho continua significando `/pantheon`, e um pin de
+`/pantheon-focus` vale apenas para a conversa (não durável). Desative todas as
+sugestões com `PANTHEON_COMMAND_AUTOSUGGEST=0`.
+
 ---
 
 ## 2. As 10 Abas do `/pantheon-settings`

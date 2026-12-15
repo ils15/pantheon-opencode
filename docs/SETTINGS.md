@@ -41,6 +41,14 @@ All interactive dialogs support both **keyboard navigation** (`Tab`, `↑`/`↓`
 `←`/`→`, `Enter`, `Ctrl+S`, `Ctrl+R`, `Esc`) and **mouse clicks** (tabs, rows,
 value cyclers, action buttons, and sidebar badges).
 
+**Command autorouting suggestions (advisory only):** Zeus may suggest a
+matching command (e.g. `/pantheon-audit`, `/pantheon-deepwork`, `/pantheon`)
+when a prompt clearly fits a single domain, per the deterministic classifier
+in `src/pantheon/command-autorouting.ts`. Suggestions are never dispatched
+silently, ambiguous prompts abstain, council intent still means `/pantheon`,
+and a `/pantheon-focus` pin is conversation-only and non-durable. Disable all
+suggestions with `PANTHEON_COMMAND_AUTOSUGGEST=0`.
+
 ---
 
 ## 2. Tabs Inside `/pantheon-settings`
