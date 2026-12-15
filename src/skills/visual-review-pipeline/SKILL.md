@@ -25,6 +25,15 @@ Aphrodite self-analyzes (layout, contrast, responsive, accessibility)
 └─ verdict: fail + iteration = 3 → Zeus escalation
 ```
 
+## Design Evidence Gate (deterministic, `src/pantheon/design-evidence.ts`)
+
+The screenshot loop above stays advisory. The blocking verdict comes from the machine-JSON design-evidence contract (`runDesignEvidenceChecks` → `evaluateDesignEvidenceGate` → receipt v1):
+
+- Statuses: `PASS | N/A | WAIVED | FAIL | UNVERIFIED`; verdicts: `PASS | PASS_WITH_WAIVERS | FAIL | INCOMPLETE`; tiers `Floor | Reflex | Finish`; surfaces `web | tui | cli` (Floor translated per surface; non-applicable checks are `N/A`-with-reason, never spurious FAILs).
+- Floor is non-waivable. `WAIVED` needs owner + reason + expiry + recheck; an expired waiver is `FAIL`, never PASS. Missing required evidence is `INCOMPLETE`.
+- Deterministic checks (contrast, `:focus-visible`, reduced motion, target size, heading order, console slot) block; Playwright screenshots remain advisory/nightly evidence and never override the machine verdict. Safe autofixes are allowlisted and re-gated only.
+- Receipts bind commit/url/viewport-or-terminal/toolVersion/artifactHashes/session with SHA-256 over canonical JSON (schema `design-evidence.receipt/v1`).
+
 ## Findings Contract (format safety — keep in core)
 
 Aphrodite must return findings in this exact structure:
