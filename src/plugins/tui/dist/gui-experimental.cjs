@@ -2783,22 +2783,16 @@ const DEFAULT_DECISION_CONFIG = Object.freeze({
 });
 /** The runtime's provider→model matrix (drift-pinned against the installer source). */
 const DECISION_KNOWN_PROVIDERS = Object.freeze([
-	"openai-decisions",
-	"typesafe-jev",
-	"opencode-console-jev",
 	"openrouter-jev",
-	"vercel-gateway-jev",
-	"cloudflare-workers-jev"
+	"opencode-go-jev",
+	"opencode-console-jev"
 ]);
 Object.freeze(["not granted", "granted"]);
-/** provider → model, straight from the runtime matrix (drift-pinned in tests). */
+/** provider → default model, straight from the runtime matrix (drift-pinned in tests). */
 const DECISION_KNOWN_MODELS = Object.freeze({
-	"openai-decisions": "gpt-6-luna",
-	"typesafe-jev": "jev-1.14.0",
-	"opencode-console-jev": "jev-1.13",
-	"openrouter-jev": "typesafe/jev-1.13",
-	"vercel-gateway-jev": "typesafe-ai/jev",
-	"cloudflare-workers-jev": "clef"
+	"openrouter-jev": "typesafe/jev-1.14",
+	"opencode-go-jev": "jev-1.14",
+	"opencode-console-jev": "jev-1.13-free"
 });
 /**
 * Credential surface per provider: the ENV VAR the host provider entry reads
@@ -2806,36 +2800,27 @@ const DECISION_KNOWN_MODELS = Object.freeze({
 * note. Drift-pinned against the installer/runtime sources in tests.
 */
 const DECISION_PROVIDER_CREDENTIALS = Object.freeze({
-	"openai-decisions": {
-		note: "host-configured model — provision via `decision-router setup-model openai-decisions`",
-		notePt: "modelo do host — configure via `decision-router setup-model openai-decisions`"
-	},
-	"typesafe-jev": {
-		env: "TYPESAFE_API_KEY",
-		note: "export TYPESAFE_API_KEY=… then restart",
-		notePt: "export TYPESAFE_API_KEY=… e depois reinicie"
-	},
-	"opencode-console-jev": {
-		note: "rides your OpenCode login — no separate key",
-		notePt: "utiliza login do OpenCode — sem chave separada"
-	},
 	"openrouter-jev": {
 		env: "OPENROUTER_API_KEY",
 		note: "export OPENROUTER_API_KEY=… then restart",
 		notePt: "export OPENROUTER_API_KEY=… e depois reinicie"
 	},
-	"vercel-gateway-jev": {
-		env: "AI_GATEWAY_API_KEY",
-		note: "export AI_GATEWAY_API_KEY=… then restart",
-		notePt: "export AI_GATEWAY_API_KEY=… e depois reinicie"
+	"opencode-go-jev": {
+		note: "rides your OpenCode Go login — no separate key",
+		notePt: "utiliza login do OpenCode Go — sem chave separada"
 	},
-	"cloudflare-workers-jev": {
-		env: "CLOUDFLARE_API_TOKEN",
-		note: "needs accountId (setup-model --account-id=…) + CLOUDFLARE_API_TOKEN",
-		notePt: "requer accountId (setup-model --account-id=…) + CLOUDFLARE_API_TOKEN"
+	"opencode-console-jev": {
+		note: "rides your OpenCode login — no separate key",
+		notePt: "utiliza login do OpenCode — sem chave separada"
 	}
 });
-const DECISION_TARGET_CYCLE = Object.freeze(DECISION_KNOWN_PROVIDERS.map((provider) => `${provider}/${DECISION_KNOWN_MODELS[provider]}`));
+const DECISION_TARGET_CYCLE = Object.freeze([
+	"openrouter-jev/typesafe/jev-1.14",
+	"openrouter-jev/typesafe/jev-1.13",
+	"openrouter-jev/~typesafe/jev-latest",
+	"opencode-go-jev/jev-1.14",
+	"opencode-console-jev/jev-1.13-free"
+]);
 function decisionRouterConfigPath(env = process.env) {
 	const xdg = env.XDG_CONFIG_HOME;
 	const home = env.HOME ?? "";
@@ -3003,12 +2988,9 @@ function applyDecisionRow(config, id, value) {
 }
 /** Provider ids as they appear in the host auth store / config providers. */
 const PROVIDER_AUTH_NAMES = Object.freeze({
-	"openai-decisions": Object.freeze(["openai"]),
-	"typesafe-jev": Object.freeze(["typesafe-ai"]),
-	"opencode-console-jev": Object.freeze([]),
 	"openrouter-jev": Object.freeze(["openrouter"]),
-	"vercel-gateway-jev": Object.freeze(["vercel-ai-gateway", "vercel"]),
-	"cloudflare-workers-jev": Object.freeze(["cloudflare-workers-ai"])
+	"opencode-go-jev": Object.freeze([]),
+	"opencode-console-jev": Object.freeze([])
 });
 /**
 * TWO recognition forms (field feedback beta.6: keys registered via
@@ -3022,7 +3004,7 @@ function credentialStatus(provider, env, authProviders, configProviders) {
 	if (credential?.env !== void 0 && env[credential.env]) return "env";
 	for (const name of PROVIDER_AUTH_NAMES[provider] ?? []) if (authProviders.has(name)) return "auth store";
 	for (const name of PROVIDER_AUTH_NAMES[provider] ?? []) if (configProviders.has(name)) return "config";
-	if (provider === "opencode-console-jev") return "auth store";
+	if (provider === "opencode-console-jev" || provider === "opencode-go-jev") return "auth store";
 	return "missing";
 }
 //#endregion
@@ -5382,7 +5364,7 @@ const KNOWN_AGENTS = [
 	"iris"
 ];
 function resolveRunningVersion() {
-	return "2.7.3";
+	return "2.7.4";
 }
 const PantheonBridge = _opencode_plugin_gui.Ipc.define({
 	id: "pantheon-opencode.bridge",

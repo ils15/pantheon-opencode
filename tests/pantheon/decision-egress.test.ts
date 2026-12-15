@@ -16,8 +16,8 @@ import {
 } from '../../src/pantheon/decision-egress.ts'
 import { DECISION_PROVIDER_ADAPTERS } from '../../src/pantheon/local-decision-provider-matrix.ts'
 
-const OPENAI = { provider: 'openai-decisions', model: 'gpt-6-luna' }
-const JEV = { provider: 'typesafe-jev', model: 'jev-1.14.0' }
+const OPENAI = { provider: 'openrouter-jev', model: 'typesafe/jev-1.14' }
+const JEV = { provider: 'opencode-go-jev', model: 'jev-1.14' }
 
 function enabledConfig(overrides: Record<string, unknown> = {}) {
   return {

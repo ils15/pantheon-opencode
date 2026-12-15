@@ -697,3 +697,58 @@ test('spawn_ephemeral denies denylisted general as baseAgent even with a project
     rmSync(parent, { recursive: true, force: true })
   }
 })
+
+test('spawn_ephemeral rejects project agents with mode: primary or name mismatch via resolveDelegationTarget', async () => {
+  const parent = mkdtempSync(join(tmpdir(), 'pantheon-eph-invalid-project-'))
+  const repoDir = join(parent, 'repo')
+  try {
+    initGitRepo(repoDir)
+    const agentsDir = join(repoDir, '.opencode', 'agents')
+    mkdirSync(agentsDir, { recursive: true })
+    writeFileSync(
+      join(agentsDir, 'primary-only.md'),
+      '---\nname: primary-only\nmode: primary\n---\nbody\n',
+    )
+    writeFileSync(
+      join(agentsDir, 'wrong-name.md'),
+      '---\nname: other-name\nmode: subagent\n---\nbody\n',
+    )
+    let createCalls = 0
+    const sessionDomain = {
+      create: async () => {
+        createCalls += 1
+        return { id: 'ses-never' }
+      },
+      prompt: async () => ({ ok: true }),
+      wait: async () => ({ status: 'completed' }),
+      remove: async () => {},
+    }
+
+    const primaryRes = await spawnEphemeralWorker({
+      sessionDomain,
+      cwd: repoDir,
+      stepKey: 'eph-primary',
+      role: 'spec-worker',
+      objective: 'Should reject mode: primary',
+      baseAgent: 'primary-only',
+      isolateWorktree: false,
+    })
+    assert.equal(primaryRes.ok, false)
+    assert.match(primaryRes.error ?? '', /resolve=mode-not-allowed/)
+
+    const mismatchRes = await spawnEphemeralWorker({
+      sessionDomain,
+      cwd: repoDir,
+      stepKey: 'eph-mismatch',
+      role: 'spec-worker',
+      objective: 'Should reject name mismatch',
+      baseAgent: 'wrong-name',
+      isolateWorktree: false,
+    })
+    assert.equal(mismatchRes.ok, false)
+    assert.match(mismatchRes.error ?? '', /resolve=name-mismatch/)
+    assert.equal(createCalls, 0)
+  } finally {
+    rmSync(parent, { recursive: true, force: true })
+  }
+})

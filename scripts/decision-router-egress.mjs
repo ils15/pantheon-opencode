@@ -11,27 +11,23 @@ var DEFAULT_DECISION_ROUTER_CONFIG = Object.freeze({
   egress_consent: false
 });
 var DECISION_ROUTER_MODELS = Object.freeze({
-  "openai-decisions": Object.freeze(["gpt-6-luna"]),
-  "typesafe-jev": Object.freeze(["jev-1.14.0"]),
-  "opencode-console-jev": Object.freeze(["jev-1.13"]),
-  // Host-embedded decision modules confirmed in the 2.2.5 binary; the model
-  // ids are the provider-side decision models (see
-  // docs/reference/native-decisions.md for credential acquisition).
-  "openrouter-jev": Object.freeze(["typesafe/jev-1.13"]),
-  "vercel-gateway-jev": Object.freeze(["typesafe-ai/jev"]),
-  "cloudflare-workers-jev": Object.freeze(["clef"])
+  "openrouter-jev": Object.freeze([
+    "typesafe/jev-1.14",
+    "typesafe/jev-1.13",
+    "~typesafe/jev-latest"
+  ]),
+  "opencode-go-jev": Object.freeze(["jev-1.14"]),
+  "opencode-console-jev": Object.freeze(["jev-1.13-free"])
 });
 var DECISION_PROVIDER_BUDGET_MAPPING = Object.freeze({
-  "openai-decisions": "openai-decisions",
-  "typesafe-jev": "typesafe-jev",
-  "opencode-console-jev": "opencode-console",
   "openrouter-jev": "openrouter",
-  "vercel-gateway-jev": "vercel-ai-gateway",
-  "cloudflare-workers-jev": "cloudflare-workers-ai"
+  "opencode-go-jev": "opencode-go",
+  "opencode-console-jev": "opencode-console"
 });
 var REMOTELY_ELIGIBLE_DECISION_PROVIDERS = Object.freeze([
-  "openai-decisions",
-  "typesafe-jev"
+  "openrouter-jev",
+  "opencode-go-jev",
+  "opencode-console-jev"
 ]);
 var USER_DECISION_ROUTER_CONFIG_SCHEMA_VERSION = 2;
 var DEFAULT_USER_DECISION_ROUTER_CONFIG = Object.freeze({
@@ -41,7 +37,7 @@ var DEFAULT_USER_DECISION_ROUTER_CONFIG = Object.freeze({
   egress_consent: false,
   enabled_candidates: Object.freeze([])
 });
-var LEGACY_PROVIDER_ALIASES = Object.freeze({ jev: "typesafe-jev" });
+var LEGACY_PROVIDER_ALIASES = Object.freeze({ jev: "opencode-console-jev" });
 var userCandidateProviders = new Set(Object.keys(DECISION_ROUTER_MODELS));
 var remotelyEligibleProviders = new Set(REMOTELY_ELIGIBLE_DECISION_PROVIDERS);
 var USER_CONFIG_KEYS = [
@@ -57,7 +53,11 @@ var LEGACY_USER_CONFIG_KEYS = [
   "schema_version",
   "selection"
 ];
-var ACCEPTED_INSTALL_STATE_PROVIDERS = /* @__PURE__ */ new Set([...DECISION_ROUTER_PROVIDERS, "typesafe-jev"]);
+var ACCEPTED_INSTALL_STATE_PROVIDERS = /* @__PURE__ */ new Set([
+  ...DECISION_ROUTER_PROVIDERS,
+  ...Object.keys(DECISION_ROUTER_MODELS),
+  "typesafe-jev"
+]);
 function normalizeDecisionProviderId(provider) {
   if (typeof provider !== "string") return provider;
   return LEGACY_PROVIDER_ALIASES[provider] ?? provider;

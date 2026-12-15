@@ -34,12 +34,13 @@ var LOCAL_DECISION_BUDGET_PROVIDERS = Object.freeze([
   "openai-decisions",
   "typesafe-jev",
   "opencode-console",
+  "opencode-go",
   "openrouter",
   "vercel-ai-gateway",
   "cloudflare-workers-ai"
 ]);
 var ALLOWED_PROVIDERS = new Set(LOCAL_DECISION_BUDGET_PROVIDERS);
-var MODEL_KEY = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
+var MODEL_KEY = /^[~A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 var RESERVATION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 var CLOCK_ROLLBACK_TOLERANCE_MS = 6e4;
 function resolveLocalDecisionBudgetDbPath(env = process.env) {
@@ -389,10 +390,7 @@ function openLocalDecisionBudgetLedger(options = {}) {
       return safeChangeCount(result.changes);
     });
   }
-  function releaseHoldsForProvider(provider, reason) {
-    if (typeof provider !== "string" || provider.length < 1 || provider.length > 64) {
-      return { released: 0, freedMicros: 0 };
-    }
+  function archiveAndDeleteHolds(whereClause, params, reason) {
     if (typeof reason !== "string" || reason.length < 1 || reason.length > RELEASE_REASON_MAX_LENGTH) {
       return { released: 0, freedMicros: 0 };
     }
@@ -400,9 +398,9 @@ function openLocalDecisionBudgetLedger(options = {}) {
       const timestamp = now();
       const rows = db.prepare(
         `SELECT id, provider, model, period_utc, reserved_micros, state, created_at_ms
-           FROM reservations WHERE provider = ? AND state IN ('pending', 'uncertain')
+           FROM reservations WHERE ${whereClause} AND state IN ('pending', 'uncertain')
            ORDER BY created_at_ms, id`
-      ).all(provider);
+      ).all(...params);
       if (rows.length === 0) return { released: 0, freedMicros: 0 };
       const archive = db.prepare(
         `INSERT INTO released_holds
@@ -426,13 +424,25 @@ function openLocalDecisionBudgetLedger(options = {}) {
         freedMicros = safeMicrosTotal(freedMicros + row.reserved_micros);
       }
       const remove = db.prepare(
-        `DELETE FROM reservations WHERE provider = ? AND state IN ('pending', 'uncertain')`
-      ).run(provider);
+        `DELETE FROM reservations WHERE ${whereClause} AND state IN ('pending', 'uncertain')`
+      ).run(...params);
       if (safeChangeCount(remove.changes) !== rows.length) {
         throw new Error("Reservation rows changed during release");
       }
       return { released: rows.length, freedMicros };
     });
+  }
+  function releaseHoldsForProvider(provider, reason) {
+    if (typeof provider !== "string" || provider.length < 1 || provider.length > 64) {
+      return { released: 0, freedMicros: 0 };
+    }
+    return archiveAndDeleteHolds("provider = ?", [provider], reason);
+  }
+  function releasePriorPeriodHolds(beforePeriod, reason) {
+    if (typeof beforePeriod !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(beforePeriod)) {
+      return { released: 0, freedMicros: 0 };
+    }
+    return archiveAndDeleteHolds("period_utc < ?", [beforePeriod], reason);
   }
   function listReleasedHolds(limit) {
     const bound = typeof limit === "number" && Number.isInteger(limit) && limit > 0 ? Math.min(limit, 200) : 20;
@@ -509,6 +519,7 @@ function openLocalDecisionBudgetLedger(options = {}) {
     listUncertainReservations,
     recoverPendingReservations,
     releaseHoldsForProvider,
+    releasePriorPeriodHolds,
     listReleasedHolds,
     pruneCompletedPeriods,
     close: () => db.close()

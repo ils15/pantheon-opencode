@@ -7,6 +7,8 @@
  * context forking (`session.fork` with bounded `create+prompt` fallback).
  */
 
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { anchorCheckpointTree, captureGitCheckpoint } from './git-checkpoint.ts'
 import {
   readStepLedger,
@@ -16,11 +18,23 @@ import {
 } from './step-ledger.ts'
 import { resolveSharedPantheonRoot } from './tool-context.ts'
 
+export interface SessionModelRef {
+  readonly providerID: string
+  readonly id: string
+  readonly variant?: string
+}
+
 /** Structural subset of OpenCode 2.x `ctx.session` (`SessionDomain`) aligned with `@opencode/client`. */
 export interface SubSessionDomainLike {
-  create?: (input?: { title?: string; agent?: string; parentID?: string }) => Promise<{
+  create?: (input?: {
+    title?: string
+    agent?: string
+    parentID?: string
+    model?: SessionModelRef
+  }) => Promise<{
     id?: string
   }>
+  get?: (input: { readonly sessionID: string }) => Promise<unknown>
   fork?: (input: { sessionID: string; title?: string; agent?: string }) => Promise<{
     id?: string
   }>
@@ -54,6 +68,7 @@ export interface AtomicStepRunInput {
   readonly stepKey: string
   readonly objective: string
   readonly agent: string
+  readonly model?: SessionModelRef
   readonly taskType?: StepTaskType
   readonly parentSessionID?: string
   readonly extraContext?: string
@@ -478,6 +493,63 @@ export function buildAtomicStepPrompt(input: {
  * bounded step contract for up to `maxTurns` turns, and clean up ephemeral
  * sessions when completed.
  */
+function agentHasConfiguredModel(ledgerRoot: string, cwd: string, agent: string): boolean {
+  const slug = agent.trim().replace(/^@/, '').toLowerCase()
+  if (!slug || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(slug)) return false
+  for (const root of new Set([ledgerRoot, cwd])) {
+    const filePath = join(root, '.opencode', 'agents', `${slug}.md`)
+    if (!existsSync(filePath)) continue
+    try {
+      const raw = readFileSync(filePath, 'utf8')
+      const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw)
+      if (!fm?.[1]) return false
+      for (const line of fm[1].split(/\r?\n/)) {
+        const m = /^model:\s*(.+)$/.exec(line)
+        if (m?.[1] && m[1].trim().length > 0 && !m[1].trim().startsWith('#')) {
+          return true
+        }
+      }
+      return false
+    } catch {
+      return false
+    }
+  }
+  return false
+}
+
+async function resolveInheritedParentModel(
+  input: AtomicStepRunInput,
+  ledgerRoot: string,
+): Promise<SessionModelRef | undefined> {
+  if (input.model !== undefined) return input.model
+  if (!input.parentSessionID || typeof input.sessionDomain.get !== 'function') return undefined
+  if (agentHasConfiguredModel(ledgerRoot, input.cwd, input.agent)) return undefined
+  try {
+    const parent = (await input.sessionDomain.get({ sessionID: input.parentSessionID })) as
+      | { model?: { providerID?: unknown; id?: unknown; variant?: unknown } }
+      | undefined
+    const pm = parent?.model
+    if (
+      pm &&
+      typeof pm.providerID === 'string' &&
+      pm.providerID.trim().length > 0 &&
+      typeof pm.id === 'string' &&
+      pm.id.trim().length > 0
+    ) {
+      return {
+        providerID: pm.providerID.trim(),
+        id: pm.id.trim(),
+        ...(typeof pm.variant === 'string' && pm.variant.trim().length > 0
+          ? { variant: pm.variant.trim() }
+          : {}),
+      }
+    }
+  } catch {
+    // Fall back to host default when parent session lookup fails.
+  }
+  return undefined
+}
+
 export async function runAtomicStepSubSession(
   input: AtomicStepRunInput,
 ): Promise<AtomicStepRunResult> {
@@ -551,11 +623,13 @@ export async function runAtomicStepSubSession(
   let lastCostUsd: number | undefined
   try {
     if (!reusedSession) {
+      const inheritedModel = await resolveInheritedParentModel(input, ledgerRoot)
       // biome-ignore lint/style/noNonNullAssertion: guarded above when !reusedSession
       const created = await sessionDomain.create!({
         title: `Step ${stepKey}: ${objective.slice(0, 60)}`,
         agent,
         ...(input.parentSessionID ? { parentID: input.parentSessionID } : {}),
+        ...(inheritedModel ? { model: inheritedModel } : {}),
       })
       createdId = typeof created?.id === 'string' ? created.id : undefined
       if (!createdId) {

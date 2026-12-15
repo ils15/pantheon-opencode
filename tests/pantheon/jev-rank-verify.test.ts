@@ -763,7 +763,7 @@ const ONE_DECISION_CAP = { monthlyCapMicros: 1_000_000, perDecisionCapMicros: 1_
 const PROVIDER = 'opencode-console-jev'
 const MODEL = DECISION_ROUTER_MODELS[PROVIDER][0] as string
 const CLOUDFLARE_PROVIDER = 'cloudflare-workers-jev'
-const CLOUDFLARE_MODEL = DECISION_ROUTER_MODELS[CLOUDFLARE_PROVIDER][0] as string
+const CLOUDFLARE_MODEL = 'clef'
 
 function hostReply(answers: readonly unknown[]): unknown {
   return Object.freeze({
@@ -1012,12 +1012,14 @@ async function testToolRankGateRefusalContract(): Promise<void> {
 async function testCloudflareUsageEvidenceFailsClosedBeforeEgress(): Promise<void> {
   const paths = sandbox()
   await withSandbox(paths, async () => {
-    writeCloudflareEnabledConfig()
+    // Removed providers like cloudflare-workers-jev are rejected fail-closed
+    // without requesting egress permission or calling the host.
+    assert.throws(() => writeCloudflareEnabledConfig(), /Refusing to persist/)
     confirmCloudflareCaps()
     const stub = stubRuntime()
     assert.deepEqual(
       parseToolOutput(await runJevDecision(rankInput(), zeusContext(), stub.runtime)),
-      { advisory: false, effect: 'none', reasonCode: 'USAGE_EVIDENCE_UNAVAILABLE' },
+      { advisory: false, effect: 'none', reasonCode: 'DISABLED' },
     )
     assert.equal(stub.decideCalls.length, 0, 'Cloudflare provider is never called')
     assert.equal(stub.permissionRequests.length, 0, 'no egress permission is requested')

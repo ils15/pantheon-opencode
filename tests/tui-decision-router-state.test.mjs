@@ -233,14 +233,16 @@ describe('selection / consent staging (applyDecisionRow)', () => {
     const next = applyDecisionRow(
       structuredClone(DEFAULT_DECISION_CONFIG),
       'decision.selection.target',
-      'typesafe-jev/jev-1.14.0',
+      'openrouter-jev/typesafe/jev-1.14',
     )
     assert.deepEqual(next.selection, {
       mode: 'explicit',
-      provider: 'typesafe-jev',
-      model: 'jev-1.14.0',
+      provider: 'openrouter-jev',
+      model: 'typesafe/jev-1.14',
     })
-    assert.deepEqual(next.enabled_candidates, [{ provider: 'typesafe-jev', model: 'jev-1.14.0' }])
+    assert.deepEqual(next.enabled_candidates, [
+      { provider: 'openrouter-jev', model: 'typesafe/jev-1.14' },
+    ])
     assert.equal(isValidDecisionConfig(next), true)
   })
 
@@ -252,7 +254,7 @@ describe('selection / consent staging (applyDecisionRow)', () => {
       'unknown provider',
     )
     assert.equal(
-      applyDecisionRow(base, 'decision.selection.target', 'typesafe-jev/WRONG'),
+      applyDecisionRow(base, 'decision.selection.target', 'openrouter-jev/WRONG'),
       base,
       'wrong model',
     )
@@ -282,36 +284,27 @@ describe('credential status surface', () => {
       new URL('../scripts/decision-router.mjs', import.meta.url),
       'utf8',
     )
-    assert.ok(installer.includes('TYPESAFE_API_KEY'), 'TYPESAFE_API_KEY drifted')
-    assert.equal(DECISION_PROVIDER_CREDENTIALS['typesafe-jev'].env, 'TYPESAFE_API_KEY')
     assert.ok(installer.includes('OPENROUTER_API_KEY'), 'OPENROUTER_API_KEY drifted')
     assert.equal(DECISION_PROVIDER_CREDENTIALS['openrouter-jev'].env, 'OPENROUTER_API_KEY')
-    assert.ok(installer.includes('AI_GATEWAY_API_KEY'), 'AI_GATEWAY_API_KEY drifted')
-    assert.equal(DECISION_PROVIDER_CREDENTIALS['vercel-gateway-jev'].env, 'AI_GATEWAY_API_KEY')
-    assert.ok(installer.includes('CLOUDFLARE_API_TOKEN'), 'CLOUDFLARE_API_TOKEN drifted')
-    assert.equal(
-      DECISION_PROVIDER_CREDENTIALS['cloudflare-workers-jev'].env,
-      'CLOUDFLARE_API_TOKEN',
-    )
   })
 
-  it('console-jev rides the login (no env) — never invents a key var', () => {
+  it('console-jev and opencode-go-jev ride the login (no env) — never invent a key var', () => {
     assert.equal(DECISION_PROVIDER_CREDENTIALS['opencode-console-jev'].env, undefined)
     assert.match(DECISION_PROVIDER_CREDENTIALS['opencode-console-jev'].note, /OpenCode login/)
+    assert.equal(DECISION_PROVIDER_CREDENTIALS['opencode-go-jev'].env, undefined)
+    assert.match(DECISION_PROVIDER_CREDENTIALS['opencode-go-jev'].note, /OpenCode Go login/)
   })
 
   it('the tab renders SET/MISSING from the injected env, never values', () => {
     const tab = buildDecisionTab(
       { config: structuredClone(DEFAULT_DECISION_CONFIG), corrupt: false },
       {
-        TYPESAFE_API_KEY: 'sk-secret-should-never-appear',
+        OPENROUTER_API_KEY: 'sk-secret-should-never-appear',
       },
     )
     const rows = tab.groups.flatMap((g) => g.rows)
-    const typesafe = rows.find((row) => row.id === 'decision.key.typesafe-jev')
-    assert.equal(typesafe.value, 'env')
-    const missing = rows.find((row) => row.id === 'decision.key.openrouter-jev')
-    assert.equal(missing.value, 'MISSING')
+    const openrouter = rows.find((row) => row.id === 'decision.key.openrouter-jev')
+    assert.equal(openrouter.value, 'env')
     const whole = JSON.stringify(tab)
     assert.doesNotMatch(whole, /sk-secret-should-never-appear/, 'key values NEVER enter the window')
   })

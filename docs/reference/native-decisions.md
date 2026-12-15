@@ -25,17 +25,19 @@ the catalog. Pantheon never maps or switches providers on your behalf.
 
 | Decision model | Config candidate | Host reference | Billing / auth | Route requirement |
 | --- | --- | --- | --- | --- |
-| OpenCode Console Jev | `opencode-console-jev` / `jev-1.13` | `{ providerID: "opencode", id: "jev-1.13" }` | Zen workspace credits, via `OPENCODE_API_KEY` (a Go subscription does not include Jev — the host answers 404 without the workspace key) | `OPENCODE_API_KEY` — host-native |
-| TypeSafe Jev direct | `typesafe-jev` / `jev-1.14.0` | `{ providerID: "typesafe-ai", id: "jev-1.14.0" }` | Your TypeSafe key | Needs a custom provider entry in `opencode.json` (adapter, baseURL, `apiKey: "{env:TYPESAFE_API_KEY}"`, type `"decision"`), merged by hand; then `export TYPESAFE_API_KEY=<your key>` and restart. **`/connect` and `opencode auth login` do not carry custom providers** — models.dev has no typesafe-ai entry |
-| OpenRouter-hosted Jev | `openrouter-jev` / `typesafe/jev-1.13` | `{ providerID: "openrouter", id: "typesafe/jev-1.13" }` | OpenRouter credits (`OPENROUTER_API_KEY`; host-native models.dev provider — `/connect` supports it) | None — host-native |
-| Vercel AI Gateway Jev | `vercel-gateway-jev` / `typesafe-ai/jev` | `{ providerID: "vercel-ai-gateway", id: "typesafe-ai/jev" }` | Vercel AI Gateway (`AI_GATEWAY_API_KEY`; host-native models.dev provider) | None — host-native |
-| Cloudflare Workers AI (Clef) | `cloudflare-workers-jev` / `clef` | `{ providerID: "cloudflare-workers-ai", id: "clef" }` | Workers AI (`CLOUDFLARE_API_TOKEN`, scoped) | Custom entry with your accountId — models.dev does not carry it; the Calibrated-Jev calibration does not transfer to Clef |
+| OpenRouter-hosted Jev | `openrouter-jev` / `typesafe/jev-1.14`, `typesafe/jev-1.13`, `~typesafe/jev-latest` | `{ providerID: "openrouter", id: "<model>" }` | OpenRouter credits (`OPENROUTER_API_KEY`; `/connect` or env) | None — host-native (verified live on OpenCode 2.x) |
+| OpenCode Go Jev | `opencode-go-jev` / `jev-1.14` | `{ providerID: "opencode-go", id: "jev-1.14" }` | OpenCode Go login | None — host-native (verified live on OpenCode 2.x) |
+| OpenCode Console Jev | `opencode-console-jev` / `jev-1.13-free` | `{ providerID: "opencode", id: "jev-1.13-free" }` | Free Console variant via OpenCode login | None — host-native (verified live on OpenCode 2.x) |
 
-There is no setup command: Pantheon ships no CLI. State lives in
+Use `node scripts/decision-router.mjs` (from the `pantheon-opencode` package directory) to manage configuration, caps, period rollover, holds, and diagnostics:
+- `setup-model <provider>/<model> --monthly-usd N --per-decision-usd N`: configures selection, enablement, consent, caps, and period in one step, and runs a credential preflight warning if the required env var is `UNSET`.
+- `doctor` / `status`: read-only diagnosis including `Credential: <ENV_VAR>=SET|UNSET` and period-mismatch warnings.
+- `period rollover` (or `period confirm --current YYYY-MM --next YYYY-MM`): advances the UTC accounting month (or set `PANTHEON_JEV_AUTO_ROLLOVER=1` for opt-in 1-month auto-rollover).
+- `holds release --prior-periods --reason "<why>"`: archives and releases unresolved holds from closed prior months.
+
+State lives in
 `~/.config/pantheon/decision-router.json` (mode `0600`) and the admission ledger
-in `~/.local/state/pantheon/decision-budget.sqlite`. The JSON is the only file
-you author; it carries the route fields, and the package reads it at runtime. The
-field-by-field contract is in
+in `~/.local/state/pantheon/decision-budget.sqlite`. The field-by-field contract is in
 [Local decision router](local-decision-router.md#user-level-settings-and-budget-state).
 
 ### Container & JupyterHub Environments
@@ -123,7 +125,10 @@ order — every failure is a bounded refusal JSON, never a retry:
    models are not chat models); an unknown model surfaces as the host's own
    call error. Direct OpenAI has no native route and is never substituted.
 3. **Budget gate** — the ledger must admit a reservation (confirmed period,
-   positive monthly and per-decision caps). The reservation is taken before
+   positive monthly and per-decision caps). Failures surface typed `reasonCode`s
+   (`PERIOD_MISMATCH`, `PERIOD_UNCONFIRMED`, `NO_CAP`, `PER_DECISION_CAP_EXCEEDED`,
+   `MONTHLY_CAP_EXCEEDED`, `BUDGET_FROZEN`) with `detail` and a CLI `hint`,
+   instead of a generic `NO_ELIGIBLE_CANDIDATE`. The reservation is taken before
    the call and held (pending, fail-closed) if the call fails or the result
    cannot be reconciled.
 4. **Permission kill-switch** — `ctx.permission.assert` on `decision.egress`

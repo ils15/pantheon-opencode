@@ -33,11 +33,7 @@ import { PANTHEON_AGENT_CATALOG, PANTHEON_SKILL_CATALOG } from './pantheon-decis
 /** Config-level providers that have a native host Decisions route. */
 export type NativeJevProviderId = Extract<
   DecisionProviderId,
-  | 'typesafe-jev'
-  | 'opencode-console-jev'
-  | 'openrouter-jev'
-  | 'vercel-gateway-jev'
-  | 'cloudflare-workers-jev'
+  'openrouter-jev' | 'opencode-go-jev' | 'opencode-console-jev'
 >
 
 /**
@@ -47,25 +43,28 @@ export type NativeJevProviderId = Extract<
  * matrix (the installer's candidate list has no `openrouter` provider).
  */
 export const NATIVE_JEV_HOST_PROVIDERS = Object.freeze({
-  'typesafe-jev': 'typesafe-ai',
-  'opencode-console-jev': 'opencode',
-  // Host-embedded decision modules confirmed in the 2.2.5 binary
-  // (providers/<id>/decisions, System One transport — the host normalizes
-  // the request/response, so consumers only need the providerID mapping):
-  // openrouter (models.dev provider; credential OPENROUTER_API_KEY),
-  // vercel-ai-gateway (models.dev provider; AI_GATEWAY_API_KEY),
-  // cloudflare-workers-ai (custom entry with accountId; CLOUDFLARE_API_TOKEN),
-  // baseten and digitalocean (modules present, decision models undocumented).
   'openrouter-jev': 'openrouter',
-  'vercel-gateway-jev': 'vercel-ai-gateway',
-  'cloudflare-workers-jev': 'cloudflare-workers-ai',
+  'opencode-go-jev': 'opencode-go',
+  'opencode-console-jev': 'opencode',
 } satisfies Record<NativeJevProviderId, string>)
 
 export function isNativeJevProvider(provider: unknown): provider is NativeJevProviderId {
   return typeof provider === 'string' && Object.hasOwn(NATIVE_JEV_HOST_PROVIDERS, provider)
 }
 
-export type NativeJevRouteFailure = 'NO_ELIGIBLE_CANDIDATE'
+export type NativeJevRouteFailure =
+  | 'NO_ELIGIBLE_CANDIDATE'
+  | 'PERIOD_MISMATCH'
+  | 'PERIOD_UNCONFIRMED'
+  | 'NO_CAP'
+  | 'PER_DECISION_CAP_EXCEEDED'
+  | 'MONTHLY_CAP_EXCEEDED'
+  | 'BUDGET_FROZEN'
+
+export type NativeAdmissionCheckResult =
+  | boolean
+  | { readonly status: 'eligible' }
+  | { readonly status: 'denied'; readonly reason: string }
 
 export interface NativeJevRouteSelection {
   readonly route: ResolvedNativeDecisionRoute
@@ -76,7 +75,33 @@ export interface NativeJevRouteSelection {
 
 export type NativeJevRouteResolution =
   | { readonly ok: true; readonly selection: NativeJevRouteSelection }
-  | { readonly ok: false; readonly reasonCode: NativeJevRouteFailure }
+  | { readonly ok: false; readonly reasonCode: NativeJevRouteFailure; readonly detail?: string }
+
+function mapDenialReasonToFailure(reason: string): NativeJevRouteFailure {
+  switch (reason) {
+    case 'period-mismatch':
+      return 'PERIOD_MISMATCH'
+    case 'period-unconfirmed':
+      return 'PERIOD_UNCONFIRMED'
+    case 'no-cap':
+      return 'NO_CAP'
+    case 'per-decision-cap':
+      return 'PER_DECISION_CAP_EXCEEDED'
+    case 'monthly-cap':
+      return 'MONTHLY_CAP_EXCEEDED'
+    case 'frozen':
+      return 'BUDGET_FROZEN'
+    default:
+      return 'NO_ELIGIBLE_CANDIDATE'
+  }
+}
+
+function isAdmissionEligible(result: NativeAdmissionCheckResult): boolean {
+  return (
+    result === true ||
+    (typeof result === 'object' && result !== null && result.status === 'eligible')
+  )
+}
 
 /**
  * Keep only candidates that both map to a native route and pass the caller's
@@ -85,13 +110,13 @@ export type NativeJevRouteResolution =
  */
 export function filterNativeCapValidCandidates(
   candidates: readonly UserDecisionRouterCandidate[],
-  checkAdmission: (provider: BudgetProvider, model: string) => boolean,
+  checkAdmission: (provider: BudgetProvider, model: string) => NativeAdmissionCheckResult,
 ): UserDecisionRouterCandidate[] {
   const valid: UserDecisionRouterCandidate[] = []
   for (const candidate of candidates) {
     if (!isNativeJevProvider(candidate.provider)) continue
     const adapter = DECISION_PROVIDER_ADAPTERS[candidate.provider]
-    if (!checkAdmission(adapter.accountingProvider, candidate.model)) continue
+    if (!isAdmissionEligible(checkAdmission(adapter.accountingProvider, candidate.model))) continue
     valid.push(candidate)
   }
   return valid
@@ -123,7 +148,7 @@ function readEnabledCandidates(config: unknown): UserDecisionRouterCandidate[] {
  */
 export function resolveNativeJevRoute(
   config: unknown,
-  checkAdmission: (provider: BudgetProvider, model: string) => boolean,
+  checkAdmission: (provider: BudgetProvider, model: string) => NativeAdmissionCheckResult,
 ): NativeJevRouteResolution {
   const record =
     config !== null && typeof config === 'object' && !Array.isArray(config)
@@ -146,7 +171,20 @@ export function resolveNativeJevRoute(
     return { ok: false, reasonCode: 'NO_ELIGIBLE_CANDIDATE' }
   }
 
-  const capValid = filterNativeCapValidCandidates(readEnabledCandidates(config), checkAdmission)
+  const enabledCandidates = readEnabledCandidates(config)
+  const capValid: UserDecisionRouterCandidate[] = []
+  const denials: Array<{ provider: string; model: string; reason: string }> = []
+  for (const candidate of enabledCandidates) {
+    if (!isNativeJevProvider(candidate.provider)) continue
+    const adapter = DECISION_PROVIDER_ADAPTERS[candidate.provider]
+    const outcome = checkAdmission(adapter.accountingProvider, candidate.model)
+    if (isAdmissionEligible(outcome)) {
+      capValid.push(candidate)
+    } else if (typeof outcome === 'object' && outcome !== null && outcome.status === 'denied') {
+      denials.push({ provider: candidate.provider, model: candidate.model, reason: outcome.reason })
+    }
+  }
+
   const selected =
     selection.mode === 'explicit'
       ? capValid.find(
@@ -157,6 +195,29 @@ export function resolveNativeJevRoute(
         ? capValid[0]
         : undefined
   if (selected === undefined || !isNativeJevProvider(selected.provider)) {
+    if (selection.mode === 'explicit') {
+      const deniedMatch = denials.find(
+        (item) => item.provider === selection.provider && item.model === selection.model,
+      )
+      if (deniedMatch !== undefined) {
+        return {
+          ok: false,
+          reasonCode: mapDenialReasonToFailure(deniedMatch.reason),
+          detail: `${deniedMatch.provider}/${deniedMatch.model}:${deniedMatch.reason}`,
+        }
+      }
+    } else if (selection.mode === 'auto' && capValid.length === 0 && denials.length > 0) {
+      const uniqueReasons = [...new Set(denials.map((item) => item.reason))]
+      const detail = denials
+        .slice(0, 4)
+        .map((item) => `${item.provider}/${item.model}:${item.reason}`)
+        .join(',')
+      const reasonCode =
+        uniqueReasons.length === 1 && uniqueReasons[0] !== undefined
+          ? mapDenialReasonToFailure(uniqueReasons[0])
+          : 'NO_ELIGIBLE_CANDIDATE'
+      return { ok: false, reasonCode, detail }
+    }
     return { ok: false, reasonCode: 'NO_ELIGIBLE_CANDIDATE' }
   }
 

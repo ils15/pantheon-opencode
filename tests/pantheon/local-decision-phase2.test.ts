@@ -89,9 +89,9 @@ function writeEnabledConfig(): void {
   writeUserDecisionRouterConfig({
     schema_version: 2,
     enabled: true,
-    selection: { mode: 'explicit', provider: 'opencode-console-jev', model: 'jev-1.13' },
+    selection: { mode: 'explicit', provider: 'opencode-console-jev', model: 'jev-1.13-free' },
     egress_consent: true,
-    enabled_candidates: [{ provider: 'opencode-console-jev', model: 'jev-1.13' }],
+    enabled_candidates: [{ provider: 'opencode-console-jev', model: 'jev-1.13-free' }],
   })
 }
 
@@ -280,9 +280,9 @@ async function testDisabledConfigLeavesPromptUntouchedAndFetchesNothing(): Promi
     writeUserDecisionRouterConfig({
       schema_version: 2,
       enabled: false,
-      selection: { mode: 'explicit', provider: 'opencode-console-jev', model: 'jev-1.13' },
+      selection: { mode: 'explicit', provider: 'opencode-console-jev', model: 'jev-1.13-free' },
       egress_consent: true,
-      enabled_candidates: [{ provider: 'opencode-console-jev', model: 'jev-1.13' }],
+      enabled_candidates: [{ provider: 'opencode-console-jev', model: 'jev-1.13-free' }],
     })
     let fetchCalls = 0
     globalThis.fetch = (async () => {

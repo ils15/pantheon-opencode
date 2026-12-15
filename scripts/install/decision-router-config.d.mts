@@ -1,10 +1,7 @@
 export type UserDecisionRouterProvider =
-  | 'openai-decisions'
-  | 'typesafe-jev'
-  | 'opencode-console-jev'
   | 'openrouter-jev'
-  | 'vercel-gateway-jev'
-  | 'cloudflare-workers-jev'
+  | 'opencode-go-jev'
+  | 'opencode-console-jev'
 
 export type UserDecisionRouterCandidate = {
   provider: UserDecisionRouterProvider

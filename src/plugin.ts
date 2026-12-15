@@ -200,7 +200,10 @@ import {
 } from './pantheon/model-overrides.ts'
 import type { NativeDecisionRequest } from './pantheon/native-decisions.ts'
 import { buildV2VisionPromptContext, type V2VisionRuntime } from './pantheon/native-vision.ts'
-import { createProjectAgentTargetPredicate } from './pantheon/project-agent-resolver.ts'
+import {
+  createProjectAgentTargetPredicate,
+  resolveDelegationTarget,
+} from './pantheon/project-agent-resolver.ts'
 import { buildPrefixCachedPrompt } from './pantheon/prompt-cache-order.ts'
 import { evaluateReproductionGate } from './pantheon/reproduction-gate.ts'
 import { getSharedBoard } from './pantheon/shared-board.ts'
@@ -1179,6 +1182,7 @@ function buildV2JevRuntime(host: ReturnType<typeof hostDomains>): V2JevDecisionR
   const j4Mirror = createJTelemetryMirror({ enabled: true })
   return {
     specialistCallers,
+    autoRollover: process.env.PANTHEON_JEV_AUTO_ROLLOVER === '1',
     // Every host method is invoked with its owning domain as receiver: the
     // canary records `ctx.model.list()` (bound) succeeding on 2.2.5 while a
     // detached reference threw in the field and surfaced only as
@@ -3268,9 +3272,17 @@ async function registerV2PermissionHook(
       // and a record emitted after a throw would describe an unreached state.
       const p8Result = p8Guardrail.apply(event)
       if (decision === 'deny') {
+        const root = activeHostWorkspaceDir ?? process.cwd()
+        const targetReasons = targets
+          .map((t) => {
+            const res = resolveDelegationTarget(root, t)
+            return res.allowed ? undefined : `${t}:${res.reason}`
+          })
+          .filter((entry): entry is string => entry !== undefined)
         const diag = [
           `caller=${origin?.caller ?? String(event.agent ?? 'unknown')}`,
           `target=${targets.join(',')}`,
+          ...(targetReasons.length > 0 ? [`resolve=${targetReasons.join(',')}`] : []),
           ...(callerSessionParentID !== undefined && callerSessionParentID !== null
             ? [`parentID=${String(callerSessionParentID)}`]
             : []),

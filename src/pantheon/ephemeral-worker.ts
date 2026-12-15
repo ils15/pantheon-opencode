@@ -21,6 +21,7 @@ import { appendBoardMessage } from './board-messages.ts'
 import { getSharedBus } from './bus.ts'
 import { DENIED_DELEGATION_TARGETS, PANTHEON_AGENTS } from './delegation-policy.ts'
 import { type KnownAgent, RETIRED_AGENT_ALIASES } from './model-agents.ts'
+import { resolveDelegationTarget } from './project-agent-resolver.ts'
 import { scanInstalledSkills } from './skill-search-tool.ts'
 import { updateStepLedger } from './step-ledger.ts'
 import {
@@ -395,7 +396,9 @@ function frontmatterPermission(raw: string, key: string): string | undefined {
 /** Resolve `<root>/.opencode/agents/<name>.md` (forged project specialist), if present. */
 export function resolveProjectAgent(root: string, name: string): ProjectAgentRecord | undefined {
   if (!SAFE_PROJECT_AGENT_RE.test(name)) return undefined
-  const file = join(root, '.opencode', 'agents', `${name}.md`)
+  const resolution = resolveDelegationTarget(root, name)
+  if (!resolution.allowed || resolution.kind !== 'custom') return undefined
+  const file = resolution.path
   if (!existsSync(file)) return undefined
   let raw = ''
   try {
@@ -479,10 +482,13 @@ export async function spawnEphemeralWorker(
     )
   }
   const isCanonical = PANTHEON_AGENTS.has(baseAgent)
+  const projectResolution = isCanonical ? undefined : resolveDelegationTarget(sharedRoot, baseAgent)
   const projectAgent = isCanonical ? undefined : resolveProjectAgent(sharedRoot, baseAgent)
   if (!isCanonical && !projectAgent) {
+    const reason =
+      projectResolution && !projectResolution.allowed ? projectResolution.reason : 'not-found'
     return failEarly(
-      `baseAgent "${baseAgent}" is not a canonical Pantheon agent or a project agent in .opencode/agents/`,
+      `baseAgent "${baseAgent}" is not a canonical Pantheon agent or a valid project agent in .opencode/agents/ (resolve=${reason})`,
     )
   }
   // Mechanical only for an explicit `readOnly: true`: archetype-derived readOnly stays a

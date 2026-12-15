@@ -8,7 +8,12 @@
  */
 
 /** Providers that can appear in usage details: native Decisions routes. */
-export type UsageProvider = 'typesafe-jev' | 'opencode-console' | 'openrouter'
+export type UsageProvider =
+  | 'typesafe-jev'
+  | 'opencode-console'
+  | 'opencode-go'
+  | 'openrouter'
+  | 'vercel-ai-gateway'
 
 export interface ParsedUsageCounts {
   provider: UsageProvider
@@ -47,7 +52,13 @@ const evidenceDetails = new WeakMap<object, VerifiedUsageEvidenceDetails>()
  * absent: direct OpenAI has no native route, so it can never settle one.
  */
 function isNativeUsageProvider(value: string): value is UsageProvider {
-  return value === 'typesafe-jev' || value === 'opencode-console' || value === 'openrouter'
+  return (
+    value === 'typesafe-jev' ||
+    value === 'opencode-console' ||
+    value === 'opencode-go' ||
+    value === 'openrouter' ||
+    value === 'vercel-ai-gateway'
+  )
 }
 
 /**

@@ -860,9 +860,9 @@ async function main(): Promise<void> {
       writeUserDecisionRouterConfig({
         schema_version: 2,
         enabled: true,
-        selection: { mode: 'explicit', provider: 'typesafe-jev', model: 'jev-1.14.0' },
+        selection: { mode: 'explicit', provider: 'openrouter-jev', model: 'typesafe/jev-1.14' },
         egress_consent: true,
-        enabled_candidates: [{ provider: 'typesafe-jev', model: 'jev-1.14.0' }],
+        enabled_candidates: [{ provider: 'openrouter-jev', model: 'typesafe/jev-1.14' }],
       })
       const ledger = openLocalDecisionBudgetLedger({
         dbPath: resolveLocalDecisionBudgetDbPath(),
@@ -870,11 +870,13 @@ async function main(): Promise<void> {
       try {
         const caps = { monthlyCapMicros: 5_000_000, perDecisionCapMicros: 1_000_000 }
         ledger.configureUserCaps(caps)
-        ledger.configureProviderCaps('typesafe-jev', caps)
-        ledger.configureModelCaps('typesafe-jev', 'jev-1.14.0', caps)
+        ledger.configureProviderCaps('openrouter', caps)
+        ledger.configureModelCaps('openrouter', 'typesafe/jev-1.14', caps)
         const budgetPeriod = new Date().toISOString().slice(0, 7)
         assert.equal(ledger.confirmBudgetPeriod(null, budgetPeriod).status, 'confirmed')
-        assert.deepEqual(ledger.canReserve('typesafe-jev', 'jev-1.14.0'), { status: 'eligible' })
+        assert.deepEqual(ledger.canReserve('openrouter', 'typesafe/jev-1.14'), {
+          status: 'eligible',
+        })
       } finally {
         ledger.close()
       }
@@ -961,9 +963,9 @@ async function main(): Promise<void> {
       writeUserDecisionRouterConfig({
         schema_version: 2,
         enabled: true,
-        selection: { mode: 'explicit', provider: 'opencode-console-jev', model: 'jev-1.13' },
+        selection: { mode: 'explicit', provider: 'opencode-console-jev', model: 'jev-1.13-free' },
         egress_consent: true,
-        enabled_candidates: [{ provider: 'opencode-console-jev', model: 'jev-1.13' }],
+        enabled_candidates: [{ provider: 'opencode-console-jev', model: 'jev-1.13-free' }],
       })
       const ledger = openLocalDecisionBudgetLedger({
         dbPath: resolveLocalDecisionBudgetDbPath(),
@@ -974,7 +976,7 @@ async function main(): Promise<void> {
         // The ledger accounts under the mapped budget provider, not the
         // decision-provider id (opencode-console-jev → opencode-console).
         ledger.configureProviderCaps('opencode-console', caps)
-        ledger.configureModelCaps('opencode-console', 'jev-1.13', caps)
+        ledger.configureModelCaps('opencode-console', 'jev-1.13-free', caps)
         const budgetPeriod = new Date().toISOString().slice(0, 7)
         assert.equal(ledger.confirmBudgetPeriod(null, budgetPeriod).status, 'confirmed')
       } finally {
@@ -992,7 +994,7 @@ async function main(): Promise<void> {
             wrongReceiver = true
             throw new TypeError('detached model.list call')
           }
-          return [{ providerID: 'opencode', id: 'jev-1.13', type: 'decision' }]
+          return [{ providerID: 'opencode', id: 'jev-1.13-free', type: 'decision' }]
         },
       }
       const decisionsDomain = {
@@ -1074,9 +1076,9 @@ async function main(): Promise<void> {
       writeUserDecisionRouterConfig({
         schema_version: 2,
         enabled: true,
-        selection: { mode: 'explicit', provider: 'opencode-console-jev', model: 'jev-1.13' },
+        selection: { mode: 'explicit', provider: 'opencode-console-jev', model: 'jev-1.13-free' },
         egress_consent: true,
-        enabled_candidates: [{ provider: 'opencode-console-jev', model: 'jev-1.13' }],
+        enabled_candidates: [{ provider: 'opencode-console-jev', model: 'jev-1.13-free' }],
       })
       const ledger = openLocalDecisionBudgetLedger({
         dbPath: resolveLocalDecisionBudgetDbPath(),
@@ -1085,7 +1087,7 @@ async function main(): Promise<void> {
         const caps = { monthlyCapMicros: 5_000_000, perDecisionCapMicros: 1_000_000 }
         ledger.configureUserCaps(caps)
         ledger.configureProviderCaps('opencode-console', caps)
-        ledger.configureModelCaps('opencode-console', 'jev-1.13', caps)
+        ledger.configureModelCaps('opencode-console', 'jev-1.13-free', caps)
         const budgetPeriod = new Date().toISOString().slice(0, 7)
         assert.equal(ledger.confirmBudgetPeriod(null, budgetPeriod).status, 'confirmed')
       } finally {
@@ -1097,7 +1099,7 @@ async function main(): Promise<void> {
 
       await plugin.setup(
         makeBaseContext({
-          model: { list: async () => [{ providerID: 'opencode', id: 'jev-1.13' }] },
+          model: { list: async () => [{ providerID: 'opencode', id: 'jev-1.13-free' }] },
           experimental: {
             generate: {
               decisions: async () => ({
@@ -1265,9 +1267,9 @@ async function main(): Promise<void> {
       writeUserDecisionRouterConfig({
         schema_version: 2,
         enabled: true,
-        selection: { mode: 'explicit', provider: 'opencode-console-jev', model: 'jev-1.13' },
+        selection: { mode: 'explicit', provider: 'opencode-console-jev', model: 'jev-1.13-free' },
         egress_consent: true,
-        enabled_candidates: [{ provider: 'opencode-console-jev', model: 'jev-1.13' }],
+        enabled_candidates: [{ provider: 'opencode-console-jev', model: 'jev-1.13-free' }],
       })
       const ledger = openLocalDecisionBudgetLedger({
         dbPath: resolveLocalDecisionBudgetDbPath(),
@@ -1276,7 +1278,7 @@ async function main(): Promise<void> {
         const caps = { monthlyCapMicros: 5_000_000, perDecisionCapMicros: 1_000_000 }
         ledger.configureUserCaps(caps)
         ledger.configureProviderCaps('opencode-console', caps)
-        ledger.configureModelCaps('opencode-console', 'jev-1.13', caps)
+        ledger.configureModelCaps('opencode-console', 'jev-1.13-free', caps)
         const budgetPeriod = new Date().toISOString().slice(0, 7)
         assert.equal(ledger.confirmBudgetPeriod(null, budgetPeriod).status, 'confirmed')
       } finally {
@@ -1292,7 +1294,7 @@ async function main(): Promise<void> {
         await plugin.setup(
           makeBaseContext({
             model: {
-              list: async () => [{ providerID: 'opencode', id: 'jev-1.13', type: 'decision' }],
+              list: async () => [{ providerID: 'opencode', id: 'jev-1.13-free', type: 'decision' }],
             },
             experimental: {
               generate: {
@@ -1379,7 +1381,7 @@ async function main(): Promise<void> {
           false,
           'no tool input value in the request',
         )
-        assert.equal(requestJson.includes('jev-1.13'), true, 'the request targets the route')
+        assert.equal(requestJson.includes('jev-1.13-free'), true, 'the request targets the route')
       })
     } finally {
       globalThis.fetch = originalFetch
@@ -1492,9 +1494,9 @@ async function main(): Promise<void> {
       writeUserDecisionRouterConfig({
         schema_version: 2,
         enabled: true,
-        selection: { mode: 'explicit', provider: 'opencode-console-jev', model: 'jev-1.13' },
+        selection: { mode: 'explicit', provider: 'opencode-console-jev', model: 'jev-1.13-free' },
         egress_consent: true,
-        enabled_candidates: [{ provider: 'opencode-console-jev', model: 'jev-1.13' }],
+        enabled_candidates: [{ provider: 'opencode-console-jev', model: 'jev-1.13-free' }],
       })
       const ledger = openLocalDecisionBudgetLedger({
         dbPath: resolveLocalDecisionBudgetDbPath(),
@@ -1503,7 +1505,7 @@ async function main(): Promise<void> {
         const caps = { monthlyCapMicros: 5_000_000, perDecisionCapMicros: 1_000_000 }
         ledger.configureUserCaps(caps)
         ledger.configureProviderCaps('opencode-console', caps)
-        ledger.configureModelCaps('opencode-console', 'jev-1.13', caps)
+        ledger.configureModelCaps('opencode-console', 'jev-1.13-free', caps)
         const budgetPeriod = new Date().toISOString().slice(0, 7)
         assert.equal(ledger.confirmBudgetPeriod(null, budgetPeriod).status, 'confirmed')
       } finally {
@@ -1519,7 +1521,7 @@ async function main(): Promise<void> {
         await plugin.setup(
           makeBaseContext({
             model: {
-              list: async () => [{ providerID: 'opencode', id: 'jev-1.13', type: 'decision' }],
+              list: async () => [{ providerID: 'opencode', id: 'jev-1.13-free', type: 'decision' }],
             },
             experimental: {
               generate: {
