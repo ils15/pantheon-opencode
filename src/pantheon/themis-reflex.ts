@@ -13,6 +13,13 @@
  */
 
 import { getSharedBus } from './bus.ts'
+import {
+  aggregateLensResults,
+  formatLensFindingLocation,
+  type LensAggregation,
+  type ReviewLensInput,
+  runReviewLenses,
+} from './review-lenses.ts'
 
 export interface ThemisDiscrepancy {
   readonly file: string
@@ -29,6 +36,18 @@ export interface ReflexAttemptState {
   maxAttempts: number
   discrepancies: ThemisDiscrepancy[]
   timestamp: number
+}
+
+/**
+ * Risk signal for the review-lens hook. The pre-existing `evaluate()` seam
+ * carries no risk field (callers pass discrepancies only), so risk is an
+ * explicit input to `evaluateWithReviewLenses` rather than inferred here.
+ */
+export type ThemisReflexRisk = 'low' | 'medium' | 'high'
+
+export interface ReviewLensReflexInput extends ReviewLensInput {
+  readonly risk: ThemisReflexRisk
+  readonly discrepancies?: readonly ThemisDiscrepancy[]
 }
 
 export type ThemisReflexDecision =
@@ -140,6 +159,44 @@ export class ThemisReflexController {
       reason: `themis.reflex.exhausted:${state.attempt - 1}_retries_failed`,
       attempts: state.attempt,
     }
+  }
+
+  /**
+   * Review-lens hook for medium/high-risk steps.
+   *
+   * Low risk skips the lenses entirely and behaves exactly like `evaluate()`.
+   * Medium/high risk runs the read-only lenses, aggregates them with the
+   * deterministic quorum table, and — only on BLOCK — converts the blocking
+   * findings into discrepancies fed through the SAME `evaluate()` retry loop.
+   * The lens layer therefore adds no turns: attempts stay bounded by this
+   * controller's `maxRetries` (default 2), matching review-verdict semantics.
+   * Non-blocking lens findings never consume retries; they ride along on the
+   * returned `lensAggregation` for the caller to surface (Finish reasons etc).
+   */
+  evaluateWithReviewLenses(
+    taskID: string,
+    agent: string,
+    input: ReviewLensReflexInput,
+  ): ThemisReflexDecision & {
+    readonly lensAggregation?: LensAggregation
+    readonly lensSkipped?: boolean
+  } {
+    const callerDiscrepancies = input.discrepancies ?? []
+    if (input.risk === 'low') {
+      return { ...this.evaluate(taskID, agent, callerDiscrepancies), lensSkipped: true }
+    }
+    const lensAggregation = aggregateLensResults(runReviewLenses(input))
+    const discrepancies: ThemisDiscrepancy[] = [...callerDiscrepancies]
+    if (lensAggregation.verdict === 'BLOCK') {
+      for (const finding of lensAggregation.blockingFindings) {
+        discrepancies.push({
+          file: formatLensFindingLocation(finding),
+          error: `[${finding.lens}/${finding.ruleId}] ${finding.claim}`,
+          ...(finding.suggestion ? { suggestedFix: finding.suggestion } : {}),
+        })
+      }
+    }
+    return { ...this.evaluate(taskID, agent, discrepancies), lensAggregation }
   }
 
   /**
