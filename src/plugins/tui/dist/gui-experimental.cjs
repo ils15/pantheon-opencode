@@ -3515,7 +3515,6 @@ const OBSOLETE_AGENT_MD_FILES = Object.freeze([
 const CANONICAL_COMMAND_MD_FILES = Object.freeze([
 	"pantheon.md",
 	"pantheon-audit.md",
-	"pantheon-consolidate.md",
 	"pantheon-deepwork.md",
 	"pantheon-focus.md",
 	"pantheon-forge.md",
@@ -3523,7 +3522,7 @@ const CANONICAL_COMMAND_MD_FILES = Object.freeze([
 	"pantheon-optimize.md",
 	"pantheon-vision.md"
 ]);
-const OBSOLETE_COMMAND_MD_FILES = Object.freeze(["pantheon-settings.md"]);
+const OBSOLETE_COMMAND_MD_FILES = Object.freeze([]);
 const CANONICAL_SKILL_IDS = Object.freeze([
 	"agent-coordination",
 	"agent-forge",
@@ -4710,6 +4709,17 @@ function writeConfiguredVisionModel(model, cwd = process.cwd(), env = process.en
 	(0, node_fs.writeFileSync)(temp, `${JSON.stringify(current, null, 2)}\n`, "utf8");
 	(0, node_fs.renameSync)(temp, targetPath);
 }
+Object.freeze([
+	"zeus",
+	"athena",
+	"apollo",
+	"hermes",
+	"aphrodite",
+	"demeter",
+	"themis",
+	"iris"
+]);
+Object.freeze(VISION_MODEL_OPTIONS.filter((model) => model !== "auto"));
 /** The staged value 'none' means: delete the global marker (the CLI contract). */
 const PRESET_NONE = "none";
 Object.freeze([PRESET_NONE, ...PRESET_NAMES]);

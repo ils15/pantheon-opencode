@@ -125,7 +125,7 @@ no CLI flags to remember: every surface below is a slash command.
 | Surface | What it does |
 |---|---|
 | `/pantheon-settings` | The configuration panel: **Gates**, **Smart Routing (Jev)**, **Models**, **Appearance (TUI)**, **Autonomy**, **Risk Filter (J1)**, **Updates**, **What's New**, **Diagnostics**, **About**. |
-| `/pantheon-model` | Per-agent model overrides (see below). |
+| `/pantheon-model` | Per-agent model overrides (deprecated front-end — prefer `/pantheon-settings` → **Models** or the `pantheon_model` tool; still works, see below). |
 | `/pantheon-vision` | Vision mode, vision model, and tool fallback (see below). |
 | `/pantheon-audit` | Three-layer audit: heuristic scan → Themis deep review → OWASP Top 10. |
 | `/pantheon-optimize` | Archives or cleans completed deepwork sessions, prunes stale logs, and consolidates duplicate memory entries. |
@@ -139,6 +139,11 @@ no CLI flags to remember: every surface below is a slash command.
 There is no install-time model wizard. Per-agent overrides belong to the
 `pantheon_model` tool and the `/pantheon-model` command; both write
 `active-preset.json` and never write `.env` or a top-level `model`/`small_model`.
+The `/pantheon-model` slash command is a **deprecated front-end** (visible hint
+in the palette and in `commands/pantheon-model.md`; never silently removed):
+the same status/set/reset management lives in `/pantheon-settings` → **Models**
+(per-agent rows, project scope), while the tool stays canonical for arbitrary
+model ids, `--effort`, and confirmed global changes.
 
 ```text
 /pantheon-model status

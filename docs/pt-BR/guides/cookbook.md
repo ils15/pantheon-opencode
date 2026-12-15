@@ -206,7 +206,7 @@ ou diretamente:
 
 **Comandos:**
 - **`/pantheon-forge`** — executa `detect_stack` (`package.json`, `pyproject.toml`, `requirements.txt`, `Cargo.toml`, `go.mod`) e cria agentes customizados em `.opencode/agents/` via `pantheon_agent_forge`.
-- **`/pantheon-model`** — inspeciona ou configura overrides de modelo por agente em `active-preset.json`.
+- **`/pantheon-model`** — inspeciona ou configura overrides de modelo por agente em `active-preset.json` (front-end depreciado — prefira `/pantheon-settings` → **Modelos** ou a ferramenta `pantheon_model`; continua funcionando).
 - **`/pantheon-optimize`** — analisa e remove artefatos Deepwork antigos, worktrees órfãos, excessos de contexto e memórias duplicadas (`--consolidate`).
 
 ---

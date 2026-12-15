@@ -179,10 +179,170 @@ export function writeConfiguredVisionModel(
   renameSync(temp, targetPath)
 }
 
+/**
+ * Per-agent model overrides (`overrides.agents[agent]` in active-preset.json)
+ * — the Settings-side parity surface for the `pantheon_model` tool and the
+ * (now deprecated) `/pantheon-model` slash front-end. Semantics mirror
+ * `src/pantheon/model-command.ts`: known agents only, `provider/model-id`
+ * refs, effort variants low|medium|high|max, project scope by default,
+ * global scope requires explicit confirm + separate global authorization,
+ * `.bak` backup + atomic write, and the file's other keys (e.g. `preset`)
+ * are preserved. The Settings cycler writes the PROJECT marker; arbitrary
+ * model ids and global scope stay with the `pantheon_model` tool.
+ */
+export const AGENT_MODEL_IDS: readonly string[] = Object.freeze([
+  'zeus',
+  'athena',
+  'apollo',
+  'hermes',
+  'aphrodite',
+  'demeter',
+  'themis',
+  'iris',
+])
+
+export type AgentModelVariant = 'low' | 'medium' | 'high' | 'max'
+
+export interface AgentModelOverride {
+  model: string
+  variant?: AgentModelVariant
+}
+
+export type AgentModelScope = 'project' | 'global'
+
+export interface AgentModelMutationOptions {
+  variant?: AgentModelVariant
+  /** Default 'project', mirroring pantheon_model. */
+  scope?: AgentModelScope
+  /** Required (with authorizeGlobal) for global scope. */
+  confirm?: boolean
+  /** Required (with confirm) for global scope. */
+  authorizeGlobal?: boolean
+}
+
+/** Curated cycler ids for per-agent rows (the Vision row list minus 'auto'). */
+export const AGENT_MODEL_OPTIONS: readonly string[] = Object.freeze(
+  VISION_MODEL_OPTIONS.filter((model) => model !== 'auto'),
+)
+
+const AGENT_MODEL_REF_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._:+-]*$/
+const AGENT_MODEL_VARIANTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'max'])
+
+function assertKnownAgent(agent: string): void {
+  if (!AGENT_MODEL_IDS.includes(agent)) {
+    throw new TypeError(
+      `Unknown Pantheon agent "${agent}" — use one of: ${AGENT_MODEL_IDS.join(', ')}`,
+    )
+  }
+}
+
+function assertGlobalAuthorized(options: AgentModelMutationOptions = {}): void {
+  if (options.scope !== 'global') return
+  if (options.confirm !== true || options.authorizeGlobal !== true) {
+    throw new TypeError(
+      'global per-agent model changes require explicit confirmation and separate global authorization (confirm + authorizeGlobal)',
+    )
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function readPresetFileObject(path: string): Record<string, unknown> {
+  if (!existsSync(path)) return {}
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(readFileSync(path, 'utf8'))
+  } catch {
+    throw new TypeError('active-preset.json contains invalid JSON; file preserved')
+  }
+  if (!isRecord(parsed)) {
+    throw new TypeError('active-preset.json contains invalid JSON; file preserved')
+  }
+  return parsed
+}
+
+function agentOverridesRecord(root: Record<string, unknown>): Record<string, unknown> {
+  const overrides = isRecord(root.overrides) ? root.overrides : {}
+  root.overrides = overrides
+  const agents = isRecord(overrides.agents) ? overrides.agents : {}
+  overrides.agents = agents
+  return agents
+}
+
+/** Fail-open read of per-agent overrides; corrupt/missing file = none. */
+export function readAgentModelOverrides(path: string): Record<string, AgentModelOverride> {
+  let root: Record<string, unknown>
+  try {
+    root = readPresetFileObject(path)
+  } catch {
+    return {}
+  }
+  const agents =
+    isRecord(root.overrides) && isRecord(root.overrides.agents) ? root.overrides.agents : {}
+  const out: Record<string, AgentModelOverride> = {}
+  for (const agent of AGENT_MODEL_IDS) {
+    const entry = agents[agent]
+    if (!isRecord(entry) || typeof entry.model !== 'string') continue
+    if (!AGENT_MODEL_REF_RE.test(entry.model)) continue
+    const rawVariant = entry.variant ?? entry.reasoning_effort
+    const override: AgentModelOverride = { model: entry.model }
+    if (typeof rawVariant === 'string' && AGENT_MODEL_VARIANTS.has(rawVariant)) {
+      override.variant = rawVariant as AgentModelVariant
+    }
+    out[agent] = override
+  }
+  return out
+}
+
+/** Set (or replace) one per-agent override: .bak backup, atomic write. */
+export function writeAgentModelOverride(
+  path: string,
+  agent: string,
+  model: string,
+  options: AgentModelMutationOptions = {},
+): void {
+  assertKnownAgent(agent)
+  assertGlobalAuthorized(options)
+  if (!AGENT_MODEL_REF_RE.test(model)) {
+    throw new TypeError(`Invalid model ref "${model}" — use provider/model-id`)
+  }
+  if (options.variant !== undefined && !AGENT_MODEL_VARIANTS.has(options.variant)) {
+    throw new TypeError(`Invalid variant/effort "${options.variant}" — use low|medium|high|max`)
+  }
+  const root = readPresetFileObject(path)
+  const agents = agentOverridesRecord(root)
+  const entry: Record<string, unknown> = { model }
+  if (options.variant !== undefined) entry.variant = options.variant
+  agents[agent] = entry
+  backupMarker(path)
+  writeMarkerAtomically(path, `${JSON.stringify(root, null, 2)}\n`)
+}
+
+/** Remove one per-agent override. Returns false (no write) when absent. */
+export function clearAgentModelOverride(
+  path: string,
+  agent: string,
+  options: AgentModelMutationOptions = {},
+): boolean {
+  assertKnownAgent(agent)
+  assertGlobalAuthorized(options)
+  const root = readPresetFileObject(path)
+  const agents = agentOverridesRecord(root)
+  if (!Object.hasOwn(agents, agent)) return false
+  delete agents[agent]
+  backupMarker(path)
+  writeMarkerAtomically(path, `${JSON.stringify(root, null, 2)}\n`)
+  return true
+}
+
 export interface PresetSectionInput {
   globalName: string | null
   projectName: string | null
   visionModel?: string
+  /** Per-agent overrides (project marker) — renders the Models status rows. */
+  agentOverrides?: Record<string, AgentModelOverride>
 }
 
 /** The staged value 'none' means: delete the global marker (the CLI contract). */
@@ -224,9 +384,37 @@ export function buildPresetTab(input: PresetSectionInput, languagePref?: string)
         : 'model for image inspection (vision_describe) · saved in opencode-vision.json',
     })
   }
+  const groups: SettingsTab['groups'] = [
+    { title: isPt ? 'Predefinição de modelo' : 'Model preset', rows },
+  ]
+  if (input.agentOverrides !== undefined) {
+    const agentRows: SettingsRow[] = AGENT_MODEL_IDS.map((agent) => {
+      const override = input.agentOverrides?.[agent]
+      const cycle = [
+        ...new Set([PRESET_NONE, ...(override ? [override.model] : []), ...AGENT_MODEL_OPTIONS]),
+      ]
+      return {
+        id: `preset.agent.${agent}`,
+        name: agent,
+        value: override?.model ?? PRESET_NONE,
+        cycle,
+        note: override
+          ? isPt
+            ? `override de projeto${override.variant ? ` · effort ${override.variant}` : ''} — none remove; global via ferramenta pantheon_model`
+            : `project override${override.variant ? ` · effort ${override.variant}` : ''} — none removes; global via the pantheon_model tool`
+          : isPt
+            ? 'sem override — herda preset/modelo do chat; ciclar define override de projeto'
+            : 'no override — inherits preset/chat model; cycle sets a project override',
+      }
+    })
+    groups.push({
+      title: isPt ? 'Modelos por agente' : 'Per-agent models',
+      rows: agentRows,
+    })
+  }
   return {
     id: 'preset',
     title: 'Preset',
-    groups: [{ title: isPt ? 'Predefinição de modelo' : 'Model preset', rows }],
+    groups,
   }
 }

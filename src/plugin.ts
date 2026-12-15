@@ -869,7 +869,13 @@ function transformAgents(draft: AgentDraft): void {
   }
 }
 
-const CANONICAL_SLASH_COMMANDS: ReadonlyArray<{ name: string; description: string }> = [
+// `aliases` (optional) are NOT a host draft.add feature — see the spike note
+// in transformCommands: each alias registers as its own delegating command.
+const CANONICAL_SLASH_COMMANDS: ReadonlyArray<{
+  name: string
+  description: string
+  aliases?: readonly string[]
+}> = [
   {
     name: 'pantheon',
     description: 'Dispatch inline multi-specialist Council synthesis for architectural trade-offs',
@@ -892,7 +898,8 @@ const CANONICAL_SLASH_COMMANDS: ReadonlyArray<{ name: string; description: strin
   },
   {
     name: 'pantheon-model',
-    description: 'Inspect or configure per-agent model overrides in active-preset.json',
+    description:
+      'Inspect or configure per-agent model overrides in active-preset.json (deprecated front-end — prefer /pantheon-settings Models tab or the pantheon_model tool; this command still works)',
   },
   {
     name: 'pantheon-optimize',
@@ -949,40 +956,56 @@ function expandCommandTemplate(template: string, rawArgs: string): string {
 function transformCommands(draft: CommandDraft, sessionDomain?: V2SessionDomain): void {
   // OpenCode 2.2+ CommandEditor exposes `draft.add(definition)` to register
   // slash commands directly from the plugin (single-command install support).
+  //
+  // Alias spike (host-contract evidence, @opencode-ai/plugin 1.19.6): the
+  // typed `CommandDraft` exposes only list/get/update/remove — no `add` and
+  // no `aliases` field — and `CommandV2Info` is {name, template,
+  // description?, agent?, model?, subtask?} with no aliases either. The
+  // `draft.add` used below is an untyped runtime cast and accepts only
+  // {name, description, execute}. Fallback: a server alias is registered as
+  // its OWN draft.add entry delegating to the same template + execute (dual
+  // registration via commands/*.md + draft.add — removing a name from
+  // CANONICAL_SLASH_COMMANDS alone would not remove the command).
   try {
     const maybeAdd = (draft as unknown as { add?: (def: unknown) => void }).add
     if (typeof maybeAdd === 'function') {
       for (const cmd of CANONICAL_SLASH_COMMANDS) {
         const template = readCanonicalCommandTemplate(cmd.name, cmd.description)
-        try {
-          maybeAdd.call(draft, {
-            name: cmd.name,
-            description: cmd.description,
-            execute: async (invocation?: unknown) => {
-              const promptFn = (
-                sessionDomain as { prompt?: (input: Record<string, unknown>) => Promise<unknown> }
-              )?.prompt
-              if (typeof promptFn !== 'function' || !invocation || typeof invocation !== 'object') {
-                return
-              }
-              const inv = invocation as {
-                sessionID?: string
-                prompt?: Record<string, unknown> & { text?: string }
-                delivery?: string
-              }
-              if (typeof inv.sessionID !== 'string' || !inv.sessionID) return
-              const rawArgs = typeof inv.prompt?.text === 'string' ? inv.prompt.text : ''
-              const text = expandCommandTemplate(template, rawArgs)
-              await promptFn.call(sessionDomain, {
-                ...(inv.prompt ?? {}),
-                sessionID: inv.sessionID,
-                text,
-                ...(inv.delivery !== undefined ? { delivery: inv.delivery } : {}),
-              })
-            },
+        const execute = async (invocation?: unknown) => {
+          const promptFn = (
+            sessionDomain as { prompt?: (input: Record<string, unknown>) => Promise<unknown> }
+          )?.prompt
+          if (typeof promptFn !== 'function' || !invocation || typeof invocation !== 'object') {
+            return
+          }
+          const inv = invocation as {
+            sessionID?: string
+            prompt?: Record<string, unknown> & { text?: string }
+            delivery?: string
+          }
+          if (typeof inv.sessionID !== 'string' || !inv.sessionID) return
+          const rawArgs = typeof inv.prompt?.text === 'string' ? inv.prompt.text : ''
+          const text = expandCommandTemplate(template, rawArgs)
+          await promptFn.call(sessionDomain, {
+            ...(inv.prompt ?? {}),
+            sessionID: inv.sessionID,
+            text,
+            ...(inv.delivery !== undefined ? { delivery: inv.delivery } : {}),
           })
-        } catch {
-          /* ignore duplicate command registration */
+        }
+        const registrations = [
+          { name: cmd.name, description: cmd.description },
+          ...(cmd.aliases ?? []).map((alias) => ({
+            name: alias,
+            description: `${cmd.description} (alias of /${cmd.name})`,
+          })),
+        ]
+        for (const registration of registrations) {
+          try {
+            maybeAdd.call(draft, { ...registration, execute })
+          } catch {
+            /* ignore duplicate command registration */
+          }
         }
       }
     }

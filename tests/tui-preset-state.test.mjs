@@ -4,15 +4,20 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
 import {
+  AGENT_MODEL_IDS,
+  AGENT_MODEL_OPTIONS,
   buildPresetTab,
   clearActivePreset,
+  clearAgentModelOverride,
   globalActivePresetPath,
   PRESET_NAMES,
   projectActivePresetPath,
   readActivePresetMarker,
+  readAgentModelOverrides,
   readConfiguredVisionModel,
   VISION_MODEL_OPTIONS,
   writeActivePreset,
+  writeAgentModelOverride,
   writeConfiguredVisionModel,
 } from '../src/plugins/tui/src/preset-state.ts'
 
@@ -122,6 +127,123 @@ describe('preset section rows', () => {
     assert.ok(vision, 'vision model row present')
     assert.equal(vision.value, 'google/gemini-2.5-flash')
     assert.deepEqual(vision.cycle, VISION_MODEL_OPTIONS)
+  })
+})
+
+describe('per-agent Models parity (Settings <-> pantheon_model semantics)', () => {
+  it('agent ids mirror KNOWN_AGENTS exactly (drift pin)', async () => {
+    const { KNOWN_AGENTS } = await import('../src/pantheon/model-agents.ts')
+    assert.deepEqual([...AGENT_MODEL_IDS], [...KNOWN_AGENTS])
+  })
+
+  it('set/read/clear round-trips overrides.agents, preserves preset, backs up .bak', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pantheon-agent-model-'))
+    try {
+      const path = join(dir, 'active-preset.json')
+      writeActivePreset(path, 'go-fast', '2026-11-09T12:00:00.000Z')
+      writeAgentModelOverride(path, 'hermes', 'opencode-go/gpt-5.6-terra', { variant: 'medium' })
+      assert.deepEqual(readAgentModelOverrides(path), {
+        hermes: { model: 'opencode-go/gpt-5.6-terra', variant: 'medium' },
+      })
+      const raw = JSON.parse(readFileSync(path, 'utf8'))
+      assert.equal(raw.preset, 'go-fast', 'preset marker preserved')
+      assert.equal(JSON.parse(readFileSync(`${path}.bak`, 'utf8')).preset, 'go-fast')
+
+      assert.equal(clearAgentModelOverride(path, 'hermes'), true)
+      assert.deepEqual(readAgentModelOverrides(path), {})
+      assert.equal(
+        clearAgentModelOverride(path, 'hermes'),
+        false,
+        'reset of absent override is a no-op',
+      )
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('global scope requires confirm + authorizeGlobal, mirroring pantheon_model', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pantheon-agent-model-global-'))
+    try {
+      const path = join(dir, 'active-preset.json')
+      assert.throws(
+        () => writeAgentModelOverride(path, 'zeus', 'opencode-go/gpt-5.6-sol', { scope: 'global' }),
+        /confirm.*authorize|authorization/i,
+      )
+      assert.throws(
+        () =>
+          writeAgentModelOverride(path, 'zeus', 'opencode-go/gpt-5.6-sol', {
+            scope: 'global',
+            confirm: true,
+          }),
+        /confirm.*authorize|authorization/i,
+      )
+      assert.equal(existsSync(path), false, 'refused global write must not create the file')
+      writeAgentModelOverride(path, 'zeus', 'opencode-go/gpt-5.6-sol', {
+        scope: 'global',
+        confirm: true,
+        authorizeGlobal: true,
+      })
+      assert.equal(readAgentModelOverrides(path).zeus?.model, 'opencode-go/gpt-5.6-sol')
+      assert.throws(
+        () => clearAgentModelOverride(path, 'zeus', { scope: 'global' }),
+        /authorization/i,
+      )
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('refuses unknown agents, malformed model refs, and bad variants without writing', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pantheon-agent-model-invalid-'))
+    try {
+      const path = join(dir, 'active-preset.json')
+      assert.throws(
+        () => writeAgentModelOverride(path, 'gaia', 'opencode-go/gpt-5.6-sol'),
+        /agent/i,
+      )
+      assert.throws(() => writeAgentModelOverride(path, 'zeus', 'no-slash'), /provider\/model/i)
+      assert.throws(
+        () =>
+          writeAgentModelOverride(path, 'zeus', 'opencode-go/gpt-5.6-sol', { variant: 'ultra' }),
+        /variant|effort/i,
+      )
+      assert.equal(existsSync(path), false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('Preset tab renders one status row per agent when overrides are supplied', () => {
+    const section = buildPresetTab({
+      globalName: 'go-fast',
+      projectName: null,
+      agentOverrides: { hermes: { model: 'opencode-go/gpt-5.6-terra', variant: 'medium' } },
+    })
+    const rows = section.groups.flatMap((g) => g.rows)
+    assert.equal(
+      rows.filter((r) => r.id.startsWith('preset.agent.')).length,
+      AGENT_MODEL_IDS.length,
+    )
+    const hermes = rows.find((r) => r.id === 'preset.agent.hermes')
+    assert.equal(hermes.value, 'opencode-go/gpt-5.6-terra')
+    assert.ok(hermes.cycle.includes('none'))
+    assert.ok(hermes.cycle.includes('opencode-go/gpt-5.6-terra'), 'current model stays cyclable')
+    for (const option of AGENT_MODEL_OPTIONS) assert.ok(hermes.cycle.includes(option))
+    const zeus = rows.find((r) => r.id === 'preset.agent.zeus')
+    assert.equal(zeus.value, 'none', 'no override = inherit (status parity)')
+    assert.match(zeus.note, /inherit|override/i)
+  })
+
+  it('reads tolerate corrupt/missing files as no overrides', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pantheon-agent-model-corrupt-'))
+    try {
+      const path = join(dir, 'active-preset.json')
+      assert.deepEqual(readAgentModelOverrides(path), {})
+      writeFileSync(path, '{oops', 'utf8')
+      assert.deepEqual(readAgentModelOverrides(path), {})
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
 

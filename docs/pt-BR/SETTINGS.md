@@ -58,9 +58,19 @@ credenciais sem nunca gravar chaves na janela.
 
 ![Aba Decisão no Pantheon Settings](../assets/tui/settings-decision.png)
 
-### `Preset` — Tier Global & Modelo de Visão
+### `Preset` — Tier Global, Visão & Modelos por Agente
 Selecione o preset global ativo (`none`, `free`, `eco`, `standard`, `teampro`, etc.)
 e defina o modelo usado por `vision_describe` em `opencode-vision.json`.
+
+O grupo **Modelos por agente** desta aba é a superfície de gerenciamento no
+Settings para overrides por agente (`overrides.agents[agent]`): cada agente
+canônico mostra seu modelo override efetivo (ou `none` = herda preset/modelo do
+chat). Ciclar uma linha define o override de **projeto** do agente; voltar para
+`none` o remove. Ciclar nas Configurações limpa o effort — para
+`provider/model-id` arbitrários, `--effort` e escopo **global** (que exige
+`confirm` + `authorize_global`), use a ferramenta `pantheon_model`. O comando
+`/pantheon-model` é um front-end depreciado da mesma ferramenta e continua
+funcionando.
 
 ![Aba Preset no Pantheon Settings](../assets/tui/settings-preset.png)
 
