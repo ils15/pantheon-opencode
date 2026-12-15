@@ -39,9 +39,10 @@ export async function run(ctx) {
     // ── positive: matrix denials ─────────────────────────────────────────
     ctx.record.assertion('zeus cannot reach host built-ins general/explore', () => {
       for (const target of ['general', 'explore']) {
-        // The raw caller predicate is caller-only ("zeus -> any agent"); the
-        // non-Pantheon restriction is enforced by the policy and runtime layers.
-        assert.equal(isCallerAllowedToTarget('zeus', target), true, target)
+        // Denied host built-ins are denied by the raw predicate for every
+        // caller, zeus included (v2.8 PR8); the policy and runtime layers
+        // independently deny them as well.
+        assert.equal(isCallerAllowedToTarget('zeus', target), false, target)
         assert.equal(isDelegationAllowed('zeus', target), false, target)
         assert.equal(
           evaluateV2Delegation(
@@ -134,8 +135,7 @@ export async function run(ctx) {
         mutantRoot,
         'delegation-policy.ts',
         (source) => {
-          const from =
-            "    return caller !== undefined && PANTHEON_AGENTS.has(caller) ? 'deny' : 'passthrough'"
+          const from = "    if (caller !== undefined && PANTHEON_AGENTS.has(caller)) return 'deny'"
           if (!source.includes(from)) throw new Error('non-Pantheon decision site not found')
           return source.replace(from, "    return 'passthrough'")
         },

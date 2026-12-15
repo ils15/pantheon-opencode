@@ -303,7 +303,10 @@ export function toSweEvalBaselineSummary(
 }
 
 function mdCell(value: string): string {
-  return value.replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ')
+  return value
+    .replace(/\\/g, '\\\\')
+    .replace(/\|/g, '\\|')
+    .replace(/\s*\n\s*/g, ' ')
 }
 
 /** Markdown table printer for baseline entries (deterministic ordering). */

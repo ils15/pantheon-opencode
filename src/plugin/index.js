@@ -10782,7 +10782,7 @@ function sanitizePlaybookStack(raw) {
   return cleaned && cleaned !== "." && cleaned !== ".." ? cleaned : "default";
 }
 function singleLine(raw, max) {
-  return raw.replace(/\s+/g, " ").replace(/::/g, ":").replace(/-->/g, "").trim().slice(0, max);
+  return raw.replace(/\s+/g, " ").replace(/::/g, ":").replace(/--!?>/g, "").trim().slice(0, max);
 }
 function normalizeRule(rule) {
   return rule.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
@@ -12452,7 +12452,7 @@ function checkPlaceholderText(text2, options) {
       "No text/HTML supplied for the placeholder scan."
     );
   }
-  const stripped = text2.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ");
+  const stripped = text2.replace(/<script[\s\S]*?<\/script\s*>/gi, " ").replace(/<style[\s\S]*?<\/style\s*>/gi, " ").replace(/<[^>]+>/g, " ");
   if (stripped.trim().length === 0) {
     return unverified(
       "placeholder-text",

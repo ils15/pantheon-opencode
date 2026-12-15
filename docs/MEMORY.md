@@ -2,7 +2,7 @@
 
 > 🇧🇷 **Versão em Português disponível:** [Leia em Português](pt-BR/MEMORY.md)
 
-Pantheon has three context tiers. Since v2.8.0 the native tools and the Node
+Pantheon has three context tiers. Since v2.8.0, the native toolset and the Node
 MCP bridge share one unified SQLite WAL store for tiers 1–2 (see
 [Unified memory store](#unified-memory-store-v280)); the Memory Bank (tier 3)
 and the DEPRECATED legacy Python servers stay separate. Use the smallest one
@@ -46,7 +46,7 @@ does not share or synchronize entries. External providers define their own
 retention, TTL, and write semantics; consult the relevant provider and version
 documentation for those behaviors.
 
-Since v2.8.0 the native plugin tools and the Node MCP bridge share one
+Since v2.8.0, the native plugin toolset and the Node MCP bridge share one
 unified SQLite WAL store (`.pantheon/memory/memory.db`) for durable memories,
 `context_*` checkpoints, and manual `goal_*` records — see
 [Unified memory store](#unified-memory-store-v280). The Memory Bank, external

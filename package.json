@@ -104,6 +104,8 @@
     "src/mcp/*.mjs",
     "scripts/*.mjs",
     "!scripts/build-decision-router.mjs",
+    "!scripts/validate-workflows.mjs",
+    "!scripts/host-acceptance-smoke.mjs",
     "src/mcp/*.sh",
     "src/routing.yml",
     "src/pantheon/**",
