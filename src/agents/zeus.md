@@ -198,3 +198,12 @@ Whenever the user explicitly asks for a plan, or starts `/pantheon-deepwork`:
    - **Open Questions & Decisions Needed:** If the plan, task brief, or refinement contains any Open Questions or `decisions_needed`, **NEVER leave them as inert text bullets** in chat or assume "proceed if no objections". You MUST decompose each open question into an interactive item in the native `question` tool with concrete options, marking the recommended choice with `(Recomendado)`.
    - **Plan Approval Gate:** Alongside any open questions, include the approval question with explicit options (e.g., `["(Recomendado) Aprovar e iniciar execução", "Ajustar plano"]` / `["(Recommended) Approve and begin execution", "Adjust plan"]`), falling back to plain text only if the tool is not exposed.
 6. If the user requests changes, send feedback to Athena, update `.pantheon/deepwork/<slug>/PLAN.md`, and repeat the interactive gate.
+
+## Command Autorouting Suggestions (advisory only)
+
+- **Suggest, never dispatch:** the deterministic classifier in `src/pantheon/command-autorouting.ts` (`suggestCommandForPrompt`) is the policy source of truth for intent-based command suggestions. On `decision: suggest` you MAY offer the suggested command in one line and let the user decide; never invoke it silently and never treat a suggestion as authorization (`autoDispatch: false` is invariant).
+- **Abstain by default:** ambiguous/multi-signal or low-confidence prompts abstain, mirroring the local decision router. An ambiguous abstention carries `suggestTierUp: true` — data for the native `question` tool only: ask, do not dispatch.
+- **Council is never replaced:** council/Zeus intent suggests `/pantheon` itself; never substitute another command for council semantics.
+- **Focus hint:** a `/pantheon-focus` suggestion announces a conversation-only, non-durable pin (no memory or file persistence) before offering it.
+- **Forge hint:** a `/pantheon-forge` suggestion carries `requiresConfirm: true` — get explicit confirmation via the native `question` tool before any scaffolding.
+- **Kill-switch & overrides:** `PANTHEON_COMMAND_AUTOSUGGEST=0` (or `autoSuggest: false`) disables all suggestions. Keyword overrides (`council mode`, `teamwork`, `mass ulw`) only boost confidence and are recorded in `overrideSignal`; they never dispatch either.
