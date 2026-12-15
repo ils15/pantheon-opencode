@@ -11068,22 +11068,22 @@ function reflectAndCurateFromStrategyRun(cwd, run, result) {
   if (!failed && !blocked) return null;
   return reflectAndCurate(cwd, {
     source: blocked ? "themis-block" : "test-failure",
-    stack: run.stack,
-    taskType: run.taskType,
-    strategyId: run.strategyId,
-    agent: run.agent,
-    stepKey: run.stepKey,
-    errorClass: run.errorClass,
-    summary: run.summary
+    ...run.stack !== void 0 ? { stack: run.stack } : {},
+    ...run.taskType !== void 0 ? { taskType: run.taskType } : {},
+    ...run.strategyId !== void 0 ? { strategyId: run.strategyId } : {},
+    ...run.agent !== void 0 ? { agent: run.agent } : {},
+    ...run.stepKey !== void 0 ? { stepKey: run.stepKey } : {},
+    ...run.errorClass !== void 0 ? { errorClass: run.errorClass } : {},
+    ...run.summary !== void 0 ? { summary: run.summary } : {}
   });
 }
 function reflectAndCurateFromThemisBlock(cwd, input, result) {
   if (input.verdict.trim().toUpperCase() !== "BLOCK") return null;
   return reflectAndCurate(cwd, {
     source: "themis-block",
-    strategyId: result?.strategyId ?? input.strategyId,
-    agent: result?.agent ?? input.agent,
-    stepKey: input.stepKey,
+    ...(result?.strategyId ?? input.strategyId) !== void 0 ? { strategyId: result?.strategyId ?? input.strategyId } : {},
+    ...(result?.agent ?? input.agent) !== void 0 ? { agent: result?.agent ?? input.agent } : {},
+    ...input.stepKey !== void 0 ? { stepKey: input.stepKey } : {},
     summary: "Themis BLOCK verdict attached to step"
   });
 }

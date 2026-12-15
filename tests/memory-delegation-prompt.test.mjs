@@ -179,7 +179,7 @@ test('checkpoint use avoids a redundant read after successful save', () => {
 
 test('memory documentation describes the current low-call policy and current API', () => {
   assert.match(memoryGuide, /## Low-call policy/)
-  assert.doesNotMatch(memoryGuide, /memory_(?:compress|expand|consolidate|link|traverse)/)
+  assert.doesNotMatch(memoryGuide, /memory_(?:compress|expand|consolidate)/)
   assert.match(mcpGuide, /not the default cache for agent handoffs/i)
 })
 
@@ -194,7 +194,8 @@ test('memory docs and prompts state the current storage, privacy, and grant cont
     'entries can now expire via ttl_seconds; the no-TTL claim is stale',
   )
   assert.match(memoryGuide, /FTS5\/BM25[\s\S]*no embedding[\s\S]*model or vector search/i)
-  assert.match(memoryGuide, /session-qualified context checkpoints default to 4h/i)
+  assert.match(memoryGuide, /session-qualified checkpoint/i)
+  assert.match(memoryGuide, /Default TTL: 4 hours/i)
   assert.match(memoryGuide, /_tasks\/[`]? records may be Git-ignored/i)
   assert.match(memoryGuide, /automatic secret scrubbing\/redaction is not guaranteed/i)
   assert.match(

@@ -563,13 +563,13 @@ export function reflectAndCurateFromStrategyRun(
   if (!failed && !blocked) return null
   return reflectAndCurate(cwd, {
     source: blocked ? 'themis-block' : 'test-failure',
-    stack: run.stack,
-    taskType: run.taskType,
-    strategyId: run.strategyId,
-    agent: run.agent,
-    stepKey: run.stepKey,
-    errorClass: run.errorClass,
-    summary: run.summary,
+    ...(run.stack !== undefined ? { stack: run.stack } : {}),
+    ...(run.taskType !== undefined ? { taskType: run.taskType } : {}),
+    ...(run.strategyId !== undefined ? { strategyId: run.strategyId } : {}),
+    ...(run.agent !== undefined ? { agent: run.agent } : {}),
+    ...(run.stepKey !== undefined ? { stepKey: run.stepKey } : {}),
+    ...(run.errorClass !== undefined ? { errorClass: run.errorClass } : {}),
+    ...(run.summary !== undefined ? { summary: run.summary } : {}),
   })
 }
 
@@ -587,9 +587,13 @@ export function reflectAndCurateFromThemisBlock(
   if (input.verdict.trim().toUpperCase() !== 'BLOCK') return null
   return reflectAndCurate(cwd, {
     source: 'themis-block',
-    strategyId: result?.strategyId ?? input.strategyId,
-    agent: result?.agent ?? input.agent,
-    stepKey: input.stepKey,
+    ...((result?.strategyId ?? input.strategyId) !== undefined
+      ? { strategyId: result?.strategyId ?? input.strategyId }
+      : {}),
+    ...((result?.agent ?? input.agent) !== undefined
+      ? { agent: result?.agent ?? input.agent }
+      : {}),
+    ...(input.stepKey !== undefined ? { stepKey: input.stepKey } : {}),
     summary: 'Themis BLOCK verdict attached to step',
   })
 }
