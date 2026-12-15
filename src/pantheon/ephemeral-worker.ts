@@ -88,6 +88,13 @@ export const EPHEMERAL_ARCHETYPES: Readonly<Record<string, EphemeralArchetypeSpe
       readOnly: false,
       description: 'Memory-bank consolidation, deduplication, and archival.',
     },
+    counselor: {
+      role: 'counselor',
+      baseAgent: 'athena',
+      readOnly: true,
+      description:
+        'Tier-1 council voter: read-only blind ballot on one CounselQuestion; may CONSULT apollo/themis at depth 1 (see delegation-policy counselor exception).',
+    },
   },
 )
 

@@ -901,6 +901,11 @@ const CANONICAL_SLASH_COMMANDS: ReadonlyArray<{
     description: 'Execute multi-phase Deepwork plan with DAG checkpoints and verification gates',
   },
   {
+    name: 'pantheon-teamwork',
+    description:
+      'Tiered teamwork orchestration: pre-exec interview, dynamic routing, blind-ballot council (concept alias: /teamwork — server aliases unsupported, use /pantheon-teamwork)',
+  },
+  {
     name: 'pantheon-audit',
     description: 'Run zero-token heuristic static scan and Themis 3-layer security review',
   },

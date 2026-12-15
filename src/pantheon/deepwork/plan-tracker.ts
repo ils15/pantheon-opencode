@@ -34,6 +34,7 @@ export interface JournalEvent {
     | 'decision_resolved'
     | 'acceptance_verified'
     | 'phase_completed'
+    | 'interview_recorded'
   timestamp: string
   payload: Record<string, unknown>
 }
@@ -449,6 +450,80 @@ export async function readJournal(cwd = process.cwd(), slug: string): Promise<Jo
   }
 }
 
+export interface TaskLaunchGuardResult {
+  readonly ok: boolean
+  readonly reasons: readonly string[]
+}
+
+/**
+ * PR8 fail-closed launch guard: a spec-dependent step must not launch
+ * (`pending`/`ready` -> `in_progress`) while plan decisions are pending, or
+ * while the spec is empty (plan `done_when` AND the task's acceptance both
+ * empty). Pure — the enforcement point is `updateTaskState` below.
+ */
+export function evaluateTaskLaunchGuard(plan: DeepworkPlan, taskId: string): TaskLaunchGuardResult {
+  const reasons: string[] = []
+  const task = plan.tasks.find((t) => t.id === taskId)
+  if (!task) {
+    return { ok: false, reasons: [`task "${taskId}" not found in plan "${plan.plan_id}"`] }
+  }
+  const pendingDecisions = plan.decisions_needed.filter((d) => d.status === 'pending')
+  if (pendingDecisions.length > 0) {
+    reasons.push(
+      `launch guard: ${pendingDecisions.length} pending decision(s) (${pendingDecisions.map((d) => d.id).join(', ')}) block step launch`,
+    )
+  }
+  if (plan.done_when.length === 0 && task.acceptance.length === 0) {
+    reasons.push('launch guard: spec empty (plan done_when and task acceptance both empty)')
+  }
+  return { ok: reasons.length === 0, reasons }
+}
+
+/**
+ * PR8 pre-exec interview outcome: persist the structured-interview results
+ * into the canonical plan fields (`decisions_needed` with chosen->resolved,
+ * `done_when`, `out_of_scope`) and append an `interview_recorded` journal
+ * event. Replaces (not appends) the three spec fields so re-interviews are
+ * the new source of truth, mirroring `writePlan` atomicity + PLAN.md projection.
+ */
+export async function recordInterviewOutcome(
+  cwd = process.cwd(),
+  slug: string,
+  outcome: {
+    readonly decisionsNeeded?: readonly PlanDecision[]
+    readonly doneWhen?: readonly string[]
+    readonly outOfScope?: readonly string[]
+  },
+): Promise<DeepworkPlan> {
+  return withPlanLock(cwd, slug, async () => {
+    const plan = await readPlan(cwd, slug)
+    if (!plan) {
+      throw new Error(`Deepwork plan "${slug}" not found`)
+    }
+    const decisions = (outcome.decisionsNeeded ?? plan.decisions_needed).map((d) => ({
+      ...d,
+      status: d.chosen !== undefined || d.choice !== undefined ? ('resolved' as const) : d.status,
+    }))
+    const nextPlan: DeepworkPlan = {
+      ...plan,
+      decisions_needed: decisions,
+      done_when: (outcome.doneWhen ?? plan.done_when).map((s) => s.trim()).filter(Boolean),
+      out_of_scope: (outcome.outOfScope ?? plan.out_of_scope).map((s) => s.trim()).filter(Boolean),
+    }
+    await writePlan(cwd, nextPlan)
+    await appendJournal(cwd, slug, {
+      type: 'interview_recorded',
+      timestamp: new Date().toISOString(),
+      payload: {
+        decisions: decisions.map((d) => ({ id: d.id, status: d.status })),
+        done_when: nextPlan.done_when,
+        out_of_scope: nextPlan.out_of_scope,
+      },
+    })
+    return (await readPlan(cwd, slug)) ?? nextPlan
+  })
+}
+
 /**
  * Update the state of a specific task and persist both plan and journal.
  */
@@ -469,6 +544,19 @@ export async function updateTaskState(
     const existingTask = plan.tasks[taskIndex]
     if (taskIndex === -1 || !existingTask) {
       throw new Error(`Task "${taskId}" not found in plan "${slug}"`)
+    }
+
+    // PR8 launch guard (fail-closed): launching a spec-dependent step from
+    // `pending`/`ready` is refused while decisions are pending or the spec
+    // is empty. Re-entering `in_progress` from `in_progress` is unaffected.
+    if (
+      state === 'in_progress' &&
+      (existingTask.state === 'pending' || existingTask.state === 'ready')
+    ) {
+      const guard = evaluateTaskLaunchGuard(plan, taskId)
+      if (!guard.ok) {
+        throw new Error(guard.reasons.join('; '))
+      }
     }
 
     const updatedResult = result

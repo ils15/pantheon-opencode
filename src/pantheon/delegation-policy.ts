@@ -20,6 +20,36 @@ export const PANTHEON_AGENTS: ReadonlySet<string> = new Set([
 export const DENIED_DELEGATION_TARGETS: ReadonlySet<string> = new Set(['general', 'explore'])
 
 /**
+ * PR8 Tier-1 counselor exception (scoped, opt-in): an ephemeral `counselor`
+ * session at delegation depth 1 may CONSULT the two bounded read-only peers.
+ * This never widens the canonical matrix for any real roster caller
+ * (`athena`/`hermes` still reach `apollo` only), never admits the denied
+ * host built-ins, and never applies beyond depth 1 — the composition layer
+ * must pass `counselorDepth: 1` explicitly; omitted means no exception.
+ */
+export const COUNSELOR_CALLER = 'counselor'
+export const COUNSELOR_CONSULT_TARGETS: ReadonlySet<string> = new Set(['apollo', 'themis'])
+
+export interface CallerTargetOptions {
+  /** Delegation depth of a counselor session; only exactly 1 earns the exception. */
+  readonly counselorDepth?: number
+}
+
+/** True only for the scoped depth-1 counselor consult (apollo/themis). */
+export function isCounselorConsult(
+  caller: string | undefined,
+  target: string | undefined,
+  options?: CallerTargetOptions,
+): boolean {
+  return (
+    options?.counselorDepth === 1 &&
+    caller === COUNSELOR_CALLER &&
+    target !== undefined &&
+    COUNSELOR_CONSULT_TARGETS.has(target)
+  )
+}
+
+/**
  * Injected admission predicate for NON-canonical targets (project-local
  * custom agents). Omitted = deny every non-canonical target, so any caller
  * that does not wire the resolver stays fail-closed.
@@ -196,10 +226,17 @@ export function v2ResourceTarget(resource: unknown): string | undefined {
  * unmanaged targets for Pantheon callers before this predicate runs, and a
  * custom (non-canonical) target is admitted for zeus callers only.
  */
-export function isCallerAllowedToTarget(caller: string, target: string): boolean {
+export function isCallerAllowedToTarget(
+  caller: string,
+  target: string,
+  options?: CallerTargetOptions,
+): boolean {
   const normalizedCaller = agentName(caller)
   const normalizedTarget = agentName(target)
   if (normalizedCaller === undefined || normalizedTarget === undefined) return false
+  // Denied built-ins are denied even for the counselor exception.
+  if (DENIED_DELEGATION_TARGETS.has(normalizedTarget)) return false
+  if (isCounselorConsult(normalizedCaller, normalizedTarget, options)) return true
   return (
     normalizedCaller === 'zeus' ||
     ((normalizedCaller === 'athena' || normalizedCaller === 'hermes') &&
@@ -216,7 +253,10 @@ export function evaluateV2Delegation(
   session: AuthoritativeSession | undefined,
   existingStatus?: unknown,
   origin?: V2SubagentOrigin,
-  options?: { isAllowedNonCanonicalTarget?: NonCanonicalTargetPredicate | undefined },
+  options?: {
+    isAllowedNonCanonicalTarget?: NonCanonicalTargetPredicate | undefined
+    counselorDepth?: number
+  },
 ): V2DelegationDecision {
   const isAllowedNonCanonicalTarget: NonCanonicalTargetPredicate =
     options?.isAllowedNonCanonicalTarget ?? (() => false)
@@ -257,7 +297,11 @@ export function evaluateV2Delegation(
     const action = typeof event.action === 'string' ? event.action.trim() : ''
     if (action !== 'subagent' && action !== 'task') return 'passthrough'
     const caller = agentName(event.agent)
-    return caller !== undefined && PANTHEON_AGENTS.has(caller) ? 'deny' : 'passthrough'
+    if (caller !== undefined && PANTHEON_AGENTS.has(caller)) return 'deny'
+    // A counselor session (composition-asserted via counselorDepth) is denied
+    // the host built-ins outright — `general`/`explore` stay denied at any depth.
+    if (options?.counselorDepth !== undefined) return 'deny'
+    return 'passthrough'
   }
   if (event.action !== 'subagent' || targets.length !== 1 || origin === undefined) return 'deny'
   const sessionID = typeof event.sessionID === 'string' ? event.sessionID : undefined
@@ -282,7 +326,11 @@ export function evaluateV2Delegation(
   }
   const eventCaller = agentName(event.agent)
   if (eventCaller !== undefined && eventCaller !== caller) return 'deny'
-  if (session.parentID !== undefined && session.parentID !== null) {
+  // Child sessions cannot delegate — except the scoped depth-1 counselor
+  // consult (apollo/themis), which is the single PR8 exception. The origin,
+  // session, and source correlation checks above still apply in full.
+  const counselorConsult = isCounselorConsult(caller, managedTargets[0], options)
+  if (session.parentID !== undefined && session.parentID !== null && !counselorConsult) {
     return 'deny'
   }
 
@@ -290,7 +338,9 @@ export function evaluateV2Delegation(
   // (non-canonical) target is reachable by zeus only — it inherits the
   // "any target" tier, and no other caller gains a new edge.
   return managedTargets.every((target) =>
-    PANTHEON_AGENTS.has(target) ? isCallerAllowedToTarget(caller, target) : caller === 'zeus',
+    PANTHEON_AGENTS.has(target)
+      ? isCallerAllowedToTarget(caller, target, options)
+      : caller === 'zeus',
   )
     ? 'allow'
     : 'deny'
