@@ -13,6 +13,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+## [v2.7.4] - 2026-12-15
+
+### Fixed
+- **routing** — surface typed Jev admission failures (`PERIOD_MISMATCH`, `PERIOD_UNCONFIRMED`, `NO_CAP`) with `detail` and CLI `hint` (#557)
+- **routing** — restrict Jev matrix to live-verified OpenCode 2.x routes (`openrouter-jev` 1.14/1.13/`~latest`, `opencode-go-jev`, `opencode-console-jev` free) (#557)
+- **routing** — add `period rollover`, `holds release --prior-periods`, and credential preflight in `setup-model`/`status`/`doctor` (#557)
+- **routing** — inherit parent session model in `spawn_ephemeral`/`execute_step` when agent omits `model:`, and enforce `resolveDelegationTarget` in `spawn_ephemeral`
+
 ## [v2.7.3] - 2026-12-12
 
 ### Changed
