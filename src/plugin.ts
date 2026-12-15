@@ -166,10 +166,12 @@ import {
 import { createJTelemetryMirror } from './pantheon/j-telemetry-file.ts'
 import {
   approvalInputHash,
+  configureApprovalCheckpointStore,
+  createApprovalCheckpoint,
   hasApproval,
   isAffirmativeAnswer,
   j1ApprovalMarker,
-  mintApproval,
+  resolveApprovalAnswer,
 } from './pantheon/j1-approvals.ts'
 import type { V2JevDecisionRuntime } from './pantheon/jev-decision-tool.ts'
 import { specialistCallerAllowlist } from './pantheon/jev-decision-tool.ts'
@@ -2827,6 +2829,20 @@ async function registerV2ToolHooks(
           const gSessionID = typeof input.sessionID === 'string' ? input.sessionID : ''
           const gHash = guardrailVerdict.approvalHash ?? ''
           if (!(gSessionID !== '' && gHash !== '' && hasApproval(gSessionID, gHash))) {
+            // Durable pending checkpoint (PR13), minted before the deny so the
+            // user's later answer consumes a record that survives restarts.
+            // Best-effort: the deny below is fail-closed either way.
+            try {
+              if (gSessionID !== '' && gHash !== '') {
+                createApprovalCheckpoint({
+                  sessionID: gSessionID,
+                  actionHash: gHash,
+                  tool: input.tool,
+                })
+              }
+            } catch {
+              /* corrupt/unavailable store still denies */
+            }
             throw new Error(guardrailVerdict.message)
           }
         }
@@ -2922,6 +2938,20 @@ async function registerV2ToolHooks(
               // TTL-bounded approval and the retry passes. Never echo the
               // tool input here — the arguments may carry the very secret
               // the risk score flagged; the agent owns its own rendering.
+              // Durable pending checkpoint first (PR13): the answer to this
+              // request will consume it, even across a restart. Best-effort —
+              // the throw below denies regardless of store health.
+              try {
+                if (sessionID !== '') {
+                  createApprovalCheckpoint({
+                    sessionID,
+                    actionHash: inputHash,
+                    ...(typeof enforceEvent.tool === 'string' ? { tool: enforceEvent.tool } : {}),
+                  })
+                }
+              } catch {
+                /* corrupt/unavailable store still denies */
+              }
               throw new Error(
                 `[J1 enforce] risco ${verdict.riskScore?.toFixed(2)} >= threshold ` +
                   `— APROVAÇÃO EXPLÍCITA NECESSÁRIA: use a tool question com o nome ` +
@@ -3014,7 +3044,9 @@ async function registerV2ToolHooks(
                   j1Hash !== undefined &&
                   isAffirmativeAnswer(`j1-approval-${j1Hash}`, serialized)
                 ) {
-                  mintApproval(sessionID, j1Hash)
+                  // Consume the durable pending checkpoint (or mint the legacy
+                  // approval when none was recorded); corrupt store denies.
+                  resolveApprovalAnswer(sessionID, j1Hash)
                 }
               }
               const grMatch = serialized.match(/guardrail-approval-([0-9a-f]{12})/)
@@ -3023,7 +3055,7 @@ async function registerV2ToolHooks(
                 grHash !== undefined &&
                 isAffirmativeAnswer(`guardrail-approval-${grHash}`, serialized)
               ) {
-                mintApproval(sessionID, grHash)
+                resolveApprovalAnswer(sessionID, grHash)
               }
             }
           }
@@ -3709,6 +3741,9 @@ export const plugin = define({
     }
 
     if (hostLocationDir) {
+      // Durable approval checkpoints live under the shared .pantheon/ledger
+      // of this workspace (PR13); decisions surface in the cockpit stream.
+      configureApprovalCheckpointStore({ workspaceDir: hostLocationDir })
       const stopRecorder = wireCockpitBusRecorder(hostLocationDir)
       const stopWatchdog = wireSwarmWatchdog(hostLocationDir)
       let busStopped = false

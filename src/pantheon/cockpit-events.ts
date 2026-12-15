@@ -73,6 +73,35 @@ export function appendCockpitBusEvent(workspaceDir: string, entry: PersistedCock
   }
 }
 
+/**
+ * Emit the cockpit decision-attention event for one approval checkpoint
+ * transition (minted pending, approved, rejected, edited, answered, expired).
+ * Best-effort like every telemetry append: never throws into the gate path.
+ */
+export function emitApprovalCheckpointDecisionEvent(
+  workspaceDir: string,
+  event: {
+    readonly phase: string
+    readonly checkpointId: string
+    readonly status: string
+    readonly sessionID?: string
+    readonly stepKey?: string
+    readonly resume?: string
+    readonly timestamp?: number
+  },
+): void {
+  appendCockpitBusEvent(workspaceDir, {
+    kind: 'approval:checkpoint',
+    timestamp: event.timestamp ?? Date.now(),
+    agent: 'approval',
+    detail: `${event.phase} ${event.checkpointId} status=${event.status}${event.resume ? ` resume=${event.resume}` : ''}`,
+    severity: event.status === 'approved' ? 'ok' : event.status === 'rejected' ? 'warn' : 'info',
+    ...(event.sessionID ? { threadId: event.sessionID } : {}),
+    ...(event.stepKey ? { stepKey: event.stepKey } : {}),
+    attentionCategory: 'decision',
+  })
+}
+
 /** Read recent persisted telemetry events (fail-open). */
 export function readCockpitBusEvents(workspaceDir: string, limit = 40): PersistedCockpitEvent[] {
   try {
