@@ -15,7 +15,15 @@
  * Usage:
  *   node dev/tests/2.7.0/run-acceptance.mjs
  *   PANTHEON_ACCEPTANCE_HOST=1 node dev/tests/2.7.0/run-acceptance.mjs
+ *   node dev/tests/2.7.0/run-acceptance.mjs --host
  *   node dev/tests/2.7.0/run-acceptance.mjs --in-process
+ *
+ * `--host` is the CLI equivalent of `PANTHEON_ACCEPTANCE_HOST=1`. The host
+ * binary is `PANTHEON_ACCEPTANCE_OPENCODE_BIN`, falling back to
+ * `OPENCODE_BIN`, then `opencode` on PATH. For a bounded, non-interactive
+ * host-leg smoke without the full suite, use
+ * `node scripts/host-acceptance-smoke.mjs` (`npm run test:acceptance:host`);
+ * it exits non-zero with DEPENDENCY_MISSING when no binary is locatable.
  *
  * `--in-process` is the host-free mode for CI: every check that does not need
  * a live OpenCode host runs, the runner prints `host leg not run (in-process
@@ -368,10 +376,10 @@ function writeReport({ results, guards, guardsNegative, packGuard, hostState, to
 async function main() {
   const started = performance.now()
   const args = process.argv.slice(2)
-  const unknown = args.filter((arg) => arg !== '--in-process')
+  const unknown = args.filter((arg) => arg !== '--in-process' && arg !== '--host')
   if (unknown.length > 0) {
     console.error(`unknown argument(s): ${unknown.join(', ')}`)
-    console.error('usage: node dev/tests/2.7.0/run-acceptance.mjs [--in-process]')
+    console.error('usage: node dev/tests/2.7.0/run-acceptance.mjs [--in-process|--host]')
     process.exitCode = 2
     return
   }
@@ -420,12 +428,19 @@ async function main() {
   if (inProcess) console.log('host leg not run (in-process mode)')
   console.log('='.repeat(72))
 
+  // OPENCODE_BIN is the documented override for the host smoke; bridge it
+  // into the legacy name the host-evidence check reads.
+  if (!process.env.PANTHEON_ACCEPTANCE_OPENCODE_BIN && process.env.OPENCODE_BIN) {
+    process.env.PANTHEON_ACCEPTANCE_OPENCODE_BIN = process.env.OPENCODE_BIN
+  }
+  const hostFlag = args.includes('--host')
+
   const shared = {
     repoRoot: REPO,
     scratchBase: SCRATCH_BASE,
     record: createRecorder(),
     // In-process mode is host-free by definition, whatever the env says.
-    hostEnabled: inProcess ? false : hostEnabled(),
+    hostEnabled: inProcess ? false : hostFlag || hostEnabled(),
     readRepo(relativePath) {
       return readFileSync(join(REPO, relativePath), 'utf8')
     },
@@ -525,6 +540,10 @@ async function main() {
   if (hostSkipped) {
     console.log('')
     console.log(`host evidence skipped: ${hostState.reason}`)
+    console.log(
+      'host-leg smoke (non-interactive): node scripts/host-acceptance-smoke.mjs — or: npm run test:acceptance:host',
+    )
+    console.log('set OPENCODE_BIN if opencode is not on PATH')
     console.log('RESULT: INCOMPLETE (a host skip is never a PASS)')
     process.exitCode = 1
     return

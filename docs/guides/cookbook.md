@@ -168,7 +168,7 @@ or directly:
 
 ---
 
-## Recipe 10: Council Arbitration & Strategic Deepwork (`/pantheon`, `/pantheon-deepwork`, `pantheon_worktree`)
+## Recipe 10: Council Arbitration, Strategic Deepwork & Teamwork (`/pantheon`, `/pantheon-deepwork`, `/pantheon-teamwork`, `pantheon_worktree`)
 
 **Scenarios:** Arbitrate high-stakes design trade-offs or execute multi-phase refactors safely in isolated git worktrees.
 
@@ -182,10 +182,16 @@ or directly:
 /pantheon-deepwork Migrate session authentication to rotating refresh tokens using pantheon_worktree isolation and Deepwork checkpoints.
 ```
 
+**Teamwork prompt:**
+```text
+/pantheon-teamwork Ship the billing migration as tiered teamwork: interview first, route dynamically, and run a blind-ballot council before touching production data.
+```
+
 **How it runs:**
 - Parallel tasks isolate cleanly inside `<project-parent>/.pantheon-worktrees/<repo>/<task>` via `pantheon_worktree` and `ctx.worktree.transform`.
 - Linked git worktrees automatically share the primary repository's `.pantheon/` knowledge store (`PANTHEON_ISOLATE_WORKTREE_MEMORY=1` opts out).
 - Plan artifacts save to `.pantheon/deepwork/<slug>/PLAN.md` and remain clickable directly from the Home/Sidebar links.
+- **`/pantheon-teamwork`** — tiered orchestration over the same machinery: a pre-execution interview, dynamic specialist routing, and a blind-ballot council whose counsel tier is derived from signals (Tier0 inline for single-domain low-risk work, Tier1 broad for multi-domain or manual override, Tier2 verify for irreversible/deepwork moves; router abstention asks first instead of dispatching silently).
 
 ---
 
@@ -257,5 +263,5 @@ curl -s http://127.0.0.1:4747/ | head -c 400
 
 | Surface | Commands |
 |---|---|
-| **Server Commands** | `/pantheon`, `/pantheon-deepwork`, `/pantheon-audit`, `/pantheon-focus`, `/pantheon-forge`, `/pantheon-model`, `/pantheon-optimize`, `/pantheon-vision` |
+| **Server Commands** | `/pantheon`, `/pantheon-deepwork`, `/pantheon-teamwork`, `/pantheon-audit`, `/pantheon-focus`, `/pantheon-forge`, `/pantheon-model`, `/pantheon-optimize`, `/pantheon-vision` |
 | **TUI Commands** | `/pantheon-cockpit`, `/pantheon-artifacts`, `/pantheon-todo`, `/pantheon-settings` |

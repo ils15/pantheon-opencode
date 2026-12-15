@@ -130,6 +130,7 @@ no CLI flags to remember: every surface below is a slash command.
 | `/pantheon-audit` | Three-layer audit: heuristic scan → Themis deep review → OWASP Top 10. |
 | `/pantheon-optimize` | Archives or cleans completed deepwork sessions, prunes stale logs, and consolidates duplicate memory entries. |
 | `/pantheon-deepwork` | Multi-phase task with persisted checkpoints and review gates. |
+| `/pantheon-teamwork` | Tiered teamwork orchestration: pre-exec interview, dynamic routing, blind-ballot council. |
 | `/pantheon-forge` | Detects the project stack and scaffolds stack-specific specialist agents. |
 | `/pantheon-focus` | Pins the working goal for the current conversation (session-only). |
 | `/pantheon` | Multi-perspective council synthesis. |
@@ -252,6 +253,14 @@ lines are in [Upgrading](UPGRADING.md); the supported host matrix is in
    `bash scripts/test-opencode-sandbox.sh --run v2` installs into an isolated
    HOME and checks the plugin, its tools, and the TUI. This validates the
    prepared sandbox; it is not a support claim for every real host.
+6. **Host-leg acceptance smoke** — from a Pantheon repository checkout,
+   `npm run test:acceptance:host` (equivalently
+   `node scripts/host-acceptance-smoke.mjs`) runs bounded, non-interactive
+   checks against a real `opencode` binary: locatable via `OPENCODE_BIN` or
+   `PATH`, runnable under a pseudo-TTY, and loading this repo's plugin via
+   `opencode serve`. A missing binary is an explicit `DEPENDENCY_MISSING`
+   failure (exit 1), never a PASS; `--full` additionally runs the complete
+   2.7.0 acceptance suite in host mode.
 
 ## Remove
 

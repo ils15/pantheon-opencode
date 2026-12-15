@@ -168,7 +168,7 @@ ou diretamente:
 
 ---
 
-## Receita 10: Conselho de Arquitetura e Deepwork em Worktrees (`/pantheon`, `/pantheon-deepwork`, `pantheon_worktree`)
+## Receita 10: Conselho de Arquitetura, Deepwork Estratégico e Teamwork (`/pantheon`, `/pantheon-deepwork`, `/pantheon-teamwork`, `pantheon_worktree`)
 
 **Cenários:** Arbitrar trade-offs arquiteturais críticos ou executar refatorações multifase em worktrees isolados.
 
@@ -182,10 +182,16 @@ ou diretamente:
 /pantheon-deepwork Migre a autenticação de sessões para refresh tokens rotativos usando isolamento via pantheon_worktree e checkpoints do Deepwork.
 ```
 
+**Prompt de Teamwork:**
+```text
+/pantheon-teamwork Entregue a migração de cobrança como teamwork em camadas: entrevista primeiro, roteamento dinâmico e conselho com votação cega antes de tocar dados de produção.
+```
+
 **Como funciona:**
 - Tarefas paralelas são isoladas em `<project-parent>/.pantheon-worktrees/<repo>/<task>` por meio de `pantheon_worktree` e `ctx.worktree.transform`.
 - Worktrees ligados compartilham automaticamente o `.pantheon/` do repositório principal (`PANTHEON_ISOLATE_WORKTREE_MEMORY=1` permite isolar por worktree).
 - Planos são salvos em `.pantheon/deepwork/<slug>/PLAN.md` e abrem diretamente pelos links clicáveis da Home e Sidebar.
+- **`/pantheon-teamwork`** — orquestração em camadas sobre a mesma maquinaria: entrevista pré-execução, roteamento dinâmico de especialistas e conselho com votação cega cujo nível de aconselhamento é derivado dos sinais (Tier0 inline para trabalho de baixo risco em domínio único, Tier1 amplo para múltiplos domínios ou override manual, Tier2 verify para movimentos irreversíveis/deepwork; abstenção do roteador pergunta primeiro em vez de despachar silenciosamente).
 
 ---
 
@@ -257,5 +263,5 @@ curl -s http://127.0.0.1:4747/ | head -c 400
 
 | Superfície | Comandos |
 |---|---|
-| **Comandos de Servidor** | `/pantheon`, `/pantheon-deepwork`, `/pantheon-audit`, `/pantheon-focus`, `/pantheon-forge`, `/pantheon-model`, `/pantheon-optimize`, `/pantheon-vision` |
+| **Comandos de Servidor** | `/pantheon`, `/pantheon-deepwork`, `/pantheon-teamwork`, `/pantheon-audit`, `/pantheon-focus`, `/pantheon-forge`, `/pantheon-model`, `/pantheon-optimize`, `/pantheon-vision` |
 | **Comandos TUI** | `/pantheon-cockpit`, `/pantheon-artifacts`, `/pantheon-todo`, `/pantheon-settings` |
