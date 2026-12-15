@@ -17,8 +17,14 @@ export type ReviewVerdictValue = 'APPROVE' | 'APPROVE_WITH_NOTES' | 'BLOCK'
 export interface ReviewFinding {
   readonly severity: 'critical' | 'major' | 'minor'
   readonly file?: string
+  /** 1-based line within `file`; review-lens findings carry falsifiable locations. */
+  readonly line?: number
   readonly message: string
   readonly suggestion?: string
+  /** Originating review-lens rule id (e.g. `security/eval`), when lens-derived. */
+  readonly ruleId?: string
+  /** Originating review lens (security | contract | regression | design). */
+  readonly lens?: string
 }
 
 export interface ReviewSyntheticSessionDomain {
@@ -33,7 +39,8 @@ export interface ReviewSyntheticSessionDomain {
   }) => Promise<unknown>
 }
 
-const MAX_AUTO_REMEDIATIONS = 2
+/** Hard bound on auto-remediation synthetic turns per session+agent (lens layer must not add turns). */
+export const MAX_AUTO_REMEDIATIONS = 2
 
 function jsonResult(payload: unknown): PantheonToolResult {
   return { output: JSON.stringify(payload) }
@@ -51,13 +58,20 @@ function normalizeFindings(raw: unknown): ReviewFinding[] {
       rec.severity === 'critical' || rec.severity === 'major' || rec.severity === 'minor'
         ? rec.severity
         : 'major'
+    const line =
+      typeof rec.line === 'number' && Number.isInteger(rec.line) && rec.line >= 1
+        ? rec.line
+        : undefined
     out.push({
       severity: sev,
       ...(typeof rec.file === 'string' && rec.file.trim() ? { file: rec.file.trim() } : {}),
+      ...(line !== undefined ? { line } : {}),
       message: msg,
       ...(typeof rec.suggestion === 'string' && rec.suggestion.trim()
         ? { suggestion: rec.suggestion.trim() }
         : {}),
+      ...(typeof rec.ruleId === 'string' && rec.ruleId.trim() ? { ruleId: rec.ruleId.trim() } : {}),
+      ...(typeof rec.lens === 'string' && rec.lens.trim() ? { lens: rec.lens.trim() } : {}),
     })
   }
   return out
@@ -77,7 +91,9 @@ export function formatRemediationPrompt(params: {
   if (params.findings.length > 0) {
     lines.push('Findings to fix:')
     for (const f of params.findings) {
-      const loc = f.file ? ` (${f.file})` : ''
+      const loc = f.file
+        ? ` (${f.file}${f.line !== undefined && !f.file.endsWith(`:${f.line}`) ? `:${f.line}` : ''})`
+        : ''
       const fix = f.suggestion ? ` — Fix: ${f.suggestion}` : ''
       lines.push(`- [${f.severity}]${loc} ${f.message}${fix}`)
     }
@@ -121,8 +137,11 @@ export function createReviewVerdictTool(
             properties: {
               severity: { type: 'string', enum: ['critical', 'major', 'minor'] },
               file: { type: 'string' },
+              line: { type: 'number', description: '1-based line within file' },
               message: { type: 'string' },
               suggestion: { type: 'string' },
+              ruleId: { type: 'string', description: 'Originating review-lens rule id' },
+              lens: { type: 'string', description: 'Originating review lens' },
             },
           },
         },
