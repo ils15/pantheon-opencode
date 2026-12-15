@@ -79,19 +79,6 @@ export const UNSUPPORTED_FEATURE_SEED = Object.freeze([
   // not constructed — the limitation is announced here instead of being hidden
   // behind a null bridge. V1 reaches those calls through `client.session`.
   'idle-todo-enforcer',
-  // The turn-to-turn Goal Loop does NOT run: `goal-store.ts` persists a
-  // `continuationCount`, and `goal-loop-config.ts` exposes `maxContinuations`
-  // and `cooldownMs`, but nothing in the tree READS them at runtime. Setup
-  // consumes only `goal_loop.enabled`, and that value gates one thing — whether
-  // open goals are folded into the compaction context
-  // (`buildCompactionContext({ goals: … })`, `src/plugin.ts`). There is no
-  // runner that starts the next turn on idle, so the Settings → Autonomy rows
-  // (Max continuations, Cooldown) persist numbers no code enforces.
-  // DISTINCT from `goal-tools`, whose removal was a different fact: the four
-  // `pantheon_goal_*` tools ARE registered (file-backed). This marker names the
-  // missing LOOP, and it is seeded rather than left implicit so doctor/install
-  // say so instead of the UI implying an active mechanic.
-  'goal-loop',
   // Todo preservation across compaction (`todo-preserve.ts`): V1 captures the
   // session's todo list in `experimental.session.compacting`, activates the
   // snapshot on `session.compacted` and rewrites the first post-compaction
