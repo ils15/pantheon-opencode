@@ -10,6 +10,12 @@
  * Defaults stay fail-safe: the loop is OFF unless explicitly enabled, and
  * the continuation cap stays bounded (an unbounded auto-continue on a wrong
  * mission would burn budget forever).
+ *
+ * CONSUMPTION (PR6, v2.8.0): `GoalLoopRunner` (`goal-loop-runner.ts`) is the
+ * runtime consumer of all three fields — `enabled` gates construction,
+ * `maxContinuations` bounds the loop, `cooldownMs` spaces continuations.
+ * Tick source is the host-verified `session.execution.succeeded` signal.
+ * This module's shape/defaults/bounds are unchanged by that wiring.
  */
 export interface GoalLoopConfig {
   enabled: boolean

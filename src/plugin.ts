@@ -156,6 +156,7 @@ import { evaluateEditGuardrail } from './pantheon/edit-guardrails.ts'
 import { createV2ExecuteAfter, resolveV2SandboxConfig } from './pantheon/execute-after.ts'
 import { checkFileLease } from './pantheon/file-leases.ts'
 import { resolveGoalLoopConfig } from './pantheon/goal-loop-config.ts'
+import { GoalLoopRunner } from './pantheon/goal-loop-runner.ts'
 import { GoalStore } from './pantheon/goal-store.ts'
 import { createGuardPathResolver } from './pantheon/guard-path.ts'
 import { runSecretScanInProcess } from './pantheon/hook-engine.ts'
@@ -168,6 +169,7 @@ import {
   approvalInputHash,
   configureApprovalCheckpointStore,
   createApprovalCheckpoint,
+  getApprovalCheckpointStore,
   hasApproval,
   isAffirmativeAnswer,
   j1ApprovalMarker,
@@ -203,6 +205,7 @@ import {
 import type { NativeDecisionRequest } from './pantheon/native-decisions.ts'
 import { buildV2VisionPromptContext, type V2VisionRuntime } from './pantheon/native-vision.ts'
 import { buildPlaybookContextBlock } from './pantheon/playbook-loop.ts'
+import { PolicyGate } from './pantheon/policy-gates.ts'
 import {
   createProjectAgentTargetPredicate,
   resolveDelegationTarget,
@@ -569,6 +572,15 @@ function recordHostProbe(facts: HostCapabilityFacts): void {
  * `idle-todo-enforcer` marker.
  */
 let idleTodoEnforcer: TodoEnforcer | undefined
+
+/**
+ * Module-level goal-loop runner (PR6), set at setup only when
+ * `options.goal_loop.enabled` is true. The V2 event subscription forwards
+ * ONLY `session.execution.succeeded` to it (host-verified reliable;
+ * `session.idle` measured 0/11 and is never a tick source). Stays
+ * `undefined` when the loop is disabled — the fail-safe default.
+ */
+let activeGoalLoopRunner: GoalLoopRunner | undefined
 
 /**
  * Whether the unverifiable-host-floor warning already reached `hooks.log`.
@@ -1644,6 +1656,22 @@ function subscribeV2Events(
                   ? infoID
                   : undefined
           if (sessionID) onTurnEnd?.(sessionID)
+          // PR6 goal loop: ONLY the host-verified execution.succeeded signal
+          // ticks the runner — never session.idle (0/11 measured, see the
+          // KNOWN DEFECT note above). Fail-open: a runner fault must not
+          // break the dispatch loop.
+          if (event.type === 'session.execution.succeeded' && sessionID) {
+            try {
+              void activeGoalLoopRunner
+                ?.handleExecutionSucceeded({
+                  type: 'session.execution.succeeded',
+                  sessionID,
+                })
+                .catch(() => {})
+            } catch {
+              /* fail-open: observation must never reach the dispatch loop */
+            }
+          }
         }
       }
     } catch (err: unknown) {
@@ -3688,6 +3716,62 @@ export const plugin = define({
       markUnsupported('event-stream')
     }
 
+    // ─── Phase 3.5: Goal Loop runner (PR6, opt-in) ────────────────────
+    // Constructed only when `options.goal_loop.enabled`. The runner consumes
+    // `maxContinuations`/`cooldownMs` and ticks on the host-verified
+    // `session.execution.succeeded` signal (forwarded in subscribeV2Events);
+    // `session.idle` is never a tick source. The continuation prompt uses the
+    // same V1 `session.promptAsync` seam the todo enforcer requires; on hosts
+    // without it the handler reports an error and the runner's stagnation
+    // breaker disarms the session after two identical cycles (fail-safe).
+    // Budget reserves/settles through a PR17 PolicyGate sharing the PR13
+    // approval store — the gate stays the single session-counter owner.
+    const setupGoalLoopConfig = resolveGoalLoopConfig(context.options)
+    if (setupGoalLoopConfig.enabled) {
+      const runnerGoalStore = new GoalStore({
+        dir: hostLocationDir ? path.join(hostLocationDir, '.pantheon', 'goals') : '.pantheon/goals',
+      })
+      const runnerApprovalStore = hostLocationDir
+        ? getApprovalCheckpointStore({ workspaceDir: hostLocationDir })
+        : getApprovalCheckpointStore()
+      activeGoalLoopRunner = new GoalLoopRunner({
+        config: setupGoalLoopConfig,
+        store: runnerGoalStore,
+        approvalStore: runnerApprovalStore,
+        policyGate: new PolicyGate({ store: runnerApprovalStore }),
+        onContinuation: async ({ sessionID, goal }) => {
+          const sessionDomain = setupHost.session
+          if (sessionDomain === undefined) {
+            return { error: 'goal_loop_host_prompt_unavailable' }
+          }
+          const methods = sessionDomain as V2TodoSessionMethods
+          if (typeof methods.promptAsync !== 'function') {
+            return { error: 'goal_loop_host_prompt_unavailable' }
+          }
+          await methods.promptAsync.call(sessionDomain, {
+            path: { id: sessionID },
+            body: {
+              parts: [
+                {
+                  type: 'text',
+                  text:
+                    `Continue working on your active goal: ${goal.objective}. ` +
+                    'Advance it by one concrete step; if it is complete, say so explicitly.',
+                },
+              ],
+            },
+          })
+          return {}
+        },
+      })
+      const stopGoalLoop = () => {
+        activeGoalLoopRunner?.dispose()
+        activeGoalLoopRunner = undefined
+      }
+      activeCleanups.push(stopGoalLoop)
+      lifecycle.trackCleanup(stopGoalLoop)
+    }
+
     // ─── Phase 4: V2 Session Hooks (best-effort) ─────────────────────
     const sessionHooksRegistered = await registerV2SessionHooks(context, lifecycle).catch(
       () => false,
@@ -3848,12 +3932,11 @@ export const plugin = define({
               // Observation must never reach the compaction request.
             }
             const prunerConfig = resolveContextPrunerConfig(context.options)
-            // Only `goal_loop.enabled` is consumed here: it decides whether open
-            // goals are folded into the compaction context. `maxContinuations`
-            // and `cooldownMs` are NOT read anywhere at runtime — there is no
-            // turn-to-turn runner — so the settings rows that persist them are
-            // reported as the `goal-loop` reduction instead of being implied to
-            // work.
+            // `goal_loop.enabled` decides whether open goals are folded into the
+            // compaction context here. `maxContinuations`/`cooldownMs` are
+            // consumed by the PR6 GoalLoopRunner (Phase 3.5 above), which ticks
+            // on `session.execution.succeeded` — so the settings Autonomy rows
+            // persist numbers the runner enforces.
             const goalLoopConfig = resolveGoalLoopConfig(context.options)
             loadRuntimeOverrides()
             if (gateDisabled('gate-context-pruner')) {

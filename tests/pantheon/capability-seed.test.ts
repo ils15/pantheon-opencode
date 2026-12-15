@@ -135,15 +135,15 @@ const MECHANISMS: readonly Mechanism[] = [
   },
   {
     id: 'goal-loop (continuation runner)',
-    state: 'missing',
-    // NOT `goal-tools`: the four `pantheon_goal_*` tools are registered. What is
-    // missing is the LOOP — `goal-store.ts` persists `continuationCount` and
-    // `goal-loop-config.ts` exposes `maxContinuations`/`cooldownMs`, but setup
-    // consumes only `goal_loop.enabled`, and that only gates whether goals are
-    // folded into the compaction context. No runner starts the next turn on
-    // idle, so the settings Autonomy rows persist unenforced numbers.
-    v2: /runGoalLoop\(|goalLoopRunner/,
-    seed: 'goal-loop',
+    state: 'ported',
+    // PR6 (v2.8.0): `GoalLoopRunner` (`goal-loop-runner.ts`) now consumes
+    // `maxContinuations`/`cooldownMs` and ticks on the host-verified
+    // `session.execution.succeeded` signal (never `session.idle`). Setup
+    // constructs it when `goal_loop.enabled` and the event loop forwards
+    // that one event type to it — so the `goal-loop` seed entry is gone.
+    // DISTINCT from `goal-tools` (the four `pantheon_goal_*` tools), whose
+    // registration was never the missing piece; the LOOP was.
+    v2: /new GoalLoopRunner\(/,
   },
   {
     id: 'todo-restore (#266)',
