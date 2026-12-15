@@ -47,6 +47,15 @@ export const APPROVAL_CHECKPOINT_DEFAULT_MAX_ENTRIES = 512
 /** Per-session cap on retained checkpoints; oldest evicted beyond it. */
 export const APPROVAL_CHECKPOINT_DEFAULT_MAX_PER_SESSION = 64
 
+/** Persisted version stamped on every decision receipt record. */
+export const DECISION_RECEIPT_VERSION = 1
+
+/** Global cap on retained decision receipts; oldest evicted beyond it. */
+export const DECISION_RECEIPT_DEFAULT_MAX_ENTRIES = 512
+
+/** Per-session cap on retained decision receipts; oldest evicted beyond it. */
+export const DECISION_RECEIPT_DEFAULT_MAX_PER_SESSION = 64
+
 /** Overlay reason stamped on pending checkpoints (metadata only — not a StepState). */
 export const APPROVAL_BLOCKED_REASON = 'awaiting_approval' as const
 
@@ -74,6 +83,50 @@ export interface ApprovalCheckpoint {
   readonly version: 1
 }
 
+/**
+ * Versioned, bounded decisions collection living in the SAME store file as
+ * the checkpoints (v2.8.0, PR17) — one store, never a third. Records are
+ * ADVISORY receipts (e.g. a Jev rank/verify outcome or a policy grant audit
+ * row): they are hash-pinned for tamper-evidence but carry no approval
+ * authority. `listCheckpoints`/`consumeCheckpoint` never consult them, and a
+ * receipt id can never be consumed as a checkpoint.
+ */
+export type DecisionReceiptKind = 'policy-decision' | 'grant'
+
+export interface DecisionReceipt {
+  readonly id: string
+  readonly version: 1
+  readonly kind: DecisionReceiptKind
+  /** Policy schema version that produced this receipt. */
+  readonly policyVersion: number
+  /** Outcome label from the deciding subsystem (Jev `ask`/`rank`/`verify`, …). */
+  readonly decision: string
+  readonly provider?: string
+  readonly model?: string
+  /** SHA-256 over the canonical decision input (see `computeActionHash`). */
+  readonly inputHash: string
+  readonly verdict: string
+  /** Policy effect applied alongside the verdict (`allow`/`ask`/`deny`/…). */
+  readonly effect: string
+  readonly ts: number
+  readonly sessionID: string
+  /** SHA-256 over the canonical record without `id`/`hash` (tamper-evidence). */
+  readonly hash: string
+}
+
+export interface AppendDecisionReceiptInput {
+  readonly kind?: DecisionReceiptKind
+  readonly policyVersion: number
+  readonly decision: string
+  readonly provider?: string
+  readonly model?: string
+  readonly inputHash: string
+  readonly verdict: string
+  readonly effect: string
+  readonly ts?: number
+  readonly sessionID: string
+}
+
 export interface ApprovalCheckpointStoreOptions {
   /** Explicit store file. Wins over env and workspace derivation. */
   readonly filePath?: string
@@ -85,6 +138,10 @@ export interface ApprovalCheckpointStoreOptions {
   readonly maxEntries?: number
   /** Per-session retained-entry cap. Default: env or 64. */
   readonly maxPerSession?: number
+  /** Global retained-decisions cap. Default: env or 512. Decisions only. */
+  readonly maxDecisions?: number
+  /** Per-session retained-decisions cap. Default: env or 64. Decisions only. */
+  readonly maxDecisionsPerSession?: number
 }
 
 export interface CreatePendingCheckpointInput {
@@ -301,6 +358,71 @@ function validateCheckpoint(raw: unknown): ApprovalCheckpoint {
   }
 }
 
+const DECISION_RECEIPT_KINDS: ReadonlySet<string> = new Set(['policy-decision', 'grant'])
+const HEX64_RE = /^[0-9a-f]{64}$/
+
+type DecisionReceiptHashBase = Omit<DecisionReceipt, 'id' | 'hash'>
+
+/** SHA-256 over the canonical receipt record (everything except id/hash). */
+export function computeDecisionReceiptHash(record: DecisionReceiptHashBase): string {
+  return computeActionHash(record)
+}
+
+/** Recompute a receipt's hash; false means the record was altered after mint. */
+export function verifyDecisionReceiptHash(receipt: DecisionReceipt): boolean {
+  const { id: _id, hash, ...base } = receipt
+  return computeDecisionReceiptHash(base) === hash
+}
+
+function validateDecisionReceipt(raw: unknown): DecisionReceipt {
+  const corrupt = (detail: string): never => {
+    throw new ApprovalCheckpointStoreCorruptError(`approval-checkpoints.json: ${detail}`)
+  }
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw))
+    corrupt('decision receipt is not an object')
+  const r = raw as Record<string, unknown>
+  if (typeof r.id !== 'string' || r.id === '') corrupt('decision receipt id missing')
+  if (r.version !== DECISION_RECEIPT_VERSION) corrupt('decision receipt version unsupported')
+  if (typeof r.kind !== 'string' || !DECISION_RECEIPT_KINDS.has(r.kind))
+    corrupt('decision receipt kind unknown')
+  if (
+    typeof r.policyVersion !== 'number' ||
+    !Number.isSafeInteger(r.policyVersion) ||
+    r.policyVersion < 1
+  )
+    corrupt('decision receipt policyVersion malformed')
+  if (typeof r.decision !== 'string' || r.decision === '')
+    corrupt('decision receipt decision missing')
+  if (typeof r.inputHash !== 'string' || !HEX64_RE.test(r.inputHash))
+    corrupt('decision receipt inputHash malformed')
+  if (typeof r.hash !== 'string' || !HEX64_RE.test(r.hash))
+    corrupt('decision receipt hash malformed')
+  if (typeof r.verdict !== 'string' || r.verdict === '') corrupt('decision receipt verdict missing')
+  if (typeof r.effect !== 'string' || r.effect === '') corrupt('decision receipt effect missing')
+  if (typeof r.ts !== 'number' || !Number.isFinite(r.ts)) corrupt('decision receipt ts malformed')
+  if (typeof r.sessionID !== 'string' || r.sessionID === '')
+    corrupt('decision receipt sessionID missing')
+  for (const field of ['provider', 'model'] as const) {
+    if (r[field] !== undefined && typeof r[field] !== 'string')
+      corrupt(`decision receipt ${field} malformed`)
+  }
+  return {
+    id: r.id as string,
+    version: DECISION_RECEIPT_VERSION,
+    kind: r.kind as DecisionReceiptKind,
+    policyVersion: r.policyVersion as number,
+    decision: r.decision as string,
+    ...(typeof r.provider === 'string' ? { provider: r.provider } : {}),
+    ...(typeof r.model === 'string' ? { model: r.model } : {}),
+    inputHash: r.inputHash as string,
+    verdict: r.verdict as string,
+    effect: r.effect as string,
+    ts: r.ts as number,
+    sessionID: r.sessionID as string,
+    hash: r.hash as string,
+  }
+}
+
 export class ApprovalCheckpointStore {
   readonly filePath: string
   /** Workspace the store was configured against, when explicitly known. */
@@ -308,6 +430,9 @@ export class ApprovalCheckpointStore {
   readonly ttlMs: number
   readonly maxEntries: number
   readonly maxPerSession: number
+  /** Retained-decisions caps (independent of the checkpoint caps above). */
+  readonly maxDecisions: number
+  readonly maxDecisionsPerSession: number
   /** Fired after a pending mint / approval mint / consumption mutates state. */
   onEvent?: (checkpoint: ApprovalCheckpoint, phase: 'pending' | 'approved' | 'consumed') => void
 
@@ -326,6 +451,14 @@ export class ApprovalCheckpointStore {
       options.maxPerSession ??
       envPositiveInt('PANTHEON_APPROVAL_MAX_PER_SESSION') ??
       APPROVAL_CHECKPOINT_DEFAULT_MAX_PER_SESSION
+    this.maxDecisions =
+      options.maxDecisions ??
+      envPositiveInt('PANTHEON_POLICY_MAX_DECISIONS') ??
+      DECISION_RECEIPT_DEFAULT_MAX_ENTRIES
+    this.maxDecisionsPerSession =
+      options.maxDecisionsPerSession ??
+      envPositiveInt('PANTHEON_POLICY_MAX_DECISIONS_PER_SESSION') ??
+      DECISION_RECEIPT_DEFAULT_MAX_PER_SESSION
   }
 
   private resolveFilePath(options: ApprovalCheckpointStoreOptions): string {
@@ -344,8 +477,14 @@ export class ApprovalCheckpointStore {
    * Corrupt/unknown-version file = ApprovalCheckpointStoreCorruptError
    * (callers that must fail closed catch it and deny).
    */
-  loadCheckpoints(): ApprovalCheckpoint[] {
-    if (!existsSync(this.filePath)) return []
+  /**
+   * Load both collections. A pre-PR17 file has no `decisions` key and loads
+   * as an empty decisions collection (root schema stays version 1). A
+   * malformed decisions collection is corrupt — fail-closed, same as
+   * checkpoints.
+   */
+  private loadAll(): { checkpoints: ApprovalCheckpoint[]; decisions: DecisionReceipt[] } {
+    if (!existsSync(this.filePath)) return { checkpoints: [], decisions: [] }
     let parsed: unknown
     try {
       parsed = JSON.parse(readFileSync(this.filePath, 'utf8'))
@@ -368,18 +507,42 @@ export class ApprovalCheckpointStore {
         'approval-checkpoints.json: checkpoints is not an array',
       )
     }
-    return root.checkpoints.map(validateCheckpoint)
+    if (root.decisions !== undefined && !Array.isArray(root.decisions)) {
+      throw new ApprovalCheckpointStoreCorruptError(
+        'approval-checkpoints.json: decisions is not an array',
+      )
+    }
+    return {
+      checkpoints: root.checkpoints.map(validateCheckpoint),
+      decisions: Array.isArray(root.decisions) ? root.decisions.map(validateDecisionReceipt) : [],
+    }
   }
 
-  /** Atomic persist: temp file in the same directory + rename over the target. */
-  saveCheckpoints(checkpoints: readonly ApprovalCheckpoint[]): void {
+  loadCheckpoints(): ApprovalCheckpoint[] {
+    return this.loadAll().checkpoints
+  }
+
+  /**
+   * Atomic persist of BOTH collections: temp file in the same directory +
+   * rename over the target. Cross-process writers last-writer-wins on the
+   * whole file (documented PR13 semantics) — in-process callers are
+   * serialized by synchronous load-mutate-save.
+   */
+  private saveAll(
+    checkpoints: readonly ApprovalCheckpoint[],
+    decisions: readonly DecisionReceipt[],
+  ): void {
     const dir = dirname(this.filePath)
     mkdirSync(dir, { recursive: true })
     const tmpPath = join(dir, `.approval-checkpoints.json.tmp-${process.pid}-${randomUUID()}`)
     try {
       writeFileSync(
         tmpPath,
-        `${JSON.stringify({ version: APPROVAL_CHECKPOINT_SCHEMA_VERSION, checkpoints }, null, 2)}\n`,
+        `${JSON.stringify(
+          { version: APPROVAL_CHECKPOINT_SCHEMA_VERSION, checkpoints, decisions },
+          null,
+          2,
+        )}\n`,
         'utf8',
       )
       renameSync(tmpPath, this.filePath)
@@ -393,9 +556,17 @@ export class ApprovalCheckpointStore {
     }
   }
 
-  /** Drop all checkpoints (tests / administrative reset). */
+  /**
+   * Persist checkpoints, preserving the on-disk decisions collection
+   * untouched (PR13 callers never wipe PR17 receipts).
+   */
+  saveCheckpoints(checkpoints: readonly ApprovalCheckpoint[]): void {
+    this.saveAll(checkpoints, this.loadAll().decisions)
+  }
+
+  /** Drop all checkpoints AND decision receipts (tests / administrative reset). */
   clear(): void {
-    this.saveCheckpoints([])
+    this.saveAll([], [])
   }
 
   private prune(checkpoints: ApprovalCheckpoint[], now: number): ApprovalCheckpoint[] {
@@ -422,18 +593,92 @@ export class ApprovalCheckpointStore {
     now: number,
     apply: (checkpoints: ApprovalCheckpoint[]) => ApprovalCheckpoint[],
   ): ApprovalCheckpoint[] {
-    const next = this.prune(apply(this.loadCheckpoints()), now)
-    this.saveCheckpoints(next)
+    const { checkpoints, decisions } = this.loadAll()
+    const next = this.prune(apply(checkpoints), now)
+    this.saveAll(next, decisions)
     return next
   }
 
   listCheckpoints(now = Date.now()): ApprovalCheckpoint[] {
-    const loaded = this.loadCheckpoints()
+    const { checkpoints: loaded, decisions } = this.loadAll()
     const pruned = this.prune(loaded, now)
     if (pruned.length !== loaded.length || pruned.some((c, i) => c.status !== loaded[i]?.status)) {
-      this.saveCheckpoints(pruned)
+      this.saveAll(pruned, decisions)
     }
     return pruned
+  }
+
+  private pruneDecisions(decisions: DecisionReceipt[]): DecisionReceipt[] {
+    const byTs = [...decisions].sort((a, b) => a.ts - b.ts || a.id.localeCompare(b.id))
+    const evict = new Set<string>()
+    const overflow = byTs.length - this.maxDecisions
+    for (let i = 0; i < overflow; i += 1) evict.add(byTs[i]?.id ?? '')
+    const perSession = new Map<string, DecisionReceipt[]>()
+    for (const receipt of byTs) {
+      const list = perSession.get(receipt.sessionID) ?? []
+      list.push(receipt)
+      perSession.set(receipt.sessionID, list)
+    }
+    for (const list of perSession.values()) {
+      for (let i = 0; i < list.length - this.maxDecisionsPerSession; i += 1)
+        evict.add(list[i]?.id ?? '')
+    }
+    return byTs.filter((r) => !evict.has(r.id))
+  }
+
+  /**
+   * Append one ADVISORY decision receipt (hash-pinned, versioned, bounded).
+   * Receipts never create or satisfy approvals — see `DecisionReceipt`.
+   * Throws on a corrupt store (fail-closed) or malformed input.
+   */
+  appendDecisionReceipt(input: AppendDecisionReceiptInput): DecisionReceipt {
+    if (input.sessionID === '' || !HEX64_RE.test(input.inputHash)) {
+      throw new TypeError('appendDecisionReceipt requires a sessionID and a 64-hex inputHash')
+    }
+    if (
+      !Number.isSafeInteger(input.policyVersion) ||
+      input.policyVersion < 1 ||
+      input.decision === '' ||
+      input.verdict === '' ||
+      input.effect === ''
+    ) {
+      throw new TypeError(
+        'appendDecisionReceipt requires policyVersion>=1 and non-empty decision/verdict/effect',
+      )
+    }
+    const base: DecisionReceiptHashBase = {
+      version: DECISION_RECEIPT_VERSION,
+      kind: input.kind ?? 'policy-decision',
+      policyVersion: input.policyVersion,
+      decision: input.decision,
+      ...(input.provider !== undefined ? { provider: input.provider } : {}),
+      ...(input.model !== undefined ? { model: input.model } : {}),
+      inputHash: input.inputHash,
+      verdict: input.verdict,
+      effect: input.effect,
+      ts: input.ts ?? Date.now(),
+      sessionID: input.sessionID,
+    }
+    const hash = computeDecisionReceiptHash(base)
+    // Receipts are events, not idempotent keys: a random suffix keeps two
+    // identical decisions minted in the same millisecond distinct rows.
+    const suffix = randomUUID().replaceAll('-', '').slice(0, 16)
+    const receipt: DecisionReceipt = { ...base, id: `pdr-${hash.slice(0, 12)}-${suffix}`, hash }
+    const { checkpoints, decisions } = this.loadAll()
+    this.saveAll(checkpoints, this.pruneDecisions([...decisions, receipt]))
+    return receipt
+  }
+
+  /** All receipts (optionally one session's), oldest first. */
+  listDecisions(sessionID?: string): DecisionReceipt[] {
+    const { decisions } = this.loadAll()
+    const sorted = [...decisions].sort((a, b) => a.ts - b.ts || a.id.localeCompare(b.id))
+    return sessionID === undefined ? sorted : sorted.filter((r) => r.sessionID === sessionID)
+  }
+
+  /** Tamper check: recomputed hash equals the stored hash. */
+  verifyDecisionReceipt(receipt: DecisionReceipt): boolean {
+    return verifyDecisionReceiptHash(receipt)
   }
 
   getById(id: string, now = Date.now()): ApprovalCheckpoint | undefined {

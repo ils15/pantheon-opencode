@@ -136,6 +136,25 @@ function isUnconstrainedTestSuite(command) {
   return false;
 }
 function evaluateAutoPermission(event, options = {}) {
+  const result = evaluateAutoPermissionInner(event, options);
+  const policyEffect = options.policyEffect;
+  if (policyEffect === void 0 || result.decision === "disabled" || result.decision === "preserve-deny") {
+    return result;
+  }
+  if (policyEffect === "deny") {
+    event.effect = "deny";
+    if (typeof event.message !== "string" || event.message === "") {
+      event.message = `Pantheon policy gate denied: ${options.policyReason ?? "policy-deny"}`;
+    }
+    return { decision: "deny", reason: options.policyReason ?? "policy-deny" };
+  }
+  if (policyEffect === "ask" && event.effect === "allow") {
+    event.effect = "ask";
+    return { decision: "passthrough", reason: options.policyReason ?? "policy-ask" };
+  }
+  return result;
+}
+function evaluateAutoPermissionInner(event, options = {}) {
   const env = options.env ?? process.env;
   if (!autoPermissionsEnabled(env)) {
     return { decision: "disabled" };
@@ -16054,6 +16073,9 @@ var APPROVAL_CHECKPOINT_SCHEMA_VERSION = 1;
 var APPROVAL_CHECKPOINT_DEFAULT_TTL_MS = 15 * 60 * 1e3;
 var APPROVAL_CHECKPOINT_DEFAULT_MAX_ENTRIES = 512;
 var APPROVAL_CHECKPOINT_DEFAULT_MAX_PER_SESSION = 64;
+var DECISION_RECEIPT_VERSION = 1;
+var DECISION_RECEIPT_DEFAULT_MAX_ENTRIES = 512;
+var DECISION_RECEIPT_DEFAULT_MAX_PER_SESSION = 64;
 var APPROVAL_BLOCKED_REASON = "awaiting_approval";
 var ApprovalCheckpointStoreCorruptError = class extends Error {
   constructor(message) {
@@ -16116,6 +16138,9 @@ function canonicalStringify(value) {
     }
   };
   return write(value, /* @__PURE__ */ new Set()) ?? "undefined";
+}
+function computeActionHash(input) {
+  return createHash5("sha256").update(canonicalStringify(input), "utf8").digest("hex");
 }
 function approvalCheckpointId(sessionID, actionHash, stepKey) {
   const digest = createHash5("sha256").update(`${sessionID}
@@ -16183,6 +16208,59 @@ function validateCheckpoint(raw) {
     version: APPROVAL_CHECKPOINT_SCHEMA_VERSION
   };
 }
+var DECISION_RECEIPT_KINDS = /* @__PURE__ */ new Set(["policy-decision", "grant"]);
+var HEX64_RE = /^[0-9a-f]{64}$/;
+function computeDecisionReceiptHash(record2) {
+  return computeActionHash(record2);
+}
+function verifyDecisionReceiptHash(receipt) {
+  const { id: _id, hash, ...base } = receipt;
+  return computeDecisionReceiptHash(base) === hash;
+}
+function validateDecisionReceipt(raw) {
+  const corrupt = (detail) => {
+    throw new ApprovalCheckpointStoreCorruptError(`approval-checkpoints.json: ${detail}`);
+  };
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw))
+    corrupt("decision receipt is not an object");
+  const r = raw;
+  if (typeof r.id !== "string" || r.id === "") corrupt("decision receipt id missing");
+  if (r.version !== DECISION_RECEIPT_VERSION) corrupt("decision receipt version unsupported");
+  if (typeof r.kind !== "string" || !DECISION_RECEIPT_KINDS.has(r.kind))
+    corrupt("decision receipt kind unknown");
+  if (typeof r.policyVersion !== "number" || !Number.isSafeInteger(r.policyVersion) || r.policyVersion < 1)
+    corrupt("decision receipt policyVersion malformed");
+  if (typeof r.decision !== "string" || r.decision === "")
+    corrupt("decision receipt decision missing");
+  if (typeof r.inputHash !== "string" || !HEX64_RE.test(r.inputHash))
+    corrupt("decision receipt inputHash malformed");
+  if (typeof r.hash !== "string" || !HEX64_RE.test(r.hash))
+    corrupt("decision receipt hash malformed");
+  if (typeof r.verdict !== "string" || r.verdict === "") corrupt("decision receipt verdict missing");
+  if (typeof r.effect !== "string" || r.effect === "") corrupt("decision receipt effect missing");
+  if (typeof r.ts !== "number" || !Number.isFinite(r.ts)) corrupt("decision receipt ts malformed");
+  if (typeof r.sessionID !== "string" || r.sessionID === "")
+    corrupt("decision receipt sessionID missing");
+  for (const field of ["provider", "model"]) {
+    if (r[field] !== void 0 && typeof r[field] !== "string")
+      corrupt(`decision receipt ${field} malformed`);
+  }
+  return {
+    id: r.id,
+    version: DECISION_RECEIPT_VERSION,
+    kind: r.kind,
+    policyVersion: r.policyVersion,
+    decision: r.decision,
+    ...typeof r.provider === "string" ? { provider: r.provider } : {},
+    ...typeof r.model === "string" ? { model: r.model } : {},
+    inputHash: r.inputHash,
+    verdict: r.verdict,
+    effect: r.effect,
+    ts: r.ts,
+    sessionID: r.sessionID,
+    hash: r.hash
+  };
+}
 var ApprovalCheckpointStore = class {
   filePath;
   /** Workspace the store was configured against, when explicitly known. */
@@ -16190,6 +16268,9 @@ var ApprovalCheckpointStore = class {
   ttlMs;
   maxEntries;
   maxPerSession;
+  /** Retained-decisions caps (independent of the checkpoint caps above). */
+  maxDecisions;
+  maxDecisionsPerSession;
   /** Fired after a pending mint / approval mint / consumption mutates state. */
   onEvent;
   constructor(options = {}) {
@@ -16198,6 +16279,8 @@ var ApprovalCheckpointStore = class {
     this.ttlMs = options.ttlMs ?? envPositiveInt("PANTHEON_APPROVAL_CHECKPOINT_TTL_MS") ?? APPROVAL_CHECKPOINT_DEFAULT_TTL_MS;
     this.maxEntries = options.maxEntries ?? envPositiveInt("PANTHEON_APPROVAL_MAX_ENTRIES") ?? APPROVAL_CHECKPOINT_DEFAULT_MAX_ENTRIES;
     this.maxPerSession = options.maxPerSession ?? envPositiveInt("PANTHEON_APPROVAL_MAX_PER_SESSION") ?? APPROVAL_CHECKPOINT_DEFAULT_MAX_PER_SESSION;
+    this.maxDecisions = options.maxDecisions ?? envPositiveInt("PANTHEON_POLICY_MAX_DECISIONS") ?? DECISION_RECEIPT_DEFAULT_MAX_ENTRIES;
+    this.maxDecisionsPerSession = options.maxDecisionsPerSession ?? envPositiveInt("PANTHEON_POLICY_MAX_DECISIONS_PER_SESSION") ?? DECISION_RECEIPT_DEFAULT_MAX_PER_SESSION;
   }
   resolveFilePath(options) {
     if (options.filePath !== void 0 && options.filePath !== "") return resolve17(options.filePath);
@@ -16214,8 +16297,14 @@ var ApprovalCheckpointStore = class {
    * Corrupt/unknown-version file = ApprovalCheckpointStoreCorruptError
    * (callers that must fail closed catch it and deny).
    */
-  loadCheckpoints() {
-    if (!existsSync16(this.filePath)) return [];
+  /**
+   * Load both collections. A pre-PR17 file has no `decisions` key and loads
+   * as an empty decisions collection (root schema stays version 1). A
+   * malformed decisions collection is corrupt — fail-closed, same as
+   * checkpoints.
+   */
+  loadAll() {
+    if (!existsSync16(this.filePath)) return { checkpoints: [], decisions: [] };
     let parsed;
     try {
       parsed = JSON.parse(readFileSync17(this.filePath, "utf8"));
@@ -16238,17 +16327,37 @@ var ApprovalCheckpointStore = class {
         "approval-checkpoints.json: checkpoints is not an array"
       );
     }
-    return root.checkpoints.map(validateCheckpoint);
+    if (root.decisions !== void 0 && !Array.isArray(root.decisions)) {
+      throw new ApprovalCheckpointStoreCorruptError(
+        "approval-checkpoints.json: decisions is not an array"
+      );
+    }
+    return {
+      checkpoints: root.checkpoints.map(validateCheckpoint),
+      decisions: Array.isArray(root.decisions) ? root.decisions.map(validateDecisionReceipt) : []
+    };
   }
-  /** Atomic persist: temp file in the same directory + rename over the target. */
-  saveCheckpoints(checkpoints) {
+  loadCheckpoints() {
+    return this.loadAll().checkpoints;
+  }
+  /**
+   * Atomic persist of BOTH collections: temp file in the same directory +
+   * rename over the target. Cross-process writers last-writer-wins on the
+   * whole file (documented PR13 semantics) — in-process callers are
+   * serialized by synchronous load-mutate-save.
+   */
+  saveAll(checkpoints, decisions) {
     const dir = dirname12(this.filePath);
     mkdirSync10(dir, { recursive: true });
     const tmpPath = join19(dir, `.approval-checkpoints.json.tmp-${process.pid}-${randomUUID4()}`);
     try {
       writeFileSync8(
         tmpPath,
-        `${JSON.stringify({ version: APPROVAL_CHECKPOINT_SCHEMA_VERSION, checkpoints }, null, 2)}
+        `${JSON.stringify(
+          { version: APPROVAL_CHECKPOINT_SCHEMA_VERSION, checkpoints, decisions },
+          null,
+          2
+        )}
 `,
         "utf8"
       );
@@ -16261,9 +16370,16 @@ var ApprovalCheckpointStore = class {
       throw err;
     }
   }
-  /** Drop all checkpoints (tests / administrative reset). */
+  /**
+   * Persist checkpoints, preserving the on-disk decisions collection
+   * untouched (PR13 callers never wipe PR17 receipts).
+   */
+  saveCheckpoints(checkpoints) {
+    this.saveAll(checkpoints, this.loadAll().decisions);
+  }
+  /** Drop all checkpoints AND decision receipts (tests / administrative reset). */
   clear() {
-    this.saveCheckpoints([]);
+    this.saveAll([], []);
   }
   prune(checkpoints, now) {
     const live = checkpoints.map((c) => withExpiry(c, now));
@@ -16285,17 +16401,79 @@ var ApprovalCheckpointStore = class {
     return live.filter((c) => !evict.has(c.id));
   }
   mutate(now, apply) {
-    const next = this.prune(apply(this.loadCheckpoints()), now);
-    this.saveCheckpoints(next);
+    const { checkpoints, decisions } = this.loadAll();
+    const next = this.prune(apply(checkpoints), now);
+    this.saveAll(next, decisions);
     return next;
   }
   listCheckpoints(now = Date.now()) {
-    const loaded = this.loadCheckpoints();
+    const { checkpoints: loaded, decisions } = this.loadAll();
     const pruned = this.prune(loaded, now);
     if (pruned.length !== loaded.length || pruned.some((c, i) => c.status !== loaded[i]?.status)) {
-      this.saveCheckpoints(pruned);
+      this.saveAll(pruned, decisions);
     }
     return pruned;
+  }
+  pruneDecisions(decisions) {
+    const byTs = [...decisions].sort((a, b) => a.ts - b.ts || a.id.localeCompare(b.id));
+    const evict = /* @__PURE__ */ new Set();
+    const overflow = byTs.length - this.maxDecisions;
+    for (let i = 0; i < overflow; i += 1) evict.add(byTs[i]?.id ?? "");
+    const perSession = /* @__PURE__ */ new Map();
+    for (const receipt of byTs) {
+      const list = perSession.get(receipt.sessionID) ?? [];
+      list.push(receipt);
+      perSession.set(receipt.sessionID, list);
+    }
+    for (const list of perSession.values()) {
+      for (let i = 0; i < list.length - this.maxDecisionsPerSession; i += 1)
+        evict.add(list[i]?.id ?? "");
+    }
+    return byTs.filter((r) => !evict.has(r.id));
+  }
+  /**
+   * Append one ADVISORY decision receipt (hash-pinned, versioned, bounded).
+   * Receipts never create or satisfy approvals — see `DecisionReceipt`.
+   * Throws on a corrupt store (fail-closed) or malformed input.
+   */
+  appendDecisionReceipt(input) {
+    if (input.sessionID === "" || !HEX64_RE.test(input.inputHash)) {
+      throw new TypeError("appendDecisionReceipt requires a sessionID and a 64-hex inputHash");
+    }
+    if (!Number.isSafeInteger(input.policyVersion) || input.policyVersion < 1 || input.decision === "" || input.verdict === "" || input.effect === "") {
+      throw new TypeError(
+        "appendDecisionReceipt requires policyVersion>=1 and non-empty decision/verdict/effect"
+      );
+    }
+    const base = {
+      version: DECISION_RECEIPT_VERSION,
+      kind: input.kind ?? "policy-decision",
+      policyVersion: input.policyVersion,
+      decision: input.decision,
+      ...input.provider !== void 0 ? { provider: input.provider } : {},
+      ...input.model !== void 0 ? { model: input.model } : {},
+      inputHash: input.inputHash,
+      verdict: input.verdict,
+      effect: input.effect,
+      ts: input.ts ?? Date.now(),
+      sessionID: input.sessionID
+    };
+    const hash = computeDecisionReceiptHash(base);
+    const suffix = randomUUID4().replaceAll("-", "").slice(0, 16);
+    const receipt = { ...base, id: `pdr-${hash.slice(0, 12)}-${suffix}`, hash };
+    const { checkpoints, decisions } = this.loadAll();
+    this.saveAll(checkpoints, this.pruneDecisions([...decisions, receipt]));
+    return receipt;
+  }
+  /** All receipts (optionally one session's), oldest first. */
+  listDecisions(sessionID) {
+    const { decisions } = this.loadAll();
+    const sorted = [...decisions].sort((a, b) => a.ts - b.ts || a.id.localeCompare(b.id));
+    return sessionID === void 0 ? sorted : sorted.filter((r) => r.sessionID === sessionID);
+  }
+  /** Tamper check: recomputed hash equals the stored hash. */
+  verifyDecisionReceipt(receipt) {
+    return verifyDecisionReceiptHash(receipt);
   }
   getById(id, now = Date.now()) {
     return this.listCheckpoints(now).find((c) => c.id === id);
