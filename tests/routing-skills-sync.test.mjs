@@ -152,6 +152,47 @@ test('rewrites preserve each line ending and the trailing-newline shape', () => 
   assert.ok(rewritten.endsWith('\r\n'))
 })
 
+test('a missing trailing newline is preserved when the skills block ends the file', () => {
+  // Block form: the last item is the final line and carries no eol. Rewriting
+  // it must not invent a trailing newline.
+  const blockFixture = ['agents:', '  zeus:', '    skills:', '    - old-grant'].join('\n')
+  const blockGrants = { zeus: ['old-grant', 'new-grant'] }
+  const blockResult = applyRoutingSkills(blockFixture, blockGrants)
+  assert.deepEqual(blockResult.errors, [])
+  assert.equal(
+    blockResult.text,
+    ['agents:', '  zeus:', '    skills:', '    - old-grant', '    - new-grant'].join('\n'),
+  )
+  assert.ok(!blockResult.text.endsWith('\n'), 'no trailing newline may be invented')
+  assert.deepEqual(lintRoutingSkills(blockResult.text, blockGrants), [])
+  assert.equal(applyRoutingSkills(blockResult.text, blockGrants).text, blockResult.text)
+
+  // Inline form at EOF without a trailing newline.
+  const inlineFixture = ['agents:', '  zeus:', '    skills: []'].join('\n')
+  const inlineGrants = { zeus: ['worktrees'] }
+  const inlineResult = applyRoutingSkills(inlineFixture, inlineGrants)
+  assert.deepEqual(inlineResult.errors, [])
+  assert.equal(
+    inlineResult.text,
+    ['agents:', '  zeus:', '    skills:', '    - worktrees'].join('\n'),
+  )
+  assert.deepEqual(lintRoutingSkills(inlineResult.text, inlineGrants), [])
+
+  // Empty grants collapsing a block at EOF without a trailing newline.
+  const collapseResult = applyRoutingSkills(blockFixture, { zeus: [] })
+  assert.deepEqual(collapseResult.errors, [])
+  assert.equal(collapseResult.text, ['agents:', '  zeus:', '    skills: []'].join('\n'))
+  assert.deepEqual(lintRoutingSkills(collapseResult.text, { zeus: [] }), [])
+
+  // Bare `skills:` key at EOF (no items, no trailing newline): inserting the
+  // first grant must terminate the key line, and only that line.
+  const bareFixture = ['agents:', '  zeus:', '    skills:'].join('\n')
+  const bareResult = applyRoutingSkills(bareFixture, { zeus: ['worktrees'] })
+  assert.deepEqual(bareResult.errors, [])
+  assert.equal(bareResult.text, ['agents:', '  zeus:', '    skills:', '    - worktrees'].join('\n'))
+  assert.deepEqual(lintRoutingSkills(bareResult.text, { zeus: ['worktrees'] }), [])
+})
+
 test('a missing agent block is reported, never guessed', () => {
   const { errors } = applyRoutingSkills(FIXTURE, { ...skillsByAgent, demeter: ['simplify'] })
   assert.equal(errors.length, 1)

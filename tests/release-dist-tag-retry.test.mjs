@@ -449,6 +449,53 @@ test('beta/next write failures on the latest channel are tolerated as warnings',
   assert.match(step, /if ! dist_tag_write npm dist-tag add/)
   assert.match(step, /::warning::[^\n]*[Bb]est-effort/)
   assert.match(step, /\[ "\$TAG" = 'beta' \] \|\| \[ "\$TAG" = 'next' \]/)
+
+  // Execute the step's own write loop (not just its text): `latest` succeeds,
+  // the beta/next moves are refused with E403 by a fake npm, and the loop
+  // must suppress the helper's error annotation while its own continuation
+  // notice carries the ::warning:: — a best-effort move may emit no
+  // ::error:: at all.
+  const loopStart = step.indexOf('while IFS= read -r TAG; do')
+  const loopEndMarker = 'done <<< "$ACTIONS"'
+  const loopEnd = step.indexOf(loopEndMarker, loopStart)
+  assert.ok(loopStart > 0 && loopEnd > loopStart, 'expected the dist-tag write loop in the step')
+  const writeLoop = dedent(step.slice(loopStart, loopEnd + loopEndMarker.length))
+  const output = runWithHelpers(
+    [
+      "TARGET_VER='2.7.1'",
+      "REGISTRY='https://registry.npmjs.org'",
+      "RELEASE_TAG='latest'",
+      "ACTIONS=$'latest\\nbeta\\nnext'",
+      writeLoop,
+      "echo 'LOOP_COMPLETED'",
+      '',
+    ].join('\n'),
+    {
+      overrides: [
+        "npm() { if [ \"$4\" = 'beta' ] || [ \"$4\" = 'next' ]; then echo 'npm error code E403' >&2; return 1; fi; return 0; }",
+        'read_dist_tags() { echo \'{"latest":"2.7.1","beta":"2.4.0","next":"2.4.0"}\'; }',
+        '',
+      ].join('\n'),
+    },
+  )
+  assert.match(output, /LOOP_COMPLETED/, `the loop must continue past beta/next:\n${output}`)
+  assert.match(output, /::warning::[^\n]*Best-effort dist-tag move for 'beta' to 2\.7\.1 failed/)
+  assert.match(output, /::warning::[^\n]*Best-effort dist-tag move for 'next' to 2\.7\.1 failed/)
+  assert.match(
+    output,
+    /(?:^|\n)npm [^\n]*failed with an authentication error and was not retried/,
+    'the helper must still report the classified failure (as plain log text)',
+  )
+  assert.doesNotMatch(
+    output,
+    /::(?:error|warning)::npm /,
+    'the helper must emit no annotation at all for a best-effort move; the loop notice below is the annotation',
+  )
+  assert.doesNotMatch(
+    output,
+    /::error::/,
+    'a best-effort beta/next move must not emit ::error:: anywhere',
+  )
 })
 
 test('a stale next tag is advanced with dist-tag add, never removed', () => {

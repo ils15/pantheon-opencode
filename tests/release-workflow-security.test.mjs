@@ -146,19 +146,30 @@ test('credentials and mutations occur only after immutable validation', () => {
   assert.doesNotMatch(workflow, /continue-on-error:\s*true/)
   assert.doesNotMatch(workflow, /\|\|\s*(?:true|:)(?:\s|$)/m)
   assert.doesNotMatch(workflow, /\bSKIP\b/i)
-  // WARNING/WARN are banned everywhere except the dist-tag reconcile step:
-  // beta/next moves on the latest channel are best-effort by operator
-  // decision, while `latest` (and beta on the beta channel) stay
-  // fail-closed. That step's warning/error contract is pinned and executed
-  // in release-dist-tag-retry.test.mjs, so exempt only its text here.
-  const reconcile = workflow.indexOf('- name: Reconcile and assert npm dist-tags')
-  assert.ok(reconcile >= 0)
-  const afterReconcile = workflow.slice(reconcile).search(/\n {6}- (?:name:|uses:)/)
-  const outsideReconcile =
-    afterReconcile > 0
-      ? workflow.slice(0, reconcile) + workflow.slice(reconcile + afterReconcile)
-      : workflow.slice(0, reconcile)
-  assert.doesNotMatch(outsideReconcile, /\b(?:WARNING|WARN)\b/i)
+  // WARNING/WARN are banned everywhere except the three best-effort
+  // dist-tag sites: beta/next moves on the latest channel are best-effort by
+  // operator decision, while `latest` (and beta on the beta channel) stay
+  // fail-closed. That contract is pinned and executed in
+  // release-dist-tag-retry.test.mjs, so exempt only those three sites here.
+  // Exempting the whole reconcile step (the old approach) relied on finding
+  // the next `- name:`/`- uses:` step and silently exempted every later
+  // step when the next step began with `- id:` instead.
+  const warningSites = [
+    /::warning::Best-effort dist-tag move for[^\n]*/,
+    /console\.warn\(`::warning::Best-effort dist-tag 'beta'[^\n]*/,
+    /console\.warn\(`::warning::Best-effort dist-tag 'next'[^\n]*/,
+  ]
+  let outsideWarningSites = workflow
+  for (const site of warningSites) {
+    const occurrences = outsideWarningSites.match(new RegExp(site.source, 'g')) ?? []
+    assert.equal(
+      occurrences.length,
+      1,
+      `expected exactly one exempted warning site matching ${site}`,
+    )
+    outsideWarningSites = outsideWarningSites.replace(site, '')
+  }
+  assert.doesNotMatch(outsideWarningSites, /\b(?:WARNING|WARN)\b/i)
   assert.doesNotMatch(workflow, /\bfallback\b/i)
 })
 
@@ -309,7 +320,12 @@ test('dist-tag reconciliation waits for npm registry visibility before mutating 
   assert.match(reconcileStep, /version_present/)
   assert.match(reconcileStep, /failure_class "\$output"/)
   assert.match(reconcileStep, /while \[ "\$attempt" -le 5 \]/)
-  assert.match(reconcileStep, /::error::npm \$\* failed/)
+  // Fail-closed moves keep the ::error:: annotation via the helper's
+  // default; best-effort moves suppress it (the write loop's continuation
+  // notice is their annotation), so the literal prefix is parameterised.
+  assert.match(reconcileStep, /local annotation='::error::'/)
+  assert.match(reconcileStep, /DIST_TAG_BEST_EFFORT/)
+  assert.match(reconcileStep, /\$\{annotation\}npm \$\* failed/)
   // Auth failures are deterministic: the retry gate must never admit them.
   // (Contract covered behaviourally by tests/release-dist-tag-retry.test.mjs.)
   assert.doesNotMatch(reconcileStep, /retryable_error/)
