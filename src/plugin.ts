@@ -136,6 +136,11 @@ import { DECISION_POINT_REGISTRY } from './pantheon/decision-points.ts'
 import { observePromptSurface } from './pantheon/decision-prompt-surface.ts'
 import { createTelemetrySink, type TelemetrySink } from './pantheon/decision-telemetry.ts'
 import {
+  discoverWorkflowManifests,
+  renderWorkflowPrompt,
+  type WorkflowManifest,
+} from './pantheon/declarative-workflows.ts'
+import {
   createEnforcementGuard,
   normalizeDelegationAgent,
   readOnlyRegistry,
@@ -974,7 +979,56 @@ function expandCommandTemplate(template: string, rawArgs: string): string {
   return args ? `${template}\n\n${args}`.trim() : template.trim()
 }
 
+// PR9 declarative workflows: builtin manifests live in src/workflows/*.json;
+// project manifests in .opencode/workflows/*.json win on id. Discovery never
+// throws into the command transform — invalid files are simply not registered
+// here (the CI validate-workflows gate fails the build on them instead).
+function discoverWorkflowManifestsForTransform(): ReadonlyMap<string, WorkflowManifest> {
+  try {
+    const builtinCandidates = [
+      fileURLToPath(new URL('workflows', import.meta.url)),
+      fileURLToPath(new URL('../workflows', import.meta.url)),
+      path.join(activeHostWorkspaceDir ?? process.cwd(), 'src', 'workflows'),
+    ]
+    const builtinDir = builtinCandidates.find((candidate) => existsSync(candidate))
+    const projectDir = path.join(activeHostWorkspaceDir ?? process.cwd(), '.opencode', 'workflows')
+    return discoverWorkflowManifests({
+      ...(builtinDir !== undefined ? { builtinDir } : {}),
+      projectDir,
+    }).manifests
+  } catch {
+    return new Map()
+  }
+}
+
 function transformCommands(draft: CommandDraft, sessionDomain?: V2SessionDomain): void {
+  // PR9 declarative workflows: discovered once per transform; workflow-backed
+  // commands render the typed execution plan, everything else keeps legacy.
+  const workflowManifests = discoverWorkflowManifestsForTransform()
+  const sendCommandPrompt = async (
+    invocation: unknown,
+    buildText: (rawArgs: string) => string,
+  ): Promise<void> => {
+    const promptFn = (
+      sessionDomain as { prompt?: (input: Record<string, unknown>) => Promise<unknown> }
+    )?.prompt
+    if (typeof promptFn !== 'function' || !invocation || typeof invocation !== 'object') {
+      return
+    }
+    const inv = invocation as {
+      sessionID?: string
+      prompt?: Record<string, unknown> & { text?: string }
+      delivery?: string
+    }
+    if (typeof inv.sessionID !== 'string' || !inv.sessionID) return
+    const rawArgs = typeof inv.prompt?.text === 'string' ? inv.prompt.text : ''
+    await promptFn.call(sessionDomain, {
+      ...(inv.prompt ?? {}),
+      sessionID: inv.sessionID,
+      text: buildText(rawArgs),
+      ...(inv.delivery !== undefined ? { delivery: inv.delivery } : {}),
+    })
+  }
   // OpenCode 2.2+ CommandEditor exposes `draft.add(definition)` to register
   // slash commands directly from the plugin (single-command install support).
   //
@@ -1006,7 +1060,12 @@ function transformCommands(draft: CommandDraft, sessionDomain?: V2SessionDomain)
           }
           if (typeof inv.sessionID !== 'string' || !inv.sessionID) return
           const rawArgs = typeof inv.prompt?.text === 'string' ? inv.prompt.text : ''
-          const text = expandCommandTemplate(template, rawArgs)
+          // PR9: workflow-backed commands render the typed plan; all
+          // other commands keep legacy $ARGUMENTS expansion unchanged.
+          const workflow = workflowManifests.get(cmd.name)
+          const text = workflow
+            ? renderWorkflowPrompt(workflow, rawArgs).text
+            : expandCommandTemplate(template, rawArgs)
           await promptFn.call(sessionDomain, {
             ...(inv.prompt ?? {}),
             sessionID: inv.sessionID,
@@ -1027,6 +1086,25 @@ function transformCommands(draft: CommandDraft, sessionDomain?: V2SessionDomain)
           } catch {
             /* ignore duplicate command registration */
           }
+        }
+      }
+      // PR9: register discovered workflow manifests that are not canonical
+      // commands (canonical /pantheon-teamwork already exists — never duplicated).
+      for (const workflow of workflowManifests.values()) {
+        if (CANONICAL_SLASH_COMMANDS.some((cmd) => cmd.name === workflow.id)) continue
+        try {
+          maybeAdd.call(draft, {
+            name: workflow.id,
+            description: workflow.description,
+            execute: async (invocation?: unknown) => {
+              await sendCommandPrompt(
+                invocation,
+                (rawArgs) => renderWorkflowPrompt(workflow, rawArgs).text,
+              )
+            },
+          })
+        } catch {
+          /* ignore duplicate command registration */
         }
       }
     }
