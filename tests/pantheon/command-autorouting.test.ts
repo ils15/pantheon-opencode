@@ -21,6 +21,10 @@ const COUNCIL_PROMPT =
   'Ask zeus and the council: multiple perspectives on this architecture trade-off'
 const TEAMWORK_PROMPT =
   'Use teamwork: run parallel specialists on frontend, backend and database together'
+const PT_AUDIT_PROMPT = 'me ajuda a auditar a segurança desse repo'
+const PT_AMBIGUOUS_PROMPT =
+  'auditar a segurança desse repo e rodar como refatoração completa em várias etapas'
+const PT_NO_SIGNAL_PROMPT = 'corrige o typo no README'
 
 function assertNeverDispatches(suggestion: CommandAutoroutingSuggestion): void {
   assert.equal(suggestion.autoDispatch, false, 'suggestion must never auto-dispatch')
@@ -298,5 +302,82 @@ testFileAndRiskHintSignals()
 testDeterministicAndPure()
 testInvalidInputAbstains()
 testUsageCounterCountsCanonicalNamesOnlyAndStaysBounded()
+
+function testPtBrAuditPromptSuggestsAudit(): void {
+  // Exact manual-validation prompt: accent-folded PT signals must suggest the
+  // same command as the EN equivalent (auditar + seguranca = 2 hits).
+  const audit = suggestCommandForPrompt(PT_AUDIT_PROMPT)
+  assertNeverDispatches(audit)
+  assert.equal(audit.decision, 'suggest')
+  assert.equal(audit.command, '/pantheon-audit')
+  assert.ok(audit.confidence >= 0.7, `PT audit confidence ${audit.confidence}`)
+
+  const full = suggestCommandForPrompt(
+    'auditar a segurança do repositório e revisar vulnerabilidades',
+  )
+  assert.equal(full.decision, 'suggest')
+  assert.equal(full.command, '/pantheon-audit')
+}
+
+function testPtBrAmbiguousAbstainsWithTierUpData(): void {
+  const ambiguous = suggestCommandForPrompt(PT_AMBIGUOUS_PROMPT)
+  assertNeverDispatches(ambiguous)
+  assert.equal(ambiguous.decision, 'abstain')
+  assert.equal(ambiguous.command, null)
+  assert.equal(ambiguous.suggestTierUp, true)
+}
+
+function testPtBrNoSignalAbstains(): void {
+  const noSignal = suggestCommandForPrompt(PT_NO_SIGNAL_PROMPT)
+  assertNeverDispatches(noSignal)
+  assert.equal(noSignal.decision, 'abstain')
+  assert.equal(noSignal.command, null)
+  assert.equal(noSignal.confidence, 0)
+  assert.equal(noSignal.suggestTierUp, false)
+}
+
+function testPtBrDomainSignals(): void {
+  const focus = suggestCommandForPrompt('manter foco na sessão: focar só no slice de auth')
+  assert.equal(focus.decision, 'suggest')
+  assert.equal(focus.command, '/pantheon-focus')
+  assert.equal(focus.pinScope, 'conversation-only-non-durable')
+
+  const forge = suggestCommandForPrompt(
+    'quero criar um novo agente especialista para o nosso stack GeoServer',
+  )
+  assert.equal(forge.decision, 'suggest')
+  assert.equal(forge.command, '/pantheon-forge')
+  assert.equal(forge.requiresConfirm, true)
+
+  const deepwork = suggestCommandForPrompt('projeto grande de migração completa em várias etapas')
+  assert.equal(deepwork.decision, 'suggest')
+  assert.equal(deepwork.command, '/pantheon-deepwork')
+
+  const council = suggestCommandForPrompt(
+    'quero debater com o conselho uma decisão colegiada sobre a arquitetura',
+  )
+  assert.equal(council.decision, 'suggest')
+  assert.equal(council.command, '/pantheon')
+  assert.equal(council.councilTierHint, 'council')
+
+  const teamwork = suggestCommandForPrompt(
+    'vamos trabalhar em equipe com um time de agentes em paralelo',
+  )
+  assert.equal(teamwork.decision, 'suggest')
+  assert.equal(teamwork.command, null)
+  assert.equal(teamwork.councilTierHint, 'teamwork')
+
+  // Kill-switch now produces a visible differential for PT prompts too.
+  const off = suggestCommandForPrompt(PT_AUDIT_PROMPT, {
+    env: { [COMMAND_AUTOSUGGEST_ENV]: '0' },
+  })
+  assert.equal(off.decision, 'abstain')
+  assert.equal(off.command, null)
+}
+
+testPtBrAuditPromptSuggestsAudit()
+testPtBrAmbiguousAbstainsWithTierUpData()
+testPtBrNoSignalAbstains()
+testPtBrDomainSignals()
 
 console.log('command autorouting tests passed')
