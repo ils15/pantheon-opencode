@@ -1,4 +1,9 @@
 import {
+  type CommandAutoroutingOptions,
+  type CommandAutoroutingSuggestion,
+  suggestCommandForPrompt,
+} from './command-autorouting.ts'
+import {
   decideLocalForTurn,
   requiresStructuredInterview,
   STRUCTURED_INTERVIEW_GUIDANCE,
@@ -46,6 +51,13 @@ export interface PromptApplicationResult {
   skillsSource: SkillsSource
   /** Always present: explains the skill outcome, including every empty selection. */
   reason: PromptApplicationReason
+  /**
+   * PR15 wired at runtime: the autosuggest advisory that was appended to the
+   * prompt text. Present only when a suggestion line was appended; absent on
+   * abstain, kill-switch-off, or an inactive decision (prompt untouched).
+   * Advisory only — `autoDispatch` stays false, nothing is ever dispatched.
+   */
+  commandSuggestion?: CommandAutoroutingSuggestion
 }
 
 export interface SkillSourceResolution {
@@ -231,6 +243,63 @@ export function applyTurnDecisionToPrompt(
   }
 }
 
+/** Marker inside the one-line autosuggest advisory; also the idempotency key. */
+const COMMAND_SUGGESTION_MARKER = 'pantheon-command-suggestion:v1'
+
+function commandSuggestionGuidance(suggestion: CommandAutoroutingSuggestion): string | null {
+  if (suggestion.decision !== 'suggest') return null
+  const confirmSuffix = suggestion.requiresConfirm
+    ? '; explicit user confirmation required first'
+    : ''
+  const pinSuffix = suggestion.pinScope ? '; conversation-only non-durable pin' : ''
+  if (suggestion.command) {
+    return (
+      `\n[${COMMAND_SUGGESTION_MARKER}] Pantheon command suggestion ` +
+      `(advisory only, never dispatched): ${suggestion.command}${confirmSuffix}${pinSuffix}.`
+    )
+  }
+  if (suggestion.councilTierHint) {
+    return (
+      `\n[${COMMAND_SUGGESTION_MARKER}] Pantheon tier hint ` +
+      `(advisory only, never dispatched): ${suggestion.councilTierHint} tier${confirmSuffix}${pinSuffix}.`
+    )
+  }
+  return null
+}
+
+/**
+ * PR15 runtime wiring: classify `sourceText` and append a ONE-LINE advisory
+ * suggestion to `prompt.text` (same idempotent marker pattern as the PR8
+ * interview guidance). Returns the suggestion when a line was appended (or
+ * was already present), otherwise null and leaves the prompt byte-identical.
+ *
+ * Abstain and kill-switch-off append NOTHING. The classifier is consulted
+ * with the caller's options untouched — the production caller passes none,
+ * so the real `PANTHEON_COMMAND_AUTOSUGGEST` env is honored at runtime, even
+ * for keyword-override prompts. Nothing is ever dispatched from here.
+ */
+export function applyCommandSuggestionToPrompt(
+  prompt: unknown,
+  sourceText: unknown,
+  options?: CommandAutoroutingOptions,
+): CommandAutoroutingSuggestion | null {
+  try {
+    if (prompt === null || typeof prompt !== 'object' || Array.isArray(prompt)) return null
+    if (typeof sourceText !== 'string' || sourceText.trim().length === 0) return null
+    const target = prompt as Record<string, unknown>
+    if (typeof target.text !== 'string') return null
+    const suggestion = suggestCommandForPrompt(sourceText, options ?? {})
+    const guidance = commandSuggestionGuidance(suggestion)
+    if (guidance === null) return null
+    if (!target.text.includes(COMMAND_SUGGESTION_MARKER)) {
+      target.text = `${target.text}${guidance}`
+    }
+    return suggestion
+  } catch {
+    return null
+  }
+}
+
 /** True when the prompt already carries a decision-router marker. */
 export function hasDecisionRouterMarker(text: unknown): boolean {
   return typeof text === 'string' && MARKER_PATTERN.test(text)
@@ -240,6 +309,7 @@ export function hasDecisionRouterMarker(text: unknown): boolean {
 export async function applyDecisionRouterToPrompt(
   admission: unknown,
   requestText?: string,
+  autosuggestOptions?: CommandAutoroutingOptions,
 ): Promise<PromptApplicationResult> {
   const none = (reason: PromptApplicationReason): PromptApplicationResult => ({
     markerApplied: false,
@@ -268,7 +338,17 @@ export async function applyDecisionRouterToPrompt(
       sessionID: event.sessionID,
       messageID: event.messageID,
     })
-    return applyTurnDecisionToPrompt(prompt, decision)
+    const applied = applyTurnDecisionToPrompt(prompt, decision)
+    // PR15 wiring at this existing seam (the plugin prompt hook's only
+    // decision-router entry): append the autosuggest advisory after the
+    // turn-decision application, mirroring the interview-guidance guard —
+    // an inactive decision appends nothing. `TurnDecision` carries no
+    // gateStatus field, so the classifier runs on prompt text only here;
+    // its gate branch remains for programmatic consumers. `autosuggestOptions`
+    // is undefined in production, so the real process env kill-switch applies.
+    if (!decision.active) return applied
+    const commandSuggestion = applyCommandSuggestionToPrompt(prompt, text, autosuggestOptions)
+    return commandSuggestion ? { ...applied, commandSuggestion } : applied
   } catch {
     return none('invalid.payload')
   }

@@ -1,8 +1,12 @@
 import { strict as assert } from 'node:assert'
 import {
   COMMAND_AUTOSUGGEST_ENV,
+  COMMAND_USAGE_MAX_DISTINCT_KEYS,
   type CommandAutoroutingSuggestion,
+  getCommandUsageCounts,
   isCommandAutosuggestEnabled,
+  recordCommandInvocation,
+  resetCommandUsageCounts,
   suggestCommandForPrompt,
 } from '../../src/pantheon/command-autorouting.ts'
 
@@ -233,6 +237,54 @@ function testInvalidInputAbstains(): void {
   assert.equal(invalid.autoDispatch, false)
 }
 
+function testUsageCounterCountsCanonicalNamesOnlyAndStaysBounded(): void {
+  resetCommandUsageCounts()
+  recordCommandInvocation('pantheon-audit')
+  recordCommandInvocation('/pantheon-audit')
+  // Alias invocations resolve to the canonical name, never a separate series.
+  recordCommandInvocation('teamwork')
+  recordCommandInvocation('pantheon-teamwork')
+  const counts = getCommandUsageCounts()
+  assert.equal(counts['pantheon-audit'], 2)
+  assert.equal(counts['pantheon-teamwork'], 2, 'alias /teamwork counts as pantheon-teamwork')
+  assert.equal(counts.teamwork, undefined, 'alias name must not become its own key')
+
+  // Args / prompt text are never stored: anything that is not a bare command
+  // token is ignored outright, so secrets in arguments cannot enter the counter.
+  recordCommandInvocation('audit the security of this repo with secret prompt text')
+  recordCommandInvocation('pantheon-audit --some-secret-arg')
+  recordCommandInvocation('')
+  recordCommandInvocation(42)
+  recordCommandInvocation(null)
+  const serialized = JSON.stringify(getCommandUsageCounts())
+  assert.ok(!serialized.includes('secret'), 'counter must never serialize prompt/argument text')
+  assert.equal(getCommandUsageCounts()['pantheon-audit'], 2)
+
+  // The getter returns a snapshot: mutating it must not poison the counter.
+  const snapshot = getCommandUsageCounts()
+  try {
+    ;(snapshot as Record<string, number>)['pantheon-audit'] = 999
+  } catch {
+    // Frozen snapshot throws in strict mode; either way the counter is intact.
+  }
+  assert.equal(getCommandUsageCounts()['pantheon-audit'], 2)
+
+  // Bounded distinct keys: new keys past the cap are dropped, existing keys
+  // keep counting.
+  resetCommandUsageCounts()
+  for (let i = 0; i < COMMAND_USAGE_MAX_DISTINCT_KEYS + 10; i += 1) {
+    recordCommandInvocation(`cmd-${i}`)
+  }
+  assert.ok(
+    Object.keys(getCommandUsageCounts()).length <= COMMAND_USAGE_MAX_DISTINCT_KEYS,
+    'distinct keys must stay bounded',
+  )
+  recordCommandInvocation('cmd-0')
+  assert.equal(getCommandUsageCounts()['cmd-0'], 2, 'existing keys still count at the cap')
+  resetCommandUsageCounts()
+  assert.deepEqual(getCommandUsageCounts(), {})
+}
+
 testGoldenClearSingleDomainSuggestions()
 testFocusProactiveHintAnnouncesNonDurablePin()
 testForgeProactiveHintRequiresConfirm()
@@ -245,5 +297,6 @@ testGateOpenAbstainsLikeLocalDecisionRouter()
 testFileAndRiskHintSignals()
 testDeterministicAndPure()
 testInvalidInputAbstains()
+testUsageCounterCountsCanonicalNamesOnlyAndStaysBounded()
 
 console.log('command autorouting tests passed')

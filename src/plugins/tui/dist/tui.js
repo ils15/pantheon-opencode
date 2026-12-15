@@ -6601,6 +6601,7 @@ const CANONICAL_COMMAND_MD_FILES = Object.freeze([
 	"pantheon-forge.md",
 	"pantheon-model.md",
 	"pantheon-optimize.md",
+	"pantheon-teamwork.md",
 	"pantheon-vision.md"
 ]);
 const OBSOLETE_COMMAND_MD_FILES = Object.freeze([]);

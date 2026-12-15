@@ -4,7 +4,7 @@ agent: zeus
 ---
 # /pantheon-teamwork — Teamwork Orchestration
 
-**What:** The v2.8 teamwork path. Zeus auto-generates a typed `CounselQuestion` (objective, domains, risk, constraints, decisions_needed, evidence policy, ballot) from the prompt + deepwork plan schema + touched files, derives the council tier from signals via `pantheon_jev_decide` modes (`ask`/`rank`/`verify`) — never by manual tier picking — composes the route dynamically, and runs the work in DAG waves. (`/teamwork` is only the concept name; server slash aliases are unsupported — invoke `/pantheon-teamwork`.)
+**What:** The v2.8 teamwork path. Zeus auto-generates a typed `CounselQuestion` (objective, domains, risk, constraints, decisions_needed, evidence policy, ballot) from the prompt + deepwork plan schema + touched files, derives the council tier from signals via `pantheon_jev_decide` modes (`ask`/`rank`/`verify`) — never by manual tier picking — composes the route dynamically, and runs the work in DAG waves. (`/teamwork` is a registered alias of `/pantheon-teamwork`.)
 **Usage:** `/pantheon-teamwork <objective>` (add `broad council` only as an optional input signal that widens Tier-1; it is never required).
 
 ### Pre-exec structured interview (before any dispatch)

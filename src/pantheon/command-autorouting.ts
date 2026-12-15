@@ -333,7 +333,8 @@ function evaluate(input: CommandAutoroutingInput): CommandAutoroutingSuggestion 
         overrideSignal: override?.signal ?? null,
       })
     case 'teamwork':
-      // Hint-only: there is no invocable /pantheon-teamwork command yet.
+      // Hint-only by design: teamwork is a council tier hint; `command` stays
+      // null here (the /pantheon-teamwork command itself is invoked explicitly).
       return baseSuggestion({
         decision: 'suggest',
         command: null,
@@ -399,4 +400,65 @@ export function suggestCommandForPrompt(
     // Malformed accessors are invalid data; never suggest on failure.
     return abstain(['invalid input: malformed prompt input'])
   }
+}
+
+/**
+ * Bounded in-memory slash-command usage counter (privacy-safe aggregate).
+ *
+ * Chosen as the primary usage-evidence mechanism INSTEAD of a `command` token
+ * in the decision-telemetry allowlist (`decision-telemetry.ts`): telemetry is
+ * a per-event sanitisation sink with a closed schema, so a token there would
+ * record events, not an aggregate, and still need a second aggregation layer
+ * (plus schema churn for every consumer). This counter is aggregate-only by
+ * construction: canonical command name -> invocation count, in memory for
+ * this process, never persisted in this slice.
+ *
+ * Privacy contract: only a bare command token (`/pantheon-audit`, length-
+ * bounded) is accepted — anything else (spaces, `--args`, prompt text,
+ * non-strings) is ignored outright, so arguments can never enter a key.
+ * Known short aliases resolve to their canonical command, so evidence for a
+ * command is never fragmented across `/teamwork` vs `/pantheon-teamwork`;
+ * the plugin's `draft.add` execute closure additionally passes the canonical
+ * `cmd.name` directly (alias registrations share that closure).
+ */
+export const COMMAND_USAGE_MAX_DISTINCT_KEYS = 64
+
+const COMMAND_USAGE_TOKEN_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/
+
+const COMMAND_ALIAS_TO_CANONICAL: Readonly<Record<string, string>> = Object.freeze({
+  teamwork: 'pantheon-teamwork',
+  focus: 'pantheon-focus',
+  forge: 'pantheon-forge',
+  audit: 'pantheon-audit',
+})
+
+const commandUsageCounts = new Map<string, number>()
+
+/** Record one slash-command invocation by canonical name only. Never throws. */
+export function recordCommandInvocation(canonicalName: unknown): void {
+  try {
+    if (typeof canonicalName !== 'string') return
+    const token = canonicalName.trim().replace(/^\//, '').toLowerCase()
+    if (!COMMAND_USAGE_TOKEN_PATTERN.test(token)) return
+    const canonical = COMMAND_ALIAS_TO_CANONICAL[token] ?? token
+    const current = commandUsageCounts.get(canonical)
+    if (current !== undefined) {
+      commandUsageCounts.set(canonical, current + 1)
+      return
+    }
+    if (commandUsageCounts.size >= COMMAND_USAGE_MAX_DISTINCT_KEYS) return
+    commandUsageCounts.set(canonical, 1)
+  } catch {
+    // The counter must never throw into the command dispatch path.
+  }
+}
+
+/** Frozen snapshot of canonical-name -> count. Mutating it cannot poison the counter. */
+export function getCommandUsageCounts(): Readonly<Record<string, number>> {
+  return Object.freeze(Object.fromEntries(commandUsageCounts))
+}
+
+/** Test/diagnostic helper: clear all recorded counts. */
+export function resetCommandUsageCounts(): void {
+  commandUsageCounts.clear()
 }
