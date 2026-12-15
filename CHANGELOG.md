@@ -13,6 +13,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+## [v2.8.0] - 2026-12-15
+
+### 🆕 What's New
+- **Memory Unified** — one surface over the memory stores, with graph edges between entries
+- **Teamwork Orchestration** — tiered counsel, best-of-n worktrees, goal loops, declarative workflows
+- **Evidence Gates** — deterministic review lenses, design-evidence and policy gates, durable approvals
+- **Traces Propagated** — W3C trace context across dispatches, with opt-in OpenTelemetry export
+- **Eval Harness Grown** — expanded swe-eval harness and an automated host acceptance leg
+- **Experimental A2A** — agent card and task adapter for agent-to-agent interop
+
+### Added
+- **memory** — unify the memory stores with graph edges between entries (PR3)
+- **playbook** — add the ACE playbook loop, accumulating reusable playbooks from step outcomes (PR4)
+- **review** — add deterministic review lenses with fixed scoring rubrics (PR5)
+- **goal** — add a goal loop runner and trigger scheduler for multi-step objectives (PR6)
+- **worktree** — add best-of-n worktree orchestration: competing attempts, one winner kept (PR7)
+- **teamwork** — add teamwork orchestration with tiered counsel by stakes (PR8)
+- **workflow** — add declarative workflow manifests with a CI validator gate (PR9)
+- **observability** — add W3C trace propagation and opt-in OpenTelemetry export (PR10)
+- **interop** — add an experimental A2A agent card and task adapter (PR11)
+- **eval** — expand the swe-eval harness and automate the host acceptance leg (PR12)
+- **approval** — persist durable approval checkpoints across sessions (PR13)
+- **routing** — add advisory command autorouting suggestions for ambiguous commands (PR15)
+- **evidence** — add the deterministic design-evidence gates contract (PR16)
+- **policy** — add policy decision gates (PR17)
+
+### Changed
+- **commands** — contract the command registry, fix stale audits, and deprecate `pantheon-model`
+- **roadmap** — align the roadmap to v2.7.4 and record evidence-gated architecture decisions
+
+### Fixed
+- **tui** — repair the ledger merge dead code, argv safety, routing EOF newline, and release annotation noise
+- **integration** — repair playbook-loop types and the memory doc contract broken at integration
+
+### ⚠️ Known Issues
+- **interactive-tui** — interactive Pantheon panel behavior is not yet sandbox-verified; PTY launch/render smoke only
+
 ## [v2.7.4] - 2026-12-15
 
 ### Fixed
