@@ -17,6 +17,9 @@
  *     `opts.todos`: "  [id] description — status". Omitted when the todo
  *     source is absent, disabled, unscoped (no sessionID), fails, or has
  *     no pending todos.
+ *   - "<playbook_context>" — bounded ACE playbook excerpt (PR4) from
+ *     `opts.playbooks` (workspace-scoped, no sessionID needed). Omitted when
+ *     the source is absent, disabled, fails, or has no eligible rules.
  *
  * @module compaction-context
  */
@@ -58,6 +61,17 @@ export interface CompactionTodoSource {
   list(sessionID: string): Promise<TodoLike[]>
 }
 
+/**
+ * Source for the ACE `<playbook_context>` section (PR4). Workspace-scoped
+ * (playbooks are per-stack files, not per-session), so — unlike goals/todos —
+ * it does not need a sessionID. `load()` returns a ready-made block (see
+ * `buildPlaybookContextBlock` in playbook-loop.ts) or undefined.
+ */
+export interface CompactionPlaybookSource {
+  enabled: boolean
+  load(): Promise<string | undefined>
+}
+
 export interface CompactionContextOptions {
   /** Scope to this session; omit to skip the per-session sections. */
   sessionID?: string
@@ -65,6 +79,8 @@ export interface CompactionContextOptions {
   goals?: CompactionGoalSource
   /** Todo source for <todo_context> (optional — omitted when absent). */
   todos?: CompactionTodoSource
+  /** Playbook source for <playbook_context> (optional — omitted when absent). */
+  playbooks?: CompactionPlaybookSource
 }
 
 // ─── Sections ──────────────────────────────────────────────────────────
@@ -125,6 +141,28 @@ async function todoContextBlock(opts: CompactionContextOptions): Promise<string 
   return `<todo_context>\n${lines.join('\n')}`
 }
 
+/**
+ * ACE `<playbook_context>` block (PR4): bounded curated rules in the dynamic
+ * context rebuilt per compaction — never the static prompt prefix. Omitted
+ * when the source is absent/disabled, throws (logged, fail-open), or empty.
+ */
+async function playbookContextBlock(opts: CompactionContextOptions): Promise<string | undefined> {
+  const source = opts.playbooks
+  if (source === undefined || !source.enabled) return undefined
+  let block: string | undefined
+  try {
+    block = await source.load()
+  } catch (err: unknown) {
+    const reason = err instanceof Error ? err.message : String(err)
+    log.warn(`compaction playbook context failed: ${reason}`)
+    return undefined
+  }
+  if (!block?.trim()) return undefined
+  return block.trim().startsWith('<playbook_context>')
+    ? block.trim()
+    : `<playbook_context>\n${block.trim()}`
+}
+
 // ─── Build ─────────────────────────────────────────────────────────────
 
 /**
@@ -135,13 +173,18 @@ async function todoContextBlock(opts: CompactionContextOptions): Promise<string 
 export async function buildCompactionContext(
   opts: CompactionContextOptions = {},
 ): Promise<string[]> {
-  const [mission, todo] = await Promise.all([missionContextBlock(opts), todoContextBlock(opts)])
+  const [mission, todo, playbook] = await Promise.all([
+    missionContextBlock(opts),
+    todoContextBlock(opts),
+    playbookContextBlock(opts),
+  ])
 
   // Totally-empty state → nothing to preserve; a lone directive is noise.
-  if (mission === undefined && todo === undefined) return []
+  if (mission === undefined && todo === undefined && playbook === undefined) return []
 
   const blocks: string[] = [`<pantheon-context directive>\n${PANTHEON_COMPACTION_DIRECTIVE}`]
   if (mission !== undefined) blocks.push(mission)
   if (todo !== undefined) blocks.push(todo)
+  if (playbook !== undefined) blocks.push(playbook)
   return blocks
 }
