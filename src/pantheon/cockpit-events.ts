@@ -16,12 +16,19 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
-import { type BoardMessageTag, getSharedBus } from './bus.ts'
+import { type BoardMessageTag, getSharedBus, type TraceContextEventFields } from './bus.ts'
+import {
+  isSpanId,
+  isTraceId,
+  type OtelSpanRecord,
+  type SpanAttributeValue,
+  sanitizeSpanAttributes,
+} from './otel-exporter.ts'
 import { resolveSharedPantheonRoot } from './tool-context.ts'
 
 export type AttentionCategory = 'decision' | 'failure' | 'review' | 'stuck' | 'quota'
 
-export interface PersistedCockpitEvent {
+export interface PersistedCockpitEvent extends TraceContextEventFields {
   readonly kind: string
   readonly timestamp: number
   readonly agent: string
@@ -33,7 +40,29 @@ export interface PersistedCockpitEvent {
   readonly attentionCategory?: AttentionCategory
 }
 
+/**
+ * Local waterfall record: one finished span per JSONL line in the sibling
+ * `.pantheon/telemetry/waterfall.jsonl` (same fail-open telemetry directory
+ * and redaction posture as cockpit-events; kept separate so span retention
+ * does not evict cockpit attention events and vice versa).
+ */
+export interface WaterfallSpanRecord {
+  readonly kind: 'span'
+  readonly timestamp: number
+  readonly name: string
+  readonly traceId: string
+  readonly spanId: string
+  readonly parentSpanId?: string
+  readonly traceparent: string
+  readonly startTimeUnixNano: string
+  readonly endTimeUnixNano: string
+  readonly durationMs: number
+  readonly status: 'ok' | 'error'
+  readonly attributes: Readonly<Record<string, SpanAttributeValue>>
+}
+
 const MAX_RETAINED_EVENTS = 160
+const MAX_RETAINED_SPANS = 500
 
 function isAttentionCategory(value: unknown): value is AttentionCategory {
   return (
@@ -45,17 +74,33 @@ function isAttentionCategory(value: unknown): value is AttentionCategory {
   )
 }
 
-function resolveCockpitTelemetryPath(workspaceDir: string): string {
+function resolveTelemetryFilePath(workspaceDir: string, filename: string): string {
   const root = resolveSharedPantheonRoot(workspaceDir)
   const dir = join(root, '.pantheon', 'telemetry')
   mkdirSync(dir, { recursive: true })
   const canonicalDir = realpathSync(dir)
-  const target = resolve(canonicalDir, 'cockpit-events.ndjson')
+  const target = resolve(canonicalDir, filename)
   const prefix = canonicalDir.endsWith(sep) ? canonicalDir : `${canonicalDir}${sep}`
   if (!target.startsWith(prefix)) {
     throw new Error('Cockpit telemetry path escapes .pantheon/telemetry boundary')
   }
   return target
+}
+
+function resolveCockpitTelemetryPath(workspaceDir: string): string {
+  return resolveTelemetryFilePath(workspaceDir, 'cockpit-events.ndjson')
+}
+
+/** Validated trace fields worth persisting from an untrusted parsed line/event. */
+function validatedTraceFields(source: Partial<TraceContextEventFields>): TraceContextEventFields {
+  return {
+    ...(isTraceId(source.traceId) ? { traceId: source.traceId } : {}),
+    ...(isSpanId(source.spanId) ? { spanId: source.spanId } : {}),
+    ...(isSpanId(source.parentSpanId) ? { parentSpanId: source.parentSpanId } : {}),
+    ...(typeof source.traceparent === 'string' && source.traceparent
+      ? { traceparent: source.traceparent }
+      : {}),
+  }
 }
 
 /** Append one normalized event line to `.pantheon/telemetry/cockpit-events.ndjson`, capping history. */
@@ -102,6 +147,88 @@ export function emitApprovalCheckpointDecisionEvent(
   })
 }
 
+/**
+ * Append one span to `.pantheon/telemetry/waterfall.jsonl` (fail-open).
+ * Attributes are re-sanitized on write so a caller-built span can never leak
+ * prompts/secrets into the local waterfall even if it skipped sanitization.
+ */
+export function appendWaterfallSpan(workspaceDir: string, span: OtelSpanRecord): void {
+  try {
+    if (!isTraceId(span.traceId) || !isSpanId(span.spanId)) return
+    const record: WaterfallSpanRecord = {
+      kind: 'span',
+      timestamp: Date.now(),
+      name: span.name,
+      traceId: span.traceId,
+      spanId: span.spanId,
+      ...(isSpanId(span.parentSpanId) ? { parentSpanId: span.parentSpanId } : {}),
+      traceparent: span.traceparent,
+      startTimeUnixNano: span.startTimeUnixNano,
+      endTimeUnixNano: span.endTimeUnixNano,
+      durationMs: span.durationMs,
+      status: span.status === 'error' ? 'error' : 'ok',
+      attributes: sanitizeSpanAttributes(span.attributes),
+    }
+    const filePath = resolveTelemetryFilePath(workspaceDir, 'waterfall.jsonl')
+    appendFileSync(filePath, `${JSON.stringify(record)}\n`, 'utf8')
+    const lines = readFileSync(filePath, 'utf8').split(/\r?\n/).filter(Boolean)
+    if (lines.length > MAX_RETAINED_SPANS) {
+      writeFileSync(filePath, `${lines.slice(-MAX_RETAINED_SPANS).join('\n')}\n`, 'utf8')
+    }
+  } catch {
+    /* telemetry recording is strictly best-effort */
+  }
+}
+
+/** Read recent waterfall span records (fail-open, validated). */
+export function readWaterfallSpans(workspaceDir: string, limit = 100): WaterfallSpanRecord[] {
+  try {
+    const root = resolveSharedPantheonRoot(workspaceDir)
+    const filePath = join(root, '.pantheon', 'telemetry', 'waterfall.jsonl')
+    if (!existsSync(filePath)) return []
+    const lines = readFileSync(filePath, 'utf8').split(/\r?\n/).filter(Boolean)
+    const out: WaterfallSpanRecord[] = []
+    for (const line of lines.slice(-limit)) {
+      try {
+        const parsed = JSON.parse(line) as Partial<WaterfallSpanRecord>
+        if (
+          parsed.kind !== 'span' ||
+          !isTraceId(parsed.traceId) ||
+          !isSpanId(parsed.spanId) ||
+          typeof parsed.name !== 'string' ||
+          typeof parsed.traceparent !== 'string'
+        ) {
+          continue
+        }
+        out.push({
+          kind: 'span',
+          timestamp: typeof parsed.timestamp === 'number' ? parsed.timestamp : Date.now(),
+          name: parsed.name,
+          traceId: parsed.traceId,
+          spanId: parsed.spanId,
+          ...(isSpanId(parsed.parentSpanId) ? { parentSpanId: parsed.parentSpanId } : {}),
+          traceparent: parsed.traceparent,
+          startTimeUnixNano:
+            typeof parsed.startTimeUnixNano === 'string' ? parsed.startTimeUnixNano : '0',
+          endTimeUnixNano:
+            typeof parsed.endTimeUnixNano === 'string' ? parsed.endTimeUnixNano : '0',
+          durationMs: typeof parsed.durationMs === 'number' ? parsed.durationMs : 0,
+          status: parsed.status === 'error' ? 'error' : 'ok',
+          attributes:
+            parsed.attributes && typeof parsed.attributes === 'object'
+              ? sanitizeSpanAttributes(parsed.attributes as Record<string, unknown>)
+              : {},
+        })
+      } catch {
+        /* ignore malformed NDJSON line */
+      }
+    }
+    return out
+  } catch {
+    return []
+  }
+}
+
 /** Read recent persisted telemetry events (fail-open). */
 export function readCockpitBusEvents(workspaceDir: string, limit = 40): PersistedCockpitEvent[] {
   try {
@@ -135,6 +262,7 @@ export function readCockpitBusEvents(workspaceDir: string, limit = 40): Persiste
             ...(isAttentionCategory(parsed.attentionCategory)
               ? { attentionCategory: parsed.attentionCategory }
               : {}),
+            ...validatedTraceFields(parsed),
           })
         }
       } catch {
@@ -200,6 +328,7 @@ export function wireCockpitBusRecorder(workspaceDir: string): () => void {
         detail: `${ev.stepKey} (${ev.reason}) -> ${ev.success ? 'restored' : 'failed'}`,
         severity: ev.success ? 'warn' : 'error',
         stepKey: ev.stepKey,
+        ...validatedTraceFields(ev),
         ...(ev.success ? {} : { attentionCategory: 'failure' as const }),
       })
     }),
@@ -211,6 +340,7 @@ export function wireCockpitBusRecorder(workspaceDir: string): () => void {
         detail: `${ev.stepKey} [${ev.tool}] -> ${ev.allowed ? 'allowed' : 'blocked (RED required)'}`,
         severity: ev.allowed ? 'ok' : 'warn',
         stepKey: ev.stepKey,
+        ...validatedTraceFields(ev),
       })
     }),
     bus.on('themis:reflex:escalated', (ev) => {
@@ -232,6 +362,7 @@ export function wireCockpitBusRecorder(workspaceDir: string): () => void {
         detail: `${ev.taskID} receipt=${ev.receiptId}`,
         severity: 'ok',
         stepKey: ev.taskID,
+        ...validatedTraceFields(ev),
       })
     }),
     bus.on('swarm:stall:detected', (ev) => {
@@ -275,6 +406,7 @@ export function wireCockpitBusRecorder(workspaceDir: string): () => void {
               ? 'ok'
               : 'info',
         stepKey: ev.stepKey,
+        ...validatedTraceFields(ev),
         ...(ev.seq !== undefined ? { seq: ev.seq } : {}),
         ...(ev.action === 'failed' ? { attentionCategory: 'failure' as const } : {}),
       })
@@ -288,6 +420,7 @@ export function wireCockpitBusRecorder(workspaceDir: string): () => void {
         severity: 'info',
         ...(ev.sessionID ? { threadId: ev.sessionID } : {}),
         ...(ev.callID ? { stepKey: ev.callID } : {}),
+        ...validatedTraceFields(ev),
       })
     }),
     bus.on('subagent:stop', (ev) => {
@@ -300,7 +433,20 @@ export function wireCockpitBusRecorder(workspaceDir: string): () => void {
         severity: failed ? 'error' : 'ok',
         ...(ev.sessionID ? { threadId: ev.sessionID } : {}),
         ...(ev.callID ? { stepKey: ev.callID } : {}),
+        ...validatedTraceFields(ev),
         ...(failed ? { attentionCategory: 'failure' as const } : {}),
+      })
+    }),
+    bus.on('step:executed', (ev) => {
+      appendCockpitBusEvent(workspaceDir, {
+        kind: 'step:executed',
+        timestamp: ev.timestamp,
+        agent: ev.agent,
+        detail: `${ev.stepKey} ${ev.status} (${Math.round(ev.durationMs)}ms)`,
+        severity: ev.status === 'error' ? 'error' : 'ok',
+        stepKey: ev.stepKey,
+        ...validatedTraceFields(ev),
+        ...(ev.status === 'error' ? { attentionCategory: 'failure' as const } : {}),
       })
     }),
   ]

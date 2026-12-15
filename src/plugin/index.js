@@ -895,6 +895,208 @@ import {
 } from "node:fs";
 import { join as join2, resolve as resolve2, sep as sep2 } from "node:path";
 
+// src/pantheon/otel-exporter.ts
+import { randomBytes } from "node:crypto";
+var TRACE_ID_RE = /^[0-9a-f]{32}$/;
+var SPAN_ID_RE = /^[0-9a-f]{16}$/;
+var ZERO_TRACE_ID = "0".repeat(32);
+var ZERO_SPAN_ID = "0".repeat(16);
+function isTraceId(value) {
+  return typeof value === "string" && TRACE_ID_RE.test(value) && value !== ZERO_TRACE_ID;
+}
+function isSpanId(value) {
+  return typeof value === "string" && SPAN_ID_RE.test(value) && value !== ZERO_SPAN_ID;
+}
+function formatTraceparent(traceId, spanId) {
+  return `00-${traceId}-${spanId}-01`;
+}
+function parseTraceparent(value) {
+  if (typeof value !== "string") return void 0;
+  const match = /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/.exec(value.trim());
+  if (!match) return void 0;
+  const [, version, traceId, spanId, flags] = match;
+  if (version !== "00" || !isTraceId(traceId) || !isSpanId(spanId)) return void 0;
+  return { traceId, spanId, sampled: (Number.parseInt(flags ?? "00", 16) & 1) === 1 };
+}
+function randomHex(size, random) {
+  for (; ; ) {
+    const bytes = random(size);
+    let hex = "";
+    for (const byte of bytes) hex += byte.toString(16).padStart(2, "0");
+    if (hex !== "0".repeat(size * 2)) return hex;
+  }
+}
+function resolveParent(parent) {
+  if (typeof parent === "string") {
+    const parsed = parseTraceparent(parent);
+    return parsed ? { traceId: parsed.traceId, spanId: parsed.spanId } : void 0;
+  }
+  if (parent && isTraceId(parent.traceId) && isSpanId(parent.spanId)) {
+    return { traceId: parent.traceId, spanId: parent.spanId };
+  }
+  return void 0;
+}
+function createChildTraceContext(parent, random = (size) => randomBytes(size)) {
+  const resolved = resolveParent(parent);
+  const spanId = randomHex(8, random);
+  const traceId = resolved?.traceId ?? randomHex(16, random);
+  return {
+    traceId,
+    spanId,
+    ...resolved ? { parentSpanId: resolved.spanId } : {},
+    traceparent: formatTraceparent(traceId, spanId)
+  };
+}
+var DENIED_KEY_RE = /^(prompt|objective|content|text|message|messages|summary|detail|notes?|body|input|output|code|secret|password|passwd|credential|token|api[_-]?key|apikey|authorization|auth|cookie|file[_-]?content|source|seed|context|extra[_-]?context)$/i;
+var SECRET_VALUE_RE = /(sk-[a-z0-9_-]{8,}|gh[pousr]_[a-z0-9]{8,}|github_pat_[a-z0-9_]{8,}|AKIA[0-9A-Z]{12,}|xox[baprs]-[a-z0-9-]{8,}|bearer\s+[a-z0-9._-]{8,}|(?:password|passwd|secret|api[_-]?key|token)\s*[:=]\s*\S+|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i;
+var MAX_ATTRIBUTE_VALUE_CHARS = 128;
+var REDACTED = "[REDACTED]";
+function sanitizeStringValue(value) {
+  if (SECRET_VALUE_RE.test(value)) return REDACTED;
+  return value.length > MAX_ATTRIBUTE_VALUE_CHARS ? value.slice(0, MAX_ATTRIBUTE_VALUE_CHARS) : value;
+}
+function sanitizeSpanAttributes(input) {
+  const out = {};
+  for (const [key, value] of Object.entries(input)) {
+    if (!key || DENIED_KEY_RE.test(key)) continue;
+    if (typeof value === "string") out[key] = sanitizeStringValue(value);
+    else if (typeof value === "number" && Number.isFinite(value)) out[key] = value;
+    else if (typeof value === "boolean") out[key] = value;
+  }
+  return out;
+}
+function createSpanRecord(input) {
+  const { traceContext } = input;
+  const startMs = Number.isFinite(input.startMs) ? input.startMs : Date.now();
+  const endMs = Math.max(startMs, Number.isFinite(input.endMs) ? input.endMs : startMs);
+  return {
+    name: input.name,
+    traceId: traceContext.traceId,
+    spanId: traceContext.spanId,
+    ...traceContext.parentSpanId !== void 0 ? { parentSpanId: traceContext.parentSpanId } : {},
+    traceparent: traceContext.traceparent,
+    startTimeUnixNano: (BigInt(Math.trunc(startMs)) * 1000000n).toString(),
+    endTimeUnixNano: (BigInt(Math.trunc(endMs)) * 1000000n).toString(),
+    durationMs: Math.max(0, endMs - startMs),
+    status: input.status,
+    attributes: sanitizeSpanAttributes({
+      ...input.attributes ?? {},
+      // GenAI semantic convention attribute (open-telemetry/semantic-conventions-genai).
+      "gen_ai.operation.name": input.name
+    })
+  };
+}
+function toOtlpValue(value) {
+  if (typeof value === "string") return { stringValue: value };
+  if (typeof value === "number") {
+    return Number.isInteger(value) ? { intValue: String(value) } : { doubleValue: value };
+  }
+  return { boolValue: value };
+}
+function toOtlpJsonPayload(spans) {
+  return {
+    resourceSpans: [
+      {
+        resource: {
+          attributes: [{ key: "service.name", value: { stringValue: "pantheon-opencode" } }]
+        },
+        scopeSpans: [
+          {
+            scope: { name: "pantheon-opencode", version: "0.1.0" },
+            spans: spans.map((span) => ({
+              traceId: span.traceId,
+              spanId: span.spanId,
+              ...span.parentSpanId !== void 0 ? { parentSpanId: span.parentSpanId } : {},
+              name: span.name,
+              kind: 1,
+              startTimeUnixNano: span.startTimeUnixNano,
+              endTimeUnixNano: span.endTimeUnixNano,
+              attributes: Object.entries(span.attributes).map(([key, value]) => ({
+                key,
+                value: toOtlpValue(value)
+              })),
+              status: { code: span.status === "error" ? 2 : 1 }
+            }))
+          }
+        ]
+      }
+    ]
+  };
+}
+var DEFAULT_TIMEOUT_MS = 2e3;
+function resolveEndpoint(raw) {
+  const trimmed = raw?.trim();
+  if (!trimmed) return void 0;
+  if (trimmed.endsWith("/v1/traces")) return trimmed;
+  return trimmed.endsWith("/") ? `${trimmed}v1/traces` : `${trimmed}/v1/traces`;
+}
+var OtelHttpExporter = class _OtelHttpExporter {
+  enabled;
+  stats = { exported: 0, failures: 0 };
+  endpoint;
+  timeoutMs;
+  fetchFn;
+  constructor(options = {}) {
+    this.endpoint = resolveEndpoint(options.endpoint);
+    this.enabled = this.endpoint !== void 0;
+    this.timeoutMs = typeof options.timeoutMs === "number" && Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : DEFAULT_TIMEOUT_MS;
+    this.fetchFn = options.fetchFn ?? ((...args) => globalThis.fetch(...args));
+  }
+  static fromEnv(env = process.env, fetchFn) {
+    const timeoutRaw = Number(env.PANTHEON_OTEL_TIMEOUT_MS);
+    return new _OtelHttpExporter({
+      ...env.PANTHEON_OTEL_ENDPOINT ? { endpoint: env.PANTHEON_OTEL_ENDPOINT } : {},
+      ...Number.isFinite(timeoutRaw) && timeoutRaw > 0 ? { timeoutMs: timeoutRaw } : {},
+      ...fetchFn ? { fetchFn } : {}
+    });
+  }
+  /** Export one batch (per-step flush). Never throws; failures are counted. */
+  async exportSpans(spans) {
+    if (!this.enabled || !this.endpoint || spans.length === 0) {
+      return { exported: 0, failed: 0 };
+    }
+    const controller = new AbortController();
+    let timer;
+    try {
+      const fetchPromise = this.fetchFn(this.endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(toOtlpJsonPayload(spans)),
+        signal: controller.signal
+      });
+      const timeoutPromise = new Promise((_resolve, reject) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          reject(new Error(`OTLP export timed out after ${this.timeoutMs}ms`));
+        }, this.timeoutMs);
+        if (typeof timer === "object" && "unref" in timer) timer.unref();
+      });
+      const response = await Promise.race([fetchPromise, timeoutPromise]);
+      if (!response.ok) throw new Error(`OTLP export failed with status ${response.status}`);
+      this.stats.exported += spans.length;
+      return { exported: spans.length, failed: 0 };
+    } catch {
+      this.stats.failures += 1;
+      return { exported: 0, failed: 1 };
+    } finally {
+      if (timer !== void 0) clearTimeout(timer);
+    }
+  }
+};
+async function exportSpansFailOpen(exporter, spans) {
+  if (!exporter || spans.length === 0) return { exported: 0, failed: 0 };
+  try {
+    const result = await exporter.exportSpans(spans);
+    const rec = result;
+    return {
+      exported: typeof rec?.exported === "number" ? rec.exported : 0,
+      failed: typeof rec?.failed === "number" ? rec.failed : 0
+    };
+  } catch {
+    return { exported: 0, failed: 1 };
+  }
+}
+
 // src/pantheon/tool-context.ts
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
@@ -963,17 +1165,29 @@ function resolveSafeToolPath(workspaceDir, targetPath) {
 
 // src/pantheon/cockpit-events.ts
 var MAX_RETAINED_EVENTS = 160;
-function resolveCockpitTelemetryPath(workspaceDir) {
+var MAX_RETAINED_SPANS = 500;
+function resolveTelemetryFilePath(workspaceDir, filename) {
   const root = resolveSharedPantheonRoot(workspaceDir);
   const dir = join2(root, ".pantheon", "telemetry");
   mkdirSync(dir, { recursive: true });
   const canonicalDir = realpathSync2(dir);
-  const target = resolve2(canonicalDir, "cockpit-events.ndjson");
+  const target = resolve2(canonicalDir, filename);
   const prefix = canonicalDir.endsWith(sep2) ? canonicalDir : `${canonicalDir}${sep2}`;
   if (!target.startsWith(prefix)) {
     throw new Error("Cockpit telemetry path escapes .pantheon/telemetry boundary");
   }
   return target;
+}
+function resolveCockpitTelemetryPath(workspaceDir) {
+  return resolveTelemetryFilePath(workspaceDir, "cockpit-events.ndjson");
+}
+function validatedTraceFields(source) {
+  return {
+    ...isTraceId(source.traceId) ? { traceId: source.traceId } : {},
+    ...isSpanId(source.spanId) ? { spanId: source.spanId } : {},
+    ...isSpanId(source.parentSpanId) ? { parentSpanId: source.parentSpanId } : {},
+    ...typeof source.traceparent === "string" && source.traceparent ? { traceparent: source.traceparent } : {}
+  };
 }
 function appendCockpitBusEvent(workspaceDir, entry) {
   try {
@@ -984,6 +1198,34 @@ function appendCockpitBusEvent(workspaceDir, entry) {
     const lines = raw.split(/\r?\n/).filter(Boolean);
     if (lines.length > MAX_RETAINED_EVENTS) {
       writeFileSync(filePath, `${lines.slice(-MAX_RETAINED_EVENTS).join("\n")}
+`, "utf8");
+    }
+  } catch {
+  }
+}
+function appendWaterfallSpan(workspaceDir, span) {
+  try {
+    if (!isTraceId(span.traceId) || !isSpanId(span.spanId)) return;
+    const record2 = {
+      kind: "span",
+      timestamp: Date.now(),
+      name: span.name,
+      traceId: span.traceId,
+      spanId: span.spanId,
+      ...isSpanId(span.parentSpanId) ? { parentSpanId: span.parentSpanId } : {},
+      traceparent: span.traceparent,
+      startTimeUnixNano: span.startTimeUnixNano,
+      endTimeUnixNano: span.endTimeUnixNano,
+      durationMs: span.durationMs,
+      status: span.status === "error" ? "error" : "ok",
+      attributes: sanitizeSpanAttributes(span.attributes)
+    };
+    const filePath = resolveTelemetryFilePath(workspaceDir, "waterfall.jsonl");
+    appendFileSync(filePath, `${JSON.stringify(record2)}
+`, "utf8");
+    const lines = readFileSync2(filePath, "utf8").split(/\r?\n/).filter(Boolean);
+    if (lines.length > MAX_RETAINED_SPANS) {
+      writeFileSync(filePath, `${lines.slice(-MAX_RETAINED_SPANS).join("\n")}
 `, "utf8");
     }
   } catch {
@@ -1036,6 +1278,7 @@ function wireCockpitBusRecorder(workspaceDir) {
         detail: `${ev.stepKey} (${ev.reason}) -> ${ev.success ? "restored" : "failed"}`,
         severity: ev.success ? "warn" : "error",
         stepKey: ev.stepKey,
+        ...validatedTraceFields(ev),
         ...ev.success ? {} : { attentionCategory: "failure" }
       });
     }),
@@ -1046,7 +1289,8 @@ function wireCockpitBusRecorder(workspaceDir) {
         agent: ev.agent,
         detail: `${ev.stepKey} [${ev.tool}] -> ${ev.allowed ? "allowed" : "blocked (RED required)"}`,
         severity: ev.allowed ? "ok" : "warn",
-        stepKey: ev.stepKey
+        stepKey: ev.stepKey,
+        ...validatedTraceFields(ev)
       });
     }),
     bus.on("themis:reflex:escalated", (ev) => {
@@ -1067,7 +1311,8 @@ function wireCockpitBusRecorder(workspaceDir) {
         agent: ev.agent,
         detail: `${ev.taskID} receipt=${ev.receiptId}`,
         severity: "ok",
-        stepKey: ev.taskID
+        stepKey: ev.taskID,
+        ...validatedTraceFields(ev)
       });
     }),
     bus.on("swarm:stall:detected", (ev) => {
@@ -1104,6 +1349,7 @@ function wireCockpitBusRecorder(workspaceDir) {
         detail: `ephemeral/${ev.role} (${ev.action}) step=${ev.stepKey}`,
         severity: ev.action === "failed" ? "error" : ev.action === "completed" || ev.action === "cleaned" ? "ok" : "info",
         stepKey: ev.stepKey,
+        ...validatedTraceFields(ev),
         ...ev.seq !== void 0 ? { seq: ev.seq } : {},
         ...ev.action === "failed" ? { attentionCategory: "failure" } : {}
       });
@@ -1116,7 +1362,8 @@ function wireCockpitBusRecorder(workspaceDir) {
         detail: ev.description ? `${ev.tool}: ${ev.description}` : `${ev.tool} started`,
         severity: "info",
         ...ev.sessionID ? { threadId: ev.sessionID } : {},
-        ...ev.callID ? { stepKey: ev.callID } : {}
+        ...ev.callID ? { stepKey: ev.callID } : {},
+        ...validatedTraceFields(ev)
       });
     }),
     bus.on("subagent:stop", (ev) => {
@@ -1129,7 +1376,20 @@ function wireCockpitBusRecorder(workspaceDir) {
         severity: failed ? "error" : "ok",
         ...ev.sessionID ? { threadId: ev.sessionID } : {},
         ...ev.callID ? { stepKey: ev.callID } : {},
+        ...validatedTraceFields(ev),
         ...failed ? { attentionCategory: "failure" } : {}
+      });
+    }),
+    bus.on("step:executed", (ev) => {
+      appendCockpitBusEvent(workspaceDir, {
+        kind: "step:executed",
+        timestamp: ev.timestamp,
+        agent: ev.agent,
+        detail: `${ev.stepKey} ${ev.status} (${Math.round(ev.durationMs)}ms)`,
+        severity: ev.status === "error" ? "error" : "ok",
+        stepKey: ev.stepKey,
+        ...validatedTraceFields(ev),
+        ...ev.status === "error" ? { attentionCategory: "failure" } : {}
       });
     })
   ];
@@ -6052,6 +6312,7 @@ function buildAtomicStepPrompt(input) {
     `[ATOMIC STEP CONTRACT]`,
     `stepKey: ${input.stepKey}`,
     `agent: ${input.agent}`,
+    ...input.traceparent && parseTraceparent(input.traceparent) ? [`traceparent: ${input.traceparent}`] : [],
     `objective: ${input.objective}`,
     ...owned.length > 0 ? [`ownedFiles: ${owned.join(", ")}`] : [],
     ...forbidden.length > 0 ? [`forbiddenFiles: ${forbidden.join(", ")}`] : [],
@@ -6122,8 +6383,75 @@ async function runAtomicStepSubSession(input) {
   const ledgerRoot = input.ledgerRoot?.trim() ? input.ledgerRoot : resolveSharedPantheonRoot(cwd);
   const reuseId = typeof input.reuseSessionID === "string" && input.reuseSessionID.trim() !== "" ? input.reuseSessionID.trim() : void 0;
   const reusedSession = reuseId !== void 0;
+  const telemetryStartedAtMs = Date.now();
+  const traceContext = createChildTraceContext(input.parentTraceContext);
+  let telemetryFinished = false;
+  let telemetryDispatched = false;
+  let telemetryHandoffAtMs;
+  let telemetrySessionID = reuseId;
+  let telemetryTurns = 0;
+  const finishTelemetry = async (status) => {
+    if (telemetryFinished) return;
+    telemetryFinished = true;
+    try {
+      const endMs = Date.now();
+      const durationMs = Math.max(0, endMs - telemetryStartedAtMs);
+      const baseAttributes = {
+        stepKey,
+        agent,
+        status,
+        durationMs,
+        ...telemetryTurns > 0 ? { turnsUsed: telemetryTurns } : {},
+        ...telemetrySessionID ? { sessionID: telemetrySessionID } : {}
+      };
+      const spans = [
+        createSpanRecord({
+          name: "step.execute",
+          traceContext,
+          startMs: telemetryStartedAtMs,
+          endMs,
+          status,
+          attributes: baseAttributes
+        })
+      ];
+      if (telemetryDispatched) {
+        const handoffAtMs = telemetryHandoffAtMs ?? telemetryStartedAtMs;
+        spans.push(
+          createSpanRecord({
+            name: "agent.handoff",
+            traceContext: createChildTraceContext(traceContext),
+            startMs: handoffAtMs,
+            endMs: handoffAtMs,
+            status,
+            attributes: baseAttributes
+          })
+        );
+      }
+      for (const span of spans) appendWaterfallSpan(cwd, span);
+      getSharedBus().emit("step:executed", {
+        stepKey,
+        agent,
+        ...telemetrySessionID ? { sessionID: telemetrySessionID } : {},
+        status,
+        durationMs,
+        timestamp: endMs,
+        traceId: traceContext.traceId,
+        spanId: traceContext.spanId,
+        ...traceContext.parentSpanId ? { parentSpanId: traceContext.parentSpanId } : {},
+        traceparent: traceContext.traceparent
+      });
+      const exporter = input.otelExporter ?? OtelHttpExporter.fromEnv();
+      await exportSpansFailOpen(exporter, spans);
+    } catch {
+    }
+  };
   if (typeof sessionDomain?.prompt !== "function" || !reusedSession && typeof sessionDomain?.create !== "function") {
-    return { ok: false, stepKey, error: "host session.create/prompt domain unavailable" };
+    return {
+      ok: false,
+      stepKey,
+      error: "host session.create/prompt domain unavailable",
+      traceContext
+    };
   }
   if (!readStepLedger(ledgerRoot).steps[stepKey]) {
     const ckpt = await captureGitCheckpoint(cwd, stepKey);
@@ -6167,11 +6495,20 @@ async function runAtomicStepSubSession(input) {
       });
       createdId = typeof created?.id === "string" ? created.id : void 0;
       if (!createdId) {
-        return { ok: false, stepKey, error: "ctx.session.create returned no session id" };
+        await finishTelemetry("error");
+        return {
+          ok: false,
+          stepKey,
+          error: "ctx.session.create returned no session id",
+          traceContext
+        };
       }
     }
     const activeSessionId = createdId;
     dispatchAttempted = true;
+    telemetryDispatched = true;
+    telemetryHandoffAtMs = Date.now();
+    telemetrySessionID = activeSessionId;
     countStepDelegationHop(ledgerRoot, stepKey);
     for (let turn = 1; turn <= maxTurns; turn += 1) {
       const preTurnElapsed = Date.now() - startedAt;
@@ -6181,16 +6518,19 @@ async function runAtomicStepSubSession(input) {
         break;
       }
       turnsUsed = turn;
+      telemetryTurns = turn;
       const text2 = turn === 1 ? buildAtomicStepPrompt({
         stepKey,
         objective,
         agent,
         ...input.extraContext !== void 0 ? { extraContext: input.extraContext } : {},
         ...input.ownedFiles !== void 0 ? { ownedFiles: input.ownedFiles } : {},
-        ...input.forbiddenFiles !== void 0 ? { forbiddenFiles: input.forbiddenFiles } : {}
+        ...input.forbiddenFiles !== void 0 ? { forbiddenFiles: input.forbiddenFiles } : {},
+        traceparent: traceContext.traceparent
       }) : [
         `[ATOMIC STEP CONTINUATION turn ${turn}/${maxTurns}]`,
         `stepKey: ${stepKey}`,
+        `traceparent: ${traceContext.traceparent}`,
         `objective: ${objective}`,
         `Finish verification via pantheon_step_ledger(action="record_verification") and complete via pantheon_step_ledger(action="complete_step", stepKey="${stepKey}").`
       ].join("\n");
@@ -6257,9 +6597,11 @@ async function runAtomicStepSubSession(input) {
     tokensPersisted = true;
     if (haltedReason !== void 0) {
       const latest2 = readStepLedger(ledgerRoot).steps[stepKey];
+      await finishTelemetry("error");
       return {
         ok: false,
         stepKey,
+        traceContext,
         sessionID: activeSessionId,
         reusedSession,
         turnsUsed,
@@ -6276,9 +6618,11 @@ async function runAtomicStepSubSession(input) {
     const latest = readStepLedger(ledgerRoot).steps[stepKey];
     const payloadMissingError = input.requireFinishPayload === true && finishPayload === void 0 ? "missing valid step finish payload" : void 0;
     const ok2 = latest?.state === "done" && payloadMissingError === void 0;
+    await finishTelemetry(ok2 ? "ok" : "error");
     return {
       ok: ok2,
       stepKey,
+      traceContext,
       sessionID: activeSessionId,
       reusedSession,
       turnsUsed,
@@ -6295,9 +6639,11 @@ async function runAtomicStepSubSession(input) {
     if (dispatchAttempted && !tokensPersisted) {
       persistStepTokenUsage(ledgerRoot, stepKey, void 0);
     }
+    await finishTelemetry("error");
     return {
       ok: false,
       stepKey,
+      traceContext,
       ...createdId !== void 0 ? { sessionID: createdId } : {},
       reusedSession,
       ...turnsUsed > 0 ? { turnsUsed } : {},
@@ -29046,7 +29392,7 @@ function createV2LocalDecisionDefinition(options = {}) {
 }
 
 // src/pantheon/model-command.ts
-import { randomBytes } from "node:crypto";
+import { randomBytes as randomBytes2 } from "node:crypto";
 import { constants as constants5 } from "node:fs";
 import { lstat as lstat2, mkdir as mkdir8, open as open3, rename as rename7, unlink as unlink4 } from "node:fs/promises";
 import { homedir as homedir11 } from "node:os";
@@ -29139,7 +29485,7 @@ async function createTemporaryFile(path6) {
   const prefix = `.${basename9(path6)}.tmp-`;
   const flags = constants5.O_WRONLY | constants5.O_CREAT | constants5.O_EXCL | NO_FOLLOW;
   for (let attempt = 0; attempt < 10; attempt += 1) {
-    const temporaryPath = join38(directory, `${prefix}${randomBytes(16).toString("hex")}`);
+    const temporaryPath = join38(directory, `${prefix}${randomBytes2(16).toString("hex")}`);
     try {
       return { path: temporaryPath, file: await open3(temporaryPath, flags, DEFAULT_FILE_MODE) };
     } catch (error) {

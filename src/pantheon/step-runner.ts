@@ -9,7 +9,19 @@
 
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { getSharedBus } from './bus.ts'
+import { appendWaterfallSpan } from './cockpit-events.ts'
 import { anchorCheckpointTree, captureGitCheckpoint } from './git-checkpoint.ts'
+import {
+  createChildTraceContext,
+  createSpanRecord,
+  exportSpansFailOpen,
+  OtelHttpExporter,
+  type OtelSpanExporterLike,
+  type OtelSpanRecord,
+  parseTraceparent,
+  type TraceContext,
+} from './otel-exporter.ts'
 import {
   readStepLedger,
   type StepState,
@@ -83,6 +95,10 @@ export interface AtomicStepRunInput {
   readonly getSessionCostUsd?: (
     sessionID: string,
   ) => Promise<number | undefined> | number | undefined
+  /** Parent W3C trace context (object or `traceparent` string) propagated to this step's span. */
+  readonly parentTraceContext?: TraceContext | string
+  /** Opt-in OTLP exporter seam; defaults to env-configured exporter (off when no endpoint). */
+  readonly otelExporter?: OtelSpanExporterLike
 }
 
 export interface AtomicStepRunResult {
@@ -102,6 +118,8 @@ export interface AtomicStepRunResult {
   /** Provider-reported `tokens.output` for the dispatch; absent when the host reported none. */
   readonly tokensOut?: number
   readonly error?: string
+  /** This step's span trace context (parent for nested child steps). */
+  readonly traceContext?: TraceContext
 }
 
 export interface ForkStepContextInput {
@@ -109,6 +127,7 @@ export interface ForkStepContextInput {
   readonly title?: string
   readonly agent?: string
   readonly fallbackSummary?: string
+  readonly parentTraceContext?: TraceContext | string
 }
 
 export interface ForkStepContextResult {
@@ -117,6 +136,7 @@ export interface ForkStepContextResult {
   readonly forked: boolean
   readonly mode: 'native_fork' | 'fallback_seed'
   readonly error?: string
+  readonly traceContext?: TraceContext
 }
 
 const VALID_FINISH_STATUS = new Set(['complete', 'partial', 'failed'])
@@ -207,6 +227,7 @@ export async function forkStepContext(
   sessionDomain: SubSessionDomainLike,
   input: ForkStepContextInput,
 ): Promise<ForkStepContextResult> {
+  const traceContext = createChildTraceContext(input.parentTraceContext)
   if (typeof sessionDomain?.fork === 'function') {
     try {
       const forked = await sessionDomain.fork({
@@ -216,7 +237,7 @@ export async function forkStepContext(
       })
       const id = typeof forked?.id === 'string' && forked.id.trim() ? forked.id.trim() : undefined
       if (id) {
-        return { ok: true, sessionID: id, forked: true, mode: 'native_fork' }
+        return { ok: true, sessionID: id, forked: true, mode: 'native_fork', traceContext }
       }
     } catch {
       /* fall through to deterministic fallback */
@@ -229,6 +250,7 @@ export async function forkStepContext(
       forked: false,
       mode: 'fallback_seed',
       error: 'host session.fork/create domain unavailable',
+      traceContext,
     }
   }
 
@@ -246,22 +268,24 @@ export async function forkStepContext(
         forked: false,
         mode: 'fallback_seed',
         error: 'ctx.session.create returned no session id',
+        traceContext,
       }
     }
     if (input.fallbackSummary?.trim() && typeof sessionDomain.prompt === 'function') {
       await sessionDomain.prompt({
         sessionID: createdId,
-        text: `[CONTEXT SEED from ${input.sourceSessionID}]\n${input.fallbackSummary.trim()}`,
+        text: `[CONTEXT SEED from ${input.sourceSessionID}]\ntraceparent: ${traceContext.traceparent}\n${input.fallbackSummary.trim()}`,
         ...(input.agent ? { agents: [{ name: input.agent }] } : {}),
       })
     }
-    return { ok: true, sessionID: createdId, forked: false, mode: 'fallback_seed' }
+    return { ok: true, sessionID: createdId, forked: false, mode: 'fallback_seed', traceContext }
   } catch (err: unknown) {
     return {
       ok: false,
       forked: false,
       mode: 'fallback_seed',
       error: err instanceof Error ? err.message : String(err),
+      traceContext,
     }
   }
 }
@@ -455,6 +479,7 @@ export function buildAtomicStepPrompt(input: {
   readonly extraContext?: string
   readonly ownedFiles?: readonly string[]
   readonly forbiddenFiles?: readonly string[]
+  readonly traceparent?: string
 }): string {
   const owned = input.ownedFiles?.map((f) => f.trim()).filter(Boolean) ?? []
   const forbidden = input.forbiddenFiles?.map((f) => f.trim()).filter(Boolean) ?? []
@@ -462,6 +487,9 @@ export function buildAtomicStepPrompt(input: {
     `[ATOMIC STEP CONTRACT]`,
     `stepKey: ${input.stepKey}`,
     `agent: ${input.agent}`,
+    ...(input.traceparent && parseTraceparent(input.traceparent)
+      ? [`traceparent: ${input.traceparent}`]
+      : []),
     `objective: ${input.objective}`,
     ...(owned.length > 0 ? [`ownedFiles: ${owned.join(', ')}`] : []),
     ...(forbidden.length > 0 ? [`forbiddenFiles: ${forbidden.join(', ')}`] : []),
@@ -561,11 +589,84 @@ export async function runAtomicStepSubSession(
       : undefined
   const reusedSession = reuseId !== undefined
 
+  // W3C trace context for this step: child of any parent traceparent, else a
+  // fresh root. Carried into the child prompt (below) and mirrored onto the
+  // step's bus event / waterfall / OTLP spans. Telemetry is fail-open: the
+  // finisher swallows every failure so it can never fail the step itself.
+  const telemetryStartedAtMs = Date.now()
+  const traceContext = createChildTraceContext(input.parentTraceContext)
+  let telemetryFinished = false
+  let telemetryDispatched = false
+  let telemetryHandoffAtMs: number | undefined
+  let telemetrySessionID: string | undefined = reuseId
+  let telemetryTurns = 0
+  const finishTelemetry = async (status: 'ok' | 'error'): Promise<void> => {
+    if (telemetryFinished) return
+    telemetryFinished = true
+    try {
+      const endMs = Date.now()
+      const durationMs = Math.max(0, endMs - telemetryStartedAtMs)
+      const baseAttributes: Record<string, unknown> = {
+        stepKey,
+        agent,
+        status,
+        durationMs,
+        ...(telemetryTurns > 0 ? { turnsUsed: telemetryTurns } : {}),
+        ...(telemetrySessionID ? { sessionID: telemetrySessionID } : {}),
+      }
+      const spans: OtelSpanRecord[] = [
+        createSpanRecord({
+          name: 'step.execute',
+          traceContext,
+          startMs: telemetryStartedAtMs,
+          endMs,
+          status,
+          attributes: baseAttributes,
+        }),
+      ]
+      if (telemetryDispatched) {
+        const handoffAtMs = telemetryHandoffAtMs ?? telemetryStartedAtMs
+        spans.push(
+          createSpanRecord({
+            name: 'agent.handoff',
+            traceContext: createChildTraceContext(traceContext),
+            startMs: handoffAtMs,
+            endMs: handoffAtMs,
+            status,
+            attributes: baseAttributes,
+          }),
+        )
+      }
+      for (const span of spans) appendWaterfallSpan(cwd, span)
+      getSharedBus().emit('step:executed', {
+        stepKey,
+        agent,
+        ...(telemetrySessionID ? { sessionID: telemetrySessionID } : {}),
+        status,
+        durationMs,
+        timestamp: endMs,
+        traceId: traceContext.traceId,
+        spanId: traceContext.spanId,
+        ...(traceContext.parentSpanId ? { parentSpanId: traceContext.parentSpanId } : {}),
+        traceparent: traceContext.traceparent,
+      })
+      const exporter = input.otelExporter ?? OtelHttpExporter.fromEnv()
+      await exportSpansFailOpen(exporter, spans)
+    } catch {
+      /* fail-open telemetry: never break step execution */
+    }
+  }
+
   if (
     typeof sessionDomain?.prompt !== 'function' ||
     (!reusedSession && typeof sessionDomain?.create !== 'function')
   ) {
-    return { ok: false, stepKey, error: 'host session.create/prompt domain unavailable' }
+    return {
+      ok: false,
+      stepKey,
+      error: 'host session.create/prompt domain unavailable',
+      traceContext,
+    }
   }
 
   // Ensure ledger entry + Git checkpoint baseline exist cleanly before sub-session starts
@@ -633,7 +734,13 @@ export async function runAtomicStepSubSession(
       })
       createdId = typeof created?.id === 'string' ? created.id : undefined
       if (!createdId) {
-        return { ok: false, stepKey, error: 'ctx.session.create returned no session id' }
+        await finishTelemetry('error')
+        return {
+          ok: false,
+          stepKey,
+          error: 'ctx.session.create returned no session id',
+          traceContext,
+        }
       }
     }
 
@@ -641,6 +748,9 @@ export async function runAtomicStepSubSession(
     // One hop per dispatch, the initial one included; extra turns in this same
     // sub-session are not new delegations.
     dispatchAttempted = true
+    telemetryDispatched = true
+    telemetryHandoffAtMs = Date.now()
+    telemetrySessionID = activeSessionId
     countStepDelegationHop(ledgerRoot, stepKey)
     for (let turn = 1; turn <= maxTurns; turn += 1) {
       const preTurnElapsed = Date.now() - startedAt
@@ -651,6 +761,7 @@ export async function runAtomicStepSubSession(
       }
 
       turnsUsed = turn
+      telemetryTurns = turn
       const text =
         turn === 1
           ? buildAtomicStepPrompt({
@@ -662,10 +773,12 @@ export async function runAtomicStepSubSession(
               ...(input.forbiddenFiles !== undefined
                 ? { forbiddenFiles: input.forbiddenFiles }
                 : {}),
+              traceparent: traceContext.traceparent,
             })
           : [
               `[ATOMIC STEP CONTINUATION turn ${turn}/${maxTurns}]`,
               `stepKey: ${stepKey}`,
+              `traceparent: ${traceContext.traceparent}`,
               `objective: ${objective}`,
               `Finish verification via pantheon_step_ledger(action="record_verification") and complete via pantheon_step_ledger(action="complete_step", stepKey="${stepKey}").`,
             ].join('\n')
@@ -744,9 +857,11 @@ export async function runAtomicStepSubSession(
 
     if (haltedReason !== undefined) {
       const latest = readStepLedger(ledgerRoot).steps[stepKey]
+      await finishTelemetry('error')
       return {
         ok: false,
         stepKey,
+        traceContext,
         sessionID: activeSessionId,
         reusedSession,
         turnsUsed,
@@ -769,9 +884,11 @@ export async function runAtomicStepSubSession(
         ? 'missing valid step finish payload'
         : undefined
     const ok = latest?.state === 'done' && payloadMissingError === undefined
+    await finishTelemetry(ok ? 'ok' : 'error')
     return {
       ok,
       stepKey,
+      traceContext,
       sessionID: activeSessionId,
       reusedSession,
       turnsUsed,
@@ -802,9 +919,11 @@ export async function runAtomicStepSubSession(
     if (dispatchAttempted && !tokensPersisted) {
       persistStepTokenUsage(ledgerRoot, stepKey, undefined)
     }
+    await finishTelemetry('error')
     return {
       ok: false,
       stepKey,
+      traceContext,
       ...(createdId !== undefined ? { sessionID: createdId } : {}),
       reusedSession,
       ...(turnsUsed > 0 ? { turnsUsed } : {}),
