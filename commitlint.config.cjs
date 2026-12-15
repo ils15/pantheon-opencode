@@ -94,6 +94,7 @@ module.exports = {
         'hooks',
         'security',
         'opencode-v2',
+        '2.8',
       ],
     ],
     'header-max-length': [2, 'always', 120],
