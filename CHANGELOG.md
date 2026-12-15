@@ -13,6 +13,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+## [v2.8.1] - 2026-12-15
+
+### 🆕 What's New
+- **Autorouting Wired** — prompt hook appends one-line advisory suggestions, never dispatched
+- **Kill-Switch Honored** — `PANTHEON_COMMAND_AUTOSUGGEST=0` disables suggestions at runtime
+- **Short Aliases** — `/teamwork`, `/audit`, `/focus`, `/forge` resolve to canonical commands
+- **PT-BR Signals** — classifier matches Portuguese prompts via accent folding
+- **Usage Counter** — bounded in-memory counts by canonical name, nothing persisted
+
+### Added
+- **routing** — wire the prompt hook to append a one-line advisory command suggestion; suggestions are never dispatched silently
+- **routing** — honor the `PANTHEON_COMMAND_AUTOSUGGEST` kill-switch (`0`/`false`/`off`/`no`) in the prompt hook at runtime
+- **routing** — add a bounded in-memory slash-command usage counter keyed by canonical name only; arguments and prompt text are never recorded
+- **commands** — register short aliases `/teamwork`, `/audit`, `/focus`, and `/forge` for their canonical `pantheon-*` commands
+
+### Fixed
+- **routing** — add PT-BR classifier signals (e.g. auditoria, seguranca, refatoracao, conselho) matched after diacritic folding, so accented prompts still match
+- **registry** — fix Phase-0 registry drift: ship `pantheon-teamwork.md`, correct the server-command count in the TUI legacy audit, and align registry docs and tests
+
 ## [v2.8.0] - 2026-12-15
 
 ### 🆕 What's New
