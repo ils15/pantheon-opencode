@@ -33,7 +33,8 @@
     "tests/pantheon/legacy-store-migration.test.ts",
     "tests/pantheon/step-ledger-dependencies.test.ts",
     "tests/pantheon/design-evidence.test.ts",
-    "tests/pantheon/best-of-n.test.ts"
+    "tests/pantheon/best-of-n.test.ts",
+    "tests/pantheon/a2a-adapter.test.ts"
   ],
   "exclude": ["node_modules", "dist", "src/plugins/tui"]
 }
