@@ -105,10 +105,12 @@ const OBSOLETE_AGENT_MD_FILES: readonly string[] = Object.freeze([
   'talos.md',
 ])
 
+// Mirrors the shipped commands/*.md files (the 8 server commands in
+// CANONICAL_SLASH_COMMANDS) — drift-pinned by tests/docs-command-registry.test.mjs.
+// `pantheon-consolidate.md` was listed here historically but never shipped.
 const CANONICAL_COMMAND_MD_FILES: readonly string[] = Object.freeze([
   'pantheon.md',
   'pantheon-audit.md',
-  'pantheon-consolidate.md',
   'pantheon-deepwork.md',
   'pantheon-focus.md',
   'pantheon-forge.md',
@@ -117,7 +119,10 @@ const CANONICAL_COMMAND_MD_FILES: readonly string[] = Object.freeze([
   'pantheon-vision.md',
 ])
 
-const OBSOLETE_COMMAND_MD_FILES: readonly string[] = Object.freeze(['pantheon-settings.md'])
+// No shipped commands/*.md file is currently obsolete. `pantheon-settings`
+// is a live TUI-registered slash command (src/plugins/tui/src/index.tsx),
+// not a retired server command file, so it must not be flagged obsolete here.
+const OBSOLETE_COMMAND_MD_FILES: readonly string[] = Object.freeze([])
 
 const CANONICAL_SKILL_IDS: readonly string[] = Object.freeze([
   'agent-coordination',

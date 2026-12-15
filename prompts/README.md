@@ -41,6 +41,8 @@ them; they are not invoked directly by filename. In particular:
 - The audit guidance is used by `/pantheon-audit`.
 - `sketch.prompt.md` has **no matching command file**, so it is available as a
   template only. There is currently no `/sketch` command.
+- `/pantheon-model` is a deprecated front-end for the `pantheon_model` tool
+  (prefer `/pantheon-settings` → **Models**); the example above still works.
 
 For the full command list, see the commands directory in the repository. For
 agent roles, see `docs/agents/README.md`.

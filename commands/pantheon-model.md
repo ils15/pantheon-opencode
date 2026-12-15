@@ -4,6 +4,12 @@ agent: zeus
 ---
 # /pantheon-model — Per-agent model overrides
 
+> **Deprecated front-end (still works):** prefer the **Models** tab in
+> `/pantheon-settings` (per-agent rows) or call the `pantheon_model` tool
+> directly. This slash command remains registered via both `commands/*.md`
+> and `draft.add` in `src/plugin.ts` as a visible alias front-end — it is
+> not silently removed.
+
 Use the deterministic `pantheon_model` tool for this command. Operates exclusively
 on `active-preset.json` `overrides.agents[agent]` (project or global). Never
 writes `.env` and never injects top-level `model`/`small_model` into `opencode.json`.

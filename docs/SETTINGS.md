@@ -60,9 +60,19 @@ read-only credential status without ever persisting secrets.
 
 ![Pantheon Settings Decision tab](assets/tui/settings-decision.png)
 
-### `Preset` — Global Tier & Vision Model
+### `Preset` — Global Tier, Vision & Per-Agent Models
 Switch the active global model tier (`none`, `free`, `eco`, `standard`, `teampro`,
 `max`, etc.) and configure the default `vision_describe` model (`opencode-vision.json`).
+
+The tab's **Per-agent models** group is the Settings-side management surface for
+per-agent overrides (`overrides.agents[agent]`): one row per canonical agent
+shows its effective override model (or `none` = inherit the preset/chat model).
+Cycling a row sets that agent's **project** override; cycling back to `none`
+resets it. Cycling from Settings clears any effort variant — for arbitrary
+`provider/model-id` values, `--effort`, and **global** scope (which requires
+explicit `confirm` + `authorize_global`), use the `pantheon_model` tool. The
+`/pantheon-model` slash command is a deprecated front-end for the same tool and
+still works.
 
 ![Pantheon Settings Preset tab](assets/tui/settings-preset.png)
 

@@ -452,8 +452,10 @@ async function main(): Promise<void> {
       'pantheon-settings',
       'pantheon-updates',
       'pantheon-whats-new',
+      'whats-new',
       'pantheon-artifacts',
       'pantheon-cockpit',
+      'pantheon-dispatch',
       'dispatch',
     ]) {
       assert.doesNotMatch(

@@ -88,12 +88,15 @@ import {
 import {
   buildPresetTab,
   clearActivePreset,
+  clearAgentModelOverride,
   globalActivePresetPath,
   PRESET_NONE,
   projectActivePresetPath,
   readActivePresetMarker,
+  readAgentModelOverrides,
   readConfiguredVisionModel,
   writeActivePreset,
+  writeAgentModelOverride,
   writeConfiguredVisionModel,
 } from './preset-state.ts'
 import { resolveLanguage } from './settings-i18n.ts'
@@ -1019,6 +1022,7 @@ function createWindowController(
       globalName: readActivePresetMarker(globalActivePresetPath())?.name ?? null,
       projectName: readActivePresetMarker(projectActivePresetPath())?.name ?? null,
       visionModel: readConfiguredVisionModel(),
+      agentOverrides: readAgentModelOverrides(projectActivePresetPath()),
     }
   }
 
@@ -1399,6 +1403,21 @@ function createWindowController(
         return {
           ok: false,
           reason: error instanceof Error ? error.message : 'preset marker write failed',
+        }
+      }
+    }
+    if (id.startsWith('preset.agent.')) {
+      const agent = id.slice('preset.agent.'.length)
+      try {
+        const path = projectActivePresetPath()
+        if (value === PRESET_NONE) clearAgentModelOverride(path, agent)
+        else writeAgentModelOverride(path, agent, value)
+        setPresetTick((tick) => tick + 1)
+        return { ok: true }
+      } catch (error) {
+        return {
+          ok: false,
+          reason: error instanceof Error ? error.message : 'per-agent model write failed',
         }
       }
     }

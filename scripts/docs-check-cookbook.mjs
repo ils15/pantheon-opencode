@@ -35,24 +35,117 @@ export const STALE_COOKBOOK_PATTERNS = [
   },
 ]
 
-function extractServerCommands(pluginSource) {
-  const blockMatch = /const CANONICAL_SLASH_COMMANDS[^=]*=\s*\[([\s\S]*?)\n\]/.exec(pluginSource)
-  if (!blockMatch) return []
-  return [...blockMatch[1].matchAll(/\bname:\s*['"]([a-z0-9-]+)['"]/g)].map((m) => m[1])
+/**
+ * Retired slash names that must never be resurrected as a command name or
+ * alias. `/pantheon-updates`, `/pantheon-whats-new` (`/whats-new`) and
+ * `/dispatch` (`/pantheon-dispatch`) were consolidated into
+ * `/pantheon-settings`, the automatic What's New card, and `/pantheon-cockpit`.
+ */
+export const RETIRED_COMMAND_NAMES = Object.freeze([
+  'pantheon-updates',
+  'pantheon-whats-new',
+  'whats-new',
+  'pantheon-dispatch',
+  'dispatch',
+])
+
+const COMMAND_TOKEN_RE = /^[a-z0-9][a-z0-9-]*$/
+
+function parseQuotedTokens(raw) {
+  if (!raw) return []
+  return [...raw.matchAll(/['"]([^'"]+)['"]/g)].map((m) => m[1])
 }
 
-function extractTuiCommands(tuiIndexSource) {
-  const layerNames = ['PantheonSessionCommandLayer', 'PantheonSettingsCommandLayer']
-  const found = new Set()
-  for (const layerName of layerNames) {
-    const start = tuiIndexSource.indexOf(`function ${layerName}`)
-    if (start === -1) continue
-    const slice = tuiIndexSource.slice(start, start + 2500)
-    for (const match of slice.matchAll(/slash:\s*\{\s*name:\s*['"]([a-z0-9-]+)['"]/g)) {
-      found.add(match[1])
+/**
+ * Registry-based command discovery (no positional windows): server commands
+ * come from the CANONICAL_SLASH_COMMANDS block in src/plugin.ts (including
+ * any per-entry `aliases: [...]`), TUI commands from every
+ * `slash: { name, aliases? }` registration in the TUI entry file. The prior
+ * extractor sliced 2500 chars after two layer functions and read `name:`
+ * only, so aliases were invisible and late registrations silently dropped.
+ */
+export function extractCommandRegistry({ pluginSource = '', tuiSource = '' } = {}) {
+  const server = []
+  const blockMatch = /const CANONICAL_SLASH_COMMANDS[^=]*=\s*\[([\s\S]*?)\n\]/.exec(pluginSource)
+  if (blockMatch) {
+    for (const match of blockMatch[1].matchAll(/\{\s*name:\s*['"]([a-z0-9-]+)['"]([\s\S]*?)\}/g)) {
+      const aliasBlock = /aliases:\s*\[([^\]]*)\]/.exec(match[2] ?? '')
+      server.push({
+        name: match[1],
+        aliases: aliasBlock ? parseQuotedTokens(aliasBlock[1]) : [],
+        source: 'server',
+      })
     }
   }
-  return [...found]
+
+  const tui = []
+  for (const match of tuiSource.matchAll(
+    /slash:\s*\{\s*name:\s*['"]([a-z0-9-]+)['"]\s*(?:,\s*aliases:\s*\[([^\]]*)\])?/g,
+  )) {
+    tui.push({
+      name: match[1],
+      aliases: match[2] ? parseQuotedTokens(match[2]) : [],
+      source: 'tui',
+    })
+  }
+
+  const commands = [...server, ...tui]
+  return { server, tui, commands, aliases: commands.flatMap((c) => c.aliases) }
+}
+
+/**
+ * Schema validation for the registry (deliberately not a golden exact set —
+ * new commands like /pantheon-teamwork may join): unique valid names,
+ * unique valid aliases that collide with nothing, no retired resurrections.
+ */
+export function validateCommandRegistry(registry) {
+  const findings = []
+  const commands = registry?.commands ?? []
+  const retired = new Set(RETIRED_COMMAND_NAMES)
+  const nameSources = new Map()
+  const aliasOwners = new Map()
+
+  for (const cmd of commands) {
+    if (!COMMAND_TOKEN_RE.test(cmd.name)) {
+      findings.push(`invalid command name '${cmd.name}' (${cmd.source ?? 'unknown'})`)
+    }
+    if (retired.has(cmd.name)) {
+      findings.push(`retired command /${cmd.name} resurrected (${cmd.source ?? 'unknown'})`)
+    }
+    const sources = nameSources.get(cmd.name) ?? []
+    sources.push(cmd.source ?? 'unknown')
+    nameSources.set(cmd.name, sources)
+    for (const alias of cmd.aliases ?? []) {
+      if (!COMMAND_TOKEN_RE.test(alias)) {
+        findings.push(`invalid alias '${alias}' for /${cmd.name}`)
+      }
+      if (retired.has(alias)) {
+        findings.push(
+          `retired alias /${alias} resurrected (of /${cmd.name}, ${cmd.source ?? 'unknown'})`,
+        )
+      }
+      const owners = aliasOwners.get(alias) ?? []
+      owners.push(cmd.name)
+      aliasOwners.set(alias, owners)
+    }
+  }
+
+  for (const [name, sources] of nameSources) {
+    if (sources.length > 1) {
+      findings.push(`duplicate command name /${name} (${sources.join(', ')})`)
+    }
+  }
+  for (const [alias, owners] of aliasOwners) {
+    if (owners.length > 1) {
+      findings.push(`duplicate alias /${alias} (of ${owners.map((o) => `/${o}`).join(', ')})`)
+    }
+    if (nameSources.has(alias)) {
+      findings.push(
+        `alias /${alias} (of ${owners.map((o) => `/${o}`).join(', ')}) collides with command /${alias}`,
+      )
+    }
+  }
+  return findings
 }
 
 function expectedMinorTag(version) {
@@ -64,7 +157,11 @@ function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-function checkCookbookDocument(label, content, { expectedTag, commands, coreMarkers }) {
+function checkCookbookDocument(
+  label,
+  content,
+  { expectedTag, commands, aliases = [], coreMarkers },
+) {
   const findings = []
   if (!expectedTag) {
     findings.push(`${label}: could not determine package.json major.minor version`)
@@ -81,6 +178,13 @@ function checkCookbookDocument(label, content, { expectedTag, commands, coreMark
     const cmdRe = new RegExp(`/${escapeRegExp(cmd)}(?![a-z0-9-])`)
     if (!cmdRe.test(content)) {
       findings.push(`${label}: missing documented command /${cmd}`)
+    }
+  }
+
+  for (const { alias, name } of aliases) {
+    const aliasRe = new RegExp(`/${escapeRegExp(alias)}(?![a-z0-9-])`)
+    if (!aliasRe.test(content)) {
+      findings.push(`${label}: missing documented alias /${alias} (of /${name})`)
     }
   }
 
@@ -109,16 +213,27 @@ export function checkCookbookParity(rootDir = ROOT) {
   const ptPath = join(rootDir, 'docs', 'pt-BR', 'guides', 'cookbook.md')
 
   if (!existsSync(pkgPath)) {
-    return { findings: ['package.json missing'], discoveredCommands: [], expectedTag: null }
+    return {
+      findings: ['package.json missing'],
+      discoveredCommands: [],
+      discoveredAliases: [],
+      registry: { server: [], tui: [], commands: [], aliases: [] },
+      expectedTag: null,
+    }
   }
   const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
   const expectedTag = expectedMinorTag(pkg.version)
 
-  const serverCommands = existsSync(pluginPath)
-    ? extractServerCommands(readFileSync(pluginPath, 'utf8'))
-    : []
-  const tuiCommands = existsSync(tuiPath) ? extractTuiCommands(readFileSync(tuiPath, 'utf8')) : []
-  const discoveredCommands = [...new Set([...serverCommands, ...tuiCommands])]
+  const registry = extractCommandRegistry({
+    pluginSource: existsSync(pluginPath) ? readFileSync(pluginPath, 'utf8') : '',
+    tuiSource: existsSync(tuiPath) ? readFileSync(tuiPath, 'utf8') : '',
+  })
+  findings.push(...validateCommandRegistry(registry))
+  const discoveredCommands = [...new Set(registry.commands.map((c) => c.name))]
+  const discoveredAliases = [...new Set(registry.aliases)]
+  const aliasOwners = registry.commands.flatMap((c) =>
+    c.aliases.map((alias) => ({ alias, name: c.name })),
+  )
 
   if (discoveredCommands.length === 0) {
     findings.push(
@@ -139,18 +254,19 @@ export function checkCookbookParity(rootDir = ROOT) {
       ...checkCookbookDocument(label, content, {
         expectedTag,
         commands: discoveredCommands,
+        aliases: aliasOwners,
         coreMarkers: REQUIRED_CORE_MARKERS,
       }),
     )
   }
 
-  return { findings, discoveredCommands, expectedTag }
+  return { findings, discoveredCommands, discoveredAliases, registry, expectedTag }
 }
 
 const isDirectRun = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href
 
 if (isDirectRun) {
-  const { findings, discoveredCommands, expectedTag } = checkCookbookParity(ROOT)
+  const { findings, discoveredCommands, discoveredAliases, expectedTag } = checkCookbookParity(ROOT)
   if (findings.length > 0) {
     console.error(`docs:check-cookbook failed (${findings.length} finding(s)):`)
     for (const finding of findings) {
@@ -159,7 +275,7 @@ if (isDirectRun) {
     process.exitCode = 1
   } else {
     console.log(
-      `docs:check-cookbook OK — EN + pt-BR cookbooks match ${expectedTag} (${discoveredCommands.length} commands, ${REQUIRED_CORE_MARKERS.length} core markers).`,
+      `docs:check-cookbook OK — EN + pt-BR cookbooks match ${expectedTag} (${discoveredCommands.length} commands, ${discoveredAliases.length} aliases, ${REQUIRED_CORE_MARKERS.length} core markers).`,
     )
   }
 }

@@ -29510,7 +29510,7 @@ var CANONICAL_SLASH_COMMANDS = [
   },
   {
     name: "pantheon-model",
-    description: "Inspect or configure per-agent model overrides in active-preset.json"
+    description: "Inspect or configure per-agent model overrides in active-preset.json (deprecated front-end \u2014 prefer /pantheon-settings Models tab or the pantheon_model tool; this command still works)"
   },
   {
     name: "pantheon-optimize",
@@ -29568,28 +29568,34 @@ function transformCommands(draft, sessionDomain) {
     if (typeof maybeAdd === "function") {
       for (const cmd of CANONICAL_SLASH_COMMANDS) {
         const template = readCanonicalCommandTemplate(cmd.name, cmd.description);
-        try {
-          maybeAdd.call(draft, {
-            name: cmd.name,
-            description: cmd.description,
-            execute: async (invocation) => {
-              const promptFn = sessionDomain?.prompt;
-              if (typeof promptFn !== "function" || !invocation || typeof invocation !== "object") {
-                return;
-              }
-              const inv = invocation;
-              if (typeof inv.sessionID !== "string" || !inv.sessionID) return;
-              const rawArgs = typeof inv.prompt?.text === "string" ? inv.prompt.text : "";
-              const text2 = expandCommandTemplate(template, rawArgs);
-              await promptFn.call(sessionDomain, {
-                ...inv.prompt ?? {},
-                sessionID: inv.sessionID,
-                text: text2,
-                ...inv.delivery !== void 0 ? { delivery: inv.delivery } : {}
-              });
-            }
+        const execute = async (invocation) => {
+          const promptFn = sessionDomain?.prompt;
+          if (typeof promptFn !== "function" || !invocation || typeof invocation !== "object") {
+            return;
+          }
+          const inv = invocation;
+          if (typeof inv.sessionID !== "string" || !inv.sessionID) return;
+          const rawArgs = typeof inv.prompt?.text === "string" ? inv.prompt.text : "";
+          const text2 = expandCommandTemplate(template, rawArgs);
+          await promptFn.call(sessionDomain, {
+            ...inv.prompt ?? {},
+            sessionID: inv.sessionID,
+            text: text2,
+            ...inv.delivery !== void 0 ? { delivery: inv.delivery } : {}
           });
-        } catch {
+        };
+        const registrations = [
+          { name: cmd.name, description: cmd.description },
+          ...(cmd.aliases ?? []).map((alias) => ({
+            name: alias,
+            description: `${cmd.description} (alias of /${cmd.name})`
+          }))
+        ];
+        for (const registration of registrations) {
+          try {
+            maybeAdd.call(draft, { ...registration, execute });
+          } catch {
+          }
         }
       }
     }
