@@ -1,7 +1,7 @@
 /**
  * Mandatory Fault-Localization & Reproduction Gate (`reproduction-gate.ts`).
  *
- * When a `@hermes` or `@talos` implementer runs inside a `bugfix` Step-Ledger
+ * When a `@hermes` implementer runs inside a `bugfix` Step-Ledger
  * task (`taskType === 'bugfix'`), blocks production source edits until a
  * failing reproduction test (`exitCode !== 0`) has been recorded via
  * `pantheon_step_ledger(action="record_reproduction", ...)`. Editing test or

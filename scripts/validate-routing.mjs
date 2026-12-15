@@ -4,7 +4,7 @@
  * validate-routing.mjs — Validate routing.yml consistency
  *
  * Checks:
- * - All 18 canonical agents present in routing.yml
+ * - All 8 canonical agents present in routing.yml (plus 7 ephemeral worker archetypes resolved via spawn_ephemeral; archetypes are not canonical routing agents)
  * - All routing.yml agents have canonical files
  * - Skills referenced exist in skills/
  * - Handoffs reference valid agents
