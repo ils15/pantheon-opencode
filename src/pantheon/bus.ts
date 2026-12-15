@@ -12,7 +12,22 @@
  * @module bus
  */
 
-export interface JobEventPayload {
+import type { TraceContext } from './otel-exporter.ts'
+
+/**
+ * Additive W3C trace-context fields mirrored onto applicable event payloads
+ * (see `otel-exporter.ts`). Optional-only: existing event shapes are unchanged.
+ */
+export interface TraceContextEventFields {
+  readonly traceId?: string | undefined
+  readonly spanId?: string | undefined
+  readonly parentSpanId?: string | undefined
+  readonly traceparent?: string | undefined
+}
+
+export type { TraceContext }
+
+export interface JobEventPayload extends TraceContextEventFields {
   readonly taskID: string
   readonly alias: string
   readonly agent: string
@@ -33,7 +48,7 @@ export interface ThemisReflexEventPayload {
   readonly resolved?: boolean | undefined
 }
 
-export interface ExecutionReceiptPayload {
+export interface ExecutionReceiptPayload extends TraceContextEventFields {
   readonly receiptId: string
   readonly taskID: string
   readonly agent: string
@@ -67,7 +82,7 @@ export interface ReviewVerdictEventPayload {
   readonly timestamp: number
 }
 
-export interface StepRollbackEventPayload {
+export interface StepRollbackEventPayload extends TraceContextEventFields {
   readonly stepKey: string
   readonly reason: string
   readonly restoredTree: string
@@ -76,7 +91,7 @@ export interface StepRollbackEventPayload {
 }
 
 /** A `pending` step whose last unmet dependency just completed (S1). */
-export interface StepUnlockedEventPayload {
+export interface StepUnlockedEventPayload extends TraceContextEventFields {
   readonly stepKey: string
   readonly unlockedBy: string
   readonly dependsOn: readonly string[]
@@ -84,7 +99,7 @@ export interface StepUnlockedEventPayload {
 }
 
 /** A step forced into `blocked` by an unmet/rolled-back dependency (S1). */
-export interface StepBlockedEventPayload {
+export interface StepBlockedEventPayload extends TraceContextEventFields {
   readonly stepKey: string
   readonly blockedBy: readonly string[]
   readonly reason: string
@@ -93,7 +108,7 @@ export interface StepBlockedEventPayload {
 }
 
 /** An ephemeral branch was merged (D05/D06) or discarded (S3). */
-export interface StepMergeEventPayload {
+export interface StepMergeEventPayload extends TraceContextEventFields {
   readonly stepKey: string
   readonly branch: string
   readonly baseHead: string
@@ -107,7 +122,7 @@ export interface StepMergeEventPayload {
   readonly timestamp: number
 }
 
-export interface ReproductionGateEventPayload {
+export interface ReproductionGateEventPayload extends TraceContextEventFields {
   readonly stepKey: string
   readonly agent: string
   readonly tool: string
@@ -152,7 +167,7 @@ export interface SwarmStallDetectedEventPayload {
   readonly timestamp: number
 }
 
-export interface EphemeralWorkerEventPayload {
+export interface EphemeralWorkerEventPayload extends TraceContextEventFields {
   readonly workerId: string
   readonly role: string
   readonly baseAgent: string
@@ -164,13 +179,23 @@ export interface EphemeralWorkerEventPayload {
   readonly timestamp: number
 }
 
-export interface SubagentLifecycleEventPayload {
+export interface SubagentLifecycleEventPayload extends TraceContextEventFields {
   readonly tool: string
   readonly agent: string
   readonly sessionID?: string
   readonly callID?: string
   readonly description?: string
   readonly status?: string
+  readonly timestamp: number
+}
+
+/** A step dispatch finished (step-runner telemetry mirror; additive trace fields). */
+export interface StepExecutedEventPayload extends TraceContextEventFields {
+  readonly stepKey: string
+  readonly agent: string
+  readonly sessionID?: string | undefined
+  readonly status: 'ok' | 'error'
+  readonly durationMs: number
   readonly timestamp: number
 }
 
@@ -189,6 +214,7 @@ export interface PantheonEventMap {
   'step:unlocked': StepUnlockedEventPayload
   'step:blocked': StepBlockedEventPayload
   'step:merge': StepMergeEventPayload
+  'step:executed': StepExecutedEventPayload
   'reproduction:gate': ReproductionGateEventPayload
   'board:message': BoardMessageEventPayload
   'swarm:stall:detected': SwarmStallDetectedEventPayload
