@@ -1,0 +1,40 @@
+{
+  "id": "pantheon-example-review",
+  "version": "1.0.0",
+  "description": "Example declarative workflow (test fixture, not shipped): scout, plan, build in a worktree, verify.",
+  "entryAgent": "zeus",
+  "inputs": [
+    { "name": "objective", "type": "string", "required": true },
+    {
+      "name": "mode",
+      "type": "string",
+      "required": false,
+      "default": "quick",
+      "enum": ["quick", "deep"]
+    },
+    { "name": "budget", "type": "number", "required": false, "default": 2 },
+    { "name": "council", "type": "boolean", "required": false, "default": false }
+  ],
+  "preconditions": ["clean-tree", "stack:node", "env:CI"],
+  "stages": [
+    { "id": "scout", "agent": "apollo", "depends_on": [], "parallel_safe": true },
+    { "id": "design", "agent": "athena", "depends_on": ["scout"], "parallel_safe": true },
+    {
+      "id": "build",
+      "agent": "hermes",
+      "depends_on": ["design"],
+      "parallel_safe": false,
+      "worktree": true
+    },
+    { "id": "verify", "agent": "themis", "depends_on": ["build"], "parallel_safe": true }
+  ],
+  "gates": [
+    { "stage": "design", "kind": "human_approval" },
+    { "stage": "build", "kind": "reproduction_red" },
+    { "stage": "build", "kind": "execution_receipt" },
+    { "stage": "verify", "kind": "test_slice" },
+    { "stage": "verify", "kind": "themis_review" },
+    { "stage": "verify", "kind": "ui_slop" },
+    { "stage": "verify", "kind": "design_evidence" }
+  ]
+}
