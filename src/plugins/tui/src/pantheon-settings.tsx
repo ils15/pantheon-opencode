@@ -68,17 +68,23 @@ import {
   draftDirty,
   type EffectiveOverrides,
   EMPTY_TAB,
+  ellipsizeEnd,
+  ellipsizeSettingsValue,
   findRow,
   isBehaviorDisabled,
   mergedOverrides,
   type OverridesLoad,
   type OverridesScope,
+  padCellsEnd,
   resetTab,
+  SETTINGS_NAME_WIDTH,
+  SETTINGS_VALUE_WIDTH,
   type SettingsDraft,
   type SettingsRow,
   type SettingsTab,
   serializeOverrides,
   setOverrideState,
+  settingsRowDetail,
   settledDraft,
   stageDefaults,
   stageValue,
@@ -427,8 +433,11 @@ function resolveRunningVersion(): string {
 
 // ── The window view (presentational; both surfaces render it) ──────────
 
-const NAME_WIDTH = 24
-const VALUE_WIDTH = 32
+// Column budgets live in pantheon-settings-state (shared with tests/GUI):
+// names end-ellipsize, model values middle-ellipsize (provider + :variant
+// survive), and the selected row repeats any clamped full text in the note.
+const NAME_WIDTH = SETTINGS_NAME_WIDTH
+const VALUE_WIDTH = SETTINGS_VALUE_WIDTH
 
 export function SettingsWindow(props: {
   version: string
@@ -479,7 +488,9 @@ export function SettingsWindow(props: {
       case 'autonomy':
         return pt ? 'Autonomia' : 'Autonomy'
       case 'j1':
-        return pt ? 'Filtro de Risco (J1)' : 'Risk Filter (J1)'
+        // Status-only surface (env-configured, read at startup) — say so in
+        // the tab title itself so nobody expects a cycler here (F2 copy).
+        return pt ? 'Filtro de Risco (J1) — status' : 'Risk Filter (J1) — status'
       case 'updates':
         return pt ? 'Atualizações' : 'Updates'
       case 'changelog':
@@ -505,16 +516,17 @@ export function SettingsWindow(props: {
           : 'Choose whether tough routing calls run locally (free) or on cloud models.'
       case 'j1':
         return pt
-          ? 'Filtro de risco antes de ações destrutivas ou externas (definido via env).'
-          : 'Risk check before destructive or external tool calls (configured via env).'
+          ? 'Apenas status — filtro de risco antes de ações destrutivas ou externas (definido via env, lido na inicialização; nada aqui altera).'
+          : 'Status only — risk check before destructive or external tool calls (configured via env, read at startup; nothing here changes it).'
       case 'tui':
         return pt
           ? 'Idioma, cores, barras e layout da barra lateral no terminal.'
           : 'Language, accent colors, gauges, and sidebar layout in the terminal.'
       case 'autonomy':
+        // Copy-only (F2): the runner exists since 2.8 — never imply it is absent.
         return pt
-          ? 'Limites mensais de gasto e continuação automática de tarefas.'
-          : 'Monthly spend limits and automatic task continuation guardrails.'
+          ? 'Limites mensais de gasto, orçamentos de decisão e o loop de continuação automática (roda quando ativado; vale após reiniciar).'
+          : 'Monthly spend limits, decision budgets, and the auto-continue loop (runs when enabled; applies after restart).'
       default:
         return undefined
     }
@@ -676,18 +688,42 @@ export function SettingsWindow(props: {
                     const display = () => props.draft()[row.id] ?? row.value
                     const staged = () => props.draft()[row.id] !== undefined
                     const gutter = () => (isSelected() ? '▸ ' : '  ')
+                    // Decoration budget: `< … >` / `[ … ]` = 4 cells, `[ref] ` = 6.
+                    const decoLen = () =>
+                      row.cycle !== undefined
+                        ? 4
+                        : row.action !== undefined
+                          ? 4
+                          : row.id.startsWith('autonomy.gradient.')
+                            ? 6
+                            : 0
+                    const coreBudget = () => VALUE_WIDTH - decoLen() - (staged() ? 2 : 0)
                     const valueCell = () => {
                       const formatted = formatValueDisplay(display())
-                      const raw =
-                        row.cycle !== undefined
-                          ? `< ${formatted} >`
-                          : row.action !== undefined
-                            ? `[ ${formatted} ]`
-                            : row.id.startsWith('autonomy.gradient.')
-                              ? `[ref] ${formatted}`
-                              : formatted
-                      const maxLen = VALUE_WIDTH - (staged() ? 2 : 0)
-                      return raw.length > maxLen ? `${raw.slice(0, maxLen - 1)}…` : raw
+                      // Middle-ellipsize model refs so provider + :variant survive.
+                      const core = ellipsizeSettingsValue(formatted, coreBudget())
+                      return row.cycle !== undefined
+                        ? `< ${core} >`
+                        : row.action !== undefined
+                          ? `[ ${core} ]`
+                          : row.id.startsWith('autonomy.gradient.')
+                            ? `[ref] ${core}`
+                            : core
+                    }
+                    // Full name/value repetition when clamped — selected row only
+                    // (the note column is the existing row-detail surface).
+                    const noteText = () => {
+                      const detail = isSelected()
+                        ? settingsRowDetail(row, {
+                            displayValue: formatValueDisplay(display()),
+                            nameWidth: NAME_WIDTH,
+                            valueWidth: coreBudget(),
+                          })
+                        : undefined
+                      const parts = [detail, row.note].filter(
+                        (part): part is string => part !== undefined && part !== '',
+                      )
+                      return parts.length > 0 ? parts.join(' · ') : undefined
                     }
                     return (
                       <box
@@ -703,7 +739,7 @@ export function SettingsWindow(props: {
                             fg={isSelected() ? accent() : props.fg}
                             {...(isSelected() ? { attributes: 1 } : {})}
                           >
-                            {`${gutter()}${row.name}`.padEnd(NAME_WIDTH + 2)}
+                            {`${gutter()}${padCellsEnd(ellipsizeEnd(row.name, NAME_WIDTH), NAME_WIDTH)}`}
                           </text>
                         </box>
                         <box width={2} flexShrink={0} />
@@ -721,15 +757,15 @@ export function SettingsWindow(props: {
                               fg={isSelected() ? selectedFg() : staged() ? accent() : props.muted}
                               {...(isSelected() || staged() ? { attributes: 1 } : {})}
                             >
-                              {`${valueCell()}${staged() ? ' ●' : ''}`.padEnd(VALUE_WIDTH)}
+                              {padCellsEnd(`${valueCell()}${staged() ? ' ●' : ''}`, VALUE_WIDTH)}
                             </text>
                           </box>
                           <box width={2} flexShrink={0} />
                         </Show>
-                        <Show when={row.note !== undefined}>
+                        <Show when={noteText() !== undefined}>
                           <box flexGrow={1} flexShrink={1}>
                             <text fg={isSelected() ? selectedNoteFg() : props.muted}>
-                              {row.note}
+                              {noteText()}
                             </text>
                           </box>
                         </Show>
@@ -1007,7 +1043,8 @@ function createWindowController(
           const colon = item.indexOf(': ')
           const emdash = item.indexOf('—')
           const sep = colon !== -1 ? colon : emdash
-          const title = sep !== -1 ? item.slice(0, sep).trim() : item.slice(0, 26)
+          // No pre-slice (F2): the name column owns the single ellipsis clamp.
+          const title = sep !== -1 ? item.slice(0, sep).trim() : item
           const detail = sep !== -1 ? item.slice(sep + (colon !== -1 ? 2 : 1)).trim() : item
           items.push({ title, detail, group: group.heading ?? undefined })
         }
@@ -1046,6 +1083,11 @@ function createWindowController(
     return input
   }
 
+  // F2 IA: display ORDER and tab ids deliberately unchanged — ids are the
+  // persisted/deep-link keys (pendingInitialTabId resolves by id), the
+  // safety-first order (Gates first) is the established muscle-memory flow,
+  // and no usage evidence justifies a reorder churn. Copy fixes (J1
+  // status-only title, Autonomy runner wording) carry the IA improvement.
   const tabs = (): SettingsTab[] => {
     const rawLang = tuiPrefs().layout?.language
     const lang = resolveLanguage(rawLang)

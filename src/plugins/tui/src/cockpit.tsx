@@ -21,7 +21,9 @@ import {
   writeCockpitReplayArtifact,
 } from './cockpit-state.ts'
 import { handleMouseClick, stopMouseEvent } from './mouse-click'
+import { ellipsizeEnd, ellipsizeSettingsValue } from './pantheon-settings-state.ts'
 import { I18N, resolveLanguage, t } from './settings-i18n'
+import { cellWidth } from './sidebar-width.ts'
 import { resolveAccentColor, tuiPrefs } from './tui-prefs'
 
 const ROUTE_NAME = 'pantheon.cockpit'
@@ -137,6 +139,32 @@ function clipText(text: string, maxLen: number): string {
   return `${text.slice(0, maxLen - 1)}…`
 }
 
+/** Swarm agent column (cells): widens at >=80 cols so canonical agent names
+ *  fit; narrow panes keep the historic 8/11 clips. Full name lives in the
+ *  row detail (`agent=…`) on selection. */
+export function cockpitAgentWidth(cols: number): number {
+  return cols < 76 ? 8 : cols < 80 ? 11 : 14
+}
+
+/** Header remainder ` · <title> (<model>)` within a shared cell budget:
+ *  title takes up to 60%, the model middle-ellipsizes (provider + :variant
+ *  survive) in what is left. Pure. */
+export function formatCockpitHeader(
+  sessionTitle: string,
+  modelName: string,
+  width: number,
+): string {
+  const budget = Math.max(8, Math.floor(width))
+  const sep = ' · '
+  const avail = Math.max(4, budget - cellWidth(sep) - 2)
+  const titleBudget = Math.max(4, Math.min(cellWidth(sessionTitle), Math.floor(avail * 0.6)))
+  const modelBudget = Math.max(3, avail - titleBudget)
+  const title = ellipsizeEnd(sessionTitle, titleBudget)
+  if (!modelName) return `${sep}${title}`
+  const model = ellipsizeSettingsValue(modelName, modelBudget)
+  return `${sep}${title} (${model})`
+}
+
 export function CockpitView(props: {
   readonly context: any
   readonly workspaceDir: string
@@ -161,8 +189,16 @@ export function CockpitView(props: {
   const cols = () => dims?.().width ?? 100
   /** Usable inner width inside the 2-cell horizontal padding. */
   const innerWidth = () => Math.max(40, Math.min(120, cols() - 4))
-  /** Room left for the task description on a Swarm row. */
-  const descMax = () => Math.max(8, Math.min(60, innerWidth() - (cols() < 76 ? 50 : 56)))
+  /** Room left for the task description on a Swarm row. The offset grows by
+   *  the agent-column widening past 11 cells so the row total never overflows. */
+  const descMax = () =>
+    Math.max(
+      8,
+      Math.min(60, innerWidth() - (cols() < 76 ? 50 : 56 + (cockpitAgentWidth(cols()) - 11))),
+    )
+  /** Header budget for ` · title (model)` beside the static prefix + Esc hint. */
+  const headerBudget = () =>
+    innerWidth() - cellWidth('◈ PANTHEON COCKPIT ') - cellWidth(' [ Esc / Q ]')
 
   const formatAttentionBadge = (
     category: 'decision' | 'failure' | 'review' | 'stuck' | 'quota',
@@ -293,7 +329,9 @@ export function CockpitView(props: {
           <text fg={accent()} attributes={1}>
             {'◈ PANTHEON COCKPIT '}
           </text>
-          <text fg={fg()}>{`· ${snapshot().sessionTitle} (${snapshot().modelName})`}</text>
+          <text fg={fg()}>
+            {formatCockpitHeader(snapshot().sessionTitle, snapshot().modelName, headerBudget())}
+          </text>
         </box>
         <box
           onMouseDown={stopMouseEvent}
@@ -506,7 +544,7 @@ export function CockpitView(props: {
                           fg={sel() ? accent() : fg()}
                           attributes={row.status === 'running' ? 1 : 0}
                         >
-                          {`@${clipText(row.agent, cols() < 76 ? 8 : 11).padEnd(cols() < 76 ? 8 : 11)} `}
+                          {`@${clipText(row.agent, cockpitAgentWidth(cols())).padEnd(cockpitAgentWidth(cols()))} `}
                         </text>
                         <text fg={color}>{`${row.ganttBar} `}</text>
                         <text
@@ -527,7 +565,7 @@ export function CockpitView(props: {
                       </Show>
                       <Show when={sel() && showDetail()}>
                         <text fg={muted()}>
-                          {`      id=${row.id} kind=${row.kind} tokens=${row.tokens} model=${row.model ?? 'inherited'}${row.background ? ' background' : ''}`}
+                          {`      id=${row.id} agent=${row.agent} kind=${row.kind} tokens=${row.tokens} model=${row.model ?? 'inherited'}${row.background ? ' background' : ''}`}
                         </text>
                       </Show>
                     </box>
