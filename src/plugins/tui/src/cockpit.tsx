@@ -10,6 +10,7 @@
 import type { Context, WindowRoute } from '@opencode/plugin/tui/context'
 import { useTerminalDimensions } from '@opentui/solid'
 import { createSignal, For, onCleanup, onMount, Show } from 'solid-js'
+import { formatApprovalCountdown } from './approvals-state.ts'
 import { artifactKindBadge, formatTaskProgress } from './artifacts-state.ts'
 import {
   buildCockpitSnapshot,
@@ -237,6 +238,14 @@ export function CockpitView(props: {
       now: Date.now(),
     })
   }
+
+  /** Audit-section slices (read-only projections off the snapshot). */
+  const auditPending = () =>
+    (snapshot().audit?.approvals.checkpoints ?? []).filter((c) => c.status === 'pending')
+  const auditHistory = () =>
+    (snapshot().audit?.approvals.checkpoints ?? []).filter((c) => c.status !== 'pending')
+  const auditDecisions = () => snapshot().audit?.decisionsRecent ?? []
+  const auditVerdicts = () => snapshot().audit?.verdictsRecent ?? []
 
   const fg = () => props.context?.theme?.text?.base
   const muted = () => props.context?.theme?.text?.muted ?? fg()
@@ -1040,6 +1049,156 @@ export function CockpitView(props: {
                 </text>
               </Show>
             </Show>
+          </box>
+
+          {/* Audit: durable approvals inbox + Jev/policy receipts + review
+              verdicts + design evidence. Read-only — approve/reject happen
+              via the chat approval flow, never here. */}
+          <box marginTop={1} flexDirection="column">
+            <text fg={accent()} attributes={1}>
+              {`${t(I18N.cockpit.auditTitle, lang())} (${snapshot().audit?.approvalsSummary.pendingCount ?? 0} ${isPt() ? 'pendentes' : 'pending'})`}
+            </text>
+            <text fg={muted()}>{t(I18N.cockpit.auditReadOnlyNote, lang())}</text>
+
+            <text fg={accent()} attributes={1}>
+              {`  ${t(I18N.cockpit.approvalsTitle, lang())}`}
+            </text>
+            <Show when={snapshot().audit?.approvalsSummary.corrupt}>
+              <text fg={errFg()}>
+                {clipText(
+                  `  ⚠ ${isPt() ? 'approval-checkpoints.json corrompido — estado desconhecido (não vazio)' : 'approval-checkpoints.json corrupt — state unknown (not empty)'} (${snapshot().audit?.approvalsSummary.corruptEntries ?? 0} ${isPt() ? 'registro(s) corrompido(s)' : 'corrupt entr(ies)'})${snapshot().audit?.approvals.error ? `: ${snapshot().audit?.approvals.error}` : ''}`,
+                  Math.max(10, innerWidth() - 2),
+                )}
+              </text>
+            </Show>
+            <Show
+              when={auditPending().length > 0}
+              fallback={<text fg={muted()}>{t(I18N.cockpit.noPendingApprovals, lang())}</text>}
+            >
+              <For each={auditPending().slice(0, 5)}>
+                {(cp) => (
+                  <text fg={muted()}>
+                    {clipText(
+                      `  [${cp.status}] ${cp.id.slice(0, 16)} ${cp.tool ?? cp.stepKey ?? 'approval'}${cp.stepKey && cp.tool ? ` · ${cp.stepKey}` : ''} · ${formatApprovalCountdown(cp.expiresInMs ?? 0, isPt())}`,
+                      Math.max(10, innerWidth() - 2),
+                    )}
+                  </text>
+                )}
+              </For>
+              <Show when={(snapshot().audit?.approvalsSummary.pendingCount ?? 0) > 5}>
+                <text fg={muted()}>
+                  {isPt()
+                    ? `  +${(snapshot().audit?.approvalsSummary.pendingCount ?? 0) - 5} aprovação(ões) pendente(s) não listada(s)`
+                    : `  +${(snapshot().audit?.approvalsSummary.pendingCount ?? 0) - 5} more pending approval(s) not listed`}
+                </text>
+              </Show>
+            </Show>
+            <Show when={auditHistory().length > 0}>
+              <text fg={muted()}>{`  ${isPt() ? 'Histórico' : 'History'}`}</text>
+              <For each={auditHistory().slice(0, 5)}>
+                {(cp) => (
+                  <text fg={muted()}>
+                    {clipText(
+                      `  [${cp.status}] ${cp.id.slice(0, 16)} ${cp.tool ?? cp.stepKey ?? 'approval'}${cp.stepKey && cp.tool ? ` · ${cp.stepKey}` : ''}${cp.approver ? ` · ${cp.approver}` : ''}${cp.reason ? ` · ${cp.reason}` : ''}`,
+                      Math.max(10, innerWidth() - 2),
+                    )}
+                  </text>
+                )}
+              </For>
+              <Show
+                when={
+                  (snapshot().audit?.approvalsSummary.totalCheckpoints ?? 0) -
+                    (snapshot().audit?.approvalsSummary.pendingCount ?? 0) >
+                  Math.min(5, auditHistory().length)
+                }
+              >
+                <text fg={muted()}>
+                  {isPt()
+                    ? `  +${(snapshot().audit?.approvalsSummary.totalCheckpoints ?? 0) - (snapshot().audit?.approvalsSummary.pendingCount ?? 0) - Math.min(5, auditHistory().length)} no histórico não listado(s) (limite 50)`
+                    : `  +${(snapshot().audit?.approvalsSummary.totalCheckpoints ?? 0) - (snapshot().audit?.approvalsSummary.pendingCount ?? 0) - Math.min(5, auditHistory().length)} more in history not listed (cap 50)`}
+                </text>
+              </Show>
+            </Show>
+
+            <text fg={accent()} attributes={1}>
+              {`  ${t(I18N.cockpit.policyReceiptsTitle, lang())} (${snapshot().audit?.decisions.totalDecisions ?? 0})`}
+            </text>
+            <Show when={(snapshot().audit?.decisions.invalidHashCount ?? 0) > 0}>
+              <text fg={errFg()}>
+                {isPt()
+                  ? `  ⚠ ${snapshot().audit?.decisions.invalidHashCount ?? 0} recibo(s) com hash inválido — listados, não confiáveis`
+                  : `  ⚠ ${snapshot().audit?.decisions.invalidHashCount ?? 0} receipt(s) with invalid hash — listed, not trusted`}
+              </text>
+            </Show>
+            <Show
+              when={auditDecisions().length > 0}
+              fallback={<text fg={muted()}>{t(I18N.cockpit.noPolicyDecisions, lang())}</text>}
+            >
+              <For each={auditDecisions()}>
+                {(d) => (
+                  <text fg={d.hashValid ? muted() : errFg()}>
+                    {clipText(
+                      `  ${d.decision} → ${d.effect} · policy v${d.policyVersion} · ses ${d.sessionID.slice(0, 12)} · hash ${d.hashValid ? '✓' : '✗'}`,
+                      Math.max(10, innerWidth() - 2),
+                    )}
+                  </text>
+                )}
+              </For>
+              <Show
+                when={(snapshot().audit?.decisions.totalDecisions ?? 0) > auditDecisions().length}
+              >
+                <text fg={muted()}>
+                  {isPt()
+                    ? `  +${(snapshot().audit?.decisions.totalDecisions ?? 0) - auditDecisions().length} recibo(s) não listados`
+                    : `  +${(snapshot().audit?.decisions.totalDecisions ?? 0) - auditDecisions().length} more receipt(s) not listed`}
+                </text>
+              </Show>
+            </Show>
+
+            <text fg={accent()} attributes={1}>
+              {`  ${t(I18N.cockpit.reviewVerdictsTitle, lang())} (${auditVerdicts().length})`}
+            </text>
+            <Show
+              when={auditVerdicts().length > 0}
+              fallback={<text fg={muted()}>{t(I18N.cockpit.noReviewVerdicts, lang())}</text>}
+            >
+              <For each={auditVerdicts()}>
+                {(v) => (
+                  <box flexDirection="column">
+                    <text fg={v.severity === 'error' ? errFg() : muted()}>
+                      {clipText(
+                        `  [${v.verdict}] @${v.agent}: ${v.summary}`,
+                        Math.max(10, innerWidth() - 2),
+                      )}
+                    </text>
+                    <Show
+                      when={(v.lensBreakdown?.length ?? 0) > 0}
+                      fallback={
+                        <text fg={muted()}>
+                          {`      ${t(I18N.cockpit.summaryOnlyNoLens, lang())}`}
+                        </text>
+                      }
+                    >
+                      <For each={v.lensBreakdown ?? []}>
+                        {(lens) => (
+                          <text fg={muted()}>
+                            {clipText(
+                              `      lens ${lens.lens}: ${lens.count} finding(s)${lens.ruleIds.length > 0 ? ` (${lens.ruleIds.join(', ')})` : ''}`,
+                              Math.max(10, innerWidth() - 6),
+                            )}
+                          </text>
+                        )}
+                      </For>
+                    </Show>
+                  </box>
+                )}
+              </For>
+            </Show>
+
+            <text fg={accent()} attributes={1}>
+              {`  ${t(I18N.cockpit.designEvidenceTitle, lang())}`}
+            </text>
+            <text fg={muted()}>{t(I18N.cockpit.designEvidenceEmpty, lang())}</text>
           </box>
 
           <box marginTop={1} flexDirection="row" gap={2}>

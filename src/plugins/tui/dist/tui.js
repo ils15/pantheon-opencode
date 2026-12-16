@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Plugin } from "@opencode/plugin/tui";
 import { ErrorBoundary, For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 //#region \0rolldown/runtime.js
 var __require = /* #__PURE__ */ (() => createRequire(import.meta.url))();
@@ -1916,6 +1917,50 @@ const I18N = {
 		noInteractions: {
 			en: "  (no @mention edges recorded yet)",
 			pt: "  (nenhuma interação @mention registrada ainda)"
+		},
+		auditTitle: {
+			en: "AUDIT",
+			pt: "AUDITORIA"
+		},
+		approvalsTitle: {
+			en: "Approvals",
+			pt: "Aprovações"
+		},
+		noPendingApprovals: {
+			en: "  ○ no pending approvals",
+			pt: "  ○ nenhuma aprovação pendente"
+		},
+		policyReceiptsTitle: {
+			en: "Policy & Jev receipts",
+			pt: "Recibos de política & Jev"
+		},
+		noPolicyDecisions: {
+			en: "  ○ no policy/Jev decision receipts recorded yet",
+			pt: "  ○ nenhum recibo de decisão de política/Jev registrado ainda"
+		},
+		reviewVerdictsTitle: {
+			en: "Review verdicts",
+			pt: "Vereditos de revisão"
+		},
+		noReviewVerdicts: {
+			en: "  ○ no review verdicts recorded yet",
+			pt: "  ○ nenhum veredito de revisão registrado ainda"
+		},
+		summaryOnlyNoLens: {
+			en: "summary only — no lens breakdown recorded",
+			pt: "somente resumo — nenhuma análise por lente registrada"
+		},
+		designEvidenceTitle: {
+			en: "Design evidence",
+			pt: "Evidência de design"
+		},
+		designEvidenceEmpty: {
+			en: "  ○ no recorded runs — design evidence is not persisted yet",
+			pt: "  ○ nenhuma execução registrada — evidência de design ainda não é persistida"
+		},
+		auditReadOnlyNote: {
+			en: "  (read-only — approve/reject via the chat approval flow)",
+			pt: "  (somente leitura — aprove/rejeite pelo fluxo de aprovação no chat)"
 		}
 	}
 };
@@ -4451,6 +4496,393 @@ function openArtifactsDialog(context, workspaceDir, options) {
 		session.setOpen(false);
 	}
 }
+const APPROVAL_CHECKPOINTS_FILENAME = "approval-checkpoints.json";
+function emptyApprovalCheckpointsLoad() {
+	return {
+		state: "empty",
+		checkpoints: [],
+		totalCheckpoints: 0,
+		overflowCount: 0,
+		corruptEntries: 0,
+		pendingCount: 0
+	};
+}
+function emptyPolicyDecisionsLoad() {
+	return {
+		state: "empty",
+		decisions: [],
+		totalDecisions: 0,
+		overflowCount: 0,
+		corruptEntries: 0,
+		invalidHashCount: 0
+	};
+}
+function resolveSharedRoot(workspaceDir) {
+	if (process.env.PANTHEON_ISOLATE_WORKTREE_MEMORY === "1") return workspaceDir;
+	try {
+		let cur = resolve(workspaceDir);
+		for (let i = 0; i < 24; i += 1) {
+			const gitEntry = join(cur, ".git");
+			if (existsSync(gitEntry)) {
+				if (statSync(gitEntry).isFile()) {
+					const match = /^gitdir:\s*(.+)$/m.exec(readFileSync(gitEntry, "utf8"));
+					if (match?.[1]) {
+						const gitDir = resolve(cur, match[1].trim());
+						const commonPath = join(gitDir, "commondir");
+						if (existsSync(commonPath)) {
+							const commonDir = resolve(gitDir, readFileSync(commonPath, "utf8").trim());
+							if (basename(commonDir) === ".git") return dirname(commonDir);
+						}
+					}
+				}
+				return cur;
+			}
+			const parent = dirname(cur);
+			if (parent === cur) break;
+			cur = parent;
+		}
+	} catch {}
+	return workspaceDir;
+}
+/**
+* Resolve the store file for `dir`. Accepts a workspace directory (canonical
+* `.pantheon/ledger/approval-checkpoints.json` inside it, or in its shared
+* main worktree), a `.pantheon` directory, a `.pantheon/ledger` directory,
+* or the store file itself.
+*/
+function resolveApprovalCheckpointsPath(dir) {
+	const input = String(dir ?? "").trim();
+	if (!input) return "";
+	const resolvedInput = resolve(input);
+	if (basename(resolvedInput) === "approval-checkpoints.json") return resolvedInput;
+	if (basename(resolvedInput) === "ledger" && basename(dirname(resolvedInput)) === ".pantheon") return join(resolvedInput, APPROVAL_CHECKPOINTS_FILENAME);
+	if (basename(resolvedInput) === ".pantheon") return join(resolvedInput, "ledger", APPROVAL_CHECKPOINTS_FILENAME);
+	const local = join(resolvedInput, ".pantheon", "ledger", APPROVAL_CHECKPOINTS_FILENAME);
+	if (existsSync(local)) return local;
+	const sharedRoot = resolveSharedRoot(resolvedInput);
+	if (resolve(sharedRoot) !== resolvedInput) {
+		const shared = join(sharedRoot, ".pantheon", "ledger", APPROVAL_CHECKPOINTS_FILENAME);
+		if (existsSync(shared)) return shared;
+	}
+	return local;
+}
+/**
+* Canonical JSON: object keys sorted recursively, array order preserved,
+* `undefined`/function/symbol values dropped (arrays become null), matching
+* JSON.stringify semantics otherwise — verbatim replica of the server
+* `canonicalStringify` (approval-checkpoint-store.ts:216).
+*/
+function canonicalStringify(value) {
+	const write = (v, seen) => {
+		if (v === null) return "null";
+		switch (typeof v) {
+			case "string":
+			case "boolean": return JSON.stringify(v);
+			case "number": return Number.isFinite(v) ? JSON.stringify(v) : "null";
+			case "bigint": return JSON.stringify(String(v));
+			case "undefined":
+			case "function":
+			case "symbol": return;
+			case "object": break;
+			default: return;
+		}
+		if (seen.has(v)) throw new TypeError("Converting circular structure to JSON");
+		seen.add(v);
+		try {
+			const withToJSON = v;
+			if (typeof withToJSON.toJSON === "function") return write(withToJSON.toJSON.call(v), seen);
+			if (Array.isArray(v)) return `[${v.map((item) => write(item, seen) ?? "null").join(",")}]`;
+			const parts = [];
+			for (const key of Object.keys(v).sort()) {
+				const encoded = write(v[key], seen);
+				if (encoded !== void 0) parts.push(`${JSON.stringify(key)}:${encoded}`);
+			}
+			return `{${parts.join(",")}}`;
+		} finally {
+			seen.delete(v);
+		}
+	};
+	return write(value, /* @__PURE__ */ new Set()) ?? "undefined";
+}
+/** SHA-256 over canonical JSON — replica of server `computeActionHash` (:260). */
+function sha256Canonical(value) {
+	return createHash("sha256").update(canonicalStringify(value), "utf8").digest("hex");
+}
+function loadStoreFile(dir) {
+	const filePath = resolveApprovalCheckpointsPath(dir);
+	if (!filePath || !existsSync(filePath)) return {
+		checkpointsRaw: null,
+		decisionsRaw: null,
+		missing: true
+	};
+	let parsed;
+	try {
+		parsed = JSON.parse(readFileSync(filePath, "utf8"));
+	} catch {
+		return {
+			topError: "approval-checkpoints.json: invalid JSON",
+			checkpointsRaw: null,
+			decisionsRaw: null,
+			missing: false
+		};
+	}
+	if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return {
+		topError: "approval-checkpoints.json: root is not an object",
+		checkpointsRaw: null,
+		decisionsRaw: null,
+		missing: false
+	};
+	const root = parsed;
+	if (root.version !== 1) return {
+		topError: `approval-checkpoints.json: unsupported schema version ${String(root.version).slice(0, 32)}`,
+		checkpointsRaw: null,
+		decisionsRaw: null,
+		missing: false
+	};
+	const checkpointsOk = Array.isArray(root.checkpoints);
+	const decisionsOk = root.decisions === void 0 || Array.isArray(root.decisions);
+	return {
+		checkpointsRaw: checkpointsOk ? root.checkpoints : null,
+		...checkpointsOk ? {} : { checkpointsError: "approval-checkpoints.json: checkpoints is not an array" },
+		decisionsRaw: decisionsOk ? root.decisions ?? [] : null,
+		...decisionsOk ? {} : { decisionsError: "approval-checkpoints.json: decisions is not an array" },
+		missing: false
+	};
+}
+function isRecord$3(value) {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function clampLimit(limit, cap) {
+	if (limit === void 0 || !Number.isFinite(limit)) return cap;
+	return Math.max(0, Math.min(cap, Math.trunc(limit)));
+}
+const CHECKPOINT_STATUSES = /* @__PURE__ */ new Set([
+	"pending",
+	"approved",
+	"rejected",
+	"expired"
+]);
+const RESUME_ACTIONS = /* @__PURE__ */ new Set([
+	"approve",
+	"edit",
+	"reject",
+	"respond"
+]);
+const ACTION_HASH_RE = /^(?:[0-9a-f]{12}|[0-9a-f]{64})$/;
+const HEX64_RE = /^[0-9a-f]{64}$/;
+const DECISION_KINDS = /* @__PURE__ */ new Set(["policy-decision", "grant"]);
+function parseCheckpointRecord(raw) {
+	if (!isRecord$3(raw)) return null;
+	if (typeof raw.id !== "string" || raw.id === "") return null;
+	if (typeof raw.actionHash !== "string" || !ACTION_HASH_RE.test(raw.actionHash)) return null;
+	if (typeof raw.sessionID !== "string" || raw.sessionID === "") return null;
+	if (typeof raw.status !== "string" || !CHECKPOINT_STATUSES.has(raw.status)) return null;
+	if (typeof raw.createdAt !== "number" || !Number.isFinite(raw.createdAt)) return null;
+	if (typeof raw.expiresAt !== "number" || !Number.isFinite(raw.expiresAt) || raw.expiresAt < raw.createdAt) return null;
+	if (raw.version !== 1) return null;
+	if (raw.resume !== void 0 && (typeof raw.resume !== "string" || !RESUME_ACTIONS.has(raw.resume))) return null;
+	if (raw.blockedReason !== void 0 && raw.blockedReason !== "awaiting_approval") return null;
+	for (const field of [
+		"stepKey",
+		"tool",
+		"callRef",
+		"approver",
+		"reason"
+	]) if (raw[field] !== void 0 && typeof raw[field] !== "string") return null;
+	return {
+		id: raw.id,
+		actionHash: raw.actionHash,
+		sessionID: raw.sessionID,
+		...typeof raw.stepKey === "string" ? { stepKey: raw.stepKey } : {},
+		...typeof raw.tool === "string" ? { tool: raw.tool } : {},
+		...typeof raw.callRef === "string" ? { callRef: raw.callRef } : {},
+		storedStatus: raw.status,
+		...typeof raw.approver === "string" ? { approver: raw.approver } : {},
+		...typeof raw.reason === "string" ? { reason: raw.reason } : {},
+		createdAt: raw.createdAt,
+		expiresAt: raw.expiresAt,
+		...typeof raw.resume === "string" ? { resume: raw.resume } : {},
+		...raw.blockedReason === "awaiting_approval" ? { blockedReason: "awaiting_approval" } : {}
+	};
+}
+/**
+* Display entry with computed expiry — replica of server `withExpiry` (:297):
+* a `pending` OR `approved` record with `now > expiresAt` displays `expired`
+* (and loses the `awaiting_approval` overlay). Read-only: nothing is written.
+*/
+function withComputedExpiry(record, now) {
+	const { storedStatus, ...rest } = record;
+	const expiresInMs = storedStatus === "pending" || storedStatus === "approved" ? Math.max(0, record.expiresAt - now) : void 0;
+	const isComputedExpired = (storedStatus === "pending" || storedStatus === "approved") && now > record.expiresAt;
+	const status = isComputedExpired ? "expired" : storedStatus;
+	const { blockedReason, ...withoutOverlay } = rest;
+	return {
+		...withoutOverlay,
+		storedStatus,
+		status,
+		isComputedExpired,
+		...expiresInMs !== void 0 ? { expiresInMs } : {},
+		...status === "pending" && blockedReason !== void 0 ? { blockedReason } : {}
+	};
+}
+function compareCheckpoints(a, b) {
+	const aPending = a.status === "pending" ? 0 : 1;
+	const bPending = b.status === "pending" ? 0 : 1;
+	if (aPending !== bPending) return aPending - bPending;
+	if (aPending === 0) return a.expiresAt - b.expiresAt || a.createdAt - b.createdAt || a.id.localeCompare(b.id);
+	return b.createdAt - a.createdAt || b.expiresAt - a.expiresAt || a.id.localeCompare(b.id);
+}
+/**
+* Read approval checkpoints from `dir` (workspace dir, shared root,
+* `.pantheon`/`ledger` dir, or the store file). Missing file → `empty`;
+* unreadable/wrong-version file → `corrupt`; malformed records are counted
+* in `corruptEntries` while valid siblings still list. Computed expiry is
+* display-only — this reader never writes (unlike server `listCheckpoints`,
+* which persists the lazy transition). Never throws.
+*/
+function readApprovalCheckpoints(dir, options = {}) {
+	const now = Number.isFinite(options.now) ? options.now : Date.now();
+	const limit = clampLimit(options.limit, 50);
+	const store = loadStoreFile(dir);
+	if (store.missing) return emptyApprovalCheckpointsLoad();
+	if (store.topError !== void 0 || store.checkpointsRaw === null) return {
+		state: "corrupt",
+		checkpoints: [],
+		totalCheckpoints: 0,
+		overflowCount: 0,
+		corruptEntries: 0,
+		pendingCount: 0,
+		error: store.topError ?? store.checkpointsError ?? "approval-checkpoints.json: corrupt"
+	};
+	let corruptEntries = 0;
+	const valid = [];
+	for (const raw of store.checkpointsRaw) {
+		const parsed = parseCheckpointRecord(raw);
+		if (parsed === null) corruptEntries += 1;
+		else valid.push(parsed);
+	}
+	const entries = (options.sessionID === void 0 ? valid : valid.filter((c) => c.sessionID === options.sessionID)).map((c) => withComputedExpiry(c, now)).sort(compareCheckpoints);
+	const pending = entries.filter((c) => c.status === "pending");
+	const nextExpiry = pending.reduce((min, c) => min === void 0 ? c.expiresAt : Math.min(min, c.expiresAt), void 0);
+	return {
+		state: corruptEntries > 0 ? "corrupt" : "ok",
+		checkpoints: entries.slice(0, limit),
+		totalCheckpoints: entries.length,
+		overflowCount: Math.max(0, entries.length - limit),
+		corruptEntries,
+		pendingCount: pending.length,
+		...nextExpiry !== void 0 ? { nextExpiry } : {}
+	};
+}
+function parseDecisionRecord(raw) {
+	if (!isRecord$3(raw)) return null;
+	if (typeof raw.id !== "string" || raw.id === "") return null;
+	if (typeof raw.decision !== "string" || raw.decision === "") return null;
+	if (typeof raw.verdict !== "string" || raw.verdict === "") return null;
+	if (typeof raw.effect !== "string" || raw.effect === "") return null;
+	if (typeof raw.sessionID !== "string" || raw.sessionID === "") return null;
+	if (typeof raw.ts !== "number" || !Number.isFinite(raw.ts)) return null;
+	if (typeof raw.inputHash !== "string") return null;
+	if (typeof raw.hash !== "string") return null;
+	if (typeof raw.kind !== "string") return null;
+	if (typeof raw.policyVersion !== "number" || !Number.isFinite(raw.policyVersion)) return null;
+	const version = typeof raw.version === "number" && Number.isFinite(raw.version) ? raw.version : 0;
+	const policyVersion = raw.policyVersion;
+	const optionalMalformed = raw.provider !== void 0 && typeof raw.provider !== "string" || raw.model !== void 0 && typeof raw.model !== "string";
+	const provider = typeof raw.provider === "string" ? raw.provider : void 0;
+	const model = typeof raw.model === "string" ? raw.model : void 0;
+	const base = {
+		version,
+		kind: raw.kind,
+		policyVersion,
+		decision: raw.decision,
+		...provider !== void 0 ? { provider } : {},
+		...model !== void 0 ? { model } : {},
+		inputHash: raw.inputHash,
+		verdict: raw.verdict,
+		effect: raw.effect,
+		ts: raw.ts,
+		sessionID: raw.sessionID
+	};
+	let recomputed;
+	try {
+		recomputed = sha256Canonical(base);
+	} catch {
+		recomputed = void 0;
+	}
+	const hashValid = !optionalMalformed && version === 1 && DECISION_KINDS.has(raw.kind) && Number.isSafeInteger(policyVersion) && policyVersion >= 1 && HEX64_RE.test(raw.inputHash) && HEX64_RE.test(raw.hash) && recomputed !== void 0 && recomputed === raw.hash;
+	return {
+		id: raw.id,
+		version,
+		kind: raw.kind,
+		policyVersion,
+		decision: raw.decision,
+		...provider !== void 0 ? { provider } : {},
+		...model !== void 0 ? { model } : {},
+		inputHash: raw.inputHash,
+		verdict: raw.verdict,
+		effect: raw.effect,
+		ts: raw.ts,
+		sessionID: raw.sessionID,
+		hash: raw.hash,
+		hashValid
+	};
+}
+/**
+* Read Jev/policy decision receipts from `dir` (same resolution as
+* {@link readApprovalCheckpoints}). Missing file → `empty`; unreadable /
+* wrong-root-version file → `corrupt`; malformed records are counted in
+* `corruptEntries`. Tampered and unknown-version records are listed with
+* `hashValid: false`. Order and the optional `sessionID` filter mirror the
+* server `listDecisions` (:673): oldest first (`ts` asc, then `id`). When
+* the cap bites, the most recent records are kept and the rest reported in
+* `overflowCount`. Read-only; never throws.
+*/
+function readPolicyDecisions(dir, options = {}) {
+	const limit = clampLimit(options.limit, 50);
+	const store = loadStoreFile(dir);
+	if (store.missing) return emptyPolicyDecisionsLoad();
+	if (store.topError !== void 0 || store.decisionsRaw === null) return {
+		state: "corrupt",
+		decisions: [],
+		totalDecisions: 0,
+		overflowCount: 0,
+		corruptEntries: 0,
+		invalidHashCount: 0,
+		error: store.topError ?? store.decisionsError ?? "approval-checkpoints.json: corrupt"
+	};
+	let corruptEntries = 0;
+	const valid = [];
+	for (const raw of store.decisionsRaw) {
+		const parsed = parseDecisionRecord(raw);
+		if (parsed === null) corruptEntries += 1;
+		else valid.push(parsed);
+	}
+	const sorted = [...options.sessionID === void 0 ? valid : valid.filter((d) => d.sessionID === options.sessionID)].sort((a, b) => a.ts - b.ts || a.id.localeCompare(b.id));
+	const kept = limit === 0 ? [] : sorted.slice(-limit);
+	return {
+		state: corruptEntries > 0 ? "corrupt" : "ok",
+		decisions: kept,
+		totalDecisions: sorted.length,
+		overflowCount: Math.max(0, sorted.length - kept.length),
+		corruptEntries,
+		invalidHashCount: sorted.filter((d) => !d.hashValid).length
+	};
+}
+/**
+* Human countdown text for a computed-pending checkpoint (pure). `expired`
+* once the TTL has passed; whole units only (never a fake sub-second claim
+* beyond `<1m`).
+*/
+function formatApprovalCountdown(expiresInMs, isPt = false) {
+	if (!Number.isFinite(expiresInMs) || expiresInMs <= 0) return isPt ? "expirado" : "expired";
+	const totalSeconds = Math.ceil(expiresInMs / 1e3);
+	if (totalSeconds < 60) return isPt ? `expira em <1m` : `expires in <1m`;
+	const minutes = Math.floor(totalSeconds / 60);
+	const seconds = totalSeconds % 60;
+	const range = minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`;
+	return isPt ? `expira em ${range}` : `expires in ${range}`;
+}
 const DEEPWORK_JOURNAL_TAIL_BYTES = 262144;
 function emptyDeepworkPlansLoad() {
 	return {
@@ -5075,6 +5507,102 @@ function loadPersistedBoardMessages(workspaceDir) {
 		return [];
 	}
 }
+/**
+* Validate persisted review findings — replica of the server
+* `normalizeFindings` (`review-verdict.ts`): severity falls back to `major`,
+* a finding needs a non-empty `message`, and `file`/`line`/`suggestion`/
+* `ruleId`/`lens` survive only when well-formed. Anything else is dropped
+* here (the verdict summary itself is unaffected).
+*/
+function parseReviewFindings(raw) {
+	if (!Array.isArray(raw)) return [];
+	const out = [];
+	for (const item of raw) {
+		if (!item || typeof item !== "object") continue;
+		const rec = item;
+		const message = typeof rec.message === "string" ? rec.message.trim() : "";
+		if (!message) continue;
+		const severity = rec.severity === "critical" || rec.severity === "major" || rec.severity === "minor" ? rec.severity : "major";
+		const line = typeof rec.line === "number" && Number.isInteger(rec.line) && rec.line >= 1 ? rec.line : void 0;
+		const text = (v) => typeof v === "string" && v.trim() ? v.trim() : void 0;
+		out.push({
+			severity,
+			message,
+			...text(rec.file) ? { file: text(rec.file) } : {},
+			...line !== void 0 ? { line } : {},
+			...text(rec.suggestion) ? { suggestion: text(rec.suggestion) } : {},
+			...text(rec.ruleId) ? { ruleId: text(rec.ruleId) } : {},
+			...text(rec.lens) ? { lens: text(rec.lens) } : {}
+		});
+	}
+	return out;
+}
+const COCKPIT_AUDIT_RECENT_LIMIT = 8;
+const REVIEW_VERDICT_DETAIL_RE = /^(APPROVE_WITH_NOTES|APPROVE|BLOCK):\s*([\s\S]*)$/;
+/**
+* Project recent `review:verdict` events (newest first, at most `limit`).
+* Verdict + summary split the persisted flattened detail; lens breakdowns
+* appear only when the record carries findings with `lens` fields.
+*/
+function buildReviewVerdictEntries(events, limit = COCKPIT_AUDIT_RECENT_LIMIT) {
+	const cap = Math.max(0, Math.min(50, Math.trunc(Number.isFinite(limit) ? limit : COCKPIT_AUDIT_RECENT_LIMIT)));
+	return events.filter((ev) => ev.kind === "review:verdict").sort((a, b) => b.timestamp - a.timestamp || a.agent.localeCompare(b.agent)).slice(0, cap).map((ev) => {
+		const match = REVIEW_VERDICT_DETAIL_RE.exec(ev.detail);
+		const verdict = match?.[1] ?? "unknown";
+		const summary = match ? match[2] : ev.detail;
+		const findings = parseReviewFindings(ev.findings);
+		const byLens = /* @__PURE__ */ new Map();
+		for (const finding of findings) {
+			if (!finding.lens) continue;
+			const group = byLens.get(finding.lens) ?? {
+				count: 0,
+				ruleIds: []
+			};
+			group.count += 1;
+			if (finding.ruleId && !group.ruleIds.includes(finding.ruleId)) group.ruleIds.push(finding.ruleId);
+			byLens.set(finding.lens, group);
+		}
+		const lensBreakdown = [...byLens.entries()].map(([lens, group]) => ({
+			lens,
+			count: group.count,
+			ruleIds: group.ruleIds
+		}));
+		return {
+			verdict,
+			summary,
+			agent: ev.agent,
+			timestamp: ev.timestamp,
+			severity: ev.severity,
+			...findings.length > 0 ? { findings } : {},
+			...lensBreakdown.length > 0 ? { lensBreakdown } : {}
+		};
+	});
+}
+/** Build the snapshot audit projection (read-only; see CockpitAuditProjection). */
+function buildCockpitAuditProjection(input) {
+	const now = Number.isFinite(input.now) ? input.now : Date.now();
+	const approvals = readApprovalCheckpoints(input.workspaceDir, { now });
+	const decisions = readPolicyDecisions(input.workspaceDir);
+	return {
+		approvals,
+		approvalsSummary: {
+			pendingCount: approvals.pendingCount,
+			...approvals.nextExpiry !== void 0 ? { nextExpiry: approvals.nextExpiry } : {},
+			corrupt: approvals.state === "corrupt" || approvals.corruptEntries > 0,
+			state: approvals.state,
+			totalCheckpoints: approvals.totalCheckpoints,
+			overflowCount: approvals.overflowCount,
+			corruptEntries: approvals.corruptEntries
+		},
+		decisions,
+		decisionsRecent: [...decisions.decisions].slice(-8).reverse(),
+		verdictsRecent: buildReviewVerdictEntries(input.events, COCKPIT_AUDIT_RECENT_LIMIT),
+		designEvidence: {
+			state: "empty",
+			recordedRuns: 0
+		}
+	};
+}
 function loadPersistedCockpitEvents(workspaceDir) {
 	try {
 		const root = resolveSharedTelemetryRoot(workspaceDir);
@@ -5095,7 +5623,11 @@ function loadPersistedCockpitEvents(workspaceDir) {
 					...typeof parsed.seq === "number" && Number.isFinite(parsed.seq) ? { seq: parsed.seq } : {},
 					...typeof parsed.threadId === "string" && parsed.threadId ? { threadId: parsed.threadId } : {},
 					...typeof parsed.stepKey === "string" && parsed.stepKey ? { stepKey: parsed.stepKey } : {},
-					...attentionCategory !== void 0 ? { attentionCategory } : {}
+					...attentionCategory !== void 0 ? { attentionCategory } : {},
+					...(() => {
+						const findings = parseReviewFindings(parsed.findings);
+						return findings.length > 0 ? { findings } : {};
+					})()
 				});
 			}
 		} catch {}
@@ -5671,6 +6203,11 @@ function buildCockpitSnapshot(input) {
 		interactions,
 		attention,
 		deepwork,
+		audit: buildCockpitAuditProjection({
+			workspaceDir: input.workspaceDir,
+			now,
+			events
+		}),
 		flightdeck: {
 			allowed,
 			approved,
@@ -5939,6 +6476,11 @@ function CockpitView(props) {
 			now: Date.now()
 		});
 	};
+	/** Audit-section slices (read-only projections off the snapshot). */
+	const auditPending = () => (snapshot().audit?.approvals.checkpoints ?? []).filter((c) => c.status === "pending");
+	const auditHistory = () => (snapshot().audit?.approvals.checkpoints ?? []).filter((c) => c.status !== "pending");
+	const auditDecisions = () => snapshot().audit?.decisionsRecent ?? [];
+	const auditVerdicts = () => snapshot().audit?.verdictsRecent ?? [];
 	const fg = () => props.context?.theme?.text?.base;
 	const muted = () => props.context?.theme?.text?.muted ?? fg();
 	const isLight = () => props.context?.themeMode === "light";
@@ -6011,12 +6553,12 @@ function CockpitView(props) {
 		});
 	});
 	return (() => {
-		var _el$ = createElement("box"), _el$2 = createElement("box"), _el$3 = createElement("box"), _el$4 = createElement("text"), _el$6 = createElement("text"), _el$7 = createElement("box"), _el$8 = createElement("text"), _el$0 = createElement("box"), _el$1 = createElement("text"), _el$59 = createElement("text"), _el$60 = createElement("text");
+		var _el$ = createElement("box"), _el$2 = createElement("box"), _el$3 = createElement("box"), _el$4 = createElement("text"), _el$6 = createElement("text"), _el$7 = createElement("box"), _el$8 = createElement("text"), _el$0 = createElement("box"), _el$1 = createElement("text"), _el$73 = createElement("text"), _el$74 = createElement("text");
 		insertNode(_el$, _el$2);
 		insertNode(_el$, _el$0);
 		insertNode(_el$, _el$1);
-		insertNode(_el$, _el$59);
-		insertNode(_el$, _el$60);
+		insertNode(_el$, _el$73);
+		insertNode(_el$, _el$74);
 		setProp(_el$, "flexDirection", "column");
 		setProp(_el$, "paddingLeft", 2);
 		setProp(_el$, "paddingRight", 2);
@@ -6044,21 +6586,21 @@ function CockpitView(props) {
 			children: (t) => {
 				const active = () => tab() === t.id;
 				return (() => {
-					var _el$61 = createElement("box"), _el$62 = createElement("text");
-					insertNode(_el$61, _el$62);
-					setProp(_el$61, "onMouseDown", stopMouseEvent);
-					setProp(_el$61, "onMouseUp", (event) => handleMouseClick(event, () => setTab(t.id)));
-					insert(_el$62, () => `[${isPt() ? t.pt : t.en}]`);
+					var _el$75 = createElement("box"), _el$76 = createElement("text");
+					insertNode(_el$75, _el$76);
+					setProp(_el$75, "onMouseDown", stopMouseEvent);
+					setProp(_el$75, "onMouseUp", (event) => handleMouseClick(event, () => setTab(t.id)));
+					insert(_el$76, () => `[${isPt() ? t.pt : t.en}]`);
 					effect((_p$) => {
-						var _v$28 = active() ? accent() : muted(), _v$29 = active() ? 1 : 0;
-						_v$28 !== _p$.e && (_p$.e = setProp(_el$62, "fg", _v$28, _p$.e));
-						_v$29 !== _p$.t && (_p$.t = setProp(_el$62, "attributes", _v$29, _p$.t));
+						var _v$35 = active() ? accent() : muted(), _v$36 = active() ? 1 : 0;
+						_v$35 !== _p$.e && (_p$.e = setProp(_el$76, "fg", _v$35, _p$.e));
+						_v$36 !== _p$.t && (_p$.t = setProp(_el$76, "attributes", _v$36, _p$.t));
 						return _p$;
 					}, {
 						e: void 0,
 						t: void 0
 					});
-					return _el$61;
+					return _el$75;
 				})();
 			}
 		}));
@@ -6130,25 +6672,25 @@ function CockpitView(props) {
 						const dotColor = isIssue ? errFg() : isIdle ? muted() : success();
 						const dotGlyph = isIssue ? "  ✗ " : isIdle ? "  ○ " : "  ● ";
 						return (() => {
-							var _el$63 = createElement("box"), _el$64 = createElement("text"), _el$65 = createElement("text"), _el$66 = createElement("text");
-							insertNode(_el$63, _el$64);
-							insertNode(_el$63, _el$65);
-							insertNode(_el$63, _el$66);
-							setProp(_el$63, "flexDirection", "row");
-							setProp(_el$64, "fg", dotColor);
-							insert(_el$64, dotGlyph);
-							insert(_el$65, () => clipText(item.label, labelWidth).padEnd(labelWidth));
-							insert(_el$66, () => ` ${clipText(item.status, statusMax)}`);
+							var _el$77 = createElement("box"), _el$78 = createElement("text"), _el$79 = createElement("text"), _el$80 = createElement("text");
+							insertNode(_el$77, _el$78);
+							insertNode(_el$77, _el$79);
+							insertNode(_el$77, _el$80);
+							setProp(_el$77, "flexDirection", "row");
+							setProp(_el$78, "fg", dotColor);
+							insert(_el$78, dotGlyph);
+							insert(_el$79, () => clipText(item.label, labelWidth).padEnd(labelWidth));
+							insert(_el$80, () => ` ${clipText(item.status, statusMax)}`);
 							effect((_p$) => {
-								var _v$30 = fg(), _v$31 = isIssue ? errFg() : muted();
-								_v$30 !== _p$.e && (_p$.e = setProp(_el$65, "fg", _v$30, _p$.e));
-								_v$31 !== _p$.t && (_p$.t = setProp(_el$66, "fg", _v$31, _p$.t));
+								var _v$37 = fg(), _v$38 = isIssue ? errFg() : muted();
+								_v$37 !== _p$.e && (_p$.e = setProp(_el$79, "fg", _v$37, _p$.e));
+								_v$38 !== _p$.t && (_p$.t = setProp(_el$80, "fg", _v$38, _p$.t));
 								return _p$;
 							}, {
 								e: void 0,
 								t: void 0
 							});
-							return _el$63;
+							return _el$77;
 						})();
 					}
 				}), null);
@@ -6163,10 +6705,10 @@ function CockpitView(props) {
 					},
 					get fallback() {
 						return (() => {
-							var _el$67 = createElement("text");
-							insert(_el$67, () => isPt() ? "  nenhum plano, relatório ou decisão ainda" : "  no plans, reports or decisions yet");
-							effect((_$p) => setProp(_el$67, "fg", muted(), _$p));
-							return _el$67;
+							var _el$81 = createElement("text");
+							insert(_el$81, () => isPt() ? "  nenhum plano, relatório ou decisão ainda" : "  no plans, reports or decisions yet");
+							effect((_$p) => setProp(_el$81, "fg", muted(), _$p));
+							return _el$81;
 						})();
 					},
 					get children() {
@@ -6182,34 +6724,34 @@ function CockpitView(props) {
 								const titleMax = Math.max(12, Math.min(44, innerWidth() - 22 - progressBadge.length));
 								const allTasksDone = progress !== "" && art.tasksDone !== void 0 && art.tasksDone === art.tasksTotal;
 								return (() => {
-									var _el$68 = createElement("box"), _el$69 = createElement("text"), _el$70 = createElement("text"), _el$72 = createElement("text"), _el$73 = createElement("text");
-									insertNode(_el$68, _el$69);
-									insertNode(_el$68, _el$70);
-									insertNode(_el$68, _el$72);
-									insertNode(_el$68, _el$73);
-									setProp(_el$68, "flexDirection", "row");
-									setProp(_el$68, "onMouseDown", stopMouseEvent);
-									setProp(_el$68, "onMouseUp", (event) => handleMouseClick(event, () => cockpitProviders.openArtifacts?.(art.id)));
-									insert(_el$69, () => sel() ? "  ▸ " : "    ");
-									insert(_el$70, () => kindTag.padEnd(11));
-									insert(_el$68, createComponent(Show, {
+									var _el$82 = createElement("box"), _el$83 = createElement("text"), _el$84 = createElement("text"), _el$86 = createElement("text"), _el$87 = createElement("text");
+									insertNode(_el$82, _el$83);
+									insertNode(_el$82, _el$84);
+									insertNode(_el$82, _el$86);
+									insertNode(_el$82, _el$87);
+									setProp(_el$82, "flexDirection", "row");
+									setProp(_el$82, "onMouseDown", stopMouseEvent);
+									setProp(_el$82, "onMouseUp", (event) => handleMouseClick(event, () => cockpitProviders.openArtifacts?.(art.id)));
+									insert(_el$83, () => sel() ? "  ▸ " : "    ");
+									insert(_el$84, () => kindTag.padEnd(11));
+									insert(_el$82, createComponent(Show, {
 										when: progressBadge !== "",
 										get children() {
-											var _el$71 = createElement("text");
-											insert(_el$71, progressBadge);
-											effect((_$p) => setProp(_el$71, "fg", allTasksDone ? success() : accent(), _$p));
-											return _el$71;
+											var _el$85 = createElement("text");
+											insert(_el$85, progressBadge);
+											effect((_$p) => setProp(_el$85, "fg", allTasksDone ? success() : accent(), _$p));
+											return _el$85;
 										}
-									}), _el$72);
-									insert(_el$72, () => clipText(art.title, titleMax).padEnd(titleMax + 1));
-									insert(_el$73, () => art.age);
+									}), _el$86);
+									insert(_el$86, () => clipText(art.title, titleMax).padEnd(titleMax + 1));
+									insert(_el$87, () => art.age);
 									effect((_p$) => {
-										var _v$32 = sel() ? accent() : muted(), _v$33 = kindTone(art.kind, isLight()), _v$34 = sel() ? fg() : muted(), _v$35 = sel() ? 1 : 0, _v$36 = muted();
-										_v$32 !== _p$.e && (_p$.e = setProp(_el$69, "fg", _v$32, _p$.e));
-										_v$33 !== _p$.t && (_p$.t = setProp(_el$70, "fg", _v$33, _p$.t));
-										_v$34 !== _p$.a && (_p$.a = setProp(_el$72, "fg", _v$34, _p$.a));
-										_v$35 !== _p$.o && (_p$.o = setProp(_el$72, "attributes", _v$35, _p$.o));
-										_v$36 !== _p$.i && (_p$.i = setProp(_el$73, "fg", _v$36, _p$.i));
+										var _v$39 = sel() ? accent() : muted(), _v$40 = kindTone(art.kind, isLight()), _v$41 = sel() ? fg() : muted(), _v$42 = sel() ? 1 : 0, _v$43 = muted();
+										_v$39 !== _p$.e && (_p$.e = setProp(_el$83, "fg", _v$39, _p$.e));
+										_v$40 !== _p$.t && (_p$.t = setProp(_el$84, "fg", _v$40, _p$.t));
+										_v$41 !== _p$.a && (_p$.a = setProp(_el$86, "fg", _v$41, _p$.a));
+										_v$42 !== _p$.o && (_p$.o = setProp(_el$86, "attributes", _v$42, _p$.o));
+										_v$43 !== _p$.i && (_p$.i = setProp(_el$87, "fg", _v$43, _p$.i));
 										return _p$;
 									}, {
 										e: void 0,
@@ -6218,7 +6760,7 @@ function CockpitView(props) {
 										o: void 0,
 										i: void 0
 									});
-									return _el$68;
+									return _el$82;
 								})();
 							}
 						});
@@ -6234,10 +6776,10 @@ function CockpitView(props) {
 						return snapshot().overview.workMap;
 					},
 					children: (line) => (() => {
-						var _el$74 = createElement("text");
-						insert(_el$74, line);
-						effect((_$p) => setProp(_el$74, "fg", muted(), _$p));
-						return _el$74;
+						var _el$88 = createElement("text");
+						insert(_el$88, line);
+						effect((_$p) => setProp(_el$88, "fg", muted(), _$p));
+						return _el$88;
 					})()
 				}), null);
 				effect((_p$) => {
@@ -6263,7 +6805,7 @@ function CockpitView(props) {
 				});
 				return _el$10;
 			}
-		}), _el$59);
+		}), _el$73);
 		insert(_el$, createComponent(Show, {
 			get when() {
 				return tab() === "swarm";
@@ -6293,10 +6835,10 @@ function CockpitView(props) {
 					},
 					get fallback() {
 						return (() => {
-							var _el$75 = createElement("text");
-							insert(_el$75, () => t(I18N.cockpit.noSubagents, lang()));
-							effect((_$p) => setProp(_el$75, "fg", muted(), _$p));
-							return _el$75;
+							var _el$89 = createElement("text");
+							insert(_el$89, () => t(I18N.cockpit.noSubagents, lang()));
+							effect((_$p) => setProp(_el$89, "fg", muted(), _$p));
+							return _el$89;
 						})();
 					},
 					get children() {
@@ -6311,73 +6853,73 @@ function CockpitView(props) {
 								const color = waiting ? isLight() ? "#b45309" : "#fbbf24" : swarmStatusColor(row.status, isLight());
 								const desc = row.description ?? row.kind;
 								return (() => {
-									var _el$76 = createElement("box"), _el$77 = createElement("box"), _el$78 = createElement("text"), _el$79 = createElement("text"), _el$80 = createElement("text"), _el$81 = createElement("text"), _el$82 = createElement("text"), _el$83 = createElement("text"), _el$84 = createElement("text");
-									insertNode(_el$76, _el$77);
-									setProp(_el$76, "flexDirection", "column");
-									setProp(_el$76, "onMouseDown", stopMouseEvent);
-									setProp(_el$76, "onMouseUp", (event) => handleMouseClick(event, () => {
+									var _el$90 = createElement("box"), _el$91 = createElement("box"), _el$92 = createElement("text"), _el$93 = createElement("text"), _el$94 = createElement("text"), _el$95 = createElement("text"), _el$96 = createElement("text"), _el$97 = createElement("text"), _el$98 = createElement("text");
+									insertNode(_el$90, _el$91);
+									setProp(_el$90, "flexDirection", "column");
+									setProp(_el$90, "onMouseDown", stopMouseEvent);
+									setProp(_el$90, "onMouseUp", (event) => handleMouseClick(event, () => {
 										setSelectedRow(idx());
 										setShowDetail((v) => !v);
 									}));
-									insertNode(_el$77, _el$78);
-									insertNode(_el$77, _el$79);
-									insertNode(_el$77, _el$80);
-									insertNode(_el$77, _el$81);
-									insertNode(_el$77, _el$82);
-									insertNode(_el$77, _el$83);
-									insertNode(_el$77, _el$84);
-									setProp(_el$77, "flexDirection", "row");
-									insert(_el$78, () => `${sel() ? "▸" : " "} `);
-									setProp(_el$79, "fg", color);
-									insert(_el$79, `${marker} `);
-									insert(_el$80, () => `@${clipText(row.agent, cockpitAgentWidth(cols())).padEnd(cockpitAgentWidth(cols()))} `);
-									setProp(_el$81, "fg", color);
-									insert(_el$81, () => `${row.ganttBar} `);
-									insert(_el$82, () => `${formatCockpitDuration(row.durationSec).padStart(6)} `);
-									insert(_el$83, () => `$${row.cost.toFixed(3)} `);
-									insert(_el$84, (() => {
-										var _c$9 = memo(() => desc.length > descMax());
-										return () => _c$9() ? `${desc.slice(0, descMax() - 1)}…` : desc;
+									insertNode(_el$91, _el$92);
+									insertNode(_el$91, _el$93);
+									insertNode(_el$91, _el$94);
+									insertNode(_el$91, _el$95);
+									insertNode(_el$91, _el$96);
+									insertNode(_el$91, _el$97);
+									insertNode(_el$91, _el$98);
+									setProp(_el$91, "flexDirection", "row");
+									insert(_el$92, () => `${sel() ? "▸" : " "} `);
+									setProp(_el$93, "fg", color);
+									insert(_el$93, `${marker} `);
+									insert(_el$94, () => `@${clipText(row.agent, cockpitAgentWidth(cols())).padEnd(cockpitAgentWidth(cols()))} `);
+									setProp(_el$95, "fg", color);
+									insert(_el$95, () => `${row.ganttBar} `);
+									insert(_el$96, () => `${formatCockpitDuration(row.durationSec).padStart(6)} `);
+									insert(_el$97, () => `$${row.cost.toFixed(3)} `);
+									insert(_el$98, (() => {
+										var _c$11 = memo(() => desc.length > descMax());
+										return () => _c$11() ? `${desc.slice(0, descMax() - 1)}…` : desc;
 									})());
-									insert(_el$76, createComponent(Show, {
+									insert(_el$90, createComponent(Show, {
 										when: waiting,
 										get children() {
-											var _el$85 = createElement("text");
-											insert(_el$85, () => `      ⚠ ${row.attention === "permission" ? isPt() ? "aguardando sua permissão" : "waiting for your permission" : isPt() ? "aguardando sua resposta" : "waiting for your answer"}`);
-											effect((_$p) => setProp(_el$85, "fg", isLight() ? "#b45309" : "#fbbf24", _$p));
-											return _el$85;
+											var _el$99 = createElement("text");
+											insert(_el$99, () => `      ⚠ ${row.attention === "permission" ? isPt() ? "aguardando sua permissão" : "waiting for your permission" : isPt() ? "aguardando sua resposta" : "waiting for your answer"}`);
+											effect((_$p) => setProp(_el$99, "fg", isLight() ? "#b45309" : "#fbbf24", _$p));
+											return _el$99;
 										}
 									}), null);
-									insert(_el$76, createComponent(Show, {
+									insert(_el$90, createComponent(Show, {
 										get when() {
 											return !waiting && row.activityLine !== "";
 										},
 										get children() {
-											var _el$86 = createElement("text");
-											insert(_el$86, () => `      ↳ ${row.activityLine}`);
-											effect((_$p) => setProp(_el$86, "fg", muted(), _$p));
-											return _el$86;
+											var _el$100 = createElement("text");
+											insert(_el$100, () => `      ↳ ${row.activityLine}`);
+											effect((_$p) => setProp(_el$100, "fg", muted(), _$p));
+											return _el$100;
 										}
 									}), null);
-									insert(_el$76, createComponent(Show, {
+									insert(_el$90, createComponent(Show, {
 										get when() {
 											return memo(() => !!sel())() && showDetail();
 										},
 										get children() {
-											var _el$87 = createElement("text");
-											insert(_el$87, () => `      id=${row.id} agent=${row.agent} kind=${row.kind} tokens=${row.tokens} model=${row.model ?? "inherited"}${row.background ? " background" : ""}`);
-											effect((_$p) => setProp(_el$87, "fg", muted(), _$p));
-											return _el$87;
+											var _el$101 = createElement("text");
+											insert(_el$101, () => `      id=${row.id} agent=${row.agent} kind=${row.kind} tokens=${row.tokens} model=${row.model ?? "inherited"}${row.background ? " background" : ""}`);
+											effect((_$p) => setProp(_el$101, "fg", muted(), _$p));
+											return _el$101;
 										}
 									}), null);
 									effect((_p$) => {
-										var _v$37 = sel() ? accent() : muted(), _v$38 = sel() ? accent() : fg(), _v$39 = row.status === "running" ? 1 : 0, _v$40 = muted(), _v$41 = success(), _v$42 = sel() ? fg() : muted();
-										_v$37 !== _p$.e && (_p$.e = setProp(_el$78, "fg", _v$37, _p$.e));
-										_v$38 !== _p$.t && (_p$.t = setProp(_el$80, "fg", _v$38, _p$.t));
-										_v$39 !== _p$.a && (_p$.a = setProp(_el$80, "attributes", _v$39, _p$.a));
-										_v$40 !== _p$.o && (_p$.o = setProp(_el$82, "fg", _v$40, _p$.o));
-										_v$41 !== _p$.i && (_p$.i = setProp(_el$83, "fg", _v$41, _p$.i));
-										_v$42 !== _p$.n && (_p$.n = setProp(_el$84, "fg", _v$42, _p$.n));
+										var _v$44 = sel() ? accent() : muted(), _v$45 = sel() ? accent() : fg(), _v$46 = row.status === "running" ? 1 : 0, _v$47 = muted(), _v$48 = success(), _v$49 = sel() ? fg() : muted();
+										_v$44 !== _p$.e && (_p$.e = setProp(_el$92, "fg", _v$44, _p$.e));
+										_v$45 !== _p$.t && (_p$.t = setProp(_el$94, "fg", _v$45, _p$.t));
+										_v$46 !== _p$.a && (_p$.a = setProp(_el$94, "attributes", _v$46, _p$.a));
+										_v$47 !== _p$.o && (_p$.o = setProp(_el$96, "fg", _v$47, _p$.o));
+										_v$48 !== _p$.i && (_p$.i = setProp(_el$97, "fg", _v$48, _p$.i));
+										_v$49 !== _p$.n && (_p$.n = setProp(_el$98, "fg", _v$49, _p$.n));
 										return _p$;
 									}, {
 										e: void 0,
@@ -6387,7 +6929,7 @@ function CockpitView(props) {
 										i: void 0,
 										n: void 0
 									});
-									return _el$76;
+									return _el$90;
 								})();
 							}
 						}), (() => {
@@ -6409,10 +6951,10 @@ function CockpitView(props) {
 					},
 					get fallback() {
 						return (() => {
-							var _el$88 = createElement("text");
-							insert(_el$88, () => t(I18N.cockpit.noAttentionItems, lang()));
-							effect((_$p) => setProp(_el$88, "fg", muted(), _$p));
-							return _el$88;
+							var _el$102 = createElement("text");
+							insert(_el$102, () => t(I18N.cockpit.noAttentionItems, lang()));
+							effect((_$p) => setProp(_el$102, "fg", muted(), _$p));
+							return _el$102;
 						})();
 					},
 					get children() {
@@ -6426,10 +6968,10 @@ function CockpitView(props) {
 								const tone = item.category === "decision" || item.category === "failure" ? errFg() : accent();
 								const detailMax = Math.max(12, innerWidth() - badge.length - (refs ? refs.length + 1 : 0) - item.agent.length - item.title.length - 11);
 								return (() => {
-									var _el$89 = createElement("text");
-									setProp(_el$89, "fg", tone);
-									insert(_el$89, () => `  [${badge}] ${refs ? `${refs} ` : ""}@${item.agent}: ${item.title} — ${clipText(item.detail, detailMax)}`);
-									return _el$89;
+									var _el$103 = createElement("text");
+									setProp(_el$103, "fg", tone);
+									insert(_el$103, () => `  [${badge}] ${refs ? `${refs} ` : ""}@${item.agent}: ${item.title} — ${clipText(item.detail, detailMax)}`);
+									return _el$103;
 								})();
 							}
 						});
@@ -6446,10 +6988,10 @@ function CockpitView(props) {
 					},
 					get fallback() {
 						return (() => {
-							var _el$90 = createElement("text");
-							insert(_el$90, () => t(I18N.cockpit.noThreads, lang()));
-							effect((_$p) => setProp(_el$90, "fg", muted(), _$p));
-							return _el$90;
+							var _el$104 = createElement("text");
+							insert(_el$104, () => t(I18N.cockpit.noThreads, lang()));
+							effect((_$p) => setProp(_el$104, "fg", muted(), _$p));
+							return _el$104;
 						})();
 					},
 					get children() {
@@ -6458,21 +7000,21 @@ function CockpitView(props) {
 								return snapshot().threads.groups.slice(0, 4);
 							},
 							children: (group) => (() => {
-								var _el$91 = createElement("box"), _el$92 = createElement("text");
-								insertNode(_el$91, _el$92);
-								setProp(_el$91, "flexDirection", "column");
-								setProp(_el$92, "attributes", 1);
-								insert(_el$92, () => `  ▸ ${group.goal} [#${group.latestSeq} · ${group.statusTag}]`);
-								insert(_el$91, createComponent(For, {
+								var _el$105 = createElement("box"), _el$106 = createElement("text");
+								insertNode(_el$105, _el$106);
+								setProp(_el$105, "flexDirection", "column");
+								setProp(_el$106, "attributes", 1);
+								insert(_el$106, () => `  ▸ ${group.goal} [#${group.latestSeq} · ${group.statusTag}]`);
+								insert(_el$105, createComponent(For, {
 									get each() {
 										return group.threads.slice(0, 3);
 									},
 									children: (thread) => (() => {
-										var _el$93 = createElement("box"), _el$94 = createElement("text");
-										insertNode(_el$93, _el$94);
-										setProp(_el$93, "flexDirection", "column");
-										insert(_el$94, () => `    ├─ ${thread.channel}/${thread.threadId} (#${thread.latestSeq} · ${thread.statusTag})`);
-										insert(_el$93, createComponent(For, {
+										var _el$107 = createElement("box"), _el$108 = createElement("text");
+										insertNode(_el$107, _el$108);
+										setProp(_el$107, "flexDirection", "column");
+										insert(_el$108, () => `    ├─ ${thread.channel}/${thread.threadId} (#${thread.latestSeq} · ${thread.statusTag})`);
+										insert(_el$107, createComponent(For, {
 											get each() {
 												return thread.workstreams.slice(0, 3);
 											},
@@ -6482,19 +7024,19 @@ function CockpitView(props) {
 												const stepRef = ws.stepKey ? ` step=${ws.stepKey}` : "";
 												const bodyPreview = latestMsg ? ` #${latestMsg.seq} @${latestMsg.from}: ${latestMsg.body.slice(0, 32)}` : "";
 												return (() => {
-													var _el$95 = createElement("text");
-													insert(_el$95, () => `    │  • ${ws.workstream}${stepRef}${ephBadge} [${ws.statusTag}]${bodyPreview}`);
-													effect((_$p) => setProp(_el$95, "fg", fg(), _$p));
-													return _el$95;
+													var _el$109 = createElement("text");
+													insert(_el$109, () => `    │  • ${ws.workstream}${stepRef}${ephBadge} [${ws.statusTag}]${bodyPreview}`);
+													effect((_$p) => setProp(_el$109, "fg", fg(), _$p));
+													return _el$109;
 												})();
 											}
 										}), null);
-										effect((_$p) => setProp(_el$94, "fg", muted(), _$p));
-										return _el$93;
+										effect((_$p) => setProp(_el$108, "fg", muted(), _$p));
+										return _el$107;
 									})()
 								}), null);
-								effect((_$p) => setProp(_el$92, "fg", fg(), _$p));
-								return _el$91;
+								effect((_$p) => setProp(_el$106, "fg", fg(), _$p));
+								return _el$105;
 							})()
 						});
 					}
@@ -6510,10 +7052,10 @@ function CockpitView(props) {
 					},
 					get fallback() {
 						return (() => {
-							var _el$96 = createElement("text");
-							insert(_el$96, () => t(I18N.cockpit.noInteractions, lang()));
-							effect((_$p) => setProp(_el$96, "fg", muted(), _$p));
-							return _el$96;
+							var _el$110 = createElement("text");
+							insert(_el$110, () => t(I18N.cockpit.noInteractions, lang()));
+							effect((_$p) => setProp(_el$110, "fg", muted(), _$p));
+							return _el$110;
 						})();
 					},
 					get children() {
@@ -6526,36 +7068,36 @@ function CockpitView(props) {
 								const replyRef = edge.replyToSeq !== void 0 ? ` re:#${edge.replyToSeq}` : "";
 								const tagPill = edge.tag ? ` [${edge.tag}]` : "";
 								return (() => {
-									var _el$97 = createElement("box"), _el$98 = createElement("text"), _el$99 = createElement("text"), _el$100 = createElement("text");
-									insertNode(_el$97, _el$98);
-									insertNode(_el$97, _el$99);
-									insertNode(_el$97, _el$100);
-									setProp(_el$97, "flexDirection", "row");
-									insert(_el$98, () => `  #${edge.seq} `);
-									insert(_el$99, () => `@${edge.from} → @${edge.target}`);
-									setProp(_el$100, "fg", tagColor);
-									insert(_el$100, tagPill);
-									insert(_el$97, createComponent(Show, {
+									var _el$111 = createElement("box"), _el$112 = createElement("text"), _el$113 = createElement("text"), _el$114 = createElement("text");
+									insertNode(_el$111, _el$112);
+									insertNode(_el$111, _el$113);
+									insertNode(_el$111, _el$114);
+									setProp(_el$111, "flexDirection", "row");
+									insert(_el$112, () => `  #${edge.seq} `);
+									insert(_el$113, () => `@${edge.from} → @${edge.target}`);
+									setProp(_el$114, "fg", tagColor);
+									insert(_el$114, tagPill);
+									insert(_el$111, createComponent(Show, {
 										get when() {
 											return replyRef.length > 0;
 										},
 										get children() {
-											var _el$101 = createElement("text");
-											insert(_el$101, replyRef);
-											effect((_$p) => setProp(_el$101, "fg", muted(), _$p));
-											return _el$101;
+											var _el$115 = createElement("text");
+											insert(_el$115, replyRef);
+											effect((_$p) => setProp(_el$115, "fg", muted(), _$p));
+											return _el$115;
 										}
 									}), null);
 									effect((_p$) => {
-										var _v$43 = muted(), _v$44 = fg();
-										_v$43 !== _p$.e && (_p$.e = setProp(_el$98, "fg", _v$43, _p$.e));
-										_v$44 !== _p$.t && (_p$.t = setProp(_el$99, "fg", _v$44, _p$.t));
+										var _v$50 = muted(), _v$51 = fg();
+										_v$50 !== _p$.e && (_p$.e = setProp(_el$112, "fg", _v$50, _p$.e));
+										_v$51 !== _p$.t && (_p$.t = setProp(_el$113, "fg", _v$51, _p$.t));
 										return _p$;
 									}, {
 										e: void 0,
 										t: void 0
 									});
-									return _el$97;
+									return _el$111;
 								})();
 							}
 						});
@@ -6578,13 +7120,13 @@ function CockpitView(props) {
 				});
 				return _el$26;
 			}
-		}), _el$59);
+		}), _el$73);
 		insert(_el$, createComponent(Show, {
 			get when() {
 				return tab() === "flightdeck";
 			},
 			get children() {
-				var _el$37 = createElement("box"), _el$38 = createElement("text"), _el$39 = createElement("text"), _el$40 = createElement("text"), _el$43 = createElement("box"), _el$44 = createElement("text"), _el$46 = createElement("box"), _el$47 = createElement("text"), _el$50 = createElement("box"), _el$51 = createElement("text"), _el$52 = createElement("box"), _el$53 = createElement("text"), _el$56 = createElement("box"), _el$57 = createElement("box"), _el$58 = createElement("text");
+				var _el$37 = createElement("box"), _el$38 = createElement("text"), _el$39 = createElement("text"), _el$40 = createElement("text"), _el$43 = createElement("box"), _el$44 = createElement("text"), _el$46 = createElement("box"), _el$47 = createElement("text"), _el$50 = createElement("box"), _el$51 = createElement("text"), _el$52 = createElement("box"), _el$53 = createElement("text"), _el$56 = createElement("box"), _el$57 = createElement("text"), _el$58 = createElement("text"), _el$59 = createElement("text"), _el$64 = createElement("text"), _el$67 = createElement("text"), _el$68 = createElement("text"), _el$69 = createElement("text"), _el$70 = createElement("box"), _el$71 = createElement("box"), _el$72 = createElement("text");
 				insertNode(_el$37, _el$38);
 				insertNode(_el$37, _el$39);
 				insertNode(_el$37, _el$40);
@@ -6593,6 +7135,7 @@ function CockpitView(props) {
 				insertNode(_el$37, _el$50);
 				insertNode(_el$37, _el$52);
 				insertNode(_el$37, _el$56);
+				insertNode(_el$37, _el$70);
 				setProp(_el$37, "flexDirection", "column");
 				setProp(_el$37, "marginTop", 1);
 				setProp(_el$38, "attributes", 1);
@@ -6605,10 +7148,10 @@ function CockpitView(props) {
 					},
 					get fallback() {
 						return (() => {
-							var _el$102 = createElement("text");
-							insert(_el$102, () => isPt() ? "  ✓ 0 itens de atenção pendentes" : "  ✓ 0 attention items pending");
-							effect((_$p) => setProp(_el$102, "fg", muted(), _$p));
-							return _el$102;
+							var _el$116 = createElement("text");
+							insert(_el$116, () => isPt() ? "  ✓ 0 itens de atenção pendentes" : "  ✓ 0 attention items pending");
+							effect((_$p) => setProp(_el$116, "fg", muted(), _$p));
+							return _el$116;
 						})();
 					},
 					get children() {
@@ -6647,10 +7190,10 @@ function CockpitView(props) {
 					},
 					get fallback() {
 						return (() => {
-							var _el$103 = createElement("text");
-							insert(_el$103, () => isPt() ? "  (nenhuma etapa registrada ainda)" : "  (no active task steps yet)");
-							effect((_$p) => setProp(_el$103, "fg", muted(), _$p));
-							return _el$103;
+							var _el$117 = createElement("text");
+							insert(_el$117, () => isPt() ? "  (nenhuma etapa registrada ainda)" : "  (no active task steps yet)");
+							effect((_$p) => setProp(_el$117, "fg", muted(), _$p));
+							return _el$117;
 						})();
 					},
 					get children() {
@@ -6665,57 +7208,57 @@ function CockpitView(props) {
 								const objMax = Math.max(10, innerWidth() - keyWidth - stateWidth - st.agent.length - 12);
 								const baseColor = st.state === "blocked" || st.state === "rolled_back" ? errFg() : success();
 								return (() => {
-									var _el$104 = createElement("box"), _el$105 = createElement("text");
-									insertNode(_el$104, _el$105);
-									setProp(_el$104, "flexDirection", "column");
-									setProp(_el$104, "onMouseDown", stopMouseEvent);
-									setProp(_el$104, "onMouseUp", (event) => handleMouseClick(event, () => {
+									var _el$118 = createElement("box"), _el$119 = createElement("text");
+									insertNode(_el$118, _el$119);
+									setProp(_el$118, "flexDirection", "column");
+									setProp(_el$118, "onMouseDown", stopMouseEvent);
+									setProp(_el$118, "onMouseUp", (event) => handleMouseClick(event, () => {
 										setSelectedRow(idx());
 										setShowDetail((v) => !v);
 									}));
-									insert(_el$105, () => `  ${sel() ? "▸" : " "} ${clipText(st.stepKey, keyWidth).padEnd(keyWidth)} [${st.state.padEnd(stateWidth)}] @${st.agent}  ${clipText(st.objective, objMax)}`);
-									insert(_el$104, createComponent(Show, {
+									insert(_el$119, () => `  ${sel() ? "▸" : " "} ${clipText(st.stepKey, keyWidth).padEnd(keyWidth)} [${st.state.padEnd(stateWidth)}] @${st.agent}  ${clipText(st.objective, objMax)}`);
+									insert(_el$118, createComponent(Show, {
 										get when() {
 											return memo(() => !!sel())() && showDetail();
 										},
 										get children() {
 											return [
 												(() => {
-													var _el$106 = createElement("text");
-													insert(_el$106, () => `      ${st.objective}`);
-													effect((_$p) => setProp(_el$106, "fg", fg(), _$p));
-													return _el$106;
+													var _el$120 = createElement("text");
+													insert(_el$120, () => `      ${st.objective}`);
+													effect((_$p) => setProp(_el$120, "fg", fg(), _$p));
+													return _el$120;
 												})(),
 												(() => {
-													var _el$107 = createElement("text");
-													insert(_el$107, () => `      ${formatStepDetail(st)}`);
-													effect((_$p) => setProp(_el$107, "fg", muted(), _$p));
-													return _el$107;
+													var _el$121 = createElement("text");
+													insert(_el$121, () => `      ${formatStepDetail(st)}`);
+													effect((_$p) => setProp(_el$121, "fg", muted(), _$p));
+													return _el$121;
 												})(),
 												createComponent(Show, {
 													get when() {
 														return st.bestOfN;
 													},
 													children: (bon) => (() => {
-														var _el$108 = createElement("text");
-														insert(_el$108, () => `      best-of-n: ${formatBestOfNOutcome(bon())}`);
-														effect((_$p) => setProp(_el$108, "fg", fg(), _$p));
-														return _el$108;
+														var _el$122 = createElement("text");
+														insert(_el$122, () => `      best-of-n: ${formatBestOfNOutcome(bon())}`);
+														effect((_$p) => setProp(_el$122, "fg", fg(), _$p));
+														return _el$122;
 													})()
 												})
 											];
 										}
 									}), null);
 									effect((_p$) => {
-										var _v$45 = sel() ? accent() : baseColor, _v$46 = sel() ? 1 : 0;
-										_v$45 !== _p$.e && (_p$.e = setProp(_el$105, "fg", _v$45, _p$.e));
-										_v$46 !== _p$.t && (_p$.t = setProp(_el$105, "attributes", _v$46, _p$.t));
+										var _v$52 = sel() ? accent() : baseColor, _v$53 = sel() ? 1 : 0;
+										_v$52 !== _p$.e && (_p$.e = setProp(_el$119, "fg", _v$52, _p$.e));
+										_v$53 !== _p$.t && (_p$.t = setProp(_el$119, "attributes", _v$53, _p$.t));
 										return _p$;
 									}, {
 										e: void 0,
 										t: void 0
 									});
-									return _el$104;
+									return _el$118;
 								})();
 							}
 						});
@@ -6746,10 +7289,10 @@ function CockpitView(props) {
 					},
 					get fallback() {
 						return (() => {
-							var _el$109 = createElement("text");
-							insert(_el$109, () => isPt() ? "  ○ nenhum plano deepwork (plan.json) ainda" : "  ○ no deepwork plans (plan.json) yet");
-							effect((_$p) => setProp(_el$109, "fg", muted(), _$p));
-							return _el$109;
+							var _el$123 = createElement("text");
+							insert(_el$123, () => isPt() ? "  ○ nenhum plano deepwork (plan.json) ainda" : "  ○ no deepwork plans (plan.json) yet");
+							effect((_$p) => setProp(_el$123, "fg", muted(), _$p));
+							return _el$123;
 						})();
 					},
 					get children() {
@@ -6763,24 +7306,24 @@ function CockpitView(props) {
 								const decisionBadge = plan.pendingDecisionCount > 0 ? isPt() ? `[⚠ ${plan.pendingDecisionCount} decisão(ões) pendente(s)]` : `[⚠ ${plan.pendingDecisionCount} decision(s) pending]` : isPt() ? "[✓ decisões em dia]" : "[✓ decisions clear]";
 								const blockedBadge = plan.tasksBlocked > 0 ? isPt() ? `[bloqueadas/falhas ${plan.tasksBlocked}]` : `[blocked/failed ${plan.tasksBlocked}]` : "";
 								return (() => {
-									var _el$110 = createElement("box"), _el$111 = createElement("text");
-									insertNode(_el$110, _el$111);
-									setProp(_el$110, "flexDirection", "column");
-									setProp(_el$110, "onMouseDown", stopMouseEvent);
-									setProp(_el$110, "onMouseUp", (event) => handleMouseClick(event, () => setExpandedDeepwork((cur) => cur === plan.slug ? null : plan.slug)));
-									insert(_el$111, () => clipText(`  ${expanded() ? "▾" : "▸"} ${plan.slug} — ${plan.title} [${plan.tasksDone}/${plan.tasksTotal} ${isPt() ? "concluídas" : "done"}] ${decisionBadge}${blockedBadge ? ` ${blockedBadge}` : ""}${stateBadge ? ` ${stateBadge}` : ""}${plan.updatedAt ? ` updated=${plan.updatedAt}` : ""}`, Math.max(10, innerWidth() - 2)));
-									insert(_el$110, createComponent(Show, {
+									var _el$124 = createElement("box"), _el$125 = createElement("text");
+									insertNode(_el$124, _el$125);
+									setProp(_el$124, "flexDirection", "column");
+									setProp(_el$124, "onMouseDown", stopMouseEvent);
+									setProp(_el$124, "onMouseUp", (event) => handleMouseClick(event, () => setExpandedDeepwork((cur) => cur === plan.slug ? null : plan.slug)));
+									insert(_el$125, () => clipText(`  ${expanded() ? "▾" : "▸"} ${plan.slug} — ${plan.title} [${plan.tasksDone}/${plan.tasksTotal} ${isPt() ? "concluídas" : "done"}] ${decisionBadge}${blockedBadge ? ` ${blockedBadge}` : ""}${stateBadge ? ` ${stateBadge}` : ""}${plan.updatedAt ? ` updated=${plan.updatedAt}` : ""}`, Math.max(10, innerWidth() - 2)));
+									insert(_el$124, createComponent(Show, {
 										get when() {
 											return plan.state === "corrupt";
 										},
 										get children() {
-											var _el$112 = createElement("text");
-											insert(_el$112, () => clipText(`      ⚠ ${isPt() ? "plan.json corrompido — estado desconhecido" : "corrupt plan.json — state unknown"}${plan.error ? `: ${plan.error}` : ""}`, Math.max(10, innerWidth() - 8)));
-											effect((_$p) => setProp(_el$112, "fg", errFg(), _$p));
-											return _el$112;
+											var _el$126 = createElement("text");
+											insert(_el$126, () => clipText(`      ⚠ ${isPt() ? "plan.json corrompido — estado desconhecido" : "corrupt plan.json — state unknown"}${plan.error ? `: ${plan.error}` : ""}`, Math.max(10, innerWidth() - 8)));
+											effect((_$p) => setProp(_el$126, "fg", errFg(), _$p));
+											return _el$126;
 										}
 									}), null);
-									insert(_el$110, createComponent(Show, {
+									insert(_el$124, createComponent(Show, {
 										get when() {
 											return expanded();
 										},
@@ -6791,10 +7334,10 @@ function CockpitView(props) {
 														return plan.tasks.slice(0, 8);
 													},
 													children: (task) => (() => {
-														var _el$117 = createElement("text");
-														insert(_el$117, () => clipText(`      [${task.state}] ${task.id} ${task.title}`, Math.max(10, innerWidth() - 8)));
-														effect((_$p) => setProp(_el$117, "fg", muted(), _$p));
-														return _el$117;
+														var _el$131 = createElement("text");
+														insert(_el$131, () => clipText(`      [${task.state}] ${task.id} ${task.title}`, Math.max(10, innerWidth() - 8)));
+														effect((_$p) => setProp(_el$131, "fg", muted(), _$p));
+														return _el$131;
 													})()
 												}),
 												createComponent(Show, {
@@ -6802,13 +7345,13 @@ function CockpitView(props) {
 														return plan.tasksTotal > 8;
 													},
 													get children() {
-														var _el$113 = createElement("text");
-														insert(_el$113, (() => {
-															var _c$0 = memo(() => !!isPt());
-															return () => _c$0() ? `      +${plan.tasksTotal - 8} tarefa(s) a mais (mostrando 8 de ${plan.tasksTotal})` : `      +${plan.tasksTotal - 8} more task(s) (showing 8 of ${plan.tasksTotal})`;
+														var _el$127 = createElement("text");
+														insert(_el$127, (() => {
+															var _c$12 = memo(() => !!isPt());
+															return () => _c$12() ? `      +${plan.tasksTotal - 8} tarefa(s) a mais (mostrando 8 de ${plan.tasksTotal})` : `      +${plan.tasksTotal - 8} more task(s) (showing 8 of ${plan.tasksTotal})`;
 														})());
-														effect((_$p) => setProp(_el$113, "fg", muted(), _$p));
-														return _el$113;
+														effect((_$p) => setProp(_el$127, "fg", muted(), _$p));
+														return _el$127;
 													}
 												}),
 												createComponent(Show, {
@@ -6816,13 +7359,13 @@ function CockpitView(props) {
 														return plan.tasksTruncated;
 													},
 													get children() {
-														var _el$114 = createElement("text");
-														insert(_el$114, (() => {
-															var _c$1 = memo(() => !!isPt());
-															return () => _c$1() ? `      tarefas limitadas a 50 no estado (total ${plan.tasksTotal})` : `      tasks capped at 50 in state (total ${plan.tasksTotal})`;
+														var _el$128 = createElement("text");
+														insert(_el$128, (() => {
+															var _c$13 = memo(() => !!isPt());
+															return () => _c$13() ? `      tarefas limitadas a 50 no estado (total ${plan.tasksTotal})` : `      tasks capped at 50 in state (total ${plan.tasksTotal})`;
 														})());
-														effect((_$p) => setProp(_el$114, "fg", muted(), _$p));
-														return _el$114;
+														effect((_$p) => setProp(_el$128, "fg", muted(), _$p));
+														return _el$128;
 													}
 												}),
 												createComponent(Show, {
@@ -6831,10 +7374,10 @@ function CockpitView(props) {
 													},
 													get fallback() {
 														return (() => {
-															var _el$118 = createElement("text");
-															insert(_el$118, () => isPt() ? "      ✓ nenhuma decisão pendente" : "      ✓ no pending decisions");
-															effect((_$p) => setProp(_el$118, "fg", muted(), _$p));
-															return _el$118;
+															var _el$132 = createElement("text");
+															insert(_el$132, () => isPt() ? "      ✓ nenhuma decisão pendente" : "      ✓ no pending decisions");
+															effect((_$p) => setProp(_el$132, "fg", muted(), _$p));
+															return _el$132;
 														})();
 													},
 													get children() {
@@ -6843,35 +7386,35 @@ function CockpitView(props) {
 																return plan.pendingDecisions.slice(0, 5);
 															},
 															children: (dec) => (() => {
-																var _el$119 = createElement("text");
-																insert(_el$119, () => clipText(`      [pending ${dec.id}] ${dec.question}`, Math.max(10, innerWidth() - 8)));
-																effect((_$p) => setProp(_el$119, "fg", errFg(), _$p));
-																return _el$119;
+																var _el$133 = createElement("text");
+																insert(_el$133, () => clipText(`      [pending ${dec.id}] ${dec.question}`, Math.max(10, innerWidth() - 8)));
+																effect((_$p) => setProp(_el$133, "fg", errFg(), _$p));
+																return _el$133;
 															})()
 														}), createComponent(Show, {
 															get when() {
 																return plan.pendingDecisionCount > 5;
 															},
 															get children() {
-																var _el$115 = createElement("text");
-																insert(_el$115, (() => {
-																	var _c$10 = memo(() => !!isPt());
-																	return () => _c$10() ? `      +${plan.pendingDecisionCount - 5} mais decisão(ões) pendente(s) (mostrando 5 de ${plan.pendingDecisionCount})` : `      +${plan.pendingDecisionCount - 5} more pending decision(s) (showing 5 of ${plan.pendingDecisionCount})`;
+																var _el$129 = createElement("text");
+																insert(_el$129, (() => {
+																	var _c$14 = memo(() => !!isPt());
+																	return () => _c$14() ? `      +${plan.pendingDecisionCount - 5} mais decisão(ões) pendente(s) (mostrando 5 de ${plan.pendingDecisionCount})` : `      +${plan.pendingDecisionCount - 5} more pending decision(s) (showing 5 of ${plan.pendingDecisionCount})`;
 																})());
-																effect((_$p) => setProp(_el$115, "fg", muted(), _$p));
-																return _el$115;
+																effect((_$p) => setProp(_el$129, "fg", muted(), _$p));
+																return _el$129;
 															}
 														})];
 													}
 												}),
 												(() => {
-													var _el$116 = createElement("text");
-													insert(_el$116, (() => {
-														var _c$11 = memo(() => !!isPt());
-														return () => _c$11() ? `      done_when: ${plan.doneWhenCount} critério(s) de conclusão` : `      done_when: ${plan.doneWhenCount} completion criteria`;
+													var _el$130 = createElement("text");
+													insert(_el$130, (() => {
+														var _c$15 = memo(() => !!isPt());
+														return () => _c$15() ? `      done_when: ${plan.doneWhenCount} critério(s) de conclusão` : `      done_when: ${plan.doneWhenCount} completion criteria`;
 													})());
-													effect((_$p) => setProp(_el$116, "fg", muted(), _$p));
-													return _el$116;
+													effect((_$p) => setProp(_el$130, "fg", muted(), _$p));
+													return _el$130;
 												})(),
 												createComponent(Show, {
 													get when() {
@@ -6883,10 +7426,10 @@ function CockpitView(props) {
 																return plan.journalTail.slice(-3);
 															},
 															children: (ev) => (() => {
-																var _el$120 = createElement("text");
-																insert(_el$120, () => clipText(`      journal: ${ev.type} @${ev.timestamp || "?"}${ev.taskId ? ` task=${ev.taskId}` : ""}`, Math.max(10, innerWidth() - 8)));
-																effect((_$p) => setProp(_el$120, "fg", muted(), _$p));
-																return _el$120;
+																var _el$134 = createElement("text");
+																insert(_el$134, () => clipText(`      journal: ${ev.type} @${ev.timestamp || "?"}${ev.taskId ? ` task=${ev.taskId}` : ""}`, Math.max(10, innerWidth() - 8)));
+																effect((_$p) => setProp(_el$134, "fg", muted(), _$p));
+																return _el$134;
 															})()
 														});
 													}
@@ -6895,15 +7438,15 @@ function CockpitView(props) {
 										}
 									}), null);
 									effect((_p$) => {
-										var _v$47 = plan.state === "corrupt" ? errFg() : fg(), _v$48 = expanded() ? 1 : 0;
-										_v$47 !== _p$.e && (_p$.e = setProp(_el$111, "fg", _v$47, _p$.e));
-										_v$48 !== _p$.t && (_p$.t = setProp(_el$111, "attributes", _v$48, _p$.t));
+										var _v$54 = plan.state === "corrupt" ? errFg() : fg(), _v$55 = expanded() ? 1 : 0;
+										_v$54 !== _p$.e && (_p$.e = setProp(_el$125, "fg", _v$54, _p$.e));
+										_v$55 !== _p$.t && (_p$.t = setProp(_el$125, "attributes", _v$55, _p$.t));
 										return _p$;
 									}, {
 										e: void 0,
 										t: void 0
 									});
-									return _el$110;
+									return _el$124;
 								})();
 							}
 						}), createComponent(Show, {
@@ -6933,10 +7476,10 @@ function CockpitView(props) {
 					},
 					get fallback() {
 						return (() => {
-							var _el$121 = createElement("text");
-							insert(_el$121, () => isPt() ? "  (nenhum evento de telemetria capturado ainda)" : "  (no bus telemetry events captured yet)");
-							effect((_$p) => setProp(_el$121, "fg", muted(), _$p));
-							return _el$121;
+							var _el$135 = createElement("text");
+							insert(_el$135, () => isPt() ? "  (nenhum evento de telemetria capturado ainda)" : "  (no bus telemetry events captured yet)");
+							effect((_$p) => setProp(_el$135, "fg", muted(), _$p));
+							return _el$135;
 						})();
 					},
 					get children() {
@@ -6948,23 +7491,23 @@ function CockpitView(props) {
 								const detailMax = Math.max(12, innerWidth() - ev.kind.length - ev.agent.length - 8);
 								const showLogDetail = () => snapshot().flightdeck.steps.length === 0 && idx() === selectedRow() && showDetail();
 								return (() => {
-									var _el$122 = createElement("box"), _el$123 = createElement("text");
-									insertNode(_el$122, _el$123);
-									setProp(_el$122, "flexDirection", "column");
-									insert(_el$123, () => `  [${ev.kind}] @${ev.agent}: ${clipText(ev.detail, detailMax)}`);
-									insert(_el$122, createComponent(Show, {
+									var _el$136 = createElement("box"), _el$137 = createElement("text");
+									insertNode(_el$136, _el$137);
+									setProp(_el$136, "flexDirection", "column");
+									insert(_el$137, () => `  [${ev.kind}] @${ev.agent}: ${clipText(ev.detail, detailMax)}`);
+									insert(_el$136, createComponent(Show, {
 										get when() {
 											return showLogDetail();
 										},
 										get children() {
-											var _el$124 = createElement("text");
-											insert(_el$124, () => `      ${ev.detail}`);
-											effect((_$p) => setProp(_el$124, "fg", fg(), _$p));
-											return _el$124;
+											var _el$138 = createElement("text");
+											insert(_el$138, () => `      ${ev.detail}`);
+											effect((_$p) => setProp(_el$138, "fg", fg(), _$p));
+											return _el$138;
 										}
 									}), null);
-									effect((_$p) => setProp(_el$123, "fg", ev.severity === "error" ? errFg() : muted(), _$p));
-									return _el$122;
+									effect((_$p) => setProp(_el$137, "fg", ev.severity === "error" ? errFg() : muted(), _$p));
+									return _el$136;
 								})();
 							}
 						});
@@ -6995,10 +7538,10 @@ function CockpitView(props) {
 					},
 					get fallback() {
 						return (() => {
-							var _el$125 = createElement("text");
-							insert(_el$125, () => isPt() ? "  ○ nenhum span de cascata ainda" : "  ○ no waterfall spans yet");
-							effect((_$p) => setProp(_el$125, "fg", muted(), _$p));
-							return _el$125;
+							var _el$139 = createElement("text");
+							insert(_el$139, () => isPt() ? "  ○ nenhum span de cascata ainda" : "  ○ no waterfall spans yet");
+							effect((_$p) => setProp(_el$139, "fg", muted(), _$p));
+							return _el$139;
 						})();
 					},
 					get children() {
@@ -7007,10 +7550,10 @@ function CockpitView(props) {
 								return (snapshot().flightdeck.waterfall?.spans ?? []).slice(-8);
 							},
 							children: (span) => (() => {
-								var _el$126 = createElement("text");
-								insert(_el$126, () => clipText(`  [${span.status}] ${span.operationName} trace=${span.traceId.slice(0, 8)} span=${span.spanId.slice(0, 8)} parent=${span.parentSpanId ? span.parentSpanId.slice(0, 8) : "root"} ${Math.round(span.durationMs)}ms`, Math.max(10, innerWidth() - 2)));
-								effect((_$p) => setProp(_el$126, "fg", span.status === "error" ? errFg() : muted(), _$p));
-								return _el$126;
+								var _el$140 = createElement("text");
+								insert(_el$140, () => clipText(`  [${span.status}] ${span.operationName} trace=${span.traceId.slice(0, 8)} span=${span.spanId.slice(0, 8)} parent=${span.parentSpanId ? span.parentSpanId.slice(0, 8) : "root"} ${Math.round(span.durationMs)}ms`, Math.max(10, innerWidth() - 2)));
+								effect((_$p) => setProp(_el$140, "fg", span.status === "error" ? errFg() : muted(), _$p));
+								return _el$140;
 							})()
 						}), createComponent(Show, {
 							get when() {
@@ -7029,27 +7572,245 @@ function CockpitView(props) {
 					}
 				}), null);
 				insertNode(_el$56, _el$57);
+				insertNode(_el$56, _el$58);
+				insertNode(_el$56, _el$59);
+				insertNode(_el$56, _el$64);
+				insertNode(_el$56, _el$67);
+				insertNode(_el$56, _el$68);
+				insertNode(_el$56, _el$69);
 				setProp(_el$56, "marginTop", 1);
-				setProp(_el$56, "flexDirection", "row");
-				setProp(_el$56, "gap", 2);
-				insertNode(_el$57, _el$58);
-				setProp(_el$57, "onMouseDown", stopMouseEvent);
-				setProp(_el$57, "onMouseUp", (event) => handleMouseClick(event, () => cockpitController?.exportReplay()));
-				setProp(_el$58, "attributes", 1);
-				insert(_el$58, () => isPt() ? "[ x Exportar Relatório de Execução ]" : "[ x Export Replay Trace ]");
+				setProp(_el$56, "flexDirection", "column");
+				setProp(_el$57, "attributes", 1);
+				insert(_el$57, () => `${t(I18N.cockpit.auditTitle, lang())} (${snapshot().audit?.approvalsSummary.pendingCount ?? 0} ${isPt() ? "pendentes" : "pending"})`);
+				insert(_el$58, () => t(I18N.cockpit.auditReadOnlyNote, lang()));
+				setProp(_el$59, "attributes", 1);
+				insert(_el$59, () => `  ${t(I18N.cockpit.approvalsTitle, lang())}`);
 				insert(_el$56, createComponent(Show, {
+					get when() {
+						return snapshot().audit?.approvalsSummary.corrupt;
+					},
+					get children() {
+						var _el$60 = createElement("text");
+						insert(_el$60, () => clipText(`  ⚠ ${isPt() ? "approval-checkpoints.json corrompido — estado desconhecido (não vazio)" : "approval-checkpoints.json corrupt — state unknown (not empty)"} (${snapshot().audit?.approvalsSummary.corruptEntries ?? 0} ${isPt() ? "registro(s) corrompido(s)" : "corrupt entr(ies)"})${snapshot().audit?.approvals.error ? `: ${snapshot().audit?.approvals.error}` : ""}`, Math.max(10, innerWidth() - 2)));
+						effect((_$p) => setProp(_el$60, "fg", errFg(), _$p));
+						return _el$60;
+					}
+				}), _el$64);
+				insert(_el$56, createComponent(Show, {
+					get when() {
+						return auditPending().length > 0;
+					},
+					get fallback() {
+						return (() => {
+							var _el$141 = createElement("text");
+							insert(_el$141, () => t(I18N.cockpit.noPendingApprovals, lang()));
+							effect((_$p) => setProp(_el$141, "fg", muted(), _$p));
+							return _el$141;
+						})();
+					},
+					get children() {
+						return [createComponent(For, {
+							get each() {
+								return auditPending().slice(0, 5);
+							},
+							children: (cp) => (() => {
+								var _el$142 = createElement("text");
+								insert(_el$142, () => clipText(`  [${cp.status}] ${cp.id.slice(0, 16)} ${cp.tool ?? cp.stepKey ?? "approval"}${cp.stepKey && cp.tool ? ` · ${cp.stepKey}` : ""} · ${formatApprovalCountdown(cp.expiresInMs ?? 0, isPt())}`, Math.max(10, innerWidth() - 2)));
+								effect((_$p) => setProp(_el$142, "fg", muted(), _$p));
+								return _el$142;
+							})()
+						}), createComponent(Show, {
+							get when() {
+								return (snapshot().audit?.approvalsSummary.pendingCount ?? 0) > 5;
+							},
+							get children() {
+								var _el$61 = createElement("text");
+								insert(_el$61, (() => {
+									var _c$8 = memo(() => !!isPt());
+									return () => _c$8() ? `  +${(snapshot().audit?.approvalsSummary.pendingCount ?? 0) - 5} aprovação(ões) pendente(s) não listada(s)` : `  +${(snapshot().audit?.approvalsSummary.pendingCount ?? 0) - 5} more pending approval(s) not listed`;
+								})());
+								effect((_$p) => setProp(_el$61, "fg", muted(), _$p));
+								return _el$61;
+							}
+						})];
+					}
+				}), _el$64);
+				insert(_el$56, createComponent(Show, {
+					get when() {
+						return auditHistory().length > 0;
+					},
+					get children() {
+						return [
+							(() => {
+								var _el$62 = createElement("text");
+								insert(_el$62, () => `  ${isPt() ? "Histórico" : "History"}`);
+								effect((_$p) => setProp(_el$62, "fg", muted(), _$p));
+								return _el$62;
+							})(),
+							createComponent(For, {
+								get each() {
+									return auditHistory().slice(0, 5);
+								},
+								children: (cp) => (() => {
+									var _el$143 = createElement("text");
+									insert(_el$143, () => clipText(`  [${cp.status}] ${cp.id.slice(0, 16)} ${cp.tool ?? cp.stepKey ?? "approval"}${cp.stepKey && cp.tool ? ` · ${cp.stepKey}` : ""}${cp.approver ? ` · ${cp.approver}` : ""}${cp.reason ? ` · ${cp.reason}` : ""}`, Math.max(10, innerWidth() - 2)));
+									effect((_$p) => setProp(_el$143, "fg", muted(), _$p));
+									return _el$143;
+								})()
+							}),
+							createComponent(Show, {
+								get when() {
+									return (snapshot().audit?.approvalsSummary.totalCheckpoints ?? 0) - (snapshot().audit?.approvalsSummary.pendingCount ?? 0) > Math.min(5, auditHistory().length);
+								},
+								get children() {
+									var _el$63 = createElement("text");
+									insert(_el$63, (() => {
+										var _c$9 = memo(() => !!isPt());
+										return () => _c$9() ? `  +${(snapshot().audit?.approvalsSummary.totalCheckpoints ?? 0) - (snapshot().audit?.approvalsSummary.pendingCount ?? 0) - Math.min(5, auditHistory().length)} no histórico não listado(s) (limite 50)` : `  +${(snapshot().audit?.approvalsSummary.totalCheckpoints ?? 0) - (snapshot().audit?.approvalsSummary.pendingCount ?? 0) - Math.min(5, auditHistory().length)} more in history not listed (cap 50)`;
+									})());
+									effect((_$p) => setProp(_el$63, "fg", muted(), _$p));
+									return _el$63;
+								}
+							})
+						];
+					}
+				}), _el$64);
+				setProp(_el$64, "attributes", 1);
+				insert(_el$64, () => `  ${t(I18N.cockpit.policyReceiptsTitle, lang())} (${snapshot().audit?.decisions.totalDecisions ?? 0})`);
+				insert(_el$56, createComponent(Show, {
+					get when() {
+						return (snapshot().audit?.decisions.invalidHashCount ?? 0) > 0;
+					},
+					get children() {
+						var _el$65 = createElement("text");
+						insert(_el$65, (() => {
+							var _c$0 = memo(() => !!isPt());
+							return () => _c$0() ? `  ⚠ ${snapshot().audit?.decisions.invalidHashCount ?? 0} recibo(s) com hash inválido — listados, não confiáveis` : `  ⚠ ${snapshot().audit?.decisions.invalidHashCount ?? 0} receipt(s) with invalid hash — listed, not trusted`;
+						})());
+						effect((_$p) => setProp(_el$65, "fg", errFg(), _$p));
+						return _el$65;
+					}
+				}), _el$67);
+				insert(_el$56, createComponent(Show, {
+					get when() {
+						return auditDecisions().length > 0;
+					},
+					get fallback() {
+						return (() => {
+							var _el$144 = createElement("text");
+							insert(_el$144, () => t(I18N.cockpit.noPolicyDecisions, lang()));
+							effect((_$p) => setProp(_el$144, "fg", muted(), _$p));
+							return _el$144;
+						})();
+					},
+					get children() {
+						return [createComponent(For, {
+							get each() {
+								return auditDecisions();
+							},
+							children: (d) => (() => {
+								var _el$145 = createElement("text");
+								insert(_el$145, () => clipText(`  ${d.decision} → ${d.effect} · policy v${d.policyVersion} · ses ${d.sessionID.slice(0, 12)} · hash ${d.hashValid ? "✓" : "✗"}`, Math.max(10, innerWidth() - 2)));
+								effect((_$p) => setProp(_el$145, "fg", d.hashValid ? muted() : errFg(), _$p));
+								return _el$145;
+							})()
+						}), createComponent(Show, {
+							get when() {
+								return (snapshot().audit?.decisions.totalDecisions ?? 0) > auditDecisions().length;
+							},
+							get children() {
+								var _el$66 = createElement("text");
+								insert(_el$66, (() => {
+									var _c$1 = memo(() => !!isPt());
+									return () => _c$1() ? `  +${(snapshot().audit?.decisions.totalDecisions ?? 0) - auditDecisions().length} recibo(s) não listados` : `  +${(snapshot().audit?.decisions.totalDecisions ?? 0) - auditDecisions().length} more receipt(s) not listed`;
+								})());
+								effect((_$p) => setProp(_el$66, "fg", muted(), _$p));
+								return _el$66;
+							}
+						})];
+					}
+				}), _el$67);
+				setProp(_el$67, "attributes", 1);
+				insert(_el$67, () => `  ${t(I18N.cockpit.reviewVerdictsTitle, lang())} (${auditVerdicts().length})`);
+				insert(_el$56, createComponent(Show, {
+					get when() {
+						return auditVerdicts().length > 0;
+					},
+					get fallback() {
+						return (() => {
+							var _el$146 = createElement("text");
+							insert(_el$146, () => t(I18N.cockpit.noReviewVerdicts, lang()));
+							effect((_$p) => setProp(_el$146, "fg", muted(), _$p));
+							return _el$146;
+						})();
+					},
+					get children() {
+						return createComponent(For, {
+							get each() {
+								return auditVerdicts();
+							},
+							children: (v) => (() => {
+								var _el$147 = createElement("box"), _el$148 = createElement("text");
+								insertNode(_el$147, _el$148);
+								setProp(_el$147, "flexDirection", "column");
+								insert(_el$148, () => clipText(`  [${v.verdict}] @${v.agent}: ${v.summary}`, Math.max(10, innerWidth() - 2)));
+								insert(_el$147, createComponent(Show, {
+									get when() {
+										return (v.lensBreakdown?.length ?? 0) > 0;
+									},
+									get fallback() {
+										return (() => {
+											var _el$149 = createElement("text");
+											insert(_el$149, () => `      ${t(I18N.cockpit.summaryOnlyNoLens, lang())}`);
+											effect((_$p) => setProp(_el$149, "fg", muted(), _$p));
+											return _el$149;
+										})();
+									},
+									get children() {
+										return createComponent(For, {
+											get each() {
+												return v.lensBreakdown ?? [];
+											},
+											children: (lens) => (() => {
+												var _el$150 = createElement("text");
+												insert(_el$150, () => clipText(`      lens ${lens.lens}: ${lens.count} finding(s)${lens.ruleIds.length > 0 ? ` (${lens.ruleIds.join(", ")})` : ""}`, Math.max(10, innerWidth() - 6)));
+												effect((_$p) => setProp(_el$150, "fg", muted(), _$p));
+												return _el$150;
+											})()
+										});
+									}
+								}), null);
+								effect((_$p) => setProp(_el$148, "fg", v.severity === "error" ? errFg() : muted(), _$p));
+								return _el$147;
+							})()
+						});
+					}
+				}), _el$68);
+				setProp(_el$68, "attributes", 1);
+				insert(_el$68, () => `  ${t(I18N.cockpit.designEvidenceTitle, lang())}`);
+				insert(_el$69, () => t(I18N.cockpit.designEvidenceEmpty, lang()));
+				insertNode(_el$70, _el$71);
+				setProp(_el$70, "marginTop", 1);
+				setProp(_el$70, "flexDirection", "row");
+				setProp(_el$70, "gap", 2);
+				insertNode(_el$71, _el$72);
+				setProp(_el$71, "onMouseDown", stopMouseEvent);
+				setProp(_el$71, "onMouseUp", (event) => handleMouseClick(event, () => cockpitController?.exportReplay()));
+				setProp(_el$72, "attributes", 1);
+				insert(_el$72, () => isPt() ? "[ x Exportar Relatório de Execução ]" : "[ x Export Replay Trace ]");
+				insert(_el$70, createComponent(Show, {
 					get when() {
 						return exportNote();
 					},
 					children: (note) => (() => {
-						var _el$127 = createElement("text");
-						insert(_el$127, () => `✓ ${note()}`);
-						effect((_$p) => setProp(_el$127, "fg", success(), _$p));
-						return _el$127;
+						var _el$151 = createElement("text");
+						insert(_el$151, () => `✓ ${note()}`);
+						effect((_$p) => setProp(_el$151, "fg", success(), _$p));
+						return _el$151;
 					})()
 				}), null);
 				effect((_p$) => {
-					var _v$14 = accent(), _v$15 = fg(), _v$16 = muted(), _v$17 = accent(), _v$18 = accent(), _v$19 = accent(), _v$20 = accent(), _v$21 = accent();
+					var _v$14 = accent(), _v$15 = fg(), _v$16 = muted(), _v$17 = accent(), _v$18 = accent(), _v$19 = accent(), _v$20 = accent(), _v$21 = accent(), _v$22 = muted(), _v$23 = accent(), _v$24 = accent(), _v$25 = accent(), _v$26 = accent(), _v$27 = muted(), _v$28 = accent();
 					_v$14 !== _p$.e && (_p$.e = setProp(_el$38, "fg", _v$14, _p$.e));
 					_v$15 !== _p$.t && (_p$.t = setProp(_el$39, "fg", _v$15, _p$.t));
 					_v$16 !== _p$.a && (_p$.a = setProp(_el$40, "fg", _v$16, _p$.a));
@@ -7057,7 +7818,14 @@ function CockpitView(props) {
 					_v$18 !== _p$.i && (_p$.i = setProp(_el$47, "fg", _v$18, _p$.i));
 					_v$19 !== _p$.n && (_p$.n = setProp(_el$51, "fg", _v$19, _p$.n));
 					_v$20 !== _p$.s && (_p$.s = setProp(_el$53, "fg", _v$20, _p$.s));
-					_v$21 !== _p$.h && (_p$.h = setProp(_el$58, "fg", _v$21, _p$.h));
+					_v$21 !== _p$.h && (_p$.h = setProp(_el$57, "fg", _v$21, _p$.h));
+					_v$22 !== _p$.r && (_p$.r = setProp(_el$58, "fg", _v$22, _p$.r));
+					_v$23 !== _p$.d && (_p$.d = setProp(_el$59, "fg", _v$23, _p$.d));
+					_v$24 !== _p$.l && (_p$.l = setProp(_el$64, "fg", _v$24, _p$.l));
+					_v$25 !== _p$.u && (_p$.u = setProp(_el$67, "fg", _v$25, _p$.u));
+					_v$26 !== _p$.c && (_p$.c = setProp(_el$68, "fg", _v$26, _p$.c));
+					_v$27 !== _p$.w && (_p$.w = setProp(_el$69, "fg", _v$27, _p$.w));
+					_v$28 !== _p$.m && (_p$.m = setProp(_el$72, "fg", _v$28, _p$.m));
 					return _p$;
 				}, {
 					e: void 0,
@@ -7067,25 +7835,32 @@ function CockpitView(props) {
 					i: void 0,
 					n: void 0,
 					s: void 0,
-					h: void 0
+					h: void 0,
+					r: void 0,
+					d: void 0,
+					l: void 0,
+					u: void 0,
+					c: void 0,
+					w: void 0,
+					m: void 0
 				});
 				return _el$37;
 			}
-		}), _el$59);
-		setProp(_el$59, "marginTop", 1);
-		insert(_el$59, () => "─".repeat(innerWidth()));
-		insert(_el$60, (() => {
-			var _c$8 = memo(() => !!isPt());
-			return () => _c$8() ? innerWidth() < 86 ? "1-3 abas · ↑↓ sel · Enter detalhe · a docs · x exportar · Esc/q" : "1-3 abas · Tab alternar · ↑↓ sel · Enter detalhe · a docs · x exportar · r atualizar · Esc/q fechar" : innerWidth() < 86 ? "1-3 tabs · ↑↓ sel · Enter detail · a docs · x replay · Esc/q" : "1-3 tabs · Tab switch · ↑↓ select · Enter detail · a docs · x replay · r refresh · Esc/q close";
+		}), _el$73);
+		setProp(_el$73, "marginTop", 1);
+		insert(_el$73, () => "─".repeat(innerWidth()));
+		insert(_el$74, (() => {
+			var _c$10 = memo(() => !!isPt());
+			return () => _c$10() ? innerWidth() < 86 ? "1-3 abas · ↑↓ sel · Enter detalhe · a docs · x exportar · Esc/q" : "1-3 abas · Tab alternar · ↑↓ sel · Enter detalhe · a docs · x exportar · r atualizar · Esc/q fechar" : innerWidth() < 86 ? "1-3 tabs · ↑↓ sel · Enter detail · a docs · x replay · Esc/q" : "1-3 tabs · Tab switch · ↑↓ select · Enter detail · a docs · x replay · r refresh · Esc/q close";
 		})());
 		effect((_p$) => {
-			var _v$22 = accent(), _v$23 = fg(), _v$24 = muted(), _v$25 = muted(), _v$26 = muted(), _v$27 = muted();
-			_v$22 !== _p$.e && (_p$.e = setProp(_el$4, "fg", _v$22, _p$.e));
-			_v$23 !== _p$.t && (_p$.t = setProp(_el$6, "fg", _v$23, _p$.t));
-			_v$24 !== _p$.a && (_p$.a = setProp(_el$8, "fg", _v$24, _p$.a));
-			_v$25 !== _p$.o && (_p$.o = setProp(_el$1, "fg", _v$25, _p$.o));
-			_v$26 !== _p$.i && (_p$.i = setProp(_el$59, "fg", _v$26, _p$.i));
-			_v$27 !== _p$.n && (_p$.n = setProp(_el$60, "fg", _v$27, _p$.n));
+			var _v$29 = accent(), _v$30 = fg(), _v$31 = muted(), _v$32 = muted(), _v$33 = muted(), _v$34 = muted();
+			_v$29 !== _p$.e && (_p$.e = setProp(_el$4, "fg", _v$29, _p$.e));
+			_v$30 !== _p$.t && (_p$.t = setProp(_el$6, "fg", _v$30, _p$.t));
+			_v$31 !== _p$.a && (_p$.a = setProp(_el$8, "fg", _v$31, _p$.a));
+			_v$32 !== _p$.o && (_p$.o = setProp(_el$1, "fg", _v$32, _p$.o));
+			_v$33 !== _p$.i && (_p$.i = setProp(_el$73, "fg", _v$33, _p$.i));
+			_v$34 !== _p$.n && (_p$.n = setProp(_el$74, "fg", _v$34, _p$.n));
 			return _p$;
 		}, {
 			e: void 0,

@@ -6,12 +6,28 @@
 
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
+import {
+  type ApprovalCheckpointsLoad,
+  type ApprovalsLoadState,
+  type PolicyDecisionEntry,
+  type PolicyDecisionsLoad,
+  readApprovalCheckpoints,
+  readPolicyDecisions,
+} from './approvals-state.ts'
 import { formatArtifactAge, scanPantheonArtifacts } from './artifacts-state.ts'
 import {
   type DeepworkPlansLoad,
   emptyDeepworkPlansLoad,
   listDeepworkPlans,
 } from './deepwork-state.ts'
+
+export type {
+  ApprovalCheckpointEntry,
+  ApprovalCheckpointsLoad,
+  ApprovalsLoadState,
+  PolicyDecisionEntry,
+  PolicyDecisionsLoad,
+} from './approvals-state.ts'
 
 export type {
   DeepworkDecisionEntry,
@@ -154,6 +170,23 @@ export interface CockpitRecentArtifact {
   readonly tasksTotal?: number
 }
 
+/**
+ * One persisted review finding, replicated from the server `ReviewFinding`
+ * (`review-verdict.ts:17`: `severity`/`file`/`line`/`message`/`suggestion`/
+ * `ruleId`/`lens`). Persisted cockpit events today carry verdict + summary
+ * only (findings are flattened away by `cockpit-events.ts:312`), so this is
+ * present only when a record actually carries findings — never invented.
+ */
+export interface CockpitReviewFindingEntry {
+  readonly severity: string
+  readonly message: string
+  readonly file?: string
+  readonly line?: number
+  readonly suggestion?: string
+  readonly ruleId?: string
+  readonly lens?: string
+}
+
 export interface CockpitLogEntry {
   readonly kind: string
   readonly timestamp: number
@@ -164,6 +197,8 @@ export interface CockpitLogEntry {
   readonly threadId?: string
   readonly stepKey?: string
   readonly attentionCategory?: AttentionCategory
+  /** Structured review findings when the record carries them (else absent). */
+  readonly findings?: readonly CockpitReviewFindingEntry[]
 }
 
 /**
@@ -323,11 +358,71 @@ export interface CockpitWaterfallProjection {
   readonly scannedLines: number
 }
 
+/** One review-lens rollup: findings grouped by their `lens` field. */
+export interface CockpitReviewLensBreakdownEntry {
+  readonly lens: string
+  readonly count: number
+  readonly ruleIds: readonly string[]
+}
+
+/**
+ * One recent `review:verdict` cockpit event projected for the Audit section.
+ * `verdict`/`summary` are split from the persisted flattened detail
+ * (`${verdict}: ${summary}`); `findings`/`lensBreakdown` are present ONLY
+ * when the underlying record carries them — otherwise the UI must say so
+ * honestly instead of inventing a lens breakdown.
+ */
+export interface CockpitReviewVerdictEntry {
+  readonly verdict: string
+  readonly summary: string
+  readonly agent: string
+  readonly timestamp: number
+  readonly severity: string
+  readonly findings?: readonly CockpitReviewFindingEntry[]
+  readonly lensBreakdown?: readonly CockpitReviewLensBreakdownEntry[]
+}
+
+export interface CockpitApprovalsSummary {
+  readonly pendingCount: number
+  readonly nextExpiry?: number
+  /** True when the approvals load is corrupt (state or corrupt entries). */
+  readonly corrupt: boolean
+  readonly state: ApprovalsLoadState
+  readonly totalCheckpoints: number
+  readonly overflowCount: number
+  readonly corruptEntries: number
+}
+
+/**
+ * Audit projection (additive; absent in hand-built snapshots): the durable
+ * approvals inbox, Jev/policy decision receipts, recent review verdicts from
+ * the existing cockpit events, and design evidence — which has NO persisted
+ * source today (pure functions only), so it is an honest `empty` with zero
+ * recorded runs until receipts exist. Read-only; building it changes no
+ * attention inference and no existing snapshot field.
+ */
+export interface CockpitAuditProjection {
+  readonly approvals: ApprovalCheckpointsLoad
+  readonly approvalsSummary: CockpitApprovalsSummary
+  readonly decisions: PolicyDecisionsLoad
+  /** Most recent decision receipts, newest first (at most 8). */
+  readonly decisionsRecent: readonly PolicyDecisionEntry[]
+  /** Most recent `review:verdict` events, newest first (at most 8). */
+  readonly verdictsRecent: readonly CockpitReviewVerdictEntry[]
+  /** No design-evidence persistence exists yet — always this honest empty. */
+  readonly designEvidence: {
+    readonly state: 'empty'
+    readonly recordedRuns: 0
+  }
+}
+
 export interface CockpitSnapshot {
   readonly sessionTitle: string
   readonly modelName: string
   /** Deepwork plans projection (additive; absent in hand-built snapshots). */
   readonly deepwork?: DeepworkPlansLoad
+  /** Approvals / policy receipts / verdicts audit projection (additive). */
+  readonly audit?: CockpitAuditProjection
   readonly overview: {
     readonly contextTokens: number
     readonly contextWindow: number
@@ -760,6 +855,123 @@ function loadPersistedBoardMessages(workspaceDir: string): CockpitBoardMessage[]
   }
 }
 
+/**
+ * Validate persisted review findings — replica of the server
+ * `normalizeFindings` (`review-verdict.ts`): severity falls back to `major`,
+ * a finding needs a non-empty `message`, and `file`/`line`/`suggestion`/
+ * `ruleId`/`lens` survive only when well-formed. Anything else is dropped
+ * here (the verdict summary itself is unaffected).
+ */
+export function parseReviewFindings(raw: unknown): CockpitReviewFindingEntry[] {
+  if (!Array.isArray(raw)) return []
+  const out: CockpitReviewFindingEntry[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue
+    const rec = item as Record<string, unknown>
+    const message = typeof rec.message === 'string' ? rec.message.trim() : ''
+    if (!message) continue
+    const severity =
+      rec.severity === 'critical' || rec.severity === 'major' || rec.severity === 'minor'
+        ? rec.severity
+        : 'major'
+    const line =
+      typeof rec.line === 'number' && Number.isInteger(rec.line) && rec.line >= 1
+        ? rec.line
+        : undefined
+    const text = (v: unknown): string | undefined =>
+      typeof v === 'string' && v.trim() ? v.trim() : undefined
+    out.push({
+      severity,
+      message,
+      ...(text(rec.file) ? { file: text(rec.file) } : {}),
+      ...(line !== undefined ? { line } : {}),
+      ...(text(rec.suggestion) ? { suggestion: text(rec.suggestion) } : {}),
+      ...(text(rec.ruleId) ? { ruleId: text(rec.ruleId) } : {}),
+      ...(text(rec.lens) ? { lens: text(rec.lens) } : {}),
+    })
+  }
+  return out
+}
+
+const COCKPIT_AUDIT_RECENT_LIMIT = 8
+const REVIEW_VERDICT_DETAIL_RE = /^(APPROVE_WITH_NOTES|APPROVE|BLOCK):\s*([\s\S]*)$/
+
+/**
+ * Project recent `review:verdict` events (newest first, at most `limit`).
+ * Verdict + summary split the persisted flattened detail; lens breakdowns
+ * appear only when the record carries findings with `lens` fields.
+ */
+export function buildReviewVerdictEntries(
+  events: readonly CockpitLogEntry[],
+  limit: number = COCKPIT_AUDIT_RECENT_LIMIT,
+): CockpitReviewVerdictEntry[] {
+  const cap = Math.max(
+    0,
+    Math.min(50, Math.trunc(Number.isFinite(limit) ? limit : COCKPIT_AUDIT_RECENT_LIMIT)),
+  )
+  const verdicts = events
+    .filter((ev) => ev.kind === 'review:verdict')
+    .sort((a, b) => b.timestamp - a.timestamp || a.agent.localeCompare(b.agent))
+    .slice(0, cap)
+  return verdicts.map((ev) => {
+    const match = REVIEW_VERDICT_DETAIL_RE.exec(ev.detail)
+    const verdict = match?.[1] ?? 'unknown'
+    const summary = match ? match[2] : ev.detail
+    const findings = parseReviewFindings(ev.findings)
+    const byLens = new Map<string, { count: number; ruleIds: string[] }>()
+    for (const finding of findings) {
+      if (!finding.lens) continue
+      const group = byLens.get(finding.lens) ?? { count: 0, ruleIds: [] }
+      group.count += 1
+      if (finding.ruleId && !group.ruleIds.includes(finding.ruleId)) {
+        group.ruleIds.push(finding.ruleId)
+      }
+      byLens.set(finding.lens, group)
+    }
+    const lensBreakdown = [...byLens.entries()].map(([lens, group]) => ({
+      lens,
+      count: group.count,
+      ruleIds: group.ruleIds,
+    }))
+    return {
+      verdict,
+      summary,
+      agent: ev.agent,
+      timestamp: ev.timestamp,
+      severity: ev.severity,
+      ...(findings.length > 0 ? { findings } : {}),
+      ...(lensBreakdown.length > 0 ? { lensBreakdown } : {}),
+    }
+  })
+}
+
+/** Build the snapshot audit projection (read-only; see CockpitAuditProjection). */
+export function buildCockpitAuditProjection(input: {
+  readonly workspaceDir: string
+  readonly now?: number
+  readonly events: readonly CockpitLogEntry[]
+}): CockpitAuditProjection {
+  const now = Number.isFinite(input.now) ? (input.now as number) : Date.now()
+  const approvals = readApprovalCheckpoints(input.workspaceDir, { now })
+  const decisions = readPolicyDecisions(input.workspaceDir)
+  return {
+    approvals,
+    approvalsSummary: {
+      pendingCount: approvals.pendingCount,
+      ...(approvals.nextExpiry !== undefined ? { nextExpiry: approvals.nextExpiry } : {}),
+      corrupt: approvals.state === 'corrupt' || approvals.corruptEntries > 0,
+      state: approvals.state,
+      totalCheckpoints: approvals.totalCheckpoints,
+      overflowCount: approvals.overflowCount,
+      corruptEntries: approvals.corruptEntries,
+    },
+    decisions,
+    decisionsRecent: [...decisions.decisions].slice(-COCKPIT_AUDIT_RECENT_LIMIT).reverse(),
+    verdictsRecent: buildReviewVerdictEntries(input.events, COCKPIT_AUDIT_RECENT_LIMIT),
+    designEvidence: { state: 'empty', recordedRuns: 0 },
+  }
+}
+
 function loadPersistedCockpitEvents(workspaceDir: string): CockpitLogEntry[] {
   try {
     const root = resolveSharedTelemetryRoot(workspaceDir)
@@ -795,6 +1007,12 @@ function loadPersistedCockpitEvents(workspaceDir: string): CockpitLogEntry[] {
               ? { stepKey: parsed.stepKey }
               : {}),
             ...(attentionCategory !== undefined ? { attentionCategory } : {}),
+            // Findings survive only when the persisted record carries them
+            // (today's writer flattens verdict+summary, so usually absent).
+            ...(() => {
+              const findings = parseReviewFindings((parsed as Record<string, unknown>).findings)
+              return findings.length > 0 ? { findings } : {}
+            })(),
           })
         }
       } catch {
@@ -1703,6 +1921,11 @@ export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
     interactions,
     attention,
     deepwork,
+    audit: buildCockpitAuditProjection({
+      workspaceDir: input.workspaceDir,
+      now,
+      events,
+    }),
     flightdeck: {
       allowed,
       approved,

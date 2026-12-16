@@ -7,6 +7,7 @@ let _opencode_plugin_gui = require("@opencode/plugin/gui");
 let effect = require("effect");
 let solid_js = require("solid-js");
 let node_module = require("node:module");
+let node_crypto = require("node:crypto");
 let node_fs_promises = require("node:fs/promises");
 let node_url = require("node:url");
 new Intl.Segmenter(void 0, { granularity: "grapheme" });
@@ -1228,6 +1229,379 @@ function parseUsd(cell) {
 	const value = Number(cell.replace("$", ""));
 	return Number.isFinite(value) && value > 0 ? value : null;
 }
+const APPROVAL_CHECKPOINTS_FILENAME = "approval-checkpoints.json";
+function emptyApprovalCheckpointsLoad() {
+	return {
+		state: "empty",
+		checkpoints: [],
+		totalCheckpoints: 0,
+		overflowCount: 0,
+		corruptEntries: 0,
+		pendingCount: 0
+	};
+}
+function emptyPolicyDecisionsLoad() {
+	return {
+		state: "empty",
+		decisions: [],
+		totalDecisions: 0,
+		overflowCount: 0,
+		corruptEntries: 0,
+		invalidHashCount: 0
+	};
+}
+function resolveSharedRoot(workspaceDir) {
+	if (process.env.PANTHEON_ISOLATE_WORKTREE_MEMORY === "1") return workspaceDir;
+	try {
+		let cur = (0, node_path.resolve)(workspaceDir);
+		for (let i = 0; i < 24; i += 1) {
+			const gitEntry = (0, node_path.join)(cur, ".git");
+			if ((0, node_fs.existsSync)(gitEntry)) {
+				if ((0, node_fs.statSync)(gitEntry).isFile()) {
+					const match = /^gitdir:\s*(.+)$/m.exec((0, node_fs.readFileSync)(gitEntry, "utf8"));
+					if (match?.[1]) {
+						const gitDir = (0, node_path.resolve)(cur, match[1].trim());
+						const commonPath = (0, node_path.join)(gitDir, "commondir");
+						if ((0, node_fs.existsSync)(commonPath)) {
+							const commonDir = (0, node_path.resolve)(gitDir, (0, node_fs.readFileSync)(commonPath, "utf8").trim());
+							if ((0, node_path.basename)(commonDir) === ".git") return (0, node_path.dirname)(commonDir);
+						}
+					}
+				}
+				return cur;
+			}
+			const parent = (0, node_path.dirname)(cur);
+			if (parent === cur) break;
+			cur = parent;
+		}
+	} catch {}
+	return workspaceDir;
+}
+/**
+* Resolve the store file for `dir`. Accepts a workspace directory (canonical
+* `.pantheon/ledger/approval-checkpoints.json` inside it, or in its shared
+* main worktree), a `.pantheon` directory, a `.pantheon/ledger` directory,
+* or the store file itself.
+*/
+function resolveApprovalCheckpointsPath(dir) {
+	const input = String(dir ?? "").trim();
+	if (!input) return "";
+	const resolvedInput = (0, node_path.resolve)(input);
+	if ((0, node_path.basename)(resolvedInput) === "approval-checkpoints.json") return resolvedInput;
+	if ((0, node_path.basename)(resolvedInput) === "ledger" && (0, node_path.basename)((0, node_path.dirname)(resolvedInput)) === ".pantheon") return (0, node_path.join)(resolvedInput, APPROVAL_CHECKPOINTS_FILENAME);
+	if ((0, node_path.basename)(resolvedInput) === ".pantheon") return (0, node_path.join)(resolvedInput, "ledger", APPROVAL_CHECKPOINTS_FILENAME);
+	const local = (0, node_path.join)(resolvedInput, ".pantheon", "ledger", APPROVAL_CHECKPOINTS_FILENAME);
+	if ((0, node_fs.existsSync)(local)) return local;
+	const sharedRoot = resolveSharedRoot(resolvedInput);
+	if ((0, node_path.resolve)(sharedRoot) !== resolvedInput) {
+		const shared = (0, node_path.join)(sharedRoot, ".pantheon", "ledger", APPROVAL_CHECKPOINTS_FILENAME);
+		if ((0, node_fs.existsSync)(shared)) return shared;
+	}
+	return local;
+}
+/**
+* Canonical JSON: object keys sorted recursively, array order preserved,
+* `undefined`/function/symbol values dropped (arrays become null), matching
+* JSON.stringify semantics otherwise — verbatim replica of the server
+* `canonicalStringify` (approval-checkpoint-store.ts:216).
+*/
+function canonicalStringify(value) {
+	const write = (v, seen) => {
+		if (v === null) return "null";
+		switch (typeof v) {
+			case "string":
+			case "boolean": return JSON.stringify(v);
+			case "number": return Number.isFinite(v) ? JSON.stringify(v) : "null";
+			case "bigint": return JSON.stringify(String(v));
+			case "undefined":
+			case "function":
+			case "symbol": return;
+			case "object": break;
+			default: return;
+		}
+		if (seen.has(v)) throw new TypeError("Converting circular structure to JSON");
+		seen.add(v);
+		try {
+			const withToJSON = v;
+			if (typeof withToJSON.toJSON === "function") return write(withToJSON.toJSON.call(v), seen);
+			if (Array.isArray(v)) return `[${v.map((item) => write(item, seen) ?? "null").join(",")}]`;
+			const parts = [];
+			for (const key of Object.keys(v).sort()) {
+				const encoded = write(v[key], seen);
+				if (encoded !== void 0) parts.push(`${JSON.stringify(key)}:${encoded}`);
+			}
+			return `{${parts.join(",")}}`;
+		} finally {
+			seen.delete(v);
+		}
+	};
+	return write(value, /* @__PURE__ */ new Set()) ?? "undefined";
+}
+/** SHA-256 over canonical JSON — replica of server `computeActionHash` (:260). */
+function sha256Canonical(value) {
+	return (0, node_crypto.createHash)("sha256").update(canonicalStringify(value), "utf8").digest("hex");
+}
+function loadStoreFile(dir) {
+	const filePath = resolveApprovalCheckpointsPath(dir);
+	if (!filePath || !(0, node_fs.existsSync)(filePath)) return {
+		checkpointsRaw: null,
+		decisionsRaw: null,
+		missing: true
+	};
+	let parsed;
+	try {
+		parsed = JSON.parse((0, node_fs.readFileSync)(filePath, "utf8"));
+	} catch {
+		return {
+			topError: "approval-checkpoints.json: invalid JSON",
+			checkpointsRaw: null,
+			decisionsRaw: null,
+			missing: false
+		};
+	}
+	if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return {
+		topError: "approval-checkpoints.json: root is not an object",
+		checkpointsRaw: null,
+		decisionsRaw: null,
+		missing: false
+	};
+	const root = parsed;
+	if (root.version !== 1) return {
+		topError: `approval-checkpoints.json: unsupported schema version ${String(root.version).slice(0, 32)}`,
+		checkpointsRaw: null,
+		decisionsRaw: null,
+		missing: false
+	};
+	const checkpointsOk = Array.isArray(root.checkpoints);
+	const decisionsOk = root.decisions === void 0 || Array.isArray(root.decisions);
+	return {
+		checkpointsRaw: checkpointsOk ? root.checkpoints : null,
+		...checkpointsOk ? {} : { checkpointsError: "approval-checkpoints.json: checkpoints is not an array" },
+		decisionsRaw: decisionsOk ? root.decisions ?? [] : null,
+		...decisionsOk ? {} : { decisionsError: "approval-checkpoints.json: decisions is not an array" },
+		missing: false
+	};
+}
+function isRecord$2(value) {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function clampLimit(limit, cap) {
+	if (limit === void 0 || !Number.isFinite(limit)) return cap;
+	return Math.max(0, Math.min(cap, Math.trunc(limit)));
+}
+const CHECKPOINT_STATUSES = /* @__PURE__ */ new Set([
+	"pending",
+	"approved",
+	"rejected",
+	"expired"
+]);
+const RESUME_ACTIONS = /* @__PURE__ */ new Set([
+	"approve",
+	"edit",
+	"reject",
+	"respond"
+]);
+const ACTION_HASH_RE = /^(?:[0-9a-f]{12}|[0-9a-f]{64})$/;
+const HEX64_RE = /^[0-9a-f]{64}$/;
+const DECISION_KINDS = /* @__PURE__ */ new Set(["policy-decision", "grant"]);
+function parseCheckpointRecord(raw) {
+	if (!isRecord$2(raw)) return null;
+	if (typeof raw.id !== "string" || raw.id === "") return null;
+	if (typeof raw.actionHash !== "string" || !ACTION_HASH_RE.test(raw.actionHash)) return null;
+	if (typeof raw.sessionID !== "string" || raw.sessionID === "") return null;
+	if (typeof raw.status !== "string" || !CHECKPOINT_STATUSES.has(raw.status)) return null;
+	if (typeof raw.createdAt !== "number" || !Number.isFinite(raw.createdAt)) return null;
+	if (typeof raw.expiresAt !== "number" || !Number.isFinite(raw.expiresAt) || raw.expiresAt < raw.createdAt) return null;
+	if (raw.version !== 1) return null;
+	if (raw.resume !== void 0 && (typeof raw.resume !== "string" || !RESUME_ACTIONS.has(raw.resume))) return null;
+	if (raw.blockedReason !== void 0 && raw.blockedReason !== "awaiting_approval") return null;
+	for (const field of [
+		"stepKey",
+		"tool",
+		"callRef",
+		"approver",
+		"reason"
+	]) if (raw[field] !== void 0 && typeof raw[field] !== "string") return null;
+	return {
+		id: raw.id,
+		actionHash: raw.actionHash,
+		sessionID: raw.sessionID,
+		...typeof raw.stepKey === "string" ? { stepKey: raw.stepKey } : {},
+		...typeof raw.tool === "string" ? { tool: raw.tool } : {},
+		...typeof raw.callRef === "string" ? { callRef: raw.callRef } : {},
+		storedStatus: raw.status,
+		...typeof raw.approver === "string" ? { approver: raw.approver } : {},
+		...typeof raw.reason === "string" ? { reason: raw.reason } : {},
+		createdAt: raw.createdAt,
+		expiresAt: raw.expiresAt,
+		...typeof raw.resume === "string" ? { resume: raw.resume } : {},
+		...raw.blockedReason === "awaiting_approval" ? { blockedReason: "awaiting_approval" } : {}
+	};
+}
+/**
+* Display entry with computed expiry — replica of server `withExpiry` (:297):
+* a `pending` OR `approved` record with `now > expiresAt` displays `expired`
+* (and loses the `awaiting_approval` overlay). Read-only: nothing is written.
+*/
+function withComputedExpiry(record, now) {
+	const { storedStatus, ...rest } = record;
+	const expiresInMs = storedStatus === "pending" || storedStatus === "approved" ? Math.max(0, record.expiresAt - now) : void 0;
+	const isComputedExpired = (storedStatus === "pending" || storedStatus === "approved") && now > record.expiresAt;
+	const status = isComputedExpired ? "expired" : storedStatus;
+	const { blockedReason, ...withoutOverlay } = rest;
+	return {
+		...withoutOverlay,
+		storedStatus,
+		status,
+		isComputedExpired,
+		...expiresInMs !== void 0 ? { expiresInMs } : {},
+		...status === "pending" && blockedReason !== void 0 ? { blockedReason } : {}
+	};
+}
+function compareCheckpoints(a, b) {
+	const aPending = a.status === "pending" ? 0 : 1;
+	const bPending = b.status === "pending" ? 0 : 1;
+	if (aPending !== bPending) return aPending - bPending;
+	if (aPending === 0) return a.expiresAt - b.expiresAt || a.createdAt - b.createdAt || a.id.localeCompare(b.id);
+	return b.createdAt - a.createdAt || b.expiresAt - a.expiresAt || a.id.localeCompare(b.id);
+}
+/**
+* Read approval checkpoints from `dir` (workspace dir, shared root,
+* `.pantheon`/`ledger` dir, or the store file). Missing file → `empty`;
+* unreadable/wrong-version file → `corrupt`; malformed records are counted
+* in `corruptEntries` while valid siblings still list. Computed expiry is
+* display-only — this reader never writes (unlike server `listCheckpoints`,
+* which persists the lazy transition). Never throws.
+*/
+function readApprovalCheckpoints(dir, options = {}) {
+	const now = Number.isFinite(options.now) ? options.now : Date.now();
+	const limit = clampLimit(options.limit, 50);
+	const store = loadStoreFile(dir);
+	if (store.missing) return emptyApprovalCheckpointsLoad();
+	if (store.topError !== void 0 || store.checkpointsRaw === null) return {
+		state: "corrupt",
+		checkpoints: [],
+		totalCheckpoints: 0,
+		overflowCount: 0,
+		corruptEntries: 0,
+		pendingCount: 0,
+		error: store.topError ?? store.checkpointsError ?? "approval-checkpoints.json: corrupt"
+	};
+	let corruptEntries = 0;
+	const valid = [];
+	for (const raw of store.checkpointsRaw) {
+		const parsed = parseCheckpointRecord(raw);
+		if (parsed === null) corruptEntries += 1;
+		else valid.push(parsed);
+	}
+	const entries = (options.sessionID === void 0 ? valid : valid.filter((c) => c.sessionID === options.sessionID)).map((c) => withComputedExpiry(c, now)).sort(compareCheckpoints);
+	const pending = entries.filter((c) => c.status === "pending");
+	const nextExpiry = pending.reduce((min, c) => min === void 0 ? c.expiresAt : Math.min(min, c.expiresAt), void 0);
+	return {
+		state: corruptEntries > 0 ? "corrupt" : "ok",
+		checkpoints: entries.slice(0, limit),
+		totalCheckpoints: entries.length,
+		overflowCount: Math.max(0, entries.length - limit),
+		corruptEntries,
+		pendingCount: pending.length,
+		...nextExpiry !== void 0 ? { nextExpiry } : {}
+	};
+}
+function parseDecisionRecord(raw) {
+	if (!isRecord$2(raw)) return null;
+	if (typeof raw.id !== "string" || raw.id === "") return null;
+	if (typeof raw.decision !== "string" || raw.decision === "") return null;
+	if (typeof raw.verdict !== "string" || raw.verdict === "") return null;
+	if (typeof raw.effect !== "string" || raw.effect === "") return null;
+	if (typeof raw.sessionID !== "string" || raw.sessionID === "") return null;
+	if (typeof raw.ts !== "number" || !Number.isFinite(raw.ts)) return null;
+	if (typeof raw.inputHash !== "string") return null;
+	if (typeof raw.hash !== "string") return null;
+	if (typeof raw.kind !== "string") return null;
+	if (typeof raw.policyVersion !== "number" || !Number.isFinite(raw.policyVersion)) return null;
+	const version = typeof raw.version === "number" && Number.isFinite(raw.version) ? raw.version : 0;
+	const policyVersion = raw.policyVersion;
+	const optionalMalformed = raw.provider !== void 0 && typeof raw.provider !== "string" || raw.model !== void 0 && typeof raw.model !== "string";
+	const provider = typeof raw.provider === "string" ? raw.provider : void 0;
+	const model = typeof raw.model === "string" ? raw.model : void 0;
+	const base = {
+		version,
+		kind: raw.kind,
+		policyVersion,
+		decision: raw.decision,
+		...provider !== void 0 ? { provider } : {},
+		...model !== void 0 ? { model } : {},
+		inputHash: raw.inputHash,
+		verdict: raw.verdict,
+		effect: raw.effect,
+		ts: raw.ts,
+		sessionID: raw.sessionID
+	};
+	let recomputed;
+	try {
+		recomputed = sha256Canonical(base);
+	} catch {
+		recomputed = void 0;
+	}
+	const hashValid = !optionalMalformed && version === 1 && DECISION_KINDS.has(raw.kind) && Number.isSafeInteger(policyVersion) && policyVersion >= 1 && HEX64_RE.test(raw.inputHash) && HEX64_RE.test(raw.hash) && recomputed !== void 0 && recomputed === raw.hash;
+	return {
+		id: raw.id,
+		version,
+		kind: raw.kind,
+		policyVersion,
+		decision: raw.decision,
+		...provider !== void 0 ? { provider } : {},
+		...model !== void 0 ? { model } : {},
+		inputHash: raw.inputHash,
+		verdict: raw.verdict,
+		effect: raw.effect,
+		ts: raw.ts,
+		sessionID: raw.sessionID,
+		hash: raw.hash,
+		hashValid
+	};
+}
+/**
+* Read Jev/policy decision receipts from `dir` (same resolution as
+* {@link readApprovalCheckpoints}). Missing file → `empty`; unreadable /
+* wrong-root-version file → `corrupt`; malformed records are counted in
+* `corruptEntries`. Tampered and unknown-version records are listed with
+* `hashValid: false`. Order and the optional `sessionID` filter mirror the
+* server `listDecisions` (:673): oldest first (`ts` asc, then `id`). When
+* the cap bites, the most recent records are kept and the rest reported in
+* `overflowCount`. Read-only; never throws.
+*/
+function readPolicyDecisions(dir, options = {}) {
+	const limit = clampLimit(options.limit, 50);
+	const store = loadStoreFile(dir);
+	if (store.missing) return emptyPolicyDecisionsLoad();
+	if (store.topError !== void 0 || store.decisionsRaw === null) return {
+		state: "corrupt",
+		decisions: [],
+		totalDecisions: 0,
+		overflowCount: 0,
+		corruptEntries: 0,
+		invalidHashCount: 0,
+		error: store.topError ?? store.decisionsError ?? "approval-checkpoints.json: corrupt"
+	};
+	let corruptEntries = 0;
+	const valid = [];
+	for (const raw of store.decisionsRaw) {
+		const parsed = parseDecisionRecord(raw);
+		if (parsed === null) corruptEntries += 1;
+		else valid.push(parsed);
+	}
+	const sorted = [...options.sessionID === void 0 ? valid : valid.filter((d) => d.sessionID === options.sessionID)].sort((a, b) => a.ts - b.ts || a.id.localeCompare(b.id));
+	const kept = limit === 0 ? [] : sorted.slice(-limit);
+	return {
+		state: corruptEntries > 0 ? "corrupt" : "ok",
+		decisions: kept,
+		totalDecisions: sorted.length,
+		overflowCount: Math.max(0, sorted.length - kept.length),
+		corruptEntries,
+		invalidHashCount: sorted.filter((d) => !d.hashValid).length
+	};
+}
 const DEEPWORK_JOURNAL_TAIL_BYTES = 262144;
 function emptyDeepworkPlansLoad() {
 	return {
@@ -1799,6 +2173,102 @@ function loadPersistedBoardMessages(workspaceDir) {
 		return [];
 	}
 }
+/**
+* Validate persisted review findings — replica of the server
+* `normalizeFindings` (`review-verdict.ts`): severity falls back to `major`,
+* a finding needs a non-empty `message`, and `file`/`line`/`suggestion`/
+* `ruleId`/`lens` survive only when well-formed. Anything else is dropped
+* here (the verdict summary itself is unaffected).
+*/
+function parseReviewFindings(raw) {
+	if (!Array.isArray(raw)) return [];
+	const out = [];
+	for (const item of raw) {
+		if (!item || typeof item !== "object") continue;
+		const rec = item;
+		const message = typeof rec.message === "string" ? rec.message.trim() : "";
+		if (!message) continue;
+		const severity = rec.severity === "critical" || rec.severity === "major" || rec.severity === "minor" ? rec.severity : "major";
+		const line = typeof rec.line === "number" && Number.isInteger(rec.line) && rec.line >= 1 ? rec.line : void 0;
+		const text = (v) => typeof v === "string" && v.trim() ? v.trim() : void 0;
+		out.push({
+			severity,
+			message,
+			...text(rec.file) ? { file: text(rec.file) } : {},
+			...line !== void 0 ? { line } : {},
+			...text(rec.suggestion) ? { suggestion: text(rec.suggestion) } : {},
+			...text(rec.ruleId) ? { ruleId: text(rec.ruleId) } : {},
+			...text(rec.lens) ? { lens: text(rec.lens) } : {}
+		});
+	}
+	return out;
+}
+const COCKPIT_AUDIT_RECENT_LIMIT = 8;
+const REVIEW_VERDICT_DETAIL_RE = /^(APPROVE_WITH_NOTES|APPROVE|BLOCK):\s*([\s\S]*)$/;
+/**
+* Project recent `review:verdict` events (newest first, at most `limit`).
+* Verdict + summary split the persisted flattened detail; lens breakdowns
+* appear only when the record carries findings with `lens` fields.
+*/
+function buildReviewVerdictEntries(events, limit = COCKPIT_AUDIT_RECENT_LIMIT) {
+	const cap = Math.max(0, Math.min(50, Math.trunc(Number.isFinite(limit) ? limit : COCKPIT_AUDIT_RECENT_LIMIT)));
+	return events.filter((ev) => ev.kind === "review:verdict").sort((a, b) => b.timestamp - a.timestamp || a.agent.localeCompare(b.agent)).slice(0, cap).map((ev) => {
+		const match = REVIEW_VERDICT_DETAIL_RE.exec(ev.detail);
+		const verdict = match?.[1] ?? "unknown";
+		const summary = match ? match[2] : ev.detail;
+		const findings = parseReviewFindings(ev.findings);
+		const byLens = /* @__PURE__ */ new Map();
+		for (const finding of findings) {
+			if (!finding.lens) continue;
+			const group = byLens.get(finding.lens) ?? {
+				count: 0,
+				ruleIds: []
+			};
+			group.count += 1;
+			if (finding.ruleId && !group.ruleIds.includes(finding.ruleId)) group.ruleIds.push(finding.ruleId);
+			byLens.set(finding.lens, group);
+		}
+		const lensBreakdown = [...byLens.entries()].map(([lens, group]) => ({
+			lens,
+			count: group.count,
+			ruleIds: group.ruleIds
+		}));
+		return {
+			verdict,
+			summary,
+			agent: ev.agent,
+			timestamp: ev.timestamp,
+			severity: ev.severity,
+			...findings.length > 0 ? { findings } : {},
+			...lensBreakdown.length > 0 ? { lensBreakdown } : {}
+		};
+	});
+}
+/** Build the snapshot audit projection (read-only; see CockpitAuditProjection). */
+function buildCockpitAuditProjection(input) {
+	const now = Number.isFinite(input.now) ? input.now : Date.now();
+	const approvals = readApprovalCheckpoints(input.workspaceDir, { now });
+	const decisions = readPolicyDecisions(input.workspaceDir);
+	return {
+		approvals,
+		approvalsSummary: {
+			pendingCount: approvals.pendingCount,
+			...approvals.nextExpiry !== void 0 ? { nextExpiry: approvals.nextExpiry } : {},
+			corrupt: approvals.state === "corrupt" || approvals.corruptEntries > 0,
+			state: approvals.state,
+			totalCheckpoints: approvals.totalCheckpoints,
+			overflowCount: approvals.overflowCount,
+			corruptEntries: approvals.corruptEntries
+		},
+		decisions,
+		decisionsRecent: [...decisions.decisions].slice(-8).reverse(),
+		verdictsRecent: buildReviewVerdictEntries(input.events, COCKPIT_AUDIT_RECENT_LIMIT),
+		designEvidence: {
+			state: "empty",
+			recordedRuns: 0
+		}
+	};
+}
 function loadPersistedCockpitEvents(workspaceDir) {
 	try {
 		const root = resolveSharedTelemetryRoot(workspaceDir);
@@ -1819,7 +2289,11 @@ function loadPersistedCockpitEvents(workspaceDir) {
 					...typeof parsed.seq === "number" && Number.isFinite(parsed.seq) ? { seq: parsed.seq } : {},
 					...typeof parsed.threadId === "string" && parsed.threadId ? { threadId: parsed.threadId } : {},
 					...typeof parsed.stepKey === "string" && parsed.stepKey ? { stepKey: parsed.stepKey } : {},
-					...attentionCategory !== void 0 ? { attentionCategory } : {}
+					...attentionCategory !== void 0 ? { attentionCategory } : {},
+					...(() => {
+						const findings = parseReviewFindings(parsed.findings);
+						return findings.length > 0 ? { findings } : {};
+					})()
 				});
 			}
 		} catch {}
@@ -2392,6 +2866,11 @@ function buildCockpitSnapshot(input) {
 		interactions,
 		attention,
 		deepwork,
+		audit: buildCockpitAuditProjection({
+			workspaceDir: input.workspaceDir,
+			now,
+			events
+		}),
 		flightdeck: {
 			allowed,
 			approved,
