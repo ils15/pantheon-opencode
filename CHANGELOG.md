@@ -21,12 +21,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Short Aliases** — `/teamwork`, `/audit`, `/focus`, `/forge` resolve to canonical commands
 - **PT-BR Signals** — classifier matches Portuguese prompts via accent folding
 - **Usage Counter** — bounded in-memory counts by canonical name, nothing persisted
+- **TUI Catch-Up** — cockpit, settings, autonomy, workflows and Desktop mirror surfaces
 
 ### Added
 - **routing** — wire the prompt hook to append a one-line advisory command suggestion; suggestions are never dispatched silently
 - **routing** — honor the `PANTHEON_COMMAND_AUTOSUGGEST` kill-switch (`0`/`false`/`off`/`no`) in the prompt hook at runtime
 - **routing** — add a bounded in-memory slash-command usage counter keyed by canonical name only; arguments and prompt text are never recorded
 - **commands** — register short aliases `/teamwork`, `/audit`, `/focus`, and `/forge` for their canonical `pantheon-*` commands
+- **tui-settings** — make settings names fully visible and clarify Settings IA copy
+- **tui-cockpit** — add deepwork, waterfall and best-of-N observability plus an audit section and approvals inbox
+- **tui-autonomy** — add autonomy, schedules, memory, and playbooks surfaces to the TUI
+- **tui-workflows** — surface workflows, teamwork, and command status (including short aliases) in the TUI
+- **gui** — mirror TUI observability surfaces in the Desktop GUI as a read-only mirror
+- **docs** — document the TUI/Desktop catch-up surfaces in EN and pt-BR and refresh GUI screenshots
 
 ### Fixed
 - **routing** — add PT-BR classifier signals (e.g. auditoria, seguranca, refatoracao, conselho) matched after diacritic folding, so accented prompts still match
