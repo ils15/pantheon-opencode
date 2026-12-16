@@ -19,8 +19,20 @@
  * The decision-gradiente (decide-solo → Jev → human) is DOCUMENTED here, not
  * enforced: J1 owns the risk axis, budgets own the money axis — this tab
  * shows where the thresholds sit today.
+ *
+ * Read-only live surfaces (F4): when the caller supplies `goals` /
+ * `schedules` loads (from `goal-state.ts` / `schedules-state.ts`), this
+ * builder appends persisted-goal and schedule groups. Config rows above
+ * stay labeled as config; persisted fields are labeled persisted; the
+ * runner's live in-memory timers are named as in-memory (never derived).
  */
+import type { GoalsLoad } from './goal-state.ts'
 import type { SettingsTab } from './pantheon-settings-state.ts'
+import type { SchedulesLoad } from './schedules-state.ts'
+import { I18N, t } from './settings-i18n.ts'
+
+/** Max goal/schedule rows rendered per live group (overflow reported in-row). */
+export const AUTONOMY_LIVE_MAX_ROWS = 10
 
 export interface GoalLoopPrefs {
   enabled: boolean
@@ -75,11 +87,150 @@ export function parseUsd(cell: string): number | null {
   return Number.isFinite(value) && value > 0 ? value : null
 }
 
+type AutonomyGroup = SettingsTab['groups'][number]
+
+function goalStatusLabel(statusText: string, isPt: boolean): string {
+  if (!isPt) return statusText
+  if (statusText === 'done') return 'concluída'
+  if (statusText === 'in_progress') return 'em andamento'
+  if (statusText === 'pending') return 'pendente'
+  if (statusText === 'unknown') return 'desconhecido'
+  return statusText
+}
+
+function buildGoalsGroup(input: {
+  goals: GoalsLoad
+  maxContinuations: number
+  isPt: boolean
+}): AutonomyGroup {
+  const lang = input.isPt ? 'pt-BR' : 'en'
+  const { goals } = input
+  const rows: AutonomyGroup['rows'] = [
+    {
+      id: 'autonomy.goals.summary',
+      name: t(I18N.autonomy.persistedGoalsName, lang),
+      value: goals.state === 'empty' ? '0' : `${goals.goals.length}`,
+      note:
+        goals.state === 'empty'
+          ? input.isPt
+            ? 'nenhuma meta persistida em disco (.pantheon/goals) · metas manuais da memória ignoradas'
+            : 'no persisted goals on disk (.pantheon/goals) · manual memory goals ignored'
+          : input.isPt
+            ? `${goals.totalGoalFiles} arquivo(s) GoalStore · ${goals.skippedManualCount} manual(is) ignorado(s) · valores acima são configuração`
+            : `${goals.totalGoalFiles} GoalStore file(s) · ${goals.skippedManualCount} manual skipped · rows above are config values`,
+    },
+    {
+      id: 'autonomy.goals.runner',
+      name: t(I18N.autonomy.runnerLiveName, lang),
+      value: t(I18N.autonomy.runnerLiveValue, lang),
+      note: input.isPt
+        ? 'timers e contadores ao vivo do runner ficam em memória e não são lidos — só campos persistidos (status, objective, continuationCount)'
+        : 'runner live timers/counters are in-memory and not read — persisted fields only (status, objective, continuationCount)',
+    },
+  ]
+  if (goals.corruptCount > 0) {
+    rows.push({
+      id: 'autonomy.goals.corrupt',
+      name: t(I18N.autonomy.persistedGoalsName, lang),
+      value: t(I18N.autonomy.corruptValue, lang),
+      note: input.isPt
+        ? `${goals.corruptCount} arquivo(s) de meta corrompido(s) — estado desconhecido, não vazio`
+        : `${goals.corruptCount} corrupt goal file(s) — state unknown, not empty`,
+    })
+  }
+  goals.goals.slice(0, AUTONOMY_LIVE_MAX_ROWS).forEach((goal, index) => {
+    rows.push({
+      id: `autonomy.goals.entry.${index}`,
+      name: goal.sessionShort,
+      value: goalStatusLabel(goal.statusText, input.isPt),
+      note: `${goal.objectivePreview} · continuations ${goal.continuationCount}/${input.maxContinuations} (${input.isPt ? 'config' : 'config'}) · ${input.isPt ? 'persistido' : 'persisted'}`,
+    })
+  })
+  const hiddenByBuilder = Math.max(0, goals.goals.length - AUTONOMY_LIVE_MAX_ROWS)
+  if (hiddenByBuilder > 0 || goals.overflowCount > 0) {
+    rows.push({
+      id: 'autonomy.goals.overflow',
+      name: t(I18N.autonomy.persistedGoalsName, lang),
+      value: `+${hiddenByBuilder + goals.overflowCount}`,
+      note: input.isPt
+        ? `mais ${hiddenByBuilder + goals.overflowCount} meta(s) persistente(s) não listadas aqui`
+        : `+${hiddenByBuilder + goals.overflowCount} more persisted goal(s) not listed here`,
+    })
+  }
+  return { title: t(I18N.autonomy.groupGoalsPersisted, lang), rows }
+}
+
+function buildSchedulesGroup(input: { schedules: SchedulesLoad; isPt: boolean }): AutonomyGroup {
+  const lang = input.isPt ? 'pt-BR' : 'en'
+  const { schedules } = input
+  const rows: AutonomyGroup['rows'] = [
+    {
+      id: 'autonomy.schedules.summary',
+      name: t(I18N.autonomy.schedulesName, lang),
+      value: schedules.state === 'corrupt' ? '?' : `${schedules.totalSchedules}`,
+      note:
+        schedules.state === 'corrupt'
+          ? input.isPt
+            ? 'store corrompido — runner falha fechado, estado desconhecido (não vazio)'
+            : 'store corrupt — runner fails closed, state unknown (not empty)'
+          : input.isPt
+            ? 'somente leitura — pausar/remover agendamentos chega em fase posterior'
+            : 'read-only — pause/remove actions arrive in a later phase',
+    },
+  ]
+  if (schedules.corruptCount > 0) {
+    rows.push({
+      id: 'autonomy.schedules.corrupt',
+      name: t(I18N.autonomy.schedulesName, lang),
+      value: t(I18N.autonomy.corruptValue, lang),
+      note: schedules.error ?? 'schedules.json: corrupt',
+    })
+  }
+  schedules.schedules.slice(0, AUTONOMY_LIVE_MAX_ROWS).forEach((schedule, index) => {
+    const expr =
+      schedule.cron !== undefined
+        ? schedule.cron
+        : schedule.intervalMs !== undefined
+          ? `interval ${schedule.intervalMs}ms`
+          : schedule.triggerEvents.length > 0
+            ? schedule.triggerEvents.join(', ')
+            : '—'
+    const nextText =
+      schedule.nextRunSource === 'runner'
+        ? t(I18N.memoryPlaybooks.nextComputedByRunner, lang)
+        : schedule.nextRunText
+    const rate =
+      schedule.maxRunsPerWindow !== undefined
+        ? ` · max ${schedule.maxRunsPerWindow}/${schedule.windowMs ?? '?'}ms`
+        : ''
+    rows.push({
+      id: `autonomy.schedules.entry.${index}`,
+      name: schedule.id,
+      value: schedule.enabledText,
+      note: `${schedule.kind} · ${expr}${schedule.timezone ? ` · ${schedule.timezone}` : ''}${rate} · next: ${nextText} (${schedule.nextRunSource})`,
+    })
+  })
+  const hiddenByBuilder = Math.max(0, schedules.schedules.length - AUTONOMY_LIVE_MAX_ROWS)
+  if (hiddenByBuilder > 0 || schedules.overflowCount > 0) {
+    rows.push({
+      id: 'autonomy.schedules.overflow',
+      name: t(I18N.autonomy.schedulesName, lang),
+      value: `+${hiddenByBuilder + schedules.overflowCount}`,
+      note: input.isPt
+        ? `mais ${hiddenByBuilder + schedules.overflowCount} agendamento(s) não listado(s) aqui`
+        : `+${hiddenByBuilder + schedules.overflowCount} more schedule(s) not listed here`,
+    })
+  }
+  return { title: t(I18N.autonomy.groupSchedules, lang), rows }
+}
+
 export function buildAutonomyTab(input: {
   goalLoop: GoalLoopPrefs
   budgets: DecisionBudgets
   goalLoopRestartPending?: boolean | undefined
   languagePref?: string | undefined
+  goals?: GoalsLoad | undefined
+  schedules?: SchedulesLoad | undefined
 }): SettingsTab {
   const isPt = input.languagePref === 'pt-BR'
 
@@ -150,6 +301,16 @@ export function buildAutonomyTab(input: {
           },
         ],
       },
+      ...(input.goals
+        ? [
+            buildGoalsGroup({
+              goals: input.goals,
+              maxContinuations: input.goalLoop.maxContinuations,
+              isPt,
+            }),
+          ]
+        : []),
+      ...(input.schedules ? [buildSchedulesGroup({ schedules: input.schedules, isPt })] : []),
       {
         title: isPt
           ? 'Gradiente de Decisão (política de referência · governado por J1 e Orçamentos)'

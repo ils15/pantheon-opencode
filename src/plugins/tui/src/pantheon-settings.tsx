@@ -46,6 +46,7 @@ import {
   writeDecisionRouterConfig,
 } from './decision-router-state.ts'
 import { buildDoctorTab } from './doctor-state.ts'
+import { listPersistedGoals } from './goal-state.ts'
 import { buildJ1Tab } from './j1-gate-status.ts'
 import {
   cleanLegacyArtifacts,
@@ -105,6 +106,7 @@ import {
   writeAgentModelOverride,
   writeConfiguredVisionModel,
 } from './preset-state.ts'
+import { listSchedules } from './schedules-state.ts'
 import { resolveLanguage } from './settings-i18n.ts'
 import {
   applyTuiRow,
@@ -1102,6 +1104,8 @@ function createWindowController(
         budgets: budgets(),
         goalLoopRestartPending: autonomyRestartPending(),
         languagePref: lang,
+        goals: listPersistedGoals(workspaceDir),
+        schedules: listSchedules(workspaceDir),
       }),
       buildJ1Tab(
         process.env,

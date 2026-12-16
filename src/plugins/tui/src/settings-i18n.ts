@@ -221,6 +221,80 @@ export const I18N = {
       en: 'high-risk & destructive operations (J1 gate)',
       pt: 'ações de alto risco e destrutivas (portão de segurança J1)',
     },
+    groupGoalsPersisted: {
+      en: 'Persisted Goals (read-only · on disk)',
+      pt: 'Metas Persistentes (somente leitura · em disco)',
+    },
+    persistedGoalsName: {
+      en: 'Persisted goals',
+      pt: 'Metas persistentes',
+    },
+    runnerLiveName: {
+      en: 'Runner live state',
+      pt: 'Estado ao vivo do runner',
+    },
+    runnerLiveValue: {
+      en: 'in-memory (not read)',
+      pt: 'em memória (não lido)',
+    },
+    goalConfigNote: {
+      en: 'config value (rows above) · applies after OpenCode restart',
+      pt: 'valor de configuração (linhas acima) · vale após reiniciar o OpenCode',
+    },
+    groupSchedules: {
+      en: 'Schedules (read-only · .pantheon/schedules.json)',
+      pt: 'Agendamentos (somente leitura · .pantheon/schedules.json)',
+    },
+    schedulesName: {
+      en: 'Schedules',
+      pt: 'Agendamentos',
+    },
+    corruptValue: {
+      en: 'corrupt',
+      pt: 'corrompido',
+    },
+  },
+  memoryPlaybooks: {
+    memoryTitle: {
+      en: 'Memory (read-only)',
+      pt: 'Memória (somente leitura)',
+    },
+    memoryMissing: {
+      en: 'No memory database yet (.pantheon/memory/memory.db missing).',
+      pt: 'Nenhum banco de memória ainda (.pantheon/memory/memory.db ausente).',
+    },
+    memoryCorrupt: {
+      en: 'Memory database corrupt — counts unknown, not empty',
+      pt: 'Banco de memória corrompido — contagens desconhecidas, não vazio',
+    },
+    memorySearchHint: {
+      en: 'Search: type in the / search above to query memory (FTS5, ≤20 hits).',
+      pt: 'Buscar: digite na busca / acima para consultar a memória (FTS5, ≤20 resultados).',
+    },
+    memoryNoHits: {
+      en: 'No memory hits for this search.',
+      pt: 'Nenhuma memória encontrada para esta busca.',
+    },
+    playbooksTitle: {
+      en: 'Playbooks (read-only)',
+      pt: 'Playbooks (somente leitura)',
+    },
+    playbooksMissing: {
+      en: 'No playbooks yet (.pantheon/playbooks/ missing).',
+      pt: 'Nenhum playbook ainda (.pantheon/playbooks/ ausente).',
+    },
+    playbooksCorrupt: {
+      en: 'Playbook file(s) corrupt — listed below, content unknown',
+      pt: 'Playbook(s) corrompido(s) — listados abaixo, conteúdo desconhecido',
+    },
+    antiPatternSection: {
+      en: 'Anti-pattern playbooks (content excluded from excerpts):',
+      pt: 'Playbooks anti-pattern (conteúdo excluído dos excertos):',
+    },
+    nextComputedByRunner: {
+      en: 'next computed by runner',
+      pt: 'próxima calculada pelo runner',
+    },
   },
   safety: {
     groupSafety: {

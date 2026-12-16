@@ -9,7 +9,10 @@
 
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve } from 'node:path'
+import { readMemoryStats, searchMemories, traverseMemory1Hop } from './memory-state.ts'
 import { renderMermaidToUnicode } from './mermaid-ascii.ts'
+import { listPlaybooks } from './playbooks-state.ts'
+import { I18N, t } from './settings-i18n.ts'
 
 export type ArtifactKind = 'plan' | 'report' | 'adr'
 
@@ -724,4 +727,126 @@ export function formatPageIndicator(pageIndex: number, pageCount: number, width 
   const pos = Math.round((cur / (total - 1)) * (barWidth - 1))
   const bar = `${'━'.repeat(pos)}●${'─'.repeat(barWidth - 1 - pos)}`
   return `${bar} ${cur + 1}/${total}`
+}
+
+// ── Memory & Playbooks read-only subsections (F4) ────────────────────────
+// Additive builders consumed by `artifacts.tsx`: they render the unified
+// memory store (`memory-state.ts`) and ACE playbooks (`playbooks-state.ts`)
+// as plain lines. Corrupt surfaces banner as corrupt — never as empty —
+// and anti-pattern playbook CONTENT never appears in these lines.
+
+/**
+ * Memory subsection lines: stats always (when readable), FTS search hits
+ * when `query` is given (the Artifacts search box drives it), plus the
+ * 1-hop neighbors of the first hit labeled `depth 1`.
+ */
+export function buildMemorySectionLines(
+  workspaceDir: string,
+  opts?: { readonly query?: string | undefined; readonly isPt?: boolean | undefined },
+): string[] {
+  const lang = opts?.isPt ? 'pt-BR' : 'en'
+  const lines: string[] = [
+    `◆ ${t(I18N.memoryPlaybooks.memoryTitle, lang)} — .pantheon/memory/memory.db`,
+  ]
+  const stats = readMemoryStats(workspaceDir)
+  if (stats.state === 'corrupt') {
+    lines.push(
+      `⚠ ${t(I18N.memoryPlaybooks.memoryCorrupt, lang)}${stats.error ? `: ${stats.error}` : ''}`,
+    )
+    return lines
+  }
+  if (stats.state === 'empty') {
+    lines.push(t(I18N.memoryPlaybooks.memoryMissing, lang))
+    return lines
+  }
+  lines.push(
+    `memories ${stats.counts.memories} · checkpoints ${stats.counts.contextCheckpoints} · manual goals ${stats.counts.manualGoals} · edges ${stats.counts.memoryEdges} · FTS ${stats.ftsPresent ? 'yes' : 'no'}`,
+  )
+  const query = (opts?.query ?? '').trim()
+  if (query === '') {
+    lines.push(t(I18N.memoryPlaybooks.memorySearchHint, lang))
+    return lines
+  }
+  const search = searchMemories(workspaceDir, query)
+  if (search.state === 'corrupt') {
+    lines.push(
+      `⚠ ${t(I18N.memoryPlaybooks.memoryCorrupt, lang)}${search.error ? `: ${search.error}` : ''}`,
+    )
+    return lines
+  }
+  if (search.hits.length === 0) {
+    lines.push(t(I18N.memoryPlaybooks.memoryNoHits, lang))
+    return lines
+  }
+  for (const hit of search.hits) {
+    lines.push(`- [${hit.namespace}] ${hit.key}: ${hit.excerpt}`)
+  }
+  if (search.overflowCount > 0) {
+    lines.push(`+${search.overflowCount} more (≤20 hits)`)
+  }
+  const first = search.hits[0] as (typeof search.hits)[number]
+  const walk = traverseMemory1Hop(workspaceDir, 'memory', first.key)
+  if (walk.state === 'corrupt') {
+    lines.push(`⚠ 1-hop: ${walk.error ?? 'corrupt'}`)
+  } else if (walk.neighbors.length === 0) {
+    lines.push(`1-hop (depth 1) of memory:${first.key}: —`)
+  } else {
+    const rendered = walk.neighbors
+      .map(
+        (neighbor) =>
+          `${neighbor.direction === 'out' ? '→' : '←'} ${neighbor.neighborType}:${neighbor.neighborId} (${neighbor.edge})`,
+      )
+      .join(' · ')
+    lines.push(`1-hop (depth 1) of memory:${first.key}: ${rendered}`)
+  }
+  return lines
+}
+
+/**
+ * Playbooks subsection lines: proven → candidate playbooks with bounded
+ * excerpt previews, then anti-pattern-only playbooks visually separated
+ * with status + rule count only (their rule text is excluded, mirroring
+ * `getPlaybookExcerpt`). Corrupt files banner and list by filename.
+ */
+export function buildPlaybooksSectionLines(
+  workspaceDir: string,
+  opts?: { readonly isPt?: boolean | undefined },
+): string[] {
+  const lang = opts?.isPt ? 'pt-BR' : 'en'
+  const lines: string[] = [
+    `◆ ${t(I18N.memoryPlaybooks.playbooksTitle, lang)} — .pantheon/playbooks`,
+  ]
+  const load = listPlaybooks(workspaceDir)
+  if (load.state === 'empty') {
+    lines.push(t(I18N.memoryPlaybooks.playbooksMissing, lang))
+    return lines
+  }
+  if (load.corruptCount > 0) {
+    lines.push(`⚠ ${t(I18N.memoryPlaybooks.playbooksCorrupt, lang)} (${load.corruptCount})`)
+    for (const corrupt of load.corruptEntries) {
+      lines.push(`- ${corrupt.file}: ${corrupt.error}`)
+    }
+  }
+  const main = load.playbooks.filter((entry) => !entry.antiPatternOnly)
+  const antiPattern = load.playbooks.filter((entry) => entry.antiPatternOnly)
+  for (const entry of main) {
+    lines.push(
+      `- [${entry.status}] ${entry.stack} · ${entry.ruleCounts.total} rule(s)${entry.updatedAt ? ` · ${entry.updatedAt}` : ''}`,
+    )
+    if (entry.excerpt !== '') {
+      for (const excerptLine of entry.excerpt.split('\n')) lines.push(`  ${excerptLine}`)
+    }
+  }
+  if (antiPattern.length > 0) {
+    lines.push(t(I18N.memoryPlaybooks.antiPatternSection, lang))
+    for (const entry of antiPattern) {
+      lines.push(
+        `- [anti_pattern] ${entry.stack} · ${entry.ruleCounts.antiPattern} anti-pattern rule(s) excluded · ${entry.ruleCounts.total} total`,
+      )
+    }
+  }
+  if (load.overflowCount > 0) {
+    lines.push(`+${load.overflowCount} more playbook(s)`)
+  }
+  return lines
 }

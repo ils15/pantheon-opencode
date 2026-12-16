@@ -11,6 +11,939 @@ import { fileURLToPath } from "node:url";
 //#region \0rolldown/runtime.js
 var __require = /* #__PURE__ */ (() => createRequire(import.meta.url))();
 //#endregion
+//#region src/sidebar-width.ts
+const GRAPHEMES = new Intl.Segmenter(void 0, { granularity: "grapheme" });
+/** A grapheme the host draws two cells wide: emoji presentation, an extended
+*  pictograph (a bare `❤` counts too, exactly as the host's `emoji-regex`
+*  does) and a regional-indicator pair (a flag). */
+const EMOJI_GLYPH = /\p{Emoji_Presentation}|\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
+/** VS16 asks for emoji presentation; without it `1` is one cell, with it the
+*  keycap sequence is drawn as one two-cell glyph. */
+const EMOJI_PRESENTATION_SELECTOR = "️";
+/** Unicode default-ignorable code points carry no width of their own. */
+const IGNORABLE_GLYPH = /^\p{Default_Ignorable_Code_Point}$/u;
+/** East Asian Wide/Fullwidth ranges — two cells, never the ambiguous width
+*  (the host measures ambiguous as narrow, so `▸`/`✓`/`—` stay one cell).
+*  Generated from the host's own measurement (`string-width` over every code
+*  point, emoji excluded), so this table can be regenerated verbatim when the
+*  host upgrades its Unicode data instead of being hand-edited. */
+const CELL_WIDE_RANGES = [
+	[4352, 4446],
+	[9001, 9002],
+	[9776, 9783],
+	[9866, 9871],
+	[11904, 11929],
+	[11931, 12019],
+	[12032, 12245],
+	[12272, 12335],
+	[12337, 12348],
+	[12350, 12350],
+	[12353, 12438],
+	[12441, 12543],
+	[12549, 12591],
+	[12593, 12643],
+	[12645, 12686],
+	[12688, 12773],
+	[12783, 12830],
+	[12832, 12871],
+	[12880, 12950],
+	[12952, 12952],
+	[12954, 42124],
+	[42128, 42182],
+	[43360, 43388],
+	[44032, 55203],
+	[63744, 64255],
+	[65040, 65049],
+	[65072, 65106],
+	[65108, 65126],
+	[65128, 65131],
+	[65281, 65376],
+	[65504, 65510],
+	[94176, 94180],
+	[94192, 94198],
+	[94208, 101594],
+	[101631, 101664],
+	[101760, 101874],
+	[101888, 102801],
+	[102816, 102866],
+	[110576, 110579],
+	[110581, 110587],
+	[110589, 110590],
+	[110592, 110888],
+	[110898, 110898],
+	[110928, 110930],
+	[110933, 110933],
+	[110948, 110952],
+	[110960, 111355],
+	[119552, 119638],
+	[119648, 119670],
+	[127488, 127488],
+	[127504, 127513],
+	[127515, 127534],
+	[127536, 127537],
+	[127547, 127547],
+	[127552, 127560],
+	[127584, 127589],
+	[131072, 196605],
+	[196608, 262141]
+];
+/** One code point the terminal draws no cell for: control characters, the
+*  zero-width joiners/marks, combining marks and variation selectors. */
+function isZeroWidthCodePoint(code, glyph) {
+	if (code <= 31 || code >= 127 && code <= 159) return true;
+	if (code >= 8203 && code <= 8207) return true;
+	if (code === 65279) return true;
+	if (code >= 768 && code <= 879) return true;
+	if (code >= 6832 && code <= 6911) return true;
+	if (code >= 7616 && code <= 7679) return true;
+	if (code >= 8400 && code <= 8447) return true;
+	if (code >= 65024 && code <= 65039) return true;
+	if (code >= 65056 && code <= 65071) return true;
+	if (code >= 917760 && code <= 917999) return true;
+	if (code >= 55296 && code <= 57343) return true;
+	return IGNORABLE_GLYPH.test(glyph);
+}
+function isWideCodePoint(code) {
+	for (const [low, high] of CELL_WIDE_RANGES) {
+		if (code < low) return false;
+		if (code <= high) return true;
+	}
+	return false;
+}
+/** Cells one grapheme occupies. */
+function graphemeWidth(segment) {
+	if (EMOJI_GLYPH.test(segment)) return 2;
+	if (segment.length > 1 && segment.includes(EMOJI_PRESENTATION_SELECTOR)) return 2;
+	let width = 0;
+	for (const glyph of segment) {
+		const code = glyph.codePointAt(0) ?? 0;
+		if (isZeroWidthCodePoint(code, glyph)) continue;
+		width += isWideCodePoint(code) ? 2 : 1;
+	}
+	return width;
+}
+/** Terminal cells `value` occupies — the unit every column in this plugin is
+*  measured in. Mirrors the host (that is how `@opentui/core` sizes a text
+*  run): emoji count as two cells, East Asian Wide/Fullwidth as two, East
+*  Asian Ambiguous as one, combining marks and variation selectors as none.
+*  Pure. */
+function cellWidth(value) {
+	let width = 0;
+	for (const { segment } of GRAPHEMES.segment(value)) width += graphemeWidth(segment);
+	return width;
+}
+const ELLIPSIS = "…";
+/** Grapheme-safe prefix of `text` fitting `budget` cells. */
+function takeCells(text, budget) {
+	if (budget <= 0) return "";
+	let cut = "";
+	let used = 0;
+	for (const { segment } of GRAPHEMES.segment(text)) {
+		const width = cellWidth(segment);
+		if (used + width > budget) break;
+		cut += segment;
+		used += width;
+	}
+	return cut;
+}
+/** Grapheme-safe suffix of `text` fitting `budget` cells. */
+function takeCellsEnd(text, budget) {
+	if (budget <= 0) return "";
+	const segments = [...GRAPHEMES.segment(text)].map((part) => part.segment);
+	let cut = "";
+	let used = 0;
+	for (let i = segments.length - 1; i >= 0; i--) {
+		const segment = segments[i];
+		const width = cellWidth(segment);
+		if (used + width > budget) break;
+		cut = segment + cut;
+		used += width;
+	}
+	return cut;
+}
+/** End-ellipsis clamp to `width` cells; short text passes through. */
+function ellipsizeEnd(text, width) {
+	const budget = Math.max(0, Math.floor(width));
+	if (budget <= 0) return "";
+	if (cellWidth(text) <= budget) return text;
+	if (budget === 1) return ELLIPSIS;
+	return `${takeCells(text, budget - 1).replace(/\s+$/, "")}${ELLIPSIS}`;
+}
+/** Right-pad (cell-exact) or end-ellipsize `text` to exactly `width` cells. */
+function padCellsEnd(text, width) {
+	const clamped = ellipsizeEnd(text, width);
+	const pad = Math.max(0, Math.floor(width) - cellWidth(clamped));
+	return `${clamped}${" ".repeat(pad)}`;
+}
+/**
+* Middle-ellipsis for `provider/model[:variant]` refs: the provider prefix
+* and the trailing `:<token>` variant ALWAYS survive; the middle of the
+* model id is what gives. Falls back to end-ellipsis of the ref head +
+* suffix when the budget cannot even hold provider + suffix.
+*/
+function ellipsizeModelValue(text, width) {
+	const budget = Math.max(0, Math.floor(width));
+	if (budget <= 0) return "";
+	if (cellWidth(text) <= budget) return text;
+	if (budget === 1) return ELLIPSIS;
+	const slash = text.indexOf("/");
+	let suffix = "";
+	let rest = text;
+	if (slash >= 0) {
+		const colon = text.lastIndexOf(":");
+		if (colon > slash + 1 && colon < text.length - 1) {
+			suffix = text.slice(colon);
+			rest = text.slice(0, colon);
+		}
+	}
+	const prefix = slash >= 0 ? text.slice(0, slash + 1) : "";
+	const middle = slash >= 0 ? rest.slice(slash + 1) : rest;
+	const suffixWidth = cellWidth(suffix);
+	const avail = budget - cellWidth(prefix) - suffixWidth - 1;
+	if (avail >= 2 && middle.length > 0) {
+		const head = takeCells(middle, Math.ceil(avail / 2));
+		const tail = takeCellsEnd(middle, avail - cellWidth(head));
+		return `${prefix}${head}${ELLIPSIS}${tail}${suffix}`;
+	}
+	if (suffix && budget > suffixWidth + 1) return `${ellipsizeEnd(rest, budget - suffixWidth)}${suffix}`;
+	return ellipsizeEnd(text, budget);
+}
+/** Value-column clamp: model refs (`/`-shaped) middle-ellipsize, prose ends. */
+function ellipsizeSettingsValue(text, width) {
+	return text.includes("/") ? ellipsizeModelValue(text, width) : ellipsizeEnd(text, width);
+}
+/**
+* Full-text detail for the selected row: repeats the full name and/or the
+* full display value ONLY when they were clamped, so nothing is reachable
+* solely by the ellipsis. Undefined when everything fits (note stands alone).
+*/
+function settingsRowDetail(row, opts) {
+	const nameWidth = opts?.nameWidth ?? 24;
+	const valueWidth = opts?.valueWidth ?? 32;
+	const parts = [];
+	if (cellWidth(row.name) > nameWidth) parts.push(row.name);
+	const displayValue = opts?.displayValue ?? row.value;
+	if (displayValue && cellWidth(displayValue) > valueWidth) parts.push(displayValue);
+	return parts.length > 0 ? parts.join(" · ") : void 0;
+}
+/** `provider/model` + `:variant` when a separate variant field exists and the model lacks it. */
+function modelRefWithVariant(model, variant) {
+	if (!variant || model.endsWith(`:${variant}`)) return model;
+	return `${model}:${variant}`;
+}
+/** Mirrors routing.yml `behaviors:` — drift-pinned by the registry test. */
+const SETTINGS_BEHAVIORS = Object.freeze([
+	{
+		id: "skill-auto-continue",
+		kind: "install",
+		title: "Auto-continue skill",
+		description: "Continue multi-step todos while keeping safety gates."
+	},
+	{
+		id: "skill-tdd-with-agents",
+		kind: "install",
+		title: "TDD with agents skill",
+		description: "RED, GREEN, REFACTOR test-driven implementation."
+	},
+	{
+		id: "skill-code-review-checklist",
+		kind: "install",
+		title: "Code review checklist skill",
+		description: "Systematic code review and quality gates."
+	},
+	{
+		id: "skill-prompt-refinery",
+		kind: "install",
+		title: "Prompt refinery skill",
+		description: "Vague requests refined — silent adjust, >> full contract."
+	},
+	{
+		id: "gate-idle-todo-enforcer",
+		kind: "runtime",
+		title: "Idle todo enforcer",
+		description: "Continues pending todos when a session goes idle."
+	},
+	{
+		id: "gate-context-pruner",
+		kind: "runtime",
+		title: "Context pruner",
+		description: "Prunes repeated tool output before summarization."
+	},
+	{
+		id: "gate-j1-risk-gate",
+		kind: "runtime",
+		title: "J1 risk gate",
+		description: "High-risk tool calls demand explicit human approval."
+	}
+]);
+new Set(SETTINGS_BEHAVIORS.map((b) => b.id));
+function isBehaviorDisabled(effective, id) {
+	return effective[id]?.action === "disable";
+}
+const TOGGLE_REASON = "toggled in /pantheon-settings";
+/**
+* Toggle (a targeted write keeps the toggle semantics: a `replace` entry is
+* never destroyed — disabling keeps its `content`, re-enabling restores the
+* replace; a settings-written disable is removed outright, no toggle noise).
+*/
+function toggledOverrides(effective, id, reason = TOGGLE_REASON) {
+	const next = { ...effective };
+	const entry = next[id];
+	if (entry?.action === "disable") {
+		if (entry.content !== void 0) next[id] = entry.reason === reason ? {
+			action: "replace",
+			content: entry.content
+		} : {
+			action: "replace",
+			content: entry.content,
+			...entry.reason !== void 0 ? { reason: entry.reason } : {}
+		};
+		else delete next[id];
+	} else next[id] = entry?.content !== void 0 ? {
+		action: "disable",
+		reason,
+		content: entry.content
+	} : {
+		action: "disable",
+		reason
+	};
+	return next;
+}
+/** Set an explicit on/off target (the cycler's save path) via the toggle semantics. */
+function setOverrideState(effective, id, target, reason = TOGGLE_REASON) {
+	const disabled = isBehaviorDisabled(effective, id);
+	if (target === "disabled" === disabled) return effective;
+	return toggledOverrides(effective, id, reason);
+}
+function serializeOverrides(effective) {
+	const ordered = {};
+	for (const id of Object.keys(effective).sort()) ordered[id] = effective[id];
+	return `${JSON.stringify(ordered, null, 2)}\n`;
+}
+/** Merge for DISPLAY only, mirroring the runtime precedence: project wins per id. */
+function mergedOverrides(load) {
+	return {
+		...load.global,
+		...load.project
+	};
+}
+function canWriteOverrides(load) {
+	return !load.corruptGlobal;
+}
+/** Neutral tab for out-of-range indexes (noUncheckedIndexedAccess guard). */
+const EMPTY_TAB = {
+	id: "empty",
+	title: "",
+	groups: []
+};
+/** Flat, in-order rows of a tab (the up/down navigation space). */
+function tabRows(tab) {
+	return tab.groups.flatMap((group) => group.rows);
+}
+function findRow(tab, id) {
+	return tabRows(tab).find((row) => row.id === id);
+}
+/** Step through the cycle with wrap-around; non-cyclable rows return the input. */
+function cycleValue(value, cycle, direction) {
+	if (cycle.length === 0) return value;
+	const index = cycle.indexOf(value);
+	if (index === -1) return cycle[0] ?? value;
+	return cycle[(index + direction + cycle.length) % cycle.length] ?? value;
+}
+function stageValue(draft, row, direction) {
+	if (row.cycle === void 0) return draft;
+	const staged = cycleValue(draft[row.id] ?? row.value, row.cycle, direction);
+	if (staged === row.value) {
+		if (draft[row.id] === void 0) return draft;
+		const next = { ...draft };
+		delete next[row.id];
+		return next;
+	}
+	return {
+		...draft,
+		[row.id]: staged
+	};
+}
+/** Stage an explicit target value for one row (the Defaults action path). */
+function stageRowToValue(draft, row, target) {
+	if (!row.cycle?.includes(target)) return draft;
+	if (target === row.value) {
+		if (draft[row.id] === void 0) return draft;
+		const next = { ...draft };
+		delete next[row.id];
+		return next;
+	}
+	return {
+		...draft,
+		[row.id]: target
+	};
+}
+/**
+* Stage every cyclable row's DEFAULT value of a tab. Rows already at their
+* default have their staged entry dropped; rows staged elsewhere keep it
+* until the Defaults action targets them.
+*/
+function stageDefaults(draft, tab) {
+	let next = draft;
+	for (const row of tabRows(tab)) {
+		if (row.cycle === void 0 || row.def === void 0) continue;
+		const candidate = next[row.id] ?? row.value;
+		if (candidate === row.def) {
+			if (next[row.id] !== void 0) {
+				const copy = { ...next };
+				delete copy[row.id];
+				next = copy;
+			}
+			continue;
+		}
+		next = stageRowToValue(next, {
+			...row,
+			value: candidate
+		}, row.def);
+	}
+	return next;
+}
+/** Drop every staged entry of one tab (ctrl+r). */
+function resetTab(draft, tab) {
+	const ids = new Set(tabRows(tab).map((row) => row.id));
+	const next = {};
+	for (const [id, value] of Object.entries(draft)) if (!ids.has(id)) next[id] = value;
+	return next;
+}
+function draftCount(draft) {
+	return Object.keys(draft).length;
+}
+function draftDirty(draft) {
+	return draftCount(draft) > 0;
+}
+function tabDirty(draft, tab) {
+	return tabRows(tab).some((row) => draft[row.id] !== void 0);
+}
+/** Apply every staged entry; failures are collected, never thrown. */
+function applyDraft(draft, writer) {
+	const applied = [];
+	const failed = [];
+	for (const [id, value] of Object.entries(draft)) {
+		const result = writer(id, value);
+		if (result.ok) applied.push(id);
+		else failed.push({
+			id,
+			reason: result.reason ?? "write failed"
+		});
+	}
+	return {
+		applied,
+		failed
+	};
+}
+/** The rows that succeeded and are still in the draft (failed ones stay staged). */
+function settledDraft(draft, applied) {
+	const next = {};
+	for (const [id, value] of Object.entries(draft)) if (!applied.includes(id)) next[id] = value;
+	return next;
+}
+const GATES_ENABLED_CYCLE = Object.freeze(["enabled", "disabled"]);
+const OVERRIDES_SCOPE_CYCLE = Object.freeze(["global", "project"]);
+function buildGatesTab(load, languagePref, overridesScope) {
+	const isPt = languagePref === "pt-BR";
+	const merged = mergedOverrides(load);
+	const editingProject = overridesScope === "project";
+	const rowFor = (behavior) => {
+		const fromProject = load.project[behavior.id] !== void 0;
+		const effective = editingProject ? isBehaviorDisabled({
+			...load.global,
+			...load.project
+		}, behavior.id) : isBehaviorDisabled(load.global, behavior.id);
+		const writable = editingProject ? true : !fromProject && canWriteOverrides(load);
+		return {
+			id: `gate.${behavior.id}`,
+			name: fromProject ? `${behavior.title} (${isPt ? "projeto" : "project"})` : behavior.title,
+			value: (editingProject ? effective : isBehaviorDisabled(merged, behavior.id)) ? "disabled" : "enabled",
+			...writable ? { cycle: GATES_ENABLED_CYCLE } : {},
+			note: !editingProject && fromProject ? isPt ? "arquivo do projeto tem precedência · edite .pantheon/overrides.json" : "project file wins at runtime — edit .pantheon/overrides.json" : editingProject ? isPt ? "salva em .pantheon/overrides.json (escopo do projeto)" : "saves to .pantheon/overrides.json (project scope)" : behavior.description
+		};
+	};
+	const install = SETTINGS_BEHAVIORS.filter((behavior) => behavior.kind === "install");
+	const runtime = SETTINGS_BEHAVIORS.filter((behavior) => behavior.kind === "runtime");
+	const groups = [];
+	if (overridesScope !== void 0) groups.push({
+		title: isPt ? "Escopo das regras" : "Rules Scope",
+		rows: [{
+			id: "gates.scope",
+			name: isPt ? "Escopo de edição" : "Edit scope",
+			value: overridesScope,
+			cycle: OVERRIDES_SCOPE_CYCLE,
+			note: isPt ? "alterne entre global (~/.config/opencode) e projeto (.pantheon)" : "switch between global (~/.config/opencode) and project (.pantheon)"
+		}]
+	});
+	groups.push({
+		title: isPt ? "Skills instaladas" : "Install skills",
+		rows: install.map(rowFor)
+	}, {
+		title: isPt ? "Portões de execução" : "Runtime gates",
+		rows: runtime.map(rowFor)
+	});
+	return {
+		id: "gates",
+		title: "Gates",
+		groups
+	};
+}
+/**
+* The native tool inventory, grouped as the About tab shows it.
+*
+* Every native-tool count the runtime prints is derived from this array: each
+* row's `N tools` value (its group's `tools.length`) and the group header
+* `Native Tools (N)`. Hand-written totals drifted through 26/29/30/31 in shipped
+* prose while the registered set kept growing, so the header must never be a
+* literal again — adding a tool here moves both counts with it.
+*/
+const NATIVE_TOOL_GROUPS = Object.freeze([
+	{
+		id: "memory",
+		en: "FTS5 Memory",
+		pt: "Memória FTS5",
+		tools: [
+			"memory_store",
+			"memory_recall",
+			"memory_search",
+			"memory_forget",
+			"memory_list",
+			"memory_stats"
+		]
+	},
+	{
+		id: "persistence",
+		en: "Checkpoints & Goals",
+		pt: "Checkpoints & Metas",
+		tools: [
+			"context_save",
+			"context_get",
+			"goal_create",
+			"goal_get",
+			"goal_update",
+			"goal_done"
+		]
+	},
+	{
+		id: "codemap",
+		en: "Codemap & AST",
+		pt: "Codemap & AST",
+		tools: [
+			"code_index",
+			"code_query",
+			"code_neighbors",
+			"ast_search",
+			"ast_rewrite"
+		]
+	},
+	{
+		id: "edit",
+		en: "Edit & Execution",
+		pt: "Edição & Execução",
+		tools: [
+			"hashline_edit",
+			"shell",
+			"todowrite",
+			"todoread"
+		]
+	},
+	{
+		id: "governance",
+		en: "Orchestration & Cost",
+		pt: "Orquestração & Custos",
+		tools: [
+			"pantheon_cost",
+			"pantheon_model",
+			"pantheon_skill_search",
+			"pantheon_deepwork",
+			"pantheon_step_ledger",
+			"pantheon_agent_forge",
+			"pantheon_local_decision",
+			"pantheon_review_verdict",
+			"pantheon_worktree",
+			"pantheon_strategy",
+			"pantheon_board"
+		]
+	}
+]);
+/** Registered native-tool count, summed from {@link NATIVE_TOOL_GROUPS}. */
+const NATIVE_TOOL_COUNT = NATIVE_TOOL_GROUPS.reduce((total, group) => total + group.tools.length, 0);
+function buildAboutTab(version, extra) {
+	const isPt = extra?.languagePref === "pt-BR";
+	const sysRows = [{
+		id: "about.version",
+		name: isPt ? "Versão" : "Version",
+		value: `v${version}`,
+		note: isPt ? "OpenCode 2.x nativo — contrato V1 descontinuado" : "OpenCode 2.x only — the V1 contract is removed"
+	}, {
+		id: "about.behaviors",
+		name: isPt ? "Comportamentos" : "Behaviors",
+		value: String(SETTINGS_BEHAVIORS.length),
+		note: isPt ? "portões e skills de governança registradas" : "registered governance gates and skills"
+	}];
+	if (extra?.nodeVersion) sysRows.push({
+		id: "about.runtime",
+		name: "Runtime Node.js",
+		value: `v${extra.nodeVersion}`,
+		note: extra.platform ? `${isPt ? "plataforma" : "platform"}: ${extra.platform}` : ""
+	});
+	const govRows = [
+		{
+			id: "about.preset",
+			name: isPt ? "Predefinição" : "Active Preset",
+			value: extra?.preset ?? "none",
+			note: isPt ? "modelo global ativo do Pantheon" : "global model preset active in Pantheon"
+		},
+		{
+			id: "about.decision",
+			name: isPt ? "Assistente Jev" : "Decision Router",
+			value: extra?.decisionEnabled ? isPt ? "ativado" : "enabled" : isPt ? "desativado" : "disabled",
+			note: isPt ? "arbitragem de modelos e candidatos" : "model and candidate arbitration"
+		},
+		{
+			id: "about.j1",
+			name: isPt ? "Portão J1" : "J1 Risk Gate",
+			value: extra?.j1Mode ?? "shadow",
+			note: isPt ? "portão de risco de segurança operacional" : "operational safety risk score gate"
+		}
+	];
+	const refRows = [{
+		id: "about.license",
+		name: isPt ? "Licença" : "License",
+		value: "MIT",
+		note: "Open source · Pantheon Project"
+	}, {
+		id: "about.repo",
+		name: isPt ? "Repositório" : "Repository",
+		value: "ils15/pantheon-opencode",
+		note: "github.com/ils15/pantheon-opencode"
+	}];
+	const toolRows = NATIVE_TOOL_GROUPS.map((group) => ({
+		id: `about.tools.${group.id}`,
+		name: isPt ? group.pt : group.en,
+		value: isPt ? `ativo · ${group.tools.length} tools` : `active · ${group.tools.length} tools`,
+		note: group.tools.join(", ")
+	}));
+	const groups = [{
+		title: isPt ? "Sistema & Plataforma" : "System & Platform",
+		rows: sysRows
+	}];
+	if (extra?.preset !== void 0 || extra?.decisionEnabled !== void 0) groups.push({
+		title: isPt ? "Governança & Roteamento" : "Governance & Routing",
+		rows: govRows
+	});
+	groups.push({
+		title: isPt ? "Projeto & Referências" : "Project & References",
+		rows: refRows
+	});
+	groups.push({
+		title: isPt ? `Ferramentas Nativas (${NATIVE_TOOL_COUNT})` : `Native Tools (${NATIVE_TOOL_COUNT})`,
+		rows: toolRows
+	});
+	return {
+		id: "about",
+		title: isPt ? "Sobre" : "About",
+		groups
+	};
+}
+function buildChangelogTab(version, items = [], languagePref) {
+	const isPt = languagePref === "pt-BR";
+	const rows = [];
+	if (items.length > 0) items.forEach((item, index) => {
+		rows.push({
+			id: `changelog.item.${index + 1}`,
+			name: item.title,
+			value: "",
+			note: item.detail
+		});
+	});
+	else rows.push({
+		id: "changelog.info",
+		name: isPt ? "Versão" : "Release",
+		value: `v${version}`,
+		note: isPt ? "veja o histórico completo no CHANGELOG.md ou no GitHub" : "view full history in CHANGELOG.md or GitHub releases"
+	});
+	return {
+		id: "changelog",
+		title: isPt ? "Changelog" : "Changelog",
+		groups: [{
+			title: isPt ? `Novidades na versão v${version}` : `What's New in v${version}`,
+			rows
+		}, {
+			title: isPt ? "Referências de Versão" : "Release References",
+			rows: [{
+				id: "changelog.docs",
+				name: isPt ? "Documentação" : "Documentation",
+				value: "CHANGELOG.md",
+				note: isPt ? "incluído na raiz do plugin e do repositório" : "shipped at plugin root and repository root"
+			}, {
+				id: "changelog.repo",
+				name: isPt ? "Repositório GitHub" : "GitHub Repository",
+				value: "ils15/pantheon-opencode",
+				note: isPt ? "versões, pull requests e discussões" : "releases, pull requests and discussion"
+			}]
+		}]
+	};
+}
+const KNOWN_TABLES = [
+	"memories",
+	"context_checkpoints",
+	"manual_goals",
+	"memory_edges"
+];
+function openReadOnlyDb(dbPath) {
+	const { DatabaseSync } = (typeof __require === "function" ? __require : createRequire(import.meta.url))("node:sqlite");
+	return new DatabaseSync(dbPath, { readOnly: true });
+}
+function memoryDbPath(workspaceDir) {
+	return join(workspaceDir, ".pantheon", "memory", "memory.db");
+}
+function tableExists$1(db, name) {
+	return typeof db.prepare("SELECT name FROM sqlite_master WHERE type IN ('table','view') AND name = ?").get(name)?.name === "string";
+}
+function countRows(db, table) {
+	const row = db.prepare(`SELECT count(*) AS cnt FROM "${table}"`).get();
+	const value = Number(row?.cnt ?? 0);
+	return Number.isFinite(value) ? value : 0;
+}
+function shortError(err) {
+	return err instanceof Error ? err.message : String(err);
+}
+function emptyStats(error) {
+	return {
+		state: error !== void 0 ? "corrupt" : "empty",
+		counts: {
+			memories: 0,
+			contextCheckpoints: 0,
+			manualGoals: 0,
+			memoryEdges: 0
+		},
+		ftsPresent: false,
+		total: 0,
+		error
+	};
+}
+/**
+* Open the memory DB read-only once and run `fn`. Missing file short-
+* circuits to `null` (empty). Any open/query failure propagates to the
+* caller, which maps it to the corrupt state — this helper never writes
+* and always closes.
+*/
+function withReadOnlyDb(workspaceDir, fn) {
+	if (!workspaceDir) return null;
+	const dbPath = memoryDbPath(workspaceDir);
+	if (!existsSync(dbPath)) return null;
+	const db = openReadOnlyDb(dbPath);
+	try {
+		return fn(db);
+	} finally {
+		try {
+			db.close();
+		} catch {}
+	}
+}
+/**
+* Per-table counts for the unified memory store. Missing tables count 0
+* (honest empty). Missing DB = `empty`; unreadable present DB = `corrupt`.
+* Never throws, never writes.
+*/
+function readMemoryStats(workspaceDir) {
+	try {
+		return withReadOnlyDb(workspaceDir, (db) => {
+			const present = new Set(KNOWN_TABLES.filter((table) => tableExists$1(db, table)));
+			const counts = {
+				memories: present.has("memories") ? countRows(db, "memories") : 0,
+				contextCheckpoints: present.has("context_checkpoints") ? countRows(db, "context_checkpoints") : 0,
+				manualGoals: present.has("manual_goals") ? countRows(db, "manual_goals") : 0,
+				memoryEdges: present.has("memory_edges") ? countRows(db, "memory_edges") : 0
+			};
+			const ftsPresent = tableExists$1(db, "memories_fts");
+			const total = counts.memories + counts.contextCheckpoints + counts.manualGoals + counts.memoryEdges;
+			return {
+				state: present.size > 0 ? "ok" : "empty",
+				counts,
+				ftsPresent,
+				total,
+				error: void 0
+			};
+		}) ?? emptyStats();
+	} catch (err) {
+		return emptyStats(shortError(err));
+	}
+}
+/**
+* Sanitize a free-text query into a safe FTS5 MATCH expression: only word
+* tokens survive (every FTS operator/quote/paren char is dropped), each
+* token becomes a quoted prefix term, terms join with OR — mirroring
+* `memory_search` in `native-memory-tools.ts`. Returns `''` when the
+* query has no usable tokens (callers must not run an empty MATCH).
+*/
+function sanitizeFtsQuery(query) {
+	return (String(query ?? "").match(/[\p{L}\p{N}_]+/gu) ?? []).map((token) => `"${token.replace(/"/g, "\"\"")}"*`).join(" OR ");
+}
+function toHit(row) {
+	const value = typeof row.value === "string" ? row.value : String(row.value ?? "");
+	const id = typeof row.id === "number" ? row.id : Number(row.id);
+	return {
+		id: Number.isFinite(id) ? id : void 0,
+		namespace: typeof row.namespace === "string" ? row.namespace : String(row.namespace ?? ""),
+		key: typeof row.key === "string" ? row.key : String(row.key ?? ""),
+		value,
+		excerpt: ellipsizeEnd(value.replace(/\s+/g, " ").trim(), 80),
+		createdAt: typeof row.created_at === "string" ? row.created_at : void 0
+	};
+}
+/**
+* Bounded FTS5 search (≤ {@link MEMORY_SEARCH_MAX_HITS} hits, full values
+* kept on each hit, clipped excerpts for display). Falls back to a
+* parameterized LIKE search when the FTS table/MATCH is unavailable on a
+* readable DB (`via: 'like'`). Missing DB = `empty`; unreadable DB =
+* `corrupt`. Never throws — hostile queries (`"`, `OR`, `*`, parens) are
+* sanitized to plain tokens first.
+*/
+function searchMemories(workspaceDir, query) {
+	const ftsExpr = sanitizeFtsQuery(query);
+	if (ftsExpr === "") return {
+		state: "empty",
+		hits: [],
+		via: "none",
+		overflowCount: 0,
+		error: void 0
+	};
+	try {
+		return withReadOnlyDb(workspaceDir, (db) => {
+			if (!tableExists$1(db, "memories")) return {
+				state: "empty",
+				hits: [],
+				via: "none",
+				overflowCount: 0,
+				error: void 0
+			};
+			if (tableExists$1(db, "memories_fts")) try {
+				const totalRow = db.prepare(`SELECT count(*) AS cnt FROM memories_fts
+                 JOIN memories m ON m.id = memories_fts.rowid
+                 WHERE memories_fts MATCH ?`).get(ftsExpr);
+				const totalHits = Number(totalRow?.cnt ?? 0);
+				const rows = db.prepare(`SELECT m.id, m.namespace, m.key, m.value, m.created_at
+                 FROM memories_fts
+                 JOIN memories m ON m.id = memories_fts.rowid
+                 WHERE memories_fts MATCH ?
+                 ORDER BY bm25(memories_fts) LIMIT ?`).all(ftsExpr, 21);
+				if (rows.length > 0) return {
+					state: "ok",
+					hits: rows.slice(0, 20).map(toHit),
+					via: "fts",
+					overflowCount: Math.max(0, (Number.isFinite(totalHits) ? totalHits : rows.length) - 20),
+					error: void 0
+				};
+				return {
+					state: "empty",
+					hits: [],
+					via: "fts",
+					overflowCount: 0,
+					error: void 0
+				};
+			} catch {}
+			const tokens = String(query ?? "").match(/[\p{L}\p{N}_]+/gu) ?? [];
+			const clauses = tokens.map(() => "(m.key LIKE ? OR m.value LIKE ? OR m.namespace LIKE ?)").join(" OR ");
+			const params = [];
+			for (const token of tokens) {
+				const pattern = `%${token}%`;
+				params.push(pattern, pattern, pattern);
+			}
+			const totalRow = db.prepare(`SELECT count(*) AS cnt FROM memories m WHERE ${clauses}`).get(...params);
+			const totalHits = Number(totalRow?.cnt ?? 0);
+			const rows = db.prepare(`SELECT m.id, m.namespace, m.key, m.value, m.created_at
+             FROM memories m WHERE ${clauses} LIMIT ?`).all(...params, 21);
+			return {
+				state: rows.length > 0 ? "ok" : "empty",
+				hits: rows.slice(0, 20).map(toHit),
+				via: "like",
+				overflowCount: Math.max(0, (Number.isFinite(totalHits) ? totalHits : rows.length) - 20),
+				error: void 0
+			};
+		}) ?? {
+			state: "empty",
+			hits: [],
+			via: "none",
+			overflowCount: 0,
+			error: void 0
+		};
+	} catch (err) {
+		return {
+			state: "corrupt",
+			hits: [],
+			via: "none",
+			overflowCount: 0,
+			error: shortError(err)
+		};
+	}
+}
+/**
+* 1-hop neighbors of a `(type, id)` node, both directions
+* (outgoing `from_* = node` and incoming `to_* = node`), ≤
+* {@link MEMORY_TRAVERSE_MAX_NEIGHBORS}. Depth is fixed at 1 in this
+* phase and labeled as such on the load. SELECT-only; missing DB/edges
+* table = `empty`; unreadable DB = `corrupt`. Never throws.
+*/
+function traverseMemory1Hop(workspaceDir, nodeType, nodeId) {
+	try {
+		return withReadOnlyDb(workspaceDir, (db) => {
+			if (!tableExists$1(db, "memory_edges")) return {
+				state: "empty",
+				depth: 1,
+				neighbors: [],
+				overflowCount: 0,
+				error: void 0
+			};
+			const totalRow = db.prepare(`SELECT count(*) AS cnt FROM memory_edges
+             WHERE (from_type = ? AND from_id = ?) OR (to_type = ? AND to_id = ?)`).get(nodeType, nodeId, nodeType, nodeId);
+			const totalNeighbors = Number(totalRow?.cnt ?? 0);
+			const rows = db.prepare(`SELECT 'out' AS direction, from_type, from_id, edge, to_type, to_id
+             FROM memory_edges WHERE from_type = ? AND from_id = ?
+             UNION ALL
+             SELECT 'in' AS direction, from_type, from_id, edge, to_type, to_id
+             FROM memory_edges WHERE to_type = ? AND to_id = ?
+             LIMIT ?`).all(nodeType, nodeId, nodeType, nodeId, 51);
+			const neighbors = rows.slice(0, 50).map((row) => {
+				const direction = row.direction === "in" ? "in" : "out";
+				return {
+					direction,
+					edge: String(row.edge ?? ""),
+					fromType: String(row.from_type ?? ""),
+					fromId: String(row.from_id ?? ""),
+					toType: String(row.to_type ?? ""),
+					toId: String(row.to_id ?? ""),
+					neighborType: direction === "out" ? String(row.to_type ?? "") : String(row.from_type ?? ""),
+					neighborId: direction === "out" ? String(row.to_id ?? "") : String(row.from_id ?? "")
+				};
+			});
+			return {
+				state: neighbors.length > 0 ? "ok" : "empty",
+				depth: 1,
+				neighbors,
+				overflowCount: Math.max(0, (Number.isFinite(totalNeighbors) ? totalNeighbors : rows.length) - 50),
+				error: void 0
+			};
+		}) ?? {
+			state: "empty",
+			depth: 1,
+			neighbors: [],
+			overflowCount: 0,
+			error: void 0
+		};
+	} catch (err) {
+		return {
+			state: "corrupt",
+			depth: 1,
+			neighbors: [],
+			overflowCount: 0,
+			error: shortError(err)
+		};
+	}
+}
+//#endregion
 //#region src/mermaid-ascii.ts
 function cleanLabel(raw) {
 	return raw.replace(/<br\s*\/?>/gi, " / ").replace(/^["'`]|["'`]$/g, "").replace(/\s+/g, " ").trim();
@@ -451,6 +1384,544 @@ function renderMermaidToUnicode(rawLines, maxWidth = 76) {
 		header: "[Mermaid Diagram]",
 		lines: rawLines.map((l) => `  ${l.trim()}`).filter((l) => l.trim().length > 0)
 	};
+}
+const PLAYBOOK_EXCERPT_MAX_CHARS = 2e3;
+const DEFAULT_PLAYBOOK_MAX_LINES = 120;
+const RULE_RE = /^- \[(candidate|proven|anti_pattern)\]\s+(.+?)\s+:: cause:\s*(.+?)\s+:: id:([0-9a-f]{8,64})\s*(?::: at:(\S+))?\s*$/;
+const VALID_STATUSES = /* @__PURE__ */ new Set([
+	"candidate",
+	"proven",
+	"anti_pattern"
+]);
+function sortRank(entry) {
+	if (entry.antiPatternOnly) return 2;
+	if (entry.status === "proven" || entry.derivedStatus === "proven") return 0;
+	return 1;
+}
+/** Bounded excerpt for parsed rules — mirrors `getPlaybookExcerpt` semantics. */
+function playbookRulesExcerpt(rules, maxLines = 20, maxChars = PLAYBOOK_EXCERPT_MAX_CHARS) {
+	const sorted = [...rules.filter((rule) => rule.status !== "anti_pattern")].sort((a, b) => {
+		const rank = (rule) => rule.status === "proven" ? 0 : 1;
+		const byStatus = rank(a) - rank(b);
+		if (byStatus !== 0) return byStatus;
+		return a.at < b.at ? 1 : a.at > b.at ? -1 : 0;
+	});
+	const lines = [];
+	let chars = 0;
+	for (const rule of sorted) {
+		if (lines.length >= maxLines) break;
+		const line = `- [${rule.status}] ${rule.rule}`;
+		if (chars + line.length + 1 > maxChars && lines.length > 0) break;
+		lines.push(line);
+		chars += line.length + 1;
+	}
+	return lines.join("\n");
+}
+function parsePlaybookFile(content, file) {
+	const lines = content.split(/\r?\n/);
+	if (lines[0]?.trim() !== "---") return {
+		ok: false,
+		error: "missing frontmatter opening ---"
+	};
+	const closeIndex = lines.findIndex((line, index) => index > 0 && line.trim() === "---");
+	if (closeIndex < 0) return {
+		ok: false,
+		error: "missing frontmatter closing ---"
+	};
+	let stack = "";
+	let status;
+	let maxLines = DEFAULT_PLAYBOOK_MAX_LINES;
+	let updatedAt = "";
+	for (const line of lines.slice(1, closeIndex)) {
+		const match = /^(stack|status|maxLines|updatedAt):\s*(.+)$/.exec(line.trim());
+		if (!match) continue;
+		const key = match[1];
+		const value = (match[2] ?? "").trim();
+		if (key === "stack") stack = value.replace(/^["']|["']$/g, "");
+		else if (key === "status") {
+			if (!VALID_STATUSES.has(value)) return {
+				ok: false,
+				error: `invalid frontmatter status: ${value}`
+			};
+			status = value;
+		} else if (key === "maxLines") {
+			const parsed = Number(value);
+			if (!Number.isInteger(parsed) || parsed <= 0) return {
+				ok: false,
+				error: `invalid frontmatter maxLines: ${value}`
+			};
+			maxLines = parsed;
+		} else if (key === "updatedAt") updatedAt = value;
+	}
+	if (stack === "") return {
+		ok: false,
+		error: "frontmatter stack is missing or empty"
+	};
+	const rules = [];
+	for (const line of lines.slice(closeIndex + 1)) {
+		const match = RULE_RE.exec(line);
+		if (!match) continue;
+		rules.push({
+			status: match[1],
+			rule: match[2] ?? "",
+			rootCause: match[3] ?? "",
+			id: match[4] ?? "",
+			at: match[5] ?? updatedAt
+		});
+	}
+	const proven = rules.filter((rule) => rule.status === "proven").length;
+	const candidate = rules.filter((rule) => rule.status === "candidate").length;
+	const antiPattern = rules.filter((rule) => rule.status === "anti_pattern").length;
+	const antiPatternOnly = rules.length > 0 && proven === 0 && candidate === 0 && antiPattern > 0;
+	const derivedStatus = antiPatternOnly ? "anti_pattern" : proven > 0 ? "proven" : "candidate";
+	return {
+		ok: true,
+		entry: {
+			stack,
+			file,
+			status: status ?? derivedStatus,
+			derivedStatus,
+			maxLines,
+			updatedAt,
+			rules,
+			ruleCounts: {
+				proven,
+				candidate,
+				antiPattern,
+				total: rules.length
+			},
+			excerpt: playbookRulesExcerpt(rules),
+			antiPatternOnly: status === "anti_pattern" ? true : antiPatternOnly
+		}
+	};
+}
+/**
+* List `.pantheon/playbooks/*.md` read-only, sorted proven → candidate →
+* anti-pattern-only. Files without valid frontmatter are corrupt entries.
+* Never throws, never writes.
+*/
+function listPlaybooks(workspaceDir) {
+	const dir = join(workspaceDir, ".pantheon", "playbooks");
+	if (!workspaceDir || !existsSync(dir)) return {
+		state: "empty",
+		playbooks: [],
+		corruptEntries: [],
+		corruptCount: 0,
+		overflowCount: 0,
+		totalFiles: 0
+	};
+	let names;
+	try {
+		names = readdirSync(dir).filter((name) => name.endsWith(".md")).sort();
+	} catch {
+		return {
+			state: "corrupt",
+			playbooks: [],
+			corruptEntries: [{
+				file: basename(dir),
+				error: "playbooks directory unreadable"
+			}],
+			corruptCount: 1,
+			overflowCount: 0,
+			totalFiles: 0
+		};
+	}
+	if (names.length === 0) return {
+		state: "empty",
+		playbooks: [],
+		corruptEntries: [],
+		corruptCount: 0,
+		overflowCount: 0,
+		totalFiles: 0
+	};
+	const playbooks = [];
+	const corruptEntries = [];
+	for (const name of names) {
+		let content;
+		try {
+			content = readFileSync(join(dir, name), "utf8");
+		} catch (err) {
+			corruptEntries.push({
+				file: name,
+				error: err instanceof Error ? err.message : "unreadable file"
+			});
+			continue;
+		}
+		const parsed = parsePlaybookFile(content, name);
+		if (!parsed.ok) corruptEntries.push({
+			file: name,
+			error: parsed.error
+		});
+		else playbooks.push(parsed.entry);
+	}
+	const listed = [...playbooks].sort((a, b) => {
+		const byRank = sortRank(a) - sortRank(b);
+		if (byRank !== 0) return byRank;
+		if (a.updatedAt !== b.updatedAt) return a.updatedAt < b.updatedAt ? 1 : -1;
+		return a.stack.localeCompare(b.stack);
+	}).slice(0, 50);
+	return {
+		state: corruptEntries.length > 0 ? "corrupt" : listed.length > 0 ? "ok" : "empty",
+		playbooks: listed,
+		corruptEntries,
+		corruptCount: corruptEntries.length,
+		overflowCount: Math.max(0, playbooks.length - listed.length),
+		totalFiles: names.length
+	};
+}
+Object.freeze([
+	"auto",
+	"pt-BR",
+	"en"
+]);
+/**
+* Resolve effective language: 'pt-BR' or 'en'.
+* Defaults to 'pt-BR' if system locale contains 'pt', if Intl locale is pt,
+* or if system timezone is Brazilian/Portuguese; otherwise 'en'.
+*/
+function resolveLanguage(preference = "auto", env = typeof process !== "undefined" ? process.env : void 0) {
+	if (preference === "pt-BR") return "pt-BR";
+	if (preference === "en") return "en";
+	if (env) {
+		if ((env.LC_ALL ?? env.LC_MESSAGES ?? env.LANG ?? env.LANGUAGE ?? "").toLowerCase().startsWith("pt")) return "pt-BR";
+	}
+	try {
+		if ((typeof navigator !== "undefined" && typeof navigator.language === "string" ? navigator.language : "").toLowerCase().startsWith("pt")) return "pt-BR";
+	} catch {}
+	try {
+		if (Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase().startsWith("pt")) return "pt-BR";
+	} catch {}
+	try {
+		const tz = (env?.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? "").toLowerCase();
+		if (tz.includes("sao_paulo") || tz.includes("brazil") || tz.includes("fortaleza") || tz.includes("recife") || tz.includes("manaus") || tz.includes("belem") || tz.includes("cuiaba") || tz.includes("campo_grande") || tz.includes("porto_velho") || tz.includes("rio_branco") || tz.includes("boa_vista") || tz.includes("maceio") || tz.includes("bahia") || tz.includes("noronha") || tz.includes("araguaina") || tz.includes("santarem") || tz.includes("lisbon") || tz.includes("madeira") || tz.includes("azores")) return "pt-BR";
+	} catch {}
+	return "en";
+}
+const I18N = {
+	tabs: {
+		decision: {
+			en: "Decision (Jev)",
+			pt: "Decisão (Jev)"
+		},
+		autonomy: {
+			en: "Autonomy",
+			pt: "Autonomia"
+		},
+		safety: {
+			en: "Risk Filter (J1) — status",
+			pt: "Filtro de Risco (J1) — status"
+		},
+		tui: {
+			en: "TUI",
+			pt: "TUI"
+		}
+	},
+	decision: {
+		groupRouter: {
+			en: "Decision Router (Jev Assistant)",
+			pt: "Assistente de Decisão (Jev)"
+		},
+		groupCredentials: {
+			en: "Credentials (status only — values never enter the window)",
+			pt: "Credenciais (apenas status — valores protegidos)"
+		},
+		routerName: {
+			en: "Router (Decision Assistant)",
+			pt: "Assistente Jev"
+		},
+		routerNote: {
+			en: "applies live — enables intelligent route arbitration and candidate ranking",
+			pt: "aplica em tempo real — motor de arbitragem inteligente e ranking de rotas"
+		},
+		modelName: {
+			en: "Decision model",
+			pt: "Modelo de Decisão"
+		},
+		modelNote: {
+			en: "local routes on-device (free); auto/explicit pick a remote decision model",
+			pt: "local decide no seu PC (grátis); auto/explícito usa modelo nuvem (OpenRouter)"
+		},
+		selectionModeName: {
+			en: "Selection mode",
+			pt: "Modo de operação"
+		},
+		selectionModeNote: {
+			en: "local routes on-device; auto/explicit pick a remote decision model",
+			pt: "local decide no dispositivo; auto/explícito usa modelo remoto"
+		},
+		egressName: {
+			en: "Cloud API access (Egress)",
+			pt: "Acesso à Nuvem (Egress)"
+		},
+		egressNoteGranted: {
+			en: "granted = remote decision routes may call their gateway (budget-capped)",
+			pt: "permitido = rotas remotas podem consultar a API (com limite de orçamento)"
+		},
+		egressNoteNotGranted: {
+			en: "not granted = remote routes blocked; local heuristic decisions only",
+			pt: "não permitido = chamadas remotas bloqueadas; apenas heurística local"
+		},
+		candidatesName: {
+			en: "Active candidates",
+			pt: "Candidatos ativos"
+		}
+	},
+	autonomy: {
+		groupGoalLoop: {
+			en: "Goal loop (multi-turn session auto-continuation)",
+			pt: "Execução Contínua (Goal Loop)"
+		},
+		goalLoopName: {
+			en: "Goal loop",
+			pt: "Loop contínuo"
+		},
+		goalLoopNote: {
+			en: "auto-continues multi-turn tasks when session goes idle · applies after OpenCode restart",
+			pt: "continua tarefas de múltiplos passos automaticamente · requer reinício"
+		},
+		maxContinuationsName: {
+			en: "Max continuations",
+			pt: "Limite de turnos"
+		},
+		maxContinuationsNote: {
+			en: "1..200 — safety ceiling to prevent runaway tasks",
+			pt: "1..200 — teto de segurança contra tarefas infinitas"
+		},
+		cooldownName: {
+			en: "Cooldown (ms)",
+			pt: "Intervalo (ms)"
+		},
+		cooldownNote: {
+			en: "delay between autonomous turns (min 1000ms)",
+			pt: "tempo de espera entre turnos autônomos (mín 1000ms)"
+		},
+		groupBudgets: {
+			en: "Decision budgets (applies live per gated call)",
+			pt: "Orçamento Jev (teto financeiro de proteção)"
+		},
+		monthlyCapName: {
+			en: "Monthly cap",
+			pt: "Teto mensal (USD)"
+		},
+		monthlyCapNote: {
+			en: "monthly USD ceiling for gated arbitrator decisions",
+			pt: "teto mensal em dólares para decisões do assistente Jev"
+		},
+		perDecisionCapName: {
+			en: "Per-decision cap",
+			pt: "Teto por consulta (USD)"
+		},
+		perDecisionCapNote: {
+			en: "price cap — gated decisions above this are refused",
+			pt: "teto por decisão — consultas remotas que excederem são recusadas"
+		},
+		groupGradient: {
+			en: "Decision gradient (reference policy · J1 owns the risk axis)",
+			pt: "Níveis de Decisão & Segurança (Referência)"
+		},
+		soloName: {
+			en: "Decide solo",
+			pt: "Decisão direta"
+		},
+		soloNote: {
+			en: "reversible & low-risk edits, routine fixes (no gate)",
+			pt: "edições reversíveis e baixo risco, sem portão de bloqueio"
+		},
+		jevName: {
+			en: "Jev decides",
+			pt: "Decisão Jev"
+		},
+		jevNote: {
+			en: "typed ambiguity & candidate ranking (budget-capped)",
+			pt: "ambiguidade e ranking de skills com teto de orçamento"
+		},
+		humanName: {
+			en: "Human decides",
+			pt: "Aprovação humana"
+		},
+		humanNote: {
+			en: "high-risk & destructive operations (J1 gate)",
+			pt: "ações de alto risco e destrutivas (portão de segurança J1)"
+		},
+		groupGoalsPersisted: {
+			en: "Persisted Goals (read-only · on disk)",
+			pt: "Metas Persistentes (somente leitura · em disco)"
+		},
+		persistedGoalsName: {
+			en: "Persisted goals",
+			pt: "Metas persistentes"
+		},
+		runnerLiveName: {
+			en: "Runner live state",
+			pt: "Estado ao vivo do runner"
+		},
+		runnerLiveValue: {
+			en: "in-memory (not read)",
+			pt: "em memória (não lido)"
+		},
+		goalConfigNote: {
+			en: "config value (rows above) · applies after OpenCode restart",
+			pt: "valor de configuração (linhas acima) · vale após reiniciar o OpenCode"
+		},
+		groupSchedules: {
+			en: "Schedules (read-only · .pantheon/schedules.json)",
+			pt: "Agendamentos (somente leitura · .pantheon/schedules.json)"
+		},
+		schedulesName: {
+			en: "Schedules",
+			pt: "Agendamentos"
+		},
+		corruptValue: {
+			en: "corrupt",
+			pt: "corrompido"
+		}
+	},
+	memoryPlaybooks: {
+		memoryTitle: {
+			en: "Memory (read-only)",
+			pt: "Memória (somente leitura)"
+		},
+		memoryMissing: {
+			en: "No memory database yet (.pantheon/memory/memory.db missing).",
+			pt: "Nenhum banco de memória ainda (.pantheon/memory/memory.db ausente)."
+		},
+		memoryCorrupt: {
+			en: "Memory database corrupt — counts unknown, not empty",
+			pt: "Banco de memória corrompido — contagens desconhecidas, não vazio"
+		},
+		memorySearchHint: {
+			en: "Search: type in the / search above to query memory (FTS5, ≤20 hits).",
+			pt: "Buscar: digite na busca / acima para consultar a memória (FTS5, ≤20 resultados)."
+		},
+		memoryNoHits: {
+			en: "No memory hits for this search.",
+			pt: "Nenhuma memória encontrada para esta busca."
+		},
+		playbooksTitle: {
+			en: "Playbooks (read-only)",
+			pt: "Playbooks (somente leitura)"
+		},
+		playbooksMissing: {
+			en: "No playbooks yet (.pantheon/playbooks/ missing).",
+			pt: "Nenhum playbook ainda (.pantheon/playbooks/ ausente)."
+		},
+		playbooksCorrupt: {
+			en: "Playbook file(s) corrupt — listed below, content unknown",
+			pt: "Playbook(s) corrompido(s) — listados abaixo, conteúdo desconhecido"
+		},
+		antiPatternSection: {
+			en: "Anti-pattern playbooks (content excluded from excerpts):",
+			pt: "Playbooks anti-pattern (conteúdo excluído dos excertos):"
+		},
+		nextComputedByRunner: {
+			en: "next computed by runner",
+			pt: "próxima calculada pelo runner"
+		}
+	},
+	safety: {
+		groupSafety: {
+			en: "Safety & Risk Level (J1 Gate)",
+			pt: "Nível de Proteção & Portão de Risco (J1)"
+		},
+		modeName: {
+			en: "Protection mode",
+			pt: "Modo de proteção"
+		},
+		thresholdName: {
+			en: "Enforce threshold",
+			pt: "Teto para bloqueio"
+		},
+		thresholdNote: {
+			en: "deny at or above · 0..1 · default 0.8",
+			pt: "bloqueia em ou acima de · 0..1 · padrão 0.8"
+		},
+		gateName: {
+			en: "Safety gate",
+			pt: "Portão de segurança"
+		}
+	},
+	cockpit: {
+		attentionQueue: {
+			en: "Attention Queue",
+			pt: "Fila de Atenção"
+		},
+		noAttentionItems: {
+			en: "  (no pending attention items)",
+			pt: "  (nenhum item pendente de atenção)"
+		},
+		outcomeThreads: {
+			en: "Outcome Threads (Goal -> Threads -> Workstreams)",
+			pt: "Threads por Objetivo (Goal -> Threads -> Workstreams)"
+		},
+		noThreads: {
+			en: "  (no board threads recorded yet)",
+			pt: "  (nenhuma thread registrada no board ainda)"
+		},
+		workersGantt: {
+			en: "Workers & Concurrency Gantt",
+			pt: "Workers & Linha do Tempo Gantt"
+		},
+		noSubagents: {
+			en: "No subagent delegations recorded in this session yet.",
+			pt: "Nenhum subagente registrado nesta sessão ainda."
+		},
+		tokenMeter: {
+			en: "Token Meter & Context",
+			pt: "Medidor de Tokens & Contexto"
+		},
+		runtimeSurfaces: {
+			en: "Runtime Surfaces & Health",
+			pt: "Superfícies de Execução & Saúde"
+		},
+		workMap: {
+			en: "Work Map (Topology)",
+			pt: "Mapa de Trabalho (Topologia)"
+		},
+		stepLedgerTitle: {
+			en: "Step-Ledger & Active Tasks",
+			pt: "Step-Ledger & Tarefas Ativas"
+		},
+		eventStreamTitle: {
+			en: "Semantic Event Stream",
+			pt: "Fluxo de Eventos Semânticos"
+		},
+		generalGoal: {
+			en: "General",
+			pt: "Geral"
+		},
+		catDecision: {
+			en: "DECISION",
+			pt: "DECISÃO"
+		},
+		catFailure: {
+			en: "FAILURE",
+			pt: "FALHA"
+		},
+		catReview: {
+			en: "REVIEW",
+			pt: "REVISÃO"
+		},
+		catStuck: {
+			en: "STUCK",
+			pt: "TRAVADO"
+		},
+		catQuota: {
+			en: "QUOTA",
+			pt: "COTA"
+		},
+		interactionGraph: {
+			en: "@mention Interaction Graph",
+			pt: "Grafo de Interações (@mention)"
+		},
+		noInteractions: {
+			en: "  (no @mention edges recorded yet)",
+			pt: "  (nenhuma interação @mention registrada ainda)"
+		}
+	}
+};
+/** Helper to get localized text */
+function t(entry, lang) {
+	return lang === "pt-BR" ? entry.pt : entry.en;
 }
 const GFM_ALERT_RE = /^>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i;
 function resolveArtifactRoots(workspaceDir) {
@@ -977,6 +2448,81 @@ function formatPageIndicator(pageIndex, pageCount, width = 7) {
 	const pos = Math.round(cur / (total - 1) * (barWidth - 1));
 	return `${`${"━".repeat(pos)}●${"─".repeat(barWidth - 1 - pos)}`} ${cur + 1}/${total}`;
 }
+/**
+* Memory subsection lines: stats always (when readable), FTS search hits
+* when `query` is given (the Artifacts search box drives it), plus the
+* 1-hop neighbors of the first hit labeled `depth 1`.
+*/
+function buildMemorySectionLines(workspaceDir, opts) {
+	const lang = opts?.isPt ? "pt-BR" : "en";
+	const lines = [`◆ ${t(I18N.memoryPlaybooks.memoryTitle, lang)} — .pantheon/memory/memory.db`];
+	const stats = readMemoryStats(workspaceDir);
+	if (stats.state === "corrupt") {
+		lines.push(`⚠ ${t(I18N.memoryPlaybooks.memoryCorrupt, lang)}${stats.error ? `: ${stats.error}` : ""}`);
+		return lines;
+	}
+	if (stats.state === "empty") {
+		lines.push(t(I18N.memoryPlaybooks.memoryMissing, lang));
+		return lines;
+	}
+	lines.push(`memories ${stats.counts.memories} · checkpoints ${stats.counts.contextCheckpoints} · manual goals ${stats.counts.manualGoals} · edges ${stats.counts.memoryEdges} · FTS ${stats.ftsPresent ? "yes" : "no"}`);
+	const query = (opts?.query ?? "").trim();
+	if (query === "") {
+		lines.push(t(I18N.memoryPlaybooks.memorySearchHint, lang));
+		return lines;
+	}
+	const search = searchMemories(workspaceDir, query);
+	if (search.state === "corrupt") {
+		lines.push(`⚠ ${t(I18N.memoryPlaybooks.memoryCorrupt, lang)}${search.error ? `: ${search.error}` : ""}`);
+		return lines;
+	}
+	if (search.hits.length === 0) {
+		lines.push(t(I18N.memoryPlaybooks.memoryNoHits, lang));
+		return lines;
+	}
+	for (const hit of search.hits) lines.push(`- [${hit.namespace}] ${hit.key}: ${hit.excerpt}`);
+	if (search.overflowCount > 0) lines.push(`+${search.overflowCount} more (≤20 hits)`);
+	const first = search.hits[0];
+	const walk = traverseMemory1Hop(workspaceDir, "memory", first.key);
+	if (walk.state === "corrupt") lines.push(`⚠ 1-hop: ${walk.error ?? "corrupt"}`);
+	else if (walk.neighbors.length === 0) lines.push(`1-hop (depth 1) of memory:${first.key}: —`);
+	else {
+		const rendered = walk.neighbors.map((neighbor) => `${neighbor.direction === "out" ? "→" : "←"} ${neighbor.neighborType}:${neighbor.neighborId} (${neighbor.edge})`).join(" · ");
+		lines.push(`1-hop (depth 1) of memory:${first.key}: ${rendered}`);
+	}
+	return lines;
+}
+/**
+* Playbooks subsection lines: proven → candidate playbooks with bounded
+* excerpt previews, then anti-pattern-only playbooks visually separated
+* with status + rule count only (their rule text is excluded, mirroring
+* `getPlaybookExcerpt`). Corrupt files banner and list by filename.
+*/
+function buildPlaybooksSectionLines(workspaceDir, opts) {
+	const lang = opts?.isPt ? "pt-BR" : "en";
+	const lines = [`◆ ${t(I18N.memoryPlaybooks.playbooksTitle, lang)} — .pantheon/playbooks`];
+	const load = listPlaybooks(workspaceDir);
+	if (load.state === "empty") {
+		lines.push(t(I18N.memoryPlaybooks.playbooksMissing, lang));
+		return lines;
+	}
+	if (load.corruptCount > 0) {
+		lines.push(`⚠ ${t(I18N.memoryPlaybooks.playbooksCorrupt, lang)} (${load.corruptCount})`);
+		for (const corrupt of load.corruptEntries) lines.push(`- ${corrupt.file}: ${corrupt.error}`);
+	}
+	const main = load.playbooks.filter((entry) => !entry.antiPatternOnly);
+	const antiPattern = load.playbooks.filter((entry) => entry.antiPatternOnly);
+	for (const entry of main) {
+		lines.push(`- [${entry.status}] ${entry.stack} · ${entry.ruleCounts.total} rule(s)${entry.updatedAt ? ` · ${entry.updatedAt}` : ""}`);
+		if (entry.excerpt !== "") for (const excerptLine of entry.excerpt.split("\n")) lines.push(`  ${excerptLine}`);
+	}
+	if (antiPattern.length > 0) {
+		lines.push(t(I18N.memoryPlaybooks.antiPatternSection, lang));
+		for (const entry of antiPattern) lines.push(`- [anti_pattern] ${entry.stack} · ${entry.ruleCounts.antiPattern} anti-pattern rule(s) excluded · ${entry.ruleCounts.total} total`);
+	}
+	if (load.overflowCount > 0) lines.push(`+${load.overflowCount} more playbook(s)`);
+	return lines;
+}
 //#endregion
 //#region src/mouse-click.ts
 /** Shared mouse-event helpers for OpenTUI shortcuts and dialog controls.
@@ -993,286 +2539,6 @@ function stopMouseEvent(event) {
 function handleMouseClick(event, action) {
 	stopMouseEvent(event);
 	action?.();
-}
-Object.freeze([
-	"auto",
-	"pt-BR",
-	"en"
-]);
-/**
-* Resolve effective language: 'pt-BR' or 'en'.
-* Defaults to 'pt-BR' if system locale contains 'pt', if Intl locale is pt,
-* or if system timezone is Brazilian/Portuguese; otherwise 'en'.
-*/
-function resolveLanguage(preference = "auto", env = typeof process !== "undefined" ? process.env : void 0) {
-	if (preference === "pt-BR") return "pt-BR";
-	if (preference === "en") return "en";
-	if (env) {
-		if ((env.LC_ALL ?? env.LC_MESSAGES ?? env.LANG ?? env.LANGUAGE ?? "").toLowerCase().startsWith("pt")) return "pt-BR";
-	}
-	try {
-		if ((typeof navigator !== "undefined" && typeof navigator.language === "string" ? navigator.language : "").toLowerCase().startsWith("pt")) return "pt-BR";
-	} catch {}
-	try {
-		if (Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase().startsWith("pt")) return "pt-BR";
-	} catch {}
-	try {
-		const tz = (env?.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? "").toLowerCase();
-		if (tz.includes("sao_paulo") || tz.includes("brazil") || tz.includes("fortaleza") || tz.includes("recife") || tz.includes("manaus") || tz.includes("belem") || tz.includes("cuiaba") || tz.includes("campo_grande") || tz.includes("porto_velho") || tz.includes("rio_branco") || tz.includes("boa_vista") || tz.includes("maceio") || tz.includes("bahia") || tz.includes("noronha") || tz.includes("araguaina") || tz.includes("santarem") || tz.includes("lisbon") || tz.includes("madeira") || tz.includes("azores")) return "pt-BR";
-	} catch {}
-	return "en";
-}
-const I18N = {
-	tabs: {
-		decision: {
-			en: "Decision (Jev)",
-			pt: "Decisão (Jev)"
-		},
-		autonomy: {
-			en: "Autonomy",
-			pt: "Autonomia"
-		},
-		safety: {
-			en: "Risk Filter (J1) — status",
-			pt: "Filtro de Risco (J1) — status"
-		},
-		tui: {
-			en: "TUI",
-			pt: "TUI"
-		}
-	},
-	decision: {
-		groupRouter: {
-			en: "Decision Router (Jev Assistant)",
-			pt: "Assistente de Decisão (Jev)"
-		},
-		groupCredentials: {
-			en: "Credentials (status only — values never enter the window)",
-			pt: "Credenciais (apenas status — valores protegidos)"
-		},
-		routerName: {
-			en: "Router (Decision Assistant)",
-			pt: "Assistente Jev"
-		},
-		routerNote: {
-			en: "applies live — enables intelligent route arbitration and candidate ranking",
-			pt: "aplica em tempo real — motor de arbitragem inteligente e ranking de rotas"
-		},
-		modelName: {
-			en: "Decision model",
-			pt: "Modelo de Decisão"
-		},
-		modelNote: {
-			en: "local routes on-device (free); auto/explicit pick a remote decision model",
-			pt: "local decide no seu PC (grátis); auto/explícito usa modelo nuvem (OpenRouter)"
-		},
-		selectionModeName: {
-			en: "Selection mode",
-			pt: "Modo de operação"
-		},
-		selectionModeNote: {
-			en: "local routes on-device; auto/explicit pick a remote decision model",
-			pt: "local decide no dispositivo; auto/explícito usa modelo remoto"
-		},
-		egressName: {
-			en: "Cloud API access (Egress)",
-			pt: "Acesso à Nuvem (Egress)"
-		},
-		egressNoteGranted: {
-			en: "granted = remote decision routes may call their gateway (budget-capped)",
-			pt: "permitido = rotas remotas podem consultar a API (com limite de orçamento)"
-		},
-		egressNoteNotGranted: {
-			en: "not granted = remote routes blocked; local heuristic decisions only",
-			pt: "não permitido = chamadas remotas bloqueadas; apenas heurística local"
-		},
-		candidatesName: {
-			en: "Active candidates",
-			pt: "Candidatos ativos"
-		}
-	},
-	autonomy: {
-		groupGoalLoop: {
-			en: "Goal loop (multi-turn session auto-continuation)",
-			pt: "Execução Contínua (Goal Loop)"
-		},
-		goalLoopName: {
-			en: "Goal loop",
-			pt: "Loop contínuo"
-		},
-		goalLoopNote: {
-			en: "auto-continues multi-turn tasks when session goes idle · applies after OpenCode restart",
-			pt: "continua tarefas de múltiplos passos automaticamente · requer reinício"
-		},
-		maxContinuationsName: {
-			en: "Max continuations",
-			pt: "Limite de turnos"
-		},
-		maxContinuationsNote: {
-			en: "1..200 — safety ceiling to prevent runaway tasks",
-			pt: "1..200 — teto de segurança contra tarefas infinitas"
-		},
-		cooldownName: {
-			en: "Cooldown (ms)",
-			pt: "Intervalo (ms)"
-		},
-		cooldownNote: {
-			en: "delay between autonomous turns (min 1000ms)",
-			pt: "tempo de espera entre turnos autônomos (mín 1000ms)"
-		},
-		groupBudgets: {
-			en: "Decision budgets (applies live per gated call)",
-			pt: "Orçamento Jev (teto financeiro de proteção)"
-		},
-		monthlyCapName: {
-			en: "Monthly cap",
-			pt: "Teto mensal (USD)"
-		},
-		monthlyCapNote: {
-			en: "monthly USD ceiling for gated arbitrator decisions",
-			pt: "teto mensal em dólares para decisões do assistente Jev"
-		},
-		perDecisionCapName: {
-			en: "Per-decision cap",
-			pt: "Teto por consulta (USD)"
-		},
-		perDecisionCapNote: {
-			en: "price cap — gated decisions above this are refused",
-			pt: "teto por decisão — consultas remotas que excederem são recusadas"
-		},
-		groupGradient: {
-			en: "Decision gradient (reference policy · J1 owns the risk axis)",
-			pt: "Níveis de Decisão & Segurança (Referência)"
-		},
-		soloName: {
-			en: "Decide solo",
-			pt: "Decisão direta"
-		},
-		soloNote: {
-			en: "reversible & low-risk edits, routine fixes (no gate)",
-			pt: "edições reversíveis e baixo risco, sem portão de bloqueio"
-		},
-		jevName: {
-			en: "Jev decides",
-			pt: "Decisão Jev"
-		},
-		jevNote: {
-			en: "typed ambiguity & candidate ranking (budget-capped)",
-			pt: "ambiguidade e ranking de skills com teto de orçamento"
-		},
-		humanName: {
-			en: "Human decides",
-			pt: "Aprovação humana"
-		},
-		humanNote: {
-			en: "high-risk & destructive operations (J1 gate)",
-			pt: "ações de alto risco e destrutivas (portão de segurança J1)"
-		}
-	},
-	safety: {
-		groupSafety: {
-			en: "Safety & Risk Level (J1 Gate)",
-			pt: "Nível de Proteção & Portão de Risco (J1)"
-		},
-		modeName: {
-			en: "Protection mode",
-			pt: "Modo de proteção"
-		},
-		thresholdName: {
-			en: "Enforce threshold",
-			pt: "Teto para bloqueio"
-		},
-		thresholdNote: {
-			en: "deny at or above · 0..1 · default 0.8",
-			pt: "bloqueia em ou acima de · 0..1 · padrão 0.8"
-		},
-		gateName: {
-			en: "Safety gate",
-			pt: "Portão de segurança"
-		}
-	},
-	cockpit: {
-		attentionQueue: {
-			en: "Attention Queue",
-			pt: "Fila de Atenção"
-		},
-		noAttentionItems: {
-			en: "  (no pending attention items)",
-			pt: "  (nenhum item pendente de atenção)"
-		},
-		outcomeThreads: {
-			en: "Outcome Threads (Goal -> Threads -> Workstreams)",
-			pt: "Threads por Objetivo (Goal -> Threads -> Workstreams)"
-		},
-		noThreads: {
-			en: "  (no board threads recorded yet)",
-			pt: "  (nenhuma thread registrada no board ainda)"
-		},
-		workersGantt: {
-			en: "Workers & Concurrency Gantt",
-			pt: "Workers & Linha do Tempo Gantt"
-		},
-		noSubagents: {
-			en: "No subagent delegations recorded in this session yet.",
-			pt: "Nenhum subagente registrado nesta sessão ainda."
-		},
-		tokenMeter: {
-			en: "Token Meter & Context",
-			pt: "Medidor de Tokens & Contexto"
-		},
-		runtimeSurfaces: {
-			en: "Runtime Surfaces & Health",
-			pt: "Superfícies de Execução & Saúde"
-		},
-		workMap: {
-			en: "Work Map (Topology)",
-			pt: "Mapa de Trabalho (Topologia)"
-		},
-		stepLedgerTitle: {
-			en: "Step-Ledger & Active Tasks",
-			pt: "Step-Ledger & Tarefas Ativas"
-		},
-		eventStreamTitle: {
-			en: "Semantic Event Stream",
-			pt: "Fluxo de Eventos Semânticos"
-		},
-		generalGoal: {
-			en: "General",
-			pt: "Geral"
-		},
-		catDecision: {
-			en: "DECISION",
-			pt: "DECISÃO"
-		},
-		catFailure: {
-			en: "FAILURE",
-			pt: "FALHA"
-		},
-		catReview: {
-			en: "REVIEW",
-			pt: "REVISÃO"
-		},
-		catStuck: {
-			en: "STUCK",
-			pt: "TRAVADO"
-		},
-		catQuota: {
-			en: "QUOTA",
-			pt: "COTA"
-		},
-		interactionGraph: {
-			en: "@mention Interaction Graph",
-			pt: "Grafo de Interações (@mention)"
-		},
-		noInteractions: {
-			en: "  (no @mention edges recorded yet)",
-			pt: "  (nenhuma interação @mention registrada ainda)"
-		}
-	}
-};
-/** Helper to get localized text */
-function t(entry, lang) {
-	return lang === "pt-BR" ? entry.pt : entry.en;
 }
 //#endregion
 //#region src/tui-prefs.ts
@@ -2201,29 +3467,29 @@ function ArtifactsDialogContent(props) {
 						},
 						get fallback() {
 							return (() => {
-								var _el$52 = createElement("box"), _el$53 = createElement("text"), _el$54 = createElement("text"), _el$55 = createElement("text"), _el$57 = createElement("text"), _el$59 = createElement("text");
-								insertNode(_el$52, _el$53);
-								insertNode(_el$52, _el$54);
-								insertNode(_el$52, _el$55);
-								insertNode(_el$52, _el$57);
-								insertNode(_el$52, _el$59);
-								setProp(_el$52, "flexDirection", "column");
-								setProp(_el$53, "fg", fg);
-								setProp(_el$53, "attributes", 1);
-								insert(_el$53, (() => {
+								var _el$53 = createElement("box"), _el$54 = createElement("text"), _el$55 = createElement("text"), _el$56 = createElement("text"), _el$58 = createElement("text"), _el$60 = createElement("text");
+								insertNode(_el$53, _el$54);
+								insertNode(_el$53, _el$55);
+								insertNode(_el$53, _el$56);
+								insertNode(_el$53, _el$58);
+								insertNode(_el$53, _el$60);
+								setProp(_el$53, "flexDirection", "column");
+								setProp(_el$54, "fg", fg);
+								setProp(_el$54, "attributes", 1);
+								insert(_el$54, (() => {
 									var _c$6 = memo(() => counts().all > 0);
 									return () => _c$6() ? memo(() => searchQuery() !== "")() ? props.isPt ? "Nenhum documento corresponde à busca." : "No docs match this search." : props.isPt ? "Nenhum documento deste tipo." : "No docs of this kind." : props.isPt ? "Nenhum documento ou plano encontrado neste workspace." : "No docs or plans found in this workspace.";
 								})());
-								setProp(_el$54, "fg", muted);
-								setProp(_el$54, "marginTop", 1);
-								insert(_el$54, () => props.isPt ? "Onde o Pantheon salva docs e planos:" : "Where Pantheon stores docs & plans:");
-								insertNode(_el$55, createTextNode(`• .pantheon/deepwork/&lt;slug>/PLAN.md  (/pantheon-deepwork / @athena)`));
 								setProp(_el$55, "fg", muted);
-								insertNode(_el$57, createTextNode(`• .pantheon/reports/*.md             (@apollo / @themis)`));
-								setProp(_el$57, "fg", muted);
-								insertNode(_el$59, createTextNode(`• docs/adr/*.md                      (@iris)`));
-								setProp(_el$59, "fg", muted);
-								return _el$52;
+								setProp(_el$55, "marginTop", 1);
+								insert(_el$55, () => props.isPt ? "Onde o Pantheon salva docs e planos:" : "Where Pantheon stores docs & plans:");
+								insertNode(_el$56, createTextNode(`• .pantheon/deepwork/&lt;slug>/PLAN.md  (/pantheon-deepwork / @athena)`));
+								setProp(_el$56, "fg", muted);
+								insertNode(_el$58, createTextNode(`• .pantheon/reports/*.md             (@apollo / @themis)`));
+								setProp(_el$58, "fg", muted);
+								insertNode(_el$60, createTextNode(`• docs/adr/*.md                      (@iris)`));
+								setProp(_el$60, "fg", muted);
+								return _el$53;
 							})();
 						},
 						get children() {
@@ -2255,52 +3521,52 @@ function ArtifactsDialogContent(props) {
 										const pathTail = entry.relPath.length > pathMax ? `…${entry.relPath.slice(-(pathMax - 1))}` : entry.relPath;
 										const allDone = progress !== "" && entry.tasksDone !== void 0 && entry.tasksDone === entry.tasksTotal;
 										return (() => {
-											var _el$61 = createElement("box"), _el$62 = createElement("text"), _el$63 = createElement("text"), _el$65 = createElement("text"), _el$66 = createElement("text");
-											insertNode(_el$61, _el$62);
-											insertNode(_el$61, _el$63);
-											insertNode(_el$61, _el$65);
-											insertNode(_el$61, _el$66);
-											setProp(_el$61, "flexDirection", "row");
-											spread(_el$61, mergeProps(() => isSelected() ? { backgroundColor: props.palette.selectedBg ?? "#262626" } : {}, {
+											var _el$62 = createElement("box"), _el$63 = createElement("text"), _el$64 = createElement("text"), _el$66 = createElement("text"), _el$67 = createElement("text");
+											insertNode(_el$62, _el$63);
+											insertNode(_el$62, _el$64);
+											insertNode(_el$62, _el$66);
+											insertNode(_el$62, _el$67);
+											setProp(_el$62, "flexDirection", "row");
+											spread(_el$62, mergeProps(() => isSelected() ? { backgroundColor: props.palette.selectedBg ?? "#262626" } : {}, {
 												"onMouseDown": stopMouseEvent,
 												"onMouseUp": (event) => handleMouseClick(event, () => {
 													if (isSelected()) props.onOpen(idx());
 													else props.onSelect(idx());
 												})
 											}), true);
-											setProp(_el$62, "attributes", 1);
-											setProp(_el$62, "wrapMode", "none");
-											insert(_el$62, () => isSelected() ? "▸ " : "  ");
+											setProp(_el$63, "attributes", 1);
 											setProp(_el$63, "wrapMode", "none");
-											insert(_el$63, kindTag);
-											insert(_el$61, createComponent(Show, {
+											insert(_el$63, () => isSelected() ? "▸ " : "  ");
+											setProp(_el$64, "wrapMode", "none");
+											insert(_el$64, kindTag);
+											insert(_el$62, createComponent(Show, {
 												when: progressTag !== "",
 												get children() {
-													var _el$64 = createElement("text");
-													setProp(_el$64, "wrapMode", "none");
-													insert(_el$64, progressTag);
-													effect((_$p) => setProp(_el$64, "fg", allDone ? props.palette.success ?? accent : accent, _$p));
-													return _el$64;
+													var _el$65 = createElement("text");
+													setProp(_el$65, "wrapMode", "none");
+													insert(_el$65, progressTag);
+													effect((_$p) => setProp(_el$65, "fg", allDone ? props.palette.success ?? accent : accent, _$p));
+													return _el$65;
 												}
-											}), _el$65);
-											setProp(_el$65, "wrapMode", "none");
-											spread(_el$65, mergeProps({ get fg() {
+											}), _el$66);
+											setProp(_el$66, "wrapMode", "none");
+											spread(_el$66, mergeProps({ get fg() {
 												return isSelected() ? fg : muted;
 											} }, () => isSelected() ? { attributes: 1 } : {}), true);
-											insert(_el$65, title);
-											setProp(_el$66, "fg", muted);
-											setProp(_el$66, "wrapMode", "none");
-											insert(_el$66, `${age}  ${pathTail}`);
+											insert(_el$66, title);
+											setProp(_el$67, "fg", muted);
+											setProp(_el$67, "wrapMode", "none");
+											insert(_el$67, `${age}  ${pathTail}`);
 											effect((_p$) => {
 												var _v$ = isSelected() ? accent : muted, _v$2 = kindColor(entry.kind, props.palette);
-												_v$ !== _p$.e && (_p$.e = setProp(_el$62, "fg", _v$, _p$.e));
-												_v$2 !== _p$.t && (_p$.t = setProp(_el$63, "fg", _v$2, _p$.t));
+												_v$ !== _p$.e && (_p$.e = setProp(_el$63, "fg", _v$, _p$.e));
+												_v$2 !== _p$.t && (_p$.t = setProp(_el$64, "fg", _v$2, _p$.t));
 												return _p$;
 											}, {
 												e: void 0,
 												t: void 0
 											});
-											return _el$61;
+											return _el$62;
 										})();
 									}
 								}),
@@ -2317,7 +3583,30 @@ function ArtifactsDialogContent(props) {
 								})
 							];
 						}
-					}));
+					}), null);
+					insert(_el$49, createComponent(Show, {
+						get when() {
+							return (props.memoryLines?.length ?? 0) > 0 || (props.playbookLines?.length ?? 0) > 0;
+						},
+						get children() {
+							var _el$52 = createElement("box");
+							setProp(_el$52, "flexDirection", "column");
+							setProp(_el$52, "marginTop", 1);
+							insert(_el$52, createComponent(For, {
+								get each() {
+									return [...props.memoryLines ?? [], ...props.playbookLines ?? []].slice(0, 48);
+								},
+								children: (line) => (() => {
+									var _el$68 = createElement("text");
+									setProp(_el$68, "fg", muted);
+									setProp(_el$68, "wrapMode", "word");
+									insert(_el$68, line === "" ? " " : line);
+									return _el$68;
+								})()
+							}));
+							return _el$52;
+						}
+					}), null);
 					return _el$49;
 				})();
 			},
@@ -2357,8 +3646,8 @@ function ArtifactsDialogContent(props) {
 							children: (line) => {
 								const look = artifactLineAppearance(line.style, props.palette);
 								return (() => {
-									var _el$67 = createElement("text");
-									spread(_el$67, mergeProps({
+									var _el$69 = createElement("text");
+									spread(_el$69, mergeProps({
 										get fg() {
 											return look.fg;
 										},
@@ -2366,11 +3655,11 @@ function ArtifactsDialogContent(props) {
 											return artifactLineWrapMode(line.style);
 										}
 									}, () => look.bold ? { attributes: 1 } : {}), true);
-									insert(_el$67, (() => {
+									insert(_el$69, (() => {
 										var _c$7 = memo(() => line.text === "");
 										return () => _c$7() ? " " : line.text;
 									})());
-									return _el$67;
+									return _el$69;
 								})();
 							}
 						});
@@ -2388,8 +3677,8 @@ function ArtifactsDialogContent(props) {
 							children: (line) => {
 								const look = artifactLineAppearance(line.style, props.palette);
 								return (() => {
-									var _el$68 = createElement("text");
-									spread(_el$68, mergeProps({
+									var _el$70 = createElement("text");
+									spread(_el$70, mergeProps({
 										get fg() {
 											return look.fg;
 										},
@@ -2397,11 +3686,11 @@ function ArtifactsDialogContent(props) {
 											return artifactLineWrapMode(line.style);
 										}
 									}, () => look.bold ? { attributes: 1 } : {}), true);
-									insert(_el$68, (() => {
+									insert(_el$70, (() => {
 										var _c$8 = memo(() => line.text === "");
 										return () => _c$8() ? " " : line.text;
 									})());
-									return _el$68;
+									return _el$70;
 								})();
 							}
 						}));
@@ -2799,6 +4088,17 @@ function createArtifactsViewerSession(opts) {
 	let scrollRef;
 	let skipNextSlash = false;
 	const entries = createMemo(() => filterArtifactsByQuery(filterArtifactsByKind(allEntries(), filter()), searchQuery()));
+	const memoryLines = createMemo(() => {
+		entriesVersion();
+		return buildMemorySectionLines(opts.workspaceDir, {
+			query: searchQuery(),
+			isPt
+		});
+	});
+	const playbookLines = createMemo(() => {
+		entriesVersion();
+		return buildPlaybooksSectionLines(opts.workspaceDir, { isPt });
+	});
 	const styled = createMemo(() => {
 		entriesVersion();
 		const entry = entries()[selected()];
@@ -2959,6 +4259,12 @@ function createArtifactsViewerSession(opts) {
 				},
 				searchQuery,
 				searching,
+				get memoryLines() {
+					return memoryLines();
+				},
+				get playbookLines() {
+					return playbookLines();
+				},
 				get now() {
 					return Date.now();
 				},
@@ -3167,7 +4473,7 @@ function clampTail(value, fallback, cap) {
 	if (value === void 0 || !Number.isFinite(value)) return fallback;
 	return Math.max(0, Math.min(cap, Math.trunc(value)));
 }
-function isRecord$1(value) {
+function isRecord$2(value) {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function stringField(record, key) {
@@ -3266,7 +4572,7 @@ function readJournalTailText(journalPath) {
 	}
 }
 function journalTaskId(parsed) {
-	const payload = isRecord$1(parsed.payload) ? parsed.payload : void 0;
+	const payload = isRecord$2(parsed.payload) ? parsed.payload : void 0;
 	const candidates = [
 		payload?.taskId,
 		payload?.task_id,
@@ -3316,7 +4622,7 @@ function readDeepworkJournal(planDir, maxTail = 50) {
 	let corruptLines = 0;
 	for (const line of window) try {
 		const parsed = JSON.parse(line);
-		if (!isRecord$1(parsed) || typeof parsed.type !== "string" || !parsed.type.trim()) {
+		if (!isRecord$2(parsed) || typeof parsed.type !== "string" || !parsed.type.trim()) {
 			corruptLines += 1;
 			continue;
 		}
@@ -3340,7 +4646,7 @@ function readDeepworkJournal(planDir, maxTail = 50) {
 function parseTasks(raw) {
 	if (!Array.isArray(raw)) return [];
 	return raw.map((entry, idx) => {
-		const task = isRecord$1(entry) ? entry : {};
+		const task = isRecord$2(entry) ? entry : {};
 		const id = stringField(task, "id") || `T${String(idx + 1).padStart(2, "0")}`;
 		const title = stringField(task, "title") || stringField(task, "name") || `Task ${idx + 1}`;
 		const rawState = (stringField(task, "state") || stringField(task, "status") || "pending").toLowerCase();
@@ -3354,7 +4660,7 @@ function parseTasks(raw) {
 function parseDecisions(raw) {
 	if (!Array.isArray(raw)) return [];
 	return raw.map((entry, idx) => {
-		const decision = isRecord$1(entry) ? entry : {};
+		const decision = isRecord$2(entry) ? entry : {};
 		const chosen = stringField(decision, "chosen") || stringField(decision, "choice") || void 0;
 		const status = stringField(decision, "status").toLowerCase() === "resolved" || chosen !== void 0 ? "resolved" : "pending";
 		return {
@@ -3398,14 +4704,14 @@ function readOnePlan(root, slugDir, journalTailLimit) {
 	} catch (err) {
 		return emptyPlanEntry(slugDir, "corrupt", journalTail, updatedFromJournal, (err instanceof Error ? err.message : String(err)).slice(0, 160));
 	}
-	if (!isRecord$1(parsed)) return emptyPlanEntry(slugDir, "corrupt", journalTail, updatedFromJournal, "plan.json is not a JSON object");
+	if (!isRecord$2(parsed)) return emptyPlanEntry(slugDir, "corrupt", journalTail, updatedFromJournal, "plan.json is not a JSON object");
 	const slug = stringField(parsed, "plan_id") || stringField(parsed, "slug") || slugDir;
 	const title = stringField(parsed, "title") || slug;
 	const tasksAll = parseTasks(parsed.tasks);
 	const decisionsAll = parseDecisions(Array.isArray(parsed.decisions_needed) ? parsed.decisions_needed : parsed.decisions);
 	const pendingDecisions = decisionsAll.filter((d) => d.status === "pending");
 	const doneWhenAll = Array.isArray(parsed.done_when) ? parsed.done_when.filter((value) => typeof value === "string").map((value) => value.trim()).filter(Boolean) : [];
-	const metadata = isRecord$1(parsed.metadata) ? parsed.metadata : {};
+	const metadata = isRecord$2(parsed.metadata) ? parsed.metadata : {};
 	const updatedAt = updatedFromJournal || stringField(metadata, "updated_at") || stringField(metadata, "updatedAt");
 	return {
 		slug,
@@ -4489,682 +5795,6 @@ function writeCockpitReplayArtifact(workspaceDir, snapshot, now = /* @__PURE__ *
 	if (!target.startsWith(prefix)) throw new Error("Cockpit replay target escaped .pantheon/reports");
 	writeFileSync(target, artifact.markdown, "utf8");
 	return artifact.relPath;
-}
-//#endregion
-//#region src/sidebar-width.ts
-const GRAPHEMES = new Intl.Segmenter(void 0, { granularity: "grapheme" });
-/** A grapheme the host draws two cells wide: emoji presentation, an extended
-*  pictograph (a bare `❤` counts too, exactly as the host's `emoji-regex`
-*  does) and a regional-indicator pair (a flag). */
-const EMOJI_GLYPH = /\p{Emoji_Presentation}|\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
-/** VS16 asks for emoji presentation; without it `1` is one cell, with it the
-*  keycap sequence is drawn as one two-cell glyph. */
-const EMOJI_PRESENTATION_SELECTOR = "️";
-/** Unicode default-ignorable code points carry no width of their own. */
-const IGNORABLE_GLYPH = /^\p{Default_Ignorable_Code_Point}$/u;
-/** East Asian Wide/Fullwidth ranges — two cells, never the ambiguous width
-*  (the host measures ambiguous as narrow, so `▸`/`✓`/`—` stay one cell).
-*  Generated from the host's own measurement (`string-width` over every code
-*  point, emoji excluded), so this table can be regenerated verbatim when the
-*  host upgrades its Unicode data instead of being hand-edited. */
-const CELL_WIDE_RANGES = [
-	[4352, 4446],
-	[9001, 9002],
-	[9776, 9783],
-	[9866, 9871],
-	[11904, 11929],
-	[11931, 12019],
-	[12032, 12245],
-	[12272, 12335],
-	[12337, 12348],
-	[12350, 12350],
-	[12353, 12438],
-	[12441, 12543],
-	[12549, 12591],
-	[12593, 12643],
-	[12645, 12686],
-	[12688, 12773],
-	[12783, 12830],
-	[12832, 12871],
-	[12880, 12950],
-	[12952, 12952],
-	[12954, 42124],
-	[42128, 42182],
-	[43360, 43388],
-	[44032, 55203],
-	[63744, 64255],
-	[65040, 65049],
-	[65072, 65106],
-	[65108, 65126],
-	[65128, 65131],
-	[65281, 65376],
-	[65504, 65510],
-	[94176, 94180],
-	[94192, 94198],
-	[94208, 101594],
-	[101631, 101664],
-	[101760, 101874],
-	[101888, 102801],
-	[102816, 102866],
-	[110576, 110579],
-	[110581, 110587],
-	[110589, 110590],
-	[110592, 110888],
-	[110898, 110898],
-	[110928, 110930],
-	[110933, 110933],
-	[110948, 110952],
-	[110960, 111355],
-	[119552, 119638],
-	[119648, 119670],
-	[127488, 127488],
-	[127504, 127513],
-	[127515, 127534],
-	[127536, 127537],
-	[127547, 127547],
-	[127552, 127560],
-	[127584, 127589],
-	[131072, 196605],
-	[196608, 262141]
-];
-/** One code point the terminal draws no cell for: control characters, the
-*  zero-width joiners/marks, combining marks and variation selectors. */
-function isZeroWidthCodePoint(code, glyph) {
-	if (code <= 31 || code >= 127 && code <= 159) return true;
-	if (code >= 8203 && code <= 8207) return true;
-	if (code === 65279) return true;
-	if (code >= 768 && code <= 879) return true;
-	if (code >= 6832 && code <= 6911) return true;
-	if (code >= 7616 && code <= 7679) return true;
-	if (code >= 8400 && code <= 8447) return true;
-	if (code >= 65024 && code <= 65039) return true;
-	if (code >= 65056 && code <= 65071) return true;
-	if (code >= 917760 && code <= 917999) return true;
-	if (code >= 55296 && code <= 57343) return true;
-	return IGNORABLE_GLYPH.test(glyph);
-}
-function isWideCodePoint(code) {
-	for (const [low, high] of CELL_WIDE_RANGES) {
-		if (code < low) return false;
-		if (code <= high) return true;
-	}
-	return false;
-}
-/** Cells one grapheme occupies. */
-function graphemeWidth(segment) {
-	if (EMOJI_GLYPH.test(segment)) return 2;
-	if (segment.length > 1 && segment.includes(EMOJI_PRESENTATION_SELECTOR)) return 2;
-	let width = 0;
-	for (const glyph of segment) {
-		const code = glyph.codePointAt(0) ?? 0;
-		if (isZeroWidthCodePoint(code, glyph)) continue;
-		width += isWideCodePoint(code) ? 2 : 1;
-	}
-	return width;
-}
-/** Terminal cells `value` occupies — the unit every column in this plugin is
-*  measured in. Mirrors the host (that is how `@opentui/core` sizes a text
-*  run): emoji count as two cells, East Asian Wide/Fullwidth as two, East
-*  Asian Ambiguous as one, combining marks and variation selectors as none.
-*  Pure. */
-function cellWidth(value) {
-	let width = 0;
-	for (const { segment } of GRAPHEMES.segment(value)) width += graphemeWidth(segment);
-	return width;
-}
-const ELLIPSIS = "…";
-/** Grapheme-safe prefix of `text` fitting `budget` cells. */
-function takeCells(text, budget) {
-	if (budget <= 0) return "";
-	let cut = "";
-	let used = 0;
-	for (const { segment } of GRAPHEMES.segment(text)) {
-		const width = cellWidth(segment);
-		if (used + width > budget) break;
-		cut += segment;
-		used += width;
-	}
-	return cut;
-}
-/** Grapheme-safe suffix of `text` fitting `budget` cells. */
-function takeCellsEnd(text, budget) {
-	if (budget <= 0) return "";
-	const segments = [...GRAPHEMES.segment(text)].map((part) => part.segment);
-	let cut = "";
-	let used = 0;
-	for (let i = segments.length - 1; i >= 0; i--) {
-		const segment = segments[i];
-		const width = cellWidth(segment);
-		if (used + width > budget) break;
-		cut = segment + cut;
-		used += width;
-	}
-	return cut;
-}
-/** End-ellipsis clamp to `width` cells; short text passes through. */
-function ellipsizeEnd(text, width) {
-	const budget = Math.max(0, Math.floor(width));
-	if (budget <= 0) return "";
-	if (cellWidth(text) <= budget) return text;
-	if (budget === 1) return ELLIPSIS;
-	return `${takeCells(text, budget - 1).replace(/\s+$/, "")}${ELLIPSIS}`;
-}
-/** Right-pad (cell-exact) or end-ellipsize `text` to exactly `width` cells. */
-function padCellsEnd(text, width) {
-	const clamped = ellipsizeEnd(text, width);
-	const pad = Math.max(0, Math.floor(width) - cellWidth(clamped));
-	return `${clamped}${" ".repeat(pad)}`;
-}
-/**
-* Middle-ellipsis for `provider/model[:variant]` refs: the provider prefix
-* and the trailing `:<token>` variant ALWAYS survive; the middle of the
-* model id is what gives. Falls back to end-ellipsis of the ref head +
-* suffix when the budget cannot even hold provider + suffix.
-*/
-function ellipsizeModelValue(text, width) {
-	const budget = Math.max(0, Math.floor(width));
-	if (budget <= 0) return "";
-	if (cellWidth(text) <= budget) return text;
-	if (budget === 1) return ELLIPSIS;
-	const slash = text.indexOf("/");
-	let suffix = "";
-	let rest = text;
-	if (slash >= 0) {
-		const colon = text.lastIndexOf(":");
-		if (colon > slash + 1 && colon < text.length - 1) {
-			suffix = text.slice(colon);
-			rest = text.slice(0, colon);
-		}
-	}
-	const prefix = slash >= 0 ? text.slice(0, slash + 1) : "";
-	const middle = slash >= 0 ? rest.slice(slash + 1) : rest;
-	const suffixWidth = cellWidth(suffix);
-	const avail = budget - cellWidth(prefix) - suffixWidth - 1;
-	if (avail >= 2 && middle.length > 0) {
-		const head = takeCells(middle, Math.ceil(avail / 2));
-		const tail = takeCellsEnd(middle, avail - cellWidth(head));
-		return `${prefix}${head}${ELLIPSIS}${tail}${suffix}`;
-	}
-	if (suffix && budget > suffixWidth + 1) return `${ellipsizeEnd(rest, budget - suffixWidth)}${suffix}`;
-	return ellipsizeEnd(text, budget);
-}
-/** Value-column clamp: model refs (`/`-shaped) middle-ellipsize, prose ends. */
-function ellipsizeSettingsValue(text, width) {
-	return text.includes("/") ? ellipsizeModelValue(text, width) : ellipsizeEnd(text, width);
-}
-/**
-* Full-text detail for the selected row: repeats the full name and/or the
-* full display value ONLY when they were clamped, so nothing is reachable
-* solely by the ellipsis. Undefined when everything fits (note stands alone).
-*/
-function settingsRowDetail(row, opts) {
-	const nameWidth = opts?.nameWidth ?? 24;
-	const valueWidth = opts?.valueWidth ?? 32;
-	const parts = [];
-	if (cellWidth(row.name) > nameWidth) parts.push(row.name);
-	const displayValue = opts?.displayValue ?? row.value;
-	if (displayValue && cellWidth(displayValue) > valueWidth) parts.push(displayValue);
-	return parts.length > 0 ? parts.join(" · ") : void 0;
-}
-/** `provider/model` + `:variant` when a separate variant field exists and the model lacks it. */
-function modelRefWithVariant(model, variant) {
-	if (!variant || model.endsWith(`:${variant}`)) return model;
-	return `${model}:${variant}`;
-}
-/** Mirrors routing.yml `behaviors:` — drift-pinned by the registry test. */
-const SETTINGS_BEHAVIORS = Object.freeze([
-	{
-		id: "skill-auto-continue",
-		kind: "install",
-		title: "Auto-continue skill",
-		description: "Continue multi-step todos while keeping safety gates."
-	},
-	{
-		id: "skill-tdd-with-agents",
-		kind: "install",
-		title: "TDD with agents skill",
-		description: "RED, GREEN, REFACTOR test-driven implementation."
-	},
-	{
-		id: "skill-code-review-checklist",
-		kind: "install",
-		title: "Code review checklist skill",
-		description: "Systematic code review and quality gates."
-	},
-	{
-		id: "skill-prompt-refinery",
-		kind: "install",
-		title: "Prompt refinery skill",
-		description: "Vague requests refined — silent adjust, >> full contract."
-	},
-	{
-		id: "gate-idle-todo-enforcer",
-		kind: "runtime",
-		title: "Idle todo enforcer",
-		description: "Continues pending todos when a session goes idle."
-	},
-	{
-		id: "gate-context-pruner",
-		kind: "runtime",
-		title: "Context pruner",
-		description: "Prunes repeated tool output before summarization."
-	},
-	{
-		id: "gate-j1-risk-gate",
-		kind: "runtime",
-		title: "J1 risk gate",
-		description: "High-risk tool calls demand explicit human approval."
-	}
-]);
-new Set(SETTINGS_BEHAVIORS.map((b) => b.id));
-function isBehaviorDisabled(effective, id) {
-	return effective[id]?.action === "disable";
-}
-const TOGGLE_REASON = "toggled in /pantheon-settings";
-/**
-* Toggle (a targeted write keeps the toggle semantics: a `replace` entry is
-* never destroyed — disabling keeps its `content`, re-enabling restores the
-* replace; a settings-written disable is removed outright, no toggle noise).
-*/
-function toggledOverrides(effective, id, reason = TOGGLE_REASON) {
-	const next = { ...effective };
-	const entry = next[id];
-	if (entry?.action === "disable") {
-		if (entry.content !== void 0) next[id] = entry.reason === reason ? {
-			action: "replace",
-			content: entry.content
-		} : {
-			action: "replace",
-			content: entry.content,
-			...entry.reason !== void 0 ? { reason: entry.reason } : {}
-		};
-		else delete next[id];
-	} else next[id] = entry?.content !== void 0 ? {
-		action: "disable",
-		reason,
-		content: entry.content
-	} : {
-		action: "disable",
-		reason
-	};
-	return next;
-}
-/** Set an explicit on/off target (the cycler's save path) via the toggle semantics. */
-function setOverrideState(effective, id, target, reason = TOGGLE_REASON) {
-	const disabled = isBehaviorDisabled(effective, id);
-	if (target === "disabled" === disabled) return effective;
-	return toggledOverrides(effective, id, reason);
-}
-function serializeOverrides(effective) {
-	const ordered = {};
-	for (const id of Object.keys(effective).sort()) ordered[id] = effective[id];
-	return `${JSON.stringify(ordered, null, 2)}\n`;
-}
-/** Merge for DISPLAY only, mirroring the runtime precedence: project wins per id. */
-function mergedOverrides(load) {
-	return {
-		...load.global,
-		...load.project
-	};
-}
-function canWriteOverrides(load) {
-	return !load.corruptGlobal;
-}
-/** Neutral tab for out-of-range indexes (noUncheckedIndexedAccess guard). */
-const EMPTY_TAB = {
-	id: "empty",
-	title: "",
-	groups: []
-};
-/** Flat, in-order rows of a tab (the up/down navigation space). */
-function tabRows(tab) {
-	return tab.groups.flatMap((group) => group.rows);
-}
-function findRow(tab, id) {
-	return tabRows(tab).find((row) => row.id === id);
-}
-/** Step through the cycle with wrap-around; non-cyclable rows return the input. */
-function cycleValue(value, cycle, direction) {
-	if (cycle.length === 0) return value;
-	const index = cycle.indexOf(value);
-	if (index === -1) return cycle[0] ?? value;
-	return cycle[(index + direction + cycle.length) % cycle.length] ?? value;
-}
-function stageValue(draft, row, direction) {
-	if (row.cycle === void 0) return draft;
-	const staged = cycleValue(draft[row.id] ?? row.value, row.cycle, direction);
-	if (staged === row.value) {
-		if (draft[row.id] === void 0) return draft;
-		const next = { ...draft };
-		delete next[row.id];
-		return next;
-	}
-	return {
-		...draft,
-		[row.id]: staged
-	};
-}
-/** Stage an explicit target value for one row (the Defaults action path). */
-function stageRowToValue(draft, row, target) {
-	if (!row.cycle?.includes(target)) return draft;
-	if (target === row.value) {
-		if (draft[row.id] === void 0) return draft;
-		const next = { ...draft };
-		delete next[row.id];
-		return next;
-	}
-	return {
-		...draft,
-		[row.id]: target
-	};
-}
-/**
-* Stage every cyclable row's DEFAULT value of a tab. Rows already at their
-* default have their staged entry dropped; rows staged elsewhere keep it
-* until the Defaults action targets them.
-*/
-function stageDefaults(draft, tab) {
-	let next = draft;
-	for (const row of tabRows(tab)) {
-		if (row.cycle === void 0 || row.def === void 0) continue;
-		const candidate = next[row.id] ?? row.value;
-		if (candidate === row.def) {
-			if (next[row.id] !== void 0) {
-				const copy = { ...next };
-				delete copy[row.id];
-				next = copy;
-			}
-			continue;
-		}
-		next = stageRowToValue(next, {
-			...row,
-			value: candidate
-		}, row.def);
-	}
-	return next;
-}
-/** Drop every staged entry of one tab (ctrl+r). */
-function resetTab(draft, tab) {
-	const ids = new Set(tabRows(tab).map((row) => row.id));
-	const next = {};
-	for (const [id, value] of Object.entries(draft)) if (!ids.has(id)) next[id] = value;
-	return next;
-}
-function draftCount(draft) {
-	return Object.keys(draft).length;
-}
-function draftDirty(draft) {
-	return draftCount(draft) > 0;
-}
-function tabDirty(draft, tab) {
-	return tabRows(tab).some((row) => draft[row.id] !== void 0);
-}
-/** Apply every staged entry; failures are collected, never thrown. */
-function applyDraft(draft, writer) {
-	const applied = [];
-	const failed = [];
-	for (const [id, value] of Object.entries(draft)) {
-		const result = writer(id, value);
-		if (result.ok) applied.push(id);
-		else failed.push({
-			id,
-			reason: result.reason ?? "write failed"
-		});
-	}
-	return {
-		applied,
-		failed
-	};
-}
-/** The rows that succeeded and are still in the draft (failed ones stay staged). */
-function settledDraft(draft, applied) {
-	const next = {};
-	for (const [id, value] of Object.entries(draft)) if (!applied.includes(id)) next[id] = value;
-	return next;
-}
-const GATES_ENABLED_CYCLE = Object.freeze(["enabled", "disabled"]);
-const OVERRIDES_SCOPE_CYCLE = Object.freeze(["global", "project"]);
-function buildGatesTab(load, languagePref, overridesScope) {
-	const isPt = languagePref === "pt-BR";
-	const merged = mergedOverrides(load);
-	const editingProject = overridesScope === "project";
-	const rowFor = (behavior) => {
-		const fromProject = load.project[behavior.id] !== void 0;
-		const effective = editingProject ? isBehaviorDisabled({
-			...load.global,
-			...load.project
-		}, behavior.id) : isBehaviorDisabled(load.global, behavior.id);
-		const writable = editingProject ? true : !fromProject && canWriteOverrides(load);
-		return {
-			id: `gate.${behavior.id}`,
-			name: fromProject ? `${behavior.title} (${isPt ? "projeto" : "project"})` : behavior.title,
-			value: (editingProject ? effective : isBehaviorDisabled(merged, behavior.id)) ? "disabled" : "enabled",
-			...writable ? { cycle: GATES_ENABLED_CYCLE } : {},
-			note: !editingProject && fromProject ? isPt ? "arquivo do projeto tem precedência · edite .pantheon/overrides.json" : "project file wins at runtime — edit .pantheon/overrides.json" : editingProject ? isPt ? "salva em .pantheon/overrides.json (escopo do projeto)" : "saves to .pantheon/overrides.json (project scope)" : behavior.description
-		};
-	};
-	const install = SETTINGS_BEHAVIORS.filter((behavior) => behavior.kind === "install");
-	const runtime = SETTINGS_BEHAVIORS.filter((behavior) => behavior.kind === "runtime");
-	const groups = [];
-	if (overridesScope !== void 0) groups.push({
-		title: isPt ? "Escopo das regras" : "Rules Scope",
-		rows: [{
-			id: "gates.scope",
-			name: isPt ? "Escopo de edição" : "Edit scope",
-			value: overridesScope,
-			cycle: OVERRIDES_SCOPE_CYCLE,
-			note: isPt ? "alterne entre global (~/.config/opencode) e projeto (.pantheon)" : "switch between global (~/.config/opencode) and project (.pantheon)"
-		}]
-	});
-	groups.push({
-		title: isPt ? "Skills instaladas" : "Install skills",
-		rows: install.map(rowFor)
-	}, {
-		title: isPt ? "Portões de execução" : "Runtime gates",
-		rows: runtime.map(rowFor)
-	});
-	return {
-		id: "gates",
-		title: "Gates",
-		groups
-	};
-}
-/**
-* The native tool inventory, grouped as the About tab shows it.
-*
-* Every native-tool count the runtime prints is derived from this array: each
-* row's `N tools` value (its group's `tools.length`) and the group header
-* `Native Tools (N)`. Hand-written totals drifted through 26/29/30/31 in shipped
-* prose while the registered set kept growing, so the header must never be a
-* literal again — adding a tool here moves both counts with it.
-*/
-const NATIVE_TOOL_GROUPS = Object.freeze([
-	{
-		id: "memory",
-		en: "FTS5 Memory",
-		pt: "Memória FTS5",
-		tools: [
-			"memory_store",
-			"memory_recall",
-			"memory_search",
-			"memory_forget",
-			"memory_list",
-			"memory_stats"
-		]
-	},
-	{
-		id: "persistence",
-		en: "Checkpoints & Goals",
-		pt: "Checkpoints & Metas",
-		tools: [
-			"context_save",
-			"context_get",
-			"goal_create",
-			"goal_get",
-			"goal_update",
-			"goal_done"
-		]
-	},
-	{
-		id: "codemap",
-		en: "Codemap & AST",
-		pt: "Codemap & AST",
-		tools: [
-			"code_index",
-			"code_query",
-			"code_neighbors",
-			"ast_search",
-			"ast_rewrite"
-		]
-	},
-	{
-		id: "edit",
-		en: "Edit & Execution",
-		pt: "Edição & Execução",
-		tools: [
-			"hashline_edit",
-			"shell",
-			"todowrite",
-			"todoread"
-		]
-	},
-	{
-		id: "governance",
-		en: "Orchestration & Cost",
-		pt: "Orquestração & Custos",
-		tools: [
-			"pantheon_cost",
-			"pantheon_model",
-			"pantheon_skill_search",
-			"pantheon_deepwork",
-			"pantheon_step_ledger",
-			"pantheon_agent_forge",
-			"pantheon_local_decision",
-			"pantheon_review_verdict",
-			"pantheon_worktree",
-			"pantheon_strategy",
-			"pantheon_board"
-		]
-	}
-]);
-/** Registered native-tool count, summed from {@link NATIVE_TOOL_GROUPS}. */
-const NATIVE_TOOL_COUNT = NATIVE_TOOL_GROUPS.reduce((total, group) => total + group.tools.length, 0);
-function buildAboutTab(version, extra) {
-	const isPt = extra?.languagePref === "pt-BR";
-	const sysRows = [{
-		id: "about.version",
-		name: isPt ? "Versão" : "Version",
-		value: `v${version}`,
-		note: isPt ? "OpenCode 2.x nativo — contrato V1 descontinuado" : "OpenCode 2.x only — the V1 contract is removed"
-	}, {
-		id: "about.behaviors",
-		name: isPt ? "Comportamentos" : "Behaviors",
-		value: String(SETTINGS_BEHAVIORS.length),
-		note: isPt ? "portões e skills de governança registradas" : "registered governance gates and skills"
-	}];
-	if (extra?.nodeVersion) sysRows.push({
-		id: "about.runtime",
-		name: "Runtime Node.js",
-		value: `v${extra.nodeVersion}`,
-		note: extra.platform ? `${isPt ? "plataforma" : "platform"}: ${extra.platform}` : ""
-	});
-	const govRows = [
-		{
-			id: "about.preset",
-			name: isPt ? "Predefinição" : "Active Preset",
-			value: extra?.preset ?? "none",
-			note: isPt ? "modelo global ativo do Pantheon" : "global model preset active in Pantheon"
-		},
-		{
-			id: "about.decision",
-			name: isPt ? "Assistente Jev" : "Decision Router",
-			value: extra?.decisionEnabled ? isPt ? "ativado" : "enabled" : isPt ? "desativado" : "disabled",
-			note: isPt ? "arbitragem de modelos e candidatos" : "model and candidate arbitration"
-		},
-		{
-			id: "about.j1",
-			name: isPt ? "Portão J1" : "J1 Risk Gate",
-			value: extra?.j1Mode ?? "shadow",
-			note: isPt ? "portão de risco de segurança operacional" : "operational safety risk score gate"
-		}
-	];
-	const refRows = [{
-		id: "about.license",
-		name: isPt ? "Licença" : "License",
-		value: "MIT",
-		note: "Open source · Pantheon Project"
-	}, {
-		id: "about.repo",
-		name: isPt ? "Repositório" : "Repository",
-		value: "ils15/pantheon-opencode",
-		note: "github.com/ils15/pantheon-opencode"
-	}];
-	const toolRows = NATIVE_TOOL_GROUPS.map((group) => ({
-		id: `about.tools.${group.id}`,
-		name: isPt ? group.pt : group.en,
-		value: isPt ? `ativo · ${group.tools.length} tools` : `active · ${group.tools.length} tools`,
-		note: group.tools.join(", ")
-	}));
-	const groups = [{
-		title: isPt ? "Sistema & Plataforma" : "System & Platform",
-		rows: sysRows
-	}];
-	if (extra?.preset !== void 0 || extra?.decisionEnabled !== void 0) groups.push({
-		title: isPt ? "Governança & Roteamento" : "Governance & Routing",
-		rows: govRows
-	});
-	groups.push({
-		title: isPt ? "Projeto & Referências" : "Project & References",
-		rows: refRows
-	});
-	groups.push({
-		title: isPt ? `Ferramentas Nativas (${NATIVE_TOOL_COUNT})` : `Native Tools (${NATIVE_TOOL_COUNT})`,
-		rows: toolRows
-	});
-	return {
-		id: "about",
-		title: isPt ? "Sobre" : "About",
-		groups
-	};
-}
-function buildChangelogTab(version, items = [], languagePref) {
-	const isPt = languagePref === "pt-BR";
-	const rows = [];
-	if (items.length > 0) items.forEach((item, index) => {
-		rows.push({
-			id: `changelog.item.${index + 1}`,
-			name: item.title,
-			value: "",
-			note: item.detail
-		});
-	});
-	else rows.push({
-		id: "changelog.info",
-		name: isPt ? "Versão" : "Release",
-		value: `v${version}`,
-		note: isPt ? "veja o histórico completo no CHANGELOG.md ou no GitHub" : "view full history in CHANGELOG.md or GitHub releases"
-	});
-	return {
-		id: "changelog",
-		title: isPt ? "Changelog" : "Changelog",
-		groups: [{
-			title: isPt ? `Novidades na versão v${version}` : `What's New in v${version}`,
-			rows
-		}, {
-			title: isPt ? "Referências de Versão" : "Release References",
-			rows: [{
-				id: "changelog.docs",
-				name: isPt ? "Documentação" : "Documentation",
-				value: "CHANGELOG.md",
-				note: isPt ? "incluído na raiz do plugin e do repositório" : "shipped at plugin root and repository root"
-			}, {
-				id: "changelog.repo",
-				name: isPt ? "Repositório GitHub" : "GitHub Repository",
-				value: "ils15/pantheon-opencode",
-				note: isPt ? "versões, pull requests e discussões" : "releases, pull requests and discussion"
-			}]
-		}]
-	};
 }
 //#endregion
 //#region src/cockpit.tsx
@@ -6762,8 +7392,6 @@ function formatSpent(cost) {
 const MODEL_USAGE_VISIBLE_CEILING = 3;
 const MODEL_USAGE_MESSAGE_LIMIT = 400;
 const MODEL_USAGE_SESSION_LIMIT = 8;
-//#endregion
-//#region src/autonomy-state.ts
 const DEFAULT_GOAL_LOOP_PREFS = {
 	enabled: false,
 	cooldownMs: 5e3,
@@ -6815,6 +7443,92 @@ function parseUsd(cell) {
 	const value = Number(cell.replace("$", ""));
 	return Number.isFinite(value) && value > 0 ? value : null;
 }
+function goalStatusLabel(statusText, isPt) {
+	if (!isPt) return statusText;
+	if (statusText === "done") return "concluída";
+	if (statusText === "in_progress") return "em andamento";
+	if (statusText === "pending") return "pendente";
+	if (statusText === "unknown") return "desconhecido";
+	return statusText;
+}
+function buildGoalsGroup(input) {
+	const lang = input.isPt ? "pt-BR" : "en";
+	const { goals } = input;
+	const rows = [{
+		id: "autonomy.goals.summary",
+		name: t(I18N.autonomy.persistedGoalsName, lang),
+		value: goals.state === "empty" ? "0" : `${goals.goals.length}`,
+		note: goals.state === "empty" ? input.isPt ? "nenhuma meta persistida em disco (.pantheon/goals) · metas manuais da memória ignoradas" : "no persisted goals on disk (.pantheon/goals) · manual memory goals ignored" : input.isPt ? `${goals.totalGoalFiles} arquivo(s) GoalStore · ${goals.skippedManualCount} manual(is) ignorado(s) · valores acima são configuração` : `${goals.totalGoalFiles} GoalStore file(s) · ${goals.skippedManualCount} manual skipped · rows above are config values`
+	}, {
+		id: "autonomy.goals.runner",
+		name: t(I18N.autonomy.runnerLiveName, lang),
+		value: t(I18N.autonomy.runnerLiveValue, lang),
+		note: input.isPt ? "timers e contadores ao vivo do runner ficam em memória e não são lidos — só campos persistidos (status, objective, continuationCount)" : "runner live timers/counters are in-memory and not read — persisted fields only (status, objective, continuationCount)"
+	}];
+	if (goals.corruptCount > 0) rows.push({
+		id: "autonomy.goals.corrupt",
+		name: t(I18N.autonomy.persistedGoalsName, lang),
+		value: t(I18N.autonomy.corruptValue, lang),
+		note: input.isPt ? `${goals.corruptCount} arquivo(s) de meta corrompido(s) — estado desconhecido, não vazio` : `${goals.corruptCount} corrupt goal file(s) — state unknown, not empty`
+	});
+	goals.goals.slice(0, 10).forEach((goal, index) => {
+		rows.push({
+			id: `autonomy.goals.entry.${index}`,
+			name: goal.sessionShort,
+			value: goalStatusLabel(goal.statusText, input.isPt),
+			note: `${goal.objectivePreview} · continuations ${goal.continuationCount}/${input.maxContinuations} (${input.isPt ? "config" : "config"}) · ${input.isPt ? "persistido" : "persisted"}`
+		});
+	});
+	const hiddenByBuilder = Math.max(0, goals.goals.length - 10);
+	if (hiddenByBuilder > 0 || goals.overflowCount > 0) rows.push({
+		id: "autonomy.goals.overflow",
+		name: t(I18N.autonomy.persistedGoalsName, lang),
+		value: `+${hiddenByBuilder + goals.overflowCount}`,
+		note: input.isPt ? `mais ${hiddenByBuilder + goals.overflowCount} meta(s) persistente(s) não listadas aqui` : `+${hiddenByBuilder + goals.overflowCount} more persisted goal(s) not listed here`
+	});
+	return {
+		title: t(I18N.autonomy.groupGoalsPersisted, lang),
+		rows
+	};
+}
+function buildSchedulesGroup(input) {
+	const lang = input.isPt ? "pt-BR" : "en";
+	const { schedules } = input;
+	const rows = [{
+		id: "autonomy.schedules.summary",
+		name: t(I18N.autonomy.schedulesName, lang),
+		value: schedules.state === "corrupt" ? "?" : `${schedules.totalSchedules}`,
+		note: schedules.state === "corrupt" ? input.isPt ? "store corrompido — runner falha fechado, estado desconhecido (não vazio)" : "store corrupt — runner fails closed, state unknown (not empty)" : input.isPt ? "somente leitura — pausar/remover agendamentos chega em fase posterior" : "read-only — pause/remove actions arrive in a later phase"
+	}];
+	if (schedules.corruptCount > 0) rows.push({
+		id: "autonomy.schedules.corrupt",
+		name: t(I18N.autonomy.schedulesName, lang),
+		value: t(I18N.autonomy.corruptValue, lang),
+		note: schedules.error ?? "schedules.json: corrupt"
+	});
+	schedules.schedules.slice(0, 10).forEach((schedule, index) => {
+		const expr = schedule.cron !== void 0 ? schedule.cron : schedule.intervalMs !== void 0 ? `interval ${schedule.intervalMs}ms` : schedule.triggerEvents.length > 0 ? schedule.triggerEvents.join(", ") : "—";
+		const nextText = schedule.nextRunSource === "runner" ? t(I18N.memoryPlaybooks.nextComputedByRunner, lang) : schedule.nextRunText;
+		const rate = schedule.maxRunsPerWindow !== void 0 ? ` · max ${schedule.maxRunsPerWindow}/${schedule.windowMs ?? "?"}ms` : "";
+		rows.push({
+			id: `autonomy.schedules.entry.${index}`,
+			name: schedule.id,
+			value: schedule.enabledText,
+			note: `${schedule.kind} · ${expr}${schedule.timezone ? ` · ${schedule.timezone}` : ""}${rate} · next: ${nextText} (${schedule.nextRunSource})`
+		});
+	});
+	const hiddenByBuilder = Math.max(0, schedules.schedules.length - 10);
+	if (hiddenByBuilder > 0 || schedules.overflowCount > 0) rows.push({
+		id: "autonomy.schedules.overflow",
+		name: t(I18N.autonomy.schedulesName, lang),
+		value: `+${hiddenByBuilder + schedules.overflowCount}`,
+		note: input.isPt ? `mais ${hiddenByBuilder + schedules.overflowCount} agendamento(s) não listado(s) aqui` : `+${hiddenByBuilder + schedules.overflowCount} more schedule(s) not listed here`
+	});
+	return {
+		title: t(I18N.autonomy.groupSchedules, lang),
+		rows
+	};
+}
 function buildAutonomyTab(input) {
 	const isPt = input.languagePref === "pt-BR";
 	return {
@@ -6863,6 +7577,15 @@ function buildAutonomyTab(input) {
 					note: isPt ? "teto de custo por decisão — acima disso é recusada" : "price cap — gated decisions above this are refused"
 				}]
 			},
+			...input.goals ? [buildGoalsGroup({
+				goals: input.goals,
+				maxContinuations: input.goalLoop.maxContinuations,
+				isPt
+			})] : [],
+			...input.schedules ? [buildSchedulesGroup({
+				schedules: input.schedules,
+				isPt
+			})] : [],
 			{
 				title: isPt ? "Gradiente de Decisão (política de referência · governado por J1 e Orçamentos)" : "Decision Gradient (reference policy · governed by J1 & Budgets)",
 				rows: [
@@ -7470,6 +8193,139 @@ function buildDoctorTab(input) {
 			value: "Settings -> Updates -> Legacy & Drift",
 			note: "Scan & clean obsolete files/MCPs or purge Pantheon stores in-app"
 		}] }]
+	};
+}
+/** Objective preview budget in terminal cells (full objective stays in `objective`). */
+const GOAL_OBJECTIVE_PREVIEW_WIDTH = 32;
+const VALID_GOAL_STATUSES = /* @__PURE__ */ new Set([
+	"pending",
+	"in_progress",
+	"done"
+]);
+/**
+* Mirror of `memory-store.mjs` `isGoalStoreRecord`: a parsed
+* `.pantheon/goals/*.json` document is a GoalStore (session goal-loop)
+* record when it carries string `sessionID` + string `objective` and
+* numeric `createdAt`/`updatedAt`. The manual `goal_*` shape never does.
+*/
+function isGoalStoreRecord(record) {
+	if (record === null || typeof record !== "object" || Array.isArray(record)) return false;
+	const candidate = record;
+	return typeof candidate.sessionID === "string" && typeof candidate.objective === "string" && typeof candidate.createdAt === "number" && typeof candidate.updatedAt === "number";
+}
+/** Manual `goal_*` shape: string `id` + string `title`, never GoalStore-shaped. */
+function isManualGoalRecord(record) {
+	if (record === null || typeof record !== "object" || Array.isArray(record)) return false;
+	if (isGoalStoreRecord(record)) return false;
+	const candidate = record;
+	return typeof candidate.id === "string" && typeof candidate.title === "string";
+}
+/** `ses_abcdef…` style short id for list rows (full id stays on the entry). */
+function shortGoalSessionID(sessionID) {
+	const text = typeof sessionID === "string" ? sessionID.trim() : "";
+	if (text === "") return "—";
+	return text.length <= 12 ? text : `${text.slice(0, 11)}…`;
+}
+function finiteCount(value) {
+	return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : 0;
+}
+function emptyLoad(skippedManualCount = 0) {
+	return {
+		state: "empty",
+		goals: [],
+		corruptEntries: [],
+		corruptCount: 0,
+		skippedManualCount,
+		overflowCount: 0,
+		totalGoalFiles: 0
+	};
+}
+/**
+* List persisted GoalStore goals under `<workspaceDir>/.pantheon/goals`.
+* Missing dir = `empty` (ok). Manual `goal_*` files are skipped/counted.
+* Unparseable files, non-GoalStore/non-manual shapes, and filename/sessionID
+* mismatches are corrupt entries (counted, banner via `state: 'corrupt'`).
+* Never throws, never writes.
+*/
+function listPersistedGoals(workspaceDir) {
+	const dir = join(workspaceDir, ".pantheon", "goals");
+	if (!workspaceDir || !existsSync(dir)) return emptyLoad();
+	let names;
+	try {
+		names = readdirSync(dir).filter((name) => name.endsWith(".json")).sort();
+	} catch {
+		return {
+			...emptyLoad(),
+			state: "corrupt",
+			corruptCount: 1
+		};
+	}
+	if (names.length === 0) return emptyLoad();
+	const goals = [];
+	const corruptEntries = [];
+	let skippedManualCount = 0;
+	let totalGoalFiles = 0;
+	for (const name of names) {
+		const fileStem = name.slice(0, -5);
+		let parsed;
+		try {
+			parsed = JSON.parse(readFileSync(join(dir, name), "utf8"));
+		} catch (err) {
+			corruptEntries.push({
+				file: name,
+				fileStem,
+				error: err instanceof Error ? err.message : "invalid JSON"
+			});
+			continue;
+		}
+		if (isManualGoalRecord(parsed)) {
+			skippedManualCount += 1;
+			continue;
+		}
+		if (!isGoalStoreRecord(parsed)) {
+			corruptEntries.push({
+				file: name,
+				fileStem,
+				error: "not a GoalStore record (sessionID/objective/numeric timestamps missing)"
+			});
+			continue;
+		}
+		const record = parsed;
+		if (fileStem !== record.sessionID) {
+			corruptEntries.push({
+				file: name,
+				fileStem,
+				error: `filename stem "${fileStem}" does not match sessionID "${record.sessionID}"`
+			});
+			continue;
+		}
+		totalGoalFiles += 1;
+		const status = typeof record.status === "string" && record.status !== "" ? record.status : "";
+		const objectivePreview = ellipsizeEnd(record.objective, GOAL_OBJECTIVE_PREVIEW_WIDTH);
+		goals.push({
+			sessionID: record.sessionID,
+			sessionShort: shortGoalSessionID(record.sessionID),
+			fileStem,
+			objective: record.objective,
+			objectivePreview,
+			detail: objectivePreview !== record.objective ? record.objective : void 0,
+			status,
+			statusText: VALID_GOAL_STATUSES.has(status) ? status : status === "" ? "unknown" : status,
+			continuationCount: finiteCount(record.continuationCount),
+			createdAt: record.createdAt,
+			updatedAt: record.updatedAt
+		});
+	}
+	const listed = [...goals].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 50);
+	const corruptCount = corruptEntries.length;
+	return {
+		state: corruptCount > 0 ? "corrupt" : listed.length > 0 ? "ok" : "empty",
+		goals: listed,
+		corruptEntries,
+		corruptCount,
+		skippedManualCount,
+		overflowCount: Math.max(0, totalGoalFiles - listed.length),
+		totalGoalFiles
 	};
 }
 //#endregion
@@ -8821,7 +9677,7 @@ function assertGlobalAuthorized(options = {}) {
 	if (options.scope !== "global") return;
 	if (options.confirm !== true || options.authorizeGlobal !== true) throw new TypeError("global per-agent model changes require explicit confirmation and separate global authorization (confirm + authorizeGlobal)");
 }
-function isRecord(value) {
+function isRecord$1(value) {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function readPresetFileObject(path) {
@@ -8832,13 +9688,13 @@ function readPresetFileObject(path) {
 	} catch {
 		throw new TypeError("active-preset.json contains invalid JSON; file preserved");
 	}
-	if (!isRecord(parsed)) throw new TypeError("active-preset.json contains invalid JSON; file preserved");
+	if (!isRecord$1(parsed)) throw new TypeError("active-preset.json contains invalid JSON; file preserved");
 	return parsed;
 }
 function agentOverridesRecord(root) {
-	const overrides = isRecord(root.overrides) ? root.overrides : {};
+	const overrides = isRecord$1(root.overrides) ? root.overrides : {};
 	root.overrides = overrides;
-	const agents = isRecord(overrides.agents) ? overrides.agents : {};
+	const agents = isRecord$1(overrides.agents) ? overrides.agents : {};
 	overrides.agents = agents;
 	return agents;
 }
@@ -8850,11 +9706,11 @@ function readAgentModelOverrides(path) {
 	} catch {
 		return {};
 	}
-	const agents = isRecord(root.overrides) && isRecord(root.overrides.agents) ? root.overrides.agents : {};
+	const agents = isRecord$1(root.overrides) && isRecord$1(root.overrides.agents) ? root.overrides.agents : {};
 	const out = {};
 	for (const agent of AGENT_MODEL_IDS) {
 		const entry = agents[agent];
-		if (!isRecord(entry) || typeof entry.model !== "string") continue;
+		if (!isRecord$1(entry) || typeof entry.model !== "string") continue;
 		if (!AGENT_MODEL_REF_RE.test(entry.model)) continue;
 		const rawVariant = entry.variant ?? entry.reasoning_effort;
 		const override = { model: entry.model };
@@ -8943,6 +9799,124 @@ function buildPresetTab(input, languagePref) {
 		id: "preset",
 		title: "Preset",
 		groups
+	};
+}
+function isRecord(value) {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function finiteNumber(value) {
+	return typeof value === "number" && Number.isFinite(value) ? value : void 0;
+}
+function isoText(ms) {
+	return new Date(ms).toISOString();
+}
+/** Next-run display for one persisted record (see module header honesty rules). */
+function scheduleNextRunDisplay(record) {
+	const stored = finiteNumber(record.nextRunAt);
+	if (stored !== void 0) return {
+		text: isoText(stored),
+		source: "stored"
+	};
+	const intervalMs = finiteNumber(record.intervalMs);
+	const lastRunAt = finiteNumber(record.lastRunAt);
+	if (intervalMs !== void 0 && intervalMs > 0 && lastRunAt !== void 0) return {
+		text: isoText(lastRunAt + intervalMs),
+		source: "derived-interval"
+	};
+	if (record.cron !== void 0 || intervalMs !== void 0 && intervalMs > 0) return {
+		text: "next computed by runner",
+		source: "runner"
+	};
+	return {
+		text: "—",
+		source: "none"
+	};
+}
+function corruptLoad(error) {
+	return {
+		state: "corrupt",
+		schedules: [],
+		corruptCount: 1,
+		overflowCount: 0,
+		totalSchedules: 0,
+		error
+	};
+}
+function toEntry(record) {
+	const cron = typeof record.cron === "string" && record.cron !== "" ? record.cron : void 0;
+	const intervalMs = finiteNumber(record.intervalMs);
+	const triggerEvents = [];
+	if (typeof record.on === "string" && record.on !== "") triggerEvents.push(record.on);
+	else if (Array.isArray(record.on)) {
+		for (const value of record.on) if (typeof value === "string" && value !== "") triggerEvents.push(value);
+	}
+	const kind = cron !== void 0 ? "cron" : intervalMs !== void 0 ? "interval" : triggerEvents.length > 0 ? "event" : "unknown";
+	const action = isRecord(record.action) ? record.action : void 0;
+	const next = scheduleNextRunDisplay({
+		...cron !== void 0 ? { cron } : {},
+		...intervalMs !== void 0 ? { intervalMs } : {},
+		...finiteNumber(record.nextRunAt) !== void 0 ? { nextRunAt: finiteNumber(record.nextRunAt) } : {},
+		...finiteNumber(record.lastRunAt) !== void 0 ? { lastRunAt: finiteNumber(record.lastRunAt) } : {}
+	});
+	return {
+		id: String(record.id),
+		kind,
+		cron,
+		intervalMs,
+		timezone: typeof record.timezone === "string" && record.timezone !== "" ? record.timezone : void 0,
+		triggerEvents,
+		enabled: record.enabled !== false,
+		enabledText: record.enabled === false ? "disabled" : "enabled",
+		maxRunsPerWindow: finiteNumber(record.maxRunsPerWindow),
+		windowMs: finiteNumber(record.windowMs),
+		lastRunAt: finiteNumber(record.lastRunAt),
+		runCount: finiteNumber(record.runCount),
+		lastOutcome: typeof record.lastOutcome === "string" ? record.lastOutcome : void 0,
+		nextRunAtText: finiteNumber(record.nextRunAt) !== void 0 ? isoText(finiteNumber(record.nextRunAt)) : void 0,
+		nextRunText: next.text,
+		nextRunSource: next.source,
+		actionKind: typeof action?.kind === "string" ? action.kind : void 0
+	};
+}
+/**
+* Read `<workspaceDir>/.pantheon/schedules.json` (schema v1) read-only.
+* Missing file = `empty`. Any shape violation (invalid JSON, non-object
+* root, unsupported version, non-array schedules, entry without
+* id/action) = `corrupt` fail-closed with an empty list. Never throws.
+*/
+function listSchedules(workspaceDir) {
+	const filePath = join(workspaceDir, ".pantheon", "schedules.json");
+	if (!workspaceDir || !existsSync(filePath)) return {
+		state: "empty",
+		schedules: [],
+		corruptCount: 0,
+		overflowCount: 0,
+		totalSchedules: 0,
+		error: void 0
+	};
+	let parsed;
+	try {
+		parsed = JSON.parse(readFileSync(filePath, "utf8"));
+	} catch {
+		return corruptLoad("schedules.json: invalid JSON");
+	}
+	if (!isRecord(parsed)) return corruptLoad("schedules.json: root is not an object");
+	if (parsed.version !== 1) return corruptLoad(`schedules.json: unsupported schema version ${String(parsed.version)}`);
+	if (!Array.isArray(parsed.schedules)) return corruptLoad("schedules.json: schedules is not an array");
+	const entries = [];
+	for (const entry of parsed.schedules) {
+		if (!isRecord(entry)) return corruptLoad("schedules.json: schedule entry is not an object");
+		if (typeof entry.id !== "string" || entry.id === "" || entry.action === void 0) return corruptLoad("schedules.json: schedule entry missing id/action");
+		entries.push(toEntry(entry));
+	}
+	const listed = entries.slice(0, 50);
+	return {
+		state: listed.length > 0 ? "ok" : "empty",
+		schedules: listed,
+		corruptCount: 0,
+		overflowCount: Math.max(0, entries.length - listed.length),
+		totalSchedules: entries.length,
+		error: void 0
 	};
 }
 //#endregion
@@ -10106,7 +11080,9 @@ function createWindowController(context, exit) {
 				goalLoop: goalLoop(),
 				budgets: budgets(),
 				goalLoopRestartPending: autonomyRestartPending(),
-				languagePref: lang
+				languagePref: lang,
+				goals: listPersistedGoals(workspaceDir),
+				schedules: listSchedules(workspaceDir)
 			}),
 			buildJ1Tab(process.env, isBehaviorDisabled(mergedOverrides(load()), "gate-j1-risk-gate"), lang),
 			buildUpdatesTab({

@@ -9,6 +9,299 @@ let solid_js = require("solid-js");
 let node_module = require("node:module");
 let node_fs_promises = require("node:fs/promises");
 let node_url = require("node:url");
+new Intl.Segmenter(void 0, { granularity: "grapheme" });
+//#endregion
+//#region src/pantheon-settings-state.ts
+/** Mirrors routing.yml `behaviors:` — drift-pinned by the registry test. */
+const SETTINGS_BEHAVIORS = Object.freeze([
+	{
+		id: "skill-auto-continue",
+		kind: "install",
+		title: "Auto-continue skill",
+		description: "Continue multi-step todos while keeping safety gates."
+	},
+	{
+		id: "skill-tdd-with-agents",
+		kind: "install",
+		title: "TDD with agents skill",
+		description: "RED, GREEN, REFACTOR test-driven implementation."
+	},
+	{
+		id: "skill-code-review-checklist",
+		kind: "install",
+		title: "Code review checklist skill",
+		description: "Systematic code review and quality gates."
+	},
+	{
+		id: "skill-prompt-refinery",
+		kind: "install",
+		title: "Prompt refinery skill",
+		description: "Vague requests refined — silent adjust, >> full contract."
+	},
+	{
+		id: "gate-idle-todo-enforcer",
+		kind: "runtime",
+		title: "Idle todo enforcer",
+		description: "Continues pending todos when a session goes idle."
+	},
+	{
+		id: "gate-context-pruner",
+		kind: "runtime",
+		title: "Context pruner",
+		description: "Prunes repeated tool output before summarization."
+	},
+	{
+		id: "gate-j1-risk-gate",
+		kind: "runtime",
+		title: "J1 risk gate",
+		description: "High-risk tool calls demand explicit human approval."
+	}
+]);
+new Set(SETTINGS_BEHAVIORS.map((b) => b.id));
+function isBehaviorDisabled(effective, id) {
+	return effective[id]?.action === "disable";
+}
+const TOGGLE_REASON = "toggled in /pantheon-settings";
+/**
+* Toggle (a targeted write keeps the toggle semantics: a `replace` entry is
+* never destroyed — disabling keeps its `content`, re-enabling restores the
+* replace; a settings-written disable is removed outright, no toggle noise).
+*/
+function toggledOverrides(effective, id, reason = TOGGLE_REASON) {
+	const next = { ...effective };
+	const entry = next[id];
+	if (entry?.action === "disable") {
+		if (entry.content !== void 0) next[id] = entry.reason === reason ? {
+			action: "replace",
+			content: entry.content
+		} : {
+			action: "replace",
+			content: entry.content,
+			...entry.reason !== void 0 ? { reason: entry.reason } : {}
+		};
+		else delete next[id];
+	} else next[id] = entry?.content !== void 0 ? {
+		action: "disable",
+		reason,
+		content: entry.content
+	} : {
+		action: "disable",
+		reason
+	};
+	return next;
+}
+/** Set an explicit on/off target (the cycler's save path) via the toggle semantics. */
+function setOverrideState(effective, id, target, reason = TOGGLE_REASON) {
+	const disabled = isBehaviorDisabled(effective, id);
+	if (target === "disabled" === disabled) return effective;
+	return toggledOverrides(effective, id, reason);
+}
+function serializeOverrides(effective) {
+	const ordered = {};
+	for (const id of Object.keys(effective).sort()) ordered[id] = effective[id];
+	return `${JSON.stringify(ordered, null, 2)}\n`;
+}
+/** Merge for DISPLAY only, mirroring the runtime precedence: project wins per id. */
+function mergedOverrides(load) {
+	return {
+		...load.global,
+		...load.project
+	};
+}
+function canWriteOverrides(load) {
+	return !load.corruptGlobal;
+}
+Object.freeze(["enabled", "disabled"]);
+Object.freeze(["global", "project"]);
+/**
+* The native tool inventory, grouped as the About tab shows it.
+*
+* Every native-tool count the runtime prints is derived from this array: each
+* row's `N tools` value (its group's `tools.length`) and the group header
+* `Native Tools (N)`. Hand-written totals drifted through 26/29/30/31 in shipped
+* prose while the registered set kept growing, so the header must never be a
+* literal again — adding a tool here moves both counts with it.
+*/
+const NATIVE_TOOL_GROUPS = Object.freeze([
+	{
+		id: "memory",
+		en: "FTS5 Memory",
+		pt: "Memória FTS5",
+		tools: [
+			"memory_store",
+			"memory_recall",
+			"memory_search",
+			"memory_forget",
+			"memory_list",
+			"memory_stats"
+		]
+	},
+	{
+		id: "persistence",
+		en: "Checkpoints & Goals",
+		pt: "Checkpoints & Metas",
+		tools: [
+			"context_save",
+			"context_get",
+			"goal_create",
+			"goal_get",
+			"goal_update",
+			"goal_done"
+		]
+	},
+	{
+		id: "codemap",
+		en: "Codemap & AST",
+		pt: "Codemap & AST",
+		tools: [
+			"code_index",
+			"code_query",
+			"code_neighbors",
+			"ast_search",
+			"ast_rewrite"
+		]
+	},
+	{
+		id: "edit",
+		en: "Edit & Execution",
+		pt: "Edição & Execução",
+		tools: [
+			"hashline_edit",
+			"shell",
+			"todowrite",
+			"todoread"
+		]
+	},
+	{
+		id: "governance",
+		en: "Orchestration & Cost",
+		pt: "Orquestração & Custos",
+		tools: [
+			"pantheon_cost",
+			"pantheon_model",
+			"pantheon_skill_search",
+			"pantheon_deepwork",
+			"pantheon_step_ledger",
+			"pantheon_agent_forge",
+			"pantheon_local_decision",
+			"pantheon_review_verdict",
+			"pantheon_worktree",
+			"pantheon_strategy",
+			"pantheon_board"
+		]
+	}
+]);
+/** Registered native-tool count, summed from {@link NATIVE_TOOL_GROUPS}. */
+const NATIVE_TOOL_COUNT = NATIVE_TOOL_GROUPS.reduce((total, group) => total + group.tools.length, 0);
+function buildAboutTab(version, extra) {
+	const isPt = extra?.languagePref === "pt-BR";
+	const sysRows = [{
+		id: "about.version",
+		name: isPt ? "Versão" : "Version",
+		value: `v${version}`,
+		note: isPt ? "OpenCode 2.x nativo — contrato V1 descontinuado" : "OpenCode 2.x only — the V1 contract is removed"
+	}, {
+		id: "about.behaviors",
+		name: isPt ? "Comportamentos" : "Behaviors",
+		value: String(SETTINGS_BEHAVIORS.length),
+		note: isPt ? "portões e skills de governança registradas" : "registered governance gates and skills"
+	}];
+	if (extra?.nodeVersion) sysRows.push({
+		id: "about.runtime",
+		name: "Runtime Node.js",
+		value: `v${extra.nodeVersion}`,
+		note: extra.platform ? `${isPt ? "plataforma" : "platform"}: ${extra.platform}` : ""
+	});
+	const govRows = [
+		{
+			id: "about.preset",
+			name: isPt ? "Predefinição" : "Active Preset",
+			value: extra?.preset ?? "none",
+			note: isPt ? "modelo global ativo do Pantheon" : "global model preset active in Pantheon"
+		},
+		{
+			id: "about.decision",
+			name: isPt ? "Assistente Jev" : "Decision Router",
+			value: extra?.decisionEnabled ? isPt ? "ativado" : "enabled" : isPt ? "desativado" : "disabled",
+			note: isPt ? "arbitragem de modelos e candidatos" : "model and candidate arbitration"
+		},
+		{
+			id: "about.j1",
+			name: isPt ? "Portão J1" : "J1 Risk Gate",
+			value: extra?.j1Mode ?? "shadow",
+			note: isPt ? "portão de risco de segurança operacional" : "operational safety risk score gate"
+		}
+	];
+	const refRows = [{
+		id: "about.license",
+		name: isPt ? "Licença" : "License",
+		value: "MIT",
+		note: "Open source · Pantheon Project"
+	}, {
+		id: "about.repo",
+		name: isPt ? "Repositório" : "Repository",
+		value: "ils15/pantheon-opencode",
+		note: "github.com/ils15/pantheon-opencode"
+	}];
+	const toolRows = NATIVE_TOOL_GROUPS.map((group) => ({
+		id: `about.tools.${group.id}`,
+		name: isPt ? group.pt : group.en,
+		value: isPt ? `ativo · ${group.tools.length} tools` : `active · ${group.tools.length} tools`,
+		note: group.tools.join(", ")
+	}));
+	const groups = [{
+		title: isPt ? "Sistema & Plataforma" : "System & Platform",
+		rows: sysRows
+	}];
+	if (extra?.preset !== void 0 || extra?.decisionEnabled !== void 0) groups.push({
+		title: isPt ? "Governança & Roteamento" : "Governance & Routing",
+		rows: govRows
+	});
+	groups.push({
+		title: isPt ? "Projeto & Referências" : "Project & References",
+		rows: refRows
+	});
+	groups.push({
+		title: isPt ? `Ferramentas Nativas (${NATIVE_TOOL_COUNT})` : `Native Tools (${NATIVE_TOOL_COUNT})`,
+		rows: toolRows
+	});
+	return {
+		id: "about",
+		title: isPt ? "Sobre" : "About",
+		groups
+	};
+}
+//#endregion
+//#region src/memory-state.ts
+/**
+* memory-state.ts — Pure read-only browser for the unified memory store
+* (`.pantheon/memory/memory.db`) in the TUI Artifacts tab.
+*
+* Self-contained by bundle rule: this module must NOT import from
+* `src/pantheon/**`. It replicates the READ contract of the server-side
+* `memory-store.mjs` (tables `memories` + FTS5 `memories_fts` with
+* columns namespace/key/value, `context_checkpoints`, `manual_goals`,
+* `memory_edges`) and the FTS query construction of
+* `native-memory-tools.ts` (`memory_search`: quoted prefix terms joined
+* with OR, BM25 ordered), drift-pinned by `tests/tui-memory.test.mjs`.
+*
+* Read-only enforcement: the database is opened with node:sqlite
+* `DatabaseSync(path, { readOnly: true })` — the same mechanism as
+* `cost-data.ts` (`new DatabaseSync(dbPath, { readOnly: true })`) and
+* `legacy-audit.ts` (createRequire + readOnly option). No write path
+* exists in this module: every statement is a SELECT (plus the
+* `sqlite_master` probes), the file is never created (missing DB is the
+* empty state, checked before opening), and connections are closed in
+* `finally`. The sqlite load is deliberately spelled through `req(...)`
+* like `legacy-audit.ts` so the GUI bundle (which must not pull a static
+* sqlite require) is unaffected.
+*
+* Three-state contract (precedent `cockpit-state.ts`): missing DB =
+* `empty`, readable DB = `ok` (missing tables count 0, honestly), open or
+* query failure on a present file = `corrupt` (banner data, never thrown,
+* never shown as empty). Search/traverse follow the same contract.
+*/
+//#endregion
 //#region src/mermaid-ascii.ts
 function cleanLabel(raw) {
 	return raw.replace(/<br\s*\/?>/gi, " / ").replace(/^["'`]|["'`]$/g, "").replace(/\s+/g, " ").trim();
@@ -449,6 +742,34 @@ function renderMermaidToUnicode(rawLines, maxWidth = 76) {
 		header: "[Mermaid Diagram]",
 		lines: rawLines.map((l) => `  ${l.trim()}`).filter((l) => l.trim().length > 0)
 	};
+}
+Object.freeze([
+	"auto",
+	"pt-BR",
+	"en"
+]);
+/**
+* Resolve effective language: 'pt-BR' or 'en'.
+* Defaults to 'pt-BR' if system locale contains 'pt', if Intl locale is pt,
+* or if system timezone is Brazilian/Portuguese; otherwise 'en'.
+*/
+function resolveLanguage(preference = "auto", env = typeof process !== "undefined" ? process.env : void 0) {
+	if (preference === "pt-BR") return "pt-BR";
+	if (preference === "en") return "en";
+	if (env) {
+		if ((env.LC_ALL ?? env.LC_MESSAGES ?? env.LANG ?? env.LANGUAGE ?? "").toLowerCase().startsWith("pt")) return "pt-BR";
+	}
+	try {
+		if ((typeof navigator !== "undefined" && typeof navigator.language === "string" ? navigator.language : "").toLowerCase().startsWith("pt")) return "pt-BR";
+	} catch {}
+	try {
+		if (Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase().startsWith("pt")) return "pt-BR";
+	} catch {}
+	try {
+		const tz = (env?.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? "").toLowerCase();
+		if (tz.includes("sao_paulo") || tz.includes("brazil") || tz.includes("fortaleza") || tz.includes("recife") || tz.includes("manaus") || tz.includes("belem") || tz.includes("cuiaba") || tz.includes("campo_grande") || tz.includes("porto_velho") || tz.includes("rio_branco") || tz.includes("boa_vista") || tz.includes("maceio") || tz.includes("bahia") || tz.includes("noronha") || tz.includes("araguaina") || tz.includes("santarem") || tz.includes("lisbon") || tz.includes("madeira") || tz.includes("azores")) return "pt-BR";
+	} catch {}
+	return "en";
 }
 const GFM_ALERT_RE = /^>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i;
 function resolveArtifactRoots(workspaceDir) {
@@ -3457,268 +3778,6 @@ function credentialStatus(provider, env, authProviders, configProviders) {
 	if (provider === "opencode-console-jev" || provider === "opencode-go-jev") return "auth store";
 	return "missing";
 }
-new Intl.Segmenter(void 0, { granularity: "grapheme" });
-//#endregion
-//#region src/pantheon-settings-state.ts
-/** Mirrors routing.yml `behaviors:` — drift-pinned by the registry test. */
-const SETTINGS_BEHAVIORS = Object.freeze([
-	{
-		id: "skill-auto-continue",
-		kind: "install",
-		title: "Auto-continue skill",
-		description: "Continue multi-step todos while keeping safety gates."
-	},
-	{
-		id: "skill-tdd-with-agents",
-		kind: "install",
-		title: "TDD with agents skill",
-		description: "RED, GREEN, REFACTOR test-driven implementation."
-	},
-	{
-		id: "skill-code-review-checklist",
-		kind: "install",
-		title: "Code review checklist skill",
-		description: "Systematic code review and quality gates."
-	},
-	{
-		id: "skill-prompt-refinery",
-		kind: "install",
-		title: "Prompt refinery skill",
-		description: "Vague requests refined — silent adjust, >> full contract."
-	},
-	{
-		id: "gate-idle-todo-enforcer",
-		kind: "runtime",
-		title: "Idle todo enforcer",
-		description: "Continues pending todos when a session goes idle."
-	},
-	{
-		id: "gate-context-pruner",
-		kind: "runtime",
-		title: "Context pruner",
-		description: "Prunes repeated tool output before summarization."
-	},
-	{
-		id: "gate-j1-risk-gate",
-		kind: "runtime",
-		title: "J1 risk gate",
-		description: "High-risk tool calls demand explicit human approval."
-	}
-]);
-new Set(SETTINGS_BEHAVIORS.map((b) => b.id));
-function isBehaviorDisabled(effective, id) {
-	return effective[id]?.action === "disable";
-}
-const TOGGLE_REASON = "toggled in /pantheon-settings";
-/**
-* Toggle (a targeted write keeps the toggle semantics: a `replace` entry is
-* never destroyed — disabling keeps its `content`, re-enabling restores the
-* replace; a settings-written disable is removed outright, no toggle noise).
-*/
-function toggledOverrides(effective, id, reason = TOGGLE_REASON) {
-	const next = { ...effective };
-	const entry = next[id];
-	if (entry?.action === "disable") {
-		if (entry.content !== void 0) next[id] = entry.reason === reason ? {
-			action: "replace",
-			content: entry.content
-		} : {
-			action: "replace",
-			content: entry.content,
-			...entry.reason !== void 0 ? { reason: entry.reason } : {}
-		};
-		else delete next[id];
-	} else next[id] = entry?.content !== void 0 ? {
-		action: "disable",
-		reason,
-		content: entry.content
-	} : {
-		action: "disable",
-		reason
-	};
-	return next;
-}
-/** Set an explicit on/off target (the cycler's save path) via the toggle semantics. */
-function setOverrideState(effective, id, target, reason = TOGGLE_REASON) {
-	const disabled = isBehaviorDisabled(effective, id);
-	if (target === "disabled" === disabled) return effective;
-	return toggledOverrides(effective, id, reason);
-}
-function serializeOverrides(effective) {
-	const ordered = {};
-	for (const id of Object.keys(effective).sort()) ordered[id] = effective[id];
-	return `${JSON.stringify(ordered, null, 2)}\n`;
-}
-/** Merge for DISPLAY only, mirroring the runtime precedence: project wins per id. */
-function mergedOverrides(load) {
-	return {
-		...load.global,
-		...load.project
-	};
-}
-function canWriteOverrides(load) {
-	return !load.corruptGlobal;
-}
-Object.freeze(["enabled", "disabled"]);
-Object.freeze(["global", "project"]);
-/**
-* The native tool inventory, grouped as the About tab shows it.
-*
-* Every native-tool count the runtime prints is derived from this array: each
-* row's `N tools` value (its group's `tools.length`) and the group header
-* `Native Tools (N)`. Hand-written totals drifted through 26/29/30/31 in shipped
-* prose while the registered set kept growing, so the header must never be a
-* literal again — adding a tool here moves both counts with it.
-*/
-const NATIVE_TOOL_GROUPS = Object.freeze([
-	{
-		id: "memory",
-		en: "FTS5 Memory",
-		pt: "Memória FTS5",
-		tools: [
-			"memory_store",
-			"memory_recall",
-			"memory_search",
-			"memory_forget",
-			"memory_list",
-			"memory_stats"
-		]
-	},
-	{
-		id: "persistence",
-		en: "Checkpoints & Goals",
-		pt: "Checkpoints & Metas",
-		tools: [
-			"context_save",
-			"context_get",
-			"goal_create",
-			"goal_get",
-			"goal_update",
-			"goal_done"
-		]
-	},
-	{
-		id: "codemap",
-		en: "Codemap & AST",
-		pt: "Codemap & AST",
-		tools: [
-			"code_index",
-			"code_query",
-			"code_neighbors",
-			"ast_search",
-			"ast_rewrite"
-		]
-	},
-	{
-		id: "edit",
-		en: "Edit & Execution",
-		pt: "Edição & Execução",
-		tools: [
-			"hashline_edit",
-			"shell",
-			"todowrite",
-			"todoread"
-		]
-	},
-	{
-		id: "governance",
-		en: "Orchestration & Cost",
-		pt: "Orquestração & Custos",
-		tools: [
-			"pantheon_cost",
-			"pantheon_model",
-			"pantheon_skill_search",
-			"pantheon_deepwork",
-			"pantheon_step_ledger",
-			"pantheon_agent_forge",
-			"pantheon_local_decision",
-			"pantheon_review_verdict",
-			"pantheon_worktree",
-			"pantheon_strategy",
-			"pantheon_board"
-		]
-	}
-]);
-/** Registered native-tool count, summed from {@link NATIVE_TOOL_GROUPS}. */
-const NATIVE_TOOL_COUNT = NATIVE_TOOL_GROUPS.reduce((total, group) => total + group.tools.length, 0);
-function buildAboutTab(version, extra) {
-	const isPt = extra?.languagePref === "pt-BR";
-	const sysRows = [{
-		id: "about.version",
-		name: isPt ? "Versão" : "Version",
-		value: `v${version}`,
-		note: isPt ? "OpenCode 2.x nativo — contrato V1 descontinuado" : "OpenCode 2.x only — the V1 contract is removed"
-	}, {
-		id: "about.behaviors",
-		name: isPt ? "Comportamentos" : "Behaviors",
-		value: String(SETTINGS_BEHAVIORS.length),
-		note: isPt ? "portões e skills de governança registradas" : "registered governance gates and skills"
-	}];
-	if (extra?.nodeVersion) sysRows.push({
-		id: "about.runtime",
-		name: "Runtime Node.js",
-		value: `v${extra.nodeVersion}`,
-		note: extra.platform ? `${isPt ? "plataforma" : "platform"}: ${extra.platform}` : ""
-	});
-	const govRows = [
-		{
-			id: "about.preset",
-			name: isPt ? "Predefinição" : "Active Preset",
-			value: extra?.preset ?? "none",
-			note: isPt ? "modelo global ativo do Pantheon" : "global model preset active in Pantheon"
-		},
-		{
-			id: "about.decision",
-			name: isPt ? "Assistente Jev" : "Decision Router",
-			value: extra?.decisionEnabled ? isPt ? "ativado" : "enabled" : isPt ? "desativado" : "disabled",
-			note: isPt ? "arbitragem de modelos e candidatos" : "model and candidate arbitration"
-		},
-		{
-			id: "about.j1",
-			name: isPt ? "Portão J1" : "J1 Risk Gate",
-			value: extra?.j1Mode ?? "shadow",
-			note: isPt ? "portão de risco de segurança operacional" : "operational safety risk score gate"
-		}
-	];
-	const refRows = [{
-		id: "about.license",
-		name: isPt ? "Licença" : "License",
-		value: "MIT",
-		note: "Open source · Pantheon Project"
-	}, {
-		id: "about.repo",
-		name: isPt ? "Repositório" : "Repository",
-		value: "ils15/pantheon-opencode",
-		note: "github.com/ils15/pantheon-opencode"
-	}];
-	const toolRows = NATIVE_TOOL_GROUPS.map((group) => ({
-		id: `about.tools.${group.id}`,
-		name: isPt ? group.pt : group.en,
-		value: isPt ? `ativo · ${group.tools.length} tools` : `active · ${group.tools.length} tools`,
-		note: group.tools.join(", ")
-	}));
-	const groups = [{
-		title: isPt ? "Sistema & Plataforma" : "System & Platform",
-		rows: sysRows
-	}];
-	if (extra?.preset !== void 0 || extra?.decisionEnabled !== void 0) groups.push({
-		title: isPt ? "Governança & Roteamento" : "Governance & Routing",
-		rows: govRows
-	});
-	groups.push({
-		title: isPt ? "Projeto & Referências" : "Project & References",
-		rows: refRows
-	});
-	groups.push({
-		title: isPt ? `Ferramentas Nativas (${NATIVE_TOOL_COUNT})` : `Native Tools (${NATIVE_TOOL_COUNT})`,
-		rows: toolRows
-	});
-	return {
-		id: "about",
-		title: isPt ? "Sobre" : "About",
-		groups
-	};
-}
 //#endregion
 //#region src/update-notice.ts
 const isBetaOrRc = (version) => /-(?:beta|rc)\.\d+$/.test(String(version).trim());
@@ -3869,34 +3928,6 @@ function classifyOverridesHealth(load) {
 function classifyDecisionConfigHealth(env = process.env) {
 	if (!(0, node_fs.existsSync)((0, node_path.join)(env.XDG_CONFIG_HOME ?? (0, node_path.join)(env.HOME ?? "", ".config"), "pantheon", "decision-router.json"))) return { status: "absent" };
 	return readDecisionRouterConfig(env).corrupt ? { status: "corrupt" } : { status: "ok" };
-}
-Object.freeze([
-	"auto",
-	"pt-BR",
-	"en"
-]);
-/**
-* Resolve effective language: 'pt-BR' or 'en'.
-* Defaults to 'pt-BR' if system locale contains 'pt', if Intl locale is pt,
-* or if system timezone is Brazilian/Portuguese; otherwise 'en'.
-*/
-function resolveLanguage(preference = "auto", env = typeof process !== "undefined" ? process.env : void 0) {
-	if (preference === "pt-BR") return "pt-BR";
-	if (preference === "en") return "en";
-	if (env) {
-		if ((env.LC_ALL ?? env.LC_MESSAGES ?? env.LANG ?? env.LANGUAGE ?? "").toLowerCase().startsWith("pt")) return "pt-BR";
-	}
-	try {
-		if ((typeof navigator !== "undefined" && typeof navigator.language === "string" ? navigator.language : "").toLowerCase().startsWith("pt")) return "pt-BR";
-	} catch {}
-	try {
-		if (Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase().startsWith("pt")) return "pt-BR";
-	} catch {}
-	try {
-		const tz = (env?.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? "").toLowerCase();
-		if (tz.includes("sao_paulo") || tz.includes("brazil") || tz.includes("fortaleza") || tz.includes("recife") || tz.includes("manaus") || tz.includes("belem") || tz.includes("cuiaba") || tz.includes("campo_grande") || tz.includes("porto_velho") || tz.includes("rio_branco") || tz.includes("boa_vista") || tz.includes("maceio") || tz.includes("bahia") || tz.includes("noronha") || tz.includes("araguaina") || tz.includes("santarem") || tz.includes("lisbon") || tz.includes("madeira") || tz.includes("azores")) return "pt-BR";
-	} catch {}
-	return "en";
 }
 //#endregion
 //#region src/j1-gate-status.ts
