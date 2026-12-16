@@ -6,10 +6,397 @@ let node_path = require("node:path");
 let _opencode_plugin_gui = require("@opencode/plugin/gui");
 let effect = require("effect");
 let solid_js = require("solid-js");
+let node_crypto = require("node:crypto");
 let node_module = require("node:module");
 let node_url = require("node:url");
-let node_crypto = require("node:crypto");
 let node_fs_promises = require("node:fs/promises");
+const APPROVAL_CHECKPOINTS_FILENAME = "approval-checkpoints.json";
+function emptyApprovalCheckpointsLoad() {
+	return {
+		state: "empty",
+		checkpoints: [],
+		totalCheckpoints: 0,
+		overflowCount: 0,
+		corruptEntries: 0,
+		pendingCount: 0
+	};
+}
+function emptyPolicyDecisionsLoad() {
+	return {
+		state: "empty",
+		decisions: [],
+		totalDecisions: 0,
+		overflowCount: 0,
+		corruptEntries: 0,
+		invalidHashCount: 0
+	};
+}
+function resolveSharedRoot(workspaceDir) {
+	if (process.env.PANTHEON_ISOLATE_WORKTREE_MEMORY === "1") return workspaceDir;
+	try {
+		let cur = (0, node_path.resolve)(workspaceDir);
+		for (let i = 0; i < 24; i += 1) {
+			const gitEntry = (0, node_path.join)(cur, ".git");
+			if ((0, node_fs.existsSync)(gitEntry)) {
+				if ((0, node_fs.statSync)(gitEntry).isFile()) {
+					const match = /^gitdir:\s*(.+)$/m.exec((0, node_fs.readFileSync)(gitEntry, "utf8"));
+					if (match?.[1]) {
+						const gitDir = (0, node_path.resolve)(cur, match[1].trim());
+						const commonPath = (0, node_path.join)(gitDir, "commondir");
+						if ((0, node_fs.existsSync)(commonPath)) {
+							const commonDir = (0, node_path.resolve)(gitDir, (0, node_fs.readFileSync)(commonPath, "utf8").trim());
+							if ((0, node_path.basename)(commonDir) === ".git") return (0, node_path.dirname)(commonDir);
+						}
+					}
+				}
+				return cur;
+			}
+			const parent = (0, node_path.dirname)(cur);
+			if (parent === cur) break;
+			cur = parent;
+		}
+	} catch {}
+	return workspaceDir;
+}
+/**
+* Resolve the store file for `dir`. Accepts a workspace directory (canonical
+* `.pantheon/ledger/approval-checkpoints.json` inside it, or in its shared
+* main worktree), a `.pantheon` directory, a `.pantheon/ledger` directory,
+* or the store file itself.
+*/
+function resolveApprovalCheckpointsPath(dir) {
+	const input = String(dir ?? "").trim();
+	if (!input) return "";
+	const resolvedInput = (0, node_path.resolve)(input);
+	if ((0, node_path.basename)(resolvedInput) === "approval-checkpoints.json") return resolvedInput;
+	if ((0, node_path.basename)(resolvedInput) === "ledger" && (0, node_path.basename)((0, node_path.dirname)(resolvedInput)) === ".pantheon") return (0, node_path.join)(resolvedInput, APPROVAL_CHECKPOINTS_FILENAME);
+	if ((0, node_path.basename)(resolvedInput) === ".pantheon") return (0, node_path.join)(resolvedInput, "ledger", APPROVAL_CHECKPOINTS_FILENAME);
+	const local = (0, node_path.join)(resolvedInput, ".pantheon", "ledger", APPROVAL_CHECKPOINTS_FILENAME);
+	if ((0, node_fs.existsSync)(local)) return local;
+	const sharedRoot = resolveSharedRoot(resolvedInput);
+	if ((0, node_path.resolve)(sharedRoot) !== resolvedInput) {
+		const shared = (0, node_path.join)(sharedRoot, ".pantheon", "ledger", APPROVAL_CHECKPOINTS_FILENAME);
+		if ((0, node_fs.existsSync)(shared)) return shared;
+	}
+	return local;
+}
+/**
+* Canonical JSON: object keys sorted recursively, array order preserved,
+* `undefined`/function/symbol values dropped (arrays become null), matching
+* JSON.stringify semantics otherwise — verbatim replica of the server
+* `canonicalStringify` (approval-checkpoint-store.ts:216).
+*/
+function canonicalStringify(value) {
+	const write = (v, seen) => {
+		if (v === null) return "null";
+		switch (typeof v) {
+			case "string":
+			case "boolean": return JSON.stringify(v);
+			case "number": return Number.isFinite(v) ? JSON.stringify(v) : "null";
+			case "bigint": return JSON.stringify(String(v));
+			case "undefined":
+			case "function":
+			case "symbol": return;
+			case "object": break;
+			default: return;
+		}
+		if (seen.has(v)) throw new TypeError("Converting circular structure to JSON");
+		seen.add(v);
+		try {
+			const withToJSON = v;
+			if (typeof withToJSON.toJSON === "function") return write(withToJSON.toJSON.call(v), seen);
+			if (Array.isArray(v)) return `[${v.map((item) => write(item, seen) ?? "null").join(",")}]`;
+			const parts = [];
+			for (const key of Object.keys(v).sort()) {
+				const encoded = write(v[key], seen);
+				if (encoded !== void 0) parts.push(`${JSON.stringify(key)}:${encoded}`);
+			}
+			return `{${parts.join(",")}}`;
+		} finally {
+			seen.delete(v);
+		}
+	};
+	return write(value, /* @__PURE__ */ new Set()) ?? "undefined";
+}
+/** SHA-256 over canonical JSON — replica of server `computeActionHash` (:260). */
+function sha256Canonical(value) {
+	return (0, node_crypto.createHash)("sha256").update(canonicalStringify(value), "utf8").digest("hex");
+}
+function loadStoreFile(dir) {
+	const filePath = resolveApprovalCheckpointsPath(dir);
+	if (!filePath || !(0, node_fs.existsSync)(filePath)) return {
+		checkpointsRaw: null,
+		decisionsRaw: null,
+		missing: true
+	};
+	let parsed;
+	try {
+		parsed = JSON.parse((0, node_fs.readFileSync)(filePath, "utf8"));
+	} catch {
+		return {
+			topError: "approval-checkpoints.json: invalid JSON",
+			checkpointsRaw: null,
+			decisionsRaw: null,
+			missing: false
+		};
+	}
+	if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return {
+		topError: "approval-checkpoints.json: root is not an object",
+		checkpointsRaw: null,
+		decisionsRaw: null,
+		missing: false
+	};
+	const root = parsed;
+	if (root.version !== 1) return {
+		topError: `approval-checkpoints.json: unsupported schema version ${String(root.version).slice(0, 32)}`,
+		checkpointsRaw: null,
+		decisionsRaw: null,
+		missing: false
+	};
+	const checkpointsOk = Array.isArray(root.checkpoints);
+	const decisionsOk = root.decisions === void 0 || Array.isArray(root.decisions);
+	return {
+		checkpointsRaw: checkpointsOk ? root.checkpoints : null,
+		...checkpointsOk ? {} : { checkpointsError: "approval-checkpoints.json: checkpoints is not an array" },
+		decisionsRaw: decisionsOk ? root.decisions ?? [] : null,
+		...decisionsOk ? {} : { decisionsError: "approval-checkpoints.json: decisions is not an array" },
+		missing: false
+	};
+}
+function isRecord$4(value) {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function clampLimit(limit, cap) {
+	if (limit === void 0 || !Number.isFinite(limit)) return cap;
+	return Math.max(0, Math.min(cap, Math.trunc(limit)));
+}
+const CHECKPOINT_STATUSES = /* @__PURE__ */ new Set([
+	"pending",
+	"approved",
+	"rejected",
+	"expired"
+]);
+const RESUME_ACTIONS = /* @__PURE__ */ new Set([
+	"approve",
+	"edit",
+	"reject",
+	"respond"
+]);
+const ACTION_HASH_RE = /^(?:[0-9a-f]{12}|[0-9a-f]{64})$/;
+const HEX64_RE = /^[0-9a-f]{64}$/;
+const DECISION_KINDS = /* @__PURE__ */ new Set(["policy-decision", "grant"]);
+function parseCheckpointRecord(raw) {
+	if (!isRecord$4(raw)) return null;
+	if (typeof raw.id !== "string" || raw.id === "") return null;
+	if (typeof raw.actionHash !== "string" || !ACTION_HASH_RE.test(raw.actionHash)) return null;
+	if (typeof raw.sessionID !== "string" || raw.sessionID === "") return null;
+	if (typeof raw.status !== "string" || !CHECKPOINT_STATUSES.has(raw.status)) return null;
+	if (typeof raw.createdAt !== "number" || !Number.isFinite(raw.createdAt)) return null;
+	if (typeof raw.expiresAt !== "number" || !Number.isFinite(raw.expiresAt) || raw.expiresAt < raw.createdAt) return null;
+	if (raw.version !== 1) return null;
+	if (raw.resume !== void 0 && (typeof raw.resume !== "string" || !RESUME_ACTIONS.has(raw.resume))) return null;
+	if (raw.blockedReason !== void 0 && raw.blockedReason !== "awaiting_approval") return null;
+	for (const field of [
+		"stepKey",
+		"tool",
+		"callRef",
+		"approver",
+		"reason"
+	]) if (raw[field] !== void 0 && typeof raw[field] !== "string") return null;
+	return {
+		id: raw.id,
+		actionHash: raw.actionHash,
+		sessionID: raw.sessionID,
+		...typeof raw.stepKey === "string" ? { stepKey: raw.stepKey } : {},
+		...typeof raw.tool === "string" ? { tool: raw.tool } : {},
+		...typeof raw.callRef === "string" ? { callRef: raw.callRef } : {},
+		storedStatus: raw.status,
+		...typeof raw.approver === "string" ? { approver: raw.approver } : {},
+		...typeof raw.reason === "string" ? { reason: raw.reason } : {},
+		createdAt: raw.createdAt,
+		expiresAt: raw.expiresAt,
+		...typeof raw.resume === "string" ? { resume: raw.resume } : {},
+		...raw.blockedReason === "awaiting_approval" ? { blockedReason: "awaiting_approval" } : {}
+	};
+}
+/**
+* Display entry with computed expiry — replica of server `withExpiry` (:297):
+* a `pending` OR `approved` record with `now > expiresAt` displays `expired`
+* (and loses the `awaiting_approval` overlay). Read-only: nothing is written.
+*/
+function withComputedExpiry(record, now) {
+	const { storedStatus, ...rest } = record;
+	const expiresInMs = storedStatus === "pending" || storedStatus === "approved" ? Math.max(0, record.expiresAt - now) : void 0;
+	const isComputedExpired = (storedStatus === "pending" || storedStatus === "approved") && now > record.expiresAt;
+	const status = isComputedExpired ? "expired" : storedStatus;
+	const { blockedReason, ...withoutOverlay } = rest;
+	return {
+		...withoutOverlay,
+		storedStatus,
+		status,
+		isComputedExpired,
+		...expiresInMs !== void 0 ? { expiresInMs } : {},
+		...status === "pending" && blockedReason !== void 0 ? { blockedReason } : {}
+	};
+}
+function compareCheckpoints(a, b) {
+	const aPending = a.status === "pending" ? 0 : 1;
+	const bPending = b.status === "pending" ? 0 : 1;
+	if (aPending !== bPending) return aPending - bPending;
+	if (aPending === 0) return a.expiresAt - b.expiresAt || a.createdAt - b.createdAt || a.id.localeCompare(b.id);
+	return b.createdAt - a.createdAt || b.expiresAt - a.expiresAt || a.id.localeCompare(b.id);
+}
+/**
+* Read approval checkpoints from `dir` (workspace dir, shared root,
+* `.pantheon`/`ledger` dir, or the store file). Missing file → `empty`;
+* unreadable/wrong-version file → `corrupt`; malformed records are counted
+* in `corruptEntries` while valid siblings still list. Computed expiry is
+* display-only — this reader never writes (unlike server `listCheckpoints`,
+* which persists the lazy transition). Never throws.
+*/
+function readApprovalCheckpoints(dir, options = {}) {
+	const now = Number.isFinite(options.now) ? options.now : Date.now();
+	const limit = clampLimit(options.limit, 50);
+	const store = loadStoreFile(dir);
+	if (store.missing) return emptyApprovalCheckpointsLoad();
+	if (store.topError !== void 0 || store.checkpointsRaw === null) return {
+		state: "corrupt",
+		checkpoints: [],
+		totalCheckpoints: 0,
+		overflowCount: 0,
+		corruptEntries: 0,
+		pendingCount: 0,
+		error: store.topError ?? store.checkpointsError ?? "approval-checkpoints.json: corrupt"
+	};
+	let corruptEntries = 0;
+	const valid = [];
+	for (const raw of store.checkpointsRaw) {
+		const parsed = parseCheckpointRecord(raw);
+		if (parsed === null) corruptEntries += 1;
+		else valid.push(parsed);
+	}
+	const entries = (options.sessionID === void 0 ? valid : valid.filter((c) => c.sessionID === options.sessionID)).map((c) => withComputedExpiry(c, now)).sort(compareCheckpoints);
+	const pending = entries.filter((c) => c.status === "pending");
+	const nextExpiry = pending.reduce((min, c) => min === void 0 ? c.expiresAt : Math.min(min, c.expiresAt), void 0);
+	return {
+		state: corruptEntries > 0 ? "corrupt" : "ok",
+		checkpoints: entries.slice(0, limit),
+		totalCheckpoints: entries.length,
+		overflowCount: Math.max(0, entries.length - limit),
+		corruptEntries,
+		pendingCount: pending.length,
+		...nextExpiry !== void 0 ? { nextExpiry } : {}
+	};
+}
+function parseDecisionRecord(raw) {
+	if (!isRecord$4(raw)) return null;
+	if (typeof raw.id !== "string" || raw.id === "") return null;
+	if (typeof raw.decision !== "string" || raw.decision === "") return null;
+	if (typeof raw.verdict !== "string" || raw.verdict === "") return null;
+	if (typeof raw.effect !== "string" || raw.effect === "") return null;
+	if (typeof raw.sessionID !== "string" || raw.sessionID === "") return null;
+	if (typeof raw.ts !== "number" || !Number.isFinite(raw.ts)) return null;
+	if (typeof raw.inputHash !== "string") return null;
+	if (typeof raw.hash !== "string") return null;
+	if (typeof raw.kind !== "string") return null;
+	if (typeof raw.policyVersion !== "number" || !Number.isFinite(raw.policyVersion)) return null;
+	const version = typeof raw.version === "number" && Number.isFinite(raw.version) ? raw.version : 0;
+	const policyVersion = raw.policyVersion;
+	const optionalMalformed = raw.provider !== void 0 && typeof raw.provider !== "string" || raw.model !== void 0 && typeof raw.model !== "string";
+	const provider = typeof raw.provider === "string" ? raw.provider : void 0;
+	const model = typeof raw.model === "string" ? raw.model : void 0;
+	const base = {
+		version,
+		kind: raw.kind,
+		policyVersion,
+		decision: raw.decision,
+		...provider !== void 0 ? { provider } : {},
+		...model !== void 0 ? { model } : {},
+		inputHash: raw.inputHash,
+		verdict: raw.verdict,
+		effect: raw.effect,
+		ts: raw.ts,
+		sessionID: raw.sessionID
+	};
+	let recomputed;
+	try {
+		recomputed = sha256Canonical(base);
+	} catch {
+		recomputed = void 0;
+	}
+	const hashValid = !optionalMalformed && version === 1 && DECISION_KINDS.has(raw.kind) && Number.isSafeInteger(policyVersion) && policyVersion >= 1 && HEX64_RE.test(raw.inputHash) && HEX64_RE.test(raw.hash) && recomputed !== void 0 && recomputed === raw.hash;
+	return {
+		id: raw.id,
+		version,
+		kind: raw.kind,
+		policyVersion,
+		decision: raw.decision,
+		...provider !== void 0 ? { provider } : {},
+		...model !== void 0 ? { model } : {},
+		inputHash: raw.inputHash,
+		verdict: raw.verdict,
+		effect: raw.effect,
+		ts: raw.ts,
+		sessionID: raw.sessionID,
+		hash: raw.hash,
+		hashValid
+	};
+}
+/**
+* Read Jev/policy decision receipts from `dir` (same resolution as
+* {@link readApprovalCheckpoints}). Missing file → `empty`; unreadable /
+* wrong-root-version file → `corrupt`; malformed records are counted in
+* `corruptEntries`. Tampered and unknown-version records are listed with
+* `hashValid: false`. Order and the optional `sessionID` filter mirror the
+* server `listDecisions` (:673): oldest first (`ts` asc, then `id`). When
+* the cap bites, the most recent records are kept and the rest reported in
+* `overflowCount`. Read-only; never throws.
+*/
+function readPolicyDecisions(dir, options = {}) {
+	const limit = clampLimit(options.limit, 50);
+	const store = loadStoreFile(dir);
+	if (store.missing) return emptyPolicyDecisionsLoad();
+	if (store.topError !== void 0 || store.decisionsRaw === null) return {
+		state: "corrupt",
+		decisions: [],
+		totalDecisions: 0,
+		overflowCount: 0,
+		corruptEntries: 0,
+		invalidHashCount: 0,
+		error: store.topError ?? store.decisionsError ?? "approval-checkpoints.json: corrupt"
+	};
+	let corruptEntries = 0;
+	const valid = [];
+	for (const raw of store.decisionsRaw) {
+		const parsed = parseDecisionRecord(raw);
+		if (parsed === null) corruptEntries += 1;
+		else valid.push(parsed);
+	}
+	const sorted = [...options.sessionID === void 0 ? valid : valid.filter((d) => d.sessionID === options.sessionID)].sort((a, b) => a.ts - b.ts || a.id.localeCompare(b.id));
+	const kept = limit === 0 ? [] : sorted.slice(-limit);
+	return {
+		state: corruptEntries > 0 ? "corrupt" : "ok",
+		decisions: kept,
+		totalDecisions: sorted.length,
+		overflowCount: Math.max(0, sorted.length - kept.length),
+		corruptEntries,
+		invalidHashCount: sorted.filter((d) => !d.hashValid).length
+	};
+}
+/**
+* Human countdown text for a computed-pending checkpoint (pure). `expired`
+* once the TTL has passed; whole units only (never a fake sub-second claim
+* beyond `<1m`).
+*/
+function formatApprovalCountdown(expiresInMs, isPt = false) {
+	if (!Number.isFinite(expiresInMs) || expiresInMs <= 0) return isPt ? "expirado" : "expired";
+	const totalSeconds = Math.ceil(expiresInMs / 1e3);
+	if (totalSeconds < 60) return isPt ? `expira em <1m` : `expires in <1m`;
+	const minutes = Math.floor(totalSeconds / 60);
+	const seconds = totalSeconds % 60;
+	const range = minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`;
+	return isPt ? `expira em ${range}` : `expires in ${range}`;
+}
 Object.freeze([
 	"auto",
 	"pt-BR",
@@ -534,7 +921,128 @@ const I18N = {
 function t(entry, lang) {
 	return lang === "pt-BR" ? entry.pt : entry.en;
 }
-new Intl.Segmenter(void 0, { granularity: "grapheme" });
+//#endregion
+//#region src/sidebar-width.ts
+const GRAPHEMES = new Intl.Segmenter(void 0, { granularity: "grapheme" });
+/** A grapheme the host draws two cells wide: emoji presentation, an extended
+*  pictograph (a bare `❤` counts too, exactly as the host's `emoji-regex`
+*  does) and a regional-indicator pair (a flag). */
+const EMOJI_GLYPH = /\p{Emoji_Presentation}|\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
+/** VS16 asks for emoji presentation; without it `1` is one cell, with it the
+*  keycap sequence is drawn as one two-cell glyph. */
+const EMOJI_PRESENTATION_SELECTOR = "️";
+/** Unicode default-ignorable code points carry no width of their own. */
+const IGNORABLE_GLYPH = /^\p{Default_Ignorable_Code_Point}$/u;
+/** East Asian Wide/Fullwidth ranges — two cells, never the ambiguous width
+*  (the host measures ambiguous as narrow, so `▸`/`✓`/`—` stay one cell).
+*  Generated from the host's own measurement (`string-width` over every code
+*  point, emoji excluded), so this table can be regenerated verbatim when the
+*  host upgrades its Unicode data instead of being hand-edited. */
+const CELL_WIDE_RANGES = [
+	[4352, 4446],
+	[9001, 9002],
+	[9776, 9783],
+	[9866, 9871],
+	[11904, 11929],
+	[11931, 12019],
+	[12032, 12245],
+	[12272, 12335],
+	[12337, 12348],
+	[12350, 12350],
+	[12353, 12438],
+	[12441, 12543],
+	[12549, 12591],
+	[12593, 12643],
+	[12645, 12686],
+	[12688, 12773],
+	[12783, 12830],
+	[12832, 12871],
+	[12880, 12950],
+	[12952, 12952],
+	[12954, 42124],
+	[42128, 42182],
+	[43360, 43388],
+	[44032, 55203],
+	[63744, 64255],
+	[65040, 65049],
+	[65072, 65106],
+	[65108, 65126],
+	[65128, 65131],
+	[65281, 65376],
+	[65504, 65510],
+	[94176, 94180],
+	[94192, 94198],
+	[94208, 101594],
+	[101631, 101664],
+	[101760, 101874],
+	[101888, 102801],
+	[102816, 102866],
+	[110576, 110579],
+	[110581, 110587],
+	[110589, 110590],
+	[110592, 110888],
+	[110898, 110898],
+	[110928, 110930],
+	[110933, 110933],
+	[110948, 110952],
+	[110960, 111355],
+	[119552, 119638],
+	[119648, 119670],
+	[127488, 127488],
+	[127504, 127513],
+	[127515, 127534],
+	[127536, 127537],
+	[127547, 127547],
+	[127552, 127560],
+	[127584, 127589],
+	[131072, 196605],
+	[196608, 262141]
+];
+/** One code point the terminal draws no cell for: control characters, the
+*  zero-width joiners/marks, combining marks and variation selectors. */
+function isZeroWidthCodePoint(code, glyph) {
+	if (code <= 31 || code >= 127 && code <= 159) return true;
+	if (code >= 8203 && code <= 8207) return true;
+	if (code === 65279) return true;
+	if (code >= 768 && code <= 879) return true;
+	if (code >= 6832 && code <= 6911) return true;
+	if (code >= 7616 && code <= 7679) return true;
+	if (code >= 8400 && code <= 8447) return true;
+	if (code >= 65024 && code <= 65039) return true;
+	if (code >= 65056 && code <= 65071) return true;
+	if (code >= 917760 && code <= 917999) return true;
+	if (code >= 55296 && code <= 57343) return true;
+	return IGNORABLE_GLYPH.test(glyph);
+}
+function isWideCodePoint(code) {
+	for (const [low, high] of CELL_WIDE_RANGES) {
+		if (code < low) return false;
+		if (code <= high) return true;
+	}
+	return false;
+}
+/** Cells one grapheme occupies. */
+function graphemeWidth(segment) {
+	if (EMOJI_GLYPH.test(segment)) return 2;
+	if (segment.length > 1 && segment.includes(EMOJI_PRESENTATION_SELECTOR)) return 2;
+	let width = 0;
+	for (const glyph of segment) {
+		const code = glyph.codePointAt(0) ?? 0;
+		if (isZeroWidthCodePoint(code, glyph)) continue;
+		width += isWideCodePoint(code) ? 2 : 1;
+	}
+	return width;
+}
+/** Terminal cells `value` occupies — the unit every column in this plugin is
+*  measured in. Mirrors the host (that is how `@opentui/core` sizes a text
+*  run): emoji count as two cells, East Asian Wide/Fullwidth as two, East
+*  Asian Ambiguous as one, combining marks and variation selectors as none.
+*  Pure. */
+function cellWidth(value) {
+	let width = 0;
+	for (const { segment } of GRAPHEMES.segment(value)) width += graphemeWidth(segment);
+	return width;
+}
 /** Replica of the server `ID_PATTERN` (declarative-workflows.ts). */
 const WORKFLOW_ID_PATTERN = /^pantheon-[a-z0-9]+(-[a-z0-9]+)*$/;
 function emptyWorkflowDiscovery() {
@@ -736,6 +1244,28 @@ function discoverWorkflowManifests(workspaceDir, opts = {}) {
 * applies the draft through injected writers, `reset` drops it. The disk
 * never changes before save.
 */
+const ELLIPSIS = "…";
+/** Grapheme-safe prefix of `text` fitting `budget` cells. */
+function takeCells(text, budget) {
+	if (budget <= 0) return "";
+	let cut = "";
+	let used = 0;
+	for (const { segment } of GRAPHEMES.segment(text)) {
+		const width = cellWidth(segment);
+		if (used + width > budget) break;
+		cut += segment;
+		used += width;
+	}
+	return cut;
+}
+/** End-ellipsis clamp to `width` cells; short text passes through. */
+function ellipsizeEnd(text, width) {
+	const budget = Math.max(0, Math.floor(width));
+	if (budget <= 0) return "";
+	if (cellWidth(text) <= budget) return text;
+	if (budget === 1) return ELLIPSIS;
+	return `${takeCells(text, budget - 1).replace(/\s+$/, "")}${ELLIPSIS}`;
+}
 /** Mirrors routing.yml `behaviors:` — drift-pinned by the registry test. */
 const SETTINGS_BEHAVIORS = Object.freeze([
 	{
@@ -1139,36 +1669,263 @@ function buildAboutTab(version, extra) {
 		groups
 	};
 }
-//#endregion
-//#region src/memory-state.ts
+const KNOWN_TABLES = [
+	"memories",
+	"context_checkpoints",
+	"manual_goals",
+	"memory_edges"
+];
+function openReadOnlyDb(dbPath) {
+	const { DatabaseSync } = (typeof require === "function" ? require : (0, node_module.createRequire)(require("url").pathToFileURL(__filename).href))("node:sqlite");
+	return new DatabaseSync(dbPath, { readOnly: true });
+}
+function memoryDbPath(workspaceDir) {
+	return (0, node_path.join)(workspaceDir, ".pantheon", "memory", "memory.db");
+}
+function tableExists$1(db, name) {
+	return typeof db.prepare("SELECT name FROM sqlite_master WHERE type IN ('table','view') AND name = ?").get(name)?.name === "string";
+}
+function countRows(db, table) {
+	const row = db.prepare(`SELECT count(*) AS cnt FROM "${table}"`).get();
+	const value = Number(row?.cnt ?? 0);
+	return Number.isFinite(value) ? value : 0;
+}
+function shortError(err) {
+	return err instanceof Error ? err.message : String(err);
+}
+function emptyStats(error) {
+	return {
+		state: error !== void 0 ? "corrupt" : "empty",
+		counts: {
+			memories: 0,
+			contextCheckpoints: 0,
+			manualGoals: 0,
+			memoryEdges: 0
+		},
+		ftsPresent: false,
+		total: 0,
+		error
+	};
+}
 /**
-* memory-state.ts — Pure read-only browser for the unified memory store
-* (`.pantheon/memory/memory.db`) in the TUI Artifacts tab.
-*
-* Self-contained by bundle rule: this module must NOT import from
-* `src/pantheon/**`. It replicates the READ contract of the server-side
-* `memory-store.mjs` (tables `memories` + FTS5 `memories_fts` with
-* columns namespace/key/value, `context_checkpoints`, `manual_goals`,
-* `memory_edges`) and the FTS query construction of
-* `native-memory-tools.ts` (`memory_search`: quoted prefix terms joined
-* with OR, BM25 ordered), drift-pinned by `tests/tui-memory.test.mjs`.
-*
-* Read-only enforcement: the database is opened with node:sqlite
-* `DatabaseSync(path, { readOnly: true })` — the same mechanism as
-* `cost-data.ts` (`new DatabaseSync(dbPath, { readOnly: true })`) and
-* `legacy-audit.ts` (createRequire + readOnly option). No write path
-* exists in this module: every statement is a SELECT (plus the
-* `sqlite_master` probes), the file is never created (missing DB is the
-* empty state, checked before opening), and connections are closed in
-* `finally`. The sqlite load is deliberately spelled through `req(...)`
-* like `legacy-audit.ts` so the GUI bundle (which must not pull a static
-* sqlite require) is unaffected.
-*
-* Three-state contract (precedent `cockpit-state.ts`): missing DB =
-* `empty`, readable DB = `ok` (missing tables count 0, honestly), open or
-* query failure on a present file = `corrupt` (banner data, never thrown,
-* never shown as empty). Search/traverse follow the same contract.
+* Open the memory DB read-only once and run `fn`. Missing file short-
+* circuits to `null` (empty). Any open/query failure propagates to the
+* caller, which maps it to the corrupt state — this helper never writes
+* and always closes.
 */
+function withReadOnlyDb(workspaceDir, fn) {
+	if (!workspaceDir) return null;
+	const dbPath = memoryDbPath(workspaceDir);
+	if (!(0, node_fs.existsSync)(dbPath)) return null;
+	const db = openReadOnlyDb(dbPath);
+	try {
+		return fn(db);
+	} finally {
+		try {
+			db.close();
+		} catch {}
+	}
+}
+/**
+* Per-table counts for the unified memory store. Missing tables count 0
+* (honest empty). Missing DB = `empty`; unreadable present DB = `corrupt`.
+* Never throws, never writes.
+*/
+function readMemoryStats(workspaceDir) {
+	try {
+		return withReadOnlyDb(workspaceDir, (db) => {
+			const present = new Set(KNOWN_TABLES.filter((table) => tableExists$1(db, table)));
+			const counts = {
+				memories: present.has("memories") ? countRows(db, "memories") : 0,
+				contextCheckpoints: present.has("context_checkpoints") ? countRows(db, "context_checkpoints") : 0,
+				manualGoals: present.has("manual_goals") ? countRows(db, "manual_goals") : 0,
+				memoryEdges: present.has("memory_edges") ? countRows(db, "memory_edges") : 0
+			};
+			const ftsPresent = tableExists$1(db, "memories_fts");
+			const total = counts.memories + counts.contextCheckpoints + counts.manualGoals + counts.memoryEdges;
+			return {
+				state: present.size > 0 ? "ok" : "empty",
+				counts,
+				ftsPresent,
+				total,
+				error: void 0
+			};
+		}) ?? emptyStats();
+	} catch (err) {
+		return emptyStats(shortError(err));
+	}
+}
+/**
+* Sanitize a free-text query into a safe FTS5 MATCH expression: only word
+* tokens survive (every FTS operator/quote/paren char is dropped), each
+* token becomes a quoted prefix term, terms join with OR — mirroring
+* `memory_search` in `native-memory-tools.ts`. Returns `''` when the
+* query has no usable tokens (callers must not run an empty MATCH).
+*/
+function sanitizeFtsQuery(query) {
+	return (String(query ?? "").match(/[\p{L}\p{N}_]+/gu) ?? []).map((token) => `"${token.replace(/"/g, "\"\"")}"*`).join(" OR ");
+}
+function toHit(row) {
+	const value = typeof row.value === "string" ? row.value : String(row.value ?? "");
+	const id = typeof row.id === "number" ? row.id : Number(row.id);
+	return {
+		id: Number.isFinite(id) ? id : void 0,
+		namespace: typeof row.namespace === "string" ? row.namespace : String(row.namespace ?? ""),
+		key: typeof row.key === "string" ? row.key : String(row.key ?? ""),
+		value,
+		excerpt: ellipsizeEnd(value.replace(/\s+/g, " ").trim(), 80),
+		createdAt: typeof row.created_at === "string" ? row.created_at : void 0
+	};
+}
+/**
+* Bounded FTS5 search (≤ {@link MEMORY_SEARCH_MAX_HITS} hits, full values
+* kept on each hit, clipped excerpts for display). Falls back to a
+* parameterized LIKE search when the FTS table/MATCH is unavailable on a
+* readable DB (`via: 'like'`). Missing DB = `empty`; unreadable DB =
+* `corrupt`. Never throws — hostile queries (`"`, `OR`, `*`, parens) are
+* sanitized to plain tokens first.
+*/
+function searchMemories(workspaceDir, query) {
+	const ftsExpr = sanitizeFtsQuery(query);
+	if (ftsExpr === "") return {
+		state: "empty",
+		hits: [],
+		via: "none",
+		overflowCount: 0,
+		error: void 0
+	};
+	try {
+		return withReadOnlyDb(workspaceDir, (db) => {
+			if (!tableExists$1(db, "memories")) return {
+				state: "empty",
+				hits: [],
+				via: "none",
+				overflowCount: 0,
+				error: void 0
+			};
+			if (tableExists$1(db, "memories_fts")) try {
+				const totalRow = db.prepare(`SELECT count(*) AS cnt FROM memories_fts
+                 JOIN memories m ON m.id = memories_fts.rowid
+                 WHERE memories_fts MATCH ?`).get(ftsExpr);
+				const totalHits = Number(totalRow?.cnt ?? 0);
+				const rows = db.prepare(`SELECT m.id, m.namespace, m.key, m.value, m.created_at
+                 FROM memories_fts
+                 JOIN memories m ON m.id = memories_fts.rowid
+                 WHERE memories_fts MATCH ?
+                 ORDER BY bm25(memories_fts) LIMIT ?`).all(ftsExpr, 21);
+				if (rows.length > 0) return {
+					state: "ok",
+					hits: rows.slice(0, 20).map(toHit),
+					via: "fts",
+					overflowCount: Math.max(0, (Number.isFinite(totalHits) ? totalHits : rows.length) - 20),
+					error: void 0
+				};
+				return {
+					state: "empty",
+					hits: [],
+					via: "fts",
+					overflowCount: 0,
+					error: void 0
+				};
+			} catch {}
+			const tokens = String(query ?? "").match(/[\p{L}\p{N}_]+/gu) ?? [];
+			const clauses = tokens.map(() => "(m.key LIKE ? OR m.value LIKE ? OR m.namespace LIKE ?)").join(" OR ");
+			const params = [];
+			for (const token of tokens) {
+				const pattern = `%${token}%`;
+				params.push(pattern, pattern, pattern);
+			}
+			const totalRow = db.prepare(`SELECT count(*) AS cnt FROM memories m WHERE ${clauses}`).get(...params);
+			const totalHits = Number(totalRow?.cnt ?? 0);
+			const rows = db.prepare(`SELECT m.id, m.namespace, m.key, m.value, m.created_at
+             FROM memories m WHERE ${clauses} LIMIT ?`).all(...params, 21);
+			return {
+				state: rows.length > 0 ? "ok" : "empty",
+				hits: rows.slice(0, 20).map(toHit),
+				via: "like",
+				overflowCount: Math.max(0, (Number.isFinite(totalHits) ? totalHits : rows.length) - 20),
+				error: void 0
+			};
+		}) ?? {
+			state: "empty",
+			hits: [],
+			via: "none",
+			overflowCount: 0,
+			error: void 0
+		};
+	} catch (err) {
+		return {
+			state: "corrupt",
+			hits: [],
+			via: "none",
+			overflowCount: 0,
+			error: shortError(err)
+		};
+	}
+}
+/**
+* 1-hop neighbors of a `(type, id)` node, both directions
+* (outgoing `from_* = node` and incoming `to_* = node`), ≤
+* {@link MEMORY_TRAVERSE_MAX_NEIGHBORS}. Depth is fixed at 1 in this
+* phase and labeled as such on the load. SELECT-only; missing DB/edges
+* table = `empty`; unreadable DB = `corrupt`. Never throws.
+*/
+function traverseMemory1Hop(workspaceDir, nodeType, nodeId) {
+	try {
+		return withReadOnlyDb(workspaceDir, (db) => {
+			if (!tableExists$1(db, "memory_edges")) return {
+				state: "empty",
+				depth: 1,
+				neighbors: [],
+				overflowCount: 0,
+				error: void 0
+			};
+			const totalRow = db.prepare(`SELECT count(*) AS cnt FROM memory_edges
+             WHERE (from_type = ? AND from_id = ?) OR (to_type = ? AND to_id = ?)`).get(nodeType, nodeId, nodeType, nodeId);
+			const totalNeighbors = Number(totalRow?.cnt ?? 0);
+			const rows = db.prepare(`SELECT 'out' AS direction, from_type, from_id, edge, to_type, to_id
+             FROM memory_edges WHERE from_type = ? AND from_id = ?
+             UNION ALL
+             SELECT 'in' AS direction, from_type, from_id, edge, to_type, to_id
+             FROM memory_edges WHERE to_type = ? AND to_id = ?
+             LIMIT ?`).all(nodeType, nodeId, nodeType, nodeId, 51);
+			const neighbors = rows.slice(0, 50).map((row) => {
+				const direction = row.direction === "in" ? "in" : "out";
+				return {
+					direction,
+					edge: String(row.edge ?? ""),
+					fromType: String(row.from_type ?? ""),
+					fromId: String(row.from_id ?? ""),
+					toType: String(row.to_type ?? ""),
+					toId: String(row.to_id ?? ""),
+					neighborType: direction === "out" ? String(row.to_type ?? "") : String(row.from_type ?? ""),
+					neighborId: direction === "out" ? String(row.to_id ?? "") : String(row.from_id ?? "")
+				};
+			});
+			return {
+				state: neighbors.length > 0 ? "ok" : "empty",
+				depth: 1,
+				neighbors,
+				overflowCount: Math.max(0, (Number.isFinite(totalNeighbors) ? totalNeighbors : rows.length) - 50),
+				error: void 0
+			};
+		}) ?? {
+			state: "empty",
+			depth: 1,
+			neighbors: [],
+			overflowCount: 0,
+			error: void 0
+		};
+	} catch (err) {
+		return {
+			state: "corrupt",
+			depth: 1,
+			neighbors: [],
+			overflowCount: 0,
+			error: shortError(err)
+		};
+	}
+}
 //#endregion
 //#region src/mermaid-ascii.ts
 function cleanLabel(raw) {
@@ -1611,6 +2368,190 @@ function renderMermaidToUnicode(rawLines, maxWidth = 76) {
 		lines: rawLines.map((l) => `  ${l.trim()}`).filter((l) => l.trim().length > 0)
 	};
 }
+const PLAYBOOK_EXCERPT_MAX_CHARS = 2e3;
+const DEFAULT_PLAYBOOK_MAX_LINES = 120;
+const RULE_RE = /^- \[(candidate|proven|anti_pattern)\]\s+(.+?)\s+:: cause:\s*(.+?)\s+:: id:([0-9a-f]{8,64})\s*(?::: at:(\S+))?\s*$/;
+const VALID_STATUSES = /* @__PURE__ */ new Set([
+	"candidate",
+	"proven",
+	"anti_pattern"
+]);
+function sortRank(entry) {
+	if (entry.antiPatternOnly) return 2;
+	if (entry.status === "proven" || entry.derivedStatus === "proven") return 0;
+	return 1;
+}
+/** Bounded excerpt for parsed rules — mirrors `getPlaybookExcerpt` semantics. */
+function playbookRulesExcerpt(rules, maxLines = 20, maxChars = PLAYBOOK_EXCERPT_MAX_CHARS) {
+	const sorted = [...rules.filter((rule) => rule.status !== "anti_pattern")].sort((a, b) => {
+		const rank = (rule) => rule.status === "proven" ? 0 : 1;
+		const byStatus = rank(a) - rank(b);
+		if (byStatus !== 0) return byStatus;
+		return a.at < b.at ? 1 : a.at > b.at ? -1 : 0;
+	});
+	const lines = [];
+	let chars = 0;
+	for (const rule of sorted) {
+		if (lines.length >= maxLines) break;
+		const line = `- [${rule.status}] ${rule.rule}`;
+		if (chars + line.length + 1 > maxChars && lines.length > 0) break;
+		lines.push(line);
+		chars += line.length + 1;
+	}
+	return lines.join("\n");
+}
+function parsePlaybookFile(content, file) {
+	const lines = content.split(/\r?\n/);
+	if (lines[0]?.trim() !== "---") return {
+		ok: false,
+		error: "missing frontmatter opening ---"
+	};
+	const closeIndex = lines.findIndex((line, index) => index > 0 && line.trim() === "---");
+	if (closeIndex < 0) return {
+		ok: false,
+		error: "missing frontmatter closing ---"
+	};
+	let stack = "";
+	let status;
+	let maxLines = DEFAULT_PLAYBOOK_MAX_LINES;
+	let updatedAt = "";
+	for (const line of lines.slice(1, closeIndex)) {
+		const match = /^(stack|status|maxLines|updatedAt):\s*(.+)$/.exec(line.trim());
+		if (!match) continue;
+		const key = match[1];
+		const value = (match[2] ?? "").trim();
+		if (key === "stack") stack = value.replace(/^["']|["']$/g, "");
+		else if (key === "status") {
+			if (!VALID_STATUSES.has(value)) return {
+				ok: false,
+				error: `invalid frontmatter status: ${value}`
+			};
+			status = value;
+		} else if (key === "maxLines") {
+			const parsed = Number(value);
+			if (!Number.isInteger(parsed) || parsed <= 0) return {
+				ok: false,
+				error: `invalid frontmatter maxLines: ${value}`
+			};
+			maxLines = parsed;
+		} else if (key === "updatedAt") updatedAt = value;
+	}
+	if (stack === "") return {
+		ok: false,
+		error: "frontmatter stack is missing or empty"
+	};
+	const rules = [];
+	for (const line of lines.slice(closeIndex + 1)) {
+		const match = RULE_RE.exec(line);
+		if (!match) continue;
+		rules.push({
+			status: match[1],
+			rule: match[2] ?? "",
+			rootCause: match[3] ?? "",
+			id: match[4] ?? "",
+			at: match[5] ?? updatedAt
+		});
+	}
+	const proven = rules.filter((rule) => rule.status === "proven").length;
+	const candidate = rules.filter((rule) => rule.status === "candidate").length;
+	const antiPattern = rules.filter((rule) => rule.status === "anti_pattern").length;
+	const antiPatternOnly = rules.length > 0 && proven === 0 && candidate === 0 && antiPattern > 0;
+	const derivedStatus = antiPatternOnly ? "anti_pattern" : proven > 0 ? "proven" : "candidate";
+	return {
+		ok: true,
+		entry: {
+			stack,
+			file,
+			status: status ?? derivedStatus,
+			derivedStatus,
+			maxLines,
+			updatedAt,
+			rules,
+			ruleCounts: {
+				proven,
+				candidate,
+				antiPattern,
+				total: rules.length
+			},
+			excerpt: playbookRulesExcerpt(rules),
+			antiPatternOnly: status === "anti_pattern" ? true : antiPatternOnly
+		}
+	};
+}
+/**
+* List `.pantheon/playbooks/*.md` read-only, sorted proven → candidate →
+* anti-pattern-only. Files without valid frontmatter are corrupt entries.
+* Never throws, never writes.
+*/
+function listPlaybooks(workspaceDir) {
+	const dir = (0, node_path.join)(workspaceDir, ".pantheon", "playbooks");
+	if (!workspaceDir || !(0, node_fs.existsSync)(dir)) return {
+		state: "empty",
+		playbooks: [],
+		corruptEntries: [],
+		corruptCount: 0,
+		overflowCount: 0,
+		totalFiles: 0
+	};
+	let names;
+	try {
+		names = (0, node_fs.readdirSync)(dir).filter((name) => name.endsWith(".md")).sort();
+	} catch {
+		return {
+			state: "corrupt",
+			playbooks: [],
+			corruptEntries: [{
+				file: (0, node_path.basename)(dir),
+				error: "playbooks directory unreadable"
+			}],
+			corruptCount: 1,
+			overflowCount: 0,
+			totalFiles: 0
+		};
+	}
+	if (names.length === 0) return {
+		state: "empty",
+		playbooks: [],
+		corruptEntries: [],
+		corruptCount: 0,
+		overflowCount: 0,
+		totalFiles: 0
+	};
+	const playbooks = [];
+	const corruptEntries = [];
+	for (const name of names) {
+		let content;
+		try {
+			content = (0, node_fs.readFileSync)((0, node_path.join)(dir, name), "utf8");
+		} catch (err) {
+			corruptEntries.push({
+				file: name,
+				error: err instanceof Error ? err.message : "unreadable file"
+			});
+			continue;
+		}
+		const parsed = parsePlaybookFile(content, name);
+		if (!parsed.ok) corruptEntries.push({
+			file: name,
+			error: parsed.error
+		});
+		else playbooks.push(parsed.entry);
+	}
+	const listed = [...playbooks].sort((a, b) => {
+		const byRank = sortRank(a) - sortRank(b);
+		if (byRank !== 0) return byRank;
+		if (a.updatedAt !== b.updatedAt) return a.updatedAt < b.updatedAt ? 1 : -1;
+		return a.stack.localeCompare(b.stack);
+	}).slice(0, 50);
+	return {
+		state: corruptEntries.length > 0 ? "corrupt" : listed.length > 0 ? "ok" : "empty",
+		playbooks: listed,
+		corruptEntries,
+		corruptCount: corruptEntries.length,
+		overflowCount: Math.max(0, playbooks.length - listed.length),
+		totalFiles: names.length
+	};
+}
 const GFM_ALERT_RE = /^>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i;
 function resolveArtifactRoots(workspaceDir) {
 	const roots = [];
@@ -2015,14 +2956,87 @@ function formatArtifactAge(modifiedMs, now = Date.now(), isPt = false) {
 	if (months < 12) return isPt ? `${months}m\u00EAs` : `${months}mo`;
 	return `${Math.floor(months / 12)}y`;
 }
-//#endregion
-//#region src/autonomy-state.ts
+/**
+* Memory subsection lines: stats always (when readable), FTS search hits
+* when `query` is given (the Artifacts search box drives it), plus the
+* 1-hop neighbors of the first hit labeled `depth 1`.
+*/
+function buildMemorySectionLines(workspaceDir, opts) {
+	const lang = opts?.isPt ? "pt-BR" : "en";
+	const lines = [`◆ ${t(I18N.memoryPlaybooks.memoryTitle, lang)} — .pantheon/memory/memory.db`];
+	const stats = readMemoryStats(workspaceDir);
+	if (stats.state === "corrupt") {
+		lines.push(`⚠ ${t(I18N.memoryPlaybooks.memoryCorrupt, lang)}${stats.error ? `: ${stats.error}` : ""}`);
+		return lines;
+	}
+	if (stats.state === "empty") {
+		lines.push(t(I18N.memoryPlaybooks.memoryMissing, lang));
+		return lines;
+	}
+	lines.push(`memories ${stats.counts.memories} · checkpoints ${stats.counts.contextCheckpoints} · manual goals ${stats.counts.manualGoals} · edges ${stats.counts.memoryEdges} · FTS ${stats.ftsPresent ? "yes" : "no"}`);
+	const query = (opts?.query ?? "").trim();
+	if (query === "") {
+		lines.push(t(I18N.memoryPlaybooks.memorySearchHint, lang));
+		return lines;
+	}
+	const search = searchMemories(workspaceDir, query);
+	if (search.state === "corrupt") {
+		lines.push(`⚠ ${t(I18N.memoryPlaybooks.memoryCorrupt, lang)}${search.error ? `: ${search.error}` : ""}`);
+		return lines;
+	}
+	if (search.hits.length === 0) {
+		lines.push(t(I18N.memoryPlaybooks.memoryNoHits, lang));
+		return lines;
+	}
+	for (const hit of search.hits) lines.push(`- [${hit.namespace}] ${hit.key}: ${hit.excerpt}`);
+	if (search.overflowCount > 0) lines.push(`+${search.overflowCount} more (≤20 hits)`);
+	const first = search.hits[0];
+	const walk = traverseMemory1Hop(workspaceDir, "memory", first.key);
+	if (walk.state === "corrupt") lines.push(`⚠ 1-hop: ${walk.error ?? "corrupt"}`);
+	else if (walk.neighbors.length === 0) lines.push(`1-hop (depth 1) of memory:${first.key}: —`);
+	else {
+		const rendered = walk.neighbors.map((neighbor) => `${neighbor.direction === "out" ? "→" : "←"} ${neighbor.neighborType}:${neighbor.neighborId} (${neighbor.edge})`).join(" · ");
+		lines.push(`1-hop (depth 1) of memory:${first.key}: ${rendered}`);
+	}
+	return lines;
+}
+/**
+* Playbooks subsection lines: proven → candidate playbooks with bounded
+* excerpt previews, then anti-pattern-only playbooks visually separated
+* with status + rule count only (their rule text is excluded, mirroring
+* `getPlaybookExcerpt`). Corrupt files banner and list by filename.
+*/
+function buildPlaybooksSectionLines(workspaceDir, opts) {
+	const lang = opts?.isPt ? "pt-BR" : "en";
+	const lines = [`◆ ${t(I18N.memoryPlaybooks.playbooksTitle, lang)} — .pantheon/playbooks`];
+	const load = listPlaybooks(workspaceDir);
+	if (load.state === "empty") {
+		lines.push(t(I18N.memoryPlaybooks.playbooksMissing, lang));
+		return lines;
+	}
+	if (load.corruptCount > 0) {
+		lines.push(`⚠ ${t(I18N.memoryPlaybooks.playbooksCorrupt, lang)} (${load.corruptCount})`);
+		for (const corrupt of load.corruptEntries) lines.push(`- ${corrupt.file}: ${corrupt.error}`);
+	}
+	const main = load.playbooks.filter((entry) => !entry.antiPatternOnly);
+	const antiPattern = load.playbooks.filter((entry) => entry.antiPatternOnly);
+	for (const entry of main) {
+		lines.push(`- [${entry.status}] ${entry.stack} · ${entry.ruleCounts.total} rule(s)${entry.updatedAt ? ` · ${entry.updatedAt}` : ""}`);
+		if (entry.excerpt !== "") for (const excerptLine of entry.excerpt.split("\n")) lines.push(`  ${excerptLine}`);
+	}
+	if (antiPattern.length > 0) {
+		lines.push(t(I18N.memoryPlaybooks.antiPatternSection, lang));
+		for (const entry of antiPattern) lines.push(`- [anti_pattern] ${entry.stack} · ${entry.ruleCounts.antiPattern} anti-pattern rule(s) excluded · ${entry.ruleCounts.total} total`);
+	}
+	if (load.overflowCount > 0) lines.push(`+${load.overflowCount} more playbook(s)`);
+	return lines;
+}
 const DEFAULT_GOAL_LOOP_PREFS = {
 	enabled: false,
 	cooldownMs: 5e3,
 	maxContinuations: 25
 };
-Object.freeze(["enabled", "disabled"]);
+const GOAL_LOOP_ENABLED_CYCLE = Object.freeze(["enabled", "disabled"]);
 const MAX_CONTINUATIONS_CYCLE = Object.freeze([
 	"10",
 	"25",
@@ -2068,377 +3082,173 @@ function parseUsd(cell) {
 	const value = Number(cell.replace("$", ""));
 	return Number.isFinite(value) && value > 0 ? value : null;
 }
-const APPROVAL_CHECKPOINTS_FILENAME = "approval-checkpoints.json";
-function emptyApprovalCheckpointsLoad() {
+function goalStatusLabel(statusText, isPt) {
+	if (!isPt) return statusText;
+	if (statusText === "done") return "concluída";
+	if (statusText === "in_progress") return "em andamento";
+	if (statusText === "pending") return "pendente";
+	if (statusText === "unknown") return "desconhecido";
+	return statusText;
+}
+function buildGoalsGroup(input) {
+	const lang = input.isPt ? "pt-BR" : "en";
+	const { goals } = input;
+	const rows = [{
+		id: "autonomy.goals.summary",
+		name: t(I18N.autonomy.persistedGoalsName, lang),
+		value: goals.state === "empty" ? "0" : `${goals.goals.length}`,
+		note: goals.state === "empty" ? input.isPt ? "nenhuma meta persistida em disco (.pantheon/goals) · metas manuais da memória ignoradas" : "no persisted goals on disk (.pantheon/goals) · manual memory goals ignored" : input.isPt ? `${goals.totalGoalFiles} arquivo(s) GoalStore · ${goals.skippedManualCount} manual(is) ignorado(s) · valores acima são configuração` : `${goals.totalGoalFiles} GoalStore file(s) · ${goals.skippedManualCount} manual skipped · rows above are config values`
+	}, {
+		id: "autonomy.goals.runner",
+		name: t(I18N.autonomy.runnerLiveName, lang),
+		value: t(I18N.autonomy.runnerLiveValue, lang),
+		note: input.isPt ? "timers e contadores ao vivo do runner ficam em memória e não são lidos — só campos persistidos (status, objective, continuationCount)" : "runner live timers/counters are in-memory and not read — persisted fields only (status, objective, continuationCount)"
+	}];
+	if (goals.corruptCount > 0) rows.push({
+		id: "autonomy.goals.corrupt",
+		name: t(I18N.autonomy.persistedGoalsName, lang),
+		value: t(I18N.autonomy.corruptValue, lang),
+		note: input.isPt ? `${goals.corruptCount} arquivo(s) de meta corrompido(s) — estado desconhecido, não vazio` : `${goals.corruptCount} corrupt goal file(s) — state unknown, not empty`
+	});
+	goals.goals.slice(0, 10).forEach((goal, index) => {
+		rows.push({
+			id: `autonomy.goals.entry.${index}`,
+			name: goal.sessionShort,
+			value: goalStatusLabel(goal.statusText, input.isPt),
+			note: `${goal.objectivePreview} · continuations ${goal.continuationCount}/${input.maxContinuations} (${input.isPt ? "config" : "config"}) · ${input.isPt ? "persistido" : "persisted"}`
+		});
+	});
+	const hiddenByBuilder = Math.max(0, goals.goals.length - 10);
+	if (hiddenByBuilder > 0 || goals.overflowCount > 0) rows.push({
+		id: "autonomy.goals.overflow",
+		name: t(I18N.autonomy.persistedGoalsName, lang),
+		value: `+${hiddenByBuilder + goals.overflowCount}`,
+		note: input.isPt ? `mais ${hiddenByBuilder + goals.overflowCount} meta(s) persistente(s) não listadas aqui` : `+${hiddenByBuilder + goals.overflowCount} more persisted goal(s) not listed here`
+	});
 	return {
-		state: "empty",
-		checkpoints: [],
-		totalCheckpoints: 0,
-		overflowCount: 0,
-		corruptEntries: 0,
-		pendingCount: 0
+		title: t(I18N.autonomy.groupGoalsPersisted, lang),
+		rows
 	};
 }
-function emptyPolicyDecisionsLoad() {
+function buildSchedulesGroup(input) {
+	const lang = input.isPt ? "pt-BR" : "en";
+	const { schedules } = input;
+	const rows = [{
+		id: "autonomy.schedules.summary",
+		name: t(I18N.autonomy.schedulesName, lang),
+		value: schedules.state === "corrupt" ? "?" : `${schedules.totalSchedules}`,
+		note: schedules.state === "corrupt" ? input.isPt ? "store corrompido — runner falha fechado, estado desconhecido (não vazio)" : "store corrupt — runner fails closed, state unknown (not empty)" : input.isPt ? "somente leitura — pausar/remover agendamentos chega em fase posterior" : "read-only — pause/remove actions arrive in a later phase"
+	}];
+	if (schedules.corruptCount > 0) rows.push({
+		id: "autonomy.schedules.corrupt",
+		name: t(I18N.autonomy.schedulesName, lang),
+		value: t(I18N.autonomy.corruptValue, lang),
+		note: schedules.error ?? "schedules.json: corrupt"
+	});
+	schedules.schedules.slice(0, 10).forEach((schedule, index) => {
+		const expr = schedule.cron !== void 0 ? schedule.cron : schedule.intervalMs !== void 0 ? `interval ${schedule.intervalMs}ms` : schedule.triggerEvents.length > 0 ? schedule.triggerEvents.join(", ") : "—";
+		const nextText = schedule.nextRunSource === "runner" ? t(I18N.memoryPlaybooks.nextComputedByRunner, lang) : schedule.nextRunText;
+		const rate = schedule.maxRunsPerWindow !== void 0 ? ` · max ${schedule.maxRunsPerWindow}/${schedule.windowMs ?? "?"}ms` : "";
+		rows.push({
+			id: `autonomy.schedules.entry.${index}`,
+			name: schedule.id,
+			value: schedule.enabledText,
+			note: `${schedule.kind} · ${expr}${schedule.timezone ? ` · ${schedule.timezone}` : ""}${rate} · next: ${nextText} (${schedule.nextRunSource})`
+		});
+	});
+	const hiddenByBuilder = Math.max(0, schedules.schedules.length - 10);
+	if (hiddenByBuilder > 0 || schedules.overflowCount > 0) rows.push({
+		id: "autonomy.schedules.overflow",
+		name: t(I18N.autonomy.schedulesName, lang),
+		value: `+${hiddenByBuilder + schedules.overflowCount}`,
+		note: input.isPt ? `mais ${hiddenByBuilder + schedules.overflowCount} agendamento(s) não listado(s) aqui` : `+${hiddenByBuilder + schedules.overflowCount} more schedule(s) not listed here`
+	});
 	return {
-		state: "empty",
-		decisions: [],
-		totalDecisions: 0,
-		overflowCount: 0,
-		corruptEntries: 0,
-		invalidHashCount: 0
+		title: t(I18N.autonomy.groupSchedules, lang),
+		rows
 	};
 }
-function resolveSharedRoot(workspaceDir) {
-	if (process.env.PANTHEON_ISOLATE_WORKTREE_MEMORY === "1") return workspaceDir;
-	try {
-		let cur = (0, node_path.resolve)(workspaceDir);
-		for (let i = 0; i < 24; i += 1) {
-			const gitEntry = (0, node_path.join)(cur, ".git");
-			if ((0, node_fs.existsSync)(gitEntry)) {
-				if ((0, node_fs.statSync)(gitEntry).isFile()) {
-					const match = /^gitdir:\s*(.+)$/m.exec((0, node_fs.readFileSync)(gitEntry, "utf8"));
-					if (match?.[1]) {
-						const gitDir = (0, node_path.resolve)(cur, match[1].trim());
-						const commonPath = (0, node_path.join)(gitDir, "commondir");
-						if ((0, node_fs.existsSync)(commonPath)) {
-							const commonDir = (0, node_path.resolve)(gitDir, (0, node_fs.readFileSync)(commonPath, "utf8").trim());
-							if ((0, node_path.basename)(commonDir) === ".git") return (0, node_path.dirname)(commonDir);
-						}
+function buildAutonomyTab(input) {
+	const isPt = input.languagePref === "pt-BR";
+	return {
+		id: "autonomy",
+		title: isPt ? "Autonomia" : "Autonomy",
+		groups: [
+			{
+				title: isPt ? "Loop Contínuo (auto-continuação de sessões multi-turn)" : "Auto-Continue Loop (multi-turn session auto-continuation)",
+				rows: [
+					{
+						id: "autonomy.goal_loop.enabled",
+						name: isPt ? "Loop Contínuo" : "Auto-Continue Loop",
+						value: input.goalLoop.enabled ? "enabled" : "disabled",
+						cycle: GOAL_LOOP_ENABLED_CYCLE,
+						note: isPt ? "continua tarefas multi-turn quando a sessão fica ociosa" + (input.goalLoopRestartPending ? " · [!] reinício necessário para aplicar (restart)" : " · aplicado após reiniciar o OpenCode") : "auto-continues multi-turn tasks when session goes idle" + (input.goalLoopRestartPending ? " · [!] restart required to apply" : " · applies after OpenCode restart")
+					},
+					{
+						id: "autonomy.goal_loop.maxContinuations",
+						name: isPt ? "Limite continuações" : "Max continuations",
+						value: String(input.goalLoop.maxContinuations),
+						cycle: MAX_CONTINUATIONS_CYCLE,
+						note: isPt ? "1..200 — teto de segurança contra loops infinitos" : "1..200 — safety ceiling to prevent runaway tasks"
+					},
+					{
+						id: "autonomy.goal_loop.cooldownMs",
+						name: isPt ? "Pausa entre turnos (ms)" : "Cooldown (ms)",
+						value: String(input.goalLoop.cooldownMs),
+						cycle: COOLDOWN_MS_CYCLE,
+						note: isPt ? "intervalo entre turnos autônomos (mín 1000ms)" : "delay between autonomous turns (min 1000ms)"
 					}
-				}
-				return cur;
+				]
+			},
+			{
+				title: isPt ? "Orçamentos de Decisão (Jev)" : "Decision Budgets (Jev)",
+				rows: [{
+					id: "autonomy.budget.monthly",
+					name: isPt ? "Teto Mensal (USD)" : "Monthly Budget Cap",
+					value: formatUsd(input.budgets.monthlyUsd),
+					cycle: MONTHLY_USD_CYCLE,
+					note: isPt ? "teto mensal em USD para arbitragem do Jev" : "monthly USD ceiling for gated arbitrator decisions"
+				}, {
+					id: "autonomy.budget.perDecision",
+					name: isPt ? "Teto por Consulta" : "Per-Decision Cap",
+					value: formatUsd(input.budgets.perDecisionUsd),
+					cycle: PER_DECISION_USD_CYCLE,
+					note: isPt ? "teto de custo por decisão — acima disso é recusada" : "price cap — gated decisions above this are refused"
+				}]
+			},
+			...input.goals ? [buildGoalsGroup({
+				goals: input.goals,
+				maxContinuations: input.goalLoop.maxContinuations,
+				isPt
+			})] : [],
+			...input.schedules ? [buildSchedulesGroup({
+				schedules: input.schedules,
+				isPt
+			})] : [],
+			{
+				title: isPt ? "Gradiente de Decisão (política de referência · governado por J1 e Orçamentos)" : "Decision Gradient (reference policy · governed by J1 & Budgets)",
+				rows: [
+					{
+						id: "autonomy.gradient.solo",
+						name: isPt ? "Decisão solo" : "Decide solo",
+						value: isPt ? "autônomo" : "autonomous",
+						note: isPt ? "ações rotineiras de baixo risco · reversível sem travas (sem portão)" : "reversible & low-risk edits, routine fixes (no gate)"
+					},
+					{
+						id: "autonomy.gradient.jev",
+						name: isPt ? "Decisão Jev" : "Jev decides",
+						value: isPt ? "arbitrado" : "arbitrated",
+						note: isPt ? "ambiguidade de tipos e rotas · configurado nos Tetos de Orçamento acima" : "typed ambiguity & candidate ranking · configured via Budgets above"
+					},
+					{
+						id: "autonomy.gradient.human",
+						name: isPt ? "Aprovação humana" : "Human decides",
+						value: isPt ? "revisão humana" : "human review",
+						note: isPt ? "ações destrutivas e de alto risco · configurado no limiar do Portão J1" : "high-risk & destructive operations · configured via J1 Gate"
+					}
+				]
 			}
-			const parent = (0, node_path.dirname)(cur);
-			if (parent === cur) break;
-			cur = parent;
-		}
-	} catch {}
-	return workspaceDir;
-}
-/**
-* Resolve the store file for `dir`. Accepts a workspace directory (canonical
-* `.pantheon/ledger/approval-checkpoints.json` inside it, or in its shared
-* main worktree), a `.pantheon` directory, a `.pantheon/ledger` directory,
-* or the store file itself.
-*/
-function resolveApprovalCheckpointsPath(dir) {
-	const input = String(dir ?? "").trim();
-	if (!input) return "";
-	const resolvedInput = (0, node_path.resolve)(input);
-	if ((0, node_path.basename)(resolvedInput) === "approval-checkpoints.json") return resolvedInput;
-	if ((0, node_path.basename)(resolvedInput) === "ledger" && (0, node_path.basename)((0, node_path.dirname)(resolvedInput)) === ".pantheon") return (0, node_path.join)(resolvedInput, APPROVAL_CHECKPOINTS_FILENAME);
-	if ((0, node_path.basename)(resolvedInput) === ".pantheon") return (0, node_path.join)(resolvedInput, "ledger", APPROVAL_CHECKPOINTS_FILENAME);
-	const local = (0, node_path.join)(resolvedInput, ".pantheon", "ledger", APPROVAL_CHECKPOINTS_FILENAME);
-	if ((0, node_fs.existsSync)(local)) return local;
-	const sharedRoot = resolveSharedRoot(resolvedInput);
-	if ((0, node_path.resolve)(sharedRoot) !== resolvedInput) {
-		const shared = (0, node_path.join)(sharedRoot, ".pantheon", "ledger", APPROVAL_CHECKPOINTS_FILENAME);
-		if ((0, node_fs.existsSync)(shared)) return shared;
-	}
-	return local;
-}
-/**
-* Canonical JSON: object keys sorted recursively, array order preserved,
-* `undefined`/function/symbol values dropped (arrays become null), matching
-* JSON.stringify semantics otherwise — verbatim replica of the server
-* `canonicalStringify` (approval-checkpoint-store.ts:216).
-*/
-function canonicalStringify(value) {
-	const write = (v, seen) => {
-		if (v === null) return "null";
-		switch (typeof v) {
-			case "string":
-			case "boolean": return JSON.stringify(v);
-			case "number": return Number.isFinite(v) ? JSON.stringify(v) : "null";
-			case "bigint": return JSON.stringify(String(v));
-			case "undefined":
-			case "function":
-			case "symbol": return;
-			case "object": break;
-			default: return;
-		}
-		if (seen.has(v)) throw new TypeError("Converting circular structure to JSON");
-		seen.add(v);
-		try {
-			const withToJSON = v;
-			if (typeof withToJSON.toJSON === "function") return write(withToJSON.toJSON.call(v), seen);
-			if (Array.isArray(v)) return `[${v.map((item) => write(item, seen) ?? "null").join(",")}]`;
-			const parts = [];
-			for (const key of Object.keys(v).sort()) {
-				const encoded = write(v[key], seen);
-				if (encoded !== void 0) parts.push(`${JSON.stringify(key)}:${encoded}`);
-			}
-			return `{${parts.join(",")}}`;
-		} finally {
-			seen.delete(v);
-		}
-	};
-	return write(value, /* @__PURE__ */ new Set()) ?? "undefined";
-}
-/** SHA-256 over canonical JSON — replica of server `computeActionHash` (:260). */
-function sha256Canonical(value) {
-	return (0, node_crypto.createHash)("sha256").update(canonicalStringify(value), "utf8").digest("hex");
-}
-function loadStoreFile(dir) {
-	const filePath = resolveApprovalCheckpointsPath(dir);
-	if (!filePath || !(0, node_fs.existsSync)(filePath)) return {
-		checkpointsRaw: null,
-		decisionsRaw: null,
-		missing: true
-	};
-	let parsed;
-	try {
-		parsed = JSON.parse((0, node_fs.readFileSync)(filePath, "utf8"));
-	} catch {
-		return {
-			topError: "approval-checkpoints.json: invalid JSON",
-			checkpointsRaw: null,
-			decisionsRaw: null,
-			missing: false
-		};
-	}
-	if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return {
-		topError: "approval-checkpoints.json: root is not an object",
-		checkpointsRaw: null,
-		decisionsRaw: null,
-		missing: false
-	};
-	const root = parsed;
-	if (root.version !== 1) return {
-		topError: `approval-checkpoints.json: unsupported schema version ${String(root.version).slice(0, 32)}`,
-		checkpointsRaw: null,
-		decisionsRaw: null,
-		missing: false
-	};
-	const checkpointsOk = Array.isArray(root.checkpoints);
-	const decisionsOk = root.decisions === void 0 || Array.isArray(root.decisions);
-	return {
-		checkpointsRaw: checkpointsOk ? root.checkpoints : null,
-		...checkpointsOk ? {} : { checkpointsError: "approval-checkpoints.json: checkpoints is not an array" },
-		decisionsRaw: decisionsOk ? root.decisions ?? [] : null,
-		...decisionsOk ? {} : { decisionsError: "approval-checkpoints.json: decisions is not an array" },
-		missing: false
-	};
-}
-function isRecord$2(value) {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function clampLimit(limit, cap) {
-	if (limit === void 0 || !Number.isFinite(limit)) return cap;
-	return Math.max(0, Math.min(cap, Math.trunc(limit)));
-}
-const CHECKPOINT_STATUSES = /* @__PURE__ */ new Set([
-	"pending",
-	"approved",
-	"rejected",
-	"expired"
-]);
-const RESUME_ACTIONS = /* @__PURE__ */ new Set([
-	"approve",
-	"edit",
-	"reject",
-	"respond"
-]);
-const ACTION_HASH_RE = /^(?:[0-9a-f]{12}|[0-9a-f]{64})$/;
-const HEX64_RE = /^[0-9a-f]{64}$/;
-const DECISION_KINDS = /* @__PURE__ */ new Set(["policy-decision", "grant"]);
-function parseCheckpointRecord(raw) {
-	if (!isRecord$2(raw)) return null;
-	if (typeof raw.id !== "string" || raw.id === "") return null;
-	if (typeof raw.actionHash !== "string" || !ACTION_HASH_RE.test(raw.actionHash)) return null;
-	if (typeof raw.sessionID !== "string" || raw.sessionID === "") return null;
-	if (typeof raw.status !== "string" || !CHECKPOINT_STATUSES.has(raw.status)) return null;
-	if (typeof raw.createdAt !== "number" || !Number.isFinite(raw.createdAt)) return null;
-	if (typeof raw.expiresAt !== "number" || !Number.isFinite(raw.expiresAt) || raw.expiresAt < raw.createdAt) return null;
-	if (raw.version !== 1) return null;
-	if (raw.resume !== void 0 && (typeof raw.resume !== "string" || !RESUME_ACTIONS.has(raw.resume))) return null;
-	if (raw.blockedReason !== void 0 && raw.blockedReason !== "awaiting_approval") return null;
-	for (const field of [
-		"stepKey",
-		"tool",
-		"callRef",
-		"approver",
-		"reason"
-	]) if (raw[field] !== void 0 && typeof raw[field] !== "string") return null;
-	return {
-		id: raw.id,
-		actionHash: raw.actionHash,
-		sessionID: raw.sessionID,
-		...typeof raw.stepKey === "string" ? { stepKey: raw.stepKey } : {},
-		...typeof raw.tool === "string" ? { tool: raw.tool } : {},
-		...typeof raw.callRef === "string" ? { callRef: raw.callRef } : {},
-		storedStatus: raw.status,
-		...typeof raw.approver === "string" ? { approver: raw.approver } : {},
-		...typeof raw.reason === "string" ? { reason: raw.reason } : {},
-		createdAt: raw.createdAt,
-		expiresAt: raw.expiresAt,
-		...typeof raw.resume === "string" ? { resume: raw.resume } : {},
-		...raw.blockedReason === "awaiting_approval" ? { blockedReason: "awaiting_approval" } : {}
-	};
-}
-/**
-* Display entry with computed expiry — replica of server `withExpiry` (:297):
-* a `pending` OR `approved` record with `now > expiresAt` displays `expired`
-* (and loses the `awaiting_approval` overlay). Read-only: nothing is written.
-*/
-function withComputedExpiry(record, now) {
-	const { storedStatus, ...rest } = record;
-	const expiresInMs = storedStatus === "pending" || storedStatus === "approved" ? Math.max(0, record.expiresAt - now) : void 0;
-	const isComputedExpired = (storedStatus === "pending" || storedStatus === "approved") && now > record.expiresAt;
-	const status = isComputedExpired ? "expired" : storedStatus;
-	const { blockedReason, ...withoutOverlay } = rest;
-	return {
-		...withoutOverlay,
-		storedStatus,
-		status,
-		isComputedExpired,
-		...expiresInMs !== void 0 ? { expiresInMs } : {},
-		...status === "pending" && blockedReason !== void 0 ? { blockedReason } : {}
-	};
-}
-function compareCheckpoints(a, b) {
-	const aPending = a.status === "pending" ? 0 : 1;
-	const bPending = b.status === "pending" ? 0 : 1;
-	if (aPending !== bPending) return aPending - bPending;
-	if (aPending === 0) return a.expiresAt - b.expiresAt || a.createdAt - b.createdAt || a.id.localeCompare(b.id);
-	return b.createdAt - a.createdAt || b.expiresAt - a.expiresAt || a.id.localeCompare(b.id);
-}
-/**
-* Read approval checkpoints from `dir` (workspace dir, shared root,
-* `.pantheon`/`ledger` dir, or the store file). Missing file → `empty`;
-* unreadable/wrong-version file → `corrupt`; malformed records are counted
-* in `corruptEntries` while valid siblings still list. Computed expiry is
-* display-only — this reader never writes (unlike server `listCheckpoints`,
-* which persists the lazy transition). Never throws.
-*/
-function readApprovalCheckpoints(dir, options = {}) {
-	const now = Number.isFinite(options.now) ? options.now : Date.now();
-	const limit = clampLimit(options.limit, 50);
-	const store = loadStoreFile(dir);
-	if (store.missing) return emptyApprovalCheckpointsLoad();
-	if (store.topError !== void 0 || store.checkpointsRaw === null) return {
-		state: "corrupt",
-		checkpoints: [],
-		totalCheckpoints: 0,
-		overflowCount: 0,
-		corruptEntries: 0,
-		pendingCount: 0,
-		error: store.topError ?? store.checkpointsError ?? "approval-checkpoints.json: corrupt"
-	};
-	let corruptEntries = 0;
-	const valid = [];
-	for (const raw of store.checkpointsRaw) {
-		const parsed = parseCheckpointRecord(raw);
-		if (parsed === null) corruptEntries += 1;
-		else valid.push(parsed);
-	}
-	const entries = (options.sessionID === void 0 ? valid : valid.filter((c) => c.sessionID === options.sessionID)).map((c) => withComputedExpiry(c, now)).sort(compareCheckpoints);
-	const pending = entries.filter((c) => c.status === "pending");
-	const nextExpiry = pending.reduce((min, c) => min === void 0 ? c.expiresAt : Math.min(min, c.expiresAt), void 0);
-	return {
-		state: corruptEntries > 0 ? "corrupt" : "ok",
-		checkpoints: entries.slice(0, limit),
-		totalCheckpoints: entries.length,
-		overflowCount: Math.max(0, entries.length - limit),
-		corruptEntries,
-		pendingCount: pending.length,
-		...nextExpiry !== void 0 ? { nextExpiry } : {}
-	};
-}
-function parseDecisionRecord(raw) {
-	if (!isRecord$2(raw)) return null;
-	if (typeof raw.id !== "string" || raw.id === "") return null;
-	if (typeof raw.decision !== "string" || raw.decision === "") return null;
-	if (typeof raw.verdict !== "string" || raw.verdict === "") return null;
-	if (typeof raw.effect !== "string" || raw.effect === "") return null;
-	if (typeof raw.sessionID !== "string" || raw.sessionID === "") return null;
-	if (typeof raw.ts !== "number" || !Number.isFinite(raw.ts)) return null;
-	if (typeof raw.inputHash !== "string") return null;
-	if (typeof raw.hash !== "string") return null;
-	if (typeof raw.kind !== "string") return null;
-	if (typeof raw.policyVersion !== "number" || !Number.isFinite(raw.policyVersion)) return null;
-	const version = typeof raw.version === "number" && Number.isFinite(raw.version) ? raw.version : 0;
-	const policyVersion = raw.policyVersion;
-	const optionalMalformed = raw.provider !== void 0 && typeof raw.provider !== "string" || raw.model !== void 0 && typeof raw.model !== "string";
-	const provider = typeof raw.provider === "string" ? raw.provider : void 0;
-	const model = typeof raw.model === "string" ? raw.model : void 0;
-	const base = {
-		version,
-		kind: raw.kind,
-		policyVersion,
-		decision: raw.decision,
-		...provider !== void 0 ? { provider } : {},
-		...model !== void 0 ? { model } : {},
-		inputHash: raw.inputHash,
-		verdict: raw.verdict,
-		effect: raw.effect,
-		ts: raw.ts,
-		sessionID: raw.sessionID
-	};
-	let recomputed;
-	try {
-		recomputed = sha256Canonical(base);
-	} catch {
-		recomputed = void 0;
-	}
-	const hashValid = !optionalMalformed && version === 1 && DECISION_KINDS.has(raw.kind) && Number.isSafeInteger(policyVersion) && policyVersion >= 1 && HEX64_RE.test(raw.inputHash) && HEX64_RE.test(raw.hash) && recomputed !== void 0 && recomputed === raw.hash;
-	return {
-		id: raw.id,
-		version,
-		kind: raw.kind,
-		policyVersion,
-		decision: raw.decision,
-		...provider !== void 0 ? { provider } : {},
-		...model !== void 0 ? { model } : {},
-		inputHash: raw.inputHash,
-		verdict: raw.verdict,
-		effect: raw.effect,
-		ts: raw.ts,
-		sessionID: raw.sessionID,
-		hash: raw.hash,
-		hashValid
-	};
-}
-/**
-* Read Jev/policy decision receipts from `dir` (same resolution as
-* {@link readApprovalCheckpoints}). Missing file → `empty`; unreadable /
-* wrong-root-version file → `corrupt`; malformed records are counted in
-* `corruptEntries`. Tampered and unknown-version records are listed with
-* `hashValid: false`. Order and the optional `sessionID` filter mirror the
-* server `listDecisions` (:673): oldest first (`ts` asc, then `id`). When
-* the cap bites, the most recent records are kept and the rest reported in
-* `overflowCount`. Read-only; never throws.
-*/
-function readPolicyDecisions(dir, options = {}) {
-	const limit = clampLimit(options.limit, 50);
-	const store = loadStoreFile(dir);
-	if (store.missing) return emptyPolicyDecisionsLoad();
-	if (store.topError !== void 0 || store.decisionsRaw === null) return {
-		state: "corrupt",
-		decisions: [],
-		totalDecisions: 0,
-		overflowCount: 0,
-		corruptEntries: 0,
-		invalidHashCount: 0,
-		error: store.topError ?? store.decisionsError ?? "approval-checkpoints.json: corrupt"
-	};
-	let corruptEntries = 0;
-	const valid = [];
-	for (const raw of store.decisionsRaw) {
-		const parsed = parseDecisionRecord(raw);
-		if (parsed === null) corruptEntries += 1;
-		else valid.push(parsed);
-	}
-	const sorted = [...options.sessionID === void 0 ? valid : valid.filter((d) => d.sessionID === options.sessionID)].sort((a, b) => a.ts - b.ts || a.id.localeCompare(b.id));
-	const kept = limit === 0 ? [] : sorted.slice(-limit);
-	return {
-		state: corruptEntries > 0 ? "corrupt" : "ok",
-		decisions: kept,
-		totalDecisions: sorted.length,
-		overflowCount: Math.max(0, sorted.length - kept.length),
-		corruptEntries,
-		invalidHashCount: sorted.filter((d) => !d.hashValid).length
+		]
 	};
 }
 const DEEPWORK_JOURNAL_TAIL_BYTES = 262144;
@@ -2463,7 +3273,7 @@ function clampTail(value, fallback, cap) {
 	if (value === void 0 || !Number.isFinite(value)) return fallback;
 	return Math.max(0, Math.min(cap, Math.trunc(value)));
 }
-function isRecord$1(value) {
+function isRecord$2(value) {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function stringField(record, key) {
@@ -2562,7 +3372,7 @@ function readJournalTailText(journalPath) {
 	}
 }
 function journalTaskId(parsed) {
-	const payload = isRecord$1(parsed.payload) ? parsed.payload : void 0;
+	const payload = isRecord$2(parsed.payload) ? parsed.payload : void 0;
 	const candidates = [
 		payload?.taskId,
 		payload?.task_id,
@@ -2612,7 +3422,7 @@ function readDeepworkJournal(planDir, maxTail = 50) {
 	let corruptLines = 0;
 	for (const line of window) try {
 		const parsed = JSON.parse(line);
-		if (!isRecord$1(parsed) || typeof parsed.type !== "string" || !parsed.type.trim()) {
+		if (!isRecord$2(parsed) || typeof parsed.type !== "string" || !parsed.type.trim()) {
 			corruptLines += 1;
 			continue;
 		}
@@ -2636,7 +3446,7 @@ function readDeepworkJournal(planDir, maxTail = 50) {
 function parseTasks(raw) {
 	if (!Array.isArray(raw)) return [];
 	return raw.map((entry, idx) => {
-		const task = isRecord$1(entry) ? entry : {};
+		const task = isRecord$2(entry) ? entry : {};
 		const id = stringField(task, "id") || `T${String(idx + 1).padStart(2, "0")}`;
 		const title = stringField(task, "title") || stringField(task, "name") || `Task ${idx + 1}`;
 		const rawState = (stringField(task, "state") || stringField(task, "status") || "pending").toLowerCase();
@@ -2650,7 +3460,7 @@ function parseTasks(raw) {
 function parseDecisions(raw) {
 	if (!Array.isArray(raw)) return [];
 	return raw.map((entry, idx) => {
-		const decision = isRecord$1(entry) ? entry : {};
+		const decision = isRecord$2(entry) ? entry : {};
 		const chosen = stringField(decision, "chosen") || stringField(decision, "choice") || void 0;
 		const status = stringField(decision, "status").toLowerCase() === "resolved" || chosen !== void 0 ? "resolved" : "pending";
 		return {
@@ -2694,14 +3504,14 @@ function readOnePlan(root, slugDir, journalTailLimit) {
 	} catch (err) {
 		return emptyPlanEntry(slugDir, "corrupt", journalTail, updatedFromJournal, (err instanceof Error ? err.message : String(err)).slice(0, 160));
 	}
-	if (!isRecord$1(parsed)) return emptyPlanEntry(slugDir, "corrupt", journalTail, updatedFromJournal, "plan.json is not a JSON object");
+	if (!isRecord$2(parsed)) return emptyPlanEntry(slugDir, "corrupt", journalTail, updatedFromJournal, "plan.json is not a JSON object");
 	const slug = stringField(parsed, "plan_id") || stringField(parsed, "slug") || slugDir;
 	const title = stringField(parsed, "title") || slug;
 	const tasksAll = parseTasks(parsed.tasks);
 	const decisionsAll = parseDecisions(Array.isArray(parsed.decisions_needed) ? parsed.decisions_needed : parsed.decisions);
 	const pendingDecisions = decisionsAll.filter((d) => d.status === "pending");
 	const doneWhenAll = Array.isArray(parsed.done_when) ? parsed.done_when.filter((value) => typeof value === "string").map((value) => value.trim()).filter(Boolean) : [];
-	const metadata = isRecord$1(parsed.metadata) ? parsed.metadata : {};
+	const metadata = isRecord$2(parsed.metadata) ? parsed.metadata : {};
 	const updatedAt = updatedFromJournal || stringField(metadata, "updated_at") || stringField(metadata, "updatedAt");
 	return {
 		slug,
@@ -2764,6 +3574,20 @@ function listDeepworkPlans(dir, opts) {
 * Gate Matrix aggregation for the TUI Mission Control Cockpit (`Overview`,
 * `Swarm`, `Flightdeck`).
 */
+/**
+* One-line Best-of-N summary (pure). Only fields the ledger recorded are
+* shown: a missing winner renders `winner=none` (failed election), never
+* an invented candidate; the receipt is shortened to its first 8 chars.
+*/
+function formatBestOfNOutcome(outcome) {
+	return [
+		`winner=${outcome.winnerStepKey ?? "none"}`,
+		`candidates=${outcome.candidateCount}`,
+		outcome.receiptHash ? `receipt=${outcome.receiptHash.slice(0, 8)}` : void 0,
+		outcome.reason ? `reason=${outcome.reason}` : void 0,
+		outcome.status ? `status=${outcome.status}` : void 0
+	].filter(Boolean).join(" ");
+}
 function formatGanttBar(startMs, endMs, minMs, maxMs, width = 24) {
 	const span = Math.max(1, maxMs - minMs);
 	const s = Math.max(0, Math.min(width - 1, Math.floor((startMs - minMs) / span * width)));
@@ -4291,16 +5115,16 @@ function resolvePricingCacheDir(env = process.env) {
 function resolvePricingCachePath(env = process.env) {
 	return (0, node_path.join)(resolvePricingCacheDir(env), "cache", "models-dev.json");
 }
-function isRecord(value) {
+function isRecord$1(value) {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function finiteNumber(value) {
+function finiteNumber$1(value) {
 	return typeof value === "number" && Number.isFinite(value) ? value : void 0;
 }
 /** Reject nonsense prices rather than reporting a $2B session. */
 const MAX_SANE_PER_MTOK = 1e5;
 function nonNegativePrice(value) {
-	const parsed = finiteNumber(value);
+	const parsed = finiteNumber$1(value);
 	if (parsed === void 0 || parsed < 0 || parsed > MAX_SANE_PER_MTOK) return void 0;
 	return parsed;
 }
@@ -4315,7 +5139,7 @@ function buildPrice(input, output, cacheRead, cacheWrite) {
 	};
 }
 function parseNormalizedPrice(value) {
-	if (!isRecord(value)) return void 0;
+	if (!isRecord$1(value)) return void 0;
 	return buildPrice(nonNegativePrice(value.inputPerMTok), nonNegativePrice(value.outputPerMTok), nonNegativePrice(value.cacheReadPerMTok), nonNegativePrice(value.cacheWritePerMTok));
 }
 /**
@@ -4327,10 +5151,10 @@ function parseNormalizedPrice(value) {
 * cache as empty.
 */
 function parseNormalizedProviders(value) {
-	if (!isRecord(value)) return void 0;
+	if (!isRecord$1(value)) return void 0;
 	const providers = {};
 	for (const [providerId, models] of Object.entries(value)) {
-		if (!isRecord(models)) continue;
+		if (!isRecord$1(models)) continue;
 		const priced = {};
 		for (const [modelId, price] of Object.entries(models)) {
 			const parsed = parseNormalizedPrice(price);
@@ -4342,9 +5166,9 @@ function parseNormalizedProviders(value) {
 }
 /** Parse one catalog model entry. Missing input/output cost ⇒ unpriced. */
 function parseModelPrice(model) {
-	if (!isRecord(model)) return void 0;
+	if (!isRecord$1(model)) return void 0;
 	const cost = model.cost;
-	if (!isRecord(cost)) return void 0;
+	if (!isRecord$1(cost)) return void 0;
 	return buildPrice(nonNegativePrice(cost.input), nonNegativePrice(cost.output), nonNegativePrice(cost.cache_read), nonNegativePrice(cost.cache_write));
 }
 /**
@@ -4354,12 +5178,12 @@ function parseModelPrice(model) {
 * host wrote (`opencode-go`) and the catalog keys are not case-normalized.
 */
 function parseCatalogPayload(payload) {
-	if (!isRecord(payload)) return void 0;
+	if (!isRecord$1(payload)) return void 0;
 	const providers = {};
 	for (const [providerId, provider] of Object.entries(payload)) {
-		if (!isRecord(provider)) continue;
+		if (!isRecord$1(provider)) continue;
 		const models = provider.models;
-		if (!isRecord(models)) continue;
+		if (!isRecord$1(models)) continue;
 		const priced = {};
 		for (const [modelId, model] of Object.entries(models)) {
 			const price = parseModelPrice(model);
@@ -4418,9 +5242,9 @@ function unavailableSnapshot(reason) {
 	};
 }
 function parseCachedCatalog(raw) {
-	if (!isRecord(raw)) return void 0;
+	if (!isRecord$1(raw)) return void 0;
 	if (raw.version !== PRICING_CACHE_VERSION) return void 0;
-	const fetchedAt = finiteNumber(raw.fetchedAt);
+	const fetchedAt = finiteNumber$1(raw.fetchedAt);
 	if (fetchedAt === void 0) return void 0;
 	const providers = parseNormalizedProviders(raw.providers);
 	if (providers === void 0) return void 0;
@@ -5316,6 +6140,139 @@ function classifyOverridesHealth(load) {
 function classifyDecisionConfigHealth(env = process.env) {
 	if (!(0, node_fs.existsSync)((0, node_path.join)(env.XDG_CONFIG_HOME ?? (0, node_path.join)(env.HOME ?? "", ".config"), "pantheon", "decision-router.json"))) return { status: "absent" };
 	return readDecisionRouterConfig(env).corrupt ? { status: "corrupt" } : { status: "ok" };
+}
+/** Objective preview budget in terminal cells (full objective stays in `objective`). */
+const GOAL_OBJECTIVE_PREVIEW_WIDTH = 32;
+const VALID_GOAL_STATUSES = /* @__PURE__ */ new Set([
+	"pending",
+	"in_progress",
+	"done"
+]);
+/**
+* Mirror of `memory-store.mjs` `isGoalStoreRecord`: a parsed
+* `.pantheon/goals/*.json` document is a GoalStore (session goal-loop)
+* record when it carries string `sessionID` + string `objective` and
+* numeric `createdAt`/`updatedAt`. The manual `goal_*` shape never does.
+*/
+function isGoalStoreRecord(record) {
+	if (record === null || typeof record !== "object" || Array.isArray(record)) return false;
+	const candidate = record;
+	return typeof candidate.sessionID === "string" && typeof candidate.objective === "string" && typeof candidate.createdAt === "number" && typeof candidate.updatedAt === "number";
+}
+/** Manual `goal_*` shape: string `id` + string `title`, never GoalStore-shaped. */
+function isManualGoalRecord(record) {
+	if (record === null || typeof record !== "object" || Array.isArray(record)) return false;
+	if (isGoalStoreRecord(record)) return false;
+	const candidate = record;
+	return typeof candidate.id === "string" && typeof candidate.title === "string";
+}
+/** `ses_abcdef…` style short id for list rows (full id stays on the entry). */
+function shortGoalSessionID(sessionID) {
+	const text = typeof sessionID === "string" ? sessionID.trim() : "";
+	if (text === "") return "—";
+	return text.length <= 12 ? text : `${text.slice(0, 11)}…`;
+}
+function finiteCount(value) {
+	return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : 0;
+}
+function emptyLoad(skippedManualCount = 0) {
+	return {
+		state: "empty",
+		goals: [],
+		corruptEntries: [],
+		corruptCount: 0,
+		skippedManualCount,
+		overflowCount: 0,
+		totalGoalFiles: 0
+	};
+}
+/**
+* List persisted GoalStore goals under `<workspaceDir>/.pantheon/goals`.
+* Missing dir = `empty` (ok). Manual `goal_*` files are skipped/counted.
+* Unparseable files, non-GoalStore/non-manual shapes, and filename/sessionID
+* mismatches are corrupt entries (counted, banner via `state: 'corrupt'`).
+* Never throws, never writes.
+*/
+function listPersistedGoals(workspaceDir) {
+	const dir = (0, node_path.join)(workspaceDir, ".pantheon", "goals");
+	if (!workspaceDir || !(0, node_fs.existsSync)(dir)) return emptyLoad();
+	let names;
+	try {
+		names = (0, node_fs.readdirSync)(dir).filter((name) => name.endsWith(".json")).sort();
+	} catch {
+		return {
+			...emptyLoad(),
+			state: "corrupt",
+			corruptCount: 1
+		};
+	}
+	if (names.length === 0) return emptyLoad();
+	const goals = [];
+	const corruptEntries = [];
+	let skippedManualCount = 0;
+	let totalGoalFiles = 0;
+	for (const name of names) {
+		const fileStem = name.slice(0, -5);
+		let parsed;
+		try {
+			parsed = JSON.parse((0, node_fs.readFileSync)((0, node_path.join)(dir, name), "utf8"));
+		} catch (err) {
+			corruptEntries.push({
+				file: name,
+				fileStem,
+				error: err instanceof Error ? err.message : "invalid JSON"
+			});
+			continue;
+		}
+		if (isManualGoalRecord(parsed)) {
+			skippedManualCount += 1;
+			continue;
+		}
+		if (!isGoalStoreRecord(parsed)) {
+			corruptEntries.push({
+				file: name,
+				fileStem,
+				error: "not a GoalStore record (sessionID/objective/numeric timestamps missing)"
+			});
+			continue;
+		}
+		const record = parsed;
+		if (fileStem !== record.sessionID) {
+			corruptEntries.push({
+				file: name,
+				fileStem,
+				error: `filename stem "${fileStem}" does not match sessionID "${record.sessionID}"`
+			});
+			continue;
+		}
+		totalGoalFiles += 1;
+		const status = typeof record.status === "string" && record.status !== "" ? record.status : "";
+		const objectivePreview = ellipsizeEnd(record.objective, GOAL_OBJECTIVE_PREVIEW_WIDTH);
+		goals.push({
+			sessionID: record.sessionID,
+			sessionShort: shortGoalSessionID(record.sessionID),
+			fileStem,
+			objective: record.objective,
+			objectivePreview,
+			detail: objectivePreview !== record.objective ? record.objective : void 0,
+			status,
+			statusText: VALID_GOAL_STATUSES.has(status) ? status : status === "" ? "unknown" : status,
+			continuationCount: finiteCount(record.continuationCount),
+			createdAt: record.createdAt,
+			updatedAt: record.updatedAt
+		});
+	}
+	const listed = [...goals].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 50);
+	const corruptCount = corruptEntries.length;
+	return {
+		state: corruptCount > 0 ? "corrupt" : listed.length > 0 ? "ok" : "empty",
+		goals: listed,
+		corruptEntries,
+		corruptCount,
+		skippedManualCount,
+		overflowCount: Math.max(0, totalGoalFiles - listed.length),
+		totalGoalFiles
+	};
 }
 //#endregion
 //#region src/j1-gate-status.ts
@@ -6594,6 +7551,124 @@ Object.freeze(VISION_MODEL_OPTIONS.filter((model) => model !== "auto"));
 /** The staged value 'none' means: delete the global marker (the CLI contract). */
 const PRESET_NONE = "none";
 Object.freeze([PRESET_NONE, ...PRESET_NAMES]);
+function isRecord(value) {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function finiteNumber(value) {
+	return typeof value === "number" && Number.isFinite(value) ? value : void 0;
+}
+function isoText(ms) {
+	return new Date(ms).toISOString();
+}
+/** Next-run display for one persisted record (see module header honesty rules). */
+function scheduleNextRunDisplay(record) {
+	const stored = finiteNumber(record.nextRunAt);
+	if (stored !== void 0) return {
+		text: isoText(stored),
+		source: "stored"
+	};
+	const intervalMs = finiteNumber(record.intervalMs);
+	const lastRunAt = finiteNumber(record.lastRunAt);
+	if (intervalMs !== void 0 && intervalMs > 0 && lastRunAt !== void 0) return {
+		text: isoText(lastRunAt + intervalMs),
+		source: "derived-interval"
+	};
+	if (record.cron !== void 0 || intervalMs !== void 0 && intervalMs > 0) return {
+		text: "next computed by runner",
+		source: "runner"
+	};
+	return {
+		text: "—",
+		source: "none"
+	};
+}
+function corruptLoad(error) {
+	return {
+		state: "corrupt",
+		schedules: [],
+		corruptCount: 1,
+		overflowCount: 0,
+		totalSchedules: 0,
+		error
+	};
+}
+function toEntry(record) {
+	const cron = typeof record.cron === "string" && record.cron !== "" ? record.cron : void 0;
+	const intervalMs = finiteNumber(record.intervalMs);
+	const triggerEvents = [];
+	if (typeof record.on === "string" && record.on !== "") triggerEvents.push(record.on);
+	else if (Array.isArray(record.on)) {
+		for (const value of record.on) if (typeof value === "string" && value !== "") triggerEvents.push(value);
+	}
+	const kind = cron !== void 0 ? "cron" : intervalMs !== void 0 ? "interval" : triggerEvents.length > 0 ? "event" : "unknown";
+	const action = isRecord(record.action) ? record.action : void 0;
+	const next = scheduleNextRunDisplay({
+		...cron !== void 0 ? { cron } : {},
+		...intervalMs !== void 0 ? { intervalMs } : {},
+		...finiteNumber(record.nextRunAt) !== void 0 ? { nextRunAt: finiteNumber(record.nextRunAt) } : {},
+		...finiteNumber(record.lastRunAt) !== void 0 ? { lastRunAt: finiteNumber(record.lastRunAt) } : {}
+	});
+	return {
+		id: String(record.id),
+		kind,
+		cron,
+		intervalMs,
+		timezone: typeof record.timezone === "string" && record.timezone !== "" ? record.timezone : void 0,
+		triggerEvents,
+		enabled: record.enabled !== false,
+		enabledText: record.enabled === false ? "disabled" : "enabled",
+		maxRunsPerWindow: finiteNumber(record.maxRunsPerWindow),
+		windowMs: finiteNumber(record.windowMs),
+		lastRunAt: finiteNumber(record.lastRunAt),
+		runCount: finiteNumber(record.runCount),
+		lastOutcome: typeof record.lastOutcome === "string" ? record.lastOutcome : void 0,
+		nextRunAtText: finiteNumber(record.nextRunAt) !== void 0 ? isoText(finiteNumber(record.nextRunAt)) : void 0,
+		nextRunText: next.text,
+		nextRunSource: next.source,
+		actionKind: typeof action?.kind === "string" ? action.kind : void 0
+	};
+}
+/**
+* Read `<workspaceDir>/.pantheon/schedules.json` (schema v1) read-only.
+* Missing file = `empty`. Any shape violation (invalid JSON, non-object
+* root, unsupported version, non-array schedules, entry without
+* id/action) = `corrupt` fail-closed with an empty list. Never throws.
+*/
+function listSchedules(workspaceDir) {
+	const filePath = (0, node_path.join)(workspaceDir, ".pantheon", "schedules.json");
+	if (!workspaceDir || !(0, node_fs.existsSync)(filePath)) return {
+		state: "empty",
+		schedules: [],
+		corruptCount: 0,
+		overflowCount: 0,
+		totalSchedules: 0,
+		error: void 0
+	};
+	let parsed;
+	try {
+		parsed = JSON.parse((0, node_fs.readFileSync)(filePath, "utf8"));
+	} catch {
+		return corruptLoad("schedules.json: invalid JSON");
+	}
+	if (!isRecord(parsed)) return corruptLoad("schedules.json: root is not an object");
+	if (parsed.version !== 1) return corruptLoad(`schedules.json: unsupported schema version ${String(parsed.version)}`);
+	if (!Array.isArray(parsed.schedules)) return corruptLoad("schedules.json: schedules is not an array");
+	const entries = [];
+	for (const entry of parsed.schedules) {
+		if (!isRecord(entry)) return corruptLoad("schedules.json: schedule entry is not an object");
+		if (typeof entry.id !== "string" || entry.id === "" || entry.action === void 0) return corruptLoad("schedules.json: schedule entry missing id/action");
+		entries.push(toEntry(entry));
+	}
+	const listed = entries.slice(0, 50);
+	return {
+		state: listed.length > 0 ? "ok" : "empty",
+		schedules: listed,
+		corruptCount: 0,
+		overflowCount: Math.max(0, entries.length - listed.length),
+		totalSchedules: entries.length,
+		error: void 0
+	};
+}
 //#endregion
 //#region src/todo-state.ts
 function summarizeTodos(items) {
@@ -7134,7 +8209,7 @@ var _tmpl$42 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=flex:1;min-h
 var _tmpl$43 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="display:flex;flex-wrap:wrap;gap:6px;padding-top:4px;border-top:1px solid var(--border-weak-base, #2e2e32)">`);
 var _tmpl$44 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div><span style=font-weight:600></span><span style="font-size:11px;color:var(--text-weak, #888)"></span></div><div style=display:flex;flex-direction:column;gap:4px>`);
 var _tmpl$45 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=font-size:11.5px>`);
-var _tmpl$46 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:12px><div style="font-size:11px;color:var(--text-weak, #888)"></div><div><div><div style=display:flex;align-items:center;gap:6px><span></span><span style=font-weight:600></span></div><span style="font-family:var(--font-mono, monospace)"></span></div><div style="font-size:12px;color:var(--text-weak, #888)"></div></div><div></div><div>`);
+var _tmpl$46 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:12px><div style="font-size:11px;color:var(--text-weak, #888)"></div><div><div><div style=display:flex;align-items:center;gap:6px><span></span><span style=font-weight:600></span></div><span style="font-family:var(--font-mono, monospace)"></span></div><div style="font-size:12px;color:var(--text-weak, #888)"></div></div><div></div><div></div><div></div><div><div><span style=font-weight:600></span><span style="font-family:var(--font-mono, monospace)"></span></div></div><div></div><div><div><span style=font-weight:600></span><span style="font-family:var(--font-mono, monospace)"></span></div></div><div></div><div><div><span style=font-weight:600></span></div><div style="font-size:11px;color:var(--text-weak, #888)"></div><div style=font-weight:600;font-size:12px></div><div style=font-weight:600;font-size:12px></div><div style=font-weight:600;font-size:12px></div><div style=font-weight:600;font-size:12px></div><div style=font-weight:600;font-size:12px></div><div style="font-size:11.5px;color:var(--text-weak, #888)">`);
 var _tmpl$47 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=flex:1;min-height:0;min-width:0;overflow-y:auto;display:flex;flex-direction:column;gap:10px>`);
 var _tmpl$48 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column>`);
 var _tmpl$49 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=display:flex;flex-direction:column;gap:10px;padding:12px;font-size:12px;height:100%;min-height:0;overflow:hidden><div style="display:flex;flex-shrink:0;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid var(--border-weak-base, #2e2e32);padding-bottom:8px"><div style=display:flex;align-items:center;gap:8px;min-width:0><span style=font-weight:600;font-size:13px>Pantheon Cockpit</span><span style="font-family:var(--font-mono, monospace)"></span><span style="font-family:var(--font-mono, monospace);max-width:180px;overflow:hidden;text-overflow:ellipsis;display:inline-block"></span></div><div style=display:flex;align-items:center;gap:6px><span><span>●</span></span><button type=button></button></div></div><div style="display:flex;flex-shrink:0;gap:14px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;border-bottom:1px solid var(--border-weak-base, #2e2e32)">`);
@@ -7177,63 +8252,80 @@ var _tmpl$85 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=gap:6px><div
 var _tmpl$86 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding-top:6px;border-top:1px solid var(--border-weak-base, #2e2e32)"><span style=font-size:11.5px;color:inherit></span><button type=button>`);
 var _tmpl$87 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="color:var(--text-weak, #888);gap:8px"><div>`);
 var _tmpl$88 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="padding:10px 12px;gap:6px"><div style=display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap><div style=display:flex;align-items:center;gap:6px;flex-wrap:wrap><span style="font-family:var(--font-mono, monospace);font-weight:600"></span><span></span></div><span></span></div><div style="font-size:11.5px;color:var(--text-weak, #888)"></div><div style=display:flex;flex-wrap:wrap;gap:6px><button type=button></button><button type=button>`);
-var _tmpl$89 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=display:flex;flex-shrink:0;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px><div style=display:flex;gap:6px;flex-wrap:wrap></div><div style=display:flex;align-items:center;gap:6px;flex:1;justify-content:flex-end;min-width:160px><input type=search style="flex:0 1 200px;min-width:120px;padding:4px 8px;border-radius:6px;border:1px solid var(--border-weak-base, #3f3f46);background:var(--input-base, transparent);color:inherit;font-size:11px">`);
-var _tmpl$90 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><button type=button>`);
-var _tmpl$91 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="color:var(--text-weak, #888);gap:6px"><div style=font-weight:600;color:inherit></div><div style="font-family:var(--font-mono, monospace);font-size:11px"></div><div style=font-size:11px;line-height:1.45><div style="font-family:var(--font-mono, monospace);margin-top:2px"><div>• .pantheon/deepwork/&lt;slug&gt;/*.md</div><div>• .pantheon/reports/*.md</div><div>• docs/adr/*.md</div><div>• .pantheon/memory-bank/adr/*.md`);
-var _tmpl$92 = /*#__PURE__*/ (0, solid_js_web.template)(`<button type=button style="text-align:left;color:inherit;cursor:pointer;padding:10px 12px;gap:4px"><div><div style=display:flex;align-items:center;gap:8px;min-width:0><span></span><span style=font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap></span></div><span style="color:var(--text-weak, #888);font-size:14px">›</span></div><div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-weak, #888);font-family:var(--font-mono, monospace)"><span></span><span>`);
-var _tmpl$93 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="display:flex;flex-shrink:0;flex-wrap:wrap;gap:8px;font-size:11px;font-family:var(--font-mono, monospace);color:var(--text-weak, #888)">`);
-var _tmpl$94 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:8px><div style="display:flex;flex-shrink:0;justify-content:space-between;align-items:center;gap:8px;padding-bottom:6px;border-bottom:1px solid var(--border-weak-base, #2e2e32)"><button type=button></button><strong style=flex:1;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap></strong><div style=display:flex;align-items:center;gap:4px;flex-shrink:0></div></div><div style=flex:1;min-height:0;overflow-y:auto;padding-right:2px>`);
-var _tmpl$95 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=white-space:pre;min-height:1.05em;overflow:auto>`);
-var _tmpl$96 = /*#__PURE__*/ (0, solid_js_web.template)(`<code style="font-family:var(--font-mono, monospace);font-size:11px;padding:1px 4px;border-radius:4px;background:var(--background-weak, rgba(128, 128, 128, 0.15))">`);
-var _tmpl$97 = /*#__PURE__*/ (0, solid_js_web.template)(`<strong>`);
-var _tmpl$98 = /*#__PURE__*/ (0, solid_js_web.template)(`<span style=text-decoration:underline>`);
-var _tmpl$99 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=display:flex;flex-direction:column;gap:10px;line-height:1.5>`);
-var _tmpl$100 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=font-weight:700>`);
-var _tmpl$101 = /*#__PURE__*/ (0, solid_js_web.template)(`<hr style="border:none;border-top:1px solid var(--border-weak-base, #2e2e32);margin:2px 0">`);
-var _tmpl$102 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="gap:4px;padding:8px 10px"><div><span>`);
-var _tmpl$103 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=font-size:12px>`);
-var _tmpl$104 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="border-left:3px solid var(--border-weak-base, #3f3f46);padding-left:10px;color:var(--text-weak, #888);display:flex;flex-direction:column;gap:2px">`);
-var _tmpl$105 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="overflow-x:auto;border-radius:8px;border:1px solid var(--border-weak-base, #2e2e32)"><table style=width:100%;border-collapse:collapse;font-size:11.5px><thead><tr style="background:var(--surface-base, transparent)"></tr></thead><tbody>`);
-var _tmpl$106 = /*#__PURE__*/ (0, solid_js_web.template)(`<th style="text-align:left;padding:6px 8px;font-weight:600;border-bottom:1px solid var(--border-weak-base, #2e2e32)">`);
-var _tmpl$107 = /*#__PURE__*/ (0, solid_js_web.template)(`<tr>`);
-var _tmpl$108 = /*#__PURE__*/ (0, solid_js_web.template)(`<td style="padding:5px 8px;border-top:1px solid var(--border-weak-base, #2e2e32);vertical-align:top">`);
-var _tmpl$109 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div><span>MERMAID</span><span style="font-size:11px;color:var(--text-weak, #888)"></span></div><pre style="margin:0;padding:8px;border-radius:6px;background:var(--background-weak, rgba(128, 128, 128, 0.1));font-family:var(--font-mono, monospace);font-size:11px;line-height:1.2;overflow-x:auto">`);
-var _tmpl$110 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="border-radius:8px;border:1px solid var(--border-weak-base, #2e2e32);background:var(--background-weak, rgba(128, 128, 128, 0.1));overflow:hidden"><div style="display:flex;justify-content:space-between;align-items:center;padding:4px 8px;background:var(--surface-base, transparent);border-bottom:1px solid var(--border-weak-base, #2e2e32)"><span></span></div><pre style="margin:0;padding:8px 10px;font-family:var(--font-mono, monospace);font-size:11px;line-height:1.4;overflow-x:auto"><code>`);
-var _tmpl$111 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=display:flex;align-items:flex-start;gap:6px><span>`);
-var _tmpl$112 = /*#__PURE__*/ (0, solid_js_web.template)(`<span style="font-family:var(--font-mono, monospace);font-weight:700">`);
-var _tmpl$113 = /*#__PURE__*/ (0, solid_js_web.template)(`<span style="color:var(--text-weak, #888);font-family:var(--font-mono, monospace)">`);
-var _tmpl$114 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=margin:0;font-size:12px>`);
-var _tmpl$115 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=display:flex;flex-direction:column;gap:4px><div><span style=font-size:12px></span><span style=opacity:0.7;font-family:monospace;font-size:11px></span></div><div style=display:flex;flex-wrap:wrap;gap:4px>`);
-var _tmpl$116 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="display:flex;flex-shrink:0;justify-content:space-between;align-items:center;padding:6px 8px;border-radius:4px;font-size:11px"><span></span><button type=button style=border:none;background:transparent;color:inherit;cursor:pointer>✕`);
-var _tmpl$117 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="display:flex;flex-direction:column;gap:4px;border-top:1px solid var(--border-weak-base, #2e2e32);padding-top:6px"><span style=opacity:0.75;font-size:11px>`);
-var _tmpl$118 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div style=font-weight:600></div><div><span></span><span style=font-family:monospace;font-weight:600>`);
-var _tmpl$119 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div><span></span><div style=display:flex;gap:4px></div></div><div><span></span><span style=font-family:monospace;font-size:11px>`);
-var _tmpl$120 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=opacity:0.75;font-size:11px>`);
-var _tmpl$121 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div style=font-weight:600></div><div><span></span><button type=button></button></div><div><span></span><button type=button>`);
-var _tmpl$122 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div style=font-weight:600>`);
-var _tmpl$123 = /*#__PURE__*/ (0, solid_js_web.template)(`<span style=font-size:11px>`);
-var _tmpl$124 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div><span style=font-weight:600></span><div style=display:flex;gap:4px>`);
-var _tmpl$125 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div><span style=font-weight:600></span><span style=opacity:0.7;font-family:monospace;font-size:11px></span></div><div style=display:flex;flex-wrap:wrap;gap:4px>`);
-var _tmpl$126 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=opacity:0.75;font-size:11px;font-family:monospace>`);
-var _tmpl$127 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div style=font-weight:600></div><div><span></span><button type=button></button></div><div><span></span><div style=display:flex;gap:4px></div></div><div style=display:flex;flex-direction:column;gap:4px><div><span></span><span style=opacity:0.7;font-family:monospace;font-size:11px></span></div><div style=display:flex;flex-wrap:wrap;gap:4px></div></div><div><span></span><button type=button>`);
-var _tmpl$128 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div><span style=font-weight:600></span></div><div><span></span><button type=button></button></div><div><span></span><div style=display:flex;gap:4px></div></div><div><span></span><div style=display:flex;gap:4px>`);
-var _tmpl$129 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div style=font-weight:600></div><div><span></span><div style=display:flex;flex-wrap:wrap;gap:4px></div></div><div><span></span><div style=display:flex;flex-wrap:wrap;gap:4px>`);
-var _tmpl$130 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div><div style=font-weight:600></div><button type=button></button></div><div><span></span><div style=display:flex;gap:4px;flex-wrap:wrap></div></div><div><span></span><span style=font-family:monospace></span></div><div><span></span><span style=font-family:monospace></span></div><div><span style=opacity:0.65;font-size:10px></span><button type=button>`);
-var _tmpl$131 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div style=font-weight:600></div><div><span></span><div style=display:flex;gap:4px></div></div><div><span></span><span style=font-family:monospace></span></div><div style=display:flex;gap:6px;flex-wrap:wrap><button type=button></button><button type=button>`);
-var _tmpl$132 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div style=font-weight:600></div><div><span></span><span style=font-family:monospace></span></div><div style=display:flex;gap:6px;flex-wrap:wrap><button type=button></button><button type=button></button><button type=button>`);
-var _tmpl$133 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div style=font-weight:600></div><div><span></span><span style=font-family:monospace></span></div><div><span></span><span style=font-family:monospace></span></div><div><span></span><span style=font-family:monospace></span></div><div><span></span><span style=font-family:monospace>`);
-var _tmpl$134 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=display:flex;flex-direction:column;gap:10px><div style=display:flex;flex-shrink:0;flex-wrap:wrap;gap:4px>`);
-var _tmpl$135 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=font-size:11px;font-family:monospace><span style=opacity:0.9></span><span style=opacity:0.75>`);
-var _tmpl$136 = /*#__PURE__*/ (0, solid_js_web.template)(`<span style=opacity:0.65;font-size:10px>`);
-var _tmpl$137 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div style=display:flex;flex-direction:column><span></span><span style=opacity:0.65;font-size:10px></span></div><button type=button>`);
-var _tmpl$138 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=display:flex;gap:6px;align-items:center><input type=text style="flex:1;padding:3px 6px;border-radius:4px;border:1px solid var(--border-weak-base, #3f3f46);background:transparent;color:inherit;font-family:monospace;font-size:11px"><select style="padding:3px 6px;border-radius:4px;border:1px solid var(--border-weak-base, #3f3f46);color:inherit;font-size:11px"><option value=default>default</option><option value=low>low</option><option value=medium>medium</option><option value=high>high</option></select><button type=button>`);
-var _tmpl$139 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=display:flex;flex-direction:column;gap:4px><div><span style=font-family:monospace;font-weight:600></span><div style=display:flex;align-items:center;gap:6px><span style=opacity:0.8;font-family:monospace;font-size:11px></span><button type=button>`);
-var _tmpl$140 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div style=display:flex;flex-direction:column><span style=font-family:monospace;font-size:11px></span><span style=opacity:0.65;font-size:10px></span></div><span style=font-family:monospace;font-size:11px>`);
-var _tmpl$141 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=font-size:11px><strong></strong><span style=opacity:0.75>`);
-var _tmpl$142 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=display:flex;flex-direction:column;gap:2px><div><span style=font-size:11px;font-weight:600></span><span style=font-family:monospace;font-size:10px;opacity:0.8></span></div><span style=opacity:0.65;font-size:10px;font-family:monospace>`);
-var _tmpl$143 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="flex-shrink:0;padding:6px 8px;border-radius:4px;font-size:12px">`);
-var _tmpl$144 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=padding:16px;display:flex;flex-direction:column;gap:12px;min-height:0;overflow-y:auto><div style=display:flex;flex-shrink:0;justify-content:space-between;align-items:center><h2 style=font-size:16px;font-weight:600></h2><button type=button></button></div><p style=font-size:12px;opacity:0.7>`);
-var _tmpl$145 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="width:min(1080px, 90vw);height:min(760px, 85vh);min-height:0;display:flex;flex-direction:column;padding:12px;gap:8px"><div style=display:flex;flex-shrink:0;justify-content:space-between;align-items:center><strong>Pantheon Cockpit</strong><button type=button></button></div><div style=flex:1;min-height:0;display:flex;flex-direction:column>`);
+var _tmpl$89 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="font-family:var(--font-mono, monospace);font-size:11px">`);
+var _tmpl$90 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="color:var(--text-weak, #888);font-size:11.5px">`);
+var _tmpl$91 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=display:flex;flex-direction:column;gap:2px><div style="font-size:11.5px;color:var(--text-weak, #888)">`);
+var _tmpl$92 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=display:flex;flex-direction:column;gap:4px><button type=button style=min-height:24px></button><div style=display:flex;flex-wrap:wrap;gap:4px><span></span><span>`);
+var _tmpl$93 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="font-size:11.5px;color:var(--text-weak, #888);font-family:var(--font-mono, monospace)">`);
+var _tmpl$94 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;font-family:var(--font-mono, monospace);color:var(--text-weak, #888)"><span></span><span>`);
+var _tmpl$95 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=font-size:11.5px><span style="font-family:var(--font-mono, monospace)"></span><span>`);
+var _tmpl$96 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="font-size:11.5px;font-family:var(--font-mono, monospace)">`);
+var _tmpl$97 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=display:flex;flex-direction:column;gap:2px><div style=font-size:11.5px>`);
+var _tmpl$98 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="font-size:11px;color:var(--text-weak, #888);font-family:var(--font-mono, monospace)">`);
+var _tmpl$99 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=display:flex;flex-shrink:0;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px><div style=display:flex;gap:6px;flex-wrap:wrap></div><div style=display:flex;align-items:center;gap:6px;flex:1;justify-content:flex-end;min-width:160px><input type=search style="flex:0 1 200px;min-width:120px;padding:4px 8px;border-radius:6px;border:1px solid var(--border-weak-base, #3f3f46);background:var(--input-base, transparent);color:inherit;font-size:11px">`);
+var _tmpl$100 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div style=font-weight:600></div><div style=display:flex;flex-direction:column;gap:2px>`);
+var _tmpl$101 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><button type=button>`);
+var _tmpl$102 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="color:var(--text-weak, #888);gap:6px"><div style=font-weight:600;color:inherit></div><div style="font-family:var(--font-mono, monospace);font-size:11px"></div><div style=font-size:11px;line-height:1.45><div style="font-family:var(--font-mono, monospace);margin-top:2px"><div>• .pantheon/deepwork/&lt;slug&gt;/*.md</div><div>• .pantheon/reports/*.md</div><div>• docs/adr/*.md</div><div>• .pantheon/memory-bank/adr/*.md`);
+var _tmpl$103 = /*#__PURE__*/ (0, solid_js_web.template)(`<button type=button style="text-align:left;color:inherit;cursor:pointer;padding:10px 12px;gap:4px"><div><div style=display:flex;align-items:center;gap:8px;min-width:0><span></span><span style=font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap></span></div><span style="color:var(--text-weak, #888);font-size:14px">›</span></div><div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-weak, #888);font-family:var(--font-mono, monospace)"><span></span><span>`);
+var _tmpl$104 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="font-family:var(--font-mono, monospace);font-size:11px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text-weak, #888)">`);
+var _tmpl$105 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="display:flex;flex-shrink:0;flex-wrap:wrap;gap:8px;font-size:11px;font-family:var(--font-mono, monospace);color:var(--text-weak, #888)">`);
+var _tmpl$106 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;gap:8px><div style="display:flex;flex-shrink:0;justify-content:space-between;align-items:center;gap:8px;padding-bottom:6px;border-bottom:1px solid var(--border-weak-base, #2e2e32)"><button type=button></button><strong style=flex:1;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap></strong><div style=display:flex;align-items:center;gap:4px;flex-shrink:0></div></div><div style=flex:1;min-height:0;overflow-y:auto;padding-right:2px>`);
+var _tmpl$107 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=white-space:pre;min-height:1.05em;overflow:auto>`);
+var _tmpl$108 = /*#__PURE__*/ (0, solid_js_web.template)(`<code style="font-family:var(--font-mono, monospace);font-size:11px;padding:1px 4px;border-radius:4px;background:var(--background-weak, rgba(128, 128, 128, 0.15))">`);
+var _tmpl$109 = /*#__PURE__*/ (0, solid_js_web.template)(`<strong>`);
+var _tmpl$110 = /*#__PURE__*/ (0, solid_js_web.template)(`<span style=text-decoration:underline>`);
+var _tmpl$111 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=display:flex;flex-direction:column;gap:10px;line-height:1.5>`);
+var _tmpl$112 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=font-weight:700>`);
+var _tmpl$113 = /*#__PURE__*/ (0, solid_js_web.template)(`<hr style="border:none;border-top:1px solid var(--border-weak-base, #2e2e32);margin:2px 0">`);
+var _tmpl$114 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="gap:4px;padding:8px 10px"><div><span>`);
+var _tmpl$115 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=font-size:12px>`);
+var _tmpl$116 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="border-left:3px solid var(--border-weak-base, #3f3f46);padding-left:10px;color:var(--text-weak, #888);display:flex;flex-direction:column;gap:2px">`);
+var _tmpl$117 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="overflow-x:auto;border-radius:8px;border:1px solid var(--border-weak-base, #2e2e32)"><table style=width:100%;border-collapse:collapse;font-size:11.5px><thead><tr style="background:var(--surface-base, transparent)"></tr></thead><tbody>`);
+var _tmpl$118 = /*#__PURE__*/ (0, solid_js_web.template)(`<th style="text-align:left;padding:6px 8px;font-weight:600;border-bottom:1px solid var(--border-weak-base, #2e2e32)">`);
+var _tmpl$119 = /*#__PURE__*/ (0, solid_js_web.template)(`<tr>`);
+var _tmpl$120 = /*#__PURE__*/ (0, solid_js_web.template)(`<td style="padding:5px 8px;border-top:1px solid var(--border-weak-base, #2e2e32);vertical-align:top">`);
+var _tmpl$121 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div><span>MERMAID</span><span style="font-size:11px;color:var(--text-weak, #888)"></span></div><pre style="margin:0;padding:8px;border-radius:6px;background:var(--background-weak, rgba(128, 128, 128, 0.1));font-family:var(--font-mono, monospace);font-size:11px;line-height:1.2;overflow-x:auto">`);
+var _tmpl$122 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="border-radius:8px;border:1px solid var(--border-weak-base, #2e2e32);background:var(--background-weak, rgba(128, 128, 128, 0.1));overflow:hidden"><div style="display:flex;justify-content:space-between;align-items:center;padding:4px 8px;background:var(--surface-base, transparent);border-bottom:1px solid var(--border-weak-base, #2e2e32)"><span></span></div><pre style="margin:0;padding:8px 10px;font-family:var(--font-mono, monospace);font-size:11px;line-height:1.4;overflow-x:auto"><code>`);
+var _tmpl$123 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=display:flex;align-items:flex-start;gap:6px><span>`);
+var _tmpl$124 = /*#__PURE__*/ (0, solid_js_web.template)(`<span style="font-family:var(--font-mono, monospace);font-weight:700">`);
+var _tmpl$125 = /*#__PURE__*/ (0, solid_js_web.template)(`<span style="color:var(--text-weak, #888);font-family:var(--font-mono, monospace)">`);
+var _tmpl$126 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=margin:0;font-size:12px>`);
+var _tmpl$127 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=display:flex;flex-direction:column;gap:4px><div><span style=font-size:12px></span><span style=opacity:0.7;font-family:monospace;font-size:11px></span></div><div style=display:flex;flex-wrap:wrap;gap:4px>`);
+var _tmpl$128 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="display:flex;flex-shrink:0;justify-content:space-between;align-items:center;padding:6px 8px;border-radius:4px;font-size:11px"><span></span><button type=button style=border:none;background:transparent;color:inherit;cursor:pointer>✕`);
+var _tmpl$129 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="display:flex;flex-direction:column;gap:4px;border-top:1px solid var(--border-weak-base, #2e2e32);padding-top:6px"><span style=opacity:0.75;font-size:11px>`);
+var _tmpl$130 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div style=font-weight:600></div><div><span></span><span style=font-family:monospace;font-weight:600>`);
+var _tmpl$131 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div><span></span><div style=display:flex;gap:4px></div></div><div><span></span><span style=font-family:monospace;font-size:11px>`);
+var _tmpl$132 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=opacity:0.75;font-size:11px>`);
+var _tmpl$133 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div style=font-weight:600></div><div><span></span><button type=button></button></div><div><span></span><button type=button>`);
+var _tmpl$134 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div style=font-weight:600>`);
+var _tmpl$135 = /*#__PURE__*/ (0, solid_js_web.template)(`<span style=font-size:11px>`);
+var _tmpl$136 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div><span style=font-weight:600></span><div style=display:flex;gap:4px>`);
+var _tmpl$137 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div><span style=font-weight:600></span><span style=opacity:0.7;font-family:monospace;font-size:11px></span></div><div style=display:flex;flex-wrap:wrap;gap:4px>`);
+var _tmpl$138 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=opacity:0.75;font-size:11px;font-family:monospace>`);
+var _tmpl$139 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div style=font-weight:600></div><div><span></span><button type=button></button></div><div><span></span><div style=display:flex;gap:4px></div></div><div style=display:flex;flex-direction:column;gap:4px><div><span></span><span style=opacity:0.7;font-family:monospace;font-size:11px></span></div><div style=display:flex;flex-wrap:wrap;gap:4px></div></div><div><span></span><button type=button>`);
+var _tmpl$140 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div><span style=font-weight:600></span></div><div><span></span><button type=button></button></div><div><span></span><div style=display:flex;gap:4px></div></div><div><span></span><div style=display:flex;gap:4px>`);
+var _tmpl$141 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div style=font-weight:600></div><div><span></span><div style=display:flex;flex-wrap:wrap;gap:4px></div></div><div><span></span><div style=display:flex;flex-wrap:wrap;gap:4px>`);
+var _tmpl$142 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div><div style=font-weight:600></div><button type=button></button></div><div><span></span><div style=display:flex;gap:4px;flex-wrap:wrap></div></div><div><span></span><span style=font-family:monospace></span></div><div><span></span><span style=font-family:monospace></span></div><div><span style=opacity:0.65;font-size:10px></span><button type=button>`);
+var _tmpl$143 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div style=font-weight:600></div><div><span></span><div style=display:flex;gap:4px></div></div><div><span></span><span style=font-family:monospace></span></div><div style=display:flex;gap:6px;flex-wrap:wrap><button type=button></button><button type=button>`);
+var _tmpl$144 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div style=font-weight:600></div><div><span></span><span style=font-family:monospace></span></div><div style=display:flex;gap:6px;flex-wrap:wrap><button type=button></button><button type=button></button><button type=button>`);
+var _tmpl$145 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div style=font-weight:600></div><div><span></span><span style=font-family:monospace></span></div><div><span></span><span style=font-family:monospace></span></div><div><span></span><span style=font-family:monospace></span></div><div><span></span><span style=font-family:monospace>`);
+var _tmpl$146 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=display:flex;flex-direction:column;gap:10px><div style=display:flex;flex-shrink:0;flex-wrap:wrap;gap:4px>`);
+var _tmpl$147 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=font-size:11px;font-family:monospace><span style=opacity:0.9></span><span style=opacity:0.75>`);
+var _tmpl$148 = /*#__PURE__*/ (0, solid_js_web.template)(`<span style=opacity:0.65;font-size:10px>`);
+var _tmpl$149 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div style=display:flex;flex-direction:column><span></span><span style=opacity:0.65;font-size:10px></span></div><button type=button>`);
+var _tmpl$150 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=display:flex;gap:6px;align-items:center><input type=text style="flex:1;padding:3px 6px;border-radius:4px;border:1px solid var(--border-weak-base, #3f3f46);background:transparent;color:inherit;font-family:monospace;font-size:11px"><select style="padding:3px 6px;border-radius:4px;border:1px solid var(--border-weak-base, #3f3f46);color:inherit;font-size:11px"><option value=default>default</option><option value=low>low</option><option value=medium>medium</option><option value=high>high</option></select><button type=button>`);
+var _tmpl$151 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=display:flex;flex-direction:column;gap:4px><div><span style=font-family:monospace;font-weight:600></span><div style=display:flex;align-items:center;gap:6px><span style=opacity:0.8;font-family:monospace;font-size:11px></span><button type=button>`);
+var _tmpl$152 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div style=display:flex;flex-direction:column><span style=font-family:monospace;font-size:11px></span><span style=opacity:0.65;font-size:10px></span></div><span style=font-family:monospace;font-size:11px>`);
+var _tmpl$153 = /*#__PURE__*/ (0, solid_js_web.template)(`<div><div style=font-weight:600></div><div style=opacity:0.75;font-size:11px>`);
+var _tmpl$154 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=display:flex;flex-direction:column;gap:2px><div><span></span><span style=font-family:monospace;font-size:11px>`);
+var _tmpl$155 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=font-size:11px><strong></strong><span style=opacity:0.75>`);
+var _tmpl$156 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=display:flex;flex-direction:column;gap:2px><div><span style=font-size:11px;font-weight:600></span><span style=font-family:monospace;font-size:10px;opacity:0.8></span></div><span style=opacity:0.65;font-size:10px;font-family:monospace>`);
+var _tmpl$157 = /*#__PURE__*/ (0, solid_js_web.template)(`<span style=opacity:0.65;font-size:10px;font-family:monospace>`);
+var _tmpl$158 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=display:flex;flex-direction:column;gap:2px><div><span></span><span style=font-family:monospace;font-size:10px;opacity:0.8>`);
+var _tmpl$159 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="flex-shrink:0;padding:6px 8px;border-radius:4px;font-size:12px">`);
+var _tmpl$160 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style=padding:16px;display:flex;flex-direction:column;gap:12px;min-height:0;overflow-y:auto><div style=display:flex;flex-shrink:0;justify-content:space-between;align-items:center><h2 style=font-size:16px;font-weight:600></h2><button type=button></button></div><p style=font-size:12px;opacity:0.7>`);
+var _tmpl$161 = /*#__PURE__*/ (0, solid_js_web.template)(`<div style="width:min(1080px, 90vw);height:min(760px, 85vh);min-height:0;display:flex;flex-direction:column;padding:12px;gap:8px"><div style=display:flex;flex-shrink:0;justify-content:space-between;align-items:center><strong>Pantheon Cockpit</strong><button type=button></button></div><div style=flex:1;min-height:0;display:flex;flex-direction:column>`);
+/** Read-only F3–F6 mirrors carried on the bridge snapshot (additive). */
 const KNOWN_AGENTS = [
 	"zeus",
 	"athena",
@@ -8224,19 +9316,32 @@ async function readSnapshotFromDisk(directory) {
 		overridesUnknownCount: overridesHealth.unknownIds.length,
 		decisionStatus: decisionHealth.status
 	};
-	const toolsGroup = buildAboutTab(runningVersion, {
+	const aboutTab = buildAboutTab(runningVersion, {
 		nodeVersion: process.versions.node,
 		platform: process.platform,
 		preset: projectPreset?.name ?? globalPreset?.name ?? null,
 		decisionEnabled: dec.enabled,
-		j1Mode
-	}).groups.find((g) => g.title?.includes("Native Tools"));
+		j1Mode,
+		languagePref: resolveLanguage(tuiPrefs.layout?.language),
+		workspaceDir: root
+	});
+	const toolsGroup = aboutTab.groups.find((g) => g.rows.some((r) => r.id.startsWith("about.tools.")));
 	const aboutToolGroups = (toolsGroup?.rows ?? []).map((r) => ({
 		name: r.name,
 		value: r.value,
 		note: r.note ?? ""
 	}));
 	const aboutToolsTitle = toolsGroup?.title ?? "";
+	const commandsGroup = aboutTab.groups.find((g) => g.rows.some((r) => r.id === "about.commands"));
+	const aboutCommandGroups = commandsGroup ? [{
+		title: commandsGroup.title ?? "",
+		rows: commandsGroup.rows.map((r) => ({
+			id: r.id,
+			name: r.name,
+			value: r.value,
+			note: r.note ?? ""
+		}))
+	}] : [];
 	const mainIsPt = resolveLanguage(tuiPrefs.layout?.language) === "pt-BR";
 	let artifacts = [];
 	try {
@@ -8263,6 +9368,41 @@ async function readSnapshotFromDisk(directory) {
 	let steps = [];
 	let stepsCorrupt = false;
 	let gateSummary = "";
+	let deepwork = {
+		state: "empty",
+		totalPlans: 0,
+		corruptCount: 0,
+		overflowCount: 0,
+		plans: []
+	};
+	let waterfall = {
+		state: "empty",
+		corruptLines: 0,
+		scannedLines: 0,
+		spans: []
+	};
+	let audit = {
+		approvalsSummary: {
+			pendingCount: 0,
+			corrupt: false,
+			state: "empty",
+			totalCheckpoints: 0,
+			overflowCount: 0,
+			corruptEntries: 0
+		},
+		pending: [],
+		history: [],
+		decisionsTotal: 0,
+		decisionsInvalidHash: 0,
+		decisionsRecent: [],
+		counselTotal: 0,
+		counselRecent: [],
+		verdictsRecent: [],
+		designEvidence: {
+			state: "empty",
+			recordedRuns: 0
+		}
+	};
 	let surfaces = [];
 	let outcomeThreads = {
 		totalMessages: 0,
@@ -8288,10 +9428,114 @@ async function readSnapshotFromDisk(directory) {
 			agent: st.agent,
 			objective: st.objective.slice(0, 120),
 			mutatedCount: st.mutatedCount,
-			...st.receiptId ? { receiptId: st.receiptId } : {}
+			...st.receiptId ? { receiptId: st.receiptId } : {},
+			...st.bestOfN ? { bestOfN: { ...st.bestOfN } } : {}
 		}));
 		stepsCorrupt = cockpit.flightdeck.stepsCorrupt;
 		gateSummary = cockpit.flightdeck.gateSummary;
+		if (cockpit.deepwork) deepwork = {
+			state: cockpit.deepwork.state,
+			totalPlans: cockpit.deepwork.totalPlans,
+			corruptCount: cockpit.deepwork.corruptCount,
+			overflowCount: cockpit.deepwork.overflowCount,
+			plans: cockpit.deepwork.plans.slice(0, 20).map((plan) => ({
+				slug: plan.slug,
+				title: plan.title,
+				state: plan.state,
+				tasksDone: plan.tasksDone,
+				tasksTotal: plan.tasksTotal,
+				tasksBlocked: plan.tasksBlocked,
+				tasksTruncated: plan.tasksTruncated,
+				tasks: plan.tasks.slice(0, 8).map((task) => ({
+					id: task.id,
+					state: task.state,
+					title: task.title
+				})),
+				pendingDecisionCount: plan.pendingDecisionCount,
+				pendingDecisions: plan.pendingDecisions.slice(0, 5).map((dec) => ({
+					id: dec.id,
+					question: dec.question
+				})),
+				doneWhenCount: plan.doneWhenCount,
+				updatedAt: plan.updatedAt,
+				journalTail: plan.journalTail.slice(-3).map((ev) => ({
+					type: ev.type,
+					timestamp: ev.timestamp,
+					...ev.taskId ? { taskId: ev.taskId } : {}
+				})),
+				...plan.error ? { error: plan.error } : {}
+			}))
+		};
+		if (cockpit.flightdeck.waterfall) {
+			const wf = cockpit.flightdeck.waterfall;
+			waterfall = {
+				state: wf.state,
+				corruptLines: wf.corruptLines,
+				scannedLines: wf.scannedLines,
+				spans: wf.spans.slice(-8).map((span) => ({
+					operationName: span.operationName,
+					traceId: span.traceId,
+					spanId: span.spanId,
+					...span.parentSpanId ? { parentSpanId: span.parentSpanId } : {},
+					durationMs: span.durationMs,
+					status: span.status
+				}))
+			};
+		}
+		if (cockpit.audit) {
+			const checkpoints = cockpit.audit.approvals.checkpoints;
+			const toApprovalRow = (cp) => ({
+				id: cp.id,
+				status: cp.status,
+				...cp.tool ? { tool: cp.tool } : {},
+				...cp.stepKey ? { stepKey: cp.stepKey } : {}
+			});
+			audit = {
+				approvalsSummary: { ...cockpit.audit.approvalsSummary },
+				...cockpit.audit.approvals.error ? { approvalsError: cockpit.audit.approvals.error } : {},
+				pending: checkpoints.filter((cp) => cp.status === "pending").slice(0, 5).map((cp) => ({
+					...toApprovalRow(cp),
+					...cp.expiresInMs !== void 0 ? { expiresInMs: cp.expiresInMs } : {}
+				})),
+				history: checkpoints.filter((cp) => cp.status !== "pending").slice(0, 5).map((cp) => ({
+					...toApprovalRow(cp),
+					...cp.approver ? { approver: cp.approver } : {},
+					...cp.reason ? { reason: cp.reason } : {}
+				})),
+				decisionsTotal: cockpit.audit.decisions.totalDecisions,
+				decisionsInvalidHash: cockpit.audit.decisions.invalidHashCount,
+				decisionsRecent: cockpit.audit.decisionsRecent.map((d) => ({
+					decision: d.decision,
+					effect: d.effect,
+					policyVersion: d.policyVersion,
+					sessionID: d.sessionID,
+					hashValid: d.hashValid
+				})),
+				counselTotal: cockpit.audit.counselTotal ?? 0,
+				counselRecent: (cockpit.audit.counselRecent ?? []).map((c) => ({
+					decision: c.decision,
+					tierLabel: c.tierLabel,
+					policyVersion: c.policyVersion,
+					sessionID: c.sessionID,
+					verdict: c.verdict,
+					hashValid: c.hashValid,
+					ts: c.ts
+				})),
+				verdictsRecent: cockpit.audit.verdictsRecent.map((v) => ({
+					verdict: v.verdict,
+					summary: v.summary,
+					agent: v.agent,
+					severity: v.severity,
+					...v.lensBreakdown ? { lensBreakdown: v.lensBreakdown.map((lens) => ({
+						lens: lens.lens,
+						count: lens.count,
+						ruleIds: [...lens.ruleIds]
+					})) } : {}
+				})),
+				designEvidence: { ...cockpit.audit.designEvidence },
+				...cockpit.audit.teamwork ? { teamwork: { boardMessageCount: cockpit.audit.teamwork.boardMessageCount } } : {}
+			};
+		}
 		surfaces = cockpit.overview.surfaces.map((s) => ({
 			label: s.label,
 			status: s.status
@@ -8335,6 +9579,30 @@ async function readSnapshotFromDisk(directory) {
 		};
 	}
 	const { todayCostUSD, monthCostUSD, modelSpend } = costs;
+	const autonomyReadOnlyGroups = buildAutonomyTab({
+		goalLoop,
+		budgets,
+		goalLoopRestartPending: guiGoalLoopRestartPending,
+		languagePref: mainIsPt ? "pt-BR" : "en",
+		goals: listPersistedGoals(root),
+		schedules: listSchedules(root)
+	}).groups.filter((g) => g.rows.some((r) => r.id.startsWith("autonomy.goals.") || r.id.startsWith("autonomy.schedules."))).map((g) => ({
+		title: g.title ?? "",
+		rows: g.rows.map((r) => ({
+			id: r.id,
+			name: r.name,
+			value: r.value,
+			note: r.note ?? ""
+		}))
+	}));
+	let memorySectionLines = [];
+	let playbookSectionLines = [];
+	try {
+		memorySectionLines = buildMemorySectionLines(root, { isPt: mainIsPt });
+	} catch {}
+	try {
+		playbookSectionLines = buildPlaybooksSectionLines(root, { isPt: mainIsPt });
+	} catch {}
 	return {
 		messages,
 		events,
@@ -8385,7 +9653,14 @@ async function readSnapshotFromDisk(directory) {
 		aboutToolGroups,
 		aboutToolsTitle,
 		behaviorsGlobal,
-		behaviorsProject
+		behaviorsProject,
+		deepwork,
+		waterfall,
+		audit,
+		autonomyReadOnlyGroups,
+		aboutCommandGroups,
+		memorySectionLines,
+		playbookSectionLines
 	};
 }
 function appendBoardMessageToDisk(payloadRaw) {
@@ -8572,6 +9847,16 @@ async function runActionOnDisk(payloadRaw) {
 				});
 			}
 		}
+		if (payload.action === "read-memory-search") {
+			const lines = buildMemorySectionLines(root, {
+				query: String(payload.query ?? ""),
+				isPt: resolveLanguage(readTuiPrefsFromDisk().layout?.language) === "pt-BR"
+			});
+			return JSON.stringify({
+				ok: true,
+				lines
+			});
+		}
 		if (payload.action === "update-check") {
 			const prev = readUpdateCheckState();
 			let latest = null;
@@ -8755,7 +10040,46 @@ const [sharedSnapshot, setSharedSnapshot] = (0, solid_js.createSignal)({
 		kind: b.kind,
 		enabled: true,
 		projectOverride: false
-	}))
+	})),
+	deepwork: {
+		state: "empty",
+		totalPlans: 0,
+		corruptCount: 0,
+		overflowCount: 0,
+		plans: []
+	},
+	waterfall: {
+		state: "empty",
+		corruptLines: 0,
+		scannedLines: 0,
+		spans: []
+	},
+	audit: {
+		approvalsSummary: {
+			pendingCount: 0,
+			corrupt: false,
+			state: "empty",
+			totalCheckpoints: 0,
+			overflowCount: 0,
+			corruptEntries: 0
+		},
+		pending: [],
+		history: [],
+		decisionsTotal: 0,
+		decisionsInvalidHash: 0,
+		decisionsRecent: [],
+		counselTotal: 0,
+		counselRecent: [],
+		verdictsRecent: [],
+		designEvidence: {
+			state: "empty",
+			recordedRuns: 0
+		}
+	},
+	autonomyReadOnlyGroups: [],
+	aboutCommandGroups: [],
+	memorySectionLines: [],
+	playbookSectionLines: []
 });
 const [activeDirectory, setActiveDirectory] = (0, solid_js.createSignal)("");
 const [manualDirectory, setManualDirectory] = (0, solid_js.createSignal)("");
@@ -9088,6 +10412,8 @@ function PantheonCockpitView(props) {
 	const [quickReply, setQuickReply] = (0, solid_js.createSignal)("");
 	const [artifactFilter, setArtifactFilter] = (0, solid_js.createSignal)("all");
 	const [artifactQuery, setArtifactQuery] = (0, solid_js.createSignal)("");
+	const [expandedDeepwork, setExpandedDeepwork] = (0, solid_js.createSignal)(null);
+	const [memorySearchLines, setMemorySearchLines] = (0, solid_js.createSignal)([]);
 	const [openArtifact, setOpenArtifact] = (0, solid_js.createSignal)(null);
 	const [artifactError, setArtifactError] = (0, solid_js.createSignal)("");
 	const [draftChannel, setDraftChannel] = (0, solid_js.createSignal)("default");
@@ -9143,6 +10469,32 @@ function PantheonCockpitView(props) {
 		}
 	};
 	const effectiveDirectory = () => resolveActiveDirectory(props.ctx, props.directory);
+	let memorySearchSeq = 0;
+	(0, solid_js.createEffect)(() => {
+		const query = artifactQuery().trim();
+		if (subTab() !== "artifacts" || query === "") {
+			setMemorySearchLines([]);
+			return;
+		}
+		const seq = ++memorySearchSeq;
+		const timer = setTimeout(() => {
+			(async () => {
+				try {
+					const raw = await props.ctx.main(PantheonBridge).runAction(JSON.stringify({
+						directory: effectiveDirectory(),
+						action: "read-memory-search",
+						query
+					}));
+					if (seq !== memorySearchSeq) return;
+					const res = JSON.parse(raw);
+					setMemorySearchLines(res.ok && Array.isArray(res.lines) ? res.lines : []);
+				} catch {
+					if (seq === memorySearchSeq) setMemorySearchLines([]);
+				}
+			})();
+		}, 300);
+		(0, solid_js.onCleanup)(() => clearTimeout(timer));
+	});
 	const canPickFolder = () => typeof props.ctx.desktop?.pick === "function";
 	let refreshSeq = 0;
 	let lastHostDir = "";
@@ -9744,30 +11096,30 @@ function PantheonCockpitView(props) {
 				null
 			]
 		].map(([id, label, count]) => (() => {
-			var _el$159 = _tmpl$50(), _el$160 = _el$159.firstChild;
-			_el$159.$$click = () => setSubTab(id);
-			(0, solid_js_web.insert)(_el$160, label);
-			(0, solid_js_web.insert)(_el$159, (0, solid_js_web.createComponent)(solid_js.Show, {
+			var _el$191 = _tmpl$50(), _el$192 = _el$191.firstChild;
+			_el$191.$$click = () => setSubTab(id);
+			(0, solid_js_web.insert)(_el$192, label);
+			(0, solid_js_web.insert)(_el$191, (0, solid_js_web.createComponent)(solid_js.Show, {
 				when: count !== null,
 				get children() {
-					var _el$161 = _tmpl$13();
-					(0, solid_js_web.insert)(_el$161, count);
-					(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$161, badgeStyle(subTab() === id ? "info" : "muted"), _$p));
-					return _el$161;
+					var _el$193 = _tmpl$13();
+					(0, solid_js_web.insert)(_el$193, count);
+					(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$193, badgeStyle(subTab() === id ? "info" : "muted"), _$p));
+					return _el$193;
 				}
 			}), null);
 			(0, solid_js_web.effect)((_p$) => {
-				var _v$51 = subTab() === id ? `2px solid ${guiAccents().info}` : "2px solid transparent", _v$52 = subTab() === id ? 1 : .7, _v$53 = subTab() === id ? 600 : 400;
-				_v$51 !== _p$.e && (0, solid_js_web.setStyleProperty)(_el$159, "border-bottom", _p$.e = _v$51);
-				_v$52 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$159, "opacity", _p$.t = _v$52);
-				_v$53 !== _p$.a && (0, solid_js_web.setStyleProperty)(_el$159, "font-weight", _p$.a = _v$53);
+				var _v$66 = subTab() === id ? `2px solid ${guiAccents().info}` : "2px solid transparent", _v$67 = subTab() === id ? 1 : .7, _v$68 = subTab() === id ? 600 : 400;
+				_v$66 !== _p$.e && (0, solid_js_web.setStyleProperty)(_el$191, "border-bottom", _p$.e = _v$66);
+				_v$67 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$191, "opacity", _p$.t = _v$67);
+				_v$68 !== _p$.a && (0, solid_js_web.setStyleProperty)(_el$191, "font-weight", _p$.a = _v$68);
 				return _p$;
 			}, {
 				e: void 0,
 				t: void 0,
 				a: void 0
 			});
-			return _el$159;
+			return _el$191;
 		})()));
 		(0, solid_js_web.insert)(_el$47, (0, solid_js_web.createComponent)(solid_js.Show, {
 			get when() {
@@ -9890,12 +11242,12 @@ function PantheonCockpitView(props) {
 						() => setSubTab("settings")
 					]
 				].map(([label, val, tone, onClick]) => (() => {
-					var _el$162 = _tmpl$51(), _el$163 = _el$162.firstChild, _el$164 = _el$163.nextSibling;
-					(0, solid_js_web.addEventListener)(_el$162, "click", onClick, true);
-					(0, solid_js_web.insert)(_el$163, label);
-					(0, solid_js_web.insert)(_el$164, val);
-					(0, solid_js_web.effect)((_$p) => (0, solid_js_web.setStyleProperty)(_el$164, "color", tone === "muted" ? "inherit" : guiAccents()[tone]));
-					return _el$162;
+					var _el$194 = _tmpl$51(), _el$195 = _el$194.firstChild, _el$196 = _el$195.nextSibling;
+					(0, solid_js_web.addEventListener)(_el$194, "click", onClick, true);
+					(0, solid_js_web.insert)(_el$195, label);
+					(0, solid_js_web.insert)(_el$196, val);
+					(0, solid_js_web.effect)((_$p) => (0, solid_js_web.setStyleProperty)(_el$196, "color", tone === "muted" ? "inherit" : guiAccents()[tone]));
+					return _el$194;
 				})()));
 				(0, solid_js_web.insert)(_el$64, (0, solid_js_web.createComponent)(solid_js.Show, {
 					get when() {
@@ -9914,25 +11266,25 @@ function PantheonCockpitView(props) {
 									},
 									get fallback() {
 										return (() => {
-											var _el$165 = _tmpl$52();
-											(0, solid_js_web.insert)(_el$165, () => tr("No worker runs or timeline events recorded yet.", "Nenhuma execução de worker ou evento de linha do tempo registrado ainda."));
-											(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$165, { ...cardStyle }, _$p));
-											return _el$165;
+											var _el$197 = _tmpl$52();
+											(0, solid_js_web.insert)(_el$197, () => tr("No worker runs or timeline events recorded yet.", "Nenhuma execução de worker ou evento de linha do tempo registrado ainda."));
+											(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$197, { ...cardStyle }, _$p));
+											return _el$197;
 										})();
 									},
 									children: (agent) => {
 										const liveNode = () => activeDagLayout().nodes.find((n) => n.id === agent);
 										const status = () => liveNode()?.status ?? "idle";
 										return (() => {
-											var _el$166 = _tmpl$53(), _el$167 = _el$166.firstChild, _el$168 = _el$167.firstChild, _el$169 = _el$168.nextSibling;
-											(0, solid_js_web.insert)(_el$168, `@${agent}`);
-											(0, solid_js_web.insert)(_el$169, () => guiStatusLabel(status()));
+											var _el$198 = _tmpl$53(), _el$199 = _el$198.firstChild, _el$200 = _el$199.firstChild, _el$201 = _el$200.nextSibling;
+											(0, solid_js_web.insert)(_el$200, `@${agent}`);
+											(0, solid_js_web.insert)(_el$201, () => guiStatusLabel(status()));
 											(0, solid_js_web.effect)((_p$) => {
-												var _v$54 = { ...cardStyle }, _v$55 = rowStyle, _v$56 = badgeStyle(agent === "zeus" ? "info" : "info2"), _v$57 = badgeStyle(status() === "running" ? "info2" : status() === "done" ? "ok" : status() === "blocked" ? "bad" : "muted");
-												_p$.e = (0, solid_js_web.style)(_el$166, _v$54, _p$.e);
-												_p$.t = (0, solid_js_web.style)(_el$167, _v$55, _p$.t);
-												_p$.a = (0, solid_js_web.style)(_el$168, _v$56, _p$.a);
-												_p$.o = (0, solid_js_web.style)(_el$169, _v$57, _p$.o);
+												var _v$69 = { ...cardStyle }, _v$70 = rowStyle, _v$71 = badgeStyle(agent === "zeus" ? "info" : "info2"), _v$72 = badgeStyle(status() === "running" ? "info2" : status() === "done" ? "ok" : status() === "blocked" ? "bad" : "muted");
+												_p$.e = (0, solid_js_web.style)(_el$198, _v$69, _p$.e);
+												_p$.t = (0, solid_js_web.style)(_el$199, _v$70, _p$.t);
+												_p$.a = (0, solid_js_web.style)(_el$200, _v$71, _p$.a);
+												_p$.o = (0, solid_js_web.style)(_el$201, _v$72, _p$.o);
 												return _p$;
 											}, {
 												e: void 0,
@@ -9940,7 +11292,7 @@ function PantheonCockpitView(props) {
 												a: void 0,
 												o: void 0
 											});
-											return _el$166;
+											return _el$198;
 										})();
 									}
 								});
@@ -9951,26 +11303,26 @@ function PantheonCockpitView(props) {
 										return sharedSnapshot().activeJobs;
 									},
 									children: (job) => (() => {
-										var _el$170 = _tmpl$55(), _el$171 = _el$170.firstChild, _el$172 = _el$171.firstChild, _el$173 = _el$172.firstChild, _el$174 = _el$173.nextSibling, _el$175 = _el$172.nextSibling, _el$177 = _el$175.firstChild;
-										(0, solid_js_web.insert)(_el$173, () => `@${job.agent}`);
-										(0, solid_js_web.insert)(_el$174, () => job.title || job.id.slice(0, 12));
-										(0, solid_js_web.insert)(_el$175, (0, solid_js_web.createComponent)(solid_js.Show, {
+										var _el$202 = _tmpl$55(), _el$203 = _el$202.firstChild, _el$204 = _el$203.firstChild, _el$205 = _el$204.firstChild, _el$206 = _el$205.nextSibling, _el$207 = _el$204.nextSibling, _el$209 = _el$207.firstChild;
+										(0, solid_js_web.insert)(_el$205, () => `@${job.agent}`);
+										(0, solid_js_web.insert)(_el$206, () => job.title || job.id.slice(0, 12));
+										(0, solid_js_web.insert)(_el$207, (0, solid_js_web.createComponent)(solid_js.Show, {
 											get when() {
 												return job.updatedAt;
 											},
 											get children() {
-												var _el$176 = _tmpl$54();
-												(0, solid_js_web.insert)(_el$176, () => formatGuiRelativeTime(job.updatedAt));
-												return _el$176;
+												var _el$208 = _tmpl$54();
+												(0, solid_js_web.insert)(_el$208, () => formatGuiRelativeTime(job.updatedAt));
+												return _el$208;
 											}
-										}), _el$177);
-										(0, solid_js_web.insert)(_el$177, () => guiStatusLabel(job.status));
+										}), _el$209);
+										(0, solid_js_web.insert)(_el$209, () => guiStatusLabel(job.status));
 										(0, solid_js_web.effect)((_p$) => {
-											var _v$58 = { ...cardStyle }, _v$59 = rowStyle, _v$60 = badgeStyle(job.agent === "zeus" ? "info" : "info2"), _v$61 = badgeStyle(job.status === "running" ? "info2" : job.status === "error" || job.status === "failed" ? "bad" : job.status === "completed" || job.status === "done" ? "ok" : "muted");
-											_p$.e = (0, solid_js_web.style)(_el$170, _v$58, _p$.e);
-											_p$.t = (0, solid_js_web.style)(_el$171, _v$59, _p$.t);
-											_p$.a = (0, solid_js_web.style)(_el$173, _v$60, _p$.a);
-											_p$.o = (0, solid_js_web.style)(_el$177, _v$61, _p$.o);
+											var _v$73 = { ...cardStyle }, _v$74 = rowStyle, _v$75 = badgeStyle(job.agent === "zeus" ? "info" : "info2"), _v$76 = badgeStyle(job.status === "running" ? "info2" : job.status === "error" || job.status === "failed" ? "bad" : job.status === "completed" || job.status === "done" ? "ok" : "muted");
+											_p$.e = (0, solid_js_web.style)(_el$202, _v$73, _p$.e);
+											_p$.t = (0, solid_js_web.style)(_el$203, _v$74, _p$.t);
+											_p$.a = (0, solid_js_web.style)(_el$205, _v$75, _p$.a);
+											_p$.o = (0, solid_js_web.style)(_el$209, _v$76, _p$.o);
 											return _p$;
 										}, {
 											e: void 0,
@@ -9978,7 +11330,7 @@ function PantheonCockpitView(props) {
 											a: void 0,
 											o: void 0
 										});
-										return _el$170;
+										return _el$202;
 									})()
 								});
 							}
@@ -10011,52 +11363,52 @@ function PantheonCockpitView(props) {
 							},
 							get fallback() {
 								return (() => {
-									var _el$178 = _tmpl$52();
-									(0, solid_js_web.insert)(_el$178, () => tr("No @mention interactions up to this #seq.", "Nenhuma interação @mention até este #seq."));
-									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$178, { ...cardStyle }, _$p));
-									return _el$178;
+									var _el$210 = _tmpl$52();
+									(0, solid_js_web.insert)(_el$210, () => tr("No @mention interactions up to this #seq.", "Nenhuma interação @mention até este #seq."));
+									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$210, { ...cardStyle }, _$p));
+									return _el$210;
 								})();
 							},
 							children: (edge) => {
 								const tone = edge.tag === "done" ? "ok" : edge.tag === "blocker" || edge.tag === "deadlock" ? "bad" : edge.tag === "claim" || edge.tag === "handoff" ? "warn" : "info2";
 								return (() => {
-									var _el$179 = _tmpl$57(), _el$180 = _el$179.firstChild, _el$181 = _el$180.firstChild;
-									(0, solid_js_web.insert)(_el$181, () => `#${edge.seq} ${edge.from} → @${edge.target}`, null);
-									(0, solid_js_web.insert)(_el$181, (() => {
+									var _el$211 = _tmpl$57(), _el$212 = _el$211.firstChild, _el$213 = _el$212.firstChild;
+									(0, solid_js_web.insert)(_el$213, () => `#${edge.seq} ${edge.from} → @${edge.target}`, null);
+									(0, solid_js_web.insert)(_el$213, (() => {
 										var _c$3 = (0, solid_js_web.memo)(() => edge.replyToSeq !== void 0);
 										return () => _c$3() ? ` (re:#${edge.replyToSeq})` : "";
 									})(), null);
-									(0, solid_js_web.insert)(_el$180, (0, solid_js_web.createComponent)(solid_js.Show, {
+									(0, solid_js_web.insert)(_el$212, (0, solid_js_web.createComponent)(solid_js.Show, {
 										get when() {
 											return edge.tag;
 										},
 										get children() {
-											var _el$182 = _tmpl$13();
-											(0, solid_js_web.insert)(_el$182, () => edge.tag);
-											(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$182, badgeStyle(tone), _$p));
-											return _el$182;
+											var _el$214 = _tmpl$13();
+											(0, solid_js_web.insert)(_el$214, () => edge.tag);
+											(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$214, badgeStyle(tone), _$p));
+											return _el$214;
 										}
 									}), null);
-									(0, solid_js_web.insert)(_el$179, (0, solid_js_web.createComponent)(solid_js.Show, {
+									(0, solid_js_web.insert)(_el$211, (0, solid_js_web.createComponent)(solid_js.Show, {
 										get when() {
 											return edge.bodyPreview.length > 0;
 										},
 										get children() {
-											var _el$183 = _tmpl$56();
-											(0, solid_js_web.insert)(_el$183, () => edge.bodyPreview);
-											return _el$183;
+											var _el$215 = _tmpl$56();
+											(0, solid_js_web.insert)(_el$215, () => edge.bodyPreview);
+											return _el$215;
 										}
 									}), null);
 									(0, solid_js_web.effect)((_p$) => {
-										var _v$62 = { ...cardStyle }, _v$63 = rowStyle;
-										_p$.e = (0, solid_js_web.style)(_el$179, _v$62, _p$.e);
-										_p$.t = (0, solid_js_web.style)(_el$180, _v$63, _p$.t);
+										var _v$77 = { ...cardStyle }, _v$78 = rowStyle;
+										_p$.e = (0, solid_js_web.style)(_el$211, _v$77, _p$.e);
+										_p$.t = (0, solid_js_web.style)(_el$212, _v$78, _p$.t);
 										return _p$;
 									}, {
 										e: void 0,
 										t: void 0
 									});
-									return _el$179;
+									return _el$211;
 								})();
 							}
 						}), null);
@@ -10111,13 +11463,13 @@ function PantheonCockpitView(props) {
 									return `M ${edge.x1} ${edge.y1} C ${edge.x1} ${midY}, ${edge.x2} ${midY}, ${edge.x2} ${edge.y2}`;
 								})();
 								return (() => {
-									var _el$184 = _tmpl$58();
-									(0, solid_js_web.setAttribute)(_el$184, "d", pathD);
-									(0, solid_js_web.setAttribute)(_el$184, "stroke", stroke);
-									(0, solid_js_web.setAttribute)(_el$184, "stroke-width", isActive ? "2" : "1.6");
-									(0, solid_js_web.setAttribute)(_el$184, "stroke-dasharray", isActive ? "6 4" : void 0);
-									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$184, isActive ? { animation: "pantheonDashFlow 1s linear infinite" } : void 0, _$p));
-									return _el$184;
+									var _el$216 = _tmpl$58();
+									(0, solid_js_web.setAttribute)(_el$216, "d", pathD);
+									(0, solid_js_web.setAttribute)(_el$216, "stroke", stroke);
+									(0, solid_js_web.setAttribute)(_el$216, "stroke-width", isActive ? "2" : "1.6");
+									(0, solid_js_web.setAttribute)(_el$216, "stroke-dasharray", isActive ? "6 4" : void 0);
+									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$216, isActive ? { animation: "pantheonDashFlow 1s linear infinite" } : void 0, _$p));
+									return _el$216;
 								})();
 							}
 						}), null);
@@ -10140,10 +11492,10 @@ function PantheonCockpitView(props) {
 										const x2 = toNode.x + toNode.width / 2;
 										const y2 = toNode.y + toNode.height / 2;
 										return (() => {
-											var _el$185 = _tmpl$59();
-											(0, solid_js_web.setAttribute)(_el$185, "d", `M ${x1} ${y1} Q ${(x1 + x2) / 2} ${(y1 + y2) / 2 - 22}, ${x2} ${y2}`);
-											(0, solid_js_web.effect)(() => (0, solid_js_web.setAttribute)(_el$185, "stroke", guiAccents().muted));
-											return _el$185;
+											var _el$217 = _tmpl$59();
+											(0, solid_js_web.setAttribute)(_el$217, "d", `M ${x1} ${y1} Q ${(x1 + x2) / 2} ${(y1 + y2) / 2 - 22}, ${x2} ${y2}`);
+											(0, solid_js_web.effect)(() => (0, solid_js_web.setAttribute)(_el$217, "stroke", guiAccents().muted));
+											return _el$217;
 										})();
 									}
 								});
@@ -10163,23 +11515,23 @@ function PantheonCockpitView(props) {
 								const rawPreview = node.taskPreview || (rosterFallback ? tr(rosterFallback.en, rosterFallback.pt) : node.status);
 								const subtitle = rawPreview.length > 26 ? `${rawPreview.slice(0, 25)}…` : rawPreview;
 								return (() => {
-									var _el$186 = _tmpl$61(), _el$187 = _el$186.firstChild, _el$189 = _el$187.nextSibling, _el$190 = _el$189.nextSibling, _el$191 = _el$190.nextSibling, _el$192 = _el$191.nextSibling, _el$193 = _el$192.nextSibling;
-									_el$186.$$keydown = (e) => {
+									var _el$218 = _tmpl$61(), _el$219 = _el$218.firstChild, _el$221 = _el$219.nextSibling, _el$222 = _el$221.nextSibling, _el$223 = _el$222.nextSibling, _el$224 = _el$223.nextSibling, _el$225 = _el$224.nextSibling;
+									_el$218.$$keydown = (e) => {
 										if (e.key === "Enter" || e.key === " ") setSelectedAgent(node.id);
 									};
-									_el$186.$$click = () => setSelectedAgent(node.id);
-									(0, solid_js_web.insert)(_el$187, () => `${node.id} (${node.status}): ${rawPreview}`);
-									(0, solid_js_web.insert)(_el$186, (0, solid_js_web.createComponent)(solid_js.Show, {
+									_el$218.$$click = () => setSelectedAgent(node.id);
+									(0, solid_js_web.insert)(_el$219, () => `${node.id} (${node.status}): ${rawPreview}`);
+									(0, solid_js_web.insert)(_el$218, (0, solid_js_web.createComponent)(solid_js.Show, {
 										when: isActive,
 										get children() {
-											var _el$188 = _tmpl$60();
-											(0, solid_js_web.setAttribute)(_el$188, "stroke", stroke);
+											var _el$220 = _tmpl$60();
+											(0, solid_js_web.setAttribute)(_el$220, "stroke", stroke);
 											(0, solid_js_web.effect)((_p$) => {
-												var _v$64 = node.x - 4, _v$65 = node.y - 4, _v$66 = node.width + 8, _v$67 = node.height + 8;
-												_v$64 !== _p$.e && (0, solid_js_web.setAttribute)(_el$188, "x", _p$.e = _v$64);
-												_v$65 !== _p$.t && (0, solid_js_web.setAttribute)(_el$188, "y", _p$.t = _v$65);
-												_v$66 !== _p$.a && (0, solid_js_web.setAttribute)(_el$188, "width", _p$.a = _v$66);
-												_v$67 !== _p$.o && (0, solid_js_web.setAttribute)(_el$188, "height", _p$.o = _v$67);
+												var _v$79 = node.x - 4, _v$80 = node.y - 4, _v$81 = node.width + 8, _v$82 = node.height + 8;
+												_v$79 !== _p$.e && (0, solid_js_web.setAttribute)(_el$220, "x", _p$.e = _v$79);
+												_v$80 !== _p$.t && (0, solid_js_web.setAttribute)(_el$220, "y", _p$.t = _v$80);
+												_v$81 !== _p$.a && (0, solid_js_web.setAttribute)(_el$220, "width", _p$.a = _v$81);
+												_v$82 !== _p$.o && (0, solid_js_web.setAttribute)(_el$220, "height", _p$.o = _v$82);
 												return _p$;
 											}, {
 												e: void 0,
@@ -10187,36 +11539,36 @@ function PantheonCockpitView(props) {
 												a: void 0,
 												o: void 0
 											});
-											return _el$188;
+											return _el$220;
 										}
-									}), _el$189);
-									(0, solid_js_web.setAttribute)(_el$189, "stroke-dasharray", isSubordinate ? "4 2" : void 0);
-									(0, solid_js_web.insert)(_el$186, () => renderMythEmblem(node.id, node.x + 8, node.y + 9, stroke), _el$190);
-									(0, solid_js_web.insert)(_el$190, label);
-									(0, solid_js_web.setAttribute)(_el$191, "fill", stroke);
-									(0, solid_js_web.setAttribute)(_el$192, "fill", stroke);
-									(0, solid_js_web.insert)(_el$192, () => guiStatusLabel(node.status));
-									(0, solid_js_web.insert)(_el$193, subtitle);
+									}), _el$221);
+									(0, solid_js_web.setAttribute)(_el$221, "stroke-dasharray", isSubordinate ? "4 2" : void 0);
+									(0, solid_js_web.insert)(_el$218, () => renderMythEmblem(node.id, node.x + 8, node.y + 9, stroke), _el$222);
+									(0, solid_js_web.insert)(_el$222, label);
+									(0, solid_js_web.setAttribute)(_el$223, "fill", stroke);
+									(0, solid_js_web.setAttribute)(_el$224, "fill", stroke);
+									(0, solid_js_web.insert)(_el$224, () => guiStatusLabel(node.status));
+									(0, solid_js_web.insert)(_el$225, subtitle);
 									(0, solid_js_web.effect)((_p$) => {
-										var _v$68 = node.x, _v$69 = node.y, _v$70 = node.width, _v$71 = node.height, _v$72 = guiIsLight() ? "var(--surface-raised-base, #ffffff)" : "#0b1020", _v$73 = isSelected() ? guiAccents().info : stroke, _v$74 = isSelected() ? "2.5" : node.id === "zeus" ? "2" : "1.4", _v$75 = node.x + 25, _v$76 = node.y + 19, _v$77 = node.id === "zeus" ? "12" : "11", _v$78 = node.id === "zeus" || isSelected() ? "600" : "500", _v$79 = node.x + node.width - 48, _v$80 = node.y + 15, _v$81 = node.x + node.width - 42, _v$82 = node.y + 18, _v$83 = node.x + 10, _v$84 = node.y + 39, _v$85 = guiAccents().muted;
-										_v$68 !== _p$.e && (0, solid_js_web.setAttribute)(_el$189, "x", _p$.e = _v$68);
-										_v$69 !== _p$.t && (0, solid_js_web.setAttribute)(_el$189, "y", _p$.t = _v$69);
-										_v$70 !== _p$.a && (0, solid_js_web.setAttribute)(_el$189, "width", _p$.a = _v$70);
-										_v$71 !== _p$.o && (0, solid_js_web.setAttribute)(_el$189, "height", _p$.o = _v$71);
-										_v$72 !== _p$.i && (0, solid_js_web.setAttribute)(_el$189, "fill", _p$.i = _v$72);
-										_v$73 !== _p$.n && (0, solid_js_web.setAttribute)(_el$189, "stroke", _p$.n = _v$73);
-										_v$74 !== _p$.s && (0, solid_js_web.setAttribute)(_el$189, "stroke-width", _p$.s = _v$74);
-										_v$75 !== _p$.h && (0, solid_js_web.setAttribute)(_el$190, "x", _p$.h = _v$75);
-										_v$76 !== _p$.r && (0, solid_js_web.setAttribute)(_el$190, "y", _p$.r = _v$76);
-										_v$77 !== _p$.d && (0, solid_js_web.setAttribute)(_el$190, "font-size", _p$.d = _v$77);
-										_v$78 !== _p$.l && (0, solid_js_web.setAttribute)(_el$190, "font-weight", _p$.l = _v$78);
-										_v$79 !== _p$.u && (0, solid_js_web.setAttribute)(_el$191, "cx", _p$.u = _v$79);
-										_v$80 !== _p$.c && (0, solid_js_web.setAttribute)(_el$191, "cy", _p$.c = _v$80);
-										_v$81 !== _p$.w && (0, solid_js_web.setAttribute)(_el$192, "x", _p$.w = _v$81);
-										_v$82 !== _p$.m && (0, solid_js_web.setAttribute)(_el$192, "y", _p$.m = _v$82);
-										_v$83 !== _p$.f && (0, solid_js_web.setAttribute)(_el$193, "x", _p$.f = _v$83);
-										_v$84 !== _p$.y && (0, solid_js_web.setAttribute)(_el$193, "y", _p$.y = _v$84);
-										_v$85 !== _p$.g && (0, solid_js_web.setAttribute)(_el$193, "fill", _p$.g = _v$85);
+										var _v$83 = node.x, _v$84 = node.y, _v$85 = node.width, _v$86 = node.height, _v$87 = guiIsLight() ? "var(--surface-raised-base, #ffffff)" : "#0b1020", _v$88 = isSelected() ? guiAccents().info : stroke, _v$89 = isSelected() ? "2.5" : node.id === "zeus" ? "2" : "1.4", _v$90 = node.x + 25, _v$91 = node.y + 19, _v$92 = node.id === "zeus" ? "12" : "11", _v$93 = node.id === "zeus" || isSelected() ? "600" : "500", _v$94 = node.x + node.width - 48, _v$95 = node.y + 15, _v$96 = node.x + node.width - 42, _v$97 = node.y + 18, _v$98 = node.x + 10, _v$99 = node.y + 39, _v$100 = guiAccents().muted;
+										_v$83 !== _p$.e && (0, solid_js_web.setAttribute)(_el$221, "x", _p$.e = _v$83);
+										_v$84 !== _p$.t && (0, solid_js_web.setAttribute)(_el$221, "y", _p$.t = _v$84);
+										_v$85 !== _p$.a && (0, solid_js_web.setAttribute)(_el$221, "width", _p$.a = _v$85);
+										_v$86 !== _p$.o && (0, solid_js_web.setAttribute)(_el$221, "height", _p$.o = _v$86);
+										_v$87 !== _p$.i && (0, solid_js_web.setAttribute)(_el$221, "fill", _p$.i = _v$87);
+										_v$88 !== _p$.n && (0, solid_js_web.setAttribute)(_el$221, "stroke", _p$.n = _v$88);
+										_v$89 !== _p$.s && (0, solid_js_web.setAttribute)(_el$221, "stroke-width", _p$.s = _v$89);
+										_v$90 !== _p$.h && (0, solid_js_web.setAttribute)(_el$222, "x", _p$.h = _v$90);
+										_v$91 !== _p$.r && (0, solid_js_web.setAttribute)(_el$222, "y", _p$.r = _v$91);
+										_v$92 !== _p$.d && (0, solid_js_web.setAttribute)(_el$222, "font-size", _p$.d = _v$92);
+										_v$93 !== _p$.l && (0, solid_js_web.setAttribute)(_el$222, "font-weight", _p$.l = _v$93);
+										_v$94 !== _p$.u && (0, solid_js_web.setAttribute)(_el$223, "cx", _p$.u = _v$94);
+										_v$95 !== _p$.c && (0, solid_js_web.setAttribute)(_el$223, "cy", _p$.c = _v$95);
+										_v$96 !== _p$.w && (0, solid_js_web.setAttribute)(_el$224, "x", _p$.w = _v$96);
+										_v$97 !== _p$.m && (0, solid_js_web.setAttribute)(_el$224, "y", _p$.m = _v$97);
+										_v$98 !== _p$.f && (0, solid_js_web.setAttribute)(_el$225, "x", _p$.f = _v$98);
+										_v$99 !== _p$.y && (0, solid_js_web.setAttribute)(_el$225, "y", _p$.y = _v$99);
+										_v$100 !== _p$.g && (0, solid_js_web.setAttribute)(_el$225, "fill", _p$.g = _v$100);
 										return _p$;
 									}, {
 										e: void 0,
@@ -10238,7 +11590,7 @@ function PantheonCockpitView(props) {
 										y: void 0,
 										g: void 0
 									});
-									return _el$186;
+									return _el$218;
 								})();
 							}
 						}), null);
@@ -10296,11 +11648,11 @@ function PantheonCockpitView(props) {
 										return selectedNodeInfo().matchingChildSession;
 									},
 									children: (sess) => (() => {
-										var _el$194 = _tmpl$20();
-										_el$194.$$click = () => openSessionTab(sess().id);
-										(0, solid_js_web.insert)(_el$194, () => tr("Open session ↗", "Abrir sessão ↗"));
-										(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$194, pillButtonStyle(false), _$p));
-										return _el$194;
+										var _el$226 = _tmpl$20();
+										_el$226.$$click = () => openSessionTab(sess().id);
+										(0, solid_js_web.insert)(_el$226, () => tr("Open session ↗", "Abrir sessão ↗"));
+										(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$226, pillButtonStyle(false), _$p));
+										return _el$226;
 									})()
 								}), _el$110);
 								_el$110.$$click = () => setSubTab("board");
@@ -10320,14 +11672,14 @@ function PantheonCockpitView(props) {
 												return selectedNodeInfo().matchingAttention.slice(0, 3);
 											},
 											children: (att) => (() => {
-												var _el$195 = _tmpl$62(), _el$196 = _el$195.firstChild, _el$197 = _el$196.nextSibling;
-												(0, solid_js_web.insert)(_el$196, () => `[${att.category}] ${att.title}`);
-												(0, solid_js_web.insert)(_el$197, () => att.detail);
-												(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$195, {
+												var _el$227 = _tmpl$62(), _el$228 = _el$227.firstChild, _el$229 = _el$228.nextSibling;
+												(0, solid_js_web.insert)(_el$228, () => `[${att.category}] ${att.title}`);
+												(0, solid_js_web.insert)(_el$229, () => att.detail);
+												(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$227, {
 													...cardStyle,
 													"border-left": `3px solid ${guiAccents().bad}`
 												}, _$p));
-												return _el$195;
+												return _el$227;
 											})()
 										})];
 									}
@@ -10347,22 +11699,22 @@ function PantheonCockpitView(props) {
 												return selectedNodeInfo().matchingSteps.slice(0, 3);
 											},
 											children: (st) => (() => {
-												var _el$198 = _tmpl$63(), _el$199 = _el$198.firstChild, _el$200 = _el$199.firstChild, _el$201 = _el$200.nextSibling, _el$202 = _el$199.nextSibling;
-												(0, solid_js_web.insert)(_el$200, () => st.stepKey);
-												(0, solid_js_web.insert)(_el$201, () => st.state);
-												(0, solid_js_web.insert)(_el$202, () => st.objective);
+												var _el$230 = _tmpl$63(), _el$231 = _el$230.firstChild, _el$232 = _el$231.firstChild, _el$233 = _el$232.nextSibling, _el$234 = _el$231.nextSibling;
+												(0, solid_js_web.insert)(_el$232, () => st.stepKey);
+												(0, solid_js_web.insert)(_el$233, () => st.state);
+												(0, solid_js_web.insert)(_el$234, () => st.objective);
 												(0, solid_js_web.effect)((_p$) => {
-													var _v$86 = { ...cardStyle }, _v$87 = rowStyle, _v$88 = badgeStyle(st.state === "done" ? "ok" : st.state === "blocked" ? "bad" : "info2");
-													_p$.e = (0, solid_js_web.style)(_el$198, _v$86, _p$.e);
-													_p$.t = (0, solid_js_web.style)(_el$199, _v$87, _p$.t);
-													_p$.a = (0, solid_js_web.style)(_el$201, _v$88, _p$.a);
+													var _v$101 = { ...cardStyle }, _v$102 = rowStyle, _v$103 = badgeStyle(st.state === "done" ? "ok" : st.state === "blocked" ? "bad" : "info2");
+													_p$.e = (0, solid_js_web.style)(_el$230, _v$101, _p$.e);
+													_p$.t = (0, solid_js_web.style)(_el$231, _v$102, _p$.t);
+													_p$.a = (0, solid_js_web.style)(_el$233, _v$103, _p$.a);
 													return _p$;
 												}, {
 													e: void 0,
 													t: void 0,
 													a: void 0
 												});
-												return _el$198;
+												return _el$230;
 											})()
 										})];
 									}
@@ -10382,21 +11734,21 @@ function PantheonCockpitView(props) {
 												return selectedNodeInfo().matchingJobs.slice(0, 3);
 											},
 											children: (job) => (() => {
-												var _el$203 = _tmpl$64(), _el$204 = _el$203.firstChild, _el$205 = _el$204.firstChild, _el$206 = _el$205.nextSibling;
-												(0, solid_js_web.insert)(_el$205, () => job.title || job.id.slice(0, 12));
-												(0, solid_js_web.insert)(_el$206, () => job.status);
+												var _el$235 = _tmpl$64(), _el$236 = _el$235.firstChild, _el$237 = _el$236.firstChild, _el$238 = _el$237.nextSibling;
+												(0, solid_js_web.insert)(_el$237, () => job.title || job.id.slice(0, 12));
+												(0, solid_js_web.insert)(_el$238, () => job.status);
 												(0, solid_js_web.effect)((_p$) => {
-													var _v$89 = { ...cardStyle }, _v$90 = rowStyle, _v$91 = badgeStyle(job.status === "running" ? "info2" : job.status === "error" ? "bad" : "ok");
-													_p$.e = (0, solid_js_web.style)(_el$203, _v$89, _p$.e);
-													_p$.t = (0, solid_js_web.style)(_el$204, _v$90, _p$.t);
-													_p$.a = (0, solid_js_web.style)(_el$206, _v$91, _p$.a);
+													var _v$104 = { ...cardStyle }, _v$105 = rowStyle, _v$106 = badgeStyle(job.status === "running" ? "info2" : job.status === "error" ? "bad" : "ok");
+													_p$.e = (0, solid_js_web.style)(_el$235, _v$104, _p$.e);
+													_p$.t = (0, solid_js_web.style)(_el$236, _v$105, _p$.t);
+													_p$.a = (0, solid_js_web.style)(_el$238, _v$106, _p$.a);
 													return _p$;
 												}, {
 													e: void 0,
 													t: void 0,
 													a: void 0
 												});
-												return _el$203;
+												return _el$235;
 											})()
 										})];
 									}
@@ -10418,31 +11770,31 @@ function PantheonCockpitView(props) {
 													return sharedSnapshot().outcomeThreads.groups.slice(0, 3);
 												},
 												children: (grp) => (() => {
-													var _el$207 = _tmpl$66(), _el$208 = _el$207.firstChild, _el$209 = _el$208.firstChild, _el$210 = _el$209.nextSibling;
-													(0, solid_js_web.insert)(_el$209, () => grp.goal);
-													(0, solid_js_web.insert)(_el$210, () => `#${grp.latestSeq} · ${grp.messageCount}m`);
-													(0, solid_js_web.insert)(_el$207, (0, solid_js_web.createComponent)(solid_js.Show, {
+													var _el$239 = _tmpl$66(), _el$240 = _el$239.firstChild, _el$241 = _el$240.firstChild, _el$242 = _el$241.nextSibling;
+													(0, solid_js_web.insert)(_el$241, () => grp.goal);
+													(0, solid_js_web.insert)(_el$242, () => `#${grp.latestSeq} · ${grp.messageCount}m`);
+													(0, solid_js_web.insert)(_el$239, (0, solid_js_web.createComponent)(solid_js.Show, {
 														get when() {
 															return grp.workstreams.length > 0;
 														},
 														get children() {
-															var _el$211 = _tmpl$65();
-															(0, solid_js_web.insert)(_el$211, () => grp.workstreams.join(" · "));
-															return _el$211;
+															var _el$243 = _tmpl$65();
+															(0, solid_js_web.insert)(_el$243, () => grp.workstreams.join(" · "));
+															return _el$243;
 														}
 													}), null);
 													(0, solid_js_web.effect)((_p$) => {
-														var _v$92 = { ...cardStyle }, _v$93 = rowStyle, _v$94 = badgeStyle(grp.statusTag === "done" ? "ok" : grp.statusTag === "blocker" || grp.statusTag === "deadlock" ? "bad" : "info2");
-														_p$.e = (0, solid_js_web.style)(_el$207, _v$92, _p$.e);
-														_p$.t = (0, solid_js_web.style)(_el$208, _v$93, _p$.t);
-														_p$.a = (0, solid_js_web.style)(_el$210, _v$94, _p$.a);
+														var _v$107 = { ...cardStyle }, _v$108 = rowStyle, _v$109 = badgeStyle(grp.statusTag === "done" ? "ok" : grp.statusTag === "blocker" || grp.statusTag === "deadlock" ? "bad" : "info2");
+														_p$.e = (0, solid_js_web.style)(_el$239, _v$107, _p$.e);
+														_p$.t = (0, solid_js_web.style)(_el$240, _v$108, _p$.t);
+														_p$.a = (0, solid_js_web.style)(_el$242, _v$109, _p$.a);
 														return _p$;
 													}, {
 														e: void 0,
 														t: void 0,
 														a: void 0
 													});
-													return _el$207;
+													return _el$239;
 												})()
 											}));
 											return _el$115;
@@ -10466,18 +11818,18 @@ function PantheonCockpitView(props) {
 													return sharedSnapshot().surfaces;
 												},
 												children: (surf) => (() => {
-													var _el$212 = _tmpl$67();
-													(0, solid_js_web.insert)(_el$212, () => `${surf.label}: ${surf.status}`);
+													var _el$244 = _tmpl$67();
+													(0, solid_js_web.insert)(_el$244, () => `${surf.label}: ${surf.status}`);
 													(0, solid_js_web.effect)((_p$) => {
-														var _v$95 = `${surf.label}: ${surf.status}`, _v$96 = { ...badgeStyle(guiSurfaceTone(surf.status)) };
-														_v$95 !== _p$.e && (0, solid_js_web.setAttribute)(_el$212, "title", _p$.e = _v$95);
-														_p$.t = (0, solid_js_web.style)(_el$212, _v$96, _p$.t);
+														var _v$110 = `${surf.label}: ${surf.status}`, _v$111 = { ...badgeStyle(guiSurfaceTone(surf.status)) };
+														_v$110 !== _p$.e && (0, solid_js_web.setAttribute)(_el$244, "title", _p$.e = _v$110);
+														_p$.t = (0, solid_js_web.style)(_el$244, _v$111, _p$.t);
 														return _p$;
 													}, {
 														e: void 0,
 														t: void 0
 													});
-													return _el$212;
+													return _el$244;
 												})()
 											}));
 											return _el$117;
@@ -10525,44 +11877,44 @@ function PantheonCockpitView(props) {
 									},
 									get fallback() {
 										return (() => {
-											var _el$213 = _tmpl$68();
-											(0, solid_js_web.insert)(_el$213, () => tr("No board messages recorded for this node yet.", "Nenhuma mensagem registrada no board para este nó ainda."));
-											return _el$213;
+											var _el$245 = _tmpl$68();
+											(0, solid_js_web.insert)(_el$245, () => tr("No board messages recorded for this node yet.", "Nenhuma mensagem registrada no board para este nó ainda."));
+											return _el$245;
 										})();
 									},
 									children: (m) => (() => {
-										var _el$214 = _tmpl$70(), _el$215 = _el$214.firstChild, _el$216 = _el$215.firstChild, _el$217 = _el$216.firstChild, _el$218 = _el$217.nextSibling, _el$221 = _el$215.nextSibling;
-										_el$217.$$click = () => setSubTab("board");
-										(0, solid_js_web.insert)(_el$217, () => `#${m.seq}`);
-										(0, solid_js_web.insert)(_el$218, () => `@${m.from}`);
-										(0, solid_js_web.insert)(_el$216, (0, solid_js_web.createComponent)(solid_js.Show, {
+										var _el$246 = _tmpl$70(), _el$247 = _el$246.firstChild, _el$248 = _el$247.firstChild, _el$249 = _el$248.firstChild, _el$250 = _el$249.nextSibling, _el$253 = _el$247.nextSibling;
+										_el$249.$$click = () => setSubTab("board");
+										(0, solid_js_web.insert)(_el$249, () => `#${m.seq}`);
+										(0, solid_js_web.insert)(_el$250, () => `@${m.from}`);
+										(0, solid_js_web.insert)(_el$248, (0, solid_js_web.createComponent)(solid_js.Show, {
 											get when() {
 												return m.tag;
 											},
 											get children() {
-												var _el$219 = _tmpl$13();
-												(0, solid_js_web.insert)(_el$219, () => m.tag);
-												(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$219, badgeStyle("muted"), _$p));
-												return _el$219;
+												var _el$251 = _tmpl$13();
+												(0, solid_js_web.insert)(_el$251, () => m.tag);
+												(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$251, badgeStyle("muted"), _$p));
+												return _el$251;
 											}
 										}), null);
-										(0, solid_js_web.insert)(_el$215, (0, solid_js_web.createComponent)(solid_js.Show, {
+										(0, solid_js_web.insert)(_el$247, (0, solid_js_web.createComponent)(solid_js.Show, {
 											get when() {
 												return m.timestamp > 0;
 											},
 											get children() {
-												var _el$220 = _tmpl$69();
-												(0, solid_js_web.insert)(_el$220, () => formatGuiClock(m.timestamp));
-												return _el$220;
+												var _el$252 = _tmpl$69();
+												(0, solid_js_web.insert)(_el$252, () => formatGuiClock(m.timestamp));
+												return _el$252;
 											}
 										}), null);
-										(0, solid_js_web.insert)(_el$221, () => m.body.trim().slice(0, 180));
+										(0, solid_js_web.insert)(_el$253, () => m.body.trim().slice(0, 180));
 										(0, solid_js_web.effect)((_p$) => {
-											var _v$97 = { ...cardStyle }, _v$98 = rowStyle, _v$99 = { ...pillButtonStyle(false) }, _v$100 = badgeStyle("info2");
-											_p$.e = (0, solid_js_web.style)(_el$214, _v$97, _p$.e);
-											_p$.t = (0, solid_js_web.style)(_el$215, _v$98, _p$.t);
-											_p$.a = (0, solid_js_web.style)(_el$217, _v$99, _p$.a);
-											_p$.o = (0, solid_js_web.style)(_el$218, _v$100, _p$.o);
+											var _v$112 = { ...cardStyle }, _v$113 = rowStyle, _v$114 = { ...pillButtonStyle(false) }, _v$115 = badgeStyle("info2");
+											_p$.e = (0, solid_js_web.style)(_el$246, _v$112, _p$.e);
+											_p$.t = (0, solid_js_web.style)(_el$247, _v$113, _p$.t);
+											_p$.a = (0, solid_js_web.style)(_el$249, _v$114, _p$.a);
+											_p$.o = (0, solid_js_web.style)(_el$250, _v$115, _p$.o);
 											return _p$;
 										}, {
 											e: void 0,
@@ -10570,7 +11922,7 @@ function PantheonCockpitView(props) {
 											a: void 0,
 											o: void 0
 										});
-										return _el$214;
+										return _el$246;
 									})()
 								}));
 								return _el$121;
@@ -10597,11 +11949,11 @@ function PantheonCockpitView(props) {
 												return selectedNodeInfo().events;
 											},
 											children: (ev) => (() => {
-												var _el$222 = _tmpl$23(), _el$223 = _el$222.firstChild, _el$224 = _el$223.nextSibling;
-												(0, solid_js_web.insert)(_el$223, () => ev.kind ?? ev.type ?? "event");
-												(0, solid_js_web.insert)(_el$224, () => ev.stepKey ?? ev.role ?? ev.status ?? "");
-												(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$223, badgeStyle("info2"), _$p));
-												return _el$222;
+												var _el$254 = _tmpl$23(), _el$255 = _el$254.firstChild, _el$256 = _el$255.nextSibling;
+												(0, solid_js_web.insert)(_el$255, () => ev.kind ?? ev.type ?? "event");
+												(0, solid_js_web.insert)(_el$256, () => ev.stepKey ?? ev.role ?? ev.status ?? "");
+												(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$255, badgeStyle("info2"), _$p));
+												return _el$254;
 											})()
 										})];
 									}
@@ -10614,25 +11966,25 @@ function PantheonCockpitView(props) {
 										const status = () => liveNode()?.status ?? "idle";
 										const color = () => dagStatusColor(status());
 										return (() => {
-											var _el$225 = _tmpl$71(), _el$226 = _el$225.firstChild, _el$227 = _el$226.firstChild, _el$228 = _el$227.firstChild, _el$229 = _el$227.nextSibling, _el$230 = _el$229.nextSibling, _el$231 = _el$226.nextSibling;
-											_el$225.$$click = () => setSelectedAgent(member.id);
-											(0, solid_js_web.insert)(_el$228, () => member.id);
-											(0, solid_js_web.insert)(_el$227, () => renderMythEmblem(member.id, 0, 0, color()), null);
-											(0, solid_js_web.insert)(_el$229, () => `@${member.id}`);
-											(0, solid_js_web.insert)(_el$230, () => tr(member.en, member.pt));
-											(0, solid_js_web.insert)(_el$231, status);
+											var _el$257 = _tmpl$71(), _el$258 = _el$257.firstChild, _el$259 = _el$258.firstChild, _el$260 = _el$259.firstChild, _el$261 = _el$259.nextSibling, _el$262 = _el$261.nextSibling, _el$263 = _el$258.nextSibling;
+											_el$257.$$click = () => setSelectedAgent(member.id);
+											(0, solid_js_web.insert)(_el$260, () => member.id);
+											(0, solid_js_web.insert)(_el$259, () => renderMythEmblem(member.id, 0, 0, color()), null);
+											(0, solid_js_web.insert)(_el$261, () => `@${member.id}`);
+											(0, solid_js_web.insert)(_el$262, () => tr(member.en, member.pt));
+											(0, solid_js_web.insert)(_el$263, status);
 											(0, solid_js_web.effect)((_p$) => {
-												var _v$101 = selectedAgent() === member.id ? `1px solid ${guiAccents().info}` : "1px solid transparent", _v$102 = guiIsLight() ? "rgba(15, 23, 42, 0.04)" : "rgba(255, 255, 255, 0.03)", _v$103 = color();
-												_v$101 !== _p$.e && (0, solid_js_web.setStyleProperty)(_el$225, "border", _p$.e = _v$101);
-												_v$102 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$225, "background", _p$.t = _v$102);
-												_v$103 !== _p$.a && (0, solid_js_web.setStyleProperty)(_el$231, "color", _p$.a = _v$103);
+												var _v$116 = selectedAgent() === member.id ? `1px solid ${guiAccents().info}` : "1px solid transparent", _v$117 = guiIsLight() ? "rgba(15, 23, 42, 0.04)" : "rgba(255, 255, 255, 0.03)", _v$118 = color();
+												_v$116 !== _p$.e && (0, solid_js_web.setStyleProperty)(_el$257, "border", _p$.e = _v$116);
+												_v$117 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$257, "background", _p$.t = _v$117);
+												_v$118 !== _p$.a && (0, solid_js_web.setStyleProperty)(_el$263, "color", _p$.a = _v$118);
 												return _p$;
 											}, {
 												e: void 0,
 												t: void 0,
 												a: void 0
 											});
-											return _el$225;
+											return _el$257;
 										})();
 									}
 								}), null);
@@ -10718,69 +12070,69 @@ function PantheonCockpitView(props) {
 					},
 					get fallback() {
 						return (() => {
-							var _el$232 = _tmpl$52();
-							(0, solid_js_web.insert)(_el$232, () => tr("No board messages recorded yet.", "Nenhuma mensagem registrada no board ainda."));
-							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$232, { ...cardStyle }, _$p));
-							return _el$232;
+							var _el$264 = _tmpl$52();
+							(0, solid_js_web.insert)(_el$264, () => tr("No board messages recorded yet.", "Nenhuma mensagem registrada no board ainda."));
+							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$264, { ...cardStyle }, _$p));
+							return _el$264;
 						})();
 					},
 					children: (msg) => (() => {
-						var _el$233 = _tmpl$72(), _el$234 = _el$233.firstChild, _el$235 = _el$234.firstChild, _el$236 = _el$235.firstChild, _el$237 = _el$236.nextSibling, _el$239 = _el$235.nextSibling, _el$243 = _el$234.nextSibling;
-						(0, solid_js_web.insert)(_el$236, () => `#${msg.seq}`);
-						(0, solid_js_web.insert)(_el$237, () => `@${msg.from}`);
-						(0, solid_js_web.insert)(_el$235, (0, solid_js_web.createComponent)(solid_js.Show, {
+						var _el$265 = _tmpl$72(), _el$266 = _el$265.firstChild, _el$267 = _el$266.firstChild, _el$268 = _el$267.firstChild, _el$269 = _el$268.nextSibling, _el$271 = _el$267.nextSibling, _el$275 = _el$266.nextSibling;
+						(0, solid_js_web.insert)(_el$268, () => `#${msg.seq}`);
+						(0, solid_js_web.insert)(_el$269, () => `@${msg.from}`);
+						(0, solid_js_web.insert)(_el$267, (0, solid_js_web.createComponent)(solid_js.Show, {
 							get when() {
 								return msg.mentions.length > 0;
 							},
 							get children() {
-								var _el$238 = _tmpl$54();
-								(0, solid_js_web.insert)(_el$238, () => `→ ${msg.mentions.join(", ")}`);
-								return _el$238;
+								var _el$270 = _tmpl$54();
+								(0, solid_js_web.insert)(_el$270, () => `→ ${msg.mentions.join(", ")}`);
+								return _el$270;
 							}
 						}), null);
-						(0, solid_js_web.insert)(_el$239, (0, solid_js_web.createComponent)(solid_js.Show, {
+						(0, solid_js_web.insert)(_el$271, (0, solid_js_web.createComponent)(solid_js.Show, {
 							get when() {
 								return msg.timestamp > 0;
 							},
 							get children() {
-								var _el$240 = _tmpl$54();
-								(0, solid_js_web.insert)(_el$240, () => formatGuiClock(msg.timestamp));
-								return _el$240;
+								var _el$272 = _tmpl$54();
+								(0, solid_js_web.insert)(_el$272, () => formatGuiClock(msg.timestamp));
+								return _el$272;
 							}
 						}), null);
-						(0, solid_js_web.insert)(_el$239, (0, solid_js_web.createComponent)(solid_js.Show, {
+						(0, solid_js_web.insert)(_el$271, (0, solid_js_web.createComponent)(solid_js.Show, {
 							get when() {
 								return (0, solid_js_web.memo)(() => !!msg.channel)() && msg.channel !== "default";
 							},
 							get children() {
-								var _el$241 = _tmpl$13();
-								(0, solid_js_web.insert)(_el$241, () => msg.channel);
-								(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$241, badgeStyle("muted"), _$p));
-								return _el$241;
+								var _el$273 = _tmpl$13();
+								(0, solid_js_web.insert)(_el$273, () => msg.channel);
+								(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$273, badgeStyle("muted"), _$p));
+								return _el$273;
 							}
 						}), null);
-						(0, solid_js_web.insert)(_el$239, (0, solid_js_web.createComponent)(solid_js.Show, {
+						(0, solid_js_web.insert)(_el$271, (0, solid_js_web.createComponent)(solid_js.Show, {
 							get when() {
 								return msg.tag;
 							},
 							get children() {
-								var _el$242 = _tmpl$13();
-								(0, solid_js_web.insert)(_el$242, () => msg.tag);
-								(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$242, badgeStyle(msg.tag === "done" ? "ok" : msg.tag === "blocker" || msg.tag === "deadlock" ? "bad" : "warn"), _$p));
-								return _el$242;
+								var _el$274 = _tmpl$13();
+								(0, solid_js_web.insert)(_el$274, () => msg.tag);
+								(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$274, badgeStyle(msg.tag === "done" ? "ok" : msg.tag === "blocker" || msg.tag === "deadlock" ? "bad" : "warn"), _$p));
+								return _el$274;
 							}
 						}), null);
-						(0, solid_js_web.insert)(_el$243, () => msg.body);
+						(0, solid_js_web.insert)(_el$275, () => msg.body);
 						(0, solid_js_web.effect)((_p$) => {
-							var _v$104 = cardStyle, _v$105 = badgeStyle("info2");
-							_p$.e = (0, solid_js_web.style)(_el$233, _v$104, _p$.e);
-							_p$.t = (0, solid_js_web.style)(_el$237, _v$105, _p$.t);
+							var _v$119 = cardStyle, _v$120 = badgeStyle("info2");
+							_p$.e = (0, solid_js_web.style)(_el$265, _v$119, _p$.e);
+							_p$.t = (0, solid_js_web.style)(_el$269, _v$120, _p$.t);
 							return _p$;
 						}, {
 							e: void 0,
 							t: void 0
 						});
-						return _el$233;
+						return _el$265;
 					})()
 				}), null);
 				(0, solid_js_web.effect)((_p$) => {
@@ -10817,87 +12169,87 @@ function PantheonCockpitView(props) {
 								return subagentEvents().length === 0;
 							},
 							get children() {
-								var _el$244 = _tmpl$52();
-								(0, solid_js_web.insert)(_el$244, () => tr("No active background jobs or subagent runs.", "Nenhum job em segundo plano ou subagente ativo."));
-								(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$244, { ...cardStyle }, _$p));
-								return _el$244;
+								var _el$276 = _tmpl$52();
+								(0, solid_js_web.insert)(_el$276, () => tr("No active background jobs or subagent runs.", "Nenhum job em segundo plano ou subagente ativo."));
+								(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$276, { ...cardStyle }, _$p));
+								return _el$276;
 							}
 						});
 					},
 					children: (job) => {
 						const isExpanded = () => expandedRunId() === job.id;
 						return (() => {
-							var _el$245 = _tmpl$74(), _el$246 = _el$245.firstChild, _el$247 = _el$246.firstChild, _el$248 = _el$247.firstChild, _el$249 = _el$248.nextSibling, _el$251 = _el$247.nextSibling, _el$252 = _el$251.firstChild, _el$255 = _el$246.nextSibling, _el$256 = _el$255.firstChild, _el$257 = _el$256.firstChild;
-							_el$247.$$click = () => void toggleRunDrawer(job.id, job.agent);
-							(0, solid_js_web.insert)(_el$248, () => isExpanded() ? "▾" : "▸");
-							(0, solid_js_web.insert)(_el$249, () => job.title || job.agent);
-							(0, solid_js_web.insert)(_el$247, (0, solid_js_web.createComponent)(solid_js.Show, {
+							var _el$277 = _tmpl$74(), _el$278 = _el$277.firstChild, _el$279 = _el$278.firstChild, _el$280 = _el$279.firstChild, _el$281 = _el$280.nextSibling, _el$283 = _el$279.nextSibling, _el$284 = _el$283.firstChild, _el$287 = _el$278.nextSibling, _el$288 = _el$287.firstChild, _el$289 = _el$288.firstChild;
+							_el$279.$$click = () => void toggleRunDrawer(job.id, job.agent);
+							(0, solid_js_web.insert)(_el$280, () => isExpanded() ? "▾" : "▸");
+							(0, solid_js_web.insert)(_el$281, () => job.title || job.agent);
+							(0, solid_js_web.insert)(_el$279, (0, solid_js_web.createComponent)(solid_js.Show, {
 								get when() {
 									return (0, solid_js_web.memo)(() => !!job.title)() && job.title !== job.agent;
 								},
 								get children() {
-									var _el$250 = _tmpl$73();
-									(0, solid_js_web.insert)(_el$250, () => `@${job.agent}`);
-									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$250, { ...badgeStyle("info2") }, _$p));
-									return _el$250;
+									var _el$282 = _tmpl$73();
+									(0, solid_js_web.insert)(_el$282, () => `@${job.agent}`);
+									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$282, { ...badgeStyle("info2") }, _$p));
+									return _el$282;
 								}
 							}), null);
-							(0, solid_js_web.insert)(_el$252, () => guiStatusLabel(job.status));
-							(0, solid_js_web.insert)(_el$251, (0, solid_js_web.createComponent)(solid_js.Show, {
+							(0, solid_js_web.insert)(_el$284, () => guiStatusLabel(job.status));
+							(0, solid_js_web.insert)(_el$283, (0, solid_js_web.createComponent)(solid_js.Show, {
 								get when() {
 									return job.cost > 0;
 								},
 								get children() {
-									var _el$253 = _tmpl$12();
-									(0, solid_js_web.insert)(_el$253, () => `$${job.cost.toFixed(3)}`);
-									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$253, { ...badgeStyle("muted") }, _$p));
-									return _el$253;
+									var _el$285 = _tmpl$12();
+									(0, solid_js_web.insert)(_el$285, () => `$${job.cost.toFixed(3)}`);
+									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$285, { ...badgeStyle("muted") }, _$p));
+									return _el$285;
 								}
 							}), null);
-							(0, solid_js_web.insert)(_el$251, (0, solid_js_web.createComponent)(solid_js.Show, {
+							(0, solid_js_web.insert)(_el$283, (0, solid_js_web.createComponent)(solid_js.Show, {
 								get when() {
 									return job.id.startsWith("ses_");
 								},
 								get children() {
-									var _el$254 = _tmpl$20();
-									_el$254.$$click = () => openSessionTab(job.id);
-									(0, solid_js_web.insert)(_el$254, () => tr("Open session ↗", "Abrir sessão ↗"));
-									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$254, pillButtonStyle(false), _$p));
-									return _el$254;
+									var _el$286 = _tmpl$20();
+									_el$286.$$click = () => openSessionTab(job.id);
+									(0, solid_js_web.insert)(_el$286, () => tr("Open session ↗", "Abrir sessão ↗"));
+									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$286, pillButtonStyle(false), _$p));
+									return _el$286;
 								}
 							}), null);
-							(0, solid_js_web.insert)(_el$257, () => job.id.slice(0, 12));
-							(0, solid_js_web.insert)(_el$256, (0, solid_js_web.createComponent)(solid_js.Show, {
+							(0, solid_js_web.insert)(_el$289, () => job.id.slice(0, 12));
+							(0, solid_js_web.insert)(_el$288, (0, solid_js_web.createComponent)(solid_js.Show, {
 								get when() {
 									return job.model;
 								},
 								get children() {
-									var _el$258 = _tmpl$12();
-									(0, solid_js_web.insert)(_el$258, () => job.model);
-									return _el$258;
+									var _el$290 = _tmpl$12();
+									(0, solid_js_web.insert)(_el$290, () => job.model);
+									return _el$290;
 								}
 							}), null);
-							(0, solid_js_web.insert)(_el$256, (0, solid_js_web.createComponent)(solid_js.Show, {
+							(0, solid_js_web.insert)(_el$288, (0, solid_js_web.createComponent)(solid_js.Show, {
 								get when() {
 									return (job.filesChanged ?? 0) > 0;
 								},
 								get children() {
-									var _el$259 = _tmpl$13();
-									(0, solid_js_web.insert)(_el$259, () => `${job.filesChanged} ${tr("files", "arquivos")}${job.additions || job.deletions ? ` (+${job.additions ?? 0}/-${job.deletions ?? 0})` : ""}`);
-									return _el$259;
+									var _el$291 = _tmpl$13();
+									(0, solid_js_web.insert)(_el$291, () => `${job.filesChanged} ${tr("files", "arquivos")}${job.additions || job.deletions ? ` (+${job.additions ?? 0}/-${job.deletions ?? 0})` : ""}`);
+									return _el$291;
 								}
 							}), null);
-							(0, solid_js_web.insert)(_el$255, (0, solid_js_web.createComponent)(solid_js.Show, {
+							(0, solid_js_web.insert)(_el$287, (0, solid_js_web.createComponent)(solid_js.Show, {
 								get when() {
 									return job.updatedAt;
 								},
 								get children() {
-									var _el$260 = _tmpl$13();
-									(0, solid_js_web.insert)(_el$260, () => formatGuiRelativeTime(job.updatedAt));
-									return _el$260;
+									var _el$292 = _tmpl$13();
+									(0, solid_js_web.insert)(_el$292, () => formatGuiRelativeTime(job.updatedAt));
+									return _el$292;
 								}
 							}), null);
-							(0, solid_js_web.insert)(_el$245, (0, solid_js_web.createComponent)(solid_js.Show, {
+							(0, solid_js_web.insert)(_el$277, (0, solid_js_web.createComponent)(solid_js.Show, {
 								get when() {
 									return isExpanded();
 								},
@@ -10906,18 +12258,18 @@ function PantheonCockpitView(props) {
 								}
 							}), null);
 							(0, solid_js_web.effect)((_p$) => {
-								var _v$106 = {
+								var _v$121 = {
 									...cardStyle,
 									border: isExpanded() ? `1px solid ${guiAccents().info}` : "1px solid var(--border-weak-base, #2e2e32)"
-								}, _v$107 = badgeStyle(job.status === "running" ? "info2" : job.status === "error" || job.status === "failed" ? "bad" : job.status === "completed" || job.status === "done" ? "ok" : "muted");
-								_p$.e = (0, solid_js_web.style)(_el$245, _v$106, _p$.e);
-								_p$.t = (0, solid_js_web.style)(_el$252, _v$107, _p$.t);
+								}, _v$122 = badgeStyle(job.status === "running" ? "info2" : job.status === "error" || job.status === "failed" ? "bad" : job.status === "completed" || job.status === "done" ? "ok" : "muted");
+								_p$.e = (0, solid_js_web.style)(_el$277, _v$121, _p$.e);
+								_p$.t = (0, solid_js_web.style)(_el$284, _v$122, _p$.t);
 								return _p$;
 							}, {
 								e: void 0,
 								t: void 0
 							});
-							return _el$245;
+							return _el$277;
 						})();
 					}
 				}), null);
@@ -10936,21 +12288,21 @@ function PantheonCockpitView(props) {
 								return ephemeralWorkers().slice(-6);
 							},
 							children: (msg) => (() => {
-								var _el$261 = _tmpl$75(), _el$262 = _el$261.firstChild, _el$263 = _el$262.firstChild, _el$264 = _el$263.nextSibling;
-								(0, solid_js_web.insert)(_el$263, () => `◈ ${msg.ephemeral?.role ?? msg.from}`);
-								(0, solid_js_web.insert)(_el$264, () => guiStatusLabel(msg.ephemeral?.status ?? "active"));
+								var _el$293 = _tmpl$75(), _el$294 = _el$293.firstChild, _el$295 = _el$294.firstChild, _el$296 = _el$295.nextSibling;
+								(0, solid_js_web.insert)(_el$295, () => `◈ ${msg.ephemeral?.role ?? msg.from}`);
+								(0, solid_js_web.insert)(_el$296, () => guiStatusLabel(msg.ephemeral?.status ?? "active"));
 								(0, solid_js_web.effect)((_p$) => {
-									var _v$108 = { ...cardStyle }, _v$109 = rowStyle, _v$110 = badgeStyle("info");
-									_p$.e = (0, solid_js_web.style)(_el$261, _v$108, _p$.e);
-									_p$.t = (0, solid_js_web.style)(_el$262, _v$109, _p$.t);
-									_p$.a = (0, solid_js_web.style)(_el$264, _v$110, _p$.a);
+									var _v$123 = { ...cardStyle }, _v$124 = rowStyle, _v$125 = badgeStyle("info");
+									_p$.e = (0, solid_js_web.style)(_el$293, _v$123, _p$.e);
+									_p$.t = (0, solid_js_web.style)(_el$294, _v$124, _p$.t);
+									_p$.a = (0, solid_js_web.style)(_el$296, _v$125, _p$.a);
 									return _p$;
 								}, {
 									e: void 0,
 									t: void 0,
 									a: void 0
 								});
-								return _el$261;
+								return _el$293;
 							})()
 						})];
 					}
@@ -10975,49 +12327,49 @@ function PantheonCockpitView(props) {
 								const isClickable = Boolean(evKey);
 								const isExpanded = () => Boolean(evKey && expandedRunId() === evKey);
 								return (() => {
-									var _el$265 = _tmpl$79(), _el$266 = _el$265.firstChild;
-									(0, solid_js_web.insert)(_el$266, (0, solid_js_web.createComponent)(solid_js.Show, {
+									var _el$297 = _tmpl$79(), _el$298 = _el$297.firstChild;
+									(0, solid_js_web.insert)(_el$298, (0, solid_js_web.createComponent)(solid_js.Show, {
 										when: isClickable,
 										get fallback() {
 											return (() => {
-												var _el$273 = _tmpl$80(), _el$274 = _el$273.firstChild, _el$275 = _el$274.nextSibling;
-												(0, solid_js_web.insert)(_el$274, () => ev.agent ?? "subagent");
-												(0, solid_js_web.insert)(_el$275, () => ev.kind ?? ev.type ?? "event");
-												(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$275, { ...badgeStyle(ev.severity === "error" ? "bad" : "muted") }, _$p));
-												return _el$273;
+												var _el$305 = _tmpl$80(), _el$306 = _el$305.firstChild, _el$307 = _el$306.nextSibling;
+												(0, solid_js_web.insert)(_el$306, () => ev.agent ?? "subagent");
+												(0, solid_js_web.insert)(_el$307, () => ev.kind ?? ev.type ?? "event");
+												(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$307, { ...badgeStyle(ev.severity === "error" ? "bad" : "muted") }, _$p));
+												return _el$305;
 											})();
 										},
 										get children() {
-											var _el$267 = _tmpl$76(), _el$268 = _el$267.firstChild, _el$269 = _el$268.nextSibling, _el$270 = _el$269.nextSibling;
-											_el$267.$$click = () => void toggleRunDrawer(evKey, ev.agent);
-											(0, solid_js_web.insert)(_el$268, () => isExpanded() ? "▾" : "▸");
-											(0, solid_js_web.insert)(_el$269, () => ev.agent ?? "subagent");
-											(0, solid_js_web.insert)(_el$270, () => ev.kind ?? ev.type ?? "event");
-											(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$270, { ...badgeStyle(ev.severity === "error" ? "bad" : "muted") }, _$p));
-											return _el$267;
+											var _el$299 = _tmpl$76(), _el$300 = _el$299.firstChild, _el$301 = _el$300.nextSibling, _el$302 = _el$301.nextSibling;
+											_el$299.$$click = () => void toggleRunDrawer(evKey, ev.agent);
+											(0, solid_js_web.insert)(_el$300, () => isExpanded() ? "▾" : "▸");
+											(0, solid_js_web.insert)(_el$301, () => ev.agent ?? "subagent");
+											(0, solid_js_web.insert)(_el$302, () => ev.kind ?? ev.type ?? "event");
+											(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$302, { ...badgeStyle(ev.severity === "error" ? "bad" : "muted") }, _$p));
+											return _el$299;
 										}
 									}), null);
-									(0, solid_js_web.insert)(_el$266, (0, solid_js_web.createComponent)(solid_js.Show, {
+									(0, solid_js_web.insert)(_el$298, (0, solid_js_web.createComponent)(solid_js.Show, {
 										get when() {
 											return ev.timestamp > 0;
 										},
 										get children() {
-											var _el$271 = _tmpl$77();
-											(0, solid_js_web.insert)(_el$271, () => formatGuiRelativeTime(ev.timestamp));
-											return _el$271;
+											var _el$303 = _tmpl$77();
+											(0, solid_js_web.insert)(_el$303, () => formatGuiRelativeTime(ev.timestamp));
+											return _el$303;
 										}
 									}), null);
-									(0, solid_js_web.insert)(_el$265, (0, solid_js_web.createComponent)(solid_js.Show, {
+									(0, solid_js_web.insert)(_el$297, (0, solid_js_web.createComponent)(solid_js.Show, {
 										get when() {
 											return ev.detail;
 										},
 										get children() {
-											var _el$272 = _tmpl$78();
-											(0, solid_js_web.insert)(_el$272, () => ev.detail);
-											return _el$272;
+											var _el$304 = _tmpl$78();
+											(0, solid_js_web.insert)(_el$304, () => ev.detail);
+											return _el$304;
 										}
 									}), null);
-									(0, solid_js_web.insert)(_el$265, (0, solid_js_web.createComponent)(solid_js.Show, {
+									(0, solid_js_web.insert)(_el$297, (0, solid_js_web.createComponent)(solid_js.Show, {
 										get when() {
 											return isExpanded() && evKey;
 										},
@@ -11025,11 +12377,11 @@ function PantheonCockpitView(props) {
 											return renderRunDetailDrawer(evKey);
 										}
 									}), null);
-									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$265, {
+									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$297, {
 										...cardStyle,
 										border: isExpanded() ? `1px solid ${guiAccents().info}` : "1px solid var(--border-weak-base, #2e2e32)"
 									}, _$p));
-									return _el$265;
+									return _el$297;
 								})();
 							}
 						})];
@@ -11044,7 +12396,7 @@ function PantheonCockpitView(props) {
 				return subTab() === "flightdeck";
 			},
 			get children() {
-				var _el$139 = _tmpl$46(), _el$140 = _el$139.firstChild, _el$141 = _el$140.nextSibling, _el$142 = _el$141.firstChild, _el$143 = _el$142.firstChild, _el$144 = _el$143.firstChild, _el$145 = _el$144.nextSibling, _el$146 = _el$143.nextSibling, _el$147 = _el$142.nextSibling, _el$154 = _el$141.nextSibling, _el$155 = _el$154.nextSibling;
+				var _el$139 = _tmpl$46(), _el$140 = _el$139.firstChild, _el$141 = _el$140.nextSibling, _el$142 = _el$141.firstChild, _el$143 = _el$142.firstChild, _el$144 = _el$143.firstChild, _el$145 = _el$144.nextSibling, _el$146 = _el$143.nextSibling, _el$147 = _el$142.nextSibling, _el$154 = _el$141.nextSibling, _el$155 = _el$154.nextSibling, _el$157 = _el$155.nextSibling, _el$158 = _el$157.nextSibling, _el$159 = _el$158.firstChild, _el$160 = _el$159.firstChild, _el$161 = _el$160.nextSibling, _el$164 = _el$158.nextSibling, _el$165 = _el$164.nextSibling, _el$166 = _el$165.firstChild, _el$167 = _el$166.firstChild, _el$168 = _el$167.nextSibling, _el$172 = _el$165.nextSibling, _el$173 = _el$172.nextSibling, _el$174 = _el$173.firstChild, _el$175 = _el$174.firstChild, _el$176 = _el$174.nextSibling, _el$177 = _el$176.nextSibling, _el$181 = _el$177.nextSibling, _el$184 = _el$181.nextSibling, _el$186 = _el$184.nextSibling, _el$187 = _el$186.nextSibling, _el$188 = _el$187.nextSibling;
 				(0, solid_js_web.insert)(_el$140, () => tr("Review safety checks, session tasks, goals, and step checkpoints.", "Acompanhe verificações de segurança, tarefas da sessão, objetivos e checkpoints."));
 				(0, solid_js_web.insert)(_el$144, () => tr("SAFETY", "SEGURANÇA"));
 				(0, solid_js_web.insert)(_el$145, () => tr("Safety Checks & Guardrails", "Verificações de Segurança"));
@@ -11061,10 +12413,10 @@ function PantheonCockpitView(props) {
 								return sharedSnapshot().surfaces;
 							},
 							children: (surf) => (() => {
-								var _el$276 = _tmpl$13();
-								(0, solid_js_web.insert)(_el$276, () => `${surf.label} · ${surf.status}`);
-								(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$276, badgeStyle(guiSurfaceTone(surf.status)), _$p));
-								return _el$276;
+								var _el$308 = _tmpl$13();
+								(0, solid_js_web.insert)(_el$308, () => `${surf.label} · ${surf.status}`);
+								(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$308, badgeStyle(guiSurfaceTone(surf.status)), _$p));
+								return _el$308;
 							})()
 						}));
 						return _el$148;
@@ -11078,10 +12430,10 @@ function PantheonCockpitView(props) {
 						return (() => {
 							const summary = () => summarizeTodos(sharedSnapshot().todos);
 							return (() => {
-								var _el$277 = _tmpl$81(), _el$278 = _el$277.firstChild, _el$279 = _el$278.firstChild, _el$280 = _el$279.firstChild, _el$281 = _el$280.nextSibling, _el$282 = _el$279.nextSibling, _el$283 = _el$278.nextSibling;
-								(0, solid_js_web.insert)(_el$281, () => tr("Session Tasks", "Tarefas da Sessão"));
-								(0, solid_js_web.insert)(_el$282, () => `${formatTodoProgressBar(summary().percent, 10)} ${summary().done}/${summary().total - summary().cancelled} (${summary().percent}%)`);
-								(0, solid_js_web.insert)(_el$283, (0, solid_js_web.createComponent)(solid_js.For, {
+								var _el$309 = _tmpl$81(), _el$310 = _el$309.firstChild, _el$311 = _el$310.firstChild, _el$312 = _el$311.firstChild, _el$313 = _el$312.nextSibling, _el$314 = _el$311.nextSibling, _el$315 = _el$310.nextSibling;
+								(0, solid_js_web.insert)(_el$313, () => tr("Session Tasks", "Tarefas da Sessão"));
+								(0, solid_js_web.insert)(_el$314, () => `${formatTodoProgressBar(summary().percent, 10)} ${summary().done}/${summary().total - summary().cancelled} (${summary().percent}%)`);
+								(0, solid_js_web.insert)(_el$315, (0, solid_js_web.createComponent)(solid_js.For, {
 									get each() {
 										return sharedSnapshot().todos.slice(0, 6);
 									},
@@ -11089,29 +12441,29 @@ function PantheonCockpitView(props) {
 										const icon = item.status === "in_progress" ? "▸" : item.status === "completed" ? "✓" : item.status === "cancelled" ? "×" : "○";
 										const color = item.status === "in_progress" ? guiAccents().info2 : item.status === "completed" ? guiAccents().ok : "var(--text-weak, #888)";
 										return (() => {
-											var _el$284 = _tmpl$82(), _el$285 = _el$284.firstChild, _el$286 = _el$285.nextSibling;
-											(0, solid_js_web.setStyleProperty)(_el$285, "color", color);
-											(0, solid_js_web.insert)(_el$285, icon);
-											(0, solid_js_web.insert)(_el$286, () => item.content);
+											var _el$316 = _tmpl$82(), _el$317 = _el$316.firstChild, _el$318 = _el$317.nextSibling;
+											(0, solid_js_web.setStyleProperty)(_el$317, "color", color);
+											(0, solid_js_web.insert)(_el$317, icon);
+											(0, solid_js_web.insert)(_el$318, () => item.content);
 											(0, solid_js_web.effect)((_p$) => {
-												var _v$115 = item.status === "cancelled" ? "var(--text-weak, #888)" : "inherit", _v$116 = item.status === "cancelled" ? "line-through" : "none";
-												_v$115 !== _p$.e && (0, solid_js_web.setStyleProperty)(_el$284, "color", _p$.e = _v$115);
-												_v$116 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$286, "text-decoration", _p$.t = _v$116);
+												var _v$130 = item.status === "cancelled" ? "var(--text-weak, #888)" : "inherit", _v$131 = item.status === "cancelled" ? "line-through" : "none";
+												_v$130 !== _p$.e && (0, solid_js_web.setStyleProperty)(_el$316, "color", _p$.e = _v$130);
+												_v$131 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$318, "text-decoration", _p$.t = _v$131);
 												return _p$;
 											}, {
 												e: void 0,
 												t: void 0
 											});
-											return _el$284;
+											return _el$316;
 										})();
 									}
 								}));
 								(0, solid_js_web.effect)((_p$) => {
-									var _v$111 = cardStyle, _v$112 = rowStyle, _v$113 = badgeStyle(summary().allDone ? "ok" : "info2"), _v$114 = { ...badgeStyle(summary().allDone ? "ok" : "muted") };
-									_p$.e = (0, solid_js_web.style)(_el$277, _v$111, _p$.e);
-									_p$.t = (0, solid_js_web.style)(_el$278, _v$112, _p$.t);
-									_p$.a = (0, solid_js_web.style)(_el$280, _v$113, _p$.a);
-									_p$.o = (0, solid_js_web.style)(_el$282, _v$114, _p$.o);
+									var _v$126 = cardStyle, _v$127 = rowStyle, _v$128 = badgeStyle(summary().allDone ? "ok" : "info2"), _v$129 = { ...badgeStyle(summary().allDone ? "ok" : "muted") };
+									_p$.e = (0, solid_js_web.style)(_el$309, _v$126, _p$.e);
+									_p$.t = (0, solid_js_web.style)(_el$310, _v$127, _p$.t);
+									_p$.a = (0, solid_js_web.style)(_el$312, _v$128, _p$.a);
+									_p$.o = (0, solid_js_web.style)(_el$314, _v$129, _p$.o);
 									return _p$;
 								}, {
 									e: void 0,
@@ -11119,7 +12471,7 @@ function PantheonCockpitView(props) {
 									a: void 0,
 									o: void 0
 								});
-								return _el$277;
+								return _el$309;
 							})();
 						})();
 					}
@@ -11137,29 +12489,29 @@ function PantheonCockpitView(props) {
 								return sharedSnapshot().outcomeThreads.groups.slice(0, 4);
 							},
 							children: (grp) => (() => {
-								var _el$287 = _tmpl$84(), _el$288 = _el$287.firstChild, _el$289 = _el$288.nextSibling, _el$291 = _el$289.firstChild;
-								(0, solid_js_web.insert)(_el$288, () => grp.goal);
-								(0, solid_js_web.insert)(_el$289, (0, solid_js_web.createComponent)(solid_js.Show, {
+								var _el$319 = _tmpl$84(), _el$320 = _el$319.firstChild, _el$321 = _el$320.nextSibling, _el$323 = _el$321.firstChild;
+								(0, solid_js_web.insert)(_el$320, () => grp.goal);
+								(0, solid_js_web.insert)(_el$321, (0, solid_js_web.createComponent)(solid_js.Show, {
 									get when() {
 										return grp.workstreams.length > 0;
 									},
 									get children() {
-										var _el$290 = _tmpl$83();
-										(0, solid_js_web.insert)(_el$290, () => grp.workstreams.slice(0, 2).join(", "));
-										return _el$290;
+										var _el$322 = _tmpl$83();
+										(0, solid_js_web.insert)(_el$322, () => grp.workstreams.slice(0, 2).join(", "));
+										return _el$322;
 									}
-								}), _el$291);
-								(0, solid_js_web.insert)(_el$291, () => `#${grp.latestSeq}`);
+								}), _el$323);
+								(0, solid_js_web.insert)(_el$323, () => `#${grp.latestSeq}`);
 								(0, solid_js_web.effect)((_p$) => {
-									var _v$117 = { ...rowStyle }, _v$118 = badgeStyle(grp.statusTag === "done" ? "ok" : "info2");
-									_p$.e = (0, solid_js_web.style)(_el$287, _v$117, _p$.e);
-									_p$.t = (0, solid_js_web.style)(_el$291, _v$118, _p$.t);
+									var _v$132 = { ...rowStyle }, _v$133 = badgeStyle(grp.statusTag === "done" ? "ok" : "info2");
+									_p$.e = (0, solid_js_web.style)(_el$319, _v$132, _p$.e);
+									_p$.t = (0, solid_js_web.style)(_el$323, _v$133, _p$.t);
 									return _p$;
 								}, {
 									e: void 0,
 									t: void 0
 								});
-								return _el$287;
+								return _el$319;
 							})()
 						}));
 						(0, solid_js_web.effect)((_p$) => {
@@ -11181,57 +12533,57 @@ function PantheonCockpitView(props) {
 					},
 					get fallback() {
 						return (() => {
-							var _el$292 = _tmpl$52();
-							(0, solid_js_web.insert)(_el$292, () => tr("Nothing pending.", "Nada pendente."));
-							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$292, { ...cardStyle }, _$p));
-							return _el$292;
+							var _el$324 = _tmpl$52();
+							(0, solid_js_web.insert)(_el$324, () => tr("Nothing pending.", "Nada pendente."));
+							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$324, { ...cardStyle }, _$p));
+							return _el$324;
 						})();
 					},
 					children: (item) => {
 						const tone = item.category === "decision" || item.category === "failure" ? "bad" : "warn";
 						return (() => {
-							var _el$293 = _tmpl$85(), _el$294 = _el$293.firstChild, _el$295 = _el$294.firstChild, _el$296 = _el$295.firstChild, _el$297 = _el$296.nextSibling, _el$298 = _el$295.nextSibling, _el$299 = _el$298.firstChild, _el$301 = _el$294.nextSibling, _el$302 = _el$301.nextSibling, _el$303 = _el$302.firstChild, _el$304 = _el$303.nextSibling;
-							(0, solid_js_web.insert)(_el$296, () => item.category);
-							(0, solid_js_web.insert)(_el$297, () => item.title);
-							(0, solid_js_web.insert)(_el$299, () => `@${item.agent}`);
-							(0, solid_js_web.insert)(_el$298, (0, solid_js_web.createComponent)(solid_js.Show, {
+							var _el$325 = _tmpl$85(), _el$326 = _el$325.firstChild, _el$327 = _el$326.firstChild, _el$328 = _el$327.firstChild, _el$329 = _el$328.nextSibling, _el$330 = _el$327.nextSibling, _el$331 = _el$330.firstChild, _el$333 = _el$326.nextSibling, _el$334 = _el$333.nextSibling, _el$335 = _el$334.firstChild, _el$336 = _el$335.nextSibling;
+							(0, solid_js_web.insert)(_el$328, () => item.category);
+							(0, solid_js_web.insert)(_el$329, () => item.title);
+							(0, solid_js_web.insert)(_el$331, () => `@${item.agent}`);
+							(0, solid_js_web.insert)(_el$330, (0, solid_js_web.createComponent)(solid_js.Show, {
 								get when() {
 									return item.seq !== void 0;
 								},
 								get children() {
-									var _el$300 = _tmpl$12();
-									(0, solid_js_web.insert)(_el$300, () => `#${item.seq}`);
-									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$300, { ...badgeStyle("muted") }, _$p));
-									return _el$300;
+									var _el$332 = _tmpl$12();
+									(0, solid_js_web.insert)(_el$332, () => `#${item.seq}`);
+									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$332, { ...badgeStyle("muted") }, _$p));
+									return _el$332;
 								}
 							}), null);
-							(0, solid_js_web.insert)(_el$301, () => item.detail);
-							_el$303.$$click = () => copyText(`[${item.category}] ${item.title}: ${item.detail}`);
-							(0, solid_js_web.insert)(_el$303, () => tr("Copy", "Copiar"));
-							_el$304.$$click = () => insertMentionInComposer(item.agent);
-							(0, solid_js_web.insert)(_el$304, () => tr(`Insert @${item.agent}`, `Inserir @${item.agent}`));
-							(0, solid_js_web.insert)(_el$302, (0, solid_js_web.createComponent)(solid_js.Show, {
+							(0, solid_js_web.insert)(_el$333, () => item.detail);
+							_el$335.$$click = () => copyText(`[${item.category}] ${item.title}: ${item.detail}`);
+							(0, solid_js_web.insert)(_el$335, () => tr("Copy", "Copiar"));
+							_el$336.$$click = () => insertMentionInComposer(item.agent);
+							(0, solid_js_web.insert)(_el$336, () => tr(`Insert @${item.agent}`, `Inserir @${item.agent}`));
+							(0, solid_js_web.insert)(_el$334, (0, solid_js_web.createComponent)(solid_js.Show, {
 								get when() {
 									return item.seq !== void 0;
 								},
 								get children() {
-									var _el$305 = _tmpl$20();
-									_el$305.$$click = () => setSubTab("board");
-									(0, solid_js_web.insert)(_el$305, () => tr(`View #${item.seq}`, `Ver #${item.seq}`));
-									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$305, pillButtonStyle(false), _$p));
-									return _el$305;
+									var _el$337 = _tmpl$20();
+									_el$337.$$click = () => setSubTab("board");
+									(0, solid_js_web.insert)(_el$337, () => tr(`View #${item.seq}`, `Ver #${item.seq}`));
+									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$337, pillButtonStyle(false), _$p));
+									return _el$337;
 								}
 							}), null);
 							(0, solid_js_web.effect)((_p$) => {
-								var _v$119 = {
+								var _v$134 = {
 									...cardStyle,
 									"border-left": `3px solid ${guiAccents()[tone]}`
-								}, _v$120 = badgeStyle(tone), _v$121 = badgeStyle("muted"), _v$122 = pillButtonStyle(false), _v$123 = pillButtonStyle(false);
-								_p$.e = (0, solid_js_web.style)(_el$293, _v$119, _p$.e);
-								_p$.t = (0, solid_js_web.style)(_el$296, _v$120, _p$.t);
-								_p$.a = (0, solid_js_web.style)(_el$299, _v$121, _p$.a);
-								_p$.o = (0, solid_js_web.style)(_el$303, _v$122, _p$.o);
-								_p$.i = (0, solid_js_web.style)(_el$304, _v$123, _p$.i);
+								}, _v$135 = badgeStyle(tone), _v$136 = badgeStyle("muted"), _v$137 = pillButtonStyle(false), _v$138 = pillButtonStyle(false);
+								_p$.e = (0, solid_js_web.style)(_el$325, _v$134, _p$.e);
+								_p$.t = (0, solid_js_web.style)(_el$328, _v$135, _p$.t);
+								_p$.a = (0, solid_js_web.style)(_el$331, _v$136, _p$.a);
+								_p$.o = (0, solid_js_web.style)(_el$335, _v$137, _p$.o);
+								_p$.i = (0, solid_js_web.style)(_el$336, _v$138, _p$.i);
 								return _p$;
 							}, {
 								e: void 0,
@@ -11240,7 +12592,7 @@ function PantheonCockpitView(props) {
 								o: void 0,
 								i: void 0
 							});
-							return _el$293;
+							return _el$325;
 						})();
 					}
 				}), _el$155);
@@ -11260,77 +12612,87 @@ function PantheonCockpitView(props) {
 						}, _$p));
 						return _el$156;
 					}
-				}), null);
+				}), _el$157);
 				(0, solid_js_web.insert)(_el$139, (0, solid_js_web.createComponent)(solid_js.For, {
 					get each() {
 						return sharedSnapshot().steps;
 					},
 					get fallback() {
 						return (() => {
-							var _el$306 = _tmpl$87(), _el$307 = _el$306.firstChild;
-							(0, solid_js_web.insert)(_el$307, () => tr("No active task steps recorded yet.", "Nenhuma etapa de tarefa ativa registrada ainda."));
-							(0, solid_js_web.insert)(_el$306, (0, solid_js_web.createComponent)(solid_js.Show, {
+							var _el$338 = _tmpl$87(), _el$339 = _el$338.firstChild;
+							(0, solid_js_web.insert)(_el$339, () => tr("No active task steps recorded yet.", "Nenhuma etapa de tarefa ativa registrada ainda."));
+							(0, solid_js_web.insert)(_el$338, (0, solid_js_web.createComponent)(solid_js.Show, {
 								get when() {
 									return sharedSnapshot().activeJobs.length > 0;
 								},
 								get children() {
-									var _el$308 = _tmpl$86(), _el$309 = _el$308.firstChild, _el$310 = _el$309.nextSibling;
-									(0, solid_js_web.insert)(_el$309, () => {
+									var _el$340 = _tmpl$86(), _el$341 = _el$340.firstChild, _el$342 = _el$341.nextSibling;
+									(0, solid_js_web.insert)(_el$341, () => {
 										const jobs = sharedSnapshot().activeJobs;
 										const done = jobs.filter((j) => j.status === "completed" || j.status === "done").length;
 										const err = jobs.filter((j) => j.status === "error" || j.status === "failed").length;
 										const running = jobs.filter((j) => j.status === "running").length;
 										return tr(`${jobs.length} subagent run(s): ${done} completed · ${running} running · ${err} error`, `${jobs.length} execução(ões) de subagentes: ${done} concluída(s) · ${running} em execução · ${err} erro(s)`);
 									});
-									_el$310.$$click = () => setSubTab("ephemeral");
-									(0, solid_js_web.insert)(_el$310, () => tr("View runs in Runs & Subagents ›", "Ver execuções em Execuções & Subagentes ›"));
-									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$310, pillButtonStyle(false), _$p));
-									return _el$308;
+									_el$342.$$click = () => setSubTab("ephemeral");
+									(0, solid_js_web.insert)(_el$342, () => tr("View runs in Runs & Subagents ›", "Ver execuções em Execuções & Subagentes ›"));
+									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$342, pillButtonStyle(false), _$p));
+									return _el$340;
 								}
 							}), null);
-							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$306, { ...cardStyle }, _$p));
-							return _el$306;
+							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$338, { ...cardStyle }, _$p));
+							return _el$338;
 						})();
 					},
 					children: (st) => (() => {
-						var _el$311 = _tmpl$88(), _el$312 = _el$311.firstChild, _el$313 = _el$312.firstChild, _el$314 = _el$313.firstChild, _el$315 = _el$314.nextSibling, _el$318 = _el$313.nextSibling, _el$319 = _el$312.nextSibling, _el$321 = _el$319.nextSibling.firstChild, _el$322 = _el$321.nextSibling;
-						(0, solid_js_web.insert)(_el$314, () => st.stepKey);
-						(0, solid_js_web.insert)(_el$315, () => `@${st.agent}`);
-						(0, solid_js_web.insert)(_el$313, (0, solid_js_web.createComponent)(solid_js.Show, {
+						var _el$343 = _tmpl$88(), _el$344 = _el$343.firstChild, _el$345 = _el$344.firstChild, _el$346 = _el$345.firstChild, _el$347 = _el$346.nextSibling, _el$350 = _el$345.nextSibling, _el$351 = _el$344.nextSibling, _el$352 = _el$351.nextSibling, _el$353 = _el$352.firstChild, _el$354 = _el$353.nextSibling;
+						(0, solid_js_web.insert)(_el$346, () => st.stepKey);
+						(0, solid_js_web.insert)(_el$347, () => `@${st.agent}`);
+						(0, solid_js_web.insert)(_el$345, (0, solid_js_web.createComponent)(solid_js.Show, {
 							get when() {
 								return (st.mutatedCount ?? 0) > 0;
 							},
 							get children() {
-								var _el$316 = _tmpl$13();
-								(0, solid_js_web.insert)(_el$316, () => `${st.mutatedCount} ${tr("files", "arquivos")}`);
-								(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$316, badgeStyle("info"), _$p));
-								return _el$316;
+								var _el$348 = _tmpl$13();
+								(0, solid_js_web.insert)(_el$348, () => `${st.mutatedCount} ${tr("files", "arquivos")}`);
+								(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$348, badgeStyle("info"), _$p));
+								return _el$348;
 							}
 						}), null);
-						(0, solid_js_web.insert)(_el$313, (0, solid_js_web.createComponent)(solid_js.Show, {
+						(0, solid_js_web.insert)(_el$345, (0, solid_js_web.createComponent)(solid_js.Show, {
 							get when() {
 								return st.receiptId;
 							},
 							get children() {
-								var _el$317 = _tmpl$12();
-								(0, solid_js_web.insert)(_el$317, () => st.receiptId);
-								(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$317, { ...badgeStyle("ok") }, _$p));
-								return _el$317;
+								var _el$349 = _tmpl$12();
+								(0, solid_js_web.insert)(_el$349, () => st.receiptId);
+								(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$349, { ...badgeStyle("ok") }, _$p));
+								return _el$349;
 							}
 						}), null);
-						(0, solid_js_web.insert)(_el$318, () => guiStatusLabel(st.state));
-						(0, solid_js_web.insert)(_el$319, () => st.objective);
-						_el$321.$$click = () => copyText(`${st.stepKey} (${st.state}) @${st.agent}: ${st.objective}`);
-						(0, solid_js_web.insert)(_el$321, () => tr("Copy", "Copiar"));
-						_el$322.$$click = () => insertMentionInComposer(st.agent);
-						(0, solid_js_web.insert)(_el$322, () => tr(`Insert @${st.agent}`, `Inserir @${st.agent}`));
+						(0, solid_js_web.insert)(_el$350, () => guiStatusLabel(st.state));
+						(0, solid_js_web.insert)(_el$351, () => st.objective);
+						(0, solid_js_web.insert)(_el$343, (0, solid_js_web.createComponent)(solid_js.Show, {
+							get when() {
+								return st.bestOfN;
+							},
+							children: (bon) => (() => {
+								var _el$355 = _tmpl$89();
+								(0, solid_js_web.insert)(_el$355, () => `best-of-n: ${formatBestOfNOutcome(bon())}`);
+								return _el$355;
+							})()
+						}), _el$352);
+						_el$353.$$click = () => copyText(`${st.stepKey} (${st.state}) @${st.agent}: ${st.objective}`);
+						(0, solid_js_web.insert)(_el$353, () => tr("Copy", "Copiar"));
+						_el$354.$$click = () => insertMentionInComposer(st.agent);
+						(0, solid_js_web.insert)(_el$354, () => tr(`Insert @${st.agent}`, `Inserir @${st.agent}`));
 						(0, solid_js_web.effect)((_p$) => {
-							var _v$124 = { ...cardStyle }, _v$125 = badgeStyle("muted"), _v$126 = badgeStyle(st.state === "done" ? "ok" : st.state === "blocked" || st.state === "rolled_back" ? "bad" : "info2"), _v$127 = pillButtonStyle(false), _v$128 = pillButtonStyle(false);
-							_p$.e = (0, solid_js_web.style)(_el$311, _v$124, _p$.e);
-							_p$.t = (0, solid_js_web.style)(_el$315, _v$125, _p$.t);
-							_p$.a = (0, solid_js_web.style)(_el$318, _v$126, _p$.a);
-							_p$.o = (0, solid_js_web.style)(_el$321, _v$127, _p$.o);
-							_p$.i = (0, solid_js_web.style)(_el$322, _v$128, _p$.i);
+							var _v$139 = { ...cardStyle }, _v$140 = badgeStyle("muted"), _v$141 = badgeStyle(st.state === "done" ? "ok" : st.state === "blocked" || st.state === "rolled_back" ? "bad" : "info2"), _v$142 = pillButtonStyle(false), _v$143 = pillButtonStyle(false);
+							_p$.e = (0, solid_js_web.style)(_el$343, _v$139, _p$.e);
+							_p$.t = (0, solid_js_web.style)(_el$347, _v$140, _p$.t);
+							_p$.a = (0, solid_js_web.style)(_el$350, _v$141, _p$.a);
+							_p$.o = (0, solid_js_web.style)(_el$353, _v$142, _p$.o);
+							_p$.i = (0, solid_js_web.style)(_el$354, _v$143, _p$.i);
 							return _p$;
 						}, {
 							e: void 0,
@@ -11339,17 +12701,490 @@ function PantheonCockpitView(props) {
 							o: void 0,
 							i: void 0
 						});
-						return _el$311;
+						return _el$343;
 					})()
+				}), _el$157);
+				(0, solid_js_web.insert)(_el$157, () => tr("Deepwork Plans", "Planos Deepwork"));
+				(0, solid_js_web.insert)(_el$160, () => tr("Deepwork Plans (read-only)", "Planos Deepwork (somente leitura)"));
+				(0, solid_js_web.insert)(_el$161, () => sharedSnapshot().deepwork.totalPlans);
+				(0, solid_js_web.insert)(_el$158, (0, solid_js_web.createComponent)(solid_js.Show, {
+					get when() {
+						return sharedSnapshot().deepwork.corruptCount > 0;
+					},
+					get children() {
+						var _el$162 = _tmpl$45();
+						(0, solid_js_web.insert)(_el$162, () => tr(`⚠ ${sharedSnapshot().deepwork.corruptCount} corrupt deepwork plan(s) — plan.json unreadable, state unknown (not empty)`, `⚠ ${sharedSnapshot().deepwork.corruptCount} plano(s) deepwork corrompido(s) — plan.json ilegível, estado desconhecido (não vazio)`));
+						(0, solid_js_web.effect)((_p$) => {
+							var _v$40 = `3px solid ${guiAccents().bad}`, _v$41 = guiAccents().bad;
+							_v$40 !== _p$.e && (0, solid_js_web.setStyleProperty)(_el$162, "border-left", _p$.e = _v$40);
+							_v$41 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$162, "color", _p$.t = _v$41);
+							return _p$;
+						}, {
+							e: void 0,
+							t: void 0
+						});
+						return _el$162;
+					}
 				}), null);
+				(0, solid_js_web.insert)(_el$158, (0, solid_js_web.createComponent)(solid_js.For, {
+					get each() {
+						return sharedSnapshot().deepwork.plans;
+					},
+					get fallback() {
+						return (() => {
+							var _el$356 = _tmpl$90();
+							(0, solid_js_web.insert)(_el$356, () => tr("○ no deepwork plans (plan.json) yet", "○ nenhum plano deepwork (plan.json) ainda"));
+							return _el$356;
+						})();
+					},
+					children: (plan) => {
+						const expanded = () => expandedDeepwork() === plan.slug;
+						return (() => {
+							var _el$357 = _tmpl$92(), _el$358 = _el$357.firstChild, _el$359 = _el$358.nextSibling, _el$360 = _el$359.firstChild, _el$361 = _el$360.nextSibling;
+							_el$358.$$click = () => setExpandedDeepwork((cur) => cur === plan.slug ? null : plan.slug);
+							(0, solid_js_web.insert)(_el$358, () => `${expanded() ? "▾" : "▸"} ${plan.slug} — ${plan.title}`);
+							(0, solid_js_web.insert)(_el$360, () => `[${plan.tasksDone}/${plan.tasksTotal} ${tr("done", "concluídas")}]`);
+							(0, solid_js_web.insert)(_el$361, (() => {
+								var _c$4 = (0, solid_js_web.memo)(() => plan.pendingDecisionCount > 0);
+								return () => _c$4() ? tr(`⚠ ${plan.pendingDecisionCount} decision(s) pending`, `⚠ ${plan.pendingDecisionCount} decisão(ões) pendente(s)`) : tr("✓ decisions clear", "✓ decisões em dia");
+							})());
+							(0, solid_js_web.insert)(_el$359, (0, solid_js_web.createComponent)(solid_js.Show, {
+								get when() {
+									return plan.tasksBlocked > 0;
+								},
+								get children() {
+									var _el$362 = _tmpl$13();
+									(0, solid_js_web.insert)(_el$362, () => tr(`[blocked/failed ${plan.tasksBlocked}]`, `[bloqueadas/falhas ${plan.tasksBlocked}]`));
+									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$362, badgeStyle("bad"), _$p));
+									return _el$362;
+								}
+							}), null);
+							(0, solid_js_web.insert)(_el$359, (0, solid_js_web.createComponent)(solid_js.Show, {
+								get when() {
+									return plan.state === "corrupt";
+								},
+								get children() {
+									var _el$363 = _tmpl$13();
+									(0, solid_js_web.insert)(_el$363, () => tr("[corrupt]", "[corrompido]"));
+									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$363, badgeStyle("bad"), _$p));
+									return _el$363;
+								}
+							}), null);
+							(0, solid_js_web.insert)(_el$359, (0, solid_js_web.createComponent)(solid_js.Show, {
+								get when() {
+									return plan.state === "empty";
+								},
+								get children() {
+									var _el$364 = _tmpl$13();
+									(0, solid_js_web.insert)(_el$364, () => tr("[empty]", "[vazio]"));
+									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$364, badgeStyle("muted"), _$p));
+									return _el$364;
+								}
+							}), null);
+							(0, solid_js_web.insert)(_el$359, (0, solid_js_web.createComponent)(solid_js.Show, {
+								get when() {
+									return plan.updatedAt;
+								},
+								get children() {
+									var _el$365 = _tmpl$13();
+									(0, solid_js_web.insert)(_el$365, () => `updated=${plan.updatedAt}`);
+									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$365, badgeStyle("muted"), _$p));
+									return _el$365;
+								}
+							}), null);
+							(0, solid_js_web.insert)(_el$357, (0, solid_js_web.createComponent)(solid_js.Show, {
+								get when() {
+									return plan.state === "corrupt";
+								},
+								get children() {
+									var _el$366 = _tmpl$45();
+									(0, solid_js_web.insert)(_el$366, () => tr(`⚠ corrupt plan.json — state unknown${plan.error ? `: ${plan.error}` : ""}`, `⚠ plan.json corrompido — estado desconhecido${plan.error ? `: ${plan.error}` : ""}`));
+									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.setStyleProperty)(_el$366, "color", guiAccents().bad));
+									return _el$366;
+								}
+							}), null);
+							(0, solid_js_web.insert)(_el$357, (0, solid_js_web.createComponent)(solid_js.Show, {
+								get when() {
+									return expanded();
+								},
+								get children() {
+									var _el$367 = _tmpl$91(), _el$371 = _el$367.firstChild;
+									(0, solid_js_web.insert)(_el$367, (0, solid_js_web.createComponent)(solid_js.For, {
+										get each() {
+											return plan.tasks;
+										},
+										children: (task) => (() => {
+											var _el$372 = _tmpl$32();
+											(0, solid_js_web.insert)(_el$372, () => `[${task.state}] ${task.id} ${task.title}`);
+											return _el$372;
+										})()
+									}), _el$371);
+									(0, solid_js_web.insert)(_el$367, (0, solid_js_web.createComponent)(solid_js.Show, {
+										get when() {
+											return plan.tasksTotal > plan.tasks.length;
+										},
+										get children() {
+											var _el$368 = _tmpl$32();
+											(0, solid_js_web.insert)(_el$368, () => tr(`+${plan.tasksTotal - plan.tasks.length} more task(s) (showing ${plan.tasks.length} of ${plan.tasksTotal})`, `+${plan.tasksTotal - plan.tasks.length} tarefa(s) a mais (mostrando ${plan.tasks.length} de ${plan.tasksTotal})`));
+											return _el$368;
+										}
+									}), _el$371);
+									(0, solid_js_web.insert)(_el$367, (0, solid_js_web.createComponent)(solid_js.Show, {
+										get when() {
+											return plan.tasksTruncated;
+										},
+										get children() {
+											var _el$369 = _tmpl$32();
+											(0, solid_js_web.insert)(_el$369, () => tr("tasks capped at 50 in state", "tarefas limitadas a 50 no estado"));
+											return _el$369;
+										}
+									}), _el$371);
+									(0, solid_js_web.insert)(_el$367, (0, solid_js_web.createComponent)(solid_js.Show, {
+										get when() {
+											return plan.pendingDecisions.length > 0;
+										},
+										get fallback() {
+											return (() => {
+												var _el$373 = _tmpl$32();
+												(0, solid_js_web.insert)(_el$373, () => tr("✓ no pending decisions", "✓ nenhuma decisão pendente"));
+												return _el$373;
+											})();
+										},
+										get children() {
+											return [(0, solid_js_web.createComponent)(solid_js.For, {
+												get each() {
+													return plan.pendingDecisions;
+												},
+												children: (dec) => (() => {
+													var _el$374 = _tmpl$45();
+													(0, solid_js_web.insert)(_el$374, () => `[pending ${dec.id}] ${dec.question}`);
+													(0, solid_js_web.effect)((_$p) => (0, solid_js_web.setStyleProperty)(_el$374, "color", guiAccents().warn));
+													return _el$374;
+												})()
+											}), (0, solid_js_web.createComponent)(solid_js.Show, {
+												get when() {
+													return plan.pendingDecisionCount > 5;
+												},
+												get children() {
+													var _el$370 = _tmpl$32();
+													(0, solid_js_web.insert)(_el$370, () => tr(`+${plan.pendingDecisionCount - 5} more pending decision(s) (showing 5 of ${plan.pendingDecisionCount})`, `+${plan.pendingDecisionCount - 5} mais decisão(ões) pendente(s) (mostrando 5 de ${plan.pendingDecisionCount})`));
+													return _el$370;
+												}
+											})];
+										}
+									}), _el$371);
+									(0, solid_js_web.insert)(_el$371, () => tr(`done_when: ${plan.doneWhenCount} completion criteria`, `done_when: ${plan.doneWhenCount} critério(s) de conclusão`));
+									(0, solid_js_web.insert)(_el$367, (0, solid_js_web.createComponent)(solid_js.For, {
+										get each() {
+											return plan.journalTail;
+										},
+										children: (ev) => (() => {
+											var _el$375 = _tmpl$93();
+											(0, solid_js_web.insert)(_el$375, () => `journal: ${ev.type} @${ev.timestamp || "?"}${ev.taskId ? ` task=${ev.taskId}` : ""}`);
+											return _el$375;
+										})()
+									}), null);
+									return _el$367;
+								}
+							}), null);
+							(0, solid_js_web.effect)((_p$) => {
+								var _v$144 = expanded(), _v$145 = plan.slug, _v$146 = {
+									...pillButtonStyle(expanded()),
+									"text-align": "left"
+								}, _v$147 = badgeStyle("info2"), _v$148 = badgeStyle(plan.pendingDecisionCount > 0 ? "warn" : "ok");
+								_v$144 !== _p$.e && (0, solid_js_web.setAttribute)(_el$358, "aria-expanded", _p$.e = _v$144);
+								_v$145 !== _p$.t && (0, solid_js_web.setAttribute)(_el$358, "aria-label", _p$.t = _v$145);
+								_p$.a = (0, solid_js_web.style)(_el$358, _v$146, _p$.a);
+								_p$.o = (0, solid_js_web.style)(_el$360, _v$147, _p$.o);
+								_p$.i = (0, solid_js_web.style)(_el$361, _v$148, _p$.i);
+								return _p$;
+							}, {
+								e: void 0,
+								t: void 0,
+								a: void 0,
+								o: void 0,
+								i: void 0
+							});
+							return _el$357;
+						})();
+					}
+				}), null);
+				(0, solid_js_web.insert)(_el$158, (0, solid_js_web.createComponent)(solid_js.Show, {
+					get when() {
+						return sharedSnapshot().deepwork.overflowCount > 0;
+					},
+					get children() {
+						var _el$163 = _tmpl$32();
+						(0, solid_js_web.insert)(_el$163, () => tr(`+${sharedSnapshot().deepwork.overflowCount} more deepwork plan(s) not listed (cap 20)`, `+${sharedSnapshot().deepwork.overflowCount} plano(s) deepwork não listados (limite 20)`));
+						return _el$163;
+					}
+				}), null);
+				(0, solid_js_web.insert)(_el$164, () => tr("Waterfall / Traces", "Cascata / Rastros"));
+				(0, solid_js_web.insert)(_el$167, () => tr("Waterfall spans (read-only)", "Spans da cascata (somente leitura)"));
+				(0, solid_js_web.insert)(_el$168, () => sharedSnapshot().waterfall.spans.length);
+				(0, solid_js_web.insert)(_el$165, (0, solid_js_web.createComponent)(solid_js.Show, {
+					get when() {
+						return sharedSnapshot().waterfall.state === "corrupt";
+					},
+					get children() {
+						var _el$169 = _tmpl$45();
+						(0, solid_js_web.insert)(_el$169, () => tr(`⚠ waterfall.jsonl corrupt — no valid spans (corrupt lines skipped: ${sharedSnapshot().waterfall.corruptLines})`, `⚠ waterfall.jsonl corrompido — nenhum span válido (linhas corrompidas ignoradas: ${sharedSnapshot().waterfall.corruptLines})`));
+						(0, solid_js_web.effect)((_p$) => {
+							var _v$42 = `3px solid ${guiAccents().bad}`, _v$43 = guiAccents().bad;
+							_v$42 !== _p$.e && (0, solid_js_web.setStyleProperty)(_el$169, "border-left", _p$.e = _v$42);
+							_v$43 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$169, "color", _p$.t = _v$43);
+							return _p$;
+						}, {
+							e: void 0,
+							t: void 0
+						});
+						return _el$169;
+					}
+				}), null);
+				(0, solid_js_web.insert)(_el$165, (0, solid_js_web.createComponent)(solid_js.Show, {
+					get when() {
+						return sharedSnapshot().waterfall.spans.length > 0;
+					},
+					get fallback() {
+						return (() => {
+							var _el$376 = _tmpl$90();
+							(0, solid_js_web.insert)(_el$376, () => tr("○ no waterfall spans yet", "○ nenhum span de cascata ainda"));
+							return _el$376;
+						})();
+					},
+					get children() {
+						var _el$170 = _tmpl$34();
+						(0, solid_js_web.insert)(_el$170, (0, solid_js_web.createComponent)(solid_js.For, {
+							get each() {
+								return sharedSnapshot().waterfall.spans;
+							},
+							children: (span) => (() => {
+								var _el$377 = _tmpl$94(), _el$378 = _el$377.firstChild, _el$379 = _el$378.nextSibling;
+								(0, solid_js_web.insert)(_el$378, () => `${span.status === "error" ? "✗" : "✓"} ${span.status}`);
+								(0, solid_js_web.insert)(_el$379, () => `${span.operationName} trace=${span.traceId.slice(0, 8)} span=${span.spanId.slice(0, 8)} parent=${span.parentSpanId ? span.parentSpanId.slice(0, 8) : "root"} ${Math.round(span.durationMs)}ms`);
+								(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$378, badgeStyle(span.status === "error" ? "bad" : "ok"), _$p));
+								return _el$377;
+							})()
+						}));
+						return _el$170;
+					}
+				}), null);
+				(0, solid_js_web.insert)(_el$165, (0, solid_js_web.createComponent)(solid_js.Show, {
+					get when() {
+						return sharedSnapshot().waterfall.corruptLines > 0;
+					},
+					get children() {
+						var _el$171 = _tmpl$32();
+						(0, solid_js_web.insert)(_el$171, () => tr(`corrupt lines skipped: ${sharedSnapshot().waterfall.corruptLines}`, `linhas corrompidas ignoradas: ${sharedSnapshot().waterfall.corruptLines}`));
+						return _el$171;
+					}
+				}), null);
+				(0, solid_js_web.insert)(_el$172, () => t(I18N.cockpit.auditTitle, guiLang()));
+				(0, solid_js_web.insert)(_el$175, () => `${t(I18N.cockpit.auditTitle, guiLang())} (${sharedSnapshot().audit.approvalsSummary.pendingCount} ${tr("pending", "pendentes")})`);
+				(0, solid_js_web.insert)(_el$176, () => t(I18N.cockpit.auditReadOnlyNote, guiLang()));
+				(0, solid_js_web.insert)(_el$177, () => t(I18N.cockpit.approvalsTitle, guiLang()));
+				(0, solid_js_web.insert)(_el$173, (0, solid_js_web.createComponent)(solid_js.Show, {
+					get when() {
+						return sharedSnapshot().audit.approvalsSummary.corrupt;
+					},
+					get children() {
+						var _el$178 = _tmpl$45();
+						(0, solid_js_web.insert)(_el$178, () => tr(`⚠ approval-checkpoints.json corrupt — state unknown (not empty) (${sharedSnapshot().audit.approvalsSummary.corruptEntries} corrupt entr(ies))${sharedSnapshot().audit.approvalsError ? `: ${sharedSnapshot().audit.approvalsError}` : ""}`, `⚠ approval-checkpoints.json corrompido — estado desconhecido (não vazio) (${sharedSnapshot().audit.approvalsSummary.corruptEntries} registro(s) corrompido(s))${sharedSnapshot().audit.approvalsError ? `: ${sharedSnapshot().audit.approvalsError}` : ""}`));
+						(0, solid_js_web.effect)((_$p) => (0, solid_js_web.setStyleProperty)(_el$178, "color", guiAccents().bad));
+						return _el$178;
+					}
+				}), _el$181);
+				(0, solid_js_web.insert)(_el$173, (0, solid_js_web.createComponent)(solid_js.For, {
+					get each() {
+						return sharedSnapshot().audit.pending;
+					},
+					get fallback() {
+						return (() => {
+							var _el$380 = _tmpl$32();
+							(0, solid_js_web.insert)(_el$380, () => t(I18N.cockpit.noPendingApprovals, guiLang()));
+							return _el$380;
+						})();
+					},
+					children: (cp) => (() => {
+						var _el$381 = _tmpl$95(), _el$382 = _el$381.firstChild, _el$383 = _el$382.nextSibling;
+						(0, solid_js_web.insert)(_el$382, () => `[${cp.status}] ${cp.id.slice(0, 16)} ${cp.tool ?? cp.stepKey ?? "approval"}${cp.stepKey && cp.tool ? ` · ${cp.stepKey}` : ""}`);
+						(0, solid_js_web.insert)(_el$383, () => formatApprovalCountdown(cp.expiresInMs ?? 0, guiLang() === "pt-BR"));
+						(0, solid_js_web.effect)((_p$) => {
+							var _v$149 = { ...rowStyle }, _v$150 = badgeStyle("warn");
+							_p$.e = (0, solid_js_web.style)(_el$381, _v$149, _p$.e);
+							_p$.t = (0, solid_js_web.style)(_el$383, _v$150, _p$.t);
+							return _p$;
+						}, {
+							e: void 0,
+							t: void 0
+						});
+						return _el$381;
+					})()
+				}), _el$181);
+				(0, solid_js_web.insert)(_el$173, (0, solid_js_web.createComponent)(solid_js.Show, {
+					get when() {
+						return sharedSnapshot().audit.approvalsSummary.pendingCount > 5;
+					},
+					get children() {
+						var _el$179 = _tmpl$32();
+						(0, solid_js_web.insert)(_el$179, () => tr(`+${sharedSnapshot().audit.approvalsSummary.pendingCount - 5} more pending approval(s) not listed`, `+${sharedSnapshot().audit.approvalsSummary.pendingCount - 5} aprovação(ões) pendente(s) não listada(s)`));
+						return _el$179;
+					}
+				}), _el$181);
+				(0, solid_js_web.insert)(_el$173, (0, solid_js_web.createComponent)(solid_js.Show, {
+					get when() {
+						return sharedSnapshot().audit.history.length > 0;
+					},
+					get children() {
+						return [(() => {
+							var _el$180 = _tmpl$32();
+							(0, solid_js_web.insert)(_el$180, () => tr("History", "Histórico"));
+							return _el$180;
+						})(), (0, solid_js_web.createComponent)(solid_js.For, {
+							get each() {
+								return sharedSnapshot().audit.history;
+							},
+							children: (cp) => (() => {
+								var _el$384 = _tmpl$93();
+								(0, solid_js_web.insert)(_el$384, () => `[${cp.status}] ${cp.id.slice(0, 16)} ${cp.tool ?? cp.stepKey ?? "approval"}${cp.stepKey && cp.tool ? ` · ${cp.stepKey}` : ""}${cp.approver ? ` · ${cp.approver}` : ""}${cp.reason ? ` · ${cp.reason}` : ""}`);
+								return _el$384;
+							})()
+						})];
+					}
+				}), _el$181);
+				(0, solid_js_web.insert)(_el$181, () => `${t(I18N.cockpit.policyReceiptsTitle, guiLang())} (${sharedSnapshot().audit.decisionsTotal})`);
+				(0, solid_js_web.insert)(_el$173, (0, solid_js_web.createComponent)(solid_js.Show, {
+					get when() {
+						return sharedSnapshot().audit.decisionsInvalidHash > 0;
+					},
+					get children() {
+						var _el$182 = _tmpl$45();
+						(0, solid_js_web.insert)(_el$182, () => tr(`⚠ ${sharedSnapshot().audit.decisionsInvalidHash} receipt(s) with invalid hash — listed, not trusted`, `⚠ ${sharedSnapshot().audit.decisionsInvalidHash} recibo(s) com hash inválido — listados, não confiáveis`));
+						(0, solid_js_web.effect)((_$p) => (0, solid_js_web.setStyleProperty)(_el$182, "color", guiAccents().bad));
+						return _el$182;
+					}
+				}), _el$184);
+				(0, solid_js_web.insert)(_el$173, (0, solid_js_web.createComponent)(solid_js.For, {
+					get each() {
+						return sharedSnapshot().audit.decisionsRecent;
+					},
+					get fallback() {
+						return (() => {
+							var _el$385 = _tmpl$32();
+							(0, solid_js_web.insert)(_el$385, () => t(I18N.cockpit.noPolicyDecisions, guiLang()));
+							return _el$385;
+						})();
+					},
+					children: (d) => (() => {
+						var _el$386 = _tmpl$96();
+						(0, solid_js_web.insert)(_el$386, () => `✓/✗ ${d.decision} → ${d.effect} · policy v${d.policyVersion} · ses ${d.sessionID.slice(0, 12)} · hash ${d.hashValid ? "✓" : "✗"}`);
+						(0, solid_js_web.effect)((_$p) => (0, solid_js_web.setStyleProperty)(_el$386, "color", d.hashValid ? "var(--text-weak, #888)" : guiAccents().bad));
+						return _el$386;
+					})()
+				}), _el$184);
+				(0, solid_js_web.insert)(_el$173, (0, solid_js_web.createComponent)(solid_js.Show, {
+					get when() {
+						return sharedSnapshot().audit.decisionsTotal > sharedSnapshot().audit.decisionsRecent.length;
+					},
+					get children() {
+						var _el$183 = _tmpl$32();
+						(0, solid_js_web.insert)(_el$183, () => tr(`+${sharedSnapshot().audit.decisionsTotal - sharedSnapshot().audit.decisionsRecent.length} more receipt(s) not listed`, `+${sharedSnapshot().audit.decisionsTotal - sharedSnapshot().audit.decisionsRecent.length} recibo(s) não listados`));
+						return _el$183;
+					}
+				}), _el$184);
+				(0, solid_js_web.insert)(_el$184, () => `${t(I18N.cockpit.counselTitle, guiLang())} (${sharedSnapshot().audit.counselTotal})`);
+				(0, solid_js_web.insert)(_el$173, (0, solid_js_web.createComponent)(solid_js.For, {
+					get each() {
+						return sharedSnapshot().audit.counselRecent;
+					},
+					get fallback() {
+						return (() => {
+							var _el$387 = _tmpl$32();
+							(0, solid_js_web.insert)(_el$387, () => t(I18N.cockpit.noCounselReceipts, guiLang()));
+							return _el$387;
+						})();
+					},
+					children: (c) => (() => {
+						var _el$388 = _tmpl$96();
+						(0, solid_js_web.insert)(_el$388, () => `counsel ${c.tierLabel} · policy v${c.policyVersion} · ses ${c.sessionID.slice(0, 12)} · hash ${c.hashValid ? "✓" : "✗"}`);
+						(0, solid_js_web.effect)((_$p) => (0, solid_js_web.setStyleProperty)(_el$388, "color", c.hashValid ? "var(--text-weak, #888)" : guiAccents().bad));
+						return _el$388;
+					})()
+				}), _el$186);
+				(0, solid_js_web.insert)(_el$173, (0, solid_js_web.createComponent)(solid_js.Show, {
+					get when() {
+						return sharedSnapshot().audit.teamwork !== void 0;
+					},
+					get children() {
+						var _el$185 = _tmpl$32();
+						(0, solid_js_web.insert)(_el$185, () => t(I18N.cockpit.teamworkSummary, guiLang()).replaceAll("{n}", String(sharedSnapshot().audit.teamwork?.boardMessageCount ?? 0)));
+						return _el$185;
+					}
+				}), _el$186);
+				(0, solid_js_web.insert)(_el$186, () => `${t(I18N.cockpit.reviewVerdictsTitle, guiLang())} (${sharedSnapshot().audit.verdictsRecent.length})`);
+				(0, solid_js_web.insert)(_el$173, (0, solid_js_web.createComponent)(solid_js.For, {
+					get each() {
+						return sharedSnapshot().audit.verdictsRecent;
+					},
+					get fallback() {
+						return (() => {
+							var _el$389 = _tmpl$32();
+							(0, solid_js_web.insert)(_el$389, () => t(I18N.cockpit.noReviewVerdicts, guiLang()));
+							return _el$389;
+						})();
+					},
+					children: (v) => (() => {
+						var _el$390 = _tmpl$97(), _el$391 = _el$390.firstChild;
+						(0, solid_js_web.insert)(_el$391, () => `[${v.verdict}] @${v.agent}: ${v.summary}`);
+						(0, solid_js_web.insert)(_el$390, (0, solid_js_web.createComponent)(solid_js.Show, {
+							get when() {
+								return (v.lensBreakdown?.length ?? 0) > 0;
+							},
+							get fallback() {
+								return (() => {
+									var _el$392 = _tmpl$11();
+									(0, solid_js_web.insert)(_el$392, () => t(I18N.cockpit.summaryOnlyNoLens, guiLang()));
+									return _el$392;
+								})();
+							},
+							get children() {
+								return (0, solid_js_web.createComponent)(solid_js.For, {
+									get each() {
+										return v.lensBreakdown ?? [];
+									},
+									children: (lens) => (() => {
+										var _el$393 = _tmpl$98();
+										(0, solid_js_web.insert)(_el$393, () => `lens ${lens.lens}: ${lens.count} finding(s)${lens.ruleIds.length > 0 ? ` (${lens.ruleIds.join(", ")})` : ""}`);
+										return _el$393;
+									})()
+								});
+							}
+						}), null);
+						(0, solid_js_web.effect)((_$p) => (0, solid_js_web.setStyleProperty)(_el$391, "color", v.severity === "error" ? guiAccents().bad : "var(--text-weak, #888)"));
+						return _el$390;
+					})()
+				}), _el$187);
+				(0, solid_js_web.insert)(_el$187, () => t(I18N.cockpit.designEvidenceTitle, guiLang()));
+				(0, solid_js_web.insert)(_el$188, () => t(I18N.cockpit.designEvidenceEmpty, guiLang()));
 				(0, solid_js_web.effect)((_p$) => {
-					var _v$40 = raisedCardStyle, _v$41 = rowStyle, _v$42 = badgeStyle("info"), _v$43 = { ...badgeStyle("muted") }, _v$44 = sectionLabelStyle, _v$45 = sectionLabelStyle;
-					_p$.e = (0, solid_js_web.style)(_el$141, _v$40, _p$.e);
-					_p$.t = (0, solid_js_web.style)(_el$142, _v$41, _p$.t);
-					_p$.a = (0, solid_js_web.style)(_el$144, _v$42, _p$.a);
-					_p$.o = (0, solid_js_web.style)(_el$146, _v$43, _p$.o);
-					_p$.i = (0, solid_js_web.style)(_el$154, _v$44, _p$.i);
-					_p$.n = (0, solid_js_web.style)(_el$155, _v$45, _p$.n);
+					var _v$44 = raisedCardStyle, _v$45 = rowStyle, _v$46 = badgeStyle("info"), _v$47 = { ...badgeStyle("muted") }, _v$48 = sectionLabelStyle, _v$49 = sectionLabelStyle, _v$50 = sectionLabelStyle, _v$51 = cardStyle, _v$52 = rowStyle, _v$53 = { ...badgeStyle("muted") }, _v$54 = sectionLabelStyle, _v$55 = cardStyle, _v$56 = rowStyle, _v$57 = { ...badgeStyle("muted") }, _v$58 = sectionLabelStyle, _v$59 = cardStyle, _v$60 = rowStyle;
+					_p$.e = (0, solid_js_web.style)(_el$141, _v$44, _p$.e);
+					_p$.t = (0, solid_js_web.style)(_el$142, _v$45, _p$.t);
+					_p$.a = (0, solid_js_web.style)(_el$144, _v$46, _p$.a);
+					_p$.o = (0, solid_js_web.style)(_el$146, _v$47, _p$.o);
+					_p$.i = (0, solid_js_web.style)(_el$154, _v$48, _p$.i);
+					_p$.n = (0, solid_js_web.style)(_el$155, _v$49, _p$.n);
+					_p$.s = (0, solid_js_web.style)(_el$157, _v$50, _p$.s);
+					_p$.h = (0, solid_js_web.style)(_el$158, _v$51, _p$.h);
+					_p$.r = (0, solid_js_web.style)(_el$159, _v$52, _p$.r);
+					_p$.d = (0, solid_js_web.style)(_el$161, _v$53, _p$.d);
+					_p$.l = (0, solid_js_web.style)(_el$164, _v$54, _p$.l);
+					_p$.u = (0, solid_js_web.style)(_el$165, _v$55, _p$.u);
+					_p$.c = (0, solid_js_web.style)(_el$166, _v$56, _p$.c);
+					_p$.w = (0, solid_js_web.style)(_el$168, _v$57, _p$.w);
+					_p$.m = (0, solid_js_web.style)(_el$172, _v$58, _p$.m);
+					_p$.f = (0, solid_js_web.style)(_el$173, _v$59, _p$.f);
+					_p$.y = (0, solid_js_web.style)(_el$174, _v$60, _p$.y);
 					return _p$;
 				}, {
 					e: void 0,
@@ -11357,7 +13192,18 @@ function PantheonCockpitView(props) {
 					a: void 0,
 					o: void 0,
 					i: void 0,
-					n: void 0
+					n: void 0,
+					s: void 0,
+					h: void 0,
+					r: void 0,
+					d: void 0,
+					l: void 0,
+					u: void 0,
+					c: void 0,
+					w: void 0,
+					m: void 0,
+					f: void 0,
+					y: void 0
 				});
 				return _el$139;
 			}
@@ -11367,62 +13213,62 @@ function PantheonCockpitView(props) {
 				return subTab() === "artifacts";
 			},
 			get children() {
-				var _el$157 = _tmpl$47();
-				(0, solid_js_web.insert)(_el$157, (0, solid_js_web.createComponent)(solid_js.Show, {
+				var _el$189 = _tmpl$47();
+				(0, solid_js_web.insert)(_el$189, (0, solid_js_web.createComponent)(solid_js.Show, {
 					get when() {
 						return openArtifact();
 					},
 					get fallback() {
 						return [
 							(() => {
-								var _el$323 = _tmpl$11();
-								(0, solid_js_web.insert)(_el$323, () => tr("Browse project plans, reports, and architecture decisions.", "Explore planos, relatórios e decisões de arquitetura do projeto."));
-								return _el$323;
+								var _el$394 = _tmpl$11();
+								(0, solid_js_web.insert)(_el$394, () => tr("Browse project plans, reports, and architecture decisions.", "Explore planos, relatórios e decisões de arquitetura do projeto."));
+								return _el$394;
 							})(),
 							(() => {
-								var _el$324 = _tmpl$89(), _el$325 = _el$324.firstChild, _el$326 = _el$325.nextSibling, _el$327 = _el$326.firstChild;
-								(0, solid_js_web.insert)(_el$325, () => [
+								var _el$395 = _tmpl$99(), _el$396 = _el$395.firstChild, _el$397 = _el$396.nextSibling, _el$398 = _el$397.firstChild;
+								(0, solid_js_web.insert)(_el$396, () => [
 									"all",
 									"plan",
 									"report",
 									"adr"
 								].map((kind) => (() => {
-									var _el$331 = _tmpl$20();
-									_el$331.$$click = () => setArtifactFilter(kind);
-									(0, solid_js_web.insert)(_el$331, () => `${guiArtifactKindLabel(kind)} (${kind === "all" ? sharedSnapshot().artifacts.length : sharedSnapshot().artifacts.filter((a) => a.kind === kind).length})`);
-									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$331, pillButtonStyle(artifactFilter() === kind), _$p));
-									return _el$331;
+									var _el$408 = _tmpl$20();
+									_el$408.$$click = () => setArtifactFilter(kind);
+									(0, solid_js_web.insert)(_el$408, () => `${guiArtifactKindLabel(kind)} (${kind === "all" ? sharedSnapshot().artifacts.length : sharedSnapshot().artifacts.filter((a) => a.kind === kind).length})`);
+									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$408, pillButtonStyle(artifactFilter() === kind), _$p));
+									return _el$408;
 								})()));
-								_el$327.$$input = (e) => setArtifactQuery(e.currentTarget.value);
-								(0, solid_js_web.insert)(_el$326, (0, solid_js_web.createComponent)(solid_js.Show, {
+								_el$398.$$input = (e) => setArtifactQuery(e.currentTarget.value);
+								(0, solid_js_web.insert)(_el$397, (0, solid_js_web.createComponent)(solid_js.Show, {
 									get when() {
 										return canPickFolder();
 									},
 									get children() {
-										var _el$328 = _tmpl$20();
-										_el$328.$$click = () => void pickWorkspaceFolder();
-										(0, solid_js_web.insert)(_el$328, () => tr("Pick folder", "Trocar pasta"));
-										(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$328, pillButtonStyle(false), _$p));
-										return _el$328;
+										var _el$399 = _tmpl$20();
+										_el$399.$$click = () => void pickWorkspaceFolder();
+										(0, solid_js_web.insert)(_el$399, () => tr("Pick folder", "Trocar pasta"));
+										(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$399, pillButtonStyle(false), _$p));
+										return _el$399;
 									}
 								}), null);
-								(0, solid_js_web.effect)(() => (0, solid_js_web.setAttribute)(_el$327, "placeholder", tr("Filter title or path…", "Filtrar título ou caminho…")));
-								(0, solid_js_web.effect)(() => _el$327.value = artifactQuery());
-								return _el$324;
+								(0, solid_js_web.effect)(() => (0, solid_js_web.setAttribute)(_el$398, "placeholder", tr("Filter title or path…", "Filtrar título ou caminho…")));
+								(0, solid_js_web.effect)(() => _el$398.value = artifactQuery());
+								return _el$395;
 							})(),
 							(0, solid_js_web.createComponent)(solid_js.Show, {
 								get when() {
 									return sharedSnapshot().workspaceMissing;
 								},
 								get children() {
-									var _el$329 = _tmpl$45();
-									(0, solid_js_web.insert)(_el$329, () => tr(`No active workspace directory resolved (fallback: ${sharedSnapshot().workspaceDirectory || "cwd"}). Open a project session or pick a folder to discover .pantheon artifacts.`, `Nenhum diretório de workspace ativo detectado (fallback: ${sharedSnapshot().workspaceDirectory || "cwd"}). Abra uma sessão de projeto ou selecione uma pasta para descobrir artefatos .pantheon.`));
-									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$329, {
+									var _el$400 = _tmpl$45();
+									(0, solid_js_web.insert)(_el$400, () => tr(`No active workspace directory resolved (fallback: ${sharedSnapshot().workspaceDirectory || "cwd"}). Open a project session or pick a folder to discover .pantheon artifacts.`, `Nenhum diretório de workspace ativo detectado (fallback: ${sharedSnapshot().workspaceDirectory || "cwd"}). Abra uma sessão de projeto ou selecione uma pasta para descobrir artefatos .pantheon.`));
+									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$400, {
 										...cardStyle,
 										"border-left": `3px solid ${guiAccents().warn}`,
 										color: guiAccents().warn
 									}, _$p));
-									return _el$329;
+									return _el$400;
 								}
 							}),
 							(0, solid_js_web.createComponent)(solid_js.For, {
@@ -11431,58 +13277,58 @@ function PantheonCockpitView(props) {
 								},
 								get fallback() {
 									return (() => {
-										var _el$332 = _tmpl$91(), _el$333 = _el$332.firstChild, _el$334 = _el$333.nextSibling, _el$335 = _el$334.nextSibling, _el$336 = _el$335.firstChild;
-										(0, solid_js_web.insert)(_el$333, () => tr("No plans, reports or ADRs yet.", "Nenhum plano, relatório ou ADR ainda."));
-										(0, solid_js_web.insert)(_el$334, () => `${tr("Scanned folder", "Pasta verificada")}: ${sharedSnapshot().workspaceDirectory || effectiveDirectory() || "—"}`);
-										(0, solid_js_web.insert)(_el$335, () => tr("Scanned paths:", "Caminhos verificados:"), _el$336);
-										(0, solid_js_web.insert)(_el$332, (0, solid_js_web.createComponent)(solid_js.Show, {
+										var _el$409 = _tmpl$102(), _el$410 = _el$409.firstChild, _el$411 = _el$410.nextSibling, _el$412 = _el$411.nextSibling, _el$413 = _el$412.firstChild;
+										(0, solid_js_web.insert)(_el$410, () => tr("No plans, reports or ADRs yet.", "Nenhum plano, relatório ou ADR ainda."));
+										(0, solid_js_web.insert)(_el$411, () => `${tr("Scanned folder", "Pasta verificada")}: ${sharedSnapshot().workspaceDirectory || effectiveDirectory() || "—"}`);
+										(0, solid_js_web.insert)(_el$412, () => tr("Scanned paths:", "Caminhos verificados:"), _el$413);
+										(0, solid_js_web.insert)(_el$409, (0, solid_js_web.createComponent)(solid_js.Show, {
 											get when() {
 												return canPickFolder();
 											},
 											get children() {
-												var _el$337 = _tmpl$90(), _el$338 = _el$337.firstChild;
-												_el$338.$$click = () => void pickWorkspaceFolder();
-												(0, solid_js_web.insert)(_el$338, () => tr("Pick folder", "Trocar pasta"));
-												(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$338, pillButtonStyle(false), _$p));
-												return _el$337;
+												var _el$414 = _tmpl$101(), _el$415 = _el$414.firstChild;
+												_el$415.$$click = () => void pickWorkspaceFolder();
+												(0, solid_js_web.insert)(_el$415, () => tr("Pick folder", "Trocar pasta"));
+												(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$415, pillButtonStyle(false), _$p));
+												return _el$414;
 											}
 										}), null);
-										(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$332, { ...cardStyle }, _$p));
-										return _el$332;
+										(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$409, { ...cardStyle }, _$p));
+										return _el$409;
 									})();
 								},
 								children: (art) => (() => {
-									var _el$339 = _tmpl$92(), _el$340 = _el$339.firstChild, _el$341 = _el$340.firstChild, _el$342 = _el$341.firstChild, _el$344 = _el$342.nextSibling;
-									_el$341.nextSibling;
-									var _el$347 = _el$340.nextSibling.firstChild, _el$348 = _el$347.nextSibling;
-									_el$339.$$click = () => void loadArtifact(art.id);
-									(0, solid_js_web.insert)(_el$342, () => guiArtifactKindLabel(art.kind));
-									(0, solid_js_web.insert)(_el$341, (0, solid_js_web.createComponent)(solid_js.Show, {
+									var _el$416 = _tmpl$103(), _el$417 = _el$416.firstChild, _el$418 = _el$417.firstChild, _el$419 = _el$418.firstChild, _el$421 = _el$419.nextSibling;
+									_el$418.nextSibling;
+									var _el$424 = _el$417.nextSibling.firstChild, _el$425 = _el$424.nextSibling;
+									_el$416.$$click = () => void loadArtifact(art.id);
+									(0, solid_js_web.insert)(_el$419, () => guiArtifactKindLabel(art.kind));
+									(0, solid_js_web.insert)(_el$418, (0, solid_js_web.createComponent)(solid_js.Show, {
 										get when() {
 											return (art.tasksTotal ?? 0) > 0;
 										},
 										get children() {
-											var _el$343 = _tmpl$12();
-											(0, solid_js_web.insert)(_el$343, () => `[${art.tasksDone ?? 0}/${art.tasksTotal}]`);
-											(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$343, { ...badgeStyle((art.tasksDone ?? 0) >= (art.tasksTotal ?? 0) ? "ok" : "info2") }, _$p));
-											return _el$343;
+											var _el$420 = _tmpl$12();
+											(0, solid_js_web.insert)(_el$420, () => `[${art.tasksDone ?? 0}/${art.tasksTotal}]`);
+											(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$420, { ...badgeStyle((art.tasksDone ?? 0) >= (art.tasksTotal ?? 0) ? "ok" : "info2") }, _$p));
+											return _el$420;
 										}
-									}), _el$344);
-									(0, solid_js_web.insert)(_el$344, () => art.title);
-									(0, solid_js_web.insert)(_el$347, () => art.relPath);
-									(0, solid_js_web.insert)(_el$348, () => `${art.age} · ${art.lineCount}L${art.bytes !== void 0 ? ` · ${formatBytes(art.bytes)}` : ""}`);
+									}), _el$421);
+									(0, solid_js_web.insert)(_el$421, () => art.title);
+									(0, solid_js_web.insert)(_el$424, () => art.relPath);
+									(0, solid_js_web.insert)(_el$425, () => `${art.age} · ${art.lineCount}L${art.bytes !== void 0 ? ` · ${formatBytes(art.bytes)}` : ""}`);
 									(0, solid_js_web.effect)((_p$) => {
-										var _v$129 = { ...raisedCardStyle }, _v$130 = rowStyle, _v$131 = badgeStyle(art.kind === "plan" ? "warn" : art.kind === "report" ? "info" : "ok");
-										_p$.e = (0, solid_js_web.style)(_el$339, _v$129, _p$.e);
-										_p$.t = (0, solid_js_web.style)(_el$340, _v$130, _p$.t);
-										_p$.a = (0, solid_js_web.style)(_el$342, _v$131, _p$.a);
+										var _v$151 = { ...raisedCardStyle }, _v$152 = rowStyle, _v$153 = badgeStyle(art.kind === "plan" ? "warn" : art.kind === "report" ? "info" : "ok");
+										_p$.e = (0, solid_js_web.style)(_el$416, _v$151, _p$.e);
+										_p$.t = (0, solid_js_web.style)(_el$417, _v$152, _p$.t);
+										_p$.a = (0, solid_js_web.style)(_el$419, _v$153, _p$.a);
 										return _p$;
 									}, {
 										e: void 0,
 										t: void 0,
 										a: void 0
 									});
-									return _el$339;
+									return _el$416;
 								})()
 							}),
 							(0, solid_js_web.createComponent)(solid_js.Show, {
@@ -11490,76 +13336,118 @@ function PantheonCockpitView(props) {
 									return artifactError();
 								},
 								get children() {
-									var _el$330 = _tmpl$33();
-									(0, solid_js_web.insert)(_el$330, artifactError);
-									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.setStyleProperty)(_el$330, "color", guiAccents().bad));
-									return _el$330;
+									var _el$401 = _tmpl$33();
+									(0, solid_js_web.insert)(_el$401, artifactError);
+									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.setStyleProperty)(_el$401, "color", guiAccents().bad));
+									return _el$401;
+								}
+							}),
+							(0, solid_js_web.createComponent)(solid_js.Show, {
+								get when() {
+									return memorySearchLines().length > 0 || sharedSnapshot().memorySectionLines.length > 0;
+								},
+								get children() {
+									var _el$402 = _tmpl$100(), _el$403 = _el$402.firstChild, _el$404 = _el$403.nextSibling;
+									(0, solid_js_web.insert)(_el$403, () => tr("Memory (read-only)", "Memória (somente leitura)"));
+									(0, solid_js_web.insert)(_el$404, (0, solid_js_web.createComponent)(solid_js.For, {
+										get each() {
+											return (0, solid_js_web.memo)(() => memorySearchLines().length > 0)() ? memorySearchLines() : sharedSnapshot().memorySectionLines;
+										},
+										children: (line) => (() => {
+											var _el$426 = _tmpl$104();
+											(0, solid_js_web.insert)(_el$426, line);
+											return _el$426;
+										})()
+									}));
+									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$402, cardStyle, _$p));
+									return _el$402;
+								}
+							}),
+							(0, solid_js_web.createComponent)(solid_js.Show, {
+								get when() {
+									return sharedSnapshot().playbookSectionLines.length > 0;
+								},
+								get children() {
+									var _el$405 = _tmpl$100(), _el$406 = _el$405.firstChild, _el$407 = _el$406.nextSibling;
+									(0, solid_js_web.insert)(_el$406, () => tr("Playbooks (read-only)", "Playbooks (somente leitura)"));
+									(0, solid_js_web.insert)(_el$407, (0, solid_js_web.createComponent)(solid_js.For, {
+										get each() {
+											return sharedSnapshot().playbookSectionLines.slice(0, 48);
+										},
+										children: (line) => (() => {
+											var _el$427 = _tmpl$104();
+											(0, solid_js_web.insert)(_el$427, line);
+											return _el$427;
+										})()
+									}));
+									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$405, cardStyle, _$p));
+									return _el$405;
 								}
 							})
 						];
 					},
 					children: (art) => (() => {
-						var _el$349 = _tmpl$94(), _el$350 = _el$349.firstChild, _el$351 = _el$350.firstChild, _el$352 = _el$351.nextSibling, _el$353 = _el$352.nextSibling, _el$358 = _el$350.nextSibling;
-						_el$351.$$click = () => setOpenArtifact(null);
-						(0, solid_js_web.insert)(_el$351, () => `‹ ${tr("List", "Lista")}`);
-						(0, solid_js_web.insert)(_el$352, () => art().title);
-						(0, solid_js_web.insert)(_el$353, (0, solid_js_web.createComponent)(solid_js.Show, {
+						var _el$428 = _tmpl$106(), _el$429 = _el$428.firstChild, _el$430 = _el$429.firstChild, _el$431 = _el$430.nextSibling, _el$432 = _el$431.nextSibling, _el$437 = _el$429.nextSibling;
+						_el$430.$$click = () => setOpenArtifact(null);
+						(0, solid_js_web.insert)(_el$430, () => `‹ ${tr("List", "Lista")}`);
+						(0, solid_js_web.insert)(_el$431, () => art().title);
+						(0, solid_js_web.insert)(_el$432, (0, solid_js_web.createComponent)(solid_js.Show, {
 							get when() {
 								return (0, solid_js_web.memo)(() => !!art().path)() && props.ctx.desktop;
 							},
 							get children() {
-								var _el$354 = _tmpl$20();
-								_el$354.$$click = () => {
+								var _el$433 = _tmpl$20();
+								_el$433.$$click = () => {
 									const p = art().path;
 									if (!p) return;
 									if (typeof props.ctx.desktop?.launch === "function") props.ctx.desktop.launch(p);
 									else props.ctx.desktop?.reveal?.(p);
 								};
-								(0, solid_js_web.insert)(_el$354, () => tr("Open", "Abrir"));
-								(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$354, pillButtonStyle(false), _$p));
-								return _el$354;
+								(0, solid_js_web.insert)(_el$433, () => tr("Open", "Abrir"));
+								(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$433, pillButtonStyle(false), _$p));
+								return _el$433;
 							}
 						}), null);
-						(0, solid_js_web.insert)(_el$353, (0, solid_js_web.createComponent)(solid_js.Show, {
+						(0, solid_js_web.insert)(_el$432, (0, solid_js_web.createComponent)(solid_js.Show, {
 							get when() {
 								return art().path;
 							},
 							get children() {
-								var _el$355 = _tmpl$20();
-								_el$355.$$click = () => copyText(art().path ?? "");
-								(0, solid_js_web.insert)(_el$355, () => tr("Copy path", "Copiar caminho"));
-								(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$355, pillButtonStyle(false), _$p));
-								return _el$355;
+								var _el$434 = _tmpl$20();
+								_el$434.$$click = () => copyText(art().path ?? "");
+								(0, solid_js_web.insert)(_el$434, () => tr("Copy path", "Copiar caminho"));
+								(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$434, pillButtonStyle(false), _$p));
+								return _el$434;
 							}
 						}), null);
-						(0, solid_js_web.insert)(_el$353, (0, solid_js_web.createComponent)(solid_js.Show, {
+						(0, solid_js_web.insert)(_el$432, (0, solid_js_web.createComponent)(solid_js.Show, {
 							get when() {
 								return art().content;
 							},
 							get children() {
-								var _el$356 = _tmpl$20();
-								_el$356.$$click = () => copyText(art().content ?? "");
-								(0, solid_js_web.insert)(_el$356, () => tr("Copy Markdown", "Copiar Markdown"));
-								(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$356, pillButtonStyle(false), _$p));
-								return _el$356;
+								var _el$435 = _tmpl$20();
+								_el$435.$$click = () => copyText(art().content ?? "");
+								(0, solid_js_web.insert)(_el$435, () => tr("Copy Markdown", "Copiar Markdown"));
+								(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$435, pillButtonStyle(false), _$p));
+								return _el$435;
 							}
 						}), null);
-						(0, solid_js_web.insert)(_el$349, (0, solid_js_web.createComponent)(solid_js.Show, {
+						(0, solid_js_web.insert)(_el$428, (0, solid_js_web.createComponent)(solid_js.Show, {
 							get when() {
 								return art().tasksTotal !== void 0 || art().lineCount !== void 0 || art().bytes !== void 0 || art().age;
 							},
 							get children() {
-								var _el$357 = _tmpl$93();
-								(0, solid_js_web.insert)(_el$357, () => [
+								var _el$436 = _tmpl$105();
+								(0, solid_js_web.insert)(_el$436, () => [
 									(art().tasksTotal ?? 0) > 0 ? `${art().tasksDone ?? 0}/${art().tasksTotal} ${tr("tasks", "tarefas")}` : null,
 									art().lineCount !== void 0 ? `${art().lineCount}L` : null,
 									art().bytes !== void 0 ? formatBytes(art().bytes ?? 0) : null,
 									art().age || null
 								].filter(Boolean).join(" · "));
-								return _el$357;
+								return _el$436;
 							}
-						}), _el$358);
-						(0, solid_js_web.insert)(_el$358, (0, solid_js_web.createComponent)(solid_js.Show, {
+						}), _el$437);
+						(0, solid_js_web.insert)(_el$437, (0, solid_js_web.createComponent)(solid_js.Show, {
 							get when() {
 								return art().content;
 							},
@@ -11569,17 +13457,17 @@ function PantheonCockpitView(props) {
 										return art().lines;
 									},
 									children: (line) => (() => {
-										var _el$359 = _tmpl$95();
-										(0, solid_js_web.insert)(_el$359, (() => {
-											var _c$4 = (0, solid_js_web.memo)(() => line.text === "");
-											return () => _c$4() ? " " : line.text;
+										var _el$438 = _tmpl$107();
+										(0, solid_js_web.insert)(_el$438, (() => {
+											var _c$5 = (0, solid_js_web.memo)(() => line.text === "");
+											return () => _c$5() ? " " : line.text;
 										})());
 										(0, solid_js_web.effect)((_p$) => {
-											var _v$132 = line.style === "blank" ? "inherit" : "var(--font-mono, monospace)", _v$133 = line.style === "table" || line.style === "table-header" || line.style === "diagram" ? "1.05" : "1.4", _v$134 = line.style === "h1" || line.style === "h2" || line.style === "table-header" ? 700 : 400, _v$135 = line.style === "h1" ? guiAccents().warn : line.style === "alert-warn" ? guiAccents().warn : line.style === "alert-info" || line.style === "diagram" || line.style === "diagram-label" || line.style === "code-label" ? guiAccents().info : line.style === "task-done" ? guiAccents().ok : line.style === "rule" || line.style === "quote" ? guiIsLight() ? "var(--text-weak, #52525b)" : "var(--text-weak, #a1a1aa)" : "inherit";
-											_v$132 !== _p$.e && (0, solid_js_web.setStyleProperty)(_el$359, "font-family", _p$.e = _v$132);
-											_v$133 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$359, "line-height", _p$.t = _v$133);
-											_v$134 !== _p$.a && (0, solid_js_web.setStyleProperty)(_el$359, "font-weight", _p$.a = _v$134);
-											_v$135 !== _p$.o && (0, solid_js_web.setStyleProperty)(_el$359, "color", _p$.o = _v$135);
+											var _v$154 = line.style === "blank" ? "inherit" : "var(--font-mono, monospace)", _v$155 = line.style === "table" || line.style === "table-header" || line.style === "diagram" ? "1.05" : "1.4", _v$156 = line.style === "h1" || line.style === "h2" || line.style === "table-header" ? 700 : 400, _v$157 = line.style === "h1" ? guiAccents().warn : line.style === "alert-warn" ? guiAccents().warn : line.style === "alert-info" || line.style === "diagram" || line.style === "diagram-label" || line.style === "code-label" ? guiAccents().info : line.style === "task-done" ? guiAccents().ok : line.style === "rule" || line.style === "quote" ? guiIsLight() ? "var(--text-weak, #52525b)" : "var(--text-weak, #a1a1aa)" : "inherit";
+											_v$154 !== _p$.e && (0, solid_js_web.setStyleProperty)(_el$438, "font-family", _p$.e = _v$154);
+											_v$155 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$438, "line-height", _p$.t = _v$155);
+											_v$156 !== _p$.a && (0, solid_js_web.setStyleProperty)(_el$438, "font-weight", _p$.a = _v$156);
+											_v$157 !== _p$.o && (0, solid_js_web.setStyleProperty)(_el$438, "color", _p$.o = _v$157);
 											return _p$;
 										}, {
 											e: void 0,
@@ -11587,17 +13475,17 @@ function PantheonCockpitView(props) {
 											a: void 0,
 											o: void 0
 										});
-										return _el$359;
+										return _el$438;
 									})()
 								});
 							},
 							children: (md) => renderGuiMarkdownBlocks(md(), copyText)
 						}));
-						(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$351, pillButtonStyle(false), _$p));
-						return _el$349;
+						(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$430, pillButtonStyle(false), _$p));
+						return _el$428;
 					})()
 				}));
-				return _el$157;
+				return _el$189;
 			}
 		}), null);
 		(0, solid_js_web.insert)(_el$47, (0, solid_js_web.createComponent)(solid_js.Show, {
@@ -11605,24 +13493,24 @@ function PantheonCockpitView(props) {
 				return subTab() === "settings";
 			},
 			get children() {
-				var _el$158 = _tmpl$48();
-				(0, solid_js_web.insert)(_el$158, (0, solid_js_web.createComponent)(PantheonSettingsControls, {
+				var _el$190 = _tmpl$48();
+				(0, solid_js_web.insert)(_el$190, (0, solid_js_web.createComponent)(PantheonSettingsControls, {
 					get ctx() {
 						return props.ctx;
 					},
 					directory: effectiveDirectory,
 					onSaved: refresh
 				}));
-				return _el$158;
+				return _el$190;
 			}
 		}), null);
 		(0, solid_js_web.effect)((_p$) => {
-			var _v$46 = { ...badgeStyle("muted") }, _v$47 = sharedSnapshot().workspaceDirectory || effectiveDirectory() || "", _v$48 = { ...badgeStyle(sharedSnapshot().workspaceMissing ? "warn" : "muted") }, _v$49 = badgeStyle(unifiedActiveCount() > 0 ? "ok" : "muted"), _v$50 = pillButtonStyle(false);
-			_p$.e = (0, solid_js_web.style)(_el$51, _v$46, _p$.e);
-			_v$47 !== _p$.t && (0, solid_js_web.setAttribute)(_el$52, "title", _p$.t = _v$47);
-			_p$.a = (0, solid_js_web.style)(_el$52, _v$48, _p$.a);
-			_p$.o = (0, solid_js_web.style)(_el$56, _v$49, _p$.o);
-			_p$.i = (0, solid_js_web.style)(_el$59, _v$50, _p$.i);
+			var _v$61 = { ...badgeStyle("muted") }, _v$62 = sharedSnapshot().workspaceDirectory || effectiveDirectory() || "", _v$63 = { ...badgeStyle(sharedSnapshot().workspaceMissing ? "warn" : "muted") }, _v$64 = badgeStyle(unifiedActiveCount() > 0 ? "ok" : "muted"), _v$65 = pillButtonStyle(false);
+			_p$.e = (0, solid_js_web.style)(_el$51, _v$61, _p$.e);
+			_v$62 !== _p$.t && (0, solid_js_web.setAttribute)(_el$52, "title", _p$.t = _v$62);
+			_p$.a = (0, solid_js_web.style)(_el$52, _v$63, _p$.a);
+			_p$.o = (0, solid_js_web.style)(_el$56, _v$64, _p$.o);
+			_p$.i = (0, solid_js_web.style)(_el$59, _v$65, _p$.i);
 			return _p$;
 		}, {
 			e: void 0,
@@ -11867,29 +13755,29 @@ function renderInlineMarkdown(text) {
 	return (0, solid_js_web.memo)(() => parts.map((part) => {
 		if (!part) return null;
 		if (part.startsWith("`") && part.endsWith("`") && part.length >= 2) return (() => {
-			var _el$360 = _tmpl$96();
-			(0, solid_js_web.insert)(_el$360, () => part.slice(1, -1));
-			return _el$360;
+			var _el$439 = _tmpl$108();
+			(0, solid_js_web.insert)(_el$439, () => part.slice(1, -1));
+			return _el$439;
 		})();
 		if (part.startsWith("**") && part.endsWith("**") && part.length >= 4) return (() => {
-			var _el$361 = _tmpl$97();
-			(0, solid_js_web.insert)(_el$361, () => part.slice(2, -2));
-			return _el$361;
+			var _el$440 = _tmpl$109();
+			(0, solid_js_web.insert)(_el$440, () => part.slice(2, -2));
+			return _el$440;
 		})();
 		const linkMatch = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(part);
 		if (linkMatch) return (() => {
-			var _el$362 = _tmpl$98();
-			(0, solid_js_web.insert)(_el$362, () => linkMatch[1]);
+			var _el$441 = _tmpl$110();
+			(0, solid_js_web.insert)(_el$441, () => linkMatch[1]);
 			(0, solid_js_web.effect)((_p$) => {
-				var _v$136 = linkMatch[2], _v$137 = guiAccents().info;
-				_v$136 !== _p$.e && (0, solid_js_web.setAttribute)(_el$362, "title", _p$.e = _v$136);
-				_v$137 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$362, "color", _p$.t = _v$137);
+				var _v$158 = linkMatch[2], _v$159 = guiAccents().info;
+				_v$158 !== _p$.e && (0, solid_js_web.setAttribute)(_el$441, "title", _p$.e = _v$158);
+				_v$159 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$441, "color", _p$.t = _v$159);
 				return _p$;
 			}, {
 				e: void 0,
 				t: void 0
 			});
-			return _el$362;
+			return _el$441;
 		})();
 		return part;
 	}));
@@ -11897,22 +13785,22 @@ function renderInlineMarkdown(text) {
 function renderGuiMarkdownBlocks(markdown, onCopy) {
 	const blocks = parseMarkdownBlocks(markdown);
 	return (() => {
-		var _el$363 = _tmpl$99();
-		(0, solid_js_web.insert)(_el$363, (0, solid_js_web.createComponent)(solid_js.For, {
+		var _el$442 = _tmpl$111();
+		(0, solid_js_web.insert)(_el$442, (0, solid_js_web.createComponent)(solid_js.For, {
 			each: blocks,
 			children: (block) => {
 				if (block.kind === "heading") {
 					const size = block.level === 1 ? "15px" : block.level === 2 ? "13.5px" : block.level === 3 ? "12.5px" : "12px";
 					return (() => {
-						var _el$364 = _tmpl$100();
-						(0, solid_js_web.setStyleProperty)(_el$364, "font-size", size);
-						(0, solid_js_web.insert)(_el$364, () => renderInlineMarkdown(block.text));
+						var _el$443 = _tmpl$112();
+						(0, solid_js_web.setStyleProperty)(_el$443, "font-size", size);
+						(0, solid_js_web.insert)(_el$443, () => renderInlineMarkdown(block.text));
 						(0, solid_js_web.effect)((_p$) => {
-							var _v$138 = block.level === 1 ? guiAccents().warn : "inherit", _v$139 = block.level <= 2 ? "1px solid var(--border-weak-base, #2e2e32)" : "none", _v$140 = block.level <= 2 ? "4px" : "0", _v$141 = block.level <= 2 ? "4px" : "2px";
-							_v$138 !== _p$.e && (0, solid_js_web.setStyleProperty)(_el$364, "color", _p$.e = _v$138);
-							_v$139 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$364, "border-bottom", _p$.t = _v$139);
-							_v$140 !== _p$.a && (0, solid_js_web.setStyleProperty)(_el$364, "padding-bottom", _p$.a = _v$140);
-							_v$141 !== _p$.o && (0, solid_js_web.setStyleProperty)(_el$364, "margin-top", _p$.o = _v$141);
+							var _v$160 = block.level === 1 ? guiAccents().warn : "inherit", _v$161 = block.level <= 2 ? "1px solid var(--border-weak-base, #2e2e32)" : "none", _v$162 = block.level <= 2 ? "4px" : "0", _v$163 = block.level <= 2 ? "4px" : "2px";
+							_v$160 !== _p$.e && (0, solid_js_web.setStyleProperty)(_el$443, "color", _p$.e = _v$160);
+							_v$161 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$443, "border-bottom", _p$.t = _v$161);
+							_v$162 !== _p$.a && (0, solid_js_web.setStyleProperty)(_el$443, "padding-bottom", _p$.a = _v$162);
+							_v$163 !== _p$.o && (0, solid_js_web.setStyleProperty)(_el$443, "margin-top", _p$.o = _v$163);
 							return _p$;
 						}, {
 							e: void 0,
@@ -11920,173 +13808,173 @@ function renderGuiMarkdownBlocks(markdown, onCopy) {
 							a: void 0,
 							o: void 0
 						});
-						return _el$364;
+						return _el$443;
 					})();
 				}
-				if (block.kind === "hr") return _tmpl$101();
+				if (block.kind === "hr") return _tmpl$113();
 				if (block.kind === "alert") {
 					const tone = block.alertType === "CAUTION" ? "bad" : block.alertType === "WARNING" ? "warn" : block.alertType === "TIP" ? "ok" : "info";
 					return (() => {
-						var _el$366 = _tmpl$102(), _el$368 = _el$366.firstChild.firstChild;
-						(0, solid_js_web.insert)(_el$368, () => block.alertType);
-						(0, solid_js_web.insert)(_el$366, (0, solid_js_web.createComponent)(solid_js.For, {
+						var _el$445 = _tmpl$114(), _el$447 = _el$445.firstChild.firstChild;
+						(0, solid_js_web.insert)(_el$447, () => block.alertType);
+						(0, solid_js_web.insert)(_el$445, (0, solid_js_web.createComponent)(solid_js.For, {
 							get each() {
 								return block.lines;
 							},
 							children: (l) => (() => {
-								var _el$369 = _tmpl$103();
-								(0, solid_js_web.insert)(_el$369, () => renderInlineMarkdown(l));
-								return _el$369;
+								var _el$448 = _tmpl$115();
+								(0, solid_js_web.insert)(_el$448, () => renderInlineMarkdown(l));
+								return _el$448;
 							})()
 						}), null);
 						(0, solid_js_web.effect)((_p$) => {
-							var _v$142 = {
+							var _v$164 = {
 								...cardStyle,
 								"border-left": `3px solid ${guiAccents()[tone]}`
-							}, _v$143 = badgeStyle(tone);
-							_p$.e = (0, solid_js_web.style)(_el$366, _v$142, _p$.e);
-							_p$.t = (0, solid_js_web.style)(_el$368, _v$143, _p$.t);
+							}, _v$165 = badgeStyle(tone);
+							_p$.e = (0, solid_js_web.style)(_el$445, _v$164, _p$.e);
+							_p$.t = (0, solid_js_web.style)(_el$447, _v$165, _p$.t);
 							return _p$;
 						}, {
 							e: void 0,
 							t: void 0
 						});
-						return _el$366;
+						return _el$445;
 					})();
 				}
 				if (block.kind === "quote") return (() => {
-					var _el$370 = _tmpl$104();
-					(0, solid_js_web.insert)(_el$370, (0, solid_js_web.createComponent)(solid_js.For, {
+					var _el$449 = _tmpl$116();
+					(0, solid_js_web.insert)(_el$449, (0, solid_js_web.createComponent)(solid_js.For, {
 						get each() {
 							return block.lines;
 						},
 						children: (l) => (() => {
-							var _el$371 = _tmpl$33();
-							(0, solid_js_web.insert)(_el$371, () => renderInlineMarkdown(l));
-							return _el$371;
+							var _el$450 = _tmpl$33();
+							(0, solid_js_web.insert)(_el$450, () => renderInlineMarkdown(l));
+							return _el$450;
 						})()
 					}));
-					return _el$370;
+					return _el$449;
 				})();
 				if (block.kind === "table") return (() => {
-					var _el$372 = _tmpl$105(), _el$374 = _el$372.firstChild.firstChild, _el$375 = _el$374.firstChild, _el$376 = _el$374.nextSibling;
-					(0, solid_js_web.insert)(_el$375, (0, solid_js_web.createComponent)(solid_js.For, {
+					var _el$451 = _tmpl$117(), _el$453 = _el$451.firstChild.firstChild, _el$454 = _el$453.firstChild, _el$455 = _el$453.nextSibling;
+					(0, solid_js_web.insert)(_el$454, (0, solid_js_web.createComponent)(solid_js.For, {
 						get each() {
 							return block.headers;
 						},
 						children: (h) => (() => {
-							var _el$377 = _tmpl$106();
-							(0, solid_js_web.insert)(_el$377, () => renderInlineMarkdown(h));
-							return _el$377;
+							var _el$456 = _tmpl$118();
+							(0, solid_js_web.insert)(_el$456, () => renderInlineMarkdown(h));
+							return _el$456;
 						})()
 					}));
-					(0, solid_js_web.insert)(_el$376, (0, solid_js_web.createComponent)(solid_js.For, {
+					(0, solid_js_web.insert)(_el$455, (0, solid_js_web.createComponent)(solid_js.For, {
 						get each() {
 							return block.rows;
 						},
 						children: (row) => (() => {
-							var _el$378 = _tmpl$107();
-							(0, solid_js_web.insert)(_el$378, (0, solid_js_web.createComponent)(solid_js.For, {
+							var _el$457 = _tmpl$119();
+							(0, solid_js_web.insert)(_el$457, (0, solid_js_web.createComponent)(solid_js.For, {
 								get each() {
 									return block.headers;
 								},
 								children: (_, idx) => (() => {
-									var _el$379 = _tmpl$108();
-									(0, solid_js_web.insert)(_el$379, () => renderInlineMarkdown(row[idx()] ?? ""));
-									return _el$379;
+									var _el$458 = _tmpl$120();
+									(0, solid_js_web.insert)(_el$458, () => renderInlineMarkdown(row[idx()] ?? ""));
+									return _el$458;
 								})()
 							}));
-							return _el$378;
+							return _el$457;
 						})()
 					}));
-					return _el$372;
+					return _el$451;
 				})();
 				if (block.kind === "mermaid") {
 					const rendered = renderMermaidToUnicode(block.code.split(/\r?\n/), 88);
 					return (() => {
-						var _el$380 = _tmpl$109(), _el$381 = _el$380.firstChild, _el$382 = _el$381.firstChild, _el$383 = _el$382.nextSibling, _el$384 = _el$381.nextSibling;
-						(0, solid_js_web.insert)(_el$383, () => rendered.header);
-						(0, solid_js_web.insert)(_el$384, () => rendered.lines.join("\n"));
+						var _el$459 = _tmpl$121(), _el$460 = _el$459.firstChild, _el$461 = _el$460.firstChild, _el$462 = _el$461.nextSibling, _el$463 = _el$460.nextSibling;
+						(0, solid_js_web.insert)(_el$462, () => rendered.header);
+						(0, solid_js_web.insert)(_el$463, () => rendered.lines.join("\n"));
 						(0, solid_js_web.effect)((_p$) => {
-							var _v$144 = cardStyle, _v$145 = rowStyle, _v$146 = badgeStyle("info");
-							_p$.e = (0, solid_js_web.style)(_el$380, _v$144, _p$.e);
-							_p$.t = (0, solid_js_web.style)(_el$381, _v$145, _p$.t);
-							_p$.a = (0, solid_js_web.style)(_el$382, _v$146, _p$.a);
+							var _v$166 = cardStyle, _v$167 = rowStyle, _v$168 = badgeStyle("info");
+							_p$.e = (0, solid_js_web.style)(_el$459, _v$166, _p$.e);
+							_p$.t = (0, solid_js_web.style)(_el$460, _v$167, _p$.t);
+							_p$.a = (0, solid_js_web.style)(_el$461, _v$168, _p$.a);
 							return _p$;
 						}, {
 							e: void 0,
 							t: void 0,
 							a: void 0
 						});
-						return _el$380;
+						return _el$459;
 					})();
 				}
 				if (block.kind === "code") return (() => {
-					var _el$385 = _tmpl$110(), _el$386 = _el$385.firstChild, _el$387 = _el$386.firstChild, _el$390 = _el$386.nextSibling.firstChild;
-					(0, solid_js_web.insert)(_el$387, () => block.lang || "code");
-					(0, solid_js_web.insert)(_el$386, (0, solid_js_web.createComponent)(solid_js.Show, {
+					var _el$464 = _tmpl$122(), _el$465 = _el$464.firstChild, _el$466 = _el$465.firstChild, _el$469 = _el$465.nextSibling.firstChild;
+					(0, solid_js_web.insert)(_el$466, () => block.lang || "code");
+					(0, solid_js_web.insert)(_el$465, (0, solid_js_web.createComponent)(solid_js.Show, {
 						when: onCopy,
 						get children() {
-							var _el$388 = _tmpl$20();
-							_el$388.$$click = () => onCopy?.(block.code);
-							(0, solid_js_web.insert)(_el$388, () => tr("Copy", "Copiar"));
-							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$388, pillButtonStyle(false), _$p));
-							return _el$388;
+							var _el$467 = _tmpl$20();
+							_el$467.$$click = () => onCopy?.(block.code);
+							(0, solid_js_web.insert)(_el$467, () => tr("Copy", "Copiar"));
+							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$467, pillButtonStyle(false), _$p));
+							return _el$467;
 						}
 					}), null);
-					(0, solid_js_web.insert)(_el$390, () => block.code);
-					(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$387, badgeStyle("muted"), _$p));
-					return _el$385;
+					(0, solid_js_web.insert)(_el$469, () => block.code);
+					(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$466, badgeStyle("muted"), _$p));
+					return _el$464;
 				})();
 				if (block.kind === "list") return (() => {
-					var _el$391 = _tmpl$34();
-					(0, solid_js_web.insert)(_el$391, (0, solid_js_web.createComponent)(solid_js.For, {
+					var _el$470 = _tmpl$34();
+					(0, solid_js_web.insert)(_el$470, (0, solid_js_web.createComponent)(solid_js.For, {
 						get each() {
 							return block.items;
 						},
 						children: (item, idx) => (() => {
-							var _el$392 = _tmpl$111(), _el$393 = _el$392.firstChild;
-							(0, solid_js_web.insert)(_el$392, (() => {
-								var _c$5 = (0, solid_js_web.memo)(() => item.checked !== void 0);
-								return () => _c$5() ? (() => {
-									var _el$394 = _tmpl$112();
-									(0, solid_js_web.insert)(_el$394, () => item.checked ? "☑" : "☐");
-									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.setStyleProperty)(_el$394, "color", item.checked ? guiAccents().ok : "var(--text-weak, #888)"));
-									return _el$394;
+							var _el$471 = _tmpl$123(), _el$472 = _el$471.firstChild;
+							(0, solid_js_web.insert)(_el$471, (() => {
+								var _c$6 = (0, solid_js_web.memo)(() => item.checked !== void 0);
+								return () => _c$6() ? (() => {
+									var _el$473 = _tmpl$124();
+									(0, solid_js_web.insert)(_el$473, () => item.checked ? "☑" : "☐");
+									(0, solid_js_web.effect)((_$p) => (0, solid_js_web.setStyleProperty)(_el$473, "color", item.checked ? guiAccents().ok : "var(--text-weak, #888)"));
+									return _el$473;
 								})() : (() => {
-									var _el$395 = _tmpl$113();
-									(0, solid_js_web.insert)(_el$395, (() => {
-										var _c$6 = (0, solid_js_web.memo)(() => !!block.ordered);
-										return () => _c$6() ? item.marker ?? `${idx() + 1}.` : "•";
+									var _el$474 = _tmpl$125();
+									(0, solid_js_web.insert)(_el$474, (() => {
+										var _c$7 = (0, solid_js_web.memo)(() => !!block.ordered);
+										return () => _c$7() ? item.marker ?? `${idx() + 1}.` : "•";
 									})());
-									return _el$395;
+									return _el$474;
 								})();
-							})(), _el$393);
-							(0, solid_js_web.insert)(_el$393, () => renderInlineMarkdown(item.text));
+							})(), _el$472);
+							(0, solid_js_web.insert)(_el$472, () => renderInlineMarkdown(item.text));
 							(0, solid_js_web.effect)((_p$) => {
-								var _v$147 = `${item.indent * 14}px`, _v$148 = item.checked ? .75 : 1, _v$149 = item.checked ? "line-through" : "none";
-								_v$147 !== _p$.e && (0, solid_js_web.setStyleProperty)(_el$392, "padding-left", _p$.e = _v$147);
-								_v$148 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$393, "opacity", _p$.t = _v$148);
-								_v$149 !== _p$.a && (0, solid_js_web.setStyleProperty)(_el$393, "text-decoration", _p$.a = _v$149);
+								var _v$169 = `${item.indent * 14}px`, _v$170 = item.checked ? .75 : 1, _v$171 = item.checked ? "line-through" : "none";
+								_v$169 !== _p$.e && (0, solid_js_web.setStyleProperty)(_el$471, "padding-left", _p$.e = _v$169);
+								_v$170 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$472, "opacity", _p$.t = _v$170);
+								_v$171 !== _p$.a && (0, solid_js_web.setStyleProperty)(_el$472, "text-decoration", _p$.a = _v$171);
 								return _p$;
 							}, {
 								e: void 0,
 								t: void 0,
 								a: void 0
 							});
-							return _el$392;
+							return _el$471;
 						})()
 					}));
-					return _el$391;
+					return _el$470;
 				})();
 				return (() => {
-					var _el$396 = _tmpl$114();
-					(0, solid_js_web.insert)(_el$396, () => renderInlineMarkdown(block.text));
-					return _el$396;
+					var _el$475 = _tmpl$126();
+					(0, solid_js_web.insert)(_el$475, () => renderInlineMarkdown(block.text));
+					return _el$475;
 				})();
 			}
 		}));
-		return _el$363;
+		return _el$442;
 	})();
 }
 function PantheonSettingsControls(props) {
@@ -12154,45 +14042,45 @@ function PantheonSettingsControls(props) {
 	const scopedBehaviors = () => gateScope() === "project" ? sharedSnapshot().behaviorsProject : sharedSnapshot().behaviorsGlobal;
 	const tui = () => sharedSnapshot().tuiPrefs;
 	const renderTuiCycle = (id, label, current, options) => (() => {
-		var _el$397 = _tmpl$115(), _el$398 = _el$397.firstChild, _el$399 = _el$398.firstChild, _el$400 = _el$399.nextSibling, _el$401 = _el$398.nextSibling;
-		(0, solid_js_web.insert)(_el$399, label);
-		(0, solid_js_web.insert)(_el$400, current);
-		(0, solid_js_web.insert)(_el$401, () => options.map((opt) => (() => {
-			var _el$402 = _tmpl$20();
-			_el$402.$$click = () => void savePatch({ tuiPref: {
+		var _el$476 = _tmpl$127(), _el$477 = _el$476.firstChild, _el$478 = _el$477.firstChild, _el$479 = _el$478.nextSibling, _el$480 = _el$477.nextSibling;
+		(0, solid_js_web.insert)(_el$478, label);
+		(0, solid_js_web.insert)(_el$479, current);
+		(0, solid_js_web.insert)(_el$480, () => options.map((opt) => (() => {
+			var _el$481 = _tmpl$20();
+			_el$481.$$click = () => void savePatch({ tuiPref: {
 				id,
 				value: opt
 			} });
-			(0, solid_js_web.insert)(_el$402, opt);
-			(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$402, pillButtonStyle(current === opt), _$p));
-			return _el$402;
+			(0, solid_js_web.insert)(_el$481, opt);
+			(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$481, pillButtonStyle(current === opt), _$p));
+			return _el$481;
 		})()));
-		(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$398, rowStyle, _$p));
-		return _el$397;
+		(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$477, rowStyle, _$p));
+		return _el$476;
 	})();
 	return (() => {
-		var _el$403 = _tmpl$134(), _el$407 = _el$403.firstChild;
-		(0, solid_js_web.insert)(_el$403, (0, solid_js_web.createComponent)(solid_js.Show, {
+		var _el$482 = _tmpl$146(), _el$486 = _el$482.firstChild;
+		(0, solid_js_web.insert)(_el$482, (0, solid_js_web.createComponent)(solid_js.Show, {
 			get when() {
 				return uiNotice() !== null;
 			},
 			get children() {
-				var _el$404 = _tmpl$116(), _el$405 = _el$404.firstChild, _el$406 = _el$405.nextSibling;
-				(0, solid_js_web.insert)(_el$405, uiNotice);
-				_el$406.$$click = () => setUiNotice(null);
+				var _el$483 = _tmpl$128(), _el$484 = _el$483.firstChild, _el$485 = _el$484.nextSibling;
+				(0, solid_js_web.insert)(_el$484, uiNotice);
+				_el$485.$$click = () => setUiNotice(null);
 				(0, solid_js_web.effect)((_p$) => {
-					var _v$150 = `1px solid ${guiAccents().warn}`, _v$151 = guiAccents().warn;
-					_v$150 !== _p$.e && (0, solid_js_web.setStyleProperty)(_el$404, "border", _p$.e = _v$150);
-					_v$151 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$404, "color", _p$.t = _v$151);
+					var _v$172 = `1px solid ${guiAccents().warn}`, _v$173 = guiAccents().warn;
+					_v$172 !== _p$.e && (0, solid_js_web.setStyleProperty)(_el$483, "border", _p$.e = _v$172);
+					_v$173 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$483, "color", _p$.t = _v$173);
 					return _p$;
 				}, {
 					e: void 0,
 					t: void 0
 				});
-				return _el$404;
+				return _el$483;
 			}
-		}), _el$407);
-		(0, solid_js_web.insert)(_el$407, () => [
+		}), _el$486);
+		(0, solid_js_web.insert)(_el$486, () => [
 			["overview", tr("Overview & Costs", "Visão Geral & Custos")],
 			["gates", tr("Safety Gates", "Portões de Segurança")],
 			["preset", tr("Presets & Models", "Presets & Modelos")],
@@ -12202,129 +14090,140 @@ function PantheonSettingsControls(props) {
 			["updates", tr("Updates & Cleanup", "Atualizações & Limpeza")],
 			["doctor", tr("Health & About", "Saúde & Sobre")]
 		].map(([id, label]) => (() => {
-			var _el$545 = _tmpl$20();
-			_el$545.$$click = () => {
+			var _el$624 = _tmpl$20();
+			_el$624.$$click = () => {
 				setConfirmPurge(false);
 				setSection(id);
 			};
-			(0, solid_js_web.insert)(_el$545, label);
-			(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$545, pillButtonStyle(section() === id), _$p));
-			return _el$545;
+			(0, solid_js_web.insert)(_el$624, label);
+			(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$624, pillButtonStyle(section() === id), _$p));
+			return _el$624;
 		})()));
-		(0, solid_js_web.insert)(_el$403, (0, solid_js_web.createComponent)(solid_js.Show, {
+		(0, solid_js_web.insert)(_el$482, (0, solid_js_web.createComponent)(solid_js.Show, {
 			get when() {
 				return section() === "overview";
 			},
 			get children() {
 				return [
 					(() => {
-						var _el$408 = _tmpl$118(), _el$409 = _el$408.firstChild, _el$410 = _el$409.nextSibling, _el$411 = _el$410.firstChild, _el$412 = _el$411.nextSibling;
-						(0, solid_js_web.insert)(_el$409, () => tr("OpenCode Spend (Today / 30d)", "Gastos OpenCode (Hoje / 30d)"));
-						(0, solid_js_web.insert)(_el$411, () => tr("Total Cost", "Custo Total"));
-						(0, solid_js_web.insert)(_el$412, () => `$${sharedSnapshot().todayCostUSD.toFixed(2)} / $${sharedSnapshot().monthCostUSD.toFixed(2)}`);
-						(0, solid_js_web.insert)(_el$408, (0, solid_js_web.createComponent)(solid_js.Show, {
+						var _el$487 = _tmpl$130(), _el$488 = _el$487.firstChild, _el$489 = _el$488.nextSibling, _el$490 = _el$489.firstChild, _el$491 = _el$490.nextSibling;
+						(0, solid_js_web.insert)(_el$488, () => tr("OpenCode Spend (Today / 30d)", "Gastos OpenCode (Hoje / 30d)"));
+						(0, solid_js_web.insert)(_el$490, () => tr("Total Cost", "Custo Total"));
+						(0, solid_js_web.insert)(_el$491, () => `$${sharedSnapshot().todayCostUSD.toFixed(2)} / $${sharedSnapshot().monthCostUSD.toFixed(2)}`);
+						(0, solid_js_web.insert)(_el$487, (0, solid_js_web.createComponent)(solid_js.Show, {
 							get when() {
 								return sharedSnapshot().modelSpend.length > 0;
 							},
 							get children() {
-								var _el$413 = _tmpl$117(), _el$414 = _el$413.firstChild;
-								(0, solid_js_web.insert)(_el$414, () => tr("30d Model Breakdown", "Detalhamento por Modelo (30d)"));
-								(0, solid_js_web.insert)(_el$413, (0, solid_js_web.createComponent)(solid_js.For, {
+								var _el$492 = _tmpl$129(), _el$493 = _el$492.firstChild;
+								(0, solid_js_web.insert)(_el$493, () => tr("30d Model Breakdown", "Detalhamento por Modelo (30d)"));
+								(0, solid_js_web.insert)(_el$492, (0, solid_js_web.createComponent)(solid_js.For, {
 									get each() {
 										return sharedSnapshot().modelSpend;
 									},
 									children: (m) => (() => {
-										var _el$546 = _tmpl$135(), _el$547 = _el$546.firstChild, _el$548 = _el$547.nextSibling;
-										(0, solid_js_web.insert)(_el$547, () => `${m.providerID}/${m.modelID}`);
-										(0, solid_js_web.insert)(_el$548, () => `${(m.tokens / 1e3).toFixed(1)}k tok · ${m.estimatedUsd !== void 0 ? `$${m.estimatedUsd.toFixed(2)}` : tr("unpriced", "sem preço")}`);
-										(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$546, { ...rowStyle }, _$p));
-										return _el$546;
+										var _el$625 = _tmpl$147(), _el$626 = _el$625.firstChild, _el$627 = _el$626.nextSibling;
+										(0, solid_js_web.insert)(_el$626, () => `${m.providerID}/${m.modelID}`);
+										(0, solid_js_web.insert)(_el$627, () => `${(m.tokens / 1e3).toFixed(1)}k tok · ${m.estimatedUsd !== void 0 ? `$${m.estimatedUsd.toFixed(2)}` : tr("unpriced", "sem preço")}`);
+										(0, solid_js_web.effect)((_p$) => {
+											var _v$243 = { ...rowStyle }, _v$244 = `${m.providerID}/${m.modelID}`, _v$245 = { ...ellipsisTitleStyle };
+											_p$.e = (0, solid_js_web.style)(_el$625, _v$243, _p$.e);
+											_v$244 !== _p$.t && (0, solid_js_web.setAttribute)(_el$626, "title", _p$.t = _v$244);
+											_p$.a = (0, solid_js_web.style)(_el$626, _v$245, _p$.a);
+											return _p$;
+										}, {
+											e: void 0,
+											t: void 0,
+											a: void 0
+										});
+										return _el$625;
 									})()
 								}), null);
-								return _el$413;
+								return _el$492;
 							}
 						}), null);
 						(0, solid_js_web.effect)((_p$) => {
-							var _v$152 = cardStyle, _v$153 = rowStyle;
-							_p$.e = (0, solid_js_web.style)(_el$408, _v$152, _p$.e);
-							_p$.t = (0, solid_js_web.style)(_el$410, _v$153, _p$.t);
+							var _v$174 = cardStyle, _v$175 = rowStyle;
+							_p$.e = (0, solid_js_web.style)(_el$487, _v$174, _p$.e);
+							_p$.t = (0, solid_js_web.style)(_el$489, _v$175, _p$.t);
 							return _p$;
 						}, {
 							e: void 0,
 							t: void 0
 						});
-						return _el$408;
+						return _el$487;
 					})(),
 					(() => {
-						var _el$415 = _tmpl$119(), _el$416 = _el$415.firstChild, _el$417 = _el$416.firstChild, _el$418 = _el$417.nextSibling, _el$419 = _el$416.nextSibling, _el$420 = _el$419.firstChild, _el$421 = _el$420.nextSibling;
-						(0, solid_js_web.insert)(_el$417, () => tr("Auto-Permissions Gate", "Portão Auto-Permissões"));
-						(0, solid_js_web.insert)(_el$418, () => [
+						var _el$494 = _tmpl$131(), _el$495 = _el$494.firstChild, _el$496 = _el$495.firstChild, _el$497 = _el$496.nextSibling, _el$498 = _el$495.nextSibling, _el$499 = _el$498.firstChild, _el$500 = _el$499.nextSibling;
+						(0, solid_js_web.insert)(_el$496, () => tr("Auto-Permissions Gate", "Portão Auto-Permissões"));
+						(0, solid_js_web.insert)(_el$497, () => [
 							"shadow",
 							"enforce",
 							"off"
 						].map((mode) => (() => {
-							var _el$549 = _tmpl$20();
-							_el$549.$$click = () => void savePatch({ gateMode: mode });
-							(0, solid_js_web.insert)(_el$549, mode);
-							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$549, pillButtonStyle(sharedSnapshot().gateMode === mode), _$p));
-							return _el$549;
+							var _el$628 = _tmpl$20();
+							_el$628.$$click = () => void savePatch({ gateMode: mode });
+							(0, solid_js_web.insert)(_el$628, mode);
+							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$628, pillButtonStyle(sharedSnapshot().gateMode === mode), _$p));
+							return _el$628;
 						})()));
-						(0, solid_js_web.insert)(_el$420, () => tr("Risk Filter (J1 Startup Env)", "Filtro de Risco J1 (Startup Env)"));
-						(0, solid_js_web.insert)(_el$421, () => `${guiJ1ModeLabel(sharedSnapshot().j1Mode)} (${sharedSnapshot().j1Threshold})`);
+						(0, solid_js_web.insert)(_el$499, () => tr("Risk Filter (J1 Startup Env)", "Filtro de Risco J1 (Startup Env)"));
+						(0, solid_js_web.insert)(_el$500, () => `${guiJ1ModeLabel(sharedSnapshot().j1Mode)} (${sharedSnapshot().j1Threshold})`);
 						(0, solid_js_web.effect)((_p$) => {
-							var _v$154 = cardStyle, _v$155 = rowStyle, _v$156 = rowStyle;
-							_p$.e = (0, solid_js_web.style)(_el$415, _v$154, _p$.e);
-							_p$.t = (0, solid_js_web.style)(_el$416, _v$155, _p$.t);
-							_p$.a = (0, solid_js_web.style)(_el$419, _v$156, _p$.a);
+							var _v$176 = cardStyle, _v$177 = rowStyle, _v$178 = rowStyle;
+							_p$.e = (0, solid_js_web.style)(_el$494, _v$176, _p$.e);
+							_p$.t = (0, solid_js_web.style)(_el$495, _v$177, _p$.t);
+							_p$.a = (0, solid_js_web.style)(_el$498, _v$178, _p$.a);
 							return _p$;
 						}, {
 							e: void 0,
 							t: void 0,
 							a: void 0
 						});
-						return _el$415;
+						return _el$494;
 					})(),
 					(() => {
-						var _el$422 = _tmpl$120();
-						(0, solid_js_web.insert)(_el$422, () => `Preset: ${sharedSnapshot().presetProjectOverride ?? sharedSnapshot().activePreset} · ${tr("Decision", "Decisão")}: ${sharedSnapshot().decisionEnabled ? sharedSnapshot().decisionMode : tr("off", "desligado")} · ${tr("Overrides", "Substituições")}: ${sharedSnapshot().overridesCount} · ${tr("Plans", "Planos")}: ${sharedSnapshot().artifactsCount} · Jobs: ${sharedSnapshot().activeJobs.length}`);
-						return _el$422;
+						var _el$501 = _tmpl$132();
+						(0, solid_js_web.insert)(_el$501, () => `Preset: ${sharedSnapshot().presetProjectOverride ?? sharedSnapshot().activePreset} · ${tr("Decision", "Decisão")}: ${sharedSnapshot().decisionEnabled ? sharedSnapshot().decisionMode : tr("off", "desligado")} · ${tr("Overrides", "Substituições")}: ${sharedSnapshot().overridesCount} · ${tr("Plans", "Planos")}: ${sharedSnapshot().artifactsCount} · Jobs: ${sharedSnapshot().activeJobs.length}`);
+						(0, solid_js_web.effect)(() => (0, solid_js_web.setAttribute)(_el$501, "title", sharedSnapshot().presetProjectOverride ?? sharedSnapshot().activePreset));
+						return _el$501;
 					})()
 				];
 			}
 		}), null);
-		(0, solid_js_web.insert)(_el$403, (0, solid_js_web.createComponent)(solid_js.Show, {
+		(0, solid_js_web.insert)(_el$482, (0, solid_js_web.createComponent)(solid_js.Show, {
 			get when() {
 				return section() === "ui";
 			},
 			get children() {
 				return [(() => {
-					var _el$423 = _tmpl$121(), _el$424 = _el$423.firstChild, _el$425 = _el$424.nextSibling, _el$426 = _el$425.firstChild, _el$427 = _el$426.nextSibling, _el$428 = _el$425.nextSibling, _el$429 = _el$428.firstChild, _el$430 = _el$429.nextSibling;
-					(0, solid_js_web.insert)(_el$424, () => tr("Cockpit Behavior", "Comportamento do Cockpit"));
-					(0, solid_js_web.insert)(_el$426, () => tr("Cockpit Auto-Open", "Abrir Cockpit Automaticamente"));
-					_el$427.$$click = () => void savePatch({ cockpitAutoOpen: !sharedSnapshot().cockpitAutoOpen });
-					(0, solid_js_web.insert)(_el$427, (() => {
-						var _c$7 = (0, solid_js_web.memo)(() => !!sharedSnapshot().cockpitAutoOpen);
-						return () => _c$7() ? tr("enabled", "ativado") : tr("disabled", "desativado");
-					})());
-					(0, solid_js_web.insert)(_el$429, () => tr("Show Todo Block in Cockpit", "Mostrar Bloco Todo no Cockpit"));
-					_el$430.$$click = () => void savePatch({ cockpitShowTodo: !sharedSnapshot().cockpitShowTodo });
-					(0, solid_js_web.insert)(_el$430, (() => {
-						var _c$8 = (0, solid_js_web.memo)(() => !!sharedSnapshot().cockpitShowTodo);
+					var _el$502 = _tmpl$133(), _el$503 = _el$502.firstChild, _el$504 = _el$503.nextSibling, _el$505 = _el$504.firstChild, _el$506 = _el$505.nextSibling, _el$507 = _el$504.nextSibling, _el$508 = _el$507.firstChild, _el$509 = _el$508.nextSibling;
+					(0, solid_js_web.insert)(_el$503, () => tr("Cockpit Behavior", "Comportamento do Cockpit"));
+					(0, solid_js_web.insert)(_el$505, () => tr("Cockpit Auto-Open", "Abrir Cockpit Automaticamente"));
+					_el$506.$$click = () => void savePatch({ cockpitAutoOpen: !sharedSnapshot().cockpitAutoOpen });
+					(0, solid_js_web.insert)(_el$506, (() => {
+						var _c$8 = (0, solid_js_web.memo)(() => !!sharedSnapshot().cockpitAutoOpen);
 						return () => _c$8() ? tr("enabled", "ativado") : tr("disabled", "desativado");
 					})());
+					(0, solid_js_web.insert)(_el$508, () => tr("Show Todo Block in Cockpit", "Mostrar Bloco Todo no Cockpit"));
+					_el$509.$$click = () => void savePatch({ cockpitShowTodo: !sharedSnapshot().cockpitShowTodo });
+					(0, solid_js_web.insert)(_el$509, (() => {
+						var _c$9 = (0, solid_js_web.memo)(() => !!sharedSnapshot().cockpitShowTodo);
+						return () => _c$9() ? tr("enabled", "ativado") : tr("disabled", "desativado");
+					})());
 					(0, solid_js_web.effect)((_p$) => {
-						var _v$157 = cardStyle, _v$158 = rowStyle, _v$159 = {
+						var _v$179 = cardStyle, _v$180 = rowStyle, _v$181 = {
 							...pillButtonStyle(false),
 							color: sharedSnapshot().cockpitAutoOpen ? guiAccents().ok : guiAccents().bad
-						}, _v$160 = rowStyle, _v$161 = {
+						}, _v$182 = rowStyle, _v$183 = {
 							...pillButtonStyle(false),
 							color: sharedSnapshot().cockpitShowTodo ? guiAccents().ok : guiAccents().bad
 						};
-						_p$.e = (0, solid_js_web.style)(_el$423, _v$157, _p$.e);
-						_p$.t = (0, solid_js_web.style)(_el$425, _v$158, _p$.t);
-						_p$.a = (0, solid_js_web.style)(_el$427, _v$159, _p$.a);
-						_p$.o = (0, solid_js_web.style)(_el$428, _v$160, _p$.o);
-						_p$.i = (0, solid_js_web.style)(_el$430, _v$161, _p$.i);
+						_p$.e = (0, solid_js_web.style)(_el$502, _v$179, _p$.e);
+						_p$.t = (0, solid_js_web.style)(_el$504, _v$180, _p$.t);
+						_p$.a = (0, solid_js_web.style)(_el$506, _v$181, _p$.a);
+						_p$.o = (0, solid_js_web.style)(_el$507, _v$182, _p$.o);
+						_p$.i = (0, solid_js_web.style)(_el$509, _v$183, _p$.i);
 						return _p$;
 					}, {
 						e: void 0,
@@ -12333,160 +14232,140 @@ function PantheonSettingsControls(props) {
 						o: void 0,
 						i: void 0
 					});
-					return _el$423;
+					return _el$502;
 				})(), (() => {
-					var _el$431 = _tmpl$122(), _el$432 = _el$431.firstChild;
-					(0, solid_js_web.insert)(_el$432, () => tr("Language, Theme & Accent", "Idioma, Tema & Destaque"));
-					(0, solid_js_web.insert)(_el$431, () => renderTuiCycle("tui.layout.language", tr("Language / Idioma", "Idioma / Language"), tui().layout.language ?? "auto", LANGUAGE_CYCLE), null);
-					(0, solid_js_web.insert)(_el$431, () => renderTuiCycle("tui.theme.accent", tr("Accent Color", "Cor de Destaque"), tui().theme?.accent ?? "host", ACCENT_COLORS_CYCLE), null);
-					(0, solid_js_web.insert)(_el$431, () => renderTuiCycle("tui.theme.mode", tr("Theme Mode", "Modo do Tema"), tui().theme?.mode ?? "auto", THEME_MODES_CYCLE), null);
-					(0, solid_js_web.insert)(_el$431, () => renderTuiCycle("tui.layout.preset", tr("Layout Density", "Densidade do Layout"), tui().layout.preset ?? "comfortable", LAYOUT_PRESETS_CYCLE), null);
-					(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$431, cardStyle, _$p));
-					return _el$431;
+					var _el$510 = _tmpl$134(), _el$511 = _el$510.firstChild;
+					(0, solid_js_web.insert)(_el$511, () => tr("Language, Theme & Accent", "Idioma, Tema & Destaque"));
+					(0, solid_js_web.insert)(_el$510, () => renderTuiCycle("tui.layout.language", tr("Language / Idioma", "Idioma / Language"), tui().layout.language ?? "auto", LANGUAGE_CYCLE), null);
+					(0, solid_js_web.insert)(_el$510, () => renderTuiCycle("tui.theme.accent", tr("Accent Color", "Cor de Destaque"), tui().theme?.accent ?? "host", ACCENT_COLORS_CYCLE), null);
+					(0, solid_js_web.insert)(_el$510, () => renderTuiCycle("tui.theme.mode", tr("Theme Mode", "Modo do Tema"), tui().theme?.mode ?? "auto", THEME_MODES_CYCLE), null);
+					(0, solid_js_web.insert)(_el$510, () => renderTuiCycle("tui.layout.preset", tr("Layout Density", "Densidade do Layout"), tui().layout.preset ?? "comfortable", LAYOUT_PRESETS_CYCLE), null);
+					(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$510, cardStyle, _$p));
+					return _el$510;
 				})()];
 			}
 		}), null);
-		(0, solid_js_web.insert)(_el$403, (0, solid_js_web.createComponent)(solid_js.Show, {
+		(0, solid_js_web.insert)(_el$482, (0, solid_js_web.createComponent)(solid_js.Show, {
 			get when() {
 				return section() === "gates";
 			},
 			get children() {
 				return [(() => {
-					var _el$433 = _tmpl$124(), _el$434 = _el$433.firstChild, _el$435 = _el$434.firstChild, _el$436 = _el$435.nextSibling;
-					(0, solid_js_web.insert)(_el$435, () => tr("Overrides Scope", "Escopo de Substituições"));
-					(0, solid_js_web.insert)(_el$436, () => ["project", "global"].map((sc) => (() => {
-						var _el$550 = _tmpl$20();
-						_el$550.$$click = () => setGateScope(sc);
-						(0, solid_js_web.insert)(_el$550, () => sc === "project" ? tr("project (.pantheon)", "projeto (.pantheon)") : tr("global (~/.config)", "global (~/.config)"));
-						(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$550, pillButtonStyle(gateScope() === sc), _$p));
-						return _el$550;
+					var _el$512 = _tmpl$136(), _el$513 = _el$512.firstChild, _el$514 = _el$513.firstChild, _el$515 = _el$514.nextSibling;
+					(0, solid_js_web.insert)(_el$514, () => tr("Overrides Scope", "Escopo de Substituições"));
+					(0, solid_js_web.insert)(_el$515, () => ["project", "global"].map((sc) => (() => {
+						var _el$629 = _tmpl$20();
+						_el$629.$$click = () => setGateScope(sc);
+						(0, solid_js_web.insert)(_el$629, () => sc === "project" ? tr("project (.pantheon)", "projeto (.pantheon)") : tr("global (~/.config)", "global (~/.config)"));
+						(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$629, pillButtonStyle(gateScope() === sc), _$p));
+						return _el$629;
 					})()));
-					(0, solid_js_web.insert)(_el$433, (0, solid_js_web.createComponent)(solid_js.Show, {
+					(0, solid_js_web.insert)(_el$512, (0, solid_js_web.createComponent)(solid_js.Show, {
 						get when() {
 							return (0, solid_js_web.memo)(() => gateScope() === "global")() && sharedSnapshot().corruptGlobalOverrides;
 						},
 						get children() {
-							var _el$437 = _tmpl$123();
-							(0, solid_js_web.insert)(_el$437, () => tr("Global overrides file is unreadable — repair with `doctor --fix` before editing.", "Arquivo global de substituições ilegível — repare com `doctor --fix` antes de editar."));
-							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.setStyleProperty)(_el$437, "color", guiAccents().bad));
-							return _el$437;
+							var _el$516 = _tmpl$135();
+							(0, solid_js_web.insert)(_el$516, () => tr("Global overrides file is unreadable — repair with `doctor --fix` before editing.", "Arquivo global de substituições ilegível — repare com `doctor --fix` antes de editar."));
+							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.setStyleProperty)(_el$516, "color", guiAccents().bad));
+							return _el$516;
 						}
 					}), null);
 					(0, solid_js_web.effect)((_p$) => {
-						var _v$162 = cardStyle, _v$163 = rowStyle;
-						_p$.e = (0, solid_js_web.style)(_el$433, _v$162, _p$.e);
-						_p$.t = (0, solid_js_web.style)(_el$434, _v$163, _p$.t);
+						var _v$184 = cardStyle, _v$185 = rowStyle;
+						_p$.e = (0, solid_js_web.style)(_el$512, _v$184, _p$.e);
+						_p$.t = (0, solid_js_web.style)(_el$513, _v$185, _p$.t);
 						return _p$;
 					}, {
 						e: void 0,
 						t: void 0
 					});
-					return _el$433;
+					return _el$512;
 				})(), (0, solid_js_web.memo)(() => ["install", "runtime"].map((kind) => (() => {
-					var _el$551 = _tmpl$122(), _el$552 = _el$551.firstChild;
-					(0, solid_js_web.insert)(_el$552, () => kind === "install" ? tr("Install Skills", "Skills Instaladas") : tr("Runtime Gates", "Portões de Execução"));
-					(0, solid_js_web.insert)(_el$551, (0, solid_js_web.createComponent)(solid_js.For, {
+					var _el$630 = _tmpl$134(), _el$631 = _el$630.firstChild;
+					(0, solid_js_web.insert)(_el$631, () => kind === "install" ? tr("Install Skills", "Skills Instaladas") : tr("Runtime Gates", "Portões de Execução"));
+					(0, solid_js_web.insert)(_el$630, (0, solid_js_web.createComponent)(solid_js.For, {
 						get each() {
 							return scopedBehaviors().filter((b) => b.kind === kind);
 						},
 						children: (beh) => {
 							const blockedByProject = () => gateScope() === "global" && beh.projectOverride;
 							return (() => {
-								var _el$553 = _tmpl$137(), _el$554 = _el$553.firstChild, _el$555 = _el$554.firstChild, _el$557 = _el$555.nextSibling, _el$558 = _el$554.nextSibling;
-								(0, solid_js_web.insert)(_el$555, () => beh.title, null);
-								(0, solid_js_web.insert)(_el$555, (0, solid_js_web.createComponent)(solid_js.Show, {
+								var _el$632 = _tmpl$149(), _el$633 = _el$632.firstChild, _el$634 = _el$633.firstChild, _el$636 = _el$634.nextSibling, _el$637 = _el$633.nextSibling;
+								(0, solid_js_web.insert)(_el$634, () => beh.title, null);
+								(0, solid_js_web.insert)(_el$634, (0, solid_js_web.createComponent)(solid_js.Show, {
 									get when() {
 										return beh.projectOverride;
 									},
 									get children() {
-										var _el$556 = _tmpl$136();
-										(0, solid_js_web.insert)(_el$556, () => tr(" (project)", " (projeto)"));
-										return _el$556;
+										var _el$635 = _tmpl$148();
+										(0, solid_js_web.insert)(_el$635, () => tr(" (project)", " (projeto)"));
+										return _el$635;
 									}
 								}), null);
-								(0, solid_js_web.insert)(_el$557, () => beh.description);
-								_el$558.$$click = () => void savePatch({ overrideToggle: {
+								(0, solid_js_web.insert)(_el$636, () => beh.description);
+								_el$637.$$click = () => void savePatch({ overrideToggle: {
 									id: beh.id,
 									scope: gateScope(),
 									enabled: !beh.enabled
 								} });
-								(0, solid_js_web.insert)(_el$558, (() => {
-									var _c$21 = (0, solid_js_web.memo)(() => !!beh.enabled);
-									return () => _c$21() ? tr("enabled", "ativado") : tr("disabled", "desativado");
+								(0, solid_js_web.insert)(_el$637, (() => {
+									var _c$22 = (0, solid_js_web.memo)(() => !!beh.enabled);
+									return () => _c$22() ? tr("enabled", "ativado") : tr("disabled", "desativado");
 								})());
 								(0, solid_js_web.effect)((_p$) => {
-									var _v$217 = rowStyle, _v$218 = blockedByProject(), _v$219 = {
+									var _v$246 = rowStyle, _v$247 = beh.title, _v$248 = blockedByProject(), _v$249 = {
 										...pillButtonStyle(false),
 										opacity: blockedByProject() ? .45 : 1,
 										cursor: blockedByProject() ? "not-allowed" : "pointer",
 										color: beh.enabled ? guiAccents().ok : guiAccents().bad
 									};
-									_p$.e = (0, solid_js_web.style)(_el$553, _v$217, _p$.e);
-									_v$218 !== _p$.t && (_el$558.disabled = _p$.t = _v$218);
-									_p$.a = (0, solid_js_web.style)(_el$558, _v$219, _p$.a);
+									_p$.e = (0, solid_js_web.style)(_el$632, _v$246, _p$.e);
+									_v$247 !== _p$.t && (0, solid_js_web.setAttribute)(_el$634, "title", _p$.t = _v$247);
+									_v$248 !== _p$.a && (_el$637.disabled = _p$.a = _v$248);
+									_p$.o = (0, solid_js_web.style)(_el$637, _v$249, _p$.o);
 									return _p$;
 								}, {
 									e: void 0,
 									t: void 0,
-									a: void 0
+									a: void 0,
+									o: void 0
 								});
-								return _el$553;
+								return _el$632;
 							})();
 						}
 					}), null);
-					(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$551, cardStyle, _$p));
-					return _el$551;
+					(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$630, cardStyle, _$p));
+					return _el$630;
 				})()))];
 			}
 		}), null);
-		(0, solid_js_web.insert)(_el$403, (0, solid_js_web.createComponent)(solid_js.Show, {
+		(0, solid_js_web.insert)(_el$482, (0, solid_js_web.createComponent)(solid_js.Show, {
 			get when() {
 				return section() === "preset";
 			},
 			get children() {
 				return [
 					(() => {
-						var _el$438 = _tmpl$125(), _el$439 = _el$438.firstChild, _el$440 = _el$439.firstChild, _el$441 = _el$440.nextSibling, _el$442 = _el$439.nextSibling;
-						(0, solid_js_web.insert)(_el$440, () => tr("Model Preset (Global)", "Preset de Modelo (Global)"));
-						(0, solid_js_web.insert)(_el$441, (() => {
-							var _c$9 = (0, solid_js_web.memo)(() => !!sharedSnapshot().presetProjectOverride);
-							return () => _c$9() ? `${tr("project wins", "projeto prevalece")}: ${sharedSnapshot().presetProjectOverride}` : sharedSnapshot().activePreset;
+						var _el$517 = _tmpl$137(), _el$518 = _el$517.firstChild, _el$519 = _el$518.firstChild, _el$520 = _el$519.nextSibling, _el$521 = _el$518.nextSibling;
+						(0, solid_js_web.insert)(_el$519, () => tr("Model Preset (Global)", "Preset de Modelo (Global)"));
+						(0, solid_js_web.insert)(_el$520, (() => {
+							var _c$0 = (0, solid_js_web.memo)(() => !!sharedSnapshot().presetProjectOverride);
+							return () => _c$0() ? `${tr("project wins", "projeto prevalece")}: ${sharedSnapshot().presetProjectOverride}` : sharedSnapshot().activePreset;
 						})());
-						(0, solid_js_web.insert)(_el$442, () => [PRESET_NONE, ...PRESET_NAMES].map((preset) => (() => {
-							var _el$559 = _tmpl$20();
-							_el$559.$$click = () => void savePatch({ preset }, tr(`Global preset set to ${preset}`, `Preset global definido para ${preset}`));
-							(0, solid_js_web.insert)(_el$559, preset);
-							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$559, pillButtonStyle(sharedSnapshot().activePreset === preset), _$p));
-							return _el$559;
+						(0, solid_js_web.insert)(_el$521, () => [PRESET_NONE, ...PRESET_NAMES].map((preset) => (() => {
+							var _el$638 = _tmpl$20();
+							_el$638.$$click = () => void savePatch({ preset }, tr(`Global preset set to ${preset}`, `Preset global definido para ${preset}`));
+							(0, solid_js_web.insert)(_el$638, preset);
+							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$638, pillButtonStyle(sharedSnapshot().activePreset === preset), _$p));
+							return _el$638;
 						})()));
 						(0, solid_js_web.effect)((_p$) => {
-							var _v$164 = cardStyle, _v$165 = rowStyle;
-							_p$.e = (0, solid_js_web.style)(_el$438, _v$164, _p$.e);
-							_p$.t = (0, solid_js_web.style)(_el$439, _v$165, _p$.t);
-							return _p$;
-						}, {
-							e: void 0,
-							t: void 0
-						});
-						return _el$438;
-					})(),
-					(() => {
-						var _el$443 = _tmpl$125(), _el$444 = _el$443.firstChild, _el$445 = _el$444.firstChild, _el$446 = _el$445.nextSibling, _el$447 = _el$444.nextSibling;
-						(0, solid_js_web.insert)(_el$445, () => tr("Vision Model (vision_describe)", "Modelo de Visão (vision_describe)"));
-						(0, solid_js_web.insert)(_el$446, () => sharedSnapshot().visionModel);
-						(0, solid_js_web.insert)(_el$447, () => VISION_MODEL_OPTIONS.map((vm) => (() => {
-							var _el$560 = _tmpl$20();
-							_el$560.$$click = () => void savePatch({ visionModel: vm }, tr(`Vision model set to ${vm}`, `Modelo de visão definido para ${vm}`));
-							(0, solid_js_web.insert)(_el$560, vm);
-							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$560, pillButtonStyle(sharedSnapshot().visionModel === vm), _$p));
-							return _el$560;
-						})()));
-						(0, solid_js_web.effect)((_p$) => {
-							var _v$166 = cardStyle, _v$167 = rowStyle, _v$168 = sharedSnapshot().visionModel, _v$169 = { ...ellipsisTitleStyle };
-							_p$.e = (0, solid_js_web.style)(_el$443, _v$166, _p$.e);
-							_p$.t = (0, solid_js_web.style)(_el$444, _v$167, _p$.t);
-							_v$168 !== _p$.a && (0, solid_js_web.setAttribute)(_el$446, "title", _p$.a = _v$168);
-							_p$.o = (0, solid_js_web.style)(_el$446, _v$169, _p$.o);
+							var _v$186 = cardStyle, _v$187 = rowStyle, _v$188 = sharedSnapshot().presetProjectOverride ?? sharedSnapshot().activePreset, _v$189 = { ...ellipsisTitleStyle };
+							_p$.e = (0, solid_js_web.style)(_el$517, _v$186, _p$.e);
+							_p$.t = (0, solid_js_web.style)(_el$518, _v$187, _p$.t);
+							_v$188 !== _p$.a && (0, solid_js_web.setAttribute)(_el$520, "title", _p$.a = _v$188);
+							_p$.o = (0, solid_js_web.style)(_el$520, _v$189, _p$.o);
 							return _p$;
 						}, {
 							e: void 0,
@@ -12494,23 +14373,49 @@ function PantheonSettingsControls(props) {
 							a: void 0,
 							o: void 0
 						});
-						return _el$443;
+						return _el$517;
 					})(),
 					(() => {
-						var _el$448 = _tmpl$122(), _el$449 = _el$448.firstChild;
-						(0, solid_js_web.insert)(_el$449, () => tr("Per-Agent Model Overrides (.pantheon/active-preset.json)", "Modelos por Agente (.pantheon/active-preset.json)"));
-						(0, solid_js_web.insert)(_el$448, (0, solid_js_web.createComponent)(solid_js.For, {
+						var _el$522 = _tmpl$137(), _el$523 = _el$522.firstChild, _el$524 = _el$523.firstChild, _el$525 = _el$524.nextSibling, _el$526 = _el$523.nextSibling;
+						(0, solid_js_web.insert)(_el$524, () => tr("Vision Model (vision_describe)", "Modelo de Visão (vision_describe)"));
+						(0, solid_js_web.insert)(_el$525, () => sharedSnapshot().visionModel);
+						(0, solid_js_web.insert)(_el$526, () => VISION_MODEL_OPTIONS.map((vm) => (() => {
+							var _el$639 = _tmpl$20();
+							_el$639.$$click = () => void savePatch({ visionModel: vm }, tr(`Vision model set to ${vm}`, `Modelo de visão definido para ${vm}`));
+							(0, solid_js_web.insert)(_el$639, vm);
+							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$639, pillButtonStyle(sharedSnapshot().visionModel === vm), _$p));
+							return _el$639;
+						})()));
+						(0, solid_js_web.effect)((_p$) => {
+							var _v$190 = cardStyle, _v$191 = rowStyle, _v$192 = sharedSnapshot().visionModel, _v$193 = { ...ellipsisTitleStyle };
+							_p$.e = (0, solid_js_web.style)(_el$522, _v$190, _p$.e);
+							_p$.t = (0, solid_js_web.style)(_el$523, _v$191, _p$.t);
+							_v$192 !== _p$.a && (0, solid_js_web.setAttribute)(_el$525, "title", _p$.a = _v$192);
+							_p$.o = (0, solid_js_web.style)(_el$525, _v$193, _p$.o);
+							return _p$;
+						}, {
+							e: void 0,
+							t: void 0,
+							a: void 0,
+							o: void 0
+						});
+						return _el$522;
+					})(),
+					(() => {
+						var _el$527 = _tmpl$134(), _el$528 = _el$527.firstChild;
+						(0, solid_js_web.insert)(_el$528, () => tr("Per-Agent Model Overrides (.pantheon/active-preset.json)", "Modelos por Agente (.pantheon/active-preset.json)"));
+						(0, solid_js_web.insert)(_el$527, (0, solid_js_web.createComponent)(solid_js.For, {
 							get each() {
 								return sharedSnapshot().agentModels;
 							},
 							children: (item) => (() => {
-								var _el$561 = _tmpl$139(), _el$562 = _el$561.firstChild, _el$563 = _el$562.firstChild, _el$565 = _el$563.nextSibling.firstChild, _el$566 = _el$565.nextSibling;
-								(0, solid_js_web.insert)(_el$563, () => item.agent);
-								(0, solid_js_web.insert)(_el$565, (() => {
-									var _c$22 = (0, solid_js_web.memo)(() => !!item.model);
-									return () => _c$22() ? `${item.model} (${item.variant})` : tr("preset default", "padrão do preset");
+								var _el$640 = _tmpl$151(), _el$641 = _el$640.firstChild, _el$642 = _el$641.firstChild, _el$644 = _el$642.nextSibling.firstChild, _el$645 = _el$644.nextSibling;
+								(0, solid_js_web.insert)(_el$642, () => item.agent);
+								(0, solid_js_web.insert)(_el$644, (() => {
+									var _c$23 = (0, solid_js_web.memo)(() => !!item.model);
+									return () => _c$23() ? `${item.model} (${item.variant})` : tr("preset default", "padrão do preset");
 								})());
-								_el$566.$$click = () => {
+								_el$645.$$click = () => {
 									if (editingAgent() === item.agent) setEditingAgent(null);
 									else {
 										setEditingAgent(item.agent);
@@ -12518,19 +14423,19 @@ function PantheonSettingsControls(props) {
 										setAgentVariantInput(item.variant || "default");
 									}
 								};
-								(0, solid_js_web.insert)(_el$566, (() => {
-									var _c$23 = (0, solid_js_web.memo)(() => editingAgent() === item.agent);
-									return () => _c$23() ? tr("Cancel", "Cancelar") : tr("Edit", "Editar");
+								(0, solid_js_web.insert)(_el$645, (() => {
+									var _c$24 = (0, solid_js_web.memo)(() => editingAgent() === item.agent);
+									return () => _c$24() ? tr("Cancel", "Cancelar") : tr("Edit", "Editar");
 								})());
-								(0, solid_js_web.insert)(_el$561, (0, solid_js_web.createComponent)(solid_js.Show, {
+								(0, solid_js_web.insert)(_el$640, (0, solid_js_web.createComponent)(solid_js.Show, {
 									get when() {
 										return editingAgent() === item.agent;
 									},
 									get children() {
-										var _el$567 = _tmpl$138(), _el$568 = _el$567.firstChild, _el$569 = _el$568.nextSibling, _el$570 = _el$569.nextSibling;
-										_el$568.$$input = (e) => setAgentModelInput(e.currentTarget.value);
-										_el$569.addEventListener("change", (e) => setAgentVariantInput(e.currentTarget.value));
-										_el$570.$$click = () => {
+										var _el$646 = _tmpl$150(), _el$647 = _el$646.firstChild, _el$648 = _el$647.nextSibling, _el$649 = _el$648.nextSibling;
+										_el$647.$$input = (e) => setAgentModelInput(e.currentTarget.value);
+										_el$648.addEventListener("change", (e) => setAgentVariantInput(e.currentTarget.value));
+										_el$649.$$click = () => {
 											const agent = item.agent;
 											const model = agentModelInput();
 											const variant = agentVariantInput();
@@ -12541,29 +14446,29 @@ function PantheonSettingsControls(props) {
 												variant
 											} }, tr(`Updated ${agent} model override`, `Modelo de ${agent} atualizado`));
 										};
-										(0, solid_js_web.insert)(_el$570, () => tr("Save", "Salvar"));
+										(0, solid_js_web.insert)(_el$649, () => tr("Save", "Salvar"));
 										(0, solid_js_web.effect)((_p$) => {
-											var _v$220 = tr("provider/model-id (empty = clear)", "provedor/id-modelo (vazio = limpar)"), _v$221 = guiIsLight() ? "var(--input-base, #ffffff)" : "var(--input-base, #18181b)", _v$222 = pillButtonStyle(true);
-											_v$220 !== _p$.e && (0, solid_js_web.setAttribute)(_el$568, "placeholder", _p$.e = _v$220);
-											_v$221 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$569, "background", _p$.t = _v$221);
-											_p$.a = (0, solid_js_web.style)(_el$570, _v$222, _p$.a);
+											var _v$250 = tr("provider/model-id (empty = clear)", "provedor/id-modelo (vazio = limpar)"), _v$251 = guiIsLight() ? "var(--input-base, #ffffff)" : "var(--input-base, #18181b)", _v$252 = pillButtonStyle(true);
+											_v$250 !== _p$.e && (0, solid_js_web.setAttribute)(_el$647, "placeholder", _p$.e = _v$250);
+											_v$251 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$648, "background", _p$.t = _v$251);
+											_p$.a = (0, solid_js_web.style)(_el$649, _v$252, _p$.a);
 											return _p$;
 										}, {
 											e: void 0,
 											t: void 0,
 											a: void 0
 										});
-										(0, solid_js_web.effect)(() => _el$568.value = agentModelInput());
-										(0, solid_js_web.effect)(() => _el$569.value = agentVariantInput());
-										return _el$567;
+										(0, solid_js_web.effect)(() => _el$647.value = agentModelInput());
+										(0, solid_js_web.effect)(() => _el$648.value = agentVariantInput());
+										return _el$646;
 									}
 								}), null);
 								(0, solid_js_web.effect)((_p$) => {
-									var _v$223 = rowStyle, _v$224 = item.model ? `${item.model} (${item.variant})` : void 0, _v$225 = { ...ellipsisTitleStyle }, _v$226 = pillButtonStyle(editingAgent() === item.agent);
-									_p$.e = (0, solid_js_web.style)(_el$562, _v$223, _p$.e);
-									_v$224 !== _p$.t && (0, solid_js_web.setAttribute)(_el$565, "title", _p$.t = _v$224);
-									_p$.a = (0, solid_js_web.style)(_el$565, _v$225, _p$.a);
-									_p$.o = (0, solid_js_web.style)(_el$566, _v$226, _p$.o);
+									var _v$253 = rowStyle, _v$254 = item.model ? `${item.model} (${item.variant})` : void 0, _v$255 = { ...ellipsisTitleStyle }, _v$256 = pillButtonStyle(editingAgent() === item.agent);
+									_p$.e = (0, solid_js_web.style)(_el$641, _v$253, _p$.e);
+									_v$254 !== _p$.t && (0, solid_js_web.setAttribute)(_el$644, "title", _p$.t = _v$254);
+									_p$.a = (0, solid_js_web.style)(_el$644, _v$255, _p$.a);
+									_p$.o = (0, solid_js_web.style)(_el$645, _v$256, _p$.o);
 									return _p$;
 								}, {
 									e: void 0,
@@ -12571,90 +14476,99 @@ function PantheonSettingsControls(props) {
 									a: void 0,
 									o: void 0
 								});
-								return _el$561;
+								return _el$640;
 							})()
 						}), null);
-						(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$448, cardStyle, _$p));
-						return _el$448;
+						(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$527, cardStyle, _$p));
+						return _el$527;
 					})()
 				];
 			}
 		}), null);
-		(0, solid_js_web.insert)(_el$403, (0, solid_js_web.createComponent)(solid_js.Show, {
+		(0, solid_js_web.insert)(_el$482, (0, solid_js_web.createComponent)(solid_js.Show, {
 			get when() {
 				return section() === "decision";
 			},
 			get children() {
 				return [(() => {
-					var _el$450 = _tmpl$127(), _el$451 = _el$450.firstChild, _el$453 = _el$451.nextSibling, _el$454 = _el$453.firstChild, _el$455 = _el$454.nextSibling, _el$456 = _el$453.nextSibling, _el$457 = _el$456.firstChild, _el$458 = _el$457.nextSibling, _el$459 = _el$456.nextSibling, _el$460 = _el$459.firstChild, _el$461 = _el$460.firstChild, _el$462 = _el$461.nextSibling, _el$463 = _el$460.nextSibling, _el$464 = _el$459.nextSibling, _el$465 = _el$464.firstChild, _el$466 = _el$465.nextSibling;
-					(0, solid_js_web.insert)(_el$451, () => tr("Decision Assistant (Jev)", "Assistente de Decisão (Jev)"));
-					(0, solid_js_web.insert)(_el$450, (0, solid_js_web.createComponent)(solid_js.Show, {
+					var _el$529 = _tmpl$139(), _el$530 = _el$529.firstChild, _el$532 = _el$530.nextSibling, _el$533 = _el$532.firstChild, _el$534 = _el$533.nextSibling, _el$535 = _el$532.nextSibling, _el$536 = _el$535.firstChild, _el$537 = _el$536.nextSibling, _el$538 = _el$535.nextSibling, _el$539 = _el$538.firstChild, _el$540 = _el$539.firstChild, _el$541 = _el$540.nextSibling, _el$542 = _el$539.nextSibling, _el$543 = _el$538.nextSibling, _el$544 = _el$543.firstChild, _el$545 = _el$544.nextSibling;
+					(0, solid_js_web.insert)(_el$530, () => tr("Decision Assistant (Jev)", "Assistente de Decisão (Jev)"));
+					(0, solid_js_web.insert)(_el$529, (0, solid_js_web.createComponent)(solid_js.Show, {
 						get when() {
 							return sharedSnapshot().decisionCorrupt;
 						},
 						get children() {
-							var _el$452 = _tmpl$123();
-							(0, solid_js_web.insert)(_el$452, () => tr("decision-router.json is corrupt — repair via `decision-router setup-model`.", "decision-router.json está corrompido — repare via `decision-router setup-model`."));
-							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.setStyleProperty)(_el$452, "color", guiAccents().bad));
-							return _el$452;
+							var _el$531 = _tmpl$135();
+							(0, solid_js_web.insert)(_el$531, () => tr("decision-router.json is corrupt — repair via `decision-router setup-model`.", "decision-router.json está corrompido — repare via `decision-router setup-model`."));
+							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.setStyleProperty)(_el$531, "color", guiAccents().bad));
+							return _el$531;
 						}
-					}), _el$453);
-					(0, solid_js_web.insert)(_el$454, () => tr("Jev Assistant", "Assistente Jev"));
-					_el$455.$$click = () => void savePatch({ decisionEnabled: !sharedSnapshot().decisionEnabled });
-					(0, solid_js_web.insert)(_el$455, (() => {
-						var _c$0 = (0, solid_js_web.memo)(() => !!sharedSnapshot().decisionEnabled);
-						return () => _c$0() ? tr("enabled", "ativado") : tr("disabled", "desativado");
+					}), _el$532);
+					(0, solid_js_web.insert)(_el$533, () => tr("Jev Assistant", "Assistente Jev"));
+					_el$534.$$click = () => void savePatch({ decisionEnabled: !sharedSnapshot().decisionEnabled });
+					(0, solid_js_web.insert)(_el$534, (() => {
+						var _c$1 = (0, solid_js_web.memo)(() => !!sharedSnapshot().decisionEnabled);
+						return () => _c$1() ? tr("enabled", "ativado") : tr("disabled", "desativado");
 					})());
-					(0, solid_js_web.insert)(_el$457, () => tr("Operation Mode", "Modo de Operação"));
-					(0, solid_js_web.insert)(_el$458, () => DECISION_SELECTION_CYCLE.map((mode) => (() => {
-						var _el$571 = _tmpl$20();
-						_el$571.$$click = () => void savePatch({ decisionMode: mode });
-						(0, solid_js_web.insert)(_el$571, mode);
-						(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$571, pillButtonStyle(sharedSnapshot().decisionMode === mode), _$p));
-						return _el$571;
+					(0, solid_js_web.insert)(_el$536, () => tr("Operation Mode", "Modo de Operação"));
+					(0, solid_js_web.insert)(_el$537, () => DECISION_SELECTION_CYCLE.map((mode) => (() => {
+						var _el$650 = _tmpl$20();
+						_el$650.$$click = () => void savePatch({ decisionMode: mode });
+						(0, solid_js_web.insert)(_el$650, mode);
+						(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$650, pillButtonStyle(sharedSnapshot().decisionMode === mode), _$p));
+						return _el$650;
 					})()));
-					(0, solid_js_web.insert)(_el$461, () => tr("Decision Model Target", "Modelo de Decisão Alvo"));
-					(0, solid_js_web.insert)(_el$462, (() => {
-						var _c$1 = (0, solid_js_web.memo)(() => sharedSnapshot().decisionMode === "local");
-						return () => _c$1() ? tr("local (on-device)", "local (no dispositivo)") : sharedSnapshot().decisionTarget;
+					(0, solid_js_web.insert)(_el$540, () => tr("Decision Model Target", "Modelo de Decisão Alvo"));
+					(0, solid_js_web.insert)(_el$541, (() => {
+						var _c$10 = (0, solid_js_web.memo)(() => sharedSnapshot().decisionMode === "local");
+						return () => _c$10() ? tr("local (on-device)", "local (no dispositivo)") : sharedSnapshot().decisionTarget;
 					})());
-					(0, solid_js_web.insert)(_el$463, () => DECISION_TARGET_CYCLE.map((target) => (() => {
-						var _el$572 = _tmpl$20();
-						_el$572.$$click = () => void savePatch({ decisionTarget: target });
-						(0, solid_js_web.insert)(_el$572, target);
-						(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$572, pillButtonStyle(sharedSnapshot().decisionTarget === target), _$p));
-						return _el$572;
+					(0, solid_js_web.insert)(_el$542, () => DECISION_TARGET_CYCLE.map((target) => (() => {
+						var _el$651 = _tmpl$20();
+						_el$651.$$click = () => void savePatch({ decisionTarget: target });
+						(0, solid_js_web.insert)(_el$651, target);
+						(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$651, pillButtonStyle(sharedSnapshot().decisionTarget === target), _$p));
+						return _el$651;
 					})()));
-					(0, solid_js_web.insert)(_el$465, () => tr("Cloud API Egress Consent", "Consentimento de API na Nuvem (Egress)"));
-					_el$466.$$click = () => void savePatch({ decisionConsent: !sharedSnapshot().decisionConsent });
-					(0, solid_js_web.insert)(_el$466, (() => {
-						var _c$10 = (0, solid_js_web.memo)(() => !!sharedSnapshot().decisionConsent);
-						return () => _c$10() ? tr("granted", "permitido") : tr("not granted", "não permitido");
+					(0, solid_js_web.insert)(_el$544, () => tr("Cloud API Egress Consent", "Consentimento de API na Nuvem (Egress)"));
+					_el$545.$$click = () => void savePatch({ decisionConsent: !sharedSnapshot().decisionConsent });
+					(0, solid_js_web.insert)(_el$545, (() => {
+						var _c$11 = (0, solid_js_web.memo)(() => !!sharedSnapshot().decisionConsent);
+						return () => _c$11() ? tr("granted", "permitido") : tr("not granted", "não permitido");
 					})());
-					(0, solid_js_web.insert)(_el$450, (0, solid_js_web.createComponent)(solid_js.Show, {
+					(0, solid_js_web.insert)(_el$529, (0, solid_js_web.createComponent)(solid_js.Show, {
 						get when() {
 							return sharedSnapshot().decisionCandidates.length > 0;
 						},
 						get children() {
-							var _el$467 = _tmpl$126();
-							(0, solid_js_web.insert)(_el$467, () => `${tr("Candidates", "Candidatos")}: ${sharedSnapshot().decisionCandidates.map((c) => `${c.provider}/${c.model}`).join(", ")}`);
-							return _el$467;
+							var _el$546 = _tmpl$138();
+							(0, solid_js_web.insert)(_el$546, () => `${tr("Candidates", "Candidatos")}: ${sharedSnapshot().decisionCandidates.map((c) => `${c.provider}/${c.model}`).join(", ")}`);
+							(0, solid_js_web.effect)((_p$) => {
+								var _v$194 = sharedSnapshot().decisionCandidates.map((c) => `${c.provider}/${c.model}`).join(", "), _v$195 = { ...ellipsisTitleStyle };
+								_v$194 !== _p$.e && (0, solid_js_web.setAttribute)(_el$546, "title", _p$.e = _v$194);
+								_p$.t = (0, solid_js_web.style)(_el$546, _v$195, _p$.t);
+								return _p$;
+							}, {
+								e: void 0,
+								t: void 0
+							});
+							return _el$546;
 						}
 					}), null);
 					(0, solid_js_web.effect)((_p$) => {
-						var _v$170 = cardStyle, _v$171 = rowStyle, _v$172 = pillButtonStyle(sharedSnapshot().decisionEnabled), _v$173 = rowStyle, _v$174 = rowStyle, _v$175 = sharedSnapshot().decisionTarget, _v$176 = { ...ellipsisTitleStyle }, _v$177 = rowStyle, _v$178 = {
+						var _v$196 = cardStyle, _v$197 = rowStyle, _v$198 = pillButtonStyle(sharedSnapshot().decisionEnabled), _v$199 = rowStyle, _v$200 = rowStyle, _v$201 = sharedSnapshot().decisionTarget, _v$202 = { ...ellipsisTitleStyle }, _v$203 = rowStyle, _v$204 = {
 							...pillButtonStyle(false),
 							color: sharedSnapshot().decisionConsent ? guiAccents().ok : guiAccents().bad
 						};
-						_p$.e = (0, solid_js_web.style)(_el$450, _v$170, _p$.e);
-						_p$.t = (0, solid_js_web.style)(_el$453, _v$171, _p$.t);
-						_p$.a = (0, solid_js_web.style)(_el$455, _v$172, _p$.a);
-						_p$.o = (0, solid_js_web.style)(_el$456, _v$173, _p$.o);
-						_p$.i = (0, solid_js_web.style)(_el$460, _v$174, _p$.i);
-						_v$175 !== _p$.n && (0, solid_js_web.setAttribute)(_el$462, "title", _p$.n = _v$175);
-						_p$.s = (0, solid_js_web.style)(_el$462, _v$176, _p$.s);
-						_p$.h = (0, solid_js_web.style)(_el$464, _v$177, _p$.h);
-						_p$.r = (0, solid_js_web.style)(_el$466, _v$178, _p$.r);
+						_p$.e = (0, solid_js_web.style)(_el$529, _v$196, _p$.e);
+						_p$.t = (0, solid_js_web.style)(_el$532, _v$197, _p$.t);
+						_p$.a = (0, solid_js_web.style)(_el$534, _v$198, _p$.a);
+						_p$.o = (0, solid_js_web.style)(_el$535, _v$199, _p$.o);
+						_p$.i = (0, solid_js_web.style)(_el$539, _v$200, _p$.i);
+						_v$201 !== _p$.n && (0, solid_js_web.setAttribute)(_el$541, "title", _p$.n = _v$201);
+						_p$.s = (0, solid_js_web.style)(_el$541, _v$202, _p$.s);
+						_p$.h = (0, solid_js_web.style)(_el$543, _v$203, _p$.h);
+						_p$.r = (0, solid_js_web.style)(_el$545, _v$204, _p$.r);
 						return _p$;
 					}, {
 						e: void 0,
@@ -12667,89 +14581,89 @@ function PantheonSettingsControls(props) {
 						h: void 0,
 						r: void 0
 					});
-					return _el$450;
+					return _el$529;
 				})(), (() => {
-					var _el$468 = _tmpl$122(), _el$469 = _el$468.firstChild;
-					(0, solid_js_web.insert)(_el$469, () => tr("Provider Credentials (Status Only)", "Credenciais de Provedores (Apenas Status)"));
-					(0, solid_js_web.insert)(_el$468, (0, solid_js_web.createComponent)(solid_js.For, {
+					var _el$547 = _tmpl$134(), _el$548 = _el$547.firstChild;
+					(0, solid_js_web.insert)(_el$548, () => tr("Provider Credentials (Status Only)", "Credenciais de Provedores (Apenas Status)"));
+					(0, solid_js_web.insert)(_el$547, (0, solid_js_web.createComponent)(solid_js.For, {
 						get each() {
 							return sharedSnapshot().credentials;
 						},
 						children: (cred) => (() => {
-							var _el$573 = _tmpl$140(), _el$574 = _el$573.firstChild, _el$575 = _el$574.firstChild, _el$576 = _el$575.nextSibling, _el$577 = _el$574.nextSibling;
-							(0, solid_js_web.insert)(_el$575, () => cred.provider);
-							(0, solid_js_web.insert)(_el$576, () => cred.note);
-							(0, solid_js_web.insert)(_el$577, () => cred.status);
+							var _el$652 = _tmpl$152(), _el$653 = _el$652.firstChild, _el$654 = _el$653.firstChild, _el$655 = _el$654.nextSibling, _el$656 = _el$653.nextSibling;
+							(0, solid_js_web.insert)(_el$654, () => cred.provider);
+							(0, solid_js_web.insert)(_el$655, () => cred.note);
+							(0, solid_js_web.insert)(_el$656, () => cred.status);
 							(0, solid_js_web.effect)((_p$) => {
-								var _v$227 = rowStyle, _v$228 = cred.status === "MISSING" ? guiAccents().bad : guiAccents().ok;
-								_p$.e = (0, solid_js_web.style)(_el$573, _v$227, _p$.e);
-								_v$228 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$577, "color", _p$.t = _v$228);
+								var _v$257 = rowStyle, _v$258 = cred.status === "MISSING" ? guiAccents().bad : guiAccents().ok;
+								_p$.e = (0, solid_js_web.style)(_el$652, _v$257, _p$.e);
+								_v$258 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$656, "color", _p$.t = _v$258);
 								return _p$;
 							}, {
 								e: void 0,
 								t: void 0
 							});
-							return _el$573;
+							return _el$652;
 						})()
 					}), null);
-					(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$468, cardStyle, _$p));
-					return _el$468;
+					(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$547, cardStyle, _$p));
+					return _el$547;
 				})()];
 			}
 		}), null);
-		(0, solid_js_web.insert)(_el$403, (0, solid_js_web.createComponent)(solid_js.Show, {
+		(0, solid_js_web.insert)(_el$482, (0, solid_js_web.createComponent)(solid_js.Show, {
 			get when() {
 				return section() === "autonomy";
 			},
 			get children() {
 				return [
 					(() => {
-						var _el$470 = _tmpl$128(), _el$471 = _el$470.firstChild, _el$472 = _el$471.firstChild, _el$474 = _el$471.nextSibling, _el$475 = _el$474.firstChild, _el$476 = _el$475.nextSibling, _el$477 = _el$474.nextSibling, _el$478 = _el$477.firstChild, _el$479 = _el$478.nextSibling, _el$480 = _el$477.nextSibling, _el$481 = _el$480.firstChild, _el$482 = _el$481.nextSibling;
-						(0, solid_js_web.insert)(_el$472, () => tr("Auto-Continue Loop (goal_loop)", "Loop de Continuação Automática (goal_loop)"));
-						(0, solid_js_web.insert)(_el$471, (0, solid_js_web.createComponent)(solid_js.Show, {
+						var _el$549 = _tmpl$140(), _el$550 = _el$549.firstChild, _el$551 = _el$550.firstChild, _el$553 = _el$550.nextSibling, _el$554 = _el$553.firstChild, _el$555 = _el$554.nextSibling, _el$556 = _el$553.nextSibling, _el$557 = _el$556.firstChild, _el$558 = _el$557.nextSibling, _el$559 = _el$556.nextSibling, _el$560 = _el$559.firstChild, _el$561 = _el$560.nextSibling;
+						(0, solid_js_web.insert)(_el$551, () => tr("Auto-Continue Loop (goal_loop)", "Loop de Continuação Automática (goal_loop)"));
+						(0, solid_js_web.insert)(_el$550, (0, solid_js_web.createComponent)(solid_js.Show, {
 							get when() {
 								return sharedSnapshot().goalLoopRestartPending;
 							},
 							get children() {
-								var _el$473 = _tmpl$123();
-								(0, solid_js_web.insert)(_el$473, () => tr("Restart OpenCode to apply", "Reinicie o OpenCode para aplicar"));
-								(0, solid_js_web.effect)((_$p) => (0, solid_js_web.setStyleProperty)(_el$473, "color", guiAccents().warn));
-								return _el$473;
+								var _el$552 = _tmpl$135();
+								(0, solid_js_web.insert)(_el$552, () => tr("Restart OpenCode to apply", "Reinicie o OpenCode para aplicar"));
+								(0, solid_js_web.effect)((_$p) => (0, solid_js_web.setStyleProperty)(_el$552, "color", guiAccents().warn));
+								return _el$552;
 							}
 						}), null);
-						(0, solid_js_web.insert)(_el$475, () => tr("Enabled", "Ativado"));
-						_el$476.$$click = () => void savePatch({ goalLoop: { enabled: !sharedSnapshot().goalLoop.enabled } });
-						(0, solid_js_web.insert)(_el$476, (() => {
-							var _c$11 = (0, solid_js_web.memo)(() => !!sharedSnapshot().goalLoop.enabled);
-							return () => _c$11() ? tr("enabled", "ativado") : tr("disabled", "desativado");
+						(0, solid_js_web.insert)(_el$554, () => tr("Enabled", "Ativado"));
+						_el$555.$$click = () => void savePatch({ goalLoop: { enabled: !sharedSnapshot().goalLoop.enabled } });
+						(0, solid_js_web.insert)(_el$555, (() => {
+							var _c$12 = (0, solid_js_web.memo)(() => !!sharedSnapshot().goalLoop.enabled);
+							return () => _c$12() ? tr("enabled", "ativado") : tr("disabled", "desativado");
 						})());
-						(0, solid_js_web.insert)(_el$478, () => tr("Max Continuations", "Limite de Continuações"));
-						(0, solid_js_web.insert)(_el$479, () => MAX_CONTINUATIONS_CYCLE.map((val) => (() => {
-							var _el$578 = _tmpl$20();
-							_el$578.$$click = () => void savePatch({ goalLoop: { maxContinuations: Number(val) } });
-							(0, solid_js_web.insert)(_el$578, val);
-							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$578, pillButtonStyle(String(sharedSnapshot().goalLoop.maxContinuations) === val), _$p));
-							return _el$578;
+						(0, solid_js_web.insert)(_el$557, () => tr("Max Continuations", "Limite de Continuações"));
+						(0, solid_js_web.insert)(_el$558, () => MAX_CONTINUATIONS_CYCLE.map((val) => (() => {
+							var _el$657 = _tmpl$20();
+							_el$657.$$click = () => void savePatch({ goalLoop: { maxContinuations: Number(val) } });
+							(0, solid_js_web.insert)(_el$657, val);
+							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$657, pillButtonStyle(String(sharedSnapshot().goalLoop.maxContinuations) === val), _$p));
+							return _el$657;
 						})()));
-						(0, solid_js_web.insert)(_el$481, () => tr("Cooldown (ms)", "Intervalo (ms)"));
-						(0, solid_js_web.insert)(_el$482, () => COOLDOWN_MS_CYCLE.map((val) => (() => {
-							var _el$579 = _tmpl$20();
-							_el$579.$$click = () => void savePatch({ goalLoop: { cooldownMs: Number(val) } });
-							(0, solid_js_web.insert)(_el$579, val);
-							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$579, pillButtonStyle(String(sharedSnapshot().goalLoop.cooldownMs) === val), _$p));
-							return _el$579;
+						(0, solid_js_web.insert)(_el$560, () => tr("Cooldown (ms)", "Intervalo (ms)"));
+						(0, solid_js_web.insert)(_el$561, () => COOLDOWN_MS_CYCLE.map((val) => (() => {
+							var _el$658 = _tmpl$20();
+							_el$658.$$click = () => void savePatch({ goalLoop: { cooldownMs: Number(val) } });
+							(0, solid_js_web.insert)(_el$658, val);
+							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$658, pillButtonStyle(String(sharedSnapshot().goalLoop.cooldownMs) === val), _$p));
+							return _el$658;
 						})()));
 						(0, solid_js_web.effect)((_p$) => {
-							var _v$179 = cardStyle, _v$180 = rowStyle, _v$181 = rowStyle, _v$182 = {
+							var _v$205 = cardStyle, _v$206 = rowStyle, _v$207 = rowStyle, _v$208 = {
 								...pillButtonStyle(false),
 								color: sharedSnapshot().goalLoop.enabled ? guiAccents().ok : guiAccents().bad
-							}, _v$183 = rowStyle, _v$184 = rowStyle;
-							_p$.e = (0, solid_js_web.style)(_el$470, _v$179, _p$.e);
-							_p$.t = (0, solid_js_web.style)(_el$471, _v$180, _p$.t);
-							_p$.a = (0, solid_js_web.style)(_el$474, _v$181, _p$.a);
-							_p$.o = (0, solid_js_web.style)(_el$476, _v$182, _p$.o);
-							_p$.i = (0, solid_js_web.style)(_el$477, _v$183, _p$.i);
-							_p$.n = (0, solid_js_web.style)(_el$480, _v$184, _p$.n);
+							}, _v$209 = rowStyle, _v$210 = rowStyle;
+							_p$.e = (0, solid_js_web.style)(_el$549, _v$205, _p$.e);
+							_p$.t = (0, solid_js_web.style)(_el$550, _v$206, _p$.t);
+							_p$.a = (0, solid_js_web.style)(_el$553, _v$207, _p$.a);
+							_p$.o = (0, solid_js_web.style)(_el$555, _v$208, _p$.o);
+							_p$.i = (0, solid_js_web.style)(_el$556, _v$209, _p$.i);
+							_p$.n = (0, solid_js_web.style)(_el$559, _v$210, _p$.n);
 							return _p$;
 						}, {
 							e: void 0,
@@ -12759,73 +14673,118 @@ function PantheonSettingsControls(props) {
 							i: void 0,
 							n: void 0
 						});
-						return _el$470;
+						return _el$549;
 					})(),
 					(() => {
-						var _el$483 = _tmpl$129(), _el$484 = _el$483.firstChild, _el$485 = _el$484.nextSibling, _el$486 = _el$485.firstChild, _el$487 = _el$486.nextSibling, _el$488 = _el$485.nextSibling, _el$489 = _el$488.firstChild, _el$490 = _el$489.nextSibling;
-						(0, solid_js_web.insert)(_el$484, () => tr("Decision Budgets (Jev)", "Orçamentos de Decisão (Jev)"));
-						(0, solid_js_web.insert)(_el$486, () => tr("Monthly Cap (USD)", "Teto Mensal (USD)"));
-						(0, solid_js_web.insert)(_el$487, () => MONTHLY_USD_CYCLE.map((val) => (() => {
-							var _el$580 = _tmpl$20();
-							_el$580.$$click = () => void savePatch({ budgetMonthly: val });
-							(0, solid_js_web.insert)(_el$580, val);
-							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$580, pillButtonStyle(formatUsd(sharedSnapshot().budgets.monthlyUsd) === val), _$p));
-							return _el$580;
+						var _el$562 = _tmpl$141(), _el$563 = _el$562.firstChild, _el$564 = _el$563.nextSibling, _el$565 = _el$564.firstChild, _el$566 = _el$565.nextSibling, _el$567 = _el$564.nextSibling, _el$568 = _el$567.firstChild, _el$569 = _el$568.nextSibling;
+						(0, solid_js_web.insert)(_el$563, () => tr("Decision Budgets (Jev)", "Orçamentos de Decisão (Jev)"));
+						(0, solid_js_web.insert)(_el$565, () => tr("Monthly Cap (USD)", "Teto Mensal (USD)"));
+						(0, solid_js_web.insert)(_el$566, () => MONTHLY_USD_CYCLE.map((val) => (() => {
+							var _el$659 = _tmpl$20();
+							_el$659.$$click = () => void savePatch({ budgetMonthly: val });
+							(0, solid_js_web.insert)(_el$659, val);
+							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$659, pillButtonStyle(formatUsd(sharedSnapshot().budgets.monthlyUsd) === val), _$p));
+							return _el$659;
 						})()));
-						(0, solid_js_web.insert)(_el$489, () => tr("Per-Decision Cap", "Teto por Decisão"));
-						(0, solid_js_web.insert)(_el$490, () => PER_DECISION_USD_CYCLE.map((val) => (() => {
-							var _el$581 = _tmpl$20();
-							_el$581.$$click = () => void savePatch({ budgetPerDecision: val });
-							(0, solid_js_web.insert)(_el$581, val);
-							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$581, pillButtonStyle(formatUsd(sharedSnapshot().budgets.perDecisionUsd) === val), _$p));
-							return _el$581;
+						(0, solid_js_web.insert)(_el$568, () => tr("Per-Decision Cap", "Teto por Decisão"));
+						(0, solid_js_web.insert)(_el$569, () => PER_DECISION_USD_CYCLE.map((val) => (() => {
+							var _el$660 = _tmpl$20();
+							_el$660.$$click = () => void savePatch({ budgetPerDecision: val });
+							(0, solid_js_web.insert)(_el$660, val);
+							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$660, pillButtonStyle(formatUsd(sharedSnapshot().budgets.perDecisionUsd) === val), _$p));
+							return _el$660;
 						})()));
 						(0, solid_js_web.effect)((_p$) => {
-							var _v$185 = cardStyle, _v$186 = rowStyle, _v$187 = rowStyle;
-							_p$.e = (0, solid_js_web.style)(_el$483, _v$185, _p$.e);
-							_p$.t = (0, solid_js_web.style)(_el$485, _v$186, _p$.t);
-							_p$.a = (0, solid_js_web.style)(_el$488, _v$187, _p$.a);
+							var _v$211 = cardStyle, _v$212 = rowStyle, _v$213 = rowStyle;
+							_p$.e = (0, solid_js_web.style)(_el$562, _v$211, _p$.e);
+							_p$.t = (0, solid_js_web.style)(_el$564, _v$212, _p$.t);
+							_p$.a = (0, solid_js_web.style)(_el$567, _v$213, _p$.a);
 							return _p$;
 						}, {
 							e: void 0,
 							t: void 0,
 							a: void 0
 						});
-						return _el$483;
+						return _el$562;
 					})(),
+					(0, solid_js_web.createComponent)(solid_js.For, {
+						get each() {
+							return sharedSnapshot().autonomyReadOnlyGroups;
+						},
+						children: (grp) => (() => {
+							var _el$661 = _tmpl$153(), _el$662 = _el$661.firstChild, _el$663 = _el$662.nextSibling;
+							(0, solid_js_web.insert)(_el$662, () => grp.title);
+							(0, solid_js_web.insert)(_el$663, () => tr("Read-only — persisted on disk; schedule/goal editing is not available here.", "Somente leitura — persistido em disco; editar metas/agendamentos não está disponível aqui."));
+							(0, solid_js_web.insert)(_el$661, (0, solid_js_web.createComponent)(solid_js.For, {
+								get each() {
+									return grp.rows;
+								},
+								children: (row) => (() => {
+									var _el$664 = _tmpl$154(), _el$665 = _el$664.firstChild, _el$666 = _el$665.firstChild, _el$667 = _el$666.nextSibling;
+									(0, solid_js_web.insert)(_el$666, () => row.name);
+									(0, solid_js_web.insert)(_el$667, () => row.value);
+									(0, solid_js_web.insert)(_el$664, (0, solid_js_web.createComponent)(solid_js.Show, {
+										get when() {
+											return row.note;
+										},
+										get children() {
+											var _el$668 = _tmpl$148();
+											(0, solid_js_web.insert)(_el$668, () => row.note);
+											(0, solid_js_web.effect)(() => (0, solid_js_web.setAttribute)(_el$668, "title", row.note));
+											return _el$668;
+										}
+									}), null);
+									(0, solid_js_web.effect)((_p$) => {
+										var _v$259 = rowStyle, _v$260 = row.name, _v$261 = { ...ellipsisTitleStyle };
+										_p$.e = (0, solid_js_web.style)(_el$665, _v$259, _p$.e);
+										_v$260 !== _p$.t && (0, solid_js_web.setAttribute)(_el$666, "title", _p$.t = _v$260);
+										_p$.a = (0, solid_js_web.style)(_el$666, _v$261, _p$.a);
+										return _p$;
+									}, {
+										e: void 0,
+										t: void 0,
+										a: void 0
+									});
+									return _el$664;
+								})()
+							}), null);
+							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$661, cardStyle, _$p));
+							return _el$661;
+						})()
+					}),
 					(() => {
-						var _el$491 = _tmpl$130(), _el$492 = _el$491.firstChild, _el$493 = _el$492.firstChild, _el$494 = _el$493.nextSibling, _el$495 = _el$492.nextSibling, _el$496 = _el$495.firstChild, _el$497 = _el$496.nextSibling, _el$498 = _el$495.nextSibling, _el$499 = _el$498.firstChild, _el$500 = _el$499.nextSibling, _el$501 = _el$498.nextSibling, _el$502 = _el$501.firstChild, _el$503 = _el$502.nextSibling, _el$504 = _el$501.nextSibling, _el$505 = _el$504.firstChild, _el$506 = _el$505.nextSibling;
-						(0, solid_js_web.insert)(_el$493, () => tr("Risk Filter (J1)", "Filtro de Risco (J1)"));
-						_el$494.$$click = () => void savePatch({ overrideToggle: {
+						var _el$570 = _tmpl$142(), _el$571 = _el$570.firstChild, _el$572 = _el$571.firstChild, _el$573 = _el$572.nextSibling, _el$574 = _el$571.nextSibling, _el$575 = _el$574.firstChild, _el$576 = _el$575.nextSibling, _el$577 = _el$574.nextSibling, _el$578 = _el$577.firstChild, _el$579 = _el$578.nextSibling, _el$580 = _el$577.nextSibling, _el$581 = _el$580.firstChild, _el$582 = _el$581.nextSibling, _el$583 = _el$580.nextSibling, _el$584 = _el$583.firstChild, _el$585 = _el$584.nextSibling;
+						(0, solid_js_web.insert)(_el$572, () => tr("Risk Filter (J1)", "Filtro de Risco (J1)"));
+						_el$573.$$click = () => void savePatch({ overrideToggle: {
 							id: "gate-j1-risk-gate",
 							scope: gateScope(),
 							enabled: sharedSnapshot().j1DisabledByOverride
 						} });
-						(0, solid_js_web.insert)(_el$494, (() => {
-							var _c$12 = (0, solid_js_web.memo)(() => !!sharedSnapshot().j1DisabledByOverride);
-							return () => _c$12() ? tr(`disabled (${gateScope()})`, `desativado (${gateScope()})`) : tr(`enabled (${gateScope()})`, `ativado (${gateScope()})`);
+						(0, solid_js_web.insert)(_el$573, (() => {
+							var _c$13 = (0, solid_js_web.memo)(() => !!sharedSnapshot().j1DisabledByOverride);
+							return () => _c$13() ? tr(`disabled (${gateScope()})`, `desativado (${gateScope()})`) : tr(`enabled (${gateScope()})`, `ativado (${gateScope()})`);
 						})());
-						(0, solid_js_web.insert)(_el$496, () => tr("Mode", "Modo"));
-						(0, solid_js_web.insert)(_el$497, () => [
+						(0, solid_js_web.insert)(_el$575, () => tr("Mode", "Modo"));
+						(0, solid_js_web.insert)(_el$576, () => [
 							"off",
 							"shadow",
 							"warn",
 							"enforce"
 						].map((mode) => (() => {
-							var _el$582 = _tmpl$13();
-							(0, solid_js_web.insert)(_el$582, () => guiJ1ModeLabel(mode));
-							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$582, badgeStyle(sharedSnapshot().j1Mode === mode ? "info2" : "muted"), _$p));
-							return _el$582;
+							var _el$669 = _tmpl$13();
+							(0, solid_js_web.insert)(_el$669, () => guiJ1ModeLabel(mode));
+							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$669, badgeStyle(sharedSnapshot().j1Mode === mode ? "info2" : "muted"), _$p));
+							return _el$669;
 						})()));
-						(0, solid_js_web.insert)(_el$499, () => tr("Enforce Threshold", "Limite de Bloqueio"));
-						(0, solid_js_web.insert)(_el$500, () => sharedSnapshot().j1Threshold);
-						(0, solid_js_web.insert)(_el$502, () => tr("Gate Status", "Status do Portão"));
-						(0, solid_js_web.insert)(_el$503, (() => {
-							var _c$13 = (0, solid_js_web.memo)(() => !!sharedSnapshot().j1DisabledByOverride);
-							return () => _c$13() ? tr("disabled via overrides", "desativado via substituições") : (0, solid_js_web.memo)(() => sharedSnapshot().j1Mode === "off")() ? tr("off (env unset)", "desligado (env não definida)") : tr("active", "ativo");
+						(0, solid_js_web.insert)(_el$578, () => tr("Enforce Threshold", "Limite de Bloqueio"));
+						(0, solid_js_web.insert)(_el$579, () => sharedSnapshot().j1Threshold);
+						(0, solid_js_web.insert)(_el$581, () => tr("Gate Status", "Status do Portão"));
+						(0, solid_js_web.insert)(_el$582, (() => {
+							var _c$14 = (0, solid_js_web.memo)(() => !!sharedSnapshot().j1DisabledByOverride);
+							return () => _c$14() ? tr("disabled via overrides", "desativado via substituições") : (0, solid_js_web.memo)(() => sharedSnapshot().j1Mode === "off")() ? tr("off (env unset)", "desligado (env não definida)") : tr("active", "ativo");
 						})());
-						(0, solid_js_web.insert)(_el$505, () => `${J1_FLAG_ENV} / ${J1_THRESHOLD_ENV} · ${tr("read once at startup", "lido uma vez na inicialização")}`);
-						_el$506.$$click = () => {
+						(0, solid_js_web.insert)(_el$584, () => `${J1_FLAG_ENV} / ${J1_THRESHOLD_ENV} · ${tr("read once at startup", "lido uma vez na inicialização")}`);
+						_el$585.$$click = () => {
 							const cmd = `${J1_FLAG_ENV}=enforce ${J1_THRESHOLD_ENV}=${sharedSnapshot().j1Threshold}`;
 							try {
 								if (typeof props.ctx.system?.copy === "function") props.ctx.system.copy(cmd);
@@ -12833,20 +14792,20 @@ function PantheonSettingsControls(props) {
 								setUiNotice(tr("Copied J1 env vars", "Variáveis J1 copiadas"));
 							} catch {}
 						};
-						(0, solid_js_web.insert)(_el$506, () => tr("Copy env", "Copiar env"));
+						(0, solid_js_web.insert)(_el$585, () => tr("Copy env", "Copiar env"));
 						(0, solid_js_web.effect)((_p$) => {
-							var _v$188 = cardStyle, _v$189 = rowStyle, _v$190 = {
+							var _v$214 = cardStyle, _v$215 = rowStyle, _v$216 = {
 								...pillButtonStyle(false),
 								color: sharedSnapshot().j1DisabledByOverride ? guiAccents().bad : guiAccents().ok
-							}, _v$191 = rowStyle, _v$192 = rowStyle, _v$193 = rowStyle, _v$194 = rowStyle, _v$195 = pillButtonStyle(false);
-							_p$.e = (0, solid_js_web.style)(_el$491, _v$188, _p$.e);
-							_p$.t = (0, solid_js_web.style)(_el$492, _v$189, _p$.t);
-							_p$.a = (0, solid_js_web.style)(_el$494, _v$190, _p$.a);
-							_p$.o = (0, solid_js_web.style)(_el$495, _v$191, _p$.o);
-							_p$.i = (0, solid_js_web.style)(_el$498, _v$192, _p$.i);
-							_p$.n = (0, solid_js_web.style)(_el$501, _v$193, _p$.n);
-							_p$.s = (0, solid_js_web.style)(_el$504, _v$194, _p$.s);
-							_p$.h = (0, solid_js_web.style)(_el$506, _v$195, _p$.h);
+							}, _v$217 = rowStyle, _v$218 = rowStyle, _v$219 = rowStyle, _v$220 = rowStyle, _v$221 = pillButtonStyle(false);
+							_p$.e = (0, solid_js_web.style)(_el$570, _v$214, _p$.e);
+							_p$.t = (0, solid_js_web.style)(_el$571, _v$215, _p$.t);
+							_p$.a = (0, solid_js_web.style)(_el$573, _v$216, _p$.a);
+							_p$.o = (0, solid_js_web.style)(_el$574, _v$217, _p$.o);
+							_p$.i = (0, solid_js_web.style)(_el$577, _v$218, _p$.i);
+							_p$.n = (0, solid_js_web.style)(_el$580, _v$219, _p$.n);
+							_p$.s = (0, solid_js_web.style)(_el$583, _v$220, _p$.s);
+							_p$.h = (0, solid_js_web.style)(_el$585, _v$221, _p$.h);
 							return _p$;
 						}, {
 							e: void 0,
@@ -12858,51 +14817,51 @@ function PantheonSettingsControls(props) {
 							s: void 0,
 							h: void 0
 						});
-						return _el$491;
+						return _el$570;
 					})()
 				];
 			}
 		}), null);
-		(0, solid_js_web.insert)(_el$403, (0, solid_js_web.createComponent)(solid_js.Show, {
+		(0, solid_js_web.insert)(_el$482, (0, solid_js_web.createComponent)(solid_js.Show, {
 			get when() {
 				return section() === "updates";
 			},
 			get children() {
 				return [(() => {
-					var _el$507 = _tmpl$131(), _el$508 = _el$507.firstChild, _el$509 = _el$508.nextSibling, _el$510 = _el$509.firstChild, _el$511 = _el$510.nextSibling, _el$512 = _el$509.nextSibling, _el$513 = _el$512.firstChild, _el$514 = _el$513.nextSibling, _el$516 = _el$512.nextSibling.firstChild, _el$517 = _el$516.nextSibling;
-					(0, solid_js_web.insert)(_el$508, () => tr("Plugin Updates", "Atualizações do Plugin"));
-					(0, solid_js_web.insert)(_el$510, () => tr("Channel", "Canal"));
-					(0, solid_js_web.insert)(_el$511, () => ["stable", "beta"].map((ch) => (() => {
-						var _el$583 = _tmpl$20();
-						_el$583.$$click = () => void savePatch({ updateChannel: ch });
-						(0, solid_js_web.insert)(_el$583, ch);
-						(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$583, pillButtonStyle(sharedSnapshot().updateChannel === ch), _$p));
-						return _el$583;
+					var _el$586 = _tmpl$143(), _el$587 = _el$586.firstChild, _el$588 = _el$587.nextSibling, _el$589 = _el$588.firstChild, _el$590 = _el$589.nextSibling, _el$591 = _el$588.nextSibling, _el$592 = _el$591.firstChild, _el$593 = _el$592.nextSibling, _el$595 = _el$591.nextSibling.firstChild, _el$596 = _el$595.nextSibling;
+					(0, solid_js_web.insert)(_el$587, () => tr("Plugin Updates", "Atualizações do Plugin"));
+					(0, solid_js_web.insert)(_el$589, () => tr("Channel", "Canal"));
+					(0, solid_js_web.insert)(_el$590, () => ["stable", "beta"].map((ch) => (() => {
+						var _el$670 = _tmpl$20();
+						_el$670.$$click = () => void savePatch({ updateChannel: ch });
+						(0, solid_js_web.insert)(_el$670, ch);
+						(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$670, pillButtonStyle(sharedSnapshot().updateChannel === ch), _$p));
+						return _el$670;
 					})()));
-					(0, solid_js_web.insert)(_el$513, () => tr("Latest Registry Version", "Última Versão no Registro"));
-					(0, solid_js_web.insert)(_el$514, (() => {
-						var _c$14 = (0, solid_js_web.memo)(() => !!sharedSnapshot().latestVersion);
-						return () => _c$14() ? `v${sharedSnapshot().latestVersion}` : tr("not checked", "não verificado");
+					(0, solid_js_web.insert)(_el$592, () => tr("Latest Registry Version", "Última Versão no Registro"));
+					(0, solid_js_web.insert)(_el$593, (() => {
+						var _c$15 = (0, solid_js_web.memo)(() => !!sharedSnapshot().latestVersion);
+						return () => _c$15() ? `v${sharedSnapshot().latestVersion}` : tr("not checked", "não verificado");
 					})());
-					_el$516.$$click = () => void triggerAction("update-check");
-					(0, solid_js_web.insert)(_el$516, (() => {
-						var _c$15 = (0, solid_js_web.memo)(() => busyAction() === "update-check");
-						return () => _c$15() ? tr("Checking…", "Verificando…") : tr("Check Now", "Verificar Agora");
+					_el$595.$$click = () => void triggerAction("update-check");
+					(0, solid_js_web.insert)(_el$595, (() => {
+						var _c$16 = (0, solid_js_web.memo)(() => busyAction() === "update-check");
+						return () => _c$16() ? tr("Checking…", "Verificando…") : tr("Check Now", "Verificar Agora");
 					})());
-					_el$517.$$click = () => void triggerAction("update-run");
-					(0, solid_js_web.insert)(_el$517, (() => {
-						var _c$16 = (0, solid_js_web.memo)(() => busyAction() === "update-run");
-						return () => _c$16() ? tr("Updating…", "Atualizando…") : tr("Update / Refresh Plugin", "Atualizar / Recarregar Plugin");
+					_el$596.$$click = () => void triggerAction("update-run");
+					(0, solid_js_web.insert)(_el$596, (() => {
+						var _c$17 = (0, solid_js_web.memo)(() => busyAction() === "update-run");
+						return () => _c$17() ? tr("Updating…", "Atualizando…") : tr("Update / Refresh Plugin", "Atualizar / Recarregar Plugin");
 					})());
 					(0, solid_js_web.effect)((_p$) => {
-						var _v$196 = cardStyle, _v$197 = rowStyle, _v$198 = rowStyle, _v$199 = busyAction() !== null, _v$200 = pillButtonStyle(false), _v$201 = busyAction() !== null, _v$202 = pillButtonStyle(true);
-						_p$.e = (0, solid_js_web.style)(_el$507, _v$196, _p$.e);
-						_p$.t = (0, solid_js_web.style)(_el$509, _v$197, _p$.t);
-						_p$.a = (0, solid_js_web.style)(_el$512, _v$198, _p$.a);
-						_v$199 !== _p$.o && (_el$516.disabled = _p$.o = _v$199);
-						_p$.i = (0, solid_js_web.style)(_el$516, _v$200, _p$.i);
-						_v$201 !== _p$.n && (_el$517.disabled = _p$.n = _v$201);
-						_p$.s = (0, solid_js_web.style)(_el$517, _v$202, _p$.s);
+						var _v$222 = cardStyle, _v$223 = rowStyle, _v$224 = rowStyle, _v$225 = busyAction() !== null, _v$226 = pillButtonStyle(false), _v$227 = busyAction() !== null, _v$228 = pillButtonStyle(true);
+						_p$.e = (0, solid_js_web.style)(_el$586, _v$222, _p$.e);
+						_p$.t = (0, solid_js_web.style)(_el$588, _v$223, _p$.t);
+						_p$.a = (0, solid_js_web.style)(_el$591, _v$224, _p$.a);
+						_v$225 !== _p$.o && (_el$595.disabled = _p$.o = _v$225);
+						_p$.i = (0, solid_js_web.style)(_el$595, _v$226, _p$.i);
+						_v$227 !== _p$.n && (_el$596.disabled = _p$.n = _v$227);
+						_p$.s = (0, solid_js_web.style)(_el$596, _v$228, _p$.s);
 						return _p$;
 					}, {
 						e: void 0,
@@ -12913,45 +14872,45 @@ function PantheonSettingsControls(props) {
 						n: void 0,
 						s: void 0
 					});
-					return _el$507;
+					return _el$586;
 				})(), (() => {
-					var _el$518 = _tmpl$132(), _el$519 = _el$518.firstChild, _el$520 = _el$519.nextSibling, _el$521 = _el$520.firstChild, _el$522 = _el$521.nextSibling, _el$524 = _el$520.nextSibling.firstChild, _el$525 = _el$524.nextSibling, _el$526 = _el$525.nextSibling;
-					(0, solid_js_web.insert)(_el$519, () => tr("Legacy, Drift & Cleanup", "Legado, Drift & Limpeza"));
-					(0, solid_js_web.insert)(_el$521, () => tr("Audit Status", "Status da Auditoria"));
-					(0, solid_js_web.insert)(_el$522, (() => {
-						var _c$17 = (0, solid_js_web.memo)(() => !!sharedSnapshot().legacyAudit);
-						return () => _c$17() ? (0, solid_js_web.memo)(() => sharedSnapshot().legacyAudit?.total === 0)() ? tr("clean (0 obsolete)", "limpo (0 obsoletos)") : `${sharedSnapshot().legacyAudit?.total ?? 0} ${tr("item(s)", "item(ns)")} (${formatBytes(sharedSnapshot().legacyAudit?.totalBytes ?? 0)})` : tr("not scanned", "não verificado");
+					var _el$597 = _tmpl$144(), _el$598 = _el$597.firstChild, _el$599 = _el$598.nextSibling, _el$600 = _el$599.firstChild, _el$601 = _el$600.nextSibling, _el$603 = _el$599.nextSibling.firstChild, _el$604 = _el$603.nextSibling, _el$605 = _el$604.nextSibling;
+					(0, solid_js_web.insert)(_el$598, () => tr("Legacy, Drift & Cleanup", "Legado, Drift & Limpeza"));
+					(0, solid_js_web.insert)(_el$600, () => tr("Audit Status", "Status da Auditoria"));
+					(0, solid_js_web.insert)(_el$601, (() => {
+						var _c$18 = (0, solid_js_web.memo)(() => !!sharedSnapshot().legacyAudit);
+						return () => _c$18() ? (0, solid_js_web.memo)(() => sharedSnapshot().legacyAudit?.total === 0)() ? tr("clean (0 obsolete)", "limpo (0 obsoletos)") : `${sharedSnapshot().legacyAudit?.total ?? 0} ${tr("item(s)", "item(ns)")} (${formatBytes(sharedSnapshot().legacyAudit?.totalBytes ?? 0)})` : tr("not scanned", "não verificado");
 					})());
-					_el$524.$$click = () => void triggerAction("legacy-scan");
-					(0, solid_js_web.insert)(_el$524, (() => {
-						var _c$18 = (0, solid_js_web.memo)(() => busyAction() === "legacy-scan");
-						return () => _c$18() ? tr("Scanning…", "Verificando…") : tr("Scan Legacy & Drift", "Verificar Legado & Drift");
+					_el$603.$$click = () => void triggerAction("legacy-scan");
+					(0, solid_js_web.insert)(_el$603, (() => {
+						var _c$19 = (0, solid_js_web.memo)(() => busyAction() === "legacy-scan");
+						return () => _c$19() ? tr("Scanning…", "Verificando…") : tr("Scan Legacy & Drift", "Verificar Legado & Drift");
 					})());
-					_el$525.$$click = () => void triggerAction("legacy-clean");
-					(0, solid_js_web.insert)(_el$525, (() => {
-						var _c$19 = (0, solid_js_web.memo)(() => busyAction() === "legacy-clean");
-						return () => _c$19() ? tr("Cleaning…", "Limpando…") : tr("Migrate & Clean Obsolete", "Migrar & Limpar Obsoletos");
+					_el$604.$$click = () => void triggerAction("legacy-clean");
+					(0, solid_js_web.insert)(_el$604, (() => {
+						var _c$20 = (0, solid_js_web.memo)(() => busyAction() === "legacy-clean");
+						return () => _c$20() ? tr("Cleaning…", "Limpando…") : tr("Migrate & Clean Obsolete", "Migrar & Limpar Obsoletos");
 					})());
-					_el$526.$$click = () => void triggerAction("legacy-purge");
-					(0, solid_js_web.insert)(_el$526, (() => {
-						var _c$20 = (0, solid_js_web.memo)(() => busyAction() === "legacy-purge");
-						return () => _c$20() ? tr("Purging…", "Apagando…") : (0, solid_js_web.memo)(() => !!confirmPurge())() ? tr("Confirm Purge (.pantheon)", "Confirmar Limpeza Total (.pantheon)") : tr("Purge Pantheon Data", "Apagar Dados do Pantheon");
+					_el$605.$$click = () => void triggerAction("legacy-purge");
+					(0, solid_js_web.insert)(_el$605, (() => {
+						var _c$21 = (0, solid_js_web.memo)(() => busyAction() === "legacy-purge");
+						return () => _c$21() ? tr("Purging…", "Apagando…") : (0, solid_js_web.memo)(() => !!confirmPurge())() ? tr("Confirm Purge (.pantheon)", "Confirmar Limpeza Total (.pantheon)") : tr("Purge Pantheon Data", "Apagar Dados do Pantheon");
 					})());
 					(0, solid_js_web.effect)((_p$) => {
-						var _v$203 = cardStyle, _v$204 = rowStyle, _v$205 = busyAction() !== null, _v$206 = pillButtonStyle(false), _v$207 = busyAction() !== null, _v$208 = pillButtonStyle(false), _v$209 = busyAction() !== null, _v$210 = {
+						var _v$229 = cardStyle, _v$230 = rowStyle, _v$231 = busyAction() !== null, _v$232 = pillButtonStyle(false), _v$233 = busyAction() !== null, _v$234 = pillButtonStyle(false), _v$235 = busyAction() !== null, _v$236 = {
 							...pillButtonStyle(confirmPurge()),
 							border: `1px solid ${guiAccents().bad}`,
 							color: confirmPurge() ? guiAccents().accentFg : guiAccents().bad,
 							background: confirmPurge() ? guiAccents().bad : "transparent"
 						};
-						_p$.e = (0, solid_js_web.style)(_el$518, _v$203, _p$.e);
-						_p$.t = (0, solid_js_web.style)(_el$520, _v$204, _p$.t);
-						_v$205 !== _p$.a && (_el$524.disabled = _p$.a = _v$205);
-						_p$.o = (0, solid_js_web.style)(_el$524, _v$206, _p$.o);
-						_v$207 !== _p$.i && (_el$525.disabled = _p$.i = _v$207);
-						_p$.n = (0, solid_js_web.style)(_el$525, _v$208, _p$.n);
-						_v$209 !== _p$.s && (_el$526.disabled = _p$.s = _v$209);
-						_p$.h = (0, solid_js_web.style)(_el$526, _v$210, _p$.h);
+						_p$.e = (0, solid_js_web.style)(_el$597, _v$229, _p$.e);
+						_p$.t = (0, solid_js_web.style)(_el$599, _v$230, _p$.t);
+						_v$231 !== _p$.a && (_el$603.disabled = _p$.a = _v$231);
+						_p$.o = (0, solid_js_web.style)(_el$603, _v$232, _p$.o);
+						_v$233 !== _p$.i && (_el$604.disabled = _p$.i = _v$233);
+						_p$.n = (0, solid_js_web.style)(_el$604, _v$234, _p$.n);
+						_v$235 !== _p$.s && (_el$605.disabled = _p$.s = _v$235);
+						_p$.h = (0, solid_js_web.style)(_el$605, _v$236, _p$.h);
 						return _p$;
 					}, {
 						e: void 0,
@@ -12963,35 +14922,35 @@ function PantheonSettingsControls(props) {
 						s: void 0,
 						h: void 0
 					});
-					return _el$518;
+					return _el$597;
 				})()];
 			}
 		}), null);
-		(0, solid_js_web.insert)(_el$403, (0, solid_js_web.createComponent)(solid_js.Show, {
+		(0, solid_js_web.insert)(_el$482, (0, solid_js_web.createComponent)(solid_js.Show, {
 			get when() {
 				return section() === "doctor";
 			},
 			get children() {
 				return [
 					(() => {
-						var _el$527 = _tmpl$133(), _el$528 = _el$527.firstChild, _el$529 = _el$528.nextSibling, _el$530 = _el$529.firstChild, _el$531 = _el$530.nextSibling, _el$532 = _el$529.nextSibling, _el$533 = _el$532.firstChild, _el$534 = _el$533.nextSibling, _el$535 = _el$532.nextSibling, _el$536 = _el$535.firstChild, _el$537 = _el$536.nextSibling, _el$538 = _el$535.nextSibling, _el$539 = _el$538.firstChild, _el$540 = _el$539.nextSibling;
-						(0, solid_js_web.insert)(_el$528, () => tr("Doctor Health (File-Derived)", "Saúde Doctor (Baseado em Arquivos)"));
-						(0, solid_js_web.insert)(_el$530, () => tr("Install Version", "Versão Instalada"));
-						(0, solid_js_web.insert)(_el$531, () => `${sharedSnapshot().doctor.installVersion} (${sharedSnapshot().doctor.installStatus})`);
-						(0, solid_js_web.insert)(_el$533, () => `${tr("Node Runtime", "Runtime Node")} (>= ${MIN_SUPPORTED_NODE_VERSION})`);
-						(0, solid_js_web.insert)(_el$534, () => `v${sharedSnapshot().doctor.nodeVersion}`);
-						(0, solid_js_web.insert)(_el$536, () => tr("Overrides Health", "Saúde das Substituições"));
-						(0, solid_js_web.insert)(_el$537, () => sharedSnapshot().doctor.overridesStatus);
-						(0, solid_js_web.insert)(_el$539, () => tr("Decision Config", "Configuração de Decisão"));
-						(0, solid_js_web.insert)(_el$540, () => sharedSnapshot().doctor.decisionStatus);
+						var _el$606 = _tmpl$145(), _el$607 = _el$606.firstChild, _el$608 = _el$607.nextSibling, _el$609 = _el$608.firstChild, _el$610 = _el$609.nextSibling, _el$611 = _el$608.nextSibling, _el$612 = _el$611.firstChild, _el$613 = _el$612.nextSibling, _el$614 = _el$611.nextSibling, _el$615 = _el$614.firstChild, _el$616 = _el$615.nextSibling, _el$617 = _el$614.nextSibling, _el$618 = _el$617.firstChild, _el$619 = _el$618.nextSibling;
+						(0, solid_js_web.insert)(_el$607, () => tr("Doctor Health (File-Derived)", "Saúde Doctor (Baseado em Arquivos)"));
+						(0, solid_js_web.insert)(_el$609, () => tr("Install Version", "Versão Instalada"));
+						(0, solid_js_web.insert)(_el$610, () => `${sharedSnapshot().doctor.installVersion} (${sharedSnapshot().doctor.installStatus})`);
+						(0, solid_js_web.insert)(_el$612, () => `${tr("Node Runtime", "Runtime Node")} (>= ${MIN_SUPPORTED_NODE_VERSION})`);
+						(0, solid_js_web.insert)(_el$613, () => `v${sharedSnapshot().doctor.nodeVersion}`);
+						(0, solid_js_web.insert)(_el$615, () => tr("Overrides Health", "Saúde das Substituições"));
+						(0, solid_js_web.insert)(_el$616, () => sharedSnapshot().doctor.overridesStatus);
+						(0, solid_js_web.insert)(_el$618, () => tr("Decision Config", "Configuração de Decisão"));
+						(0, solid_js_web.insert)(_el$619, () => sharedSnapshot().doctor.decisionStatus);
 						(0, solid_js_web.effect)((_p$) => {
-							var _v$211 = cardStyle, _v$212 = rowStyle, _v$213 = rowStyle, _v$214 = sharedSnapshot().doctor.nodeSupported ? guiAccents().ok : guiAccents().bad, _v$215 = rowStyle, _v$216 = rowStyle;
-							_p$.e = (0, solid_js_web.style)(_el$527, _v$211, _p$.e);
-							_p$.t = (0, solid_js_web.style)(_el$529, _v$212, _p$.t);
-							_p$.a = (0, solid_js_web.style)(_el$532, _v$213, _p$.a);
-							_v$214 !== _p$.o && (0, solid_js_web.setStyleProperty)(_el$534, "color", _p$.o = _v$214);
-							_p$.i = (0, solid_js_web.style)(_el$535, _v$215, _p$.i);
-							_p$.n = (0, solid_js_web.style)(_el$538, _v$216, _p$.n);
+							var _v$237 = cardStyle, _v$238 = rowStyle, _v$239 = rowStyle, _v$240 = sharedSnapshot().doctor.nodeSupported ? guiAccents().ok : guiAccents().bad, _v$241 = rowStyle, _v$242 = rowStyle;
+							_p$.e = (0, solid_js_web.style)(_el$606, _v$237, _p$.e);
+							_p$.t = (0, solid_js_web.style)(_el$608, _v$238, _p$.t);
+							_p$.a = (0, solid_js_web.style)(_el$611, _v$239, _p$.a);
+							_v$240 !== _p$.o && (0, solid_js_web.setStyleProperty)(_el$613, "color", _p$.o = _v$240);
+							_p$.i = (0, solid_js_web.style)(_el$614, _v$241, _p$.i);
+							_p$.n = (0, solid_js_web.style)(_el$617, _v$242, _p$.n);
 							return _p$;
 						}, {
 							e: void 0,
@@ -13001,62 +14960,110 @@ function PantheonSettingsControls(props) {
 							i: void 0,
 							n: void 0
 						});
-						return _el$527;
+						return _el$606;
 					})(),
 					(0, solid_js_web.createComponent)(solid_js.Show, {
 						get when() {
 							return sharedSnapshot().changelogHighlights.length > 0;
 						},
 						get children() {
-							var _el$541 = _tmpl$122(), _el$542 = _el$541.firstChild;
-							(0, solid_js_web.insert)(_el$542, () => `${tr("What's New in v", "Novidades na v")}${resolveRunningVersion()}`);
-							(0, solid_js_web.insert)(_el$541, (0, solid_js_web.createComponent)(solid_js.For, {
+							var _el$620 = _tmpl$134(), _el$621 = _el$620.firstChild;
+							(0, solid_js_web.insert)(_el$621, () => `${tr("What's New in v", "Novidades na v")}${resolveRunningVersion()}`);
+							(0, solid_js_web.insert)(_el$620, (0, solid_js_web.createComponent)(solid_js.For, {
 								get each() {
 									return sharedSnapshot().changelogHighlights.slice(0, 8);
 								},
 								children: (hl) => (() => {
-									var _el$584 = _tmpl$141(), _el$585 = _el$584.firstChild, _el$586 = _el$585.nextSibling;
-									(0, solid_js_web.insert)(_el$585, () => hl.title);
-									(0, solid_js_web.insert)(_el$586, () => `: ${hl.detail}`);
+									var _el$671 = _tmpl$155(), _el$672 = _el$671.firstChild, _el$673 = _el$672.nextSibling;
+									(0, solid_js_web.insert)(_el$672, () => hl.title);
+									(0, solid_js_web.insert)(_el$673, () => `: ${hl.detail}`);
 									(0, solid_js_web.effect)((_p$) => {
-										var _v$229 = hl.title, _v$230 = { ...ellipsisTitleStyle };
-										_v$229 !== _p$.e && (0, solid_js_web.setAttribute)(_el$585, "title", _p$.e = _v$229);
-										_p$.t = (0, solid_js_web.style)(_el$585, _v$230, _p$.t);
+										var _v$262 = hl.title, _v$263 = { ...ellipsisTitleStyle };
+										_v$262 !== _p$.e && (0, solid_js_web.setAttribute)(_el$672, "title", _p$.e = _v$262);
+										_p$.t = (0, solid_js_web.style)(_el$672, _v$263, _p$.t);
 										return _p$;
 									}, {
 										e: void 0,
 										t: void 0
 									});
-									return _el$584;
+									return _el$671;
 								})()
 							}), null);
-							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$541, cardStyle, _$p));
-							return _el$541;
+							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$620, cardStyle, _$p));
+							return _el$620;
 						}
 					}),
 					(() => {
-						var _el$543 = _tmpl$122(), _el$544 = _el$543.firstChild;
-						(0, solid_js_web.insert)(_el$544, () => sharedSnapshot().aboutToolsTitle || tr("Native tools", "Ferramentas nativas"));
-						(0, solid_js_web.insert)(_el$543, (0, solid_js_web.createComponent)(solid_js.For, {
+						var _el$622 = _tmpl$134(), _el$623 = _el$622.firstChild;
+						(0, solid_js_web.insert)(_el$623, () => sharedSnapshot().aboutToolsTitle || tr("Native tools", "Ferramentas nativas"));
+						(0, solid_js_web.insert)(_el$622, (0, solid_js_web.createComponent)(solid_js.For, {
 							get each() {
 								return sharedSnapshot().aboutToolGroups;
 							},
 							children: (grp) => (() => {
-								var _el$587 = _tmpl$142(), _el$588 = _el$587.firstChild, _el$589 = _el$588.firstChild, _el$590 = _el$589.nextSibling, _el$591 = _el$588.nextSibling;
-								(0, solid_js_web.insert)(_el$589, () => grp.name);
-								(0, solid_js_web.insert)(_el$590, () => grp.value);
-								(0, solid_js_web.insert)(_el$591, () => grp.note);
-								(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$588, rowStyle, _$p));
-								return _el$587;
+								var _el$674 = _tmpl$156(), _el$675 = _el$674.firstChild, _el$676 = _el$675.firstChild, _el$677 = _el$676.nextSibling, _el$678 = _el$675.nextSibling;
+								(0, solid_js_web.insert)(_el$676, () => grp.name);
+								(0, solid_js_web.insert)(_el$677, () => grp.value);
+								(0, solid_js_web.insert)(_el$678, () => grp.note);
+								(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$675, rowStyle, _$p));
+								return _el$674;
 							})()
 						}), null);
-						(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$543, cardStyle, _$p));
-						return _el$543;
-					})()
+						(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$622, cardStyle, _$p));
+						return _el$622;
+					})(),
+					(0, solid_js_web.createComponent)(solid_js.For, {
+						get each() {
+							return sharedSnapshot().aboutCommandGroups;
+						},
+						children: (grp) => (() => {
+							var _el$679 = _tmpl$134(), _el$680 = _el$679.firstChild;
+							(0, solid_js_web.insert)(_el$680, () => grp.title);
+							(0, solid_js_web.insert)(_el$679, (0, solid_js_web.createComponent)(solid_js.For, {
+								get each() {
+									return grp.rows;
+								},
+								children: (row) => (() => {
+									var _el$681 = _tmpl$158(), _el$682 = _el$681.firstChild, _el$683 = _el$682.firstChild, _el$684 = _el$683.nextSibling;
+									(0, solid_js_web.insert)(_el$683, () => row.name);
+									(0, solid_js_web.insert)(_el$684, () => row.value);
+									(0, solid_js_web.insert)(_el$681, (0, solid_js_web.createComponent)(solid_js.Show, {
+										get when() {
+											return row.note;
+										},
+										get children() {
+											var _el$685 = _tmpl$157();
+											(0, solid_js_web.insert)(_el$685, () => row.note);
+											(0, solid_js_web.effect)(() => (0, solid_js_web.setAttribute)(_el$685, "title", row.note));
+											return _el$685;
+										}
+									}), null);
+									(0, solid_js_web.effect)((_p$) => {
+										var _v$264 = rowStyle, _v$265 = row.name, _v$266 = { ...ellipsisTitleStyle }, _v$267 = row.value, _v$268 = { ...ellipsisTitleStyle };
+										_p$.e = (0, solid_js_web.style)(_el$682, _v$264, _p$.e);
+										_v$265 !== _p$.t && (0, solid_js_web.setAttribute)(_el$683, "title", _p$.t = _v$265);
+										_p$.a = (0, solid_js_web.style)(_el$683, _v$266, _p$.a);
+										_v$267 !== _p$.o && (0, solid_js_web.setAttribute)(_el$684, "title", _p$.o = _v$267);
+										_p$.i = (0, solid_js_web.style)(_el$684, _v$268, _p$.i);
+										return _p$;
+									}, {
+										e: void 0,
+										t: void 0,
+										a: void 0,
+										o: void 0,
+										i: void 0
+									});
+									return _el$681;
+								})()
+							}), null);
+							(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$679, cardStyle, _$p));
+							return _el$679;
+						})()
+					})
 				];
 			}
 		}), null);
-		return _el$403;
+		return _el$482;
 	})();
 }
 function PantheonSettingsView(props) {
@@ -13077,39 +15084,39 @@ function PantheonSettingsView(props) {
 		refresh();
 	});
 	return (() => {
-		var _el$592 = _tmpl$144(), _el$593 = _el$592.firstChild, _el$594 = _el$593.firstChild, _el$595 = _el$594.nextSibling, _el$597 = _el$593.nextSibling;
-		(0, solid_js_web.insert)(_el$594, () => `Pantheon v${resolveRunningVersion()}`);
-		_el$595.$$click = () => void refresh();
-		(0, solid_js_web.insert)(_el$595, () => tr("Refresh", "Atualizar"));
-		(0, solid_js_web.insert)(_el$592, (0, solid_js_web.createComponent)(solid_js.Show, {
+		var _el$686 = _tmpl$160(), _el$687 = _el$686.firstChild, _el$688 = _el$687.firstChild, _el$689 = _el$688.nextSibling, _el$691 = _el$687.nextSibling;
+		(0, solid_js_web.insert)(_el$688, () => `Pantheon v${resolveRunningVersion()}`);
+		_el$689.$$click = () => void refresh();
+		(0, solid_js_web.insert)(_el$689, () => tr("Refresh", "Atualizar"));
+		(0, solid_js_web.insert)(_el$686, (0, solid_js_web.createComponent)(solid_js.Show, {
 			get when() {
 				return uiError() !== null;
 			},
 			get children() {
-				var _el$596 = _tmpl$143();
-				(0, solid_js_web.insert)(_el$596, uiError);
+				var _el$690 = _tmpl$159();
+				(0, solid_js_web.insert)(_el$690, uiError);
 				(0, solid_js_web.effect)((_p$) => {
-					var _v$231 = `1px solid ${guiAccents().bad}`, _v$232 = guiAccents().bad;
-					_v$231 !== _p$.e && (0, solid_js_web.setStyleProperty)(_el$596, "border", _p$.e = _v$231);
-					_v$232 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$596, "color", _p$.t = _v$232);
+					var _v$269 = `1px solid ${guiAccents().bad}`, _v$270 = guiAccents().bad;
+					_v$269 !== _p$.e && (0, solid_js_web.setStyleProperty)(_el$690, "border", _p$.e = _v$269);
+					_v$270 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$690, "color", _p$.t = _v$270);
 					return _p$;
 				}, {
 					e: void 0,
 					t: void 0
 				});
-				return _el$596;
+				return _el$690;
 			}
-		}), _el$597);
-		(0, solid_js_web.insert)(_el$592, (0, solid_js_web.createComponent)(PantheonSettingsControls, {
+		}), _el$691);
+		(0, solid_js_web.insert)(_el$686, (0, solid_js_web.createComponent)(PantheonSettingsControls, {
 			get ctx() {
 				return props.ctx;
 			},
 			directory: effectiveDirectory,
 			onSaved: refresh
-		}), _el$597);
-		(0, solid_js_web.insert)(_el$597, () => tr("Olympus Topology, interactive Agora Board, and Ephemeral Worker telemetry are active in the Pantheon side panel.", "Topologia Olympus, Board Agora interativo e telemetria de Workers Efêmeros estão ativos no painel lateral do Pantheon."));
-		(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$595, pillButtonStyle(false), _$p));
-		return _el$592;
+		}), _el$691);
+		(0, solid_js_web.insert)(_el$691, () => tr("Olympus Topology, interactive Agora Board, and Ephemeral Worker telemetry are active in the Pantheon side panel.", "Topologia Olympus, Board Agora interativo e telemetria de Workers Efêmeros estão ativos no painel lateral do Pantheon."));
+		(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$689, pillButtonStyle(false), _$p));
+		return _el$686;
 	})();
 }
 var gui_default = _opencode_plugin_gui.Plugin.define({
@@ -13141,15 +15148,15 @@ var gui_default = _opencode_plugin_gui.Plugin.define({
 			const session = ctx.sessions.current();
 			if (session) ctx.layout.open(`${ctx.id}:pantheon-cockpit`, session, { tab: "open" });
 			else ctx.dialogs.open((dialog) => (() => {
-				var _el$598 = _tmpl$145(), _el$599 = _el$598.firstChild, _el$601 = _el$599.firstChild.nextSibling, _el$602 = _el$599.nextSibling;
-				_el$601.$$click = () => dialog.close();
-				(0, solid_js_web.insert)(_el$601, () => tr("Close", "Fechar"));
-				(0, solid_js_web.insert)(_el$602, (0, solid_js_web.createComponent)(PantheonCockpitView, {
+				var _el$692 = _tmpl$161(), _el$693 = _el$692.firstChild, _el$695 = _el$693.firstChild.nextSibling, _el$696 = _el$693.nextSibling;
+				_el$695.$$click = () => dialog.close();
+				(0, solid_js_web.insert)(_el$695, () => tr("Close", "Fechar"));
+				(0, solid_js_web.insert)(_el$696, (0, solid_js_web.createComponent)(PantheonCockpitView, {
 					ctx,
 					directory: () => resolveActiveDirectory(ctx)
 				}));
-				(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$601, pillButtonStyle(false), _$p));
-				return _el$598;
+				(0, solid_js_web.effect)((_$p) => (0, solid_js_web.style)(_el$695, pillButtonStyle(false), _$p));
+				return _el$692;
 			})());
 		};
 		ctx.add(_opencode_plugin_gui.TitlebarItem, () => ({

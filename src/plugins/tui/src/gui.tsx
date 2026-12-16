@@ -66,6 +66,114 @@ interface GuiStepItem {
   objective: string
   mutatedCount?: number
   receiptId?: string
+  /** Best-of-N outcome as persisted on the step (F3); absent = no election recorded. */
+  bestOfN?: {
+    status?: string
+    reason?: string
+    winnerStepKey?: string
+    winnerBranch?: string
+    winnerDiffHash?: string
+    candidateCount: number
+    receiptHash?: string
+  }
+}
+
+/** Read-only F3–F6 mirrors carried on the bridge snapshot (additive). */
+interface GuiDeepworkMirror {
+  state: string
+  totalPlans: number
+  corruptCount: number
+  overflowCount: number
+  plans: Array<{
+    slug: string
+    title: string
+    state: string
+    tasksDone: number
+    tasksTotal: number
+    tasksBlocked: number
+    tasksTruncated: boolean
+    tasks: Array<{ id: string; state: string; title: string }>
+    pendingDecisionCount: number
+    pendingDecisions: Array<{ id: string; question: string }>
+    doneWhenCount: number
+    updatedAt: string
+    journalTail: Array<{ type: string; timestamp: string; taskId?: string }>
+    error?: string
+  }>
+}
+
+interface GuiWaterfallMirror {
+  state: string
+  corruptLines: number
+  scannedLines: number
+  spans: Array<{
+    operationName: string
+    traceId: string
+    spanId: string
+    parentSpanId?: string
+    durationMs: number
+    status: string
+  }>
+}
+
+interface GuiAuditMirror {
+  approvalsSummary: {
+    pendingCount: number
+    corrupt: boolean
+    state: string
+    totalCheckpoints: number
+    overflowCount: number
+    corruptEntries: number
+  }
+  approvalsError?: string
+  pending: Array<{
+    id: string
+    status: string
+    tool?: string
+    stepKey?: string
+    expiresInMs?: number
+  }>
+  history: Array<{
+    id: string
+    status: string
+    tool?: string
+    stepKey?: string
+    approver?: string
+    reason?: string
+  }>
+  decisionsTotal: number
+  decisionsInvalidHash: number
+  decisionsRecent: Array<{
+    decision: string
+    effect: string
+    policyVersion: number
+    sessionID: string
+    hashValid: boolean
+  }>
+  counselTotal: number
+  counselRecent: Array<{
+    decision: string
+    tierLabel: string
+    policyVersion: number
+    sessionID: string
+    verdict: string
+    hashValid: boolean
+    ts: number
+  }>
+  verdictsRecent: Array<{
+    verdict: string
+    summary: string
+    agent: string
+    severity: string
+    lensBreakdown?: Array<{ lens: string; count: number; ruleIds: string[] }>
+  }>
+  designEvidence: { state: string; recordedRuns: number }
+  teamwork?: { boardMessageCount: number }
+}
+
+interface GuiSettingsGroupMirror {
+  title: string
+  rows: Array<{ id: string; name: string; value: string; note: string }>
 }
 
 const KNOWN_AGENTS = [
@@ -79,13 +187,17 @@ const KNOWN_AGENTS = [
   'iris',
 ] as const
 
+import { formatApprovalCountdown } from './approvals-state'
 import {
   type ArtifactStyledLine,
+  buildMemorySectionLines,
+  buildPlaybooksSectionLines,
   formatArtifactAge,
   formatArtifactBlocks,
   scanPantheonArtifacts,
 } from './artifacts-state'
 import {
+  buildAutonomyTab,
   COOLDOWN_MS_CYCLE,
   DEFAULT_DECISION_BUDGETS,
   DEFAULT_GOAL_LOOP_PREFS,
@@ -101,6 +213,7 @@ import {
   buildCockpitSnapshot,
   computeRadialHubLayout,
   computeTidyDagLayout,
+  formatBestOfNOutcome,
   type TidyDagNodeStatus,
 } from './cockpit-state'
 import { queryUsageHistory } from './cost-data'
@@ -123,6 +236,7 @@ import {
   isSupportedNodeFloor,
   MIN_SUPPORTED_NODE_VERSION,
 } from './doctor-state'
+import { listPersistedGoals } from './goal-state'
 import { J1_FLAG_ENV, J1_THRESHOLD_ENV, j1ModeFromEnv, j1ThresholdFromEnv } from './j1-gate-status'
 import {
   cleanLegacyArtifacts,
@@ -156,7 +270,8 @@ import {
   writeActivePreset,
   writeConfiguredVisionModel,
 } from './preset-state'
-import { resolveLanguage } from './settings-i18n'
+import { listSchedules } from './schedules-state'
+import { I18N, resolveLanguage, t } from './settings-i18n'
 import { formatTodoProgressBar, summarizeTodos, type TodoStatusLike } from './todo-state'
 import {
   ACCENT_COLORS_CYCLE,
@@ -358,6 +473,17 @@ interface GuiSnapshot {
   aboutToolsTitle: string
   behaviorsGlobal: BehaviorSettingItem[]
   behaviorsProject: BehaviorSettingItem[]
+  /** F3 cockpit additive projections (read-only; empty defaults pre-refresh). */
+  deepwork: GuiDeepworkMirror
+  waterfall: GuiWaterfallMirror
+  audit: GuiAuditMirror
+  /** F4 autonomy goals/schedules groups from `buildAutonomyTab` (read-only). */
+  autonomyReadOnlyGroups: GuiSettingsGroupMirror[]
+  /** F6 commands & automation group from `buildAboutTab` (read-only). */
+  aboutCommandGroups: GuiSettingsGroupMirror[]
+  /** F4 artifacts subsections as builder lines (no query; search via runAction). */
+  memorySectionLines: string[]
+  playbookSectionLines: string[]
 }
 
 const PantheonBridge = Ipc.define({
@@ -1912,8 +2038,12 @@ async function readSnapshotFromDisk(directory: string): Promise<GuiSnapshot> {
     preset: projectPreset?.name ?? globalPreset?.name ?? null,
     decisionEnabled: dec.enabled,
     j1Mode,
+    languagePref: resolveLanguage(tuiPrefs.layout?.language),
+    workspaceDir: root,
   })
-  const toolsGroup = aboutTab.groups.find((g) => g.title?.includes('Native Tools'))
+  const toolsGroup = aboutTab.groups.find((g) =>
+    g.rows.some((r) => r.id.startsWith('about.tools.')),
+  )
   const aboutToolGroups = (toolsGroup?.rows ?? []).map((r) => ({
     name: r.name,
     value: r.value,
@@ -1921,6 +2051,22 @@ async function readSnapshotFromDisk(directory: string): Promise<GuiSnapshot> {
   }))
   // The header carries the count the state module computed from the inventory.
   const aboutToolsTitle = toolsGroup?.title ?? ''
+  // F6 commands & automation group (workflows/aliases/autosuggest/A2A/SWE),
+  // identified by its stable row id — GUI render mirrors it read-only.
+  const commandsGroup = aboutTab.groups.find((g) => g.rows.some((r) => r.id === 'about.commands'))
+  const aboutCommandGroups: GuiSettingsGroupMirror[] = commandsGroup
+    ? [
+        {
+          title: commandsGroup.title ?? '',
+          rows: commandsGroup.rows.map((r) => ({
+            id: r.id,
+            name: r.name,
+            value: r.value,
+            note: r.note ?? '',
+          })),
+        },
+      ]
+    : []
 
   const mainIsPt = resolveLanguage(tuiPrefs.layout?.language) === 'pt-BR'
 
@@ -1952,6 +2098,40 @@ async function readSnapshotFromDisk(directory: string): Promise<GuiSnapshot> {
   let steps: GuiStepItem[] = []
   let stepsCorrupt = false
   let gateSummary = ''
+  // F3/F5 additive cockpit projections (read-only mirrors; empty defaults
+  // keep the Flightdeck sections honest when the snapshot build fails).
+  let deepwork: GuiDeepworkMirror = {
+    state: 'empty',
+    totalPlans: 0,
+    corruptCount: 0,
+    overflowCount: 0,
+    plans: [],
+  }
+  let waterfall: GuiWaterfallMirror = {
+    state: 'empty',
+    corruptLines: 0,
+    scannedLines: 0,
+    spans: [],
+  }
+  let audit: GuiAuditMirror = {
+    approvalsSummary: {
+      pendingCount: 0,
+      corrupt: false,
+      state: 'empty',
+      totalCheckpoints: 0,
+      overflowCount: 0,
+      corruptEntries: 0,
+    },
+    pending: [],
+    history: [],
+    decisionsTotal: 0,
+    decisionsInvalidHash: 0,
+    decisionsRecent: [],
+    counselTotal: 0,
+    counselRecent: [],
+    verdictsRecent: [],
+    designEvidence: { state: 'empty', recordedRuns: 0 },
+  }
   let surfaces: GuiSnapshot['surfaces'] = []
   let outcomeThreads: GuiSnapshot['outcomeThreads'] = {
     totalMessages: 0,
@@ -1978,9 +2158,127 @@ async function readSnapshotFromDisk(directory: string): Promise<GuiSnapshot> {
       objective: st.objective.slice(0, 120),
       mutatedCount: st.mutatedCount,
       ...(st.receiptId ? { receiptId: st.receiptId } : {}),
+      ...(st.bestOfN ? { bestOfN: { ...st.bestOfN } } : {}),
     }))
     stepsCorrupt = cockpit.flightdeck.stepsCorrupt
     gateSummary = cockpit.flightdeck.gateSummary
+    if (cockpit.deepwork) {
+      deepwork = {
+        state: cockpit.deepwork.state,
+        totalPlans: cockpit.deepwork.totalPlans,
+        corruptCount: cockpit.deepwork.corruptCount,
+        overflowCount: cockpit.deepwork.overflowCount,
+        plans: cockpit.deepwork.plans.slice(0, 20).map((plan) => ({
+          slug: plan.slug,
+          title: plan.title,
+          state: plan.state,
+          tasksDone: plan.tasksDone,
+          tasksTotal: plan.tasksTotal,
+          tasksBlocked: plan.tasksBlocked,
+          tasksTruncated: plan.tasksTruncated,
+          tasks: plan.tasks.slice(0, 8).map((task) => ({
+            id: task.id,
+            state: task.state,
+            title: task.title,
+          })),
+          pendingDecisionCount: plan.pendingDecisionCount,
+          pendingDecisions: plan.pendingDecisions.slice(0, 5).map((dec) => ({
+            id: dec.id,
+            question: dec.question,
+          })),
+          doneWhenCount: plan.doneWhenCount,
+          updatedAt: plan.updatedAt,
+          journalTail: plan.journalTail.slice(-3).map((ev) => ({
+            type: ev.type,
+            timestamp: ev.timestamp,
+            ...(ev.taskId ? { taskId: ev.taskId } : {}),
+          })),
+          ...(plan.error ? { error: plan.error } : {}),
+        })),
+      }
+    }
+    if (cockpit.flightdeck.waterfall) {
+      const wf = cockpit.flightdeck.waterfall
+      waterfall = {
+        state: wf.state,
+        corruptLines: wf.corruptLines,
+        scannedLines: wf.scannedLines,
+        spans: wf.spans.slice(-8).map((span) => ({
+          operationName: span.operationName,
+          traceId: span.traceId,
+          spanId: span.spanId,
+          ...(span.parentSpanId ? { parentSpanId: span.parentSpanId } : {}),
+          durationMs: span.durationMs,
+          status: span.status,
+        })),
+      }
+    }
+    if (cockpit.audit) {
+      const checkpoints = cockpit.audit.approvals.checkpoints
+      const toApprovalRow = (cp: (typeof checkpoints)[number]) => ({
+        id: cp.id,
+        status: cp.status,
+        ...(cp.tool ? { tool: cp.tool } : {}),
+        ...(cp.stepKey ? { stepKey: cp.stepKey } : {}),
+      })
+      audit = {
+        approvalsSummary: { ...cockpit.audit.approvalsSummary },
+        ...(cockpit.audit.approvals.error ? { approvalsError: cockpit.audit.approvals.error } : {}),
+        pending: checkpoints
+          .filter((cp) => cp.status === 'pending')
+          .slice(0, 5)
+          .map((cp) => ({
+            ...toApprovalRow(cp),
+            ...(cp.expiresInMs !== undefined ? { expiresInMs: cp.expiresInMs } : {}),
+          })),
+        history: checkpoints
+          .filter((cp) => cp.status !== 'pending')
+          .slice(0, 5)
+          .map((cp) => ({
+            ...toApprovalRow(cp),
+            ...(cp.approver ? { approver: cp.approver } : {}),
+            ...(cp.reason ? { reason: cp.reason } : {}),
+          })),
+        decisionsTotal: cockpit.audit.decisions.totalDecisions,
+        decisionsInvalidHash: cockpit.audit.decisions.invalidHashCount,
+        decisionsRecent: cockpit.audit.decisionsRecent.map((d) => ({
+          decision: d.decision,
+          effect: d.effect,
+          policyVersion: d.policyVersion,
+          sessionID: d.sessionID,
+          hashValid: d.hashValid,
+        })),
+        counselTotal: cockpit.audit.counselTotal ?? 0,
+        counselRecent: (cockpit.audit.counselRecent ?? []).map((c) => ({
+          decision: c.decision,
+          tierLabel: c.tierLabel,
+          policyVersion: c.policyVersion,
+          sessionID: c.sessionID,
+          verdict: c.verdict,
+          hashValid: c.hashValid,
+          ts: c.ts,
+        })),
+        verdictsRecent: cockpit.audit.verdictsRecent.map((v) => ({
+          verdict: v.verdict,
+          summary: v.summary,
+          agent: v.agent,
+          severity: v.severity,
+          ...(v.lensBreakdown
+            ? {
+                lensBreakdown: v.lensBreakdown.map((lens) => ({
+                  lens: lens.lens,
+                  count: lens.count,
+                  ruleIds: [...lens.ruleIds],
+                })),
+              }
+            : {}),
+        })),
+        designEvidence: { ...cockpit.audit.designEvidence },
+        ...(cockpit.audit.teamwork
+          ? { teamwork: { boardMessageCount: cockpit.audit.teamwork.boardMessageCount } }
+          : {}),
+      }
+    }
     surfaces = cockpit.overview.surfaces.map((s) => ({ label: s.label, status: s.status }))
     outcomeThreads = {
       totalMessages: cockpit.threads.totalMessages,
@@ -2021,6 +2319,42 @@ async function readSnapshotFromDisk(directory: string): Promise<GuiSnapshot> {
     }
   }
   const { todayCostUSD, monthCostUSD, modelSpend } = costs
+
+  // F4 autonomy read-only groups (persisted goals + schedules) via the
+  // shared tab builder — GUI Settings renders these rows without actions.
+  const autonomyTab = buildAutonomyTab({
+    goalLoop,
+    budgets,
+    goalLoopRestartPending: guiGoalLoopRestartPending,
+    languagePref: mainIsPt ? 'pt-BR' : 'en',
+    goals: listPersistedGoals(root),
+    schedules: listSchedules(root),
+  })
+  const autonomyReadOnlyGroups: GuiSettingsGroupMirror[] = autonomyTab.groups
+    .filter((g) =>
+      g.rows.some(
+        (r) => r.id.startsWith('autonomy.goals.') || r.id.startsWith('autonomy.schedules.'),
+      ),
+    )
+    .map((g) => ({
+      title: g.title ?? '',
+      rows: g.rows.map((r) => ({ id: r.id, name: r.name, value: r.value, note: r.note ?? '' })),
+    }))
+
+  // F4 artifacts subsections (stats lines without a query; the artifacts
+  // search box drives a read-only runAction lookup — see below).
+  let memorySectionLines: string[] = []
+  let playbookSectionLines: string[] = []
+  try {
+    memorySectionLines = buildMemorySectionLines(root, { isPt: mainIsPt })
+  } catch {
+    /* fail-open: section stays empty */
+  }
+  try {
+    playbookSectionLines = buildPlaybooksSectionLines(root, { isPt: mainIsPt })
+  } catch {
+    /* fail-open: section stays empty */
+  }
 
   return {
     messages,
@@ -2073,6 +2407,13 @@ async function readSnapshotFromDisk(directory: string): Promise<GuiSnapshot> {
     aboutToolsTitle,
     behaviorsGlobal,
     behaviorsProject,
+    deepwork,
+    waterfall,
+    audit,
+    autonomyReadOnlyGroups,
+    aboutCommandGroups,
+    memorySectionLines,
+    playbookSectionLines,
   }
 }
 
@@ -2347,6 +2688,14 @@ async function runActionOnDisk(payloadRaw: string): Promise<string> {
       }
     }
 
+    if (payload.action === 'read-memory-search') {
+      const query = String((payload as { query?: string }).query ?? '')
+      const isPt = resolveLanguage(readTuiPrefsFromDisk().layout?.language) === 'pt-BR'
+      // Read-only: stats + FTS hits + 1-hop neighbors as builder lines.
+      const lines = buildMemorySectionLines(root, { query, isPt })
+      return JSON.stringify({ ok: true, lines })
+    }
+
     if (payload.action === 'update-check') {
       const prev = readUpdateCheckState()
       let latest: string | null = null
@@ -2512,6 +2861,31 @@ const [sharedSnapshot, setSharedSnapshot] = createSignal<GuiSnapshot>({
     enabled: true,
     projectOverride: false,
   })),
+  deepwork: { state: 'empty', totalPlans: 0, corruptCount: 0, overflowCount: 0, plans: [] },
+  waterfall: { state: 'empty', corruptLines: 0, scannedLines: 0, spans: [] },
+  audit: {
+    approvalsSummary: {
+      pendingCount: 0,
+      corrupt: false,
+      state: 'empty',
+      totalCheckpoints: 0,
+      overflowCount: 0,
+      corruptEntries: 0,
+    },
+    pending: [],
+    history: [],
+    decisionsTotal: 0,
+    decisionsInvalidHash: 0,
+    decisionsRecent: [],
+    counselTotal: 0,
+    counselRecent: [],
+    verdictsRecent: [],
+    designEvidence: { state: 'empty', recordedRuns: 0 },
+  },
+  autonomyReadOnlyGroups: [],
+  aboutCommandGroups: [],
+  memorySectionLines: [],
+  playbookSectionLines: [],
 })
 
 const [activeDirectory, setActiveDirectory] = createSignal('')
@@ -2975,6 +3349,8 @@ function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => s
   const [quickReply, setQuickReply] = createSignal('')
   const [artifactFilter, setArtifactFilter] = createSignal<'all' | 'plan' | 'report' | 'adr'>('all')
   const [artifactQuery, setArtifactQuery] = createSignal('')
+  const [expandedDeepwork, setExpandedDeepwork] = createSignal<string | null>(null)
+  const [memorySearchLines, setMemorySearchLines] = createSignal<string[]>([])
   const [openArtifact, setOpenArtifact] = createSignal<{
     id: string
     title: string
@@ -3051,6 +3427,37 @@ function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => s
   }
 
   const effectiveDirectory = () => resolveActiveDirectory(props.ctx, props.directory)
+
+  // F4 memory search follows the artifacts search box (read-only runAction;
+  // empty query falls back to the snapshot stats lines).
+  let memorySearchSeq = 0
+  createEffect(() => {
+    const query = artifactQuery().trim()
+    if (subTab() !== 'artifacts' || query === '') {
+      setMemorySearchLines([])
+      return
+    }
+    const seq = ++memorySearchSeq
+    const timer = setTimeout(() => {
+      void (async () => {
+        try {
+          const raw = await props.ctx.main(PantheonBridge).runAction(
+            JSON.stringify({
+              directory: effectiveDirectory(),
+              action: 'read-memory-search',
+              query,
+            }),
+          )
+          if (seq !== memorySearchSeq) return
+          const res = JSON.parse(raw) as { ok?: boolean; lines?: string[] }
+          setMemorySearchLines(res.ok && Array.isArray(res.lines) ? res.lines : [])
+        } catch {
+          if (seq === memorySearchSeq) setMemorySearchLines([])
+        }
+      })()
+    }, 300)
+    onCleanup(() => clearTimeout(timer))
+  })
   const canPickFolder = () => typeof props.ctx.desktop?.pick === 'function'
   let refreshSeq = 0
   let lastHostDir = ''
@@ -6005,6 +6412,18 @@ function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => s
                 <div style={{ 'font-size': '11.5px', color: 'var(--text-weak, #888)' }}>
                   {st.objective}
                 </div>
+                <Show when={st.bestOfN}>
+                  {(bon) => (
+                    <div
+                      style={{
+                        'font-family': 'var(--font-mono, monospace)',
+                        'font-size': '11px',
+                      }}
+                    >
+                      {`best-of-n: ${formatBestOfNOutcome(bon())}`}
+                    </div>
+                  )}
+                </Show>
                 <div style={{ display: 'flex', 'flex-wrap': 'wrap', gap: '6px' }}>
                   <button
                     type="button"
@@ -6026,6 +6445,461 @@ function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => s
               </div>
             )}
           </For>
+
+          {/* F3/F5 read-only mirrors: Deepwork plans, Waterfall strip, Audit. */}
+          <div style={sectionLabelStyle}>{tr('Deepwork Plans', 'Planos Deepwork')}</div>
+          <div style={cardStyle}>
+            <div style={rowStyle}>
+              <span style={{ 'font-weight': 600 }}>
+                {tr('Deepwork Plans (read-only)', 'Planos Deepwork (somente leitura)')}
+              </span>
+              <span
+                style={{ ...badgeStyle('muted'), 'font-family': 'var(--font-mono, monospace)' }}
+              >
+                {sharedSnapshot().deepwork.totalPlans}
+              </span>
+            </div>
+            <Show when={sharedSnapshot().deepwork.corruptCount > 0}>
+              <div
+                style={{
+                  'border-left': `3px solid ${guiAccents().bad}`,
+                  color: guiAccents().bad,
+                  'font-size': '11.5px',
+                }}
+              >
+                {tr(
+                  `⚠ ${sharedSnapshot().deepwork.corruptCount} corrupt deepwork plan(s) — plan.json unreadable, state unknown (not empty)`,
+                  `⚠ ${sharedSnapshot().deepwork.corruptCount} plano(s) deepwork corrompido(s) — plan.json ilegível, estado desconhecido (não vazio)`,
+                )}
+              </div>
+            </Show>
+            <For
+              each={sharedSnapshot().deepwork.plans}
+              fallback={
+                <div style={{ color: 'var(--text-weak, #888)', 'font-size': '11.5px' }}>
+                  {tr(
+                    '○ no deepwork plans (plan.json) yet',
+                    '○ nenhum plano deepwork (plan.json) ainda',
+                  )}
+                </div>
+              }
+            >
+              {(plan) => {
+                const expanded = () => expandedDeepwork() === plan.slug
+                return (
+                  <div style={{ display: 'flex', 'flex-direction': 'column', gap: '4px' }}>
+                    <button
+                      type="button"
+                      aria-expanded={expanded()}
+                      aria-label={plan.slug}
+                      onClick={() =>
+                        setExpandedDeepwork((cur) => (cur === plan.slug ? null : plan.slug))
+                      }
+                      style={{
+                        ...pillButtonStyle(expanded()),
+                        'min-height': '24px',
+                        'text-align': 'left' as const,
+                      }}
+                    >
+                      {`${expanded() ? '▾' : '▸'} ${plan.slug} — ${plan.title}`}
+                    </button>
+                    <div style={{ display: 'flex', 'flex-wrap': 'wrap', gap: '4px' }}>
+                      <span style={badgeStyle('info2')}>
+                        {`[${plan.tasksDone}/${plan.tasksTotal} ${tr('done', 'concluídas')}]`}
+                      </span>
+                      <span style={badgeStyle(plan.pendingDecisionCount > 0 ? 'warn' : 'ok')}>
+                        {plan.pendingDecisionCount > 0
+                          ? tr(
+                              `⚠ ${plan.pendingDecisionCount} decision(s) pending`,
+                              `⚠ ${plan.pendingDecisionCount} decisão(ões) pendente(s)`,
+                            )
+                          : tr('✓ decisions clear', '✓ decisões em dia')}
+                      </span>
+                      <Show when={plan.tasksBlocked > 0}>
+                        <span style={badgeStyle('bad')}>
+                          {tr(
+                            `[blocked/failed ${plan.tasksBlocked}]`,
+                            `[bloqueadas/falhas ${plan.tasksBlocked}]`,
+                          )}
+                        </span>
+                      </Show>
+                      <Show when={plan.state === 'corrupt'}>
+                        <span style={badgeStyle('bad')}>{tr('[corrupt]', '[corrompido]')}</span>
+                      </Show>
+                      <Show when={plan.state === 'empty'}>
+                        <span style={badgeStyle('muted')}>{tr('[empty]', '[vazio]')}</span>
+                      </Show>
+                      <Show when={plan.updatedAt}>
+                        <span style={badgeStyle('muted')}>{`updated=${plan.updatedAt}`}</span>
+                      </Show>
+                    </div>
+                    <Show when={plan.state === 'corrupt'}>
+                      <div style={{ color: guiAccents().bad, 'font-size': '11.5px' }}>
+                        {tr(
+                          `⚠ corrupt plan.json — state unknown${plan.error ? `: ${plan.error}` : ''}`,
+                          `⚠ plan.json corrompido — estado desconhecido${plan.error ? `: ${plan.error}` : ''}`,
+                        )}
+                      </div>
+                    </Show>
+                    <Show when={expanded()}>
+                      <div style={{ display: 'flex', 'flex-direction': 'column', gap: '2px' }}>
+                        <For each={plan.tasks}>
+                          {(task) => (
+                            <div
+                              style={{
+                                'font-size': '11.5px',
+                                color: 'var(--text-weak, #888)',
+                              }}
+                            >
+                              {`[${task.state}] ${task.id} ${task.title}`}
+                            </div>
+                          )}
+                        </For>
+                        <Show when={plan.tasksTotal > plan.tasks.length}>
+                          <div style={{ 'font-size': '11.5px', color: 'var(--text-weak, #888)' }}>
+                            {tr(
+                              `+${plan.tasksTotal - plan.tasks.length} more task(s) (showing ${plan.tasks.length} of ${plan.tasksTotal})`,
+                              `+${plan.tasksTotal - plan.tasks.length} tarefa(s) a mais (mostrando ${plan.tasks.length} de ${plan.tasksTotal})`,
+                            )}
+                          </div>
+                        </Show>
+                        <Show when={plan.tasksTruncated}>
+                          <div style={{ 'font-size': '11.5px', color: 'var(--text-weak, #888)' }}>
+                            {tr('tasks capped at 50 in state', 'tarefas limitadas a 50 no estado')}
+                          </div>
+                        </Show>
+                        <Show
+                          when={plan.pendingDecisions.length > 0}
+                          fallback={
+                            <div style={{ 'font-size': '11.5px', color: 'var(--text-weak, #888)' }}>
+                              {tr('✓ no pending decisions', '✓ nenhuma decisão pendente')}
+                            </div>
+                          }
+                        >
+                          <For each={plan.pendingDecisions}>
+                            {(dec) => (
+                              <div
+                                style={{
+                                  'font-size': '11.5px',
+                                  color: guiAccents().warn,
+                                }}
+                              >
+                                {`[pending ${dec.id}] ${dec.question}`}
+                              </div>
+                            )}
+                          </For>
+                          <Show when={plan.pendingDecisionCount > 5}>
+                            <div style={{ 'font-size': '11.5px', color: 'var(--text-weak, #888)' }}>
+                              {tr(
+                                `+${plan.pendingDecisionCount - 5} more pending decision(s) (showing 5 of ${plan.pendingDecisionCount})`,
+                                `+${plan.pendingDecisionCount - 5} mais decisão(ões) pendente(s) (mostrando 5 de ${plan.pendingDecisionCount})`,
+                              )}
+                            </div>
+                          </Show>
+                        </Show>
+                        <div style={{ 'font-size': '11.5px', color: 'var(--text-weak, #888)' }}>
+                          {tr(
+                            `done_when: ${plan.doneWhenCount} completion criteria`,
+                            `done_when: ${plan.doneWhenCount} critério(s) de conclusão`,
+                          )}
+                        </div>
+                        <For each={plan.journalTail}>
+                          {(ev) => (
+                            <div
+                              style={{
+                                'font-size': '11.5px',
+                                color: 'var(--text-weak, #888)',
+                                'font-family': 'var(--font-mono, monospace)',
+                              }}
+                            >
+                              {`journal: ${ev.type} @${ev.timestamp || '?'}${ev.taskId ? ` task=${ev.taskId}` : ''}`}
+                            </div>
+                          )}
+                        </For>
+                      </div>
+                    </Show>
+                  </div>
+                )
+              }}
+            </For>
+            <Show when={sharedSnapshot().deepwork.overflowCount > 0}>
+              <div style={{ 'font-size': '11.5px', color: 'var(--text-weak, #888)' }}>
+                {tr(
+                  `+${sharedSnapshot().deepwork.overflowCount} more deepwork plan(s) not listed (cap 20)`,
+                  `+${sharedSnapshot().deepwork.overflowCount} plano(s) deepwork não listados (limite 20)`,
+                )}
+              </div>
+            </Show>
+          </div>
+
+          <div style={sectionLabelStyle}>{tr('Waterfall / Traces', 'Cascata / Rastros')}</div>
+          <div style={cardStyle}>
+            <div style={rowStyle}>
+              <span style={{ 'font-weight': 600 }}>
+                {tr('Waterfall spans (read-only)', 'Spans da cascata (somente leitura)')}
+              </span>
+              <span
+                style={{ ...badgeStyle('muted'), 'font-family': 'var(--font-mono, monospace)' }}
+              >
+                {sharedSnapshot().waterfall.spans.length}
+              </span>
+            </div>
+            <Show when={sharedSnapshot().waterfall.state === 'corrupt'}>
+              <div
+                style={{
+                  'border-left': `3px solid ${guiAccents().bad}`,
+                  color: guiAccents().bad,
+                  'font-size': '11.5px',
+                }}
+              >
+                {tr(
+                  `⚠ waterfall.jsonl corrupt — no valid spans (corrupt lines skipped: ${sharedSnapshot().waterfall.corruptLines})`,
+                  `⚠ waterfall.jsonl corrompido — nenhum span válido (linhas corrompidas ignoradas: ${sharedSnapshot().waterfall.corruptLines})`,
+                )}
+              </div>
+            </Show>
+            <Show
+              when={sharedSnapshot().waterfall.spans.length > 0}
+              fallback={
+                <div style={{ color: 'var(--text-weak, #888)', 'font-size': '11.5px' }}>
+                  {tr('○ no waterfall spans yet', '○ nenhum span de cascata ainda')}
+                </div>
+              }
+            >
+              <div style={{ display: 'flex', 'flex-direction': 'column', gap: '4px' }}>
+                <For each={sharedSnapshot().waterfall.spans}>
+                  {(span) => (
+                    <div
+                      style={{
+                        display: 'flex',
+                        'align-items': 'center',
+                        gap: '6px',
+                        'flex-wrap': 'wrap',
+                        'font-size': '11px',
+                        'font-family': 'var(--font-mono, monospace)',
+                        color: 'var(--text-weak, #888)',
+                      }}
+                    >
+                      <span style={badgeStyle(span.status === 'error' ? 'bad' : 'ok')}>
+                        {`${span.status === 'error' ? '✗' : '✓'} ${span.status}`}
+                      </span>
+                      <span>
+                        {`${span.operationName} trace=${span.traceId.slice(0, 8)} span=${span.spanId.slice(0, 8)} parent=${span.parentSpanId ? span.parentSpanId.slice(0, 8) : 'root'} ${Math.round(span.durationMs)}ms`}
+                      </span>
+                    </div>
+                  )}
+                </For>
+              </div>
+            </Show>
+            <Show when={sharedSnapshot().waterfall.corruptLines > 0}>
+              <div style={{ 'font-size': '11.5px', color: 'var(--text-weak, #888)' }}>
+                {tr(
+                  `corrupt lines skipped: ${sharedSnapshot().waterfall.corruptLines}`,
+                  `linhas corrompidas ignoradas: ${sharedSnapshot().waterfall.corruptLines}`,
+                )}
+              </div>
+            </Show>
+          </div>
+
+          <div style={sectionLabelStyle}>{t(I18N.cockpit.auditTitle, guiLang())}</div>
+          <div style={cardStyle}>
+            <div style={rowStyle}>
+              <span style={{ 'font-weight': 600 }}>
+                {`${t(I18N.cockpit.auditTitle, guiLang())} (${sharedSnapshot().audit.approvalsSummary.pendingCount} ${tr('pending', 'pendentes')})`}
+              </span>
+            </div>
+            <div style={{ 'font-size': '11px', color: 'var(--text-weak, #888)' }}>
+              {t(I18N.cockpit.auditReadOnlyNote, guiLang())}
+            </div>
+
+            <div style={{ 'font-weight': 600, 'font-size': '12px' }}>
+              {t(I18N.cockpit.approvalsTitle, guiLang())}
+            </div>
+            <Show when={sharedSnapshot().audit.approvalsSummary.corrupt}>
+              <div style={{ color: guiAccents().bad, 'font-size': '11.5px' }}>
+                {tr(
+                  `⚠ approval-checkpoints.json corrupt — state unknown (not empty) (${sharedSnapshot().audit.approvalsSummary.corruptEntries} corrupt entr(ies))${sharedSnapshot().audit.approvalsError ? `: ${sharedSnapshot().audit.approvalsError}` : ''}`,
+                  `⚠ approval-checkpoints.json corrompido — estado desconhecido (não vazio) (${sharedSnapshot().audit.approvalsSummary.corruptEntries} registro(s) corrompido(s))${sharedSnapshot().audit.approvalsError ? `: ${sharedSnapshot().audit.approvalsError}` : ''}`,
+                )}
+              </div>
+            </Show>
+            <For
+              each={sharedSnapshot().audit.pending}
+              fallback={
+                <div style={{ 'font-size': '11.5px', color: 'var(--text-weak, #888)' }}>
+                  {t(I18N.cockpit.noPendingApprovals, guiLang())}
+                </div>
+              }
+            >
+              {(cp) => (
+                <div style={{ ...rowStyle, 'font-size': '11.5px' }}>
+                  <span style={{ 'font-family': 'var(--font-mono, monospace)' }}>
+                    {`[${cp.status}] ${cp.id.slice(0, 16)} ${cp.tool ?? cp.stepKey ?? 'approval'}${cp.stepKey && cp.tool ? ` · ${cp.stepKey}` : ''}`}
+                  </span>
+                  <span style={badgeStyle('warn')}>
+                    {formatApprovalCountdown(cp.expiresInMs ?? 0, guiLang() === 'pt-BR')}
+                  </span>
+                </div>
+              )}
+            </For>
+            <Show when={sharedSnapshot().audit.approvalsSummary.pendingCount > 5}>
+              <div style={{ 'font-size': '11.5px', color: 'var(--text-weak, #888)' }}>
+                {tr(
+                  `+${sharedSnapshot().audit.approvalsSummary.pendingCount - 5} more pending approval(s) not listed`,
+                  `+${sharedSnapshot().audit.approvalsSummary.pendingCount - 5} aprovação(ões) pendente(s) não listada(s)`,
+                )}
+              </div>
+            </Show>
+            <Show when={sharedSnapshot().audit.history.length > 0}>
+              <div style={{ 'font-size': '11.5px', color: 'var(--text-weak, #888)' }}>
+                {tr('History', 'Histórico')}
+              </div>
+              <For each={sharedSnapshot().audit.history}>
+                {(cp) => (
+                  <div
+                    style={{
+                      'font-size': '11.5px',
+                      color: 'var(--text-weak, #888)',
+                      'font-family': 'var(--font-mono, monospace)',
+                    }}
+                  >
+                    {`[${cp.status}] ${cp.id.slice(0, 16)} ${cp.tool ?? cp.stepKey ?? 'approval'}${cp.stepKey && cp.tool ? ` · ${cp.stepKey}` : ''}${cp.approver ? ` · ${cp.approver}` : ''}${cp.reason ? ` · ${cp.reason}` : ''}`}
+                  </div>
+                )}
+              </For>
+            </Show>
+
+            <div style={{ 'font-weight': 600, 'font-size': '12px' }}>
+              {`${t(I18N.cockpit.policyReceiptsTitle, guiLang())} (${sharedSnapshot().audit.decisionsTotal})`}
+            </div>
+            <Show when={sharedSnapshot().audit.decisionsInvalidHash > 0}>
+              <div style={{ color: guiAccents().bad, 'font-size': '11.5px' }}>
+                {tr(
+                  `⚠ ${sharedSnapshot().audit.decisionsInvalidHash} receipt(s) with invalid hash — listed, not trusted`,
+                  `⚠ ${sharedSnapshot().audit.decisionsInvalidHash} recibo(s) com hash inválido — listados, não confiáveis`,
+                )}
+              </div>
+            </Show>
+            <For
+              each={sharedSnapshot().audit.decisionsRecent}
+              fallback={
+                <div style={{ 'font-size': '11.5px', color: 'var(--text-weak, #888)' }}>
+                  {t(I18N.cockpit.noPolicyDecisions, guiLang())}
+                </div>
+              }
+            >
+              {(d) => (
+                <div
+                  style={{
+                    'font-size': '11.5px',
+                    'font-family': 'var(--font-mono, monospace)',
+                    color: d.hashValid ? 'var(--text-weak, #888)' : guiAccents().bad,
+                  }}
+                >
+                  {`✓/✗ ${d.decision} → ${d.effect} · policy v${d.policyVersion} · ses ${d.sessionID.slice(0, 12)} · hash ${d.hashValid ? '✓' : '✗'}`}
+                </div>
+              )}
+            </For>
+            <Show
+              when={
+                sharedSnapshot().audit.decisionsTotal >
+                sharedSnapshot().audit.decisionsRecent.length
+              }
+            >
+              <div style={{ 'font-size': '11.5px', color: 'var(--text-weak, #888)' }}>
+                {tr(
+                  `+${sharedSnapshot().audit.decisionsTotal - sharedSnapshot().audit.decisionsRecent.length} more receipt(s) not listed`,
+                  `+${sharedSnapshot().audit.decisionsTotal - sharedSnapshot().audit.decisionsRecent.length} recibo(s) não listados`,
+                )}
+              </div>
+            </Show>
+
+            <div style={{ 'font-weight': 600, 'font-size': '12px' }}>
+              {`${t(I18N.cockpit.counselTitle, guiLang())} (${sharedSnapshot().audit.counselTotal})`}
+            </div>
+            <For
+              each={sharedSnapshot().audit.counselRecent}
+              fallback={
+                <div style={{ 'font-size': '11.5px', color: 'var(--text-weak, #888)' }}>
+                  {t(I18N.cockpit.noCounselReceipts, guiLang())}
+                </div>
+              }
+            >
+              {(c) => (
+                <div
+                  style={{
+                    'font-size': '11.5px',
+                    'font-family': 'var(--font-mono, monospace)',
+                    color: c.hashValid ? 'var(--text-weak, #888)' : guiAccents().bad,
+                  }}
+                >
+                  {`counsel ${c.tierLabel} · policy v${c.policyVersion} · ses ${c.sessionID.slice(0, 12)} · hash ${c.hashValid ? '✓' : '✗'}`}
+                </div>
+              )}
+            </For>
+            <Show when={sharedSnapshot().audit.teamwork !== undefined}>
+              <div style={{ 'font-size': '11.5px', color: 'var(--text-weak, #888)' }}>
+                {t(I18N.cockpit.teamworkSummary, guiLang()).replaceAll(
+                  '{n}',
+                  String(sharedSnapshot().audit.teamwork?.boardMessageCount ?? 0),
+                )}
+              </div>
+            </Show>
+
+            <div style={{ 'font-weight': 600, 'font-size': '12px' }}>
+              {`${t(I18N.cockpit.reviewVerdictsTitle, guiLang())} (${sharedSnapshot().audit.verdictsRecent.length})`}
+            </div>
+            <For
+              each={sharedSnapshot().audit.verdictsRecent}
+              fallback={
+                <div style={{ 'font-size': '11.5px', color: 'var(--text-weak, #888)' }}>
+                  {t(I18N.cockpit.noReviewVerdicts, guiLang())}
+                </div>
+              }
+            >
+              {(v) => (
+                <div style={{ display: 'flex', 'flex-direction': 'column', gap: '2px' }}>
+                  <div
+                    style={{
+                      'font-size': '11.5px',
+                      color: v.severity === 'error' ? guiAccents().bad : 'var(--text-weak, #888)',
+                    }}
+                  >
+                    {`[${v.verdict}] @${v.agent}: ${v.summary}`}
+                  </div>
+                  <Show
+                    when={(v.lensBreakdown?.length ?? 0) > 0}
+                    fallback={
+                      <div style={{ 'font-size': '11px', color: 'var(--text-weak, #888)' }}>
+                        {t(I18N.cockpit.summaryOnlyNoLens, guiLang())}
+                      </div>
+                    }
+                  >
+                    <For each={v.lensBreakdown ?? []}>
+                      {(lens) => (
+                        <div
+                          style={{
+                            'font-size': '11px',
+                            color: 'var(--text-weak, #888)',
+                            'font-family': 'var(--font-mono, monospace)',
+                          }}
+                        >
+                          {`lens ${lens.lens}: ${lens.count} finding(s)${lens.ruleIds.length > 0 ? ` (${lens.ruleIds.join(', ')})` : ''}`}
+                        </div>
+                      )}
+                    </For>
+                  </Show>
+                </div>
+              )}
+            </For>
+
+            <div style={{ 'font-weight': 600, 'font-size': '12px' }}>
+              {t(I18N.cockpit.designEvidenceTitle, guiLang())}
+            </div>
+            <div style={{ 'font-size': '11.5px', color: 'var(--text-weak, #888)' }}>
+              {t(I18N.cockpit.designEvidenceEmpty, guiLang())}
+            </div>
+          </div>
         </div>
       </Show>
 
@@ -6246,6 +7120,67 @@ function PantheonCockpitView(props: { ctx: SetupContext<any>; directory: () => s
                 </For>
                 <Show when={artifactError()}>
                   <div style={{ color: guiAccents().bad }}>{artifactError()}</div>
+                </Show>
+                {/* F4 read-only subsections: memory stats/search (search box
+                    above drives the runAction lookup) + playbook excerpts.
+                    Anti-pattern rule content never reaches these lines. */}
+                <Show
+                  when={
+                    memorySearchLines().length > 0 || sharedSnapshot().memorySectionLines.length > 0
+                  }
+                >
+                  <div style={cardStyle}>
+                    <div style={{ 'font-weight': 600 }}>
+                      {tr('Memory (read-only)', 'Memória (somente leitura)')}
+                    </div>
+                    <div style={{ display: 'flex', 'flex-direction': 'column', gap: '2px' }}>
+                      <For
+                        each={
+                          memorySearchLines().length > 0
+                            ? memorySearchLines()
+                            : sharedSnapshot().memorySectionLines
+                        }
+                      >
+                        {(line) => (
+                          <div
+                            style={{
+                              'font-family': 'var(--font-mono, monospace)',
+                              'font-size': '11px',
+                              'white-space': 'pre-wrap',
+                              'overflow-wrap': 'anywhere',
+                              color: 'var(--text-weak, #888)',
+                            }}
+                          >
+                            {line}
+                          </div>
+                        )}
+                      </For>
+                    </div>
+                  </div>
+                </Show>
+                <Show when={sharedSnapshot().playbookSectionLines.length > 0}>
+                  <div style={cardStyle}>
+                    <div style={{ 'font-weight': 600 }}>
+                      {tr('Playbooks (read-only)', 'Playbooks (somente leitura)')}
+                    </div>
+                    <div style={{ display: 'flex', 'flex-direction': 'column', gap: '2px' }}>
+                      <For each={sharedSnapshot().playbookSectionLines.slice(0, 48)}>
+                        {(line) => (
+                          <div
+                            style={{
+                              'font-family': 'var(--font-mono, monospace)',
+                              'font-size': '11px',
+                              'white-space': 'pre-wrap',
+                              'overflow-wrap': 'anywhere',
+                              color: 'var(--text-weak, #888)',
+                            }}
+                          >
+                            {line}
+                          </div>
+                        )}
+                      </For>
+                    </div>
+                  </div>
                 </Show>
               </>
             }
@@ -7250,7 +8185,12 @@ function PantheonSettingsControls(props: {
               <For each={sharedSnapshot().modelSpend}>
                 {(m) => (
                   <div style={{ ...rowStyle, 'font-size': '11px', 'font-family': 'monospace' }}>
-                    <span style={{ opacity: 0.9 }}>{`${m.providerID}/${m.modelID}`}</span>
+                    <span
+                      title={`${m.providerID}/${m.modelID}`}
+                      style={{ ...ellipsisTitleStyle, opacity: 0.9 }}
+                    >
+                      {`${m.providerID}/${m.modelID}`}
+                    </span>
                     <span style={{ opacity: 0.75 }}>
                       {`${(m.tokens / 1000).toFixed(1)}k tok · ${m.estimatedUsd !== undefined ? `$${m.estimatedUsd.toFixed(2)}` : tr('unpriced', 'sem preço')}`}
                     </span>
@@ -7284,7 +8224,10 @@ function PantheonSettingsControls(props: {
           </div>
         </div>
 
-        <div style={{ opacity: 0.75, 'font-size': '11px' }}>
+        <div
+          title={sharedSnapshot().presetProjectOverride ?? sharedSnapshot().activePreset}
+          style={{ opacity: 0.75, 'font-size': '11px' }}
+        >
           {`Preset: ${sharedSnapshot().presetProjectOverride ?? sharedSnapshot().activePreset} · ${tr('Decision', 'Decisão')}: ${sharedSnapshot().decisionEnabled ? sharedSnapshot().decisionMode : tr('off', 'desligado')} · ${tr('Overrides', 'Substituições')}: ${sharedSnapshot().overridesCount} · ${tr('Plans', 'Planos')}: ${sharedSnapshot().artifactsCount} · Jobs: ${sharedSnapshot().activeJobs.length}`}
         </div>
       </Show>
@@ -7402,7 +8345,7 @@ function PantheonSettingsControls(props: {
                 return (
                   <div style={rowStyle}>
                     <div style={{ display: 'flex', 'flex-direction': 'column' }}>
-                      <span>
+                      <span title={beh.title}>
                         {beh.title}
                         <Show when={beh.projectOverride}>
                           <span style={{ opacity: 0.65, 'font-size': '10px' }}>
@@ -7448,7 +8391,15 @@ function PantheonSettingsControls(props: {
             <span style={{ 'font-weight': 600 }}>
               {tr('Model Preset (Global)', 'Preset de Modelo (Global)')}
             </span>
-            <span style={{ opacity: 0.7, 'font-family': 'monospace', 'font-size': '11px' }}>
+            <span
+              title={sharedSnapshot().presetProjectOverride ?? sharedSnapshot().activePreset}
+              style={{
+                ...ellipsisTitleStyle,
+                opacity: 0.7,
+                'font-family': 'monospace',
+                'font-size': '11px',
+              }}
+            >
               {sharedSnapshot().presetProjectOverride
                 ? `${tr('project wins', 'projeto prevalece')}: ${sharedSnapshot().presetProjectOverride}`
                 : sharedSnapshot().activePreset}
@@ -7703,7 +8654,17 @@ function PantheonSettingsControls(props: {
             </button>
           </div>
           <Show when={sharedSnapshot().decisionCandidates.length > 0}>
-            <div style={{ opacity: 0.75, 'font-size': '11px', 'font-family': 'monospace' }}>
+            <div
+              title={sharedSnapshot()
+                .decisionCandidates.map((c) => `${c.provider}/${c.model}`)
+                .join(', ')}
+              style={{
+                ...ellipsisTitleStyle,
+                opacity: 0.75,
+                'font-size': '11px',
+                'font-family': 'monospace',
+              }}
+            >
               {`${tr('Candidates', 'Candidatos')}: ${sharedSnapshot()
                 .decisionCandidates.map((c) => `${c.provider}/${c.model}`)
                 .join(', ')}`}
@@ -7836,6 +8797,40 @@ function PantheonSettingsControls(props: {
             </div>
           </div>
         </div>
+
+        {/* F4 persisted goals/schedules (read-only mirror of the Autonomy tab groups). */}
+        <For each={sharedSnapshot().autonomyReadOnlyGroups}>
+          {(grp) => (
+            <div style={cardStyle}>
+              <div style={{ 'font-weight': 600 }}>{grp.title}</div>
+              <div style={{ opacity: 0.75, 'font-size': '11px' }}>
+                {tr(
+                  'Read-only — persisted on disk; schedule/goal editing is not available here.',
+                  'Somente leitura — persistido em disco; editar metas/agendamentos não está disponível aqui.',
+                )}
+              </div>
+              <For each={grp.rows}>
+                {(row) => (
+                  <div style={{ display: 'flex', 'flex-direction': 'column', gap: '2px' }}>
+                    <div style={rowStyle}>
+                      <span title={row.name} style={{ ...ellipsisTitleStyle }}>
+                        {row.name}
+                      </span>
+                      <span style={{ 'font-family': 'monospace', 'font-size': '11px' }}>
+                        {row.value}
+                      </span>
+                    </div>
+                    <Show when={row.note}>
+                      <span style={{ opacity: 0.65, 'font-size': '10px' }} title={row.note}>
+                        {row.note}
+                      </span>
+                    </Show>
+                  </div>
+                )}
+              </For>
+            </div>
+          )}
+        </For>
 
         <div style={cardStyle}>
           <div style={rowStyle}>
@@ -8095,6 +9090,45 @@ function PantheonSettingsControls(props: {
             )}
           </For>
         </div>
+
+        {/* F6 commands & automation (read-only mirror of the About group). */}
+        <For each={sharedSnapshot().aboutCommandGroups}>
+          {(grp) => (
+            <div style={cardStyle}>
+              <div style={{ 'font-weight': 600 }}>{grp.title}</div>
+              <For each={grp.rows}>
+                {(row) => (
+                  <div style={{ display: 'flex', 'flex-direction': 'column', gap: '2px' }}>
+                    <div style={rowStyle}>
+                      <span title={row.name} style={{ ...ellipsisTitleStyle }}>
+                        {row.name}
+                      </span>
+                      <span
+                        title={row.value}
+                        style={{
+                          ...ellipsisTitleStyle,
+                          'font-family': 'monospace',
+                          'font-size': '10px',
+                          opacity: 0.8,
+                        }}
+                      >
+                        {row.value}
+                      </span>
+                    </div>
+                    <Show when={row.note}>
+                      <span
+                        style={{ opacity: 0.65, 'font-size': '10px', 'font-family': 'monospace' }}
+                        title={row.note}
+                      >
+                        {row.note}
+                      </span>
+                    </Show>
+                  </div>
+                )}
+              </For>
+            </div>
+          )}
+        </For>
       </Show>
     </div>
   )
