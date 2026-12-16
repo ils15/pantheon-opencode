@@ -318,6 +318,120 @@ export const I18N = {
       pt: 'Portão de segurança',
     },
   },
+  aboutCommands: {
+    groupTitle: {
+      en: 'Commands & automation',
+      pt: 'Comandos & automação',
+    },
+    commandsName: {
+      en: 'Slash commands',
+      pt: 'Comandos slash',
+    },
+    commandsValue: {
+      en: '{n} commands · {a} aliases',
+      pt: '{n} comandos · {a} aliases',
+    },
+    workflowsName: {
+      en: 'Workflows',
+      pt: 'Workflows',
+    },
+    workflowsNoneValue: {
+      en: 'no manifests discovered',
+      pt: 'nenhum manifesto descoberto',
+    },
+    workflowsSummaryValue: {
+      en: '{n} manifest(s) · {ok} structural-ok',
+      pt: '{n} manifesto(s) · {ok} estrutural-ok',
+    },
+    workflowsStructuralNote: {
+      en: 'structural check only — full server validation runs in CI (check:workflows)',
+      pt: 'verificação estrutural apenas — validação completa do servidor roda no CI (check:workflows)',
+    },
+    workflowEntryValue: {
+      en: '{stages} stages · {source}',
+      pt: '{stages} estágios · {source}',
+    },
+    workflowSourceBuiltin: {
+      en: 'builtin',
+      pt: 'embutido',
+    },
+    workflowSourceProject: {
+      en: 'project',
+      pt: 'projeto',
+    },
+    workflowStructuralOkNote: {
+      en: 'structural-ok',
+      pt: 'estrutural-ok',
+    },
+    workflowInvalidNote: {
+      en: 'invalid structure',
+      pt: 'estrutura inválida',
+    },
+    workflowsOverflowValue: {
+      en: '+{n} more not listed (cap 50)',
+      pt: '+{n} mais não listados (limite 50)',
+    },
+    autosuggestName: {
+      en: 'Command autosuggest',
+      pt: 'Sugestão de comandos',
+    },
+    autosuggestEnabledValue: {
+      en: 'enabled',
+      pt: 'ativado',
+    },
+    autosuggestDisabledValue: {
+      en: 'disabled',
+      pt: 'desativado',
+    },
+    autosuggestUnknownValue: {
+      en: 'unknown in this process',
+      pt: 'desconhecido neste processo',
+    },
+    autosuggestNote: {
+      en: 'kill-switch env PANTHEON_COMMAND_AUTOSUGGEST (0/false/off/no disables)',
+      pt: 'env de desligamento PANTHEON_COMMAND_AUTOSUGGEST (0/false/off/no desativa)',
+    },
+    autosuggestUnknownNote: {
+      en: 'environment not readable in this process',
+      pt: 'ambiente não legível neste processo',
+    },
+    counterName: {
+      en: 'Usage counter',
+      pt: 'Contador de uso',
+    },
+    counterValue: {
+      en: 'in-memory only',
+      pt: 'apenas em memória',
+    },
+    counterNote: {
+      en: 'host-session scoped — not readable from the TUI; never persisted',
+      pt: 'escopo da sessão do host — não legível pela TUI; nunca persistido',
+    },
+    a2aName: {
+      en: 'Experimental A2A',
+      pt: 'A2A experimental',
+    },
+    a2aValue: {
+      en: 'library only',
+      pt: 'apenas biblioteca',
+    },
+    a2aNote: {
+      en: 'library adapter, no serving endpoint',
+      pt: 'adaptador de biblioteca, sem endpoint de serviço',
+    },
+    sweEvalName: {
+      en: 'SWE-eval harness',
+      pt: 'Harness SWE-eval',
+    },
+    sweEvalValue: {
+      en: 'test-time only',
+      pt: 'apenas em tempo de teste',
+    },
+    sweEvalNote: {
+      en: 'results via execution receipts/baseline reports',
+      pt: 'resultados via recibos de execução/relatórios de baseline',
+    },
+  },
   cockpit: {
     attentionQueue: {
       en: 'Attention Queue',
@@ -438,6 +552,18 @@ export const I18N = {
     auditReadOnlyNote: {
       en: '  (read-only — approve/reject via the chat approval flow)',
       pt: '  (somente leitura — aprove/rejeite pelo fluxo de aprovação no chat)',
+    },
+    counselTitle: {
+      en: 'Counsel receipts',
+      pt: 'Recibos de conselho',
+    },
+    noCounselReceipts: {
+      en: '  ○ no counsel receipts recorded',
+      pt: '  ○ nenhum recibo de conselho registrado',
+    },
+    teamworkSummary: {
+      en: 'Teamwork · counsel lifecycle board messages: {n}',
+      pt: 'Teamwork · mensagens do board do ciclo de vida do conselho: {n}',
     },
   },
 } as const

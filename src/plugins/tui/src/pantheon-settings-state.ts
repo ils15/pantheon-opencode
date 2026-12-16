@@ -13,7 +13,13 @@
  * never changes before save.
  */
 
+import { I18N, t } from './settings-i18n.ts'
 import { cellWidth, GRAPHEMES } from './sidebar-width.ts'
+import {
+  discoverWorkflowManifests,
+  emptyWorkflowDiscovery,
+  type WorkflowDiscovery,
+} from './workflows-state.ts'
 
 // ── Name/value cell clamping (F2) ──────────────────────────────────────
 // One clamp, at the render site, measured in terminal cells (the sidebar's
@@ -533,6 +539,12 @@ export interface AboutTabExtra {
   decisionEnabled?: boolean
   j1Mode?: string
   languagePref?: string
+  /** Workspace for workflow discovery; defaults to `process.cwd()`. */
+  workspaceDir?: string
+  /** Precomputed discovery (tests); wins over `workspaceDir` scanning. */
+  workflowDiscovery?: WorkflowDiscovery
+  /** Env for the autosuggest kill-switch read; defaults to `process.env`. */
+  env?: Record<string, string | undefined>
 }
 
 /** One group of native tools exactly as the About tab lists it. */
@@ -609,6 +621,75 @@ export const NATIVE_TOOL_COUNT = NATIVE_TOOL_GROUPS.reduce(
   (total, group) => total + group.tools.length,
   0,
 )
+
+/** One canonical slash command (name + delegating aliases) as the About tab lists it. */
+export interface CanonicalSlashCommandReplica {
+  readonly name: string
+  readonly aliases?: readonly string[]
+}
+
+/**
+ * Static replica of `CANONICAL_SLASH_COMMANDS` (`src/plugin.ts:896`) — the
+ * TUI bundle cannot import the server module, so the About tab carries this
+ * copy and `tests/tui-workflows-status.test.mjs` drift-pins it by reading
+ * plugin.ts text (same doctrine as the preset-state replication).
+ */
+export const CANONICAL_SLASH_COMMANDS_REPLICA: readonly CanonicalSlashCommandReplica[] =
+  Object.freeze([
+    { name: 'pantheon' },
+    { name: 'pantheon-deepwork' },
+    { name: 'pantheon-teamwork', aliases: ['teamwork'] },
+    { name: 'pantheon-audit', aliases: ['audit'] },
+    { name: 'pantheon-focus', aliases: ['focus'] },
+    { name: 'pantheon-forge', aliases: ['forge'] },
+    { name: 'pantheon-model' },
+    { name: 'pantheon-optimize' },
+    { name: 'pantheon-vision' },
+  ])
+
+/** Alias count summed from {@link CANONICAL_SLASH_COMMANDS_REPLICA} (never a literal). */
+export const CANONICAL_ALIAS_COUNT = CANONICAL_SLASH_COMMANDS_REPLICA.reduce(
+  (total, cmd) => total + (cmd.aliases?.length ?? 0),
+  0,
+)
+
+/** Kill-switch env replicated from `command-autorouting.ts` (`COMMAND_AUTOSUGGEST_ENV`). */
+export const COMMAND_AUTOSUGGEST_ENV_VAR = 'PANTHEON_COMMAND_AUTOSUGGEST'
+
+const AUTOSUGGEST_DISABLED_VALUES: ReadonlySet<string> = new Set(['0', 'false', 'off', 'no'])
+
+export interface CommandAutosuggestState {
+  readonly enabled: boolean
+  /** `env` when the kill-switch was readable in this process, else `unknown`. */
+  readonly source: 'env' | 'unknown'
+  readonly raw?: string
+}
+
+/**
+ * Read the autosuggest kill-switch in THIS process. `process.env` is
+ * available in the TUI runtime (the doctor/preset readers use the same
+ * default-param pattern), so the state is honestly env-derived; a missing
+ * env surface (GUI without node env) reports `unknown`, never a guess.
+ * The host-session usage counter (`getCommandUsageCounts`) lives in the
+ * host process memory and is NOT readable from here — the About row says
+ * so instead of inventing persistence.
+ */
+export function readCommandAutosuggestState(
+  env: Record<string, string | undefined> | undefined,
+): CommandAutosuggestState {
+  if (env === undefined) return { enabled: false, source: 'unknown' }
+  try {
+    const raw = env[COMMAND_AUTOSUGGEST_ENV_VAR]
+    const normalized = (raw ?? '').trim().toLowerCase()
+    return {
+      enabled: !AUTOSUGGEST_DISABLED_VALUES.has(normalized),
+      source: 'env',
+      ...(raw !== undefined ? { raw } : {}),
+    }
+  } catch {
+    return { enabled: false, source: 'unknown' }
+  }
+}
 
 export function buildAboutTab(version: string, extra?: AboutTabExtra): SettingsTab {
   const isPt = extra?.languagePref === 'pt-BR'
@@ -703,6 +784,136 @@ export function buildAboutTab(version: string, extra?: AboutTabExtra): SettingsT
       : `Native Tools (${NATIVE_TOOL_COUNT})`,
     rows: toolRows,
   })
+
+  // ── Commands & automation (F6): status-only rows, builder-only wiring.
+  // Workflow discovery defaults to the workspace scan (cwd fallback) so the
+  // existing callers need no new plumbing; an injected discovery wins.
+  const lang = isPt ? ('pt-BR' as const) : ('en' as const)
+  const fill = (template: string, vars: Record<string, string | number>): string => {
+    let out = template
+    for (const [key, value] of Object.entries(vars)) {
+      out = out.replaceAll(`{${key}}`, String(value))
+    }
+    return out
+  }
+  let discovery: WorkflowDiscovery
+  if (extra?.workflowDiscovery !== undefined) {
+    discovery = extra.workflowDiscovery
+  } else {
+    try {
+      const ws =
+        extra?.workspaceDir ??
+        (typeof process !== 'undefined' && typeof process.cwd === 'function' ? process.cwd() : '')
+      discovery = discoverWorkflowManifests(ws)
+    } catch {
+      discovery = emptyWorkflowDiscovery()
+    }
+  }
+  const autosuggestEnv = extra?.env ?? (typeof process !== 'undefined' ? process.env : undefined)
+  const autosuggest = readCommandAutosuggestState(autosuggestEnv)
+
+  const aliasNote = CANONICAL_SLASH_COMMANDS_REPLICA.map((cmd) =>
+    cmd.aliases !== undefined && cmd.aliases.length > 0
+      ? `${cmd.name} (${cmd.aliases.map((alias) => `/${alias}`).join(', ')})`
+      : cmd.name,
+  ).join(', ')
+
+  const commandRows: SettingsRow[] = [
+    {
+      id: 'about.commands',
+      name: t(I18N.aboutCommands.commandsName, lang),
+      value: fill(t(I18N.aboutCommands.commandsValue, lang), {
+        n: CANONICAL_SLASH_COMMANDS_REPLICA.length,
+        a: CANONICAL_ALIAS_COUNT,
+      }),
+      note: aliasNote,
+    },
+    {
+      id: 'about.workflows',
+      name: t(I18N.aboutCommands.workflowsName, lang),
+      value:
+        discovery.totalManifests === 0
+          ? t(I18N.aboutCommands.workflowsNoneValue, lang)
+          : fill(t(I18N.aboutCommands.workflowsSummaryValue, lang), {
+              n: discovery.totalManifests,
+              ok: discovery.structuralOkCount,
+            }),
+      note: t(I18N.aboutCommands.workflowsStructuralNote, lang),
+    },
+  ]
+
+  for (const entry of discovery.manifests) {
+    const slug = entry.id.replace(/[^a-zA-Z0-9-]/g, '-') || entry.fileName
+    const sourceWord =
+      entry.source === 'project'
+        ? t(I18N.aboutCommands.workflowSourceProject, lang)
+        : t(I18N.aboutCommands.workflowSourceBuiltin, lang)
+    commandRows.push({
+      id: `about.workflow.${slug}`,
+      name: `${entry.id}@${entry.version !== '' ? entry.version : '?'}`,
+      value: fill(t(I18N.aboutCommands.workflowEntryValue, lang), {
+        stages: entry.stageCount,
+        source: sourceWord,
+      }),
+      note:
+        entry.structuralStatus === 'structural-ok'
+          ? `${t(I18N.aboutCommands.workflowStructuralOkNote, lang)}${
+              entry.gateKinds.length > 0 ? ` · gates: ${entry.gateKinds.join(', ')}` : ''
+            }`
+          : `${t(I18N.aboutCommands.workflowInvalidNote, lang)}: ${entry.structuralReason ?? ''}`,
+    })
+  }
+
+  if (discovery.overflowCount > 0) {
+    commandRows.push({
+      id: 'about.workflows.overflow',
+      name: t(I18N.aboutCommands.workflowsName, lang),
+      value: fill(t(I18N.aboutCommands.workflowsOverflowValue, lang), {
+        n: discovery.overflowCount,
+      }),
+      note: t(I18N.aboutCommands.workflowsStructuralNote, lang),
+    })
+  }
+
+  commandRows.push(
+    {
+      id: 'about.autosuggest',
+      name: t(I18N.aboutCommands.autosuggestName, lang),
+      value:
+        autosuggest.source === 'unknown'
+          ? t(I18N.aboutCommands.autosuggestUnknownValue, lang)
+          : autosuggest.enabled
+            ? t(I18N.aboutCommands.autosuggestEnabledValue, lang)
+            : t(I18N.aboutCommands.autosuggestDisabledValue, lang),
+      note:
+        autosuggest.source === 'unknown'
+          ? t(I18N.aboutCommands.autosuggestUnknownNote, lang)
+          : `${t(I18N.aboutCommands.autosuggestNote, lang)}${
+              autosuggest.raw !== undefined
+                ? ` (${COMMAND_AUTOSUGGEST_ENV_VAR}=${autosuggest.raw})`
+                : ''
+            }`,
+    },
+    {
+      id: 'about.commands.counter',
+      name: t(I18N.aboutCommands.counterName, lang),
+      value: t(I18N.aboutCommands.counterValue, lang),
+      note: t(I18N.aboutCommands.counterNote, lang),
+    },
+    {
+      id: 'about.a2a',
+      name: t(I18N.aboutCommands.a2aName, lang),
+      value: t(I18N.aboutCommands.a2aValue, lang),
+      note: t(I18N.aboutCommands.a2aNote, lang),
+    },
+    {
+      id: 'about.swe-eval',
+      name: t(I18N.aboutCommands.sweEvalName, lang),
+      value: t(I18N.aboutCommands.sweEvalValue, lang),
+      note: t(I18N.aboutCommands.sweEvalNote, lang),
+    },
+  )
+  groups.push({ title: t(I18N.aboutCommands.groupTitle, lang), rows: commandRows })
 
   return {
     id: 'about',

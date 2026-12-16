@@ -414,6 +414,41 @@ export interface CockpitAuditProjection {
     readonly state: 'empty'
     readonly recordedRuns: 0
   }
+  /**
+   * Counsel receipts filtered from the loaded policy decisions (additive).
+   * Counsel receipts persist as `kind: 'policy-decision'` Jev receipts —
+   * the only reliable counsel marker is the decision convention
+   * `counsel-tier:<tier>` written by `issueCounselReceipt` callers
+   * (see `isCounselDecisionReceipt`). Newest first, at most 5.
+   */
+  readonly counselRecent?: readonly CockpitCounselReceiptEntry[]
+  /** Counsel receipts within the loaded decisions window (before the 5-row cap). */
+  readonly counselTotal?: number
+  /**
+   * Teamwork counsel-lifecycle board summary (additive). Present only when
+   * the projection was built with board messages — otherwise the UI omits
+   * the row instead of claiming a count it cannot derive.
+   */
+  readonly teamwork?: CockpitTeamworkSummary
+}
+
+/** One counsel receipt projected for the Audit section. */
+export interface CockpitCounselReceiptEntry {
+  /** Full persisted decision label, e.g. `counsel-tier:1`. */
+  readonly decision: string
+  /** Display tier label derived from the decision suffix (`tier 1`, `ask-first`). */
+  readonly tierLabel: string
+  readonly policyVersion: number
+  readonly sessionID: string
+  readonly verdict: string
+  readonly hashValid: boolean
+  readonly ts: number
+}
+
+/** Counsel-lifecycle subset of the swarm board (exact server patterns only). */
+export interface CockpitTeamworkSummary {
+  readonly boardMessageCount: number
+  readonly byTag: Readonly<Partial<Record<'note' | 'consensus' | 'alert', number>>>
 }
 
 export interface CockpitSnapshot {
@@ -945,15 +980,111 @@ export function buildReviewVerdictEntries(
   })
 }
 
+/** Counsel receipt cap in the Audit section (documented, enforced here). */
+export const COCKPIT_COUNSEL_RECENT_LIMIT = 5
+
+/**
+ * Decision convention written by counsel receipt callers
+ * (`issueCounselReceipt` input `decision: 'counsel-tier:<tier>'`,
+ * counsel-tiers.ts:305; persisted via `PolicyGate.recordJevReceipt`, which
+ * hardcodes `kind: 'policy-decision'` — so the prefix is the ONLY reliable
+ * counsel marker on the persisted record).
+ */
+const COUNSEL_DECISION_PREFIX = 'counsel-tier:'
+
+export function isCounselDecisionReceipt(entry: { readonly decision: string }): boolean {
+  return entry.decision.startsWith(COUNSEL_DECISION_PREFIX)
+}
+
+/** `counsel-tier:1` → `tier 1`; missing/`null` tier (ask-first) → `ask-first`. */
+export function counselTierLabel(decision: string): string {
+  const suffix = decision.slice(COUNSEL_DECISION_PREFIX.length).trim()
+  return suffix === '' || suffix === 'null' ? 'ask-first' : `tier ${suffix}`
+}
+
+/**
+ * Filter loaded policy decisions to counsel receipts. Input is the reader's
+ * loaded window (oldest-first, capped by the approvals reader); output is
+ * newest-first, capped at `limit`, with the pre-cap filtered total.
+ */
+export function projectCounselReceipts(
+  decisions: readonly PolicyDecisionEntry[],
+  limit: number = COCKPIT_COUNSEL_RECENT_LIMIT,
+): {
+  readonly entries: readonly CockpitCounselReceiptEntry[]
+  readonly total: number
+} {
+  const cap = Math.max(
+    0,
+    Math.min(50, Math.trunc(Number.isFinite(limit) ? limit : COCKPIT_COUNSEL_RECENT_LIMIT)),
+  )
+  const filtered = decisions.filter(isCounselDecisionReceipt)
+  const entries = [...filtered]
+    .slice(-cap)
+    .reverse()
+    .map((d) => ({
+      decision: d.decision,
+      tierLabel: counselTierLabel(d.decision),
+      policyVersion: d.policyVersion,
+      sessionID: d.sessionID,
+      verdict: d.verdict,
+      hashValid: d.hashValid,
+      ts: d.ts,
+    }))
+  return { entries, total: filtered.length }
+}
+
+/**
+ * Exact counsel-lifecycle board patterns from the server
+ * `counselBoardRecords` (teamwork-orchestration.ts): swarm channel only,
+ * tag-checked (`note`/`consensus`/`alert`), summary prefix-matched.
+ * Anything else is not claimed as teamwork — no fabricated taxonomy.
+ */
+export function isTeamworkCounselBoardMessage(message: CockpitBoardMessage): boolean {
+  if (message.channel !== 'swarm') return false
+  const body = message.body.trim()
+  if (message.tag === 'note') {
+    return (
+      body.startsWith('[note] CounselorInvited') ||
+      body.startsWith('[note] VoteCast') ||
+      body.startsWith('[note] counsel event')
+    )
+  }
+  if (message.tag === 'consensus') {
+    return body.startsWith('[consensus] QuorumReached')
+  }
+  if (message.tag === 'alert') {
+    return body.startsWith('[alert] Escalated')
+  }
+  return false
+}
+
+export function summarizeTeamworkBoardMessages(
+  messages: readonly CockpitBoardMessage[],
+): CockpitTeamworkSummary {
+  const byTag: Partial<Record<'note' | 'consensus' | 'alert', number>> = {}
+  let count = 0
+  for (const message of messages) {
+    if (!isTeamworkCounselBoardMessage(message)) continue
+    const tag = message.tag as 'note' | 'consensus' | 'alert'
+    byTag[tag] = (byTag[tag] ?? 0) + 1
+    count += 1
+  }
+  return { boardMessageCount: count, byTag }
+}
+
 /** Build the snapshot audit projection (read-only; see CockpitAuditProjection). */
 export function buildCockpitAuditProjection(input: {
   readonly workspaceDir: string
   readonly now?: number
   readonly events: readonly CockpitLogEntry[]
+  /** Board messages for the teamwork summary; absent = row omitted (unknown). */
+  readonly boardMessages?: readonly CockpitBoardMessage[]
 }): CockpitAuditProjection {
   const now = Number.isFinite(input.now) ? (input.now as number) : Date.now()
   const approvals = readApprovalCheckpoints(input.workspaceDir, { now })
   const decisions = readPolicyDecisions(input.workspaceDir)
+  const counsel = projectCounselReceipts(decisions.decisions)
   return {
     approvals,
     approvalsSummary: {
@@ -969,6 +1100,11 @@ export function buildCockpitAuditProjection(input: {
     decisionsRecent: [...decisions.decisions].slice(-COCKPIT_AUDIT_RECENT_LIMIT).reverse(),
     verdictsRecent: buildReviewVerdictEntries(input.events, COCKPIT_AUDIT_RECENT_LIMIT),
     designEvidence: { state: 'empty', recordedRuns: 0 },
+    counselRecent: counsel.entries,
+    counselTotal: counsel.total,
+    ...(input.boardMessages !== undefined
+      ? { teamwork: summarizeTeamworkBoardMessages(input.boardMessages) }
+      : {}),
   }
 }
 
@@ -1925,6 +2061,7 @@ export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
       workspaceDir: input.workspaceDir,
       now,
       events,
+      boardMessages,
     }),
     flightdeck: {
       allowed,
