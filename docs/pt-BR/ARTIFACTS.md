@@ -86,6 +86,31 @@ recentes com selos `[feitos/total]` (`a` / `Enter` abre o leitor) e o **cockpit
 do Desktop** tem uma aba *Artefatos* com a lista, busca, filtro e leitor rico
 (também acessível via `/pantheon-artifacts` no Desktop).
 
+### Memória & Playbooks — Subseções Somente Leitura (2.8)
+
+Abaixo da lista de artefatos, o visualizador carrega duas subseções somente
+leitura. Nenhuma grava nada: o banco de memória é aberto somente leitura, e
+um store ausente ou corrompido exibe banner honesto em vez de se passar por
+vazio.
+
+- **Memória (`.pantheon/memory/memory.db`)** — linha de estatísticas (memórias,
+  checkpoints de contexto, metas manuais, arestas e se o índice FTS5 existe).
+  A caixa de busca de artefatos conduz a mesma busca FTS das ferramentas de
+  memória (termos prefixo entre aspas unidos por OR, ordem BM25, teto de 20
+  resultados com overflow reportado); o primeiro resultado expande seus
+  vizinhos a 1 salto (somente profundidade 1, teto de 50).
+- **Playbooks (`.pantheon/playbooks/<stack>.md`)** — playbooks provados
+  primeiro, depois candidatos, cada um com excerto limitado (no máximo 20
+  linhas / 2000 caracteres, os mesmos limites do excerto do servidor).
+  Playbooks só com anti-padrões ficam separados no fim, mostrando apenas
+  status e contagens de regras — o texto de regras anti-padrão nunca aparece.
+  Arquivos corrompidos são contados e sinalizados enquanto playbooks válidos
+  continuam listados.
+
+A aba **Docs & Planos** do Desktop espelha os dois cards somente leitura
+abaixo da sua lista de artefatos (sua caixa de busca conduz a consulta de
+memória), com a mesma exclusão: conteúdo anti-padrão nunca chega às linhas.
+
 A TUI acompanha os temas claro e escuro do host (fundos de seleção e cores
 semânticas são escolhidos por modo de tema):
 
@@ -115,7 +140,8 @@ via `ctx.tabs.open`, **Segurança & Passos**, **Docs & Planos** e **Config & Cus
 
 - **Aba Docs & Planos & `/pantheon-artifacts`:** campo de busca ao vivo, filtro por
   tipo (`Todos` · `Plano` · `Relatório` · `Decisão (ADR)`), selos de progresso
-  `[feitos/total]` em planos e leitor Markdown rico (`tarefas · linhas · tamanho · idade`).
+  `[feitos/total]` em planos, leitor Markdown rico (`tarefas · linhas · tamanho · idade`)
+  e os cards somente leitura de **Memória** / **Playbooks** descritos acima.
 - **Aba Segurança & Passos:** fila de atenção, etapas das tarefas (`Step-Ledger`),
   saúde do workspace (**Ferramentas & Saúde**), `Objetivos & Frentes`, resumo de
   tarefas (`Todo`) e roteamento inteligente (**Smart Routing**) nos KPIs.

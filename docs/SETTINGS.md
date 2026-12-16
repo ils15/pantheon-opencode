@@ -31,7 +31,7 @@ Cockpit** (`TitlebarItem`, `ComposerPill`, and `SettingsPage`).
 | Command | Alias / Palette | What it opens |
 |---|---|---|
 | `/pantheon-settings` | `Pantheon: Settings` | 10-tab interactive settings window (`docked` / `dialog` / `fullscreen`, including **Updates** & **Changelog**) |
-| `/pantheon-cockpit` | `/cockpit` · `Pantheon: Mission Control Cockpit` | 3-page Mission Control Cockpit (`Overview`, `Team`, `Safety & Steps`) — also opens the 6-tab Desktop Cockpit |
+| `/pantheon-cockpit` | `/cockpit` · `Pantheon: Mission Control Cockpit` | 3-page Mission Control Cockpit (`Overview`, `Team`, `Safety & Steps` — the last also carries read-only Deepwork, Waterfall, and Audit sections below the fold) — also opens the 6-tab Desktop Cockpit with mirrored sections |
 | `/pantheon-artifacts` | `/artifacts` · `Pantheon: Docs & Plans` | Full-screen (`ui.router` `<scrollbox>`) & modal viewer for `Plan`, `Report`, and `Decision (ADR)` files with search & `[done/total]` progress |
 | `/pantheon-todo` | `Pantheon: Tasks` | Interactive session Tasks panel with wrapped text, status filter (`f`), and live updates |
 
@@ -40,6 +40,13 @@ Cockpit** (`TitlebarItem`, `ComposerPill`, and `SettingsPage`).
 All interactive dialogs support both **keyboard navigation** (`Tab`, `↑`/`↓`,
 `←`/`→`, `Enter`, `Ctrl+S`, `Ctrl+R`, `Esc`) and **mouse clicks** (tabs, rows,
 value cyclers, action buttons, and sidebar badges).
+
+**Long names never hide behind the ellipsis (2.8):** at the render site, row
+names end-ellipsize (24-cell budget) and model values middle-ellipsize
+(32-cell budget) so the provider prefix and the trailing `:variant` always
+survive; selecting the row repeats the full name/value in its detail note.
+In Desktop the same full text sits in the element `title`. Builders never
+pre-slice, so changelog titles are clamped exactly once, at render.
 
 **Command autorouting suggestions (advisory only):** the prompt hook runs
 the deterministic classifier in `src/pantheon/command-autorouting.ts` on
@@ -60,6 +67,12 @@ nothing is persisted.
 
 ## 2. Tabs Inside `/pantheon-settings`
 
+Ten tabs, in order: `Gates`, `Decision`, `Preset`, `TUI`, `Autonomy`,
+`J1 Safety`, `Updates`, `Changelog`, `Doctor`, `About` (the `Decisão`,
+`Autonomia`, `Segurança J1`, `Atualizações`, and `Sobre` titles in pt-BR).
+The order is deliberate muscle memory — the 2.8 IA pass kept it and changed
+copy instead.
+
 ### `Gates` — Scoped Behavior & Guardrails
 Toggle edit scope (`global` vs `project`), installed governance skills
 (`Auto-continue`, `TDD with agents`, `Code review checklist`, `Prompt refinery`),
@@ -76,14 +89,19 @@ read-only credential status without ever persisting secrets.
 ![Pantheon Settings Decision tab](assets/tui/settings-decision.png)
 
 ### `Preset` — Global Tier, Vision & Per-Agent Models
-Switch the active global model tier (`none`, `free`, `eco`, `standard`, `teampro`,
-`max`, etc.) and configure the default `vision_describe` model (`opencode-vision.json`).
+Switch the active global model tier (cycle: `none`, `go-free`, `go-fast`,
+`go-premium`, `go-hybrid`, `anthropic`, `openai` — `none` deletes the global
+marker, the CLI contract; a project marker, when present, wins and shows
+read-only) and configure the default `vision_describe` model
+(`opencode-vision.json`).
 
 The tab's **Per-agent models** group is the Settings-side management surface for
 per-agent overrides (`overrides.agents[agent]`): one row per canonical agent
 shows its effective override model (or `none` = inherit the preset/chat model).
 Cycling a row sets that agent's **project** override; cycling back to `none`
-resets it. Cycling from Settings clears any effort variant — for arbitrary
+resets it. The cycle offers `none`, the current override (if any), and the
+curated model list (the vision-model options sans `auto`). Cycling from
+Settings clears any effort variant — for arbitrary
 `provider/model-id` values, `--effort`, and **global** scope (which requires
 explicit `confirm` + `authorize_global`), use the `pantheon_model` tool. The
 `/pantheon-model` slash command is a deprecated front-end for the same tool and
@@ -98,35 +116,66 @@ gauge style (`line`, `block`, `smooth`, `ascii`, `dots`, `braille`), and sidebar
 
 ![Pantheon Settings TUI customization tab](assets/tui/settings-tui.png)
 
-### `Autonomia` / `Autonomy` — Continuation Loop & Decision Budgets
-Review the continuation-loop settings the tab persists (`maxContinuations`,
-cooldown — the turn-to-turn runner runs since 2.8 when enabled; staged values
-apply after an OpenCode restart) and configure Jev monthly / per-decision USD
-caps alongside the read-only decision gradient reference.
+### `Autonomia` / `Autonomy` — Auto-Continue Loop, Persisted Goals, Schedules & Decision Budgets
+The writable rows are **config**: the auto-continue loop (`enabled` /
+`disabled`, `maxContinuations`, cooldown in ms — the turn-to-turn runner has
+run since 2.8 when enabled, and staged values apply after an OpenCode
+restart, which the tab flags) and the Jev monthly / per-decision USD budget
+caps, alongside the read-only decision gradient reference.
+
+Two read-only live groups sit below them, labeled as what they are:
+
+- **Persisted goals** — GoalStore goals read from `.pantheon/goals/` (persisted
+  `status`, `objective`, `continuationCount`; manual memory goals are skipped
+  and counted, never conflated). The runner's live timers/counters are
+  in-memory and are **not** read or derived here. A corrupt goal file banners
+  "state unknown, not empty" while valid goals still list.
+- **Schedules** — a read-only listing of `.pantheon/schedules.json` (no
+  pause/remove/edit yet). Next-run is honest by source: a stored `nextRunAt`
+  verbatim (`stored`), else `lastRunAt + intervalMs` (`derived-interval`),
+  else "next computed by runner" (`runner`). A corrupt store fails closed
+  with a banner — never shown as an empty schedule list.
 
 ![Pantheon Settings Autonomy tab](assets/tui/settings-autonomy.png)
 
-### `Segurança J1`, `Atualizações` & `Changelog`
-- **Segurança J1 (status only):** the tab only reports the risk gate (`shadow`,
-  `enforce`, threshold) — mode/threshold are env-configured and read at startup;
-  nothing in the window changes them. Long names/values ellipsize in their
-  columns; the full text appears in the note column on the selected row.
+### `Segurança J1` / `J1 Safety`, `Atualizações` & `Changelog`
+- **J1 Safety (status only — nothing here is writable):** the tab only reports
+  the risk gate — mode (`off` / `shadow` / `warn` / `enforce`; `warn` is
+  reserved and behaves as `shadow` in this release), enforce threshold
+  (default `0.8`, deny at or above, range `0..1`), and gate state. Mode and
+  threshold are env-only — `PANTHEON_J1_RISK_SCORE` (`1`/`on`/`true`/`shadow`
+  → `shadow`, `enforce`, `warn`; unset or unknown → `off`) and
+  `PANTHEON_J1_ENFORCE_THRESHOLD` (invalid or out-of-range falls back to
+  `0.8`) — read once at plugin startup, so a restart applies changes; nothing
+  in the window changes them (the Gates tab can only disable the gate via
+  overrides). Long names/values ellipsize in their columns; the full text
+  appears in the note column on the selected row.
 - **Atualizações (`Updates`):** check the active npm dist-tag (`latest` / `beta`),
-  trigger updates, and run **Legacy & Drift Cleanup** to prune obsolete V1 artifacts
-  and stale coexisting OpenCode npm caches (`~/.cache/opencode/npm/pantheon-opencode*`).
+  trigger updates, and run **Legacy & Drift Cleanup** — embedded in this tab
+  by design, in its own group — to prune obsolete V1 artifacts and stale
+  coexisting OpenCode npm caches (`~/.cache/opencode/npm/pantheon-opencode*`).
 
 ![Pantheon Settings Updates and Legacy Cleanup tab](assets/tui/settings-updates.png)
 
 - **Changelog:** browse recent release notes right inside the settings window.
 
-### `Diagnostics` & `Sobre` / `About`
-- **Diagnostics:** inline file-derived health check (install state version,
+### `Doctor` (Diagnostics) & `Sobre` / `About`
+- **Doctor:** inline file-derived health check (install state version,
   Node.js runtime floor, overrides validity, and decision config presence).
 
 ![Pantheon Settings Doctor tab](assets/tui/settings-doctor.png)
 
 - **Sobre / About:** live summary of runtime, active preset/Jev/J1 state, and
-  the grouped inventory of the **native TypeScript tools**.
+  the grouped inventory of the **native TypeScript tools**. Its **Commands &
+  automation** group reports the shipped command count and aliases (13
+  commands, 6 aliases — no new commands in 2.8), workflow manifests as
+  structural-only (`structural-ok` is never presented as server-valid; the
+  `check:workflows` validator stays the authority), the autosuggest
+  kill-switch state (`PANTHEON_COMMAND_AUTOSUGGEST`), and the usage counter
+  as in-memory-only. The same group carries two status-only lines:
+  **Experimental A2A** is a library adapter with no serving endpoint, and
+  the **SWE-eval harness** is test-time only — results surface via execution
+  receipts and baseline reports, not a serving surface.
 
 ![Pantheon Settings About tab showing native tools inventory](assets/tui/settings-about.png)
 
@@ -137,13 +186,45 @@ caps alongside the read-only decision gradient reference.
 - **TUI Mission Control Cockpit (`/pantheon-cockpit`):** unified 3-page operational
   cockpit (`Overview`, `Team` Gantt & activity stream, `Safety & Steps` Gate Matrix;
   tab IDs `swarm` and `flightdeck` unchanged),
-  navigable via `1–3` or `Tab` and from the Home `◈ Cockpit` badge.
+  navigable via `1–3` or `Tab` and from the Home `◈ Cockpit` badge. Below the
+  fold of `Safety & Steps`, three read-only sections mirror onto the Desktop
+  Cockpit's **Safety & Steps** tab:
+
+  - **Deepwork Plans** — each `plan.json` plan as `[done/total]`, a
+    pending-decisions badge, blocked/failed count, and `updated=` stamp;
+    expanding a plan shows its tasks, pending decisions, and `done_when`
+    criteria count. A corrupt `plan.json` banners "state unknown, not empty".
+  - **Waterfall / Traces** — persisted spans from
+    `.pantheon/telemetry/waterfall.jsonl` (`✓`/`✗` status, short trace/span
+    ids, duration); corrupt lines are counted and skipped, never hidden.
+  - **Audit** — the durable approvals inbox (computed-pending first with a
+    countdown, then history; **read-only** — approve/reject stays in the chat
+    approval flow), policy/Jev decision receipts with hash `✓`/`✗` (invalid
+    receipts are listed, not trusted), counsel receipts plus a teamwork
+    board-message count, and review verdicts — summary-only unless a lens
+    breakdown was recorded ("summary only — no lens breakdown recorded").
+    **Design evidence** is honestly empty: no recorded runs are persisted yet.
+
+  Two smaller honesty rules ride along: the **Needs Your Attention** queue is
+  ranked `decision > failure > review > stuck > quota`, and `decision` is
+  only ever sourced from board `question`/`deadlock` tags (and live child
+  permission/question waits) — never inferred from arbitrary text. And a step
+  whose ledger record carries a Best-of-N outcome gains a `best-of-n:` detail
+  line (`winner=… candidates=… receipt=…` shortened to 8 chars, plus
+  `reason`/`status` when recorded; a missing winner reads `winner=none`,
+  never an invented candidate).
 
 ![Pantheon Mission Control Cockpit Overview tab](assets/tui/cockpit-overview.png)
 
 ![Pantheon Mission Control Cockpit Team tab](assets/tui/cockpit-swarm.png)
 
 ![Pantheon Mission Control Cockpit Safety & Steps tab](assets/tui/cockpit-flightdeck.png)
+
+![Desktop Cockpit Deepwork Plans section, scrolled into view](assets/gui/cockpit-deepwork.png)
+
+![Desktop Cockpit Waterfall spans section, scrolled into view](assets/gui/cockpit-waterfall.png)
+
+![Desktop Cockpit Audit section, scrolled into view](assets/gui/cockpit-audit.png)
 
 - **What's New:** rounded card layout shown once automatically on version
   upgrade, with pagination (`‹ Anterior` / `Próxima ›`) and dedicated close
@@ -154,7 +235,8 @@ caps alongside the read-only decision gradient reference.
 
 - **Built-in Artifacts Viewer (`/pantheon-artifacts`):** inspect Deepwork `PLAN.md`,
   reports, and ADRs in full-screen `<scrollbox>` or modal mode without leaving
-  your session — see [Artifacts & `/pantheon-artifacts`](ARTIFACTS.md).
+  your session, with read-only **Memory** and **Playbooks** subsections below
+  the list — see [Artifacts & `/pantheon-artifacts`](ARTIFACTS.md).
 - **Interactive Todo (`/pantheon-todo`):** inspect wrapped session `todowrite`
   items with status filter (`f`) and live updates.
 - **Live Sidebar & Dispatch Panel:** track token/cache telemetry and subagent

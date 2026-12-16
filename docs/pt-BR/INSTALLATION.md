@@ -130,12 +130,13 @@ slash.
 
 | Superfície | O que faz |
 |---|---|
-| `/pantheon-settings` | O painel de configuração: **Portões**, **Roteamento Inteligente (Jev)**, **Modelos**, **Visual (TUI)**, **Autonomia**, **Filtro de Risco (J1)**, **Atualizações**, **Novidades**, **Diagnóstico**, **Sobre**. |
+| `/pantheon-settings` | O painel de configuração: **Gates**, **Decisão**, **Preset**, **TUI**, **Autonomia**, **Segurança J1**, **Atualizações**, **Changelog**, **Doctor**, **Sobre**. A aba J1 é apenas status (modo/limiar vêm de env e são lidos na inicialização); **Autonomia** também lista metas persistidas e agendamentos somente leitura. |
 | `/pantheon-model` | Overrides de modelo por agente (veja abaixo). |
 | `/pantheon-vision` | Modo de visão, modelo de visão e fallback de ferramenta (veja abaixo). |
 | `/pantheon-audit` | Auditoria em três camadas: varredura heurística → revisão profunda da Themis → OWASP Top 10. |
 | `/pantheon-optimize` | Arquiva ou limpa sessões de deepwork concluídas, poda logs antigos e consolida entradas duplicadas de memória. |
 | `/pantheon-deepwork` | Tarefa multifase com checkpoints persistidos e portões de revisão. |
+| `/pantheon-teamwork` | Orquestração teamwork em camadas: entrevista pré-execução, roteamento dinâmico, conselho de votação cega. |
 | `/pantheon-forge` | Detecta o stack do projeto e gera agentes especialistas sob medida. |
 | `/pantheon-focus` | Fixa o objetivo de trabalho desta conversa (somente sessão). |
 | `/pantheon` | Síntese por conselho multiperspectiva. |

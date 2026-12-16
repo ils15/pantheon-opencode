@@ -86,6 +86,29 @@ with `[done/total]` badges (`a` / `Enter` opens the reader), and the **Desktop
 cockpit** has an *Artifacts* tab with the same list, search, filter, and rich
 reader (also reachable via `/pantheon-artifacts` in Desktop).
 
+### Memory & Playbooks — Read-Only Subsections (2.8)
+
+Below the artifact list, the viewer carries two read-only subsections. Neither
+writes anything: the memory database is opened read-only, and a missing or
+corrupt store banners honestly instead of posing as empty.
+
+- **Memory (`.pantheon/memory/memory.db`)** — a stats line (memories,
+  context checkpoints, manual goals, edges, and whether the FTS5 index
+  exists). The artifacts search box drives the same FTS search the memory
+  tools use (quoted prefix terms joined with OR, BM25-ordered, capped at 20
+  hits with overflow reported); the first hit expands its 1-hop neighbors
+  (depth 1 only, capped at 50).
+- **Playbooks (`.pantheon/playbooks/<stack>.md`)** — proven playbooks first,
+  then candidates, each with a bounded excerpt (at most 20 lines / 2000
+  chars, the same injector bounds as the server excerpt). Anti-pattern-only
+  playbooks are separated at the end showing status and rule counts only —
+  anti-pattern rule text never appears. Corrupt files are counted and
+  bannered while valid playbooks still list.
+
+The Desktop **Docs & Plans** tab mirrors both cards read-only below its
+artifact list (its search box drives the memory lookup), with the same
+exclusion: anti-pattern content never reaches the lines.
+
 The TUI follows the host's light and dark themes (selection fills and the
 semantic colors are chosen per theme mode):
 
@@ -115,7 +138,8 @@ OpenCode Desktop adds a **Pantheon** `TitlebarItem`, a live `ComposerPill`
 
 - **Docs & Plans tab & `/pantheon-artifacts`:** live search input, kind filter
   (`All` · `Plan` · `Report` · `Decision (ADR)`), `[done/total]` plan progress
-  badges, and a rich Markdown reader (`tasks · lines · size · age`).
+  badges, a rich Markdown reader (`tasks · lines · size · age`), and the
+  read-only **Memory** / **Playbooks** cards described above.
 - **Safety & Steps tab:** attention queue, task steps (`Step-Ledger`), workspace
   health (**Tools & Health**), `Goals & Workstreams`, **Session Tasks** (`Todo`
   progress), and **Smart Routing** on KPI tiles.
