@@ -16,6 +16,7 @@ import {
   type CockpitChildEntry,
   type CockpitLogEntry,
   type CockpitTabId,
+  formatBestOfNOutcome,
   formatCockpitDuration,
   formatStepDetail,
   writeCockpitReplayArtifact,
@@ -177,6 +178,8 @@ export function CockpitView(props: {
   pendingInitialTab = 'overview'
   const [selectedRow, setSelectedRow] = createSignal(0)
   const [showDetail, setShowDetail] = createSignal(false)
+  /** Slug of the expanded Deepwork plan (click a plan header to expand/collapse). */
+  const [expandedDeepwork, setExpandedDeepwork] = createSignal<string | null>(null)
   const [exportNote, setExportNote] = createSignal<string | null>(null)
   const [tick, setTick] = createSignal(0)
   let dims: (() => { width: number }) | undefined
@@ -779,11 +782,183 @@ export function CockpitView(props: {
                       <Show when={sel() && showDetail()}>
                         <text fg={fg()}>{`      ${st.objective}`}</text>
                         <text fg={muted()}>{`      ${formatStepDetail(st)}`}</text>
+                        <Show when={st.bestOfN}>
+                          {(bon) => (
+                            <text
+                              fg={fg()}
+                            >{`      best-of-n: ${formatBestOfNOutcome(bon())}`}</text>
+                          )}
+                        </Show>
                       </Show>
                     </box>
                   )
                 }}
               </For>
+            </Show>
+          </box>
+
+          {/* Deepwork plans (P0 observability): progress, blocked and
+              pending-decision badges; click a plan to expand its tasks,
+              pending decisions and journal tail. Corrupt plans banner. */}
+          <box marginTop={1} flexDirection="column">
+            <text fg={accent()} attributes={1}>
+              {`${isPt() ? 'PLANOS DEEPWORK' : 'DEEPWORK PLANS'} (${snapshot().deepwork?.totalPlans ?? 0})`}
+            </text>
+            <Show when={(snapshot().deepwork?.corruptCount ?? 0) > 0}>
+              <text fg={errFg()}>
+                {isPt()
+                  ? `  ⚠ ${snapshot().deepwork?.corruptCount ?? 0} plano(s) deepwork corrompido(s) — plan.json ilegível, estado desconhecido (não vazio)`
+                  : `  ⚠ ${snapshot().deepwork?.corruptCount ?? 0} corrupt deepwork plan(s) — plan.json unreadable, state unknown (not empty)`}
+              </text>
+            </Show>
+            <Show
+              when={(snapshot().deepwork?.plans?.length ?? 0) > 0}
+              fallback={
+                <text fg={muted()}>
+                  {isPt()
+                    ? '  ○ nenhum plano deepwork (plan.json) ainda'
+                    : '  ○ no deepwork plans (plan.json) yet'}
+                </text>
+              }
+            >
+              <For each={snapshot().deepwork?.plans ?? []}>
+                {(plan) => {
+                  const expanded = () => expandedDeepwork() === plan.slug
+                  const stateBadge =
+                    plan.state === 'corrupt'
+                      ? isPt()
+                        ? '[corrompido]'
+                        : '[corrupt]'
+                      : plan.state === 'empty'
+                        ? isPt()
+                          ? '[vazio]'
+                          : '[empty]'
+                        : ''
+                  const decisionBadge =
+                    plan.pendingDecisionCount > 0
+                      ? isPt()
+                        ? `[⚠ ${plan.pendingDecisionCount} decisão(ões) pendente(s)]`
+                        : `[⚠ ${plan.pendingDecisionCount} decision(s) pending]`
+                      : isPt()
+                        ? '[✓ decisões em dia]'
+                        : '[✓ decisions clear]'
+                  const blockedBadge =
+                    plan.tasksBlocked > 0
+                      ? isPt()
+                        ? `[bloqueadas/falhas ${plan.tasksBlocked}]`
+                        : `[blocked/failed ${plan.tasksBlocked}]`
+                      : ''
+                  return (
+                    <box
+                      flexDirection="column"
+                      onMouseDown={stopMouseEvent}
+                      onMouseUp={(event: any) =>
+                        handleMouseClick(event, () =>
+                          setExpandedDeepwork((cur) => (cur === plan.slug ? null : plan.slug)),
+                        )
+                      }
+                    >
+                      <text
+                        fg={plan.state === 'corrupt' ? errFg() : fg()}
+                        attributes={expanded() ? 1 : 0}
+                      >
+                        {clipText(
+                          `  ${expanded() ? '▾' : '▸'} ${plan.slug} — ${plan.title} [${plan.tasksDone}/${plan.tasksTotal} ${isPt() ? 'concluídas' : 'done'}] ${decisionBadge}${blockedBadge ? ` ${blockedBadge}` : ''}${stateBadge ? ` ${stateBadge}` : ''}${plan.updatedAt ? ` updated=${plan.updatedAt}` : ''}`,
+                          Math.max(10, innerWidth() - 2),
+                        )}
+                      </text>
+                      <Show when={plan.state === 'corrupt'}>
+                        <text fg={errFg()}>
+                          {clipText(
+                            `      ⚠ ${isPt() ? 'plan.json corrompido — estado desconhecido' : 'corrupt plan.json — state unknown'}${plan.error ? `: ${plan.error}` : ''}`,
+                            Math.max(10, innerWidth() - 8),
+                          )}
+                        </text>
+                      </Show>
+                      <Show when={expanded()}>
+                        <For each={plan.tasks.slice(0, 8)}>
+                          {(task) => (
+                            <text fg={muted()}>
+                              {clipText(
+                                `      [${task.state}] ${task.id} ${task.title}`,
+                                Math.max(10, innerWidth() - 8),
+                              )}
+                            </text>
+                          )}
+                        </For>
+                        <Show when={plan.tasksTotal > 8}>
+                          <text fg={muted()}>
+                            {isPt()
+                              ? `      +${plan.tasksTotal - 8} tarefa(s) a mais (mostrando 8 de ${plan.tasksTotal})`
+                              : `      +${plan.tasksTotal - 8} more task(s) (showing 8 of ${plan.tasksTotal})`}
+                          </text>
+                        </Show>
+                        <Show when={plan.tasksTruncated}>
+                          <text fg={muted()}>
+                            {isPt()
+                              ? `      tarefas limitadas a 50 no estado (total ${plan.tasksTotal})`
+                              : `      tasks capped at 50 in state (total ${plan.tasksTotal})`}
+                          </text>
+                        </Show>
+                        <Show
+                          when={plan.pendingDecisions.length > 0}
+                          fallback={
+                            <text fg={muted()}>
+                              {isPt()
+                                ? '      ✓ nenhuma decisão pendente'
+                                : '      ✓ no pending decisions'}
+                            </text>
+                          }
+                        >
+                          <For each={plan.pendingDecisions.slice(0, 5)}>
+                            {(dec) => (
+                              <text fg={errFg()}>
+                                {clipText(
+                                  `      [pending ${dec.id}] ${dec.question}`,
+                                  Math.max(10, innerWidth() - 8),
+                                )}
+                              </text>
+                            )}
+                          </For>
+                          {/* Follow-up: keyboard expansion for overflow pending
+                              decisions is not built yet; the overflow is noted. */}
+                          <Show when={plan.pendingDecisionCount > 5}>
+                            <text fg={muted()}>
+                              {isPt()
+                                ? `      +${plan.pendingDecisionCount - 5} mais decisão(ões) pendente(s) (mostrando 5 de ${plan.pendingDecisionCount})`
+                                : `      +${plan.pendingDecisionCount - 5} more pending decision(s) (showing 5 of ${plan.pendingDecisionCount})`}
+                            </text>
+                          </Show>
+                        </Show>
+                        <text fg={muted()}>
+                          {isPt()
+                            ? `      done_when: ${plan.doneWhenCount} critério(s) de conclusão`
+                            : `      done_when: ${plan.doneWhenCount} completion criteria`}
+                        </text>
+                        <Show when={plan.journalTail.length > 0}>
+                          <For each={plan.journalTail.slice(-3)}>
+                            {(ev) => (
+                              <text fg={muted()}>
+                                {clipText(
+                                  `      journal: ${ev.type} @${ev.timestamp || '?'}${ev.taskId ? ` task=${ev.taskId}` : ''}`,
+                                  Math.max(10, innerWidth() - 8),
+                                )}
+                              </text>
+                            )}
+                          </For>
+                        </Show>
+                      </Show>
+                    </box>
+                  )
+                }}
+              </For>
+              <Show when={(snapshot().deepwork?.overflowCount ?? 0) > 0}>
+                <text fg={muted()}>
+                  {isPt()
+                    ? `  +${snapshot().deepwork?.overflowCount ?? 0} plano(s) deepwork não listados (limite 20)`
+                    : `  +${snapshot().deepwork?.overflowCount ?? 0} more deepwork plan(s) not listed (cap 20)`}
+                </text>
+              </Show>
             </Show>
           </box>
 
@@ -823,6 +998,47 @@ export function CockpitView(props: {
                   )
                 }}
               </For>
+            </Show>
+          </box>
+
+          {/* Waterfall strip (P0 observability): textual spans, status as
+              text (never color-only), parent linkage by short span id. */}
+          <box marginTop={1} flexDirection="column">
+            <text fg={accent()} attributes={1}>
+              {`${isPt() ? 'CASCATA / RASTROS' : 'WATERFALL / TRACES'} (${snapshot().flightdeck.waterfall?.spans?.length ?? 0})`}
+            </text>
+            <Show when={snapshot().flightdeck.waterfall?.state === 'corrupt'}>
+              <text fg={errFg()}>
+                {isPt()
+                  ? `  ⚠ waterfall.jsonl corrompido — nenhum span válido (linhas corrompidas ignoradas: ${snapshot().flightdeck.waterfall?.corruptLines ?? 0})`
+                  : `  ⚠ waterfall.jsonl corrupt — no valid spans (corrupt lines skipped: ${snapshot().flightdeck.waterfall?.corruptLines ?? 0})`}
+              </text>
+            </Show>
+            <Show
+              when={(snapshot().flightdeck.waterfall?.spans?.length ?? 0) > 0}
+              fallback={
+                <text fg={muted()}>
+                  {isPt() ? '  ○ nenhum span de cascata ainda' : '  ○ no waterfall spans yet'}
+                </text>
+              }
+            >
+              <For each={(snapshot().flightdeck.waterfall?.spans ?? []).slice(-8)}>
+                {(span) => (
+                  <text fg={span.status === 'error' ? errFg() : muted()}>
+                    {clipText(
+                      `  [${span.status}] ${span.operationName} trace=${span.traceId.slice(0, 8)} span=${span.spanId.slice(0, 8)} parent=${span.parentSpanId ? span.parentSpanId.slice(0, 8) : 'root'} ${Math.round(span.durationMs)}ms`,
+                      Math.max(10, innerWidth() - 2),
+                    )}
+                  </text>
+                )}
+              </For>
+              <Show when={(snapshot().flightdeck.waterfall?.corruptLines ?? 0) > 0}>
+                <text fg={muted()}>
+                  {isPt()
+                    ? `  linhas corrompidas ignoradas: ${snapshot().flightdeck.waterfall?.corruptLines ?? 0}`
+                    : `  corrupt lines skipped: ${snapshot().flightdeck.waterfall?.corruptLines ?? 0}`}
+                </text>
+              </Show>
             </Show>
           </box>
 

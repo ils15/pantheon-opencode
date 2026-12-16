@@ -7,6 +7,20 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { formatArtifactAge, scanPantheonArtifacts } from './artifacts-state.ts'
+import {
+  type DeepworkPlansLoad,
+  emptyDeepworkPlansLoad,
+  listDeepworkPlans,
+} from './deepwork-state.ts'
+
+export type {
+  DeepworkDecisionEntry,
+  DeepworkJournalEventEntry,
+  DeepworkPlanEntry,
+  DeepworkPlanLoadState,
+  DeepworkPlansLoad,
+  DeepworkTaskEntry,
+} from './deepwork-state.ts'
 
 export type CockpitTabId = 'overview' | 'swarm' | 'flightdeck'
 
@@ -152,12 +166,31 @@ export interface CockpitLogEntry {
   readonly attentionCategory?: AttentionCategory
 }
 
+/**
+ * Best-of-N outcome as persisted on a step record, extracted from the
+ * server `BestOfNOutcome` shape (`src/pantheon/best-of-n.ts`:
+ * `status`/`reason`, `winner{stepKey,branch,diffHash}`,
+ * `candidates[]{receiptHash,elected}`). Absent fields stay absent — the
+ * TUI never invents a winner or a receipt the ledger did not record.
+ */
+export interface CockpitBestOfNOutcome {
+  readonly status?: string
+  readonly reason?: string
+  readonly winnerStepKey?: string
+  readonly winnerBranch?: string
+  readonly winnerDiffHash?: string
+  readonly candidateCount: number
+  /** Elected/winner candidate `receiptHash` (full; rendering shortens it). */
+  readonly receiptHash?: string
+}
+
 export interface CockpitStepEntry {
   readonly stepKey: string
   readonly objective: string
   readonly agent: string
   readonly state: string
   readonly taskType?: string
+  readonly bestOfN?: CockpitBestOfNOutcome
   readonly mutatedCount: number
   /** Delegation dispatches the ledger performed for this step. */
   readonly hops?: number
@@ -200,7 +233,28 @@ function formatStepTokens(step: CockpitStepEntry): string | undefined {
   return `tokens=${direction(step.tokensIn)}/${direction(step.tokensOut)}`
 }
 
-/** One-line detail row for a Flightdeck task step (pure: no I/O, no JSX). */
+/**
+ * One-line Best-of-N summary (pure). Only fields the ledger recorded are
+ * shown: a missing winner renders `winner=none` (failed election), never
+ * an invented candidate; the receipt is shortened to its first 8 chars.
+ */
+export function formatBestOfNOutcome(outcome: CockpitBestOfNOutcome): string {
+  return [
+    `winner=${outcome.winnerStepKey ?? 'none'}`,
+    `candidates=${outcome.candidateCount}`,
+    outcome.receiptHash ? `receipt=${outcome.receiptHash.slice(0, 8)}` : undefined,
+    outcome.reason ? `reason=${outcome.reason}` : undefined,
+    outcome.status ? `status=${outcome.status}` : undefined,
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
+
+/**
+ * One-line detail row for a Flightdeck task step (pure: no I/O, no JSX).
+ * Best-of-N is intentionally not a segment here: `cockpit.tsx` renders it
+ * once on its own dedicated detail line via `formatBestOfNOutcome`.
+ */
 export function formatStepDetail(step: CockpitStepEntry): string {
   return [
     `mutated=${step.mutatedCount}`,
@@ -234,9 +288,46 @@ export interface CockpitInput {
   readonly now?: number
 }
 
+export type CockpitWaterfallSpanAttributeValue = string | number | boolean
+
+/**
+ * One persisted waterfall span (`.pantheon/telemetry/waterfall.jsonl`),
+ * replicated from the server `WaterfallSpanRecord` in `cockpit-events.ts`.
+ * Attributes pass the same redaction as `otel-exporter.ts`
+ * `sanitizeSpanAttributes` (denylisted keys dropped, secret-like values
+ * replaced, scalars only) — the TUI never surfaces raw span attributes.
+ */
+export interface CockpitWaterfallSpan {
+  readonly name: string
+  /** `gen_ai.operation.name` attribute when present, else the span name. */
+  readonly operationName: string
+  readonly traceId: string
+  readonly spanId: string
+  readonly parentSpanId?: string
+  readonly timestamp: number
+  readonly durationMs: number
+  readonly status: 'ok' | 'error'
+  readonly attributes: Readonly<Record<string, CockpitWaterfallSpanAttributeValue>>
+}
+
+export interface CockpitWaterfallProjection {
+  /**
+   * `empty` when the file is missing or has no lines; `corrupt` when lines
+   * exist but none validated; `ok` when at least one span validated
+   * (corrupt lines are then reported in `corruptLines`, never hidden).
+   */
+  readonly state: 'ok' | 'empty' | 'corrupt'
+  readonly spans: readonly CockpitWaterfallSpan[]
+  readonly corruptLines: number
+  /** Non-empty lines scanned (the last `limit` lines of the file). */
+  readonly scannedLines: number
+}
+
 export interface CockpitSnapshot {
   readonly sessionTitle: string
   readonly modelName: string
+  /** Deepwork plans projection (additive; absent in hand-built snapshots). */
+  readonly deepwork?: DeepworkPlansLoad
   readonly overview: {
     readonly contextTokens: number
     readonly contextWindow: number
@@ -289,6 +380,8 @@ export interface CockpitSnapshot {
     /** `step-ledger.json` exists but cannot be read/parsed (state unknown, not empty). */
     readonly stepsCorrupt: boolean
     readonly logs: readonly CockpitLogEntry[]
+    /** Waterfall spans projection (additive; absent in hand-built snapshots). */
+    readonly waterfall?: CockpitWaterfallProjection
   }
 }
 
@@ -407,6 +500,69 @@ interface StepLedgerLoad {
   readonly corrupt: boolean
 }
 
+function isRecordValue(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * Extract a Best-of-N outcome from a step record when one was persisted.
+ * The server `runBestOfN` outcome (best-of-n.ts) is not written onto step
+ * records today, so this accepts the canonical outcome shape under
+ * `bestOfN` / `bestOfNOutcome` / `best_of_n` / `bestOfNResult` when a
+ * future writer stores it, and returns `undefined` otherwise — no winner
+ * or receipt is ever derived from unrelated step fields.
+ */
+function extractBestOfNOutcome(
+  step: Record<string, unknown>,
+): { bestOfN: CockpitBestOfNOutcome } | Record<string, never> {
+  let source: Record<string, unknown> | undefined
+  for (const key of ['bestOfN', 'bestOfNOutcome', 'best_of_n', 'bestOfNResult']) {
+    if (isRecordValue(step[key])) {
+      source = step[key]
+      break
+    }
+  }
+  if (!source) return {}
+
+  const candidates = Array.isArray(source.candidates) ? source.candidates.filter(isRecordValue) : []
+  const winner = isRecordValue(source.winner) ? source.winner : undefined
+  const winnerStepKey =
+    (typeof winner?.stepKey === 'string' && winner.stepKey) ||
+    (typeof source.winner === 'string' && source.winner) ||
+    candidates.find((c) => c.elected === true && typeof c.stepKey === 'string')?.stepKey ||
+    undefined
+  const winnerCandidate =
+    candidates.find((c) => c.elected === true) ??
+    (winnerStepKey ? candidates.find((c) => c.stepKey === winnerStepKey) : undefined)
+  const receiptHash =
+    (winnerCandidate && typeof winnerCandidate.receiptHash === 'string'
+      ? winnerCandidate.receiptHash
+      : undefined) ??
+    (winnerCandidate && typeof winnerCandidate.receiptId === 'string'
+      ? winnerCandidate.receiptId
+      : undefined)
+  const declaredCount =
+    typeof source.candidateCount === 'number' && Number.isFinite(source.candidateCount)
+      ? Math.max(0, Math.trunc(source.candidateCount))
+      : undefined
+
+  return {
+    bestOfN: {
+      ...(typeof source.status === 'string' && source.status ? { status: source.status } : {}),
+      ...(typeof source.reason === 'string' && source.reason ? { reason: source.reason } : {}),
+      ...(typeof winnerStepKey === 'string' && winnerStepKey ? { winnerStepKey } : {}),
+      ...(typeof winner?.branch === 'string' && winner.branch
+        ? { winnerBranch: winner.branch }
+        : {}),
+      ...(typeof winner?.diffHash === 'string' && winner.diffHash
+        ? { winnerDiffHash: winner.diffHash }
+        : {}),
+      candidateCount: candidates.length > 0 ? candidates.length : (declaredCount ?? 0),
+      ...(receiptHash ? { receiptHash } : {}),
+    },
+  }
+}
+
 function loadStepEntries(workspaceDir: string): StepLedgerLoad {
   const ledgerPath = join(workspaceDir, '.pantheon', 'ledger', 'step-ledger.json')
   if (!existsSync(ledgerPath)) return { entries: [], corrupt: false }
@@ -422,6 +578,7 @@ function loadStepEntries(workspaceDir: string): StepLedgerLoad {
         agent: String(s.agent ?? 'specialist'),
         state: String(s.state ?? 'pending'),
         ...(typeof s.taskType === 'string' ? { taskType: s.taskType } : {}),
+        ...extractBestOfNOutcome(s),
         mutatedCount: Array.isArray(s.mutatedFiles) ? s.mutatedFiles.length : 0,
         ...(typeof s.hops === 'number' && Number.isFinite(s.hops) && s.hops >= 0
           ? { hops: s.hops }
@@ -648,6 +805,148 @@ function loadPersistedCockpitEvents(workspaceDir: string): CockpitLogEntry[] {
   } catch {
     return []
   }
+}
+
+// --- Waterfall spans (replica of server cockpit-events.ts readWaterfallSpans) ---
+// Drift-pinned by tests/tui-waterfall.test.mjs against the server contract:
+// spans live in `.pantheon/telemetry/waterfall.jsonl` (writer caps the file
+// at 500 lines), validation requires kind 'span', a 32-hex non-zero
+// traceId, a 16-hex non-zero spanId, a string name and a string
+// traceparent; the last `limit` non-empty lines are scanned, malformed or
+// invalid lines are skipped and counted (the server silently drops them —
+// the TUI counts them so corruption stays visible).
+
+const WATERFALL_TRACE_ID_RE = /^[0-9a-f]{32}$/
+const WATERFALL_SPAN_ID_RE = /^[0-9a-f]{16}$/
+const WATERFALL_ZERO_TRACE_ID = '0'.repeat(32)
+const WATERFALL_ZERO_SPAN_ID = '0'.repeat(16)
+// Verbatim redaction posture of otel-exporter.ts sanitizeSpanAttributes.
+const SPAN_DENIED_KEY_RE =
+  /^(prompt|objective|content|text|message|messages|summary|detail|notes?|body|input|output|code|secret|password|passwd|credential|token|api[_-]?key|apikey|authorization|auth|cookie|file[_-]?content|source|seed|context|extra[_-]?context)$/i
+const SPAN_SECRET_VALUE_RE =
+  /(sk-[a-z0-9_-]{8,}|gh[pousr]_[a-z0-9]{8,}|github_pat_[a-z0-9_]{8,}|AKIA[0-9A-Z]{12,}|xox[baprs]-[a-z0-9-]{8,}|bearer\s+[a-z0-9._-]{8,}|(?:password|passwd|secret|api[_-]?key|token)\s*[:=]\s*\S+|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i
+const SPAN_MAX_ATTRIBUTE_VALUE_CHARS = 128
+const SPAN_REDACTED = '[REDACTED]'
+
+function isWaterfallTraceId(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    WATERFALL_TRACE_ID_RE.test(value) &&
+    value !== WATERFALL_ZERO_TRACE_ID
+  )
+}
+
+function isWaterfallSpanId(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    WATERFALL_SPAN_ID_RE.test(value) &&
+    value !== WATERFALL_ZERO_SPAN_ID
+  )
+}
+
+/** Verbatim replica of the server `sanitizeSpanAttributes` redaction. */
+function sanitizeWaterfallAttributes(
+  input: Readonly<Record<string, unknown>>,
+): Record<string, CockpitWaterfallSpanAttributeValue> {
+  const out: Record<string, CockpitWaterfallSpanAttributeValue> = {}
+  for (const [key, value] of Object.entries(input)) {
+    if (!key || SPAN_DENIED_KEY_RE.test(key)) continue
+    if (typeof value === 'string') {
+      out[key] = SPAN_SECRET_VALUE_RE.test(value)
+        ? SPAN_REDACTED
+        : value.length > SPAN_MAX_ATTRIBUTE_VALUE_CHARS
+          ? value.slice(0, SPAN_MAX_ATTRIBUTE_VALUE_CHARS)
+          : value
+    } else if (typeof value === 'number' && Number.isFinite(value)) out[key] = value
+    else if (typeof value === 'boolean') out[key] = value
+  }
+  return out
+}
+
+export const WATERFALL_MAX_SPANS = 100
+
+/**
+ * Read the waterfall projection for a workspace: the last `limit`
+ * (default {@link WATERFALL_MAX_SPANS}) non-empty lines of
+ * `.pantheon/telemetry/waterfall.jsonl`, validated and redacted like the
+ * server reader, corrupt lines skipped and counted. Never throws.
+ */
+export function loadWaterfallProjection(
+  workspaceDir: string,
+  limit: number = WATERFALL_MAX_SPANS,
+): CockpitWaterfallProjection {
+  const empty: CockpitWaterfallProjection = {
+    state: 'empty',
+    spans: [],
+    corruptLines: 0,
+    scannedLines: 0,
+  }
+  if (!workspaceDir) return empty
+  try {
+    const root = resolveSharedTelemetryRoot(workspaceDir)
+    const filePath = join(root, '.pantheon', 'telemetry', 'waterfall.jsonl')
+    if (!existsSync(filePath)) return empty
+    const lines = readFileSync(filePath, 'utf8')
+      .split(/\r?\n/)
+      .filter((line) => line.trim().length > 0)
+    if (lines.length === 0) return empty
+    const windowLines = lines.slice(
+      -Math.max(1, Math.min(WATERFALL_MAX_SPANS, Math.trunc(limit) || WATERFALL_MAX_SPANS)),
+    )
+    const spans: CockpitWaterfallSpan[] = []
+    let corruptLines = 0
+    for (const line of windowLines) {
+      try {
+        const parsed = JSON.parse(line) as Record<string, unknown>
+        if (
+          parsed.kind !== 'span' ||
+          !isWaterfallTraceId(parsed.traceId) ||
+          !isWaterfallSpanId(parsed.spanId) ||
+          typeof parsed.name !== 'string' ||
+          typeof parsed.traceparent !== 'string'
+        ) {
+          corruptLines += 1
+          continue
+        }
+        const attributes = isRecordValue(parsed.attributes)
+          ? sanitizeWaterfallAttributes(parsed.attributes)
+          : {}
+        const genAiName = attributes['gen_ai.operation.name']
+        spans.push({
+          name: parsed.name,
+          operationName: typeof genAiName === 'string' && genAiName ? genAiName : parsed.name,
+          traceId: parsed.traceId,
+          spanId: parsed.spanId,
+          ...(isWaterfallSpanId(parsed.parentSpanId) ? { parentSpanId: parsed.parentSpanId } : {}),
+          timestamp: typeof parsed.timestamp === 'number' ? parsed.timestamp : 0,
+          durationMs:
+            typeof parsed.durationMs === 'number' && Number.isFinite(parsed.durationMs)
+              ? parsed.durationMs
+              : 0,
+          status: parsed.status === 'error' ? 'error' : 'ok',
+          attributes,
+        })
+      } catch {
+        corruptLines += 1
+      }
+    }
+    return {
+      state: spans.length > 0 ? 'ok' : 'corrupt',
+      spans,
+      corruptLines,
+      scannedLines: windowLines.length,
+    }
+  } catch {
+    return { state: 'corrupt', spans: [], corruptLines: 1, scannedLines: 0 }
+  }
+}
+
+/** Spans only, mirroring the server `readWaterfallSpans` convenience shape. */
+export function readWaterfallSpans(
+  workspaceDir: string,
+  limit: number = WATERFALL_MAX_SPANS,
+): CockpitWaterfallSpan[] {
+  return [...loadWaterfallProjection(workspaceDir, limit).spans]
 }
 
 function buildOutcomeThreads(
@@ -1250,6 +1549,13 @@ export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
   const gauge = `[${'█'.repeat(filled)}${'░'.repeat(20 - filled)}] ${ctxPct}%`
 
   const artifacts = input.workspaceDir ? scanPantheonArtifacts(input.workspaceDir) : []
+  // Additive P0 observability projections (read-only; corrupt stays corrupt).
+  const deepwork = input.workspaceDir
+    ? listDeepworkPlans(input.workspaceDir)
+    : emptyDeepworkPlansLoad()
+  const waterfall = input.workspaceDir
+    ? loadWaterfallProjection(input.workspaceDir)
+    : { state: 'empty' as const, spans: [], corruptLines: 0, scannedLines: 0 }
   const stepLedger = input.workspaceDir
     ? loadStepEntries(input.workspaceDir)
     : { entries: [], corrupt: false }
@@ -1396,6 +1702,7 @@ export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
     threads,
     interactions,
     attention,
+    deepwork,
     flightdeck: {
       allowed,
       approved,
@@ -1408,6 +1715,7 @@ export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
       steps,
       stepsCorrupt: stepLedger.corrupt,
       logs: events,
+      waterfall,
     },
   }
 }

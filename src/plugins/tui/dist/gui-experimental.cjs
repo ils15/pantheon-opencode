@@ -907,6 +907,322 @@ function parseUsd(cell) {
 	const value = Number(cell.replace("$", ""));
 	return Number.isFinite(value) && value > 0 ? value : null;
 }
+const DEEPWORK_JOURNAL_TAIL_BYTES = 262144;
+function emptyDeepworkPlansLoad() {
+	return {
+		state: "empty",
+		plans: [],
+		totalPlans: 0,
+		overflowCount: 0,
+		corruptCount: 0
+	};
+}
+const VALID_TASK_STATES = /* @__PURE__ */ new Set([
+	"pending",
+	"ready",
+	"in_progress",
+	"done",
+	"failed",
+	"blocked"
+]);
+function clampTail(value, fallback, cap) {
+	if (value === void 0 || !Number.isFinite(value)) return fallback;
+	return Math.max(0, Math.min(cap, Math.trunc(value)));
+}
+function isRecord$1(value) {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function stringField(record, key) {
+	const value = record[key];
+	return typeof value === "string" ? value.trim() : "";
+}
+/**
+* Shared (main-worktree) root for a worktree workspace, mirroring the
+* artifacts/cockpit scanners: plans written by the server live under the
+* main checkout's `.pantheon/deepwork`, visible from any linked worktree.
+*/
+function resolveSharedDeepworkRoot(workspaceDir) {
+	try {
+		let cur = (0, node_path.resolve)(workspaceDir);
+		for (let i = 0; i < 24; i += 1) {
+			const gitEntry = (0, node_path.join)(cur, ".git");
+			if ((0, node_fs.existsSync)(gitEntry)) {
+				if ((0, node_fs.statSync)(gitEntry).isFile()) {
+					const match = /^gitdir:\s*(.+)$/m.exec((0, node_fs.readFileSync)(gitEntry, "utf8"));
+					if (match?.[1]) {
+						const gitDir = (0, node_path.resolve)(cur, match[1].trim());
+						const commonPath = (0, node_path.join)(gitDir, "commondir");
+						if ((0, node_fs.existsSync)(commonPath)) {
+							const commonDir = (0, node_path.resolve)(gitDir, (0, node_fs.readFileSync)(commonPath, "utf8").trim());
+							if ((0, node_path.basename)(commonDir) === ".git") return (0, node_path.dirname)(commonDir);
+						}
+					}
+				}
+				return cur;
+			}
+			const parent = (0, node_path.dirname)(cur);
+			if (parent === cur) break;
+			cur = parent;
+		}
+	} catch {}
+	return workspaceDir;
+}
+function looksLikeDeepworkRoot(dir) {
+	try {
+		return (0, node_fs.readdirSync)(dir, { withFileTypes: true }).some((entry) => entry.isDirectory() && ((0, node_fs.existsSync)((0, node_path.join)(dir, entry.name, "plan.json")) || (0, node_fs.existsSync)((0, node_path.join)(dir, entry.name, "journal.ndjson"))));
+	} catch {
+		return false;
+	}
+}
+/**
+* Resolve the deepwork root for `dir`. Accepts a workspace directory
+* (canonical `.pantheon/deepwork` inside it, or in its shared main
+* worktree) and, for direct callers, a deepwork root itself
+* (a canonical `.../.pantheon/deepwork` path, or any directory whose
+* children look like plan dirs). A workspace merely *named* `deepwork`
+* is not a deepwork root: it resolves to its own `.pantheon/deepwork`.
+*/
+function resolveDeepworkRoot(dir) {
+	const input = String(dir ?? "").trim();
+	if (!input) return "";
+	const resolvedInput = (0, node_path.resolve)(input);
+	if ((0, node_path.basename)(resolvedInput) === "deepwork" && (0, node_path.basename)((0, node_path.dirname)(resolvedInput)) === ".pantheon") return input;
+	const local = (0, node_path.join)(input, ".pantheon", "deepwork");
+	if ((0, node_fs.existsSync)(local)) return local;
+	const sharedRoot = resolveSharedDeepworkRoot(input);
+	if ((0, node_path.resolve)(sharedRoot) !== (0, node_path.resolve)(input)) {
+		const shared = (0, node_path.join)(sharedRoot, ".pantheon", "deepwork");
+		if ((0, node_fs.existsSync)(shared)) return shared;
+	}
+	if (looksLikeDeepworkRoot(input)) return input;
+	return local;
+}
+function resolveJournalPath(planDir) {
+	const input = String(planDir ?? "").trim();
+	if (!input) return "";
+	if ((0, node_path.basename)(input) === "journal.ndjson") return input;
+	try {
+		if ((0, node_fs.existsSync)(input) && (0, node_fs.statSync)(input).isFile()) return input;
+	} catch {}
+	return (0, node_path.join)(input, "journal.ndjson");
+}
+/**
+* Bounded tail read: at most the last {@link DEEPWORK_JOURNAL_TAIL_BYTES}
+* bytes of the file. When the window starts mid-file its first (partial)
+* line is dropped — it is a window artefact, not a corrupt line. Throws
+* only on non-ENOENT errors; callers map those to the corrupt state.
+*/
+function readJournalTailText(journalPath) {
+	const size = (0, node_fs.statSync)(journalPath).size;
+	if (size <= 262144) return (0, node_fs.readFileSync)(journalPath, "utf8");
+	const fd = (0, node_fs.openSync)(journalPath, "r");
+	try {
+		const buffer = Buffer.alloc(DEEPWORK_JOURNAL_TAIL_BYTES);
+		const start = size - DEEPWORK_JOURNAL_TAIL_BYTES;
+		const read = (0, node_fs.readSync)(fd, buffer, 0, DEEPWORK_JOURNAL_TAIL_BYTES, start);
+		const text = buffer.subarray(0, read).toString("utf8");
+		const firstNewline = text.indexOf("\n");
+		return firstNewline >= 0 ? text.slice(firstNewline + 1) : "";
+	} finally {
+		(0, node_fs.closeSync)(fd);
+	}
+}
+function journalTaskId(parsed) {
+	const payload = isRecord$1(parsed.payload) ? parsed.payload : void 0;
+	const candidates = [
+		payload?.taskId,
+		payload?.task_id,
+		parsed.taskId,
+		parsed.task_id,
+		payload?.id
+	];
+	for (const candidate of candidates) if (typeof candidate === "string" && candidate.trim()) return candidate.trim();
+}
+/**
+* Read the last `maxTail` events (at most {@link DEEPWORK_JOURNAL_MAX_TAIL})
+* from `<planDir>/journal.ndjson`. `planDir` is the plan directory
+* (`.pantheon/deepwork/<slug>`); a direct `journal.ndjson` file path is
+* also accepted. Missing file → `empty`; a scanned window with lines but
+* no parseable event → `corrupt`; malformed lines are skipped and counted
+* in `corruptLines`. Never throws.
+*/
+function readDeepworkJournal(planDir, maxTail = 50) {
+	const limit = clampTail(maxTail, 50, 50);
+	const journalPath = resolveJournalPath(planDir);
+	if (!journalPath || !(0, node_fs.existsSync)(journalPath)) return {
+		state: "empty",
+		events: [],
+		corruptLines: 0,
+		scannedLines: 0
+	};
+	let text;
+	try {
+		text = readJournalTailText(journalPath);
+	} catch (err) {
+		if (err.code === "ENOENT") return {
+			state: "empty",
+			events: [],
+			corruptLines: 0,
+			scannedLines: 0
+		};
+		return {
+			state: "corrupt",
+			events: [],
+			corruptLines: 1,
+			scannedLines: 0
+		};
+	}
+	const lines = text.split(/\r?\n/).filter((line) => line.trim().length > 0);
+	const window = limit === 0 ? [] : lines.slice(-limit);
+	const events = [];
+	let corruptLines = 0;
+	for (const line of window) try {
+		const parsed = JSON.parse(line);
+		if (!isRecord$1(parsed) || typeof parsed.type !== "string" || !parsed.type.trim()) {
+			corruptLines += 1;
+			continue;
+		}
+		const timestamp = (typeof parsed.timestamp === "string" ? parsed.timestamp : "") || (typeof parsed.ts === "string" ? parsed.ts : "");
+		const taskId = journalTaskId(parsed);
+		events.push({
+			type: parsed.type.trim(),
+			timestamp,
+			...taskId !== void 0 ? { taskId } : {}
+		});
+	} catch {
+		corruptLines += 1;
+	}
+	return {
+		state: events.length > 0 ? "ok" : window.length > 0 ? "corrupt" : "empty",
+		events,
+		corruptLines,
+		scannedLines: window.length
+	};
+}
+function parseTasks(raw) {
+	if (!Array.isArray(raw)) return [];
+	return raw.map((entry, idx) => {
+		const task = isRecord$1(entry) ? entry : {};
+		const id = stringField(task, "id") || `T${String(idx + 1).padStart(2, "0")}`;
+		const title = stringField(task, "title") || stringField(task, "name") || `Task ${idx + 1}`;
+		const rawState = (stringField(task, "state") || stringField(task, "status") || "pending").toLowerCase();
+		return {
+			id,
+			title,
+			state: VALID_TASK_STATES.has(rawState) ? rawState : "pending"
+		};
+	});
+}
+function parseDecisions(raw) {
+	if (!Array.isArray(raw)) return [];
+	return raw.map((entry, idx) => {
+		const decision = isRecord$1(entry) ? entry : {};
+		const chosen = stringField(decision, "chosen") || stringField(decision, "choice") || void 0;
+		const status = stringField(decision, "status").toLowerCase() === "resolved" || chosen !== void 0 ? "resolved" : "pending";
+		return {
+			id: stringField(decision, "id") || `D${String(idx + 1).padStart(2, "0")}`,
+			question: stringField(decision, "question") || stringField(decision, "title") || "Decision needed",
+			status,
+			...chosen !== void 0 ? { chosen } : {}
+		};
+	});
+}
+function emptyPlanEntry(slug, state, journalTail, updatedAt, error) {
+	return {
+		slug,
+		title: slug,
+		state,
+		tasks: [],
+		tasksTotal: 0,
+		tasksTruncated: false,
+		tasksDone: 0,
+		tasksBlocked: 0,
+		pendingDecisions: [],
+		pendingDecisionCount: 0,
+		decisionsTotal: 0,
+		doneWhen: [],
+		doneWhenCount: 0,
+		updatedAt,
+		journalTail,
+		...error !== void 0 ? { error } : {}
+	};
+}
+function readOnePlan(root, slugDir, journalTailLimit) {
+	const planDir = (0, node_path.join)(root, slugDir);
+	const journal = readDeepworkJournal(planDir, Math.max(journalTailLimit, 1));
+	const journalTail = journalTailLimit === 0 ? [] : journal.events.slice(-journalTailLimit);
+	const updatedFromJournal = journal.events[journal.events.length - 1]?.timestamp ?? "";
+	const planPath = (0, node_path.join)(planDir, "plan.json");
+	if (!(0, node_fs.existsSync)(planPath)) return emptyPlanEntry(slugDir, "empty", journalTail, updatedFromJournal);
+	let parsed;
+	try {
+		parsed = JSON.parse((0, node_fs.readFileSync)(planPath, "utf8"));
+	} catch (err) {
+		return emptyPlanEntry(slugDir, "corrupt", journalTail, updatedFromJournal, (err instanceof Error ? err.message : String(err)).slice(0, 160));
+	}
+	if (!isRecord$1(parsed)) return emptyPlanEntry(slugDir, "corrupt", journalTail, updatedFromJournal, "plan.json is not a JSON object");
+	const slug = stringField(parsed, "plan_id") || stringField(parsed, "slug") || slugDir;
+	const title = stringField(parsed, "title") || slug;
+	const tasksAll = parseTasks(parsed.tasks);
+	const decisionsAll = parseDecisions(Array.isArray(parsed.decisions_needed) ? parsed.decisions_needed : parsed.decisions);
+	const pendingDecisions = decisionsAll.filter((d) => d.status === "pending");
+	const doneWhenAll = Array.isArray(parsed.done_when) ? parsed.done_when.filter((value) => typeof value === "string").map((value) => value.trim()).filter(Boolean) : [];
+	const metadata = isRecord$1(parsed.metadata) ? parsed.metadata : {};
+	const updatedAt = updatedFromJournal || stringField(metadata, "updated_at") || stringField(metadata, "updatedAt");
+	return {
+		slug,
+		title,
+		state: "ok",
+		tasks: tasksAll.slice(0, 50),
+		tasksTotal: tasksAll.length,
+		tasksTruncated: tasksAll.length > 50,
+		tasksDone: tasksAll.filter((t) => t.state === "done").length,
+		tasksBlocked: tasksAll.filter((t) => t.state === "blocked" || t.state === "failed").length,
+		pendingDecisions,
+		pendingDecisionCount: pendingDecisions.length,
+		decisionsTotal: decisionsAll.length,
+		doneWhen: doneWhenAll.slice(0, 20),
+		doneWhenCount: doneWhenAll.length,
+		updatedAt,
+		journalTail
+	};
+}
+/**
+* List deepwork plans under `dir` (a workspace directory, its shared main
+* worktree, or a deepwork root directly). Sorted most-recently-updated
+* first (journal tail timestamp, then `metadata.updated_at`), slug as
+* tie-break. At most {@link DEEPWORK_MAX_PLANS} entries are returned;
+* `overflowCount` reports the rest. Never throws.
+*/
+function listDeepworkPlans(dir, opts) {
+	const journalTailLimit = clampTail(opts?.journalTailLimit, 5, 50);
+	const root = resolveDeepworkRoot(dir);
+	if (!root || !(0, node_fs.existsSync)(root)) return emptyDeepworkPlansLoad();
+	let slugDirs;
+	try {
+		slugDirs = (0, node_fs.readdirSync)(root, { withFileTypes: true }).filter((entry) => entry.isDirectory() && !entry.name.startsWith(".")).map((entry) => entry.name).sort((a, b) => a.localeCompare(b));
+	} catch {
+		return {
+			state: "corrupt",
+			plans: [],
+			totalPlans: 0,
+			overflowCount: 0,
+			corruptCount: 1
+		};
+	}
+	if (slugDirs.length === 0) return emptyDeepworkPlansLoad();
+	const all = slugDirs.map((slugDir) => readOnePlan(root, slugDir, journalTailLimit));
+	all.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.slug.localeCompare(b.slug));
+	const corruptCount = all.filter((plan) => plan.state === "corrupt").length;
+	const anyOk = all.some((plan) => plan.state === "ok");
+	return {
+		state: corruptCount > 0 ? "corrupt" : anyOk ? "ok" : "empty",
+		plans: all.slice(0, 20),
+		totalPlans: all.length,
+		overflowCount: Math.max(0, all.length - 20),
+		corruptCount
+	};
+}
 //#endregion
 //#region src/cockpit-state.ts
 /**
@@ -986,6 +1302,45 @@ function loadStepDependencyField(step, field) {
 	if (keys.length === 0) return {};
 	return field === "dependsOn" ? { dependsOn: keys } : { blockedBy: keys };
 }
+function isRecordValue(value) {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+/**
+* Extract a Best-of-N outcome from a step record when one was persisted.
+* The server `runBestOfN` outcome (best-of-n.ts) is not written onto step
+* records today, so this accepts the canonical outcome shape under
+* `bestOfN` / `bestOfNOutcome` / `best_of_n` / `bestOfNResult` when a
+* future writer stores it, and returns `undefined` otherwise — no winner
+* or receipt is ever derived from unrelated step fields.
+*/
+function extractBestOfNOutcome(step) {
+	let source;
+	for (const key of [
+		"bestOfN",
+		"bestOfNOutcome",
+		"best_of_n",
+		"bestOfNResult"
+	]) if (isRecordValue(step[key])) {
+		source = step[key];
+		break;
+	}
+	if (!source) return {};
+	const candidates = Array.isArray(source.candidates) ? source.candidates.filter(isRecordValue) : [];
+	const winner = isRecordValue(source.winner) ? source.winner : void 0;
+	const winnerStepKey = typeof winner?.stepKey === "string" && winner.stepKey || typeof source.winner === "string" && source.winner || candidates.find((c) => c.elected === true && typeof c.stepKey === "string")?.stepKey || void 0;
+	const winnerCandidate = candidates.find((c) => c.elected === true) ?? (winnerStepKey ? candidates.find((c) => c.stepKey === winnerStepKey) : void 0);
+	const receiptHash = (winnerCandidate && typeof winnerCandidate.receiptHash === "string" ? winnerCandidate.receiptHash : void 0) ?? (winnerCandidate && typeof winnerCandidate.receiptId === "string" ? winnerCandidate.receiptId : void 0);
+	const declaredCount = typeof source.candidateCount === "number" && Number.isFinite(source.candidateCount) ? Math.max(0, Math.trunc(source.candidateCount)) : void 0;
+	return { bestOfN: {
+		...typeof source.status === "string" && source.status ? { status: source.status } : {},
+		...typeof source.reason === "string" && source.reason ? { reason: source.reason } : {},
+		...typeof winnerStepKey === "string" && winnerStepKey ? { winnerStepKey } : {},
+		...typeof winner?.branch === "string" && winner.branch ? { winnerBranch: winner.branch } : {},
+		...typeof winner?.diffHash === "string" && winner.diffHash ? { winnerDiffHash: winner.diffHash } : {},
+		candidateCount: candidates.length > 0 ? candidates.length : declaredCount ?? 0,
+		...receiptHash ? { receiptHash } : {}
+	} };
+}
 function loadStepEntries(workspaceDir) {
 	const ledgerPath = (0, node_path.join)(workspaceDir, ".pantheon", "ledger", "step-ledger.json");
 	if (!(0, node_fs.existsSync)(ledgerPath)) return {
@@ -1001,6 +1356,7 @@ function loadStepEntries(workspaceDir) {
 				agent: String(s.agent ?? "specialist"),
 				state: String(s.state ?? "pending"),
 				...typeof s.taskType === "string" ? { taskType: s.taskType } : {},
+				...extractBestOfNOutcome(s),
 				mutatedCount: Array.isArray(s.mutatedFiles) ? s.mutatedFiles.length : 0,
 				...typeof s.hops === "number" && Number.isFinite(s.hops) && s.hops >= 0 ? { hops: s.hops } : {},
 				...typeof s.tokensIn === "number" || s.tokensIn === null ? { tokensIn: s.tokensIn } : {},
@@ -1149,6 +1505,91 @@ function loadPersistedCockpitEvents(workspaceDir) {
 		return out;
 	} catch {
 		return [];
+	}
+}
+const WATERFALL_TRACE_ID_RE = /^[0-9a-f]{32}$/;
+const WATERFALL_SPAN_ID_RE = /^[0-9a-f]{16}$/;
+const WATERFALL_ZERO_TRACE_ID = "0".repeat(32);
+const WATERFALL_ZERO_SPAN_ID = "0".repeat(16);
+const SPAN_DENIED_KEY_RE = /^(prompt|objective|content|text|message|messages|summary|detail|notes?|body|input|output|code|secret|password|passwd|credential|token|api[_-]?key|apikey|authorization|auth|cookie|file[_-]?content|source|seed|context|extra[_-]?context)$/i;
+const SPAN_SECRET_VALUE_RE = /(sk-[a-z0-9_-]{8,}|gh[pousr]_[a-z0-9]{8,}|github_pat_[a-z0-9_]{8,}|AKIA[0-9A-Z]{12,}|xox[baprs]-[a-z0-9-]{8,}|bearer\s+[a-z0-9._-]{8,}|(?:password|passwd|secret|api[_-]?key|token)\s*[:=]\s*\S+|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i;
+const SPAN_MAX_ATTRIBUTE_VALUE_CHARS = 128;
+const SPAN_REDACTED = "[REDACTED]";
+function isWaterfallTraceId(value) {
+	return typeof value === "string" && WATERFALL_TRACE_ID_RE.test(value) && value !== WATERFALL_ZERO_TRACE_ID;
+}
+function isWaterfallSpanId(value) {
+	return typeof value === "string" && WATERFALL_SPAN_ID_RE.test(value) && value !== WATERFALL_ZERO_SPAN_ID;
+}
+/** Verbatim replica of the server `sanitizeSpanAttributes` redaction. */
+function sanitizeWaterfallAttributes(input) {
+	const out = {};
+	for (const [key, value] of Object.entries(input)) {
+		if (!key || SPAN_DENIED_KEY_RE.test(key)) continue;
+		if (typeof value === "string") out[key] = SPAN_SECRET_VALUE_RE.test(value) ? SPAN_REDACTED : value.length > SPAN_MAX_ATTRIBUTE_VALUE_CHARS ? value.slice(0, SPAN_MAX_ATTRIBUTE_VALUE_CHARS) : value;
+		else if (typeof value === "number" && Number.isFinite(value)) out[key] = value;
+		else if (typeof value === "boolean") out[key] = value;
+	}
+	return out;
+}
+/**
+* Read the waterfall projection for a workspace: the last `limit`
+* (default {@link WATERFALL_MAX_SPANS}) non-empty lines of
+* `.pantheon/telemetry/waterfall.jsonl`, validated and redacted like the
+* server reader, corrupt lines skipped and counted. Never throws.
+*/
+function loadWaterfallProjection(workspaceDir, limit = 100) {
+	const empty = {
+		state: "empty",
+		spans: [],
+		corruptLines: 0,
+		scannedLines: 0
+	};
+	if (!workspaceDir) return empty;
+	try {
+		const root = resolveSharedTelemetryRoot(workspaceDir);
+		const filePath = (0, node_path.join)(root, ".pantheon", "telemetry", "waterfall.jsonl");
+		if (!(0, node_fs.existsSync)(filePath)) return empty;
+		const lines = (0, node_fs.readFileSync)(filePath, "utf8").split(/\r?\n/).filter((line) => line.trim().length > 0);
+		if (lines.length === 0) return empty;
+		const windowLines = lines.slice(-Math.max(1, Math.min(100, Math.trunc(limit) || 100)));
+		const spans = [];
+		let corruptLines = 0;
+		for (const line of windowLines) try {
+			const parsed = JSON.parse(line);
+			if (parsed.kind !== "span" || !isWaterfallTraceId(parsed.traceId) || !isWaterfallSpanId(parsed.spanId) || typeof parsed.name !== "string" || typeof parsed.traceparent !== "string") {
+				corruptLines += 1;
+				continue;
+			}
+			const attributes = isRecordValue(parsed.attributes) ? sanitizeWaterfallAttributes(parsed.attributes) : {};
+			const genAiName = attributes["gen_ai.operation.name"];
+			spans.push({
+				name: parsed.name,
+				operationName: typeof genAiName === "string" && genAiName ? genAiName : parsed.name,
+				traceId: parsed.traceId,
+				spanId: parsed.spanId,
+				...isWaterfallSpanId(parsed.parentSpanId) ? { parentSpanId: parsed.parentSpanId } : {},
+				timestamp: typeof parsed.timestamp === "number" ? parsed.timestamp : 0,
+				durationMs: typeof parsed.durationMs === "number" && Number.isFinite(parsed.durationMs) ? parsed.durationMs : 0,
+				status: parsed.status === "error" ? "error" : "ok",
+				attributes
+			});
+		} catch {
+			corruptLines += 1;
+		}
+		return {
+			state: spans.length > 0 ? "ok" : "corrupt",
+			spans,
+			corruptLines,
+			scannedLines: windowLines.length
+		};
+	} catch {
+		return {
+			state: "corrupt",
+			spans: [],
+			corruptLines: 1,
+			scannedLines: 0
+		};
 	}
 }
 function buildOutcomeThreads(messages, isPt) {
@@ -1511,6 +1952,13 @@ function buildCockpitSnapshot(input) {
 	const filled = Math.min(20, Math.round(ctxPct / 100 * 20));
 	const gauge = `[${"█".repeat(filled)}${"░".repeat(20 - filled)}] ${ctxPct}%`;
 	const artifacts = input.workspaceDir ? scanPantheonArtifacts(input.workspaceDir) : [];
+	const deepwork = input.workspaceDir ? listDeepworkPlans(input.workspaceDir) : emptyDeepworkPlansLoad();
+	const waterfall = input.workspaceDir ? loadWaterfallProjection(input.workspaceDir) : {
+		state: "empty",
+		spans: [],
+		corruptLines: 0,
+		scannedLines: 0
+	};
 	const stepLedger = input.workspaceDir ? loadStepEntries(input.workspaceDir) : {
 		entries: [],
 		corrupt: false
@@ -1622,6 +2070,7 @@ function buildCockpitSnapshot(input) {
 		threads,
 		interactions,
 		attention,
+		deepwork,
 		flightdeck: {
 			allowed,
 			approved,
@@ -1631,7 +2080,8 @@ function buildCockpitSnapshot(input) {
 			gateSummary: isPt ? `${allowed} permitidos · ${approved} recibos · ${waiting} ativos · ${blocked} bloqueados` : `${allowed} allowed · ${approved} receipts · ${waiting} active · ${blocked} blocked`,
 			steps,
 			stepsCorrupt: stepLedger.corrupt,
-			logs: events
+			logs: events,
+			waterfall
 		}
 	};
 }
