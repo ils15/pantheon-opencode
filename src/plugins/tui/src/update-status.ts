@@ -243,6 +243,11 @@ export function buildUpdatesTab(input: UpdatesSectionInput): SettingsTab {
     },
   ]
 
+  // F2 IA decision: Legacy & Drift Cleanup STAYS embedded in Updates (not
+  // extracted to its own tab). It already has its own delimited group below;
+  // extraction would churn tab ids/deep-links, the GUI mirror section, and
+  // the updates glue actions for no proven navigation gain. Revisit only
+  // with usage evidence. Tab ids are persisted prefs — never rename here.
   return {
     id: 'updates',
     title: isPt ? 'Atualizações' : 'Updates',

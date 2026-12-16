@@ -100,15 +100,17 @@ gauge style (`line`, `block`, `smooth`, `ascii`, `dots`, `braille`), and sidebar
 
 ### `Autonomia` / `Autonomy` — Continuation Loop & Decision Budgets
 Review the continuation-loop settings the tab persists (`maxContinuations`,
-cooldown — **the turn-to-turn loop does not run yet**: no runtime path reads
-those two values, and the gap is reported as the `goal-loop` reduction) and
-configure Jev monthly / per-decision USD caps alongside the read-only decision
-gradient reference.
+cooldown — the turn-to-turn runner runs since 2.8 when enabled; staged values
+apply after an OpenCode restart) and configure Jev monthly / per-decision USD
+caps alongside the read-only decision gradient reference.
 
 ![Pantheon Settings Autonomy tab](assets/tui/settings-autonomy.png)
 
 ### `Segurança J1`, `Atualizações` & `Changelog`
-- **Segurança J1:** configure risk gate thresholds (`shadow`, `enforce`, or scoped overrides).
+- **Segurança J1 (status only):** the tab only reports the risk gate (`shadow`,
+  `enforce`, threshold) — mode/threshold are env-configured and read at startup;
+  nothing in the window changes them. Long names/values ellipsize in their
+  columns; the full text appears in the note column on the selected row.
 - **Atualizações (`Updates`):** check the active npm dist-tag (`latest` / `beta`),
   trigger updates, and run **Legacy & Drift Cleanup** to prune obsolete V1 artifacts
   and stale coexisting OpenCode npm caches (`~/.cache/opencode/npm/pantheon-opencode*`).

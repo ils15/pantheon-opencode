@@ -24,7 +24,11 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { dirname, join } from 'node:path'
-import type { SettingsRow, SettingsTab } from './pantheon-settings-state.ts'
+import {
+  modelRefWithVariant,
+  type SettingsRow,
+  type SettingsTab,
+} from './pantheon-settings-state.ts'
 
 /** Mirrors routing.yml `presets:` — drift-pinned against loadPresetDefs(). */
 export const PRESET_NAMES: readonly string[] = Object.freeze([
@@ -398,10 +402,12 @@ export function buildPresetTab(input: PresetSectionInput, languagePref?: string)
         name: agent,
         value: override?.model ?? PRESET_NONE,
         cycle,
+        // Value stays the writable cycle member (bare model); the note carries
+        // the FULL ref incl. :variant so a clamped value never hides it (F2).
         note: override
           ? isPt
-            ? `override de projeto${override.variant ? ` · effort ${override.variant}` : ''} — none remove; global via ferramenta pantheon_model`
-            : `project override${override.variant ? ` · effort ${override.variant}` : ''} — none removes; global via the pantheon_model tool`
+            ? `override de projeto · ${modelRefWithVariant(override.model, override.variant)}${override.variant ? ` · effort ${override.variant}` : ''} — none remove; global via ferramenta pantheon_model`
+            : `project override · ${modelRefWithVariant(override.model, override.variant)}${override.variant ? ` · effort ${override.variant}` : ''} — none removes; global via the pantheon_model tool`
           : isPt
             ? 'sem override — herda preset/modelo do chat; ciclar define override de projeto'
             : 'no override — inherits preset/chat model; cycle sets a project override',

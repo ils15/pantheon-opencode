@@ -100,16 +100,18 @@ superfície (`docked` / `fullscreen` / `dialog`), estilo de barras (`line`, `blo
 
 ### `Autonomia` — Loop Contínuo & Orçamentos Jev
 Revise as configurações do loop contínuo que a aba persiste (teto de
-continuações `1..200`, intervalo mínimo entre turnos — **o loop turno a turno
-ainda não roda**: nenhum caminho de execução lê esses dois valores, e a lacuna é
-reportada como a redução `goal-loop`) e defina tetos mensais/por consulta em USD
-para o roteamento Jev.
+continuações `1..200`, intervalo mínimo entre turnos — o executor turno a turno
+roda desde a 2.8 quando ativado; valores entram após reiniciar o OpenCode) e
+defina tetos mensais/por consulta em USD para o roteamento Jev.
 
 ![Aba Autonomia no Pantheon Settings](../assets/tui/settings-autonomy.png)
 
 ### `Segurança J1`, `Atualizações` & `Changelog`
-- **Segurança J1:** define o limiar operacional do portão de risco (`shadow`,
-  `enforce` ou overrides por escopo).
+- **Segurança J1 (apenas status):** a aba só reporta o portão de risco
+  (`shadow`, `enforce`, limiar) — modo/limiar vêm de env e são lidos na
+  inicialização; nada na janela os altera. Nomes/valores longos são abreviados
+  com reticências na coluna; o texto completo aparece na nota da linha
+  selecionada.
 - **Atualizações:** checa o canal npm (`latest` / `beta`), dispara atualização e
   executa **Legados, Drift & Limpeza** para remover cópias V1 obsoletas e caches
   antigos do OpenCode (`~/.cache/opencode/npm/pantheon-opencode*`).

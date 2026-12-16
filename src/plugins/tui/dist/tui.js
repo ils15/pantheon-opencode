@@ -1033,8 +1033,8 @@ const I18N = {
 			pt: "Autonomia"
 		},
 		safety: {
-			en: "Safety (J1)",
-			pt: "Segurança (J1)"
+			en: "Risk Filter (J1) — status",
+			pt: "Filtro de Risco (J1) — status"
 		},
 		tui: {
 			en: "TUI",
@@ -4023,6 +4023,682 @@ function writeCockpitReplayArtifact(workspaceDir, snapshot, now = /* @__PURE__ *
 	return artifact.relPath;
 }
 //#endregion
+//#region src/sidebar-width.ts
+const GRAPHEMES = new Intl.Segmenter(void 0, { granularity: "grapheme" });
+/** A grapheme the host draws two cells wide: emoji presentation, an extended
+*  pictograph (a bare `❤` counts too, exactly as the host's `emoji-regex`
+*  does) and a regional-indicator pair (a flag). */
+const EMOJI_GLYPH = /\p{Emoji_Presentation}|\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
+/** VS16 asks for emoji presentation; without it `1` is one cell, with it the
+*  keycap sequence is drawn as one two-cell glyph. */
+const EMOJI_PRESENTATION_SELECTOR = "️";
+/** Unicode default-ignorable code points carry no width of their own. */
+const IGNORABLE_GLYPH = /^\p{Default_Ignorable_Code_Point}$/u;
+/** East Asian Wide/Fullwidth ranges — two cells, never the ambiguous width
+*  (the host measures ambiguous as narrow, so `▸`/`✓`/`—` stay one cell).
+*  Generated from the host's own measurement (`string-width` over every code
+*  point, emoji excluded), so this table can be regenerated verbatim when the
+*  host upgrades its Unicode data instead of being hand-edited. */
+const CELL_WIDE_RANGES = [
+	[4352, 4446],
+	[9001, 9002],
+	[9776, 9783],
+	[9866, 9871],
+	[11904, 11929],
+	[11931, 12019],
+	[12032, 12245],
+	[12272, 12335],
+	[12337, 12348],
+	[12350, 12350],
+	[12353, 12438],
+	[12441, 12543],
+	[12549, 12591],
+	[12593, 12643],
+	[12645, 12686],
+	[12688, 12773],
+	[12783, 12830],
+	[12832, 12871],
+	[12880, 12950],
+	[12952, 12952],
+	[12954, 42124],
+	[42128, 42182],
+	[43360, 43388],
+	[44032, 55203],
+	[63744, 64255],
+	[65040, 65049],
+	[65072, 65106],
+	[65108, 65126],
+	[65128, 65131],
+	[65281, 65376],
+	[65504, 65510],
+	[94176, 94180],
+	[94192, 94198],
+	[94208, 101594],
+	[101631, 101664],
+	[101760, 101874],
+	[101888, 102801],
+	[102816, 102866],
+	[110576, 110579],
+	[110581, 110587],
+	[110589, 110590],
+	[110592, 110888],
+	[110898, 110898],
+	[110928, 110930],
+	[110933, 110933],
+	[110948, 110952],
+	[110960, 111355],
+	[119552, 119638],
+	[119648, 119670],
+	[127488, 127488],
+	[127504, 127513],
+	[127515, 127534],
+	[127536, 127537],
+	[127547, 127547],
+	[127552, 127560],
+	[127584, 127589],
+	[131072, 196605],
+	[196608, 262141]
+];
+/** One code point the terminal draws no cell for: control characters, the
+*  zero-width joiners/marks, combining marks and variation selectors. */
+function isZeroWidthCodePoint(code, glyph) {
+	if (code <= 31 || code >= 127 && code <= 159) return true;
+	if (code >= 8203 && code <= 8207) return true;
+	if (code === 65279) return true;
+	if (code >= 768 && code <= 879) return true;
+	if (code >= 6832 && code <= 6911) return true;
+	if (code >= 7616 && code <= 7679) return true;
+	if (code >= 8400 && code <= 8447) return true;
+	if (code >= 65024 && code <= 65039) return true;
+	if (code >= 65056 && code <= 65071) return true;
+	if (code >= 917760 && code <= 917999) return true;
+	if (code >= 55296 && code <= 57343) return true;
+	return IGNORABLE_GLYPH.test(glyph);
+}
+function isWideCodePoint(code) {
+	for (const [low, high] of CELL_WIDE_RANGES) {
+		if (code < low) return false;
+		if (code <= high) return true;
+	}
+	return false;
+}
+/** Cells one grapheme occupies. */
+function graphemeWidth(segment) {
+	if (EMOJI_GLYPH.test(segment)) return 2;
+	if (segment.length > 1 && segment.includes(EMOJI_PRESENTATION_SELECTOR)) return 2;
+	let width = 0;
+	for (const glyph of segment) {
+		const code = glyph.codePointAt(0) ?? 0;
+		if (isZeroWidthCodePoint(code, glyph)) continue;
+		width += isWideCodePoint(code) ? 2 : 1;
+	}
+	return width;
+}
+/** Terminal cells `value` occupies — the unit every column in this plugin is
+*  measured in. Mirrors the host (that is how `@opentui/core` sizes a text
+*  run): emoji count as two cells, East Asian Wide/Fullwidth as two, East
+*  Asian Ambiguous as one, combining marks and variation selectors as none.
+*  Pure. */
+function cellWidth(value) {
+	let width = 0;
+	for (const { segment } of GRAPHEMES.segment(value)) width += graphemeWidth(segment);
+	return width;
+}
+const ELLIPSIS = "…";
+/** Grapheme-safe prefix of `text` fitting `budget` cells. */
+function takeCells(text, budget) {
+	if (budget <= 0) return "";
+	let cut = "";
+	let used = 0;
+	for (const { segment } of GRAPHEMES.segment(text)) {
+		const width = cellWidth(segment);
+		if (used + width > budget) break;
+		cut += segment;
+		used += width;
+	}
+	return cut;
+}
+/** Grapheme-safe suffix of `text` fitting `budget` cells. */
+function takeCellsEnd(text, budget) {
+	if (budget <= 0) return "";
+	const segments = [...GRAPHEMES.segment(text)].map((part) => part.segment);
+	let cut = "";
+	let used = 0;
+	for (let i = segments.length - 1; i >= 0; i--) {
+		const segment = segments[i];
+		const width = cellWidth(segment);
+		if (used + width > budget) break;
+		cut = segment + cut;
+		used += width;
+	}
+	return cut;
+}
+/** End-ellipsis clamp to `width` cells; short text passes through. */
+function ellipsizeEnd(text, width) {
+	const budget = Math.max(0, Math.floor(width));
+	if (budget <= 0) return "";
+	if (cellWidth(text) <= budget) return text;
+	if (budget === 1) return ELLIPSIS;
+	return `${takeCells(text, budget - 1).replace(/\s+$/, "")}${ELLIPSIS}`;
+}
+/** Right-pad (cell-exact) or end-ellipsize `text` to exactly `width` cells. */
+function padCellsEnd(text, width) {
+	const clamped = ellipsizeEnd(text, width);
+	const pad = Math.max(0, Math.floor(width) - cellWidth(clamped));
+	return `${clamped}${" ".repeat(pad)}`;
+}
+/**
+* Middle-ellipsis for `provider/model[:variant]` refs: the provider prefix
+* and the trailing `:<token>` variant ALWAYS survive; the middle of the
+* model id is what gives. Falls back to end-ellipsis of the ref head +
+* suffix when the budget cannot even hold provider + suffix.
+*/
+function ellipsizeModelValue(text, width) {
+	const budget = Math.max(0, Math.floor(width));
+	if (budget <= 0) return "";
+	if (cellWidth(text) <= budget) return text;
+	if (budget === 1) return ELLIPSIS;
+	const slash = text.indexOf("/");
+	let suffix = "";
+	let rest = text;
+	if (slash >= 0) {
+		const colon = text.lastIndexOf(":");
+		if (colon > slash + 1 && colon < text.length - 1) {
+			suffix = text.slice(colon);
+			rest = text.slice(0, colon);
+		}
+	}
+	const prefix = slash >= 0 ? text.slice(0, slash + 1) : "";
+	const middle = slash >= 0 ? rest.slice(slash + 1) : rest;
+	const suffixWidth = cellWidth(suffix);
+	const avail = budget - cellWidth(prefix) - suffixWidth - 1;
+	if (avail >= 2 && middle.length > 0) {
+		const head = takeCells(middle, Math.ceil(avail / 2));
+		const tail = takeCellsEnd(middle, avail - cellWidth(head));
+		return `${prefix}${head}${ELLIPSIS}${tail}${suffix}`;
+	}
+	if (suffix && budget > suffixWidth + 1) return `${ellipsizeEnd(rest, budget - suffixWidth)}${suffix}`;
+	return ellipsizeEnd(text, budget);
+}
+/** Value-column clamp: model refs (`/`-shaped) middle-ellipsize, prose ends. */
+function ellipsizeSettingsValue(text, width) {
+	return text.includes("/") ? ellipsizeModelValue(text, width) : ellipsizeEnd(text, width);
+}
+/**
+* Full-text detail for the selected row: repeats the full name and/or the
+* full display value ONLY when they were clamped, so nothing is reachable
+* solely by the ellipsis. Undefined when everything fits (note stands alone).
+*/
+function settingsRowDetail(row, opts) {
+	const nameWidth = opts?.nameWidth ?? 24;
+	const valueWidth = opts?.valueWidth ?? 32;
+	const parts = [];
+	if (cellWidth(row.name) > nameWidth) parts.push(row.name);
+	const displayValue = opts?.displayValue ?? row.value;
+	if (displayValue && cellWidth(displayValue) > valueWidth) parts.push(displayValue);
+	return parts.length > 0 ? parts.join(" · ") : void 0;
+}
+/** `provider/model` + `:variant` when a separate variant field exists and the model lacks it. */
+function modelRefWithVariant(model, variant) {
+	if (!variant || model.endsWith(`:${variant}`)) return model;
+	return `${model}:${variant}`;
+}
+/** Mirrors routing.yml `behaviors:` — drift-pinned by the registry test. */
+const SETTINGS_BEHAVIORS = Object.freeze([
+	{
+		id: "skill-auto-continue",
+		kind: "install",
+		title: "Auto-continue skill",
+		description: "Continue multi-step todos while keeping safety gates."
+	},
+	{
+		id: "skill-tdd-with-agents",
+		kind: "install",
+		title: "TDD with agents skill",
+		description: "RED, GREEN, REFACTOR test-driven implementation."
+	},
+	{
+		id: "skill-code-review-checklist",
+		kind: "install",
+		title: "Code review checklist skill",
+		description: "Systematic code review and quality gates."
+	},
+	{
+		id: "skill-prompt-refinery",
+		kind: "install",
+		title: "Prompt refinery skill",
+		description: "Vague requests refined — silent adjust, >> full contract."
+	},
+	{
+		id: "gate-idle-todo-enforcer",
+		kind: "runtime",
+		title: "Idle todo enforcer",
+		description: "Continues pending todos when a session goes idle."
+	},
+	{
+		id: "gate-context-pruner",
+		kind: "runtime",
+		title: "Context pruner",
+		description: "Prunes repeated tool output before summarization."
+	},
+	{
+		id: "gate-j1-risk-gate",
+		kind: "runtime",
+		title: "J1 risk gate",
+		description: "High-risk tool calls demand explicit human approval."
+	}
+]);
+new Set(SETTINGS_BEHAVIORS.map((b) => b.id));
+function isBehaviorDisabled(effective, id) {
+	return effective[id]?.action === "disable";
+}
+const TOGGLE_REASON = "toggled in /pantheon-settings";
+/**
+* Toggle (a targeted write keeps the toggle semantics: a `replace` entry is
+* never destroyed — disabling keeps its `content`, re-enabling restores the
+* replace; a settings-written disable is removed outright, no toggle noise).
+*/
+function toggledOverrides(effective, id, reason = TOGGLE_REASON) {
+	const next = { ...effective };
+	const entry = next[id];
+	if (entry?.action === "disable") {
+		if (entry.content !== void 0) next[id] = entry.reason === reason ? {
+			action: "replace",
+			content: entry.content
+		} : {
+			action: "replace",
+			content: entry.content,
+			...entry.reason !== void 0 ? { reason: entry.reason } : {}
+		};
+		else delete next[id];
+	} else next[id] = entry?.content !== void 0 ? {
+		action: "disable",
+		reason,
+		content: entry.content
+	} : {
+		action: "disable",
+		reason
+	};
+	return next;
+}
+/** Set an explicit on/off target (the cycler's save path) via the toggle semantics. */
+function setOverrideState(effective, id, target, reason = TOGGLE_REASON) {
+	const disabled = isBehaviorDisabled(effective, id);
+	if (target === "disabled" === disabled) return effective;
+	return toggledOverrides(effective, id, reason);
+}
+function serializeOverrides(effective) {
+	const ordered = {};
+	for (const id of Object.keys(effective).sort()) ordered[id] = effective[id];
+	return `${JSON.stringify(ordered, null, 2)}\n`;
+}
+/** Merge for DISPLAY only, mirroring the runtime precedence: project wins per id. */
+function mergedOverrides(load) {
+	return {
+		...load.global,
+		...load.project
+	};
+}
+function canWriteOverrides(load) {
+	return !load.corruptGlobal;
+}
+/** Neutral tab for out-of-range indexes (noUncheckedIndexedAccess guard). */
+const EMPTY_TAB = {
+	id: "empty",
+	title: "",
+	groups: []
+};
+/** Flat, in-order rows of a tab (the up/down navigation space). */
+function tabRows(tab) {
+	return tab.groups.flatMap((group) => group.rows);
+}
+function findRow(tab, id) {
+	return tabRows(tab).find((row) => row.id === id);
+}
+/** Step through the cycle with wrap-around; non-cyclable rows return the input. */
+function cycleValue(value, cycle, direction) {
+	if (cycle.length === 0) return value;
+	const index = cycle.indexOf(value);
+	if (index === -1) return cycle[0] ?? value;
+	return cycle[(index + direction + cycle.length) % cycle.length] ?? value;
+}
+function stageValue(draft, row, direction) {
+	if (row.cycle === void 0) return draft;
+	const staged = cycleValue(draft[row.id] ?? row.value, row.cycle, direction);
+	if (staged === row.value) {
+		if (draft[row.id] === void 0) return draft;
+		const next = { ...draft };
+		delete next[row.id];
+		return next;
+	}
+	return {
+		...draft,
+		[row.id]: staged
+	};
+}
+/** Stage an explicit target value for one row (the Defaults action path). */
+function stageRowToValue(draft, row, target) {
+	if (!row.cycle?.includes(target)) return draft;
+	if (target === row.value) {
+		if (draft[row.id] === void 0) return draft;
+		const next = { ...draft };
+		delete next[row.id];
+		return next;
+	}
+	return {
+		...draft,
+		[row.id]: target
+	};
+}
+/**
+* Stage every cyclable row's DEFAULT value of a tab. Rows already at their
+* default have their staged entry dropped; rows staged elsewhere keep it
+* until the Defaults action targets them.
+*/
+function stageDefaults(draft, tab) {
+	let next = draft;
+	for (const row of tabRows(tab)) {
+		if (row.cycle === void 0 || row.def === void 0) continue;
+		const candidate = next[row.id] ?? row.value;
+		if (candidate === row.def) {
+			if (next[row.id] !== void 0) {
+				const copy = { ...next };
+				delete copy[row.id];
+				next = copy;
+			}
+			continue;
+		}
+		next = stageRowToValue(next, {
+			...row,
+			value: candidate
+		}, row.def);
+	}
+	return next;
+}
+/** Drop every staged entry of one tab (ctrl+r). */
+function resetTab(draft, tab) {
+	const ids = new Set(tabRows(tab).map((row) => row.id));
+	const next = {};
+	for (const [id, value] of Object.entries(draft)) if (!ids.has(id)) next[id] = value;
+	return next;
+}
+function draftCount(draft) {
+	return Object.keys(draft).length;
+}
+function draftDirty(draft) {
+	return draftCount(draft) > 0;
+}
+function tabDirty(draft, tab) {
+	return tabRows(tab).some((row) => draft[row.id] !== void 0);
+}
+/** Apply every staged entry; failures are collected, never thrown. */
+function applyDraft(draft, writer) {
+	const applied = [];
+	const failed = [];
+	for (const [id, value] of Object.entries(draft)) {
+		const result = writer(id, value);
+		if (result.ok) applied.push(id);
+		else failed.push({
+			id,
+			reason: result.reason ?? "write failed"
+		});
+	}
+	return {
+		applied,
+		failed
+	};
+}
+/** The rows that succeeded and are still in the draft (failed ones stay staged). */
+function settledDraft(draft, applied) {
+	const next = {};
+	for (const [id, value] of Object.entries(draft)) if (!applied.includes(id)) next[id] = value;
+	return next;
+}
+const GATES_ENABLED_CYCLE = Object.freeze(["enabled", "disabled"]);
+const OVERRIDES_SCOPE_CYCLE = Object.freeze(["global", "project"]);
+function buildGatesTab(load, languagePref, overridesScope) {
+	const isPt = languagePref === "pt-BR";
+	const merged = mergedOverrides(load);
+	const editingProject = overridesScope === "project";
+	const rowFor = (behavior) => {
+		const fromProject = load.project[behavior.id] !== void 0;
+		const effective = editingProject ? isBehaviorDisabled({
+			...load.global,
+			...load.project
+		}, behavior.id) : isBehaviorDisabled(load.global, behavior.id);
+		const writable = editingProject ? true : !fromProject && canWriteOverrides(load);
+		return {
+			id: `gate.${behavior.id}`,
+			name: fromProject ? `${behavior.title} (${isPt ? "projeto" : "project"})` : behavior.title,
+			value: (editingProject ? effective : isBehaviorDisabled(merged, behavior.id)) ? "disabled" : "enabled",
+			...writable ? { cycle: GATES_ENABLED_CYCLE } : {},
+			note: !editingProject && fromProject ? isPt ? "arquivo do projeto tem precedência · edite .pantheon/overrides.json" : "project file wins at runtime — edit .pantheon/overrides.json" : editingProject ? isPt ? "salva em .pantheon/overrides.json (escopo do projeto)" : "saves to .pantheon/overrides.json (project scope)" : behavior.description
+		};
+	};
+	const install = SETTINGS_BEHAVIORS.filter((behavior) => behavior.kind === "install");
+	const runtime = SETTINGS_BEHAVIORS.filter((behavior) => behavior.kind === "runtime");
+	const groups = [];
+	if (overridesScope !== void 0) groups.push({
+		title: isPt ? "Escopo das regras" : "Rules Scope",
+		rows: [{
+			id: "gates.scope",
+			name: isPt ? "Escopo de edição" : "Edit scope",
+			value: overridesScope,
+			cycle: OVERRIDES_SCOPE_CYCLE,
+			note: isPt ? "alterne entre global (~/.config/opencode) e projeto (.pantheon)" : "switch between global (~/.config/opencode) and project (.pantheon)"
+		}]
+	});
+	groups.push({
+		title: isPt ? "Skills instaladas" : "Install skills",
+		rows: install.map(rowFor)
+	}, {
+		title: isPt ? "Portões de execução" : "Runtime gates",
+		rows: runtime.map(rowFor)
+	});
+	return {
+		id: "gates",
+		title: "Gates",
+		groups
+	};
+}
+/**
+* The native tool inventory, grouped as the About tab shows it.
+*
+* Every native-tool count the runtime prints is derived from this array: each
+* row's `N tools` value (its group's `tools.length`) and the group header
+* `Native Tools (N)`. Hand-written totals drifted through 26/29/30/31 in shipped
+* prose while the registered set kept growing, so the header must never be a
+* literal again — adding a tool here moves both counts with it.
+*/
+const NATIVE_TOOL_GROUPS = Object.freeze([
+	{
+		id: "memory",
+		en: "FTS5 Memory",
+		pt: "Memória FTS5",
+		tools: [
+			"memory_store",
+			"memory_recall",
+			"memory_search",
+			"memory_forget",
+			"memory_list",
+			"memory_stats"
+		]
+	},
+	{
+		id: "persistence",
+		en: "Checkpoints & Goals",
+		pt: "Checkpoints & Metas",
+		tools: [
+			"context_save",
+			"context_get",
+			"goal_create",
+			"goal_get",
+			"goal_update",
+			"goal_done"
+		]
+	},
+	{
+		id: "codemap",
+		en: "Codemap & AST",
+		pt: "Codemap & AST",
+		tools: [
+			"code_index",
+			"code_query",
+			"code_neighbors",
+			"ast_search",
+			"ast_rewrite"
+		]
+	},
+	{
+		id: "edit",
+		en: "Edit & Execution",
+		pt: "Edição & Execução",
+		tools: [
+			"hashline_edit",
+			"shell",
+			"todowrite",
+			"todoread"
+		]
+	},
+	{
+		id: "governance",
+		en: "Orchestration & Cost",
+		pt: "Orquestração & Custos",
+		tools: [
+			"pantheon_cost",
+			"pantheon_model",
+			"pantheon_skill_search",
+			"pantheon_deepwork",
+			"pantheon_step_ledger",
+			"pantheon_agent_forge",
+			"pantheon_local_decision",
+			"pantheon_review_verdict",
+			"pantheon_worktree",
+			"pantheon_strategy",
+			"pantheon_board"
+		]
+	}
+]);
+/** Registered native-tool count, summed from {@link NATIVE_TOOL_GROUPS}. */
+const NATIVE_TOOL_COUNT = NATIVE_TOOL_GROUPS.reduce((total, group) => total + group.tools.length, 0);
+function buildAboutTab(version, extra) {
+	const isPt = extra?.languagePref === "pt-BR";
+	const sysRows = [{
+		id: "about.version",
+		name: isPt ? "Versão" : "Version",
+		value: `v${version}`,
+		note: isPt ? "OpenCode 2.x nativo — contrato V1 descontinuado" : "OpenCode 2.x only — the V1 contract is removed"
+	}, {
+		id: "about.behaviors",
+		name: isPt ? "Comportamentos" : "Behaviors",
+		value: String(SETTINGS_BEHAVIORS.length),
+		note: isPt ? "portões e skills de governança registradas" : "registered governance gates and skills"
+	}];
+	if (extra?.nodeVersion) sysRows.push({
+		id: "about.runtime",
+		name: "Runtime Node.js",
+		value: `v${extra.nodeVersion}`,
+		note: extra.platform ? `${isPt ? "plataforma" : "platform"}: ${extra.platform}` : ""
+	});
+	const govRows = [
+		{
+			id: "about.preset",
+			name: isPt ? "Predefinição" : "Active Preset",
+			value: extra?.preset ?? "none",
+			note: isPt ? "modelo global ativo do Pantheon" : "global model preset active in Pantheon"
+		},
+		{
+			id: "about.decision",
+			name: isPt ? "Assistente Jev" : "Decision Router",
+			value: extra?.decisionEnabled ? isPt ? "ativado" : "enabled" : isPt ? "desativado" : "disabled",
+			note: isPt ? "arbitragem de modelos e candidatos" : "model and candidate arbitration"
+		},
+		{
+			id: "about.j1",
+			name: isPt ? "Portão J1" : "J1 Risk Gate",
+			value: extra?.j1Mode ?? "shadow",
+			note: isPt ? "portão de risco de segurança operacional" : "operational safety risk score gate"
+		}
+	];
+	const refRows = [{
+		id: "about.license",
+		name: isPt ? "Licença" : "License",
+		value: "MIT",
+		note: "Open source · Pantheon Project"
+	}, {
+		id: "about.repo",
+		name: isPt ? "Repositório" : "Repository",
+		value: "ils15/pantheon-opencode",
+		note: "github.com/ils15/pantheon-opencode"
+	}];
+	const toolRows = NATIVE_TOOL_GROUPS.map((group) => ({
+		id: `about.tools.${group.id}`,
+		name: isPt ? group.pt : group.en,
+		value: isPt ? `ativo · ${group.tools.length} tools` : `active · ${group.tools.length} tools`,
+		note: group.tools.join(", ")
+	}));
+	const groups = [{
+		title: isPt ? "Sistema & Plataforma" : "System & Platform",
+		rows: sysRows
+	}];
+	if (extra?.preset !== void 0 || extra?.decisionEnabled !== void 0) groups.push({
+		title: isPt ? "Governança & Roteamento" : "Governance & Routing",
+		rows: govRows
+	});
+	groups.push({
+		title: isPt ? "Projeto & Referências" : "Project & References",
+		rows: refRows
+	});
+	groups.push({
+		title: isPt ? `Ferramentas Nativas (${NATIVE_TOOL_COUNT})` : `Native Tools (${NATIVE_TOOL_COUNT})`,
+		rows: toolRows
+	});
+	return {
+		id: "about",
+		title: isPt ? "Sobre" : "About",
+		groups
+	};
+}
+function buildChangelogTab(version, items = [], languagePref) {
+	const isPt = languagePref === "pt-BR";
+	const rows = [];
+	if (items.length > 0) items.forEach((item, index) => {
+		rows.push({
+			id: `changelog.item.${index + 1}`,
+			name: item.title,
+			value: "",
+			note: item.detail
+		});
+	});
+	else rows.push({
+		id: "changelog.info",
+		name: isPt ? "Versão" : "Release",
+		value: `v${version}`,
+		note: isPt ? "veja o histórico completo no CHANGELOG.md ou no GitHub" : "view full history in CHANGELOG.md or GitHub releases"
+	});
+	return {
+		id: "changelog",
+		title: isPt ? "Changelog" : "Changelog",
+		groups: [{
+			title: isPt ? `Novidades na versão v${version}` : `What's New in v${version}`,
+			rows
+		}, {
+			title: isPt ? "Referências de Versão" : "Release References",
+			rows: [{
+				id: "changelog.docs",
+				name: isPt ? "Documentação" : "Documentation",
+				value: "CHANGELOG.md",
+				note: isPt ? "incluído na raiz do plugin e do repositório" : "shipped at plugin root and repository root"
+			}, {
+				id: "changelog.repo",
+				name: isPt ? "Repositório GitHub" : "GitHub Repository",
+				value: "ils15/pantheon-opencode",
+				note: isPt ? "versões, pull requests e discussões" : "releases, pull requests and discussion"
+			}]
+		}]
+	};
+}
+//#endregion
 //#region src/cockpit.tsx
 /** @jsxImportSource @opentui/solid */
 /**
@@ -4094,6 +4770,25 @@ function clipText(text, maxLen) {
 	if (maxLen === 1) return "…";
 	return `${text.slice(0, maxLen - 1)}…`;
 }
+/** Swarm agent column (cells): widens at >=80 cols so canonical agent names
+*  fit; narrow panes keep the historic 8/11 clips. Full name lives in the
+*  row detail (`agent=…`) on selection. */
+function cockpitAgentWidth(cols) {
+	return cols < 76 ? 8 : cols < 80 ? 11 : 14;
+}
+/** Header remainder ` · <title> (<model>)` within a shared cell budget:
+*  title takes up to 60%, the model middle-ellipsizes (provider + :variant
+*  survive) in what is left. Pure. */
+function formatCockpitHeader(sessionTitle, modelName, width) {
+	const budget = Math.max(8, Math.floor(width));
+	const sep = " · ";
+	const avail = Math.max(4, budget - cellWidth(sep) - 2);
+	const titleBudget = Math.max(4, Math.min(cellWidth(sessionTitle), Math.floor(avail * .6)));
+	const modelBudget = Math.max(3, avail - titleBudget);
+	const title = ellipsizeEnd(sessionTitle, titleBudget);
+	if (!modelName) return `${sep}${title}`;
+	return `${sep}${title} (${ellipsizeSettingsValue(modelName, modelBudget)})`;
+}
 function CockpitView(props) {
 	const lang = () => resolveLanguage(tuiPrefs().layout?.language);
 	const isPt = () => lang() === "pt-BR";
@@ -4113,8 +4808,11 @@ function CockpitView(props) {
 	const cols = () => dims?.().width ?? 100;
 	/** Usable inner width inside the 2-cell horizontal padding. */
 	const innerWidth = () => Math.max(40, Math.min(120, cols() - 4));
-	/** Room left for the task description on a Swarm row. */
-	const descMax = () => Math.max(8, Math.min(60, innerWidth() - (cols() < 76 ? 50 : 56)));
+	/** Room left for the task description on a Swarm row. The offset grows by
+	*  the agent-column widening past 11 cells so the row total never overflows. */
+	const descMax = () => Math.max(8, Math.min(60, innerWidth() - (cols() < 76 ? 50 : 56 + (cockpitAgentWidth(cols()) - 11))));
+	/** Header budget for ` · title (model)` beside the static prefix + Esc hint. */
+	const headerBudget = () => innerWidth() - cellWidth("◈ PANTHEON COCKPIT ") - cellWidth(" [ Esc / Q ]");
 	const formatAttentionBadge = (category) => {
 		const l = lang();
 		if (category === "decision") return t(I18N.cockpit.catDecision, l);
@@ -4233,7 +4931,7 @@ function CockpitView(props) {
 		setProp(_el$3, "flexDirection", "row");
 		insertNode(_el$4, createTextNode(`◈ PANTHEON COCKPIT `));
 		setProp(_el$4, "attributes", 1);
-		insert(_el$6, () => `· ${snapshot().sessionTitle} (${snapshot().modelName})`);
+		insert(_el$6, () => formatCockpitHeader(snapshot().sessionTitle, snapshot().modelName, headerBudget()));
 		insertNode(_el$7, _el$8);
 		setProp(_el$7, "onMouseDown", stopMouseEvent);
 		setProp(_el$7, "onMouseUp", (event) => handleMouseClick(event, props.onClose));
@@ -4532,7 +5230,7 @@ function CockpitView(props) {
 									insert(_el$70, () => `${sel() ? "▸" : " "} `);
 									setProp(_el$71, "fg", color);
 									insert(_el$71, `${marker} `);
-									insert(_el$72, () => `@${clipText(row.agent, cols() < 76 ? 8 : 11).padEnd(cols() < 76 ? 8 : 11)} `);
+									insert(_el$72, () => `@${clipText(row.agent, cockpitAgentWidth(cols())).padEnd(cockpitAgentWidth(cols()))} `);
 									setProp(_el$73, "fg", color);
 									insert(_el$73, () => `${row.ganttBar} `);
 									insert(_el$74, () => `${formatCockpitDuration(row.durationSec).padStart(6)} `);
@@ -4567,7 +5265,7 @@ function CockpitView(props) {
 										},
 										get children() {
 											var _el$79 = createElement("text");
-											insert(_el$79, () => `      id=${row.id} kind=${row.kind} tokens=${row.tokens} model=${row.model ?? "inherited"}${row.background ? " background" : ""}`);
+											insert(_el$79, () => `      id=${row.id} agent=${row.agent} kind=${row.kind} tokens=${row.tokens} model=${row.model ?? "inherited"}${row.background ? " background" : ""}`);
 											effect((_$p) => setProp(_el$79, "fg", muted(), _$p));
 											return _el$79;
 										}
@@ -5757,463 +6455,6 @@ function buildDecisionTab(read, env = process.env, authProviders = /* @__PURE__ 
 					note: isPt ? credential.notePt ?? credential.note : credential.note
 				};
 			})
-		}]
-	};
-}
-//#endregion
-//#region src/pantheon-settings-state.ts
-/** Mirrors routing.yml `behaviors:` — drift-pinned by the registry test. */
-const SETTINGS_BEHAVIORS = Object.freeze([
-	{
-		id: "skill-auto-continue",
-		kind: "install",
-		title: "Auto-continue skill",
-		description: "Continue multi-step todos while keeping safety gates."
-	},
-	{
-		id: "skill-tdd-with-agents",
-		kind: "install",
-		title: "TDD with agents skill",
-		description: "RED, GREEN, REFACTOR test-driven implementation."
-	},
-	{
-		id: "skill-code-review-checklist",
-		kind: "install",
-		title: "Code review checklist skill",
-		description: "Systematic code review and quality gates."
-	},
-	{
-		id: "skill-prompt-refinery",
-		kind: "install",
-		title: "Prompt refinery skill",
-		description: "Vague requests refined — silent adjust, >> full contract."
-	},
-	{
-		id: "gate-idle-todo-enforcer",
-		kind: "runtime",
-		title: "Idle todo enforcer",
-		description: "Continues pending todos when a session goes idle."
-	},
-	{
-		id: "gate-context-pruner",
-		kind: "runtime",
-		title: "Context pruner",
-		description: "Prunes repeated tool output before summarization."
-	},
-	{
-		id: "gate-j1-risk-gate",
-		kind: "runtime",
-		title: "J1 risk gate",
-		description: "High-risk tool calls demand explicit human approval."
-	}
-]);
-new Set(SETTINGS_BEHAVIORS.map((b) => b.id));
-function isBehaviorDisabled(effective, id) {
-	return effective[id]?.action === "disable";
-}
-const TOGGLE_REASON = "toggled in /pantheon-settings";
-/**
-* Toggle (a targeted write keeps the toggle semantics: a `replace` entry is
-* never destroyed — disabling keeps its `content`, re-enabling restores the
-* replace; a settings-written disable is removed outright, no toggle noise).
-*/
-function toggledOverrides(effective, id, reason = TOGGLE_REASON) {
-	const next = { ...effective };
-	const entry = next[id];
-	if (entry?.action === "disable") {
-		if (entry.content !== void 0) next[id] = entry.reason === reason ? {
-			action: "replace",
-			content: entry.content
-		} : {
-			action: "replace",
-			content: entry.content,
-			...entry.reason !== void 0 ? { reason: entry.reason } : {}
-		};
-		else delete next[id];
-	} else next[id] = entry?.content !== void 0 ? {
-		action: "disable",
-		reason,
-		content: entry.content
-	} : {
-		action: "disable",
-		reason
-	};
-	return next;
-}
-/** Set an explicit on/off target (the cycler's save path) via the toggle semantics. */
-function setOverrideState(effective, id, target, reason = TOGGLE_REASON) {
-	const disabled = isBehaviorDisabled(effective, id);
-	if (target === "disabled" === disabled) return effective;
-	return toggledOverrides(effective, id, reason);
-}
-function serializeOverrides(effective) {
-	const ordered = {};
-	for (const id of Object.keys(effective).sort()) ordered[id] = effective[id];
-	return `${JSON.stringify(ordered, null, 2)}\n`;
-}
-/** Merge for DISPLAY only, mirroring the runtime precedence: project wins per id. */
-function mergedOverrides(load) {
-	return {
-		...load.global,
-		...load.project
-	};
-}
-function canWriteOverrides(load) {
-	return !load.corruptGlobal;
-}
-/** Neutral tab for out-of-range indexes (noUncheckedIndexedAccess guard). */
-const EMPTY_TAB = {
-	id: "empty",
-	title: "",
-	groups: []
-};
-/** Flat, in-order rows of a tab (the up/down navigation space). */
-function tabRows(tab) {
-	return tab.groups.flatMap((group) => group.rows);
-}
-function findRow(tab, id) {
-	return tabRows(tab).find((row) => row.id === id);
-}
-/** Step through the cycle with wrap-around; non-cyclable rows return the input. */
-function cycleValue(value, cycle, direction) {
-	if (cycle.length === 0) return value;
-	const index = cycle.indexOf(value);
-	if (index === -1) return cycle[0] ?? value;
-	return cycle[(index + direction + cycle.length) % cycle.length] ?? value;
-}
-function stageValue(draft, row, direction) {
-	if (row.cycle === void 0) return draft;
-	const staged = cycleValue(draft[row.id] ?? row.value, row.cycle, direction);
-	if (staged === row.value) {
-		if (draft[row.id] === void 0) return draft;
-		const next = { ...draft };
-		delete next[row.id];
-		return next;
-	}
-	return {
-		...draft,
-		[row.id]: staged
-	};
-}
-/** Stage an explicit target value for one row (the Defaults action path). */
-function stageRowToValue(draft, row, target) {
-	if (!row.cycle?.includes(target)) return draft;
-	if (target === row.value) {
-		if (draft[row.id] === void 0) return draft;
-		const next = { ...draft };
-		delete next[row.id];
-		return next;
-	}
-	return {
-		...draft,
-		[row.id]: target
-	};
-}
-/**
-* Stage every cyclable row's DEFAULT value of a tab. Rows already at their
-* default have their staged entry dropped; rows staged elsewhere keep it
-* until the Defaults action targets them.
-*/
-function stageDefaults(draft, tab) {
-	let next = draft;
-	for (const row of tabRows(tab)) {
-		if (row.cycle === void 0 || row.def === void 0) continue;
-		const candidate = next[row.id] ?? row.value;
-		if (candidate === row.def) {
-			if (next[row.id] !== void 0) {
-				const copy = { ...next };
-				delete copy[row.id];
-				next = copy;
-			}
-			continue;
-		}
-		next = stageRowToValue(next, {
-			...row,
-			value: candidate
-		}, row.def);
-	}
-	return next;
-}
-/** Drop every staged entry of one tab (ctrl+r). */
-function resetTab(draft, tab) {
-	const ids = new Set(tabRows(tab).map((row) => row.id));
-	const next = {};
-	for (const [id, value] of Object.entries(draft)) if (!ids.has(id)) next[id] = value;
-	return next;
-}
-function draftCount(draft) {
-	return Object.keys(draft).length;
-}
-function draftDirty(draft) {
-	return draftCount(draft) > 0;
-}
-function tabDirty(draft, tab) {
-	return tabRows(tab).some((row) => draft[row.id] !== void 0);
-}
-/** Apply every staged entry; failures are collected, never thrown. */
-function applyDraft(draft, writer) {
-	const applied = [];
-	const failed = [];
-	for (const [id, value] of Object.entries(draft)) {
-		const result = writer(id, value);
-		if (result.ok) applied.push(id);
-		else failed.push({
-			id,
-			reason: result.reason ?? "write failed"
-		});
-	}
-	return {
-		applied,
-		failed
-	};
-}
-/** The rows that succeeded and are still in the draft (failed ones stay staged). */
-function settledDraft(draft, applied) {
-	const next = {};
-	for (const [id, value] of Object.entries(draft)) if (!applied.includes(id)) next[id] = value;
-	return next;
-}
-const GATES_ENABLED_CYCLE = Object.freeze(["enabled", "disabled"]);
-const OVERRIDES_SCOPE_CYCLE = Object.freeze(["global", "project"]);
-function buildGatesTab(load, languagePref, overridesScope) {
-	const isPt = languagePref === "pt-BR";
-	const merged = mergedOverrides(load);
-	const editingProject = overridesScope === "project";
-	const rowFor = (behavior) => {
-		const fromProject = load.project[behavior.id] !== void 0;
-		const effective = editingProject ? isBehaviorDisabled({
-			...load.global,
-			...load.project
-		}, behavior.id) : isBehaviorDisabled(load.global, behavior.id);
-		const writable = editingProject ? true : !fromProject && canWriteOverrides(load);
-		return {
-			id: `gate.${behavior.id}`,
-			name: fromProject ? `${behavior.title} (${isPt ? "projeto" : "project"})` : behavior.title,
-			value: (editingProject ? effective : isBehaviorDisabled(merged, behavior.id)) ? "disabled" : "enabled",
-			...writable ? { cycle: GATES_ENABLED_CYCLE } : {},
-			note: !editingProject && fromProject ? isPt ? "arquivo do projeto tem precedência · edite .pantheon/overrides.json" : "project file wins at runtime — edit .pantheon/overrides.json" : editingProject ? isPt ? "salva em .pantheon/overrides.json (escopo do projeto)" : "saves to .pantheon/overrides.json (project scope)" : behavior.description
-		};
-	};
-	const install = SETTINGS_BEHAVIORS.filter((behavior) => behavior.kind === "install");
-	const runtime = SETTINGS_BEHAVIORS.filter((behavior) => behavior.kind === "runtime");
-	const groups = [];
-	if (overridesScope !== void 0) groups.push({
-		title: isPt ? "Escopo das regras" : "Rules Scope",
-		rows: [{
-			id: "gates.scope",
-			name: isPt ? "Escopo de edição" : "Edit scope",
-			value: overridesScope,
-			cycle: OVERRIDES_SCOPE_CYCLE,
-			note: isPt ? "alterne entre global (~/.config/opencode) e projeto (.pantheon)" : "switch between global (~/.config/opencode) and project (.pantheon)"
-		}]
-	});
-	groups.push({
-		title: isPt ? "Skills instaladas" : "Install skills",
-		rows: install.map(rowFor)
-	}, {
-		title: isPt ? "Portões de execução" : "Runtime gates",
-		rows: runtime.map(rowFor)
-	});
-	return {
-		id: "gates",
-		title: "Gates",
-		groups
-	};
-}
-/**
-* The native tool inventory, grouped as the About tab shows it.
-*
-* Every native-tool count the runtime prints is derived from this array: each
-* row's `N tools` value (its group's `tools.length`) and the group header
-* `Native Tools (N)`. Hand-written totals drifted through 26/29/30/31 in shipped
-* prose while the registered set kept growing, so the header must never be a
-* literal again — adding a tool here moves both counts with it.
-*/
-const NATIVE_TOOL_GROUPS = Object.freeze([
-	{
-		id: "memory",
-		en: "FTS5 Memory",
-		pt: "Memória FTS5",
-		tools: [
-			"memory_store",
-			"memory_recall",
-			"memory_search",
-			"memory_forget",
-			"memory_list",
-			"memory_stats"
-		]
-	},
-	{
-		id: "persistence",
-		en: "Checkpoints & Goals",
-		pt: "Checkpoints & Metas",
-		tools: [
-			"context_save",
-			"context_get",
-			"goal_create",
-			"goal_get",
-			"goal_update",
-			"goal_done"
-		]
-	},
-	{
-		id: "codemap",
-		en: "Codemap & AST",
-		pt: "Codemap & AST",
-		tools: [
-			"code_index",
-			"code_query",
-			"code_neighbors",
-			"ast_search",
-			"ast_rewrite"
-		]
-	},
-	{
-		id: "edit",
-		en: "Edit & Execution",
-		pt: "Edição & Execução",
-		tools: [
-			"hashline_edit",
-			"shell",
-			"todowrite",
-			"todoread"
-		]
-	},
-	{
-		id: "governance",
-		en: "Orchestration & Cost",
-		pt: "Orquestração & Custos",
-		tools: [
-			"pantheon_cost",
-			"pantheon_model",
-			"pantheon_skill_search",
-			"pantheon_deepwork",
-			"pantheon_step_ledger",
-			"pantheon_agent_forge",
-			"pantheon_local_decision",
-			"pantheon_review_verdict",
-			"pantheon_worktree",
-			"pantheon_strategy",
-			"pantheon_board"
-		]
-	}
-]);
-/** Registered native-tool count, summed from {@link NATIVE_TOOL_GROUPS}. */
-const NATIVE_TOOL_COUNT = NATIVE_TOOL_GROUPS.reduce((total, group) => total + group.tools.length, 0);
-function buildAboutTab(version, extra) {
-	const isPt = extra?.languagePref === "pt-BR";
-	const sysRows = [{
-		id: "about.version",
-		name: isPt ? "Versão" : "Version",
-		value: `v${version}`,
-		note: isPt ? "OpenCode 2.x nativo — contrato V1 descontinuado" : "OpenCode 2.x only — the V1 contract is removed"
-	}, {
-		id: "about.behaviors",
-		name: isPt ? "Comportamentos" : "Behaviors",
-		value: String(SETTINGS_BEHAVIORS.length),
-		note: isPt ? "portões e skills de governança registradas" : "registered governance gates and skills"
-	}];
-	if (extra?.nodeVersion) sysRows.push({
-		id: "about.runtime",
-		name: "Runtime Node.js",
-		value: `v${extra.nodeVersion}`,
-		note: extra.platform ? `${isPt ? "plataforma" : "platform"}: ${extra.platform}` : ""
-	});
-	const govRows = [
-		{
-			id: "about.preset",
-			name: isPt ? "Predefinição" : "Active Preset",
-			value: extra?.preset ?? "none",
-			note: isPt ? "modelo global ativo do Pantheon" : "global model preset active in Pantheon"
-		},
-		{
-			id: "about.decision",
-			name: isPt ? "Assistente Jev" : "Decision Router",
-			value: extra?.decisionEnabled ? isPt ? "ativado" : "enabled" : isPt ? "desativado" : "disabled",
-			note: isPt ? "arbitragem de modelos e candidatos" : "model and candidate arbitration"
-		},
-		{
-			id: "about.j1",
-			name: isPt ? "Portão J1" : "J1 Risk Gate",
-			value: extra?.j1Mode ?? "shadow",
-			note: isPt ? "portão de risco de segurança operacional" : "operational safety risk score gate"
-		}
-	];
-	const refRows = [{
-		id: "about.license",
-		name: isPt ? "Licença" : "License",
-		value: "MIT",
-		note: "Open source · Pantheon Project"
-	}, {
-		id: "about.repo",
-		name: isPt ? "Repositório" : "Repository",
-		value: "ils15/pantheon-opencode",
-		note: "github.com/ils15/pantheon-opencode"
-	}];
-	const toolRows = NATIVE_TOOL_GROUPS.map((group) => ({
-		id: `about.tools.${group.id}`,
-		name: isPt ? group.pt : group.en,
-		value: isPt ? `ativo · ${group.tools.length} tools` : `active · ${group.tools.length} tools`,
-		note: group.tools.join(", ")
-	}));
-	const groups = [{
-		title: isPt ? "Sistema & Plataforma" : "System & Platform",
-		rows: sysRows
-	}];
-	if (extra?.preset !== void 0 || extra?.decisionEnabled !== void 0) groups.push({
-		title: isPt ? "Governança & Roteamento" : "Governance & Routing",
-		rows: govRows
-	});
-	groups.push({
-		title: isPt ? "Projeto & Referências" : "Project & References",
-		rows: refRows
-	});
-	groups.push({
-		title: isPt ? `Ferramentas Nativas (${NATIVE_TOOL_COUNT})` : `Native Tools (${NATIVE_TOOL_COUNT})`,
-		rows: toolRows
-	});
-	return {
-		id: "about",
-		title: isPt ? "Sobre" : "About",
-		groups
-	};
-}
-function buildChangelogTab(version, items = [], languagePref) {
-	const isPt = languagePref === "pt-BR";
-	const rows = [];
-	if (items.length > 0) items.forEach((item, index) => {
-		rows.push({
-			id: `changelog.item.${index + 1}`,
-			name: item.title.slice(0, 26),
-			value: "",
-			note: item.detail
-		});
-	});
-	else rows.push({
-		id: "changelog.info",
-		name: isPt ? "Versão" : "Release",
-		value: `v${version}`,
-		note: isPt ? "veja o histórico completo no CHANGELOG.md ou no GitHub" : "view full history in CHANGELOG.md or GitHub releases"
-	});
-	return {
-		id: "changelog",
-		title: isPt ? "Changelog" : "Changelog",
-		groups: [{
-			title: isPt ? `Novidades na versão v${version}` : `What's New in v${version}`,
-			rows
-		}, {
-			title: isPt ? "Referências de Versão" : "Release References",
-			rows: [{
-				id: "changelog.docs",
-				name: isPt ? "Documentação" : "Documentation",
-				value: "CHANGELOG.md",
-				note: isPt ? "incluído na raiz do plugin e do repositório" : "shipped at plugin root and repository root"
-			}, {
-				id: "changelog.repo",
-				name: isPt ? "Repositório GitHub" : "GitHub Repository",
-				value: "ils15/pantheon-opencode",
-				note: isPt ? "versões, pull requests e discussões" : "releases, pull requests and discussion"
-			}]
 		}]
 	};
 }
@@ -7941,7 +8182,7 @@ function buildPresetTab(input, languagePref) {
 				name: agent,
 				value: override?.model ?? "none",
 				cycle,
-				note: override ? isPt ? `override de projeto${override.variant ? ` · effort ${override.variant}` : ""} — none remove; global via ferramenta pantheon_model` : `project override${override.variant ? ` · effort ${override.variant}` : ""} — none removes; global via the pantheon_model tool` : isPt ? "sem override — herda preset/modelo do chat; ciclar define override de projeto" : "no override — inherits preset/chat model; cycle sets a project override"
+				note: override ? isPt ? `override de projeto · ${modelRefWithVariant(override.model, override.variant)}${override.variant ? ` · effort ${override.variant}` : ""} — none remove; global via ferramenta pantheon_model` : `project override · ${modelRefWithVariant(override.model, override.variant)}${override.variant ? ` · effort ${override.variant}` : ""} — none removes; global via the pantheon_model tool` : isPt ? "sem override — herda preset/modelo do chat; ciclar define override de projeto" : "no override — inherits preset/chat model; cycle sets a project override"
 			};
 		});
 		groups.push({
@@ -8499,6 +8740,7 @@ function persistUpdateCheckState(previous, latest) {
 function resolveRunningVersion() {
 	return "2.8.0";
 }
+const NAME_WIDTH = 24;
 const VALUE_WIDTH = 32;
 function SettingsWindow(props) {
 	const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === "pt-BR";
@@ -8516,7 +8758,7 @@ function SettingsWindow(props) {
 			case "preset": return pt ? "Modelos" : "Models";
 			case "tui": return pt ? "Visual (TUI)" : "Appearance (TUI)";
 			case "autonomy": return pt ? "Autonomia" : "Autonomy";
-			case "j1": return pt ? "Filtro de Risco (J1)" : "Risk Filter (J1)";
+			case "j1": return pt ? "Filtro de Risco (J1) — status" : "Risk Filter (J1) — status";
 			case "updates": return pt ? "Atualizações" : "Updates";
 			case "changelog": return pt ? "Novidades" : "What's New";
 			case "doctor": return pt ? "Diagnóstico" : "Diagnostics";
@@ -8529,9 +8771,9 @@ function SettingsWindow(props) {
 		switch (tabId) {
 			case "gates": return pt ? "Ative ou desative verificações automáticas do Pantheon neste projeto." : "Enable or disable automatic Pantheon safety checks for this project.";
 			case "decision": return pt ? "Escolha se decisões difíceis rodam no seu PC (grátis) ou em modelos na nuvem." : "Choose whether tough routing calls run locally (free) or on cloud models.";
-			case "j1": return pt ? "Filtro de risco antes de ações destrutivas ou externas (definido via env)." : "Risk check before destructive or external tool calls (configured via env).";
+			case "j1": return pt ? "Apenas status — filtro de risco antes de ações destrutivas ou externas (definido via env, lido na inicialização; nada aqui altera)." : "Status only — risk check before destructive or external tool calls (configured via env, read at startup; nothing here changes it).";
 			case "tui": return pt ? "Idioma, cores, barras e layout da barra lateral no terminal." : "Language, accent colors, gauges, and sidebar layout in the terminal.";
-			case "autonomy": return pt ? "Limites mensais de gasto e continuação automática de tarefas." : "Monthly spend limits and automatic task continuation guardrails.";
+			case "autonomy": return pt ? "Limites mensais de gasto, orçamentos de decisão e o loop de continuação automática (roda quando ativado; vale após reiniciar)." : "Monthly spend limits, decision budgets, and the auto-continue loop (runs when enabled; applies after restart).";
 			default: return;
 		}
 	};
@@ -8695,11 +8937,19 @@ function SettingsWindow(props) {
 						const display = () => props.draft()[row.id] ?? row.value;
 						const staged = () => props.draft()[row.id] !== void 0;
 						const gutter = () => isSelected() ? "▸ " : "  ";
+						const decoLen = () => row.cycle !== void 0 ? 4 : row.action !== void 0 ? 4 : row.id.startsWith("autonomy.gradient.") ? 6 : 0;
+						const coreBudget = () => VALUE_WIDTH - decoLen() - (staged() ? 2 : 0);
 						const valueCell = () => {
-							const formatted = formatValueDisplay(display());
-							const raw = row.cycle !== void 0 ? `< ${formatted} >` : row.action !== void 0 ? `[ ${formatted} ]` : row.id.startsWith("autonomy.gradient.") ? `[ref] ${formatted}` : formatted;
-							const maxLen = VALUE_WIDTH - (staged() ? 2 : 0);
-							return raw.length > maxLen ? `${raw.slice(0, maxLen - 1)}…` : raw;
+							const core = ellipsizeSettingsValue(formatValueDisplay(display()), coreBudget());
+							return row.cycle !== void 0 ? `< ${core} >` : row.action !== void 0 ? `[ ${core} ]` : row.id.startsWith("autonomy.gradient.") ? `[ref] ${core}` : core;
+						};
+						const noteText = () => {
+							const parts = [isSelected() ? settingsRowDetail(row, {
+								displayValue: formatValueDisplay(display()),
+								nameWidth: NAME_WIDTH,
+								valueWidth: coreBudget()
+							}) : void 0, row.note].filter((part) => part !== void 0 && part !== "");
+							return parts.length > 0 ? parts.join(" · ") : void 0;
 						};
 						return (() => {
 							var _el$32 = createElement("box"), _el$33 = createElement("box"), _el$34 = createElement("text"), _el$35 = createElement("box");
@@ -8716,7 +8966,7 @@ function SettingsWindow(props) {
 							spread(_el$34, mergeProps({ get fg() {
 								return memo(() => !!isSelected())() ? accent() : props.fg;
 							} }, () => isSelected() ? { attributes: 1 } : {}), true);
-							insert(_el$34, () => `${gutter()}${row.name}`.padEnd(26));
+							insert(_el$34, () => `${gutter()}${padCellsEnd(ellipsizeEnd(row.name, NAME_WIDTH), NAME_WIDTH)}`);
 							setProp(_el$35, "width", 2);
 							setProp(_el$35, "flexShrink", 0);
 							insert(_el$32, createComponent(Show, {
@@ -8727,7 +8977,7 @@ function SettingsWindow(props) {
 									return [(() => {
 										var _el$36 = createElement("box"), _el$37 = createElement("text");
 										insertNode(_el$36, _el$37);
-										setProp(_el$36, "width", 32);
+										setProp(_el$36, "width", VALUE_WIDTH);
 										setProp(_el$36, "flexShrink", 0);
 										setProp(_el$36, "onMouseDown", () => {
 											props.onSelectRow?.(row.id);
@@ -8737,7 +8987,7 @@ function SettingsWindow(props) {
 										spread(_el$37, mergeProps({ get fg() {
 											return memo(() => !!isSelected())() ? selectedFg() : memo(() => !!staged())() ? accent() : props.muted;
 										} }, () => isSelected() || staged() ? { attributes: 1 } : {}), true);
-										insert(_el$37, () => `${valueCell()}${staged() ? " ●" : ""}`.padEnd(VALUE_WIDTH));
+										insert(_el$37, () => padCellsEnd(`${valueCell()}${staged() ? " ●" : ""}`, VALUE_WIDTH));
 										return _el$36;
 									})(), (() => {
 										var _el$38 = createElement("box");
@@ -8749,14 +8999,14 @@ function SettingsWindow(props) {
 							}), null);
 							insert(_el$32, createComponent(Show, {
 								get when() {
-									return row.note !== void 0;
+									return noteText() !== void 0;
 								},
 								get children() {
 									var _el$39 = createElement("box"), _el$40 = createElement("text");
 									insertNode(_el$39, _el$40);
 									setProp(_el$39, "flexGrow", 1);
 									setProp(_el$39, "flexShrink", 1);
-									insert(_el$40, () => row.note);
+									insert(_el$40, noteText);
 									effect((_$p) => setProp(_el$40, "fg", isSelected() ? selectedNoteFg() : props.muted, _$p));
 									return _el$39;
 								}
@@ -9055,7 +9305,7 @@ function createWindowController(context, exit) {
 				const colon = item.indexOf(": ");
 				const emdash = item.indexOf("—");
 				const sep = colon !== -1 ? colon : emdash;
-				const title = sep !== -1 ? item.slice(0, sep).trim() : item.slice(0, 26);
+				const title = sep !== -1 ? item.slice(0, sep).trim() : item;
 				const detail = sep !== -1 ? item.slice(sep + (colon !== -1 ? 2 : 1)).trim() : item;
 				items.push({
 					title,
@@ -10255,128 +10505,6 @@ async function openPantheonSettings(context, options = {}) {
 	}
 	setSettingsOpen(true);
 	setBlocking(true);
-}
-//#endregion
-//#region src/sidebar-width.ts
-const GRAPHEMES = new Intl.Segmenter(void 0, { granularity: "grapheme" });
-/** A grapheme the host draws two cells wide: emoji presentation, an extended
-*  pictograph (a bare `❤` counts too, exactly as the host's `emoji-regex`
-*  does) and a regional-indicator pair (a flag). */
-const EMOJI_GLYPH = /\p{Emoji_Presentation}|\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
-/** VS16 asks for emoji presentation; without it `1` is one cell, with it the
-*  keycap sequence is drawn as one two-cell glyph. */
-const EMOJI_PRESENTATION_SELECTOR = "️";
-/** Unicode default-ignorable code points carry no width of their own. */
-const IGNORABLE_GLYPH = /^\p{Default_Ignorable_Code_Point}$/u;
-/** East Asian Wide/Fullwidth ranges — two cells, never the ambiguous width
-*  (the host measures ambiguous as narrow, so `▸`/`✓`/`—` stay one cell).
-*  Generated from the host's own measurement (`string-width` over every code
-*  point, emoji excluded), so this table can be regenerated verbatim when the
-*  host upgrades its Unicode data instead of being hand-edited. */
-const CELL_WIDE_RANGES = [
-	[4352, 4446],
-	[9001, 9002],
-	[9776, 9783],
-	[9866, 9871],
-	[11904, 11929],
-	[11931, 12019],
-	[12032, 12245],
-	[12272, 12335],
-	[12337, 12348],
-	[12350, 12350],
-	[12353, 12438],
-	[12441, 12543],
-	[12549, 12591],
-	[12593, 12643],
-	[12645, 12686],
-	[12688, 12773],
-	[12783, 12830],
-	[12832, 12871],
-	[12880, 12950],
-	[12952, 12952],
-	[12954, 42124],
-	[42128, 42182],
-	[43360, 43388],
-	[44032, 55203],
-	[63744, 64255],
-	[65040, 65049],
-	[65072, 65106],
-	[65108, 65126],
-	[65128, 65131],
-	[65281, 65376],
-	[65504, 65510],
-	[94176, 94180],
-	[94192, 94198],
-	[94208, 101594],
-	[101631, 101664],
-	[101760, 101874],
-	[101888, 102801],
-	[102816, 102866],
-	[110576, 110579],
-	[110581, 110587],
-	[110589, 110590],
-	[110592, 110888],
-	[110898, 110898],
-	[110928, 110930],
-	[110933, 110933],
-	[110948, 110952],
-	[110960, 111355],
-	[119552, 119638],
-	[119648, 119670],
-	[127488, 127488],
-	[127504, 127513],
-	[127515, 127534],
-	[127536, 127537],
-	[127547, 127547],
-	[127552, 127560],
-	[127584, 127589],
-	[131072, 196605],
-	[196608, 262141]
-];
-/** One code point the terminal draws no cell for: control characters, the
-*  zero-width joiners/marks, combining marks and variation selectors. */
-function isZeroWidthCodePoint(code, glyph) {
-	if (code <= 31 || code >= 127 && code <= 159) return true;
-	if (code >= 8203 && code <= 8207) return true;
-	if (code === 65279) return true;
-	if (code >= 768 && code <= 879) return true;
-	if (code >= 6832 && code <= 6911) return true;
-	if (code >= 7616 && code <= 7679) return true;
-	if (code >= 8400 && code <= 8447) return true;
-	if (code >= 65024 && code <= 65039) return true;
-	if (code >= 65056 && code <= 65071) return true;
-	if (code >= 917760 && code <= 917999) return true;
-	if (code >= 55296 && code <= 57343) return true;
-	return IGNORABLE_GLYPH.test(glyph);
-}
-function isWideCodePoint(code) {
-	for (const [low, high] of CELL_WIDE_RANGES) {
-		if (code < low) return false;
-		if (code <= high) return true;
-	}
-	return false;
-}
-/** Cells one grapheme occupies. */
-function graphemeWidth(segment) {
-	if (EMOJI_GLYPH.test(segment)) return 2;
-	if (segment.length > 1 && segment.includes(EMOJI_PRESENTATION_SELECTOR)) return 2;
-	let width = 0;
-	for (const glyph of segment) {
-		const code = glyph.codePointAt(0) ?? 0;
-		if (isZeroWidthCodePoint(code, glyph)) continue;
-		width += isWideCodePoint(code) ? 2 : 1;
-	}
-	return width;
-}
-/** Terminal cells `value` occupies — the unit every column in this plugin is
-*  measured in. Mirrors the host (that is how `@opentui/core` sizes a text
-*  run): emoji count as two cells, East Asian Wide/Fullwidth as two, East
-*  Asian Ambiguous as one, combining marks and variation selectors as none.
-*  Pure. */
-function cellWidth(value) {
-	let width = 0;
-	for (const { segment } of GRAPHEMES.segment(value)) width += graphemeWidth(segment);
-	return width;
 }
 //#endregion
 //#region src/todo-state.ts

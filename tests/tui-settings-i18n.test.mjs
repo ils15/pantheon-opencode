@@ -60,7 +60,7 @@ describe('TUI settings i18n resolution', () => {
     const { I18N } = await import('../src/plugins/tui/src/settings-i18n.ts')
     assert.equal(t(I18N.tabs.decision, 'pt-BR'), 'Decisão (Jev)')
     assert.equal(t(I18N.tabs.decision, 'en'), 'Decision (Jev)')
-    assert.equal(t(I18N.tabs.safety, 'pt-BR'), 'Segurança (J1)')
+    assert.equal(t(I18N.tabs.safety, 'pt-BR'), 'Filtro de Risco (J1) — status')
   })
 })
 

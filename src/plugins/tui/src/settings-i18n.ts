@@ -91,7 +91,7 @@ export const I18N = {
   tabs: {
     decision: { en: 'Decision (Jev)', pt: 'Decisão (Jev)' },
     autonomy: { en: 'Autonomy', pt: 'Autonomia' },
-    safety: { en: 'Safety (J1)', pt: 'Segurança (J1)' },
+    safety: { en: 'Risk Filter (J1) — status', pt: 'Filtro de Risco (J1) — status' },
     tui: { en: 'TUI', pt: 'TUI' },
   },
   decision: {

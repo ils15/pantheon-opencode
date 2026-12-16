@@ -1875,7 +1875,8 @@ async function readSnapshotFromDisk(directory: string): Promise<GuiSnapshot> {
               const colon = item.indexOf(': ')
               const emdash = item.indexOf('—')
               const sep = colon !== -1 ? colon : emdash
-              const title = sep !== -1 ? item.slice(0, sep).trim() : item.slice(0, 26)
+              // No pre-slice (F2): render owns the single CSS ellipsis clamp.
+              const title = sep !== -1 ? item.slice(0, sep).trim() : item
               const detail = sep !== -1 ? item.slice(sep + (colon !== -1 ? 2 : 1)).trim() : item
               items.push({ title, detail, group: group.heading ?? undefined })
             }
@@ -6529,6 +6530,15 @@ const rowStyle = {
   gap: '8px',
 }
 
+/** Long settings values (model refs): CSS ellipsis clamp; the FULL text rides
+ *  the element `title` (F2 GUI mirror of the TUI middle-ellipsis). */
+const ellipsisTitleStyle = {
+  overflow: 'hidden' as const,
+  'text-overflow': 'ellipsis' as const,
+  'white-space': 'nowrap' as const,
+  'min-width': '0px',
+}
+
 function pillButtonStyle(active: boolean) {
   const a = guiAccents()
   return {
@@ -7467,7 +7477,15 @@ function PantheonSettingsControls(props: {
             <span style={{ 'font-weight': 600 }}>
               {tr('Vision Model (vision_describe)', 'Modelo de Visão (vision_describe)')}
             </span>
-            <span style={{ opacity: 0.7, 'font-family': 'monospace', 'font-size': '11px' }}>
+            <span
+              title={sharedSnapshot().visionModel}
+              style={{
+                ...ellipsisTitleStyle,
+                opacity: 0.7,
+                'font-family': 'monospace',
+                'font-size': '11px',
+              }}
+            >
               {sharedSnapshot().visionModel}
             </span>
           </div>
@@ -7504,7 +7522,15 @@ function PantheonSettingsControls(props: {
                     {item.agent}
                   </span>
                   <div style={{ display: 'flex', 'align-items': 'center', gap: '6px' }}>
-                    <span style={{ opacity: 0.8, 'font-family': 'monospace', 'font-size': '11px' }}>
+                    <span
+                      title={item.model ? `${item.model} (${item.variant})` : undefined}
+                      style={{
+                        ...ellipsisTitleStyle,
+                        opacity: 0.8,
+                        'font-family': 'monospace',
+                        'font-size': '11px',
+                      }}
+                    >
                       {item.model
                         ? `${item.model} (${item.variant})`
                         : tr('preset default', 'padrão do preset')}
@@ -7635,7 +7661,15 @@ function PantheonSettingsControls(props: {
           <div style={{ display: 'flex', 'flex-direction': 'column', gap: '4px' }}>
             <div style={rowStyle}>
               <span>{tr('Decision Model Target', 'Modelo de Decisão Alvo')}</span>
-              <span style={{ opacity: 0.7, 'font-family': 'monospace', 'font-size': '11px' }}>
+              <span
+                title={sharedSnapshot().decisionTarget}
+                style={{
+                  ...ellipsisTitleStyle,
+                  opacity: 0.7,
+                  'font-family': 'monospace',
+                  'font-size': '11px',
+                }}
+              >
                 {sharedSnapshot().decisionMode === 'local'
                   ? tr('local (on-device)', 'local (no dispositivo)')
                   : sharedSnapshot().decisionTarget}
@@ -8031,7 +8065,9 @@ function PantheonSettingsControls(props: {
             <For each={sharedSnapshot().changelogHighlights.slice(0, 8)}>
               {(hl) => (
                 <div style={{ 'font-size': '11px' }}>
-                  <strong>{hl.title}</strong>
+                  <strong title={hl.title} style={{ ...ellipsisTitleStyle }}>
+                    {hl.title}
+                  </strong>
                   <span style={{ opacity: 0.75 }}>{`: ${hl.detail}`}</span>
                 </div>
               )}

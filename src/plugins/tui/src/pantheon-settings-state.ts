@@ -13,6 +13,135 @@
  * never changes before save.
  */
 
+import { cellWidth, GRAPHEMES } from './sidebar-width.ts'
+
+// ── Name/value cell clamping (F2) ──────────────────────────────────────
+// One clamp, at the render site, measured in terminal cells (the sidebar's
+// grapheme widths): names ellipsize at the end, model values middle-ellipsize
+// so the provider prefix AND the `:variant` suffix survive. The FULL text
+// stays reachable via settingsRowDetail on the selected row — builders never
+// pre-slice (the old changelog double-slice(0, 26) is gone).
+
+/** Name column budget in cells (the window adds a 2-cell gutter box). */
+export const SETTINGS_NAME_WIDTH = 24
+/** Value column budget in cells. */
+export const SETTINGS_VALUE_WIDTH = 32
+
+const ELLIPSIS = '…'
+
+/** Grapheme-safe prefix of `text` fitting `budget` cells. */
+function takeCells(text: string, budget: number): string {
+  if (budget <= 0) return ''
+  let cut = ''
+  let used = 0
+  for (const { segment } of GRAPHEMES.segment(text)) {
+    const width = cellWidth(segment)
+    if (used + width > budget) break
+    cut += segment
+    used += width
+  }
+  return cut
+}
+
+/** Grapheme-safe suffix of `text` fitting `budget` cells. */
+function takeCellsEnd(text: string, budget: number): string {
+  if (budget <= 0) return ''
+  const segments = [...GRAPHEMES.segment(text)].map((part) => part.segment)
+  let cut = ''
+  let used = 0
+  for (let i = segments.length - 1; i >= 0; i--) {
+    const segment = segments[i] as string
+    const width = cellWidth(segment)
+    if (used + width > budget) break
+    cut = segment + cut
+    used += width
+  }
+  return cut
+}
+
+/** End-ellipsis clamp to `width` cells; short text passes through. */
+export function ellipsizeEnd(text: string, width: number): string {
+  const budget = Math.max(0, Math.floor(width))
+  if (budget <= 0) return ''
+  if (cellWidth(text) <= budget) return text
+  if (budget === 1) return ELLIPSIS
+  return `${takeCells(text, budget - 1).replace(/\s+$/, '')}${ELLIPSIS}`
+}
+
+/** Right-pad (cell-exact) or end-ellipsize `text` to exactly `width` cells. */
+export function padCellsEnd(text: string, width: number): string {
+  const clamped = ellipsizeEnd(text, width)
+  const pad = Math.max(0, Math.floor(width) - cellWidth(clamped))
+  return `${clamped}${' '.repeat(pad)}`
+}
+
+/**
+ * Middle-ellipsis for `provider/model[:variant]` refs: the provider prefix
+ * and the trailing `:<token>` variant ALWAYS survive; the middle of the
+ * model id is what gives. Falls back to end-ellipsis of the ref head +
+ * suffix when the budget cannot even hold provider + suffix.
+ */
+export function ellipsizeModelValue(text: string, width: number): string {
+  const budget = Math.max(0, Math.floor(width))
+  if (budget <= 0) return ''
+  if (cellWidth(text) <= budget) return text
+  if (budget === 1) return ELLIPSIS
+  const slash = text.indexOf('/')
+  let suffix = ''
+  let rest = text
+  if (slash >= 0) {
+    const colon = text.lastIndexOf(':')
+    if (colon > slash + 1 && colon < text.length - 1) {
+      suffix = text.slice(colon)
+      rest = text.slice(0, colon)
+    }
+  }
+  const prefix = slash >= 0 ? text.slice(0, slash + 1) : ''
+  const middle = slash >= 0 ? rest.slice(slash + 1) : rest
+  const suffixWidth = cellWidth(suffix)
+  const prefixWidth = cellWidth(prefix)
+  const avail = budget - prefixWidth - suffixWidth - 1
+  if (avail >= 2 && middle.length > 0) {
+    const headBudget = Math.ceil(avail / 2)
+    const head = takeCells(middle, headBudget)
+    const tail = takeCellsEnd(middle, avail - cellWidth(head))
+    return `${prefix}${head}${ELLIPSIS}${tail}${suffix}`
+  }
+  if (suffix && budget > suffixWidth + 1) {
+    return `${ellipsizeEnd(rest, budget - suffixWidth)}${suffix}`
+  }
+  return ellipsizeEnd(text, budget)
+}
+
+/** Value-column clamp: model refs (`/`-shaped) middle-ellipsize, prose ends. */
+export function ellipsizeSettingsValue(text: string, width: number): string {
+  return text.includes('/') ? ellipsizeModelValue(text, width) : ellipsizeEnd(text, width)
+}
+
+/**
+ * Full-text detail for the selected row: repeats the full name and/or the
+ * full display value ONLY when they were clamped, so nothing is reachable
+ * solely by the ellipsis. Undefined when everything fits (note stands alone).
+ */
+export function settingsRowDetail(
+  row: { name: string; value?: string },
+  opts?: { displayValue?: string; nameWidth?: number; valueWidth?: number },
+): string | undefined {
+  const nameWidth = opts?.nameWidth ?? SETTINGS_NAME_WIDTH
+  const valueWidth = opts?.valueWidth ?? SETTINGS_VALUE_WIDTH
+  const parts: string[] = []
+  if (cellWidth(row.name) > nameWidth) parts.push(row.name)
+  const displayValue = opts?.displayValue ?? row.value
+  if (displayValue && cellWidth(displayValue) > valueWidth) parts.push(displayValue)
+  return parts.length > 0 ? parts.join(' · ') : undefined
+}
+
+/** `provider/model` + `:variant` when a separate variant field exists and the model lacks it. */
+export function modelRefWithVariant(model: string, variant?: string): string {
+  if (!variant || model.endsWith(`:${variant}`)) return model
+  return `${model}:${variant}`
+}
+
 export interface SettingsBehavior {
   id: string
   kind: 'install' | 'runtime'
@@ -600,7 +729,9 @@ export function buildChangelogTab(
     items.forEach((item, index) => {
       rows.push({
         id: `changelog.item.${index + 1}`,
-        name: item.title.slice(0, 26),
+        // Full title: the render site owns the single ellipsis clamp (F2) and
+        // settingsRowDetail repeats the full name on selection.
+        name: item.title,
         value: '',
         note: item.detail,
       })

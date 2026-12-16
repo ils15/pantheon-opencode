@@ -3007,6 +3007,7 @@ function credentialStatus(provider, env, authProviders, configProviders) {
 	if (provider === "opencode-console-jev" || provider === "opencode-go-jev") return "auth store";
 	return "missing";
 }
+new Intl.Segmenter(void 0, { granularity: "grapheme" });
 //#endregion
 //#region src/pantheon-settings-state.ts
 /** Mirrors routing.yml `behaviors:` — drift-pinned by the registry test. */
@@ -6328,7 +6329,7 @@ async function readSnapshotFromDisk(directory) {
 					const colon = item.indexOf(": ");
 					const emdash = item.indexOf("—");
 					const sep = colon !== -1 ? colon : emdash;
-					const title = sep !== -1 ? item.slice(0, sep).trim() : item.slice(0, 26);
+					const title = sep !== -1 ? item.slice(0, sep).trim() : item;
 					const detail = sep !== -1 ? item.slice(sep + (colon !== -1 ? 2 : 1)).trim() : item;
 					items.push({
 						title,
@@ -9824,6 +9825,14 @@ const rowStyle = {
 	"align-items": "center",
 	gap: "8px"
 };
+/** Long settings values (model refs): CSS ellipsis clamp; the FULL text rides
+*  the element `title` (F2 GUI mirror of the TUI middle-ellipsis). */
+const ellipsisTitleStyle = {
+	overflow: "hidden",
+	"text-overflow": "ellipsis",
+	"white-space": "nowrap",
+	"min-width": "0px"
+};
 function pillButtonStyle(active) {
 	const a = guiAccents();
 	return {
@@ -10537,15 +10546,15 @@ function PantheonSettingsControls(props) {
 									return () => _c$21() ? tr("enabled", "ativado") : tr("disabled", "desativado");
 								})());
 								(0, solid_js_web.effect)((_p$) => {
-									var _v$213 = rowStyle, _v$214 = blockedByProject(), _v$215 = {
+									var _v$217 = rowStyle, _v$218 = blockedByProject(), _v$219 = {
 										...pillButtonStyle(false),
 										opacity: blockedByProject() ? .45 : 1,
 										cursor: blockedByProject() ? "not-allowed" : "pointer",
 										color: beh.enabled ? guiAccents().ok : guiAccents().bad
 									};
-									_p$.e = (0, solid_js_web.style)(_el$553, _v$213, _p$.e);
-									_v$214 !== _p$.t && (_el$558.disabled = _p$.t = _v$214);
-									_p$.a = (0, solid_js_web.style)(_el$558, _v$215, _p$.a);
+									_p$.e = (0, solid_js_web.style)(_el$553, _v$217, _p$.e);
+									_v$218 !== _p$.t && (_el$558.disabled = _p$.t = _v$218);
+									_p$.a = (0, solid_js_web.style)(_el$558, _v$219, _p$.a);
 									return _p$;
 								}, {
 									e: void 0,
@@ -10604,13 +10613,17 @@ function PantheonSettingsControls(props) {
 							return _el$560;
 						})()));
 						(0, solid_js_web.effect)((_p$) => {
-							var _v$166 = cardStyle, _v$167 = rowStyle;
+							var _v$166 = cardStyle, _v$167 = rowStyle, _v$168 = sharedSnapshot().visionModel, _v$169 = { ...ellipsisTitleStyle };
 							_p$.e = (0, solid_js_web.style)(_el$443, _v$166, _p$.e);
 							_p$.t = (0, solid_js_web.style)(_el$444, _v$167, _p$.t);
+							_v$168 !== _p$.a && (0, solid_js_web.setAttribute)(_el$446, "title", _p$.a = _v$168);
+							_p$.o = (0, solid_js_web.style)(_el$446, _v$169, _p$.o);
 							return _p$;
 						}, {
 							e: void 0,
-							t: void 0
+							t: void 0,
+							a: void 0,
+							o: void 0
 						});
 						return _el$443;
 					})(),
@@ -10661,10 +10674,10 @@ function PantheonSettingsControls(props) {
 										};
 										(0, solid_js_web.insert)(_el$570, () => tr("Save", "Salvar"));
 										(0, solid_js_web.effect)((_p$) => {
-											var _v$216 = tr("provider/model-id (empty = clear)", "provedor/id-modelo (vazio = limpar)"), _v$217 = guiIsLight() ? "var(--input-base, #ffffff)" : "var(--input-base, #18181b)", _v$218 = pillButtonStyle(true);
-											_v$216 !== _p$.e && (0, solid_js_web.setAttribute)(_el$568, "placeholder", _p$.e = _v$216);
-											_v$217 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$569, "background", _p$.t = _v$217);
-											_p$.a = (0, solid_js_web.style)(_el$570, _v$218, _p$.a);
+											var _v$220 = tr("provider/model-id (empty = clear)", "provedor/id-modelo (vazio = limpar)"), _v$221 = guiIsLight() ? "var(--input-base, #ffffff)" : "var(--input-base, #18181b)", _v$222 = pillButtonStyle(true);
+											_v$220 !== _p$.e && (0, solid_js_web.setAttribute)(_el$568, "placeholder", _p$.e = _v$220);
+											_v$221 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$569, "background", _p$.t = _v$221);
+											_p$.a = (0, solid_js_web.style)(_el$570, _v$222, _p$.a);
 											return _p$;
 										}, {
 											e: void 0,
@@ -10677,13 +10690,17 @@ function PantheonSettingsControls(props) {
 									}
 								}), null);
 								(0, solid_js_web.effect)((_p$) => {
-									var _v$219 = rowStyle, _v$220 = pillButtonStyle(editingAgent() === item.agent);
-									_p$.e = (0, solid_js_web.style)(_el$562, _v$219, _p$.e);
-									_p$.t = (0, solid_js_web.style)(_el$566, _v$220, _p$.t);
+									var _v$223 = rowStyle, _v$224 = item.model ? `${item.model} (${item.variant})` : void 0, _v$225 = { ...ellipsisTitleStyle }, _v$226 = pillButtonStyle(editingAgent() === item.agent);
+									_p$.e = (0, solid_js_web.style)(_el$562, _v$223, _p$.e);
+									_v$224 !== _p$.t && (0, solid_js_web.setAttribute)(_el$565, "title", _p$.t = _v$224);
+									_p$.a = (0, solid_js_web.style)(_el$565, _v$225, _p$.a);
+									_p$.o = (0, solid_js_web.style)(_el$566, _v$226, _p$.o);
 									return _p$;
 								}, {
 									e: void 0,
-									t: void 0
+									t: void 0,
+									a: void 0,
+									o: void 0
 								});
 								return _el$561;
 							})()
@@ -10756,17 +10773,19 @@ function PantheonSettingsControls(props) {
 						}
 					}), null);
 					(0, solid_js_web.effect)((_p$) => {
-						var _v$168 = cardStyle, _v$169 = rowStyle, _v$170 = pillButtonStyle(sharedSnapshot().decisionEnabled), _v$171 = rowStyle, _v$172 = rowStyle, _v$173 = rowStyle, _v$174 = {
+						var _v$170 = cardStyle, _v$171 = rowStyle, _v$172 = pillButtonStyle(sharedSnapshot().decisionEnabled), _v$173 = rowStyle, _v$174 = rowStyle, _v$175 = sharedSnapshot().decisionTarget, _v$176 = { ...ellipsisTitleStyle }, _v$177 = rowStyle, _v$178 = {
 							...pillButtonStyle(false),
 							color: sharedSnapshot().decisionConsent ? guiAccents().ok : guiAccents().bad
 						};
-						_p$.e = (0, solid_js_web.style)(_el$450, _v$168, _p$.e);
-						_p$.t = (0, solid_js_web.style)(_el$453, _v$169, _p$.t);
-						_p$.a = (0, solid_js_web.style)(_el$455, _v$170, _p$.a);
-						_p$.o = (0, solid_js_web.style)(_el$456, _v$171, _p$.o);
-						_p$.i = (0, solid_js_web.style)(_el$460, _v$172, _p$.i);
-						_p$.n = (0, solid_js_web.style)(_el$464, _v$173, _p$.n);
-						_p$.s = (0, solid_js_web.style)(_el$466, _v$174, _p$.s);
+						_p$.e = (0, solid_js_web.style)(_el$450, _v$170, _p$.e);
+						_p$.t = (0, solid_js_web.style)(_el$453, _v$171, _p$.t);
+						_p$.a = (0, solid_js_web.style)(_el$455, _v$172, _p$.a);
+						_p$.o = (0, solid_js_web.style)(_el$456, _v$173, _p$.o);
+						_p$.i = (0, solid_js_web.style)(_el$460, _v$174, _p$.i);
+						_v$175 !== _p$.n && (0, solid_js_web.setAttribute)(_el$462, "title", _p$.n = _v$175);
+						_p$.s = (0, solid_js_web.style)(_el$462, _v$176, _p$.s);
+						_p$.h = (0, solid_js_web.style)(_el$464, _v$177, _p$.h);
+						_p$.r = (0, solid_js_web.style)(_el$466, _v$178, _p$.r);
 						return _p$;
 					}, {
 						e: void 0,
@@ -10775,7 +10794,9 @@ function PantheonSettingsControls(props) {
 						o: void 0,
 						i: void 0,
 						n: void 0,
-						s: void 0
+						s: void 0,
+						h: void 0,
+						r: void 0
 					});
 					return _el$450;
 				})(), (() => {
@@ -10791,9 +10812,9 @@ function PantheonSettingsControls(props) {
 							(0, solid_js_web.insert)(_el$576, () => cred.note);
 							(0, solid_js_web.insert)(_el$577, () => cred.status);
 							(0, solid_js_web.effect)((_p$) => {
-								var _v$221 = rowStyle, _v$222 = cred.status === "MISSING" ? guiAccents().bad : guiAccents().ok;
-								_p$.e = (0, solid_js_web.style)(_el$573, _v$221, _p$.e);
-								_v$222 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$577, "color", _p$.t = _v$222);
+								var _v$227 = rowStyle, _v$228 = cred.status === "MISSING" ? guiAccents().bad : guiAccents().ok;
+								_p$.e = (0, solid_js_web.style)(_el$573, _v$227, _p$.e);
+								_v$228 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$577, "color", _p$.t = _v$228);
 								return _p$;
 							}, {
 								e: void 0,
@@ -10850,16 +10871,16 @@ function PantheonSettingsControls(props) {
 							return _el$579;
 						})()));
 						(0, solid_js_web.effect)((_p$) => {
-							var _v$175 = cardStyle, _v$176 = rowStyle, _v$177 = rowStyle, _v$178 = {
+							var _v$179 = cardStyle, _v$180 = rowStyle, _v$181 = rowStyle, _v$182 = {
 								...pillButtonStyle(false),
 								color: sharedSnapshot().goalLoop.enabled ? guiAccents().ok : guiAccents().bad
-							}, _v$179 = rowStyle, _v$180 = rowStyle;
-							_p$.e = (0, solid_js_web.style)(_el$470, _v$175, _p$.e);
-							_p$.t = (0, solid_js_web.style)(_el$471, _v$176, _p$.t);
-							_p$.a = (0, solid_js_web.style)(_el$474, _v$177, _p$.a);
-							_p$.o = (0, solid_js_web.style)(_el$476, _v$178, _p$.o);
-							_p$.i = (0, solid_js_web.style)(_el$477, _v$179, _p$.i);
-							_p$.n = (0, solid_js_web.style)(_el$480, _v$180, _p$.n);
+							}, _v$183 = rowStyle, _v$184 = rowStyle;
+							_p$.e = (0, solid_js_web.style)(_el$470, _v$179, _p$.e);
+							_p$.t = (0, solid_js_web.style)(_el$471, _v$180, _p$.t);
+							_p$.a = (0, solid_js_web.style)(_el$474, _v$181, _p$.a);
+							_p$.o = (0, solid_js_web.style)(_el$476, _v$182, _p$.o);
+							_p$.i = (0, solid_js_web.style)(_el$477, _v$183, _p$.i);
+							_p$.n = (0, solid_js_web.style)(_el$480, _v$184, _p$.n);
 							return _p$;
 						}, {
 							e: void 0,
@@ -10891,10 +10912,10 @@ function PantheonSettingsControls(props) {
 							return _el$581;
 						})()));
 						(0, solid_js_web.effect)((_p$) => {
-							var _v$181 = cardStyle, _v$182 = rowStyle, _v$183 = rowStyle;
-							_p$.e = (0, solid_js_web.style)(_el$483, _v$181, _p$.e);
-							_p$.t = (0, solid_js_web.style)(_el$485, _v$182, _p$.t);
-							_p$.a = (0, solid_js_web.style)(_el$488, _v$183, _p$.a);
+							var _v$185 = cardStyle, _v$186 = rowStyle, _v$187 = rowStyle;
+							_p$.e = (0, solid_js_web.style)(_el$483, _v$185, _p$.e);
+							_p$.t = (0, solid_js_web.style)(_el$485, _v$186, _p$.t);
+							_p$.a = (0, solid_js_web.style)(_el$488, _v$187, _p$.a);
 							return _p$;
 						}, {
 							e: void 0,
@@ -10945,18 +10966,18 @@ function PantheonSettingsControls(props) {
 						};
 						(0, solid_js_web.insert)(_el$506, () => tr("Copy env", "Copiar env"));
 						(0, solid_js_web.effect)((_p$) => {
-							var _v$184 = cardStyle, _v$185 = rowStyle, _v$186 = {
+							var _v$188 = cardStyle, _v$189 = rowStyle, _v$190 = {
 								...pillButtonStyle(false),
 								color: sharedSnapshot().j1DisabledByOverride ? guiAccents().bad : guiAccents().ok
-							}, _v$187 = rowStyle, _v$188 = rowStyle, _v$189 = rowStyle, _v$190 = rowStyle, _v$191 = pillButtonStyle(false);
-							_p$.e = (0, solid_js_web.style)(_el$491, _v$184, _p$.e);
-							_p$.t = (0, solid_js_web.style)(_el$492, _v$185, _p$.t);
-							_p$.a = (0, solid_js_web.style)(_el$494, _v$186, _p$.a);
-							_p$.o = (0, solid_js_web.style)(_el$495, _v$187, _p$.o);
-							_p$.i = (0, solid_js_web.style)(_el$498, _v$188, _p$.i);
-							_p$.n = (0, solid_js_web.style)(_el$501, _v$189, _p$.n);
-							_p$.s = (0, solid_js_web.style)(_el$504, _v$190, _p$.s);
-							_p$.h = (0, solid_js_web.style)(_el$506, _v$191, _p$.h);
+							}, _v$191 = rowStyle, _v$192 = rowStyle, _v$193 = rowStyle, _v$194 = rowStyle, _v$195 = pillButtonStyle(false);
+							_p$.e = (0, solid_js_web.style)(_el$491, _v$188, _p$.e);
+							_p$.t = (0, solid_js_web.style)(_el$492, _v$189, _p$.t);
+							_p$.a = (0, solid_js_web.style)(_el$494, _v$190, _p$.a);
+							_p$.o = (0, solid_js_web.style)(_el$495, _v$191, _p$.o);
+							_p$.i = (0, solid_js_web.style)(_el$498, _v$192, _p$.i);
+							_p$.n = (0, solid_js_web.style)(_el$501, _v$193, _p$.n);
+							_p$.s = (0, solid_js_web.style)(_el$504, _v$194, _p$.s);
+							_p$.h = (0, solid_js_web.style)(_el$506, _v$195, _p$.h);
 							return _p$;
 						}, {
 							e: void 0,
@@ -11005,14 +11026,14 @@ function PantheonSettingsControls(props) {
 						return () => _c$16() ? tr("Updating…", "Atualizando…") : tr("Update / Refresh Plugin", "Atualizar / Recarregar Plugin");
 					})());
 					(0, solid_js_web.effect)((_p$) => {
-						var _v$192 = cardStyle, _v$193 = rowStyle, _v$194 = rowStyle, _v$195 = busyAction() !== null, _v$196 = pillButtonStyle(false), _v$197 = busyAction() !== null, _v$198 = pillButtonStyle(true);
-						_p$.e = (0, solid_js_web.style)(_el$507, _v$192, _p$.e);
-						_p$.t = (0, solid_js_web.style)(_el$509, _v$193, _p$.t);
-						_p$.a = (0, solid_js_web.style)(_el$512, _v$194, _p$.a);
-						_v$195 !== _p$.o && (_el$516.disabled = _p$.o = _v$195);
-						_p$.i = (0, solid_js_web.style)(_el$516, _v$196, _p$.i);
-						_v$197 !== _p$.n && (_el$517.disabled = _p$.n = _v$197);
-						_p$.s = (0, solid_js_web.style)(_el$517, _v$198, _p$.s);
+						var _v$196 = cardStyle, _v$197 = rowStyle, _v$198 = rowStyle, _v$199 = busyAction() !== null, _v$200 = pillButtonStyle(false), _v$201 = busyAction() !== null, _v$202 = pillButtonStyle(true);
+						_p$.e = (0, solid_js_web.style)(_el$507, _v$196, _p$.e);
+						_p$.t = (0, solid_js_web.style)(_el$509, _v$197, _p$.t);
+						_p$.a = (0, solid_js_web.style)(_el$512, _v$198, _p$.a);
+						_v$199 !== _p$.o && (_el$516.disabled = _p$.o = _v$199);
+						_p$.i = (0, solid_js_web.style)(_el$516, _v$200, _p$.i);
+						_v$201 !== _p$.n && (_el$517.disabled = _p$.n = _v$201);
+						_p$.s = (0, solid_js_web.style)(_el$517, _v$202, _p$.s);
 						return _p$;
 					}, {
 						e: void 0,
@@ -11048,20 +11069,20 @@ function PantheonSettingsControls(props) {
 						return () => _c$20() ? tr("Purging…", "Apagando…") : (0, solid_js_web.memo)(() => !!confirmPurge())() ? tr("Confirm Purge (.pantheon)", "Confirmar Limpeza Total (.pantheon)") : tr("Purge Pantheon Data", "Apagar Dados do Pantheon");
 					})());
 					(0, solid_js_web.effect)((_p$) => {
-						var _v$199 = cardStyle, _v$200 = rowStyle, _v$201 = busyAction() !== null, _v$202 = pillButtonStyle(false), _v$203 = busyAction() !== null, _v$204 = pillButtonStyle(false), _v$205 = busyAction() !== null, _v$206 = {
+						var _v$203 = cardStyle, _v$204 = rowStyle, _v$205 = busyAction() !== null, _v$206 = pillButtonStyle(false), _v$207 = busyAction() !== null, _v$208 = pillButtonStyle(false), _v$209 = busyAction() !== null, _v$210 = {
 							...pillButtonStyle(confirmPurge()),
 							border: `1px solid ${guiAccents().bad}`,
 							color: confirmPurge() ? guiAccents().accentFg : guiAccents().bad,
 							background: confirmPurge() ? guiAccents().bad : "transparent"
 						};
-						_p$.e = (0, solid_js_web.style)(_el$518, _v$199, _p$.e);
-						_p$.t = (0, solid_js_web.style)(_el$520, _v$200, _p$.t);
-						_v$201 !== _p$.a && (_el$524.disabled = _p$.a = _v$201);
-						_p$.o = (0, solid_js_web.style)(_el$524, _v$202, _p$.o);
-						_v$203 !== _p$.i && (_el$525.disabled = _p$.i = _v$203);
-						_p$.n = (0, solid_js_web.style)(_el$525, _v$204, _p$.n);
-						_v$205 !== _p$.s && (_el$526.disabled = _p$.s = _v$205);
-						_p$.h = (0, solid_js_web.style)(_el$526, _v$206, _p$.h);
+						_p$.e = (0, solid_js_web.style)(_el$518, _v$203, _p$.e);
+						_p$.t = (0, solid_js_web.style)(_el$520, _v$204, _p$.t);
+						_v$205 !== _p$.a && (_el$524.disabled = _p$.a = _v$205);
+						_p$.o = (0, solid_js_web.style)(_el$524, _v$206, _p$.o);
+						_v$207 !== _p$.i && (_el$525.disabled = _p$.i = _v$207);
+						_p$.n = (0, solid_js_web.style)(_el$525, _v$208, _p$.n);
+						_v$209 !== _p$.s && (_el$526.disabled = _p$.s = _v$209);
+						_p$.h = (0, solid_js_web.style)(_el$526, _v$210, _p$.h);
 						return _p$;
 					}, {
 						e: void 0,
@@ -11095,13 +11116,13 @@ function PantheonSettingsControls(props) {
 						(0, solid_js_web.insert)(_el$539, () => tr("Decision Config", "Configuração de Decisão"));
 						(0, solid_js_web.insert)(_el$540, () => sharedSnapshot().doctor.decisionStatus);
 						(0, solid_js_web.effect)((_p$) => {
-							var _v$207 = cardStyle, _v$208 = rowStyle, _v$209 = rowStyle, _v$210 = sharedSnapshot().doctor.nodeSupported ? guiAccents().ok : guiAccents().bad, _v$211 = rowStyle, _v$212 = rowStyle;
-							_p$.e = (0, solid_js_web.style)(_el$527, _v$207, _p$.e);
-							_p$.t = (0, solid_js_web.style)(_el$529, _v$208, _p$.t);
-							_p$.a = (0, solid_js_web.style)(_el$532, _v$209, _p$.a);
-							_v$210 !== _p$.o && (0, solid_js_web.setStyleProperty)(_el$534, "color", _p$.o = _v$210);
-							_p$.i = (0, solid_js_web.style)(_el$535, _v$211, _p$.i);
-							_p$.n = (0, solid_js_web.style)(_el$538, _v$212, _p$.n);
+							var _v$211 = cardStyle, _v$212 = rowStyle, _v$213 = rowStyle, _v$214 = sharedSnapshot().doctor.nodeSupported ? guiAccents().ok : guiAccents().bad, _v$215 = rowStyle, _v$216 = rowStyle;
+							_p$.e = (0, solid_js_web.style)(_el$527, _v$211, _p$.e);
+							_p$.t = (0, solid_js_web.style)(_el$529, _v$212, _p$.t);
+							_p$.a = (0, solid_js_web.style)(_el$532, _v$213, _p$.a);
+							_v$214 !== _p$.o && (0, solid_js_web.setStyleProperty)(_el$534, "color", _p$.o = _v$214);
+							_p$.i = (0, solid_js_web.style)(_el$535, _v$215, _p$.i);
+							_p$.n = (0, solid_js_web.style)(_el$538, _v$216, _p$.n);
 							return _p$;
 						}, {
 							e: void 0,
@@ -11128,6 +11149,15 @@ function PantheonSettingsControls(props) {
 									var _el$584 = _tmpl$141(), _el$585 = _el$584.firstChild, _el$586 = _el$585.nextSibling;
 									(0, solid_js_web.insert)(_el$585, () => hl.title);
 									(0, solid_js_web.insert)(_el$586, () => `: ${hl.detail}`);
+									(0, solid_js_web.effect)((_p$) => {
+										var _v$229 = hl.title, _v$230 = { ...ellipsisTitleStyle };
+										_v$229 !== _p$.e && (0, solid_js_web.setAttribute)(_el$585, "title", _p$.e = _v$229);
+										_p$.t = (0, solid_js_web.style)(_el$585, _v$230, _p$.t);
+										return _p$;
+									}, {
+										e: void 0,
+										t: void 0
+									});
 									return _el$584;
 								})()
 							}), null);
@@ -11190,9 +11220,9 @@ function PantheonSettingsView(props) {
 				var _el$596 = _tmpl$143();
 				(0, solid_js_web.insert)(_el$596, uiError);
 				(0, solid_js_web.effect)((_p$) => {
-					var _v$223 = `1px solid ${guiAccents().bad}`, _v$224 = guiAccents().bad;
-					_v$223 !== _p$.e && (0, solid_js_web.setStyleProperty)(_el$596, "border", _p$.e = _v$223);
-					_v$224 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$596, "color", _p$.t = _v$224);
+					var _v$231 = `1px solid ${guiAccents().bad}`, _v$232 = guiAccents().bad;
+					_v$231 !== _p$.e && (0, solid_js_web.setStyleProperty)(_el$596, "border", _p$.e = _v$231);
+					_v$232 !== _p$.t && (0, solid_js_web.setStyleProperty)(_el$596, "color", _p$.t = _v$232);
 					return _p$;
 				}, {
 					e: void 0,
