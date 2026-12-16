@@ -7,12 +7,735 @@ let _opencode_plugin_gui = require("@opencode/plugin/gui");
 let effect = require("effect");
 let solid_js = require("solid-js");
 let node_module = require("node:module");
+let node_url = require("node:url");
 let node_crypto = require("node:crypto");
 let node_fs_promises = require("node:fs/promises");
-let node_url = require("node:url");
+Object.freeze([
+	"auto",
+	"pt-BR",
+	"en"
+]);
+/**
+* Resolve effective language: 'pt-BR' or 'en'.
+* Defaults to 'pt-BR' if system locale contains 'pt', if Intl locale is pt,
+* or if system timezone is Brazilian/Portuguese; otherwise 'en'.
+*/
+function resolveLanguage(preference = "auto", env = typeof process !== "undefined" ? process.env : void 0) {
+	if (preference === "pt-BR") return "pt-BR";
+	if (preference === "en") return "en";
+	if (env) {
+		if ((env.LC_ALL ?? env.LC_MESSAGES ?? env.LANG ?? env.LANGUAGE ?? "").toLowerCase().startsWith("pt")) return "pt-BR";
+	}
+	try {
+		if ((typeof navigator !== "undefined" && typeof navigator.language === "string" ? navigator.language : "").toLowerCase().startsWith("pt")) return "pt-BR";
+	} catch {}
+	try {
+		if (Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase().startsWith("pt")) return "pt-BR";
+	} catch {}
+	try {
+		const tz = (env?.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? "").toLowerCase();
+		if (tz.includes("sao_paulo") || tz.includes("brazil") || tz.includes("fortaleza") || tz.includes("recife") || tz.includes("manaus") || tz.includes("belem") || tz.includes("cuiaba") || tz.includes("campo_grande") || tz.includes("porto_velho") || tz.includes("rio_branco") || tz.includes("boa_vista") || tz.includes("maceio") || tz.includes("bahia") || tz.includes("noronha") || tz.includes("araguaina") || tz.includes("santarem") || tz.includes("lisbon") || tz.includes("madeira") || tz.includes("azores")) return "pt-BR";
+	} catch {}
+	return "en";
+}
+const I18N = {
+	tabs: {
+		decision: {
+			en: "Decision (Jev)",
+			pt: "Decisão (Jev)"
+		},
+		autonomy: {
+			en: "Autonomy",
+			pt: "Autonomia"
+		},
+		safety: {
+			en: "Risk Filter (J1) — status",
+			pt: "Filtro de Risco (J1) — status"
+		},
+		tui: {
+			en: "TUI",
+			pt: "TUI"
+		}
+	},
+	decision: {
+		groupRouter: {
+			en: "Decision Router (Jev Assistant)",
+			pt: "Assistente de Decisão (Jev)"
+		},
+		groupCredentials: {
+			en: "Credentials (status only — values never enter the window)",
+			pt: "Credenciais (apenas status — valores protegidos)"
+		},
+		routerName: {
+			en: "Router (Decision Assistant)",
+			pt: "Assistente Jev"
+		},
+		routerNote: {
+			en: "applies live — enables intelligent route arbitration and candidate ranking",
+			pt: "aplica em tempo real — motor de arbitragem inteligente e ranking de rotas"
+		},
+		modelName: {
+			en: "Decision model",
+			pt: "Modelo de Decisão"
+		},
+		modelNote: {
+			en: "local routes on-device (free); auto/explicit pick a remote decision model",
+			pt: "local decide no seu PC (grátis); auto/explícito usa modelo nuvem (OpenRouter)"
+		},
+		selectionModeName: {
+			en: "Selection mode",
+			pt: "Modo de operação"
+		},
+		selectionModeNote: {
+			en: "local routes on-device; auto/explicit pick a remote decision model",
+			pt: "local decide no dispositivo; auto/explícito usa modelo remoto"
+		},
+		egressName: {
+			en: "Cloud API access (Egress)",
+			pt: "Acesso à Nuvem (Egress)"
+		},
+		egressNoteGranted: {
+			en: "granted = remote decision routes may call their gateway (budget-capped)",
+			pt: "permitido = rotas remotas podem consultar a API (com limite de orçamento)"
+		},
+		egressNoteNotGranted: {
+			en: "not granted = remote routes blocked; local heuristic decisions only",
+			pt: "não permitido = chamadas remotas bloqueadas; apenas heurística local"
+		},
+		candidatesName: {
+			en: "Active candidates",
+			pt: "Candidatos ativos"
+		}
+	},
+	autonomy: {
+		groupGoalLoop: {
+			en: "Goal loop (multi-turn session auto-continuation)",
+			pt: "Execução Contínua (Goal Loop)"
+		},
+		goalLoopName: {
+			en: "Goal loop",
+			pt: "Loop contínuo"
+		},
+		goalLoopNote: {
+			en: "auto-continues multi-turn tasks when session goes idle · applies after OpenCode restart",
+			pt: "continua tarefas de múltiplos passos automaticamente · requer reinício"
+		},
+		maxContinuationsName: {
+			en: "Max continuations",
+			pt: "Limite de turnos"
+		},
+		maxContinuationsNote: {
+			en: "1..200 — safety ceiling to prevent runaway tasks",
+			pt: "1..200 — teto de segurança contra tarefas infinitas"
+		},
+		cooldownName: {
+			en: "Cooldown (ms)",
+			pt: "Intervalo (ms)"
+		},
+		cooldownNote: {
+			en: "delay between autonomous turns (min 1000ms)",
+			pt: "tempo de espera entre turnos autônomos (mín 1000ms)"
+		},
+		groupBudgets: {
+			en: "Decision budgets (applies live per gated call)",
+			pt: "Orçamento Jev (teto financeiro de proteção)"
+		},
+		monthlyCapName: {
+			en: "Monthly cap",
+			pt: "Teto mensal (USD)"
+		},
+		monthlyCapNote: {
+			en: "monthly USD ceiling for gated arbitrator decisions",
+			pt: "teto mensal em dólares para decisões do assistente Jev"
+		},
+		perDecisionCapName: {
+			en: "Per-decision cap",
+			pt: "Teto por consulta (USD)"
+		},
+		perDecisionCapNote: {
+			en: "price cap — gated decisions above this are refused",
+			pt: "teto por decisão — consultas remotas que excederem são recusadas"
+		},
+		groupGradient: {
+			en: "Decision gradient (reference policy · J1 owns the risk axis)",
+			pt: "Níveis de Decisão & Segurança (Referência)"
+		},
+		soloName: {
+			en: "Decide solo",
+			pt: "Decisão direta"
+		},
+		soloNote: {
+			en: "reversible & low-risk edits, routine fixes (no gate)",
+			pt: "edições reversíveis e baixo risco, sem portão de bloqueio"
+		},
+		jevName: {
+			en: "Jev decides",
+			pt: "Decisão Jev"
+		},
+		jevNote: {
+			en: "typed ambiguity & candidate ranking (budget-capped)",
+			pt: "ambiguidade e ranking de skills com teto de orçamento"
+		},
+		humanName: {
+			en: "Human decides",
+			pt: "Aprovação humana"
+		},
+		humanNote: {
+			en: "high-risk & destructive operations (J1 gate)",
+			pt: "ações de alto risco e destrutivas (portão de segurança J1)"
+		},
+		groupGoalsPersisted: {
+			en: "Persisted Goals (read-only · on disk)",
+			pt: "Metas Persistentes (somente leitura · em disco)"
+		},
+		persistedGoalsName: {
+			en: "Persisted goals",
+			pt: "Metas persistentes"
+		},
+		runnerLiveName: {
+			en: "Runner live state",
+			pt: "Estado ao vivo do runner"
+		},
+		runnerLiveValue: {
+			en: "in-memory (not read)",
+			pt: "em memória (não lido)"
+		},
+		goalConfigNote: {
+			en: "config value (rows above) · applies after OpenCode restart",
+			pt: "valor de configuração (linhas acima) · vale após reiniciar o OpenCode"
+		},
+		groupSchedules: {
+			en: "Schedules (read-only · .pantheon/schedules.json)",
+			pt: "Agendamentos (somente leitura · .pantheon/schedules.json)"
+		},
+		schedulesName: {
+			en: "Schedules",
+			pt: "Agendamentos"
+		},
+		corruptValue: {
+			en: "corrupt",
+			pt: "corrompido"
+		}
+	},
+	memoryPlaybooks: {
+		memoryTitle: {
+			en: "Memory (read-only)",
+			pt: "Memória (somente leitura)"
+		},
+		memoryMissing: {
+			en: "No memory database yet (.pantheon/memory/memory.db missing).",
+			pt: "Nenhum banco de memória ainda (.pantheon/memory/memory.db ausente)."
+		},
+		memoryCorrupt: {
+			en: "Memory database corrupt — counts unknown, not empty",
+			pt: "Banco de memória corrompido — contagens desconhecidas, não vazio"
+		},
+		memorySearchHint: {
+			en: "Search: type in the / search above to query memory (FTS5, ≤20 hits).",
+			pt: "Buscar: digite na busca / acima para consultar a memória (FTS5, ≤20 resultados)."
+		},
+		memoryNoHits: {
+			en: "No memory hits for this search.",
+			pt: "Nenhuma memória encontrada para esta busca."
+		},
+		playbooksTitle: {
+			en: "Playbooks (read-only)",
+			pt: "Playbooks (somente leitura)"
+		},
+		playbooksMissing: {
+			en: "No playbooks yet (.pantheon/playbooks/ missing).",
+			pt: "Nenhum playbook ainda (.pantheon/playbooks/ ausente)."
+		},
+		playbooksCorrupt: {
+			en: "Playbook file(s) corrupt — listed below, content unknown",
+			pt: "Playbook(s) corrompido(s) — listados abaixo, conteúdo desconhecido"
+		},
+		antiPatternSection: {
+			en: "Anti-pattern playbooks (content excluded from excerpts):",
+			pt: "Playbooks anti-pattern (conteúdo excluído dos excertos):"
+		},
+		nextComputedByRunner: {
+			en: "next computed by runner",
+			pt: "próxima calculada pelo runner"
+		}
+	},
+	safety: {
+		groupSafety: {
+			en: "Safety & Risk Level (J1 Gate)",
+			pt: "Nível de Proteção & Portão de Risco (J1)"
+		},
+		modeName: {
+			en: "Protection mode",
+			pt: "Modo de proteção"
+		},
+		thresholdName: {
+			en: "Enforce threshold",
+			pt: "Teto para bloqueio"
+		},
+		thresholdNote: {
+			en: "deny at or above · 0..1 · default 0.8",
+			pt: "bloqueia em ou acima de · 0..1 · padrão 0.8"
+		},
+		gateName: {
+			en: "Safety gate",
+			pt: "Portão de segurança"
+		}
+	},
+	aboutCommands: {
+		groupTitle: {
+			en: "Commands & automation",
+			pt: "Comandos & automação"
+		},
+		commandsName: {
+			en: "Slash commands",
+			pt: "Comandos slash"
+		},
+		commandsValue: {
+			en: "{n} commands · {a} aliases",
+			pt: "{n} comandos · {a} aliases"
+		},
+		workflowsName: {
+			en: "Workflows",
+			pt: "Workflows"
+		},
+		workflowsNoneValue: {
+			en: "no manifests discovered",
+			pt: "nenhum manifesto descoberto"
+		},
+		workflowsSummaryValue: {
+			en: "{n} manifest(s) · {ok} structural-ok",
+			pt: "{n} manifesto(s) · {ok} estrutural-ok"
+		},
+		workflowsStructuralNote: {
+			en: "structural check only — full server validation runs in CI (check:workflows)",
+			pt: "verificação estrutural apenas — validação completa do servidor roda no CI (check:workflows)"
+		},
+		workflowEntryValue: {
+			en: "{stages} stages · {source}",
+			pt: "{stages} estágios · {source}"
+		},
+		workflowSourceBuiltin: {
+			en: "builtin",
+			pt: "embutido"
+		},
+		workflowSourceProject: {
+			en: "project",
+			pt: "projeto"
+		},
+		workflowStructuralOkNote: {
+			en: "structural-ok",
+			pt: "estrutural-ok"
+		},
+		workflowInvalidNote: {
+			en: "invalid structure",
+			pt: "estrutura inválida"
+		},
+		workflowsOverflowValue: {
+			en: "+{n} more not listed (cap 50)",
+			pt: "+{n} mais não listados (limite 50)"
+		},
+		autosuggestName: {
+			en: "Command autosuggest",
+			pt: "Sugestão de comandos"
+		},
+		autosuggestEnabledValue: {
+			en: "enabled",
+			pt: "ativado"
+		},
+		autosuggestDisabledValue: {
+			en: "disabled",
+			pt: "desativado"
+		},
+		autosuggestUnknownValue: {
+			en: "unknown in this process",
+			pt: "desconhecido neste processo"
+		},
+		autosuggestNote: {
+			en: "kill-switch env PANTHEON_COMMAND_AUTOSUGGEST (0/false/off/no disables)",
+			pt: "env de desligamento PANTHEON_COMMAND_AUTOSUGGEST (0/false/off/no desativa)"
+		},
+		autosuggestUnknownNote: {
+			en: "environment not readable in this process",
+			pt: "ambiente não legível neste processo"
+		},
+		counterName: {
+			en: "Usage counter",
+			pt: "Contador de uso"
+		},
+		counterValue: {
+			en: "in-memory only",
+			pt: "apenas em memória"
+		},
+		counterNote: {
+			en: "host-session scoped — not readable from the TUI; never persisted",
+			pt: "escopo da sessão do host — não legível pela TUI; nunca persistido"
+		},
+		a2aName: {
+			en: "Experimental A2A",
+			pt: "A2A experimental"
+		},
+		a2aValue: {
+			en: "library only",
+			pt: "apenas biblioteca"
+		},
+		a2aNote: {
+			en: "library adapter, no serving endpoint",
+			pt: "adaptador de biblioteca, sem endpoint de serviço"
+		},
+		sweEvalName: {
+			en: "SWE-eval harness",
+			pt: "Harness SWE-eval"
+		},
+		sweEvalValue: {
+			en: "test-time only",
+			pt: "apenas em tempo de teste"
+		},
+		sweEvalNote: {
+			en: "results via execution receipts/baseline reports",
+			pt: "resultados via recibos de execução/relatórios de baseline"
+		}
+	},
+	cockpit: {
+		attentionQueue: {
+			en: "Attention Queue",
+			pt: "Fila de Atenção"
+		},
+		noAttentionItems: {
+			en: "  (no pending attention items)",
+			pt: "  (nenhum item pendente de atenção)"
+		},
+		outcomeThreads: {
+			en: "Outcome Threads (Goal -> Threads -> Workstreams)",
+			pt: "Threads por Objetivo (Goal -> Threads -> Workstreams)"
+		},
+		noThreads: {
+			en: "  (no board threads recorded yet)",
+			pt: "  (nenhuma thread registrada no board ainda)"
+		},
+		workersGantt: {
+			en: "Workers & Concurrency Gantt",
+			pt: "Workers & Linha do Tempo Gantt"
+		},
+		noSubagents: {
+			en: "No subagent delegations recorded in this session yet.",
+			pt: "Nenhum subagente registrado nesta sessão ainda."
+		},
+		tokenMeter: {
+			en: "Token Meter & Context",
+			pt: "Medidor de Tokens & Contexto"
+		},
+		runtimeSurfaces: {
+			en: "Runtime Surfaces & Health",
+			pt: "Superfícies de Execução & Saúde"
+		},
+		workMap: {
+			en: "Work Map (Topology)",
+			pt: "Mapa de Trabalho (Topologia)"
+		},
+		stepLedgerTitle: {
+			en: "Step-Ledger & Active Tasks",
+			pt: "Step-Ledger & Tarefas Ativas"
+		},
+		eventStreamTitle: {
+			en: "Semantic Event Stream",
+			pt: "Fluxo de Eventos Semânticos"
+		},
+		generalGoal: {
+			en: "General",
+			pt: "Geral"
+		},
+		catDecision: {
+			en: "DECISION",
+			pt: "DECISÃO"
+		},
+		catFailure: {
+			en: "FAILURE",
+			pt: "FALHA"
+		},
+		catReview: {
+			en: "REVIEW",
+			pt: "REVISÃO"
+		},
+		catStuck: {
+			en: "STUCK",
+			pt: "TRAVADO"
+		},
+		catQuota: {
+			en: "QUOTA",
+			pt: "COTA"
+		},
+		interactionGraph: {
+			en: "@mention Interaction Graph",
+			pt: "Grafo de Interações (@mention)"
+		},
+		noInteractions: {
+			en: "  (no @mention edges recorded yet)",
+			pt: "  (nenhuma interação @mention registrada ainda)"
+		},
+		auditTitle: {
+			en: "AUDIT",
+			pt: "AUDITORIA"
+		},
+		approvalsTitle: {
+			en: "Approvals",
+			pt: "Aprovações"
+		},
+		noPendingApprovals: {
+			en: "  ○ no pending approvals",
+			pt: "  ○ nenhuma aprovação pendente"
+		},
+		policyReceiptsTitle: {
+			en: "Policy & Jev receipts",
+			pt: "Recibos de política & Jev"
+		},
+		noPolicyDecisions: {
+			en: "  ○ no policy/Jev decision receipts recorded yet",
+			pt: "  ○ nenhum recibo de decisão de política/Jev registrado ainda"
+		},
+		reviewVerdictsTitle: {
+			en: "Review verdicts",
+			pt: "Vereditos de revisão"
+		},
+		noReviewVerdicts: {
+			en: "  ○ no review verdicts recorded yet",
+			pt: "  ○ nenhum veredito de revisão registrado ainda"
+		},
+		summaryOnlyNoLens: {
+			en: "summary only — no lens breakdown recorded",
+			pt: "somente resumo — nenhuma análise por lente registrada"
+		},
+		designEvidenceTitle: {
+			en: "Design evidence",
+			pt: "Evidência de design"
+		},
+		designEvidenceEmpty: {
+			en: "  ○ no recorded runs — design evidence is not persisted yet",
+			pt: "  ○ nenhuma execução registrada — evidência de design ainda não é persistida"
+		},
+		auditReadOnlyNote: {
+			en: "  (read-only — approve/reject via the chat approval flow)",
+			pt: "  (somente leitura — aprove/rejeite pelo fluxo de aprovação no chat)"
+		},
+		counselTitle: {
+			en: "Counsel receipts",
+			pt: "Recibos de conselho"
+		},
+		noCounselReceipts: {
+			en: "  ○ no counsel receipts recorded",
+			pt: "  ○ nenhum recibo de conselho registrado"
+		},
+		teamworkSummary: {
+			en: "Teamwork · counsel lifecycle board messages: {n}",
+			pt: "Teamwork · mensagens do board do ciclo de vida do conselho: {n}"
+		}
+	}
+};
+/** Helper to get localized text */
+function t(entry, lang) {
+	return lang === "pt-BR" ? entry.pt : entry.en;
+}
 new Intl.Segmenter(void 0, { granularity: "grapheme" });
+/** Replica of the server `ID_PATTERN` (declarative-workflows.ts). */
+const WORKFLOW_ID_PATTERN = /^pantheon-[a-z0-9]+(-[a-z0-9]+)*$/;
+function emptyWorkflowDiscovery() {
+	return {
+		manifests: [],
+		totalManifests: 0,
+		corruptCount: 0,
+		duplicateCount: 0,
+		overflowCount: 0,
+		structuralOkCount: 0,
+		builtinDirsScanned: []
+	};
+}
+function isRecord$3(value) {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function isNonEmptyString(value) {
+	return typeof value === "string" && value.trim() !== "";
+}
+/**
+* Structural replica of the server manifest shape — deliberately weaker
+* than `parseWorkflowManifest`: id `pantheon-*`, version string,
+* entryAgent string, stages array. First failure wins (deterministic).
+* Full validation (semver, roster membership, DAG, gate kinds) stays with
+* the server CI gate (`check:workflows`).
+*/
+function evaluateWorkflowStructure(data) {
+	if (!isRecord$3(data)) return {
+		status: "invalid-structure",
+		reason: "manifest must be an object"
+	};
+	if (typeof data.id !== "string" || !WORKFLOW_ID_PATTERN.test(data.id)) return {
+		status: "invalid-structure",
+		reason: "id: must match pantheon-*"
+	};
+	if (!isNonEmptyString(data.version)) return {
+		status: "invalid-structure",
+		reason: "version: must be a string"
+	};
+	if (!isNonEmptyString(data.entryAgent)) return {
+		status: "invalid-structure",
+		reason: "entryAgent: must be a string"
+	};
+	if (!Array.isArray(data.stages)) return {
+		status: "invalid-structure",
+		reason: "stages: must be an array"
+	};
+	return { status: "structural-ok" };
+}
+function fileStem(fileName) {
+	return fileName.endsWith(".json") ? fileName.slice(0, -5) : fileName;
+}
+function gateKindsOf(data) {
+	if (!Array.isArray(data.gates)) return [];
+	const seen = /* @__PURE__ */ new Set();
+	const kinds = [];
+	for (const gate of data.gates) {
+		if (!isRecord$3(gate) || !isNonEmptyString(gate.kind) || seen.has(gate.kind)) continue;
+		seen.add(gate.kind);
+		kinds.push(gate.kind);
+	}
+	return kinds;
+}
+function entryFromUnknown(data, source, fileName) {
+	const structure = evaluateWorkflowStructure(data);
+	const record = isRecord$3(data) ? data : {};
+	return {
+		id: isNonEmptyString(record.id) ? record.id : fileStem(fileName),
+		version: typeof record.version === "string" ? record.version : "",
+		entryAgent: typeof record.entryAgent === "string" ? record.entryAgent : "",
+		stageCount: Array.isArray(record.stages) ? record.stages.length : 0,
+		gateKinds: gateKindsOf(record),
+		source,
+		structuralStatus: structure.status,
+		...structure.reason !== void 0 ? { structuralReason: structure.reason } : {},
+		fileName
+	};
+}
+/**
+* Package-relative builtin candidates resolved from the module URL
+* (multi-candidate precedent: `index.tsx` package.json probes). From the
+* repo source layout `../../../workflows` is `src/workflows`; from the
+* bundled `dist/tui.js` the same relative resolves to the installed
+* package's `src/workflows`. Missing candidates are filtered by the
+* scanner — never invented.
+*/
+function packageBuiltinDirs(moduleUrl) {
+	const dirs = [];
+	for (const rel of ["../../../workflows", "../../../../workflows"]) try {
+		dirs.push((0, node_url.fileURLToPath)(new URL(rel, moduleUrl)));
+	} catch {}
+	return dirs;
+}
+function isDirectory(path) {
+	try {
+		return (0, node_fs.statSync)(path).isDirectory();
+	} catch {
+		return false;
+	}
+}
+function scanDir(dir, source, state) {
+	if (!(0, node_fs.existsSync)(dir) || !isDirectory(dir)) return;
+	let files;
+	try {
+		files = (0, node_fs.readdirSync)(dir).filter((name) => name.endsWith(".json")).sort();
+	} catch {
+		return;
+	}
+	state.scannedDirs.push((0, node_path.resolve)(dir));
+	for (const fileName of files) {
+		const filePath = (0, node_path.join)(dir, fileName);
+		let entry;
+		let key;
+		try {
+			const parsed = JSON.parse((0, node_fs.readFileSync)(filePath, "utf8"));
+			entry = entryFromUnknown(parsed, source, fileName);
+			key = isRecord$3(parsed) && isNonEmptyString(parsed.id) ? `id:${parsed.id}` : `file:${filePath}`;
+		} catch (error) {
+			state.corruptCount += 1;
+			const detail = error instanceof Error ? error.message : String(error);
+			entry = {
+				id: fileStem(fileName),
+				version: "",
+				entryAgent: "",
+				stageCount: 0,
+				gateKinds: [],
+				source,
+				structuralStatus: "invalid-structure",
+				structuralReason: `invalid JSON: ${detail}`,
+				fileName
+			};
+			key = `file:${filePath}`;
+		}
+		if (state.byKey.has(key)) state.duplicateCount += 1;
+		state.byKey.set(key, entry);
+	}
+}
+/**
+* Discover workflow manifests for `workspaceDir`: builtin dirs first
+* (workspace `src/workflows` + package-relative), then the project dir
+* `.opencode/workflows` (wins on duplicate id). Never throws; corrupt
+* files are counted entries; missing dirs scan nothing.
+*/
+function discoverWorkflowManifests(workspaceDir, opts = {}) {
+	const limitRaw = opts.limit ?? 50;
+	const limit = Math.max(0, Math.min(50, Number.isFinite(limitRaw) ? Math.trunc(limitRaw) : 50));
+	const ws = typeof workspaceDir === "string" ? workspaceDir.trim() : "";
+	const builtinDirs = opts.builtinDirs !== void 0 ? [...opts.builtinDirs] : [...ws !== "" ? [(0, node_path.join)(ws, "src", "workflows")] : [], ...packageBuiltinDirs(opts.moduleUrl ?? require("url").pathToFileURL(__filename).href)];
+	const projectDir = opts.projectDir !== void 0 ? opts.projectDir : ws !== "" ? (0, node_path.join)(ws, ".opencode", "workflows") : "";
+	const state = {
+		byKey: /* @__PURE__ */ new Map(),
+		scannedDirs: [],
+		corruptCount: 0,
+		duplicateCount: 0
+	};
+	const seenDirs = /* @__PURE__ */ new Set();
+	for (const dir of builtinDirs) {
+		const resolved = (0, node_path.resolve)(dir);
+		if (seenDirs.has(resolved)) continue;
+		seenDirs.add(resolved);
+		scanDir(dir, "builtin", state);
+	}
+	const builtinScanned = [...state.scannedDirs];
+	state.scannedDirs = [];
+	let projectScanned;
+	if (projectDir !== "") {
+		scanDir(projectDir, "project", state);
+		projectScanned = state.scannedDirs[0];
+	}
+	const all = [...state.byKey.values()].sort((a, b) => {
+		const byId = a.id.localeCompare(b.id);
+		return byId !== 0 ? byId : a.fileName.localeCompare(b.fileName);
+	});
+	const manifests = all.slice(0, limit);
+	return {
+		manifests,
+		totalManifests: all.length,
+		corruptCount: state.corruptCount,
+		duplicateCount: state.duplicateCount,
+		overflowCount: Math.max(0, all.length - manifests.length),
+		structuralOkCount: all.filter((m) => m.structuralStatus === "structural-ok").length,
+		builtinDirsScanned: builtinScanned,
+		...projectScanned !== void 0 ? { projectDirScanned: projectScanned } : {}
+	};
+}
 //#endregion
 //#region src/pantheon-settings-state.ts
+/**
+* pantheon-settings-state.ts — the pure state core of the settings window.
+*
+* TUI-local copy doctrine (same as cost-data.ts): the bundle must stay
+* self-contained. The behaviors registry mirrors routing.yml's `behaviors:`
+* (drift-pinned by tests/pantheon-settings-state.test.mjs).
+*
+* Model (2.0.0-beta.4, the quota-style full window): the window is a set of
+* TABS; each tab holds GROUPS of setting ROWS; a row carries a display VALUE
+* and — when the setting is editable — the CYCLE of allowed values that
+* ←/→ steps through. Edits stage into a DRAFT (id → pending value); `save`
+* applies the draft through injected writers, `reset` drops it. The disk
+* never changes before save.
+*/
 /** Mirrors routing.yml `behaviors:` — drift-pinned by the registry test. */
 const SETTINGS_BEHAVIORS = Object.freeze([
 	{
@@ -194,6 +917,74 @@ const NATIVE_TOOL_GROUPS = Object.freeze([
 ]);
 /** Registered native-tool count, summed from {@link NATIVE_TOOL_GROUPS}. */
 const NATIVE_TOOL_COUNT = NATIVE_TOOL_GROUPS.reduce((total, group) => total + group.tools.length, 0);
+/**
+* Static replica of `CANONICAL_SLASH_COMMANDS` (`src/plugin.ts:896`) — the
+* TUI bundle cannot import the server module, so the About tab carries this
+* copy and `tests/tui-workflows-status.test.mjs` drift-pins it by reading
+* plugin.ts text (same doctrine as the preset-state replication).
+*/
+const CANONICAL_SLASH_COMMANDS_REPLICA = Object.freeze([
+	{ name: "pantheon" },
+	{ name: "pantheon-deepwork" },
+	{
+		name: "pantheon-teamwork",
+		aliases: ["teamwork"]
+	},
+	{
+		name: "pantheon-audit",
+		aliases: ["audit"]
+	},
+	{
+		name: "pantheon-focus",
+		aliases: ["focus"]
+	},
+	{
+		name: "pantheon-forge",
+		aliases: ["forge"]
+	},
+	{ name: "pantheon-model" },
+	{ name: "pantheon-optimize" },
+	{ name: "pantheon-vision" }
+]);
+/** Alias count summed from {@link CANONICAL_SLASH_COMMANDS_REPLICA} (never a literal). */
+const CANONICAL_ALIAS_COUNT = CANONICAL_SLASH_COMMANDS_REPLICA.reduce((total, cmd) => total + (cmd.aliases?.length ?? 0), 0);
+/** Kill-switch env replicated from `command-autorouting.ts` (`COMMAND_AUTOSUGGEST_ENV`). */
+const COMMAND_AUTOSUGGEST_ENV_VAR = "PANTHEON_COMMAND_AUTOSUGGEST";
+const AUTOSUGGEST_DISABLED_VALUES = /* @__PURE__ */ new Set([
+	"0",
+	"false",
+	"off",
+	"no"
+]);
+/**
+* Read the autosuggest kill-switch in THIS process. `process.env` is
+* available in the TUI runtime (the doctor/preset readers use the same
+* default-param pattern), so the state is honestly env-derived; a missing
+* env surface (GUI without node env) reports `unknown`, never a guess.
+* The host-session usage counter (`getCommandUsageCounts`) lives in the
+* host process memory and is NOT readable from here — the About row says
+* so instead of inventing persistence.
+*/
+function readCommandAutosuggestState(env) {
+	if (env === void 0) return {
+		enabled: false,
+		source: "unknown"
+	};
+	try {
+		const raw = env[COMMAND_AUTOSUGGEST_ENV_VAR];
+		const normalized = (raw ?? "").trim().toLowerCase();
+		return {
+			enabled: !AUTOSUGGEST_DISABLED_VALUES.has(normalized),
+			source: "env",
+			...raw !== void 0 ? { raw } : {}
+		};
+	} catch {
+		return {
+			enabled: false,
+			source: "unknown"
+		};
+	}
+}
 function buildAboutTab(version, extra) {
 	const isPt = extra?.languagePref === "pt-BR";
 	const sysRows = [{
@@ -265,6 +1056,82 @@ function buildAboutTab(version, extra) {
 	groups.push({
 		title: isPt ? `Ferramentas Nativas (${NATIVE_TOOL_COUNT})` : `Native Tools (${NATIVE_TOOL_COUNT})`,
 		rows: toolRows
+	});
+	const lang = isPt ? "pt-BR" : "en";
+	const fill = (template, vars) => {
+		let out = template;
+		for (const [key, value] of Object.entries(vars)) out = out.replaceAll(`{${key}}`, String(value));
+		return out;
+	};
+	let discovery;
+	if (extra?.workflowDiscovery !== void 0) discovery = extra.workflowDiscovery;
+	else try {
+		discovery = discoverWorkflowManifests(extra?.workspaceDir ?? (typeof process !== "undefined" && typeof process.cwd === "function" ? process.cwd() : ""));
+	} catch {
+		discovery = emptyWorkflowDiscovery();
+	}
+	const autosuggest = readCommandAutosuggestState(extra?.env ?? (typeof process !== "undefined" ? process.env : void 0));
+	const aliasNote = CANONICAL_SLASH_COMMANDS_REPLICA.map((cmd) => cmd.aliases !== void 0 && cmd.aliases.length > 0 ? `${cmd.name} (${cmd.aliases.map((alias) => `/${alias}`).join(", ")})` : cmd.name).join(", ");
+	const commandRows = [{
+		id: "about.commands",
+		name: t(I18N.aboutCommands.commandsName, lang),
+		value: fill(t(I18N.aboutCommands.commandsValue, lang), {
+			n: CANONICAL_SLASH_COMMANDS_REPLICA.length,
+			a: CANONICAL_ALIAS_COUNT
+		}),
+		note: aliasNote
+	}, {
+		id: "about.workflows",
+		name: t(I18N.aboutCommands.workflowsName, lang),
+		value: discovery.totalManifests === 0 ? t(I18N.aboutCommands.workflowsNoneValue, lang) : fill(t(I18N.aboutCommands.workflowsSummaryValue, lang), {
+			n: discovery.totalManifests,
+			ok: discovery.structuralOkCount
+		}),
+		note: t(I18N.aboutCommands.workflowsStructuralNote, lang)
+	}];
+	for (const entry of discovery.manifests) {
+		const slug = entry.id.replace(/[^a-zA-Z0-9-]/g, "-") || entry.fileName;
+		const sourceWord = entry.source === "project" ? t(I18N.aboutCommands.workflowSourceProject, lang) : t(I18N.aboutCommands.workflowSourceBuiltin, lang);
+		commandRows.push({
+			id: `about.workflow.${slug}`,
+			name: `${entry.id}@${entry.version !== "" ? entry.version : "?"}`,
+			value: fill(t(I18N.aboutCommands.workflowEntryValue, lang), {
+				stages: entry.stageCount,
+				source: sourceWord
+			}),
+			note: entry.structuralStatus === "structural-ok" ? `${t(I18N.aboutCommands.workflowStructuralOkNote, lang)}${entry.gateKinds.length > 0 ? ` · gates: ${entry.gateKinds.join(", ")}` : ""}` : `${t(I18N.aboutCommands.workflowInvalidNote, lang)}: ${entry.structuralReason ?? ""}`
+		});
+	}
+	if (discovery.overflowCount > 0) commandRows.push({
+		id: "about.workflows.overflow",
+		name: t(I18N.aboutCommands.workflowsName, lang),
+		value: fill(t(I18N.aboutCommands.workflowsOverflowValue, lang), { n: discovery.overflowCount }),
+		note: t(I18N.aboutCommands.workflowsStructuralNote, lang)
+	});
+	commandRows.push({
+		id: "about.autosuggest",
+		name: t(I18N.aboutCommands.autosuggestName, lang),
+		value: autosuggest.source === "unknown" ? t(I18N.aboutCommands.autosuggestUnknownValue, lang) : autosuggest.enabled ? t(I18N.aboutCommands.autosuggestEnabledValue, lang) : t(I18N.aboutCommands.autosuggestDisabledValue, lang),
+		note: autosuggest.source === "unknown" ? t(I18N.aboutCommands.autosuggestUnknownNote, lang) : `${t(I18N.aboutCommands.autosuggestNote, lang)}${autosuggest.raw !== void 0 ? ` (${COMMAND_AUTOSUGGEST_ENV_VAR}=${autosuggest.raw})` : ""}`
+	}, {
+		id: "about.commands.counter",
+		name: t(I18N.aboutCommands.counterName, lang),
+		value: t(I18N.aboutCommands.counterValue, lang),
+		note: t(I18N.aboutCommands.counterNote, lang)
+	}, {
+		id: "about.a2a",
+		name: t(I18N.aboutCommands.a2aName, lang),
+		value: t(I18N.aboutCommands.a2aValue, lang),
+		note: t(I18N.aboutCommands.a2aNote, lang)
+	}, {
+		id: "about.swe-eval",
+		name: t(I18N.aboutCommands.sweEvalName, lang),
+		value: t(I18N.aboutCommands.sweEvalValue, lang),
+		note: t(I18N.aboutCommands.sweEvalNote, lang)
+	});
+	groups.push({
+		title: t(I18N.aboutCommands.groupTitle, lang),
+		rows: commandRows
 	});
 	return {
 		id: "about",
@@ -743,34 +1610,6 @@ function renderMermaidToUnicode(rawLines, maxWidth = 76) {
 		header: "[Mermaid Diagram]",
 		lines: rawLines.map((l) => `  ${l.trim()}`).filter((l) => l.trim().length > 0)
 	};
-}
-Object.freeze([
-	"auto",
-	"pt-BR",
-	"en"
-]);
-/**
-* Resolve effective language: 'pt-BR' or 'en'.
-* Defaults to 'pt-BR' if system locale contains 'pt', if Intl locale is pt,
-* or if system timezone is Brazilian/Portuguese; otherwise 'en'.
-*/
-function resolveLanguage(preference = "auto", env = typeof process !== "undefined" ? process.env : void 0) {
-	if (preference === "pt-BR") return "pt-BR";
-	if (preference === "en") return "en";
-	if (env) {
-		if ((env.LC_ALL ?? env.LC_MESSAGES ?? env.LANG ?? env.LANGUAGE ?? "").toLowerCase().startsWith("pt")) return "pt-BR";
-	}
-	try {
-		if ((typeof navigator !== "undefined" && typeof navigator.language === "string" ? navigator.language : "").toLowerCase().startsWith("pt")) return "pt-BR";
-	} catch {}
-	try {
-		if (Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase().startsWith("pt")) return "pt-BR";
-	} catch {}
-	try {
-		const tz = (env?.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? "").toLowerCase();
-		if (tz.includes("sao_paulo") || tz.includes("brazil") || tz.includes("fortaleza") || tz.includes("recife") || tz.includes("manaus") || tz.includes("belem") || tz.includes("cuiaba") || tz.includes("campo_grande") || tz.includes("porto_velho") || tz.includes("rio_branco") || tz.includes("boa_vista") || tz.includes("maceio") || tz.includes("bahia") || tz.includes("noronha") || tz.includes("araguaina") || tz.includes("santarem") || tz.includes("lisbon") || tz.includes("madeira") || tz.includes("azores")) return "pt-BR";
-	} catch {}
-	return "en";
 }
 const GFM_ALERT_RE = /^>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i;
 function resolveArtifactRoots(workspaceDir) {
@@ -2244,11 +3083,77 @@ function buildReviewVerdictEntries(events, limit = COCKPIT_AUDIT_RECENT_LIMIT) {
 		};
 	});
 }
+/**
+* Decision convention written by counsel receipt callers
+* (`issueCounselReceipt` input `decision: 'counsel-tier:<tier>'`,
+* counsel-tiers.ts:305; persisted via `PolicyGate.recordJevReceipt`, which
+* hardcodes `kind: 'policy-decision'` — so the prefix is the ONLY reliable
+* counsel marker on the persisted record).
+*/
+const COUNSEL_DECISION_PREFIX = "counsel-tier:";
+function isCounselDecisionReceipt(entry) {
+	return entry.decision.startsWith(COUNSEL_DECISION_PREFIX);
+}
+/** `counsel-tier:1` → `tier 1`; missing/`null` tier (ask-first) → `ask-first`. */
+function counselTierLabel(decision) {
+	const suffix = decision.slice(13).trim();
+	return suffix === "" || suffix === "null" ? "ask-first" : `tier ${suffix}`;
+}
+/**
+* Filter loaded policy decisions to counsel receipts. Input is the reader's
+* loaded window (oldest-first, capped by the approvals reader); output is
+* newest-first, capped at `limit`, with the pre-cap filtered total.
+*/
+function projectCounselReceipts(decisions, limit = 5) {
+	const cap = Math.max(0, Math.min(50, Math.trunc(Number.isFinite(limit) ? limit : 5)));
+	const filtered = decisions.filter(isCounselDecisionReceipt);
+	return {
+		entries: [...filtered].slice(-cap).reverse().map((d) => ({
+			decision: d.decision,
+			tierLabel: counselTierLabel(d.decision),
+			policyVersion: d.policyVersion,
+			sessionID: d.sessionID,
+			verdict: d.verdict,
+			hashValid: d.hashValid,
+			ts: d.ts
+		})),
+		total: filtered.length
+	};
+}
+/**
+* Exact counsel-lifecycle board patterns from the server
+* `counselBoardRecords` (teamwork-orchestration.ts): swarm channel only,
+* tag-checked (`note`/`consensus`/`alert`), summary prefix-matched.
+* Anything else is not claimed as teamwork — no fabricated taxonomy.
+*/
+function isTeamworkCounselBoardMessage(message) {
+	if (message.channel !== "swarm") return false;
+	const body = message.body.trim();
+	if (message.tag === "note") return body.startsWith("[note] CounselorInvited") || body.startsWith("[note] VoteCast") || body.startsWith("[note] counsel event");
+	if (message.tag === "consensus") return body.startsWith("[consensus] QuorumReached");
+	if (message.tag === "alert") return body.startsWith("[alert] Escalated");
+	return false;
+}
+function summarizeTeamworkBoardMessages(messages) {
+	const byTag = {};
+	let count = 0;
+	for (const message of messages) {
+		if (!isTeamworkCounselBoardMessage(message)) continue;
+		const tag = message.tag;
+		byTag[tag] = (byTag[tag] ?? 0) + 1;
+		count += 1;
+	}
+	return {
+		boardMessageCount: count,
+		byTag
+	};
+}
 /** Build the snapshot audit projection (read-only; see CockpitAuditProjection). */
 function buildCockpitAuditProjection(input) {
 	const now = Number.isFinite(input.now) ? input.now : Date.now();
 	const approvals = readApprovalCheckpoints(input.workspaceDir, { now });
 	const decisions = readPolicyDecisions(input.workspaceDir);
+	const counsel = projectCounselReceipts(decisions.decisions);
 	return {
 		approvals,
 		approvalsSummary: {
@@ -2266,7 +3171,10 @@ function buildCockpitAuditProjection(input) {
 		designEvidence: {
 			state: "empty",
 			recordedRuns: 0
-		}
+		},
+		counselRecent: counsel.entries,
+		counselTotal: counsel.total,
+		...input.boardMessages !== void 0 ? { teamwork: summarizeTeamworkBoardMessages(input.boardMessages) } : {}
 	};
 }
 function loadPersistedCockpitEvents(workspaceDir) {
@@ -2869,7 +3777,8 @@ function buildCockpitSnapshot(input) {
 		audit: buildCockpitAuditProjection({
 			workspaceDir: input.workspaceDir,
 			now,
-			events
+			events,
+			boardMessages
 		}),
 		flightdeck: {
 			allowed,
