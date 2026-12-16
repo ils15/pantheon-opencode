@@ -395,6 +395,50 @@ export const I18N = {
       en: '  (no @mention edges recorded yet)',
       pt: '  (nenhuma interação @mention registrada ainda)',
     },
+    auditTitle: {
+      en: 'AUDIT',
+      pt: 'AUDITORIA',
+    },
+    approvalsTitle: {
+      en: 'Approvals',
+      pt: 'Aprovações',
+    },
+    noPendingApprovals: {
+      en: '  ○ no pending approvals',
+      pt: '  ○ nenhuma aprovação pendente',
+    },
+    policyReceiptsTitle: {
+      en: 'Policy & Jev receipts',
+      pt: 'Recibos de política & Jev',
+    },
+    noPolicyDecisions: {
+      en: '  ○ no policy/Jev decision receipts recorded yet',
+      pt: '  ○ nenhum recibo de decisão de política/Jev registrado ainda',
+    },
+    reviewVerdictsTitle: {
+      en: 'Review verdicts',
+      pt: 'Vereditos de revisão',
+    },
+    noReviewVerdicts: {
+      en: '  ○ no review verdicts recorded yet',
+      pt: '  ○ nenhum veredito de revisão registrado ainda',
+    },
+    summaryOnlyNoLens: {
+      en: 'summary only — no lens breakdown recorded',
+      pt: 'somente resumo — nenhuma análise por lente registrada',
+    },
+    designEvidenceTitle: {
+      en: 'Design evidence',
+      pt: 'Evidência de design',
+    },
+    designEvidenceEmpty: {
+      en: '  ○ no recorded runs — design evidence is not persisted yet',
+      pt: '  ○ nenhuma execução registrada — evidência de design ainda não é persistida',
+    },
+    auditReadOnlyNote: {
+      en: '  (read-only — approve/reject via the chat approval flow)',
+      pt: '  (somente leitura — aprove/rejeite pelo fluxo de aprovação no chat)',
+    },
   },
 } as const
 
