@@ -40,6 +40,22 @@ No dates or commitments attach to this section. Each candidate is gated on evide
 - **Interactive TUI launch** — interactive TUI launch has not been exercised in the sandbox; it is a TTY-only leg.
 - **beta/next dist-tag move** — operational, not code: a maintainer must enable dist-tag moves for trusted publishing on the npm package (the package's "Allow npm dist-tag" setting), then re-run or move the tags. The workflow is already best-effort for beta/next on the stable channel, and npm `beta`/`next` remain at 2.4.0 until that move happens.
 
+### Deferred to 2.9 — TUI/Desktop GUI catch-up follow-ups
+
+Deferred to the 2.9.x line; out of scope for the 2.8.1 patch (no dates or commitments attach):
+
+- **Interactive actions in Desktop GUI** — approve/edit/schedule from GUI deferred; 2.8.1 ships read-only mirror.
+- **Full schedule/workflow creation/edit forms** — deferred; 2.8.1 ships read/status surfaces.
+- **Interactive/visual memory graph** — deferred; 2.8.1 ships read-only browser/traversal data.
+- **Workflow execution controls + best-of-N controls** — deferred; 2.8.1 ships status only.
+- **Interactive OTel waterfall exploration** — deferred; 2.8.1 ships trace text/waterfall records.
+- **A2A/SWE-eval panels beyond status readouts** — deferred; 2.8.1 stays at status readouts.
+- **Any new HTTP endpoints beyond existing cockpit-http GET/HEAD loopback** — deferred; 2.8.1 stays within the existing loopback surface.
+- **Broader UI telemetry beyond the existing local bounded counter** — deferred beyond that counter; any broader telemetry is opt-in only.
+- **Approval approve/reject actions outside TUI session seam** — deferred if not shipped via the existing seam in 2.8.1; no new seam in patch scope.
+
+Planning source (local roadmap note, not a tracked promise): `.pantheon/deepwork/tui-gui-catchup-2.8.1/` records the 2.8.1 TUI/Desktop GUI catch-up scoping behind this deferral list.
+
 ---
 
 ## 2.2.0 Deliveries (Native Quality, Pillars 1–5 & Cockpit)
