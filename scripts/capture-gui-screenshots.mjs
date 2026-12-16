@@ -11,6 +11,7 @@
  */
 
 import { execFile, execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import {
   existsSync,
   mkdirSync,
@@ -39,6 +40,26 @@ const SHOTS = [
   { file: 'cockpit-team.png', query: 'tab=team&theme=dark' },
   { file: 'cockpit-runs.png', query: 'tab=runs&expandRun=1&theme=dark' },
   { file: 'cockpit-flightdeck.png', query: 'tab=flightdeck&theme=dark' },
+  // Below-fold Safety & Steps sections (F8): taller viewport + scroll the
+  // named section heading into view inside driveUi (scrollTo param).
+  {
+    file: 'cockpit-deepwork.png',
+    query: 'tab=flightdeck&theme=dark&scrollTo=deepwork',
+    height: 2000,
+    virtualTime: 400000,
+  },
+  {
+    file: 'cockpit-waterfall.png',
+    query: 'tab=flightdeck&theme=dark&scrollTo=waterfall',
+    height: 2000,
+    virtualTime: 400000,
+  },
+  {
+    file: 'cockpit-audit.png',
+    query: 'tab=flightdeck&theme=dark&scrollTo=audit',
+    height: 2000,
+    virtualTime: 400000,
+  },
   { file: 'cockpit-artifacts.png', query: 'tab=artifacts&theme=dark' },
   { file: 'artifact-reader.png', query: 'tab=artifacts&openArtifact=1&theme=dark' },
   { file: 'artifact-reader-light.png', query: 'tab=artifacts&openArtifact=1&theme=light' },
@@ -74,6 +95,7 @@ function seedDemoWorkspace(tempRoot) {
   for (const rel of [
     join('.pantheon', 'deepwork', 'demo'),
     join('.pantheon', 'reports'),
+    join('.pantheon', 'playbooks'),
     join('.pantheon', 'board'),
     join('.pantheon', 'ledger'),
     join('.pantheon', 'telemetry'),
@@ -297,6 +319,127 @@ Use WebAuthn resident credentials backed by SQLite \`webauthn_credentials\` with
     `${events.map((e) => JSON.stringify(e)).join('\n')}\n`,
   )
 
+  // F8 seed: below-fold Safety & Steps sections need real persisted shapes —
+  // a deepwork plan.json, waterfall spans, and an approvals store whose
+  // decision receipt carries a VALID canonical SHA-256 (hash ✓, not ✗).
+  writeFileSync(
+    join(projectDir, '.pantheon', 'deepwork', 'demo', 'plan.json'),
+    JSON.stringify(
+      {
+        plan_id: 'demo',
+        title: 'Passkey Auth (WebAuthn)',
+        done_when: ['Passkey enrollment UI ships', 'Security review and E2E suite pass'],
+        decisions_needed: [
+          {
+            id: 'D01',
+            question: 'Use resident credentials with a 120s challenge TTL?',
+            status: 'pending',
+          },
+        ],
+        tasks: [
+          { id: 'T1', title: 'Schema & migrations for webauthn_credentials', state: 'done' },
+          { id: 'T2', title: 'Register & challenge verification endpoints', state: 'done' },
+          { id: 'T3', title: 'Passkey enrollment UI in Settings', state: 'in_progress' },
+          { id: 'T4', title: 'Security review and E2E test suite', state: 'blocked' },
+        ],
+        metadata: { updated_at: new Date(now - 20_000).toISOString() },
+      },
+      null,
+      2,
+    ),
+  )
+  writeFileSync(
+    join(projectDir, '.pantheon', 'deepwork', 'demo', 'journal.ndjson'),
+    `${[
+      { type: 'plan:created', timestamp: new Date(now - 240_000).toISOString(), taskId: 'T1' },
+      { type: 'task:updated', timestamp: new Date(now - 20_000).toISOString(), taskId: 'T3' },
+    ]
+      .map((e) => JSON.stringify(e))
+      .join('\n')}\n`,
+  )
+
+  const traceId = 'a1b2c3d4e5f60718293a4b5c6d7e8f90'
+  const waterfallSpans = [
+    {
+      kind: 'span',
+      traceId,
+      spanId: '1111111111111111',
+      name: 'chat completion',
+      traceparent: `00-${traceId}-1111111111111111-01`,
+      timestamp: now - 120_000,
+      durationMs: 4200,
+      status: 'ok',
+      attributes: { 'gen_ai.operation.name': 'chat', model: 'demo-model' },
+    },
+    {
+      kind: 'span',
+      traceId,
+      spanId: '2222222222222222',
+      parentSpanId: '1111111111111111',
+      name: 'tool edit',
+      traceparent: `00-${traceId}-2222222222222222-01`,
+      timestamp: now - 60_000,
+      durationMs: 350,
+      status: 'ok',
+      attributes: { 'gen_ai.operation.name': 'tool.edit' },
+    },
+  ]
+  writeFileSync(
+    join(projectDir, '.pantheon', 'telemetry', 'waterfall.jsonl'),
+    `${waterfallSpans.map((s) => JSON.stringify(s)).join('\n')}\n`,
+  )
+
+  const canonicalFlat = (obj) =>
+    `{${Object.keys(obj)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${JSON.stringify(obj[k])}`)
+      .join(',')}}`
+  const decisionBase = {
+    version: 1,
+    kind: 'policy-decision',
+    policyVersion: 1,
+    decision: 'allow',
+    provider: 'local',
+    model: 'demo-model',
+    inputHash: 'b'.repeat(64),
+    verdict: 'allow',
+    effect: 'proceed',
+    ts: now - 30_000,
+    sessionID: 'ses_demo',
+  }
+  const decisionHash = createHash('sha256')
+    .update(canonicalFlat(decisionBase), 'utf8')
+    .digest('hex')
+  writeFileSync(
+    join(projectDir, '.pantheon', 'ledger', 'approval-checkpoints.json'),
+    JSON.stringify(
+      {
+        version: 1,
+        checkpoints: [
+          {
+            id: 'chk-demo-001',
+            version: 1,
+            actionHash: 'abc123abc123',
+            sessionID: 'ses_demo',
+            stepKey: 'T3:ui',
+            tool: 'edit',
+            status: 'pending',
+            createdAt: now - 60_000,
+            expiresAt: now + 3_600_000,
+          },
+        ],
+        decisions: [{ id: 'dec-demo-001', ...decisionBase, hash: decisionHash }],
+      },
+      null,
+      2,
+    ),
+  )
+
+  writeFileSync(
+    join(projectDir, '.pantheon', 'playbooks', 'node.md'),
+    `---\nstack: node\nstatus: proven\nmaxLines: 120\nupdatedAt: ${new Date(now - 86_400_000).toISOString()}\n---\n- [proven] Run the focused test slice before the full suite :: cause: faster RED feedback :: id:abc12345 :: at:${new Date(now - 86_400_000).toISOString()}\n`,
+  )
+
   return { projectDir, fakeHome }
 }
 
@@ -347,6 +490,7 @@ const theme = params.get('theme') === 'light' ? 'light' : 'dark'
 const targetTab = params.get('tab') || 'team'
 const openArtifact = params.get('openArtifact') === '1'
 const expandRun = params.get('expandRun') === '1'
+const scrollTo = params.get('scrollTo') || ''
 const workspaceDir = window.__PANTHEON_WORKSPACE__
 
 document.documentElement.setAttribute('data-theme', theme)
@@ -491,6 +635,141 @@ async function driveUi() {
       (b) => b.textContent?.includes('T3:ui') || b.textContent?.includes('aphrodite'),
     )
     if (runBtn) runBtn.click()
+    await wait(350)
+  }
+  if (scrollTo) {
+    // Below-fold flightdeck sections (F8): wait for the section heading,
+    // then scroll it into view inside its overflow container. Headings are
+    // the exact section-label text the GUI renders (EN + pt-BR variants).
+    const SCROLL_LABELS = {
+      deepwork: ['Deepwork Plans', 'Planos Deepwork'],
+      waterfall: ['Waterfall / Traces', 'Cascata / Rastros'],
+      audit: ['AUDIT', 'AUDITORIA'],
+    }
+    const wanted = SCROLL_LABELS[scrollTo] || []
+    // Section content markers: the heading alone can render before the
+    // async snapshot fills the card (layout grows afterwards and a
+    // one-shot align undershoots). Wait for seeded content too.
+    const SCROLL_MARKERS = {
+      deepwork: ['Passkey Auth (WebAuthn)'],
+      waterfall: ['4200ms'],
+      audit: ['chk-demo-001'],
+    }
+    const markers = SCROLL_MARKERS[scrollTo] || []
+    const findHeading = () =>
+      [...document.querySelectorAll('*')].find((el) => {
+        const text = el.textContent?.trim()
+        return text !== undefined && wanted.some((label) => text === label)
+      }) ?? null
+    const ready = () =>
+      findHeading() !== null &&
+      markers.every((m) => document.body.innerText.includes(m))
+    const findScrollContainer = (heading) => {
+      let best = null
+      let node = heading.parentElement
+      while (node) {
+        const overflowY = getComputedStyle(node).overflowY
+        if (
+          (overflowY === 'auto' || overflowY === 'scroll') &&
+          node.scrollHeight > node.clientHeight &&
+          node.clientHeight > 0 &&
+          (best === null || node.scrollHeight > best.scrollHeight)
+        ) {
+          best = node
+        }
+        node = node.parentElement
+      }
+      return best
+    }
+    const alignHeading = (heading) => {
+      // Align ONLY against the real scroll container (largest overflow
+      // ancestor). Adjusting every ancestor — or trusting scrollIntoView
+      // under virtual time — undershot by one section in earlier runs.
+      const container = findScrollContainer(heading)
+      if (container) {
+        const cRect = container.getBoundingClientRect()
+        const hRect = heading.getBoundingClientRect()
+        // Inline smooth scrolling (where present) animates scrollTop over
+        // real frames; a virtual-time capture fires mid-animation and
+        // reads a partial scroll (stuck at ~447px in diagnosis). Force an
+        // instant jump instead.
+        container.style.scrollBehavior = 'auto'
+        container.scrollTo({
+          top: container.scrollTop + (hRect.top - cRect.top),
+          behavior: 'instant',
+        })
+      } else {
+        heading.scrollIntoView({ block: 'start' })
+      }
+      // Force a synchronous reflow so the scroll lands before the headless
+      // screenshot paints (without this, virtual-time captures the
+      // pre-scroll frame — all three sections came out identical).
+      void heading.getBoundingClientRect()
+    }
+    const scrollContainerDelta = (heading) => {
+      const container = findScrollContainer(heading)
+      if (!container) return null
+      return heading.getBoundingClientRect().top - container.getBoundingClientRect().top
+    }
+    let heading = null
+    for (let i = 0; i < 80 && !ready(); i++) {
+      await wait(50)
+      heading = findHeading()
+    }
+    heading = findHeading()
+    if (heading) {
+      // Geometry-stability gate: a late Solid re-render can grow the
+      // layout above the heading (text already present, heights not yet
+      // settled) and reset scrollTop. Wait until scrollHeight AND the
+      // heading's absolute content position stop changing, align, then
+      // verify; repeat until the heading truly sits at the container top.
+      const geoSig = (h, c) =>
+        c.scrollHeight +
+        '/' +
+        Math.round(h.getBoundingClientRect().top - c.getBoundingClientRect().top + c.scrollTop)
+      let aligned = false
+      for (let attempt = 0; attempt < 3 && !aligned; attempt++) {
+        const h0 = findHeading()
+        const c0 = h0 ? findScrollContainer(h0) : null
+        if (!h0 || !c0) break
+        let sig = geoSig(h0, c0)
+        let stable = 0
+        // NOTE: virtual-time waits spin far ahead of real async rendering,
+        // so stability must be sampled many times (each poll forces layout
+        // and yields the event loop) before the tall sections have landed.
+        // 300 consecutive unchanged samples ≈ seconds of real event-loop
+        // time — long enough for the snapshot render to land.
+        for (let i = 0; i < 5000 && stable < 300; i++) {
+          await wait(50)
+          const h1 = findHeading()
+          const c1 = h1 ? findScrollContainer(h1) : null
+          if (!h1 || !c1) break
+          const s1 = geoSig(h1, c1)
+          stable = s1 === sig ? stable + 1 : 0
+          sig = s1
+        }
+        const h2 = findHeading()
+        if (!h2) break
+        heading = h2
+        alignHeading(heading)
+        await wait(250)
+        const h3 = findHeading()
+        if (!h3) break
+        heading = h3
+        const delta = scrollContainerDelta(heading)
+        if (delta !== null && Math.abs(delta) < 8) aligned = true
+      }
+      // Final align immediately before returning so no later re-render
+      // window is left open for the screenshot paint.
+      const final = findHeading()
+      if (final) alignHeading(final)
+    } else {
+      // Fallback: deepest scrollable container to its bottom.
+      const containers = [...document.querySelectorAll('*')]
+        .filter((el) => el.scrollHeight > el.clientHeight && el.clientHeight > 0)
+        .sort((a, b) => b.scrollHeight - a.scrollHeight)
+      if (containers[0]) containers[0].scrollTop = containers[0].scrollHeight
+    }
     await wait(350)
   }
 }
@@ -650,10 +929,10 @@ async function main() {
           '--no-sandbox',
           '--disable-dev-shm-usage',
           '--hide-scrollbars',
-          '--window-size=1280,820',
+          `--window-size=1280,${shot.height ?? 820}`,
           '--lang=en-US',
           `--user-data-dir=${chromeProfile}`,
-          '--virtual-time-budget=2000',
+          `--virtual-time-budget=${shot.virtualTime ?? 2000}`,
           `--screenshot=${outPath}`,
           targetUrl,
         ],
