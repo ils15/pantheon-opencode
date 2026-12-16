@@ -30,6 +30,8 @@ import {
   artifactLineWrapMode,
   artifactListWindow,
   artifactModalLineWidthForColumns,
+  buildMemorySectionLines,
+  buildPlaybooksSectionLines,
   filterArtifactsByKind,
   filterArtifactsByQuery,
   formatArtifactAge,
@@ -169,6 +171,9 @@ export function ArtifactsDialogContent(props: {
   listWindowSize?: number
   searchQuery?: () => string
   searching?: () => boolean
+  /** F4 read-only subsections (Memory + Playbooks lines; empty = hidden). */
+  memoryLines?: readonly string[]
+  playbookLines?: readonly string[]
   now: number
   onScrollRef?: (el: any) => void
   onSelect: (index: number) => void
@@ -482,6 +487,21 @@ export function ArtifactsDialogContent(props: {
                   {`  ↓ ${props.entries().length - listWindow().end} ${props.isPt ? 'abaixo' : 'more'}`}
                 </text>
               </Show>
+            </Show>
+            <Show
+              when={(props.memoryLines?.length ?? 0) > 0 || (props.playbookLines?.length ?? 0) > 0}
+            >
+              <box flexDirection="column" marginTop={1}>
+                <For
+                  each={[...(props.memoryLines ?? []), ...(props.playbookLines ?? [])].slice(0, 48)}
+                >
+                  {(line) => (
+                    <text fg={muted} wrapMode="word">
+                      {line === '' ? ' ' : line}
+                    </text>
+                  )}
+                </For>
+              </box>
             </Show>
           </box>
         }
@@ -988,6 +1008,18 @@ function createArtifactsViewerSession(opts: {
     filterArtifactsByQuery(filterArtifactsByKind(allEntries(), filter()), searchQuery()),
   )
 
+  // F4 read-only subsections: memory stats/search follow the artifacts
+  // search box; playbooks are static per refresh. Both are pure line
+  // builders over the disk readers — opening them never writes.
+  const memoryLines = createMemo(() => {
+    entriesVersion()
+    return buildMemorySectionLines(opts.workspaceDir, { query: searchQuery(), isPt })
+  })
+  const playbookLines = createMemo(() => {
+    entriesVersion()
+    return buildPlaybooksSectionLines(opts.workspaceDir, { isPt })
+  })
+
   const styled = createMemo(() => {
     entriesVersion()
     const entry = entries()[selected()]
@@ -1161,6 +1193,8 @@ function createArtifactsViewerSession(opts: {
         listWindowSize={listWindowSize()}
         searchQuery={searchQuery}
         searching={searching}
+        memoryLines={memoryLines()}
+        playbookLines={playbookLines()}
         now={Date.now()}
         onScrollRef={(el) => {
           scrollRef = el
