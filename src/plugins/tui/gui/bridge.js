@@ -1,0 +1,967 @@
+'use strict'
+
+/**
+ * Pantheon Cockpit client bridge (Psychoscript window half).
+ *
+ * Read path: GET the loopback headless cockpit envelope (`pantheon.cockpit.v1`)
+ * from Pantheon's existing `src/pantheon/cockpit-http.ts` endpoint through the
+ * host `Http.FetchAsync` service (`network` capability). The reply is
+ * normalized into bounded, plain-data shapes before any render sees it.
+ *
+ * RPC path: opt-in only (`cockpitRpc: true` plugin option), disabled by
+ * default. `Server.RpcAsync("pantheon.bridge", method, input)` requires the
+ * host `server-write` capability (not declared while the Pantheon server RPC
+ * registration is unverified), so writes fail closed until the server part is
+ * registered, the capability is added, and the registration probe succeeds.
+ */
+
+const { validateArtifactFilePath } = require('./paths')
+
+const COCKPIT_SCHEMA = 'pantheon.cockpit.v1'
+const DEFAULT_COCKPIT_PORT = 4747
+const COCKPIT_TOKEN_HEADER = 'x-pantheon-cockpit-token'
+const BRIDGE_RPC_ID = 'pantheon.bridge'
+const BRIDGE_METHODS = Object.freeze(['snapshot', 'postBoardMessage', 'saveSettings', 'runAction'])
+const READ_ONLY_ACTIONS = Object.freeze(['read-artifact', 'read-memory-search'])
+const LOOPBACK_HOSTS = Object.freeze(['127.0.0.1', '::1', 'localhost'])
+const DANGEROUS_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
+const MAX_BOARD_BODY_LENGTH = 8000
+const MAX_MEMORY_QUERY_LENGTH = 256
+const MAX_MEMORY_RESULTS = 50
+const SAFE_CHANNEL_RE = /^[A-Za-z0-9._:-]{1,64}$/
+const VALID_BOARD_TAGS = Object.freeze([
+  'claim',
+  'handoff',
+  'question',
+  'rebuttal',
+  'consensus',
+  'deadlock',
+  'done',
+  'blocker',
+  'alert',
+  'note',
+])
+const GUI_SETTINGS_KEYS = Object.freeze(['tab', 'locale', 'full'])
+const VALID_TABS = Object.freeze(['team', 'board', 'runs', 'flightdeck', 'artifacts', 'settings'])
+const VALID_LOCALES = Object.freeze(['auto', 'en', 'pt'])
+const SERVER_SETTINGS_STORAGE_KEY = 'pantheon.gui.settings'
+
+const LIMITS = Object.freeze({
+  text: 20000,
+  smallText: 1024,
+  shortText: 256,
+  steps: 500,
+  messages: 200,
+  threads: 200,
+  channels: 200,
+  headers: 200,
+  graphList: 500,
+  waves: 200,
+  waveItems: 500,
+  dangling: 200,
+  mentions: 50,
+  files: 200,
+  deps: 100,
+})
+
+function hasControlChars(value) {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index)
+    if (code < 0x20 || code === 0x7f) return true
+  }
+  return false
+}
+
+function errorText(error) {
+  if (!error) return 'unknown error'
+  if (typeof error === 'string') return error
+  if (typeof error.message === 'string' && error.message.length > 0) return error.message
+  return String(error)
+}
+
+function parseJson(text) {
+  if (typeof text !== 'string' || text.length === 0) return undefined
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
+}
+
+function normalizeOptions(raw) {
+  const options = raw && typeof raw === 'object' ? raw : {}
+  let port = DEFAULT_COCKPIT_PORT
+  const rawPort = options.cockpitPort
+  if (typeof rawPort === 'number' && Number.isInteger(rawPort) && rawPort > 0 && rawPort <= 65535) {
+    port = rawPort
+  } else if (typeof rawPort === 'string' && /^[0-9]+$/.test(rawPort.trim())) {
+    const parsed = Number(rawPort.trim())
+    if (parsed > 0 && parsed <= 65535) port = parsed
+  }
+  let host = '127.0.0.1'
+  if (typeof options.cockpitHost === 'string' && LOOPBACK_HOSTS.includes(options.cockpitHost)) {
+    host = options.cockpitHost
+  }
+  let token
+  let tokenRejected = false
+  if (typeof options.cockpitToken === 'string' && options.cockpitToken.length > 0) {
+    if (hasControlChars(options.cockpitToken) || options.cockpitToken.trim().length === 0) {
+      tokenRejected = true
+    } else {
+      token = options.cockpitToken
+    }
+  }
+  const transport =
+    options.transport === 'rpc' || options.transport === 'http' ? options.transport : 'auto'
+  return {
+    port,
+    host,
+    token,
+    tokenRejected,
+    transport,
+    rpc: options.cockpitRpc === true,
+  }
+}
+
+function baseUrlOf(config) {
+  const host = config.host === '::1' ? '[::1]' : config.host
+  return `http://${host}:${config.port}`
+}
+
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function safeGet(target, key) {
+  if (!isPlainObject(target) && !Array.isArray(target)) return undefined
+  try {
+    return target[key]
+  } catch {
+    return undefined
+  }
+}
+
+function safeArray(value, limit) {
+  if (!Array.isArray(value)) return []
+  const out = []
+  try {
+    const count = Math.min(value.length, limit)
+    for (let index = 0; index < count; index += 1) {
+      try {
+        out.push(value[index])
+      } catch {
+        // Skip an index whose getter throws.
+      }
+    }
+  } catch {
+    return []
+  }
+  return out
+}
+
+function stringField(value, maxLength, fallback) {
+  try {
+    if (typeof value === 'string') {
+      return value.length > maxLength ? value.slice(0, maxLength) : value
+    }
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+  } catch {
+    return fallback
+  }
+  return fallback
+}
+
+function optionalString(value, maxLength) {
+  const text = stringField(value, maxLength, undefined)
+  return text === undefined || text.length === 0 ? undefined : text
+}
+
+function finiteNumber(value) {
+  try {
+    return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function nonNegInt(value) {
+  const number = finiteNumber(value)
+  return number === undefined || number < 0 ? undefined : Math.floor(number)
+}
+
+function booleanField(value) {
+  try {
+    return value === true
+  } catch {
+    return false
+  }
+}
+
+function withOptional(target, key, value) {
+  if (value !== undefined) target[key] = value
+  return target
+}
+
+function stringList(value, maxItems, maxLength = LIMITS.shortText) {
+  const out = []
+  for (const item of safeArray(value, maxItems)) {
+    try {
+      if (typeof item === 'string' && item.length > 0) {
+        out.push(item.length > maxLength ? item.slice(0, maxLength) : item)
+      }
+    } catch {
+      // Skip an item whose getter throws.
+    }
+  }
+  return out
+}
+
+function normalizeStep(raw) {
+  if (!isPlainObject(raw)) return null
+  const stepKey = optionalString(safeGet(raw, 'stepKey'), 128)
+  if (stepKey === undefined) return null
+  const step = {
+    stepKey,
+    state: optionalString(safeGet(raw, 'state'), 64) || 'unknown',
+    agent: optionalString(safeGet(raw, 'agent'), 128) || 'unknown',
+    dependsOn: stringList(safeGet(raw, 'dependsOn'), LIMITS.deps, 128),
+    blockedBy: stringList(safeGet(raw, 'blockedBy'), LIMITS.deps, 128),
+    objectiveLength: nonNegInt(safeGet(raw, 'objectiveLength')) ?? 0,
+    lastMutationAt: finiteNumber(safeGet(raw, 'lastMutationAt')) ?? null,
+    lastVerifiedAt: finiteNumber(safeGet(raw, 'lastVerifiedAt')) ?? null,
+    updatedAt: stringField(safeGet(raw, 'updatedAt'), 64, '') || '',
+    mutatedFileCount: nonNegInt(safeGet(raw, 'mutatedFileCount')) ?? 0,
+  }
+  withOptional(step, 'objective', optionalString(safeGet(raw, 'objective'), LIMITS.text))
+  withOptional(step, 'taskType', optionalString(safeGet(raw, 'taskType'), 64))
+  withOptional(step, 'cascadeReason', optionalString(safeGet(raw, 'cascadeReason'), LIMITS.text))
+  withOptional(step, 'cascadeReasonLength', nonNegInt(safeGet(raw, 'cascadeReasonLength')))
+  withOptional(step, 'verificationAttempts', nonNegInt(safeGet(raw, 'verificationAttempts')))
+  withOptional(step, 'verificationFailures', nonNegInt(safeGet(raw, 'verificationFailures')))
+  withOptional(step, 'verificationExitCode', finiteNumber(safeGet(raw, 'verificationExitCode')))
+  withOptional(step, 'hops', nonNegInt(safeGet(raw, 'hops')))
+  withOptional(step, 'receiptId', optionalString(safeGet(raw, 'receiptId'), 256))
+  withOptional(step, 'mutatedFiles', stringList(safeGet(raw, 'mutatedFiles'), LIMITS.files, 512))
+  withOptional(
+    step,
+    'verificationCommand',
+    optionalString(safeGet(raw, 'verificationCommand'), LIMITS.text),
+  )
+  withOptional(
+    step,
+    'reproductionCommand',
+    optionalString(safeGet(raw, 'reproductionCommand'), LIMITS.text),
+  )
+  withOptional(step, 'reproductionExitCode', finiteNumber(safeGet(raw, 'reproductionExitCode')))
+  withOptional(step, 'baselineTree', optionalString(safeGet(raw, 'baselineTree'), 128))
+  withOptional(step, 'baselineRef', optionalString(safeGet(raw, 'baselineRef'), 256))
+  return step
+}
+
+function normalizeDangling(raw) {
+  if (typeof raw === 'string') {
+    const text = optionalString(raw, 128)
+    return text ? { from: text, to: '' } : null
+  }
+  if (!isPlainObject(raw)) return null
+  const rawFrom = safeGet(raw, 'from')
+  const rawTo = safeGet(raw, 'to')
+  const from = typeof rawFrom === 'string' ? optionalString(rawFrom, 128) : undefined
+  const to = typeof rawTo === 'string' ? optionalString(rawTo, 128) : undefined
+  return from !== undefined || to !== undefined ? { from: from || '?', to: to || '' } : null
+}
+
+function normalizeUnmet(raw) {
+  const out = {}
+  if (!isPlainObject(raw)) return out
+  let keys
+  try {
+    keys = Object.keys(raw)
+  } catch {
+    return out
+  }
+  let count = 0
+  for (const key of keys) {
+    if (count >= LIMITS.graphList || DANGEROUS_KEYS.has(key)) continue
+    const text = optionalString(key, 128)
+    if (text === undefined) continue
+    out[text] = stringList(safeGet(raw, key), LIMITS.deps, 128)
+    count += 1
+  }
+  return out
+}
+
+function normalizeGraph(raw) {
+  const graph = isPlainObject(raw) ? raw : {}
+  const waves = []
+  for (const wave of safeArray(safeGet(graph, 'waves'), LIMITS.waves)) {
+    waves.push(stringList(wave, LIMITS.waveItems, 128))
+  }
+  const cycles = []
+  for (const cycle of safeArray(safeGet(graph, 'cycles'), LIMITS.waves)) {
+    const items = stringList(cycle, LIMITS.waveItems, 128)
+    if (items.length > 0) cycles.push(items)
+  }
+  const dangling = []
+  for (const item of safeArray(safeGet(graph, 'dangling'), LIMITS.dangling)) {
+    const normalized = normalizeDangling(item)
+    if (normalized) dangling.push(normalized)
+  }
+  return {
+    waves,
+    cycles,
+    ready: stringList(safeGet(graph, 'ready'), LIMITS.graphList, 128),
+    unmet: normalizeUnmet(safeGet(graph, 'unmet')),
+    dangling,
+    unplaced: stringList(safeGet(graph, 'unplaced'), LIMITS.graphList, 128),
+  }
+}
+
+function normalizeChannelHeader(raw) {
+  if (!isPlainObject(raw)) return null
+  const channel = optionalString(safeGet(raw, 'channel'), 128)
+  if (channel === undefined) return null
+  const header = {
+    channel,
+    threadId: optionalString(safeGet(raw, 'threadId'), 128) || 'main',
+    updatedAt: finiteNumber(safeGet(raw, 'updatedAt')) ?? 0,
+  }
+  withOptional(header, 'goal', optionalString(safeGet(raw, 'goal'), LIMITS.text))
+  withOptional(header, 'goalLength', nonNegInt(safeGet(raw, 'goalLength')))
+  withOptional(header, 'workstream', optionalString(safeGet(raw, 'workstream'), LIMITS.text))
+  withOptional(header, 'workstreamLength', nonNegInt(safeGet(raw, 'workstreamLength')))
+  return header
+}
+
+function normalizeThread(raw) {
+  if (!isPlainObject(raw)) return null
+  const channel = optionalString(safeGet(raw, 'channel'), 128)
+  const threadId = optionalString(safeGet(raw, 'threadId'), 128)
+  if (channel === undefined && threadId === undefined) return null
+  const thread = {
+    channel: channel || 'general',
+    threadId: threadId || 'main',
+    headSeq: nonNegInt(safeGet(raw, 'headSeq')) ?? 0,
+    messageCount: nonNegInt(safeGet(raw, 'messageCount')) ?? 0,
+    updatedAt: finiteNumber(safeGet(raw, 'updatedAt')) ?? 0,
+  }
+  withOptional(thread, 'goal', optionalString(safeGet(raw, 'goal'), LIMITS.text))
+  withOptional(thread, 'goalLength', nonNegInt(safeGet(raw, 'goalLength')))
+  withOptional(thread, 'workstream', optionalString(safeGet(raw, 'workstream'), LIMITS.text))
+  withOptional(thread, 'workstreamLength', nonNegInt(safeGet(raw, 'workstreamLength')))
+  withOptional(thread, 'lastTag', optionalString(safeGet(raw, 'lastTag'), 64))
+  return thread
+}
+
+function normalizeMessage(raw) {
+  if (!isPlainObject(raw)) return null
+  const seq = finiteNumber(safeGet(raw, 'seq'))
+  if (seq === undefined) return null
+  const message = {
+    seq,
+    timestamp: finiteNumber(safeGet(raw, 'timestamp')) ?? 0,
+    channel: optionalString(safeGet(raw, 'channel'), 128) || 'general',
+    threadId: optionalString(safeGet(raw, 'threadId'), 128) || 'main',
+    from: optionalString(safeGet(raw, 'from'), 128) || 'unknown',
+    mentions: stringList(safeGet(raw, 'mentions'), LIMITS.mentions, 128),
+    bodyLength: nonNegInt(safeGet(raw, 'bodyLength')) ?? 0,
+  }
+  withOptional(message, 'replyToSeq', finiteNumber(safeGet(raw, 'replyToSeq')))
+  withOptional(message, 'tag', optionalString(safeGet(raw, 'tag'), 64))
+  withOptional(message, 'stepKey', optionalString(safeGet(raw, 'stepKey'), 128))
+  withOptional(message, 'body', optionalString(safeGet(raw, 'body'), LIMITS.text))
+  withOptional(message, 'goal', optionalString(safeGet(raw, 'goal'), LIMITS.text))
+  withOptional(message, 'goalLength', nonNegInt(safeGet(raw, 'goalLength')))
+  withOptional(message, 'workstream', optionalString(safeGet(raw, 'workstream'), LIMITS.smallText))
+  withOptional(message, 'workstreamLength', nonNegInt(safeGet(raw, 'workstreamLength')))
+  return message
+}
+
+function normalizeBoard(raw) {
+  const board = isPlainObject(raw) ? raw : {}
+  const channelHeaders = []
+  for (const header of safeArray(safeGet(board, 'channelHeaders'), LIMITS.headers)) {
+    const normalized = normalizeChannelHeader(header)
+    if (normalized) channelHeaders.push(normalized)
+  }
+  const threads = []
+  for (const thread of safeArray(safeGet(board, 'threads'), LIMITS.threads)) {
+    const normalized = normalizeThread(thread)
+    if (normalized) threads.push(normalized)
+  }
+  const messages = []
+  for (const message of safeArray(safeGet(board, 'messages'), LIMITS.messages)) {
+    const normalized = normalizeMessage(message)
+    if (normalized) messages.push(normalized)
+  }
+  return {
+    head: nonNegInt(safeGet(board, 'head')) ?? 0,
+    channels: stringList(safeGet(board, 'channels'), LIMITS.channels, 128),
+    channelHeaders,
+    threads,
+    messages,
+    messageLimit: nonNegInt(safeGet(board, 'messageLimit')) ?? 0,
+    bodiesRedacted: booleanField(safeGet(board, 'bodiesRedacted')),
+  }
+}
+
+/** Build a bounded plain-data snapshot from any untrusted envelope shape. */
+function normalizeSnapshot(data) {
+  if (!isPlainObject(data)) throw new Error('snapshot must be a JSON object')
+  if (safeGet(data, 'schema') !== COCKPIT_SCHEMA) {
+    throw new Error(`expected schema ${JSON.stringify(COCKPIT_SCHEMA)}`)
+  }
+  const steps = []
+  for (const step of safeArray(safeGet(data, 'steps'), LIMITS.steps)) {
+    const normalized = normalizeStep(step)
+    if (normalized) steps.push(normalized)
+  }
+  const orchestration = isPlainObject(safeGet(data, 'orchestration'))
+    ? safeGet(data, 'orchestration')
+    : {}
+  return {
+    schema: COCKPIT_SCHEMA,
+    version: optionalString(safeGet(data, 'version'), 64) || 'unknown',
+    kind: optionalString(safeGet(data, 'kind'), 64) || 'headless',
+    source: optionalString(safeGet(data, 'source'), 64) || 'on-disk',
+    parity: optionalString(safeGet(data, 'parity'), 128) || 'not-tui-snapshot',
+    generatedAt: stringField(safeGet(data, 'generatedAt'), 64, '') || '',
+    stepsCorrupt: booleanField(safeGet(data, 'stepsCorrupt')),
+    steps,
+    graph: normalizeGraph(safeGet(data, 'graph')),
+    orchestration: { hops: nonNegInt(safeGet(orchestration, 'hops')) ?? 0 },
+    board: normalizeBoard(safeGet(data, 'board')),
+  }
+}
+
+function validateSnapshot(data, baseUrl) {
+  try {
+    const snapshot = normalizeSnapshot(data)
+    return { ok: true, snapshot }
+  } catch (error) {
+    return {
+      ok: false,
+      code: 'invalid_schema',
+      source: 'http',
+      baseUrl,
+      message: `Pantheon cockpit endpoint ${baseUrl} did not return a valid ${COCKPIT_SCHEMA} envelope (${errorText(error)}).`,
+    }
+  }
+}
+
+function normalizeHttpResponse(raw, baseUrl) {
+  if (!raw || typeof raw !== 'object') {
+    return {
+      ok: false,
+      code: 'http_unavailable',
+      status: 0,
+      source: 'http',
+      baseUrl,
+      message:
+        `Pantheon cockpit endpoint ${baseUrl} returned no response. ` +
+        'Enable the loopback cockpit with PANTHEON_COCKPIT=1 (matching PANTHEON_COCKPIT_PORT/PANTHEON_COCKPIT_TOKEN) or register the Pantheon server RPC bridge (a confirmar).',
+    }
+  }
+  const status = safeGet(raw, 'status')
+  const statusCode = typeof status === 'number' && Number.isFinite(status) ? status : 0
+  if (safeGet(raw, 'ok') === true) {
+    const jsonValue = safeGet(raw, 'json')
+    const textValue = safeGet(raw, 'text')
+    const data = jsonValue !== undefined ? jsonValue : parseJson(textValue)
+    return { ok: true, status: statusCode || 200, data, source: 'http', baseUrl }
+  }
+  const rawError = safeGet(raw, 'error')
+  const reason =
+    typeof rawError === 'string' && rawError.length > 0
+      ? rawError
+      : statusCode > 0
+        ? `HTTP ${statusCode}`
+        : 'unreachable'
+  let message =
+    `Pantheon cockpit endpoint ${baseUrl} is unavailable (${reason}). ` +
+    'Enable the loopback cockpit with PANTHEON_COCKPIT=1 (matching PANTHEON_COCKPIT_PORT/PANTHEON_COCKPIT_TOKEN) or register the Pantheon server RPC bridge (a confirmar).'
+  let code = 'http_error'
+  if (statusCode === 0) code = 'unreachable'
+  else if (statusCode === 401) {
+    code = 'unauthorized'
+    message = `Pantheon cockpit endpoint ${baseUrl} rejected the request (HTTP 401). Set the plugin option cockpitToken to match PANTHEON_COCKPIT_TOKEN.`
+  } else if (statusCode === 404) code = 'not_found'
+  else if (statusCode === 421) {
+    code = 'misdirected_host'
+    message = `Pantheon cockpit endpoint ${baseUrl} rejected the Host header (HTTP 421). Use a loopback host configured with PANTHEON_COCKPIT_HOST.`
+  }
+  return { ok: false, code, status: statusCode, source: 'http', baseUrl, message }
+}
+
+function createBridge(services) {
+  const input = services && typeof services === 'object' ? services : {}
+  const http = input.http || null
+  const server = input.server || null
+  const config = normalizeOptions(input.options)
+  const baseUrl = baseUrlOf(config)
+  let rpcStatus = { checked: false, ready: false, error: null }
+
+  function rpcTransportAvailable() {
+    return Boolean(server && typeof server.RpcAsync === 'function')
+  }
+
+  function rpcGateError() {
+    if (!config.rpc) {
+      return {
+        ok: false,
+        code: 'rpc_disabled',
+        source: 'rpc',
+        message:
+          'Pantheon server RPC is opt-in and disabled by default. The pantheon.bridge server registration exists with feature-detect; enable cockpitRpc=true only with host server-write capability approval and after the bridge probe succeeds (Desktop v2.6.0 validation pending, a confirmar).',
+      }
+    }
+    if (!rpcTransportAvailable()) {
+      return {
+        ok: false,
+        code: 'rpc_unavailable',
+        source: 'rpc',
+        message: 'Server.RpcAsync is not available in this host.',
+      }
+    }
+    if (!rpcStatus.ready) {
+      return {
+        ok: false,
+        code: 'rpc_not_registered',
+        source: 'rpc',
+        message:
+          rpcStatus.error ||
+          'Pantheon server RPC bridge registration/health check has not succeeded (a confirmar); writes stay disabled.',
+      }
+    }
+    return null
+  }
+
+  function info() {
+    return {
+      schema: COCKPIT_SCHEMA,
+      baseUrl,
+      port: config.port,
+      host: config.host,
+      transport: config.transport,
+      rpcId: BRIDGE_RPC_ID,
+      rpcEnabled: config.rpc,
+      rpcTransport: rpcTransportAvailable(),
+      rpcChecked: rpcStatus.checked,
+      rpcReady: rpcStatus.ready,
+      rpcStatusError: rpcStatus.error,
+      tokenConfigured: config.token !== undefined,
+      tokenRejected: config.tokenRejected,
+      readOnlyActions: READ_ONLY_ACTIONS.slice(),
+    }
+  }
+
+  async function fetchSnapshotHttp(full) {
+    if (config.tokenRejected) {
+      return {
+        ok: false,
+        code: 'invalid_token',
+        status: 0,
+        source: 'http',
+        baseUrl,
+        message:
+          'Plugin option cockpitToken contains control characters or only whitespace and was rejected; no request was sent.',
+      }
+    }
+    if (!http || typeof http.FetchAsync !== 'function') {
+      return {
+        ok: false,
+        code: 'http_unavailable',
+        status: 0,
+        source: 'http',
+        baseUrl,
+        message:
+          'The host Http service is not available in this window. ' +
+          'Enable the loopback cockpit with PANTHEON_COCKPIT=1 or register the Pantheon server RPC bridge (a confirmar).',
+      }
+    }
+    const headers = { accept: 'application/json' }
+    if (config.token !== undefined) headers[COCKPIT_TOKEN_HEADER] = config.token
+    const url = `${baseUrl}/snapshot${full ? '?full=1' : ''}`
+    try {
+      const raw = await http.FetchAsync({
+        url,
+        method: 'GET',
+        headers,
+        timeout: 15,
+      })
+      const response = normalizeHttpResponse(raw, baseUrl)
+      if (!response.ok) return response
+      const checked = validateSnapshot(response.data, baseUrl)
+      if (!checked.ok) {
+        return {
+          ...checked,
+          status: response.status,
+          source: response.source,
+          baseUrl,
+        }
+      }
+      return {
+        ok: true,
+        status: response.status,
+        snapshot: checked.snapshot,
+        source: 'http',
+        baseUrl,
+      }
+    } catch (error) {
+      return {
+        ok: false,
+        code: 'http_exception',
+        status: 0,
+        source: 'http',
+        baseUrl,
+        message: `Pantheon cockpit request to ${baseUrl} failed: ${errorText(error)}`,
+      }
+    }
+  }
+
+  async function rpcCall(method, payload) {
+    let raw
+    try {
+      raw = await server.RpcAsync(BRIDGE_RPC_ID, method, payload === undefined ? {} : payload)
+    } catch (error) {
+      return {
+        ok: false,
+        code: 'rpc_exception',
+        source: 'rpc',
+        message: `Pantheon server RPC ${BRIDGE_RPC_ID}.${method} failed: ${errorText(error)}`,
+      }
+    }
+    try {
+      if (!raw || typeof raw !== 'object') {
+        return {
+          ok: false,
+          code: 'rpc_invalid_response',
+          source: 'rpc',
+          message: `Pantheon server RPC ${BRIDGE_RPC_ID}.${method} returned no response.`,
+        }
+      }
+      const statusValue = safeGet(raw, 'status')
+      const status =
+        typeof statusValue === 'number' && Number.isFinite(statusValue) ? statusValue : 0
+      if (safeGet(raw, 'ok') !== true) {
+        const rawError = safeGet(raw, 'error')
+        const reason =
+          typeof rawError === 'string' && rawError.length > 0
+            ? status > 0
+              ? `HTTP ${status}: ${rawError}`
+              : rawError
+            : status > 0
+              ? `HTTP ${status}`
+              : 'request failed'
+        return {
+          ok: false,
+          code: status === 403 ? 'forbidden' : 'rpc_failed',
+          status,
+          source: 'rpc',
+          message: `Pantheon server RPC ${BRIDGE_RPC_ID}.${method} failed (${reason}).`,
+        }
+      }
+      const jsonValue = safeGet(raw, 'json')
+      const textValue = safeGet(raw, 'text')
+      const data = jsonValue !== undefined ? jsonValue : parseJson(textValue)
+      return { ok: true, status: status || 200, data, source: 'rpc' }
+    } catch (error) {
+      return {
+        ok: false,
+        code: 'rpc_invalid_response',
+        source: 'rpc',
+        message: `Pantheon server RPC ${BRIDGE_RPC_ID}.${method} response could not be read: ${errorText(error)}`,
+      }
+    }
+  }
+
+  async function probeRpc(request) {
+    const full = Boolean(request && request.full === true)
+    if (!config.rpc) {
+      rpcStatus = {
+        checked: true,
+        ready: false,
+        error:
+          'Pantheon server RPC is opt-in and disabled by default; the pantheon.bridge server registration exists with feature-detect (set cockpitRpc=true only with host server-write approval; Desktop v2.6.0 validation pending, a confirmar).',
+      }
+      return { ok: false, code: 'rpc_disabled', source: 'rpc', message: rpcStatus.error }
+    }
+    if (!rpcTransportAvailable()) {
+      rpcStatus = {
+        checked: true,
+        ready: false,
+        error: 'Server.RpcAsync is not available in this host.',
+      }
+      return { ok: false, code: 'rpc_unavailable', source: 'rpc', message: rpcStatus.error }
+    }
+    const result = await rpcCall('snapshot', { full })
+    if (!result.ok) {
+      rpcStatus = { checked: true, ready: false, error: result.message }
+      return { ...result, code: 'rpc_not_registered' }
+    }
+    const checked = validateSnapshot(result.data, `${BRIDGE_RPC_ID}:snapshot`)
+    if (!checked.ok) {
+      rpcStatus = { checked: true, ready: false, error: checked.message }
+      return { ok: false, code: 'rpc_not_registered', source: 'rpc', message: checked.message }
+    }
+    rpcStatus = { checked: true, ready: true, error: null }
+    return {
+      ok: true,
+      status: result.status,
+      snapshot: checked.snapshot,
+      full,
+      source: 'rpc',
+    }
+  }
+
+  async function snapshot(request) {
+    const full = Boolean(request && request.full === true)
+    if (config.transport === 'rpc' && config.rpc) {
+      const probe = await probeRpc({ full })
+      if (probe.ok) {
+        return { ok: true, status: probe.status, snapshot: probe.snapshot, source: 'rpc' }
+      }
+      const httpResult = await fetchSnapshotHttp(full)
+      return httpResult.ok ? httpResult : { ...probe, http: httpResult }
+    }
+    const httpResult = await fetchSnapshotHttp(full)
+    if (httpResult.ok) return httpResult
+    if (config.transport === 'http' || !config.rpc) return httpResult
+    const probe = await probeRpc({ full })
+    if (probe.ok) {
+      return { ok: true, status: probe.status, snapshot: probe.snapshot, source: 'rpc' }
+    }
+    return { ...httpResult, rpc: probe }
+  }
+
+  async function postBoardMessage(request) {
+    if (!request || typeof request !== 'object' || Array.isArray(request)) {
+      return {
+        ok: false,
+        code: 'invalid_input',
+        source: 'rpc',
+        message: 'Board message payload must be an object.',
+      }
+    }
+    const keys = Object.keys(request)
+    if (keys.some((key) => !['body', 'channel', 'tag'].includes(key))) {
+      return {
+        ok: false,
+        code: 'invalid_input',
+        source: 'rpc',
+        message: 'Unknown board message field.',
+      }
+    }
+    const body = typeof request.body === 'string' ? request.body.trim() : ''
+    if (body.length === 0 || body.length > MAX_BOARD_BODY_LENGTH) {
+      return {
+        ok: false,
+        code: 'invalid_input',
+        source: 'rpc',
+        message: `Board message body must be between 1 and ${MAX_BOARD_BODY_LENGTH} characters.`,
+      }
+    }
+    const payload = { body }
+    if (request.channel !== undefined) {
+      if (typeof request.channel !== 'string') {
+        return {
+          ok: false,
+          code: 'invalid_input',
+          source: 'rpc',
+          message: 'Board channel must be a string.',
+        }
+      }
+      const channel = request.channel.trim()
+      if (!SAFE_CHANNEL_RE.test(channel)) {
+        return {
+          ok: false,
+          code: 'invalid_input',
+          source: 'rpc',
+          message: 'Board channel is invalid.',
+        }
+      }
+      payload.channel = channel
+    }
+    if (request.tag !== undefined) {
+      if (typeof request.tag !== 'string' || !VALID_BOARD_TAGS.includes(request.tag)) {
+        return { ok: false, code: 'invalid_input', source: 'rpc', message: 'Board tag is invalid.' }
+      }
+      payload.tag = request.tag
+    }
+    const gate = rpcGateError()
+    if (gate) return gate
+    return rpcCall('postBoardMessage', payload)
+  }
+
+  async function saveSettings(request) {
+    if (!request || typeof request !== 'object' || Array.isArray(request)) {
+      return {
+        ok: false,
+        code: 'invalid_input',
+        source: 'rpc',
+        message: 'Settings payload must be an object.',
+      }
+    }
+    const keys = Object.keys(request)
+    if (keys.length === 0) {
+      return {
+        ok: false,
+        code: 'invalid_input',
+        source: 'rpc',
+        message: 'Settings payload is empty.',
+      }
+    }
+    if (keys.some((key) => !GUI_SETTINGS_KEYS.includes(key))) {
+      return {
+        ok: false,
+        code: 'unknown_setting_key',
+        source: 'rpc',
+        message:
+          'Only tab, locale and full may be saved through the server settings RPC; window prefs stay in the host Store.',
+      }
+    }
+    const patch = {}
+    for (const key of keys) {
+      const value = request[key]
+      if (key === 'tab') {
+        if (typeof value !== 'string' || !VALID_TABS.includes(value)) {
+          return { ok: false, code: 'invalid_input', source: 'rpc', message: 'Invalid tab value.' }
+        }
+        patch.tab = value
+      } else if (key === 'locale') {
+        if (typeof value !== 'string' || !VALID_LOCALES.includes(value)) {
+          return {
+            ok: false,
+            code: 'invalid_input',
+            source: 'rpc',
+            message: 'Invalid locale value.',
+          }
+        }
+        patch.locale = value
+      } else if (key === 'full') {
+        if (typeof value !== 'boolean') {
+          return { ok: false, code: 'invalid_input', source: 'rpc', message: 'Invalid full value.' }
+        }
+        patch.full = value
+      }
+    }
+    const gate = rpcGateError()
+    if (gate) return gate
+    return rpcCall('saveSettings', patch)
+  }
+
+  function sanitizeMemorySearchInput(request) {
+    if (!request || typeof request !== 'object' || Array.isArray(request)) {
+      return { ok: false, message: 'Memory search input must be an object.' }
+    }
+    const keys = Object.keys(request)
+    if (keys.some((key) => !['query', 'namespace', 'top_k'].includes(key))) {
+      return { ok: false, message: 'Unknown memory search field.' }
+    }
+    if (typeof request.query !== 'string') {
+      return { ok: false, message: 'Memory search query is required.' }
+    }
+    const query = request.query.trim()
+    if (query.length === 0 || query.length > MAX_MEMORY_QUERY_LENGTH) {
+      return { ok: false, message: 'Memory search query is invalid.' }
+    }
+    const payload = { query }
+    if (request.namespace !== undefined) {
+      if (typeof request.namespace !== 'string') {
+        return { ok: false, message: 'Memory search namespace must be a string.' }
+      }
+      const namespace = request.namespace.trim()
+      if (namespace.length > 128 || hasControlChars(namespace)) {
+        return { ok: false, message: 'Memory search namespace is invalid.' }
+      }
+      if (namespace.length > 0) payload.namespace = namespace
+    }
+    if (request.top_k !== undefined) {
+      if (
+        typeof request.top_k !== 'number' ||
+        !Number.isFinite(request.top_k) ||
+        request.top_k <= 0
+      ) {
+        return { ok: false, message: 'Memory search top_k is invalid.' }
+      }
+      payload.top_k = Math.min(Math.max(Math.floor(request.top_k), 1), MAX_MEMORY_RESULTS)
+    }
+    return { ok: true, payload }
+  }
+
+  async function runAction(action, request) {
+    if (typeof action !== 'string' || !READ_ONLY_ACTIONS.includes(action)) {
+      return {
+        ok: false,
+        code: 'action_not_allowed',
+        source: 'rpc',
+        message: `Action ${JSON.stringify(action)} is not an allowed read-only Cockpit action.`,
+      }
+    }
+    if (!request || typeof request !== 'object' || Array.isArray(request)) {
+      return {
+        ok: false,
+        code: 'invalid_input',
+        source: 'rpc',
+        message: 'Action input must be an object.',
+      }
+    }
+    let payload
+    if (action === 'read-artifact') {
+      const keys = Object.keys(request)
+      if (keys.some((key) => key !== 'path')) {
+        return {
+          ok: false,
+          code: 'invalid_input',
+          source: 'rpc',
+          message: 'Unknown read-artifact field.',
+        }
+      }
+      const checked = validateArtifactFilePath(request.path)
+      if (!checked.ok) {
+        return {
+          ok: false,
+          code: 'invalid_path',
+          source: 'rpc',
+          message: `Refused artifact path: ${checked.error}.`,
+        }
+      }
+      payload = { path: checked.path }
+    } else {
+      const checked = sanitizeMemorySearchInput(request)
+      if (!checked.ok) {
+        return { ok: false, code: 'invalid_input', source: 'rpc', message: checked.message }
+      }
+      payload = checked.payload
+    }
+    const gate = rpcGateError()
+    if (gate) return gate
+    return rpcCall('runAction', { action, input: payload })
+  }
+
+  return {
+    info,
+    probeRpc,
+    snapshot,
+    postBoardMessage,
+    saveSettings,
+    runAction,
+  }
+}
+
+module.exports = {
+  COCKPIT_SCHEMA,
+  DEFAULT_COCKPIT_PORT,
+  COCKPIT_TOKEN_HEADER,
+  BRIDGE_RPC_ID,
+  BRIDGE_METHODS,
+  READ_ONLY_ACTIONS,
+  GUI_SETTINGS_KEYS,
+  SERVER_SETTINGS_STORAGE_KEY,
+  MAX_BOARD_BODY_LENGTH,
+  LIMITS,
+  normalizeOptions,
+  normalizeSnapshot,
+  validateSnapshot,
+  createBridge,
+}

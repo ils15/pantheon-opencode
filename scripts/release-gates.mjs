@@ -74,6 +74,7 @@ const UNSUPPORTED_HOSTS = new Set(KNOWN_BROKEN_HOSTS)
 const DEFAULT_MATRIX = [
   { host: '2.0.29', line: '2.x', kind: 'sandbox-v2' },
   { host: '2.1.3', line: '2.x', kind: 'sandbox-v2' },
+  { host: '2.6.0', line: '2.x', kind: 'sandbox-v2' },
 ]
 
 const REQUIRED_TARBALL_PAYLOAD = [
@@ -85,6 +86,11 @@ const REQUIRED_TARBALL_PAYLOAD = [
   'package/src/plugin/index.ts',
   'package/src/plugins/tui/dist/tui.js',
   'package/src/plugins/tui/dist/server.js',
+  'package/src/plugins/tui/gui/plugin.toml',
+  'package/src/plugins/tui/gui/init.js',
+  'package/src/plugins/tui/gui/bridge.js',
+  'package/src/plugins/tui/gui/paths.js',
+  'package/src/plugins/tui/gui/view.js',
   'package/src/plugins/tui/package.json',
   'package/src/plugins/tui/package-lock.json',
   'package/src/plugin/index.js',

@@ -95,3 +95,30 @@ then user) → active preset `vision.model` → automatic discovery in the host
 catalog → built-in default. `PANTHEON_VISION_MODE` overrides the config `mode`.
 The full precedence, credential rules, and degradation chain are in
 [MCP](../MCP.md#pantheon-vision).
+
+---
+
+## 5. Host Media Generation, Video, and Transcription (v2.6+, Feature-Detect)
+
+Newer OpenCode hosts can expose media tools alongside vision. Pantheon uses them
+only when the current session exposes them — never as a hard dependency. Older
+hosts keep the existing `vision_describe` and MCP flows.
+
+- **`generate_image`** — mockups, illustrations, and visual assets. Pass up to
+  **16 reference images** together with `aspect` and `resolution` (`1K`, `2K`,
+  `4K`). **Keep every returned image** (variants are deliverables, not throwaway
+  drafts) and review the kept images with the usual one-pass-per-image policy.
+- **`generate_video`** — video generation runs as a **long-running background
+  job** backed by provider video models. Set the model through the host setting
+  `experimental.video_generate.model` when the provider default is not enough;
+  start the job and continue other work instead of blocking the session.
+- **`experimental.generate.transcription`** — **speech-to-text** for voice/audio
+  input. Transcribe the recording, then work from the transcript (or ask for a
+  written summary if transcription is unavailable).
+
+**Feature-detect and fall back:** check the session's exposed tools before
+referencing a media API; if a tool is absent, use the current `vision_describe` /
+MCP / skill-driven flow and state what was skipped. Do not import host APIs in
+plugin or tool code. The host's human approval prompts for image, video, and
+transcription actions still apply, and an approval only covers that action — it
+never authorizes unrelated edits or reverts.

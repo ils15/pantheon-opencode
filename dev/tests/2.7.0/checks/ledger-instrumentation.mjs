@@ -113,13 +113,7 @@ async function call(tool, input, context = {}) {
 function writeScratchRunner(repoRoot, targetFile, mutate) {
   const source = readFileSync(join(repoRoot, 'src', 'pantheon', 'step-runner.ts'), 'utf8')
   const absolute = (name) => pathToFileURL(join(repoRoot, 'src', 'pantheon', name)).href
-  let text = source
-    .replace("from './bus.ts'", `from '${absolute('bus.ts')}'`)
-    .replace("from './cockpit-events.ts'", `from '${absolute('cockpit-events.ts')}'`)
-    .replace("from './git-checkpoint.ts'", `from '${absolute('git-checkpoint.ts')}'`)
-    .replace("from './otel-exporter.ts'", `from '${absolute('otel-exporter.ts')}'`)
-    .replace("from './step-ledger.ts'", `from '${absolute('step-ledger.ts')}'`)
-    .replace("from './tool-context.ts'", `from '${absolute('tool-context.ts')}'`)
+  let text = source.replace(/from '\.\/([^']+\.ts)'/g, (_, name) => `from '${absolute(name)}'`)
   text = mutate(text)
   writeFileSync(targetFile, text)
   return pathToFileURL(targetFile).href

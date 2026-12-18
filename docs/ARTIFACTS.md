@@ -82,9 +82,11 @@ markers. The list scrolls, shows each artifact's age and `[done/total]` progress
 and keeps a per-kind count.
 
 Related surfaces: **Cockpit → Overview** lists the three most recent artifacts
-with `[done/total]` badges (`a` / `Enter` opens the reader), and the **Desktop
-cockpit** has an *Artifacts* tab with the same list, search, filter, and rich
-reader (also reachable via `/pantheon-artifacts` in Desktop).
+with `[done/total]` badges (`a` / `Enter` opens the reader). The **Desktop
+cockpit** (Psychoscript, see section 3) has a reduced read-only *Docs & Plans*
+tab that lists confined workspace plans/reports/ADRs and renders the selected
+Markdown with `ui.markdown`; it does not carry live search, kind filters, or
+the Memory/Playbooks subsections.
 
 ### Memory & Playbooks — Read-Only Subsections (2.8)
 
@@ -105,9 +107,11 @@ corrupt store banners honestly instead of posing as empty.
   anti-pattern rule text never appears. Corrupt files are counted and
   bannered while valid playbooks still list.
 
-The Desktop **Docs & Plans** tab mirrors both cards read-only below its
-artifact list (its search box drives the memory lookup), with the same
-exclusion: anti-pattern content never reaches the lines.
+The Desktop **Docs & Plans** tab does **not** mirror these cards: the reduced
+Psychoscript Cockpit is artifacts-only, and Memory/Playbooks map to the opt-in
+Pantheon server RPC bridge (registered server-side; Desktop validation pending,
+`a confirmar`). Anti-pattern content still never
+reaches any rendered line.
 
 The TUI follows the host's light and dark themes (selection fills and the
 semantic colors are chosen per theme mode):
@@ -129,37 +133,83 @@ the agent works.
 
 ## 3. Viewing Artifacts & Cockpit in OpenCode Desktop
 
-OpenCode Desktop adds a **Pantheon** `TitlebarItem`, a live `ComposerPill`
-(with shortcuts to Cockpit, Docs & Plans, and Settings), a **Pantheon** `SettingsPage`
-(including **UI & Cockpit** preferences and **Risk Filter (J1)** controls), and a
-6-tab **Pantheon Cockpit** panel (**Team & Flow**, **Team Board**,
-**Runs & Subagents** with expandable run cards and `ctx.tabs.open` session tabs,
-**Safety & Steps**, **Docs & Plans**, and **Settings & Costs**):
+OpenCode Desktop v2.6+ loads the Pantheon cockpit as a **Psychoscript GUI
+plugin** folder (`src/plugins/tui/gui/plugin.toml` exported by
+`./gui-experimental`; plain CommonJS `init.js` + `bridge.js` + `view.js` +
+`paths.js`). The legacy Electron/SolidJS bundle and build config were removed;
+Desktop no longer loads that legacy `./gui-experimental` target. The plugin
+maps these surfaces onto the documented `ctx.Add*`/`ui.*` contract:
 
-- **Docs & Plans tab & `/pantheon-artifacts`:** live search input, kind filter
-  (`All` · `Plan` · `Report` · `Decision (ADR)`), `[done/total]` plan progress
-  badges, a rich Markdown reader (`tasks · lines · size · age`), and the
-  read-only **Memory** / **Playbooks** cards described above.
-- **Safety & Steps tab:** attention queue, task steps (`Step-Ledger`), workspace
-  health (**Tools & Health**), `Goals & Workstreams`, **Session Tasks** (`Todo`
-  progress), and **Smart Routing** on KPI tiles.
-- **Team & Flow / Runs & Subagents tabs:** radial/hierarchy/timeline/interactions
-  views, role-first agent inspector, and expandable subagent run cards.
+- **Pantheon `TitlebarItem`**, read-only **`ComposerPill`** (shortcuts to
+  Cockpit, Board, Docs & Plans, Settings) and **`SettingsPage`** (`Pantheon`
+  preferences: snapshot status/refresh, Cockpit language, opt-in full/unredacted
+  snapshot, endpoint/token status and diagnostics; preferences live in the host
+  `Store`). UI & Cockpit / J1 controls from the legacy Settings page are no
+  longer present.
+- **Pantheon Cockpit `Panel` (six read-only tabs):** **Team & Flow**, **Team
+  Board**, **Runs & Subagents**, **Safety & Steps**, **Docs & Plans**, and
+  **Settings & Costs** — also opened by `/pantheon-cockpit`, `/pantheon-artifacts`,
+  `/pantheon-settings`, and the **Pantheon Cockpit** / **Diagnostics** dialogs.
+  The panel reads Pantheon's loopback headless envelope (`pantheon.cockpit.v1`,
+  `GET /snapshot` on `PANTHEON_COCKPIT=1`, default-redacted, `?full=1` explicit
+  opt-in) for persisted ledger/board/readiness summaries. It shows counts,
+  step keys/states/dependencies, redacted body lengths and board metadata; it
+  does not carry live child sessions, cost/token telemetry, in-process jobs,
+  custom SVG topology/animations, or expandable run cards (`ctx.tabs.open` is
+  gone).
+- **Docs & Plans tab & `/pantheon-artifacts` command:** lists **Markdown only**
+  artifacts (`.md`/`.markdown`) under exactly `.pantheon/deepwork`,
+  `.pantheon/reports`, and `docs/adr` through `Workspace.ListDirAsync` /
+  `ReadFileAsync` (client `paths.js` rejects traversal/absolute/outside-root/
+  control paths, and Workspace confinement is defense-in-depth; no broader
+  workspace file read) and renders the selected artifact with `ui.markdown`.
+  The server `read-artifact` RPC enforces the same roots/extensions and only
+  regular files ≤512 KiB; the client also skips listed entries above 512 KiB
+  and refuses oversized reads. Live search, kind filters, `[done/total]` badges and
+  the Memory/Playbooks cards are not part of the reduced Desktop tab (the TUI
+  `/pantheon-artifacts` viewer above keeps them).
+- **Writes, capabilities & trust:** the plugin declares only the `network`
+  capability for the loopback GET, which is sufficient for the read-only path.
+  Desktop asks *Enable plugin "Pantheon Cockpit"?* on first run for
+  installed/package plugins and lists the requested capability. The
+  `pantheon.bridge` server RPC is registered server-side in `src/plugin.ts`
+  Phase 0.6 via `RpcDomain.register` with feature-detect (no-op on old hosts;
+  `snapshot`/`postBoardMessage`/`saveSettings`/`runAction`). GUI writes remain
+  **disabled by default**: they require explicit `cockpitRpc: true`, the host
+  `server-write` capability (intentionally not declared yet pending real
+  Desktop v2.6.0 validation; RPC IDs are host-global) and a successful bridge
+  probe. Host `server-write` approval is the only gate — there is no
+  Pantheon-level auth — and the loopback endpoint itself is GET/HEAD-only, so
+  writes fail closed. Window preferences live in the host `Store` (`prefs`);
+  server `saveSettings` persists a separate allowlisted copy (`tab`, `locale`,
+  `full`) under plugin storage `pantheon.gui.settings` via `context.storage`,
+  not in the window Store.
+- **Validation gate:** no OpenCode Desktop v2.6.0 binary is installed in this
+  development environment (only CLI `opencode v2.6.0`), so the real Desktop
+  capability prompt, rendering, `--plugin-dir`/`--plugin-hot` and
+  authorization flows remain a **pending manual Desktop v2.6.0 validation gate**.
 - **Desktop sandbox helper:** run `bash scripts/test-desktop-sandbox.sh --prepare`
-  to seed a local Desktop validation workspace with sample plans, reports, ADRs,
-  board messages, and ledger entries.
+  to stage the `gui/plugin.toml` folder + TUI dist and seed a local validation
+  workspace with sample plans, reports, ADRs, board messages, and ledger entries.
+  `scripts/capture-gui-screenshots.mjs` is a dry paper-host validator only and
+  writes no PNGs.
 
-![Team & Flow tab in the Desktop cockpit](assets/gui/cockpit-team.png)
+> **Legacy screenshots:** the images below (`assets/gui/*.png`) were captured
+> from the pre-v2.6 Electron/SolidJS Cockpit and are kept as historical
+> artifacts. They do not represent the reduced Psychoscript rendering and must
+> be regenerated during the manual OpenCode Desktop v2.6.0 validation gate.
 
-![Runs & Subagents tab in the Desktop cockpit](assets/gui/cockpit-runs.png)
+![Pre-v2.6 legacy Team & Flow screenshot](assets/gui/cockpit-team.png)
 
-![Docs & Plans tab in the Desktop cockpit](assets/gui/cockpit-artifacts.png)
+![Pre-v2.6 legacy Runs & Subagents screenshot](assets/gui/cockpit-runs.png)
 
-![Artifact reader in the Desktop cockpit](assets/gui/artifact-reader.png)
+![Pre-v2.6 legacy Docs & Plans screenshot](assets/gui/cockpit-artifacts.png)
 
-![Artifact reader on a light host theme](assets/gui/artifact-reader-light.png)
+![Pre-v2.6 legacy artifact reader screenshot](assets/gui/artifact-reader.png)
 
-![Flightdeck tab in the Desktop cockpit](assets/gui/cockpit-flightdeck.png)
+![Pre-v2.6 legacy light-theme artifact reader screenshot](assets/gui/artifact-reader-light.png)
+
+![Pre-v2.6 legacy Flightdeck screenshot](assets/gui/cockpit-flightdeck.png)
 
 OpenCode Desktop renders GitHub-Flavored Markdown inline:
 

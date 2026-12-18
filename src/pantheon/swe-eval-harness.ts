@@ -510,8 +510,8 @@ export async function runPolyglotTask(
 
 // ---------------------------------------------------------------------------
 // Pantheon regression tasks (derived from the PR1 roadmap defects). Each
-// invokes the REAL module on this base when present; the gui.tsx check is
-// honestly marked static because the TUI surface is not importable here.
+// invokes the REAL module on this base when present; the Psychoscript GUI
+// manifest check is honestly static (TOML manifest, no runtime import).
 // ---------------------------------------------------------------------------
 
 export interface PantheonRegressionTask {
@@ -527,12 +527,12 @@ export interface PantheonRegressionTask {
 
 export const PANTHEON_REGRESSION_TASKS: readonly PantheonRegressionTask[] = [
   {
-    id: 'regression-ledger-record-shape',
-    title: 'Step ledger Record-shape merge in gui.tsx (static)',
+    id: 'regression-gui-psychoscript-manifest',
+    title: 'Psychoscript GUI manifest replaces the legacy Electron entry (static)',
     description:
-      'The on-disk step ledger is Record<string, StepLedgerEntry> keyed by stepKey; gui.tsx must not treat it as an array.',
+      'src/plugins/tui/gui/plugin.toml must declare the Pantheon Psychoscript manifest (id, contract, entry, minimal network capability) now that the legacy gui.tsx was retired.',
     kind: 'static',
-    moduleRelPath: 'src/plugins/tui/src/gui.tsx',
+    moduleRelPath: 'src/plugins/tui/gui/plugin.toml',
     stackNote: 'fix lands in PR1 stack; flips PASS at integration',
   },
   {
@@ -622,14 +622,15 @@ export async function runRegressionTask(
     return done('UNAVAILABLE', `module missing on this base: ${task.moduleRelPath}`)
   }
   const staticNote = `static source check on ${task.moduleRelPath} (surface not importable by harness)`
-  if (task.id === 'regression-ledger-record-shape') {
-    const legacyArrayShape =
-      /steps\?\s*:\s*Array</.test(source) || source.includes('(ledger.steps ?? []).find(')
-    const recordShape =
-      /Record<\s*string/.test(source) || source.includes('Object.entries(ledger.steps')
-    return !legacyArrayShape && recordShape
+  if (task.id === 'regression-gui-psychoscript-manifest') {
+    const manifestShape =
+      /^id\s*=\s*"pantheon"$/m.test(source) &&
+      /^contract\s*=\s*"\d+\.\d+"$/m.test(source) &&
+      /^entry\s*=\s*"init\.js"$/m.test(source) &&
+      /^capabilities\s*=\s*\["network"\]$/m.test(source)
+    return manifestShape
       ? done('PASS', staticNote)
-      : done('FAIL', `${staticNote}; ledger.steps still treated as Array (${task.stackNote})`)
+      : done('FAIL', `${staticNote}; Psychoscript GUI manifest shape drifted (${task.stackNote})`)
   }
   if (task.id === 'regression-optimize-argv-slug') {
     const shellInterpolated = /execSync\(\s*`git ls-files/.test(source)

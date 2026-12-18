@@ -133,14 +133,20 @@ test('cockpit.tsx renders descriptions, activity, axis, recent artifacts and the
   assert.match(indexSrc, /export function collectCockpitChildren/)
 })
 
-test('GUI cockpit exposes Flightdeck and Artifacts tabs backed by the shared scanner', () => {
-  const gui = readFileSync(join(root, 'src/plugins/tui/src/gui.tsx'), 'utf8')
-  assert.match(gui, /'flightdeck' \| 'artifacts'/)
-  assert.match(gui, /scanPantheonArtifacts\(root\)/)
-  assert.match(gui, /action === 'read-artifact'/)
-  assert.match(gui, /formatArtifactBlocks\(readFileSync\(known\.path/)
+test('Psychoscript cockpit exposes Flightdeck and Artifacts tabs backed by confined Workspace reads', () => {
+  const view = readFileSync(join(root, 'src/plugins/tui/gui/view.js'), 'utf8')
+  const init = readFileSync(join(root, 'src/plugins/tui/gui/init.js'), 'utf8')
+  assert.match(view, /'flightdeck'/)
+  assert.match(view, /'artifacts'/)
+  assert.match(init, /Workspace\.ListDirAsync/)
+  assert.match(init, /Workspace\.ReadFileAsync/)
+  assert.match(init, /\.pantheon\/deepwork/)
+  assert.match(init, /\.pantheon\/reports/)
+  assert.match(init, /docs\/adr/)
   // The old count read a directory Pantheon never writes plans to.
-  assert.doesNotMatch(gui, /join\(root, '\.pantheon', 'plans'\)/)
+  assert.doesNotMatch(init, /'\.pantheon', 'plans'/)
+  assert.doesNotMatch(init, /node:fs/)
+  assert.match(view, /ui\.markdown/)
 })
 
 test('sidebar has no dead text: dispatch, tools/gate and version rows are clickable', () => {
@@ -178,9 +184,15 @@ test('swarm Gantt is windowed to the last 30 minutes so old runs cannot squeeze 
   assert.ok(flat.swarm.timelineAxis.startsWith('0s'))
 })
 
-test('GUI cockpit picks AA-contrast accent colors from the host background', () => {
-  const gui = readFileSync(join(root, 'src/plugins/tui/src/gui.tsx'), 'utf8')
-  assert.match(gui, /function guiIsLight\(\)/)
-  assert.match(gui, /function guiAccents\(\)/)
-  assert.match(gui, /guiAccents\(\)\.ok/)
+test('Psychoscript cockpit uses host semantic tokens and service signals instead of DOM theme detection', () => {
+  const view = readFileSync(join(root, 'src/plugins/tui/gui/view.js'), 'utf8')
+  const init = readFileSync(join(root, 'src/plugins/tui/gui/init.js'), 'utf8')
+  for (const token of ['bg-base', 'surface-1', 'text-weak', 'border-weak', 'status-danger']) {
+    assert.ok(view.includes(token), `missing semantic token: ${token}`)
+  }
+  assert.doesNotMatch(view, /guiIsLight|guiAccents|backgroundColor|#[0-9a-fA-F]{6}/)
+  assert.match(init, /service\(ctx, 'Theme'\)/)
+  assert.match(init, /service\(ctx, 'App'\)/)
+  assert.match(init, /Theme\?\.Changed/)
+  assert.match(init, /App\?\.LocaleChanged/)
 })

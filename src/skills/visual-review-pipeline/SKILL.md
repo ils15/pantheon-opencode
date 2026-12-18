@@ -87,6 +87,20 @@ Zeus must be invoked when:
   ```
 For UI implementation review, Aphrodite self-reviews.
 
+## Optional Host Media Tools (v2.6+, feature-detect)
+
+- **Detect before use:** reference `generate_image`, `generate_video`, or
+  `experimental.generate.transcription` only when the current host session exposes
+  them. Never assume availability or import host APIs in code.
+- **`generate_image`:** mockups/assets; up to 16 reference images, `aspect`, and
+  `resolution` (`1K`/`2K`/`4K`); keep every returned image.
+- **`generate_video`:** long-running background job with provider video models
+  (`experimental.video_generate.model`); start it and continue other work.
+- **Transcription:** speech-to-text for voice/audio input; work from the transcript.
+- **Fallback & approvals:** if a tool is unavailable, use the current
+  `vision_describe`/MCP or skill-driven flow and say what was skipped. Host human
+  approval gates still apply and never authorize unrelated edits or reverts.
+
 ---
 
 ## Routing
@@ -94,6 +108,7 @@ For UI implementation review, Aphrodite self-reviews.
 | Action / trigger | Reference |
 |---|---|
 | Running the capture → analyze → fix loop, writing the escalation message, or wiring integrations | [references/workflow-steps.md](references/workflow-steps.md) |
+| Host media recipes (image/video/transcription) and feature-detect fallback | [references/workflow-steps.md](references/workflow-steps.md#host-media-recipes-v26-feature-detect) |
 | Classifying findings fields, issue categories, or severity levels | [references/findings-schema.md](references/findings-schema.md) |
 
 A missing reference interrupts the action — read nothing in its place, never improvise from memory.

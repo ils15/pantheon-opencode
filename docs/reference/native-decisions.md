@@ -110,6 +110,58 @@ the confirmed UTC period, and the host permission kill-switch on
 `decision.egress` — caps are enforced per call regardless of caller, so the
 allowlist is a consent-concentration policy, not a technical boundary.
 
+### Custom providers: `providers.<id>.discovery` and `limit.context` (OpenCode 2.6)
+
+Pantheon does not fetch provider model lists itself. For a custom provider,
+configure the host's `providers.<id>.discovery` setting in the host config
+(`opencode.json`); the host discovers the gateway models and publishes them in
+its model catalog (`ctx.model.list()`), which Pantheon prefers for prices,
+context limits, and decision-model discovery. When the catalog is absent or
+malformed, Pantheon falls back to its existing models.dev cache (24 h TTL) and
+bounded refresh path.
+
+`discovery.format` is required (no default; an unknown format fails visibly in
+the host) and accepts exactly these ids:
+
+| `discovery.format` | Host reads | Default `path` |
+| --- | --- | --- |
+| `openai` | OpenAI-style model list (follows `has_more` / `last_id`) | base URL path + `/models` |
+| `openrouter` | OpenRouter list (also context/output limits, input modalities, tool/reasoning support, prices) | base URL path + `/models` |
+| `litellm` | LiteLLM model info, or plain list when model info is unreadable | base URL path (without trailing `/v1`) + `/v1/model/info` |
+
+`path` is optional, starts with `/`, is resolved on the `baseURL` host (a query
+is allowed), and never redirects discovery to another host. Format-specific
+defaults follow the table; for example `https://gw.example.com/openai/v1`
+discovers `openai` at `/openai/v1/models` and `litellm` at
+`/openai/v1/model/info`.
+
+```jsonc
+{
+  "providers": {
+    "company": {
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": { "baseURL": "https://gateway.example.com/v1" },
+      "identity": "acme",
+      "discovery": { "format": "openai" },
+    },
+  },
+}
+```
+
+`providers.<id>.discovery` belongs to the host config, not to Pantheon
+`routing.yml` presets; presets only choose provider/model IDs. Custom
+providers without discovery can still list models explicitly under
+`providers.<id>.models`.
+
+**Context caps / `limit.context`.** Pantheon reads model limits from the host
+catalog (`limit.context`, plus optional `limit.input` / `limit.output`) through
+`lookupModelContextLimit()` in `src/pantheon/model-pricing.ts` and its TUI
+context gauge. The host config can override a model limit with
+`providers.<id>.models.<id>.limit.context`. When neither the host catalog nor
+an override provides a value, Pantheon reports an unknown context window rather
+than inventing a fixed one; the host 2.6 auto-compaction caps
+(`limit.context`, provider opt-outs) remain host-owned.
+
 ## The explicit `pantheon_jev_decide` tool
 
 Registered only when the host exposes BOTH the model catalog

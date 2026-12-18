@@ -32,6 +32,7 @@ of repeating it.
 | The 8 canonical agents and their files | [Agents & Skills](agents/README.md) |
 | Permission layers, quality gates, and delegation rules | [Permissions, Gates & Delegation](PERMISSIONS-QUALITY-DELEGATION.md) |
 | OpenCode 2.x behavior: host gate, tools, Dispatch, pruning, goals | [OpenCode 2.x](opencode.md) |
+| OpenCode 2.6.0 alignment: what changed in v2.8.1 and what remains | [OpenCode 2.6.0 Alignment](OPENCODE-2.6-ALIGNMENT.md) |
 
 ## Operate
 

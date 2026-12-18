@@ -41,6 +41,18 @@ import {
 } from './model-usage-limits'
 import { handleMouseClick, stopMouseEvent } from './mouse-click'
 import {
+  cacheHitRate,
+  computeSubagentSpend,
+  formatRunningJobLine,
+  formatRunningJobsSummary,
+  formatSubagentSpendLine,
+  normalizeSessionStats,
+  type RunningJobsView,
+  readRunningJobs,
+  resolvePromptHints,
+  type SessionStatsTelemetry,
+} from './observability'
+import {
   openPantheonSettings,
   PantheonSettingsSlot,
   pantheonSettingsBlocking,
@@ -55,6 +67,7 @@ import {
   initTuiPrefs,
   isSessionPinned,
   resolveAccentColor,
+  resolveTuiPrefsNamespace,
   tuiDraftPreview,
   tuiPrefs,
 } from './tui-prefs'
@@ -93,6 +106,24 @@ export {
   MODEL_USAGE_SESSION_LIMIT,
   MODEL_USAGE_VISIBLE_CEILING,
 } from './model-usage-limits'
+export type {
+  NormalizedTokenCounters,
+  RunningJobsView,
+  RunningJobView,
+  SessionStatsTelemetry,
+} from './observability'
+export {
+  cacheHitRate,
+  computeSubagentSpend,
+  formatRunningJobLine,
+  formatRunningJobsSummary,
+  formatSubagentSpendLine,
+  normalizeSessionStats,
+  normalizeTokenCounters,
+  RUNNING_JOBS_CEILING,
+  readRunningJobs,
+  resolvePromptHints,
+} from './observability'
 export { cellWidth } from './sidebar-width'
 
 const SINGLETON = Symbol.for('pantheon.tui.v2.loaded')
@@ -655,12 +686,7 @@ export function contextPerformanceLine(
  *  (a message that only wrote to the cache has no input to hit). Null when the
  *  numbers are absent. Pure. */
 export function cacheHitPercent(tokens: any): number | null {
-  const read = numberOrNull(tokens?.cache?.read)
-  const input = numberOrNull(tokens?.input)
-  if (read === null || input === null) return null
-  const denominator = input + read
-  if (!(denominator > 0)) return null
-  return (read / denominator) * 100
+  return cacheHitRate(tokens)
 }
 
 /** The message the cache hit rate comes from: the last assistant of the live
@@ -4275,6 +4301,12 @@ export type SidebarModel = {
   /** Local spend for `hoje` / `30d`, null when stats is unavailable/unknown.
    *  Rendered as the Context block's last line, not as its own block. */
   spend: Accessor<SpendTotals | null>
+  /** Subagent spend in USD derived from child session costs or the family
+   *  total; null when no cost source answers. */
+  subagentSpend: Accessor<number | null>
+  /** Running background jobs from experimental `data.job.list`; null when the
+   *  host does not expose it. */
+  jobs: Accessor<RunningJobsView | null>
   /** Context gauge; null when there is no limit or no token-carrying message. */
   contextUsage: Accessor<ContextUsage | null>
   /** Current agent and its resolved short model id (`*` = explicit override). */
@@ -4492,6 +4524,9 @@ export function createSidebarModel(
   // unavailable the Context footer line stays hidden. A failed window keeps its
   // last good value, so a partial failure still renders the other window.
   const [spend, setSpend] = createSignal<SpendTotals | null>(null)
+  // Today's stats telemetry (cache-hit rate, subagent spend/count) rides the
+  // same two-window fetch; the SpendTotals shape stays cost-only for callers.
+  const [statsTelemetry, setStatsTelemetry] = createSignal<SessionStatsTelemetry | null>(null)
   let spendTotals: SpendTotals = { today: null, thirtyDays: null }
   let spendRequest = 0
   let spendDebounce: ReturnType<typeof setTimeout> | undefined
@@ -4520,7 +4555,16 @@ export function createSidebarModel(
       for (const [index, key] of (['today', 'thirtyDays'] as const).entries()) {
         const result = settled[index]
         if (result === undefined || result.status !== 'fulfilled') continue
-        const cost = statsCost(result.value)
+        const parsed = normalizeSessionStats(result.value)
+        if (
+          key === 'today' &&
+          (parsed.cacheHit !== null ||
+            parsed.subagentSpend !== null ||
+            parsed.subagentCount !== null)
+        ) {
+          setStatsTelemetry(parsed)
+        }
+        const cost = parsed.cost ?? statsCost(result.value)
         if (cost === null) continue // malformed/negative — keep the last good value
         next[key] = cost
       }
@@ -4663,6 +4707,48 @@ export function createSidebarModel(
     return fallback > 0 ? fallback : null
   })
 
+  // Delegated spend: the host footer derives it as family total minus the root;
+  // we prefer summing each child's real SessionInfo.cost, then fall back to the
+  // aggregate, then to an explicit stats field. Null when nothing answers.
+  const subagentSpend = createMemo<number | null>(() => {
+    revision()
+    const id = activeSessionID()
+    if (id === '') return null
+    const root = session()
+    const children: unknown[] = []
+    for (const childID of familySessionIDs()) {
+      if (childID === id) continue
+      try {
+        const child = context.data.session.get?.(childID)
+        if (child) children.push(child)
+      } catch {
+        /* one unreadable child must not hide the others */
+      }
+    }
+    let familyTotal: unknown
+    try {
+      familyTotal = context.data.session.cost?.(id)
+    } catch {
+      familyTotal = undefined
+    }
+    return computeSubagentSpend({
+      rootID: id,
+      rootCost: root?.cost,
+      children,
+      familyTotal,
+      statsSubagentSpend: statsTelemetry()?.subagentSpend,
+    })
+  })
+
+  // Running background jobs (`data.job.list`): experimental on the host, so a
+  // missing API returns null and the sidebar keeps its previous behavior.
+  const jobs = createMemo<RunningJobsView | null>(() => {
+    revision()
+    const id = activeSessionID()
+    if (id === '') return null
+    return readRunningJobs(context, id)
+  })
+
   const modelUsage = createMemo(() => {
     metricsRevision()
     return ceilingModelUsage(collectModelUsage(usageMessages()), MODEL_USAGE_VISIBLE_CEILING)
@@ -4751,7 +4837,10 @@ export function createSidebarModel(
   // half being unavailable must never blank the other.
   const cachePerformance = createMemo<number | null>(() => {
     const message = lastAssistantWithTokens(messages(), session()?.revert?.messageID)
-    return message === null ? null : cacheHitPercent(message.tokens)
+    const messageRate = message === null ? null : cacheHitPercent(message.tokens)
+    // Fall back to today's stats aggregate only when the live transcript has no
+    // measurable assistant usage (cold start / old host message shape).
+    return messageRate ?? statsTelemetry()?.cacheHit ?? null
   })
 
   // The turn the newest assistant step closes gets the host's aggregated
@@ -4875,6 +4964,7 @@ export function createSidebarModel(
       prefs.sidebar.blocks.context &&
       (contextBlockRows(contextUsage(), cost(), prefs.sidebar.context.gauge) !== null ||
         (prefs.sidebar.context.localSpend && contextSpendLine(spend()) !== null) ||
+        (prefs.sidebar.context.spent && formatSubagentSpendLine(subagentSpend()) !== null) ||
         (prefs.sidebar.context.turnCost && turnCostLine() !== null) ||
         (prefs.sidebar.context.tokenAnatomy && tokenAnatomyLine() !== null))
     ) {
@@ -4882,7 +4972,9 @@ export function createSidebarModel(
     }
     if (prefs.sidebar.blocks.git && (branch() !== null || gitLine() !== null)) present.push('git')
     if (prefs.sidebar.blocks.todo && todo().visible.length > 0) present.push('todo')
-    if (prefs.sidebar.blocks.dispatch && dispatch() !== null) present.push('dispatch')
+    if (prefs.sidebar.blocks.dispatch && (dispatch() !== null || (jobs()?.count ?? 0) > 0)) {
+      present.push('dispatch')
+    }
     return withBlockSpacers(present)
   })
 
@@ -4978,6 +5070,8 @@ export function createSidebarModel(
     todo,
     todoAll,
     spend,
+    subagentSpend,
+    jobs,
     contextUsage,
     agentModel,
     turnCost,
@@ -5175,6 +5269,7 @@ function SidebarInner(props: SidebarProps): JSX.Element {
    * bar and its number can never disagree. */
   const gaugeFg = (row: ContextRow) => contextProgressColor(row.tone ?? 'warning', context.theme)
   const dispatchView = () => model.dispatch()
+  const jobsView = () => model.jobs()
   const dispatchSummary = () => {
     const view = dispatchView()
     return view === null ? null : dispatchHeaderSummary(view.runningCount, view.totalCost)
@@ -5186,6 +5281,8 @@ function SidebarInner(props: SidebarProps): JSX.Element {
   const header = () => tuiPrefs().sidebar.header
   const availableUpdate = useAvailableUpdate(__PANTHEON_VERSION__)
   const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === 'pt-BR'
+  const subagentSpendLine = () =>
+    tuiPrefs().sidebar.context.spent ? formatSubagentSpendLine(model.subagentSpend(), isPt()) : null
   const updateBadge = () =>
     formatUpdateBadge(__PANTHEON_VERSION__, availableUpdate(), {
       isPt: isPt(),
@@ -5526,6 +5623,7 @@ function SidebarInner(props: SidebarProps): JSX.Element {
               </For>
             )}
           </Show>
+          <Show when={subagentSpendLine()}>{(line) => <text fg={muted()}>{line()}</text>}</Show>
         </box>
       </Show>
 
@@ -5691,6 +5789,23 @@ function SidebarInner(props: SidebarProps): JSX.Element {
                     {(line) => <text fg={muted()}>{`${line()} ›`}</text>}
                   </Show>
                 </Clickable>
+              </box>
+            )}
+          </Show>
+          <Show when={jobsView()}>
+            {(view) => (
+              <box flexDirection="column">
+                <Show when={formatRunningJobsSummary(view(), isPt())}>
+                  {(line) => <text fg={muted()}>{line()}</text>}
+                </Show>
+                <For each={view().items}>
+                  {(job) => (
+                    <text fg={muted()}>{truncateLabel(formatRunningJobLine(job), 32)}</text>
+                  )}
+                </For>
+                <Show when={view().hidden > 0}>
+                  <text fg={muted()}>{`\u2026 +${view().hidden} jobs`}</text>
+                </Show>
               </box>
             )}
           </Show>
@@ -6018,6 +6133,7 @@ function HomeStatus(props: { context: any }) {
   const artifacts = useWorkspaceArtifacts(props.context)
   const activePlan = () => artifacts().find((entry) => entry.kind === 'plan')
   const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === 'pt-BR'
+  const hints = () => resolvePromptHints(props.context)
   const isLight = () => props.context?.themeMode === 'light'
   const olympus = () => (isLight() ? '#5b46e5' : '#a896ff')
   const accent = () => {
@@ -6134,11 +6250,13 @@ function HomeStatus(props: { context: any }) {
             <text fg={muted()}>{isPt() ? ' · Ajustes' : ' · Settings'}</text>
           </box>
         </box>
-        <text fg={muted()}>
-          {isPt()
-            ? 'Atalhos: /pantheon-cockpit (Equipe) · /pantheon-artifacts (Docs & Planos) · /pantheon-todo (Tarefas) · /pantheon-settings'
-            : 'Commands: /pantheon-cockpit (Team) · /pantheon-artifacts (Docs & Plans) · /pantheon-todo (Tasks) · /pantheon-settings'}
-        </text>
+        <Show when={hints()}>
+          <text fg={muted()}>
+            {isPt()
+              ? 'Atalhos: /pantheon-cockpit (Equipe) · /pantheon-artifacts (Docs & Planos) · /pantheon-todo (Tarefas) · /pantheon-settings'
+              : 'Commands: /pantheon-cockpit (Team) · /pantheon-artifacts (Docs & Plans) · /pantheon-todo (Tasks) · /pantheon-settings'}
+          </text>
+        </Show>
       </box>
     </Show>
   )
@@ -6258,12 +6376,13 @@ const plugin = Plugin.define({
       } catch {}
     }
 
+    const location = resolveLocation(context)
     // The durable TUI prefs store — created before any consumer (sidebar,
     // footers, dispatch panel, settings) reads it, so their first reactive
-    // read hits the live store instead of the defaults.
-    initTuiPrefs(context)
+    // read hits the live store instead of the defaults. Namespaced by the
+    // server/location when available (legacy migration handled in tui-prefs).
+    initTuiPrefs(context, resolveTuiPrefsNamespace(location))
 
-    const location = resolveLocation(context)
     // Eager load/sync at setup so the cache is warm before the slot's first
     // render (Known Issue: empty sidebar before the first prompt).
     warmUpSidebarData(context, location)

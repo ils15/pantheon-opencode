@@ -81,6 +81,7 @@ const PROMPT_BUDGETS = {
   'semantic-summarize.md': 2_800,
   'sketch.prompt.md': 2_150,
   'subtask.prompt.md': 6_400,
+  'validate-v2.8.1.prompt.md': 16_400,
 }
 
 /** Ceiling for a prompt file that has no measured baseline yet. */

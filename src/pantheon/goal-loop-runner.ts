@@ -53,6 +53,7 @@
 import { computeActionHash } from './approval-checkpoint-store.ts'
 import { type GoalLoopConfig, resolveGoalLoopConfig } from './goal-loop-config.ts'
 import type { Goal } from './goal-store.ts'
+import { interruptOrAbortSession, type SessionControlDomainLike } from './host-native-actions.ts'
 import type { GateReserveResult } from './policy-gates.ts'
 
 /** The only host signal that may drive a continuation tick (host-verified). */
@@ -172,6 +173,12 @@ export interface GoalLoopRunnerDeps {
   /** Tool name presented to the policy gate. Default `goal_loop_continuation`. */
   readonly budgetTool?: string
   readonly onNotify?: (event: GoalLoopNotifyEvent) => void
+  /**
+   * Optional host session domain used to stop a runaway session/sub-session on
+   * a wall-clock timeout or stagnation stop. Prefers 2.6 `session.interrupt`
+   * and falls back to `session.abort`; when absent, stopping stays loop-local.
+   */
+  readonly sessionDomain?: SessionControlDomainLike
 }
 
 export interface GoalLoopSessionState {
@@ -231,6 +238,7 @@ export class GoalLoopRunner {
   private readonly estimatedCostMicros: number
   private readonly budgetTool: string
   private readonly onNotify: GoalLoopRunnerDeps['onNotify']
+  private readonly sessionDomain: SessionControlDomainLike | undefined
   private readonly sessions = new Map<string, MutableSessionState>()
   private disposed = false
 
@@ -257,6 +265,16 @@ export class GoalLoopRunner {
         : 0
     this.budgetTool = deps.budgetTool ?? 'goal_loop_continuation'
     this.onNotify = deps.onNotify
+    this.sessionDomain = deps.sessionDomain
+  }
+
+  /**
+   * Best-effort stop for a runaway session: `session.interrupt` when present,
+   * `session.abort` fallback. Never throws.
+   */
+  private async stopRunawaySession(sessionID: string): Promise<void> {
+    if (this.sessionDomain === undefined) return
+    await interruptOrAbortSession(this.sessionDomain, sessionID)
   }
 
   /** The normalized config actually consumed by this runner. */
@@ -525,6 +543,7 @@ export class GoalLoopRunner {
       const outcome = await this.runHandlerWithWallClock(sessionID, goal)
       if (outcome === TIMED_OUT) {
         releaseReservation()
+        await this.stopRunawaySession(sessionID)
         const counted = await this.recordCycle(
           sessionID,
           goal,
@@ -681,9 +700,11 @@ export class GoalLoopRunner {
     if (stoppedReason !== undefined) {
       state.stoppedReason = stoppedReason
       this.clearPending(state)
+      if (stoppedReason.startsWith('stagnation_')) {
+        await this.stopRunawaySession(sessionID)
+      }
       return { goal: next, stoppedReason }
     }
-    void sessionID
     return { goal: next }
   }
 

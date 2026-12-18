@@ -181,11 +181,104 @@ class TestScriptTimeout:
         finally:
             path.unlink(missing_ok=True)
 
-    async def test_default_timeout_when_missing(self, module) -> None:
-        """No frontmatter timeout → 30s default."""
+    async def test_default_timeout_when_missing(
+        self, module, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No frontmatter timeout → 30s default when env var is unset."""
+        monkeypatch.delenv(module.CODE_MODE_TIMEOUT_ENV, raising=False)
         path = _write_script("fm_default_timeout.py", NO_FM)
         try:
             assert module._script_timeout(path) == module.SCRIPT_TIMEOUT == 30
+        finally:
+            path.unlink(missing_ok=True)
+
+    async def test_env_timeout_override_applies_without_frontmatter(
+        self, module, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """PANTHEON_CODE_MODE_TIMEOUT sets the default when frontmatter is absent."""
+        monkeypatch.setenv(module.CODE_MODE_TIMEOUT_ENV, "75")
+        path = _write_script("fm_env_timeout.py", NO_FM)
+        try:
+            assert module._script_timeout(path) == 75
+        finally:
+            path.unlink(missing_ok=True)
+
+    async def test_env_timeout_clamped_to_max(
+        self, module, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Values above MAX_SCRIPT_TIMEOUT clamp to 300s."""
+        monkeypatch.setenv(module.CODE_MODE_TIMEOUT_ENV, "9999")
+        path = _write_script("fm_env_timeout_max.py", NO_FM)
+        try:
+            assert module._script_timeout(path) == module.MAX_SCRIPT_TIMEOUT == 300
+        finally:
+            path.unlink(missing_ok=True)
+
+    async def test_env_timeout_clamped_to_min(
+        self, module, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Non-positive values clamp to the 1s floor."""
+        monkeypatch.setenv(module.CODE_MODE_TIMEOUT_ENV, "0")
+        path = _write_script("fm_env_timeout_min.py", NO_FM)
+        try:
+            assert module._script_timeout(path) == 1
+        finally:
+            path.unlink(missing_ok=True)
+        monkeypatch.setenv(module.CODE_MODE_TIMEOUT_ENV, "-5")
+        path2 = _write_script("fm_env_timeout_neg.py", NO_FM)
+        try:
+            assert module._script_timeout(path2) == 1
+        finally:
+            path2.unlink(missing_ok=True)
+
+    async def test_env_timeout_invalid_falls_back_to_default(
+        self, module, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Malformed env values fail open to the built-in 30s default."""
+        monkeypatch.setenv(module.CODE_MODE_TIMEOUT_ENV, "not-a-number")
+        path = _write_script("fm_env_timeout_invalid.py", NO_FM)
+        try:
+            assert module._script_timeout(path) == 30
+        finally:
+            path.unlink(missing_ok=True)
+
+    async def test_frontmatter_timeout_beats_env_default(
+        self, module, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Explicit frontmatter `timeout` overrides the env default."""
+        monkeypatch.setenv(module.CODE_MODE_TIMEOUT_ENV, "90")
+        path = _write_script("fm_env_vs_frontmatter.py", VALID_FM)
+        try:
+            assert module._script_timeout(path) == 5
+        finally:
+            path.unlink(missing_ok=True)
+
+    async def test_frontmatter_timeout_still_capped_with_env_set(
+        self, module, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Frontmatter cannot pin execution beyond MAX_SCRIPT_TIMEOUT."""
+        monkeypatch.setenv(module.CODE_MODE_TIMEOUT_ENV, "60")
+        content = "#!/usr/bin/env python3\n# ---\n# timeout: 9999\n# ---\nprint('x')\n"
+        path = _write_script("fm_env_frontmatter_cap.py", content)
+        try:
+            assert module._script_timeout(path) == module.MAX_SCRIPT_TIMEOUT == 300
+        finally:
+            path.unlink(missing_ok=True)
+
+    async def test_env_timeout_surfaces_in_execute_output(
+        self, server, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """execute_code_script reports the effective env-derived timeout."""
+        monkeypatch.setenv("PANTHEON_CODE_MODE_TIMEOUT", "45")
+        path = _write_script("fm_env_execute.py", NO_FM)
+        try:
+            result = await server.call_tool(
+                "execute_code_script",
+                {"script_name": "fm_env_execute.py", "json_output": True},
+            )
+            data = _json(result)
+            assert data["exit_code"] == 0
+            assert data["timeout_s"] == 45
         finally:
             path.unlink(missing_ok=True)
 
@@ -233,6 +326,55 @@ class TestScriptTimeout:
             assert data["timeout_s"] == 2
         finally:
             path.unlink(missing_ok=True)
+
+
+# =============================================================================
+# Host 2.6 recipes / timeout docs contract (docs only, no host API imports)
+# =============================================================================
+
+
+class TestCodeModeDocsContract:
+    """README documents the env timeout, clamps and feature-detected recipes."""
+
+    def test_readme_documents_env_timeout_and_clamp(self) -> None:
+        readme = (ROOT / ".pantheon" / "code-mode" / "README.md").read_text(
+            encoding="utf-8"
+        )
+        assert "PANTHEON_CODE_MODE_TIMEOUT" in readme
+        assert "1–300s" in readme
+        assert "300s" in readme
+        assert "30s" in readme
+
+    def test_readme_documents_host_26_recipes_with_legacy_fallback(self) -> None:
+        readme = (ROOT / ".pantheon" / "code-mode" / "README.md").read_text(
+            encoding="utf-8"
+        )
+        for marker in (
+            "tools.<name>",
+            "classify",
+            "TS-stripping",
+            "sessionID",
+            "// @input:",
+            "feature-detect",
+            "legacy host",
+        ):
+            assert marker.lower() in readme.lower(), f"README missing {marker!r}"
+
+    def test_reference_doc_documents_env_timeout(self) -> None:
+        doc = (ROOT / "docs" / "reference" / "code-mode.md").read_text(
+            encoding="utf-8"
+        )
+        assert "PANTHEON_CODE_MODE_TIMEOUT" in doc
+        assert "1–300s" in doc
+        assert "feature-detect" in doc.lower()
+
+    def test_pantheon_mcp_has_no_host_api_imports(self, module) -> None:
+        source = (
+            ROOT / "src" / "mcp" / "code_mode.py"
+        ).read_text(encoding="utf-8")
+        assert "@opencode/" not in source
+        assert "from '@opencode" not in source
+        assert module.CODE_MODE_TIMEOUT_ENV == "PANTHEON_CODE_MODE_TIMEOUT"
 
 
 # =============================================================================

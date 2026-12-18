@@ -136,6 +136,21 @@ test('cockpit-state builds Overview, Swarm Gantt bars, Work Map, and Flightdeck 
   }
 })
 
+test('cockpit snapshot does not invent a fixed context window when limit.context is unknown', () => {
+  const snapshot = buildCockpitSnapshot({
+    workspaceDir: '',
+    contextTokens: 50_000,
+    children: [],
+  })
+  assert.equal(
+    snapshot.overview.contextWindow,
+    0,
+    'unknown limit stays unknown, not a hardcoded 200k',
+  )
+  assert.equal(snapshot.overview.contextPercent, 0)
+  assert.equal(snapshot.overview.contextGauge, '')
+})
+
 test('index.tsx wires /pantheon-cockpit command to openCockpit', () => {
   const indexSrc = readFileSync(join(root, 'src/plugins/tui/src/index.tsx'), 'utf8')
   assert.match(indexSrc, /import \{[\s\S]*openPantheonCockpit[\s\S]*\} from '\.\/cockpit'/)
@@ -445,16 +460,20 @@ test('wireCockpitBusRecorder persists subagent:start and subagent:stop telemetry
   }
 })
 
-test('gui-experimental.cjs uses dynamic version and fixed settings/telemetry/sqlite readers', () => {
-  const bundle = readFileSync(join(root, 'src/plugins/tui/dist/gui-experimental.cjs'), 'utf8')
+test('Psychoscript GUI manifest tracks package version and bridge reads the cockpit envelope without sqlite', () => {
+  const manifest = readFileSync(join(root, 'src/plugins/tui/gui/plugin.toml'), 'utf8')
   const pkg = JSON.parse(readFileSync(join(root, 'src/plugins/tui/package.json'), 'utf8'))
-  assert.doesNotMatch(bundle, /v2\.3\.3/)
-  assert.ok(bundle.includes(pkg.version))
-  assert.match(bundle, /cockpit-settings\.json/)
-  assert.match(bundle, /session_message/)
-  assert.match(bundle, /parent_id/)
-  assert.match(bundle, /cockpit-events\.ndjson/)
-  assert.doesNotMatch(bundle, /require\(["']node:sqlite["']\)/)
+  const rootPkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+  assert.doesNotMatch(manifest, /v2\.3\.3/)
+  assert.match(manifest, new RegExp(`version = "${pkg.version}"`))
+  assert.equal(rootPkg.exports['./gui-experimental'], './src/plugins/tui/gui/plugin.toml')
+  const bridge = readFileSync(join(root, 'src/plugins/tui/gui/bridge.js'), 'utf8')
+  assert.match(bridge, /pantheon\.cockpit\.v1/)
+  assert.match(bridge, /\/snapshot/)
+  assert.doesNotMatch(bridge, /require\(["']node:sqlite["']\)/)
+  const init = readFileSync(join(root, 'src/plugins/tui/gui/init.js'), 'utf8')
+  assert.doesNotMatch(init, /require\(["']node:sqlite["']\)/)
+  assert.match(init, /plugin\.defineWindow\(/)
 })
 
 test('buildBoardInteractionGraph extracts @mention edges, supports #seq replay cap, and enriches formatCockpitReplayArtifact', () => {
@@ -527,12 +546,12 @@ test('buildBoardInteractionGraph extracts @mention edges, supports #seq replay c
   }
 })
 
-test('gui.tsx and cockpit.tsx expose @mention interaction graph and #seq replay UI', () => {
-  const guiSrc = readFileSync(join(root, 'src/plugins/tui/src/gui.tsx'), 'utf8')
-  assert.match(guiSrc, /'dag' \| 'gantt' \| 'interactions'/)
-  assert.match(guiSrc, /tr\('Interactions', 'Interações'\)/)
-  assert.match(guiSrc, /interactionEdges\(\)/)
-  assert.match(guiSrc, /edge\.replyToSeq/)
+test('Psychoscript cockpit view and cockpit.tsx expose @mention interaction graph and #seq replay data', () => {
+  const viewSrc = readFileSync(join(root, 'src/plugins/tui/gui/view.js'), 'utf8')
+  assert.match(viewSrc, /replyToSeq/)
+  assert.match(viewSrc, /mentions/)
+  assert.match(viewSrc, /Team Board/)
+  assert.match(viewSrc, /body omitted/)
 
   const cockpitSrc = readFileSync(join(root, 'src/plugins/tui/src/cockpit.tsx'), 'utf8')
   assert.match(cockpitSrc, /AGENT HANDOFFS|TROCAS ENTRE AGENTES/)
@@ -573,26 +592,26 @@ test('computeTidyDagLayout builds 3+ level tree with zero node overlap', async (
   }
 })
 
-test('gui.tsx removes TUI & Layout tab while keeping tui.layout.language in overview and refresh guards', () => {
-  const guiSrc = readFileSync(join(root, 'src/plugins/tui/src/gui.tsx'), 'utf8')
-  assert.doesNotMatch(guiSrc, /\|\s*'tui'/)
-  assert.doesNotMatch(guiSrc, /\['tui',\s*tr\('TUI & Layout'/)
-  assert.doesNotMatch(guiSrc, /section\(\)\s*===\s*'tui'/)
-  assert.match(guiSrc, /'tui\.layout\.language'/)
-  assert.match(guiSrc, /split\(\/\\r\?\\n\/\)/)
-  assert.match(guiSrc, /guiCachedCosts/)
-  assert.match(guiSrc, /refreshSeq/)
-  assert.match(guiSrc, /visibilitychange/)
-  assert.match(guiSrc, /computeTidyDagLayout/)
-  assert.match(guiSrc, /computeRadialHubLayout/)
-  assert.match(guiSrc, /selectedAgent/)
-  assert.match(guiSrc, /onWheel/)
-  assert.match(guiSrc, /panX/)
-  assert.match(guiSrc, /startBottomResize/)
-  assert.match(guiSrc, /pantheonDashFlow/)
-  assert.match(guiSrc, /pantheonPulse/)
-  assert.match(guiSrc, /renderMythEmblem/)
-  assert.match(guiSrc, /Members & Structure/)
+test('Psychoscript cockpit exposes six read-only tabs with refresh guard, memoization and no TUI tab', () => {
+  const viewSrc = readFileSync(join(root, 'src/plugins/tui/gui/view.js'), 'utf8')
+  const initSrc = readFileSync(join(root, 'src/plugins/tui/gui/init.js'), 'utf8')
+  for (const label of [
+    'Team & Flow',
+    'Team Board',
+    'Runs & Subagents',
+    'Safety & Steps',
+    'Docs & Plans',
+    'Settings & Costs',
+  ]) {
+    assert.ok(viewSrc.includes(label), `missing Cockpit tab: ${label}`)
+  }
+  assert.doesNotMatch(viewSrc, /'tui'/)
+  assert.match(initSrc, /inFlight/)
+  assert.match(initSrc, /view\.Memo\(/)
+  assert.match(initSrc, /changed\.Fire\(\)/)
+  assert.match(initSrc, /ctx\.AddPanel/)
+  assert.match(initSrc, /ctx\.AddSettingsPage/)
+  assert.match(initSrc, /ctx\.AddCommand/)
 })
 
 test('computeRadialHubLayout centers zeus and places 3+ levels without node overlap', async () => {

@@ -249,6 +249,14 @@ export const I18N = {
       en: 'Schedules',
       pt: 'Agendamentos',
     },
+    mirroredValue: {
+      en: 'mirrored to host automation',
+      pt: 'espelhado em automação do host',
+    },
+    scheduledByHost: {
+      en: 'scheduled by host',
+      pt: 'agendado pelo host',
+    },
     corruptValue: {
       en: 'corrupt',
       pt: 'corrompido',

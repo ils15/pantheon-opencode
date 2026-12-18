@@ -38,6 +38,12 @@ Sandbox mechanics are in [Release Process](../RELEASING.md).
 | `PANTHEON_PROJECT` | unset | Absolute project root for project-first resolution (code mode, persistence). A relative value is rejected where an absolute path is required. |
 | `PANTHEON_HOOKS_LOG` | `<project>/.pantheon/logs/hooks.log` | Overrides the plugin hook log path. |
 
+## MCP
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PANTHEON_MCP_SKILLS` | unset (off) | `1`/`true`/`on`/`yes` opts the Node MCP bridge (`pantheon-resources` / `all`) into advertising the `io.modelcontextprotocol/skills` extension so OpenCode v2.6 can expose Pantheon skills as `<server>:<skill>`. Unset keeps the historical handshake and the `pantheon://skills` fallback. See [MCP Servers](../MCP.md#mcp-skills-exposure). |
+
 ## Memory
 
 | Variable | Default | Purpose |
@@ -150,11 +156,24 @@ have no defaults. The request bound (one bounded text state, 1–4 typed
 questions) lives in the native request preparer; a denied host permission means
 zero requests.
 
-## Runtime-specific
+## Code Mode
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS` | unset | Experimental gate for some runtimes; set by Pantheon's `npm run start` launcher. It is not a universal prerequisite and does not create a missing tool. |
+| `PANTHEON_CODE_MODE_TIMEOUT` | `30` | Default timeout in integer seconds for `execute_code_script` when a script has no frontmatter `timeout`. Clamped to `1`–`300`; unset, empty or invalid keeps `30`. An explicit frontmatter `timeout` overrides the env default and is itself capped at `300`. Read per execution. Script approval and sandboxing are in [Code Mode](code-mode.md). |
+
+## Runtime-specific
+
+Pantheon needs no runtime-specific environment variable. OpenCode v2.6.0 local
+sessions can create and message other sessions directly without a flag, and
+Pantheon's step runner (`src/pantheon/step-runner.ts`) uses the native
+`ctx.session.*` APIs.
+
+## Headless and non-interactive runs
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PANTHEON_NON_INTERACTIVE` | unset (interactive) | When truthy (`1`, `true`, `deny`, `fail-closed`, case-insensitive), skips `ctx.session.form` polling and `question` handoff on approval gates and fails fast with a deterministic `[non-interactive] approval required ...` error. Use for headless `opencode run`, `opencode serve`, CI, and orchestrators like Hermes Agent. See [Hermes Agent Integration](../guides/hermes-integration.md). |
 
 ## What is not here
 

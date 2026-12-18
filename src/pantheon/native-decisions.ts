@@ -6,9 +6,9 @@
  * request, and consumes a mocked/host response as non-authoritative advice.
  * Nothing here calls a provider, reads credentials, or changes host behavior.
  */
-import type { Model } from '@opencode/plugin'
 import type { Context } from '@opencode/plugin/promise/plugin'
 import type { SessionPrompt } from '@opencode/plugin/promise/session'
+import { normalizeHostModelCatalog } from './host-model-catalog.ts'
 import { PANTHEON_AGENT_CATALOG } from './pantheon-decision-catalog.ts'
 
 export const NATIVE_DECISION_ANSWER_NAME = 'specialist'
@@ -58,7 +58,26 @@ export type NativeDecisionRouteResolution =
 
 export type NativeDecisionSelection = 'auto' | NativeDecisionModelRef
 
-type DecisionModelCatalogEntry = Pick<Model.Info, 'providerID' | 'id' | 'type'>
+interface DecisionModelCatalogEntry {
+  readonly providerID: string
+  readonly id: string
+  readonly type?: string
+}
+
+/**
+ * Normalize a host catalog payload (or a ready decision-entry list) into the
+ * minimal decision catalog entries this module resolves against. Malformed
+ * entries are dropped; an unusable payload reads as an empty catalog.
+ */
+function readDecisionCatalog(catalog: unknown): DecisionModelCatalogEntry[] {
+  const entries = normalizeHostModelCatalog(catalog)
+  if (entries === undefined) return []
+  return entries.map((entry) => ({
+    providerID: entry.providerID,
+    id: entry.id,
+    ...(entry.type === undefined ? {} : { type: entry.type }),
+  }))
+}
 
 function readModelRef(value: unknown): NativeDecisionModelRef | null {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
@@ -117,7 +136,17 @@ export function findRouteKind(
 export function resolveNativeDecisionRoute(
   selection: NativeDecisionSelection,
   effectiveSessionModel: unknown,
+  modelCatalog: unknown,
+): NativeDecisionRouteResolution
+export function resolveNativeDecisionRoute(
+  selection: NativeDecisionSelection,
+  effectiveSessionModel: unknown,
   modelCatalog: readonly DecisionModelCatalogEntry[],
+): NativeDecisionRouteResolution
+export function resolveNativeDecisionRoute(
+  selection: NativeDecisionSelection,
+  effectiveSessionModel: unknown,
+  modelCatalog: unknown,
 ): NativeDecisionRouteResolution {
   const requested =
     selection === 'auto' ? readModelRef(effectiveSessionModel) : readModelRef(selection)
@@ -129,7 +158,8 @@ export function resolveNativeDecisionRoute(
     return { ok: false, reasonCode: 'DIRECT_OPENAI_UNSUPPORTED' }
   }
 
-  const matches = modelCatalog.filter(
+  const catalog = readDecisionCatalog(modelCatalog)
+  const matches = catalog.filter(
     (model) => model.providerID === requested.providerID && model.id === requested.id,
   )
   if (matches.length === 0) return { ok: false, reasonCode: 'MODEL_NOT_IN_CATALOG' }
@@ -142,6 +172,84 @@ export function resolveNativeDecisionRoute(
     ok: true,
     route: Object.freeze({ model: requested, ...findRouteKind(requested) }),
   }
+}
+
+export interface DiscoveredNativeDecisionRoute {
+  readonly providerID: string
+  readonly id: string
+  readonly route: ResolvedNativeDecisionRoute
+  readonly source: 'host-catalog' | 'stock-fallback'
+}
+
+/**
+ * Frozen stock decision routes shaped as catalog entries, used ONLY when the
+ * host catalog is unavailable or malformed. A usable catalog stays
+ * authoritative: its absence of the requested model is `MODEL_NOT_IN_CATALOG`,
+ * never a silent stock substitution.
+ */
+const STOCK_DECISION_CATALOG: readonly DecisionModelCatalogEntry[] = Object.freeze(
+  NATIVE_STOCK_DECISION_ROUTES.map((route) =>
+    Object.freeze({ providerID: route.providerID, id: route.id, type: 'decision' }),
+  ),
+)
+
+/**
+ * Resolve a native decision route from a feature-detected host catalog with a
+ * stock-table fallback when the catalog is absent or malformed.
+ */
+export function resolveNativeDecisionRouteWithFallback(
+  selection: NativeDecisionSelection,
+  effectiveSessionModel: unknown,
+  hostCatalog: unknown,
+): NativeDecisionRouteResolution {
+  const normalized = normalizeHostModelCatalog(hostCatalog)
+  return resolveNativeDecisionRoute(
+    selection,
+    effectiveSessionModel,
+    normalized ?? STOCK_DECISION_CATALOG,
+  )
+}
+
+/**
+ * Discover native decision-model routes from the host model catalog, falling
+ * back to the frozen stock table when the catalog is absent, malformed, or
+ * carries no decision-capable model. Catalog entries route through the same
+ * `findRouteKind` mapping `resolveNativeDecisionRoute` uses; direct OpenAI
+ * stays unroutable and is excluded from discovery.
+ */
+export function discoverNativeDecisionRoutes(
+  catalog: unknown,
+): readonly DiscoveredNativeDecisionRoute[] {
+  const entries = readDecisionCatalog(catalog).filter(
+    (entry): entry is DecisionModelCatalogEntry & { type: 'decision' } =>
+      entry.type === 'decision' && entry.providerID !== 'openai',
+  )
+  const seen = new Set<string>()
+  const routes: DiscoveredNativeDecisionRoute[] = []
+  for (const entry of entries) {
+    const key = `${entry.providerID}/${entry.id}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    const model: NativeDecisionModelRef = { providerID: entry.providerID, id: entry.id }
+    routes.push(
+      Object.freeze({
+        providerID: entry.providerID,
+        id: entry.id,
+        route: Object.freeze({ model, ...findRouteKind(model) }),
+        source: 'host-catalog' as const,
+      }),
+    )
+  }
+  if (routes.length > 0) return routes
+  return NATIVE_STOCK_DECISION_ROUTES.map((stock) => {
+    const model: NativeDecisionModelRef = { providerID: stock.providerID, id: stock.id }
+    return Object.freeze({
+      providerID: stock.providerID,
+      id: stock.id,
+      route: Object.freeze({ model, kind: stock.kind, billing: stock.billing }),
+      source: 'stock-fallback' as const,
+    })
+  })
 }
 
 export interface NativeDecisionConsentEntry {

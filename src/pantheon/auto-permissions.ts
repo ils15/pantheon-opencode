@@ -15,6 +15,15 @@
  * 4. Safe dev tool grant: routine developer commands (`node`, `python3`, `npm`,
  *    `git`, `mkdir`, `cat`, `ls`, local test scripts, etc.) and Pantheon native
  *    tools (`todowrite`, `pantheon_*`) are auto-approved without prompting.
+ *    Shell commands are parsed strictly; unparseable/unsafe syntax is never
+ *    auto-allowed and passes through to the host (OpenCode v2.4.0/2.4.4 asks
+ *    under its shell deny rules).
+ *    Hardening policy: only bare allowlisted dev binaries (no path-qualified
+ *    command tokens); env prefixes use a small documented allowlist; shell
+ *    interpreters and network fetchers (`sh`, `bash`, `curl`) plus `sed`/`awk`
+ *    stay out of auto-allow; risky interpreter/find/tar flags are rejected;
+ *    unconstrained test-suite detection runs per segment after stripping env
+ *    prefixes, before safe-dev allow.
  * 5. Kill-switch: `PANTHEON_AUTO_PERMISSIONS=off` leaves `ask` untouched.
  * 6. Policy seam (PR17): a pre-resolved policy-as-code effect may tighten an
  *    auto-allow to `ask`/`deny`; it never overrides rules 1, 2, 3, or 5.
@@ -74,7 +83,15 @@ export const NON_EDIT_AGENTS: ReadonlySet<string> = new Set([
 /** Agents forbidden from executing arbitrary shell commands. */
 export const NON_SHELL_AGENTS: ReadonlySet<string> = new Set(['zeus', 'athena', 'apollo'])
 
-/** Allowed binary names for routine workspace development. */
+/**
+ * Allowed bare binary names for routine workspace development.
+ *
+ * Deliberately excludes shell interpreters (`sh`, `bash`, ...), network
+ * fetchers (`curl`), and stream editors that can execute or write arbitrary
+ * commands (`sed`, `awk`). Those commands fall through to the host prompt
+ * instead of being auto-allowed. Path-qualified command tokens are rejected
+ * separately by isSafeDevCommand (bare names only).
+ */
 const SAFE_DEV_BINARIES: ReadonlySet<string> = new Set([
   'git',
   'npm',
@@ -100,10 +117,7 @@ const SAFE_DEV_BINARIES: ReadonlySet<string> = new Set([
   'tar',
   'zip',
   'unzip',
-  'curl',
   'jq',
-  'sed',
-  'awk',
   'biome',
   'tsc',
   'pnpm',
@@ -111,8 +125,6 @@ const SAFE_DEV_BINARIES: ReadonlySet<string> = new Set([
   'bun',
   'cargo',
   'go',
-  'sh',
-  'bash',
   'opencode-quota',
 ])
 
@@ -144,6 +156,229 @@ export function autoPermissionsEnabled(
   return val !== 'off' && val !== '0' && val !== 'false'
 }
 
+const SHELL_WORD_SEPARATORS: ReadonlySet<string> = new Set([' ', '\t'])
+const SHELL_SEGMENT_SEPARATORS: ReadonlySet<string> = new Set([
+  '\n',
+  '\r',
+  ';',
+  '&',
+  '|',
+  '(',
+  ')',
+  '`',
+  '>',
+  '<',
+])
+
+const SHELL_INTERPRETERS: ReadonlySet<string> = new Set([
+  'sh',
+  'bash',
+  'dash',
+  'zsh',
+  'ksh',
+  'fish',
+  'ash',
+])
+
+const BRACED_HOME = '$' + '{HOME}'
+const DANGEROUS_RM_TARGETS: ReadonlySet<string> = new Set([
+  '/',
+  '/*',
+  '~',
+  '~/',
+  '~/*',
+  '$HOME',
+  '$HOME/*',
+  BRACED_HOME,
+  `${BRACED_HOME}/*`,
+])
+
+/**
+ * Split a command into shell-like segments/words with quotes decoded, only for
+ * catastrophic-command scanning. Unlike the strict allowlist tokenizer this is
+ * deliberately tolerant so dangerous unquoted constructs (`rm -rf $HOME`) and
+ * shell-wrapper scripts (`bash -c "rm -rf /"`) are still recognized; it is
+ * never used to grant auto-allow.
+ */
+function splitDangerSegments(command: string): string[][] {
+  const segments: string[][] = []
+  let current: string[] = []
+  let value = ''
+  let started = false
+  let quote: '"' | "'" | null = null
+  const pushWord = () => {
+    if (started) {
+      current.push(value)
+      value = ''
+      started = false
+    }
+  }
+  const pushSegment = () => {
+    pushWord()
+    if (current.length > 0) {
+      segments.push(current)
+      current = []
+    }
+  }
+  for (let i = 0; i < command.length; i += 1) {
+    const ch = command.charAt(i)
+    if (quote !== null) {
+      if (ch === quote) {
+        quote = null
+        continue
+      }
+      if (quote === '"' && ch === '\\' && i + 1 < command.length) {
+        i += 1
+        value += command.charAt(i)
+        started = true
+        continue
+      }
+      value += ch
+      started = true
+      continue
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch
+      started = true
+      continue
+    }
+    if (ch === '\\' && i + 1 < command.length) {
+      i += 1
+      value += command.charAt(i)
+      started = true
+      continue
+    }
+    if (SHELL_WORD_SEPARATORS.has(ch)) {
+      pushWord()
+      continue
+    }
+    if (SHELL_SEGMENT_SEPARATORS.has(ch)) {
+      pushSegment()
+      continue
+    }
+    value += ch
+    started = true
+  }
+  pushSegment()
+  return segments
+}
+
+function baseCommandName(value: string): string {
+  const slash = value.lastIndexOf('/')
+  return slash === -1 ? value : value.slice(slash + 1)
+}
+
+/** Strip leading env assignments and `env [options] ...` wrappers for danger scanning. */
+function stripLeadingDangerWrappers(segment: string[]): string[] {
+  let words = segment.slice()
+  let changed = true
+  while (changed && words.length > 0) {
+    changed = false
+    while (words.length > 0 && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0] ?? '')) {
+      words = words.slice(1)
+      changed = true
+    }
+    if (words.length > 0 && baseCommandName(words[0] ?? '') === 'env') {
+      words = words.slice(1)
+      changed = true
+      while (words.length > 0) {
+        const current = words[0] ?? ''
+        if (current === '--') {
+          words = words.slice(1)
+          break
+        }
+        if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(current)) {
+          words = words.slice(1)
+          continue
+        }
+        if (
+          current === '-u' ||
+          current === '--unset' ||
+          current === '-C' ||
+          current === '--chdir'
+        ) {
+          words = words.slice(2)
+          continue
+        }
+        if (current.startsWith('-') && current !== '-') {
+          words = words.slice(1)
+          continue
+        }
+        break
+      }
+    }
+  }
+  return words
+}
+
+/** Return the inline script argument of a `sh -c`-style invocation, if any. */
+function shellScriptArgument(args: string[]): string | null {
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i] ?? ''
+    if (arg === '--') return null
+    if (arg === '--rcfile' || arg === '--init-file') {
+      i += 1
+      continue
+    }
+    if (arg.startsWith('--')) continue
+    if (arg.startsWith('-') && arg.length > 1) {
+      if (arg === '-o' || arg === '-O') {
+        i += 1
+        continue
+      }
+      // Any short cluster containing `c` (e.g. `-c`, `-lc`, `-cl`, `-cx`)
+      // consumes the NEXT argv as the command string; text attached in the same
+      // token is not treated as the script (host executes the next argument).
+      if (arg.indexOf('c') !== -1) {
+        const next = args[i + 1]
+        return next === undefined ? null : next
+      }
+      continue
+    }
+    // First non-option operand is a script file; only -c carries inline text.
+    return null
+  }
+  return null
+}
+
+function isDangerousRmArgs(args: string[]): boolean {
+  let recursive = false
+  let force = false
+  let dangerousTarget = false
+  for (const arg of args) {
+    if (arg === '--recursive') recursive = true
+    else if (arg === '--force') force = true
+    else if (arg.startsWith('-') && !arg.startsWith('--')) {
+      if (/[rR]/.test(arg)) recursive = true
+      if (arg.includes('f')) force = true
+    }
+    if (DANGEROUS_RM_TARGETS.has(arg)) dangerousTarget = true
+  }
+  return recursive && force && dangerousTarget
+}
+
+/**
+ * Detect dangerous `rm` only at real command positions (including after shell
+ * wrappers like `env` and inside `sh -c` script strings). Quoted text passed as
+ * an argument to another command (`echo "rm -rf /"`, `git commit -m "..."`)
+ * is not a command and must not be denied.
+ */
+function containsDangerousRm(command: string, depth = 0): boolean {
+  if (depth > 5) return false
+  for (const segment of splitDangerSegments(command)) {
+    const words = stripLeadingDangerWrappers(segment)
+    const commandWord = words[0]
+    if (commandWord === undefined) continue
+    const name = baseCommandName(commandWord)
+    if (name === 'rm' && isDangerousRmArgs(words.slice(1))) return true
+    if (SHELL_INTERPRETERS.has(name)) {
+      const script = shellScriptArgument(words.slice(1))
+      if (script !== null && containsDangerousRm(script, depth + 1)) return true
+    }
+  }
+  return false
+}
+
 /** Check if a command matches high-risk destructive or privilege escalation patterns. */
 export function isDangerousCommand(command: string): boolean {
   const trimmed = command.trim()
@@ -152,13 +387,11 @@ export function isDangerousCommand(command: string): boolean {
   // Privilege escalation
   if (/\bsudo\b/.test(trimmed)) return true
 
-  // Destructive recursive deletion targeting root, all root items, or user home
-  if (
-    /\brm\s+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r|--force)\s+(\/\s*$|\/\*\s*$|~\/?\s*$|\$HOME)/.test(
-      trimmed,
-    )
-  )
-    return true
+  // Destructive recursive deletion targeting root, all root items, or user home.
+  // Command-position/quote-aware scan: catches unquoted `rm -rf /`, flag
+  // variants and shell wrappers (`bash -c "rm -rf /"`, `env ... sh -c`), while
+  // quoted arguments to safe commands (`echo "rm -rf /"`) stay allowed.
+  if (containsDangerousRm(trimmed)) return true
 
   // Remote execution via piping to shell
   if (/(curl|wget)\b.*\|\s*(ba)?sh\b/.test(trimmed)) return true
@@ -176,35 +409,564 @@ export function isDangerousCommand(command: string): boolean {
   return false
 }
 
-/** Check if a command is a standard dev command within workspace. */
-export function isSafeDevCommand(command: string): boolean {
-  const trimmed = command.trim()
-  if (!trimmed) return false
-  if (isDangerousCommand(trimmed)) return false
+type StrictShellToken =
+  | { kind: 'word'; value: string; quoted: boolean }
+  | { kind: 'operator'; value: '|' | '||' | '&&' | ';' }
 
-  // Extract the primary command tokens (before flags/arguments, handling simple env prefixes)
-  const segments = trimmed.split(/[|&;]/)
-  for (const rawSeg of segments) {
-    const seg = rawSeg.trim()
-    if (!seg) continue
+/**
+ * Conservative env-prefix allowlist for auto-allowed dev commands.
+ *
+ * Vars like PATH, LD_PRELOAD, NODE_OPTIONS, BASH_ENV, GIT_SSH_COMMAND,
+ * PYTHONPATH, HOME or SHELL can change which binary/library/startup file a
+ * "safe" command runs, so only benign display/runtime flags may prefix a safe
+ * command. Any other KEY=VAL prefix fails isSafeDevCommand and passes through
+ * to the host prompt (host v2.4.0/2.4.4 asks). `PANTHEON_*` is intentionally
+ * not allowlisted: Pantheon env vars can alter paths/interpreters.
+ */
+const SAFE_ENV_NAMES: ReadonlySet<string> = new Set([
+  'CI',
+  'NODE_ENV',
+  'DEBUG',
+  'NO_COLOR',
+  'FORCE_COLOR',
+  'TZ',
+])
+const SAFE_ENV_VALUE = /^[A-Za-z0-9_./:@%+=,+-]*$/
+const ANY_ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
 
-    const tokens = seg.split(/\s+/).filter(Boolean)
-    let binary = tokens[0] ?? ''
-
-    // Skip environment assignments like FOO=bar node ...
-    let tokenIdx = 0
-    while (binary.includes('=') && tokenIdx < tokens.length - 1) {
-      tokenIdx += 1
-      binary = tokens[tokenIdx] ?? ''
+/**
+ * Strict conservative shell tokenizer for auto-permission decisions.
+ *
+ * Accepts only simple words, balanced quotes (no `$`, backticks or backslashes
+ * anywhere), and `|`, `||`, `&&`, `;` operators. Rejects control chars,
+ * redirections, subshells, heredocs, background `&`, globbing, unquoted tilde
+ * expansion, and any other construct it cannot parse with certainty.
+ */
+function tokenizeStrictShell(command: string): StrictShellToken[] | null {
+  const tokens: StrictShellToken[] = []
+  const n = command.length
+  let i = 0
+  while (i < n) {
+    const ch = command.charAt(i)
+    const code = command.charCodeAt(i)
+    if (code < 0x20 || code === 0x7f) return null
+    if (ch === ' ') {
+      i += 1
+      continue
+    }
+    if (ch === '|') {
+      if (command.charAt(i + 1) === '|') {
+        tokens.push({ kind: 'operator', value: '||' })
+        i += 2
+      } else {
+        tokens.push({ kind: 'operator', value: '|' })
+        i += 1
+      }
+      continue
+    }
+    if (ch === '&') {
+      if (command.charAt(i + 1) !== '&') return null
+      tokens.push({ kind: 'operator', value: '&&' })
+      i += 2
+      continue
+    }
+    if (ch === ';') {
+      tokens.push({ kind: 'operator', value: ';' })
+      i += 1
+      continue
+    }
+    if (
+      ch === '>' ||
+      ch === '<' ||
+      ch === '(' ||
+      ch === ')' ||
+      ch === '`' ||
+      ch === '$' ||
+      ch === '\\'
+    ) {
+      return null
     }
 
-    const cleanBinary = binary.replace(/^.*\//, '')
-    if (!SAFE_DEV_BINARIES.has(cleanBinary)) {
+    // Read one word, supporting balanced single/double quotes.
+    let value = ''
+    let quoted = false
+    const wordStart = i
+    while (i < n) {
+      const c = command.charAt(i)
+      const cc = command.charCodeAt(i)
+      if (cc < 0x20 || cc === 0x7f) return null
+      if (c === ' ') break
+      if (
+        c === '|' ||
+        c === '&' ||
+        c === ';' ||
+        c === '>' ||
+        c === '<' ||
+        c === '(' ||
+        c === ')' ||
+        c === '`' ||
+        c === '$' ||
+        c === '\\'
+      ) {
+        break
+      }
+      if (c === "'" || c === '"') {
+        quoted = true
+        const quote = c
+        i += 1
+        let closed = false
+        while (i < n) {
+          const qc = command.charAt(i)
+          const qcode = command.charCodeAt(i)
+          if (qcode < 0x20 || qcode === 0x7f) return null
+          if (qc === quote) {
+            i += 1
+            closed = true
+            break
+          }
+          if (qc === '$' || qc === '`' || qc === '\\') return null
+          value += qc
+          i += 1
+        }
+        if (!closed) return null
+        continue
+      }
+      // Reject tilde expansion at word start; mid-word (e.g. HEAD~1) is safe.
+      if (c === '~' && value === '') return null
+      // Reject unquoted globbing and shell expansion metacharacters.
+      if (
+        c === '*' ||
+        c === '?' ||
+        c === '[' ||
+        c === ']' ||
+        c === '{' ||
+        c === '}' ||
+        c === '!' ||
+        c === '#'
+      ) {
+        return null
+      }
+      value += c
+      i += 1
+    }
+    if (i === wordStart) return null
+    tokens.push({ kind: 'word', value, quoted })
+  }
+  return tokens
+}
+
+function isAllowedEnvAssignment(token: StrictShellToken | undefined): boolean {
+  if (token?.kind !== 'word' || token.quoted) return false
+  const eq = token.value.indexOf('=')
+  if (eq <= 0) return false
+  const name = token.value.slice(0, eq)
+  if (!SAFE_ENV_NAMES.has(name)) return false
+  return SAFE_ENV_VALUE.test(token.value.slice(eq + 1))
+}
+
+/**
+ * Syntactic env assignment used ONLY to look past prefixes in test-suite
+ * detection. Any `KEY=VAL` prefix is stripped for suite detection so a
+ * non-allowlisted prefix (`FOO=1 npm test`) cannot mask a full-suite call;
+ * safe-dev allow still requires the strict allowlisted env assignment above.
+ */
+function isAnyEnvAssignment(token: StrictShellToken | undefined): boolean {
+  return token?.kind === 'word' && !token.quoted && ANY_ENV_ASSIGNMENT.test(token.value)
+}
+
+/** Tokenize into well-formed command segments; leading/trailing/double operators fail. */
+function splitStrictSegments(command: string): StrictShellToken[][] | null {
+  const tokens = tokenizeStrictShell(command)
+  if (!tokens || tokens.length === 0) return null
+  const segments: StrictShellToken[][] = []
+  let current: StrictShellToken[] = []
+  for (const token of tokens) {
+    if (token.kind === 'operator') {
+      if (current.length === 0) return null
+      segments.push(current)
+      current = []
+    } else {
+      current.push(token)
+    }
+  }
+  if (current.length === 0) return null
+  segments.push(current)
+  return segments
+}
+
+function stripAnyEnvAssignments(segment: StrictShellToken[]): StrictShellToken[] {
+  let index = 0
+  while (index < segment.length && isAnyEnvAssignment(segment[index])) {
+    index += 1
+  }
+  return segment.slice(index)
+}
+
+function matchesBlockedFlag(value: string, flags: readonly string[]): boolean {
+  return flags.some((flag) => value === flag || value.startsWith(`${flag}=`))
+}
+
+const NODE_BLOCKED_FLAGS = [
+  '-e',
+  '--eval',
+  '-p',
+  '--print',
+  '-r',
+  '--require',
+  '--import',
+  '--loader',
+  '--experimental-loader',
+] as const
+
+const TAR_BLOCKED_LONG_OPTIONS = [
+  '--checkpoint',
+  '--to-command',
+  '--use-compress-program',
+  '--info-script',
+  '--new-volume-script',
+  '--rsh-command',
+  '--rmt-command',
+] as const
+
+/** Long node options that consume the following argv value when not `--opt=value`. */
+const NODE_VALUE_LONG_OPTIONS: ReadonlySet<string> = new Set([
+  '--conditions',
+  '--title',
+  '--input-type',
+  '--env-file',
+  '--env-file-if-exists',
+  '--inspect-port',
+  '--debug-port',
+  '--test-reporter',
+  '--test-reporter-destination',
+  '--test-name-pattern',
+  '--test-skip-pattern',
+  '--test-concurrency',
+  '--test-timeout',
+  '--watch-path',
+  '--cpu-prof-dir',
+  '--heap-prof-dir',
+  '--cpu-prof-interval',
+  '--heap-prof-interval',
+  '--report-dir',
+  '--report-filename',
+  '--max-old-space-size',
+  '--max-semi-space-size',
+  '--stack-size',
+  '--v8-pool-size',
+  '--openssl-config',
+  '--redirect-warnings',
+  '--diagnostic-dir',
+  '--icu-data-dir',
+  '--secure-heap',
+  '--secure-heap-min',
+  '--snapshot-blob',
+  '--build-snapshot-config',
+])
+
+/** Node options that print help/version and exit without executing stdin/scripts. */
+const NODE_EXIT_OR_HELP_OPTIONS: ReadonlySet<string> = new Set(['--version', '-v', '--help', '-h'])
+
+/** Known-safe no-argument node options permitted before the script operand. */
+const NODE_SAFE_BOOLEAN_OPTIONS: ReadonlySet<string> = new Set([
+  '--test',
+  '--test-only',
+  '--enable-source-maps',
+])
+
+/** Python options that print help/version and exit without executing stdin/scripts. */
+const PYTHON_EXIT_OR_HELP_OPTIONS: ReadonlySet<string> = new Set([
+  '-V',
+  '--version',
+  '-h',
+  '--help',
+])
+
+/** Python long options that consume the following argv value. */
+const PYTHON_VALUE_LONG_OPTIONS: ReadonlySet<string> = new Set(['--check-hash-based-pycs'])
+
+/**
+ * Conservative script-operand validation for node/python auto-allow.
+ *
+ * Only relative workspace paths/names are accepted. Absolute paths, tilde/home
+ * paths, pseudo-filesystem paths (`/dev`, `/proc`, including `./dev/...`), and
+ * `..` traversal segments are rejected -> passthrough/ask. The function has no
+ * cwd, so absolute script paths are intentionally conservative tradeoffs.
+ */
+function isSafeScriptOperand(value: string): boolean {
+  if (!value || value.startsWith('-')) return false
+  if (value.startsWith('/') || value.startsWith('~')) return false
+  const normalized = value.replace(/\\/g, '/').replace(/\/+/g, '/')
+  if (normalized.startsWith('/') || normalized.startsWith('~')) return false
+  const segments = normalized.split('/')
+  if (segments.some((segment) => segment === '..')) return false
+  const firstReal = segments.find((segment) => segment !== '' && segment !== '.')
+  if (!firstReal) return false
+  if (firstReal === 'dev' || firstReal === 'proc') return false
+  return true
+}
+
+/**
+ * Fail-closed node option screening. Before the script operand only explicitly
+ * allowlisted safe boolean options, recognized value-taking options (which
+ * consume their separate value), `--`, `-C`, and pure help/version options are
+ * accepted. Any unknown option — including value-taking options not in
+ * NODE_VALUE_LONG_OPTIONS — rejects immediately instead of letting its value
+ * masquerade as the script operand and hiding a following `-e`/`-p`/`-r`.
+ * Auto-allow requires reaching a real non-`-` relative script operand; `-`,
+ * absolute/pseudo paths, and options-only invocations (which would execute
+ * stdin) are rejected, except pure help/version invocations.
+ */
+function hasSafeNodeArgs(values: string[]): boolean {
+  let sawExitOrHelp = false
+  let onlyExitOrHelp = true
+  for (let i = 0; i < values.length; i += 1) {
+    const value = values[i] ?? ''
+    if (value === '-') return false
+    if (!value.startsWith('-')) return isSafeScriptOperand(value)
+    if (value === '--') {
+      const next = values[i + 1] ?? ''
+      return isSafeScriptOperand(next)
+    }
+    if (matchesBlockedFlag(value, NODE_BLOCKED_FLAGS) || /^-[^-]*[epr]/.test(value)) {
       return false
     }
+    if (value.startsWith('--')) {
+      const eqIndex = value.indexOf('=')
+      const name = eqIndex === -1 ? value : value.slice(0, eqIndex)
+      if (NODE_EXIT_OR_HELP_OPTIONS.has(name)) {
+        if (eqIndex !== -1) return false
+        sawExitOrHelp = true
+        continue
+      }
+      if (NODE_SAFE_BOOLEAN_OPTIONS.has(name)) {
+        if (eqIndex !== -1) return false
+        onlyExitOrHelp = false
+        continue
+      }
+      if (NODE_VALUE_LONG_OPTIONS.has(name)) {
+        onlyExitOrHelp = false
+        if (eqIndex === -1) {
+          const next = values[i + 1] ?? ''
+          if (!next || next.startsWith('-')) return false
+          i += 1
+        }
+        continue
+      }
+      return false
+    }
+    if (NODE_EXIT_OR_HELP_OPTIONS.has(value)) {
+      sawExitOrHelp = true
+      continue
+    }
+    if (NODE_SAFE_BOOLEAN_OPTIONS.has(value)) {
+      onlyExitOrHelp = false
+      continue
+    }
+    // `-C <conditions>` accepts a separate value; options like -e/-p/-r were
+    // already rejected above so they cannot consume a value here.
+    if (value === '-C') {
+      onlyExitOrHelp = false
+      const next = values[i + 1] ?? ''
+      if (!next || next.startsWith('-')) return false
+      i += 1
+      continue
+    }
+    return false
+  }
+  return sawExitOrHelp && onlyExitOrHelp
+}
+
+function pythonShortConsumesNext(value: string): boolean {
+  const cluster = value.slice(1)
+  for (let i = 0; i < cluster.length; i += 1) {
+    const ch = cluster[i]
+    if (ch === 'W' || ch === 'X') return i === cluster.length - 1
+  }
+  return false
+}
+
+/**
+ * Fail-closed python option screening: auto-allow requires reaching a real
+ * non-`-` relative script operand. `-` (stdin program), absolute/pseudo paths
+ * (`/dev/stdin`, `/proc/self/fd/0`), interactive `-i` clusters, bare `python3`,
+ * and options-only invocations are rejected, except pure
+ * `-V`/`--version`/`-h`/`--help`.
+ */
+function hasSafePythonArgs(values: string[]): boolean {
+  let sawExitOrHelp = false
+  let onlyExitOrHelp = true
+  for (let i = 0; i < values.length; i += 1) {
+    const value = values[i] ?? ''
+    if (value === '-') return false
+    if (!value.startsWith('-')) return isSafeScriptOperand(value)
+    if (value === '--') {
+      const next = values[i + 1] ?? ''
+      return isSafeScriptOperand(next)
+    }
+    // Reject inline `-c`, module `-m`, and interactive `-i` (lowercase; keep
+    // uppercase `-I` isolated mode).
+    if (/^-[^-]*[cmi]/.test(value)) return false
+    if (value.startsWith('--')) {
+      const eqIndex = value.indexOf('=')
+      const name = eqIndex === -1 ? value : value.slice(0, eqIndex)
+      if (PYTHON_EXIT_OR_HELP_OPTIONS.has(name)) {
+        if (eqIndex !== -1) return false
+        sawExitOrHelp = true
+        continue
+      }
+      if (PYTHON_VALUE_LONG_OPTIONS.has(name)) {
+        onlyExitOrHelp = false
+        if (eqIndex === -1) {
+          const next = values[i + 1] ?? ''
+          if (!next || next.startsWith('-')) return false
+          i += 1
+        }
+        continue
+      }
+      return false
+    }
+    if (PYTHON_EXIT_OR_HELP_OPTIONS.has(value)) {
+      sawExitOrHelp = true
+      continue
+    }
+    onlyExitOrHelp = false
+    const next = values[i + 1] ?? ''
+    if (pythonShortConsumesNext(value)) {
+      if (!next || next.startsWith('-')) return false
+      i += 1
+    }
+  }
+  return sawExitOrHelp && onlyExitOrHelp
+}
+
+/**
+ * GNU tar accepts unambiguous long-option abbreviations (e.g.
+ * `--checkpoint-act`, `--to-comman`), so block long tokens whose option name is
+ * a prefix of (or extends) a known command-hook option.
+ */
+function isBlockedTarLongOption(value: string): boolean {
+  if (!value.startsWith('--')) return false
+  const eq = value.indexOf('=')
+  const name = eq === -1 ? value : value.slice(0, eq)
+  if (name.length <= 2) return false
+  return TAR_BLOCKED_LONG_OPTIONS.some(
+    (option) => name.startsWith(option) || option.startsWith(name),
+  )
+}
+
+/**
+ * Conservative per-binary argument screening for auto-allowed dev commands.
+ * Rejects inline eval/preload/module flags for node/python, find exec/delete
+ * actions, and tar command hooks. Rejected commands fall through to the host
+ * prompt instead of being auto-allowed.
+ */
+function hasSafeArguments(binary: string, args: StrictShellToken[]): boolean {
+  const values = args.map((token) => (token.kind === 'word' ? token.value : ''))
+  switch (binary) {
+    case 'node':
+      return hasSafeNodeArgs(values)
+    case 'python':
+    case 'python3':
+      // Script invocation (`python3 script.py`) stays allowed; inline code,
+      // module execution, and stdin programs do not. Python accepts clustered
+      // short options (`-Bc`, `-uc`, `-Bm`), so reject any single-dash token
+      // containing c or m anywhere in the cluster/attached argument. Screening
+      // stops at the first non-option script operand, so ordinary script args
+      // (e.g. `python3 script.py -m foo`) remain allowed.
+      return hasSafePythonArgs(values)
+    case 'find':
+      return !values.some(
+        (value) =>
+          value === '-delete' ||
+          value === '-fls' ||
+          value === '-exec' ||
+          value === '-execdir' ||
+          value === '-ok' ||
+          value === '-okdir' ||
+          value.startsWith('-fprint'),
+      )
+    case 'tar':
+      return !values.some(
+        (value) =>
+          isBlockedTarLongOption(value) ||
+          // Short option `-I <program>` / `-F <info-script>`, including clusters
+          // and attached arguments (`-I./evil`, `-F./x`, `-czIf`).
+          /^-[^-]*[IF]/.test(value),
+      )
+    default:
+      return true
+  }
+}
+
+/** Check if a command is a standard dev command within workspace. */
+export function isSafeDevCommand(command: string): boolean {
+  if (!command.trim()) return false
+  if (isDangerousCommand(command)) return false
+
+  // Host OpenCode v2.4.0/2.4.4 asks when a shell command matches its shell
+  // deny patterns; unparseable/unsafe syntax is never auto-allowed here and
+  // stays in passthrough so that host prompt is preserved.
+  const segments = splitStrictSegments(command)
+  if (!segments) return false
+
+  for (const segment of segments) {
+    let index = 0
+    while (index < segment.length && isAllowedEnvAssignment(segment[index])) {
+      index += 1
+    }
+    const commandToken = segment[index]
+    if (commandToken?.kind !== 'word' || commandToken.quoted) return false
+    // Bare command names only: reject path-qualified binaries
+    // (/abs/evil/node, ../evil/node, ./script) from auto-allow -> passthrough.
+    const binary = commandToken.value
+    if (!binary || binary.includes('/')) return false
+    if (!SAFE_DEV_BINARIES.has(binary)) return false
+    if (!hasSafeArguments(binary, segment.slice(index + 1))) return false
+    // Defense-in-depth: a direct caller cannot auto-allow a full-suite segment.
+    if (matchesUnconstrainedSuiteSegment(segment)) return false
   }
 
   return true
+}
+
+function matchesUnconstrainedSuiteSegment(segment: StrictShellToken[]): boolean {
+  const commandTokens = stripAnyEnvAssignments(segment)
+  if (commandTokens.length === 0) return false
+  const words = commandTokens.map((token) => (token.kind === 'word' ? token.value : ''))
+  if (words.some((word) => word === '')) return false
+  const [cmd] = words
+  if (!cmd) return false
+
+  // Unconstrained npm test (without arguments or slice flags).
+  // Matches: npm test, npm run test, npm test:all, npm run test:all (plus
+  // pnpm/yarn/bun equivalents) with an optional trailing `--`.
+  if (cmd === 'npm' || cmd === 'pnpm' || cmd === 'yarn' || cmd === 'bun') {
+    let rest = words.slice(1)
+    if (rest[0] === 'run') rest = rest.slice(1)
+    if (rest.length === 2 && rest[1] === '--') rest = rest.slice(0, 1)
+    return rest.length === 1 && (rest[0] === 'test' || rest[0] === 'test:all')
+  }
+
+  // Unconstrained bare pytest (no args; extra args currently count as scoped,
+  // without deeper slice-argument validation — that is a follow-up).
+  if (cmd === 'pytest') return words.length === 1
+  if ((cmd === 'python' || cmd === 'python3') && words.length === 3) {
+    // python accepts clustered short options for -m (e.g. `-Bm pytest`).
+    return /^-[^-]*m/.test(words[1] ?? '') && words[2] === 'pytest'
+  }
+
+  // Unconstrained cargo test.
+  if (cmd === 'cargo') return words.length === 2 && words[1] === 'test'
+
+  // Unconstrained vitest or jest (without file path or filter).
+  let rest = words
+  if (rest[0] === 'npx') rest = rest.slice(1)
+  if (rest[0] === 'vitest' || rest[0] === 'jest') {
+    return rest.length === 1 || (rest.length === 2 && rest[1] === 'run')
+  }
+
+  return false
 }
 
 /**
@@ -214,33 +976,18 @@ export function isSafeDevCommand(command: string): boolean {
  * massive latency, timeouts, and token waste (Issue #437). Auto-permissions
  * holds these in 'ask' so agents cannot silently burn minutes running hundreds
  * of unrelated tests without explicit user intent or visible scope justification.
+ *
+ * Detection is token-aware and PER SEGMENT after stripping any env prefix, so
+ * compound or env-prefixed calls (`FOO=1 npm test`, `git status && npm test`,
+ * `CI=1 npm run test:all`) are detected while a single focused slice
+ * (`npm run test:slice`) remains allowed.
  */
 export function isUnconstrainedTestSuite(command: string): boolean {
   const trimmed = command.trim()
   if (!trimmed) return false
-
-  // Unconstrained npm test (without arguments or slice flags)
-  // Matches: npm test, npm run test, npm run test:all, pnpm test, yarn test, bun test
-  if (/^(npm|pnpm|yarn|bun)\s+(run\s+)?(test|test:all)(\s+--)?\s*$/.test(trimmed)) {
-    return true
-  }
-
-  // Unconstrained pytest (without -k, -m, or specific test path)
-  if (/^(python3?\s+-m\s+)?pytest\s*$/.test(trimmed)) {
-    return true
-  }
-
-  // Unconstrained vitest or jest (without file path or filter)
-  if (/^(npx\s+)?(vitest|jest)(\s+run)?\s*$/.test(trimmed)) {
-    return true
-  }
-
-  // Unconstrained cargo test
-  if (/^cargo\s+test\s*$/.test(trimmed)) {
-    return true
-  }
-
-  return false
+  const segments = splitStrictSegments(trimmed)
+  if (!segments) return false
+  return segments.some((segment) => matchesUnconstrainedSuiteSegment(segment))
 }
 
 /**
@@ -356,13 +1103,18 @@ function evaluateAutoPermissionInner(
     return { decision: 'allow', reason: 'safe-read-action' }
   }
 
-  // 3b. OpenCode Code Mode (`execute`) runs JS against already-gated tools
+  // 3b. OpenCode Code Mode (`execute`) runs JS against host-gated tools.
+  // Host v2.4.0/2.4.4 evaluates each invoked tool individually; auto-allowing
+  // the execute envelope would bypass those per-tool approvals, so pass through.
   if (action === 'execute') {
-    event.effect = 'allow'
-    return { decision: 'allow', reason: 'code-mode-execute' }
+    return { decision: 'passthrough', reason: 'code-mode-execute-passthrough' }
   }
 
-  // 4. Shell commands
+  // 4. Shell commands. Host v2.4.0/2.4.4 asks on shell commands matched by its
+  // shell deny patterns; unparseable/unsafe syntax must never reach the
+  // safe-dev allow below, so it falls through to passthrough (host prompt).
+  // Ordering is fixed: dangerous deny -> per-segment unconstrained-suite ask
+  // (env-stripped, compound-safe) -> safe-dev allow -> passthrough.
   if (action === 'bash' || action === 'shell') {
     const rawCmd =
       Array.isArray(event.resources) && typeof event.resources[0] === 'string'
@@ -388,6 +1140,9 @@ function evaluateAutoPermissionInner(
         }
       }
 
+      // isSafeDevCommand only returns true for well-formed commands whose every
+      // segment uses a bare SAFE_DEV_BINARIES name, an allowlisted env prefix,
+      // and safe arguments; everything else passes through to the host prompt.
       if (isSafeDevCommand(rawCmd)) {
         event.effect = 'allow'
         return { decision: 'allow', reason: 'safe-dev-command' }

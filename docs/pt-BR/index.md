@@ -31,6 +31,7 @@ O **Pantheon** é um framework de orquestração multi-agente para o **OpenCode*
 | Catálogo dos 8 agentes canônicos e seus arquivos | [Agentes & Skills](../agents/README.md) |
 | Níveis de permissão, portões de qualidade e limites operacionais | [Permissões, Portões & Delegação](../PERMISSIONS-QUALITY-DELEGATION.md) |
 | Comportamento no OpenCode 2.x: ciclo de vida, ferramentas nativas e despacho | [OpenCode 2.x](../opencode.md) |
+| Alinhamento ao OpenCode 2.6.0: o que mudou na v2.8.1 e o que ainda falta | [Alinhamento OpenCode 2.6.0](OPENCODE-2.6-ALIGNMENT.md) |
 
 ---
 

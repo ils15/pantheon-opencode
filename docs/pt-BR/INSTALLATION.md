@@ -120,6 +120,12 @@ pacote. Para restringir o Pantheon a um projeto, adicione a mesma entrada ao arr
 | `opencode plugin add pantheon-opencode@2.5.2` (versão exata) | Fixada. É o **único caminho de rollback** — veja a seção de atualização abaixo. |
 | `@latest`, uma faixa ou um branch Git | Atualiza no início e a cada 24 horas. |
 
+**Política mais estrita de `plugin.use` no OpenCode v2.5.0:** instalar o pacote
+npm (`pantheon-opencode`, opcionalmente fixado) é o caminho seguro. Instalações
+de plugin via Git/URL/alias exigem uma regra de allow exata: curingas não
+correspondem mais a specs Git/URL, e specs não interpretáveis são bloqueadas sob
+uma política de deny.
+
 ---
 
 ## Configuração
@@ -295,7 +301,7 @@ opencode plugin remove pantheon-opencode
 | Sidebar da TUI ausente | A TUI vem dentro do pacote e carrega no início do processo | Reinicie o OpenCode; confirme que `src/plugins/tui/dist/tui.js` existe no pacote instalado |
 | A instalação avisou `EBADENGINE` | Node abaixo de 26.3.0 | Troque o Node e reinstale; veja os pré-requisitos acima |
 | Servidores MCP não sobem | O registro de MCP é manual — o Pantheon não escreve config `mcp` | Veja [MCP](MCP.md) |
-| Delegação em background indisponível | A versão/runtime de host ativa não a expõe | Confira o schema de tools do runtime; defina `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true` apenas se aquele runtime documentar e exigir |
+| Delegação em background indisponível | A versão/runtime de host ativa não a expõe | Confira o schema de tools do runtime; sessões locais do OpenCode v2.6.0 podem criar e enviar mensagens a outras sessões diretamente sem flag, e o step runner do Pantheon usa as APIs nativas `ctx.session.*` |
 
 ### Instalar o Pantheon em Windows/WSL
 

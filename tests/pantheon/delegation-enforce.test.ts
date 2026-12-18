@@ -491,14 +491,16 @@ async function main() {
           'bash',
           'edit',
           'hashline_edit',
+          'pantheon_host_automations',
           'pantheon_model',
           'pantheon_worktree',
           'shell',
+          'subagent',
           'task',
           'write',
         ],
-        'host covers edit/write/bash/task — ast_rewrite, hashline_edit, pantheon_model, and shell are the plugin ' +
-          'tools the guard must add (all are write/execution surfaces)',
+        'host covers edit/write/bash/task/subagent — ast_rewrite, hashline_edit, pantheon_host_automations, ' +
+          'pantheon_model, and shell are the plugin tools the guard must add (all are write/execution surfaces)',
       )
 
       for (const agent of ['apollo']) {
@@ -828,6 +830,66 @@ async function main() {
       'zeus → general stays denied even with the predicate wired',
     )
   })
+
+  await testAsync(
+    'read-only session is denied the native V2 subagent tool (v2.6.0 tool name)',
+    async () => {
+      readOnlyRegistry.clear()
+      readOnlyRegistry.register('ses_ro_subagent', { agent: 'apollo' })
+      const guard = makeGuard()
+      const err = await runGuard(guard, 'subagent', 'ses_ro_subagent')
+      assert.ok(err, 'native subagent must be denied in a read-only session')
+      assert.match(err?.message, /read-only/i)
+    },
+  )
+
+  await testAsync(
+    'subagent/task guard denies general/explore and child delegation at depth 2',
+    async () => {
+      const rootGuard = createEnforcementGuard({
+        getReadOnlySessions: () => new Set<string>(),
+        options: {
+          isRootSession: () => true,
+          getSessionAgent: () => 'zeus',
+          permissionTask: { '*': 'allow' },
+        },
+      })
+      for (const target of ['general', 'explore']) {
+        await assert.rejects(
+          rootGuard(
+            { tool: 'subagent', sessionID: 'ses-zeus', callID: `call-subagent-${target}` },
+            { args: { agent: target, subagent_join: true } },
+          ),
+          /delegation denied/,
+          `zeus → ${target} via native subagent must be denied`,
+        )
+      }
+      await rootGuard(
+        { tool: 'subagent', sessionID: 'ses-zeus', callID: 'call-subagent-apollo' },
+        { args: { agent: 'apollo', subagent_join: true } },
+      )
+
+      const childGuard = createEnforcementGuard({
+        getReadOnlySessions: () => new Set<string>(),
+        options: {
+          isChildSession: () => true,
+          isRootSession: () => false,
+          getSessionAgent: () => 'athena',
+          permissionTask: { '*': 'allow' },
+        },
+      })
+      for (const tool of ['task', 'subagent']) {
+        await assert.rejects(
+          childGuard(
+            { tool, sessionID: 'ses-grandchild', callID: `call-child-${tool}` },
+            { args: { agent: 'apollo', subagent_type: 'apollo' } },
+          ),
+          /child session/,
+          `depth-2 child must be denied ${tool}`,
+        )
+      }
+    },
+  )
 
   // ═══════════════════════════════════════════════════════════════════════
 

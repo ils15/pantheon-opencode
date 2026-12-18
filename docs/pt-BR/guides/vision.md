@@ -93,7 +93,36 @@ precedência completa, as regras de credencial e a cadeia de degradação estão
 
 ---
 
-## 5. Boas Práticas ao Trabalhar com a @aphrodite (Frontend)
+## 5. Geração de Mídia, Vídeo e Transcrição no Host (v2.6+, Feature-Detect)
+
+Hosts mais recentes do OpenCode podem expor ferramentas de mídia além da visão.
+O Pantheon usa essas ferramentas apenas quando a sessão atual as expõe — nunca
+como dependência obrigatória. Hosts antigos continuam com o fluxo existente de
+`vision_describe` e MCP.
+
+- **`generate_image`** — mockups, ilustrações e ativos visuais. Envie até **16
+  imagens de referência** junto com `aspect` e `resolution` (`1K`, `2K`, `4K`).
+  **Mantenha todas as imagens retornadas** (variantes são entregas, não rascunhos
+  descartáveis) e revise as imagens mantidas com a política de uma passada por imagem.
+- **`generate_video`** — a geração de vídeos roda como **job em segundo plano de
+  longa duração**, usando modelos de vídeo do provedor. Defina o modelo pela
+  configuração do host `experimental.video_generate.model` quando o padrão do
+  provedor não bastar; inicie o job e siga com outras tarefas em vez de bloquear
+  a sessão.
+- **`experimental.generate.transcription`** — **conversão de fala para texto** para
+  entradas de voz/áudio. Transcreva a gravação e trabalhe a partir do texto (ou
+  peça um resumo por escrito se a transcrição não estiver disponível).
+
+**Feature-detect e fallback:** confira as ferramentas expostas pela sessão antes de
+referenciar uma API de mídia; se a ferramenta não existir, use o fluxo atual de
+`vision_describe` / MCP / skill e informe o que foi ignorado. Não importe APIs do
+host em código de plugin ou ferramenta. Os prompts de aprovação humana do host para
+ações de imagem, vídeo e transcrição continuam valendo, e a aprovação cobre apenas
+aquela ação — nunca autoriza edições ou reversões não relacionadas.
+
+---
+
+## 6. Boas Práticas ao Trabalhar com a @aphrodite (Frontend)
 
 Ao enviar imagens para alterações visuais:
 * **Uma imagem é contexto, não autorização para reverter trabalho:** A `@aphrodite` compara a imagem com a UI existente e preserva o código funcional já implementado.

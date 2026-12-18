@@ -14,7 +14,10 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { isDelegationAllowed } from '../../../../src/pantheon/delegation-enforce.ts'
+import {
+  createEnforcementGuard,
+  isDelegationAllowed,
+} from '../../../../src/pantheon/delegation-enforce.ts'
 import {
   evaluateV2Delegation,
   isCallerAllowedToTarget,
@@ -96,6 +99,118 @@ export async function run(ctx) {
         'passthrough',
       )
     })
+
+    ctx.record.assertion('v2.6.0 depth-2 child cannot delegate even on an allowed edge', () => {
+      assert.equal(
+        evaluateV2Delegation(
+          {
+            sessionID: 'grandchild',
+            action: 'subagent',
+            resources: ['apollo'],
+            agent: 'zeus',
+            source: { type: 'tool', messageID: 'm-1', id: 'c-1' },
+          },
+          { id: 'grandchild', parentID: 'depth-1-session' },
+          undefined,
+          {
+            sessionID: 'grandchild',
+            messageID: 'm-1',
+            callID: 'c-1',
+            caller: 'zeus',
+            target: 'apollo',
+          },
+        ),
+        'deny',
+      )
+      for (const target of ['general', 'explore']) {
+        assert.equal(
+          evaluateV2Delegation(
+            { sessionID: 'grandchild', action: 'subagent', resources: [target], agent: 'athena' },
+            { id: 'grandchild', parentID: 'depth-1-session' },
+          ),
+          'deny',
+        )
+      }
+    })
+
+    ctx.record.assertion(
+      'v2.6.0 general spawning: Pantheon targets denied, native passthrough',
+      () => {
+        assert.equal(
+          evaluateV2Delegation(
+            {
+              sessionID: 'general-root',
+              action: 'subagent',
+              resources: ['apollo'],
+              agent: 'general',
+              source: { type: 'tool', messageID: 'm-2', id: 'c-2' },
+            },
+            { id: 'general-root' },
+            undefined,
+            {
+              sessionID: 'general-root',
+              messageID: 'm-2',
+              callID: 'c-2',
+              caller: 'general',
+              target: 'apollo',
+            },
+          ),
+          'deny',
+        )
+        for (const target of ['general', 'explore']) {
+          assert.equal(
+            evaluateV2Delegation(
+              {
+                sessionID: 'general-root',
+                action: 'subagent',
+                resources: [target],
+                agent: 'general',
+              },
+              { id: 'general-root' },
+            ),
+            'passthrough',
+          )
+        }
+      },
+    )
+
+    ctx.record.assertion('subagent_join presence does not change admission', () => {
+      assert.equal(
+        evaluateV2Delegation(
+          {
+            sessionID: 'root',
+            action: 'subagent',
+            resources: [{ target: 'apollo', subagent_join: true }],
+            agent: 'zeus',
+            subagent_join: true,
+            source: { type: 'tool', messageID: 'm-3', id: 'c-3' },
+          },
+          { id: 'root' },
+          undefined,
+          {
+            sessionID: 'root',
+            messageID: 'm-3',
+            callID: 'c-3',
+            caller: 'zeus',
+            target: 'apollo',
+          },
+        ),
+        'allow',
+      )
+    })
+
+    await ctx.record.assertionAsync(
+      'v2.6.0 native subagent tool is denied for a read-only session',
+      async () => {
+        const guard = createEnforcementGuard({
+          getReadOnlySessions: () => new Set(['ro-session']),
+        })
+        await assert.rejects(
+          guard({ tool: 'subagent', sessionID: 'ro-session', callID: 'c-ro' }),
+          /READ-ONLY/,
+        )
+      },
+    )
 
     // ── positive: host-version floor ─────────────────────────────────────
     ctx.record.assertion('an absent host version loads and reports hostVersion null', () => {

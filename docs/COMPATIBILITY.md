@@ -17,7 +17,8 @@ every other 2.x minor is **expected** to work on the same contract and is
 
 - **OpenCode 2.x** — supported. Expected to work on every 2.x minor, including
   minors released after this document was written; *measured* only on the hosts
-  in the evidence table (the newest is 2.3.2). 2.0 removed the OpenCode V1
+  in the evidence table (the newest is 2.6.0, a host-smoke measurement; see
+  its row). 2.0 removed the OpenCode V1
   contract entirely: the package registers only the host-native plugin surface
   described in [Architecture](ARCHITECTURE.md).
 - **Known broken: OpenCode 2.0.22.** It does not expose
@@ -58,6 +59,11 @@ skips its legacy-cleanup step; nothing else runs at install time. The
 optional `pantheon_cost` SQLite backend has a separate, lower capability
 threshold — `node:sqlite` on Node >= 22.5 — which does not lower the package
 floor.
+
+The pinned TUI dependency `@opentui/core@0.9.18` declares its own
+`engines.node` floor of `>=26.4.0`, above Pantheon's package floor `>=26.3.0`.
+The current development and CI runtime is Node 26.4.0; Node 26.3.x satisfies
+Pantheon's manifest but is outside OpenTUI's declared engine range.
 
 ## The host gate
 
@@ -137,6 +143,42 @@ If your config needs any of that, write it by hand. The modules survive under
 `scripts/install/` (`config-migration.mjs`, `mcp-permissions.mjs`), but no
 shipped code path calls them; only tests do.
 
+### Console workspace config precedence (OpenCode 2.6.0)
+
+OpenCode 2.6.0 applies Console workspace config (`model`, `default_agent`,
+`compaction`, `tool_output`, `media`, `warming`, `agents`) automatically through
+the host's config merge; user and project config still override it. Pantheon's
+agent transform treats that merged state as host-owned:
+
+- it mutates only its own roster agent IDs (`agents/roster.json`), provisioning
+  missing roster entries and leaving unknown Console/host agents untouched and
+  never removed. The one exception is the V1 cleanup, which still removes
+  agents whose IDs are in `LEGACY_AGENT_IDS` (`artemis`, `gaia`, `hephaestus`,
+  `mnemosyne`, `nyx`, `prometheus`, `talos`);
+- it preserves an explicit host/Console `default_agent`: `draft.default('zeus')`
+  is only called when the roster includes `zeus` **and** either an optional host
+  introspection getter/field reports no configured default **or** a
+  fresh-install marker is present. **In practice `draft.default('zeus')` is
+  effectively not set on real hosts, including fresh installs:** the pinned
+  `AgentDraft` type exposes only
+  setters (`default(id)`), and stock hosts provide neither default
+  introspection nor fresh-install signals, so Pantheon conservatively preserves
+  the host default instead of overwriting it. If you want Zeus as the default
+  agent, configure `default_agent` manually in your user or project config
+  (which overrides Console workspace config);
+- active-preset model overrides apply only to Pantheon roster agent IDs, never
+  to unknown/Console agents;
+- string `system` prompts are appended to (never replaced), and non-string
+  object/`SystemPart` shapes are left verbatim rather than overwritten.
+
+**Manual note — verify on real host v2.6.0:** the exact merge order between
+Console workspace config documents, the host's own agent transform, and plugin
+agent transforms is unconfirmed offline. The defensive behavior above is proven
+with the mocked Console draft in
+`tests/pantheon/console-precedence.test.ts`; confirm on a live v2.6.0 host that
+a Console `default_agent` and Console-defined agents survive a Pantheon load
+before treating that precedence as measured.
+
 ## Historical note: OpenCode 1.19.x (removed in 2.0)
 
 2.0 requires OpenCode 2.x. The V1 plugin line was removed. Of its old
@@ -173,11 +215,12 @@ it — `permission.evaluate` delegation-matrix enforcement. See
 ## TUI plugin: OpenTUI 0.8 requirement
 
 The `./tui` surface is built against `@opentui/core` and `@opentui/solid`
-**0.9.9** (`src/plugins/tui/package.json`), above the `>=0.8.0` floor the host
+**0.9.18** (`src/plugins/tui/package.json`), above the `>=0.8.0` floor the host
 raised for TUI plugins in OpenCode 2.2.3 — no 0.8 migration is outstanding. It
 imports only `useKeyboard` and `useTerminalDimensions` from `@opentui/solid`
 and touches neither the `ScrollBox` facade nor the `RenderContext`
-clock/`onAnimationTick` APIs that 0.8 changed.
+clock/`onAnimationTick` APIs that 0.8 changed. `@opentui/core@0.9.18` declares
+`engines.node >=26.4.0`; see [Node runtime floor](#node-runtime-floor).
 
 ## Verified versions (evidence)
 
@@ -196,14 +239,38 @@ explicitly so the gap is visible instead of being implied as coverage.
 | `2.1.3` | 2.x | `bench/results/p05-permission-matrix-2026-10-22.md` |
 | `2.3.2` | 2.x | E2E sandbox verification for `v2.2.0` (`memory_*`, `goal_*`, `code_*`, `hashline_edit`, `step_ledger`, `worktrees`, TUI `Dispatch` & `Todo`) |
 | `2.4.x` | 2.x | **Not measured.** No gate row, no bench record, no sandbox run in this repository names a 2.4 host. Expected to work on the same contract; treated as unverified, not as covered. |
-| `2.5.x` | 2.x | **Not measured.** The release `host` gate pins its matrix to `2.0.29` and `2.1.3` (`DEFAULT_MATRIX`, `scripts/release-gates.mjs`), so the 2.5.2 release validated its package against those hosts, not against a 2.5 host: that gate's `host.json` records only the two pinned rows. The host on the development PATH reports `opencode v2.5.0` — a version reading, not a compatibility measurement. |
+| `2.5.x` | 2.x | **Not measured.** At the 2.5.2 release the `host` gate pinned its matrix to `2.0.29` and `2.1.3` (`DEFAULT_MATRIX`, `scripts/release-gates.mjs`), so that release validated its package against those hosts, not against a 2.5 host: its `host.json` records only the two pinned rows. The host on the development PATH reported `opencode v2.5.0` — a version reading, not a compatibility measurement. |
+| `2.6.0` | 2.x | **Host smoke measured; release gate run pending.** On 2026-12-17 `scripts/host-acceptance-smoke.mjs` passed against `opencode v2.6.0` (`version`, `tty`, and `serve`: the repo plugin loaded via `opencode serve` and created a session). A `2.6.0` boundary row is now in `DEFAULT_MATRIX` (`scripts/release-gates.mjs`) and the release workflow; the sandbox/tarball `host` gate measurement has not been recorded yet. |
 
 The table above is a measurement record, not a release checklist. A new 2.x
 minor is supported on release day; measuring it is optional evidence work, and
 an unmeasured minor is reported here as unmeasured rather than implied to be
 covered. If a 2.4/2.5 row matters for a release, add it to
 `DEFAULT_MATRIX` in `scripts/release-gates.mjs` and record the gate output —
-that is what produces a row.
+that is what produces a row. The `2.6.0` boundary row was added on 2026-12-17
+after the host smoke passed; its first release-gate output is still pending.
+
+## Pin policy and 2.4.1–2.6.0 capability shims
+
+Registry check on 2026-12-17: `@opencode-ai/plugin` and `@opencode-ai/sdk` are
+still latest at `1.19.6` (the current pins); `@opencode/plugin` is pinned at
+`2.4.1` while `2.6.0`/`2.6.1` are published. The `@opencode/plugin` pin is
+**kept at 2.4.1**, not bumped: 2.6.x drops the legacy `./gui` export surface
+that the current TUI GUI bundle still imports and moves the shared
+`@opencode/*` runtime stack to 2.6.x, while the TUI workspace carries its own
+pin and lock. No OpenCode 2.6 runtime API is required by this package.
+
+OpenCode 2.4.1–2.6.0 surfaces are instead exposed to TypeScript through the
+optional structural interfaces and presence helpers in
+`src/pantheon/host-capabilities.ts`: `session.form`, the `experimental.step`
+session hook, `context.tool.call`, `ctx.experimental.automation`, plugin tool
+`options.codemode`, `model.list`, and `Host.Entrypoints` GUI formats
+(`psychoscript` manifest / `legacy-cjs` file). The helpers
+(`hasForm`, `hasStepHook`, `hasAutomation`, `hasToolCall`,
+`hasModelCatalog`) return `false` on old, partial, malformed or throwing host
+contexts and never call host methods. Callers must feature-detect and fall
+back; 2.6-only types are never imported at runtime. Revisit the pin when the
+GUI workspace migrates off the legacy `./gui` entrypoints.
 
 ## End of life and known issues
 

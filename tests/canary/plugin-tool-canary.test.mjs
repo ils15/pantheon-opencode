@@ -127,6 +127,13 @@ import { fileURLToPath } from 'node:url'
 // pure shape converter reduces to identity here.
 const migrateV1toV2 = ({ permission }) => ({ permissions: permission })
 
+// Node >=26.3 strips TypeScript types natively; the hermetic policy canary
+// below imports the shipped modules directly, without a tsx wrapper.
+import { createEnforcementGuard } from '../../src/pantheon/delegation-enforce.ts'
+import {
+  evaluateV2Delegation,
+  V2SubagentOriginRegistry,
+} from '../../src/pantheon/delegation-policy.ts'
 import {
   assertOpenCodeVersion,
   canarySandboxCleanup,
@@ -950,10 +957,18 @@ function writePlugins(
       '        transform: kind(ctx.tool && ctx.tool.transform),',
       '        hook: kind(ctx.tool && ctx.tool.hook),',
       '        list: kind(ctx.tool && ctx.tool.list),',
+      '        call: kind(ctx.tool && ctx.tool.call),',
       '      },',
       '      event: { subscribe: kind(ctx.event && ctx.event.subscribe) },',
       '      experimental: {',
       '        nativeDecisions: kind(ctx.experimental && ctx.experimental.generate && ctx.experimental.generate.decisions),',
+      '        automation: {',
+      '          type: kind(ctx.experimental && ctx.experimental.automation),',
+      '          create: kind(ctx.experimental && ctx.experimental.automation && ctx.experimental.automation.create),',
+      '          list: kind(ctx.experimental && ctx.experimental.automation && ctx.experimental.automation.list),',
+      '          update: kind(ctx.experimental && ctx.experimental.automation && ctx.experimental.automation.update),',
+      '          delete: kind(ctx.experimental && ctx.experimental.automation && ctx.experimental.automation.delete),',
+      '        },',
       '      },',
       '      permission: {',
       '        hook: kind(ctx.permission && ctx.permission.hook),',
@@ -970,6 +985,16 @@ function writePlugins(
       '        generate: kind(ctx.session && ctx.session.generate),',
       '        remove: kind(ctx.session && ctx.session.remove),',
       '        get: kind(ctx.session && ctx.session.get),',
+      '        keys: Object.keys(ctx.session ?? {}).sort(),',
+      '        interrupt: kind(ctx.session && ctx.session.interrupt),',
+      '        form: {',
+      '          type: kind(ctx.session && ctx.session.form),',
+      '          list: kind(ctx.session && ctx.session.form && ctx.session.form.list),',
+      '          create: kind(ctx.session && ctx.session.form && ctx.session.form.create),',
+      '          get: kind(ctx.session && ctx.session.form && ctx.session.form.get),',
+      '          reply: kind(ctx.session && ctx.session.form && ctx.session.form.reply),',
+      '          cancel: kind(ctx.session && ctx.session.form && ctx.session.form.cancel),',
+      '        },',
       '      },',
       '      model: { list: kind(ctx.model && ctx.model.list) },',
       '      aisdk: {',
@@ -1186,6 +1211,9 @@ function writePlugins(
       '              id: tool.id,',
       '              keys: Object.keys(tool).sort(),',
       '              hasOutput: Object.hasOwn(tool, "output"),',
+      '              hasOptions: Object.hasOwn(tool, "options"),',
+      '              optionsKeys: tool.options && typeof tool.options === "object" ? Object.keys(tool.options).sort() : [],',
+      '              codemode: kind(tool.options && tool.options.codemode),',
       '            })),',
       '          },',
       '          null,',
@@ -4899,6 +4927,106 @@ test('the canary detects the missing output descriptor on invocation', {
   assert.ok(
     mutantOutput.includes(NO_OUTPUT_SCHEMA_ERROR) || mutantOutput.includes(MISSING_OUTPUT_ERROR),
     `the missing output descriptor did not surface the host output-contract failure: ${JSON.stringify({ good: mutant.good, goodText: mutant.goodText, afterGoodRef: mutant.afterGoodRef })}`,
+  )
+})
+
+test('delegation policy holds under v2.6.0 depth-2, general spawn and subagent_join', async () => {
+  const registry = new V2SubagentOriginRegistry()
+  const origin = registry.capture({
+    tool: 'subagent',
+    sessionID: 'root',
+    messageID: 'message-join',
+    id: 'call-join',
+    agent: 'zeus',
+    input: { agent: 'apollo', subagent_join: true },
+  })
+  assert.ok(origin, 'subagent_join flag must not break origin capture')
+  const allowed = {
+    sessionID: 'root',
+    action: 'subagent',
+    resources: [{ target: 'apollo' }],
+    agent: 'zeus',
+    subagent_join: true,
+    source: { type: 'tool', messageID: 'message-join', id: 'call-join' },
+  }
+  assert.equal(
+    evaluateV2Delegation(allowed, { id: 'root' }, undefined, origin),
+    'allow',
+    'root zeus → apollo remains allowed with subagent_join present',
+  )
+
+  assert.equal(
+    evaluateV2Delegation(
+      {
+        sessionID: 'grandchild',
+        action: 'subagent',
+        resources: ['apollo'],
+        agent: 'zeus',
+        source: { type: 'tool', messageID: 'message-2', id: 'call-2' },
+      },
+      { id: 'grandchild', parentID: 'depth-1-session' },
+      undefined,
+      {
+        sessionID: 'grandchild',
+        messageID: 'message-2',
+        callID: 'call-2',
+        caller: 'zeus',
+        target: 'apollo',
+      },
+    ),
+    'deny',
+    'a depth-2 child session cannot delegate even on an allowed root edge',
+  )
+
+  for (const target of ['general', 'explore']) {
+    assert.equal(
+      evaluateV2Delegation(
+        { sessionID: 'grandchild', action: 'subagent', resources: [target], agent: 'athena' },
+        { id: 'grandchild', parentID: 'depth-1-session' },
+      ),
+      'deny',
+      `a depth-2 roster caller cannot reach ${target}`,
+    )
+    assert.equal(
+      evaluateV2Delegation(
+        { sessionID: 'general-root', action: 'subagent', resources: [target], agent: 'general' },
+        { id: 'general-root' },
+      ),
+      'passthrough',
+      `native general spawning ${target} stays host-owned (v2.6.0 general can spawn children)`,
+    )
+  }
+
+  assert.equal(
+    evaluateV2Delegation(
+      {
+        sessionID: 'general-root',
+        action: 'subagent',
+        resources: ['apollo'],
+        agent: 'general',
+        source: { type: 'tool', messageID: 'message-3', id: 'call-3' },
+      },
+      { id: 'general-root' },
+      undefined,
+      {
+        sessionID: 'general-root',
+        messageID: 'message-3',
+        callID: 'call-3',
+        caller: 'general',
+        target: 'apollo',
+      },
+    ),
+    'deny',
+    'general cannot dispatch Pantheon agents',
+  )
+
+  const guard = createEnforcementGuard({
+    getReadOnlySessions: () => new Set(['ro-session']),
+  })
+  await assert.rejects(
+    guard({ tool: 'subagent', sessionID: 'ro-session', callID: 'call-ro-subagent' }),
+    /READ-ONLY/,
+    'a read-only session cannot spawn children through the native subagent tool',
   )
 })
 

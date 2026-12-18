@@ -25,6 +25,15 @@
  * - otherwise (cron/event/never-run interval) the display says
  *   "next computed by runner" (`runner`) — cron next-run replication is
  *   deliberately NOT done here.
+ *
+ * Host mirror honesty (OpenCode 2.6+ host automations bridge): a non-empty
+ * `hostAutomationId` means the host automation scheduler owns the schedule.
+ * Pantheon's local runner skips its timer/events (fire returns
+ * `skipped_mirrored`), so the TUI must NOT show the entry as locally enabled
+ * or surface a possibly stale persisted `nextRunAt`; it shows
+ * "scheduled by host" (`host`) and labels the source as mirrored. Marker
+ * fields are read defensively (partial/malformed markers never corrupt the
+ * store; missing markers keep the local behavior).
  */
 
 import { existsSync, readFileSync } from 'node:fs'
@@ -38,7 +47,28 @@ export const SCHEDULES_MAX_LISTED = 50
 export const SCHEDULES_SCHEMA_VERSION = 1
 
 export type ScheduleKind = 'cron' | 'interval' | 'event' | 'unknown'
-export type ScheduleNextRunSource = 'stored' | 'derived-interval' | 'runner' | 'none'
+export type ScheduleNextRunSource = 'stored' | 'derived-interval' | 'runner' | 'none' | 'host'
+export type ScheduleSource = 'local' | 'host'
+
+export const SCHEDULE_SOURCE_TEXT: Readonly<Record<ScheduleSource, string>> = Object.freeze({
+  local: 'local runner',
+  host: 'mirrored to host automation',
+})
+
+/**
+ * True when a persisted record carries a non-empty `hostAutomationId`
+ * (same predicate as the server's `isHostMirrored`, replicated locally).
+ */
+export function isHostMirroredSchedule(record: { readonly hostAutomationId?: unknown }): boolean {
+  return typeof record.hostAutomationId === 'string' && record.hostAutomationId.trim() !== ''
+}
+
+/** Describe who owns scheduling for a persisted schedule record. */
+export function describeScheduleSource(record: {
+  readonly hostAutomationId?: unknown
+}): ScheduleSource {
+  return isHostMirroredSchedule(record) ? 'host' : 'local'
+}
 
 export interface ScheduleEntry {
   readonly id: string
@@ -48,14 +78,25 @@ export interface ScheduleEntry {
   readonly timezone: string | undefined
   readonly triggerEvents: readonly string[]
   readonly enabled: boolean
-  /** `enabled` unless the persisted record says `enabled: false`. */
+  /**
+   * Display status: `enabled`, `disabled`, or `mirrored to host automation`
+   * (mirrored entries are host-owned and never displayed as locally enabled;
+   * disabled always wins).
+   */
   readonly enabledText: string
+  /** True when `hostAutomationId` marker is present (host owns scheduling). */
+  readonly hostMirrored: boolean
+  readonly hostAutomationId: string | undefined
+  readonly hostAutomationHash: string | undefined
+  readonly hostAutomationSyncedAt: number | undefined
+  readonly source: ScheduleSource
+  readonly sourceText: string
   readonly maxRunsPerWindow: number | undefined
   readonly windowMs: number | undefined
   readonly lastRunAt: number | undefined
   readonly runCount: number | undefined
   readonly lastOutcome: string | undefined
-  /** ISO text of the persisted `nextRunAt`, when stored. */
+  /** ISO text of the persisted `nextRunAt`, when stored (hidden if mirrored). */
   readonly nextRunAtText: string | undefined
   /** Honest next-run display text (see module header). */
   readonly nextRunText: string
@@ -92,7 +133,13 @@ export function scheduleNextRunDisplay(record: {
   readonly intervalMs?: number | undefined
   readonly nextRunAt?: number | undefined
   readonly lastRunAt?: number | undefined
+  readonly enabled?: boolean | undefined
+  readonly hostAutomationId?: unknown
 }): { readonly text: string; readonly source: ScheduleNextRunSource } {
+  if (isHostMirroredSchedule(record)) {
+    if (record.enabled === false) return { text: '—', source: 'none' }
+    return { text: 'scheduled by host', source: 'host' }
+  }
   const stored = finiteNumber(record.nextRunAt)
   if (stored !== undefined) return { text: isoText(stored), source: 'stored' }
   const intervalMs = finiteNumber(record.intervalMs)
@@ -104,6 +151,10 @@ export function scheduleNextRunDisplay(record: {
     return { text: 'next computed by runner', source: 'runner' }
   }
   return { text: '—', source: 'none' }
+}
+
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() !== '' ? value : undefined
 }
 
 function corruptLoad(error: string): SchedulesLoad {
@@ -136,9 +187,17 @@ function toEntry(record: Record<string, unknown>): ScheduleEntry {
           ? 'event'
           : 'unknown'
   const action = isRecord(record.action) ? record.action : undefined
+  const hostAutomationId = nonEmptyString(record.hostAutomationId)
+  const hostAutomationHash = nonEmptyString(record.hostAutomationHash)
+  const hostAutomationSyncedAt = finiteNumber(record.hostAutomationSyncedAt)
+  const hostMirrored = hostAutomationId !== undefined
+  const source: ScheduleSource = hostMirrored ? 'host' : 'local'
+  const enabled = record.enabled !== false
   const next = scheduleNextRunDisplay({
+    ...(enabled ? {} : { enabled: false }),
     ...(cron !== undefined ? { cron } : {}),
     ...(intervalMs !== undefined ? { intervalMs } : {}),
+    ...(hostAutomationId !== undefined ? { hostAutomationId } : {}),
     ...(finiteNumber(record.nextRunAt) !== undefined
       ? { nextRunAt: finiteNumber(record.nextRunAt) }
       : {}),
@@ -146,6 +205,7 @@ function toEntry(record: Record<string, unknown>): ScheduleEntry {
       ? { lastRunAt: finiteNumber(record.lastRunAt) }
       : {}),
   })
+  const storedNext = finiteNumber(record.nextRunAt)
   return {
     id: String(record.id),
     kind,
@@ -154,17 +214,20 @@ function toEntry(record: Record<string, unknown>): ScheduleEntry {
     timezone:
       typeof record.timezone === 'string' && record.timezone !== '' ? record.timezone : undefined,
     triggerEvents,
-    enabled: record.enabled !== false,
-    enabledText: record.enabled === false ? 'disabled' : 'enabled',
+    enabled,
+    enabledText: !enabled ? 'disabled' : hostMirrored ? 'mirrored to host automation' : 'enabled',
+    hostMirrored,
+    hostAutomationId,
+    hostAutomationHash,
+    hostAutomationSyncedAt,
+    source,
+    sourceText: SCHEDULE_SOURCE_TEXT[source],
     maxRunsPerWindow: finiteNumber(record.maxRunsPerWindow),
     windowMs: finiteNumber(record.windowMs),
     lastRunAt: finiteNumber(record.lastRunAt),
     runCount: finiteNumber(record.runCount),
     lastOutcome: typeof record.lastOutcome === 'string' ? record.lastOutcome : undefined,
-    nextRunAtText:
-      finiteNumber(record.nextRunAt) !== undefined
-        ? isoText(finiteNumber(record.nextRunAt) as number)
-        : undefined,
+    nextRunAtText: !hostMirrored && storedNext !== undefined ? isoText(storedNext) : undefined,
     nextRunText: next.text,
     nextRunSource: next.source,
     actionKind: typeof action?.kind === 'string' ? action.kind : undefined,

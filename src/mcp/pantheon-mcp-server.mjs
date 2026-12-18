@@ -25,9 +25,10 @@ import {
   realpathSync,
   writeFileSync,
 } from 'node:fs'
-import { basename, dirname, extname, join, resolve, sep } from 'node:path'
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
+import { load as parseYaml } from 'js-yaml'
 import { ensureLegacyStoresMigratedOnce } from '../pantheon/legacy-store-migration.mjs'
 import {
   addMemoryEdge,
@@ -128,6 +129,24 @@ for (let i = 0; i < args.length; i++) {
     i++
   }
 }
+
+// ── MCP skills extension (OpenCode v2.6 `io.modelcontextprotocol/skills`) ──
+//
+// OpenCode v2.6 discovers server skills through the MCP `skills` extension
+// (`skills/list`, `skills/get`, and skill resource reads). Advertising it is
+// opt-in (`PANTHEON_MCP_SKILLS=1`) so older hosts and the default `pantheon://skills`
+// resource fallback keep their exact historical handshake and behavior.
+const MCP_SKILLS_EXTENSION_ID = 'io.modelcontextprotocol/skills'
+
+function isEnvEnabled(name) {
+  const raw = process.env[name]
+  if (typeof raw !== 'string') return false
+  return ['1', 'true', 'on', 'yes'].includes(raw.trim().toLowerCase())
+}
+
+const SKILLS_EXTENSION_ENABLED =
+  isEnvEnabled('PANTHEON_MCP_SKILLS') &&
+  (serverType === 'all' || serverType === 'pantheon-resources')
 
 // ── Path Helpers ───────────────────────────────────────────────────────
 
@@ -458,6 +477,128 @@ function getResourcesForServer(type) {
       mimeType: 'text/yaml',
     },
   ]
+}
+
+// ── MCP Skills Extension Catalog ───────────────────────────────────────
+
+const SKILL_DIR_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+
+function parseSkillFrontmatter(text) {
+  const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
+  if (!match) return null
+  try {
+    const parsed = parseYaml(match[1])
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed
+  } catch {
+    /* malformed frontmatter: skip the skill instead of failing the handshake */
+  }
+  return null
+}
+
+function walkSkillFiles(dir) {
+  const files = []
+  const visit = (current) => {
+    let entries
+    try {
+      entries = readdirSync(current, { withFileTypes: true })
+    } catch {
+      return
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name))
+    for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue
+      const full = join(current, entry.name)
+      if (entry.isDirectory()) visit(full)
+      else if (entry.isFile()) files.push(full)
+    }
+  }
+  visit(dir)
+  return files
+}
+
+function encodeUriPath(relativePath) {
+  return relativePath
+    .split('/')
+    .map((segment) => encodeURIComponent(segment))
+    .join('/')
+}
+
+/**
+ * Build the MCP skills extension catalog from bundled `src/skills/*`.
+ * Each entry follows `io.modelcontextprotocol/skills` (skills/list entry):
+ * `{ uri, frontmatter, resources: [{ uri, digest, size }] }`, with static
+ * resources only (OpenCode rejects `resources: "dynamic"` and requires the
+ * `SKILL.md` manifest resource). Returns the catalog plus a URI -> file map
+ * for `resources/read`.
+ */
+function loadMcpSkillsCatalog() {
+  const skillsDir = join(ROOT, 'src', 'skills')
+  const skills = []
+  const filesByUri = new Map()
+  if (!existsSync(skillsDir)) return { skills, filesByUri }
+
+  let skillNames
+  try {
+    skillNames = readdirSync(skillsDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .filter((name) => SKILL_DIR_NAME_RE.test(name))
+      .sort((a, b) => a.localeCompare(b))
+  } catch {
+    return { skills, filesByUri }
+  }
+
+  for (const name of skillNames) {
+    const skillDir = join(skillsDir, name)
+    const skillMdPath = join(skillDir, 'SKILL.md')
+    if (!existsSync(skillMdPath)) continue
+
+    let skillMdText
+    try {
+      skillMdText = readFileSync(skillMdPath, 'utf8')
+    } catch {
+      continue
+    }
+    const frontmatter = parseSkillFrontmatter(skillMdText)
+    if (
+      !frontmatter ||
+      frontmatter.name !== name ||
+      typeof frontmatter.description !== 'string' ||
+      frontmatter.description.length === 0 ||
+      [...frontmatter.description].length > 1024
+    ) {
+      continue
+    }
+
+    const files = []
+    for (const filePath of walkSkillFiles(skillDir)) {
+      let data
+      try {
+        data = readFileSync(filePath)
+      } catch {
+        continue
+      }
+      const rel = relative(skillDir, filePath).split(sep).join('/')
+      if (rel !== 'SKILL.md' && !rel.startsWith('references/')) continue
+      const uri = `pantheon://skills/${encodeURIComponent(name)}/${encodeUriPath(rel)}`
+      const digest = `sha256:${createHash('sha256').update(data).digest('hex')}`
+      files.push({ rel, uri, digest, size: data.byteLength, path: filePath })
+    }
+    if (!files.some((file) => file.rel === 'SKILL.md')) continue
+
+    skills.push({
+      uri: `pantheon://skills/${encodeURIComponent(name)}/SKILL.md`,
+      frontmatter,
+      resources: files.map(({ uri, digest, size }) => ({ uri, digest, size })),
+    })
+    for (const file of files) {
+      filesByUri.set(file.uri, {
+        path: file.path,
+        mimeType: file.rel.endsWith('.md') ? 'text/markdown' : 'application/octet-stream',
+      })
+    }
+  }
+  return { skills, filesByUri }
 }
 
 // ── Tool Execution Handler ─────────────────────────────────────────────
@@ -813,6 +954,13 @@ async function handleResourceRead(uri) {
     }
     return [{ uri, mimeType: 'text/yaml', text: '# Routing file not found' }]
   }
+  if (SKILLS_EXTENSION_ENABLED && typeof uri === 'string' && uri.startsWith('pantheon://skills/')) {
+    const { filesByUri } = loadMcpSkillsCatalog()
+    const file = filesByUri.get(uri)
+    if (file) {
+      return [{ uri, mimeType: file.mimeType, text: readFileSync(file.path, 'utf8') }]
+    }
+  }
   throw new Error(`Resource not found: ${uri}`)
 }
 
@@ -858,12 +1006,16 @@ rl.on('line', async (line) => {
   try {
     switch (method) {
       case 'initialize': {
+        const capabilities = {
+          tools: {},
+          resources: {},
+        }
+        if (SKILLS_EXTENSION_ENABLED) {
+          capabilities.extensions = { [MCP_SKILLS_EXTENSION_ID]: {} }
+        }
         sendResponse(id, {
           protocolVersion: params?.protocolVersion || '2024-11-05',
-          capabilities: {
-            tools: {},
-            resources: {},
-          },
+          capabilities,
           serverInfo: {
             name: serverType === 'all' ? 'pantheon-mcp-native' : serverType,
             version: PACKAGE_VERSION,
@@ -908,6 +1060,30 @@ rl.on('line', async (line) => {
       }
       case 'resources/templates/list': {
         sendResponse(id, { resourceTemplates: [] })
+        break
+      }
+      case 'skills/list': {
+        if (!SKILLS_EXTENSION_ENABLED) {
+          sendError(id, -32601, `Method not found: ${method}`)
+          break
+        }
+        const { skills } = loadMcpSkillsCatalog()
+        sendResponse(id, { skills, ttlMs: 0, cacheScope: 'private' })
+        break
+      }
+      case 'skills/get': {
+        if (!SKILLS_EXTENSION_ENABLED) {
+          sendError(id, -32601, `Method not found: ${method}`)
+          break
+        }
+        const wantedUri = typeof params?.uri === 'string' ? params.uri : ''
+        const { skills } = loadMcpSkillsCatalog()
+        const skill = skills.find((entry) => entry.uri === wantedUri)
+        if (!skill) {
+          sendError(id, -32602, `Skill not found: ${wantedUri}`)
+          break
+        }
+        sendResponse(id, { skill, ttlMs: 0, cacheScope: 'private' })
         break
       }
       case 'prompts/list': {

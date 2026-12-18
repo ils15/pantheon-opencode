@@ -680,25 +680,31 @@ await testAsync(
   },
 )
 
-await testAsync('wiring: compaction shape drift logs once per session', async () => {
-  const handler = await setupCompaction({})
-  assert.equal(typeof handler, 'function')
+await testAsync(
+  'wiring: compaction shape drift is a silent no-op for unknown shapes and logs malformed entries once per session',
+  async () => {
+    const handler = await setupCompaction({})
+    assert.equal(typeof handler, 'function')
 
-  const dir = mkdtempSync(join(tmpdir(), 'pantheon-pruner-shape-'))
-  process.chdir(dir)
+    const dir = mkdtempSync(join(tmpdir(), 'pantheon-pruner-shape-'))
+    process.chdir(dir)
 
-  await handler?.({ sessionID: 'ses_shape_drift_1' }) // messages absent → not-array
-  await handler?.({ sessionID: 'ses_shape_drift_1' }) // same session → silent
-  await handler?.({ sessionID: 'ses_shape_drift_2', messages: [{ role: 'user' }] }) // malformed
+    // Absent/non-array messages are an unknown host shape: TOTAL no-op, no log.
+    await handler?.({ sessionID: 'ses_shape_drift_1' })
+    await handler?.({ sessionID: 'ses_shape_drift_1' })
 
-  const log = readFileSync(join(dir, '.pantheon', 'logs', 'hooks.log'), 'utf8')
-  const lines = log
-    .split('\n')
-    .filter((line) => line.includes('[context-pruner] failed open site=compaction'))
-  assert.equal(lines.length, 2, 'one line per session, both reasons reported')
-  assert.ok(lines.some((line) => line.includes('not-array: payload.messages is not an array')))
-  assert.ok(lines.some((line) => line.includes('malformed: unexpected message shape')))
-})
+    // A messages array with an unexpected entry shape is reported once per session.
+    await handler?.({ sessionID: 'ses_shape_drift_2', messages: [{ role: 'user' }] })
+    await handler?.({ sessionID: 'ses_shape_drift_2', messages: [{ role: 'user' }] })
+
+    const log = readFileSync(join(dir, '.pantheon', 'logs', 'hooks.log'), 'utf8')
+    const lines = log
+      .split('\n')
+      .filter((line) => line.includes('[context-pruner] failed open site=compaction'))
+    assert.equal(lines.length, 1, 'unknown shapes stay silent; one line per malformed session')
+    assert.ok(lines[0]?.includes('malformed: unexpected message shape'))
+  },
+)
 
 await testAsync('wiring: compaction logs one bounded no-op reason per session', async () => {
   const handler = await setupCompaction({})

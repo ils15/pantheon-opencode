@@ -6,11 +6,16 @@
  * self-contained. Persistence is the HOST's durable plugin storage
  * (`context.storage.store('tui-prefs', { initial })` — reactive solid store,
  * live-synced across TUI instances); this module owns the SHAPE and the pure
- * operations, never the store handle.
+ * operations, never the store handle. When a location/server identity is
+ * available the storage key is namespaced (`tui-prefs:<serverKey>`); the
+ * legacy `tui-prefs` key is migrated once and left intact.
  *
  * v1 surfaces: sidebar fixed headers, sidebar blocks, the Context block's
  * sub-lines and gauge style, and the two Pantheon footer lines. Everything
- * defaults to on — the window exists to turn things OFF.
+ * defaults to on — the window exists to turn things OFF. Host-owned
+ * `prompt.hints` (TUI config) is intentionally not duplicated here: the local
+ * `footer.prompt` toggle only gates Pantheon's additive running-delegation
+ * line, and the home command hints honor the host setting when it is exposed.
  */
 
 import type { Context } from '@opencode/plugin/tui/context'
@@ -22,15 +27,95 @@ import { resolveLanguage } from './settings-i18n.ts'
 // ── The durable store handle (host storage, one per plugin) ────────────
 // Created once at setup and stashed under a globalThis symbol so
 // hot-reload generations keep sharing the same live store (the same
-// singleton doctrine as the plugin's SINGLETON guard).
+// singleton doctrine as the plugin's SINGLETON guard). Handles are keyed per
+// resolved storage key so one server/location never reuses another's store.
+
+export const LEGACY_TUI_PREFS_STORAGE_KEY = 'tui-prefs'
+const NAMESPACED_TUI_PREFS_STORAGE_KEY_PREFIX = 'tui-prefs:'
+/** Marker used to detect a freshly-created namespaced store (no exists API). */
+const LEGACY_MIGRATION_PROBE_KEY = '__pantheonTuiPrefsMigrationProbe'
 
 const PREFS_SYMBOL = Symbol.for('pantheon.tui.prefs.v1')
 const DRAFT_PREVIEW_SYMBOL = Symbol.for('pantheon.tui.draft_preview.v1')
 type PrefsStore = readonly [TuiPrefs, (mutation: (draft: TuiPrefs) => void) => Promise<void>]
 type DraftSignal = [Accessor<SettingsDraft | undefined>, Setter<SettingsDraft | undefined>]
+interface PrefsRegistry {
+  readonly stores: Map<string, PrefsStore>
+  activeKey?: string
+}
+
+function normalizeTuiPrefsNamespace(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  return trimmed.length > 0 ? trimmed : undefined
+}
+
+/** Resolve the server/location namespace from a host `LocationRef`-shaped
+ *  object: workspace id when present (stable per server), else directory. */
+export function resolveTuiPrefsNamespace(location: unknown): string | undefined {
+  if (typeof location !== 'object' || location === null) return undefined
+  const ref = location as { readonly workspaceID?: unknown; readonly directory?: unknown }
+  return normalizeTuiPrefsNamespace(ref.workspaceID) ?? normalizeTuiPrefsNamespace(ref.directory)
+}
+
+/** The host storage key for a namespace; absent/blank stays on the legacy key. */
+export function resolveTuiPrefsStorageKey(namespace?: string | undefined): string {
+  const normalized = normalizeTuiPrefsNamespace(namespace)
+  return normalized === undefined
+    ? LEGACY_TUI_PREFS_STORAGE_KEY
+    : `${NAMESPACED_TUI_PREFS_STORAGE_KEY_PREFIX}${normalized}`
+}
+
+function deriveTuiPrefsNamespace(context: unknown): string | undefined {
+  try {
+    const ctx = context as {
+      readonly location?: unknown
+      readonly data?: { readonly location?: { readonly default?: () => unknown } }
+    }
+    let location = ctx?.location
+    if (location === undefined && typeof ctx?.data?.location?.default === 'function') {
+      location = ctx.data.location.default()
+    }
+    return resolveTuiPrefsNamespace(location)
+  } catch {
+    return undefined
+  }
+}
+
+function getStoreRegistry(): PrefsRegistry {
+  const g = globalThis as unknown as Record<PropertyKey, unknown>
+  const raw = g[PREFS_SYMBOL]
+  if (
+    typeof raw === 'object' &&
+    raw !== null &&
+    'stores' in raw &&
+    (raw as PrefsRegistry).stores instanceof Map
+  ) {
+    return raw as PrefsRegistry
+  }
+  const registry: PrefsRegistry = { stores: new Map() }
+  // Earlier bundles stashed the raw tuple; keep sharing it under the legacy key.
+  if (Array.isArray(raw) && raw.length >= 2) {
+    registry.stores.set(LEGACY_TUI_PREFS_STORAGE_KEY, raw as unknown as PrefsStore)
+  }
+  g[PREFS_SYMBOL] = registry
+  return registry
+}
 
 function stash(): PrefsStore | undefined {
-  return (globalThis as Record<PropertyKey, unknown>)[PREFS_SYMBOL] as PrefsStore | undefined
+  const g = globalThis as Record<PropertyKey, unknown>
+  const raw = g[PREFS_SYMBOL]
+  if (Array.isArray(raw)) return raw as unknown as PrefsStore
+  if (
+    typeof raw === 'object' &&
+    raw !== null &&
+    'stores' in raw &&
+    (raw as PrefsRegistry).stores instanceof Map
+  ) {
+    const registry = raw as PrefsRegistry
+    return registry.activeKey === undefined ? undefined : registry.stores.get(registry.activeKey)
+  }
+  return undefined
 }
 
 function getDraftPreviewSignal(): DraftSignal {
@@ -59,37 +144,105 @@ export function tuiDraftPreview(): SettingsDraft | undefined {
   return draft()
 }
 
+function hasLegacyMigrationProbe(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false
+  return (value as Record<string, unknown>)[LEGACY_MIGRATION_PROBE_KEY] === true
+}
+
+function selfHealTuiPrefs(handle: PrefsStore): void {
+  // Self-heal: if store was persisted before layout existed or lacks new fields, backfill defaults
+  if (
+    !handle[0]?.layout ||
+    typeof handle[0]?.sidebar?.context?.turnCost !== 'boolean' ||
+    typeof handle[0]?.sidebar?.context?.tokenAnatomy !== 'boolean'
+  ) {
+    handle[1]((draft: any) => {
+      if (!draft.layout) {
+        draft.layout = { ...DEFAULT_TUI_PREFS.layout }
+      }
+      if (draft.sidebar?.context) {
+        if (typeof draft.sidebar.context.turnCost !== 'boolean') {
+          draft.sidebar.context.turnCost = true
+        }
+        if (typeof draft.sidebar.context.tokenAnatomy !== 'boolean') {
+          draft.sidebar.context.tokenAnatomy = true
+        }
+      }
+    }).catch(() => {})
+  }
+}
+
+function copyTuiPrefsIntoDraft(draft: any, prefs: TuiPrefs): void {
+  draft.version = 1
+  draft.layout = { ...prefs.layout }
+  if (prefs.theme) draft.theme = { ...prefs.theme }
+  else delete draft.theme
+  draft.sidebar = {
+    header: { ...prefs.sidebar.header },
+    pinnedSessions: [...(prefs.sidebar.pinnedSessions ?? [])],
+    blocks: { ...prefs.sidebar.blocks },
+    context: { ...prefs.sidebar.context },
+  }
+  draft.footer = { ...prefs.footer }
+  delete draft[LEGACY_MIGRATION_PROBE_KEY]
+}
+
 /** Create (or reuse) the durable prefs store. Fail-open: without host
- *  storage the consumers fall back to DEFAULT_TUI_PREFS (read-only). */
-export function initTuiPrefs(context: Context): void {
-  if (stash() !== undefined) return
+ *  storage the consumers fall back to DEFAULT_TUI_PREFS (read-only).
+ *
+ *  The storage key is namespaced by `namespace` (server/location) when
+ *  available; otherwise it defaults to the legacy `tui-prefs` key. When the
+ *  namespaced key is opened for the first time, the legacy prefs are read
+ *  once, copied into the namespaced store, and the legacy key is left intact. */
+export function initTuiPrefs(context: Context, namespace?: string | undefined): void {
+  const registry = getStoreRegistry()
+  const resolvedNamespace =
+    normalizeTuiPrefsNamespace(namespace) ?? deriveTuiPrefsNamespace(context)
+  const storageKey = resolveTuiPrefsStorageKey(resolvedNamespace)
+
+  if (registry.stores.has(storageKey)) {
+    registry.activeKey = storageKey
+    return
+  }
+
   try {
-    const handle = context.storage?.store?.('tui-prefs', { initial: DEFAULT_TUI_PREFS }) as
+    if (storageKey === LEGACY_TUI_PREFS_STORAGE_KEY) {
+      const handle = context.storage?.store?.(storageKey, {
+        initial: DEFAULT_TUI_PREFS,
+      }) as PrefsStore | undefined
+      if (handle !== undefined) {
+        registry.stores.set(storageKey, handle)
+        registry.activeKey = storageKey
+        selfHealTuiPrefs(handle)
+      }
+      return
+    }
+
+    const probeInitial = {
+      ...DEFAULT_TUI_PREFS,
+      [LEGACY_MIGRATION_PROBE_KEY]: true,
+    } as unknown as TuiPrefs
+    const handle = context.storage?.store?.(storageKey, { initial: probeInitial }) as
       | PrefsStore
       | undefined
-    if (handle !== undefined) {
-      ;(globalThis as unknown as Record<PropertyKey, unknown>)[PREFS_SYMBOL] = handle
-      // Self-heal: if store was persisted before layout existed or lacks new fields, backfill defaults
-      if (
-        !handle[0]?.layout ||
-        typeof handle[0]?.sidebar?.context?.turnCost !== 'boolean' ||
-        typeof handle[0]?.sidebar?.context?.tokenAnatomy !== 'boolean'
-      ) {
-        handle[1]((draft: any) => {
-          if (!draft.layout) {
-            draft.layout = { ...DEFAULT_TUI_PREFS.layout }
-          }
-          if (draft.sidebar?.context) {
-            if (typeof draft.sidebar.context.turnCost !== 'boolean') {
-              draft.sidebar.context.turnCost = true
-            }
-            if (typeof draft.sidebar.context.tokenAnatomy !== 'boolean') {
-              draft.sidebar.context.tokenAnatomy = true
-            }
-          }
-        }).catch(() => {})
-      }
+    if (handle === undefined) return
+
+    const needsMigration = hasLegacyMigrationProbe(handle[0])
+    registry.stores.set(storageKey, handle)
+    registry.activeKey = storageKey
+
+    if (needsMigration) {
+      const legacy = context.storage?.store?.(LEGACY_TUI_PREFS_STORAGE_KEY, {
+        initial: DEFAULT_TUI_PREFS,
+      }) as PrefsStore | undefined
+      const legacyPrefs = normalizeTuiPrefs(legacy?.[0])
+      handle[1]((draft: any) => {
+        copyTuiPrefsIntoDraft(draft, legacyPrefs)
+      }).catch(() => {})
+      return
     }
+
+    selfHealTuiPrefs(handle)
   } catch {
     /* no host storage — defaults stay read-only */
   }

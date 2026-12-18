@@ -1,16 +1,455 @@
+var __create = Object.create;
+var __defProp = Object.defineProperty;
+var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __getProtoOf = Object.getPrototypeOf;
+var __hasOwnProp = Object.prototype.hasOwnProperty;
 var __require = /* @__PURE__ */ ((x) => typeof require !== "undefined" ? require : typeof Proxy !== "undefined" ? new Proxy(x, {
   get: (a, b) => (typeof require !== "undefined" ? require : a)[b]
 }) : x)(function(x) {
   if (typeof require !== "undefined") return require.apply(this, arguments);
   throw Error('Dynamic require of "' + x + '" is not supported');
 });
+var __commonJS = (cb, mod) => function __require2() {
+  try {
+    return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+  } catch (e) {
+    throw mod = 0, e;
+  }
+};
+var __copyProps = (to, from, except, desc) => {
+  if (from && typeof from === "object" || typeof from === "function") {
+    for (let key of __getOwnPropNames(from))
+      if (!__hasOwnProp.call(to, key) && key !== except)
+        __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+  }
+  return to;
+};
+var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
+  // If the importer is in node compatibility mode or this is not an ESM
+  // file that has been converted to a CommonJS file using a Babel-
+  // compatible transform (i.e. "__esModule" has not been set), then set
+  // "default" to the CommonJS "module.exports" for node compatibility.
+  isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
+  mod
+));
+
+// src/plugins/tui/gui/paths.js
+var require_paths = __commonJS({
+  "src/plugins/tui/gui/paths.js"(exports, module) {
+    "use strict";
+    var ARTIFACT_ROOTS2 = Object.freeze([".pantheon/deepwork", ".pantheon/reports", "docs/adr"]);
+    var ARTIFACT_FILE_EXTENSIONS2 = Object.freeze([".md", ".markdown"]);
+    var MAX_PATH_LENGTH = 512;
+    var MAX_ARTIFACT_BYTES2 = 512 * 1024;
+    function hasControlChars(value) {
+      for (let index = 0; index < value.length; index += 1) {
+        const code = value.charCodeAt(index);
+        if (code < 32 || code === 127) return true;
+      }
+      return false;
+    }
+    function validateWorkspaceRelativePath(value) {
+      if (typeof value !== "string") {
+        return { ok: false, error: "path must be a string" };
+      }
+      if (value.length === 0 || value.length > MAX_PATH_LENGTH) {
+        return { ok: false, error: `path length must be between 1 and ${MAX_PATH_LENGTH}` };
+      }
+      if (hasControlChars(value)) {
+        return { ok: false, error: "path contains control characters" };
+      }
+      if (value.includes("\\")) {
+        return { ok: false, error: "path must use forward slashes" };
+      }
+      if (value.startsWith("/") || /^[A-Za-z]:/.test(value) || value.startsWith("~")) {
+        return { ok: false, error: "path must be workspace-relative, not absolute" };
+      }
+      const parts = value.split("/");
+      if (parts.some((part) => part.length === 0 || part === "." || part === "..")) {
+        return { ok: false, error: 'path must not contain empty, "." or ".." segments' };
+      }
+      return { ok: true, path: parts.join("/") };
+    }
+    function isWithinArtifactRoots(path6) {
+      return ARTIFACT_ROOTS2.some((root) => path6 === root || path6.startsWith(`${root}/`));
+    }
+    function validateArtifactDirPath(value) {
+      const checked = validateWorkspaceRelativePath(value);
+      if (!checked.ok) return checked;
+      if (!isWithinArtifactRoots(checked.path)) {
+        return { ok: false, error: "path is outside the allowed Pantheon artifact roots" };
+      }
+      return checked;
+    }
+    function validateNestedArtifactDirPath(parent, value) {
+      const parentChecked = validateArtifactDirPath(parent);
+      if (!parentChecked.ok) return parentChecked;
+      const checked = validateArtifactDirPath(value);
+      if (!checked.ok) return checked;
+      if (!checked.path.startsWith(`${parentChecked.path}/`)) {
+        return { ok: false, error: "nested path escapes its artifact directory" };
+      }
+      return checked;
+    }
+    function validateArtifactFilePath(value) {
+      const checked = validateWorkspaceRelativePath(value);
+      if (!checked.ok) return checked;
+      if (!isWithinArtifactRoots(checked.path)) {
+        return { ok: false, error: "path is outside the allowed Pantheon artifact roots" };
+      }
+      if (!ARTIFACT_ROOTS2.some((root) => checked.path.startsWith(`${root}/`))) {
+        return { ok: false, error: "artifact path must name a file under an allowed root" };
+      }
+      const lower = checked.path.toLowerCase();
+      if (!ARTIFACT_FILE_EXTENSIONS2.some((extension) => lower.endsWith(extension))) {
+        return { ok: false, error: "artifact path must end in .md or .markdown" };
+      }
+      return checked;
+    }
+    module.exports = {
+      ARTIFACT_ROOTS: ARTIFACT_ROOTS2,
+      MAX_PATH_LENGTH,
+      MAX_ARTIFACT_BYTES: MAX_ARTIFACT_BYTES2,
+      ARTIFACT_FILE_EXTENSIONS: ARTIFACT_FILE_EXTENSIONS2,
+      validateWorkspaceRelativePath,
+      validateArtifactDirPath,
+      validateNestedArtifactDirPath,
+      validateArtifactFilePath,
+      isWithinArtifactRoots
+    };
+  }
+});
 
 // src/plugin.ts
-import { appendFileSync as appendFileSync3, existsSync as existsSync33, mkdirSync as mkdirSync19, readdirSync as readdirSync12, readFileSync as readFileSync32 } from "node:fs";
+import { appendFileSync as appendFileSync3, existsSync as existsSync35, mkdirSync as mkdirSync20, readdirSync as readdirSync12, readFileSync as readFileSync33 } from "node:fs";
 import { realpath as realpathAsync } from "node:fs/promises";
 import path5 from "node:path";
 import { fileURLToPath as fileURLToPath7 } from "node:url";
 import { define } from "@opencode-ai/plugin/v2/promise";
+
+// src/pantheon/host-capabilities.ts
+function safeRecord(value) {
+  try {
+    return typeof value === "object" && value !== null ? value : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function safeGet(record2, key) {
+  if (record2 === void 0) return void 0;
+  try {
+    return record2[key];
+  } catch {
+    return void 0;
+  }
+}
+function safePath(ctx, ...keys) {
+  let current = ctx;
+  for (const key of keys) {
+    const record2 = safeRecord(current);
+    if (record2 === void 0) return void 0;
+    current = safeGet(record2, key);
+  }
+  return current;
+}
+function isFunction(value) {
+  return typeof value === "function";
+}
+function parseHostVersion(value) {
+  if (typeof value !== "string") return void 0;
+  const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(value.trim());
+  if (match === null) return void 0;
+  const [major, minor, patch] = match.slice(1, 4).map(Number);
+  if (major === void 0 || minor === void 0 || patch === void 0) return void 0;
+  return [major, minor, patch];
+}
+function versionAtLeast(version, minimum) {
+  for (let index = 0; index < 3; index += 1) {
+    const current = version[index] ?? 0;
+    const floor = minimum[index] ?? 0;
+    if (current !== floor) return current > floor;
+  }
+  return true;
+}
+function hasExplicitStepMarker(ctx) {
+  for (const marker of [safePath(ctx, "experimental", "step"), safePath(ctx, "session", "step")]) {
+    if (marker !== void 0 && marker !== null && marker !== false) return true;
+  }
+  const hooks = safePath(ctx, "session", "hooks");
+  if (Array.isArray(hooks)) return hooks.includes("experimental.step");
+  const hookRecord = safeRecord(hooks);
+  if (hookRecord === void 0) return false;
+  const entry = safeGet(hookRecord, "experimental.step");
+  return entry !== void 0 && entry !== null && entry !== false;
+}
+function hasForm(ctx) {
+  const form = safeRecord(safePath(ctx, "session", "form"));
+  if (form === void 0) return false;
+  const hasList = isFunction(safeGet(form, "list"));
+  const hasCreate = isFunction(safeGet(form, "create"));
+  const hasCancel = isFunction(safeGet(form, "cancel"));
+  const hasRead = isFunction(safeGet(form, "get")) || isFunction(safeGet(form, "read"));
+  const hasAnswer = isFunction(safeGet(form, "reply")) || isFunction(safeGet(form, "answer"));
+  return hasList && hasCreate && hasCancel && hasRead && hasAnswer;
+}
+function hasStepHook(ctx) {
+  if (!isFunction(safePath(ctx, "session", "hook"))) return false;
+  if (hasExplicitStepMarker(ctx)) return true;
+  const version = parseHostVersion(safePath(ctx, "app", "version"));
+  return version !== void 0 && versionAtLeast(version, [2, 6, 0]);
+}
+function hasAutomation(ctx) {
+  const automation = safeRecord(safePath(ctx, "experimental", "automation"));
+  if (automation === void 0) return false;
+  return ["create", "list", "delete"].every((name) => isFunction(safeGet(automation, name)));
+}
+function hasToolCall(ctx) {
+  return isFunction(safePath(ctx, "tool", "call"));
+}
+function hasModelCatalog(ctx) {
+  return isFunction(safePath(ctx, "model", "list"));
+}
+
+// src/pantheon/approval-form.ts
+var APPROVAL_FORM_DECISION_KEY = "decision";
+var APPROVAL_FORM_DEFAULT_TIMEOUT_MS = 6e4;
+var APPROVAL_FORM_DEFAULT_POLL_INTERVAL_MS = 200;
+var NON_INTERACTIVE_TRUTHY_TOKENS = /* @__PURE__ */ new Set(["1", "true", "deny", "fail-closed"]);
+function isNonInteractiveApprovalMode(env = process.env) {
+  const raw = env.PANTHEON_NON_INTERACTIVE;
+  if (typeof raw !== "string") return false;
+  return NON_INTERACTIVE_TRUTHY_TOKENS.has(raw.trim().toLowerCase());
+}
+function formatNonInteractiveApprovalError(marker) {
+  const safeMarker = marker.trim() !== "" ? marker.trim() : "approval-required";
+  return `[non-interactive] approval required for ${safeMarker} (set PANTHEON_NON_INTERACTIVE=0 or run interactively to approve)`;
+}
+var APPROVE_TOKENS = /* @__PURE__ */ new Set(["approve", "approved", "yes", "y", "sim", "aprovar", "aprovado"]);
+var DENY_TOKENS = /* @__PURE__ */ new Set([
+  "deny",
+  "denied",
+  "no",
+  "n",
+  "reject",
+  "rejected",
+  "n\xE3o",
+  "nao",
+  "negar",
+  "recusar",
+  "recusado"
+]);
+function isApprovedFormDecision(result) {
+  return result.available && result.fallthrough === false && result.decision === "approved";
+}
+function isRecord(value) {
+  try {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+  } catch {
+    return false;
+  }
+}
+function safeGet2(record2, key) {
+  try {
+    return record2[key];
+  } catch {
+    return void 0;
+  }
+}
+function readFn(record2, key) {
+  const value = safeGet2(record2, key);
+  return typeof value === "function" ? value : void 0;
+}
+function unavailable(reason) {
+  return { available: false, fallthrough: true, decision: "unavailable", reason };
+}
+function decided(decision2, formID, extra = {}) {
+  return {
+    available: true,
+    fallthrough: false,
+    decision: decision2,
+    ...formID !== void 0 ? { formID } : {},
+    ...extra.choice !== void 0 ? { choice: extra.choice } : {},
+    ...extra.reason !== void 0 ? { reason: extra.reason } : {}
+  };
+}
+function resolveFormRecord(ctx) {
+  try {
+    if (!hasForm(ctx)) return void 0;
+    const root = isRecord(ctx) ? ctx : void 0;
+    const session = root === void 0 ? void 0 : safeGet2(root, "session");
+    if (!isRecord(session)) return void 0;
+    const form = safeGet2(session, "form");
+    return isRecord(form) ? form : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function duration(value, fallback) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return fallback;
+  return Math.max(1, Math.floor(value));
+}
+function isAborted(signal) {
+  try {
+    return signal !== void 0 && signal.aborted === true;
+  } catch {
+    return false;
+  }
+}
+function sleep(ms, signal) {
+  return new Promise((resolve33) => {
+    let settled = false;
+    let timer;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (timer !== void 0) clearTimeout(timer);
+      signal?.removeEventListener?.("abort", finish);
+      resolve33();
+    };
+    timer = setTimeout(finish, ms);
+    try {
+      signal?.addEventListener?.("abort", finish, { once: true });
+    } catch {
+    }
+  });
+}
+function extractState(detail) {
+  const nested = safeGet2(detail, "state");
+  if (isRecord(nested)) return nested;
+  if (typeof safeGet2(detail, "status") === "string") return detail;
+  return void 0;
+}
+function normalizeAnswer(state, formID) {
+  const rawAnswer = safeGet2(state, "answer");
+  if (!isRecord(rawAnswer)) return decided("unrecognized", formID, { reason: "answer-missing" });
+  const value = safeGet2(rawAnswer, APPROVAL_FORM_DECISION_KEY);
+  if (typeof value !== "string")
+    return decided("unrecognized", formID, { reason: "answer-invalid" });
+  const token = value.trim().toLowerCase();
+  if (APPROVE_TOKENS.has(token)) {
+    return decided("approved", formID, { choice: token, reason: "answer-affirmative" });
+  }
+  if (DENY_TOKENS.has(token)) {
+    return decided("denied", formID, { choice: token, reason: "answer-negative" });
+  }
+  return decided("unrecognized", formID, { reason: "answer-unknown" });
+}
+async function requestApprovalViaForm(ctx, request) {
+  let form;
+  let cancelFn;
+  let formID;
+  const bestEffortCancel = async () => {
+    if (form === void 0 || cancelFn === void 0 || formID === void 0) return;
+    try {
+      await cancelFn.call(form, {
+        sessionID: request.sessionID,
+        formID,
+        message: "Pantheon approval request abandoned"
+      });
+    } catch {
+    }
+  };
+  try {
+    if (isNonInteractiveApprovalMode()) {
+      return decided("denied", void 0, { reason: "non-interactive" });
+    }
+    if (typeof request.sessionID !== "string" || request.sessionID === "") {
+      return unavailable("invalid-request");
+    }
+    if (typeof request.actionHash !== "string" || request.actionHash === "") {
+      return unavailable("invalid-request");
+    }
+    form = resolveFormRecord(ctx);
+    if (form === void 0) return unavailable("form-api-unavailable");
+    const createFn = readFn(form, "create");
+    const readFnResolved = readFn(form, "get") ?? readFn(form, "read");
+    cancelFn = readFn(form, "cancel");
+    if (createFn === void 0 || readFnResolved === void 0 || cancelFn === void 0) {
+      return unavailable("form-api-incomplete");
+    }
+    if (isAborted(request.signal)) return decided("cancelled", void 0, { reason: "aborted" });
+    const title = request.title ?? `Aprova\xE7\xE3o necess\xE1ria (${request.kind})`;
+    const description = request.description ?? `Aprovar a chamada protegida ${request.tool === void 0 ? request.marker : `${request.tool} (${request.marker})`}?`;
+    const fields = [
+      {
+        key: APPROVAL_FORM_DECISION_KEY,
+        title,
+        description,
+        type: "select",
+        required: true,
+        options: [
+          { value: "approve", label: "Aprovar" },
+          { value: "deny", label: "Negar" }
+        ]
+      }
+    ];
+    const metadata = {
+      approvalKind: request.kind,
+      actionHash: request.actionHash,
+      marker: request.marker
+    };
+    if (request.tool !== void 0) metadata.tool = request.tool;
+    const created = await createFn.call(form, {
+      sessionID: request.sessionID,
+      title,
+      metadata,
+      fields
+    });
+    if (!isRecord(created)) return unavailable("form-create-invalid");
+    const createdId = safeGet2(created, "id");
+    if (typeof createdId !== "string" || createdId.trim() === "") {
+      return unavailable("form-create-invalid");
+    }
+    formID = createdId.trim();
+    const timeoutMs = duration(request.timeoutMs, APPROVAL_FORM_DEFAULT_TIMEOUT_MS);
+    const pollMs = duration(request.pollIntervalMs, APPROVAL_FORM_DEFAULT_POLL_INTERVAL_MS);
+    const deadline = Date.now() + timeoutMs;
+    for (; ; ) {
+      if (isAborted(request.signal)) {
+        await bestEffortCancel();
+        return decided("cancelled", formID, { reason: "aborted" });
+      }
+      const detail = await readFnResolved.call(form, {
+        sessionID: request.sessionID,
+        formID
+      });
+      if (!isRecord(detail)) {
+        await bestEffortCancel();
+        return unavailable("form-read-invalid");
+      }
+      const state = extractState(detail);
+      if (state === void 0) {
+        await bestEffortCancel();
+        return unavailable("form-state-missing");
+      }
+      const statusRaw = safeGet2(state, "status");
+      if (typeof statusRaw !== "string" || statusRaw.trim() === "") {
+        await bestEffortCancel();
+        return unavailable("form-status-invalid");
+      }
+      const status = statusRaw.trim().toLowerCase();
+      if (status === "answered") {
+        return normalizeAnswer(state, formID);
+      }
+      if (status === "cancelled" || status === "canceled") {
+        return decided("cancelled", formID, { reason: "form-cancelled" });
+      }
+      if (status !== "pending") {
+        return decided("unrecognized", formID, { reason: "form-status-unknown" });
+      }
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) {
+        await bestEffortCancel();
+        return decided("timeout", formID, { reason: "timeout" });
+      }
+      await sleep(Math.min(pollMs, remainingMs), request.signal);
+    }
+  } catch {
+    await bestEffortCancel();
+    return unavailable("form-error");
+  }
+}
 
 // src/pantheon/auto-permissions.ts
 var READ_ONLY_AGENTS = /* @__PURE__ */ new Set(["zeus", "athena", "apollo"]);
@@ -47,10 +486,7 @@ var SAFE_DEV_BINARIES = /* @__PURE__ */ new Set([
   "tar",
   "zip",
   "unzip",
-  "curl",
   "jq",
-  "sed",
-  "awk",
   "biome",
   "tsc",
   "pnpm",
@@ -58,8 +494,6 @@ var SAFE_DEV_BINARIES = /* @__PURE__ */ new Set([
   "bun",
   "cargo",
   "go",
-  "sh",
-  "bash",
   "opencode-quota"
 ]);
 function isExcludedReadPath(rawPath) {
@@ -81,14 +515,201 @@ function autoPermissionsEnabled(env = process.env) {
   const val = (env.PANTHEON_AUTO_PERMISSIONS ?? "").trim().toLowerCase();
   return val !== "off" && val !== "0" && val !== "false";
 }
+var SHELL_WORD_SEPARATORS = /* @__PURE__ */ new Set([" ", "	"]);
+var SHELL_SEGMENT_SEPARATORS = /* @__PURE__ */ new Set([
+  "\n",
+  "\r",
+  ";",
+  "&",
+  "|",
+  "(",
+  ")",
+  "`",
+  ">",
+  "<"
+]);
+var SHELL_INTERPRETERS = /* @__PURE__ */ new Set([
+  "sh",
+  "bash",
+  "dash",
+  "zsh",
+  "ksh",
+  "fish",
+  "ash"
+]);
+var BRACED_HOME = "${HOME}";
+var DANGEROUS_RM_TARGETS = /* @__PURE__ */ new Set([
+  "/",
+  "/*",
+  "~",
+  "~/",
+  "~/*",
+  "$HOME",
+  "$HOME/*",
+  BRACED_HOME,
+  `${BRACED_HOME}/*`
+]);
+function splitDangerSegments(command) {
+  const segments = [];
+  let current = [];
+  let value = "";
+  let started = false;
+  let quote = null;
+  const pushWord = () => {
+    if (started) {
+      current.push(value);
+      value = "";
+      started = false;
+    }
+  };
+  const pushSegment = () => {
+    pushWord();
+    if (current.length > 0) {
+      segments.push(current);
+      current = [];
+    }
+  };
+  for (let i = 0; i < command.length; i += 1) {
+    const ch = command.charAt(i);
+    if (quote !== null) {
+      if (ch === quote) {
+        quote = null;
+        continue;
+      }
+      if (quote === '"' && ch === "\\" && i + 1 < command.length) {
+        i += 1;
+        value += command.charAt(i);
+        started = true;
+        continue;
+      }
+      value += ch;
+      started = true;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      started = true;
+      continue;
+    }
+    if (ch === "\\" && i + 1 < command.length) {
+      i += 1;
+      value += command.charAt(i);
+      started = true;
+      continue;
+    }
+    if (SHELL_WORD_SEPARATORS.has(ch)) {
+      pushWord();
+      continue;
+    }
+    if (SHELL_SEGMENT_SEPARATORS.has(ch)) {
+      pushSegment();
+      continue;
+    }
+    value += ch;
+    started = true;
+  }
+  pushSegment();
+  return segments;
+}
+function baseCommandName(value) {
+  const slash = value.lastIndexOf("/");
+  return slash === -1 ? value : value.slice(slash + 1);
+}
+function stripLeadingDangerWrappers(segment) {
+  let words = segment.slice();
+  let changed = true;
+  while (changed && words.length > 0) {
+    changed = false;
+    while (words.length > 0 && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0] ?? "")) {
+      words = words.slice(1);
+      changed = true;
+    }
+    if (words.length > 0 && baseCommandName(words[0] ?? "") === "env") {
+      words = words.slice(1);
+      changed = true;
+      while (words.length > 0) {
+        const current = words[0] ?? "";
+        if (current === "--") {
+          words = words.slice(1);
+          break;
+        }
+        if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(current)) {
+          words = words.slice(1);
+          continue;
+        }
+        if (current === "-u" || current === "--unset" || current === "-C" || current === "--chdir") {
+          words = words.slice(2);
+          continue;
+        }
+        if (current.startsWith("-") && current !== "-") {
+          words = words.slice(1);
+          continue;
+        }
+        break;
+      }
+    }
+  }
+  return words;
+}
+function shellScriptArgument(args) {
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i] ?? "";
+    if (arg === "--") return null;
+    if (arg === "--rcfile" || arg === "--init-file") {
+      i += 1;
+      continue;
+    }
+    if (arg.startsWith("--")) continue;
+    if (arg.startsWith("-") && arg.length > 1) {
+      if (arg === "-o" || arg === "-O") {
+        i += 1;
+        continue;
+      }
+      if (arg.indexOf("c") !== -1) {
+        const next = args[i + 1];
+        return next === void 0 ? null : next;
+      }
+      continue;
+    }
+    return null;
+  }
+  return null;
+}
+function isDangerousRmArgs(args) {
+  let recursive = false;
+  let force = false;
+  let dangerousTarget = false;
+  for (const arg of args) {
+    if (arg === "--recursive") recursive = true;
+    else if (arg === "--force") force = true;
+    else if (arg.startsWith("-") && !arg.startsWith("--")) {
+      if (/[rR]/.test(arg)) recursive = true;
+      if (arg.includes("f")) force = true;
+    }
+    if (DANGEROUS_RM_TARGETS.has(arg)) dangerousTarget = true;
+  }
+  return recursive && force && dangerousTarget;
+}
+function containsDangerousRm(command, depth = 0) {
+  if (depth > 5) return false;
+  for (const segment of splitDangerSegments(command)) {
+    const words = stripLeadingDangerWrappers(segment);
+    const commandWord = words[0];
+    if (commandWord === void 0) continue;
+    const name = baseCommandName(commandWord);
+    if (name === "rm" && isDangerousRmArgs(words.slice(1))) return true;
+    if (SHELL_INTERPRETERS.has(name)) {
+      const script = shellScriptArgument(words.slice(1));
+      if (script !== null && containsDangerousRm(script, depth + 1)) return true;
+    }
+  }
+  return false;
+}
 function isDangerousCommand(command) {
   const trimmed = command.trim();
   if (!trimmed) return false;
   if (/\bsudo\b/.test(trimmed)) return true;
-  if (/\brm\s+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r|--force)\s+(\/\s*$|\/\*\s*$|~\/?\s*$|\$HOME)/.test(
-    trimmed
-  ))
-    return true;
+  if (containsDangerousRm(trimmed)) return true;
   if (/(curl|wget)\b.*\|\s*(ba)?sh\b/.test(trimmed)) return true;
   if (/\bmkfs(\.[a-z0-9]+)?\b/.test(trimmed)) return true;
   if (/\bdd\s+if=/.test(trimmed)) return true;
@@ -96,44 +717,405 @@ function isDangerousCommand(command) {
   if (/\b(>\s*|\bcp\b.*|\bmv\b.*)\s+\/(etc|boot|sys|proc|root|usr)(\/|$)/.test(trimmed)) return true;
   return false;
 }
-function isSafeDevCommand(command) {
-  const trimmed = command.trim();
-  if (!trimmed) return false;
-  if (isDangerousCommand(trimmed)) return false;
-  const segments = trimmed.split(/[|&;]/);
-  for (const rawSeg of segments) {
-    const seg = rawSeg.trim();
-    if (!seg) continue;
-    const tokens2 = seg.split(/\s+/).filter(Boolean);
-    let binary = tokens2[0] ?? "";
-    let tokenIdx = 0;
-    while (binary.includes("=") && tokenIdx < tokens2.length - 1) {
-      tokenIdx += 1;
-      binary = tokens2[tokenIdx] ?? "";
+var SAFE_ENV_NAMES = /* @__PURE__ */ new Set([
+  "CI",
+  "NODE_ENV",
+  "DEBUG",
+  "NO_COLOR",
+  "FORCE_COLOR",
+  "TZ"
+]);
+var SAFE_ENV_VALUE = /^[A-Za-z0-9_./:@%+=,+-]*$/;
+var ANY_ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
+function tokenizeStrictShell(command) {
+  const tokens2 = [];
+  const n = command.length;
+  let i = 0;
+  while (i < n) {
+    const ch = command.charAt(i);
+    const code = command.charCodeAt(i);
+    if (code < 32 || code === 127) return null;
+    if (ch === " ") {
+      i += 1;
+      continue;
     }
-    const cleanBinary = binary.replace(/^.*\//, "");
-    if (!SAFE_DEV_BINARIES.has(cleanBinary)) {
-      return false;
+    if (ch === "|") {
+      if (command.charAt(i + 1) === "|") {
+        tokens2.push({ kind: "operator", value: "||" });
+        i += 2;
+      } else {
+        tokens2.push({ kind: "operator", value: "|" });
+        i += 1;
+      }
+      continue;
+    }
+    if (ch === "&") {
+      if (command.charAt(i + 1) !== "&") return null;
+      tokens2.push({ kind: "operator", value: "&&" });
+      i += 2;
+      continue;
+    }
+    if (ch === ";") {
+      tokens2.push({ kind: "operator", value: ";" });
+      i += 1;
+      continue;
+    }
+    if (ch === ">" || ch === "<" || ch === "(" || ch === ")" || ch === "`" || ch === "$" || ch === "\\") {
+      return null;
+    }
+    let value = "";
+    let quoted = false;
+    const wordStart = i;
+    while (i < n) {
+      const c = command.charAt(i);
+      const cc = command.charCodeAt(i);
+      if (cc < 32 || cc === 127) return null;
+      if (c === " ") break;
+      if (c === "|" || c === "&" || c === ";" || c === ">" || c === "<" || c === "(" || c === ")" || c === "`" || c === "$" || c === "\\") {
+        break;
+      }
+      if (c === "'" || c === '"') {
+        quoted = true;
+        const quote = c;
+        i += 1;
+        let closed = false;
+        while (i < n) {
+          const qc = command.charAt(i);
+          const qcode = command.charCodeAt(i);
+          if (qcode < 32 || qcode === 127) return null;
+          if (qc === quote) {
+            i += 1;
+            closed = true;
+            break;
+          }
+          if (qc === "$" || qc === "`" || qc === "\\") return null;
+          value += qc;
+          i += 1;
+        }
+        if (!closed) return null;
+        continue;
+      }
+      if (c === "~" && value === "") return null;
+      if (c === "*" || c === "?" || c === "[" || c === "]" || c === "{" || c === "}" || c === "!" || c === "#") {
+        return null;
+      }
+      value += c;
+      i += 1;
+    }
+    if (i === wordStart) return null;
+    tokens2.push({ kind: "word", value, quoted });
+  }
+  return tokens2;
+}
+function isAllowedEnvAssignment(token) {
+  if (token?.kind !== "word" || token.quoted) return false;
+  const eq = token.value.indexOf("=");
+  if (eq <= 0) return false;
+  const name = token.value.slice(0, eq);
+  if (!SAFE_ENV_NAMES.has(name)) return false;
+  return SAFE_ENV_VALUE.test(token.value.slice(eq + 1));
+}
+function isAnyEnvAssignment(token) {
+  return token?.kind === "word" && !token.quoted && ANY_ENV_ASSIGNMENT.test(token.value);
+}
+function splitStrictSegments(command) {
+  const tokens2 = tokenizeStrictShell(command);
+  if (!tokens2 || tokens2.length === 0) return null;
+  const segments = [];
+  let current = [];
+  for (const token of tokens2) {
+    if (token.kind === "operator") {
+      if (current.length === 0) return null;
+      segments.push(current);
+      current = [];
+    } else {
+      current.push(token);
     }
   }
+  if (current.length === 0) return null;
+  segments.push(current);
+  return segments;
+}
+function stripAnyEnvAssignments(segment) {
+  let index = 0;
+  while (index < segment.length && isAnyEnvAssignment(segment[index])) {
+    index += 1;
+  }
+  return segment.slice(index);
+}
+function matchesBlockedFlag(value, flags) {
+  return flags.some((flag) => value === flag || value.startsWith(`${flag}=`));
+}
+var NODE_BLOCKED_FLAGS = [
+  "-e",
+  "--eval",
+  "-p",
+  "--print",
+  "-r",
+  "--require",
+  "--import",
+  "--loader",
+  "--experimental-loader"
+];
+var TAR_BLOCKED_LONG_OPTIONS = [
+  "--checkpoint",
+  "--to-command",
+  "--use-compress-program",
+  "--info-script",
+  "--new-volume-script",
+  "--rsh-command",
+  "--rmt-command"
+];
+var NODE_VALUE_LONG_OPTIONS = /* @__PURE__ */ new Set([
+  "--conditions",
+  "--title",
+  "--input-type",
+  "--env-file",
+  "--env-file-if-exists",
+  "--inspect-port",
+  "--debug-port",
+  "--test-reporter",
+  "--test-reporter-destination",
+  "--test-name-pattern",
+  "--test-skip-pattern",
+  "--test-concurrency",
+  "--test-timeout",
+  "--watch-path",
+  "--cpu-prof-dir",
+  "--heap-prof-dir",
+  "--cpu-prof-interval",
+  "--heap-prof-interval",
+  "--report-dir",
+  "--report-filename",
+  "--max-old-space-size",
+  "--max-semi-space-size",
+  "--stack-size",
+  "--v8-pool-size",
+  "--openssl-config",
+  "--redirect-warnings",
+  "--diagnostic-dir",
+  "--icu-data-dir",
+  "--secure-heap",
+  "--secure-heap-min",
+  "--snapshot-blob",
+  "--build-snapshot-config"
+]);
+var NODE_EXIT_OR_HELP_OPTIONS = /* @__PURE__ */ new Set(["--version", "-v", "--help", "-h"]);
+var NODE_SAFE_BOOLEAN_OPTIONS = /* @__PURE__ */ new Set([
+  "--test",
+  "--test-only",
+  "--enable-source-maps"
+]);
+var PYTHON_EXIT_OR_HELP_OPTIONS = /* @__PURE__ */ new Set([
+  "-V",
+  "--version",
+  "-h",
+  "--help"
+]);
+var PYTHON_VALUE_LONG_OPTIONS = /* @__PURE__ */ new Set(["--check-hash-based-pycs"]);
+function isSafeScriptOperand(value) {
+  if (!value || value.startsWith("-")) return false;
+  if (value.startsWith("/") || value.startsWith("~")) return false;
+  const normalized = value.replace(/\\/g, "/").replace(/\/+/g, "/");
+  if (normalized.startsWith("/") || normalized.startsWith("~")) return false;
+  const segments = normalized.split("/");
+  if (segments.some((segment) => segment === "..")) return false;
+  const firstReal = segments.find((segment) => segment !== "" && segment !== ".");
+  if (!firstReal) return false;
+  if (firstReal === "dev" || firstReal === "proc") return false;
   return true;
+}
+function hasSafeNodeArgs(values) {
+  let sawExitOrHelp = false;
+  let onlyExitOrHelp = true;
+  for (let i = 0; i < values.length; i += 1) {
+    const value = values[i] ?? "";
+    if (value === "-") return false;
+    if (!value.startsWith("-")) return isSafeScriptOperand(value);
+    if (value === "--") {
+      const next = values[i + 1] ?? "";
+      return isSafeScriptOperand(next);
+    }
+    if (matchesBlockedFlag(value, NODE_BLOCKED_FLAGS) || /^-[^-]*[epr]/.test(value)) {
+      return false;
+    }
+    if (value.startsWith("--")) {
+      const eqIndex = value.indexOf("=");
+      const name = eqIndex === -1 ? value : value.slice(0, eqIndex);
+      if (NODE_EXIT_OR_HELP_OPTIONS.has(name)) {
+        if (eqIndex !== -1) return false;
+        sawExitOrHelp = true;
+        continue;
+      }
+      if (NODE_SAFE_BOOLEAN_OPTIONS.has(name)) {
+        if (eqIndex !== -1) return false;
+        onlyExitOrHelp = false;
+        continue;
+      }
+      if (NODE_VALUE_LONG_OPTIONS.has(name)) {
+        onlyExitOrHelp = false;
+        if (eqIndex === -1) {
+          const next = values[i + 1] ?? "";
+          if (!next || next.startsWith("-")) return false;
+          i += 1;
+        }
+        continue;
+      }
+      return false;
+    }
+    if (NODE_EXIT_OR_HELP_OPTIONS.has(value)) {
+      sawExitOrHelp = true;
+      continue;
+    }
+    if (NODE_SAFE_BOOLEAN_OPTIONS.has(value)) {
+      onlyExitOrHelp = false;
+      continue;
+    }
+    if (value === "-C") {
+      onlyExitOrHelp = false;
+      const next = values[i + 1] ?? "";
+      if (!next || next.startsWith("-")) return false;
+      i += 1;
+      continue;
+    }
+    return false;
+  }
+  return sawExitOrHelp && onlyExitOrHelp;
+}
+function pythonShortConsumesNext(value) {
+  const cluster = value.slice(1);
+  for (let i = 0; i < cluster.length; i += 1) {
+    const ch = cluster[i];
+    if (ch === "W" || ch === "X") return i === cluster.length - 1;
+  }
+  return false;
+}
+function hasSafePythonArgs(values) {
+  let sawExitOrHelp = false;
+  let onlyExitOrHelp = true;
+  for (let i = 0; i < values.length; i += 1) {
+    const value = values[i] ?? "";
+    if (value === "-") return false;
+    if (!value.startsWith("-")) return isSafeScriptOperand(value);
+    if (value === "--") {
+      const next2 = values[i + 1] ?? "";
+      return isSafeScriptOperand(next2);
+    }
+    if (/^-[^-]*[cmi]/.test(value)) return false;
+    if (value.startsWith("--")) {
+      const eqIndex = value.indexOf("=");
+      const name = eqIndex === -1 ? value : value.slice(0, eqIndex);
+      if (PYTHON_EXIT_OR_HELP_OPTIONS.has(name)) {
+        if (eqIndex !== -1) return false;
+        sawExitOrHelp = true;
+        continue;
+      }
+      if (PYTHON_VALUE_LONG_OPTIONS.has(name)) {
+        onlyExitOrHelp = false;
+        if (eqIndex === -1) {
+          const next2 = values[i + 1] ?? "";
+          if (!next2 || next2.startsWith("-")) return false;
+          i += 1;
+        }
+        continue;
+      }
+      return false;
+    }
+    if (PYTHON_EXIT_OR_HELP_OPTIONS.has(value)) {
+      sawExitOrHelp = true;
+      continue;
+    }
+    onlyExitOrHelp = false;
+    const next = values[i + 1] ?? "";
+    if (pythonShortConsumesNext(value)) {
+      if (!next || next.startsWith("-")) return false;
+      i += 1;
+    }
+  }
+  return sawExitOrHelp && onlyExitOrHelp;
+}
+function isBlockedTarLongOption(value) {
+  if (!value.startsWith("--")) return false;
+  const eq = value.indexOf("=");
+  const name = eq === -1 ? value : value.slice(0, eq);
+  if (name.length <= 2) return false;
+  return TAR_BLOCKED_LONG_OPTIONS.some(
+    (option) => name.startsWith(option) || option.startsWith(name)
+  );
+}
+function hasSafeArguments(binary, args) {
+  const values = args.map((token) => token.kind === "word" ? token.value : "");
+  switch (binary) {
+    case "node":
+      return hasSafeNodeArgs(values);
+    case "python":
+    case "python3":
+      return hasSafePythonArgs(values);
+    case "find":
+      return !values.some(
+        (value) => value === "-delete" || value === "-fls" || value === "-exec" || value === "-execdir" || value === "-ok" || value === "-okdir" || value.startsWith("-fprint")
+      );
+    case "tar":
+      return !values.some(
+        (value) => isBlockedTarLongOption(value) || // Short option `-I <program>` / `-F <info-script>`, including clusters
+        // and attached arguments (`-I./evil`, `-F./x`, `-czIf`).
+        /^-[^-]*[IF]/.test(value)
+      );
+    default:
+      return true;
+  }
+}
+function isSafeDevCommand(command) {
+  if (!command.trim()) return false;
+  if (isDangerousCommand(command)) return false;
+  const segments = splitStrictSegments(command);
+  if (!segments) return false;
+  for (const segment of segments) {
+    let index = 0;
+    while (index < segment.length && isAllowedEnvAssignment(segment[index])) {
+      index += 1;
+    }
+    const commandToken = segment[index];
+    if (commandToken?.kind !== "word" || commandToken.quoted) return false;
+    const binary = commandToken.value;
+    if (!binary || binary.includes("/")) return false;
+    if (!SAFE_DEV_BINARIES.has(binary)) return false;
+    if (!hasSafeArguments(binary, segment.slice(index + 1))) return false;
+    if (matchesUnconstrainedSuiteSegment(segment)) return false;
+  }
+  return true;
+}
+function matchesUnconstrainedSuiteSegment(segment) {
+  const commandTokens = stripAnyEnvAssignments(segment);
+  if (commandTokens.length === 0) return false;
+  const words = commandTokens.map((token) => token.kind === "word" ? token.value : "");
+  if (words.some((word) => word === "")) return false;
+  const [cmd] = words;
+  if (!cmd) return false;
+  if (cmd === "npm" || cmd === "pnpm" || cmd === "yarn" || cmd === "bun") {
+    let rest2 = words.slice(1);
+    if (rest2[0] === "run") rest2 = rest2.slice(1);
+    if (rest2.length === 2 && rest2[1] === "--") rest2 = rest2.slice(0, 1);
+    return rest2.length === 1 && (rest2[0] === "test" || rest2[0] === "test:all");
+  }
+  if (cmd === "pytest") return words.length === 1;
+  if ((cmd === "python" || cmd === "python3") && words.length === 3) {
+    return /^-[^-]*m/.test(words[1] ?? "") && words[2] === "pytest";
+  }
+  if (cmd === "cargo") return words.length === 2 && words[1] === "test";
+  let rest = words;
+  if (rest[0] === "npx") rest = rest.slice(1);
+  if (rest[0] === "vitest" || rest[0] === "jest") {
+    return rest.length === 1 || rest.length === 2 && rest[1] === "run";
+  }
+  return false;
 }
 function isUnconstrainedTestSuite(command) {
   const trimmed = command.trim();
   if (!trimmed) return false;
-  if (/^(npm|pnpm|yarn|bun)\s+(run\s+)?(test|test:all)(\s+--)?\s*$/.test(trimmed)) {
-    return true;
-  }
-  if (/^(python3?\s+-m\s+)?pytest\s*$/.test(trimmed)) {
-    return true;
-  }
-  if (/^(npx\s+)?(vitest|jest)(\s+run)?\s*$/.test(trimmed)) {
-    return true;
-  }
-  if (/^cargo\s+test\s*$/.test(trimmed)) {
-    return true;
-  }
-  return false;
+  const segments = splitStrictSegments(trimmed);
+  if (!segments) return false;
+  return segments.some((segment) => matchesUnconstrainedSuiteSegment(segment));
 }
 function evaluateAutoPermission(event, options = {}) {
   const result = evaluateAutoPermissionInner(event, options);
@@ -202,8 +1184,7 @@ function evaluateAutoPermissionInner(event, options = {}) {
     return { decision: "allow", reason: "safe-read-action" };
   }
   if (action === "execute") {
-    event.effect = "allow";
-    return { decision: "allow", reason: "code-mode-execute" };
+    return { decision: "passthrough", reason: "code-mode-execute-passthrough" };
   }
   if (action === "bash" || action === "shell") {
     const rawCmd = Array.isArray(event.resources) && typeof event.resources[0] === "string" ? event.resources[0] : "";
@@ -424,7 +1405,7 @@ var DENIED_MEDIA_EXTENSIONS = /* @__PURE__ */ new Set([
   ".xlsx",
   ".xz"
 ]);
-function isRecord(value) {
+function isRecord2(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function nonEmpty(value) {
@@ -440,7 +1421,7 @@ var V2BoundedReadOriginRegistry = class {
   entries = /* @__PURE__ */ new Map();
   capture(rawEvent, now = Date.now()) {
     this.prune(now);
-    if (!isRecord(rawEvent) || rawEvent.tool !== BOUNDED_READ_TOOL || !isRecord(rawEvent.input)) {
+    if (!isRecord2(rawEvent) || rawEvent.tool !== BOUNDED_READ_TOOL || !isRecord2(rawEvent.input)) {
       return void 0;
     }
     const identity = {
@@ -478,7 +1459,7 @@ var V2BoundedReadOriginRegistry = class {
     return result;
   }
   forget(rawEvent) {
-    if (!isRecord(rawEvent)) return;
+    if (!isRecord2(rawEvent)) return;
     const sessionID = nonEmpty(rawEvent.sessionID);
     const messageID = nonEmpty(rawEvent.messageID);
     const callID = nonEmpty(rawEvent.id);
@@ -524,8 +1505,8 @@ function parseArgs(input) {
   return { path: filePath, offset, limit };
 }
 function isWithin(root, target) {
-  const relative7 = path.relative(root, target);
-  return relative7 === "" || !relative7.startsWith(`..${path.sep}`) && relative7 !== ".." && !path.isAbsolute(relative7);
+  const relative8 = path.relative(root, target);
+  return relative8 === "" || !relative8.startsWith(`..${path.sep}`) && relative8 !== ".." && !path.isAbsolute(relative8);
 }
 function sensitivePath(relativePath) {
   const components = relativePath.split("/").map((component) => component.toLowerCase());
@@ -702,7 +1683,7 @@ function createV2BoundedReadTool(dependencies) {
     async execute(rawInput, rawContext) {
       const args = parseArgs(rawInput);
       if (args === void 0) return errorResult("ARGUMENT_INVALID");
-      if (!isRecord(rawContext)) return errorResult("BOUND_READ_UNAUTHORIZED");
+      if (!isRecord2(rawContext)) return errorResult("BOUND_READ_UNAUTHORIZED");
       const sessionID = nonEmpty(rawContext.sessionID);
       const messageID = nonEmpty(rawContext.messageID);
       const callID = nonEmpty(rawContext.id);
@@ -724,7 +1705,7 @@ function createV2BoundedReadTool(dependencies) {
       } catch {
         return errorResult("BOUND_READ_UNAUTHORIZED");
       }
-      if (!isRecord(sessionValue)) return errorResult("BOUND_READ_UNAUTHORIZED");
+      if (!isRecord2(sessionValue)) return errorResult("BOUND_READ_UNAUTHORIZED");
       const session = sessionValue;
       if (session.id !== sessionID || hasParent(session) || session.projectID !== dependencies.projectID) {
         return errorResult("BOUND_READ_UNAUTHORIZED");
@@ -854,7 +1835,7 @@ var PantheonBus = class {
    * Wait asynchronously for a specific event matching a predicate, with an optional timeout.
    */
   waitFor(event, predicate, timeoutMs = 3e4) {
-    return new Promise((resolve30, reject) => {
+    return new Promise((resolve33, reject) => {
       let timer = null;
       let unsubscribe = null;
       if (timeoutMs > 0 && Number.isFinite(timeoutMs)) {
@@ -868,7 +1849,7 @@ var PantheonBus = class {
           if (predicate(payload)) {
             if (timer) clearTimeout(timer);
             unsubscribe?.();
-            resolve30(payload);
+            resolve33(payload);
           }
         } catch (err) {
           if (timer) clearTimeout(timer);
@@ -1840,9 +2821,9 @@ var BackgroundJobBoard = class {
     if (existing && (TERMINAL_STATES.has(existing.state) || existing.state === "reconciled")) {
       return Promise.resolve(existing);
     }
-    return new Promise((resolve30, reject) => {
+    return new Promise((resolve33, reject) => {
       const waiter = {
-        resolve: resolve30,
+        resolve: resolve33,
         reject,
         timer: setTimeout(() => {
           this.removeTerminalWaiter(taskID, waiter);
@@ -4402,7 +5383,7 @@ var MergeLockError = class extends Error {
   }
 };
 function sleepMs(ms) {
-  return new Promise((resolve30) => setTimeout(resolve30, ms));
+  return new Promise((resolve33) => setTimeout(resolve33, ms));
 }
 function mergeLockToken(path6) {
   try {
@@ -5542,7 +6523,7 @@ import { spawn as nodeSpawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
 function spawnAsync(cmd, args, options = {}) {
   const { timeout, stdio = ["ignore", "pipe", "pipe"] } = options;
-  return new Promise((resolve30) => {
+  return new Promise((resolve33) => {
     let settled = false;
     let stdout = "";
     let stderr = "";
@@ -5551,7 +6532,7 @@ function spawnAsync(cmd, args, options = {}) {
       if (settled) return;
       settled = true;
       if (timer !== void 0) clearTimeout(timer);
-      resolve30(result);
+      resolve33(result);
     };
     let child;
     try {
@@ -6177,6 +7158,73 @@ function createV2SkillSearchDefinition(defaultDir) {
 // src/pantheon/step-runner.ts
 import { existsSync as existsSync8, readFileSync as readFileSync7 } from "node:fs";
 import { join as join11 } from "node:path";
+
+// src/pantheon/host-native-actions.ts
+function isRecord3(value) {
+  try {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+  } catch {
+    return false;
+  }
+}
+function safeGet3(record2, key) {
+  try {
+    return record2[key];
+  } catch {
+    return void 0;
+  }
+}
+function errorMessage(error) {
+  try {
+    if (error instanceof Error) return error.message.slice(0, 500);
+    const text2 = String(error);
+    return text2.length > 0 ? text2.slice(0, 500) : "tool-call-failed";
+  } catch {
+    return "tool-call-failed";
+  }
+}
+async function interruptOrAbortSession(domain, sessionID) {
+  if (typeof sessionID !== "string" || sessionID.trim() === "") {
+    return { method: "none" };
+  }
+  if (!isRecord3(domain)) return { method: "none" };
+  let interruptError;
+  const interrupt = safeGet3(domain, "interrupt");
+  if (typeof interrupt === "function") {
+    try {
+      await interrupt.call(domain, {
+        sessionID
+      });
+      return { method: "interrupt" };
+    } catch (error) {
+      interruptError = errorMessage(error);
+    }
+  }
+  const abort = safeGet3(domain, "abort");
+  if (typeof abort === "function") {
+    try {
+      await abort.call(domain, {
+        sessionID
+      });
+      return {
+        method: "abort",
+        ...interruptError !== void 0 ? { interruptError } : {}
+      };
+    } catch (error) {
+      return {
+        method: "none",
+        ...interruptError !== void 0 ? { interruptError } : {},
+        abortError: errorMessage(error)
+      };
+    }
+  }
+  return {
+    method: "none",
+    ...interruptError !== void 0 ? { interruptError } : {}
+  };
+}
+
+// src/pantheon/step-runner.ts
 var DEFAULT_WALL_CLOCK_MS = 3e5;
 var VALID_FINISH_STATUS = /* @__PURE__ */ new Set(["complete", "partial", "failed"]);
 function validateStepFinishPayload(raw) {
@@ -6591,16 +7639,15 @@ async function runAtomicStepSubSession(input) {
       let timerId;
       const turnOutcome = await Promise.race([
         runTurn(),
-        new Promise((resolve30) => {
-          timerId = setTimeout(() => resolve30("timeout"), remainingMs);
+        new Promise((resolve33) => {
+          timerId = setTimeout(() => resolve33("timeout"), remainingMs);
           if (typeof timerId === "object" && "unref" in timerId) timerId.unref();
         })
       ]).finally(() => {
         if (timerId !== void 0) clearTimeout(timerId);
       });
       if (turnOutcome === "timeout") {
-        await sessionDomain.abort?.({ sessionID: activeSessionId }).catch(() => {
-        });
+        await interruptOrAbortSession(sessionDomain, activeSessionId);
         haltedReason = "wall_clock_exceeded";
         haltError = `wall-clock timeout exceeded (${Date.now() - startedAt}ms >= ${wallClockMs}ms)`;
         break;
@@ -12099,17 +13146,17 @@ function parseCssRules(css) {
   const walk = (text2) => {
     let i = 0;
     while (i < text2.length) {
-      const open4 = text2.indexOf("{", i);
-      if (open4 === -1) return;
-      const selector = text2.slice(i, open4).trim();
+      const open5 = text2.indexOf("{", i);
+      if (open5 === -1) return;
+      const selector = text2.slice(i, open5).trim();
       let depth = 1;
-      let j = open4 + 1;
+      let j = open5 + 1;
       while (j < text2.length && depth > 0) {
         if (text2[j] === "{") depth++;
         else if (text2[j] === "}") depth--;
         j++;
       }
-      const body = text2.slice(open4 + 1, depth === 0 ? j - 1 : j);
+      const body = text2.slice(open5 + 1, depth === 0 ? j - 1 : j);
       if (selector.startsWith("@")) walk(body);
       else if (selector.length > 0) rules.push({ selector, body });
       i = j;
@@ -15408,7 +16455,7 @@ function startCockpitServer(options) {
     );
   });
   const displayHost = config.host === "::1" ? "[::1]" : config.host;
-  const ready = new Promise((resolve30, reject) => {
+  const ready = new Promise((resolve33, reject) => {
     let settled = false;
     server.on("error", (error) => {
       const described = hasCode(error, "EADDRINUSE") ? new CockpitBindError(config.port, error) : error;
@@ -15435,7 +16482,7 @@ function startCockpitServer(options) {
         options.onListening?.(info);
       } catch {
       }
-      resolve30(info);
+      resolve33(info);
     });
     server.listen(config.port, config.host);
   });
@@ -15443,14 +16490,14 @@ function startCockpitServer(options) {
   let closing = null;
   const close = () => {
     if (closing !== null) return closing;
-    closing = new Promise((resolve30, reject) => {
+    closing = new Promise((resolve33, reject) => {
       if (!server.listening) {
-        resolve30();
+        resolve33();
         return;
       }
       server.close((error) => {
         if (error) reject(error);
-        else resolve30();
+        else resolve33();
       });
       server.closeAllConnections();
     });
@@ -15861,6 +16908,115 @@ ${PANTHEON_COMPACTION_DIRECTIVE}`];
   return blocks;
 }
 
+// src/pantheon/compaction-payload.ts
+var COMPACTION_CANARY_ENV = "PANTHEON_COMPACTION_CANARY";
+function isRecord4(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function isValidSystemEntry(entry) {
+  return typeof entry === "string" || isRecord4(entry);
+}
+function isValidSystemCarrier(system) {
+  if (typeof system === "string") return true;
+  if (!Array.isArray(system)) return false;
+  return system.every(isValidSystemEntry);
+}
+function resolveCompactionSessionID(event) {
+  try {
+    if (!isRecord4(event)) return void 0;
+    const top = event.sessionID;
+    if (typeof top === "string" && top.trim() !== "") return top;
+    if (!isRecord4(event.session)) return void 0;
+    const nested = event.session.id;
+    if (typeof nested === "string" && nested.trim() !== "") return nested;
+  } catch {
+  }
+  return void 0;
+}
+function parseCompactionPayload(event) {
+  try {
+    if (!isRecord4(event)) return null;
+    const messages = event.messages;
+    if (!Array.isArray(messages)) return null;
+    const system = event.system;
+    if (system !== void 0 && system !== null && !isValidSystemCarrier(system)) return null;
+    const sessionID = resolveCompactionSessionID(event);
+    return {
+      payload: event,
+      messages,
+      ...sessionID === void 0 ? {} : { sessionID }
+    };
+  } catch {
+    return null;
+  }
+}
+function appendCompactionSystemBlocks(payload, blocks) {
+  try {
+    if (!isRecord4(payload) || blocks.length === 0) return false;
+    const system = payload.system;
+    if (typeof system === "string") {
+      payload.system = [
+        { type: "text", text: system },
+        ...blocks.map((text2) => ({ type: "text", text: text2 }))
+      ];
+      return true;
+    }
+    if (!Array.isArray(system)) return false;
+    if (Object.isFrozen(system) || !Object.isExtensible(system)) return false;
+    for (const entry of system) {
+      if (!isValidSystemEntry(entry)) return false;
+    }
+    for (let index = 0; index < system.length; index += 1) {
+      const entry = system[index];
+      if (typeof entry === "string") system[index] = { type: "text", text: entry };
+    }
+    for (const block of blocks) system.push({ type: "text", text: block });
+    return true;
+  } catch {
+    return false;
+  }
+}
+function compactionCanaryEnabled(env = process.env) {
+  try {
+    const raw = env[COMPACTION_CANARY_ENV];
+    if (typeof raw !== "string" || raw.trim() === "") return false;
+    const normalized = raw.trim().toLowerCase();
+    return normalized !== "0" && normalized !== "false" && normalized !== "off" && normalized !== "no";
+  } catch {
+    return false;
+  }
+}
+function carrierShape(value) {
+  if (value === void 0) return { kind: "absent" };
+  if (Array.isArray(value)) return { kind: "array", length: value.length };
+  if (typeof value === "string") return { kind: "string", length: value.length };
+  return { kind: typeof value };
+}
+function describeCompactionPayloadForCanary(event) {
+  try {
+    const eventType = Array.isArray(event) ? "array" : event === null ? "null" : typeof event;
+    if (!isRecord4(event)) return JSON.stringify({ eventType });
+    let keys = [];
+    try {
+      keys = Object.keys(event).slice(0, 50).map((key) => key.slice(0, 80)).sort();
+    } catch {
+      keys = [];
+    }
+    const nested = event.session;
+    const summary = {
+      eventType,
+      keys,
+      sessionIDType: event.sessionID === void 0 ? "absent" : typeof event.sessionID,
+      nestedSessionIDType: isRecord4(nested) && nested.id !== void 0 ? typeof nested.id : "absent",
+      messages: carrierShape(event.messages),
+      system: carrierShape(event.system)
+    };
+    return JSON.stringify(summary);
+  } catch {
+    return JSON.stringify({ eventType: "unreadable" });
+  }
+}
+
 // src/pantheon/context-pruner.ts
 var PRUNE_MARKER = "[pantheon-prune:v1";
 var DEFAULT_CONTEXT_PRUNER_CONFIG = {
@@ -16204,7 +17360,7 @@ function pruneMessages(messages, config, site) {
 var P7_TURN_END_EVENT_TYPE = "session.execution.succeeded";
 var DEFAULT_MAX_EVENTS = 1e4;
 var TOKEN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
-function isRecord2(value) {
+function isRecord5(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function emptySummary(overrides = {}) {
@@ -16220,9 +17376,9 @@ function emptySummary(overrides = {}) {
   };
 }
 function readEventSessionID(envelope) {
-  if (!isRecord2(envelope)) return null;
+  if (!isRecord5(envelope)) return null;
   const data = envelope.data;
-  if (!isRecord2(data)) return null;
+  if (!isRecord5(data)) return null;
   const sessionID = data.sessionID;
   if (typeof sessionID !== "string") return null;
   const trimmed = sessionID.trim();
@@ -16253,7 +17409,7 @@ async function consumeDecisionEvents(source, options) {
         break;
       }
       delivered += 1;
-      const type = isRecord2(envelope) ? envelope.type : void 0;
+      const type = isRecord5(envelope) ? envelope.type : void 0;
       if (typeof type !== "string" || !wanted.has(type)) {
         skippedType += 1;
       } else {
@@ -16355,7 +17511,7 @@ var P7_LOOP_POLICY = Object.freeze({
   scoreThresholds: P7_LOOP_SCORE_THRESHOLDS,
   maxExecutions: P7_LOOP_MAX_EXECUTIONS
 });
-function isRecord3(value) {
+function isRecord6(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function p7LoopEnabledFromEnv(env = process.env) {
@@ -16390,7 +17546,7 @@ function createP7LoopPoint(options = {}) {
       "P7",
       { sessionID, executionCount },
       (isolated) => {
-        const count = isRecord3(isolated) && typeof isolated.executionCount === "number" ? isolated.executionCount : 0;
+        const count = isRecord6(isolated) && typeof isolated.executionCount === "number" ? isolated.executionCount : 0;
         const decision2 = decisionFor(count);
         return decision2.continueLoop === 1 ? { decision: "loop.continue", reason: "p7.execution.counted" } : { decision: "loop.stop", reason: "p7.execution.exhausted" };
       },
@@ -16408,7 +17564,7 @@ function createP7LoopPoint(options = {}) {
   }
   function observe(payload) {
     if (!enabled) return noDecision(false, null, 0, "p7.disabled");
-    if (!isRecord3(payload)) return noDecision(true, null, 0, "p7.event.absent");
+    if (!isRecord6(payload)) return noDecision(true, null, 0, "p7.event.absent");
     if (typeof payload.type !== "string") return noDecision(true, null, 0, "p7.event.absent");
     if (payload.type !== P7_TURN_END_EVENT_TYPE) {
       return noDecision(true, null, 0, "p7.event.unrelated");
@@ -16469,7 +17625,7 @@ var P8_PATH_COVERAGE = Object.freeze([
 ]);
 var ACTION_TOKEN = /^[A-Za-z][A-Za-z0-9._:-]{0,63}$/;
 var REASON_TOKEN = /^[a-z0-9][a-z0-9.:-]{0,63}$/;
-function isRecord4(value) {
+function isRecord7(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isNonEmptyString(value) {
@@ -16485,7 +17641,7 @@ function readEffect(value) {
   return value;
 }
 function matchedRules(event, baseline) {
-  const record2 = isRecord4(event) ? event : null;
+  const record2 = isRecord7(event) ? event : null;
   const matched = [];
   if (typeof record2?.action !== "string" || !ACTION_TOKEN.test(record2.action)) {
     matched.push("p8.rule.action.unusable");
@@ -16555,14 +17711,14 @@ function applyP8ToPermissionEvent(event, options = {}) {
   const enabled = options.enabled === true;
   let baseline = null;
   try {
-    baseline = readEffect(isRecord4(event) ? event.effect : void 0);
+    baseline = readEffect(isRecord7(event) ? event.effect : void 0);
   } catch {
     baseline = null;
   }
   const evaluated = evaluateP8Guardrail({ baseline, event }, options);
   if (!evaluated.narrowed) return Object.freeze({ ...evaluated, wrote: false });
   try {
-    if (!isRecord4(event)) return refusedWrite(enabled, baseline, "p8.write.delegation");
+    if (!isRecord7(event)) return refusedWrite(enabled, baseline, "p8.write.delegation");
     const kind = effectWriteKind(event);
     if (kind === "delegation") return refusedWrite(enabled, baseline, "p8.write.delegation");
     if (kind === "non-writable") return refusedWrite(enabled, baseline, "p8.write.rejected");
@@ -16590,7 +17746,7 @@ function createP8Guardrail(options = {}) {
 
 // src/pantheon/decision-rank.ts
 var TOKEN3 = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
-function isRecord5(value) {
+function isRecord8(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isNonEmptyString2(value) {
@@ -16609,7 +17765,7 @@ function rankCandidates(candidates) {
   const ids = /* @__PURE__ */ new Set();
   const valid = [];
   for (const candidate of candidates) {
-    if (!isRecord5(candidate)) {
+    if (!isRecord8(candidate)) {
       return { ok: false, code: "INVALID_SHAPE", detail: "candidate must be an object" };
     }
     if (!isToken2(candidate.id)) {
@@ -16662,7 +17818,7 @@ function ok(value) {
 function fail(reason) {
   return { ok: false, value: null, reason };
 }
-function isRecord6(value) {
+function isRecord9(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isUsableString(value) {
@@ -16682,7 +17838,7 @@ function readSystem(payload) {
   if (!Array.isArray(system)) return fail("compaction.system.unsupported");
   if (system.length === 0) return fail("compaction.system.empty");
   for (const part of system) {
-    if (!isRecord6(part) || typeof part.text !== "string") {
+    if (!isRecord9(part) || typeof part.text !== "string") {
       return fail("compaction.system.invalid");
     }
   }
@@ -16723,7 +17879,7 @@ function applyPolicy(ranked) {
   };
 }
 function analyze(input) {
-  if (!isRecord6(input) || !isRecord6(input.payload)) {
+  if (!isRecord9(input) || !isRecord9(input.payload)) {
     return refusal("compaction.payload.absent");
   }
   const payload = input.payload;
@@ -16822,7 +17978,7 @@ var ASK_CHOICE_MAX_LABELS = 255;
 var ASK_SCORE_MIN_LEVELS = 2;
 var ASK_SCORE_MAX_LEVELS = 10;
 var TOKEN4 = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
-function isRecord7(value) {
+function isRecord10(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isNonEmptyString3(value) {
@@ -16842,11 +17998,11 @@ function isSingleLineLabel(value) {
   return isNonEmptyString3(value) && !hasControlCharacter2(value);
 }
 function questionIdOf(candidate) {
-  if (isRecord7(candidate) && typeof candidate.id === "string") return candidate.id;
+  if (isRecord10(candidate) && typeof candidate.id === "string") return candidate.id;
   return "";
 }
 function validateAsk(candidate) {
-  if (!isRecord7(candidate)) {
+  if (!isRecord10(candidate)) {
     return { ok: false, code: "INVALID_SHAPE", detail: "question must be an object" };
   }
   const mode = candidate.mode;
@@ -16913,7 +18069,7 @@ function evaluateAskAnswer(question, answer) {
   if (answer === void 0 || answer === null) {
     return { status: "failed", questionId: spec.id, reasonCode: "FAILED_TO_RESPOND" };
   }
-  if (!isRecord7(answer) || typeof answer.kind !== "string") {
+  if (!isRecord10(answer) || typeof answer.kind !== "string") {
     return { status: "failed", questionId: spec.id, reasonCode: "INVALID_ANSWER" };
   }
   if (answer.kind === "refusal") {
@@ -16959,7 +18115,7 @@ function evaluateAskAnswer(question, answer) {
 // src/pantheon/decision-points/p11-catalog.ts
 var DRAFT_MEMBERS = ["list", "get", "namespace", "add", "update", "remove"];
 var MAX_LABEL_LENGTH = 120;
-function isRecord8(value) {
+function isRecord11(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function hasControlCharacter3(value) {
@@ -16977,7 +18133,7 @@ function fail2(source, reason) {
 }
 function readDraft(draft) {
   if (draft === void 0 || draft === null) return fail2("none", "draft.absent");
-  if (!isRecord8(draft)) return fail2("none", "draft.shape.unsupported");
+  if (!isRecord11(draft)) return fail2("none", "draft.shape.unsupported");
   for (const member of DRAFT_MEMBERS) {
     if (typeof draft[member] !== "function") return fail2("none", "draft.shape.unsupported");
   }
@@ -16991,7 +18147,7 @@ function readDraft(draft) {
   if (!Array.isArray(listed)) return fail2("draft", "draft.list.invalid");
   const ids = [];
   for (const entry of listed) {
-    if (!isRecord8(entry)) continue;
+    if (!isRecord11(entry)) continue;
     const identifier = isLabel(entry.name) ? entry.name : isLabel(entry.id) ? entry.id : void 0;
     if (identifier !== void 0 && !ids.includes(identifier)) ids.push(identifier);
   }
@@ -17058,10 +18214,10 @@ function evaluateCatalogPoint(draft, sink, answer) {
     { catalogSource: read.source, toolIds: read.ok ? read.ids : [] },
     () => {
       if (!read.ok) return { decision: "refusal", reason: read.reason };
-      const decided = buildDecision(read.ids, answer);
-      question = decided.question;
-      selectedToolId = decided.selectedToolId;
-      return decided.decision;
+      const decided2 = buildDecision(read.ids, answer);
+      question = decided2.question;
+      selectedToolId = decided2.selectedToolId;
+      return decided2.decision;
     },
     sink
   );
@@ -17277,7 +18433,7 @@ var DECISION_POINT_REGISTRY = Object.freeze([
 // src/pantheon/decision-heuristic.ts
 var TOKEN5 = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 var DEFAULT_MINIMUM_EVIDENCE = 1;
-function isRecord9(value) {
+function isRecord12(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isToken4(value) {
@@ -17291,7 +18447,7 @@ function refusal2(reasonCode, candidateIds = []) {
   });
 }
 function decideHeuristic(request) {
-  if (!isRecord9(request)) return refusal2("INVALID_INPUT");
+  if (!isRecord12(request)) return refusal2("INVALID_INPUT");
   const candidates = request.candidates;
   if (!Array.isArray(candidates)) return refusal2("INVALID_INPUT");
   if (candidates.length === 0) return refusal2("NO_CANDIDATES");
@@ -17301,7 +18457,7 @@ function decideHeuristic(request) {
   }
   const counts = /* @__PURE__ */ new Map();
   for (const candidate of candidates) {
-    if (!isRecord9(candidate) || !isToken4(candidate.id)) return refusal2("INVALID_INPUT");
+    if (!isRecord12(candidate) || !isToken4(candidate.id)) return refusal2("INVALID_INPUT");
     if (counts.has(candidate.id)) return refusal2("INVALID_INPUT");
     const evidence = candidate.evidence;
     if (!Array.isArray(evidence)) return refusal2("INVALID_INPUT");
@@ -18062,7 +19218,7 @@ var INPUT_KEYS = [
   "schemaVersion"
 ];
 var RESOURCE_IDS = /* @__PURE__ */ new Set(["pantheon://agents", "pantheon://routing", "pantheon://skills"]);
-function isRecord10(value) {
+function isRecord13(value) {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
@@ -18076,16 +19232,16 @@ function stringArray(value) {
   return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 function hasUsablePolicy(policy) {
-  if (policy === void 0 || !isRecord10(policy.agents) || !isRecord10(policy.permissionTask) || !isRecord10(policy.agents.zeus)) {
+  if (policy === void 0 || !isRecord13(policy.agents) || !isRecord13(policy.permissionTask) || !isRecord13(policy.agents.zeus)) {
     return false;
   }
   const grants = Object.entries(policy.permissionTask);
   return grants.length > 0 && grants.every(([, action]) => action === "allow" || action === "deny") && stringArray(policy.agents.zeus.canDelegateTo) && stringArray(policy.agents.zeus.capabilities);
 }
 function parsePolicy(raw) {
-  if (!isRecord10(raw) || !isRecord10(raw.agents) || !isRecord10(raw.permission)) return void 0;
+  if (!isRecord13(raw) || !isRecord13(raw.agents) || !isRecord13(raw.permission)) return void 0;
   const permission = raw.permission.task;
-  if (!isRecord10(permission)) return void 0;
+  if (!isRecord13(permission)) return void 0;
   const permissionTask = {};
   for (const [pattern, action] of Object.entries(permission)) {
     if (action !== "allow" && action !== "deny") return void 0;
@@ -18094,7 +19250,7 @@ function parsePolicy(raw) {
   if (Object.keys(permissionTask).length === 0) return void 0;
   const agents = {};
   for (const [id, value] of Object.entries(raw.agents)) {
-    if (!PANTHEON_AGENTS.has(id) || !isRecord10(value)) continue;
+    if (!PANTHEON_AGENTS.has(id) || !isRecord13(value)) continue;
     const canDelegateTo = value.subagent_can_delegate_to === void 0 && value.can_delegate === false ? [] : value.subagent_can_delegate_to;
     if (typeof value.can_receive_delegation !== "boolean" || !stringArray(canDelegateTo) || !stringArray(value.skills) || !stringArray(value.capabilities)) {
       return void 0;
@@ -18145,8 +19301,8 @@ async function readLocalDecisionPolicy() {
   return void 0;
 }
 function isValidInput(value) {
-  if (!isRecord10(value) || !exactKeys(value, INPUT_KEYS) || value.schemaVersion !== 1) return false;
-  if (!stringArray(value.candidateAgents) || value.candidateAgents.length > 14 || !stringArray(value.candidateSkillIds) || value.candidateSkillIds.length > 64 || !stringArray(value.candidateResourceIds) || value.candidateResourceIds.length > 32 || value.domain !== null && typeof value.domain !== "string" || typeof value.memorySearchRelevant !== "boolean" || typeof value.gateStatus !== "string" || !GATE_STATUSES.has(value.gateStatus) || !isRecord10(value.complexity)) {
+  if (!isRecord13(value) || !exactKeys(value, INPUT_KEYS) || value.schemaVersion !== 1) return false;
+  if (!stringArray(value.candidateAgents) || value.candidateAgents.length > 14 || !stringArray(value.candidateSkillIds) || value.candidateSkillIds.length > 64 || !stringArray(value.candidateResourceIds) || value.candidateResourceIds.length > 32 || value.domain !== null && typeof value.domain !== "string" || typeof value.memorySearchRelevant !== "boolean" || typeof value.gateStatus !== "string" || !GATE_STATUSES.has(value.gateStatus) || !isRecord13(value.complexity)) {
     return false;
   }
   return exactKeys(value.complexity, LOCAL_DECISION_COMPLEXITY_DIMENSIONS) && classifyLocalDecisionComplexity(value.complexity).label !== "abstain";
@@ -18643,21 +19799,21 @@ async function applyDecisionRouterToPrompt(admission, requestText, autosuggestOp
 }
 
 // src/pantheon/decision-points/p1-agent.ts
-function isRecord11(value) {
+function isRecord14(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function agentIdentifier(value) {
   if (typeof value === "string" && value.length > 0) return value;
-  if (!isRecord11(value)) return void 0;
+  if (!isRecord14(value)) return void 0;
   for (const candidate of [value.name, value.id, value.slug]) {
     if (typeof candidate === "string" && candidate.length > 0) return candidate;
   }
   return void 0;
 }
 function promptAgents(admission) {
-  if (!isRecord11(admission)) return [];
+  if (!isRecord14(admission)) return [];
   const prompt = admission.prompt;
-  if (!isRecord11(prompt)) return [];
+  if (!isRecord14(prompt)) return [];
   const list = normalizeMeasuredValue(prompt.agents);
   if (!Array.isArray(list)) return [];
   const ids = [];
@@ -18689,13 +19845,13 @@ function evaluateAgentPoint(admission, sink) {
 }
 
 // src/pantheon/decision-points/p2-skill.ts
-function isRecord12(value) {
+function isRecord15(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function promptSkills(admission) {
-  if (!isRecord12(admission)) return void 0;
+  if (!isRecord15(admission)) return void 0;
   const prompt = admission.prompt;
-  return isRecord12(prompt) ? prompt.skills : void 0;
+  return isRecord15(prompt) ? prompt.skills : void 0;
 }
 function evaluateSkillPoint(admission, sink, draftSkills) {
   const resolution = resolveSkillSource(promptSkills(admission), draftSkills);
@@ -18726,11 +19882,11 @@ function evaluateSkillPoint(admission, sink, draftSkills) {
 // src/pantheon/decision-prompt-surface.ts
 var PROMPT_SURFACE_POINT_IDS = Object.freeze(["P1", "P2"]);
 var PROJECTED_PROMPT_KEYS = ["agents", "skills"];
-function isRecord13(value) {
+function isRecord16(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function projectPromptSurfacePayload(admission) {
-  if (!isRecord13(admission) || !isRecord13(admission.prompt)) return {};
+  if (!isRecord16(admission) || !isRecord16(admission.prompt)) return {};
   const prompt = admission.prompt;
   const projected = {};
   for (const key of PROJECTED_PROMPT_KEYS) {
@@ -18787,7 +19943,7 @@ var TELEMETRY_KEYS = new Set(TELEMETRY_FIELDS);
 var MODES = /* @__PURE__ */ new Set(["shadow", "active", "off", "migration"]);
 var DURATION_MAX_MS = 6e4;
 var CANDIDATE_MAX = 1e4;
-function isRecord14(value) {
+function isRecord17(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isToken5(value) {
@@ -18800,7 +19956,7 @@ function rejected(reasonCode, droppedFieldCount) {
   return { ok: false, reasonCode, droppedFieldCount };
 }
 function sanitizeTelemetry(input) {
-  if (!isRecord14(input)) return rejected("INVALID_INPUT", 0);
+  if (!isRecord17(input)) return rejected("INVALID_INPUT", 0);
   let droppedFieldCount = 0;
   const drop = () => {
     droppedFieldCount += 1;
@@ -18920,7 +20076,7 @@ var ENV_PRECONDITION = /^env:[A-Z_][A-Z0-9_]*$/;
 function isWorkflowPrecondition(value) {
   return value === "clean-tree" || STACK_PRECONDITION.test(value) || ENV_PRECONDITION.test(value);
 }
-function isRecord15(value) {
+function isRecord18(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function resolveNameSet(values, fallback) {
@@ -18936,7 +20092,7 @@ function valueMatchesType(value, type) {
 }
 function parseWorkflowManifest(data, options = {}) {
   const errors = [];
-  if (!isRecord15(data)) {
+  if (!isRecord18(data)) {
     return { ok: false, errors: ["manifest: must be an object"] };
   }
   const agents = resolveNameSet(options.agents, [...PANTHEON_AGENTS]);
@@ -18993,7 +20149,7 @@ function parseInputs(raw, errors) {
   const inputs = [];
   const seen = /* @__PURE__ */ new Set();
   raw.forEach((entry, i) => {
-    if (!isRecord15(entry)) {
+    if (!isRecord18(entry)) {
       errors.push(`inputs[${i}]: must be an object`);
       return;
     }
@@ -19075,7 +20231,7 @@ function parseStages(raw, errors, agents, archetypes) {
   const stages = [];
   const seen = /* @__PURE__ */ new Set();
   raw.forEach((entry, i) => {
-    if (!isRecord15(entry)) {
+    if (!isRecord18(entry)) {
       errors.push(`stages[${i}]: must be an object`);
       return;
     }
@@ -19151,7 +20307,7 @@ function parseGates(raw, errors, stages) {
   const gates = [];
   const seen = /* @__PURE__ */ new Set();
   raw.forEach((entry, i) => {
-    if (!isRecord15(entry)) {
+    if (!isRecord18(entry)) {
       errors.push(`gates[${i}]: must be an object`);
       return;
     }
@@ -19464,8 +20620,8 @@ function isDelegationAllowed(callerAgent, targetAgent, permissionTask, options) 
 function targetFromTool(tool2, args) {
   if (args === null || typeof args !== "object") return void 0;
   const record2 = args;
-  if (tool2 === "task") {
-    return normalizeDelegationAgent(record2.subagent_type ?? record2.subagentType);
+  if (tool2 === "task" || tool2 === "subagent") {
+    return normalizeDelegationAgent(record2.subagent_type ?? record2.subagentType ?? record2.agent);
   }
   return void 0;
 }
@@ -19475,6 +20631,10 @@ var DEFAULT_BLOCKED_TOOLS = /* @__PURE__ */ new Set([
   "bash",
   "shell",
   "task",
+  // OpenCode v2.x names the native delegation tool `subagent`; V1 used `task`.
+  // Both names are blocked so a read-only session cannot spawn children even
+  // when the host permission hook (and its matrix) is unavailable.
+  "subagent",
   "hashline_edit",
   "ast_rewrite",
   "pantheon_worktree",
@@ -19484,7 +20644,14 @@ var DEFAULT_BLOCKED_TOOLS = /* @__PURE__ */ new Set([
   // global override from an investigation-only session is unrecoverable from
   // inside that session. `pantheon_cost` is deliberately absent: it only reads
   // opencode.db.
-  "pantheon_model"
+  "pantheon_model",
+  // Host automations bridge (`HOST_AUTOMATION_TOOL_NAME` in
+  // `host-automations-bridge.ts`): `sync`/`import` write `.pantheon/schedules.json`
+  // and create/delete host `shell`/`code`/`prompt` automations. Blocked as a
+  // whole tool because enforcement is name-level; keep this literal in sync
+  // with the exported constant (importing the bridge here would drag
+  // node:crypto/trigger-scheduler into this pure guard module).
+  "pantheon_host_automations"
 ]);
 function normalizeGuardPath(value) {
   let normalized = value.replace(/\\/g, "/");
@@ -19614,13 +20781,13 @@ function createEnforcementGuard(input) {
   const blockedTools = input.options?.blockedTools ?? DEFAULT_BLOCKED_TOOLS;
   const prefix = input.options?.messagePrefix ?? "pantheon delegation guard";
   return async (hook, output) => {
-    const isDelegationTool = hook.tool === "task";
+    const isDelegationTool = hook.tool === "task" || hook.tool === "subagent";
     if (isDelegationTool && input.options?.isChildSession?.(hook.sessionID) === true) {
       throw new Error(
         `${prefix}: session ${hook.sessionID} is a child session \u2014 delegation tools are denied to prevent nested delegation`
       );
     }
-    if (hook.tool === "task" && input.options?.isRootSession !== void 0 && input.options?.isChildSession?.(hook.sessionID) !== true) {
+    if (isDelegationTool && input.options?.isRootSession !== void 0 && input.options?.isChildSession?.(hook.sessionID) !== true) {
       const caller = input.options.getSessionAgent?.(hook.sessionID);
       const target = targetFromTool(hook.tool, output?.args);
       if (!input.options.isRootSession(hook.sessionID)) {
@@ -21606,6 +22773,7 @@ var GoalLoopRunner = class {
   estimatedCostMicros;
   budgetTool;
   onNotify;
+  sessionDomain;
   sessions = /* @__PURE__ */ new Map();
   disposed = false;
   constructor(deps) {
@@ -21621,6 +22789,15 @@ var GoalLoopRunner = class {
     this.estimatedCostMicros = deps.estimatedCostMicros !== void 0 && Number.isFinite(deps.estimatedCostMicros) && deps.estimatedCostMicros >= 0 ? Math.floor(deps.estimatedCostMicros) : 0;
     this.budgetTool = deps.budgetTool ?? "goal_loop_continuation";
     this.onNotify = deps.onNotify;
+    this.sessionDomain = deps.sessionDomain;
+  }
+  /**
+   * Best-effort stop for a runaway session: `session.interrupt` when present,
+   * `session.abort` fallback. Never throws.
+   */
+  async stopRunawaySession(sessionID) {
+    if (this.sessionDomain === void 0) return;
+    await interruptOrAbortSession(this.sessionDomain, sessionID);
   }
   /** The normalized config actually consumed by this runner. */
   getConfig() {
@@ -21859,6 +23036,7 @@ var GoalLoopRunner = class {
       const outcome = await this.runHandlerWithWallClock(sessionID, goal);
       if (outcome === TIMED_OUT) {
         releaseReservation();
+        await this.stopRunawaySession(sessionID);
         const counted2 = await this.recordCycle(
           sessionID,
           goal,
@@ -21984,9 +23162,11 @@ var GoalLoopRunner = class {
     if (stoppedReason !== void 0) {
       state.stoppedReason = stoppedReason;
       this.clearPending(state);
+      if (stoppedReason.startsWith("stagnation_")) {
+        await this.stopRunawaySession(sessionID);
+      }
       return { goal: next, stoppedReason };
     }
-    void sessionID;
     return { goal: next };
   }
   scheduleCooldownTick(sessionID, state, remainingMs) {
@@ -22005,10 +23185,10 @@ var GoalLoopRunner = class {
   async runHandlerWithWallClock(sessionID, goal) {
     let timerHandle;
     let timedOut = false;
-    const timeoutPromise = new Promise((resolve30) => {
+    const timeoutPromise = new Promise((resolve33) => {
       timerHandle = this.timers.setTimeout(() => {
         timedOut = true;
-        resolve30(TIMED_OUT);
+        resolve33(TIMED_OUT);
       }, this.wallClockMs);
       unrefHandle(timerHandle);
     });
@@ -22106,8 +23286,8 @@ function isMissing(error) {
   return MISSING_CODES.has(errorCode(error));
 }
 function isWithin2(root, target) {
-  const relative7 = path3.relative(root, target);
-  return relative7 === "" || !relative7.startsWith(`..${path3.sep}`) && relative7 !== ".." && !path3.isAbsolute(relative7);
+  const relative8 = path3.relative(root, target);
+  return relative8 === "" || !relative8.startsWith(`..${path3.sep}`) && relative8 !== ".." && !path3.isAbsolute(relative8);
 }
 function resolveExistingPrefix(absolute) {
   let cursor = path3.resolve(absolute);
@@ -22133,8 +23313,8 @@ function resolveExistingPrefix(absolute) {
   return void 0;
 }
 function toGuardForm(resolvedAbsolute, rootReal) {
-  const relative7 = isWithin2(rootReal, resolvedAbsolute) ? path3.relative(rootReal, resolvedAbsolute) : resolvedAbsolute;
-  return relative7.split(path3.sep).join("/");
+  const relative8 = isWithin2(rootReal, resolvedAbsolute) ? path3.relative(rootReal, resolvedAbsolute) : resolvedAbsolute;
+  return relative8.split(path3.sep).join("/");
 }
 function canonicalProjectRoot(projectRoot) {
   try {
@@ -22168,9 +23348,765 @@ function createGuardPathResolver(projectRoot) {
   return (rawPath) => rootReal === void 0 ? { raw: rawPath, failed: true } : resolveAgainst(rawPath, rootReal);
 }
 
+// src/pantheon/gui-rpc-bridge.ts
+var import_paths = __toESM(require_paths(), 1);
+import { constants as constants3, existsSync as existsSync23, realpathSync as realpathSync12 } from "node:fs";
+import { open as open3 } from "node:fs/promises";
+import { isAbsolute as isAbsolute7, join as join25, relative as relative5, resolve as resolve22, sep as sep10 } from "node:path";
+import { DatabaseSync as DatabaseSync4 } from "node:sqlite";
+var GUI_RPC_ID = "pantheon.bridge";
+var GUI_RPC_METHODS = Object.freeze([
+  "snapshot",
+  "postBoardMessage",
+  "saveSettings",
+  "runAction"
+]);
+var READ_ONLY_ACTIONS = Object.freeze(["read-artifact", "read-memory-search"]);
+var GUI_SETTINGS_KEYS = Object.freeze(["tab", "locale", "full"]);
+var GUI_SETTINGS_STORAGE_KEY = "pantheon.gui.settings";
+var MAX_BOARD_BODY_LENGTH = 8e3;
+var MAX_ARTIFACT_PATH_LENGTH = 512;
+var MAX_ARTIFACT_BYTES = 512 * 1024;
+var MAX_MEMORY_QUERY_LENGTH = 256;
+var MAX_MEMORY_RESULTS = 50;
+var DEFAULT_MEMORY_RESULTS = 10;
+var BOARD_TAGS = Object.freeze([
+  "claim",
+  "handoff",
+  "question",
+  "rebuttal",
+  "consensus",
+  "deadlock",
+  "done",
+  "blocker",
+  "alert",
+  "note"
+]);
+var VALID_TAB_VALUES = Object.freeze([
+  "team",
+  "board",
+  "runs",
+  "flightdeck",
+  "artifacts",
+  "settings"
+]);
+var VALID_LOCALE_VALUES = Object.freeze(["auto", "en", "pt"]);
+var VALID_TABS = new Set(VALID_TAB_VALUES);
+var VALID_LOCALES = new Set(VALID_LOCALE_VALUES);
+var SAFE_CHANNEL_RE = /^[A-Za-z0-9._:-]{1,64}$/;
+var O_NOFOLLOW_FLAG = typeof constants3.O_NOFOLLOW === "number" ? constants3.O_NOFOLLOW : 0;
+function hasControlCharacters(value) {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 31 || code === 127) return true;
+  }
+  return false;
+}
+var READ_ONLY_ACTION_SET = new Set(READ_ONLY_ACTIONS);
+var GUI_SETTINGS_KEY_SET = new Set(GUI_SETTINGS_KEYS);
+var SNAPSHOT_KEYS = /* @__PURE__ */ new Set(["full"]);
+var BOARD_KEYS = /* @__PURE__ */ new Set(["body", "channel", "tag"]);
+var RUN_ACTION_KEYS = /* @__PURE__ */ new Set(["action", "input"]);
+var ARTIFACT_KEYS = /* @__PURE__ */ new Set(["path"]);
+var MEMORY_SEARCH_KEYS = /* @__PURE__ */ new Set(["query", "namespace", "top_k"]);
+var NOT_EXPIRED_SQL3 = "(expires_at IS NULL OR expires_at > ?)";
+function okEnvelope(json) {
+  return { ok: true, status: 200, json };
+}
+function errorEnvelope(status, error) {
+  return { ok: false, status, error };
+}
+function isRecord19(value) {
+  try {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+  } catch {
+    return false;
+  }
+}
+function ownKeys(record2) {
+  try {
+    return Object.keys(record2);
+  } catch {
+    return void 0;
+  }
+}
+function readField(record2, key) {
+  try {
+    return { ok: true, value: record2[key] };
+  } catch {
+    return { ok: false };
+  }
+}
+function checkKeys(record2, allowed) {
+  const keys = ownKeys(record2);
+  if (keys === void 0) return "hostile";
+  for (const key of keys) {
+    if (!allowed.has(key)) return "unknown";
+  }
+  return "ok";
+}
+function isErrno(error, code) {
+  try {
+    return typeof error === "object" && error !== null && error.code === code;
+  } catch {
+    return false;
+  }
+}
+function createGuiRpcDefinition() {
+  const artifactInputSchema = {
+    type: "object",
+    additionalProperties: false,
+    required: ["path"],
+    properties: {
+      path: { type: "string", minLength: 1, maxLength: MAX_ARTIFACT_PATH_LENGTH }
+    }
+  };
+  const memoryInputSchema = {
+    type: "object",
+    additionalProperties: false,
+    required: ["query"],
+    properties: {
+      query: { type: "string", minLength: 1, maxLength: MAX_MEMORY_QUERY_LENGTH },
+      namespace: { type: "string", maxLength: 128 },
+      // Handler clamps positive values to [1, MAX_MEMORY_RESULTS].
+      top_k: { type: "number", exclusiveMinimum: 0 }
+    }
+  };
+  return {
+    id: GUI_RPC_ID,
+    methods: {
+      snapshot: {
+        input: {
+          type: "object",
+          properties: { full: { type: "boolean" } },
+          additionalProperties: false
+        },
+        output: { type: "object" }
+      },
+      postBoardMessage: {
+        input: {
+          type: "object",
+          properties: {
+            // Must already be trimmed (first/last char non-whitespace), matching
+            // the handler's trimmed-value contract.
+            body: {
+              type: "string",
+              minLength: 1,
+              maxLength: MAX_BOARD_BODY_LENGTH,
+              pattern: "^\\S(?:[\\s\\S]*\\S)?$"
+            },
+            channel: {
+              type: "string",
+              maxLength: 64,
+              pattern: "^[A-Za-z0-9._:-]+$"
+            },
+            tag: { type: "string", enum: [...BOARD_TAGS] }
+          },
+          required: ["body"],
+          additionalProperties: false
+        },
+        output: { type: "object" }
+      },
+      saveSettings: {
+        input: {
+          type: "object",
+          properties: {
+            tab: { type: "string", enum: [...VALID_TAB_VALUES] },
+            locale: { type: "string", enum: [...VALID_LOCALE_VALUES] },
+            full: { type: "boolean" }
+          },
+          additionalProperties: false,
+          minProperties: 1
+        },
+        output: { type: "object" }
+      },
+      runAction: {
+        input: {
+          type: "object",
+          properties: {
+            action: { type: "string", enum: [...READ_ONLY_ACTIONS] },
+            input: { type: "object" }
+          },
+          required: ["action", "input"],
+          additionalProperties: false,
+          oneOf: [
+            {
+              properties: {
+                action: { type: "string", enum: ["read-artifact"] },
+                input: artifactInputSchema
+              }
+            },
+            {
+              properties: {
+                action: { type: "string", enum: ["read-memory-search"] },
+                input: memoryInputSchema
+              }
+            }
+          ]
+        },
+        output: { type: "object" }
+      }
+    },
+    events: {}
+  };
+}
+function createSnapshotHandler(deps) {
+  const buildSnapshot = deps.buildSnapshot ?? ((dir, opts) => buildHeadlessSnapshot(dir, opts));
+  return async (rawInput) => {
+    try {
+      let full = false;
+      if (rawInput !== void 0 && rawInput !== null) {
+        if (!isRecord19(rawInput)) return errorEnvelope(400, "invalid_input");
+        const keys = checkKeys(rawInput, SNAPSHOT_KEYS);
+        if (keys !== "ok") return errorEnvelope(400, "invalid_input");
+        const own = ownKeys(rawInput) ?? [];
+        if (own.includes("full")) {
+          const read = readField(rawInput, "full");
+          if (!read.ok) return errorEnvelope(400, "invalid_input");
+          if (read.value !== void 0 && typeof read.value !== "boolean") {
+            return errorEnvelope(400, "invalid_input");
+          }
+          full = read.value === true;
+        }
+      }
+      const snapshot = buildSnapshot(deps.workspaceDir, { full });
+      if (!isRecord19(snapshot)) return errorEnvelope(500, "snapshot_failed");
+      return okEnvelope(snapshot);
+    } catch {
+      return errorEnvelope(500, "snapshot_failed");
+    }
+  };
+}
+function createPostBoardMessageHandler(deps) {
+  const append = deps.appendBoardMessage ?? appendBoardMessage;
+  return async (rawInput) => {
+    try {
+      if (!isRecord19(rawInput)) return errorEnvelope(400, "invalid_input");
+      if (checkKeys(rawInput, BOARD_KEYS) !== "ok") return errorEnvelope(400, "invalid_input");
+      const keys = ownKeys(rawInput) ?? [];
+      const bodyRead = readField(rawInput, "body");
+      if (!bodyRead.ok || typeof bodyRead.value !== "string") {
+        return errorEnvelope(400, "invalid_input");
+      }
+      const body = bodyRead.value;
+      if (body.length === 0 || body.length > MAX_BOARD_BODY_LENGTH || body !== body.trim()) {
+        return errorEnvelope(400, "invalid_input");
+      }
+      let channel;
+      if (keys.includes("channel")) {
+        const channelRead = readField(rawInput, "channel");
+        if (!channelRead.ok) return errorEnvelope(400, "invalid_input");
+        if (channelRead.value !== void 0) {
+          if (typeof channelRead.value !== "string") return errorEnvelope(400, "invalid_input");
+          if (channelRead.value !== channelRead.value.trim() || !SAFE_CHANNEL_RE.test(channelRead.value)) {
+            return errorEnvelope(400, "invalid_input");
+          }
+          channel = channelRead.value;
+        }
+      }
+      let tag;
+      if (keys.includes("tag")) {
+        const tagRead = readField(rawInput, "tag");
+        if (!tagRead.ok) return errorEnvelope(400, "invalid_input");
+        if (tagRead.value !== void 0) {
+          if (!isBoardMessageTag(tagRead.value)) return errorEnvelope(400, "invalid_input");
+          tag = tagRead.value;
+        }
+      }
+      const message = await append(deps.workspaceDir, {
+        from: "user",
+        body,
+        ...channel === void 0 ? {} : { channel },
+        ...tag === void 0 ? {} : { tag }
+      });
+      return okEnvelope({ ok: true, message });
+    } catch {
+      return errorEnvelope(500, "board_write_failed");
+    }
+  };
+}
+function validatePatchValue(key, value) {
+  if (key === "tab") {
+    if (typeof value !== "string" || !VALID_TABS.has(value)) return { ok: false };
+    return { ok: true, value };
+  }
+  if (key === "locale") {
+    if (typeof value !== "string" || !VALID_LOCALES.has(value)) return { ok: false };
+    return { ok: true, value };
+  }
+  if (key === "full") {
+    if (typeof value !== "boolean") return { ok: false };
+    return { ok: true, value };
+  }
+  return { ok: false };
+}
+function sanitizeStoredSettings(stored) {
+  const sanitized = {};
+  const keys = ownKeys(stored);
+  if (keys === void 0) return sanitized;
+  for (const key of GUI_SETTINGS_KEYS) {
+    if (!keys.includes(key)) continue;
+    const read = readField(stored, key);
+    if (!read.ok) continue;
+    const checked = validatePatchValue(key, read.value);
+    if (checked.ok) sanitized[key] = checked.value;
+  }
+  return sanitized;
+}
+function createSaveSettingsHandler(deps) {
+  return async (rawInput) => {
+    try {
+      if (!isRecord19(rawInput)) return errorEnvelope(400, "invalid_input");
+      if (checkKeys(rawInput, GUI_SETTINGS_KEY_SET) !== "ok") {
+        return errorEnvelope(400, "unknown_setting_key");
+      }
+      const keys = ownKeys(rawInput) ?? [];
+      if (keys.length === 0) return errorEnvelope(400, "invalid_input");
+      const patch = {};
+      for (const key of keys) {
+        const read = readField(rawInput, key);
+        if (!read.ok) return errorEnvelope(400, "invalid_input");
+        const checked = validatePatchValue(key, read.value);
+        if (!checked.ok) return errorEnvelope(400, "invalid_input");
+        patch[key] = checked.value;
+      }
+      if (deps.settingsStore === void 0) {
+        return errorEnvelope(503, "settings_store_unavailable");
+      }
+      let stored;
+      try {
+        stored = await deps.settingsStore.get();
+      } catch {
+        return errorEnvelope(503, "settings_store_unavailable");
+      }
+      const current = isRecord19(stored) ? sanitizeStoredSettings(stored) : {};
+      const next = { ...current, ...patch };
+      try {
+        await deps.settingsStore.set(next);
+      } catch {
+        return errorEnvelope(500, "settings_save_failed");
+      }
+      return okEnvelope({ ok: true, settings: next });
+    } catch {
+      return errorEnvelope(500, "settings_save_failed");
+    }
+  };
+}
+function isAllowedArtifactFilePath(normalized) {
+  if (!import_paths.ARTIFACT_ROOTS.some((root) => normalized.startsWith(`${root}/`))) return false;
+  const lower = normalized.toLowerCase();
+  return import_paths.ARTIFACT_FILE_EXTENSIONS.some((extension) => lower.endsWith(extension));
+}
+function resolvedWorkspaceRelativePath(workspaceReal, resolved) {
+  const rel = relative5(workspaceReal, resolved);
+  if (rel.length === 0 || rel === ".." || rel.startsWith(`..${sep10}`) || isAbsolute7(rel)) {
+    return void 0;
+  }
+  return rel.split(sep10).join("/");
+}
+function parseArtifactPath(value) {
+  if (typeof value !== "string") return { ok: false, status: 400, error: "invalid_input" };
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed.length > MAX_ARTIFACT_PATH_LENGTH) {
+    return { ok: false, status: 400, error: "invalid_input" };
+  }
+  if (hasControlCharacters(trimmed)) return { ok: false, status: 400, error: "invalid_input" };
+  if (trimmed.startsWith("/") || trimmed.startsWith("\\") || trimmed.startsWith("~") || /^[A-Za-z]:/.test(trimmed) || trimmed.includes("\\")) {
+    return { ok: false, status: 403, error: "path_denied" };
+  }
+  const parts = trimmed.split("/");
+  if (parts.some((part) => part.length === 0 || part === "." || part === "..")) {
+    return { ok: false, status: 403, error: "path_denied" };
+  }
+  const normalized = parts.join("/");
+  if (!isAllowedArtifactFilePath(normalized)) {
+    return { ok: false, status: 403, error: "path_denied" };
+  }
+  return { ok: true, path: normalized };
+}
+async function readArtifactFromWorkspace(workspaceDir, relativePath) {
+  let workspaceReal;
+  try {
+    workspaceReal = realpathSync12(resolve22(workspaceDir));
+  } catch (error) {
+    if (isErrno(error, "ENOENT") || isErrno(error, "ENOTDIR")) {
+      return { ok: false, status: 500, error: "workspace_unavailable" };
+    }
+    return { ok: false, status: 403, error: "path_denied" };
+  }
+  let resolved;
+  try {
+    resolved = resolveSafeToolPath(workspaceDir, relativePath);
+  } catch (error) {
+    if (isErrno(error, "ENOENT") || isErrno(error, "ENOTDIR")) {
+      return { ok: false, status: 500, error: "workspace_unavailable" };
+    }
+    return { ok: false, status: 403, error: "path_denied" };
+  }
+  const resolvedRelative = resolvedWorkspaceRelativePath(workspaceReal, resolved);
+  if (resolvedRelative === void 0 || !isAllowedArtifactFilePath(resolvedRelative)) {
+    return { ok: false, status: 403, error: "path_denied" };
+  }
+  let handle;
+  try {
+    try {
+      handle = await open3(resolved, constants3.O_RDONLY | O_NOFOLLOW_FLAG);
+    } catch (error) {
+      if (isErrno(error, "ENOENT") || isErrno(error, "ENOTDIR")) {
+        return { ok: false, status: 404, error: "artifact_not_found" };
+      }
+      return { ok: false, status: 403, error: "path_denied" };
+    }
+    const info = await handle.stat();
+    if (!info.isFile()) return { ok: false, status: 400, error: "artifact_unreadable" };
+    if (info.nlink > 1) return { ok: false, status: 403, error: "path_denied" };
+    if (info.size > MAX_ARTIFACT_BYTES) {
+      return { ok: false, status: 413, error: "artifact_too_large" };
+    }
+    const buffer = Buffer.allocUnsafe(MAX_ARTIFACT_BYTES + 1);
+    let total = 0;
+    while (total < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, total, buffer.length - total, total);
+      if (bytesRead === 0) break;
+      total += bytesRead;
+    }
+    if (total > MAX_ARTIFACT_BYTES) {
+      return { ok: false, status: 413, error: "artifact_too_large" };
+    }
+    const content = buffer.subarray(0, total).toString("utf8");
+    return {
+      ok: true,
+      path: relativePath,
+      content,
+      bytes: total,
+      lineCount: content.length === 0 ? 0 : content.split(/\r?\n/).length
+    };
+  } catch (error) {
+    if (isErrno(error, "ENOENT") || isErrno(error, "ENOTDIR")) {
+      return { ok: false, status: 404, error: "artifact_not_found" };
+    }
+    return { ok: false, status: 403, error: "path_denied" };
+  } finally {
+    try {
+      await handle?.close();
+    } catch {
+    }
+  }
+}
+function parseMemorySearchInput(rawInput) {
+  if (checkKeys(rawInput, MEMORY_SEARCH_KEYS) !== "ok") return { ok: false };
+  const keys = ownKeys(rawInput) ?? [];
+  if (!keys.includes("query")) return { ok: false };
+  const queryRead = readField(rawInput, "query");
+  if (!queryRead.ok || typeof queryRead.value !== "string") return { ok: false };
+  const query = queryRead.value.trim();
+  if (query.length === 0 || query.length > MAX_MEMORY_QUERY_LENGTH) return { ok: false };
+  let namespace;
+  if (keys.includes("namespace")) {
+    const read = readField(rawInput, "namespace");
+    if (!read.ok) return { ok: false };
+    if (read.value !== void 0) {
+      if (typeof read.value !== "string") return { ok: false };
+      const trimmed = read.value.trim();
+      if (trimmed.length > 128 || hasControlCharacters(trimmed)) return { ok: false };
+      if (trimmed.length > 0) namespace = trimmed;
+    }
+  }
+  let limit = DEFAULT_MEMORY_RESULTS;
+  if (keys.includes("top_k")) {
+    const read = readField(rawInput, "top_k");
+    if (!read.ok) return { ok: false };
+    if (read.value !== void 0) {
+      if (typeof read.value !== "number" || !Number.isFinite(read.value) || read.value <= 0) {
+        return { ok: false };
+      }
+      limit = Math.min(Math.max(Math.floor(read.value), 1), MAX_MEMORY_RESULTS);
+    }
+  }
+  return {
+    ok: true,
+    input: { query, limit, ...namespace === void 0 ? {} : { namespace } }
+  };
+}
+function searchLocalMemory(workspaceDir, input) {
+  const sharedRoot = resolveSharedPantheonRoot(workspaceDir);
+  const dbPath = join25(sharedRoot, ".pantheon", "memory", "memory.db");
+  if (!existsSync23(dbPath)) return { count: 0, results: [] };
+  let db;
+  try {
+    db = new DatabaseSync4(dbPath, { readOnly: true });
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const tokens2 = input.query.replace(/[^\p{L}\p{N}_-]+/gu, " ").trim().split(/\s+/).filter((token) => token.length >= 2);
+    let rows = [];
+    let matchedFts = false;
+    if (tokens2.length > 0) {
+      try {
+        const ftsExpr = tokens2.map((token) => `"${token.replace(/"/g, '""')}"*`).join(" OR ");
+        let ftsSql = `
+          SELECT m.namespace, m.key, m.value, m.metadata, m.created_at, bm25(memories_fts) AS score
+          FROM memories_fts
+          JOIN memories m ON m.id = memories_fts.rowid
+          WHERE memories_fts MATCH ? AND (m.expires_at IS NULL OR m.expires_at > ?)
+        `;
+        const ftsParams = [ftsExpr, nowIso];
+        if (input.namespace !== void 0) {
+          ftsSql += " AND m.namespace = ?";
+          ftsParams.push(input.namespace);
+        }
+        ftsSql += " ORDER BY score LIMIT ?";
+        ftsParams.push(input.limit);
+        rows = db.prepare(ftsSql).all(...ftsParams);
+        if (rows.length > 0) matchedFts = true;
+      } catch {
+      }
+    }
+    if (!matchedFts) {
+      const escaped = input.query.replace(/[\\%_]/g, "\\$&");
+      let sql = `
+        SELECT namespace, key, value, metadata, created_at
+        FROM memories
+        WHERE (value LIKE ? ESCAPE '\\' OR key LIKE ? ESCAPE '\\')
+          AND ${NOT_EXPIRED_SQL3}
+      `;
+      const params = [`%${escaped}%`, `%${escaped}%`, nowIso];
+      if (input.namespace !== void 0) {
+        sql += " AND namespace = ?";
+        params.push(input.namespace);
+      }
+      sql += " ORDER BY id DESC LIMIT ?";
+      params.push(input.limit);
+      rows = db.prepare(sql).all(...params);
+    }
+    const results = rows.map((row) => ({
+      namespace: typeof row.namespace === "string" ? row.namespace : "",
+      key: typeof row.key === "string" ? row.key : "",
+      value: typeof row.value === "string" ? row.value : "",
+      metadata: typeof row.metadata === "string" ? row.metadata : null,
+      created_at: typeof row.created_at === "string" ? row.created_at : "",
+      ...typeof row.score === "number" ? { score: row.score } : {}
+    }));
+    return { count: results.length, results };
+  } finally {
+    try {
+      db?.close();
+    } catch {
+    }
+  }
+}
+function createRunActionHandler(deps) {
+  const searchMemory = deps.searchMemory ?? searchLocalMemory;
+  return async (rawInput) => {
+    try {
+      if (!isRecord19(rawInput)) return errorEnvelope(400, "invalid_input");
+      if (checkKeys(rawInput, RUN_ACTION_KEYS) !== "ok") {
+        return errorEnvelope(400, "invalid_input");
+      }
+      const keys = ownKeys(rawInput) ?? [];
+      const actionRead = readField(rawInput, "action");
+      if (!actionRead.ok || typeof actionRead.value !== "string") {
+        return errorEnvelope(400, "invalid_input");
+      }
+      const action = actionRead.value;
+      if (!READ_ONLY_ACTION_SET.has(action)) {
+        return errorEnvelope(403, "action_not_allowed");
+      }
+      let inner = {};
+      if (keys.includes("input")) {
+        const inputRead = readField(rawInput, "input");
+        if (!inputRead.ok) return errorEnvelope(400, "invalid_input");
+        if (inputRead.value !== void 0) {
+          if (!isRecord19(inputRead.value)) return errorEnvelope(400, "invalid_input");
+          inner = inputRead.value;
+        }
+      }
+      if (action === "read-artifact") {
+        if (checkKeys(inner, ARTIFACT_KEYS) !== "ok") return errorEnvelope(400, "invalid_input");
+        const innerKeys = ownKeys(inner) ?? [];
+        if (!innerKeys.includes("path")) return errorEnvelope(400, "invalid_input");
+        const pathRead = readField(inner, "path");
+        if (!pathRead.ok) return errorEnvelope(400, "invalid_input");
+        const parsed = parseArtifactPath(pathRead.value);
+        if (!parsed.ok) return errorEnvelope(parsed.status, parsed.error);
+        const artifact = await readArtifactFromWorkspace(deps.workspaceDir, parsed.path);
+        if (!artifact.ok) return errorEnvelope(artifact.status, artifact.error);
+        return okEnvelope({
+          ok: true,
+          path: artifact.path,
+          content: artifact.content,
+          bytes: artifact.bytes,
+          lineCount: artifact.lineCount
+        });
+      }
+      if (action === "read-memory-search") {
+        const parsed = parseMemorySearchInput(inner);
+        if (!parsed.ok) return errorEnvelope(400, "invalid_input");
+        let result;
+        try {
+          result = await searchMemory(deps.workspaceDir, parsed.input);
+        } catch {
+          return errorEnvelope(500, "memory_search_failed");
+        }
+        if (!isRecord19(result) || typeof result.count !== "number" || !Array.isArray(result.results)) {
+          return errorEnvelope(500, "memory_search_failed");
+        }
+        return okEnvelope({ ok: true, count: result.count, results: result.results });
+      }
+      return errorEnvelope(403, "action_not_allowed");
+    } catch {
+      return errorEnvelope(500, "action_failed");
+    }
+  };
+}
+function wrapHandler(method, handler) {
+  return async (input, context) => {
+    try {
+      return await handler(input, context);
+    } catch {
+      return errorEnvelope(500, `${method}_failed`);
+    }
+  };
+}
+function createGuiRpcHandlers(deps) {
+  return {
+    snapshot: wrapHandler("snapshot", createSnapshotHandler(deps)),
+    postBoardMessage: wrapHandler("postBoardMessage", createPostBoardMessageHandler(deps)),
+    saveSettings: wrapHandler("saveSettings", createSaveSettingsHandler(deps)),
+    runAction: wrapHandler("runAction", createRunActionHandler(deps))
+  };
+}
+function settingsStoreFromContext(context) {
+  try {
+    if (!isRecord19(context)) return void 0;
+    const storage = context.storage;
+    if (!isRecord19(storage)) return void 0;
+    const get = storage.get;
+    const set = storage.set;
+    if (typeof get !== "function" || typeof set !== "function") return void 0;
+    return {
+      get: () => get.call(storage, GUI_SETTINGS_STORAGE_KEY),
+      set: (value) => {
+        ;
+        set.call(
+          storage,
+          GUI_SETTINGS_STORAGE_KEY,
+          value
+        );
+      }
+    };
+  } catch {
+    return void 0;
+  }
+}
+function rpcRegisterFromContext(context) {
+  try {
+    if (!isRecord19(context)) return void 0;
+    const rpc = context.rpc;
+    if (!isRecord19(rpc)) return void 0;
+    const register = rpc.register;
+    if (typeof register !== "function") return void 0;
+    return (definition, handlers) => register.call(
+      rpc,
+      definition,
+      handlers
+    );
+  } catch {
+    return void 0;
+  }
+}
+var activeRegistration;
+async function disposeGuiRpcBridge() {
+  const current = activeRegistration;
+  if (current === void 0) return;
+  activeRegistration = void 0;
+  try {
+    await current.dispose();
+  } catch {
+  }
+}
+function safeLog(log6, line) {
+  if (typeof log6 !== "function") return;
+  try {
+    log6(line);
+  } catch {
+  }
+}
+async function registerGuiRpcBridge(context, options = {}) {
+  await disposeGuiRpcBridge();
+  const rpcRegister = rpcRegisterFromContext(context);
+  if (rpcRegister === void 0) {
+    return {
+      registered: false,
+      reason: "rpc-domain-unavailable",
+      dispose: async () => {
+      }
+    };
+  }
+  const workspaceDir = typeof options.workspaceDir === "string" && options.workspaceDir.trim().length > 0 ? options.workspaceDir.trim() : process.cwd();
+  const settingsStore = options.settingsStore ?? settingsStoreFromContext(context);
+  const definition = createGuiRpcDefinition();
+  const handlers = createGuiRpcHandlers({
+    workspaceDir,
+    ...settingsStore === void 0 ? {} : { settingsStore }
+  });
+  let registration;
+  try {
+    registration = await rpcRegister(definition, handlers);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    safeLog(options.log, `registration failed: ${detail}`);
+    return {
+      registered: false,
+      reason: "registration-failed",
+      definition,
+      handlers,
+      dispose: async () => {
+      }
+    };
+  }
+  if (!isRecord19(registration)) {
+    return {
+      registered: false,
+      reason: "registration-invalid",
+      definition,
+      handlers,
+      dispose: async () => {
+      }
+    };
+  }
+  let disposed = false;
+  const dispose = async () => {
+    if (disposed) return;
+    disposed = true;
+    if (activeRegistration?.dispose === dispose) activeRegistration = void 0;
+    try {
+      const registrationDispose = registration.dispose;
+      if (typeof registrationDispose === "function") {
+        const result = registrationDispose.call(registration);
+        if (isThenable(result)) await result;
+      }
+    } catch {
+    }
+  };
+  const handle = {
+    registered: true,
+    definition,
+    handlers,
+    dispose
+  };
+  activeRegistration = { dispose };
+  return handle;
+}
+function isThenable(value) {
+  try {
+    return typeof value === "object" && value !== null && typeof value.then === "function";
+  } catch {
+    return false;
+  }
+}
+
 // src/pantheon/hook-engine.ts
 import { appendFileSync as appendFileSync2, mkdirSync as mkdirSync13 } from "node:fs";
-import { join as join25 } from "node:path";
+import { join as join26 } from "node:path";
 var SECRET_SCAN_MARKER = "[SECRET SCAN]";
 var BIFROST_TOKEN_PREFIX = `${"sk"}${"-bf-"}`;
 var BIFROST_HEADER_NAME = `${"x"}${"-bf-"}${"vk"}`;
@@ -22292,10 +24228,10 @@ function runSecretScanInProcess(payload) {
 }
 function resolveDelegationLogDir(env = process.env) {
   if (env.LOG_DIR) return env.LOG_DIR;
-  if (env.XDG_STATE_HOME) return join25(env.XDG_STATE_HOME, "pantheon", "hooks");
-  if (env.PANTHEON_HOME) return join25(env.PANTHEON_HOME, "logs", "agent-sessions");
-  if (env.PANTHEON_PROJECT) return join25(env.PANTHEON_PROJECT, "logs", "agent-sessions");
-  return join25("logs", "agent-sessions");
+  if (env.XDG_STATE_HOME) return join26(env.XDG_STATE_HOME, "pantheon", "hooks");
+  if (env.PANTHEON_HOME) return join26(env.PANTHEON_HOME, "logs", "agent-sessions");
+  if (env.PANTHEON_PROJECT) return join26(env.PANTHEON_PROJECT, "logs", "agent-sessions");
+  return join26("logs", "agent-sessions");
 }
 function delegationTimestamp(now) {
   return `${new Date(now).toISOString().slice(0, 19)}Z`;
@@ -22304,7 +24240,7 @@ function appendDelegationAuditLine(line) {
   try {
     const dir = resolveDelegationLogDir();
     mkdirSync13(dir, { recursive: true });
-    appendFileSync2(join25(dir, "delegations.log"), `${JSON.stringify(line)}
+    appendFileSync2(join26(dir, "delegations.log"), `${JSON.stringify(line)}
 `, "utf8");
     return true;
   } catch {
@@ -22371,12 +24307,1433 @@ function formatterApplies(tool2, input) {
   return false;
 }
 
+// src/pantheon/host-automations-bridge.ts
+import { createHash as createHash10 } from "node:crypto";
+import { resolve as resolve24 } from "node:path";
+
+// src/pantheon/trigger-scheduler.ts
+import { randomUUID as randomUUID5 } from "node:crypto";
+import { existsSync as existsSync24, mkdirSync as mkdirSync14, readFileSync as readFileSync23, renameSync as renameSync6, rmSync as rmSync6, writeFileSync as writeFileSync10 } from "node:fs";
+import { dirname as dirname15, join as join27, resolve as resolve23 } from "node:path";
+var SCHEDULES_SCHEMA_VERSION = 1;
+var ScheduleStoreCorruptError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "ScheduleStoreCorruptError";
+  }
+};
+var SCHEDULE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+var ScheduleStore = class {
+  filePath;
+  constructor(options = {}) {
+    if (options.filePath !== void 0 && options.filePath !== "") {
+      this.filePath = resolve23(options.filePath);
+    } else if (process.env.PANTHEON_SCHEDULES_FILE) {
+      this.filePath = resolve23(process.env.PANTHEON_SCHEDULES_FILE);
+    } else {
+      const workspace = options.workspaceDir ?? process.cwd();
+      this.filePath = join27(resolve23(workspace), ".pantheon", "schedules.json");
+    }
+  }
+  load() {
+    if (!existsSync24(this.filePath)) return [];
+    let parsed;
+    try {
+      parsed = JSON.parse(readFileSync23(this.filePath, "utf8"));
+    } catch {
+      throw new ScheduleStoreCorruptError("schedules.json: invalid JSON");
+    }
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new ScheduleStoreCorruptError("schedules.json: root is not an object");
+    }
+    const root = parsed;
+    if (root.version !== SCHEDULES_SCHEMA_VERSION) {
+      throw new ScheduleStoreCorruptError(
+        `schedules.json: unsupported schema version ${String(root.version)}`
+      );
+    }
+    if (!Array.isArray(root.schedules)) {
+      throw new ScheduleStoreCorruptError("schedules.json: schedules is not an array");
+    }
+    const records = [];
+    for (const entry of root.schedules) {
+      if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
+        throw new ScheduleStoreCorruptError("schedules.json: schedule entry is not an object");
+      }
+      const record2 = entry;
+      if (typeof record2.id !== "string" || record2.id === "" || record2.action === void 0) {
+        throw new ScheduleStoreCorruptError("schedules.json: schedule entry missing id/action");
+      }
+      records.push(structuredClone(record2));
+    }
+    return records;
+  }
+  /** Atomic persist: same-directory temp file + rename (crash-safe). */
+  saveAll(schedules) {
+    const dir = dirname15(this.filePath);
+    mkdirSync14(dir, { recursive: true });
+    const tmpPath = join27(dir, `.schedules.json.tmp-${process.pid}-${randomUUID5()}`);
+    try {
+      writeFileSync10(
+        tmpPath,
+        `${JSON.stringify({ version: SCHEDULES_SCHEMA_VERSION, schedules }, null, 2)}
+`,
+        "utf8"
+      );
+      renameSync6(tmpPath, this.filePath);
+    } catch (err) {
+      try {
+        rmSync6(tmpPath, { force: true });
+      } catch {
+      }
+      throw err;
+    }
+  }
+};
+function parseCronField(raw, min, max, normalize4) {
+  const values = /* @__PURE__ */ new Set();
+  for (const part of raw.split(",")) {
+    if (part === "") return void 0;
+    const [base, stepRaw] = part.split("/");
+    if (base === void 0 || base === "") return void 0;
+    let step = 1;
+    if (stepRaw !== void 0) {
+      if (!/^\d+$/.test(stepRaw)) return void 0;
+      step = Number.parseInt(stepRaw, 10);
+      if (step < 1) return void 0;
+    }
+    let lo;
+    let hi;
+    if (base === "*") {
+      lo = min;
+      hi = max;
+    } else if (/^\d+$/.test(base)) {
+      lo = Number.parseInt(base, 10);
+      hi = stepRaw !== void 0 ? max : lo;
+    } else {
+      const range = /^(\d+)-(\d+)$/.exec(base);
+      if (range === null) return void 0;
+      lo = Number.parseInt(range[1], 10);
+      hi = Number.parseInt(range[2], 10);
+    }
+    if (lo < min || hi > max || lo > hi) return void 0;
+    for (let v = lo; v <= hi; v += step) values.add(normalize4 !== void 0 ? normalize4(v) : v);
+  }
+  return [...values].sort((a, b) => a - b);
+}
+function parseCronExpression(expression) {
+  const fields = expression.trim().split(/\s+/);
+  if (fields.length !== 5) return void 0;
+  const [minuteRaw, hourRaw, domRaw, monthRaw, dowRaw] = fields;
+  const minutes = parseCronField(minuteRaw, 0, 59);
+  const hours = parseCronField(hourRaw, 0, 23);
+  const dom = parseCronField(domRaw, 1, 31);
+  const months = parseCronField(monthRaw, 1, 12);
+  const dow = parseCronField(dowRaw, 0, 7, (v) => v === 7 ? 0 : v);
+  if (minutes === void 0 || hours === void 0 || dom === void 0 || months === void 0 || dow === void 0) {
+    return void 0;
+  }
+  return {
+    minutes,
+    hours,
+    dom,
+    months,
+    dow,
+    domRestricted: domRaw !== "*",
+    dowRestricted: dowRaw !== "*"
+  };
+}
+var formatterCache = /* @__PURE__ */ new Map();
+function zonedFormatter(timezone) {
+  let formatter = formatterCache.get(timezone);
+  if (formatter === void 0) {
+    formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23"
+    });
+    formatterCache.set(timezone, formatter);
+  }
+  return formatter;
+}
+var TRIGGER_EVENTS = /* @__PURE__ */ new Set([
+  "board:message",
+  "step:unlocked",
+  "job:terminal",
+  "review:verdict",
+  "swarm:stall:detected"
+]);
+function isValidTimezone(timezone) {
+  try {
+    zonedFormatter(timezone);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function validateSchedule(input) {
+  const errors = [];
+  if (typeof input.id !== "string" || !SCHEDULE_ID_RE.test(input.id)) {
+    errors.push("id must be a safe identifier");
+  }
+  const hasCron = input.cron !== void 0;
+  const hasInterval = input.intervalMs !== void 0;
+  const hasEvent = input.on !== void 0;
+  if (!hasCron && !hasInterval && !hasEvent) {
+    errors.push("schedule needs a trigger: cron, intervalMs, or on");
+  }
+  if (hasCron && parseCronExpression(input.cron) === void 0) {
+    errors.push(`invalid cron expression: ${input.cron}`);
+  }
+  if (hasInterval && (!Number.isInteger(input.intervalMs) || input.intervalMs < 1e3)) {
+    errors.push("intervalMs must be an integer >= 1000");
+  }
+  const timezone = input.timezone ?? "UTC";
+  if (!isValidTimezone(timezone)) errors.push(`invalid timezone: ${timezone}`);
+  if (input.action === null || typeof input.action !== "object" || !input.action.kind) {
+    errors.push("action.kind is required");
+  }
+  if (input.maxRunsPerWindow !== void 0 && (!Number.isInteger(input.maxRunsPerWindow) || input.maxRunsPerWindow < 1)) {
+    errors.push("maxRunsPerWindow must be an integer >= 1");
+  }
+  if (input.windowMs !== void 0 && (!Number.isInteger(input.windowMs) || input.windowMs < 1)) {
+    errors.push("windowMs must be an integer >= 1");
+  }
+  if (input.wallClockMs !== void 0 && (!Number.isInteger(input.wallClockMs) || input.wallClockMs < 1)) {
+    errors.push("wallClockMs must be an integer >= 1");
+  }
+  if (input.overlapPolicy !== void 0 && input.overlapPolicy !== "skip") {
+    errors.push("only overlapPolicy 'skip' is supported");
+  }
+  if (hasEvent) {
+    const events = Array.isArray(input.on) ? input.on : [input.on];
+    for (const event of events) {
+      if (!TRIGGER_EVENTS.has(event)) errors.push(`unsupported trigger event: ${String(event)}`);
+    }
+  }
+  if (errors.length > 0) return { ok: false, errors };
+  return { ok: true, schedule: input };
+}
+var activeSchedulers = /* @__PURE__ */ new Set();
+function notifyScheduleStoreChanged(filePath) {
+  for (const scheduler of [...activeSchedulers]) {
+    try {
+      scheduler.reloadFromStore(filePath);
+    } catch {
+    }
+  }
+}
+var SCHEDULE_TRIGGER_EVENTS = Object.freeze([
+  "board:message",
+  "step:unlocked",
+  "job:terminal",
+  "review:verdict",
+  "swarm:stall:detected"
+]);
+
+// src/pantheon/host-automations-bridge.ts
+var HOST_AUTOMATION_NAME_PREFIX = "pantheon:";
+var HOST_AUTOMATION_TOOL_NAME = "pantheon_host_automations";
+var SAFE_SCHEDULE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+var HOST_SHELL_TIMEOUT_CAP_MS = 10 * 60 * 1e3;
+var HOST_TIMEOUT_MIN_MS = 1e3;
+function safeRecord2(value) {
+  try {
+    return typeof value === "object" && value !== null && !Array.isArray(value) ? value : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function safeGet4(record2, key) {
+  if (record2 === void 0) return void 0;
+  try {
+    return record2[key];
+  } catch {
+    return void 0;
+  }
+}
+function nonEmptyString2(value) {
+  return typeof value === "string" && value.trim() !== "" ? value : void 0;
+}
+function errorText(error) {
+  try {
+    if (error instanceof Error) return error.message.slice(0, 500);
+    const text2 = String(error);
+    return text2.length > 0 ? text2.slice(0, 500) : "unknown-error";
+  } catch {
+    return "unknown-error";
+  }
+}
+function readAutomationSurface(context) {
+  if (!hasAutomation(context)) return void 0;
+  try {
+    const root = safeRecord2(context);
+    const experimental = safeRecord2(safeGet4(root, "experimental"));
+    const automation = safeRecord2(safeGet4(experimental, "automation"));
+    if (automation === void 0) return void 0;
+    if (typeof safeGet4(automation, "create") !== "function" || typeof safeGet4(automation, "list") !== "function" || typeof safeGet4(automation, "delete") !== "function") {
+      return void 0;
+    }
+    let hasUpdate = false;
+    try {
+      hasUpdate = typeof safeGet4(automation, "update") === "function";
+    } catch {
+      hasUpdate = false;
+    }
+    return { api: automation, hasUpdate };
+  } catch {
+    return void 0;
+  }
+}
+function resolveStore(input) {
+  if (input.store !== void 0) return input.store;
+  return new ScheduleStore(
+    input.workspaceDir !== void 0 ? { workspaceDir: input.workspaceDir } : {}
+  );
+}
+var DURATION_RE = /^\s*(\d+(?:\.\d+)?)\s*(milliseconds?|millis?|ms|seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w)\s*$/i;
+function parseHostDurationMs(value) {
+  if (typeof value !== "string") return void 0;
+  const match = DURATION_RE.exec(value);
+  if (match === null) return void 0;
+  const amount = Number(match[1]);
+  const unit = (match[2] ?? "").toLowerCase();
+  if (!Number.isFinite(amount)) return void 0;
+  let factor;
+  if (unit === "ms" || unit.startsWith("milli")) factor = 1;
+  else if (unit === "s" || unit.startsWith("sec")) factor = 1e3;
+  else if (unit === "m" || unit.startsWith("min")) factor = 6e4;
+  else if (unit === "h" || unit.startsWith("hr") || unit.startsWith("hour")) factor = 36e5;
+  else if (unit === "w" || unit.startsWith("week")) factor = 6048e5;
+  else factor = 864e5;
+  const ms = amount * factor;
+  return Number.isFinite(ms) && ms > 0 ? Math.round(ms) : void 0;
+}
+function formatDurationMs(ms) {
+  const rounded = Math.max(1, Math.round(ms));
+  if (rounded % 1e3 === 0) {
+    const seconds = rounded / 1e3;
+    return `${seconds} ${seconds === 1 ? "second" : "seconds"}`;
+  }
+  if (rounded >= 1e3) {
+    const seconds = Number((rounded / 1e3).toFixed(3));
+    return `${seconds} seconds`;
+  }
+  return `${rounded} millis`;
+}
+function mapTimeoutToHost(timeoutMs, actionType) {
+  if (timeoutMs === void 0 || timeoutMs === null) {
+    return { clamped: false, omitted: true, reason: "absent" };
+  }
+  if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    return { clamped: false, omitted: true, reason: "invalid" };
+  }
+  let effectiveMs = timeoutMs;
+  let clamped = false;
+  if (effectiveMs < HOST_TIMEOUT_MIN_MS) {
+    effectiveMs = HOST_TIMEOUT_MIN_MS;
+    clamped = true;
+  }
+  if (actionType === "shell" && effectiveMs > HOST_SHELL_TIMEOUT_CAP_MS) {
+    effectiveMs = HOST_SHELL_TIMEOUT_CAP_MS;
+    clamped = true;
+  }
+  const timeout = formatDurationMs(effectiveMs);
+  return {
+    timeout,
+    timeoutMs: Math.max(1, Math.round(effectiveMs)),
+    clamped,
+    omitted: false
+  };
+}
+function mapTrigger(schedule) {
+  const timezone = nonEmptyString2(schedule.timezone);
+  if (typeof schedule.cron === "string" && schedule.cron.trim() !== "") {
+    if (parseCronExpression(schedule.cron) === void 0) return "unsupported-trigger";
+    return {
+      type: "cron",
+      cron: schedule.cron,
+      tz: timezone ?? "UTC"
+    };
+  }
+  if (typeof schedule.intervalMs === "number" && Number.isFinite(schedule.intervalMs) && schedule.intervalMs > 0) {
+    return {
+      type: "every",
+      every: formatDurationMs(schedule.intervalMs),
+      tz: timezone ?? "UTC"
+    };
+  }
+  return "unsupported-trigger";
+}
+function mapPromptTarget(payload) {
+  if (payload === void 0) return void 0;
+  const to = safeRecord2(safeGet4(payload, "to"));
+  const session = nonEmptyString2(safeGet4(to, "session"));
+  if (session !== void 0) return { session };
+  const subagent = nonEmptyString2(safeGet4(to, "subagent"));
+  if (subagent !== void 0) return { subagent };
+  const directSession = nonEmptyString2(safeGet4(payload, "session"));
+  if (directSession !== void 0) return { session: directSession };
+  const directSubagent = nonEmptyString2(safeGet4(payload, "subagent"));
+  if (directSubagent !== void 0) return { subagent: directSubagent };
+  return void 0;
+}
+function mapAction(schedule) {
+  const action = schedule.action;
+  const kind = nonEmptyString2(action?.kind)?.toLowerCase();
+  if (kind === void 0) return "unsupported-action";
+  const payload = action.payload;
+  const payloadRecord = safeRecord2(payload);
+  const withTimeout = (actionType) => {
+    const mapped = mapTimeoutToHost(schedule.wallClockMs, actionType);
+    return mapped.timeout !== void 0 ? { timeout: mapped.timeout } : {};
+  };
+  if (kind === "shell" || kind === "command" || kind === "run-command") {
+    const command = nonEmptyString2(safeGet4(payloadRecord, "command")) ?? nonEmptyString2(safeGet4(payloadRecord, "cmd")) ?? nonEmptyString2(typeof payload === "string" ? payload : void 0);
+    if (command === void 0) return "unsupported-action";
+    return { type: "shell", command, ...withTimeout("shell") };
+  }
+  if (kind === "code") {
+    const code = nonEmptyString2(safeGet4(payloadRecord, "code")) ?? nonEmptyString2(typeof payload === "string" ? payload : void 0);
+    if (code === void 0) return "unsupported-action";
+    const args = safeGet4(payloadRecord, "args");
+    return {
+      type: "code",
+      code,
+      ...args !== void 0 ? { args } : {},
+      ...withTimeout("code")
+    };
+  }
+  if (kind === "prompt") {
+    const prompt = nonEmptyString2(safeGet4(payloadRecord, "prompt")) ?? nonEmptyString2(safeGet4(payloadRecord, "message")) ?? nonEmptyString2(safeGet4(payloadRecord, "text")) ?? nonEmptyString2(typeof payload === "string" ? payload : void 0);
+    if (prompt === void 0) return "unsupported-action";
+    const to = mapPromptTarget(payloadRecord);
+    return {
+      type: "prompt",
+      prompt,
+      ...to !== void 0 ? { to } : {},
+      ...withTimeout("prompt")
+    };
+  }
+  return "unsupported-action";
+}
+function mapScheduleToHostAutomation(schedule) {
+  try {
+    if (typeof schedule?.id !== "string" || !SAFE_SCHEDULE_ID_RE.test(schedule.id)) {
+      return { ok: false, reason: "invalid-schedule-id" };
+    }
+    const trigger = mapTrigger(schedule);
+    if (typeof trigger === "string") return { ok: false, reason: trigger };
+    const action = mapAction(schedule);
+    if (typeof action === "string") return { ok: false, reason: action };
+    return {
+      ok: true,
+      descriptor: {
+        name: `${HOST_AUTOMATION_NAME_PREFIX}${schedule.id}`,
+        trigger,
+        action
+      }
+    };
+  } catch {
+    return { ok: false, reason: "invalid-schedule" };
+  }
+}
+function hashHostAutomationDescriptor(descriptor) {
+  return createHash10("sha256").update(JSON.stringify(descriptor)).digest("hex");
+}
+function parseActionTimeout(action) {
+  const timeout = safeGet4(action, "timeout");
+  if (timeout === void 0) return void 0;
+  return parseHostDurationMs(timeout);
+}
+function reverseMapAction(action) {
+  const record2 = safeRecord2(action);
+  const type = nonEmptyString2(safeGet4(record2, "type"));
+  if (record2 === void 0 || type === void 0) return "unsupported-action";
+  const timeoutMs = parseActionTimeout(record2);
+  const timeoutField = timeoutMs !== void 0 ? { wallClockMs: timeoutMs } : {};
+  const hostTimeout = timeoutMs !== void 0 ? { timeout: formatDurationMs(timeoutMs) } : {};
+  if (type === "shell") {
+    const command = nonEmptyString2(safeGet4(record2, "command"));
+    if (command === void 0) return "unsupported-action";
+    return {
+      action: { kind: "shell", payload: { command } },
+      ...timeoutField,
+      hostAction: { type: "shell", command, ...hostTimeout }
+    };
+  }
+  if (type === "code") {
+    const code = nonEmptyString2(safeGet4(record2, "code"));
+    if (code === void 0) return "unsupported-action";
+    const args = safeGet4(record2, "args");
+    return {
+      action: {
+        kind: "code",
+        payload: { code, ...args !== void 0 ? { args } : {} }
+      },
+      ...timeoutField,
+      hostAction: {
+        type: "code",
+        code,
+        ...args !== void 0 ? { args } : {},
+        ...hostTimeout
+      }
+    };
+  }
+  if (type === "prompt") {
+    const prompt = nonEmptyString2(safeGet4(record2, "prompt"));
+    if (prompt === void 0) return "unsupported-action";
+    const to = safeRecord2(safeGet4(record2, "to"));
+    const payload = { prompt };
+    let hostTarget;
+    if (to !== void 0) {
+      const session = nonEmptyString2(safeGet4(to, "session"));
+      const subagent = nonEmptyString2(safeGet4(to, "subagent"));
+      if (session !== void 0) {
+        payload.to = { session };
+        hostTarget = { session };
+      } else if (subagent !== void 0) {
+        payload.to = { subagent };
+        hostTarget = { subagent };
+      }
+    }
+    return {
+      action: { kind: "prompt", payload },
+      ...timeoutField,
+      hostAction: {
+        type: "prompt",
+        prompt,
+        ...hostTarget !== void 0 ? { to: hostTarget } : {},
+        ...hostTimeout
+      }
+    };
+  }
+  return "unsupported-action";
+}
+function reverseMapTrigger(trigger, recordTz) {
+  const record2 = safeRecord2(trigger);
+  const triggerType = nonEmptyString2(safeGet4(record2, "type"));
+  if (record2 === void 0 || triggerType === void 0) return "unsupported-trigger";
+  const triggerTz = nonEmptyString2(safeGet4(record2, "tz"));
+  const timezone = triggerTz ?? nonEmptyString2(recordTz);
+  if (triggerType === "cron") {
+    const cron = nonEmptyString2(safeGet4(record2, "cron"));
+    if (cron === void 0 || parseCronExpression(cron) === void 0) {
+      return "unsupported-trigger";
+    }
+    if (timezone === void 0) return "missing-timezone";
+    return {
+      triggerFields: { cron },
+      timezone,
+      normalizedTrigger: { type: "cron", cron, tz: timezone }
+    };
+  }
+  if (triggerType === "every") {
+    const intervalMs = parseHostDurationMs(safeGet4(record2, "every"));
+    if (intervalMs === void 0 || intervalMs < 1e3) {
+      return "unsupported-trigger";
+    }
+    const canonicalMs = Math.round(intervalMs);
+    const resolvedTimezone = timezone ?? "UTC";
+    return {
+      triggerFields: { intervalMs: canonicalMs },
+      timezone: resolvedTimezone,
+      normalizedTrigger: {
+        type: "every",
+        every: formatDurationMs(canonicalMs),
+        // Use the resolved timezone (trigger `tz` ?? top-level `Info.tz`,
+        // default UTC) so the normalized descriptor matches the forward map
+        // (`mapTrigger` emits the schedule timezone for `every` too), keeping
+        // the hash stable across round-trips.
+        tz: resolvedTimezone
+      }
+    };
+  }
+  return "unsupported-trigger";
+}
+function hostDescriptorFromInfo(record2) {
+  if (record2 === void 0) return void 0;
+  const name = nonEmptyString2(safeGet4(record2, "name"));
+  if (name === void 0) return void 0;
+  const trigger = reverseMapTrigger(safeGet4(record2, "trigger"), safeGet4(record2, "tz"));
+  if (typeof trigger === "string") return void 0;
+  const action = reverseMapAction(safeGet4(record2, "action"));
+  if (typeof action === "string") return void 0;
+  return {
+    name,
+    trigger: trigger.normalizedTrigger,
+    action: action.hostAction
+  };
+}
+function hashHostAutomationInfo(record2) {
+  const descriptor = hostDescriptorFromInfo(record2);
+  return descriptor === void 0 ? void 0 : hashHostAutomationDescriptor(descriptor);
+}
+function mapHostAutomationToSchedule(info) {
+  try {
+    const record2 = safeRecord2(info);
+    const id = nonEmptyString2(safeGet4(record2, "id"));
+    const name = nonEmptyString2(safeGet4(record2, "name"));
+    if (id === void 0 || name === void 0) return { ok: false, reason: "invalid-entry" };
+    if (!name.startsWith(HOST_AUTOMATION_NAME_PREFIX)) {
+      return { ok: false, reason: "not-pantheon-managed" };
+    }
+    const scheduleId = name.slice(HOST_AUTOMATION_NAME_PREFIX.length);
+    if (!SAFE_SCHEDULE_ID_RE.test(scheduleId)) {
+      return { ok: false, reason: "invalid-schedule-id" };
+    }
+    const status = nonEmptyString2(safeGet4(record2, "status"));
+    if (status !== void 0 && status !== "active") {
+      if (status === "paused" || status === "done") {
+        return { ok: false, reason: `host-status-${status}` };
+      }
+      return { ok: false, reason: "unsupported-status" };
+    }
+    const trigger = reverseMapTrigger(safeGet4(record2, "trigger"), safeGet4(record2, "tz"));
+    if (typeof trigger === "string") return { ok: false, reason: trigger };
+    const mappedAction = reverseMapAction(safeGet4(record2, "action"));
+    if (typeof mappedAction === "string") return { ok: false, reason: mappedAction };
+    const schedule = {
+      id: scheduleId,
+      enabled: true,
+      ...trigger.triggerFields,
+      ...trigger.timezone !== void 0 ? { timezone: trigger.timezone } : {},
+      action: mappedAction.action,
+      ...mappedAction.wallClockMs !== void 0 ? { wallClockMs: mappedAction.wallClockMs } : {}
+    };
+    const validation = validateSchedule(schedule);
+    if (!validation.ok) return { ok: false, reason: "invalid-schedule" };
+    const descriptorHash = hashHostAutomationDescriptor({
+      name,
+      trigger: trigger.normalizedTrigger,
+      action: mappedAction.hostAction
+    });
+    return {
+      ok: true,
+      schedule,
+      hostAutomationId: id,
+      name,
+      descriptorHash
+    };
+  } catch {
+    return { ok: false, reason: "invalid-entry" };
+  }
+}
+function resolveWorkspaceScope(context, workspaceDir) {
+  let projectID;
+  try {
+    const root = safeRecord2(context);
+    const location = safeRecord2(safeGet4(root, "location"));
+    const project = safeRecord2(safeGet4(location, "project"));
+    projectID = nonEmptyString2(safeGet4(project, "id"));
+  } catch {
+    projectID = void 0;
+  }
+  return {
+    workspaceDir: resolve24(workspaceDir ?? process.cwd()),
+    ...projectID !== void 0 ? { projectID } : {}
+  };
+}
+function hostItemInScope(item, scope) {
+  if (item.directory !== void 0) {
+    let resolved;
+    try {
+      resolved = resolve24(item.directory);
+    } catch {
+      return false;
+    }
+    if (resolved !== scope.workspaceDir) return false;
+  }
+  if (item.projectID !== void 0 && scope.projectID !== void 0 && item.projectID !== scope.projectID) {
+    return false;
+  }
+  return true;
+}
+function parseHostItem(raw) {
+  const record2 = safeRecord2(raw);
+  const id = nonEmptyString2(safeGet4(record2, "id"));
+  if (id === void 0) return void 0;
+  const name = nonEmptyString2(safeGet4(record2, "name"));
+  const directory = nonEmptyString2(safeGet4(record2, "directory"));
+  const projectID = nonEmptyString2(safeGet4(record2, "projectID"));
+  const descriptorHash = hashHostAutomationInfo(record2);
+  return {
+    id,
+    ...name !== void 0 ? { name } : {},
+    ...directory !== void 0 ? { directory } : {},
+    ...projectID !== void 0 ? { projectID } : {},
+    ...descriptorHash !== void 0 ? { descriptorHash } : {}
+  };
+}
+function normalizeAutomationList(raw) {
+  try {
+    if (Array.isArray(raw)) return [...raw];
+    const record2 = safeRecord2(raw);
+    if (record2 !== void 0) {
+      const data = safeGet4(record2, "data");
+      if (Array.isArray(data)) return [...data];
+    }
+    return void 0;
+  } catch {
+    return void 0;
+  }
+}
+async function listHostAutomations(api, directory) {
+  try {
+    const listFn = api.list;
+    if (typeof listFn !== "function") return { ok: false, error: "list-unavailable" };
+    const raw = await listFn.call(
+      api,
+      { directory }
+    );
+    const items = normalizeAutomationList(raw);
+    if (items === void 0) return { ok: false, error: "malformed-host-automation-list" };
+    return { ok: true, items };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+}
+function extractCreatedId(result) {
+  const direct = nonEmptyString2(safeGet4(safeRecord2(result), "id"));
+  if (direct !== void 0) return direct;
+  const data = safeGet4(safeRecord2(result), "data");
+  return nonEmptyString2(safeGet4(safeRecord2(data), "id"));
+}
+async function createHostAutomation(api, descriptor, directory) {
+  try {
+    const createFn = api.create;
+    if (typeof createFn !== "function") return { ok: false, error: "create-unavailable" };
+    const result = await createFn.call(api, {
+      ...descriptor,
+      directory
+    });
+    const id = extractCreatedId(result);
+    if (id === void 0) return { ok: false, error: "create-returned-no-id" };
+    return { ok: true, id };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+}
+async function updateHostAutomation(api, automationID, descriptor) {
+  try {
+    const updateFn = api.update;
+    if (typeof updateFn !== "function") return { ok: false, error: "update-unavailable" };
+    await updateFn.call(api, {
+      automationID,
+      ...descriptor
+    });
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+}
+async function deleteHostAutomation(api, automationID) {
+  try {
+    const deleteFn = api.delete;
+    if (typeof deleteFn !== "function") return { ok: false, error: "delete-unavailable" };
+    await deleteFn.call(api, {
+      automationID
+    });
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+}
+function readHostMarkerId(record2) {
+  return nonEmptyString2(record2.hostAutomationId);
+}
+function clearHostMarker(record2) {
+  let changed = false;
+  if (record2.hostAutomationId !== void 0) {
+    delete record2.hostAutomationId;
+    changed = true;
+  }
+  if (record2.hostAutomationHash !== void 0) {
+    delete record2.hostAutomationHash;
+    changed = true;
+  }
+  if (record2.hostAutomationSyncedAt !== void 0) {
+    delete record2.hostAutomationSyncedAt;
+    changed = true;
+  }
+  return changed;
+}
+function applyHostMarker(record2, automationID, hash, nowMs) {
+  let changed = false;
+  if (record2.hostAutomationId !== automationID) {
+    record2.hostAutomationId = automationID;
+    changed = true;
+  }
+  if (record2.hostAutomationHash !== hash) {
+    record2.hostAutomationHash = hash;
+    changed = true;
+  }
+  if (record2.hostAutomationSyncedAt !== nowMs) {
+    record2.hostAutomationSyncedAt = nowMs;
+    changed = true;
+  }
+  if (record2.nextRunAt !== void 0) {
+    delete record2.nextRunAt;
+    changed = true;
+  }
+  return changed;
+}
+function emptySyncSummary(status) {
+  return {
+    status,
+    created: 0,
+    updated: 0,
+    recreated: 0,
+    deleted: 0,
+    unchanged: 0,
+    skipped: 0,
+    failed: 0,
+    entries: []
+  };
+}
+function saveBridgeSchedules(store, mutable) {
+  let disk;
+  try {
+    disk = store.load();
+  } catch {
+    disk = void 0;
+  }
+  const diskById = new Map((disk ?? []).map((record2) => [record2.id, record2]));
+  const localIds = new Set(mutable.map((record2) => record2.id));
+  const merged = mutable.map((record2) => {
+    const onDisk = diskById.get(record2.id);
+    if (onDisk === void 0) return record2;
+    const next = { ...record2 };
+    if (onDisk.recentRunAts !== void 0) next.recentRunAts = [...onDisk.recentRunAts];
+    if (onDisk.lastRunAt !== void 0) next.lastRunAt = onDisk.lastRunAt;
+    if (onDisk.runCount !== void 0) next.runCount = onDisk.runCount;
+    if (onDisk.lastOutcome !== void 0) next.lastOutcome = onDisk.lastOutcome;
+    if (next.hostAutomationId === void 0 && next.nextRunAt === void 0) {
+      const diskNextRunAt = onDisk.nextRunAt;
+      if (diskNextRunAt !== void 0) next.nextRunAt = diskNextRunAt;
+    }
+    return next;
+  });
+  for (const record2 of disk ?? []) {
+    if (!localIds.has(record2.id)) merged.push(structuredClone(record2));
+  }
+  store.saveAll(merged);
+  notifyScheduleStoreChanged(store.filePath);
+}
+async function syncSchedulesWithHost(input) {
+  const surface = readAutomationSurface(input.context);
+  if (surface === void 0) return emptySyncSummary("host-unavailable");
+  const store = resolveStore(input);
+  let schedules;
+  try {
+    schedules = store.load();
+  } catch (error) {
+    return { ...emptySyncSummary("error"), error: errorText(error) };
+  }
+  const scope = resolveWorkspaceScope(input.context, input.workspaceDir);
+  const listed = await listHostAutomations(surface.api, scope.workspaceDir);
+  if (!listed.ok) return { ...emptySyncSummary("error"), error: listed.error };
+  const nowMs = (input.now ?? Date.now)();
+  const hostItems = /* @__PURE__ */ new Map();
+  for (const raw of listed.items) {
+    const item = parseHostItem(raw);
+    if (item === void 0 || !hostItemInScope(item, scope)) continue;
+    hostItems.set(item.id, item);
+  }
+  const mutable = schedules;
+  const claimedHostIds = /* @__PURE__ */ new Set();
+  const entries = [];
+  const counts = {
+    created: 0,
+    updated: 0,
+    recreated: 0,
+    deleted: 0,
+    unchanged: 0,
+    skipped: 0,
+    failed: 0
+  };
+  let storeChanged = false;
+  const deleteMatches = async (record2, matches, reason) => {
+    let allDeleted = true;
+    for (const item of matches) {
+      const deleted = await deleteHostAutomation(surface.api, item.id);
+      if (!deleted.ok) {
+        allDeleted = false;
+        counts.failed += 1;
+        entries.push({
+          scheduleId: record2.id,
+          action: "failed",
+          hostAutomationId: item.id,
+          reason: `delete-failed: ${deleted.error}`
+        });
+        continue;
+      }
+      hostItems.delete(item.id);
+      counts.deleted += 1;
+      entries.push({
+        scheduleId: record2.id,
+        action: "deleted",
+        hostAutomationId: item.id,
+        reason
+      });
+    }
+    return allDeleted;
+  };
+  for (const record2 of mutable) {
+    const markerId = readHostMarkerId(record2);
+    if (markerId !== void 0) claimedHostIds.add(markerId);
+    const expectedName = `${HOST_AUTOMATION_NAME_PREFIX}${record2.id}`;
+    const findMatches = () => {
+      const matched = [];
+      for (const item of hostItems.values()) {
+        if (item.id === markerId || item.name === expectedName) matched.push(item);
+      }
+      return matched;
+    };
+    if (record2.enabled === false) {
+      const matches2 = findMatches();
+      if (matches2.length > 0) {
+        const deleted = await deleteMatches(record2, matches2, "disabled");
+        if (deleted) storeChanged = clearHostMarker(record2) || storeChanged;
+      } else {
+        if (clearHostMarker(record2)) storeChanged = true;
+        counts.skipped += 1;
+        entries.push({ scheduleId: record2.id, action: "skipped", reason: "disabled" });
+      }
+      continue;
+    }
+    const mapping = mapScheduleToHostAutomation(record2);
+    if (!mapping.ok) {
+      const matches2 = findMatches();
+      if (matches2.length > 0) {
+        const deleted = await deleteMatches(record2, matches2, mapping.reason);
+        if (deleted) storeChanged = clearHostMarker(record2) || storeChanged;
+        continue;
+      }
+      if (clearHostMarker(record2)) storeChanged = true;
+      counts.skipped += 1;
+      entries.push({ scheduleId: record2.id, action: "skipped", reason: mapping.reason });
+      continue;
+    }
+    const descriptor = mapping.descriptor;
+    const descriptorHash = hashHostAutomationDescriptor(descriptor);
+    const matches = findMatches();
+    let primary = markerId !== void 0 ? matches.find((item) => item.id === markerId) : void 0;
+    if (primary === void 0) primary = matches.find((item) => item.name === descriptor.name);
+    const extras = matches.filter((item) => item.id !== primary?.id);
+    if (extras.length > 0) {
+      await deleteMatches(record2, extras, "duplicate");
+    }
+    if (primary === void 0) {
+      const created = await createHostAutomation(surface.api, descriptor, scope.workspaceDir);
+      if (!created.ok) {
+        counts.failed += 1;
+        entries.push({
+          scheduleId: record2.id,
+          action: "failed",
+          reason: `create-failed: ${created.error}`
+        });
+        continue;
+      }
+      hostItems.set(created.id, {
+        id: created.id,
+        name: descriptor.name,
+        directory: scope.workspaceDir,
+        descriptorHash
+      });
+      claimedHostIds.add(created.id);
+      applyHostMarker(record2, created.id, descriptorHash, nowMs);
+      storeChanged = true;
+      counts.created += 1;
+      entries.push({ scheduleId: record2.id, action: "created", hostAutomationId: created.id });
+      continue;
+    }
+    claimedHostIds.add(primary.id);
+    const hostMatchesLocal = primary.descriptorHash !== void 0 && primary.descriptorHash === descriptorHash;
+    if (markerId === primary.id && record2.hostAutomationHash === descriptorHash && hostMatchesLocal) {
+      if (record2.nextRunAt !== void 0) {
+        delete record2.nextRunAt;
+        storeChanged = true;
+      }
+      counts.unchanged += 1;
+      entries.push({ scheduleId: record2.id, action: "unchanged", hostAutomationId: primary.id });
+      continue;
+    }
+    if (hostMatchesLocal) {
+      applyHostMarker(record2, primary.id, descriptorHash, nowMs);
+      storeChanged = true;
+      counts.unchanged += 1;
+      entries.push({
+        scheduleId: record2.id,
+        action: "unchanged",
+        hostAutomationId: primary.id,
+        reason: markerId !== primary.id ? "marker-adopted" : "hash-refreshed"
+      });
+      continue;
+    }
+    if (surface.hasUpdate) {
+      const updated = await updateHostAutomation(surface.api, primary.id, descriptor);
+      if (updated.ok) {
+        applyHostMarker(record2, primary.id, descriptorHash, nowMs);
+        storeChanged = true;
+        counts.updated += 1;
+        entries.push({ scheduleId: record2.id, action: "updated", hostAutomationId: primary.id });
+      } else {
+        if (markerId !== primary.id) {
+          record2.hostAutomationId = primary.id;
+          if (record2.hostAutomationHash !== void 0) delete record2.hostAutomationHash;
+          storeChanged = true;
+        }
+        counts.failed += 1;
+        entries.push({
+          scheduleId: record2.id,
+          action: "failed",
+          hostAutomationId: primary.id,
+          reason: `update-failed: ${updated.error}`
+        });
+      }
+      continue;
+    }
+    const removed = await deleteHostAutomation(surface.api, primary.id);
+    if (!removed.ok) {
+      if (markerId !== primary.id) {
+        record2.hostAutomationId = primary.id;
+        if (record2.hostAutomationHash !== void 0) delete record2.hostAutomationHash;
+        storeChanged = true;
+      }
+      counts.failed += 1;
+      entries.push({
+        scheduleId: record2.id,
+        action: "failed",
+        hostAutomationId: primary.id,
+        reason: `delete-failed: ${removed.error}`
+      });
+      continue;
+    }
+    hostItems.delete(primary.id);
+    if (clearHostMarker(record2)) storeChanged = true;
+    const recreated = await createHostAutomation(surface.api, descriptor, scope.workspaceDir);
+    if (!recreated.ok) {
+      counts.failed += 1;
+      entries.push({
+        scheduleId: record2.id,
+        action: "failed",
+        reason: `create-failed: ${recreated.error}`
+      });
+      continue;
+    }
+    hostItems.set(recreated.id, {
+      id: recreated.id,
+      name: descriptor.name,
+      directory: scope.workspaceDir,
+      descriptorHash
+    });
+    claimedHostIds.add(recreated.id);
+    applyHostMarker(record2, recreated.id, descriptorHash, nowMs);
+    storeChanged = true;
+    counts.recreated += 1;
+    entries.push({
+      scheduleId: record2.id,
+      action: "recreated",
+      hostAutomationId: recreated.id
+    });
+  }
+  const localIds = new Set(mutable.map((record2) => record2.id));
+  for (const item of [...hostItems.values()]) {
+    if (claimedHostIds.has(item.id)) continue;
+    if (item.name === void 0 || !item.name.startsWith(HOST_AUTOMATION_NAME_PREFIX)) continue;
+    const orphanId = item.name.slice(HOST_AUTOMATION_NAME_PREFIX.length);
+    if (localIds.has(orphanId)) continue;
+    const deleted = await deleteHostAutomation(surface.api, item.id);
+    if (!deleted.ok) {
+      counts.failed += 1;
+      entries.push({
+        scheduleId: orphanId,
+        action: "failed",
+        hostAutomationId: item.id,
+        reason: `orphan-delete-failed: ${deleted.error}`
+      });
+      continue;
+    }
+    hostItems.delete(item.id);
+    counts.deleted += 1;
+    entries.push({
+      scheduleId: orphanId,
+      action: "deleted",
+      hostAutomationId: item.id,
+      reason: "orphan"
+    });
+  }
+  if (storeChanged) {
+    try {
+      saveBridgeSchedules(store, mutable);
+    } catch (error) {
+      return {
+        status: "error",
+        ...counts,
+        entries,
+        error: errorText(error)
+      };
+    }
+  } else {
+    notifyScheduleStoreChanged(store.filePath);
+  }
+  return { status: counts.failed > 0 ? "partial" : "synced", ...counts, entries };
+}
+function emptyImportSummary(status) {
+  return { status, imported: 0, skipped: 0, failed: 0, entries: [] };
+}
+async function importHostAutomations(input) {
+  const surface = readAutomationSurface(input.context);
+  if (surface === void 0) return emptyImportSummary("host-unavailable");
+  const store = resolveStore(input);
+  let schedules;
+  try {
+    schedules = store.load();
+  } catch (error) {
+    return { ...emptyImportSummary("error"), error: errorText(error) };
+  }
+  const scope = resolveWorkspaceScope(input.context, input.workspaceDir);
+  const listed = await listHostAutomations(surface.api, scope.workspaceDir);
+  if (!listed.ok) return { ...emptyImportSummary("error"), error: listed.error };
+  const nowMs = (input.now ?? Date.now)();
+  const mutable = schedules;
+  const byId = /* @__PURE__ */ new Map();
+  for (const record2 of mutable) byId.set(record2.id, record2);
+  const seenAutomationIds = /* @__PURE__ */ new Set();
+  const entries = [];
+  let imported = 0;
+  let skipped = 0;
+  let changed = false;
+  for (const raw of listed.items) {
+    const item = parseHostItem(raw);
+    if (item !== void 0 && !hostItemInScope(item, scope)) {
+      skipped += 1;
+      entries.push({ action: "skipped", reason: "out-of-scope" });
+      continue;
+    }
+    const mapped = mapHostAutomationToSchedule(raw);
+    if (!mapped.ok) {
+      skipped += 1;
+      entries.push({ action: "skipped", reason: mapped.reason });
+      continue;
+    }
+    if (seenAutomationIds.has(mapped.hostAutomationId)) {
+      skipped += 1;
+      entries.push({
+        action: "skipped",
+        scheduleId: mapped.schedule.id,
+        automationID: mapped.hostAutomationId,
+        reason: "duplicate-host-automation"
+      });
+      continue;
+    }
+    seenAutomationIds.add(mapped.hostAutomationId);
+    const existing = byId.get(mapped.schedule.id);
+    if (existing !== void 0) {
+      if (existing.hostAutomationId === mapped.hostAutomationId) {
+        skipped += 1;
+        entries.push({
+          action: "skipped",
+          scheduleId: existing.id,
+          automationID: mapped.hostAutomationId,
+          reason: "already-known"
+        });
+        continue;
+      }
+      if (readHostMarkerId(existing) !== void 0) {
+        skipped += 1;
+        entries.push({
+          action: "skipped",
+          scheduleId: existing.id,
+          automationID: mapped.hostAutomationId,
+          reason: "id-conflict"
+        });
+        continue;
+      }
+      const localDescriptor = mapScheduleToHostAutomation(existing);
+      const localHash = localDescriptor.ok ? hashHostAutomationDescriptor(localDescriptor.descriptor) : void 0;
+      existing.hostAutomationId = mapped.hostAutomationId;
+      if (localHash !== void 0 && localHash === mapped.descriptorHash) {
+        existing.hostAutomationHash = localHash;
+      } else if (existing.hostAutomationHash !== void 0) {
+        delete existing.hostAutomationHash;
+      }
+      existing.hostAutomationSyncedAt = nowMs;
+      if (existing.nextRunAt !== void 0) delete existing.nextRunAt;
+      changed = true;
+      imported += 1;
+      entries.push({
+        action: "imported",
+        scheduleId: existing.id,
+        automationID: mapped.hostAutomationId,
+        reason: "marker-recovered"
+      });
+      continue;
+    }
+    const record2 = {
+      ...mapped.schedule,
+      hostAutomationId: mapped.hostAutomationId,
+      ...mapped.descriptorHash !== void 0 ? { hostAutomationHash: mapped.descriptorHash } : {},
+      hostAutomationSyncedAt: nowMs
+    };
+    mutable.push(record2);
+    byId.set(record2.id, record2);
+    changed = true;
+    imported += 1;
+    entries.push({
+      action: "imported",
+      scheduleId: record2.id,
+      automationID: mapped.hostAutomationId
+    });
+  }
+  if (changed) {
+    try {
+      saveBridgeSchedules(store, mutable);
+    } catch (error) {
+      return { status: "error", imported, skipped, failed: 0, entries, error: errorText(error) };
+    }
+  }
+  return { status: "ok", imported, skipped, failed: 0, entries };
+}
+function hostAutomationDiscoveryGuidance(context) {
+  const surface = readAutomationSurface(context);
+  if (surface === void 0) return void 0;
+  const methods = surface.hasUpdate ? "create/list/delete/update" : "create/list/delete (update absent)";
+  return `host automation API detected (${methods}); use the host /automation command and automation tools; Pantheon registers no conflicting slash command`;
+}
+function createHostAutomationsBridge(input) {
+  const surface = readAutomationSurface(input.context);
+  if (surface === void 0) return void 0;
+  const store = input.store ?? new ScheduleStore(input.workspaceDir !== void 0 ? { workspaceDir: input.workspaceDir } : {});
+  const baseInput = {
+    context: input.context,
+    store,
+    ...input.workspaceDir !== void 0 ? { workspaceDir: input.workspaceDir } : {},
+    ...input.now !== void 0 ? { now: input.now } : {}
+  };
+  return {
+    hasUpdate: surface.hasUpdate,
+    syncSchedules: () => syncSchedulesWithHost(baseInput),
+    importHostAutomations: () => importHostAutomations(baseInput),
+    guidance: () => hostAutomationDiscoveryGuidance(input.context)
+  };
+}
+function createHostAutomationsToolDefinition(bridge) {
+  return {
+    name: HOST_AUTOMATION_TOOL_NAME,
+    description: "Manage the OpenCode 2.6+ host automations bridge for this workspace. Actions: status (capabilities/guidance), sync (idempotently mirror .pantheon/schedules.json entries to host automations scoped to this directory; unrepresented in-scope pantheon:* host automations are swept as orphans, so run `import` before the first `sync` to adopt existing host jobs), import (adopt active, in-scope pantheon:* host automations into the local store). Never runs automatically; the host owns /automation and mirrored payloads are visible there.",
+    input: {
+      type: "object",
+      properties: {
+        action: {
+          type: "string",
+          enum: ["status", "sync", "import"],
+          description: "status (default), sync, or import"
+        }
+      },
+      additionalProperties: false
+    },
+    output: {},
+    execute: async (input) => {
+      try {
+        const rawAction = typeof input?.action === "string" ? input.action : "status";
+        if (rawAction === "status") {
+          return {
+            output: JSON.stringify({
+              status: "ok",
+              action: "status",
+              hostAvailable: true,
+              hasUpdate: bridge.hasUpdate,
+              guidance: bridge.guidance()
+            })
+          };
+        }
+        if (rawAction === "sync") {
+          const summary = await bridge.syncSchedules();
+          return { output: JSON.stringify({ action: "sync", ...summary }) };
+        }
+        if (rawAction === "import") {
+          const summary = await bridge.importHostAutomations();
+          return { output: JSON.stringify({ action: "import", ...summary }) };
+        }
+        return {
+          output: JSON.stringify({
+            status: "error",
+            action: "error",
+            error: "unsupported-action",
+            allowed: ["status", "sync", "import"]
+          })
+        };
+      } catch (error) {
+        return {
+          output: JSON.stringify({
+            status: "error",
+            action: "error",
+            error: errorText(error)
+          })
+        };
+      }
+    }
+  };
+}
+
+// src/pantheon/host-model-catalog.ts
+var MAX_SANE_PRICE_PER_MTOK = 1e5;
+var MAX_SANE_CONTEXT_LIMIT = 1e8;
+function isRecord20(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function finiteNumber(value) {
+  return typeof value === "number" && Number.isFinite(value) ? value : void 0;
+}
+function nonNegativePrice(value) {
+  const parsed = finiteNumber(value);
+  if (parsed === void 0 || parsed < 0 || parsed > MAX_SANE_PRICE_PER_MTOK) return void 0;
+  return parsed;
+}
+function positiveLimit(value) {
+  const parsed = finiteNumber(value);
+  if (parsed === void 0 || parsed <= 0 || parsed > MAX_SANE_CONTEXT_LIMIT) return void 0;
+  return Math.floor(parsed);
+}
+function readCost(raw) {
+  if (!isRecord20(raw)) return void 0;
+  const input = nonNegativePrice(raw.input ?? raw.inputPerMTok);
+  const output = nonNegativePrice(raw.output ?? raw.outputPerMTok);
+  if (input === void 0 || output === void 0) return void 0;
+  const cacheRead = nonNegativePrice(raw.cache_read ?? raw.cacheRead ?? raw.cacheReadPerMTok);
+  const cacheWrite = nonNegativePrice(raw.cache_write ?? raw.cacheWrite ?? raw.cacheWritePerMTok);
+  return {
+    input,
+    output,
+    ...cacheRead === void 0 ? {} : { cacheRead },
+    ...cacheWrite === void 0 ? {} : { cacheWrite }
+  };
+}
+function readLimit(raw) {
+  if (!isRecord20(raw)) return void 0;
+  const context = positiveLimit(raw.context);
+  const input = positiveLimit(raw.input);
+  const output = positiveLimit(raw.output);
+  if (context === void 0 && input === void 0 && output === void 0) return void 0;
+  return {
+    ...context === void 0 ? {} : { context },
+    ...input === void 0 ? {} : { input },
+    ...output === void 0 ? {} : { output }
+  };
+}
+function parseModelEntry(value, containerProviderID) {
+  if (!isRecord20(value)) return void 0;
+  const rawID = value.id ?? value.modelID ?? value.modelId;
+  const rawProvider = value.providerID ?? value.providerId ?? value.provider ?? value.provider_id ?? containerProviderID;
+  if (typeof rawID !== "string" || rawID.trim() === "" || typeof rawProvider !== "string" || rawProvider.trim() === "") {
+    return void 0;
+  }
+  const id = rawID.trim();
+  const providerID = rawProvider.trim();
+  const cost = readCost(value.cost);
+  const limit = readLimit(value.limit);
+  const rawType = value.type ?? (isRecord20(value.capabilities) ? value.capabilities.type : void 0);
+  const type = typeof rawType === "string" && rawType.trim() !== "" ? rawType.trim() : void 0;
+  const enabled = typeof value.enabled === "boolean" ? value.enabled : void 0;
+  return {
+    providerID,
+    id,
+    ...cost === void 0 ? {} : { cost },
+    ...limit === void 0 ? {} : { limit },
+    ...type === void 0 ? {} : { type },
+    ...enabled === void 0 ? {} : { enabled }
+  };
+}
+function scopedModelEntries(models, providerID) {
+  const scoped = [];
+  const providerKey = providerID !== void 0 && providerID.trim() !== "" ? providerID.trim() : void 0;
+  if (Array.isArray(models)) {
+    for (const value of models) {
+      scoped.push(providerKey === void 0 ? { value } : { value, providerID: providerKey });
+    }
+    return scoped;
+  }
+  if (!isRecord20(models)) return scoped;
+  for (const [modelKey2, value] of Object.entries(models)) {
+    if (isRecord20(value) && value.id === void 0 && value.modelID === void 0) {
+      scoped.push({
+        value: { id: modelKey2, ...value },
+        ...providerKey === void 0 ? {} : { providerID: providerKey }
+      });
+    } else {
+      scoped.push({
+        value,
+        ...providerKey === void 0 ? {} : { providerID: providerKey }
+      });
+    }
+  }
+  return scoped;
+}
+function providerScopedEntries(providers) {
+  const scoped = [];
+  if (Array.isArray(providers)) {
+    for (const provider of providers) {
+      if (!isRecord20(provider)) continue;
+      const providerID = typeof provider.id === "string" ? provider.id : typeof provider.providerID === "string" ? provider.providerID : void 0;
+      scoped.push(...scopedModelEntries(provider.models, providerID));
+    }
+    return scoped;
+  }
+  if (!isRecord20(providers)) return void 0;
+  for (const [providerID, provider] of Object.entries(providers)) {
+    if (!isRecord20(provider)) continue;
+    scoped.push(...scopedModelEntries(provider.models, providerID));
+  }
+  return scoped;
+}
+function catalogEntries(payload) {
+  if (Array.isArray(payload)) return payload.map((value) => ({ value }));
+  if (!isRecord20(payload)) return void 0;
+  if (Array.isArray(payload.data)) return payload.data.map((value) => ({ value }));
+  if (Array.isArray(payload.models)) return payload.models.map((value) => ({ value }));
+  if (payload.providers !== void 0) return providerScopedEntries(payload.providers);
+  return void 0;
+}
+function normalizeHostModelCatalog(payload) {
+  try {
+    const scoped = catalogEntries(payload);
+    if (scoped === void 0) return void 0;
+    const normalized = [];
+    for (const entry of scoped) {
+      const parsed = parseModelEntry(entry.value, entry.providerID);
+      if (parsed !== void 0) normalized.push(parsed);
+    }
+    return normalized.length === 0 ? void 0 : normalized;
+  } catch {
+    return void 0;
+  }
+}
+async function readHostModelCatalog(ctx) {
+  try {
+    if (!hasModelCatalog(ctx)) return void 0;
+    const model = ctx.model;
+    const list = model?.list;
+    if (model === void 0 || typeof list !== "function") return void 0;
+    const payload = await list.call(model);
+    return normalizeHostModelCatalog(payload);
+  } catch {
+    return void 0;
+  }
+}
+
 // src/pantheon/j-telemetry-file.ts
 import { appendFile as appendFile3, mkdir as mkdir6, rename as rename4, stat } from "node:fs/promises";
-import { dirname as dirname15, join as join26 } from "node:path";
+import { dirname as dirname16, join as join28 } from "node:path";
 var MAX_FILE_BYTES = 1048576;
 function defaultMirrorPath(cwd = process.cwd()) {
-  return join26(cwd, ".pantheon", "logs", "j-telemetry.jsonl");
+  return join28(cwd, ".pantheon", "logs", "j-telemetry.jsonl");
 }
 var ALLOWED_FIELDS = ["point", "mode", "effect", "decision", "reason"];
 function mirrorProjection(record2) {
@@ -22414,7 +25771,7 @@ function createJTelemetryMirror(options) {
                 rotating = false;
               }
             }
-            await mkdir6(dirname15(path6), { recursive: true });
+            await mkdir6(dirname16(path6), { recursive: true });
             await appendFile3(path6, line, "utf8");
           } catch {
           }
@@ -22427,10 +25784,15 @@ function createJTelemetryMirror(options) {
 }
 
 // src/pantheon/jev-decision-tool.ts
-import { readdirSync as readdirSync7, readFileSync as readFileSync23 } from "node:fs";
-import { join as join28 } from "node:path";
+import { readdirSync as readdirSync7, readFileSync as readFileSync24 } from "node:fs";
+import { join as join30 } from "node:path";
 
 // src/pantheon/local-decision-provider-matrix.ts
+var ACCEPTED_PROVIDER_DISCOVERY_FORMATS = Object.freeze([
+  "openai",
+  "openrouter",
+  "litellm"
+]);
 var DECISION_PROVIDER_ADAPTERS = Object.freeze(
   Object.fromEntries(
     Object.keys(DECISION_ROUTER_MODELS).map((provider) => {
@@ -22488,6 +25850,11 @@ function findRouteKind(model) {
   }
   return { kind: "custom-decision", billing: "Provider configured in OpenCode" };
 }
+var STOCK_DECISION_CATALOG = Object.freeze(
+  NATIVE_STOCK_DECISION_ROUTES.map(
+    (route) => Object.freeze({ providerID: route.providerID, id: route.id, type: "decision" })
+  )
+);
 var DECISION_AGENT_IDS = new Set(
   PANTHEON_AGENT_CATALOG.filter((agent) => agent.id !== "zeus").map((agent) => agent.id)
 );
@@ -22998,7 +26365,7 @@ var KEY_MATERIAL_PATTERNS = Object.freeze([
   /\b[a-z0-9._-]+\.(?:key|pem|p12|pfx|kdbx)\b/i
 ]);
 var CREDENTIAL_ASSIGNMENT_PATTERN = /\b(?:password|passwd|secret|token|api[-_]?key|credential)s?\s*[:=]\s*\S+/i;
-function isRecord16(value) {
+function isRecord21(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isBoundedCount(value) {
@@ -23011,7 +26378,7 @@ function isHostileCriterion(criterion) {
   return CREDENTIAL_ASSIGNMENT_PATTERN.test(criterion);
 }
 function buildQualityScoreRequest(input) {
-  const record2 = isRecord16(input) ? input : void 0;
+  const record2 = isRecord21(input) ? input : void 0;
   const delegateId = record2?.delegateId;
   if (typeof delegateId !== "string" || !TOKEN_PATTERN.test(delegateId) || !PANTHEON_AGENTS.has(delegateId)) {
     return { ok: false, reasonCode: "INPUT_INVALID" };
@@ -23021,7 +26388,7 @@ function buildQualityScoreRequest(input) {
     return { ok: false, reasonCode: "INPUT_INVALID" };
   }
   const metrics = record2?.resultMetrics;
-  if (!isRecord16(metrics)) return { ok: false, reasonCode: "INPUT_INVALID" };
+  if (!isRecord21(metrics)) return { ok: false, reasonCode: "INPUT_INVALID" };
   if (!isBoundedCount(metrics.outputChars)) return { ok: false, reasonCode: "INPUT_INVALID" };
   const taskDurationMs = metrics.taskDurationMs;
   if (taskDurationMs !== null && !isBoundedCount(taskDurationMs)) {
@@ -23108,7 +26475,7 @@ var REVIEW_ENVELOPE_KEYS = /* @__PURE__ */ new Set([
   "criteria"
 ]);
 function buildJevReviewRequest(input) {
-  if (!isRecord16(input)) return { ok: false, reasonCode: "REVIEW_INPUT_INVALID" };
+  if (!isRecord21(input)) return { ok: false, reasonCode: "REVIEW_INPUT_INVALID" };
   for (const key of Object.keys(input)) {
     if (!REVIEW_ENVELOPE_KEYS.has(key)) return { ok: false, reasonCode: "REVIEW_INPUT_INVALID" };
   }
@@ -23182,7 +26549,7 @@ function isHostileProse(value) {
 function isBoundedNonBlankString2(value, max) {
   return typeof value === "string" && value.trim().length > 0 && value.length <= max;
 }
-function isRecord17(value) {
+function isRecord22(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 var RANK_ENVELOPE_KEYS = /* @__PURE__ */ new Set([
@@ -23192,7 +26559,7 @@ var RANK_ENVELOPE_KEYS = /* @__PURE__ */ new Set([
   "candidates"
 ]);
 function buildJevRankRequest(input) {
-  if (!isRecord17(input)) return { ok: false, reasonCode: "RANK_INPUT_INVALID" };
+  if (!isRecord22(input)) return { ok: false, reasonCode: "RANK_INPUT_INVALID" };
   for (const key of Object.keys(input)) {
     if (!RANK_ENVELOPE_KEYS.has(key)) return { ok: false, reasonCode: "RANK_INPUT_INVALID" };
   }
@@ -23209,7 +26576,7 @@ function buildJevRankRequest(input) {
   const seen = /* @__PURE__ */ new Set();
   const choices = [];
   for (const raw of rawCandidates) {
-    if (!isRecord17(raw)) return { ok: false, reasonCode: "CANDIDATE_INVALID" };
+    if (!isRecord22(raw)) return { ok: false, reasonCode: "CANDIDATE_INVALID" };
     const extraKeys = Object.keys(raw).filter((key) => key !== "id" && key !== "description");
     if (extraKeys.length > 0) return { ok: false, reasonCode: "CANDIDATE_INVALID" };
     const id = raw.id;
@@ -23254,7 +26621,7 @@ var ORDER_ENVELOPE_KEYS = /* @__PURE__ */ new Set([
 var ORDER_MAX_CANDIDATES = JEV_DECISION_MAX_QUESTIONS;
 var ORDER_STATE_TEMPLATE = "Advisory ordering. The caller supplied a task and 2-4 candidates; each question scores ONE candidate for fit against the stated task. Score each candidate on its own terms. Nothing is enforced. The score is an ORDINAL on the 2..10 rubric (10 = exact fit), never a probability.";
 function buildJevOrderRequest(input) {
-  if (!isRecord17(input)) return { ok: false, reasonCode: "ORDER_INPUT_INVALID" };
+  if (!isRecord22(input)) return { ok: false, reasonCode: "ORDER_INPUT_INVALID" };
   for (const key of Object.keys(input)) {
     if (!ORDER_ENVELOPE_KEYS.has(key)) return { ok: false, reasonCode: "ORDER_INPUT_INVALID" };
   }
@@ -23275,7 +26642,7 @@ function buildJevOrderRequest(input) {
   const seen = /* @__PURE__ */ new Set();
   const candidates = [];
   for (const raw of rawCandidates) {
-    if (!isRecord17(raw)) return { ok: false, reasonCode: "ORDER_CANDIDATE_INVALID" };
+    if (!isRecord22(raw)) return { ok: false, reasonCode: "ORDER_CANDIDATE_INVALID" };
     const extraKeys = Object.keys(raw).filter((key) => key !== "id" && key !== "description");
     if (extraKeys.length > 0) return { ok: false, reasonCode: "ORDER_CANDIDATE_INVALID" };
     const id = raw.id;
@@ -23346,7 +26713,7 @@ function verifyInstructions(claim) {
   return `Assess the following claim on its own terms and answer the probability that it holds. Claim: "${claim}". Higher means the claim is more likely to hold. This is advisory verification; nothing is enforced.`;
 }
 function buildJevVerifyRequest(input) {
-  if (!isRecord17(input)) return { ok: false, reasonCode: "VERIFY_INPUT_INVALID" };
+  if (!isRecord22(input)) return { ok: false, reasonCode: "VERIFY_INPUT_INVALID" };
   for (const key of Object.keys(input)) {
     if (!VERIFY_ENVELOPE_KEYS.has(key)) return { ok: false, reasonCode: "VERIFY_INPUT_INVALID" };
   }
@@ -23359,7 +26726,7 @@ function buildJevVerifyRequest(input) {
   const seen = /* @__PURE__ */ new Set();
   const questions = [];
   for (const raw of rawClaims) {
-    if (!isRecord17(raw)) return { ok: false, reasonCode: "CLAIM_INVALID" };
+    if (!isRecord22(raw)) return { ok: false, reasonCode: "CLAIM_INVALID" };
     const extraKeys = Object.keys(raw).filter((key) => key !== "name" && key !== "claim");
     if (extraKeys.length > 0) return { ok: false, reasonCode: "CLAIM_INVALID" };
     const name = raw.name;
@@ -23417,7 +26784,7 @@ function consumeJevVerifyResult(response, request) {
 }
 
 // src/pantheon/jev-risk-gate.ts
-import { createHash as createHash10 } from "node:crypto";
+import { createHash as createHash11 } from "node:crypto";
 var J1_RISK_GATE_FLAG_ENV = "PANTHEON_J1_RISK_SCORE";
 var J1_RISK_GATE_POINT = "J1";
 var J1_RISK_GATE_TIMEOUT_MS = 2e3;
@@ -23489,7 +26856,7 @@ function hashToolInput(input) {
       serialized = "unserializable-tool-input";
     }
   }
-  return createHash10("sha256").update(serialized, "utf8").digest("hex");
+  return createHash11("sha256").update(serialized, "utf8").digest("hex");
 }
 var RISK_LEVELS = Object.freeze(
   Array.from({ length: J1_RISK_SCORE_LEVEL_COUNT }, (_, index) => {
@@ -23601,12 +26968,12 @@ function recordSkip(sink, skipReason) {
   );
 }
 function abortDeadline(signal) {
-  return new Promise((resolve30) => {
+  return new Promise((resolve33) => {
     if (signal.aborted) {
-      resolve30("timeout");
+      resolve33("timeout");
       return;
     }
-    signal.addEventListener("abort", () => resolve30("timeout"), { once: true });
+    signal.addEventListener("abort", () => resolve33("timeout"), { once: true });
   });
 }
 function createJ1RiskGateObserver(options) {
@@ -23689,19 +27056,19 @@ function createJ1RiskGateObserver(options) {
 }
 
 // src/pantheon/local-decision-budget.ts
-import { randomUUID as randomUUID5 } from "node:crypto";
+import { randomUUID as randomUUID6 } from "node:crypto";
 import {
   chmodSync as chmodSync3,
   closeSync as closeSync4,
-  existsSync as existsSync23,
+  existsSync as existsSync25,
   lstatSync as lstatSync5,
-  mkdirSync as mkdirSync14,
+  mkdirSync as mkdirSync15,
   openSync as openSync4
 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
-import { basename as basename8, dirname as dirname16, isAbsolute as isAbsolute7, join as join27, parse as parse3, resolve as resolve22, sep as sep10 } from "node:path";
+import { basename as basename8, dirname as dirname17, isAbsolute as isAbsolute8, join as join29, parse as parse3, resolve as resolve25, sep as sep11 } from "node:path";
 import { performance } from "node:perf_hooks";
-import { DatabaseSync as DatabaseSync4 } from "node:sqlite";
+import { DatabaseSync as DatabaseSync5 } from "node:sqlite";
 
 // src/pantheon/local-decision-usage-evidence.internal.ts
 var RESERVATION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -23802,12 +27169,12 @@ var RESERVATION_ID2 = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 var CLOCK_ROLLBACK_TOLERANCE_MS = 6e4;
 function resolveLocalDecisionBudgetDbPath(env = process.env) {
   const xdgStateHome = env.XDG_STATE_HOME;
-  const home = env.HOME && isAbsolute7(env.HOME) ? env.HOME : homedir5();
-  const base = xdgStateHome && isAbsolute7(xdgStateHome) ? xdgStateHome : join27(home, ".local", "state");
-  return resolve22(base, "pantheon", DB_FILENAME);
+  const home = env.HOME && isAbsolute8(env.HOME) ? env.HOME : homedir5();
+  const base = xdgStateHome && isAbsolute8(xdgStateHome) ? xdgStateHome : join29(home, ".local", "state");
+  return resolve25(base, "pantheon", DB_FILENAME);
 }
 function openLocalDecisionBudgetLedger(options = {}) {
-  const dbPath = resolve22(options.dbPath ?? resolveLocalDecisionBudgetDbPath());
+  const dbPath = resolve25(options.dbPath ?? resolveLocalDecisionBudgetDbPath());
   if (["opencode.db", "install-state.json"].includes(basename8(dbPath))) {
     throw new Error("The budget ledger must use its own SQLite database file");
   }
@@ -23817,8 +27184,8 @@ function openLocalDecisionBudgetLedger(options = {}) {
   }
   const wallClock = options.clock ?? Date.now;
   const monotonicClock = options.monotonicClock ?? performance.now.bind(performance);
-  const reservationIdFactory = options.reservationIdFactory ?? randomUUID5;
-  const directoryPath = dirname16(dbPath);
+  const reservationIdFactory = options.reservationIdFactory ?? randomUUID6;
+  const directoryPath = dirname17(dbPath);
   ensureTrustedDirectoryChain(directoryPath);
   try {
     const file = openSync4(dbPath, "wx", 384);
@@ -23834,7 +27201,7 @@ function openLocalDecisionBudgetLedger(options = {}) {
     throw new Error("Budget ledger file must be owned by the current user");
   }
   chmodSync3(dbPath, 384);
-  const db = new DatabaseSync4(dbPath);
+  const db = new DatabaseSync5(dbPath);
   try {
     db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}; PRAGMA foreign_keys = ON;`);
     ensureSchema(db);
@@ -24608,18 +27975,18 @@ function ensureTrustedDirectoryChain(directoryPath) {
     throw new Error("Secure budget-ledger path validation is unavailable on this platform");
   }
   const uid = process.getuid();
-  const absolute = resolve22(directoryPath);
+  const absolute = resolve25(directoryPath);
   const root = parse3(absolute).root;
   let current = root;
   validateDirectoryTrust(lstatSync5(current), uid, current === absolute);
-  for (const component of absolute.slice(root.length).split(sep10).filter(Boolean)) {
-    current = join27(current, component);
+  for (const component of absolute.slice(root.length).split(sep11).filter(Boolean)) {
+    current = join29(current, component);
     try {
       lstatSync5(current);
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
       try {
-        mkdirSync14(current, { mode: 448 });
+        mkdirSync15(current, { mode: 448 });
       } catch (mkdirError) {
         if (mkdirError.code !== "EEXIST") throw mkdirError;
       }
@@ -24637,7 +28004,7 @@ function isPermittedGroupWritable2(env = process.env) {
   if (env.PANTHEON_ALLOW_GROUP_WRITABLE === "1" || env.PANTHEON_ALLOW_GROUP_WRITABLE === "true") {
     return true;
   }
-  if (env.JUPYTERHUB_USER || env.JUPYTER_IMAGE || env.JUPYTER_SERVER_ROOT || env.KUBERNETES_SERVICE_HOST || env.container || existsSync23("/.dockerenv")) {
+  if (env.JUPYTERHUB_USER || env.JUPYTER_IMAGE || env.JUPYTER_SERVER_ROOT || env.KUBERNETES_SERVICE_HOST || env.container || existsSync25("/.dockerenv")) {
     return true;
   }
   return false;
@@ -24668,7 +28035,7 @@ function validateDirectoryTrust(stat2, uid, isFinalDirectory) {
 // src/pantheon/local-decision-egress-gate.ts
 var DECISION_EGRESS_ACTION = "decision.egress";
 var DECISION_EGRESS_SOURCE_PREFIX = "pantheon-decision:";
-function nonEmptyString2(value) {
+function nonEmptyString3(value) {
   if (typeof value !== "string") return void 0;
   const trimmed = value.trim();
   return trimmed.length === 0 ? void 0 : trimmed;
@@ -24688,7 +28055,7 @@ function buildDecisionEgressRequest(input) {
     save: [],
     source: decisionPermissionSource(input.sessionID, input.messageID)
   };
-  const agent = nonEmptyString2(input.agent);
+  const agent = nonEmptyString3(input.agent);
   if (agent !== void 0) request.agent = agent;
   return request;
 }
@@ -24948,12 +28315,12 @@ async function readHostAgents(runtime) {
   }
   if (agents.length === 0) {
     try {
-      const dir = join28(process.cwd(), ".opencode", "agents");
+      const dir = join30(process.cwd(), ".opencode", "agents");
       for (const file of readdirSync7(dir).sort()) {
         if (!file.endsWith(".md") || file.startsWith(".")) continue;
         try {
           agents.push(
-            parseAgentFrontmatter(readFileSync23(join28(dir, file), "utf8"), file.slice(0, -3))
+            parseAgentFrontmatter(readFileSync24(join30(dir, file), "utf8"), file.slice(0, -3))
           );
         } catch {
         }
@@ -25339,15 +28706,15 @@ function createV2JevDecisionDefinition(runtime) {
 }
 
 // src/pantheon/jev-escalation.ts
-import { createHash as createHash11 } from "node:crypto";
+import { createHash as createHash12 } from "node:crypto";
 
 // src/pantheon/model-overrides.ts
-import { closeSync as closeSync5, constants as constants3, fstatSync, openSync as openSync5, readFileSync as readFileSync25 } from "node:fs";
-import { join as join30 } from "node:path";
+import { closeSync as closeSync5, constants as constants4, fstatSync, openSync as openSync5, readFileSync as readFileSync26 } from "node:fs";
+import { join as join32 } from "node:path";
 
 // src/pantheon/presets.mjs
-import { readFileSync as readFileSync24 } from "node:fs";
-import { join as join29 } from "node:path";
+import { readFileSync as readFileSync25 } from "node:fs";
+import { join as join31 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 import { load as load2 } from "js-yaml";
 var EFFORT_RANK = { low: 0, medium: 1, high: 2, max: 3 };
@@ -25457,7 +28824,7 @@ function loadPresetDefs(routingPath) {
   const path6 = routingPath ?? fileURLToPath3(new URL("../routing.yml", import.meta.url));
   let raw;
   try {
-    raw = readFileSync24(path6, "utf8");
+    raw = readFileSync25(path6, "utf8");
   } catch (err) {
     throw new Error(`presets: failed to load routing.yml: ${path6} \u2014 ${err.message}`);
   }
@@ -25471,7 +28838,7 @@ function loadPresetDefs(routingPath) {
 }
 function resolveActivePreset({
   env = process.env,
-  candidates = [join29(process.cwd(), ".pantheon", "active-preset.json")],
+  candidates = [join31(process.cwd(), ".pantheon", "active-preset.json")],
   routingPath,
   logger = console
 } = {}) {
@@ -25492,7 +28859,7 @@ function resolveActivePreset({
     if (!candidate) continue;
     let exists;
     try {
-      exists = readFileSync24(candidate);
+      exists = readFileSync25(candidate);
     } catch {
       continue;
     }
@@ -25555,7 +28922,7 @@ function buildResolved(defs, name, source, rawFile) {
 var MODEL_REF_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._:+-]*$/;
 var VARIANTS = /* @__PURE__ */ new Set(["low", "medium", "high", "max"]);
 var KNOWN_AGENTS_SET = new Set(KNOWN_AGENTS);
-function isRecord18(value) {
+function isRecord23(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isVariant(value) {
@@ -25583,9 +28950,9 @@ var NonRegularPresetFileError = class extends Error {
     super("Preset file is not a regular file");
   }
 };
-function readPresetFile(candidate, fileSystem = { openSync: openSync5, fstatSync, readFileSync: readFileSync25, closeSync: closeSync5 }) {
-  const noFollowFlag = constants3.O_NOFOLLOW;
-  const nonBlockFlag = constants3.O_NONBLOCK;
+function readPresetFile(candidate, fileSystem = { openSync: openSync5, fstatSync, readFileSync: readFileSync26, closeSync: closeSync5 }) {
+  const noFollowFlag = constants4.O_NOFOLLOW;
+  const nonBlockFlag = constants4.O_NONBLOCK;
   if (noFollowFlag === void 0 || noFollowFlag === 0 || nonBlockFlag === void 0 || nonBlockFlag === 0) {
     throw new SecurePresetReadUnavailableError();
   }
@@ -25593,7 +28960,7 @@ function readPresetFile(candidate, fileSystem = { openSync: openSync5, fstatSync
   try {
     fileDescriptor = fileSystem.openSync(
       candidate,
-      constants3.O_RDONLY | noFollowFlag | nonBlockFlag
+      constants4.O_RDONLY | noFollowFlag | nonBlockFlag
     );
     if (!fileSystem.fstatSync(fileDescriptor).isFile()) {
       throw new NonRegularPresetFileError();
@@ -25612,7 +28979,7 @@ function parseOverrides(value, warnings) {
       );
       continue;
     }
-    const entry = isRecord18(raw) ? raw : void 0;
+    const entry = isRecord23(raw) ? raw : void 0;
     const hasVariant = entry !== void 0 && Object.hasOwn(entry, "variant");
     const variant = hasVariant ? entry?.variant : entry?.reasoning_effort;
     const model = entry?.model;
@@ -25629,7 +28996,7 @@ function parseOverrides(value, warnings) {
   return parsed;
 }
 function defaultCandidates() {
-  return [join30(process.cwd(), ".pantheon", "active-preset.json")];
+  return [join32(process.cwd(), ".pantheon", "active-preset.json")];
 }
 function readModelConfiguration(options = {}) {
   const env = options.env ?? process.env;
@@ -25675,7 +29042,7 @@ function readModelConfiguration(options = {}) {
       readFailure = true;
       break;
     }
-    if (!isRecord18(raw)) {
+    if (!isRecord23(raw)) {
       warnings.push(
         "Project model configuration has an invalid shape; correct active-preset.json. Manual overrides were not applied."
       );
@@ -25685,12 +29052,12 @@ function readModelConfiguration(options = {}) {
     if (Object.hasOwn(raw, "preset")) fileMarkerPresent = true;
     let parsedOverrides = {};
     if (Object.hasOwn(raw, "overrides")) {
-      if (!isRecord18(raw.overrides)) {
+      if (!isRecord23(raw.overrides)) {
         warnings.push(
           "Project model configuration has an invalid `overrides` object; expected an object in active-preset.json. The project file contributed no manual overrides."
         );
       } else if (Object.hasOwn(raw.overrides, "agents")) {
-        if (!isRecord18(raw.overrides.agents)) {
+        if (!isRecord23(raw.overrides.agents)) {
           warnings.push(
             "Project model configuration has invalid `overrides.agents`; expected an object in active-preset.json. The project file contributed no manual overrides."
           );
@@ -25718,7 +29085,7 @@ function applyModelOverride(agent, override) {
     return;
   }
   const separator = override.model.indexOf("/");
-  const previous = isRecord18(agent.model) ? agent.model : {};
+  const previous = isRecord23(agent.model) ? agent.model : {};
   const model = {
     ...previous,
     providerID: override.model.slice(0, separator),
@@ -25768,7 +29135,7 @@ function j3EscalationEnabledFromEnv(env = process.env) {
   const raw = (env[J3_ESCALATION_FLAG_ENV] ?? "").trim().toLowerCase();
   return FLAG_ON2.has(raw);
 }
-function isRecord19(value) {
+function isRecord24(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function containsRiskWord(briefText) {
@@ -25777,10 +29144,10 @@ function containsRiskWord(briefText) {
   return J3_RISK_WORDS.some((word) => haystack.includes(word));
 }
 function subagentDispatchTarget(event, isAllowedNonCanonicalTarget2) {
-  if (!isRecord19(event)) return void 0;
+  if (!isRecord24(event)) return void 0;
   if (event.tool !== "subagent") return void 0;
   const input = event.input;
-  if (!isRecord19(input)) return void 0;
+  if (!isRecord24(input)) return void 0;
   const agent = input.agent;
   if (typeof agent !== "string") return void 0;
   const normalized = agent.trim().toLowerCase();
@@ -25809,7 +29176,7 @@ function serializeBrief(brief) {
 }
 function extractBriefText(input) {
   if (typeof input === "string") return input;
-  if (isRecord19(input)) {
+  if (isRecord24(input)) {
     for (const key of BRIEF_TEXT_KEYS) {
       const value = input[key];
       if (typeof value === "string" && value.length > 0) return value;
@@ -25843,7 +29210,7 @@ var QUESTIONS2 = Object.freeze([
   })
 ]);
 function classifyTurnComplexity(request) {
-  const input = isRecord19(request) ? request : void 0;
+  const input = isRecord24(request) ? request : void 0;
   const delegateId = input?.delegateId;
   if (typeof delegateId !== "string" || !TOKEN_PATTERN3.test(delegateId) || !PANTHEON_AGENTS.has(delegateId)) {
     return { ok: false, reasonCode: "INPUT_INVALID" };
@@ -25922,12 +29289,12 @@ function recordSkip2(sink, skipReason) {
   );
 }
 function abortDeadline2(signal) {
-  return new Promise((resolve30) => {
+  return new Promise((resolve33) => {
     if (signal.aborted) {
-      resolve30("timeout");
+      resolve33("timeout");
       return;
     }
-    signal.addEventListener("abort", () => resolve30("timeout"), { once: true });
+    signal.addEventListener("abort", () => resolve33("timeout"), { once: true });
   });
 }
 function createJ3EscalationObserver(options) {
@@ -25944,7 +29311,7 @@ function createJ3EscalationObserver(options) {
       const hasRiskWord = containsRiskWord(briefText);
       const built = classifyTurnComplexity({
         delegateId,
-        stateHash: createHash11("sha256").update(briefText, "utf8").digest("hex"),
+        stateHash: createHash12("sha256").update(briefText, "utf8").digest("hex"),
         stateLength,
         hasRiskWord
       });
@@ -26011,13 +29378,13 @@ function createJ3EscalationObserver(options) {
 
 // src/pantheon/native-vision.ts
 import { lookup as dnsLookup } from "node:dns/promises";
-import { existsSync as existsSync25 } from "node:fs";
+import { existsSync as existsSync27 } from "node:fs";
 import { readFile as readFile6 } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 import { homedir as homedir7 } from "node:os";
-import { join as join32, resolve as resolve23 } from "node:path";
+import { join as join34, resolve as resolve26 } from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/pantheon/session-guard.ts
@@ -26030,21 +29397,21 @@ function safeSessionPath(id) {
 }
 
 // src/pantheon/vision.ts
-import { createHash as createHash12, randomUUID as randomUUID6 } from "node:crypto";
+import { createHash as createHash13, randomUUID as randomUUID7 } from "node:crypto";
 import {
   chmodSync as chmodSync4,
-  existsSync as existsSync24,
-  mkdirSync as mkdirSync15,
+  existsSync as existsSync26,
+  mkdirSync as mkdirSync16,
   readdirSync as readdirSync8,
-  readFileSync as readFileSync26,
-  renameSync as renameSync6,
+  readFileSync as readFileSync27,
+  renameSync as renameSync7,
   statSync as statSync9,
   unlinkSync as unlinkSync5,
-  writeFileSync as writeFileSync10
+  writeFileSync as writeFileSync11
 } from "node:fs";
 import { readFile as readFile5, unlink as unlink3 } from "node:fs/promises";
 import { homedir as homedir6, tmpdir as tmpdir2 } from "node:os";
-import { join as join31 } from "node:path";
+import { join as join33 } from "node:path";
 
 // src/pantheon/vision-local.ts
 var PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -26182,7 +29549,7 @@ function parseCatalogEntry(raw, providerID) {
     deprecated: raw.status === "deprecated"
   };
 }
-function catalogEntries(catalog) {
+function catalogEntries2(catalog) {
   const root = asRecord(catalog);
   if (!root) return [];
   const entries = [];
@@ -26219,7 +29586,7 @@ function catalogEntryIsFree(entry) {
   return entry.costInput !== null && entry.costInput <= 0 || /-free$/i.test(entry.modelID);
 }
 function discoverVisionModel(catalog) {
-  const candidates = catalogEntries(catalog).filter(
+  const candidates = catalogEntries2(catalog).filter(
     (entry) => entry.image && !entry.deprecated && !catalogEntryIsFree(entry) && providerSupportsNativeVision(entry.providerID, entry.npm) && entry.url !== null && /^https?:\/\//i.test(entry.url)
   );
   if (candidates.length === 0) return null;
@@ -26233,7 +29600,7 @@ function discoverVisionModel(catalog) {
 function catalogEndpointFor(modelID, catalog) {
   const slash = modelID.indexOf("/");
   if (slash < 1) return null;
-  for (const entry of catalogEntries(catalog)) {
+  for (const entry of catalogEntries2(catalog)) {
     if (entry.modelID !== modelID) continue;
     if (!providerSupportsNativeVision(entry.providerID, entry.npm)) return null;
     return entry.url !== null && /^https?:\/\//i.test(entry.url) ? entry.url : null;
@@ -26247,12 +29614,12 @@ function legacyZenBaseURL(modelID) {
   return null;
 }
 function defaultAuthStateDir() {
-  const dataHome = process.env.XDG_DATA_HOME || join31(homedir6(), ".local", "share");
-  return join31(dataHome, "opencode");
+  const dataHome = process.env.XDG_DATA_HOME || join33(homedir6(), ".local", "share");
+  return join33(dataHome, "opencode");
 }
 function v2CredentialDbPath(stateDir, env) {
   const override = env.OPENCODE_DB?.trim();
-  return override ? override : join31(stateDir, "opencode.db");
+  return override ? override : join33(stateDir, "opencode.db");
 }
 var AUTH_TOKEN_FIELDS = [
   "access",
@@ -26285,18 +29652,18 @@ function extractCredentialCellToken(value) {
 }
 async function readV2CredentialToken(providerIDs, stateDir, env) {
   const dbPath = v2CredentialDbPath(stateDir, env);
-  if (!existsSync24(dbPath)) return null;
+  if (!existsSync26(dbPath)) return null;
   let sqlite;
   try {
     sqlite = await import("node:sqlite");
   } catch {
     return null;
   }
-  const DatabaseSync6 = sqlite.DatabaseSync;
-  if (typeof DatabaseSync6 !== "function") return null;
+  const DatabaseSync7 = sqlite.DatabaseSync;
+  if (typeof DatabaseSync7 !== "function") return null;
   let db;
   try {
-    db = new DatabaseSync6(`file:${dbPath}?mode=ro`, { readOnly: true });
+    db = new DatabaseSync7(`file:${dbPath}?mode=ro`, { readOnly: true });
     const statement = db.prepare(
       "SELECT value FROM credential WHERE integration_id = ? AND active = 1 LIMIT 1"
     );
@@ -26317,7 +29684,7 @@ async function readV2CredentialToken(providerIDs, stateDir, env) {
 }
 async function readOpencodeAuthToken(providerIDs, statePath, env = process.env) {
   const stateDir = statePath ?? defaultAuthStateDir();
-  const raw = await readFile5(join31(stateDir, "auth.json"), "utf8").catch(() => null);
+  const raw = await readFile5(join33(stateDir, "auth.json"), "utf8").catch(() => null);
   if (raw !== null) {
     let auth = null;
     try {
@@ -26347,7 +29714,7 @@ function activePresetCandidates() {
   ];
 }
 function syntheticPartId() {
-  return `prt${randomUUID6()}`;
+  return `prt${randomUUID7()}`;
 }
 function getExtensionForMime(mime) {
   return MIME_TO_EXTENSION[mime.toLowerCase()] ?? "png";
@@ -26374,7 +29741,7 @@ async function enforceTempFileCap(maxFiles = TEMP_MAX_FILES, graceMs = TEMP_FILE
 var TEMP_IMAGE_NAME = /^[0-9a-f]{64}\.(?:png|jpe?g|webp|gif)$/;
 var TEMP_STRAY_NAME = /^[0-9a-f]{64}\.(?:png|jpe?g|webp|gif)\.tmp-\d+$/;
 function defaultTempDir() {
-  return join31(tmpdir2(), TEMP_DIR_NAME);
+  return join33(tmpdir2(), TEMP_DIR_NAME);
 }
 function adoptOrphanTempImages(dir = defaultTempDir(), now = Date.now()) {
   let names;
@@ -26386,7 +29753,7 @@ function adoptOrphanTempImages(dir = defaultTempDir(), now = Date.now()) {
   const candidates = [];
   for (const name of names) {
     if (!TEMP_IMAGE_NAME.test(name)) continue;
-    const path6 = join31(dir, name);
+    const path6 = join33(dir, name);
     if (tempFileLRU.has(path6)) continue;
     try {
       candidates.push({ path: path6, mtimeMs: statSync9(path6).mtimeMs });
@@ -26409,7 +29776,7 @@ function sweepStrayTempWrites(dir = defaultTempDir(), now = Date.now(), graceMs 
   let swept = 0;
   for (const name of names) {
     if (!TEMP_STRAY_NAME.test(name)) continue;
-    const path6 = join31(dir, name);
+    const path6 = join33(dir, name);
     try {
       if (now - statSync9(path6).mtimeMs <= graceMs) continue;
       unlinkSync5(path6);
@@ -26435,9 +29802,9 @@ function decodeDataUrlImage(dataUrl) {
 function writeFileAtomicSync(filePath, data) {
   const tempPath = `${filePath}.tmp-${process.pid}`;
   try {
-    writeFileSync10(tempPath, data, { mode: 384 });
+    writeFileSync11(tempPath, data, { mode: 384 });
     chmodSync4(tempPath, 384);
-    renameSync6(tempPath, filePath);
+    renameSync7(tempPath, filePath);
   } catch (err) {
     try {
       unlinkSync5(tempPath);
@@ -26448,7 +29815,7 @@ function writeFileAtomicSync(filePath, data) {
 }
 function fileHasContent(filePath, data) {
   try {
-    return readFileSync26(filePath).equals(data);
+    return readFileSync27(filePath).equals(data);
   } catch {
     return false;
   }
@@ -26458,10 +29825,10 @@ function writeTempImageSync(data, mime) {
     reconcileTempImagesOnce();
   } catch {
   }
-  const dir = join31(tmpdir2(), TEMP_DIR_NAME);
-  mkdirSync15(dir, { recursive: true, mode: 448 });
+  const dir = join33(tmpdir2(), TEMP_DIR_NAME);
+  mkdirSync16(dir, { recursive: true, mode: 448 });
   chmodSync4(dir, 448);
-  const filePath = join31(dir, `${hashContent2(data)}.${getExtensionForMime(mime)}`);
+  const filePath = join33(dir, `${hashContent2(data)}.${getExtensionForMime(mime)}`);
   if (!fileHasContent(filePath, data)) writeFileAtomicSync(filePath, data);
   chmodSync4(filePath, 384);
   touchTempFile(filePath);
@@ -26609,7 +29976,7 @@ async function describeImagesNative(payloads, target, prompt = NATIVE_PROMPT, ma
   }
 }
 function hashContent2(content) {
-  return createHash12("sha256").update(content).digest("hex");
+  return createHash13("sha256").update(content).digest("hex");
 }
 var MAX_PROMPT_USER_TEXT_CHARS = 2e3;
 function truncateUserText(text2, maxChars = MAX_PROMPT_USER_TEXT_CHARS) {
@@ -26788,19 +30155,19 @@ function selectV2VisionModel(available, preferred) {
 }
 function activePresetCandidates2(directory) {
   const home = process.env.HOME || homedir7();
-  const xdg = process.env.XDG_CONFIG_HOME || join32(home, ".config");
+  const xdg = process.env.XDG_CONFIG_HOME || join34(home, ".config");
   return [
-    join32(directory, ".pantheon", "active-preset.json"),
-    join32(xdg, "opencode", ".pantheon", "active-preset.json"),
-    join32(home, ".opencode", ".pantheon", "active-preset.json")
+    join34(directory, ".pantheon", "active-preset.json"),
+    join34(xdg, "opencode", ".pantheon", "active-preset.json"),
+    join34(home, ".opencode", ".pantheon", "active-preset.json")
   ];
 }
 async function configuredVisionModel(directory) {
   const home = process.env.HOME || homedir7();
-  const xdg = process.env.XDG_CONFIG_HOME || join32(home, ".config");
+  const xdg = process.env.XDG_CONFIG_HOME || join34(home, ".config");
   const paths = [
-    join32(directory, ".opencode", "opencode-vision.json"),
-    join32(xdg, "opencode", "opencode-vision.json")
+    join34(directory, ".opencode", "opencode-vision.json"),
+    join34(xdg, "opencode", "opencode-vision.json")
   ];
   for (const path6 of paths) {
     try {
@@ -26966,8 +30333,8 @@ async function imageAttachment(value, directory, signal) {
   } else if (url) {
     throw new Error("only file, HTTP, HTTPS, and base64 image sources are supported");
   } else {
-    const expanded = source.startsWith("~/") ? join32(homedir7(), source.slice(2)) : source;
-    localPath = resolve23(directory, expanded);
+    const expanded = source.startsWith("~/") ? join34(homedir7(), source.slice(2)) : source;
+    localPath = resolve26(directory, expanded);
   }
   let bytes;
   try {
@@ -26988,9 +30355,9 @@ function discoverActiveSessionId(directory) {
     if (isValidSessionId(val)) return val;
   }
   try {
-    const dataHome = process.env.XDG_DATA_HOME || join32(homedir7(), ".local", "share");
-    const dbPath = process.env.OPENCODE_DB || join32(dataHome, "opencode", "opencode.db");
-    if (!existsSync25(dbPath)) return void 0;
+    const dataHome = process.env.XDG_DATA_HOME || join34(homedir7(), ".local", "share");
+    const dbPath = process.env.OPENCODE_DB || join34(dataHome, "opencode", "opencode.db");
+    if (!existsSync27(dbPath)) return void 0;
     const sqlite = __require("node:sqlite");
     const db = new sqlite.DatabaseSync(dbPath, { readOnly: true });
     try {
@@ -27060,11 +30427,11 @@ function createV2VisionTool(runtime) {
         }
         stage = "resolve OpenCode Zen authentication";
         const modelID = modelKey(model);
-        const dataHome = process.env.XDG_DATA_HOME || join32(homedir7(), ".local", "share");
+        const dataHome = process.env.XDG_DATA_HOME || join34(homedir7(), ".local", "share");
         const target = await resolveNativeVisionTarget({
           preset: { vision: { model: modelID } },
           env: { ...process.env, PANTHEON_VISION_MODEL: modelID },
-          authStatePath: join32(dataHome, "opencode")
+          authStatePath: join34(dataHome, "opencode")
         });
         if (!target) {
           throw new Error(
@@ -27106,7 +30473,7 @@ function createV2VisionTool(runtime) {
 }
 
 // src/pantheon/policy-gates.ts
-import { randomUUID as randomUUID7 } from "node:crypto";
+import { randomUUID as randomUUID8 } from "node:crypto";
 var POLICY_GATES_SCHEMA_VERSION = 1;
 var SHIPPED_DEFAULT_CAPS = {
   maxToolCallsPerSession: 500,
@@ -27153,7 +30520,7 @@ var PolicyGrantStore = class {
       throw new TypeError(`grant scope "${input.scope}" requires a sessionID`);
     }
     const grant = {
-      id: `grant-${randomUUID7()}`,
+      id: `grant-${randomUUID8()}`,
       scope: input.scope,
       tool: input.tool,
       ...input.sessionID !== void 0 ? { sessionID: input.sessionID } : {},
@@ -27389,7 +30756,7 @@ var PolicyBudgetTracker = class {
     }
     state.reservedCount += 1;
     state.reservedMicros += estimated;
-    const reservationId = `res-${randomUUID7()}`;
+    const reservationId = `res-${randomUUID8()}`;
     this.reservations.set(reservationId, {
       sessionID: input.sessionID,
       estimatedCostMicros: estimated
@@ -27553,7 +30920,7 @@ var PolicyGate = class {
     const hash = computeDecisionReceiptHash(base);
     const receipt = {
       ...base,
-      id: `pdr-${hash.slice(0, 12)}-${randomUUID7().replaceAll("-", "").slice(0, 16)}`,
+      id: `pdr-${hash.slice(0, 12)}-${randomUUID8().replaceAll("-", "").slice(0, 16)}`,
       hash
     };
     this.memoryReceipts.push(receipt);
@@ -27719,7 +31086,7 @@ function evaluateReproductionGate(params) {
 }
 
 // src/pantheon/shell-hooks.ts
-import { randomUUID as randomUUID8 } from "node:crypto";
+import { randomUUID as randomUUID9 } from "node:crypto";
 
 // src/plugins/hook-runner.ts
 import { spawn as spawn2 } from "node:child_process";
@@ -27755,7 +31122,7 @@ function runHook(script, payload, opts = {}) {
       timedOut: false
     });
   }
-  return new Promise((resolve30) => {
+  return new Promise((resolve33) => {
     const stdoutBuf = { value: "" };
     const stderrBuf = { value: "" };
     let settled = false;
@@ -27765,7 +31132,7 @@ function runHook(script, payload, opts = {}) {
       if (!settled) {
         settled = true;
         if (timeoutHandle !== void 0) clearTimeout(timeoutHandle);
-        resolve30(result);
+        resolve33(result);
       }
     };
     const spawnOpts = {
@@ -27870,7 +31237,7 @@ var defaultRunner2 = async (script, payload) => {
     const sessionID = typeof record2.session_id === "string" ? record2.session_id : "";
     const status = typeof record2.status === "string" ? record2.status : "";
     const taskID = typeof record2.task_id === "string" ? record2.task_id : "";
-    const duration = typeof record2.duration_ms === "number" && Number.isFinite(record2.duration_ms) ? Math.max(0, Math.round(record2.duration_ms)) : null;
+    const duration2 = typeof record2.duration_ms === "number" && Number.isFinite(record2.duration_ms) ? Math.max(0, Math.round(record2.duration_ms)) : null;
     appendDelegationAuditLine(
       delegationStopLine({
         agent,
@@ -27881,7 +31248,7 @@ var defaultRunner2 = async (script, payload) => {
         result: record2.tool_output ?? null,
         delegationID,
         taskID,
-        durationMs: duration,
+        durationMs: duration2,
         now: Date.now()
       })
     );
@@ -27971,7 +31338,7 @@ function createV2ShellHooks(options = {}) {
         return;
       }
       const start = {
-        delegationId: randomUUID8(),
+        delegationId: randomUUID9(),
         agent: delegationAgent(tool2, event.input),
         startedAt: now()
       };
@@ -28009,7 +31376,7 @@ function createV2ShellHooks(options = {}) {
           // the record was evicted). The STOP still needs a key field to be a
           // well-formed audit line, so it gets a fresh one — an orphan STOP,
           // never an unkeyed one.
-          delegation_id: randomUUID8()
+          delegation_id: randomUUID9()
         } : {
           // The BEFORE-time agent wins: the AFTER-time args may carry the
           // merged background result, which has no subagent_type.
@@ -28364,6 +31731,438 @@ function checkShellWriteLease(sessionID, command) {
     if (!verdict.allowed) return verdict;
   }
   return { allowed: true };
+}
+
+// src/pantheon/step-hook-adapter.ts
+var STEP_HOOK_NAME = "experimental.step";
+var STEP_DEDUP_DEFAULT_MAX = 512;
+var MAX_TRACKED_SESSIONS = 256;
+var MAX_MESSAGE_SIGNATURE_ITEMS = 8;
+function isRecord25(value) {
+  try {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+  } catch {
+    return false;
+  }
+}
+function safeGet5(record2, key) {
+  if (record2 === void 0) return void 0;
+  try {
+    return record2[key];
+  } catch {
+    return void 0;
+  }
+}
+function safePath2(ctx, ...keys) {
+  let current = ctx;
+  for (const key of keys) {
+    const record2 = isRecord25(current) ? current : void 0;
+    if (record2 === void 0) return void 0;
+    current = safeGet5(record2, key);
+  }
+  return current;
+}
+function asNonEmptyString(value) {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed === "" ? void 0 : trimmed;
+  }
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  return void 0;
+}
+function hasExplicitStepMarker2(ctx) {
+  const markers = [
+    safePath2(ctx, "experimental", "step"),
+    safePath2(ctx, "session", "step"),
+    safePath2(ctx, "session", "experimental", "step")
+  ];
+  for (const marker of markers) {
+    if (marker !== void 0 && marker !== null && marker !== false) return true;
+  }
+  for (const listKey of ["hooks", "hookNames"]) {
+    const hooks = safePath2(ctx, "session", listKey);
+    if (Array.isArray(hooks)) {
+      try {
+        if (hooks.includes(STEP_HOOK_NAME)) return true;
+      } catch {
+      }
+      continue;
+    }
+    if (isRecord25(hooks)) {
+      const entry = safeGet5(hooks, STEP_HOOK_NAME);
+      if (entry !== void 0 && entry !== null && entry !== false) return true;
+    }
+  }
+  return false;
+}
+function detectStepHookSurface(ctx) {
+  try {
+    const registrar = typeof safePath2(ctx, "session", "hook") === "function";
+    if (!registrar) return { available: false, registrar: false, source: "absent" };
+    if (hasExplicitStepMarker2(ctx)) {
+      return { available: true, registrar: true, source: "explicit-marker" };
+    }
+    if (hasStepHook(ctx)) {
+      return { available: true, registrar: true, source: "version-heuristic" };
+    }
+    return { available: false, registrar: true, source: "absent" };
+  } catch {
+    return { available: false, registrar: false, source: "absent" };
+  }
+}
+var SESSION_ID_KEYS = ["sessionID", "sessionId", "session_id"];
+var STEP_ID_KEYS = [
+  "stepID",
+  "stepId",
+  "step_id",
+  "step",
+  "id",
+  "turnID",
+  "turnId",
+  "turn_id",
+  "messageID",
+  "messageId",
+  "message_id",
+  "callID",
+  "callId",
+  "call_id",
+  "executionID",
+  "executionId",
+  "execution_id",
+  "requestID",
+  "requestId",
+  "request_id"
+];
+function readSessionIDFrom(record2) {
+  if (record2 === void 0) return void 0;
+  for (const key of SESSION_ID_KEYS) {
+    const value = asNonEmptyString(safeGet5(record2, key));
+    if (value !== void 0) return value;
+  }
+  return void 0;
+}
+function readStepIDFrom(record2) {
+  if (record2 === void 0) return void 0;
+  for (const key of STEP_ID_KEYS) {
+    const value = asNonEmptyString(safeGet5(record2, key));
+    if (value !== void 0) return value;
+  }
+  return void 0;
+}
+function normalizeStepHookEvent(raw) {
+  let payloadKeys = [];
+  let top;
+  try {
+    if (isRecord25(raw)) {
+      top = raw;
+      payloadKeys = Object.keys(raw).sort().slice(0, 32);
+    }
+  } catch {
+    top = void 0;
+    payloadKeys = [];
+  }
+  const properties = top === void 0 ? void 0 : (() => {
+    const value = safeGet5(top, "properties");
+    return isRecord25(value) ? value : void 0;
+  })();
+  const data = top === void 0 ? void 0 : (() => {
+    const value = safeGet5(top, "data");
+    return isRecord25(value) ? value : void 0;
+  })();
+  const sessionObject = top === void 0 ? void 0 : (() => {
+    const value = safeGet5(top, "session");
+    return isRecord25(value) ? value : void 0;
+  })();
+  const infoObject = top === void 0 ? void 0 : (() => {
+    const value = safeGet5(top, "info");
+    return isRecord25(value) ? value : void 0;
+  })();
+  const propertiesInfo = properties === void 0 ? void 0 : (() => {
+    const value = safeGet5(properties, "info");
+    return isRecord25(value) ? value : void 0;
+  })();
+  const dataInfo = data === void 0 ? void 0 : (() => {
+    const value = safeGet5(data, "info");
+    return isRecord25(value) ? value : void 0;
+  })();
+  const sessionID = readSessionIDFrom(top) ?? readSessionIDFrom(sessionObject) ?? asNonEmptyString(safeGet5(sessionObject, "id")) ?? readSessionIDFrom(properties) ?? readSessionIDFrom(propertiesInfo) ?? readSessionIDFrom(data) ?? readSessionIDFrom(dataInfo) ?? readSessionIDFrom(infoObject);
+  const stepID = readStepIDFrom(top) ?? readStepIDFrom(properties) ?? readStepIDFrom(data) ?? readStepIDFrom(sessionObject);
+  let first;
+  for (const candidate of [
+    top === void 0 ? void 0 : safeGet5(top, "first"),
+    properties === void 0 ? void 0 : safeGet5(properties, "first"),
+    data === void 0 ? void 0 : safeGet5(data, "first")
+  ]) {
+    if (typeof candidate === "boolean") {
+      first = candidate;
+      break;
+    }
+  }
+  let messageCount = 0;
+  for (const candidate of [
+    top === void 0 ? void 0 : safeGet5(top, "messages"),
+    properties === void 0 ? void 0 : safeGet5(properties, "messages"),
+    data === void 0 ? void 0 : safeGet5(data, "messages")
+  ]) {
+    try {
+      if (Array.isArray(candidate)) {
+        messageCount = candidate.length;
+        break;
+      }
+    } catch {
+    }
+  }
+  return {
+    sessionID,
+    stepID,
+    first,
+    messageCount,
+    payloadKeys,
+    raw
+  };
+}
+function stableSignature(value, depth = 0) {
+  try {
+    if (depth > 4) return "[depth]";
+    if (value === null) return "null";
+    const kind = typeof value;
+    if (kind === "string") return JSON.stringify(value.slice(0, 512));
+    if (kind === "number" || kind === "boolean" || kind === "bigint") return String(value);
+    if (kind === "undefined") return "undef";
+    if (kind === "function") return "fn";
+    if (kind === "symbol") return "sym";
+    if (Array.isArray(value)) {
+      const parts = [];
+      const limit = Math.min(value.length, MAX_MESSAGE_SIGNATURE_ITEMS);
+      for (let index = 0; index < limit; index += 1) {
+        parts.push(stableSignature(value[index], depth + 1));
+      }
+      return `[${value.length}:${parts.join(",")}]`;
+    }
+    if (kind === "object") {
+      const record2 = value;
+      let keys;
+      try {
+        keys = Object.keys(record2).sort();
+      } catch {
+        return "obj-throw";
+      }
+      const parts = [];
+      for (const key of keys.slice(0, 16)) {
+        parts.push(`${key}=${stableSignature(safeGet5(record2, key), depth + 1)}`);
+      }
+      return `{${parts.join(",")}}`;
+    }
+    return "other";
+  } catch {
+    return "throw";
+  }
+}
+function fnv1a(input) {
+  let hash = 2166136261;
+  for (let index = 0; index < input.length; index += 1) {
+    hash ^= input.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+function deriveStepKey(step) {
+  if (step.stepID !== void 0) {
+    return `step:${step.sessionID ?? ""}:${step.stepID}`;
+  }
+  const signature = fnv1a(
+    `${step.sessionID ?? ""}|${step.first === void 0 ? "u" : String(step.first)}|${step.messageCount}|${stableSignature(step.raw)}`
+  );
+  return `anon:${step.sessionID ?? ""}:${signature}`;
+}
+var StepDeduplicator = class {
+  seen = /* @__PURE__ */ new Map();
+  maxRecent;
+  counter = 0;
+  constructor(maxRecent = STEP_DEDUP_DEFAULT_MAX) {
+    this.maxRecent = Number.isInteger(maxRecent) && maxRecent > 0 ? Math.min(maxRecent, 1e5) : STEP_DEDUP_DEFAULT_MAX;
+  }
+  /** Returns true when the key is new (claimed), false when already seen. */
+  claim(key) {
+    if (this.seen.has(key)) return false;
+    this.counter += 1;
+    this.seen.set(key, this.counter);
+    while (this.seen.size > this.maxRecent) {
+      const oldest = this.seen.keys().next().value;
+      if (oldest === void 0) break;
+      this.seen.delete(oldest);
+    }
+    return true;
+  }
+  size() {
+    return this.seen.size;
+  }
+  clear() {
+    this.seen.clear();
+    this.counter = 0;
+  }
+};
+var StepHookAdapter = class {
+  handlers;
+  deduper;
+  sessionSteps = /* @__PURE__ */ new Map();
+  detection = {
+    available: false,
+    registrar: false,
+    source: "absent"
+  };
+  registered = false;
+  active = false;
+  receivedCount = 0;
+  dispatchedCount = 0;
+  dedupedCount = 0;
+  handledCount = 0;
+  handlerFailureCount = 0;
+  lastStepKey;
+  constructor(options) {
+    this.handlers = options.handlers;
+    this.deduper = options.deduper ?? new StepDeduplicator(options.maxRecent ?? STEP_DEDUP_DEFAULT_MAX);
+  }
+  /** Internal registration state, set by `registerStepHook`. */
+  markRegistration(detection, registered) {
+    this.detection = detection;
+    this.registered = registered;
+  }
+  isActive() {
+    return this.active;
+  }
+  telemetry() {
+    return {
+      detection: this.detection,
+      registered: this.registered,
+      active: this.active,
+      received: this.receivedCount,
+      dispatched: this.dispatchedCount,
+      deduped: this.dedupedCount,
+      handled: this.handledCount,
+      handlerFailures: this.handlerFailureCount,
+      lastStepKey: this.lastStepKey,
+      sessions: [...this.sessionSteps.entries()].map(([sessionID, steps]) => ({
+        sessionID,
+        steps
+      }))
+    };
+  }
+  async dispatch(raw, source = "step-hook") {
+    this.receivedCount += 1;
+    if (source === "step-hook") this.active = true;
+    const normalized = normalizeStepHookEvent(raw);
+    const stepKey = deriveStepKey(normalized);
+    this.lastStepKey = stepKey;
+    if (!this.deduper.claim(stepKey)) {
+      this.dedupedCount += 1;
+      return { dispatched: false, deduped: true, stepKey, results: [] };
+    }
+    this.dispatchedCount += 1;
+    if (normalized.sessionID !== void 0) {
+      const next = (this.sessionSteps.get(normalized.sessionID) ?? 0) + 1;
+      this.sessionSteps.delete(normalized.sessionID);
+      this.sessionSteps.set(normalized.sessionID, next);
+      while (this.sessionSteps.size > MAX_TRACKED_SESSIONS) {
+        const oldest = this.sessionSteps.keys().next().value;
+        if (oldest === void 0) break;
+        this.sessionSteps.delete(oldest);
+      }
+    }
+    const results = [];
+    for (const entry of this.handlers) {
+      try {
+        await entry.handler(normalized);
+        this.handledCount += 1;
+        results.push({ name: entry.name, ok: true });
+      } catch (error) {
+        this.handlerFailureCount += 1;
+        results.push({
+          name: entry.name,
+          ok: false,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
+    }
+    return { dispatched: true, deduped: false, stepKey, results };
+  }
+};
+function createStepHookAdapter(options) {
+  return new StepHookAdapter(options);
+}
+async function registerStepHook(options) {
+  const detection = detectStepHookSurface(options.context);
+  const adapter = options.adapter ?? createStepHookAdapter({
+    handlers: options.handlers ?? [],
+    ...options.deduper !== void 0 ? { deduper: options.deduper } : {},
+    ...options.maxRecent !== void 0 ? { maxRecent: options.maxRecent } : {}
+  });
+  let firstEventSeen = false;
+  const handler = async (event) => {
+    try {
+      if (options.isDisposed?.() === true) return;
+    } catch {
+    }
+    try {
+      options.recordCanary?.();
+    } catch {
+    }
+    try {
+      const wasActive = adapter.isActive();
+      const normalized = wasActive ? void 0 : normalizeStepHookEvent(event);
+      await adapter.dispatch(event, "step-hook");
+      if (!firstEventSeen) {
+        firstEventSeen = true;
+        try {
+          const info = normalized ?? normalizeStepHookEvent(event);
+          options.onFirstStep?.({
+            sessionID: info.sessionID,
+            payloadKeys: info.payloadKeys,
+            telemetry: adapter.telemetry()
+          });
+          options.onLog?.(
+            `[step-hook] ${STEP_HOOK_NAME} observed (source=${detection.source}, keys=${info.payloadKeys.join(",") || "(none)"}, messages=${info.messageCount})`
+          );
+        } catch {
+        }
+      }
+    } catch {
+    }
+  };
+  if (!detection.available) {
+    adapter.markRegistration(detection, false);
+    return { registered: false, detection, adapter, handler };
+  }
+  const session = safePath2(options.context, "session");
+  const sessionHook = safePath2(options.context, "session", "hook");
+  if (typeof sessionHook !== "function") {
+    adapter.markRegistration({ ...detection, available: false, registrar: false }, false);
+    return {
+      registered: false,
+      detection: { ...detection, available: false, registrar: false },
+      adapter,
+      handler
+    };
+  }
+  let registration;
+  try {
+    registration = await sessionHook.call(session, STEP_HOOK_NAME, handler);
+  } catch {
+    adapter.markRegistration(detection, false);
+    return { registered: false, detection, adapter, handler };
+  }
+  try {
+    options.trackRegistration?.(registration);
+  } catch {
+  }
+  adapter.markRegistration(detection, true);
+  return {
+    registered: true,
+    detection,
+    adapter,
+    handler,
+    ...registration !== void 0 ? { registration } : {}
+  };
 }
 
 // src/pantheon/swarm-watchdog.ts
@@ -28870,34 +32669,34 @@ var TodoEnforcer = class {
 
 // src/pantheon/tools.ts
 import { exec } from "node:child_process";
-import { existsSync as existsSync32 } from "node:fs";
+import { existsSync as existsSync34 } from "node:fs";
 import { promisify as promisify7 } from "node:util";
 
 // src/pantheon/agent-forge-tool.ts
 import {
-  existsSync as existsSync27,
-  mkdirSync as mkdirSync16,
+  existsSync as existsSync29,
+  mkdirSync as mkdirSync17,
   readdirSync as readdirSync9,
-  readFileSync as readFileSync28,
-  realpathSync as realpathSync12,
-  rmSync as rmSync6,
-  writeFileSync as writeFileSync11
+  readFileSync as readFileSync29,
+  realpathSync as realpathSync13,
+  rmSync as rmSync7,
+  writeFileSync as writeFileSync12
 } from "node:fs";
 import { homedir as homedir8 } from "node:os";
-import { join as join34, resolve as resolve25, sep as sep11 } from "node:path";
+import { join as join36, resolve as resolve28, sep as sep12 } from "node:path";
 
 // scripts/stack-detector.mjs
-import { existsSync as existsSync26, readFileSync as readFileSync27 } from "node:fs";
-import { join as join33, resolve as resolve24 } from "node:path";
+import { existsSync as existsSync28, readFileSync as readFileSync28 } from "node:fs";
+import { join as join35, resolve as resolve27 } from "node:path";
 function detectRepositoryStacks(workspaceDir) {
-  const root = resolve24(workspaceDir);
+  const root = resolve27(workspaceDir);
   const stacks = [];
   const suggestedSpecialists = [];
   const suggestedDocs = /* @__PURE__ */ new Set();
-  const pkgPath = join33(root, "package.json");
-  if (existsSync26(pkgPath)) {
+  const pkgPath = join35(root, "package.json");
+  if (existsSync28(pkgPath)) {
     try {
-      const pkg = JSON.parse(readFileSync27(pkgPath, "utf8"));
+      const pkg = JSON.parse(readFileSync28(pkgPath, "utf8"));
       const deps = { ...pkg.dependencies, ...pkg.devDependencies };
       const frameworks = [];
       for (const fw of [
@@ -28948,12 +32747,12 @@ function detectRepositoryStacks(workspaceDir) {
     } catch {
     }
   }
-  const pyProjPath = join33(root, "pyproject.toml");
-  const reqPath = join33(root, "requirements.txt");
-  if (existsSync26(pyProjPath) || existsSync26(reqPath)) {
+  const pyProjPath = join35(root, "pyproject.toml");
+  const reqPath = join35(root, "requirements.txt");
+  if (existsSync28(pyProjPath) || existsSync28(reqPath)) {
     const rawPy = [
-      existsSync26(pyProjPath) ? readFileSync27(pyProjPath, "utf8") : "",
-      existsSync26(reqPath) ? readFileSync27(reqPath, "utf8") : ""
+      existsSync28(pyProjPath) ? readFileSync28(pyProjPath, "utf8") : "",
+      existsSync28(reqPath) ? readFileSync28(reqPath, "utf8") : ""
     ].join("\n").toLowerCase();
     const frameworks = [];
     for (const fw of ["fastapi", "django", "flask", "sqlalchemy", "pydantic", "pytest"]) {
@@ -28961,7 +32760,7 @@ function detectRepositoryStacks(workspaceDir) {
     }
     const testRunner = rawPy.includes("pytest") ? "pytest -q" : "python3 -m unittest";
     const linter = rawPy.includes("ruff") ? "ruff check" : "pyright";
-    const pyManifest = existsSync26(pyProjPath) ? "pyproject.toml" : "requirements.txt";
+    const pyManifest = existsSync28(pyProjPath) ? "pyproject.toml" : "requirements.txt";
     stacks.push({
       id: "python",
       manifest: pyManifest,
@@ -28979,9 +32778,9 @@ function detectRepositoryStacks(workspaceDir) {
     });
     suggestedDocs.add(pyManifest);
   }
-  const goModPath = join33(root, "go.mod");
-  if (existsSync26(goModPath)) {
-    const rawGo = readFileSync27(goModPath, "utf8").toLowerCase();
+  const goModPath = join35(root, "go.mod");
+  if (existsSync28(goModPath)) {
+    const rawGo = readFileSync28(goModPath, "utf8").toLowerCase();
     const frameworks = ["gin", "echo", "fiber", "chi"].filter((fw) => rawGo.includes(fw));
     stacks.push({
       id: "go",
@@ -29000,9 +32799,9 @@ function detectRepositoryStacks(workspaceDir) {
     });
     suggestedDocs.add("go.mod");
   }
-  const cargoPath = join33(root, "Cargo.toml");
-  if (existsSync26(cargoPath)) {
-    const rawCargo = readFileSync27(cargoPath, "utf8").toLowerCase();
+  const cargoPath = join35(root, "Cargo.toml");
+  if (existsSync28(cargoPath)) {
+    const rawCargo = readFileSync28(cargoPath, "utf8").toLowerCase();
     const frameworks = ["tokio", "axum", "actix-web", "serde", "sqlx"].filter(
       (fw) => rawCargo.includes(fw)
     );
@@ -29052,16 +32851,16 @@ function isValidAgentSlug(value) {
   return typeof value === "string" && SAFE_AGENT_NAME_RE.test(value) && !value.includes("..") && !value.includes("/") && !value.includes("\\");
 }
 function resolveAgentsDir(workspaceDir, scope = "project") {
-  const dir = scope === "global" ? join34(process.env.XDG_CONFIG_HOME || join34(homedir8(), ".config"), "opencode", "agents") : join34(workspaceDir, ".opencode", "agents");
-  mkdirSync16(dir, { recursive: true });
-  return realpathSync12(dir);
+  const dir = scope === "global" ? join36(process.env.XDG_CONFIG_HOME || join36(homedir8(), ".config"), "opencode", "agents") : join36(workspaceDir, ".opencode", "agents");
+  mkdirSync17(dir, { recursive: true });
+  return realpathSync13(dir);
 }
 function formatAgentPath(scope, agentsDir, fileName) {
-  return scope === "global" ? join34(agentsDir, fileName) : `.opencode/agents/${fileName}`;
+  return scope === "global" ? join36(agentsDir, fileName) : `.opencode/agents/${fileName}`;
 }
 function resolveConfinedAgentFile(agentsDir, name) {
-  const filePath = resolve25(agentsDir, `${name}.md`);
-  const prefix = agentsDir.endsWith(sep11) ? agentsDir : `${agentsDir}${sep11}`;
+  const filePath = resolve28(agentsDir, `${name}.md`);
+  const prefix = agentsDir.endsWith(sep12) ? agentsDir : `${agentsDir}${sep12}`;
   if (!filePath.startsWith(prefix)) {
     throw new Error("Path traversal denied: agent file escapes .opencode/agents");
   }
@@ -29308,7 +33107,7 @@ function createAgentForgeTool(fallbackDir) {
           const files = readdirSync9(agentsDir).filter((f) => f.endsWith(".md") && f.toLowerCase() !== "readme.md").sort();
           const agents = files.map((file) => {
             const id = file.replace(/\.md$/, "");
-            const raw = readFileSync28(join34(agentsDir, file), "utf8");
+            const raw = readFileSync29(join36(agentsDir, file), "utf8");
             const descMatch = raw.match(/^description:\s*(.+)$/m);
             return {
               name: id,
@@ -29327,21 +33126,21 @@ function createAgentForgeTool(fallbackDir) {
         }
         const filePath = resolveConfinedAgentFile(agentsDir, name);
         if (action === "inspect") {
-          if (!existsSync27(filePath)) {
+          if (!existsSync29(filePath)) {
             return jsonResult5({ ok: false, error: "agent_not_found", name });
           }
           return jsonResult5({
             ok: true,
             name,
             path: formatAgentPath(scope, agentsDir, `${name}.md`),
-            content: readFileSync28(filePath, "utf8")
+            content: readFileSync29(filePath, "utf8")
           });
         }
         if (action === "remove") {
-          if (!existsSync27(filePath)) {
+          if (!existsSync29(filePath)) {
             return jsonResult5({ ok: false, error: "agent_not_found", name });
           }
-          rmSync6(filePath, { force: true });
+          rmSync7(filePath, { force: true });
           return jsonResult5({ ok: true, removed: true, name });
         }
         if (action === "create") {
@@ -29382,7 +33181,7 @@ function createAgentForgeTool(fallbackDir) {
           }
           const mcpCheck = validateMcpTools(input.mcpTools);
           if (!mcpCheck.ok) return jsonResult5({ ok: false, error: mcpCheck.error });
-          if (existsSync27(filePath) && input.overwrite !== true) {
+          if (existsSync29(filePath) && input.overwrite !== true) {
             return jsonResult5({
               ok: false,
               error: `Agent "${name}" already exists at ${formatAgentPath(scope, agentsDir, `${name}.md`)}. Pass overwrite: true to replace it.`,
@@ -29405,7 +33204,7 @@ function createAgentForgeTool(fallbackDir) {
             ...reasoningEffort ? { reasoningEffort } : {},
             ...mcpCheck.mcpTools ? { mcpTools: mcpCheck.mcpTools } : {}
           });
-          writeFileSync11(filePath, markdown, "utf8");
+          writeFileSync12(filePath, markdown, "utf8");
           return jsonResult5({
             ok: true,
             created: true,
@@ -29429,8 +33228,8 @@ function createAgentForgeTool(fallbackDir) {
 }
 
 // src/pantheon/ast-tools.ts
-import { readdirSync as readdirSync10, readFileSync as readFileSync29, statSync as statSync10, writeFileSync as writeFileSync12 } from "node:fs";
-import { extname as extname3, join as join35, relative as relative5, resolve as resolve26 } from "node:path";
+import { readdirSync as readdirSync10, readFileSync as readFileSync30, statSync as statSync10, writeFileSync as writeFileSync13 } from "node:fs";
+import { extname as extname3, join as join37, relative as relative6, resolve as resolve29 } from "node:path";
 var SKIP_DIRS = /* @__PURE__ */ new Set([".git", "node_modules", ".pantheon", ".venv", "dist", "build"]);
 var SUPPORTED_EXTS = /* @__PURE__ */ new Set([
   ".ts",
@@ -29647,7 +33446,7 @@ function collectFiles(targetPath) {
   const walk = (dir) => {
     for (const entry of readdirSync10(dir, { withFileTypes: true })) {
       if (SKIP_DIRS.has(entry.name)) continue;
-      const full = join35(dir, entry.name);
+      const full = join37(dir, entry.name);
       if (entry.isDirectory()) walk(full);
       else if (entry.isFile() && SUPPORTED_EXTS.has(extname3(entry.name).toLowerCase())) {
         out.push(full);
@@ -29658,7 +33457,7 @@ function collectFiles(targetPath) {
   return out;
 }
 function findAstMatchesInFile(absFile, relFile, pattern) {
-  const source = readFileSync29(absFile, "utf8");
+  const source = readFileSync30(absFile, "utf8");
   const patTokens = tokenizeCode(pattern, true);
   if (patTokens.length === 0) return [];
   const codeTokens = tokenizeCode(source, false);
@@ -29737,7 +33536,7 @@ function createAstTools(fallbackDir) {
         const files = collectFiles(targetAbs);
         const results = [];
         for (const f of files) {
-          const rel = relative5(resolve26(cwd), f).replace(/\\/g, "/") || f;
+          const rel = relative6(resolve29(cwd), f).replace(/\\/g, "/") || f;
           for (const m of findAstMatchesInFile(f, rel, pattern)) {
             results.push({
               file: m.file,
@@ -29812,10 +33611,10 @@ function createAstTools(fallbackDir) {
         const previews = [];
         let totalReplacements = 0;
         for (const f of files) {
-          const rel = relative5(resolve26(cwd), f).replace(/\\/g, "/") || f;
+          const rel = relative6(resolve29(cwd), f).replace(/\\/g, "/") || f;
           const spans = findAstMatchesInFile(f, rel, pattern);
           if (spans.length === 0) continue;
-          const original = readFileSync29(f, "utf8");
+          const original = readFileSync30(f, "utf8");
           let updated = "";
           let cursor = 0;
           for (const span of spans) {
@@ -29829,7 +33628,7 @@ function createAstTools(fallbackDir) {
           }
           updated += original.slice(cursor);
           if (!dryRun && updated !== original) {
-            writeFileSync12(f, updated, "utf8");
+            writeFileSync13(f, updated, "utf8");
           }
           if (updated !== original) filesModified.push(rel);
         }
@@ -29851,10 +33650,10 @@ function createAstTools(fallbackDir) {
 }
 
 // src/pantheon/codemap-tools.ts
-import { createHash as createHash13 } from "node:crypto";
-import { existsSync as existsSync28, mkdirSync as mkdirSync17, readdirSync as readdirSync11, readFileSync as readFileSync30, realpathSync as realpathSync13, statSync as statSync11 } from "node:fs";
-import { extname as extname4, join as join36, relative as relative6, resolve as resolve27, sep as sep12 } from "node:path";
-import { DatabaseSync as DatabaseSync5 } from "node:sqlite";
+import { createHash as createHash14 } from "node:crypto";
+import { existsSync as existsSync30, mkdirSync as mkdirSync18, readdirSync as readdirSync11, readFileSync as readFileSync31, realpathSync as realpathSync14, statSync as statSync11 } from "node:fs";
+import { extname as extname4, join as join38, relative as relative7, resolve as resolve30, sep as sep13 } from "node:path";
+import { DatabaseSync as DatabaseSync6 } from "node:sqlite";
 var IGNORED_DIRS = /* @__PURE__ */ new Set([
   ".git",
   "node_modules",
@@ -29879,17 +33678,17 @@ var SUPPORTED_EXT_LANG = {
 };
 var codemapDbCache = /* @__PURE__ */ new Map();
 function getCodemapDb(workspaceDir) {
-  const memoryDir = join36(workspaceDir, ".pantheon", "memory");
-  mkdirSync17(memoryDir, { recursive: true });
-  const canonicalBase = realpathSync13(memoryDir);
-  const dbPath = resolve27(canonicalBase, "memory.db");
-  const prefix = canonicalBase.endsWith(sep12) ? canonicalBase : `${canonicalBase}${sep12}`;
+  const memoryDir = join38(workspaceDir, ".pantheon", "memory");
+  mkdirSync18(memoryDir, { recursive: true });
+  const canonicalBase = realpathSync14(memoryDir);
+  const dbPath = resolve30(canonicalBase, "memory.db");
+  const prefix = canonicalBase.endsWith(sep13) ? canonicalBase : `${canonicalBase}${sep13}`;
   if (!dbPath.startsWith(prefix)) {
     throw new Error("Path traversal denied for codemap database");
   }
   const cached = codemapDbCache.get(dbPath);
   if (cached) return cached;
-  const db = new DatabaseSync5(dbPath);
+  const db = new DatabaseSync6(dbPath);
   db.exec(`
     CREATE TABLE IF NOT EXISTS code_files (
       path TEXT PRIMARY KEY,
@@ -30084,12 +33883,12 @@ function collectSourceFiles(currentDir, maxFiles = 500) {
       const name = String(entry.name);
       if (entry.isDirectory()) {
         if (!IGNORED_DIRS.has(name) && !name.startsWith(".")) {
-          walk(join36(dir, name));
+          walk(join38(dir, name));
         }
       } else if (entry.isFile()) {
         const ext = extname4(name).toLowerCase();
         if (ext in SUPPORTED_EXT_LANG) {
-          results.push(join36(dir, name));
+          results.push(join38(dir, name));
         }
       }
     }
@@ -30111,7 +33910,7 @@ function pruneMissingFilesInScope(db, canonicalRoot, subRel) {
   let pruned = 0;
   for (const row of rows) {
     if (typeof row?.path !== "string") continue;
-    if (!existsSync28(resolve27(canonicalRoot, row.path))) {
+    if (!existsSync30(resolve30(canonicalRoot, row.path))) {
       deleteIndexedFile(db, row.path);
       pruned += 1;
     }
@@ -30127,7 +33926,7 @@ function filterAndPruneExistingRows(db, canonicalRoot, rows) {
       kept.push(row);
       continue;
     }
-    if (missing.has(file) || !existsSync28(resolve27(canonicalRoot, file))) {
+    if (missing.has(file) || !existsSync30(resolve30(canonicalRoot, file))) {
       if (!missing.has(file)) {
         missing.add(file);
         deleteIndexedFile(db, file);
@@ -30161,14 +33960,14 @@ function createCodemapTools(fallbackDir) {
       execute: async (input, context) => {
         try {
           const cwd = resolveToolCwd(context, fallbackDir);
-          const canonicalRoot = realpathSync13(cwd);
+          const canonicalRoot = realpathSync14(cwd);
           const subPath = typeof input.path === "string" && input.path.trim() ? input.path.trim() : ".";
-          const targetPath = resolve27(canonicalRoot, subPath);
-          const rootPrefix = canonicalRoot.endsWith(sep12) ? canonicalRoot : `${canonicalRoot}${sep12}`;
+          const targetPath = resolve30(canonicalRoot, subPath);
+          const rootPrefix = canonicalRoot.endsWith(sep13) ? canonicalRoot : `${canonicalRoot}${sep13}`;
           if (targetPath !== canonicalRoot && !targetPath.startsWith(rootPrefix)) {
             return jsonResult7({ ok: false, error: "path escapes workspace root" });
           }
-          if (!existsSync28(targetPath)) {
+          if (!existsSync30(targetPath)) {
             return jsonResult7({ ok: false, error: `path not found: ${subPath}` });
           }
           const force = input.force === true;
@@ -30184,9 +33983,9 @@ function createCodemapTools(fallbackDir) {
             const ext = extname4(filePath).toLowerCase();
             const lang = SUPPORTED_EXT_LANG[ext];
             if (!lang) continue;
-            const relFile = relative6(canonicalRoot, filePath).replace(/\\/g, "/");
-            const content = readFileSync30(filePath, "utf8");
-            const hash = createHash13("sha256").update(content).digest("hex");
+            const relFile = relative7(canonicalRoot, filePath).replace(/\\/g, "/");
+            const content = readFileSync31(filePath, "utf8");
+            const hash = createHash14("sha256").update(content).digest("hex");
             const existing = db.prepare("SELECT hash FROM code_files WHERE path = ?").get(relFile);
             if (!force && existing?.hash === hash) {
               skipped += 1;
@@ -30214,7 +34013,7 @@ function createCodemapTools(fallbackDir) {
             ).run(relFile, hash, lang, nowIso);
             indexed += 1;
           }
-          const pruned = st.isFile() ? 0 : pruneMissingFilesInScope(db, canonicalRoot, relative6(canonicalRoot, targetPath));
+          const pruned = st.isFile() ? 0 : pruneMissingFilesInScope(db, canonicalRoot, relative7(canonicalRoot, targetPath));
           return jsonResult7({
             ok: true,
             indexed,
@@ -30254,7 +34053,7 @@ function createCodemapTools(fallbackDir) {
           if (!q) return jsonResult7({ ok: false, error: "query is required", results: [] });
           const limit = typeof input.limit === "number" && Number.isFinite(input.limit) && input.limit > 0 ? Math.min(Math.floor(input.limit), 100) : 25;
           const cwd = resolveToolCwd(context, fallbackDir);
-          const canonicalRoot = realpathSync13(cwd);
+          const canonicalRoot = realpathSync14(cwd);
           const db = getCodemapDb(canonicalRoot);
           const escaped = q.replace(/[\\%_]/g, "\\$&");
           let sql = `
@@ -30306,7 +34105,7 @@ function createCodemapTools(fallbackDir) {
           if (!target) return jsonResult7({ ok: false, error: "target is required", neighbors: [] });
           const direction = typeof input.direction === "string" ? input.direction : "both";
           const cwd = resolveToolCwd(context, fallbackDir);
-          const canonicalRoot = realpathSync13(cwd);
+          const canonicalRoot = realpathSync14(cwd);
           const db = getCodemapDb(canonicalRoot);
           const escaped = target.replace(/[\\%_]/g, "\\$&");
           const outgoing = direction === "incoming" ? [] : filterAndPruneExistingRows(
@@ -30348,19 +34147,19 @@ function createCodemapTools(fallbackDir) {
 
 // src/pantheon/cost-command.ts
 import { execFile as execFile7 } from "node:child_process";
-import { accessSync as accessSync2, constants as constants4, existsSync as existsSync30, statSync as statSync12 } from "node:fs";
-import { delimiter, dirname as dirname18, join as join39 } from "node:path";
+import { accessSync as accessSync2, constants as constants5, existsSync as existsSync32, statSync as statSync12 } from "node:fs";
+import { delimiter, dirname as dirname19, join as join41 } from "node:path";
 import { fileURLToPath as fileURLToPath6 } from "node:url";
 import { z } from "zod";
 
 // src/plugins/tui/src/cost-data.ts
 import { homedir as homedir10 } from "node:os";
-import { join as join38 } from "node:path";
+import { join as join40 } from "node:path";
 
 // src/plugins/tui/src/model-pricing.ts
-import { existsSync as existsSync29, mkdirSync as mkdirSync18, readFileSync as readFileSync31, renameSync as renameSync7, writeFileSync as writeFileSync13 } from "node:fs";
+import { existsSync as existsSync31, mkdirSync as mkdirSync19, readFileSync as readFileSync32, renameSync as renameSync8, writeFileSync as writeFileSync14 } from "node:fs";
 import { homedir as homedir9 } from "node:os";
-import { dirname as dirname17, join as join37 } from "node:path";
+import { dirname as dirname18, join as join39 } from "node:path";
 var MODELS_DEV_URL = "https://models.dev/api.json";
 var PRICING_CACHE_VERSION = 1;
 var PRICING_TTL_MS = 24 * 60 * 60 * 1e3;
@@ -30369,21 +34168,21 @@ function resolvePricingCacheDir(env = process.env) {
   const explicit = env.PANTHEON_HOME?.trim();
   if (explicit !== void 0 && explicit !== "") return explicit;
   const xdg = env.XDG_CONFIG_HOME?.trim();
-  const base = xdg !== void 0 && xdg !== "" ? xdg : join37(homedir9(), ".config");
-  return join37(base, "opencode");
+  const base = xdg !== void 0 && xdg !== "" ? xdg : join39(homedir9(), ".config");
+  return join39(base, "opencode");
 }
 function resolvePricingCachePath(env = process.env) {
-  return join37(resolvePricingCacheDir(env), "cache", "models-dev.json");
+  return join39(resolvePricingCacheDir(env), "cache", "models-dev.json");
 }
-function isRecord20(value) {
+function isRecord26(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function finiteNumber(value) {
+function finiteNumber2(value) {
   return typeof value === "number" && Number.isFinite(value) ? value : void 0;
 }
 var MAX_SANE_PER_MTOK = 1e5;
-function nonNegativePrice(value) {
-  const parsed = finiteNumber(value);
+function nonNegativePrice2(value) {
+  const parsed = finiteNumber2(value);
   if (parsed === void 0 || parsed < 0 || parsed > MAX_SANE_PER_MTOK) return void 0;
   return parsed;
 }
@@ -30397,19 +34196,19 @@ function buildPrice(input, output, cacheRead, cacheWrite) {
   };
 }
 function parseNormalizedPrice(value) {
-  if (!isRecord20(value)) return void 0;
+  if (!isRecord26(value)) return void 0;
   return buildPrice(
-    nonNegativePrice(value.inputPerMTok),
-    nonNegativePrice(value.outputPerMTok),
-    nonNegativePrice(value.cacheReadPerMTok),
-    nonNegativePrice(value.cacheWritePerMTok)
+    nonNegativePrice2(value.inputPerMTok),
+    nonNegativePrice2(value.outputPerMTok),
+    nonNegativePrice2(value.cacheReadPerMTok),
+    nonNegativePrice2(value.cacheWritePerMTok)
   );
 }
 function parseNormalizedProviders(value) {
-  if (!isRecord20(value)) return void 0;
+  if (!isRecord26(value)) return void 0;
   const providers = {};
   for (const [providerId, models] of Object.entries(value)) {
-    if (!isRecord20(models)) continue;
+    if (!isRecord26(models)) continue;
     const priced = {};
     for (const [modelId, price] of Object.entries(models)) {
       const parsed = parseNormalizedPrice(price);
@@ -30420,23 +34219,23 @@ function parseNormalizedProviders(value) {
   return Object.keys(providers).length === 0 ? void 0 : providers;
 }
 function parseModelPrice(model) {
-  if (!isRecord20(model)) return void 0;
+  if (!isRecord26(model)) return void 0;
   const cost = model.cost;
-  if (!isRecord20(cost)) return void 0;
+  if (!isRecord26(cost)) return void 0;
   return buildPrice(
-    nonNegativePrice(cost.input),
-    nonNegativePrice(cost.output),
-    nonNegativePrice(cost.cache_read),
-    nonNegativePrice(cost.cache_write)
+    nonNegativePrice2(cost.input),
+    nonNegativePrice2(cost.output),
+    nonNegativePrice2(cost.cache_read),
+    nonNegativePrice2(cost.cache_write)
   );
 }
 function parseCatalogPayload(payload) {
-  if (!isRecord20(payload)) return void 0;
+  if (!isRecord26(payload)) return void 0;
   const providers = {};
   for (const [providerId, provider] of Object.entries(payload)) {
-    if (!isRecord20(provider)) continue;
+    if (!isRecord26(provider)) continue;
     const models = provider.models;
-    if (!isRecord20(models)) continue;
+    if (!isRecord26(models)) continue;
     const priced = {};
     for (const [modelId, model] of Object.entries(models)) {
       const price = parseModelPrice(model);
@@ -30494,9 +34293,9 @@ function unavailableSnapshot(reason) {
   };
 }
 function parseCachedCatalog(raw) {
-  if (!isRecord20(raw)) return void 0;
+  if (!isRecord26(raw)) return void 0;
   if (raw.version !== PRICING_CACHE_VERSION) return void 0;
-  const fetchedAt = finiteNumber(raw.fetchedAt);
+  const fetchedAt = finiteNumber2(raw.fetchedAt);
   if (fetchedAt === void 0) return void 0;
   const providers = parseNormalizedProviders(raw.providers);
   if (providers === void 0) return void 0;
@@ -30504,8 +34303,8 @@ function parseCachedCatalog(raw) {
 }
 function readPricingCache(cachePath) {
   try {
-    if (!existsSync29(cachePath)) return void 0;
-    return parseCachedCatalog(JSON.parse(readFileSync31(cachePath, "utf8")));
+    if (!existsSync31(cachePath)) return void 0;
+    return parseCachedCatalog(JSON.parse(readFileSync32(cachePath, "utf8")));
   } catch {
     return void 0;
   }
@@ -30513,10 +34312,10 @@ function readPricingCache(cachePath) {
 function writePricingCache(cachePath, catalog) {
   const temp = `${cachePath}.tmp-${process.pid}`;
   try {
-    mkdirSync18(dirname17(cachePath), { recursive: true });
-    writeFileSync13(temp, `${JSON.stringify(catalog)}
+    mkdirSync19(dirname18(cachePath), { recursive: true });
+    writeFileSync14(temp, `${JSON.stringify(catalog)}
 `, "utf8");
-    renameSync7(temp, cachePath);
+    renameSync8(temp, cachePath);
     return true;
   } catch {
     return false;
@@ -30663,8 +34462,8 @@ var VERSION_SOURCES = {
 };
 function defaultDbPath() {
   const xdg = process.env.XDG_DATA_HOME;
-  const dataHome = xdg !== void 0 && xdg !== "" ? xdg : join38(homedir10(), ".local", "share");
-  return join38(dataHome, "opencode", "opencode.db");
+  const dataHome = xdg !== void 0 && xdg !== "" ? xdg : join40(homedir10(), ".local", "share");
+  return join40(dataHome, "opencode", "opencode.db");
 }
 function requestedVersion() {
   const configured = process.env.PANTHEON_OPENCODE_VERSION;
@@ -30721,9 +34520,116 @@ function priceTokens(pricing, provider, model, tokens2) {
   return { usd: cost.usd };
 }
 
+// src/pantheon/model-pricing.ts
+function priceKey2(price) {
+  return [
+    price.inputPerMTok,
+    price.outputPerMTok,
+    price.cacheReadPerMTok ?? "-",
+    price.cacheWritePerMTok ?? "-"
+  ].join("/");
+}
+function buildPriceIndex(providers) {
+  const index = /* @__PURE__ */ new Map();
+  const modelIndex = /* @__PURE__ */ new Map();
+  const seen = /* @__PURE__ */ new Map();
+  for (const [providerId, models] of Object.entries(providers)) {
+    for (const [modelId, price] of Object.entries(models)) {
+      index.set(`${providerId}/${modelId}`, price);
+      const bucket = modelIndex.get(modelId) ?? [];
+      const keys = seen.get(modelId) ?? /* @__PURE__ */ new Set();
+      const key = priceKey2(price);
+      if (!keys.has(key)) {
+        keys.add(key);
+        bucket.push(price);
+        seen.set(modelId, keys);
+        modelIndex.set(modelId, bucket);
+      }
+    }
+  }
+  return { index, modelIndex };
+}
+function hostModelsToProviderPayload(entries) {
+  const providers = {};
+  for (const entry of entries) {
+    const cost = entry.cost;
+    if (cost?.input === void 0 || cost.output === void 0) continue;
+    const providerId = entry.providerID.toLowerCase();
+    const modelId = entry.id.toLowerCase();
+    const provider = providers[providerId] ?? { models: {} };
+    providers[providerId] = provider;
+    const rawCost = { input: cost.input, output: cost.output };
+    if (cost.cacheRead !== void 0) rawCost.cache_read = cost.cacheRead;
+    if (cost.cacheWrite !== void 0) rawCost.cache_write = cost.cacheWrite;
+    provider.models[modelId] = { cost: rawCost };
+  }
+  return providers;
+}
+function buildLimitsIndex(entries) {
+  const limitsIndex = /* @__PURE__ */ new Map();
+  const limitsModelIndex = /* @__PURE__ */ new Map();
+  const seen = /* @__PURE__ */ new Map();
+  for (const entry of entries) {
+    const limit = entry.limit;
+    if (limit === void 0 || limit.context === void 0 && limit.input === void 0 && limit.output === void 0) {
+      continue;
+    }
+    const clean = {
+      ...limit.context === void 0 ? {} : { context: limit.context },
+      ...limit.input === void 0 ? {} : { input: limit.input },
+      ...limit.output === void 0 ? {} : { output: limit.output }
+    };
+    const providerId = entry.providerID.toLowerCase();
+    const modelId = entry.id.toLowerCase();
+    const exactKey = `${providerId}/${modelId}`;
+    if (!limitsIndex.has(exactKey)) limitsIndex.set(exactKey, clean);
+    const bucket = limitsModelIndex.get(modelId) ?? [];
+    const keys = seen.get(modelId) ?? /* @__PURE__ */ new Set();
+    const limitKey = `${clean.context ?? "-"}/${clean.input ?? "-"}/${clean.output ?? "-"}`;
+    if (!keys.has(limitKey)) {
+      keys.add(limitKey);
+      bucket.push(clean);
+      seen.set(modelId, keys);
+      limitsModelIndex.set(modelId, bucket);
+    }
+  }
+  return { limitsIndex, limitsModelIndex };
+}
+function buildHostCatalogPricing(hostCatalog, fetchedAt) {
+  const entries = normalizeHostModelCatalog(hostCatalog);
+  if (entries === void 0) return void 0;
+  const providerPrices = parseCatalogPayload(hostModelsToProviderPayload(entries)) ?? {};
+  const { index, modelIndex } = buildPriceIndex(providerPrices);
+  const { limitsIndex, limitsModelIndex } = buildLimitsIndex(entries);
+  const hasLimits = limitsIndex.size > 0;
+  return {
+    index,
+    modelIndex,
+    stale: false,
+    refreshing: false,
+    ...fetchedAt === void 0 ? {} : { fetchedAt },
+    source: "host-catalog",
+    ...hasLimits ? { limitsIndex, limitsModelIndex } : {},
+    ...index.size === 0 ? { unavailableReason: "host model catalog reported no prices" } : {}
+  };
+}
+function loadPricing2(options) {
+  const fromHost = buildHostCatalogPricing(options?.hostCatalog, options?.now?.());
+  if (fromHost !== void 0) return { snapshot: fromHost };
+  const loaded = loadPricing(options);
+  const snapshot = { ...loaded.snapshot, source: "models.dev" };
+  return loaded.pending === void 0 ? { snapshot } : { snapshot, pending: loaded.pending };
+}
+async function forceRefreshPricing2(options) {
+  const fromHost = buildHostCatalogPricing(options?.hostCatalog, options?.now?.());
+  if (fromHost !== void 0) return fromHost;
+  const snapshot = await forceRefreshPricing(options);
+  return { ...snapshot, source: "models.dev" };
+}
+
 // src/pantheon/cost-command.ts
 var __filename = fileURLToPath6(import.meta.url);
-var __dirname = dirname18(__filename);
+var __dirname = dirname19(__filename);
 var costArgs = {
   days: z.number().int().min(1).max(365).optional().describe("Number of rolling 24-hour days of history to include (default 7)."),
   session: z.string().min(1).optional().describe(
@@ -30735,7 +34641,7 @@ var costArgs = {
 };
 function findExistingDb(override) {
   const candidate = override === void 0 ? resolveCostDbPath() : resolveCostDbPath({ dbPath: override });
-  return existsSync30(candidate) ? candidate : void 0;
+  return existsSync32(candidate) ? candidate : void 0;
 }
 var COST_AGGREGATE_SQL = {
   message: (sessionId) => `
@@ -31143,7 +35049,7 @@ function pricingNote(pricing) {
     ];
   }
   const fetched = pricing.fetchedAt === void 0 ? "unknown date" : isoDay(pricing.fetchedAt);
-  const head = `Pricing: models.dev catalog (USD per 1M tokens), cached ${fetched}`;
+  const head = pricing.source === "host-catalog" ? "Pricing: host model catalog (USD per 1M tokens)" : `Pricing: models.dev catalog (USD per 1M tokens), cached ${fetched}`;
   if (pricing.unavailableReason !== void 0) {
     return [
       `${head} \u2014 the requested refresh failed (${pricing.unavailableReason}); costs below use cached prices.`
@@ -31351,14 +35257,14 @@ function renderMarkdown(query, days, pricing) {
 var NODE_SQLITE_MIN_VERSION = "22.5";
 function defaultIsExecutable(path6) {
   try {
-    accessSync2(path6, constants4.X_OK);
+    accessSync2(path6, constants5.X_OK);
     return statSync12(path6).isFile();
   } catch {
     return false;
   }
 }
 function defaultExecFile(file, args) {
-  return new Promise((resolve30, reject) => {
+  return new Promise((resolve33, reject) => {
     execFile7(file, [...args], { encoding: "utf8", windowsHide: true }, (error, stdout, stderr) => {
       if (error) {
         const failure = error;
@@ -31367,7 +35273,7 @@ function defaultExecFile(file, args) {
         reject(failure);
         return;
       }
-      resolve30({ stdout, stderr });
+      resolve33({ stdout, stderr });
     });
   });
 }
@@ -31379,7 +35285,7 @@ function resolveNodeFromPath(env, isExecutable = defaultIsExecutable) {
   for (const dir of pathValue.split(delimiter)) {
     if (dir === "") continue;
     for (const ext of extensions) {
-      const candidate = join39(dir, `node${ext}`);
+      const candidate = join41(dir, `node${ext}`);
       if (isExecutable(candidate)) return candidate;
     }
   }
@@ -31443,8 +35349,8 @@ async function queryWithCliFallback(dbPath, days, deps) {
   const env = deps?.env ?? process.env;
   const execFileAsync7 = deps?.execFile ?? defaultExecFile;
   const isExecutable = deps?.isExecutable ?? defaultIsExecutable;
-  const costScript = join39(__dirname, "..", "..", "scripts", "cost.mjs");
-  if (!existsSync30(costScript)) {
+  const costScript = join41(__dirname, "..", "..", "scripts", "cost.mjs");
+  if (!existsSync32(costScript)) {
     throw new Error(`CLI fallback script not found: ${costScript}`);
   }
   const node = resolveNodeExecutable(env, isExecutable);
@@ -31497,6 +35403,13 @@ async function queryWithCliFallback(dbPath, days, deps) {
     }
   };
 }
+function pricingOptionsFor(pricing, hostCatalog) {
+  if (pricing === void 0 && hostCatalog === void 0) return void 0;
+  return {
+    ...pricing ?? {},
+    ...hostCatalog === void 0 ? {} : { hostCatalog }
+  };
+}
 function createCostCommand(options) {
   const loadSqlite = options?.sqliteLoader ?? (async () => await import("node:sqlite"));
   const failure = (status, detail) => `status: ${status}
@@ -31538,7 +35451,8 @@ ${renderMarkdown(query, days, pricing)}`;
           `opencode.db not found (expected at ${expected}). No token history is available until opencode has stored session data.`
         );
       }
-      const pricing = args?.refreshPricing === true ? await forceRefreshPricing(options?.pricing) : loadPricing(options?.pricing).snapshot;
+      const pricingOptions = pricingOptionsFor(options?.pricing, options?.hostCatalog);
+      const pricing = args?.refreshPricing === true ? await forceRefreshPricing2(pricingOptions) : loadPricing2(pricingOptions).snapshot;
       const queryOptions = {
         pricing,
         ...args?.session === void 0 ? {} : { sessionRoot: args.session }
@@ -31574,7 +35488,7 @@ ${renderMarkdown(query, days, pricing)}`;
   };
   return {
     pantheon_cost: {
-      description: "Report input, output, cache and total token usage together with USD cost, by agent and phase, by model, and by session, in a rolling N \xD7 24-hour window from query time (read-only). Costs come from the models.dev catalog, cached on disk; a tool call reads the cache and never waits on the network unless refreshPricing is set. An unknown or unpriced model reads \u2014 and is excluded from the totals, never priced at zero, and the total says it is partial. Pass session:<id> to aggregate that root session plus its descendant sessions. Phase may be unknown on V2. Costs are catalog list prices, not an invoice. The report states the coverage window it actually covers and whether its prices are stale.",
+      description: "Report input, output, cache and total token usage together with USD cost, by agent and phase, by model, and by session, in a rolling N \xD7 24-hour window from query time (read-only). Costs come from the host model catalog when the host exposes one, otherwise from the models.dev catalog cached on disk; a tool call reads the cache and never waits on the network unless refreshPricing is set on a host without a catalog. An unknown or unpriced model reads \u2014 and is excluded from the totals, never priced at zero, and the total says it is partial. Pass session:<id> to aggregate that root session plus its descendant sessions. Phase may be unknown on V2. Costs are catalog list prices, not an invoice. The report states the coverage window it actually covers and whether its prices are stale.",
       args: costArgs,
       execute
     }
@@ -31585,7 +35499,7 @@ ${renderMarkdown(query, days, pricing)}`;
 import { z as z3 } from "zod";
 
 // src/pantheon/deepwork/plan-projection.ts
-import { join as join40 } from "node:path";
+import { join as join42 } from "node:path";
 function generateChatProjection(plan, cwd = process.cwd()) {
   const pendingDecisions = plan.decisions_needed.filter((d) => d.status === "pending");
   const totalTasks = plan.tasks.length;
@@ -31595,8 +35509,8 @@ function generateChatProjection(plan, cwd = process.cwd()) {
   const readyTasks = plan.tasks.filter((t) => t.state === "ready");
   const nextTask = inProgressTasks[0] || readyTasks[0] || plan.tasks.find((t) => t.state === "pending");
   const percent = totalTasks > 0 ? Math.round(doneTasks / totalTasks * 100) : 0;
-  const absPlanMd = join40(cwd, ".pantheon", "deepwork", plan.plan_id, "PLAN.md");
-  const absPlanJson = join40(cwd, ".pantheon", "deepwork", plan.plan_id, "plan.json");
+  const absPlanMd = join42(cwd, ".pantheon", "deepwork", plan.plan_id, "PLAN.md");
+  const absPlanJson = join42(cwd, ".pantheon", "deepwork", plan.plan_id, "plan.json");
   const lines = [];
   lines.push(`### Deepwork: ${plan.title} (\`${plan.plan_id}\`)`);
   lines.push(
@@ -31770,9 +35684,9 @@ function buildApprovalQuestion(plan) {
 }
 
 // src/pantheon/deepwork/plan-tracker.ts
-import { existsSync as existsSync31 } from "node:fs";
+import { existsSync as existsSync33 } from "node:fs";
 import { appendFile as appendFile4, mkdir as mkdir7, readdir, readFile as readFile7, rename as rename5, writeFile as writeFile3 } from "node:fs/promises";
-import { join as join41 } from "node:path";
+import { join as join43 } from "node:path";
 
 // src/pantheon/deepwork/plan-schema.ts
 import { z as z2 } from "zod";
@@ -31842,7 +35756,7 @@ var DeepworkPlanSchema = z2.object({
 
 // src/pantheon/deepwork/plan-tracker.ts
 function deepworkRootDir(cwd = process.cwd()) {
-  return join41(cwd, ".pantheon", "deepwork");
+  return join43(cwd, ".pantheon", "deepwork");
 }
 function deepworkPlanDir(cwd = process.cwd(), slug) {
   const safeSlug = String(slug ?? "").trim();
@@ -31851,16 +35765,16 @@ function deepworkPlanDir(cwd = process.cwd(), slug) {
       `Invalid deepwork plan slug "${slug}": path traversal or separator characters are not allowed`
     );
   }
-  return join41(deepworkRootDir(cwd), safeSlug);
+  return join43(deepworkRootDir(cwd), safeSlug);
 }
 function deepworkPlanJsonPath(cwd = process.cwd(), slug) {
-  return join41(deepworkPlanDir(cwd, slug), "plan.json");
+  return join43(deepworkPlanDir(cwd, slug), "plan.json");
 }
 function deepworkPlanMdPath(cwd = process.cwd(), slug) {
-  return join41(deepworkPlanDir(cwd, slug), "PLAN.md");
+  return join43(deepworkPlanDir(cwd, slug), "PLAN.md");
 }
 function deepworkJournalPath(cwd = process.cwd(), slug) {
-  return join41(deepworkPlanDir(cwd, slug), "journal.ndjson");
+  return join43(deepworkPlanDir(cwd, slug), "journal.ndjson");
 }
 function computeTaskReadiness(plan) {
   const doneIds = new Set(plan.tasks.filter((t) => t.state === "done").map((t) => t.id));
@@ -32057,8 +35971,8 @@ async function withPlanLock(cwd, slug, fn) {
   const key = `${cwd}::${slug}`;
   const prev = planLocks.get(key) ?? Promise.resolve();
   let resolveCurrent;
-  const current = new Promise((resolve30) => {
-    resolveCurrent = resolve30;
+  const current = new Promise((resolve33) => {
+    resolveCurrent = resolve33;
   });
   planLocks.set(key, current);
   try {
@@ -32264,7 +36178,7 @@ async function resolvePlanDecision(cwd = process.cwd(), slug, decisionId, chosen
 }
 async function listPlans(cwd = process.cwd()) {
   const root = deepworkRootDir(cwd);
-  if (!existsSync31(root)) return [];
+  if (!existsSync33(root)) return [];
   const entries = await readdir(root, { withFileTypes: true });
   const result = [];
   for (const entry of entries) {
@@ -32564,7 +36478,7 @@ ${JSON.stringify(todoPayload, null, 2)}
 
 // src/pantheon/hashline/tool.ts
 import { readFile as readFile8, rename as rename6, rm, writeFile as writeFile4 } from "node:fs/promises";
-import { isAbsolute as isAbsolute8, resolve as resolve28, sep as sep13 } from "node:path";
+import { isAbsolute as isAbsolute9, resolve as resolve31, sep as sep14 } from "node:path";
 import { z as z4 } from "zod";
 var hashlineEditOpArgs = {
   op: z4.enum(["replace", "append", "prepend", "delete"]),
@@ -32578,10 +36492,10 @@ var hashlineEditArgs = {
   edits: z4.array(z4.object(hashlineEditOpArgs)).min(1)
 };
 function resolveFile(file, ctx, fallbackDir) {
-  if (isAbsolute8(file)) return { ok: true, file: resolve28(file) };
-  const base = resolve28(resolveToolCwd(ctx, fallbackDir));
-  const resolved = resolve28(base, file);
-  if (resolved !== base && !resolved.startsWith(base + sep13)) {
+  if (isAbsolute9(file)) return { ok: true, file: resolve31(file) };
+  const base = resolve31(resolveToolCwd(ctx, fallbackDir));
+  const resolved = resolve31(base, file);
+  if (resolved !== base && !resolved.startsWith(base + sep14)) {
     return {
       ok: false,
       error: `hashline_edit: file "${file}" escapes the worktree (resolved to "${resolved}") \u2014 path containment denied`
@@ -32701,7 +36615,7 @@ var GATE_STATUSES2 = /* @__PURE__ */ new Set([
   "human_approval_required",
   "unresolved"
 ]);
-function isRecord21(value) {
+function isRecord27(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function gateOutcome(gate, label) {
@@ -32715,8 +36629,8 @@ function gateOutcome(gate, label) {
   return { decision: "refusal", reason: "gate.unresolved" };
 }
 function evaluateComplexityPoint(input, sink) {
-  const complexity = isRecord21(input) ? input.complexity : void 0;
-  const rawGate = isRecord21(input) ? input.gateStatus : void 0;
+  const complexity = isRecord27(input) ? input.complexity : void 0;
+  const rawGate = isRecord27(input) ? input.gateStatus : void 0;
   const classified = classifyLocalDecisionComplexity(
     complexity
   );
@@ -32828,10 +36742,10 @@ function createV2LocalDecisionDefinition(options = {}) {
 
 // src/pantheon/model-command.ts
 import { randomBytes as randomBytes2 } from "node:crypto";
-import { constants as constants5 } from "node:fs";
-import { lstat as lstat2, mkdir as mkdir8, open as open3, rename as rename7, unlink as unlink4 } from "node:fs/promises";
+import { constants as constants6 } from "node:fs";
+import { lstat as lstat2, mkdir as mkdir8, open as open4, rename as rename7, unlink as unlink4 } from "node:fs/promises";
 import { homedir as homedir11 } from "node:os";
-import { basename as basename9, dirname as dirname19, join as join42, resolve as resolve29 } from "node:path";
+import { basename as basename9, dirname as dirname20, join as join44, resolve as resolve32 } from "node:path";
 import { z as z5 } from "zod";
 var MODEL_REF_PATTERN2 = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._:+-]*$/;
 var SAFE_PRESET_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -32851,7 +36765,7 @@ var ModelCommandError = class extends Error {
     this.name = "ModelCommandError";
   }
 };
-var NO_FOLLOW = constants5.O_NOFOLLOW ?? 0;
+var NO_FOLLOW = constants6.O_NOFOLLOW ?? 0;
 var PERMISSION_MASK = 4095;
 var DEFAULT_FILE_MODE = 384;
 var pathLocks = /* @__PURE__ */ new Map();
@@ -32884,7 +36798,7 @@ async function readRegularFile(path6, label) {
   if (stats === void 0) return void 0;
   let file;
   try {
-    file = await open3(path6, constants5.O_RDONLY | NO_FOLLOW);
+    file = await open4(path6, constants6.O_RDONLY | NO_FOLLOW);
     const openedStats = await file.stat();
     if (!openedStats.isFile()) throw new ModelCommandError(`${label} must be a regular file`);
     return {
@@ -32903,7 +36817,7 @@ async function readRegularFile(path6, label) {
 async function syncDirectory(path6) {
   let directory;
   try {
-    directory = await open3(path6, constants5.O_RDONLY | NO_FOLLOW);
+    directory = await open4(path6, constants6.O_RDONLY | NO_FOLLOW);
     const stats = await directory.stat();
     if (!stats.isDirectory()) {
       throw new ModelCommandError("configuration directory is not a directory");
@@ -32916,13 +36830,13 @@ async function syncDirectory(path6) {
   }
 }
 async function createTemporaryFile(path6) {
-  const directory = dirname19(path6);
+  const directory = dirname20(path6);
   const prefix = `.${basename9(path6)}.tmp-`;
-  const flags = constants5.O_WRONLY | constants5.O_CREAT | constants5.O_EXCL | NO_FOLLOW;
+  const flags = constants6.O_WRONLY | constants6.O_CREAT | constants6.O_EXCL | NO_FOLLOW;
   for (let attempt = 0; attempt < 10; attempt += 1) {
-    const temporaryPath = join42(directory, `${prefix}${randomBytes2(16).toString("hex")}`);
+    const temporaryPath = join44(directory, `${prefix}${randomBytes2(16).toString("hex")}`);
     try {
-      return { path: temporaryPath, file: await open3(temporaryPath, flags, DEFAULT_FILE_MODE) };
+      return { path: temporaryPath, file: await open4(temporaryPath, flags, DEFAULT_FILE_MODE) };
     } catch (error) {
       if (errorCode2(error) !== "EEXIST") throw error;
     }
@@ -32956,7 +36870,7 @@ async function atomicReplace(path6, content, mode, label, expectedExists) {
     }
     await rename7(temporaryPath, path6);
     renamed = true;
-    await syncDirectory(dirname19(path6));
+    await syncDirectory(dirname20(path6));
   } finally {
     await temporaryFile?.close().catch(() => void 0);
     if (temporaryPath !== void 0 && !renamed) {
@@ -32987,30 +36901,30 @@ function envValue(options) {
   return options.env ?? process.env;
 }
 function projectConfigPath(options) {
-  return options.projectConfigPath ?? join42(options.cwd ?? process.cwd(), "opencode.json");
+  return options.projectConfigPath ?? join44(options.cwd ?? process.cwd(), "opencode.json");
 }
 function defaultGlobalConfigPath(options) {
   const env = envValue(options);
   const home = env.HOME?.trim() || homedir11();
-  const xdg = env.XDG_CONFIG_HOME?.trim() || join42(home, ".config");
-  return join42(xdg, "opencode", "opencode.json");
+  const xdg = env.XDG_CONFIG_HOME?.trim() || join44(home, ".config");
+  return join44(xdg, "opencode", "opencode.json");
 }
 function globalConfigCandidates(options) {
   if (options.globalConfigPath !== void 0) return [options.globalConfigPath];
   const canonical = defaultGlobalConfigPath(options);
   const home = envValue(options).HOME?.trim() || homedir11();
-  const legacy = join42(home, ".opencode", "opencode.json");
+  const legacy = join44(home, ".opencode", "opencode.json");
   return [.../* @__PURE__ */ new Set([canonical, legacy])];
 }
 function activePresetCandidatesList(options) {
   if (options.activePresetCandidates !== void 0) {
-    return options.activePresetCandidates.map((p) => resolve29(p));
+    return options.activePresetCandidates.map((p) => resolve32(p));
   }
-  const projectPreset = join42(dirname19(projectConfigPath(options)), ".pantheon", "active-preset.json");
+  const projectPreset = join44(dirname20(projectConfigPath(options)), ".pantheon", "active-preset.json");
   const globalPresets = globalConfigCandidates(options).map(
-    (p) => join42(dirname19(p), ".pantheon", "active-preset.json")
+    (p) => join44(dirname20(p), ".pantheon", "active-preset.json")
   );
-  return [...new Set([projectPreset, ...globalPresets].map((p) => resolve29(p)))];
+  return [...new Set([projectPreset, ...globalPresets].map((p) => resolve32(p)))];
 }
 function presetPathForScope(options, scope) {
   const candidates = activePresetCandidatesList(options);
@@ -33022,7 +36936,7 @@ function presetPathForScope(options, scope) {
   const second = candidates[1];
   if (second) return second;
   const globalCandidates = globalConfigCandidates(options).map(
-    (p) => resolve29(join42(dirname19(p), ".pantheon", "active-preset.json"))
+    (p) => resolve32(join44(dirname20(p), ".pantheon", "active-preset.json"))
   );
   const fallback = globalCandidates[0] ?? candidates[0];
   if (!fallback) throw new ModelCommandError("global preset path is unavailable");
@@ -33048,10 +36962,10 @@ async function readActivePresetRaw(path6, label) {
   }
 }
 async function readV2ActivePresetRaw(path6, label, fileSystem = {
-  open: async (filePath, flags) => open3(filePath, flags)
+  open: async (filePath, flags) => open4(filePath, flags)
 }) {
-  const noFollowFlag = constants5.O_NOFOLLOW;
-  const nonBlockFlag = constants5.O_NONBLOCK;
+  const noFollowFlag = constants6.O_NOFOLLOW;
+  const nonBlockFlag = constants6.O_NONBLOCK;
   if (noFollowFlag === void 0 || noFollowFlag === 0 || nonBlockFlag === void 0 || nonBlockFlag === 0) {
     throw new ModelCommandError(
       `${label} cannot be read securely on this platform; configuration was not changed`
@@ -33059,7 +36973,7 @@ async function readV2ActivePresetRaw(path6, label, fileSystem = {
   }
   let file;
   try {
-    file = await fileSystem.open(path6, constants5.O_RDONLY | noFollowFlag | nonBlockFlag);
+    file = await fileSystem.open(path6, constants6.O_RDONLY | noFollowFlag | nonBlockFlag);
     const openedStats = await file.stat();
     if (!openedStats.isFile()) {
       throw new ModelCommandError(
@@ -33152,7 +37066,7 @@ function validateMutationAuthorization(args, scope) {
 }
 async function writeActivePresetAtomically(path6, data, current) {
   const backupPath = `${path6}.bak`;
-  await mkdir8(dirname19(path6), { recursive: true });
+  await mkdir8(dirname20(path6), { recursive: true });
   const originalMode = current.mode ?? DEFAULT_FILE_MODE;
   const backupMode = originalMode & 384;
   const backup = await regularPath(backupPath, "configuration backup");
@@ -33908,18 +37822,33 @@ function createStrategyTool(fallbackDir) {
 }
 
 // src/pantheon/tools.ts
+function projectHostToolCalls(context) {
+  try {
+    if (!hasToolCall(context)) return void 0;
+    if (typeof context !== "object" || context === null) return void 0;
+    const tool2 = context.tool;
+    return typeof tool2 === "object" && tool2 !== null ? tool2 : void 0;
+  } catch {
+    return void 0;
+  }
+}
 function toolContext(context) {
   const ctx = context ?? {};
+  const hostToolCalls = projectHostToolCalls(context);
   return {
     sessionID: typeof ctx.sessionID === "string" ? ctx.sessionID : "v2-unknown",
     // Spread rather than assign `undefined`: the project compiles with
     // exactOptionalPropertyTypes, so an explicit undefined is not assignable.
     ...typeof ctx.directory === "string" ? { directory: ctx.directory } : {},
     ...typeof ctx.worktree === "string" ? { worktree: ctx.worktree } : {},
-    ...typeof ctx.agent === "string" ? { agent: ctx.agent } : {}
+    ...typeof ctx.agent === "string" ? { agent: ctx.agent } : {},
+    // 2.6 execution-context capability: `context.tool.call` is preserved on
+    // the structural tool context so Pantheon tools can route native
+    // question/read calls through the host (fallback stays tool-local).
+    ...hostToolCalls !== void 0 ? { tool: hostToolCalls } : {}
   };
 }
-function errorText(prefix, err) {
+function errorText2(prefix, err) {
   return `${prefix}: ${err instanceof Error ? err.message : String(err)}`;
 }
 var HASHLINE_EDIT_INPUT = {
@@ -33967,7 +37896,7 @@ var HASHLINE_EDIT_INPUT = {
   }
 };
 var HASHLINE_OPS = /* @__PURE__ */ new Set(["replace", "append", "prepend", "delete"]);
-function isRecord22(value) {
+function isRecord28(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function coerceHashlineEditArgs(input) {
@@ -33981,7 +37910,7 @@ function coerceHashlineEditArgs(input) {
   }
   const edits = [];
   for (const [i, raw] of rawEdits.entries()) {
-    if (!isRecord22(raw)) {
+    if (!isRecord28(raw)) {
       return { ok: false, error: `hashline_edit: edit (index ${i}) must be an object` };
     }
     const op = raw.op;
@@ -34041,7 +37970,7 @@ function createHashlineEditExecutor(fallbackDir) {
     try {
       result = await hashlineTool.execute(coerced.args, ctx);
     } catch (err) {
-      return { output: errorText("hashline_edit failed", err) };
+      return { output: errorText2("hashline_edit failed", err) };
     }
     if (typeof result === "string") return { output: result };
     return {
@@ -34093,23 +38022,31 @@ function coerceRefreshPricing(value) {
   }
   return { ok: true, refreshPricing: value };
 }
-var costCommand = createCostCommand();
-async function executeCost(input, context) {
-  const days = coerceDays(input.days);
-  if (!days.ok) return { output: days.error };
-  const session = coerceSession(input.session);
-  if (!session.ok) return { output: session.error };
-  const refreshPricing = coerceRefreshPricing(input.refreshPricing);
-  if (!refreshPricing.ok) return { output: refreshPricing.error };
-  const output = await costCommand.pantheon_cost.execute(
-    {
-      ...days.days === void 0 ? {} : { days: days.days },
-      ...session.session === void 0 ? {} : { session: session.session },
-      ...refreshPricing.refreshPricing === void 0 ? {} : { refreshPricing: refreshPricing.refreshPricing }
-    },
-    toolContext(context)
-  );
-  return { output };
+function createCostTool(hostCatalog) {
+  const costCommand = createCostCommand(hostCatalog === void 0 ? void 0 : { hostCatalog });
+  return {
+    name: "pantheon_cost",
+    description: "Report token usage and USD cost by agent and phase, by model, and by session, over the last N days from opencode.db (read-only). Costs come from the host model catalog when the host exposes one, otherwise from the models.dev catalog cached on disk: a call never waits on the network unless refreshPricing is set and the host catalog is unavailable, a stale cache is refreshed in the background and the report says so, and an unpriced model reads \u2014 and is excluded from the totals, which then say partial. Pass session=<root session id> to aggregate that session plus its descendant sessions. Phase may be unknown; costs are catalog list prices, not an invoice.",
+    input: COST_INPUT,
+    output: {},
+    execute: async (input, context) => {
+      const days = coerceDays(input.days);
+      if (!days.ok) return { output: days.error };
+      const session = coerceSession(input.session);
+      if (!session.ok) return { output: session.error };
+      const refreshPricing = coerceRefreshPricing(input.refreshPricing);
+      if (!refreshPricing.ok) return { output: refreshPricing.error };
+      const output = await costCommand.pantheon_cost.execute(
+        {
+          ...days.days === void 0 ? {} : { days: days.days },
+          ...session.session === void 0 ? {} : { session: session.session },
+          ...refreshPricing.refreshPricing === void 0 ? {} : { refreshPricing: refreshPricing.refreshPricing }
+        },
+        toolContext(context)
+      );
+      return { output };
+    }
+  };
 }
 var MODEL_INPUT = {
   type: "object",
@@ -34252,11 +38189,11 @@ function resolveShellBin() {
       "C:\\Program Files (x86)\\Git\\bin\\bash.exe"
     ];
     for (const candidate of gitBashCandidates) {
-      if (existsSync32(candidate)) return candidate;
+      if (existsSync34(candidate)) return candidate;
     }
     return process.env.COMSPEC || "cmd.exe";
   }
-  return existsSync32("/bin/bash") ? "/bin/bash" : "/bin/sh";
+  return existsSync34("/bin/bash") ? "/bin/bash" : "/bin/sh";
 }
 var SHELL_BIN = resolveShellBin();
 var SHELL_INPUT = {
@@ -34311,7 +38248,7 @@ function createShellTool(fallbackDir) {
   };
 }
 var shellTool = createShellTool();
-function createV2ToolDefinitions(visionRuntime, shadow = {}, jevRuntime, hostLocationDirectory) {
+function createV2ToolDefinitions(visionRuntime, shadow = {}, jevRuntime, hostLocationDirectory, hostCatalog) {
   const definitions = [
     {
       name: "hashline_edit",
@@ -34320,13 +38257,7 @@ function createV2ToolDefinitions(visionRuntime, shadow = {}, jevRuntime, hostLoc
       output: {},
       execute: createHashlineEditExecutor(hostLocationDirectory)
     },
-    {
-      name: "pantheon_cost",
-      description: "Report token usage and USD cost by agent and phase, by model, and by session, over the last N days from opencode.db (read-only). Costs come from the models.dev catalog cached on disk: a call reads that cache and never waits on the network unless refreshPricing is set, a stale cache is refreshed in the background and the report says so, and an unpriced model reads \u2014 and is excluded from the totals, which then say partial. Pass session=<root session id> to aggregate that session plus its descendant sessions. Phase may be unknown; costs are catalog list prices, not an invoice.",
-      input: COST_INPUT,
-      output: {},
-      execute: executeCost
-    },
+    createCostTool(hostCatalog),
     {
       name: "pantheon_model",
       description: 'Show, set, or reset explicit per-agent project-scoped model overrides in active-preset.json. Ignores static preset names and PANTHEON_MODEL_PRESET; no wizard or implicit model selection. Global overrides are not read or written; future global support requires separate explicit authorization. Pass action="status" to read project-scoped overrides. Never writes .env or top-level model/small_model.',
@@ -34453,14 +38384,6 @@ function normalizeSystemToParts(system) {
 }
 var compactionChannelWarned = false;
 var idleEnforcerFailureLogged = false;
-function appendSystemBlocks(target, blocks) {
-  if (target == null || blocks.length === 0) return false;
-  const normalized = normalizeSystemToParts(target.system);
-  if (normalized == null) return false;
-  if (typeof target.system === "string") target.system = normalized;
-  for (const block of blocks) normalized.push({ type: "text", text: block });
-  return true;
-}
 function markUnsupported(feature) {
   if (!V2_UNSUPPORTED_FEATURES.includes(feature)) {
     V2_UNSUPPORTED_FEATURES.push(feature);
@@ -34506,6 +38429,25 @@ function recordHostProbe(facts) {
 }
 var idleTodoEnforcer;
 var activeGoalLoopRunner;
+var activeStepHookAdapter;
+var pluginStepHandlerCount = 0;
+var pluginStepHandlerLastSessionID;
+var activeHostAutomationsBridge;
+var hostAutomationsProbeLogged = false;
+function getHostAutomationsBridgeForTests() {
+  return activeHostAutomationsBridge;
+}
+function getHostAutomationsProbeLoggedForTests() {
+  return hostAutomationsProbeLogged;
+}
+function getStepHookTelemetryForTests() {
+  if (activeStepHookAdapter === void 0) return void 0;
+  return {
+    ...activeStepHookAdapter.telemetry(),
+    pluginHandlerCount: pluginStepHandlerCount,
+    pluginHandlerLastSessionID: pluginStepHandlerLastSessionID
+  };
+}
 var hostVersionUnknownLogged = false;
 var runtimeOverrides = {};
 var runtimeOverridesLoadedForDir;
@@ -34517,7 +38459,7 @@ function loadRuntimeOverrides(workspaceDir) {
   try {
     const read = (filePath) => {
       try {
-        return readFileSync32(filePath, "utf8");
+        return readFileSync33(filePath, "utf8");
       } catch {
         return void 0;
       }
@@ -34569,7 +38511,12 @@ function installV2TodoEnforcer(context) {
   idleTodoEnforcer = todoEnforcer;
   return todoEnforcer;
 }
+var canonicalRosterOverride;
+function setCanonicalRosterForTests(roster) {
+  canonicalRosterOverride = roster === null ? void 0 : roster;
+}
 function readCanonicalRoster() {
+  if (canonicalRosterOverride !== void 0) return canonicalRosterOverride;
   try {
     const candidates = [
       fileURLToPath7(new URL("agents/roster.json", import.meta.url)),
@@ -34580,8 +38527,8 @@ function readCanonicalRoster() {
       path5.join(process.cwd(), "src", "agents", "roster.json")
     ];
     for (const p of candidates) {
-      if (existsSync33(p)) {
-        const raw = readFileSync32(p, "utf8");
+      if (existsSync35(p)) {
+        const raw = readFileSync33(p, "utf8");
         const data = JSON.parse(raw);
         if (data && typeof data.agents === "object") return data.agents;
       }
@@ -34599,6 +38546,55 @@ var LEGACY_AGENT_IDS = /* @__PURE__ */ new Set([
   "prometheus",
   "talos"
 ]);
+function readHostDefaultProbe(draft) {
+  const probe = { found: false, explicit: false, freshInstall: false };
+  try {
+    const raw = draft;
+    const recordDefaultValue = (value) => {
+      if (typeof value === "string") {
+        probe.found = true;
+        if (value.trim().length > 0) probe.explicit = true;
+      } else if (value === void 0 || value === null) {
+        probe.found = true;
+      }
+    };
+    for (const getterName of ["getDefaultAgent", "getDefault"]) {
+      const candidate = raw[getterName];
+      if (typeof candidate === "function") {
+        try {
+          recordDefaultValue(candidate.call(draft));
+        } catch {
+        }
+        break;
+      }
+    }
+    const inspectSource = (source) => {
+      if (typeof source !== "object" || source === null) return;
+      const record2 = source;
+      for (const key of ["defaultAgent", "default_agent", "currentDefault"]) {
+        if (Object.hasOwn(record2, key)) {
+          recordDefaultValue(record2[key]);
+        }
+      }
+      for (const key of ["freshInstall", "fresh_install"]) {
+        if (Object.hasOwn(record2, key) && record2[key] === true) {
+          probe.freshInstall = true;
+        }
+      }
+    };
+    inspectSource(raw);
+    for (const key of ["metadata", "config", "state"]) {
+      if (Object.hasOwn(raw, key)) inspectSource(raw[key]);
+    }
+  } catch {
+  }
+  return probe;
+}
+function shouldSetZeusDefault(draft) {
+  const probe = readHostDefaultProbe(draft);
+  if (probe.found) return !probe.explicit;
+  return probe.freshInstall;
+}
 function transformAgents(draft) {
   let agents;
   try {
@@ -34628,12 +38624,26 @@ function transformAgents(draft) {
     if (modelConfiguration.warnings.length > 0) {
       markUnsupported("agent-model-overrides");
     }
-    applyModelOverrides(draft, modelConfiguration.overrides);
   } catch {
     markUnsupported("agent-model-overrides");
   }
   try {
     const roster = readCanonicalRoster();
+    const rosterIds = new Set(Object.keys(roster));
+    if (rosterIds.size === 0) {
+      markUnsupported("agent-transform-roster");
+    }
+    const rosterOverrides = {};
+    for (const [id, override] of Object.entries(configuredOverrides)) {
+      if (rosterIds.has(id)) rosterOverrides[id] = override;
+    }
+    if (Object.keys(rosterOverrides).length > 0) {
+      try {
+        applyModelOverrides(draft, rosterOverrides);
+      } catch {
+        markUnsupported("agent-model-overrides");
+      }
+    }
     const seenIds = /* @__PURE__ */ new Set();
     for (const agent of agents) {
       if (agent?.id) seenIds.add(agent.id);
@@ -34670,7 +38680,7 @@ function transformAgents(draft) {
                 req.body.reasoning_effort = def.reasoning_effort;
               }
             }
-            const override = configuredOverrides[id];
+            const override = rosterOverrides[id];
             if (override) {
               applyModelOverride(current, override);
             }
@@ -34682,28 +38692,36 @@ function transformAgents(draft) {
       }
     }
     try {
-      if (typeof draft.default === "function") draft.default("zeus");
+      if (typeof draft.default === "function" && rosterIds.has("zeus") && shouldSetZeusDefault(draft)) {
+        draft.default("zeus");
+      }
     } catch {
     }
-    for (const agent of agents) {
-      draft.update(agent.id, (current) => {
+    if (typeof draft.update === "function") {
+      for (const agent of agents) {
+        if (!agent?.id || !rosterIds.has(agent.id)) continue;
         try {
-          const sys = current.system;
-          if (typeof sys === "string" && sys.includes(POLICY_MARKER)) {
-          } else if (typeof sys === "string" && sys) {
-            current.system = `${sys}
+          draft.update(agent.id, (current) => {
+            try {
+              const sys = current.system;
+              if (typeof sys === "string" && sys.includes(POLICY_MARKER)) {
+              } else if (typeof sys === "string" && sys) {
+                current.system = `${sys}
 
 ${POLICY}`;
-          } else if (sys == null || sys === "") {
-            current.system = POLICY;
-          } else if (typeof sys === "object") {
-          } else {
-            current.system = POLICY;
-          }
+              } else if (sys == null || sys === "") {
+                current.system = POLICY;
+              } else if (typeof sys === "object") {
+              } else {
+                current.system = POLICY;
+              }
+            } catch {
+            }
+            if (agent.id === "zeus") current.mode = "primary";
+          });
         } catch {
         }
-        if (agent.id === "zeus") current.mode = "primary";
-      });
+      }
     }
   } catch {
     markUnsupported("agent-transform");
@@ -34762,7 +38780,7 @@ function resolveCanonicalCommandsDir() {
     path5.join(activeHostWorkspaceDir ?? process.cwd(), "src", "commands")
   ];
   for (const candidate of candidates) {
-    if (existsSync33(candidate)) return candidate;
+    if (existsSync35(candidate)) return candidate;
   }
   return void 0;
 }
@@ -34771,8 +38789,8 @@ function readCanonicalCommandTemplate(commandName, fallbackDescription) {
     const dir = resolveCanonicalCommandsDir();
     if (dir) {
       const mdPath = path5.join(dir, `${commandName}.md`);
-      if (existsSync33(mdPath)) {
-        const raw = readFileSync32(mdPath, "utf8");
+      if (existsSync35(mdPath)) {
+        const raw = readFileSync33(mdPath, "utf8");
         const body = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "").trim();
         if (body) return body;
       }
@@ -34799,7 +38817,7 @@ function discoverWorkflowManifestsForTransform() {
       fileURLToPath7(new URL("../workflows", import.meta.url)),
       path5.join(activeHostWorkspaceDir ?? process.cwd(), "src", "workflows")
     ];
-    const builtinDir = builtinCandidates.find((candidate) => existsSync33(candidate));
+    const builtinDir = builtinCandidates.find((candidate) => existsSync35(candidate));
     const projectDir = path5.join(activeHostWorkspaceDir ?? process.cwd(), ".opencode", "workflows");
     return discoverWorkflowManifests({
       ...builtinDir !== void 0 ? { builtinDir } : {},
@@ -34920,7 +38938,7 @@ function transformReferences(draft) {
     fileURLToPath7(new URL("../../AGENTS.md", import.meta.url)),
     fileURLToPath7(new URL("../../../AGENTS.md", import.meta.url))
   ];
-  const resolvedPath = candidates.find((p) => existsSync33(p)) ?? fileURLToPath7(new URL("../AGENTS.md", import.meta.url));
+  const resolvedPath = candidates.find((p) => existsSync35(p)) ?? fileURLToPath7(new URL("../AGENTS.md", import.meta.url));
   draft.add("pantheon-agents", {
     type: "local",
     path: resolvedPath,
@@ -34937,7 +38955,7 @@ function resolveCanonicalSkillsDir() {
     path5.join(activeHostWorkspaceDir ?? process.cwd(), "src", "skills")
   ];
   for (const candidate of candidates) {
-    if (existsSync33(candidate)) return candidate;
+    if (existsSync35(candidate)) return candidate;
   }
   return void 0;
 }
@@ -34970,10 +38988,10 @@ function transformSkills(draft) {
         if (!entry.isDirectory()) continue;
         const skillId = entry.name;
         const skillMdPath = path5.join(skillsDir, skillId, "SKILL.md");
-        if (!existsSync33(skillMdPath)) continue;
+        if (!existsSync35(skillMdPath)) continue;
         try {
           if (typeof editor.get === "function" && editor.get(skillId)) continue;
-          const content = readFileSync32(skillMdPath, "utf8");
+          const content = readFileSync33(skillMdPath, "utf8");
           const { name, description } = parseSkillFrontmatter(content, skillId);
           editor.add({
             id: skillId,
@@ -35089,6 +39107,7 @@ async function registerV2Tools(context, boundedRead, jevRuntime, lifecycle) {
   if (!toolCtx?.transform) {
     return false;
   }
+  const hostCatalog = await readHostModelCatalog(context);
   try {
     const model = host.model;
     const modelListFn = model?.list;
@@ -35110,9 +39129,13 @@ async function registerV2Tools(context, boundedRead, jevRuntime, lifecycle) {
         ...host.session !== void 0 ? { sessionDomain: host.session } : {}
       },
       runtime,
-      host.location?.directory
+      host.location?.directory,
+      hostCatalog
     );
     if (boundedRead !== void 0) toolDefs.push(boundedRead);
+    if (activeHostAutomationsBridge !== void 0) {
+      toolDefs.push(createHostAutomationsToolDefinition(activeHostAutomationsBridge));
+    }
     const p11Sink = createTelemetrySink();
     p11TelemetrySink = p11Sink;
     const registration = await toolCtx.transform((draft) => {
@@ -35473,7 +39496,7 @@ function appendV2HookLog(line) {
   if (body === "") return false;
   try {
     const dir = path5.join(process.cwd(), ".pantheon", "logs");
-    mkdirSync19(dir, { recursive: true });
+    mkdirSync20(dir, { recursive: true });
     appendFileSync3(path5.join(dir, "hooks.log"), `${body}
 `, "utf8");
     return true;
@@ -35652,7 +39675,7 @@ async function registerV2ToolHooks(context, subagentOrigins, boundedReadOrigins,
   let registered = false;
   let beforeRegistered = false;
   try {
-    const beforeReg = await toolCtx.hook("execute.before", async (event) => {
+    const beforeHandler = async (event) => {
       if (lifecycle?.isDisposed()) return;
       const benchStartedAt = Date.now();
       const { input, output, agent } = adaptV2ExecuteBeforeEvent(event);
@@ -35690,6 +39713,10 @@ async function registerV2ToolHooks(context, subagentOrigins, boundedReadOrigins,
           const gSessionID = typeof input.sessionID === "string" ? input.sessionID : "";
           const gHash = guardrailVerdict.approvalHash ?? "";
           if (!(gSessionID !== "" && gHash !== "" && hasApproval(gSessionID, gHash))) {
+            const guardrailMarker = guardrailVerdict.approvalMarker ?? (gHash !== "" ? `guardrail-approval-${gHash.slice(0, 12)}` : "guardrail-approval");
+            if (isNonInteractiveApprovalMode()) {
+              throw new Error(formatNonInteractiveApprovalError(guardrailMarker));
+            }
             try {
               if (gSessionID !== "" && gHash !== "") {
                 createApprovalCheckpoint({
@@ -35700,7 +39727,25 @@ async function registerV2ToolHooks(context, subagentOrigins, boundedReadOrigins,
               }
             } catch {
             }
-            throw new Error(guardrailVerdict.message);
+            const gFormResult = gSessionID !== "" && gHash !== "" ? await requestApprovalViaForm(host, {
+              sessionID: gSessionID,
+              actionHash: gHash,
+              kind: "guardrail",
+              marker: guardrailVerdict.approvalMarker ?? `guardrail-approval-${gHash.slice(0, 12)}`,
+              tool: input.tool,
+              ...guardrailVerdict.message !== void 0 ? { description: guardrailVerdict.message } : {}
+            }) : void 0;
+            if (gFormResult !== void 0 && gFormResult.fallthrough === false) {
+              if (!isApprovedFormDecision(gFormResult)) {
+                throw new Error(
+                  `[guardrail] aprova\xE7\xE3o n\xE3o concedida pelo formul\xE1rio do host (${gFormResult.decision}): ${guardrailVerdict.message ?? "edi\xE7\xE3o bloqueada"}`
+                );
+              }
+              const resolved = resolveApprovalAnswer(gSessionID, gHash);
+              if (!resolved.allowed) throw new Error(guardrailVerdict.message);
+            } else {
+              throw new Error(guardrailVerdict.message);
+            }
           }
         }
         const reproAgent = agent !== void 0 ? normalizeDelegationAgent(agent) : void 0;
@@ -35760,6 +39805,10 @@ async function registerV2ToolHooks(context, subagentOrigins, boundedReadOrigins,
             }
             const verdict = await j1Observer(event);
             if (verdict?.block === true) {
+              const j1Marker = j1ApprovalMarker(inputHash);
+              if (isNonInteractiveApprovalMode()) {
+                throw new Error(formatNonInteractiveApprovalError(j1Marker));
+              }
               try {
                 if (sessionID !== "") {
                   createApprovalCheckpoint({
@@ -35770,8 +39819,28 @@ async function registerV2ToolHooks(context, subagentOrigins, boundedReadOrigins,
                 }
               } catch {
               }
+              const j1FormResult = sessionID !== "" ? await requestApprovalViaForm(host, {
+                sessionID,
+                actionHash: inputHash,
+                kind: "j1",
+                marker: j1Marker,
+                title: "Aprova\xE7\xE3o necess\xE1ria: chamada de alto risco (J1)",
+                description: `Risco ${verdict.riskScore?.toFixed(2)} >= threshold. Ferramenta: ${typeof enforceEvent.tool === "string" ? enforceEvent.tool : "desconhecida"}. Aprovar esta exata chamada?`,
+                ...typeof enforceEvent.tool === "string" ? { tool: enforceEvent.tool } : {}
+              }) : void 0;
+              if (j1FormResult !== void 0 && j1FormResult.fallthrough === false) {
+                if (isApprovedFormDecision(j1FormResult)) {
+                  const resolved = resolveApprovalAnswer(sessionID, inputHash);
+                  if (resolved.allowed) {
+                    return;
+                  }
+                }
+                throw new Error(
+                  `[J1 enforce] risco ${verdict.riskScore?.toFixed(2)} >= threshold \u2014 aprova\xE7\xE3o n\xE3o concedida pelo formul\xE1rio do host (${j1FormResult.decision}); siga sem o passo arriscado ou entregue a execu\xE7\xE3o manual ao usu\xE1rio.`
+                );
+              }
               throw new Error(
-                `[J1 enforce] risco ${verdict.riskScore?.toFixed(2)} >= threshold \u2014 APROVA\xC7\xC3O EXPL\xCDCITA NECESS\xC1RIA: use a tool question com o nome "${j1ApprovalMarker(inputHash)}" perguntando ao USU\xC1RIO se aprova esta exata chamada (apresente a ferramenta e o que ela faria, sem execut\xE1-la nem contorn\xE1-la). Se ele aprovar, reintente a MESMA chamada \u2014 ela passar\xE1. Se ele recusar, siga sem o passo arriscado ou entregue a execu\xE7\xE3o manual a ele.`
+                `[J1 enforce] risco ${verdict.riskScore?.toFixed(2)} >= threshold \u2014 APROVA\xC7\xC3O EXPL\xCDCITA NECESS\xC1RIA: use a tool question com o nome "${j1Marker}" perguntando ao USU\xC1RIO se aprova esta exata chamada (apresente a ferramenta e o que ela faria, sem execut\xE1-la nem contorn\xE1-la). Se ele aprovar, reintente a MESMA chamada \u2014 ela passar\xE1. Se ele recusar, siga sem o passo arriscado ou entregue a execu\xE7\xE3o manual a ele.`
               );
             }
           } else {
@@ -35792,7 +39861,8 @@ async function registerV2ToolHooks(context, subagentOrigins, boundedReadOrigins,
       } finally {
         logBenchHookTiming("before", event, benchStartedAt);
       }
-    });
+    };
+    const beforeReg = await toolCtx.hook("execute.before", beforeHandler);
     lifecycle?.trackRegistration(beforeReg);
     registered = true;
     beforeRegistered = true;
@@ -36100,6 +40170,11 @@ var plugin = define({
   async setup(context) {
     const hostFacts = probeHostCapabilities(context);
     recordHostProbe(hostFacts);
+    activeStepHookAdapter = void 0;
+    pluginStepHandlerCount = 0;
+    pluginStepHandlerLastSessionID = void 0;
+    activeHostAutomationsBridge = void 0;
+    hostAutomationsProbeLogged = false;
     const hostVersion = hostFacts.appVersion;
     if (hostVersion === void 0) {
       markUnsupported("host-version-unknown");
@@ -36180,6 +40255,26 @@ var plugin = define({
       activeCleanups.push(stopCockpit);
       lifecycle.trackCleanup(stopCockpit);
     }
+    const guiRpc = await registerGuiRpcBridge(context, {
+      workspaceDir: hostLocationDir ?? process.cwd(),
+      log: (line) => {
+        appendV2HookLog(`[gui-rpc] ${line}`);
+      }
+    }).catch(() => ({
+      registered: false,
+      reason: "registration-failed",
+      dispose: async () => {
+      }
+    }));
+    if (guiRpc.registered) {
+      appendV2HookLog(`[gui-rpc] registered ${GUI_RPC_ID} (${GUI_RPC_METHODS.join(", ")})`);
+    }
+    const stopGuiRpc = () => {
+      void guiRpc.dispose().catch(() => {
+      });
+    };
+    activeCleanups.push(stopGuiRpc);
+    lifecycle.trackCleanup(stopGuiRpc);
     const phase1Transforms = [
       { feature: "agent-transform", register: () => context.agent.transform(transformAgents) },
       {
@@ -36236,6 +40331,10 @@ var plugin = define({
         store: runnerGoalStore,
         approvalStore: runnerApprovalStore,
         policyGate: new PolicyGate({ store: runnerApprovalStore }),
+        // 2.6 stop bridge: wall-clock timeouts and stagnation stops prefer
+        // `session.interrupt`, falling back to `session.abort` (the runner's
+        // helper never throws). Absent on legacy hosts -> loop-local stop.
+        ...setupHost.session !== void 0 ? { sessionDomain: setupHost.session } : {},
         onContinuation: async ({ sessionID, goal }) => {
           const sessionDomain = setupHost.session;
           if (sessionDomain === void 0) {
@@ -36266,11 +40365,57 @@ var plugin = define({
       activeCleanups.push(stopGoalLoop);
       lifecycle.trackCleanup(stopGoalLoop);
     }
+    activeHostAutomationsBridge = createHostAutomationsBridge({
+      context,
+      workspaceDir: hostLocationDir ?? process.cwd()
+    });
+    if (activeHostAutomationsBridge !== void 0 && !hostAutomationsProbeLogged) {
+      hostAutomationsProbeLogged = true;
+      const guidance = activeHostAutomationsBridge.guidance();
+      if (guidance !== void 0) appendV2HookLog(`[host-automations] ${guidance}`);
+    }
+    const resetHostAutomationsBridge = () => {
+      activeHostAutomationsBridge = void 0;
+      hostAutomationsProbeLogged = false;
+    };
+    lifecycle.trackCleanup(resetHostAutomationsBridge);
+    activeCleanups.push(resetHostAutomationsBridge);
     const sessionHooksRegistered = await registerV2SessionHooks(context, lifecycle).catch(
       () => false
     );
     if (!sessionHooksRegistered) {
       markUnsupported("session-hooks");
+    }
+    const stepHandler = (step) => {
+      pluginStepHandlerCount += 1;
+      pluginStepHandlerLastSessionID = step.sessionID;
+    };
+    const stepHandlers = [
+      { name: "step-observation", handler: stepHandler }
+    ];
+    const stepAdapter = createStepHookAdapter({ handlers: stepHandlers });
+    activeStepHookAdapter = stepAdapter;
+    const stepHookRegistration = await registerStepHook({
+      context,
+      adapter: stepAdapter,
+      isDisposed: () => lifecycle.isDisposed(),
+      trackRegistration: (registration) => lifecycle.trackRegistration(registration),
+      onLog: appendV2HookLog,
+      recordCanary: () => {
+        if (!process.env.PANTHEON_HOOK_CANARY_LIFETIME_PROOF) return;
+        try {
+          appendFileSync3(
+            process.env.PANTHEON_HOOK_CANARY_LIFETIME_PROOF,
+            "plugin:session.hook:experimental.step\n"
+          );
+        } catch {
+        }
+      }
+    }).catch(() => void 0);
+    if (stepHookRegistration === void 0 || !stepHookRegistration.registered) {
+      appendV2HookLog(
+        `[step-hook] experimental.step not registered; legacy hooks remain active (source=${stepHookRegistration?.detection.source ?? "absent"})`
+      );
     }
     const jevRuntime = buildV2JevRuntime(hostDomains(context));
     const toolHookResult = await registerV2ToolHooks(
@@ -36338,8 +40483,16 @@ var plugin = define({
               } catch {
               }
             }
-            const payload = event;
-            const sessionID = typeof payload?.sessionID === "string" ? payload.sessionID : typeof payload?.session?.id === "string" ? payload.session.id : void 0;
+            if (compactionCanaryEnabled()) {
+              try {
+                appendV2HookLog(`[compaction-canary] ${describeCompactionPayloadForCanary(event)}`);
+              } catch {
+              }
+            }
+            const payloadView = parseCompactionPayload(event);
+            if (payloadView === null) return;
+            const payload = payloadView.payload;
+            const sessionID = payloadView.sessionID;
             try {
               evaluateCompactionMemoryPoint({ payload }, (record2) => {
                 p9Sink.emit({ ...record2, mode: "shadow" });
@@ -36356,7 +40509,7 @@ var plugin = define({
                 new Error("gate-context-pruner override")
               );
             } else {
-              const stats = pruneMessages(payload?.messages, prunerConfig, "compaction");
+              const stats = pruneMessages(payloadView.messages, prunerConfig, "compaction");
               logContextPrune(stats, sessionID);
               logPruneShapeIssue(stats, sessionID, "compaction");
             }
@@ -36386,7 +40539,7 @@ var plugin = define({
                 }
               }
             });
-            if (blocks.length > 0 && !appendSystemBlocks(payload, blocks)) {
+            if (blocks.length > 0 && !appendCompactionSystemBlocks(payload, blocks)) {
               if (!compactionChannelWarned) {
                 compactionChannelWarned = true;
                 appendV2HookLog(
@@ -36395,11 +40548,10 @@ var plugin = define({
               }
             }
           } catch (error) {
-            logPruneFailureOnce(
-              event?.sessionID,
-              "compaction",
-              error
-            );
+            try {
+              logPruneFailureOnce(resolveCompactionSessionID(event), "compaction", error);
+            } catch {
+            }
           }
         });
         lifecycle.trackRegistration(compactionReg);
@@ -36413,6 +40565,10 @@ var plugin = define({
   }
 });
 function v2Dispose() {
+  activeHostAutomationsBridge = void 0;
+  hostAutomationsProbeLogged = false;
+  void disposeGuiRpcBridge().catch(() => {
+  });
   for (const cleanup of activeCleanups) {
     try {
       cleanup();
@@ -36435,6 +40591,8 @@ export {
   V2_UNSUPPORTED_FEATURES,
   plugin_default as default,
   disposePlugin,
+  getHostAutomationsBridgeForTests,
+  getHostAutomationsProbeLoggedForTests,
   getJ1TelemetrySinkForTests,
   getJ3TelemetrySinkForTests,
   getJ4TelemetrySinkForTests,
@@ -36444,10 +40602,12 @@ export {
   getP8TelemetrySinkForTests,
   getP9TelemetrySinkForTests,
   getPromptSurfaceTelemetrySinkForTests,
+  getStepHookTelemetryForTests,
   getUnsupportedFeatures,
   plugin,
   resetIdleEnforcerForTests,
   resetV2IdleEnforcerForTests,
+  setCanonicalRosterForTests,
   setSecretScanRunnerForTests,
   setShellRunnerForTests,
   setV2SecretScanRunnerForTests,

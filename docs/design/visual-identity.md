@@ -49,10 +49,18 @@ Pantheon's visual identity unifies the **Terminal TUI**, **OpenCode Desktop Cock
 ## 6. TUI & GUI Dark/Light Contrast Rules
 
 - **TUI (`cockpit.tsx`, `artifacts.tsx`, `todo.tsx`, `pantheon-settings.tsx`, `index.tsx`):** Reads host `theme.text` tokens when available and falls back to the Dark/Light AA palette above.
-- **Desktop GUI (`gui.tsx`):** Uses `guiAccents()` with Midnight/Marble/Olympus/Success tokens and respects host CSS variables (`--background-base`, `--border-weak-base`).
+- **Desktop GUI (`src/plugins/tui/gui/`):** Psychoscript `plugin.toml` with plain CommonJS `init.js` building declarative `ui.*` nodes from semantic tokens (`bg-base`, `bg-weak`, `surface-1`, `text-strong`, `text-base`, `text-weak`, `border-weak`, `status-*`), so light/dark contrast follows the host palette and `Theme` service. No Electron/SolidJS/DOM/CSS; theme and locale invalidation flow through `Theme.Changed` / `App.LocaleChanged`, and preferences use the host `Store` (`prefs`). Manual Desktop v2.6.0 light/dark AA validation is still pending.
 
 ## 7. Screenshot Capture Standards
 
-- **Automated GUI Captures:** `npm run docs:screenshots:gui` (`scripts/capture-gui-screenshots.mjs`) mounts `src/plugins/tui/dist/gui-experimental.cjs` in headless Chrome (`1280×820`) using `os.tmpdir()` and regenerates all 6 PNGs in `docs/assets/gui/`:
-  - `cockpit-team.png`, `cockpit-runs.png`, `cockpit-flightdeck.png`, `cockpit-artifacts.png`, `artifact-reader.png`, `artifact-reader-light.png`
+- **Desktop GUI validation (Psychoscript):** `npm run docs:screenshots:gui` (`scripts/capture-gui-screenshots.mjs`) is a dry **paper-host** validator: it reads the manifest/export, loads `src/plugins/tui/gui/init.js` with mocked `@opencode/plugin` (`defineWindow`/`defineApp`) and `@opencode/ui` nodes, renders every contribution and tab against a seeded `pantheon.cockpit.v1` fixture, and writes no files. It cannot produce Rune screenshots; the existing PNGs in `docs/assets/gui/` (`cockpit-team.png`, `cockpit-runs.png`, `cockpit-flightdeck.png`, `cockpit-artifacts.png`, `artifact-reader.png`, `artifact-reader-light.png`) are pre-v2.6 artifacts and must be regenerated only during the pending manual **OpenCode Desktop v2.6.0** visual validation.
 - **TUI Captures (`docs/assets/tui/`):** Captured at clean terminal geometries (`80` / `120` / `150` cols) in both dark and light modes, never overwriting crisp PNGs with blank/stalled captures.
+
+## 8. Host Media Recipes (v2.6+, Feature-Detect)
+
+When the active OpenCode host exposes media tools, Pantheon uses them without adding a runtime dependency; on older hosts, fall back to the existing `vision_describe` / MCP / skill-driven flow and report the skip. Never assume a media API exists or import host APIs in plugin/tool code.
+
+- **`generate_image`** — mockups, brand illustrations, and UI references. Supply up to **16 reference images** (for example the current screen plus brand assets), set `aspect` and `resolution` (`1K` / `2K` / `4K`), and **keep every returned image**. Treat variants as deliverables and review the kept images once each.
+- **`generate_video`** — short demo loops and motion studies. Runs as a **long-running background job** on provider video models; choose a model with the host setting `experimental.video_generate.model` when needed, start the job, and continue other work until it completes.
+- **`experimental.generate.transcription`** — **speech-to-text** for voice/audio briefs. Work from the transcript and retain the source reference; if unavailable, ask for a written summary instead.
+- **Approval & policy:** Host human approval gates for image, video, and transcription actions still apply. An approval authorizes only that action and never permits replacing unrelated existing work, skipping WCAG AA review, or bypassing Themis review.

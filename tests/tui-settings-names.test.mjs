@@ -282,10 +282,19 @@ describe('render wiring (source pins, settings-visual pattern)', () => {
     assert.ok(src.includes('cols < 80 ? 11 : 14'), 'agent clip must widen at >=80 cols')
   })
 
-  it('desktop GUI mirrors the clamp (ellipsis + full text in title) without builder slices', () => {
-    const gui = read('src/plugins/tui/src/gui.tsx')
-    assert.ok(!gui.includes('item.slice(0, 26)'), 'GUI changelog builder slice must be gone')
-    assert.ok(gui.includes('title={item.model'), 'GUI agent model must expose full text via title')
-    assert.ok(gui.includes('...ellipsisTitleStyle'), 'GUI must reuse the ellipsis title pattern')
+  it('Psychoscript cockpit keeps full row text selectable and wraps instead of pre-slicing names', () => {
+    const view = read('src/plugins/tui/gui/view.js')
+    const init = read('src/plugins/tui/gui/init.js')
+    assert.ok(!view.includes('slice(0, 26)'), 'Cockpit view must not pre-slice names to 26 chars')
+    assert.ok(!init.includes('slice(0, 26)'), 'Cockpit entry must not pre-slice row names')
+    assert.ok(view.includes('selectable: true'), 'Cockpit rows expose full selectable text')
+    assert.ok(view.includes('wrap: true'), 'Long Cockpit text wraps instead of clipping silently')
+    const manifest = read('src/plugins/tui/gui/plugin.toml')
+    assert.ok(manifest.includes('entry = "init.js"'), 'Psychoscript manifest declares init.js')
+    assert.ok(
+      /^capabilities = \["network"\]$/m.test(manifest),
+      'only network capability is requested',
+    )
+    assert.ok(view.includes('asText('), 'Cockpit view coerces untrusted snapshot text safely')
   })
 })

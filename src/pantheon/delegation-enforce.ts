@@ -9,7 +9,8 @@
  * module never needs the opencode SDK — the handler is a structural closure
  * wired from plugin.ts.
  *
- * Blocked tools (edit, write, bash, task, hashline_edit, pantheon_model):
+ * Blocked tools (edit, write, bash, task, subagent, hashline_edit, pantheon_model,
+ * pantheon_host_automations):
  *   - edit/write/bash are the mutating surface — read-only agents (apollo,
  *     gaia) must stay investigation-only.
  *   - `hashline_edit` is the Wave 2 (PR #46) tag-anchored edit tool — it is a
@@ -17,8 +18,15 @@
  *     it.
  *   - `pantheon_model` writes active-preset.json in project and global scope —
  *     a config write a read-only session must not perform.
- *   - `task` is blocked too, which hard-enforces depth-2: a read-only agent
- *     cannot spawn its own subagents.
+ *   - `pantheon_host_automations` `sync`/`import` write `.pantheon/schedules.json`
+ *     and create/delete host automations, so a read-only session must not call
+ *     it even though its `status` action is read-only (enforcement is
+ *     name-level; the whole tool is blocked like `pantheon_model`).
+ *   - `task` (V1 tool name) and `subagent` (V2 native tool name, the one
+ *     OpenCode v2.6.0 emits) are blocked too, which hard-enforces depth-2: a
+ *     read-only agent cannot spawn its own subagents. The v2.6.0 host default
+ *     nesting of 2 and `general` child spawning do not widen Pantheon's
+ *     read-only agents; the guard stays independent of the permission hook.
  *
  * Unknown sessions are allowed for ordinary tools. Delegation tools are
  * fail-closed when the runtime matrix is wired: missing agent identity or
@@ -175,8 +183,8 @@ export function isDelegationAllowed(
 function targetFromTool(tool: string, args: unknown): string | undefined {
   if (args === null || typeof args !== 'object') return undefined
   const record = args as Record<string, unknown>
-  if (tool === 'task') {
-    return normalizeDelegationAgent(record.subagent_type ?? record.subagentType)
+  if (tool === 'task' || tool === 'subagent') {
+    return normalizeDelegationAgent(record.subagent_type ?? record.subagentType ?? record.agent)
   }
   return undefined
 }
@@ -203,13 +211,17 @@ export interface EnforcementGuardOptions {
 
 // ─── Defaults ──────────────────────────────────────────────────────────
 
-/** Mutating tools denied in read-only sessions. `task` ⇒ depth-2 guard. */
+/** Mutating tools denied in read-only sessions. `task`/`subagent` ⇒ depth-2 guard. */
 export const DEFAULT_BLOCKED_TOOLS: ReadonlySet<string> = new Set([
   'edit',
   'write',
   'bash',
   'shell',
   'task',
+  // OpenCode v2.x names the native delegation tool `subagent`; V1 used `task`.
+  // Both names are blocked so a read-only session cannot spawn children even
+  // when the host permission hook (and its matrix) is unavailable.
+  'subagent',
   'hashline_edit',
   'ast_rewrite',
   'pantheon_worktree',
@@ -220,6 +232,13 @@ export const DEFAULT_BLOCKED_TOOLS: ReadonlySet<string> = new Set([
   // inside that session. `pantheon_cost` is deliberately absent: it only reads
   // opencode.db.
   'pantheon_model',
+  // Host automations bridge (`HOST_AUTOMATION_TOOL_NAME` in
+  // `host-automations-bridge.ts`): `sync`/`import` write `.pantheon/schedules.json`
+  // and create/delete host `shell`/`code`/`prompt` automations. Blocked as a
+  // whole tool because enforcement is name-level; keep this literal in sync
+  // with the exported constant (importing the bridge here would drag
+  // node:crypto/trigger-scheduler into this pure guard module).
+  'pantheon_host_automations',
 ])
 
 // ─── Zeus Read Guard ──────────────────────────────────────────────────
@@ -538,7 +557,7 @@ export function createEnforcementGuard(input: {
   const prefix = input.options?.messagePrefix ?? 'pantheon delegation guard'
 
   return async (hook: ToolExecuteBeforeInput, output?: ToolExecuteBeforeOutput): Promise<void> => {
-    const isDelegationTool = hook.tool === 'task'
+    const isDelegationTool = hook.tool === 'task' || hook.tool === 'subagent'
     if (isDelegationTool && input.options?.isChildSession?.(hook.sessionID) === true) {
       throw new Error(
         `${prefix}: session ${hook.sessionID} is a child session — delegation tools are denied ` +
@@ -546,9 +565,9 @@ export function createEnforcementGuard(input: {
       )
     }
     // The hook only has the session-scoped agent learned from chat.params,
-    // so the runtime matrix check for native task() lives here.
+    // so the runtime matrix check for native task()/subagent() lives here.
     if (
-      hook.tool === 'task' &&
+      isDelegationTool &&
       input.options?.isRootSession !== undefined &&
       input.options?.isChildSession?.(hook.sessionID) !== true
     ) {

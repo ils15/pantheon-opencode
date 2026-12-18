@@ -574,15 +574,20 @@ The plugin reports these gaps through `getUnsupportedFeatures()` (the seed in
   reachable through the injected board, but the writers — terminal audit,
   idle reports, dispatch mirror — lived in the removed generation's event hook
   and `pantheon-hooks.ts`).
-- Configuration without a runtime consumer: `goal-loop`. The Autonomy tab
-  persists `maxContinuations` and the cooldown, and only `goal_loop.enabled` is
-  read — it gates whether open goals are folded into the compaction context.
-  Nothing starts the next turn on idle, so the continuation limits are stored
-  but not enforced.
 
 Everything else the removed generation wired is here: the Zeus read guard, the
 compaction context, vision history sanitization, the post-write formatter, and
 the delegation audit trail (start/stop records joined on `delegation_id`).
+Goal Loop is wired too: `src/pantheon/goal-loop-runner.ts` is constructed in
+`src/plugin.ts` Phase 3.5 (when `options.goal_loop.enabled`), consumes the
+Autonomy tab's `maxContinuations` and `cooldownMs`, and is ticked only by the
+host-verified `session.execution.succeeded` signal forwarded from the V2 event
+subscription (`subscribeV2Events`) — never `session.idle`. The continuation
+prompt uses the `session.promptAsync` seam; on hosts without it the handler
+reports `goal_loop_host_prompt_unavailable` and the stagnation breaker disarms
+the session (fail-safe). Budget reserves/settle through the shared PolicyGate,
+and `goal_loop.enabled` still gates folding open goals into the compaction
+context.
 Idle dispatch is wired but **conditional** — it reaches an enforcer only where
 `idle-todo-enforcer` is not in the seed, which is why that marker is listed
 above. `pantheon_bounded_read` applies the same code-root restriction as the
