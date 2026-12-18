@@ -5714,6 +5714,29 @@ async function main(): Promise<void> {
     }
   })
 
+  test('PANTHEON_NON_INTERACTIVE fails fast on direct question calls', async () => {
+    const captured = await setupCapturingToolHooks()
+    try {
+      process.env.PANTHEON_NON_INTERACTIVE = '1'
+      await assert.rejects(
+        () =>
+          (captured.before as (e: unknown) => Promise<void>)({
+            tool: 'question',
+            sessionID: 'sess-question-headless',
+            args: { questions: [{ header: 'Gate 1', question: 'Approve plan?' }] },
+          }),
+        (err: unknown) => {
+          const message = err instanceof Error ? err.message : String(err)
+          assert.match(message, /\[non-interactive\] approval required for question/)
+          assert.match(message, /DO NOT proceed as if approved/)
+          return true
+        },
+      )
+    } finally {
+      delete process.env.PANTHEON_NON_INTERACTIVE
+    }
+  })
+
   // ─── Summary ───────────────────────────────────────────────────────
 
   for (const { name, fn } of queuedTests) {

@@ -36222,7 +36222,8 @@ var DeepworkToolInputSchema = z3.object({
   proof: z3.string().optional(),
   decisionId: z3.string().optional(),
   choice: z3.string().optional(),
-  summary: z3.string().optional()
+  summary: z3.string().optional(),
+  force: z3.boolean().optional()
 });
 function createDeepworkTool(cwd = process.cwd()) {
   return {
@@ -36300,6 +36301,10 @@ function createDeepworkTool(cwd = process.cwd()) {
         summary: {
           type: "string",
           description: "Summary of results or deliverable for a completed task."
+        },
+        force: {
+          type: "boolean",
+          description: "Explicitly allow init to overwrite an existing Deepwork plan."
         }
       },
       required: []
@@ -36348,11 +36353,23 @@ function createDeepworkTool(cwd = process.cwd()) {
           slug
         );
         await withPlanLock(effectiveCwd, slug, async () => {
+          const existingPlan = await readPlan(effectiveCwd, slug);
+          if (existingPlan && !parsed.force) {
+            const doneCount = existingPlan.tasks.filter((t) => t.state === "done").length;
+            throw new Error(
+              `Plano de Deepwork '${slug}' j\xE1 existe em .pantheon/deepwork/${slug}/plan.json (${doneCount}/${existingPlan.tasks.length} tarefas conclu\xEDdas). Use 'status' para inspecionar ou passe force=true explicitamente para sobrescrever.`
+            );
+          }
           await writePlan(effectiveCwd, initialPlan);
           await appendJournal(effectiveCwd, slug, {
             type: "plan_created",
             timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-            payload: { slug, title: initialPlan.title, tasks_count: initialPlan.tasks.length }
+            payload: {
+              slug,
+              title: initialPlan.title,
+              tasks_count: initialPlan.tasks.length,
+              ...existingPlan ? { forced: true } : {}
+            }
           });
         });
         const projection = generateChatProjection(initialPlan, effectiveCwd);
@@ -39683,6 +39700,11 @@ async function registerV2ToolHooks(context, subagentOrigins, boundedReadOrigins,
         syncReadOnlySession(readOnlyRegistry, input.sessionID, agent);
         zeusReadGuard(input.tool, output.args, normalizeDelegationAgent(agent), resolveGuardPath);
         await v2EnforcementGuard(input, output);
+        if (input.tool === "question" && isNonInteractiveApprovalMode()) {
+          throw new Error(
+            `${formatNonInteractiveApprovalError("question")} \u2014 DO NOT proceed as if approved; stop and report the pending decision or plan state from disk.`
+          );
+        }
         let blockError = null;
         try {
           const payload = {

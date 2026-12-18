@@ -3136,6 +3136,14 @@ async function registerV2ToolHooks(
         // Deliberately OUTSIDE the try/catch below: a read-only denial must keep
         // propagating to the host, not be swallowed as a scanner failure.
         await v2EnforcementGuard(input, output)
+        // Non-interactive Gate 1 protection: OpenCode cancels `question` with
+        // "Continue without an answer", which lets headless runs silently treat
+        // unanswered gates as approved. Fail fast instead.
+        if (input.tool === 'question' && isNonInteractiveApprovalMode()) {
+          throw new Error(
+            `${formatNonInteractiveApprovalError('question')} — DO NOT proceed as if approved; stop and report the pending decision or plan state from disk.`,
+          )
+        }
 
         // High-confidence secret scan (scripts/hooks/scan-secrets.sh). This is the
         // ONLY hard block on the V2 surface, and it exists here — rather than via
