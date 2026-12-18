@@ -132,8 +132,9 @@ test('Psychoscript cockpit gates RPC writes behind explicit opt-in/probe and cap
 test('legacy Electron gui.tsx is retired and the Psychoscript manifest is the shipped GUI entry', () => {
   assert.equal(existsSync(join(root, 'src/plugins/tui/src/gui.tsx')), false)
   const manifestSrc = manifest()
+  const pkgVersion = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version
   assert.match(manifestSrc, /^entry = "init\.js"$/m)
-  assert.match(manifestSrc, /^version = "2\.8\.1"$/m)
+  assert.match(manifestSrc, new RegExp(`^version = "${pkgVersion.replaceAll('.', '\\.')}"$`, 'm'))
   for (const file of ['init.js', 'bridge.js', 'view.js', 'paths.js', 'plugin.toml']) {
     assert.equal(existsSync(join(guiDir, file)), true, file)
   }
