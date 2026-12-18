@@ -1,0 +1,3905 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Multi-agent orchestration framework for OpenCode — 8 canonical agents, on-demand ephemeral workers, and 26 skills">
+      
+      
+      
+        <link rel="canonical" href="https://ils15.github.io/pantheon-opencode/v2.8.2/pt-BR/SETTINGS/">
+      
+      
+        <link rel="prev" href="../ARTIFACTS/">
+      
+      
+        <link rel="next" href="../guides/vision/">
+      
+      
+        
+          <link rel="alternate" href="/pantheon-opencode/latest/" hreflang="en">
+        
+          <link rel="alternate" href="/pantheon-opencode/latest/pt-BR/" hreflang="pt">
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>Configurações & TUI - Pantheon</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#configuracoes-paleta-de-comandos-tui-pantheon-settings" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Pantheon" class="md-header__button md-logo" aria-label="Pantheon" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Pantheon
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Configurações & TUI
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+      <div class="md-header__option">
+  <div class="md-select">
+    
+    <button class="md-header__button md-icon" aria-label="Select language">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m12.87 15.07-2.54-2.51.03-.03A17.5 17.5 0 0 0 14.07 6H17V4h-7V2H8v2H1v2h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11zM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2zm-2.62 7 1.62-4.33L19.12 17z"/></svg>
+    </button>
+    <div class="md-select__inner">
+      <ul class="md-select__list">
+        
+          <li class="md-select__item">
+            <a href="/pantheon-opencode/latest/" hreflang="en" class="md-select__link">
+              English
+            </a>
+          </li>
+        
+          <li class="md-select__item">
+            <a href="/pantheon-opencode/latest/pt-BR/" hreflang="pt" class="md-select__link">
+              Português (Brasil)
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</div>
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/ils15/pantheon-opencode" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  1. Welcome
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../OVERVIEW/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  2. Overview & Glossary
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../INSTALLATION/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  3. Getting Started
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../guides/first-project/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  4. First Workflows
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../guides/deepwork/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  5. Planning & Docs
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../SETTINGS/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  6. Visual Surfaces (TUI & Desktop)
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../guides/cookbook/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  7. Practical Recipes
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../AGENT-CAPABILITY-MATRIX/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  8. Agents, Governance & Architecture
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../reference/local-decision-router/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  9. Technical Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../releases/highlights/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  10. Releases & Governance
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Documentação (Português)
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Pantheon" class="md-nav__button md-logo" aria-label="Pantheon" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Pantheon
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/ils15/pantheon-opencode" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    1. Welcome
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    2. Overview & Glossary
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    2. Overview & Glossary
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../OVERVIEW/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How Pantheon Routes Work
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/glossary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Plain-Language Glossary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3. Getting Started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    3. Getting Started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../INSTALLATION/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../QUICKSTART/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quick Start
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../UPGRADING/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../COMPATIBILITY/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compatibility
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    4. First Workflows
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    4. First Workflows
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/first-project/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    First Project (End-to-End)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/cli-tool/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fast CLI Utility (@hermes)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/execution-modes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Execution Modes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    5. Planning & Docs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    5. Planning & Docs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/deepwork/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Deepwork Blueprint
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../ARTIFACTS/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Docs & Plans (`/pantheon-artifacts`)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/vision/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pantheon Vision
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    6. Visual Surfaces (TUI & Desktop)
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    6. Visual Surfaces (TUI & Desktop)
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../SETTINGS/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Settings, Cockpit & TUI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../design/visual-identity/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Visual Identity
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../opencode/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OpenCode 2.x Integration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../PLATFORMS/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Platforms
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    7. Practical Recipes
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    7. Practical Recipes
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/cookbook/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Practical Cookbook
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../agents/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    8. Agents, Governance & Architecture
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_8" id="__nav_8_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    8. Agents, Governance & Architecture
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../AGENT-CAPABILITY-MATRIX/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agent Capability Matrix
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../PERMISSIONS-QUALITY-DELEGATION/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Permissions, Gates & Delegation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../ARCHITECTURE/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../MCP/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MCP
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcp-tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MCP Tools
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../MEMORY/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Memory
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" >
+        
+          
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    9. Technical Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    9. Technical Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/local-decision-router/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Local Decision Router
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/native-decisions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Native Decisions (Jev)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/offline-evaluation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Offline Evaluation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/performance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Performance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/skill-search-design/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Skill Search Design
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/env-vars/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Environment Variables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/code-mode/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Code Mode
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/whats-new/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    What's New Dialog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_10" >
+        
+          
+          <label class="md-nav__link" for="__nav_10" id="__nav_10_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    10. Releases & Governance
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_10_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_10">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    10. Releases & Governance
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../releases/highlights/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release Highlights
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../RELEASING/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release Process
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../BRANCH-PROTECTION/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Branch Protection
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://github.com/ils15/pantheon-opencode/blob/main/CONTRIBUTING.md" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contributing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_11" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Documentação (Português)
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_11" id="__nav_11_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_11_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_11">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Documentação (Português)
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/glossary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    2. Glossário
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_11_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_11_3" id="__nav_11_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3. Começando
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_11_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_11_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    3. Começando
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../INSTALLATION/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Instalação
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../QUICKSTART/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Início Rápido
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../UPGRADING.pt-BR/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Atualização
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../COMPATIBILITY/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compatibilidade
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_11_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_11_4" id="__nav_11_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    4. Guias & Tutoriais
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_11_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_11_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    4. Guias & Tutoriais
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guides/first-project/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Primeiro Projeto (Ponta a Ponta)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guides/cli-tool/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Utilitário CLI (@hermes)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guides/deepwork/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Blueprint Deepwork
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ARTIFACTS/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Docs & Planos (`/pantheon-artifacts`)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configurações & TUI
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configurações & TUI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-pontos-de-entrada-paleta-de-comandos" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Pontos de Entrada &amp; Paleta de Comandos
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-as-10-abas-do-pantheon-settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. As 10 Abas do /pantheon-settings
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2. As 10 Abas do /pantheon-settings">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#gates-regras-guardrails-por-escopo" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Gates — Regras &amp; Guardrails por Escopo
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#decisao-assistente-jev-credenciais-de-roteamento" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Decisão — Assistente Jev &amp; Credenciais de Roteamento
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#preset-tier-global-visao-modelos-por-agente" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Preset — Tier Global, Visão &amp; Modelos por Agente
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tui-idioma-pt-bren-tema-barras-layout" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TUI — Idioma PT-BR/EN, Tema, Barras &amp; Layout
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#autonomia-loop-continuo-metas-persistidas-agendamentos-orcamentos-jev" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Autonomia — Loop Contínuo, Metas Persistidas, Agendamentos &amp; Orçamentos Jev
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#seguranca-j1-atualizacoes-changelog" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Segurança J1, Atualizações &amp; Changelog
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#doctor-diagnostico-sobre" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Doctor (Diagnóstico) &amp; Sobre
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-dialogos-e-paineis-relacionados" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Diálogos e Painéis Relacionados
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-caps-de-contexto-auto-compaction-limitcontext-do-opencode-260" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Caps de Contexto, Auto-Compaction &amp; limit.context do OpenCode 2.6.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-ponte-de-automacoes-do-host-ctxexperimentalautomation-automation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Ponte de Automações do Host (ctx.experimental.automation / /automation)
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guides/vision/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Visão Multimodal
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guides/cookbook/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Livro de Receitas (Cookbook)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_11_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_11_5" id="__nav_11_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    5. Sistema & Governança
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_11_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_11_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    5. Sistema & Governança
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../AGENT-CAPABILITY-MATRIX/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Matriz de Agentes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ARCHITECTURE/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arquitetura
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../MCP/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Servidores MCP
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../MEMORY/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Memória
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../RELEASING/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Processo de Release
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../BRANCH-PROTECTION/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Proteção da Branch main
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-pontos-de-entrada-paleta-de-comandos" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Pontos de Entrada &amp; Paleta de Comandos
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-as-10-abas-do-pantheon-settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. As 10 Abas do /pantheon-settings
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2. As 10 Abas do /pantheon-settings">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#gates-regras-guardrails-por-escopo" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Gates — Regras &amp; Guardrails por Escopo
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#decisao-assistente-jev-credenciais-de-roteamento" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Decisão — Assistente Jev &amp; Credenciais de Roteamento
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#preset-tier-global-visao-modelos-por-agente" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Preset — Tier Global, Visão &amp; Modelos por Agente
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tui-idioma-pt-bren-tema-barras-layout" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TUI — Idioma PT-BR/EN, Tema, Barras &amp; Layout
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#autonomia-loop-continuo-metas-persistidas-agendamentos-orcamentos-jev" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Autonomia — Loop Contínuo, Metas Persistidas, Agendamentos &amp; Orçamentos Jev
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#seguranca-j1-atualizacoes-changelog" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Segurança J1, Atualizações &amp; Changelog
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#doctor-diagnostico-sobre" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Doctor (Diagnóstico) &amp; Sobre
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-dialogos-e-paineis-relacionados" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Diálogos e Painéis Relacionados
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-caps-de-contexto-auto-compaction-limitcontext-do-opencode-260" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Caps de Contexto, Auto-Compaction &amp; limit.context do OpenCode 2.6.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-ponte-de-automacoes-do-host-ctxexperimentalautomation-automation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Ponte de Automações do Host (ctx.experimental.automation / /automation)
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/ils15/pantheon-opencode/edit/main/docs/pt-BR/SETTINGS.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="configuracoes-paleta-de-comandos-tui-pantheon-settings">Configurações, Paleta de Comandos &amp; TUI (<code>/pantheon-settings</code>)<a class="headerlink" href="#configuracoes-paleta-de-comandos-tui-pantheon-settings" title="Permanent link">&para;</a></h1>
+<blockquote>
+<p>🇺🇸 <strong>English version available:</strong> <a href="../../SETTINGS/">Read in English</a>
+Contexto de design: <a href="../../design/2.0-settings-and-install/">Pantheon 2.0 — Modern Install, Settings UI, and Update Flow</a>.</p>
+</blockquote>
+<p>O Pantheon oferece uma interface TUI interativa e não destrutiva dentro do OpenCode 2.x,
+presente na <strong>tela inicial (Home)</strong>, <strong>autocomplete de comandos</strong>, <strong>barra lateral da
+sessão</strong>, <strong>Mission Control Cockpit (<code>/pantheon-cockpit</code>)</strong>, <strong><code>/pantheon-settings</code></strong>,
+<strong><code>/pantheon-artifacts</code></strong>, <strong><code>/pantheon-todo</code></strong> e no <strong>OpenCode Desktop Cockpit</strong>
+reduzido e somente leitura (Psychoscript <code>src/plugins/tui/gui/plugin.toml</code>:
+<code>TitlebarItem</code>, <code>ComposerPill</code>, <code>SettingsPage</code>, <code>Panel</code>/comandos/diálogos
+abastecidos pelo envelope loopback <code>PANTHEON_COCKPIT=1</code> e artefatos confinados
+do workspace). O plugin pede apenas a capability <code>network</code> (o Desktop pede para habilitar o
+plugin e lista a capability), suficiente para o caminho loopback somente
+leitura; <code>server-write</code> fica intencionalmente omitida enquanto a validação no
+Desktop v2.6.0 real estiver pendente. O RPC de servidor <code>pantheon.bridge</code> é
+registrado no servidor (Fase 0.6, <code>RpcDomain.register</code>, feature-detect), mas
+escritas da GUI continuam desabilitadas por padrão e exigem <code>cockpitRpc: true</code>
+explícito, aprovação da capability <code>server-write</code> do host (o único portão RPC;
+sem auth do Pantheon) e probe bem-sucedido. Prefs da janela usam o <code>Store</code> do
+host (<code>prefs</code>); o <code>saveSettings</code> do servidor grava uma cópia separada permitida
+em plugin storage <code>pantheon.gui.settings</code>. Artefatos são somente Markdown sob
+<code>.pantheon/deepwork</code>, <code>.pantheon/reports</code>, <code>docs/adr</code>. A validação manual no
+OpenCode Desktop v2.6.0 continua pendente.</p>
+<hr />
+<h2 id="1-pontos-de-entrada-paleta-de-comandos">1. Pontos de Entrada &amp; Paleta de Comandos<a class="headerlink" href="#1-pontos-de-entrada-paleta-de-comandos" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Tela inicial (Home) &amp; Barra lateral:</strong> exibe o selo de versão ativo do Pantheon
+  (abrindo <code>/pantheon-settings</code> direto em diálogo centralizado), além de blocos
+  clicáveis para <code>▸ Plan</code>, <code>◈ Artefatos (N)</code>, <code>◈ Cockpit</code>, <code>◈ Dispatch</code>, tools/gate
+  e <code>Todo</code>.</li>
+</ul>
+<p><img alt="Tela inicial do OpenCode com Pantheon ativo" src="../../assets/tui/home-status.png" /></p>
+<ul>
+<li><strong>Comandos (<code>/pantheon*</code>) &amp; <code>Ctrl+P</code>:</strong> digitar <code>/pantheon</code> lista os comandos
+  integrados; clicar no selo <code>↑ vX.Y.Z</code> abre a aba <strong>Atualizações</strong> em
+  <code>/pantheon-settings</code>, e o card <strong>What's New</strong> abre automaticamente após uma
+  atualização (permanecendo acessível via <strong>Configurações → Sobre / Changelog</strong>).</li>
+</ul>
+<p><img alt="Autocomplete de comandos /pantheon na TUI do OpenCode" src="../../assets/tui/commands-autocomplete.png" /></p>
+<table>
+<thead>
+<tr>
+<th>Comando</th>
+<th>Alias / Paleta</th>
+<th>O que abre</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/pantheon-settings</code></td>
+<td><code>Pantheon: Settings</code></td>
+<td>Janela interativa de 10 abas (<code>docked</code> / <code>dialog</code> / <code>fullscreen</code>, incluindo <strong>Atualizações</strong> &amp; <strong>Changelog</strong>)</td>
+</tr>
+<tr>
+<td><code>/pantheon-cockpit</code></td>
+<td><code>/cockpit</code> · <code>Pantheon: Mission Control Cockpit</code></td>
+<td>Cockpit de Controle em 3 páginas (<code>Visão Geral</code>, <code>Equipe</code>, <code>Segurança &amp; Passos</code> — esta última também carrega seções somente leitura de Deepwork, Waterfall e Auditoria abaixo da dobra) — também abre o Cockpit Psychoscript reduzido e somente leitura de 6 abas no Desktop (validação Desktop v2.6.0 pendente)</td>
+</tr>
+<tr>
+<td><code>/pantheon-artifacts</code></td>
+<td><code>/artifacts</code> · <code>Pantheon: Docs &amp; Planos</code></td>
+<td>Leitor em tela cheia (<code>ui.router</code> <code>&lt;scrollbox&gt;</code>) e modal para <code>Plano</code>, <code>Relatório</code> e <code>Decisão (ADR)</code> com busca e progresso <code>[feitos/total]</code></td>
+</tr>
+<tr>
+<td><code>/pantheon-todo</code></td>
+<td><code>Pantheon: Tarefas</code></td>
+<td>Painel interativo de Tarefas da sessão com texto quebrado, filtro (<code>f</code>) e atualização ao vivo</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>Comandos TUI consolidados:</strong> <code>/pantheon-updates</code>, <code>/pantheon-whats-new</code> (<code>/whats-new</code>) e <code>/dispatch</code> (<code>/pantheon-dispatch</code>) foram removidos da lista de comandos em favor de <code>/pantheon-settings</code> (abas Atualizações/Changelog), anúncio automático de <strong>What's New</strong>, <code>/pantheon-cockpit</code> e clique direto no bloco <strong>Dispatch</strong> da barra lateral.</p>
+</blockquote>
+<p>Todos os painéis suportam <strong>teclado</strong> (<code>Tab</code>, <code>↑</code>/<code>↓</code>, <code>←</code>/<code>→</code>, <code>Enter</code>, <code>Ctrl+S</code>,
+<code>Ctrl+R</code>, <code>Esc</code>) e <strong>mouse</strong> (clique em abas, linhas, seletores e botões).</p>
+<p><strong>Nomes longos nunca se escondem atrás das reticências (2.8):</strong> no ponto de
+renderização, nomes de linha são abreviados no fim (orçamento de 24 células)
+e valores de modelo são abreviados no meio (orçamento de 32 células), de modo
+que o prefixo do provedor e o sufixo <code>:variant</code> sempre sobrevivem; selecionar
+a linha repete nome/valor completos na nota de detalhe. No Desktop, o mesmo
+texto completo fica no <code>title</code> do elemento. Os builders nunca pré-fatiam,
+então títulos do changelog são cortados exatamente uma vez, ao renderizar.</p>
+<p><strong>Sugestões de autorroteamento de comandos (apenas consultivas):</strong> o hook de
+prompt executa o classificador determinístico em
+<code>src/pantheon/command-autorouting.ts</code> a cada prompt e anexa uma sugestão
+consultiva de uma linha (ex.: <code>/pantheon-audit</code>, <code>/pantheon-deepwork</code>,
+<code>/pantheon</code>) quando o pedido se encaixa claramente em um único domínio; o
+Zeus pode então oferecê-la em uma linha. As sugestões nunca são despachadas
+silenciosamente, pedidos ambíguos são abstidos (nada é anexado), intenção de
+conselho continua significando <code>/pantheon</code>, e um pin de <code>/pantheon-focus</code>
+vale apenas para a conversa (não durável). Desative todas as sugestões em
+runtime com <code>PANTHEON_COMMAND_AUTOSUGGEST=0</code> (<code>0</code>/<code>false</code>/<code>off</code>/<code>no</code>); o
+kill-switch é consultado no hook de prompt, então nenhuma linha de sugestão
+é anexada enquanto ele estiver definido. Invocações de slash commands
+incrementam um contador limitado em memória apenas pela chave do nome
+canônico do comando (aliases como <code>/teamwork</code> contam para
+<code>/pantheon-teamwork</code>); argumentos e texto do prompt nunca são registrados e
+nada é persistido.</p>
+<hr />
+<h2 id="2-as-10-abas-do-pantheon-settings">2. As 10 Abas do <code>/pantheon-settings</code><a class="headerlink" href="#2-as-10-abas-do-pantheon-settings" title="Permanent link">&para;</a></h2>
+<p>Dez abas, nesta ordem: <code>Gates</code>, <code>Decisão</code>, <code>Preset</code>, <code>TUI</code>, <code>Autonomia</code>,
+<code>Segurança J1</code>, <code>Atualizações</code>, <code>Changelog</code>, <code>Doctor</code>, <code>Sobre</code> (em inglês:
+<code>Decision</code>, <code>Autonomy</code>, <code>J1 Safety</code>, <code>Updates</code>, <code>About</code>). A ordem é memória
+muscular deliberada — a passada de IA da 2.8 a manteve e mudou a redação.</p>
+<h3 id="gates-regras-guardrails-por-escopo"><code>Gates</code> — Regras &amp; Guardrails por Escopo<a class="headerlink" href="#gates-regras-guardrails-por-escopo" title="Permanent link">&para;</a></h3>
+<p>Alterne entre escopo global e projeto, ative/desative skills instaladas
+(<code>Auto-continue</code>, <code>TDD with agents</code>, <code>Code review checklist</code>, <code>Prompt refinery</code>) e
+portões de execução (<code>Idle todo enforcer</code>, <code>Context pruner</code>, <code>J1 risk gate</code>) com
+gravação atômica em <code>pantheon-overrides.json</code>.</p>
+<p><img alt="Aba Gates no Pantheon Settings" src="../../assets/tui/settings-gates.png" /></p>
+<h3 id="decisao-assistente-jev-credenciais-de-roteamento"><code>Decisão</code> — Assistente Jev &amp; Credenciais de Roteamento<a class="headerlink" href="#decisao-assistente-jev-credenciais-de-roteamento" title="Permanent link">&para;</a></h3>
+<p>Configure o modo de arbitragem (<code>local</code>, <code>auto</code>, <code>explicit</code>), alterne entre os
+modelos de decisão configurados e acompanhe o status somente-leitura das
+credenciais sem nunca gravar chaves na janela.</p>
+<p><img alt="Aba Decisão no Pantheon Settings" src="../../assets/tui/settings-decision.png" /></p>
+<h3 id="preset-tier-global-visao-modelos-por-agente"><code>Preset</code> — Tier Global, Visão &amp; Modelos por Agente<a class="headerlink" href="#preset-tier-global-visao-modelos-por-agente" title="Permanent link">&para;</a></h3>
+<p>Selecione o tier global ativo (ciclo: <code>none</code>, <code>go-free</code>, <code>go-fast</code>,
+<code>go-premium</code>, <code>go-hybrid</code>, <code>anthropic</code>, <code>openai</code> — <code>none</code> apaga o marcador
+global, o contrato do CLI; um marcador de projeto, quando presente, tem
+precedência e aparece somente leitura) e defina o modelo usado por
+<code>vision_describe</code> em <code>opencode-vision.json</code>.</p>
+<p>O grupo <strong>Modelos por agente</strong> desta aba é a superfície de gerenciamento no
+Settings para overrides por agente (<code>overrides.agents[agent]</code>): cada agente
+canônico mostra seu modelo override efetivo (ou <code>none</code> = herda preset/modelo do
+chat). Ciclar uma linha define o override de <strong>projeto</strong> do agente; voltar para
+<code>none</code> o remove. O ciclo oferece <code>none</code>, o override atual (se houver) e a
+lista curada de modelos (as opções de visão sem <code>auto</code>). Ciclar nas
+Configurações limpa o effort — para
+<code>provider/model-id</code> arbitrários, <code>--effort</code> e escopo <strong>global</strong> (que exige
+<code>confirm</code> + <code>authorize_global</code>), use a ferramenta <code>pantheon_model</code>. O comando
+<code>/pantheon-model</code> é um front-end depreciado da mesma ferramenta e continua
+funcionando.</p>
+<p><img alt="Aba Preset no Pantheon Settings" src="../../assets/tui/settings-preset.png" /></p>
+<h3 id="tui-idioma-pt-bren-tema-barras-layout"><code>TUI</code> — Idioma PT-BR/EN, Tema, Barras &amp; Layout<a class="headerlink" href="#tui-idioma-pt-bren-tema-barras-layout" title="Permanent link">&para;</a></h3>
+<p>Escolha idioma (<code>auto</code> / <code>pt-BR</code> / <code>en</code>), densidade (<code>comfortable</code> / <code>compact</code>),
+superfície (<code>docked</code> / <code>fullscreen</code> / <code>dialog</code>), estilo de barras (<code>line</code>, <code>block</code>,
+<code>smooth</code>, <code>ascii</code>, <code>dots</code>, <code>braille</code>) e linhas da barra lateral.</p>
+<p><img alt="Aba TUI no Pantheon Settings" src="../../assets/tui/settings-tui.png" /></p>
+<h3 id="autonomia-loop-continuo-metas-persistidas-agendamentos-orcamentos-jev"><code>Autonomia</code> — Loop Contínuo, Metas Persistidas, Agendamentos &amp; Orçamentos Jev<a class="headerlink" href="#autonomia-loop-continuo-metas-persistidas-agendamentos-orcamentos-jev" title="Permanent link">&para;</a></h3>
+<p>As linhas graváveis são <strong>configuração</strong>: o loop contínuo (<code>ativado</code> /
+<code>desativado</code>, teto de continuações, intervalo em ms entre turnos — o executor
+turno a turno roda desde a 2.8 quando ativado, e valores entram após
+reiniciar o OpenCode, o que a aba sinaliza) e os tetos mensais/por consulta
+em USD do Jev, ao lado da referência somente leitura do gradiente de decisão.</p>
+<p>Dois grupos somente leitura aparecem abaixo, rotulados como o que são:</p>
+<ul>
+<li><strong>Metas persistidas</strong> — metas do GoalStore lidas de <code>.pantheon/goals/</code>
+  (<code>status</code>, <code>objective</code> e <code>continuationCount</code> persistidos; metas manuais da
+  memória são ignoradas e contadas, nunca confundidas). Timers/contadores ao
+  vivo do runner ficam em memória e <strong>não</strong> são lidos nem derivados aqui. Um
+  arquivo de meta corrompido exibe "estado desconhecido, não vazio" enquanto
+  as metas válidas continuam listadas.</li>
+<li><strong>Agendamentos</strong> — listagem somente leitura de <code>.pantheon/schedules.json</code>
+  (sem pausar/remover/editar ainda). O próximo run é honesto por fonte: um
+  <code>nextRunAt</code> gravado verbatim (<code>stored</code>), senão <code>lastRunAt + intervalMs</code>
+  (<code>derived-interval</code>), senão "próximo calculado pelo runner" (<code>runner</code>).
+  Um store corrompido falha fechado com banner — nunca aparece como lista
+  vazia.</li>
+</ul>
+<p><img alt="Aba Autonomia no Pantheon Settings" src="../../assets/tui/settings-autonomy.png" /></p>
+<h3 id="seguranca-j1-atualizacoes-changelog"><code>Segurança J1</code>, <code>Atualizações</code> &amp; <code>Changelog</code><a class="headerlink" href="#seguranca-j1-atualizacoes-changelog" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Segurança J1 (apenas status — nada aqui é gravável):</strong> a aba só reporta o
+  portão de risco — modo (<code>off</code> / <code>shadow</code> / <code>warn</code> / <code>enforce</code>; <code>warn</code> é
+  reservado e se comporta como <code>shadow</code> nesta versão), limiar de bloqueio
+  (padrão <code>0.8</code>, bloqueia em ou acima, faixa <code>0..1</code>) e estado do portão.
+  Modo/limiar vêm apenas de env — <code>PANTHEON_J1_RISK_SCORE</code>
+  (<code>1</code>/<code>on</code>/<code>true</code>/<code>shadow</code> → <code>shadow</code>, <code>enforce</code>, <code>warn</code>; ausente ou
+  desconhecido → <code>off</code>) e <code>PANTHEON_J1_ENFORCE_THRESHOLD</code> (inválido ou fora
+  da faixa volta ao padrão <code>0.8</code>) — lidos uma única vez na inicialização do
+  plugin, então reiniciar aplica; nada na janela os altera (a aba Portões só
+  desativa o portão via overrides). Nomes/valores longos são abreviados com
+  reticências na coluna; o texto completo aparece na nota da linha selecionada.</li>
+<li><strong>Atualizações:</strong> checa o canal npm (<code>latest</code> / <code>beta</code>), dispara atualização e
+  executa <strong>Legados, Drift &amp; Limpeza</strong> — embutida nesta aba por design, em seu
+  próprio grupo — para remover cópias V1 obsoletas e caches antigos do
+  OpenCode (<code>~/.cache/opencode/npm/pantheon-opencode*</code>).</li>
+</ul>
+<p><img alt="Aba Atualizações e Limpeza de Legado" src="../../assets/tui/settings-updates.png" /></p>
+<ul>
+<li><strong>Changelog:</strong> navega pelas notas das versões recentes sem sair do terminal.</li>
+</ul>
+<h3 id="doctor-diagnostico-sobre"><code>Doctor</code> (Diagnóstico) &amp; <code>Sobre</code><a class="headerlink" href="#doctor-diagnostico-sobre" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Doctor:</strong> verificação rápida baseada em arquivos locais (versão
+  instalada, Node.js ativo, integridade de overrides e presença do
+  <code>decision-router.json</code>).</li>
+</ul>
+<p><img alt="Aba Doctor no Pantheon Settings" src="../../assets/tui/settings-doctor.png" /></p>
+<ul>
+<li><strong>Sobre:</strong> resumo de plataforma/governança e o inventário agrupado das
+  ferramentas nativas TypeScript registradas pelo plugin. Seu grupo
+  <strong>Comandos &amp; automação</strong> reporta a contagem de comandos e aliases
+  entregues (13 comandos, 6 aliases — nenhum comando novo na 2.8), manifestos
+  de workflow apenas estruturais (<code>structural-ok</code> nunca é apresentado como
+  válido pelo servidor; o validador <code>check:workflows</code> continua sendo a
+  autoridade), o estado do kill-switch de sugestões
+  (<code>PANTHEON_COMMAND_AUTOSUGGEST</code>) e o contador de uso como apenas em memória.
+  O mesmo grupo traz duas linhas somente status: o <strong>A2A experimental</strong> é um
+  adaptador de biblioteca, sem endpoint de serviço, e o <strong>harness SWE-eval</strong>
+  roda apenas em tempo de teste — resultados aparecem via recibos de execução
+  e relatórios de baseline, não como superfície de serviço.</li>
+</ul>
+<p><img alt="Aba Sobre listando ferramentas nativas" src="../../assets/tui/settings-about.png" /></p>
+<hr />
+<h2 id="3-dialogos-e-paineis-relacionados">3. Diálogos e Painéis Relacionados<a class="headerlink" href="#3-dialogos-e-paineis-relacionados" title="Permanent link">&para;</a></h2>
+<ul>
+<li>
+<p><strong>TUI Mission Control Cockpit (<code>/pantheon-cockpit</code>):</strong> cockpit operacional de 3
+  páginas (<code>Overview</code>, <code>Equipe</code> Gantt + trilha semântica, <code>Segurança &amp; Passos</code> Gate Matrix;
+  IDs de aba <code>swarm</code> e <code>flightdeck</code> inalterados)
+  navegável via <code>1–3</code> / <code>Tab</code> ou clicando no selo <code>◈ Cockpit</code> da tela inicial.
+  Abaixo da dobra de <code>Segurança &amp; Passos</code>, três seções somente leitura da TUI
+  (a aba <strong>Segurança &amp; Passos</strong> do Cockpit Psychoscript reduzido no Desktop
+  mostra apenas resumos persistidos de ledger/prontidão; estas seções não são
+  espelhadas lá):</p>
+</li>
+<li>
+<p><strong>Planos Deepwork</strong> — cada plano <code>plan.json</code> como <code>[feitas/total]</code>, selo de
+    decisões pendentes, contagem de bloqueadas/falhas e carimbo <code>updated=</code>;
+    expandir um plano mostra tarefas, decisões pendentes e a contagem de
+    critérios <code>done_when</code>. Um <code>plan.json</code> corrompido exibe "estado
+    desconhecido, não vazio".</p>
+</li>
+<li><strong>Cascata / Rastros</strong> — spans persistidos de
+    <code>.pantheon/telemetry/waterfall.jsonl</code> (status <code>✓</code>/<code>✗</code>, ids curtos de
+    trace/span, duração); linhas corrompidas são contadas e ignoradas, nunca
+    escondidas.</li>
+<li><strong>Auditoria</strong> — caixa de aprovações durável (pendentes computadas primeiro
+    com contagem regressiva, depois histórico; <strong>somente leitura</strong> — aprovar/
+    rejeitar continua no fluxo de aprovação do chat), recibos de decisão de
+    política/Jev com hash <code>✓</code>/<code>✗</code> (recibos inválidos são listados, não
+    confiados), recibos de conselho mais a contagem de mensagens do board do
+    teamwork, e vereditos de revisão — apenas resumo, salvo quando uma análise
+    por lente foi registrada ("somente resumo — nenhuma análise por lente
+    registrada"). <strong>Evidência de design</strong> está honestamente vazia: nenhuma
+    execução registrada é persistida ainda.</li>
+</ul>
+<p>Duas regras menores de honestidade acompanham: a fila <strong>Precisa da sua
+  atenção</strong> é ranqueada <code>decision &gt; failure &gt; review &gt; stuck &gt; quota</code>, e
+  <code>decision</code> só nasce de tags <code>question</code>/<code>deadlock</code> do board (e de esperas ao
+  vivo de permissão/pergunta de filhos) — nunca inferida de texto arbitrário.
+  E um passo cujo registro no ledger carrega um resultado Best-of-N ganha a
+  linha de detalhe <code>best-of-n:</code> (<code>winner=… candidates=… receipt=…</code> encurtado
+  para 8 caracteres, mais <code>reason</code>/<code>status</code> quando registrados; sem vencedor,
+  lê-se <code>winner=none</code>, nunca um candidato inventado).</p>
+<p><img alt="Cockpit Mission Control — aba Overview" src="../../assets/tui/cockpit-overview.png" /></p>
+<p><img alt="Cockpit Mission Control — aba Equipe" src="../../assets/tui/cockpit-swarm.png" /></p>
+<p><img alt="Cockpit Mission Control — aba Segurança &amp; Passos" src="../../assets/tui/cockpit-flightdeck.png" /></p>
+<blockquote>
+<p><strong>Capturas legadas do Desktop:</strong> as três imagens abaixo são capturas
+Electron/SolidJS pré-v2.6 mantidas como histórico; não representam a
+renderização Psychoscript atual e ficam pendentes de regeneração na
+validação manual do Desktop v2.6.0.</p>
+</blockquote>
+<p><img alt="Captura legada pré-v2.6 da seção Planos Deepwork do Cockpit Desktop" src="../../assets/gui/cockpit-deepwork.png" /></p>
+<p><img alt="Captura legada pré-v2.6 da seção Waterfall do Cockpit Desktop" src="../../assets/gui/cockpit-waterfall.png" /></p>
+<p><img alt="Captura legada pré-v2.6 da seção Auditoria do Cockpit Desktop" src="../../assets/gui/cockpit-audit.png" /></p>
+<ul>
+<li><strong><code>What's New</code>:</strong> card paginado exibido automaticamente uma vez ao atualizar a
+  versão, com navegação (<code>‹ Anterior</code> / <code>Próxima ›</code>) e botão dedicado
+  (<code>OK, Entendido</code>). Veja <a href="../../reference/whats-new/">The What's-new TUI window</a>.</li>
+</ul>
+<p><img alt="Janela What's New na TUI do OpenCode" src="../../assets/tui/whats-new.png" /></p>
+<ul>
+<li><strong>Visualizador <code>/pantheon-artifacts</code>:</strong> explore planos, relatórios e ADRs em
+  tela cheia (<code>&lt;scrollbox&gt;</code>) ou modal no terminal, com subseções somente
+  leitura de <strong>Memória</strong> e <strong>Playbooks</strong> abaixo da listagem — veja
+  <a href="../ARTIFACTS/">Artefatos &amp; <code>/pantheon-artifacts</code></a>.</li>
+<li><strong>Todo interativo (<code>/pantheon-todo</code>):</strong> acompanhe os itens <code>todowrite</code> com
+  texto quebrado, filtro por status (<code>f</code>) e atualização ao vivo.</li>
+<li><strong>Sidebar ao vivo &amp; Painel Dispatch:</strong> acompanhe tokens, cache e custo de cada
+  subagente clicando no bloco <strong>Dispatch</strong> da sidebar — veja
+  <a href="../../opencode/#dispatch-sidebar-block">OpenCode 2.x</a>.</li>
+</ul>
+<hr />
+<h2 id="4-caps-de-contexto-auto-compaction-limitcontext-do-opencode-260">4. Caps de Contexto, Auto-Compaction &amp; <code>limit.context</code> do OpenCode 2.6.0<a class="headerlink" href="#4-caps-de-contexto-auto-compaction-limitcontext-do-opencode-260" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Caps de contexto / auto-compaction do host (v2.6.0):</strong> o host aplica caps
+  de contexto do provedor com compaction automática em torno dos padrões
+  reportados — Claude <strong>432k</strong> de contexto / auto-compact perto de <strong>367.2k</strong>, e
+  OpenAI <strong>GPT-6.1+</strong> <strong>500k</strong> / <strong>272k</strong>. São padrões do host, não configurações
+  do Pantheon; o Pantheon nunca substitui o resumo de compaction do host.</li>
+<li><strong>Flags de opt-out:</strong> desative os caps do host por provedor com
+  <code>-opencode.provider.claude-context-caps</code> (Claude) ou
+  <code>-opencode.provider.openai-context-caps</code> (OpenAI).</li>
+<li><strong><code>limit.context</code>:</strong> o medidor de Contexto da Sidebar e o Cockpit do Pantheon
+  leem a janela dos metadados do host/modelo (<code>model.limit.context</code>, via
+  catálogo de modelos do host) em vez de uma constante fixa; quando o limite é
+  desconhecido, o medidor omite percentual/limite em vez de inventar um.</li>
+<li><strong>Payloads de compaction idle/Fold:</strong> <code>session.hook("compaction")</code> aceita os
+  dois carregadores de id (<code>sessionID</code> e <code>session.id</code>), valida <code>messages</code>/<code>system</code>
+  antes de mutar, preserva a injeção de contexto existente nos formatos
+  conhecidos e é <strong>no-op total</strong> em formatos Fold/idle desconhecidos (sem poda,
+  sem injeção, sem throw). <code>messages</code> malformado ou <code>system</code> objeto nunca é
+  mutado.</li>
+<li><strong>Gate manual do host 2.6.0:</strong> o payload real do hook deve ser re-medido no
+  OpenCode v2.6.0 antes de declarar suporte medido. Ative o canary shape-only
+  com <code>PANTHEON_COMPACTION_CANARY=1</code>; ele anexa uma linha <code>[compaction-canary]</code>
+  (chaves do payload, tipos de id-carrier, tipos/tamanhos de canal — nunca
+  valores ou segredos) em <code>.pantheon/logs/hooks.log</code>. É inerte por padrão
+  (<code>0</code>/<code>false</code>/<code>off</code>/<code>no</code> também desativam).</li>
+</ul>
+<hr />
+<h2 id="5-ponte-de-automacoes-do-host-ctxexperimentalautomation-automation">5. Ponte de Automações do Host (<code>ctx.experimental.automation</code> / <code>/automation</code>)<a class="headerlink" href="#5-ponte-de-automacoes-do-host-ctxexperimentalautomation-automation" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Feature-detectada (OpenCode 2.4.1+ / 2.6.0):</strong> o módulo
+  <code>src/pantheon/host-automations-bridge.ts</code> espelha entradas de
+  <code>.pantheon/schedules.json</code> para a API de automações do host
+  (<code>ctx.experimental.automation</code>) apenas quando <code>create</code>, <code>list</code> e <code>delete</code> são
+  chamáveis; <code>update</code> é opcional e verificado antes do uso. Em hosts sem a API
+  a ponte é inerte: sem escritas no store, sem marcadores, sem tool registrada,
+  sem log de descoberta, e o scheduler próprio
+  <code>src/pantheon/trigger-scheduler.ts</code> mantém o comportamento legado inalterado.</li>
+<li><strong>Invocação explícita (sem automação silenciosa):</strong> o setup do plugin
+  constrói a ponte sem I/O e registra a tool <code>pantheon_host_automations</code>
+  (ação <code>status</code> padrão, <code>sync</code> ou <code>import</code>) apenas quando a API de automações
+  do host existe. O setup nunca sincroniza nem cria automações do host sozinho.
+  <code>status</code> reporta capacidades/dica sem chamadas ao host, <code>sync</code> espelha os
+  schedules locais, <code>import</code> adota automações geridas pelo Pantheon. Reload/
+  dispose limpa a ponte e a tool; a dica de descoberta (<code>[host-automations]</code>
+  em <code>.pantheon/logs/hooks.log</code>, apenas métodos) é registrada uma vez por
+  ciclo de setup e não registra nada em hosts legados.</li>
+<li><strong>Escopo por workspace/diretório:</strong> todo <code>list</code>/<code>create</code> no host carrega
+  <code>directory: &lt;diretório resolvido do workspace&gt;</code>; <code>Info.directory</code> e
+  <code>Info.projectID</code> listados são verificados antes de update, delete, adoção ou
+  import, e matching/sweep de órfãos/import são filtrados pelo escopo
+  verificado. Quando o host retorna <code>Info.directory</code> (e <code>Info.projectID</code> em
+  ambos os lados), dois worktrees ou checkouts que compartilham um <code>projectID</code>
+  nunca colidem em <code>pantheon:&lt;scheduleId&gt;</code> nem apagam/adotam o job um do outro;
+  quando um <code>Info</code> listado omite esses campos, a consulta <code>list({ directory })</code>
+  escopada é a fronteira de isolamento, então o isolamento entre worktrees
+  passa a depender de o host honrar essa consulta.</li>
+<li><strong>Mapeamento:</strong> schedules <code>cron</code> viram triggers <code>cron</code> do host com timezone
+  explícito — o Pantheon resolve timezone ausente para <code>UTC</code>, então o <code>tz</code>
+  encaminhado é <code>timezone ?? "UTC"</code>. <code>intervalMs</code> vira trigger <code>every</code> usando a
+  gramática <code>DurationString</code> do host com precisão de milissegundos
+  (<code>1.5 seconds</code>, <code>500 millis</code>; sem arredondar para cima em segundos inteiros),
+  também carregando <code>tz</code> explícito (<code>timezone ?? "UTC"</code>) para casar com o
+  <code>Info.tz</code> resolvido pelo host e manter o hash estável. Ações mapeiam apenas
+  de payloads explícitos no formato do host:
+  <code>kind: "shell"</code> com <code>payload.command</code>, <code>kind: "code"</code> com
+  <code>payload.code</code>/<code>args</code>, e <code>kind: "prompt"</code> com <code>payload.prompt</code>
+  (<code>to</code>/<code>session</code>/<code>subagent</code> opcionais). Eventos internos do PantheonBus
+  (<code>on</code>) e outros tipos de ação não são espelhados e permanecem no scheduler
+  do Pantheon. O id do schedule precisa casar com
+  <code>^[A-Za-z0-9][A-Za-z0-9._-]*$</code> antes de montar o nome no host.</li>
+<li><strong>Idempotência:</strong> as automações do host usam o nome determinístico
+  <code>pantheon:&lt;scheduleId&gt;</code>, e entradas espelhadas persistem <code>hostAutomationId</code>,
+  <code>hostAutomationHash</code> e <code>hostAutomationSyncedAt</code> em <code>schedules.json</code>.
+  Re-sincronizar cria apenas o que falta, atualiza mudanças no lugar quando o
+  host expõe <code>update</code> (senão apaga e recria), adota marcador perdido pelo nome
+  determinístico e remove duplicatas no host — syncs repetidos nunca duplicam
+  jobs. Sem <code>update</code>, quando o descritor listado no host já iguala a intenção
+  local, o marcador perdido é adotado no lugar sem delete/create/update. O hash
+  é calculado a partir do descritor real listado no host (normalizado), então
+  drift do host é detectado e restaurado no próximo sync. Falhas parciais
+  retornam <code>status: "partial"</code> com contagem <code>failed</code> exata em vez de <code>synced</code>
+  limpo.</li>
+<li><strong>Exclusão e órfãos:</strong> entradas espelhadas desabilitadas (ou cuja ação deixou
+  de mapear) têm a automação do host removida; reabilitar cria e espelha de
+  novo. Depois de processar as entradas locais, automações <code>pantheon:*</code> do host
+  dentro do escopo cujo schedule id não existe mais localmente são removidas
+  como <code>orphan</code>, então apagar uma entrada de <code>.pantheon/schedules.json</code> cola e
+  o import não a ressuscita. O import adota apenas entradas <code>pantheon:*</code> ativas
+  e dentro do escopo (rode <code>sync</code> após apagar entradas locais para fazer o
+  sweep primeiro). <strong>Rode <code>import</code> antes do primeiro <code>sync</code>:</strong> o sync trata o
+  store local como autoritativo, então sincronizar um <code>.pantheon/schedules.json</code>
+  novo ou vazio faz sweep (apaga) automações <code>pantheon:*</code> já existentes no host
+  e dentro do escopo que não estejam representadas localmente; o <code>import</code> é o
+  que as adota primeiro.</li>
+<li><strong>Payloads espelhados e privacidade:</strong> payloads <code>shell</code> (comando), <code>code</code> e
+  <code>prompt</code> (mais timeout/alvo opcionais) são armazenados pelo serviço de
+  automações do host e ficam visíveis pelo comando/ferramentas <code>/automation</code> do
+  host. O Pantheon registra apenas a lista de métodos da dica de descoberta —
+  nunca payloads ou segredos. Não coloque segredos em payloads espelhados a
+  menos que o store de automações do host seja um lugar aceitável para eles.</li>
+<li><strong>Fonte única de agendamento:</strong> uma entrada espelhada (com
+  <code>hostAutomationId</code>) é ignorada pelo scheduler do Pantheon — sem timer local,
+  sem inscrição em eventos, e <code>fire()</code> retorna <code>skipped_mirrored</code>. Entradas não
+  espelhadas mantêm o timer legado. Um <code>TriggerScheduler</code> em execução é
+  notificado após escritas da ponte e recarrega o store (<code>reloadFromStore()</code>,
+  também executado no <code>start()</code>), limpando temporizadores/inscrições de
+  entradas recém-espelhadas; seu persist relê o disco e trata marcadores do
+  host (e entradas só presentes no disco) como autoritativos, então um
+  scheduler vivo nunca dispara duas vezes uma entrada espelhada nem apaga
+  marcadores. Ordem segura: sync/import antes de iniciar o scheduler, ou a
+  qualquer momento enquanto ele roda (a notificação recarrega); após editar
+  <code>schedules.json</code> à mão, rode um sync/notify ou reinicie o scheduler.</li>
+<li><strong>Mapeamento de timeout:</strong> um <code>wallClockMs</code> explícito no schedule do Pantheon
+  vira o campo <code>timeout</code> da ação do host como duração (por exemplo
+  <code>"90 seconds"</code>, ou <code>"1.5 seconds"</code> para segundos não inteiros), com mínimo de
+  1 segundo. Ações shell são limitadas ao teto de shell em primeiro plano do
+  host 2.6.0 (10 minutos, 600 segundos); o OpenCode 2.6 não limita mais
+  automações de código ao antigo padrão de 30s, então timeouts explícitos
+  maiores de código são preservados. Sem <code>wallClockMs</code>, o padrão do host
+  prevalece — o Pantheon não inventa timeout. O schema offline 2.4.1 é anterior
+  ao campo <code>timeout</code> do 2.6, então esse mapeamento é estrutural e é validado no
+  host 2.6.0 no gate manual abaixo.</li>
+<li><strong>Status/timezone no import:</strong> automações do host com <code>status</code> <code>paused</code>/<code>done</code>
+  são ignoradas (nunca importadas como habilitadas); apenas <code>active</code> é adotada.
+  Uma automação pausada no host continua pausada no sync — a entrada local fica
+  desabilitada/ausente para o job não disparar em lugar nenhum, e o host é dono
+  de reabilitá-la. O timezone usa o <code>tz</code> do trigger com fallback para <code>Info.tz</code>;
+  automação <code>cron</code> sem timezone recuperável é rejeitada (<code>missing-timezone</code>). O
+  contador <code>failed</code> do resumo de import é reservado (entradas malformadas/
+  estrangeiras são reportadas em <code>skipped</code> com motivo).</li>
+<li><strong>Descoberta de <code>/automation</code>:</strong> o host é dono do comando <code>/automation</code> e das
+  ferramentas de automação; o Pantheon não registra slash command conflitante
+  e apenas registra uma dica quando a API de automações existe.</li>
+<li><strong>Gate manual de validação no host 2.6.0:</strong> antes de declarar suporte medido,
+  verifique em um host OpenCode v2.6.0 real que <code>create</code>/<code>list</code>/<code>delete</code> (e
+  <code>update</code> quando conectado) fazem round-trip, que o escopo por <code>directory</code> e os
+  campos <code>Info.directory</code>/<code>projectID</code>/<code>status</code>/<code>tz</code> se comportam como
+  documentado, que os campos <code>update</code> e <code>timeout</code> (não confirmados offline — o
+  schema local 2.4.1 é anterior a eles) são aceitos no payload da ação
+  pretendida, que durações com fração de segundo são aceitas e que
+  <code>/automation</code> lista os jobs espelhados sem agendamento duplicado.</li>
+</ul>
+
+
+
+
+
+
+
+  
+    
+  
+  
+    
+  
+
+
+  <aside class="md-source-file">
+    
+      
+  <span class="md-source-file__fact">
+    <span class="md-icon" title="Last update">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
+    </span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 18, 2026 14:02:57 UTC">December 18, 2026</span>
+  </span>
+
+    
+    
+      
+  <span class="md-source-file__fact">
+    <span class="md-icon" title="Created">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.47 15.08 11 13V7h1.5v5.25l3.08 1.83c-.41.28-.79.62-1.11 1m-1.39 4.84c-.36.05-.71.08-1.08.08-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8c0 .37-.03.72-.08 1.08.69.1 1.33.32 1.92.64.1-.56.16-1.13.16-1.72 0-5.5-4.5-10-10-10S2 6.5 2 12s4.47 10 10 10c.59 0 1.16-.06 1.72-.16-.32-.59-.54-1.23-.64-1.92M18 15v3h-3v2h3v3h2v-3h3v-2h-3v-3z"/></svg>
+    </span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="November 19, 2026 23:27:31 UTC">November 19, 2026</span>
+  </span>
+
+    
+    
+    
+  </aside>
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://github.com/ils15/pantheon-opencode" target="_blank" rel="noopener" title="github.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.indexes", "navigation.top", "search.highlight", "content.action.edit"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
