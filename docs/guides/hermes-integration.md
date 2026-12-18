@@ -33,7 +33,7 @@ mcp_servers:
 
 Notes:
 - `PANTHEON_PROJECT` must be an **absolute path** to the target repository (used for project-first resolution of code mode, codemap, and persistence).
-- `PANTHEON_MCP_SKILLS: "1"` opts `pantheon-mcp` into advertising the `io.modelcontextprotocol/skills` extension (`skills/list`, `skills/get`). Without it, `pantheon://skills` remains available as a static resource.
+- `PANTHEON_MCP_SKILLS: "1"` opts `pantheon-mcp` into advertising the `io.modelcontextprotocol/skills` JSON-RPC methods (`skills/list`, `skills/get`) for OpenCode 2.6 host discovery. External MCP clients such as Hermes Agent read the agent and skill catalogs via the `pantheon://agents` and `pantheon://skills` MCP resources instead (available with or without `PANTHEON_MCP_SKILLS`).
 - If `pantheon-opencode` is not installed globally on `PATH`, replace `command: pantheon-mcp` with `command: node` and prepend `/path/to/pantheon-opencode/src/mcp/pantheon-mcp-server.mjs` to `args`.
 
 ---
@@ -56,21 +56,23 @@ description: Delegate coding, TDD, code-graph queries, and security audits to Pa
    - `memory_search` / `memory_store` — recall or persist architectural facts and decisions.
    - `code_query` / `code_neighbors` — structural symbol & call-graph lookup without spawning a coding session.
    - `goal_get` / `goal_create` / `goal_update` — inspect or track session goals.
-   - `pantheon://routing`, `pantheon://deepwork/{slug}`, `pantheon://deepwork/{slug}/status` — read routing rules and Deepwork plan status.
+   - `pantheon://agents`, `pantheon://skills`, `pantheon://routing`, `pantheon://deepwork/{slug}`, `pantheon://deepwork/{slug}/status` — read the agent/skill catalogs, routing rules, and Deepwork plan status.
    - `vision_describe` / `vision_ocr` / `vision_analyze` — inspect local screenshots/images.
 
 2. **Use `opencode run` for multi-step coding, TDD, and reviews**:
-   - **Attached to persistent `opencode serve` (preferred on VPS — avoids cold starts):**
+   - **Against a persistent `opencode serve` (preferred on VPS — avoids cold starts):**
      ```bash
      PANTHEON_NON_INTERACTIVE=1 opencode run \
-       --attach http://127.0.0.1:4096 \
+       --server http://127.0.0.1:4096 \
        --format json \
+       --auto \
        "@zeus Implement and test <task>"
      ```
    - **One-shot headless run (no running `opencode serve`):**
      ```bash
      PANTHEON_NON_INTERACTIVE=1 opencode run \
        --format json \
+       --auto \
        "@hermes Fix <bounded-issue>"
      ```
 
