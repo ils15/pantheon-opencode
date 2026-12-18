@@ -51,6 +51,8 @@ import {
 } from '../plugins/tui/src/cost-data.ts'
 import {
   forceRefreshPricing,
+  type HostPricingOptions,
+  type HostPricingSnapshot,
   loadPricing,
   type PricingOptions,
   type PricingSnapshot,
@@ -181,6 +183,13 @@ export interface CostCommandOptions {
   cliFallback?: CliFallbackDeps
   /** Pricing cache / fetch boundary (tests, air-gapped hosts). */
   pricing?: PricingOptions
+  /**
+   * Host model catalog snapshot (the `ctx.model.list()` payload or normalized
+   * entries read at plugin setup). When usable, prices and limits come from it
+   * and the models.dev cache/fetch path is skipped; absent/malformed keeps the
+   * models.dev fallback untouched.
+   */
+  hostCatalog?: unknown
 }
 
 /** One cost tool: description + zod args shape + execute (delegation.ts shape). */
@@ -925,7 +934,10 @@ function pricingNote(pricing: PricingSnapshot | undefined): string[] {
     ]
   }
   const fetched = pricing.fetchedAt === undefined ? 'unknown date' : isoDay(pricing.fetchedAt)
-  const head = `Pricing: models.dev catalog (USD per 1M tokens), cached ${fetched}`
+  const head =
+    (pricing as HostPricingSnapshot).source === 'host-catalog'
+      ? 'Pricing: host model catalog (USD per 1M tokens)'
+      : `Pricing: models.dev catalog (USD per 1M tokens), cached ${fetched}`
   if (pricing.unavailableReason !== undefined) {
     return [
       `${head} — the requested refresh failed (${pricing.unavailableReason}); costs below use cached prices.`,
@@ -1457,6 +1469,18 @@ export async function queryWithCliFallback(
   }
 }
 
+/** Merge the static pricing boundary with an optional host catalog snapshot. */
+function pricingOptionsFor(
+  pricing: PricingOptions | undefined,
+  hostCatalog: unknown,
+): HostPricingOptions | undefined {
+  if (pricing === undefined && hostCatalog === undefined) return undefined
+  return {
+    ...(pricing ?? {}),
+    ...(hostCatalog === undefined ? {} : { hostCatalog }),
+  }
+}
+
 export function createCostCommand(options?: CostCommandOptions): CostCommand {
   const loadSqlite =
     options?.sqliteLoader ?? (async () => (await import('node:sqlite')) as SqliteModule)
@@ -1517,11 +1541,13 @@ export function createCostCommand(options?: CostCommandOptions): CostCommand {
         )
       }
       // Pricing never blocks a default call: `refreshPricing` is the only path
-      // that awaits the catalog, and it is bounded by a short timeout.
+      // that awaits the catalog, and it is bounded by a short timeout. A usable
+      // host catalog snapshot wins and skips the models.dev cache/fetch path.
+      const pricingOptions = pricingOptionsFor(options?.pricing, options?.hostCatalog)
       const pricing =
         args?.refreshPricing === true
-          ? await forceRefreshPricing(options?.pricing)
-          : loadPricing(options?.pricing).snapshot
+          ? await forceRefreshPricing(pricingOptions)
+          : loadPricing(pricingOptions).snapshot
       const queryOptions: CostQueryOptions = {
         pricing,
         ...(args?.session === undefined ? {} : { sessionRoot: args.session }),
@@ -1564,7 +1590,7 @@ export function createCostCommand(options?: CostCommandOptions): CostCommand {
   return {
     pantheon_cost: {
       description:
-        'Report input, output, cache and total token usage together with USD cost, by agent and phase, by model, and by session, in a rolling N × 24-hour window from query time (read-only). Costs come from the models.dev catalog, cached on disk; a tool call reads the cache and never waits on the network unless refreshPricing is set. An unknown or unpriced model reads — and is excluded from the totals, never priced at zero, and the total says it is partial. Pass session:<id> to aggregate that root session plus its descendant sessions. Phase may be unknown on V2. Costs are catalog list prices, not an invoice. The report states the coverage window it actually covers and whether its prices are stale.',
+        'Report input, output, cache and total token usage together with USD cost, by agent and phase, by model, and by session, in a rolling N × 24-hour window from query time (read-only). Costs come from the host model catalog when the host exposes one, otherwise from the models.dev catalog cached on disk; a tool call reads the cache and never waits on the network unless refreshPricing is set on a host without a catalog. An unknown or unpriced model reads — and is excluded from the totals, never priced at zero, and the total says it is partial. Pass session:<id> to aggregate that root session plus its descendant sessions. Phase may be unknown on V2. Costs are catalog list prices, not an invoice. The report states the coverage window it actually covers and whether its prices are stale.',
       args: costArgs,
       execute,
     },

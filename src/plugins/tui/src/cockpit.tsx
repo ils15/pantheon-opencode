@@ -394,11 +394,15 @@ export function CockpitView(props: {
                     : success()
               }
             >
-              {snapshot().overview.contextTokens > 0
+              {snapshot().overview.contextTokens > 0 && snapshot().overview.contextWindow > 0
                 ? snapshot().overview.contextGauge
-                : isPt()
-                  ? '(sem leitura de contexto ainda)'
-                  : '(no context reading yet)'}
+                : snapshot().overview.contextTokens > 0
+                  ? isPt()
+                    ? '(limite de contexto indisponível)'
+                    : '(context limit unavailable)'
+                  : isPt()
+                    ? '(sem leitura de contexto ainda)'
+                    : '(no context reading yet)'}
             </text>
             <text fg={muted()}>{isPt() ? '   Gasto ' : '   Spend '}</text>
             <text fg={success()}>{`$${snapshot().overview.sessionCost.toFixed(4)}`}</text>

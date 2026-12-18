@@ -129,19 +129,21 @@ test('regression tasks invoke real modules and never fake PASS', async () => {
   )
 
   // Static ground truth for the two source-textual checks.
-  const guiSource = readFileSync(join(ROOT, 'src/plugins/tui/src/gui.tsx'), 'utf8')
-  const ledgerShouldPass =
-    !guiSource.includes('(ledger.steps ?? []).find(') &&
-    (guiSource.includes('Object.entries(ledger.steps') || /Record<\s*string/.test(guiSource))
-  const ledgerTask = PANTHEON_REGRESSION_TASKS.find(
-    (task) => task.id === 'regression-ledger-record-shape',
+  const manifestSource = readFileSync(join(ROOT, 'src/plugins/tui/gui/plugin.toml'), 'utf8')
+  const manifestShouldPass =
+    /^id\s*=\s*"pantheon"$/m.test(manifestSource) &&
+    /^contract\s*=\s*"\d+\.\d+"$/m.test(manifestSource) &&
+    /^entry\s*=\s*"init\.js"$/m.test(manifestSource) &&
+    /^capabilities\s*=\s*\["network"\]$/m.test(manifestSource)
+  const manifestTask = PANTHEON_REGRESSION_TASKS.find(
+    (task) => task.id === 'regression-gui-psychoscript-manifest',
   )
-  assert.ok(ledgerTask)
-  assert.equal(ledgerTask.kind, 'static')
-  assert.match(ledgerTask.title, /static/i)
-  const ledgerResult = await runRegressionTask(ledgerTask)
-  assert.equal(ledgerResult.status === 'PASS', ledgerShouldPass)
-  if (ledgerResult.status === 'FAIL') assert.match(ledgerResult.reason ?? '', /static/)
+  assert.ok(manifestTask)
+  assert.equal(manifestTask.kind, 'static')
+  assert.match(manifestTask.title, /static/i)
+  const manifestResult = await runRegressionTask(manifestTask)
+  assert.equal(manifestResult.status === 'PASS', manifestShouldPass)
+  if (manifestResult.status === 'FAIL') assert.match(manifestResult.reason ?? '', /static/)
 
   const optimizeSource = readFileSync(join(ROOT, 'scripts/optimize.mjs'), 'utf8')
   const argvShouldPass =

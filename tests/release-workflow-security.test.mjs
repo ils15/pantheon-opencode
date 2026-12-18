@@ -50,6 +50,7 @@ test('release host proof keeps the boundary V2 rows and the non-CI gates without
   assert.deepEqual(matrix, [
     { host: '2.0.29', line: '2.x', kind: 'sandbox-v2' },
     { host: '2.1.3', line: '2.x', kind: 'sandbox-v2' },
+    { host: '2.6.0', line: '2.x', kind: 'sandbox-v2' },
   ])
 
   const defaultMatrixMatch = /const DEFAULT_MATRIX = \[([\s\S]*?)\n\]/.exec(releaseGates)

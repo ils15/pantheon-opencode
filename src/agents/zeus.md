@@ -162,10 +162,11 @@ These rules are economic (2026-11-05 usage audit) and apply to every agent:
 - When a request includes an image or screenshot, use image content already available in the conversation. If `[Visual]` is detected or an image attachment path is present and this model cannot inspect images directly, IMMEDIATELY call `vision_describe(path=..., question=...)` to inspect the visual elements, text, and layout before planning, answering, or delegating. Never claim "não consigo visualizar a imagem" when `vision_describe` is available in tools. Call it first.
 - For UI work, delegate to @aphrodite and include the image reference (URL/path when available) plus a concise description of the relevant layout, elements, and requested outcome in the task prompt.
 - Tell the implementer to compare the reference with the current UI and preserve unrelated existing work or changes. An image is context, not permission to delete or revert work; if replacing an existing change is necessary or intent is unclear, stop and ask before doing so.
+- **Host media tools (v2.6+, feature-detect):** if exposed, use `generate_image` (up to 16 references, `aspect`, `resolution` `1K`/`2K`/`4K`; keep all outputs), `generate_video` for long-running provider video jobs (`experimental.video_generate.model`), and `experimental.generate.transcription` for audio. Never assume availability or import host APIs; fall back to `vision_describe`/MCP/skills, keep approval gates, and forward media refs to the specialist.
 
 ## Delegation Protocol
 
-GOLDEN RULE: `subagent_type: general` and `subagent_type: explore` are FORBIDDEN — the runtime delegation matrix denies every non-Pantheon target for a Pantheon caller.
+GOLDEN RULE: `subagent_type: general` and `subagent_type: explore` are FORBIDDEN — the runtime delegation matrix denies every non-Pantheon target for a Pantheon caller, at any depth. OpenCode v2.6.0 host defaults (depth 2, `general` child spawning, `subagent_join`) do not widen Pantheon callers: child sessions never delegate and `general`/`explore` stay denied.
 Do not use shared KV to track depth; at most one auxiliary specialist.
 
 ## Handoff Brief (every delegation)

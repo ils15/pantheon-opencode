@@ -11,7 +11,8 @@ import {
 import { readFile } from 'node:fs/promises'
 import Module, { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { writeUserDecisionRouterConfig } from '../../scripts/install/decision-router-config.mjs'
 import { DECISION_POINT_REGISTRY } from '../../src/pantheon/decision-points.ts'
 import { readOnlyRegistry, syncReadOnlySession } from '../../src/pantheon/delegation-enforce.ts'
@@ -135,6 +136,8 @@ async function main(): Promise<void> {
     getJ1TelemetrySinkForTests,
     getJ3TelemetrySinkForTests,
     getJ4TelemetrySinkForTests,
+    getHostAutomationsBridgeForTests,
+    getHostAutomationsProbeLoggedForTests,
     getUnsupportedFeatures,
     resetV2IdleEnforcerForTests,
     setV2ShellRunnerForTests,
@@ -162,6 +165,10 @@ async function main(): Promise<void> {
   // default; the flag-on integration test sets it through `withJ3Flag`.
   const previousJ3Flag = process.env.PANTHEON_J3_ESCALATION
   delete process.env.PANTHEON_J3_ESCALATION
+
+  // Same isolation for PANTHEON_NON_INTERACTIVE: default off.
+  const previousNonInteractiveFlag = process.env.PANTHEON_NON_INTERACTIVE
+  delete process.env.PANTHEON_NON_INTERACTIVE
 
   let passed = 0
   let failed = 0
@@ -615,9 +622,10 @@ async function main(): Promise<void> {
     const policyMarker = '<!-- pantheon-policy -->'
     const markedSystem = `Keep this text unchanged.\n${policyMarker}\nExisting policy.`
     const transformAgents = [
-      { id: 'marked', mode: 'subagent', system: markedSystem },
-      { id: 'null-system', mode: 'subagent', system: null as unknown as string },
-      { id: 'empty-system', mode: 'subagent', system: '' },
+      { id: 'zeus', mode: 'subagent', system: markedSystem },
+      { id: 'hermes', mode: 'subagent', system: null as unknown as string },
+      { id: 'athena', mode: 'subagent', system: '' },
+      { id: 'custom-non-roster', mode: 'subagent', system: 'Leave custom prompt untouched.' },
     ]
     const commandsToTransform = [
       { name: 'custom-build', description: 'Keep the custom description.' },
@@ -661,8 +669,17 @@ async function main(): Promise<void> {
     )
 
     assert.equal(transformAgents[0].system, markedSystem, 'an existing policy marker is preserved')
-    assert.match(transformAgents[1].system, /Pantheon routing policy/, 'null system gets policy')
+    assert.match(
+      transformAgents[1].system ?? '',
+      /Pantheon routing policy/,
+      'null system gets policy',
+    )
     assert.match(transformAgents[2].system, /Pantheon routing policy/, 'empty system gets policy')
+    assert.equal(
+      transformAgents[3].system,
+      'Leave custom prompt untouched.',
+      'non-roster agents keep their system prompt untouched',
+    )
     assert.deepEqual(updatedCommandNames, ['pantheon-custom'])
     assert.equal(commandsToTransform[0].description, 'Keep the custom description.')
     assert.equal(commandsToTransform[1].description, 'Pantheon orchestration command')
@@ -3066,11 +3083,11 @@ async function main(): Promise<void> {
     assert.ok(itemProps?.priority, 'todowrite item schema must accept priority')
   })
 
-  test('permission hook auto-allows todowrite, todoread, and Code Mode execute with empty resources', async () => {
+  test('permission hook auto-allows todowrite and todoread, and passes Code Mode execute through', async () => {
     const captured = await setupCapturingPermissionHooks()
     assert.equal(typeof captured.evaluate, 'function')
 
-    for (const action of ['todowrite', 'todoread', 'execute']) {
+    for (const action of ['todowrite', 'todoread']) {
       const ev = {
         action,
         resources: [],
@@ -3085,6 +3102,22 @@ async function main(): Promise<void> {
         `permission hook must allow ${action} for zeus with empty resources`,
       )
     }
+
+    // A1/D05: Code Mode `execute` runs JS against host-gated tools, so the
+    // envelope passes through untouched (the host gates each invoked tool).
+    const executeEvent = {
+      action: 'execute',
+      resources: [],
+      agent: 'zeus',
+      sessionID: 'root',
+      effect: 'ask',
+    }
+    await captured.evaluate?.(executeEvent)
+    assert.equal(
+      executeEvent.effect,
+      'ask',
+      'permission hook must pass Code Mode execute through to host per-tool gating',
+    )
   })
 
   test('every draft.add declares output — removing it fails this test', async () => {
@@ -3498,7 +3531,7 @@ async function main(): Promise<void> {
   })
 
   test('agent transform degrades non-string system without throwing', async () => {
-    const badAgent = { id: 'helper', mode: 'subagent', system: 42 as unknown as string }
+    const badAgent = { id: 'hermes', mode: 'subagent', system: 42 as unknown as string }
     let resolved = false
     try {
       await plugin.setup(
@@ -3506,7 +3539,7 @@ async function main(): Promise<void> {
           agent: {
             transform: async (callback: (draft: never) => void) => {
               callback({
-                list: () => [{ id: 'helper' }],
+                list: () => [{ id: 'hermes' }],
                 update: (_id: string, update: (current: typeof badAgent) => void) =>
                   update(badAgent),
               } as never)
@@ -3526,7 +3559,7 @@ async function main(): Promise<void> {
 
   test('agent transform skips object system without throwing', async () => {
     const objSystem = { type: 'text', text: 'host part' }
-    const objAgent = { id: 'helper-obj', mode: 'subagent', system: objSystem as unknown as string }
+    const objAgent = { id: 'apollo', mode: 'subagent', system: objSystem as unknown as string }
     let resolved = false
     try {
       await plugin.setup(
@@ -3534,7 +3567,7 @@ async function main(): Promise<void> {
           agent: {
             transform: async (callback: (draft: never) => void) => {
               callback({
-                list: () => [{ id: 'helper-obj' }],
+                list: () => [{ id: 'apollo' }],
                 update: (_id: string, update: (current: typeof objAgent) => void) =>
                   update(objAgent),
               } as never)
@@ -3869,6 +3902,20 @@ async function main(): Promise<void> {
     assert.ok(denial !== null, 'pantheon_model must be denied in a read-only session')
     assert.match(denial, /READ-ONLY/)
     assert.match(denial, /pantheon_model/)
+  })
+
+  test('a read-only apollo session is DENIED pantheon_host_automations through the V2 registration path', async () => {
+    // The host automations tool is only registered when the host automation
+    // API exists, but its sync/import actions write .pantheon/schedules.json
+    // and create/delete host automations, so the guard must deny it by name.
+    const denial = await denyMessage(apolloCaptured.before as (e: unknown) => Promise<void>, {
+      tool: 'pantheon_host_automations',
+      sessionID: 'ses_v2_apollo_host_automations',
+      agent: 'apollo',
+    })
+    assert.ok(denial !== null, 'pantheon_host_automations must be denied in a read-only session')
+    assert.match(denial, /READ-ONLY/)
+    assert.match(denial, /pantheon_host_automations/)
   })
 
   test('every registered V2 mutating tool is denied for apollo (read-only agent)', async () => {
@@ -5179,6 +5226,494 @@ async function main(): Promise<void> {
     cleanup2?.()
   })
 
+  // ─── Host model catalog wiring (deepwork opencode-v26-alignment B3) ──
+
+  function writeCostFixture(dbPath: string): void {
+    const db = new DatabaseSync(dbPath)
+    db.exec('CREATE TABLE session_v2 (id TEXT PRIMARY KEY, parent_id TEXT, title TEXT, agent TEXT)')
+    db.exec(
+      'CREATE TABLE session_message (id TEXT, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, time_updated INTEGER, data TEXT)',
+    )
+    db.prepare('INSERT INTO session_v2 (id, parent_id, title, agent) VALUES (?, ?, ?, ?)').run(
+      'ses_cost_root',
+      null,
+      'root work',
+      'zeus',
+    )
+    const at = Date.now()
+    db.prepare(
+      'INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    ).run(
+      'm_cost_1',
+      'ses_cost_root',
+      'assistant',
+      0,
+      at,
+      at,
+      JSON.stringify({
+        agent: 'zeus',
+        model: { id: 'alpha', providerID: 'acme' },
+        tokens: { input: 10, output: 0 },
+      }),
+    )
+    db.close()
+  }
+
+  async function setupCostToolWithModel(model: Record<string, unknown> | undefined): Promise<{
+    execute: (input: Record<string, unknown>, ctx: unknown) => Promise<{ output: string }>
+    cleanup: (() => void) | undefined
+  }> {
+    let execute:
+      | ((input: Record<string, unknown>, ctx: unknown) => Promise<{ output: string }>)
+      | undefined
+    const cleanup = (await plugin.setup(
+      makeBaseContext({
+        ...(model === undefined ? {} : { model }),
+        tool: {
+          transform: async (cb: (draft: unknown) => void) => {
+            cb({
+              list: () => [],
+              get: () => undefined,
+              namespace: () => {},
+              add: (tool: {
+                name: string
+                execute: (i: Record<string, unknown>, c: unknown) => Promise<{ output: string }>
+              }) => {
+                if (tool.name === 'pantheon_cost') execute = tool.execute
+              },
+            })
+            return { dispose: async () => {} }
+          },
+        },
+      }) as never,
+    )) as unknown as (() => void) | undefined
+    assert.equal(typeof execute, 'function', 'pantheon_cost must be registered via tool.transform')
+    return { execute: execute as NonNullable<typeof execute>, cleanup }
+  }
+
+  test('host model catalog: pantheon_cost prices from the host snapshot with no models.dev fetch', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'pantheon-v2-host-cost-'))
+    const dbPath = join(root, 'opencode.db')
+    writeCostFixture(dbPath)
+    const saved = {
+      PANTHEON_HOME: process.env.PANTHEON_HOME,
+      PANTHEON_COST_DB: process.env.PANTHEON_COST_DB,
+      PANTHEON_COST_OFFLINE: process.env.PANTHEON_COST_OFFLINE,
+    }
+    const originalFetch = globalThis.fetch
+    let fetchCalls = 0
+    let listCalls = 0
+    let cleanup: (() => void) | undefined
+    try {
+      process.env.PANTHEON_HOME = join(root, 'config')
+      process.env.PANTHEON_COST_DB = dbPath
+      delete process.env.PANTHEON_COST_OFFLINE
+      globalThis.fetch = (async () => {
+        fetchCalls += 1
+        throw new Error('models.dev must not be fetched when the host catalog is available')
+      }) as typeof fetch
+      const hostCatalog = [
+        {
+          id: 'alpha',
+          providerID: 'acme',
+          type: 'chat',
+          cost: { input: 100_000, output: 100_000 },
+          limit: { context: 128_000 },
+        },
+        { id: 'jev-host', providerID: 'typesafe-ai', type: 'decision' },
+      ]
+      const setup = await setupCostToolWithModel({
+        list: async () => {
+          listCalls += 1
+          return { data: hostCatalog }
+        },
+      })
+      cleanup = setup.cleanup
+      const refreshed = await setup.execute(
+        { days: 7, refreshPricing: true },
+        { sessionID: 'ses_cost_root' },
+      )
+      assert.match(refreshed.output, /status: OK/)
+      assert.match(refreshed.output, /Pricing: host model catalog/)
+      assert.match(refreshed.output, /\| zeus \| unknown \| 10 \| 0 \| 10 \| \$1\.00 \|/)
+      const cached = await setup.execute({ days: 7 }, { sessionID: 'ses_cost_root' })
+      assert.match(cached.output, /Pricing: host model catalog/)
+      assert.match(cached.output, /\$1\.00/)
+      assert.equal(fetchCalls, 0, 'host catalog must skip the models.dev fetch path')
+      assert.equal(listCalls, 1, 'the setup snapshot must be reused, not re-listed per tool call')
+    } finally {
+      cleanup?.()
+      globalThis.fetch = originalFetch
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key]
+        else process.env[key] = value
+      }
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('host model catalog: absent or malformed catalog keeps the models.dev fallback', async () => {
+    const cases: Array<{ name: string; model: Record<string, unknown> | undefined }> = [
+      { name: 'absent', model: undefined },
+      { name: 'malformed', model: { list: async () => ({ nope: true }) } },
+    ]
+    for (const testCase of cases) {
+      const root = mkdtempSync(join(tmpdir(), 'pantheon-v2-host-cost-fallback-'))
+      const dbPath = join(root, 'opencode.db')
+      writeCostFixture(dbPath)
+      const saved = {
+        PANTHEON_HOME: process.env.PANTHEON_HOME,
+        PANTHEON_COST_DB: process.env.PANTHEON_COST_DB,
+        PANTHEON_COST_OFFLINE: process.env.PANTHEON_COST_OFFLINE,
+      }
+      const originalFetch = globalThis.fetch
+      let fetchCalls = 0
+      let cleanup: (() => void) | undefined
+      try {
+        process.env.PANTHEON_HOME = join(root, 'config')
+        process.env.PANTHEON_COST_DB = dbPath
+        delete process.env.PANTHEON_COST_OFFLINE
+        globalThis.fetch = (async () => {
+          fetchCalls += 1
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              acme: { models: { alpha: { cost: { input: 50_000, output: 50_000 } } } },
+            }),
+          } as Response
+        }) as typeof fetch
+        const setup = await setupCostToolWithModel(testCase.model)
+        cleanup = setup.cleanup
+        const result = await setup.execute(
+          { days: 7, refreshPricing: true },
+          { sessionID: 'ses_cost_root' },
+        )
+        assert.match(result.output, /status: OK/, testCase.name)
+        assert.match(result.output, /Pricing: models\.dev catalog/, testCase.name)
+        assert.match(result.output, /\$0\.50/, testCase.name)
+        assert.equal(fetchCalls, 1, `${testCase.name}: fallback must fetch the mocked catalog once`)
+      } finally {
+        cleanup?.()
+        globalThis.fetch = originalFetch
+        for (const [key, value] of Object.entries(saved)) {
+          if (value === undefined) delete process.env[key]
+          else process.env[key] = value
+        }
+        rmSync(root, { recursive: true, force: true })
+      }
+    }
+  })
+
+  // ─── C2 host automations bridge wiring (deepwork opencode-v26-alignment) ──
+
+  function makeHostAutomationMock(dir: string) {
+    const calls: Array<{ method: string; input: unknown }> = []
+    const items = new Map<string, Record<string, unknown>>()
+    let counter = 0
+    const api = {
+      create: async (input: Record<string, unknown>) => {
+        calls.push({ method: 'create', input: structuredClone(input) })
+        counter += 1
+        const record = {
+          id: `aut_contract_${counter}`,
+          name: String(input.name),
+          trigger: structuredClone(input.trigger),
+          action: structuredClone(input.action),
+          directory: typeof input.directory === 'string' ? input.directory : dir,
+          status: 'active',
+          tz: 'UTC',
+        }
+        items.set(record.id, record)
+        return structuredClone(record)
+      },
+      list: async (input?: { directory?: string }) => {
+        calls.push({ method: 'list', input: structuredClone(input ?? {}) })
+        return [...items.values()].map((item) => structuredClone(item))
+      },
+      delete: async (input: { automationID: string }) => {
+        calls.push({ method: 'delete', input: structuredClone(input) })
+        items.delete(input.automationID)
+      },
+      update: async (input: Record<string, unknown>) => {
+        calls.push({ method: 'update', input: structuredClone(input) })
+        const id = String(input.automationID)
+        const existing = items.get(id)
+        if (existing === undefined) throw new Error(`not found: ${id}`)
+        const updated = {
+          ...existing,
+          name: String(input.name ?? existing.name),
+          trigger: structuredClone(input.trigger ?? existing.trigger),
+          action: structuredClone(input.action ?? existing.action),
+        }
+        items.set(id, updated)
+        return structuredClone(updated)
+      },
+    }
+    return { api, calls, items }
+  }
+
+  function makeAutomationScheduleFile(dir: string): void {
+    mkdirSync(join(dir, '.pantheon'), { recursive: true })
+    writeFileSync(
+      join(dir, '.pantheon', 'schedules.json'),
+      `${JSON.stringify(
+        {
+          version: 1,
+          schedules: [
+            {
+              id: 'contract-job',
+              intervalMs: 60_000,
+              action: { kind: 'shell', payload: { command: 'echo contract' } },
+              enabled: true,
+            },
+          ],
+        },
+        null,
+        2,
+      )}\n`,
+      'utf8',
+    )
+  }
+
+  test('C2 Phase 3.6: host API registers the explicit tool, logs once per setup, and resets on dispose/reload', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pantheon-v2-host-automation-'))
+    try {
+      makeAutomationScheduleFile(dir)
+      const host = makeHostAutomationMock(dir)
+      const registered: Array<{
+        name: string
+        execute: (input: Record<string, unknown>, ctx: unknown) => Promise<{ output: string }>
+      }> = []
+      const beforeLog = readHookLog()
+      const cleanup = (await plugin.setup(
+        makeBaseContext({
+          location: { directory: dir },
+          experimental: { automation: host.api },
+          tool: {
+            transform: async (cb: (draft: unknown) => void) => {
+              cb({
+                list: () => [],
+                get: () => undefined,
+                namespace: () => {},
+                add: (tool: {
+                  name: string
+                  execute: (
+                    input: Record<string, unknown>,
+                    ctx: unknown,
+                  ) => Promise<{ output: string }>
+                }) => {
+                  registered.push(tool)
+                },
+              })
+              return { dispose: async () => {} }
+            },
+          },
+        }) as never,
+      )) as unknown as (() => void) | undefined
+
+      assert.ok(getHostAutomationsBridgeForTests(), 'bridge constructed when API is present')
+      assert.equal(getHostAutomationsProbeLoggedForTests(), true)
+      const delta = readHookLog().slice(beforeLog.length)
+      assert.equal(
+        (delta.match(/\[host-automations\]/g) ?? []).length,
+        1,
+        'guidance logged once for this setup',
+      )
+      const automationTool = registered.find((tool) => tool.name === 'pantheon_host_automations')
+      assert.ok(automationTool, 'explicit host automations tool registered')
+      const status = JSON.parse((await automationTool.execute({}, {})).output)
+      assert.equal(status.hostAvailable, true)
+      assert.equal(host.calls.length, 0, 'status is read-only')
+
+      const synced = JSON.parse((await automationTool.execute({ action: 'sync' }, {})).output) as {
+        status: string
+        created: number
+      }
+      assert.equal(synced.status, 'synced')
+      assert.equal(synced.created, 1)
+      assert.equal(host.items.size, 1)
+      const createCall = host.calls.find((call) => call.method === 'create')
+      assert.equal(
+        (createCall?.input as { directory?: string } | undefined)?.directory,
+        resolve(dir),
+        'create carries the workspace directory',
+      )
+      const persisted = JSON.parse(
+        readFileSync(join(dir, '.pantheon', 'schedules.json'), 'utf8'),
+      ) as { schedules: Array<{ hostAutomationId?: string }> }
+      assert.ok(persisted.schedules[0]?.hostAutomationId, 'sync persists the mirror marker')
+
+      // Dispose resets bridge/probe state; reload logs guidance once again.
+      cleanup?.()
+      assert.equal(getHostAutomationsBridgeForTests(), undefined)
+      assert.equal(getHostAutomationsProbeLoggedForTests(), false)
+      v2Dispose()
+      const beforeReloadLog = readHookLog()
+      await plugin.setup(
+        makeBaseContext({
+          location: { directory: dir },
+          experimental: { automation: host.api },
+        }) as never,
+      )
+      assert.equal(getHostAutomationsProbeLoggedForTests(), true)
+      const reloadDelta = readHookLog().slice(beforeReloadLog.length)
+      assert.equal(
+        (reloadDelta.match(/\[host-automations\]/g) ?? []).length,
+        1,
+        'reload logs guidance once after dispose reset',
+      )
+      v2Dispose()
+    } finally {
+      v2Dispose()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('C2 Phase 3.6: legacy host without automation API registers no tool and logs nothing', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pantheon-v2-host-automation-legacy-'))
+    try {
+      const registered: string[] = []
+      const beforeLog = readHookLog()
+      await plugin.setup(
+        makeBaseContext({
+          location: { directory: dir },
+          tool: {
+            transform: async (cb: (draft: unknown) => void) => {
+              cb({
+                list: () => [],
+                get: () => undefined,
+                namespace: () => {},
+                add: (tool: { name: string }) => {
+                  registered.push(tool.name)
+                },
+              })
+              return { dispose: async () => {} }
+            },
+          },
+        }) as never,
+      )
+      assert.equal(getHostAutomationsBridgeForTests(), undefined)
+      assert.equal(getHostAutomationsProbeLoggedForTests(), false)
+      assert.equal(registered.includes('pantheon_host_automations'), false)
+      const delta = readHookLog().slice(beforeLog.length)
+      assert.equal((delta.match(/\[host-automations\]/g) ?? []).length, 0)
+      v2Dispose()
+    } finally {
+      v2Dispose()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('C1b-RPC: setup registers pantheon.bridge when rpc domain exists and cleanup disposes it', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pantheon-v2-gui-rpc-'))
+    try {
+      const registrations: Array<{
+        definition: { id: string; methods: Record<string, unknown> }
+        handlers: Record<string, (input: unknown) => Promise<{ ok: boolean; json?: unknown }>>
+      }> = []
+      const disposed: number[] = []
+      const cleanup = (await plugin.setup(
+        makeBaseContext({
+          location: { directory: dir },
+          rpc: {
+            register: async (
+              definition: { id: string; methods: Record<string, unknown> },
+              handlers: Record<
+                string,
+                (input: unknown) => Promise<{ ok: boolean; json?: unknown }>
+              >,
+            ) => {
+              registrations.push({ definition, handlers })
+              return {
+                dispose: async () => {
+                  disposed.push(1)
+                },
+              }
+            },
+          },
+        }) as never,
+      )) as unknown as (() => void) | undefined
+
+      assert.equal(registrations.length, 1)
+      const registered = registrations[0]
+      assert.ok(registered)
+      assert.equal(registered.definition.id, 'pantheon.bridge')
+      assert.deepEqual(Object.keys(registered.definition.methods).sort(), [
+        'postBoardMessage',
+        'runAction',
+        'saveSettings',
+        'snapshot',
+      ])
+      const snapshot = await registered.handlers.snapshot?.({})
+      assert.equal(snapshot?.ok, true)
+      assert.equal(
+        (snapshot?.json as { schema?: string } | undefined)?.schema,
+        'pantheon.cockpit.v1',
+      )
+      cleanup?.()
+      assert.deepEqual(disposed, [1])
+      v2Dispose()
+    } finally {
+      v2Dispose()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('PANTHEON_NON_INTERACTIVE fails fast on edit guardrail without form polling or question handoff', async () => {
+    let formCreateCalls = 0
+    const captured = await setupCapturingToolHooks({
+      session: {
+        form: {
+          list: async () => [],
+          create: async () => {
+            formCreateCalls += 1
+            return { id: 'form_unexpected' }
+          },
+          get: async () => ({ state: { status: 'pending' } }),
+          reply: async () => undefined,
+          cancel: async () => undefined,
+        },
+      },
+    })
+    assert.ok(captured.before, 'execute.before hook must be registered')
+
+    const guardrailEvent = {
+      tool: 'write',
+      sessionID: 'ses_non_interactive_guardrail',
+      agent: 'zeus',
+      messageID: 'msg_non_interactive',
+      id: 'call_non_interactive',
+      input: { filePath: 'tsconfig.json', content: '{}' },
+    }
+
+    setV2SecretScanRunnerForTests(async () => ({
+      code: 0,
+      stdout: '',
+      stderr: '',
+      signal: null,
+      timedOut: false,
+    }))
+    try {
+      process.env.PANTHEON_NON_INTERACTIVE = '1'
+      await assert.rejects(
+        () => (captured.before as (e: unknown) => Promise<void>)(guardrailEvent),
+        (err: unknown) => {
+          const message = err instanceof Error ? err.message : String(err)
+          assert.match(
+            message,
+            /^\[non-interactive\] approval required for guardrail-approval-[0-9a-f]{12,64} \(set PANTHEON_NON_INTERACTIVE=0 or run interactively to approve\)$/,
+          )
+          return true
+        },
+      )
+      assert.equal(formCreateCalls, 0, 'form.create must not be called in non-interactive mode')
+    } finally {
+      delete process.env.PANTHEON_NON_INTERACTIVE
+      setV2SecretScanRunnerForTests(null)
+    }
+  })
+
   // ─── Summary ───────────────────────────────────────────────────────
 
   for (const { name, fn } of queuedTests) {
@@ -5194,6 +5729,7 @@ async function main(): Promise<void> {
       delete process.env.PANTHEON_P8_GUARDRAIL
       delete process.env.PANTHEON_J1_RISK_SCORE
       delete process.env.PANTHEON_J3_ESCALATION
+      delete process.env.PANTHEON_NON_INTERACTIVE
     }
   }
 
@@ -5205,6 +5741,8 @@ async function main(): Promise<void> {
   else process.env.PANTHEON_J1_RISK_SCORE = previousJ1Flag
   if (previousJ3Flag === undefined) delete process.env.PANTHEON_J3_ESCALATION
   else process.env.PANTHEON_J3_ESCALATION = previousJ3Flag
+  if (previousNonInteractiveFlag === undefined) delete process.env.PANTHEON_NON_INTERACTIVE
+  else process.env.PANTHEON_NON_INTERACTIVE = previousNonInteractiveFlag
 
   // The #272 fixture created real symlinks; remove the tree once the tests
   // that read it have run.

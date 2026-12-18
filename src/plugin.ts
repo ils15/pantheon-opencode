@@ -13,7 +13,8 @@
  *   The file-backed `goal_*` tools need no V1 infrastructure and ARE part of
  *   this surface (`src/pantheon/native-memory-tools.ts`).
  * - 5 event subscriptions (session.created, idle, deleted, error, compacted)
- * - Session hooks (prompt, context, compaction)
+ * - Session hooks (prompt, context, compaction), plus the feature-detected
+ *   OpenCode 2.6 `experimental.step` single step-hook adapter (B2)
  * - A tool `execute.before` hook that ENFORCES read-only sessions: the agent
  *   arrives on the host's event, a read-only agent (apollo/gaia) registers its
  *   session, and the shared `createEnforcementGuard` throws to deny
@@ -106,6 +107,12 @@ import type {
   SkillDraft,
 } from '@opencode-ai/plugin/v2/promise'
 import { define } from '@opencode-ai/plugin/v2/promise'
+import {
+  formatNonInteractiveApprovalError,
+  isApprovedFormDecision,
+  isNonInteractiveApprovalMode,
+  requestApprovalViaForm,
+} from './pantheon/approval-form.ts'
 import { evaluateAutoPermission } from './pantheon/auto-permissions.ts'
 import { type EffectiveOverrides, mergeOverrides } from './pantheon/behavior-overrides.ts'
 import {
@@ -118,6 +125,13 @@ import { wireCockpitBusRecorder } from './pantheon/cockpit-events.ts'
 import { startCockpitServer } from './pantheon/cockpit-http.ts'
 import { recordCommandInvocation } from './pantheon/command-autorouting.ts'
 import { buildCompactionContext } from './pantheon/compaction-context.ts'
+import {
+  appendCompactionSystemBlocks,
+  compactionCanaryEnabled,
+  describeCompactionPayloadForCanary,
+  parseCompactionPayload,
+  resolveCompactionSessionID,
+} from './pantheon/compaction-payload.ts'
 import {
   CONTEXT_PRUNER_CONFIG_KEYS,
   describeContextPrunerConfigIssues,
@@ -165,7 +179,25 @@ import { resolveGoalLoopConfig } from './pantheon/goal-loop-config.ts'
 import { GoalLoopRunner } from './pantheon/goal-loop-runner.ts'
 import { GoalStore } from './pantheon/goal-store.ts'
 import { createGuardPathResolver } from './pantheon/guard-path.ts'
+import {
+  disposeGuiRpcBridge,
+  GUI_RPC_ID,
+  GUI_RPC_METHODS,
+  registerGuiRpcBridge,
+} from './pantheon/gui-rpc-bridge.ts'
 import { runSecretScanInProcess } from './pantheon/hook-engine.ts'
+import {
+  createHostAutomationsBridge,
+  createHostAutomationsToolDefinition,
+  type HostAutomationsBridge,
+} from './pantheon/host-automations-bridge.ts'
+import type {
+  HostAppInfo,
+  HostAutomationApi,
+  HostFormApi,
+  HostToolCalls,
+} from './pantheon/host-capabilities.ts'
+import { readHostModelCatalog } from './pantheon/host-model-catalog.ts'
 import {
   assertSupportedPantheonInstall,
   MIN_SUPPORTED_HOST_VERSION,
@@ -221,6 +253,14 @@ import { evaluateReproductionGate } from './pantheon/reproduction-gate.ts'
 import { getSharedBoard } from './pantheon/shared-board.ts'
 import { createV2ShellHooks, type V2ShellRunner } from './pantheon/shell-hooks.ts'
 import { checkShellWriteLease } from './pantheon/shell-write-guard.ts'
+import {
+  createStepHookAdapter,
+  registerStepHook,
+  type StepHandler,
+  type StepHandlerEntry,
+  type StepHookAdapter,
+  type StepHookTelemetry,
+} from './pantheon/step-hook-adapter.ts'
 import { wireSwarmWatchdog } from './pantheon/swarm-watchdog.ts'
 import {
   TODO_ENFORCER_DEFAULTS,
@@ -340,28 +380,9 @@ let compactionChannelWarned = false
 /** Set once, so a failed enforcer construction logs one line per process. */
 let idleEnforcerFailureLogged = false
 
-/**
- * Append text blocks to a hook payload's `system` channel.
- *
- * Returns `false` when the payload carries no usable channel (absent, or a
- * shape that is neither string nor array) — the caller decides whether that is
- * worth a diagnostic. A bare-string `system` is replaced by its part array on
- * the payload itself, because the host reads the property, not our copy.
- *
- * Used by the V2 compaction hook (#266) to inject the compaction context
- * blocks V1 pushes into `output.context`.
- */
-function appendSystemBlocks(
-  target: { system?: unknown } | null | undefined,
-  blocks: readonly string[],
-): boolean {
-  if (target == null || blocks.length === 0) return false
-  const normalized = normalizeSystemToParts(target.system)
-  if (normalized == null) return false
-  if (typeof target.system === 'string') target.system = normalized
-  for (const block of blocks) normalized.push({ type: 'text', text: block } satisfies SystemPart)
-  return true
-}
+// Compaction payload parsing and system-block injection live in
+// `pantheon/compaction-payload.ts`: total no-op on unknown shapes, both id
+// carriers accepted, validation before mutation (A5 / D03).
 
 /**
  * Add a feature to the unsupported list (idempotent).
@@ -384,6 +405,22 @@ interface V2ToolDomain {
   transform?: (cb: (draft: V2ToolDraft) => void) => Promise<unknown>
   hook?: (name: string, handler: (event: unknown) => void | Promise<void>) => Promise<unknown>
   list?: () => Promise<unknown>
+  // NOTE: `ctx.tool` on the plugin setup context is the host `ToolDomain`
+  // (`transform`/`reload`/`list`/`hook`). OpenCode 2.6's `tool.call(name, input)`
+  // is NOT here: it lives on the TOOL EXECUTION context (`Tool.Context`),
+  // i.e. the second argument of a registered tool's `execute(input, context)`
+  // — see `V2ToolExecutionContext` and `host-native-actions.ts`. Do not add a
+  // `call` member here.
+}
+
+/**
+ * Structural view of the OpenCode 2.6 tool EXECUTION context (`Tool.Context`).
+ * `tool.call` is only valid on this context (the `context` argument of a
+ * registered tool's `execute`), never on plugin setup `ctx.tool` nor on
+ * `execute.before`/`execute.after` hook events.
+ */
+interface V2ToolExecutionContext {
+  readonly tool?: HostToolCalls
 }
 
 /** The minimal shape of `ctx.event`: one async-iterable subscription. */
@@ -416,6 +453,14 @@ interface V2SessionDomain {
   hook?: (name: string, handler: (event: unknown) => void | Promise<void>) => Promise<unknown>
   get?: (input: { sessionID: string }) => Promise<unknown>
   synthetic?: (input: { sessionID: string; text: string; agent?: string }) => Promise<unknown>
+  /** OpenCode 2.6+ structured approvals; absent on older hosts, always checked. */
+  form?: HostFormApi
+  /** OpenCode 2.6+ native stop path; preferred over `abort` when present. */
+  interrupt?: (input: { readonly sessionID: string }) => Promise<unknown> | unknown
+  /** Legacy stop path; kept as fallback for hosts without `interrupt`. */
+  abort?: (input: { readonly sessionID: string }) => Promise<unknown>
+  /** Observed session-domain method carrier; probed but never invoked during setup. */
+  messages?: (input: unknown) => Promise<unknown>
 }
 
 interface V2WorktreeDomain {
@@ -458,10 +503,15 @@ interface V2ExperimentalDomain {
   generate?: {
     decisions?: (request: NativeDecisionRequest) => Promise<unknown>
   }
+  /** OpenCode 2.6+ host automation bridge (`create|list|delete` wired); optional. */
+  automation?: HostAutomationApi
+  /** Optional presence marker for the 2.6 `experimental.step` session hook. */
+  step?: unknown
 }
 
 /** `PluginContext` plus the host domains 1.18.x omits. See the module header. */
 interface HostPluginContext extends PluginContext {
+  app?: HostAppInfo
   tool?: V2ToolDomain
   event?: V2EventDomain
   permission?: V2PermissionDomain
@@ -521,9 +571,9 @@ function probeHostCapabilities(context: PluginContext): HostCapabilityFacts {
   const domains = hostDomains(context)
   let appVersion: string | undefined
   try {
-    const app = (domains as unknown as { app?: unknown }).app
+    const app = domains.app
     if (app && typeof app === 'object') {
-      const candidate = (app as Record<string, unknown>).version
+      const candidate = app.version
       if (typeof candidate === 'string') {
         const trimmed = candidate.trim()
         if (/^\d+\.\d+\.\d+/.test(trimmed)) appVersion = trimmed
@@ -536,10 +586,10 @@ function probeHostCapabilities(context: PluginContext): HostCapabilityFacts {
   let sessionKeys: readonly string[] = []
   let sessionMessages = false
   try {
-    const session = (domains as unknown as { session?: unknown }).session
+    const session = domains.session
     if (session && typeof session === 'object') {
       sessionKeys = Object.keys(session).sort()
-      sessionMessages = typeof (session as { messages?: unknown }).messages === 'function'
+      sessionMessages = typeof session.messages === 'function'
     }
   } catch {
     /* diagnostic only: never let the host probe affect setup */
@@ -587,6 +637,51 @@ let idleTodoEnforcer: TodoEnforcer | undefined
  * `undefined` when the loop is disabled — the fail-safe default.
  */
 let activeGoalLoopRunner: GoalLoopRunner | undefined
+
+/**
+ * B2 — module-level `experimental.step` adapter created at plugin setup.
+ * Exposed only through {@link getStepHookTelemetryForTests}; production reads
+ * the adapter's own observation counts. Reset on every `setup()`.
+ */
+let activeStepHookAdapter: StepHookAdapter | undefined
+let pluginStepHandlerCount = 0
+let pluginStepHandlerLastSessionID: string | undefined
+
+/**
+ * C2 — module-level host automations bridge, created at setup only when the
+ * host exposes `ctx.experimental.automation` create/list/delete. `undefined`
+ * on legacy hosts, where nothing changes. Construction is I/O-free; sync and
+ * import are triggered explicitly by the `pantheon_host_automations` tool
+ * (registered in Phase 6 only when this bridge exists). Reset on every
+ * `setup()` and on dispose.
+ */
+let activeHostAutomationsBridge: HostAutomationsBridge | undefined
+let hostAutomationsProbeLogged = false
+
+/** Test-only observation path for the C2 host automations bridge. */
+export function getHostAutomationsBridgeForTests(): HostAutomationsBridge | undefined {
+  return activeHostAutomationsBridge
+}
+
+/** Test-only observation path for the Phase 3.6 once-per-setup guidance log. */
+export function getHostAutomationsProbeLoggedForTests(): boolean {
+  return hostAutomationsProbeLogged
+}
+
+export interface PluginStepHookTelemetry extends StepHookTelemetry {
+  readonly pluginHandlerCount: number
+  readonly pluginHandlerLastSessionID: string | undefined
+}
+
+/** Test/doctor observation path for the B2 step-hook adapter (shape-only). */
+export function getStepHookTelemetryForTests(): PluginStepHookTelemetry | undefined {
+  if (activeStepHookAdapter === undefined) return undefined
+  return {
+    ...activeStepHookAdapter.telemetry(),
+    pluginHandlerCount: pluginStepHandlerCount,
+    pluginHandlerLastSessionID: pluginStepHandlerLastSessionID,
+  }
+}
 
 /**
  * Whether the unverifiable-host-floor warning already reached `hooks.log`.
@@ -720,7 +815,17 @@ function installV2TodoEnforcer(context: PluginContext): TodoEnforcer | undefined
 
 // ─── V2 Transform Functions ─────────────────────────────────────────────
 
+/** Test-only override for the canonical roster; `undefined` reads the real file. */
+let canonicalRosterOverride: Record<string, Record<string, unknown>> | undefined
+
+export function setCanonicalRosterForTests(
+  roster: Record<string, Record<string, unknown>> | null,
+): void {
+  canonicalRosterOverride = roster === null ? undefined : roster
+}
+
 function readCanonicalRoster(): Record<string, Record<string, unknown>> {
+  if (canonicalRosterOverride !== undefined) return canonicalRosterOverride
   try {
     const candidates = [
       fileURLToPath(new URL('agents/roster.json', import.meta.url)),
@@ -753,6 +858,92 @@ const LEGACY_AGENT_IDS = new Set([
   'prometheus',
   'talos',
 ])
+
+/**
+ * Defensive host/Console default detection for `draft.default('zeus')`.
+ *
+ * The pinned `AgentDraft` contract exposes only a setter (`default(id)`), not a
+ * getter, so a 2.6 host that already merged an explicit Console workspace or
+ * user/project `default_agent` gives us no documented way to read it back.
+ * OpenCode 2.6.0 plugs the Console workspace config in as config documents and
+ * applies `default_agent` through its own agent transform; calling
+ * `draft.default('zeus')` unconditionally would clobber that explicit choice
+ * (and older hosts' configured defaults).
+ *
+ * Detection is therefore deliberately conservative and fail-safe (it skips
+ * mutation and preserves the host default):
+ * - If the draft (or its optional `metadata`/`config`/`state` bag) exposes an
+ *   optional `getDefault`/`getDefaultAgent` getter or a
+ *   `defaultAgent`/`default_agent`/`currentDefault` field, trust it. A
+ *   non-empty string means an explicit default exists (preserve it); an
+ *   explicit nullish/empty value means no default is configured (safe to set
+ *   Zeus).
+ * - Otherwise, if the draft exposes an explicit fresh-install marker
+ *   (`freshInstall`/`fresh_install === true`), set Zeus only when no explicit
+ *   default value was reported.
+ * - When neither signal exists, do NOT call `draft.default('zeus')`: an
+ *   explicit host/Console default may be configured internally and unreadable
+ *   through this API. Preserving the host default is the conservative choice.
+ *   (Verified-on-real-host note lives in docs/COMPATIBILITY.md.)
+ */
+interface HostDefaultProbe {
+  found: boolean
+  explicit: boolean
+  freshInstall: boolean
+}
+
+function readHostDefaultProbe(draft: AgentDraft): HostDefaultProbe {
+  const probe: HostDefaultProbe = { found: false, explicit: false, freshInstall: false }
+  try {
+    const raw = draft as unknown as Record<string, unknown>
+    const recordDefaultValue = (value: unknown): void => {
+      if (typeof value === 'string') {
+        probe.found = true
+        if (value.trim().length > 0) probe.explicit = true
+      } else if (value === undefined || value === null) {
+        probe.found = true
+      }
+    }
+    for (const getterName of ['getDefaultAgent', 'getDefault']) {
+      const candidate = raw[getterName]
+      if (typeof candidate === 'function') {
+        try {
+          recordDefaultValue((candidate as (this: unknown) => unknown).call(draft))
+        } catch {
+          /* fail-safe: a throwing optional probe yields no signal (preserve host default) */
+        }
+        break
+      }
+    }
+    const inspectSource = (source: unknown): void => {
+      if (typeof source !== 'object' || source === null) return
+      const record = source as Record<string, unknown>
+      for (const key of ['defaultAgent', 'default_agent', 'currentDefault']) {
+        if (Object.hasOwn(record, key)) {
+          recordDefaultValue(record[key])
+        }
+      }
+      for (const key of ['freshInstall', 'fresh_install']) {
+        if (Object.hasOwn(record, key) && record[key] === true) {
+          probe.freshInstall = true
+        }
+      }
+    }
+    inspectSource(raw)
+    for (const key of ['metadata', 'config', 'state']) {
+      if (Object.hasOwn(raw, key)) inspectSource(raw[key])
+    }
+  } catch {
+    /* fail-safe: malformed host draft keeps the conservative "preserve" result */
+  }
+  return probe
+}
+
+function shouldSetZeusDefault(draft: AgentDraft): boolean {
+  const probe = readHostDefaultProbe(draft)
+  if (probe.found) return !probe.explicit
+  return probe.freshInstall
+}
 
 function transformAgents(draft: AgentDraft): void {
   // Beta 19192 guard (issue #92): draft may not have `list`, or list()
@@ -790,13 +981,32 @@ function transformAgents(draft: AgentDraft): void {
       // or logging channel; preserve the degradation for status diagnostics.
       markUnsupported('agent-model-overrides')
     }
-    applyModelOverrides(draft, modelConfiguration.overrides)
   } catch {
     // Model configuration is optional. Preserve host models if it cannot be read.
     markUnsupported('agent-model-overrides')
   }
   try {
     const roster = readCanonicalRoster()
+    const rosterIds = new Set(Object.keys(roster))
+    if (rosterIds.size === 0) {
+      // Missing or corrupt roster: all roster-driven behavior is skipped
+      // (provisioning, overrides, default), so surface the degradation.
+      markUnsupported('agent-transform-roster')
+    }
+    // Active-preset model overrides only ever touch Pantheon roster IDs. The
+    // config reader already rejects unknown agent keys, but the roster is the
+    // authority for what Pantheon owns on a Console/host draft.
+    const rosterOverrides: Record<string, ModelOverride> = {}
+    for (const [id, override] of Object.entries(configuredOverrides)) {
+      if (rosterIds.has(id)) rosterOverrides[id] = override
+    }
+    if (Object.keys(rosterOverrides).length > 0) {
+      try {
+        applyModelOverrides(draft, rosterOverrides)
+      } catch {
+        markUnsupported('agent-model-overrides')
+      }
+    }
     const seenIds = new Set<string>()
     for (const agent of agents) {
       if (agent?.id) seenIds.add(agent.id)
@@ -839,7 +1049,7 @@ function transformAgents(draft: AgentDraft): void {
                 req.body.reasoning_effort = def.reasoning_effort
               }
             }
-            const override = configuredOverrides[id]
+            const override = rosterOverrides[id]
             if (override) {
               applyModelOverride(current as { id: string; model?: unknown }, override)
             }
@@ -854,37 +1064,56 @@ function transformAgents(draft: AgentDraft): void {
       }
     }
 
-    // Default agent is Zeus
+    // Default agent is Zeus only when the roster actually includes Zeus and
+    // the host/Console draft reports no explicit default (or carries a
+    // fresh-install marker). See `shouldSetZeusDefault` for the conservative
+    // detection rules.
     try {
-      if (typeof draft.default === 'function') draft.default('zeus')
+      if (
+        typeof draft.default === 'function' &&
+        rosterIds.has('zeus') &&
+        shouldSetZeusDefault(draft)
+      ) {
+        draft.default('zeus')
+      }
     } catch {}
 
-    for (const agent of agents) {
-      draft.update(agent.id, (current) => {
-        // Beta 19192 hardening + SystemPart SKIP: `system` may be a non-string
-        // (host shape drift, e.g. object). `?.` covers only null/undefined, not
-        // wrong types — guard with typeof. String path preserved; empty/absent
-        // degrades to POLICY; truthy non-string OBJECT is SKIPPED (preserve host
-        // shape, avoid schema validation failure). Other primitives degrade to
-        // POLICY. Never throw.
+    // Only mutate Pantheon roster agents. Unknown Console/host agents are
+    // preserved verbatim (fields, model, system, and presence).
+    if (typeof draft.update === 'function') {
+      for (const agent of agents) {
+        if (!agent?.id || !rosterIds.has(agent.id)) continue
         try {
-          const sys: unknown = (current as { system?: unknown }).system
-          if (typeof sys === 'string' && sys.includes(POLICY_MARKER)) {
-            // Policy already present — nothing to do.
-          } else if (typeof sys === 'string' && sys) {
-            current.system = `${sys}\n\n${POLICY}`
-          } else if (sys == null || sys === '') {
-            current.system = POLICY
-          } else if (typeof sys === 'object') {
-            // Host object shape (e.g. SystemPart): SKIP instead of overwriting.
-          } else {
-            current.system = POLICY
-          }
+          draft.update(agent.id, (current) => {
+            // Beta 19192 hardening + SystemPart SKIP: `system` may be a non-string
+            // (host shape drift, e.g. object). `?.` covers only null/undefined, not
+            // wrong types — guard with typeof. String path preserved; empty/absent
+            // degrades to POLICY; truthy non-string OBJECT is SKIPPED (preserve host
+            // shape, avoid schema validation failure). Other primitives degrade to
+            // POLICY. Never throw.
+            try {
+              const sys: unknown = (current as { system?: unknown }).system
+              if (typeof sys === 'string' && sys.includes(POLICY_MARKER)) {
+                // Policy already present — nothing to do.
+              } else if (typeof sys === 'string' && sys) {
+                // Append-only: Console/host system text stays verbatim.
+                current.system = `${sys}\n\n${POLICY}`
+              } else if (sys == null || sys === '') {
+                current.system = POLICY
+              } else if (typeof sys === 'object') {
+                // Host object shape (e.g. SystemPart): SKIP instead of overwriting.
+              } else {
+                current.system = POLICY
+              }
+            } catch {
+              // Fail-open: leave agent untouched on unexpected shape.
+            }
+            if (agent.id === 'zeus') current.mode = 'primary'
+          })
         } catch {
-          // Fail-open: leave agent untouched on unexpected shape.
+          /* fail-open per agent */
         }
-        if (agent.id === 'zeus') current.mode = 'primary'
-      })
+      }
     }
   } catch {
     markUnsupported('agent-transform')
@@ -1413,6 +1642,14 @@ async function registerV2Tools(
     return false
   }
 
+  // Host model catalog snapshot (B3): feature-detected and fail-closed inside
+  // `readHostModelCatalog` (absent/malformed/throwing hosts read as undefined).
+  // Read ONCE per setup so per-turn tool calls never re-list models; the
+  // snapshot lives with these tool definitions and refreshes with setup/host
+  // reload. A usable catalog prices pantheon_cost from the host; without it
+  // the existing models.dev fallback runs unchanged.
+  const hostCatalog = await readHostModelCatalog(context)
+
   try {
     // Tool definitions carry their own `output` declaration; the draft requires
     // it, and the host rejects a definition whose result shape cannot satisfy
@@ -1448,8 +1685,12 @@ async function registerV2Tools(
       },
       runtime,
       host.location?.directory,
+      hostCatalog,
     )
     if (boundedRead !== undefined) toolDefs.push(boundedRead)
+    if (activeHostAutomationsBridge !== undefined) {
+      toolDefs.push(createHostAutomationsToolDefinition(activeHostAutomationsBridge))
+    }
 
     // P11's record sink, created per registration (in-memory, bounded, I/O-free).
     const p11Sink = createTelemetrySink()
@@ -2861,7 +3102,10 @@ async function registerV2ToolHooks(
     // exist in that process. The guard below is instantiated here and consulted
     // here; without it the tools registered by registerV2Tools would be a live
     // write path in every session, including read-only ones.
-    const beforeReg = await toolCtx.hook('execute.before', async (event: unknown) => {
+    // OpenCode 2.6 `tool.hook('execute.before', handler)` passes only `(event)`
+    // — hook payloads do not carry `Tool.Context.tool.call`, so approval
+    // fallthroughs use the model-facing `question` handoff below.
+    const beforeHandler = async (event: unknown): Promise<void> => {
       if (lifecycle?.isDisposed()) return
       const benchStartedAt = Date.now()
       const { input, output, agent } = adaptV2ExecuteBeforeEvent(event)
@@ -2949,6 +3193,12 @@ async function registerV2ToolHooks(
           const gSessionID = typeof input.sessionID === 'string' ? input.sessionID : ''
           const gHash = guardrailVerdict.approvalHash ?? ''
           if (!(gSessionID !== '' && gHash !== '' && hasApproval(gSessionID, gHash))) {
+            const guardrailMarker =
+              guardrailVerdict.approvalMarker ??
+              (gHash !== '' ? `guardrail-approval-${gHash.slice(0, 12)}` : 'guardrail-approval')
+            if (isNonInteractiveApprovalMode()) {
+              throw new Error(formatNonInteractiveApprovalError(guardrailMarker))
+            }
             // Durable pending checkpoint (PR13), minted before the deny so the
             // user's later answer consumes a record that survives restarts.
             // Best-effort: the deny below is fail-closed either way.
@@ -2963,7 +3213,37 @@ async function registerV2ToolHooks(
             } catch {
               /* corrupt/unavailable store still denies */
             }
-            throw new Error(guardrailVerdict.message)
+            // OpenCode 2.6+ structured approval: ask through the host form when
+            // available. The helper never throws — any unavailable/error comes
+            // back as `fallthrough` and the existing `question` handoff below
+            // runs unchanged. Only an explicit affirmative answer approves.
+            const gFormResult =
+              gSessionID !== '' && gHash !== ''
+                ? await requestApprovalViaForm(host, {
+                    sessionID: gSessionID,
+                    actionHash: gHash,
+                    kind: 'guardrail',
+                    marker:
+                      guardrailVerdict.approvalMarker ?? `guardrail-approval-${gHash.slice(0, 12)}`,
+                    tool: input.tool,
+                    ...(guardrailVerdict.message !== undefined
+                      ? { description: guardrailVerdict.message }
+                      : {}),
+                  })
+                : undefined
+            if (gFormResult !== undefined && gFormResult.fallthrough === false) {
+              if (!isApprovedFormDecision(gFormResult)) {
+                throw new Error(
+                  `[guardrail] aprovação não concedida pelo formulário do host ` +
+                    `(${gFormResult.decision}): ${guardrailVerdict.message ?? 'edição bloqueada'}`,
+                )
+              }
+              const resolved = resolveApprovalAnswer(gSessionID, gHash)
+              if (!resolved.allowed) throw new Error(guardrailVerdict.message)
+              // Approved via form: continue past the guardrail for this call.
+            } else {
+              throw new Error(guardrailVerdict.message)
+            }
           }
         }
         const reproAgent = agent !== undefined ? normalizeDelegationAgent(agent) : undefined
@@ -3052,6 +3332,10 @@ async function registerV2ToolHooks(
             }
             const verdict = (await j1Observer(event)) as J1Verdict | undefined
             if (verdict?.block === true) {
+              const j1Marker = j1ApprovalMarker(inputHash)
+              if (isNonInteractiveApprovalMode()) {
+                throw new Error(formatNonInteractiveApprovalError(j1Marker))
+              }
               // The block is an APPROVAL REQUEST (not an error to route
               // around): ask the user through the `question` tool with the
               // marker below; an affirmative answer mints a hash-pinned,
@@ -3072,10 +3356,44 @@ async function registerV2ToolHooks(
               } catch {
                 /* corrupt/unavailable store still denies */
               }
+              // OpenCode 2.6+ structured approval: ask through the host form
+              // first when available; `fallthrough` keeps the question handoff
+              // below byte-for-byte. Never echo the tool input (may hold the
+              // flagged secret); only the tool name and risk score are shown.
+              const j1FormResult =
+                sessionID !== ''
+                  ? await requestApprovalViaForm(host, {
+                      sessionID,
+                      actionHash: inputHash,
+                      kind: 'j1',
+                      marker: j1Marker,
+                      title: 'Aprovação necessária: chamada de alto risco (J1)',
+                      description:
+                        `Risco ${verdict.riskScore?.toFixed(2)} >= threshold. ` +
+                        `Ferramenta: ${typeof enforceEvent.tool === 'string' ? enforceEvent.tool : 'desconhecida'}. ` +
+                        'Aprovar esta exata chamada?',
+                      ...(typeof enforceEvent.tool === 'string' ? { tool: enforceEvent.tool } : {}),
+                    })
+                  : undefined
+              if (j1FormResult !== undefined && j1FormResult.fallthrough === false) {
+                if (isApprovedFormDecision(j1FormResult)) {
+                  const resolved = resolveApprovalAnswer(sessionID, inputHash)
+                  if (resolved.allowed) {
+                    // Approved via form: allow this exact call now; the
+                    // hash-pinned approval also covers an identical retry.
+                    return
+                  }
+                }
+                throw new Error(
+                  `[J1 enforce] risco ${verdict.riskScore?.toFixed(2)} >= threshold — ` +
+                    `aprovação não concedida pelo formulário do host (${j1FormResult.decision}); ` +
+                    'siga sem o passo arriscado ou entregue a execução manual ao usuário.',
+                )
+              }
               throw new Error(
                 `[J1 enforce] risco ${verdict.riskScore?.toFixed(2)} >= threshold ` +
                   `— APROVAÇÃO EXPLÍCITA NECESSÁRIA: use a tool question com o nome ` +
-                  `"${j1ApprovalMarker(inputHash)}" perguntando ao USUÁRIO se aprova esta exata chamada ` +
+                  `"${j1Marker}" perguntando ao USUÁRIO se aprova esta exata chamada ` +
                   '(apresente a ferramenta e o que ela faria, sem executá-la nem contorná-la). ' +
                   'Se ele aprovar, reintente a MESMA chamada — ela passará. Se ele recusar, siga sem o ' +
                   'passo arriscado ou entregue a execução manual a ele.',
@@ -3112,7 +3430,8 @@ async function registerV2ToolHooks(
         // BENCH instrumentation — observation only; runs on the deny paths too.
         logBenchHookTiming('before', event, benchStartedAt)
       }
-    })
+    }
+    const beforeReg = await toolCtx.hook('execute.before', beforeHandler)
     lifecycle?.trackRegistration(beforeReg)
     registered = true
     beforeRegistered = true
@@ -3507,7 +3826,12 @@ interface V2ToolDraft {
     description: string
     input: Record<string, unknown>
     output: Record<string, unknown>
-    execute: (input: Record<string, unknown>, context: unknown) => Promise<V2ToolResult>
+    // `context` is the host TOOL EXECUTION context (`V2ToolExecutionContext`
+    // on 2.6, exposing `context.tool.call`). It is not the setup ctx.
+    execute: (
+      input: Record<string, unknown>,
+      context: V2ToolExecutionContext,
+    ) => Promise<V2ToolResult>
   }): void
 }
 
@@ -3628,6 +3952,12 @@ export const plugin = define({
     // Positioned before the guard so the facts survive a refusal.
     const hostFacts = probeHostCapabilities(context)
     recordHostProbe(hostFacts)
+    // B2: per-setup step-adapter state (hot reload must observe afresh).
+    activeStepHookAdapter = undefined
+    pluginStepHandlerCount = 0
+    pluginStepHandlerLastSessionID = undefined
+    activeHostAutomationsBridge = undefined
+    hostAutomationsProbeLogged = false
     const hostVersion = hostFacts.appVersion
     if (hostVersion === undefined) {
       markUnsupported('host-version-unknown')
@@ -3736,6 +4066,33 @@ export const plugin = define({
       lifecycle.trackCleanup(stopCockpit)
     }
 
+    // ─── Phase 0.6: Pantheon GUI server RPC bridge (C1b-RPC) ──────────
+    // Feature-detected: hosts exposing `context.rpc.register` (the OpenCode
+    // `@opencode/plugin` RpcDomain) receive the `pantheon.bridge` methods the
+    // Psychoscript Cockpit client calls via `Server.RpcAsync`. Legacy hosts
+    // without the domain are a silent no-op. Registration is disposed on
+    // reload/dispose; a setup failure can never abort plugin startup.
+    const guiRpc = await registerGuiRpcBridge(context, {
+      workspaceDir: hostLocationDir ?? process.cwd(),
+      log: (line) => {
+        appendV2HookLog(`[gui-rpc] ${line}`)
+      },
+    }).catch(() => ({
+      registered: false,
+      reason: 'registration-failed',
+      dispose: async () => {},
+    }))
+    if (guiRpc.registered) {
+      appendV2HookLog(`[gui-rpc] registered ${GUI_RPC_ID} (${GUI_RPC_METHODS.join(', ')})`)
+    }
+    const stopGuiRpc = () => {
+      void guiRpc.dispose().catch(() => {
+        /* best-effort: shutdown must never throw */
+      })
+    }
+    activeCleanups.push(stopGuiRpc)
+    lifecycle.trackCleanup(stopGuiRpc)
+
     // ─── Phase 1: V2 Transforms (isolated per-domain, best-effort) ────
     // Each transform registration is individually wrapped and settled via Promise.allSettled:
     // a rejection marks only that transform unsupported
@@ -3831,6 +4188,10 @@ export const plugin = define({
         store: runnerGoalStore,
         approvalStore: runnerApprovalStore,
         policyGate: new PolicyGate({ store: runnerApprovalStore }),
+        // 2.6 stop bridge: wall-clock timeouts and stagnation stops prefer
+        // `session.interrupt`, falling back to `session.abort` (the runner's
+        // helper never throws). Absent on legacy hosts -> loop-local stop.
+        ...(setupHost.session !== undefined ? { sessionDomain: setupHost.session } : {}),
         onContinuation: async ({ sessionID, goal }) => {
           const sessionDomain = setupHost.session
           if (sessionDomain === undefined) {
@@ -3864,12 +4225,85 @@ export const plugin = define({
       lifecycle.trackCleanup(stopGoalLoop)
     }
 
+    // ─── Phase 3.6: OpenCode 2.6+ host automations bridge (feature-detect) ──
+    // Optional capability (C2 / D01): absent on legacy hosts, where nothing
+    // changes and Pantheon's TriggerScheduler keeps its legacy behavior for
+    // every entry. The host owns `/automation` and its automation tools, so
+    // Pantheon never registers a conflicting slash command. Construction is
+    // I/O-free and never auto-creates automations; the explicit trigger is
+    // the `pantheon_host_automations` tool registered in Phase 6 (`status`
+    // default, `sync`, `import`), only when the host exposes the API.
+    // Discovery guidance is logged once per setup lifecycle (reset on reload
+    // and dispose) only when create/list/delete are present.
+    activeHostAutomationsBridge = createHostAutomationsBridge({
+      context,
+      workspaceDir: hostLocationDir ?? process.cwd(),
+    })
+    if (activeHostAutomationsBridge !== undefined && !hostAutomationsProbeLogged) {
+      hostAutomationsProbeLogged = true
+      const guidance = activeHostAutomationsBridge.guidance()
+      if (guidance !== undefined) appendV2HookLog(`[host-automations] ${guidance}`)
+    }
+    const resetHostAutomationsBridge = () => {
+      activeHostAutomationsBridge = undefined
+      hostAutomationsProbeLogged = false
+    }
+    lifecycle.trackCleanup(resetHostAutomationsBridge)
+    activeCleanups.push(resetHostAutomationsBridge)
+
     // ─── Phase 4: V2 Session Hooks (best-effort) ─────────────────────
     const sessionHooksRegistered = await registerV2SessionHooks(context, lifecycle).catch(
       () => false,
     )
     if (!sessionHooksRegistered) {
       markUnsupported('session-hooks')
+    }
+
+    // ─── Phase 4b: OpenCode 2.6 `experimental.step` single step adapter ──
+    // Feature-detected (explicit marker preferred; app.version >= 2.6.0 is a
+    // TENTATIVE heuristic) and observational: the hook only becomes `active`
+    // after the host actually fires it. Legacy hooks above are always kept and
+    // never gated by an unproven hook, so a 2.6 host whose step hook never
+    // fires behaves exactly like the legacy path. All per-step handlers share
+    // ONE adapter/deduplicator (per-step key) so a legacy event and the step
+    // hook cannot double-count the same step. The only handler wired today is
+    // the shape-only observation counter: J1/J3/reproduction are per-tool-call
+    // gates, and goal-loop/todo continuation are turn-boundary actions that
+    // must not run mid-step, so they stay on the verified legacy triggers.
+    const stepHandler: StepHandler = (step) => {
+      pluginStepHandlerCount += 1
+      pluginStepHandlerLastSessionID = step.sessionID
+    }
+    const stepHandlers: readonly StepHandlerEntry[] = [
+      { name: 'step-observation', handler: stepHandler },
+    ]
+    const stepAdapter = createStepHookAdapter({ handlers: stepHandlers })
+    activeStepHookAdapter = stepAdapter
+    const stepHookRegistration = await registerStepHook({
+      context,
+      adapter: stepAdapter,
+      isDisposed: () => lifecycle.isDisposed(),
+      trackRegistration: (registration) => lifecycle.trackRegistration(registration),
+      onLog: appendV2HookLog,
+      recordCanary: () => {
+        if (!process.env.PANTHEON_HOOK_CANARY_LIFETIME_PROOF) return
+        try {
+          appendFileSync(
+            process.env.PANTHEON_HOOK_CANARY_LIFETIME_PROOF,
+            'plugin:session.hook:experimental.step\n',
+          )
+        } catch {
+          // Proof is best-effort: never let instrumentation break the host.
+        }
+      },
+    }).catch(() => undefined)
+    if (stepHookRegistration === undefined || !stepHookRegistration.registered) {
+      // Additive optional capability: absence is not a reduction (the legacy
+      // hooks above still carry every behavior they carried before).
+      appendV2HookLog(
+        `[step-hook] experimental.step not registered; legacy hooks remain active ` +
+          `(source=${stepHookRegistration?.detection.source ?? 'absent'})`,
+      )
     }
 
     // ─── Phase 5: V2 Tool Hooks (best-effort) ────────────────────────
@@ -3972,6 +4406,20 @@ export const plugin = define({
               }
             }
 
+            // Env-gated measurement canary (A5 / D03). Inert unless
+            // PANTHEON_COMPACTION_CANARY is truthy. Records payload SHAPE only
+            // (keys, carrier types, counts) so the real 2.6.0 payload can be
+            // re-measured manually; values and secrets are never logged. Runs
+            // BEFORE shape validation so unknown Fold/idle events are measured
+            // too — that is exactly what the canary exists to observe.
+            if (compactionCanaryEnabled()) {
+              try {
+                appendV2HookLog(`[compaction-canary] ${describeCompactionPayloadForCanary(event)}`)
+              } catch {
+                // Measurement is best-effort: never disrupt host compaction.
+              }
+            }
+
             // DCP dynamic context pruning (V2 only). This hook receives the
             // provider-bound array exactly before the summarization request,
             // and mutations are honored per request — the persisted session is
@@ -3981,20 +4429,14 @@ export const plugin = define({
             //
             // The host's compaction payload is
             // `{ session, agent, model, tools, system, messages, … }` — the id
-            // is on `session.id`, NOT top-level `sessionID` (measured against
-            // the 2.1.4 host; both spellings are accepted below).
-            const payload = event as {
-              sessionID?: unknown
-              session?: { id?: unknown }
-              messages?: unknown
-              system?: unknown
-            } | null
-            const sessionID =
-              typeof payload?.sessionID === 'string'
-                ? payload.sessionID
-                : typeof payload?.session?.id === 'string'
-                  ? payload.session.id
-                  : undefined
+            // is on `session.id` (2.1.4) or top-level `sessionID` (2.2.5+);
+            // both carriers are accepted, and a payload whose shape is unknown
+            // (missing/non-array `messages`, object `system`, Fold/idle event)
+            // is a TOTAL no-op: nothing is pruned, injected, or logged.
+            const payloadView = parseCompactionPayload(event)
+            if (payloadView === null) return
+            const payload = payloadView.payload
+            const sessionID = payloadView.sessionID
 
             // P9 (compaction) shadow observation, on the MEASURED carrier only.
             // The 2.2.5 compaction payload carries a TOP-LEVEL `sessionID` and
@@ -4038,7 +4480,7 @@ export const plugin = define({
                 new Error('gate-context-pruner override'),
               )
             } else {
-              const stats = pruneMessages(payload?.messages, prunerConfig, 'compaction')
+              const stats = pruneMessages(payloadView.messages, prunerConfig, 'compaction')
               logContextPrune(stats, sessionID)
               logPruneShapeIssue(stats, sessionID, 'compaction')
             }
@@ -4082,7 +4524,7 @@ export const plugin = define({
                     },
                   }),
             })
-            if (blocks.length > 0 && !appendSystemBlocks(payload, blocks)) {
+            if (blocks.length > 0 && !appendCompactionSystemBlocks(payload, blocks)) {
               // The payload carried no usable `system`. Diagnostic once per
               // process: a silent miss here would look like "no goals".
               if (!compactionChannelWarned) {
@@ -4096,11 +4538,11 @@ export const plugin = define({
           } catch (error) {
             // Fail-open: any unexpected shape or engine failure must not kill
             // the compaction request. One diagnostic line per session maximum.
-            logPruneFailureOnce(
-              (event as { sessionID?: unknown } | null)?.sessionID,
-              'compaction',
-              error,
-            )
+            try {
+              logPruneFailureOnce(resolveCompactionSessionID(event), 'compaction', error)
+            } catch {
+              // Total fail-safe: even diagnostics must never disrupt compaction.
+            }
           }
         })
         lifecycle.trackRegistration(compactionReg)
@@ -4124,6 +4566,11 @@ export const plugin = define({
  * exit handler to tear down V2 event subscriptions.
  */
 export function v2Dispose(): void {
+  activeHostAutomationsBridge = undefined
+  hostAutomationsProbeLogged = false
+  void disposeGuiRpcBridge().catch(() => {
+    /* best-effort: RPC registration dispose must never throw */
+  })
   for (const cleanup of activeCleanups) {
     try {
       cleanup()

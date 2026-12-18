@@ -1897,10 +1897,14 @@ export function probeWorkspaceSurfaces(opts: {
 export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
   const isPt = Boolean(input.isPt)
   const ctxTokens = Math.max(0, input.contextTokens ?? 0)
-  const ctxWindow = Math.max(1, input.contextWindow ?? 200_000)
-  const ctxPct = Math.min(100, Math.round((ctxTokens / ctxWindow) * 100))
-  const filled = Math.min(20, Math.round((ctxPct / 100) * 20))
-  const gauge = `[${'█'.repeat(filled)}${'░'.repeat(20 - filled)}] ${ctxPct}%`
+  // The window comes from host/model metadata (`limit.context`); when unknown
+  // the gauge stays unknown instead of inventing a fixed window constant.
+  const rawWindow = input.contextWindow
+  const ctxWindow =
+    typeof rawWindow === 'number' && Number.isFinite(rawWindow) && rawWindow > 0 ? rawWindow : 0
+  const ctxPct = ctxWindow > 0 ? Math.min(100, Math.round((ctxTokens / ctxWindow) * 100)) : 0
+  const filled = ctxWindow > 0 ? Math.min(20, Math.round((ctxPct / 100) * 20)) : 0
+  const gauge = ctxWindow > 0 ? `[${'█'.repeat(filled)}${'░'.repeat(20 - filled)}] ${ctxPct}%` : ''
 
   const artifacts = input.workspaceDir ? scanPantheonArtifacts(input.workspaceDir) : []
   // Additive P0 observability projections (read-only; corrupt stays corrupt).
@@ -2206,7 +2210,9 @@ export function formatCockpitReplayArtifact(
     `- **Session:** ${snapshot.sessionTitle}`,
     `- **Model:** ${snapshot.modelName}`,
     `- **Captured At:** ${now.toISOString()}`,
-    `- **Spend / Context:** $${snapshot.overview.sessionCost.toFixed(4)} · ${snapshot.overview.contextTokens} tokens (${snapshot.overview.contextPercent}%)`,
+    `- **Spend / Context:** $${snapshot.overview.sessionCost.toFixed(4)} · ${snapshot.overview.contextTokens} tokens (${
+      snapshot.overview.contextWindow > 0 ? `${snapshot.overview.contextPercent}%` : 'limit unknown'
+    })`,
     `- **Gate Matrix:** ${snapshot.flightdeck.gateSummary}`,
     '',
     '## Execution Replay Diagram',

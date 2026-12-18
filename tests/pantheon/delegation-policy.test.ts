@@ -657,4 +657,119 @@ assert.equal(
   'a vouched custom target without a captured origin denies (no empty-set bypass)',
 )
 
+// ─── OpenCode v2.6.0 subagent semantics ───────────────────────────────────
+// Host defaults: nesting depth 2, `general` may spawn children, local sessions
+// create/message sessions without a flag, `subagent_join` is opt-in. Pantheon
+// stays stricter for roster callers: no child delegates (depth 2 included),
+// no `general`/`explore` target, and `subagent_join` never changes admission.
+
+for (const [caller, target] of [
+  ['zeus', 'apollo'],
+  ['zeus', 'demeter'],
+  ['athena', 'apollo'],
+  ['hermes', 'apollo'],
+]) {
+  assert.equal(
+    evaluateV2Delegation(
+      event('grandchild', target),
+      session('grandchild', caller, 'depth-1-session'),
+      undefined,
+      origin('grandchild', caller, target),
+    ),
+    'deny',
+    `depth-2 ${caller} → ${target} denies even when the root edge is allowed`,
+  )
+}
+
+for (const caller of ['zeus', 'athena', 'hermes', 'apollo']) {
+  for (const target of ['general', 'explore']) {
+    assert.equal(
+      evaluateV2Delegation(
+        event('grandchild', target, caller),
+        session('grandchild', caller, 'depth-1-session'),
+      ),
+      'deny',
+      `depth-2 ${caller} cannot reach host built-in ${target}`,
+    )
+  }
+}
+
+assert.equal(
+  evaluateV2Delegation(
+    event('root', 'apollo', 'general'),
+    session('root', 'general'),
+    undefined,
+    origin('root', 'general', 'apollo'),
+  ),
+  'deny',
+  'general cannot target Pantheon agents (non-roster caller)',
+)
+assert.equal(
+  evaluateV2Delegation(
+    event('child', 'apollo', 'general'),
+    session('child', 'general', 'root'),
+    undefined,
+    origin('child', 'general', 'apollo'),
+  ),
+  'deny',
+  'general at depth 1 cannot target Pantheon agents',
+)
+assert.equal(
+  evaluateV2Delegation(event('root', 'explore', 'general'), session('root', 'general')),
+  'passthrough',
+  'native general spawning a child stays host-owned (v2.6.0 general can spawn)',
+)
+assert.equal(
+  evaluateV2Delegation(event('child', 'general', 'general'), session('child', 'general', 'root')),
+  'passthrough',
+  'native general spawning from a child stays host-owned',
+)
+
+const joinRegistry = new V2SubagentOriginRegistry()
+const joinOrigin = joinRegistry.capture(
+  {
+    tool: 'subagent',
+    sessionID: 'root',
+    messageID: 'message-join',
+    id: 'call-join',
+    agent: 'zeus',
+    input: { agent: 'apollo', subagent_join: true },
+  },
+  100,
+)
+assert.deepEqual(
+  joinOrigin,
+  {
+    sessionID: 'root',
+    messageID: 'message-join',
+    callID: 'call-join',
+    caller: 'zeus',
+    target: 'apollo',
+  },
+  'subagent_join presence does not break origin capture',
+)
+const joinEvent = {
+  sessionID: 'root',
+  action: 'subagent',
+  resources: [{ target: 'apollo', subagent_join: true }],
+  agent: 'zeus',
+  subagent_join: true,
+  source: { type: 'tool', messageID: 'message-join', id: 'call-join' },
+}
+assert.deepEqual(
+  joinRegistry.consume(joinEvent, 101),
+  joinOrigin,
+  'subagent_join presence does not break origin consumption',
+)
+assert.equal(
+  evaluateV2Delegation(joinEvent, session('root', 'zeus'), undefined, joinOrigin),
+  'allow',
+  'subagent_join presence does not change admission for an allowed edge',
+)
+assert.equal(
+  evaluateV2Delegation({ ...joinEvent, resources: ['general'] }, session('root', 'zeus')),
+  'deny',
+  'subagent_join presence does not admit general for a roster caller',
+)
+
 console.log(`V2 delegation enforcement: ${cases.length + 320} checks passed`)

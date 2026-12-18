@@ -1,0 +1,50 @@
+#:schema ../../../../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
+# Note: local @opencode/plugin is 2.4.1 and has no gui-experimental schema file;
+# the schema path is editor metadata only (a confirmar against @opencode/plugin 2.6.x).
+
+# Pantheon Desktop Cockpit — Psychoscript GUI plugin (contract 1.0).
+# Plain CommonJS folder: plugin.toml + init.js + local modules. No build step.
+id = "pantheon"
+name = "Pantheon Cockpit"
+version = "2.8.2"
+contract = "1.0"
+description = "Pantheon Desktop cockpit: read-only Team, Board, Runs, Steps and Artifacts views over the Pantheon headless cockpit envelope, plus settings, commands and diagnostics. RPC writes are opt-in (cockpitRpc=true) and disabled by default until explicit opt-in, host capability approval and the bridge probe succeed."
+entry = "init.js"
+# network: GET /snapshot from the loopback headless cockpit endpoint (read-only path).
+# The pantheon.bridge server RPC is registered server-side via RpcDomain.register
+# with feature-detect (no-op on old hosts), but host server-write capability is
+# intentionally NOT declared here yet pending real OpenCode Desktop v2.6.0
+# validation (manual gate, a confirmar). RPC writes stay disabled by default:
+# opting in later requires cockpitRpc=true AND adding/approving server-write.
+capabilities = ["network"]
+authors = ["ils15"]
+homepage = "https://github.com/ils15/pantheon-opencode"
+license = "MIT"
+
+[[stores]]
+name = "prefs"
+scope = "global"
+
+[[settings_search]]
+id = "pantheon.overview"
+page = "pantheon"
+title = "Pantheon Cockpit"
+keywords = "pantheon cockpit team board runs safety docs settings"
+
+[[settings_search]]
+id = "pantheon.language"
+page = "pantheon"
+title = "Cockpit language"
+keywords = "pantheon language locale idioma"
+
+[[settings_search]]
+id = "pantheon.full"
+page = "pantheon"
+title = "Full cockpit snapshot (unredacted)"
+keywords = "pantheon snapshot full redacted privacy"
+
+[[settings_search]]
+id = "pantheon.endpoint"
+page = "pantheon"
+title = "Pantheon cockpit endpoint"
+keywords = "pantheon endpoint port rpc server diagnostics"

@@ -13,15 +13,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
-## [v2.8.1] - 2026-12-15
+## [v2.8.2] - 2026-12-18
 
 ### 🆕 What's New
-- **Autorouting Wired** — prompt hook appends one-line advisory suggestions, never dispatched
-- **Kill-Switch Honored** — `PANTHEON_COMMAND_AUTOSUGGEST=0` disables suggestions at runtime
-- **Short Aliases** — `/teamwork`, `/audit`, `/focus`, `/forge` resolve to canonical commands
-- **PT-BR Signals** — classifier matches Portuguese prompts via accent folding
+- **OpenCode 2.6.x Alignment** — feature-detected `session.form`, `experimental.step`, `session.interrupt`, host catalog & automations
+- **Psychoscript Desktop GUI** — read-only 6-tab `plugin.toml` Cockpit with `pantheon.bridge` RPC and hardened artifact paths
+- **OpenTUI 0.9.18 & Observability** — `session.stats`, `cacheHitRate`, `data.job.list`, `prompt.hints`, and namespaced `tui-prefs`
+- **Hermes Agent Integration** — `PANTHEON_NON_INTERACTIVE` fail-fast approvals, `pantheon-mcp` CLI bin, and headless/VPS guide
+- **MCP Skills Extension** — opt-in `PANTHEON_MCP_SKILLS=1` (`io.modelcontextprotocol/skills` `skills/list` and `skills/get`)
+
+### Added
+- **headless** — `PANTHEON_NON_INTERACTIVE` fail-fast approval policy (`1`/`true`/`deny`/`fail-closed`) skipping 60s `session.form` polling in unattended runs
+- **mcp** — expose `pantheon-mcp` binary in `package.json` and opt-in `PANTHEON_MCP_SKILLS=1` protocol extension
+- **docs** — add `docs/guides/hermes-integration.md`, `OPENCODE-2.6-ALIGNMENT.md` (EN/pt-BR), and Recipe 15 in cookbooks
+
+### Changed
+- **gui** — replace legacy `gui.tsx` / `dist/gui-experimental.cjs` with CommonJS Psychoscript plugin under `src/plugins/tui/gui/`
+- **tui** — upgrade `@opentui/core` and `@opentui/solid` to `0.9.18` and remove hardcoded `200_000` context fallback
+
+### ⚠️ Known Issues
+- **OpenCode Desktop 2.6.x GUI** — real `OpenCode.exe` (`plugin.toml`, `pantheon.bridge` RPC, and `docs/assets/gui/` PNG refresh) remains a manual Desktop validation gate
+## [v2.8.1] - 2026-12-18
+
+### 🆕 What's New
+- **Autorouting & Kill-Switch** — prompt hook appends advisory suggestions; `PANTHEON_COMMAND_AUTOSUGGEST=0` disables at runtime
+- **Short Aliases & PT-BR** — `/teamwork`, `/audit`, `/focus`, `/forge` and accent-folded Portuguese signals
 - **Usage Counter** — bounded in-memory counts by canonical name, nothing persisted
-- **TUI Catch-Up** — cockpit, settings, autonomy, workflows and Desktop mirror surfaces
+- **TUI Catch-Up** — cockpit, settings, autonomy, workflows, observability, and OpenTUI 0.9.18
+- **OpenCode 2.6.0 Alignment** — feature-detected forms, step hook, host catalog, automations bridge, and MCP skills
+- **Psychoscript Desktop GUI** — read-only 6-tab `plugin.toml` Cockpit with `pantheon.bridge` RPC and hardened artifacts
 
 ### Added
 - **routing** — wire the prompt hook to append a one-line advisory command suggestion; suggestions are never dispatched silently
@@ -34,10 +54,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **tui-workflows** — surface workflows, teamwork, and command status (including short aliases) in the TUI
 - **gui** — mirror TUI observability surfaces in the Desktop GUI as a read-only mirror
 - **docs** — document the TUI/Desktop catch-up surfaces in EN and pt-BR and refresh GUI screenshots
+- **host-compat** — add `src/pantheon/host-capabilities.ts` feature-detection shims for OpenCode `2.4.1`–`2.6.0` APIs with fail-open fallbacks
+- **approvals** — add `session.form` structured approvals (`src/pantheon/approval-form.ts`) with bounded polling and `question` fallback
+- **hooks** — add observation-only `experimental.step` adapter (`src/pantheon/step-hook-adapter.ts`) and fail-safe `compaction-payload.ts`
+- **models** — add host model catalog discovery (`src/pantheon/host-model-catalog.ts`) with `models.dev` fallback and context-limit propagation
+- **actions** — add `src/pantheon/host-native-actions.ts` for context `tool.call` and `session.interrupt` with abort fallback
+- **mcp** — add opt-in host MCP skills support (`PANTHEON_MCP_SKILLS=1`) for `io.modelcontextprotocol/skills` with sha256 digest
+- **automations** — add `src/pantheon/host-automations-bridge.ts` and `pantheon_host_automations` tool to mirror schedules with the host
+- **tui** — add `src/plugins/tui/src/observability.ts` (cache-hit rate, subagent spend, running jobs, prompt hints) and namespaced `tui-prefs`
+- **gui** — add Psychoscript `src/plugins/tui/gui/` (`plugin.toml`, `init.js`, `bridge.js`, `paths.js`, `view.js`) and `src/pantheon/gui-rpc-bridge.ts`
+- **docs** — document OpenCode `2.6.0` alignment in `docs/OPENCODE-2.6-ALIGNMENT.md` (EN and pt-BR) and add `scripts/host-acceptance-smoke.mjs`
+
+### Changed
+- **tui** — bump `@opentui/core` and `@opentui/solid` to `0.9.18` and replace the hardcoded `200k` context fallback with an explicit unavailable state
+- **gui** — point `package.json` `./gui-experimental` export at `./src/plugins/tui/gui/plugin.toml` and convert `capture-gui-screenshots.mjs` to a paper-host validator
+- **code-mode** — make `PANTHEON_CODE_MODE_TIMEOUT` configurable (1–300 s, default 30 s) and remove obsolete `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS`
+- **release** — add OpenCode `2.6.0` boundary to `scripts/release-gates.mjs` and require the Psychoscript GUI files in the tarball payload
+
+### Removed
+- **gui** — remove legacy Electron/SolidJS GUI bundle (`src/plugins/tui/src/gui.tsx`, `tsdown.gui.config.ts`, `tsconfig.gui.json`, `dist/gui-experimental.cjs`)
 
 ### Fixed
 - **routing** — add PT-BR classifier signals (e.g. auditoria, seguranca, refatoracao, conselho) matched after diacritic folding, so accented prompts still match
 - **registry** — fix Phase-0 registry drift: ship `pantheon-teamwork.md`, correct the server-command count in the TUI legacy audit, and align registry docs and tests
+- **delegation** — add native `subagent` to `DEFAULT_BLOCKED_TOOLS` for read-only agents and count it as a delegation target
+- **config** — preserve unknown agents, host `default_agent`, and append-only policy strings in console workspace config precedence
+
+### Security
+- **auto-permissions** — tighten shell parser, benign env allowlist (`CI`, `NODE_ENV`, `DEBUG`, `NO_COLOR`, `FORCE_COLOR`, `TZ`), `node`/`python` script checks, `tar`/`find` blocks, and `rm` scanner
+- **gui** — enforce `["network"]`-only manifest capability, opt-in `cockpitRpc`, `x-pantheon-cockpit-token` header auth, hostile-snapshot caps, and TOCTOU-safe artifact reads
+
+### ⚠️ Known Issues
+- **opencode-2.6** — live OpenCode `v2.6.0` / Desktop Psychoscript runtime, `session.form`, `experimental.step`, and `PANTHEON_COMPACTION_CANARY=1` remain pending manual host gates
 
 ## [v2.8.0] - 2026-12-15
 

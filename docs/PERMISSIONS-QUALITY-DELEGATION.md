@@ -97,8 +97,8 @@ failing-closed gates, but they are not the reviewer:
 
 | Gate | Mechanism | Where |
 |---|---|---|
-| Read-only sessions may not mutate | `tool.execute.before` throws | [`src/pantheon/delegation-enforce.ts:181`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L181) (blocked-tool set), [`src/plugin.ts:101`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L101) |
-| A child session may not delegate again | same guard, child-session branch | [`src/pantheon/delegation-enforce.ts:353`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L353) |
+| Read-only sessions may not mutate | `tool.execute.before` throws | [`src/pantheon/delegation-enforce.ts:181`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L181) (blocked-tool set, including `task`/`subagent`), [`src/plugin.ts:101`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L101) |
+| A child session may not delegate again | same guard, child-session branch; V2 permission hook checks `parentID` | [`src/pantheon/delegation-enforce.ts:353`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L353) |
 | Caller/target delegation matrix | same guard, `isDelegationAllowed` (V1; V2 uses the permission hook — see [§3.5](#35-per-host-generation-what-you-can-rely-on)) | [`src/pantheon/delegation-enforce.ts:138`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L138) |
 | The orchestrator's source-read policy denies checked source targets | `zeusReadGuard` throws for denied targets | [`src/pantheon/delegation-enforce.ts:313`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L313), wired on V1 from the `chat.params` agent map ([`src/plugin.ts:502`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L502)) and on V2 from the `execute.before` event agent ([`src/plugin.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts)) |
 | Code-mode scripts must be approved | SHA-256 manifest, opt-in | [`src/mcp/code_mode.py`](https://github.com/ils15/pantheon-opencode/blob/main/src/mcp/code_mode.py) via `approve_code_script` |
@@ -218,10 +218,13 @@ use, which is not always what the hatch's name suggests.
 | `PANTHEON_TODO_ENFORCER=off` | [`src/pantheon/todo-enforcer.ts:79-84`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/todo-enforcer.ts#L79-L84) | Session-level continuation stops. The env var is the only switch; the name and the semantics live in the module, not in YAML. Read once at plugin construction, so it takes effect on the next process start, not mid-session. |
 | `PANTHEON_HOOKS_LOG=1` | [`src/pantheon/logger.ts:97`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/logger.ts#L97), [`src/plugins/pantheon-hooks.ts:192`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugins/pantheon-hooks.ts#L192) | Console echo of the file-only log. Does not change enforcement. |
 | `PANTHEON_TOASTS=off` | [`src/plugins/pantheon-hooks.ts:76`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugins/pantheon-hooks.ts#L76) | TUI notifications suppressed by category. Every suppressed toast is still written to the structured log and the hook log, so the trail stays auditable at any setting. |
-| `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true` | documented in [QUICKSTART](QUICKSTART.md) and [INSTALLATION](INSTALLATION.md) | May enable background child sessions only on host versions that support and document this experimental setting; verify the active runtime rather than treating it as a general prerequisite or guarantee. In the reported Beta 10 Zeus-root inventory, `subagent` was callable but `task_status`/`cancel_task` were not exposed; no tracking or recovery guarantee follows. See [§3.1](#31-two-mechanisms-and-what-each-is-for). |
 | `OPENCODE_VERSION`, `OPENCODE_BIN` | nothing — retired | **Not a hatch, and not a gate switch.** Both were read by `scripts/install/opencode-version.mjs`, which is deleted; nothing reads either today. The live host gate reads the version the host reports at plugin load and refuses below `2.0.0` ([Compatibility](COMPATIBILITY.md#the-host-gate)). |
 | `git commit --no-verify` | `.pre-commit-config.yaml:7` | Skips the secret gate. The config comment names this a security violation; nothing in the repo prevents it. |
 | Editing a decorative layer | see [§2.7](#27-the-agent-table-in-agentsglobalmd) | Silently no-ops. This is the failure mode most likely to waste someone's time, because it produces no error. |
+
+OpenCode v2.6.0 local sessions can create and message other sessions directly
+without any experimental flag; Pantheon's step runner (`src/pantheon/step-runner.ts`)
+uses the native `ctx.session.*` APIs. See [§3.1](#31-two-mechanisms-and-what-each-is-for).
 
 ---
 
@@ -314,7 +317,7 @@ path (`src/plugin.ts` wires it; the logic is
 
 | Guard | What it refuses | Where |
 |---|---|---|
-| `DEFAULT_BLOCKED_TOOLS` | A mutating tool call in a read-only session. The set is the blocked-tool default for those sessions. | [`delegation-enforce.ts:191`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L191), applied at `:521` |
+| `DEFAULT_BLOCKED_TOOLS` | A mutating tool call in a read-only session. The set is the blocked-tool default for those sessions, including the native `task` (V1) and `subagent` (V2) delegation tools, so a read-only agent cannot spawn children even without the permission hook. | [`delegation-enforce.ts:191`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L191), applied at `:521` |
 | The caller/target matrix (`isDelegationAllowed`) | A delegation the matrix does not admit: orchestrator → anyone, `athena`/`hermes` → `apollo` only, everything else denied. | [`delegation-enforce.ts:138`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L138) |
 | `zeusReadGuard` | The orchestrator's `read`/`glob`/`grep` of checked source, tests and scripts. | [`delegation-enforce.ts:313`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L313) |
 
@@ -605,7 +608,7 @@ Three layers again, and this time they do not all agree.
 |---|---|---|
 | Frontmatter `permission.task` | Orchestrator: `"*": allow`. `hermes`/`athena`: `"*": deny, apollo: allow`. All others: `"*": deny`. | Nothing today, unless you write the rules into your own config. The block reaches no config file ([§2.4](#24-layer-3-the-plugins-runtime-guards)). Where a config carries such rules, the host applies these glob semantics — **measured, PASS**: D1 lets `apollo` complete with 1 child session, D2 denies `demeter` with 0 child sessions ([`bench/results/p05-permission-matrix-2026-10-22.md:75-76`](https://github.com/ils15/pantheon-opencode/blob/main/bench/results/p05-permission-matrix-2026-10-22.md#L75-L76); [§5](#5-open-questions-and-known-issues) row 5) |
 | Routing matrix (`agents.<a>.subagent_can_delegate_to`) | Same intent, per agent. Enforced as a consistency invariant by the repo validator (`scripts/validate-routing.mjs:236`) and `can_delegate` by `scripts/validate-routing.mjs:214`. | The validator, not the runtime |
-| Runtime matrix (`isDelegationAllowed`) | Orchestrator → anyone; `athena`/`hermes` → `apollo` only; **everything else denied** ([`src/pantheon/delegation-enforce.ts:138`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L138)) | **The plugin's tool hook** |
+| Runtime matrix (`isDelegationAllowed`) | Orchestrator → any Pantheon agent or vouched project agent; `athena`/`hermes` → `apollo` only; host built-ins `general`/`explore` denied for every Pantheon caller; **everything else denied** ([`src/pantheon/delegation-enforce.ts:138`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L138)) | **The plugin's tool hook** |
 
 The runtime matrix is a hard-coded two-line function, not a table read from
 `routing.yml`. Its glob gate is dead in the plugin: the guard is constructed without
@@ -664,6 +667,12 @@ Two reuse mechanisms exist and are unrelated to each other: host-level session
 continuation for subagent conversations, and the persistence MCP's checkpoint store
 for orchestrator state. A planner should not assume reusing one reuses the other.
 
+**OpenCode v2.6.0 session move (manual validation item).** The host moves a session's
+subagents with the parent session when that session is moved. Pantheon's step runner
+(`src/pantheon/step-runner.ts`) uses the native `ctx.session.*` APIs; no Pantheon code
+change is implied, and this is recorded as an informational manual validation item to
+confirm on a real v2.6.0 host rather than a guarantee verified here.
+
 ## Delegation by host generation
 
 The delegation mechanics above are the package's; what a planner can rely on
@@ -691,9 +700,37 @@ Native delegation is available on both contracts — it is the host's engine.
 | Relied-on property | V1 contract | V2 contract |
 |---|---|---|
 | Native delegation available | Yes | Yes |
-| Read-only agents blocked from mutating tools | Yes | Yes |
-| Depth-2 for read-only agents | Yes | Yes |
+| Read-only agents blocked from mutating tools and delegation (`task`/`subagent`) | Yes | Yes |
+| Child-session delegation denied (host nesting depth 2 included) | Yes — `tool.execute.before` child branch | **Conditional — Yes when the host exposes `ctx.permission.hook`; otherwise host policy only** |
 | **Caller/target matrix enforced** | **Yes** | **Conditional — Yes when the host exposes `ctx.permission.hook`; otherwise unavailable** |
+
+**OpenCode v2.6.0 subagent semantics.** The host raised the default subagent nesting
+depth from 1 to 2 and allows `general` to spawn child subagents; local sessions can
+create and message other sessions directly without any experimental flag, and
+`subagent_join` is an opt-in flag. Pantheon's policy stays stricter for roster
+callers and is unaffected by the wider host defaults:
+
+- `general` and `explore` remain denied for every Pantheon caller, at any depth,
+  including depth-2 children. A project file shadowing those names cannot admit them.
+- A child session (`parentID` present) cannot delegate, so the host's depth-2
+  default does not create Pantheon grandchildren on V1 or on a V2 host with the
+  permission hook. The scoped depth-1 `counselor` consult is the only exception.
+- Custom project agents are admitted per the matrix: `zeus` only, and only when the
+  project-agent predicate vouches for the target; other Pantheon callers gain no
+  edge.
+- `subagent_join` is tolerated as an extra input/event field: it does not break
+  origin correlation or change admission.
+- Native/non-roster callers keep host-owned passthrough for native targets — so a
+  native `general` spawning a child (v2.6.0) is left to host permissions, not denied
+  by Pantheon. A `general` caller targeting a Pantheon agent is still denied.
+
+**Residual limitation (missing caller identity).** The denied built-ins branch keys
+on `event.agent` (the host's active-agent identity). When a host emits a delegation
+permission event without `event.agent`, a native target (`general`/`explore`) stays
+host-owned and passes through; Pantheon/custom targets still require a captured host
+tool origin and fail closed when it is missing. This is the boundary where a native
+caller is not interceptable by policy; the live host contract attaches `agent` to
+the event, so the passthrough is a defensive fallback rather than the measured path.
 
 The V1 cell is enforced by the V1 tool hook (`createEnforcementGuard`), not by
 the `permission.ask` hook. **`permission.ask` does not fire on OpenCode 1.19.x**:
@@ -713,10 +750,12 @@ instead (`permission.asked`, `GET /permission`,
 The V2 matrix is implemented by `registerV2PermissionHook`
 ([`src/plugin.ts:3046-3274`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L3046-L3274), registered best-effort at [`src/plugin.ts:3580`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L3580)),
 which calls `evaluateV2Delegation`
-([`src/pantheon/v2-delegation-enforce.ts:170-213`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/v2-delegation-enforce.ts#L170-L213)). That decision is: Zeus may
-target any Pantheon agent; Athena and Hermes may target Apollo only; every other
-Pantheon caller is denied; a child session is denied. It is **not** implemented
-by `createEnforcementGuard`.
+([`src/pantheon/delegation-policy.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-policy.ts)). That decision is: Zeus may
+target any Pantheon agent or vouched custom project agent; Athena and Hermes may
+target Apollo only; every other Pantheon caller is denied; `general`/`explore` are
+denied for every Pantheon caller (including depth-2 children); a child session
+(`parentID` present) is denied; native/non-roster callers pass through for native
+targets. It is **not** implemented by `createEnforcementGuard`.
 
 The guard is built without `getSessionAgent`, `isRootSession` or
 `isChildSession` ([`src/plugin.ts:2480-2482`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L2480-L2482)), for two reasons that are easy to
@@ -940,6 +979,11 @@ product limitations. They are not silently `UNVERIFIED`:
   needs is hand-written and unverified against the next host minor.
 - **Explicitly not measured:** whether `websearch` is gated. No delivered
   config emits it; a `permission.evaluate` probe would settle it.
+- **OpenCode v2.6.0 host probes (manual validation):** the real-host
+  `permission.evaluate` payload for nesting depth 2, `subagent_join`, and native
+  `general` callers — hermetic policy tests pin the decisions; the live canary
+  remains the gate. Also confirm on a real v2.6.0 host that moving a session
+  moves its subagents for the step runner ([§3.4](#34-session-reuse)).
 
 The full evidence bundle, per-host matrices, and measurement records live in the
 [benchmark evidence](https://github.com/ils15/pantheon-opencode/tree/main/bench/results)

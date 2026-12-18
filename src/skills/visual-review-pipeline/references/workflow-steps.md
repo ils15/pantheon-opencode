@@ -77,6 +77,50 @@ For UI implementation review, Aphrodite self-reviews.
 
 ---
 
+## Host Media Recipes (v2.6+, Feature-Detect)
+
+Use these recipes only when the current host session exposes the named tool.
+Never assume a media API exists, and never import host APIs in plugin or tool
+code. When a tool is absent, fall back to the existing `vision_describe`/MCP or
+skill-driven flow and report what was skipped. Host human approval prompts for
+image, video, and transcription actions still apply; an approval covers that
+action only and never authorizes unrelated edits or reverts.
+
+### `generate_image`
+
+- Use for mockups, illustrations, brand assets, and UI references.
+- Pass up to **16 reference images** (for example an existing screen plus brand
+  assets), plus `aspect` and `resolution` (`1K` / `2K` / `4K`).
+- **Keep every returned image.** Variants are deliverables, not throwaway
+  drafts; name them deterministically and review each keepsake with the usual
+  one-pass-per-image policy (`vision_describe` once per image, `vision_ocr` only
+  for text extraction).
+
+### `generate_video`
+
+- Use for short demo loops, motion studies, or animated UI evidence.
+- Generation runs as a **long-running background job** backed by provider video
+  models. If a provider default is not suitable, set the host setting
+  `experimental.video_generate.model` before starting the job.
+- Start the job and continue other work; collect the finished artifact when the
+  job completes instead of blocking the session.
+
+### `experimental.generate.transcription`
+
+- Use for **voice/audio inputs** as speech-to-text: transcribe the recording,
+  then work from the transcript (and keep the source path or artifact reference).
+- If transcription is unavailable, ask the user for a written summary or use the
+  existing vision flow when the input is already a screenshot.
+
+### Escalation and policy
+
+- If a media tool fails or returns an approval denial, stop and report the
+  blocker to Zeus; do not retry through a different tool to bypass the gate.
+- Media output is evidence/context, not permission to replace existing work or
+  skip the visual-review contract, accessibility checks, or Themis review.
+
+---
+
 ## Integration Points
 
 - **Code Review (Themis):** Visual review runs as part of frontend code review; findings feed into Themis's verdict.

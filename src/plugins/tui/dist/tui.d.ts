@@ -47,6 +47,78 @@ export declare function contextBar(percent: number | null | undefined, options?:
 } | null;
 export declare function formatSpent(cost: number | null | undefined): string | null;
 //#endregion
+//#region src/observability.d.ts
+/**
+ * Observability helpers for the OpenCode V2 TUI.
+ *
+ * Everything here is pure and fail-open: the host publishes several token
+ * shapes across `session.stats`, messages and the local cost ledger, and
+ * `data.job` / `prompt.hints` are experimental or config-owned surfaces that
+ * older hosts do not expose. Missing data returns `null` (or the conservative
+ * default) instead of inventing zeros, so callers can omit the row safely.
+ */
+export declare const RUNNING_JOBS_CEILING = 3;
+type NormalizedTokenCounters = {
+  input: number;
+  output: number;
+  reasoning: number;
+  cacheRead: number;
+  cacheWrite: number;
+};
+type SessionStatsTelemetry = {
+  cost: number | null;
+  cacheHit: number | null;
+  subagentCount: number | null;
+  subagentSpend: number | null;
+  tokens: NormalizedTokenCounters | null;
+};
+type SubagentSpendInput = {
+  rootID?: string | null;
+  rootCost?: unknown;
+  children?: readonly unknown[] | null;
+  familyTotal?: unknown;
+  statsSubagentSpend?: unknown;
+};
+type RunningJobView = {
+  id: string;
+  kind: string;
+  label: string;
+};
+type RunningJobsView = {
+  count: number;
+  items: RunningJobView[];
+  hidden: number;
+};
+/** Normalize the token shapes the host publishes (message tokens, stats tokens,
+ *  token-metrics counters and cost-data totals). Null when no counter exists. */
+export declare function normalizeTokenCounters(value: unknown): NormalizedTokenCounters | null;
+/** Cache hit rate as a percentage: `cache.read / (input + cache.read)`. The
+ *  denominator must be positive and both counters must be present, otherwise
+ *  the ratio is meaningless and null is returned. Pure. */
+export declare function cacheHitRate(tokens: unknown): number | null;
+/** Normalize one `session.stats` payload (or a wrapped `{ data }` response)
+ *  defensively. Every field is optional; absent/malformed values stay null. */
+export declare function normalizeSessionStats(result: unknown): SessionStatsTelemetry;
+/** Spend attributed to delegated children. Prefers the sum of child session
+ *  costs; when those are missing, falls back to the host footer's
+ *  `familyTotal - rootCost`, then to an explicit stats field. Never returns a
+ *  negative amount. Pure. */
+export declare function computeSubagentSpend(input: SubagentSpendInput): number | null;
+/** Context-block row for delegated spend. Zero/absent spend is omitted. Pure. */
+export declare function formatSubagentSpendLine(spend: number | null | undefined, isPt?: boolean): string | null;
+/** Read running background jobs from the experimental `data.job.list(sessionID)`
+ *  surface. Returns null when the API is absent, throws or returns a non-array
+ *  so older hosts keep their current sidebar behavior without a crash. */
+export declare function readRunningJobs(context: unknown, sessionID: unknown, ceiling?: number): RunningJobsView | null;
+/** One job row: `<kind>: <label>`. Callers truncate to the sidebar width. Pure. */
+export declare function formatRunningJobLine(job: RunningJobView): string;
+/** Running-jobs header/count line; null when there is nothing to show. Pure. */
+export declare function formatRunningJobsSummary(view: RunningJobsView | null | undefined, isPt?: boolean): string | null;
+/** Honor the host's `prompt.hints` setting when it is exposed. The host config
+ *  owns that flag (it is not duplicated in Pantheon's TUI prefs); when no
+ *  exposed surface answers, the previous behavior (hints shown) is kept. */
+export declare function resolvePromptHints(context: unknown, slotProps?: unknown): boolean;
+//#endregion
 //#region src/model-usage-limits.d.ts
 /** Shared bounds for cached recent model-usage aggregation. */
 export declare const MODEL_USAGE_VISIBLE_CEILING = 3;
@@ -1126,6 +1198,12 @@ export type SidebarModel = {
   /** Local spend for `hoje` / `30d`, null when stats is unavailable/unknown.
    *  Rendered as the Context block's last line, not as its own block. */
   spend: Accessor<SpendTotals | null>;
+  /** Subagent spend in USD derived from child session costs or the family
+   *  total; null when no cost source answers. */
+  subagentSpend: Accessor<number | null>;
+  /** Running background jobs from experimental `data.job.list`; null when the
+   *  host does not expose it. */
+  jobs: Accessor<RunningJobsView | null>;
   /** Context gauge; null when there is no limit or no token-carrying message. */
   contextUsage: Accessor<ContextUsage | null>;
   /** Current agent and its resolved short model id (`*` = explicit override). */
@@ -1198,5 +1276,5 @@ declare const plugin: {
   setup(context: Context): (() => void) | undefined;
 };
 //#endregion
-export { type ContextProgressTone, plugin as default };
+export { type ContextProgressTone, type NormalizedTokenCounters, type RunningJobView, type RunningJobsView, type SessionStatsTelemetry, plugin as default };
 //# sourceMappingURL=tui.d.ts.map

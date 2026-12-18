@@ -5477,3 +5477,70 @@ test('v2.1.7 TUI enhancements: turn cost delta, token anatomy, tool health and c
   assert.equal(cmChild?.activeTool, 'hashline_edit')
   assert.deepEqual(cmChild?.filesTouched, ['probe.mjs', 'a.js'])
 })
+
+test('observability: stats cache fallback, subagent spend and job.list feature detection', async () => {
+  const { createSidebarModel, resetSpendUnit, formatSubagentSpendLine, formatRunningJobsSummary } =
+    await loadV2()
+  resetSpendUnit()
+  const now = Date.now()
+  const { client } = createStatsClient((input) => ({
+    range: { from: input.from, to: input.to },
+    cost: 0.42,
+    tokens: { input: 800, output: 100, cache: { read: 9_200, write: 0 } },
+  }))
+  const host = createSidebarHost({
+    client,
+    children: [
+      [
+        'ses_root',
+        { id: 'ses_root', agent: 'zeus', cost: 0.1, time: { created: now, updated: now } },
+      ],
+      [
+        'ses_child',
+        {
+          id: 'ses_child',
+          parentID: 'ses_root',
+          agent: 'apollo',
+          cost: 0.04,
+          outcome: 'succeeded',
+          time: { created: now, updated: now },
+        },
+      ],
+    ],
+    family: ['ses_root', 'ses_child'],
+    costs: [['ses_root', 0.14]],
+    vcs: null,
+  })
+
+  let model
+  const dispose = createRoot((disposeRoot) => {
+    model = createSidebarModel(host.context, () => 'ses_root')
+    return disposeRoot
+  })
+  try {
+    await sleep(40)
+    assert.equal(
+      Math.round(model.performance().cacheHit),
+      92,
+      'stats tokens feed the cache fallback',
+    )
+    assert.equal(model.subagentSpend(), 0.04, 'child session cost is preferred')
+    assert.equal(formatSubagentSpendLine(model.subagentSpend()), 'Subagents: $0.04')
+    assert.equal(model.jobs(), null, 'missing job.list degrades to null without throwing')
+    assert.equal(
+      model.blocks().some((entry) => entry.key === 'dispatch'),
+      true,
+      'the child keeps the Dispatch block visible',
+    )
+
+    host.context.data.job = {
+      list: () => [{ id: 'j1', kind: 'shell', status: 'running', command: 'npm test' }],
+    }
+    host.emit('session.status')
+    assert.equal(model.jobs().count, 1)
+    assert.equal(formatRunningJobsSummary(model.jobs()), 'Jobs: 1 running')
+  } finally {
+    dispose()
+    resetSpendUnit()
+  }
+})

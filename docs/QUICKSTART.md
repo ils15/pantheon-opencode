@@ -48,19 +48,16 @@ Start OpenCode in your terminal or launch the desktop application:
 opencode
 ```
 
-> **Tip for Background Subagents:** If your OpenCode runtime documents support for background subagents, you can enable experimental background delegation:
-> ```bash
-> OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true opencode
-> ```
+> **Background Subagents:** OpenCode v2.6.0 local sessions can create and message other sessions directly without enabling a flag. Pantheon's step runner (`src/pantheon/step-runner.ts`) uses the native `ctx.session.*` APIs.
 
 ### What you will see:
 - **Rich Sidebar & Cockpit (TUI):** Displays the active Pantheon version, model preset, Git state, **Context** with native-tool counters (`mem`, `ctx`, `code`, `edit`, `shell`), **Tasks** (clickable or `/pantheon-todo`), **Subagents (Dispatch)** with live activity verbs and `?`/`!` badges, plus **Mission Control Cockpit** (`/pantheon-cockpit` · *Overview*, *Team*, *Safety & Steps*) and full-screen **Docs & Plans** (`/pantheon-artifacts`).
-- **Desktop Cockpit (OpenCode Desktop):** Adds a **Pantheon** `TitlebarItem`, status pill (`ComposerPill`), **Settings** page, and 6-tab **Pantheon Cockpit** (*Team & Flow*, *Team Board*, *Runs & Subagents*, *Safety & Steps*, *Docs & Plans*, *Settings & Costs*).
+- **Desktop Cockpit (OpenCode Desktop v2.6+):** a reduced, read-only **Psychoscript** plugin (`src/plugins/tui/gui/plugin.toml`) adds a **Pantheon** `TitlebarItem`, `ComposerPill`, `Settings` page, and 6-tab **Pantheon Cockpit** (*Team & Flow*, *Team Board*, *Runs & Subagents*, *Safety & Steps*, *Docs & Plans*, *Settings & Costs*) fed by the loopback `PANTHEON_COCKPIT=1` envelope plus Markdown artifacts under `.pantheon/deepwork`, `.pantheon/reports`, and `docs/adr`. It declares only the `network` capability (Desktop asks to enable the plugin and lists it), sufficient for the read-only path. The `pantheon.bridge` server RPC is registered server-side (feature-detect; no-op on old hosts), but GUI writes remain disabled by default: they need explicit `cockpitRpc: true`, host `server-write` capability approval (intentionally undeclared pending real Desktop v2.6.0 validation; the only RPC gate, no Pantheon-level auth) and a successful probe. Window prefs use the host `Store`; server `saveSettings` persists a separate allowlisted copy in `pantheon.gui.settings`. Live runs/cost, Memory/Playbooks cards, J1/UI settings controls and the legacy Electron/SolidJS GUI are not carried over. Manual validation on Desktop v2.6.0 is still pending.
 - **Interactive Update & What's New Dialogs:** Upgrading opens a dismissable **What's New** dialog automatically, and clickable `↑ vX.Y.Z` badges jump straight to `/pantheon-settings` → **Updates**.
 
 ![Pantheon Cockpit Overview in OpenCode TUI](assets/tui/cockpit-overview.png)
 
-![Pantheon Desktop Cockpit Team & Flow view](assets/gui/cockpit-team.png)
+![Pre-v2.6 legacy Desktop Cockpit screenshot — pending Desktop v2.6.0 Psychoscript validation](assets/gui/cockpit-team.png)
 
 ### Plain-Language Glossary
 

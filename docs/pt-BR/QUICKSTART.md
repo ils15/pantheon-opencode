@@ -48,19 +48,16 @@ Inicie o OpenCode no seu terminal ou abra o aplicativo desktop:
 opencode
 ```
 
-> **Dica para Subagentes em Segundo Plano:** Caso o seu runtime do OpenCode documente suporte para subagentes assíncronos, você pode ativar a delegação em segundo plano:
-> ```bash
-> OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true opencode
-> ```
+> **Subagentes em Segundo Plano:** Sessões locais do OpenCode v2.6.0 podem criar e enviar mensagens a outras sessões diretamente, sem ativar uma flag. O step runner do Pantheon (`src/pantheon/step-runner.ts`) usa as APIs nativas `ctx.session.*`.
 
 ### O que você verá na interface:
 - **Barra Lateral & Cockpit (TUI):** Exibe a versão ativa do Pantheon, preset, estado do Git, **Contexto** com contadores por domínio (`mem`, `ctx`, `code`, `edit`, `shell`), **Tarefas** (clicável ou `/pantheon-todo`), **Subagentes (Dispatch)** com verbos ao vivo e badges `?`/`!`, além do **Mission Control Cockpit** (`/pantheon-cockpit` · *Visão Geral*, *Equipe*, *Segurança & Passos*) e **Docs & Planos** em tela cheia (`/pantheon-artifacts`).
-- **Cockpit no Desktop (OpenCode Desktop):** Adiciona `TitlebarItem` (**Pantheon**), indicador de status (`ComposerPill`), página **Configurações** e o **Pantheon Cockpit** de 6 abas (*Equipe & Fluxo*, *Mural da Equipe*, *Execuções & Subagentes*, *Segurança & Passos*, *Docs & Planos*, *Config & Custos*).
+- **Cockpit no Desktop (OpenCode Desktop v2.6+):** um plugin **Psychoscript** reduzido e somente leitura (`src/plugins/tui/gui/plugin.toml`) adiciona `TitlebarItem` (**Pantheon**), `ComposerPill`, página **Configurações** e o **Pantheon Cockpit** de 6 abas (*Equipe & Fluxo*, *Mural da Equipe*, *Execuções & Subagentes*, *Segurança & Passos*, *Docs & Planos*, *Config & Custos*) alimentado pelo envelope loopback `PANTHEON_COCKPIT=1` e artefatos Markdown sob `.pantheon/deepwork`, `.pantheon/reports` e `docs/adr`. Declara apenas a capability `network` (o Desktop pede para habilitar o plugin e lista a capability), suficiente para o caminho somente leitura. O RPC `pantheon.bridge` é registrado no servidor (feature-detect; no-op em hosts antigos), mas escritas da GUI continuam desabilitadas por padrão: exigem `cockpitRpc: true` explícito, aprovação da capability `server-write` do host (intencionalmente não declarada enquanto a validação no Desktop v2.6.0 real estiver pendente; o único portão RPC, sem auth do Pantheon) e probe bem-sucedido. Prefs da janela usam o `Store` do host; o `saveSettings` do servidor persiste uma cópia separada permitida em `pantheon.gui.settings`. Execuções/custo ao vivo, cards de Memória/Playbooks, controles J1/UI e a GUI Electron/SolidJS legada não foram carregados. A validação manual no Desktop v2.6.0 continua pendente.
 - **Anúncios Interativos de Atualização e Novidades:** Ao atualizar, abre o diálogo **NOVIDADES** automaticamente, e o badge clicável `↑ vX.Y.Z` abre `/pantheon-settings` → **Atualizações**.
 
 ![Visão Geral do Pantheon Cockpit na TUI](../assets/tui/cockpit-overview.png)
 
-![Cockpit Desktop do Pantheon — aba Equipe & Fluxo](../assets/gui/cockpit-team.png)
+![Captura legada pré-v2.6 do Cockpit Desktop — validação Psychoscript no Desktop v2.6.0 pendente](../assets/gui/cockpit-team.png)
 
 ### Glossário em Linguagem Simples
 

@@ -196,9 +196,21 @@ function buildSchedulesGroup(input: { schedules: SchedulesLoad; isPt: boolean })
             ? schedule.triggerEvents.join(', ')
             : '—'
     const nextText =
-      schedule.nextRunSource === 'runner'
-        ? t(I18N.memoryPlaybooks.nextComputedByRunner, lang)
-        : schedule.nextRunText
+      schedule.nextRunSource === 'host'
+        ? t(I18N.autonomy.scheduledByHost, lang)
+        : schedule.nextRunSource === 'runner'
+          ? t(I18N.memoryPlaybooks.nextComputedByRunner, lang)
+          : schedule.nextRunText
+    const value =
+      schedule.hostMirrored && schedule.enabled
+        ? t(I18N.autonomy.mirroredValue, lang)
+        : schedule.enabledText
+    const mirrorNote =
+      schedule.hostMirrored && schedule.enabled
+        ? input.isPt
+          ? ` · origem: espelhado em automação do host (${schedule.hostAutomationId ?? '?'}) · timer local ignorado (skipped_mirrored)`
+          : ` · source: mirrored to host automation (${schedule.hostAutomationId ?? '?'}) · local timer skipped (skipped_mirrored)`
+        : ''
     const rate =
       schedule.maxRunsPerWindow !== undefined
         ? ` · max ${schedule.maxRunsPerWindow}/${schedule.windowMs ?? '?'}ms`
@@ -206,8 +218,8 @@ function buildSchedulesGroup(input: { schedules: SchedulesLoad; isPt: boolean })
     rows.push({
       id: `autonomy.schedules.entry.${index}`,
       name: schedule.id,
-      value: schedule.enabledText,
-      note: `${schedule.kind} · ${expr}${schedule.timezone ? ` · ${schedule.timezone}` : ''}${rate} · next: ${nextText} (${schedule.nextRunSource})`,
+      value,
+      note: `${schedule.kind} · ${expr}${schedule.timezone ? ` · ${schedule.timezone}` : ''}${rate}${mirrorNote} · next: ${nextText} (${schedule.nextRunSource})`,
     })
   })
   const hiddenByBuilder = Math.max(0, schedules.schedules.length - AUTONOMY_LIVE_MAX_ROWS)

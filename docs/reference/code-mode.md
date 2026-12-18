@@ -33,8 +33,18 @@ SHA-256 of every bundled script, so a bundled script that matches its entry is
 already approved. An edit is not: re-run `approve_code_script` after
 intentionally changing a script.
 
-Only `.sh` and `.py` files are allowed. Execution has a 30-second timeout, and
-path traversal outside the code-mode directory is blocked.
+Only `.sh` and `.py` files are allowed. Execution has a 30-second default
+timeout, configurable with `PANTHEON_CODE_MODE_TIMEOUT` (integer seconds,
+clamped to 1–300s; unset or invalid keeps 30s). A script's frontmatter
+`timeout:` overrides the default and is capped at 300s. Path traversal outside
+the code-mode directory is blocked.
+
+On OpenCode 2.6+ the host no longer caps code automations at a 30s default
+(foreground shell is capped at 10 min), but these Pantheon MCP limits still
+apply. Host Code Mode recipes (`tools.<name>`, `classify`, TS-stripping
+`execute`, `sessionID`, `// @input:`) are documented with feature-detect and
+legacy-host fallbacks in `.pantheon/code-mode/README.md` (Host Code Mode 2.6
+recipes).
 
 ## Resolution
 

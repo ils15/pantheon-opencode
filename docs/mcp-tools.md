@@ -30,6 +30,12 @@ Read-only resource server. No tools — read resources directly via `pantheon://
 
 **Used by:** ALL agents. Common reads: `routing` (zeus, athena), `agents/{name}` (any), `skills/{name}` (implementers), `memory-bank/{path}` (aphrodite, iris), and eval reports when needed.
 
+Native host discovery (OpenCode v2.6 `<server>:<skill>`) is opt-in via
+`PANTHEON_MCP_SKILLS=1` on this server; without it the `pantheon://skills`
+resource remains the manual fallback. Host skill permissions and
+approval/version rules apply to MCP skills; `mcp_tools` allowlists only gate
+MCP tools. See [MCP Servers](MCP.md#mcp-skills-exposure).
+
 `pantheon://memory-bank/{path}` reads project files on demand; it does not
 auto-load them. The eval resources are registered by this server and read the
 global Memory SQLite database (`PANTHEON_HOME` / `XDG_CONFIG_HOME` override the
@@ -213,8 +219,9 @@ replace the V1 `GoalStore`. See
 ### pantheon-code-mode (script execution)
 
 Confined automation scripts from `.pantheon/code-mode/`. Two tools, 30s default
-timeout (override per script via YAML frontmatter `timeout`), `.sh` and `.py`
-only.
+timeout, configurable via `PANTHEON_CODE_MODE_TIMEOUT` (integer seconds, clamped
+to 1–300s; unset/invalid keeps 30s), overridden per script via YAML frontmatter
+`timeout` (capped at 300s). `.sh` and `.py` only.
 
 The server also registers `pantheon://code-mode/scripts` and
 `pantheon://code-mode/scripts/{name}` resources; these are not part of
@@ -474,7 +481,7 @@ restrict the process's underlying OS permissions.
 ## Security Notes
 
 - **pantheon-resources** — path traversal protection on `memory-bank/{path}`
-- **pantheon-code-mode** — only `.sh`/`.py` in `.pantheon/code-mode/`, 30s timeout, no `../` escape
+- **pantheon-code-mode** — only `.sh`/`.py` in `.pantheon/code-mode/`, 30s default timeout (`PANTHEON_CODE_MODE_TIMEOUT`, clamped 1–300s; frontmatter `timeout` override capped at 300s), no `../` escape
 - **pantheon-memory** — SQLite data in `~/.config/opencode/memory/memory.db` by default (`PANTHEON_HOME` / `XDG_CONFIG_HOME` can override it); agent tool grants determine which tools are available
 - **pantheon-persistence** — checkpoint database at `~/.config/opencode/persistence/global.db` by default; project scope uses `.pantheon/persistence/project.db`. `PANTHEON_HOME` / `XDG_CONFIG_HOME` override the global root.
 - **pantheon-vision** — 25 MB image cap, supported-format validation, safe errors, and API-key redaction

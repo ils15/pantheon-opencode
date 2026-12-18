@@ -56,6 +56,7 @@ import { createCostCommand } from './cost-command.ts'
 import type { ShadowSink } from './decision-shadow.ts'
 import { createDeepworkTool } from './deepwork/deepwork-tool.ts'
 import { createHashlineEditTool, type HashlineToolResult } from './hashline/tool.ts'
+import { type HostToolCalls, hasToolCall } from './host-capabilities.ts'
 import { createV2JevDecisionDefinition, type V2JevDecisionRuntime } from './jev-decision-tool.ts'
 import { createV2LocalDecisionDefinition } from './local-decision-tool.ts'
 import { createModelCommand } from './model-command.ts'
@@ -113,8 +114,20 @@ export interface V2ToolDef {
  * `process.cwd()` through its own `resolveFile` containment guard, so an absent
  * field degrades safely rather than throwing.
  */
+function projectHostToolCalls(context: unknown): HostToolCalls | undefined {
+  try {
+    if (!hasToolCall(context)) return undefined
+    if (typeof context !== 'object' || context === null) return undefined
+    const tool = (context as { tool?: unknown }).tool
+    return typeof tool === 'object' && tool !== null ? (tool as HostToolCalls) : undefined
+  } catch {
+    return undefined
+  }
+}
+
 function toolContext(context: unknown): ToolContextLike {
   const ctx = (context ?? {}) as Partial<ToolContextLike>
+  const hostToolCalls = projectHostToolCalls(context)
   return {
     sessionID: typeof ctx.sessionID === 'string' ? ctx.sessionID : 'v2-unknown',
     // Spread rather than assign `undefined`: the project compiles with
@@ -122,6 +135,10 @@ function toolContext(context: unknown): ToolContextLike {
     ...(typeof ctx.directory === 'string' ? { directory: ctx.directory } : {}),
     ...(typeof ctx.worktree === 'string' ? { worktree: ctx.worktree } : {}),
     ...(typeof ctx.agent === 'string' ? { agent: ctx.agent } : {}),
+    // 2.6 execution-context capability: `context.tool.call` is preserved on
+    // the structural tool context so Pantheon tools can route native
+    // question/read calls through the host (fallback stays tool-local).
+    ...(hostToolCalls !== undefined ? { tool: hostToolCalls } : {}),
   }
 }
 
@@ -364,36 +381,51 @@ function coerceRefreshPricing(
   return { ok: true, refreshPricing: value }
 }
 
-const costCommand = createCostCommand()
-
 /**
- * Executes the `pantheon_cost` tool: generates token usage and cost report in USD
- * per agent/phase, model, and session over the last N days, reading opencode.db (read-only).
+ * Build the `pantheon_cost` tool definition.
+ *
+ * The optional host catalog snapshot (read once at plugin setup through
+ * `readHostModelCatalog`) is handed to the cost command: a usable host catalog
+ * prices the report with no models.dev fetch; absent/malformed keeps the
+ * models.dev cache/refresh fallback untouched.
  */
-async function executeCost(
-  input: Record<string, unknown>,
-  context: unknown,
-): Promise<V2ToolResult> {
-  const days = coerceDays(input.days)
-  if (!days.ok) return { output: days.error }
-  const session = coerceSession(input.session)
-  if (!session.ok) return { output: session.error }
-  const refreshPricing = coerceRefreshPricing(input.refreshPricing)
-  if (!refreshPricing.ok) return { output: refreshPricing.error }
-  // Every accepted option is forwarded: a schema the host validates but the
-  // wrapper drops would be a tool that silently ignores its own arguments.
-  // The V1 tool already wraps its whole body and reports failures as text.
-  const output = await costCommand.pantheon_cost.execute(
-    {
-      ...(days.days === undefined ? {} : { days: days.days }),
-      ...(session.session === undefined ? {} : { session: session.session }),
-      ...(refreshPricing.refreshPricing === undefined
-        ? {}
-        : { refreshPricing: refreshPricing.refreshPricing }),
+function createCostTool(hostCatalog: unknown): V2ToolDef {
+  const costCommand = createCostCommand(hostCatalog === undefined ? undefined : { hostCatalog })
+  return {
+    name: 'pantheon_cost',
+    description:
+      'Report token usage and USD cost by agent and phase, by model, and by session, over the ' +
+      'last N days from opencode.db (read-only). Costs come from the host model catalog when ' +
+      'the host exposes one, otherwise from the models.dev catalog cached on disk: a call ' +
+      'never waits on the network unless refreshPricing is set and the host catalog is ' +
+      'unavailable, a stale cache is refreshed in the background and the report says so, and ' +
+      'an unpriced model reads — and is excluded from the totals, which then say partial. Pass ' +
+      'session=<root session id> to aggregate that session plus its descendant sessions. Phase ' +
+      'may be unknown; costs are catalog list prices, not an invoice.',
+    input: COST_INPUT,
+    output: {},
+    execute: async (input, context) => {
+      const days = coerceDays(input.days)
+      if (!days.ok) return { output: days.error }
+      const session = coerceSession(input.session)
+      if (!session.ok) return { output: session.error }
+      const refreshPricing = coerceRefreshPricing(input.refreshPricing)
+      if (!refreshPricing.ok) return { output: refreshPricing.error }
+      // Every accepted option is forwarded: a schema the host validates but the
+      // wrapper drops would be a tool that silently ignores its own arguments.
+      const output = await costCommand.pantheon_cost.execute(
+        {
+          ...(days.days === undefined ? {} : { days: days.days }),
+          ...(session.session === undefined ? {} : { session: session.session }),
+          ...(refreshPricing.refreshPricing === undefined
+            ? {}
+            : { refreshPricing: refreshPricing.refreshPricing }),
+        },
+        toolContext(context),
+      )
+      return { output }
     },
-    toolContext(context),
-  )
-  return { output }
+  }
 }
 
 // ─── pantheon_model ─────────────────────────────────────────────────────
@@ -469,10 +501,12 @@ export interface V2ToolShadowOptions {
  * to fail validation. The protection against forgetting the field is the
  * required `output` on `V2ToolDef`, not the emptiness of this schema.
  *
- * The existing tool instances (`hashlineEdit`, `costCommand`, `modelCommand`)
- * are module-level consts created once at import. The local selector is a
- * per-call definition with no construction-time I/O. A fresh descriptor array
- * prevents callers from mutating another registration's definitions.
+ * The existing tool instances (`hashlineEdit`, `modelCommand`) are module-level
+ * consts created once at import; `pantheon_cost` is constructed per definition
+ * so it can carry the setup-read host model catalog snapshot. The local
+ * selector is a per-call definition with no construction-time I/O. A fresh
+ * descriptor array prevents callers from mutating another registration's
+ * definitions.
  */
 /** JSON Schema for `todowrite` — the TUI todo panel's feed (full replace). */
 const TODOWRITE_INPUT = {
@@ -674,6 +708,7 @@ export function createV2ToolDefinitions(
   shadow: V2ToolShadowOptions = {},
   jevRuntime?: V2JevDecisionRuntime,
   hostLocationDirectory?: string,
+  hostCatalog?: unknown,
 ): V2ToolDef[] {
   const definitions: V2ToolDef[] = [
     {
@@ -688,20 +723,7 @@ export function createV2ToolDefinitions(
       output: {},
       execute: createHashlineEditExecutor(hostLocationDirectory),
     },
-    {
-      name: 'pantheon_cost',
-      description:
-        'Report token usage and USD cost by agent and phase, by model, and by session, over the ' +
-        'last N days from opencode.db (read-only). Costs come from the models.dev catalog cached ' +
-        'on disk: a call reads that cache and never waits on the network unless refreshPricing is ' +
-        'set, a stale cache is refreshed in the background and the report says so, and an unpriced ' +
-        'model reads — and is excluded from the totals, which then say partial. Pass session=<root ' +
-        'session id> to aggregate that session plus its descendant sessions. Phase may be unknown; ' +
-        'costs are catalog list prices, not an invoice.',
-      input: COST_INPUT,
-      output: {},
-      execute: executeCost,
-    },
+    createCostTool(hostCatalog),
     {
       name: 'pantheon_model',
       description:

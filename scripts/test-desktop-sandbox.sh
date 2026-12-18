@@ -3,12 +3,12 @@
 #
 # Prepares, inspects, verifies, and resets an isolated sandbox workspace
 # (own HOME, npm prefix, venv, config, and demo .pantheon artifacts) for
-# testing Pantheon Desktop GUI (`gui-experimental`) safely outside the repo.
+# testing Pantheon Desktop GUI (Psychoscript plugin `gui/plugin.toml`) safely outside the repo.
 #
 # Modes:
 #   --prepare        Create isolated sandbox, install/stage Pantheon build,
 #                    and seed demo PLAN.md, ADR, report, board, and ledger.
-#   --verify         Verify sandbox install, dist/gui-experimental.cjs, and
+#   --verify         Verify sandbox install, Psychoscript gui/plugin.toml, and
 #                    seeded workspace artifacts & JSON configs.
 #   --status         Print sandbox readiness, artifact counts, and WSL2 hint.
 #   --reset          Safely wipe the sandbox root (refuses repo or HOME).
@@ -161,7 +161,7 @@ seed_demo_workspace() {
 ## Milestones
 
 - [x] Prepare isolated sandbox HOME, npm prefix, and config
-- [x] Stage built `gui-experimental.cjs` and TUI bundle
+- [x] Stage Psychoscript `gui/plugin.toml` and TUI bundle
 - [ ] Verify OpenCode Desktop Artifacts tab and rich reader
 - [ ] Verify Light and Dark theme AA contrast
 
@@ -258,6 +258,12 @@ stage_plugin_build() {
     mkdir -p "$target_tui_dist"
     cp -a "$repo_tui_dist"/. "$target_tui_dist"/
   fi
+  local repo_gui="$REPO_DIR/src/plugins/tui/gui"
+  local target_gui="$install_dir/src/plugins/tui/gui"
+  if [[ -d "$repo_gui" && -d "$install_dir" ]]; then
+    mkdir -p "$target_gui"
+    cp -a "$repo_gui"/. "$target_gui"/
+  fi
 }
 
 cmd_prepare() {
@@ -282,13 +288,19 @@ cmd_sync_win() {
   target="$(detect_wsl_win_target)" || die "No /mnt/c/Users directory or PANTHEON_DESKTOP_WIN_DIR found"
   [[ -d "$WORKSPACE_DIR" ]] || die "Sandbox not prepared yet — run --prepare first"
   log "Syncing desktop sandbox build & demo workspace to Windows staging dir: $target"
-  mkdir -p "$target/dist" "$target/demo-project"
+  mkdir -p "$target/dist" "$target/gui" "$target/demo-project"
   local src_dist="$NPM_PREFIX/lib/node_modules/pantheon-opencode/src/plugins/tui/dist"
+  local src_gui="$NPM_PREFIX/lib/node_modules/pantheon-opencode/src/plugins/tui/gui"
   if [[ ! -d "$src_dist" ]]; then
     src_dist="$REPO_DIR/src/plugins/tui/dist"
   fi
-  [[ -d "$src_dist" ]] || die "Missing built TUI/GUI dist at $src_dist"
+  if [[ ! -d "$src_gui" ]]; then
+    src_gui="$REPO_DIR/src/plugins/tui/gui"
+  fi
+  [[ -d "$src_dist" ]] || die "Missing built TUI dist at $src_dist"
+  [[ -f "$src_gui/plugin.toml" ]] || die "Missing Psychoscript GUI manifest at $src_gui/plugin.toml"
   cp -a "$src_dist"/. "$target/dist"/
+  cp -a "$src_gui"/. "$target/gui"/
   cp -a "$WORKSPACE_DIR"/. "$target/demo-project"/
   log "WSL2 pv-desktop staging synced -> $target"
 }
@@ -296,9 +308,14 @@ cmd_sync_win() {
 cmd_verify() {
   [[ -d "$SANDBOX_ROOT" ]] || die "Sandbox not found at $SANDBOX_ROOT — run --prepare first"
   local install_dir="$NPM_PREFIX/lib/node_modules/pantheon-opencode"
-  local gui_bundle="$install_dir/src/plugins/tui/dist/gui-experimental.cjs"
+  local gui_manifest="$install_dir/src/plugins/tui/gui/plugin.toml"
+  local gui_entry="$install_dir/src/plugins/tui/gui/init.js"
   local tui_bundle="$install_dir/src/plugins/tui/dist/tui.js"
-  [[ -f "$gui_bundle" ]] || die "Missing GUI bundle: $gui_bundle"
+  [[ -f "$gui_manifest" ]] || die "Missing Psychoscript GUI manifest: $gui_manifest"
+  [[ -f "$gui_entry" ]] || die "Missing Psychoscript GUI entry: $gui_entry"
+  if compgen -G "$install_dir/src/plugins/tui/dist/*.cjs" >/dev/null; then
+    die "Legacy .cjs GUI bundle must not be staged under src/plugins/tui/dist"
+  fi
   [[ -f "$tui_bundle" ]] || die "Missing TUI bundle: $tui_bundle"
   [[ -f "$OPENCODE_CFG_DIR/opencode.json" ]] || die "Missing config: $OPENCODE_CFG_DIR/opencode.json"
   [[ -f "$WORKSPACE_DIR/.pantheon/deepwork/sandbox-demo/PLAN.md" ]] || die "Missing seeded PLAN.md"
@@ -319,9 +336,9 @@ cmd_status() {
     return 0
   fi
   local install_dir="$NPM_PREFIX/lib/node_modules/pantheon-opencode"
-  local gui_bundle="$install_dir/src/plugins/tui/dist/gui-experimental.cjs"
+  local gui_manifest="$install_dir/src/plugins/tui/gui/plugin.toml"
   log "State: PRESENT"
-  log "GUI bundle: $([[ -f "$gui_bundle" ]] && printf 'present (%s bytes)' "$(wc -c < "$gui_bundle")" || printf 'missing')"
+  log "GUI plugin: $([[ -f "$gui_manifest" ]] && printf 'present (plugin.toml)' || printf 'missing')"
   log "Workspace:  $WORKSPACE_DIR"
   log "Demo files: PLAN=$([[ -f "$WORKSPACE_DIR/.pantheon/deepwork/sandbox-demo/PLAN.md" ]] && echo yes || echo no) ADR=$([[ -f "$WORKSPACE_DIR/docs/adr/0001-sandbox-desktop-demo.md" ]] && echo yes || echo no) REPORT=$([[ -f "$WORKSPACE_DIR/.pantheon/reports/sandbox-check.md" ]] && echo yes || echo no)"
   local wsl_target=""

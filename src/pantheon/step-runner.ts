@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { getSharedBus } from './bus.ts'
 import { appendWaterfallSpan } from './cockpit-events.ts'
 import { anchorCheckpointTree, captureGitCheckpoint } from './git-checkpoint.ts'
+import { interruptOrAbortSession } from './host-native-actions.ts'
 import {
   createChildTraceContext,
   createSpanRecord,
@@ -57,6 +58,9 @@ export interface SubSessionDomainLike {
     resume?: boolean
   }) => Promise<unknown>
   wait?: (input: { readonly sessionID: string }) => Promise<unknown>
+  /** OpenCode 2.6+ native stop path; preferred over `abort` when present. */
+  interrupt?: (input: { readonly sessionID: string }) => Promise<unknown> | unknown
+  /** Legacy stop path; kept as fallback when `interrupt` is absent or fails. */
   abort?: (input: { readonly sessionID: string }) => Promise<unknown>
   messages?: (input: { readonly sessionID: string }) => Promise<unknown>
   remove?: (input: { readonly sessionID: string }) => Promise<unknown>
@@ -807,7 +811,9 @@ export async function runAtomicStepSubSession(
         if (timerId !== undefined) clearTimeout(timerId)
       })
       if (turnOutcome === 'timeout') {
-        await sessionDomain.abort?.({ sessionID: activeSessionId }).catch(() => {})
+        // Prefer 2.6 `session.interrupt`; fall back to `abort` on legacy hosts
+        // or when interrupt rejects. Never throws (best-effort stop).
+        await interruptOrAbortSession(sessionDomain, activeSessionId)
         haltedReason = 'wall_clock_exceeded'
         haltError = `wall-clock timeout exceeded (${Date.now() - startedAt}ms >= ${wallClockMs}ms)`
         break

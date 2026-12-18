@@ -213,6 +213,14 @@ const I18N = {
 			en: "Schedules",
 			pt: "Agendamentos"
 		},
+		mirroredValue: {
+			en: "mirrored to host automation",
+			pt: "espelhado em automação do host"
+		},
+		scheduledByHost: {
+			en: "scheduled by host",
+			pt: "agendado pelo host"
+		},
 		corruptValue: {
 			en: "corrupt",
 			pt: "corrompido"
@@ -3042,10 +3050,55 @@ function handleMouseClick(event, action) {
 }
 //#endregion
 //#region src/tui-prefs.ts
+const LEGACY_TUI_PREFS_STORAGE_KEY = "tui-prefs";
+const NAMESPACED_TUI_PREFS_STORAGE_KEY_PREFIX = "tui-prefs:";
+/** Marker used to detect a freshly-created namespaced store (no exists API). */
+const LEGACY_MIGRATION_PROBE_KEY = "__pantheonTuiPrefsMigrationProbe";
 const PREFS_SYMBOL = Symbol.for("pantheon.tui.prefs.v1");
 const DRAFT_PREVIEW_SYMBOL = Symbol.for("pantheon.tui.draft_preview.v1");
+function normalizeTuiPrefsNamespace(value) {
+	if (typeof value !== "string") return void 0;
+	const trimmed = value.trim();
+	return trimmed.length > 0 ? trimmed : void 0;
+}
+/** Resolve the server/location namespace from a host `LocationRef`-shaped
+*  object: workspace id when present (stable per server), else directory. */
+function resolveTuiPrefsNamespace(location) {
+	if (typeof location !== "object" || location === null) return void 0;
+	const ref = location;
+	return normalizeTuiPrefsNamespace(ref.workspaceID) ?? normalizeTuiPrefsNamespace(ref.directory);
+}
+/** The host storage key for a namespace; absent/blank stays on the legacy key. */
+function resolveTuiPrefsStorageKey(namespace) {
+	const normalized = normalizeTuiPrefsNamespace(namespace);
+	return normalized === void 0 ? LEGACY_TUI_PREFS_STORAGE_KEY : `${NAMESPACED_TUI_PREFS_STORAGE_KEY_PREFIX}${normalized}`;
+}
+function deriveTuiPrefsNamespace(context) {
+	try {
+		const ctx = context;
+		let location = ctx?.location;
+		if (location === void 0 && typeof ctx?.data?.location?.default === "function") location = ctx.data.location.default();
+		return resolveTuiPrefsNamespace(location);
+	} catch {
+		return;
+	}
+}
+function getStoreRegistry() {
+	const g = globalThis;
+	const raw = g[PREFS_SYMBOL];
+	if (typeof raw === "object" && raw !== null && "stores" in raw && raw.stores instanceof Map) return raw;
+	const registry = { stores: /* @__PURE__ */ new Map() };
+	if (Array.isArray(raw) && raw.length >= 2) registry.stores.set(LEGACY_TUI_PREFS_STORAGE_KEY, raw);
+	g[PREFS_SYMBOL] = registry;
+	return registry;
+}
 function stash() {
-	return globalThis[PREFS_SYMBOL];
+	const raw = globalThis[PREFS_SYMBOL];
+	if (Array.isArray(raw)) return raw;
+	if (typeof raw === "object" && raw !== null && "stores" in raw && raw.stores instanceof Map) {
+		const registry = raw;
+		return registry.activeKey === void 0 ? void 0 : registry.stores.get(registry.activeKey);
+	}
 }
 function getDraftPreviewSignal() {
 	const g = globalThis;
@@ -3067,22 +3120,75 @@ function tuiDraftPreview() {
 	const [draft] = getDraftPreviewSignal();
 	return draft();
 }
-/** Create (or reuse) the durable prefs store. Fail-open: without host
-*  storage the consumers fall back to DEFAULT_TUI_PREFS (read-only). */
-function initTuiPrefs(context) {
-	if (stash() !== void 0) return;
-	try {
-		const handle = context.storage?.store?.("tui-prefs", { initial: DEFAULT_TUI_PREFS });
-		if (handle !== void 0) {
-			globalThis[PREFS_SYMBOL] = handle;
-			if (!handle[0]?.layout || typeof handle[0]?.sidebar?.context?.turnCost !== "boolean" || typeof handle[0]?.sidebar?.context?.tokenAnatomy !== "boolean") handle[1]((draft) => {
-				if (!draft.layout) draft.layout = { ...DEFAULT_TUI_PREFS.layout };
-				if (draft.sidebar?.context) {
-					if (typeof draft.sidebar.context.turnCost !== "boolean") draft.sidebar.context.turnCost = true;
-					if (typeof draft.sidebar.context.tokenAnatomy !== "boolean") draft.sidebar.context.tokenAnatomy = true;
-				}
-			}).catch(() => {});
+function hasLegacyMigrationProbe(value) {
+	if (typeof value !== "object" || value === null) return false;
+	return value[LEGACY_MIGRATION_PROBE_KEY] === true;
+}
+function selfHealTuiPrefs(handle) {
+	if (!handle[0]?.layout || typeof handle[0]?.sidebar?.context?.turnCost !== "boolean" || typeof handle[0]?.sidebar?.context?.tokenAnatomy !== "boolean") handle[1]((draft) => {
+		if (!draft.layout) draft.layout = { ...DEFAULT_TUI_PREFS.layout };
+		if (draft.sidebar?.context) {
+			if (typeof draft.sidebar.context.turnCost !== "boolean") draft.sidebar.context.turnCost = true;
+			if (typeof draft.sidebar.context.tokenAnatomy !== "boolean") draft.sidebar.context.tokenAnatomy = true;
 		}
+	}).catch(() => {});
+}
+function copyTuiPrefsIntoDraft(draft, prefs) {
+	draft.version = 1;
+	draft.layout = { ...prefs.layout };
+	if (prefs.theme) draft.theme = { ...prefs.theme };
+	else delete draft.theme;
+	draft.sidebar = {
+		header: { ...prefs.sidebar.header },
+		pinnedSessions: [...prefs.sidebar.pinnedSessions ?? []],
+		blocks: { ...prefs.sidebar.blocks },
+		context: { ...prefs.sidebar.context }
+	};
+	draft.footer = { ...prefs.footer };
+	delete draft[LEGACY_MIGRATION_PROBE_KEY];
+}
+/** Create (or reuse) the durable prefs store. Fail-open: without host
+*  storage the consumers fall back to DEFAULT_TUI_PREFS (read-only).
+*
+*  The storage key is namespaced by `namespace` (server/location) when
+*  available; otherwise it defaults to the legacy `tui-prefs` key. When the
+*  namespaced key is opened for the first time, the legacy prefs are read
+*  once, copied into the namespaced store, and the legacy key is left intact. */
+function initTuiPrefs(context, namespace) {
+	const registry = getStoreRegistry();
+	const storageKey = resolveTuiPrefsStorageKey(normalizeTuiPrefsNamespace(namespace) ?? deriveTuiPrefsNamespace(context));
+	if (registry.stores.has(storageKey)) {
+		registry.activeKey = storageKey;
+		return;
+	}
+	try {
+		if (storageKey === "tui-prefs") {
+			const handle = context.storage?.store?.(storageKey, { initial: DEFAULT_TUI_PREFS });
+			if (handle !== void 0) {
+				registry.stores.set(storageKey, handle);
+				registry.activeKey = storageKey;
+				selfHealTuiPrefs(handle);
+			}
+			return;
+		}
+		const probeInitial = {
+			...DEFAULT_TUI_PREFS,
+			[LEGACY_MIGRATION_PROBE_KEY]: true
+		};
+		const handle = context.storage?.store?.(storageKey, { initial: probeInitial });
+		if (handle === void 0) return;
+		const needsMigration = hasLegacyMigrationProbe(handle[0]);
+		registry.stores.set(storageKey, handle);
+		registry.activeKey = storageKey;
+		if (needsMigration) {
+			const legacy = context.storage?.store?.(LEGACY_TUI_PREFS_STORAGE_KEY, { initial: DEFAULT_TUI_PREFS });
+			const legacyPrefs = normalizeTuiPrefs(legacy?.[0]);
+			handle[1]((draft) => {
+				copyTuiPrefsIntoDraft(draft, legacyPrefs);
+			}).catch(() => {});
+			return;
+		}
+		selfHealTuiPrefs(handle);
 	} catch {}
 }
 /** Deep clone and overlay staged settings draft onto base TuiPrefs. */
@@ -6603,10 +6709,11 @@ function probeWorkspaceSurfaces(opts) {
 function buildCockpitSnapshot(input) {
 	const isPt = Boolean(input.isPt);
 	const ctxTokens = Math.max(0, input.contextTokens ?? 0);
-	const ctxWindow = Math.max(1, input.contextWindow ?? 2e5);
-	const ctxPct = Math.min(100, Math.round(ctxTokens / ctxWindow * 100));
-	const filled = Math.min(20, Math.round(ctxPct / 100 * 20));
-	const gauge = `[${"█".repeat(filled)}${"░".repeat(20 - filled)}] ${ctxPct}%`;
+	const rawWindow = input.contextWindow;
+	const ctxWindow = typeof rawWindow === "number" && Number.isFinite(rawWindow) && rawWindow > 0 ? rawWindow : 0;
+	const ctxPct = ctxWindow > 0 ? Math.min(100, Math.round(ctxTokens / ctxWindow * 100)) : 0;
+	const filled = ctxWindow > 0 ? Math.min(20, Math.round(ctxPct / 100 * 20)) : 0;
+	const gauge = ctxWindow > 0 ? `[${"█".repeat(filled)}${"░".repeat(20 - filled)}] ${ctxPct}%` : "";
 	const artifacts = input.workspaceDir ? scanPantheonArtifacts(input.workspaceDir) : [];
 	const deepwork = input.workspaceDir ? listDeepworkPlans(input.workspaceDir) : emptyDeepworkPlansLoad();
 	const waterfall = input.workspaceDir ? loadWaterfallProjection(input.workspaceDir) : {
@@ -6810,7 +6917,7 @@ function formatCockpitReplayArtifact(snapshot, now = /* @__PURE__ */ new Date())
 			`- **Session:** ${snapshot.sessionTitle}`,
 			`- **Model:** ${snapshot.modelName}`,
 			`- **Captured At:** ${now.toISOString()}`,
-			`- **Spend / Context:** $${snapshot.overview.sessionCost.toFixed(4)} · ${snapshot.overview.contextTokens} tokens (${snapshot.overview.contextPercent}%)`,
+			`- **Spend / Context:** $${snapshot.overview.sessionCost.toFixed(4)} · ${snapshot.overview.contextTokens} tokens (${snapshot.overview.contextWindow > 0 ? `${snapshot.overview.contextPercent}%` : "limit unknown"})`,
 			`- **Gate Matrix:** ${snapshot.flightdeck.gateSummary}`,
 			"",
 			"## Execution Replay Diagram",
@@ -7154,8 +7261,8 @@ function CockpitView(props) {
 				setProp(_el$12, "flexDirection", "row");
 				insert(_el$13, () => isPt() ? "Contexto " : "Context ");
 				insert(_el$14, (() => {
-					var _c$ = memo(() => snapshot().overview.contextTokens > 0);
-					return () => _c$() ? snapshot().overview.contextGauge : isPt() ? "(sem leitura de contexto ainda)" : "(no context reading yet)";
+					var _c$ = memo(() => !!(snapshot().overview.contextTokens > 0 && snapshot().overview.contextWindow > 0));
+					return () => _c$() ? snapshot().overview.contextGauge : memo(() => snapshot().overview.contextTokens > 0)() ? isPt() ? "(limite de contexto indisponível)" : "(context limit unavailable)" : isPt() ? "(sem leitura de contexto ainda)" : "(no context reading yet)";
 				})());
 				insert(_el$15, () => isPt() ? "   Gasto " : "   Spend ");
 				insert(_el$16, () => `$${snapshot().overview.sessionCost.toFixed(4)}`);
@@ -8736,6 +8843,303 @@ function formatSpent(cost) {
 const MODEL_USAGE_VISIBLE_CEILING = 3;
 const MODEL_USAGE_MESSAGE_LIMIT = 400;
 const MODEL_USAGE_SESSION_LIMIT = 8;
+//#endregion
+//#region src/observability.ts
+/**
+* Observability helpers for the OpenCode V2 TUI.
+*
+* Everything here is pure and fail-open: the host publishes several token
+* shapes across `session.stats`, messages and the local cost ledger, and
+* `data.job` / `prompt.hints` are experimental or config-owned surfaces that
+* older hosts do not expose. Missing data returns `null` (or the conservative
+* default) instead of inventing zeros, so callers can omit the row safely.
+*/
+const RUNNING_JOBS_CEILING = 3;
+function asRecord$1(value) {
+	return typeof value === "object" && value !== null ? value : void 0;
+}
+function finiteNonNegative(value) {
+	return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+}
+function firstNumber(record, keys) {
+	if (!record) return null;
+	for (const key of keys) {
+		const value = finiteNonNegative(record[key]);
+		if (value !== null) return value;
+	}
+	return null;
+}
+function firstString(record, keys) {
+	if (!record) return null;
+	for (const key of keys) {
+		const value = record[key];
+		if (typeof value === "string" && value.trim() !== "") return value.trim();
+	}
+	return null;
+}
+/** Accept either a raw token object or a stats payload carrying `tokens`. */
+function tokenRecord(value) {
+	const record = asRecord$1(value);
+	if (!record) return void 0;
+	if (record.tokens !== void 0) {
+		const nested = asRecord$1(record.tokens);
+		if (nested) return nested;
+	}
+	return record;
+}
+function extractTokenParts(value) {
+	const record = tokenRecord(value);
+	const cache = asRecord$1(record?.cache);
+	return {
+		input: firstNumber(record, [
+			"input",
+			"inputTokens",
+			"tokensInput"
+		]),
+		output: firstNumber(record, [
+			"output",
+			"outputTokens",
+			"tokensOutput"
+		]),
+		reasoning: firstNumber(record, [
+			"reasoning",
+			"reasoningTokens",
+			"tokensReasoning"
+		]),
+		cacheRead: firstNumber(cache, ["read"]) ?? firstNumber(record, [
+			"cacheRead",
+			"cacheReadTokens",
+			"cache_read",
+			"tokensCacheRead"
+		]),
+		cacheWrite: firstNumber(cache, ["write"]) ?? firstNumber(record, [
+			"cacheWrite",
+			"cacheWriteTokens",
+			"cache_write",
+			"tokensCacheWrite"
+		])
+	};
+}
+/** Normalize the token shapes the host publishes (message tokens, stats tokens,
+*  token-metrics counters and cost-data totals). Null when no counter exists. */
+function normalizeTokenCounters(value) {
+	const parts = extractTokenParts(value);
+	if (parts.input === null && parts.output === null && parts.reasoning === null && parts.cacheRead === null && parts.cacheWrite === null) return null;
+	return {
+		input: parts.input ?? 0,
+		output: parts.output ?? 0,
+		reasoning: parts.reasoning ?? 0,
+		cacheRead: parts.cacheRead ?? 0,
+		cacheWrite: parts.cacheWrite ?? 0
+	};
+}
+/** Cache hit rate as a percentage: `cache.read / (input + cache.read)`. The
+*  denominator must be positive and both counters must be present, otherwise
+*  the ratio is meaningless and null is returned. Pure. */
+function cacheHitRate(tokens) {
+	const parts = extractTokenParts(tokens);
+	if (parts.input === null || parts.cacheRead === null) return null;
+	const denominator = parts.input + parts.cacheRead;
+	if (!(denominator > 0)) return null;
+	return parts.cacheRead / denominator * 100;
+}
+function explicitCacheHit(record) {
+	const value = firstNumber(record, [
+		"cacheHitPercent",
+		"cache_hit_percent",
+		"cacheHit",
+		"cache_hit"
+	]);
+	if (value === null) return null;
+	return value <= 100 ? value : null;
+}
+function hasStatsFields(record) {
+	return [
+		"cost",
+		"costUSD",
+		"tokens",
+		"subagents",
+		"subagentCount",
+		"subagentSpend",
+		"subagentCost",
+		"subagentsCost",
+		"models"
+	].some((key) => record[key] !== void 0);
+}
+/** Normalize one `session.stats` payload (or a wrapped `{ data }` response)
+*  defensively. Every field is optional; absent/malformed values stay null. */
+function normalizeSessionStats(result) {
+	const record = asRecord$1(result);
+	const payload = record !== void 0 ? hasStatsFields(record) ? record : asRecord$1(record.data) ?? record : void 0;
+	const tokens = normalizeTokenCounters(payload?.tokens ?? payload);
+	const cacheHit = explicitCacheHit(payload) ?? cacheHitRate(payload?.tokens) ?? cacheHitRate(payload) ?? null;
+	const subagentRecord = asRecord$1(payload?.subagents);
+	const subagentCount = firstNumber(payload, ["subagents", "subagentCount"]) ?? firstNumber(subagentRecord, ["count"]);
+	const subagentSpend = firstNumber(payload, [
+		"subagentSpend",
+		"subagentCost",
+		"subagentsCost",
+		"subagent_spend"
+	]) ?? firstNumber(subagentRecord, ["cost", "spend"]) ?? null;
+	return {
+		cost: firstNumber(payload, ["cost", "costUSD"]),
+		cacheHit,
+		subagentCount,
+		subagentSpend,
+		tokens
+	};
+}
+/** Spend attributed to delegated children. Prefers the sum of child session
+*  costs; when those are missing, falls back to the host footer's
+*  `familyTotal - rootCost`, then to an explicit stats field. Never returns a
+*  negative amount. Pure. */
+function computeSubagentSpend(input) {
+	const rootID = typeof input.rootID === "string" ? input.rootID : "";
+	const children = Array.isArray(input.children) ? input.children : [];
+	let childTotal = 0;
+	let foundChildCost = false;
+	for (const raw of children) {
+		const child = asRecord$1(raw);
+		if (!child) continue;
+		const id = typeof child.id === "string" ? child.id : "";
+		if (rootID !== "" && id === rootID) continue;
+		const cost = finiteNonNegative(child.cost);
+		if (cost === null) continue;
+		childTotal += cost;
+		foundChildCost = true;
+	}
+	if (foundChildCost) return childTotal;
+	const familyTotal = finiteNonNegative(input.familyTotal);
+	const rootCost = finiteNonNegative(input.rootCost);
+	if (familyTotal !== null && rootCost !== null) return Math.max(0, familyTotal - rootCost);
+	const statsSpend = finiteNonNegative(input.statsSubagentSpend);
+	if (statsSpend !== null) return statsSpend;
+	return null;
+}
+function formatUSD(cost) {
+	const value = finiteNonNegative(cost);
+	if (value === null) return null;
+	if (value === 0) return "$0.00";
+	if (value >= .01) return `$${value.toFixed(2)}`;
+	const cents = value.toFixed(2);
+	if (cents !== "0.00") return `$${cents}`;
+	const cents4 = value.toFixed(4);
+	return cents4 === "0.0000" ? "<$0.0001" : `$${cents4}`;
+}
+/** Context-block row for delegated spend. Zero/absent spend is omitted. Pure. */
+function formatSubagentSpendLine(spend, isPt = false) {
+	const value = finiteNonNegative(spend);
+	if (value === null || value <= 0) return null;
+	const amount = formatUSD(value);
+	if (amount === null) return null;
+	return `${isPt ? "Subagentes" : "Subagents"}: ${amount}`;
+}
+/** Read running background jobs from the experimental `data.job.list(sessionID)`
+*  surface. Returns null when the API is absent, throws or returns a non-array
+*  so older hosts keep their current sidebar behavior without a crash. */
+function readRunningJobs(context, sessionID, ceiling = 3) {
+	const id = typeof sessionID === "string" ? sessionID.trim() : "";
+	if (id === "") return null;
+	const job = asRecord$1(asRecord$1(asRecord$1(context)?.data)?.job);
+	const list = job?.list;
+	if (typeof list !== "function") return null;
+	let raw;
+	try {
+		raw = list.call(job, id);
+	} catch {
+		return null;
+	}
+	if (!Array.isArray(raw)) return null;
+	const all = [];
+	for (const entry of raw) {
+		const record = asRecord$1(entry);
+		if (!record) continue;
+		const status = record.status;
+		if (typeof status === "string" && status !== "" && status !== "running") continue;
+		const kind = firstString(record, ["kind"]) ?? "job";
+		const label = firstString(record, [
+			"title",
+			"description",
+			"command",
+			"agent",
+			"path",
+			"model"
+		]) ?? firstString(record, ["id"]) ?? kind;
+		const jobID = firstString(record, ["id"]) ?? label;
+		all.push({
+			id: jobID,
+			kind,
+			label
+		});
+	}
+	const limit = Math.max(0, Math.floor(finiteNonNegative(ceiling) ?? 3));
+	const items = all.slice(0, limit);
+	return {
+		count: all.length,
+		items,
+		hidden: all.length - items.length
+	};
+}
+/** One job row: `<kind>: <label>`. Callers truncate to the sidebar width. Pure. */
+function formatRunningJobLine(job) {
+	return `${typeof job.kind === "string" && job.kind.trim() !== "" ? job.kind.trim() : "job"}: ${typeof job.label === "string" && job.label.trim() !== "" ? job.label.trim() : job.id}`;
+}
+/** Running-jobs header/count line; null when there is nothing to show. Pure. */
+function formatRunningJobsSummary(view, isPt = false) {
+	const count = finiteNonNegative(view?.count);
+	if (count === null || count <= 0) return null;
+	return isPt ? `Jobs: ${Math.round(count)} em execução` : `Jobs: ${Math.round(count)} running`;
+}
+function readPath(root, path) {
+	let current = root;
+	for (const key of path) {
+		const record = asRecord$1(current);
+		if (!record) return void 0;
+		try {
+			current = record[key];
+		} catch {
+			return;
+		}
+	}
+	return current;
+}
+/** Honor the host's `prompt.hints` setting when it is exposed. The host config
+*  owns that flag (it is not duplicated in Pantheon's TUI prefs); when no
+*  exposed surface answers, the previous behavior (hints shown) is kept. */
+function resolvePromptHints(context, slotProps) {
+	const candidates = [
+		readPath(asRecord$1(slotProps), ["hints"]),
+		readPath(asRecord$1(context), ["prompt", "hints"]),
+		readPath(asRecord$1(context), [
+			"config",
+			"prompt",
+			"hints"
+		]),
+		readPath(asRecord$1(context), [
+			"ui",
+			"prompt",
+			"hints"
+		]),
+		readPath(asRecord$1(context), [
+			"options",
+			"prompt",
+			"hints"
+		]),
+		readPath(asRecord$1(context), [
+			"app",
+			"prompt",
+			"hints"
+		]),
+		readPath(asRecord$1(context), [
+			"app",
+			"config",
+			"prompt",
+			"hints"
+		])
+	];
+	for (const candidate of candidates) if (typeof candidate === "boolean") return candidate;
+	return true;
+}
 const DEFAULT_GOAL_LOOP_PREFS = {
 	enabled: false,
 	cooldownMs: 5e3,
@@ -8852,13 +9256,15 @@ function buildSchedulesGroup(input) {
 	});
 	schedules.schedules.slice(0, 10).forEach((schedule, index) => {
 		const expr = schedule.cron !== void 0 ? schedule.cron : schedule.intervalMs !== void 0 ? `interval ${schedule.intervalMs}ms` : schedule.triggerEvents.length > 0 ? schedule.triggerEvents.join(", ") : "—";
-		const nextText = schedule.nextRunSource === "runner" ? t(I18N.memoryPlaybooks.nextComputedByRunner, lang) : schedule.nextRunText;
+		const nextText = schedule.nextRunSource === "host" ? t(I18N.autonomy.scheduledByHost, lang) : schedule.nextRunSource === "runner" ? t(I18N.memoryPlaybooks.nextComputedByRunner, lang) : schedule.nextRunText;
+		const value = schedule.hostMirrored && schedule.enabled ? t(I18N.autonomy.mirroredValue, lang) : schedule.enabledText;
+		const mirrorNote = schedule.hostMirrored && schedule.enabled ? input.isPt ? ` · origem: espelhado em automação do host (${schedule.hostAutomationId ?? "?"}) · timer local ignorado (skipped_mirrored)` : ` · source: mirrored to host automation (${schedule.hostAutomationId ?? "?"}) · local timer skipped (skipped_mirrored)` : "";
 		const rate = schedule.maxRunsPerWindow !== void 0 ? ` · max ${schedule.maxRunsPerWindow}/${schedule.windowMs ?? "?"}ms` : "";
 		rows.push({
 			id: `autonomy.schedules.entry.${index}`,
 			name: schedule.id,
-			value: schedule.enabledText,
-			note: `${schedule.kind} · ${expr}${schedule.timezone ? ` · ${schedule.timezone}` : ""}${rate} · next: ${nextText} (${schedule.nextRunSource})`
+			value,
+			note: `${schedule.kind} · ${expr}${schedule.timezone ? ` · ${schedule.timezone}` : ""}${rate}${mirrorNote} · next: ${nextText} (${schedule.nextRunSource})`
 		});
 	});
 	const hiddenByBuilder = Math.max(0, schedules.schedules.length - 10);
@@ -11145,6 +11551,17 @@ function buildPresetTab(input, languagePref) {
 		groups
 	};
 }
+const SCHEDULE_SOURCE_TEXT = Object.freeze({
+	local: "local runner",
+	host: "mirrored to host automation"
+});
+/**
+* True when a persisted record carries a non-empty `hostAutomationId`
+* (same predicate as the server's `isHostMirrored`, replicated locally).
+*/
+function isHostMirroredSchedule(record) {
+	return typeof record.hostAutomationId === "string" && record.hostAutomationId.trim() !== "";
+}
 function isRecord(value) {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -11156,6 +11573,16 @@ function isoText(ms) {
 }
 /** Next-run display for one persisted record (see module header honesty rules). */
 function scheduleNextRunDisplay(record) {
+	if (isHostMirroredSchedule(record)) {
+		if (record.enabled === false) return {
+			text: "—",
+			source: "none"
+		};
+		return {
+			text: "scheduled by host",
+			source: "host"
+		};
+	}
 	const stored = finiteNumber(record.nextRunAt);
 	if (stored !== void 0) return {
 		text: isoText(stored),
@@ -11175,6 +11602,9 @@ function scheduleNextRunDisplay(record) {
 		text: "—",
 		source: "none"
 	};
+}
+function nonEmptyString(value) {
+	return typeof value === "string" && value.trim() !== "" ? value : void 0;
 }
 function corruptLoad(error) {
 	return {
@@ -11196,12 +11626,21 @@ function toEntry(record) {
 	}
 	const kind = cron !== void 0 ? "cron" : intervalMs !== void 0 ? "interval" : triggerEvents.length > 0 ? "event" : "unknown";
 	const action = isRecord(record.action) ? record.action : void 0;
+	const hostAutomationId = nonEmptyString(record.hostAutomationId);
+	const hostAutomationHash = nonEmptyString(record.hostAutomationHash);
+	const hostAutomationSyncedAt = finiteNumber(record.hostAutomationSyncedAt);
+	const hostMirrored = hostAutomationId !== void 0;
+	const source = hostMirrored ? "host" : "local";
+	const enabled = record.enabled !== false;
 	const next = scheduleNextRunDisplay({
+		...enabled ? {} : { enabled: false },
 		...cron !== void 0 ? { cron } : {},
 		...intervalMs !== void 0 ? { intervalMs } : {},
+		...hostAutomationId !== void 0 ? { hostAutomationId } : {},
 		...finiteNumber(record.nextRunAt) !== void 0 ? { nextRunAt: finiteNumber(record.nextRunAt) } : {},
 		...finiteNumber(record.lastRunAt) !== void 0 ? { lastRunAt: finiteNumber(record.lastRunAt) } : {}
 	});
+	const storedNext = finiteNumber(record.nextRunAt);
 	return {
 		id: String(record.id),
 		kind,
@@ -11209,14 +11648,20 @@ function toEntry(record) {
 		intervalMs,
 		timezone: typeof record.timezone === "string" && record.timezone !== "" ? record.timezone : void 0,
 		triggerEvents,
-		enabled: record.enabled !== false,
-		enabledText: record.enabled === false ? "disabled" : "enabled",
+		enabled,
+		enabledText: !enabled ? "disabled" : hostMirrored ? "mirrored to host automation" : "enabled",
+		hostMirrored,
+		hostAutomationId,
+		hostAutomationHash,
+		hostAutomationSyncedAt,
+		source,
+		sourceText: SCHEDULE_SOURCE_TEXT[source],
 		maxRunsPerWindow: finiteNumber(record.maxRunsPerWindow),
 		windowMs: finiteNumber(record.windowMs),
 		lastRunAt: finiteNumber(record.lastRunAt),
 		runCount: finiteNumber(record.runCount),
 		lastOutcome: typeof record.lastOutcome === "string" ? record.lastOutcome : void 0,
-		nextRunAtText: finiteNumber(record.nextRunAt) !== void 0 ? isoText(finiteNumber(record.nextRunAt)) : void 0,
+		nextRunAtText: !hostMirrored && storedNext !== void 0 ? isoText(storedNext) : void 0,
 		nextRunText: next.text,
 		nextRunSource: next.source,
 		actionKind: typeof action?.kind === "string" ? action.kind : void 0
@@ -11563,7 +12008,7 @@ async function readChangelogForBundle(bundleUrl) {
 }
 /** The ambient build-time version, or null outside a tsdown build. */
 function embeddedVersion() {
-	return "2.8.1";
+	return "2.8.2";
 }
 /**
 * Resolve the running Pantheon version for the what's-new window: the plugin
@@ -11805,7 +12250,7 @@ function persistUpdateCheckState(previous, latest) {
 	} catch {}
 }
 function resolveRunningVersion() {
-	return "2.8.1";
+	return "2.8.2";
 }
 const NAME_WIDTH = 24;
 const VALUE_WIDTH = 32;
@@ -14931,12 +15376,7 @@ function contextPerformanceLine(performance) {
 *  (a message that only wrote to the cache has no input to hit). Null when the
 *  numbers are absent. Pure. */
 function cacheHitPercent(tokens) {
-	const read = numberOrNull(tokens?.cache?.read);
-	const input = numberOrNull(tokens?.input);
-	if (read === null || input === null) return null;
-	const denominator = input + read;
-	if (!(denominator > 0)) return null;
-	return read / denominator * 100;
+	return cacheHitRate(tokens);
 }
 /** The message the cache hit rate comes from: the last assistant of the live
 *  window (see `transcriptWindow`) that actually carries `tokens`. Later
@@ -17462,7 +17902,7 @@ function updateCheckStateFile() {
 *  version via toast, and keeps the persistent Home/Sidebar badge updated. */
 async function checkForPantheonUpdate(context) {
 	const { statePath, readState } = updateCheckStateFile();
-	const currentVersion = "2.8.1";
+	const currentVersion = "2.8.2";
 	const initialState = readState();
 	setAvailableUpdateVersion(resolveCachedAvailableUpdate(currentVersion, initialState));
 	const nowMs = Date.now();
@@ -17789,6 +18229,7 @@ function createSidebarModel(context, sessionID, gitExec = defaultGitExec) {
 		loadGitChanges();
 	}, { defer: true }));
 	const [spend, setSpend] = createSignal(null);
+	const [statsTelemetry, setStatsTelemetry] = createSignal(null);
 	let spendTotals = {
 		today: null,
 		thirtyDays: null
@@ -17817,7 +18258,9 @@ function createSidebarModel(context, sessionID, gitExec = defaultGitExec) {
 			for (const [index, key] of ["today", "thirtyDays"].entries()) {
 				const result = settled[index];
 				if (result === void 0 || result.status !== "fulfilled") continue;
-				const cost = statsCost(result.value);
+				const parsed = normalizeSessionStats(result.value);
+				if (key === "today" && (parsed.cacheHit !== null || parsed.subagentSpend !== null || parsed.subagentCount !== null)) setStatsTelemetry(parsed);
+				const cost = parsed.cost ?? statsCost(result.value);
 				if (cost === null) continue;
 				next[key] = cost;
 			}
@@ -17924,6 +18367,39 @@ function createSidebarModel(context, sessionID, gitExec = defaultGitExec) {
 		const fallback = messageCostTotal();
 		return fallback > 0 ? fallback : null;
 	});
+	const subagentSpend = createMemo(() => {
+		revision();
+		const id = activeSessionID();
+		if (id === "") return null;
+		const root = session();
+		const children = [];
+		for (const childID of familySessionIDs()) {
+			if (childID === id) continue;
+			try {
+				const child = context.data.session.get?.(childID);
+				if (child) children.push(child);
+			} catch {}
+		}
+		let familyTotal;
+		try {
+			familyTotal = context.data.session.cost?.(id);
+		} catch {
+			familyTotal = void 0;
+		}
+		return computeSubagentSpend({
+			rootID: id,
+			rootCost: root?.cost,
+			children,
+			familyTotal,
+			statsSubagentSpend: statsTelemetry()?.subagentSpend
+		});
+	});
+	const jobs = createMemo(() => {
+		revision();
+		const id = activeSessionID();
+		if (id === "") return null;
+		return readRunningJobs(context, id);
+	});
 	const modelUsage = createMemo(() => {
 		metricsRevision();
 		return ceilingModelUsage(collectModelUsage(usageMessages()), 3);
@@ -17990,7 +18466,7 @@ function createSidebarModel(context, sessionID, gitExec = defaultGitExec) {
 	});
 	const cachePerformance = createMemo(() => {
 		const message = lastAssistantWithTokens(messages(), session()?.revert?.messageID);
-		return message === null ? null : cacheHitPercent(message.tokens);
+		return (message === null ? null : cacheHitPercent(message.tokens)) ?? statsTelemetry()?.cacheHit ?? null;
 	});
 	const turnPerformance = createMemo(() => {
 		const list = messages();
@@ -18069,10 +18545,10 @@ function createSidebarModel(context, sessionID, gitExec = defaultGitExec) {
 	const blocks = createMemo(() => {
 		const prefs = tuiPrefs();
 		const present = [];
-		if (prefs.sidebar.blocks.context && (contextBlockRows(contextUsage(), cost(), prefs.sidebar.context.gauge) !== null || prefs.sidebar.context.localSpend && contextSpendLine(spend()) !== null || prefs.sidebar.context.turnCost && turnCostLine() !== null || prefs.sidebar.context.tokenAnatomy && tokenAnatomyLine() !== null)) present.push("context");
+		if (prefs.sidebar.blocks.context && (contextBlockRows(contextUsage(), cost(), prefs.sidebar.context.gauge) !== null || prefs.sidebar.context.localSpend && contextSpendLine(spend()) !== null || prefs.sidebar.context.spent && formatSubagentSpendLine(subagentSpend()) !== null || prefs.sidebar.context.turnCost && turnCostLine() !== null || prefs.sidebar.context.tokenAnatomy && tokenAnatomyLine() !== null)) present.push("context");
 		if (prefs.sidebar.blocks.git && (branch() !== null || gitLine() !== null)) present.push("git");
 		if (prefs.sidebar.blocks.todo && todo().visible.length > 0) present.push("todo");
-		if (prefs.sidebar.blocks.dispatch && dispatch() !== null) present.push("dispatch");
+		if (prefs.sidebar.blocks.dispatch && (dispatch() !== null || (jobs()?.count ?? 0) > 0)) present.push("dispatch");
 		return withBlockSpacers(present);
 	});
 	onMount(() => {
@@ -18151,6 +18627,8 @@ function createSidebarModel(context, sessionID, gitExec = defaultGitExec) {
 		todo,
 		todoAll,
 		spend,
+		subagentSpend,
+		jobs,
 		contextUsage,
 		agentModel,
 		turnCost,
@@ -18342,7 +18820,7 @@ function Sidebar(props) {
 			setProp(_el$14, "paddingLeft", 1);
 			setProp(_el$14, "paddingRight", 1);
 			setProp(_el$15, "attributes", 1);
-			insert(_el$15, `Pantheon v2.8.1`);
+			insert(_el$15, `Pantheon v2.8.2`);
 			insert(_el$16, () => `Erro no painel: ${err?.message ?? "desconhecido"}`);
 			effect((_p$) => {
 				var _v$3 = text(), _v$4 = muted();
@@ -18399,15 +18877,17 @@ function SidebarInner(props) {
 	const usageRows = () => tuiPrefs().sidebar.context.modelUsage ? modelUsageRows(model.modelUsage().visible) : [];
 	const gaugeFg = (row) => contextProgressColor(row.tone ?? "warning", context.theme);
 	const dispatchView = () => model.dispatch();
+	const jobsView = () => model.jobs();
 	const dispatchSummary = () => {
 		const view = dispatchView();
 		return view === null ? null : dispatchHeaderSummary(view.runningCount, view.totalCost);
 	};
 	const failedSuffix = () => failedSuffixText(dispatchView()?.failures);
 	const header = () => tuiPrefs().sidebar.header;
-	const availableUpdate = useAvailableUpdate("2.8.1");
+	const availableUpdate = useAvailableUpdate("2.8.2");
 	const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === "pt-BR";
-	const updateBadge = () => formatUpdateBadge("2.8.1", availableUpdate(), { isPt: isPt() });
+	const subagentSpendLine = () => tuiPrefs().sidebar.context.spent ? formatSubagentSpendLine(model.subagentSpend(), isPt()) : null;
+	const updateBadge = () => formatUpdateBadge("2.8.2", availableUpdate(), { isPt: isPt() });
 	const artifacts = useWorkspaceArtifacts(context);
 	const activePlan = () => artifacts().find((entry) => entry.kind === "plan");
 	return (() => {
@@ -18430,7 +18910,7 @@ function SidebarInner(props) {
 					get children() {
 						var _el$19 = createElement("text");
 						setProp(_el$19, "attributes", 1);
-						insert(_el$19, `Pantheon v2.8.1 ›`);
+						insert(_el$19, `Pantheon v2.8.2 ›`);
 						effect((_$p) => setProp(_el$19, "fg", text(), _$p));
 						return _el$19;
 					}
@@ -19021,6 +19501,17 @@ function SidebarInner(props) {
 						})()
 					})
 				}), null);
+				insert(_el$23, createComponent(Show, {
+					get when() {
+						return subagentSpendLine();
+					},
+					children: (line) => (() => {
+						var _el$89 = createElement("text");
+						insert(_el$89, line);
+						effect((_$p) => setProp(_el$89, "fg", muted(), _$p));
+						return _el$89;
+					})()
+				}), null);
 				effect((_$p) => setProp(_el$25, "fg", isLight() ? "#d4d4d8" : "#374151", _$p));
 				return _el$23;
 			}
@@ -19063,16 +19554,16 @@ function SidebarInner(props) {
 						return model.branch();
 					},
 					children: (value) => (() => {
-						var _el$89 = createElement("box"), _el$90 = createElement("text"), _el$92 = createElement("text");
-						insertNode(_el$89, _el$90);
-						insertNode(_el$89, _el$92);
-						setProp(_el$89, "flexDirection", "row");
-						insertNode(_el$90, createTextNode(`⎇ `));
-						setProp(_el$90, "fg", "#38bdf8");
-						setProp(_el$92, "attributes", 1);
-						insert(_el$92, () => truncateLabel(value(), model.gitLine() ? 18 : 24));
-						effect((_$p) => setProp(_el$92, "fg", text(), _$p));
-						return _el$89;
+						var _el$90 = createElement("box"), _el$91 = createElement("text"), _el$93 = createElement("text");
+						insertNode(_el$90, _el$91);
+						insertNode(_el$90, _el$93);
+						setProp(_el$90, "flexDirection", "row");
+						insertNode(_el$91, createTextNode(`⎇ `));
+						setProp(_el$91, "fg", "#38bdf8");
+						setProp(_el$93, "attributes", 1);
+						insert(_el$93, () => truncateLabel(value(), model.gitLine() ? 18 : 24));
+						effect((_$p) => setProp(_el$93, "fg", text(), _$p));
+						return _el$90;
 					})()
 				}), null);
 				insert(_el$33, createComponent(Show, {
@@ -19080,10 +19571,10 @@ function SidebarInner(props) {
 						return model.gitLine();
 					},
 					children: (line) => (() => {
-						var _el$93 = createElement("text");
-						setProp(_el$93, "fg", "#f59e0b");
-						insert(_el$93, line);
-						return _el$93;
+						var _el$94 = createElement("text");
+						setProp(_el$94, "fg", "#f59e0b");
+						insert(_el$94, line);
+						return _el$94;
 					})()
 				}), null);
 				return _el$31;
@@ -19127,10 +19618,10 @@ function SidebarInner(props) {
 								get right() {
 									const sum = summarizeTodos(model.todoAll());
 									return (() => {
-										var _el$94 = createElement("text");
-										insert(_el$94, () => `${sum.done}/${sum.total}`);
-										effect((_$p) => setProp(_el$94, "fg", sum.allDone ? successHex() : muted(), _$p));
-										return _el$94;
+										var _el$95 = createElement("text");
+										insert(_el$95, () => `${sum.done}/${sum.total}`);
+										effect((_$p) => setProp(_el$95, "fg", sum.allDone ? successHex() : muted(), _$p));
+										return _el$95;
 									})();
 								}
 							}),
@@ -19142,22 +19633,22 @@ function SidebarInner(props) {
 									return (() => {
 										const sum = () => summarizeTodos(model.todoAll());
 										return (() => {
-											var _el$95 = createElement("box"), _el$96 = createElement("text"), _el$97 = createElement("text");
-											insertNode(_el$95, _el$96);
-											insertNode(_el$95, _el$97);
-											setProp(_el$95, "flexDirection", "row");
-											insert(_el$96, () => formatTodoProgressBar(sum().percent, 14));
-											insert(_el$97, () => ` ${sum().percent}%`);
+											var _el$96 = createElement("box"), _el$97 = createElement("text"), _el$98 = createElement("text");
+											insertNode(_el$96, _el$97);
+											insertNode(_el$96, _el$98);
+											setProp(_el$96, "flexDirection", "row");
+											insert(_el$97, () => formatTodoProgressBar(sum().percent, 14));
+											insert(_el$98, () => ` ${sum().percent}%`);
 											effect((_p$) => {
 												var _v$13 = sum().allDone ? successHex() : olympusHex(), _v$14 = muted();
-												_v$13 !== _p$.e && (_p$.e = setProp(_el$96, "fg", _v$13, _p$.e));
-												_v$14 !== _p$.t && (_p$.t = setProp(_el$97, "fg", _v$14, _p$.t));
+												_v$13 !== _p$.e && (_p$.e = setProp(_el$97, "fg", _v$13, _p$.e));
+												_v$14 !== _p$.t && (_p$.t = setProp(_el$98, "fg", _v$14, _p$.t));
 												return _p$;
 											}, {
 												e: void 0,
 												t: void 0
 											});
-											return _el$95;
+											return _el$96;
 										})();
 									})();
 								}
@@ -19172,16 +19663,16 @@ function SidebarInner(props) {
 									const markerFg = item.status === "in_progress" ? "#38bdf8" : item.status === "completed" ? successHex() : muted();
 									const labelFg = item.status === "in_progress" ? "#38bdf8" : item.status === "pending" ? text() : muted();
 									return (() => {
-										var _el$98 = createElement("box"), _el$99 = createElement("text"), _el$100 = createElement("text");
-										insertNode(_el$98, _el$99);
-										insertNode(_el$98, _el$100);
-										setProp(_el$98, "flexDirection", "row");
-										setProp(_el$99, "fg", markerFg);
-										insert(_el$99, `${marker} `);
-										setProp(_el$100, "fg", labelFg);
-										insert(_el$100, label);
-										effect((_$p) => setProp(_el$100, "attributes", item.status === "in_progress" ? 1 : 0, _$p));
-										return _el$98;
+										var _el$99 = createElement("box"), _el$100 = createElement("text"), _el$101 = createElement("text");
+										insertNode(_el$99, _el$100);
+										insertNode(_el$99, _el$101);
+										setProp(_el$99, "flexDirection", "row");
+										setProp(_el$100, "fg", markerFg);
+										insert(_el$100, `${marker} `);
+										setProp(_el$101, "fg", labelFg);
+										insert(_el$101, label);
+										effect((_$p) => setProp(_el$101, "attributes", item.status === "in_progress" ? 1 : 0, _$p));
+										return _el$99;
 									})();
 								}
 							}),
@@ -19190,10 +19681,10 @@ function SidebarInner(props) {
 									return hiddenTodoText(model.todo().hidden);
 								},
 								children: (line) => (() => {
-									var _el$101 = createElement("text");
-									insert(_el$101, () => `${line()} ›`);
-									effect((_$p) => setProp(_el$101, "fg", muted(), _$p));
-									return _el$101;
+									var _el$102 = createElement("text");
+									insert(_el$102, () => `${line()} ›`);
+									effect((_$p) => setProp(_el$102, "fg", muted(), _$p));
+									return _el$102;
 								})()
 							})
 						];
@@ -19224,9 +19715,9 @@ function SidebarInner(props) {
 						return dispatchView();
 					},
 					children: (view) => (() => {
-						var _el$102 = createElement("box");
-						setProp(_el$102, "flexDirection", "column");
-						insert(_el$102, createComponent(Clickable, {
+						var _el$103 = createElement("box");
+						setProp(_el$103, "flexDirection", "column");
+						insert(_el$103, createComponent(Clickable, {
 							onClick: () => openDispatchPanel(context),
 							get children() {
 								return createComponent(BlockHeader, {
@@ -19251,28 +19742,28 @@ function SidebarInner(props) {
 								});
 							}
 						}), null);
-						insert(_el$102, createComponent(For, {
+						insert(_el$103, createComponent(For, {
 							get each() {
 								return view().running;
 							},
 							children: (row) => (() => {
-								var _el$104 = createElement("box"), _el$105 = createElement("text");
-								insertNode(_el$104, _el$105);
-								setProp(_el$104, "flexShrink", 0);
-								insert(_el$105, () => row.text);
+								var _el$105 = createElement("box"), _el$106 = createElement("text");
+								insertNode(_el$105, _el$106);
+								setProp(_el$105, "flexShrink", 0);
+								insert(_el$106, () => row.text);
 								effect((_p$) => {
 									var _v$15 = open(row.id), _v$16 = tone(row.tone ?? "success");
-									_v$15 !== _p$.e && (_p$.e = setProp(_el$104, "onMouseDown", _v$15, _p$.e));
-									_v$16 !== _p$.t && (_p$.t = setProp(_el$105, "fg", _v$16, _p$.t));
+									_v$15 !== _p$.e && (_p$.e = setProp(_el$105, "onMouseDown", _v$15, _p$.e));
+									_v$16 !== _p$.t && (_p$.t = setProp(_el$106, "fg", _v$16, _p$.t));
 									return _p$;
 								}, {
 									e: void 0,
 									t: void 0
 								});
-								return _el$104;
+								return _el$105;
 							})()
 						}), null);
-						insert(_el$102, createComponent(Clickable, {
+						insert(_el$103, createComponent(Clickable, {
 							onClick: () => openDispatchPanel(context),
 							get children() {
 								return [
@@ -19281,13 +19772,13 @@ function SidebarInner(props) {
 											return view().runningHidden > 0;
 										},
 										get children() {
-											var _el$103 = createElement("text");
-											insert(_el$103, (() => {
+											var _el$104 = createElement("text");
+											insert(_el$104, (() => {
 												var _c$4 = memo(() => !!isPt());
 												return () => _c$4() ? `\u2026 +${view().runningHidden} rodando ›` : `\u2026 +${view().runningHidden} running ›`;
 											})());
-											effect((_$p) => setProp(_el$103, "fg", muted(), _$p));
-											return _el$103;
+											effect((_$p) => setProp(_el$104, "fg", muted(), _$p));
+											return _el$104;
 										}
 									}),
 									createComponent(Show, {
@@ -19295,24 +19786,24 @@ function SidebarInner(props) {
 											return view().summary;
 										},
 										children: (line) => (() => {
-											var _el$106 = createElement("box"), _el$107 = createElement("text");
-											insertNode(_el$106, _el$107);
-											setProp(_el$106, "flexDirection", "row");
-											setProp(_el$106, "flexShrink", 0);
-											insert(_el$107, line);
-											insert(_el$106, createComponent(Show, {
+											var _el$107 = createElement("box"), _el$108 = createElement("text");
+											insertNode(_el$107, _el$108);
+											setProp(_el$107, "flexDirection", "row");
+											setProp(_el$107, "flexShrink", 0);
+											insert(_el$108, line);
+											insert(_el$107, createComponent(Show, {
 												get when() {
 													return failedSuffix();
 												},
 												children: (suffix) => (() => {
-													var _el$108 = createElement("text");
-													insert(_el$108, () => `${SPEND_LINE_SEPARATOR}${suffix()}`);
-													effect((_$p) => setProp(_el$108, "fg", tone("error"), _$p));
-													return _el$108;
+													var _el$109 = createElement("text");
+													insert(_el$109, () => `${SPEND_LINE_SEPARATOR}${suffix()}`);
+													effect((_$p) => setProp(_el$109, "fg", tone("error"), _$p));
+													return _el$109;
 												})()
 											}), null);
-											effect((_$p) => setProp(_el$107, "fg", muted(), _$p));
-											return _el$106;
+											effect((_$p) => setProp(_el$108, "fg", muted(), _$p));
+											return _el$107;
 										})()
 									}),
 									createComponent(For, {
@@ -19320,10 +19811,10 @@ function SidebarInner(props) {
 											return view().agents;
 										},
 										children: (row) => (() => {
-											var _el$109 = createElement("text");
-											insert(_el$109, () => childAgentRowText(row));
-											effect((_$p) => setProp(_el$109, "fg", muted(), _$p));
-											return _el$109;
+											var _el$110 = createElement("text");
+											insert(_el$110, () => childAgentRowText(row));
+											effect((_$p) => setProp(_el$110, "fg", muted(), _$p));
+											return _el$110;
 										})()
 									}),
 									createComponent(Show, {
@@ -19331,16 +19822,59 @@ function SidebarInner(props) {
 											return hiddenChildAgentsText(view().agentsHidden, view().agentsHiddenCost);
 										},
 										children: (line) => (() => {
-											var _el$110 = createElement("text");
-											insert(_el$110, () => `${line()} ›`);
-											effect((_$p) => setProp(_el$110, "fg", muted(), _$p));
-											return _el$110;
+											var _el$111 = createElement("text");
+											insert(_el$111, () => `${line()} ›`);
+											effect((_$p) => setProp(_el$111, "fg", muted(), _$p));
+											return _el$111;
 										})()
 									})
 								];
 							}
 						}), null);
-						return _el$102;
+						return _el$103;
+					})()
+				}), null);
+				insert(_el$36, createComponent(Show, {
+					get when() {
+						return jobsView();
+					},
+					children: (view) => (() => {
+						var _el$112 = createElement("box");
+						setProp(_el$112, "flexDirection", "column");
+						insert(_el$112, createComponent(Show, {
+							get when() {
+								return formatRunningJobsSummary(view(), isPt());
+							},
+							children: (line) => (() => {
+								var _el$114 = createElement("text");
+								insert(_el$114, line);
+								effect((_$p) => setProp(_el$114, "fg", muted(), _$p));
+								return _el$114;
+							})()
+						}), null);
+						insert(_el$112, createComponent(For, {
+							get each() {
+								return view().items;
+							},
+							children: (job) => (() => {
+								var _el$115 = createElement("text");
+								insert(_el$115, () => truncateLabel(formatRunningJobLine(job), 32));
+								effect((_$p) => setProp(_el$115, "fg", muted(), _$p));
+								return _el$115;
+							})()
+						}), null);
+						insert(_el$112, createComponent(Show, {
+							get when() {
+								return view().hidden > 0;
+							},
+							get children() {
+								var _el$113 = createElement("text");
+								insert(_el$113, () => `\u2026 +${view().hidden} jobs`);
+								effect((_$p) => setProp(_el$113, "fg", muted(), _$p));
+								return _el$113;
+							}
+						}), null);
+						return _el$112;
 					})()
 				}), null);
 				return _el$36;
@@ -19360,16 +19894,16 @@ function SidebarInner(props) {
 						return activePlan();
 					},
 					children: (plan) => (() => {
-						var _el$111 = createElement("box"), _el$112 = createElement("text");
-						insertNode(_el$111, _el$112);
-						setProp(_el$111, "onMouseDown", stopMouseEvent);
-						setProp(_el$111, "onMouseUp", (event) => handleMouseClick(event, () => {
+						var _el$116 = createElement("box"), _el$117 = createElement("text");
+						insertNode(_el$116, _el$117);
+						setProp(_el$116, "onMouseDown", stopMouseEvent);
+						setProp(_el$116, "onMouseUp", (event) => handleMouseClick(event, () => {
 							openArtifactsDialog(context, resolveSidebarCwd(context), { initialArtifactId: plan().id });
 						}));
-						setProp(_el$111, "flexShrink", 0);
-						insert(_el$112, () => `${isPt() ? "▸ Plano" : "▸ Plan"}: ${truncateLabel(plan().title, 22)}`);
-						effect((_$p) => setProp(_el$112, "fg", accent(), _$p));
-						return _el$111;
+						setProp(_el$116, "flexShrink", 0);
+						insert(_el$117, () => `${isPt() ? "▸ Plano" : "▸ Plan"}: ${truncateLabel(plan().title, 22)}`);
+						effect((_$p) => setProp(_el$117, "fg", accent(), _$p));
+						return _el$116;
 					})()
 				}), _el$39);
 				insertNode(_el$39, _el$40);
@@ -19464,25 +19998,25 @@ function DispatchPanel(props) {
 			return model.visible().rows;
 		},
 		children: (row) => (() => {
-			var _el$113 = createElement("box"), _el$114 = createElement("text"), _el$115 = createElement("text");
-			insertNode(_el$113, _el$114);
-			insertNode(_el$113, _el$115);
-			setProp(_el$113, "flexDirection", "row");
-			setProp(_el$113, "flexShrink", 0);
-			insert(_el$114, () => selected(row.id) ? `▸ ` : "  ");
-			insert(_el$115, () => row.text);
+			var _el$118 = createElement("box"), _el$119 = createElement("text"), _el$120 = createElement("text");
+			insertNode(_el$118, _el$119);
+			insertNode(_el$118, _el$120);
+			setProp(_el$118, "flexDirection", "row");
+			setProp(_el$118, "flexShrink", 0);
+			insert(_el$119, () => selected(row.id) ? `▸ ` : "  ");
+			insert(_el$120, () => row.text);
 			effect((_p$) => {
 				var _v$17 = selected(row.id) ? text() : muted(), _v$18 = rowFg(row.state), _v$19 = selected(row.id) ? 1 : 0;
-				_v$17 !== _p$.e && (_p$.e = setProp(_el$114, "fg", _v$17, _p$.e));
-				_v$18 !== _p$.t && (_p$.t = setProp(_el$115, "fg", _v$18, _p$.t));
-				_v$19 !== _p$.a && (_p$.a = setProp(_el$115, "attributes", _v$19, _p$.a));
+				_v$17 !== _p$.e && (_p$.e = setProp(_el$119, "fg", _v$17, _p$.e));
+				_v$18 !== _p$.t && (_p$.t = setProp(_el$120, "fg", _v$18, _p$.t));
+				_v$19 !== _p$.a && (_p$.a = setProp(_el$120, "attributes", _v$19, _p$.a));
 				return _p$;
 			}, {
 				e: void 0,
 				t: void 0,
 				a: void 0
 			});
-			return _el$113;
+			return _el$118;
 		})()
 	});
 	const detail = () => createComponent(For, {
@@ -19490,28 +20024,28 @@ function DispatchPanel(props) {
 			return model.detail();
 		},
 		children: (line, index) => (() => {
-			var _el$116 = createElement("text");
-			insert(_el$116, line);
-			effect((_$p) => setProp(_el$116, "fg", index() === 0 ? text() : muted(), _$p));
-			return _el$116;
+			var _el$121 = createElement("text");
+			insert(_el$121, line);
+			effect((_$p) => setProp(_el$121, "fg", index() === 0 ? text() : muted(), _$p));
+			return _el$121;
 		})()
 	});
 	const empty = () => (() => {
-		var _el$117 = createElement("text");
-		insertNode(_el$117, createTextNode(`No delegated sessions`));
-		effect((_$p) => setProp(_el$117, "fg", muted(), _$p));
-		return _el$117;
+		var _el$122 = createElement("text");
+		insertNode(_el$122, createTextNode(`No delegated sessions`));
+		effect((_$p) => setProp(_el$122, "fg", muted(), _$p));
+		return _el$122;
 	})();
 	return (() => {
-		var _el$119 = createElement("box"), _el$120 = createElement("text"), _el$121 = createElement("text"), _el$125 = createElement("box"), _el$126 = createElement("text");
-		insertNode(_el$119, _el$120);
-		insertNode(_el$119, _el$121);
-		insertNode(_el$119, _el$125);
-		insertNode(_el$119, _el$126);
-		setProp(_el$119, "flexDirection", "column");
-		setProp(_el$119, "width", "100%");
-		setProp(_el$119, "padding", 1);
-		insert(_el$119, createComponent(DispatchPanelKeymap, {
+		var _el$124 = createElement("box"), _el$125 = createElement("text"), _el$126 = createElement("text"), _el$130 = createElement("box"), _el$131 = createElement("text");
+		insertNode(_el$124, _el$125);
+		insertNode(_el$124, _el$126);
+		insertNode(_el$124, _el$130);
+		insertNode(_el$124, _el$131);
+		setProp(_el$124, "flexDirection", "column");
+		setProp(_el$124, "width", "100%");
+		setProp(_el$124, "padding", 1);
+		insert(_el$124, createComponent(DispatchPanelKeymap, {
 			get context() {
 				return props.context;
 			},
@@ -19519,30 +20053,30 @@ function DispatchPanel(props) {
 				return props.panel;
 			},
 			model
-		}), _el$120);
-		setProp(_el$120, "attributes", 1);
-		insert(_el$120, () => model.title());
-		insert(_el$119, createComponent(Show, {
+		}), _el$125);
+		setProp(_el$125, "attributes", 1);
+		insert(_el$125, () => model.title());
+		insert(_el$124, createComponent(Show, {
 			get when() {
 				return model.header();
 			},
 			children: (line) => (() => {
-				var _el$127 = createElement("text");
-				insert(_el$127, line);
-				effect((_$p) => setProp(_el$127, "fg", muted(), _$p));
-				return _el$127;
+				var _el$132 = createElement("text");
+				insert(_el$132, line);
+				effect((_$p) => setProp(_el$132, "fg", muted(), _$p));
+				return _el$132;
 			})()
-		}), _el$121);
-		insert(_el$121, () => dispatchPanelRule(props.panel.width - 2));
-		insert(_el$119, createComponent(Show, {
+		}), _el$126);
+		insert(_el$126, () => dispatchPanelRule(props.panel.width - 2));
+		insert(_el$124, createComponent(Show, {
 			get when() {
 				return model.layout().mode === "wide";
 			},
 			get fallback() {
 				return (() => {
-					var _el$128 = createElement("box");
-					setProp(_el$128, "flexDirection", "column");
-					insert(_el$128, createComponent(Show, {
+					var _el$133 = createElement("box");
+					setProp(_el$133, "flexDirection", "column");
+					insert(_el$133, createComponent(Show, {
 						get when() {
 							return model.rows().length > 0;
 						},
@@ -19550,34 +20084,34 @@ function DispatchPanel(props) {
 							return empty();
 						},
 						get children() {
-							var _el$129 = createElement("box");
-							setProp(_el$129, "flexDirection", "column");
-							insert(_el$129, rows);
-							return _el$129;
+							var _el$134 = createElement("box");
+							setProp(_el$134, "flexDirection", "column");
+							insert(_el$134, rows);
+							return _el$134;
 						}
 					}), null);
-					insert(_el$128, createComponent(Show, {
+					insert(_el$133, createComponent(Show, {
 						get when() {
 							return model.selectedID();
 						},
 						get children() {
-							var _el$130 = createElement("box"), _el$131 = createElement("box");
-							insertNode(_el$130, _el$131);
-							setProp(_el$130, "flexDirection", "column");
-							setProp(_el$131, "height", 1);
-							insert(_el$130, detail, null);
-							return _el$130;
+							var _el$135 = createElement("box"), _el$136 = createElement("box");
+							insertNode(_el$135, _el$136);
+							setProp(_el$135, "flexDirection", "column");
+							setProp(_el$136, "height", 1);
+							insert(_el$135, detail, null);
+							return _el$135;
 						}
 					}), null);
-					return _el$128;
+					return _el$133;
 				})();
 			},
 			get children() {
-				var _el$122 = createElement("box"), _el$123 = createElement("box");
-				insertNode(_el$122, _el$123);
-				setProp(_el$122, "flexDirection", "row");
-				setProp(_el$123, "flexDirection", "column");
-				insert(_el$123, createComponent(Show, {
+				var _el$127 = createElement("box"), _el$128 = createElement("box");
+				insertNode(_el$127, _el$128);
+				setProp(_el$127, "flexDirection", "row");
+				setProp(_el$128, "flexDirection", "column");
+				insert(_el$128, createComponent(Show, {
 					get when() {
 						return model.rows().length > 0;
 					},
@@ -19588,36 +20122,36 @@ function DispatchPanel(props) {
 						return rows();
 					}
 				}));
-				insert(_el$122, createComponent(Show, {
+				insert(_el$127, createComponent(Show, {
 					get when() {
 						return model.selectedID();
 					},
 					get children() {
-						var _el$124 = createElement("box");
-						setProp(_el$124, "flexDirection", "column");
-						insert(_el$124, detail);
-						effect((_$p) => setProp(_el$124, "width", model.layout().detailWidth, _$p));
-						return _el$124;
+						var _el$129 = createElement("box");
+						setProp(_el$129, "flexDirection", "column");
+						insert(_el$129, detail);
+						effect((_$p) => setProp(_el$129, "width", model.layout().detailWidth, _$p));
+						return _el$129;
 					}
 				}), null);
-				effect((_$p) => setProp(_el$123, "width", model.layout().listWidth, _$p));
-				return _el$122;
+				effect((_$p) => setProp(_el$128, "width", model.layout().listWidth, _$p));
+				return _el$127;
 			}
-		}), _el$125);
-		setProp(_el$125, "height", 1);
-		insert(_el$126, () => model.footer());
+		}), _el$130);
+		setProp(_el$130, "height", 1);
+		insert(_el$131, () => model.footer());
 		effect((_p$) => {
 			var _v$20 = text(), _v$21 = muted(), _v$22 = muted();
-			_v$20 !== _p$.e && (_p$.e = setProp(_el$120, "fg", _v$20, _p$.e));
-			_v$21 !== _p$.t && (_p$.t = setProp(_el$121, "fg", _v$21, _p$.t));
-			_v$22 !== _p$.a && (_p$.a = setProp(_el$126, "fg", _v$22, _p$.a));
+			_v$20 !== _p$.e && (_p$.e = setProp(_el$125, "fg", _v$20, _p$.e));
+			_v$21 !== _p$.t && (_p$.t = setProp(_el$126, "fg", _v$21, _p$.t));
+			_v$22 !== _p$.a && (_p$.a = setProp(_el$131, "fg", _v$22, _p$.a));
 			return _p$;
 		}, {
 			e: void 0,
 			t: void 0,
 			a: void 0
 		});
-		return _el$119;
+		return _el$124;
 	})();
 }
 /** Open the interactive Todo dialog on the newest `todowrite` of the current
@@ -19725,10 +20259,11 @@ function useWorkspaceArtifacts(context) {
 *  this keeps a compact Pantheon line visible on the home footer meanwhile. */
 function HomeStatus(props) {
 	const preset = useActivePreset(props.context).preset;
-	const availableUpdate = useAvailableUpdate("2.8.1");
+	const availableUpdate = useAvailableUpdate("2.8.2");
 	const artifacts = useWorkspaceArtifacts(props.context);
 	const activePlan = () => artifacts().find((entry) => entry.kind === "plan");
 	const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === "pt-BR";
+	const hints = () => resolvePromptHints(props.context);
 	const isLight = () => props.context?.themeMode === "light";
 	const olympus = () => isLight() ? "#5b46e5" : "#a896ff";
 	const accent = () => {
@@ -19739,7 +20274,7 @@ function HomeStatus(props) {
 		return olympus();
 	};
 	const muted = () => props.context.theme?.text?.muted ?? props.context.theme?.text?.base;
-	const updateBadge = () => formatUpdateBadge("2.8.1", availableUpdate(), {
+	const updateBadge = () => formatUpdateBadge("2.8.2", availableUpdate(), {
 		isPt: isPt(),
 		compact: true
 	});
@@ -19748,114 +20283,121 @@ function HomeStatus(props) {
 			return tuiPrefs().footer.home;
 		},
 		get children() {
-			var _el$132 = createElement("box"), _el$133 = createElement("box"), _el$134 = createElement("box"), _el$135 = createElement("text"), _el$137 = createElement("text"), _el$140 = createElement("box"), _el$141 = createElement("text"), _el$142 = createElement("box"), _el$143 = createElement("text"), _el$145 = createElement("box"), _el$146 = createElement("text"), _el$147 = createElement("text");
-			insertNode(_el$132, _el$133);
-			insertNode(_el$132, _el$147);
-			setProp(_el$132, "flexDirection", "column");
-			insertNode(_el$133, _el$134);
-			insertNode(_el$133, _el$140);
-			insertNode(_el$133, _el$142);
-			insertNode(_el$133, _el$145);
-			setProp(_el$133, "flexDirection", "row");
-			setProp(_el$133, "flexWrap", "wrap");
-			insertNode(_el$134, _el$135);
-			insertNode(_el$134, _el$137);
-			setProp(_el$134, "flexDirection", "row");
-			setProp(_el$134, "onMouseDown", stopMouseEvent);
-			setProp(_el$134, "onMouseUp", (event) => handleMouseClick(event, () => {
+			var _el$137 = createElement("box"), _el$138 = createElement("box"), _el$139 = createElement("box"), _el$140 = createElement("text"), _el$142 = createElement("text"), _el$145 = createElement("box"), _el$146 = createElement("text"), _el$147 = createElement("box"), _el$148 = createElement("text"), _el$150 = createElement("box"), _el$151 = createElement("text");
+			insertNode(_el$137, _el$138);
+			setProp(_el$137, "flexDirection", "column");
+			insertNode(_el$138, _el$139);
+			insertNode(_el$138, _el$145);
+			insertNode(_el$138, _el$147);
+			insertNode(_el$138, _el$150);
+			setProp(_el$138, "flexDirection", "row");
+			setProp(_el$138, "flexWrap", "wrap");
+			insertNode(_el$139, _el$140);
+			insertNode(_el$139, _el$142);
+			setProp(_el$139, "flexDirection", "row");
+			setProp(_el$139, "onMouseDown", stopMouseEvent);
+			setProp(_el$139, "onMouseUp", (event) => handleMouseClick(event, () => {
 				openPantheonCockpit(props.context, resolveSidebarCwd(props.context));
 			}));
-			insertNode(_el$135, createTextNode(`◈ `));
-			setProp(_el$135, "attributes", 1);
-			insert(_el$137, () => `Pantheon v2.8.1${preset().name ? ` ▸ ${preset().name}` : ""}`);
-			insert(_el$133, createComponent(Show, {
+			insertNode(_el$140, createTextNode(`◈ `));
+			setProp(_el$140, "attributes", 1);
+			insert(_el$142, () => `Pantheon v2.8.2${preset().name ? ` ▸ ${preset().name}` : ""}`);
+			insert(_el$138, createComponent(Show, {
 				get when() {
 					return updateBadge();
 				},
 				children: (badge) => (() => {
-					var _el$148 = createElement("box"), _el$149 = createElement("text");
-					insertNode(_el$148, _el$149);
-					setProp(_el$148, "onMouseDown", stopMouseEvent);
-					setProp(_el$148, "onMouseUp", (event) => handleMouseClick(event, () => {
+					var _el$153 = createElement("box"), _el$154 = createElement("text");
+					insertNode(_el$153, _el$154);
+					setProp(_el$153, "onMouseDown", stopMouseEvent);
+					setProp(_el$153, "onMouseUp", (event) => handleMouseClick(event, () => {
 						openPantheonSettings(props.context, { initialTab: "updates" });
 					}));
-					insert(_el$149, () => ` · ${badge()}`);
-					effect((_$p) => setProp(_el$149, "fg", accent(), _$p));
-					return _el$148;
+					insert(_el$154, () => ` · ${badge()}`);
+					effect((_$p) => setProp(_el$154, "fg", accent(), _$p));
+					return _el$153;
 				})()
-			}), _el$140);
-			insert(_el$133, createComponent(Show, {
+			}), _el$145);
+			insert(_el$138, createComponent(Show, {
 				get when() {
 					return activePlan();
 				},
 				children: (plan) => (() => {
-					var _el$150 = createElement("box"), _el$151 = createElement("text");
-					insertNode(_el$150, _el$151);
-					setProp(_el$150, "onMouseDown", stopMouseEvent);
-					setProp(_el$150, "onMouseUp", (event) => handleMouseClick(event, () => {
+					var _el$155 = createElement("box"), _el$156 = createElement("text");
+					insertNode(_el$155, _el$156);
+					setProp(_el$155, "onMouseDown", stopMouseEvent);
+					setProp(_el$155, "onMouseUp", (event) => handleMouseClick(event, () => {
 						openArtifactsDialog(props.context, resolveSidebarCwd(props.context), { initialArtifactId: plan().id });
 					}));
-					insert(_el$151, () => ` · ${isPt() ? "▸ Plano" : "▸ Plan"}: ${truncateLabel(plan().title, 20)}`);
-					effect((_$p) => setProp(_el$151, "fg", accent(), _$p));
-					return _el$150;
+					insert(_el$156, () => ` · ${isPt() ? "▸ Plano" : "▸ Plan"}: ${truncateLabel(plan().title, 20)}`);
+					effect((_$p) => setProp(_el$156, "fg", accent(), _$p));
+					return _el$155;
 				})()
-			}), _el$140);
-			insert(_el$133, createComponent(Show, {
+			}), _el$145);
+			insert(_el$138, createComponent(Show, {
 				get when() {
 					return artifacts().length > 0;
 				},
 				get children() {
-					var _el$138 = createElement("box"), _el$139 = createElement("text");
-					insertNode(_el$138, _el$139);
-					setProp(_el$138, "onMouseDown", stopMouseEvent);
-					setProp(_el$138, "onMouseUp", (event) => handleMouseClick(event, () => {
+					var _el$143 = createElement("box"), _el$144 = createElement("text");
+					insertNode(_el$143, _el$144);
+					setProp(_el$143, "onMouseDown", stopMouseEvent);
+					setProp(_el$143, "onMouseUp", (event) => handleMouseClick(event, () => {
 						openArtifactsDialog(props.context, resolveSidebarCwd(props.context));
 					}));
-					insert(_el$139, (() => {
+					insert(_el$144, (() => {
 						var _c$5 = memo(() => !!isPt());
 						return () => _c$5() ? ` · Docs & Planos (${artifacts().length})` : ` · Docs & Plans (${artifacts().length})`;
 					})());
-					effect((_$p) => setProp(_el$139, "fg", muted(), _$p));
-					return _el$138;
+					effect((_$p) => setProp(_el$144, "fg", muted(), _$p));
+					return _el$143;
 				}
-			}), _el$140);
-			insertNode(_el$140, _el$141);
-			setProp(_el$140, "onMouseDown", stopMouseEvent);
-			setProp(_el$140, "onMouseUp", (event) => handleMouseClick(event, () => {
-				openTodoPanel(props.context);
-			}));
-			insert(_el$141, () => isPt() ? " · Tarefas" : " · Tasks");
-			insertNode(_el$142, _el$143);
-			setProp(_el$142, "onMouseDown", stopMouseEvent);
-			setProp(_el$142, "onMouseUp", (event) => handleMouseClick(event, () => {
-				openPantheonCockpit(props.context, resolveSidebarCwd(props.context));
-			}));
-			insertNode(_el$143, createTextNode(` · Cockpit`));
+			}), _el$145);
 			insertNode(_el$145, _el$146);
 			setProp(_el$145, "onMouseDown", stopMouseEvent);
 			setProp(_el$145, "onMouseUp", (event) => handleMouseClick(event, () => {
+				openTodoPanel(props.context);
+			}));
+			insert(_el$146, () => isPt() ? " · Tarefas" : " · Tasks");
+			insertNode(_el$147, _el$148);
+			setProp(_el$147, "onMouseDown", stopMouseEvent);
+			setProp(_el$147, "onMouseUp", (event) => handleMouseClick(event, () => {
+				openPantheonCockpit(props.context, resolveSidebarCwd(props.context));
+			}));
+			insertNode(_el$148, createTextNode(` · Cockpit`));
+			insertNode(_el$150, _el$151);
+			setProp(_el$150, "onMouseDown", stopMouseEvent);
+			setProp(_el$150, "onMouseUp", (event) => handleMouseClick(event, () => {
 				openPantheonSettings(props.context);
 			}));
-			insert(_el$146, () => isPt() ? " · Ajustes" : " · Settings");
-			insert(_el$147, () => isPt() ? "Atalhos: /pantheon-cockpit (Equipe) · /pantheon-artifacts (Docs & Planos) · /pantheon-todo (Tarefas) · /pantheon-settings" : "Commands: /pantheon-cockpit (Team) · /pantheon-artifacts (Docs & Plans) · /pantheon-todo (Tasks) · /pantheon-settings");
+			insert(_el$151, () => isPt() ? " · Ajustes" : " · Settings");
+			insert(_el$137, createComponent(Show, {
+				get when() {
+					return hints();
+				},
+				get children() {
+					var _el$152 = createElement("text");
+					insert(_el$152, () => isPt() ? "Atalhos: /pantheon-cockpit (Equipe) · /pantheon-artifacts (Docs & Planos) · /pantheon-todo (Tarefas) · /pantheon-settings" : "Commands: /pantheon-cockpit (Team) · /pantheon-artifacts (Docs & Plans) · /pantheon-todo (Tasks) · /pantheon-settings");
+					effect((_$p) => setProp(_el$152, "fg", muted(), _$p));
+					return _el$152;
+				}
+			}), null);
 			effect((_p$) => {
-				var _v$23 = olympus(), _v$24 = muted(), _v$25 = muted(), _v$26 = accent(), _v$27 = muted(), _v$28 = muted();
-				_v$23 !== _p$.e && (_p$.e = setProp(_el$135, "fg", _v$23, _p$.e));
-				_v$24 !== _p$.t && (_p$.t = setProp(_el$137, "fg", _v$24, _p$.t));
-				_v$25 !== _p$.a && (_p$.a = setProp(_el$141, "fg", _v$25, _p$.a));
-				_v$26 !== _p$.o && (_p$.o = setProp(_el$143, "fg", _v$26, _p$.o));
-				_v$27 !== _p$.i && (_p$.i = setProp(_el$146, "fg", _v$27, _p$.i));
-				_v$28 !== _p$.n && (_p$.n = setProp(_el$147, "fg", _v$28, _p$.n));
+				var _v$23 = olympus(), _v$24 = muted(), _v$25 = muted(), _v$26 = accent(), _v$27 = muted();
+				_v$23 !== _p$.e && (_p$.e = setProp(_el$140, "fg", _v$23, _p$.e));
+				_v$24 !== _p$.t && (_p$.t = setProp(_el$142, "fg", _v$24, _p$.t));
+				_v$25 !== _p$.a && (_p$.a = setProp(_el$146, "fg", _v$25, _p$.a));
+				_v$26 !== _p$.o && (_p$.o = setProp(_el$148, "fg", _v$26, _p$.o));
+				_v$27 !== _p$.i && (_p$.i = setProp(_el$151, "fg", _v$27, _p$.i));
 				return _p$;
 			}, {
 				e: void 0,
 				t: void 0,
 				a: void 0,
 				o: void 0,
-				i: void 0,
-				n: void 0
+				i: void 0
 			});
-			return _el$132;
+			return _el$137;
 		}
 	});
 }
@@ -19911,17 +20453,17 @@ function PromptFooter(props) {
 			return memo(() => !!tuiPrefs().footer.prompt)() && model.running() > 0;
 		},
 		get children() {
-			var _el$152 = createElement("text");
-			insert(_el$152, () => `▸${model.preset().name ?? "default"} · ✦${model.running()} ativos`);
-			effect((_$p) => setProp(_el$152, "fg", muted(), _$p));
-			return _el$152;
+			var _el$157 = createElement("text");
+			insert(_el$157, () => `▸${model.preset().name ?? "default"} · ✦${model.running()} ativos`);
+			effect((_$p) => setProp(_el$157, "fg", muted(), _$p));
+			return _el$157;
 		}
 	});
 }
 const plugin = Plugin.define({
 	id: "pantheon.tui",
 	setup(context) {
-		const currentVer = "2.8.1";
+		const currentVer = "2.8.2";
 		const globalState = globalThis;
 		const existing = globalState[SINGLETON];
 		if (existing) {
@@ -19950,8 +20492,9 @@ const plugin = Plugin.define({
 				message: `TUI v${currentVer} mismatches core v${coreVer}. Run \`opencode plugin update pantheon-opencode\` and restart OpenCode.`
 			});
 		} catch {}
-		initTuiPrefs(context);
-		warmUpSidebarData(context, resolveLocation(context));
+		const location = resolveLocation(context);
+		initTuiPrefs(context, resolveTuiPrefsNamespace(location));
+		warmUpSidebarData(context, location);
 		const unregisterSidebar = context.ui.slot({
 			append: "sidebar.content",
 			render: (slotProps) => createComponent(Sidebar, {
@@ -20050,6 +20593,6 @@ const plugin = Plugin.define({
 	}
 });
 //#endregion
-export { BLOCK_ICONS, CONTEXT_BAR_CELLS, CONTEXT_BAR_EMPTY_CELL, CONTEXT_BAR_FILLED_CELL, DELEGATION_CHILD_STATUS_GRACE_MS, DISPATCH_AGENT_CEILING, DISPATCH_AGENT_WIDTH, DISPATCH_COST_WIDTH, DISPATCH_COUNT_WIDTH, DISPATCH_DONE_MARKER, DISPATCH_DURATION_WIDTH, DISPATCH_GROUP_COST_WIDTH, DISPATCH_KIND_ORIGIN_LABELS, DISPATCH_MAX_LINES, DISPATCH_MAX_WIDTH, DISPATCH_MIN_AGENT_WIDTH, DISPATCH_MODEL_WIDTH, DISPATCH_PANEL_AGENT_WIDTH, DISPATCH_PANEL_COMMANDS, DISPATCH_PANEL_COST_WIDTH, DISPATCH_PANEL_DASH, DISPATCH_PANEL_DURATION_WIDTH, DISPATCH_PANEL_EMPTY_TEXT, DISPATCH_PANEL_FULLSCREEN_BADGE, DISPATCH_PANEL_HEADER_MARKER, DISPATCH_PANEL_KIND_WIDTH, DISPATCH_PANEL_MIN_AGENT_WIDTH, DISPATCH_PANEL_NAME, DISPATCH_PANEL_PAGE_SIZE, DISPATCH_PANEL_RULE_CHAR, DISPATCH_PANEL_SELECTION_GUTTER, DISPATCH_PANEL_SELECTION_MARKER, DISPATCH_PANEL_TITLE_WIDTH, DISPATCH_PANEL_TOAST, DISPATCH_PANEL_WIDE_MIN_WIDTH, DISPATCH_RUNNING_CEILING, GIT_ARROW_DOWN, GIT_ARROW_UP, GIT_CHANGES_DEBOUNCE_MS, GIT_CLI_DEBOUNCE_MS, GIT_CLI_MAX_BUFFER, GIT_CLI_MIN_INTERVAL_MS, GIT_CLI_TIMEOUT_MS, HEADER_MAX_WIDTH, MODEL_USAGE_COST_WIDTH, MODEL_USAGE_DEBOUNCE_MS, MODEL_USAGE_MESSAGE_LIMIT, MODEL_USAGE_MODEL_WIDTH, MODEL_USAGE_SESSION_LIMIT, MODEL_USAGE_TOKEN_WIDTH, MODEL_USAGE_VISIBLE_CEILING, PRESET_MARKER, SIDEBAR_REFRESH_EVENTS, SIDEBAR_WAITING_LABEL, SPEND_30D_LABEL, SPEND_30D_MS, SPEND_LINE_SEPARATOR, SPEND_PROBE_TOLERANCE_MS, SPEND_PROBE_WINDOW_MS, SPEND_REFRESH_DEBOUNCE_MS, SPEND_TODAY_LABEL, TODO_TEXT_WIDTH, TODO_VISIBLE_CEILING, UNKNOWN_AGENT, agentKey, buildDispatchBlock, cacheHitPercent, ceilingModelUsage, ceilingTodoItems, cellWidth, childAgentRowText, classifyDispatchKind, classifyToolPart, collectChildAgentUsage, collectCockpitChildren, collectCockpitTelemetry, collectDispatch, collectModelUsage, collectSubagentCalls, collectWarmupTargets, completedSummaryText, computeContextUsage, contextBar, contextBarFilled, contextBlockRows, contextPerformanceLine, contextProgressColor, contextSpendLine, contextSpendLines, contextUsageTone, countGitChanges, countSessionCompactions, countToolCalls, countUserTurns, createDispatchPanelModel, createFooterModel, createSidebarModel, plugin as default, defaultGitExec, delegationStateFromOutcome, delegationStateFromStatus, detectDelegationCompletions, dispatchAgentText, dispatchElapsed, dispatchHeaderSummary, dispatchKindFromAgent, dispatchKindFromPrefix, dispatchKindSuffix, dispatchModelText, dispatchPanelCell, dispatchPanelDetail, dispatchPanelFooter, dispatchPanelHeader, dispatchPanelKeymapLayer, dispatchPanelLayout, dispatchPanelMarker, dispatchPanelRangeText, dispatchPanelRowText, dispatchPanelRows, dispatchPanelRule, dispatchPanelTitle, dispatchPanelWindow, dispatchTokenLine, dispatchTokens, dispatchTotalCost, enrichDispatchEntries, extractChildActivity, extractCompactionInfo, extractTokenAnatomy, failedSuffixText, formatCompactionBadge, formatContextWindow, formatDispatchCost, formatDispatchDuration, formatGitChanges, formatGitSnapshot, formatSpendUSD, formatSpent, formatTokenAnatomyLine, formatTokenAnatomySplit, formatTokenCount, formatToolCallLine, formatToolDomainLine, formatTurnCostLine, formatTurnCostUSD, formatTurnsBadge, formatUsageCost, formatUsageTokens, gitProbeAllowed, hiddenChildAgentsText, hiddenModelUsageText, hiddenTodoText, isTodoStatus, isValidSessionID, lastAssistantWithTokens, latestTodoItems, latestTurnCost, messageTokensTotal, modelRefID, modelUsageRowLines, modelUsageRowText, modelUsageRows, navigateToSession, openDispatchPanel, openTodoPanel, orderDispatchEntries, orderTodoItems, padCell, parseGitAheadBehind, parseGitStatusPorcelain, parsePresetOverrides, parseTodoItems, performDispatchPanelAction, presetFromEnv, presetHeaderLine, providerIDFromModels, providerIDFromRef, readGitSnapshot, resetSpendUnit, resolveActiveModelRef, resolveActivePresetForTui, resolveContextLimit, resolveGateStatus, resolveModelContextSnapshot, resolvedSpendUnit, runDispatchPanelCommand, runningChildRowText, shortModelID, shortSessionID, sidebarMoneyLines, sidebarPlaceholder, sidebarTextLines, spendWindows, spinnerFrame, startOfLocalDay, statsCost, statsRangeMatches, summarizeToolDomains, toDelegationView, toDispatchEntry, todoRowText, todoTone, transcriptWindow, truncateLabel, turnTokensPerSecond, withBlockSpacers };
+export { BLOCK_ICONS, CONTEXT_BAR_CELLS, CONTEXT_BAR_EMPTY_CELL, CONTEXT_BAR_FILLED_CELL, DELEGATION_CHILD_STATUS_GRACE_MS, DISPATCH_AGENT_CEILING, DISPATCH_AGENT_WIDTH, DISPATCH_COST_WIDTH, DISPATCH_COUNT_WIDTH, DISPATCH_DONE_MARKER, DISPATCH_DURATION_WIDTH, DISPATCH_GROUP_COST_WIDTH, DISPATCH_KIND_ORIGIN_LABELS, DISPATCH_MAX_LINES, DISPATCH_MAX_WIDTH, DISPATCH_MIN_AGENT_WIDTH, DISPATCH_MODEL_WIDTH, DISPATCH_PANEL_AGENT_WIDTH, DISPATCH_PANEL_COMMANDS, DISPATCH_PANEL_COST_WIDTH, DISPATCH_PANEL_DASH, DISPATCH_PANEL_DURATION_WIDTH, DISPATCH_PANEL_EMPTY_TEXT, DISPATCH_PANEL_FULLSCREEN_BADGE, DISPATCH_PANEL_HEADER_MARKER, DISPATCH_PANEL_KIND_WIDTH, DISPATCH_PANEL_MIN_AGENT_WIDTH, DISPATCH_PANEL_NAME, DISPATCH_PANEL_PAGE_SIZE, DISPATCH_PANEL_RULE_CHAR, DISPATCH_PANEL_SELECTION_GUTTER, DISPATCH_PANEL_SELECTION_MARKER, DISPATCH_PANEL_TITLE_WIDTH, DISPATCH_PANEL_TOAST, DISPATCH_PANEL_WIDE_MIN_WIDTH, DISPATCH_RUNNING_CEILING, GIT_ARROW_DOWN, GIT_ARROW_UP, GIT_CHANGES_DEBOUNCE_MS, GIT_CLI_DEBOUNCE_MS, GIT_CLI_MAX_BUFFER, GIT_CLI_MIN_INTERVAL_MS, GIT_CLI_TIMEOUT_MS, HEADER_MAX_WIDTH, MODEL_USAGE_COST_WIDTH, MODEL_USAGE_DEBOUNCE_MS, MODEL_USAGE_MESSAGE_LIMIT, MODEL_USAGE_MODEL_WIDTH, MODEL_USAGE_SESSION_LIMIT, MODEL_USAGE_TOKEN_WIDTH, MODEL_USAGE_VISIBLE_CEILING, PRESET_MARKER, RUNNING_JOBS_CEILING, SIDEBAR_REFRESH_EVENTS, SIDEBAR_WAITING_LABEL, SPEND_30D_LABEL, SPEND_30D_MS, SPEND_LINE_SEPARATOR, SPEND_PROBE_TOLERANCE_MS, SPEND_PROBE_WINDOW_MS, SPEND_REFRESH_DEBOUNCE_MS, SPEND_TODAY_LABEL, TODO_TEXT_WIDTH, TODO_VISIBLE_CEILING, UNKNOWN_AGENT, agentKey, buildDispatchBlock, cacheHitPercent, cacheHitRate, ceilingModelUsage, ceilingTodoItems, cellWidth, childAgentRowText, classifyDispatchKind, classifyToolPart, collectChildAgentUsage, collectCockpitChildren, collectCockpitTelemetry, collectDispatch, collectModelUsage, collectSubagentCalls, collectWarmupTargets, completedSummaryText, computeContextUsage, computeSubagentSpend, contextBar, contextBarFilled, contextBlockRows, contextPerformanceLine, contextProgressColor, contextSpendLine, contextSpendLines, contextUsageTone, countGitChanges, countSessionCompactions, countToolCalls, countUserTurns, createDispatchPanelModel, createFooterModel, createSidebarModel, plugin as default, defaultGitExec, delegationStateFromOutcome, delegationStateFromStatus, detectDelegationCompletions, dispatchAgentText, dispatchElapsed, dispatchHeaderSummary, dispatchKindFromAgent, dispatchKindFromPrefix, dispatchKindSuffix, dispatchModelText, dispatchPanelCell, dispatchPanelDetail, dispatchPanelFooter, dispatchPanelHeader, dispatchPanelKeymapLayer, dispatchPanelLayout, dispatchPanelMarker, dispatchPanelRangeText, dispatchPanelRowText, dispatchPanelRows, dispatchPanelRule, dispatchPanelTitle, dispatchPanelWindow, dispatchTokenLine, dispatchTokens, dispatchTotalCost, enrichDispatchEntries, extractChildActivity, extractCompactionInfo, extractTokenAnatomy, failedSuffixText, formatCompactionBadge, formatContextWindow, formatDispatchCost, formatDispatchDuration, formatGitChanges, formatGitSnapshot, formatRunningJobLine, formatRunningJobsSummary, formatSpendUSD, formatSpent, formatSubagentSpendLine, formatTokenAnatomyLine, formatTokenAnatomySplit, formatTokenCount, formatToolCallLine, formatToolDomainLine, formatTurnCostLine, formatTurnCostUSD, formatTurnsBadge, formatUsageCost, formatUsageTokens, gitProbeAllowed, hiddenChildAgentsText, hiddenModelUsageText, hiddenTodoText, isTodoStatus, isValidSessionID, lastAssistantWithTokens, latestTodoItems, latestTurnCost, messageTokensTotal, modelRefID, modelUsageRowLines, modelUsageRowText, modelUsageRows, navigateToSession, normalizeSessionStats, normalizeTokenCounters, openDispatchPanel, openTodoPanel, orderDispatchEntries, orderTodoItems, padCell, parseGitAheadBehind, parseGitStatusPorcelain, parsePresetOverrides, parseTodoItems, performDispatchPanelAction, presetFromEnv, presetHeaderLine, providerIDFromModels, providerIDFromRef, readGitSnapshot, readRunningJobs, resetSpendUnit, resolveActiveModelRef, resolveActivePresetForTui, resolveContextLimit, resolveGateStatus, resolveModelContextSnapshot, resolvePromptHints, resolvedSpendUnit, runDispatchPanelCommand, runningChildRowText, shortModelID, shortSessionID, sidebarMoneyLines, sidebarPlaceholder, sidebarTextLines, spendWindows, spinnerFrame, startOfLocalDay, statsCost, statsRangeMatches, summarizeToolDomains, toDelegationView, toDispatchEntry, todoRowText, todoTone, transcriptWindow, truncateLabel, turnTokensPerSecond, withBlockSpacers };
 
 //# sourceMappingURL=tui.js.map

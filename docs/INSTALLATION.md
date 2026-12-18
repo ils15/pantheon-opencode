@@ -117,6 +117,11 @@ array of that project's `opencode.jsonc` by hand:
 | `opencode plugin add pantheon-opencode@2.5.2` (exact version) | Pinned. This is the **only rollback path** — see [Upgrade](#upgrade). |
 | `@latest`, a range, or a Git branch | Auto-updates on startup and every 24 hours. |
 
+**OpenCode v2.5.0 stricter `plugin.use` policy:** installing the npm package
+(`pantheon-opencode`, optionally pinned) is the safe path. Git/URL/alias plugin
+installs require an exact allow rule: wildcards no longer match Git/URL specs,
+and unparseable specs are blocked under a deny policy.
+
 ## Configure
 
 Pantheon is configured **inside OpenCode**. There is no install-time wizard and
@@ -290,7 +295,7 @@ opencode plugin remove pantheon-opencode
 | TUI sidebar missing | The TUI ships inside the package and loads at process start | Restart OpenCode; confirm `src/plugins/tui/dist/tui.js` exists in the installed package |
 | Install warned `EBADENGINE` | Node below 26.3.0 | Switch Node and reinstall; see [Requirements](#requirements) |
 | MCP servers not starting | MCP registration is manual — Pantheon does not write `mcp` config | See [MCP](MCP.md) and [MCP troubleshooting](MCP.md#troubleshooting) |
-| Background delegation not available | The active host version/runtime does not expose it | Check the runtime's tool schema; set `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true` only if that runtime documents and requires it |
+| Background delegation not available | The active host version/runtime does not expose it | Check the runtime's tool schema; OpenCode v2.6.0 local sessions can create and message other sessions directly without a flag, and Pantheon's step runner uses the native `ctx.session.*` APIs |
 
 ### Installing Pantheon on Windows/WSL
 
@@ -384,8 +389,8 @@ the `Assert rolldown override resolved to the pinned version` step in
 The root and standalone TUI manifests override `@babel/core` (security floor
 `>=7.29.6`) and `seroval` (security floor `>=1.6.3`). The affected packages are
 reachable from the shipped TUI runtime; these pins must stay at or above the
-audited security floors while upstream `@opentui/solid@0.9.9` still pins Babel
-`7.28.0` and Solid `1.9.12`.
+audited security floors while upstream `@opentui/solid@0.9.18` pins Babel
+`7.29.7` and requires Solid `^1.9.12` as a peer.
 
 `solid-js` stays pinned to the exact `1.9.12` peer required by OpenTUI rather
 than allowing a workspace copy to drift. `tests/tui-workspace-lock.test.mjs`

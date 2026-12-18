@@ -104,6 +104,73 @@ export interface ScheduleRecord {
   recentRunAts?: number[]
   nextRunAt?: number
   lastOutcome?: string
+  // Host automation mirror markers (OpenCode 2.6+ bridge,
+  // `host-automations-bridge.ts`). A present `hostAutomationId` means the
+  // entry is owned by the host automation scheduler: Pantheon skips its own
+  // timer, bus subscriptions and manual fire so the job never runs twice.
+  hostAutomationId?: string
+  hostAutomationHash?: string
+  hostAutomationSyncedAt?: number
+}
+
+/** True when a schedule is mirrored to the host automation scheduler. */
+export function isHostMirrored(
+  record: Pick<ScheduleRecord, 'hostAutomationId'> | undefined,
+): boolean {
+  return (
+    record !== undefined &&
+    typeof record.hostAutomationId === 'string' &&
+    record.hostAutomationId.trim() !== ''
+  )
+}
+
+type MutableScheduleRecord = { -readonly [K in keyof ScheduleRecord]: ScheduleRecord[K] }
+
+const LIVE_RUNTIME_FIELDS = [
+  'lastRunAt',
+  'runCount',
+  'recentRunAts',
+  'nextRunAt',
+  'lastOutcome',
+] as const
+
+/** Definition fields that require clear/re-arm/re-subscribe when changed. */
+function scheduleTriggerSignature(record: ScheduleRecord): string {
+  const on =
+    record.on === undefined ? undefined : Array.isArray(record.on) ? [...record.on] : [record.on]
+  return JSON.stringify({
+    cron: record.cron,
+    intervalMs: record.intervalMs,
+    timezone: record.timezone,
+    on,
+    eventFilter: record.eventFilter,
+  })
+}
+
+/**
+ * Reconcile a freshly loaded schedule into the live record object in place.
+ * Definition and host-mirror fields come from the store; when a fire is in
+ * flight, its newer in-memory runtime/result fields win over the disk copy.
+ */
+function reconcileScheduleRecord(
+  existing: ScheduleRecord,
+  loaded: ScheduleRecord,
+  preserveLiveRuntime: boolean,
+): void {
+  const target = existing as MutableScheduleRecord
+  const targetRecord = target as unknown as Record<string, unknown>
+  const next: Record<string, unknown> = { ...loaded }
+  if (preserveLiveRuntime) {
+    const previous = existing as unknown as Record<string, unknown>
+    for (const key of LIVE_RUNTIME_FIELDS) {
+      if (previous[key] !== undefined) next[key] = structuredClone(previous[key])
+      else delete next[key]
+    }
+  }
+  for (const key of Object.keys(targetRecord)) {
+    if (!(key in next)) delete targetRecord[key]
+  }
+  Object.assign(targetRecord, next)
 }
 
 /** What a fired handler reports back (same economy as the goal runner). */
@@ -134,6 +201,7 @@ export type ScheduleFireStatus =
   | 'skipped_overlap'
   | 'skipped_duplicate'
   | 'skipped_rate_limit'
+  | 'skipped_mirrored'
   | 'paused_budget'
   | 'awaiting_approval'
   | 'not_found'
@@ -690,6 +758,27 @@ function freshStats(): MutableScheduleStats {
 
 const TIMED_OUT = Symbol('trigger-scheduler-wall-clock-timeout')
 
+/**
+ * In-process registry of started schedulers so the host automations bridge
+ * can notify a live scheduler after it rewrites `.pantheon/schedules.json`
+ * (mirror markers). Populated only by `start()`, removed by `stop()`.
+ */
+const activeSchedulers = new Set<TriggerScheduler>()
+
+/**
+ * Reload every started scheduler whose store file matches `filePath`.
+ * `filePath` undefined reloads all started schedulers. Safe no-op when none.
+ */
+export function notifyScheduleStoreChanged(filePath?: string): void {
+  for (const scheduler of [...activeSchedulers]) {
+    try {
+      scheduler.reloadFromStore(filePath)
+    } catch {
+      // Notification is best-effort; the scheduler already loaded state.
+    }
+  }
+}
+
 export class TriggerScheduler {
   private readonly engineEnabled: boolean
   private readonly bus: TriggerBusLike | undefined
@@ -740,9 +829,14 @@ export class TriggerScheduler {
   start(): boolean {
     if (!this.engineEnabled) return false
     if (this.started) return true
+    // Pick up mirror markers written while the scheduler was constructed but
+    // not yet started (e.g. bridge sync ran in between).
+    this.reloadFromStore()
     this.started = true
+    activeSchedulers.add(this)
     for (const record of this.schedules.values()) {
       if (record.enabled === false) continue
+      if (isHostMirrored(record)) continue
       const runtime = this.runtimeFor(record.id)
       if (runtime.pausedReason !== undefined || runtime.disarmedReason !== undefined) continue
       this.subscribeEvents(record, runtime)
@@ -754,10 +848,91 @@ export class TriggerScheduler {
   /** Unsubscribe every event and cancel every timer. Idempotent. */
   stop(): void {
     this.started = false
+    activeSchedulers.delete(this)
     for (const runtime of this.runtimes.values()) {
       this.clearTimer(runtime)
       for (const unsubscribe of runtime.unsubscribes.splice(0)) unsubscribe()
     }
+  }
+
+  /**
+   * Reload schedule definitions/markers from the store file and reconcile
+   * running state: mirrored or disabled entries lose their local timer/event
+   * subscription, removed entries are dropped, and enabled local entries are
+   * re-armed. A `filePath` filter makes this a no-op for other stores.
+   * Returns false when there is no store, the filter does not match, or the
+   * file cannot be read (fail-safe: current state kept).
+   */
+  reloadFromStore(filePath?: string): boolean {
+    if (this.store === undefined) return false
+    if (filePath !== undefined && this.store.filePath !== filePath) return false
+    let loaded: ScheduleRecord[]
+    try {
+      loaded = this.store.load()
+    } catch {
+      return false
+    }
+    const loadedIds = new Set<string>()
+    for (const record of loaded) loadedIds.add(record.id)
+    for (const [id, runtime] of this.runtimes) {
+      if (loadedIds.has(id)) continue
+      this.clearTimer(runtime)
+      for (const unsubscribe of runtime.unsubscribes.splice(0)) unsubscribe()
+      // Keep the runtime while a fire is in flight; that fire still holds the
+      // runtime reference for its stats/finally and removes it on completion.
+      if (!runtime.inFlight) this.runtimes.delete(id)
+    }
+    const previous = new Map(this.schedules)
+    this.schedules.clear()
+    const triggerChanged = new Set<string>()
+    for (const loadedRecord of loaded) {
+      const existing = previous.get(loadedRecord.id)
+      if (existing === undefined) {
+        this.schedules.set(loadedRecord.id, loadedRecord)
+        triggerChanged.add(loadedRecord.id)
+        continue
+      }
+      if (scheduleTriggerSignature(existing) !== scheduleTriggerSignature(loadedRecord)) {
+        triggerChanged.add(loadedRecord.id)
+      }
+      // Mutate the existing record in place so an in-flight fireInternal()
+      // closure keeps writing runtime/results into the object this map holds
+      // (persist() then saves the fresh accounting). While a fire runs, keep
+      // its live runtime fields over the possibly stale disk snapshot.
+      reconcileScheduleRecord(
+        existing,
+        loadedRecord,
+        this.runtimes.get(loadedRecord.id)?.inFlight === true,
+      )
+      this.schedules.set(loadedRecord.id, existing)
+    }
+    if (this.started) {
+      for (const record of this.schedules.values()) {
+        const runtime = this.runtimeFor(record.id)
+        if (
+          record.enabled === false ||
+          isHostMirrored(record) ||
+          runtime.pausedReason !== undefined ||
+          runtime.disarmedReason !== undefined
+        ) {
+          this.clearTimer(runtime)
+          for (const unsubscribe of runtime.unsubscribes.splice(0)) unsubscribe()
+          continue
+        }
+        if (triggerChanged.has(record.id)) {
+          // Trigger descriptor changed (or entry is new/local-again): drop the
+          // old timer/subscriptions and requeue from the new definition.
+          this.clearTimer(runtime)
+          for (const unsubscribe of runtime.unsubscribes.splice(0)) unsubscribe()
+        }
+        if (record.on !== undefined) this.subscribeEvents(record, runtime)
+        else if (runtime.unsubscribes.length > 0) {
+          for (const unsubscribe of runtime.unsubscribes.splice(0)) unsubscribe()
+        }
+        if (runtime.timer === undefined) this.armTimer(record, runtime)
+      }
+    }
+    return true
   }
 
   dispose(): void {
@@ -782,7 +957,7 @@ export class TriggerScheduler {
     }
     this.schedules.set(record.id, record)
     this.persist()
-    if (this.started && record.enabled !== false) {
+    if (this.started && record.enabled !== false && !isHostMirrored(record)) {
       const runtime = this.runtimeFor(record.id)
       this.subscribeEvents(record, runtime)
       this.armTimer(record, runtime)
@@ -816,7 +991,7 @@ export class TriggerScheduler {
       runtime.disarmedReason = undefined
       runtime.pausedReason = undefined
       this.persist()
-      if (this.started) {
+      if (this.started && !isHostMirrored(record)) {
         this.subscribeEvents(record, runtime)
         this.armTimer(record, runtime)
       }
@@ -843,7 +1018,12 @@ export class TriggerScheduler {
       }
     }
     const record = this.schedules.get(id)
-    if (record !== undefined && this.started && record.enabled !== false) {
+    if (
+      record !== undefined &&
+      this.started &&
+      record.enabled !== false &&
+      !isHostMirrored(record)
+    ) {
       this.subscribeEvents(record, runtime)
       this.armTimer(record, runtime)
     }
@@ -853,6 +1033,7 @@ export class TriggerScheduler {
   nextRunAt(id: string, fromMs: number = this.now()): number | undefined {
     const record = this.schedules.get(id)
     if (record === undefined) return undefined
+    if (isHostMirrored(record)) return undefined
     return this.computeNextRun(record, fromMs)
   }
 
@@ -880,6 +1061,9 @@ export class TriggerScheduler {
   ): Promise<ScheduleFireResult> {
     const record = this.schedules.get(scheduleId)
     if (record === undefined) return { status: 'not_found', scheduleId }
+    if (isHostMirrored(record)) {
+      return { status: 'skipped_mirrored', scheduleId, reason: 'host_automation_mirror' }
+    }
     if (!this.started) {
       return { status: 'skipped_disabled', scheduleId, reason: 'engine_not_started' }
     }
@@ -1032,7 +1216,16 @@ export class TriggerScheduler {
       }
     } finally {
       runtime.inFlight = false
-      if (opts.source === 'timer') this.armTimer(record, runtime)
+      if (!this.schedules.has(scheduleId)) {
+        // The schedule was removed (reload/delete) while this fire was in
+        // flight; clean up its retained runtime instead of re-arming a ghost.
+        this.clearTimer(runtime)
+        for (const unsubscribe of runtime.unsubscribes.splice(0)) unsubscribe()
+        if (this.runtimes.get(scheduleId) === runtime) this.runtimes.delete(scheduleId)
+      } else if (opts.source === 'timer') {
+        const current = this.schedules.get(scheduleId)
+        if (current !== undefined) this.armTimer(current, runtime)
+      }
     }
   }
 
@@ -1176,6 +1369,7 @@ export class TriggerScheduler {
   }
 
   private subscribeEvents(record: ScheduleRecord, runtime: ScheduleRuntime): void {
+    if (isHostMirrored(record)) return
     if (this.bus === undefined || record.on === undefined) return
     if (runtime.unsubscribes.length > 0) return // already subscribed
     const events = Array.isArray(record.on) ? record.on : [record.on]
@@ -1210,6 +1404,7 @@ export class TriggerScheduler {
 
   private armTimer(record: ScheduleRecord, runtime: ScheduleRuntime): void {
     if (!this.started || record.enabled === false) return
+    if (isHostMirrored(record)) return
     if (runtime.pausedReason !== undefined || runtime.disarmedReason !== undefined) return
     if (record.cron === undefined && record.intervalMs === undefined) return
     if (runtime.timer !== undefined) return
@@ -1256,8 +1451,47 @@ export class TriggerScheduler {
     return runtime
   }
 
+  /**
+   * Persist the full schedule map without clobbering concurrent bridge
+   * writes: re-read disk, adopt disk-only entries, and treat disk host
+   * mirror markers (`hostAutomationId/Hash/SyncedAt`) as authoritative for
+   * every known id before saving atomically.
+   */
   private persist(): void {
     if (this.store === undefined) return
+    let disk: ScheduleRecord[] | undefined
+    try {
+      disk = this.store.load()
+    } catch {
+      disk = undefined
+    }
+    if (disk !== undefined) {
+      const diskById = new Map(disk.map((record) => [record.id, record]))
+      for (const diskRecord of disk) {
+        if (!this.schedules.has(diskRecord.id)) {
+          this.schedules.set(diskRecord.id, structuredClone(diskRecord))
+        }
+      }
+      for (const [id, record] of this.schedules) {
+        const diskRecord = diskById.get(id)
+        if (diskRecord === undefined) continue
+        if (diskRecord.hostAutomationId !== undefined) {
+          record.hostAutomationId = diskRecord.hostAutomationId
+        } else {
+          delete record.hostAutomationId
+        }
+        if (diskRecord.hostAutomationHash !== undefined) {
+          record.hostAutomationHash = diskRecord.hostAutomationHash
+        } else {
+          delete record.hostAutomationHash
+        }
+        if (diskRecord.hostAutomationSyncedAt !== undefined) {
+          record.hostAutomationSyncedAt = diskRecord.hostAutomationSyncedAt
+        } else {
+          delete record.hostAutomationSyncedAt
+        }
+      }
+    }
     this.store.saveAll([...this.schedules.values()])
   }
 }

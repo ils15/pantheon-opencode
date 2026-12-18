@@ -3,7 +3,7 @@
 Reusable prompt templates for common development workflows. Each prompt
 specifies a target agent, required tools, and structured instructions.
 
-## Available Prompts (10)
+## Available Prompts (11)
 
 | Prompt | Agent | Purpose |
 |---|---|---|
@@ -17,6 +17,7 @@ specifies a target agent, required tools, and structured instructions.
 | **subtask** | Zeus | Delegate a bounded child task to a specialist and receive a structured result |
 | **quick-discovery-large-codebase** | Apollo | Fast-path bounded discovery for large codebases (8-minute cap) |
 | **quick-plan-large-feature** | Athena | Fast-path bounded planning for large features (5-minute cap) |
+| **validate-v2.8.1** | Zeus | Independent validation of the v2.8.1 release — routing, aliases, PT-BR, TUI/Desktop and registry, via narrow specialist slices |
 
 ## Usage
 

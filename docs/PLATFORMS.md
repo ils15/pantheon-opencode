@@ -20,13 +20,43 @@ extension. All three share the same `opencode.json` (`plugins: ["pantheon-openco
   interactive TUI commands (`/pantheon-cockpit`, `/pantheon-artifacts`,
   `/pantheon-todo`, `/pantheon-settings`) and automatic one-time **What's New**
   dialog on version upgrades.
-- **Desktop GUI (`./gui-experimental`):** native OpenCode Desktop surfaces via
-  `TitlebarItem` (**Pantheon**), `ComposerPill`, `SettingsPage` (including
-  **UI & Cockpit** and **Risk Filter (J1)**), and the 6-tab **Pantheon Cockpit**
-  panel (**Team & Flow**, **Team Board**, **Runs & Subagents**, **Safety & Steps**,
-  **Docs & Plans**, **Settings & Costs**), plus `/pantheon-cockpit`, `/pantheon-settings`,
-  and `/pantheon-artifacts` Desktop commands (validated via
-  `bash scripts/test-desktop-sandbox.sh --prepare`).
+- **Desktop GUI (`./gui-experimental`):** Psychoscript GUI plugin folder
+  (`src/plugins/tui/gui/plugin.toml` + plain CommonJS `init.js`, `bridge.js`,
+  `view.js`, `paths.js`; contract `1.0`, no Electron/SolidJS build step). It
+  declares only `network` (GET `/snapshot` on the loopback advisory cockpit
+  endpoint, so run the server with `PANTHEON_COCKPIT=1`); the HTTP read-only
+  path works with that capability alone. Desktop asks to enable the plugin on
+  first run and lists the requested capability. The `pantheon.bridge` server
+  RPC is **implemented and registered server-side** in `src/plugin.ts` Phase
+  0.6 via `RpcDomain.register` with feature-detect (no-op on old hosts; dispose
+  on teardown; methods `snapshot`, `postBoardMessage`, `saveSettings`,
+  `runAction`). GUI RPC writes remain disabled by default: they require
+  explicit `cockpitRpc: true`, the host `server-write` capability (intentionally
+  not declared in `plugin.toml` pending real Desktop v2.6.0 validation) and a
+  successful bridge probe. Host `server-write` approval is the only RPC gate
+  (no Pantheon-level auth; RPC IDs are host-global). Window preferences live in
+  the host `Store` (`prefs`); server `saveSettings` persists a separate
+  allowlisted copy (`tab`, `locale`, `full`) under plugin storage
+  `pantheon.gui.settings` via `context.storage`. Artifacts are Markdown only
+  (`.md`/`.markdown`) under `.pantheon/deepwork`, `.pantheon/reports`, and
+  `docs/adr` (client `paths.js` + workspace confinement defense-in-depth; the
+  server enforces the same roots/extensions and regular files ≤512 KiB).
+  Mapped surfaces: `Panel` (**Pantheon
+  Cockpit**, read-only tabs **Team & Flow**, **Team Board**, **Runs &
+  Subagents**, **Safety & Steps**, **Docs & Plans**, **Settings & Costs**),
+  `TitlebarItem` (**Pantheon**), `ComposerPill` (`pantheon.status`),
+  `SettingsPage` (**Pantheon**, with `[[settings_search]]` entries backed by
+  the host `Store` preference `prefs`), `/pantheon-cockpit`,
+  `/pantheon-artifacts`, `/pantheon-settings` commands, and **Pantheon
+  Cockpit** / **Diagnostics** dialogs. Writes (board post, workspace settings,
+  approval actions) stay disabled until RPC is explicitly opted in, the host
+  capability is approved, and the bridge probe succeeds; global config/SQLite/
+  process actions are not carried over. A manual validation on **OpenCode
+  Desktop v2.6.0** remains pending (only the CLI `opencode v2.6.0` is installed
+  here). The legacy
+  pre-v2.6 CommonJS/Electron bundle and its tsdown config were removed;
+  v2.6.0 ignores that legacy export target and only loads `plugin.toml`.
+  Sandbox staging helper: `bash scripts/test-desktop-sandbox.sh --prepare`.
 - **Windows:** WSL2 (Linux) is the fully supported environment today; native
   `win32` outside WSL2 currently rejects POSIX `getuid`/`0o077` config guards in
   `pantheon_model` / `pantheon_local_decision` and assumes `/bin/bash` in `shell`.

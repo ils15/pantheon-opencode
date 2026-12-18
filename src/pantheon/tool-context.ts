@@ -11,6 +11,7 @@
 
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
+import type { HostToolCalls } from './host-capabilities.ts'
 
 /** Structural view of the tool context opencode passes to execute(). */
 export interface ToolContextLike {
@@ -23,6 +24,11 @@ export interface ToolContextLike {
    * supplied by older hosts; enforcement must skip when it is absent.
    */
   agent?: string
+  /**
+   * OpenCode 2.6 tool EXECUTION context capability (`context.tool.call`).
+   * Absent on legacy hosts; callers must feature-detect before using it.
+   */
+  tool?: HostToolCalls
 }
 
 /**

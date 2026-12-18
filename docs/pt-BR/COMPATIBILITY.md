@@ -10,7 +10,7 @@ Esta página é a fonte de verdade para a política de suporte do Pantheon, regr
 
 O suporte do Pantheon é declarado para a **família** OpenCode, e não para versões menores individuais. "Suportado" e "medido" são coisas diferentes nesta página: qualquer versão menor pertencente à família 2.x é **esperada** como compatível, mas apenas os hosts da tabela de evidências foram realmente exercitados neste repositório.
 
-- **OpenCode 2.x — Suportado:** Esperado como compatível em toda a linha 2.x, incluindo versões publicadas depois deste documento; **medido** apenas nos hosts da tabela de evidências (o mais recente é 2.3.2). A partir da versão 2.0, o contrato legado V1 do OpenCode foi totalmente descontinuado. O Pantheon registra exclusivamente a superfície de plugin nativa documentada em [Arquitetura](ARCHITECTURE.md).
+- **OpenCode 2.x — Suportado:** Esperado como compatível em toda a linha 2.x, incluindo versões publicadas depois deste documento; **medido** apenas nos hosts da tabela de evidências (o mais recente é 2.6.0, medido por host smoke; veja a linha correspondente). A partir da versão 2.0, o contrato legado V1 do OpenCode foi totalmente descontinuado. O Pantheon registra exclusivamente a superfície de plugin nativa documentada em [Arquitetura](ARCHITECTURE.md).
 - **Incompatibilidade Conhecida: OpenCode 2.0.22:** Essa versão específica não expõe o método `ctx.permission.assert`, o que impede a execução segura das regras de ordenação de permissões e leituras limitadas. Não utilize o Pantheon no OpenCode 2.0.22.
 - **Node.js >= 26.3.0:** Requisito de piso do pacote para execução do plugin, do empacotador e da interface TUI.
 - **Python >= 3.11 (Opcional):** Necessário apenas se você for utilizar os servidores MCP locais em Python.
@@ -25,6 +25,8 @@ O suporte do Pantheon é declarado para a **família** OpenCode, e não para ver
 ## Requisito Mínimo do Runtime Node.js
 
 O Pantheon declara `engines.node` como `>=26.3.0`. A CI fixa o build oficial de Node do OpenCode em 26.4.0 para os próprios jobs, mas esse pin é uma escolha de ambiente de teste, não o piso do pacote; o `.nvmrc` mantém 26.4.0 como versão de desenvolvimento recomendada. Versões como Node 22, Node 24 e Node 26.0–26.2 não fazem parte do suporte oficial.
+
+A dependência fixada da TUI `@opentui/core@0.9.18` declara seu próprio piso `engines.node` de `>=26.4.0`, acima do piso do pacote do Pantheon (`>=26.3.0`). O runtime atual de desenvolvimento e CI é Node 26.4.0; Node 26.3.x satisfaz o manifesto do Pantheon, mas fica fora da faixa de engines declarada pelo OpenTUI.
 
 O pacote não grava configuração. Abaixo do piso, o `postinstall` apenas avisa e
 pula sua etapa de limpeza de artefatos legados; nada mais roda no momento da
@@ -119,19 +121,25 @@ distribuído os chama; apenas os testes.
 A tabela completa de versões verificadas e o registro de cada evidência ficam na
 [versão em inglês](../COMPATIBILITY.md#verified-versions-evidence): `1.19.4`
 (histórico V1), `2.0.29`, `2.0.30`, `2.1.0`, `2.1.2`, `2.1.3` e `2.3.2` foram
-medidos. **`2.4.x` e `2.5.x` não foram medidos** — o portão de release (`host`)
-fixa a matriz em `2.0.29` e `2.1.3` (`DEFAULT_MATRIX`,
+medidos, e `2.6.0` passou em host smoke em 2026-12-17
+(`scripts/host-acceptance-smoke.mjs`: o plugin carregou via `opencode serve` e
+criou uma sessão). **`2.4.x` e `2.5.x` não foram medidos** — o portão de release
+(`host`) fixava a matriz em `2.0.29` e `2.1.3` (`DEFAULT_MATRIX`,
 `scripts/release-gates.mjs`), então essas linhas aparecem como não medidas, e
-não como cobertas.
+não como cobertas. Uma linha de fronteira `2.6.0` foi adicionada à
+`DEFAULT_MATRIX` e ao workflow de release; a execução do portão `host` em
+sandbox/tarball ainda está pendente.
 
 A superfície `./tui` é compilada contra `@opentui/core` e `@opentui/solid`
-**0.9.9** (`src/plugins/tui/package.json`), acima do piso `>=0.8.0` exigido dos
+**0.9.18** (`src/plugins/tui/package.json`), acima do piso `>=0.8.0` exigido dos
 plugins de TUI a partir do host 2.2.3. Ela importa apenas `useKeyboard` e
 `useTerminalDimensions`, sem a fachada `ScrollBox` nem o clock de
 `RenderContext`/`onAnimationTick`: não há migração 0.8 pendente.
+`@opentui/core@0.9.18` declara `engines.node >=26.4.0`; veja o Requisito
+Mínimo do Runtime Node.js acima.
 
 ---
 
 ## Resumo de Comportamento dos Subagentes
 
-Quando subagentes são disparados em segundo plano (`OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true`), o OpenCode gerencia as tarefas concorrentes enquanto a interface TUI do Pantheon e o painel de contexto rastreiam tokens, custos e status de execução em tempo real.
+Quando subagentes são disparados em segundo plano, o OpenCode gerencia as tarefas concorrentes enquanto a interface TUI do Pantheon e o painel de contexto rastreiam tokens, custos e status de execução em tempo real. No OpenCode v2.6.0, sessões locais podem criar e enviar mensagens a outras sessões diretamente, sem flag experimental; o step runner do Pantheon (`src/pantheon/step-runner.ts`) usa as APIs nativas `ctx.session.*`.

@@ -122,6 +122,8 @@ Legacy Python registrations keep the `<venv-python> <script.py>` shape from the 
 Restart the client after changing MCP configuration. Servers are separate OS
 processes launched by the host.
 
+For external orchestrators such as Hermes Agent (`~/.hermes/config.yaml` with `pantheon-mcp --server all` and headless `opencode serve` / `opencode run`), see [Hermes Agent Integration](guides/hermes-integration.md).
+
 ## Per-agent allowlists
 
 Each canonical `src/agents/*.md` file declares, in `mcp_tools`, which MCP tools
@@ -161,6 +163,23 @@ they are session-qualified temporary persistence, not durable memory writes.
 Iris's canonical allowlist includes durable-memory write tools; always
 check the active tool list. These are declared grants, not a guarantee that the
 root runtime exposes the same tools.
+
+## MCP skills exposure
+
+OpenCode v2.6 discovers skills from connected MCP servers and exposes them as
+`<server>:<skill>`, where `<server>` is the key in your `mcp` config (for
+example `pantheon-resources:tdd-with-agents`). The Node bridge advertises the
+opt-in `io.modelcontextprotocol/skills` extension (`skills/list`, `skills/get`,
+and skill resource reads) for `pantheon-resources` (and `--server all`) when
+`PANTHEON_MCP_SKILLS=1` is set in the server environment. Without the flag the
+initialize handshake is unchanged and no skill methods are advertised.
+
+`pantheon://skills` stays the manual fallback and is always registered; host
+discovery is additive. MCP skills are governed by the host's skill permissions
+and approval/version rules, not by `mcp_tools` (which allowlists MCP tools).
+`pantheon://skills` access remains under the `pantheon-resources` grants above.
+Contract evidence is recorded in
+`.pantheon/reports/mcp-skills-contract-2026-12-17.md`.
 
 ## pantheon-resources
 

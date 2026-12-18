@@ -41,9 +41,14 @@ from fastmcp import FastMCP
 # ── Constants ─────────────────────────────────────────────────────────────────
 ALLOWED_EXTENSIONS: frozenset[str] = frozenset({".sh", ".py"})
 SCRIPT_TIMEOUT: int = 30
-# Hard ceiling for frontmatter `timeout:` overrides — no script may pin the
-# executor for longer than 5 minutes.
+# Hard ceiling for frontmatter `timeout:` overrides and the env default — no
+# script may pin the executor for longer than 5 minutes.
 MAX_SCRIPT_TIMEOUT: int = 300
+# Floor for the env-configurable default timeout.
+MIN_SCRIPT_TIMEOUT: int = 1
+# Env var that overrides the 30s default timeout (integer seconds, clamped to
+# [MIN_SCRIPT_TIMEOUT, MAX_SCRIPT_TIMEOUT]). Unset/invalid keeps 30s.
+CODE_MODE_TIMEOUT_ENV: str = "PANTHEON_CODE_MODE_TIMEOUT"
 
 # ── Common status contract ────────────────────────────────────────────────────
 # Mirrors the nine-code `NativeTaskStatus` contract introduced in B3-05. Every
@@ -709,16 +714,68 @@ def _parse_frontmatter(script_path: Path) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+def _parse_timeout_env(raw: str | None) -> int | None:
+    """Parse a timeout env value (integer seconds), or None when invalid."""
+    if raw is None:
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    try:
+        return int(text)
+    except ValueError:
+        return None
+
+
+def _default_timeout() -> int:
+    """Effective default timeout when frontmatter has no `timeout:`.
+
+    Reads ``PANTHEON_CODE_MODE_TIMEOUT`` (integer seconds) and clamps it to
+    ``[MIN_SCRIPT_TIMEOUT, MAX_SCRIPT_TIMEOUT]`` (1s..300s). Unset, empty or
+    malformed values fail open to the built-in 30s ``SCRIPT_TIMEOUT``.
+    """
+    raw = os.environ.get(CODE_MODE_TIMEOUT_ENV)
+    value = _parse_timeout_env(raw)
+    if value is None:
+        if raw is not None and raw.strip():
+            _log.warning(
+                "code-mode: ignoring invalid %s=%r; using %ss default",
+                CODE_MODE_TIMEOUT_ENV,
+                raw,
+                SCRIPT_TIMEOUT,
+            )
+        return SCRIPT_TIMEOUT
+    if value < MIN_SCRIPT_TIMEOUT:
+        _log.warning(
+            "code-mode: clamping %s=%s to %ss",
+            CODE_MODE_TIMEOUT_ENV,
+            value,
+            MIN_SCRIPT_TIMEOUT,
+        )
+        return MIN_SCRIPT_TIMEOUT
+    if value > MAX_SCRIPT_TIMEOUT:
+        _log.warning(
+            "code-mode: clamping %s=%s to %ss",
+            CODE_MODE_TIMEOUT_ENV,
+            value,
+            MAX_SCRIPT_TIMEOUT,
+        )
+        return MAX_SCRIPT_TIMEOUT
+    return value
+
+
 def _script_timeout(script_path: Path) -> int:
     """Per-script timeout override from frontmatter, capped at MAX_SCRIPT_TIMEOUT.
 
     Honors any positive integer `timeout:` from the script frontmatter, but
     never returns more than 300s (5 min) regardless of what frontmatter asks.
+    Without a frontmatter override, uses the env-configurable default
+    (``_default_timeout``: 30s unless ``PANTHEON_CODE_MODE_TIMEOUT`` is set).
     """
     timeout = _parse_frontmatter(script_path).get("timeout")
-    if isinstance(timeout, int) and timeout > 0:
+    if isinstance(timeout, int) and not isinstance(timeout, bool) and timeout > 0:
         return min(timeout, MAX_SCRIPT_TIMEOUT)
-    return SCRIPT_TIMEOUT
+    return _default_timeout()
 
 
 def _validate_args(script_path: Path, args: list[str]) -> str | None:
@@ -816,7 +873,9 @@ async def get_code_mode_script(script_name: str) -> str:
 @mcp.tool(
     name="execute_code_script",
     description="Run a .sh/.py script from .pantheon/code-mode/ with optional args. "
-    "30s default timeout (override via YAML frontmatter `timeout`). "
+    "30s default timeout, configurable via PANTHEON_CODE_MODE_TIMEOUT (integer "
+    "seconds, clamped to 1-300s; unset/invalid keeps 30s). A YAML frontmatter "
+    "`timeout` overrides the default and is capped at 300s. "
     "Set json_output=true for structured JSON output.",
 )
 async def execute_code_script(

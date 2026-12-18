@@ -112,6 +112,25 @@ Cada arquivo canônico em `src/agents/*.md` declara, em `mcp_tools`, quais ferra
 
 ---
 
+## Exposição de skills via MCP
+
+O OpenCode v2.6 descobre skills de servidores MCP conectados e as expõe como
+`<server>:<skill>`, onde `<server>` é a chave no config `mcp` (por exemplo
+`pantheon-resources:tdd-with-agents`). A bridge Node anuncia a extensão opt-in
+`io.modelcontextprotocol/skills` (`skills/list`, `skills/get` e leitura dos
+recursos da skill) para `pantheon-resources` (e `--server all`) quando
+`PANTHEON_MCP_SKILLS=1` está definido no ambiente do servidor. Sem a flag o
+handshake de initialize permanece inalterado e nenhum método de skills é anunciado.
+
+`pantheon://skills` continua como fallback manual e é sempre registrado; a
+descoberta pelo host é aditiva. Skills via MCP seguem as permissões de skill e
+as regras de aprovação/versão do host, não o `mcp_tools` (que autoriza apenas
+ferramentas MCP). O acesso a `pantheon://skills` permanece sob as concessões de
+`pantheon-resources` acima. Evidência do contrato em
+`.pantheon/reports/mcp-skills-contract-2026-12-17.md`.
+
+---
+
 ## Detalhamento dos 5 Servidores
 
 ### 1. `pantheon-resources`

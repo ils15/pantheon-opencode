@@ -134,6 +134,8 @@ After implementing UI components:
 3. Fix issues found (max 3 iterations)
 4. If issues persist after 3 iterations → escalate to @zeus with findings
 
+**Host media tools (v2.6+, feature-detect):** reference `generate_image`, `generate_video`, or `experimental.generate.transcription` only when exposed by the current host session; never assume availability or import host APIs. Use `generate_image` for mockups/assets (up to 16 reference images, `aspect`, `resolution` `1K`/`2K`/`4K`; keep every returned image), `generate_video` as a long-running background job with provider video models (`experimental.video_generate.model`), and transcription for voice/audio inputs. When a tool is absent, fall back to `vision_describe`/MCP/skill-driven review and report the skip; host human approval gates still apply and never authorize unrelated edits or reverts.
+
 ## Handoff Rules
 
 - **Discovery:** Send discovery needs and any findings to Zeus. Zeus may dispatch to targets; only root Athena/Hermes sessions may call @apollo directly. Child sessions must not dispatch another Pantheon agent.

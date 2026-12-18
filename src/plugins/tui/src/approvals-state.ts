@@ -45,9 +45,8 @@
  * (oldest first); when capped, the most recent entries are kept.
  *
  * `node:crypto` is permitted here exactly like `node:fs` in the other TUI
- * readers: the TUI bundle is `platform: 'node'` (tsdown.config.ts) and the
- * GUI bundle keeps node builtins external (`isBuiltin` in
- * tsdown.gui.config.ts), so the import stays an external builtin in both.
+ * readers: the TUI bundle is `platform: 'node'` (tsdown.config.ts), so the
+ * import stays an external builtin.
  *
  * Read-only: this module writes nothing — no writes, no expiry write-back,
  * no directory creation. It never calls the server store.

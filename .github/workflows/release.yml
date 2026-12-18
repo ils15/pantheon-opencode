@@ -55,7 +55,8 @@ jobs:
       # known-broken host 2.0.22 must not appear and is rejected by the gate.
       PANTHEON_RELEASE_MATRIX: >-
         [{"host":"2.0.29","line":"2.x","kind":"sandbox-v2"},
-        {"host":"2.1.3","line":"2.x","kind":"sandbox-v2"}]
+        {"host":"2.1.3","line":"2.x","kind":"sandbox-v2"},
+        {"host":"2.6.0","line":"2.x","kind":"sandbox-v2"}]
     steps:
       # This is deliberately the first step. In particular, no release
       # mutation can be reached before the recovery inputs are a coherent set.

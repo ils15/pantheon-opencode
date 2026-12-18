@@ -1,6 +1,6 @@
 {
   "name": "pantheon-opencode",
-  "version": "2.8.1",
+  "version": "2.8.2",
   "description": "Multi-agent orchestration for OpenCode — 8 canonical agents + on-demand ephemeral workers, TDD, Themis review gates.",
   "type": "module",
   "workspaces": [
@@ -11,11 +11,14 @@
     "registry": "https://registry.npmjs.org/"
   },
   "main": "src/plugin/index.js",
+  "bin": {
+    "pantheon-mcp": "./src/mcp/pantheon-mcp-server.mjs"
+  },
   "exports": {
     ".": "./src/plugin/index.js",
     "./server": "./src/plugin/index.js",
     "./tui": "./src/plugins/tui/dist/tui.js",
-    "./gui-experimental": "./src/plugins/tui/dist/gui-experimental.cjs",
+    "./gui-experimental": "./src/plugins/tui/gui/plugin.toml",
     "./mcp": "./src/mcp/pantheon-mcp-server.mjs",
     "./local-decision-router": "./src/pantheon/local-decision-router.ts",
     "./plugin": "./src/plugin.ts"
@@ -33,8 +36,8 @@
     "check:routing-skills": "node scripts/routing-skills.mjs --check",
     "skills:lock": "node scripts/update-skills-lock.mjs",
     "doctor": "node scripts/doctor.mjs",
-    "opencode": "OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true opencode",
-    "start": "OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true opencode",
+    "opencode": "opencode",
+    "start": "opencode",
     "prepack": "npm run build:plugin && npm run check:decision-router && npm run check:roster && npm run version:check",
     "prepublishOnly": "node scripts/validate-routing.mjs && npm run build:plugin && npm run check:decision-router && npm run check:roster",
     "postpublish": "node -e \"console.log('✅ Published pantheon-opencode v' + require('./package.json').version + ' to npm')\"",
@@ -152,7 +155,7 @@
     "toml": "5.0.1",
     "zod": "4.6.7"
   },
-  "//overrides": "TUI production advisory fixes: Babel >=7.29.6 and Seroval >=1.6.3; zod >=4.6.6 for GHSA-mrhx-c7xc-m3w5 (@opencode-ai/plugin pins zod 4.1.8 exactly, so the override is the only way to move it, and the same entry is mirrored in src/plugins/tui/package.json for the shipped TUI lock); Solid stays at 1.9.12 to satisfy OpenTUI 0.9.9's peer range (^1.9.12). Remove only after upstream ranges include fixed versions; Seroval compatibility is covered by the Solid serializer regression test.",
+  "//overrides": "TUI production advisory fixes: Babel >=7.29.6 and Seroval >=1.6.3; zod >=4.6.6 for GHSA-mrhx-c7xc-m3w5 (@opencode-ai/plugin pins zod 4.1.8 exactly, so the override is the only way to move it, and the same entry is mirrored in src/plugins/tui/package.json for the shipped TUI lock); Solid stays at 1.9.12 to satisfy OpenTUI 0.9.18's peer range (^1.9.12). Remove only after upstream ranges include fixed versions; Seroval compatibility is covered by the Solid serializer regression test.",
   "repository": {
     "type": "git",
     "url": "https://github.com/ils15/pantheon-opencode.git"

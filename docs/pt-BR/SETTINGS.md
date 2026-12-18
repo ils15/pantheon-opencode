@@ -7,7 +7,21 @@ O Pantheon oferece uma interface TUI interativa e não destrutiva dentro do Open
 presente na **tela inicial (Home)**, **autocomplete de comandos**, **barra lateral da
 sessão**, **Mission Control Cockpit (`/pantheon-cockpit`)**, **`/pantheon-settings`**,
 **`/pantheon-artifacts`**, **`/pantheon-todo`** e no **OpenCode Desktop Cockpit**
-(`TitlebarItem`, `ComposerPill` e `SettingsPage`).
+reduzido e somente leitura (Psychoscript `src/plugins/tui/gui/plugin.toml`:
+`TitlebarItem`, `ComposerPill`, `SettingsPage`, `Panel`/comandos/diálogos
+abastecidos pelo envelope loopback `PANTHEON_COCKPIT=1` e artefatos confinados
+do workspace). O plugin pede apenas a capability `network` (o Desktop pede para habilitar o
+plugin e lista a capability), suficiente para o caminho loopback somente
+leitura; `server-write` fica intencionalmente omitida enquanto a validação no
+Desktop v2.6.0 real estiver pendente. O RPC de servidor `pantheon.bridge` é
+registrado no servidor (Fase 0.6, `RpcDomain.register`, feature-detect), mas
+escritas da GUI continuam desabilitadas por padrão e exigem `cockpitRpc: true`
+explícito, aprovação da capability `server-write` do host (o único portão RPC;
+sem auth do Pantheon) e probe bem-sucedido. Prefs da janela usam o `Store` do
+host (`prefs`); o `saveSettings` do servidor grava uma cópia separada permitida
+em plugin storage `pantheon.gui.settings`. Artefatos são somente Markdown sob
+`.pantheon/deepwork`, `.pantheon/reports`, `docs/adr`. A validação manual no
+OpenCode Desktop v2.6.0 continua pendente.
 
 ---
 
@@ -30,7 +44,7 @@ sessão**, **Mission Control Cockpit (`/pantheon-cockpit`)**, **`/pantheon-setti
 | Comando | Alias / Paleta | O que abre |
 |---|---|---|
 | `/pantheon-settings` | `Pantheon: Settings` | Janela interativa de 10 abas (`docked` / `dialog` / `fullscreen`, incluindo **Atualizações** & **Changelog**) |
-| `/pantheon-cockpit` | `/cockpit` · `Pantheon: Mission Control Cockpit` | Cockpit de Controle em 3 páginas (`Visão Geral`, `Equipe`, `Segurança & Passos` — esta última também carrega seções somente leitura de Deepwork, Waterfall e Auditoria abaixo da dobra) — também abre o painel de 6 abas no Desktop, com seções espelhadas |
+| `/pantheon-cockpit` | `/cockpit` · `Pantheon: Mission Control Cockpit` | Cockpit de Controle em 3 páginas (`Visão Geral`, `Equipe`, `Segurança & Passos` — esta última também carrega seções somente leitura de Deepwork, Waterfall e Auditoria abaixo da dobra) — também abre o Cockpit Psychoscript reduzido e somente leitura de 6 abas no Desktop (validação Desktop v2.6.0 pendente) |
 | `/pantheon-artifacts` | `/artifacts` · `Pantheon: Docs & Planos` | Leitor em tela cheia (`ui.router` `<scrollbox>`) e modal para `Plano`, `Relatório` e `Decisão (ADR)` com busca e progresso `[feitos/total]` |
 | `/pantheon-todo` | `Pantheon: Tarefas` | Painel interativo de Tarefas da sessão com texto quebrado, filtro (`f`) e atualização ao vivo |
 
@@ -191,8 +205,10 @@ Dois grupos somente leitura aparecem abaixo, rotulados como o que são:
   páginas (`Overview`, `Equipe` Gantt + trilha semântica, `Segurança & Passos` Gate Matrix;
   IDs de aba `swarm` e `flightdeck` inalterados)
   navegável via `1–3` / `Tab` ou clicando no selo `◈ Cockpit` da tela inicial.
-  Abaixo da dobra de `Segurança & Passos`, três seções somente leitura espelham
-  a aba **Segurança & Passos** do Cockpit Desktop:
+  Abaixo da dobra de `Segurança & Passos`, três seções somente leitura da TUI
+  (a aba **Segurança & Passos** do Cockpit Psychoscript reduzido no Desktop
+  mostra apenas resumos persistidos de ledger/prontidão; estas seções não são
+  espelhadas lá):
 
   - **Planos Deepwork** — cada plano `plan.json` como `[feitas/total]`, selo de
     decisões pendentes, contagem de bloqueadas/falhas e carimbo `updated=`;
@@ -228,11 +244,16 @@ Dois grupos somente leitura aparecem abaixo, rotulados como o que são:
 
 ![Cockpit Mission Control — aba Segurança & Passos](../assets/tui/cockpit-flightdeck.png)
 
-![Seção Planos Deepwork do Cockpit Desktop, rolada para a vista](../assets/gui/cockpit-deepwork.png)
+> **Capturas legadas do Desktop:** as três imagens abaixo são capturas
+> Electron/SolidJS pré-v2.6 mantidas como histórico; não representam a
+> renderização Psychoscript atual e ficam pendentes de regeneração na
+> validação manual do Desktop v2.6.0.
 
-![Seção de spans Waterfall do Cockpit Desktop, rolada para a vista](../assets/gui/cockpit-waterfall.png)
+![Captura legada pré-v2.6 da seção Planos Deepwork do Cockpit Desktop](../assets/gui/cockpit-deepwork.png)
 
-![Seção Auditoria do Cockpit Desktop, rolada para a vista](../assets/gui/cockpit-audit.png)
+![Captura legada pré-v2.6 da seção Waterfall do Cockpit Desktop](../assets/gui/cockpit-waterfall.png)
+
+![Captura legada pré-v2.6 da seção Auditoria do Cockpit Desktop](../assets/gui/cockpit-audit.png)
 
 - **`What's New`:** card paginado exibido automaticamente uma vez ao atualizar a
   versão, com navegação (`‹ Anterior` / `Próxima ›`) e botão dedicado
@@ -249,3 +270,149 @@ Dois grupos somente leitura aparecem abaixo, rotulados como o que são:
 - **Sidebar ao vivo & Painel Dispatch:** acompanhe tokens, cache e custo de cada
   subagente clicando no bloco **Dispatch** da sidebar — veja
   [OpenCode 2.x](../opencode.md#dispatch-sidebar-block).
+
+---
+
+## 4. Caps de Contexto, Auto-Compaction & `limit.context` do OpenCode 2.6.0
+
+- **Caps de contexto / auto-compaction do host (v2.6.0):** o host aplica caps
+  de contexto do provedor com compaction automática em torno dos padrões
+  reportados — Claude **432k** de contexto / auto-compact perto de **367.2k**, e
+  OpenAI **GPT-6.1+** **500k** / **272k**. São padrões do host, não configurações
+  do Pantheon; o Pantheon nunca substitui o resumo de compaction do host.
+- **Flags de opt-out:** desative os caps do host por provedor com
+  `-opencode.provider.claude-context-caps` (Claude) ou
+  `-opencode.provider.openai-context-caps` (OpenAI).
+- **`limit.context`:** o medidor de Contexto da Sidebar e o Cockpit do Pantheon
+  leem a janela dos metadados do host/modelo (`model.limit.context`, via
+  catálogo de modelos do host) em vez de uma constante fixa; quando o limite é
+  desconhecido, o medidor omite percentual/limite em vez de inventar um.
+- **Payloads de compaction idle/Fold:** `session.hook("compaction")` aceita os
+  dois carregadores de id (`sessionID` e `session.id`), valida `messages`/`system`
+  antes de mutar, preserva a injeção de contexto existente nos formatos
+  conhecidos e é **no-op total** em formatos Fold/idle desconhecidos (sem poda,
+  sem injeção, sem throw). `messages` malformado ou `system` objeto nunca é
+  mutado.
+- **Gate manual do host 2.6.0:** o payload real do hook deve ser re-medido no
+  OpenCode v2.6.0 antes de declarar suporte medido. Ative o canary shape-only
+  com `PANTHEON_COMPACTION_CANARY=1`; ele anexa uma linha `[compaction-canary]`
+  (chaves do payload, tipos de id-carrier, tipos/tamanhos de canal — nunca
+  valores ou segredos) em `.pantheon/logs/hooks.log`. É inerte por padrão
+  (`0`/`false`/`off`/`no` também desativam).
+
+---
+
+## 5. Ponte de Automações do Host (`ctx.experimental.automation` / `/automation`)
+
+- **Feature-detectada (OpenCode 2.4.1+ / 2.6.0):** o módulo
+  `src/pantheon/host-automations-bridge.ts` espelha entradas de
+  `.pantheon/schedules.json` para a API de automações do host
+  (`ctx.experimental.automation`) apenas quando `create`, `list` e `delete` são
+  chamáveis; `update` é opcional e verificado antes do uso. Em hosts sem a API
+  a ponte é inerte: sem escritas no store, sem marcadores, sem tool registrada,
+  sem log de descoberta, e o scheduler próprio
+  `src/pantheon/trigger-scheduler.ts` mantém o comportamento legado inalterado.
+- **Invocação explícita (sem automação silenciosa):** o setup do plugin
+  constrói a ponte sem I/O e registra a tool `pantheon_host_automations`
+  (ação `status` padrão, `sync` ou `import`) apenas quando a API de automações
+  do host existe. O setup nunca sincroniza nem cria automações do host sozinho.
+  `status` reporta capacidades/dica sem chamadas ao host, `sync` espelha os
+  schedules locais, `import` adota automações geridas pelo Pantheon. Reload/
+  dispose limpa a ponte e a tool; a dica de descoberta (`[host-automations]`
+  em `.pantheon/logs/hooks.log`, apenas métodos) é registrada uma vez por
+  ciclo de setup e não registra nada em hosts legados.
+- **Escopo por workspace/diretório:** todo `list`/`create` no host carrega
+  `directory: <diretório resolvido do workspace>`; `Info.directory` e
+  `Info.projectID` listados são verificados antes de update, delete, adoção ou
+  import, e matching/sweep de órfãos/import são filtrados pelo escopo
+  verificado. Quando o host retorna `Info.directory` (e `Info.projectID` em
+  ambos os lados), dois worktrees ou checkouts que compartilham um `projectID`
+  nunca colidem em `pantheon:<scheduleId>` nem apagam/adotam o job um do outro;
+  quando um `Info` listado omite esses campos, a consulta `list({ directory })`
+  escopada é a fronteira de isolamento, então o isolamento entre worktrees
+  passa a depender de o host honrar essa consulta.
+- **Mapeamento:** schedules `cron` viram triggers `cron` do host com timezone
+  explícito — o Pantheon resolve timezone ausente para `UTC`, então o `tz`
+  encaminhado é `timezone ?? "UTC"`. `intervalMs` vira trigger `every` usando a
+  gramática `DurationString` do host com precisão de milissegundos
+  (`1.5 seconds`, `500 millis`; sem arredondar para cima em segundos inteiros),
+  também carregando `tz` explícito (`timezone ?? "UTC"`) para casar com o
+  `Info.tz` resolvido pelo host e manter o hash estável. Ações mapeiam apenas
+  de payloads explícitos no formato do host:
+  `kind: "shell"` com `payload.command`, `kind: "code"` com
+  `payload.code`/`args`, e `kind: "prompt"` com `payload.prompt`
+  (`to`/`session`/`subagent` opcionais). Eventos internos do PantheonBus
+  (`on`) e outros tipos de ação não são espelhados e permanecem no scheduler
+  do Pantheon. O id do schedule precisa casar com
+  `^[A-Za-z0-9][A-Za-z0-9._-]*$` antes de montar o nome no host.
+- **Idempotência:** as automações do host usam o nome determinístico
+  `pantheon:<scheduleId>`, e entradas espelhadas persistem `hostAutomationId`,
+  `hostAutomationHash` e `hostAutomationSyncedAt` em `schedules.json`.
+  Re-sincronizar cria apenas o que falta, atualiza mudanças no lugar quando o
+  host expõe `update` (senão apaga e recria), adota marcador perdido pelo nome
+  determinístico e remove duplicatas no host — syncs repetidos nunca duplicam
+  jobs. Sem `update`, quando o descritor listado no host já iguala a intenção
+  local, o marcador perdido é adotado no lugar sem delete/create/update. O hash
+  é calculado a partir do descritor real listado no host (normalizado), então
+  drift do host é detectado e restaurado no próximo sync. Falhas parciais
+  retornam `status: "partial"` com contagem `failed` exata em vez de `synced`
+  limpo.
+- **Exclusão e órfãos:** entradas espelhadas desabilitadas (ou cuja ação deixou
+  de mapear) têm a automação do host removida; reabilitar cria e espelha de
+  novo. Depois de processar as entradas locais, automações `pantheon:*` do host
+  dentro do escopo cujo schedule id não existe mais localmente são removidas
+  como `orphan`, então apagar uma entrada de `.pantheon/schedules.json` cola e
+  o import não a ressuscita. O import adota apenas entradas `pantheon:*` ativas
+  e dentro do escopo (rode `sync` após apagar entradas locais para fazer o
+  sweep primeiro). **Rode `import` antes do primeiro `sync`:** o sync trata o
+  store local como autoritativo, então sincronizar um `.pantheon/schedules.json`
+  novo ou vazio faz sweep (apaga) automações `pantheon:*` já existentes no host
+  e dentro do escopo que não estejam representadas localmente; o `import` é o
+  que as adota primeiro.
+- **Payloads espelhados e privacidade:** payloads `shell` (comando), `code` e
+  `prompt` (mais timeout/alvo opcionais) são armazenados pelo serviço de
+  automações do host e ficam visíveis pelo comando/ferramentas `/automation` do
+  host. O Pantheon registra apenas a lista de métodos da dica de descoberta —
+  nunca payloads ou segredos. Não coloque segredos em payloads espelhados a
+  menos que o store de automações do host seja um lugar aceitável para eles.
+- **Fonte única de agendamento:** uma entrada espelhada (com
+  `hostAutomationId`) é ignorada pelo scheduler do Pantheon — sem timer local,
+  sem inscrição em eventos, e `fire()` retorna `skipped_mirrored`. Entradas não
+  espelhadas mantêm o timer legado. Um `TriggerScheduler` em execução é
+  notificado após escritas da ponte e recarrega o store (`reloadFromStore()`,
+  também executado no `start()`), limpando temporizadores/inscrições de
+  entradas recém-espelhadas; seu persist relê o disco e trata marcadores do
+  host (e entradas só presentes no disco) como autoritativos, então um
+  scheduler vivo nunca dispara duas vezes uma entrada espelhada nem apaga
+  marcadores. Ordem segura: sync/import antes de iniciar o scheduler, ou a
+  qualquer momento enquanto ele roda (a notificação recarrega); após editar
+  `schedules.json` à mão, rode um sync/notify ou reinicie o scheduler.
+- **Mapeamento de timeout:** um `wallClockMs` explícito no schedule do Pantheon
+  vira o campo `timeout` da ação do host como duração (por exemplo
+  `"90 seconds"`, ou `"1.5 seconds"` para segundos não inteiros), com mínimo de
+  1 segundo. Ações shell são limitadas ao teto de shell em primeiro plano do
+  host 2.6.0 (10 minutos, 600 segundos); o OpenCode 2.6 não limita mais
+  automações de código ao antigo padrão de 30s, então timeouts explícitos
+  maiores de código são preservados. Sem `wallClockMs`, o padrão do host
+  prevalece — o Pantheon não inventa timeout. O schema offline 2.4.1 é anterior
+  ao campo `timeout` do 2.6, então esse mapeamento é estrutural e é validado no
+  host 2.6.0 no gate manual abaixo.
+- **Status/timezone no import:** automações do host com `status` `paused`/`done`
+  são ignoradas (nunca importadas como habilitadas); apenas `active` é adotada.
+  Uma automação pausada no host continua pausada no sync — a entrada local fica
+  desabilitada/ausente para o job não disparar em lugar nenhum, e o host é dono
+  de reabilitá-la. O timezone usa o `tz` do trigger com fallback para `Info.tz`;
+  automação `cron` sem timezone recuperável é rejeitada (`missing-timezone`). O
+  contador `failed` do resumo de import é reservado (entradas malformadas/
+  estrangeiras são reportadas em `skipped` com motivo).
+- **Descoberta de `/automation`:** o host é dono do comando `/automation` e das
+  ferramentas de automação; o Pantheon não registra slash command conflitante
+  e apenas registra uma dica quando a API de automações existe.
+- **Gate manual de validação no host 2.6.0:** antes de declarar suporte medido,
+  verifique em um host OpenCode v2.6.0 real que `create`/`list`/`delete` (e
+  `update` quando conectado) fazem round-trip, que o escopo por `directory` e os
+  campos `Info.directory`/`projectID`/`status`/`tz` se comportam como
+  documentado, que os campos `update` e `timeout` (não confirmados offline — o
+  schema local 2.4.1 é anterior a eles) são aceitos no payload da ação
+  pretendida, que durações com fração de segundo são aceitas e que
+  `/automation` lista os jobs espelhados sem agendamento duplicado.
