@@ -333,7 +333,11 @@ test('installed tarball runs postinstall legacy cleanup and serves native plugin
 
     const installedRoot = unpackInstalledPackage(tarball, work)
     const installedManifest = JSON.parse(readFileSync(join(installedRoot, 'package.json'), 'utf8'))
-    assert.equal(installedManifest.bin, undefined, 'retired bin CLI must not ship in package.json')
+    assert.deepEqual(
+      installedManifest.bin,
+      { 'pantheon-mcp': './src/mcp/pantheon-mcp-server.mjs' },
+      'only pantheon-mcp bin may ship in package.json (retired CLI must remain absent)',
+    )
     assert.equal(
       existsSync(join(installedRoot, 'opencode.json')),
       false,
