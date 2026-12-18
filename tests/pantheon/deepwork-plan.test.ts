@@ -357,6 +357,40 @@ describe('pantheon_deepwork Tool execution', () => {
       // List
       const listResult = await tool.execute({ action: 'list' }, context)
       assert.match(listResult.output, /dash-ui/)
+
+      // Re-init without force must fail and preserve existing done state
+      await assert.rejects(
+        () =>
+          tool.execute(
+            {
+              action: 'init',
+              slug: 'dash-ui',
+              title: 'Overwritten Title',
+              tasks: [{ id: 'T01', title: 'Reset task' }],
+            },
+            context,
+          ),
+        /já existe.*force=true/s,
+      )
+      const preserved = await readPlan(dir, 'dash-ui')
+      assert.equal(preserved?.title, 'Dashboard UI Modernization')
+      assert.equal(preserved?.tasks[0]?.state, 'done')
+
+      // Explicit force=true permits overwriting the plan
+      const forcedResult = await tool.execute(
+        {
+          action: 'init',
+          slug: 'dash-ui',
+          title: 'Overwritten Title',
+          tasks: [{ id: 'T01', title: 'Reset task' }],
+          force: true,
+        },
+        context,
+      )
+      assert.match(forcedResult.output, /Overwritten Title/)
+      const overwritten = await readPlan(dir, 'dash-ui')
+      assert.equal(overwritten?.title, 'Overwritten Title')
+      assert.equal(overwritten?.tasks[0]?.state, 'pending')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

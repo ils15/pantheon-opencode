@@ -13,6 +13,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+## [v2.8.3] - 2026-12-18
+
+### 🆕 What's New
+- **Headless Gate 1 Guard** — `PANTHEON_NON_INTERACTIVE` blocks direct `question` tool calls in unattended runs
+- **Deepwork Init Protection** — `pantheon_deepwork init` refuses to overwrite existing plans without `force: true`
+
+### Fixed
+- **headless** — fail fast on `question` in `tool.execute.before` under `PANTHEON_NON_INTERACTIVE` so runs do not assume approval
+- **deepwork** — guard `pantheon_deepwork init` inside `withPlanLock` against overwriting existing plans unless `force: true` is set
 ## [v2.8.2] - 2026-12-18
 
 ### 🆕 What's New

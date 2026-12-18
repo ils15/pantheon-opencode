@@ -53,6 +53,7 @@ const DeepworkToolInputSchema = z.object({
   decisionId: z.string().optional(),
   choice: z.string().optional(),
   summary: z.string().optional(),
+  force: z.boolean().optional(),
 })
 
 export type DeepworkToolInput = z.infer<typeof DeepworkToolInputSchema>
@@ -135,6 +136,10 @@ export function createDeepworkTool(cwd = process.cwd()): V2ToolDef {
           type: 'string',
           description: 'Summary of results or deliverable for a completed task.',
         },
+        force: {
+          type: 'boolean',
+          description: 'Explicitly allow init to overwrite an existing Deepwork plan.',
+        },
       },
       required: [],
     },
@@ -186,11 +191,23 @@ export function createDeepworkTool(cwd = process.cwd()): V2ToolDef {
         )
 
         await withPlanLock(effectiveCwd, slug, async () => {
+          const existingPlan = await readPlan(effectiveCwd, slug)
+          if (existingPlan && !parsed.force) {
+            const doneCount = existingPlan.tasks.filter((t) => t.state === 'done').length
+            throw new Error(
+              `Plano de Deepwork '${slug}' já existe em .pantheon/deepwork/${slug}/plan.json (${doneCount}/${existingPlan.tasks.length} tarefas concluídas). Use 'status' para inspecionar ou passe force=true explicitamente para sobrescrever.`,
+            )
+          }
           await writePlan(effectiveCwd, initialPlan)
           await appendJournal(effectiveCwd, slug, {
             type: 'plan_created',
             timestamp: new Date().toISOString(),
-            payload: { slug, title: initialPlan.title, tasks_count: initialPlan.tasks.length },
+            payload: {
+              slug,
+              title: initialPlan.title,
+              tasks_count: initialPlan.tasks.length,
+              ...(existingPlan ? { forced: true } : {}),
+            },
           })
         })
 
