@@ -318,6 +318,16 @@ test('T10: normalizeCapability matrix', () => {
     variant: 'low',
     clamped: true,
   })
+  // gpt-6 / gpt-6.2 family
+  assert.deepEqual(presets.normalizeCapability('openai/gpt-6.2-sol', 'medium'), {
+    variant: 'medium',
+    clamped: false,
+  })
+  assert.deepEqual(presets.normalizeCapability('opencode-go/gpt-6.2-sol', 'high'), {
+    variant: 'high',
+    clamped: false,
+  })
+  assert.equal(presets.hasVision('openai/gpt-6.2-sol'), true)
   assert.deepEqual(presets.normalizeCapability('openai/gpt-5.6', 'high'), {
     variant: 'medium',
     clamped: true,

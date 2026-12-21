@@ -28901,6 +28901,9 @@ var CAPABILITY_TABLE = [
   { prefix: "gpt-5.6-luna-fast", maxEffort: "low", stripEffort: false, vision: true },
   { prefix: "gpt-5.6-luna", maxEffort: "low", stripEffort: false, vision: true },
   { prefix: "gpt-5.6", maxEffort: "medium", stripEffort: false, vision: true },
+  // gpt-6 / gpt-6.2 family (OpenAI / opencode-go)
+  { prefix: "gpt-6.2-sol", maxEffort: "high", stripEffort: false, vision: true },
+  { prefix: "gpt-6", maxEffort: "high", stripEffort: false, vision: true },
   // o-series are multimodal (models.dev input: text+image+pdf)
   { prefix: "o1", maxEffort: "high", stripEffort: false, vision: true },
   { prefix: "o3", maxEffort: "high", stripEffort: false, vision: true },
