@@ -331,22 +331,22 @@ test('TUI and Desktop surface verification, timestamps, wait reason, and owner i
   assert.match(blockedTui, /verify=2\/2fail/)
   assert.match(blockedTui, /blockReason=missing_verification_evidence/)
   assert.match(blockedTui, /owner=@hephaestus/)
-  assert.match(
-    blockedTui,
-    new RegExp(`lastMutationAt=${BASE_MUTATION_ISO.replace(/[:.]/g, '\\$&')}`),
+  assert.ok(
+    blockedTui.includes(`lastMutationAt=${BASE_MUTATION_ISO}`),
+    `expected lastMutationAt=${BASE_MUTATION_ISO} in: ${blockedTui}`,
   )
   assert.doesNotMatch(blockedTui, /lastVerifiedAt=/)
 
   assert.match(desktopText, /verify: 2 attempts \/ 2 fail/)
   assert.match(desktopText, /blockReason=missing_verification_evidence/)
   assert.match(desktopText, /owner=@hephaestus/)
-  assert.match(
-    desktopText,
-    new RegExp(`lastMutationAt=${BASE_MUTATION_ISO.replace(/[:.]/g, '\\$&')}`),
+  assert.ok(
+    desktopText.includes(`lastMutationAt=${BASE_MUTATION_ISO}`),
+    `expected lastMutationAt=${BASE_MUTATION_ISO} in desktopText`,
   )
-  assert.match(
-    desktopText,
-    new RegExp(`lastVerifiedAt=${BASE_VERIFIED_ISO.replace(/[:.]/g, '\\$&')}`),
+  assert.ok(
+    desktopText.includes(`lastVerifiedAt=${BASE_VERIFIED_ISO}`),
+    `expected lastVerifiedAt=${BASE_VERIFIED_ISO} in desktopText`,
   )
 
   const waitingTui = formatStepDetail(SHARED_STEPS_FIXTURE[3])
