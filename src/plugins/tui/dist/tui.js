@@ -5805,18 +5805,57 @@ function formatBestOfNOutcome(outcome) {
 		outcome.status ? `status=${outcome.status}` : void 0
 	].filter(Boolean).join(" ");
 }
+function formatStepTimestamp(value) {
+	if (typeof value !== "number" || !Number.isFinite(value)) return void 0;
+	try {
+		return new Date(value).toISOString();
+	} catch {
+		return String(value);
+	}
+}
+/**
+* Derive explicit wait/blocked reason and next-action owner for a step (pure).
+* Returns empty fields when the step is not waiting/blocked — never invents reasons.
+*/
+function formatStepWaitContext(step) {
+	if (step.blockReason) return {
+		reason: `blockReason=${step.blockReason}`,
+		...step.agent ? { owner: step.agent } : {}
+	};
+	if (step.blockedBy && step.blockedBy.length > 0) return {
+		reason: `blockedBy=${step.blockedBy.join(",")}`,
+		...step.agent ? { owner: step.agent } : {}
+	};
+	if (step.state === "pending" && step.dependsOn && step.dependsOn.length > 0) return {
+		reason: `waitingOn=${step.dependsOn.join(",")}`,
+		...step.agent ? { owner: step.agent } : {}
+	};
+	if (step.state === "blocked" || step.state === "rolled_back") return {
+		reason: "awaiting_remediation",
+		...step.agent ? { owner: step.agent } : {}
+	};
+	return {};
+}
 /**
 * One-line detail row for a Flightdeck task step (pure: no I/O, no JSX).
 * Best-of-N is intentionally not a segment here: `cockpit.tsx` renders it
 * once on its own dedicated detail line via `formatBestOfNOutcome`.
 */
 function formatStepDetail(step) {
+	const verify = step.verificationAttempts !== void 0 ? `verify=${step.verificationAttempts}${step.verificationFailures !== void 0 ? `/${step.verificationFailures}fail` : ""}` : void 0;
+	const wait = formatStepWaitContext(step);
+	const lastMutationAt = formatStepTimestamp(step.lastMutationAt);
+	const lastVerifiedAt = formatStepTimestamp(step.lastVerifiedAt);
 	return [
 		`mutated=${step.mutatedCount}`,
 		step.hops !== void 0 ? `hops=${step.hops}` : void 0,
 		formatStepTokens(step),
+		verify,
 		step.receiptId ? `receipt=${step.receiptId}` : void 0,
-		step.blockReason ? `blockReason=${step.blockReason}` : step.blockedBy && step.blockedBy.length > 0 ? `blockedBy=${step.blockedBy.join(",")}` : void 0,
+		wait.reason,
+		wait.owner ? `owner=@${wait.owner}` : void 0,
+		lastMutationAt ? `lastMutationAt=${lastMutationAt}` : void 0,
+		lastVerifiedAt ? `lastVerifiedAt=${lastVerifiedAt}` : void 0,
 		step.updatedAt ? `updatedAt=${step.updatedAt}` : void 0
 	].filter(Boolean).join("  ");
 }
@@ -5951,6 +5990,10 @@ function loadStepEntries(workspaceDir) {
 				...typeof s.hops === "number" && Number.isFinite(s.hops) && s.hops >= 0 ? { hops: s.hops } : {},
 				...typeof s.tokensIn === "number" || s.tokensIn === null ? { tokensIn: s.tokensIn } : {},
 				...typeof s.tokensOut === "number" || s.tokensOut === null ? { tokensOut: s.tokensOut } : {},
+				...typeof s.verificationAttempts === "number" && Number.isFinite(s.verificationAttempts) && s.verificationAttempts >= 0 ? { verificationAttempts: s.verificationAttempts } : {},
+				...typeof s.verificationFailures === "number" && Number.isFinite(s.verificationFailures) && s.verificationFailures >= 0 ? { verificationFailures: s.verificationFailures } : {},
+				...typeof s.lastMutationAt === "number" && Number.isFinite(s.lastMutationAt) ? { lastMutationAt: s.lastMutationAt } : s.lastMutationAt === null ? { lastMutationAt: null } : {},
+				...typeof s.lastVerifiedAt === "number" && Number.isFinite(s.lastVerifiedAt) ? { lastVerifiedAt: s.lastVerifiedAt } : s.lastVerifiedAt === null ? { lastVerifiedAt: null } : {},
 				...typeof s.receiptId === "string" ? { receiptId: s.receiptId } : {},
 				hasBaselineTree: typeof s.baselineTree === "string" && s.baselineTree.length === 40,
 				...loadStepDependencyField(s, "dependsOn"),
@@ -6105,6 +6148,51 @@ const REVIEW_VERDICT_DETAIL_RE = /^(APPROVE_WITH_NOTES|APPROVE|BLOCK):\s*([\s\S]
 * Verdict + summary split the persisted flattened detail; lens breakdowns
 * appear only when the record carries findings with `lens` fields.
 */
+/**
+* Classify a review verdict entry into an explicit display status distinguishing
+* review-in-progress, blocked, fix-requested, fix-started, stalled, and complete.
+* Pure; never invents a remediation state when absent.
+*/
+function formatReviewVerdictStatus(entry) {
+	const rs = entry.remediationState;
+	if (rs === "dispatch_failed") return "stalled:dispatch-failed";
+	if (rs === "cap_exhausted") return "blocked:cap-exhausted";
+	if (rs === "start_confirmed") return "fix-started";
+	if (rs === "fix_requested") return "fix-requested";
+	if (entry.verdict === "BLOCK") return "blocked";
+	if (entry.verdict === "APPROVE" || entry.verdict === "APPROVE_WITH_NOTES") return entry.canApprove === false ? "cannot-approve" : "approved";
+	return "review-in-progress";
+}
+/**
+* Compact metadata line for a `review:verdict` audit entry. Includes only
+* optional fields actually recorded on the event — legacy summary-only records
+* return `''` so nothing is fabricated.
+*/
+function formatReviewVerdictMeta(entry) {
+	const parts = [];
+	if (entry.remediationState) parts.push(`state=${entry.remediationState}`);
+	if (entry.remediationAttempt !== void 0) parts.push(`attempt=${entry.remediationAttempt}${entry.maxRemediations !== void 0 ? `/${entry.maxRemediations}` : ""}`);
+	if (typeof entry.syntheticTriggered === "boolean") parts.push(`synthetic=${entry.syntheticTriggered ? "yes" : "no"}`);
+	if (typeof entry.canApprove === "boolean") parts.push(`canApprove=${entry.canApprove ? "yes" : "no"}`);
+	if (entry.intentMismatch === true) parts.push("intentMismatch=yes");
+	if (entry.blockReason) parts.push(`blockReason=${entry.blockReason}`);
+	if (entry.controlMode) parts.push(`controlMode=${entry.controlMode}`);
+	return parts.join(" · ");
+}
+function extractReviewVerdictMeta(source) {
+	const text = (v) => typeof v === "string" && v.trim() ? v.trim() : void 0;
+	const nonNeg = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.trunc(v) : void 0;
+	return {
+		...text(source.remediationState) ? { remediationState: text(source.remediationState) } : {},
+		...nonNeg(source.remediationAttempt) !== void 0 ? { remediationAttempt: nonNeg(source.remediationAttempt) } : {},
+		...nonNeg(source.maxRemediations) !== void 0 ? { maxRemediations: nonNeg(source.maxRemediations) } : {},
+		...typeof source.syntheticTriggered === "boolean" ? { syntheticTriggered: source.syntheticTriggered } : {},
+		...typeof source.canApprove === "boolean" ? { canApprove: source.canApprove } : {},
+		...source.intentMismatch === true ? { intentMismatch: true } : {},
+		...text(source.blockReason) ? { blockReason: text(source.blockReason) } : {},
+		...text(source.controlMode) ? { controlMode: text(source.controlMode) } : {}
+	};
+}
 function buildReviewVerdictEntries(events, limit = COCKPIT_AUDIT_RECENT_LIMIT) {
 	const cap = Math.max(0, Math.min(50, Math.trunc(Number.isFinite(limit) ? limit : COCKPIT_AUDIT_RECENT_LIMIT)));
 	return events.filter((ev) => ev.kind === "review:verdict").sort((a, b) => b.timestamp - a.timestamp || a.agent.localeCompare(b.agent)).slice(0, cap).map((ev) => {
@@ -6128,6 +6216,7 @@ function buildReviewVerdictEntries(events, limit = COCKPIT_AUDIT_RECENT_LIMIT) {
 			count: group.count,
 			ruleIds: group.ruleIds
 		}));
+		const meta = extractReviewVerdictMeta(ev);
 		return {
 			verdict,
 			summary,
@@ -6135,7 +6224,8 @@ function buildReviewVerdictEntries(events, limit = COCKPIT_AUDIT_RECENT_LIMIT) {
 			timestamp: ev.timestamp,
 			severity: ev.severity,
 			...findings.length > 0 ? { findings } : {},
-			...lensBreakdown.length > 0 ? { lensBreakdown } : {}
+			...lensBreakdown.length > 0 ? { lensBreakdown } : {},
+			...meta
 		};
 	});
 }
@@ -6257,7 +6347,8 @@ function loadPersistedCockpitEvents(workspaceDir) {
 					...(() => {
 						const findings = parseReviewFindings(parsed.findings);
 						return findings.length > 0 ? { findings } : {};
-					})()
+					})(),
+					...extractReviewVerdictMeta(parsed)
 				});
 			}
 		} catch {}
@@ -8423,40 +8514,54 @@ function CockpitView(props) {
 							get each() {
 								return auditVerdicts();
 							},
-							children: (v) => (() => {
-								var _el$151 = createElement("box"), _el$152 = createElement("text");
-								insertNode(_el$151, _el$152);
-								setProp(_el$151, "flexDirection", "column");
-								insert(_el$152, () => clipText(`  [${v.verdict}] @${v.agent}: ${v.summary}`, Math.max(10, innerWidth() - 2)));
-								insert(_el$151, createComponent(Show, {
-									get when() {
-										return (v.lensBreakdown?.length ?? 0) > 0;
-									},
-									get fallback() {
-										return (() => {
+							children: (v) => {
+								const statusLabel = formatReviewVerdictStatus(v);
+								const metaLine = formatReviewVerdictMeta(v);
+								const isError = v.severity === "error" || statusLabel === "blocked" || statusLabel.startsWith("blocked:") || statusLabel.startsWith("stalled:");
+								return (() => {
+									var _el$151 = createElement("box"), _el$152 = createElement("text");
+									insertNode(_el$151, _el$152);
+									setProp(_el$151, "flexDirection", "column");
+									insert(_el$152, () => clipText(`  [${v.verdict}] [${statusLabel}] @${v.agent}: ${v.summary}`, Math.max(10, innerWidth() - 2)));
+									insert(_el$151, createComponent(Show, {
+										when: metaLine !== "",
+										get children() {
 											var _el$153 = createElement("text");
-											insert(_el$153, () => `      ${t(I18N.cockpit.summaryOnlyNoLens, lang())}`);
+											insert(_el$153, () => clipText(`      ${metaLine}`, Math.max(10, innerWidth() - 6)));
 											effect((_$p) => setProp(_el$153, "fg", muted(), _$p));
 											return _el$153;
-										})();
-									},
-									get children() {
-										return createComponent(For, {
-											get each() {
-												return v.lensBreakdown ?? [];
-											},
-											children: (lens) => (() => {
+										}
+									}), null);
+									insert(_el$151, createComponent(Show, {
+										get when() {
+											return (v.lensBreakdown?.length ?? 0) > 0;
+										},
+										get fallback() {
+											return (() => {
 												var _el$154 = createElement("text");
-												insert(_el$154, () => clipText(`      lens ${lens.lens}: ${lens.count} finding(s)${lens.ruleIds.length > 0 ? ` (${lens.ruleIds.join(", ")})` : ""}`, Math.max(10, innerWidth() - 6)));
+												insert(_el$154, () => `      ${t(I18N.cockpit.summaryOnlyNoLens, lang())}`);
 												effect((_$p) => setProp(_el$154, "fg", muted(), _$p));
 												return _el$154;
-											})()
-										});
-									}
-								}), null);
-								effect((_$p) => setProp(_el$152, "fg", v.severity === "error" ? errFg() : muted(), _$p));
-								return _el$151;
-							})()
+											})();
+										},
+										get children() {
+											return createComponent(For, {
+												get each() {
+													return v.lensBreakdown ?? [];
+												},
+												children: (lens) => (() => {
+													var _el$155 = createElement("text");
+													insert(_el$155, () => clipText(`      lens ${lens.lens}: ${lens.count} finding(s)${lens.ruleIds.length > 0 ? ` (${lens.ruleIds.join(", ")})` : ""}`, Math.max(10, innerWidth() - 6)));
+													effect((_$p) => setProp(_el$155, "fg", muted(), _$p));
+													return _el$155;
+												})()
+											});
+										}
+									}), null);
+									effect((_$p) => setProp(_el$152, "fg", isError ? errFg() : muted(), _$p));
+									return _el$151;
+								})();
+							}
 						});
 					}
 				}), _el$70);
@@ -8477,10 +8582,10 @@ function CockpitView(props) {
 						return exportNote();
 					},
 					children: (note) => (() => {
-						var _el$155 = createElement("text");
-						insert(_el$155, () => `✓ ${note()}`);
-						effect((_$p) => setProp(_el$155, "fg", success(), _$p));
-						return _el$155;
+						var _el$156 = createElement("text");
+						insert(_el$156, () => `✓ ${note()}`);
+						effect((_$p) => setProp(_el$156, "fg", success(), _$p));
+						return _el$156;
 					})()
 				}), null);
 				effect((_p$) => {

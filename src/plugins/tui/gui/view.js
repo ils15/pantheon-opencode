@@ -210,6 +210,153 @@ function isoTime(value) {
   return '—'
 }
 
+function formatStepTokens(rawStep) {
+  const step = asObject(rawStep)
+  const rawIn = safeGet(step, 'tokensIn')
+  const rawOut = safeGet(step, 'tokensOut')
+  const hasIn = rawIn !== undefined
+  const hasOut = rawOut !== undefined
+  const hops = asNumber(safeGet(step, 'hops'), NaN)
+  if (!hasIn && !hasOut) {
+    return Number.isFinite(hops) && hops > 0 ? 'tokens=unreported' : undefined
+  }
+  if (rawIn === null && rawOut === null) return 'tokens=unreported'
+  const direction = (value) =>
+    typeof value === 'number' && Number.isFinite(value) ? String(value) : 'unreported'
+  return `tokens=${direction(rawIn)}/${direction(rawOut)}`
+}
+
+function formatOrchestrationTokens(rawOrchestration) {
+  const orchestration = asObject(rawOrchestration)
+  const rawIn = safeGet(orchestration, 'tokensIn')
+  const rawOut = safeGet(orchestration, 'tokensOut')
+  const hops = asNumber(safeGet(orchestration, 'hops'), 0)
+  const hasIn = rawIn !== undefined
+  const hasOut = rawOut !== undefined
+  if (!hasIn && !hasOut) {
+    return hops > 0 ? 'unreported' : '—'
+  }
+  if (rawIn === null && rawOut === null) return 'unreported'
+  const direction = (value) =>
+    typeof value === 'number' && Number.isFinite(value) ? String(value) : 'unreported'
+  return `${direction(rawIn)}/${direction(rawOut)}`
+}
+
+function formatReviewVerdictStatus(rawVerdict) {
+  const entry = asObject(rawVerdict)
+  const rs = asText(safeGet(entry, 'remediationState'), '')
+  const verdict = asText(safeGet(entry, 'verdict'), '')
+  const canApprove = safeGet(entry, 'canApprove')
+  if (rs === 'dispatch_failed') return 'stalled:dispatch-failed'
+  if (rs === 'cap_exhausted') return 'blocked:cap-exhausted'
+  if (rs === 'start_confirmed') return 'fix-started'
+  if (rs === 'fix_requested') return 'fix-requested'
+  if (verdict === 'BLOCK') return 'blocked'
+  if (verdict === 'APPROVE' || verdict === 'APPROVE_WITH_NOTES') {
+    return canApprove === false ? 'cannot-approve' : 'approved'
+  }
+  return 'review-in-progress'
+}
+
+function formatReviewVerdictNode(ui, rawVerdict, index) {
+  const entry = asObject(rawVerdict)
+  const rawDetail = asText(safeGet(entry, 'detail'), '')
+  const detailMatch = /^(APPROVE_WITH_NOTES|APPROVE|BLOCK):\s*([\s\S]*)$/.exec(rawDetail)
+  const verdict =
+    asText(safeGet(entry, 'verdict'), '') || (detailMatch ? detailMatch[1] : 'unknown')
+  const summary =
+    asText(safeGet(entry, 'summary'), '') || (detailMatch ? detailMatch[2] : rawDetail)
+  const agent =
+    asText(safeGet(entry, 'agent'), '') || asText(safeGet(entry, 'targetAgent'), '') || 'themis'
+  const remediationState = asText(safeGet(entry, 'remediationState'), '')
+  const remediationAttempt = asNumber(safeGet(entry, 'remediationAttempt'), NaN)
+  const maxRemediations = asNumber(safeGet(entry, 'maxRemediations'), NaN)
+  const syntheticTriggered = safeGet(entry, 'syntheticTriggered')
+  const canApprove = safeGet(entry, 'canApprove')
+  const intentMismatch = safeGet(entry, 'intentMismatch')
+  const blockReason = asText(safeGet(entry, 'blockReason'), '')
+  const controlMode = asText(safeGet(entry, 'controlMode'), '')
+  const statusLabel = formatReviewVerdictStatus({
+    verdict,
+    remediationState,
+    canApprove,
+  })
+  const metaParts = []
+  if (remediationState.length > 0) metaParts.push(`state=${remediationState}`)
+  if (Number.isFinite(remediationAttempt)) {
+    metaParts.push(
+      `attempt=${remediationAttempt}${Number.isFinite(maxRemediations) ? `/${maxRemediations}` : ''}`,
+    )
+  }
+  if (typeof syntheticTriggered === 'boolean') {
+    metaParts.push(`synthetic=${syntheticTriggered ? 'yes' : 'no'}`)
+  }
+  if (typeof canApprove === 'boolean') {
+    metaParts.push(`canApprove=${canApprove ? 'yes' : 'no'}`)
+  }
+  if (intentMismatch === true) metaParts.push('intentMismatch=yes')
+  if (blockReason.length > 0) metaParts.push(`blockReason=${blockReason}`)
+  if (controlMode.length > 0) metaParts.push(`controlMode=${controlMode}`)
+  const isError =
+    asText(safeGet(entry, 'severity'), '') === 'error' ||
+    statusLabel === 'blocked' ||
+    statusLabel.startsWith('blocked:') ||
+    statusLabel.startsWith('stalled:')
+  const rows = [
+    ui.text(`[${verdict}] [${statusLabel}] @${agent}${summary.length > 0 ? `: ${summary}` : ''}`, {
+      size: 12,
+      weight: 'medium',
+      color: isError ? 'status-danger' : 'text-strong',
+      wrap: true,
+      selectable: true,
+    }),
+  ]
+  if (metaParts.length > 0) {
+    rows.push(
+      ui.text(metaParts.join(' · '), {
+        size: 11,
+        color: 'text-weak',
+        wrap: true,
+        selectable: true,
+      }),
+    )
+  }
+  const timestamp = safeGet(entry, 'timestamp')
+  if (timestamp !== undefined && timestamp !== null && timestamp !== '') {
+    rows.push(
+      ui.text(isoTime(timestamp), {
+        size: 10,
+        color: 'text-weak',
+        mono: true,
+      }),
+    )
+  }
+  return ui.col(
+    {
+      key: `verdict-${index}-${agent}`,
+      w: 'full',
+      gap: 2,
+      py: 6,
+      px: 8,
+      fill: 'bg-weak',
+      radius: 6,
+    },
+    rows,
+  )
+}
+
+function collectReviewVerdicts(snapshot) {
+  const direct = objectItems(safeGet(snapshot, 'reviewVerdicts'), 50)
+  if (direct.length > 0) return direct
+  const verdicts = objectItems(safeGet(snapshot, 'verdicts'), 50)
+  if (verdicts.length > 0) return verdicts
+  const audit = asObject(safeGet(snapshot, 'audit'))
+  const auditRecent = objectItems(safeGet(audit, 'verdictsRecent'), 50)
+  if (auditRecent.length > 0) return auditRecent
+  const events = objectItems(safeGet(snapshot, 'events'), 200)
+  return events.filter((ev) => asText(safeGet(ev, 'kind'), '') === 'review:verdict')
+}
+
 function formatStepLine(ui, rawStep, locale) {
   const step = asObject(rawStep)
   const state = asText(safeGet(step, 'state'), 'unknown') || 'unknown'
@@ -219,11 +366,25 @@ function formatStepLine(ui, rawStep, locale) {
   const details = []
   const dependsOn = stringItems(safeGet(step, 'dependsOn'), 100)
   const blockedBy = stringItems(safeGet(step, 'blockedBy'), 100)
+  const blockReason = asText(safeGet(step, 'blockReason'), '')
   if (dependsOn.length > 0) {
     details.push(`${tr(locale, 'depends on', 'depende de')}: ${dependsOn.join(', ')}`)
   }
   if (blockedBy.length > 0) {
     details.push(`${tr(locale, 'blocked by', 'bloqueado por')}: ${blockedBy.join(', ')}`)
+  }
+  if (state === 'pending' && dependsOn.length > 0 && blockedBy.length === 0 && !blockReason) {
+    details.push(`waitingOn=${dependsOn.join(',')}`)
+  }
+  if (
+    agent !== '—' &&
+    (state === 'blocked' ||
+      state === 'rolled_back' ||
+      blockedBy.length > 0 ||
+      blockReason.length > 0 ||
+      (state === 'pending' && dependsOn.length > 0))
+  ) {
+    details.push(`owner=@${agent}`)
   }
   const verificationAttempts = asNumber(safeGet(step, 'verificationAttempts'), NaN)
   if (Number.isFinite(verificationAttempts)) {
@@ -241,6 +402,8 @@ function formatStepLine(ui, rawStep, locale) {
   if (Number.isFinite(hops)) {
     details.push(`${tr(locale, 'hops', 'saltos')}: ${hops}`)
   }
+  const tokensText = formatStepTokens(step)
+  if (tokensText) details.push(tokensText)
   const receiptId = asText(safeGet(step, 'receiptId'), '')
   if (receiptId.length > 0) details.push(`receipt: ${receiptId}`)
   const objective = safeGet(step, 'objective')
@@ -259,7 +422,16 @@ function formatStepLine(ui, rawStep, locale) {
   }
   const cascadeReason = safeGet(step, 'cascadeReason')
   const cascadeReasonLength = asNumber(safeGet(step, 'cascadeReasonLength'), NaN)
-  if (typeof cascadeReason === 'string' && cascadeReason.length > 0) {
+  if (blockReason.length > 0) {
+    rows.push(
+      ui.text(`blockReason=${blockReason}`, {
+        size: 11,
+        color: 'status-danger',
+        wrap: true,
+        selectable: true,
+      }),
+    )
+  } else if (typeof cascadeReason === 'string' && cascadeReason.length > 0) {
     rows.push(
       ui.text(cascadeReason, { size: 11, color: 'text-weak', wrap: true, selectable: true }),
     )
@@ -276,11 +448,27 @@ function formatStepLine(ui, rawStep, locale) {
       ui.text(details.join(' · '), { size: 11, color: 'text-weak', wrap: true, selectable: true }),
     )
   }
+  const timestamps = [`updated ${isoTime(safeGet(step, 'updatedAt'))}`]
+  const lastMutationAt = safeGet(step, 'lastMutationAt')
+  if (
+    (typeof lastMutationAt === 'number' && Number.isFinite(lastMutationAt)) ||
+    (typeof lastMutationAt === 'string' && lastMutationAt.length > 0)
+  ) {
+    timestamps.push(`lastMutationAt=${isoTime(lastMutationAt)}`)
+  }
+  const lastVerifiedAt = safeGet(step, 'lastVerifiedAt')
+  if (
+    (typeof lastVerifiedAt === 'number' && Number.isFinite(lastVerifiedAt)) ||
+    (typeof lastVerifiedAt === 'string' && lastVerifiedAt.length > 0)
+  ) {
+    timestamps.push(`lastVerifiedAt=${isoTime(lastVerifiedAt)}`)
+  }
   rows.push(
-    ui.text(`updated ${isoTime(safeGet(step, 'updatedAt'))}`, {
+    ui.text(timestamps.join(' · '), {
       size: 10,
       color: 'text-weak',
       mono: true,
+      wrap: true,
     }),
   )
   return ui.col(
@@ -736,12 +924,15 @@ function renderFlightdeck(ui, state, rawSnapshot) {
   const waves = asArray(safeGet(graph, 'waves'), 200)
   const orchestration = asObject(safeGet(snapshot, 'orchestration'))
   const hops = asNumber(safeGet(orchestration, 'hops'), 0)
+  const tokensText = formatOrchestrationTokens(orchestration)
+  const reviewVerdicts = collectReviewVerdicts(snapshot)
   return [
     card(ui, tr(locale, 'Safety & Steps', 'Segurança & Passos'), [
       ui.row({ gap: 18, wrap: true }, [
         metric(ui, tr(locale, 'Steps', 'Passos'), steps.length),
         metric(ui, tr(locale, 'Waves', 'Ondas'), waves.length),
         metric(ui, tr(locale, 'Delegation hops', 'Saltos de delegação'), hops),
+        metric(ui, tr(locale, 'Tokens (in/out)', 'Tokens (in/out)'), tokensText),
       ]),
       asBool(safeGet(snapshot, 'stepsCorrupt'))
         ? ui.text(
@@ -779,6 +970,25 @@ function renderFlightdeck(ui, state, rawSnapshot) {
         { size: 11, color: 'text-weak', wrap: true },
       ),
     ]),
+    card(
+      ui,
+      `${tr(locale, 'Review verdicts', 'Vereditos de revisão')} (${reviewVerdicts.length})`,
+      [
+        reviewVerdicts.length === 0
+          ? ui.text(
+              tr(
+                locale,
+                'No review verdicts recorded yet.',
+                'Nenhum veredito de revisão registrado ainda.',
+              ),
+              { size: 12, color: 'text-weak' },
+            )
+          : ui.col(
+              { w: 'full', gap: 6 },
+              reviewVerdicts.map((entry, index) => formatReviewVerdictNode(ui, entry, index)),
+            ),
+      ],
+    ),
   ]
 }
 
@@ -1209,6 +1419,9 @@ module.exports = {
   glyphForState,
   toneForState,
   countSteps,
+  formatStepTokens,
+  formatOrchestrationTokens,
+  formatReviewVerdictStatus,
   renderCockpit,
   renderSettings,
   renderDiagnostics,

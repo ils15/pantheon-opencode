@@ -199,6 +199,15 @@ export interface CockpitLogEntry {
   readonly attentionCategory?: AttentionCategory
   /** Structured review findings when the record carries them (else absent). */
   readonly findings?: readonly CockpitReviewFindingEntry[]
+  /** Optional remediation/reconciliation metadata on `review:verdict` events. */
+  readonly remediationState?: string
+  readonly remediationAttempt?: number
+  readonly maxRemediations?: number
+  readonly syntheticTriggered?: boolean
+  readonly canApprove?: boolean
+  readonly intentMismatch?: boolean
+  readonly blockReason?: string
+  readonly controlMode?: string
 }
 
 /**
@@ -232,6 +241,14 @@ export interface CockpitStepEntry {
   /** `null`/absent means the host reported no usage — not zero cost. */
   readonly tokensIn?: number | null
   readonly tokensOut?: number | null
+  /** Number of `record_verification` calls (success and failure) for this step. */
+  readonly verificationAttempts?: number
+  /** Failed verification calls (`retries = verificationFailures`). */
+  readonly verificationFailures?: number
+  /** Timestamp (ms) of latest file mutation, or `null` when none recorded. */
+  readonly lastMutationAt?: number | null
+  /** Timestamp (ms) of latest verification run, or `null` when none recorded. */
+  readonly lastVerifiedAt?: number | null
   readonly receiptId?: string
   readonly hasBaselineTree: boolean
   readonly dependsOn?: readonly string[]
@@ -285,22 +302,75 @@ export function formatBestOfNOutcome(outcome: CockpitBestOfNOutcome): string {
     .join(' ')
 }
 
+function formatStepTimestamp(value: number | null | undefined): string | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined
+  try {
+    return new Date(value).toISOString()
+  } catch {
+    return String(value)
+  }
+}
+
+/**
+ * Derive explicit wait/blocked reason and next-action owner for a step (pure).
+ * Returns empty fields when the step is not waiting/blocked — never invents reasons.
+ */
+export function formatStepWaitContext(step: CockpitStepEntry): {
+  readonly reason?: string
+  readonly owner?: string
+} {
+  if (step.blockReason) {
+    return {
+      reason: `blockReason=${step.blockReason}`,
+      ...(step.agent ? { owner: step.agent } : {}),
+    }
+  }
+  if (step.blockedBy && step.blockedBy.length > 0) {
+    return {
+      reason: `blockedBy=${step.blockedBy.join(',')}`,
+      ...(step.agent ? { owner: step.agent } : {}),
+    }
+  }
+  if (step.state === 'pending' && step.dependsOn && step.dependsOn.length > 0) {
+    return {
+      reason: `waitingOn=${step.dependsOn.join(',')}`,
+      ...(step.agent ? { owner: step.agent } : {}),
+    }
+  }
+  if (step.state === 'blocked' || step.state === 'rolled_back') {
+    return {
+      reason: 'awaiting_remediation',
+      ...(step.agent ? { owner: step.agent } : {}),
+    }
+  }
+  return {}
+}
+
 /**
  * One-line detail row for a Flightdeck task step (pure: no I/O, no JSX).
  * Best-of-N is intentionally not a segment here: `cockpit.tsx` renders it
  * once on its own dedicated detail line via `formatBestOfNOutcome`.
  */
 export function formatStepDetail(step: CockpitStepEntry): string {
+  const verify =
+    step.verificationAttempts !== undefined
+      ? `verify=${step.verificationAttempts}${
+          step.verificationFailures !== undefined ? `/${step.verificationFailures}fail` : ''
+        }`
+      : undefined
+  const wait = formatStepWaitContext(step)
+  const lastMutationAt = formatStepTimestamp(step.lastMutationAt)
+  const lastVerifiedAt = formatStepTimestamp(step.lastVerifiedAt)
   return [
     `mutated=${step.mutatedCount}`,
     step.hops !== undefined ? `hops=${step.hops}` : undefined,
     formatStepTokens(step),
+    verify,
     step.receiptId ? `receipt=${step.receiptId}` : undefined,
-    step.blockReason
-      ? `blockReason=${step.blockReason}`
-      : step.blockedBy && step.blockedBy.length > 0
-        ? `blockedBy=${step.blockedBy.join(',')}`
-        : undefined,
+    wait.reason,
+    wait.owner ? `owner=@${wait.owner}` : undefined,
+    lastMutationAt ? `lastMutationAt=${lastMutationAt}` : undefined,
+    lastVerifiedAt ? `lastVerifiedAt=${lastVerifiedAt}` : undefined,
     step.updatedAt ? `updatedAt=${step.updatedAt}` : undefined,
   ]
     .filter(Boolean)
@@ -380,6 +450,15 @@ export interface CockpitReviewVerdictEntry {
   readonly severity: string
   readonly findings?: readonly CockpitReviewFindingEntry[]
   readonly lensBreakdown?: readonly CockpitReviewLensBreakdownEntry[]
+  /** Optional remediation/reconciliation metadata when recorded. */
+  readonly remediationState?: string
+  readonly remediationAttempt?: number
+  readonly maxRemediations?: number
+  readonly syntheticTriggered?: boolean
+  readonly canApprove?: boolean
+  readonly intentMismatch?: boolean
+  readonly blockReason?: string
+  readonly controlMode?: string
 }
 
 export interface CockpitApprovalsSummary {
@@ -717,6 +796,26 @@ function loadStepEntries(workspaceDir: string): StepLedgerLoad {
         ...(typeof s.tokensOut === 'number' || s.tokensOut === null
           ? { tokensOut: s.tokensOut }
           : {}),
+        ...(typeof s.verificationAttempts === 'number' &&
+        Number.isFinite(s.verificationAttempts) &&
+        s.verificationAttempts >= 0
+          ? { verificationAttempts: s.verificationAttempts }
+          : {}),
+        ...(typeof s.verificationFailures === 'number' &&
+        Number.isFinite(s.verificationFailures) &&
+        s.verificationFailures >= 0
+          ? { verificationFailures: s.verificationFailures }
+          : {}),
+        ...(typeof s.lastMutationAt === 'number' && Number.isFinite(s.lastMutationAt)
+          ? { lastMutationAt: s.lastMutationAt }
+          : s.lastMutationAt === null
+            ? { lastMutationAt: null }
+            : {}),
+        ...(typeof s.lastVerifiedAt === 'number' && Number.isFinite(s.lastVerifiedAt)
+          ? { lastVerifiedAt: s.lastVerifiedAt }
+          : s.lastVerifiedAt === null
+            ? { lastVerifiedAt: null }
+            : {}),
         ...(typeof s.receiptId === 'string' ? { receiptId: s.receiptId } : {}),
         hasBaselineTree: typeof s.baselineTree === 'string' && s.baselineTree.length === 40,
         ...loadStepDependencyField(s, 'dependsOn'),
@@ -936,6 +1035,87 @@ const REVIEW_VERDICT_DETAIL_RE = /^(APPROVE_WITH_NOTES|APPROVE|BLOCK):\s*([\s\S]
  * Verdict + summary split the persisted flattened detail; lens breakdowns
  * appear only when the record carries findings with `lens` fields.
  */
+/**
+ * Classify a review verdict entry into an explicit display status distinguishing
+ * review-in-progress, blocked, fix-requested, fix-started, stalled, and complete.
+ * Pure; never invents a remediation state when absent.
+ */
+export function formatReviewVerdictStatus(entry: {
+  readonly verdict: string
+  readonly remediationState?: string
+  readonly canApprove?: boolean
+}): string {
+  const rs = entry.remediationState
+  if (rs === 'dispatch_failed') return 'stalled:dispatch-failed'
+  if (rs === 'cap_exhausted') return 'blocked:cap-exhausted'
+  if (rs === 'start_confirmed') return 'fix-started'
+  if (rs === 'fix_requested') return 'fix-requested'
+  if (entry.verdict === 'BLOCK') return 'blocked'
+  if (entry.verdict === 'APPROVE' || entry.verdict === 'APPROVE_WITH_NOTES') {
+    return entry.canApprove === false ? 'cannot-approve' : 'approved'
+  }
+  return 'review-in-progress'
+}
+
+/**
+ * Compact metadata line for a `review:verdict` audit entry. Includes only
+ * optional fields actually recorded on the event — legacy summary-only records
+ * return `''` so nothing is fabricated.
+ */
+export function formatReviewVerdictMeta(entry: CockpitReviewVerdictEntry): string {
+  const parts: string[] = []
+  if (entry.remediationState) parts.push(`state=${entry.remediationState}`)
+  if (entry.remediationAttempt !== undefined) {
+    parts.push(
+      `attempt=${entry.remediationAttempt}${
+        entry.maxRemediations !== undefined ? `/${entry.maxRemediations}` : ''
+      }`,
+    )
+  }
+  if (typeof entry.syntheticTriggered === 'boolean') {
+    parts.push(`synthetic=${entry.syntheticTriggered ? 'yes' : 'no'}`)
+  }
+  if (typeof entry.canApprove === 'boolean') {
+    parts.push(`canApprove=${entry.canApprove ? 'yes' : 'no'}`)
+  }
+  if (entry.intentMismatch === true) parts.push('intentMismatch=yes')
+  if (entry.blockReason) parts.push(`blockReason=${entry.blockReason}`)
+  if (entry.controlMode) parts.push(`controlMode=${entry.controlMode}`)
+  return parts.join(' · ')
+}
+
+function extractReviewVerdictMeta(source: Record<string, unknown>): {
+  readonly remediationState?: string
+  readonly remediationAttempt?: number
+  readonly maxRemediations?: number
+  readonly syntheticTriggered?: boolean
+  readonly canApprove?: boolean
+  readonly intentMismatch?: boolean
+  readonly blockReason?: string
+  readonly controlMode?: string
+} {
+  const text = (v: unknown): string | undefined =>
+    typeof v === 'string' && v.trim() ? v.trim() : undefined
+  const nonNeg = (v: unknown): number | undefined =>
+    typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.trunc(v) : undefined
+  return {
+    ...(text(source.remediationState) ? { remediationState: text(source.remediationState) } : {}),
+    ...(nonNeg(source.remediationAttempt) !== undefined
+      ? { remediationAttempt: nonNeg(source.remediationAttempt) }
+      : {}),
+    ...(nonNeg(source.maxRemediations) !== undefined
+      ? { maxRemediations: nonNeg(source.maxRemediations) }
+      : {}),
+    ...(typeof source.syntheticTriggered === 'boolean'
+      ? { syntheticTriggered: source.syntheticTriggered }
+      : {}),
+    ...(typeof source.canApprove === 'boolean' ? { canApprove: source.canApprove } : {}),
+    ...(source.intentMismatch === true ? { intentMismatch: true } : {}),
+    ...(text(source.blockReason) ? { blockReason: text(source.blockReason) } : {}),
+    ...(text(source.controlMode) ? { controlMode: text(source.controlMode) } : {}),
+  }
+}
+
 export function buildReviewVerdictEntries(
   events: readonly CockpitLogEntry[],
   limit: number = COCKPIT_AUDIT_RECENT_LIMIT,
@@ -968,6 +1148,7 @@ export function buildReviewVerdictEntries(
       count: group.count,
       ruleIds: group.ruleIds,
     }))
+    const meta = extractReviewVerdictMeta(ev as unknown as Record<string, unknown>)
     return {
       verdict,
       summary,
@@ -976,6 +1157,7 @@ export function buildReviewVerdictEntries(
       severity: ev.severity,
       ...(findings.length > 0 ? { findings } : {}),
       ...(lensBreakdown.length > 0 ? { lensBreakdown } : {}),
+      ...meta,
     }
   })
 }
@@ -1149,6 +1331,7 @@ function loadPersistedCockpitEvents(workspaceDir: string): CockpitLogEntry[] {
               const findings = parseReviewFindings((parsed as Record<string, unknown>).findings)
               return findings.length > 0 ? { findings } : {}
             })(),
+            ...extractReviewVerdictMeta(parsed as Record<string, unknown>),
           })
         }
       } catch {
