@@ -2,9 +2,9 @@
 
 This roadmap records customer-visible themes, maintenance boundaries, and readiness conditions for stable releases. Internal tracking identifiers, per-item evidence bundles, and per-commit history are intentionally not part of this page.
 
-## Current State: 2.7.4+ Stable (`v2.7.4`, published 2026-12-15)
+## Current State: 2.8.3 Stable (`v2.8.3`, published 2026-12-18)
 
-`v2.7.4` is the current stable release. The 2.7.x line shipped measured delegation hops, per-step token reporting that stays `null` when the host reports nothing, generated skill grants, and a host-free in-process acceptance mode (see the `[v2.7.4]` through `[v2.7.0]` sections in [CHANGELOG](CHANGELOG.md)).
+`v2.8.3` is the current stable release. The 2.8.x line shipped unified SQLite memory, durable approval checkpoints, step-ledger instrumentation, TUI catch-up surfaces, the Psychoscript Desktop GUI, Hermes integration, and headless deepwork guards (see the `[v2.8.3]` through `[v2.8.0]` sections in [CHANGELOG](CHANGELOG.md)).
 
 The sections below the 2.8 candidates are the historical record for the 2.2.0 and 2.1.x deliveries. They are kept as delivered; the candidates section is the only forward-looking content on this page.
 
@@ -27,7 +27,7 @@ No dates or commitments attach to this section. Each candidate is gated on evide
 
 ### Deferred defects (confirmed present)
 
-- **TUI ledger merge dead code** — `src/plugins/tui/src/gui.tsx:1258-1292` types `ledger.steps` as an array (:1262) and calls `.find` on it (:1272), but the store is `Record<string, StepLedgerEntry>` (`src/pantheon/step-ledger.ts:200`); the merge throws and the catch at `gui.tsx:1290-1292` swallows it, so the local-context merge never runs.
+- **TUI ledger merge dead code** — *(resolved in v2.8.1: `src/plugins/tui/src/gui.tsx` was removed when replacing the legacy experimental GUI with the Psychoscript Desktop GUI in v2.8.2).*
 - **optimize.mjs shell interpolation** — `scripts/optimize.mjs:57` runs `execSync` with an interpolated path (`git ls-files "${slugDir}"`). Harden to `execFileSync` with an argv array.
 - **routing-skills EOF newline** — a `routing.yml` without a trailing newline gains one: `toLines` preserves an empty eol (`scripts/routing-skills.mjs:37-43`), `skillsBlockRange` forces `'\n'` (:133), and `renderSkillsLines` emits it (:252-256). No EOF test covers this (`tests/routing-skills-sync.test.mjs:137` pins the trailing-newline shape only).
 - **release.yml error-annotation noise** — the dist-tag helper emits `::error::` (`.github/workflows/release.yml:846-853`) even when the caller then tolerates the beta/next move as best-effort, so tolerated attempts still raise error annotations.

@@ -54,43 +54,22 @@ The shared role summary is carried in [AGENTS.global.md](https://github.com/ils1
 
 ### 1.2 What the reviewer enforces, and what it does not
 
-The single most important fact about the quality gate:
+The quality gate spans three distinct layers that must not be conflated:
 
-> **No code path in this repository invokes the reviewer, and no code path reads a
-> review verdict.**
+1. **Textual / prompt-level guidance** ([`src/agents/themis.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/themis.md), [`src/agents/zeus.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/zeus.md), compiled from `src/agents/roster.json`). Defines review layers, risk-first routing (sensitive 1-file change vs local reversible fix vs cross-module contract change), test-slicing vs final-gate ownership, required evidence, and the canonical verdict vocabulary.
+2. **Automatic validation & runtime code** (load-bearing code paths that actually read or enforce verdict values):
+   - [`src/pantheon/review-verdict.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/review-verdict.ts) (`pantheon_review_verdict`): validates `verdict` against `APPROVE | APPROVE_WITH_NOTES | BLOCK` and requires a non-empty `summary`; emits `'review:verdict'` on `getSharedBus()`; attaches `BLOCK` verdicts to `strategy-store.ts`; and in autonomous mode can dispatch up to `MAX_AUTO_REMEDIATIONS = 2` synthetic remediation turns on `BLOCK`.
+   - [`src/pantheon/verdict-contract.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/verdict-contract.ts): pure canonical verdict normalizer and fail-closed reconciler (`normalizeReviewVerdict`, `reconcileReviewVerdict`). Maps legacy aliases (`PASS`, `PASS_WITH_NOTES`, `BLOCK_INTENT`), preserves `BLOCK_INTENT` as blocking with `blockReason: 'intent_mismatch'`, and rejects missing, conflicting, stale-revision, or evidence-free approvals.
+   - [`src/pantheon/ephemeral-worker.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/ephemeral-worker.ts): parses verifier outputs for `BLOCK` / `BLOCK_INTENT` / `[blocker]` vs `APPROVE` / `PASS` / `PASS_WITH_NOTES` / `[done]` during `verify_ephemeral`.
+   - [`src/pantheon/strategy-store.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/strategy-store.ts): enforces `APPROVE | APPROVE_WITH_NOTES | BLOCK` on `themisVerdict` and forces `success = false` when a strategy run receives `BLOCK`.
+   - [`src/pantheon/review-lenses.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/review-lenses.ts): aggregates deterministic static lens findings into `APPROVE | APPROVE_WITH_NOTES | BLOCK`.
+   - `scripts/docs-check-cookbook.mjs`: rejects obsolete `PASS_WITH_NOTES` markers in cookbooks during documentation checks.
+3. **Remaining limitations** (what is *not* guaranteed for every delivery):
+   - **No universal reviewer-invocation gate:** no global pre-merge or pre-delivery hook in this repository forces `@themis` to be invoked on every sensitive change. If a workflow skips calling `@themis`, nothing blocks the delivery automatically.
+   - **Tool-level vs delivery-level verification:** `pantheon_review_verdict` validates its own enum and summary; it does **not** automatically verify git diff hashes or test receipts unless a caller/coordinator invokes `reconcileReviewVerdict` (or equivalent revision/evidence checks).
+   - **Advisory scanners/hooks:** `scripts/themis_heuristic_scan.py` (invoked only via `pantheon-audit` by hand) and `scripts/hooks/validate-post-conditions.sh` (counts `REVIEW-*` filenames and always `exit 0`) cannot block a change.
 
-A search for the reviewer role and for verdict identifiers across [`src/`](https://github.com/ils15/pantheon-opencode/tree/main/src) and
-`scripts/` returns: the agent-name list in the model-routing table
-([`src/pantheon/model-agents.ts:2`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/model-agents.ts#L2)), the agent-prefix map in the board
-([`src/pantheon/background-job-board.ts:154`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/background-job-board.ts#L154)), a model-tier map in a delegation hook
-(`scripts/hooks/on-subagent-delegation-start.sh:170`), the uninstall manifest, the
-canonical-file existence check in the routing validator, and the hard-coded agent table
-in the AGENTS.md builder. **Not one of those matches invokes the reviewer, and not one
-reads a verdict.** There is no reviewer-invoking dispatcher, no verdict consumer, and no
-branch anywhere that blocks on a review result.
-
-**One artifact implements part of the contract and is wired to nothing.**
-`scripts/themis_heuristic_scan.py` is a Layer-1 heuristic scanner whose own docstring
-states that it "Retorna score 0-100 + blocking verdict" — it emits a blocking verdict
-from code. **No gate runs it.** Its only referrer in the repository is the
-`pantheon-audit` slash command (`commands/pantheon-audit.md:18`), which a model must
-choose to invoke by hand. It is a code artifact implementing the scoring half of the
-reviewer contract with nothing behind it, which is exactly the artifact a reader of
-this section needs to know about.
-
-**The nearest thing to an automated review check cannot block.** The stop hook
-`scripts/hooks/validate-post-conditions.sh` does look for review output: it counts
-`REVIEW-*` files in `.pantheon/memory-bank/.tmp` and prints a reminder to stderr if it
-finds none (`scripts/hooks/validate-post-conditions.sh:15`). It then **always
-`exit 0`** (`scripts/hooks/validate-post-conditions.sh:21`). It counts *filenames* and
-parses no verdict, so it is a nudge, not a gate. Read the two paragraphs above together:
-review-*shaped* code does exist in this repository — a scanner, and this hook — but none
-of it is wired to anything that can stop a change. That is the precise form of the
-claim at the top of this section.
-
-So the review gate is a **prompt-level contract**, carried in the agent definition
-and in the orchestrator's instructions, and it holds exactly as far as the models
-honour it. Concretely:
+> **Historical note:** Earlier revisions of this guide stated that no code in this repository read a review verdict. That is no longer true: `pantheon_review_verdict`, `strategy-store.ts`, `ephemeral-worker.ts`, `review-lenses.ts`, and `verdict-contract.ts` all process verdicts. What remains prompt-level is *invoking* the reviewer consistently on every risk-qualifying change.
 
 **Enforced in code (a different mechanism, not the reviewer).** These are real,
 failing-closed gates, but they are not the reviewer:
@@ -133,40 +112,45 @@ list: the workflow has no `push:` trigger, so a commit pushed straight to `main`
 ungated. Verified 2026-10-04 at `80bac52`.
 
 **Not enforced as a general review contract.** The repository has focused 80% gates
-for Python MCP code and the V2 TypeScript plugin, but they do not make the reviewer
-run or enforce every check in its prompt. The IntentGate comparison, post-delegation
-review, deprecation review, and verdict handling remain prompt-level. The broad Node
-coverage command is report-only; the focused gates are separate CI jobs.
+for Python MCP code and the V2 TypeScript plugin, but they do not guarantee that the
+reviewer runs on every risk-qualifying change. While `pantheon_review_verdict` and
+`verdict-contract.ts` handle structured verdict validation, `BLOCK` remediation, and
+fail-closed reconciliation, invoking IntentGate, post-delegation review, and deprecation
+audits remains a prompt-level contract. The broad Node coverage command is report-only;
+the focused gates are separate CI jobs.
 
-**Not enforced because it is not the reviewer's to own.** The reviewer definition
-requires the review to name a failing layer and blocks on it. Nothing in the
-orchestrator's instructions reads that block and re-plans; the block is a message,
-not a state transition.
+**Orchestrator control boundary.** When `pantheon_review_verdict` records `BLOCK` in
+autonomous mode, it emits `'review:verdict'` and can trigger up to 2 synthetic
+remediation turns; when externally coordinated, the caller/orchestrator decides how to
+dispatch remediation (see Issue #582).
 
-### 1.3 Blocking versus non-blocking, in this project's terms
+### 1.3 Canonical verdicts, legacy mapping, and fail-closed rules
 
-The project uses four verdict strings, defined in the reviewer file
-([`src/agents/themis.md:154-157`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/themis.md#L154-L157)). Grouped by what they actually do:
+The canonical structured verdict vocabulary is **`APPROVE`**, **`APPROVE_WITH_NOTES`**,
+and **`BLOCK`**, defined in [`src/pantheon/review-verdict.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/review-verdict.ts)
+and mapped explicitly in [`src/pantheon/verdict-contract.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/verdict-contract.ts):
 
-| Verdict | Blocking? | Meaning in this project |
-|---|---|---|
-| `BLOCK` | **Yes** | Work stops. Names a layer (1/2/3) and a reason. |
-| `BLOCK_INTENT` | **Yes** | The IntentGate comparison failed: the code does not do what was asked. Emitted instead of `BLOCK` when the divergence is in the requirement, not the code. |
-| `PASS` | No | No critical issues. |
-| `PASS_WITH_NOTES` | **No** | Approved, with suggested improvements. |
+| Canonical Verdict | Legacy / Textual Alias | Blocking? | Meaning in this project |
+|---|---|---|---|
+| `APPROVE` | `PASS` | No | No critical issues; required evidence verified for the current revision. |
+| `APPROVE_WITH_NOTES` | `PASS_WITH_NOTES` | **No** | Approved with non-blocking suggested improvements; required evidence verified. |
+| `BLOCK` | `BLOCK` | **Yes** | Work stops (`blockReason: "review_finding"`). Names a layer (1/2/3) and reason. |
+| `BLOCK` | `BLOCK_INTENT` | **Yes** | IntentGate failed (`blockReason: "intent_mismatch"`): code does not solve the requirement. Preserved as blocking. |
 
-The same four terms are reused as an output schema in the orchestrator's instructions
-([`src/instructions/zeus-council-synthesis.instructions.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/zeus-council-synthesis.instructions.md)), and `PASS_WITH_NOTES`
-carries the same non-blocking weight there.
+Fail-closed rules implemented in `reconcileReviewVerdict`:
+
+- **Missing or unrecognized verdict:** cannot approve (`canApprove: false`, `blockReason: "missing_verdict"`).
+- **Conflicting tool vs text verdicts:** cannot approve (`canApprove: false`, `blockReason: "conflicting_verdict"`, or `"intent_mismatch"` if either side reports `BLOCK_INTENT`).
+- **Stale approval:** an approval from a previous revision (`expectedRevision !== reviewedRevision`) cannot validate changed content (`blockReason: "stale_approval"`).
+- **Missing evidence:** an approving verdict with `hasEvidence: false` cannot approve (`blockReason: "missing_evidence"`).
 
 Two non-obvious consequences of this vocabulary:
 
-- **`PASS_WITH_NOTES` is not a soft `BLOCK`.** It is a pass. The decision-tree
-  criterion that decides reviewer involvement is phrased in terms of whether output
-  "feeds into" review, not whether review passed — see [§1.4](#14-full-task-versus-subtask-a-qualitative-risk-decision).
+- **`APPROVE_WITH_NOTES` (legacy: `PASS_WITH_NOTES`) is not a soft `BLOCK`.** It is a
+  non-blocking pass once revision and evidence checks succeed.
 - **The reviewer role itself has a separate, harder block, which is enforced.** The
   reviewer is denied `edit` at the permission layer
-  ([`src/agents/themis.md:10`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/themis.md#L10)), so a reviewer physically cannot fix what it finds.
+  ([`src/agents/themis.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/themis.md)), so a reviewer physically cannot fix what it finds.
   The `ABSOLUTE CONSTRAINT` at the top of that file ("REVIEWER ONLY") is therefore
   backed by a real permission, not only by instruction — this is the one place in
   the quality-gate system where the prompt contract and an enforcement mechanism

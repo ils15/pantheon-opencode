@@ -25628,6 +25628,15 @@ function readLimit(raw) {
     ...output === void 0 ? {} : { output }
   };
 }
+function readVariants(raw) {
+  if (Array.isArray(raw)) {
+    return raw.filter((v) => typeof v === "string" && v.trim() !== "").map((v) => v.trim().toLowerCase());
+  }
+  if (isRecord20(raw)) {
+    return Object.keys(raw).filter((k) => k.trim() !== "" && raw[k] !== false && raw[k] !== null).map((k) => k.trim().toLowerCase());
+  }
+  return void 0;
+}
 function parseModelEntry(value, containerProviderID) {
   if (!isRecord20(value)) return void 0;
   const rawID = value.id ?? value.modelID ?? value.modelId;
@@ -25642,13 +25651,15 @@ function parseModelEntry(value, containerProviderID) {
   const rawType = value.type ?? (isRecord20(value.capabilities) ? value.capabilities.type : void 0);
   const type = typeof rawType === "string" && rawType.trim() !== "" ? rawType.trim() : void 0;
   const enabled = typeof value.enabled === "boolean" ? value.enabled : void 0;
+  const variants = readVariants(value.variants);
   return {
     providerID,
     id,
     ...cost === void 0 ? {} : { cost },
     ...limit === void 0 ? {} : { limit },
     ...type === void 0 ? {} : { type },
-    ...enabled === void 0 ? {} : { enabled }
+    ...enabled === void 0 ? {} : { enabled },
+    ...variants === void 0 ? {} : { variants }
   };
 }
 function scopedModelEntries(models, providerID) {
@@ -28970,23 +28981,39 @@ function readPresetFile(candidate, fileSystem = { openSync: openSync5, fstatSync
     if (fileDescriptor !== void 0) fileSystem.closeSync(fileDescriptor);
   }
 }
-function parseOverrides(value, warnings) {
+function parseOverrides(value, warnings, rejected2) {
   const parsed = {};
   for (const [agent, raw] of Object.entries(value)) {
     if (!KNOWN_AGENTS_SET.has(agent)) {
       warnings.push(
         "Override entry ignored for an unsupported agent; use one of the canonical Pantheon agent IDs."
       );
+      rejected2?.push({ agent, reason: "unsupported_agent" });
       continue;
     }
     const entry = isRecord23(raw) ? raw : void 0;
     const hasVariant = entry !== void 0 && Object.hasOwn(entry, "variant");
     const variant = hasVariant ? entry?.variant : entry?.reasoning_effort;
     const model = entry?.model;
-    if (!entry || hasVariant && !isVariant(variant) || !isSupportedModelChoice(model, variant)) {
+    if (!entry) {
       warnings.push(
         "Override entry ignored because its model or variant is unsupported; choose a supported model and reasoning variant."
       );
+      rejected2?.push({ agent, reason: "invalid_entry" });
+      continue;
+    }
+    if (hasVariant && !isVariant(variant)) {
+      warnings.push(
+        "Override entry ignored because its model or variant is unsupported; choose a supported model and reasoning variant."
+      );
+      rejected2?.push({ agent, reason: "invalid_variant" });
+      continue;
+    }
+    if (!isSupportedModelChoice(model, variant)) {
+      warnings.push(
+        "Override entry ignored because its model or variant is unsupported; choose a supported model and reasoning variant."
+      );
+      rejected2?.push({ agent, reason: "unsupported_model_or_variant" });
       continue;
     }
     const override = { model };
@@ -28998,12 +29025,13 @@ function parseOverrides(value, warnings) {
 function defaultCandidates() {
   return [join32(process.cwd(), ".pantheon", "active-preset.json")];
 }
-function readModelConfiguration(options = {}) {
+function readModelConfigurationDetailed(options = {}) {
   const env = options.env ?? process.env;
   const envName = env.PANTHEON_MODEL_PRESET?.trim();
   let fileMarkerPresent = false;
   const configurations = [];
   const warnings = [];
+  const rejected2 = [];
   let readFailure = false;
   const candidates = options.candidates ?? defaultCandidates();
   for (const candidate of candidates.slice(0, 1)) {
@@ -29056,13 +29084,17 @@ function readModelConfiguration(options = {}) {
         warnings.push(
           "Project model configuration has an invalid `overrides` object; expected an object in active-preset.json. The project file contributed no manual overrides."
         );
+        readFailure = true;
+        break;
       } else if (Object.hasOwn(raw.overrides, "agents")) {
         if (!isRecord23(raw.overrides.agents)) {
           warnings.push(
             "Project model configuration has invalid `overrides.agents`; expected an object in active-preset.json. The project file contributed no manual overrides."
           );
+          readFailure = true;
+          break;
         } else {
-          parsedOverrides = parseOverrides(raw.overrides.agents, warnings);
+          parsedOverrides = parseOverrides(raw.overrides.agents, warnings, rejected2);
         }
       }
     }
@@ -29077,8 +29109,14 @@ function readModelConfiguration(options = {}) {
   return {
     overrides,
     legacyPresetMarker: markerSource === null ? null : { source: markerSource },
-    warnings
+    warnings,
+    readFailure,
+    rejected: rejected2
   };
+}
+function readModelConfiguration(options = {}) {
+  const { overrides, legacyPresetMarker, warnings } = readModelConfigurationDetailed(options);
+  return { overrides, legacyPresetMarker, warnings };
 }
 function applyModelOverride(agent, override) {
   if (!KNOWN_AGENTS_SET.has(agent.id) || !override || !isSupportedModelChoice(override.model, override.variant)) {
@@ -37510,9 +37548,267 @@ function createModelCommand(options = {}) {
 }
 
 // src/pantheon/review-verdict.ts
+import { randomUUID as randomUUID10 } from "node:crypto";
+
+// src/pantheon/verdict-contract.ts
+var CANONICAL_REVIEW_VERDICTS = Object.freeze([
+  "APPROVE",
+  "APPROVE_WITH_NOTES",
+  "BLOCK"
+]);
+var LEGACY_VERDICT_MAP = Object.freeze({
+  APPROVE: Object.freeze({
+    verdict: "APPROVE",
+    blocking: false,
+    intentMismatch: false,
+    legacyAlias: false,
+    recommendation: "approve"
+  }),
+  PASS: Object.freeze({
+    verdict: "APPROVE",
+    blocking: false,
+    intentMismatch: false,
+    legacyAlias: true,
+    recommendation: "approve"
+  }),
+  APPROVE_WITH_NOTES: Object.freeze({
+    verdict: "APPROVE_WITH_NOTES",
+    blocking: false,
+    intentMismatch: false,
+    legacyAlias: false,
+    recommendation: "changes-requested"
+  }),
+  PASS_WITH_NOTES: Object.freeze({
+    verdict: "APPROVE_WITH_NOTES",
+    blocking: false,
+    intentMismatch: false,
+    legacyAlias: true,
+    recommendation: "changes-requested"
+  }),
+  BLOCK: Object.freeze({
+    verdict: "BLOCK",
+    blocking: true,
+    intentMismatch: false,
+    legacyAlias: false,
+    blockReason: "review_finding",
+    recommendation: "blocked"
+  }),
+  BLOCK_INTENT: Object.freeze({
+    verdict: "BLOCK",
+    blocking: true,
+    intentMismatch: true,
+    legacyAlias: true,
+    blockReason: "intent_mismatch",
+    recommendation: "intent-mismatch"
+  })
+});
+function normalizeReviewVerdict(raw) {
+  if (typeof raw !== "string") return null;
+  const token = raw.trim().toUpperCase();
+  if (!token) return null;
+  const entry = LEGACY_VERDICT_MAP[token];
+  if (!entry) return null;
+  return { raw: token, ...entry };
+}
+function hasProvidedValue(value) {
+  if (value === void 0 || value === null) return false;
+  if (typeof value === "string") return value.trim().length > 0;
+  return true;
+}
+function reconcileReviewVerdict(input) {
+  const toolProvided = hasProvidedValue(input.toolVerdict);
+  const textProvided = hasProvidedValue(input.textVerdict);
+  const tool2 = normalizeReviewVerdict(input.toolVerdict);
+  const text2 = normalizeReviewVerdict(input.textVerdict);
+  if (toolProvided && !tool2 || textProvided && !text2) {
+    const conflicts = [];
+    if (toolProvided && !tool2) conflicts.push(`tool:${String(input.toolVerdict).trim()}`);
+    if (textProvided && !text2) conflicts.push(`text:${String(input.textVerdict).trim()}`);
+    return {
+      verdict: null,
+      canApprove: false,
+      blocking: true,
+      intentMismatch: Boolean(tool2?.intentMismatch || text2?.intentMismatch),
+      stale: false,
+      legacyAliasUsed: Boolean(tool2?.legacyAlias || text2?.legacyAlias),
+      blockReason: "missing_verdict",
+      conflicts,
+      recommendation: "blocked"
+    };
+  }
+  if (!tool2 && !text2) {
+    return {
+      verdict: null,
+      canApprove: false,
+      blocking: true,
+      intentMismatch: false,
+      stale: false,
+      legacyAliasUsed: false,
+      blockReason: "missing_verdict",
+      recommendation: "blocked"
+    };
+  }
+  const intentMismatch = Boolean(tool2?.intentMismatch || text2?.intentMismatch);
+  const legacyAliasUsed = Boolean(tool2?.legacyAlias || text2?.legacyAlias);
+  if (tool2 && text2 && tool2.verdict !== text2.verdict) {
+    return {
+      verdict: "BLOCK",
+      canApprove: false,
+      blocking: true,
+      intentMismatch,
+      stale: false,
+      legacyAliasUsed,
+      blockReason: intentMismatch ? "intent_mismatch" : "conflicting_verdict",
+      conflicts: [`tool:${tool2.raw}->${tool2.verdict}`, `text:${text2.raw}->${text2.verdict}`],
+      recommendation: intentMismatch ? "intent-mismatch" : "blocked"
+    };
+  }
+  const resolved = tool2 ?? text2;
+  const expectedRev = input.expectedRevision?.trim();
+  const reviewedRev = input.reviewedRevision?.trim();
+  const revisionMismatch = Boolean(expectedRev && reviewedRev && expectedRev !== reviewedRev);
+  const missingReviewedRevision = Boolean(expectedRev && !reviewedRev);
+  if (revisionMismatch || missingReviewedRevision) {
+    return {
+      verdict: "BLOCK",
+      canApprove: false,
+      blocking: true,
+      intentMismatch,
+      stale: true,
+      legacyAliasUsed,
+      blockReason: "stale_approval",
+      conflicts: [
+        `expectedRevision:${expectedRev}`,
+        `reviewedRevision:${reviewedRev ?? "missing"}`
+      ],
+      recommendation: intentMismatch ? "intent-mismatch" : "blocked"
+    };
+  }
+  if (resolved.blocking) {
+    return {
+      verdict: "BLOCK",
+      canApprove: false,
+      blocking: true,
+      intentMismatch,
+      stale: false,
+      legacyAliasUsed,
+      blockReason: intentMismatch ? "intent_mismatch" : resolved.blockReason ?? "review_finding",
+      recommendation: intentMismatch ? "intent-mismatch" : "blocked"
+    };
+  }
+  if (input.hasEvidence !== true) {
+    return {
+      verdict: "BLOCK",
+      canApprove: false,
+      blocking: true,
+      intentMismatch: false,
+      stale: false,
+      legacyAliasUsed,
+      blockReason: "missing_evidence",
+      recommendation: "blocked"
+    };
+  }
+  return {
+    verdict: resolved.verdict,
+    canApprove: true,
+    blocking: false,
+    intentMismatch: false,
+    stale: false,
+    legacyAliasUsed,
+    recommendation: resolved.recommendation
+  };
+}
+
+// src/pantheon/review-verdict.ts
 var MAX_AUTO_REMEDIATIONS = 2;
+function createInMemoryReviewAttemptStore(initialRecords = []) {
+  const byAttempt = /* @__PURE__ */ new Map();
+  const byEvent = /* @__PURE__ */ new Map();
+  const store = (record2) => {
+    const existingForEvent = record2.eventId ? byEvent.get(record2.eventId) : void 0;
+    if (existingForEvent !== void 0 && existingForEvent !== record2.attemptId) {
+      throw new Error(
+        `eventId "${record2.eventId}" is already bound to attempt "${existingForEvent}"`
+      );
+    }
+    byAttempt.set(record2.attemptId, record2);
+    if (record2.eventId) {
+      byEvent.set(record2.eventId, record2.attemptId);
+    }
+  };
+  for (const rec of initialRecords) {
+    store(rec);
+  }
+  return {
+    get: (attemptId) => byAttempt.get(attemptId),
+    set: (record2) => store(record2),
+    getByEventId: (eventId) => {
+      const attemptId = byEvent.get(eventId);
+      return attemptId ? byAttempt.get(attemptId) : void 0;
+    },
+    listByReview: (reviewId) => {
+      const out = [];
+      for (const rec of byAttempt.values()) {
+        if (rec.reviewId === reviewId) out.push(rec);
+      }
+      return out;
+    },
+    listBySessionAgent: (sessionID, targetAgent) => {
+      const out = [];
+      for (const rec of byAttempt.values()) {
+        if (rec.sessionID === sessionID && rec.targetAgent === targetAgent) out.push(rec);
+      }
+      return out;
+    },
+    snapshot: () => Array.from(byAttempt.values())
+  };
+}
 function jsonResult8(payload) {
   return { output: JSON.stringify(payload) };
+}
+function resolveControlMode(optionMode, context) {
+  if (optionMode === "external" || optionMode === "autonomous") {
+    return optionMode;
+  }
+  const rec = context ?? {};
+  if (rec.controlMode === "external") return "external";
+  return "autonomous";
+}
+function didSyntheticConfirmStart(value) {
+  if (!value || typeof value !== "object") return false;
+  const rec = value;
+  return rec.started === true || rec.confirmed === true;
+}
+function buildPayloadFromRecord(record2, extra) {
+  const syntheticTriggered = record2.controlMode === "autonomous" && record2.verdict === "BLOCK" && (record2.state === "fix_requested" || record2.state === "start_confirmed");
+  return {
+    ok: true,
+    verdict: record2.verdict,
+    targetAgent: record2.targetAgent,
+    findingsCount: record2.findings.length,
+    findings: record2.findings,
+    controlMode: record2.controlMode,
+    remediationState: record2.state,
+    verdictRecorded: record2.verdictRecorded,
+    fixRequested: record2.fixRequested,
+    startConfirmed: record2.startConfirmed,
+    dispatchFailed: record2.dispatchFailed,
+    ...record2.dispatchError ? { dispatchError: record2.dispatchError } : {},
+    attemptId: record2.attemptId,
+    reviewId: record2.reviewId,
+    ...record2.contentDigest ? { contentDigest: record2.contentDigest } : {},
+    ...record2.expectedRevision ? { expectedRevision: record2.expectedRevision } : {},
+    ...record2.reviewedRevision ? { reviewedRevision: record2.reviewedRevision } : {},
+    ...typeof record2.canApprove === "boolean" ? { canApprove: record2.canApprove } : {},
+    ...record2.intentMismatch ? { intentMismatch: true } : {},
+    ...record2.blockReason ? { blockReason: record2.blockReason } : {},
+    ...record2.eventId ? { eventId: record2.eventId } : {},
+    syntheticTriggered,
+    ...record2.syntheticSessionID ? { syntheticSessionID: record2.syntheticSessionID } : {},
+    ...record2.remediationAttempt > 0 ? { remediationAttempt: record2.remediationAttempt, maxRemediations: MAX_AUTO_REMEDIATIONS } : {},
+    ...extra?.replayed ? { replayed: true } : {},
+    ...extra?.strategy ? { strategy: extra.strategy } : {}
+  };
 }
 function normalizeFindings(raw) {
   if (!Array.isArray(raw)) return [];
@@ -37553,11 +37849,13 @@ function formatRemediationPrompt(params) {
   lines.push("Remediate the blocking issues above and re-run targeted verification.");
   return lines.join("\n");
 }
-function createReviewVerdictTool(sessionDomain) {
+function createReviewVerdictTool(sessionDomain, options) {
   const remediationCounts = /* @__PURE__ */ new Map();
+  const attemptStore = options?.attemptStore ?? createInMemoryReviewAttemptStore();
+  const now = options?.now ?? (() => Date.now());
   return {
     name: "pantheon_review_verdict",
-    description: "Emit a structured Themis review verdict (APPROVE | APPROVE_WITH_NOTES | BLOCK) with typed findings. Emits a reactive PantheonBus event and dispatches bounded synthetic remediation when verdict is BLOCK.",
+    description: "Emit a structured Themis review verdict (APPROVE | APPROVE_WITH_NOTES | BLOCK) with typed findings. Emits a reactive PantheonBus event. In autonomous mode, dispatches bounded synthetic remediation when verdict is BLOCK; in external control mode, returns the structured verdict and findings without calling switchAgent or synthetic.",
     input: {
       type: "object",
       additionalProperties: false,
@@ -37574,6 +37872,34 @@ function createReviewVerdictTool(sessionDomain) {
           description: "Specialist agent responsible for remediation (e.g. hermes, aphrodite)"
         },
         stepKey: { type: "string", description: "Optional associated step-ledger key" },
+        reviewId: {
+          type: "string",
+          description: "Optional identifier for this review pass (enables idempotency and new-review tracking)"
+        },
+        eventId: {
+          type: "string",
+          description: "Optional idempotency key preventing duplicate event replay"
+        },
+        contentDigest: {
+          type: "string",
+          description: "Optional digest of the reviewed content revision"
+        },
+        textVerdict: {
+          type: "string",
+          description: "Optional textual verdict (e.g. PASS, PASS_WITH_NOTES, BLOCK, BLOCK_INTENT) reconciled against tool verdict"
+        },
+        hasEvidence: {
+          type: "boolean",
+          description: "Optional verification evidence flag passed to reconcileReviewVerdict"
+        },
+        expectedRevision: {
+          type: "string",
+          description: "Optional expected current revision identifier for stale-approval guard"
+        },
+        reviewedRevision: {
+          type: "string",
+          description: "Optional revision identifier that was actually reviewed"
+        },
         findings: {
           type: "array",
           description: "Structured review findings",
@@ -37594,63 +37920,221 @@ function createReviewVerdictTool(sessionDomain) {
     },
     output: {},
     execute: async (input, context) => {
-      const verdict = input.verdict === "APPROVE" || input.verdict === "APPROVE_WITH_NOTES" || input.verdict === "BLOCK" ? input.verdict : null;
+      const rawVerdict = input.verdict === "APPROVE" || input.verdict === "APPROVE_WITH_NOTES" || input.verdict === "BLOCK" ? input.verdict : null;
       const summary = typeof input.summary === "string" ? input.summary.trim() : "";
-      if (!verdict) return jsonResult8({ ok: false, error: "Invalid verdict" });
+      if (!rawVerdict) return jsonResult8({ ok: false, error: "Invalid verdict" });
       if (!summary) return jsonResult8({ ok: false, error: "summary is required" });
+      const textVerdict = typeof input.textVerdict === "string" && input.textVerdict.trim() ? input.textVerdict.trim() : void 0;
+      const expectedRevision = typeof input.expectedRevision === "string" && input.expectedRevision.trim() ? input.expectedRevision.trim() : void 0;
+      const reviewedRevision = typeof input.reviewedRevision === "string" && input.reviewedRevision.trim() ? input.reviewedRevision.trim() : void 0;
+      const hasEvidenceInput = typeof input.hasEvidence === "boolean" ? input.hasEvidence : void 0;
+      const reconciled = reconcileReviewVerdict({
+        toolVerdict: rawVerdict,
+        ...textVerdict !== void 0 ? { textVerdict } : {},
+        ...expectedRevision !== void 0 ? { expectedRevision } : {},
+        ...reviewedRevision !== void 0 ? { reviewedRevision } : {},
+        ...hasEvidenceInput !== void 0 ? { hasEvidence: hasEvidenceInput } : {}
+      });
+      const shouldEnforceReconciliation = textVerdict !== void 0 || expectedRevision !== void 0 || reviewedRevision !== void 0 || hasEvidenceInput !== void 0;
+      const verdict = shouldEnforceReconciliation ? reconciled.verdict ?? "BLOCK" : rawVerdict;
+      const canApprove = reconciled.canApprove;
+      const intentMismatch = reconciled.intentMismatch;
+      const reconciliationBlockReason = shouldEnforceReconciliation || rawVerdict === "BLOCK" ? reconciled.blockReason : void 0;
       const targetAgent = typeof input.targetAgent === "string" && input.targetAgent.trim() ? input.targetAgent.trim().replace(/^@/, "") : "hermes";
       const findings = normalizeFindings(input.findings);
       const ctxRec = context ?? {};
       const sessionID = typeof ctxRec.sessionID === "string" ? ctxRec.sessionID : void 0;
+      const stepKey = typeof input.stepKey === "string" && input.stepKey.trim() ? input.stepKey.trim() : void 0;
+      const eventId = typeof input.eventId === "string" && input.eventId.trim() ? input.eventId.trim() : void 0;
+      const inputReviewId = typeof input.reviewId === "string" && input.reviewId.trim() ? input.reviewId.trim() : void 0;
+      const contentDigest = typeof input.contentDigest === "string" && input.contentDigest.trim() ? input.contentDigest.trim() : void 0;
+      const controlMode = resolveControlMode(options?.controlMode, context);
+      const isEquivalentReplay = (prior) => {
+        if ((prior.sessionID ?? void 0) !== (sessionID ?? void 0)) return false;
+        if (prior.targetAgent !== targetAgent) return false;
+        if (inputReviewId !== void 0 && prior.reviewId !== inputReviewId) return false;
+        if (prior.verdict !== verdict) return false;
+        if (prior.summary !== summary) return false;
+        if ((prior.contentDigest ?? void 0) !== (contentDigest ?? void 0)) return false;
+        if ((prior.expectedRevision ?? void 0) !== (expectedRevision ?? void 0)) return false;
+        if ((prior.reviewedRevision ?? void 0) !== (reviewedRevision ?? void 0)) return false;
+        if ((prior.canApprove ?? void 0) !== canApprove) return false;
+        if (Boolean(prior.intentMismatch) !== intentMismatch) return false;
+        if ((prior.blockReason ?? void 0) !== (reconciliationBlockReason ?? void 0)) {
+          return false;
+        }
+        return true;
+      };
+      if (eventId) {
+        const prior = attemptStore.getByEventId(eventId);
+        if (prior) {
+          if (!isEquivalentReplay(prior)) {
+            return jsonResult8({
+              ok: false,
+              code: "idempotency_collision",
+              error: "eventId was already recorded for a different session, agent, review, or payload",
+              existingReviewId: prior.reviewId,
+              existingAttemptId: prior.attemptId
+            });
+          }
+          return jsonResult8(buildPayloadFromRecord(prior, { replayed: true }));
+        }
+      }
+      if (inputReviewId) {
+        const existingForReview = attemptStore.listByReview(inputReviewId);
+        const latest = existingForReview[existingForReview.length - 1];
+        if (latest) {
+          if (!isEquivalentReplay(latest)) {
+            return jsonResult8({
+              ok: false,
+              code: "review_id_collision",
+              error: "reviewId was already recorded for a different session, agent, verdict, or contentDigest",
+              existingReviewId: latest.reviewId,
+              existingAttemptId: latest.attemptId
+            });
+          }
+          return jsonResult8(buildPayloadFromRecord(latest, { replayed: true }));
+        }
+      }
+      if (controlMode === "external" && sessionID) {
+        const priorBlocks = attemptStore.listBySessionAgent(sessionID, targetAgent).filter(
+          (rec) => rec.verdict === "BLOCK" && (inputReviewId === void 0 || rec.reviewId !== inputReviewId)
+        );
+        const priorMatchingBlock = priorBlocks.find(
+          (rec) => contentDigest === void 0 ? rec.contentDigest !== void 0 : rec.contentDigest === contentDigest
+        );
+        if (priorMatchingBlock) {
+          return jsonResult8({
+            ok: false,
+            code: "unchanged_content",
+            error: contentDigest === void 0 ? "A new review after a BLOCK with contentDigest must supply an updated contentDigest" : "A new review after BLOCK requires changed content (contentDigest matches prior BLOCK review)",
+            previousReviewId: priorMatchingBlock.reviewId,
+            previousAttemptId: priorMatchingBlock.attemptId
+          });
+        }
+      }
+      const timestamp = now();
+      const nonce = randomUUID10();
+      const reviewId = inputReviewId ?? `review:${sessionID ?? "anon"}:${targetAgent}:${nonce}`;
+      const attemptId = `${reviewId}#${nonce}`;
+      if (attemptStore.get(attemptId)) {
+        return jsonResult8({
+          ok: false,
+          code: "attempt_id_collision",
+          error: `attemptId "${attemptId}" already exists; refusing to overwrite prior review record`
+        });
+      }
+      let record2 = {
+        attemptId,
+        reviewId,
+        ...sessionID ? { sessionID } : {},
+        targetAgent,
+        verdict,
+        summary,
+        findings,
+        ...contentDigest ? { contentDigest } : {},
+        ...expectedRevision ? { expectedRevision } : {},
+        ...reviewedRevision ? { reviewedRevision } : {},
+        canApprove,
+        ...intentMismatch ? { intentMismatch: true } : {},
+        ...reconciliationBlockReason ? { blockReason: reconciliationBlockReason } : {},
+        ...eventId ? { eventId } : {},
+        ...stepKey ? { stepKey } : {},
+        controlMode,
+        state: "verdict_recorded",
+        verdictRecorded: true,
+        fixRequested: false,
+        startConfirmed: false,
+        dispatchFailed: false,
+        remediationAttempt: 0,
+        createdAt: timestamp,
+        updatedAt: timestamp
+      };
+      attemptStore.set(record2);
+      if (verdict === "BLOCK" && controlMode === "autonomous" && sessionID) {
+        if (typeof sessionDomain?.synthetic === "function") {
+          const key = `${sessionID}:${targetAgent}`;
+          const prev = remediationCounts.get(key) ?? 0;
+          if (prev >= MAX_AUTO_REMEDIATIONS) {
+            record2 = { ...record2, state: "cap_exhausted", updatedAt: now() };
+            attemptStore.set(record2);
+          } else {
+            const remediationAttempt = prev + 1;
+            remediationCounts.set(key, remediationAttempt);
+            record2 = {
+              ...record2,
+              state: "fix_requested",
+              fixRequested: true,
+              remediationAttempt,
+              updatedAt: now()
+            };
+            attemptStore.set(record2);
+            const text2 = formatRemediationPrompt({ verdict, summary, targetAgent, findings });
+            try {
+              let dispatchSid = sessionID;
+              if (typeof sessionDomain.get === "function") {
+                const info = await sessionDomain.get({ sessionID }).catch(() => void 0);
+                if (typeof info?.parentID === "string" && info.parentID.trim()) {
+                  dispatchSid = info.parentID.trim();
+                }
+              }
+              if (dispatchSid === sessionID && typeof sessionDomain.switchAgent === "function") {
+                await sessionDomain.switchAgent({ sessionID: dispatchSid, agent: targetAgent }).catch(() => {
+                });
+              }
+              const syntheticResult = await sessionDomain.synthetic({
+                sessionID: dispatchSid,
+                text: text2,
+                description: `Themis BLOCK remediation -> @${targetAgent}`,
+                metadata: { targetAgent, verdict, remediationAttempt, attemptId, reviewId },
+                resume: true
+              });
+              const confirmed = didSyntheticConfirmStart(syntheticResult);
+              record2 = {
+                ...record2,
+                state: confirmed ? "start_confirmed" : "fix_requested",
+                startConfirmed: confirmed,
+                syntheticSessionID: dispatchSid,
+                updatedAt: now()
+              };
+              attemptStore.set(record2);
+            } catch (err) {
+              record2 = {
+                ...record2,
+                state: "dispatch_failed",
+                dispatchFailed: true,
+                startConfirmed: false,
+                dispatchError: err instanceof Error ? err.message : String(err),
+                updatedAt: now()
+              };
+              attemptStore.set(record2);
+            }
+          }
+        }
+      } else if (verdict !== "BLOCK" && canApprove === true && sessionID) {
+        remediationCounts.delete(`${sessionID}:${targetAgent}`);
+      }
       getSharedBus().emit("review:verdict", {
         verdict,
         targetAgent,
         ...sessionID ? { sessionID } : {},
         summary,
         findingsCount: findings.length,
-        timestamp: Date.now()
+        timestamp: record2.updatedAt,
+        controlMode: record2.controlMode,
+        remediationState: record2.state,
+        reviewId: record2.reviewId,
+        attemptId: record2.attemptId,
+        ...record2.eventId ? { eventId: record2.eventId } : {},
+        ...record2.contentDigest ? { contentDigest: record2.contentDigest } : {},
+        ...record2.expectedRevision ? { expectedRevision: record2.expectedRevision } : {},
+        ...record2.reviewedRevision ? { reviewedRevision: record2.reviewedRevision } : {},
+        ...typeof record2.canApprove === "boolean" ? { canApprove: record2.canApprove } : {},
+        ...record2.intentMismatch ? { intentMismatch: true } : {},
+        ...record2.blockReason ? { blockReason: record2.blockReason } : {}
       });
-      let syntheticTriggered = false;
-      let syntheticSessionID;
-      let remediationAttempt = 0;
-      if (verdict === "BLOCK" && sessionID && typeof sessionDomain?.synthetic === "function") {
-        const key = `${sessionID}:${targetAgent}`;
-        const prev = remediationCounts.get(key) ?? 0;
-        if (prev < MAX_AUTO_REMEDIATIONS) {
-          remediationAttempt = prev + 1;
-          remediationCounts.set(key, remediationAttempt);
-          const text2 = formatRemediationPrompt({ verdict, summary, targetAgent, findings });
-          try {
-            let dispatchSid = sessionID;
-            if (typeof sessionDomain.get === "function") {
-              const info = await sessionDomain.get({ sessionID }).catch(() => void 0);
-              if (typeof info?.parentID === "string" && info.parentID.trim()) {
-                dispatchSid = info.parentID.trim();
-              }
-            }
-            if (dispatchSid === sessionID && typeof sessionDomain.switchAgent === "function") {
-              await sessionDomain.switchAgent({ sessionID: dispatchSid, agent: targetAgent }).catch(() => {
-              });
-            }
-            await sessionDomain.synthetic({
-              sessionID: dispatchSid,
-              text: text2,
-              description: `Themis BLOCK remediation -> @${targetAgent}`,
-              metadata: { targetAgent, verdict, remediationAttempt },
-              resume: true
-            });
-            syntheticTriggered = true;
-            syntheticSessionID = dispatchSid;
-          } catch {
-            syntheticTriggered = false;
-          }
-        }
-      } else if (verdict !== "BLOCK" && sessionID) {
-        remediationCounts.delete(`${sessionID}:${targetAgent}`);
-      }
       let strategy;
       if (verdict === "BLOCK") {
-        const stepKey = typeof input.stepKey === "string" && input.stepKey.trim() ? input.stepKey.trim() : void 0;
         const attach = attachThemisVerdictSafe(resolveMemoryStoreCwd(context), {
           verdict,
           ...stepKey ? { stepKey } : { agent: targetAgent }
@@ -37668,16 +38152,7 @@ function createReviewVerdictTool(sessionDomain) {
           ...attach.error ? { error: attach.error } : {}
         };
       }
-      return jsonResult8({
-        ok: true,
-        verdict,
-        targetAgent,
-        findingsCount: findings.length,
-        syntheticTriggered,
-        ...syntheticSessionID ? { syntheticSessionID } : {},
-        ...remediationAttempt > 0 ? { remediationAttempt, maxRemediations: MAX_AUTO_REMEDIATIONS } : {},
-        ...strategy ? { strategy } : {}
-      });
+      return jsonResult8(buildPayloadFromRecord(record2, strategy ? { strategy } : void 0));
     }
   };
 }

@@ -21,10 +21,11 @@
  *   interpreter loop: gate evaluation is a stub wired to existing seams where
  *   cheap (PR13 Human Relay via a structural creator shaped like PR8's
  *   `createHumanRelay`; test_slice/execution_receipt as receipt records).
- * - PR16 design-evidence is consumed ONLY through the structural
- *   `DesignEvidenceLike` adapter below. PR16 is not on this base stack, so
- *   nothing here imports it. TODO(PR16): replace the adapter with the real
- *   design-evidence verdict/receipt lookup once PR16 lands on this branch.
+ * - `design_evidence` and `ui_slop` gates are evaluated through
+ *   `./design-evidence.ts` (`runDesignEvidenceChecks`,
+ *   `evaluateDesignEvidenceGate`, `verifyDesignEvidenceReceipt`), accepting a
+ *   verified receipt, raw `DesignEvidenceInput`, or a structural verdict
+ *   adapter via `WorkflowGateDeps`.
  * - Non-workflow commands are untouched: callers fall back to the legacy
  *   `$ARGUMENTS` template expansion when no manifest matches the command name.
  *
@@ -39,6 +40,14 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { PANTHEON_AGENTS } from './delegation-policy.ts'
+import {
+  type DesignEvidenceInput,
+  type DesignEvidenceReceiptV1,
+  evaluateDesignEvidenceGate,
+  type GateEvaluation,
+  runDesignEvidenceChecks,
+  verifyDesignEvidenceReceipt,
+} from './design-evidence.ts'
 import { EPHEMERAL_ARCHETYPES } from './ephemeral-worker.ts'
 
 // ------------------------------------------------------------------- schema
@@ -728,9 +737,8 @@ export type WorkflowHumanRelayCreator = (
 ) => WorkflowHumanRelayPending
 
 /**
- * Structural PR16 design-evidence verdict shape. Consumed only — this module
- * never imports PR16 (not on this base stack). TODO(PR16): wire the real
- * design-evidence lookup behind this adapter when PR16 merges here.
+ * Structural design-evidence verdict shape accepted alongside real
+ * `DesignEvidenceReceiptV1` receipts and raw `DesignEvidenceInput` payloads.
  */
 export interface DesignEvidenceLike {
   readonly status?: string
@@ -739,10 +747,12 @@ export interface DesignEvidenceLike {
   readonly evidenceRef?: string
 }
 
+export type DesignEvidenceValue = DesignEvidenceReceiptV1 | DesignEvidenceInput | DesignEvidenceLike
+
 export type DesignEvidenceProvider = (input: {
   readonly stage: string
   readonly kind: 'ui_slop' | 'design_evidence'
-}) => DesignEvidenceLike | undefined
+}) => DesignEvidenceValue | undefined
 
 export interface WorkflowGateReceipt {
   readonly version: 1
@@ -777,9 +787,57 @@ export interface WorkflowGateDeps {
   readonly now?: number
   readonly createHumanRelay?: WorkflowHumanRelayCreator
   readonly designEvidence?: DesignEvidenceProvider
+  readonly designEvidenceInput?: DesignEvidenceInput
+  readonly designEvidenceReceipt?: DesignEvidenceReceiptV1
 }
 
-const PASS_VERDICTS = new Set(['pass', 'passed', 'approve', 'approved', 'allow'])
+const PASS_VERDICTS = new Set([
+  'pass',
+  'passed',
+  'pass_with_waivers',
+  'approve',
+  'approved',
+  'allow',
+])
+
+function isDesignEvidenceReceipt(value: unknown): value is DesignEvidenceReceiptV1 {
+  return (
+    isRecord(value) &&
+    value.kind === 'design-evidence' &&
+    Array.isArray(value.results) &&
+    typeof value.receiptHash === 'string'
+  )
+}
+
+function isDesignEvidenceInput(value: unknown): value is DesignEvidenceInput {
+  return (
+    isRecord(value) &&
+    (value.surface === 'web' || value.surface === 'tui' || value.surface === 'cli')
+  )
+}
+
+function evaluationToGateResult(
+  base: { stage: string; kind: WorkflowGateKind; wave: number },
+  evaluation: GateEvaluation,
+  receiptId?: string,
+): WorkflowGateEvaluation {
+  const receiptField = receiptId !== undefined ? { receiptId } : {}
+  if (evaluation.verdict === 'PASS' || evaluation.verdict === 'PASS_WITH_WAIVERS') {
+    return { ...base, status: 'passed' as const, ...receiptField }
+  }
+  const detail =
+    evaluation.verdict === 'FAIL' && evaluation.failures.length > 0
+      ? `: ${evaluation.failures.join(', ')}`
+      : evaluation.verdict === 'INCOMPLETE' && evaluation.incomplete.length > 0
+        ? `: ${evaluation.incomplete.join(', ')}`
+        : ''
+  return {
+    ...base,
+    status: 'blocked' as const,
+    reason: `design evidence verdict '${evaluation.verdict}'${detail}`,
+    ...receiptField,
+  }
+}
 
 /**
  * Evaluate plan gates against injected seams (stubs in v1 — no interpreter):
@@ -787,8 +845,9 @@ const PASS_VERDICTS = new Set(['pass', 'passed', 'approve', 'approved', 'allow']
  *   is wired; fail-closed `blocked` otherwise.
  * - test_slice / execution_receipt: recorded as receipt records.
  * - themis_review / reproduction_red: `pending` awaiting external evidence.
- * - ui_slop / design_evidence: via the structural PR16 adapter; `unavailable`
- *   when the adapter is not wired on this base stack.
+ * - ui_slop / design_evidence: verified via `./design-evidence.ts`
+ *   (receipt re-derivation, deterministic check run, or structural verdict
+ *   adapter); `unavailable` when no evidence is supplied.
  */
 export function evaluateWorkflowGates(
   plan: WorkflowExecutionPlan,
@@ -853,25 +912,53 @@ export function evaluateWorkflowGates(
         }
       case 'ui_slop':
       case 'design_evidence': {
-        if (deps.designEvidence === undefined) {
-          return {
-            ...base,
-            status: 'unavailable' as const,
-            reason:
-              'design_evidence_not_on_base_stack: PR16 adapter not wired (TODO(PR16): wire real verdicts)',
-          }
-        }
-        const evidence = deps.designEvidence({ stage: gate.stage, kind: gate.kind })
+        const evidence =
+          deps.designEvidence !== undefined
+            ? deps.designEvidence({ stage: gate.stage, kind: gate.kind })
+            : (deps.designEvidenceReceipt ?? deps.designEvidenceInput)
         if (evidence === undefined) {
           return {
             ...base,
             status: 'unavailable' as const,
-            reason: 'design_evidence_not_on_base_stack: adapter returned no evidence',
+            reason:
+              deps.designEvidence !== undefined
+                ? 'design_evidence_missing: provider returned no evidence'
+                : 'design_evidence_missing: no design evidence supplied',
           }
         }
-        const verdict = (evidence.verdict ?? evidence.status ?? '').toLowerCase()
+        if (isDesignEvidenceReceipt(evidence)) {
+          if (!verifyDesignEvidenceReceipt(evidence)) {
+            return {
+              ...base,
+              status: 'blocked' as const,
+              reason: 'design evidence receiptHash verification failed',
+              receiptId: evidence.receiptHash,
+            }
+          }
+          const evaluation = evaluateDesignEvidenceGate(evidence.results, {
+            surface: evidence.surface,
+            requiredEvidence: evidence.requiredEvidence,
+            ...(deps.now !== undefined ? { now: new Date(deps.now).toISOString() } : {}),
+          })
+          return evaluationToGateResult(base, evaluation, evidence.receiptHash)
+        }
+        if (isDesignEvidenceInput(evidence)) {
+          const results = runDesignEvidenceChecks(evidence)
+          const evaluation = evaluateDesignEvidenceGate(results, {
+            surface: evidence.surface,
+            ...(deps.now !== undefined ? { now: new Date(deps.now).toISOString() } : {}),
+          })
+          return evaluationToGateResult(base, evaluation)
+        }
+        const explicitVerdict = evidence.verdict?.toLowerCase()
+        const statusValue = evidence.status?.toLowerCase()
+        const verdict = explicitVerdict ?? statusValue ?? ''
+        const explicitBlock =
+          explicitVerdict === 'block' || explicitVerdict === 'fail' || statusValue === 'blocked'
         const passed =
-          PASS_VERDICTS.has(verdict) || verdict === 'passed' || evidence.status === 'passed'
+          !explicitBlock &&
+          (PASS_VERDICTS.has(verdict) ||
+            (explicitVerdict === undefined && statusValue === 'passed'))
         const receiptField =
           evidence.receiptId !== undefined ? { receiptId: evidence.receiptId } : {}
         return passed

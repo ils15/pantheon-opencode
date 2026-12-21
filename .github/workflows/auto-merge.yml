@@ -217,12 +217,18 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${GH_TOKEN:-}" ]; then
-            echo "::error::PR_MERGE_TOKEN is required to read branch protection"
+            echo "::error::[token] PR_MERGE_TOKEN is required to read branch protection"
             exit 1
           fi
-          protection="$(gh api "repos/${GITHUB_REPOSITORY}/branches/main/protection")"
+          echo "Check 1/5: reading branch protection for ${GITHUB_REPOSITORY}@main"
+          if ! protection="$(gh api "repos/${GITHUB_REPOSITORY}/branches/main/protection")"; then
+            echo "::error::[read-protection] failed to fetch repos/${GITHUB_REPOSITORY}/branches/main/protection (verify PR_MERGE_TOKEN is valid and has repo administration read access)"
+            exit 1
+          fi
+          echo "Check 2/5: asserting required_status_checks.strict == true"
           if ! printf '%s' "$protection" | jq -e '.required_status_checks.strict == true' >/dev/null; then
-            echo "::error::main protection must require up-to-date status checks (strict: true)"
+            strict_val="$(printf '%s' "$protection" | jq -r '.required_status_checks.strict // "missing"')"
+            echo "::error::[strict] main protection must require up-to-date status checks (strict: true); actual value: $strict_val"
             exit 1
           fi
 
@@ -230,12 +236,17 @@ jobs:
           # reports on main's head. Cross-check against the live check runs
           # instead of trusting a hardcoded name (e.g. "CodeQL", which never
           # reports with the advanced matrix workflow).
-          reporting="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/commits/main/check-runs?per_page=100" \
-            --jq '.check_runs[].name')"
+          echo "Check 3/5: reading check runs reported on main's head"
+          if ! reporting="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/commits/main/check-runs?per_page=100" \
+            --jq '.check_runs[].name')"; then
+            echo "::error::[read-check-runs] failed to fetch repos/${GITHUB_REPOSITORY}/commits/main/check-runs"
+            exit 1
+          fi
           if [ -z "$reporting" ]; then
             echo "::error::no check runs reported on main's head — cannot audit protection"
             exit 1
           fi
+          echo "Check 4/5: verifying all required contexts actually report on main's head"
           phantom="$(printf '%s' "$protection" | jq -r --arg names "$reporting" '
             ($names | split("\n") | map(select(length > 0))) as $reporting
             | [ .required_status_checks.checks[].context
@@ -243,12 +254,17 @@ jobs:
             | join("; ")
           ')"
           if [ -n "$phantom" ]; then
-            echo "::error::required context(s) never reported on main's head: $phantom"
+            echo "::error::[phantom-context] required context(s) never reported on main's head: $phantom"
+            echo "Configured required contexts:"
+            printf '%s\n' "$protection" | jq -r '.required_status_checks.checks[].context' | sort -u | sed 's/^/  - /'
+            echo "Check runs reporting on main's head:"
+            printf '%s\n' "$reporting" | sort -u | sed 's/^/  - /'
             echo "::warning::for each context above: inspect the workflow that should produce it (gh api repos/${GITHUB_REPOSITORY}/actions/workflows --jq '.workflows[].path'). If that workflow lacks a push trigger on main, add one (see codeql.yml). Do NOT remove a context that still protects pull requests."
             echo "::warning::bootstrap window: until the first push-triggered run on main completes, a newly added context legitimately has no main-head check run — re-run this audit after that push run finishes."
             exit 1
           fi
 
+          echo "Check 5/5: checking documented required contexts are present"
           missing="$(printf '%s' "$protection" | jq -r --arg required "$REQUIRED_CONTEXTS" '
             ($required | split("|")) as $required
             | [ .required_status_checks.checks[].context ] as $actual
@@ -259,4 +275,5 @@ jobs:
             echo "::warning::main protection is missing documented checks: $missing"
             echo "::warning::apply manually (external config, do not automate): add them with the PUT documented in docs/BRANCH-PROTECTION.md (missing: $missing)"
           fi
+          echo "All protection-audit checks passed. Configured required contexts:"
           printf '%s\n' "$protection" | jq -r '.required_status_checks.checks[].context'
