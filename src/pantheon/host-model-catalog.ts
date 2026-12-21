@@ -93,23 +93,24 @@ function readLimit(raw: unknown): HostModelCatalogLimit | undefined {
 }
 
 function readVariants(raw: unknown): readonly string[] | undefined {
+  // V2 uses objects with an id. Older hosts also supply strings or keyed maps.
+  // Retain only IDs, never vendor headers, request bodies or settings.
+  const ids = new Set<string>()
+  function add(id: unknown, value: unknown): void {
+    if (typeof id !== 'string' || !id.trim()) return
+    if (value !== true && !isRecord(value)) return
+    if (isRecord(value) && (value.disabled === true || value.enabled === false)) return
+    ids.add(id.trim())
+  }
   if (Array.isArray(raw)) {
-    return raw
-      .filter((v): v is string => typeof v === 'string' && v.trim() !== '')
-      .map((v) => v.trim().toLowerCase())
-  }
-  if (isRecord(raw)) {
-    return Object.keys(raw)
-      .filter((k) => {
-        if (k.trim() === '') return false
-        const val = raw[k]
-        if (val === false || val === null) return false
-        if (isRecord(val) && (val.disabled === true || val.enabled === false)) return false
-        return true
-      })
-      .map((k) => k.trim().toLowerCase())
-  }
-  return undefined
+    for (const value of raw) {
+      if (typeof value === 'string') add(value, true)
+      else if (isRecord(value)) add(value.id, value)
+    }
+  } else if (isRecord(raw)) {
+    for (const [id, value] of Object.entries(raw)) add(id, value)
+  } else return undefined
+  return [...ids]
 }
 
 function parseModelEntry(
@@ -138,7 +139,8 @@ function parseModelEntry(
   const limit = readLimit(value.limit)
   const rawType = value.type ?? (isRecord(value.capabilities) ? value.capabilities.type : undefined)
   const type = typeof rawType === 'string' && rawType.trim() !== '' ? rawType.trim() : undefined
-  const enabled = typeof value.enabled === 'boolean' ? value.enabled : undefined
+  const enabled =
+    value.disabled === true ? false : typeof value.enabled === 'boolean' ? value.enabled : undefined
   const variants = readVariants(value.variants)
   return {
     providerID,

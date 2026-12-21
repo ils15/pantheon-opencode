@@ -5,8 +5,8 @@
  * (never on top-level `model`/`small_model`, never on `.env`). Supports:
  * - status/show: lists 8 canonical agents with model, effort, origin
  *   (preset|override|env|none) without secrets, validated via routing.yml.
- * - set --agent X --model Y --effort Z --scope project|global: validates
- *   via CAPABILITY_TABLE/hasVision and persists atomically with .bak + lock.
+ * - set: V2 stores explicit host IDs and variants, with an atomic .bak + lock.
+ *   Legacy preset selection retains its curated capability checks.
  * - reset --agent X [--scope]: removes override.
  * - legacy V1 wizard (no args): askQuestions flow agent → model → effort → scope.
  *
@@ -24,9 +24,14 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { z } from 'zod'
 import { KNOWN_AGENTS } from './model-agents.ts'
-import { readModelConfiguration } from './model-overrides.ts'
+import {
+  isSupportedModelChoice,
+  readModelConfiguration,
+  validateModelRef,
+} from './model-overrides.ts'
 import {
   capabilityEntry,
+  findCapability,
   hasVision,
   loadPresetDefs,
   normalizeCapability,
@@ -40,7 +45,8 @@ export { KNOWN_AGENTS } from './model-agents.ts'
 export type ModelScope = 'project' | 'global'
 export type ModelAction = 'status' | 'show' | 'set' | 'reset'
 
-const MODEL_REF_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._:+-]*$/
+export { validateModelRef } from './model-overrides.ts'
+
 const SAFE_PRESET_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 
 const KNOWN_AGENTS_SET = new Set<string>(KNOWN_AGENTS)
@@ -53,9 +59,9 @@ const modelArgs = {
   agent: z.string().optional().describe('Agent name (one of 8 canonical agents).'),
   model: z.string().optional().describe('Model in provider/model-id format; used by set.'),
   effort: z
-    .enum(['low', 'medium', 'high'])
+    .string()
     .optional()
-    .describe('Reasoning effort (variant), clamped to model capability.'),
+    .describe('Exact OpenCode variant ID. Omit to use the model default.'),
   scope: z
     .enum(['project', 'global'])
     .optional()
@@ -304,11 +310,6 @@ async function withPathLock<T>(path: string, operation: () => Promise<T>): Promi
   }
 }
 
-/** Return whether a model is in the supported `provider/model-id` form. */
-export function validateModelRef(value: unknown): value is string {
-  return typeof value === 'string' && MODEL_REF_PATTERN.test(value)
-}
-
 function envValue(options: ModelCommandOptions): NodeJS.ProcessEnv {
   return options.env ?? process.env
 }
@@ -469,7 +470,7 @@ function isValidEffort(value: unknown): value is 'low' | 'medium' | 'high' {
   return value === 'low' || value === 'medium' || value === 'high'
 }
 
-function validateSetArgs(args: ModelArgs): void {
+function validateSetArgs(args: ModelArgs, v2Mode: boolean): void {
   if (!args.agent) throw new ModelCommandError('set requires --agent <name>')
   validateAgent(args.agent)
   if (args.model !== undefined && !validateModelRef(args.model)) {
@@ -477,6 +478,12 @@ function validateSetArgs(args: ModelArgs): void {
   }
   if (args.model === undefined) {
     throw new ModelCommandError('set requires --model <provider/model-id>')
+  }
+  if (v2Mode) {
+    if (!isSupportedModelChoice(args.model, args.effort)) {
+      throw new ModelCommandError('invalid variant or effort outside the model ceiling')
+    }
+    return
   }
   if (args.effort !== undefined && !isValidEffort(args.effort)) {
     throw new ModelCommandError('effort must be one of low, medium, high')
@@ -590,7 +597,7 @@ async function updateActivePreset(
   scope: ModelScope,
 ): Promise<string> {
   validateMutationAuthorization(args, scope)
-  if (action === 'set') validateSetArgs(args)
+  if (action === 'set') validateSetArgs(args, options.v2Mode === true)
   else validateResetArgs(args)
 
   const path = presetPathForScope(options, scope)
@@ -649,23 +656,17 @@ async function updateActivePreset(
       }
       const model = args.model
       const effort = args.effort
-      let variantInfo: { variant: 'low' | 'medium' | 'high' | 'max' | null; clamped: boolean }
-      try {
-        variantInfo = normalizeCapability(model, effort)
-      } catch (error: unknown) {
-        const msg = error instanceof Error ? error.message : String(error)
-        throw new ModelCommandError(msg)
-      }
-
-      // Validate vision: warn if text-only, but allow
+      // V2 records exactly what the user asked for, including an omitted effort.
+      const variantInfo = options.v2Mode
+        ? { variant: effort ?? null, clamped: false }
+        : normalizeCapability(model, isValidEffort(effort) ? effort : undefined)
+      const hint = findCapability(model)
       let visionWarning = ''
-      try {
-        const vision = hasVision(model)
-        if (!vision) {
-          visionWarning = `warning: model ${model} is text-only (no vision) — image turns will use vision fallback`
-        }
-      } catch {
-        // capabilityEntry already validated, hasVision shouldn't throw here
+      if (!hint) {
+        visionWarning =
+          'Availability, variants and vision are unverified. Check the OpenCode catalog before use.'
+      } else if (!hint.vision) {
+        visionWarning = `warning: model ${model} is text-only (no vision) — image turns will use vision fallback`
       }
 
       const entry: Record<string, unknown> = { model }
@@ -742,14 +743,7 @@ async function resolvePerAgentStatus(options: ModelCommandOptions): Promise<{
     warnings.push(...configuration.warnings)
     const agents = KNOWN_AGENTS.map((agent): AgentStatus => {
       const override = configuration.overrides[agent]
-      let vision: boolean | undefined
-      if (override?.model) {
-        try {
-          vision = hasVision(override.model)
-        } catch {
-          vision = undefined
-        }
-      }
+      const vision = override?.model ? findCapability(override.model)?.vision : undefined
       return {
         agent,
         model: override?.model,

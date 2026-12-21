@@ -265,8 +265,8 @@ async function main(): Promise<void> {
     clampedVariant.validation.issues.some((i) => i.code === 'variant_unsupported_for_model'),
   )
 
-  // 6. Distinguish unknown model in plugin vs unavailable/disabled model in provider.
-  const unknownInPlugin = validateRoute({
+  // 6. Host models work without a preset entry. Disabled models remain unavailable.
+  const hostOnly = validateRoute({
     agent: 'zeus',
     role: 'entry',
     mode: 'primary',
@@ -274,10 +274,11 @@ async function main(): Promise<void> {
     explicitCall: { model: 'custom/mystery-model-x' },
     catalog: MOCK_CATALOG,
   })
-  assert.equal(unknownInPlugin.allowed, false)
-  assert.ok(unknownInPlugin.issues.some((i) => i.code === 'model_unknown_in_plugin'))
+  assert.equal(hostOnly.allowed, true)
+  assert.equal(hostOnly.hasPresetMetadata, false)
+  assert.equal(hostOnly.resolved.model, 'custom/mystery-model-x')
   assert.equal(
-    unknownInPlugin.issues.some((i) => i.code === 'model_unavailable_in_provider'),
+    hostOnly.issues.some((i) => i.code === 'model_unavailable_in_provider'),
     false,
   )
 
@@ -292,7 +293,7 @@ async function main(): Promise<void> {
   assert.equal(disabledInProvider.allowed, false)
   assert.ok(disabledInProvider.issues.some((i) => i.code === 'model_unavailable_in_provider'))
   assert.equal(
-    disabledInProvider.issues.some((i) => i.code === 'model_unknown_in_plugin'),
+    disabledInProvider.issues.some((i) => i.code === 'invalid_model_ref'),
     false,
   )
 

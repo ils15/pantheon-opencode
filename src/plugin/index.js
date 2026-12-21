@@ -25784,19 +25784,22 @@ function readLimit(raw) {
   };
 }
 function readVariants(raw) {
+  const ids = /* @__PURE__ */ new Set();
+  function add(id, value) {
+    if (typeof id !== "string" || !id.trim()) return;
+    if (value !== true && !isRecord20(value)) return;
+    if (isRecord20(value) && (value.disabled === true || value.enabled === false)) return;
+    ids.add(id.trim());
+  }
   if (Array.isArray(raw)) {
-    return raw.filter((v) => typeof v === "string" && v.trim() !== "").map((v) => v.trim().toLowerCase());
-  }
-  if (isRecord20(raw)) {
-    return Object.keys(raw).filter((k) => {
-      if (k.trim() === "") return false;
-      const val = raw[k];
-      if (val === false || val === null) return false;
-      if (isRecord20(val) && (val.disabled === true || val.enabled === false)) return false;
-      return true;
-    }).map((k) => k.trim().toLowerCase());
-  }
-  return void 0;
+    for (const value of raw) {
+      if (typeof value === "string") add(value, true);
+      else if (isRecord20(value)) add(value.id, value);
+    }
+  } else if (isRecord20(raw)) {
+    for (const [id, value] of Object.entries(raw)) add(id, value);
+  } else return void 0;
+  return [...ids];
 }
 function parseModelEntry(value, containerProviderID) {
   if (!isRecord20(value)) return void 0;
@@ -25811,7 +25814,7 @@ function parseModelEntry(value, containerProviderID) {
   const limit = readLimit(value.limit);
   const rawType = value.type ?? (isRecord20(value.capabilities) ? value.capabilities.type : void 0);
   const type = typeof rawType === "string" && rawType.trim() !== "" ? rawType.trim() : void 0;
-  const enabled = typeof value.enabled === "boolean" ? value.enabled : void 0;
+  const enabled = value.disabled === true ? false : typeof value.enabled === "boolean" ? value.enabled : void 0;
   const variants = readVariants(value.variants);
   return {
     providerID,
@@ -28960,17 +28963,19 @@ var CAPABILITY_TABLE = [
   { prefix: "ollama/", maxEffort: null, stripEffort: true, vision: false },
   { prefix: "openrouter/", maxEffort: "high", stripEffort: false, vision: true }
 ];
-function capabilityEntry(model) {
+function findCapability(model) {
   const matches = CAPABILITY_TABLE.filter((entry) => {
     if (model.startsWith(entry.prefix)) return true;
     const segment = model.slice(model.lastIndexOf("/") + 1);
     return segment.startsWith(entry.prefix);
   });
-  if (matches.length === 0) {
-    throw new Error(`presets: no capability entry for model ${model}`);
-  }
   matches.sort((a, b) => b.prefix.length - a.prefix.length);
   return matches[0];
+}
+function capabilityEntry(model) {
+  const entry = findCapability(model);
+  if (!entry) throw new Error(`presets: no capability entry for model ${model}`);
+  return entry;
 }
 function normalizeCapability(model, requestedEffort) {
   const entry = capabilityEntry(model);
@@ -29094,26 +29099,29 @@ function buildResolved(defs, name, source, rawFile) {
 }
 
 // src/pantheon/model-overrides.ts
-var MODEL_REF_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._:+-]*$/;
-var VARIANTS = /* @__PURE__ */ new Set(["low", "medium", "high", "max"]);
+var ID_SEGMENT = /^[\p{L}\p{N}_@][\p{L}\p{N}._:@+-]*$/u;
+function validateModelRef(value) {
+  if (typeof value !== "string") return false;
+  const [provider, ...parts] = value.split("/");
+  return !!provider && /^[\p{L}\p{N}_][\p{L}\p{N}._-]*$/u.test(provider) && parts.length > 0 && parts.every((part) => ID_SEGMENT.test(part));
+}
+function isStandardEffort(value) {
+  return value === "low" || value === "medium" || value === "high" || value === "max";
+}
 var KNOWN_AGENTS_SET = new Set(KNOWN_AGENTS);
 function isRecord23(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isVariant(value) {
-  return typeof value === "string" && VARIANTS.has(value);
+  return typeof value === "string" && value !== "unknown" && ID_SEGMENT.test(value);
 }
 function isSupportedModelChoice(model, variant) {
-  if (typeof model !== "string" || !MODEL_REF_PATTERN.test(model)) return false;
-  if (variant !== void 0 && !isVariant(variant)) return false;
-  try {
-    capabilityEntry(model);
-    if (variant === void 0) return true;
-    const normalized = normalizeCapability(model, variant);
-    return !normalized.clamped && normalized.variant === variant;
-  } catch {
-    return false;
-  }
+  if (!validateModelRef(model)) return false;
+  if (variant === void 0) return true;
+  if (!isVariant(variant)) return false;
+  if (!isStandardEffort(variant) || !findCapability(model)) return true;
+  const normalized = normalizeCapability(model, variant);
+  return !normalized.clamped && normalized.variant === variant;
 }
 var SecurePresetReadUnavailableError = class extends Error {
   constructor() {
@@ -36966,14 +36974,13 @@ import { lstat as lstat2, mkdir as mkdir8, open as open4, rename as rename7, unl
 import { homedir as homedir11 } from "node:os";
 import { basename as basename9, dirname as dirname20, join as join44, resolve as resolve32 } from "node:path";
 import { z as z5 } from "zod";
-var MODEL_REF_PATTERN2 = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._:+-]*$/;
 var SAFE_PRESET_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 var KNOWN_AGENTS_SET2 = new Set(KNOWN_AGENTS);
 var modelArgs = {
   action: z5.enum(["status", "show", "set", "reset"]).optional().describe("Operation: status/show, set, or reset. No args runs wizard."),
   agent: z5.string().optional().describe("Agent name (one of 8 canonical agents)."),
   model: z5.string().optional().describe("Model in provider/model-id format; used by set."),
-  effort: z5.enum(["low", "medium", "high"]).optional().describe("Reasoning effort (variant), clamped to model capability."),
+  effort: z5.string().optional().describe("Exact OpenCode variant ID. Omit to use the model default."),
   scope: z5.enum(["project", "global"]).optional().describe("Configuration scope for active-preset.json (default project)."),
   confirm: z5.boolean().optional().describe("Explicitly confirm a mutating operation, required for global changes."),
   authorize_global: z5.boolean().optional().describe("Separate authorization for changing global configuration; not implied by -y.")
@@ -37113,9 +37120,6 @@ async function withPathLock(path6, operation) {
     if (pathLocks.get(path6) === queued) pathLocks.delete(path6);
   }
 }
-function validateModelRef(value) {
-  return typeof value === "string" && MODEL_REF_PATTERN2.test(value);
-}
 function envValue(options) {
   return options.env ?? process.env;
 }
@@ -37252,7 +37256,7 @@ function validateAgent(agent) {
 function isValidEffort(value) {
   return value === "low" || value === "medium" || value === "high";
 }
-function validateSetArgs(args) {
+function validateSetArgs(args, v2Mode) {
   if (!args.agent) throw new ModelCommandError("set requires --agent <name>");
   validateAgent(args.agent);
   if (args.model !== void 0 && !validateModelRef(args.model)) {
@@ -37260,6 +37264,12 @@ function validateSetArgs(args) {
   }
   if (args.model === void 0) {
     throw new ModelCommandError("set requires --model <provider/model-id>");
+  }
+  if (v2Mode) {
+    if (!isSupportedModelChoice(args.model, args.effort)) {
+      throw new ModelCommandError("invalid variant or effort outside the model ceiling");
+    }
+    return;
   }
   if (args.effort !== void 0 && !isValidEffort(args.effort)) {
     throw new ModelCommandError("effort must be one of low, medium, high");
@@ -37338,7 +37348,7 @@ function defaultFallbackPreset() {
 }
 async function updateActivePreset(options, args, action, scope) {
   validateMutationAuthorization(args, scope);
-  if (action === "set") validateSetArgs(args);
+  if (action === "set") validateSetArgs(args, options.v2Mode === true);
   else validateResetArgs(args);
   const path6 = presetPathForScope(options, scope);
   return withPathLock(path6, async () => {
@@ -37380,20 +37390,13 @@ async function updateActivePreset(options, args, action, scope) {
       }
       const model = args.model;
       const effort = args.effort;
-      let variantInfo;
-      try {
-        variantInfo = normalizeCapability(model, effort);
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
-        throw new ModelCommandError(msg);
-      }
+      const variantInfo = options.v2Mode ? { variant: effort ?? null, clamped: false } : normalizeCapability(model, isValidEffort(effort) ? effort : void 0);
+      const hint = findCapability(model);
       let visionWarning = "";
-      try {
-        const vision = hasVision(model);
-        if (!vision) {
-          visionWarning = `warning: model ${model} is text-only (no vision) \u2014 image turns will use vision fallback`;
-        }
-      } catch {
+      if (!hint) {
+        visionWarning = "Availability, variants and vision are unverified. Check the OpenCode catalog before use.";
+      } else if (!hint.vision) {
+        visionWarning = `warning: model ${model} is text-only (no vision) \u2014 image turns will use vision fallback`;
       }
       const entry = { model };
       if (variantInfo.variant !== null) entry.variant = variantInfo.variant;
@@ -37444,14 +37447,7 @@ async function resolvePerAgentStatus(options) {
     warnings.push(...configuration.warnings);
     const agents2 = KNOWN_AGENTS.map((agent) => {
       const override = configuration.overrides[agent];
-      let vision;
-      if (override?.model) {
-        try {
-          vision = hasVision(override.model);
-        } catch {
-          vision = void 0;
-        }
-      }
+      const vision = override?.model ? findCapability(override.model)?.vision : void 0;
       return {
         agent,
         model: override?.model,
@@ -38710,15 +38706,14 @@ var MODEL_INPUT = {
   properties: {
     action: {
       type: "string",
-      enum: ["status", "show", "set", "reset"],
+      enum: ["status", "show", "catalog", "set", "reset"],
       description: "Operation to perform. Defaults to status when agent/model are absent."
     },
     agent: { type: "string", description: "Agent name (one of the 8 canonical agents)." },
     model: { type: "string", description: "Model in provider/model-id format; used by set." },
     effort: {
       type: "string",
-      enum: ["low", "medium", "high"],
-      description: "Reasoning effort (variant), clamped to model capability."
+      description: "Exact case-sensitive variant ID from the catalog. Omit for the model default."
     },
     scope: {
       type: "string",
@@ -38727,21 +38722,40 @@ var MODEL_INPUT = {
     }
   }
 };
-var modelCommand = createModelCommand({ v2Mode: true });
-async function executeModel(input, context) {
-  if (input.scope !== void 0 && input.scope !== "project") {
-    return { output: "Error: pantheon_model is project-only; global scope is not supported." };
-  }
-  if (Object.hasOwn(input, "confirm") || Object.hasOwn(input, "authorize_global")) {
-    return {
-      output: "Error: pantheon_model does not accept authorization flags; global authorization is not supported by this tool."
-    };
-  }
-  const output = await modelCommand.pantheon_model.execute(
-    input,
-    toolContext(context)
-  );
-  return { output };
+function createModelExecutor(directory, hostCatalog) {
+  const modelCommand = createModelCommand({
+    v2Mode: true,
+    ...directory ? { cwd: directory } : {}
+  });
+  return async (input, context) => {
+    if (input.scope !== void 0 && input.scope !== "project") {
+      return { output: "Error: pantheon_model is project-only; global scope is not supported." };
+    }
+    if (Object.hasOwn(input, "confirm") || Object.hasOwn(input, "authorize_global")) {
+      return {
+        output: "Error: pantheon_model does not accept authorization flags; global authorization is not supported by this tool."
+      };
+    }
+    if (input.action === "catalog") {
+      const models = normalizeHostModelCatalog(hostCatalog);
+      if (!models)
+        return { output: "Host catalog unavailable. Reload OpenCode to refresh model discovery." };
+      return {
+        output: JSON.stringify(
+          models.map(({ providerID, id, enabled, variants }) => ({
+            model: `${providerID}/${id}`,
+            enabled: enabled ?? "unknown",
+            variants: variants ?? "unknown"
+          }))
+        )
+      };
+    }
+    const output = await modelCommand.pantheon_model.execute(
+      input,
+      toolContext(context)
+    );
+    return { output };
+  };
 }
 var TODOWRITE_INPUT = {
   type: "object",
@@ -38916,10 +38930,10 @@ function createV2ToolDefinitions(visionRuntime, shadow = {}, jevRuntime, hostLoc
     createCostTool(hostCatalog),
     {
       name: "pantheon_model",
-      description: 'Show, set, or reset explicit per-agent project-scoped model overrides in active-preset.json. Ignores static preset names and PANTHEON_MODEL_PRESET; no wizard or implicit model selection. Global overrides are not read or written; future global support requires separate explicit authorization. Pass action="status" to read project-scoped overrides. Never writes .env or top-level model/small_model.',
+      description: 'Use action="catalog" for the OpenCode model and variant snapshot at setup. Show, set, or reset explicit per-agent project-scoped model overrides in active-preset.json. Ignores static preset names and PANTHEON_MODEL_PRESET; no wizard or implicit model selection. Global overrides are not read or written; future global support requires separate explicit authorization. Pass action="status" to read project-scoped overrides. Never writes .env or top-level model/small_model.',
       input: MODEL_INPUT,
       output: {},
-      execute: executeModel
+      execute: createModelExecutor(hostLocationDirectory, hostCatalog)
     }
   ];
   definitions.push(

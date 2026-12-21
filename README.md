@@ -62,6 +62,8 @@ flowchart LR
 
 > Need temporary parallel help? Pantheon also spawns single-task subagents (`Runs & Subagents`) in isolated Git worktrees (sharing `.pantheon/memory` by default; set `PANTHEON_ISOLATE_WORKTREE_MEMORY=1` to isolate). Every dispatch uses a concise, role-specific handoff brief routed by qualitative complexity and risk rather than fixed file or line thresholds.
 
+[Per-agent models](docs/ROUTE-VALIDATION.md) — use the `catalog` action of `pantheon_model` to inspect OpenCode's local, gateway and hosted models. Projects can select new IDs without a Pantheon update.
+
 ### Visual Surfaces (Terminal TUI & OpenCode Desktop)
 
 - **Terminal TUI:** live sidebar (`Context`, `Tasks`, `Subagents (Dispatch)`), **Mission Control Cockpit** (`/pantheon-cockpit` · *Overview*, *Team*, *Safety & Steps*), full-screen **Docs & Plans** (`/pantheon-artifacts`), interactive **Tasks** (`/pantheon-todo`), and `/pantheon-settings` (the **native toolset**, listed under **About**).
