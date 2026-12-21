@@ -100,7 +100,13 @@ function readVariants(raw: unknown): readonly string[] | undefined {
   }
   if (isRecord(raw)) {
     return Object.keys(raw)
-      .filter((k) => k.trim() !== '' && raw[k] !== false && raw[k] !== null)
+      .filter((k) => {
+        if (k.trim() === '') return false
+        const val = raw[k]
+        if (val === false || val === null) return false
+        if (isRecord(val) && (val.disabled === true || val.enabled === false)) return false
+        return true
+      })
       .map((k) => k.trim().toLowerCase())
   }
   return undefined

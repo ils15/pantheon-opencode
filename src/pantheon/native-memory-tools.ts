@@ -18,6 +18,7 @@ import {
 import { getFederatedStats, searchFederatedMemories } from './memory-federation.ts'
 import {
   addMemoryEdge,
+  forgetMemoryEntry,
   getContextCheckpoint,
   getLatestManualGoal,
   getManualGoal,
@@ -166,6 +167,18 @@ export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2T
             expires_at: typeof input.expires_at === 'string' ? input.expires_at : null,
             event_id: typeof input.event_id === 'string' ? input.event_id : null,
           })
+          if (!result.ok) {
+            return jsonResult({
+              ok: false,
+              status: result.status,
+              code: result.code,
+              error: `event_id "${result.event_id}" is already bound to key "${result.existing_key}" in namespace "${result.namespace}"`,
+              namespace: result.namespace,
+              key: result.key,
+              existing_key: result.existing_key,
+              event_id: result.event_id,
+            })
+          }
           return jsonResult(
             result.replayed
               ? {
@@ -361,15 +374,8 @@ export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2T
           }
           const cwd = resolveMemoryStoreCwd(context, fallbackDir)
           const db = getMemoryDb(cwd)
-          const info = db
-            .prepare('DELETE FROM memories WHERE namespace = ? AND key = ?')
-            .run(ns.trim(), key.trim())
-          return jsonResult({
-            ok: true,
-            deleted: info.changes > 0,
-            namespace: ns.trim(),
-            key: key.trim(),
-          })
+          const result = forgetMemoryEntry(db, { namespace: ns.trim(), key: key.trim() })
+          return jsonResult(result)
         } catch (err) {
           return jsonResult({
             ok: false,

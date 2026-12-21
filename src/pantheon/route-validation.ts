@@ -591,8 +591,19 @@ export function validateRoute(input: RouteValidationInput): RouteValidationResul
               })
             }
           }
-          // Verify variant against host catalog when the catalog reports supported variants.
-          if (
+          // Verify variant against host catalog. For mandatory routes, an omitted
+          // variants list cannot confirm effort support and must fail closed.
+          if (catalogEntry && catalogEntry.variants === undefined) {
+            if (input.mandatory) {
+              issues.push({
+                code: 'variant_unsupported_for_model',
+                agent: input.agent,
+                role: input.role,
+                reason: `Host provider catalog did not report supported variants for "${parsed.fullRef}"; cannot guarantee mandatory variant "${variant}".`,
+                actionable: `Confirm "${variant}" is announced in ctx.model.list() for "${parsed.fullRef}" before mandatory dispatch.`,
+              })
+            }
+          } else if (
             catalogEntry?.variants !== undefined &&
             !catalogEntry.variants.includes(variant.toLowerCase())
           ) {
@@ -660,8 +671,8 @@ export function validateDelegationPlan(plan: DelegationPlanInput): DelegationPla
         }
       : undefined
 
-  const children = plan.children.map((child) =>
-    validateRoute(
+  const children = plan.children.map((child) => {
+    const validated = validateRoute(
       child.parent
         ? {
             ...child,
@@ -671,8 +682,35 @@ export function validateDelegationPlan(plan: DelegationPlanInput): DelegationPla
             },
           }
         : child,
-    ),
-  )
+    )
+    const parentIssues: RouteValidationIssue[] = []
+    if (child.parent) {
+      if (child.parent.agent !== plan.entry.agent) {
+        parentIssues.push({
+          code: 'parent_fallback_forbidden',
+          agent: child.agent,
+          role: child.role,
+          reason: `Child "${child.agent}" declares parent "${child.parent.agent}", which does not match entry agent "${plan.entry.agent}".`,
+          actionable: `Align child.parent.agent with entry agent "${plan.entry.agent}" before dispatch.`,
+        })
+      }
+      if (child.parent.mode !== undefined && child.parent.mode !== plan.entry.mode) {
+        parentIssues.push({
+          code: 'parent_fallback_forbidden',
+          agent: child.agent,
+          role: child.role,
+          reason: `Child "${child.agent}" declares parent mode "${child.parent.mode}", which does not match entry mode "${plan.entry.mode}".`,
+          actionable: `Align child.parent.mode with entry mode "${plan.entry.mode}" before dispatch.`,
+        })
+      }
+    }
+    if (parentIssues.length === 0) return validated
+    return {
+      ...validated,
+      allowed: false,
+      issues: [...validated.issues, ...parentIssues],
+    }
+  })
 
   const issues: RouteValidationIssue[] = [
     ...entry.issues,

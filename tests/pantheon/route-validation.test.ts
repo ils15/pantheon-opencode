@@ -21,6 +21,7 @@ const MOCK_CATALOG: readonly NormalizedHostModel[] = [
     providerID: 'openai',
     id: 'gpt-5.6',
     enabled: true,
+    variants: ['low', 'medium', 'high'],
     cost: { input: 2.5, output: 10 },
     limit: { context: 128_000 },
   },
@@ -28,6 +29,7 @@ const MOCK_CATALOG: readonly NormalizedHostModel[] = [
     providerID: 'deepseek',
     id: 'deepseek-v4-pro',
     enabled: true,
+    variants: ['low', 'medium', 'high'],
     cost: { input: 1, output: 3 },
     limit: { context: 128_000 },
   },
@@ -693,12 +695,17 @@ async function main(): Promise<void> {
       ),
     )
 
-    // Positive control: distinct parent/child models both enabled in host catalog
+    // Positive control: distinct parent/child models both enabled with explicit variants
     const hostWithBothEnabled = {
       model: {
         list: async () => [
-          { providerID: 'openai', id: 'gpt-5.6', enabled: true },
-          { providerID: 'deepseek', id: 'deepseek-v4-pro', enabled: true },
+          { providerID: 'openai', id: 'gpt-5.6', enabled: true, variants: { medium: {} } },
+          {
+            providerID: 'deepseek',
+            id: 'deepseek-v4-pro',
+            enabled: true,
+            variants: { high: {} },
+          },
         ],
       },
     }
@@ -729,6 +736,77 @@ async function main(): Promise<void> {
         }
       },
     )
+    // P1 regression: mismatched child.parent.agent refuses with 0 sends
+    let mismatchSends = 0
+    const parentMismatch = await dispatchDelegationWithHostValidation(
+      {
+        host: hostWithBothEnabled,
+        configCandidates: [presetFile],
+        env: {},
+        entry: { agent: 'zeus', role: 'entry', mode: 'primary', mandatory: true },
+        children: [
+          {
+            agent: 'hermes',
+            role: 'child',
+            mode: 'subagent',
+            parent: { agent: 'athena', mode: 'primary' },
+            mandatory: true,
+          },
+        ],
+      },
+      async () => {
+        mismatchSends += 1
+        return { result: 'should-not-send' }
+      },
+    )
+    assert.equal(parentMismatch.dispatched, false)
+    assert.equal(mismatchSends, 0)
+    assert.ok(parentMismatch.validation.issues.some((i) => i.code === 'parent_fallback_forbidden'))
+
+    // P1 regression: omitted variants and { high: { disabled: true } } refuse mandatory variant
+    for (const childVariants of [undefined, { high: { disabled: true } }]) {
+      let unconfirmedSends = 0
+      const unconfirmedHost = {
+        model: {
+          list: async () => [
+            { providerID: 'openai', id: 'gpt-5.6', enabled: true, variants: { medium: {} } },
+            {
+              providerID: 'deepseek',
+              id: 'deepseek-v4-pro',
+              enabled: true,
+              ...(childVariants !== undefined ? { variants: childVariants } : {}),
+            },
+          ],
+        },
+      }
+      const unconfirmed = await dispatchDelegationWithHostValidation(
+        {
+          host: unconfirmedHost,
+          configCandidates: [presetFile],
+          env: {},
+          entry: { agent: 'zeus', role: 'entry', mode: 'primary', mandatory: true },
+          children: [
+            {
+              agent: 'hermes',
+              role: 'child',
+              mode: 'subagent',
+              parent: { agent: 'zeus', mode: 'primary' },
+              mandatory: true,
+            },
+          ],
+        },
+        async () => {
+          unconfirmedSends += 1
+          return { result: 'should-not-send' }
+        },
+      )
+      assert.equal(unconfirmed.dispatched, false)
+      assert.equal(unconfirmedSends, 0)
+      assert.ok(
+        unconfirmed.validation.issues.some((i) => i.code === 'variant_unsupported_for_model'),
+      )
+    }
+
     assert.equal(allowed.dispatched, true)
     assert.equal(boundarySends, 1)
     assert.equal(allowed.validation.entry.resolved.model, 'openai/gpt-5.6')

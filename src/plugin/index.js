@@ -10843,8 +10843,23 @@ function storeMemoryEntry(db, input) {
   db.exec("BEGIN IMMEDIATE");
   try {
     if (eventId !== null) {
-      const seen = db.prepare("SELECT 1 FROM memory_events WHERE namespace = ? AND event_id = ?").get(namespace, eventId);
+      const seen = db.prepare("SELECT key, value_digest FROM memory_events WHERE namespace = ? AND event_id = ?").get(namespace, eventId);
       if (seen) {
+        const existingKey = String(seen.key);
+        if (existingKey !== key) {
+          db.exec("COMMIT");
+          return {
+            ok: false,
+            status: "conflict",
+            code: "event_id_collision",
+            replayed: false,
+            namespace,
+            key,
+            existing_key: existingKey,
+            version: null,
+            event_id: eventId
+          };
+        }
         db.exec("COMMIT");
         return {
           ok: true,
@@ -10900,6 +10915,29 @@ function storeMemoryEntry(db, input) {
       key,
       version: nextVersion,
       event_id: eventId
+    };
+  } catch (error) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+    }
+    throw error;
+  }
+}
+function forgetMemoryEntry(db, { namespace, key }) {
+  const ns = String(namespace).trim();
+  const k = String(key).trim();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const info = db.prepare("DELETE FROM memories WHERE namespace = ? AND key = ?").run(ns, k);
+    const historyInfo = db.prepare("DELETE FROM memory_history WHERE namespace = ? AND key = ?").run(ns, k);
+    db.exec("COMMIT");
+    return {
+      ok: true,
+      deleted: info.changes > 0,
+      history_deleted: historyInfo.changes,
+      namespace: ns,
+      key: k
     };
   } catch (error) {
     try {
@@ -11279,6 +11317,18 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
             expires_at: typeof input.expires_at === "string" ? input.expires_at : null,
             event_id: typeof input.event_id === "string" ? input.event_id : null
           });
+          if (!result.ok) {
+            return jsonResult3({
+              ok: false,
+              status: result.status,
+              code: result.code,
+              error: `event_id "${result.event_id}" is already bound to key "${result.existing_key}" in namespace "${result.namespace}"`,
+              namespace: result.namespace,
+              key: result.key,
+              existing_key: result.existing_key,
+              event_id: result.event_id
+            });
+          }
           return jsonResult3(
             result.replayed ? {
               ok: true,
@@ -11452,13 +11502,8 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
           }
           const cwd = resolveMemoryStoreCwd(context, fallbackDir);
           const db = getMemoryDb(cwd);
-          const info = db.prepare("DELETE FROM memories WHERE namespace = ? AND key = ?").run(ns.trim(), key.trim());
-          return jsonResult3({
-            ok: true,
-            deleted: info.changes > 0,
-            namespace: ns.trim(),
-            key: key.trim()
-          });
+          const result = forgetMemoryEntry(db, { namespace: ns.trim(), key: key.trim() });
+          return jsonResult3(result);
         } catch (err) {
           return jsonResult3({
             ok: false,
@@ -25743,7 +25788,13 @@ function readVariants(raw) {
     return raw.filter((v) => typeof v === "string" && v.trim() !== "").map((v) => v.trim().toLowerCase());
   }
   if (isRecord20(raw)) {
-    return Object.keys(raw).filter((k) => k.trim() !== "" && raw[k] !== false && raw[k] !== null).map((k) => k.trim().toLowerCase());
+    return Object.keys(raw).filter((k) => {
+      if (k.trim() === "") return false;
+      const val = raw[k];
+      if (val === false || val === null) return false;
+      if (isRecord20(val) && (val.disabled === true || val.enabled === false)) return false;
+      return true;
+    }).map((k) => k.trim().toLowerCase());
   }
   return void 0;
 }

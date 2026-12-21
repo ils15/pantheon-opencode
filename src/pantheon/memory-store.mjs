@@ -223,9 +223,24 @@ export function storeMemoryEntry(db, input) {
   try {
     if (eventId !== null) {
       const seen = db
-        .prepare('SELECT 1 FROM memory_events WHERE namespace = ? AND event_id = ?')
+        .prepare('SELECT key, value_digest FROM memory_events WHERE namespace = ? AND event_id = ?')
         .get(namespace, eventId)
       if (seen) {
+        const existingKey = String(seen.key)
+        if (existingKey !== key) {
+          db.exec('COMMIT')
+          return {
+            ok: false,
+            status: 'conflict',
+            code: 'event_id_collision',
+            replayed: false,
+            namespace,
+            key,
+            existing_key: existingKey,
+            version: null,
+            event_id: eventId,
+          }
+        }
         db.exec('COMMIT')
         return {
           ok: true,
@@ -293,6 +308,38 @@ export function storeMemoryEntry(db, input) {
       key,
       version: nextVersion,
       event_id: eventId,
+    }
+  } catch (error) {
+    try {
+      db.exec('ROLLBACK')
+    } catch {
+      /* ignore rollback error after failed transaction */
+    }
+    throw error
+  }
+}
+
+/**
+ * Delete a memory entry and purge its historical values/metadata in the same
+ * transaction so `memory_forget` leaves no readable content behind in
+ * `memory_history` while keeping `memory_events` intact for replay dedup.
+ */
+export function forgetMemoryEntry(db, { namespace, key }) {
+  const ns = String(namespace).trim()
+  const k = String(key).trim()
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const info = db.prepare('DELETE FROM memories WHERE namespace = ? AND key = ?').run(ns, k)
+    const historyInfo = db
+      .prepare('DELETE FROM memory_history WHERE namespace = ? AND key = ?')
+      .run(ns, k)
+    db.exec('COMMIT')
+    return {
+      ok: true,
+      deleted: info.changes > 0,
+      history_deleted: historyInfo.changes,
+      namespace: ns,
+      key: k,
     }
   } catch (error) {
     try {

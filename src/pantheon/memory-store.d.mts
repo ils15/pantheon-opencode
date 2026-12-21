@@ -49,14 +49,34 @@ export interface MemoryStoreInput {
   readonly nowIso?: string | undefined
 }
 
-export interface MemoryStoreResult {
+export type MemoryStoreResult =
+  | {
+      readonly ok: true
+      readonly status: 'stored' | 'replayed'
+      readonly replayed: boolean
+      readonly namespace: string
+      readonly key: string
+      readonly version: number | null
+      readonly event_id: string | null
+    }
+  | {
+      readonly ok: false
+      readonly status: 'conflict'
+      readonly code: 'event_id_collision'
+      readonly replayed: false
+      readonly namespace: string
+      readonly key: string
+      readonly existing_key: string
+      readonly version: null
+      readonly event_id: string
+    }
+
+export interface MemoryForgetResult {
   readonly ok: true
-  readonly status: 'stored' | 'replayed'
-  readonly replayed: boolean
+  readonly deleted: boolean
+  readonly history_deleted: number
   readonly namespace: string
   readonly key: string
-  readonly version: number | null
-  readonly event_id: string | null
 }
 
 export interface MemoryHistoryEntry {
@@ -82,6 +102,11 @@ export declare function storeMemoryEntry(
   db: DatabaseSync,
   input: MemoryStoreInput,
 ): MemoryStoreResult
+
+export declare function forgetMemoryEntry(
+  db: DatabaseSync,
+  args: { readonly namespace: string; readonly key: string },
+): MemoryForgetResult
 
 export declare function getMemoryHistory(
   db: DatabaseSync,

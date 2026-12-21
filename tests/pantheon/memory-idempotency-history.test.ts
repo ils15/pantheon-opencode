@@ -20,6 +20,7 @@ import test from 'node:test'
 import {
   ensureUnifiedSchema,
   getMemoryHistory,
+  openUnifiedMemoryStore,
   storeMemoryEntry,
 } from '../../src/pantheon/memory-store.mjs'
 import { createNativeMemoryAndPersistenceTools } from '../../src/pantheon/native-memory-tools.ts'
@@ -203,6 +204,32 @@ test('#586: strict isolation between alpha-ledger and beta-forge (zero leakage +
   assert.equal(aReplay.status, 'replayed')
   assert.equal(aReplay.replayed, true)
 
+  // P1 regression: reusing event_id for a different key in same namespace returns conflict
+  const keyCollision = await callTool(
+    tools,
+    'memory_store',
+    {
+      namespace: 'alpha-ledger',
+      key: 'other-key',
+      value: 'COLLISION_VALUE',
+      event_id: 'evt-shared-001',
+    },
+    ctx,
+  )
+  assert.equal(keyCollision.ok, false)
+  assert.equal(keyCollision.status, 'conflict')
+  assert.equal(keyCollision.code, 'event_id_collision')
+  assert.equal(keyCollision.existing_key, 'shared-key')
+
+  const otherRecall = await callTool(
+    tools,
+    'memory_recall',
+    { namespace: 'alpha-ledger', key: 'other-key' },
+    ctx,
+  )
+  assert.equal(otherRecall.ok, false)
+  assert.equal(otherRecall.value, undefined)
+
   // Scoped recall & search return only the owning project's data
   const alphaRecall = await callTool(
     tools,
@@ -363,6 +390,62 @@ test('#586: duplicate & SQL/FTS injection measurement yields 0 duplicates and 0 
       .prepare("SELECT COUNT(*) AS c FROM memories WHERE namespace = 'alpha-ledger'")
       .get() as { c: number }
     assert.equal(Number(alphaStillIntact.c), totalEvents + 1)
+  } finally {
+    db.close()
+  }
+})
+
+test('#586 P1 regression: memory_forget purges history values while preserving replay dedup and sibling keys', async (t) => {
+  const dir = makeTempDir(t)
+  const tools = nativeTools(dir)
+  const ctx = { directory: dir, sessionID: 'ses_forget_586' }
+
+  await callTool(
+    tools,
+    'memory_store',
+    { namespace: 'demo', key: 'secret-key', value: 'old-value', event_id: 'evt-secret-1' },
+    ctx,
+  )
+  await callTool(
+    tools,
+    'memory_store',
+    { namespace: 'demo', key: 'secret-key', value: 'new-value', event_id: 'evt-secret-2' },
+    ctx,
+  )
+  await callTool(
+    tools,
+    'memory_store',
+    { namespace: 'demo', key: 'sibling-key', value: 'keep-me', event_id: 'evt-sibling-1' },
+    ctx,
+  )
+
+  const forgotten = await callTool(
+    tools,
+    'memory_forget',
+    { namespace: 'demo', key: 'secret-key' },
+    ctx,
+  )
+  assert.equal(forgotten.ok, true)
+  assert.equal(forgotten.deleted, true)
+  assert.equal(forgotten.history_deleted, 2)
+
+  // Reopen DB to verify persistence across restart
+  const db = openUnifiedMemoryStore(dir)
+  try {
+    assert.deepEqual(getMemoryHistory(db, { namespace: 'demo', key: 'secret-key' }), [])
+    const siblingHistory = getMemoryHistory(db, { namespace: 'demo', key: 'sibling-key' })
+    assert.equal(siblingHistory.length, 1)
+    assert.equal(siblingHistory[0]?.new_value, 'keep-me')
+
+    // Replaying forgotten key's event_id still dedups without recreating content
+    const replay = storeMemoryEntry(db, {
+      namespace: 'demo',
+      key: 'secret-key',
+      value: 'old-value',
+      event_id: 'evt-secret-1',
+    })
+    assert.equal(replay.status, 'replayed')
+    assert.deepEqual(getMemoryHistory(db, { namespace: 'demo', key: 'secret-key' }), [])
   } finally {
     db.close()
   }
