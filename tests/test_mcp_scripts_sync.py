@@ -102,7 +102,12 @@ def test_mcp_servers_use_standalone_fastmcp_api(server_path: str) -> None:
 
 
 def test_mcp_requirement_manifests_pin_the_coordinated_major_versions() -> None:
-    expected = {"mcp": "2.2.0", "fastmcp": "4.1.2"}
+    expected = {
+        "mcp": "2.3.0",
+        "fastmcp": "4.2.10",
+        "pydantic": "2.14.4",
+        "pydantic-settings": "2.16.4",
+    }
     manifests = (
         REPO_ROOT / "src/mcp/requirements-mcp.txt",
         REPO_ROOT / "src/mcp/requirements-vision.txt",
@@ -116,7 +121,7 @@ def test_mcp_requirement_manifests_pin_the_coordinated_major_versions() -> None:
                 name, version = line.split("==", maxsplit=1)
                 pins[name.lower()] = version
         assert {name: pins.get(name) for name in expected} == expected, (
-            f"{manifest.relative_to(REPO_ROOT)} must pin the coordinated MCP majors"
+            f"{manifest.relative_to(REPO_ROOT)} must pin the coordinated MCP stack"
         )
 
 
@@ -132,11 +137,11 @@ def test_shared_runtime_manifest_includes_vision_httpx_dependency() -> None:
                 return version
         return None
 
-    assert pinned_version(shared_manifest, "httpx") == "0.28.1", (
+    assert pinned_version(shared_manifest, "httpx") == "0.29.0", (
         "setupVenv installs requirements-mcp.txt into the shared runtime, "
         "which must include the vision server's httpx dependency"
     )
-    assert pinned_version(vision_manifest, "httpx") == "0.28.1", (
+    assert pinned_version(vision_manifest, "httpx") == "0.29.0", (
         "the vision dependency manifest and shared runtime must use the same httpx pin"
     )
 

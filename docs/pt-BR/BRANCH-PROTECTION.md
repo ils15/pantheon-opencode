@@ -44,6 +44,18 @@ Adicione exatamente os seguintes nomes de checks que rodam nas esteiras do GitHu
 >   --jq '.check_runs[].name'
 > ```
 
+### Diagnóstico da auditoria
+
+O job `protection-audit` apenas consulta a configuração externa. Ele falha se
+a leitura falhar, se `strict` estiver desativado ou se uma verificação obrigatória
+nunca aparecer na `main`. A falta de uma verificação documentada na configuração
+gera um aviso.
+
+Se a leitura retornar HTTP 403, a proteção continua sem confirmação. O responsável
+pelo repositório pode conferir o acesso da credencial ao projeto e a permissão de
+leitura da administração, depois executar a auditoria manualmente. Mantenha o
+token fora dos logs. O CI do PR não executa essa auditoria.
+
 ### 🔒 Proteções Adicionais
 
 | Configuração | Valor | Benefício |
