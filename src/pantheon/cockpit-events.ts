@@ -38,6 +38,18 @@ export interface PersistedCockpitEvent extends TraceContextEventFields {
   readonly threadId?: string
   readonly stepKey?: string
   readonly attentionCategory?: AttentionCategory
+  readonly remediationState?: string
+  readonly remediationAttempt?: number
+  readonly maxRemediations?: number
+  readonly syntheticTriggered?: boolean
+  readonly canApprove?: boolean
+  readonly intentMismatch?: boolean
+  readonly blockReason?: string
+  readonly controlMode?: string
+  readonly reviewId?: string
+  readonly attemptId?: string
+  readonly expectedRevision?: string
+  readonly reviewedRevision?: string
 }
 
 /**
@@ -89,6 +101,41 @@ function resolveTelemetryFilePath(workspaceDir: string, filename: string): strin
 
 function resolveCockpitTelemetryPath(workspaceDir: string): string {
   return resolveTelemetryFilePath(workspaceDir, 'cockpit-events.ndjson')
+}
+
+/** Validated allowlisted `review:verdict` fields persisted without copying arbitrary payloads. */
+function validatedReviewVerdictFields(
+  source: Partial<PersistedCockpitEvent>,
+): Partial<PersistedCockpitEvent> {
+  const nonEmpty = (v: unknown): string | undefined =>
+    typeof v === 'string' && v.trim() ? v.trim() : undefined
+  const nonNegInt = (v: unknown): number | undefined =>
+    typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.trunc(v) : undefined
+  const remediationState = nonEmpty(source.remediationState)
+  const remediationAttempt = nonNegInt(source.remediationAttempt)
+  const maxRemediations = nonNegInt(source.maxRemediations)
+  const blockReason = nonEmpty(source.blockReason)
+  const controlMode = nonEmpty(source.controlMode)
+  const reviewId = nonEmpty(source.reviewId)
+  const attemptId = nonEmpty(source.attemptId)
+  const expectedRevision = nonEmpty(source.expectedRevision)
+  const reviewedRevision = nonEmpty(source.reviewedRevision)
+  return {
+    ...(remediationState !== undefined ? { remediationState } : {}),
+    ...(remediationAttempt !== undefined ? { remediationAttempt } : {}),
+    ...(maxRemediations !== undefined ? { maxRemediations } : {}),
+    ...(typeof source.syntheticTriggered === 'boolean'
+      ? { syntheticTriggered: source.syntheticTriggered }
+      : {}),
+    ...(typeof source.canApprove === 'boolean' ? { canApprove: source.canApprove } : {}),
+    ...(source.intentMismatch === true ? { intentMismatch: true } : {}),
+    ...(blockReason !== undefined ? { blockReason } : {}),
+    ...(controlMode !== undefined ? { controlMode } : {}),
+    ...(reviewId !== undefined ? { reviewId } : {}),
+    ...(attemptId !== undefined ? { attemptId } : {}),
+    ...(expectedRevision !== undefined ? { expectedRevision } : {}),
+    ...(reviewedRevision !== undefined ? { reviewedRevision } : {}),
+  }
 }
 
 /** Validated trace fields worth persisting from an untrusted parsed line/event. */
@@ -263,6 +310,7 @@ export function readCockpitBusEvents(workspaceDir: string, limit = 40): Persiste
               ? { attentionCategory: parsed.attentionCategory }
               : {}),
             ...validatedTraceFields(parsed),
+            ...validatedReviewVerdictFields(parsed),
           })
         }
       } catch {
@@ -318,6 +366,7 @@ export function wireCockpitBusRecorder(workspaceDir: string): () => void {
         severity:
           ev.verdict === 'BLOCK' ? 'error' : ev.verdict === 'APPROVE_WITH_NOTES' ? 'warn' : 'ok',
         attentionCategory: 'review',
+        ...validatedReviewVerdictFields(ev),
       })
     }),
     bus.on('step:rollback', (ev) => {

@@ -1043,7 +1043,7 @@ const REVIEW_VERDICT_DETAIL_RE = /^(APPROVE_WITH_NOTES|APPROVE|BLOCK):\s*([\s\S]
 export function formatReviewVerdictStatus(entry: {
   readonly verdict: string
   readonly remediationState?: string
-  readonly canApprove?: boolean
+  readonly canApprove?: unknown
 }): string {
   const rs = entry.remediationState
   if (rs === 'dispatch_failed') return 'stalled:dispatch-failed'
@@ -1052,7 +1052,9 @@ export function formatReviewVerdictStatus(entry: {
   if (rs === 'fix_requested') return 'fix-requested'
   if (entry.verdict === 'BLOCK') return 'blocked'
   if (entry.verdict === 'APPROVE' || entry.verdict === 'APPROVE_WITH_NOTES') {
-    return entry.canApprove === false ? 'cannot-approve' : 'approved'
+    if (entry.canApprove === true) return 'approved'
+    if (entry.canApprove === false) return 'cannot-approve'
+    return 'approval-unconfirmed'
   }
   return 'review-in-progress'
 }

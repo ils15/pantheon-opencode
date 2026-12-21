@@ -253,7 +253,9 @@ function formatReviewVerdictStatus(rawVerdict) {
   if (rs === 'fix_requested') return 'fix-requested'
   if (verdict === 'BLOCK') return 'blocked'
   if (verdict === 'APPROVE' || verdict === 'APPROVE_WITH_NOTES') {
-    return canApprove === false ? 'cannot-approve' : 'approved'
+    if (canApprove === true) return 'approved'
+    if (canApprove === false) return 'cannot-approve'
+    return 'approval-unconfirmed'
   }
   return 'review-in-progress'
 }

@@ -6160,7 +6160,11 @@ function formatReviewVerdictStatus(entry) {
 	if (rs === "start_confirmed") return "fix-started";
 	if (rs === "fix_requested") return "fix-requested";
 	if (entry.verdict === "BLOCK") return "blocked";
-	if (entry.verdict === "APPROVE" || entry.verdict === "APPROVE_WITH_NOTES") return entry.canApprove === false ? "cannot-approve" : "approved";
+	if (entry.verdict === "APPROVE" || entry.verdict === "APPROVE_WITH_NOTES") {
+		if (entry.canApprove === true) return "approved";
+		if (entry.canApprove === false) return "cannot-approve";
+		return "approval-unconfirmed";
+	}
 	return "review-in-progress";
 }
 /**

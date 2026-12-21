@@ -10,8 +10,13 @@
  */
 
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
+import { getSharedBus } from '../src/pantheon/bus.ts'
+import { readCockpitBusEvents, wireCockpitBusRecorder } from '../src/pantheon/cockpit-events.ts'
 import {
   buildReviewVerdictEntries,
   formatReviewVerdictMeta,
@@ -21,6 +26,7 @@ import {
 
 const require = createRequire(import.meta.url)
 const guiView = require('../src/plugins/tui/gui/view.js')
+const guiBridge = require('../src/plugins/tui/gui/bridge.js')
 
 const BASE_MUTATION_MS = Date.UTC(2026, 11, 21, 12, 0, 0)
 const BASE_VERIFIED_MS = Date.UTC(2026, 11, 21, 12, 1, 30)
@@ -440,4 +446,136 @@ test('Desktop view.js handles malformed and legacy snapshots without throwing', 
   assert.match(text, /tokens=0\/0/)
   assert.match(text, /\[review-in-progress\]/)
   assert.match(text, /\[cannot-approve\]/)
+})
+
+test('P1 regression: bus recorder -> reader -> TUI preserves authorization and remediation fields', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pantheon-ui-parity-bus-'))
+  const unwire = wireCockpitBusRecorder(dir)
+  try {
+    getSharedBus().emit('review:verdict', {
+      verdict: 'APPROVE',
+      targetAgent: 'hermes',
+      summary: 'Missing evidence check',
+      findingsCount: 0,
+      timestamp: 2001,
+      canApprove: false,
+      blockReason: 'missing_evidence',
+      controlMode: 'external',
+    })
+    getSharedBus().emit('review:verdict', {
+      verdict: 'BLOCK',
+      targetAgent: 'hermes',
+      summary: 'Remediation active',
+      findingsCount: 1,
+      timestamp: 2002,
+      remediationState: 'start_confirmed',
+      remediationAttempt: 1,
+      syntheticTriggered: true,
+      canApprove: false,
+    })
+
+    const persisted = readCockpitBusEvents(dir, 10)
+    const entries = buildReviewVerdictEntries(persisted, 10)
+    const blocked = entries.find((e) => e.summary === 'Remediation active')
+    const denied = entries.find((e) => e.summary === 'Missing evidence check')
+    assert.ok(blocked)
+    assert.ok(denied)
+    assert.equal(formatReviewVerdictStatus(denied), 'cannot-approve')
+    assert.equal(denied.blockReason, 'missing_evidence')
+    assert.equal(denied.controlMode, 'external')
+    assert.equal(formatReviewVerdictStatus(blocked), 'fix-started')
+    assert.equal(blocked.remediationState, 'start_confirmed')
+  } finally {
+    unwire()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('P1 regression: TUI and Desktop require strict boolean canApprove === true for approval', () => {
+  for (const verdict of ['APPROVE', 'APPROVE_WITH_NOTES']) {
+    const cases = [
+      { value: true, expected: 'approved' },
+      { value: false, expected: 'cannot-approve' },
+      { value: undefined, expected: 'approval-unconfirmed' },
+      { value: null, expected: 'approval-unconfirmed' },
+      { value: 'no', expected: 'approval-unconfirmed' },
+      { value: 'yes', expected: 'approval-unconfirmed' },
+    ]
+    for (const c of cases) {
+      const entry = { verdict, ...(c.value !== undefined ? { canApprove: c.value } : {}) }
+      assert.equal(
+        formatReviewVerdictStatus(entry),
+        c.expected,
+        `TUI ${verdict} canApprove=${String(c.value)}`,
+      )
+      assert.equal(
+        guiView.formatReviewVerdictStatus(entry),
+        c.expected,
+        `Desktop ${verdict} canApprove=${String(c.value)}`,
+      )
+    }
+  }
+})
+
+test('P1 regression: bridge.normalizeSnapshot preserves tokens and reviewVerdicts through view.js', () => {
+  const normalized = guiBridge.normalizeSnapshot({
+    schema: 'pantheon.cockpit.v1',
+    version: '2.8.3',
+    kind: 'headless',
+    source: 'on-disk',
+    parity: 'not-tui-snapshot',
+    generatedAt: '2026-12-21T12:00:00.000Z',
+    stepsCorrupt: false,
+    steps: [
+      { stepKey: 'full', state: 'done', agent: 'hermes', hops: 1, tokensIn: 120, tokensOut: 5 },
+      {
+        stepKey: 'partial',
+        state: 'running',
+        agent: 'hermes',
+        hops: 1,
+        tokensIn: 40,
+        tokensOut: null,
+      },
+      { stepKey: 'zero', state: 'done', agent: 'apollo', hops: 1, tokensIn: 0, tokensOut: 0 },
+      { stepKey: 'absent', state: 'running', agent: 'apollo', hops: 1 },
+    ],
+    graph: { waves: [], cycles: [], ready: [], unmet: {}, dangling: [], unplaced: [] },
+    orchestration: { hops: 4, tokensIn: 160, tokensOut: 5 },
+    board: {
+      head: 0,
+      channels: [],
+      channelHeaders: [],
+      threads: [],
+      messages: [],
+      messageLimit: 0,
+    },
+    reviewVerdicts: [
+      { verdict: 'BLOCK', canApprove: false, remediationState: 'fix_requested', summary: 'Retry' },
+    ],
+  })
+
+  assert.equal(normalized.orchestration.tokensIn, 160)
+  assert.equal(normalized.orchestration.tokensOut, 5)
+  assert.equal(normalized.steps[0].tokensIn, 120)
+  assert.equal(normalized.steps[0].tokensOut, 5)
+  assert.equal(normalized.steps[1].tokensOut, null)
+  assert.equal(normalized.steps[2].tokensIn, 0)
+  assert.equal(normalized.steps[2].tokensOut, 0)
+  assert.equal(normalized.reviewVerdicts?.length, 1)
+
+  const ui = makeMockUi()
+  const rendered = collectText(
+    guiView.renderCockpit(ui, null, {
+      locale: 'en',
+      tab: 'flightdeck',
+      prefs: { full: true },
+      snapshotState: { status: 'ok', snapshot: normalized },
+    }),
+  ).join('\n')
+  assert.ok(rendered.includes('160/5'), `expected 160/5 in:\n${rendered}`)
+  assert.ok(rendered.includes('tokens=120/5'))
+  assert.ok(rendered.includes('tokens=40/unreported'))
+  assert.ok(rendered.includes('tokens=0/0'))
+  assert.ok(rendered.includes('tokens=unreported'))
+  assert.ok(rendered.includes('[BLOCK] [fix-requested]'))
 })
