@@ -28,6 +28,7 @@
  * @module pantheon/memory-store
  */
 
+import { createHash } from 'node:crypto'
 import {
   existsSync,
   mkdirSync,
@@ -129,6 +130,27 @@ export function ensureUnifiedSchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_memory_edges_from ON memory_edges(from_type, from_id);
     CREATE INDEX IF NOT EXISTS idx_memory_edges_to ON memory_edges(to_type, to_id);
+    CREATE TABLE IF NOT EXISTS memory_events (
+      namespace TEXT NOT NULL,
+      event_id TEXT NOT NULL,
+      key TEXT NOT NULL,
+      value_digest TEXT,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (namespace, event_id)
+    );
+    CREATE TABLE IF NOT EXISTS memory_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      namespace TEXT NOT NULL,
+      key TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      previous_value TEXT,
+      new_value TEXT NOT NULL,
+      previous_metadata TEXT,
+      new_metadata TEXT,
+      event_id TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_memory_history_ns_key ON memory_history(namespace, key, version);
   `)
   try {
     db.exec(`
@@ -173,6 +195,146 @@ export function openUnifiedMemoryStore(workspaceDir) {
   ensureUnifiedSchema(db)
   dbCache.set(dbPath, db)
   return db
+}
+
+// ── Memories: optional event_id idempotency & update history (#586) ──────
+
+/**
+ * Store a durable memory entry atomically with optional `event_id` idempotency
+ * (scoped to `namespace`) and a revision trail in `memory_history`.
+ *
+ * Existing schemas and rows are preserved untouched: when `event_id` is omitted,
+ * behavior matches direct `INSERT ... ON CONFLICT DO UPDATE` while still
+ * recording prior values in `memory_history`.
+ */
+export function storeMemoryEntry(db, input) {
+  const namespace = String(input.namespace).trim()
+  const key = String(input.key).trim()
+  const value = String(input.value)
+  const metadata = typeof input.metadata === 'string' ? input.metadata : null
+  const expiresAt = typeof input.expires_at === 'string' ? input.expires_at : null
+  const eventId =
+    typeof input.event_id === 'string' && input.event_id.trim().length > 0
+      ? input.event_id.trim()
+      : null
+  const nowIso = typeof input.nowIso === 'string' ? input.nowIso : new Date().toISOString()
+
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    if (eventId !== null) {
+      const seen = db
+        .prepare('SELECT 1 FROM memory_events WHERE namespace = ? AND event_id = ?')
+        .get(namespace, eventId)
+      if (seen) {
+        db.exec('COMMIT')
+        return {
+          ok: true,
+          status: 'replayed',
+          replayed: true,
+          namespace,
+          key,
+          version: null,
+          event_id: eventId,
+        }
+      }
+    }
+
+    const existing = db
+      .prepare('SELECT value, metadata FROM memories WHERE namespace = ? AND key = ?')
+      .get(namespace, key)
+
+    const maxRow = db
+      .prepare('SELECT MAX(version) AS max_ver FROM memory_history WHERE namespace = ? AND key = ?')
+      .get(namespace, key)
+    const nextVersion = (typeof maxRow?.max_ver === 'number' ? maxRow.max_ver : 0) + 1
+
+    db.prepare(
+      `INSERT INTO memories (namespace, key, value, metadata, created_at, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(namespace, key) DO UPDATE SET
+         value = excluded.value,
+         metadata = excluded.metadata,
+         created_at = excluded.created_at,
+         expires_at = excluded.expires_at`,
+    ).run(namespace, key, value, metadata, nowIso, expiresAt)
+
+    db.prepare(
+      `INSERT INTO memory_history
+         (namespace, key, version, previous_value, new_value, previous_metadata, new_metadata, event_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      namespace,
+      key,
+      nextVersion,
+      existing ? String(existing.value) : null,
+      value,
+      existing && existing.metadata !== null && existing.metadata !== undefined
+        ? String(existing.metadata)
+        : null,
+      metadata,
+      eventId,
+      nowIso,
+    )
+
+    if (eventId !== null) {
+      const digest = createHash('sha256').update(value, 'utf8').digest('hex')
+      db.prepare(
+        `INSERT INTO memory_events (namespace, event_id, key, value_digest, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      ).run(namespace, eventId, key, digest, nowIso)
+    }
+
+    db.exec('COMMIT')
+    return {
+      ok: true,
+      status: 'stored',
+      replayed: false,
+      namespace,
+      key,
+      version: nextVersion,
+      event_id: eventId,
+    }
+  } catch (error) {
+    try {
+      db.exec('ROLLBACK')
+    } catch {
+      /* ignore rollback error after failed transaction */
+    }
+    throw error
+  }
+}
+
+/**
+ * Retrieve ordered revision history for a single `(namespace, key)` entry.
+ * Scoped strictly to `namespace` so projects never leak history across tenants.
+ */
+export function getMemoryHistory(db, { namespace, key, limit = 50 }) {
+  const safeLimit =
+    typeof limit === 'number' && Number.isFinite(limit) && limit > 0
+      ? Math.min(Math.floor(limit), 500)
+      : 50
+  const rows = db
+    .prepare(
+      `SELECT id, namespace, key, version, previous_value, new_value,
+              previous_metadata, new_metadata, event_id, created_at
+       FROM memory_history
+       WHERE namespace = ? AND key = ?
+       ORDER BY version ASC
+       LIMIT ?`,
+    )
+    .all(String(namespace).trim(), String(key).trim(), safeLimit)
+  return rows.map((row) => ({
+    id: Number(row.id),
+    namespace: String(row.namespace),
+    key: String(row.key),
+    version: Number(row.version),
+    previous_value: row.previous_value === null ? null : String(row.previous_value),
+    new_value: String(row.new_value),
+    previous_metadata: row.previous_metadata === null ? null : String(row.previous_metadata),
+    new_metadata: row.new_metadata === null ? null : String(row.new_metadata),
+    event_id: row.event_id === null ? null : String(row.event_id),
+    created_at: String(row.created_at),
+  }))
 }
 
 // ── Context checkpoints ──────────────────────────────────────────────────

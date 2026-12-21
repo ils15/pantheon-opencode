@@ -27,7 +27,7 @@ No dates or commitments attach to this section. Each candidate is gated on evide
 
 ### Deferred defects (confirmed present)
 
-- **TUI ledger merge dead code** — *(resolved in v2.8.1: `src/plugins/tui/src/gui.tsx` was removed when replacing the legacy experimental GUI with the Psychoscript Desktop GUI in v2.8.2).*
+- **TUI ledger merge dead code** — *(resolved in v2.8.2: `src/plugins/tui/src/gui.tsx` was removed when replacing the legacy experimental GUI with the Psychoscript Desktop GUI).*
 - **optimize.mjs shell interpolation** — `scripts/optimize.mjs:57` runs `execSync` with an interpolated path (`git ls-files "${slugDir}"`). Harden to `execFileSync` with an argv array.
 - **routing-skills EOF newline** — a `routing.yml` without a trailing newline gains one: `toLines` preserves an empty eol (`scripts/routing-skills.mjs:37-43`), `skillsBlockRange` forces `'\n'` (:133), and `renderSkillsLines` emits it (:252-256). No EOF test covers this (`tests/routing-skills-sync.test.mjs:137` pins the trailing-newline shape only).
 - **release.yml error-annotation noise** — the dist-tag helper emits `::error::` (`.github/workflows/release.yml:846-853`) even when the caller then tolerates the beta/next move as best-effort, so tolerated attempts still raise error annotations.

@@ -206,6 +206,31 @@ test('autonomous mode preserves 2-attempt cap and resets on APPROVE', async () =
     assert.equal(r4.remediationState, 'fix_requested')
     assert.equal(r4.remediationAttempt, 1)
     assert.equal(syntheticCalls, 3)
+
+    // Exhaust again, then confirm authorized APPROVE_WITH_NOTES (hasEvidence: true) also resets the cap
+    const r5 = await callTool(tool, { verdict: 'BLOCK', summary: 'Fail 2b' }, ctx)
+    assert.equal(r5.remediationState, 'fix_requested')
+    assert.equal(r5.remediationAttempt, 2)
+    const r6 = await callTool(tool, { verdict: 'BLOCK', summary: 'Fail 3d' }, ctx)
+    assert.equal(r6.remediationState, 'cap_exhausted')
+    assert.equal(syntheticCalls, 4)
+
+    const approveWithNotes = await callTool(
+      tool,
+      {
+        verdict: 'APPROVE_WITH_NOTES',
+        summary: 'Fixed with non-blocking notes',
+        hasEvidence: true,
+      },
+      ctx,
+    )
+    assert.equal(approveWithNotes.remediationState, 'verdict_recorded')
+    assert.equal(approveWithNotes.canApprove, true)
+
+    const r7 = await callTool(tool, { verdict: 'BLOCK', summary: 'Later regression' }, ctx)
+    assert.equal(r7.remediationState, 'fix_requested')
+    assert.equal(r7.remediationAttempt, 1)
+    assert.equal(syntheticCalls, 5)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

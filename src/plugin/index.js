@@ -2416,7 +2416,7 @@ function wireCockpitBusRecorder(workspaceDir) {
 }
 
 // src/pantheon/cockpit-http.ts
-import { createHash as createHash6, timingSafeEqual } from "node:crypto";
+import { createHash as createHash7, timingSafeEqual } from "node:crypto";
 import { readFileSync as readFileSync16 } from "node:fs";
 import { createServer } from "node:http";
 import { basename as basename6, resolve as resolve15 } from "node:path";
@@ -10696,6 +10696,7 @@ function getFederatedStats(primaryWorkspaceDir, options = {}) {
 }
 
 // src/pantheon/memory-store.mjs
+import { createHash as createHash4 } from "node:crypto";
 import {
   existsSync as existsSync13,
   mkdirSync as mkdirSync7,
@@ -10769,6 +10770,27 @@ function ensureUnifiedSchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_memory_edges_from ON memory_edges(from_type, from_id);
     CREATE INDEX IF NOT EXISTS idx_memory_edges_to ON memory_edges(to_type, to_id);
+    CREATE TABLE IF NOT EXISTS memory_events (
+      namespace TEXT NOT NULL,
+      event_id TEXT NOT NULL,
+      key TEXT NOT NULL,
+      value_digest TEXT,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (namespace, event_id)
+    );
+    CREATE TABLE IF NOT EXISTS memory_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      namespace TEXT NOT NULL,
+      key TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      previous_value TEXT,
+      new_value TEXT NOT NULL,
+      previous_metadata TEXT,
+      new_metadata TEXT,
+      event_id TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_memory_history_ns_key ON memory_history(namespace, key, version);
   `);
   try {
     db.exec(`
@@ -10809,6 +10831,83 @@ function openUnifiedMemoryStore(workspaceDir) {
   ensureUnifiedSchema(db);
   dbCache.set(dbPath, db);
   return db;
+}
+function storeMemoryEntry(db, input) {
+  const namespace = String(input.namespace).trim();
+  const key = String(input.key).trim();
+  const value = String(input.value);
+  const metadata = typeof input.metadata === "string" ? input.metadata : null;
+  const expiresAt = typeof input.expires_at === "string" ? input.expires_at : null;
+  const eventId = typeof input.event_id === "string" && input.event_id.trim().length > 0 ? input.event_id.trim() : null;
+  const nowIso = typeof input.nowIso === "string" ? input.nowIso : (/* @__PURE__ */ new Date()).toISOString();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    if (eventId !== null) {
+      const seen = db.prepare("SELECT 1 FROM memory_events WHERE namespace = ? AND event_id = ?").get(namespace, eventId);
+      if (seen) {
+        db.exec("COMMIT");
+        return {
+          ok: true,
+          status: "replayed",
+          replayed: true,
+          namespace,
+          key,
+          version: null,
+          event_id: eventId
+        };
+      }
+    }
+    const existing = db.prepare("SELECT value, metadata FROM memories WHERE namespace = ? AND key = ?").get(namespace, key);
+    const maxRow = db.prepare("SELECT MAX(version) AS max_ver FROM memory_history WHERE namespace = ? AND key = ?").get(namespace, key);
+    const nextVersion = (typeof maxRow?.max_ver === "number" ? maxRow.max_ver : 0) + 1;
+    db.prepare(
+      `INSERT INTO memories (namespace, key, value, metadata, created_at, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(namespace, key) DO UPDATE SET
+         value = excluded.value,
+         metadata = excluded.metadata,
+         created_at = excluded.created_at,
+         expires_at = excluded.expires_at`
+    ).run(namespace, key, value, metadata, nowIso, expiresAt);
+    db.prepare(
+      `INSERT INTO memory_history
+         (namespace, key, version, previous_value, new_value, previous_metadata, new_metadata, event_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      namespace,
+      key,
+      nextVersion,
+      existing ? String(existing.value) : null,
+      value,
+      existing && existing.metadata !== null && existing.metadata !== void 0 ? String(existing.metadata) : null,
+      metadata,
+      eventId,
+      nowIso
+    );
+    if (eventId !== null) {
+      const digest = createHash4("sha256").update(value, "utf8").digest("hex");
+      db.prepare(
+        `INSERT INTO memory_events (namespace, event_id, key, value_digest, created_at)
+         VALUES (?, ?, ?, ?, ?)`
+      ).run(namespace, eventId, key, digest, nowIso);
+    }
+    db.exec("COMMIT");
+    return {
+      ok: true,
+      status: "stored",
+      replayed: false,
+      namespace,
+      key,
+      version: nextVersion,
+      event_id: eventId
+    };
+  } catch (error) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+    }
+    throw error;
+  }
 }
 function contextColumns(record2) {
   const content = typeof record2.content === "string" ? record2.content : JSON.stringify(record2.content ?? "");
@@ -11142,7 +11241,11 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
           key: { type: "string", description: "Unique key within the namespace" },
           value: { type: "string", description: "Durable fact, ADR, or convention text (<=64KiB)" },
           metadata: { type: "string", description: "Optional JSON metadata string" },
-          expires_at: { type: "string", description: "Optional ISO-8601 expiration timestamp" }
+          expires_at: { type: "string", description: "Optional ISO-8601 expiration timestamp" },
+          event_id: {
+            type: "string",
+            description: 'Optional idempotency key (scoped to namespace). Replaying the same event_id returns status="replayed" without duplicating writes or history.'
+          }
         }
       },
       output: {},
@@ -11168,24 +11271,31 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
           }
           const cwd = resolveMemoryStoreCwd(context, fallbackDir);
           const db = getMemoryDb(cwd);
-          const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-          db.prepare(
-            `INSERT INTO memories (namespace, key, value, metadata, created_at, expires_at)
-             VALUES (?, ?, ?, ?, ?, ?)
-             ON CONFLICT(namespace, key) DO UPDATE SET
-               value = excluded.value,
-               metadata = excluded.metadata,
-               created_at = excluded.created_at,
-               expires_at = excluded.expires_at`
-          ).run(
-            ns.trim(),
-            key.trim(),
+          const result = storeMemoryEntry(db, {
+            namespace: ns.trim(),
+            key: key.trim(),
             value,
-            typeof input.metadata === "string" ? input.metadata : null,
-            nowIso,
-            typeof input.expires_at === "string" ? input.expires_at : null
+            metadata: typeof input.metadata === "string" ? input.metadata : null,
+            expires_at: typeof input.expires_at === "string" ? input.expires_at : null,
+            event_id: typeof input.event_id === "string" ? input.event_id : null
+          });
+          return jsonResult3(
+            result.replayed ? {
+              ok: true,
+              status: "replayed",
+              replayed: true,
+              namespace: result.namespace,
+              key: result.key,
+              event_id: result.event_id
+            } : {
+              ok: true,
+              status: "stored",
+              namespace: result.namespace,
+              key: result.key,
+              version: result.version,
+              ...result.event_id !== null ? { event_id: result.event_id } : {}
+            }
           );
-          return jsonResult3({ ok: true, status: "stored", namespace: ns.trim(), key: key.trim() });
         } catch (err) {
           return jsonResult3({
             ok: false,
@@ -11806,7 +11916,7 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
 }
 
 // src/pantheon/playbook-loop.ts
-import { createHash as createHash4 } from "node:crypto";
+import { createHash as createHash5 } from "node:crypto";
 import {
   existsSync as existsSync15,
   mkdirSync as mkdirSync9,
@@ -11847,7 +11957,7 @@ function jaccard(a, b) {
   return union === 0 ? 0 : intersection / union;
 }
 function playbookDeltaId(stack, rule) {
-  return createHash4("sha256").update(`${sanitizePlaybookStack(stack)}
+  return createHash5("sha256").update(`${sanitizePlaybookStack(stack)}
 ${normalizeRule(rule)}`).digest("hex").slice(0, 16);
 }
 function playbooksDir(cwd) {
@@ -13071,7 +13181,7 @@ function newRunId() {
 }
 
 // src/pantheon/design-evidence.ts
-import { createHash as createHash5 } from "node:crypto";
+import { createHash as createHash6 } from "node:crypto";
 var DESIGN_CHECK_IDS = [
   "contrast",
   "focus-visible",
@@ -13685,7 +13795,7 @@ function evaluateDesignEvidenceGate(results, options) {
   return { verdict, results: normalized, failures, incomplete, waived, reasons };
 }
 function sha256Hex(content) {
-  return createHash5("sha256").update(content, "utf8").digest("hex");
+  return createHash6("sha256").update(content, "utf8").digest("hex");
 }
 function canonicalJson(value) {
   const normalize4 = (v) => {
@@ -16339,7 +16449,7 @@ function headerValue(req, name) {
 function workspaceIdentity(workspaceDir) {
   const absolute = resolve15(workspaceDir);
   const name = basename6(absolute) || "workspace";
-  const hash = createHash6("sha256").update(absolute).digest("hex").slice(0, 8);
+  const hash = createHash7("sha256").update(absolute).digest("hex").slice(0, 8);
   return { name, id: `${name}-${hash}` };
 }
 function createRequestHandler(workspaceDir, config, log6) {
@@ -20823,10 +20933,10 @@ import { dirname as dirname13, extname, relative as relative3, resolve as resolv
 import { promisify as promisify5 } from "node:util";
 
 // src/pantheon/j1-approvals.ts
-import { createHash as createHash8 } from "node:crypto";
+import { createHash as createHash9 } from "node:crypto";
 
 // src/pantheon/approval-checkpoint-store.ts
-import { createHash as createHash7, randomUUID as randomUUID4 } from "node:crypto";
+import { createHash as createHash8, randomUUID as randomUUID4 } from "node:crypto";
 import { existsSync as existsSync19, mkdirSync as mkdirSync12, readFileSync as readFileSync20, renameSync as renameSync5, rmSync as rmSync5, writeFileSync as writeFileSync9 } from "node:fs";
 import { dirname as dirname12, join as join22, resolve as resolve18 } from "node:path";
 var APPROVAL_CHECKPOINT_SCHEMA_VERSION = 1;
@@ -20900,10 +21010,10 @@ function canonicalStringify(value) {
   return write(value, /* @__PURE__ */ new Set()) ?? "undefined";
 }
 function computeActionHash(input) {
-  return createHash7("sha256").update(canonicalStringify(input), "utf8").digest("hex");
+  return createHash8("sha256").update(canonicalStringify(input), "utf8").digest("hex");
 }
 function approvalCheckpointId(sessionID, actionHash, stepKey) {
-  const digest = createHash7("sha256").update(`${sessionID}
+  const digest = createHash8("sha256").update(`${sessionID}
 ${actionHash}
 ${stepKey ?? ""}`, "utf8").digest("hex").slice(0, 16);
   return `apc-${actionHash.slice(0, 12)}-${digest}`;
@@ -21470,7 +21580,7 @@ function approvalInputHash(input) {
       serialized = "unserializable-tool-input";
     }
   }
-  return createHash8("sha256").update(serialized, "utf8").digest("hex");
+  return createHash9("sha256").update(serialized, "utf8").digest("hex");
 }
 
 // src/pantheon/edit-guardrails.ts
@@ -21943,7 +22053,7 @@ function createContextSandbox(config = DEFAULT_CONFIG) {
 }
 
 // src/pantheon/hashline/xxhash.ts
-import { createHash as createHash9 } from "node:crypto";
+import { createHash as createHash10 } from "node:crypto";
 var HASHLINE_DICT = "ZPMQVRWSNKTXJBYH";
 var ALNUM_RE = /[\p{L}\p{N}]/u;
 function normalizeLine(line) {
@@ -21952,7 +22062,7 @@ function normalizeLine(line) {
 function hashTag(line, lineNumber) {
   const normalized = normalizeLine(line);
   const seed = ALNUM_RE.test(normalized) ? 0 : lineNumber;
-  const digest = createHash9("sha256").update(`${seed}\0${normalized}`).digest();
+  const digest = createHash10("sha256").update(`${seed}\0${normalized}`).digest();
   const first = digest[0] ?? 0;
   return HASHLINE_DICT.charAt(first >> 4) + HASHLINE_DICT.charAt(first & 15);
 }
@@ -24308,7 +24418,7 @@ function formatterApplies(tool2, input) {
 }
 
 // src/pantheon/host-automations-bridge.ts
-import { createHash as createHash10 } from "node:crypto";
+import { createHash as createHash11 } from "node:crypto";
 import { resolve as resolve24 } from "node:path";
 
 // src/pantheon/trigger-scheduler.ts
@@ -24744,7 +24854,7 @@ function mapScheduleToHostAutomation(schedule) {
   }
 }
 function hashHostAutomationDescriptor(descriptor) {
-  return createHash10("sha256").update(JSON.stringify(descriptor)).digest("hex");
+  return createHash11("sha256").update(JSON.stringify(descriptor)).digest("hex");
 }
 function parseActionTimeout(action) {
   const timeout = safeGet4(action, "timeout");
@@ -26795,7 +26905,7 @@ function consumeJevVerifyResult(response, request) {
 }
 
 // src/pantheon/jev-risk-gate.ts
-import { createHash as createHash11 } from "node:crypto";
+import { createHash as createHash12 } from "node:crypto";
 var J1_RISK_GATE_FLAG_ENV = "PANTHEON_J1_RISK_SCORE";
 var J1_RISK_GATE_POINT = "J1";
 var J1_RISK_GATE_TIMEOUT_MS = 2e3;
@@ -26867,7 +26977,7 @@ function hashToolInput(input) {
       serialized = "unserializable-tool-input";
     }
   }
-  return createHash11("sha256").update(serialized, "utf8").digest("hex");
+  return createHash12("sha256").update(serialized, "utf8").digest("hex");
 }
 var RISK_LEVELS = Object.freeze(
   Array.from({ length: J1_RISK_SCORE_LEVEL_COUNT }, (_, index) => {
@@ -28717,7 +28827,7 @@ function createV2JevDecisionDefinition(runtime) {
 }
 
 // src/pantheon/jev-escalation.ts
-import { createHash as createHash12 } from "node:crypto";
+import { createHash as createHash13 } from "node:crypto";
 
 // src/pantheon/model-overrides.ts
 import { closeSync as closeSync5, constants as constants4, fstatSync, openSync as openSync5, readFileSync as readFileSync26 } from "node:fs";
@@ -29349,7 +29459,7 @@ function createJ3EscalationObserver(options) {
       const hasRiskWord = containsRiskWord(briefText);
       const built = classifyTurnComplexity({
         delegateId,
-        stateHash: createHash12("sha256").update(briefText, "utf8").digest("hex"),
+        stateHash: createHash13("sha256").update(briefText, "utf8").digest("hex"),
         stateLength,
         hasRiskWord
       });
@@ -29435,7 +29545,7 @@ function safeSessionPath(id) {
 }
 
 // src/pantheon/vision.ts
-import { createHash as createHash13, randomUUID as randomUUID7 } from "node:crypto";
+import { createHash as createHash14, randomUUID as randomUUID7 } from "node:crypto";
 import {
   chmodSync as chmodSync4,
   existsSync as existsSync26,
@@ -30014,7 +30124,7 @@ async function describeImagesNative(payloads, target, prompt = NATIVE_PROMPT, ma
   }
 }
 function hashContent2(content) {
-  return createHash13("sha256").update(content).digest("hex");
+  return createHash14("sha256").update(content).digest("hex");
 }
 var MAX_PROMPT_USER_TEXT_CHARS = 2e3;
 function truncateUserText(text2, maxChars = MAX_PROMPT_USER_TEXT_CHARS) {
@@ -33688,7 +33798,7 @@ function createAstTools(fallbackDir) {
 }
 
 // src/pantheon/codemap-tools.ts
-import { createHash as createHash14 } from "node:crypto";
+import { createHash as createHash15 } from "node:crypto";
 import { existsSync as existsSync30, mkdirSync as mkdirSync18, readdirSync as readdirSync11, readFileSync as readFileSync31, realpathSync as realpathSync14, statSync as statSync11 } from "node:fs";
 import { extname as extname4, join as join38, relative as relative7, resolve as resolve30, sep as sep13 } from "node:path";
 import { DatabaseSync as DatabaseSync6 } from "node:sqlite";
@@ -34023,7 +34133,7 @@ function createCodemapTools(fallbackDir) {
             if (!lang) continue;
             const relFile = relative7(canonicalRoot, filePath).replace(/\\/g, "/");
             const content = readFileSync31(filePath, "utf8");
-            const hash = createHash14("sha256").update(content).digest("hex");
+            const hash = createHash15("sha256").update(content).digest("hex");
             const existing = db.prepare("SELECT hash FROM code_files WHERE path = ?").get(relFile);
             if (!force && existing?.hash === hash) {
               skipped += 1;
@@ -39107,13 +39217,13 @@ function transformAgents(draft) {
   }
   let configuredOverrides = {};
   try {
-    const modelConfiguration = readModelConfiguration({
+    const modelConfiguration = readModelConfigurationDetailed({
       candidates: [
         path5.join(activeHostWorkspaceDir ?? process.cwd(), ".pantheon", "active-preset.json")
       ]
     });
     configuredOverrides = modelConfiguration.overrides;
-    if (modelConfiguration.warnings.length > 0) {
+    if (modelConfiguration.readFailure || modelConfiguration.rejected.length > 0 || modelConfiguration.warnings.length > 0) {
       markUnsupported("agent-model-overrides");
     }
   } catch {

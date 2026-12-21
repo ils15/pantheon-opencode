@@ -39,9 +39,9 @@
  *
  * This module maintains NO second model list and performs NO network I/O.
  */
-import type { NormalizedHostModel } from './host-model-catalog.ts'
+import { type NormalizedHostModel, readHostModelCatalog } from './host-model-catalog.ts'
 import { KNOWN_AGENTS } from './model-agents.ts'
-import type { ModelOverrideRejection } from './model-overrides.ts'
+import { type ModelOverrideRejection, readModelConfigurationDetailed } from './model-overrides.ts'
 import { capabilityEntry, normalizeCapability } from './presets.mjs'
 
 export const ROUTE_PRECEDENCE_ORDER = [
@@ -729,4 +729,70 @@ export async function dispatchWithRouteValidation<T>(
     },
     transportResult: response.result,
   }
+}
+
+export interface HostRouteDispatchInput {
+  /** OpenCode V2 plugin context (feature-detected via `readHostModelCatalog`). */
+  readonly host: unknown
+  /** Workspace root containing `.pantheon/active-preset.json`. */
+  readonly configCandidates: readonly string[]
+  readonly env?: NodeJS.ProcessEnv | undefined
+  readonly entry: Omit<RouteValidationInput, 'catalog' | 'projectConfig'> & {
+    readonly projectConfig?: Omit<ProjectRouteConfigInput, 'override' | 'readFailed' | 'rejected'>
+  }
+  readonly children: readonly (Omit<RouteValidationInput, 'catalog' | 'projectConfig'> & {
+    readonly projectConfig?: Omit<ProjectRouteConfigInput, 'override' | 'readFailed' | 'rejected'>
+  })[]
+}
+
+/**
+ * Plugin-side pre-dispatch boundary (#583): reads project model overrides via
+ * `readModelConfigurationDetailed` and the live host catalog via
+ * `readHostModelCatalog`, then gates `transport` behind
+ * `dispatchWithRouteValidation`.
+ *
+ * OpenCode V2 host limitation: the host does not expose a dedicated
+ * pre-child-launch interception hook that replaces a restored child session's
+ * model or reports the actual dispatched model before transport. This wrapper
+ * enforces strict mandatory validation at every Pantheon-controlled dispatch
+ * seam so incompatible plans perform zero transport calls.
+ */
+export async function dispatchDelegationWithHostValidation<T>(
+  input: HostRouteDispatchInput,
+  transport: (validated: DelegationPlanValidationResult) => Promise<{
+    result: T
+    observed?: ObservedDispatchRoutes | undefined
+  }>,
+): Promise<DispatchWithValidationResult<T>> {
+  const modelConfig = readModelConfigurationDetailed({
+    candidates: [...input.configCandidates],
+    ...(input.env !== undefined ? { env: input.env } : {}),
+  })
+  const catalog = await readHostModelCatalog(input.host)
+
+  const buildProjectConfig = (
+    agent: string,
+    extra: HostRouteDispatchInput['entry']['projectConfig'],
+  ): ProjectRouteConfigInput => ({
+    ...extra,
+    override: modelConfig.overrides[agent],
+    readFailed: modelConfig.readFailure,
+    rejected: modelConfig.rejected,
+  })
+
+  return dispatchWithRouteValidation(
+    {
+      entry: {
+        ...input.entry,
+        projectConfig: buildProjectConfig(input.entry.agent, input.entry.projectConfig),
+        catalog,
+      },
+      children: input.children.map((child) => ({
+        ...child,
+        projectConfig: buildProjectConfig(child.agent, child.projectConfig),
+        catalog,
+      })),
+    },
+    transport,
+  )
 }

@@ -39,11 +39,54 @@ export interface TraversalResult {
   readonly max_depth: number
 }
 
+export interface MemoryStoreInput {
+  readonly namespace: string
+  readonly key: string
+  readonly value: string
+  readonly metadata?: string | null | undefined
+  readonly expires_at?: string | null | undefined
+  readonly event_id?: string | null | undefined
+  readonly nowIso?: string | undefined
+}
+
+export interface MemoryStoreResult {
+  readonly ok: true
+  readonly status: 'stored' | 'replayed'
+  readonly replayed: boolean
+  readonly namespace: string
+  readonly key: string
+  readonly version: number | null
+  readonly event_id: string | null
+}
+
+export interface MemoryHistoryEntry {
+  readonly id: number
+  readonly namespace: string
+  readonly key: string
+  readonly version: number
+  readonly previous_value: string | null
+  readonly new_value: string
+  readonly previous_metadata: string | null
+  readonly new_metadata: string | null
+  readonly event_id: string | null
+  readonly created_at: string
+}
+
 export declare function isGoalStoreRecord(record: unknown): boolean
 
 export declare function ensureUnifiedSchema(db: DatabaseSync): void
 
 export declare function openUnifiedMemoryStore(workspaceDir: string): DatabaseSync
+
+export declare function storeMemoryEntry(
+  db: DatabaseSync,
+  input: MemoryStoreInput,
+): MemoryStoreResult
+
+export declare function getMemoryHistory(
+  db: DatabaseSync,
+  args: { readonly namespace: string; readonly key: string; readonly limit?: number },
+): MemoryHistoryEntry[]
 
 export declare function saveContextCheckpoint(
   db: DatabaseSync,

@@ -9,6 +9,7 @@ import {
 } from '../../src/pantheon/host-model-catalog.ts'
 import { readModelConfigurationDetailed } from '../../src/pantheon/model-overrides.ts'
 import {
+  dispatchDelegationWithHostValidation,
   dispatchWithRouteValidation,
   ROUTE_PRECEDENCE_ORDER,
   validateDelegationPlan,
@@ -633,6 +634,109 @@ async function main(): Promise<void> {
     assert.equal(detailed.readFailure, true)
   } finally {
     rmSync(badShapeDir, { recursive: true, force: true })
+  }
+
+  // 13. #583 host boundary wrapper: readModelConfigurationDetailed + readHostModelCatalog
+  //     proves zero transport calls on incompatible mandatory child and allows
+  //     distinct parent/child positive control.
+  const boundaryDir = mkdtempSync(join(tmpdir(), 'pantheon-rv-host-boundary-'))
+  try {
+    const presetFile = join(boundaryDir, 'active-preset.json')
+    writeFileSync(
+      presetFile,
+      JSON.stringify({
+        overrides: {
+          agents: {
+            zeus: { model: 'openai/gpt-5.6', variant: 'medium' },
+            hermes: { model: 'deepseek/deepseek-v4-pro', variant: 'high' },
+          },
+        },
+      }),
+    )
+
+    const hostWithDisabledChild = {
+      model: {
+        list: async () => [
+          { providerID: 'openai', id: 'gpt-5.6', enabled: true },
+          { providerID: 'deepseek', id: 'deepseek-v4-pro', enabled: false },
+        ],
+      },
+    }
+
+    let boundarySends = 0
+    const refused = await dispatchDelegationWithHostValidation(
+      {
+        host: hostWithDisabledChild,
+        configCandidates: [presetFile],
+        env: {},
+        entry: { agent: 'zeus', role: 'entry', mode: 'primary', mandatory: true },
+        children: [
+          {
+            agent: 'hermes',
+            role: 'child',
+            mode: 'subagent',
+            parent: { agent: 'zeus', mode: 'primary' },
+            mandatory: true,
+          },
+        ],
+      },
+      async () => {
+        boundarySends += 1
+        return { result: 'should-never-dispatch' }
+      },
+    )
+    assert.equal(refused.dispatched, false)
+    assert.equal(boundarySends, 0, 'incompatible mandatory child must trigger zero sends')
+    assert.ok(
+      refused.validation.issues.some(
+        (i) => i.agent === 'hermes' && i.code === 'model_unavailable_in_provider',
+      ),
+    )
+
+    // Positive control: distinct parent/child models both enabled in host catalog
+    const hostWithBothEnabled = {
+      model: {
+        list: async () => [
+          { providerID: 'openai', id: 'gpt-5.6', enabled: true },
+          { providerID: 'deepseek', id: 'deepseek-v4-pro', enabled: true },
+        ],
+      },
+    }
+    const allowed = await dispatchDelegationWithHostValidation(
+      {
+        host: hostWithBothEnabled,
+        configCandidates: [presetFile],
+        env: {},
+        entry: { agent: 'zeus', role: 'entry', mode: 'primary', mandatory: true },
+        children: [
+          {
+            agent: 'hermes',
+            role: 'child',
+            mode: 'subagent',
+            parent: { agent: 'zeus', mode: 'primary' },
+            mandatory: true,
+          },
+        ],
+      },
+      async () => {
+        boundarySends += 1
+        return {
+          result: 'ok',
+          observed: {
+            entry: { model: 'openai/gpt-5.6', variant: 'medium' },
+            children: { hermes: { model: 'deepseek/deepseek-v4-pro', variant: 'high' } },
+          },
+        }
+      },
+    )
+    assert.equal(allowed.dispatched, true)
+    assert.equal(boundarySends, 1)
+    assert.equal(allowed.validation.entry.resolved.model, 'openai/gpt-5.6')
+    assert.equal(allowed.validation.children[0]?.resolved.model, 'deepseek/deepseek-v4-pro')
+    assert.equal(allowed.validation.entry.observed.model, 'openai/gpt-5.6')
+    assert.equal(allowed.validation.children[0]?.observed.model, 'deepseek/deepseek-v4-pro')
+  } finally {
+    rmSync(boundaryDir, { recursive: true, force: true })
   }
 
   console.log(
