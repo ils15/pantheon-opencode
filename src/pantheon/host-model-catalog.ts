@@ -41,6 +41,7 @@ export interface NormalizedHostModel {
   readonly limit?: HostModelCatalogLimit
   readonly type?: string
   readonly enabled?: boolean
+  readonly variants?: readonly string[]
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -91,6 +92,20 @@ function readLimit(raw: unknown): HostModelCatalogLimit | undefined {
   }
 }
 
+function readVariants(raw: unknown): readonly string[] | undefined {
+  if (Array.isArray(raw)) {
+    return raw
+      .filter((v): v is string => typeof v === 'string' && v.trim() !== '')
+      .map((v) => v.trim().toLowerCase())
+  }
+  if (isRecord(raw)) {
+    return Object.keys(raw)
+      .filter((k) => k.trim() !== '' && raw[k] !== false && raw[k] !== null)
+      .map((k) => k.trim().toLowerCase())
+  }
+  return undefined
+}
+
 function parseModelEntry(
   value: unknown,
   containerProviderID?: string,
@@ -118,6 +133,7 @@ function parseModelEntry(
   const rawType = value.type ?? (isRecord(value.capabilities) ? value.capabilities.type : undefined)
   const type = typeof rawType === 'string' && rawType.trim() !== '' ? rawType.trim() : undefined
   const enabled = typeof value.enabled === 'boolean' ? value.enabled : undefined
+  const variants = readVariants(value.variants)
   return {
     providerID,
     id,
@@ -125,6 +141,7 @@ function parseModelEntry(
     ...(limit === undefined ? {} : { limit }),
     ...(type === undefined ? {} : { type }),
     ...(enabled === undefined ? {} : { enabled }),
+    ...(variants === undefined ? {} : { variants }),
   }
 }
 

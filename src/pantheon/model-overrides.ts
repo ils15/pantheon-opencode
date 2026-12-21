@@ -14,6 +14,22 @@ export interface ModelConfiguration {
   warnings: string[]
 }
 
+export type ModelOverrideRejectionReason =
+  | 'unsupported_agent'
+  | 'invalid_entry'
+  | 'invalid_variant'
+  | 'unsupported_model_or_variant'
+
+export interface ModelOverrideRejection {
+  agent: string
+  reason: ModelOverrideRejectionReason
+}
+
+export interface DetailedModelConfiguration extends ModelConfiguration {
+  readFailure: boolean
+  rejected: ModelOverrideRejection[]
+}
+
 export interface AgentDraftLike {
   list(): readonly { id: string }[]
   update(id: string, update: (agent: { id: string; model?: unknown }) => void): void
@@ -102,6 +118,7 @@ export function readPresetFile(
 function parseOverrides(
   value: Record<string, unknown>,
   warnings: string[],
+  rejected?: ModelOverrideRejection[],
 ): Record<string, ModelOverride> {
   const parsed: Record<string, ModelOverride> = {}
   for (const [agent, raw] of Object.entries(value)) {
@@ -109,16 +126,32 @@ function parseOverrides(
       warnings.push(
         'Override entry ignored for an unsupported agent; use one of the canonical Pantheon agent IDs.',
       )
+      rejected?.push({ agent, reason: 'unsupported_agent' })
       continue
     }
     const entry = isRecord(raw) ? raw : undefined
     const hasVariant = entry !== undefined && Object.hasOwn(entry, 'variant')
     const variant = hasVariant ? entry?.variant : entry?.reasoning_effort
     const model = entry?.model
-    if (!entry || (hasVariant && !isVariant(variant)) || !isSupportedModelChoice(model, variant)) {
+    if (!entry) {
       warnings.push(
         'Override entry ignored because its model or variant is unsupported; choose a supported model and reasoning variant.',
       )
+      rejected?.push({ agent, reason: 'invalid_entry' })
+      continue
+    }
+    if (hasVariant && !isVariant(variant)) {
+      warnings.push(
+        'Override entry ignored because its model or variant is unsupported; choose a supported model and reasoning variant.',
+      )
+      rejected?.push({ agent, reason: 'invalid_variant' })
+      continue
+    }
+    if (!isSupportedModelChoice(model, variant)) {
+      warnings.push(
+        'Override entry ignored because its model or variant is unsupported; choose a supported model and reasoning variant.',
+      )
+      rejected?.push({ agent, reason: 'unsupported_model_or_variant' })
       continue
     }
     const override: ModelOverride = { model }
@@ -132,15 +165,20 @@ function defaultCandidates(): string[] {
   return [join(process.cwd(), '.pantheon', 'active-preset.json')]
 }
 
-/** Read explicit per-agent project overrides only. */
-export function readModelConfiguration(
+/**
+ * Read explicit per-agent project overrides along with read-failure and
+ * per-agent rejection metadata so strict route validation can detect partially
+ * accepted override files without altering the redacted `warnings` strings.
+ */
+export function readModelConfigurationDetailed(
   options: { candidates?: string[]; env?: NodeJS.ProcessEnv } = {},
-): ModelConfiguration {
+): DetailedModelConfiguration {
   const env = options.env ?? process.env
   const envName = env.PANTHEON_MODEL_PRESET?.trim()
   let fileMarkerPresent = false
   const configurations: Array<Record<string, ModelOverride>> = []
   const warnings: string[] = []
+  const rejected: ModelOverrideRejection[] = []
   let readFailure = false
 
   // `model-command` passes project before global candidates. Keep this reader
@@ -201,13 +239,17 @@ export function readModelConfiguration(
         warnings.push(
           'Project model configuration has an invalid `overrides` object; expected an object in active-preset.json. The project file contributed no manual overrides.',
         )
+        readFailure = true
+        break
       } else if (Object.hasOwn(raw.overrides, 'agents')) {
         if (!isRecord(raw.overrides.agents)) {
           warnings.push(
             'Project model configuration has invalid `overrides.agents`; expected an object in active-preset.json. The project file contributed no manual overrides.',
           )
+          readFailure = true
+          break
         } else {
-          parsedOverrides = parseOverrides(raw.overrides.agents, warnings)
+          parsedOverrides = parseOverrides(raw.overrides.agents, warnings, rejected)
         }
       }
     }
@@ -231,7 +273,17 @@ export function readModelConfiguration(
     overrides,
     legacyPresetMarker: markerSource === null ? null : { source: markerSource },
     warnings,
+    readFailure,
+    rejected,
   }
+}
+
+/** Read explicit per-agent project overrides only. */
+export function readModelConfiguration(
+  options: { candidates?: string[]; env?: NodeJS.ProcessEnv } = {},
+): ModelConfiguration {
+  const { overrides, legacyPresetMarker, warnings } = readModelConfigurationDetailed(options)
+  return { overrides, legacyPresetMarker, warnings }
 }
 
 /** Apply one explicit model override while leaving all other agent settings intact. */

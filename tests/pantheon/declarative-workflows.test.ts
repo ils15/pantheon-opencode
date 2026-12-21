@@ -20,6 +20,13 @@ import {
   renderWorkflowPrompt,
   WORKFLOW_GATE_KINDS,
 } from '../../src/pantheon/declarative-workflows.ts'
+import {
+  buildDesignEvidenceReceipt,
+  DESIGN_EVIDENCE_TOOL_VERSION,
+  type DesignEvidenceInput,
+  hashArtifacts,
+  runDesignEvidenceChecks,
+} from '../../src/pantheon/design-evidence.ts'
 import { createHumanRelay } from '../../src/pantheon/teamwork-orchestration.ts'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -397,14 +404,105 @@ describe('gate evaluation stubs', () => {
     assert.equal(evaluations.find((e) => e.kind === 'reproduction_red')?.status, 'pending')
   })
 
-  it('design-evidence adapter: absent dep is unavailable, pass verdict passes, block verdict blocks', () => {
-    const absent = evaluateWorkflowGates(plan, {})
-    assert.equal(absent.find((e) => e.kind === 'design_evidence')?.status, 'unavailable')
-    assert.match(
-      absent.find((e) => e.kind === 'design_evidence')?.reason ?? '',
-      /design_evidence_not_on_base_stack/,
-    )
+  it('design-evidence gates: missing evidence is unavailable, real input and receipt pass/fail/incomplete', () => {
+    // Missing evidence (no deps and provider returning undefined)
+    for (const evaluations of [
+      evaluateWorkflowGates(plan, {}),
+      evaluateWorkflowGates(plan, { designEvidence: () => undefined }),
+    ]) {
+      for (const kind of ['design_evidence', 'ui_slop'] as const) {
+        const ev = evaluations.find((e) => e.kind === kind)
+        assert.equal(ev?.status, 'unavailable', kind)
+        assert.match(ev?.reason ?? '', /design_evidence_missing/, kind)
+        assert.doesNotMatch(
+          ev?.reason ?? '',
+          /design_evidence_not_on_base_stack|TODO\(PR16\)/,
+          kind,
+        )
+      }
+    }
 
+    // Real DesignEvidenceInput: pass
+    const passingInput: DesignEvidenceInput = {
+      surface: 'web',
+      html: '<h1>Title</h1><h2>Section</h2><p>Real copy</p>',
+      css: 'button { width: 44px; height: 44px; } button:focus-visible { outline: 2px solid #000; }',
+      colorPairs: [{ fg: '#000000', bg: '#ffffff', label: 'body' }],
+      consoleErrors: [],
+    }
+    const passedFromInput = evaluateWorkflowGates(plan, { designEvidenceInput: passingInput })
+    for (const kind of ['design_evidence', 'ui_slop'] as const) {
+      assert.equal(passedFromInput.find((e) => e.kind === kind)?.status, 'passed', kind)
+    }
+
+    // Real DesignEvidenceInput: fail (low contrast)
+    const failingInput: DesignEvidenceInput = {
+      ...passingInput,
+      colorPairs: [{ fg: '#777777', bg: '#888888', label: 'muted' }],
+    }
+    const failedFromInput = evaluateWorkflowGates(plan, { designEvidenceInput: failingInput })
+    for (const kind of ['design_evidence', 'ui_slop'] as const) {
+      const ev = failedFromInput.find((e) => e.kind === kind)
+      assert.equal(ev?.status, 'blocked', kind)
+      assert.match(ev?.reason ?? '', /FAIL.*contrast/, kind)
+    }
+
+    // Real DesignEvidenceInput: incomplete (missing consoleErrors)
+    const incompleteInput: DesignEvidenceInput = {
+      surface: 'web',
+      html: '<h1>Title</h1><p>Real copy</p>',
+      css: 'button { width: 44px; height: 44px; } button:focus-visible { outline: 2px solid #000; }',
+      colorPairs: [{ fg: '#000000', bg: '#ffffff', label: 'body' }],
+    }
+    const incompleteFromInput = evaluateWorkflowGates(plan, {
+      designEvidenceInput: incompleteInput,
+    })
+    for (const kind of ['design_evidence', 'ui_slop'] as const) {
+      const ev = incompleteFromInput.find((e) => e.kind === kind)
+      assert.equal(ev?.status, 'blocked', kind)
+      assert.match(ev?.reason ?? '', /INCOMPLETE.*console-errors/, kind)
+    }
+
+    // Real DesignEvidenceReceiptV1: pass, fail, and tampered hash
+    const makeReceipt = (input: DesignEvidenceInput) =>
+      buildDesignEvidenceReceipt({
+        commit: 'abc1234',
+        url: 'https://example.test',
+        surface: input.surface,
+        viewportOrTerminal: '1280x720',
+        toolVersion: DESIGN_EVIDENCE_TOOL_VERSION,
+        session: 'ses_wf_de',
+        artifactHashes: hashArtifacts({ 'app.css': input.css ?? '' }),
+        generatedAt: '2026-12-21T12:00:00.000Z',
+        results: runDesignEvidenceChecks(input),
+      })
+
+    const passReceipt = makeReceipt(passingInput)
+    const passedFromReceipt = evaluateWorkflowGates(plan, { designEvidenceReceipt: passReceipt })
+    for (const kind of ['design_evidence', 'ui_slop'] as const) {
+      const ev = passedFromReceipt.find((e) => e.kind === kind)
+      assert.equal(ev?.status, 'passed', kind)
+      assert.equal(ev?.receiptId, passReceipt.receiptHash, kind)
+    }
+
+    const failReceipt = makeReceipt(failingInput)
+    const failedFromReceipt = evaluateWorkflowGates(plan, { designEvidence: () => failReceipt })
+    for (const kind of ['design_evidence', 'ui_slop'] as const) {
+      const ev = failedFromReceipt.find((e) => e.kind === kind)
+      assert.equal(ev?.status, 'blocked', kind)
+      assert.equal(ev?.receiptId, failReceipt.receiptHash, kind)
+      assert.match(ev?.reason ?? '', /FAIL/, kind)
+    }
+
+    const tamperedReceipt = { ...passReceipt, verdict: 'PASS' as const, receiptHash: 'deadbeef' }
+    const tampered = evaluateWorkflowGates(plan, { designEvidenceReceipt: tamperedReceipt })
+    for (const kind of ['design_evidence', 'ui_slop'] as const) {
+      const ev = tampered.find((e) => e.kind === kind)
+      assert.equal(ev?.status, 'blocked', kind)
+      assert.match(ev?.reason ?? '', /receiptHash verification failed/, kind)
+    }
+
+    // Structural DesignEvidenceLike adapter still supported
     const passing = evaluateWorkflowGates(plan, {
       designEvidence: () => ({ status: 'passed', verdict: 'pass', receiptId: 'de-1' }),
     })
@@ -416,6 +514,46 @@ describe('gate evaluation stubs', () => {
       designEvidence: () => ({ status: 'completed', verdict: 'block' }),
     })
     assert.equal(blocking.find((e) => e.kind === 'design_evidence')?.status, 'blocked')
+
+    // Explicit blocking verdict must prevail even when status is 'passed'
+    const mixedBlock = evaluateWorkflowGates(plan, {
+      designEvidence: () => ({ status: 'passed', verdict: 'block' }),
+    })
+    assert.equal(mixedBlock.find((e) => e.kind === 'design_evidence')?.status, 'blocked')
+    assert.equal(mixedBlock.find((e) => e.kind === 'ui_slop')?.status, 'blocked')
+
+    // Valid receipt with expired Reflex waiver must fail when deps.now is omitted
+    const expiredWaiverResults = runDesignEvidenceChecks({
+      ...passingInput,
+      html: '<h1>Title</h1><p>lorem ipsum placeholder</p>',
+    }).map((r) =>
+      r.id === 'placeholder-text'
+        ? {
+            ...r,
+            waiver: {
+              owner: 'ux-lead',
+              reason: 'Legacy draft copy',
+              expiry: '2020-01-03T00:00:00.000Z',
+              recheck: '2020-01-02T00:00:00.000Z',
+            },
+          }
+        : r,
+    )
+    const expiredWaiverReceipt = buildDesignEvidenceReceipt({
+      commit: 'abc1234',
+      url: 'https://example.test',
+      surface: 'web',
+      viewportOrTerminal: '1280x720',
+      toolVersion: DESIGN_EVIDENCE_TOOL_VERSION,
+      session: 'ses_wf_de',
+      artifactHashes: hashArtifacts({ 'app.css': passingInput.css ?? '' }),
+      generatedAt: '2020-01-01T00:00:00.000Z',
+      results: expiredWaiverResults,
+    })
+    const expiredEval = evaluateWorkflowGates(plan, { designEvidenceReceipt: expiredWaiverReceipt })
+    for (const kind of ['design_evidence', 'ui_slop'] as const) {
+      assert.equal(expiredEval.find((e) => e.kind === kind)?.status, 'blocked', kind)
+    }
   })
 })
 

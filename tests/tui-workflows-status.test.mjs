@@ -247,7 +247,10 @@ test('counsel filter: real PolicyGate receipts, tampered hash listed not trusted
   withDir((dir) => {
     const filePath = join(dir, '.pantheon', 'ledger', 'approval-checkpoints.json')
     const store = new ApprovalCheckpointStore({ filePath, workspaceDir: dir })
-    const gate = new PolicyGate({ store })
+    // Advance clock per receipt so ordering is deterministic: listDecisions /
+    // readPolicyDecisions sort by `ts` asc then random UUID `id`.
+    let clock = T0
+    const gate = new PolicyGate({ store, now: () => (clock += 1_000) })
     issueCounselReceipt(
       {
         signals: { risk: 'high' },

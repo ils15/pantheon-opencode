@@ -80,6 +80,22 @@ export interface ReviewVerdictEventPayload {
   readonly summary: string
   readonly findingsCount: number
   readonly timestamp: number
+  readonly controlMode?: 'autonomous' | 'external'
+  readonly remediationState?:
+    | 'verdict_recorded'
+    | 'fix_requested'
+    | 'start_confirmed'
+    | 'dispatch_failed'
+    | 'cap_exhausted'
+  readonly reviewId?: string
+  readonly eventId?: string
+  readonly attemptId?: string
+  readonly contentDigest?: string
+  readonly expectedRevision?: string
+  readonly reviewedRevision?: string
+  readonly canApprove?: boolean
+  readonly intentMismatch?: boolean
+  readonly blockReason?: string
 }
 
 export interface StepRollbackEventPayload extends TraceContextEventFields {
