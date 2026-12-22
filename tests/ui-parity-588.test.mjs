@@ -47,6 +47,8 @@ function makeMockUi() {
     button: (props) => makeNode('button', props, []),
     spacer: () => makeNode('spacer', {}, []),
     field: (props) => makeNode('field', props, []),
+    tabs: (props) => makeNode('tabs', props, []),
+    table: (props) => makeNode('table', props, []),
     markdown: (props) => makeNode('markdown', props, []),
     settingsList: (props, children) => makeNode('settingsList', props, children),
     settingsRow: (props, child) => makeNode('settingsRow', props, child ? [child] : []),

@@ -34,6 +34,7 @@ import {
   formatSpent,
   formatTokenCount,
 } from './context-gauge'
+import { j1ModeFromEnv } from './j1-gate-status.ts'
 import {
   MODEL_USAGE_MESSAGE_LIMIT,
   MODEL_USAGE_SESSION_LIMIT,
@@ -56,8 +57,10 @@ import {
   openPantheonSettings,
   PantheonSettingsSlot,
   pantheonSettingsBlocking,
+  readOverridesLoad,
   setupPantheonSettings,
 } from './pantheon-settings'
+import { isBehaviorDisabled, mergedOverrides } from './pantheon-settings-state'
 import { PRESET_NONE } from './preset-state'
 import { resolveLanguage } from './settings-i18n'
 import { cellWidth, GRAPHEMES, SIDEBAR_CONTENT_WIDTH } from './sidebar-width'
@@ -1266,17 +1269,20 @@ export function formatTurnsBadge(count: number, locale = 'en'): string | null {
   return `↻ ${count} turn${count === 1 ? '' : 's'}`
 }
 
+/**
+ * Only `enforce` protects anything. `warn` is reserved and behaves as `shadow`, which only records.
+ * This is the configuration: the TUI cannot see whether the host offers the Decisions API.
+ */
 export function resolveGateStatus(
   env: Record<string, string | undefined> = process.env,
   isPt = false,
+  disabledByOverride = false,
 ): string {
-  const mode = (env.PANTHEON_J1_RISK_SCORE ?? '').trim().toLowerCase()
-  if (mode === 'enforce') return isPt ? '✓ Segurança: bloquear' : '✓ Safety: block'
-  if (mode === 'warn') return isPt ? '✓ Segurança: avisar' : '✓ Safety: warn'
-  if (mode === 'shadow' || mode === '1' || mode === 'true' || mode === 'on') {
-    return isPt ? '✓ Segurança: ativa' : '✓ Safety: active'
-  }
-  return isPt ? '✓ Segurança: só registrar' : '✓ Safety: log only'
+  const mode = disabledByOverride ? 'off' : j1ModeFromEnv(env)
+  if (mode === 'enforce')
+    return isPt ? '✓ Segurança: configurada para bloquear' : '✓ Safety: set to block'
+  if (mode === 'off') return isPt ? '○ Segurança: desligada' : '○ Safety: off'
+  return isPt ? '◌ Segurança: só registra' : '◌ Safety: log only'
 }
 
 /* ─── Per-model real usage ────────────────────────────────
@@ -4946,8 +4952,14 @@ export function createSidebarModel(
     if (!usage) return null
     return `${formatTokenCount(usage.tokens)} / ${formatContextWindow(usage.limit)}`
   })
+  // Read once: the server applies this override only when a session starts.
+  const overrides = readOverridesLoad()
   const gateStatus = createMemo(() =>
-    resolveGateStatus(process.env, resolveLanguage(tuiPrefs().layout?.language) === 'pt-BR'),
+    resolveGateStatus(
+      process.env,
+      resolveLanguage(tuiPrefs().layout?.language) === 'pt-BR',
+      isBehaviorDisabled(mergedOverrides(overrides), 'gate-j1-risk-gate'),
+    ),
   )
   const isPinned = createMemo(() => isSessionPinned(activeSessionID()))
 
@@ -5582,7 +5594,7 @@ function SidebarInner(props: SidebarProps): JSX.Element {
                   <text fg={muted()}>{isPt() ? line() : line().replace(/ \(0 err\)$/, '')}</text>
                 )}
               </Show>
-              <text fg={successHex()} attributes={1}>
+              <text fg={model.gateStatus().startsWith('✓') ? successHex() : muted()}>
                 {model.gateStatus()}
               </text>
             </box>
@@ -6459,6 +6471,7 @@ const plugin = Plugin.define({
             resolveSidebarCwd(context),
             initialArtifactId ? { initialArtifactId } : undefined,
           ),
+        openSession: (sessionID) => navigateToSession(context.ui?.router, sessionID),
       })
     } catch {
       /* cockpit unavailable on this host */

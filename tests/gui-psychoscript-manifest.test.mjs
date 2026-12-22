@@ -233,7 +233,7 @@ test('GUI plugin sources are plain CommonJS with no legacy or privileged Node/DO
   const files = readdirSync(guiDir)
     .filter((name) => name.endsWith('.js'))
     .sort()
-  assert.deepEqual(files, ['bridge.js', 'init.js', 'paths.js', 'view.js'])
+  assert.deepEqual(files, ['bridge.js', 'init.js', 'paths.js', 'sessions.js', 'view.js'])
   for (const name of files) {
     const abs = join(guiDir, name)
     execFileSync(process.execPath, ['--check', abs], { stdio: 'pipe' })
@@ -272,6 +272,7 @@ test('GUI plugin sources are plain CommonJS with no legacy or privileged Node/DO
     './bridge',
     './paths',
     './view',
+    './sessions',
   ])
   assert.match(initSource, /plugin\.defineWindow\(/)
   const guiPkg = JSON.parse(readFileSync(join(guiDir, 'package.json'), 'utf8'))
@@ -290,6 +291,8 @@ test('GUI plugin sources are plain CommonJS with no legacy or privileged Node/DO
     'ui.markdown',
     'ui.metric',
     'ui.spacer',
+    'ui.tabs',
+    'ui.table',
   ]) {
     assert.match(viewSource, new RegExp(node.replace('.', '\\.')), `view is missing ${node}`)
   }
@@ -299,14 +302,17 @@ test('GUI plugin sources are plain CommonJS with no legacy or privileged Node/DO
 test('paper host loads init.js, registers mapped contributions and renders snapshot tabs read-only', async () => {
   const previousTask = globalThis.task
   const scheduled = []
+  const timers = []
   globalThis.task = {
     spawn(callback) {
       const promise = Promise.resolve().then(callback)
       scheduled.push(promise)
       return { cancel() {} }
     },
-    delay(_seconds, callback) {
-      return this.spawn(callback)
+    // Timers are recorded, never fired: running them at once would turn a poll into a busy loop.
+    delay(seconds, callback) {
+      timers.push({ seconds, callback })
+      return { cancel() {} }
     },
     defer(callback) {
       return this.spawn(callback)
@@ -382,6 +388,17 @@ test('paper host loads init.js, registers mapped contributions and renders snaps
   const contributions = {}
   const logs = []
   const storeValues = new Map()
+  const sessions = [
+    { id: 'ses_demo', serverId: 'local', title: 'Main', status: 'idle' },
+    {
+      id: 'ses_child',
+      serverId: 'local',
+      parentId: 'ses_demo',
+      title: 'Write migration',
+      agent: 'demeter',
+      status: 'waiting-permission',
+    },
+  ]
   const store = {
     Value(name, defaultValue) {
       if (!storeValues.has(name)) {
@@ -456,7 +473,17 @@ test('paper host loads init.js, registers mapped contributions and renders snaps
     System: { CopyText: () => {} },
     App: { Locale: () => 'en', LocaleChanged: mockSignal(), VisibilityChanged: mockSignal() },
     Theme: { IsDark: () => true, Changed: mockSignal() },
-    Sessions: { Routed: () => ({ id: 'ses_demo' }) },
+    Sessions: {
+      Routed: () => ({ id: 'ses_demo', serverId: 'local' }),
+      Get: (id) => sessions.find((session) => session.id === id) ?? null,
+      List: () => sessions,
+    },
+    Tabs: {
+      Open: (spec) => {
+        logs.push(`tabs.open:${spec.server}:${spec.sessionId}`)
+        return 'tab-1'
+      },
+    },
     Workspace: {
       ListDirAsync: async (path) => {
         workspaceCalls.push({ op: 'list', path })
@@ -486,7 +513,7 @@ test('paper host loads init.js, registers mapped contributions and renders snaps
   const ctx = {
     id: 'pantheon',
     half: 'window',
-    contract: '1.0',
+    contract: '1.22',
     options: { cockpitPort: 4747 },
     GetService: (name) => services[name] || null,
     CreateSignal: mockSignal,
@@ -550,7 +577,7 @@ test('paper host loads init.js, registers mapped contributions and renders snaps
   Module._load = function patchedLoad(request, parent, isMain) {
     if (request === '@opencode/plugin') {
       return {
-        contract: '1.0',
+        contract: '1.22',
         defineWindow: (setup) => ({ kind: 'window', setup }),
         defineApp: (setup) => ({ kind: 'app', setup }),
       }
@@ -574,7 +601,7 @@ test('paper host loads init.js, registers mapped contributions and renders snaps
     assert.equal(contributions.AddSettingsPage[0].id, 'pantheon')
     assert.deepEqual(
       contributions.AddCommand.map((command) => command.slash?.name),
-      ['pantheon-cockpit', 'pantheon-artifacts', 'pantheon-settings'],
+      ['pantheon-cockpit', 'pantheon-waiting', 'pantheon-artifacts', 'pantheon-settings'],
     )
     assert.deepEqual(contributions.AddDialog.map((dialog) => dialog.id).sort(), [
       'cockpit',
@@ -600,7 +627,9 @@ test('paper host loads init.js, registers mapped contributions and renders snaps
     let text = collectText(renderPanel()).join('\n')
     assert.match(text, /Pantheon Cockpit/)
     assert.match(text, /Dependency readiness/)
-    assert.match(text, /Read-only envelope/)
+    assert.match(text, /Read-only: the steps/)
+    assert.match(text, /Updated at \d\d:\d\d:\d\d/)
+    assert.doesNotMatch(text, /127\.0\.0\.1|a confirmar/)
     assert.match(text, /Steps\n2/)
 
     storeValues.get('prefs').Set({ tab: 'flightdeck', locale: 'auto', full: false })
@@ -615,17 +644,16 @@ test('paper host loads init.js, registers mapped contributions and renders snaps
     assert.match(text, /Team Board/)
     assert.match(text, /#1 · zeus · \[plan\]/)
     assert.match(text, /body omitted \(42 chars\)/)
-    assert.match(text, /RPC writes disabled by default/)
-    assert.match(text, /pantheon\.bridge server registration exists via RpcDomain\.register/)
+    assert.match(text, /Posting is off/)
 
     storeValues.get('prefs').Set({ tab: 'artifacts', locale: 'auto', full: false })
     await flush()
     let artifactsTree = renderPanel()
     text = collectText(artifactsTree).join('\n')
-    assert.match(text, /\[plan\] demo/)
-    assert.match(text, /\[report\] audit-report/)
+    assert.match(text, /demo\nPlan/)
+    assert.match(text, /audit-report\nReport/)
     assert.doesNotMatch(text, /escape|absolute|outside|other\.md|huge\.md/)
-    assert.match(text, /Memory and playbooks are not part of the reduced headless envelope/)
+    assert.doesNotMatch(text, /envelope|a confirmar/)
     const pathsModule = req(join(guiDir, 'paths.js'))
     for (const call of workspaceCalls.filter((entry) => entry.op === 'list')) {
       assert.equal(pathsModule.validateArtifactDirPath(call.path).ok, true, call.path)
@@ -633,32 +661,19 @@ test('paper host loads init.js, registers mapped contributions and renders snaps
     assert.ok(
       !workspaceCalls.some((entry) => entry.path.includes('..') || entry.path.startsWith('/')),
     )
-    function findButton(node, wanted) {
+    const findNode = (node, wanted) => {
       if (!node || typeof node !== 'object') return null
-      if (
-        node.type === 'button' &&
-        typeof node.args?.[0]?.text === 'string' &&
-        node.args[0].text.includes(wanted)
-      ) {
-        return node
-      }
-      for (const arg of node.args || []) {
-        if (Array.isArray(arg)) {
-          for (const child of arg) {
-            const found = findButton(child, wanted)
-            if (found) return found
-          }
-        } else if (arg && typeof arg === 'object') {
-          const found = findButton(arg, wanted)
-          if (found) return found
-        }
+      if (wanted(node)) return node
+      for (const arg of Array.isArray(node) ? node : node.args || []) {
+        const found = findNode(arg, wanted)
+        if (found) return found
       }
       return null
     }
-    const artifactButton = findButton(artifactsTree, '[plan] demo')
-    assert.ok(artifactButton, 'plan artifact button missing')
+    const table = findNode(artifactsTree, (node) => node.type === 'table')
+    assert.ok(table, 'documents table missing')
     workspaceCalls.length = 0
-    artifactButton.args[0].onPress({})
+    table.args[0].onRowPress({ key: '.pantheon/deepwork/demo/PLAN.md' })
     await flush()
     artifactsTree = renderPanel()
     text = collectText(artifactsTree).join('\n')
@@ -669,24 +684,29 @@ test('paper host loads init.js, registers mapped contributions and renders snaps
     assert.match(settingsText, /pantheon\.overview|Pantheon Cockpit overview/)
     assert.match(settingsText, /Full cockpit snapshot \(unredacted\)/)
     assert.match(settingsText, /127\.0\.0\.1:4747/)
-    assert.match(settingsText, /Save current prefs to server settings \(RPC\)/)
-    assert.match(settingsText, /Storage split: window preferences live in the host Store \(prefs\)/)
+    assert.doesNotMatch(settingsText, /Save current prefs to server settings/)
 
     const titlebar = contributions.AddTitlebarItem[0].show()
     assert.equal(titlebar.label, 'Pantheon')
     const pill = contributions.AddComposerPill[0].show({ sessionId: 'ses_demo' })
-    assert.match(pill.label, /^Pantheon/)
+    // The host falls back to a download arrow, which reads as a pending update.
+    assert.equal(titlebar.icon, 'window-analytics')
+    assert.equal(pill.label, 'Pantheon · 1 waiting for you')
+    pill.rows.find((row) => row.id === 'open-waiting').run()
+    assert.ok(logs.includes('tabs.open:local:ses_child'))
+    assert.deepEqual(
+      timers.map((timer) => timer.seconds),
+      [20],
+      'one poll timer, and no refresh queued without a session event',
+    )
     assert.ok(pill.rows.some((row) => row.id === 'open-artifacts'))
 
     const diagnostics = contributions.AddDialog.find((dialog) => dialog.id === 'diagnostics')
     const diagnosticsText = collectText(diagnostics.render(view, {})).join('\n')
     assert.match(diagnosticsText, /pantheon\.cockpit\.v1/)
     assert.match(diagnosticsText, /server registration exists with feature-detect/)
-    assert.match(
-      diagnosticsText,
-      /Desktop v2\.6\.0 runtime\/capability validation pending \(a confirmar\)/,
-    )
-    assert.match(diagnosticsText, /window prefs use host Store prefs/)
+    assert.match(diagnosticsText, /RPC writes disabled by default/)
+    assert.match(diagnosticsText, /window preferences live in the host Store \(prefs\)/)
     assert.match(diagnosticsText, /value never shown|not configured/)
   } finally {
     Module._load = origLoad

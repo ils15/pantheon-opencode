@@ -473,10 +473,6 @@ export const I18N = {
       en: 'Runtime Surfaces & Health',
       pt: 'Superfícies de Execução & Saúde',
     },
-    workMap: {
-      en: 'Work Map (Topology)',
-      pt: 'Mapa de Trabalho (Topologia)',
-    },
     stepLedgerTitle: {
       en: 'Step-Ledger & Active Tasks',
       pt: 'Step-Ledger & Tarefas Ativas',
@@ -548,14 +544,6 @@ export const I18N = {
     summaryOnlyNoLens: {
       en: 'summary only — no lens breakdown recorded',
       pt: 'somente resumo — nenhuma análise por lente registrada',
-    },
-    designEvidenceTitle: {
-      en: 'Design evidence',
-      pt: 'Evidência de design',
-    },
-    designEvidenceEmpty: {
-      en: '  ○ no recorded runs — design evidence is not persisted yet',
-      pt: '  ○ nenhuma execução registrada — evidência de design ainda não é persistida',
     },
     auditReadOnlyNote: {
       en: '  (read-only — approve/reject via the chat approval flow)',

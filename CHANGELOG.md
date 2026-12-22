@@ -13,6 +13,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+### Added
+- **tui** — Desktop: Runs & Subagents lists live subagents with state, model and cost; press one to open its conversation
+- **tui** — Desktop: a "Waiting for you" card and `/pantheon-waiting` jump to the subagent that needs an approval or an answer
+- **tui** — TUI cockpit: `o` opens the selected subagent, `w` the one waiting; PgUp/PgDn/Home/End scroll
+
+### Changed
+- **ci** — lint rejects undeclared names in the TUI and Desktop sources, which the type check does not cover
+- **tui** — Desktop: native tabs and a sortable Docs & Plans table with type filters; the plugin now needs GUI contract 1.22 (Desktop 2.6.7)
+- **tui** — TUI cockpit: header, tabs and footer stay on screen and the body scrolls, down to 50x18
+
+### Removed
+- **tui** — the decorative work map and the always-empty "Design evidence" section of the cockpit
+
+### Fixed
+- **tui** — the Desktop title bar showed a download arrow next to "Pantheon", which looked like an update that never installed
+- **tui** — the safety line says off, log only or set to block, and honours the settings override; it used to show a green check with the gate off
+- **tui** — the cockpit selection follows its row when the list is re-sorted
+- **tui** — Desktop: turning the full snapshot off discards unredacted text at once, even during a read
+- **tui** — step totals count recorded steps only; events and subagents were added in as "allowed" and "blocked"
+- **tui** — a cockpit opened in a git worktree reads the step ledger of the main checkout
+- **tui** — a cost the host did not report shows "—" instead of $0.000
+
 ## [v2.9.0] - 2026-12-22
 
 ### Added

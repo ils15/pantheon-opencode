@@ -135,10 +135,10 @@ ao vivo enquanto o agente trabalha.
 
 ## 3. Lendo Artefatos e Cockpit no OpenCode Desktop
 
-O OpenCode Desktop v2.6+ carrega o cockpit Pantheon como **plugin GUI
+O OpenCode Desktop v2.6.7+ carrega o cockpit Pantheon como **plugin GUI
 Psychoscript** (pasta `src/plugins/tui/gui/plugin.toml`, exportada por
 `./gui-experimental`; CommonJS puro `init.js` + `bridge.js` + `view.js` +
-`paths.js`). O bundle Electron/SolidJS legado e sua config de build foram
+`sessions.js` + `paths.js`; contrato `1.22`). O bundle Electron/SolidJS legado e sua config de build foram
 removidos; o Desktop não carrega mais aquele alvo legado. O plugin mapeia estas
 superfícies no contrato `ctx.Add*`/`ui.*`:
 
@@ -156,9 +156,17 @@ superfícies no contrato `ctx.Add*`/`ui.*`:
   `PANTHEON_COCKPIT=1`, redigido por padrão, `?full=1` opt-in explícito) para
   resumos persistidos de ledger/mural/prontidão. Mostra contagens, chaves/estados/
   dependências de passos, tamanhos de corpos redigidos e metadados do mural; não
-  traz sessões filhas ao vivo, telemetria de custo/tokens, jobs em processo,
+  traz telemetria de tokens, jobs em processo,
   topologia SVG/animações customizadas nem cards expansíveis de execução
   (`ctx.tabs.open` foi removido).
+- **Subagentes & aprovações:** **Execuções & Subagentes** lista os subagentes que
+  o OpenCode informou à janela, com estado, agente, modelo e custo. Quem espera
+  aprovação ou resposta vem primeiro, aparece também nas outras abas e na pílula
+  do compositor, e abre com um clique ou com `/pantheon-waiting`. Um estado que o
+  host não enviou aparece como "Estado não informado".
+- **Atualidade:** o cabeçalho mostra a hora da leitura e avisa quando os dados
+  estão desatualizados. A leitura se repete quando um subagente muda de estado e
+  a cada 20 s enquanto há trabalho em andamento.
 - **Aba Docs & Planos & comando `/pantheon-artifacts`:** lista artefatos
   **somente Markdown** (`.md`/`.markdown`) exatamente sob `.pantheon/deepwork`,
   `.pantheon/reports` e `docs/adr` via `Workspace.ListDirAsync` /
@@ -167,8 +175,8 @@ superfícies no contrato `ctx.Add*`/`ui.*`:
   profundidade; sem leitura ampla do workspace) e renderiza o artefato
   selecionado com `ui.markdown`. O RPC `read-artifact` do servidor aplica as
   mesmas raízes/extensões e apenas arquivos regulares ≤512 KiB; o cliente
-  também ignora entradas listadas acima de 512 KiB e recusa leituras grandes. Busca ao vivo,
-  filtros por tipo, selos `[feitos/total]` e cards de Memória/Playbooks não
+  também ignora entradas listadas acima de 512 KiB e recusa leituras grandes. A tabela
+  ordena por nome, tipo ou data e filtra por tipo. Busca ao vivo, selos `[feitos/total]` e cards de Memória/Playbooks não
   fazem parte da aba Desktop reduzida (o leitor TUI `/pantheon-artifacts` acima
   mantém esses recursos).
 - **Escritas, capabilities & confiança:** o plugin declara apenas a capability

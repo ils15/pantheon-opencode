@@ -198,9 +198,10 @@ Two read-only live groups sit below them, labeled as what they are:
 ## 3. Related Interactive Dialogs & Panels
 
 - **TUI Mission Control Cockpit (`/pantheon-cockpit`):** unified 3-page operational
-  cockpit (`Overview`, `Team` Gantt & activity stream, `Safety & Steps` Gate Matrix;
+  cockpit (`Overview`, `Team` Gantt & activity stream, `Safety & Steps` step summary;
   tab IDs `swarm` and `flightdeck` unchanged),
-  navigable via `1–3` or `Tab` and from the Home `◈ Cockpit` badge. Below the
+  navigable via `1–3`, `Tab`, arrows and `PgUp`/`PgDn` (`o` opens the selected
+  subagent, `w` the one waiting for you) and from the Home `◈ Cockpit` badge. Below the
   fold of `Safety & Steps`, three read-only TUI sections (the reduced Desktop
   Psychoscript **Safety & Steps** tab shows only persisted ledger/readiness
   summaries; these sections are not mirrored there):
@@ -218,7 +219,6 @@ Two read-only live groups sit below them, labeled as what they are:
     receipts are listed, not trusted), counsel receipts plus a teamwork
     board-message count, and review verdicts — summary-only unless a lens
     breakdown was recorded ("summary only — no lens breakdown recorded").
-    **Design evidence** is honestly empty: no recorded runs are persisted yet.
 
   Two smaller honesty rules ride along: the **Needs Your Attention** queue is
   ranked `decision > failure > review > stuck > quota`, and `decision` is

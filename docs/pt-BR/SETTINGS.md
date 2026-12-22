@@ -204,9 +204,10 @@ Dois grupos somente leitura aparecem abaixo, rotulados como o que são:
 ## 3. Diálogos e Painéis Relacionados
 
 - **TUI Mission Control Cockpit (`/pantheon-cockpit`):** cockpit operacional de 3
-  páginas (`Overview`, `Equipe` Gantt + trilha semântica, `Segurança & Passos` Gate Matrix;
+  páginas (`Overview`, `Equipe` Gantt + trilha semântica, `Segurança & Passos` resumo das etapas;
   IDs de aba `swarm` e `flightdeck` inalterados)
-  navegável via `1–3` / `Tab` ou clicando no selo `◈ Cockpit` da tela inicial.
+  navegável via `1–3`, `Tab`, setas e `PgUp`/`PgDn` (`o` abre o subagente
+  selecionado, `w` o que espera você) ou clicando no selo `◈ Cockpit` da tela inicial.
   Abaixo da dobra de `Segurança & Passos`, três seções somente leitura da TUI
   (a aba **Segurança & Passos** do Cockpit Psychoscript reduzido no Desktop
   mostra apenas resumos persistidos de ledger/prontidão; estas seções não são
@@ -228,8 +229,7 @@ Dois grupos somente leitura aparecem abaixo, rotulados como o que são:
     confiados), recibos de conselho mais a contagem de mensagens do board do
     teamwork, e vereditos de revisão — apenas resumo, salvo quando uma análise
     por lente foi registrada ("somente resumo — nenhuma análise por lente
-    registrada"). **Evidência de design** está honestamente vazia: nenhuma
-    execução registrada é persistida ainda.
+    registrada").
 
   Duas regras menores de honestidade acompanham: a fila **Precisa da sua
   atenção** é ranqueada `decision > failure > review > stuck > quota`, e

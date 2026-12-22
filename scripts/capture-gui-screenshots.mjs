@@ -229,17 +229,6 @@ function collectNodes(root, out = []) {
   return out
 }
 
-function textOf(node) {
-  if (!node || typeof node !== 'object') return ''
-  if (node.type === 'text' && typeof node.args[0] === 'string') return node.args[0]
-  const props = node.args && typeof node.args[0] === 'object' ? node.args[0] : null
-  return props && typeof props.text === 'string' ? props.text : ''
-}
-
-function buttonByText(nodes, wanted) {
-  return nodes.find((node) => node.type === 'button' && textOf(node).includes(wanted))
-}
-
 async function flush() {
   await new Promise((resolve) => setImmediate(resolve))
   await new Promise((resolve) => setImmediate(resolve))
@@ -367,7 +356,7 @@ async function main() {
   const ctx = {
     id: 'pantheon',
     half: 'window',
-    contract: '1.0',
+    contract: '1.22',
     options: { cockpitPort: 4747 },
     GetService(name) {
       return services[name] ?? null
@@ -406,7 +395,7 @@ async function main() {
   Module._load = function patchedLoad(request, parent, isMain) {
     if (request === '@opencode/plugin') {
       return {
-        contract: '1.0',
+        contract: '1.22',
         defineWindow: (setup) => ({ kind: 'window', setup }),
         defineApp: (setup) => ({ kind: 'app', setup }),
       }
@@ -442,7 +431,7 @@ async function main() {
   assert.equal(contributions.AddSettingsPage?.[0]?.id, 'pantheon')
   assert.deepEqual(
     (contributions.AddCommand || []).map((command) => command.slash?.name),
-    ['pantheon-cockpit', 'pantheon-artifacts', 'pantheon-settings'],
+    ['pantheon-cockpit', 'pantheon-waiting', 'pantheon-artifacts', 'pantheon-settings'],
   )
 
   nodes.length = 0
@@ -475,11 +464,10 @@ async function main() {
       height: 720,
     })
     rendered = collectNodes(tree)
-    const button = buttonByText(rendered, label)
-    assert.ok(button, `tab button missing: ${label}`)
-    const props = button.args[0]
-    assert.equal(typeof props.onPress, 'function', `tab has no handler: ${label}`)
-    props.onPress({})
+    const tabs = rendered.find((node) => node.type === 'tabs')?.args[0]
+    const item = tabs?.items.find((entry) => entry.label === label)
+    assert.ok(item, `tab missing: ${label}`)
+    tabs.onChange({ value: item.id })
     nodes.length = 0
     tree = panel.render(view, {
       sessionId: 'ses_demo',

@@ -744,7 +744,7 @@ export function buildAboutTab(version: string, extra?: AboutTabExtra): SettingsT
     {
       id: 'about.j1',
       name: isPt ? 'Portão J1' : 'J1 Risk Gate',
-      value: extra?.j1Mode ?? 'shadow',
+      value: extra?.j1Mode ?? 'off',
       note: isPt
         ? 'portão de risco de segurança operacional'
         : 'operational safety risk score gate',
