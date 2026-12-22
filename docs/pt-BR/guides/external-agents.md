@@ -6,7 +6,7 @@ Esta página é para um agente autônomo, ou para quem o configura, que roda for
 
 O agente externo continua sendo o coordenador. O Pantheon recebe uma tarefa delimitada por vez.
 
-> **Existem dois Hermes diferentes.** Hermes Agent é o agente externo da Nous Research. `hermes` em `--agent hermes` é o especialista de backend do próprio Pantheon, dentro do OpenCode. Um não tem relação com o outro.
+> **O Brontes se chamava `hermes` antes da 2.10.** `brontes` é o especialista de backend do Pantheon, dentro do OpenCode. O nome antigo `hermes` continua funcionando até a 3.0. Nenhum dos dois tem relação com o Hermes Agent, o agente externo da Nous Research.
 
 ## Instale a skill
 
@@ -29,10 +29,10 @@ Os nomes dos argumentos neste servidor diferem dos servidores Python. Use as [as
 
 ```bash
 PANTHEON_NON_INTERACTIVE=1 opencode run --standalone --format json --auto \
-  --agent hermes "Corrija o laço de retry em src/queue.ts. Mantenha a API pública. Pronto quando 'node --test tests/queue.test.ts' passar."
+  --agent brontes "Corrija o laço de retry em src/queue.ts. Mantenha a API pública. Pronto quando 'node --test tests/queue.test.ts' passar."
 ```
 
-- **`--agent` seleciona o agente.** Em execução headless, `@hermes` no início da mensagem é texto comum e quem responde é o agente padrão. Use `zeus` quando a tarefa exigir várias especialidades.
+- **`--agent` seleciona o agente.** Em execução headless, `@brontes` no início da mensagem é texto comum e quem responde é o agente padrão. Use `zeus` quando a tarefa exigir várias especialidades.
 - **`--standalone` faz a variável valer.** Sem ele, o comando se conecta ao serviço compartilhado em segundo plano, que mantém o ambiente com que foi iniciado. Com `--server <url>`, defina a variável onde esse servidor é iniciado.
 - **`--auto` aprova toda permissão que não esteja explicitamente negada.** Antes, crie regras `deny` para tudo que nunca deve rodar sem supervisão. Ele não responde às aprovações do próprio Pantheon; essas falham com `[non-interactive] approval required`.
 - **Não passe `-w` nem `--worktree`.** O Pantheon gerencia as próprias worktrees.

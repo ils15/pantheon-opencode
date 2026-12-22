@@ -4,12 +4,12 @@
 
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) runs 24/7 on a VPS as a user-facing orchestrator (Telegram/Discord/WhatsApp gateways, `cron`, and `heartbeat` watchdogs) and delegates software engineering tasks to Pantheon on OpenCode 2.x.
 
-> Pantheon also has an internal agent named `hermes`, its backend specialist. On this page, "Hermes" means Hermes Agent, and `--agent hermes` means Pantheon's specialist.
+> On this page, "Hermes" always means Hermes Agent. Pantheon's backend specialist is `brontes`; it was called `hermes` before 2.10, and that name still works until 3.0.
 
 - **Auto-discovered context:** Hermes loads `AGENTS.md` automatically (priority: `.hermes.md` / `HERMES.md` > `AGENTS.md` > `CLAUDE.md` > `.cursorrules`).
 - **Two integration surfaces:**
   1. **`pantheon-mcp` (stdio MCP)** — direct, zero-LLM-overhead access to Pantheon memory, codemap, goals, and resources.
-  2. **`opencode run` / `opencode serve`** — headless coding delegation to an agent chosen with `--agent` (`zeus`, `hermes`, `themis` and others).
+  2. **`opencode run` / `opencode serve`** — headless coding delegation to an agent chosen with `--agent` (`zeus`, `brontes`, `themis` and others).
 
 ---
 

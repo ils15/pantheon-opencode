@@ -6,7 +6,7 @@ This page is for an autonomous agent, or the person configuring one, that runs o
 
 The external agent stays the coordinator. Pantheon receives one bounded task at a time.
 
-> **Two different things are called Hermes.** Hermes Agent is the external agent from Nous Research. `hermes` in `--agent hermes` is Pantheon's own backend specialist inside OpenCode. They are unrelated.
+> **Brontes was called `hermes` before 2.10.** `brontes` is Pantheon's backend specialist inside OpenCode. The old name `hermes` still works until 3.0. Neither is related to Hermes Agent, the external agent from Nous Research.
 
 ## Install the skill
 
@@ -29,10 +29,10 @@ Argument names on this server differ from the Python servers. Use [Node bridge s
 
 ```bash
 PANTHEON_NON_INTERACTIVE=1 opencode run --standalone --format json --auto \
-  --agent hermes "Fix the retry loop in src/queue.ts. Keep the public API. Done when 'node --test tests/queue.test.ts' passes."
+  --agent brontes "Fix the retry loop in src/queue.ts. Keep the public API. Done when 'node --test tests/queue.test.ts' passes."
 ```
 
-- **`--agent` selects the agent.** In a headless run, `@hermes` at the start of the message is plain text and the default agent answers. Use `zeus` when the task needs several specialties.
+- **`--agent` selects the agent.** In a headless run, `@brontes` at the start of the message is plain text and the default agent answers. Use `zeus` when the task needs several specialties.
 - **`--standalone` makes the variable work.** Without it, the command connects to the shared background service, which keeps the environment it was started with. With `--server <url>`, set the variable where that server starts.
 - **`--auto` approves every permission that is not explicitly denied.** Add `deny` rules first for anything that must never run unattended. It does not answer Pantheon's own approval gates; those fail with `[non-interactive] approval required`.
 - **Do not pass `-w` or `--worktree`.** Pantheon manages its own worktrees.

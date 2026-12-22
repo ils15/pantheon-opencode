@@ -19,11 +19,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **docs** — new External Agents guide (EN and pt-BR), an installable `integrations/pantheon-opencode` skill, and a tested table of Node bridge signatures
 
 ### Changed
+- **agents** — the internal backend agent `hermes` is now `brontes`, so it is not mistaken for Hermes Agent ([upgrade notes](docs/UPGRADING.md#hermes-is-now-brontes-210))
 - **delegation** — size and risk now select review without Athena planning; planning needs an explicit request, as the Zeus prompt already said
 - **delegation** — coupled work stays on one agent even when several workstreams are named, and context isolation recommends one child instead of two
 - **delegation** — Zeus follows the OpenCode 2.3+ contract: subagents always run in the background, and corrections go to the same child through `sessionID`
 - **delegation** — Zeus integrates parallel results as they land and checks the diff or receipt instead of the child's summary
 - **mcp** — `approve_code_script` writes the documented `{"version": 1, "scripts": {"<name>": "<sha256>"}}` manifest shape
+
+### Deprecated
+- **agents** — `hermes` still works as a hidden alias and in saved models, ledger, strategy history and task rules; it is removed in 3.0
 
 ### Fixed
 - **docs** — headless examples select the agent with `--agent`; `@agent` in the message left the default agent answering

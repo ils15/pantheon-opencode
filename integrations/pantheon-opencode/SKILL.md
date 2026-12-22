@@ -20,22 +20,22 @@ Do not start a coding session for a lookup, or for an edit you can make and test
 
 ## Run a task
 
-Run from the target repository. Choose the agent with `--agent`. Writing `@hermes` at the start of the message does not select it.
+Run from the target repository. Choose the agent with `--agent`. Writing `@brontes` at the start of the message does not select it.
 
 ```bash
 PANTHEON_NON_INTERACTIVE=1 opencode run --standalone --format json --auto \
-  --agent hermes "<brief>"
+  --agent brontes "<brief>"
 ```
 
 | Task | Agent |
 |---|---|
-| Backend, API, CI, bug fix | `hermes` |
+| Backend, API, CI, bug fix | `brontes` |
 | Frontend | `aphrodite` |
 | Database, migrations | `demeter` |
 | Read-only review | `themis` |
 | Several specialties, or unsure | `zeus` |
 
-Here `hermes` is Pantheon's internal backend specialist. It is not Hermes Agent, the external assistant that may be reading this skill.
+Before Pantheon 2.10, `brontes` was called `hermes`. Use `--agent hermes` if the installed version is older.
 
 With a server that is already running, replace `--standalone` with `--server <url>`. `PANTHEON_NON_INTERACTIVE=1` must then be set where that server was started; setting it on this command has no effect.
 
