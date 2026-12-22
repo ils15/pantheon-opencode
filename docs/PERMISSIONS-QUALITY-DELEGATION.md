@@ -446,8 +446,10 @@ ask for permission itself.
 - **`hashline_edit` and `ast_rewrite`** request the action `edit` before writing, with
   the workspace-relative path, exactly like the native `edit`. Your `edit` rules apply
   to them; a file outside the workspace also needs `external_directory`. `ast_rewrite`
-  sends one request for all the files it will change, and `dryRun` sends none. Rules
-  that name the tools themselves (`hashline_edit: deny`) still decide nothing.
+  sends one request for all the files it will change, and `dryRun` sends none. A rule
+  that names the tool itself only works as a blanket `deny` (`resource: "*"`): the host
+  then hides the tool. `ask` or a path under the tool's name has no effect (measured on
+  host 2.6.7).
 - **`shell`** is the host's native tool. Pantheon no longer registers its own, which
   used to replace it and skip `shell` rules. On top of your rules, Pantheon refuses
   destructive commands and any command from `@zeus`, `@athena` or `@apollo`.
