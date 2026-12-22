@@ -9571,10 +9571,35 @@ function readDecisionRouterConfig(env = process.env) {
 		config: raw,
 		corrupt: false
 	};
+	const migrated = migrateV2DecisionConfig(raw);
+	if (migrated !== null) return {
+		config: migrated,
+		corrupt: false
+	};
 	return {
 		config: cloneDefault(),
 		corrupt: true
 	};
+}
+/**
+* In-memory v2 → v3 upgrade mirroring the runtime's: the file on disk is
+* rewritten only by the next explicit edit. Returns null for anything that is
+* not a valid v2 config.
+*/
+function migrateV2DecisionConfig(raw) {
+	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+	const record = raw;
+	if (record.schema_version !== 2 || Object.hasOwn(record, "routes")) return null;
+	const upgraded = {
+		...record,
+		schema_version: 3,
+		routes: {}
+	};
+	if (!isValidDecisionConfig(upgraded)) return null;
+	return upgraded.selection.mode === "local" ? {
+		...upgraded,
+		egress_consent: false
+	} : upgraded;
 }
 function cloneDefault() {
 	return {

@@ -178,7 +178,7 @@ export function decisionRouterConfigPath(env: Record<string, string | undefined>
 
 export interface DecisionConfigRead {
   config: DecisionRouterConfig
-  /** The file exists but is not a valid v2 config — the runtime fail-closes. */
+  /** The file exists but is neither a valid v3 nor v2 config — the runtime fail-closes. */
   corrupt: boolean
 }
 
@@ -196,7 +196,27 @@ export function readDecisionRouterConfig(
     return { config: cloneDefault(), corrupt: true }
   }
   if (isValidDecisionConfig(raw)) return { config: raw, corrupt: false }
+  const migrated = migrateV2DecisionConfig(raw)
+  if (migrated !== null) return { config: migrated, corrupt: false }
   return { config: cloneDefault(), corrupt: true }
+}
+
+/**
+ * In-memory v2 → v3 upgrade mirroring the runtime's: the file on disk is
+ * rewritten only by the next explicit edit. Returns null for anything that is
+ * not a valid v2 config.
+ */
+function migrateV2DecisionConfig(raw: unknown): DecisionRouterConfig | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
+  const record = raw as Record<string, unknown>
+  if (record.schema_version !== 2 || Object.hasOwn(record, 'routes')) return null
+  const upgraded: unknown = {
+    ...record,
+    schema_version: DECISION_CONFIG_SCHEMA_VERSION,
+    routes: {},
+  }
+  if (!isValidDecisionConfig(upgraded)) return null
+  return upgraded.selection.mode === 'local' ? { ...upgraded, egress_consent: false } : upgraded
 }
 
 function cloneDefault(): DecisionRouterConfig {
