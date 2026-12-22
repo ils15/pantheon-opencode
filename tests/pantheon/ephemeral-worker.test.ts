@@ -485,7 +485,9 @@ test('verifyEphemeralBranches spawns 1 verifier per 2-4 branches, runs git diff 
       branches: branchTargets.slice(0, 2),
       sharedRoot: repoDir,
     })
-    assert.equal(directRes.ok, true)
+    // No session domain means nobody reviewed the diff: never an approval.
+    assert.equal(directRes.ok, false)
+    assert.equal(directRes.results[0]?.verdict, 'BLOCK')
     assert.equal(directRes.verifiersSpawned, 1)
     assert.equal(directRes.results[0]?.workerRole, 'worker-1')
   } finally {

@@ -23,6 +23,7 @@ import { getSharedBus } from './bus.ts'
 import { DENIED_DELEGATION_TARGETS, PANTHEON_AGENTS } from './delegation-policy.ts'
 import { type KnownAgent, RETIRED_AGENT_ALIASES } from './model-agents.ts'
 import { resolveDelegationTarget } from './project-agent-resolver.ts'
+import { assistantTexts, readSessionTranscript } from './session-transcript.ts'
 import { scanInstalledSkills } from './skill-search-tool.ts'
 import { updateStepLedger } from './step-ledger.ts'
 import {
@@ -192,6 +193,8 @@ export interface SpawnEphemeralWorkerResult {
   readonly stepKey: string
   readonly sessionID?: string
   readonly worktreeDir?: string
+  /** `advisory`: the host cannot rebind a session, so the worktree is only a prompt instruction. */
+  readonly isolation?: 'enforced' | 'advisory'
   readonly worktreeCleaned: boolean
   readonly branch?: string
   /** Commit the disposable worktree started from; the merge gate's drift anchor. */
@@ -245,6 +248,9 @@ export interface VerifyEphemeralBranchesResult {
 
 export const DEFAULT_EPHEMERAL_MAX_TURNS = 8
 export const DEFAULT_VERIFIER_AGENT = 'themis'
+const MAX_REVIEW_PATCH_CHARS = 12_000
+const VERDICT_BLOCK =
+  /\b(BLOCK|BLOCK_INTENT)\b|\[blocker\]|\b(not|cannot|can't|don't)\s+(\w+\s+)?approve\b/i
 const execFileAsync = promisify(execFile)
 
 async function runGit(cwd: string, args: readonly string[]): Promise<string> {
@@ -647,6 +653,7 @@ export async function spawnEphemeralWorker(
       objective: input.objective,
       agent: baseAgent,
       cleanupSession: true,
+      ...(worktreeDir !== undefined ? { sessionDirectory: worktreeDir } : {}),
       extraContext: contextLines.join('\n'),
       ...(input.parentSessionID !== undefined ? { parentSessionID: input.parentSessionID } : {}),
       maxTurns: input.maxTurns ?? DEFAULT_EPHEMERAL_MAX_TURNS,
@@ -823,7 +830,15 @@ export async function spawnEphemeralWorker(
     baseAgent,
     stepKey: input.stepKey,
     ...(sessionID !== undefined ? { sessionID } : {}),
-    ...(worktreeDir !== undefined ? { worktreeDir } : {}),
+    ...(worktreeDir !== undefined
+      ? {
+          worktreeDir,
+          isolation:
+            typeof input.sessionDomain.move === 'function'
+              ? ('enforced' as const)
+              : ('advisory' as const),
+        }
+      : {}),
     worktreeCleaned,
     ...(preservedBranch !== undefined ? { branch: preservedBranch } : {}),
     ...(baseHead !== undefined ? { baseHead } : {}),
@@ -882,52 +897,34 @@ export function partitionBranchesForVerifiers<T>(items: readonly T[]): T[][] {
   return batches
 }
 
-function parseVerifierVerdictFromMessages(
-  rawMessages: unknown,
+/** True when `line` names `id` itself, not a longer id that starts with it. */
+function namesBranch(line: string, id: string): boolean {
+  const at = line.indexOf(id)
+  return at !== -1 && !/[\w-]/.test(line[at + id.length] ?? '')
+}
+
+/** Newest verdict for one branch; `undefined` when the verifier never gave one. */
+function parseVerifierVerdict(
+  transcript: readonly unknown[],
   stepKey: string,
   branch: string,
-): 'APPROVE' | 'BLOCK' {
-  if (!Array.isArray(rawMessages)) return 'APPROVE'
-  let globalBlock = false
-  for (let i = rawMessages.length - 1; i >= 0; i -= 1) {
-    const item = rawMessages[i]
-    if (!item || typeof item !== 'object') continue
-    const rec = item as Record<string, unknown>
-    const texts: string[] = []
-    if (typeof rec.text === 'string') texts.push(rec.text)
-    if (Array.isArray(rec.parts)) {
-      for (const part of rec.parts) {
-        if (
-          part &&
-          typeof part === 'object' &&
-          typeof (part as { text?: unknown }).text === 'string'
-        ) {
-          texts.push((part as { text: string }).text)
-        }
+): 'APPROVE' | 'BLOCK' | undefined {
+  let general: 'APPROVE' | 'BLOCK' | undefined
+  for (const entry of [...transcript].reverse()) {
+    const lines = assistantTexts(entry).join('\n').split('\n')
+    for (const line of lines) {
+      const block = VERDICT_BLOCK.test(line)
+      const approve = /\b(APPROVE|PASS|PASS_WITH_NOTES)\b|\[done\]/i.test(line)
+      if (!block && !approve) continue
+      if (namesBranch(line, branch) || namesBranch(line, stepKey)) {
+        return block ? 'BLOCK' : 'APPROVE'
       }
-    }
-    const combined = texts.join('\n')
-    if (!combined) continue
-    // Check per-branch line/verdict if present
-    for (const line of combined.split('\n')) {
-      if (
-        (line.includes(stepKey) || line.includes(branch)) &&
-        /\b(BLOCK|BLOCK_INTENT)\b|\[blocker\]/i.test(line)
-      ) {
-        return 'BLOCK'
-      }
-      if (
-        (line.includes(stepKey) || line.includes(branch)) &&
-        /\b(APPROVE|PASS|PASS_WITH_NOTES)\b|\[done\]/i.test(line)
-      ) {
-        return 'APPROVE'
-      }
-    }
-    if (/\b(BLOCK|BLOCK_INTENT)\b|\[blocker\]/.test(combined)) {
-      globalBlock = true
+      if (line.includes('pantheon/eph/')) continue
+      if (block) general = 'BLOCK'
+      else general ??= 'APPROVE'
     }
   }
-  return globalBlock ? 'BLOCK' : 'APPROVE'
+  return general
 }
 
 /**
@@ -972,10 +969,11 @@ export async function verifyEphemeralBranches(
         const stat = (
           await runGit(sharedRoot, ['diff', '--stat', `${baseRef}..${target.branch}`])
         ).trim()
-        const patch = (await runGit(sharedRoot, ['diff', `${baseRef}..${target.branch}`])).slice(
-          0,
-          12_000,
-        )
+        const fullPatch = await runGit(sharedRoot, ['diff', `${baseRef}..${target.branch}`])
+        const patch =
+          fullPatch.length > MAX_REVIEW_PATCH_CHARS
+            ? `${fullPatch.slice(0, MAX_REVIEW_PATCH_CHARS)}\n[DIFF TRUNCATED: ${MAX_REVIEW_PATCH_CHARS} of ${fullPatch.length} characters. Read the rest with: git diff ${baseRef}..${target.branch}. BLOCK if you cannot.]`
+            : fullPatch
         diffs.push({
           target,
           ...(stat
@@ -997,7 +995,7 @@ export async function verifyEphemeralBranches(
       }
     }
 
-    let rawMessages: unknown
+    let transcript: unknown[] | undefined
     let batchError: string | undefined
 
     if (
@@ -1038,9 +1036,7 @@ export async function verifyEphemeralBranches(
           if (typeof input.sessionDomain.wait === 'function') {
             await input.sessionDomain.wait({ sessionID: verifierSessionId })
           }
-          if (typeof input.sessionDomain.messages === 'function') {
-            rawMessages = await input.sessionDomain.messages({ sessionID: verifierSessionId })
-          }
+          transcript = await readSessionTranscript(input.sessionDomain, verifierSessionId)
         } else {
           batchError = 'verifier session.create returned no session id'
         }
@@ -1059,10 +1055,12 @@ export async function verifyEphemeralBranches(
 
     for (const item of diffs) {
       const { target, diffSummary: itemDiffSummary, gitError } = item
-      const itemError = gitError ?? batchError
-      const verdict: 'APPROVE' | 'BLOCK' = itemError
-        ? 'BLOCK'
-        : parseVerifierVerdictFromMessages(rawMessages, target.stepKey, target.branch)
+      const parsed = parseVerifierVerdict(transcript ?? [], target.stepKey, target.branch)
+      const itemError =
+        gitError ??
+        batchError ??
+        (parsed === undefined ? `no verdict from ${verifierAgent}; treat as unreviewed` : undefined)
+      const verdict = itemError ? 'BLOCK' : (parsed ?? 'BLOCK')
 
       let boardSeq: number | undefined
       try {

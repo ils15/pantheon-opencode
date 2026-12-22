@@ -23,6 +23,7 @@ import {
   parseTraceparent,
   type TraceContext,
 } from './otel-exporter.ts'
+import { assistantTexts, readSessionTranscript } from './session-transcript.ts'
 import {
   readStepLedger,
   type StepState,
@@ -51,6 +52,8 @@ export interface SubSessionDomainLike {
   fork?: (input: { sessionID: string; title?: string; agent?: string }) => Promise<{
     id?: string
   }>
+  /** Rebinds a session to another directory. `create` ignores `location` for child sessions. */
+  move?: (input: { readonly sessionID: string; readonly directory: string }) => Promise<unknown>
   prompt?: (input: {
     sessionID: string
     text: string
@@ -62,7 +65,9 @@ export interface SubSessionDomainLike {
   interrupt?: (input: { readonly sessionID: string }) => Promise<unknown> | unknown
   /** Legacy stop path; kept as fallback when `interrupt` is absent or fails. */
   abort?: (input: { readonly sessionID: string }) => Promise<unknown>
+  /** SDK client transcript; absent on the plugin context, which has `context`. */
   messages?: (input: { readonly sessionID: string }) => Promise<unknown>
+  context?: (input: { readonly sessionID: string }) => Promise<unknown>
   remove?: (input: { readonly sessionID: string }) => Promise<unknown>
 }
 
@@ -87,6 +92,8 @@ export interface AtomicStepRunInput {
   readonly model?: SessionModelRef
   readonly taskType?: StepTaskType
   readonly parentSessionID?: string
+  /** Directory a new sub-session must work in; the run aborts if the host refuses it. */
+  readonly sessionDirectory?: string
   readonly extraContext?: string
   readonly cleanupSession?: boolean
   readonly reuseSessionID?: string
@@ -205,11 +212,8 @@ function extractFinishPayloadFromMessages(rawMessages: unknown): StepFinishPaylo
     const direct = validateStepFinishPayload(candidate)
     if (direct.ok) return direct.value
 
-    const parts = Array.isArray(candidate.parts) ? candidate.parts : []
-    for (let j = parts.length - 1; j >= 0; j -= 1) {
-      const part = parts[j] as { text?: unknown } | null | undefined
-      if (typeof part?.text !== 'string') continue
-      const jsonMatch = /\{[\s\S]*"status"\s*:[\s\S]*\}/.exec(part.text)
+    for (const text of assistantTexts(candidate).reverse()) {
+      const jsonMatch = /\{[\s\S]*"status"\s*:[\s\S]*\}/.exec(text)
       if (!jsonMatch) continue
       try {
         const parsed = JSON.parse(jsonMatch[0]) as unknown
@@ -339,14 +343,8 @@ async function resolveCumulativeCostUsd(
       return custom
     }
   }
-  if (typeof input.sessionDomain.messages !== 'function') return undefined
   try {
-    const raw = await input.sessionDomain.messages({ sessionID })
-    const list = Array.isArray(raw)
-      ? raw
-      : raw && typeof raw === 'object' && Array.isArray((raw as { data?: unknown }).data)
-        ? (raw as { data: unknown[] }).data
-        : []
+    const list = (await readSessionTranscript(input.sessionDomain, sessionID)) ?? []
     let total = 0
     let found = false
     for (const item of list) {
@@ -746,6 +744,11 @@ export async function runAtomicStepSubSession(
           traceContext,
         }
       }
+      // `create` ignores `location` when `parentID` is set, so a child always
+      // starts in its parent's directory. Moving it is what isolates it.
+      if (input.sessionDirectory && typeof sessionDomain.move === 'function') {
+        await sessionDomain.move({ sessionID: createdId, directory: input.sessionDirectory })
+      }
     }
 
     const activeSessionId = createdId as string
@@ -850,12 +853,10 @@ export async function runAtomicStepSubSession(
     // One transcript read serves both the finish contract and token accounting;
     // both are best-effort because the host may expose neither.
     let rawMessages: unknown
-    if (typeof sessionDomain.messages === 'function') {
-      try {
-        rawMessages = await sessionDomain.messages({ sessionID: activeSessionId })
-      } catch {
-        /* best-effort transcript inspection */
-      }
+    try {
+      rawMessages = await readSessionTranscript(sessionDomain, activeSessionId)
+    } catch {
+      /* best-effort transcript inspection */
     }
     const tokenUsage = extractSessionTokenUsage(rawMessages)
     persistStepTokenUsage(ledgerRoot, stepKey, tokenUsage)

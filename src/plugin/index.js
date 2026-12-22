@@ -1520,8 +1520,8 @@ function parseArgs(input) {
   return { path: filePath, offset, limit };
 }
 function isWithin(root, target) {
-  const relative8 = path.relative(root, target);
-  return relative8 === "" || !relative8.startsWith(`..${path.sep}`) && relative8 !== ".." && !path.isAbsolute(relative8);
+  const relative9 = path.relative(root, target);
+  return relative9 === "" || !relative9.startsWith(`..${path.sep}`) && relative9 !== ".." && !path.isAbsolute(relative9);
 }
 function sensitivePath(relativePath) {
   const components = relativePath.split("/").map((component) => component.toLowerCase());
@@ -4217,7 +4217,7 @@ import {
   writeFileSync as writeFileSync6,
   writeSync as writeSync2
 } from "node:fs";
-import { basename as basename5, dirname as dirname10, join as join19, resolve as resolve14, sep as sep7 } from "node:path";
+import { basename as basename5, dirname as dirname10, join as join19, relative as relative2, resolve as resolve14, sep as sep7 } from "node:path";
 
 // src/pantheon/delegation-policy.ts
 var PANTHEON_AGENTS = /* @__PURE__ */ new Set([
@@ -4797,6 +4797,10 @@ async function stripPantheonFromTree(cwd, treeHash) {
     } catch {
     }
   }
+}
+async function changedCheckpointPaths(cwd, fromTree, toTree) {
+  const out = await runGit(resolve5(cwd), ["diff-tree", "-r", "-z", "--name-only", fromTree, toTree]);
+  return out.split("\0").filter((path6) => path6 !== "" && !isPantheonRuntimePath(path6));
 }
 async function restoreGitCheckpoint(cwd, treeHash) {
   const root = resolve5(cwd);
@@ -6556,6 +6560,28 @@ function createProjectAgentTargetPredicate(rootProvider) {
   return (target) => isAllowedNonCanonicalTarget(rootProvider(), target);
 }
 
+// src/pantheon/session-transcript.ts
+async function readSessionTranscript(session, sessionID) {
+  const raw = typeof session.messages === "function" ? await session.messages({ sessionID }) : typeof session.context === "function" ? await session.context({ sessionID }) : void 0;
+  if (Array.isArray(raw)) return raw;
+  const data = raw?.data;
+  return Array.isArray(data) ? data : void 0;
+}
+function assistantTexts(entry) {
+  if (!entry || typeof entry !== "object") return [];
+  const rec = entry;
+  const info = rec.info;
+  if ([rec.type, rec.role, info?.role].includes("user")) return [];
+  const texts = typeof rec.text === "string" ? [rec.text] : [];
+  for (const list of [rec.content, rec.parts]) {
+    if (!Array.isArray(list)) continue;
+    for (const part of list) {
+      if (typeof part?.text === "string" && part.type !== "reasoning") texts.push(part.text);
+    }
+  }
+  return texts;
+}
+
 // src/pantheon/skill-search-tool.ts
 import { existsSync as existsSync7, readdirSync, readFileSync as readFileSync6 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
@@ -7320,11 +7346,8 @@ function extractFinishPayloadFromMessages(rawMessages) {
     const candidate = item;
     const direct = validateStepFinishPayload(candidate);
     if (direct.ok) return direct.value;
-    const parts = Array.isArray(candidate.parts) ? candidate.parts : [];
-    for (let j = parts.length - 1; j >= 0; j -= 1) {
-      const part = parts[j];
-      if (typeof part?.text !== "string") continue;
-      const jsonMatch = /\{[\s\S]*"status"\s*:[\s\S]*\}/.exec(part.text);
+    for (const text2 of assistantTexts(candidate).reverse()) {
+      const jsonMatch = /\{[\s\S]*"status"\s*:[\s\S]*\}/.exec(text2);
       if (!jsonMatch) continue;
       try {
         const parsed = JSON.parse(jsonMatch[0]);
@@ -7360,10 +7383,8 @@ async function resolveCumulativeCostUsd(input, sessionID) {
       return custom;
     }
   }
-  if (typeof input.sessionDomain.messages !== "function") return void 0;
   try {
-    const raw = await input.sessionDomain.messages({ sessionID });
-    const list = Array.isArray(raw) ? raw : raw && typeof raw === "object" && Array.isArray(raw.data) ? raw.data : [];
+    const list = await readSessionTranscript(input.sessionDomain, sessionID) ?? [];
     let total = 0;
     let found = false;
     for (const item of list) {
@@ -7636,6 +7657,9 @@ async function runAtomicStepSubSession(input) {
           traceContext
         };
       }
+      if (input.sessionDirectory && typeof sessionDomain.move === "function") {
+        await sessionDomain.move({ sessionID: createdId, directory: input.sessionDirectory });
+      }
     }
     const activeSessionId = createdId;
     dispatchAttempted = true;
@@ -7718,11 +7742,9 @@ async function runAtomicStepSubSession(input) {
     }
     const elapsedMs = Date.now() - startedAt;
     let rawMessages;
-    if (typeof sessionDomain.messages === "function") {
-      try {
-        rawMessages = await sessionDomain.messages({ sessionID: activeSessionId });
-      } catch {
-      }
+    try {
+      rawMessages = await readSessionTranscript(sessionDomain, activeSessionId);
+    } catch {
     }
     const tokenUsage = extractSessionTokenUsage(rawMessages);
     persistStepTokenUsage(ledgerRoot, stepKey, tokenUsage);
@@ -7873,6 +7895,8 @@ function resolveFileLeaseHook(input) {
 }
 var DEFAULT_EPHEMERAL_MAX_TURNS = 8;
 var DEFAULT_VERIFIER_AGENT = "themis";
+var MAX_REVIEW_PATCH_CHARS = 12e3;
+var VERDICT_BLOCK = /\b(BLOCK|BLOCK_INTENT)\b|\[blocker\]|\b(not|cannot|can't|don't)\s+(\w+\s+)?approve\b/i;
 var execFileAsync4 = promisify4(execFile4);
 async function runGit3(cwd, args) {
   const { stdout } = await execFileAsync4("git", [...args], {
@@ -8173,6 +8197,7 @@ async function spawnEphemeralWorker(input) {
       objective: input.objective,
       agent: baseAgent,
       cleanupSession: true,
+      ...worktreeDir !== void 0 ? { sessionDirectory: worktreeDir } : {},
       extraContext: contextLines.join("\n"),
       ...input.parentSessionID !== void 0 ? { parentSessionID: input.parentSessionID } : {},
       maxTurns: input.maxTurns ?? DEFAULT_EPHEMERAL_MAX_TURNS,
@@ -8324,7 +8349,10 @@ async function spawnEphemeralWorker(input) {
     baseAgent,
     stepKey: input.stepKey,
     ...sessionID !== void 0 ? { sessionID } : {},
-    ...worktreeDir !== void 0 ? { worktreeDir } : {},
+    ...worktreeDir !== void 0 ? {
+      worktreeDir,
+      isolation: typeof input.sessionDomain.move === "function" ? "enforced" : "advisory"
+    } : {},
     worktreeCleaned,
     ...preservedBranch !== void 0 ? { branch: preservedBranch } : {},
     ...baseHead !== void 0 ? { baseHead } : {},
@@ -8364,37 +8392,27 @@ function partitionBranchesForVerifiers(items) {
   }
   return batches;
 }
-function parseVerifierVerdictFromMessages(rawMessages, stepKey, branch) {
-  if (!Array.isArray(rawMessages)) return "APPROVE";
-  let globalBlock = false;
-  for (let i = rawMessages.length - 1; i >= 0; i -= 1) {
-    const item = rawMessages[i];
-    if (!item || typeof item !== "object") continue;
-    const rec = item;
-    const texts = [];
-    if (typeof rec.text === "string") texts.push(rec.text);
-    if (Array.isArray(rec.parts)) {
-      for (const part of rec.parts) {
-        if (part && typeof part === "object" && typeof part.text === "string") {
-          texts.push(part.text);
-        }
+function namesBranch(line, id) {
+  const at = line.indexOf(id);
+  return at !== -1 && !/[\w-]/.test(line[at + id.length] ?? "");
+}
+function parseVerifierVerdict(transcript, stepKey, branch) {
+  let general;
+  for (const entry of [...transcript].reverse()) {
+    const lines = assistantTexts(entry).join("\n").split("\n");
+    for (const line of lines) {
+      const block = VERDICT_BLOCK.test(line);
+      const approve = /\b(APPROVE|PASS|PASS_WITH_NOTES)\b|\[done\]/i.test(line);
+      if (!block && !approve) continue;
+      if (namesBranch(line, branch) || namesBranch(line, stepKey)) {
+        return block ? "BLOCK" : "APPROVE";
       }
-    }
-    const combined = texts.join("\n");
-    if (!combined) continue;
-    for (const line of combined.split("\n")) {
-      if ((line.includes(stepKey) || line.includes(branch)) && /\b(BLOCK|BLOCK_INTENT)\b|\[blocker\]/i.test(line)) {
-        return "BLOCK";
-      }
-      if ((line.includes(stepKey) || line.includes(branch)) && /\b(APPROVE|PASS|PASS_WITH_NOTES)\b|\[done\]/i.test(line)) {
-        return "APPROVE";
-      }
-    }
-    if (/\b(BLOCK|BLOCK_INTENT)\b|\[blocker\]/.test(combined)) {
-      globalBlock = true;
+      if (line.includes("pantheon/eph/")) continue;
+      if (block) general = "BLOCK";
+      else general ??= "APPROVE";
     }
   }
-  return globalBlock ? "BLOCK" : "APPROVE";
+  return general;
 }
 async function verifyEphemeralBranches(input) {
   const sharedRoot = resolveSharedPantheonRoot(input.sharedRoot);
@@ -8413,10 +8431,9 @@ async function verifyEphemeralBranches(input) {
     for (const target of batch) {
       try {
         const stat2 = (await runGit3(sharedRoot, ["diff", "--stat", `${baseRef}..${target.branch}`])).trim();
-        const patch = (await runGit3(sharedRoot, ["diff", `${baseRef}..${target.branch}`])).slice(
-          0,
-          12e3
-        );
+        const fullPatch = await runGit3(sharedRoot, ["diff", `${baseRef}..${target.branch}`]);
+        const patch = fullPatch.length > MAX_REVIEW_PATCH_CHARS ? `${fullPatch.slice(0, MAX_REVIEW_PATCH_CHARS)}
+[DIFF TRUNCATED: ${MAX_REVIEW_PATCH_CHARS} of ${fullPatch.length} characters. Read the rest with: git diff ${baseRef}..${target.branch}. BLOCK if you cannot.]` : fullPatch;
         diffs.push({
           target,
           ...stat2 ? {
@@ -8432,7 +8449,7 @@ async function verifyEphemeralBranches(input) {
         });
       }
     }
-    let rawMessages;
+    let transcript;
     let batchError;
     if (typeof input.sessionDomain?.create === "function" && typeof input.sessionDomain?.prompt === "function") {
       let verifierSessionId;
@@ -8467,9 +8484,7 @@ ${d.patch || "(empty diff)"}`)
           if (typeof input.sessionDomain.wait === "function") {
             await input.sessionDomain.wait({ sessionID: verifierSessionId });
           }
-          if (typeof input.sessionDomain.messages === "function") {
-            rawMessages = await input.sessionDomain.messages({ sessionID: verifierSessionId });
-          }
+          transcript = await readSessionTranscript(input.sessionDomain, verifierSessionId);
         } else {
           batchError = "verifier session.create returned no session id";
         }
@@ -8486,8 +8501,9 @@ ${d.patch || "(empty diff)"}`)
     }
     for (const item of diffs) {
       const { target, diffSummary: itemDiffSummary, gitError } = item;
-      const itemError = gitError ?? batchError;
-      const verdict = itemError ? "BLOCK" : parseVerifierVerdictFromMessages(rawMessages, target.stepKey, target.branch);
+      const parsed = parseVerifierVerdict(transcript ?? [], target.stepKey, target.branch);
+      const itemError = gitError ?? batchError ?? (parsed === void 0 ? `no verdict from ${verifierAgent}; treat as unreviewed` : void 0);
+      const verdict = itemError ? "BLOCK" : parsed ?? "BLOCK";
       let boardSeq;
       try {
         const msg = await appendBoardMessage(sharedRoot, {
@@ -15141,6 +15157,13 @@ function jsonResult4(payload) {
 }
 function evaluateLaunchGate(entry, store) {
   if (!entry) return { ok: true };
+  if (entry.state === "done") {
+    return {
+      ok: false,
+      error: "step_already_done",
+      hint: "Use a new stepKey, or re-run init_step to start this one over."
+    };
+  }
   if (entry.state === "blocked" && entry.cascadeReason) {
     return {
       ok: false,
@@ -15489,6 +15512,28 @@ function emitBlocked(stepKey, entry) {
     timestamp: Date.now()
   });
 }
+async function autoRollbackStep(cwd, step, baselineTree, force) {
+  if (!await checkpointTreeExists(cwd, baselineTree)) {
+    return { ok: false, skipped: "baseline_missing" };
+  }
+  const recoveryKey = `${step.stepKey}-pre-rollback`;
+  const current = await captureGitCheckpoint(cwd, recoveryKey);
+  if (!current.ok || !current.treeHash) return { ok: false, skipped: "no_recovery_snapshot" };
+  if (!force) {
+    const own = new Set(step.mutatedFiles.map((file) => relative2(cwd, resolve14(cwd, file))));
+    const changed = await changedCheckpointPaths(cwd, baselineTree, current.treeHash);
+    const files = changed.filter((file) => !own.has(file));
+    if (files.length > 0) return { ok: false, skipped: "unattributed_changes", files };
+  }
+  const anchor = await anchorCheckpointTree(cwd, current.treeHash, recoveryKey);
+  if (!anchor.ok) return { ok: false, skipped: "no_recovery_snapshot" };
+  const restored = await preserveLedgerBytes(cwd, () => restoreGitCheckpoint(cwd, baselineTree));
+  return {
+    ok: restored.ok,
+    rolledBackToTree: baselineTree,
+    preRollbackTree: current.treeHash
+  };
+}
 function createStepLedgerTool(fallbackDir, sessionDomain) {
   return {
     name: "pantheon_step_ledger",
@@ -15611,7 +15656,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
         },
         autoRollback: {
           type: "boolean",
-          description: "Auto-restore baselineTree when verification exhausts reflex retries (default: true)"
+          description: "Restore baselineTree when verification exhausts reflex retries. Default: only when every changed file was recorded by record_mutation; true: always; false: never"
         },
         files: {
           type: "array",
@@ -16175,11 +16220,15 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             });
           }
           const cascadeReason = `Step "${key}" exhausted reflexive retries; dependent invalidated by cascade`;
-          let rollbackResult;
           let blocked = [];
           if (input.autoRollback !== false && outcome.baselineTree) {
-            const rb = await restoreGitCheckpoint(cwd, outcome.baselineTree);
-            rollbackResult = { rolledBackToTree: outcome.baselineTree, ok: rb.ok };
+            const rollbackResult = await autoRollbackStep(
+              cwd,
+              outcome.step,
+              outcome.baselineTree,
+              input.autoRollback === true
+            );
+            const rb = { ok: rollbackResult.ok };
             const patched2 = updateStepLedger(cwd, (ledger) => {
               const entry = ledger.steps[key];
               if (!entry) return { step: void 0, blocked: [] };
@@ -16213,7 +16262,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
               ok: false,
               verified: false,
               reflex: outcome.reflex,
-              ...rollbackResult ? { rollback: rollbackResult } : {},
+              rollback: rollbackResult,
               step: patched2.step ?? outcome.step,
               strategy: strategyPayload(strategy2),
               ...blocked.length > 0 ? { blocked } : {}
@@ -18759,7 +18808,7 @@ import {
   unlinkSync as unlinkSync4,
   writeFileSync as writeFileSync7
 } from "node:fs";
-import { isAbsolute as isAbsolute5, parse, relative as relative2, resolve as resolve16, sep as sep8 } from "node:path";
+import { isAbsolute as isAbsolute5, parse, relative as relative3, resolve as resolve16, sep as sep8 } from "node:path";
 function assertNoSymlinkAncestors(filePath, { includeLeaf = true } = {}) {
   const absolute = resolve16(filePath);
   const root = parse(absolute).root;
@@ -21078,7 +21127,7 @@ function createEnforcementGuard(input) {
 // src/pantheon/edit-guardrails.ts
 import { execFile as execFile5 } from "node:child_process";
 import { existsSync as existsSync20, readFileSync as readFileSync21 } from "node:fs";
-import { dirname as dirname13, extname, relative as relative3, resolve as resolve19 } from "node:path";
+import { dirname as dirname13, extname, relative as relative4, resolve as resolve19 } from "node:path";
 import { promisify as promisify5 } from "node:util";
 
 // src/pantheon/j1-approvals.ts
@@ -21898,7 +21947,7 @@ function parseGitDiffChangedLines(diffText) {
   return changed;
 }
 async function resolveChangedLinesVsHead(projectRoot, absFile, runner) {
-  const rel = relative3(projectRoot, absFile);
+  const rel = relative4(projectRoot, absFile);
   if (!rel || rel.startsWith("..")) return null;
   const tracked = await runner("git", ["ls-files", "--error-unmatch", rel], {
     cwd: projectRoot,
@@ -22000,7 +22049,7 @@ async function runPostEditLint(filePath, options = {}) {
   const ext = extname(absFile).toLowerCase();
   const projectRoot = findProjectRoot(absFile, options.cwd ?? process.cwd());
   const runner = options.runner ?? defaultExecRunner;
-  const rel = relative3(projectRoot, absFile) || absFile;
+  const rel = relative4(projectRoot, absFile) || absFile;
   let linterName = "";
   let diagnostics = [];
   if (JS_TS_EXTS.has(ext)) {
@@ -22266,7 +22315,7 @@ function createReadEnhancer() {
 import { execFile as execFile6, spawn } from "node:child_process";
 import { existsSync as existsSync21, readFileSync as readFileSync22 } from "node:fs";
 import { createConnection } from "node:net";
-import { basename as basename7, dirname as dirname14, extname as extname2, join as join23, relative as relative4, resolve as resolve20 } from "node:path";
+import { basename as basename7, dirname as dirname14, extname as extname2, join as join23, relative as relative5, resolve as resolve20 } from "node:path";
 import { pathToFileURL as pathToFileURL2 } from "node:url";
 import { promisify as promisify6 } from "node:util";
 var execFileAsync6 = promisify6(execFile6);
@@ -22627,7 +22676,7 @@ function findNearestTsConfig(filePath, stopDir) {
 }
 function parseTscOutput(output, absFile, cwd) {
   const items = [];
-  const targetRel = relative4(cwd, absFile).replace(/\\/g, "/");
+  const targetRel = relative5(cwd, absFile).replace(/\\/g, "/");
   const targetBase = basename7(absFile);
   const TSC_LINE_RE = /^(.+?)\((\d+),(\d+)\):\s+(error|warning)\s+(TS\d+):\s+(.+)$/;
   for (const rawLine of output.split(/\r?\n/)) {
@@ -22670,7 +22719,7 @@ function parsePyrightJson(output, absFile) {
   }
 }
 function formatDiagnosticsBlock(absFile, cwd, items) {
-  const rel = relative4(cwd, absFile) || basename7(absFile);
+  const rel = relative5(cwd, absFile) || basename7(absFile);
   const shown = items.slice(0, MAX_DIAGNOSTICS);
   const lines = shown.map(
     (d) => `  ${rel}:${d.line}:${d.column} ${d.severity}${d.code ? ` ${d.code}` : ""}: ${d.message}`
@@ -22698,7 +22747,7 @@ async function runPostEditDiagnostics(filePath, options = {}) {
         timeoutMs
       });
       getSharedBus().emit("lsp:diagnostics", {
-        file: relative4(cwd, absFile) || absFile,
+        file: relative5(cwd, absFile) || absFile,
         source: "lsp-stdio",
         count: lspItems.length,
         errors: lspItems.filter((d) => d.severity === "error").length,
@@ -22716,7 +22765,7 @@ async function runPostEditDiagnostics(filePath, options = {}) {
         timeoutMs
       });
       getSharedBus().emit("lsp:diagnostics", {
-        file: relative4(cwd, absFile) || absFile,
+        file: relative5(cwd, absFile) || absFile,
         source: "lsp-tcp",
         count: tcpItems.length,
         errors: tcpItems.filter((d) => d.severity === "error").length,
@@ -22745,7 +22794,7 @@ async function runPostEditDiagnostics(filePath, options = {}) {
       const items = parseTscOutput(`${res.stdout}
 ${res.stderr}`, absFile, cwd);
       getSharedBus().emit("lsp:diagnostics", {
-        file: relative4(cwd, absFile) || absFile,
+        file: relative5(cwd, absFile) || absFile,
         source: "typescript",
         count: items.length,
         errors: items.filter((d) => d.severity === "error").length,
@@ -22759,7 +22808,7 @@ ${res.stderr}`, absFile, cwd);
       const res = await runner(pyrightBin, ["--outputjson", absFile], { cwd, timeoutMs });
       const items = parsePyrightJson(res.stdout, absFile);
       getSharedBus().emit("lsp:diagnostics", {
-        file: relative4(cwd, absFile) || absFile,
+        file: relative5(cwd, absFile) || absFile,
         source: "pyright",
         count: items.length,
         errors: items.filter((d) => d.severity === "error").length,
@@ -23545,8 +23594,8 @@ function isMissing(error) {
   return MISSING_CODES.has(errorCode(error));
 }
 function isWithin2(root, target) {
-  const relative8 = path3.relative(root, target);
-  return relative8 === "" || !relative8.startsWith(`..${path3.sep}`) && relative8 !== ".." && !path3.isAbsolute(relative8);
+  const relative9 = path3.relative(root, target);
+  return relative9 === "" || !relative9.startsWith(`..${path3.sep}`) && relative9 !== ".." && !path3.isAbsolute(relative9);
 }
 function resolveExistingPrefix(absolute) {
   let cursor = path3.resolve(absolute);
@@ -23572,8 +23621,8 @@ function resolveExistingPrefix(absolute) {
   return void 0;
 }
 function toGuardForm(resolvedAbsolute, rootReal) {
-  const relative8 = isWithin2(rootReal, resolvedAbsolute) ? path3.relative(rootReal, resolvedAbsolute) : resolvedAbsolute;
-  return relative8.split(path3.sep).join("/");
+  const relative9 = isWithin2(rootReal, resolvedAbsolute) ? path3.relative(rootReal, resolvedAbsolute) : resolvedAbsolute;
+  return relative9.split(path3.sep).join("/");
 }
 function canonicalProjectRoot(projectRoot) {
   try {
@@ -23611,7 +23660,7 @@ function createGuardPathResolver(projectRoot) {
 var import_paths = __toESM(require_paths(), 1);
 import { constants as constants3, existsSync as existsSync23, realpathSync as realpathSync12 } from "node:fs";
 import { open as open3 } from "node:fs/promises";
-import { isAbsolute as isAbsolute7, join as join25, relative as relative5, resolve as resolve22, sep as sep10 } from "node:path";
+import { isAbsolute as isAbsolute7, join as join25, relative as relative6, resolve as resolve22, sep as sep10 } from "node:path";
 import { DatabaseSync as DatabaseSync4 } from "node:sqlite";
 var GUI_RPC_ID = "pantheon.bridge";
 var GUI_RPC_METHODS = Object.freeze([
@@ -23957,7 +24006,7 @@ function isAllowedArtifactFilePath(normalized) {
   return import_paths.ARTIFACT_FILE_EXTENSIONS.some((extension) => lower.endsWith(extension));
 }
 function resolvedWorkspaceRelativePath(workspaceReal, resolved) {
-  const rel = relative5(workspaceReal, resolved);
+  const rel = relative6(workspaceReal, resolved);
   if (rel.length === 0 || rel === ".." || rel.startsWith(`..${sep10}`) || isAbsolute7(rel)) {
     return void 0;
   }
@@ -33544,7 +33593,7 @@ function createAgentForgeTool(fallbackDir) {
 
 // src/pantheon/ast-tools.ts
 import { readdirSync as readdirSync10, readFileSync as readFileSync30, statSync as statSync10, writeFileSync as writeFileSync13 } from "node:fs";
-import { extname as extname3, join as join37, relative as relative6, resolve as resolve29 } from "node:path";
+import { extname as extname3, join as join37, relative as relative7, resolve as resolve29 } from "node:path";
 var SKIP_DIRS = /* @__PURE__ */ new Set([".git", "node_modules", ".pantheon", ".venv", "dist", "build"]);
 var SUPPORTED_EXTS = /* @__PURE__ */ new Set([
   ".ts",
@@ -33851,7 +33900,7 @@ function createAstTools(fallbackDir) {
         const files = collectFiles(targetAbs);
         const results = [];
         for (const f of files) {
-          const rel = relative6(resolve29(cwd), f).replace(/\\/g, "/") || f;
+          const rel = relative7(resolve29(cwd), f).replace(/\\/g, "/") || f;
           for (const m of findAstMatchesInFile(f, rel, pattern)) {
             results.push({
               file: m.file,
@@ -33926,7 +33975,7 @@ function createAstTools(fallbackDir) {
         const previews = [];
         let totalReplacements = 0;
         for (const f of files) {
-          const rel = relative6(resolve29(cwd), f).replace(/\\/g, "/") || f;
+          const rel = relative7(resolve29(cwd), f).replace(/\\/g, "/") || f;
           const spans = findAstMatchesInFile(f, rel, pattern);
           if (spans.length === 0) continue;
           const original = readFileSync30(f, "utf8");
@@ -33967,7 +34016,7 @@ function createAstTools(fallbackDir) {
 // src/pantheon/codemap-tools.ts
 import { createHash as createHash15 } from "node:crypto";
 import { existsSync as existsSync30, mkdirSync as mkdirSync18, readdirSync as readdirSync11, readFileSync as readFileSync31, realpathSync as realpathSync14, statSync as statSync11 } from "node:fs";
-import { extname as extname4, join as join38, relative as relative7, resolve as resolve30, sep as sep13 } from "node:path";
+import { extname as extname4, join as join38, relative as relative8, resolve as resolve30, sep as sep13 } from "node:path";
 import { DatabaseSync as DatabaseSync6 } from "node:sqlite";
 var IGNORED_DIRS = /* @__PURE__ */ new Set([
   ".git",
@@ -34298,7 +34347,7 @@ function createCodemapTools(fallbackDir) {
             const ext = extname4(filePath).toLowerCase();
             const lang = SUPPORTED_EXT_LANG[ext];
             if (!lang) continue;
-            const relFile = relative7(canonicalRoot, filePath).replace(/\\/g, "/");
+            const relFile = relative8(canonicalRoot, filePath).replace(/\\/g, "/");
             const content = readFileSync31(filePath, "utf8");
             const hash = createHash15("sha256").update(content).digest("hex");
             const existing = db.prepare("SELECT hash FROM code_files WHERE path = ?").get(relFile);
@@ -34328,7 +34377,7 @@ function createCodemapTools(fallbackDir) {
             ).run(relFile, hash, lang, nowIso);
             indexed += 1;
           }
-          const pruned = st.isFile() ? 0 : pruneMissingFilesInScope(db, canonicalRoot, relative7(canonicalRoot, targetPath));
+          const pruned = st.isFile() ? 0 : pruneMissingFilesInScope(db, canonicalRoot, relative8(canonicalRoot, targetPath));
           return jsonResult7({
             ok: true,
             indexed,

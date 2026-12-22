@@ -166,6 +166,22 @@ A step may declare prerequisites with `dependsOn`:
   temp files older than 60 s are swept, and a corrupt ledger is quarantined as
   `step-ledger.json.corrupt.<ts>` instead of being overwritten with an empty store.
 
+## Worker isolation, review and automatic rollback
+
+- **Isolation.** A `spawn_ephemeral` worker is a child session, and OpenCode
+  always creates a child in its parent's directory. Pantheon moves it into the
+  worktree with `ctx.session.move` before the first prompt, and aborts the run if
+  the host refuses. The result says `isolation: "enforced"`, or `"advisory"` on a
+  host without `move`, where the worktree is only a prompt instruction.
+- **Review.** `verify_ephemeral` (and `autoVerify`) reads the verifier's answer
+  from `ctx.session.context`. No readable verdict means `BLOCK`, never an
+  approval. A cut diff is labelled, with the command to read the rest.
+- **Automatic rollback.** A baseline covers the whole tree, so after repeated
+  failed verifications it is restored only when `record_mutation` accounts for
+  every file changed since. Otherwise the step is `blocked`, nothing is touched
+  and `rollback.files` lists the others. `autoRollback: true` always restores and
+  `false` never does. The replaced tree stays in `rollback.preRollbackTree`.
+
 ## Ephemeral branch merge
 
 `spawn_ephemeral` preserves a worker's edits on `pantheon/eph/<stepKey>` and
