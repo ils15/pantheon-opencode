@@ -213,8 +213,20 @@ ou diretamente:
 
 **Comandos:**
 - **`/pantheon-forge`** (ou `/forge`) — executa `detect_stack` (`package.json`, `pyproject.toml`, `requirements.txt`, `Cargo.toml`, `go.mod`) e cria agentes customizados em `.opencode/agents/` via `pantheon_agent_forge`.
-- **`/pantheon-model`** — inspeciona ou configura overrides de modelo por agente em `active-preset.json` (front-end depreciado — prefira `/pantheon-settings` → **Modelos** ou a ferramenta `pantheon_model`; continua funcionando).
+- **`/pantheon-model`** — prefira a aba **Preset** de `/pantheon-settings` para sugestões ou a ferramenta `pantheon_model` para consultar o catálogo completo.
 - **`/pantheon-optimize`** — analisa e remove artefatos Deepwork antigos, worktrees órfãos, excessos de contexto e memórias duplicadas (`--consolidate`).
+
+**Escolha de modelo no V2.** Peça ao Hermes para executar `pantheon_model` com cada entrada separadamente. A primeira mostra o catálogo do OpenCode. Na segunda, substitua o exemplo pelo ID e pela variante que o host informou.
+
+```json
+{ "action": "catalog" }
+```
+
+```json
+{ "action": "set", "agent": "aphrodite", "model": "lab/team/community-v1:Q4_K_M", "effort": "customFast" }
+```
+
+Omita `effort` se o modelo não tiver variantes. Recarregue a configuração do projeto e confira com `action: "status"`. Para desfazer, use `action: "reset"` com o mesmo agente e recarregue. O status mostra a configuração salva. Consulte a [validação da rota](../../ROUTE-VALIDATION.md) para confirmar a disponibilidade antes do envio.
 
 ---
 

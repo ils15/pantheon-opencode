@@ -62,6 +62,8 @@ flowchart LR
 
 > Precisa de ajuda paralela temporária? O Pantheon também cria subagentes temporários de tarefa única (`Execuções & Subagentes`) em worktrees Git isoladas (compartilhando `.pantheon/memory` por padrão; use `PANTHEON_ISOLATE_WORKTREE_MEMORY=1` para isolar).
 
+[Modelos por agente](docs/ROUTE-VALIDATION.md) — use a ação `catalog` da ferramenta `pantheon_model` para consultar modelos locais, de gateways e de serviços comerciais disponíveis no catálogo do OpenCode. Cada projeto pode escolher IDs novos sem atualizar o Pantheon.
+
 ### Superfícies Visuais (TUI & OpenCode Desktop)
 
 - **TUI no Terminal:** barra lateral ao vivo (`Contexto`, `Tarefas`, `Subagentes (Dispatch)`), **Mission Control Cockpit** (`/pantheon-cockpit` · *Visão Geral*, *Equipe*, *Segurança & Passos*), **Docs & Planos** em tela cheia (`/pantheon-artifacts`), **Tarefas** interativas (`/pantheon-todo`) e `/pantheon-settings` (o **toolset nativo**, listado em **Sobre**).

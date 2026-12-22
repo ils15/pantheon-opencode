@@ -113,12 +113,13 @@ per-agent overrides (`overrides.agents[agent]`): one row per canonical agent
 shows its effective override model (or `none` = inherit the preset/chat model).
 Cycling a row sets that agent's **project** override; cycling back to `none`
 resets it. The cycle offers `none`, the current override (if any), and the
-curated model list (the vision-model options sans `auto`). Cycling from
-Settings clears any effort variant — for arbitrary
-`provider/model-id` values, `--effort`, and **global** scope (which requires
-explicit `confirm` + `authorize_global`), use the `pantheon_model` tool. The
-`/pantheon-model` slash command is a deprecated front-end for the same tool and
-still works.
+curated model list (the vision-model options sans `auto`). Cycling clears the previous effort variant.
+
+For the full OpenCode catalog, use `pantheon_model` with `action: "catalog"`.
+The list reflects the latest plugin setup. To go beyond the suggestions, use
+`action: "set"`, `agent`, `model` and optionally `effort` with the exact variant
+ID. V2 writes only to the project. Reload the configuration to apply the choice.
+See [route validation](ROUTE-VALIDATION.md).
 
 ![Pantheon Settings Preset tab](assets/tui/settings-preset.png)
 

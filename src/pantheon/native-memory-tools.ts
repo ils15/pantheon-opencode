@@ -18,6 +18,7 @@ import {
 import { getFederatedStats, searchFederatedMemories } from './memory-federation.ts'
 import {
   addMemoryEdge,
+  forgetMemoryEntry,
   getContextCheckpoint,
   getLatestManualGoal,
   getManualGoal,
@@ -28,6 +29,7 @@ import {
   readLatestGoalFile,
   saveContextCheckpoint,
   saveManualGoal,
+  storeMemoryEntry,
   traverseMemoryEdges,
   writeContextFile,
   writeGoalFile,
@@ -127,6 +129,11 @@ export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2T
           value: { type: 'string', description: 'Durable fact, ADR, or convention text (<=64KiB)' },
           metadata: { type: 'string', description: 'Optional JSON metadata string' },
           expires_at: { type: 'string', description: 'Optional ISO-8601 expiration timestamp' },
+          event_id: {
+            type: 'string',
+            description:
+              'Optional idempotency key (scoped to namespace). Replaying the same event_id returns status="replayed" without duplicating writes or history.',
+          },
         },
       },
       output: {},
@@ -152,24 +159,45 @@ export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2T
           }
           const cwd = resolveMemoryStoreCwd(context, fallbackDir)
           const db = getMemoryDb(cwd)
-          const nowIso = new Date().toISOString()
-          db.prepare(
-            `INSERT INTO memories (namespace, key, value, metadata, created_at, expires_at)
-             VALUES (?, ?, ?, ?, ?, ?)
-             ON CONFLICT(namespace, key) DO UPDATE SET
-               value = excluded.value,
-               metadata = excluded.metadata,
-               created_at = excluded.created_at,
-               expires_at = excluded.expires_at`,
-          ).run(
-            ns.trim(),
-            key.trim(),
+          const result = storeMemoryEntry(db, {
+            namespace: ns.trim(),
+            key: key.trim(),
             value,
-            typeof input.metadata === 'string' ? input.metadata : null,
-            nowIso,
-            typeof input.expires_at === 'string' ? input.expires_at : null,
+            metadata: typeof input.metadata === 'string' ? input.metadata : null,
+            expires_at: typeof input.expires_at === 'string' ? input.expires_at : null,
+            event_id: typeof input.event_id === 'string' ? input.event_id : null,
+          })
+          if (!result.ok) {
+            return jsonResult({
+              ok: false,
+              status: result.status,
+              code: result.code,
+              error: `event_id "${result.event_id}" is already bound to key "${result.existing_key}" in namespace "${result.namespace}"`,
+              namespace: result.namespace,
+              key: result.key,
+              existing_key: result.existing_key,
+              event_id: result.event_id,
+            })
+          }
+          return jsonResult(
+            result.replayed
+              ? {
+                  ok: true,
+                  status: 'replayed',
+                  replayed: true,
+                  namespace: result.namespace,
+                  key: result.key,
+                  event_id: result.event_id,
+                }
+              : {
+                  ok: true,
+                  status: 'stored',
+                  namespace: result.namespace,
+                  key: result.key,
+                  version: result.version,
+                  ...(result.event_id !== null ? { event_id: result.event_id } : {}),
+                },
           )
-          return jsonResult({ ok: true, status: 'stored', namespace: ns.trim(), key: key.trim() })
         } catch (err) {
           return jsonResult({
             ok: false,
@@ -346,15 +374,8 @@ export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2T
           }
           const cwd = resolveMemoryStoreCwd(context, fallbackDir)
           const db = getMemoryDb(cwd)
-          const info = db
-            .prepare('DELETE FROM memories WHERE namespace = ? AND key = ?')
-            .run(ns.trim(), key.trim())
-          return jsonResult({
-            ok: true,
-            deleted: info.changes > 0,
-            namespace: ns.trim(),
-            key: key.trim(),
-          })
+          const result = forgetMemoryEntry(db, { namespace: ns.trim(), key: key.trim() })
+          return jsonResult(result)
         } catch (err) {
           return jsonResult({
             ok: false,

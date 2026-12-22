@@ -213,8 +213,20 @@ or directly:
 
 **Commands:**
 - **`/pantheon-forge`** (or `/forge`) — runs `detect_stack` (`package.json`, `pyproject.toml`, `requirements.txt`, `Cargo.toml`, `go.mod`) and scaffolds specialized agents into `.opencode/agents/` via `pantheon_agent_forge`.
-- **`/pantheon-model`** — inspect or configure per-agent model overrides cleanly in `active-preset.json` (deprecated front-end — prefer `/pantheon-settings` → **Models** or the `pantheon_model` tool; still works).
+- **`/pantheon-model`** — prefer the **Preset** tab in `/pantheon-settings` for suggestions or the `pantheon_model` tool for the full catalog.
 - **`/pantheon-optimize`** — analyze and prune stale Deepwork artifacts, leftover worktrees, context overhead, and duplicate memories (`--consolidate`).
+
+**Choosing a V2 model.** Call `pantheon_model` separately for each input. The first reads the OpenCode catalog. In the second, substitute the exact model and variant IDs from your host.
+
+```json
+{ "action": "catalog" }
+```
+
+```json
+{ "action": "set", "agent": "aphrodite", "model": "lab/team/community-v1:Q4_K_M", "effort": "customFast" }
+```
+
+Omit `effort` for models without variants. Reload project configuration and inspect `action: "status"`. To undo, use `action: "reset"` with the same agent and reload. Status reports the saved configuration. See [route validation](../ROUTE-VALIDATION.md) for availability checks before dispatch.
 
 ---
 

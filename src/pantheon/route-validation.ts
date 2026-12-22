@@ -27,9 +27,8 @@
  * - Refuse if a restored session carries a conflicting model unless the caller
  *   explicitly confirms the host overrides the session model
  *   (`sessionOverrideVerified: true`).
- * - Distinguish `model_unknown_in_plugin` (absent from `CAPABILITY_TABLE` in
- *   `presets.mjs`) from `model_unavailable_in_provider` (absent or disabled in
- *   the host model catalog).
+ * - Accept any well-formed host model. Preset metadata can constrain known
+ *   effort levels but is never required to recognize a model.
  *
  * ## Separation of requested, resolved, and observed routes
  *
@@ -39,10 +38,16 @@
  *
  * This module maintains NO second model list and performs NO network I/O.
  */
-import type { NormalizedHostModel } from './host-model-catalog.ts'
+import { type NormalizedHostModel, readHostModelCatalog } from './host-model-catalog.ts'
 import { KNOWN_AGENTS } from './model-agents.ts'
-import type { ModelOverrideRejection } from './model-overrides.ts'
-import { capabilityEntry, normalizeCapability } from './presets.mjs'
+import {
+  isStandardEffort,
+  isVariant,
+  type ModelOverrideRejection,
+  readModelConfigurationDetailed,
+  validateModelRef,
+} from './model-overrides.ts'
+import { findCapability, normalizeCapability } from './presets.mjs'
 
 export const ROUTE_PRECEDENCE_ORDER = [
   'explicit-call',
@@ -62,9 +67,7 @@ export type RouteRole = 'entry' | 'child'
 export type RouteVariant = 'low' | 'medium' | 'high' | 'max'
 
 const KNOWN_AGENTS_SET = new Set<string>(KNOWN_AGENTS)
-const VALID_VARIANTS = new Set<string>(['low', 'medium', 'high', 'max'])
 const VALID_MODES = new Set<string>(['primary', 'subagent', 'all'])
-const MODEL_REF_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._:+-]*$/
 
 export interface RouteSpec {
   readonly providerID?: string | undefined
@@ -94,7 +97,7 @@ export type RouteFailureCode =
   | 'missing_mandatory_route'
   | 'parent_fallback_forbidden'
   | 'provider_mismatch'
-  | 'model_unknown_in_plugin'
+  | 'invalid_model_ref'
   | 'model_unavailable_in_provider'
   | 'invalid_variant'
   | 'variant_unsupported_for_model'
@@ -149,6 +152,8 @@ export interface RouteValidationResult {
   readonly mode: RouteAgentMode
   readonly parentAgent: string | 'unknown'
   readonly mandatory: boolean
+  /** Static hints and actual host availability are independent. */
+  readonly hasPresetMetadata: boolean
   readonly inheritedFromParent: boolean
   readonly requested: RecordedRoute
   readonly resolved: RecordedRoute
@@ -308,14 +313,6 @@ function routesMatch(a: RecordedRoute, b: RecordedRoute): boolean {
     return false
   }
   return true
-}
-
-function findCatalogEntry(
-  catalog: readonly NormalizedHostModel[],
-  providerID: string,
-  modelID: string,
-): NormalizedHostModel | undefined {
-  return catalog.find((entry) => entry.providerID === providerID && entry.id === modelID)
 }
 
 function validateModeAndParent(input: RouteValidationInput, issues: RouteValidationIssue[]): void {
@@ -496,6 +493,7 @@ export function validateRoute(input: RouteValidationInput): RouteValidationResul
   }
 
   const resolved = toRecordedRoute(resolvedSpec, resolvedSource)
+  let hasPresetMetadata = false
 
   // Validate model/provider/variant when a route is resolved.
   if (hasExplicitModel(resolvedSpec)) {
@@ -509,46 +507,45 @@ export function validateRoute(input: RouteValidationInput): RouteValidationResul
         reason: `Declared provider "${parsed.declaredProvider}" does not match model prefix "${parsed.embeddedProvider}" in "${resolvedSpec?.model}".`,
         actionable: 'Use a single consistent providerID matching the provider/model prefix.',
       })
-    } else if (!MODEL_REF_PATTERN.test(parsed.fullRef)) {
+    } else if (!validateModelRef(parsed.fullRef)) {
       issues.push({
-        code: 'model_unknown_in_plugin',
+        code: 'invalid_model_ref',
         agent: input.agent,
         role: input.role,
         reason: `Model reference "${parsed.fullRef}" is not in provider/model format.`,
         actionable: 'Specify the model as "provider/model-id" (e.g. "openai/gpt-5.6").',
       })
     } else {
-      // 1. Plugin capability table check (distinguished from provider availability).
-      let knownInPlugin = true
-      try {
-        capabilityEntry(parsed.fullRef)
-      } catch {
-        knownInPlugin = false
-        issues.push({
-          code: 'model_unknown_in_plugin',
-          agent: input.agent,
-          role: input.role,
-          reason: `Model "${parsed.fullRef}" is unknown in the plugin capability table (presets.mjs).`,
-          actionable:
-            'Choose a model supported by the plugin capability table or add a capability entry.',
-        })
-      }
+      hasPresetMetadata = findCapability(parsed.fullRef) !== undefined
 
-      // 2. Host provider catalog check (distinguished from plugin knowledge).
-      //    Mandatory routes ALWAYS require catalog verification; requireCatalog: false
-      //    only applies to non-mandatory (interactive/optional) routes.
+      // Mandatory routes always require a unique, enabled host match.
       const mustVerifyCatalog = input.mandatory || input.requireCatalog === true
       let catalogEntry: NormalizedHostModel | undefined
       if (input.catalog !== undefined) {
-        catalogEntry = findCatalogEntry(input.catalog, parsed.providerID, parsed.modelID)
-        if (!catalogEntry || catalogEntry.enabled === false) {
+        const matches = input.catalog.filter(
+          (entry) => entry.providerID === parsed.providerID && entry.id === parsed.modelID,
+        )
+        catalogEntry = matches[0]
+        if (matches.length > 1) {
+          issues.push({
+            code: 'model_unavailable_in_provider',
+            agent: input.agent,
+            role: input.role,
+            reason: `Host catalog contains conflicting entries for "${parsed.fullRef}".`,
+            actionable: 'Resolve duplicate provider/model IDs and refresh the host catalog.',
+          })
+        } else if (
+          !catalogEntry ||
+          catalogEntry.enabled === false ||
+          (input.mandatory && catalogEntry.enabled !== true)
+        ) {
           issues.push({
             code: 'model_unavailable_in_provider',
             agent: input.agent,
             role: input.role,
             reason: !catalogEntry
               ? `Model "${parsed.fullRef}" is not available in the host provider catalog for "${parsed.providerID}".`
-              : `Model "${parsed.fullRef}" is present in the host catalog but disabled.`,
+              : `Model "${parsed.fullRef}" is disabled or unconfirmed in the host catalog.`,
             actionable: `Enable or authenticate "${parsed.fullRef}" in the host provider, or pick an available model.`,
           })
         }
@@ -566,18 +563,20 @@ export function validateRoute(input: RouteValidationInput): RouteValidationResul
       // 3. Variant validation (no silent clamping or downgrade).
       const variant = resolvedSpec?.variant
       if (variant !== undefined && variant !== null) {
-        if (typeof variant !== 'string' || !VALID_VARIANTS.has(variant)) {
+        if (
+          !isVariant(variant) ||
+          (!isStandardEffort(variant) && !catalogEntry?.variants?.includes(variant))
+        ) {
           issues.push({
             code: 'invalid_variant',
             agent: input.agent,
             role: input.role,
-            reason: `Variant "${String(variant)}" is not valid; expected one of low, medium, high, max.`,
-            actionable:
-              'Set variant to a valid reasoning effort (low, medium, high, or max) or omit it.',
+            reason: `Variant "${String(variant)}" is invalid or unconfirmed by the host.`,
+            actionable: 'Use an exact variant ID listed by OpenCode for this model.',
           })
         } else {
-          if (knownInPlugin) {
-            const normalized = normalizeCapability(parsed.fullRef, variant as RouteVariant)
+          if (hasPresetMetadata && isStandardEffort(variant)) {
+            const normalized = normalizeCapability(parsed.fullRef, variant)
             if (normalized.clamped || normalized.variant !== variant) {
               issues.push({
                 code: 'variant_unsupported_for_model',
@@ -591,10 +590,21 @@ export function validateRoute(input: RouteValidationInput): RouteValidationResul
               })
             }
           }
-          // Verify variant against host catalog when the catalog reports supported variants.
-          if (
+          // Verify variant against host catalog. For mandatory routes, an omitted
+          // variants list cannot confirm effort support and must fail closed.
+          if (catalogEntry && catalogEntry.variants === undefined) {
+            if (input.mandatory) {
+              issues.push({
+                code: 'variant_unsupported_for_model',
+                agent: input.agent,
+                role: input.role,
+                reason: `Host provider catalog did not report supported variants for "${parsed.fullRef}"; cannot guarantee mandatory variant "${variant}".`,
+                actionable: `Confirm "${variant}" is announced in ctx.model.list() for "${parsed.fullRef}" before mandatory dispatch.`,
+              })
+            }
+          } else if (
             catalogEntry?.variants !== undefined &&
-            !catalogEntry.variants.includes(variant.toLowerCase())
+            !catalogEntry.variants.includes(variant)
           ) {
             issues.push({
               code: 'variant_unsupported_for_model',
@@ -636,6 +646,7 @@ export function validateRoute(input: RouteValidationInput): RouteValidationResul
     mode: input.mode,
     parentAgent,
     mandatory: input.mandatory,
+    hasPresetMetadata,
     inheritedFromParent,
     requested,
     resolved,
@@ -660,8 +671,8 @@ export function validateDelegationPlan(plan: DelegationPlanInput): DelegationPla
         }
       : undefined
 
-  const children = plan.children.map((child) =>
-    validateRoute(
+  const children = plan.children.map((child) => {
+    const validated = validateRoute(
       child.parent
         ? {
             ...child,
@@ -671,8 +682,35 @@ export function validateDelegationPlan(plan: DelegationPlanInput): DelegationPla
             },
           }
         : child,
-    ),
-  )
+    )
+    const parentIssues: RouteValidationIssue[] = []
+    if (child.parent) {
+      if (child.parent.agent !== plan.entry.agent) {
+        parentIssues.push({
+          code: 'parent_fallback_forbidden',
+          agent: child.agent,
+          role: child.role,
+          reason: `Child "${child.agent}" declares parent "${child.parent.agent}", which does not match entry agent "${plan.entry.agent}".`,
+          actionable: `Align child.parent.agent with entry agent "${plan.entry.agent}" before dispatch.`,
+        })
+      }
+      if (child.parent.mode !== undefined && child.parent.mode !== plan.entry.mode) {
+        parentIssues.push({
+          code: 'parent_fallback_forbidden',
+          agent: child.agent,
+          role: child.role,
+          reason: `Child "${child.agent}" declares parent mode "${child.parent.mode}", which does not match entry mode "${plan.entry.mode}".`,
+          actionable: `Align child.parent.mode with entry mode "${plan.entry.mode}" before dispatch.`,
+        })
+      }
+    }
+    if (parentIssues.length === 0) return validated
+    return {
+      ...validated,
+      allowed: false,
+      issues: [...validated.issues, ...parentIssues],
+    }
+  })
 
   const issues: RouteValidationIssue[] = [
     ...entry.issues,
@@ -729,4 +767,70 @@ export async function dispatchWithRouteValidation<T>(
     },
     transportResult: response.result,
   }
+}
+
+export interface HostRouteDispatchInput {
+  /** OpenCode V2 plugin context (feature-detected via `readHostModelCatalog`). */
+  readonly host: unknown
+  /** Project preset file path first. The V2 reader ignores subsequent candidates. */
+  readonly configCandidates: readonly string[]
+  readonly env?: NodeJS.ProcessEnv | undefined
+  readonly entry: Omit<RouteValidationInput, 'catalog' | 'projectConfig'> & {
+    readonly projectConfig?: Omit<ProjectRouteConfigInput, 'override' | 'readFailed' | 'rejected'>
+  }
+  readonly children: readonly (Omit<RouteValidationInput, 'catalog' | 'projectConfig'> & {
+    readonly projectConfig?: Omit<ProjectRouteConfigInput, 'override' | 'readFailed' | 'rejected'>
+  })[]
+}
+
+/**
+ * Plugin-side pre-dispatch boundary (#583): reads project model overrides via
+ * `readModelConfigurationDetailed` and the live host catalog via
+ * `readHostModelCatalog`, then gates `transport` behind
+ * `dispatchWithRouteValidation`.
+ *
+ * OpenCode V2 host limitation: the host does not expose a dedicated
+ * pre-child-launch interception hook that replaces a restored child session's
+ * model or reports the actual dispatched model before transport. This wrapper
+ * enforces strict mandatory validation at every Pantheon-controlled dispatch
+ * seam so incompatible plans perform zero transport calls.
+ */
+export async function dispatchDelegationWithHostValidation<T>(
+  input: HostRouteDispatchInput,
+  transport: (validated: DelegationPlanValidationResult) => Promise<{
+    result: T
+    observed?: ObservedDispatchRoutes | undefined
+  }>,
+): Promise<DispatchWithValidationResult<T>> {
+  const modelConfig = readModelConfigurationDetailed({
+    candidates: [...input.configCandidates],
+    ...(input.env !== undefined ? { env: input.env } : {}),
+  })
+  const catalog = await readHostModelCatalog(input.host)
+
+  const buildProjectConfig = (
+    agent: string,
+    extra: HostRouteDispatchInput['entry']['projectConfig'],
+  ): ProjectRouteConfigInput => ({
+    ...extra,
+    override: modelConfig.overrides[agent],
+    readFailed: modelConfig.readFailure,
+    rejected: modelConfig.rejected,
+  })
+
+  return dispatchWithRouteValidation(
+    {
+      entry: {
+        ...input.entry,
+        projectConfig: buildProjectConfig(input.entry.agent, input.entry.projectConfig),
+        catalog,
+      },
+      children: input.children.map((child) => ({
+        ...child,
+        projectConfig: buildProjectConfig(child.agent, child.projectConfig),
+        catalog,
+      })),
+    },
+    transport,
+  )
 }

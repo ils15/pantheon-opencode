@@ -52,6 +52,9 @@ export const CAPABILITY_TABLE = [
   { prefix: 'gpt-5.6-luna-fast', maxEffort: 'low', stripEffort: false, vision: true },
   { prefix: 'gpt-5.6-luna', maxEffort: 'low', stripEffort: false, vision: true },
   { prefix: 'gpt-5.6', maxEffort: 'medium', stripEffort: false, vision: true },
+  // gpt-6 / gpt-6.2 family (OpenAI / opencode-go)
+  { prefix: 'gpt-6.2-sol', maxEffort: 'high', stripEffort: false, vision: true },
+  { prefix: 'gpt-6', maxEffort: 'high', stripEffort: false, vision: true },
   // o-series are multimodal (models.dev input: text+image+pdf)
   { prefix: 'o1', maxEffort: 'high', stripEffort: false, vision: true },
   { prefix: 'o3', maxEffort: 'high', stripEffort: false, vision: true },
@@ -115,19 +118,23 @@ export const CAPABILITY_TABLE = [
  * last '/' starts with the prefix. Longest matching prefix wins.
  *
  * @param {string} model model ID (e.g. "deepseek/deepseek-v4-flash")
- * @returns {{prefix: string, maxEffort: 'low'|'medium'|'high'|'max'|null, stripEffort: boolean, vision: boolean}}
+ * @returns {{prefix: string, maxEffort: 'low'|'medium'|'high'|'max'|null, stripEffort: boolean, vision: boolean}|undefined}
  */
-export function capabilityEntry(model) {
+export function findCapability(model) {
   const matches = CAPABILITY_TABLE.filter((entry) => {
     if (model.startsWith(entry.prefix)) return true
     const segment = model.slice(model.lastIndexOf('/') + 1)
     return segment.startsWith(entry.prefix)
   })
-  if (matches.length === 0) {
-    throw new Error(`presets: no capability entry for model ${model}`)
-  }
   matches.sort((a, b) => b.prefix.length - a.prefix.length)
   return matches[0]
+}
+
+/** Strict lookup for curated preset definitions. User selections use findCapability. */
+export function capabilityEntry(model) {
+  const entry = findCapability(model)
+  if (!entry) throw new Error(`presets: no capability entry for model ${model}`)
+  return entry
 }
 
 /**

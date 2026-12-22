@@ -57,6 +57,7 @@ import type { ShadowSink } from './decision-shadow.ts'
 import { createDeepworkTool } from './deepwork/deepwork-tool.ts'
 import { createHashlineEditTool, type HashlineToolResult } from './hashline/tool.ts'
 import { type HostToolCalls, hasToolCall } from './host-capabilities.ts'
+import { normalizeHostModelCatalog } from './host-model-catalog.ts'
 import { createV2JevDecisionDefinition, type V2JevDecisionRuntime } from './jev-decision-tool.ts'
 import { createV2LocalDecisionDefinition } from './local-decision-tool.ts'
 import { createModelCommand } from './model-command.ts'
@@ -437,15 +438,14 @@ const MODEL_INPUT: Record<string, unknown> = {
   properties: {
     action: {
       type: 'string',
-      enum: ['status', 'show', 'set', 'reset'],
+      enum: ['status', 'show', 'catalog', 'set', 'reset'],
       description: 'Operation to perform. Defaults to status when agent/model are absent.',
     },
     agent: { type: 'string', description: 'Agent name (one of the 8 canonical agents).' },
     model: { type: 'string', description: 'Model in provider/model-id format; used by set.' },
     effort: {
       type: 'string',
-      enum: ['low', 'medium', 'high'],
-      description: 'Reasoning effort (variant), clamped to model capability.',
+      description: 'Exact case-sensitive variant ID from the catalog. Omit for the model default.',
     },
     scope: {
       type: 'string',
@@ -455,27 +455,44 @@ const MODEL_INPUT: Record<string, unknown> = {
   },
 }
 
-const modelCommand = createModelCommand({ v2Mode: true })
-
-async function executeModel(
-  input: Record<string, unknown>,
-  context: unknown,
-): Promise<V2ToolResult> {
-  if (input.scope !== undefined && input.scope !== 'project') {
-    return { output: 'Error: pantheon_model is project-only; global scope is not supported.' }
-  }
-  if (Object.hasOwn(input, 'confirm') || Object.hasOwn(input, 'authorize_global')) {
-    return {
-      output:
-        'Error: pantheon_model does not accept authorization flags; global authorization is not supported by this tool.',
+function createModelExecutor(
+  directory: string | undefined,
+  hostCatalog: unknown,
+): V2ToolDef['execute'] {
+  const modelCommand = createModelCommand({
+    v2Mode: true,
+    ...(directory ? { cwd: directory } : {}),
+  })
+  return async (input, context) => {
+    if (input.scope !== undefined && input.scope !== 'project') {
+      return { output: 'Error: pantheon_model is project-only; global scope is not supported.' }
     }
+    if (Object.hasOwn(input, 'confirm') || Object.hasOwn(input, 'authorize_global')) {
+      return {
+        output:
+          'Error: pantheon_model does not accept authorization flags; global authorization is not supported by this tool.',
+      }
+    }
+    if (input.action === 'catalog') {
+      const models = normalizeHostModelCatalog(hostCatalog)
+      if (!models)
+        return { output: 'Host catalog unavailable. Reload OpenCode to refresh model discovery.' }
+      return {
+        output: JSON.stringify(
+          models.map(({ providerID, id, enabled, variants }) => ({
+            model: `${providerID}/${id}`,
+            enabled: enabled ?? 'unknown',
+            variants: variants ?? 'unknown',
+          })),
+        ),
+      }
+    }
+    const output = await modelCommand.pantheon_model.execute(
+      input as Parameters<typeof modelCommand.pantheon_model.execute>[0],
+      toolContext(context),
+    )
+    return { output }
   }
-  // The V1 tool validates its own args (zod) and reports failures as text.
-  const output = await modelCommand.pantheon_model.execute(
-    input as Parameters<typeof modelCommand.pantheon_model.execute>[0],
-    toolContext(context),
-  )
-  return { output }
 }
 
 // ─── Tool set ───────────────────────────────────────────────────────────
@@ -501,9 +518,8 @@ export interface V2ToolShadowOptions {
  * to fail validation. The protection against forgetting the field is the
  * required `output` on `V2ToolDef`, not the emptiness of this schema.
  *
- * The existing tool instances (`hashlineEdit`, `modelCommand`) are module-level
- * consts created once at import; `pantheon_cost` is constructed per definition
- * so it can carry the setup-read host model catalog snapshot. The local
+ * Both `pantheon_cost` and `pantheon_model` capture the host model catalog
+ * snapshot per registration. Model writes use the host project directory. The local
  * selector is a per-call definition with no construction-time I/O. A fresh
  * descriptor array prevents callers from mutating another registration's
  * definitions.
@@ -727,6 +743,7 @@ export function createV2ToolDefinitions(
     {
       name: 'pantheon_model',
       description:
+        'Use action="catalog" for the OpenCode model and variant snapshot at setup. ' +
         'Show, set, or reset explicit per-agent project-scoped model overrides in active-preset.json. ' +
         'Ignores static preset names and PANTHEON_MODEL_PRESET; no wizard or implicit model ' +
         'selection. Global overrides are not read or written; future global support requires ' +
@@ -734,7 +751,7 @@ export function createV2ToolDefinitions(
         'Never writes .env or top-level model/small_model.',
       input: MODEL_INPUT,
       output: {},
-      execute: executeModel,
+      execute: createModelExecutor(hostLocationDirectory, hostCatalog),
     },
   ]
   definitions.push(
