@@ -1,6 +1,6 @@
 ---
 description: "Configure Pantheon vision interactively: auth check, mode (native|tool|auto), vision model, tool fallback. Saves to opencode-vision.json. Usage: /pantheon-vision"
-agent: hermes
+agent: brontes
 ---
 # /pantheon-vision — Configure Vision
 

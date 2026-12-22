@@ -72,7 +72,7 @@ function buildV2Fixture(dbPath) {
     'ses_root',
     '/sandbox',
     'child',
-    'hermes',
+    'brontes',
     '{"id":"m1","providerID":"p"}',
     'succeeded',
     1100,
@@ -111,7 +111,7 @@ function buildV2Fixture(dbPath) {
     2,
     1120,
     JSON.stringify({
-      agent: 'hermes',
+      agent: 'brontes',
       tokens: { input: 20, output: 2, reasoning: 0, cache: { read: 0, write: 0 } },
       content: [{ type: 'tool', id: 'call_3', name: 'shell', state: { status: 'completed' } }],
     }),
@@ -237,7 +237,7 @@ test('collectRunMetrics sums tokens over root + children exactly once (assistant
         status: 'ok',
         sessions: [
           { id: 'ses_root', parentId: null, agent: 'zeus' },
-          { id: 'ses_child', parentId: 'ses_root', agent: 'hermes' },
+          { id: 'ses_child', parentId: 'ses_root', agent: 'brontes' },
         ],
       })
       assert.equal(metrics.tokens.status, 'ok')

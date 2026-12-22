@@ -96,7 +96,7 @@ async function main(): Promise<void> {
     async () => {
       assert.equal(delegationAgent('subagent', { subagent_type: 'apollo' }), 'apollo')
       assert.equal(delegationAgent('subagent', { agent: 'gaia' }), 'gaia')
-      assert.equal(delegationAgent('subagent', { target: 'hermes' }), 'hermes')
+      assert.equal(delegationAgent('subagent', { target: 'brontes' }), 'brontes')
       assert.equal(delegationAgent('subagent', {}), 'subagent')
       assert.equal(delegationAgent('subagent', null), 'subagent')
       assert.equal(delegationAgent('task', { subagent_type: '   ' }), 'task')

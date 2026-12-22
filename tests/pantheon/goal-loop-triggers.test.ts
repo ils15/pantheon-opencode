@@ -797,7 +797,7 @@ test('scheduler: distinct bus events wake their own schedules', async () => {
   bus.emit('job:terminal', {
     taskID: 't1',
     alias: 'a',
-    agent: 'hermes',
+    agent: 'brontes',
     timestamp: BASE,
     state: 'completed',
   })
@@ -937,7 +937,7 @@ test('scheduler: budget hard cap pauses the schedule (event unsubscribed) until 
   assert.equal(bus.listenerCount('review:verdict'), 0)
   bus.emit('review:verdict', {
     verdict: 'BLOCK',
-    targetAgent: 'hermes',
+    targetAgent: 'brontes',
     summary: 's',
     findingsCount: 1,
     timestamp: BASE,

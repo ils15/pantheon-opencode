@@ -39,12 +39,12 @@
       "value": {
         "taskID": "ses_child_1",
         "alias": "apo-1",
-        "agent": "hermes",
+        "agent": "brontes",
         "state": "completed",
         "summary": "Done: auth router implemented, 12 tests green",
         "timestamp": 1787955800816
       },
-      "toon": "taskID: ses_child_1\nalias: apo-1\nagent: hermes\nstate: completed\nsummary: Done: auth router implemented, 12 tests green\ntimestamp: 1787955800816"
+      "toon": "taskID: ses_child_1\nalias: apo-1\nagent: brontes\nstate: completed\nsummary: Done: auth router implemented, 12 tests green\ntimestamp: 1787955800816"
     },
     {
       "name": "kv-list",

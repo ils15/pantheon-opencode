@@ -119,14 +119,14 @@ test('resolveSharedPantheonRoot shares board messages across linked git worktree
     execFileSync('git', ['worktree', 'add', '--detach', wtDir], { cwd: mainRepo })
 
     const posted = await appendBoardMessage(wtDir, {
-      from: 'hermes',
+      from: 'brontes',
       body: '[handoff] @themis check worktree change',
     })
     assert.equal(posted.seq, 1)
     assert.equal(existsSync(join(mainRepo, '.pantheon', 'board', 'messages.ndjson')), true)
     const fromMain = readBoardMessages(mainRepo, { since: 0 })
     assert.equal(fromMain.messages.length, 1)
-    assert.equal(fromMain.messages[0]?.from, 'hermes')
+    assert.equal(fromMain.messages[0]?.from, 'brontes')
   } finally {
     rmSync(parent, { recursive: true, force: true })
   }
@@ -213,8 +213,8 @@ test('registerBoardIdentity enforces non-falsifiable context.sessionID sender on
   const dir = mkdtempSync(join(tmpdir(), 'pantheon-board-id-'))
   const sessionID = 'ses-board-identity-1'
   try {
-    registerBoardIdentity(sessionID, '@Hermes')
-    assert.equal(resolveBoardIdentity(sessionID), 'hermes')
+    registerBoardIdentity(sessionID, '@Brontes')
+    assert.equal(resolveBoardIdentity(sessionID), 'brontes')
 
     const tool = createBoardTool(dir)
     const spoofed = JSON.parse(
@@ -230,7 +230,7 @@ test('registerBoardIdentity enforces non-falsifiable context.sessionID sender on
       ).output,
     ) as { ok: boolean; message: { from: string } }
     assert.equal(spoofed.ok, true)
-    assert.equal(spoofed.message.from, 'hermes')
+    assert.equal(spoofed.message.from, 'brontes')
 
     unregisterBoardIdentity(sessionID)
     assert.equal(resolveBoardIdentity(sessionID), undefined)
@@ -294,12 +294,12 @@ test('pantheon_board action=wait resolves reactively on matching @mention, suppo
     // Non-matching channel and non-matching mention should not wake
     await appendBoardMessage(dir, {
       channel: 'swarm',
-      from: 'hermes',
+      from: 'brontes',
       body: '@themis wrong channel',
     })
     await appendBoardMessage(dir, {
       channel: 'council',
-      from: 'hermes',
+      from: 'brontes',
       body: '@apollo wrong target',
     })
 
@@ -375,26 +375,26 @@ test('registerBoardMentionWakeup notifies idle sessions on @mention or @all and 
   const wokeEvents: Array<{ seq: number; from: string }> = []
   const sessionID = 'ses-idle-worker-1'
   try {
-    registerBoardMentionWakeup(sessionID, 'hermes', (ev) => {
+    registerBoardMentionWakeup(sessionID, 'brontes', (ev) => {
       wokeEvents.push({ seq: ev.seq, from: ev.from })
     })
 
-    // Self-mention from hermes should NOT wake hermes
+    // Self-mention from brontes should NOT wake brontes
     await appendBoardMessage(dir, {
-      from: 'hermes',
-      body: '@hermes talking to myself',
+      from: 'brontes',
+      body: '@brontes talking to myself',
     })
-    // Mention to someone else should NOT wake hermes
+    // Mention to someone else should NOT wake brontes
     await appendBoardMessage(dir, {
       from: 'zeus',
       body: '@apollo check DB',
     })
-    // Direct @mention from zeus SHOULD wake hermes
+    // Direct @mention from zeus SHOULD wake brontes
     await appendBoardMessage(dir, {
       from: 'zeus',
-      body: '@hermes please take slice B',
+      body: '@brontes please take slice B',
     })
-    // @all SHOULD wake hermes
+    // @all SHOULD wake brontes
     await appendBoardMessage(dir, {
       from: 'zeus',
       body: '@all standup update',
@@ -408,7 +408,7 @@ test('registerBoardMentionWakeup notifies idle sessions on @mention or @all and 
     unregisterBoardMentionWakeup(sessionID)
     await appendBoardMessage(dir, {
       from: 'zeus',
-      body: '@hermes after unregister',
+      body: '@brontes after unregister',
     })
     assert.equal(wokeEvents.length, 2)
   } finally {

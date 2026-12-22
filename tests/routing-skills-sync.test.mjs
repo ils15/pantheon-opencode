@@ -53,7 +53,7 @@ const FIXTURE = [
   '    - agent-coordination',
   '    - worktrees',
   '    handoffs_note: preserved',
-  '  hermes:',
+  '  brontes:',
   '    role: Backend specialist',
   '    skills:',
   '    - tdd-with-agents',
@@ -67,7 +67,7 @@ const FIXTURE = [
 
 const skillsByAgent = {
   zeus: ['agent-coordination', 'codemap', 'worktrees'],
-  hermes: ['simplify', 'tdd-with-agents'],
+  brontes: ['simplify', 'tdd-with-agents'],
 }
 
 test('rebuild rewrites only the per-agent skill blocks', () => {
@@ -87,7 +87,7 @@ test('rebuild rewrites only the per-agent skill blocks', () => {
       '    - codemap',
       '    - worktrees',
       '    handoffs_note: preserved',
-      '  hermes:',
+      '  brontes:',
       '    role: Backend specialist',
       '    skills:',
       '    - simplify',
@@ -108,7 +108,7 @@ test('rebuild is idempotent and reports drift only when grants differ', () => {
   assert.deepEqual(lintRoutingSkills(once, skillsByAgent), [])
   assert.deepEqual(lintRoutingSkills(FIXTURE, skillsByAgent), [
     'src/routing.yml agents.zeus.skills differs from roster.json: expected ["agent-coordination","codemap","worktrees"], got ["agent-coordination","worktrees"]',
-    'src/routing.yml agents.hermes.skills differs from roster.json: expected ["simplify","tdd-with-agents"], got ["tdd-with-agents"]',
+    'src/routing.yml agents.brontes.skills differs from roster.json: expected ["simplify","tdd-with-agents"], got ["tdd-with-agents"]',
   ])
 })
 
@@ -284,7 +284,7 @@ function malformedFixture(itemLines) {
     '    skills:',
     ...itemLines,
     '    handoffs_note: preserved',
-    '  hermes:',
+    '  brontes:',
     '    skills:',
     '    - simplify',
     '',
@@ -315,7 +315,7 @@ const MALFORMED_SHAPES = {
 }
 
 test('malformed skill lists fail loudly and never leave duplicated grants', () => {
-  const grants = { zeus: ['agent-coordination', 'worktrees'], hermes: ['simplify'] }
+  const grants = { zeus: ['agent-coordination', 'worktrees'], brontes: ['simplify'] }
   for (const [shape, { itemLines, error }] of Object.entries(MALFORMED_SHAPES)) {
     const fixture = malformedFixture(itemLines)
     const { text, errors } = applyRoutingSkills(fixture, grants)
@@ -331,7 +331,7 @@ test('malformed skill lists fail loudly and never leave duplicated grants', () =
 })
 
 test('a comment above the skills: key stays, a comment inside the list is rejected', () => {
-  const grants = { zeus: ['agent-coordination', 'worktrees'], hermes: ['simplify'] }
+  const grants = { zeus: ['agent-coordination', 'worktrees'], brontes: ['simplify'] }
   const withComment = FIXTURE.replace(
     '    capabilities:\n    - phase_management\n    skills:',
     '    capabilities:\n    - phase_management\n    # roster-owned grants\n    skills:',
@@ -355,7 +355,7 @@ test('a comment above the skills: key stays, a comment inside the list is reject
  * items", or the generator silently deletes hand-written document comments.
  */
 test('a comment after the grant list at indent 0 is preserved, not swallowed as an item', () => {
-  const grants = { zeus: ['agent-coordination', 'worktrees'], hermes: ['simplify'] }
+  const grants = { zeus: ['agent-coordination', 'worktrees'], brontes: ['simplify'] }
   const fixture = [
     'version: 1.0',
     'agents:',
@@ -365,7 +365,7 @@ test('a comment after the grant list at indent 0 is preserved, not swallowed as 
     '    - agent-coordination',
     '    - worktrees',
     '# end of agents',
-    '  hermes:',
+    '  brontes:',
     '    skills:',
     '    - simplify',
     '',
@@ -381,7 +381,7 @@ test('a comment after the grant list at indent 0 is preserved, not swallowed as 
 })
 
 test('a comment at indent 2 between agent blocks is preserved, not swallowed as an item', () => {
-  const grants = { zeus: ['agent-coordination', 'worktrees'], hermes: ['simplify'] }
+  const grants = { zeus: ['agent-coordination', 'worktrees'], brontes: ['simplify'] }
   const fixture = [
     'version: 1.0',
     'agents:',
@@ -391,7 +391,7 @@ test('a comment at indent 2 between agent blocks is preserved, not swallowed as 
     '    - agent-coordination',
     '    - worktrees',
     '  # --- apollo ---',
-    '  hermes:',
+    '  brontes:',
     '    skills:',
     '    - simplify',
     '',
@@ -412,7 +412,7 @@ test('a comment at indent 2 between agent blocks is preserved, not swallowed as 
  * instead of leaving a duplicate grant behind it.
  */
 test('an indent-4 comment between grants is still rejected and never duplicated', () => {
-  const grants = { zeus: ['agent-coordination', 'worktrees'], hermes: ['simplify'] }
+  const grants = { zeus: ['agent-coordination', 'worktrees'], brontes: ['simplify'] }
   const fixture = malformedFixture([
     '    - agent-coordination',
     '    # keep this?',
@@ -490,12 +490,12 @@ test('--check fails on a perturbed grant and the rebuild restores the exact byte
       '    skills:\n    - clonedeps\n',
       '    skills:\n    - simplify\n',
     )
-    assert.notEqual(perturbed, clean, 'the fixture must contain the hermes grant list')
+    assert.notEqual(perturbed, clean, 'the fixture must contain the brontes grant list')
     writeFileSync(join(base, ROUTING_PATH), perturbed, 'utf8')
 
     const checked = run(base, ['--check'])
     assert.equal(checked.status, 1, '--check must fail when routing.yml grants drift')
-    assert.match(checked.stderr, /\[DRIFT\] src\/routing\.yml agents\.hermes\.skills differs/)
+    assert.match(checked.stderr, /\[DRIFT\] src\/routing\.yml agents\.brontes\.skills differs/)
     assert.equal(
       readFileSync(join(base, ROUTING_PATH), 'utf8'),
       perturbed,

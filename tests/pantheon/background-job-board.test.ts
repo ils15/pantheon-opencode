@@ -305,7 +305,7 @@ async function main() {
     assert.equal(board.canDispatch('apollo'), false) // at limit
 
     // Different agent is not blocked
-    assert.ok(board.canDispatch('hermes'))
+    assert.ok(board.canDispatch('brontes'))
   })
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -614,12 +614,12 @@ async function main() {
     const tmpDir = mkdtempSync(join(tmpdir(), 'board-atomic-'))
     try {
       const board = new BackgroundJobBoard({ signalDir: tmpDir })
-      const job = await board.registerLaunch(makeLaunch({ agent: 'hermes' }))
+      const job = await board.registerLaunch(makeLaunch({ agent: 'brontes' }))
       await board.updateStatus({ taskID: job.taskID, state: 'error', error: 'fail' })
 
       // The .tmp file should be gone (renamed to .signal.json)
-      const tmpFile = join(tmpDir, 'her-1.signal.tmp')
-      const signalFile = join(tmpDir, 'her-1.signal.json')
+      const tmpFile = join(tmpDir, 'bro-1.signal.tmp')
+      const signalFile = join(tmpDir, 'bro-1.signal.json')
       assert.equal(existsSync(tmpFile), false, 'tmp file should be gone after rename')
       assert.ok(existsSync(signalFile), 'signal file should exist')
     } finally {

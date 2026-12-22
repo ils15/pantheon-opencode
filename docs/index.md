@@ -12,7 +12,7 @@ of repeating it.
 | If you want to… | Read |
 |---|---|
 | Build your first real project end-to-end (scaffold → UI → skills → deploy → metrics) | [First Project Guide](guides/first-project.md) |
-| Build a zero-dependency, testable CLI tool with the Fast Lane (`@hermes` / `spawn_ephemeral`) | [Fast CLI Utility](guides/cli-tool.md) |
+| Build a zero-dependency, testable CLI tool with the Fast Lane (`@brontes` / `spawn_ephemeral`) | [Fast CLI Utility](guides/cli-tool.md) |
 | Know exactly what each of the 8 canonical agents can and cannot do | [Agent Capability Matrix](AGENT-CAPABILITY-MATRIX.md) |
 | Master structured planning, Mermaid DAGs, and interactive approvals | [Deepwork Blueprint](guides/deepwork.md) |
 | Inspect images and screenshots without prompt clutter or artifacts | [Pantheon Vision](guides/vision.md) |
@@ -38,6 +38,7 @@ of repeating it.
 
 | Topic | Page |
 |---|---|
+| Use Pantheon from an external autonomous agent | [External Agents](guides/external-agents.md) |
 | MCP setup, entrypoints, allowlists, and pins | [MCP](MCP.md) |
 | Every shipped MCP tool, including `pantheon_cost` | [MCP Tools](mcp-tools.md) |
 | Memory stores, TTL, size caps, and session goals | [Memory](MEMORY.md) |

@@ -70,7 +70,7 @@ function samplePlan(): DeepworkPlan {
       {
         id: 'T02',
         title: 'Implementação do gerador de token JWT',
-        agent: 'hermes',
+        agent: 'brontes',
         phase: 2,
         state: 'in_progress',
         depends_on: ['T01'],
@@ -87,7 +87,7 @@ function samplePlan(): DeepworkPlan {
       {
         id: 'T03',
         title: 'Middleware de validação de rota',
-        agent: 'hermes',
+        agent: 'brontes',
         phase: 2,
         state: 'pending',
         depends_on: ['T02'],
@@ -494,7 +494,7 @@ describe('pantheon_deepwork Tool execution', () => {
         { id: 'D06', question: 'Concorrência?', options: ['Single', 'Worker pool'] },
         { id: 'D07', question: 'Poisoning?', options: ['Nenhum', 'Tamanho e SSRF'] },
         { id: 'D08', question: 'DLQ?', options: ['Flag', 'Tabela separada'] },
-        { id: 'D09', question: 'Isolamento?', options: ['Ownership estrito: Demeter e Hermes'] }, // 1 option!
+        { id: 'D09', question: 'Isolamento?', options: ['Ownership estrito: Demeter e Brontes'] }, // 1 option!
       ]
 
       const tasks = [
@@ -512,7 +512,7 @@ describe('pantheon_deepwork Tool execution', () => {
         {
           id: 'T02',
           title: 'Core Dispatcher',
-          agent: 'hermes',
+          agent: 'brontes',
           phase: 2,
           depends_on: ['T01'],
           criteria: ['pytest tests/test_dispatcher.py -q'],
@@ -551,7 +551,7 @@ describe('pantheon_deepwork Tool execution', () => {
 
       const t02 = loaded.tasks.find((t) => t.id === 'T02')
       assert.ok(t02)
-      assert.equal(t02.agent, 'hermes')
+      assert.equal(t02.agent, 'brontes')
       assert.equal(t02.acceptance.length, 1)
       assert.equal(t02.acceptance[0].check, 'pytest tests/test_dispatcher.py -q')
       assert.equal(t02.acceptance[0].kind, 'test')
@@ -567,7 +567,7 @@ describe('pantheon_deepwork Tool execution', () => {
           action: 'resolve_decision',
           slug,
           decisionId: 'D09',
-          choice: 'Ownership estrito: Demeter e Hermes',
+          choice: 'Ownership estrito: Demeter e Brontes',
         },
         {},
       )

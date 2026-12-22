@@ -23,7 +23,7 @@ test('Zeus instructions enforce proactive project-scoped skill decision flow', (
   // Terminal commands ban & Specialist execution
   assert.match(zeus, /NEVER ask the user to type terminal commands/i)
   assert.match(zeus, /Automated Specialist Execution/i)
-  assert.match(zeus, /dispatch an execution specialist with bash permitted \(@hermes\)/i)
+  assert.match(zeus, /dispatch an execution specialist with bash permitted \(@brontes\)/i)
   assert.match(zeus, /one command per skill sequentially chained with `&&`/i)
 
   // Prompt Refinery & >> trigger
@@ -49,11 +49,11 @@ test('Zeus instructions enforce proactive project-scoped skill decision flow', (
 })
 
 test('Specialists are instructed to read SKILL.md before writing code', () => {
-  const hermes = read('../src/agents/hermes.md')
+  const brontes = read('../src/agents/brontes.md')
   const aphrodite = read('../src/agents/aphrodite.md')
   const demeter = read('../src/agents/demeter.md')
 
-  assert.match(hermes, /read its `SKILL\.md` first/i)
+  assert.match(brontes, /read its `SKILL\.md` first/i)
   assert.match(aphrodite, /read its `SKILL\.md` before writing code/i)
   assert.match(demeter, /read its `SKILL\.md` before generating migrations/i)
 })

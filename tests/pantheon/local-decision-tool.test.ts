@@ -16,12 +16,12 @@ import type {
 const policy: LocalDecisionPolicy = {
   agents: {
     zeus: {
-      canDelegateTo: ['hermes'],
+      canDelegateTo: ['brontes'],
       canReceiveDelegation: true,
       capabilities: ['memory_recall'],
       skills: [],
     },
-    hermes: {
+    brontes: {
       canDelegateTo: ['apollo'],
       canReceiveDelegation: true,
       capabilities: [],
@@ -33,7 +33,7 @@ const policy: LocalDecisionPolicy = {
 
 const input: LocalOrchestrationInput = {
   schemaVersion: 1,
-  candidateAgents: ['hermes'],
+  candidateAgents: ['brontes'],
   domain: null,
   candidateSkillIds: [],
   candidateResourceIds: [],
@@ -57,7 +57,7 @@ async function testV1ToolRequiresHostReportedZeusAndDoesNotDispatch(): Promise<v
     },
   })
 
-  const deniedText = await tool.execute(input, { agent: 'hermes' } as never)
+  const deniedText = await tool.execute(input, { agent: 'brontes' } as never)
   assert.equal(JSON.parse(deniedText).reasonCode, 'CALLER_NOT_ZEUS')
   assert.equal(policyLoads, 0)
   const missingIdentityText = await tool.execute(input, {} as never)
@@ -67,7 +67,7 @@ async function testV1ToolRequiresHostReportedZeusAndDoesNotDispatch(): Promise<v
   const resultText = await tool.execute(input, { agent: 'zeus' } as never)
   const result = JSON.parse(resultText)
   assert.equal(result.decision, 'recommend')
-  assert.equal(result.agent, 'hermes')
+  assert.equal(result.agent, 'brontes')
   assert.equal(result.action, 'advisory_only')
   assert.equal(Object.hasOwn(result, 'dispatch'), false)
   assert.equal(policyLoads, 1)
@@ -97,7 +97,7 @@ async function testV2DefinitionHasStructuredSchemaAndZeusExecutionGuard(): Promi
   const result = await definition.execute(input as unknown as Record<string, unknown>, {
     agent: 'zeus',
   })
-  assert.equal(JSON.parse(result.output).agent, 'hermes')
+  assert.equal(JSON.parse(result.output).agent, 'brontes')
 }
 
 async function testAmbiguityStaysLocalInSanitizedProviderReadyChild(): Promise<void> {

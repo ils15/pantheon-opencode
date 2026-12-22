@@ -39,6 +39,7 @@
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { canonicalAgentName } from './agent-names.mjs'
 import { PANTHEON_AGENTS } from './delegation-policy.ts'
 import {
   type DesignEvidenceInput,
@@ -188,10 +189,10 @@ export function parseWorkflowManifest(
   let entryAgent = ''
   if (typeof data.entryAgent !== 'string' || data.entryAgent === '') {
     errors.push('entryAgent: must be a non-empty string')
-  } else if (!agents.has(data.entryAgent) && !archetypes.has(data.entryAgent)) {
+  } else if (!agents.has(canonicalAgentName(data.entryAgent)) && !archetypes.has(data.entryAgent)) {
     errors.push(`entryAgent: unknown agent '${data.entryAgent}'`)
   } else {
-    entryAgent = data.entryAgent
+    entryAgent = canonicalAgentName(data.entryAgent)
   }
 
   const inputs = parseInputs(data.inputs, errors)
@@ -338,7 +339,10 @@ function parseStages(
       errors.push(`stages[${i}]: exactly one of agent/archetype is required`)
       return
     }
-    if (hasAgent && (typeof entry.agent !== 'string' || !agents.has(entry.agent))) {
+    if (
+      hasAgent &&
+      (typeof entry.agent !== 'string' || !agents.has(canonicalAgentName(entry.agent)))
+    ) {
       errors.push(`stages[${i}].agent: unknown agent '${String(entry.agent)}'`)
       return
     }

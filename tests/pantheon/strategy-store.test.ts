@@ -221,7 +221,7 @@ test('S4-2 three successes promote to proven, three failures above 0.6 become an
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     const rec = recordStrategyRun(dir, {
       strategyId: 'parallel-fanout',
-      agent: 'hermes',
+      agent: 'brontes',
       success: true,
       stepKey: `wave-a-${attempt}`,
       attempt,
@@ -238,7 +238,7 @@ test('S4-2 three successes promote to proven, three failures above 0.6 become an
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     recordStrategyRun(dir, {
       strategyId: 'serial-retry',
-      agent: 'hermes',
+      agent: 'brontes',
       success: false,
       stepKey: `serial-${attempt}`,
       attempt,
@@ -335,7 +335,7 @@ test('S4-3 decay is ~0.5 at 45 days and 0 at 90+ days', () => {
   const realNow = new Date()
   recordStrategyRun(dir, {
     strategyId: 'aged',
-    agent: 'hermes',
+    agent: 'brontes',
     success: true,
     createdAt: iso(new Date(realNow.getTime() - 45 * DAY_MS)),
   })
@@ -369,13 +369,13 @@ test('S4-4 prune drops expired runs and enforces max-rows while keeping aggregat
 
   recordStrategyRun(dir, {
     strategyId: 'stale',
-    agent: 'hermes',
+    agent: 'brontes',
     success: true,
     createdAt: iso(new Date(now.getTime() - 45 * DAY_MS)),
   })
   recordStrategyRun(dir, {
     strategyId: 'fresh',
-    agent: 'hermes',
+    agent: 'brontes',
     success: false,
     createdAt: iso(now),
   })
@@ -435,7 +435,7 @@ test('S4-4b every 50th insert prunes automatically and the payload reports it', 
   for (let i = 0; i < 50; i += 1) {
     last = recordStrategyRun(dir, {
       strategyId: 'churn',
-      agent: 'hermes',
+      agent: 'brontes',
       success: true,
       stepKey: `churn-${i}`,
       createdAt: old,
@@ -479,7 +479,7 @@ test('S4-5 a seeded memory is still returned by memory_search after the strategy
   for (let i = 0; i < 3; i += 1) {
     recordStrategyRun(dir, {
       strategyId: 'parallel-fanout',
-      agent: 'hermes',
+      agent: 'brontes',
       success: true,
       summary: 'parallel fan-out over independent verification slices',
       createdAt: new Date().toISOString(),
@@ -522,7 +522,7 @@ test('S4-6 an FTS5 BM25 query returns success_rate and decay', () => {
   for (let attempt = 1; attempt <= 4; attempt += 1) {
     recordStrategyRun(dir, {
       strategyId: 'slice-verify',
-      agent: 'hermes',
+      agent: 'brontes',
       success: attempt <= 3,
       summary: 'slice verification before fan-out with ordered waves',
       createdAt: iso(now),
@@ -565,7 +565,7 @@ test('S4-7 a Themis BLOCK forces success=0 and increments objections exactly onc
 
   const recorded = recordStrategyRun(dir, {
     strategyId: 'fast-merge',
-    agent: 'hermes',
+    agent: 'brontes',
     success: true,
     stepKey: 'step-7',
     attempt: 1,
@@ -599,7 +599,7 @@ test('S4-7 a Themis BLOCK forces success=0 and increments objections exactly onc
   // BLOCK on record (no later attach) is applied immediately.
   const direct = recordStrategyRun(dir, {
     strategyId: 'fast-merge',
-    agent: 'hermes',
+    agent: 'brontes',
     success: true,
     stepKey: 'step-7',
     attempt: 2,
@@ -620,12 +620,12 @@ test('S4-7 a Themis BLOCK forces success=0 and increments objections exactly onc
   // Review verdict value validation is the tool's job, but an unknown verdict
   // must not be able to touch aggregates.
   assert.equal(
-    recordStrategyRunSafe(dir, { strategyId: '  ', agent: 'hermes', success: true }).ok,
+    recordStrategyRunSafe(dir, { strategyId: '  ', agent: 'brontes', success: true }).ok,
     false,
   )
   const badVerdict = recordStrategyRunSafe(dir, {
     strategyId: 'fast-merge',
-    agent: 'hermes',
+    agent: 'brontes',
     success: true,
     themisVerdict: 'MAYBE',
   })
@@ -644,7 +644,7 @@ test('N2 a step-less BLOCK refuses to guess instead of demoting an unrelated str
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     recordStrategyRun(dir, {
       strategyId: 'prod-merge',
-      agent: 'hermes',
+      agent: 'brontes',
       success: true,
       stepKey: `pm-${attempt}`,
       attempt: 1,
@@ -653,7 +653,7 @@ test('N2 a step-less BLOCK refuses to guess instead of demoting an unrelated str
   }
   recordStrategyRun(dir, {
     strategyId: 'spike-docs',
-    agent: 'hermes',
+    agent: 'brontes',
     success: true,
     stepKey: 'sd-1',
     attempt: 1,
@@ -663,7 +663,7 @@ test('N2 a step-less BLOCK refuses to guess instead of demoting an unrelated str
   const beforeHit = queryStrategies(dir, { strategyId: 'prod-merge', now }).results[0]
   assert.equal(beforeHit?.status, 'proven')
 
-  const ambiguous = attachThemisVerdict(dir, { verdict: 'BLOCK', agent: 'hermes', now })
+  const ambiguous = attachThemisVerdict(dir, { verdict: 'BLOCK', agent: 'brontes', now })
   assert.equal(ambiguous.ok, true)
   assert.equal(ambiguous.attached, false)
   assert.equal(ambiguous.reason, 'ambiguous_target')
@@ -741,7 +741,7 @@ test('N1 a concurrent BLOCK cannot be double-counted (target read inside the wri
   const dir = workspace()
   recordStrategyRun(dir, {
     strategyId: 'race-strategy',
-    agent: 'hermes',
+    agent: 'brontes',
     success: true,
     stepKey: 'race',
     attempt: 1,
@@ -832,7 +832,7 @@ test('N4 objections count a blocked run once across verdict transitions', () => 
 
   recordStrategyRun(dir, {
     strategyId: 'transition',
-    agent: 'hermes',
+    agent: 'brontes',
     success: true,
     stepKey: 'n4',
     attempt: 1,
@@ -860,7 +860,7 @@ test('N4 objections count a blocked run once across verdict transitions', () => 
   // Another blocked run is a new objection.
   recordStrategyRun(dir, {
     strategyId: 'transition',
-    agent: 'hermes',
+    agent: 'brontes',
     success: true,
     stepKey: 'n4b',
     attempt: 1,
@@ -912,7 +912,7 @@ test('N6 a summary is capped at 4 KiB and reports that it was truncated', () => 
 
   const long = recordStrategyRun(dir, {
     strategyId: 'long-summary',
-    agent: 'hermes',
+    agent: 'brontes',
     success: true,
     summary: 'x'.repeat(10_000),
     createdAt: iso(now),
@@ -923,7 +923,7 @@ test('N6 a summary is capped at 4 KiB and reports that it was truncated', () => 
   // Multibyte input is cut on a code-point boundary, never mid-character.
   const multibyte = recordStrategyRun(dir, {
     strategyId: 'multibyte-summary',
-    agent: 'hermes',
+    agent: 'brontes',
     success: true,
     summary: 'é'.repeat(4000),
     createdAt: iso(now),
@@ -935,7 +935,7 @@ test('N6 a summary is capped at 4 KiB and reports that it was truncated', () => 
 
   const short = recordStrategyRun(dir, {
     strategyId: 'short-summary',
-    agent: 'hermes',
+    agent: 'brontes',
     success: true,
     summary: 'small',
     createdAt: iso(now),
@@ -978,7 +978,7 @@ test('N7 a failed migration rolls back the whole batch and the recorder reports 
 
   const recorded = recordStrategyRunSafe(dir, {
     strategyId: 'after-failed-migration',
-    agent: 'hermes',
+    agent: 'brontes',
     success: true,
   })
   assert.equal(recorded.ok, false)
@@ -993,7 +993,7 @@ test('M1 an unversioned store with a runs table is repaired, not reported health
   const db = openStrategyDb(dir)
   recordStrategyRun(dir, {
     strategyId: 'm1-strategy',
-    agent: 'hermes',
+    agent: 'brontes',
     success: true,
     stepKey: 'm1',
     attempt: 1,
@@ -1067,7 +1067,7 @@ test('M2 an unattributable APPROVE writes no objection', () => {
   // Ambiguous + non-BLOCK writes nothing either.
   recordStrategyRun(dir, {
     strategyId: 'm2-a',
-    agent: 'hermes',
+    agent: 'brontes',
     success: true,
     stepKey: 'm2-a',
     attempt: 1,
@@ -1075,13 +1075,13 @@ test('M2 an unattributable APPROVE writes no objection', () => {
   })
   recordStrategyRun(dir, {
     strategyId: 'm2-b',
-    agent: 'hermes',
+    agent: 'brontes',
     success: true,
     stepKey: 'm2-b',
     attempt: 1,
     createdAt: iso(now),
   })
-  const ambiguousApprove = attachThemisVerdict(dir, { verdict: 'APPROVE', agent: 'hermes', now })
+  const ambiguousApprove = attachThemisVerdict(dir, { verdict: 'APPROVE', agent: 'brontes', now })
   assert.equal(ambiguousApprove.attached, false)
   assert.equal(ambiguousApprove.reason, 'ambiguous_target')
   assert.equal(ambiguousApprove.unattributedObjectionId, undefined)
@@ -1143,7 +1143,7 @@ test('recordStrategyRunSafe reports a failed write instead of throwing', () => {
 
   const result = recordStrategyRunSafe(dir, {
     strategyId: 'unwritable',
-    agent: 'hermes',
+    agent: 'brontes',
     success: true,
   })
   assert.equal(result.ok, false)
@@ -1165,7 +1165,7 @@ test('complete_step records a success run; the verification failure branch recor
       action: 'init_step',
       stepKey: 's4-ok',
       objective: 'ship it',
-      agent: 'hermes',
+      agent: 'brontes',
       taskType: 'feature',
     },
     ctx,
@@ -1185,10 +1185,10 @@ test('complete_step records a success run; the verification failure branch recor
   assert.equal(done.ok, true)
   const strategy = done.strategy as Json
   assert.equal(strategy.recorded, true)
-  assert.equal(strategy.strategyId, deriveStrategyKey('hermes', 'feature'))
+  assert.equal(strategy.strategyId, deriveStrategyKey('brontes', 'feature'))
   assert.equal(strategy.runId, 's4-ok:1')
 
-  const okHit = queryStrategies(dir, { strategyId: deriveStrategyKey('hermes', 'feature') })
+  const okHit = queryStrategies(dir, { strategyId: deriveStrategyKey('brontes', 'feature') })
   assert.equal(okHit.results[0]?.attempts, 1)
   assert.equal(okHit.results[0]?.successes, 1)
 
@@ -1198,7 +1198,7 @@ test('complete_step records a success run; the verification failure branch recor
   assert.equal((repeat.strategy as Json).recorded, false)
   assert.equal((repeat.strategy as Json).reason, 'already_done')
   assert.equal(
-    queryStrategies(dir, { strategyId: deriveStrategyKey('hermes', 'feature') }).results[0]
+    queryStrategies(dir, { strategyId: deriveStrategyKey('brontes', 'feature') }).results[0]
       ?.attempts,
     1,
   )
@@ -1210,7 +1210,7 @@ test('complete_step records a success run; the verification failure branch recor
       action: 'init_step',
       stepKey: 's4-bad',
       objective: 'break it',
-      agent: 'hermes',
+      agent: 'brontes',
       taskType: 'bugfix',
     },
     ctx,
@@ -1245,7 +1245,7 @@ test('complete_step records a success run; the verification failure branch recor
         action: 'init_step',
         stepKey,
         objective: 'break it again',
-        agent: 'hermes',
+        agent: 'brontes',
         taskType: 'bugfix',
       },
       ctx,
@@ -1268,7 +1268,7 @@ test('complete_step records a success run; the verification failure branch recor
     assert.equal(failed.ok, false)
   }
 
-  const badHit = queryStrategies(dir, { strategyId: deriveStrategyKey('hermes', 'bugfix') })
+  const badHit = queryStrategies(dir, { strategyId: deriveStrategyKey('brontes', 'bugfix') })
   assert.equal(badHit.results[0]?.attempts, 3, 'one run per terminal failure, not per attempt')
   assert.equal(badHit.results[0]?.successes, 0)
   assert.equal(badHit.results[0]?.status, 'anti_pattern')
@@ -1277,8 +1277,8 @@ test('complete_step records a success run; the verification failure branch recor
 test('a Themis BLOCK verdict attaches to the latest run through the review tool', async () => {
   const dir = workspace()
   recordStrategyRun(dir, {
-    strategyId: deriveStrategyKey('hermes', 'feature'),
-    agent: 'hermes',
+    strategyId: deriveStrategyKey('brontes', 'feature'),
+    agent: 'brontes',
     success: true,
     stepKey: 'step-review',
     attempt: 1,
@@ -1299,7 +1299,7 @@ test('a Themis BLOCK verdict attaches to the latest run through the review tool'
   assert.equal(strategy.forcedSuccessZero, true)
   assert.equal(strategy.objections, 1)
 
-  const hit = queryStrategies(dir, { strategyId: deriveStrategyKey('hermes', 'feature') })
+  const hit = queryStrategies(dir, { strategyId: deriveStrategyKey('brontes', 'feature') })
     .results[0]
   assert.equal(hit?.successes, 0)
   assert.equal(hit?.objections, 1)

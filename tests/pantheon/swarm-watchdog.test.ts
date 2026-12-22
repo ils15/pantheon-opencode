@@ -33,7 +33,7 @@ test('SwarmWatchdog detects stalled running jobs with exponential backoff and ca
     await board.registerLaunch({
       taskID: 'task-stall-1',
       parentSessionID: 'ses-parent',
-      agent: 'hermes',
+      agent: 'brontes',
       description: 'Implement API endpoint',
     })
 
@@ -136,8 +136,8 @@ test('SwarmWatchdog detects circular wait cycles and posts [deadlock] alert with
   })
 
   try {
-    recordWaitEdge('hermes', 'themis')
-    recordWaitEdge('themis', 'hermes')
+    recordWaitEdge('brontes', 'themis')
+    recordWaitEdge('themis', 'brontes')
 
     // First check: posts [deadlock]
     await watchdog.checkOnce()
@@ -147,7 +147,7 @@ test('SwarmWatchdog detects circular wait cycles and posts [deadlock] alert with
     )
     assert.equal(msgs.length, 1)
     assert.ok(msgs[0]?.body.includes('[deadlock]'))
-    assert.ok(msgs[0]?.mentions.includes('hermes'))
+    assert.ok(msgs[0]?.mentions.includes('brontes'))
     assert.ok(msgs[0]?.mentions.includes('themis'))
 
     // Within backoff (5s < 10s): suppressed
@@ -181,13 +181,13 @@ test('SwarmWatchdog detects circular wait cycles and posts [deadlock] alert with
 
     // Re-introduce 3-node cycle -> alerts again
     recordWaitEdge('themis', 'apollo')
-    recordWaitEdge('apollo', 'hermes')
+    recordWaitEdge('apollo', 'brontes')
     await watchdog.checkOnce()
     await new Promise((r) => setTimeout(r, 30))
     msgs = readBoardMessages(dir, { channel: 'swarm' }).messages.filter((m) => m.tag === 'deadlock')
     assert.equal(msgs.length, 3)
   } finally {
-    clearWaitEdge('hermes')
+    clearWaitEdge('brontes')
     clearWaitEdge('themis')
     clearWaitEdge('apollo')
     watchdog.stop()

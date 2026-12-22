@@ -11,6 +11,38 @@ Canonical reference for Pantheon agents. Lists every tool across the 5 native MC
 
 Pantheon provides 5 native MCP servers. See below for full tool registries.
 
+### Node bridge signatures
+
+The default server, `pantheon-mcp` (`src/mcp/pantheon-mcp-server.mjs`), accepts exactly the arguments below. `?` marks an optional argument. The memory, code-mode and vision sections further down describe the deprecated Python servers, whose argument names differ.
+
+| Tool | Arguments | Read-only |
+|---|---|---|
+| `code_index` | `path?, force?` | No |
+| `code_query` | `query, kind?, limit?` | Yes |
+| `code_neighbors` | `target, direction?` | Yes |
+| `memory_store` | `namespace, key, value, metadata?, expires_at?` | No |
+| `memory_search` | `query, namespace?, top_k?, limit?` | Yes |
+| `memory_recall` | `namespace, key` | Yes |
+| `memory_forget` | `namespace, key` | No |
+| `memory_list` | `namespace?, limit?` | Yes |
+| `memory_stats` | none | Yes |
+| `memory_link` | `from_type, from_id, edge, to_type, to_id` | No |
+| `memory_traverse` | `from_type, from_id, max_depth?` | Yes |
+| `context_save` | `session_id, content, namespace?` | No |
+| `context_get` | `session_id, namespace?` | Yes |
+| `goal_create` | `id?, title, criteria?` | No |
+| `goal_get` | `id?` | Yes |
+| `goal_update` | `id, status?, notes?` | No |
+| `goal_done` | `id, summary?` | No |
+| `persistence_save` | `namespace, key, payload` | No |
+| `persistence_load` | `namespace, key` | Yes |
+| `persistence_list` | `namespace` | Yes |
+| `execute_code_script` | `script, args?` | No |
+| `approve_code_script` | `script` | No |
+| `vision_describe` | `image_path, prompt?` | No |
+
+`vision_describe` does not analyze images on this server. It answers that the native plugin tool must be used.
+
 ### pantheon-resources (read-only)
 
 Read-only resource server. No tools — read resources directly via `pantheon://` URIs using `read_mcp_resource`.
@@ -148,7 +180,7 @@ These are exact per-agent `mcp_tools.pantheon-memory` frontmatter grants:
 |----------|-------------------------------|
 | Apollo, Athena | `[memory_search, code_query, code_neighbors]` |
 | Iris | `[memory_recall, memory_store, memory_search, memory_forget, memory_list, memory_stats]` |
-| Aphrodite, Demeter, Hermes, Themis, Zeus | `[memory_search]` |
+| Aphrodite, Demeter, Brontes, Themis, Zeus | `[memory_search]` |
 
 Only Apollo and Athena receive `code_query` and `code_neighbors`; no agent
 receives any other `code_*` tool, including `code_index`. Zeus and all other
@@ -232,7 +264,7 @@ The server also registers `pantheon://code-mode/scripts` and
 | `execute_code_script` | `(script_name: str, args?: list[str], json_output?: bool)` | Run an approved script from `.pantheon/code-mode/`. Returns a plain-text summary, or with `json_output=true` a structured dict with `stdout`, `stderr`, `exit_code`, `duration_ms`, `timed_out` and frontmatter metadata | Agents that grant `pantheon-code-mode: [execute_code_script]` |
 | `approve_code_script` | `(script_name: str, json_output?: bool)` | Record or refresh the script's SHA-256 in the approval manifest. Execution is opt-in: only approved scripts whose hash matches run | No bundled agent — see [Unreachable by any agent](#unreachable-by-any-agent) |
 
-**Agents granted:** `aphrodite`, `demeter`, `hermes`, `iris`
+**Agents granted:** `aphrodite`, `demeter`, `brontes`, `iris`
 
 **Agents without a grant:** `apollo`, `athena`, `themis`, `zeus`
 
@@ -244,7 +276,7 @@ records that `execute_code_script` was removed and that execution is delegated.
 **Use cases by agent** (illustrative, not exhaustive):
 | Agent | Typical scripts |
 |-------|----------------|
-| hermes | `pytest`, `ruff check`, `ruff format`, Docker/CI/hotfix scripts |
+| brontes | `pytest`, `ruff check`, `ruff format`, Docker/CI/hotfix scripts |
 | aphrodite | Focused tests for the changed surface; full `npm test` only when the scope or risk warrants it; `biome check` |
 | demeter | `alembic upgrade head && pytest` |
 | iris | Memory-bank / ADR maintenance scripts |
@@ -296,7 +328,7 @@ MCP servers listed above.
 decomposition that keeps failing.
 
 - **Identity.** `strategy_id` is free-form (the step ledger derives
-  `<agent>:<taskType>`, e.g. `hermes:feature`). Run ids default to
+  `<agent>:<taskType>`, e.g. `brontes:feature`). Run ids default to
   `<stepKey>:<attempt>`; a duplicate run id is ignored and reported
   (`recorded: false`, `reason: "duplicate_run_id"`).
 - **Ladder (D02, evaluated at query time).** `proven` needs ≥3 attempts and a

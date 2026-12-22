@@ -108,7 +108,7 @@ export function composeRoster(input: ComposeRosterInput = {}): RosterEntry[] {
 
 /**
  * Entries `caller` may route to under the delegation matrix: canonical via
- * `isCallerAllowedToTarget` (zeus->any; athena/hermes->apollo; counselor
+ * `isCallerAllowedToTarget` (zeus->any; athena/brontes->apollo; counselor
  * depth-1 consult only when explicitly scoped), project/ephemeral zeus-only.
  */
 export function filterRoutableAgents(

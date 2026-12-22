@@ -122,6 +122,7 @@
     "src/plugins/tui/**",
     "!src/plugins/tui/node_modules/**",
     "src/skills/**",
+    "integrations/**",
     "prompts/**",
     "!**/__pycache__/**",
     "!**/*.pyc"

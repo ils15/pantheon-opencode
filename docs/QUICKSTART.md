@@ -85,10 +85,10 @@ For new features, enhancements, and structured workflows:
 @zeus Implement an authentication middleware with JWT verification, rate limiting, and unit tests.
 ```
 **How Coordinator (`Zeus`) routes work:**
-- **Fast-Track Bypass:** Clear, bounded edits bypass planning and go straight to `Builder (Hermes)` or `UI/UX (Aphrodite)`.
+- **Fast-Track Bypass:** Clear, bounded edits bypass planning and go straight to `Builder (Brontes)` or `UI/UX (Aphrodite)`.
 - **Architectural Planning:** Complex multi-part tasks are routed to `Planner (Athena)` for phased blueprinting.
 - **Interactive Question Gate:** Any open design decisions (`decisions_needed`) trigger OpenCode's native interactive `question` tool with marked `(Recommended)` defaults.
-- **TDD Implementation:** After approval, `Coordinator (Zeus)` dispatches `Builder (Hermes)` in TDD mode (RED -> GREEN -> REFACTOR) and `Reviewer (Themis)` for read-only compliance audit.
+- **TDD Implementation:** After approval, `Coordinator (Zeus)` dispatches `Builder (Brontes)` in TDD mode (RED -> GREEN -> REFACTOR) and `Reviewer (Themis)` for read-only compliance audit.
 
 ### B. Heavy Multi-Phase Projects via `/pantheon-deepwork`
 For 10+ turns, multi-session tasks, or complex refactorings requiring persistent checkpoints:
@@ -104,14 +104,14 @@ For high-impact architectural trade-offs, technology evaluations, or security ar
 ```text
 /pantheon Should we use Server-Sent Events (SSE) or WebSockets for the live notifications feed?
 ```
-- Dispatches 2-3 specialists (e.g. `@athena`, `@hermes`, `@themis`) in parallel in a single turn.
-- Resolves divergences using domain authority precedence (Themis for Security, Demeter for DB, Hermes for API, Athena for Modularity).
+- Dispatches 2-3 specialists (e.g. `@athena`, `@brontes`, `@themis`) in parallel in a single turn.
+- Resolves divergences using domain authority precedence (Themis for Security, Demeter for DB, Brontes for API, Athena for Modularity).
 - Returns a single, assertive synthesis with clear recommendations.
 
 ### D. Direct Specialist Invocations with `@`
-- **`Builder (Hermes)` (`@hermes` — Backend, Infra & Fast Execution):** Direct backend/infra fixes and implementation in TDD (or temporary single-task subagents for isolated micro-edits):
+- **`Builder (Brontes)` (`@brontes` — Backend, Infra & Fast Execution):** Direct backend/infra fixes and implementation in TDD (or temporary single-task subagents for isolated micro-edits):
   ```text
-  @hermes Fix the import path error in src/server.ts and update the port binding.
+  @brontes Fix the import path error in src/server.ts and update the port binding.
   ```
 - **`Explorer (Apollo)` (`@apollo` — Read-Only Codebase Scout):** For deep codebase exploration, tracing references, and finding code locations without edit risk:
   ```text
@@ -139,7 +139,7 @@ flowchart TD
     Zeus -->|"Native interactive question tool"| User
     User -.->|"Selected Choice with (Recommended)"| Zeus
 
-    Zeus -->|"TDD Implementation"| Specialists["🛠️ Specialists (@hermes, @aphrodite, @demeter)"]
+    Zeus -->|"TDD Implementation"| Specialists["🛠️ Specialists (@brontes, @aphrodite, @demeter)"]
     Specialists -->|"Submit for independent audit"| Themis["⚖️ @themis (Auditor)"]
     Themis -->|"PASS / Complete validation"| Zeus
     Zeus -->|"Final delivery with token & cost telemetry"| User

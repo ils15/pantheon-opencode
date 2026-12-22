@@ -11,7 +11,7 @@
 
 ```mermaid
 graph TD
-    T1["T1: Modelo e Testes Unitários (@hermes)"] --> T2["T2: HTTP Routes e Stream CSV (@hermes)"]
+    T1["T1: Modelo e Testes Unitários (@brontes)"] --> T2["T2: HTTP Routes e Stream CSV (@brontes)"]
     T2 --> T3["T3: UI React & Acessibilidade (@aphrodite)"]
     T3 --> T4["T4: Auditoria de Segurança & Linter (@themis)"]
 
@@ -27,8 +27,8 @@ graph TD
 
 | ID | Especialista | Tarefa | Portão | Status | Evidência |
 |---|---|---|:---:|:---:|---|
-| **T1** | `@hermes` | Especificar modelo de métricas e testes unitários | `test` | ✅ Concluído | `node --test tests/metrics-api.test.mjs` (0 errors) |
-| **T2** | `@hermes` | Implementar rotas HTTP e streaming CSV | `test` | ✅ Concluído | Headers `Content-Type: text/csv` validados |
+| **T1** | `@brontes` | Especificar modelo de métricas e testes unitários | `test` | ✅ Concluído | `node --test tests/metrics-api.test.mjs` (0 errors) |
+| **T2** | `@brontes` | Implementar rotas HTTP e streaming CSV | `test` | ✅ Concluído | Headers `Content-Type: text/csv` validados |
 | **T3** | `@aphrodite` | Componente de UI com Tailwind e WCAG AA | `lint` | ✅ Concluído | Sem erros de contraste ou roles ARIA ausentes |
 | **T4** | `@themis` | Auditoria de segurança e linting pré-merge | `audit` | ✅ Concluído | Veredicto `PASS` emitido |
 

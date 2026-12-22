@@ -23,6 +23,7 @@ import { lstat, mkdir, open, rename, unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { z } from 'zod'
+import { canonicalAgentName, canonicalAgentRecord } from './agent-names.mjs'
 import { KNOWN_AGENTS } from './model-agents.ts'
 import {
   isSupportedModelChoice,
@@ -453,7 +454,7 @@ export async function readV2ActivePresetRaw(
 }
 
 function normalizeAgentName(value: string): string {
-  return value.trim().toLowerCase()
+  return canonicalAgentName(value.trim().toLowerCase())
 }
 
 function validateAgent(agent: string): string {
@@ -576,6 +577,7 @@ function ensureActivePresetShape(
   ) {
     overrides.agents = {}
   }
+  overrides.agents = canonicalAgentRecord(overrides.agents as Record<string, unknown>)
   return out
 }
 
@@ -799,9 +801,10 @@ async function resolvePerAgentStatus(options: ModelCommandOptions): Promise<{
           (merged as { reasoning_effort?: string }).reasoning_effort ??
           (merged as { variant?: string }).variant
         // Determine origin: file overrides > file preset > env
-        const fileOverrides = (resolved.overrides as { agents?: Record<string, unknown> } | null)
-          ?.agents
-        if (resolved.source === 'file' && fileOverrides && Object.hasOwn(fileOverrides, key)) {
+        const fileOverrides = canonicalAgentRecord(
+          (resolved.overrides as { agents?: Record<string, unknown> } | null)?.agents ?? {},
+        )
+        if (resolved.source === 'file' && Object.hasOwn(fileOverrides, key)) {
           origin = 'override'
         } else if (resolved.source === 'env') {
           origin = 'env'

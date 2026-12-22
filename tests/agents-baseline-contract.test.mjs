@@ -32,23 +32,25 @@ function instructionBody(source) {
 
 test('language standards remain available only in their matching agent prompts', () => {
   const instructions = readInstructions()
-  const hermes = generateAgentPrompt('hermes', read('../src/agents/hermes.md'), instructions)
+  const brontes = generateAgentPrompt('brontes', read('../src/agents/brontes.md'), instructions)
   const aphrodite = generateAgentPrompt(
     'aphrodite',
     read('../src/agents/aphrodite.md'),
     instructions,
   )
   assert.ok(
-    hermes.includes(instructionBody(read('../src/instructions/backend-standards.instructions.md'))),
+    brontes.includes(
+      instructionBody(read('../src/instructions/backend-standards.instructions.md')),
+    ),
   )
   assert.ok(
     aphrodite.includes(
       instructionBody(read('../src/instructions/frontend-standards.instructions.md')),
     ),
   )
-  assert.ok(!generated.includes('Backend Development Standards (Hermes)'))
+  assert.ok(!generated.includes('Backend Development Standards (Brontes)'))
   assert.ok(!generated.includes('Frontend Development Standards (Aphrodite)'))
-  assert.ok(!globalArtifact.includes('Backend Development Standards (Hermes)'))
+  assert.ok(!globalArtifact.includes('Backend Development Standards (Brontes)'))
   assert.ok(!globalArtifact.includes('Frontend Development Standards (Aphrodite)'))
 })
 
@@ -268,7 +270,7 @@ test('context compression relies on native compaction and explicit checkpoints',
     /compress-inline\.py|execute_code_script|priority scoring/i,
   )
 
-  for (const agent of ['aphrodite', 'demeter', 'hermes']) {
+  for (const agent of ['aphrodite', 'demeter', 'brontes']) {
     const source = read(`../src/agents/${agent}.md`)
     assert.doesNotMatch(source, /compress-inline\.py|Inline Compression/)
   }

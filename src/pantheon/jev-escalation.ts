@@ -30,7 +30,7 @@
  * ## Rails (all local, no Jev call involved)
  *
  * Three independent local rails force the verdict to `main` regardless of the
- * reported complexity — mirroring the hermes discipline that a wrong `cheap`
+ * reported complexity — mirroring the brontes discipline that a wrong `cheap`
  * costs task quality while a wrong `main` only costs tokens:
  *
  * 1. **Risk words** ({@link J3_RISK_WORDS}, exported as a fixture for tests):
@@ -75,6 +75,7 @@
  */
 
 import { createHash } from 'node:crypto'
+import { canonicalAgentName } from './agent-names.mjs'
 import { observeShadow, type ShadowSink } from './decision-shadow.ts'
 import {
   DENIED_DELEGATION_TARGETS,
@@ -204,7 +205,7 @@ export function subagentDispatchTarget(
   if (!isRecord(input)) return undefined
   const agent = input.agent
   if (typeof agent !== 'string') return undefined
-  const normalized = agent.trim().toLowerCase()
+  const normalized = canonicalAgentName(agent.trim().toLowerCase())
   if (PANTHEON_AGENTS.has(normalized)) return normalized
   // Custom project targets classify only when the injected resolver
   // predicate vouches for them (default: unseen). Denylisted built-ins

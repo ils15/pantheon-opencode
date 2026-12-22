@@ -1001,7 +1001,7 @@ export declare function dispatchPanelMarker(state: DelegationState | string, fra
  *  the value is cut to the cell's own width (never to the line's length, so one
  *  long cell cannot squeeze its neighbours out of alignment). Pure. */
 export declare function dispatchPanelCell(value: unknown, width: number): string;
-/** One list row: `⠋ hermes       plan   $0.09  14m34s`. The agent cell absorbs
+/** One list row: `⠋ brontes       plan   $0.09  14m34s`. The agent cell absorbs
  *  the width difference (down to `DISPATCH_PANEL_MIN_AGENT_WIDTH`), so a narrow
  *  panel truncates the label rather than the numbers; the cost column grows by
  *  itself for a sub-cent value so the row never spends more than its budget.

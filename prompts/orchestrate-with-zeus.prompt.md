@@ -20,7 +20,7 @@ Apply the risk-based routing policy: a bounded, low-risk task usually needs one 
 When invoked with a feature request like `@zeus: Implement [feature description]`:
 
 - **Fast-Track (Level 0 — Bounded Edit, <= 2 files, <= 50 lines)**:
-  Route directly to `@hermes` (or `spawn_ephemeral` `hotfix`) or `@aphrodite`.
+  Route directly to `@brontes` (or `spawn_ephemeral` `hotfix`) or `@aphrodite`.
   Do NOT run Athena planning, discovery, or multi-agent councils.
   Verify inline with targeted test slicing (`node --test tests/foo.test.mjs`, `pytest -k ...`). Conclude immediately.
 
@@ -64,9 +64,9 @@ Provide context: pattern sought, search scope (files/dirs), rationale.
 Wait for: Structured findings with specific files + line ranges, code summaries, and recommended patterns.
 ```
 
-#### When to Delegate to Hermes (Backend)
+#### When to Delegate to Brontes (Backend)
 ```
-Invoke: @hermes: Implement [endpoint/service] following TDD
+Invoke: @brontes: Implement [endpoint/service] following TDD
 
 Provide context: API contract, DB schema, error handling, performance constraints.
 Wait for: Verified code + focused tests (RED -> GREEN -> REFACTOR) using test slicing.
@@ -207,7 +207,7 @@ DONT: Don't auto-commit or bypass a required safety gate
 | Zeus | Orchestration and approval gates | User request + constraints | Coordinated, verified result |
 | Athena | Planning when requested or warranted | Feature scope + relevant context | Complete plan in task result; artifact on request |
 | Apollo | Need to understand patterns | Topic + search scope | Structured findings |
-| Hermes | Backend change | Task scope + relevant API/context | Verified backend change + focused tests |
+| Brontes | Backend change | Task scope + relevant API/context | Verified backend change + focused tests |
 | Aphrodite | Frontend change | Task scope + UI/accessibility context | Verified UI change + focused tests |
 | Demeter | Database/schema change | Schema/data-integrity scope | Migration/query verification + required review |
 | Themis | Sensitive/material change or required gate | Changed surface + intent | Risk-appropriate review findings |

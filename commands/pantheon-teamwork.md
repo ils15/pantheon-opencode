@@ -14,7 +14,7 @@ agent: zeus
 
 ### Dynamic routing (no fixed roster walk)
 - Compose candidates dynamically: canonical roster (8) + validated project agents (`.opencode/agents`) + `routing.yml` agents + ephemeral archetypes, weighted by strategy-store calibration (proven preferred; `anti_pattern` excluded).
-- Enforce the caller→target matrix at every hop (zeus → any; athena/hermes → apollo only). Project/ephemeral spawns are zeus-only. `general`/`explore` are always denied for Pantheon callers.
+- Enforce the caller→target matrix at every hop (zeus → any; athena/brontes → apollo only). Project/ephemeral spawns are zeus-only. `general`/`explore` are always denied for Pantheon callers.
 - Plan work as waves over the DAG: tasks in one wave must have disjoint `ownedFiles` (file-lease disjointness); overlaps are sequentialized into the next wave. Cycles fail closed.
 - All coordination is public on the board `swarm` channel with `#seq` slots — no DMs.
 

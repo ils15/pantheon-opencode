@@ -47,7 +47,7 @@ Use alerts to highlight background context, efficiency gains, and safety gates (
 - `> [!CAUTION]` High-risk actions that could cause data loss or security vulnerabilities.
 
 ### 2. Native Mermaid Diagrams
-Include a visual flowchart (`flowchart TD` / `graph LR` / `sequenceDiagram` / `stateDiagram-v2` / `erDiagram`) visualizing the execution graph, agent handoffs, and verification gates before code changes begin. Quote node labels containing parentheses or brackets (e.g., `B["Phase 1 (@hermes)"]`) and avoid HTML tags inside labels so both CLI and OpenCode Desktop render cleanly.
+Include a visual flowchart (`flowchart TD` / `graph LR` / `sequenceDiagram` / `stateDiagram-v2` / `erDiagram`) visualizing the execution graph, agent handoffs, and verification gates before code changes begin. Quote node labels containing parentheses or brackets (e.g., `B["Phase 1 (@brontes)"]`) and avoid HTML tags inside labels so both CLI and OpenCode Desktop render cleanly.
 
 ### 3. Quantitative Diagnostics, Clickable Links & No Chat Duplication
 Provide real metrics and direct navigation rather than vague prose:
@@ -57,7 +57,7 @@ Provide real metrics and direct navigation rather than vague prose:
 
 ### 4. Sliced Actionable Phases
 Every implementation phase lists:
-- Assigned specialist (`@hermes`, `@aphrodite`, `@demeter`, etc.)
+- Assigned specialist (`@brontes`, `@aphrodite`, `@demeter`, etc.)
 - Specific affected files (exact paths, no vague placeholders)
 - Exact verification command (e.g. `node --test tests/foo.test.mjs`, `pytest -k ...`)
 - Clear exit criteria and acceptance checklist

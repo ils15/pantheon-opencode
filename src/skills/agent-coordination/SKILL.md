@@ -22,7 +22,7 @@ Route tasks to optimized agents based on category instead of specifying agents m
 | Category | Agent | Use For |
 |----------|-------|---------|
 | **Deep** | Athena | Complex planning, architecture |
-| **Quick** | Apollo, Hermes (`spawn_ephemeral` `hotfix`) | Fast fixes, codebase search |
+| **Quick** | Apollo, Brontes (`spawn_ephemeral` `hotfix`) | Fast fixes, codebase search |
 | **Ultrabrain** | Zeus | Multi-agent orchestration, model routing |
 
 ---
@@ -48,7 +48,7 @@ Route tasks to optimized agents based on category instead of specifying agents m
 ```
 PARALLEL EXECUTION — Phase 2
 Running simultaneously:
-- @hermes   → backend tests   → .tmp/IMPL-phase2-hermes.md
+- @brontes  → backend tests   → .tmp/IMPL-phase2-brontes.md
 - @aphrodite → frontend       → .tmp/IMPL-phase2-aphrodite.md
 - @demeter  → migrations      → .tmp/IMPL-phase2-demeter.md
 Themis reviews all three after completion.

@@ -41,7 +41,7 @@ When confronting architectural crossroads, technology evaluations, or security t
   - **Security / Auth:** `@themis` has veto power over vulnerable designs.
   - **Database / Schema:** `@demeter` carries authoritative weight on query performance and transaction safety.
   - **Frontend / UX / A11y:** `@aphrodite` governs user interface responsiveness and accessibility.
-  - **API / Backend / Infra:** `@hermes` governs contract consistency, transport schemas, and deployment isolation.
+  - **API / Backend / Infra:** `@brontes` governs contract consistency, transport schemas, and deployment isolation.
   - **Architecture / Modularity:** `@athena` governs separation of concerns.
 - **Recorded dissent:** Zeus judges and does not participate; when the synthesis contradicts an
   evidenced position, the dissent is written to the board with its `#seq` and reason, never silently.

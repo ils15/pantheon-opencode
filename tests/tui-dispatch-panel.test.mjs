@@ -1094,7 +1094,7 @@ test('peek & live activity: panel detail shows active tool, files touched and sn
         {
           id: 'ses_child_live',
           parentID: 'ses_root',
-          agent: 'hermes',
+          agent: 'brontes',
           model: 'hy4-flash-free',
           cost: 0.01,
           time: { created: 1000, updated: 5000 },
@@ -1115,7 +1115,7 @@ test('peek & live activity: panel detail shows active tool, files touched and sn
                 state: {
                   status: 'running',
                   metadata: { sessionID: 'ses_child_live' },
-                  input: { agent: 'hermes', description: 'Criar helper' },
+                  input: { agent: 'brontes', description: 'Criar helper' },
                 },
               },
             ],

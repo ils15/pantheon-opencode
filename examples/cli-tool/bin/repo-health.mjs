@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Fast-path CLI built by @talos and @hermes.
+ * Fast-path CLI built by @talos and @brontes.
  * Zero-dependency, sub-second execution, diagnostic health report.
  */
 

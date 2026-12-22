@@ -16,6 +16,7 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { appendFile, mkdir, readFile } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
+import { canonicalAgentName } from './agent-names.mjs'
 import type { BackgroundJobBoard, BackgroundJobRecord } from './background-job-board.ts'
 import { type BoardMessageEventPayload, type BoardMessageTag, getSharedBus } from './bus.ts'
 import { getSharedBoard } from './shared-board.ts'
@@ -298,7 +299,7 @@ export function resolveBoardThreadsPath(workspaceDir: string, createDir = false)
 }
 
 function normalizeAgentToken(value: string): string {
-  return value.trim().replace(/^@/, '').toLowerCase()
+  return canonicalAgentName(value.trim().replace(/^@/, '').toLowerCase())
 }
 
 export function isBoardMessageTag(value: unknown): value is BoardMessageTag {
@@ -310,8 +311,7 @@ export function extractBoardMentions(body: string): string[] {
   const seen = new Set<string>()
   const matches = body.matchAll(/(?:^|[\s(])@([a-zA-Z0-9][a-zA-Z0-9_-]{0,63})/g)
   for (const match of matches) {
-    const token = match[1]?.toLowerCase()
-    if (token) seen.add(token)
+    if (match[1]) seen.add(normalizeAgentToken(match[1]))
   }
   return Array.from(seen)
 }

@@ -17,7 +17,7 @@ writes `.env` and never injects top-level `model`/`small_model` into `opencode.j
 ## Usage
 
 - `/pantheon-model status` or `/pantheon-model show` — list 8 canonical agents
-  (`zeus`, `athena`, `apollo`, `hermes`, `aphrodite`, `demeter`, `themis`, `iris`)
+  (`zeus`, `athena`, `apollo`, `brontes`, `aphrodite`, `demeter`, `themis`, `iris`)
   with effective `model`, `effort`, and origin (`preset` | `override` | `env` | `none`)
   and the active preset, without showing secrets.
 - `/pantheon-model` (no args) — defaults to `status` (list active per-agent overrides).

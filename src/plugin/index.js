@@ -128,6 +128,21 @@ import path5 from "node:path";
 import { fileURLToPath as fileURLToPath7 } from "node:url";
 import { define } from "@opencode-ai/plugin/v2/promise";
 
+// src/pantheon/agent-names.mjs
+var LEGACY_AGENT_NAMES = Object.freeze({ hermes: "brontes" });
+function canonicalAgentName(name) {
+  return Object.hasOwn(LEGACY_AGENT_NAMES, name) ? LEGACY_AGENT_NAMES[name] : name;
+}
+function canonicalAgentRecord(record2) {
+  const out = {};
+  for (const [name, value] of Object.entries(record2)) {
+    const current = canonicalAgentName(name);
+    if (current !== name && Object.hasOwn(record2, current)) continue;
+    out[current] = value;
+  }
+  return out;
+}
+
 // src/pantheon/host-capabilities.ts
 function safeRecord(value) {
   try {
@@ -2520,7 +2535,7 @@ var UPDATE_TRANSITIONS = {
 };
 var AGENT_PREFIXES = {
   apollo: "apo",
-  hermes: "her",
+  brontes: "bro",
   aphrodite: "aph",
   demeter: "dem",
   themis: "the",
@@ -2595,7 +2610,8 @@ var BackgroundJobBoard = class {
    * Register a new job launch.
    * The job starts in the `running` state with a generated alias.
    */
-  async registerLaunch(input) {
+  async registerLaunch(launch) {
+    const input = { ...launch, agent: canonicalAgentName(launch.agent) };
     if (!this.canDispatch(input.agent)) {
       throw new Error(
         `Concurrency limit reached for agent "${input.agent}" (${this.getRunningCount(input.agent)} running, max ${this.options.maxConcurrentPerAgent})`
@@ -3373,7 +3389,7 @@ function resolveBoardThreadsPath(workspaceDir, createDir = false) {
   return resolveConfinedBoardFile(workspaceDir, "threads.json", createDir);
 }
 function normalizeAgentToken(value) {
-  return value.trim().replace(/^@/, "").toLowerCase();
+  return canonicalAgentName(value.trim().replace(/^@/, "").toLowerCase());
 }
 function isBoardMessageTag(value) {
   return typeof value === "string" && VALID_TAGS.has(value);
@@ -3382,8 +3398,7 @@ function extractBoardMentions(body) {
   const seen = /* @__PURE__ */ new Set();
   const matches = body.matchAll(/(?:^|[\s(])@([a-zA-Z0-9][a-zA-Z0-9_-]{0,63})/g);
   for (const match of matches) {
-    const token = match[1]?.toLowerCase();
-    if (token) seen.add(token);
+    if (match[1]) seen.add(normalizeAgentToken(match[1]));
   }
   return Array.from(seen);
 }
@@ -4209,7 +4224,7 @@ var PANTHEON_AGENTS = /* @__PURE__ */ new Set([
   "zeus",
   "athena",
   "apollo",
-  "hermes",
+  "brontes",
   "aphrodite",
   "demeter",
   "themis",
@@ -4301,7 +4316,7 @@ var V2SubagentOriginRegistry = class {
 function agentName(value) {
   if (typeof value !== "string") return void 0;
   const valueNormalized = value.trim().toLowerCase();
-  return valueNormalized.length === 0 ? void 0 : valueNormalized;
+  return valueNormalized.length === 0 ? void 0 : canonicalAgentName(valueNormalized);
 }
 function v2ResourceTarget(resource) {
   if (typeof resource === "string") return agentName(resource);
@@ -4314,7 +4329,7 @@ function isCallerAllowedToTarget(caller, target, options) {
   if (normalizedCaller === void 0 || normalizedTarget === void 0) return false;
   if (DENIED_DELEGATION_TARGETS.has(normalizedTarget)) return false;
   if (isCounselorConsult(normalizedCaller, normalizedTarget, options)) return true;
-  return normalizedCaller === "zeus" || (normalizedCaller === "athena" || normalizedCaller === "hermes") && normalizedTarget === "apollo";
+  return normalizedCaller === "zeus" || (normalizedCaller === "athena" || normalizedCaller === "brontes") && normalizedTarget === "apollo";
 }
 function evaluateV2Delegation(event, session, existingStatus, origin, options) {
   const isAllowedNonCanonicalTarget2 = options?.isAllowedNonCanonicalTarget ?? (() => false);
@@ -4389,7 +4404,7 @@ function assessDeepWorkNeed(input) {
 }
 function assessParallelization(input) {
   const streams = typeof input.independentWorkstreams === "number" && Number.isFinite(input.independentWorkstreams) ? Math.max(1, Math.floor(input.independentWorkstreams)) : 1;
-  if (input.sharedContextHeavy && streams < 2) {
+  if (input.sharedContextHeavy) {
     return {
       parallelize: false,
       recommendedWorkers: 1,
@@ -4406,9 +4421,9 @@ function assessParallelization(input) {
   }
   if (input.needsContextIsolation) {
     return {
-      parallelize: true,
-      recommendedWorkers: 2,
-      reason: "Context isolation requested (broad discovery, noisy output, or independent review): use isolated subagent"
+      parallelize: false,
+      recommendedWorkers: 1,
+      reason: "Context isolation requested (broad discovery, noisy output, or independent review): use one isolated subagent"
     };
   }
   return {
@@ -4468,7 +4483,7 @@ function selectDelegationWorkflow(input) {
       defaultSkill: "fast-path-execution",
       preferSkillOverPersona: true,
       skipAthenaPlanning: true,
-      skipCouncil: !parallelization.parallelize,
+      skipCouncil: true,
       deepWork,
       parallelization,
       cacheStrategy: cacheStrategy2,
@@ -4484,8 +4499,9 @@ function selectDelegationWorkflow(input) {
     workflow: "deep-track",
     defaultSkill: "spec-driven-development",
     preferSkillOverPersona: true,
-    skipAthenaPlanning: false,
-    skipCouncil: !parallelization.parallelize,
+    // Athena is explicit-request only (src/agents/zeus.md); size and risk buy review, not a plan.
+    skipAthenaPlanning: input.explicitPlanRequested !== true,
+    skipCouncil: true,
     deepWork,
     parallelization,
     cacheStrategy,
@@ -6387,17 +6403,17 @@ var KNOWN_AGENTS = [
   "zeus",
   "athena",
   "apollo",
-  "hermes",
+  "brontes",
   "aphrodite",
   "demeter",
   "themis",
   "iris"
 ];
 var RETIRED_AGENT_ALIASES = Object.freeze({
-  talos: { role: "hotfix", baseAgent: "hermes", readOnly: false },
-  prometheus: { role: "infra-ci", baseAgent: "hermes", readOnly: false },
-  hephaestus: { role: "ai-pipeline", baseAgent: "hermes", readOnly: false },
-  nyx: { role: "observability", baseAgent: "hermes", readOnly: false },
+  talos: { role: "hotfix", baseAgent: "brontes", readOnly: false },
+  prometheus: { role: "infra-ci", baseAgent: "brontes", readOnly: false },
+  hephaestus: { role: "ai-pipeline", baseAgent: "brontes", readOnly: false },
+  nyx: { role: "observability", baseAgent: "brontes", readOnly: false },
   gaia: { role: "geospatial", baseAgent: "apollo", readOnly: true },
   mnemosyne: { role: "memory-adr", baseAgent: "iris", readOnly: false }
 });
@@ -6414,7 +6430,7 @@ function denied(reason) {
 function normalizeAgentName(value) {
   if (typeof value !== "string") return void 0;
   const normalized = value.trim().toLowerCase();
-  return normalized === "" ? void 0 : normalized;
+  return normalized === "" ? void 0 : canonicalAgentName(normalized);
 }
 function scalarValue(raw) {
   const value = raw.trim();
@@ -6893,7 +6909,7 @@ var PANTHEON_AGENT_CATALOG = Object.freeze([
     description: "Read-only investigation, geospatial/domain discovery scout."
   },
   {
-    id: "hermes",
+    id: "brontes",
     description: "Backend (FastAPI, Python), infrastructure, AI pipeline, observability, and hotfix specialist."
   },
   { id: "aphrodite", description: "Frontend specialist: React, TypeScript, WCAG." },
@@ -7780,25 +7796,25 @@ var EPHEMERAL_ARCHETYPES = Object.freeze(
   {
     hotfix: {
       role: "hotfix",
-      baseAgent: "hermes",
+      baseAgent: "brontes",
       readOnly: false,
       description: "Bounded hotfixes, typos, and surgical style fixes."
     },
     "infra-ci": {
       role: "infra-ci",
-      baseAgent: "hermes",
+      baseAgent: "brontes",
       readOnly: false,
       description: "Docker, CI pipelines, deployment, and infra configuration."
     },
     "ai-pipeline": {
       role: "ai-pipeline",
-      baseAgent: "hermes",
+      baseAgent: "brontes",
       readOnly: false,
       description: "AI pipelines, RAG, embeddings, and vector store integration."
     },
     observability: {
       role: "observability",
-      baseAgent: "hermes",
+      baseAgent: "brontes",
       readOnly: false,
       description: "Tracing, telemetry, metrics, and cost/latency instrumentation."
     },
@@ -7989,7 +8005,7 @@ async function spawnEphemeralWorker(input) {
       ok: false,
       workerId: `eph-${input.stepKey}`,
       role: rawRole,
-      baseAgent: input.readOnly === true ? "apollo" : "hermes",
+      baseAgent: input.readOnly === true ? "apollo" : "brontes",
       stepKey: input.stepKey,
       worktreeCleaned: false,
       error: "role must match ^[a-z0-9][a-z0-9-]{0,31}$"
@@ -7998,8 +8014,8 @@ async function spawnEphemeralWorker(input) {
   const archetype = resolveEphemeralArchetype(rawRole);
   const role = archetype?.role ?? rawRole;
   const effectiveReadOnly = input.readOnly ?? archetype?.readOnly ?? false;
-  const defaultBase = input.readOnly !== void 0 ? input.readOnly ? "apollo" : "hermes" : archetype?.baseAgent ?? (effectiveReadOnly ? "apollo" : "hermes");
-  const baseAgent = typeof input.baseAgent === "string" && input.baseAgent.trim() ? input.baseAgent.trim().replace(/^@/, "").toLowerCase() : defaultBase;
+  const defaultBase = input.readOnly !== void 0 ? input.readOnly ? "apollo" : "brontes" : archetype?.baseAgent ?? (effectiveReadOnly ? "apollo" : "brontes");
+  const baseAgent = typeof input.baseAgent === "string" && input.baseAgent.trim() ? canonicalAgentName(input.baseAgent.trim().replace(/^@/, "").toLowerCase()) : defaultBase;
   const failEarly = (error) => ({
     ok: false,
     workerId: `eph-${input.stepKey}`,
@@ -10357,8 +10373,10 @@ var CANONICAL_AGENT_MD_FILES = Object.freeze([
   "aphrodite.md",
   "apollo.md",
   "athena.md",
+  "brontes.md",
   "demeter.md",
   "hermes.md",
+  // name of brontes.md before 2.10
   "iris.md",
   "themis.md",
   "zeus.md"
@@ -12449,7 +12467,7 @@ function computeEffectiveStatus(attempts, successes, policy) {
   return "candidate";
 }
 function deriveStrategyKey(agent, taskType) {
-  const normalizedAgent = agent.trim() || "unknown";
+  const normalizedAgent = canonicalAgentName(agent.trim()) || "unknown";
   const normalizedTask = (taskType ?? "").trim() || "general";
   return `${normalizedAgent}:${normalizedTask}`;
 }
@@ -12637,10 +12655,63 @@ function ensureStrategySchema(db) {
     from
   };
 }
+function canonicalStrategyId(strategyId) {
+  const separator = strategyId.indexOf(":");
+  if (separator < 0) return strategyId;
+  return canonicalAgentName(strategyId.slice(0, separator)) + strategyId.slice(separator);
+}
+function renameLegacyStrategyAgents(db) {
+  for (const [legacy, current] of Object.entries(LEGACY_AGENT_NAMES)) {
+    const present = db.prepare(
+      `SELECT 1 FROM strategy_stats WHERE agent = ?
+         UNION ALL SELECT 1 FROM strategy_runs WHERE agent = ?
+         UNION ALL SELECT 1 FROM strategy_docs WHERE agent = ? LIMIT 1`
+    ).get(legacy, legacy, legacy);
+    if (!present) continue;
+    const newId = `CASE WHEN strategy_id LIKE '${legacy}:%'
+      THEN '${current}' || substr(strategy_id, ${legacy.length + 1}) ELSE strategy_id END`;
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec(`
+        UPDATE strategy_runs SET strategy_id = ${newId}, agent = '${current}'
+          WHERE agent = '${legacy}';
+        UPDATE strategy_objections SET strategy_id = ${newId}, agent = '${current}'
+          WHERE agent = '${legacy}';
+        INSERT INTO strategy_stats (strategy_id, agent, attempts, successes, objections,
+            files_total, duration_ms_total, status, first_seen, last_seen)
+          SELECT ${newId}, '${current}', attempts, successes, objections,
+            files_total, duration_ms_total, status, first_seen, last_seen
+          FROM strategy_stats WHERE agent = '${legacy}'
+          ON CONFLICT(strategy_id, agent) DO UPDATE SET
+            attempts = attempts + excluded.attempts,
+            successes = successes + excluded.successes,
+            objections = objections + excluded.objections,
+            files_total = files_total + excluded.files_total,
+            duration_ms_total = duration_ms_total + excluded.duration_ms_total,
+            first_seen = min(first_seen, excluded.first_seen),
+            last_seen = max(last_seen, excluded.last_seen);
+        DELETE FROM strategy_stats WHERE agent = '${legacy}';
+        UPDATE OR IGNORE strategy_docs SET strategy_id = ${newId}, agent = '${current}'
+          WHERE agent = '${legacy}';
+        DELETE FROM strategy_docs WHERE agent = '${legacy}';
+      `);
+      const renamed = db.prepare("SELECT strategy_id FROM strategy_stats WHERE agent = ?").all(current);
+      for (const row of renamed) recomputeStoredStatus(db, row.strategy_id, current);
+      db.exec("COMMIT");
+    } catch (err) {
+      try {
+        db.exec("ROLLBACK");
+      } catch {
+      }
+      throw err;
+    }
+  }
+}
 var ensuredHandles = /* @__PURE__ */ new WeakMap();
 function openStrategyDb(workspaceDir) {
   const db = openMemoryDb(workspaceDir);
   if (!ensuredHandles.has(db)) ensuredHandles.set(db, ensureStrategySchema(db));
+  renameLegacyStrategyAgents(db);
   return db;
 }
 var insertCounters = /* @__PURE__ */ new WeakMap();
@@ -12705,8 +12776,8 @@ function clampInt(value, fallback, min, max) {
   return Math.max(min, Math.min(max, Math.floor(value)));
 }
 function recordStrategyRun(workspaceDir, input) {
-  const strategyId = typeof input.strategyId === "string" ? input.strategyId.trim() : "";
-  const agent = typeof input.agent === "string" ? input.agent.trim() : "";
+  const strategyId = typeof input.strategyId === "string" ? canonicalStrategyId(input.strategyId.trim()) : "";
+  const agent = typeof input.agent === "string" ? canonicalAgentName(input.agent.trim()) : "";
   if (!strategyId) throw new Error("strategyId is required");
   if (!agent) throw new Error("agent is required");
   if (typeof input.success !== "boolean") throw new Error("success must be a boolean");
@@ -12951,8 +13022,8 @@ function queryStrategies(workspaceDir, options = {}) {
   const policy = resolveStrategyPolicy(env);
   const now = options.now ?? /* @__PURE__ */ new Date();
   const limit = clampInt(options.limit, 10, 1, 100);
-  const strategyId = options.strategyId?.trim() || null;
-  const agent = options.agent?.trim() || null;
+  const strategyId = canonicalStrategyId(options.strategyId?.trim() ?? "") || null;
+  const agent = canonicalAgentName(options.agent?.trim() ?? "") || null;
   const statusFilter = options.status && options.status !== "all" ? options.status : null;
   try {
     const db = openStrategyDb(workspaceDir);
@@ -13128,8 +13199,8 @@ function attachThemisVerdict(workspaceDir, input) {
   }
   const policy = resolveStrategyPolicy();
   const stepKey = input.stepKey?.trim() || null;
-  const strategyId = input.strategyId?.trim() || null;
-  const agent = input.agent?.trim() || null;
+  const strategyId = canonicalStrategyId(input.strategyId?.trim() ?? "") || null;
+  const agent = canonicalAgentName(input.agent?.trim() ?? "") || null;
   const now = input.now ?? /* @__PURE__ */ new Date();
   const nowIso = now.toISOString();
   try {
@@ -14863,7 +14934,11 @@ function readLedgerFileAtPath(filePath, options = {}) {
   if (!candidate || typeof candidate.steps !== "object" || candidate.steps === null) {
     throw corruptError('no "steps" object');
   }
-  return { version: 1, steps: candidate.steps };
+  const steps = candidate.steps;
+  for (const step of Object.values(steps)) {
+    if (typeof step?.agent === "string") step.agent = canonicalAgentName(step.agent);
+  }
+  return { version: 1, steps };
 }
 function readStepLedger(workspaceDir, options = {}) {
   return readLedgerFileAtPath(resolveLedgerPath(workspaceDir), options);
@@ -15200,7 +15275,7 @@ function enforceCallerTargetMatrix(context, targetAgent, action, stepKey) {
       error: "delegation_denied",
       caller,
       target,
-      message: `Caller "${caller}" is not allowed to delegate ${action} to "${target}" (zeus -> any; athena/hermes -> apollo only)`
+      message: `Caller "${caller}" is not allowed to delegate ${action} to "${target}" (zeus -> any; athena/brontes -> apollo only)`
     };
   }
   return void 0;
@@ -15454,7 +15529,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
         },
         baseAgent: {
           type: "string",
-          description: "Canonical agent or project .opencode/agents/<name>.md specialist for spawn_ephemeral (default hermes, or apollo when readOnly)"
+          description: "Canonical agent or project .opencode/agents/<name>.md specialist for spawn_ephemeral (default brontes, or apollo when readOnly)"
         },
         readOnly: {
           type: "boolean",
@@ -15652,7 +15727,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
         if (action === "init_step") {
           const objective = typeof input.objective === "string" ? input.objective.trim() : "";
           if (!objective) return jsonResult4({ ok: false, error: "objective is required" });
-          const agent = typeof input.agent === "string" && input.agent.trim() ? input.agent.trim() : "specialist";
+          const agent = typeof input.agent === "string" && input.agent.trim() ? canonicalAgentName(input.agent.trim().replace(/^@/, "")) : "specialist";
           const rawTaskType = input.taskType;
           const taskType = rawTaskType === "feature" || rawTaskType === "bugfix" || rawTaskType === "refactor" || rawTaskType === "chore" ? rawTaskType : void 0;
           const requestedDeps = normalizeDependencies(input.dependsOn);
@@ -15745,7 +15820,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
           if (!launchGate.ok) return jsonResult4({ ...launchGate, stepKey: key });
           const objective = typeof input.objective === "string" && input.objective.trim() ? input.objective.trim() : launchStore.steps[key]?.objective ?? "";
           if (!objective) return jsonResult4({ ok: false, error: "objective is required" });
-          const agent = typeof input.agent === "string" && input.agent.trim() ? input.agent.trim().replace(/^@/, "") : launchStore.steps[key]?.agent ?? "hermes";
+          const agent = typeof input.agent === "string" && input.agent.trim() ? canonicalAgentName(input.agent.trim().replace(/^@/, "")) : launchStore.steps[key]?.agent ?? "brontes";
           const delegationDenial = enforceCallerTargetMatrix(context, agent, "execute_step", key);
           if (delegationDenial) return jsonResult4(delegationDenial);
           const effectiveOwnedFiles = Array.isArray(input.ownedFiles) ? input.ownedFiles.filter(
@@ -15800,7 +15875,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
           if (!launchGate.ok) return jsonResult4({ ...launchGate, stepKey: key });
           const objective = typeof input.objective === "string" && input.objective.trim() ? input.objective.trim() : launchStore.steps[key]?.objective ?? "";
           if (!objective) return jsonResult4({ ok: false, error: "objective is required" });
-          const targetBaseAgent = typeof input.baseAgent === "string" && input.baseAgent.trim() ? input.baseAgent.trim().replace(/^@/, "") : input.readOnly === true ? "apollo" : "hermes";
+          const targetBaseAgent = typeof input.baseAgent === "string" && input.baseAgent.trim() ? input.baseAgent.trim().replace(/^@/, "") : input.readOnly === true ? "apollo" : "brontes";
           const delegationDenial = enforceCallerTargetMatrix(
             context,
             targetBaseAgent,
@@ -18948,8 +19023,9 @@ function globToRegExp(pattern) {
 }
 function matchPermissionRule(rules, agentName2) {
   let matched;
+  const current = canonicalAgentName(agentName2);
   for (const [pattern, action] of Object.entries(rules)) {
-    if (globToRegExp(pattern).test(agentName2)) matched = action;
+    if (globToRegExp(canonicalAgentName(pattern)).test(current)) matched = action;
   }
   return matched;
 }
@@ -19000,7 +19076,7 @@ var ACTION_TOKENS = /* @__PURE__ */ new Set([
 var AGENT_KEYWORDS = Object.freeze({
   athena: ["plan", "planning", "architecture", "architect", "strategy", "spec", "requirements"],
   apollo: ["investigate", "investigation", "research", "discovery", "explore", "find", "search"],
-  hermes: [
+  brontes: [
     "api",
     "backend",
     "fastapi",
@@ -19597,7 +19673,7 @@ var AGENT_SKILL_FALLBACK = Object.freeze({
   athena: ["spec-driven-development", "verification-planning"],
   apollo: ["codemap"],
   themis: ["code-review-checklist", "security-hardening"],
-  hermes: ["incremental-implementation", "tdd-with-agents"],
+  brontes: ["incremental-implementation", "tdd-with-agents"],
   aphrodite: ["incremental-implementation", "visual-review-pipeline"],
   demeter: ["incremental-implementation", "tdd-with-agents"],
   iris: ["artifact-management", "git-workflow-and-versioning", "memory-bank"]
@@ -19680,7 +19756,7 @@ function localDecisionForTest(request, policy, reasonCode) {
   };
 }
 var DOMAIN_LEXICON = [
-  ["hermes", /\b(backend|api|endpoint|rest|graphql|microservice|server|servidor|webhook)\b/i],
+  ["brontes", /\b(backend|api|endpoint|rest|graphql|microservice|server|servidor|webhook)\b/i],
   ["demeter", /\b(database|schema|migration|sql|postgres|sqlite|banco de dados|persist)\w*/i],
   ["aphrodite", /\b(frontend|ui|dashboard|tela|component|componente|layout|acessibilidade)\b/i],
   [
@@ -20301,10 +20377,10 @@ function parseWorkflowManifest(data, options = {}) {
   let entryAgent = "";
   if (typeof data.entryAgent !== "string" || data.entryAgent === "") {
     errors.push("entryAgent: must be a non-empty string");
-  } else if (!agents.has(data.entryAgent) && !archetypes.has(data.entryAgent)) {
+  } else if (!agents.has(canonicalAgentName(data.entryAgent)) && !archetypes.has(data.entryAgent)) {
     errors.push(`entryAgent: unknown agent '${data.entryAgent}'`);
   } else {
-    entryAgent = data.entryAgent;
+    entryAgent = canonicalAgentName(data.entryAgent);
   }
   const inputs = parseInputs(data.inputs, errors);
   const preconditions = parsePreconditions(data.preconditions, errors);
@@ -20434,7 +20510,7 @@ function parseStages(raw, errors, agents, archetypes) {
       errors.push(`stages[${i}]: exactly one of agent/archetype is required`);
       return;
     }
-    if (hasAgent && (typeof entry.agent !== "string" || !agents.has(entry.agent))) {
+    if (hasAgent && (typeof entry.agent !== "string" || !agents.has(canonicalAgentName(entry.agent)))) {
       errors.push(`stages[${i}].agent: unknown agent '${String(entry.agent)}'`);
       return;
     }
@@ -20785,7 +20861,7 @@ ${rawArgs.trim()}` : ""
 function normalizeDelegationAgent(agent) {
   if (typeof agent !== "string") return void 0;
   const normalized = agent.trim().toLowerCase();
-  return normalized === "" ? void 0 : normalized;
+  return normalized === "" ? void 0 : canonicalAgentName(normalized);
 }
 function isDelegationAllowed(callerAgent, targetAgent, permissionTask, options) {
   const caller = normalizeDelegationAgent(callerAgent);
@@ -20798,7 +20874,7 @@ function isDelegationAllowed(callerAgent, targetAgent, permissionTask, options) 
   }
   if (!PANTHEON_AGENTS.has(caller)) return false;
   if (caller === "zeus") return true;
-  return (caller === "athena" || caller === "hermes") && target === "apollo";
+  return (caller === "athena" || caller === "brontes") && target === "apollo";
 }
 function targetFromTool(tool2, args) {
   if (args === null || typeof args !== "object") return void 0;
@@ -20994,7 +21070,7 @@ function createEnforcementGuard(input) {
     if (!blockedTools.has(hook.tool)) return;
     if (!input.getReadOnlySessions().has(hook.sessionID)) return;
     throw new Error(
-      `${prefix}: session ${hook.sessionID} is READ-ONLY \u2014 tool "${hook.tool}" is denied. This session was delegated for investigation only (read-only agent); it cannot modify files, run commands, or spawn subagents. If a write result is needed, dispatch a write-capable agent (e.g. hermes, aphrodite) with native task() instead.`
+      `${prefix}: session ${hook.sessionID} is READ-ONLY \u2014 tool "${hook.tool}" is denied. This session was delegated for investigation only (read-only agent); it cannot modify files, run commands, or spawn subagents. If a write result is needed, dispatch a write-capable agent (e.g. brontes, aphrodite) with native task() instead.`
     );
   };
 }
@@ -29094,7 +29170,7 @@ function resolveActivePreset({
 function buildResolved(defs, name, source, rawFile) {
   const def = defs[name] || {};
   const overrides = rawFile && typeof rawFile === "object" ? rawFile.overrides : null;
-  const agentOverrides = overrides?.agents ?? {};
+  const agentOverrides = canonicalAgentRecord(overrides?.agents ?? {});
   const providerOverrides = overrides?.providers ?? {};
   let vision = def.vision ?? null;
   if (overrides && Object.hasOwn(overrides, "vision")) {
@@ -29183,7 +29259,7 @@ function readPresetFile(candidate, fileSystem = { openSync: openSync5, fstatSync
 }
 function parseOverrides(value, warnings, rejected2) {
   const parsed = {};
-  for (const [agent, raw] of Object.entries(value)) {
+  for (const [agent, raw] of Object.entries(canonicalAgentRecord(value))) {
     if (!KNOWN_AGENTS_SET.has(agent)) {
       warnings.push(
         "Override entry ignored for an unsupported agent; use one of the canonical Pantheon agent IDs."
@@ -29319,7 +29395,7 @@ function readModelConfiguration(options = {}) {
   return { overrides, legacyPresetMarker, warnings };
 }
 function applyModelOverride(agent, override) {
-  if (!KNOWN_AGENTS_SET.has(agent.id) || !override || !isSupportedModelChoice(override.model, override.variant)) {
+  if (!KNOWN_AGENTS_SET.has(canonicalAgentName(agent.id)) || !override || !isSupportedModelChoice(override.model, override.variant)) {
     return;
   }
   const separator = override.model.indexOf("/");
@@ -29338,8 +29414,7 @@ function applyModelOverride(agent, override) {
 }
 function applyModelOverrides(draft, overrides) {
   for (const agent of draft.list()) {
-    if (!KNOWN_AGENTS_SET.has(agent.id)) continue;
-    const override = overrides[agent.id];
+    const override = overrides[canonicalAgentName(agent.id)];
     if (!override) continue;
     draft.update(agent.id, (current) => applyModelOverride(current, override));
   }
@@ -29388,7 +29463,7 @@ function subagentDispatchTarget(event, isAllowedNonCanonicalTarget2) {
   if (!isRecord24(input)) return void 0;
   const agent = input.agent;
   if (typeof agent !== "string") return void 0;
-  const normalized = agent.trim().toLowerCase();
+  const normalized = canonicalAgentName(agent.trim().toLowerCase());
   if (PANTHEON_AGENTS.has(normalized)) return normalized;
   if (DENIED_DELEGATION_TARGETS.has(normalized)) return void 0;
   return isAllowedNonCanonicalTarget2?.(normalized) === true ? normalized : void 0;
@@ -31261,7 +31336,7 @@ ${layers.history.map((h) => h.trim()).join("\n\n")}`
 
 // src/pantheon/reproduction-gate.ts
 var MUTATING_TOOLS = /* @__PURE__ */ new Set(["edit", "write", "hashline_edit", "ast_rewrite", "patch"]);
-var BUGFIX_GATED_AGENTS = /* @__PURE__ */ new Set(["hermes"]);
+var BUGFIX_GATED_AGENTS = /* @__PURE__ */ new Set(["brontes"]);
 function isTestOrReproFile(filePath) {
   const norm = filePath.replace(/\\/g, "/").toLowerCase();
   if (!norm) return false;
@@ -31294,7 +31369,9 @@ function findActiveBugfixStep(cwd, agent, explicitStepKey) {
 function evaluateReproductionGate(params) {
   const toolName = params.tool.trim().toLowerCase();
   if (!MUTATING_TOOLS.has(toolName)) return { allowed: true };
-  const normalizedAgent = (params.agent ?? "").trim().toLowerCase().replace(/^@/, "");
+  const normalizedAgent = canonicalAgentName(
+    (params.agent ?? "").trim().toLowerCase().replace(/^@/, "")
+  );
   if (!BUGFIX_GATED_AGENTS.has(normalizedAgent)) return { allowed: true };
   const activeStep = findActiveBugfixStep(params.cwd, normalizedAgent, params.stepKey);
   if (!activeStep) return { allowed: true };
@@ -33382,7 +33459,7 @@ function createAgentForgeTool(fallbackDir) {
           return jsonResult5({ ok: true, removed: true, name });
         }
         if (action === "create") {
-          if (PANTHEON_AGENTS.has(name) && input.allowOverrideCanonical !== true) {
+          if (PANTHEON_AGENTS.has(canonicalAgentName(name)) && input.allowOverrideCanonical !== true) {
             return jsonResult5({
               ok: false,
               error: `"${name}" is a canonical Pantheon agent. Pass allowOverrideCanonical: true only if you intentionally want a project-local override.`
@@ -37270,7 +37347,7 @@ async function readV2ActivePresetRaw(path6, label, fileSystem = {
   }
 }
 function normalizeAgentName2(value) {
-  return value.trim().toLowerCase();
+  return canonicalAgentName(value.trim().toLowerCase());
 }
 function validateAgent(agent) {
   const normalized = normalizeAgentName2(agent);
@@ -37363,6 +37440,7 @@ function ensureActivePresetShape(raw, fallbackPreset) {
   if (overrides.agents === void 0 || overrides.agents === null || typeof overrides.agents !== "object" || Array.isArray(overrides.agents)) {
     overrides.agents = {};
   }
+  overrides.agents = canonicalAgentRecord(overrides.agents);
   return out;
 }
 function defaultFallbackPreset() {
@@ -37517,8 +37595,10 @@ async function resolvePerAgentStatus(options) {
       if (merged?.model) {
         model = merged.model;
         effort = merged.reasoning_effort ?? merged.variant;
-        const fileOverrides = resolved.overrides?.agents;
-        if (resolved.source === "file" && fileOverrides && Object.hasOwn(fileOverrides, key)) {
+        const fileOverrides = canonicalAgentRecord(
+          resolved.overrides?.agents ?? {}
+        );
+        if (resolved.source === "file" && Object.hasOwn(fileOverrides, key)) {
           origin = "override";
         } else if (resolved.source === "env") {
           origin = "env";
@@ -38057,7 +38137,7 @@ function createReviewVerdictTool(sessionDomain, options) {
         summary: { type: "string", description: "Concise review verdict summary" },
         targetAgent: {
           type: "string",
-          description: "Specialist agent responsible for remediation (e.g. hermes, aphrodite)"
+          description: "Specialist agent responsible for remediation (e.g. brontes, aphrodite)"
         },
         stepKey: { type: "string", description: "Optional associated step-ledger key" },
         reviewId: {
@@ -38128,7 +38208,7 @@ function createReviewVerdictTool(sessionDomain, options) {
       const canApprove = reconciled.canApprove;
       const intentMismatch = reconciled.intentMismatch;
       const reconciliationBlockReason = shouldEnforceReconciliation || rawVerdict === "BLOCK" ? reconciled.blockReason : void 0;
-      const targetAgent = typeof input.targetAgent === "string" && input.targetAgent.trim() ? input.targetAgent.trim().replace(/^@/, "") : "hermes";
+      const targetAgent = typeof input.targetAgent === "string" && input.targetAgent.trim() ? input.targetAgent.trim().replace(/^@/, "") : "brontes";
       const findings = normalizeFindings(input.findings);
       const ctxRec = context ?? {};
       const sessionID = typeof ctxRec.sessionID === "string" ? ctxRec.sessionID : void 0;
@@ -38377,7 +38457,7 @@ function createStrategyTool(fallbackDir) {
         task: { type: "string", description: "Task text used to rank playbook excerpt rules" },
         strategyId: {
           type: "string",
-          description: 'Stable strategy identity (e.g. "hermes:feature" or a decomposition name)'
+          description: 'Stable strategy identity (e.g. "brontes:feature" or a decomposition name)'
         },
         agent: { type: "string", description: "Owning specialist agent" },
         success: { type: "boolean", description: "Whether the step succeeded" },
@@ -39328,6 +39408,18 @@ function transformAgents(draft) {
   try {
     const roster = readCanonicalRoster();
     const rosterIds = new Set(Object.keys(roster));
+    const provisioned = { ...roster };
+    for (const [legacy, current] of Object.entries(LEGACY_AGENT_NAMES)) {
+      const def = roster[current];
+      if (def && !roster[legacy]) {
+        provisioned[legacy] = {
+          ...def,
+          name: legacy,
+          description: `Legacy name of ${current}; removed in 3.0.`,
+          hidden: true
+        };
+      }
+    }
     if (rosterIds.size === 0) {
       markUnsupported("agent-transform-roster");
     }
@@ -39356,7 +39448,7 @@ function transformAgents(draft) {
       }
     } catch {
     }
-    for (const [id, def] of Object.entries(roster)) {
+    for (const [id, def] of Object.entries(provisioned)) {
       if (!seenIds.has(id) && typeof draft.update === "function") {
         try {
           draft.update(id, (current) => {
@@ -39365,6 +39457,7 @@ function transformAgents(draft) {
             current.name = def.name ?? id;
             current.description = def.description ?? "";
             current.mode = id === "zeus" ? "primary" : def.mode ?? "subagent";
+            if (def.hidden === true) current.hidden = true;
             if (def.temperature !== void 0) {
               current.temperature = def.temperature;
               const req = current.request;
@@ -39378,7 +39471,7 @@ function transformAgents(draft) {
                 req.body.reasoning_effort = def.reasoning_effort;
               }
             }
-            const override = rosterOverrides[id];
+            const override = rosterOverrides[canonicalAgentName(id)];
             if (override) {
               applyModelOverride(current, override);
             }
@@ -39397,7 +39490,7 @@ function transformAgents(draft) {
     }
     if (typeof draft.update === "function") {
       for (const agent of agents) {
-        if (!agent?.id || !rosterIds.has(agent.id)) continue;
+        if (!agent?.id || !rosterIds.has(canonicalAgentName(agent.id))) continue;
         try {
           draft.update(agent.id, (current) => {
             try {

@@ -59,7 +59,7 @@ A step may declare prerequisites with `dependsOn`:
   "action": "init_step",
   "stepKey": "b-tests",
   "objective": "Add the ledger dependency tests",
-  "agent": "hermes",
+  "agent": "brontes",
   "dependsOn": ["a-schema"]
 }
 ```
@@ -366,7 +366,7 @@ consolidated into `/pantheon-cockpit`.)
 
 The header is `◈ Dispatch — <session>` (+ `[fullscreen]`) with counters for the
 whole tree (`2 rodando · 70 concluídos · 1 falha · $3.59`; a zero counter is
-omitted) over one row per child — `⠋ hermes     plan   $0.09  14m34s` — running
+omitted) over one row per child — `⠋ brontes    plan   $0.09  14m34s` — running
 first, then most recent activity, with `✓`/`✗`/`○`/`?` for
 completed/failed/interrupted/unknown. The detail pane shows the selected child's
 title or spawning description, short id, model, in/out/reasoning/cache tokens,
@@ -484,10 +484,12 @@ child returns an empty or missing result. Instead of surfacing a silent
 common free-tier failure mode where a child exceeds the uncached-prefill token
 budget and returns nothing.
 
-Background dispatch and status/fan-in facilities are runtime-dependent. When no
-status tool is visible, use synchronous `subagent` dispatch or wait for a
-host-provided completion notification; do not claim deterministic fan-in or job
-recovery without an exposed, verified mechanism.
+Since OpenCode 2.3, `subagent` always runs in the background. The call returns a
+`sessionID` at once, and the parent receives a `<background-result>` message when
+the child goes idle. There is no synchronous mode, so wait for that message
+instead of polling. Pass the `sessionID` to a new `subagent` call to continue the
+same child with its context. Do not claim deterministic fan-in or job recovery
+without an exposed, verified mechanism.
 
 ## Artifacts on the host
 

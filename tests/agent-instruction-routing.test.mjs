@@ -19,38 +19,38 @@ test('applyTo remains a file glob and never acts as an agent selector', () => {
     (instruction) => instruction.file === 'backend-standards.instructions.md',
   )
   assert.equal(backend.applyTo, '**/*.py')
-  assert.deepEqual(backend.agents, ['hermes'])
+  assert.deepEqual(backend.agents, ['brontes'])
   assert.equal(backend.fallback, 'shared')
-  assert.equal(backend.appliesToAgent('hermes'), true)
+  assert.equal(backend.appliesToAgent('brontes'), true)
   assert.equal(backend.appliesToAgent('aphrodite'), false)
 
   const fileOnly = parseInstruction(`---\nname: Python-only example\napplyTo: "**/*.py"\n---\nRule`)
   assert.equal(fileOnly.applyTo, '**/*.py')
   assert.deepEqual(fileOnly.agents, [])
-  assert.equal(fileOnly.appliesToAgent('hermes'), false)
+  assert.equal(fileOnly.appliesToAgent('brontes'), false)
   assert.ok(!generateGlobalAgentsMd([fileOnly]).includes('Python-only example'))
-  assert.ok(!generateAgentPrompt('hermes', 'Hermes prompt', [fileOnly]).includes('Rule'))
+  assert.ok(!generateAgentPrompt('brontes', 'Brontes prompt', [fileOnly]).includes('Rule'))
 })
 
 test('shared global baseline excludes agent-scoped and language-specific instructions', () => {
   const baseline = generateGlobalAgentsMd(instructions)
   assert.ok(baseline.includes("Don't add abstractions before the third repetition"))
   assert.ok(!baseline.includes('INLINE COUNCIL SYNTHESIS'))
-  assert.ok(!baseline.includes('Backend Development Standards (Hermes)'))
+  assert.ok(!baseline.includes('Backend Development Standards (Brontes)'))
   assert.ok(!baseline.includes('Frontend Development Standards (Aphrodite)'))
 })
 
 test('agent prompts get only their explicit instructions and a safe shared fallback', () => {
-  const hermes = generateAgentPrompt('hermes', '## Hermes prompt', instructions)
-  assert.ok(hermes.includes('Backend Development Standards (Hermes)'))
-  assert.ok(hermes.includes('Apply only when a target workspace file matches `**/*.py`'))
-  assert.ok(!hermes.includes('Frontend Development Standards (Aphrodite)'))
-  assert.ok(!hermes.includes('INLINE COUNCIL SYNTHESIS'))
-  assert.equal(generateAgentPrompt('hermes', hermes, instructions), hermes)
+  const brontes = generateAgentPrompt('brontes', '## Brontes prompt', instructions)
+  assert.ok(brontes.includes('Backend Development Standards (Brontes)'))
+  assert.ok(brontes.includes('Apply only when a target workspace file matches `**/*.py`'))
+  assert.ok(!brontes.includes('Frontend Development Standards (Aphrodite)'))
+  assert.ok(!brontes.includes('INLINE COUNCIL SYNTHESIS'))
+  assert.equal(generateAgentPrompt('brontes', brontes, instructions), brontes)
 
   const aphrodite = generateAgentPrompt('aphrodite', '## Aphrodite prompt', instructions)
   assert.ok(aphrodite.includes('Frontend Development Standards (Aphrodite)'))
-  assert.ok(!aphrodite.includes('Backend Development Standards (Hermes)'))
+  assert.ok(!aphrodite.includes('Backend Development Standards (Brontes)'))
 
   const zeus = generateAgentPrompt('zeus', '## Zeus prompt', instructions)
   assert.ok(zeus.includes('INLINE COUNCIL SYNTHESIS'))
@@ -58,7 +58,7 @@ test('agent prompts get only their explicit instructions and a safe shared fallb
   assert.ok(zeus.includes('Fallback Chain Definitions'))
   assert.ok(zeus.includes('one retry after the initial attempt'))
   assert.equal((zeus.match(/DelegationCacheDecision/g) ?? []).length, 1)
-  assert.ok(!zeus.includes('Backend Development Standards (Hermes)'))
+  assert.ok(!zeus.includes('Backend Development Standards (Brontes)'))
   assert.doesNotMatch(zeus, /GoalLoop/)
 
   const antiStall = read('../src/instructions/zeus-anti-stall.instructions.md')
@@ -90,17 +90,19 @@ test('agent-specific instructions are present in the actual installed agent prom
   try {
     const srcAgents = new URL('../src/agents/', import.meta.url).pathname
     copyAgentPrompts(srcAgents, join(target, '.opencode', 'agents'))
-    const installedHermes = readFileSync(join(target, '.opencode', 'agents', 'hermes.md'), 'utf8')
+    const installedBrontes = readFileSync(join(target, '.opencode', 'agents', 'brontes.md'), 'utf8')
     const installedZeus = readFileSync(join(target, '.opencode', 'agents', 'zeus.md'), 'utf8')
-    assert.ok(installedHermes.includes('Backend Development Standards (Hermes)'))
-    assert.ok(installedHermes.includes('Apply only when a target workspace file matches `**/*.py`'))
-    assert.ok(!installedHermes.includes('INLINE COUNCIL SYNTHESIS'))
+    assert.ok(installedBrontes.includes('Backend Development Standards (Brontes)'))
+    assert.ok(
+      installedBrontes.includes('Apply only when a target workspace file matches `**/*.py`'),
+    )
+    assert.ok(!installedBrontes.includes('INLINE COUNCIL SYNTHESIS'))
     assert.ok(installedZeus.includes('INLINE COUNCIL SYNTHESIS'))
     assert.ok(installedZeus.includes('Fallback Chain Definitions'))
-    assert.ok(!installedZeus.includes('Backend Development Standards (Hermes)'))
-    assert.match(installedHermes, /Requested Artifact Completion/)
-    assert.match(installedHermes, /successful native `write` or `edit` tool call/)
-    assert.match(installedHermes, /MCP Code Mode catalog.*native file tools/)
+    assert.ok(!installedZeus.includes('Backend Development Standards (Brontes)'))
+    assert.match(installedBrontes, /Requested Artifact Completion/)
+    assert.match(installedBrontes, /successful native `write` or `edit` tool call/)
+    assert.match(installedBrontes, /MCP Code Mode catalog.*native file tools/)
   } finally {
     rmSync(target, { recursive: true, force: true })
   }
@@ -110,13 +112,13 @@ test('instruction-only refresh updates existing agents without creating missing 
   const target = mkdtempSync(join(tmpdir(), 'pantheon-selective-refresh-'))
   const installed = join(target, 'agents')
   mkdirSync(installed)
-  writeFileSync(join(installed, 'hermes.md'), 'old Hermes prompt\n')
+  writeFileSync(join(installed, 'brontes.md'), 'old Brontes prompt\n')
   try {
     const srcAgents = new URL('../src/agents/', import.meta.url).pathname
     copyAgentPrompts(srcAgents, installed, false, true)
-    const hermes = readFileSync(join(installed, 'hermes.md'), 'utf8')
-    assert.ok(hermes.includes('Backend Development Standards (Hermes)'))
-    assert.ok(!readFileSync(join(installed, 'hermes.md'), 'utf8').includes('old Hermes prompt'))
+    const brontes = readFileSync(join(installed, 'brontes.md'), 'utf8')
+    assert.ok(brontes.includes('Backend Development Standards (Brontes)'))
+    assert.ok(!readFileSync(join(installed, 'brontes.md'), 'utf8').includes('old Brontes prompt'))
     assert.ok(!existsSync(join(installed, 'zeus.md')))
   } finally {
     rmSync(target, { recursive: true, force: true })
@@ -143,7 +145,7 @@ test('timeout instructions use the explicit routing fallback map as canonical', 
   const timeout = read('../src/instructions/zeus-timeout-retry.instructions.md')
   const routing = read('../src/routing.yml')
   assert.match(timeout, /routing\.yml.*fallback_chains.*canonical/s)
-  assert.match(routing, /fallback_chains:\s*[\s\S]*?hermes:\s*\n\s*- athena/)
+  assert.match(routing, /fallback_chains:\s*[\s\S]*?brontes:\s*\n\s*- athena/)
   assert.match(timeout, /if an agent has no configured chain, stop[\s\S]*escalate/i)
 })
 

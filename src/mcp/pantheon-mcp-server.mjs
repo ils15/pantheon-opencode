@@ -51,6 +51,7 @@ import {
   writeGoalFile,
   writePersistenceFile,
 } from '../pantheon/memory-store.mjs'
+import { createCodemapTools } from './codemap-tools.bundle.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(__dirname, '..', '..')
@@ -183,8 +184,35 @@ function getMemoryDb() {
 
 // ── Tool Definitions ───────────────────────────────────────────────────
 
+// Same native codemap implementation the plugin registers in-process.
+const CODEMAP_TOOLS = createCodemapTools(getProjectRoot())
+
+const READ_ONLY_TOOLS = new Set([
+  'memory_search',
+  'memory_recall',
+  'memory_list',
+  'memory_stats',
+  'memory_traverse',
+  'context_get',
+  'goal_get',
+  'persistence_load',
+  'persistence_list',
+  'code_query',
+  'code_neighbors',
+])
+
 function getToolsForServer(type) {
   const tools = []
+
+  if (type === 'all' || type === 'pantheon-memory') {
+    tools.push(
+      ...CODEMAP_TOOLS.map(({ name, description, input }) => ({
+        name,
+        description,
+        inputSchema: input,
+      })),
+    )
+  }
 
   if (type === 'all' || type === 'pantheon-memory') {
     tools.push(
@@ -450,7 +478,27 @@ function getToolsForServer(type) {
     })
   }
 
-  return tools
+  return tools.map((tool) =>
+    READ_ONLY_TOOLS.has(tool.name) ? { ...tool, annotations: { readOnlyHint: true } } : tool,
+  )
+}
+
+class InvalidParamsError extends Error {}
+
+/** Reject calls whose required arguments would otherwise be coerced to junk. */
+function assertRequiredArguments(name, params) {
+  const schema = getToolsForServer('all').find((tool) => tool.name === name)?.inputSchema
+  const required = schema?.required ?? []
+  const missing = required.filter((key) => params[key] === undefined || params[key] === null)
+  if (missing.length > 0) {
+    throw new InvalidParamsError(`${name}: missing required argument(s): ${missing.join(', ')}`)
+  }
+  const nonScalar = required.filter(
+    (key) => schema.properties?.[key]?.type === 'string' && typeof params[key] === 'object',
+  )
+  if (nonScalar.length > 0) {
+    throw new InvalidParamsError(`${name}: argument(s) must be strings: ${nonScalar.join(', ')}`)
+  }
 }
 
 // ── Resource Definitions ───────────────────────────────────────────────
@@ -477,6 +525,38 @@ function getResourcesForServer(type) {
       mimeType: 'text/yaml',
     },
   ]
+}
+
+function getResourceTemplatesForServer(type) {
+  if (type !== 'all' && type !== 'pantheon-resources') return []
+  return [
+    {
+      uriTemplate: 'pantheon://deepwork/{slug}',
+      name: 'Pantheon Deepwork Plan',
+      description: 'PLAN.md for a deepwork task',
+      mimeType: 'text/markdown',
+    },
+    {
+      uriTemplate: 'pantheon://deepwork/{slug}/status',
+      name: 'Pantheon Deepwork Status',
+      description: 'STATUS.md for a deepwork task',
+      mimeType: 'text/markdown',
+    },
+  ]
+}
+
+/** Read a deepwork file; `null` when absent. Symlinks may not leave the store. */
+function readDeepworkFile(slug, fileName) {
+  const root = join(getProjectRoot(), '.pantheon', 'deepwork')
+  const taskDir = join(root, assertSafeSegment(slug, 'deepwork slug'))
+  if (!existsSync(taskDir)) throw new Error(`Resource not found: deepwork task ${slug}`)
+  const file = join(taskDir, fileName)
+  if (!existsSync(file)) return null
+  const canonical = realpathSync(file)
+  if (!canonical.startsWith(`${realpathSync(root)}${sep}`)) {
+    throw new Error('Path traversal denied: target escapes confined directory')
+  }
+  return readFileSync(canonical, 'utf8')
 }
 
 // ── MCP Skills Extension Catalog ───────────────────────────────────────
@@ -608,6 +688,7 @@ function isNotExpiredSql() {
 }
 
 async function handleToolCall(name, params = {}) {
+  assertRequiredArguments(name, params)
   const nowIso = new Date().toISOString()
   try {
     ensureLegacyStoresMigratedOnce(getProjectRoot())
@@ -858,16 +939,17 @@ async function handleToolCall(name, params = {}) {
       }
       const sha256 = createHash('sha256').update(readFileSync(scriptPath)).digest('hex')
       const manifestPath = resolveConfinedPath(codeDir, 'manifest.json')
-      let manifest = { scripts: {} }
+      let manifest = { version: 1, scripts: {} }
       if (existsSync(manifestPath)) {
         try {
           manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
           if (!manifest.scripts || typeof manifest.scripts !== 'object') manifest.scripts = {}
         } catch {
-          manifest = { scripts: {} }
+          manifest = { version: 1, scripts: {} }
         }
       }
-      manifest.scripts[scriptName] = { sha256, approved_at: nowIso }
+      manifest.version ??= 1
+      manifest.scripts[scriptName] = sha256
       writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
       return { status: 'approved', script: scriptName, sha256 }
     }
@@ -882,20 +964,22 @@ async function handleToolCall(name, params = {}) {
         throw new Error(`Script ${scriptName} not found in ${codeDir}`)
       }
 
-      // Verify SHA-256 against manifest.json if present
+      // Fail closed: only content approved in manifest.json runs.
       const manifestPath = resolveConfinedPath(codeDir, 'manifest.json')
-      if (existsSync(manifestPath)) {
-        const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
-        const expected =
-          manifest?.scripts?.[scriptName]?.sha256 ??
-          manifest?.[scriptName]?.sha256 ??
-          manifest?.[scriptName]
-        const actual = createHash('sha256').update(readFileSync(scriptPath)).digest('hex')
-        if (typeof expected === 'string' && expected !== actual) {
-          throw new Error(
-            `Script ${scriptName} SHA-256 mismatch against manifest.json (run approve_code_script first)`,
-          )
-        }
+      if (!existsSync(manifestPath)) {
+        throw new Error(`No code-mode manifest: run approve_code_script for ${scriptName} first`)
+      }
+      const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+      const entry = manifest?.scripts?.[scriptName] ?? manifest?.[scriptName]
+      const expected = typeof entry === 'string' ? entry : entry?.sha256
+      if (typeof expected !== 'string') {
+        throw new Error(`Script ${scriptName} is not approved (run approve_code_script first)`)
+      }
+      const actual = createHash('sha256').update(readFileSync(scriptPath)).digest('hex')
+      if (expected.toLowerCase() !== actual) {
+        throw new Error(
+          `Script ${scriptName} SHA-256 mismatch against manifest.json (run approve_code_script first)`,
+        )
       }
 
       const ext = extname(scriptName).toLowerCase()
@@ -920,6 +1004,12 @@ async function handleToolCall(name, params = {}) {
         message:
           'Use the native OpenCode Pantheon plugin tool `vision_describe` directly in your session.',
       }
+    }
+    case 'code_index':
+    case 'code_query':
+    case 'code_neighbors': {
+      const tool = CODEMAP_TOOLS.find((candidate) => candidate.name === name)
+      return (await tool.execute(params, {})).output
     }
     default:
       throw new Error(`Unknown tool: ${name}`)
@@ -953,6 +1043,17 @@ async function handleResourceRead(uri) {
       return [{ uri, mimeType: 'text/yaml', text: readFileSync(routingFile, 'utf8') }]
     }
     return [{ uri, mimeType: 'text/yaml', text: '# Routing file not found' }]
+  }
+  const deepwork =
+    typeof uri === 'string' ? uri.match(/^pantheon:\/\/deepwork\/([^/]+)(\/status)?$/) : null
+  if (deepwork) {
+    const [, slug, status] = deepwork
+    const text = readDeepworkFile(slug, status ? 'STATUS.md' : 'PLAN.md')
+    if (text !== null) return [{ uri, mimeType: 'text/markdown', text }]
+    if (status) {
+      const fallback = 'STATUS.md not found. Current state: IN PROGRESS'
+      return [{ uri, mimeType: 'text/markdown', text: fallback }]
+    }
   }
   if (SKILLS_EXTENSION_ENABLED && typeof uri === 'string' && uri.startsWith('pantheon://skills/')) {
     const { filesByUri } = loadMcpSkillsCatalog()
@@ -1059,7 +1160,7 @@ rl.on('line', async (line) => {
         break
       }
       case 'resources/templates/list': {
-        sendResponse(id, { resourceTemplates: [] })
+        sendResponse(id, { resourceTemplates: getResourceTemplatesForServer(serverType) })
         break
       }
       case 'skills/list': {
@@ -1095,6 +1196,7 @@ rl.on('line', async (line) => {
       }
     }
   } catch (err) {
-    sendError(id, -32603, err?.message || 'Internal error')
+    const code = err instanceof InvalidParamsError ? -32602 : -32603
+    sendError(id, code, err?.message || 'Internal error')
   }
 })

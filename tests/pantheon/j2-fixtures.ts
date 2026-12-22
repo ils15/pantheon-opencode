@@ -1124,7 +1124,7 @@ export function renderJ2ScorecardMarkdown(
   )
   lines.push(
     '- **A quiet (or offline) log proves nothing about the live model.** This document cannot ' +
-      'support any activation claim by itself — that is the hermes gate this series adopts.',
+      'support any activation claim by itself — that is the brontes gate this series adopts.',
   )
   lines.push(
     '- The state slot carries the state text verbatim by design (documented boundary): the ' +

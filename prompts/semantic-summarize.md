@@ -18,11 +18,11 @@ Summarize a completed subtask for context compression. Your summary will be read
 ### Sentence 1 — What changed
 One sentence describing the core change.
 
-- For Hermes→Aphrodite: Include API contract details (endpoint, request/response shape, status codes)
-- For Hermes→Demeter: Include model/schema details, table names, relationships
-- For Demeter→Hermes: Include table/column names, migration version, FK references
-- For Aphrodite→Hermes: Include component name, data requirements, API expectations
-- For implementation → deploy/infra handoffs (Hermes owns both): Include ports, env vars, external dependencies
+- For Brontes→Aphrodite: Include API contract details (endpoint, request/response shape, status codes)
+- For Brontes→Demeter: Include model/schema details, table names, relationships
+- For Demeter→Brontes: Include table/column names, migration version, FK references
+- For Aphrodite→Brontes: Include component name, data requirements, API expectations
+- For implementation → deploy/infra handoffs (Brontes owns both): Include ports, env vars, external dependencies
 - For deploy/infra → implementation handoffs: Include service names, ports, healthcheck paths
 - For Themis→any: Include only the verdict and critical issues
 
@@ -36,11 +36,11 @@ If nothing notable, skip this sentence entirely.
 
 ## Examples
 
-**Input:** Agent=hermes, Phase=2, Summary="Created /api/users/preferences endpoint with PATCH method", Next=aphrodite, Next needs="frontend component to consume this API"
+**Input:** Agent=brontes, Phase=2, Summary="Created /api/users/preferences endpoint with PATCH method", Next=aphrodite, Next needs="frontend component to consume this API"
 **Output:**
 Created PATCH /api/users/preferences returning {theme, notifications, language}. Supports partial updates — the frontend can save fields independently. Use this contract for PreferencesPanel; opted for PATCH over PUT to avoid full-state requirements.
 
-**Input:** Agent=demeter, Phase=2, Summary="Added user_preferences table migration abc123", Next=hermes, Next needs="update UserService to include preferences"
+**Input:** Agent=demeter, Phase=2, Summary="Added user_preferences table migration abc123", Next=brontes, Next needs="update UserService to include preferences"
 **Output:**
 Added user_preferences table (migration abc123) with FK→users, columns: theme, notifications_enabled, language. Use joinedload(User.preferences) in UserService.get_profile to avoid N+1 on the profile endpoint.
 

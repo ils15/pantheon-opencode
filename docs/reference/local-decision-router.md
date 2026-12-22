@@ -260,7 +260,7 @@ import { recommendLocalDecision } from 'pantheon-opencode/local-decision-router'
 
 const recommendation = recommendLocalDecision({
   schemaVersion: 1,
-  domains: ['hermes'],
+  domains: ['brontes'],
   complexity: {
     boundedness: 0,
     reversibility: 0,

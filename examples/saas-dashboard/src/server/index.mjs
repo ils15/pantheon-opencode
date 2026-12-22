@@ -1,5 +1,5 @@
 /**
- * API Backend implementation by @hermes.
+ * API Backend implementation by @brontes.
  * REST conventions: strict error shapes, streaming CSV, async I/O.
  */
 

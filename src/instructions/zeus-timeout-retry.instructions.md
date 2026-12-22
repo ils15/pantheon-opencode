@@ -14,7 +14,7 @@ When a delegated agent does not respond in time, enforce the timeout policy from
 | Agent Role | Timeout | Retry Policy | Partial Results OK? | Reasoning Effort |
 |------------|---------|--------------|---------------------|------------------|
 | Explorer (@apollo) | 60s | 1 retry | Yes | low |
-| Implementer (@hermes, @aphrodite, @demeter) | 180s | 1 retry | No | medium |
+| Implementer (@brontes, @aphrodite, @demeter) | 180s | 1 retry | No | medium |
 | Reviewer (@themis) | 120s | 1 retry | No | high |
 | Ops & Memory (@iris) | 60s | 1 retry | No | low |
 

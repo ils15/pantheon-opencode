@@ -17,7 +17,7 @@ const enabledEnv = { [LOCAL_DECISION_ROUTER_ENV]: '1' }
 function sampleInput(overrides: Partial<LocalDecisionInput> = {}): LocalDecisionInput {
   return {
     schemaVersion: 1,
-    domains: ['hermes'],
+    domains: ['brontes'],
     complexity: {
       boundedness: 0,
       reversibility: 0,
@@ -49,26 +49,26 @@ function testGateStatusInfluencesTheDecision(): void {
   // D1 (field report beta.11→12): the gate token is a contract input, not an
   // echo — an open review/approval gate abstains, a quiet one routes.
   const open = recommendLocalDecision(
-    sampleInput({ domains: ['hermes'], gateStatus: 'review_required' }),
+    sampleInput({ domains: ['brontes'], gateStatus: 'review_required' }),
     enabledEnv,
   )
   assert.equal(open.decision, 'abstain')
   assert.equal(open.reasonCode, 'GATE_OPEN')
   assert.equal(open.gateStatus, 'review_required')
   const approval = recommendLocalDecision(
-    sampleInput({ domains: ['hermes'], gateStatus: 'human_approval_required' }),
+    sampleInput({ domains: ['brontes'], gateStatus: 'human_approval_required' }),
     enabledEnv,
   )
   assert.equal(approval.decision, 'abstain')
   assert.equal(approval.reasonCode, 'GATE_OPEN')
   const quiet = recommendLocalDecision(
-    sampleInput({ domains: ['hermes'], gateStatus: 'none' }),
+    sampleInput({ domains: ['brontes'], gateStatus: 'none' }),
     enabledEnv,
   )
   assert.equal(quiet.decision, 'route')
   assert.equal(quiet.reasonCode, 'CANONICAL_ROLE')
   const unresolved = recommendLocalDecision(
-    sampleInput({ domains: ['hermes'], gateStatus: 'unresolved' }),
+    sampleInput({ domains: ['brontes'], gateStatus: 'unresolved' }),
     enabledEnv,
   )
   assert.equal(unresolved.decision, 'route')
@@ -96,7 +96,7 @@ function testAbstainsForUnknownAndAmbiguousDomains(): void {
   assert.equal(unknown.reasonCode, 'UNKNOWN_DOMAIN')
 
   const ambiguous = recommendLocalDecision(
-    sampleInput({ domains: ['hermes', 'aphrodite'] }),
+    sampleInput({ domains: ['brontes', 'aphrodite'] }),
     enabledEnv,
   )
   assert.equal(ambiguous.decision, 'abstain')
@@ -203,12 +203,12 @@ function samplePolicy(): LocalDecisionPolicy {
   return {
     agents: {
       zeus: {
-        canDelegateTo: ['hermes', 'aphrodite', 'demeter'],
+        canDelegateTo: ['brontes', 'aphrodite', 'demeter'],
         skills: ['agent-coordination'],
         capabilities: ['memory_recall'],
         canReceiveDelegation: true,
       },
-      hermes: {
+      brontes: {
         canDelegateTo: ['apollo'],
         skills: ['tdd-with-agents'],
         capabilities: [],
@@ -236,7 +236,7 @@ function sampleOrchestrationInput(
 ): LocalOrchestrationInput {
   return {
     schemaVersion: 1,
-    candidateAgents: ['hermes'],
+    candidateAgents: ['brontes'],
     domain: null,
     candidateSkillIds: ['tdd-with-agents', 'not-installed'],
     candidateResourceIds: ['pantheon://routing', 'pantheon://memory-bank/private.md'],
@@ -257,7 +257,7 @@ function testOrchestrationFastPathIsAdvisoryAndCatalogFiltered(): void {
   const plan = recommendLocalOrchestration(sampleOrchestrationInput(), 'zeus', samplePolicy())
 
   assert.equal(plan.decision, 'recommend')
-  assert.equal(plan.agent, 'hermes')
+  assert.equal(plan.agent, 'brontes')
   assert.deepEqual(plan.skillIds, ['tdd-with-agents'])
   assert.deepEqual(plan.resourceIds, ['pantheon://routing'])
   assert.equal(plan.recommendMemorySearch, true)
@@ -271,7 +271,7 @@ function testOrchestrationFastPathIsAdvisoryAndCatalogFiltered(): void {
 function testOrchestrationAbstainsWhenCandidatesAreNotUniquelyResolved(): void {
   const policy = samplePolicy()
   const ambiguous = recommendLocalOrchestration(
-    sampleOrchestrationInput({ candidateAgents: ['hermes', 'aphrodite'] }),
+    sampleOrchestrationInput({ candidateAgents: ['brontes', 'aphrodite'] }),
     'zeus',
     policy,
   )
@@ -281,7 +281,7 @@ function testOrchestrationAbstainsWhenCandidatesAreNotUniquelyResolved(): void {
 
   const unknownDomain = recommendLocalOrchestration(
     sampleOrchestrationInput({
-      candidateAgents: ['hermes', 'aphrodite'],
+      candidateAgents: ['brontes', 'aphrodite'],
       domain: 'demeter',
     }),
     'zeus',
@@ -308,7 +308,7 @@ function testOrchestrationFiltersRoutingGrantsAndRequiresZeus(): void {
   assert.equal(blockedOnly.decision, 'abstain')
   assert.equal(blockedOnly.reasonCode, 'NO_ELIGIBLE_CANDIDATE')
 
-  const nonZeus = recommendLocalOrchestration(sampleOrchestrationInput(), 'hermes', samplePolicy())
+  const nonZeus = recommendLocalOrchestration(sampleOrchestrationInput(), 'brontes', samplePolicy())
   assert.equal(nonZeus.decision, 'abstain')
   assert.equal(nonZeus.reasonCode, 'CALLER_NOT_ZEUS')
 
@@ -359,8 +359,8 @@ function testOrchestrationCustomCandidateRequiresPredicate(): void {
 async function testLocalPolicyLoadsCanonicalRoutingAndGrantData(): Promise<void> {
   const policy = await loadLocalDecisionPolicy()
   assert.ok(policy)
-  assert.ok(policy.agents.zeus?.canDelegateTo.includes('hermes'))
-  assert.ok(policy.agents.hermes?.skills.includes('tdd-with-agents'))
+  assert.ok(policy.agents.zeus?.canDelegateTo.includes('brontes'))
+  assert.ok(policy.agents.brontes?.skills.includes('tdd-with-agents'))
   assert.equal(policy.permissionTask['*'], 'allow')
 }
 

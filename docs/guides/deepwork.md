@@ -43,7 +43,7 @@ When a Deepwork workflow is initiated via `/pantheon-deepwork` or `@zeus`, Panth
     {
       "task_id": "T1",
       "title": "Backend streaming CSV route",
-      "owner": "@hermes",
+      "owner": "@brontes",
       "depends_on": [],
       "parallel_safe": true,
       "verification": {
@@ -89,7 +89,7 @@ Every `PLAN.md` automatically renders a Mermaid dependency graph:
 
 ```mermaid
 graph TD
-    T1["T1: Backend Streaming API (@hermes)"] --> T2["T2: Export UI Component (@aphrodite)"]
+    T1["T1: Backend Streaming API (@brontes)"] --> T2["T2: Export UI Component (@aphrodite)"]
     T2 --> T3["T3: Quality & Security Audit (@themis)"]
 
     classDef done fill:#2ea44f,stroke:#2ea44f,color:#ffffff;

@@ -265,7 +265,7 @@ async function runWallClockTimeoutStep(
       cwd: dir,
       stepKey: 'wc-native-1',
       objective: 'Slow step',
-      agent: 'hermes',
+      agent: 'brontes',
       maxTurns: 5,
       wallClockMs: 10,
     })

@@ -19,7 +19,7 @@ See `prompts/orchestrate-with-zeus.prompt.md` for the full master orchestration 
   or uncertainty justify one. Use @apollo only when broad/unfamiliar discovery
   materially reduces uncertainty; straightforward searches stay with the
   specialist who will do the work.
-- Route implementation by domain: @hermes for backend/infra, @aphrodite for frontend,
+- Route implementation by domain: @brontes for backend/infra, @aphrodite for frontend,
   @demeter for database/schema, or `spawn_ephemeral` for isolated slice roles
   (built-in presets `hotfix`, `infra-ci`, `ai-pipeline`, `observability`; `role`
   accepts any valid slug, not only these). Run work in parallel only when slices

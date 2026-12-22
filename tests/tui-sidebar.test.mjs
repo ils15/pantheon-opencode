@@ -3317,7 +3317,7 @@ test('Dispatch kind: the description prefix wins, the agent is only the fallback
 
   // No prefix → the agent decides (8-agent roster: athena, themis, apollo).
   assert.deepEqual(
-    ['athena', 'themis', 'apollo', 'hermes'].map((agent) =>
+    ['athena', 'themis', 'apollo', 'brontes'].map((agent) =>
       classifyDispatchKind({ description: 'no prefix here', agent }),
     ),
     [
@@ -3351,7 +3351,7 @@ test('Dispatch kind: the description prefix wins, the agent is only the fallback
     'apollo',
     'zeus',
     'iris',
-    'hermes',
+    'brontes',
     'council',
   ]) {
     assert.notEqual(
@@ -3678,7 +3678,7 @@ test('Dispatch rows carry the kind glued to the label, and a group only when it 
     'the pre-kind rollup row is unchanged',
   )
 
-  const uncorrelated = collectChildAgentUsage([finished('hermes', null, false)])
+  const uncorrelated = collectChildAgentUsage([finished('brontes', null, false)])
   assert.equal(uncorrelated[0].kind, null, 'no classification, nothing to show')
 
   const backgroundGroup = collectChildAgentUsage([
@@ -3814,7 +3814,7 @@ test('Dispatch kind: the model correlates the parent transcript with its childre
         {
           id: 'ses_unknown',
           parentID: 'ses_root',
-          agent: 'hermes',
+          agent: 'brontes',
           cost: 0.01,
           outcome: 'succeeded',
           time: { created: now - 1_000, updated: now - 500 },
@@ -3895,8 +3895,8 @@ test('Dispatch kind: the model correlates the parent transcript with its childre
     assert.match(byAgent.demeter.text, /\u00D7\s*2\u00B7plan\s+\$0\.30$/)
     assert.equal(byAgent.iris.kind, null, 'review + hotfix never collapse into one label')
     assert.equal(byAgent.iris.text.includes('\u00B7'), false)
-    assert.equal(byAgent.hermes.kind, null, 'a child without a correlatable call is unclassified')
-    assert.equal(byAgent.hermes.text.includes('\u00B7'), false)
+    assert.equal(byAgent.brontes.kind, null, 'a child without a correlatable call is unclassified')
+    assert.equal(byAgent.brontes.text.includes('\u00B7'), false)
     for (const row of rows) assert.ok(row.text.length <= DISPATCH_MAX_WIDTH)
   } finally {
     dispose()
@@ -4075,7 +4075,7 @@ test('sidebar model: Dispatch with 71 children never renders a row without money
     'iris',
     'talos',
     'apollo',
-    'hermes',
+    'brontes',
     'mnemosyne',
     'aphrodite',
     'demeter',
@@ -4134,7 +4134,7 @@ test('sidebar model: Dispatch with 71 children never renders a row without money
       [
         ['aphrodite', 8, 0.4],
         ['apollo', 8, 0.4],
-        ['demeter', 8, 0.4],
+        ['brontes', 8, 0.4],
       ],
     )
     assert.equal(view.summary, '\u2713 70 \u00B7 $3.50 \u00B7 9 agentes')
@@ -5385,11 +5385,11 @@ test('v2.1.7 TUI enhancements: turn cost delta, token anatomy, tool health and c
   const childRowLive = v2.runningChildRowText(
     {
       id: 'ses_h',
-      label: 'hermes',
+      label: 'brontes',
       state: 'running',
       startedAt: 1000,
       updatedAt: 5000,
-      agent: 'hermes',
+      agent: 'brontes',
       model: 'hy4-flash-free',
       cost: 0,
       kind: 'oth',
@@ -5400,7 +5400,7 @@ test('v2.1.7 TUI enhancements: turn cost delta, token anatomy, tool health and c
     13_400,
     0,
   )
-  assert.ok(childRowLive.includes('hermes·edit'), `live verb replaces ·oth: ${childRowLive}`)
+  assert.ok(childRowLive.includes('brontes·edit'), `live verb replaces ·oth: ${childRowLive}`)
   assert.ok(v2.cellWidth(childRowLive) <= 34)
 
   const actAsk = v2.extractChildActivity(

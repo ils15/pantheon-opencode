@@ -146,18 +146,18 @@ test('rendered agent prompts stay under MAX_RENDERED_AGENT_PROMPT_BYTES and neve
 test('an over-budget render fails loudly instead of truncating or stubbing a body', () => {
   const agentsDir = join(ROOT, 'src', 'agents')
   const instructions = readInstructions()
-  const hermesRaw = read(join(agentsDir, 'hermes.md'))
+  const brontesRaw = read(join(agentsDir, 'brontes.md'))
   const fullBytes = Buffer.byteLength(
-    generateAgentPrompt('hermes', hermesRaw, instructions),
+    generateAgentPrompt('brontes', brontesRaw, instructions),
     'utf8',
   )
 
   // A ceiling below the rendered size must throw, not silently compact.
   assert.throws(
-    () => generateAgentPrompt('hermes', hermesRaw, instructions, { maxBytes: fullBytes - 1 }),
+    () => generateAgentPrompt('brontes', brontesRaw, instructions, { maxBytes: fullBytes - 1 }),
     (error) => {
       assert.equal(error.name, 'AgentPromptBudgetError')
-      assert.match(error.message, /Rendered agent-hermes\.md exceeds its \d+-byte prompt budget/)
+      assert.match(error.message, /Rendered agent-brontes\.md exceeds its \d+-byte prompt budget/)
       assert.match(
         error.message,
         /src\/instructions\/backend-standards\.instructions\.md: \d+ bytes/,

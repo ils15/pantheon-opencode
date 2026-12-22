@@ -344,12 +344,12 @@ def test_static_frontmatter_check(static_mod: Any, tmp_path: Path) -> None:
 
     agent = tmp_path / "agent-dir"
     agent.mkdir()
-    (agent / "hermes.md").write_text(
-        "---\nname: hermes\ndescription: Backend specialist\n---\n", encoding="utf-8"
+    (agent / "brontes.md").write_text(
+        "---\nname: brontes\ndescription: Backend specialist\n---\n", encoding="utf-8"
     )
     ok, detail = static_mod.check_frontmatter(agent)
     assert ok is True
-    assert "hermes.md" in detail
+    assert "brontes.md" in detail
 
 
 def test_static_referenced_files_check(static_mod: Any, skill_dir: Path) -> None:

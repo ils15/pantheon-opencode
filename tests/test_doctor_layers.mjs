@@ -731,7 +731,7 @@ assert.equal(
 )
 assert.equal(isValidAgentFile('---\nmode: all\n---\n'), true, 'mode field → valid')
 assert.equal(
-  isValidAgentFile('---\nname: hermes\ndescription: Backend\nmode: all\n---\n'),
+  isValidAgentFile('---\nname: brontes\ndescription: Backend\nmode: all\n---\n'),
   true,
   'all fields → valid',
 )

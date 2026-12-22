@@ -158,7 +158,7 @@ test('isSafeDevCommand: env prefix allowlist rejects interpreter/path hijacks an
   const pathEvent = {
     action: 'bash',
     resources: ['PATH=/tmp/evil ls'],
-    agent: 'hermes',
+    agent: 'brontes',
     effect: 'ask',
   }
   const pathResult = evaluateAutoPermission(pathEvent, { cwd: '/workspace' })
@@ -328,7 +328,7 @@ test('evaluateAutoPermission: preserves explicit deny', () => {
   const event = {
     action: 'bash',
     resources: ['ls'],
-    agent: 'hermes',
+    agent: 'brontes',
     effect: 'deny',
   }
   const result = evaluateAutoPermission(event, { cwd: '/workspace' })
@@ -372,7 +372,7 @@ test('evaluateAutoPermission: auto-allows safe workspace dev bash commands for i
   const event = {
     action: 'bash',
     resources: ['node scripts/run-node-tests.mjs'],
-    agent: 'hermes',
+    agent: 'brontes',
     effect: 'ask',
   }
   const result = evaluateAutoPermission(event, { cwd: '/workspace' })
@@ -394,7 +394,7 @@ test('evaluateAutoPermission: auto-allows safe workspace dev bash commands for i
   const execEvent = {
     action: 'execute',
     resources: ['git status'],
-    agent: 'hermes',
+    agent: 'brontes',
     effect: 'ask',
   }
   const execResult = evaluateAutoPermission(execEvent, { cwd: '/workspace' })
@@ -439,7 +439,7 @@ test('evaluateAutoPermission: compound/env-prefixed unconstrained suites are hel
     const event = {
       action: 'bash',
       resources: [cmd],
-      agent: 'hermes',
+      agent: 'brontes',
       effect: 'ask',
     }
     const result = evaluateAutoPermission(event, { cwd: '/workspace' })
@@ -451,7 +451,7 @@ test('evaluateAutoPermission: compound/env-prefixed unconstrained suites are hel
   const sliceEvent = {
     action: 'bash',
     resources: ['npm run test:slice'],
-    agent: 'hermes',
+    agent: 'brontes',
     effect: 'ask',
   }
   const sliceResult = evaluateAutoPermission(sliceEvent, { cwd: '/workspace' })
@@ -475,7 +475,7 @@ test('evaluateAutoPermission: python/tar short-option clusters never auto-allow'
     const event = {
       action: 'bash',
       resources: [cmd],
-      agent: 'hermes',
+      agent: 'brontes',
       effect: 'ask',
     }
     const result = evaluateAutoPermission(event, { cwd: '/workspace' })
@@ -486,7 +486,7 @@ test('evaluateAutoPermission: python/tar short-option clusters never auto-allow'
   const pythonModuleEvent = {
     action: 'bash',
     resources: ['python3 -Bm pytest'],
-    agent: 'hermes',
+    agent: 'brontes',
     effect: 'ask',
   }
   const pythonModuleResult = evaluateAutoPermission(pythonModuleEvent, {
@@ -510,7 +510,7 @@ test('evaluateAutoPermission: unknown node pre-script options fail closed to pas
     const event = {
       action: 'bash',
       resources: [cmd],
-      agent: 'hermes',
+      agent: 'brontes',
       effect: 'ask',
     }
     const result = evaluateAutoPermission(event, { cwd: '/workspace' })
@@ -543,7 +543,7 @@ test('evaluateAutoPermission: node/python stdin and options-only invocations are
     const event = {
       action: 'bash',
       resources: [cmd],
-      agent: 'hermes',
+      agent: 'brontes',
       effect: 'ask',
     }
     const result = evaluateAutoPermission(event, { cwd: '/workspace' })
@@ -573,7 +573,7 @@ test('evaluateAutoPermission: pseudo-path operands and python -i never allow', (
     const event = {
       action: 'bash',
       resources: [cmd],
-      agent: 'hermes',
+      agent: 'brontes',
       effect: 'ask',
     }
     const result = evaluateAutoPermission(event, { cwd: '/workspace' })
@@ -584,7 +584,7 @@ test('evaluateAutoPermission: pseudo-path operands and python -i never allow', (
   const relativeEvent = {
     action: 'bash',
     resources: ['python3 ./script.py'],
-    agent: 'hermes',
+    agent: 'brontes',
     effect: 'ask',
   }
   const relativeResult = evaluateAutoPermission(relativeEvent, { cwd: '/workspace' })
@@ -597,7 +597,7 @@ test('evaluateAutoPermission: quoted rm text is not denied for echo/git commit',
     const event = {
       action: 'bash',
       resources: [cmd],
-      agent: 'hermes',
+      agent: 'brontes',
       effect: 'ask',
     }
     const result = evaluateAutoPermission(event, { cwd: '/workspace' })
@@ -611,7 +611,7 @@ test('evaluateAutoPermission: path-qualified binaries and dangerous shell wrappe
     const event = {
       action: 'bash',
       resources: [cmd],
-      agent: 'hermes',
+      agent: 'brontes',
       effect: 'ask',
     }
     const result = evaluateAutoPermission(event, { cwd: '/workspace' })
@@ -629,7 +629,7 @@ test('evaluateAutoPermission: path-qualified binaries and dangerous shell wrappe
     const event = {
       action: 'bash',
       resources: [cmd],
-      agent: 'hermes',
+      agent: 'brontes',
       effect: 'ask',
     }
     const result = evaluateAutoPermission(event, { cwd: '/workspace' })
@@ -642,7 +642,7 @@ test('evaluateAutoPermission: unconstrained test suite is held in ask with guida
   const event = {
     action: 'bash',
     resources: ['npm test'],
-    agent: 'hermes',
+    agent: 'brontes',
     effect: 'ask',
   }
   const result = evaluateAutoPermission(event, { cwd: '/workspace' })
@@ -655,7 +655,7 @@ test('evaluateAutoPermission: leaves dangerous commands in ask or deny', () => {
   const event = {
     action: 'bash',
     resources: ['rm -rf /'],
-    agent: 'hermes',
+    agent: 'brontes',
     effect: 'ask',
   }
   const result = evaluateAutoPermission(event, { cwd: '/workspace' })
@@ -675,7 +675,7 @@ test('evaluateAutoPermission: read-only agents are denied mutating actions', () 
   assert.equal(event.effect, 'deny')
   // execute (Code Mode) is passthrough for orchestrator and read-only agents:
   // the host v2.4.0/2.4.4 gates each invoked tool individually
-  for (const roAgent of ['zeus', 'athena', 'apollo', 'hermes']) {
+  for (const roAgent of ['zeus', 'athena', 'apollo', 'brontes']) {
     const roExecEvent = {
       action: 'execute',
       resources: ['await tools.todowrite({ todos: [] })'],
@@ -708,7 +708,7 @@ test('evaluateAutoPermission: never auto-allows unparseable or unsafe shell comm
     const event = {
       action: 'bash',
       resources: [cmd],
-      agent: 'hermes',
+      agent: 'brontes',
       effect: 'ask',
     }
     const result = evaluateAutoPermission(event, { cwd: '/workspace' })
@@ -719,7 +719,7 @@ test('evaluateAutoPermission: never auto-allows unparseable or unsafe shell comm
   const redirectEvent = {
     action: 'bash',
     resources: ['cat > output.txt'],
-    agent: 'hermes',
+    agent: 'brontes',
     effect: 'ask',
   }
   const redirectResult = evaluateAutoPermission(redirectEvent, { cwd: '/workspace' })
@@ -729,7 +729,7 @@ test('evaluateAutoPermission: never auto-allows unparseable or unsafe shell comm
   const sensitiveRedirectEvent = {
     action: 'bash',
     resources: ['cat > /etc/x'],
-    agent: 'hermes',
+    agent: 'brontes',
     effect: 'ask',
   }
   const sensitiveRedirectResult = evaluateAutoPermission(sensitiveRedirectEvent, {
@@ -743,7 +743,7 @@ test('evaluateAutoPermission: kill-switch PANTHEON_AUTO_PERMISSIONS=off leaves a
   const event = {
     action: 'bash',
     resources: ['ls -la'],
-    agent: 'hermes',
+    agent: 'brontes',
     effect: 'ask',
   }
   const result = evaluateAutoPermission(event, {
@@ -756,7 +756,7 @@ test('evaluateAutoPermission: kill-switch PANTHEON_AUTO_PERMISSIONS=off leaves a
   const executeEvent = {
     action: 'execute',
     resources: ['await tools.todowrite({ todos: [] })'],
-    agent: 'hermes',
+    agent: 'brontes',
     effect: 'ask',
   }
   const executeResult = evaluateAutoPermission(executeEvent, {

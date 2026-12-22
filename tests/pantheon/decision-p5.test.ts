@@ -29,7 +29,7 @@ const REASON_TOKEN = /^[a-z0-9][a-z0-9.:-]{0,63}$/
 const EXECUTE_AFTER_EVENT = {
   tool: 'write',
   sessionID: 'ses_fixture_p5',
-  agent: 'hermes',
+  agent: 'brontes',
   messageID: 'msg_fixture_p5',
   id: 'call_fixture_p5',
   input: { path: 'src/example.ts' },

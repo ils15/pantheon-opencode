@@ -158,11 +158,11 @@ describe('builders keep full strings (single clamp at render)', () => {
       {
         globalName: 'go-fast',
         projectName: null,
-        agentOverrides: { hermes: { model: 'provider/long-model-id-name', variant: 'high' } },
+        agentOverrides: { brontes: { model: 'provider/long-model-id-name', variant: 'high' } },
       },
       'en',
     )
-    const row = tab.groups.flatMap((g) => g.rows).find((r) => r.id === 'preset.agent.hermes')
+    const row = tab.groups.flatMap((g) => g.rows).find((r) => r.id === 'preset.agent.brontes')
     assert.equal(row.value, 'provider/long-model-id-name', 'value stays a writable cycle member')
     assert.ok(
       row.note.includes('provider/long-model-id-name:high'),
@@ -179,11 +179,11 @@ describe('builders keep full strings (single clamp at render)', () => {
       {
         globalName: null,
         projectName: null,
-        agentOverrides: { hermes: { model: LONG_MODEL } },
+        agentOverrides: { brontes: { model: LONG_MODEL } },
       },
       'en',
     )
-    const row = tab.groups.flatMap((g) => g.rows).find((r) => r.id === 'preset.agent.hermes')
+    const row = tab.groups.flatMap((g) => g.rows).find((r) => r.id === 'preset.agent.brontes')
     assert.ok(row.note.includes(LONG_MODEL), `got: ${row.note}`)
   })
 

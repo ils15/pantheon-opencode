@@ -21,6 +21,7 @@ import {
   onMount,
   Show,
 } from 'solid-js'
+import { canonicalAgentRecord } from './agent-names.ts'
 import { openArtifactsDialog, setupPantheonArtifacts } from './artifacts'
 import { type PantheonArtifactEntry, scanPantheonArtifacts } from './artifacts-state.ts'
 import { openPantheonCockpit, setupPantheonCockpit } from './cockpit'
@@ -243,7 +244,9 @@ export function parsePresetOverrides(value: unknown): PresetOverrides {
   if (!value || typeof value !== 'object') return overrides
   const agents = (value as { agents?: unknown }).agents
   if (!agents || typeof agents !== 'object') return overrides
-  for (const [agent, entry] of Object.entries(agents as Record<string, unknown>)) {
+  for (const [agent, entry] of Object.entries(
+    canonicalAgentRecord(agents as Record<string, unknown>),
+  )) {
     if (agent === '' || !entry || typeof entry !== 'object') continue
     const model = (entry as { model?: unknown }).model
     const variant = (entry as { variant?: unknown }).variant
@@ -2671,7 +2674,7 @@ export function collectDispatch(
   return entries.sort((a, b) => compareDelegations(a.view, b.view))
 }
 
-/** Agent handle from a child title like `Fix login (@hermes subagent)`. */
+/** Agent handle from a child title like `Fix login (@brontes subagent)`. */
 function agentFromChildTitle(title: string | null): string | null {
   if (!title) return null
   const mention = /@([a-zA-Z0-9_-]+)/.exec(title)
@@ -3370,7 +3373,7 @@ export function dispatchPanelCell(value: unknown, width: number): string {
   return padCell(text === '' ? DISPATCH_PANEL_DASH : text, cells)
 }
 
-/** One list row: `⠋ hermes       plan   $0.09  14m34s`. The agent cell absorbs
+/** One list row: `⠋ brontes       plan   $0.09  14m34s`. The agent cell absorbs
  *  the width difference (down to `DISPATCH_PANEL_MIN_AGENT_WIDTH`), so a narrow
  *  panel truncates the label rather than the numbers; the cost column grows by
  *  itself for a sub-cent value so the row never spends more than its budget.

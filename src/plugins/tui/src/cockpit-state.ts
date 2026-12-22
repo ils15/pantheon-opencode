@@ -6,6 +6,7 @@
 
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
+import { canonicalAgentName } from './agent-names.ts'
 import {
   type ApprovalCheckpointsLoad,
   type ApprovalsLoadState,
@@ -2523,7 +2524,7 @@ const PROBE_SLUG_RE = /^(?:win-val-|probe-|diag-|smoke-)/i
 const CANONICAL_AGENTS = new Set([
   'zeus',
   'athena',
-  'hermes',
+  'brontes',
   'apollo',
   'themis',
   'hephaestus',
@@ -2533,7 +2534,7 @@ const CANONICAL_AGENTS = new Set([
 const CANONICAL_ROLE_SUMMARIES: Readonly<Record<string, string>> = {
   zeus: 'Orchestration & synthesis',
   athena: 'Architecture & planning',
-  hermes: 'Implementation & refactoring',
+  brontes: 'Implementation & refactoring',
   apollo: 'Investigation & diagnostics',
   themis: 'Verification & quality gate',
   hephaestus: 'Build, tooling & infra',
@@ -2549,7 +2550,7 @@ function normalizeDagAgentId(raw: string | undefined): string | null {
   if (!raw) return null
   const cleaned = raw.trim().replace(/^@+/, '')
   if (!cleaned || TIDY_DAG_IGNORED_AGENTS.has(cleaned.toLowerCase())) return null
-  return cleaned
+  return canonicalAgentName(cleaned)
 }
 
 function clipPreview(raw: string | undefined, max = 80): string | undefined {

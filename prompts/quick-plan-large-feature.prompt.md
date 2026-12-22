@@ -128,7 +128,7 @@ Time: 2:00 - Understanding: 85% coverage
   ✓ Slight uncertainty: Analytics data aggregation approach
 
 Time: 2:00-4:00 - Plan:
-  Phase 1: Backend analytics API (@hermes)
+  Phase 1: Backend analytics API (@brontes)
   Phase 2: Dashboard component (@aphrodite)
   Phase 3: Data aggregation query (@demeter)
 

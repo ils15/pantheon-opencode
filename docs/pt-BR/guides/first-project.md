@@ -22,11 +22,11 @@ flowchart TD
     Athena -.->|"Plano com Perguntas Interativas"| User
     User -.->|"Aprovação via question tool"| Zeus
 
-    Zeus -->|"Backend & APIs (TDD)"| Hermes["✉️ @hermes (Backend)"]
+    Zeus -->|"Backend & APIs (TDD)"| Brontes["✉️ @brontes (Backend)"]
     Zeus -->|"Frontend & UI/UX"| Aphrodite["🎨 @aphrodite (Frontend)"]
     Zeus -->|"Migrations & SQL"| Demeter["🌾 @demeter (Database)"]
 
-    Hermes & Aphrodite & Demeter -->|"Código pronto"| Themis["⚖️ @themis (Auditora)"]
+    Brontes & Aphrodite & Demeter -->|"Código pronto"| Themis["⚖️ @themis (Auditora)"]
     Themis -->|"PASS / Veredicto"| Zeus
     Zeus -->|"Entrega e métricas de custo"| User
 ```
@@ -102,7 +102,7 @@ Com as setas do teclado e `Enter`, você responde em 3 segundos. Suas escolhas s
 
 O Zeus agora despacha as tarefas em paralelo ou em sequência:
 
-* **Backend com @hermes (TDD):**
+* **Backend com @brontes (TDD):**
   - Escreve os testes unitários primeiro em `tests/metrics-api.test.mjs` (RED):
     ```javascript
     import { describe, it } from 'node:test'

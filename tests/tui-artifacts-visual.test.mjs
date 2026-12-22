@@ -72,7 +72,7 @@ test('markdown tables render as aligned box-drawn tables within the width budget
   const md = [
     '| Step | Agent | Status |',
     '| --- | :---: | ---: |',
-    '| T1 | @hermes | done |',
+    '| T1 | @brontes | done |',
     '| T2: a much longer objective cell | @aphrodite | in_progress |',
   ].join('\n')
   const blocks = formatArtifactBlocks(md, 48)

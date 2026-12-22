@@ -871,7 +871,7 @@ class TestValidationReporting:
         """Optional/valid delegation metadata remains round-trippable."""
         queues = (
             None,
-            [{"alias": "@hermes", "agent": "hermes", "task_id": "job-1"}],
+            [{"alias": "@brontes", "agent": "brontes", "task_id": "job-1"}],
         )
         for index, queue in enumerate(queues):
             content = json.dumps({"delegations": {"in_flight": queue}})

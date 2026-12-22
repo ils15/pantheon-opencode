@@ -93,7 +93,7 @@ function seedWorkspace({ corruptLedger = false } = {}) {
           'step-a': {
             stepKey: 'step-a',
             objective: LEAKY_OBJECTIVE,
-            agent: 'hermes',
+            agent: 'brontes',
             state: 'pending',
             dependsOn: ['step-b'],
             blockedBy: ['step-b'],
@@ -110,7 +110,7 @@ function seedWorkspace({ corruptLedger = false } = {}) {
           'step-b': {
             stepKey: 'step-b',
             objective: 'Wire provider config',
-            agent: 'hermes',
+            agent: 'brontes',
             state: 'done',
             mutatedFiles: [],
             lastMutationAt: null,
@@ -129,7 +129,7 @@ function seedWorkspace({ corruptLedger = false } = {}) {
       timestamp: 4000,
       channel: 'swarm',
       threadId: 'main',
-      from: 'hermes',
+      from: 'brontes',
       mentions: ['zeus'],
       tag: 'done',
       stepKey: 'step-b',
@@ -138,7 +138,7 @@ function seedWorkspace({ corruptLedger = false } = {}) {
       body: LEAKY_BODY,
       ephemeral: {
         role: 'merge',
-        baseAgent: 'hermes',
+        baseAgent: 'brontes',
         sessionID: 'ses_secret_value',
         status: 'completed',
       },

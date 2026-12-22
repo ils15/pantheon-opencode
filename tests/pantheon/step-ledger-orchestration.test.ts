@@ -66,7 +66,7 @@ test('P2 legacy ledger record without hops/tokens parses and status never rewrit
         'legacy-1': {
           stepKey: 'legacy-1',
           objective: 'older record',
-          agent: 'hermes',
+          agent: 'brontes',
           state: 'done',
           mutatedFiles: ['app.ts'],
           lastMutationAt: 1000,
@@ -141,7 +141,7 @@ test('P2 hops counts one per dispatch, initial dispatch included, extra turns ex
       cwd: dir,
       stepKey: 'hops-1',
       objective: 'Distance accounting',
-      agent: 'hermes',
+      agent: 'brontes',
       maxTurns: 2,
     })
     assert.equal(first.turnsUsed, 2)
@@ -153,7 +153,7 @@ test('P2 hops counts one per dispatch, initial dispatch included, extra turns ex
       cwd: dir,
       stepKey: 'hops-1',
       objective: 'Distance accounting',
-      agent: 'hermes',
+      agent: 'brontes',
       maxTurns: 1,
     })
     assert.equal(readStepLedger(dir).steps['hops-1']?.hops, 2)
@@ -177,7 +177,7 @@ test('P2 null tokens survive a round-trip and are never coerced to zero', async 
       store.steps['null-1'] = {
         stepKey: 'null-1',
         objective: 'unknown usage',
-        agent: 'hermes',
+        agent: 'brontes',
         state: 'in_progress',
         mutatedFiles: [],
         lastMutationAt: null,
@@ -231,7 +231,7 @@ test('P2 reported host usage reaches the ledger and round-trips as numbers', asy
       cwd: dir,
       stepKey: 'tokens-1',
       objective: 'Measured dispatch',
-      agent: 'hermes',
+      agent: 'brontes',
     })
     assert.equal(res.tokensIn, 200)
     assert.equal(res.tokensOut, 50)
@@ -258,7 +258,7 @@ test('P2 reported host usage reaches the ledger and round-trips as numbers', asy
       cwd: dir,
       stepKey: 'tokens-2',
       objective: 'Unmeasured dispatch',
-      agent: 'hermes',
+      agent: 'brontes',
     })
     const silent = readStepLedger(dir).steps['tokens-2']
     assert.equal(silent?.hops, 1)
@@ -279,7 +279,7 @@ test('P2 reported host usage reaches the ledger and round-trips as numbers', asy
       cwd: dir,
       stepKey: 'tokens-1',
       objective: 'Measured dispatch, re-run silently',
-      agent: 'hermes',
+      agent: 'brontes',
     })
     const stale = readStepLedger(dir).steps['tokens-1']
     assert.equal(stale?.hops, 2, 'the re-dispatch is a second worker dispatch')
@@ -311,7 +311,7 @@ test('P2 a dispatch that throws after starting clears the previous dispatch toke
       cwd: dir,
       stepKey: 'throw-1',
       objective: 'Throwing re-dispatch',
-      agent: 'hermes',
+      agent: 'brontes',
     })
     const first = readStepLedger(dir).steps['throw-1']
     assert.equal(first?.hops, 1)
@@ -329,7 +329,7 @@ test('P2 a dispatch that throws after starting clears the previous dispatch toke
       cwd: dir,
       stepKey: 'throw-1',
       objective: 'Throwing re-dispatch',
-      agent: 'hermes',
+      agent: 'brontes',
     })
     assert.equal(failed.ok, false)
     assert.equal(failed.error, 'dispatch exploded')
@@ -378,7 +378,7 @@ test('P2 a dispatch that throws before a session exists fabricates no token keys
       cwd: dir,
       stepKey: 'early-1',
       objective: 'Failed spawn',
-      agent: 'hermes',
+      agent: 'brontes',
     })
     assert.equal(failed.ok, false)
     assert.equal(failed.error, 'session create exploded')
@@ -418,7 +418,7 @@ test('P2 hops survive a reload and a rollback, counting worker dispatches only',
       cwd: dir,
       stepKey: 'rb-1',
       objective: 'Rollback accounting',
-      agent: 'hermes',
+      agent: 'brontes',
     })
     assert.equal(readStepLedger(dir).steps['rb-1']?.hops, 1)
 
@@ -450,7 +450,7 @@ test('P2 hops survive a reload and a rollback, counting worker dispatches only',
       cwd: dir,
       stepKey: 'rb-1',
       objective: 'Rollback accounting',
-      agent: 'hermes',
+      agent: 'brontes',
     })
     assert.equal(readStepLedger(dir).steps['rb-1']?.hops, 2)
   } finally {

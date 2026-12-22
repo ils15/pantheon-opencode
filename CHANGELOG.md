@@ -13,6 +13,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+### Added
+- **mcp** — the Node bridge serves `code_index`, `code_query`, `code_neighbors` and the `pantheon://deepwork/{slug}` plan and status resources, and marks read-only tools with `readOnlyHint`
+
+- **docs** — new External Agents guide (EN and pt-BR), an installable `integrations/pantheon-opencode` skill, and a tested table of Node bridge signatures
+
+### Changed
+- **agents** — the internal backend agent `hermes` is now `brontes`, so it is not mistaken for Hermes Agent ([upgrade notes](docs/UPGRADING.md#hermes-is-now-brontes-210))
+- **delegation** — size and risk now select review without Athena planning; planning needs an explicit request, as the Zeus prompt already said
+- **delegation** — coupled work stays on one agent even when several workstreams are named, and context isolation recommends one child instead of two
+- **delegation** — Zeus follows the OpenCode 2.3+ contract: subagents always run in the background, and corrections go to the same child through `sessionID`
+- **delegation** — Zeus integrates parallel results as they land and checks the diff or receipt instead of the child's summary
+- **mcp** — `approve_code_script` writes the documented `{"version": 1, "scripts": {"<name>": "<sha256>"}}` manifest shape
+
+### Deprecated
+- **agents** — `hermes` still works as a hidden alias and in saved models, ledger, strategy history and task rules; it is removed in 3.0
+
+### Fixed
+- **docs** — headless examples select the agent with `--agent`; `@agent` in the message left the default agent answering
+- **mcp** — tool calls missing a required argument return `-32602` instead of storing an entry under the key `undefined`
+- **docs** — the Hermes Agent guide uses a tool allowlist, sets `PANTHEON_NON_INTERACTIVE` where it takes effect, and no longer lists vision tools the bridge does not provide
+
+### Security
+- **mcp** — `execute_code_script` on the Node bridge now fails closed: a missing manifest, an unlisted script or an edited script is rejected
+- **mcp** — scripts that ran without approval must be approved once with `approve_code_script`
+
 ## [v2.9.0] - 2026-12-22
 
 ### Added

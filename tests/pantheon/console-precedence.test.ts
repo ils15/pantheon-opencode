@@ -24,7 +24,7 @@ const ROSTER_IDS = [
   'apollo',
   'athena',
   'demeter',
-  'hermes',
+  'brontes',
   'iris',
   'themis',
   'zeus',
@@ -173,7 +173,7 @@ function writeActivePreset(root: string, overrides: Record<string, unknown>): vo
 test('console workspace config: Pantheon mutates only roster IDs, preserves unknown agents, default, Console fields, object system Parts, and roster-only model overrides', async () => {
   await withIsolatedWorkspace(async (root) => {
     writeActivePreset(root, {
-      hermes: { model: 'deepseek/deepseek-v4-pro', variant: 'high' },
+      brontes: { model: 'deepseek/deepseek-v4-pro', variant: 'high' },
       'console-reviewer': { model: 'anthropic/claude-sonnet-4-6' },
     })
 
@@ -188,14 +188,14 @@ test('console workspace config: Pantheon mutates only roster IDs, preserves unkn
       request: { body: { consoleFlag: true } },
       customConsoleField: { nested: true },
     }
-    const hermesAgent: MockAgent = {
-      id: 'hermes',
+    const brontesAgent: MockAgent = {
+      id: 'brontes',
       mode: 'subagent',
-      description: 'Console hermes description.',
+      description: 'Console brontes description.',
       system: consoleSystemParts,
-      model: { providerID: 'console', id: 'hermes-console-model' },
+      model: { providerID: 'console', id: 'brontes-console-model' },
       request: { body: { keep: true } },
-      customConsoleField: 'keep-hermes',
+      customConsoleField: 'keep-brontes',
     }
     const athenaAgent: MockAgent = {
       id: 'athena',
@@ -203,7 +203,7 @@ test('console workspace config: Pantheon mutates only roster IDs, preserves unkn
       system: 'Console athena prompt.',
       customConsoleField: 'keep-athena',
     }
-    const mock = createMockDraft([consoleAgent, hermesAgent, athenaAgent], {
+    const mock = createMockDraft([consoleAgent, brontesAgent, athenaAgent], {
       explicitDefault: 'console-reviewer',
       metadata: { defaultAgent: 'console-reviewer' },
       extraFields: {
@@ -227,7 +227,7 @@ test('console workspace config: Pantheon mutates only roster IDs, preserves unkn
     // 1. Pantheon mutates only its own roster agent IDs. Unknown Console agents
     // are never updated, removed, or otherwise touched.
     assert.deepEqual(
-      [...new Set(mock.updatedIds)].filter((id) => !ROSTER_ID_SET.has(id)),
+      [...new Set(mock.updatedIds)].filter((id) => !ROSTER_ID_SET.has(id) && id !== 'hermes'),
       [],
       'draft.update must only be called for Pantheon roster agent IDs',
     )
@@ -277,7 +277,7 @@ test('console workspace config: Pantheon mutates only roster IDs, preserves unkn
     // 4. Object `system` Parts are preserved verbatim; string systems are only
     // appended to (rope-safe, original text intact), never replaced.
     assert.deepEqual(
-      hermesAgent.system,
+      brontesAgent.system,
       consoleSystemParts,
       'object/SystemPart system must be preserved without overwriting',
     )
@@ -288,15 +288,15 @@ test('console workspace config: Pantheon mutates only roster IDs, preserves unkn
     assert.equal(athenaAgent.customConsoleField, 'keep-athena')
 
     // 5. Active-preset model overrides hit only roster IDs. The override for
-    // hermes applies; the override declared for a non-roster Console agent is
+    // brontes applies; the override declared for a non-roster Console agent is
     // ignored and its Console model remains intact.
-    assert.deepEqual(hermesAgent.model, {
+    assert.deepEqual(brontesAgent.model, {
       providerID: 'deepseek',
       id: 'deepseek-v4-pro',
       variant: 'high',
     })
-    assert.deepEqual(hermesAgent.request, { body: { keep: true } })
-    assert.equal(hermesAgent.customConsoleField, 'keep-hermes')
+    assert.deepEqual(brontesAgent.request, { body: { keep: true } })
+    assert.equal(brontesAgent.customConsoleField, 'keep-brontes')
     assert.deepEqual(consoleAgent.model, {
       providerID: 'console',
       id: 'console-model',
@@ -307,7 +307,7 @@ test('console workspace config: Pantheon mutates only roster IDs, preserves unkn
 
 test('draft.default("zeus") applies when an explicit host introspection reports no default configured', async () => {
   await withIsolatedWorkspace(async () => {
-    const mock = createMockDraft([{ id: 'hermes', system: 'existing' }], {
+    const mock = createMockDraft([{ id: 'brontes', system: 'existing' }], {
       exposeGetDefault: true,
     })
     await plugin.setup(makeContext(mock.draft) as never)
@@ -318,7 +318,7 @@ test('draft.default("zeus") applies when an explicit host introspection reports 
 
 test('draft.default("zeus") applies on a fresh install marker only when no explicit default exists', async () => {
   await withIsolatedWorkspace(async () => {
-    const mock = createMockDraft([{ id: 'hermes', system: 'existing' }], {
+    const mock = createMockDraft([{ id: 'brontes', system: 'existing' }], {
       metadata: { freshInstall: true },
     })
     await plugin.setup(makeContext(mock.draft) as never)
@@ -328,7 +328,7 @@ test('draft.default("zeus") applies on a fresh install marker only when no expli
 
 test('draft.default("zeus") preserves an explicit default exposed via the optional getter', async () => {
   await withIsolatedWorkspace(async () => {
-    const mock = createMockDraft([{ id: 'hermes', system: 'existing' }], {
+    const mock = createMockDraft([{ id: 'brontes', system: 'existing' }], {
       explicitDefault: 'console-reviewer',
       exposeGetDefault: true,
     })
@@ -340,7 +340,7 @@ test('draft.default("zeus") preserves an explicit default exposed via the option
 
 test('draft.default("zeus") is skipped conservatively when the host exposes no default introspection and no fresh-install marker', async () => {
   await withIsolatedWorkspace(async () => {
-    const mock = createMockDraft([{ id: 'hermes', system: 'existing' }])
+    const mock = createMockDraft([{ id: 'brontes', system: 'existing' }])
     await plugin.setup(makeContext(mock.draft) as never)
     assert.deepEqual(
       mock.defaultCalls,
@@ -353,18 +353,18 @@ test('draft.default("zeus") is skipped conservatively when the host exposes no d
 test('active-preset model overrides are filtered against the canonical roster (isolates rosterOverrides)', async () => {
   await withIsolatedWorkspace(async (root) => {
     writeActivePreset(root, {
-      hermes: { model: 'anthropic/claude-sonnet-4-6' },
+      brontes: { model: 'anthropic/claude-sonnet-4-6' },
     })
     const hostModel = { providerID: 'host', id: 'host-model' }
-    const hermesAgent: MockAgent = {
-      id: 'hermes',
-      system: 'Host hermes prompt.',
+    const brontesAgent: MockAgent = {
+      id: 'brontes',
+      system: 'Host brontes prompt.',
       model: hostModel,
     }
-    const mock = createMockDraft([hermesAgent], { explicitDefault: 'hermes' })
-    // The canonical roster does NOT include hermes, while the model-override
+    const mock = createMockDraft([brontesAgent], { explicitDefault: 'brontes' })
+    // The canonical roster does NOT include brontes, while the model-override
     // reader (KNOWN_AGENTS) accepts it. Without the rosterOverrides filter,
-    // applyModelOverrides would rewrite hermes' model from the preset.
+    // applyModelOverrides would rewrite brontes' model from the preset.
     setCanonicalRosterForTests({
       zeus: { name: 'Zeus', description: 'Lead', mode: 'primary' },
     })
@@ -374,12 +374,12 @@ test('active-preset model overrides are filtered against the canonical roster (i
       setCanonicalRosterForTests(null)
     }
     assert.deepEqual(
-      hermesAgent.model,
+      brontesAgent.model,
       hostModel,
       'override for an ID absent from the canonical roster must not be applied',
     )
-    assert.equal(hermesAgent.system, 'Host hermes prompt.')
-    assert.equal(mock.updatedIds.includes('hermes'), false)
+    assert.equal(brontesAgent.system, 'Host brontes prompt.')
+    assert.equal(mock.updatedIds.includes('brontes'), false)
     assert.ok(mock.updatedIds.includes('zeus'), 'roster zeus is still provisioned')
     assert.deepEqual(mock.defaultCalls, [])
   })
@@ -387,8 +387,8 @@ test('active-preset model overrides are filtered against the canonical roster (i
 
 test('repeated agent transform is idempotent and does not duplicate the POLICY block', async () => {
   await withIsolatedWorkspace(async () => {
-    const hermesAgent: MockAgent = { id: 'hermes', system: 'Existing host prompt.' }
-    const mock = createMockDraft([hermesAgent], { explicitDefault: 'hermes' })
+    const brontesAgent: MockAgent = { id: 'brontes', system: 'Existing host prompt.' }
+    const mock = createMockDraft([brontesAgent], { explicitDefault: 'brontes' })
     let transformCallback: ((draft: MockDraft) => void) | undefined
     const registration = { dispose: async () => {} }
     const context = {
@@ -405,7 +405,7 @@ test('repeated agent transform is idempotent and does not duplicate the POLICY b
     assert.ok(transformCallback, 'agent transform callback must be registered')
     transformCallback(mock.draft)
     transformCallback(mock.draft)
-    const system = String(hermesAgent.system)
+    const system = String(brontesAgent.system)
     const occurrences = system.split(POLICY_MARKER).length - 1
     assert.equal(occurrences, 1, 'repeated transforms must not duplicate the Pantheon POLICY block')
     assert.match(system, /^Existing host prompt\./)
@@ -414,8 +414,8 @@ test('repeated agent transform is idempotent and does not duplicate the POLICY b
 
 test('a throwing optional default getter preserves the host default and does not abort the transform', async () => {
   await withIsolatedWorkspace(async () => {
-    const hermesAgent: MockAgent = { id: 'hermes', system: 'Existing' }
-    const mock = createMockDraft([hermesAgent], {
+    const brontesAgent: MockAgent = { id: 'brontes', system: 'Existing' }
+    const mock = createMockDraft([brontesAgent], {
       explicitDefault: 'console-reviewer',
       extraFields: {
         getDefault: () => {
@@ -426,7 +426,7 @@ test('a throwing optional default getter preserves the host default and does not
     await plugin.setup(makeContext(mock.draft) as never)
     assert.deepEqual(mock.defaultCalls, [])
     assert.equal(mock.getCurrentDefault(), 'console-reviewer')
-    assert.match(String(hermesAgent.system), new RegExp(POLICY_MARKER))
+    assert.match(String(brontesAgent.system), new RegExp(POLICY_MARKER))
   })
 })
 
@@ -473,10 +473,10 @@ test('agent transform provisions missing Pantheon roster agents and leaves Conso
 test('draft.default("zeus") is not called when the canonical roster lacks zeus', async () => {
   await withIsolatedWorkspace(async () => {
     setCanonicalRosterForTests({
-      hermes: { name: 'Hermes', description: 'Backend', mode: 'subagent' },
+      brontes: { name: 'Brontes', description: 'Backend', mode: 'subagent' },
     })
     try {
-      const mock = createMockDraft([{ id: 'hermes', system: 'existing' }], {
+      const mock = createMockDraft([{ id: 'brontes', system: 'existing' }], {
         exposeGetDefault: true,
       })
       await plugin.setup(makeContext(mock.draft) as never)
@@ -492,7 +492,7 @@ test('an empty or corrupt canonical roster marks an agent-transform degradation 
   await withIsolatedWorkspace(async () => {
     setCanonicalRosterForTests({})
     try {
-      const mock = createMockDraft([{ id: 'hermes', system: 'existing' }], {
+      const mock = createMockDraft([{ id: 'brontes', system: 'existing' }], {
         exposeGetDefault: true,
       })
       await plugin.setup(makeContext(mock.draft) as never)
@@ -505,5 +505,31 @@ test('an empty or corrupt canonical roster marks an agent-transform degradation 
     } finally {
       setCanonicalRosterForTests(null)
     }
+  })
+})
+
+test('hermes is provisioned as a hidden alias of brontes', async () => {
+  await withIsolatedWorkspace(async (root) => {
+    writeActivePreset(root, { hermes: { model: 'deepseek/deepseek-v4-pro', variant: 'high' } })
+    const mock = createMockDraft([])
+    await plugin.setup(makeContext(mock.draft) as never)
+    const brontes = mock.agents.find((agent) => agent.id === 'brontes')
+    const hermes = mock.agents.find((agent) => agent.id === 'hermes')
+    assert.equal(hermes?.hidden, true)
+    assert.equal(brontes?.hidden, undefined)
+    assert.equal(hermes?.system, brontes?.system)
+    assert.equal(brontes?.model?.id, 'deepseek-v4-pro')
+    assert.deepEqual(hermes?.model, brontes?.model)
+  })
+})
+
+test('an agent the user already defines as hermes is not replaced or hidden', async () => {
+  await withIsolatedWorkspace(async () => {
+    const mock = createMockDraft([{ id: 'hermes', mode: 'primary', system: 'Mine.' }])
+    await plugin.setup(makeContext(mock.draft) as never)
+    const hermes = mock.agents.find((agent) => agent.id === 'hermes')
+    assert.match(String(hermes?.system), /^Mine\./)
+    assert.equal(hermes?.mode, 'primary')
+    assert.equal(hermes?.hidden, undefined)
   })
 })

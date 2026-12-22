@@ -32,7 +32,7 @@ test('cockpit-state builds Overview, Swarm Gantt bars, Work Map, and Flightdeck 
           'step-auth': {
             stepKey: 'step-auth',
             objective: 'Implement OAuth PKCE handler',
-            agent: 'hermes',
+            agent: 'brontes',
             state: 'done',
             mutatedFiles: ['src/auth.ts'],
             lastMutationAt: 1000,
@@ -77,7 +77,7 @@ test('cockpit-state builds Overview, Swarm Gantt bars, Work Map, and Flightdeck 
         },
         {
           id: 'ses_c2',
-          agent: 'hermes',
+          agent: 'brontes',
           kind: 'oth',
           status: 'running',
           cost: 0.19,
@@ -90,7 +90,7 @@ test('cockpit-state builds Overview, Swarm Gantt bars, Work Map, and Flightdeck 
         {
           kind: 'lsp:diagnostics',
           timestamp: 4500,
-          agent: 'hermes',
+          agent: 'brontes',
           detail: 'src/auth.ts clean (0 errors)',
           severity: 'ok',
         },
@@ -164,13 +164,15 @@ test('wireCockpitBusRecorder persists PantheonBus events for cross-process TUI F
   try {
     getSharedBus().emit('review:verdict', {
       verdict: 'APPROVE_WITH_NOTES',
-      targetAgent: 'hermes',
+      targetAgent: 'brontes',
       summary: 'Looks clean with minor naming note',
       findingsCount: 1,
       timestamp: 12_345,
     })
     const snap = buildCockpitSnapshot({ workspaceDir: dir, children: [] })
-    assert.ok(snap.flightdeck.logs.some((e) => e.kind === 'review:verdict' && e.agent === 'hermes'))
+    assert.ok(
+      snap.flightdeck.logs.some((e) => e.kind === 'review:verdict' && e.agent === 'brontes'),
+    )
   } finally {
     stop()
     rmSync(dir, { recursive: true, force: true })
@@ -200,12 +202,12 @@ test('cockpit-state groups board messages into Goal -> Threads -> Workstreams ac
         workstream: 'backend',
         stepKey: 'step-oauth',
         from: 'zeus',
-        mentions: ['hermes'],
+        mentions: ['brontes'],
         tag: 'claim',
         body: 'Start PKCE flow',
         ephemeral: {
           role: 'oauth-worker',
-          baseAgent: 'hermes',
+          baseAgent: 'brontes',
           sessionID: 'ses_e1',
           worktreeDir: wt,
           status: 'running',
@@ -218,13 +220,13 @@ test('cockpit-state groups board messages into Goal -> Threads -> Workstreams ac
         threadId: 'thr-auth',
         replyToSeq: 1,
         stepKey: 'step-oauth',
-        from: 'hermes',
+        from: 'brontes',
         mentions: ['themis'],
         tag: 'handoff',
         body: 'Ready for review',
         ephemeral: {
           role: 'oauth-worker',
-          baseAgent: 'hermes',
+          baseAgent: 'brontes',
           sessionID: 'ses_e1',
           worktreeDir: wt,
           status: 'cleaned',
@@ -311,7 +313,7 @@ test('cockpit-state ranks attention queue decision > failure > review > stuck > 
         goal: 'Release v2.3',
         workstream: 'runtime',
         stepKey: 'step-watchdog',
-        from: 'hermes',
+        from: 'brontes',
         mentions: ['zeus'],
         tag: 'blocker',
         body: 'Watchdog timer leak on dispose',
@@ -486,16 +488,16 @@ test('buildBoardInteractionGraph extracts @mention edges, supports #seq replay c
         channel: 'swarm',
         threadId: 'th-1',
         from: 'zeus',
-        mentions: ['@hermes', 'hermes'],
+        mentions: ['@brontes', 'brontes'],
         tag: 'claim',
-        body: 'Claiming OAuth workstream for @hermes',
+        body: 'Claiming OAuth workstream for @brontes',
       },
       {
         seq: 11,
         timestamp: 2000,
         channel: 'swarm',
         threadId: 'th-1',
-        from: 'hermes',
+        from: 'brontes',
         mentions: [],
         replyToSeq: 10,
         tag: 'blocker',
@@ -516,10 +518,10 @@ test('buildBoardInteractionGraph extracts @mention edges, supports #seq replay c
 
     const fullGraph = buildBoardInteractionGraph(messages)
     assert.equal(fullGraph.edges.length, 3)
-    assert.deepEqual(fullGraph.nodes, ['zeus', 'hermes', 'themis'])
+    assert.deepEqual(fullGraph.nodes, ['zeus', 'brontes', 'themis'])
     assert.equal(fullGraph.maxSeq, 12)
-    assert.equal(fullGraph.edgeCountByPair['zeus->hermes'], 1)
-    assert.equal(fullGraph.edgeCountByPair['hermes->themis'], 1)
+    assert.equal(fullGraph.edgeCountByPair['zeus->brontes'], 1)
+    assert.equal(fullGraph.edgeCountByPair['brontes->themis'], 1)
     assert.equal(fullGraph.edgeCountByPair['themis->zeus'], 1)
     assert.equal(fullGraph.edges[1]?.replyToSeq, 10)
     assert.equal(fullGraph.edges[1]?.tag, 'blocker')
@@ -536,11 +538,11 @@ test('buildBoardInteractionGraph extracts @mention edges, supports #seq replay c
     assert.equal(snapshot.interactions.edges.length, 3)
 
     const replay = formatCockpitReplayArtifact(snapshot, new Date('2026-11-27T00:00:00Z'))
-    assert.match(replay.markdown, /zeus->>hermes: #10 \[claim\]/)
-    assert.match(replay.markdown, /hermes->>themis: #11 \[blocker\] \(re:#10\)/)
+    assert.match(replay.markdown, /zeus->>brontes: #10 \[claim\]/)
+    assert.match(replay.markdown, /brontes->>themis: #11 \[blocker\] \(re:#10\)/)
     assert.match(replay.markdown, /themis->>zeus: #12 \[done\] \(re:#11\)/)
     assert.match(replay.markdown, /## @mention Interaction Graph \(#seq Causal Replay\)/)
-    assert.match(replay.markdown, /\*\*@hermes → @themis\*\*/)
+    assert.match(replay.markdown, /\*\*@brontes → @themis\*\*/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -562,15 +564,15 @@ test('computeTidyDagLayout builds 3+ level tree with zero node overlap', async (
   const { computeTidyDagLayout } = await import('../src/plugins/tui/src/cockpit-state.ts')
   const layout = computeTidyDagLayout({
     events: [
-      { kind: 'subagent:start', parentAgent: 'zeus', agent: 'hermes', status: 'running' },
+      { kind: 'subagent:start', parentAgent: 'zeus', agent: 'brontes', status: 'running' },
       { kind: 'subagent:start', parentAgent: 'zeus', agent: 'athena', status: 'done' },
-      { kind: 'ephemeral:worker', baseAgent: 'hermes', role: 'ephemeral-auth', status: 'running' },
-      { kind: 'ephemeral:worker', baseAgent: 'hermes', role: 'ephemeral-db', status: 'done' },
+      { kind: 'ephemeral:worker', baseAgent: 'brontes', role: 'ephemeral-auth', status: 'running' },
+      { kind: 'ephemeral:worker', baseAgent: 'brontes', role: 'ephemeral-db', status: 'done' },
       { kind: 'ephemeral:worker', baseAgent: 'ephemeral-auth', role: 'themis', status: 'blocked' },
     ],
     messages: [
-      { seq: 1, from: 'zeus', mentions: ['hermes'], tag: 'claim' },
-      { seq: 2, from: 'hermes', mentions: ['ephemeral-auth'], replyToSeq: 1, tag: 'claim' },
+      { seq: 1, from: 'zeus', mentions: ['brontes'], tag: 'claim' },
+      { seq: 2, from: 'brontes', mentions: ['ephemeral-auth'], replyToSeq: 1, tag: 'claim' },
       { seq: 3, from: 'ephemeral-auth', mentions: ['themis'], replyToSeq: 2, tag: 'blocker' },
     ],
     activeJobs: [{ agent: 'apollo', status: 'running' }],
@@ -620,11 +622,11 @@ test('computeRadialHubLayout centers zeus and places 3+ levels without node over
   )
   const tree = computeTidyDagLayout({
     events: [
-      { kind: 'subagent:start', parentAgent: 'zeus', agent: 'hermes', status: 'running' },
+      { kind: 'subagent:start', parentAgent: 'zeus', agent: 'brontes', status: 'running' },
       { kind: 'subagent:start', parentAgent: 'zeus', agent: 'athena', status: 'done' },
       { kind: 'subagent:start', parentAgent: 'zeus', agent: 'apollo', status: 'running' },
-      { kind: 'ephemeral:worker', baseAgent: 'hermes', role: 'eph-auth', status: 'running' },
-      { kind: 'ephemeral:worker', baseAgent: 'hermes', role: 'eph-db', status: 'done' },
+      { kind: 'ephemeral:worker', baseAgent: 'brontes', role: 'eph-auth', status: 'running' },
+      { kind: 'ephemeral:worker', baseAgent: 'brontes', role: 'eph-db', status: 'done' },
       { kind: 'ephemeral:worker', baseAgent: 'eph-auth', role: 'themis', status: 'blocked' },
     ],
   })
@@ -712,21 +714,21 @@ test('computeTidyDagLayout resolves stale running status, filters probe slugs, a
       },
       {
         kind: 'ephemeral:worker',
-        baseAgent: 'hermes',
-        agent: 'hermes',
+        baseAgent: 'brontes',
+        agent: 'brontes',
         stepKey: 'observability',
         detail: 'Audit telemetry',
         status: 'done',
       },
       {
         kind: 'ephemeral:worker',
-        baseAgent: 'hermes',
+        baseAgent: 'brontes',
         role: 'win-val-schema-probe',
         status: 'done',
       },
       {
         kind: 'ephemeral:worker',
-        baseAgent: 'hermes',
+        baseAgent: 'brontes',
         role: 'ephemeral-auth',
         detail: 'Implement passkey endpoint',
         status: 'done',
@@ -766,7 +768,7 @@ test('computeTidyDagLayout resolves stale running status, filters probe slugs, a
 const makeStep = (overrides = {}) => ({
   stepKey: 'step-audit',
   objective: 'Audit step token reporting',
-  agent: 'hermes',
+  agent: 'brontes',
   state: 'done',
   mutatedCount: 1,
   hasBaselineTree: false,
@@ -816,7 +818,7 @@ test('step ledger keeps explicit null distinct from absent token keys end-to-end
           'step-silent': {
             stepKey: 'step-silent',
             objective: 'Dispatched, host reported no usage',
-            agent: 'hermes',
+            agent: 'brontes',
             state: 'done',
             mutatedFiles: ['src/a.ts'],
             hops: 1,
@@ -865,7 +867,7 @@ test('best-of-N outcome persisted on a step record surfaces in the step detail (
           'step-bo': {
             stepKey: 'step-bo',
             objective: 'Best-of-N auth implementation',
-            agent: 'hermes',
+            agent: 'brontes',
             state: 'done',
             taskType: 'feature',
             mutatedFiles: ['src/auth.ts'],
@@ -915,7 +917,7 @@ test('best-of-N outcome persisted on a step record surfaces in the step detail (
           'step-bo-failed': {
             stepKey: 'step-bo-failed',
             objective: 'Best-of-N with no passing candidate',
-            agent: 'hermes',
+            agent: 'brontes',
             state: 'failed',
             mutatedFiles: [],
             updatedAt: '2026-12-11T00:00:01.000Z',

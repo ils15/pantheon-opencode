@@ -84,7 +84,7 @@ const AGENT_SKILL_FALLBACK: Readonly<Record<string, readonly string[]>> = Object
   athena: ['spec-driven-development', 'verification-planning'],
   apollo: ['codemap'],
   themis: ['code-review-checklist', 'security-hardening'],
-  hermes: ['incremental-implementation', 'tdd-with-agents'],
+  brontes: ['incremental-implementation', 'tdd-with-agents'],
   aphrodite: ['incremental-implementation', 'visual-review-pipeline'],
   demeter: ['incremental-implementation', 'tdd-with-agents'],
   iris: ['artifact-management', 'git-workflow-and-versioning', 'memory-bank'],
@@ -226,7 +226,7 @@ export function localDecisionForTest(
 
 /** Deterministic lexicon mapping the request to canonical domain labels. */
 const DOMAIN_LEXICON: ReadonlyArray<readonly [string, RegExp]> = [
-  ['hermes', /\b(backend|api|endpoint|rest|graphql|microservice|server|servidor|webhook)\b/i],
+  ['brontes', /\b(backend|api|endpoint|rest|graphql|microservice|server|servidor|webhook)\b/i],
   ['demeter', /\b(database|schema|migration|sql|postgres|sqlite|banco de dados|persist)\w*/i],
   ['aphrodite', /\b(frontend|ui|dashboard|tela|component|componente|layout|acessibilidade)\b/i],
   [

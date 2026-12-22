@@ -9,7 +9,7 @@ This directory indexes the definitions for all 8 canonical Pantheon agents. Beyo
 | @zeus | [zeus.md](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/zeus.md) | Central orchestrator |
 | @athena | [athena.md](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/athena.md) | Strategic planner |
 | @apollo | [apollo.md](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/apollo.md) | Investigation scout |
-| @hermes | [hermes.md](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/hermes.md) | Backend, infra & execution specialist |
+| @brontes | [brontes.md](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/brontes.md) | Backend, infra & execution specialist |
 | @aphrodite | [aphrodite.md](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/aphrodite.md) | Frontend specialist |
 | @demeter | [demeter.md](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/demeter.md) | Database specialist |
 | @themis | [themis.md](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/themis.md) | Quality & security gate |
@@ -27,7 +27,7 @@ new exclusive tool would remove; new exclusive tools fail the measured bar).
 | zeus | `AGENTS.md` managed region, `routing.yml` | Gate chain, budget ledger, persistence goal tools — grant-exclusive ✓ |
 | athena | `docs/plans/<slug>.md` — the plan artifact a session executes against | Plan-only contract is the exclusivity |
 | apollo | none — read-only; delivers structured Briefs in-session | Read-only contract is the exclusivity |
-| hermes | `docs/api/conventions.md` — REST shapes, errors, auth, async patterns | Shared `execute_code_script`; no new tool |
+| brontes | `docs/api/conventions.md` — REST shapes, errors, auth, async patterns | Shared `execute_code_script`; no new tool |
 | aphrodite | `docs/ui/conventions.md` — tokens, layout, a11y, component patterns — kept current whenever the project has a graphical surface | Vision grant trio (describe/ocr/analyze) — grant-exclusive ✓ |
 | demeter | `docs/data/conventions.md` — schema style, migration rules, N+1 doctrine | No new tool; SQL via shared code-mode |
 | themis | `docs/review/checklist.md` — the gates actually enforced per project | Secret scan is platform-level, not agent-owned |

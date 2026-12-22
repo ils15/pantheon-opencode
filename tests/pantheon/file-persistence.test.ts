@@ -137,11 +137,11 @@ async function main() {
       const record: BackgroundJobRecord = {
         taskID: 'test-atomic',
         parentSessionID: 'ses_1',
-        agent: 'hermes',
+        agent: 'brontes',
         description: 'Atomic test',
         state: 'completed',
         timedOut: false,
-        alias: 'her-1',
+        alias: 'bro-1',
         launchedAt: Date.now(),
         updatedAt: Date.now(),
         completedAt: Date.now(),
@@ -191,11 +191,11 @@ async function main() {
       await adapter.saveJob({
         taskID: 'job-b',
         parentSessionID: 's1',
-        agent: 'hermes',
+        agent: 'brontes',
         description: 'Job B',
         state: 'running',
         timedOut: false,
-        alias: 'her-1',
+        alias: 'bro-1',
         launchedAt: 1000,
         updatedAt: 1000,
         totalErrors: 0,
@@ -295,11 +295,11 @@ async function main() {
       await adapter.saveJob({
         taskID: 'delete-me',
         parentSessionID: 's1',
-        agent: 'hermes',
+        agent: 'brontes',
         description: 'Delete me',
         state: 'completed',
         timedOut: false,
-        alias: 'her-1',
+        alias: 'bro-1',
         launchedAt: 1000,
         updatedAt: 2000,
         completedAt: 2000,
@@ -530,7 +530,7 @@ async function main() {
         // Simulate plugin×native firing at the same tick.
         await Promise.all([
           a.saveJob(makeRecord('job-a', { alias: 'apo-1' })),
-          b.saveJob(makeRecord('job-b', { alias: 'her-1' })),
+          b.saveJob(makeRecord('job-b', { alias: 'bro-1' })),
           a.saveJob(makeRecord('job-c', { alias: 'apo-2' })),
         ])
 
@@ -594,7 +594,7 @@ async function main() {
         const faulty = new FilePersistenceAdapter(statePath, ops)
 
         // Must NOT throw and must NOT overwrite the on-disk state.
-        await faulty.saveJob(makeRecord('new-record', { alias: 'her-1' }))
+        await faulty.saveJob(makeRecord('new-record', { alias: 'bro-1' }))
 
         const after = readFileSync(statePath, 'utf-8')
         assert.equal(after, before, 'failed read must not overwrite existing state')

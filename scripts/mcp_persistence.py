@@ -1670,7 +1670,7 @@ CHECKPOINT_EXAMPLES: dict[str, str] = {
     "goal": 'content.goal={"objective":"...","status":"active"}',
     "phase": 'content.phase={"current":1,"total":3,"name":"..."}',
     "delegations": (
-        'content.delegations={"in_flight":[{"alias":"@hermes","agent":"hermes"}]}'
+        'content.delegations={"in_flight":[{"alias":"@brontes","agent":"brontes"}]}'
     ),
     "heartbeat": 'content.heartbeat={"status":"alive","turn_count":1}',
     "tail": 'content.tail=["phase:1 done"]',

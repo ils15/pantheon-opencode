@@ -1,6 +1,6 @@
 # Exemplo: CLI Repo Health
 
-Este exemplo demonstra uma ferramenta de linha de comando simples, rápida e testável em TypeScript/Node.js, construída seguindo a filosofia de **fast-path execution** dos agentes `@talos` e `@hermes` do Pantheon.
+Este exemplo demonstra uma ferramenta de linha de comando simples, rápida e testável em TypeScript/Node.js, construída seguindo a filosofia de **fast-path execution** dos agentes `@talos` e `@brontes` do Pantheon.
 
 ---
 

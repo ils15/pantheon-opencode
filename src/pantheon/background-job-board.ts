@@ -12,6 +12,7 @@
 
 import { mkdir, rename, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { canonicalAgentName } from './agent-names.mjs'
 
 import { getSharedBus } from './bus.ts'
 import { createPantheonLogger } from './logger.ts'
@@ -66,7 +67,7 @@ export interface ContextFile {
 export interface BackgroundJobRecord {
   taskID: string
   parentSessionID: string
-  /** Agent name, e.g. "apollo", "hermes". */
+  /** Agent name, e.g. "apollo", "brontes". */
   agent: string
   /** Human-readable description of the job. */
   description: string
@@ -149,7 +150,7 @@ interface TerminalWaiter {
 
 const AGENT_PREFIXES: Record<string, string> = {
   apollo: 'apo',
-  hermes: 'her',
+  brontes: 'bro',
   aphrodite: 'aph',
   demeter: 'dem',
   themis: 'the',
@@ -169,7 +170,7 @@ function getAgentPrefix(agent: string): string {
  *
  * Features:
  * - Strict state machine with validated transitions
- * - Per-session, per-agent alias generation (apo-1, her-2, …)
+ * - Per-session, per-agent alias generation (apo-1, bro-2, …)
  * - Optional persistence via injected PersistenceAdapter
  * - Optional wake signal files on terminal transitions
  * - Terminal state listeners with persist-before-notify guarantee
@@ -248,7 +249,8 @@ export class BackgroundJobBoard {
    * Register a new job launch.
    * The job starts in the `running` state with a generated alias.
    */
-  async registerLaunch(input: LaunchInput): Promise<BackgroundJobRecord> {
+  async registerLaunch(launch: LaunchInput): Promise<BackgroundJobRecord> {
+    const input = { ...launch, agent: canonicalAgentName(launch.agent) }
     // Atomic concurrency check: validate BEFORE any mutation or await.
     // JavaScript's single-threaded event loop guarantees this check + set
     // cannot be interleaved with another registerLaunch call.

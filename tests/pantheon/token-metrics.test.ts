@@ -39,7 +39,7 @@ tracker.record({
 })
 tracker.record({
   sessionId: 'sess-1',
-  agent: 'hermes',
+  agent: 'brontes',
   phase: 'implement',
   workflow: 'fast-path',
   timestamp: 2000,
@@ -55,7 +55,7 @@ tracker.record({
 })
 tracker.record({
   sessionId: 'sess-2',
-  agent: 'hermes',
+  agent: 'brontes',
   phase: 'implement',
   workflow: 'deep-track',
   timestamp: 4000,
@@ -68,18 +68,18 @@ assert.equal(sess1.totals.inputTokens, 3900)
 assert.equal(sess1.totals.outputTokens, 1000)
 assert.equal(sess1.totals.cacheReadTokens, 500)
 assert.equal(sess1.totals.totalTokens, 5400)
-assert.equal(sess1.byAgent.hermes.totalTokens, 3100)
+assert.equal(sess1.byAgent.brontes.totalTokens, 3100)
 assert.equal(sess1.byPhase.review.totalTokens, 1350)
 assert.equal(sess1.byAgentPhase['themis:review'].turns, 1)
 
 // 3. Cross-session vs session-scoped agent & phase totals
-const hermesAll = tracker.getAgentTotals('hermes')
-assert.equal(hermesAll.turns, 2)
-assert.equal(hermesAll.totalTokens, 7000)
+const brontesAll = tracker.getAgentTotals('brontes')
+assert.equal(brontesAll.turns, 2)
+assert.equal(brontesAll.totalTokens, 7000)
 
-const hermesSess2 = tracker.getAgentTotals('hermes', 'sess-2')
-assert.equal(hermesSess2.turns, 1)
-assert.equal(hermesSess2.totalTokens, 3900)
+const brontesSess2 = tracker.getAgentTotals('brontes', 'sess-2')
+assert.equal(brontesSess2.turns, 1)
+assert.equal(brontesSess2.totalTokens, 3900)
 
 const implementAll = tracker.getPhaseTotals('implement')
 assert.equal(implementAll.turns, 2)
@@ -95,7 +95,7 @@ assert.equal(tracker.getAllSessions().length, 2)
 // 5. Markdown report formatting
 const report = tracker.formatMarkdownReport('sess-1')
 assert.match(report, /Token Metrics \(Session sess-1\)/)
-assert.match(report, /\| hermes \| 1 \| 2000 \| 600 \| 500 \| 3100 \|/)
+assert.match(report, /\| brontes \| 1 \| 2000 \| 600 \| 500 \| 3100 \|/)
 assert.match(report, /\| review \| 1 \| 1100 \| 250 \| 0 \| 1350 \|/)
 
 // 6. JSON roundtrip & clear

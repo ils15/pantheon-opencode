@@ -52,6 +52,31 @@ o `setup()` do plugin — via
 Uma atualização de versão também abre o diálogo **What's New** da TUI uma vez, e
 `/pantheon-settings` → **Changelog** mantém os destaques de release.
 
+## `hermes` agora é `brontes` (2.10)
+
+O especialista de backend do Pantheon mudou de nome para não ser confundido com o
+[Hermes Agent](guides/hermes-integration.md), um produto externo. O papel, os
+modelos padrão e as permissões são os mesmos.
+
+O nome antigo continua funcionando até a 3.0:
+
+- `--agent hermes` ainda roda. A lista de agentes mostra só `brontes`.
+- Um modelo salvo para `hermes` vale para `brontes`. A chave é regravada na próxima
+  vez que você trocar um modelo. Se os dois nomes estiverem salvos, vale `brontes`.
+- Entradas do step ledger, histórico de estratégias, menções no board e regras de
+  delegação do próprio Pantheon gravadas com `hermes` são lidas como `brontes`.
+
+Troque você mesmo os itens abaixo, porque o OpenCode os lê sem passar pelo Pantheon:
+
+- **Regras de permissão do OpenCode** que citam `hermes`, como um `deny`. Elas não
+  casam com `brontes`, então a regra deixa de proteger você até ser renomeada.
+- **Um bloco `agents.hermes`** no `opencode.json`. Ele configura só o nome antigo.
+- **Um arquivo `hermes.md`** em uma pasta `agents/` do OpenCode. O OpenCode o carrega
+  como um agente separado e visível. Apague a cópia antiga do Pantheon; renomeie um
+  agente que seja seu.
+
+Novos jobs em segundo plano desse agente recebem apelidos como `bro-1`, não `her-1`.
+
 ## O piso 2.3.0
 
 `src/pantheon/install-guard.mjs` declara dois pisos:

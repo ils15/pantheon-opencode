@@ -11,7 +11,7 @@ O **Pantheon** é um framework de orquestração multi-agente para o **OpenCode*
 | Se você deseja… | Consulte |
 |---|---|
 | Construir seu primeiro projeto de ponta a ponta (scaffold → UI → skills → deploy → métricas) | [Guia do Primeiro Projeto](guides/first-project.md) |
-| Criar uma ferramenta CLI rápida e testável com a Linha Expressa (`@hermes` / `spawn_ephemeral`) | [Utilitário CLI](guides/cli-tool.md) |
+| Criar uma ferramenta CLI rápida e testável com a Linha Expressa (`@brontes` / `spawn_ephemeral`) | [Utilitário CLI](guides/cli-tool.md) |
 | Saber exatamente o que cada um dos 8 agentes canônicos pode e não pode fazer | [Matriz de Capacidades dos Agentes](AGENT-CAPABILITY-MATRIX.md) |
 | Dominar planejamento canônico em JSON, DAGs em Mermaid e aprovações interativas | [Blueprint do Deepwork](guides/deepwork.md) |
 | Inspecionar interfaces visuais e screenshots com modelos de visão | [Visão Multimodal](guides/vision.md) |
@@ -39,6 +39,7 @@ O **Pantheon** é um framework de orquestração multi-agente para o **OpenCode*
 
 | Tópico | Documento |
 |---|---|
+| Usar o Pantheon a partir de um agente autônomo externo | [Agentes Externos](guides/external-agents.md) |
 | Configuração de servidores MCP, pontos de entrada e allowlists | [Servidores MCP](MCP.md) |
 | Catálogo de ferramentas MCP disponíveis, incluindo telemetria de custos | [Ferramentas MCP](../mcp-tools.md) |
 | Gerenciamento de memória, TTL, limites de contexto e checkpoints de sessão | [Memória](MEMORY.md) |

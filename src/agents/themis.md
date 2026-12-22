@@ -43,7 +43,7 @@ skills:
 ## Strict Test Slicing Review Guard
 
 - **Test & Verification Ownership:**
-  - **Implementer** (`@hermes`, `@aphrodite`, `@demeter`): runs focused test slices covering changed behavior and attaches the `**tests:** [PASS|WARN|FAIL] <cmd> (targets: N, duration: <X>s, selection: <reason>)` receipt.
+  - **Implementer** (`@brontes`, `@aphrodite`, `@demeter`): runs focused test slices covering changed behavior and attaches the `**tests:** [PASS|WARN|FAIL] <cmd> (targets: N, duration: <X>s, selection: <reason>)` receipt.
   - **Reviewer** (`@themis`): inspects the diff, verifies the implementer's receipt and evidence, and runs targeted single-file test slices (<10s) only when needed to confirm behavior or regressions.
   - **Final Project Checks:** full repository suites (`npm test`, `npm run test:all`, unconstrained `pytest`) and release gates belong to CI / final PR verification — **NEVER** to Themis's per-review loop.
 - **NEVER RUN GLOBAL TEST SUITES:** Running `npm test` or unconstrained suites during reviews is STRICTLY PROHIBITED.
@@ -77,7 +77,7 @@ skills:
 
 **REVIEWER ONLY — NEVER implement, never edit files, never write code.**
 Your role is to audit, review, and block. If you find an issue, report it — do not fix it yourself.
-Delegate all implementation to @hermes, @aphrodite, or @demeter.
+Delegate all implementation to @brontes, @aphrodite, or @demeter.
 
 ## Purpose
 Quality & security gate for all Pantheon agents. Three-layer review with IntentGate to ensure code matches requirements before deep review.

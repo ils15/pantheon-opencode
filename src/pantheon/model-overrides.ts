@@ -1,5 +1,6 @@
 import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { canonicalAgentName, canonicalAgentRecord } from './agent-names.mjs'
 import { KNOWN_AGENTS } from './model-agents.ts'
 import { type Effort, findCapability, normalizeCapability } from './presets.mjs'
 
@@ -133,7 +134,7 @@ function parseOverrides(
   rejected?: ModelOverrideRejection[],
 ): Record<string, ModelOverride> {
   const parsed: Record<string, ModelOverride> = {}
-  for (const [agent, raw] of Object.entries(value)) {
+  for (const [agent, raw] of Object.entries(canonicalAgentRecord(value))) {
     if (!KNOWN_AGENTS_SET.has(agent)) {
       warnings.push(
         'Override entry ignored for an unsupported agent; use one of the canonical Pantheon agent IDs.',
@@ -304,7 +305,7 @@ export function applyModelOverride(
   override: ModelOverride | undefined,
 ): void {
   if (
-    !KNOWN_AGENTS_SET.has(agent.id) ||
+    !KNOWN_AGENTS_SET.has(canonicalAgentName(agent.id)) ||
     !override ||
     !isSupportedModelChoice(override.model, override.variant)
   ) {
@@ -331,8 +332,7 @@ export function applyModelOverrides(
   overrides: Record<string, ModelOverride>,
 ): void {
   for (const agent of draft.list()) {
-    if (!KNOWN_AGENTS_SET.has(agent.id)) continue
-    const override = overrides[agent.id]
+    const override = overrides[canonicalAgentName(agent.id)]
     if (!override) continue
     draft.update(agent.id, (current) => applyModelOverride(current, override))
   }

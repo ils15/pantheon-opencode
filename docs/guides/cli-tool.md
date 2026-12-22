@@ -1,8 +1,8 @@
-# Tutorial: Fast-Path CLI Utility with @hermes / Ephemeral Hotfix
+# Tutorial: Fast-Path CLI Utility with @brontes / Ephemeral Hotfix
 
 > 🇧🇷 **Versão em Português disponível:** [Leia em Português](../pt-BR/guides/cli-tool.md)
 
-In this practical hands-on tutorial, you will learn how to use Pantheon's **Fast Lane** (`@hermes` or `pantheon_step_ledger(action="spawn_ephemeral", role="hotfix")`) to build a standalone, zero-dependency command-line utility with automated unit testing.
+In this practical hands-on tutorial, you will learn how to use Pantheon's **Fast Lane** (`@brontes` or `pantheon_step_ledger(action="spawn_ephemeral", role="hotfix")`) to build a standalone, zero-dependency command-line utility with automated unit testing.
 
 ---
 
@@ -15,17 +15,17 @@ flowchart LR
     subgraph StandardLane["🐢 Standard Orchestration Lane"]
         User1["👤 Developer"] --> Zeus["⚡ @zeus"]
         Zeus --> Athena["🏛️ @athena (Plan)"]
-        Athena --> Hermes["✉️ @hermes"]
-        Hermes --> Themis["⚖️ @themis (Audit)"]
+        Athena --> Brontes["✉️ @brontes"]
+        Brontes --> Themis["⚖️ @themis (Audit)"]
     end
 
-    subgraph FastLane["⚡ Fast Lane (@hermes / ephemeral)"]
-        User2["👤 Developer"] --> HermesFast["🛡️ @hermes (Direct Execution)"]
-        HermesFast --> Result["✅ Done (Sub-second edit & test)"]
+    subgraph FastLane["⚡ Fast Lane (@brontes / ephemeral)"]
+        User2["👤 Developer"] --> BrontesFast["🛡️ @brontes (Direct Execution)"]
+        BrontesFast --> Result["✅ Done (Sub-second edit & test)"]
     end
 ```
 
-`@hermes` (or an ephemeral `hotfix` worker) handles bounded tasks directly:
+`@brontes` (or an ephemeral `hotfix` worker) handles bounded tasks directly:
 - **No Deepwork ceremony:** Skips multi-phase planning for bounded CLI tools.
 - **Direct execution:** Formulates code and runs tests immediately.
 - **Fail-safe edits:** Enforces strict syntax and test verification.
@@ -41,12 +41,12 @@ We will build a CLI utility named `repo-health` that analyzes any Git repository
 
 ---
 
-## 2. Dispatching the Request to @hermes
+## 2. Dispatching the Request to @brontes
 
 Start OpenCode and send this prompt:
 
 ```text
-@hermes Create a zero-dependency CLI tool in Node.js at bin/repo-health.mjs that inspects the repository health:
+@brontes Create a zero-dependency CLI tool in Node.js at bin/repo-health.mjs that inspects the repository health:
 1. Checks for uncommitted git changes.
 2. Validates package.json syntax and checks for a "test" script.
 3. Checks for README.md.
@@ -58,7 +58,7 @@ Start OpenCode and send this prompt:
 
 ## 3. Implementation Walkthrough
 
-`@hermes` immediately writes the test suite and the implementation file.
+`@brontes` immediately writes the test suite and the implementation file.
 
 ### Step 3.1: Unit Test Suite (`tests/cli.test.mjs`)
 

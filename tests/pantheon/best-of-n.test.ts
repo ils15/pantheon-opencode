@@ -100,8 +100,8 @@ test('best_of_n E2E: 2 worktrees, 1 pass / 1 fail -> passing winner elected, los
       verifier: makeOutcomeVerifier(),
       seed: 'seed-e2e',
       candidateSpecs: [
-        { role: 'hotfix', baseAgent: 'hermes', model: 'model-alpha' },
-        { role: 'hotfix', baseAgent: 'hermes', model: 'model-beta' },
+        { role: 'hotfix', baseAgent: 'brontes', model: 'model-alpha' },
+        { role: 'hotfix', baseAgent: 'brontes', model: 'model-beta' },
       ],
     })
 
@@ -201,7 +201,7 @@ test('best_of_n blind election: elector input carries no author/model/branch/ste
     elector,
     seed: 'seed-blind',
     candidateSpecs: [
-      { role: 'hotfix', baseAgent: 'hermes', model: 'model-alpha' },
+      { role: 'hotfix', baseAgent: 'brontes', model: 'model-alpha' },
       { role: 'backend', baseAgent: 'demeter', model: 'model-beta' },
     ],
     cleanup: async (cand: BestOfNCandidateContext) => {
@@ -214,7 +214,7 @@ test('best_of_n blind election: elector input carries no author/model/branch/ste
   for (const forbidden of [
     'model-alpha',
     'model-beta',
-    'hermes',
+    'brontes',
     'demeter',
     'hotfix',
     'backend',

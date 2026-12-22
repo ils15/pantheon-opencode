@@ -141,18 +141,18 @@ describe('per-agent Models parity (Settings <-> pantheon_model semantics)', () =
     try {
       const path = join(dir, 'active-preset.json')
       writeActivePreset(path, 'go-fast', '2026-11-09T12:00:00.000Z')
-      writeAgentModelOverride(path, 'hermes', 'opencode-go/gpt-5.6-terra', { variant: 'medium' })
+      writeAgentModelOverride(path, 'brontes', 'opencode-go/gpt-5.6-terra', { variant: 'medium' })
       assert.deepEqual(readAgentModelOverrides(path), {
-        hermes: { model: 'opencode-go/gpt-5.6-terra', variant: 'medium' },
+        brontes: { model: 'opencode-go/gpt-5.6-terra', variant: 'medium' },
       })
       const raw = JSON.parse(readFileSync(path, 'utf8'))
       assert.equal(raw.preset, 'go-fast', 'preset marker preserved')
       assert.equal(JSON.parse(readFileSync(`${path}.bak`, 'utf8')).preset, 'go-fast')
 
-      assert.equal(clearAgentModelOverride(path, 'hermes'), true)
+      assert.equal(clearAgentModelOverride(path, 'brontes'), true)
       assert.deepEqual(readAgentModelOverrides(path), {})
       assert.equal(
-        clearAgentModelOverride(path, 'hermes'),
+        clearAgentModelOverride(path, 'brontes'),
         false,
         'reset of absent override is a no-op',
       )
@@ -217,18 +217,18 @@ describe('per-agent Models parity (Settings <-> pantheon_model semantics)', () =
     const section = buildPresetTab({
       globalName: 'go-fast',
       projectName: null,
-      agentOverrides: { hermes: { model: 'opencode-go/gpt-5.6-terra', variant: 'medium' } },
+      agentOverrides: { brontes: { model: 'opencode-go/gpt-5.6-terra', variant: 'medium' } },
     })
     const rows = section.groups.flatMap((g) => g.rows)
     assert.equal(
       rows.filter((r) => r.id.startsWith('preset.agent.')).length,
       AGENT_MODEL_IDS.length,
     )
-    const hermes = rows.find((r) => r.id === 'preset.agent.hermes')
-    assert.equal(hermes.value, 'opencode-go/gpt-5.6-terra')
-    assert.ok(hermes.cycle.includes('none'))
-    assert.ok(hermes.cycle.includes('opencode-go/gpt-5.6-terra'), 'current model stays cyclable')
-    for (const option of AGENT_MODEL_OPTIONS) assert.ok(hermes.cycle.includes(option))
+    const brontes = rows.find((r) => r.id === 'preset.agent.brontes')
+    assert.equal(brontes.value, 'opencode-go/gpt-5.6-terra')
+    assert.ok(brontes.cycle.includes('none'))
+    assert.ok(brontes.cycle.includes('opencode-go/gpt-5.6-terra'), 'current model stays cyclable')
+    for (const option of AGENT_MODEL_OPTIONS) assert.ok(brontes.cycle.includes(option))
     const zeus = rows.find((r) => r.id === 'preset.agent.zeus')
     assert.equal(zeus.value, 'none', 'no override = inherit (status parity)')
     assert.match(zeus.note, /inherit|override/i)

@@ -538,7 +538,7 @@ test('converter feeds existing verdict tool and preserves max-2 synthetic remedi
           {
             verdict: converted.verdict,
             summary: converted.summary,
-            targetAgent: 'hermes',
+            targetAgent: 'brontes',
             findings: converted.findings,
           },
           { sessionID: 'ses_lens_1', agent: 'themis' },
@@ -559,31 +559,31 @@ test('reflex: medium/high risk runs lenses and feeds BLOCK into the existing bou
     risk: 'high',
     files: [{ path: 'src/run.ts', content: securityDefect }],
   }
-  const d1 = controller.evaluateWithReviewLenses('task-lens-1', 'hermes', input)
+  const d1 = controller.evaluateWithReviewLenses('task-lens-1', 'brontes', input)
   assert.equal(d1.action, 'retry')
   assert.equal(d1.attempt, 1)
   assert.match(d1.prompt, /security\/unsafe-exec/)
   assert.match(d1.prompt, /src\/run\.ts:3/)
   assert.equal(d1.lensAggregation?.verdict, 'BLOCK')
 
-  const d2 = controller.evaluateWithReviewLenses('task-lens-1', 'hermes', input)
+  const d2 = controller.evaluateWithReviewLenses('task-lens-1', 'brontes', input)
   assert.equal(d2.action, 'retry')
   assert.equal(d2.attempt, 2)
 
-  const d3 = controller.evaluateWithReviewLenses('task-lens-1', 'hermes', input)
+  const d3 = controller.evaluateWithReviewLenses('task-lens-1', 'brontes', input)
   assert.equal(d3.action, 'escalate')
 })
 
 test('reflex: low risk skips lenses; clean medium/high risk passes without consuming retries', () => {
   const controller = new ThemisReflexController({ maxRetries: 2 })
-  const low = controller.evaluateWithReviewLenses('task-lens-low', 'hermes', {
+  const low = controller.evaluateWithReviewLenses('task-lens-low', 'brontes', {
     risk: 'low',
     files: [{ path: 'src/run.ts', content: securityDefect }],
   })
   assert.equal(low.action, 'pass')
   assert.equal(low.lensAggregation, undefined)
 
-  const clean = controller.evaluateWithReviewLenses('task-lens-clean', 'hermes', {
+  const clean = controller.evaluateWithReviewLenses('task-lens-clean', 'brontes', {
     risk: 'medium',
     files: [{ path: 'src/run.ts', content: securityClean }],
   })

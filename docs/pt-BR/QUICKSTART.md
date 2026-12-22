@@ -85,10 +85,10 @@ Para novas funcionalidades, aprimoramentos e fluxos estruturados:
 @zeus Implemente um middleware de autenticação com verificação de JWT, rate limiting e testes unitários.
 ```
 **Como o `Coordenador (Zeus)` roteia o trabalho:**
-- **Desvio Fast-Track:** Mudanças pontuais e bem delimitadas pulam o planejamento e vão direto para `Construtor (Hermes)` ou `UI/UX (Aphrodite)`.
+- **Desvio Fast-Track:** Mudanças pontuais e bem delimitadas pulam o planejamento e vão direto para `Construtor (Brontes)` ou `UI/UX (Aphrodite)`.
 - **Planejamento Arquitetural:** Tarefas complexas são encaminhadas para `Arquiteta (Athena)` gerar o blueprint em fases.
 - **Portão de Perguntas Interativo:** Qualquer decisão técnica pendente (`decisions_needed`) aciona a ferramenta nativa `question` do OpenCode, exibindo opções estruturadas com a indicação `(Recomendado)`.
-- **Implementação em TDD:** Após a aprovação do plano, `Coordenador (Zeus)` despacha `Construtor (Hermes)` em modo TDD (RED -> GREEN -> REFACTOR) e `Revisora (Themis)` para auditoria estrita.
+- **Implementação em TDD:** Após a aprovação do plano, `Coordenador (Zeus)` despacha `Construtor (Brontes)` em modo TDD (RED -> GREEN -> REFACTOR) e `Revisora (Themis)` para auditoria estrita.
 
 ### B. Projetos Complexos em Múltiplas Fases via `/pantheon-deepwork`
 Para tarefas com mais de 10 turnos, múltiplas sessões ou grandes refatorações que exigem persistência de progresso:
@@ -104,14 +104,14 @@ Para trade-offs arquiteturais, seleção de tecnologias ou revisões de seguran�
 ```text
 /pantheon Devemos adotar Server-Sent Events (SSE) ou WebSockets para o feed de notificações em tempo real?
 ```
-- Despacha a questão em paralelo para 2 ou 3 especialistas (ex: `@athena`, `@hermes`, `@themis`) no mesmo turno.
-- Resolve divergências aplicando regras de precedência de domínio (Themis para Segurança, Demeter para Banco de Dados, Hermes para API, Athena para Modularidade).
+- Despacha a questão em paralelo para 2 ou 3 especialistas (ex: `@athena`, `@brontes`, `@themis`) no mesmo turno.
+- Resolve divergências aplicando regras de precedência de domínio (Themis para Segurança, Demeter para Banco de Dados, Brontes para API, Athena para Modularidade).
 - Retorna uma síntese assertiva com recomendações claras.
 
 ### D. Chamada Direta de Agentes Especialistas com `@`
-- **`Construtor (Hermes)` (`@hermes` — Backend, Infra & Execução Rápida):** Correções cirúrgicas e implementação backend/infra em TDD (ou subagentes temporários para slices isolados):
+- **`Construtor (Brontes)` (`@brontes` — Backend, Infra & Execução Rápida):** Correções cirúrgicas e implementação backend/infra em TDD (ou subagentes temporários para slices isolados):
   ```text
-  @hermes Corrija o erro de importação no arquivo src/server.ts e atualize a porta do servidor.
+  @brontes Corrija o erro de importação no arquivo src/server.ts e atualize a porta do servidor.
   ```
 - **`Explorador (Apollo)` (`@apollo` — Batedor Read-Only):** Para explorar e entender o código, mapear dependências e encontrar trechos sem qualquer risco de edições:
   ```text
@@ -139,7 +139,7 @@ flowchart TD
     Zeus -->|"question tool (opções interativas)"| User
     User -.->|"Seleção da opção com (Recomendado)"| Zeus
 
-    Zeus -->|"Implementação em TDD"| Specialists["🛠️ Especialistas (@hermes, @aphrodite, @demeter)"]
+    Zeus -->|"Implementação em TDD"| Specialists["🛠️ Especialistas (@brontes, @aphrodite, @demeter)"]
     Specialists -->|"Submissão para auditoria independente"| Themis["⚖️ @themis (Auditora)"]
     Themis -->|"PASS / Validação completa"| Zeus
     Zeus -->|"Entrega final com relatório de tokens e custos"| User

@@ -129,7 +129,7 @@ async function main() {
       client.todos = incompleteTodos(2)
       client.messagesResult = [
         { info: { role: 'user', agent: 'zeus' } },
-        { info: { role: 'assistant', agent: 'hermes' } },
+        { info: { role: 'assistant', agent: 'brontes' } },
       ]
       const enforcer = new TodoEnforcer({
         client: client.asClient(),
@@ -149,7 +149,7 @@ async function main() {
         TODO_CONTINUATION_PROMPT,
         'injection carries the version-controlled continuation prompt',
       )
-      assert.equal(call.body.agent, 'hermes', 'agent inherited from the last assistant message')
+      assert.equal(call.body.agent, 'brontes', 'agent inherited from the last assistant message')
     },
   )
 
@@ -540,7 +540,7 @@ async function main() {
       await board.registerLaunch({
         taskID: childID,
         parentSessionID: ROOT,
-        agent: 'hermes',
+        agent: 'brontes',
         description: 'impl phase',
       })
       await board.updateStatus({ taskID: childID, state: 'completed', resultSummary: 'done' })

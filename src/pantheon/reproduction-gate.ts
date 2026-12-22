@@ -1,18 +1,19 @@
 /**
  * Mandatory Fault-Localization & Reproduction Gate (`reproduction-gate.ts`).
  *
- * When a `@hermes` implementer runs inside a `bugfix` Step-Ledger
+ * When a `@brontes` implementer runs inside a `bugfix` Step-Ledger
  * task (`taskType === 'bugfix'`), blocks production source edits until a
  * failing reproduction test (`exitCode !== 0`) has been recorded via
  * `pantheon_step_ledger(action="record_reproduction", ...)`. Editing test or
  * spec files remains permitted so the RED test can be written first.
  */
 
+import { canonicalAgentName } from './agent-names.mjs'
 import { getSharedBus } from './bus.ts'
 import { readStepLedger, type StepLedgerEntry } from './step-ledger.ts'
 
 const MUTATING_TOOLS = new Set(['edit', 'write', 'hashline_edit', 'ast_rewrite', 'patch'])
-const BUGFIX_GATED_AGENTS = new Set(['hermes'])
+const BUGFIX_GATED_AGENTS = new Set(['brontes'])
 
 export interface ReproductionGateVerdict {
   readonly allowed: boolean
@@ -75,7 +76,9 @@ export function evaluateReproductionGate(params: {
   const toolName = params.tool.trim().toLowerCase()
   if (!MUTATING_TOOLS.has(toolName)) return { allowed: true }
 
-  const normalizedAgent = (params.agent ?? '').trim().toLowerCase().replace(/^@/, '')
+  const normalizedAgent = canonicalAgentName(
+    (params.agent ?? '').trim().toLowerCase().replace(/^@/, ''),
+  )
   if (!BUGFIX_GATED_AGENTS.has(normalizedAgent)) return { allowed: true }
 
   const activeStep = findActiveBugfixStep(params.cwd, normalizedAgent, params.stepKey)

@@ -22,7 +22,7 @@ flowchart TD
     Zeus -->|"Implementação"| Specialists
 
     subgraph Specialists["🛠️ Especialistas de Implementação"]
-        Hermes["✉️ Hermes (Backend)"]
+        Brontes["✉️ Brontes (Backend)"]
         Aphrodite["🎨 Aphrodite (Frontend)"]
         Demeter["🌾 Demeter (Banco de Dados)"]
         Ephemeral["🧩 Workers Efêmeros (hotfix, infra-ci, ai-pipeline, observability, memory-adr)"]
