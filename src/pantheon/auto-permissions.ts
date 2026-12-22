@@ -31,6 +31,8 @@
  * @module auto-permissions
  */
 
+import { AGENT_FORGE_ACTION } from './host-edit-permission.ts'
+
 export interface AutoPermissionEvent {
   action?: unknown
   resources?: unknown
@@ -1067,6 +1069,11 @@ function evaluateAutoPermissionInner(
   const agent = String(event.agent ?? '')
     .toLowerCase()
     .trim()
+
+  // 0. A new agent carries its own permissions, so only the user answers.
+  if (action === AGENT_FORGE_ACTION) {
+    return { decision: 'passthrough', reason: 'agent-change-needs-user' }
+  }
 
   // 1. Native Pantheon tools and Todo tools are always auto-allowed
   if (

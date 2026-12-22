@@ -54,7 +54,7 @@ import type { ShadowSink } from './decision-shadow.ts'
 import { createDeepworkTool } from './deepwork/deepwork-tool.ts'
 import { createHashlineEditTool, type HashlineToolResult } from './hashline/tool.ts'
 import { type HostToolCalls, hasToolCall } from './host-capabilities.ts'
-import type { EditPermissionGate } from './host-edit-permission.ts'
+import type { AgentForgePermissionGate, EditPermissionGate } from './host-edit-permission.ts'
 import { normalizeHostModelCatalog } from './host-model-catalog.ts'
 import { createV2JevDecisionDefinition, type V2JevDecisionRuntime } from './jev-decision-tool.ts'
 import { createV2LocalDecisionDefinition } from './local-decision-tool.ts'
@@ -523,6 +523,8 @@ export interface V2ToolShadowOptions {
   readonly sessionDomain?: ReviewSyntheticSessionDomain & SubSessionDomainLike
   /** Host `edit` permission check for the tools that write workspace files. */
   readonly editPermission?: EditPermissionGate
+  /** Host permission check for creating or removing an agent. */
+  readonly agentForgePermission?: AgentForgePermissionGate
 }
 
 /**
@@ -697,7 +699,7 @@ export function createV2ToolDefinitions(
   definitions.push(createV2SkillSearchDefinition(hostLocationDirectory))
   definitions.push(createDeepworkTool(hostLocationDirectory))
   definitions.push(createStepLedgerTool(hostLocationDirectory, shadow.sessionDomain))
-  definitions.push(createAgentForgeTool(hostLocationDirectory))
+  definitions.push(createAgentForgeTool(hostLocationDirectory, shadow.agentForgePermission))
   definitions.push(...createNativeMemoryAndPersistenceTools(hostLocationDirectory))
   definitions.push(...createCodemapTools(hostLocationDirectory))
   definitions.push(...createAstTools(hostLocationDirectory, shadow.editPermission))

@@ -1,5 +1,5 @@
 /**
- * Host permission gate for Pantheon's own file-writing tools.
+ * Host permission gates for Pantheon's own file-writing tools.
  *
  * The host evaluates `edit` rules inside its native `edit`/`write`/`patch`
  * tools, not around plugin tools. A plugin tool that writes files must ask for
@@ -39,6 +39,25 @@ function realOrSelf(path: string): string {
   return existsSync(path) ? realpathSync(path) : path
 }
 
+/** Who is asking, in the host's request shape. */
+function requestOrigin(context: unknown): Record<string, unknown> {
+  const ctx = (context ?? {}) as Record<string, unknown>
+  const sessionID = nonEmpty(ctx.sessionID)
+  if (sessionID === undefined) {
+    throw new Error('permission denied: the host did not identify the session requesting it')
+  }
+  const messageID = nonEmpty(ctx.messageID)
+  const id = nonEmpty(ctx.id)
+  const agent = nonEmpty(ctx.agent)
+  return {
+    sessionID,
+    ...(agent === undefined ? {} : { agent }),
+    ...(messageID === undefined || id === undefined
+      ? {}
+      : { source: { type: 'tool', messageID, id } }),
+  }
+}
+
 /** `path` relative to `base`, or `undefined` when it lies outside `base`. */
 function relativeInside(base: string, path: string): string | undefined {
   const rel = relative(base, path)
@@ -56,21 +75,7 @@ export function createEditPermissionGate(assert: PermissionAssert | undefined): 
     if (assert === undefined) {
       throw new Error('edit denied: this OpenCode host exposes no permission API to check')
     }
-    const ctx = (context ?? {}) as Record<string, unknown>
-    const sessionID = nonEmpty(ctx.sessionID)
-    if (sessionID === undefined) {
-      throw new Error('edit denied: the host did not identify the session requesting it')
-    }
-    const messageID = nonEmpty(ctx.messageID)
-    const id = nonEmpty(ctx.id)
-    const agent = nonEmpty(ctx.agent)
-    const origin = {
-      sessionID,
-      ...(agent === undefined ? {} : { agent }),
-      ...(messageID === undefined || id === undefined
-        ? {}
-        : { source: { type: 'tool', messageID, id } }),
-    }
+    const origin = requestOrigin(context)
 
     const base = resolve(baseDir)
     const realBase = realOrSelf(base)
@@ -101,4 +106,50 @@ export function createEditPermissionGate(assert: PermissionAssert | undefined): 
     }
     await assert({ ...origin, action: 'edit', resources: [...resources], save: ['*'] })
   }
+}
+
+/** Asks the host to allow creating or removing the agent file at `path`. */
+export type AgentForgePermissionGate = (context: unknown, path: string) => Promise<void>
+
+/** Permission action of `pantheon_agent_forge`, equal to the tool's name. */
+export const AGENT_FORGE_ACTION = 'pantheon_agent_forge'
+
+/**
+ * Gate for `pantheon_agent_forge`. It has its own action instead of `edit`
+ * because its caller, `@zeus`, may never edit files: a new agent is a grant of
+ * permissions, so the user decides it separately.
+ */
+export function createAgentForgePermissionGate(
+  assert: PermissionAssert | undefined,
+): AgentForgePermissionGate {
+  return async (context, path) => {
+    if (assert === undefined) {
+      throw new Error('agent change denied: this OpenCode host exposes no permission API to check')
+    }
+    await assert({
+      ...requestOrigin(context),
+      action: AGENT_FORGE_ACTION,
+      resources: [path],
+      save: [path],
+    })
+  }
+}
+
+/**
+ * Make `agent` ask before `pantheon_agent_forge` changes anything, unless one
+ * of its rules already names that action. The host allows an action no rule
+ * mentions, so without this the user would never be asked.
+ */
+export function askBeforeAgentForge(agent: { permissions?: unknown }): void {
+  const rules: unknown = agent.permissions
+  if (!Array.isArray(rules)) return
+  const named = rules.some((rule: unknown) => {
+    const action = (rule as { action?: unknown } | null)?.action
+    if (typeof action !== 'string') return false
+    if (action === AGENT_FORGE_ACTION) return true
+    return action.length > 1 && action.endsWith('*')
+      ? AGENT_FORGE_ACTION.startsWith(action.slice(0, -1))
+      : false
+  })
+  if (!named) rules.push({ action: AGENT_FORGE_ACTION, resource: '*', effect: 'ask' })
 }

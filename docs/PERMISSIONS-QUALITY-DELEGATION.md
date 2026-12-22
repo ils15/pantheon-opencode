@@ -450,6 +450,13 @@ ask for permission itself.
   that names the tool itself only works as a blanket `deny` (`resource: "*"`): the host
   then hides the tool. `ask` or a path under the tool's name has no effect (measured on
   host 2.6.7).
+- **`pantheon_agent_forge`** requests the action `pantheon_agent_forge` before creating or
+  removing an agent, with the agent file's path. Listing, inspecting and `detect_stack`
+  ask nothing. Pantheon's agents ask you by default, and auto-permissions never answers
+  for you. Your own rules decide instead when they cover the action, and a rule that
+  allows everything (`action: "*"`) does. To be asked in that case, add after it
+  `{ "action": "pantheon_agent_forge", "resource": "*", "effect": "ask" }`. Agents that
+  are not Pantheon's, such as `build`, follow only your rules.
 - **`shell`** is the host's native tool. Pantheon no longer registers its own, which
   used to replace it and skip `shell` rules. On top of your rules, Pantheon refuses
   destructive commands and any command from `@zeus`, `@athena` or `@apollo`.

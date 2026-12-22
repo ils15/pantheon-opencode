@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert'
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -11,8 +12,11 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, it } from 'node:test'
+import { evaluateAutoPermission } from '../../src/pantheon/auto-permissions.ts'
 import { hashTag } from '../../src/pantheon/hashline/xxhash.ts'
 import {
+  askBeforeAgentForge,
+  createAgentForgePermissionGate,
   createEditPermissionGate,
   type PermissionAssert,
 } from '../../src/pantheon/host-edit-permission.ts'
@@ -53,7 +57,10 @@ function call(
 ): Promise<V2ToolResult> {
   const tool = createV2ToolDefinitions(
     undefined,
-    { editPermission: createEditPermissionGate(permission) },
+    {
+      editPermission: createEditPermissionGate(permission),
+      agentForgePermission: createAgentForgePermissionGate(permission),
+    },
     undefined,
     base,
   ).find((definition) => definition.name === name)
@@ -144,5 +151,61 @@ describe('host edit permission', () => {
     await assert.rejects(hashline('a.js', undefined), /no permission API/)
     await assert.rejects(rewrite(undefined), /no permission API/)
     assert.equal(read('proj', 'a.js'), ORIGINAL)
+  })
+})
+
+describe('pantheon_agent_forge permission', () => {
+  const FILE = '.opencode/agents/probe-x.md'
+  const ACTION = 'pantheon_agent_forge'
+  const forge = (action: string, permission: PermissionAssert | undefined): Promise<V2ToolResult> =>
+    call(ACTION, { action, name: 'probe-x' }, permission)
+
+  it('asks under its own action to create and to remove, and not to read', async () => {
+    await forge('create', record)
+    await forge('list', record)
+    await forge('inspect', record)
+    await forge('remove', record)
+    const expected = { ...ORIGIN, action: ACTION, resources: [FILE], save: [FILE] }
+    assert.deepEqual(requests, [expected, expected])
+  })
+
+  it('a denial changes nothing and reaches the host as the same error', async () => {
+    const denial = new Error('Permission denied: pantheon_agent_forge')
+    const deny: PermissionAssert = async () => {
+      throw denial
+    }
+    await assert.rejects(forge('create', deny), (error) => error === denial)
+    assert.equal(existsSync(join(base, FILE)), false)
+    await forge('create', record)
+    await assert.rejects(forge('remove', deny), (error) => error === denial)
+    assert.equal(existsSync(join(base, FILE)), true)
+  })
+
+  it('keeps an agent that appeared while the approval was pending', async () => {
+    const result = await forge('create', async () => {
+      writeFileSync(join(base, FILE), 'mine')
+    })
+    assert.match(result.output, /"ok":false/)
+    assert.equal(read('proj', FILE), 'mine')
+  })
+
+  it('auto-permissions leaves the question to the user', () => {
+    const event = { action: ACTION, resources: [FILE], agent: 'zeus', effect: 'ask' }
+    evaluateAutoPermission(event as never, { cwd: base, env: {} })
+    assert.equal(event.effect, 'ask')
+  })
+
+  it('agents ask by default, once, and a rule naming the action wins', () => {
+    const allowAll = { action: '*', resource: '*', effect: 'allow' }
+    const ask = { action: ACTION, resource: '*', effect: 'ask' }
+    const agent = { permissions: [allowAll] }
+    askBeforeAgentForge(agent)
+    askBeforeAgentForge(agent)
+    assert.deepEqual(agent.permissions, [allowAll, ask])
+    for (const action of [ACTION, 'pantheon_*']) {
+      const chosen = { permissions: [{ ...ask, action, effect: 'allow' }] }
+      askBeforeAgentForge(chosen)
+      assert.equal(chosen.permissions.length, 1)
+    }
   })
 })
