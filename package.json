@@ -135,13 +135,13 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.14",
-    "@commitlint/cli": "21.2.4",
-    "@commitlint/config-conventional": "21.2.4",
-    "@opencode/plugin": "2.4.1",
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
+    "@opencode/plugin": "2.6.4",
     "ajv": "8.20.0",
     "esbuild": "0.28.2",
-    "tsx": "4.23.15",
-    "typescript": "7.0.2"
+    "tsx": "4.23.16",
+    "typescript": "7.1.2"
   },
   "overrides": {
     "@babel/core": "7.29.7",
