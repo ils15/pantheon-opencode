@@ -15,12 +15,12 @@ host gate rules remain in [Compatibility](COMPATIBILITY.md).
   runtime; older 2.x hosts keep working on the previous behavior. Where the 2.6
   contract could not be exercised offline, the change stays opt-in or
   observation-only until a manual host gate confirms it.
-- **Measurement status:** the newest host measurement is a local **host smoke**
-  against `opencode v2.6.0` (version, tty, serve). Full 2.6.0 measurement (and
-  Desktop v2.6.0) is still a manual gate — see
-  [What still remains](#what-still-remains).
-- **Worktree state:** all changes are currently **uncommitted/untracked** in the
-  working tree; nothing was committed, pushed, tagged, or published.
+- **Measurement status:** the release `host` gate and the permission canary
+  passed on `2.6.0` and `2.6.7` on 2026-12-22 (see
+  [Compatibility](COMPATIBILITY.md#verified-versions-evidence)). Desktop v2.6.0 is
+  still a manual gate; see [What still remains](#what-still-remains).
+- **State:** this work shipped in Pantheon v2.8.2. The results below are from
+  2026-12-17 and are kept as a record.
 
 ## What was done and improved
 
@@ -209,8 +209,6 @@ Notes:
    `<server>:<skill>` and the `ttlMs`/`cacheScope` fields.
 6. **TUI:** validate OpenTUI 0.9.18 on WSLg, Konsole, and Zellij, and namespaced
    preferences per server in real host storage.
-7. **Release gate:** run the full `scripts/test-opencode-sandbox.sh --prepare --run v2`
-   (installs `@opencode/cli@2.6.0` / tarball).
 
 ### 2. Non-blocking technical follow-ups
 
@@ -245,22 +243,10 @@ Notes:
 
 ### 3. Operational and release
 
-- The worktree changes are uncommitted — commit/PR per wave and decide on a
-  version bump/release when ready.
-- Add a `CHANGELOG.md` entry at release time.
 - After `release:dry-run`, restore devDependencies with `npm ci --ignore-scripts`.
 - `prompts/validate-v2.8.1.prompt.md` budget adjustments remain noted.
 
 ## References
-
-Deepwork and audit evidence (repository files, not linked here because docs
-links must stay inside `docs/`):
-
-- `.pantheon/reports/opencode-v26-alignment-final-report-2026-12-17.md`
-- `.pantheon/reports/opencode-changelog-gap-2026-12-17.md`
-- `.pantheon/reports/gui-psychoscript-contract-2026-12-17.md`
-- `.pantheon/reports/mcp-skills-contract-2026-12-17.md`
-- `.pantheon/deepwork/opencode-v26-alignment/PLAN.md`
 
 Related documentation:
 

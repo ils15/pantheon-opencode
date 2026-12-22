@@ -408,7 +408,7 @@ before any release credential is exposed.
 
 | Gate | Executed by | Fails when | Evidence |
 |---|---|---|---|
-| (b) host compatibility | `scripts/release-gates.mjs host`: each **measured** host installed and exercised in an isolated sandbox; the gate reports a supported family with no row as "supported, unmeasured" instead of failing it | a measured row fails, or a known-broken host is listed | `host.json` |
+| (b) host compatibility | `scripts/release-gates.mjs host`: each **measured** host installed and exercised in an isolated sandbox, then `test:host-permissions` checks there that `deny` and `ask` rules hold for `shell`, `hashline_edit`, `ast_rewrite` and `pantheon_agent_forge`; the gate reports a supported family with no row as "supported, unmeasured" instead of failing it | a measured row fails, a permission rule is not enforced, or a known-broken host is listed | `host.json` |
 | (c) install | `scripts/release-gates.mjs install`: the immutable `.tgz` installed globally, headless init, `validate-sandbox-install.mjs`, and a host-backed tool canary (`PANTHEON_TOOL_CANARY_PACKAGE_ROOT` pointing at the installed package) | install, init, source comparison, MCP/doctor checks, or canary fails or skips | `install.json`, `install-canary.log` |
 | (d) package | `scripts/release-gates.mjs package`: SHA-256 recomputed over the same `.tgz`, payload inspected, `package:validate` | the digest, name, version, target SHA, or payload disagree; no second `npm pack` is accepted | `package.json` |
 | (e) changelog | `scripts/release-gates.mjs changelog`: `changelog-extract.mjs` | the `[version]` section is missing or empty; recovery checks the tag instead | `changelog.json`, `changelog.md` |

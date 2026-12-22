@@ -44,13 +44,14 @@ test('release host proof keeps the boundary V2 rows and the non-CI gates without
   const matrixMatch = /PANTHEON_RELEASE_MATRIX:\s*>-\s*\n([\s\S]*?)\n {4}steps:/.exec(validate)
   assert.ok(matrixMatch, 'expected the frozen release host matrix')
   const matrix = JSON.parse(matrixMatch[1])
-  // Boundary testing: oldest supported 2.x member + newest. The full suite
+  // Boundary testing: oldest supported 2.x member, newest, and two between. The full suite
   // (node/ts/python) is CI evidence on the merged SHA and is deliberately
   // NOT re-run by the release workflow.
   assert.deepEqual(matrix, [
     { host: '2.0.29', line: '2.x', kind: 'sandbox-v2' },
     { host: '2.1.3', line: '2.x', kind: 'sandbox-v2' },
     { host: '2.6.0', line: '2.x', kind: 'sandbox-v2' },
+    { host: '2.6.7', line: '2.x', kind: 'sandbox-v2' },
   ])
 
   const defaultMatrixMatch = /const DEFAULT_MATRIX = \[([\s\S]*?)\n\]/.exec(releaseGates)
@@ -59,6 +60,13 @@ test('release host proof keeps the boundary V2 rows and the non-CI gates without
     ...defaultMatrixMatch[1].matchAll(/\{ host: '([^']+)', line: '([^']+)', kind: '([^']+)' \}/g),
   ].map(([, host, line, kind]) => ({ host, line, kind }))
   assert.deepEqual(defaultMatrix, matrix)
+
+  // Every measured host must also enforce the user's permission rules: a release
+  // once passed this gate while Pantheon's tools ignored `deny`.
+  assert.match(
+    releaseGates,
+    /run\(`host-permissions-\$\{row\.host\}`, 'npm', \['run', 'test:host-permissions'\]/,
+  )
 
   // Gates (b)(c)(d) stay SERIAL in one job — the concurrent split failed in
   // practice (three opencode hosts on a 4-core runner blew the MCP handshake

@@ -13,6 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+### Added
+- **release** — the host gate also measures OpenCode 2.6.7, and checks on every measured host that your `deny` and `ask` rules hold for Pantheon's tools
+
 ### Security
 - **plugin** — Pantheon no longer replaces the native `shell` tool. Its own version ran commands that a `shell: deny` rule should have blocked, and kept running after the session was interrupted
 - **plugin** — `hashline_edit` and `ast_rewrite` ask the host for `edit` permission before writing, so an `edit: deny` rule now stops them

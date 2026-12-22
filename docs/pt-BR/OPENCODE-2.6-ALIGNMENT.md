@@ -16,13 +16,12 @@ A política de suporte e as regras do portão de host continuam em
   em runtime; hosts 2.x anteriores continuam funcionando com o comportamento
   antigo. Onde o contrato 2.6 não pôde ser exercitado offline, a mudança
   permanece opt-in ou somente observação até um gate manual de host confirmar.
-- **Status de medição:** a medição mais recente do host é um **host smoke**
-  local contra `opencode v2.6.0` (version, tty, serve). A medição completa do
-  2.6.0 (e do Desktop v2.6.0) ainda é um gate manual — veja
-  [O que ainda falta](#o-que-ainda-falta).
-- **Estado do worktree:** todas as mudanças estão atualmente **não
-  commitadas/não rastreadas** na árvore de trabalho; nada foi commitado,
-  enviado, tagueado ou publicado.
+- **Status de medição:** o portão `host` de release e o teste de permissões
+  passaram na `2.6.0` e na `2.6.7` em 2026-12-22 (veja
+  [Compatibilidade](COMPATIBILITY.md)). O Desktop v2.6.0 ainda é um gate manual;
+  veja [O que ainda falta](#o-que-ainda-falta).
+- **Estado:** este trabalho saiu no Pantheon v2.8.2. Os resultados abaixo são de
+  2026-12-17 e ficam como registro.
 
 ## O que foi feito e melhorado
 
@@ -219,8 +218,6 @@ Notas:
    `<server>:<skill>` e os campos `ttlMs`/`cacheScope`.
 6. **TUI:** validar OpenTUI 0.9.18 em WSLg, Konsole e Zellij, e as preferências
    namespaced por servidor no armazenamento real do host.
-7. **Gate de release:** rodar `scripts/test-opencode-sandbox.sh --prepare --run v2`
-   completo (instala `@opencode/cli@2.6.0` / tarball).
 
 ### 2. Follow-ups técnicos não bloqueantes
 
@@ -256,22 +253,10 @@ Notas:
 
 ### 3. Operacional e release
 
-- As mudanças do worktree estão não commitadas — commitar/abrir PR por onda e
-  decidir bump de versão/release quando quiser.
-- Adicionar entrada no `CHANGELOG.md` no momento da release.
 - Após `release:dry-run`, restaurar devDependencies com `npm ci --ignore-scripts`.
 - Ajustes de budget de `prompts/validate-v2.8.1.prompt.md` seguem anotados.
 
 ## Referências
-
-Evidências do deepwork e da auditoria (arquivos do repositório, não linkados
-aqui porque links em docs precisam ficar dentro de `docs/`):
-
-- `.pantheon/reports/opencode-v26-alignment-final-report-2026-12-17.md`
-- `.pantheon/reports/opencode-changelog-gap-2026-12-17.md`
-- `.pantheon/reports/gui-psychoscript-contract-2026-12-17.md`
-- `.pantheon/reports/mcp-skills-contract-2026-12-17.md`
-- `.pantheon/deepwork/opencode-v26-alignment/PLAN.md`
 
 Documentação relacionada:
 
