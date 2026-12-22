@@ -120,17 +120,17 @@ test('spawnEphemeralWorker resolves project .opencode/agents baseAgent and enfor
     assert.equal(mutating.ok, false)
     assert.match(mutating.error ?? '', /readOnly worker cannot use mutating baseAgent/)
 
-    const hermes = await spawnEphemeralWorker({
+    const brontes = await spawnEphemeralWorker({
       sessionDomain: fakeDomain(),
       cwd: repo,
       stepKey: 'pa-3',
       role: 'audit',
       objective: 'x',
-      baseAgent: 'hermes',
+      baseAgent: 'brontes',
       readOnly: true,
     })
-    assert.equal(hermes.ok, false)
-    assert.match(hermes.error ?? '', /readOnly worker cannot use mutating baseAgent/)
+    assert.equal(brontes.ok, false)
+    assert.match(brontes.error ?? '', /readOnly worker cannot use mutating baseAgent/)
 
     let sawRoPrompt = false
     const ro = await spawnEphemeralWorker({

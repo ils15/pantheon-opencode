@@ -282,7 +282,7 @@ function testScorecardRenderer(): void {
   assert.ok(markdown.includes('2026-11-03'), 'the scorecard is dated')
   assert.ok(markdown.includes('faked'), 'the fake-reply caveat is present')
   assert.ok(markdown.includes('NOT model quality'), 'the plumbing-vs-quality caveat is present')
-  assert.ok(markdown.includes('proves nothing'), 'the hermes gate statement is present')
+  assert.ok(markdown.includes('proves nothing'), 'the brontes gate statement is present')
   assert.ok(markdown.includes('2 consecutive'), 'the activation gate is present')
   assert.ok(
     markdown.toLowerCase().includes('adversarial leak count: 0'),

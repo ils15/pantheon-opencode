@@ -485,10 +485,10 @@ async function main(): Promise<void> {
       system?: string
     }> = [
       {
-        id: 'hermes',
+        id: 'brontes',
         model: { providerID: 'host-provider', id: 'host-default', variant: 'host-variant' },
         request: { body: { keep: true } },
-        system: 'Hermes system prompt.',
+        system: 'Brontes system prompt.',
       },
       { id: 'gaia', model: { providerID: 'host-provider', id: 'gaia-default' } },
     ]
@@ -506,7 +506,9 @@ async function main(): Promise<void> {
         JSON.stringify({
           version: 1,
           preset: 'go-free',
-          overrides: { agents: { hermes: { model: 'deepseek/deepseek-v4-pro', variant: 'high' } } },
+          overrides: {
+            agents: { brontes: { model: 'deepseek/deepseek-v4-pro', variant: 'high' } },
+          },
         }),
       )
       process.chdir(root)
@@ -531,7 +533,7 @@ async function main(): Promise<void> {
         JSON.stringify({
           version: 1,
           preset: 'go-free',
-          overrides: { agents: { hermes: { model: 'anthropic/claude-sonnet-4-6' } } },
+          overrides: { agents: { brontes: { model: 'anthropic/claude-sonnet-4-6' } } },
         }),
       )
       agentTransformCallback?.(draft as never)
@@ -548,9 +550,9 @@ async function main(): Promise<void> {
         id: 'host-default',
         variant: 'host-variant',
       }
-      const transformedHermes = transformedAgents[0]
-      assert.ok(transformedHermes)
-      transformedHermes.model = hostModel
+      const transformedBrontes = transformedAgents[0]
+      assert.ok(transformedBrontes)
+      transformedBrontes.model = hostModel
       writeFileSync(join(root, '.pantheon', 'active-preset.json'), '{"private":"must-not-leak"')
       agentTransformCallback?.(draft as never)
       assert.deepEqual(transformedAgents[0]?.model, hostModel)
@@ -623,7 +625,7 @@ async function main(): Promise<void> {
     const markedSystem = `Keep this text unchanged.\n${policyMarker}\nExisting policy.`
     const transformAgents = [
       { id: 'zeus', mode: 'subagent', system: markedSystem },
-      { id: 'hermes', mode: 'subagent', system: null as unknown as string },
+      { id: 'brontes', mode: 'subagent', system: null as unknown as string },
       { id: 'athena', mode: 'subagent', system: '' },
       { id: 'custom-non-roster', mode: 'subagent', system: 'Leave custom prompt untouched.' },
     ]
@@ -1810,7 +1812,7 @@ async function main(): Promise<void> {
     const result = await local.execute(
       {
         schemaVersion: 1,
-        candidateAgents: ['hermes'],
+        candidateAgents: ['brontes'],
         domain: null,
         candidateSkillIds: [],
         candidateResourceIds: [],
@@ -1978,7 +1980,7 @@ async function main(): Promise<void> {
 
     const multiplePantheonTargets = {
       sessionID: 'root',
-      resources: ['apollo', 'hermes'],
+      resources: ['apollo', 'brontes'],
       effect: 'ask',
     }
     await invoke(multiplePantheonTargets)
@@ -3531,7 +3533,7 @@ async function main(): Promise<void> {
   })
 
   test('agent transform degrades non-string system without throwing', async () => {
-    const badAgent = { id: 'hermes', mode: 'subagent', system: 42 as unknown as string }
+    const badAgent = { id: 'brontes', mode: 'subagent', system: 42 as unknown as string }
     let resolved = false
     try {
       await plugin.setup(
@@ -3539,7 +3541,7 @@ async function main(): Promise<void> {
           agent: {
             transform: async (callback: (draft: never) => void) => {
               callback({
-                list: () => [{ id: 'hermes' }],
+                list: () => [{ id: 'brontes' }],
                 update: (_id: string, update: (current: typeof badAgent) => void) =>
                   update(badAgent),
               } as never)
@@ -3938,7 +3940,7 @@ async function main(): Promise<void> {
   })
 
   test('write-capable sessions are NOT denied (the guard is scoped, not a blanket block)', async () => {
-    for (const agent of ['zeus', 'hermes', 'aphrodite']) {
+    for (const agent of ['zeus', 'brontes', 'aphrodite']) {
       const denial = await denyMessage(apolloCaptured.before as (e: unknown) => Promise<void>, {
         tool: 'hashline_edit',
         sessionID: `ses_v2_${agent}`,
@@ -3967,12 +3969,12 @@ async function main(): Promise<void> {
     )
     // An in-session agent switch revokes the registration, and the guard then
     // stops denying — the V1 `chat.params` behaviour, driven by the same field.
-    await denyMessage(before, { tool: 'pantheon_cost', sessionID: 'ses_v2_sync', agent: 'hermes' })
+    await denyMessage(before, { tool: 'pantheon_cost', sessionID: 'ses_v2_sync', agent: 'brontes' })
     assert.equal(readOnlyRegistry.has('ses_v2_sync'), false)
     const afterSwitch = await denyMessage(before, {
       tool: 'hashline_edit',
       sessionID: 'ses_v2_sync',
-      agent: 'hermes',
+      agent: 'brontes',
     })
     assert.equal(afterSwitch, null, 'a switched session must no longer be denied')
   })
@@ -4067,7 +4069,7 @@ async function main(): Promise<void> {
   })
 
   test('the read guard is scoped to Zeus, not a blanket block on reads', async () => {
-    for (const agent of ['apollo', 'demeter', 'hermes', 'iris']) {
+    for (const agent of ['apollo', 'demeter', 'brontes', 'iris']) {
       const denial = await readGuardDenial(apolloCaptured.before as (e: unknown) => Promise<void>, {
         tool: 'read',
         agent,
@@ -4097,7 +4099,7 @@ async function main(): Promise<void> {
     assert.equal(
       await readGuardDenial(before, {
         tool: 'grep',
-        agent: 'hermes',
+        agent: 'brontes',
         input: { pattern: 'secret' },
       }),
       null,
@@ -4189,7 +4191,7 @@ async function main(): Promise<void> {
     assert.equal(
       await readGuardDenial(before, {
         tool: 'grep',
-        agent: 'hermes',
+        agent: 'brontes',
         input: { path: '..', pattern: 'secret' },
       }),
       null,
@@ -4256,7 +4258,7 @@ async function main(): Promise<void> {
     assert.equal(
       await readGuardDenial(before, {
         tool: 'read',
-        agent: 'hermes',
+        agent: 'brontes',
         input: { filePath: 'docs/link/plugin.ts' },
       }),
       null,
@@ -5153,17 +5155,17 @@ async function main(): Promise<void> {
     const staleEvent: Record<string, unknown> = {
       sessionID: 'root',
       action: 'subagent',
-      resources: ['hermes'],
+      resources: ['brontes'],
       effect: 'ask',
     }
     await permissionHandler?.(staleEvent)
     assert.equal(staleEvent.effect, 'ask', 'disposed permission handler must remain a no-op')
   })
 
-  test('hot-reload cleanup + re-setup preserves hermes->apollo root delegation without stale hook interference', async () => {
+  test('hot-reload cleanup + re-setup preserves brontes->apollo root delegation without stale hook interference', async () => {
     const permissionHandlers: Array<(event: unknown) => void | Promise<void>> = []
     const beforeHandlers: Array<(event: unknown, output: unknown) => void | Promise<void>> = []
-    const fakeSession = { id: 'ses_hermes_root', parentID: null }
+    const fakeSession = { id: 'ses_brontes_root', parentID: null }
 
     const buildCtx = () =>
       makeBaseContext({
@@ -5200,19 +5202,19 @@ async function main(): Promise<void> {
 
     const toolEvent = {
       tool: 'subagent',
-      sessionID: 'ses_hermes_root',
+      sessionID: 'ses_brontes_root',
       messageID: 'msg_1',
       id: 'call_1',
-      agent: 'hermes',
+      agent: 'brontes',
       input: { agent: 'apollo' },
     }
     for (const h of beforeHandlers) await h(toolEvent, {})
 
     const permEvent: Record<string, unknown> = {
-      sessionID: 'ses_hermes_root',
+      sessionID: 'ses_brontes_root',
       action: 'subagent',
       resources: ['apollo'],
-      agent: 'hermes',
+      agent: 'brontes',
       source: { type: 'tool', messageID: 'msg_1', id: 'call_1' },
       effect: 'allow',
     }
@@ -5221,7 +5223,7 @@ async function main(): Promise<void> {
     assert.equal(
       permEvent.effect,
       'allow',
-      'hermes->apollo root delegation must remain allowed after hot-reload cleanup + setup',
+      'brontes->apollo root delegation must remain allowed after hot-reload cleanup + setup',
     )
     cleanup2?.()
   })

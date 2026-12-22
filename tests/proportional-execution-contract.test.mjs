@@ -10,7 +10,7 @@ const autoContinue = read('../src/skills/auto-continue/SKILL.md')
 const artifacts = read('../src/skills/artifact-management/SKILL.md')
 const tdd = read('../src/skills/tdd-with-agents/SKILL.md')
 const generated = read('../AGENTS.md')
-const implementers = ['hermes', 'aphrodite', 'demeter'].map((agent) =>
+const implementers = ['brontes', 'aphrodite', 'demeter'].map((agent) =>
   read(`../src/agents/${agent}.md`),
 )
 

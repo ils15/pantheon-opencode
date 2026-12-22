@@ -21,7 +21,7 @@
     { "id": "design", "agent": "athena", "depends_on": ["scout"], "parallel_safe": true },
     {
       "id": "build",
-      "agent": "hermes",
+      "agent": "brontes",
       "depends_on": ["design"],
       "parallel_safe": false,
       "worktree": true

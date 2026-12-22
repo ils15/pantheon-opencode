@@ -14,15 +14,30 @@ Deterministic queries that do not require inference (status reads, lint/check sc
 
 ## Mapping to Current Code
 
-| Proposed Mode | Current Code Equivalent | Observed Gap (v2.8.3) |
+| Proposed Mode | Current Code Equivalent | Status |
 |---|---|---|
 | **Direct** | `fast-path` in `src/pantheon/delegation-policy.ts` + advisory `src/pantheon/local-decision-router.ts` (`decision: 'route'`) | `local-decision-router.ts` is default-off (`PANTHEON_LOCAL_DECISION_ROUTER=1`), explicitly excludes `zeus` (`ROUTABLE_AGENTS` returns `UNROUTABLE_ROLE`), and does not validate whether a target agent's effective project `mode` allows `primary` vs `subagent`. |
-| **Standard** | Zeus fast-path orchestration + risk-based `@themis` review (`src/agents/zeus.md`) | `delegation-policy.ts` currently exposes only 2 enum values (`fast-path` \| `deep-track`): `files > 2`, `diff > 50`, or `risk === 'medium'` collapse into `deep-track` with `skipAthenaPlanning: false`, diverging from `zeus.md`'s explicit-request-only rule for Athena. |
+| **Standard** | Zeus fast-path orchestration + risk-based `@themis` review (`src/agents/zeus.md`) | `delegation-policy.ts` exposes 2 enum values (`fast-path` \| `deep-track`). `files > 2`, `diff > 50` or `risk === 'medium'` select `deep-track` and require review, but since v2.9.1 they keep `skipAthenaPlanning: true`: only an explicit request sets it to `false`, as in `zeus.md`. |
 | **Deep** | `deep-track` with explicit planning request (`src/agents/zeus.md`) | Aligned with Athena handoff + Gate 1 approval. Errors, timeouts, quota exhaustion, or cancelled questions must **never** escalate the mode or grant authorization. |
+
+## When to Delegate in Parallel
+
+One agent is the default. `assessParallelization` recommends more workers only when the task names two or more independent workstreams, and never more than four.
+
+| Situation | Choice | Why |
+|---|---|---|
+| Coupled change, any size | One specialist | On tightly coupled coding benchmarks, generic multi-agent setups scored below a single agent ([When to Use Subagents](https://arxiv.org/abs/2609.19759)). |
+| Broad discovery, noisy logs, unbiased review | One isolated child | The gain is a clean context, not more workers. |
+| Independent slices with disjoint files | 2 to 4 workers, depth 1 | In the same paper, four agents at depth 1 did best in the authors' ablation, and more agents or depth did not. |
+| Slices that share an interface | Fix the interface first, then split | Exchanging checked contracts and findings instead of free-form messages improved team scores ([AECP](https://arxiv.org/abs/2610.06481)). |
+
+Parallel work has a real cost. A study of three coding agents measured 1.41 to 3.31 times the tokens of sequential runs, with a significant drop in solved tasks for two of the three ([When Sub-Agents Work in Parallel](https://arxiv.org/abs/2610.10263)). It recommends enabling concurrency selectively. The most common failures were uneven load, joining at the wrong time and overwritten deliverables, so Zeus integrates results as they land and checks the diff or receipt instead of trusting a child's summary.
+
+These results come from the models and benchmarks in each paper. They support the defaults here but do not measure Pantheon.
 
 ## Safety & Invariant Contracts
 
-- **Mode validation:** before starting a task, validate the entry agent's effective `mode` (`primary` vs `subagent`) in project config using `src/pantheon/route-validation.ts` (#583). Never launch a subagent-only agent as primary and never fall back silently.
+- **Mode validation:** before starting a task, validate the entry agent's effective `mode` (`primary` vs `subagent`) in project config. Never launch a subagent-only agent as primary and never fall back silently.
 - **No silent escalation on failure:** errors, insufficient quota, timeouts, or cancelled questions stay failed/blocked; they never promote `Direct → Standard → Deep` or waive approvals.
 - **New risk triggers re-evaluation:** if a seemingly local edit touches auth, security, migrations, data integrity, or cross-module contracts, risk prevails over file count (#584) and the task must be re-evaluated before proceeding.
 - **Serial execution & non-recursion:** child sessions (`session.parentID`) cannot recursively delegate beyond scoped depth rules in `delegation-policy.ts`.

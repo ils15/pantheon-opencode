@@ -36,11 +36,7 @@ export type ReviewControlMode = 'autonomous' | 'external'
 
 /** Explicit lifecycle state separating verdict, request, confirmation, and failure. */
 export type RemediationState =
-  | 'verdict_recorded'
-  | 'fix_requested'
-  | 'start_confirmed'
-  | 'dispatch_failed'
-  | 'cap_exhausted'
+  'verdict_recorded' | 'fix_requested' | 'start_confirmed' | 'dispatch_failed' | 'cap_exhausted'
 
 export interface ReviewFinding {
   readonly severity: 'critical' | 'major' | 'minor'
@@ -504,7 +500,7 @@ export function createReviewVerdictTool(
         summary: { type: 'string', description: 'Concise review verdict summary' },
         targetAgent: {
           type: 'string',
-          description: 'Specialist agent responsible for remediation (e.g. hermes, aphrodite)',
+          description: 'Specialist agent responsible for remediation (e.g. brontes, aphrodite)',
         },
         stepKey: { type: 'string', description: 'Optional associated step-ledger key' },
         reviewId: {
@@ -608,7 +604,7 @@ export function createReviewVerdictTool(
       const targetAgent =
         typeof input.targetAgent === 'string' && input.targetAgent.trim()
           ? input.targetAgent.trim().replace(/^@/, '')
-          : 'hermes'
+          : 'brontes'
       const findings = normalizeFindings(input.findings)
       const ctxRec = (context ?? {}) as { sessionID?: unknown }
       const sessionID = typeof ctxRec.sessionID === 'string' ? ctxRec.sessionID : undefined

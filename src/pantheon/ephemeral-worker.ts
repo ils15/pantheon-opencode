@@ -3,7 +3,7 @@
  *
  * Allows `@zeus` to spawn short-lived slice workers with:
  * - dynamic role slug or v2.3 archetype/retired-agent alias,
- * - canonical base agent (`hermes` default, `apollo` when `readOnly: true`,
+ * - canonical base agent (`brontes` default, `apollo` when `readOnly: true`,
  *   or resolved from `EPHEMERAL_ARCHETYPES` / `RETIRED_AGENT_ALIASES`),
  * - optional disposable sibling git worktree under `<project-parent>/.pantheon-worktrees/`,
  * - `#seq` claim + final `[done]`/`[blocker]` slots on `pantheon_board`,
@@ -16,12 +16,14 @@ import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
+import { canonicalAgentName } from './agent-names.mjs'
 import { NON_EDIT_AGENTS } from './auto-permissions.ts'
 import { appendBoardMessage } from './board-messages.ts'
 import { getSharedBus } from './bus.ts'
 import { DENIED_DELEGATION_TARGETS, PANTHEON_AGENTS } from './delegation-policy.ts'
 import { type KnownAgent, RETIRED_AGENT_ALIASES } from './model-agents.ts'
 import { resolveDelegationTarget } from './project-agent-resolver.ts'
+import { assistantTexts, readSessionTranscript } from './session-transcript.ts'
 import { scanInstalledSkills } from './skill-search-tool.ts'
 import { updateStepLedger } from './step-ledger.ts'
 import {
@@ -48,25 +50,25 @@ export const EPHEMERAL_ARCHETYPES: Readonly<Record<string, EphemeralArchetypeSpe
   {
     hotfix: {
       role: 'hotfix',
-      baseAgent: 'hermes',
+      baseAgent: 'brontes',
       readOnly: false,
       description: 'Bounded hotfixes, typos, and surgical style fixes.',
     },
     'infra-ci': {
       role: 'infra-ci',
-      baseAgent: 'hermes',
+      baseAgent: 'brontes',
       readOnly: false,
       description: 'Docker, CI pipelines, deployment, and infra configuration.',
     },
     'ai-pipeline': {
       role: 'ai-pipeline',
-      baseAgent: 'hermes',
+      baseAgent: 'brontes',
       readOnly: false,
       description: 'AI pipelines, RAG, embeddings, and vector store integration.',
     },
     observability: {
       role: 'observability',
-      baseAgent: 'hermes',
+      baseAgent: 'brontes',
       readOnly: false,
       description: 'Tracing, telemetry, metrics, and cost/latency instrumentation.',
     },
@@ -87,13 +89,6 @@ export const EPHEMERAL_ARCHETYPES: Readonly<Record<string, EphemeralArchetypeSpe
       baseAgent: 'iris',
       readOnly: false,
       description: 'Memory-bank consolidation, deduplication, and archival.',
-    },
-    counselor: {
-      role: 'counselor',
-      baseAgent: 'athena',
-      readOnly: true,
-      description:
-        'Tier-1 council voter: read-only blind ballot on one CounselQuestion; may CONSULT apollo/themis at depth 1 (see delegation-policy counselor exception).',
     },
   },
 )
@@ -191,6 +186,8 @@ export interface SpawnEphemeralWorkerResult {
   readonly stepKey: string
   readonly sessionID?: string
   readonly worktreeDir?: string
+  /** `advisory`: the host cannot rebind a session, so the worktree is only a prompt instruction. */
+  readonly isolation?: 'enforced' | 'advisory'
   readonly worktreeCleaned: boolean
   readonly branch?: string
   /** Commit the disposable worktree started from; the merge gate's drift anchor. */
@@ -244,6 +241,8 @@ export interface VerifyEphemeralBranchesResult {
 
 export const DEFAULT_EPHEMERAL_MAX_TURNS = 8
 export const DEFAULT_VERIFIER_AGENT = 'themis'
+const REVIEW_AGENTS: ReadonlySet<string> = new Set(['themis', 'athena', 'apollo'])
+const MAX_REVIEW_PATCH_CHARS = 12_000
 const execFileAsync = promisify(execFile)
 
 async function runGit(cwd: string, args: readonly string[]): Promise<string> {
@@ -337,7 +336,7 @@ export interface RecordEphemeralBranchPatch {
  *
  * Best-effort and honest: an unknown step key is never created here, and the
  * caller receives the failure reason instead of a silent no-op. Recording a
- * fresh branch also clears the merge/discard markers, because those describe the
+ * fresh branch also clears the review/merge/discard markers, because those describe the
  * *previous* branch content that this run just replaced.
  */
 export function recordEphemeralBranch(
@@ -356,6 +355,9 @@ export function recordEphemeralBranch(
         ...(patch.role ? { role: patch.role } : {}),
         ...(patch.worktreeDir ? { worktreeDir: patch.worktreeDir } : {}),
       }
+      delete ephemeral.verdict
+      delete ephemeral.reviewedSha
+      delete ephemeral.mergedUnreviewed
       delete ephemeral.mergedAt
       delete ephemeral.mergeTree
       delete ephemeral.discardedAt
@@ -366,6 +368,22 @@ export function recordEphemeralBranch(
   } catch (err: unknown) {
     return { recorded: false, error: err instanceof Error ? err.message : String(err) }
   }
+}
+
+/** Keep the verdict with the exact commit it covers, so the merge can require it. */
+function recordBranchReview(
+  workspaceDir: string,
+  stepKey: string,
+  branch: string,
+  reviewedSha: string,
+  verdict: 'APPROVE' | 'BLOCK',
+): void {
+  updateStepLedger(workspaceDir, (ledger) => {
+    const entry = ledger.steps[stepKey]
+    if (entry?.ephemeral?.branch !== branch) return
+    entry.ephemeral = { ...entry.ephemeral, verdict, reviewedSha }
+    entry.updatedAt = new Date().toISOString()
+  })
 }
 
 /**
@@ -451,7 +469,7 @@ export async function spawnEphemeralWorker(
       ok: false,
       workerId: `eph-${input.stepKey}`,
       role: rawRole,
-      baseAgent: input.readOnly === true ? 'apollo' : 'hermes',
+      baseAgent: input.readOnly === true ? 'apollo' : 'brontes',
       stepKey: input.stepKey,
       worktreeCleaned: false,
       error: 'role must match ^[a-z0-9][a-z0-9-]{0,31}$',
@@ -465,11 +483,11 @@ export async function spawnEphemeralWorker(
     input.readOnly !== undefined
       ? input.readOnly
         ? 'apollo'
-        : 'hermes'
-      : (archetype?.baseAgent ?? (effectiveReadOnly ? 'apollo' : 'hermes'))
+        : 'brontes'
+      : (archetype?.baseAgent ?? (effectiveReadOnly ? 'apollo' : 'brontes'))
   const baseAgent =
     typeof input.baseAgent === 'string' && input.baseAgent.trim()
-      ? input.baseAgent.trim().replace(/^@/, '').toLowerCase()
+      ? canonicalAgentName(input.baseAgent.trim().replace(/^@/, '').toLowerCase())
       : defaultBase
   const failEarly = (error: string): SpawnEphemeralWorkerResult => ({
     ok: false,
@@ -646,6 +664,7 @@ export async function spawnEphemeralWorker(
       objective: input.objective,
       agent: baseAgent,
       cleanupSession: true,
+      ...(worktreeDir !== undefined ? { sessionDirectory: worktreeDir } : {}),
       extraContext: contextLines.join('\n'),
       ...(input.parentSessionID !== undefined ? { parentSessionID: input.parentSessionID } : {}),
       maxTurns: input.maxTurns ?? DEFAULT_EPHEMERAL_MAX_TURNS,
@@ -822,7 +841,15 @@ export async function spawnEphemeralWorker(
     baseAgent,
     stepKey: input.stepKey,
     ...(sessionID !== undefined ? { sessionID } : {}),
-    ...(worktreeDir !== undefined ? { worktreeDir } : {}),
+    ...(worktreeDir !== undefined
+      ? {
+          worktreeDir,
+          isolation:
+            typeof input.sessionDomain.move === 'function'
+              ? ('enforced' as const)
+              : ('advisory' as const),
+        }
+      : {}),
     worktreeCleaned,
     ...(preservedBranch !== undefined ? { branch: preservedBranch } : {}),
     ...(baseHead !== undefined ? { baseHead } : {}),
@@ -881,52 +908,34 @@ export function partitionBranchesForVerifiers<T>(items: readonly T[]): T[][] {
   return batches
 }
 
-function parseVerifierVerdictFromMessages(
-  rawMessages: unknown,
-  stepKey: string,
+/**
+ * The verdict the reviewer gave for one branch, or `undefined` when there is none.
+ *
+ * The reviewer may quote the diff, and the diff may contain a forged approval. So an approval
+ * counts only in the verdict lines that end the last message, while a BLOCK next to the branch
+ * name counts anywhere, quoted or not. A good review can be refused, never the other way round.
+ */
+function parseVerifierVerdict(
+  transcript: readonly unknown[],
   branch: string,
-): 'APPROVE' | 'BLOCK' {
-  if (!Array.isArray(rawMessages)) return 'APPROVE'
-  let globalBlock = false
-  for (let i = rawMessages.length - 1; i >= 0; i -= 1) {
-    const item = rawMessages[i]
-    if (!item || typeof item !== 'object') continue
-    const rec = item as Record<string, unknown>
-    const texts: string[] = []
-    if (typeof rec.text === 'string') texts.push(rec.text)
-    if (Array.isArray(rec.parts)) {
-      for (const part of rec.parts) {
-        if (
-          part &&
-          typeof part === 'object' &&
-          typeof (part as { text?: unknown }).text === 'string'
-        ) {
-          texts.push((part as { text: string }).text)
-        }
-      }
-    }
-    const combined = texts.join('\n')
-    if (!combined) continue
-    // Check per-branch line/verdict if present
-    for (const line of combined.split('\n')) {
-      if (
-        (line.includes(stepKey) || line.includes(branch)) &&
-        /\b(BLOCK|BLOCK_INTENT)\b|\[blocker\]/i.test(line)
-      ) {
-        return 'BLOCK'
-      }
-      if (
-        (line.includes(stepKey) || line.includes(branch)) &&
-        /\b(APPROVE|PASS|PASS_WITH_NOTES)\b|\[done\]/i.test(line)
-      ) {
-        return 'APPROVE'
-      }
-    }
-    if (/\b(BLOCK|BLOCK_INTENT)\b|\[blocker\]/.test(combined)) {
-      globalBlock = true
-    }
+): 'APPROVE' | 'BLOCK' | undefined {
+  const messages = transcript
+    .map((entry) => assistantTexts(entry).join('\n').trimEnd())
+    .filter((text) => text !== '')
+  const name = new RegExp(`(?<![\\w/-])${branch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`)
+  const lines = messages.flatMap((text) => text.split(/\r?\n/))
+  if (lines.some((line) => name.test(line) && /\bBLOCK/i.test(line))) return 'BLOCK'
+
+  for (const line of (messages.at(-1) ?? '').split(/\r?\n/).reverse()) {
+    if (line.trim() === '') continue
+    // Four spaces are quoted code. A list marker, heading, table bar, bold or code around the name is decoration.
+    const plain = line.replace(/[*`|]/g, ' ').replace(/^ {0,3}(?:[-#]+ +)?/, '')
+    const [, subject, word] =
+      /^(\S+?)\s*[:\s]\s*(APPROVE\s*$|APPROVE_WITH_NOTES\b|BLOCK\b)/.exec(plain) ?? []
+    if (word === undefined) return undefined
+    if (subject === branch) return 'APPROVE'
   }
-  return globalBlock ? 'BLOCK' : 'APPROVE'
+  return undefined
 }
 
 /**
@@ -953,6 +962,23 @@ export async function verifyEphemeralBranches(
     return { ok: true, verifierAgent, verifiersSpawned: 0, results: [] }
   }
 
+  // The author of a change must not approve it: only agents that never write may review.
+  const canReview =
+    REVIEW_AGENTS.has(verifierAgent) ||
+    resolveProjectAgent(sharedRoot, verifierAgent)?.readOnly === true
+  if (!canReview) {
+    return {
+      ok: false,
+      verifierAgent,
+      verifiersSpawned: 0,
+      results: targets.map((target) => ({
+        ...target,
+        verdict: 'BLOCK' as const,
+        error: `"${verifierAgent}" can write files or records, so it cannot review; use themis or a read-only project agent`,
+      })),
+    }
+  }
+
   const batches = partitionBranchesForVerifiers(targets)
   const results: VerifyEphemeralBranchItemResult[] = []
 
@@ -963,20 +989,31 @@ export async function verifyEphemeralBranches(
       target: (typeof targets)[number]
       diffSummary?: string
       patch: string
+      sha?: string
       gitError?: string
     }> = []
 
     for (const target of batch) {
+      let sha: string | undefined
       try {
-        const stat = (
-          await runGit(sharedRoot, ['diff', '--stat', `${baseRef}..${target.branch}`])
+        // Diff the commit, not the name, so the verdict covers exactly what was read.
+        sha = (
+          await runGit(sharedRoot, [
+            'rev-parse',
+            '--verify',
+            '--end-of-options',
+            `refs/heads/${target.branch}^{commit}`,
+          ])
         ).trim()
-        const patch = (await runGit(sharedRoot, ['diff', `${baseRef}..${target.branch}`])).slice(
-          0,
-          12_000,
-        )
+        const stat = (await runGit(sharedRoot, ['diff', '--stat', `${baseRef}..${sha}`])).trim()
+        const fullPatch = await runGit(sharedRoot, ['diff', `${baseRef}..${sha}`])
+        const patch =
+          fullPatch.length > MAX_REVIEW_PATCH_CHARS
+            ? `${fullPatch.slice(0, MAX_REVIEW_PATCH_CHARS)}\n[DIFF TRUNCATED: ${MAX_REVIEW_PATCH_CHARS} of ${fullPatch.length} characters. Read the rest with: git diff ${baseRef}..${sha}. BLOCK if you cannot.]`
+            : fullPatch
         diffs.push({
           target,
+          sha,
           ...(stat
             ? {
                 diffSummary: stat
@@ -990,13 +1027,15 @@ export async function verifyEphemeralBranches(
       } catch (err: unknown) {
         diffs.push({
           target,
+          // Kept so the failed review replaces an older approval of the same commit.
+          ...(sha ? { sha } : {}),
           patch: '',
           gitError: err instanceof Error ? err.message : String(err),
         })
       }
     }
 
-    let rawMessages: unknown
+    let transcript: unknown[] | undefined
     let batchError: string | undefined
 
     if (
@@ -1017,8 +1056,11 @@ export async function verifyEphemeralBranches(
             `verifierAgent: ${verifierAgent}`,
             `branches: ${batch.map((b) => `${b.branch} (@${b.workerRole})`).join(', ')}`,
             '',
-            'Review each branch diff below. For each branch, emit a verdict line:',
-            '<branch>: APPROVE | BLOCK <reason>',
+            'Review each branch diff below. End with one line per branch, starting with its full name:',
+            '<branch>: APPROVE',
+            '<branch>: APPROVE_WITH_NOTES <notes>',
+            '<branch>: BLOCK <reason>',
+            'Write nothing after APPROVE and nothing below these lines. Any other wording blocks the branch.',
             '',
             ...diffs.map(
               (d) =>
@@ -1037,9 +1079,7 @@ export async function verifyEphemeralBranches(
           if (typeof input.sessionDomain.wait === 'function') {
             await input.sessionDomain.wait({ sessionID: verifierSessionId })
           }
-          if (typeof input.sessionDomain.messages === 'function') {
-            rawMessages = await input.sessionDomain.messages({ sessionID: verifierSessionId })
-          }
+          transcript = await readSessionTranscript(input.sessionDomain, verifierSessionId)
         } else {
           batchError = 'verifier session.create returned no session id'
         }
@@ -1058,10 +1098,20 @@ export async function verifyEphemeralBranches(
 
     for (const item of diffs) {
       const { target, diffSummary: itemDiffSummary, gitError } = item
-      const itemError = gitError ?? batchError
-      const verdict: 'APPROVE' | 'BLOCK' = itemError
-        ? 'BLOCK'
-        : parseVerifierVerdictFromMessages(rawMessages, target.stepKey, target.branch)
+      const parsed = parseVerifierVerdict(transcript ?? [], target.branch)
+      const itemError =
+        gitError ??
+        batchError ??
+        (parsed === undefined ? `no verdict from ${verifierAgent}; treat as unreviewed` : undefined)
+      const verdict = itemError ? 'BLOCK' : (parsed ?? 'BLOCK')
+      let recordError: string | undefined
+      if (item.sha) {
+        try {
+          recordBranchReview(sharedRoot, target.stepKey, target.branch, item.sha, verdict)
+        } catch (err: unknown) {
+          recordError = `review not recorded: ${err instanceof Error ? err.message : String(err)}`
+        }
+      }
 
       let boardSeq: number | undefined
       try {
@@ -1082,6 +1132,7 @@ export async function verifyEphemeralBranches(
         /* best-effort board post */
       }
 
+      const error = itemError ?? recordError
       results.push({
         branch: target.branch,
         stepKey: target.stepKey,
@@ -1089,7 +1140,7 @@ export async function verifyEphemeralBranches(
         verdict,
         ...(itemDiffSummary !== undefined ? { diffSummary: itemDiffSummary } : {}),
         ...(boardSeq !== undefined ? { boardSeq } : {}),
-        ...(itemError !== undefined ? { error: itemError } : {}),
+        ...(error !== undefined ? { error } : {}),
       })
     }
   }

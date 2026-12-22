@@ -135,7 +135,7 @@ no CLI flags to remember: every surface below is a slash command.
 | `/pantheon-audit` | Three-layer audit: heuristic scan → Themis deep review → OWASP Top 10. |
 | `/pantheon-optimize` | Archives or cleans completed deepwork sessions, prunes stale logs, and consolidates duplicate memory entries. |
 | `/pantheon-deepwork` | Multi-phase task with persisted checkpoints and review gates. |
-| `/pantheon-teamwork` | Tiered teamwork orchestration: pre-exec interview, dynamic routing, blind-ballot council. |
+| `/pantheon-teamwork` | Coordinated team work: interview, one tracked plan, parallel isolated workers and reviewed merges. |
 | `/pantheon-forge` | Detects the project stack and scaffolds stack-specific specialist agents. |
 | `/pantheon-focus` | Pins the working goal for the current conversation (session-only). |
 | `/pantheon` | Multi-perspective council synthesis. |
@@ -153,8 +153,8 @@ model ids, `--effort`, and confirmed global changes.
 
 ```text
 /pantheon-model status
-/pantheon-model set --agent hermes --model opencode-go/gpt-5.6-terra --effort medium --scope project
-/pantheon-model reset --agent hermes --scope project
+/pantheon-model set --agent brontes --model opencode-go/gpt-5.6-terra --effort medium --scope project
+/pantheon-model reset --agent brontes --scope project
 ```
 
 The tool exposes explicit `status`, `show`, `set`, and `reset` actions and no
@@ -353,14 +353,14 @@ the TUI subpackage; there is no second install step, and
 `npm ci` is the only accepted path: there is no fallback to `npm install`, and
 `PANTHEON_ALLOW_NPM_INSTALL_FALLBACK` is not a supported escape hatch.
 
-### Why `overrides: { "rolldown": "1.2.7" }` exists
+### Why `overrides: { "rolldown": "1.5.1" }` exists
 
-`tsdown@0.23.0` requires `rolldown: "~1.2.7"`. The exact `1.2.7` override
+`tsdown@0.23.10` requires `rolldown: "~1.5.0"`. The exact `1.5.1` override
 satisfies that range and keeps the workspace and standalone TUI installs on the
 same bundler, whose minifier output is part of the committed bundle. Pinning
 tsdown alone does not pin its dependency; a direct `devDependency` would not hold
 either because Node resolution can prefer a nearer nested copy. The root and
-standalone TUI overrides both enforce the same version. tsdown 0.23.0's engine
+standalone TUI overrides both enforce the same version. tsdown 0.23.10's engine
 range (`^22.18.0 || ^24.11.0 || >=26.0.0`) includes the project's declared Node
 support floor (`>=26.3.0`).
 
@@ -370,26 +370,22 @@ Two consequences a maintainer must know before touching it:
   silently contradict a dependent's declared range.
   `tests/tui-workspace-lock.test.mjs` asserts the override against `tsdown`'s
   declared range and that the root lock resolves exactly one `rolldown`; CI
-  additionally asserts the installed version is exactly `1.2.7`.
+  additionally asserts the installed version is exactly `1.5.1`.
 - Changing it can alter minifier output and break the `TUI dist freshness` gate.
   Update both overrides, regenerate both locks, rebuild `dist`, and review the
   generated diff together.
 
-`tsdown` stayed at `0.23.0` in the 2.3.4 dependency refresh on purpose. Every
-later release needs a newer Rolldown, verified with
-`npm view tsdown@<v> dependencies.rolldown`: `0.23.1` → `~1.2.13`, `0.23.2`–`0.23.4`
-→ `~1.2.15`, `0.23.5` → `~1.2.16`, `0.23.7` → `~1.3.0`. The pinned `1.2.7`
-satisfies none of those, so bumping `tsdown` is a four-part change: both
-manifests, both locks, the committed `dist`, and the `want='1.2.7'` literal in
-the `Assert rolldown override resolved to the pinned version` step in
-`.github/workflows/ci.yml`.
+Bumping `tsdown` is a four-part change: both manifests, both locks, the committed
+`dist`, and the `want='1.5.1'` literal in the `Assert rolldown override resolved to
+the pinned version` step in `.github/workflows/ci.yml`. Check the range a release
+needs with `npm view tsdown@<v> dependencies.rolldown`.
 
 ### TUI production security overrides
 
 The root and standalone TUI manifests override `@babel/core` (security floor
 `>=7.29.6`) and `seroval` (security floor `>=1.6.3`). The affected packages are
 reachable from the shipped TUI runtime; these pins must stay at or above the
-audited security floors while upstream `@opentui/solid@0.9.18` pins Babel
+audited security floors while upstream `@opentui/solid@0.9.19` pins Babel
 `7.29.7` and requires Solid `^1.9.12` as a peer.
 
 `solid-js` stays pinned to the exact `1.9.12` peer required by OpenTUI rather

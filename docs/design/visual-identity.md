@@ -43,7 +43,7 @@ Pantheon's visual identity unifies the **Terminal TUI**, **OpenCode Desktop Cock
 | Coordinator | `@zeus` | Olympus Violet (`#A896FF` / `#5B46E5`) root node |
 | Planner | `@athena` | Structured phase & DAG badges |
 | Explorer | `@apollo` | Read-only discovery indicator |
-| Builders & Specialists | `@hermes`, `@aphrodite`, `@demeter`, `@iris` | Domain-scoped activity verbs |
+| Builders & Specialists | `@brontes`, `@aphrodite`, `@demeter`, `@iris` | Domain-scoped activity verbs |
 | Reviewer | `@themis` | Independent audit & Safety Checks gate |
 
 ## 6. TUI & GUI Dark/Light Contrast Rules

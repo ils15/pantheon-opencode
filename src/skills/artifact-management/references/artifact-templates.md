@@ -23,7 +23,7 @@ Overview paragraph separating consecutive alerts cleanly (never nest or stack al
 
 \`\`\`mermaid
 flowchart TD
-  A["Requirement"] --> B["Phase 1: Backend (@hermes)"]
+  A["Requirement"] --> B["Phase 1: Backend (@brontes)"]
   B --> C{"Lint & Slice Test Gate"}
   C -- PASS --> D["Phase 2: Frontend (@aphrodite)"]
   D --> E["Phase 3: Security & Code Audit (@themis)"]
@@ -39,7 +39,7 @@ flowchart TD
 
 ## 3. Implementation Phases
 
-### Phase 1: Core Implementation (@hermes)
+### Phase 1: Core Implementation (@brontes)
 - **Target Files:** [`auth.ts`](file:///abs/path/to/src/server/auth.ts#L1-L40), [`auth.test.ts`](file:///abs/path/to/tests/auth.test.ts#L1-L30)
 - **Actions:** RED -> GREEN -> REFACTOR implementation of the auth handler.
 - **Validation Gate:** `node --test tests/auth.test.ts`

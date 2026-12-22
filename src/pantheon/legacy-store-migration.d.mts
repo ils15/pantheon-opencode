@@ -65,12 +65,7 @@ export function migrateLegacyStoresAndPurgeStale(
 
 export type LegacyArtifactScope = 'global' | 'project'
 export type LegacyArtifactCategory =
-  | 'legacyStore'
-  | 'hooks'
-  | 'v1Obsolete'
-  | 'backup'
-  | 'redundantAsset'
-  | 'drift'
+  'legacyStore' | 'hooks' | 'v1Obsolete' | 'backup' | 'redundantAsset' | 'drift'
 
 export interface LegacyArtifactItem {
   readonly path: string

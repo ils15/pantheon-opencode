@@ -128,6 +128,8 @@ export interface MergeEphemeralInput {
   readonly confirmToken?: string
   readonly allowDirty?: boolean
   readonly commit?: boolean
+  /** Land a branch that has no approval for this commit. Recorded on the step. */
+  readonly allowUnreviewed?: boolean
   readonly cascade?: boolean
   /** Caller session id; its own lease is not a conflict. */
   readonly sessionID?: string
@@ -1360,6 +1362,9 @@ export async function mergeEphemeralStep(
     })
   }
 
+  const { verdict: reviewVerdict, reviewedSha } = entry.ephemeral ?? {}
+  const approved = reviewVerdict === 'APPROVE' && reviewedSha === branchSha
+
   const blockers: string[] = []
   if (mergeInProgress) blockers.push('merge_in_progress')
   if (staged.length > 0) blockers.push('dirty_index')
@@ -1368,6 +1373,7 @@ export async function mergeEphemeralStep(
   if (leaseConflicts.length > 0) blockers.push('lease_conflict')
   if (mergeFiles.length === 0) blockers.push('nothing_to_merge')
   if (!preview.clean) blockers.push('merge_conflict')
+  if (!approved && input.allowUnreviewed !== true) blockers.push('review_required')
 
   // ---- Preview: report ----------------------------------------------------
   if (mode === 'preview') {
@@ -1497,6 +1503,23 @@ export async function mergeEphemeralStep(
       hint: 'The preview found conflicts; nothing was touched. Resolve them on the branch and re-preview.',
     })
   }
+  if (!approved && input.allowUnreviewed !== true) {
+    return refuse(base, 'review_required', {
+      branch,
+      baseHead,
+      branchSha,
+      head: headNow,
+      changes: mergeFiles,
+      tokenValid: true,
+      message:
+        reviewedSha === undefined
+          ? 'This branch was never reviewed.'
+          : reviewedSha !== branchSha
+            ? 'The branch changed after its review.'
+            : 'The review blocked this branch.',
+      hint: `Run verify_ephemeral with branches:["${branch}"], then apply again. Pass allowUnreviewed:true only when the user asked to skip the review.`,
+    })
+  }
 
   return applyMerge({
     base,
@@ -1506,6 +1529,7 @@ export async function mergeEphemeralStep(
     branch,
     branchRef,
     branchSha,
+    approved,
     baseHead,
     headNow,
     statusPrint,
@@ -1528,6 +1552,7 @@ interface MergeApplyContext {
   readonly branchRef: string
   /** The reviewed commit; the squash is pinned to this sha, not to the ref. */
   readonly branchSha: string
+  readonly approved: boolean
   readonly baseHead: string
   readonly headNow: string
   readonly statusPrint: string
@@ -1614,6 +1639,19 @@ async function applyMerge(ctx: MergeApplyContext): Promise<MergeEphemeralResult>
             hint: 'Nothing was merged. Re-run mode:"preview" against the new HEAD.',
           })
         }
+        const review = readStepLedger(sharedRoot).steps[stepKey]?.ephemeral
+        const stillApproved = review?.verdict === 'APPROVE' && review.reviewedSha === branchSha
+        if (!stillApproved && input.allowUnreviewed !== true) {
+          return refuse(base, 'review_required', {
+            branch,
+            baseHead,
+            head: headNow,
+            changes: mergeFiles,
+            tokenValid: false,
+            message: `The approval of ${branch} was withdrawn while this apply waited for the merge lock.`,
+            hint: 'Nothing was merged. Read the new review, then re-run mode:"preview".',
+          })
+        }
         const statusRecheck = await readStatus(root)
         if (!statusRecheck.ok || statusFingerprint(statusRecheck.value) !== statusPrint) {
           return refuse(base, 'worktree_changed', {
@@ -1698,7 +1736,7 @@ async function applyMerge(ctx: MergeApplyContext): Promise<MergeEphemeralResult>
 
         // `await` is load-bearing: without it the `finally` would release the
         // lock before the post-window ownership check inside finishMerge runs.
-        return await finishMerge(ctx, preMergeSnapshot, lock)
+        return await finishMerge({ ...ctx, approved: stillApproved }, preMergeSnapshot, lock)
       } catch (err: unknown) {
         // An unexpected failure inside the mutation window: compensate with the
         // checkpoint if we have one, and never pretend nothing happened.
@@ -1746,6 +1784,7 @@ async function finishMerge(
     stepKey,
     branch,
     branchSha,
+    approved,
     baseHead,
     headNow,
     statusPrint,
@@ -1907,6 +1946,8 @@ async function finishMerge(
         role: target.ephemeral?.role ?? target.agent,
       }
       delete ephemeral.discardedAt
+      if (approved) delete ephemeral.mergedUnreviewed
+      else ephemeral.mergedUnreviewed = true
       target.ephemeral = ephemeral
       target.updatedAt = mergedAt
       return { recorded: true as const, step: target }

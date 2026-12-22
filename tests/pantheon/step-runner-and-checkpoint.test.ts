@@ -63,7 +63,7 @@ test('step_ledger captures baselineTree on init_step and auto-rolls back on them
               action: 'init_step',
               stepKey: 'step-auto-rb',
               objective: 'Fix regression cleanly',
-              agent: 'hermes',
+              agent: 'brontes',
             },
             { directory: dir },
           )
@@ -127,7 +127,7 @@ test('runAtomicStepSubSession and pantheon_step_ledger execute_step use real SDK
         calls.push(`prompt:${input.sessionID}:${targetKey}`)
         assert.equal(
           input.agents?.[0]?.name,
-          'hermes',
+          'brontes',
           'prompt must pass SessionPromptInput agents[]',
         )
         // Simulate sub-session completing verification & ledger
@@ -161,13 +161,13 @@ test('runAtomicStepSubSession and pantheon_step_ledger execute_step use real SDK
       cwd: dir,
       stepKey: 'sub-step-1',
       objective: 'Implement health route',
-      agent: 'hermes',
+      agent: 'brontes',
     })
     assert.equal(res.ok, true)
     assert.equal(res.sessionID, 'ses_atomic_1')
     assert.equal(res.stepState, 'done')
     assert.deepEqual(removed, ['ses_atomic_1'])
-    assert.ok(calls.some((c) => c.startsWith('create:hermes:')))
+    assert.ok(calls.some((c) => c.startsWith('create:brontes:')))
     assert.ok(calls.includes('wait:ses_atomic_1'))
 
     // Now invoke directly via pantheon_step_ledger(action="execute_step")
@@ -179,7 +179,7 @@ test('runAtomicStepSubSession and pantheon_step_ledger execute_step use real SDK
             action: 'execute_step',
             stepKey: 'sub-step-2',
             objective: 'Add readiness check',
-            agent: 'hermes',
+            agent: 'brontes',
           },
           { directory: dir, sessionID: 'ses_parent_zeus' },
         )

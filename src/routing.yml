@@ -13,7 +13,7 @@ presets:
       zeus:       { model: opencode/big-pickle,              reasoning_effort: medium }
       athena:     { model: opencode/nemotron-3-super-free,   reasoning_effort: high }
       themis:     { model: opencode/qwen3.6-plus-free,       reasoning_effort: high }
-      hermes:     { model: opencode/deepseek-v4-flash-free,  reasoning_effort: medium }
+      brontes:    { model: opencode/deepseek-v4-flash-free,  reasoning_effort: medium }
       aphrodite:  { model: opencode/deepseek-v4-flash-free,  reasoning_effort: medium }
       demeter:    { model: opencode/deepseek-v4-flash-free,  reasoning_effort: medium }
       apollo:     { model: opencode/mimo-v2.5-free,          reasoning_effort: low }
@@ -31,7 +31,7 @@ presets:
       athena:     { model: opencode-go/kimi-k2.7-code,       reasoning_effort: high }
       themis:     { model: opencode-go/glm-5.3-flash,        reasoning_effort: high }
       zeus:       { model: opencode-go/kimi-k2.7-code,       reasoning_effort: medium }
-      hermes:     { model: opencode-go/deepseek-v4-flash,    reasoning_effort: medium }
+      brontes:    { model: opencode-go/deepseek-v4-flash,    reasoning_effort: medium }
       aphrodite:  { model: opencode-go/mimo-v2.5,            reasoning_effort: low }
       demeter:    { model: opencode-go/gpt-5.6-luna,         reasoning_effort: low }
       apollo:     { model: opencode-go/gpt-5.6-luna-fast,    reasoning_effort: low }
@@ -49,7 +49,7 @@ presets:
       zeus:       { model: opencode-go/gpt-5.6-sol,          reasoning_effort: medium }
       athena:     { model: opencode-go/deepseek-v4-pro,      reasoning_effort: high }
       themis:     { model: opencode-go/qwen3.8-max,          reasoning_effort: high }
-      hermes:     { model: opencode-go/gpt-5.6-terra,        reasoning_effort: medium }
+      brontes:    { model: opencode-go/gpt-5.6-terra,        reasoning_effort: medium }
       aphrodite:  { model: opencode-go/kimi-k3,              reasoning_effort: medium }
       demeter:    { model: opencode-go/gpt-5.6-terra,        reasoning_effort: medium }
       apollo:     { model: opencode-go/gpt-5.6-luna,         reasoning_effort: low }
@@ -67,7 +67,7 @@ presets:
       zeus:       { model: opencode-go/gpt-5.6-sol,          reasoning_effort: medium }
       athena:     { model: opencode-go/deepseek-v4-pro,      reasoning_effort: high }
       themis:     { model: opencode-go/qwen3.8-max,          reasoning_effort: high }
-      hermes:     { model: opencode-go/deepseek-v4-flash,    reasoning_effort: medium }
+      brontes:    { model: opencode-go/deepseek-v4-flash,    reasoning_effort: medium }
       aphrodite:  { model: opencode-go/mimo-v2.5,            reasoning_effort: low }
       demeter:    { model: opencode-go/gpt-5.6-luna,         reasoning_effort: low }
       apollo:     { model: opencode-go/gpt-5.6-luna-fast,    reasoning_effort: low }
@@ -82,7 +82,7 @@ presets:
       zeus:       { model: anthropic/claude-sonnet-5-5, reasoning_effort: medium }
       athena:     { model: anthropic/claude-sonnet-5-5, reasoning_effort: medium }
       themis:     { model: anthropic/claude-sonnet-5-5, reasoning_effort: medium }
-      hermes:     { model: anthropic/claude-sonnet-5-5, reasoning_effort: medium }
+      brontes:    { model: anthropic/claude-sonnet-5-5, reasoning_effort: medium }
       aphrodite:  { model: anthropic/claude-sonnet-5-5, reasoning_effort: medium }
       demeter:    { model: anthropic/claude-sonnet-5-5, reasoning_effort: medium }
       apollo:     { model: anthropic/claude-sonnet-5-5, reasoning_effort: medium }
@@ -100,7 +100,7 @@ presets:
       athena:     { model: openai/gpt-5.6-sol,               reasoning_effort: high }
       themis:     { model: openai/gpt-5.6-sol,               reasoning_effort: high }
       zeus:       { model: openai/gpt-5.6-sol,               reasoning_effort: high }
-      hermes:     { model: openai/gpt-5.6-luna,              reasoning_effort: high }
+      brontes:    { model: openai/gpt-5.6-luna,              reasoning_effort: high }
       aphrodite:  { model: openai/gpt-5.6-luna,              reasoning_effort: high }
       demeter:    { model: openai/gpt-5.6-luna,              reasoning_effort: high }
       apollo:     { model: openai/gpt-5.6-luna-fast,         reasoning_effort: low }
@@ -126,7 +126,7 @@ agents:
     subagent_can_delegate_to:
     - athena
     - apollo
-    - hermes
+    - brontes
     - aphrodite
     - demeter
     - themis
@@ -197,7 +197,7 @@ agents:
     - reflect
     - simplify
     - worktrees
-  hermes:
+  brontes:
     role: Backend specialist
     reasoning_effort: medium
     user_invocable: true
@@ -348,13 +348,13 @@ handoffs:
 fallback_chains:
   apollo:
     - athena
-    - hermes
-  hermes:
+    - brontes
+  brontes:
     - athena
   aphrodite:
-    - hermes
+    - brontes
   demeter:
-    - hermes
+    - brontes
     - athena
   themis:
     - zeus
@@ -396,7 +396,7 @@ background_delegation:
 # src/pantheon/delegation-policy.ts and src/pantheon/delegation-enforce.ts
 # (zeus → any canonical agent or a valid project custom agent in
 # .opencode/agents/ per src/pantheon/project-agent-resolver.ts;
-# athena/hermes → apollo only; general/explore are denied for every
+# athena/brontes → apollo only; general/explore are denied for every
 # Pantheon caller). "*": allow therefore narrows nothing — it is the
 # permissive default the router reads.
 permission:

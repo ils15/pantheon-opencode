@@ -39,8 +39,6 @@ test('cockpit snapshot still carries the additive deepwork/waterfall/audit field
     const snap = buildCockpitSnapshot({ workspaceDir: tmp, children: [], isPt: false })
     assert.equal(snap.deepwork.state, 'corrupt')
     assert.ok(snap.deepwork.corruptCount > 0)
-    assert.equal(snap.audit.designEvidence.state, 'empty')
-    assert.equal(snap.audit.designEvidence.recordedRuns, 0)
     assert.ok(Array.isArray(snap.audit.decisionsRecent))
     assert.ok(snap.flightdeck.waterfall !== undefined)
     assert.ok(['ok', 'empty', 'corrupt'].includes(snap.flightdeck.waterfall.state))
@@ -69,8 +67,6 @@ test('shared builders still carry the autonomy goals/schedules groups and about 
       'about.workflows',
       'about.autosuggest',
       'about.commands.counter',
-      'about.a2a',
-      'about.swe-eval',
     ]) {
       assert.ok(aboutRows.includes(id), `missing ${id}`)
     }
@@ -116,7 +112,7 @@ test('Psychoscript cockpit gates RPC writes behind explicit opt-in/probe and cap
   assert.match(initSrc, /Workspace\.ReadFileAsync/)
   assert.match(initSrc, /require\(['"]\.\/paths['"]\)/)
   assert.match(manifestSrc, /^id = "pantheon"$/m)
-  assert.match(manifestSrc, /^contract = "1\.0"$/m)
+  assert.match(manifestSrc, /^contract = "1\.22"$/m)
   assert.match(manifestSrc, /^capabilities = \["network"\]$/m)
   assert.doesNotMatch(manifestSrc, /^capabilities = .*server-write/m)
   assert.match(
@@ -135,7 +131,14 @@ test('legacy Electron gui.tsx is retired and the Psychoscript manifest is the sh
   const pkgVersion = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version
   assert.match(manifestSrc, /^entry = "init\.js"$/m)
   assert.match(manifestSrc, new RegExp(`^version = "${pkgVersion.replaceAll('.', '\\.')}"$`, 'm'))
-  for (const file of ['init.js', 'bridge.js', 'view.js', 'paths.js', 'plugin.toml']) {
+  for (const file of [
+    'init.js',
+    'bridge.js',
+    'view.js',
+    'paths.js',
+    'sessions.js',
+    'plugin.toml',
+  ]) {
     assert.equal(existsSync(join(guiDir, file)), true, file)
   }
 })

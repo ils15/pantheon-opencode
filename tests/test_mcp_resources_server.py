@@ -395,8 +395,8 @@ class TestStaticResources:
             "implements\n---\n",
             encoding="utf-8",
         )
-        (agents / "hermes.md").write_text(
-            "---\nname: hermes\ndescription: Backend — FastAPI and TDD\n---\n",
+        (agents / "brontes.md").write_text(
+            "---\nname: brontes\ndescription: Backend — FastAPI and TDD\n---\n",
             encoding="utf-8",
         )
         project = tmp_path / "project"
@@ -412,7 +412,7 @@ class TestStaticResources:
             result = await server.read_resource("pantheon://agents")
         text = _text(result)
         assert "zeus" in text
-        assert "hermes" in text
+        assert "brontes" in text
         assert "Orchestrator" in text
 
     async def test_skills_list_uri_registered(self, server: FastMCP) -> None:
@@ -511,6 +511,19 @@ class TestResourceTemplates:
         ):
             result = await module.get_agent("zeus")
         assert "not found" in result.lower()
+
+    async def test_get_agent_accepts_legacy_hermes_name(
+        self, module, tmp_path: Path
+    ) -> None:
+        """`hermes` resolves to `brontes` until the alias is removed in 3.0."""
+        agents = tmp_path / ".opencode" / "agents"
+        agents.mkdir(parents=True)
+        (agents / "brontes.md").write_text("backend", encoding="utf-8")
+        with (
+            patch.object(module, "pantheon_project", return_value=tmp_path),
+            patch.object(module, "_PANTHEON_HOME", tmp_path / "missing-global"),
+        ):
+            assert await module.get_agent("hermes") == "backend"
 
     async def test_get_agent_local_precedes_global(
         self, module, tmp_path: Path
@@ -745,8 +758,8 @@ def eval_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         when="2026-08-21",
     )
     eval_store.store_eval(
-        "hermes",
-        {"name": "hermes", "score": 85, "checks": {}},
+        "brontes",
+        {"name": "brontes", "score": 85, "checks": {}},
         85,
         when="2026-08-21",
     )
@@ -863,7 +876,7 @@ class TestEvalResources:
         result = await server.read_resource("pantheon://eval")
         text = _text(result)
         assert "tdd-with-agents" in text
-        assert "hermes" in text
+        assert "brontes" in text
         assert "90" in text
         assert "85" in text
 

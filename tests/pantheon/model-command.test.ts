@@ -168,7 +168,7 @@ async function main(): Promise<void> {
       const result = await tool.execute(
         {
           action: 'set',
-          agent: 'hermes',
+          agent: 'brontes',
           model: 'opencode-go/kimi-k2.7-code',
           scope: 'project',
         },
@@ -182,7 +182,7 @@ async function main(): Promise<void> {
       assert.equal(postWriteReadCount, 0)
       assert.deepEqual(warnings, ['health-check: active-preset.json verification failed'])
       assert.equal(
-        JSON.parse(readFileSync(projectActive(scope), 'utf8')).overrides.agents.hermes.model,
+        JSON.parse(readFileSync(projectActive(scope), 'utf8')).overrides.agents.brontes.model,
         'opencode-go/kimi-k2.7-code',
       )
     } finally {
@@ -213,7 +213,7 @@ async function main(): Promise<void> {
         JSON.stringify(
           {
             provider: { secretProvider: { apiKey: 'do-not-touch' } },
-            agent: { hermes: { model: 'old-agent-model' } },
+            agent: { brontes: { model: 'old-agent-model' } },
             'active-preset': 'do-not-touch',
             model: 'old/provider-model',
             small_model: 'old/small-model',
@@ -226,7 +226,7 @@ async function main(): Promise<void> {
       const setResult = await tool.execute(
         {
           action: 'set',
-          agent: 'hermes',
+          agent: 'brontes',
           model: 'opencode-go/kimi-k2.7-code',
           effort: 'high',
           scope: 'project',
@@ -234,16 +234,16 @@ async function main(): Promise<void> {
         { sessionID: 'root', agent: 'zeus' },
       )
       assert.match(setResult, /restart OpenCode/i)
-      assert.match(setResult, /hermes/i)
+      assert.match(setResult, /brontes/i)
       const after = JSON.parse(readFileSync(projectActive(scope), 'utf8'))
       assert.equal(after.preset, 'go-free')
-      assert.equal(after.overrides.agents.hermes.model, 'opencode-go/kimi-k2.7-code')
-      assert.equal(after.overrides.agents.hermes.variant, 'high')
+      assert.equal(after.overrides.agents.brontes.model, 'opencode-go/kimi-k2.7-code')
+      assert.equal(after.overrides.agents.brontes.variant, 'high')
       assert.equal(after.overrides.providers.secret, 'hidden-should-not-leak')
-      // .bak exists and contains previous content without hermes override
+      // .bak exists and contains previous content without brontes override
       assert.ok(existsSync(`${projectActive(scope)}.bak`))
       const bak = JSON.parse(readFileSync(`${projectActive(scope)}.bak`, 'utf8'))
-      assert.equal(bak.overrides?.agents?.hermes, undefined)
+      assert.equal(bak.overrides?.agents?.brontes, undefined)
       // Ensure opencode.json top-level model/small_model not injected/changed
       const opencodeAfter = JSON.parse(readFileSync(configPath, 'utf8'))
       assert.equal(opencodeAfter.model, 'old/provider-model')
@@ -259,8 +259,8 @@ async function main(): Promise<void> {
       for (const agent of KNOWN_AGENTS) {
         assert.match(status, new RegExp(`${agent}:`))
       }
-      // hermes should show override
-      assert.match(status, /hermes: opencode-go\/kimi-k2\.7-code \(origin: override/)
+      // brontes should show override
+      assert.match(status, /brontes: opencode-go\/kimi-k2\.7-code \(origin: override/)
       // zeus still from preset
       assert.match(status, /zeus: .*\(origin: preset/)
       assert.doesNotMatch(status, /hidden-should-not-leak/)
@@ -298,19 +298,19 @@ async function main(): Promise<void> {
 
       // reset removes override
       const resetResult = await tool.execute(
-        { action: 'reset', agent: 'hermes', scope: 'project' },
+        { action: 'reset', agent: 'brontes', scope: 'project' },
         { sessionID: 'root', agent: 'zeus' },
       )
       assert.match(resetResult, /removed/i)
       const afterReset = JSON.parse(readFileSync(projectActive(scope), 'utf8'))
-      assert.equal(afterReset.overrides.agents.hermes, undefined)
-      // After reset, hermes should fall back to preset origin, not override
+      assert.equal(afterReset.overrides.agents.brontes, undefined)
+      // After reset, brontes should fall back to preset origin, not override
       const statusAfterReset = await tool.execute(
         { action: 'status' },
         { sessionID: 'root', agent: 'zeus' },
       )
-      // hermes from go-free preset is deepseek-v4-flash-free, origin preset
-      assert.match(statusAfterReset, /hermes: opencode\/deepseek-v4-flash-free \(origin: preset/)
+      // brontes from go-free preset is deepseek-v4-flash-free, origin preset
+      assert.match(statusAfterReset, /brontes: opencode\/deepseek-v4-flash-free \(origin: preset/)
     } finally {
       rmSync(scope.root, { recursive: true, force: true })
     }
@@ -380,7 +380,7 @@ async function main(): Promise<void> {
       assert.doesNotMatch(status, /restart OpenCode after changes/i)
       assert.doesNotMatch(status, /go-free/)
       assert.doesNotMatch(status, /active preset: go-free/i)
-      assert.doesNotMatch(status, /hermes: opencode\/deepseek-v4-flash-free/)
+      assert.doesNotMatch(status, /brontes: opencode\/deepseek-v4-flash-free/)
       assert.equal(JSON.parse(readFileSync(projectActive(scope), 'utf8')).preset, 'go-free')
     } finally {
       rmSync(scope.root, { recursive: true, force: true })
@@ -398,7 +398,7 @@ async function main(): Promise<void> {
           version: 1,
           preset: 'go-free',
           overrides: {
-            agents: { hermes: { model: 'opencode/deepseek-v4-flash-free', variant: 'medium' } },
+            agents: { brontes: { model: 'opencode/deepseek-v4-flash-free', variant: 'medium' } },
           },
         }),
       )
@@ -410,7 +410,7 @@ async function main(): Promise<void> {
       assert.doesNotMatch(status, /go-fast|go-free/)
       assert.match(
         status,
-        /hermes: opencode\/deepseek-v4-flash-free \(origin: override, effort: medium/,
+        /brontes: opencode\/deepseek-v4-flash-free \(origin: override, effort: medium/,
       )
       assert.match(status, /zeus: not configured \(origin: none/)
       assert.doesNotMatch(status, /origin: preset|origin: env/)
@@ -431,7 +431,7 @@ async function main(): Promise<void> {
         globalActive(scope),
         JSON.stringify({
           version: 1,
-          overrides: { agents: { hermes: { model: 'openai/gpt-5.6' } } },
+          overrides: { agents: { brontes: { model: 'openai/gpt-5.6' } } },
         }),
       )
       const status = await command(scope, { env: {}, v2Mode: true }).execute(
@@ -440,7 +440,7 @@ async function main(): Promise<void> {
       )
       assert.match(status, /warning: .*invalid JSON/i)
       assert.match(status, /manual overrides were not applied/i)
-      assert.match(status, /hermes: not configured \(origin: none/)
+      assert.match(status, /brontes: not configured \(origin: none/)
       assert.doesNotMatch(status, /must-not-leak|private/)
     } finally {
       rmSync(scope.root, { recursive: true, force: true })
@@ -455,14 +455,14 @@ async function main(): Promise<void> {
       mkdirSync(join(scope.global, '.pantheon'), { recursive: true })
       writeFileSync(
         globalActive(scope),
-        JSON.stringify({ overrides: { agents: { hermes: { model: 'openai/gpt-5.6' } } } }),
+        JSON.stringify({ overrides: { agents: { brontes: { model: 'openai/gpt-5.6' } } } }),
       )
       const status = await command(scope, { env: {}, v2Mode: true }).execute(
         { action: 'status' },
         { sessionID: 'root', agent: 'zeus' },
       )
       assert.match(status, /warning: .*not a regular file/i)
-      assert.match(status, /hermes: not configured \(origin: none/)
+      assert.match(status, /brontes: not configured \(origin: none/)
     } finally {
       rmSync(scope.root, { recursive: true, force: true })
     }
@@ -480,7 +480,7 @@ async function main(): Promise<void> {
         JSON.stringify({
           overrides: {
             agents: {
-              hermes: null,
+              brontes: null,
               gaia: { model: 'bad-model' },
               apollo: { model: 'opencode/deepseek-v4-flash-free', variant: 'medium' },
             },
@@ -497,7 +497,7 @@ async function main(): Promise<void> {
       )
       const warnings = status.split('\n').filter((line) => line.startsWith('warning:'))
       assert.equal(warnings.length, 2)
-      assert.doesNotMatch(warnings.join('\n'), /hermes|gaia|bad-model/i)
+      assert.doesNotMatch(warnings.join('\n'), /brontes|gaia|bad-model/i)
       assert.match(status, /apollo: opencode\/deepseek-v4-flash-free \(origin: override/i)
       assert.doesNotMatch(status, /apollo: openai\/gpt-5\.6/)
       assert.match(status, /host default remains unchanged/i)
@@ -528,7 +528,7 @@ async function main(): Promise<void> {
       const setResult = await tool.execute(
         {
           action: 'set',
-          agent: 'hermes',
+          agent: 'brontes',
           model: 'opencode/deepseek-v4-flash-free',
           effort: 'medium',
         },
@@ -540,22 +540,22 @@ async function main(): Promise<void> {
         overrides?: { agents?: Record<string, { model?: string; variant?: string }> }
       }
       assert.equal(configured.preset, undefined)
-      assert.deepEqual(configured.overrides?.agents?.hermes, {
+      assert.deepEqual(configured.overrides?.agents?.brontes, {
         model: 'opencode/deepseek-v4-flash-free',
         variant: 'medium',
       })
 
-      const resetResult = await tool.execute({ action: 'reset', agent: 'hermes' }, ctx)
+      const resetResult = await tool.execute({ action: 'reset', agent: 'brontes' }, ctx)
       assert.match(resetResult, /Model override removed/)
       const afterReset = JSON.parse(readFileSync(projectActive(scope), 'utf8')) as {
         preset?: string
         overrides?: { agents?: Record<string, unknown> }
       }
       assert.equal(afterReset.preset, undefined)
-      assert.equal(afterReset.overrides?.agents?.hermes, undefined)
+      assert.equal(afterReset.overrides?.agents?.brontes, undefined)
       const status = await tool.execute({ action: 'status' }, ctx)
       assert.match(status, /host default remains unchanged when no manual override is set/i)
-      assert.match(status, /hermes: not configured \(origin: none/)
+      assert.match(status, /brontes: not configured \(origin: none/)
     } finally {
       rmSync(scope.root, { recursive: true, force: true })
     }
@@ -573,7 +573,13 @@ async function main(): Promise<void> {
       )
       const tool = command(scope)
       const denied = await tool.execute(
-        { action: 'set', agent: 'hermes', model: 'openai/gpt-5.6', scope: 'global', confirm: true },
+        {
+          action: 'set',
+          agent: 'brontes',
+          model: 'openai/gpt-5.6',
+          scope: 'global',
+          confirm: true,
+        },
         { sessionID: 'root', agent: 'zeus' },
       )
       assert.match(denied, /explicit confirmation and separate global authorization/i)
@@ -582,7 +588,7 @@ async function main(): Promise<void> {
       const yesOnly = await tool.execute(
         {
           action: 'set',
-          agent: 'hermes',
+          agent: 'brontes',
           model: 'openai/gpt-5.6',
           scope: 'global',
           confirm: true,
@@ -594,7 +600,7 @@ async function main(): Promise<void> {
       const okGlobal = await tool.execute(
         {
           action: 'set',
-          agent: 'hermes',
+          agent: 'brontes',
           model: 'openai/gpt-5.6',
           effort: 'high',
           scope: 'global',
@@ -605,12 +611,12 @@ async function main(): Promise<void> {
       )
       assert.match(okGlobal, /global/i)
       const gAfter = JSON.parse(readFileSync(globalActive(scope), 'utf8'))
-      assert.equal(gAfter.overrides.agents.hermes.model, 'openai/gpt-5.6')
-      assert.equal(gAfter.overrides.agents.hermes.variant, 'medium') // gpt-5.6 max medium clamped from high
+      assert.equal(gAfter.overrides.agents.brontes.model, 'openai/gpt-5.6')
+      assert.equal(gAfter.overrides.agents.brontes.variant, 'medium') // gpt-5.6 max medium clamped from high
       assert.match(okGlobal, /clamped|restart/i)
 
       const deniedReset = await tool.execute(
-        { action: 'reset', agent: 'hermes', scope: 'global', confirm: true },
+        { action: 'reset', agent: 'brontes', scope: 'global', confirm: true },
         { sessionID: 'root', agent: 'zeus' },
       )
       assert.match(deniedReset, /explicit confirmation and separate global authorization/i)
@@ -619,7 +625,7 @@ async function main(): Promise<void> {
       const okReset = await tool.execute(
         {
           action: 'reset',
-          agent: 'hermes',
+          agent: 'brontes',
           scope: 'global',
           confirm: true,
           authorize_global: true,
@@ -628,7 +634,7 @@ async function main(): Promise<void> {
       )
       assert.match(okReset, /removed/i)
       const gAfterReset = JSON.parse(readFileSync(globalActive(scope), 'utf8'))
-      assert.equal(gAfterReset.overrides.agents.hermes, undefined)
+      assert.equal(gAfterReset.overrides.agents.brontes, undefined)
     } finally {
       rmSync(scope.root, { recursive: true, force: true })
     }
@@ -646,14 +652,14 @@ async function main(): Promise<void> {
       const tool = command(scope)
 
       const invalidFormat = await tool.execute(
-        { action: 'set', agent: 'hermes', model: 'not-a-model', scope: 'project' },
+        { action: 'set', agent: 'brontes', model: 'not-a-model', scope: 'project' },
         { sessionID: 'root', agent: 'zeus' },
       )
       assert.match(invalidFormat, /provider\/model/i)
       const afterInvalid = JSON.parse(readFileSync(projectActive(scope), 'utf8'))
       assert.equal(
         (afterInvalid as unknown as { overrides?: { agents?: Record<string, unknown> } })?.overrides
-          ?.agents?.hermes,
+          ?.agents?.brontes,
         undefined,
       )
 
@@ -664,7 +670,7 @@ async function main(): Promise<void> {
       assert.match(unknownAgent, /unknown agent/i)
 
       const missingModel = await tool.execute(
-        { action: 'set', agent: 'hermes', scope: 'project' } as unknown as Parameters<
+        { action: 'set', agent: 'brontes', scope: 'project' } as unknown as Parameters<
           typeof tool.execute
         >[0],
         { sessionID: 'root', agent: 'zeus' },
@@ -672,7 +678,12 @@ async function main(): Promise<void> {
       assert.match(missingModel, /requires --model/i)
 
       const unknownCapability = await tool.execute(
-        { action: 'set', agent: 'hermes', model: 'openai/unknown-model-xyz-123', scope: 'project' },
+        {
+          action: 'set',
+          agent: 'brontes',
+          model: 'openai/unknown-model-xyz-123',
+          scope: 'project',
+        },
         { sessionID: 'root', agent: 'zeus' },
       )
       assert.match(unknownCapability, /no capability entry/i)
@@ -702,7 +713,7 @@ async function main(): Promise<void> {
       writeFileSync(projectActive(scope), original)
       const tool = command(scope)
       const result = await tool.execute(
-        { action: 'set', agent: 'hermes', model: 'openai/gpt-5.6', scope: 'project' },
+        { action: 'set', agent: 'brontes', model: 'openai/gpt-5.6', scope: 'project' },
         { sessionID: 'root', agent: 'zeus' },
       )
       assert.match(result, /invalid JSON/i)
@@ -724,7 +735,7 @@ async function main(): Promise<void> {
       mkdirSync(`${p}.bak`)
       const tool = command(scope)
       const result = await tool.execute(
-        { action: 'set', agent: 'hermes', model: 'openai/gpt-5.6', scope: 'project' },
+        { action: 'set', agent: 'brontes', model: 'openai/gpt-5.6', scope: 'project' },
         { sessionID: 'root', agent: 'zeus' },
       )
       assert.match(result, /failed|preserved/i)
@@ -748,7 +759,7 @@ async function main(): Promise<void> {
         tool.execute(
           {
             action: 'set',
-            agent: 'hermes',
+            agent: 'brontes',
             model: 'openai/gpt-5.6',
             effort: 'medium',
             scope: 'project',
@@ -769,7 +780,7 @@ async function main(): Promise<void> {
       assert.match(r1, /updated|set/i)
       assert.match(r2, /updated|set/i)
       const after = JSON.parse(readFileSync(projectActive(scope), 'utf8'))
-      assert.equal(after.overrides.agents.hermes.model, 'openai/gpt-5.6')
+      assert.equal(after.overrides.agents.brontes.model, 'openai/gpt-5.6')
       assert.equal(after.overrides.agents.apollo.model, 'openai/gpt-5.6-luna-fast')
     } finally {
       rmSync(scope.root, { recursive: true, force: true })
@@ -786,7 +797,7 @@ async function main(): Promise<void> {
       writeFileSync(real, JSON.stringify({ version: 1, preset: 'go-free' }))
       symlinkSync(real, p)
       const result = await command(scope).execute(
-        { action: 'set', agent: 'hermes', model: 'openai/gpt-5.6', scope: 'project' },
+        { action: 'set', agent: 'brontes', model: 'openai/gpt-5.6', scope: 'project' },
         { sessionID: 'root', agent: 'zeus' },
       )
       assert.match(result, /failed|symlink/i)
@@ -804,7 +815,7 @@ async function main(): Promise<void> {
       mkdirSync(join(scope.project, '.pantheon'), { recursive: true })
       const target = join(scope.root, 'preset-target.json')
       const original = JSON.stringify({
-        overrides: { agents: { hermes: { model: 'openai/gpt-5.6' } } },
+        overrides: { agents: { brontes: { model: 'openai/gpt-5.6' } } },
       })
       writeFileSync(target, original)
       symlinkSync(target, projectActive(scope))
@@ -812,8 +823,8 @@ async function main(): Promise<void> {
       const ctx = { sessionID: 'root', agent: 'zeus' }
 
       for (const args of [
-        { action: 'set', agent: 'hermes', model: 'openai/gpt-5.6' },
-        { action: 'reset', agent: 'hermes' },
+        { action: 'set', agent: 'brontes', model: 'openai/gpt-5.6' },
+        { action: 'reset', agent: 'brontes' },
       ] as const) {
         const result = await tool.execute(args, ctx)
         assert.match(result, /regular file|symlink/i)
@@ -839,7 +850,7 @@ async function main(): Promise<void> {
       chmodSync(p, 0o640)
       const tool = command(scope)
       await tool.execute(
-        { action: 'set', agent: 'hermes', model: 'openai/gpt-5.6', scope: 'project' },
+        { action: 'set', agent: 'brontes', model: 'openai/gpt-5.6', scope: 'project' },
         { sessionID: 'root', agent: 'zeus' },
       )
       assert.equal(statSync(p).mode & 0o7777, 0o640)
@@ -854,7 +865,7 @@ async function main(): Promise<void> {
       try {
         const p2 = projectActive(s2)
         await command(s2).execute(
-          { action: 'set', agent: 'hermes', model: 'openai/gpt-5.6', scope: 'project' },
+          { action: 'set', agent: 'brontes', model: 'openai/gpt-5.6', scope: 'project' },
           { sessionID: 'root', agent: 'zeus' },
         )
         assert.equal(statSync(p2).mode & 0o7777, 0o600)
@@ -879,7 +890,7 @@ async function main(): Promise<void> {
       symlinkSync(bakTarget, bak)
       const before = readFileSync(p, 'utf8')
       const result = await command(scope).execute(
-        { action: 'set', agent: 'hermes', model: 'openai/gpt-5.6', scope: 'project' },
+        { action: 'set', agent: 'brontes', model: 'openai/gpt-5.6', scope: 'project' },
         { sessionID: 'root', agent: 'zeus' },
       )
       assert.match(result, /failed|symlink/i)
@@ -957,7 +968,7 @@ async function main(): Promise<void> {
     try {
       const tool = command(scope)
       await tool.execute(
-        { action: 'set', agent: 'hermes', model: 'openai/gpt-5.6', scope: 'project' },
+        { action: 'set', agent: 'brontes', model: 'openai/gpt-5.6', scope: 'project' },
         { sessionID: 'root', agent: 'zeus' },
       )
       assert.equal(existsSync(join(scope.project, '.env')), false)

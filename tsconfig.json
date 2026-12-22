@@ -28,13 +28,10 @@
     "tests/pantheon/native-decisions.test.ts",
     "tests/pantheon/native-memory-tools.test.ts",
     "tests/pantheon/codemap-and-ledger.test.ts",
-    "tests/pantheon/swe-eval-harness.test.ts",
     "tests/pantheon/agent-forge-tool.test.ts",
     "tests/pantheon/legacy-store-migration.test.ts",
     "tests/pantheon/step-ledger-dependencies.test.ts",
-    "tests/pantheon/design-evidence.test.ts",
-    "tests/pantheon/best-of-n.test.ts",
-    "tests/pantheon/a2a-adapter.test.ts"
+    "tests/pantheon/design-evidence.test.ts"
   ],
   "exclude": ["node_modules", "dist", "src/plugins/tui"]
 }

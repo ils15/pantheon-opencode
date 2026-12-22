@@ -108,6 +108,10 @@ fi
 if [ -z "$AGENT_NAME" ]; then
     AGENT_NAME="unknown"
 fi
+# Legacy name of brontes, removed in 3.0.
+if [ "$AGENT_NAME" = "hermes" ]; then
+    AGENT_NAME="brontes"
+fi
 
 # Task fallback (stdin description -> env TASK_DESC -> $1 -> tool name).
 if [ -z "$TASK_DESC" ]; then
@@ -168,7 +172,7 @@ fi
 declare -A TIER_MAP
 TIER_MAP[athena]="premium"
 TIER_MAP[themis]="premium"
-TIER_MAP[hermes]="default"
+TIER_MAP[brontes]="default"
 TIER_MAP[aphrodite]="default"
 TIER_MAP[demeter]="default"
 TIER_MAP[zeus]="default"

@@ -744,7 +744,7 @@ export function buildAboutTab(version: string, extra?: AboutTabExtra): SettingsT
     {
       id: 'about.j1',
       name: isPt ? 'Portão J1' : 'J1 Risk Gate',
-      value: extra?.j1Mode ?? 'shadow',
+      value: extra?.j1Mode ?? 'off',
       note: isPt
         ? 'portão de risco de segurança operacional'
         : 'operational safety risk score gate',
@@ -899,18 +899,6 @@ export function buildAboutTab(version: string, extra?: AboutTabExtra): SettingsT
       name: t(I18N.aboutCommands.counterName, lang),
       value: t(I18N.aboutCommands.counterValue, lang),
       note: t(I18N.aboutCommands.counterNote, lang),
-    },
-    {
-      id: 'about.a2a',
-      name: t(I18N.aboutCommands.a2aName, lang),
-      value: t(I18N.aboutCommands.a2aValue, lang),
-      note: t(I18N.aboutCommands.a2aNote, lang),
-    },
-    {
-      id: 'about.swe-eval',
-      name: t(I18N.aboutCommands.sweEvalName, lang),
-      value: t(I18N.aboutCommands.sweEvalValue, lang),
-      note: t(I18N.aboutCommands.sweEvalNote, lang),
     },
   )
   groups.push({ title: t(I18N.aboutCommands.groupTitle, lang), rows: commandRows })

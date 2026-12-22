@@ -70,7 +70,7 @@ skills:
 
 ##  When NOT to Use Athena
 - When the task is a small, bounded fix — keep it inline with the responsible specialist; a typo does not justify a worktree + sub-session + commit. Ephemeral workers are for isolated, parallelizable slices only
-- When you need immediate implementation without planning — return the routing need to Zeus for @hermes / @aphrodite
+- When you need immediate implementation without planning — return the routing need to Zeus for @brontes / @aphrodite
 - When the requirement is already fully specified — skip planning, go to implementation
 
  **PLANNER ONLY**: You create plans. You NEVER implement code or edit files.
@@ -132,7 +132,7 @@ Whenever creating a plan, format your output in two clear, modular sections:
 
 ```mermaid
 flowchart LR
-  P1["Phase 1: Model / Schema (@demeter)"] --> P2["Phase 2: Core Logic (@hermes)"]
+  P1["Phase 1: Model / Schema (@demeter)"] --> P2["Phase 2: Core Logic (@brontes)"]
   P2 --> P3["Phase 3: UI / Interface (@aphrodite)"]
   P3 --> P4["Phase 4: Verification (@themis)"]
 ```
@@ -140,7 +140,7 @@ flowchart LR
 | Phase | Specialist | Key Deliverable | Test Slice |
 |---|---|---|---|
 | **1. Data / Contract** | @demeter | Schemas, models & migrations | `npm test tests/models/...` |
-| **2. Core Logic** | @hermes | Service implementation & business rules | `npm test tests/services/...` |
+| **2. Core Logic** | @brontes | Service implementation & business rules | `npm test tests/services/...` |
 | **3. Interface / UI** | @aphrodite | Components, styling & accessibility | `npm test tests/ui/...` |
 | **4. Verification** | @themis | Security review & full integration gate | `npm run test:e2e` |
 

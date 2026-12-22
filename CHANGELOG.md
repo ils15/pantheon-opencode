@@ -13,6 +13,79 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+## [v2.10.0] - 2026-12-22
+
+### 🆕 What's New
+- **Reviewed merges** — a worker's branch lands only after an approved review of that exact commit
+- **Isolated workers** — they now really edit their own worktree, not your checkout
+- **Cockpit** — it scrolls, opens subagents and shows which one is waiting for you
+- **Desktop** — native tabs, a sortable plans table and live subagents
+- **Brontes** — the new name of the backend agent; `hermes` keeps working until 3.0
+- **Leaner package** — 17 modules that never ran are gone, along with the docs that promised them
+
+### Added
+- **mcp** — the Node bridge serves `code_index`, `code_query`, `code_neighbors` and the `pantheon://deepwork/{slug}` plan and status resources, and marks read-only tools with `readOnlyHint`
+- **docs** — new External Agents guide (EN and pt-BR), an installable `integrations/pantheon-opencode` skill, and a tested table of Node bridge signatures
+- **ci** — `npm run check:unwired` fails when a new module under `src/pantheon` is reached by no shipped entry point
+- **docs** — architecture evolution proposal (pt-BR): maturity, comparison with current tools, alternatives and roadmap
+- **tui** — Desktop: Runs & Subagents lists live subagents with state, model and cost; press one to open its conversation
+- **tui** — Desktop: a "Waiting for you" card and `/pantheon-waiting` jump to the subagent that needs an approval or an answer
+- **tui** — TUI cockpit: `o` opens the selected subagent, `w` the one waiting; PgUp/PgDn/Home/End scroll
+
+### Changed
+- **ledger** — `merge_ephemeral` needs an approved review of the exact commit; `allowUnreviewed: true` skips it and is recorded
+- **ledger** — approval counts only as `<branch>: APPROVE` at the end of the review, any BLOCK wins, and only themis, athena, apollo or a read-only project agent can review
+- **commands** — `/pantheon-teamwork` now describes only what runs: plan, isolated workers, review per branch and reviewed merges
+- **agents** — the internal backend agent `hermes` is now `brontes`, so it is not mistaken for Hermes Agent ([upgrade notes](docs/UPGRADING.md#hermes-is-now-brontes-210))
+- **delegation** — size and risk now select review without Athena planning; planning needs an explicit request, as the Zeus prompt already said
+- **delegation** — coupled work stays on one agent even when several workstreams are named, and context isolation recommends one child instead of two
+- **delegation** — Zeus follows the OpenCode 2.3+ contract: subagents always run in the background, and corrections go to the same child through `sessionID`
+- **delegation** — Zeus integrates parallel results as they land and checks the diff or receipt instead of the child's summary
+- **mcp** — `approve_code_script` writes the documented `{"version": 1, "scripts": {"<name>": "<sha256>"}}` manifest shape
+- **ledger** — automatic rollback runs only when the step recorded every changed file; `autoRollback: true` restores the old behavior
+- **ledger** — relaunching a finished step returns `step_already_done` instead of repeating the old receipt
+- **instructions** — YAGNI rule 2: tested code that no user path calls is not done either
+- **ci** — lint rejects undeclared names in the TUI and Desktop sources, which the type check does not cover
+- **tui** — Desktop: native tabs and a sortable Docs & Plans table with type filters; the plugin now needs GUI contract 1.22 (Desktop 2.6.7)
+- **tui** — TUI cockpit: header, tabs and footer stay on screen and the body scrolls, down to 50x18
+- **deps** — `@opencode/plugin` 2.6.6, OpenTUI 0.9.19, TypeScript 7.1.2, Biome 2.6.11, tsdown 0.23.10, Python `mcp` 2.4.0 and current GitHub Actions
+
+### Deprecated
+- **agents** — `hermes` still works as a hidden alias and in saved models, ledger, strategy history and task rules; it is removed in 3.0
+
+### Removed
+- **pantheon** — 17 modules that nothing in the package ever called, among them best-of-N, tiered council and its `counselor` role, A2A, SWE-eval and route validation
+- **tui** — cockpit and About rows that existed only for those modules: best-of-n, counsel receipts, teamwork messages, A2A and SWE-eval
+- **docs** — the mandatory route guarantees in ROUTE-VALIDATION.md, which no code path enforced
+- **tui** — the decorative work map and the always-empty "Design evidence" section of the cockpit
+
+### Fixed
+- **delegation** — the interview guidance added to prompts now names `pantheon_deepwork` instead of a function the agent cannot call
+- **commands** — `/pantheon-teamwork` told the agent to call internal functions that are not tools, and promised a blind-ballot council that never ran
+- **docs** — headless examples select the agent with `--agent`; `@agent` in the message left the default agent answering
+- **mcp** — tool calls missing a required argument return `-32602` instead of storing an entry under the key `undefined`
+- **docs** — the Hermes Agent guide uses a tool allowlist, sets `PANTHEON_NON_INTERACTIVE` where it takes effect, and no longer lists vision tools the bridge does not provide
+- **ledger** — `spawn_ephemeral` workers now run inside their worktree; before, relative edits landed in the main checkout
+- **ledger** — branch review reads the real host transcript and never approves without a readable verdict
+- **ledger** — the per-worker cost cap and token usage now work on OpenCode 2.x
+- **ledger** — automatic rollback keeps a recovery snapshot under `refs/pantheon`
+- **tui** — the Desktop title bar showed a download arrow next to "Pantheon", which looked like an update that never installed
+- **tui** — the safety line says off, log only or set to block, and honours the settings override; it used to show a green check with the gate off
+- **tui** — the cockpit selection follows its row when the list is re-sorted
+- **tui** — Desktop: turning the full snapshot off discards unredacted text at once, even during a read
+- **tui** — step totals count recorded steps only; events and subagents were added in as "allowed" and "blocked"
+- **tui** — a cockpit opened in a git worktree reads the step ledger of the main checkout
+- **tui** — a cost the host did not report shows "—" instead of $0.000
+
+### Security
+- **deps** — TUI lockfile moves to patched `tar`, `cross-spawn`, `parse5`, `glob` and `minimatch`; its audit goes from 1 critical and 23 high to zero
+- **deps** — one moderate `effect` advisory remains through `@opencode-ai/plugin` 1.19.6; upstream has no compatible fix yet
+- **mcp** — `execute_code_script` on the Node bridge now fails closed: a missing manifest, an unlisted script or an edited script is rejected
+- **mcp** — scripts that ran without approval must be approved once with `approve_code_script`
+
+### ⚠️ Known Issues
+- The new Desktop view passed automated tests but was not opened in a real OpenCode Desktop 2.6.7
+
 ## [v2.9.0] - 2026-12-22
 
 ### Added

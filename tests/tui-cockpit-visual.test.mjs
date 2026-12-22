@@ -16,7 +16,7 @@ const NOW = 1_800_000_000_000
 function child(overrides) {
   return {
     id: 'ses_a',
-    agent: 'hermes',
+    agent: 'brontes',
     kind: 'task',
     status: 'completed',
     cost: 0.01,
@@ -84,10 +84,10 @@ test('subagents waiting on permission or a question surface as decisions in the 
     ],
   })
   const cats = snap.attention.map((a) => `${a.category}:${a.agent}`)
-  assert.ok(cats.includes('decision:hermes'))
+  assert.ok(cats.includes('decision:brontes'))
   assert.ok(cats.includes('decision:athena'))
   assert.ok(cats.includes('failure:apollo'))
-  const perm = snap.attention.find((a) => a.agent === 'hermes')
+  const perm = snap.attention.find((a) => a.agent === 'brontes')
   assert.match(perm.detail, /Run migrations/)
   assert.equal(snap.swarm.waitingCount, 2)
 })

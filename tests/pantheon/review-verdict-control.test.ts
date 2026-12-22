@@ -83,7 +83,7 @@ test('external control mode: BLOCK returns structured verdict and findings witho
       {
         verdict: 'BLOCK',
         summary: 'Missing input validation',
-        targetAgent: 'hermes',
+        targetAgent: 'brontes',
         reviewId: 'rev-1',
         contentDigest: 'sha256:aaa',
         findings: [
@@ -138,7 +138,7 @@ test('external control mode can also be declared via context.controlMode', async
 
     const out = await callTool(
       tool,
-      { verdict: 'BLOCK', summary: 'Blocked by context mode', targetAgent: 'hermes' },
+      { verdict: 'BLOCK', summary: 'Blocked by context mode', targetAgent: 'brontes' },
       { sessionID: 'ses_ctx_ext', controlMode: 'external', directory: dir },
     )
     assert.equal(out.ok, true)
@@ -465,7 +465,7 @@ test('simulated external coordinator: at most 1 executor per attempt and fix req
       {
         verdict: 'BLOCK',
         summary: 'Bug in parser',
-        targetAgent: 'hermes',
+        targetAgent: 'brontes',
         reviewId: 'rev-coord-1',
         eventId: 'evt-coord-1',
         contentDigest: 'sha256:content-v1',
@@ -490,7 +490,7 @@ test('simulated external coordinator: at most 1 executor per attempt and fix req
       {
         verdict: 'BLOCK',
         summary: 'Re-review without editing',
-        targetAgent: 'hermes',
+        targetAgent: 'brontes',
         reviewId: 'rev-coord-2-unchanged',
         eventId: 'evt-coord-2',
         contentDigest: 'sha256:content-v1',
@@ -506,7 +506,7 @@ test('simulated external coordinator: at most 1 executor per attempt and fix req
       {
         verdict: 'APPROVE',
         summary: 'Parser bug fixed and verified',
-        targetAgent: 'hermes',
+        targetAgent: 'brontes',
         reviewId: 'rev-coord-3-fixed',
         eventId: 'evt-coord-3',
         contentDigest: 'sha256:content-v2',
@@ -543,7 +543,7 @@ test('P1 regression: replay collision fails closed and APPROVE after BLOCK requi
       {
         verdict: 'APPROVE',
         summary: 'Initial pass',
-        targetAgent: 'hermes',
+        targetAgent: 'brontes',
         reviewId: 'r1',
         eventId: 'e1',
         contentDigest: 'sha256:A',
@@ -558,7 +558,7 @@ test('P1 regression: replay collision fails closed and APPROVE after BLOCK requi
       {
         verdict: 'BLOCK',
         summary: 'New blocking finding',
-        targetAgent: 'hermes',
+        targetAgent: 'brontes',
         reviewId: 'r1',
         eventId: 'e2',
         contentDigest: 'sha256:B',
@@ -574,7 +574,7 @@ test('P1 regression: replay collision fails closed and APPROVE after BLOCK requi
       {
         verdict: 'APPROVE',
         summary: 'Initial pass',
-        targetAgent: 'hermes',
+        targetAgent: 'brontes',
         reviewId: 'r2',
         eventId: 'e1',
         contentDigest: 'sha256:A',
@@ -590,7 +590,7 @@ test('P1 regression: replay collision fails closed and APPROVE after BLOCK requi
       {
         verdict: 'APPROVE',
         summary: 'Initial pass',
-        targetAgent: 'hermes',
+        targetAgent: 'brontes',
         reviewId: 'r1',
         eventId: 'e1',
         contentDigest: 'sha256:A',
@@ -606,7 +606,7 @@ test('P1 regression: replay collision fails closed and APPROVE after BLOCK requi
       {
         verdict: 'BLOCK',
         summary: 'Blocked on digest X',
-        targetAgent: 'hermes',
+        targetAgent: 'brontes',
         reviewId: 'r3',
         eventId: 'e3',
         contentDigest: 'sha256:X',
@@ -621,7 +621,7 @@ test('P1 regression: replay collision fails closed and APPROVE after BLOCK requi
       {
         verdict: 'APPROVE',
         summary: 'Trying to approve unchanged X',
-        targetAgent: 'hermes',
+        targetAgent: 'brontes',
         reviewId: 'r4',
         eventId: 'e4',
         contentDigest: 'sha256:X',
@@ -636,7 +636,7 @@ test('P1 regression: replay collision fails closed and APPROVE after BLOCK requi
       {
         verdict: 'APPROVE_WITH_NOTES',
         summary: 'Trying to approve with notes on unchanged X',
-        targetAgent: 'hermes',
+        targetAgent: 'brontes',
         reviewId: 'r5',
         eventId: 'e5',
         contentDigest: 'sha256:X',
@@ -651,7 +651,7 @@ test('P1 regression: replay collision fails closed and APPROVE after BLOCK requi
       {
         verdict: 'APPROVE',
         summary: 'Missing digest after BLOCK',
-        targetAgent: 'hermes',
+        targetAgent: 'brontes',
         reviewId: 'r6',
         eventId: 'e6',
       },
@@ -667,7 +667,7 @@ test('P1 regression: replay collision fails closed and APPROVE after BLOCK requi
         verdict: 'APPROVE',
         textVerdict: 'BLOCK_INTENT',
         summary: 'Intent mismatch caught',
-        targetAgent: 'hermes',
+        targetAgent: 'brontes',
         reviewId: 'r7',
         eventId: 'e7',
         contentDigest: 'sha256:Y',
@@ -686,7 +686,7 @@ test('P1 regression: replay collision fails closed and APPROVE after BLOCK requi
       {
         verdict: 'APPROVE',
         summary: 'Omitted reviewId on unchanged X',
-        targetAgent: 'hermes',
+        targetAgent: 'brontes',
         contentDigest: 'sha256:X',
         hasEvidence: true,
         expectedRevision: 'sha256:X',
@@ -703,7 +703,7 @@ test('P1 regression: replay collision fails closed and APPROVE after BLOCK requi
       {
         verdict: 'APPROVE',
         summary: 'Revision A',
-        targetAgent: 'hermes',
+        targetAgent: 'brontes',
         eventId: 'e-rev-collision',
         hasEvidence: true,
         expectedRevision: 'rev-A',
@@ -718,7 +718,7 @@ test('P1 regression: replay collision fails closed and APPROVE after BLOCK requi
       {
         verdict: 'APPROVE',
         summary: 'Revision A',
-        targetAgent: 'hermes',
+        targetAgent: 'brontes',
         eventId: 'e-rev-collision',
         hasEvidence: true,
         expectedRevision: 'rev-B',
@@ -735,7 +735,7 @@ test('P1 regression: replay collision fails closed and APPROVE after BLOCK requi
       {
         verdict: 'APPROVE',
         summary: 'Short form without evidence',
-        targetAgent: 'hermes',
+        targetAgent: 'brontes',
       },
       { sessionID: 's5', directory: dir },
     )
@@ -749,7 +749,7 @@ test('P1 regression: replay collision fails closed and APPROVE after BLOCK requi
       {
         verdict: 'APPROVE',
         summary: 'ok',
-        targetAgent: 'hermes',
+        targetAgent: 'brontes',
         eventId: 'e-ev-order-1',
         contentDigest: 'sha256:X',
         hasEvidence: true,
@@ -763,7 +763,7 @@ test('P1 regression: replay collision fails closed and APPROVE after BLOCK requi
       {
         verdict: 'APPROVE',
         summary: 'ok',
-        targetAgent: 'hermes',
+        targetAgent: 'brontes',
         eventId: 'e-ev-order-1',
         contentDigest: 'sha256:X',
       },
@@ -777,7 +777,7 @@ test('P1 regression: replay collision fails closed and APPROVE after BLOCK requi
       {
         verdict: 'APPROVE',
         summary: 'ok',
-        targetAgent: 'hermes',
+        targetAgent: 'brontes',
         reviewId: 'r-ev-order-2',
         contentDigest: 'sha256:X',
       },
@@ -790,7 +790,7 @@ test('P1 regression: replay collision fails closed and APPROVE after BLOCK requi
       {
         verdict: 'APPROVE',
         summary: 'ok',
-        targetAgent: 'hermes',
+        targetAgent: 'brontes',
         reviewId: 'r-ev-order-2',
         contentDigest: 'sha256:X',
         hasEvidence: true,
@@ -826,7 +826,7 @@ test('P1 regression: restart with generated reviewId never overwrites prior BLOC
       {
         verdict: 'BLOCK',
         summary: 'Blocked on X',
-        targetAgent: 'hermes',
+        targetAgent: 'brontes',
         eventId: 'e1',
         contentDigest: 'sha256:X',
         hasEvidence: true,
@@ -849,7 +849,7 @@ test('P1 regression: restart with generated reviewId never overwrites prior BLOC
       {
         verdict: 'APPROVE',
         summary: 'Approved on Y',
-        targetAgent: 'hermes',
+        targetAgent: 'brontes',
         eventId: 'e2',
         contentDigest: 'sha256:Y',
         hasEvidence: true,
@@ -873,7 +873,7 @@ test('P1 regression: restart with generated reviewId never overwrites prior BLOC
       {
         verdict: 'APPROVE',
         summary: 'Stale X retry',
-        targetAgent: 'hermes',
+        targetAgent: 'brontes',
         eventId: 'e3',
         contentDigest: 'sha256:X',
         hasEvidence: true,

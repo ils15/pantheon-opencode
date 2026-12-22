@@ -37,12 +37,7 @@ function createSqliteDb(dbPath: string, options?: { readOnly?: boolean }): Datab
 
 export type LegacyScope = 'global' | 'project'
 export type LegacyCategory =
-  | 'legacyStore'
-  | 'hooks'
-  | 'v1Obsolete'
-  | 'backup'
-  | 'redundantAsset'
-  | 'drift'
+  'legacyStore' | 'hooks' | 'v1Obsolete' | 'backup' | 'redundantAsset' | 'drift'
 
 export interface LegacyAuditItem {
   readonly path: string
@@ -88,8 +83,9 @@ const CANONICAL_AGENT_MD_FILES: readonly string[] = Object.freeze([
   'aphrodite.md',
   'apollo.md',
   'athena.md',
+  'brontes.md',
   'demeter.md',
-  'hermes.md',
+  'hermes.md', // name of brontes.md before 2.10
   'iris.md',
   'themis.md',
   'zeus.md',

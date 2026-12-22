@@ -186,10 +186,7 @@ Two read-only live groups sit below them, labeled as what they are:
   structural-only (`structural-ok` is never presented as server-valid; the
   `check:workflows` validator stays the authority), the autosuggest
   kill-switch state (`PANTHEON_COMMAND_AUTOSUGGEST`), and the usage counter
-  as in-memory-only. The same group carries two status-only lines:
-  **Experimental A2A** is a library adapter with no serving endpoint, and
-  the **SWE-eval harness** is test-time only — results surface via execution
-  receipts and baseline reports, not a serving surface.
+  as in-memory-only.
 
 ![Pantheon Settings About tab showing native tools inventory](assets/tui/settings-about.png)
 
@@ -198,9 +195,10 @@ Two read-only live groups sit below them, labeled as what they are:
 ## 3. Related Interactive Dialogs & Panels
 
 - **TUI Mission Control Cockpit (`/pantheon-cockpit`):** unified 3-page operational
-  cockpit (`Overview`, `Team` Gantt & activity stream, `Safety & Steps` Gate Matrix;
+  cockpit (`Overview`, `Team` Gantt & activity stream, `Safety & Steps` step summary;
   tab IDs `swarm` and `flightdeck` unchanged),
-  navigable via `1–3` or `Tab` and from the Home `◈ Cockpit` badge. Below the
+  navigable via `1–3`, `Tab`, arrows and `PgUp`/`PgDn` (`o` opens the selected
+  subagent, `w` the one waiting for you) and from the Home `◈ Cockpit` badge. Below the
   fold of `Safety & Steps`, three read-only TUI sections (the reduced Desktop
   Psychoscript **Safety & Steps** tab shows only persisted ledger/readiness
   summaries; these sections are not mirrored there):
@@ -215,19 +213,13 @@ Two read-only live groups sit below them, labeled as what they are:
   - **Audit** — the durable approvals inbox (computed-pending first with a
     countdown, then history; **read-only** — approve/reject stays in the chat
     approval flow), policy/Jev decision receipts with hash `✓`/`✗` (invalid
-    receipts are listed, not trusted), counsel receipts plus a teamwork
-    board-message count, and review verdicts — summary-only unless a lens
+    receipts are listed, not trusted), and review verdicts — summary-only unless a lens
     breakdown was recorded ("summary only — no lens breakdown recorded").
-    **Design evidence** is honestly empty: no recorded runs are persisted yet.
 
   Two smaller honesty rules ride along: the **Needs Your Attention** queue is
   ranked `decision > failure > review > stuck > quota`, and `decision` is
   only ever sourced from board `question`/`deadlock` tags (and live child
-  permission/question waits) — never inferred from arbitrary text. And a step
-  whose ledger record carries a Best-of-N outcome gains a `best-of-n:` detail
-  line (`winner=… candidates=… receipt=…` shortened to 8 chars, plus
-  `reason`/`status` when recorded; a missing winner reads `winner=none`,
-  never an invented candidate).
+  permission/question waits) — never inferred from arbitrary text.
 
 ![Pantheon Mission Control Cockpit Overview tab](assets/tui/cockpit-overview.png)
 

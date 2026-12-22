@@ -31,9 +31,9 @@ const packageManifest = JSON.parse(
 // must re-measure the host surface, not just edit the literal: `npm run
 // typecheck` proves `Context['experimental']['generate'].decisions` survived,
 // and the field notes in src/pantheon/decision-points/ name the build each
-// measured behavior came from. `@opencode/plugin@2.4.1` keeps the method and
+// measured behavior came from. `@opencode/plugin@2.6.6` keeps the method and
 // its schema; the 2.2.5 measurements remain the last recorded field evidence.
-assert.equal(packageManifest.devDependencies?.['@opencode/plugin'], '2.4.1')
+assert.equal(packageManifest.devDependencies?.['@opencode/plugin'], '2.6.6')
 
 const event = {
   sessionID: 'ses_current',
@@ -221,7 +221,7 @@ function testCorrelation(): void {
 function testRequestPreparation(): void {
   const route = stockRoute()
   const consent = [{ providerID: route.model.providerID, modelID: route.model.id, enabled: true }]
-  assert.deepEqual(prepareNativeDecisionRequest(route, event, ['hermes', 'aphrodite'], consent), {
+  assert.deepEqual(prepareNativeDecisionRequest(route, event, ['brontes', 'aphrodite'], consent), {
     ok: false,
     reasonCode: 'CORRELATION_UNAVAILABLE',
   })
@@ -229,7 +229,7 @@ function testRequestPreparation(): void {
   const prepared = prepareNativeDecisionRequest(
     route,
     event,
-    ['hermes', 'aphrodite'],
+    ['brontes', 'aphrodite'],
     consent,
     clearCorrelation,
   )
@@ -242,7 +242,7 @@ function testRequestPreparation(): void {
     name: 'specialist',
     instructions:
       'Choose one listed specialist only when the current request clearly needs it; otherwise choose none. This is advisory only.',
-    choices: [{ value: 'hermes' }, { value: 'aphrodite' }, { value: 'none' }],
+    choices: [{ value: 'brontes' }, { value: 'aphrodite' }, { value: 'none' }],
   })
   assert.doesNotMatch(
     JSON.stringify(prepared.request),
@@ -254,7 +254,7 @@ function testRequestPreparation(): void {
     prompt: { ...event.prompt, files: [{ uri: 'file:///private/path.txt' }] },
   } as unknown as SessionPrompt
   assert.deepEqual(
-    prepareNativeDecisionRequest(route, withFile, ['hermes'], consent, clearCorrelation),
+    prepareNativeDecisionRequest(route, withFile, ['brontes'], consent, clearCorrelation),
     { ok: false, reasonCode: 'FILES_NOT_ALLOWED' },
   )
   assert.deepEqual(
@@ -274,7 +274,7 @@ async function testMockV225Host(): Promise<void> {
           {
             type: 'choice',
             name: 'specialist',
-            choice: 'hermes',
+            choice: 'brontes',
             probabilities: [],
             confidence: 0.94,
           },
@@ -287,7 +287,7 @@ async function testMockV225Host(): Promise<void> {
   const prepared = prepareNativeDecisionRequest(
     route,
     event,
-    ['hermes'],
+    ['brontes'],
     [{ providerID: route.model.providerID, modelID: route.model.id, enabled: true }],
     clearCorrelation,
   )
@@ -295,8 +295,8 @@ async function testMockV225Host(): Promise<void> {
   if (!prepared.ok) throw new Error('expected a prepared request')
   const response = await mockV225Host.decisions(prepared.request)
   assert.deepEqual(received, prepared.request)
-  assert.deepEqual(consumeNativeDecisionAdvice(response, ['hermes']), {
-    agent: 'hermes',
+  assert.deepEqual(consumeNativeDecisionAdvice(response, ['brontes']), {
+    agent: 'brontes',
     reasonCode: 'RECOMMENDED',
     effect: 'none',
   })

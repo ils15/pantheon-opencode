@@ -8,10 +8,6 @@ import {
   applyModelOverride,
   readModelConfigurationDetailed,
 } from '../../src/pantheon/model-overrides.ts'
-import {
-  dispatchDelegationWithHostValidation,
-  validateRoute,
-} from '../../src/pantheon/route-validation.ts'
 import { createV2ToolDefinitions } from '../../src/pantheon/tools.ts'
 
 const lab = {
@@ -33,15 +29,7 @@ const hosted = {
 }
 const local = { providerID: 'private', id: 'text-only', enabled: true, variants: [] }
 const catalog = [lab, hosted, local, { ...local, id: 'offline', enabled: false }]
-const entry = { agent: 'zeus', role: 'entry', mode: 'primary', mandatory: true } as const
 const model = 'lab/team/community-v1:Q4_K_M'
-const child = {
-  agent: 'aphrodite',
-  role: 'child',
-  mode: 'subagent',
-  mandatory: true,
-  parent: { agent: 'zeus' },
-} as const
 
 test('V2 lists the host snapshot without secrets and accepts new models through the actual tool', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pantheon-open-catalog-'))
@@ -82,41 +70,6 @@ test('V2 lists the host snapshot without secrets and accepts new models through 
     const agent = { id: 'zeus', model: { variant: 'stale' } }
     applyModelOverride(agent, cfg.overrides.zeus)
     assert.deepEqual(agent.model, { providerID: 'lab', id: lab.id, variant: 'customFast' })
-    const plan = {
-      configCandidates: [file],
-      env: {},
-      entry,
-      children: [child],
-      host: { model: { list: async () => catalog } },
-    }
-    let sends = 0
-    const result = await dispatchDelegationWithHostValidation(plan, async ({ entry, children }) => {
-      assert.equal(entry.resolved.model, model)
-      assert.equal(entry.resolved.variant, 'customFast')
-      assert.equal(children[0]?.resolved.model, 'opencode-go/muse-ember-1.1')
-      return { result: ++sends }
-    })
-    assert.equal(result.dispatched, true)
-    assert.equal(sends, 1)
-    assert.equal(result.validation.entry.observed.model, 'unknown')
-    assert.equal(result.validation.entry.resolved.authorization, 'unknown')
-    assert.equal(result.validation.children[0]?.resolved.cost, 'unknown')
-    for (const models of [
-      [],
-      [lab],
-      [lab, { ...hosted, enabled: false }],
-      [lab, { ...hosted, enabled: undefined }],
-      [lab, { ...hosted, variants: undefined }],
-      [lab, { ...hosted, variants: [{ id: 'medium', enabled: false }] }],
-      [lab, hosted, { ...hosted, enabled: false }],
-    ]) {
-      const refused = await dispatchDelegationWithHostValidation(
-        { ...plan, host: { model: { list: async () => models } } },
-        async () => ({ result: ++sends }),
-      )
-      assert.equal(refused.dispatched, false)
-      assert.equal(sends, 1)
-    }
     const before = readFileSync(file, 'utf8')
     for (const bad of [
       'lab//id',
@@ -138,15 +91,6 @@ test('V2 lists the host snapshot without secrets and accepts new models through 
   }
 })
 
-test('provider and variant IDs stay exact, including case, namespaces and explicit no-effort models', () => {
-  const host = normalizeHostModelCatalog(catalog)
-  assert.deepEqual(host?.[0]?.variants, ['medium', 'customFast'])
-  const check = (model: string, variant?: string) =>
-    validateRoute({ ...entry, explicitCall: { model, variant }, catalog: host })
-  assert.equal(check('private/text-only').allowed, true)
-  assert.equal(check('private/text-only', 'low').allowed, false)
-  assert.equal(check(model, 'customfast').allowed, false)
-  assert.equal(check(model, 'high').allowed, false)
-  assert.equal(check(`other/${lab.id}`, 'medium').allowed, false)
-  assert.equal(check(model, 'medium').allowed, true)
+test('the catalog keeps variant IDs exact and drops disabled ones', () => {
+  assert.deepEqual(normalizeHostModelCatalog(catalog)?.[0]?.variants, ['medium', 'customFast'])
 })

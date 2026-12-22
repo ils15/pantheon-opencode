@@ -50,6 +50,44 @@ the plugin's `setup()` — through
 A version upgrade also opens the TUI's **What's New** dialog once, and
 `/pantheon-settings` → **Changelog** keeps the release highlights.
 
+## `hermes` is now `brontes` (2.10)
+
+Pantheon's backend specialist was renamed so it is not mistaken for
+[Hermes Agent](guides/hermes-integration.md), an external product. Its role,
+default models and permissions are the same.
+
+The old name keeps working until 3.0:
+
+- `--agent hermes` still runs. The agent list shows only `brontes`.
+- A model saved for `hermes` applies to `brontes`. The key is rewritten the next
+  time you change a model. If both names are saved, `brontes` wins.
+- Step ledger entries, strategy history, board mentions and Pantheon's own
+  delegation rules written for `hermes` are read as `brontes`.
+
+Change these yourself, because OpenCode reads them without Pantheon:
+
+- **OpenCode permission rules** that name `hermes`, for example a `deny`. They do
+  not match `brontes`, so the rule stops protecting you until you rename it.
+- **An `agents.hermes` block** in `opencode.json`. It configures only the old name.
+- **A `hermes.md` file** in an OpenCode `agents/` folder. OpenCode loads it as a
+  separate, visible agent. Delete an old Pantheon copy; rename an agent of your own.
+
+New background jobs of this agent get aliases such as `bro-1` instead of `her-1`.
+
+## Behavior that changed in 2.10
+
+- **Merging a worker branch needs an approval.** `merge_ephemeral` refuses a branch
+  whose current commit was not approved by `verify_ephemeral`. Pass
+  `allowUnreviewed: true` to land it anyway; the ledger records that you did.
+- **Automatic rollback is more careful.** It runs only when the step recorded every
+  changed file. `autoRollback: true` restores the old behavior.
+- **The Desktop view needs GUI contract 1.22**, which OpenCode Desktop 2.6.7 has.
+  Update Desktop if the Pantheon view does not open.
+- **Unused modules are gone**, with the cockpit and About rows that showed them:
+  best-of-N, tiered council, A2A, SWE-eval and route validation. No command or tool
+  ever ran them. `spawn_ephemeral` with the old `counselor` role now needs
+  `readOnly: true` to stay read-only. Code that imported those files from inside the package breaks.
+
 ## The 2.3.0 floor
 
 `src/pantheon/install-guard.mjs` declares two floors:

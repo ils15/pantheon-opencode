@@ -18,10 +18,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import {
-  discoverNativeDecisionRoutesFromContext,
-  resolveNativeDecisionRouteFromContext,
-} from '../../src/pantheon/host-decision-routing.ts'
-import {
   normalizeHostModelCatalog,
   readHostModelCatalog,
 } from '../../src/pantheon/host-model-catalog.ts'
@@ -36,7 +32,6 @@ import {
 import {
   discoverNativeDecisionRoutes,
   resolveNativeDecisionRoute,
-  resolveNativeDecisionRouteWithFallback,
 } from '../../src/pantheon/native-decisions.ts'
 
 const HOST_CATALOG = [
@@ -353,97 +348,6 @@ test('reference docs list providers.<id>.discovery formats and limit.context sou
     assert.match(doc, new RegExp(`\`${format}\``), `doc must list discovery format ${format}`)
   }
   assert.match(doc, /limit\.context/)
-})
-
-test('host-decision-routing wiring reads ctx.model.list and falls back to the stock table', async () => {
-  const hostCatalog = [
-    { id: 'jev-host', providerID: 'typesafe-ai', type: 'decision' },
-    { id: 'chat-only', providerID: 'acme', type: 'chat' },
-  ]
-  let listCalls = 0
-  const ctx = {
-    model: {
-      list: async () => {
-        listCalls += 1
-        return { data: hostCatalog }
-      },
-    },
-  }
-
-  const discovered = await discoverNativeDecisionRoutesFromContext(ctx)
-  assert.deepEqual(
-    discovered.map((entry) => ({
-      key: `${entry.providerID}/${entry.id}`,
-      kind: entry.route.kind,
-      source: entry.source,
-    })),
-    [{ key: 'typesafe-ai/jev-host', kind: 'custom-decision', source: 'host-catalog' }],
-  )
-
-  const resolved = await resolveNativeDecisionRouteFromContext(
-    ctx,
-    { providerID: 'typesafe-ai', id: 'jev-host' },
-    undefined,
-  )
-  assert.equal(resolved.ok, true)
-  if (resolved.ok) assert.equal(resolved.route.kind, 'custom-decision')
-
-  // A usable host catalog that lacks the requested route must NOT silently
-  // substitute a stock route.
-  assert.deepEqual(
-    await resolveNativeDecisionRouteFromContext(
-      ctx,
-      { providerID: 'opencode', id: 'jev-1.13' },
-      undefined,
-    ),
-    { ok: false, reasonCode: 'MODEL_NOT_IN_CATALOG' },
-  )
-  assert.equal(listCalls, 3, 'each valid-context resolution reads the catalog once')
-
-  for (const badCtx of [
-    undefined,
-    {},
-    { model: {} },
-    { model: { list: async () => ({ nope: true }) } },
-    {
-      model: {
-        list: async () => {
-          throw new Error('host catalog unavailable')
-        },
-      },
-    },
-  ]) {
-    const fallback = await discoverNativeDecisionRoutesFromContext(badCtx)
-    assert.deepEqual(
-      fallback.map((entry) => `${entry.providerID}/${entry.id}:${entry.source}`),
-      ['opencode/jev-1.13:stock-fallback', 'openrouter/typesafe/jev-1.13:stock-fallback'],
-    )
-    const stock = await resolveNativeDecisionRouteFromContext(
-      badCtx,
-      { providerID: 'opencode', id: 'jev-1.13' },
-      undefined,
-    )
-    assert.equal(stock.ok, true)
-    if (stock.ok) assert.equal(stock.route.kind, 'opencode-console-jev')
-  }
-
-  // The sync helper accepts raw or normalized catalogs; unusable input falls
-  // back to the stock table, while a usable catalog stays authoritative.
-  assert.equal(
-    resolveNativeDecisionRouteWithFallback({ providerID: 'opencode', id: 'jev-1.13' }, undefined, {
-      data: hostCatalog,
-    }).ok,
-    false,
-  )
-  assert.equal(
-    resolveNativeDecisionRouteWithFallback(
-      { providerID: 'opencode', id: 'jev-1.13' },
-      undefined,
-      undefined,
-    ).ok,
-    true,
-  )
-  assert.ok(listCalls >= 3, 'context resolutions go through the feature-detected catalog read')
 })
 
 test('host-model-catalog helper performs no network or ambient environment I/O', () => {

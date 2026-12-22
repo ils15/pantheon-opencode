@@ -5,7 +5,7 @@ import { ThemisReflexController } from '../../src/pantheon/themis-reflex.ts'
 
 test('ThemisReflexController passes immediately when no discrepancies', () => {
   const controller = new ThemisReflexController()
-  const decision = controller.evaluate('task-100', 'hermes', [])
+  const decision = controller.evaluate('task-100', 'brontes', [])
   assert.equal(decision.action, 'pass')
   assert.equal(decision.verdict, 'PASS')
 })
@@ -18,7 +18,7 @@ test('ThemisReflexController emits retry prompt on first and second discrepancy'
 
   try {
     // Attempt 1
-    const d1 = controller.evaluate('task-101', 'hermes', [
+    const d1 = controller.evaluate('task-101', 'brontes', [
       { file: 'src/calc.ts', error: 'Type mismatch: expected number, got string' },
     ])
     assert.equal(d1.action, 'retry')
@@ -27,7 +27,7 @@ test('ThemisReflexController emits retry prompt on first and second discrepancy'
     assert.match(d1.prompt, /Type mismatch/)
 
     // Attempt 2
-    const d2 = controller.evaluate('task-101', 'hermes', [
+    const d2 = controller.evaluate('task-101', 'brontes', [
       { file: 'src/calc.ts', error: 'Unused variable x' },
     ])
     assert.equal(d2.action, 'retry')
@@ -35,7 +35,7 @@ test('ThemisReflexController emits retry prompt on first and second discrepancy'
     assert.match(d2.prompt, /Attempt 2\/2/)
 
     // Attempt 3: Exhausted
-    const d3 = controller.evaluate('task-101', 'hermes', [
+    const d3 = controller.evaluate('task-101', 'brontes', [
       { file: 'src/calc.ts', error: 'Still broken' },
     ])
     assert.equal(d3.action, 'escalate')

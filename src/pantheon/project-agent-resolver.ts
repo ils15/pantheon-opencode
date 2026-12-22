@@ -22,8 +22,10 @@
  *
  * @module project-agent-resolver
  */
+
 import { readFileSync, realpathSync, type Stats, statSync } from 'node:fs'
 import { join, sep } from 'node:path'
+import { canonicalAgentName } from './agent-names.mjs'
 
 import { DENIED_DELEGATION_TARGETS, PANTHEON_AGENTS } from './delegation-policy.ts'
 
@@ -79,7 +81,7 @@ function denied(reason: DeniedDelegationReason): ProjectAgentResolution {
 function normalizeAgentName(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const normalized = value.trim().toLowerCase()
-  return normalized === '' ? undefined : normalized
+  return normalized === '' ? undefined : canonicalAgentName(normalized)
 }
 
 /** Strip one layer of matching quotes and a trailing inline comment. */

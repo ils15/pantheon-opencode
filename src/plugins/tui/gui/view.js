@@ -11,6 +11,8 @@
  * themes follow the host and WCAG AA contrast is the host palette's contract.
  */
 
+const { isWaiting } = require('./sessions')
+
 const TABS = Object.freeze([
   { id: 'team', en: 'Team & Flow', pt: 'Equipe & Fluxo' },
   { id: 'board', en: 'Team Board', pt: 'Mural da Equipe' },
@@ -21,6 +23,8 @@ const TABS = Object.freeze([
 ])
 
 const VIEW_LIMIT = 500
+// Drawn rows only; the hidden remainder is always counted on screen.
+const STEP_ROWS = 80
 // Built from parts so shipped sources contain no literal loopback URL.
 const DEFAULT_ENDPOINT = ['http://', '127.0.0.1', ':4747'].join('')
 const TEXT_LIMIT = 20000
@@ -124,7 +128,7 @@ function glyphForState(state) {
   if (value === 'in_progress') return '◐'
   if (value === 'blocked') return '✗'
   if (value === 'rolled_back') return '↺'
-  if (value === 'pending') return '?'
+  if (value === 'pending') return '○'
   return '·'
 }
 
@@ -133,12 +137,20 @@ function toneForState(state) {
   if (value === 'done') return 'status-success'
   if (value === 'in_progress') return 'accent'
   if (value === 'blocked') return 'status-danger'
-  if (value === 'pending') return 'status-warning'
+  if (value === 'rolled_back') return 'status-warning'
   return 'text-weak'
 }
 
 function countSteps(steps) {
-  const counts = { total: 0, done: 0, inProgress: 0, blocked: 0, pending: 0, other: 0 }
+  const counts = {
+    total: 0,
+    done: 0,
+    inProgress: 0,
+    blocked: 0,
+    pending: 0,
+    rolledBack: 0,
+    other: 0,
+  }
   for (const step of objectItems(steps)) {
     counts.total += 1
     const state = asText(safeGet(step, 'state'), '')
@@ -146,6 +158,7 @@ function countSteps(steps) {
     else if (state === 'in_progress') counts.inProgress += 1
     else if (state === 'blocked') counts.blocked += 1
     else if (state === 'pending') counts.pending += 1
+    else if (state === 'rolled_back') counts.rolledBack += 1
     else counts.other += 1
   }
   return counts
@@ -184,6 +197,110 @@ function card(ui, title, children, extra) {
   }
   kids.push(...compactChildren(children))
   return ui.col(props, kids)
+}
+
+/** Local wall-clock time. Absolute on purpose: a relative label would go stale unredrawn. */
+function clockTime(value) {
+  const date = new Date(asNumber(value, NaN))
+  if (Number.isNaN(date.getTime())) return '—'
+  const two = (part) => String(part).padStart(2, '0')
+  return `${two(date.getHours())}:${two(date.getMinutes())}:${two(date.getSeconds())}`
+}
+
+function dayLabel(value) {
+  const date = new Date(asNumber(value, NaN))
+  if (asNumber(value, 0) <= 0 || Number.isNaN(date.getTime())) return ''
+  const two = (part) => String(part).padStart(2, '0')
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`
+}
+
+/** Decorative only: the text beside it always carries the meaning. */
+function icon(ui, name, color) {
+  return typeof ui.icon === 'function' ? ui.icon(name, { size: 14, color }) : null
+}
+
+/** One pressable line: icon, title that truncates, and quiet details at the end. */
+function listRow(ui, view, props) {
+  return ui.row(
+    {
+      key: props.key,
+      w: 'full',
+      gap: 8,
+      px: 8,
+      py: 6,
+      radius: 6,
+      align: 'center',
+      hover: 'surface-hover',
+      selected: props.selected === true,
+      focusable: typeof props.onPress === 'function',
+      role: typeof props.onPress === 'function' ? 'button' : 'listitem',
+      label: props.label,
+      ...(typeof props.onPress === 'function' ? { onPress: view.Handler(props.onPress) } : {}),
+    },
+    compactChildren([
+      props.icon ? icon(ui, props.icon, props.iconColor || 'icon-weak') : null,
+      ui.col(
+        { grow: 1, minW: 0, shrink: true, gap: 1 },
+        [
+          ui.text(props.title, { size: 13, color: 'text-strong', truncate: true }),
+          props.subtitle
+            ? ui.text(props.subtitle, { size: 11, color: 'text-weak', truncate: true })
+            : null,
+        ].filter(Boolean),
+      ),
+      props.status
+        ? ui.text(props.status, { size: 11, color: props.statusColor || 'text-weak' })
+        : null,
+      props.trailing
+        ? ui.text(props.trailing, { size: 11, color: 'text-weaker', tabular: true })
+        : null,
+    ]),
+  )
+}
+
+const WORKER_STATES = Object.freeze({
+  'waiting-permission': ['Needs approval', 'Precisa de aprovação', 'lock', 'status-warning'],
+  'waiting-question': [
+    'Asked you a question',
+    'Fez uma pergunta',
+    'speech-bubble',
+    'status-warning',
+  ],
+  error: ['Error', 'Erro', 'circle-exclamation', 'status-danger'],
+  busy: ['Working', 'Trabalhando', 'status-active', 'accent'],
+  unknown: ['State not reported', 'Estado não informado', 'dash', 'text-weak'],
+  idle: ['Idle', 'Parado', 'dash', 'text-weak'],
+})
+
+function renderWorker(ui, view, locale, worker, actions) {
+  const [en, pt, iconName, color] = WORKER_STATES[worker.status] || WORKER_STATES.unknown
+  const title = worker.title || worker.agent || worker.id
+  const status = tr(locale, en, pt)
+  return listRow(ui, view, {
+    key: `worker-${worker.id}`,
+    icon: iconName,
+    iconColor: color,
+    title,
+    subtitle: [worker.agent ? `@${worker.agent}` : '', worker.model].filter(Boolean).join(' · '),
+    status,
+    statusColor: color,
+    trailing: worker.cost === null ? '' : `$${worker.cost.toFixed(worker.cost < 0.01 ? 4 : 2)}`,
+    label: `${title}, ${status}. ${tr(locale, 'Open conversation', 'Abrir conversa')}`,
+    onPress: actions.openSession ? () => actions.openSession(worker) : undefined,
+  })
+}
+
+/** On the other tabs too, because a worker waiting for the user is stopped until they answer. */
+function renderAttention(ui, view, state) {
+  const waiting = state.workers.filter(isWaiting)
+  // The Runs tab already lists them first.
+  if (waiting.length === 0 || state.tab === 'runs') return null
+  return card(
+    ui,
+    `${tr(state.locale, 'Waiting for you', 'Esperando você')} (${waiting.length})`,
+    waiting.map((worker) => renderWorker(ui, view, state.locale, worker, state.actions)),
+    { fill: 'status-warning-bg' },
+  )
 }
 
 function metric(ui, label, value) {
@@ -550,8 +667,8 @@ function rpcStatusText(locale, bridge) {
   if (!enabled) {
     return tr(
       locale,
-      'RPC writes disabled by default (opt-in cockpitRpc=true). The pantheon.bridge server registration exists via RpcDomain.register with feature-detect (no-op on old hosts), but host server-write capability is intentionally not declared yet pending Desktop v2.6.0 validation (a confirmar); the loopback cockpit endpoint is read-only.',
-      'Escritas RPC desabilitadas por padrão (opt-in cockpitRpc=true). O registro do servidor pantheon.bridge existe via RpcDomain.register com feature-detect (no-op em hosts antigos), mas a capability server-write do host não é declarada de propósito enquanto a validação no Desktop v2.6.0 estiver pendente (a confirmar); o endpoint loopback do cockpit é somente leitura.',
+      'RPC writes disabled by default (opt-in cockpitRpc=true). The pantheon.bridge server registration exists via RpcDomain.register with feature-detect (no-op on old hosts), but host server-write capability is intentionally not declared yet pending Desktop v2.6.0 validation; the loopback cockpit endpoint is read-only.',
+      'Escritas RPC desabilitadas por padrão (opt-in cockpitRpc=true). O registro do servidor pantheon.bridge existe via RpcDomain.register com feature-detect (no-op em hosts antigos), mas a capability server-write do host não é declarada de propósito enquanto a validação no Desktop v2.6.0 estiver pendente; o endpoint loopback do cockpit é somente leitura.',
     )
   }
   if (!transport) {
@@ -564,8 +681,8 @@ function rpcStatusText(locale, bridge) {
   if (!ready) {
     return tr(
       locale,
-      'RPC probe has not succeeded: host server-write capability may be undeclared/denied or the bridge unavailable (a confirmar). Writes stay disabled; host server-write capability is the only gate (no Pantheon-level auth).',
-      'O probe RPC não teve sucesso: a capability server-write do host pode estar não declarada/negada ou a ponte indisponível (a confirmar). Escrita permanece desabilitada; a capability server-write do host é o único portão (sem auth do Pantheon).',
+      'RPC probe has not succeeded: host server-write capability may be undeclared/denied or the bridge unavailable. Writes stay disabled; host server-write capability is the only gate (no Pantheon-level auth).',
+      'O probe RPC não teve sucesso: a capability server-write do host pode estar não declarada/negada ou a ponte indisponível. Escrita permanece desabilitada; a capability server-write do host é o único portão (sem auth do Pantheon).',
     )
   }
   return tr(
@@ -573,6 +690,28 @@ function rpcStatusText(locale, bridge) {
     'RPC probe succeeded. Host server-write capability is the only gate (no Pantheon-level auth); writes remain subject to server policy.',
     'Probe RPC bem-sucedido. A capability server-write do host é o único portão (sem auth do Pantheon); escritas continuam sujeitas à política do servidor.',
   )
+}
+
+/** The technical reason stays in Diagnostics; here only what the user can do. */
+function boardWriteHint(locale, bridge) {
+  if (asBool(bridge.rpcReady)) {
+    return tr(
+      locale,
+      'Agents read it on their next board check.',
+      'Os agentes leem na próxima consulta ao mural.',
+    )
+  }
+  return asBool(bridge.rpcEnabled)
+    ? tr(
+        locale,
+        'OpenCode did not allow posting. See Diagnostics.',
+        'O OpenCode não permitiu publicar. Veja o Diagnóstico.',
+      )
+    : tr(
+        locale,
+        'Posting is off. Turn it on with cockpitRpc=true.',
+        'Publicação desligada. Ligue com cockpitRpc=true.',
+      )
 }
 
 function renderEndpointStatus(ui, view, locale, snapshotState, bridge, actions) {
@@ -608,7 +747,7 @@ function renderEndpointStatus(ui, view, locale, snapshotState, bridge, actions) 
           asBool(bridge.rpcEnabled)
             ? asBool(bridge.rpcReady)
               ? tr(locale, 'ready', 'pronto')
-              : tr(locale, 'pending (a confirmar)', 'pendente (a confirmar)')
+              : tr(locale, 'pending', 'pendente')
             : tr(locale, 'disabled by default', 'desabilitado por padrão')
         }`,
         { size: 11, color: 'text-weak', wrap: true, selectable: true },
@@ -618,14 +757,25 @@ function renderEndpointStatus(ui, view, locale, snapshotState, bridge, actions) 
   )
 }
 
+function headerStatus(locale, snapshotState) {
+  if (!snapshotState.snapshot) {
+    return snapshotState.status === 'loading'
+      ? tr(locale, 'Loading…', 'Carregando…')
+      : tr(locale, 'Offline', 'Sem conexão')
+  }
+  const at = clockTime(snapshotState.fetchedAt)
+  return snapshotState.status === 'error'
+    ? tr(locale, `Outdated: last read at ${at}`, `Desatualizado: última leitura às ${at}`)
+    : tr(locale, `Updated at ${at}`, `Atualizado às ${at}`)
+}
+
 function renderHeader(ui, view, state) {
   const locale = state.locale
   const tab = state.tab
-  const bridge = state.bridge
   const actions = state.actions
   const snapshotState = state.snapshotState
-  const prefs = state.prefs
   const snapshot = isRenderableObject(snapshotState.snapshot) ? snapshotState.snapshot : null
+  const busy = state.workers.filter((worker) => worker.status === 'busy').length
   return ui.col(
     {
       key: 'pantheon-header',
@@ -639,10 +789,10 @@ function renderHeader(ui, view, state) {
     [
       ui.row({ w: 'full', gap: 8, align: 'center', wrap: true }, [
         ui.text('Pantheon Cockpit', { size: 16, weight: 'semibold', color: 'text-strong' }),
-        ui.text(
-          `${snapshot ? `v${asText(safeGet(snapshot, 'version'), '?')}` : 'offline'} · ${asText(bridge.baseUrl, DEFAULT_ENDPOINT)}`,
-          { size: 11, color: 'text-weak', mono: true, selectable: true },
-        ),
+        ui.text(headerStatus(locale, snapshotState), {
+          size: 11,
+          color: snapshot && snapshotState.status === 'error' ? 'status-warning' : 'text-weak',
+        }),
         ui.spacer(),
         ui.button({
           text: tr(locale, 'Refresh', 'Atualizar'),
@@ -664,27 +814,54 @@ function renderHeader(ui, view, state) {
           onPress: view.Handler(() => actions.openSettings()),
         }),
       ]),
-      ui.row(
-        { w: 'full', gap: 4, wrap: true },
-        TABS.map((entry) =>
-          ui.button({
-            key: `tab-${entry.id}`,
-            text: tr(locale, entry.en, entry.pt),
-            size: 'small',
-            variant: tab === entry.id ? 'primary' : 'ghost',
-            pressed: tab === entry.id,
-            onPress: view.Handler(() => actions.setTab(entry.id)),
-          }),
-        ),
-      ),
-      ui.text(
-        `${tr(locale, 'Snapshot', 'Snapshot')}: ${asText(snapshotState.status, 'idle')} · ${tr(locale, 'Full (unredacted)', 'Completo (sem redação)')}: ${
-          asBool(prefs.full) ? tr(locale, 'on', 'ligado') : tr(locale, 'off', 'desligado')
-        }`,
-        { size: 10, color: 'text-weak' },
-      ),
+      ui.tabs({
+        key: 'pantheon-tabs',
+        items: TABS.map((entry) => ({
+          id: entry.id,
+          label: tr(locale, entry.en, entry.pt),
+          ...(entry.id === 'runs' && busy > 0 ? { badge: String(busy) } : {}),
+        })),
+        value: tab,
+        variant: 'underline',
+        size: 'small',
+        onChange: view.Handler((event) => actions.setTab(event?.value)),
+      }),
     ],
   )
+}
+
+function corruptLedgerNotice(ui, locale, snapshot) {
+  if (!asBool(safeGet(snapshot, 'stepsCorrupt'))) return null
+  return ui.text(
+    tr(
+      locale,
+      'The step ledger is corrupt; steps cannot be listed and the file was not rewritten.',
+      'O ledger de passos está corrompido; os passos não podem ser listados e o arquivo não foi reescrito.',
+    ),
+    { size: 12, color: 'status-danger', wrap: true },
+  )
+}
+
+const STEP_ORDER = ['blocked', 'in_progress', 'pending', 'rolled_back', 'done']
+
+/** Unfinished work first, finished last; `sort` is stable, so ties keep the server's order. */
+function stepRows(ui, locale, steps) {
+  const rank = (step) => {
+    const at = STEP_ORDER.indexOf(asText(safeGet(step, 'state'), ''))
+    return at === -1 ? 2 : at
+  }
+  const ordered = [...steps].sort((a, b) => rank(a) - rank(b))
+  const rows = ordered.slice(0, STEP_ROWS).map((step) => formatStepLine(ui, step, locale))
+  const hidden = ordered.length - rows.length
+  if (hidden > 0) {
+    rows.push(
+      ui.text(tr(locale, `${hidden} more steps not shown`, `Mais ${hidden} passos não exibidos`), {
+        size: 11,
+        color: 'text-weak',
+      }),
+    )
+  }
+  return rows
 }
 
 function renderTeam(ui, view, state, rawSnapshot) {
@@ -702,7 +879,6 @@ function renderTeam(ui, view, state, rawSnapshot) {
   const threads = objectItems(safeGet(board, 'threads'), 200)
   const messages = objectItems(safeGet(board, 'messages'), 200)
   const channels = stringItems(safeGet(board, 'channels'), 200)
-  const boardHead = asNumber(safeGet(board, 'head'), NaN)
   const danglingText = dangling
     .map((item) => {
       if (typeof item === 'string') return item
@@ -713,28 +889,25 @@ function renderTeam(ui, view, state, rawSnapshot) {
     .join(', ')
   return [
     card(ui, tr(locale, 'Overview', 'Visão geral'), [
-      ui.row({ w: 'full', gap: 18, wrap: true }, [
-        metric(ui, tr(locale, 'Steps', 'Passos'), counts.total),
-        metric(ui, '✓ done', counts.done),
-        metric(ui, '◐ in progress', counts.inProgress),
-        metric(ui, '✗ blocked', counts.blocked),
-        metric(ui, '? pending', counts.pending),
-        metric(
-          ui,
-          tr(locale, 'Board head', 'Topo do mural'),
-          Number.isFinite(boardHead) ? boardHead : '—',
-        ),
-        metric(ui, tr(locale, 'Messages', 'Mensagens'), messages.length),
-      ]),
-      ui.text(
-        `${tr(locale, 'Source', 'Origem')}: ${asText(safeGet(snapshot, 'kind'), 'headless')} / ${asText(safeGet(snapshot, 'source'), 'on-disk')} · parity: ${asText(safeGet(snapshot, 'parity'), 'not-tui-snapshot')} · ${tr(locale, 'generated', 'gerado')} ${isoTime(safeGet(snapshot, 'generatedAt'))}`,
-        { size: 11, color: 'text-weak', mono: true, wrap: true, selectable: true },
+      corruptLedgerNotice(ui, locale, snapshot),
+      ui.row(
+        { w: 'full', gap: 18, wrap: true },
+        compactChildren([
+          metric(ui, tr(locale, 'Steps', 'Passos'), counts.total),
+          metric(ui, `✓ ${tr(locale, 'done', 'concluídos')}`, counts.done),
+          metric(ui, `◐ ${tr(locale, 'in progress', 'em andamento')}`, counts.inProgress),
+          metric(ui, `✗ ${tr(locale, 'blocked', 'bloqueados')}`, counts.blocked),
+          metric(ui, `○ ${tr(locale, 'pending', 'pendentes')}`, counts.pending),
+          counts.rolledBack > 0
+            ? metric(ui, `↺ ${tr(locale, 'rolled back', 'revertidos')}`, counts.rolledBack)
+            : null,
+        ]),
       ),
       ui.text(
         tr(
           locale,
-          'Read-only envelope: persisted ledger, board and dependency readiness. Live sessions, live runs, cost/token telemetry and host process features require the Pantheon server RPC bridge (a confirmar).',
-          'Envelope somente leitura: ledger persistido, mural e prontidão de dependências. Sessões ao vivo, execuções ao vivo, custo/tokens e processos do host exigem a ponte RPC do servidor Pantheon (a confirmar).',
+          'Read-only: the steps, board and dependencies Pantheon saved in this project.',
+          'Somente leitura: passos, mural e dependências que o Pantheon salvou neste projeto.',
         ),
         { size: 11, color: 'text-weak', wrap: true },
       ),
@@ -800,12 +973,14 @@ function renderTeam(ui, view, state, rawSnapshot) {
         } · ${tr(locale, 'limit', 'limite')}: ${asText(safeGet(board, 'messageLimit'), '—')}`,
         { size: 11, color: 'text-weak' },
       ),
-      ui.button({
-        text: tr(locale, 'Open board tab', 'Abrir aba do mural'),
-        size: 'small',
-        variant: 'ghost',
-        onPress: view.Handler(() => actions.setTab('board')),
-      }),
+      ui.row({ w: 'full' }, [
+        ui.button({
+          text: tr(locale, 'Open board tab', 'Abrir aba do mural'),
+          size: 'small',
+          variant: 'ghost',
+          onPress: view.Handler(() => actions.setTab('board')),
+        }),
+      ]),
     ]),
   ]
 }
@@ -839,7 +1014,7 @@ function renderBoard(ui, view, state, rawSnapshot) {
           disabled: !ready || asText(draftText, '').trim().length === 0,
           onPress: view.Handler(() => actions.postBoard(draftText)),
         }),
-        ui.text(rpcStatusText(locale, bridge), {
+        ui.text(boardWriteHint(locale, bridge), {
           size: 11,
           color: 'text-weak',
           wrap: true,
@@ -874,6 +1049,35 @@ function renderBoard(ui, view, state, rawSnapshot) {
   ]
 }
 
+function renderWorkers(ui, view, state) {
+  const { locale, actions, workers } = state
+  return card(ui, `${tr(locale, 'Subagents', 'Subagentes')} (${workers.length})`, [
+    workers.length === 0
+      ? ui.text(
+          tr(
+            locale,
+            'This conversation has no subagents that OpenCode reported to this window.',
+            'O OpenCode não informou nenhum subagente desta conversa a esta janela.',
+          ),
+          { size: 12, color: 'text-weak', wrap: true },
+        )
+      : ui.col(
+          { w: 'full', gap: 2, role: 'list' },
+          workers.map((worker) => renderWorker(ui, view, locale, worker, actions)),
+        ),
+    workers.length > 0
+      ? ui.text(
+          tr(
+            locale,
+            'Open one to read it, send it a message or stop it.',
+            'Abra um deles para ler, mandar mensagem ou parar.',
+          ),
+          { size: 11, color: 'text-weak', wrap: true },
+        )
+      : null,
+  ])
+}
+
 function renderRuns(ui, view, state, rawSnapshot) {
   const locale = state.locale
   const actions = state.actions
@@ -884,36 +1088,32 @@ function renderRuns(ui, view, state, rawSnapshot) {
     return stateValue === 'in_progress' || stateValue === 'blocked'
   })
   return [
+    renderWorkers(ui, view, state),
     card(ui, tr(locale, 'Active steps', 'Passos ativos'), [
-      active.length === 0
-        ? ui.text(
-            tr(
-              locale,
-              'No in-progress or blocked steps.',
-              'Nenhum passo em andamento ou bloqueado.',
+      corruptLedgerNotice(ui, locale, snapshot),
+      asBool(safeGet(snapshot, 'stepsCorrupt'))
+        ? null
+        : active.length === 0
+          ? ui.text(
+              tr(
+                locale,
+                'No in-progress or blocked steps.',
+                'Nenhum passo em andamento ou bloqueado.',
+              ),
+              { size: 12, color: 'text-weak' },
+            )
+          : ui.col(
+              { w: 'full', gap: 6 },
+              active.map((step) => formatStepLine(ui, step, locale)),
             ),
-            { size: 12, color: 'text-weak' },
-          )
-        : ui.col(
-            { w: 'full', gap: 6 },
-            active.map((step) => formatStepLine(ui, step, locale)),
-          ),
-    ]),
-    card(ui, tr(locale, 'Live runs & subagents', 'Execuções e subagentes ao vivo'), [
-      ui.text(
-        tr(
-          locale,
-          'The headless cockpit envelope is built from persisted on-disk artifacts only. It carries no live child sessions, in-process jobs, telemetry events or session cost figures; those map to the Pantheon server RPC bridge (a confirmar).',
-          'O envelope headless do cockpit é montado apenas a partir de artefatos persistidos em disco. Ele não traz sessões filhas ao vivo, jobs em processo, eventos de telemetria nem custo por sessão; isso mapeia para a ponte RPC do servidor Pantheon (a confirmar).',
-        ),
-        { size: 11, color: 'text-weak', wrap: true },
-      ),
-      ui.button({
-        text: tr(locale, 'Open Safety & Steps', 'Abrir Segurança & Passos'),
-        size: 'small',
-        variant: 'ghost',
-        onPress: view.Handler(() => actions.setTab('flightdeck')),
-      }),
+      ui.row({ w: 'full' }, [
+        ui.button({
+          text: tr(locale, 'Open Safety & Steps', 'Abrir Segurança & Passos'),
+          size: 'small',
+          variant: 'ghost',
+          onPress: view.Handler(() => actions.setTab('flightdeck')),
+        }),
+      ]),
     ]),
   ]
 }
@@ -926,7 +1126,10 @@ function renderFlightdeck(ui, state, rawSnapshot) {
   const waves = asArray(safeGet(graph, 'waves'), 200)
   const orchestration = asObject(safeGet(snapshot, 'orchestration'))
   const hops = asNumber(safeGet(orchestration, 'hops'), 0)
-  const tokensText = formatOrchestrationTokens(orchestration)
+  // The headless server leaves tokens out by contract, which is not the same as "unreported".
+  const hasTokens =
+    safeGet(orchestration, 'tokensIn') !== undefined ||
+    safeGet(orchestration, 'tokensOut') !== undefined
   const reviewVerdicts = collectReviewVerdicts(snapshot)
   return [
     card(ui, tr(locale, 'Safety & Steps', 'Segurança & Passos'), [
@@ -934,18 +1137,11 @@ function renderFlightdeck(ui, state, rawSnapshot) {
         metric(ui, tr(locale, 'Steps', 'Passos'), steps.length),
         metric(ui, tr(locale, 'Waves', 'Ondas'), waves.length),
         metric(ui, tr(locale, 'Delegation hops', 'Saltos de delegação'), hops),
-        metric(ui, tr(locale, 'Tokens (in/out)', 'Tokens (in/out)'), tokensText),
+        ...(hasTokens
+          ? [metric(ui, 'Tokens (in/out)', formatOrchestrationTokens(orchestration))]
+          : []),
       ]),
-      asBool(safeGet(snapshot, 'stepsCorrupt'))
-        ? ui.text(
-            tr(
-              locale,
-              'The step ledger is corrupt; steps cannot be listed and the file was not rewritten.',
-              'O ledger de passos está corrompido; os passos não podem ser listados e o arquivo não foi reescrito.',
-            ),
-            { size: 12, color: 'status-danger', wrap: true },
-          )
-        : null,
+      corruptLedgerNotice(ui, locale, snapshot),
       waves.length > 0
         ? ui.text(
             waves
@@ -959,29 +1155,20 @@ function renderFlightdeck(ui, state, rawSnapshot) {
             size: 12,
             color: 'text-weak',
           })
-        : ui.col(
-            { w: 'full', gap: 6 },
-            steps.map((step) => formatStepLine(ui, step, locale)),
-          ),
-      ui.text(
-        tr(
-          locale,
-          'Step/worker actions (approve, retry, merge, edit) are intentionally absent: the headless endpoint is GET-only and no Pantheon server RPC is registered yet (a confirmar).',
-          'Ações de passo/worker (aprovar, repetir, mesclar, editar) estão ausentes de propósito: o endpoint headless é somente GET e nenhum RPC do servidor Pantheon está registrado ainda (a confirmar).',
-        ),
-        { size: 11, color: 'text-weak', wrap: true },
-      ),
+        : ui.col({ w: 'full', gap: 6 }, stepRows(ui, locale, steps)),
     ]),
     card(
       ui,
-      `${tr(locale, 'Review verdicts', 'Vereditos de revisão')} (${reviewVerdicts.length})`,
+      reviewVerdicts.length > 0
+        ? `${tr(locale, 'Review verdicts', 'Vereditos de revisão')} (${reviewVerdicts.length})`
+        : tr(locale, 'Review verdicts', 'Vereditos de revisão'),
       [
         reviewVerdicts.length === 0
           ? ui.text(
               tr(
                 locale,
-                'No review verdicts recorded yet.',
-                'Nenhum veredito de revisão registrado ainda.',
+                'This view does not receive review verdicts. The terminal cockpit lists them.',
+                'Esta tela não recebe os vereditos de revisão. O cockpit do terminal os lista.',
               ),
               { size: 12, color: 'text-weak' },
             )
@@ -993,6 +1180,12 @@ function renderFlightdeck(ui, state, rawSnapshot) {
     ),
   ]
 }
+
+const ARTIFACT_GROUPS = Object.freeze([
+  { kind: 'plan', en: 'Plans', pt: 'Planos', one: 'Plan', umPt: 'Plano' },
+  { kind: 'report', en: 'Reports', pt: 'Relatórios', one: 'Report', umPt: 'Relatório' },
+  { kind: 'adr', en: 'Decisions', pt: 'Decisões', one: 'Decision', umPt: 'Decisão' },
+])
 
 function renderArtifacts(ui, view, state) {
   const locale = state.locale
@@ -1020,94 +1213,137 @@ function renderArtifacts(ui, view, state) {
   const content = asText(artifacts.selectedContent, '')
   const truncated = content.length > 40000
   const shown = truncated ? `${content.slice(0, 40000)}\n\n…` : content
-  return [
-    card(ui, `${tr(locale, 'Artifacts', 'Artefatos')} (${items.length})`, [
+  const filter = asText(artifacts.filter, 'all')
+  const groups = ARTIFACT_GROUPS.map((group) => ({
+    ...group,
+    items: items.filter((item) => asText(safeGet(item, 'kind'), '') === group.kind),
+  })).filter((group) => group.items.length > 0)
+  const active = groups.some((group) => group.kind === filter) ? filter : 'all'
+  const sortKey = asText(artifacts.sortKey, 'day')
+  const sortDir = artifacts.sortDir === 'asc' ? 'asc' : 'desc'
+  const rows = groups
+    .filter((group) => active === 'all' || active === group.kind)
+    .flatMap((group) =>
+      group.items.map((item) => ({
+        path: asText(safeGet(item, 'path'), ''),
+        title: asText(safeGet(item, 'title'), 'untitled'),
+        kind: tr(locale, group.one, group.umPt),
+        day: dayLabel(safeGet(item, 'modified')),
+      })),
+    )
+    .sort((a, b) => {
+      const order = asText(a[sortKey], '').localeCompare(asText(b[sortKey], ''))
+      return (sortDir === 'asc' ? order : -order) || a.title.localeCompare(b.title)
+    })
+  const filterButton = (id, label, count) =>
+    ui.button({
+      key: `artifact-filter-${id}`,
+      text: `${label} ${count}`,
+      size: 'small',
+      variant: active === id ? 'neutral' : 'ghost',
+      pressed: active === id,
+      onPress: view.Handler(() => actions.setArtifactFilter(id)),
+    })
+  const list = card(ui, '', [
+    ui.row({ w: 'full', gap: 4, align: 'center', wrap: true }, [
+      filterButton('all', tr(locale, 'All', 'Todos'), items.length),
+      ...groups.map((group) =>
+        filterButton(group.kind, tr(locale, group.en, group.pt), group.items.length),
+      ),
+      ui.spacer(),
       ui.button({
-        text: tr(locale, 'Rescan workspace', 'Reescanear workspace'),
+        key: 'artifact-rescan',
+        text: tr(locale, 'Rescan', 'Reescanear'),
         size: 'small',
-        variant: 'outline',
+        variant: 'ghost',
         loading: asText(artifacts.status, '') === 'loading',
         onPress: view.Handler(() => actions.rescanArtifacts()),
       }),
-      asText(artifacts.error, '').length > 0
-        ? ui.text(asText(artifacts.error, ''), {
-            size: 11,
-            color: 'status-danger',
-            wrap: true,
-            selectable: true,
-          })
-        : null,
-      items.length === 0
-        ? ui.text(
-            tr(
-              locale,
-              'No plans, reports or ADRs found in this workspace (.pantheon/deepwork, .pantheon/reports, docs/adr).',
-              'Nenhum plano, relatório ou ADR encontrado neste workspace (.pantheon/deepwork, .pantheon/reports, docs/adr).',
-            ),
-            { size: 12, color: 'text-weak', wrap: true },
-          )
-        : ui.col(
-            { w: 'full', gap: 4 },
-            items.map((item) => {
-              const kind = asText(safeGet(item, 'kind'), 'file')
-              const title = asText(safeGet(item, 'title'), 'untitled')
-              const path = asText(safeGet(item, 'path'), '')
-              const isSelected = selected !== null && path === asText(safeGet(selected, 'path'), '')
-              return ui.button({
-                key: `artifact-${path}`,
-                text: `[${kind}] ${title}`,
-                size: 'small',
-                variant: isSelected ? 'primary' : 'ghost',
-                pressed: isSelected,
-                onPress: view.Handler(() => actions.openArtifact(path)),
-              })
-            }),
-          ),
-      ui.text(
-        tr(
-          locale,
-          'Memory and playbooks are not part of the reduced headless envelope; they map to the Pantheon server RPC bridge (a confirmar).',
-          'Memória e playbooks não fazem parte do envelope headless reduzido; mapeiam para a ponte RPC do servidor Pantheon (a confirmar).',
-        ),
-        { size: 11, color: 'text-weak', wrap: true },
-      ),
     ]),
+    asText(artifacts.error, '').length > 0
+      ? ui.text(asText(artifacts.error, ''), {
+          size: 11,
+          color: 'status-danger',
+          wrap: true,
+          selectable: true,
+        })
+      : null,
+    items.length === 0
+      ? ui.text(
+          tr(
+            locale,
+            'No plans, reports or ADRs found in this workspace (.pantheon/deepwork, .pantheon/reports, docs/adr).',
+            'Nenhum plano, relatório ou ADR encontrado neste workspace (.pantheon/deepwork, .pantheon/reports, docs/adr).',
+          ),
+          { size: 12, color: 'text-weak', wrap: true },
+        )
+      : null,
+    rows.length > 0
+      ? ui.table({
+          key: 'artifact-table',
+          label: tr(locale, 'Documents', 'Documentos'),
+          columns: [
+            { key: 'title', title: tr(locale, 'Name', 'Nome'), sortable: true },
+            { key: 'kind', title: tr(locale, 'Type', 'Tipo'), width: 96, sortable: true },
+            { key: 'day', title: tr(locale, 'Changed', 'Alterado'), width: 96, sortable: true },
+          ],
+          rows,
+          rowKey: 'path',
+          sortKey,
+          sortDir,
+          selectedKey: selected ? selectedPath : undefined,
+          compact: true,
+          onSort: view.Handler((event) => actions.sortArtifacts(event?.key, event?.dir)),
+          onRowPress: view.Handler((event) => actions.openArtifact(event?.key)),
+        })
+      : null,
+  ])
+  return [
+    // The open document goes above the list, so it never opens below the fold.
     selected
-      ? card(
-          ui,
-          `${asText(safeGet(selected, 'kind'), 'file').toUpperCase()} · ${asText(safeGet(selected, 'title'), 'untitled')}`,
-          [
+      ? card(ui, asText(safeGet(selected, 'title'), 'untitled'), [
+          ui.row({ w: 'full', gap: 8, align: 'center' }, [
             ui.text(asText(safeGet(selected, 'path'), ''), {
-              size: 10,
+              size: 11,
               color: 'text-weak',
               mono: true,
               selectable: true,
+              truncate: true,
+              grow: 1,
             }),
-            content.length > 0
-              ? ui.markdown({ source: shown, size: 13, selectable: true })
-              : ui.text(
-                  asText(artifacts.status, '') === 'loading'
-                    ? tr(locale, 'Loading artifact…', 'Carregando artefato…')
-                    : tr(
-                        locale,
-                        'Select an artifact to read its contents.',
-                        'Selecione um artefato para ler o conteúdo.',
-                      ),
-                  { size: 12, color: 'text-weak' },
+            ui.button({
+              key: 'artifact-close',
+              text: tr(locale, 'Close', 'Fechar'),
+              size: 'small',
+              variant: 'ghost',
+              onPress: view.Handler(() => actions.closeArtifact()),
+            }),
+          ]),
+          content.length > 0
+            ? ui.markdown({ source: shown, size: 13, selectable: true })
+            : ui.text(
+                asText(artifacts.status, '') === 'loading'
+                  ? tr(locale, 'Loading artifact…', 'Carregando artefato…')
+                  : tr(
+                      locale,
+                      'This document is empty or could not be read.',
+                      'Este documento está vazio ou não pôde ser lido.',
+                    ),
+                { size: 12, color: 'text-weak' },
+              ),
+          truncated
+            ? ui.text(
+                tr(
+                  locale,
+                  'Preview truncated at 40000 characters.',
+                  'Prévia truncada em 40000 caracteres.',
                 ),
-            truncated
-              ? ui.text(
-                  tr(
-                    locale,
-                    'Preview truncated at 40000 characters.',
-                    'Prévia truncada em 40000 caracteres.',
-                  ),
-                  { size: 10, color: 'text-weak' },
-                )
-              : null,
-          ],
-        )
+                { size: 10, color: 'text-weak' },
+              )
+            : null,
+        ])
       : null,
+    list,
   ]
 }
 
@@ -1117,7 +1353,6 @@ function renderSettingsContent(ui, view, state, options) {
   const prefs = state.prefs
   const bridge = state.bridge
   const snapshotState = state.snapshotState
-  const theme = state.theme
   const snapshot = isRenderableObject(snapshotState.snapshot) ? snapshotState.snapshot : null
   const loading = asText(snapshotState.status, '') === 'loading'
   const rpcReady = asBool(bridge.rpcReady)
@@ -1143,18 +1378,8 @@ function renderSettingsContent(ui, view, state, options) {
           {
             id: 'pantheon.overview',
             title: tr(locale, 'Pantheon Cockpit overview', 'Visão geral do Cockpit Pantheon'),
-            description: `${tr(locale, 'Snapshot', 'Snapshot')}: ${asText(snapshotState.status, 'idle')}${
-              snapshot ? ` · v${asText(safeGet(snapshot, 'version'), '?')}` : ''
-            } · ${
-              asBool(bridge.rpcEnabled)
-                ? rpcReady
-                  ? tr(locale, 'RPC probe ready', 'probe RPC pronto')
-                  : tr(locale, 'RPC pending (a confirmar)', 'RPC pendente (a confirmar)')
-                : tr(
-                    locale,
-                    'RPC writes disabled by default (opt-in cockpitRpc; a confirmar)',
-                    'escrita RPC desabilitada por padrão (opt-in cockpitRpc; a confirmar)',
-                  )
+            description: `${headerStatus(locale, snapshotState)}${
+              snapshot ? ` · Pantheon ${asText(safeGet(snapshot, 'version'), '?')}` : ''
             }`,
           },
           ui.button({
@@ -1222,29 +1447,18 @@ function renderSettingsContent(ui, view, state, options) {
           ]),
         ),
       ]),
-      ui.text(
-        `${tr(locale, 'Theme', 'Tema')}: ${asText(theme, '') || tr(locale, 'host default', 'padrão do host')} · ${tr(locale, 'Locale', 'Locale')}: ${asText(locale, 'en')}`,
-        { size: 11, color: 'text-weak' },
-      ),
-      ui.button({
-        text: tr(
-          locale,
-          'Save current prefs to server settings (RPC)',
-          'Salvar prefs atuais nas configurações do servidor (RPC)',
-        ),
-        size: 'small',
-        variant: 'outline',
-        disabled: !rpcReady,
-        onPress: view.Handler(() => actions.saveServerSettings()),
-      }),
-      ui.text(
-        tr(
-          locale,
-          'Storage split: window preferences live in the host Store (prefs); server saveSettings persists a separate allowlisted copy in plugin storage pantheon.gui.settings via pantheon.bridge RPC. They are distinct stores; this window does not read back server settings.',
-          'Separação de armazenamento: preferências da janela ficam no Store do host (prefs); o saveSettings do servidor persiste uma cópia separada permitida em plugin storage pantheon.gui.settings via RPC pantheon.bridge. São stores distintos; esta janela não relê as configurações do servidor.',
-        ),
-        { size: 11, color: 'text-weak', wrap: true },
-      ),
+      rpcReady
+        ? ui.button({
+            text: tr(
+              locale,
+              'Save current prefs to server settings (RPC)',
+              'Salvar prefs atuais nas configurações do servidor (RPC)',
+            ),
+            size: 'small',
+            variant: 'outline',
+            onPress: view.Handler(() => actions.saveServerSettings()),
+          })
+        : null,
       options?.showOpenButton
         ? ui.button({
             text: tr(locale, 'Open cockpit panel', 'Abrir painel do cockpit'),
@@ -1253,14 +1467,6 @@ function renderSettingsContent(ui, view, state, options) {
             onPress: view.Handler(() => actions.openCockpit()),
           })
         : null,
-      ui.text(
-        tr(
-          locale,
-          'Window prefs use the host Store (prefs). RPC writes are opt-in (cockpitRpc=true), require host server-write capability approval (the only gate; no Pantheon-level auth), and stay disabled until the probe succeeds and Desktop v2.6.0 validation is completed (a confirmar); global config/overrides, SQLite telemetry and process actions are not simulated.',
-          'Os prefs da janela usam o Store do host (prefs). Escritas RPC são opt-in (cockpitRpc=true), exigem aprovação da capability server-write do host (o único portão; sem auth do Pantheon), e ficam desabilitadas até o probe ter sucesso e a validação no Desktop v2.6.0 ser concluída (a confirmar); config global/overrides, telemetria SQLite e ações de processo não são simuladas.',
-        ),
-        { size: 11, color: 'text-weak', wrap: true },
-      ),
     ]),
   )
 }
@@ -1285,6 +1491,7 @@ function normalizeRenderState(rawState) {
     artifacts: asObject(safeGet(source, 'artifacts')),
     bridge: asObject(safeGet(source, 'bridge')),
     theme: asText(safeGet(source, 'theme'), ''),
+    workers: objectItems(safeGet(source, 'workers'), 60),
     draft: safeGet(source, 'draft'),
     draftText: asText(safeGet(source, 'draftText'), ''),
     sessionId: asText(safeGet(source, 'sessionId'), ''),
@@ -1304,13 +1511,20 @@ function renderBody(ui, view, state) {
     state.actions,
   )
   if (endpointError) content.push(endpointError)
+  content.push(renderAttention(ui, view, state))
   if (state.tab === 'settings') {
     content.push(renderSettingsContent(ui, view, state, { showOpenButton: true }))
     return content
   }
+  // Documents come from the workspace, so they stay readable while the endpoint is down.
+  if (state.tab === 'artifacts') {
+    content.push(...renderArtifacts(ui, view, state))
+    return content
+  }
   if (!snapshot) {
+    if (state.tab === 'runs') content.push(renderWorkers(ui, view, state))
     content.push(
-      card(ui, tr(state.locale, 'Waiting for snapshot', 'Aguardando snapshot'), [
+      card(ui, tr(state.locale, 'No project data yet', 'Ainda sem dados do projeto'), [
         ui.text(
           asText(state.snapshotState.status, '') === 'loading'
             ? tr(
@@ -1320,8 +1534,8 @@ function renderBody(ui, view, state) {
               )
             : tr(
                 state.locale,
-                'No snapshot yet. Refresh when the OpenCode server exposes the loopback cockpit endpoint (PANTHEON_COCKPIT=1), or enable the opt-in RPC bridge (cockpitRpc=true; server registration exists with feature-detect, Desktop v2.6.0 validation pending a confirmar).',
-                'Sem snapshot ainda. Atualize quando o servidor OpenCode expuser o endpoint loopback do cockpit (PANTHEON_COCKPIT=1), ou habilite a ponte RPC opt-in (cockpitRpc=true; registro do servidor existe com feature-detect, validação Desktop v2.6.0 pendente a confirmar).',
+                'Pantheon is not answering. Start OpenCode with PANTHEON_COCKPIT=1, then refresh.',
+                'O Pantheon não está respondendo. Inicie o OpenCode com PANTHEON_COCKPIT=1 e atualize.',
               ),
           { size: 12, color: 'text-weak', wrap: true },
         ),
@@ -1340,7 +1554,6 @@ function renderBody(ui, view, state) {
   else if (state.tab === 'board') content.push(...renderBoard(ui, view, state, snapshot))
   else if (state.tab === 'runs') content.push(...renderRuns(ui, view, state, snapshot))
   else if (state.tab === 'flightdeck') content.push(...renderFlightdeck(ui, state, snapshot))
-  else if (state.tab === 'artifacts') content.push(...renderArtifacts(ui, view, state))
   else content.push(...renderTeam(ui, view, state, snapshot))
   return content
 }
@@ -1381,12 +1594,13 @@ function renderDiagnostics(ui, rawState) {
   const artifacts = state.artifacts
   const snapshotStatus = asText(state.snapshotState.status, 'idle')
   const lines = [
-    'Plugin: pantheon (Psychoscript GUI, contract 1.0)',
+    'Plugin: pantheon (Psychoscript GUI, contract 1.22)',
     `Schema: ${asText(bridge.schema, 'pantheon.cockpit.v1')}`,
     `Endpoint: ${asText(bridge.baseUrl, DEFAULT_ENDPOINT)} (host ${asText(bridge.host, '127.0.0.1')}, port ${asText(bridge.port, '4747')}, transport ${asText(bridge.transport, 'auto')})`,
     'Capabilities: network only (read-only loopback GET); server-write intentionally omitted pending Desktop v2.6.0 validation (RPC writes opt-in cockpitRpc=true; host server-write capability is the only gate, no Pantheon-level auth)',
-    `RPC: ${asText(bridge.rpcId, 'pantheon.bridge')} server registration exists with feature-detect (no-op on old hosts) · option ${asBool(bridge.rpcEnabled) ? 'enabled' : 'disabled by default'} · transport ${asBool(bridge.rpcTransport) ? 'Server.RpcAsync present' : 'unavailable'} · probe ${asBool(bridge.rpcReady) ? 'ready' : asBool(bridge.rpcChecked) ? 'failed' : 'not run'} · Desktop v2.6.0 runtime/capability validation pending (a confirmar)`,
+    `RPC: ${asText(bridge.rpcId, 'pantheon.bridge')} server registration exists with feature-detect (no-op on old hosts) · option ${asBool(bridge.rpcEnabled) ? 'enabled' : 'disabled by default'} · transport ${asBool(bridge.rpcTransport) ? 'Server.RpcAsync present' : 'unavailable'} · probe ${asBool(bridge.rpcReady) ? 'ready' : asBool(bridge.rpcChecked) ? 'failed' : 'not run'} · Desktop v2.6.0 runtime/capability validation pending`,
     `RPC status: ${asText(bridge.rpcStatusError, 'none')}`,
+    rpcStatusText(state.locale, bridge),
     `Token: ${asBool(bridge.tokenRejected) ? 'rejected (control characters)' : asBool(bridge.tokenConfigured) ? 'configured (value never shown)' : 'not configured'}`,
     `Snapshot: ${snapshotStatus}${
       snapshot
@@ -1397,7 +1611,8 @@ function renderDiagnostics(ui, rawState) {
     `Error: ${asText(safeGet(state.snapshotState, 'error'), 'none') || 'none'}`,
     `Theme: ${asText(state.theme, '') || 'unknown'} · Locale: ${asText(state.locale, 'en')}`,
     `Artifacts: ${asText(safeGet(artifacts, 'status'), 'idle')} (${objectItems(safeGet(artifacts, 'items'), 60).length})`,
-    'Storage: window prefs use host Store prefs; server settings are separate in pantheon.gui.settings via RPC saveSettings',
+    'Storage split: window preferences live in the host Store (prefs); server settings are a separate copy in pantheon.gui.settings via RPC saveSettings, which this window does not read back',
+    `Privacy: full snapshot ${asBool(state.prefs.full) ? 'on (?full=1)' : 'off'}`,
     'Diagnostics contain no secrets; the cockpit token is only reported as configured/not set.',
   ]
   return ui.col(

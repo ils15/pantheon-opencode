@@ -21,6 +21,7 @@ import {
   onMount,
   Show,
 } from 'solid-js'
+import { canonicalAgentRecord } from './agent-names.ts'
 import { openArtifactsDialog, setupPantheonArtifacts } from './artifacts'
 import { type PantheonArtifactEntry, scanPantheonArtifacts } from './artifacts-state.ts'
 import { openPantheonCockpit, setupPantheonCockpit } from './cockpit'
@@ -34,6 +35,7 @@ import {
   formatSpent,
   formatTokenCount,
 } from './context-gauge'
+import { j1ModeFromEnv } from './j1-gate-status.ts'
 import {
   MODEL_USAGE_MESSAGE_LIMIT,
   MODEL_USAGE_SESSION_LIMIT,
@@ -56,8 +58,10 @@ import {
   openPantheonSettings,
   PantheonSettingsSlot,
   pantheonSettingsBlocking,
+  readOverridesLoad,
   setupPantheonSettings,
 } from './pantheon-settings'
+import { isBehaviorDisabled, mergedOverrides } from './pantheon-settings-state'
 import { PRESET_NONE } from './preset-state'
 import { resolveLanguage } from './settings-i18n'
 import { cellWidth, GRAPHEMES, SIDEBAR_CONTENT_WIDTH } from './sidebar-width'
@@ -243,7 +247,9 @@ export function parsePresetOverrides(value: unknown): PresetOverrides {
   if (!value || typeof value !== 'object') return overrides
   const agents = (value as { agents?: unknown }).agents
   if (!agents || typeof agents !== 'object') return overrides
-  for (const [agent, entry] of Object.entries(agents as Record<string, unknown>)) {
+  for (const [agent, entry] of Object.entries(
+    canonicalAgentRecord(agents as Record<string, unknown>),
+  )) {
     if (agent === '' || !entry || typeof entry !== 'object') continue
     const model = (entry as { model?: unknown }).model
     const variant = (entry as { variant?: unknown }).variant
@@ -1266,17 +1272,20 @@ export function formatTurnsBadge(count: number, locale = 'en'): string | null {
   return `↻ ${count} turn${count === 1 ? '' : 's'}`
 }
 
+/**
+ * Only `enforce` protects anything. `warn` is reserved and behaves as `shadow`, which only records.
+ * This is the configuration: the TUI cannot see whether the host offers the Decisions API.
+ */
 export function resolveGateStatus(
   env: Record<string, string | undefined> = process.env,
   isPt = false,
+  disabledByOverride = false,
 ): string {
-  const mode = (env.PANTHEON_J1_RISK_SCORE ?? '').trim().toLowerCase()
-  if (mode === 'enforce') return isPt ? '✓ Segurança: bloquear' : '✓ Safety: block'
-  if (mode === 'warn') return isPt ? '✓ Segurança: avisar' : '✓ Safety: warn'
-  if (mode === 'shadow' || mode === '1' || mode === 'true' || mode === 'on') {
-    return isPt ? '✓ Segurança: ativa' : '✓ Safety: active'
-  }
-  return isPt ? '✓ Segurança: só registrar' : '✓ Safety: log only'
+  const mode = disabledByOverride ? 'off' : j1ModeFromEnv(env)
+  if (mode === 'enforce')
+    return isPt ? '✓ Segurança: configurada para bloquear' : '✓ Safety: set to block'
+  if (mode === 'off') return isPt ? '○ Segurança: desligada' : '○ Safety: off'
+  return isPt ? '◌ Segurança: só registra' : '◌ Safety: log only'
 }
 
 /* ─── Per-model real usage ────────────────────────────────
@@ -2671,7 +2680,7 @@ export function collectDispatch(
   return entries.sort((a, b) => compareDelegations(a.view, b.view))
 }
 
-/** Agent handle from a child title like `Fix login (@hermes subagent)`. */
+/** Agent handle from a child title like `Fix login (@brontes subagent)`. */
 function agentFromChildTitle(title: string | null): string | null {
   if (!title) return null
   const mention = /@([a-zA-Z0-9_-]+)/.exec(title)
@@ -3370,7 +3379,7 @@ export function dispatchPanelCell(value: unknown, width: number): string {
   return padCell(text === '' ? DISPATCH_PANEL_DASH : text, cells)
 }
 
-/** One list row: `⠋ hermes       plan   $0.09  14m34s`. The agent cell absorbs
+/** One list row: `⠋ brontes       plan   $0.09  14m34s`. The agent cell absorbs
  *  the width difference (down to `DISPATCH_PANEL_MIN_AGENT_WIDTH`), so a narrow
  *  panel truncates the label rather than the numbers; the cost column grows by
  *  itself for a sub-cent value so the row never spends more than its budget.
@@ -3568,15 +3577,7 @@ export function dispatchPanelRows(
 
 /** Panel action, one per command. */
 export type DispatchPanelAction =
-  | 'up'
-  | 'down'
-  | 'home'
-  | 'end'
-  | 'pageup'
-  | 'pagedown'
-  | 'toggle'
-  | 'fullscreen'
-  | 'close'
+  'up' | 'down' | 'home' | 'end' | 'pageup' | 'pagedown' | 'toggle' | 'fullscreen' | 'close'
 
 /** One namespaced command: stable id, explicit binding, and the action it runs. */
 export type DispatchPanelCommandSpec = {
@@ -4946,8 +4947,14 @@ export function createSidebarModel(
     if (!usage) return null
     return `${formatTokenCount(usage.tokens)} / ${formatContextWindow(usage.limit)}`
   })
+  // Read once: the server applies this override only when a session starts.
+  const overrides = readOverridesLoad()
   const gateStatus = createMemo(() =>
-    resolveGateStatus(process.env, resolveLanguage(tuiPrefs().layout?.language) === 'pt-BR'),
+    resolveGateStatus(
+      process.env,
+      resolveLanguage(tuiPrefs().layout?.language) === 'pt-BR',
+      isBehaviorDisabled(mergedOverrides(overrides), 'gate-j1-risk-gate'),
+    ),
   )
   const isPinned = createMemo(() => isSessionPinned(activeSessionID()))
 
@@ -5582,7 +5589,7 @@ function SidebarInner(props: SidebarProps): JSX.Element {
                   <text fg={muted()}>{isPt() ? line() : line().replace(/ \(0 err\)$/, '')}</text>
                 )}
               </Show>
-              <text fg={successHex()} attributes={1}>
+              <text fg={model.gateStatus().startsWith('✓') ? successHex() : muted()}>
                 {model.gateStatus()}
               </text>
             </box>
@@ -6459,6 +6466,7 @@ const plugin = Plugin.define({
             resolveSidebarCwd(context),
             initialArtifactId ? { initialArtifactId } : undefined,
           ),
+        openSession: (sessionID) => navigateToSession(context.ui?.router, sessionID),
       })
     } catch {
       /* cockpit unavailable on this host */

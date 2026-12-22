@@ -2,11 +2,11 @@
 description: "Backend development standards for FastAPI/Python APIs"
 name: "Backend Development Standards"
 applyTo: "**/*.py"
-agents: [hermes]
+agents: [brontes]
 fallback: shared
 ---
 
-# Backend Development Standards (Hermes)
+# Backend Development Standards (Brontes)
 
 ## Async/Await
 - Use async/await for ALL I/O operations (database, external APIs, file operations)

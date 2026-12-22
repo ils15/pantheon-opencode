@@ -47,7 +47,7 @@ describe('tui legacy-audit scanner & cleaner', () => {
       writeFileSync(join(globalDir, 'skills', 'session-goal', 'SKILL.md'), '# bundled copy')
       writeFileSync(join(globalDir, 'skills', 'council-agora', 'SKILL.md'), '# bundled copy')
       writeFileSync(join(globalDir, 'skills', 'user-only-skill', 'SKILL.md'), '# keep me')
-      writeFileSync(join(projectDir, '.opencode', 'agents', 'hermes.md'), '# canonical copy')
+      writeFileSync(join(projectDir, '.opencode', 'agents', 'brontes.md'), '# canonical copy')
       writeFileSync(join(projectDir, '.opencode', 'agents', 'talos.md'), '# retired canonical copy')
       writeFileSync(join(projectDir, '.opencode', 'agents', 'custom-ml.md'), '# forged agent')
 
@@ -100,7 +100,7 @@ describe('tui legacy-audit scanner & cleaner', () => {
       assert.equal(existsSync(join(globalDir, 'plugins', 'pantheon-hooks.ts')), false)
       assert.equal(existsSync(join(globalDir, 'skills', 'session-goal')), false)
       assert.equal(existsSync(join(globalDir, 'skills', 'council-agora')), false)
-      assert.equal(existsSync(join(projectDir, '.opencode', 'agents', 'hermes.md')), false)
+      assert.equal(existsSync(join(projectDir, '.opencode', 'agents', 'brontes.md')), false)
       assert.equal(existsSync(join(projectDir, '.opencode', 'agents', 'talos.md')), false)
 
       // Custom user files untouched

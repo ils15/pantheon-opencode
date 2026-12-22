@@ -94,7 +94,7 @@ test('orchestration quick-reference covers the canonical eight-agent roster', ()
     'Zeus',
     'Athena',
     'Apollo',
-    'Hermes',
+    'Brontes',
     'Aphrodite',
     'Demeter',
     'Themis',

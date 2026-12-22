@@ -1,10 +1,7 @@
 import { PANTHEON_SKILL_CATALOG, PANTHEON_SKILL_IDS } from './pantheon-decision-catalog.ts'
 
 export type SkillSelectionReason =
-  | 'SELECTED_BY_KEYWORDS'
-  | 'SELECTED_BY_MATERIAL_REQUIREMENT'
-  | 'NO_LOCAL_MATCH'
-  | 'INVALID_INPUT'
+  'SELECTED_BY_KEYWORDS' | 'SELECTED_BY_MATERIAL_REQUIREMENT' | 'NO_LOCAL_MATCH' | 'INVALID_INPUT'
 
 /** Material requirement that must seat `artifact-management` (D2). */
 export type MaterialRequirement = 'gate' | 'planning'

@@ -253,7 +253,7 @@ async function main(): Promise<void> {
   })
 
   await test('guard: a non-Zeus agent is unaffected by symlink resolution', () => {
-    for (const agent of ['hermes', 'apollo', undefined]) {
+    for (const agent of ['brontes', 'apollo', undefined]) {
       zeusReadGuard('read', { filePath: 'docs/link/plugin.ts' }, agent, resolve)
     }
   })
@@ -363,12 +363,12 @@ async function main(): Promise<void> {
       'an exact docs path with an ordinary query remains readable',
     )
     assert.equal(
-      await denial('grep', { pattern: 'secret' }, 'hermes'),
+      await denial('grep', { pattern: 'secret' }, 'brontes'),
       null,
       'non-Zeus grep without a path remains unchanged',
     )
     assert.equal(
-      await denial('grep', { path: '..', pattern: 'secret' }, 'hermes'),
+      await denial('grep', { path: '..', pattern: 'secret' }, 'brontes'),
       null,
       'non-Zeus grep with a parent path remains unchanged',
     )
@@ -390,7 +390,7 @@ async function main(): Promise<void> {
   await test('V2 path: a link to an allowed root is readable and non-Zeus is unaffected', async () => {
     assert.equal(await denial('read', { filePath: 'docs/self/PLAN.md' }), null)
     assert.equal(await denial('glob', { pattern: 'docs/PLAN.md' }), null)
-    assert.equal(await denial('read', { filePath: 'docs/link/plugin.ts' }, 'hermes'), null)
+    assert.equal(await denial('read', { filePath: 'docs/link/plugin.ts' }, 'brontes'), null)
   })
 
   // ─── Summary ─────────────────────────────────────────────────────────

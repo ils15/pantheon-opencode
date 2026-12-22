@@ -28,6 +28,7 @@ import {
 } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
+import { canonicalAgentName } from './agent-names.mjs'
 import { PANTHEON_AGENTS } from './delegation-policy.ts'
 import { scanInstalledSkills } from './skill-search-tool.ts'
 import { detectRepositoryStacks } from './stack-detector.ts'
@@ -35,13 +36,7 @@ import { resolveToolCwd } from './tool-context.ts'
 import type { PantheonToolDef, PantheonToolResult } from './tools.ts'
 
 export type ForgeArchetype =
-  | 'backend'
-  | 'frontend'
-  | 'data'
-  | 'security'
-  | 'ml-pipeline'
-  | 'geospatial'
-  | 'custom'
+  'backend' | 'frontend' | 'data' | 'security' | 'ml-pipeline' | 'geospatial' | 'custom'
 
 export type ForgeScope = 'project' | 'global'
 export type ForgeReasoningEffort = 'low' | 'medium' | 'high'
@@ -427,7 +422,10 @@ export function createAgentForgeTool(fallbackDir?: string): PantheonToolDef {
         }
 
         if (action === 'create') {
-          if (PANTHEON_AGENTS.has(name) && input.allowOverrideCanonical !== true) {
+          if (
+            PANTHEON_AGENTS.has(canonicalAgentName(name)) &&
+            input.allowOverrideCanonical !== true
+          ) {
             return jsonResult({
               ok: false,
               error: `"${name}" is a canonical Pantheon agent. Pass allowOverrideCanonical: true only if you intentionally want a project-local override.`,

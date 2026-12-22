@@ -46,12 +46,12 @@ try {
 const policy: LocalDecisionPolicy = {
   agents: {
     zeus: {
-      canDelegateTo: ['hermes', 'aphrodite'],
+      canDelegateTo: ['brontes', 'aphrodite'],
       canReceiveDelegation: true,
       capabilities: ['memory_recall'],
       skills: [],
     },
-    hermes: {
+    brontes: {
       canDelegateTo: [],
       canReceiveDelegation: true,
       capabilities: [],
@@ -68,7 +68,7 @@ const policy: LocalDecisionPolicy = {
 }
 const input: LocalOrchestrationInput = {
   schemaVersion: 1,
-  candidateAgents: ['hermes', 'aphrodite'],
+  candidateAgents: ['brontes', 'aphrodite'],
   domain: null,
   candidateSkillIds: [],
   candidateResourceIds: [],

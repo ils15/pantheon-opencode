@@ -124,17 +124,8 @@ to an in-memory, bounded collector that the plugin never reads back (exposed onl
 to tests). They cannot deny, delay or mutate admission; P2 stays advisory and
 never filters.
 
-The remaining four — P4, P5, P6 and P10 — have **no production call
-site**: no production file imports them. Their adapters are constructed only by
-their per-point test suites (`v2-decision-p4.test.ts` … `v2-decision-p11.test.ts`).
-P6 and P10 declared the prompt hook, but that payload carries neither council
-candidates nor counsellor claims; P4 needs a memory candidate array and the
-measured `context` payload carries `system` text parts instead; P5 needs a
-declared `{ requirements, responses }` pair and the `execute.after` event
-carries neither. They are unwired rather than recording a refusal from a
-surface that cannot feed them. On a host they do not read the
-turn, record no telemetry and change nothing — not because they are disabled, but
-because nothing constructs them. Coverage and unmeasured surfaces are in
+P4, P5, P6 and P10 have no adapter: no measured host surface carries the input
+they would need, so the unused ones were removed in 2.10. They change nothing. Coverage and unmeasured surfaces are in
 [Local Decision Router](local-decision-router.md#measured-coverage-and-unmeasured-surfaces-decision-layer).
 
 ## Decision-provider credentials

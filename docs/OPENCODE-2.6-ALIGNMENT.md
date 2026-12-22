@@ -64,7 +64,7 @@ Evidence: `tests/pantheon/auto-permissions.test.ts` (23/23) and
 | A4 | **Console workspace config precedence:** Pantheon only mutates roster IDs, preserves unknown agents and the host default, and keeps the system object/`SystemPart` and append-only policy string. `draft.default('zeus')` is set only when the roster includes `zeus` **and** (the getter reports no default **or** a fresh-install marker is present). Docs state honestly that stock hosts without introspection will not get the default set (set `default_agent` manually); `LEGACY_AGENT_IDS` cleanup is the one exception. Tests: `console-precedence` 12/12, `plugin-contract` 149/149. |
 | A5 | **Compaction payload fail-safe:** new `src/pantheon/compaction-payload.ts` parses both ID carriers, validates the full shape, and is a complete no-op on malformed payloads, Fold, or idle compactions. Shape-only canary is env-gated (`PANTHEON_COMPACTION_CANARY=1`). The TUI no longer invents a 200k fallback and shows an honest "context limit unavailable". Context caps are documented in [Settings](SETTINGS.md) §4: Claude 432k auto-compact 367.2k, OpenAI 500k/272k, opt-outs, and `limit.context`. Tests: `compaction-failsafe` 5/5, `tui-cockpit` 24/24. |
 | A6 | **OpenTUI 0.9.18** (`@opentui/core`/`@opentui/solid`, solid-js 1.9.12 kept) and **namespaced TUI preferences** (`tui-prefs:<workspaceID\|directory>`) with a one-shot migration from the legacy key and a per-namespace cache. `check:tui-dist` passes. |
-| A7 | **Host capability shims:** new `src/pantheon/host-capabilities.ts` adds optional 2.4.1–2.6.0 interfaces and fail-open presence helpers (`hasForm`, `hasStepHook`, `hasAutomation`, `hasToolCall`, `hasModelCatalog`) that never throw. Package pins stay at `@opencode/plugin` 2.4.1 (2.6.x dropped the legacy `./gui` export) and `@opencode-ai/*` 1.19.6. |
+| A7 | **Host capability shims:** new `src/pantheon/host-capabilities.ts` adds optional 2.4.1–2.6.0 interfaces and fail-open presence helpers (`hasForm`, `hasStepHook`, `hasAutomation`, `hasToolCall`, `hasModelCatalog`) that never throw. Package pins: `@opencode/plugin` 2.6.6 since 2.10 and `@opencode-ai/*` 1.19.6. |
 
 ### New capabilities adopted (B1–B9)
 
@@ -83,8 +83,8 @@ All are feature-detected with a working fallback on older hosts:
 - **B3 — Host model catalog and provider discovery.** `host-model-catalog.ts`
   plus `model-pricing.ts` prefer the host catalog (no fetch/cache) with a
   `models.dev` fallback. Provider discovery formats (`openai`, `openrouter`,
-  `litellm`) and `limit.context` are accepted; native decision routing
-  (`host-decision-routing.ts`) and the `pantheon_cost` tool use the catalog.
+  `litellm`) and `limit.context` are accepted; the `pantheon_cost`
+  tool uses the catalog.
 - **B4 — Configurable Code Mode timeout + 2.6 recipes.** `PANTHEON_CODE_MODE_TIMEOUT`
   (integer seconds, clamped 1–300, default 30; explicit frontmatter `timeout`
   wins and is itself capped at 300). Recipes live in the code-mode docs; see

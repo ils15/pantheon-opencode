@@ -66,7 +66,7 @@ export function createStrategyTool(fallbackDir?: string): PantheonToolDef {
         task: { type: 'string', description: 'Task text used to rank playbook excerpt rules' },
         strategyId: {
           type: 'string',
-          description: 'Stable strategy identity (e.g. "hermes:feature" or a decomposition name)',
+          description: 'Stable strategy identity (e.g. "brontes:feature" or a decomposition name)',
         },
         agent: { type: 'string', description: 'Owning specialist agent' },
         success: { type: 'boolean', description: 'Whether the step succeeded' },

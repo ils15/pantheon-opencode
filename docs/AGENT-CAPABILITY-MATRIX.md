@@ -17,7 +17,7 @@ flowchart TD
     Type -->|"Large feature / Multiple files"| Zeus["⚡ @zeus (Orchestrator)"]
     Type -->|"Architecture / Planning first"| Athena["🏛️ @athena (Architect)"]
     Type -->|"Isolated slice (hotfix/infra/AI/obs)"| Eph["🧩 spawn_ephemeral (Worker)"]
-    Type -->|"Backend / API / Infra / Business Logic"| Hermes["✉️ @hermes (Backend TDD)"]
+    Type -->|"Backend / API / Infra / Business Logic"| Brontes["✉️ @brontes (Backend TDD)"]
     Type -->|"Frontend / React / CSS / A11y"| Aphrodite["🎨 @aphrodite (Frontend UX)"]
     Type -->|"Database / SQL / Migrations"| Demeter["🌾 @demeter (Database)"]
     Type -->|"Pre-PR audit / Tests / Security"| Themis["⚖️ @themis (Auditor)"]
@@ -26,8 +26,8 @@ flowchart TD
 
     Zeus -->|"Delegates planning"| Athena
     Athena -->|"Code research"| Apollo
-    Zeus -->|"Dispatches implementation"| Hermes & Aphrodite & Demeter & Eph
-    Hermes & Aphrodite & Demeter -->|"Submits for audit"| Themis
+    Zeus -->|"Dispatches implementation"| Brontes & Aphrodite & Demeter & Eph
+    Brontes & Aphrodite & Demeter -->|"Submits for audit"| Themis
 ```
 
 ---
@@ -38,7 +38,7 @@ flowchart TD
 |---|---|:---:|:---:|:---:|:---:|---|
 | **@zeus** | Central Orchestration & Routing | ❌ `deny` | ❌ `deny` | ✅ `all` | ✅ `allow` | `resources`, `memory_search`, `persistence`, `vision` |
 | **@athena** | Architecture & Planning | ❌ `deny` | ❌ `deny` | ❌ `deny` (child) | ✅ `allow` | `resources`, `memory_search` |
-| **@hermes** | Backend, APIs, Infra & Execution | ✅ `allow` | ✅ `allow` | ⚠️ `@apollo` | ❌ `deny` | `resources`, `memory_search`, `code-mode` |
+| **@brontes** | Backend, APIs, Infra & Execution | ✅ `allow` | ✅ `allow` | ⚠️ `@apollo` | ❌ `deny` | `resources`, `memory_search`, `code-mode` |
 | **@aphrodite** | Frontend, UX, React & CSS | ✅ `allow` | ✅ `allow` | ❌ `deny` | ❌ `deny` | `resources`, `memory_search`, `vision`, `code-mode` |
 | **@demeter** | Database, SQL & Migrations | ✅ `allow` | ✅ `allow` | ❌ `deny` | ❌ `deny` | `resources`, `memory_search`, `code-mode` |
 | **@themis** | Security Audit & Quality Gate | ❌ `deny` | ✅ `allow` (read-only) | ❌ `deny` | ❌ `deny` | `resources`, `memory_search` |
@@ -61,7 +61,7 @@ inherits the host default deny.
 - **CAN:** Create architectural specs, analyze trade-offs, define implementation blueprints and detailed technical plans (`PLAN.md`).
 - **CANNOT:** Implement or edit code (`edit: deny`), run tests/shell (`bash: deny`), or prompt approval dialogs within the child session (always hands the plan back to Zeus).
 
-### @hermes (Backend & Execution)
+### @brontes (Backend & Execution)
 - **CAN:** Write FastAPI/Node endpoints, business logic, infra/CI configs, hotfixes, and unit tests in TDD; run testing and linting commands via bash.
 - **CANNOT:** Mutate database schemas (delegates to `@demeter`) or create visual UIs (delegates to `@aphrodite`).
 
@@ -92,5 +92,5 @@ inherits the host default deny.
 By default, only the `@zeus` orchestrator invokes `pantheon_jev_decide`. Specialists can be explicitly authorized by setting the environment variable:
 
 ```bash
-export PANTHEON_JEV_SPECIALIST_CALLERS="athena,hermes,aphrodite,apollo"
+export PANTHEON_JEV_SPECIALIST_CALLERS="athena,brontes,aphrodite,apollo"
 ```

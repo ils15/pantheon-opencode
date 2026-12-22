@@ -308,15 +308,15 @@ test('resolver: grants are session-scoped unless scope is always', () => {
 
 test('grants: once is consumed exactly once; audit records the lifecycle', () => {
   const grants = new PolicyGrantStore()
-  const g = grants.grant({ scope: 'once', tool: 'bash', sessionID: 'ses-1', agent: 'hermes' })
+  const g = grants.grant({ scope: 'once', tool: 'bash', sessionID: 'ses-1', agent: 'brontes' })
   // Agent-scoped grant does not match a different (or unspecified) agent.
   assert.equal(grants.consumeMatchingGrant('bash', { sessionID: 'ses-1' }), undefined)
   assert.equal(
-    grants.consumeMatchingGrant('bash', { sessionID: 'ses-1', agent: 'hermes' })?.id,
+    grants.consumeMatchingGrant('bash', { sessionID: 'ses-1', agent: 'brontes' })?.id,
     g.id,
   )
   assert.equal(
-    grants.consumeMatchingGrant('bash', { sessionID: 'ses-1', agent: 'hermes' }),
+    grants.consumeMatchingGrant('bash', { sessionID: 'ses-1', agent: 'brontes' }),
     undefined,
     'once grant is spent after first consumption',
   )
@@ -492,18 +492,18 @@ test('loader: agent layer comes from the trusted dir and can only tighten', (t) 
   mkdirSync(agentsDir, { recursive: true })
   mkdirSync(workspace, { recursive: true })
   writeFileSync(
-    join(agentsDir, 'hermes.json'),
+    join(agentsDir, 'brontes.json'),
     JSON.stringify({ version: 1, rules: [{ tool: 'bash', effect: 'deny' }] }),
   )
   const loaded = loadLayeredPolicies({
     workspaceDir: workspace,
-    agent: 'hermes',
+    agent: 'brontes',
     env: { XDG_CONFIG_HOME: configHome },
     homeDir: dir,
   })
   const layers = policyLayersFromLoaded(loaded)
   assert.equal(
-    resolvePolicyDecision({ tool: 'bash', sessionID: 's', agent: 'hermes', layers }).effect,
+    resolvePolicyDecision({ tool: 'bash', sessionID: 's', agent: 'brontes', layers }).effect,
     'deny',
   )
 })
@@ -904,7 +904,7 @@ test('grants: always scope requires a sessionID (origin session)', () => {
 // ---------------------------------------------------------------------------
 
 test('seam: policy deny downgrades an auto-allowed safe dev command', () => {
-  const event = { action: 'bash', resources: ['git status'], agent: 'hermes', effect: 'ask' }
+  const event = { action: 'bash', resources: ['git status'], agent: 'brontes', effect: 'ask' }
   const result = evaluateAutoPermission(event, {
     cwd: '/workspace',
     policyEffect: 'deny',
@@ -915,7 +915,7 @@ test('seam: policy deny downgrades an auto-allowed safe dev command', () => {
 })
 
 test('seam: policy ask holds an auto-allowed command at ask', () => {
-  const event = { action: 'bash', resources: ['git status'], agent: 'hermes', effect: 'ask' }
+  const event = { action: 'bash', resources: ['git status'], agent: 'brontes', effect: 'ask' }
   const result = evaluateAutoPermission(event, {
     cwd: '/workspace',
     policyEffect: 'ask',
@@ -926,19 +926,19 @@ test('seam: policy ask holds an auto-allowed command at ask', () => {
 })
 
 test('seam: policy deny beats a host allow, policy allow never beats a host deny', () => {
-  const hostAllow = { action: 'read', resources: ['x.ts'], agent: 'hermes', effect: 'allow' }
+  const hostAllow = { action: 'read', resources: ['x.ts'], agent: 'brontes', effect: 'allow' }
   const r1 = evaluateAutoPermission(hostAllow, { cwd: '/w', policyEffect: 'deny' })
   assert.equal(r1.decision, 'deny')
   assert.equal(hostAllow.effect, 'deny')
 
-  const hostDeny = { action: 'bash', resources: ['ls'], agent: 'hermes', effect: 'deny' }
+  const hostDeny = { action: 'bash', resources: ['ls'], agent: 'brontes', effect: 'deny' }
   const r2 = evaluateAutoPermission(hostDeny, { cwd: '/w', policyEffect: 'allow' })
   assert.equal(r2.decision, 'preserve-deny')
   assert.equal(hostDeny.effect, 'deny')
 })
 
 test('seam: kill-switch is supreme — policy cannot act when auto-permissions is off', () => {
-  const event = { action: 'bash', resources: ['ls'], agent: 'hermes', effect: 'ask' }
+  const event = { action: 'bash', resources: ['ls'], agent: 'brontes', effect: 'ask' }
   const result = evaluateAutoPermission(event, {
     cwd: '/w',
     env: { PANTHEON_AUTO_PERMISSIONS: 'off' },
@@ -952,7 +952,7 @@ test('seam: policy ask never weakens a hard deny (dangerous command)', () => {
   const event = {
     action: 'bash',
     resources: ['sudo rm -rf /var/log'],
-    agent: 'hermes',
+    agent: 'brontes',
     effect: 'ask',
   }
   const result = evaluateAutoPermission(event, { cwd: '/w', policyEffect: 'ask' })
@@ -961,7 +961,7 @@ test('seam: policy ask never weakens a hard deny (dangerous command)', () => {
 })
 
 test('seam: without a policy effect the engine behaviour is unchanged', () => {
-  const event = { action: 'bash', resources: ['git status'], agent: 'hermes', effect: 'ask' }
+  const event = { action: 'bash', resources: ['git status'], agent: 'brontes', effect: 'ask' }
   const result = evaluateAutoPermission(event, { cwd: '/w' })
   assert.equal(result.decision, 'allow')
   assert.equal(event.effect, 'allow')

@@ -1,6 +1,6 @@
 ---
 description: "Configure Pantheon vision interactively: auth check, mode (native|tool|auto), vision model, tool fallback. Saves to opencode-vision.json. Usage: /pantheon-vision"
-agent: hermes
+agent: brontes
 ---
 # /pantheon-vision — Configure Vision
 
@@ -14,7 +14,7 @@ not being described, switching between native and tool mode.
 
 1. **Check connectivity & key source**
    - Read the opencode auth store: `<data dir>/auth.json`
-     (default `~/.local/share/opencode/auth.json`) via `readOpencodeAuthToken`.
+     (default `~/.local/share/opencode/auth.json`).
    - Credentials follow the endpoint (never cross providers):
      - **Zen endpoints** (`opencode`, `opencode-go*`): the env keys
        `PANTHEON_OPENCODE_API_KEY` / `OPENCODE_API_KEY` first, then the auth

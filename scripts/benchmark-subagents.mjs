@@ -49,7 +49,7 @@ export function measureRepoPromptFootprints(repoRoot = DEFAULT_REPO_ROOT) {
     'zeus',
     'athena',
     'apollo',
-    'hermes',
+    'brontes',
     'aphrodite',
     'demeter',
     'themis',
@@ -96,7 +96,7 @@ export const BENCHMARK_TASKS = Object.freeze([
     title: 'Fix off-by-one token expiry boundary',
     complexity: 'bounded',
     filesTouched: 2,
-    specialist: 'hermes',
+    specialist: 'brontes',
     workTokensNeeded: 2_800,
     firstPassDefectProb: 0.1,
     personaDefectReduction: 0.02,
@@ -107,7 +107,7 @@ export const BENCHMARK_TASKS = Object.freeze([
     title: 'Eliminate IEEE-754 float drift in invoice cents',
     complexity: 'bounded',
     filesTouched: 2,
-    specialist: 'hermes',
+    specialist: 'brontes',
     workTokensNeeded: 3_100,
     firstPassDefectProb: 0.12,
     personaDefectReduction: 0.02,
@@ -129,7 +129,7 @@ export const BENCHMARK_TASKS = Object.freeze([
     title: 'Correct CLI flag alias in doctor command',
     complexity: 'bounded',
     filesTouched: 1,
-    specialist: 'hermes',
+    specialist: 'brontes',
     workTokensNeeded: 1_900,
     firstPassDefectProb: 0.05,
     personaDefectReduction: 0.01,
@@ -140,7 +140,7 @@ export const BENCHMARK_TASKS = Object.freeze([
     title: 'Reject empty API key in validator helper',
     complexity: 'bounded',
     filesTouched: 2,
-    specialist: 'hermes',
+    specialist: 'brontes',
     workTokensNeeded: 2_600,
     firstPassDefectProb: 0.14,
     personaDefectReduction: 0.02,
@@ -151,7 +151,7 @@ export const BENCHMARK_TASKS = Object.freeze([
     title: 'Enforce deny-by-default permission globs across 4 modules',
     complexity: 'complex',
     filesTouched: 4,
-    specialist: 'hermes',
+    specialist: 'brontes',
     workTokensNeeded: 7_500,
     firstPassDefectProb: 0.42,
     personaDefectReduction: 0.06,
@@ -162,7 +162,7 @@ export const BENCHMARK_TASKS = Object.freeze([
     title: 'Resolve concurrent ephemeral worktree merge conflict',
     complexity: 'complex',
     filesTouched: 5,
-    specialist: 'hermes',
+    specialist: 'brontes',
     workTokensNeeded: 9_200,
     firstPassDefectProb: 0.48,
     personaDefectReduction: 0.07,
@@ -195,7 +195,7 @@ export const BENCHMARK_TASKS = Object.freeze([
     title: 'Aggregate per-phase token ledger across subagent hops',
     complexity: 'complex',
     filesTouched: 3,
-    specialist: 'hermes',
+    specialist: 'brontes',
     workTokensNeeded: 6_900,
     firstPassDefectProb: 0.35,
     personaDefectReduction: 0.05,
@@ -221,7 +221,7 @@ export function evaluateTaskExecution(task, config, budgetTokens, footprints) {
     themisReviewTurnTokens,
   } = footprints
 
-  const specialistTokens = agentTokens[task.specialist] ?? agentTokens.hermes ?? 3_000
+  const specialistTokens = agentTokens[task.specialist] ?? agentTokens.brontes ?? 3_000
   const zeusTokens = agentTokens.zeus ?? 4_800
   const athenaTokens = agentTokens.athena ?? 3_200
   const themisTokens = agentTokens.themis ?? 2_700
@@ -508,7 +508,7 @@ export function formatMarkdownReport(report) {
   lines.push('')
   lines.push(`- Tasks evaluated: ${report.taskCount} (5 bounded, 5 complex)`)
   lines.push(
-    `- Measured prompt footprints (tokens): zeus=${report.footprints.agentTokens.zeus}, athena=${report.footprints.agentTokens.athena}, hermes=${report.footprints.agentTokens.hermes}, themis=${report.footprints.agentTokens.themis}, fast-path-skill=${report.footprints.fastPathSkillTokens}`,
+    `- Measured prompt footprints (tokens): zeus=${report.footprints.agentTokens.zeus}, athena=${report.footprints.agentTokens.athena}, brontes=${report.footprints.agentTokens.brontes}, themis=${report.footprints.agentTokens.themis}, fast-path-skill=${report.footprints.fastPathSkillTokens}`,
   )
   lines.push('')
   lines.push('## 1. Equal-Token-Budget Comparison: Single-Agent Fast Path vs. Multi-Agent Council')

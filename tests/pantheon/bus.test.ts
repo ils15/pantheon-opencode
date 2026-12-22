@@ -40,16 +40,16 @@ test('PantheonBus once fires exactly once and cleans up', () => {
 
   bus.emit('job:terminal', {
     taskID: 'task-1',
-    alias: 'her-1',
-    agent: 'hermes',
+    alias: 'bro-1',
+    agent: 'brontes',
     state: 'completed',
     timestamp: 1000,
   })
 
   bus.emit('job:terminal', {
     taskID: 'task-1',
-    alias: 'her-1',
-    agent: 'hermes',
+    alias: 'bro-1',
+    agent: 'brontes',
     state: 'completed',
     timestamp: 1001,
   })
@@ -73,15 +73,15 @@ test('PantheonBus waitFor resolves on matching event', async () => {
 
   bus.emit('job:terminal', {
     taskID: 'target-task',
-    alias: 'her-2',
-    agent: 'hermes',
+    alias: 'bro-2',
+    agent: 'brontes',
     state: 'completed',
     timestamp: 200,
   })
 
   const result = await promise
   assert.equal(result.taskID, 'target-task')
-  assert.equal(result.alias, 'her-2')
+  assert.equal(result.alias, 'bro-2')
 })
 
 test('getSharedBus returns persistent process singleton', () => {

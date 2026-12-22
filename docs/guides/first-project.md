@@ -22,11 +22,11 @@ flowchart TD
     Athena -.->|"Plan with Interactive Questions"| User
     User -.->|"Approval via question tool"| Zeus
 
-    Zeus -->|"Backend & APIs (TDD)"| Hermes["✉️ @hermes (Backend)"]
+    Zeus -->|"Backend & APIs (TDD)"| Brontes["✉️ @brontes (Backend)"]
     Zeus -->|"Frontend & UI/UX"| Aphrodite["🎨 @aphrodite (Frontend)"]
     Zeus -->|"Migrations & SQL"| Demeter["🌾 @demeter (Database)"]
 
-    Hermes & Aphrodite & Demeter -->|"Implementation ready"| Themis["⚖️ @themis (Auditor)"]
+    Brontes & Aphrodite & Demeter -->|"Implementation ready"| Themis["⚖️ @themis (Auditor)"]
     Themis -->|"PASS / Verdict"| Zeus
     Zeus -->|"Delivery & Cost telemetry"| User
 ```
@@ -86,7 +86,7 @@ Once you select your choice and approve the plan, implementation begins.
 
 `@zeus` dispatches implementation tasks:
 
-### 1. Backend via `@hermes` (TDD)
+### 1. Backend via `@brontes` (TDD)
 - Writes unit tests first in `tests/metrics-api.test.mjs` (RED):
 ```javascript
 import { describe, it } from 'node:test'

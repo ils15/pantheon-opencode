@@ -103,7 +103,7 @@ def test_mcp_servers_use_standalone_fastmcp_api(server_path: str) -> None:
 
 def test_mcp_requirement_manifests_pin_the_coordinated_major_versions() -> None:
     expected = {
-        "mcp": "2.3.0",
+        "mcp": "2.4.0",
         "fastmcp": "4.2.10",
         "pydantic": "2.14.4",
         "pydantic-settings": "2.16.4",

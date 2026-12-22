@@ -87,7 +87,7 @@ test('runAtomicStepSubSession reuses caller-owned session without create/remove 
       cwd: dir,
       stepKey: 'reuse-1',
       objective: 'Multi-turn finish',
-      agent: 'hermes',
+      agent: 'brontes',
       reuseSessionID: 'ses-existing',
       maxTurns: 3,
     })
@@ -145,7 +145,7 @@ test('buildAtomicStepPrompt renders ownedFiles and forbiddenFiles boundaries', (
   const prompt = buildAtomicStepPrompt({
     stepKey: 'scope-1',
     objective: 'Update auth helper',
-    agent: 'hermes',
+    agent: 'brontes',
     ownedFiles: ['src/auth.ts', 'tests/auth.test.ts'],
     forbiddenFiles: ['src/billing.ts'],
   })
@@ -185,7 +185,7 @@ test('runAtomicStepSubSession halts cleanly with wall_clock_exceeded when wallCl
       cwd: dir,
       stepKey: 'wc-1',
       objective: 'Slow step',
-      agent: 'hermes',
+      agent: 'brontes',
       maxTurns: 5,
       wallClockMs: 10,
     })
@@ -240,7 +240,7 @@ test('runAtomicStepSubSession halts cleanly with max_cost_exceeded when cumulati
       cwd: dir,
       stepKey: 'cost-1',
       objective: 'Expensive step',
-      agent: 'hermes',
+      agent: 'brontes',
       maxTurns: 5,
       maxCostUsd: 0.5,
     })

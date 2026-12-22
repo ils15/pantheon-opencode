@@ -3,7 +3,7 @@
  *
  * Enforces the "Zeus strict + read-only exceptions" policy:
  * - Only zeus can have permission.task with "*": allow
- * - can_delegate: true only for zeus, athena (→apollo), hermes (→apollo)
+ * - can_delegate: true only for zeus, athena (→apollo), brontes (→apollo)
  * - All other 13 agents have permission.task deny
  * - subagent_can_delegate_to only references existing agents
  *
@@ -53,7 +53,7 @@ function loadRouting() {
 const EXPECTED_MODE = {
   zeus: 'primary',
   athena: 'all',
-  hermes: 'all',
+  brontes: 'all',
   themis: 'all',
   aphrodite: 'all',
   demeter: 'all',
@@ -64,7 +64,7 @@ const EXPECTED_MODE = {
 const EXPECTED_TASK_PERMISSIONS = {
   zeus: { '*': 'allow' },
   athena: { '*': 'deny', apollo: 'allow' },
-  hermes: { '*': 'deny', apollo: 'allow' },
+  brontes: { '*': 'deny', apollo: 'allow' },
   themis: { '*': 'deny' },
   aphrodite: { '*': 'deny' },
   demeter: { '*': 'deny' },
@@ -75,7 +75,7 @@ const EXPECTED_TASK_PERMISSIONS = {
 const EXPECTED_CAN_DELEGATE = {
   zeus: true,
   athena: true,
-  hermes: true,
+  brontes: true,
   themis: false,
   aphrodite: false,
   demeter: false,
@@ -84,9 +84,9 @@ const EXPECTED_CAN_DELEGATE = {
 }
 
 const EXPECTED_SUBAGENT_CAN_DELEGATE_TO = {
-  zeus: ['athena', 'apollo', 'hermes', 'aphrodite', 'demeter', 'themis', 'iris'],
+  zeus: ['athena', 'apollo', 'brontes', 'aphrodite', 'demeter', 'themis', 'iris'],
   athena: ['apollo'],
-  hermes: ['apollo'],
+  brontes: ['apollo'],
   apollo: [],
   themis: [],
   aphrodite: [],
@@ -167,7 +167,7 @@ for (const name of agentNames) {
       EXPECTED_MODE[name],
       `${name} mode: expected "${EXPECTED_MODE[name]}", got "${fm.mode}"`,
     )
-    if (['athena', 'hermes', 'aphrodite', 'demeter'].includes(name)) {
+    if (['athena', 'brontes', 'aphrodite', 'demeter'].includes(name)) {
       assert.equal(fm.mode, 'all', `${name} must be task-eligible with mode all`)
       assert.equal(routing.agents[name].user_invocable, true)
       assert.equal(routing.agents[name].can_receive_delegation, true)
@@ -229,10 +229,10 @@ test('athena can only delegate to apollo (read-only exception)', () => {
   assert.deepEqual(delegates, ['apollo'], 'athena subagent_can_delegate_to must be [apollo] only')
 })
 
-test('hermes can only delegate to apollo (read-only exception)', () => {
-  const hermesInfo = routing.agents.hermes
-  const delegates = hermesInfo.subagent_can_delegate_to || []
-  assert.deepEqual(delegates, ['apollo'], 'hermes subagent_can_delegate_to must be [apollo] only')
+test('brontes can only delegate to apollo (read-only exception)', () => {
+  const brontesInfo = routing.agents.brontes
+  const delegates = brontesInfo.subagent_can_delegate_to || []
+  assert.deepEqual(delegates, ['apollo'], 'brontes subagent_can_delegate_to must be [apollo] only')
 })
 
 // ─── background_delegation.read_only_agents ───────────────────────────

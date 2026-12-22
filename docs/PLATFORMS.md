@@ -22,7 +22,8 @@ extension. All three share the same `opencode.json` (`plugins: ["pantheon-openco
   dialog on version upgrades.
 - **Desktop GUI (`./gui-experimental`):** Psychoscript GUI plugin folder
   (`src/plugins/tui/gui/plugin.toml` + plain CommonJS `init.js`, `bridge.js`,
-  `view.js`, `paths.js`; contract `1.0`, no Electron/SolidJS build step). It
+  `view.js`, `sessions.js`, `paths.js`; contract `1.22`, so OpenCode Desktop
+  2.6.7 or newer; no Electron/SolidJS build step). It
   declares only `network` (GET `/snapshot` on the loopback advisory cockpit
   endpoint, so run the server with `PANTHEON_COCKPIT=1`); the HTTP read-only
   path works with that capability alone. Desktop asks to enable the plugin on
@@ -47,7 +48,7 @@ extension. All three share the same `opencode.json` (`plugins: ["pantheon-openco
   `TitlebarItem` (**Pantheon**), `ComposerPill` (`pantheon.status`),
   `SettingsPage` (**Pantheon**, with `[[settings_search]]` entries backed by
   the host `Store` preference `prefs`), `/pantheon-cockpit`,
-  `/pantheon-artifacts`, `/pantheon-settings` commands, and **Pantheon
+  `/pantheon-artifacts`, `/pantheon-settings`, `/pantheon-waiting` commands, and **Pantheon
   Cockpit** / **Diagnostics** dialogs. Writes (board post, workspace settings,
   approval actions) stay disabled until RPC is explicitly opted in, the host
   capability is approved, and the bridge probe succeeds; global config/SQLite/

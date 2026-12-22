@@ -30,7 +30,8 @@ import {
   writeFileSync,
   writeSync,
 } from 'node:fs'
-import { basename, dirname, join, resolve, sep } from 'node:path'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
+import { canonicalAgentName } from './agent-names.mjs'
 import { getSharedBus } from './bus.ts'
 import { isCallerAllowedToTarget } from './delegation-policy.ts'
 import { mergeEphemeralStep } from './ephemeral-merge.ts'
@@ -43,6 +44,7 @@ import { createExecutionReceipt } from './execution-receipt.ts'
 import {
   anchorCheckpointTree,
   captureGitCheckpoint,
+  changedCheckpointPaths,
   checkpointTreeExists,
   restoreGitCheckpoint,
   stripPantheonFromTree,
@@ -79,7 +81,11 @@ export type StepTaskType = 'feature' | 'bugfix' | 'refactor' | 'chore'
 export interface EphemeralStepMetadata {
   branch?: string
   baseHead?: string
-  verdict?: string
+  /** Branch review result. It covers `reviewedSha` only: a new commit needs a new review. */
+  verdict?: 'APPROVE' | 'BLOCK'
+  reviewedSha?: string
+  /** The caller landed the branch with `allowUnreviewed`. */
+  mergedUnreviewed?: boolean
   mergedSha?: string
   mergeTree?: string
   mergedAt?: string
@@ -297,7 +303,11 @@ function readLedgerFileAtPath(
   if (!candidate || typeof candidate.steps !== 'object' || candidate.steps === null) {
     throw corruptError('no "steps" object')
   }
-  return { version: 1, steps: candidate.steps as Record<string, StepLedgerEntry> }
+  const steps = candidate.steps as Record<string, StepLedgerEntry>
+  for (const step of Object.values(steps)) {
+    if (typeof step?.agent === 'string') step.agent = canonicalAgentName(step.agent)
+  }
+  return { version: 1, steps }
 }
 
 export function readStepLedger(
@@ -614,6 +624,7 @@ type LaunchGate =
       readonly cascadeReason?: string
     }
   | { readonly ok: false; readonly error: 'dependencies_unmet'; readonly unmet: string[] }
+  | { readonly ok: false; readonly error: 'step_already_done'; readonly hint: string }
 
 /**
  * Mechanical launch gate for `execute_step` / `spawn_ephemeral`.
@@ -628,6 +639,15 @@ function evaluateLaunchGate(
   store: StepLedgerStore,
 ): LaunchGate {
   if (!entry) return { ok: true }
+  // The runner reads `done` as success after one turn, so relaunching would
+  // report the previous receipt as if the new objective had been carried out.
+  if (entry.state === 'done') {
+    return {
+      ok: false,
+      error: 'step_already_done',
+      hint: 'Use a new stepKey, or re-run init_step to start this one over.',
+    }
+  }
   if (entry.state === 'blocked' && entry.cascadeReason) {
     return {
       ok: false,
@@ -804,7 +824,7 @@ function enforceCallerTargetMatrix(
       error: 'delegation_denied',
       caller,
       target,
-      message: `Caller "${caller}" is not allowed to delegate ${action} to "${target}" (zeus -> any; athena/hermes -> apollo only)`,
+      message: `Caller "${caller}" is not allowed to delegate ${action} to "${target}" (zeus -> any; athena/brontes -> apollo only)`,
     }
   }
   return undefined
@@ -1137,6 +1157,49 @@ function emitBlocked(stepKey: string, entry: StepLedgerEntry | undefined): void 
   })
 }
 
+interface AutoRollbackResult {
+  readonly ok: boolean
+  readonly rolledBackToTree?: string
+  /** Anchored snapshot of the tree as it was before the restore. */
+  readonly preRollbackTree?: string
+  readonly skipped?: 'baseline_missing' | 'unattributed_changes' | 'no_recovery_snapshot'
+  readonly files?: readonly string[]
+}
+
+/**
+ * Restore a step's baseline without being asked to. The baseline covers the
+ * whole tree, so this only runs when the step accounts for every change since
+ * then (or the caller passed `autoRollback: true`): anything else belongs to the
+ * user or to another step.
+ */
+async function autoRollbackStep(
+  cwd: string,
+  step: StepLedgerEntry,
+  baselineTree: string,
+  force: boolean,
+): Promise<AutoRollbackResult> {
+  if (!(await checkpointTreeExists(cwd, baselineTree))) {
+    return { ok: false, skipped: 'baseline_missing' }
+  }
+  const recoveryKey = `${step.stepKey}-pre-rollback`
+  const current = await captureGitCheckpoint(cwd, recoveryKey)
+  if (!current.ok || !current.treeHash) return { ok: false, skipped: 'no_recovery_snapshot' }
+  if (!force) {
+    const own = new Set(step.mutatedFiles.map((file) => relative(cwd, resolve(cwd, file))))
+    const changed = await changedCheckpointPaths(cwd, baselineTree, current.treeHash)
+    const files = changed.filter((file) => !own.has(file))
+    if (files.length > 0) return { ok: false, skipped: 'unattributed_changes', files }
+  }
+  const anchor = await anchorCheckpointTree(cwd, current.treeHash, recoveryKey)
+  if (!anchor.ok) return { ok: false, skipped: 'no_recovery_snapshot' }
+  const restored = await preserveLedgerBytes(cwd, () => restoreGitCheckpoint(cwd, baselineTree))
+  return {
+    ok: restored.ok,
+    rolledBackToTree: baselineTree,
+    preRollbackTree: current.treeHash,
+  }
+}
+
 export function createStepLedgerTool(
   fallbackDir?: string,
   sessionDomain?: SubSessionDomainLike,
@@ -1186,7 +1249,7 @@ export function createStepLedgerTool(
         baseAgent: {
           type: 'string',
           description:
-            'Canonical agent or project .opencode/agents/<name>.md specialist for spawn_ephemeral (default hermes, or apollo when readOnly)',
+            'Canonical agent or project .opencode/agents/<name>.md specialist for spawn_ephemeral (default brontes, or apollo when readOnly)',
         },
         readOnly: {
           type: 'boolean',
@@ -1275,7 +1338,7 @@ export function createStepLedgerTool(
         autoRollback: {
           type: 'boolean',
           description:
-            'Auto-restore baselineTree when verification exhausts reflex retries (default: true)',
+            'Restore baselineTree when verification exhausts reflex retries. Default: only when every changed file was recorded by record_mutation; true: always; false: never',
         },
         files: {
           type: 'array',
@@ -1315,6 +1378,11 @@ export function createStepLedgerTool(
           type: 'boolean',
           description:
             'merge_ephemeral: permit an unstaged/untracked working tree (staged changes are always refused)',
+        },
+        allowUnreviewed: {
+          type: 'boolean',
+          description:
+            'merge_ephemeral apply: land a branch without an approved review. Only when the user asked for it; recorded on the step.',
         },
         commit: {
           type: 'boolean',
@@ -1408,6 +1476,7 @@ export function createStepLedgerTool(
               : {}),
             ...(typeof input.allowDirty === 'boolean' ? { allowDirty: input.allowDirty } : {}),
             ...(typeof input.commit === 'boolean' ? { commit: input.commit } : {}),
+            ...(input.allowUnreviewed === true ? { allowUnreviewed: true } : {}),
             ...(typeof input.cascade === 'boolean' ? { cascade: input.cascade } : {}),
             ...(callerSidMerge ? { sessionID: callerSidMerge } : {}),
           })
@@ -1419,7 +1488,7 @@ export function createStepLedgerTool(
           if (!objective) return jsonResult({ ok: false, error: 'objective is required' })
           const agent =
             typeof input.agent === 'string' && input.agent.trim()
-              ? input.agent.trim()
+              ? canonicalAgentName(input.agent.trim().replace(/^@/, ''))
               : 'specialist'
           const rawTaskType = input.taskType
           const taskType: StepTaskType | undefined =
@@ -1558,8 +1627,8 @@ export function createStepLedgerTool(
           if (!objective) return jsonResult({ ok: false, error: 'objective is required' })
           const agent =
             typeof input.agent === 'string' && input.agent.trim()
-              ? input.agent.trim().replace(/^@/, '')
-              : (launchStore.steps[key]?.agent ?? 'hermes')
+              ? canonicalAgentName(input.agent.trim().replace(/^@/, ''))
+              : (launchStore.steps[key]?.agent ?? 'brontes')
           const delegationDenial = enforceCallerTargetMatrix(context, agent, 'execute_step', key)
           if (delegationDenial) return jsonResult(delegationDenial)
           const effectiveOwnedFiles = Array.isArray(input.ownedFiles)
@@ -1650,7 +1719,7 @@ export function createStepLedgerTool(
               ? input.baseAgent.trim().replace(/^@/, '')
               : input.readOnly === true
                 ? 'apollo'
-                : 'hermes'
+                : 'brontes'
           const delegationDenial = enforceCallerTargetMatrix(
             context,
             targetBaseAgent,
@@ -2034,11 +2103,15 @@ export function createStepLedgerTool(
           // invalidation like an explicit rollback so dependents never keep a
           // stale "ready" state.
           const cascadeReason = `Step "${key}" exhausted reflexive retries; dependent invalidated by cascade`
-          let rollbackResult: { rolledBackToTree?: string; ok?: boolean } | undefined
           let blocked: string[] = []
           if (input.autoRollback !== false && outcome.baselineTree) {
-            const rb = await restoreGitCheckpoint(cwd, outcome.baselineTree)
-            rollbackResult = { rolledBackToTree: outcome.baselineTree, ok: rb.ok }
+            const rollbackResult = await autoRollbackStep(
+              cwd,
+              outcome.step,
+              outcome.baselineTree,
+              input.autoRollback === true,
+            )
+            const rb = { ok: rollbackResult.ok }
             const patched = updateStepLedger(cwd, (ledger) => {
               const entry = ledger.steps[key]
               if (!entry) return { step: undefined, blocked: [] as string[] }
@@ -2072,7 +2145,7 @@ export function createStepLedgerTool(
               ok: false,
               verified: false,
               reflex: outcome.reflex,
-              ...(rollbackResult ? { rollback: rollbackResult } : {}),
+              rollback: rollbackResult,
               step: patched.step ?? outcome.step,
               strategy: strategyPayload(strategy),
               ...(blocked.length > 0 ? { blocked } : {}),

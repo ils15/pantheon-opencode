@@ -1,4 +1,8 @@
 #!/usr/bin/env node
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { load } from 'js-yaml'
 /**
  * presets.mjs — model routing presets for Pantheon OpenCode
  *
@@ -17,16 +21,13 @@
  *     "source": "cli",
  *     "updated_at": "2026-08-02T12:00:00.000Z",
  *     "overrides": {
- *       "agents":    { "hermes": { "model": "...", "variant": "high" } },
+ *       "agents":    { "brontes": { "model": "...", "variant": "high" } },
  *       "providers": { "deepseek": { "baseURL": "...", "apiKeyEnv": "..." } }
  *     }
  *   }
  * Override agent `variant` is mapped to `reasoning_effort` during merge.
  */
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { load } from 'js-yaml'
+import { canonicalAgentRecord } from './agent-names.mjs'
 
 export const EFFORT_RANK = { low: 0, medium: 1, high: 2, max: 3 }
 
@@ -302,7 +303,7 @@ export function resolveActivePreset({
 function buildResolved(defs, name, source, rawFile) {
   const def = defs[name] || {}
   const overrides = rawFile && typeof rawFile === 'object' ? rawFile.overrides : null
-  const agentOverrides = overrides?.agents ?? {}
+  const agentOverrides = canonicalAgentRecord(overrides?.agents ?? {})
   const providerOverrides = overrides?.providers ?? {}
   // Vision override shallow-merges with the preset def (a partial
   // `{model}` keeps the preset's reasoning_effort) — mirrors how agent

@@ -26,7 +26,8 @@
       "!bench/results/*.json",
       "!bench-run-A",
       "!evals",
-      "!scripts/install/behavior-overrides.bundle.mjs"
+      "!scripts/install/behavior-overrides.bundle.mjs",
+      "!src/mcp/codemap-tools.bundle.mjs"
     ]
   },
   "linter": {
@@ -53,5 +54,22 @@
       "quoteStyle": "single",
       "semicolons": "asNeeded"
     }
-  }
+  },
+  "markdown": { "formatter": { "enabled": false }, "linter": { "enabled": false } },
+  "yaml": { "formatter": { "enabled": false }, "linter": { "enabled": false } },
+  "overrides": [
+    {
+      "includes": ["src/plugins/tui/src/**", "src/plugins/tui/gui/**"],
+      "javascript": {
+        "globals": ["task", "__PANTHEON_VERSION__"]
+      },
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noUndeclaredVariables": "error"
+          }
+        }
+      }
+    }
+  ]
 }

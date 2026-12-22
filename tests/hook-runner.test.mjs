@@ -54,7 +54,7 @@ test('blocks high-confidence hardcoded secret in tool input (exit 2 — hybrid b
     tool_input: {
       command: `curl -H "Authorization: token ${githubPrefix + 'a'.repeat(36)}" https://api.github.com`,
     },
-    agent_id: 'hermes',
+    agent_id: 'brontes',
     session_id: SESSION_ID,
   })
   assert.equal(res.code, 2, `expected exit 2 (block), got ${res.code}: ${res.stderr}`)
@@ -67,7 +67,7 @@ test('blocks a high-confidence provider token and never logs its raw value', asy
   const res = await runHook('scan-secrets.sh', {
     tool_name: 'bash',
     tool_input: { command: `printf '%s' '${token}'` },
-    agent_id: 'hermes',
+    agent_id: 'brontes',
     session_id: SESSION_ID,
   })
   assert.equal(res.code, 2, `expected exit 2 (block), got ${res.code}: ${res.stderr}`)
@@ -81,7 +81,7 @@ test('accepts safe placeholder text that resembles a documented token pattern', 
   const res = await runHook('scan-secrets.sh', {
     tool_name: 'bash',
     tool_input: { command: `printf '%s %s' '${placeholder}' '${githubPrefix}<PLACEHOLDER>'` },
-    agent_id: 'hermes',
+    agent_id: 'brontes',
     session_id: SESSION_ID,
   })
   assert.equal(res.code, 0, `safe placeholders must not block, got ${res.code}: ${res.stderr}`)
@@ -95,7 +95,7 @@ test('treats low-confidence header name alone as advisory (exit 1, no block)', a
   const res = await runHook('scan-secrets.sh', {
     tool_name: 'bash',
     tool_input: { command: `curl -H "${bifrostHeader}: abc123" https://example.com` },
-    agent_id: 'hermes',
+    agent_id: 'brontes',
     session_id: SESSION_ID,
   })
   assert.equal(res.code, 1, `expected exit 1 (advisory), got ${res.code}: ${res.stderr}`)
@@ -107,7 +107,7 @@ test('passes clean input (exit 0)', async () => {
   const res = await runHook('scan-secrets.sh', {
     tool_name: 'bash',
     tool_input: { command: 'ls -la && git status' },
-    agent_id: 'hermes',
+    agent_id: 'brontes',
     session_id: SESSION_ID,
   })
   assert.equal(res.code, 0, `expected exit 0, got ${res.code}: ${res.stderr}`)

@@ -39,7 +39,7 @@ test('spawnEphemeralWorker creates disposable worktree, posts #seq board claim/d
 
     const sessionDomain = {
       create: async (opts?: { title?: string; agent?: string }) => {
-        assert.equal(opts?.agent, 'hermes')
+        assert.equal(opts?.agent, 'brontes')
         return { id: 'ses-eph-1' }
       },
       prompt: async (input: {
@@ -47,7 +47,7 @@ test('spawnEphemeralWorker creates disposable worktree, posts #seq board claim/d
         text: string
         agents?: ReadonlyArray<{ readonly name: string }>
       }) => {
-        assert.equal(input.agents?.[0]?.name, 'hermes')
+        assert.equal(input.agents?.[0]?.name, 'brontes')
         assert.match(input.text, /db-migrator/)
         const wtMatch = /worktree:\s*(\S+)/.exec(input.text)
         capturedWorktree = wtMatch?.[1]
@@ -86,7 +86,7 @@ test('spawnEphemeralWorker creates disposable worktree, posts #seq board claim/d
 
     assert.equal(res.ok, true)
     assert.equal(res.role, 'db-migrator')
-    assert.equal(res.baseAgent, 'hermes')
+    assert.equal(res.baseAgent, 'brontes')
     assert.equal(res.claimSeq, 1)
     assert.equal(res.finalSeq, 2)
     assert.equal(res.worktreeCleaned, true)
@@ -485,7 +485,9 @@ test('verifyEphemeralBranches spawns 1 verifier per 2-4 branches, runs git diff 
       branches: branchTargets.slice(0, 2),
       sharedRoot: repoDir,
     })
-    assert.equal(directRes.ok, true)
+    // No session domain means nobody reviewed the diff: never an approval.
+    assert.equal(directRes.ok, false)
+    assert.equal(directRes.results[0]?.verdict, 'BLOCK')
     assert.equal(directRes.verifiersSpawned, 1)
     assert.equal(directRes.results[0]?.workerRole, 'worker-1')
   } finally {
@@ -532,7 +534,7 @@ test('spawnEphemeralWorker integrates globalThis.__pantheonFileLeases, wallClock
     const sessionDomain = {
       create: async (opts?: { agent?: string }) => ({ id: `ses-${opts?.agent ?? 'w'}` }),
       prompt: async (input: { sessionID: string; text: string }) => {
-        if (input.sessionID === 'ses-hermes') {
+        if (input.sessionID === 'ses-brontes') {
           capturedPrompt = input.text
           const wtMatch = /worktree:\s*(\S+)/.exec(input.text)
           const wt = wtMatch?.[1]

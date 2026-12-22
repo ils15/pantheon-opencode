@@ -55,7 +55,7 @@ flowchart TD
     Athena["🏛️ @athena (Planejamento)"]
     Apollo["🔍 @apollo (Investigação Read-Only)"]
     Iris["🌈 @iris (Git & Releases)"]
-    Hermes["✉️ @hermes (Backend TDD)"]
+    Brontes["✉️ @brontes (Backend TDD)"]
     Aphrodite["🎨 @aphrodite (Frontend UX)"]
     Demeter["🌾 @demeter (Database SQL)"]
     Ephemeral["🧩 Workers Efêmeros (hotfix, infra-ci, ai-pipeline, observability, geospatial, memory-adr, memory-consolidate)"]
@@ -64,6 +64,6 @@ flowchart TD
     Zeus --> Athena
     Zeus --> Iris
     Athena --> Apollo
-    Zeus --> Hermes & Aphrodite & Demeter & Ephemeral
-    Hermes & Aphrodite & Demeter --> Themis
+    Zeus --> Brontes & Aphrodite & Demeter & Ephemeral
+    Brontes & Aphrodite & Demeter --> Themis
 ```

@@ -1,4 +1,4 @@
-<!-- pantheon:cookbook-version v2.9 -->
+<!-- pantheon:cookbook-version v2.10 -->
 # Livro de Receitas do Pantheon: Fluxos Práticos do Dia a Dia
 
 > 🇺🇸 **English version available:** [Read in English](../../guides/cookbook.md)
@@ -38,22 +38,22 @@ opencode plugin add pantheon-opencode@2.6.0      # fixa uma versão exata — o 
 **Fluxo de Execução:**
 1. `@zeus` analisa o escopo, opcionalmente executa `detect_stack`, e delega o planejamento à `@athena`.
 2. `@athena` estrutura fases e critérios de aceite; ambiguidades usam o diálogo nativo `question`.
-3. `@hermes` executa as etapas rastreadas no `pantheon_step_ledger` (inclusive com sub-sessões isoladas via `execute_step` quando necessário) — testes RED primeiro, depois código GREEN com diagnósticos LSP pós-edição (`tsc` / `pyright` / stdio / TCP pool).
+3. `@brontes` executa as etapas rastreadas no `pantheon_step_ledger` (inclusive com sub-sessões isoladas via `execute_step` quando necessário) — testes RED primeiro, depois código GREEN com diagnósticos LSP pós-edição (`tsc` / `pyright` / stdio / TCP pool).
 4. `@themis` executa linters, auditoria de segurança e emite o parecer estruturado via `pantheon_review_verdict`.
 
 ---
 
-## Receita 2: Correção Expressa em 1 Turno (`@hermes` / `spawn_ephemeral` `hotfix`)
+## Receita 2: Correção Expressa em 1 Turno (`@brontes` / `spawn_ephemeral` `hotfix`)
 
 **Cenário:** Corrigir um estilo CSS, typo ou import ausente sem cerimônia de planejamento.
 
 **Prompt:**
 ```text
-@hermes Altere a cor de fundo do botão de login para verde esmeralda em login.css usando hashline_edit
+@brontes Altere a cor de fundo do botão de login para verde esmeralda em login.css usando hashline_edit
 ```
 
-**Por que usar `@hermes` ou `spawn_ephemeral`?**
-Edições pontuais vão direto ao `@hermes` (ou via `@zeus` com `pantheon_step_ledger(action="spawn_ephemeral", role="hotfix")` em worktree isolado) usando `hashline_edit` e verificação imediata.
+**Por que usar `@brontes` ou `spawn_ephemeral`?**
+Edições pontuais vão direto ao `@brontes` (ou via `@zeus` com `pantheon_step_ledger(action="spawn_ephemeral", role="hotfix")` em worktree isolado) usando `hashline_edit` e verificação imediata.
 
 ---
 
@@ -68,7 +68,7 @@ Edições pontuais vão direto ao `@hermes` (ou via `@zeus` com `pantheon_step_l
 
 **Fluxo (`pantheon_step_ledger`):**
 1. `@zeus` inicia um step `bugfix` (`init_step`), gravando um snapshot `baselineTree` isolado via `GIT_INDEX_FILE` sem mexer no `.git/index` do usuário.
-2. O hook `tool.execute.before` bloqueia edições (`edit`, `write`, `hashline_edit`, `ast_rewrite`) em arquivos de produção por `@hermes`, mantendo escrita livre em arquivos de teste.
+2. O hook `tool.execute.before` bloqueia edições (`edit`, `write`, `hashline_edit`, `ast_rewrite`) em arquivos de produção por `@brontes`, mantendo escrita livre em arquivos de teste.
 3. Assim que um teste falhando é registrado via `record_reproduction` (`exitCode !== 0`), a edição em produção é liberada automaticamente.
 4. Se as tentativas de validação esgotarem e `ThemisReflexController` escalar, o `pantheon_step_ledger` restaura o `baselineTree` automaticamente (`rollback_step` também pode ser chamado sob demanda).
 
@@ -80,7 +80,7 @@ Edições pontuais vão direto ao `@hermes` (ou via `@zeus` com `pantheon_step_l
 
 **Prompt:**
 ```text
-@hermes Use ast_search para localizar todas as chamadas a legacyFetch($URL, $$$ARGS) em src/ e faça uma prévia com ast_rewrite usando dryRun=true antes de aplicar.
+@brontes Use ast_search para localizar todas as chamadas a legacyFetch($URL, $$$ARGS) em src/ e faça uma prévia com ast_rewrite usando dryRun=true antes de aplicar.
 ```
 
 **Por que usar `ast_search` / `ast_rewrite`?**
@@ -184,14 +184,14 @@ ou diretamente:
 
 **Prompt de Teamwork:**
 ```text
-/pantheon-teamwork Entregue a migração de cobrança como teamwork em camadas: entrevista primeiro, roteamento dinâmico e conselho com votação cega antes de tocar dados de produção.
+/pantheon-teamwork Entregue a migração de cobrança: divida em partes independentes, revise cada branch e me pergunte antes de tocar dados de produção.
 ```
 
 **Como funciona:**
 - Tarefas paralelas são isoladas em `<project-parent>/.pantheon-worktrees/<repo>/<task>` por meio de `pantheon_worktree` e `ctx.worktree.transform`.
 - Worktrees ligados compartilham automaticamente o `.pantheon/` do repositório principal (`PANTHEON_ISOLATE_WORKTREE_MEMORY=1` permite isolar por worktree).
 - Planos são salvos em `.pantheon/deepwork/<slug>/PLAN.md` e abrem diretamente pelos links clicáveis da Home e Sidebar.
-- **`/pantheon-teamwork`** (ou `/teamwork`) — orquestração em camadas sobre a mesma maquinaria: entrevista pré-execução, roteamento dinâmico de especialistas e conselho com votação cega cujo nível de aconselhamento é derivado dos sinais (Tier0 inline para trabalho de baixo risco em domínio único, Tier1 amplo para múltiplos domínios ou override manual, Tier2 verify para movimentos irreversíveis/deepwork; abstenção do roteador pergunta primeiro em vez de despachar silenciosamente).
+- **`/pantheon-teamwork`** (ou `/teamwork`) — um objetivo com partes independentes: entrevista quando algo não está claro, um plano no `pantheon_deepwork`, até quatro workers isolados em arquivos diferentes, uma revisão por branch e um merge que recusa commit sem revisão.
 - **Autorroteamento de comandos (apenas consultivo)** — o hook de prompt pode anexar uma sugestão de uma linha quando o pedido se encaixa claramente em um único domínio (ex.: `/pantheon-audit`, alias `/audit`); nunca despacha silenciosamente, pedidos ambíguos são abstidos, e os aliases curtos (`/teamwork`, `/audit`, `/focus`, `/forge`) resolvem para seus comandos canônicos. Desative todas as sugestões em runtime com `PANTHEON_COMMAND_AUTOSUGGEST=0` (`0`/`false`/`off`/`no`). Invocações slash incrementam um contador de uso limitado em memória apenas pelo nome canônico (`/teamwork` conta como `/pantheon-teamwork`; argumentos e texto do prompt nunca são registrados, e nada é persistido).
 
 ---
@@ -216,7 +216,7 @@ ou diretamente:
 - **`/pantheon-model`** — prefira a aba **Preset** de `/pantheon-settings` para sugestões ou a ferramenta `pantheon_model` para consultar o catálogo completo.
 - **`/pantheon-optimize`** — analisa e remove artefatos Deepwork antigos, worktrees órfãos, excessos de contexto e memórias duplicadas (`--consolidate`).
 
-**Escolha de modelo no V2.** Peça ao Hermes para executar `pantheon_model` com cada entrada separadamente. A primeira mostra o catálogo do OpenCode. Na segunda, substitua o exemplo pelo ID e pela variante que o host informou.
+**Escolha de modelo no V2.** Peça ao Brontes para executar `pantheon_model` com cada entrada separadamente. A primeira mostra o catálogo do OpenCode. Na segunda, substitua o exemplo pelo ID e pela variante que o host informou.
 
 ```json
 { "action": "catalog" }
@@ -237,9 +237,10 @@ Omita `effort` se o modelo não tiver variantes. Recarregue a configuração do 
 ![Aba Flightdeck do Pantheon Mission Control Cockpit](../../assets/tui/cockpit-flightdeck.png)
 
 - **`/pantheon-cockpit`** (ou `/cockpit`) — abre o Mission Control Cockpit em 3 abas na TUI (ou o Cockpit **Psychoscript** reduzido e somente leitura de 6 abas no Desktop via `TitlebarItem` `Pantheon` / `ComposerPill`: *Equipe & Fluxo*, *Mural da Equipe*, *Execuções & Subagentes*, *Segurança & Passos*, *Docs & Planos*, *Config & Custos*). O painel Desktop lê o envelope loopback `PANTHEON_COCKPIT=1` e artefatos Markdown sob `.pantheon/deepwork`, `.pantheon/reports`, `docs/adr`, e declara apenas `network` (o Desktop pede para habilitar o plugin e lista a capability). O RPC `pantheon.bridge` é registrado no servidor (feature-detect), mas escritas da GUI continuam desabilitadas por padrão: exigem `cockpitRpc: true` explícito, aprovação da capability `server-write` do host (intencionalmente não declarada enquanto a validação no Desktop v2.6.0 real estiver pendente; o único portão, sem auth do Pantheon) e probe bem-sucedido. Prefs da janela usam o `Store` do host; o `saveSettings` do servidor persiste uma cópia separada em `pantheon.gui.settings`. Execuções/custo ao vivo, cards de Memória/Playbooks, controles J1/UI e a GUI Electron/SolidJS legada não foram carregados. A validação manual no Desktop v2.6.0 está pendente:
-  - `1 Visão Geral`: velocidade de tokens, medidor de contexto, saúde das superfícies (**Ferramentas & Saúde**), **Docs & Planos** recentes (`[feitos/total]`) e mapa de topologia.
+  No Desktop, clique num subagente em **Execuções & Subagentes** para abri-lo, ou use `/pantheon-waiting` para ir ao que precisa de você.
+  - `1 Visão Geral`: velocidade de tokens, medidor de contexto, saúde das superfícies (**Ferramentas & Saúde**), **Docs & Planos** recentes (`[feitos/total]`).
   - `2 Equipe`: linha do tempo Gantt concorrente, custo por subagente, agrupamento **Objetivos & Frentes** do `Mural da Equipe` (referências `#seq` e badges de workers efêmeros) e fila ranqueada **Precisa da sua atenção** (`decision > failure > review > stuck > quota`).
-  - `3 Segurança & Passos`: matriz **Verificações de Segurança**, estados de **Etapas das Tarefas** (`spawn_ephemeral` e alertas do watchdog no `Mural da Equipe`), stream de eventos cross-process e atalho **`x` (`Exportar Relatório de Execução`)** para `.pantheon/reports/`. Abaixo da dobra, também carrega **Planos Deepwork** somente leitura (`[feitas/total]`, selos de decisões pendentes e bloqueadas, planos corrompidos sinalizados como estado desconhecido), uma faixa **Cascata / Rastros** (spans persistidos com status `✓`/`✗`, ids curtos de trace/span, durações) e uma seção **Auditoria** (caixa de aprovações somente leitura — aprovar/rejeitar continua no fluxo do chat — mais recibos de política/Jev com hash `✓`/`✗`, recibos de conselho, vereditos de revisão só com resumo e evidência de design honestamente vazia). A linha de detalhe de um passo mostra `best-of-n: winner=… candidates=… receipt=…` quando o ledger registrou um resultado Best-of-N. A fila de atenção ranqueia `decision > failure > review > stuck > quota`; `decision` vem apenas de tags `question`/`deadlock` do board (e de esperas ao vivo de permissão/pergunta), nunca inferida de texto arbitrário.
+  - `3 Segurança & Passos`: **Resumo das Etapas** (só etapas registradas), estados de **Etapas das Tarefas** (`spawn_ephemeral` e alertas do watchdog no `Mural da Equipe`), stream de eventos cross-process e atalho **`x` (`Exportar Relatório de Execução`)** para `.pantheon/reports/`. Abaixo da dobra, também carrega **Planos Deepwork** somente leitura (`[feitas/total]`, selos de decisões pendentes e bloqueadas, planos corrompidos sinalizados como estado desconhecido), uma faixa **Cascata / Rastros** (spans persistidos com status `✓`/`✗`, ids curtos de trace/span, durações) e uma seção **Auditoria** (caixa de aprovações somente leitura — aprovar/rejeitar continua no fluxo do chat — mais recibos de política/Jev com hash `✓`/`✗` e vereditos de revisão só com resumo). A fila de atenção ranqueia `decision > failure > review > stuck > quota`; `decision` vem apenas de tags `question`/`deadlock` do board (e de esperas ao vivo de permissão/pergunta), nunca inferida de texto arbitrário.
 - **`/pantheon-artifacts`** (ou `/artifacts`) — leitor **Docs & Planos** (`Plano`, `Relatório`, `Decisão (ADR)`) em tela cheia (`ui.router` `<scrollbox>`) e modal com busca ao vivo `/`, atualização `r`, progresso `[feitos/total]`, tabelas com bordas e diagramas Mermaid Unicode. Abaixo da lista, subseções somente leitura de **Memória** (estatísticas + hits FTS conduzidos pela busca, com vizinhos a 1 salto) e **Playbooks** (excertos provados/candidatos; conteúdo anti-padrão excluído) ficam no visualizador TUI. A aba **Docs & Planos** do Desktop é reduzida a listagem confinada de artefatos somente Markdown (`.pantheon/deepwork`, `.pantheon/reports`, `docs/adr`; `.md`/`.markdown`) + leitura via `ui.markdown`; não espelha Memória/Playbooks nem busca/filtros ao vivo (mapeiam para a ponte RPC opt-in, `a confirmar`).
 - **`/pantheon-todo`** — abre o painel interativo de **Tarefas** da sessão (ou clique no bloco **Tarefas** da sidebar) com texto quebrado, filtro `f` e atualização ao vivo via `todowrite`.
 
@@ -270,6 +271,24 @@ curl -s http://127.0.0.1:4747/ | head -c 400
 - Os payloads são redigidos por padrão: texto livre escrito por agentes é omitido e apenas seu tamanho é exposto. Use `?full=1` para o texto literal.
 - Defina `PANTHEON_COCKPIT_TOKEN` para exigir o cabeçalho `x-pantheon-cockpit-token` em toda requisição; acesse a porta por um túnel SSH em vez de reabri-la.
 - Para orquestração headless completa em VPS com Hermes Agent (`~/.hermes/config.yaml`, `SKILL.md`, `opencode serve` via `systemd` e `PANTHEON_NON_INTERACTIVE=1`), consulte [Hermes Agent Integration](../../guides/hermes-integration.md).
+
+---
+
+## Receita 16: Delegar a partir de um Agente Externo (`opencode run --agent`)
+
+**Cenário:** Um agente autônomo fora do OpenCode entrega ao Pantheon uma correção delimitada e lê um resultado estruturado.
+
+**Comando:**
+```bash
+PANTHEON_NON_INTERACTIVE=1 opencode run --standalone --format json --auto \
+  --agent brontes "Corrija o laço de retry em src/queue.ts. Pronto quando 'node --test tests/queue.test.ts' passar."
+```
+
+**Por que funciona:**
+- `--agent` seleciona o agente. Em execução headless, `@brontes` na mensagem não seleciona.
+- As aprovações falham na hora em vez de esperar por uma pessoa.
+- Cada linha JSON traz `sessionID`, então dá para continuar com `--session`.
+- Código de saída 0 só indica que o turno terminou: confira o diff e rode o teste. Veja [Agentes Externos](external-agents.md).
 
 ---
 

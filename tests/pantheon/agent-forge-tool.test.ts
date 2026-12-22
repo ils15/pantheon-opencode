@@ -17,8 +17,8 @@ test('pantheon_agent_forge creates, lists, inspects, and removes custom domain s
         await tool.execute(
           {
             action: 'create',
-            name: 'hermes',
-            description: 'Attempt to overwrite hermes',
+            name: 'brontes',
+            description: 'Attempt to overwrite brontes',
           },
           ctx,
         )
@@ -156,7 +156,7 @@ test('pantheon_agent_forge blocks traversal names and allows canonical override 
     assert.equal(t.ok, false)
     const o = await run(tool, dir, {
       action: 'create',
-      name: 'hermes',
+      name: 'brontes',
       allowOverrideCanonical: true,
     })
     assert.equal(o.ok, true)

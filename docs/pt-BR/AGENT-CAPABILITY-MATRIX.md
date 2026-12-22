@@ -17,7 +17,7 @@ flowchart TD
     Type -->|"Feature grande / Múltiplos arquivos"| Zeus["⚡ @zeus (Orquestrador)"]
     Type -->|"Planejamento / Arquitetura prévia"| Athena["🏛️ @athena (Arquiteta)"]
     Type -->|"Slice isolado (hotfix/infra/IA/obs)"| Eph["🧩 spawn_ephemeral (Worker)"]
-    Type -->|"Backend / API / Infra / Regra de Negócio"| Hermes["✉️ @hermes (Backend TDD)"]
+    Type -->|"Backend / API / Infra / Regra de Negócio"| Brontes["✉️ @brontes (Backend TDD)"]
     Type -->|"Frontend / React / CSS / Acessibilidade"| Aphrodite["🎨 @aphrodite (Frontend UX)"]
     Type -->|"Banco de dados / SQL / Migrations"| Demeter["🌾 @demeter (Database)"]
     Type -->|"Auditoria pré-PR / Testes / Segurança"| Themis["⚖️ @themis (Auditora)"]
@@ -26,8 +26,8 @@ flowchart TD
 
     Zeus -->|"Delega planejamento"| Athena
     Athena -->|"Pesquisa de código"| Apollo
-    Zeus -->|"Despacha implementação"| Hermes & Aphrodite & Demeter & Eph
-    Hermes & Aphrodite & Demeter -->|"Submete para auditoria"| Themis
+    Zeus -->|"Despacha implementação"| Brontes & Aphrodite & Demeter & Eph
+    Brontes & Aphrodite & Demeter -->|"Submete para auditoria"| Themis
 ```
 
 ---
@@ -38,7 +38,7 @@ flowchart TD
 |---|---|:---:|:---:|:---:|:---:|---|
 | **@zeus** | Orquestração Central & Roteamento | ❌ `deny` | ❌ `deny` | ✅ `all` | ✅ `allow` | `resources`, `memory_search`, `persistence`, `vision` |
 | **@athena** | Arquitetura & Planejamento | ❌ `deny` | ❌ `deny` | ❌ `deny` (filho) | ✅ `allow` | `resources`, `memory_search` |
-| **@hermes** | Backend, APIs, Infra & Execução | ✅ `allow` | ✅ `allow` | ⚠️ `@apollo` | ❌ `deny` | `resources`, `memory_search`, `code-mode` |
+| **@brontes** | Backend, APIs, Infra & Execução | ✅ `allow` | ✅ `allow` | ⚠️ `@apollo` | ❌ `deny` | `resources`, `memory_search`, `code-mode` |
 | **@aphrodite** | Frontend, UX, React & CSS | ✅ `allow` | ✅ `allow` | ❌ `deny` | ❌ `deny` | `resources`, `memory_search`, `vision`, `code-mode` |
 | **@demeter** | Banco de Dados, SQL & Migrações | ✅ `allow` | ✅ `allow` | ❌ `deny` | ❌ `deny` | `resources`, `memory_search`, `code-mode` |
 | **@themis** | Auditoria de Segurança & Portão de Qualidade | ❌ `deny` | ✅ `allow` (read-only) | ❌ `deny` | ❌ `deny` | `resources`, `memory_search` |
@@ -61,7 +61,7 @@ demais agentes herdam o `deny` padrão do host.
 - **PODE:** Criar especificações arquiteturais, analisar trade-offs, definir blueprints de implementação e planos técnicos detalhados (`PLAN.md`).
 - **NÃO PODE:** Implementar ou editar código (`edit: deny`), rodar testes/shell (`bash: deny`), ou abrir diálogos de aprovação dentro da sessão filha (retorna o plano ao Zeus).
 
-### @hermes (Backend & Execução)
+### @brontes (Backend & Execução)
 - **PODE:** Escrever endpoints FastAPI/Node, regras de negócio, configs de infra/CI, hotfixes e testes unitários backend; executar comandos de teste e linting via bash.
 - **NÃO PODE:** Alterar schemas de banco de dados (delegar a `@demeter`) ou criar interfaces visuais (delegar a `@aphrodite`).
 
@@ -92,5 +92,5 @@ demais agentes herdam o `deny` padrão do host.
 Por padrão, apenas o orquestrador `@zeus` invoca `pantheon_jev_decide`. Subagentes podem ser autorizados explicitamente definindo a variável de ambiente:
 
 ```bash
-export PANTHEON_JEV_SPECIALIST_CALLERS="athena,hermes,aphrodite,apollo"
+export PANTHEON_JEV_SPECIALIST_CALLERS="athena,brontes,aphrodite,apollo"
 ```

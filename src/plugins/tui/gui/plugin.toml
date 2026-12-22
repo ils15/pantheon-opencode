@@ -1,13 +1,13 @@
 #:schema ../../../../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
-# Note: local @opencode/plugin is 2.4.1 and has no gui-experimental schema file;
-# the schema path is editor metadata only (a confirmar against @opencode/plugin 2.6.x).
+# The schema path is editor metadata only.
 
-# Pantheon Desktop Cockpit — Psychoscript GUI plugin (contract 1.0).
+# Pantheon Desktop Cockpit — Psychoscript GUI plugin (contract 1.22).
+# 1.22 is the first contract with ui.tabs and ui.table; OpenCode Desktop 2.6.7 has it.
 # Plain CommonJS folder: plugin.toml + init.js + local modules. No build step.
 id = "pantheon"
 name = "Pantheon Cockpit"
-version = "2.9.0"
-contract = "1.0"
+version = "2.10.0"
+contract = "1.22"
 description = "Pantheon Desktop cockpit: read-only Team, Board, Runs, Steps and Artifacts views over the Pantheon headless cockpit envelope, plus settings, commands and diagnostics. RPC writes are opt-in (cockpitRpc=true) and disabled by default until explicit opt-in, host capability approval and the bridge probe succeed."
 entry = "init.js"
 # network: GET /snapshot from the loopback headless cockpit endpoint (read-only path).

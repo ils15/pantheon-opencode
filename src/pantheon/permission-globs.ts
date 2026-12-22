@@ -9,6 +9,7 @@
  *
  * @module permission-globs
  */
+import { canonicalAgentName } from './agent-names.mjs'
 
 // ─── Types ─────────────────────────────────────────────────────────────
 
@@ -42,8 +43,9 @@ export function matchPermissionRule(
   agentName: string,
 ): PermissionAction | undefined {
   let matched: PermissionAction | undefined
+  const current = canonicalAgentName(agentName)
   for (const [pattern, action] of Object.entries(rules)) {
-    if (globToRegExp(pattern).test(agentName)) matched = action
+    if (globToRegExp(canonicalAgentName(pattern)).test(current)) matched = action
   }
   return matched
 }

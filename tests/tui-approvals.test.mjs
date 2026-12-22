@@ -483,7 +483,7 @@ test('audit snapshot projection: approvals summary, recent decisions/verdicts, h
     mkdirSync(eventsDir, { recursive: true })
     writeFileSync(
       join(eventsDir, 'cockpit-events.ndjson'),
-      [
+      `${[
         JSON.stringify({
           kind: 'review:verdict',
           timestamp: T0 + 5_000,
@@ -502,7 +502,7 @@ test('audit snapshot projection: approvals summary, recent decisions/verdicts, h
           detail: 'APPROVE: looks good',
           severity: 'ok',
         }),
-      ].join('\n') + '\n',
+      ].join('\n')}\n`,
     )
 
     const snap = buildCockpitSnapshot({
@@ -531,7 +531,6 @@ test('audit snapshot projection: approvals summary, recent decisions/verdicts, h
         ['contract', 1, ['contract/shape']],
       ],
     )
-    assert.deepEqual(snap.audit.designEvidence, { state: 'empty', recordedRuns: 0 })
   })
 })
 
@@ -560,7 +559,6 @@ test('empty-workspace snapshot still carries an honest empty audit projection', 
   assert.equal(snap.audit.decisions.state, 'empty')
   assert.deepEqual(snap.audit.decisionsRecent, [])
   assert.deepEqual(snap.audit.verdictsRecent, [])
-  assert.deepEqual(snap.audit.designEvidence, { state: 'empty', recordedRuns: 0 })
 })
 
 test('formatApprovalCountdown renders expired / sub-minute / minute+second in EN and PT', () => {
@@ -583,7 +581,6 @@ test('cockpit.tsx renders the Audit section with read-only copy; bundle rule hol
   assert.match(src, /→/)
   assert.match(src, /lensBreakdown/)
   assert.match(src, /I18N\.cockpit\.summaryOnlyNoLens/)
-  assert.match(src, /I18N\.cockpit\.designEvidenceEmpty/)
   assert.match(src, /I18N\.cockpit\.auditReadOnlyNote/)
   // Audit sits in Flightdeck below Deepwork/Waterfall (after the waterfall box).
   assert.ok(src.indexOf('WATERFALL / TRACES') < src.indexOf('I18N.cockpit.auditTitle'))
@@ -604,8 +601,6 @@ test('cockpit.tsx renders the Audit section with read-only copy; bundle rule hol
     'reviewVerdictsTitle',
     'noReviewVerdicts',
     'summaryOnlyNoLens',
-    'designEvidenceTitle',
-    'designEvidenceEmpty',
     'auditReadOnlyNote',
   ]) {
     const entry = I18N.cockpit[key]

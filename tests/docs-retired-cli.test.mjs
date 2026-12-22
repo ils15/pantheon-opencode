@@ -221,10 +221,7 @@ test('the scan covers the shipped documentation surface', () => {
  * `SCRIPT_SCAN_COMMENT_ONLY` — their only retired-shape mentions sit in
  * header comments documenting the historical context, never in output.
  */
-const SCRIPT_SCAN_COMMENT_ONLY = [
-  'src/pantheon/legacy-store-migration.mjs',
-  'src/pantheon/update-notifier.ts',
-]
+const SCRIPT_SCAN_COMMENT_ONLY = ['src/pantheon/legacy-store-migration.mjs']
 
 function walkCode(dir, extensions, out = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {

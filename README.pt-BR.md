@@ -38,7 +38,7 @@ Quando um único agente de IA planeja, edita, roda testes e declara que terminou
 ```mermaid
 flowchart LR
     Voce(["👤 Você"]) -->|"Pedido"| Coord["⚡ Coordenador (Zeus)"]
-    Coord -->|"Claro e delimitado"| Build["🛠️ Construtor (Hermes)"]
+    Coord -->|"Claro e delimitado"| Build["🛠️ Construtor (Brontes)"]
     Coord -->|"Tarefa complexa"| Plan["🏛️ Arquiteta (Athena)"]
     Plan -->|"Pesquisa somente leitura"| Explore["🔍 Explorador (Apollo)"]
     Plan -.->|"Portão de aprovação"| Voce
@@ -54,7 +54,7 @@ flowchart LR
 | **Coordenador (`@zeus`)** | Roteia o trabalho por risco e escopo, abre portões de aprovação e entrega resultados verificados. |
 | **Arquiteta (`@athena`)** | Desenha planos em fases, grafos de dependências e critérios de aceite. |
 | **Explorador (`@apollo`)** | Batedor somente leitura que mapeia arquivos e fluxos sem alterar o código. |
-| **Construtor (`@hermes`)** | Implementa backend, APIs e infraestrutura em TDD (`RED → GREEN → REFACTOR`). |
+| **Construtor (`@brontes`)** | Implementa backend, APIs e infraestrutura em TDD (`RED → GREEN → REFACTOR`). |
 | **UI/UX (`@aphrodite`)** | Constrói componentes visuais acessíveis, layouts e estilos. |
 | **Dados (`@demeter`)** | Cuida de schemas de banco, migrações, queries e pipelines de dados. |
 | **Custódia (`@iris`)** | Gerencia fluxos no GitHub, releases e memória persistente do projeto. |
@@ -126,6 +126,7 @@ tests/            suítes de teste em Node e TypeScript
 | [Primeiro projeto ponta a ponta](docs/pt-BR/guides/first-project.md) | [Permissões, gates e delegação](docs/PERMISSIONS-QUALITY-DELEGATION.md) |
 | [Configurações e janela TUI](docs/pt-BR/SETTINGS.md) | [Docs & Planos (`/pantheon-artifacts`)](docs/pt-BR/ARTIFACTS.md) |
 | [Livro de Receitas (Cookbook)](docs/pt-BR/guides/cookbook.md) | [Destaques de versões](docs/releases/highlights.md) |
+| [Usar a partir de um agente externo](docs/pt-BR/guides/external-agents.md) | [Integração com Hermes Agent](docs/guides/hermes-integration.md) |
 | [CHANGELOG](CHANGELOG.md) | [Como Contribuir](CONTRIBUTING.md) |
 
 Exemplos executáveis: [dashboard SaaS](examples/saas-dashboard/) e [CLI de saúde do repositório](examples/cli-tool/).

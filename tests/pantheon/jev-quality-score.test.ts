@@ -152,7 +152,7 @@ function testBuildRequestBoundedShape(): void {
 
 function testBuildRequestExactTemplate(): void {
   const built = buildQualityScoreRequest({
-    delegateId: 'hermes',
+    delegateId: 'brontes',
     resultSummaryKind: 'error',
     resultMetrics: { outputChars: 0, taskDurationMs: null },
     criteria: ['the task goal is met'],
@@ -166,7 +166,7 @@ function testBuildRequestExactTemplate(): void {
   assert.equal(
     state,
     'Advisory quality review of one delegated result. ' +
-      'delegate: hermes. result_kind: error. output_chars: 0. task_duration_ms: na. ' +
+      'delegate: brontes. result_kind: error. output_chars: 0. task_duration_ms: na. ' +
       'criteria_count: 1. ' +
       'The result content never leaves this machine; the criteria are listed in the quality ' +
       'question; judge from the structural fields and the criteria alone.',
@@ -180,7 +180,7 @@ function testBatteryCriteriaPtObjectForm(): void {
   // Regression: the beta.24 battery #10 EXACT payload (PT object criteria)
   // must build — it returned CRITERIA_INVALID in the field.
   const built = buildQualityScoreRequest({
-    delegateId: 'hermes',
+    delegateId: 'brontes',
     resultSummaryKind: 'ok',
     resultMetrics: { outputChars: 1200, taskDurationMs: 45000 },
     criteria: [{ id: 'goal', description: 'o objetivo da tarefa foi atingido' }],
@@ -346,7 +346,7 @@ function testDelegateIdValidation(): void {
     resultMetrics: { outputChars: 10, taskDurationMs: null },
     criteria: BENIGN_CRITERIA,
   }
-  for (const delegateId of ['apollo', 'hermes', 'themis', 'demeter', 'iris']) {
+  for (const delegateId of ['apollo', 'brontes', 'themis', 'demeter', 'iris']) {
     assert.ok(buildQualityScoreRequest({ ...base, delegateId }).ok, delegateId)
   }
   const hostile = [

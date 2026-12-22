@@ -138,7 +138,7 @@ function testContainsRiskWord(): void {
   for (const word of J3_RISK_WORDS) {
     assert.equal(containsRiskWord(`please ${word} the staging data`), true, word)
   }
-  assert.equal(containsRiskWord('deploy the migration'), true, 'the hermes case matches')
+  assert.equal(containsRiskWord('deploy the migration'), true, 'the brontes case matches')
   assert.equal(containsRiskWord('DEPLOY THE MIGRATION'), true, 'case-insensitive')
   // Substring bias is deliberate (over-match → 'main' is the safe direction):
   // inflections and plurals rail too.
@@ -302,7 +302,7 @@ function testBuildRequestSanitization(): void {
     { ok: false, reasonCode: 'INPUT_INVALID' },
   )
   // Canonical delegates build; a valid id never gains characters in transit.
-  for (const delegateId of ['apollo', 'hermes', 'themis', 'iris']) {
+  for (const delegateId of ['apollo', 'brontes', 'themis', 'iris']) {
     const built = classifyTurnComplexity({
       delegateId,
       stateHash: hash,
@@ -422,7 +422,7 @@ function testVerdictBoundaries(): void {
 
 function testVerdictRailsIndividually(): void {
   // Every rail forces 'main' even at the LOWEST complexity score — the
-  // hermes rule: risk-word tasks never cheap, pinned models never overridden,
+  // brontes rule: risk-word tasks never cheap, pinned models never overridden,
   // large context never downgrades.
   assert.equal(
     escalationVerdict({
@@ -457,7 +457,7 @@ function testVerdictRailsIndividually(): void {
     }),
     'cheap',
   )
-  // The named hermes case: "deploy the migration" never cheap even with a
+  // The named brontes case: "deploy the migration" never cheap even with a
   // low complexity score.
   assert.equal(
     escalationVerdict({
@@ -522,7 +522,7 @@ function testEscalationOverrideGuardRails(): void {
   const mainAgent: DraftAgent = { id: 'apollo', model: { ...untouched } }
   assert.equal(applyEscalationOverride(mainAgent, 'main'), undefined)
   assert.deepEqual(mainAgent.model, untouched)
-  const absentAgent: DraftAgent = { id: 'hermes', model: { ...untouched } }
+  const absentAgent: DraftAgent = { id: 'brontes', model: { ...untouched } }
   assert.equal(applyEscalationOverride(absentAgent, undefined), undefined)
   assert.deepEqual(absentAgent.model, untouched)
   // A non-delegate agent id is refused by the SAME known-agents gate the
@@ -537,7 +537,7 @@ function testEscalationOverrideGuardRails(): void {
   clearEscalationOverride(restoreMe, undefined)
   const model = restoreMe.model as { id: string }
   assert.equal(model.id, J3_ESCALATION_CHEAP_MODEL.split('/')[1], 'no handle → no clear')
-  clearEscalationOverride({ id: 'hermes', model: { ...untouched } }, handle)
+  clearEscalationOverride({ id: 'brontes', model: { ...untouched } }, handle)
   clearEscalationOverride(restoreMe, handle)
   assert.deepEqual(restoreMe.model, untouched, 'the matching handle clears the override')
 }
@@ -771,7 +771,7 @@ async function testObserverSuccessPath(): Promise<void> {
   })
 }
 
-async function testObserverHermesRailRiskWord(): Promise<void> {
+async function testObserverBrontesRailRiskWord(): Promise<void> {
   const paths = sandbox()
   await withSandbox(paths, async () => {
     writeEnabledConfig()
@@ -1045,7 +1045,7 @@ await checkAsync(
 )
 await checkAsync(
   'observer: the risk-word rail forces main through the full chain',
-  testObserverHermesRailRiskWord,
+  testObserverBrontesRailRiskWord,
 )
 await checkAsync('observer: the pinned-model rail forces main', testObserverRailPinnedModel)
 await checkAsync('observer: the context-length rail forces main', testObserverRailContextLength)

@@ -86,11 +86,7 @@ export interface ApprovalFormRequest {
 }
 
 export type ApprovalFormDecisionKind =
-  | 'approved'
-  | 'denied'
-  | 'cancelled'
-  | 'timeout'
-  | 'unrecognized'
+  'approved' | 'denied' | 'cancelled' | 'timeout' | 'unrecognized'
 
 /** No usable host form API (or an error while using it): caller falls through. */
 export interface ApprovalFormUnavailable {

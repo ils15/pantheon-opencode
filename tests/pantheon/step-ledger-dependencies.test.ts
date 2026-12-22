@@ -89,7 +89,7 @@ function stepEntry(stepKey: string, patch: Partial<StepLedgerEntry> = {}): StepL
   return {
     stepKey,
     objective: `objective ${stepKey}`,
-    agent: 'hermes',
+    agent: 'brontes',
     state: 'in_progress',
     mutatedFiles: [],
     lastMutationAt: null,
@@ -190,7 +190,7 @@ test('S1-1 rejects unknown and self dependencies instead of silently dropping th
 
     const base = await call(
       tool,
-      { action: 'init_step', stepKey: 'a-base', objective: 'base', agent: 'hermes' },
+      { action: 'init_step', stepKey: 'a-base', objective: 'base', agent: 'brontes' },
       ctx,
     )
     assert.equal(base.ok, true)
@@ -201,7 +201,7 @@ test('S1-1 rejects unknown and self dependencies instead of silently dropping th
         action: 'init_step',
         stepKey: 'b-child',
         objective: 'child',
-        agent: 'hermes',
+        agent: 'brontes',
         dependsOn: ['a-base', 'ghost-step'],
       },
       ctx,
@@ -217,7 +217,7 @@ test('S1-1 rejects unknown and self dependencies instead of silently dropping th
         action: 'init_step',
         stepKey: 'c-self',
         objective: 'self',
-        agent: 'hermes',
+        agent: 'brontes',
         dependsOn: ['c-self'],
       },
       ctx,
@@ -252,7 +252,7 @@ test('S1-2 status.graph.ready and step:unlocked fire when the last dependency co
 
     const a = await call(
       tool,
-      { action: 'init_step', stepKey: 'a-root', objective: 'root', agent: 'hermes' },
+      { action: 'init_step', stepKey: 'a-root', objective: 'root', agent: 'brontes' },
       ctx,
     )
     assert.equal(a.ok, true)
@@ -265,7 +265,7 @@ test('S1-2 status.graph.ready and step:unlocked fire when the last dependency co
           action: 'init_step',
           stepKey: key,
           objective: key,
-          agent: 'hermes',
+          agent: 'brontes',
           dependsOn: ['a-root'],
         },
         ctx,
@@ -321,15 +321,15 @@ test('S1-3 rejects dependency cycles and reports the canonical path', async () =
   try {
     const tool = makeTool(dir)
     const ctx = { directory: dir }
-    await call(tool, { action: 'init_step', stepKey: 'a', objective: 'a', agent: 'hermes' }, ctx)
+    await call(tool, { action: 'init_step', stepKey: 'a', objective: 'a', agent: 'brontes' }, ctx)
     await call(
       tool,
-      { action: 'init_step', stepKey: 'b', objective: 'b', agent: 'hermes', dependsOn: ['a'] },
+      { action: 'init_step', stepKey: 'b', objective: 'b', agent: 'brontes', dependsOn: ['a'] },
       ctx,
     )
     await call(
       tool,
-      { action: 'init_step', stepKey: 'c', objective: 'c', agent: 'hermes', dependsOn: ['b'] },
+      { action: 'init_step', stepKey: 'c', objective: 'c', agent: 'brontes', dependsOn: ['b'] },
       ctx,
     )
 
@@ -339,7 +339,7 @@ test('S1-3 rejects dependency cycles and reports the canonical path', async () =
         action: 'init_step',
         stepKey: 'a',
         objective: 'a reopened',
-        agent: 'hermes',
+        agent: 'brontes',
         dependsOn: ['c'],
       },
       ctx,
@@ -387,7 +387,7 @@ test('S1-4 execute_step and spawn_ephemeral refuse on unmet or blocked dependenc
 
     const execRes = await call(
       tool,
-      { action: 'execute_step', stepKey: 'g-b', objective: 'b', agent: 'hermes' },
+      { action: 'execute_step', stepKey: 'g-b', objective: 'b', agent: 'brontes' },
       ctx,
     )
     assert.equal(execRes.ok, false)
@@ -417,7 +417,7 @@ test('S1-4 execute_step and spawn_ephemeral refuse on unmet or blocked dependenc
     // M1: a reflex-escalation `blocked` step (no cascade) is retryable again.
     const retryRes = await call(
       tool,
-      { action: 'execute_step', stepKey: 'g-retry', objective: 'retry', agent: 'hermes' },
+      { action: 'execute_step', stepKey: 'g-retry', objective: 'retry', agent: 'brontes' },
       ctx,
     )
     assert.ok(calls.includes('create'), 'a reflex-escalated step must be launchable')
@@ -450,7 +450,7 @@ test('S1-5 rollback refuses done dependents unless cascade:true, which blocks an
           action: 'init_step',
           stepKey: key,
           objective: key,
-          agent: 'hermes',
+          agent: 'brontes',
           ...(deps ? { dependsOn: deps } : {}),
         },
         ctx,
@@ -555,7 +555,7 @@ for (let i = 0; i < total; i += 1) {
     const shared = store.steps['shared-counter'] ?? {
       stepKey: 'shared-counter',
       objective: 'shared increment counter',
-      agent: 'hermes',
+      agent: 'brontes',
       state: 'in_progress',
       mutatedFiles: [],
       lastMutationAt: null,
@@ -568,7 +568,7 @@ for (let i = 0; i < total; i += 1) {
     store.steps[key] = {
       stepKey: key,
       objective: key,
-      agent: 'hermes',
+      agent: 'brontes',
       state: 'pending',
       mutatedFiles: [],
       lastMutationAt: null,
@@ -646,7 +646,7 @@ for (let i = 0; i < 10; i += 1) {
   store.steps[key] = {
     stepKey: key,
     objective: key,
-    agent: 'hermes',
+    agent: 'brontes',
     state: 'pending',
     mutatedFiles: [],
     lastMutationAt: null,
@@ -682,7 +682,7 @@ test('S1-7 dedupes dependencies and round-trips the new ledger fields at version
   try {
     const tool = makeTool(dir)
     const ctx = { directory: dir }
-    await call(tool, { action: 'init_step', stepKey: 'f-a', objective: 'a', agent: 'hermes' }, ctx)
+    await call(tool, { action: 'init_step', stepKey: 'f-a', objective: 'a', agent: 'brontes' }, ctx)
 
     const child = await call(
       tool,
@@ -690,7 +690,7 @@ test('S1-7 dedupes dependencies and round-trips the new ledger fields at version
         action: 'init_step',
         stepKey: 'f-b',
         objective: 'b',
-        agent: 'hermes',
+        agent: 'brontes',
         dependsOn: ['f-a', 'f-a', '  f-a  ', 'f-a'],
         ownedFiles: ['src/pantheon/step-ledger.ts'],
         forbiddenFiles: ['src/agents/roster.json'],
@@ -751,7 +751,7 @@ test('C3 a cascade-blocked dependent stays blocked until unblock_step and its de
           action: 'init_step',
           stepKey: key,
           objective: key,
-          agent: 'hermes',
+          agent: 'brontes',
           ...(deps ? { dependsOn: deps } : {}),
         },
         ctx,
@@ -960,7 +960,7 @@ test('minor 4 reserved step keys are rejected and never pollute Object.prototype
     const tool = makeTool(dir)
     const res = await call(
       tool,
-      { action: 'init_step', stepKey: '__proto__', objective: 'pollute', agent: 'hermes' },
+      { action: 'init_step', stepKey: '__proto__', objective: 'pollute', agent: 'brontes' },
       { directory: dir },
     )
     assert.equal(res.ok, false)
@@ -988,7 +988,7 @@ async function prepareVerifiedStep(
       action: 'init_step',
       stepKey,
       objective: stepKey,
-      agent: 'hermes',
+      agent: 'brontes',
       ...(dependsOn ? { dependsOn } : {}),
     },
     ctx,
@@ -1102,7 +1102,7 @@ test('D1 rollback keeps every ledger step in a repo that does not ignore .panthe
     for (const stepKey of ['u-a', 'u-b', 'u-c']) {
       const init = await call(
         tool,
-        { action: 'init_step', stepKey, objective: stepKey, agent: 'hermes' },
+        { action: 'init_step', stepKey, objective: stepKey, agent: 'brontes' },
         ctx,
       )
       assert.equal(init.ok, true)
@@ -1487,7 +1487,7 @@ test('R-e the reproduction gate reports an unreadable ledger instead of failing 
       const verdict = evaluateReproductionGate({
         cwd: dir,
         tool: 'edit',
-        agent: 'hermes',
+        agent: 'brontes',
         args: { filePath: 'src/app.ts' },
       })
       allowed = verdict.allowed

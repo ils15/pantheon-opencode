@@ -128,6 +128,21 @@ import path5 from "node:path";
 import { fileURLToPath as fileURLToPath7 } from "node:url";
 import { define } from "@opencode-ai/plugin/v2/promise";
 
+// src/pantheon/agent-names.mjs
+var LEGACY_AGENT_NAMES = Object.freeze({ hermes: "brontes" });
+function canonicalAgentName(name) {
+  return Object.hasOwn(LEGACY_AGENT_NAMES, name) ? LEGACY_AGENT_NAMES[name] : name;
+}
+function canonicalAgentRecord(record2) {
+  const out = {};
+  for (const [name, value] of Object.entries(record2)) {
+    const current = canonicalAgentName(name);
+    if (current !== name && Object.hasOwn(record2, current)) continue;
+    out[current] = value;
+  }
+  return out;
+}
+
 // src/pantheon/host-capabilities.ts
 function safeRecord(value) {
   try {
@@ -1505,8 +1520,8 @@ function parseArgs(input) {
   return { path: filePath, offset, limit };
 }
 function isWithin(root, target) {
-  const relative8 = path.relative(root, target);
-  return relative8 === "" || !relative8.startsWith(`..${path.sep}`) && relative8 !== ".." && !path.isAbsolute(relative8);
+  const relative9 = path.relative(root, target);
+  return relative9 === "" || !relative9.startsWith(`..${path.sep}`) && relative9 !== ".." && !path.isAbsolute(relative9);
 }
 function sensitivePath(relativePath) {
   const components = relativePath.split("/").map((component) => component.toLowerCase());
@@ -2520,7 +2535,7 @@ var UPDATE_TRANSITIONS = {
 };
 var AGENT_PREFIXES = {
   apollo: "apo",
-  hermes: "her",
+  brontes: "bro",
   aphrodite: "aph",
   demeter: "dem",
   themis: "the",
@@ -2595,7 +2610,8 @@ var BackgroundJobBoard = class {
    * Register a new job launch.
    * The job starts in the `running` state with a generated alias.
    */
-  async registerLaunch(input) {
+  async registerLaunch(launch) {
+    const input = { ...launch, agent: canonicalAgentName(launch.agent) };
     if (!this.canDispatch(input.agent)) {
       throw new Error(
         `Concurrency limit reached for agent "${input.agent}" (${this.getRunningCount(input.agent)} running, max ${this.options.maxConcurrentPerAgent})`
@@ -3373,7 +3389,7 @@ function resolveBoardThreadsPath(workspaceDir, createDir = false) {
   return resolveConfinedBoardFile(workspaceDir, "threads.json", createDir);
 }
 function normalizeAgentToken(value) {
-  return value.trim().replace(/^@/, "").toLowerCase();
+  return canonicalAgentName(value.trim().replace(/^@/, "").toLowerCase());
 }
 function isBoardMessageTag(value) {
   return typeof value === "string" && VALID_TAGS.has(value);
@@ -3382,8 +3398,7 @@ function extractBoardMentions(body) {
   const seen = /* @__PURE__ */ new Set();
   const matches = body.matchAll(/(?:^|[\s(])@([a-zA-Z0-9][a-zA-Z0-9_-]{0,63})/g);
   for (const match of matches) {
-    const token = match[1]?.toLowerCase();
-    if (token) seen.add(token);
+    if (match[1]) seen.add(normalizeAgentToken(match[1]));
   }
   return Array.from(seen);
 }
@@ -3564,7 +3579,7 @@ async function appendBoardMessage(workspaceDir, input) {
 function readBoardMessages(workspaceDir, filter = {}) {
   const filePath = resolveBoardMessagesPath(workspaceDir, false);
   const all = readAllMessagesSync(filePath);
-  const head = all.reduce((max, m) => m.seq > max ? m.seq : max, 0);
+  const head = all.reduce((max, m) => Math.max(m.seq, max), 0);
   const seqSet = Array.isArray(filter.seqs) && filter.seqs.length > 0 ? new Set(filter.seqs.filter((n) => Number.isInteger(n) && n >= 1)) : null;
   const mentionTarget = typeof filter.mention === "string" && filter.mention.trim() ? normalizeAgentToken(filter.mention) : void 0;
   const channelFilter = typeof filter.channel === "string" && filter.channel.trim() ? filter.channel.trim() : void 0;
@@ -3589,7 +3604,7 @@ function readBoardMessages(workspaceDir, filter = {}) {
 function getBoardStatus(workspaceDir, board = getSharedBoard()) {
   const filePath = resolveBoardMessagesPath(workspaceDir, false);
   const all = readAllMessagesSync(filePath);
-  const head = all.reduce((max, m) => m.seq > max ? m.seq : max, 0);
+  const head = all.reduce((max, m) => Math.max(m.seq, max), 0);
   const channelHeaders = listBoardChannels(workspaceDir);
   const threadMap = /* @__PURE__ */ new Map();
   for (const hdr of channelHeaders) {
@@ -4202,25 +4217,20 @@ import {
   writeFileSync as writeFileSync6,
   writeSync as writeSync2
 } from "node:fs";
-import { basename as basename5, dirname as dirname10, join as join19, resolve as resolve14, sep as sep7 } from "node:path";
+import { basename as basename5, dirname as dirname10, join as join19, relative as relative2, resolve as resolve14, sep as sep7 } from "node:path";
 
 // src/pantheon/delegation-policy.ts
 var PANTHEON_AGENTS = /* @__PURE__ */ new Set([
   "zeus",
   "athena",
   "apollo",
-  "hermes",
+  "brontes",
   "aphrodite",
   "demeter",
   "themis",
   "iris"
 ]);
 var DENIED_DELEGATION_TARGETS = /* @__PURE__ */ new Set(["general", "explore"]);
-var COUNSELOR_CALLER = "counselor";
-var COUNSELOR_CONSULT_TARGETS = /* @__PURE__ */ new Set(["apollo", "themis"]);
-function isCounselorConsult(caller, target, options) {
-  return options?.counselorDepth === 1 && caller === COUNSELOR_CALLER && target !== void 0 && COUNSELOR_CONSULT_TARGETS.has(target);
-}
 var ORIGIN_TTL_MS2 = 6e4;
 var MAX_PENDING_ORIGINS = 256;
 function originKey2(sessionID, messageID, callID) {
@@ -4301,20 +4311,19 @@ var V2SubagentOriginRegistry = class {
 function agentName(value) {
   if (typeof value !== "string") return void 0;
   const valueNormalized = value.trim().toLowerCase();
-  return valueNormalized.length === 0 ? void 0 : valueNormalized;
+  return valueNormalized.length === 0 ? void 0 : canonicalAgentName(valueNormalized);
 }
 function v2ResourceTarget(resource) {
   if (typeof resource === "string") return agentName(resource);
   if (resource === null || typeof resource !== "object" || Array.isArray(resource)) return void 0;
   return agentName(resource.target);
 }
-function isCallerAllowedToTarget(caller, target, options) {
+function isCallerAllowedToTarget(caller, target) {
   const normalizedCaller = agentName(caller);
   const normalizedTarget = agentName(target);
   if (normalizedCaller === void 0 || normalizedTarget === void 0) return false;
   if (DENIED_DELEGATION_TARGETS.has(normalizedTarget)) return false;
-  if (isCounselorConsult(normalizedCaller, normalizedTarget, options)) return true;
-  return normalizedCaller === "zeus" || (normalizedCaller === "athena" || normalizedCaller === "hermes") && normalizedTarget === "apollo";
+  return normalizedCaller === "zeus" || (normalizedCaller === "athena" || normalizedCaller === "brontes") && normalizedTarget === "apollo";
 }
 function evaluateV2Delegation(event, session, existingStatus, origin, options) {
   const isAllowedNonCanonicalTarget2 = options?.isAllowedNonCanonicalTarget ?? (() => false);
@@ -4340,7 +4349,6 @@ function evaluateV2Delegation(event, session, existingStatus, origin, options) {
     if (action !== "subagent" && action !== "task") return "passthrough";
     const caller2 = agentName(event.agent);
     if (caller2 !== void 0 && PANTHEON_AGENTS.has(caller2)) return "deny";
-    if (options?.counselorDepth !== void 0) return "deny";
     return "passthrough";
   }
   if (event.action !== "subagent" || targets.length !== 1 || origin === void 0) return "deny";
@@ -4355,12 +4363,11 @@ function evaluateV2Delegation(event, session, existingStatus, origin, options) {
   }
   const eventCaller = agentName(event.agent);
   if (eventCaller !== void 0 && eventCaller !== caller) return "deny";
-  const counselorConsult = isCounselorConsult(caller, managedTargets[0], options);
-  if (session.parentID !== void 0 && session.parentID !== null && !counselorConsult) {
+  if (session.parentID !== void 0 && session.parentID !== null) {
     return "deny";
   }
   return managedTargets.every(
-    (target) => PANTHEON_AGENTS.has(target) ? isCallerAllowedToTarget(caller, target, options) : caller === "zeus"
+    (target) => PANTHEON_AGENTS.has(target) ? isCallerAllowedToTarget(caller, target) : caller === "zeus"
   ) ? "allow" : "deny";
 }
 var FAST_PATH_MAX_FILES = 2;
@@ -4389,7 +4396,7 @@ function assessDeepWorkNeed(input) {
 }
 function assessParallelization(input) {
   const streams = typeof input.independentWorkstreams === "number" && Number.isFinite(input.independentWorkstreams) ? Math.max(1, Math.floor(input.independentWorkstreams)) : 1;
-  if (input.sharedContextHeavy && streams < 2) {
+  if (input.sharedContextHeavy) {
     return {
       parallelize: false,
       recommendedWorkers: 1,
@@ -4406,9 +4413,9 @@ function assessParallelization(input) {
   }
   if (input.needsContextIsolation) {
     return {
-      parallelize: true,
-      recommendedWorkers: 2,
-      reason: "Context isolation requested (broad discovery, noisy output, or independent review): use isolated subagent"
+      parallelize: false,
+      recommendedWorkers: 1,
+      reason: "Context isolation requested (broad discovery, noisy output, or independent review): use one isolated subagent"
     };
   }
   return {
@@ -4468,7 +4475,7 @@ function selectDelegationWorkflow(input) {
       defaultSkill: "fast-path-execution",
       preferSkillOverPersona: true,
       skipAthenaPlanning: true,
-      skipCouncil: !parallelization.parallelize,
+      skipCouncil: true,
       deepWork,
       parallelization,
       cacheStrategy: cacheStrategy2,
@@ -4484,8 +4491,9 @@ function selectDelegationWorkflow(input) {
     workflow: "deep-track",
     defaultSkill: "spec-driven-development",
     preferSkillOverPersona: true,
-    skipAthenaPlanning: false,
-    skipCouncil: !parallelization.parallelize,
+    // Athena is explicit-request only (src/agents/zeus.md); size and risk buy review, not a plan.
+    skipAthenaPlanning: input.explicitPlanRequested !== true,
+    skipCouncil: true,
     deepWork,
     parallelization,
     cacheStrategy,
@@ -4781,6 +4789,10 @@ async function stripPantheonFromTree(cwd, treeHash) {
     } catch {
     }
   }
+}
+async function changedCheckpointPaths(cwd, fromTree, toTree) {
+  const out = await runGit(resolve5(cwd), ["diff-tree", "-r", "-z", "--name-only", fromTree, toTree]);
+  return out.split("\0").filter((path6) => path6 !== "" && !isPantheonRuntimePath(path6));
 }
 async function restoreGitCheckpoint(cwd, treeHash) {
   const root = resolve5(cwd);
@@ -5803,6 +5815,8 @@ async function mergeEphemeralStep(input) {
       } : { tokenValid: false }
     });
   }
+  const { verdict: reviewVerdict, reviewedSha } = entry.ephemeral ?? {};
+  const approved = reviewVerdict === "APPROVE" && reviewedSha === branchSha;
   const blockers = [];
   if (mergeInProgress) blockers.push("merge_in_progress");
   if (staged.length > 0) blockers.push("dirty_index");
@@ -5811,6 +5825,7 @@ async function mergeEphemeralStep(input) {
   if (leaseConflicts.length > 0) blockers.push("lease_conflict");
   if (mergeFiles.length === 0) blockers.push("nothing_to_merge");
   if (!preview.clean) blockers.push("merge_conflict");
+  if (!approved && input.allowUnreviewed !== true) blockers.push("review_required");
   if (mode === "preview") {
     const statusAfterRead = await readStatus(root);
     const statusAfter = statusAfterRead.ok ? statusFingerprint(statusAfterRead.value) : void 0;
@@ -5931,6 +5946,18 @@ async function mergeEphemeralStep(input) {
       hint: "The preview found conflicts; nothing was touched. Resolve them on the branch and re-preview."
     });
   }
+  if (!approved && input.allowUnreviewed !== true) {
+    return refuse(base, "review_required", {
+      branch,
+      baseHead,
+      branchSha,
+      head: headNow,
+      changes: mergeFiles,
+      tokenValid: true,
+      message: reviewedSha === void 0 ? "This branch was never reviewed." : reviewedSha !== branchSha ? "The branch changed after its review." : "The review blocked this branch.",
+      hint: `Run verify_ephemeral with branches:["${branch}"], then apply again. Pass allowUnreviewed:true only when the user asked to skip the review.`
+    });
+  }
   return applyMerge({
     base,
     root,
@@ -5939,6 +5966,7 @@ async function mergeEphemeralStep(input) {
     branch,
     branchRef,
     branchSha,
+    approved,
     baseHead,
     headNow,
     statusPrint,
@@ -6003,6 +6031,19 @@ async function applyMerge(ctx) {
             tokenValid: false,
             message: `HEAD changed while this apply waited for the merge lock (${headNow.slice(0, 12)} -> ${(headSeen ?? "unknown").slice(0, 12)}).`,
             hint: 'Nothing was merged. Re-run mode:"preview" against the new HEAD.'
+          });
+        }
+        const review = readStepLedger(sharedRoot).steps[stepKey]?.ephemeral;
+        const stillApproved = review?.verdict === "APPROVE" && review.reviewedSha === branchSha;
+        if (!stillApproved && input.allowUnreviewed !== true) {
+          return refuse(base, "review_required", {
+            branch,
+            baseHead,
+            head: headNow,
+            changes: mergeFiles,
+            tokenValid: false,
+            message: `The approval of ${branch} was withdrawn while this apply waited for the merge lock.`,
+            hint: 'Nothing was merged. Read the new review, then re-run mode:"preview".'
           });
         }
         const statusRecheck = await readStatus(root);
@@ -6073,7 +6114,7 @@ async function applyMerge(ctx) {
           };
         }
         if (input.onAfterMerge) await input.onAfterMerge();
-        return await finishMerge(ctx, preMergeSnapshot, lock);
+        return await finishMerge({ ...ctx, approved: stillApproved }, preMergeSnapshot, lock);
       } catch (err) {
         const recovery = preMerge?.treeHash ? await recoverFromFailedMerge(root, {
           treeHash: preMerge.treeHash,
@@ -6110,6 +6151,7 @@ async function finishMerge(ctx, preMerge, lock) {
     stepKey,
     branch,
     branchSha,
+    approved,
     baseHead,
     headNow,
     statusPrint,
@@ -6241,6 +6283,8 @@ async function finishMerge(ctx, preMerge, lock) {
         role: target.ephemeral?.role ?? target.agent
       };
       delete ephemeral.discardedAt;
+      if (approved) delete ephemeral.mergedUnreviewed;
+      else ephemeral.mergedUnreviewed = true;
       target.ephemeral = ephemeral;
       target.updatedAt = mergedAt;
       return { recorded: true, step: target };
@@ -6387,17 +6431,17 @@ var KNOWN_AGENTS = [
   "zeus",
   "athena",
   "apollo",
-  "hermes",
+  "brontes",
   "aphrodite",
   "demeter",
   "themis",
   "iris"
 ];
 var RETIRED_AGENT_ALIASES = Object.freeze({
-  talos: { role: "hotfix", baseAgent: "hermes", readOnly: false },
-  prometheus: { role: "infra-ci", baseAgent: "hermes", readOnly: false },
-  hephaestus: { role: "ai-pipeline", baseAgent: "hermes", readOnly: false },
-  nyx: { role: "observability", baseAgent: "hermes", readOnly: false },
+  talos: { role: "hotfix", baseAgent: "brontes", readOnly: false },
+  prometheus: { role: "infra-ci", baseAgent: "brontes", readOnly: false },
+  hephaestus: { role: "ai-pipeline", baseAgent: "brontes", readOnly: false },
+  nyx: { role: "observability", baseAgent: "brontes", readOnly: false },
   gaia: { role: "geospatial", baseAgent: "apollo", readOnly: true },
   mnemosyne: { role: "memory-adr", baseAgent: "iris", readOnly: false }
 });
@@ -6414,7 +6458,7 @@ function denied(reason) {
 function normalizeAgentName(value) {
   if (typeof value !== "string") return void 0;
   const normalized = value.trim().toLowerCase();
-  return normalized === "" ? void 0 : normalized;
+  return normalized === "" ? void 0 : canonicalAgentName(normalized);
 }
 function scalarValue(raw) {
   const value = raw.trim();
@@ -6538,6 +6582,29 @@ function isAllowedNonCanonicalTarget(root, target) {
 }
 function createProjectAgentTargetPredicate(rootProvider) {
   return (target) => isAllowedNonCanonicalTarget(rootProvider(), target);
+}
+
+// src/pantheon/session-transcript.ts
+async function readSessionTranscript(session, sessionID) {
+  const raw = typeof session.messages === "function" ? await session.messages({ sessionID }) : typeof session.context === "function" ? await session.context({ sessionID }) : void 0;
+  if (Array.isArray(raw)) return raw;
+  const data = raw?.data;
+  return Array.isArray(data) ? data : void 0;
+}
+function assistantTexts(entry) {
+  if (!entry || typeof entry !== "object") return [];
+  const rec = entry;
+  const info = rec.info;
+  const tags = [rec.type, rec.role, info?.role].filter((tag) => tag !== void 0);
+  if (tags.length > 0 && !tags.includes("assistant")) return [];
+  const texts = typeof rec.text === "string" ? [rec.text] : [];
+  for (const list of [rec.content, rec.parts]) {
+    if (!Array.isArray(list)) continue;
+    for (const part of list) {
+      if (typeof part?.text === "string" && part.type !== "reasoning") texts.push(part.text);
+    }
+  }
+  return texts;
 }
 
 // src/pantheon/skill-search-tool.ts
@@ -6893,7 +6960,7 @@ var PANTHEON_AGENT_CATALOG = Object.freeze([
     description: "Read-only investigation, geospatial/domain discovery scout."
   },
   {
-    id: "hermes",
+    id: "brontes",
     description: "Backend (FastAPI, Python), infrastructure, AI pipeline, observability, and hotfix specialist."
   },
   { id: "aphrodite", description: "Frontend specialist: React, TypeScript, WCAG." },
@@ -7304,11 +7371,8 @@ function extractFinishPayloadFromMessages(rawMessages) {
     const candidate = item;
     const direct = validateStepFinishPayload(candidate);
     if (direct.ok) return direct.value;
-    const parts = Array.isArray(candidate.parts) ? candidate.parts : [];
-    for (let j = parts.length - 1; j >= 0; j -= 1) {
-      const part = parts[j];
-      if (typeof part?.text !== "string") continue;
-      const jsonMatch = /\{[\s\S]*"status"\s*:[\s\S]*\}/.exec(part.text);
+    for (const text2 of assistantTexts(candidate).reverse()) {
+      const jsonMatch = /\{[\s\S]*"status"\s*:[\s\S]*\}/.exec(text2);
       if (!jsonMatch) continue;
       try {
         const parsed = JSON.parse(jsonMatch[0]);
@@ -7344,10 +7408,8 @@ async function resolveCumulativeCostUsd(input, sessionID) {
       return custom;
     }
   }
-  if (typeof input.sessionDomain.messages !== "function") return void 0;
   try {
-    const raw = await input.sessionDomain.messages({ sessionID });
-    const list = Array.isArray(raw) ? raw : raw && typeof raw === "object" && Array.isArray(raw.data) ? raw.data : [];
+    const list = await readSessionTranscript(input.sessionDomain, sessionID) ?? [];
     let total = 0;
     let found = false;
     for (const item of list) {
@@ -7620,6 +7682,9 @@ async function runAtomicStepSubSession(input) {
           traceContext
         };
       }
+      if (input.sessionDirectory && typeof sessionDomain.move === "function") {
+        await sessionDomain.move({ sessionID: createdId, directory: input.sessionDirectory });
+      }
     }
     const activeSessionId = createdId;
     dispatchAttempted = true;
@@ -7702,11 +7767,9 @@ async function runAtomicStepSubSession(input) {
     }
     const elapsedMs = Date.now() - startedAt;
     let rawMessages;
-    if (typeof sessionDomain.messages === "function") {
-      try {
-        rawMessages = await sessionDomain.messages({ sessionID: activeSessionId });
-      } catch {
-      }
+    try {
+      rawMessages = await readSessionTranscript(sessionDomain, activeSessionId);
+    } catch {
     }
     const tokenUsage = extractSessionTokenUsage(rawMessages);
     persistStepTokenUsage(ledgerRoot, stepKey, tokenUsage);
@@ -7780,25 +7843,25 @@ var EPHEMERAL_ARCHETYPES = Object.freeze(
   {
     hotfix: {
       role: "hotfix",
-      baseAgent: "hermes",
+      baseAgent: "brontes",
       readOnly: false,
       description: "Bounded hotfixes, typos, and surgical style fixes."
     },
     "infra-ci": {
       role: "infra-ci",
-      baseAgent: "hermes",
+      baseAgent: "brontes",
       readOnly: false,
       description: "Docker, CI pipelines, deployment, and infra configuration."
     },
     "ai-pipeline": {
       role: "ai-pipeline",
-      baseAgent: "hermes",
+      baseAgent: "brontes",
       readOnly: false,
       description: "AI pipelines, RAG, embeddings, and vector store integration."
     },
     observability: {
       role: "observability",
-      baseAgent: "hermes",
+      baseAgent: "brontes",
       readOnly: false,
       description: "Tracing, telemetry, metrics, and cost/latency instrumentation."
     },
@@ -7819,12 +7882,6 @@ var EPHEMERAL_ARCHETYPES = Object.freeze(
       baseAgent: "iris",
       readOnly: false,
       description: "Memory-bank consolidation, deduplication, and archival."
-    },
-    counselor: {
-      role: "counselor",
-      baseAgent: "athena",
-      readOnly: true,
-      description: "Tier-1 council voter: read-only blind ballot on one CounselQuestion; may CONSULT apollo/themis at depth 1 (see delegation-policy counselor exception)."
     }
   }
 );
@@ -7857,6 +7914,8 @@ function resolveFileLeaseHook(input) {
 }
 var DEFAULT_EPHEMERAL_MAX_TURNS = 8;
 var DEFAULT_VERIFIER_AGENT = "themis";
+var REVIEW_AGENTS = /* @__PURE__ */ new Set(["themis", "athena", "apollo"]);
+var MAX_REVIEW_PATCH_CHARS = 12e3;
 var execFileAsync4 = promisify4(execFile4);
 async function runGit3(cwd, args) {
   const { stdout } = await execFileAsync4("git", [...args], {
@@ -7927,6 +7986,9 @@ function recordEphemeralBranch(workspaceDir, stepKey, patch) {
         ...patch.role ? { role: patch.role } : {},
         ...patch.worktreeDir ? { worktreeDir: patch.worktreeDir } : {}
       };
+      delete ephemeral.verdict;
+      delete ephemeral.reviewedSha;
+      delete ephemeral.mergedUnreviewed;
       delete ephemeral.mergedAt;
       delete ephemeral.mergeTree;
       delete ephemeral.discardedAt;
@@ -7937,6 +7999,14 @@ function recordEphemeralBranch(workspaceDir, stepKey, patch) {
   } catch (err) {
     return { recorded: false, error: err instanceof Error ? err.message : String(err) };
   }
+}
+function recordBranchReview(workspaceDir, stepKey, branch, reviewedSha, verdict) {
+  updateStepLedger(workspaceDir, (ledger) => {
+    const entry = ledger.steps[stepKey];
+    if (entry?.ephemeral?.branch !== branch) return;
+    entry.ephemeral = { ...entry.ephemeral, verdict, reviewedSha };
+    entry.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+  });
 }
 function deriveEphemeralRoleSlug(label) {
   const slug = label.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/-{2,}/g, "-").replace(/^-+|-+$/g, "").slice(0, EPHEMERAL_ROLE_MAX_LENGTH).replace(/-+$/, "");
@@ -7989,7 +8059,7 @@ async function spawnEphemeralWorker(input) {
       ok: false,
       workerId: `eph-${input.stepKey}`,
       role: rawRole,
-      baseAgent: input.readOnly === true ? "apollo" : "hermes",
+      baseAgent: input.readOnly === true ? "apollo" : "brontes",
       stepKey: input.stepKey,
       worktreeCleaned: false,
       error: "role must match ^[a-z0-9][a-z0-9-]{0,31}$"
@@ -7998,8 +8068,8 @@ async function spawnEphemeralWorker(input) {
   const archetype = resolveEphemeralArchetype(rawRole);
   const role = archetype?.role ?? rawRole;
   const effectiveReadOnly = input.readOnly ?? archetype?.readOnly ?? false;
-  const defaultBase = input.readOnly !== void 0 ? input.readOnly ? "apollo" : "hermes" : archetype?.baseAgent ?? (effectiveReadOnly ? "apollo" : "hermes");
-  const baseAgent = typeof input.baseAgent === "string" && input.baseAgent.trim() ? input.baseAgent.trim().replace(/^@/, "").toLowerCase() : defaultBase;
+  const defaultBase = input.readOnly !== void 0 ? input.readOnly ? "apollo" : "brontes" : archetype?.baseAgent ?? (effectiveReadOnly ? "apollo" : "brontes");
+  const baseAgent = typeof input.baseAgent === "string" && input.baseAgent.trim() ? canonicalAgentName(input.baseAgent.trim().replace(/^@/, "").toLowerCase()) : defaultBase;
   const failEarly = (error) => ({
     ok: false,
     workerId: `eph-${input.stepKey}`,
@@ -8157,6 +8227,7 @@ async function spawnEphemeralWorker(input) {
       objective: input.objective,
       agent: baseAgent,
       cleanupSession: true,
+      ...worktreeDir !== void 0 ? { sessionDirectory: worktreeDir } : {},
       extraContext: contextLines.join("\n"),
       ...input.parentSessionID !== void 0 ? { parentSessionID: input.parentSessionID } : {},
       maxTurns: input.maxTurns ?? DEFAULT_EPHEMERAL_MAX_TURNS,
@@ -8308,7 +8379,10 @@ async function spawnEphemeralWorker(input) {
     baseAgent,
     stepKey: input.stepKey,
     ...sessionID !== void 0 ? { sessionID } : {},
-    ...worktreeDir !== void 0 ? { worktreeDir } : {},
+    ...worktreeDir !== void 0 ? {
+      worktreeDir,
+      isolation: typeof input.sessionDomain.move === "function" ? "enforced" : "advisory"
+    } : {},
     worktreeCleaned,
     ...preservedBranch !== void 0 ? { branch: preservedBranch } : {},
     ...baseHead !== void 0 ? { baseHead } : {},
@@ -8348,37 +8422,19 @@ function partitionBranchesForVerifiers(items) {
   }
   return batches;
 }
-function parseVerifierVerdictFromMessages(rawMessages, stepKey, branch) {
-  if (!Array.isArray(rawMessages)) return "APPROVE";
-  let globalBlock = false;
-  for (let i = rawMessages.length - 1; i >= 0; i -= 1) {
-    const item = rawMessages[i];
-    if (!item || typeof item !== "object") continue;
-    const rec = item;
-    const texts = [];
-    if (typeof rec.text === "string") texts.push(rec.text);
-    if (Array.isArray(rec.parts)) {
-      for (const part of rec.parts) {
-        if (part && typeof part === "object" && typeof part.text === "string") {
-          texts.push(part.text);
-        }
-      }
-    }
-    const combined = texts.join("\n");
-    if (!combined) continue;
-    for (const line of combined.split("\n")) {
-      if ((line.includes(stepKey) || line.includes(branch)) && /\b(BLOCK|BLOCK_INTENT)\b|\[blocker\]/i.test(line)) {
-        return "BLOCK";
-      }
-      if ((line.includes(stepKey) || line.includes(branch)) && /\b(APPROVE|PASS|PASS_WITH_NOTES)\b|\[done\]/i.test(line)) {
-        return "APPROVE";
-      }
-    }
-    if (/\b(BLOCK|BLOCK_INTENT)\b|\[blocker\]/.test(combined)) {
-      globalBlock = true;
-    }
+function parseVerifierVerdict(transcript, branch) {
+  const messages = transcript.map((entry) => assistantTexts(entry).join("\n").trimEnd()).filter((text2) => text2 !== "");
+  const name = new RegExp(`(?<![\\w/-])${branch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`);
+  const lines = messages.flatMap((text2) => text2.split(/\r?\n/));
+  if (lines.some((line) => name.test(line) && /\bBLOCK/i.test(line))) return "BLOCK";
+  for (const line of (messages.at(-1) ?? "").split(/\r?\n/).reverse()) {
+    if (line.trim() === "") continue;
+    const plain = line.replace(/[*`|]/g, " ").replace(/^ {0,3}(?:[-#]+ +)?/, "");
+    const [, subject, word] = /^(\S+?)\s*[:\s]\s*(APPROVE\s*$|APPROVE_WITH_NOTES\b|BLOCK\b)/.exec(plain) ?? [];
+    if (word === void 0) return void 0;
+    if (subject === branch) return "APPROVE";
   }
-  return globalBlock ? "BLOCK" : "APPROVE";
+  return void 0;
 }
 async function verifyEphemeralBranches(input) {
   const sharedRoot = resolveSharedPantheonRoot(input.sharedRoot);
@@ -8388,6 +8444,19 @@ async function verifyEphemeralBranches(input) {
   if (targets.length === 0) {
     return { ok: true, verifierAgent, verifiersSpawned: 0, results: [] };
   }
+  const canReview = REVIEW_AGENTS.has(verifierAgent) || resolveProjectAgent(sharedRoot, verifierAgent)?.readOnly === true;
+  if (!canReview) {
+    return {
+      ok: false,
+      verifierAgent,
+      verifiersSpawned: 0,
+      results: targets.map((target) => ({
+        ...target,
+        verdict: "BLOCK",
+        error: `"${verifierAgent}" can write files or records, so it cannot review; use themis or a read-only project agent`
+      }))
+    };
+  }
   const batches = partitionBranchesForVerifiers(targets);
   const results = [];
   for (let batchIdx = 0; batchIdx < batches.length; batchIdx += 1) {
@@ -8395,14 +8464,21 @@ async function verifyEphemeralBranches(input) {
     if (!batch) continue;
     const diffs = [];
     for (const target of batch) {
+      let sha;
       try {
-        const stat2 = (await runGit3(sharedRoot, ["diff", "--stat", `${baseRef}..${target.branch}`])).trim();
-        const patch = (await runGit3(sharedRoot, ["diff", `${baseRef}..${target.branch}`])).slice(
-          0,
-          12e3
-        );
+        sha = (await runGit3(sharedRoot, [
+          "rev-parse",
+          "--verify",
+          "--end-of-options",
+          `refs/heads/${target.branch}^{commit}`
+        ])).trim();
+        const stat2 = (await runGit3(sharedRoot, ["diff", "--stat", `${baseRef}..${sha}`])).trim();
+        const fullPatch = await runGit3(sharedRoot, ["diff", `${baseRef}..${sha}`]);
+        const patch = fullPatch.length > MAX_REVIEW_PATCH_CHARS ? `${fullPatch.slice(0, MAX_REVIEW_PATCH_CHARS)}
+[DIFF TRUNCATED: ${MAX_REVIEW_PATCH_CHARS} of ${fullPatch.length} characters. Read the rest with: git diff ${baseRef}..${sha}. BLOCK if you cannot.]` : fullPatch;
         diffs.push({
           target,
+          sha,
           ...stat2 ? {
             diffSummary: stat2.split("\n").map((l) => l.trim()).join(" | ")
           } : {},
@@ -8411,12 +8487,14 @@ async function verifyEphemeralBranches(input) {
       } catch (err) {
         diffs.push({
           target,
+          // Kept so the failed review replaces an older approval of the same commit.
+          ...sha ? { sha } : {},
           patch: "",
           gitError: err instanceof Error ? err.message : String(err)
         });
       }
     }
-    let rawMessages;
+    let transcript;
     let batchError;
     if (typeof input.sessionDomain?.create === "function" && typeof input.sessionDomain?.prompt === "function") {
       let verifierSessionId;
@@ -8433,8 +8511,11 @@ async function verifyEphemeralBranches(input) {
             `verifierAgent: ${verifierAgent}`,
             `branches: ${batch.map((b) => `${b.branch} (@${b.workerRole})`).join(", ")}`,
             "",
-            "Review each branch diff below. For each branch, emit a verdict line:",
-            "<branch>: APPROVE | BLOCK <reason>",
+            "Review each branch diff below. End with one line per branch, starting with its full name:",
+            "<branch>: APPROVE",
+            "<branch>: APPROVE_WITH_NOTES <notes>",
+            "<branch>: BLOCK <reason>",
+            "Write nothing after APPROVE and nothing below these lines. Any other wording blocks the branch.",
             "",
             ...diffs.map(
               (d) => `--- ${d.target.branch} (step: ${d.target.stepKey}, worker: @${d.target.workerRole}) ---
@@ -8451,9 +8532,7 @@ ${d.patch || "(empty diff)"}`)
           if (typeof input.sessionDomain.wait === "function") {
             await input.sessionDomain.wait({ sessionID: verifierSessionId });
           }
-          if (typeof input.sessionDomain.messages === "function") {
-            rawMessages = await input.sessionDomain.messages({ sessionID: verifierSessionId });
-          }
+          transcript = await readSessionTranscript(input.sessionDomain, verifierSessionId);
         } else {
           batchError = "verifier session.create returned no session id";
         }
@@ -8470,8 +8549,17 @@ ${d.patch || "(empty diff)"}`)
     }
     for (const item of diffs) {
       const { target, diffSummary: itemDiffSummary, gitError } = item;
-      const itemError = gitError ?? batchError;
-      const verdict = itemError ? "BLOCK" : parseVerifierVerdictFromMessages(rawMessages, target.stepKey, target.branch);
+      const parsed = parseVerifierVerdict(transcript ?? [], target.branch);
+      const itemError = gitError ?? batchError ?? (parsed === void 0 ? `no verdict from ${verifierAgent}; treat as unreviewed` : void 0);
+      const verdict = itemError ? "BLOCK" : parsed ?? "BLOCK";
+      let recordError;
+      if (item.sha) {
+        try {
+          recordBranchReview(sharedRoot, target.stepKey, target.branch, item.sha, verdict);
+        } catch (err) {
+          recordError = `review not recorded: ${err instanceof Error ? err.message : String(err)}`;
+        }
+      }
       let boardSeq;
       try {
         const msg = await appendBoardMessage(sharedRoot, {
@@ -8486,6 +8574,7 @@ ${d.patch || "(empty diff)"}`)
         boardSeq = msg.seq;
       } catch {
       }
+      const error = itemError ?? recordError;
       results.push({
         branch: target.branch,
         stepKey: target.stepKey,
@@ -8493,7 +8582,7 @@ ${d.patch || "(empty diff)"}`)
         verdict,
         ...itemDiffSummary !== void 0 ? { diffSummary: itemDiffSummary } : {},
         ...boardSeq !== void 0 ? { boardSeq } : {},
-        ...itemError !== void 0 ? { error: itemError } : {}
+        ...error !== void 0 ? { error } : {}
       });
     }
   }
@@ -10357,8 +10446,10 @@ var CANONICAL_AGENT_MD_FILES = Object.freeze([
   "aphrodite.md",
   "apollo.md",
   "athena.md",
+  "brontes.md",
   "demeter.md",
   "hermes.md",
+  // name of brontes.md before 2.10
   "iris.md",
   "themis.md",
   "zeus.md"
@@ -12449,7 +12540,7 @@ function computeEffectiveStatus(attempts, successes, policy) {
   return "candidate";
 }
 function deriveStrategyKey(agent, taskType) {
-  const normalizedAgent = agent.trim() || "unknown";
+  const normalizedAgent = canonicalAgentName(agent.trim()) || "unknown";
   const normalizedTask = (taskType ?? "").trim() || "general";
   return `${normalizedAgent}:${normalizedTask}`;
 }
@@ -12637,10 +12728,63 @@ function ensureStrategySchema(db) {
     from
   };
 }
+function canonicalStrategyId(strategyId) {
+  const separator = strategyId.indexOf(":");
+  if (separator < 0) return strategyId;
+  return canonicalAgentName(strategyId.slice(0, separator)) + strategyId.slice(separator);
+}
+function renameLegacyStrategyAgents(db) {
+  for (const [legacy, current] of Object.entries(LEGACY_AGENT_NAMES)) {
+    const present = db.prepare(
+      `SELECT 1 FROM strategy_stats WHERE agent = ?
+         UNION ALL SELECT 1 FROM strategy_runs WHERE agent = ?
+         UNION ALL SELECT 1 FROM strategy_docs WHERE agent = ? LIMIT 1`
+    ).get(legacy, legacy, legacy);
+    if (!present) continue;
+    const newId = `CASE WHEN strategy_id LIKE '${legacy}:%'
+      THEN '${current}' || substr(strategy_id, ${legacy.length + 1}) ELSE strategy_id END`;
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec(`
+        UPDATE strategy_runs SET strategy_id = ${newId}, agent = '${current}'
+          WHERE agent = '${legacy}';
+        UPDATE strategy_objections SET strategy_id = ${newId}, agent = '${current}'
+          WHERE agent = '${legacy}';
+        INSERT INTO strategy_stats (strategy_id, agent, attempts, successes, objections,
+            files_total, duration_ms_total, status, first_seen, last_seen)
+          SELECT ${newId}, '${current}', attempts, successes, objections,
+            files_total, duration_ms_total, status, first_seen, last_seen
+          FROM strategy_stats WHERE agent = '${legacy}'
+          ON CONFLICT(strategy_id, agent) DO UPDATE SET
+            attempts = attempts + excluded.attempts,
+            successes = successes + excluded.successes,
+            objections = objections + excluded.objections,
+            files_total = files_total + excluded.files_total,
+            duration_ms_total = duration_ms_total + excluded.duration_ms_total,
+            first_seen = min(first_seen, excluded.first_seen),
+            last_seen = max(last_seen, excluded.last_seen);
+        DELETE FROM strategy_stats WHERE agent = '${legacy}';
+        UPDATE OR IGNORE strategy_docs SET strategy_id = ${newId}, agent = '${current}'
+          WHERE agent = '${legacy}';
+        DELETE FROM strategy_docs WHERE agent = '${legacy}';
+      `);
+      const renamed = db.prepare("SELECT strategy_id FROM strategy_stats WHERE agent = ?").all(current);
+      for (const row of renamed) recomputeStoredStatus(db, row.strategy_id, current);
+      db.exec("COMMIT");
+    } catch (err) {
+      try {
+        db.exec("ROLLBACK");
+      } catch {
+      }
+      throw err;
+    }
+  }
+}
 var ensuredHandles = /* @__PURE__ */ new WeakMap();
 function openStrategyDb(workspaceDir) {
   const db = openMemoryDb(workspaceDir);
   if (!ensuredHandles.has(db)) ensuredHandles.set(db, ensureStrategySchema(db));
+  renameLegacyStrategyAgents(db);
   return db;
 }
 var insertCounters = /* @__PURE__ */ new WeakMap();
@@ -12705,8 +12849,8 @@ function clampInt(value, fallback, min, max) {
   return Math.max(min, Math.min(max, Math.floor(value)));
 }
 function recordStrategyRun(workspaceDir, input) {
-  const strategyId = typeof input.strategyId === "string" ? input.strategyId.trim() : "";
-  const agent = typeof input.agent === "string" ? input.agent.trim() : "";
+  const strategyId = typeof input.strategyId === "string" ? canonicalStrategyId(input.strategyId.trim()) : "";
+  const agent = typeof input.agent === "string" ? canonicalAgentName(input.agent.trim()) : "";
   if (!strategyId) throw new Error("strategyId is required");
   if (!agent) throw new Error("agent is required");
   if (typeof input.success !== "boolean") throw new Error("success must be a boolean");
@@ -12951,8 +13095,8 @@ function queryStrategies(workspaceDir, options = {}) {
   const policy = resolveStrategyPolicy(env);
   const now = options.now ?? /* @__PURE__ */ new Date();
   const limit = clampInt(options.limit, 10, 1, 100);
-  const strategyId = options.strategyId?.trim() || null;
-  const agent = options.agent?.trim() || null;
+  const strategyId = canonicalStrategyId(options.strategyId?.trim() ?? "") || null;
+  const agent = canonicalAgentName(options.agent?.trim() ?? "") || null;
   const statusFilter = options.status && options.status !== "all" ? options.status : null;
   try {
     const db = openStrategyDb(workspaceDir);
@@ -13128,8 +13272,8 @@ function attachThemisVerdict(workspaceDir, input) {
   }
   const policy = resolveStrategyPolicy();
   const stepKey = input.stepKey?.trim() || null;
-  const strategyId = input.strategyId?.trim() || null;
-  const agent = input.agent?.trim() || null;
+  const strategyId = canonicalStrategyId(input.strategyId?.trim() ?? "") || null;
+  const agent = canonicalAgentName(input.agent?.trim() ?? "") || null;
   const now = input.now ?? /* @__PURE__ */ new Date();
   const nowIso = now.toISOString();
   try {
@@ -14863,7 +15007,11 @@ function readLedgerFileAtPath(filePath, options = {}) {
   if (!candidate || typeof candidate.steps !== "object" || candidate.steps === null) {
     throw corruptError('no "steps" object');
   }
-  return { version: 1, steps: candidate.steps };
+  const steps = candidate.steps;
+  for (const step of Object.values(steps)) {
+    if (typeof step?.agent === "string") step.agent = canonicalAgentName(step.agent);
+  }
+  return { version: 1, steps };
 }
 function readStepLedger(workspaceDir, options = {}) {
   return readLedgerFileAtPath(resolveLedgerPath(workspaceDir), options);
@@ -15066,6 +15214,13 @@ function jsonResult4(payload) {
 }
 function evaluateLaunchGate(entry, store) {
   if (!entry) return { ok: true };
+  if (entry.state === "done") {
+    return {
+      ok: false,
+      error: "step_already_done",
+      hint: "Use a new stepKey, or re-run init_step to start this one over."
+    };
+  }
   if (entry.state === "blocked" && entry.cascadeReason) {
     return {
       ok: false,
@@ -15200,7 +15355,7 @@ function enforceCallerTargetMatrix(context, targetAgent, action, stepKey) {
       error: "delegation_denied",
       caller,
       target,
-      message: `Caller "${caller}" is not allowed to delegate ${action} to "${target}" (zeus -> any; athena/hermes -> apollo only)`
+      message: `Caller "${caller}" is not allowed to delegate ${action} to "${target}" (zeus -> any; athena/brontes -> apollo only)`
     };
   }
   return void 0;
@@ -15414,6 +15569,28 @@ function emitBlocked(stepKey, entry) {
     timestamp: Date.now()
   });
 }
+async function autoRollbackStep(cwd, step, baselineTree, force) {
+  if (!await checkpointTreeExists(cwd, baselineTree)) {
+    return { ok: false, skipped: "baseline_missing" };
+  }
+  const recoveryKey = `${step.stepKey}-pre-rollback`;
+  const current = await captureGitCheckpoint(cwd, recoveryKey);
+  if (!current.ok || !current.treeHash) return { ok: false, skipped: "no_recovery_snapshot" };
+  if (!force) {
+    const own = new Set(step.mutatedFiles.map((file) => relative2(cwd, resolve14(cwd, file))));
+    const changed = await changedCheckpointPaths(cwd, baselineTree, current.treeHash);
+    const files = changed.filter((file) => !own.has(file));
+    if (files.length > 0) return { ok: false, skipped: "unattributed_changes", files };
+  }
+  const anchor = await anchorCheckpointTree(cwd, current.treeHash, recoveryKey);
+  if (!anchor.ok) return { ok: false, skipped: "no_recovery_snapshot" };
+  const restored = await preserveLedgerBytes(cwd, () => restoreGitCheckpoint(cwd, baselineTree));
+  return {
+    ok: restored.ok,
+    rolledBackToTree: baselineTree,
+    preRollbackTree: current.treeHash
+  };
+}
 function createStepLedgerTool(fallbackDir, sessionDomain) {
   return {
     name: "pantheon_step_ledger",
@@ -15454,7 +15631,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
         },
         baseAgent: {
           type: "string",
-          description: "Canonical agent or project .opencode/agents/<name>.md specialist for spawn_ephemeral (default hermes, or apollo when readOnly)"
+          description: "Canonical agent or project .opencode/agents/<name>.md specialist for spawn_ephemeral (default brontes, or apollo when readOnly)"
         },
         readOnly: {
           type: "boolean",
@@ -15536,7 +15713,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
         },
         autoRollback: {
           type: "boolean",
-          description: "Auto-restore baselineTree when verification exhausts reflex retries (default: true)"
+          description: "Restore baselineTree when verification exhausts reflex retries. Default: only when every changed file was recorded by record_mutation; true: always; false: never"
         },
         files: {
           type: "array",
@@ -15571,6 +15748,10 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
         allowDirty: {
           type: "boolean",
           description: "merge_ephemeral: permit an unstaged/untracked working tree (staged changes are always refused)"
+        },
+        allowUnreviewed: {
+          type: "boolean",
+          description: "merge_ephemeral apply: land a branch without an approved review. Only when the user asked for it; recorded on the step."
         },
         commit: {
           type: "boolean",
@@ -15644,6 +15825,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             ...typeof input.confirmToken === "string" && input.confirmToken.trim() ? { confirmToken: input.confirmToken.trim() } : {},
             ...typeof input.allowDirty === "boolean" ? { allowDirty: input.allowDirty } : {},
             ...typeof input.commit === "boolean" ? { commit: input.commit } : {},
+            ...input.allowUnreviewed === true ? { allowUnreviewed: true } : {},
             ...typeof input.cascade === "boolean" ? { cascade: input.cascade } : {},
             ...callerSidMerge ? { sessionID: callerSidMerge } : {}
           });
@@ -15652,7 +15834,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
         if (action === "init_step") {
           const objective = typeof input.objective === "string" ? input.objective.trim() : "";
           if (!objective) return jsonResult4({ ok: false, error: "objective is required" });
-          const agent = typeof input.agent === "string" && input.agent.trim() ? input.agent.trim() : "specialist";
+          const agent = typeof input.agent === "string" && input.agent.trim() ? canonicalAgentName(input.agent.trim().replace(/^@/, "")) : "specialist";
           const rawTaskType = input.taskType;
           const taskType = rawTaskType === "feature" || rawTaskType === "bugfix" || rawTaskType === "refactor" || rawTaskType === "chore" ? rawTaskType : void 0;
           const requestedDeps = normalizeDependencies(input.dependsOn);
@@ -15745,7 +15927,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
           if (!launchGate.ok) return jsonResult4({ ...launchGate, stepKey: key });
           const objective = typeof input.objective === "string" && input.objective.trim() ? input.objective.trim() : launchStore.steps[key]?.objective ?? "";
           if (!objective) return jsonResult4({ ok: false, error: "objective is required" });
-          const agent = typeof input.agent === "string" && input.agent.trim() ? input.agent.trim().replace(/^@/, "") : launchStore.steps[key]?.agent ?? "hermes";
+          const agent = typeof input.agent === "string" && input.agent.trim() ? canonicalAgentName(input.agent.trim().replace(/^@/, "")) : launchStore.steps[key]?.agent ?? "brontes";
           const delegationDenial = enforceCallerTargetMatrix(context, agent, "execute_step", key);
           if (delegationDenial) return jsonResult4(delegationDenial);
           const effectiveOwnedFiles = Array.isArray(input.ownedFiles) ? input.ownedFiles.filter(
@@ -15800,7 +15982,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
           if (!launchGate.ok) return jsonResult4({ ...launchGate, stepKey: key });
           const objective = typeof input.objective === "string" && input.objective.trim() ? input.objective.trim() : launchStore.steps[key]?.objective ?? "";
           if (!objective) return jsonResult4({ ok: false, error: "objective is required" });
-          const targetBaseAgent = typeof input.baseAgent === "string" && input.baseAgent.trim() ? input.baseAgent.trim().replace(/^@/, "") : input.readOnly === true ? "apollo" : "hermes";
+          const targetBaseAgent = typeof input.baseAgent === "string" && input.baseAgent.trim() ? input.baseAgent.trim().replace(/^@/, "") : input.readOnly === true ? "apollo" : "brontes";
           const delegationDenial = enforceCallerTargetMatrix(
             context,
             targetBaseAgent,
@@ -16100,11 +16282,15 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             });
           }
           const cascadeReason = `Step "${key}" exhausted reflexive retries; dependent invalidated by cascade`;
-          let rollbackResult;
           let blocked = [];
           if (input.autoRollback !== false && outcome.baselineTree) {
-            const rb = await restoreGitCheckpoint(cwd, outcome.baselineTree);
-            rollbackResult = { rolledBackToTree: outcome.baselineTree, ok: rb.ok };
+            const rollbackResult = await autoRollbackStep(
+              cwd,
+              outcome.step,
+              outcome.baselineTree,
+              input.autoRollback === true
+            );
+            const rb = { ok: rollbackResult.ok };
             const patched2 = updateStepLedger(cwd, (ledger) => {
               const entry = ledger.steps[key];
               if (!entry) return { step: void 0, blocked: [] };
@@ -16138,7 +16324,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
               ok: false,
               verified: false,
               reflex: outcome.reflex,
-              ...rollbackResult ? { rollback: rollbackResult } : {},
+              rollback: rollbackResult,
               step: patched2.step ?? outcome.step,
               strategy: strategyPayload(strategy2),
               ...blocked.length > 0 ? { blocked } : {}
@@ -18480,7 +18666,7 @@ var DECISION_POINT_REGISTRY = Object.freeze([
     evidence: ["F-02", "F-03"],
     premises: ["PM-05"],
     blockingCondition: null,
-    notes: "System-array carrier and checkpoint reinjection measured (F-02, F-03); channel exclusivity unproven (PM-05). Unwired: the measured `session.hook('context')` payload carries `sessionID`, `model`, `system` (text parts), `messages`, `options`, `agent` and `tools` \u2014 no candidate list with `id`/`score`/`justification`, which is the adapter's only input. Constructing it there could pass nothing but `undefined` and record `memory.source.absent` on every request, so it stays library code until a measured surface carries the candidates it ranks. Memory TEXT crossing in `system` is the carrier, not a candidate source, and is not read as one."
+    notes: "System-array carrier and checkpoint reinjection measured (F-02, F-03); channel exclusivity unproven (PM-05). Unwired: the measured `session.hook('context')` payload carries `sessionID`, `model`, `system` (text parts), `messages`, `options`, `agent` and `tools` \u2014 no candidate list with `id`/`score`/`justification`, which is the adapter's only input. Constructing it there could pass nothing but `undefined` and record `memory.source.absent` on every request. Its adapter was removed in 2.10: no measured surface carries the candidates it ranks. Memory TEXT crossing in `system` is the carrier, not a candidate source, and is not read as one."
   }),
   Object.freeze({
     id: "P5",
@@ -18510,7 +18696,7 @@ var DECISION_POINT_REGISTRY = Object.freeze([
     evidence: ["F-08"],
     premises: ["PM-07"],
     blockingCondition: null,
-    notes: "Prompt payload shape measured (F-08); populated prompt.agents was never observed (PM-07). Unwired: the prompt surface carries `prompt.agents`/`prompt.skills`, never the `{ id, score, justification }` candidate list this adapter ranks, so constructing it there would only record a permanent `council.source.absent` refusal. No measured surface carries council candidates; it stays library code until one does."
+    notes: "Prompt payload shape measured (F-08); populated prompt.agents was never observed (PM-07). Unwired: the prompt surface carries `prompt.agents`/`prompt.skills`, never the `{ id, score, justification }` candidate list this adapter ranks, so constructing it there would only record a permanent `council.source.absent` refusal. No measured surface carries council candidates; its adapter was removed in 2.10."
   }),
   Object.freeze({
     id: "P7",
@@ -18684,7 +18870,7 @@ import {
   unlinkSync as unlinkSync4,
   writeFileSync as writeFileSync7
 } from "node:fs";
-import { isAbsolute as isAbsolute5, parse, relative as relative2, resolve as resolve16, sep as sep8 } from "node:path";
+import { isAbsolute as isAbsolute5, parse, relative as relative3, resolve as resolve16, sep as sep8 } from "node:path";
 function assertNoSymlinkAncestors(filePath, { includeLeaf = true } = {}) {
   const absolute = resolve16(filePath);
   const root = parse(absolute).root;
@@ -18948,8 +19134,9 @@ function globToRegExp(pattern) {
 }
 function matchPermissionRule(rules, agentName2) {
   let matched;
+  const current = canonicalAgentName(agentName2);
   for (const [pattern, action] of Object.entries(rules)) {
-    if (globToRegExp(pattern).test(agentName2)) matched = action;
+    if (globToRegExp(canonicalAgentName(pattern)).test(current)) matched = action;
   }
   return matched;
 }
@@ -19000,7 +19187,7 @@ var ACTION_TOKENS = /* @__PURE__ */ new Set([
 var AGENT_KEYWORDS = Object.freeze({
   athena: ["plan", "planning", "architecture", "architect", "strategy", "spec", "requirements"],
   apollo: ["investigate", "investigation", "research", "discovery", "explore", "find", "search"],
-  hermes: [
+  brontes: [
     "api",
     "backend",
     "fastapi",
@@ -19597,7 +19784,7 @@ var AGENT_SKILL_FALLBACK = Object.freeze({
   athena: ["spec-driven-development", "verification-planning"],
   apollo: ["codemap"],
   themis: ["code-review-checklist", "security-hardening"],
-  hermes: ["incremental-implementation", "tdd-with-agents"],
+  brontes: ["incremental-implementation", "tdd-with-agents"],
   aphrodite: ["incremental-implementation", "visual-review-pipeline"],
   demeter: ["incremental-implementation", "tdd-with-agents"],
   iris: ["artifact-management", "git-workflow-and-versioning", "memory-bank"]
@@ -19680,7 +19867,7 @@ function localDecisionForTest(request, policy, reasonCode) {
   };
 }
 var DOMAIN_LEXICON = [
-  ["hermes", /\b(backend|api|endpoint|rest|graphql|microservice|server|servidor|webhook)\b/i],
+  ["brontes", /\b(backend|api|endpoint|rest|graphql|microservice|server|servidor|webhook)\b/i],
   ["demeter", /\b(database|schema|migration|sql|postgres|sqlite|banco de dados|persist)\w*/i],
   ["aphrodite", /\b(frontend|ui|dashboard|tela|component|componente|layout|acessibilidade)\b/i],
   [
@@ -19719,7 +19906,7 @@ function requiresStructuredInterview(decision2) {
   const reasons = decision2.workflowGuidance?.deepWork.reasons ?? [];
   return reasons.some((reason) => HIGH_RISK_DEEPWORK_REASONS.has(reason));
 }
-var STRUCTURED_INTERVIEW_GUIDANCE = "\n\n[Parallel pre-exec structured interview required BEFORE dispatch: this request is refine-recommended and multi-domain/high-risk. Use the native `question` tool to run a structured interview BEFORE dispatching any worker, then persist the outcome to the deepwork plan.json fields decisions_needed / done_when / out_of_scope and append journal.ndjson events (recordInterviewOutcome). No step depending on that spec may launch while decisions remain pending \u2014 the deepwork launch guard fails closed.]";
+var STRUCTURED_INTERVIEW_GUIDANCE = "\n\n[Parallel pre-exec structured interview required BEFORE dispatch: this request is refine-recommended and multi-domain/high-risk. Use the native `question` tool to run a structured interview BEFORE dispatching any worker, then record the outcome with the `pantheon_deepwork` tool: decisions and done_when on init, each answer with resolve_decision. No step depending on that spec may launch while decisions remain pending \u2014 the deepwork launch guard fails closed.]";
 var CONCERN_MARKERS = [
   // EN + PT: fix / improve / redesign / create / refactor / add
   "corrigir",
@@ -20301,10 +20488,10 @@ function parseWorkflowManifest(data, options = {}) {
   let entryAgent = "";
   if (typeof data.entryAgent !== "string" || data.entryAgent === "") {
     errors.push("entryAgent: must be a non-empty string");
-  } else if (!agents.has(data.entryAgent) && !archetypes.has(data.entryAgent)) {
+  } else if (!agents.has(canonicalAgentName(data.entryAgent)) && !archetypes.has(data.entryAgent)) {
     errors.push(`entryAgent: unknown agent '${data.entryAgent}'`);
   } else {
-    entryAgent = data.entryAgent;
+    entryAgent = canonicalAgentName(data.entryAgent);
   }
   const inputs = parseInputs(data.inputs, errors);
   const preconditions = parsePreconditions(data.preconditions, errors);
@@ -20434,7 +20621,7 @@ function parseStages(raw, errors, agents, archetypes) {
       errors.push(`stages[${i}]: exactly one of agent/archetype is required`);
       return;
     }
-    if (hasAgent && (typeof entry.agent !== "string" || !agents.has(entry.agent))) {
+    if (hasAgent && (typeof entry.agent !== "string" || !agents.has(canonicalAgentName(entry.agent)))) {
       errors.push(`stages[${i}].agent: unknown agent '${String(entry.agent)}'`);
       return;
     }
@@ -20785,7 +20972,7 @@ ${rawArgs.trim()}` : ""
 function normalizeDelegationAgent(agent) {
   if (typeof agent !== "string") return void 0;
   const normalized = agent.trim().toLowerCase();
-  return normalized === "" ? void 0 : normalized;
+  return normalized === "" ? void 0 : canonicalAgentName(normalized);
 }
 function isDelegationAllowed(callerAgent, targetAgent, permissionTask, options) {
   const caller = normalizeDelegationAgent(callerAgent);
@@ -20798,7 +20985,7 @@ function isDelegationAllowed(callerAgent, targetAgent, permissionTask, options) 
   }
   if (!PANTHEON_AGENTS.has(caller)) return false;
   if (caller === "zeus") return true;
-  return (caller === "athena" || caller === "hermes") && target === "apollo";
+  return (caller === "athena" || caller === "brontes") && target === "apollo";
 }
 function targetFromTool(tool2, args) {
   if (args === null || typeof args !== "object") return void 0;
@@ -20994,7 +21181,7 @@ function createEnforcementGuard(input) {
     if (!blockedTools.has(hook.tool)) return;
     if (!input.getReadOnlySessions().has(hook.sessionID)) return;
     throw new Error(
-      `${prefix}: session ${hook.sessionID} is READ-ONLY \u2014 tool "${hook.tool}" is denied. This session was delegated for investigation only (read-only agent); it cannot modify files, run commands, or spawn subagents. If a write result is needed, dispatch a write-capable agent (e.g. hermes, aphrodite) with native task() instead.`
+      `${prefix}: session ${hook.sessionID} is READ-ONLY \u2014 tool "${hook.tool}" is denied. This session was delegated for investigation only (read-only agent); it cannot modify files, run commands, or spawn subagents. If a write result is needed, dispatch a write-capable agent (e.g. brontes, aphrodite) with native task() instead.`
     );
   };
 }
@@ -21002,7 +21189,7 @@ function createEnforcementGuard(input) {
 // src/pantheon/edit-guardrails.ts
 import { execFile as execFile5 } from "node:child_process";
 import { existsSync as existsSync20, readFileSync as readFileSync21 } from "node:fs";
-import { dirname as dirname13, extname, relative as relative3, resolve as resolve19 } from "node:path";
+import { dirname as dirname13, extname, relative as relative4, resolve as resolve19 } from "node:path";
 import { promisify as promisify5 } from "node:util";
 
 // src/pantheon/j1-approvals.ts
@@ -21822,7 +22009,7 @@ function parseGitDiffChangedLines(diffText) {
   return changed;
 }
 async function resolveChangedLinesVsHead(projectRoot, absFile, runner) {
-  const rel = relative3(projectRoot, absFile);
+  const rel = relative4(projectRoot, absFile);
   if (!rel || rel.startsWith("..")) return null;
   const tracked = await runner("git", ["ls-files", "--error-unmatch", rel], {
     cwd: projectRoot,
@@ -21924,7 +22111,7 @@ async function runPostEditLint(filePath, options = {}) {
   const ext = extname(absFile).toLowerCase();
   const projectRoot = findProjectRoot(absFile, options.cwd ?? process.cwd());
   const runner = options.runner ?? defaultExecRunner;
-  const rel = relative3(projectRoot, absFile) || absFile;
+  const rel = relative4(projectRoot, absFile) || absFile;
   let linterName = "";
   let diagnostics = [];
   if (JS_TS_EXTS.has(ext)) {
@@ -22190,7 +22377,7 @@ function createReadEnhancer() {
 import { execFile as execFile6, spawn } from "node:child_process";
 import { existsSync as existsSync21, readFileSync as readFileSync22 } from "node:fs";
 import { createConnection } from "node:net";
-import { basename as basename7, dirname as dirname14, extname as extname2, join as join23, relative as relative4, resolve as resolve20 } from "node:path";
+import { basename as basename7, dirname as dirname14, extname as extname2, join as join23, relative as relative5, resolve as resolve20 } from "node:path";
 import { pathToFileURL as pathToFileURL2 } from "node:url";
 import { promisify as promisify6 } from "node:util";
 var execFileAsync6 = promisify6(execFile6);
@@ -22551,7 +22738,7 @@ function findNearestTsConfig(filePath, stopDir) {
 }
 function parseTscOutput(output, absFile, cwd) {
   const items = [];
-  const targetRel = relative4(cwd, absFile).replace(/\\/g, "/");
+  const targetRel = relative5(cwd, absFile).replace(/\\/g, "/");
   const targetBase = basename7(absFile);
   const TSC_LINE_RE = /^(.+?)\((\d+),(\d+)\):\s+(error|warning)\s+(TS\d+):\s+(.+)$/;
   for (const rawLine of output.split(/\r?\n/)) {
@@ -22594,7 +22781,7 @@ function parsePyrightJson(output, absFile) {
   }
 }
 function formatDiagnosticsBlock(absFile, cwd, items) {
-  const rel = relative4(cwd, absFile) || basename7(absFile);
+  const rel = relative5(cwd, absFile) || basename7(absFile);
   const shown = items.slice(0, MAX_DIAGNOSTICS);
   const lines = shown.map(
     (d) => `  ${rel}:${d.line}:${d.column} ${d.severity}${d.code ? ` ${d.code}` : ""}: ${d.message}`
@@ -22622,7 +22809,7 @@ async function runPostEditDiagnostics(filePath, options = {}) {
         timeoutMs
       });
       getSharedBus().emit("lsp:diagnostics", {
-        file: relative4(cwd, absFile) || absFile,
+        file: relative5(cwd, absFile) || absFile,
         source: "lsp-stdio",
         count: lspItems.length,
         errors: lspItems.filter((d) => d.severity === "error").length,
@@ -22640,7 +22827,7 @@ async function runPostEditDiagnostics(filePath, options = {}) {
         timeoutMs
       });
       getSharedBus().emit("lsp:diagnostics", {
-        file: relative4(cwd, absFile) || absFile,
+        file: relative5(cwd, absFile) || absFile,
         source: "lsp-tcp",
         count: tcpItems.length,
         errors: tcpItems.filter((d) => d.severity === "error").length,
@@ -22669,7 +22856,7 @@ async function runPostEditDiagnostics(filePath, options = {}) {
       const items = parseTscOutput(`${res.stdout}
 ${res.stderr}`, absFile, cwd);
       getSharedBus().emit("lsp:diagnostics", {
-        file: relative4(cwd, absFile) || absFile,
+        file: relative5(cwd, absFile) || absFile,
         source: "typescript",
         count: items.length,
         errors: items.filter((d) => d.severity === "error").length,
@@ -22683,7 +22870,7 @@ ${res.stderr}`, absFile, cwd);
       const res = await runner(pyrightBin, ["--outputjson", absFile], { cwd, timeoutMs });
       const items = parsePyrightJson(res.stdout, absFile);
       getSharedBus().emit("lsp:diagnostics", {
-        file: relative4(cwd, absFile) || absFile,
+        file: relative5(cwd, absFile) || absFile,
         source: "pyright",
         count: items.length,
         errors: items.filter((d) => d.severity === "error").length,
@@ -23469,8 +23656,8 @@ function isMissing(error) {
   return MISSING_CODES.has(errorCode(error));
 }
 function isWithin2(root, target) {
-  const relative8 = path3.relative(root, target);
-  return relative8 === "" || !relative8.startsWith(`..${path3.sep}`) && relative8 !== ".." && !path3.isAbsolute(relative8);
+  const relative9 = path3.relative(root, target);
+  return relative9 === "" || !relative9.startsWith(`..${path3.sep}`) && relative9 !== ".." && !path3.isAbsolute(relative9);
 }
 function resolveExistingPrefix(absolute) {
   let cursor = path3.resolve(absolute);
@@ -23496,8 +23683,8 @@ function resolveExistingPrefix(absolute) {
   return void 0;
 }
 function toGuardForm(resolvedAbsolute, rootReal) {
-  const relative8 = isWithin2(rootReal, resolvedAbsolute) ? path3.relative(rootReal, resolvedAbsolute) : resolvedAbsolute;
-  return relative8.split(path3.sep).join("/");
+  const relative9 = isWithin2(rootReal, resolvedAbsolute) ? path3.relative(rootReal, resolvedAbsolute) : resolvedAbsolute;
+  return relative9.split(path3.sep).join("/");
 }
 function canonicalProjectRoot(projectRoot) {
   try {
@@ -23535,7 +23722,7 @@ function createGuardPathResolver(projectRoot) {
 var import_paths = __toESM(require_paths(), 1);
 import { constants as constants3, existsSync as existsSync23, realpathSync as realpathSync12 } from "node:fs";
 import { open as open3 } from "node:fs/promises";
-import { isAbsolute as isAbsolute7, join as join25, relative as relative5, resolve as resolve22, sep as sep10 } from "node:path";
+import { isAbsolute as isAbsolute7, join as join25, relative as relative6, resolve as resolve22, sep as sep10 } from "node:path";
 import { DatabaseSync as DatabaseSync4 } from "node:sqlite";
 var GUI_RPC_ID = "pantheon.bridge";
 var GUI_RPC_METHODS = Object.freeze([
@@ -23881,7 +24068,7 @@ function isAllowedArtifactFilePath(normalized) {
   return import_paths.ARTIFACT_FILE_EXTENSIONS.some((extension) => lower.endsWith(extension));
 }
 function resolvedWorkspaceRelativePath(workspaceReal, resolved) {
-  const rel = relative5(workspaceReal, resolved);
+  const rel = relative6(workspaceReal, resolved);
   if (rel.length === 0 || rel === ".." || rel.startsWith(`..${sep10}`) || isAbsolute7(rel)) {
     return void 0;
   }
@@ -29094,7 +29281,7 @@ function resolveActivePreset({
 function buildResolved(defs, name, source, rawFile) {
   const def = defs[name] || {};
   const overrides = rawFile && typeof rawFile === "object" ? rawFile.overrides : null;
-  const agentOverrides = overrides?.agents ?? {};
+  const agentOverrides = canonicalAgentRecord(overrides?.agents ?? {});
   const providerOverrides = overrides?.providers ?? {};
   let vision = def.vision ?? null;
   if (overrides && Object.hasOwn(overrides, "vision")) {
@@ -29183,7 +29370,7 @@ function readPresetFile(candidate, fileSystem = { openSync: openSync5, fstatSync
 }
 function parseOverrides(value, warnings, rejected2) {
   const parsed = {};
-  for (const [agent, raw] of Object.entries(value)) {
+  for (const [agent, raw] of Object.entries(canonicalAgentRecord(value))) {
     if (!KNOWN_AGENTS_SET.has(agent)) {
       warnings.push(
         "Override entry ignored for an unsupported agent; use one of the canonical Pantheon agent IDs."
@@ -29319,7 +29506,7 @@ function readModelConfiguration(options = {}) {
   return { overrides, legacyPresetMarker, warnings };
 }
 function applyModelOverride(agent, override) {
-  if (!KNOWN_AGENTS_SET.has(agent.id) || !override || !isSupportedModelChoice(override.model, override.variant)) {
+  if (!KNOWN_AGENTS_SET.has(canonicalAgentName(agent.id)) || !override || !isSupportedModelChoice(override.model, override.variant)) {
     return;
   }
   const separator = override.model.indexOf("/");
@@ -29338,8 +29525,7 @@ function applyModelOverride(agent, override) {
 }
 function applyModelOverrides(draft, overrides) {
   for (const agent of draft.list()) {
-    if (!KNOWN_AGENTS_SET.has(agent.id)) continue;
-    const override = overrides[agent.id];
+    const override = overrides[canonicalAgentName(agent.id)];
     if (!override) continue;
     draft.update(agent.id, (current) => applyModelOverride(current, override));
   }
@@ -29388,7 +29574,7 @@ function subagentDispatchTarget(event, isAllowedNonCanonicalTarget2) {
   if (!isRecord24(input)) return void 0;
   const agent = input.agent;
   if (typeof agent !== "string") return void 0;
-  const normalized = agent.trim().toLowerCase();
+  const normalized = canonicalAgentName(agent.trim().toLowerCase());
   if (PANTHEON_AGENTS.has(normalized)) return normalized;
   if (DENIED_DELEGATION_TARGETS.has(normalized)) return void 0;
   return isAllowedNonCanonicalTarget2?.(normalized) === true ? normalized : void 0;
@@ -31261,7 +31447,7 @@ ${layers.history.map((h) => h.trim()).join("\n\n")}`
 
 // src/pantheon/reproduction-gate.ts
 var MUTATING_TOOLS = /* @__PURE__ */ new Set(["edit", "write", "hashline_edit", "ast_rewrite", "patch"]);
-var BUGFIX_GATED_AGENTS = /* @__PURE__ */ new Set(["hermes"]);
+var BUGFIX_GATED_AGENTS = /* @__PURE__ */ new Set(["brontes"]);
 function isTestOrReproFile(filePath) {
   const norm = filePath.replace(/\\/g, "/").toLowerCase();
   if (!norm) return false;
@@ -31294,7 +31480,9 @@ function findActiveBugfixStep(cwd, agent, explicitStepKey) {
 function evaluateReproductionGate(params) {
   const toolName = params.tool.trim().toLowerCase();
   if (!MUTATING_TOOLS.has(toolName)) return { allowed: true };
-  const normalizedAgent = (params.agent ?? "").trim().toLowerCase().replace(/^@/, "");
+  const normalizedAgent = canonicalAgentName(
+    (params.agent ?? "").trim().toLowerCase().replace(/^@/, "")
+  );
   if (!BUGFIX_GATED_AGENTS.has(normalizedAgent)) return { allowed: true };
   const activeStep = findActiveBugfixStep(params.cwd, normalizedAgent, params.stepKey);
   if (!activeStep) return { allowed: true };
@@ -33382,7 +33570,7 @@ function createAgentForgeTool(fallbackDir) {
           return jsonResult5({ ok: true, removed: true, name });
         }
         if (action === "create") {
-          if (PANTHEON_AGENTS.has(name) && input.allowOverrideCanonical !== true) {
+          if (PANTHEON_AGENTS.has(canonicalAgentName(name)) && input.allowOverrideCanonical !== true) {
             return jsonResult5({
               ok: false,
               error: `"${name}" is a canonical Pantheon agent. Pass allowOverrideCanonical: true only if you intentionally want a project-local override.`
@@ -33467,7 +33655,7 @@ function createAgentForgeTool(fallbackDir) {
 
 // src/pantheon/ast-tools.ts
 import { readdirSync as readdirSync10, readFileSync as readFileSync30, statSync as statSync10, writeFileSync as writeFileSync13 } from "node:fs";
-import { extname as extname3, join as join37, relative as relative6, resolve as resolve29 } from "node:path";
+import { extname as extname3, join as join37, relative as relative7, resolve as resolve29 } from "node:path";
 var SKIP_DIRS = /* @__PURE__ */ new Set([".git", "node_modules", ".pantheon", ".venv", "dist", "build"]);
 var SUPPORTED_EXTS = /* @__PURE__ */ new Set([
   ".ts",
@@ -33774,7 +33962,7 @@ function createAstTools(fallbackDir) {
         const files = collectFiles(targetAbs);
         const results = [];
         for (const f of files) {
-          const rel = relative6(resolve29(cwd), f).replace(/\\/g, "/") || f;
+          const rel = relative7(resolve29(cwd), f).replace(/\\/g, "/") || f;
           for (const m of findAstMatchesInFile(f, rel, pattern)) {
             results.push({
               file: m.file,
@@ -33849,7 +34037,7 @@ function createAstTools(fallbackDir) {
         const previews = [];
         let totalReplacements = 0;
         for (const f of files) {
-          const rel = relative6(resolve29(cwd), f).replace(/\\/g, "/") || f;
+          const rel = relative7(resolve29(cwd), f).replace(/\\/g, "/") || f;
           const spans = findAstMatchesInFile(f, rel, pattern);
           if (spans.length === 0) continue;
           const original = readFileSync30(f, "utf8");
@@ -33890,7 +34078,7 @@ function createAstTools(fallbackDir) {
 // src/pantheon/codemap-tools.ts
 import { createHash as createHash15 } from "node:crypto";
 import { existsSync as existsSync30, mkdirSync as mkdirSync18, readdirSync as readdirSync11, readFileSync as readFileSync31, realpathSync as realpathSync14, statSync as statSync11 } from "node:fs";
-import { extname as extname4, join as join38, relative as relative7, resolve as resolve30, sep as sep13 } from "node:path";
+import { extname as extname4, join as join38, relative as relative8, resolve as resolve30, sep as sep13 } from "node:path";
 import { DatabaseSync as DatabaseSync6 } from "node:sqlite";
 var IGNORED_DIRS = /* @__PURE__ */ new Set([
   ".git",
@@ -34221,7 +34409,7 @@ function createCodemapTools(fallbackDir) {
             const ext = extname4(filePath).toLowerCase();
             const lang = SUPPORTED_EXT_LANG[ext];
             if (!lang) continue;
-            const relFile = relative7(canonicalRoot, filePath).replace(/\\/g, "/");
+            const relFile = relative8(canonicalRoot, filePath).replace(/\\/g, "/");
             const content = readFileSync31(filePath, "utf8");
             const hash = createHash15("sha256").update(content).digest("hex");
             const existing = db.prepare("SELECT hash FROM code_files WHERE path = ?").get(relFile);
@@ -34251,7 +34439,7 @@ function createCodemapTools(fallbackDir) {
             ).run(relFile, hash, lang, nowIso);
             indexed += 1;
           }
-          const pruned = st.isFile() ? 0 : pruneMissingFilesInScope(db, canonicalRoot, relative7(canonicalRoot, targetPath));
+          const pruned = st.isFile() ? 0 : pruneMissingFilesInScope(db, canonicalRoot, relative8(canonicalRoot, targetPath));
           return jsonResult7({
             ok: true,
             indexed,
@@ -37270,7 +37458,7 @@ async function readV2ActivePresetRaw(path6, label, fileSystem = {
   }
 }
 function normalizeAgentName2(value) {
-  return value.trim().toLowerCase();
+  return canonicalAgentName(value.trim().toLowerCase());
 }
 function validateAgent(agent) {
   const normalized = normalizeAgentName2(agent);
@@ -37363,6 +37551,7 @@ function ensureActivePresetShape(raw, fallbackPreset) {
   if (overrides.agents === void 0 || overrides.agents === null || typeof overrides.agents !== "object" || Array.isArray(overrides.agents)) {
     overrides.agents = {};
   }
+  overrides.agents = canonicalAgentRecord(overrides.agents);
   return out;
 }
 function defaultFallbackPreset() {
@@ -37517,8 +37706,10 @@ async function resolvePerAgentStatus(options) {
       if (merged?.model) {
         model = merged.model;
         effort = merged.reasoning_effort ?? merged.variant;
-        const fileOverrides = resolved.overrides?.agents;
-        if (resolved.source === "file" && fileOverrides && Object.hasOwn(fileOverrides, key)) {
+        const fileOverrides = canonicalAgentRecord(
+          resolved.overrides?.agents ?? {}
+        );
+        if (resolved.source === "file" && Object.hasOwn(fileOverrides, key)) {
           origin = "override";
         } else if (resolved.source === "env") {
           origin = "env";
@@ -38057,7 +38248,7 @@ function createReviewVerdictTool(sessionDomain, options) {
         summary: { type: "string", description: "Concise review verdict summary" },
         targetAgent: {
           type: "string",
-          description: "Specialist agent responsible for remediation (e.g. hermes, aphrodite)"
+          description: "Specialist agent responsible for remediation (e.g. brontes, aphrodite)"
         },
         stepKey: { type: "string", description: "Optional associated step-ledger key" },
         reviewId: {
@@ -38128,7 +38319,7 @@ function createReviewVerdictTool(sessionDomain, options) {
       const canApprove = reconciled.canApprove;
       const intentMismatch = reconciled.intentMismatch;
       const reconciliationBlockReason = shouldEnforceReconciliation || rawVerdict === "BLOCK" ? reconciled.blockReason : void 0;
-      const targetAgent = typeof input.targetAgent === "string" && input.targetAgent.trim() ? input.targetAgent.trim().replace(/^@/, "") : "hermes";
+      const targetAgent = typeof input.targetAgent === "string" && input.targetAgent.trim() ? input.targetAgent.trim().replace(/^@/, "") : "brontes";
       const findings = normalizeFindings(input.findings);
       const ctxRec = context ?? {};
       const sessionID = typeof ctxRec.sessionID === "string" ? ctxRec.sessionID : void 0;
@@ -38377,7 +38568,7 @@ function createStrategyTool(fallbackDir) {
         task: { type: "string", description: "Task text used to rank playbook excerpt rules" },
         strategyId: {
           type: "string",
-          description: 'Stable strategy identity (e.g. "hermes:feature" or a decomposition name)'
+          description: 'Stable strategy identity (e.g. "brontes:feature" or a decomposition name)'
         },
         agent: { type: "string", description: "Owning specialist agent" },
         success: { type: "boolean", description: "Whether the step succeeded" },
@@ -39328,6 +39519,18 @@ function transformAgents(draft) {
   try {
     const roster = readCanonicalRoster();
     const rosterIds = new Set(Object.keys(roster));
+    const provisioned = { ...roster };
+    for (const [legacy, current] of Object.entries(LEGACY_AGENT_NAMES)) {
+      const def = roster[current];
+      if (def && !roster[legacy]) {
+        provisioned[legacy] = {
+          ...def,
+          name: legacy,
+          description: `Legacy name of ${current}; removed in 3.0.`,
+          hidden: true
+        };
+      }
+    }
     if (rosterIds.size === 0) {
       markUnsupported("agent-transform-roster");
     }
@@ -39356,7 +39559,7 @@ function transformAgents(draft) {
       }
     } catch {
     }
-    for (const [id, def] of Object.entries(roster)) {
+    for (const [id, def] of Object.entries(provisioned)) {
       if (!seenIds.has(id) && typeof draft.update === "function") {
         try {
           draft.update(id, (current) => {
@@ -39365,6 +39568,7 @@ function transformAgents(draft) {
             current.name = def.name ?? id;
             current.description = def.description ?? "";
             current.mode = id === "zeus" ? "primary" : def.mode ?? "subagent";
+            if (def.hidden === true) current.hidden = true;
             if (def.temperature !== void 0) {
               current.temperature = def.temperature;
               const req = current.request;
@@ -39378,7 +39582,7 @@ function transformAgents(draft) {
                 req.body.reasoning_effort = def.reasoning_effort;
               }
             }
-            const override = rosterOverrides[id];
+            const override = rosterOverrides[canonicalAgentName(id)];
             if (override) {
               applyModelOverride(current, override);
             }
@@ -39397,7 +39601,7 @@ function transformAgents(draft) {
     }
     if (typeof draft.update === "function") {
       for (const agent of agents) {
-        if (!agent?.id || !rosterIds.has(agent.id)) continue;
+        if (!agent?.id || !rosterIds.has(canonicalAgentName(agent.id))) continue;
         try {
           draft.update(agent.id, (current) => {
             try {
@@ -39436,7 +39640,7 @@ var CANONICAL_SLASH_COMMANDS = [
   },
   {
     name: "pantheon-teamwork",
-    description: "Tiered teamwork orchestration: pre-exec interview, dynamic routing, blind-ballot council (alias: /teamwork)",
+    description: "Coordinated team work: one tracked plan, isolated workers and reviewed merges (alias: /teamwork)",
     aliases: ["teamwork"]
   },
   {

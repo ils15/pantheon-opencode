@@ -1,6 +1,6 @@
 {
   "name": "pantheon-opencode",
-  "version": "2.9.0",
+  "version": "2.10.0",
   "description": "Multi-agent orchestration for OpenCode — 8 canonical agents + on-demand ephemeral workers, TDD, Themis review gates.",
   "type": "module",
   "workspaces": [
@@ -50,6 +50,7 @@
     "engine:check": "node scripts/validate-node-engine-policy.mjs",
     "check:generated": "npm run check:roster && npm run check:routing-skills && npm run check:tui-dist && npm run check:decision-router && npm run check:plugin && node scripts/build-agents-md.mjs --check && npm run check:workflows",
     "check:workflows": "node scripts/validate-workflows.mjs",
+    "check:unwired": "node scripts/check-unwired-modules.mjs",
     "check:tui-dist": "node scripts/check-tui-dist.mjs",
     "check:plugin": "node scripts/build-plugin.mjs --check",
     "package:validate": "node scripts/validate-package.mjs && npm run engine:check && npm run check:generated",
@@ -122,6 +123,7 @@
     "src/plugins/tui/**",
     "!src/plugins/tui/node_modules/**",
     "src/skills/**",
+    "integrations/**",
     "prompts/**",
     "!**/__pycache__/**",
     "!**/*.pyc"
@@ -134,24 +136,25 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.14",
-    "@commitlint/cli": "21.2.4",
-    "@commitlint/config-conventional": "21.2.4",
-    "@opencode/plugin": "2.4.1",
+    "@biomejs/biome": "2.6.11",
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
+    "@opencode/plugin": "2.6.6",
     "ajv": "8.20.0",
     "esbuild": "0.28.2",
-    "tsx": "4.23.15",
-    "typescript": "7.0.2"
+    "tsx": "4.23.16",
+    "typescript": "7.1.2"
   },
   "overrides": {
     "@babel/core": "7.29.7",
     "cross-spawn": "7.1.2",
     "glob": "15.0.3",
     "minimatch": "11.0.12",
+    "parse5": "8.1.1",
     "seroval": "1.9.1",
     "solid-js": "1.9.12",
     "tar": "8.1.6",
-    "rolldown": "1.2.7",
+    "rolldown": "1.5.1",
     "toml": "5.0.1",
     "zod": "4.6.7"
   },

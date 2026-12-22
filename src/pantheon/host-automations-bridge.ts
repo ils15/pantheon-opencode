@@ -107,8 +107,7 @@ export type HostAutomationTrigger =
   | { readonly type: 'every'; readonly every: string; readonly tz?: string }
 
 export type HostAutomationPromptTarget =
-  | { readonly session: string }
-  | { readonly subagent: string }
+  { readonly session: string } | { readonly subagent: string }
 
 export type HostAutomationAction =
   | {

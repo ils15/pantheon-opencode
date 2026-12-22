@@ -84,7 +84,7 @@ const AGENT_SKILL_FALLBACK: Readonly<Record<string, readonly string[]>> = Object
   athena: ['spec-driven-development', 'verification-planning'],
   apollo: ['codemap'],
   themis: ['code-review-checklist', 'security-hardening'],
-  hermes: ['incremental-implementation', 'tdd-with-agents'],
+  brontes: ['incremental-implementation', 'tdd-with-agents'],
   aphrodite: ['incremental-implementation', 'visual-review-pipeline'],
   demeter: ['incremental-implementation', 'tdd-with-agents'],
   iris: ['artifact-management', 'git-workflow-and-versioning', 'memory-bank'],
@@ -226,7 +226,7 @@ export function localDecisionForTest(
 
 /** Deterministic lexicon mapping the request to canonical domain labels. */
 const DOMAIN_LEXICON: ReadonlyArray<readonly [string, RegExp]> = [
-  ['hermes', /\b(backend|api|endpoint|rest|graphql|microservice|server|servidor|webhook)\b/i],
+  ['brontes', /\b(backend|api|endpoint|rest|graphql|microservice|server|servidor|webhook)\b/i],
   ['demeter', /\b(database|schema|migration|sql|postgres|sqlite|banco de dados|persist)\w*/i],
   ['aphrodite', /\b(frontend|ui|dashboard|tela|component|componente|layout|acessibilidade)\b/i],
   [
@@ -278,9 +278,8 @@ export function requiresStructuredInterview(decision: TurnDecision | null | unde
 export const STRUCTURED_INTERVIEW_GUIDANCE =
   '\n\n[Parallel pre-exec structured interview required BEFORE dispatch: ' +
   'this request is refine-recommended and multi-domain/high-risk. Use the native `question` tool ' +
-  'to run a structured interview BEFORE dispatching any worker, then persist the outcome to the ' +
-  'deepwork plan.json fields decisions_needed / done_when / out_of_scope and append journal.ndjson ' +
-  'events (recordInterviewOutcome). No step depending on that spec may launch while decisions ' +
+  'to run a structured interview BEFORE dispatching any worker, then record the outcome with the ' +
+  '`pantheon_deepwork` tool: decisions and done_when on init, each answer with resolve_decision. No step depending on that spec may launch while decisions ' +
   'remain pending — the deepwork launch guard fails closed.]'
 
 /**

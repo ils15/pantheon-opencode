@@ -9,12 +9,9 @@ import { wireCockpitBusRecorder } from '../src/pantheon/cockpit-events.ts'
 import {
   buildBoardInteractionGraph,
   buildCockpitSnapshot,
-  formatBestOfNOutcome,
   formatCockpitReplayArtifact,
   formatGanttBar,
-  formatGateMatrixGlyphs,
   formatStepDetail,
-  renderWorkMapLines,
   writeCockpitReplayArtifact,
 } from '../src/plugins/tui/src/cockpit-state.ts'
 
@@ -32,7 +29,7 @@ test('cockpit-state builds Overview, Swarm Gantt bars, Work Map, and Flightdeck 
           'step-auth': {
             stepKey: 'step-auth',
             objective: 'Implement OAuth PKCE handler',
-            agent: 'hermes',
+            agent: 'brontes',
             state: 'done',
             mutatedFiles: ['src/auth.ts'],
             lastMutationAt: 1000,
@@ -77,7 +74,7 @@ test('cockpit-state builds Overview, Swarm Gantt bars, Work Map, and Flightdeck 
         },
         {
           id: 'ses_c2',
-          agent: 'hermes',
+          agent: 'brontes',
           kind: 'oth',
           status: 'running',
           cost: 0.19,
@@ -90,7 +87,7 @@ test('cockpit-state builds Overview, Swarm Gantt bars, Work Map, and Flightdeck 
         {
           kind: 'lsp:diagnostics',
           timestamp: 4500,
-          agent: 'hermes',
+          agent: 'brontes',
           detail: 'src/auth.ts clean (0 errors)',
           severity: 'ok',
         },
@@ -106,22 +103,21 @@ test('cockpit-state builds Overview, Swarm Gantt bars, Work Map, and Flightdeck 
 
     assert.equal(snapshot.overview.contextPercent, 24)
     assert.equal(snapshot.overview.subagentCount, 2)
-    assert.ok(snapshot.overview.workMap.some((line) => line.includes('[Zeus]')))
 
     assert.equal(snapshot.swarm.rows.length, 2)
     assert.ok(snapshot.swarm.rows[0]?.ganttBar.includes('█'))
 
     assert.equal(snapshot.flightdeck.steps.length, 2)
     assert.equal(snapshot.flightdeck.logs.length, 2)
-    assert.ok(snapshot.flightdeck.gateSummary.includes('allowed'))
-    assert.match(formatGateMatrixGlyphs(3, 1, 1, 1), /■.*▣.*□.*✗/)
+    // Steps only: the two events and two subagents above must not be added in.
+    assert.equal(
+      snapshot.flightdeck.gateSummary,
+      '✓ 1 done (1 with receipt) · ◐ 1 in progress · ○ 0 pending · ✗ 0 blocked · ↺ 0 rolled back',
+    )
 
     const gantt = formatGanttBar(2000, 6000, 1000, 9000, 16)
     assert.equal(gantt.length, 16)
     assert.ok(gantt.includes('█'))
-
-    const mapLines = renderWorkMapLines({ subagents: 2, artifacts: 3, stepsDone: 1, stepsTotal: 2 })
-    assert.ok(mapLines.length >= 3)
 
     const replay = formatCockpitReplayArtifact(snapshot, new Date('2026-11-19T18:00:00Z'))
     assert.match(replay.filename, /^cockpit-replay-2026-11-19T18-00-00\.md$/)
@@ -164,13 +160,15 @@ test('wireCockpitBusRecorder persists PantheonBus events for cross-process TUI F
   try {
     getSharedBus().emit('review:verdict', {
       verdict: 'APPROVE_WITH_NOTES',
-      targetAgent: 'hermes',
+      targetAgent: 'brontes',
       summary: 'Looks clean with minor naming note',
       findingsCount: 1,
       timestamp: 12_345,
     })
     const snap = buildCockpitSnapshot({ workspaceDir: dir, children: [] })
-    assert.ok(snap.flightdeck.logs.some((e) => e.kind === 'review:verdict' && e.agent === 'hermes'))
+    assert.ok(
+      snap.flightdeck.logs.some((e) => e.kind === 'review:verdict' && e.agent === 'brontes'),
+    )
   } finally {
     stop()
     rmSync(dir, { recursive: true, force: true })
@@ -200,12 +198,12 @@ test('cockpit-state groups board messages into Goal -> Threads -> Workstreams ac
         workstream: 'backend',
         stepKey: 'step-oauth',
         from: 'zeus',
-        mentions: ['hermes'],
+        mentions: ['brontes'],
         tag: 'claim',
         body: 'Start PKCE flow',
         ephemeral: {
           role: 'oauth-worker',
-          baseAgent: 'hermes',
+          baseAgent: 'brontes',
           sessionID: 'ses_e1',
           worktreeDir: wt,
           status: 'running',
@@ -218,13 +216,13 @@ test('cockpit-state groups board messages into Goal -> Threads -> Workstreams ac
         threadId: 'thr-auth',
         replyToSeq: 1,
         stepKey: 'step-oauth',
-        from: 'hermes',
+        from: 'brontes',
         mentions: ['themis'],
         tag: 'handoff',
         body: 'Ready for review',
         ephemeral: {
           role: 'oauth-worker',
-          baseAgent: 'hermes',
+          baseAgent: 'brontes',
           sessionID: 'ses_e1',
           worktreeDir: wt,
           status: 'cleaned',
@@ -311,7 +309,7 @@ test('cockpit-state ranks attention queue decision > failure > review > stuck > 
         goal: 'Release v2.3',
         workstream: 'runtime',
         stepKey: 'step-watchdog',
-        from: 'hermes',
+        from: 'brontes',
         mentions: ['zeus'],
         tag: 'blocker',
         body: 'Watchdog timer leak on dispose',
@@ -486,16 +484,16 @@ test('buildBoardInteractionGraph extracts @mention edges, supports #seq replay c
         channel: 'swarm',
         threadId: 'th-1',
         from: 'zeus',
-        mentions: ['@hermes', 'hermes'],
+        mentions: ['@brontes', 'brontes'],
         tag: 'claim',
-        body: 'Claiming OAuth workstream for @hermes',
+        body: 'Claiming OAuth workstream for @brontes',
       },
       {
         seq: 11,
         timestamp: 2000,
         channel: 'swarm',
         threadId: 'th-1',
-        from: 'hermes',
+        from: 'brontes',
         mentions: [],
         replyToSeq: 10,
         tag: 'blocker',
@@ -516,10 +514,10 @@ test('buildBoardInteractionGraph extracts @mention edges, supports #seq replay c
 
     const fullGraph = buildBoardInteractionGraph(messages)
     assert.equal(fullGraph.edges.length, 3)
-    assert.deepEqual(fullGraph.nodes, ['zeus', 'hermes', 'themis'])
+    assert.deepEqual(fullGraph.nodes, ['zeus', 'brontes', 'themis'])
     assert.equal(fullGraph.maxSeq, 12)
-    assert.equal(fullGraph.edgeCountByPair['zeus->hermes'], 1)
-    assert.equal(fullGraph.edgeCountByPair['hermes->themis'], 1)
+    assert.equal(fullGraph.edgeCountByPair['zeus->brontes'], 1)
+    assert.equal(fullGraph.edgeCountByPair['brontes->themis'], 1)
     assert.equal(fullGraph.edgeCountByPair['themis->zeus'], 1)
     assert.equal(fullGraph.edges[1]?.replyToSeq, 10)
     assert.equal(fullGraph.edges[1]?.tag, 'blocker')
@@ -536,11 +534,11 @@ test('buildBoardInteractionGraph extracts @mention edges, supports #seq replay c
     assert.equal(snapshot.interactions.edges.length, 3)
 
     const replay = formatCockpitReplayArtifact(snapshot, new Date('2026-11-27T00:00:00Z'))
-    assert.match(replay.markdown, /zeus->>hermes: #10 \[claim\]/)
-    assert.match(replay.markdown, /hermes->>themis: #11 \[blocker\] \(re:#10\)/)
+    assert.match(replay.markdown, /zeus->>brontes: #10 \[claim\]/)
+    assert.match(replay.markdown, /brontes->>themis: #11 \[blocker\] \(re:#10\)/)
     assert.match(replay.markdown, /themis->>zeus: #12 \[done\] \(re:#11\)/)
     assert.match(replay.markdown, /## @mention Interaction Graph \(#seq Causal Replay\)/)
-    assert.match(replay.markdown, /\*\*@hermes → @themis\*\*/)
+    assert.match(replay.markdown, /\*\*@brontes → @themis\*\*/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -562,15 +560,15 @@ test('computeTidyDagLayout builds 3+ level tree with zero node overlap', async (
   const { computeTidyDagLayout } = await import('../src/plugins/tui/src/cockpit-state.ts')
   const layout = computeTidyDagLayout({
     events: [
-      { kind: 'subagent:start', parentAgent: 'zeus', agent: 'hermes', status: 'running' },
+      { kind: 'subagent:start', parentAgent: 'zeus', agent: 'brontes', status: 'running' },
       { kind: 'subagent:start', parentAgent: 'zeus', agent: 'athena', status: 'done' },
-      { kind: 'ephemeral:worker', baseAgent: 'hermes', role: 'ephemeral-auth', status: 'running' },
-      { kind: 'ephemeral:worker', baseAgent: 'hermes', role: 'ephemeral-db', status: 'done' },
+      { kind: 'ephemeral:worker', baseAgent: 'brontes', role: 'ephemeral-auth', status: 'running' },
+      { kind: 'ephemeral:worker', baseAgent: 'brontes', role: 'ephemeral-db', status: 'done' },
       { kind: 'ephemeral:worker', baseAgent: 'ephemeral-auth', role: 'themis', status: 'blocked' },
     ],
     messages: [
-      { seq: 1, from: 'zeus', mentions: ['hermes'], tag: 'claim' },
-      { seq: 2, from: 'hermes', mentions: ['ephemeral-auth'], replyToSeq: 1, tag: 'claim' },
+      { seq: 1, from: 'zeus', mentions: ['brontes'], tag: 'claim' },
+      { seq: 2, from: 'brontes', mentions: ['ephemeral-auth'], replyToSeq: 1, tag: 'claim' },
       { seq: 3, from: 'ephemeral-auth', mentions: ['themis'], replyToSeq: 2, tag: 'blocker' },
     ],
     activeJobs: [{ agent: 'apollo', status: 'running' }],
@@ -620,11 +618,11 @@ test('computeRadialHubLayout centers zeus and places 3+ levels without node over
   )
   const tree = computeTidyDagLayout({
     events: [
-      { kind: 'subagent:start', parentAgent: 'zeus', agent: 'hermes', status: 'running' },
+      { kind: 'subagent:start', parentAgent: 'zeus', agent: 'brontes', status: 'running' },
       { kind: 'subagent:start', parentAgent: 'zeus', agent: 'athena', status: 'done' },
       { kind: 'subagent:start', parentAgent: 'zeus', agent: 'apollo', status: 'running' },
-      { kind: 'ephemeral:worker', baseAgent: 'hermes', role: 'eph-auth', status: 'running' },
-      { kind: 'ephemeral:worker', baseAgent: 'hermes', role: 'eph-db', status: 'done' },
+      { kind: 'ephemeral:worker', baseAgent: 'brontes', role: 'eph-auth', status: 'running' },
+      { kind: 'ephemeral:worker', baseAgent: 'brontes', role: 'eph-db', status: 'done' },
       { kind: 'ephemeral:worker', baseAgent: 'eph-auth', role: 'themis', status: 'blocked' },
     ],
   })
@@ -712,21 +710,21 @@ test('computeTidyDagLayout resolves stale running status, filters probe slugs, a
       },
       {
         kind: 'ephemeral:worker',
-        baseAgent: 'hermes',
-        agent: 'hermes',
+        baseAgent: 'brontes',
+        agent: 'brontes',
         stepKey: 'observability',
         detail: 'Audit telemetry',
         status: 'done',
       },
       {
         kind: 'ephemeral:worker',
-        baseAgent: 'hermes',
+        baseAgent: 'brontes',
         role: 'win-val-schema-probe',
         status: 'done',
       },
       {
         kind: 'ephemeral:worker',
-        baseAgent: 'hermes',
+        baseAgent: 'brontes',
         role: 'ephemeral-auth',
         detail: 'Implement passkey endpoint',
         status: 'done',
@@ -766,7 +764,7 @@ test('computeTidyDagLayout resolves stale running status, filters probe slugs, a
 const makeStep = (overrides = {}) => ({
   stepKey: 'step-audit',
   objective: 'Audit step token reporting',
-  agent: 'hermes',
+  agent: 'brontes',
   state: 'done',
   mutatedCount: 1,
   hasBaselineTree: false,
@@ -816,7 +814,7 @@ test('step ledger keeps explicit null distinct from absent token keys end-to-end
           'step-silent': {
             stepKey: 'step-silent',
             objective: 'Dispatched, host reported no usage',
-            agent: 'hermes',
+            agent: 'brontes',
             state: 'done',
             mutatedFiles: ['src/a.ts'],
             hops: 1,
@@ -853,136 +851,7 @@ test('step ledger keeps explicit null distinct from absent token keys end-to-end
   }
 })
 
-test('best-of-N outcome persisted on a step record surfaces in the step detail (winner, candidates, short receipt)', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pantheon-cockpit-bestofn-'))
-  try {
-    mkdirSync(join(dir, '.pantheon', 'ledger'), { recursive: true })
-    writeFileSync(
-      join(dir, '.pantheon', 'ledger', 'step-ledger.json'),
-      JSON.stringify({
-        version: 1,
-        steps: {
-          'step-bo': {
-            stepKey: 'step-bo',
-            objective: 'Best-of-N auth implementation',
-            agent: 'hermes',
-            state: 'done',
-            taskType: 'feature',
-            mutatedFiles: ['src/auth.ts'],
-            receiptId: 'rcpt_bo',
-            updatedAt: '2026-12-11T00:00:03.000Z',
-            bestOfN: {
-              ok: true,
-              status: 'elected',
-              reason: 'council_majority',
-              stepKey: 'step-bo',
-              winner: {
-                stepKey: 'step-bo-c1',
-                branch: 'feat/bo-c1',
-                diffHash: 'f00df00df00df00d',
-              },
-              candidates: [
-                {
-                  index: 0,
-                  stepKey: 'step-bo-c0',
-                  receiptHash: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-                  elected: false,
-                },
-                {
-                  index: 1,
-                  stepKey: 'step-bo-c1',
-                  receiptHash: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
-                  elected: true,
-                },
-                {
-                  index: 2,
-                  stepKey: 'step-bo-c2',
-                  receiptHash: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
-                  elected: false,
-                },
-              ],
-              elapsedMs: 1200,
-            },
-          },
-          'step-plain': {
-            stepKey: 'step-plain',
-            objective: 'Plain step without best-of-N',
-            agent: 'talos',
-            state: 'done',
-            mutatedFiles: [],
-            updatedAt: '2026-12-11T00:00:02.000Z',
-          },
-          'step-bo-failed': {
-            stepKey: 'step-bo-failed',
-            objective: 'Best-of-N with no passing candidate',
-            agent: 'hermes',
-            state: 'failed',
-            mutatedFiles: [],
-            updatedAt: '2026-12-11T00:00:01.000Z',
-            bestOfNOutcome: {
-              ok: false,
-              status: 'failed',
-              reason: 'no_passing_candidate',
-              stepKey: 'step-bo-failed',
-              candidates: [
-                {
-                  index: 0,
-                  stepKey: 'step-bo-failed-c0',
-                  receiptHash: 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
-                  elected: false,
-                },
-              ],
-            },
-          },
-        },
-      }),
-    )
-
-    const snapshot = buildCockpitSnapshot({ workspaceDir: dir, children: [] })
-    const byKey = new Map(snapshot.flightdeck.steps.map((step) => [step.stepKey, step]))
-
-    const elected = byKey.get('step-bo')
-    assert.ok(elected?.bestOfN)
-    assert.equal(elected.bestOfN.winnerStepKey, 'step-bo-c1')
-    assert.equal(elected.bestOfN.winnerBranch, 'feat/bo-c1')
-    assert.equal(elected.bestOfN.candidateCount, 3)
-    assert.match(elected.bestOfN.receiptHash ?? '', /^01234567/)
-    const electedDetail = formatStepDetail(elected)
-    // Best-of-N renders exactly once in the step detail: cockpit.tsx keeps
-    // the dedicated `best-of-n:` line, formatStepDetail carries no segment.
-    assert.ok(!electedDetail.includes('bestOfN='))
-    assert.ok(!electedDetail.includes('winner='))
-    const electedRenderedDetail = `${electedDetail}\n      best-of-n: ${formatBestOfNOutcome(elected.bestOfN)}`
-    assert.equal(electedRenderedDetail.split('winner=step-bo-c1').length - 1, 1)
-    assert.equal(electedRenderedDetail.split('best-of-n:').length - 1, 1)
-    assert.ok(
-      electedRenderedDetail.includes('best-of-n: winner=step-bo-c1 candidates=3 receipt=01234567'),
-    )
-    assert.ok(formatBestOfNOutcome(elected.bestOfN).includes('reason=council_majority'))
-
-    // Absent on plain steps: no segment, no invented winner/receipt.
-    const plain = byKey.get('step-plain')
-    assert.equal(plain?.bestOfN, undefined)
-    assert.ok(!formatStepDetail(plain).includes('bestOfN='))
-
-    // Failed election: winner=none and no receipt (nothing was elected).
-    const failed = byKey.get('step-bo-failed')
-    assert.ok(failed?.bestOfN)
-    assert.equal(failed.bestOfN.winnerStepKey, undefined)
-    const failedDetail = formatStepDetail(failed)
-    assert.ok(!failedDetail.includes('bestOfN='))
-    assert.ok(!failedDetail.includes('winner='))
-    const failedRenderedDetail = `${failedDetail}\n      best-of-n: ${formatBestOfNOutcome(failed.bestOfN)}`
-    assert.equal(failedRenderedDetail.split('winner=none').length - 1, 1)
-    assert.ok(failedRenderedDetail.includes('best-of-n: winner=none candidates=1'))
-    assert.ok(failedRenderedDetail.includes('reason=no_passing_candidate'))
-    assert.ok(!failedRenderedDetail.includes('receipt='))
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-})
-
-test('cockpit.tsx renders Deepwork, Waterfall and best-of-N detail surfaces in Flightdeck', () => {
+test('cockpit.tsx renders Deepwork and Waterfall detail surfaces in Flightdeck', () => {
   const src = readFileSync(join(root, 'src/plugins/tui/src/cockpit.tsx'), 'utf8')
   assert.match(src, /snapshot\(\)\.deepwork/)
   assert.match(src, /DEEPWORK PLANS/)
@@ -992,7 +861,6 @@ test('cockpit.tsx renders Deepwork, Waterfall and best-of-N detail surfaces in F
   assert.match(src, /snapshot\(\)\.flightdeck\.waterfall/)
   assert.match(src, /operationName/)
   assert.match(src, /WATERFALL \/ TRACES/)
-  assert.match(src, /formatBestOfNOutcome\(bon\(\)\)/)
   // Self-contained bundle rule: TUI state readers never import the server tree.
   const deepworkSrc = readFileSync(join(root, 'src/plugins/tui/src/deepwork-state.ts'), 'utf8')
   assert.doesNotMatch(deepworkSrc, /from '[^']*src\/pantheon\//)

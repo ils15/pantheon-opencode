@@ -415,30 +415,6 @@ export const I18N = {
       en: 'host-session scoped — not readable from the TUI; never persisted',
       pt: 'escopo da sessão do host — não legível pela TUI; nunca persistido',
     },
-    a2aName: {
-      en: 'Experimental A2A',
-      pt: 'A2A experimental',
-    },
-    a2aValue: {
-      en: 'library only',
-      pt: 'apenas biblioteca',
-    },
-    a2aNote: {
-      en: 'library adapter, no serving endpoint',
-      pt: 'adaptador de biblioteca, sem endpoint de serviço',
-    },
-    sweEvalName: {
-      en: 'SWE-eval harness',
-      pt: 'Harness SWE-eval',
-    },
-    sweEvalValue: {
-      en: 'test-time only',
-      pt: 'apenas em tempo de teste',
-    },
-    sweEvalNote: {
-      en: 'results via execution receipts/baseline reports',
-      pt: 'resultados via recibos de execução/relatórios de baseline',
-    },
   },
   cockpit: {
     attentionQueue: {
@@ -472,10 +448,6 @@ export const I18N = {
     runtimeSurfaces: {
       en: 'Runtime Surfaces & Health',
       pt: 'Superfícies de Execução & Saúde',
-    },
-    workMap: {
-      en: 'Work Map (Topology)',
-      pt: 'Mapa de Trabalho (Topologia)',
     },
     stepLedgerTitle: {
       en: 'Step-Ledger & Active Tasks',
@@ -549,29 +521,9 @@ export const I18N = {
       en: 'summary only — no lens breakdown recorded',
       pt: 'somente resumo — nenhuma análise por lente registrada',
     },
-    designEvidenceTitle: {
-      en: 'Design evidence',
-      pt: 'Evidência de design',
-    },
-    designEvidenceEmpty: {
-      en: '  ○ no recorded runs — design evidence is not persisted yet',
-      pt: '  ○ nenhuma execução registrada — evidência de design ainda não é persistida',
-    },
     auditReadOnlyNote: {
       en: '  (read-only — approve/reject via the chat approval flow)',
       pt: '  (somente leitura — aprove/rejeite pelo fluxo de aprovação no chat)',
-    },
-    counselTitle: {
-      en: 'Counsel receipts',
-      pt: 'Recibos de conselho',
-    },
-    noCounselReceipts: {
-      en: '  ○ no counsel receipts recorded',
-      pt: '  ○ nenhum recibo de conselho registrado',
-    },
-    teamworkSummary: {
-      en: 'Teamwork · counsel lifecycle board messages: {n}',
-      pt: 'Teamwork · mensagens do board do ciclo de vida do conselho: {n}',
     },
   },
 } as const

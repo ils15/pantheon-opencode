@@ -169,8 +169,7 @@ The registry reports coverage as measured, premise, advisory, or deferred, and
 P8 are wired behind flags (both off by default), P1 and P2 are wired in shadow at
 the prompt hook, P3 is wired in shadow at its declared `tool.invoke`, P9 is wired
 in shadow on the measured compaction carrier, P11 is wired in shadow inside
-`ctx.tool.transform`, and P4, P5, P6 and P10 are library code with no production
-call site**:
+`ctx.tool.transform`, and P4, P5, P6 and P10 have no adapter**:
 
 The local per-turn recommendation marker described above is separate from these
 P1/P2 shadow telemetry points; its advisory effect does not activate or
@@ -185,12 +184,9 @@ strengthen those decision-layer points.
 | P11 (catalog) | `tool.transform` | Registered in **shadow** inside the `ctx.tool.transform` callback: it reads the draft the host hands it and calls none of its mutators. | Shadow has no responder, so the record is the validated `choice` question over the draft ids (`catalog.no.answer`), never a selection. `ctx.model`/`ctx.provider` were not exercised as catalogue sources (PM-08), and no host catalogue (`ctx.catalog`) exists at any measured point. |
 | P8 (guardrail) | `permission.evaluate` | **Not activatable by measurement**; recorded as `advisory`, starts off and never shadow. PROBE-F delivered 24 real events and measured delivery, payload, order and write honouring — but no declared rule matched any payload (valid `action` token, `sessionID` always present), an unrecognised effect is resolved as `ask` and executed, and `permission.evaluate.egress` is unreachable. The current rule set narrows nothing. | P8 itself was never enabled, so no narrowing was observed; the inert verdict comes from the measured payload matched against the declared rules. `execute.before` remains the only hard barrier (a `throw` there denies; a `throw` in `permission.evaluate` does not). |
 
-P6 and P10 are **unwired**: they declared the prompt hook, but that payload
-carries neither council candidates nor counsellor claims, so constructing them
-there would only record a permanent refusal. P4 and P5 are **unwired** for the
-same reason: the measured `context` payload carries `system` text parts and no
-memory candidate array for P4 to rank, and the `execute.after` event carries no
-declared `{ requirements, responses }` pair for P5 to verify.
+P4, P5, P6 and P10 have no adapter. No measured payload carries the candidates,
+claims or `{ requirements, responses }` pair they would need, so the unused
+adapters were removed in 2.10.
 
 Budget facts are the same story: caps are local admission controls computed from
 explicit configuration, and they are not invoice guarantees. There are no default
@@ -260,7 +256,7 @@ import { recommendLocalDecision } from 'pantheon-opencode/local-decision-router'
 
 const recommendation = recommendLocalDecision({
   schemaVersion: 1,
-  domains: ['hermes'],
+  domains: ['brontes'],
   complexity: {
     boundedness: 0,
     reversibility: 0,

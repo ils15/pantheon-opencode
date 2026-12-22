@@ -1,4 +1,4 @@
-<!-- pantheon:cookbook-version v2.9 -->
+<!-- pantheon:cookbook-version v2.10 -->
 # Pantheon Cookbook: Everyday Practical Recipes
 
 > 🇧🇷 **Versão em Português disponível:** [Leia em Português](../pt-BR/guides/cookbook.md)
@@ -38,22 +38,22 @@ opencode plugin add pantheon-opencode@2.6.0      # pin an exact version — the 
 **Workflow:**
 1. `@zeus` analyzes scope, optionally runs `detect_stack`, and delegates planning to `@athena`.
 2. `@athena` defines phases and acceptance criteria; ambiguities use OpenCode's native `question` dialog.
-3. `@hermes` executes steps tracked in `pantheon_step_ledger` (including isolated `execute_step` sub-sessions when appropriate) — RED tests first, then GREEN implementation with post-edit LSP diagnostics (`tsc` / `pyright` / stdio / pooled TCP).
+3. `@brontes` executes steps tracked in `pantheon_step_ledger` (including isolated `execute_step` sub-sessions when appropriate) — RED tests first, then GREEN implementation with post-edit LSP diagnostics (`tsc` / `pyright` / stdio / pooled TCP).
 4. `@themis` runs linters, security scans, and emits a structured verdict via `pantheon_review_verdict`.
 
 ---
 
-## Recipe 2: Express 1-Turn Fix (`@hermes` / `spawn_ephemeral` `hotfix`)
+## Recipe 2: Express 1-Turn Fix (`@brontes` / `spawn_ephemeral` `hotfix`)
 
 **Scenario:** Fix a CSS styling bug, a typo, or a missing import without planning ceremony.
 
 **Prompt:**
 ```text
-@hermes Update the login submit button background from blue to emerald green in login.css using hashline_edit
+@brontes Update the login submit button background from blue to emerald green in login.css using hashline_edit
 ```
 
-**Why use `@hermes` or `spawn_ephemeral`?**
-Bounded edits go straight to `@hermes` (or `@zeus` via `pantheon_step_ledger(action="spawn_ephemeral", role="hotfix")` for isolated worktree execution) using `hashline_edit` and immediate verification.
+**Why use `@brontes` or `spawn_ephemeral`?**
+Bounded edits go straight to `@brontes` (or `@zeus` via `pantheon_step_ledger(action="spawn_ephemeral", role="hotfix")` for isolated worktree execution) using `hashline_edit` and immediate verification.
 
 ---
 
@@ -68,7 +68,7 @@ Bounded edits go straight to `@hermes` (or `@zeus` via `pantheon_step_ledger(act
 
 **Workflow (`pantheon_step_ledger`):**
 1. `@zeus` initializes a `bugfix` step (`init_step`) capturing a non-invasive `GIT_INDEX_FILE` `baselineTree` snapshot without touching `.git/index`.
-2. `tool.execute.before` blocks edits (`edit`, `write`, `hashline_edit`, `ast_rewrite`) on production files by `@hermes` while allowing edits to test files.
+2. `tool.execute.before` blocks edits (`edit`, `write`, `hashline_edit`, `ast_rewrite`) on production files by `@brontes` while allowing edits to test files.
 3. Once a failing test is recorded via `record_reproduction` (`exitCode !== 0`), production edits unlock automatically.
 4. If verification fails repeatedly and `ThemisReflexController` escalates, `pantheon_step_ledger` rolls back cleanly to `baselineTree` (`rollback_step` is also available manually).
 
@@ -80,7 +80,7 @@ Bounded edits go straight to `@hermes` (or `@zeus` via `pantheon_step_ledger(act
 
 **Prompt:**
 ```text
-@hermes Use ast_search to find all calls to legacyFetch($URL, $$$ARGS) across src/ and preview an ast_rewrite with dryRun=true before applying.
+@brontes Use ast_search to find all calls to legacyFetch($URL, $$$ARGS) across src/ and preview an ast_rewrite with dryRun=true before applying.
 ```
 
 **Why use `ast_search` / `ast_rewrite`?**
@@ -184,14 +184,14 @@ or directly:
 
 **Teamwork prompt:**
 ```text
-/pantheon-teamwork Ship the billing migration as tiered teamwork: interview first, route dynamically, and run a blind-ballot council before touching production data.
+/pantheon-teamwork Ship the billing migration: split it into independent parts, review each branch and ask me before touching production data.
 ```
 
 **How it runs:**
 - Parallel tasks isolate cleanly inside `<project-parent>/.pantheon-worktrees/<repo>/<task>` via `pantheon_worktree` and `ctx.worktree.transform`.
 - Linked git worktrees automatically share the primary repository's `.pantheon/` knowledge store (`PANTHEON_ISOLATE_WORKTREE_MEMORY=1` opts out).
 - Plan artifacts save to `.pantheon/deepwork/<slug>/PLAN.md` and remain clickable directly from the Home/Sidebar links.
-- **`/pantheon-teamwork`** (or `/teamwork`) — tiered orchestration over the same machinery: a pre-execution interview, dynamic specialist routing, and a blind-ballot council whose counsel tier is derived from signals (Tier0 inline for single-domain low-risk work, Tier1 broad for multi-domain or manual override, Tier2 verify for irreversible/deepwork moves; router abstention asks first instead of dispatching silently).
+- **`/pantheon-teamwork`** (or `/teamwork`) — one objective with independent parts: an interview when something is unclear, one `pantheon_deepwork` plan, up to four isolated workers on different files, a review per branch and a merge that refuses unreviewed commits.
 - **Command autorouting (advisory only)** — the prompt hook may append a one-line suggestion when a prompt clearly fits one domain (e.g. `/pantheon-audit`, alias `/audit`); it never dispatches silently, ambiguous prompts abstain, and the short aliases (`/teamwork`, `/audit`, `/focus`, `/forge`) resolve to their canonical commands. Disable all suggestions at runtime with `PANTHEON_COMMAND_AUTOSUGGEST=0` (`0`/`false`/`off`/`no`). Slash invocations bump a bounded in-memory usage counter keyed by canonical name only (`/teamwork` counts as `/pantheon-teamwork`; arguments and prompt text are never recorded, and nothing is persisted).
 
 ---
@@ -236,11 +236,12 @@ Omit `effort` for models without variants. Reload project configuration and insp
 
 ![Pantheon Mission Control Cockpit Flightdeck tab](../assets/tui/cockpit-flightdeck.png)
 
-- **`/pantheon-cockpit`** (or `/cockpit`) — opens the 3-tab TUI Mission Control dashboard (or the reduced read-only 6-tab Desktop **Psychoscript** Cockpit via the `Pantheon` `TitlebarItem` / `ComposerPill`: *Team & Flow*, *Team Board*, *Runs & Subagents*, *Safety & Steps*, *Docs & Plans*, *Settings & Costs*). The Desktop panel reads the loopback `PANTHEON_COCKPIT=1` envelope and Markdown artifacts under `.pantheon/deepwork`, `.pantheon/reports`, `docs/adr`, and declares only `network` (Desktop asks to enable the plugin and lists the capability). The `pantheon.bridge` server RPC is registered server-side (feature-detect), but GUI writes stay disabled by default: they require explicit `cockpitRpc: true`, host `server-write` capability approval (intentionally undeclared pending real Desktop v2.6.0 validation; the only gate, no Pantheon-level auth) and a successful probe. Window prefs use the host `Store`; server `saveSettings` persists a separate copy in `pantheon.gui.settings`. Live runs/cost, Memory/Playbooks cards, J1/UI controls and the legacy Electron/SolidJS GUI are not carried over. Manual Desktop v2.6.0 validation is pending:
-  - `1 Overview`: token velocity, context meter, runtime health (**Tools & Health**), recent **Docs & Plans** (`[done/total]`), and topology map.
-  - `2 Team`: subagent concurrency Gantt timeline, per-agent cost breakdown, **Goals & Workstreams** grouping from `Team Board` (`#seq` refs and ephemeral worker badges), and the ranked **Needs Your Attention** queue (`decision > failure > review > stuck > quota`).
-  - `3 Safety & Steps`: `Safety Checks` guardrail matrix, `Task Steps` states (`spawn_ephemeral` + `Team Board` watchdog alerts), live cross-process event stream, and **`x` Export Replay Trace** to `.pantheon/reports/`. Below the fold it also carries read-only **Deepwork Plans** (`[done/total]`, pending-decision and blocked badges, corrupt plans bannered as state-unknown), a **Waterfall / Traces** strip (persisted spans with `✓`/`✗` status, short trace/span ids, durations), and an **Audit** section (approvals inbox read-only — approve/reject stays in the chat approval flow — plus policy/Jev receipts with hash `✓`/`✗`, counsel receipts, summary-only review verdicts, and honestly-empty design evidence). A step detail line shows `best-of-n: winner=… candidates=… receipt=…` when the ledger recorded a Best-of-N outcome. The attention queue ranks `decision > failure > review > stuck > quota`; `decision` comes only from board `question`/`deadlock` tags (and live permission/question waits), never inferred from arbitrary text.
-- **`/pantheon-artifacts`** (or `/artifacts`) — full-screen (`ui.router` `<scrollbox>`) & modal **Docs & Plans** viewer (`Plan`, `Report`, `Decision (ADR)`) with `/` live search, `r` refresh, `[done/total]` plan progress, box-drawn tables, and Unicode Mermaid diagrams. Below the list, read-only **Memory** (stats + search-box-driven FTS hits with 1-hop neighbors) and **Playbooks** (proven/candidate excerpts; anti-pattern content excluded) subsections live in the TUI viewer. The Desktop **Docs & Plans** tab is reduced to confined Markdown-only artifact listing (`.pantheon/deepwork`, `.pantheon/reports`, `docs/adr`; `.md`/`.markdown`) + `ui.markdown` reading; it does not mirror Memory/Playbooks or live search/filters (those map to the opt-in server RPC bridge, `a confirmar`).
+- **`/pantheon-cockpit`** (or `/cockpit`) — opens the 3-tab TUI Mission Control dashboard (or the reduced read-only 6-tab Desktop **Psychoscript** Cockpit via the `Pantheon` `TitlebarItem` / `ComposerPill`: *Team & Flow*, *Team Board*, *Runs & Subagents*, *Safety & Steps*, *Docs & Plans*, *Settings & Costs*). The Desktop panel reads the loopback `PANTHEON_COCKPIT=1` envelope and Markdown artifacts under `.pantheon/deepwork`, `.pantheon/reports`, `docs/adr`, and declares only `network` (Desktop asks to enable the plugin and lists the capability). The `pantheon.bridge` server RPC is registered server-side (feature-detect), but GUI writes stay disabled by default: they require explicit `cockpitRpc: true`, host `server-write` capability approval (intentionally undeclared pending real Desktop v2.6.0 validation; the only gate, no Pantheon-level auth) and a successful probe. Window prefs use the host `Store`; server `saveSettings` persists a separate copy in `pantheon.gui.settings`. Memory/Playbooks cards, J1/UI controls and the legacy Electron/SolidJS GUI are not carried over. Manual Desktop v2.6.0 validation is pending:
+  Press one of the subagents in the Desktop **Runs & Subagents** tab to open it, or run `/pantheon-waiting` to go to the one that needs you.
+  - `1 Overview`: token velocity, context meter, runtime health (**Tools & Health**), recent **Docs & Plans** (`[done/total]`).
+  - `2 Team`: subagent concurrency Gantt timeline (`o` opens the selected subagent, `w` the one waiting for you), per-agent cost breakdown, **Goals & Workstreams** grouping from `Team Board` (`#seq` refs and ephemeral worker badges), and the ranked **Needs Your Attention** queue (`decision > failure > review > stuck > quota`).
+  - `3 Safety & Steps`: `Step Summary` (counts of recorded steps only), `Task Steps` states (`spawn_ephemeral` + `Team Board` watchdog alerts), live cross-process event stream, and **`x` Export Replay Trace** to `.pantheon/reports/`. Below the fold it also carries read-only **Deepwork Plans** (`[done/total]`, pending-decision and blocked badges, corrupt plans bannered as state-unknown), a **Waterfall / Traces** strip (persisted spans with `✓`/`✗` status, short trace/span ids, durations), and an **Audit** section (approvals inbox read-only — approve/reject stays in the chat approval flow — plus policy/Jev receipts with hash `✓`/`✗`, and summary-only review verdicts). The attention queue ranks `decision > failure > review > stuck > quota`; `decision` comes only from board `question`/`deadlock` tags (and live permission/question waits), never inferred from arbitrary text.
+- **`/pantheon-artifacts`** (or `/artifacts`) — full-screen (`ui.router` `<scrollbox>`) & modal **Docs & Plans** viewer (`Plan`, `Report`, `Decision (ADR)`) with `/` live search, `r` refresh, `[done/total]` plan progress, box-drawn tables, and Unicode Mermaid diagrams. Below the list, read-only **Memory** (stats + search-box-driven FTS hits with 1-hop neighbors) and **Playbooks** (proven/candidate excerpts; anti-pattern content excluded) subsections live in the TUI viewer. The Desktop **Docs & Plans** tab is reduced to confined Markdown-only artifact listing (`.pantheon/deepwork`, `.pantheon/reports`, `docs/adr`; `.md`/`.markdown`) + `ui.markdown` reading; it does not mirror Memory/Playbooks or live search (those map to the opt-in server RPC bridge, `a confirmar`).
 - **`/pantheon-todo`** — open the interactive session **Tasks** panel (or click the sidebar **Tasks** block) with wrapped text, `f` status filter, and live `todowrite` updates.
 
 ---
@@ -270,6 +271,24 @@ curl -s http://127.0.0.1:4747/ | head -c 400
 - Payloads are redacted by default: agent-authored free text is omitted and only its length is exposed. Add `?full=1` for the verbatim text.
 - Set `PANTHEON_COCKPIT_TOKEN` to require the `x-pantheon-cockpit-token` header on every request; reach the port through an SSH tunnel rather than rebinding it.
 - For full headless VPS orchestration with Hermes Agent (`~/.hermes/config.yaml`, `SKILL.md`, `systemd` `opencode serve`, and `PANTHEON_NON_INTERACTIVE=1`), see [Hermes Agent Integration](hermes-integration.md).
+
+---
+
+## Recipe 16: Delegate from an External Agent (`opencode run --agent`)
+
+**Scenario:** An autonomous agent outside OpenCode hands Pantheon one bounded fix and reads a machine-readable result.
+
+**Command:**
+```bash
+PANTHEON_NON_INTERACTIVE=1 opencode run --standalone --format json --auto \
+  --agent brontes "Fix the retry loop in src/queue.ts. Done when 'node --test tests/queue.test.ts' passes."
+```
+
+**Why this works:**
+- `--agent` selects the agent. `@brontes` in the message does not, in a headless run.
+- Approval gates fail fast instead of waiting for a person.
+- Every JSON line carries `sessionID`, so a follow-up can use `--session`.
+- Exit code 0 only means the turn ended: check the diff and run the test. See [External Agents](external-agents.md).
 
 ---
 

@@ -133,10 +133,10 @@ the agent works.
 
 ## 3. Viewing Artifacts & Cockpit in OpenCode Desktop
 
-OpenCode Desktop v2.6+ loads the Pantheon cockpit as a **Psychoscript GUI
+OpenCode Desktop v2.6.7+ loads the Pantheon cockpit as a **Psychoscript GUI
 plugin** folder (`src/plugins/tui/gui/plugin.toml` exported by
 `./gui-experimental`; plain CommonJS `init.js` + `bridge.js` + `view.js` +
-`paths.js`). The legacy Electron/SolidJS bundle and build config were removed;
+`sessions.js` + `paths.js`; contract `1.22`). The legacy Electron/SolidJS bundle and build config were removed;
 Desktop no longer loads that legacy `./gui-experimental` target. The plugin
 maps these surfaces onto the documented `ctx.Add*`/`ui.*` contract:
 
@@ -154,9 +154,17 @@ maps these surfaces onto the documented `ctx.Add*`/`ui.*` contract:
   `GET /snapshot` on `PANTHEON_COCKPIT=1`, default-redacted, `?full=1` explicit
   opt-in) for persisted ledger/board/readiness summaries. It shows counts,
   step keys/states/dependencies, redacted body lengths and board metadata; it
-  does not carry live child sessions, cost/token telemetry, in-process jobs,
+  does not carry token telemetry, in-process jobs,
   custom SVG topology/animations, or expandable run cards (`ctx.tabs.open` is
   gone).
+- **Subagents & approvals:** **Runs & Subagents** lists the subagents OpenCode
+  reported to the window, with state, agent, model and cost. Those waiting for an
+  approval or an answer come first, also show on every other tab and in the
+  composer pill, and open with one press or `/pantheon-waiting`. A state the host
+  did not send reads "State not reported".
+- **Freshness:** the header shows when the data was read, and says it is outdated
+  after a failed read. It refreshes when a subagent changes state and every 20 s
+  while work is in progress.
 - **Docs & Plans tab & `/pantheon-artifacts` command:** lists **Markdown only**
   artifacts (`.md`/`.markdown`) under exactly `.pantheon/deepwork`,
   `.pantheon/reports`, and `docs/adr` through `Workspace.ListDirAsync` /
@@ -165,8 +173,8 @@ maps these surfaces onto the documented `ctx.Add*`/`ui.*` contract:
   workspace file read) and renders the selected artifact with `ui.markdown`.
   The server `read-artifact` RPC enforces the same roots/extensions and only
   regular files ≤512 KiB; the client also skips listed entries above 512 KiB
-  and refuses oversized reads. Live search, kind filters, `[done/total]` badges and
-  the Memory/Playbooks cards are not part of the reduced Desktop tab (the TUI
+  and refuses oversized reads. The table sorts by name, type or date and filters by
+  type. Live search, `[done/total]` badges and the Memory/Playbooks cards are not part of the reduced Desktop tab (the TUI
   `/pantheon-artifacts` viewer above keeps them).
 - **Writes, capabilities & trust:** the plugin declares only the `network`
   capability for the loopback GET, which is sufficient for the read-only path.

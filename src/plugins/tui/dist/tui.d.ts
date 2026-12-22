@@ -1,6 +1,6 @@
-import { Accessor } from "solid-js";
+/** @jsxImportSource @opentui/solid */
 import { Context, KeymapLayer, PanelInput } from "@opencode/plugin/tui/context";
-//#region src/cockpit-state.d.ts
+import { Accessor } from "solid-js";
 interface CockpitChildEntry {
   readonly id: string;
   readonly agent: string;
@@ -24,8 +24,6 @@ interface CockpitChildActivity {
   readonly tool?: string;
   readonly files?: readonly string[];
 }
-//#endregion
-//#region src/context-gauge.d.ts
 /** Shared, data-only formatting and visual helpers for compact context gauges. */
 type ContextProgressTone = 'info' | 'success' | 'warning' | 'error';
 export declare const CONTEXT_BAR_CELLS = 12;
@@ -46,8 +44,6 @@ export declare function contextBar(percent: number | null | undefined, options?:
   empty: string;
 } | null;
 export declare function formatSpent(cost: number | null | undefined): string | null;
-//#endregion
-//#region src/observability.d.ts
 /**
  * Observability helpers for the OpenCode V2 TUI.
  *
@@ -118,22 +114,16 @@ export declare function formatRunningJobsSummary(view: RunningJobsView | null | 
  *  owns that flag (it is not duplicated in Pantheon's TUI prefs); when no
  *  exposed surface answers, the previous behavior (hints shown) is kept. */
 export declare function resolvePromptHints(context: unknown, slotProps?: unknown): boolean;
-//#endregion
-//#region src/model-usage-limits.d.ts
 /** Shared bounds for cached recent model-usage aggregation. */
 export declare const MODEL_USAGE_VISIBLE_CEILING = 3;
 export declare const MODEL_USAGE_MESSAGE_LIMIT = 400;
 export declare const MODEL_USAGE_SESSION_LIMIT = 8;
-//#endregion
-//#region src/sidebar-width.d.ts
 /** Terminal cells `value` occupies — the unit every column in this plugin is
  *  measured in. Mirrors the host (that is how `@opentui/core` sizes a text
  *  run): emoji count as two cells, East Asian Wide/Fullwidth as two, East
  *  Asian Ambiguous as one, combining marks and variation selectors as none.
  *  Pure. */
 export declare function cellWidth(value: string): number;
-//#endregion
-//#region src/index.d.ts
 /** Sidebar body shown while the host has not published a session yet. */
 export declare const SIDEBAR_WAITING_LABEL = "Waiting for session…";
 /** Marker before the preset label (fixed header, home status, prompt footer).
@@ -355,7 +345,11 @@ export declare function formatCompactionBadge(info: number | CompactionInfo | nu
 /** Conta mensagens do usuário para mensurar turnos da sessão. Pure. */
 export declare function countUserTurns(messages: readonly any[] | null | undefined): number;
 export declare function formatTurnsBadge(count: number, locale?: string): string | null;
-export declare function resolveGateStatus(env?: Record<string, string | undefined>, isPt?: boolean): string;
+/**
+ * Only `enforce` protects anything. `warn` is reserved and behaves as `shadow`, which only records.
+ * This is the configuration: the TUI cannot see whether the host offers the Decisions API.
+ */
+export declare function resolveGateStatus(env?: Record<string, string | undefined>, isPt?: boolean, disabledByOverride?: boolean): string;
 /** Column widths for one model row (labels are muted, numbers right-aligned). */
 export declare const MODEL_USAGE_MODEL_WIDTH = 12;
 export declare const MODEL_USAGE_TOKEN_WIDTH = 6;
@@ -1001,7 +995,7 @@ export declare function dispatchPanelMarker(state: DelegationState | string, fra
  *  the value is cut to the cell's own width (never to the line's length, so one
  *  long cell cannot squeeze its neighbours out of alignment). Pure. */
 export declare function dispatchPanelCell(value: unknown, width: number): string;
-/** One list row: `⠋ hermes       plan   $0.09  14m34s`. The agent cell absorbs
+/** One list row: `⠋ brontes       plan   $0.09  14m34s`. The agent cell absorbs
  *  the width difference (down to `DISPATCH_PANEL_MIN_AGENT_WIDTH`), so a narrow
  *  panel truncates the label rather than the numbers; the cost column grows by
  *  itself for a sub-cent value so the row never spends more than its budget.
@@ -1275,6 +1269,5 @@ declare const plugin: {
   id: string;
   setup(context: Context): (() => void) | undefined;
 };
-//#endregion
 export { type ContextProgressTone, type NormalizedTokenCounters, type RunningJobView, type RunningJobsView, type SessionStatsTelemetry, plugin as default };
 //# sourceMappingURL=tui.d.ts.map

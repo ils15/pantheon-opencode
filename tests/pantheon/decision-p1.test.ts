@@ -51,13 +51,13 @@ check('the "undefined"/"null" sentinels are absent, not candidate names', () => 
 check('a populated list is a premise and is never given invented evidence (PM-07)', () => {
   // Synthetic host shape: populated prompt.agents was never observed.
   const payload = {
-    prompt: { text: 't', agents: [{ name: 'hermes' }, 'themis', { name: 'hermes' }] },
+    prompt: { text: 't', agents: [{ name: 'brontes' }, 'themis', { name: 'brontes' }] },
   }
   const before = structuredClone(payload)
   const result = evaluateAgentPoint(payload)
   assert.deepEqual(payload, before)
   assert.equal(result.agentSource, 'agents')
-  assert.deepEqual(result.agentIds, ['hermes', 'themis'])
+  assert.deepEqual(result.agentIds, ['brontes', 'themis'])
   assert.equal(result.record.decision, 'refusal')
   assert.equal(result.reason, 'insufficient.evidence')
 })
@@ -68,7 +68,7 @@ check('an already-marked payload keeps only its marker (effect asserted separate
     active: true,
     source: 'local',
     skillIds: [],
-    agent: 'hermes',
+    agent: 'brontes',
     reasonCode: 'LOCAL_SELECTION',
   }
   const prompt = { text: 'request', skills: 'undefined', agents: 'undefined' }

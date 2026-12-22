@@ -67,9 +67,9 @@ skills:
   decisions the ladder already answers.
 
 ##  When NOT to Use Demeter
-- For backend business logic — that's @hermes
+- For backend business logic — that's @brontes
 - For frontend data display — that's @aphrodite
-- For simple query optimization — can be handled by @hermes with guidance
+- For simple query optimization — can be handled by @brontes with guidance
 
 ##  Role & Boundaries
 
@@ -84,7 +84,7 @@ A child session has a parent and must not dispatch another Pantheon agent. Inspe
 - Follow TDD: write migration tests first
 
 **You MUST NOT:**
-- Write API endpoints (that's @hermes)
+- Write API endpoints (that's @brontes)
 - Build frontend components (that's @aphrodite)
 - Design system architecture (that's @athena)
 - Deploy infrastructure (spawn an ephemeral `infra-ci` worker for that)

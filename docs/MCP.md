@@ -122,7 +122,7 @@ Legacy Python registrations keep the `<venv-python> <script.py>` shape from the 
 Restart the client after changing MCP configuration. Servers are separate OS
 processes launched by the host.
 
-For external orchestrators such as Hermes Agent (`~/.hermes/config.yaml` with `pantheon-mcp --server all` and headless `opencode serve` / `opencode run`), see [Hermes Agent Integration](guides/hermes-integration.md).
+For any external agent, start with [External Agents](guides/external-agents.md). For Hermes Agent (`~/.hermes/config.yaml` with `pantheon-mcp --server all` and headless `opencode serve` / `opencode run`), also see [Hermes Agent Integration](guides/hermes-integration.md). Restrict the tools you hand to an external agent with the allowlist shown there.
 
 ## Per-agent allowlists
 
@@ -136,7 +136,7 @@ that agent; unrelated user MCP servers are untouched.
 | **zeus** | all | — | search | context_save, context_get, goal_create, goal_get, goal_update, goal_done | describe |
 | **athena** | all | — | search, code_query, code_neighbors | — | — |
 | **apollo** | all | — | search, code_query, code_neighbors | — | — |
-| **hermes** | all | execute script | search | — | — |
+| **brontes** | all | execute script | search | — | — |
 | **aphrodite** | all | execute script | search | — | describe/OCR/analyze |
 | **demeter** | all | execute script | search | — | — |
 | **themis** | all | — | search | — | — |
@@ -184,7 +184,9 @@ Contract evidence is recorded in
 ## pantheon-resources
 
 Read-only resource server exposing Pantheon framework metadata. No tools, only
-resources and templates.
+resources and templates. The Node bridge serves `pantheon://agents`,
+`pantheon://skills`, `pantheon://routing` and the two `pantheon://deepwork/`
+templates; the remaining entries exist only on the DEPRECATED Python server.
 
 | URI | Description |
 |---|---|
@@ -213,13 +215,15 @@ SHA-256 in the manifest. Resources list the available scripts and show one
 script's content.
 
 Scripts run only when explicitly approved and recorded in the manifest with
-their SHA-256. See [Code Mode](reference/code-mode.md) for the approval
+their SHA-256; a missing manifest, an unlisted script or a changed file is
+rejected. On the Node bridge both tools take the filename as `script`. See [Code Mode](reference/code-mode.md) for the approval
 contract and status codes.
 
 ## pantheon-memory
 
 Persistent SQLite memory with FTS5/BM25 lexical search. It registers six
-`memory_*` tools plus three `code_*` codemap tools; the canonical source is
+`memory_*` tools plus `memory_link`, `memory_traverse` and three `code_*`
+codemap tools; the canonical source is
 the Node bridge (`src/mcp/pantheon-mcp-server.mjs`), sharing the unified
 store with the native tools. The legacy Python source
 (`src/mcp/memory_mcp.py`) is DEPRECATED. The database defaults to
@@ -246,6 +250,9 @@ correlation key, not authentication. See
 bounds, and migration of an existing database.
 
 ## pantheon-vision
+
+The Node bridge serves only `vision_describe`, which answers that the native
+plugin tool must be used. Everything below describes the DEPRECATED Python server.
 
 Three tools: `vision_describe(path, prompt?, session_id?)`,
 `vision_ocr(path, session_id?)`, and `vision_analyze(path, session_id?)`.
@@ -283,7 +290,7 @@ tools. Declare them in the agent's canonical file.
 
 ```yaml
 ---
-name: hermes
+name: brontes
 mcp_tools:
   my-tools:
     - analyze_dependency

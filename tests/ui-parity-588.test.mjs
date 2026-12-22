@@ -47,6 +47,8 @@ function makeMockUi() {
     button: (props) => makeNode('button', props, []),
     spacer: () => makeNode('spacer', {}, []),
     field: (props) => makeNode('field', props, []),
+    tabs: (props) => makeNode('tabs', props, []),
+    table: (props) => makeNode('table', props, []),
     markdown: (props) => makeNode('markdown', props, []),
     settingsList: (props, children) => makeNode('settingsList', props, children),
     settingsRow: (props, child) => makeNode('settingsRow', props, child ? [child] : []),
@@ -76,7 +78,7 @@ const SHARED_STEPS_FIXTURE = [
   {
     stepKey: 'step-in-progress',
     objective: 'Implement partial telemetry display',
-    agent: 'hermes',
+    agent: 'brontes',
     state: 'in_progress',
     mutatedCount: 2,
     mutatedFileCount: 2,
@@ -140,7 +142,7 @@ const SHARED_STEPS_FIXTURE = [
   {
     stepKey: 'step-done',
     objective: 'Ship UI parity helpers',
-    agent: 'hermes',
+    agent: 'brontes',
     state: 'done',
     mutatedCount: 3,
     mutatedFileCount: 3,
@@ -159,7 +161,7 @@ const SHARED_STEPS_FIXTURE = [
   {
     stepKey: 'step-legacy',
     objective: 'Legacy step without optional fields',
-    agent: 'hermes',
+    agent: 'brontes',
     state: 'pending',
     mutatedCount: 0,
     hasBaselineTree: false,
@@ -454,7 +456,7 @@ test('P1 regression: bus recorder -> reader -> TUI preserves authorization and r
   try {
     getSharedBus().emit('review:verdict', {
       verdict: 'APPROVE',
-      targetAgent: 'hermes',
+      targetAgent: 'brontes',
       summary: 'Missing evidence check',
       findingsCount: 0,
       timestamp: 2001,
@@ -464,7 +466,7 @@ test('P1 regression: bus recorder -> reader -> TUI preserves authorization and r
     })
     getSharedBus().emit('review:verdict', {
       verdict: 'BLOCK',
-      targetAgent: 'hermes',
+      targetAgent: 'brontes',
       summary: 'Remediation active',
       findingsCount: 1,
       timestamp: 2002,
@@ -527,11 +529,11 @@ test('P1 regression: bridge.normalizeSnapshot preserves tokens and reviewVerdict
     generatedAt: '2026-12-21T12:00:00.000Z',
     stepsCorrupt: false,
     steps: [
-      { stepKey: 'full', state: 'done', agent: 'hermes', hops: 1, tokensIn: 120, tokensOut: 5 },
+      { stepKey: 'full', state: 'done', agent: 'brontes', hops: 1, tokensIn: 120, tokensOut: 5 },
       {
         stepKey: 'partial',
         state: 'running',
-        agent: 'hermes',
+        agent: 'brontes',
         hops: 1,
         tokensIn: 40,
         tokensOut: null,

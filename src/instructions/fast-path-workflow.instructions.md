@@ -1,7 +1,7 @@
 ---
 description: "Default fast-path workflow for bounded tasks — favor skills over domain personas and model @themis review as a bounded cycle."
 name: "Fast-Path Workflow & Review Cycle"
-agents: [zeus, themis, hermes, demeter]
+agents: [zeus, themis, brontes, demeter]
 fallback: shared
 ---
 

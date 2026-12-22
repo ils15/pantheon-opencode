@@ -27,7 +27,7 @@ Force a new session when:
 When dispatching a follow-up task, include the session reuse context explicitly:
 
 ```
-@hermes — continuing the auth endpoint work from the previous session.
+@brontes — continuing the auth endpoint work from the previous session.
 Files already explored: backend/routers/auth.py, backend/services/auth_service.py.
 New task: add refresh token rotation.
 ```
@@ -38,7 +38,7 @@ Zeus tracks active sessions with a `task_id` per delegation:
 
 | Agent | Active Session | Files in Context | Max Age |
 |-------|---------------|-----------------|---------|
-| hermes | ses_abc123 | 4 files | 15 min |
+| brontes | ses_abc123 | 4 files | 15 min |
 | aphrodite | ses_def456 | 3 files | 15 min |
 
 When `session_max: 2` is set in routing.yml, Zeus keeps the last 2 sessions for that agent and discards older ones. This prevents stale context from accumulating.

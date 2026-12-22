@@ -24,7 +24,7 @@ test('createExecutionReceipt generates signed verified receipt and emits event',
   try {
     const receipt = createExecutionReceipt({
       taskID: 'task-abc-123',
-      agent: 'hermes',
+      agent: 'brontes',
       files: [
         { path: 'src/api.ts', content: 'export const api = 1' },
         { path: 'docs/api.md', content: '# API Docs' },
@@ -33,7 +33,7 @@ test('createExecutionReceipt generates signed verified receipt and emits event',
     })
 
     assert.equal(receipt.status, 'VERIFIED')
-    assert.equal(receipt.agent, 'hermes')
+    assert.equal(receipt.agent, 'brontes')
     assert.equal(receipt.files.length, 2)
     assert.equal(receipt.files[0]?.path, 'src/api.ts')
     assert.ok(receipt.receiptId.startsWith('rcpt_'))

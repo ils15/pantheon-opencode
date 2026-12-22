@@ -22,7 +22,7 @@ The full inline-council contract — dispatch steps, confidence validation, evid
 - The decision signal is the per-position count of falsifiable claims carrying `file:line` or a command with its output; an assertion without reproducible evidence weighs less.
 - `agreement_rate = agreeing_pairs / total_comparable_pairs` (`n*(n-1)/2` per comparable issue; exclude issues with `< 2` positions; never trigger rebuttal from an indeterminate zero denominator) is a **descriptive statistic**, never the gate. Harmony is not correctness.
 - Count one vote per **model**, not per agent: same-model specialists are one vote (`suggested_model`, `src/agents/roster.json`); prefer positions whose model differs from the judge's.
-- Resolve divergences by **Domain Authority Precedence** (`@themis`, `@demeter`, `@aphrodite`, `spawn_ephemeral` role `infra-ci`, `@hermes`, `@athena`), then **evidence weight**, then **JEV Arbitration** (`pantheon_jev_decide`). Zeus judges and does not participate.
+- Resolve divergences by **Domain Authority Precedence** (`@themis`, `@demeter`, `@aphrodite`, `spawn_ephemeral` role `infra-ci`, `@brontes`, `@athena`), then **evidence weight**, then **JEV Arbitration** (`pantheon_jev_decide`). Zeus judges and does not participate.
 - A factual conflict between positions MUST escalate to **one targeted rebuttal round however many positions agree**, citing visible Round 1 `#seq` IDs:
   - Every rebuttal carries **new evidence**; a reply that only restates or agrees is invalid and contributes nothing.
   - Each rebuttal states in one line what evidence would change its position. Agreement without a new fact is not consensus.

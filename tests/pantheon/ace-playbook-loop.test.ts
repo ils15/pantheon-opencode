@@ -70,8 +70,8 @@ test('step N failure produces curated delta injected at step N+1, static prefix 
 
   // Step N: a test failure recorded through the existing safe seam.
   const recorded = recordStrategyRunSafe(ws, {
-    strategyId: 'hermes:typescript',
-    agent: 'hermes',
+    strategyId: 'brontes:typescript',
+    agent: 'brontes',
     success: false,
     taskType: 'typescript',
     stepKey: 'step-1',
@@ -116,8 +116,8 @@ test('step N failure produces curated delta injected at step N+1, static prefix 
 test('Themis BLOCK via attachThemisVerdictSafe automatically reflects', () => {
   const ws = workspace()
   const rec = recordStrategyRunSafe(ws, {
-    strategyId: 'hermes:typescript',
-    agent: 'hermes',
+    strategyId: 'brontes:typescript',
+    agent: 'brontes',
     success: true,
     taskType: 'typescript',
     stepKey: 'step-block',
@@ -127,7 +127,7 @@ test('Themis BLOCK via attachThemisVerdictSafe automatically reflects', () => {
   const attach = attachThemisVerdictSafe(ws, {
     verdict: 'BLOCK',
     stepKey: 'step-block',
-    agent: 'hermes',
+    agent: 'brontes',
   })
   assert.equal(attach.attached, true, JSON.stringify(attach))
   assert.equal(attach.playbook?.applied, true, JSON.stringify(attach))
@@ -267,8 +267,8 @@ test('strategy tool: record failure auto-curates, playbook action injects at nex
   }
   const rec = await call2({
     action: 'record',
-    strategyId: 'hermes:typescript',
-    agent: 'hermes',
+    strategyId: 'brontes:typescript',
+    agent: 'brontes',
     success: false,
     taskType: 'typescript',
     stepKey: 'step-tool',

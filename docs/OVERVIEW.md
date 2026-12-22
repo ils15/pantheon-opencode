@@ -12,7 +12,7 @@ You stay in charge of every decision and every merge.
 ```mermaid
 flowchart LR
     U["You"] --> Z["Zeus<br/>orchestrator"]
-    Z -->|"delegates"| S["8 specialists + ephemeral<br/>hermes · aphrodite · demeter · themis …"]
+    Z -->|"delegates"| S["8 specialists + ephemeral<br/>brontes · aphrodite · demeter · themis …"]
     Z -->|"ambiguous route"| J["Jev decision router<br/>typed · budgeted · reversible"]
     J -->|"orders · ranks · verifies"| S
     S -->|"last resort"| M["Native MCP<br/>memory · persistence · vision<br/>code-mode · resources"]

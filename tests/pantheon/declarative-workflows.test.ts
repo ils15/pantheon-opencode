@@ -27,7 +27,6 @@ import {
   hashArtifacts,
   runDesignEvidenceChecks,
 } from '../../src/pantheon/design-evidence.ts'
-import { createHumanRelay } from '../../src/pantheon/teamwork-orchestration.ts'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const EXAMPLE = JSON.parse(
@@ -318,7 +317,7 @@ describe('execution plan generation', () => {
       validManifest({
         stages: [
           { id: 'a', agent: 'zeus', depends_on: [] },
-          { id: 'b', agent: 'hermes', depends_on: ['a'] },
+          { id: 'b', agent: 'brontes', depends_on: ['a'] },
           { id: 'c', archetype: 'hotfix', depends_on: ['a'] },
           { id: 'd', agent: 'themis', depends_on: ['b', 'c'] },
         ],
@@ -358,7 +357,7 @@ describe('gate evaluation stubs', () => {
   assert.ok(manifest)
   const plan = buildWorkflowPlan(manifest, { objective: 'x' })
 
-  it('human_approval creates a PR13 pending checkpoint via the PR8 relay helper', () => {
+  it('human_approval creates a PR13 pending checkpoint through the wired relay', () => {
     const dir = mkdtempSync(join(tmpdir(), 'wf-gates-'))
     try {
       const store = new ApprovalCheckpointStore({
@@ -367,7 +366,16 @@ describe('gate evaluation stubs', () => {
       const evaluations = evaluateWorkflowGates(plan, {
         sessionID: 'ses_workflow_test',
         now: 1_000,
-        createHumanRelay: (input) => createHumanRelay(store, input),
+        createHumanRelay: (input) => ({
+          token: store.createPendingCheckpoint({
+            sessionID: input.sessionID,
+            actionHash: 'a'.repeat(64),
+            tool: `human-relay:${input.gate}`,
+            now: input.now,
+          }).id,
+          actionHash: 'a'.repeat(64),
+          gate: input.gate,
+        }),
       })
       const approval = evaluations.find((e) => e.kind === 'human_approval')
       assert.equal(approval?.status, 'pending')
