@@ -21,11 +21,12 @@
  * @module hashline/tool
  */
 
-import { readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { chmod, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { isAbsolute, resolve, sep } from 'node:path'
 import { z } from 'zod'
 
 import { resolveToolCwd } from '../tool-context.ts'
+import { decodeUtf8 } from '../utf8-file.ts'
 import { buildMismatchError, HASHLINE_REF_RE } from './core.ts'
 import { hashTag } from './xxhash.ts'
 
@@ -205,11 +206,27 @@ export function createHashlineEditTool(fallbackDir?: string) {
       if (!resolved.ok) return resolved.error
       const file = resolved.file
 
-      let original: string
+      let bytes: Uint8Array
+      let target: string
+      let mode: number
       try {
-        original = await readFile(file, 'utf8')
+        // The rename below replaces whatever stands at its destination, so it
+        // must be the real file: renaming over a symlink would destroy the link.
+        target = await realpath(file)
+        if (!isAbsolute(args.file)) {
+          const base = await realpath(resolveToolCwd(ctx, fallbackDir))
+          if (!target.startsWith(base.endsWith(sep) ? base : base + sep)) {
+            return `hashline_edit: file "${args.file}" links outside the worktree (to "${target}") — path containment denied`
+          }
+        }
+        bytes = await readFile(target)
+        mode = (await stat(target)).mode & 0o7777
       } catch {
         return `hashline_edit: cannot read "${file}" — check the path and try again`
+      }
+      const original = decodeUtf8(bytes)
+      if (original === undefined) {
+        return `hashline_edit: "${file}" is not valid UTF-8 — nothing was modified, because saving it would corrupt the bytes that cannot be decoded`
       }
 
       const hadTrailingNewline = original.endsWith('\n')
@@ -242,10 +259,11 @@ export function createHashlineEditTool(fallbackDir?: string) {
       // writeState / background-job-board.ts writeSignal): a mid-write crash
       // leaves at most a `.tmp-<pid>` file, never partial target content.
       // The tmp file is best-effort cleaned up if the write or rename fails.
-      const tmpPath = `${file}.tmp-${process.pid}`
+      const tmpPath = `${target}.tmp-${process.pid}`
       try {
         await writeFile(tmpPath, out, 'utf8')
-        await rename(tmpPath, file)
+        await chmod(tmpPath, mode)
+        await rename(tmpPath, target)
       } catch {
         await rm(tmpPath, { force: true }).catch(() => {})
         return `hashline_edit: cannot write "${file}" — check permissions and try again`

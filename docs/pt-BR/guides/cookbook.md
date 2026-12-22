@@ -86,6 +86,7 @@ Edições pontuais vão direto ao `@brontes` (ou via `@zeus` com `pantheon_step_
 **Por que usar `ast_search` / `ast_rewrite`?**
 - Ignora comentários e strings literais automaticamente, suportando capturas `$VAR` e variádicas `$$$ARGS`.
 - Garante confinamento por symlink dentro do workspace e retorna `[LSP-Diagnostics]` + lint por diff no mesmo turno.
+- As duas tools de edição só alteram arquivos UTF-8: `ast_rewrite` lista os demais em `skippedNotUtf8` e `hashline_edit` os recusa, sem mexer nos bytes.
 
 ---
 

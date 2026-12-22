@@ -13,6 +13,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+### Fixed
+- **tools** — `hashline_edit` and `ast_rewrite` no longer corrupt files that are not UTF-8: they leave them untouched and say so
+- **tools** — `hashline_edit` keeps the file's permissions (an executable script stays executable) and writes through a symlink instead of replacing it
+
 ## [v2.10.0] - 2026-12-22
 
 ### 🆕 What's New

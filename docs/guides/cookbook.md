@@ -86,6 +86,7 @@ Bounded edits go straight to `@brontes` (or `@zeus` via `pantheon_step_ledger(ac
 **Why use `ast_search` / `ast_rewrite`?**
 - Ignores comments and strings automatically, supporting `$VAR` single-node and `$$$ARGS` variadic captures.
 - Enforces strict workspace symlink confinement and post-write LSP + diff-scoped lint diagnostics (`[LSP-Diagnostics]`) in the exact same turn.
+- Both edit tools change only UTF-8 files: `ast_rewrite` lists the others in `skippedNotUtf8` and `hashline_edit` refuses them, leaving the bytes as they were.
 
 ---
 

@@ -16,6 +16,7 @@ import { extname, join, relative, resolve } from 'node:path'
 import { evaluateEditGuardrail } from './edit-guardrails.ts'
 import { resolveSafeToolPath, resolveToolCwd } from './tool-context.ts'
 import type { PantheonToolDef, PantheonToolResult } from './tools.ts'
+import { decodeUtf8 } from './utf8-file.ts'
 
 interface Token {
   readonly kind: 'ident' | 'number' | 'string' | 'punct' | 'meta'
@@ -486,6 +487,7 @@ export function createAstTools(fallbackDir?: string): PantheonToolDef[] {
 
         const files = collectFiles(targetAbs)
         const filesModified: string[] = []
+        const skippedNotUtf8: string[] = []
         const previews: Array<{ file: string; line: number; before: string; after: string }> = []
         let totalReplacements = 0
 
@@ -494,7 +496,11 @@ export function createAstTools(fallbackDir?: string): PantheonToolDef[] {
           const spans = findAstMatchesInFile(f, rel, pattern)
           if (spans.length === 0) continue
 
-          const original = readFileSync(f, 'utf8')
+          const original = decodeUtf8(readFileSync(f))
+          if (original === undefined) {
+            skippedNotUtf8.push(rel)
+            continue
+          }
           let updated = ''
           let cursor = 0
           for (const span of spans) {
@@ -514,12 +520,21 @@ export function createAstTools(fallbackDir?: string): PantheonToolDef[] {
           if (updated !== original) filesModified.push(rel)
         }
 
+        if (skippedNotUtf8.length > 0 && filesModified.length === 0) {
+          return jsonResult({
+            ok: false,
+            error: `Nothing was modified: not valid UTF-8, and saving would corrupt: ${skippedNotUtf8.join(', ')}`,
+            skippedNotUtf8,
+          })
+        }
+
         return jsonResult({
           ok: true,
           dryRun,
           pattern,
           replacements: totalReplacements,
           filesModified,
+          ...(skippedNotUtf8.length > 0 ? { skippedNotUtf8 } : {}),
           previews,
         })
       } catch (err: unknown) {

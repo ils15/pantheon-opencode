@@ -8472,15 +8472,15 @@ async function verifyEphemeralBranches(input) {
           "--end-of-options",
           `refs/heads/${target.branch}^{commit}`
         ])).trim();
-        const stat2 = (await runGit3(sharedRoot, ["diff", "--stat", `${baseRef}..${sha}`])).trim();
+        const stat3 = (await runGit3(sharedRoot, ["diff", "--stat", `${baseRef}..${sha}`])).trim();
         const fullPatch = await runGit3(sharedRoot, ["diff", `${baseRef}..${sha}`]);
         const patch = fullPatch.length > MAX_REVIEW_PATCH_CHARS ? `${fullPatch.slice(0, MAX_REVIEW_PATCH_CHARS)}
 [DIFF TRUNCATED: ${MAX_REVIEW_PATCH_CHARS} of ${fullPatch.length} characters. Read the rest with: git diff ${baseRef}..${sha}. BLOCK if you cannot.]` : fullPatch;
         diffs.push({
           target,
           sha,
-          ...stat2 ? {
-            diffSummary: stat2.split("\n").map((l) => l.trim()).join(" | ")
+          ...stat3 ? {
+            diffSummary: stat3.split("\n").map((l) => l.trim()).join(" | ")
           } : {},
           patch
         });
@@ -19004,8 +19004,8 @@ function readUserDecisionRouterConfig({ env = process.env } = {}) {
   try {
     assertNoSymlinkAncestors(filePath);
     assertTrustedDirectoryChain(dirname11(filePath), { env });
-    const stat2 = lstatSync3(filePath);
-    assertPrivatePath(stat2, true);
+    const stat3 = lstatSync3(filePath);
+    assertPrivatePath(stat3, true);
     const parsed = JSON.parse(readFileSync18(filePath, "utf8"));
     return migrateUserDecisionRouterConfig(parsed);
   } catch (error) {
@@ -19069,14 +19069,14 @@ function cloneDefaultUserConfig() {
     enabled_candidates: []
   };
 }
-function assertPrivatePath(stat2, isFile) {
-  if (stat2.isSymbolicLink() || (isFile ? !stat2.isFile() : !stat2.isDirectory())) {
+function assertPrivatePath(stat3, isFile) {
+  if (stat3.isSymbolicLink() || (isFile ? !stat3.isFile() : !stat3.isDirectory())) {
     throw new Error("Decision-router configuration path is not a regular private path");
   }
-  if (typeof process.getuid !== "function" || stat2.uid !== process.getuid()) {
+  if (typeof process.getuid !== "function" || stat3.uid !== process.getuid()) {
     throw new Error("Decision-router configuration must be owned by the current user");
   }
-  if ((stat2.mode & 63) !== 0)
+  if ((stat3.mode & 63) !== 0)
     throw new Error("Decision-router configuration permissions must be private");
 }
 function isPermittedGroupWritable(_current, env = process.env) {
@@ -19098,19 +19098,19 @@ function assertTrustedDirectoryChain(directory, { env = process.env } = {}) {
     throw new Error("Decision-router configuration requires user ownership checks");
   for (const part of parts) {
     current = join20(current, part);
-    let stat2;
+    let stat3;
     try {
-      stat2 = lstatSync3(current);
+      stat3 = lstatSync3(current);
     } catch (error) {
       if (error?.code === "ENOENT") return;
       throw error;
     }
-    if (!stat2.isDirectory() || stat2.isSymbolicLink()) {
+    if (!stat3.isDirectory() || stat3.isSymbolicLink()) {
       throw new Error("Decision-router configuration path contains a non-directory component");
     }
-    const mode = stat2.mode & 4095;
+    const mode = stat3.mode & 4095;
     const isSticky = (mode & 512) !== 0;
-    const isSystemOrUser = stat2.uid === uid || stat2.uid === 0 || isSticky && stat2.uid === 65534;
+    const isSystemOrUser = stat3.uid === uid || stat3.uid === 0 || isSticky && stat3.uid === 65534;
     if (!isSystemOrUser) {
       throw new Error("Decision-router configuration path has an untrusted owner");
     }
@@ -28381,9 +28381,9 @@ function ensureTrustedDirectoryChain(directoryPath) {
         if (mkdirError.code !== "EEXIST") throw mkdirError;
       }
     }
-    const stat2 = lstatSync5(current);
+    const stat3 = lstatSync5(current);
     const isFinalDirectory = current === absolute;
-    validateDirectoryTrust(stat2, uid, isFinalDirectory);
+    validateDirectoryTrust(stat3, uid, isFinalDirectory);
     if (isFinalDirectory) {
       chmodSync3(current, 448);
       validateDirectoryTrust(lstatSync5(current), uid, true);
@@ -28399,17 +28399,17 @@ function isPermittedGroupWritable2(env = process.env) {
   }
   return false;
 }
-function validateDirectoryTrust(stat2, uid, isFinalDirectory) {
-  if (!stat2.isDirectory() || stat2.isSymbolicLink()) {
+function validateDirectoryTrust(stat3, uid, isFinalDirectory) {
+  if (!stat3.isDirectory() || stat3.isSymbolicLink()) {
     throw new Error("Budget ledger path contains a non-directory or symlink ancestor");
   }
-  const mode = stat2.mode & 4095;
+  const mode = stat3.mode & 4095;
   const isSticky = (mode & 512) !== 0;
-  const isSystemOrUser = stat2.uid === uid || stat2.uid === 0 || isSticky && stat2.uid === 65534;
+  const isSystemOrUser = stat3.uid === uid || stat3.uid === 0 || isSticky && stat3.uid === 65534;
   if (!isSystemOrUser) {
     throw new Error("Budget ledger path contains an untrusted owner");
   }
-  if (isFinalDirectory && stat2.uid !== uid) {
+  if (isFinalDirectory && stat3.uid !== uid) {
     throw new Error("Budget ledger directory must be owned by the current user");
   }
   const worldWritable = (mode & 2) !== 0;
@@ -33656,6 +33656,17 @@ function createAgentForgeTool(fallbackDir) {
 // src/pantheon/ast-tools.ts
 import { readdirSync as readdirSync10, readFileSync as readFileSync30, statSync as statSync10, writeFileSync as writeFileSync13 } from "node:fs";
 import { extname as extname3, join as join37, relative as relative7, resolve as resolve29 } from "node:path";
+
+// src/pantheon/utf8-file.ts
+function decodeUtf8(bytes) {
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    return void 0;
+  }
+}
+
+// src/pantheon/ast-tools.ts
 var SKIP_DIRS = /* @__PURE__ */ new Set([".git", "node_modules", ".pantheon", ".venv", "dist", "build"]);
 var SUPPORTED_EXTS = /* @__PURE__ */ new Set([
   ".ts",
@@ -34034,13 +34045,18 @@ function createAstTools(fallbackDir) {
         }
         const files = collectFiles(targetAbs);
         const filesModified = [];
+        const skippedNotUtf8 = [];
         const previews = [];
         let totalReplacements = 0;
         for (const f of files) {
           const rel = relative7(resolve29(cwd), f).replace(/\\/g, "/") || f;
           const spans = findAstMatchesInFile(f, rel, pattern);
           if (spans.length === 0) continue;
-          const original = readFileSync30(f, "utf8");
+          const original = decodeUtf8(readFileSync30(f));
+          if (original === void 0) {
+            skippedNotUtf8.push(rel);
+            continue;
+          }
           let updated = "";
           let cursor = 0;
           for (const span of spans) {
@@ -34058,12 +34074,20 @@ function createAstTools(fallbackDir) {
           }
           if (updated !== original) filesModified.push(rel);
         }
+        if (skippedNotUtf8.length > 0 && filesModified.length === 0) {
+          return jsonResult6({
+            ok: false,
+            error: `Nothing was modified: not valid UTF-8, and saving would corrupt: ${skippedNotUtf8.join(", ")}`,
+            skippedNotUtf8
+          });
+        }
         return jsonResult6({
           ok: true,
           dryRun,
           pattern,
           replacements: totalReplacements,
           filesModified,
+          ...skippedNotUtf8.length > 0 ? { skippedNotUtf8 } : {},
           previews
         });
       } catch (err) {
@@ -36920,7 +36944,7 @@ ${JSON.stringify(todoPayload, null, 2)}
 }
 
 // src/pantheon/hashline/tool.ts
-import { readFile as readFile8, rename as rename6, rm, writeFile as writeFile4 } from "node:fs/promises";
+import { chmod, readFile as readFile8, realpath as realpath2, rename as rename6, rm, stat as stat2, writeFile as writeFile4 } from "node:fs/promises";
 import { isAbsolute as isAbsolute9, resolve as resolve31, sep as sep14 } from "node:path";
 import { z as z4 } from "zod";
 var hashlineEditOpArgs = {
@@ -37002,11 +37026,25 @@ function createHashlineEditTool(fallbackDir) {
       const resolved = resolveFile(args.file, ctx, fallbackDir);
       if (!resolved.ok) return resolved.error;
       const file = resolved.file;
-      let original;
+      let bytes;
+      let target;
+      let mode;
       try {
-        original = await readFile8(file, "utf8");
+        target = await realpath2(file);
+        if (!isAbsolute9(args.file)) {
+          const base = await realpath2(resolveToolCwd(ctx, fallbackDir));
+          if (!target.startsWith(base.endsWith(sep14) ? base : base + sep14)) {
+            return `hashline_edit: file "${args.file}" links outside the worktree (to "${target}") \u2014 path containment denied`;
+          }
+        }
+        bytes = await readFile8(target);
+        mode = (await stat2(target)).mode & 4095;
       } catch {
         return `hashline_edit: cannot read "${file}" \u2014 check the path and try again`;
+      }
+      const original = decodeUtf8(bytes);
+      if (original === void 0) {
+        return `hashline_edit: "${file}" is not valid UTF-8 \u2014 nothing was modified, because saving it would corrupt the bytes that cannot be decoded`;
       }
       const hadTrailingNewline = original.endsWith("\n");
       const lines = original.split("\n");
@@ -37028,10 +37066,11 @@ function createHashlineEditTool(fallbackDir) {
       }
       let out = working.join("\n");
       if (hadTrailingNewline && !out.endsWith("\n")) out += "\n";
-      const tmpPath = `${file}.tmp-${process.pid}`;
+      const tmpPath = `${target}.tmp-${process.pid}`;
       try {
         await writeFile4(tmpPath, out, "utf8");
-        await rename6(tmpPath, file);
+        await chmod(tmpPath, mode);
+        await rename6(tmpPath, target);
       } catch {
         await rm(tmpPath, { force: true }).catch(() => {
         });
