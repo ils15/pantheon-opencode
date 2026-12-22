@@ -13,6 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+### Changed
+- **ci** — `npm run test:ts` runs the test files in parallel, one process each, and reports every failure instead of stopping at the first
+
 ## [v2.10.0] - 2026-12-22
 
 ### 🆕 What's New
