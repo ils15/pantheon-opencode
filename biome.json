@@ -54,5 +54,20 @@
       "quoteStyle": "single",
       "semicolons": "asNeeded"
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["src/plugins/tui/src/**", "src/plugins/tui/gui/**"],
+      "javascript": {
+        "globals": ["task", "__PANTHEON_VERSION__"]
+      },
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noUndeclaredVariables": "error"
+          }
+        }
+      }
+    }
+  ]
 }

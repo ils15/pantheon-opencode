@@ -12,9 +12,7 @@ import {
   formatBestOfNOutcome,
   formatCockpitReplayArtifact,
   formatGanttBar,
-  formatGateMatrixGlyphs,
   formatStepDetail,
-  renderWorkMapLines,
   writeCockpitReplayArtifact,
 } from '../src/plugins/tui/src/cockpit-state.ts'
 
@@ -106,22 +104,21 @@ test('cockpit-state builds Overview, Swarm Gantt bars, Work Map, and Flightdeck 
 
     assert.equal(snapshot.overview.contextPercent, 24)
     assert.equal(snapshot.overview.subagentCount, 2)
-    assert.ok(snapshot.overview.workMap.some((line) => line.includes('[Zeus]')))
 
     assert.equal(snapshot.swarm.rows.length, 2)
     assert.ok(snapshot.swarm.rows[0]?.ganttBar.includes('█'))
 
     assert.equal(snapshot.flightdeck.steps.length, 2)
     assert.equal(snapshot.flightdeck.logs.length, 2)
-    assert.ok(snapshot.flightdeck.gateSummary.includes('allowed'))
-    assert.match(formatGateMatrixGlyphs(3, 1, 1, 1), /■.*▣.*□.*✗/)
+    // Steps only: the two events and two subagents above must not be added in.
+    assert.equal(
+      snapshot.flightdeck.gateSummary,
+      '✓ 1 done (1 with receipt) · ◐ 1 in progress · ○ 0 pending · ✗ 0 blocked · ↺ 0 rolled back',
+    )
 
     const gantt = formatGanttBar(2000, 6000, 1000, 9000, 16)
     assert.equal(gantt.length, 16)
     assert.ok(gantt.includes('█'))
-
-    const mapLines = renderWorkMapLines({ subagents: 2, artifacts: 3, stepsDone: 1, stepsTotal: 2 })
-    assert.ok(mapLines.length >= 3)
 
     const replay = formatCockpitReplayArtifact(snapshot, new Date('2026-11-19T18:00:00Z'))
     assert.match(replay.filename, /^cockpit-replay-2026-11-19T18-00-00\.md$/)

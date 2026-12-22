@@ -489,11 +489,6 @@ export interface CockpitAuditProjection {
   readonly decisionsRecent: readonly PolicyDecisionEntry[]
   /** Most recent `review:verdict` events, newest first (at most 8). */
   readonly verdictsRecent: readonly CockpitReviewVerdictEntry[]
-  /** No design-evidence persistence exists yet — always this honest empty. */
-  readonly designEvidence: {
-    readonly state: 'empty'
-    readonly recordedRuns: 0
-  }
   /**
    * Counsel receipts filtered from the loaded policy decisions (additive).
    * Counsel receipts persist as `kind: 'policy-decision'` Jev receipts —
@@ -549,7 +544,6 @@ export interface CockpitSnapshot {
     readonly runningCount: number
     /** Tokens per subagent as bars; empty when there is no subagent (never invented). */
     readonly velocityBars: string
-    readonly workMap: readonly string[]
     readonly surfaces: ReadonlyArray<{ readonly label: string; readonly status: string }>
     readonly artifactCounts: Readonly<Record<'all' | 'plan' | 'report' | 'adr', number>>
     readonly recentArtifacts: readonly CockpitRecentArtifact[]
@@ -580,11 +574,7 @@ export interface CockpitSnapshot {
   readonly interactions: BoardInteractionGraph
   readonly attention: readonly CockpitAttentionItem[]
   readonly flightdeck: {
-    readonly allowed: number
-    readonly approved: number
-    readonly waiting: number
-    readonly blocked: number
-    readonly gateGlyphs: string
+    readonly stepSummary: CockpitStepSummary
     readonly gateSummary: string
     readonly steps: readonly CockpitStepEntry[]
     /** `step-ledger.json` exists but cannot be read/parsed (state unknown, not empty). */
@@ -649,48 +639,33 @@ export function formatSwarmActivity(activity: CockpitChildActivity | undefined):
   return head || tail
 }
 
-export function formatGateMatrixGlyphs(
-  allowed: number,
-  approved: number,
-  waiting: number,
-  blocked: number,
-): string {
-  const cap = (n: number, ch: string) => ch.repeat(Math.min(12, Math.max(0, n)))
-  const parts = [
-    cap(allowed, '■'),
-    cap(approved, '▣'),
-    cap(waiting, '□'),
-    cap(blocked, '✗'),
-  ].filter(Boolean)
-  return parts.length > 0 ? parts.join(' ') : '■'
+export interface CockpitStepSummary {
+  readonly done: number
+  readonly withReceipt: number
+  readonly inProgress: number
+  readonly pending: number
+  readonly blocked: number
+  readonly rolledBack: number
 }
 
-export function renderWorkMapLines(counts: {
-  readonly subagents: number
-  readonly artifacts: number
-  readonly stepsDone: number
-  readonly stepsTotal: number
-  readonly isPt?: boolean
-}): string[] {
-  const subs = String(counts.subagents).padStart(2, ' ')
-  const arts = String(counts.artifacts).padStart(2, ' ')
-  const stps = `${counts.stepsDone}/${counts.stepsTotal}`
-  if (counts.isPt) {
-    return [
-      `  [Você] ───── [Zeus] ───── [Equipe (${subs})]`,
-      `                 │                 │`,
-      `  [Docs/Planos ${arts}] ─┼─ [Etapas ${stps}] ─ [Revisão & Segurança]`,
-      `                 │`,
-      `  [Memória] ─────┴─ [Verificação de Código (LSP/AST)]`,
-    ]
-  }
-  return [
-    `  [You] ────── [Zeus] ────── [Team (${subs})]`,
-    `                 │                 │`,
-    `  [Docs/Plans ${arts}] ─┼─ [Task Steps ${stps}] ─ [Review & Safety]`,
-    `                 │`,
-    `  [Memory] ─────┴─ [Code Checks (LSP/AST)]`,
-  ]
+/** Counts of recorded steps only; events and subagents are different things and stay out. */
+export function formatStepSummary(summary: CockpitStepSummary, isPt = false): string {
+  const parts = isPt
+    ? [
+        `✓ ${summary.done} concluídas (${summary.withReceipt} com recibo)`,
+        `◐ ${summary.inProgress} em andamento`,
+        `○ ${summary.pending} pendentes`,
+        `✗ ${summary.blocked} bloqueadas`,
+        `↺ ${summary.rolledBack} revertidas`,
+      ]
+    : [
+        `✓ ${summary.done} done (${summary.withReceipt} with receipt)`,
+        `◐ ${summary.inProgress} in progress`,
+        `○ ${summary.pending} pending`,
+        `✗ ${summary.blocked} blocked`,
+        `↺ ${summary.rolledBack} rolled back`,
+      ]
+  return parts.join(' · ')
 }
 
 function loadStepDependencyField(
@@ -773,8 +748,24 @@ function extractBestOfNOutcome(
   }
 }
 
+export interface RowSelection {
+  readonly index: number
+  readonly key?: string | undefined
+}
+
+/** Where the selected row is now. When it left the list, the nearest row that still exists. */
+export function selectedIndex(keys: readonly string[], selection: RowSelection): number {
+  const at = selection.key === undefined ? -1 : keys.indexOf(selection.key)
+  return at >= 0 ? at : Math.max(0, Math.min(selection.index, keys.length - 1))
+}
+
 function loadStepEntries(workspaceDir: string): StepLedgerLoad {
-  const ledgerPath = join(workspaceDir, '.pantheon', 'ledger', 'step-ledger.json')
+  // The runtime writes to the main checkout unless isolation is on. A ledger left in a worktree is stale.
+  const root =
+    process.env.PANTHEON_ISOLATE_WORKTREE_MEMORY === '1'
+      ? workspaceDir
+      : resolveSharedTelemetryRoot(workspaceDir)
+  const ledgerPath = join(root, '.pantheon', 'ledger', 'step-ledger.json')
   if (!existsSync(ledgerPath)) return { entries: [], corrupt: false }
   try {
     const parsed = JSON.parse(readFileSync(ledgerPath, 'utf8')) as {
@@ -1284,7 +1275,6 @@ export function buildCockpitAuditProjection(input: {
     decisions,
     decisionsRecent: [...decisions.decisions].slice(-COCKPIT_AUDIT_RECENT_LIMIT).reverse(),
     verdictsRecent: buildReviewVerdictEntries(input.events, COCKPIT_AUDIT_RECENT_LIMIT),
-    designEvidence: { state: 'empty', recordedRuns: 0 },
     counselRecent: counsel.entries,
     counselTotal: counsel.total,
     ...(input.boardMessages !== undefined
@@ -2177,14 +2167,15 @@ export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
     isPt,
   })
 
-  const allowed = stepsDone + events.filter((e) => e.severity === 'ok').length + completedCount
-  const approved = steps.filter((s) => Boolean(s.receiptId)).length
-  const waiting =
-    steps.filter((s) => s.state === 'in_progress' || s.state === 'pending').length + runningCount
-  const blocked =
-    steps.filter((s) => s.state === 'blocked' || s.state === 'rolled_back').length +
-    events.filter((e) => e.severity === 'error').length +
-    failedCount
+  const inState = (state: string) => steps.filter((s) => s.state === state).length
+  const stepSummary = {
+    done: stepsDone,
+    withReceipt: steps.filter((s) => Boolean(s.receiptId)).length,
+    inProgress: inState('in_progress'),
+    pending: inState('pending'),
+    blocked: inState('blocked'),
+    rolledBack: inState('rolled_back'),
+  }
 
   const velocityBlocks =
     input.children.length > 0
@@ -2209,13 +2200,6 @@ export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
       subagentCount: input.children.length,
       runningCount,
       velocityBars: velocityBlocks,
-      workMap: renderWorkMapLines({
-        subagents: input.children.length,
-        artifacts: artifacts.length,
-        stepsDone,
-        stepsTotal: steps.length,
-        isPt,
-      }),
       surfaces: probeWorkspaceSurfaces({
         workspaceDir: input.workspaceDir,
         hasLiveActivity: events.length > 0 || input.children.length > 0 || boardMessages.length > 0,
@@ -2254,14 +2238,8 @@ export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
       boardMessages,
     }),
     flightdeck: {
-      allowed,
-      approved,
-      waiting,
-      blocked,
-      gateGlyphs: formatGateMatrixGlyphs(allowed, approved, waiting, blocked),
-      gateSummary: isPt
-        ? `${allowed} permitidos · ${approved} recibos · ${waiting} ativos · ${blocked} bloqueados`
-        : `${allowed} allowed · ${approved} receipts · ${waiting} active · ${blocked} blocked`,
+      stepSummary,
+      gateSummary: formatStepSummary(stepSummary, isPt),
       steps,
       stepsCorrupt: stepLedger.corrupt,
       logs: events,
@@ -2399,7 +2377,7 @@ export function formatCockpitReplayArtifact(
     `- **Spend / Context:** $${snapshot.overview.sessionCost.toFixed(4)} · ${snapshot.overview.contextTokens} tokens (${
       snapshot.overview.contextWindow > 0 ? `${snapshot.overview.contextPercent}%` : 'limit unknown'
     })`,
-    `- **Gate Matrix:** ${snapshot.flightdeck.gateSummary}`,
+    `- **Steps:** ${snapshot.flightdeck.gateSummary}`,
     '',
     '## Execution Replay Diagram',
     '',

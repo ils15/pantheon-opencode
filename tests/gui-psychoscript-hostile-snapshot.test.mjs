@@ -394,7 +394,6 @@ test('plugin sources exist as plain CommonJS and the hostile snapshot test fixtu
   assert.match(source, /function asObject/)
   assert.match(source, /function asArray/)
   assert.match(source, /function asText/)
-  assert.match(source, /String\(selected|asText\(safeGet\(selected, 'kind'\)/)
   const bridgeSource = readFileSync(join(guiDir, 'bridge.js'), 'utf8')
   assert.match(bridgeSource, /function normalizeSnapshot/)
   assert.match(bridgeSource, /LIMITS/)

@@ -47,7 +47,7 @@ import {
 } from './decision-router-state.ts'
 import { buildDoctorTab } from './doctor-state.ts'
 import { listPersistedGoals } from './goal-state.ts'
-import { buildJ1Tab } from './j1-gate-status.ts'
+import { buildJ1Tab, j1ModeFromEnv } from './j1-gate-status.ts'
 import {
   cleanLegacyArtifacts,
   formatBytes,
@@ -216,7 +216,7 @@ function readOneOverrides(path: string): { value: EffectiveOverrides; corrupt: b
   }
 }
 
-function readOverridesLoad(workspaceDir = process.cwd()): OverridesLoad {
+export function readOverridesLoad(workspaceDir = process.cwd()): OverridesLoad {
   const globalRead = readOneOverrides(globalOverridesPath())
   const projectRead = readOneOverrides(projectOverridesPath(workspaceDir))
   return {
@@ -1124,7 +1124,7 @@ function createWindowController(
         platform: process.platform,
         preset: readActivePresetMarker(globalActivePresetPath())?.name ?? null,
         decisionEnabled: decision().config.enabled,
-        j1Mode: process.env.PANTHEON_J1_RISK_SCORE ?? 'shadow',
+        j1Mode: j1ModeFromEnv(),
         languagePref: lang,
       }),
     ]

@@ -18,6 +18,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **docs** — new External Agents guide (EN and pt-BR), an installable `integrations/pantheon-opencode` skill, and a tested table of Node bridge signatures
 - **ci** — `npm run check:unwired` fails when a new module under `src/pantheon` is reached by no shipped entry point
 - **docs** — architecture evolution proposal (pt-BR): maturity, comparison with current tools, alternatives and roadmap
+- **tui** — Desktop: Runs & Subagents lists live subagents with state, model and cost; press one to open its conversation
+- **tui** — Desktop: a "Waiting for you" card and `/pantheon-waiting` jump to the subagent that needs an approval or an answer
+- **tui** — TUI cockpit: `o` opens the selected subagent, `w` the one waiting; PgUp/PgDn/Home/End scroll
 
 ### Changed
 - **agents** — the internal backend agent `hermes` is now `brontes`, so it is not mistaken for Hermes Agent ([upgrade notes](docs/UPGRADING.md#hermes-is-now-brontes-210))
@@ -29,9 +32,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **ledger** — automatic rollback runs only when the step recorded every changed file; `autoRollback: true` restores the old behavior
 - **ledger** — relaunching a finished step returns `step_already_done` instead of repeating the old receipt
 - **instructions** — YAGNI rule 2: tested code that no user path calls is not done either
+- **ci** — lint rejects undeclared names in the TUI and Desktop sources, which the type check does not cover
+- **tui** — Desktop: native tabs and a sortable Docs & Plans table with type filters; the plugin now needs GUI contract 1.22 (Desktop 2.6.7)
+- **tui** — TUI cockpit: header, tabs and footer stay on screen and the body scrolls, down to 50x18
 
 ### Deprecated
 - **agents** — `hermes` still works as a hidden alias and in saved models, ledger, strategy history and task rules; it is removed in 3.0
+
+### Removed
+- **tui** — the decorative work map and the always-empty "Design evidence" section of the cockpit
 
 ### Fixed
 - **docs** — headless examples select the agent with `--agent`; `@agent` in the message left the default agent answering
@@ -41,6 +50,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **ledger** — branch review reads the real host transcript and never approves without a readable verdict
 - **ledger** — the per-worker cost cap and token usage now work on OpenCode 2.x
 - **ledger** — automatic rollback keeps a recovery snapshot under `refs/pantheon`
+- **tui** — the Desktop title bar showed a download arrow next to "Pantheon", which looked like an update that never installed
+- **tui** — the safety line says off, log only or set to block, and honours the settings override; it used to show a green check with the gate off
+- **tui** — the cockpit selection follows its row when the list is re-sorted
+- **tui** — Desktop: turning the full snapshot off discards unredacted text at once, even during a read
+- **tui** — step totals count recorded steps only; events and subagents were added in as "allowed" and "blocked"
+- **tui** — a cockpit opened in a git worktree reads the step ledger of the main checkout
+- **tui** — a cost the host did not report shows "—" instead of $0.000
 
 ### Security
 - **mcp** — `execute_code_script` on the Node bridge now fails closed: a missing manifest, an unlisted script or an edited script is rejected

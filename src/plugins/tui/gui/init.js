@@ -1,7 +1,7 @@
 'use strict'
 
 /**
- * Pantheon Desktop Cockpit — Psychoscript window half (contract 1.0).
+ * Pantheon Desktop Cockpit — Psychoscript window half (contract 1.22).
  *
  * Loaded straight from `plugin.toml` (`entry = "init.js"`) by OpenCode
  * Desktop v2.6+. No build step, no Electron IPC, no Node filesystem/SQLite/
@@ -21,9 +21,12 @@ const {
   MAX_ARTIFACT_BYTES,
 } = require('./paths')
 const cockpitView = require('./view')
+const { collectWorkers, isWaiting, workersVersion } = require('./sessions')
 
 const DEFAULT_PREFS = Object.freeze({ tab: 'team', locale: 'auto', full: false })
 const VALID_TABS = new Set(cockpitView.TABS.map((tab) => tab.id))
+const REFRESH_MIN_GAP_S = 5
+const POLL_S = 20
 const VALID_LOCALES = new Set(['auto', 'en', 'pt'])
 const ARTIFACT_DIRS = [
   { path: '.pantheon/deepwork', nested: true, kind: 'plan' },
@@ -178,6 +181,7 @@ module.exports = plugin.defineWindow((ctx) => {
   const App = service(ctx, 'App')
   const Theme = service(ctx, 'Theme')
   const Sessions = service(ctx, 'Sessions')
+  const Tabs = service(ctx, 'Tabs')
 
   const changed = typeof ctx.CreateSignal === 'function' ? ctx.CreateSignal() : memorySignal()
   const prefsStore =
@@ -204,10 +208,18 @@ module.exports = plugin.defineWindow((ctx) => {
     selectedPath: null,
     selectedContent: null,
     error: null,
+    filter: 'all',
+    sortKey: 'day',
+    sortDir: 'desc',
   }
   let inFlight = false
   let artifactsInFlight = false
   let revision = 0
+  // Subagents announced by the host; `Sessions.List` may leave child sessions out.
+  const seenSessions = new Set()
+  let workersSeen = ''
+  let refreshQueued = false
+  let visible = true
 
   function fire() {
     revision += 1
@@ -280,14 +292,68 @@ module.exports = plugin.defineWindow((ctx) => {
     callMaybe(Toast, method, [title, description])
   }
 
-  async function refresh() {
+  function workers(sessionId) {
+    return Sessions ? collectWorkers(Sessions, sessionId || currentSessionId(), seenSessions) : []
+  }
+
+  /** False when this host has no timer, so callers never fall back to a busy loop. */
+  function later(seconds, fn) {
+    if (typeof task === 'undefined' || typeof task?.delay !== 'function') return false
+    try {
+      task.delay(seconds, fn)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /** Collapses a burst of session events into one read of the endpoint. */
+  function queueRefresh() {
+    if (refreshQueued || !visible) return
+    refreshQueued = later(REFRESH_MIN_GAP_S, () => {
+      refreshQueued = false
+      schedule(() => refresh({ quiet: true }))
+    })
+  }
+
+  /** Files change without a host event, so read again while something is in progress. */
+  function poll() {
+    later(POLL_S, () => {
+      const active =
+        cockpitView.countSteps(snapshotState.snapshot?.steps).inProgress > 0 ||
+        workers().some((worker) => worker.status === 'busy')
+      if (visible && active) schedule(() => refresh({ quiet: true }))
+      poll()
+    })
+  }
+
+  function openSession(worker) {
+    const spec = { sessionId: worker.id, ...(worker.server ? { server: worker.server } : {}) }
+    if (!callMaybe(Tabs, 'Open', [spec])) {
+      showToast('error', 'Could not open the conversation', worker.title || worker.id)
+    }
+  }
+
+  function openWaiting() {
+    const waiting = workers().find(isWaiting)
+    if (waiting) openSession(waiting)
+    else showToast('info', 'Pantheon', 'No subagent is waiting for you.')
+  }
+
+  async function refresh(options) {
     if (inFlight) return
     inFlight = true
-    snapshotState = { ...snapshotState, status: 'loading', error: null }
-    fire()
+    const full = getPrefs().full
+    // A background read keeps the current state on screen instead of flashing "loading".
+    if (options?.quiet !== true) {
+      snapshotState = { ...snapshotState, status: 'loading', error: null }
+      fire()
+    }
     try {
-      const result = await bridge.snapshot({ full: getPrefs().full })
-      if (result && result.ok === true && result.snapshot) {
+      const result = await bridge.snapshot({ full })
+      if (full !== getPrefs().full) {
+        // The switch changed while this was read; the read below replaces it.
+      } else if (result && result.ok === true && result.snapshot) {
         snapshotState = {
           status: 'ready',
           snapshot: result.snapshot,
@@ -325,6 +391,7 @@ module.exports = plugin.defineWindow((ctx) => {
       }
       inFlight = false
       fire()
+      if (full !== getPrefs().full) schedule(refresh)
     }
   }
 
@@ -365,6 +432,7 @@ module.exports = plugin.defineWindow((ctx) => {
     ) {
       if (artifactsState.status !== 'unavailable') {
         artifactsState = {
+          ...artifactsState,
           status: 'unavailable',
           items: [],
           selectedPath: null,
@@ -428,6 +496,7 @@ module.exports = plugin.defineWindow((ctx) => {
           ? artifactsState.selectedPath
           : null
       artifactsState = {
+        ...artifactsState,
         status: 'ready',
         items: capped,
         selectedPath,
@@ -522,11 +591,11 @@ module.exports = plugin.defineWindow((ctx) => {
     const snapshot = snapshotState.snapshot
     const info = bridge.info()
     return [
-      'Pantheon Cockpit diagnostics (Psychoscript GUI contract 1.0)',
+      'Pantheon Cockpit diagnostics (Psychoscript GUI contract 1.22)',
       `schema: ${info.schema}`,
       `endpoint: ${info.baseUrl} (host ${info.host}, port ${info.port}, transport ${info.transport})`,
       `capabilities: network only (server-write intentionally omitted; RPC writes opt-in cockpitRpc=true; host server-write capability is the only gate, no Pantheon-level auth)`,
-      `rpc: ${info.rpcId} registered server-side with feature-detect (no-op on old hosts); option ${info.rpcEnabled ? 'enabled' : 'disabled by default'}; transport ${info.rpcTransport ? 'present' : 'unavailable'}; probe ${info.rpcReady ? 'ready' : info.rpcChecked ? 'failed' : 'not run'}; Desktop v2.6.0 runtime/capability validation pending (a confirmar)`,
+      `rpc: ${info.rpcId} registered server-side with feature-detect (no-op on old hosts); option ${info.rpcEnabled ? 'enabled' : 'disabled by default'}; transport ${info.rpcTransport ? 'present' : 'unavailable'}; probe ${info.rpcReady ? 'ready' : info.rpcChecked ? 'failed' : 'not run'}; Desktop v2.6.0 runtime/capability validation pending`,
       `rpc status: ${info.rpcStatusError || 'none'}`,
       `storage: window prefs use host Store (prefs); server settings are separate in plugin storage pantheon.gui.settings via RPC saveSettings`,
       `token: ${info.tokenConfigured ? 'configured (value not shown)' : 'not configured'}`,
@@ -638,6 +707,7 @@ module.exports = plugin.defineWindow((ctx) => {
       artifacts: artifactsState,
       bridge: bridge.info(),
       theme: themeLabel(),
+      workers: workers(sessionId),
       draft,
       draftText: typeof draft.Text === 'function' ? draft.Text() : '',
       sessionId,
@@ -649,9 +719,13 @@ module.exports = plugin.defineWindow((ctx) => {
         openCockpit: () => openCockpit(),
         openDiagnostics: () => openDiagnostics(),
         copyDiagnostics: () => copyDiagnostics(),
-        setTab: (tab) => updatePrefs({ tab }),
+        setTab: (tab) => {
+          if (VALID_TABS.has(tab)) updatePrefs({ tab })
+        },
         setLocale: (locale) => updatePrefs({ locale }),
         setFull: (full) => {
+          // Unredacted text must not outlive the switch, even while the endpoint is down.
+          if (full !== true) snapshotState = { ...snapshotState, status: 'idle', snapshot: null }
           updatePrefs({ full: full === true })
           schedule(refresh)
         },
@@ -660,6 +734,19 @@ module.exports = plugin.defineWindow((ctx) => {
         },
         saveServerSettings: () => {
           schedule(saveServerSettings)
+        },
+        ...(typeof Tabs?.Open === 'function' ? { openSession } : {}),
+        closeArtifact: () => {
+          artifactsState = { ...artifactsState, selectedPath: null, selectedContent: null }
+          fire()
+        },
+        setArtifactFilter: (filter) => {
+          artifactsState = { ...artifactsState, filter }
+          fire()
+        },
+        sortArtifacts: (sortKey, sortDir) => {
+          artifactsState = { ...artifactsState, sortKey, sortDir }
+          fire()
         },
         openArtifact: (path) => {
           schedule(() => openArtifact(path))
@@ -671,7 +758,7 @@ module.exports = plugin.defineWindow((ctx) => {
     }
   }
 
-  function memoVersion() {
+  function memoVersion(sessionId) {
     const draftVersion = draft && typeof draft.Version === 'function' ? draft.Version() : 0
     const prefsVersion =
       prefsStore && typeof prefsStore.Version === 'function' ? prefsStore.Version() : 0
@@ -684,6 +771,8 @@ module.exports = plugin.defineWindow((ctx) => {
       snapshotState.status,
       artifactsState.status,
       artifactsState.selectedPath || '',
+      sessionId || currentSessionId(),
+      workersVersion(workers(sessionId)),
     ].join(':')
   }
 
@@ -693,14 +782,28 @@ module.exports = plugin.defineWindow((ctx) => {
     schedule(loadArtifacts)
     changed.Fire()
   })
-  connect(App?.VisibilityChanged, () => {
-    schedule(loadArtifacts)
+  connect(App?.VisibilityChanged, (isVisible) => {
+    visible = isVisible !== false
+    if (visible) {
+      schedule(loadArtifacts)
+      schedule(() => refresh({ quiet: true }))
+    }
     changed.Fire()
   })
+  connect(Sessions?.Changed, (session) => {
+    if (session?.parentId && seenSessions.size < 500) seenSessions.add(session.id)
+    const version = workersVersion(workers())
+    if (version === workersSeen) return
+    workersSeen = version
+    changed.Fire()
+    queueRefresh()
+  })
+  connect(Sessions?.RoutedChanged, () => changed.Fire())
 
   schedule(refresh)
   schedule(loadArtifacts)
   schedule(checkRpcRegistration)
+  poll()
 
   ctx.AddPanel({
     id: 'cockpit',
@@ -711,7 +814,7 @@ module.exports = plugin.defineWindow((ctx) => {
     order: 10,
     render: (view, props) => {
       const params = props && typeof props === 'object' ? props : {}
-      return view.Memo('pantheon-cockpit', memoVersion(), () =>
+      return view.Memo('pantheon-cockpit', memoVersion(params.sessionId), () =>
         cockpitView.renderCockpit(ui, view, buildRenderState(params)),
       )
     },
@@ -722,6 +825,8 @@ module.exports = plugin.defineWindow((ctx) => {
     show: () => ({
       label: 'Pantheon',
       title: 'Open Pantheon Cockpit',
+      // Without an icon the host draws a download arrow, which reads as a pending update.
+      icon: 'window-analytics',
       busy: snapshotState.status === 'loading',
     }),
     run: () => openCockpit(),
@@ -732,6 +837,33 @@ module.exports = plugin.defineWindow((ctx) => {
     order: 10,
     show: () => {
       const snapshot = snapshotState.snapshot
+      const waiting = workers().filter(isWaiting)
+      const waitingRow = {
+        id: 'open-waiting',
+        label: 'Open the subagent waiting for you',
+        detail: waiting[0]?.title || waiting[0]?.agent || '',
+        run: () => openWaiting(),
+      }
+      if (waiting.length > 0) {
+        return {
+          label: `Pantheon · ${waiting.length} waiting for you`,
+          tone: 'warning',
+          title: 'Pantheon Cockpit',
+          rows: [
+            waitingRow,
+            {
+              id: 'open-artifacts',
+              label: 'Open Pantheon Docs & Plans',
+              run: () => openCockpit('artifacts'),
+            },
+            {
+              id: 'open-cockpit',
+              label: 'Open Pantheon Cockpit',
+              run: () => openCockpit('runs'),
+            },
+          ],
+        }
+      }
       if (!snapshot) {
         return {
           label:
@@ -772,11 +904,25 @@ module.exports = plugin.defineWindow((ctx) => {
       const messages = Array.isArray(snapshot.board?.messages) ? snapshot.board.messages.length : 0
       const artifacts = artifactsState.items.length
       const running = counts.inProgress > 0
+      const corrupt = snapshot.stepsCorrupt === true
       return {
-        label: running
-          ? `Pantheon · ${counts.inProgress} active`
-          : `Pantheon · ${counts.total} steps · ${ready} ready`,
-        tone: counts.blocked > 0 ? 'warning' : running ? 'accent' : 'success',
+        label: corrupt
+          ? 'Pantheon · step ledger unreadable'
+          : snapshotState.status === 'error'
+            ? 'Pantheon · outdated'
+            : running
+              ? `Pantheon · ${counts.inProgress} active`
+              : `Pantheon · ${counts.total} steps · ${ready} ready`,
+        // Success only when every recorded step is done: no steps is not a success.
+        tone: corrupt
+          ? 'danger'
+          : counts.blocked > 0 || snapshotState.status === 'error'
+            ? 'warning'
+            : running
+              ? 'accent'
+              : counts.total > 0 && counts.done === counts.total
+                ? 'success'
+                : undefined,
         title: 'Pantheon Cockpit',
         rows: [
           {
@@ -851,6 +997,15 @@ module.exports = plugin.defineWindow((ctx) => {
     keywords: 'pantheon cockpit team board runs safety docs',
     slash: { name: 'pantheon-cockpit' },
     run: () => openCockpit(),
+  })
+
+  ctx.AddCommand({
+    id: 'waiting',
+    title: 'Open the Pantheon subagent waiting for you',
+    description: 'Jump to the subagent that needs an approval or an answer',
+    keywords: 'pantheon approval permission question subagent waiting',
+    slash: { name: 'pantheon-waiting' },
+    run: () => openWaiting(),
   })
 
   ctx.AddCommand({
