@@ -129,7 +129,7 @@ Demais destaques com `references/` densas: `council-agora` (10.222 chars, 1f), `
 
 ### 3.5 Servidores MCP (`src/mcp/`)
 - **`pantheon-mcp-server.mjs`** (`[MEDIDO]`, extração estática minificada): **20 tools** = **4.443 chars (~1.111 tok)** no total (~56 tok/tool em média; maior: `memory_link` com 348 chars / ~87 tok).
-- **Servidores Python FastMCP** (`[MEDIDO]`, soma de decorator + assinatura + docstring): `memory_mcp.py` (9/10 tools com docstring = ~1.924 tok), `mcp_persistence.py` (6 tools = ~1.550 tok), `code_mode.py` (2 tools = ~471 tok), `pantheon_vision.py` (3 tools = ~370 tok), `mcp_resources.py` (0 tools, 10 resources). Note que no OpenCode V2 há sobreposição funcional entre as 14 tools nativas de `native-memory-tools.ts` e as tools homônimas de `pantheon-mcp-server.mjs` (`memory_*`, `context_*`, `goal_*`).
+- **Servidores Python FastMCP** (`[MEDIDO]`, soma de decorator + assinatura + docstring): `memory_mcp.py` (9/10 tools com docstring = ~1.924 tok), `mcp_persistence.py` (6 tools = ~1.550 tok), `code_mode.py` (2 tools = ~471 tok), `pantheon_vision.py` (3 tools = ~370 tok), `mcp_resources.py` (0 tools, 10 resources). Note que no OpenCode V2 há sobreposição funcional entre as tools nativas de `native-memory-tools.ts` e as tools homônimas de `pantheon-mcp-server.mjs` (`memory_*`, `context_*`, `goal_*`).
 
 ---
 
