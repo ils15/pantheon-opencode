@@ -141,6 +141,7 @@ nav:
       - 5. Sistema & Governança:
           - Matriz de Agentes: pt-BR/AGENT-CAPABILITY-MATRIX.md
           - Arquitetura: pt-BR/ARCHITECTURE.md
+          - Evolução da Arquitetura: pt-BR/design/evolucao-arquitetura.md
           - Servidores MCP: pt-BR/MCP.md
           - Memória: pt-BR/MEMORY.md
           - Processo de Release: pt-BR/RELEASING.md

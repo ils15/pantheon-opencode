@@ -154,3 +154,5 @@ Os pontos de entrada foram renomeados para longe do token compartilhado `*_serve
 - **Uma única casa para cada fato:** A matriz de suporte, a mecânica de configuração, o processo de release e as evidências de benchmark vivem cada um em exatamente uma página.
 - **Configuração mais um runtime enxuto:** O comportamento dos agentes vive em Markdown (`src/agents/*.md`, `src/instructions/*.instructions.md`, `src/skills/*/SKILL.md`); o plugin instalado fornece a orquestração, ferramentas e guardiões.
 - **Fail-closed em identidade e permissões; fail-open em apresentação:** Uma origem de permissão malformada nega a delegação. Um payload de compactação malformado mantém o array de mensagens inalterado.
+
+A proposta de evolução, com maturidade, alternativas e roteiro, está em [Evolução da arquitetura](design/evolucao-arquitetura.md).
