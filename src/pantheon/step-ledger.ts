@@ -81,7 +81,11 @@ export type StepTaskType = 'feature' | 'bugfix' | 'refactor' | 'chore'
 export interface EphemeralStepMetadata {
   branch?: string
   baseHead?: string
-  verdict?: string
+  /** Branch review result. It covers `reviewedSha` only: a new commit needs a new review. */
+  verdict?: 'APPROVE' | 'BLOCK'
+  reviewedSha?: string
+  /** The caller landed the branch with `allowUnreviewed`. */
+  mergedUnreviewed?: boolean
   mergedSha?: string
   mergeTree?: string
   mergedAt?: string
@@ -1375,6 +1379,11 @@ export function createStepLedgerTool(
           description:
             'merge_ephemeral: permit an unstaged/untracked working tree (staged changes are always refused)',
         },
+        allowUnreviewed: {
+          type: 'boolean',
+          description:
+            'merge_ephemeral apply: land a branch without an approved review. Only when the user asked for it; recorded on the step.',
+        },
         commit: {
           type: 'boolean',
           description:
@@ -1467,6 +1476,7 @@ export function createStepLedgerTool(
               : {}),
             ...(typeof input.allowDirty === 'boolean' ? { allowDirty: input.allowDirty } : {}),
             ...(typeof input.commit === 'boolean' ? { commit: input.commit } : {}),
+            ...(input.allowUnreviewed === true ? { allowUnreviewed: true } : {}),
             ...(typeof input.cascade === 'boolean' ? { cascade: input.cascade } : {}),
             ...(callerSidMerge ? { sessionID: callerSidMerge } : {}),
           })

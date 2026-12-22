@@ -205,6 +205,11 @@ is the only supported way to land that branch:
   burns it (including one that then fails); pure pre-flight refusals happen before
   the burn, so they leave it usable. Tokens live **in process memory only** — a
   restarted host cannot replay or recover one, and must `preview` again.
+- **An approved review is required.** `verify_ephemeral` (and `autoVerify`)
+  records its verdict on the step with the exact commit it read. `apply` refuses
+  with `review_required` when the branch was never reviewed, was blocked, or
+  changed after the review. `allowUnreviewed: true` skips this when the user asks
+  for it, and the step keeps `ephemeral.mergedUnreviewed: true`.
 - **Preview never touches your checkout.** The trial merge runs through
   `git merge-tree --write-tree --name-only` (git ≥ 2.38); older git merges inside
   a disposable worktree at
@@ -230,7 +235,7 @@ is the only supported way to land that branch:
   `worktree_dirty` (without `allowDirty: true`), `head_drift` (HEAD moved past
   `ephemeral.baseHead`: the Themis verdict no longer covers that tree),
   `lease_conflict` (`{file, holder, source: 'dirty' | 'lease' | 'branch'}`),
-  `nothing_to_merge`, `merge_conflict`, `merge_busy` (another merge holds the
+  `nothing_to_merge`, `merge_conflict`, `review_required`, `merge_busy` (another merge holds the
   mutation lock), `lock_lost` (this writer was evicted mid-window),
   `head_changed` / `worktree_changed` (a writer moved the
   checkout while this apply queued for the lock).

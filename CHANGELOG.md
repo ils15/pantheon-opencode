@@ -23,6 +23,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **tui** — TUI cockpit: `o` opens the selected subagent, `w` the one waiting; PgUp/PgDn/Home/End scroll
 
 ### Changed
+- **ledger** — `merge_ephemeral` needs an approved review of the exact commit; `allowUnreviewed: true` skips it and is recorded
+- **commands** — `/pantheon-teamwork` now describes only what runs: plan, isolated workers, review per branch and reviewed merges
 - **agents** — the internal backend agent `hermes` is now `brontes`, so it is not mistaken for Hermes Agent ([upgrade notes](docs/UPGRADING.md#hermes-is-now-brontes-210))
 - **delegation** — size and risk now select review without Athena planning; planning needs an explicit request, as the Zeus prompt already said
 - **delegation** — coupled work stays on one agent even when several workstreams are named, and context isolation recommends one child instead of two
@@ -43,6 +45,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **tui** — the decorative work map and the always-empty "Design evidence" section of the cockpit
 
 ### Fixed
+- **commands** — `/pantheon-teamwork` told the agent to call internal functions that are not tools, and promised a blind-ballot council that never ran
 - **docs** — headless examples select the agent with `--agent`; `@agent` in the message left the default agent answering
 - **mcp** — tool calls missing a required argument return `-32602` instead of storing an entry under the key `undefined`
 - **docs** — the Hermes Agent guide uses a tool allowlist, sets `PANTHEON_NON_INTERACTIVE` where it takes effect, and no longer lists vision tools the bridge does not provide

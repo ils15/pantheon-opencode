@@ -5823,6 +5823,8 @@ async function mergeEphemeralStep(input) {
       } : { tokenValid: false }
     });
   }
+  const { verdict: reviewVerdict, reviewedSha } = entry.ephemeral ?? {};
+  const approved = reviewVerdict === "APPROVE" && reviewedSha === branchSha;
   const blockers = [];
   if (mergeInProgress) blockers.push("merge_in_progress");
   if (staged.length > 0) blockers.push("dirty_index");
@@ -5831,6 +5833,7 @@ async function mergeEphemeralStep(input) {
   if (leaseConflicts.length > 0) blockers.push("lease_conflict");
   if (mergeFiles.length === 0) blockers.push("nothing_to_merge");
   if (!preview.clean) blockers.push("merge_conflict");
+  if (!approved && input.allowUnreviewed !== true) blockers.push("review_required");
   if (mode === "preview") {
     const statusAfterRead = await readStatus(root);
     const statusAfter = statusAfterRead.ok ? statusFingerprint(statusAfterRead.value) : void 0;
@@ -5951,6 +5954,18 @@ async function mergeEphemeralStep(input) {
       hint: "The preview found conflicts; nothing was touched. Resolve them on the branch and re-preview."
     });
   }
+  if (!approved && input.allowUnreviewed !== true) {
+    return refuse(base, "review_required", {
+      branch,
+      baseHead,
+      branchSha,
+      head: headNow,
+      changes: mergeFiles,
+      tokenValid: true,
+      message: reviewedSha === void 0 ? "This branch was never reviewed." : reviewedSha !== branchSha ? "The branch changed after its review." : "The review blocked this branch.",
+      hint: `Run verify_ephemeral with branches:["${branch}"], then apply again. Pass allowUnreviewed:true only when the user asked to skip the review.`
+    });
+  }
   return applyMerge({
     base,
     root,
@@ -5959,6 +5974,7 @@ async function mergeEphemeralStep(input) {
     branch,
     branchRef,
     branchSha,
+    approved,
     baseHead,
     headNow,
     statusPrint,
@@ -6130,6 +6146,7 @@ async function finishMerge(ctx, preMerge, lock) {
     stepKey,
     branch,
     branchSha,
+    approved,
     baseHead,
     headNow,
     statusPrint,
@@ -6261,6 +6278,8 @@ async function finishMerge(ctx, preMerge, lock) {
         role: target.ephemeral?.role ?? target.agent
       };
       delete ephemeral.discardedAt;
+      if (approved) delete ephemeral.mergedUnreviewed;
+      else ephemeral.mergedUnreviewed = true;
       target.ephemeral = ephemeral;
       target.updatedAt = mergedAt;
       return { recorded: true, step: target };
@@ -7967,6 +7986,9 @@ function recordEphemeralBranch(workspaceDir, stepKey, patch) {
         ...patch.role ? { role: patch.role } : {},
         ...patch.worktreeDir ? { worktreeDir: patch.worktreeDir } : {}
       };
+      delete ephemeral.verdict;
+      delete ephemeral.reviewedSha;
+      delete ephemeral.mergedUnreviewed;
       delete ephemeral.mergedAt;
       delete ephemeral.mergeTree;
       delete ephemeral.discardedAt;
@@ -7977,6 +7999,14 @@ function recordEphemeralBranch(workspaceDir, stepKey, patch) {
   } catch (err) {
     return { recorded: false, error: err instanceof Error ? err.message : String(err) };
   }
+}
+function recordBranchReview(workspaceDir, stepKey, branch, reviewedSha, verdict) {
+  updateStepLedger(workspaceDir, (ledger) => {
+    const entry = ledger.steps[stepKey];
+    if (entry?.ephemeral?.branch !== branch) return;
+    entry.ephemeral = { ...entry.ephemeral, verdict, reviewedSha };
+    entry.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+  });
 }
 function deriveEphemeralRoleSlug(label) {
   const slug = label.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/-{2,}/g, "-").replace(/^-+|-+$/g, "").slice(0, EPHEMERAL_ROLE_MAX_LENGTH).replace(/-+$/, "");
@@ -8430,12 +8460,19 @@ async function verifyEphemeralBranches(input) {
     const diffs = [];
     for (const target of batch) {
       try {
-        const stat2 = (await runGit3(sharedRoot, ["diff", "--stat", `${baseRef}..${target.branch}`])).trim();
-        const fullPatch = await runGit3(sharedRoot, ["diff", `${baseRef}..${target.branch}`]);
+        const sha = (await runGit3(sharedRoot, [
+          "rev-parse",
+          "--verify",
+          "--end-of-options",
+          `refs/heads/${target.branch}^{commit}`
+        ])).trim();
+        const stat2 = (await runGit3(sharedRoot, ["diff", "--stat", `${baseRef}..${sha}`])).trim();
+        const fullPatch = await runGit3(sharedRoot, ["diff", `${baseRef}..${sha}`]);
         const patch = fullPatch.length > MAX_REVIEW_PATCH_CHARS ? `${fullPatch.slice(0, MAX_REVIEW_PATCH_CHARS)}
-[DIFF TRUNCATED: ${MAX_REVIEW_PATCH_CHARS} of ${fullPatch.length} characters. Read the rest with: git diff ${baseRef}..${target.branch}. BLOCK if you cannot.]` : fullPatch;
+[DIFF TRUNCATED: ${MAX_REVIEW_PATCH_CHARS} of ${fullPatch.length} characters. Read the rest with: git diff ${baseRef}..${sha}. BLOCK if you cannot.]` : fullPatch;
         diffs.push({
           target,
+          sha,
           ...stat2 ? {
             diffSummary: stat2.split("\n").map((l) => l.trim()).join(" | ")
           } : {},
@@ -8504,6 +8541,14 @@ ${d.patch || "(empty diff)"}`)
       const parsed = parseVerifierVerdict(transcript ?? [], target.stepKey, target.branch);
       const itemError = gitError ?? batchError ?? (parsed === void 0 ? `no verdict from ${verifierAgent}; treat as unreviewed` : void 0);
       const verdict = itemError ? "BLOCK" : parsed ?? "BLOCK";
+      let recordError;
+      if (item.sha) {
+        try {
+          recordBranchReview(sharedRoot, target.stepKey, target.branch, item.sha, verdict);
+        } catch (err) {
+          recordError = `review not recorded: ${err instanceof Error ? err.message : String(err)}`;
+        }
+      }
       let boardSeq;
       try {
         const msg = await appendBoardMessage(sharedRoot, {
@@ -8518,6 +8563,7 @@ ${d.patch || "(empty diff)"}`)
         boardSeq = msg.seq;
       } catch {
       }
+      const error = itemError ?? recordError;
       results.push({
         branch: target.branch,
         stepKey: target.stepKey,
@@ -8525,7 +8571,7 @@ ${d.patch || "(empty diff)"}`)
         verdict,
         ...itemDiffSummary !== void 0 ? { diffSummary: itemDiffSummary } : {},
         ...boardSeq !== void 0 ? { boardSeq } : {},
-        ...itemError !== void 0 ? { error: itemError } : {}
+        ...error !== void 0 ? { error } : {}
       });
     }
   }
@@ -15692,6 +15738,10 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
           type: "boolean",
           description: "merge_ephemeral: permit an unstaged/untracked working tree (staged changes are always refused)"
         },
+        allowUnreviewed: {
+          type: "boolean",
+          description: "merge_ephemeral apply: land a branch without an approved review. Only when the user asked for it; recorded on the step."
+        },
         commit: {
           type: "boolean",
           description: "merge_ephemeral apply: commit the squash instead of leaving it unstaged (default false, review-first)"
@@ -15764,6 +15814,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             ...typeof input.confirmToken === "string" && input.confirmToken.trim() ? { confirmToken: input.confirmToken.trim() } : {},
             ...typeof input.allowDirty === "boolean" ? { allowDirty: input.allowDirty } : {},
             ...typeof input.commit === "boolean" ? { commit: input.commit } : {},
+            ...input.allowUnreviewed === true ? { allowUnreviewed: true } : {},
             ...typeof input.cascade === "boolean" ? { cascade: input.cascade } : {},
             ...callerSidMerge ? { sessionID: callerSidMerge } : {}
           });

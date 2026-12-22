@@ -344,7 +344,7 @@ export interface RecordEphemeralBranchPatch {
  *
  * Best-effort and honest: an unknown step key is never created here, and the
  * caller receives the failure reason instead of a silent no-op. Recording a
- * fresh branch also clears the merge/discard markers, because those describe the
+ * fresh branch also clears the review/merge/discard markers, because those describe the
  * *previous* branch content that this run just replaced.
  */
 export function recordEphemeralBranch(
@@ -363,6 +363,9 @@ export function recordEphemeralBranch(
         ...(patch.role ? { role: patch.role } : {}),
         ...(patch.worktreeDir ? { worktreeDir: patch.worktreeDir } : {}),
       }
+      delete ephemeral.verdict
+      delete ephemeral.reviewedSha
+      delete ephemeral.mergedUnreviewed
       delete ephemeral.mergedAt
       delete ephemeral.mergeTree
       delete ephemeral.discardedAt
@@ -373,6 +376,22 @@ export function recordEphemeralBranch(
   } catch (err: unknown) {
     return { recorded: false, error: err instanceof Error ? err.message : String(err) }
   }
+}
+
+/** Keep the verdict with the exact commit it covers, so the merge can require it. */
+function recordBranchReview(
+  workspaceDir: string,
+  stepKey: string,
+  branch: string,
+  reviewedSha: string,
+  verdict: 'APPROVE' | 'BLOCK',
+): void {
+  updateStepLedger(workspaceDir, (ledger) => {
+    const entry = ledger.steps[stepKey]
+    if (entry?.ephemeral?.branch !== branch) return
+    entry.ephemeral = { ...entry.ephemeral, verdict, reviewedSha }
+    entry.updatedAt = new Date().toISOString()
+  })
 }
 
 /**
@@ -961,21 +980,30 @@ export async function verifyEphemeralBranches(
       target: (typeof targets)[number]
       diffSummary?: string
       patch: string
+      sha?: string
       gitError?: string
     }> = []
 
     for (const target of batch) {
       try {
-        const stat = (
-          await runGit(sharedRoot, ['diff', '--stat', `${baseRef}..${target.branch}`])
+        // Diff the commit, not the name, so the verdict covers exactly what was read.
+        const sha = (
+          await runGit(sharedRoot, [
+            'rev-parse',
+            '--verify',
+            '--end-of-options',
+            `refs/heads/${target.branch}^{commit}`,
+          ])
         ).trim()
-        const fullPatch = await runGit(sharedRoot, ['diff', `${baseRef}..${target.branch}`])
+        const stat = (await runGit(sharedRoot, ['diff', '--stat', `${baseRef}..${sha}`])).trim()
+        const fullPatch = await runGit(sharedRoot, ['diff', `${baseRef}..${sha}`])
         const patch =
           fullPatch.length > MAX_REVIEW_PATCH_CHARS
-            ? `${fullPatch.slice(0, MAX_REVIEW_PATCH_CHARS)}\n[DIFF TRUNCATED: ${MAX_REVIEW_PATCH_CHARS} of ${fullPatch.length} characters. Read the rest with: git diff ${baseRef}..${target.branch}. BLOCK if you cannot.]`
+            ? `${fullPatch.slice(0, MAX_REVIEW_PATCH_CHARS)}\n[DIFF TRUNCATED: ${MAX_REVIEW_PATCH_CHARS} of ${fullPatch.length} characters. Read the rest with: git diff ${baseRef}..${sha}. BLOCK if you cannot.]`
             : fullPatch
         diffs.push({
           target,
+          sha,
           ...(stat
             ? {
                 diffSummary: stat
@@ -1061,6 +1089,14 @@ export async function verifyEphemeralBranches(
         batchError ??
         (parsed === undefined ? `no verdict from ${verifierAgent}; treat as unreviewed` : undefined)
       const verdict = itemError ? 'BLOCK' : (parsed ?? 'BLOCK')
+      let recordError: string | undefined
+      if (item.sha) {
+        try {
+          recordBranchReview(sharedRoot, target.stepKey, target.branch, item.sha, verdict)
+        } catch (err: unknown) {
+          recordError = `review not recorded: ${err instanceof Error ? err.message : String(err)}`
+        }
+      }
 
       let boardSeq: number | undefined
       try {
@@ -1081,6 +1117,7 @@ export async function verifyEphemeralBranches(
         /* best-effort board post */
       }
 
+      const error = itemError ?? recordError
       results.push({
         branch: target.branch,
         stepKey: target.stepKey,
@@ -1088,7 +1125,7 @@ export async function verifyEphemeralBranches(
         verdict,
         ...(itemDiffSummary !== undefined ? { diffSummary: itemDiffSummary } : {}),
         ...(boardSeq !== undefined ? { boardSeq } : {}),
-        ...(itemError !== undefined ? { error: itemError } : {}),
+        ...(error !== undefined ? { error } : {}),
       })
     }
   }

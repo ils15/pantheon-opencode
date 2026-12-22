@@ -135,7 +135,7 @@ no CLI flags to remember: every surface below is a slash command.
 | `/pantheon-audit` | Three-layer audit: heuristic scan → Themis deep review → OWASP Top 10. |
 | `/pantheon-optimize` | Archives or cleans completed deepwork sessions, prunes stale logs, and consolidates duplicate memory entries. |
 | `/pantheon-deepwork` | Multi-phase task with persisted checkpoints and review gates. |
-| `/pantheon-teamwork` | Tiered teamwork orchestration: pre-exec interview, dynamic routing, blind-ballot council. |
+| `/pantheon-teamwork` | Coordinated team work: interview, one tracked plan, parallel isolated workers and reviewed merges. |
 | `/pantheon-forge` | Detects the project stack and scaffolds stack-specific specialist agents. |
 | `/pantheon-focus` | Pins the working goal for the current conversation (session-only). |
 | `/pantheon` | Multi-perspective council synthesis. |

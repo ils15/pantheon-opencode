@@ -184,14 +184,14 @@ or directly:
 
 **Teamwork prompt:**
 ```text
-/pantheon-teamwork Ship the billing migration as tiered teamwork: interview first, route dynamically, and run a blind-ballot council before touching production data.
+/pantheon-teamwork Ship the billing migration: split it into independent parts, review each branch and ask me before touching production data.
 ```
 
 **How it runs:**
 - Parallel tasks isolate cleanly inside `<project-parent>/.pantheon-worktrees/<repo>/<task>` via `pantheon_worktree` and `ctx.worktree.transform`.
 - Linked git worktrees automatically share the primary repository's `.pantheon/` knowledge store (`PANTHEON_ISOLATE_WORKTREE_MEMORY=1` opts out).
 - Plan artifacts save to `.pantheon/deepwork/<slug>/PLAN.md` and remain clickable directly from the Home/Sidebar links.
-- **`/pantheon-teamwork`** (or `/teamwork`) — tiered orchestration over the same machinery: a pre-execution interview, dynamic specialist routing, and a blind-ballot council whose counsel tier is derived from signals (Tier0 inline for single-domain low-risk work, Tier1 broad for multi-domain or manual override, Tier2 verify for irreversible/deepwork moves; router abstention asks first instead of dispatching silently).
+- **`/pantheon-teamwork`** (or `/teamwork`) — one objective with independent parts: an interview when something is unclear, one `pantheon_deepwork` plan, up to four isolated workers on different files, a review per branch and a merge that refuses unreviewed commits.
 - **Command autorouting (advisory only)** — the prompt hook may append a one-line suggestion when a prompt clearly fits one domain (e.g. `/pantheon-audit`, alias `/audit`); it never dispatches silently, ambiguous prompts abstain, and the short aliases (`/teamwork`, `/audit`, `/focus`, `/forge`) resolve to their canonical commands. Disable all suggestions at runtime with `PANTHEON_COMMAND_AUTOSUGGEST=0` (`0`/`false`/`off`/`no`). Slash invocations bump a bounded in-memory usage counter keyed by canonical name only (`/teamwork` counts as `/pantheon-teamwork`; arguments and prompt text are never recorded, and nothing is persisted).
 
 ---

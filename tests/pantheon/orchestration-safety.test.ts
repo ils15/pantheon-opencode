@@ -158,7 +158,7 @@ test('the verifier is told when the diff it received was cut', () =>
     const domain = hostDomain('pantheon/eph/big: APPROVE')
     await verify(dir, domain, ['big'])
     const prompt = domain.calls.find(([name]) => name === 'prompt')?.[1] as { text: string }
-    assert.match(prompt.text, /DIFF TRUNCATED.*git diff HEAD\.\.pantheon\/eph\/big/)
+    assert.match(prompt.text, /DIFF TRUNCATED.*git diff HEAD\.\.[0-9a-f]{40}/)
   }))
 
 test('token usage and the cost cap work against the host transcript', () =>

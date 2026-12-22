@@ -142,7 +142,7 @@ slash.
 | `/pantheon-audit` | Auditoria em três camadas: varredura heurística → revisão profunda da Themis → OWASP Top 10. |
 | `/pantheon-optimize` | Arquiva ou limpa sessões de deepwork concluídas, poda logs antigos e consolida entradas duplicadas de memória. |
 | `/pantheon-deepwork` | Tarefa multifase com checkpoints persistidos e portões de revisão. |
-| `/pantheon-teamwork` | Orquestração teamwork em camadas: entrevista pré-execução, roteamento dinâmico, conselho de votação cega. |
+| `/pantheon-teamwork` | Trabalho em equipe coordenado: entrevista, um plano registrado, workers isolados em paralelo e merges revisados. |
 | `/pantheon-forge` | Detecta o stack do projeto e gera agentes especialistas sob medida. |
 | `/pantheon-focus` | Fixa o objetivo de trabalho desta conversa (somente sessão). |
 | `/pantheon` | Síntese por conselho multiperspectiva. |

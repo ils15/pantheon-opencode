@@ -37,7 +37,10 @@ import {
   recoverFromFailedMerge,
   resetMergeTokens,
 } from '../../src/pantheon/ephemeral-merge.ts'
-import { spawnEphemeralWorker } from '../../src/pantheon/ephemeral-worker.ts'
+import {
+  spawnEphemeralWorker,
+  verifyEphemeralBranches,
+} from '../../src/pantheon/ephemeral-worker.ts'
 import {
   acquireFileLease,
   getFileLease,
@@ -130,6 +133,8 @@ async function setupMergeFixture(
     readonly branchFiles?: Record<string, string>
     /** Committed on `main` AFTER the branch exists (drift-free conflict setup). */
     readonly mainFiles?: Record<string, string>
+    /** Leave the branch without the approval that `apply` requires. */
+    readonly unreviewed?: boolean
   } = {},
 ): Promise<MergeFixture> {
   const parent = mkdtempSync(join(tmpdir(), 'pantheon-merge-'))
@@ -160,7 +165,17 @@ async function setupMergeFixture(
     assert.ok(entry, 'fixture step must exist')
     entry.ephemeral = { ...entry.ephemeral, branch, baseHead }
   })
+  if (options.unreviewed !== true) approveBranch(repo, stepKey)
   return { parent, repo, stepKey, branch, baseHead }
+}
+
+function approveBranch(repo: string, stepKey: string, verdict: 'APPROVE' | 'BLOCK' = 'APPROVE') {
+  updateStepLedger(repo, (store) => {
+    const entry = store.steps[stepKey]
+    assert.ok(entry)
+    const reviewedSha = git(repo, ['rev-parse', `refs/heads/pantheon/eph/${stepKey}`])
+    entry.ephemeral = { ...entry.ephemeral, verdict, reviewedSha }
+  })
 }
 
 async function treeOf(repo: string): Promise<string | undefined> {
@@ -282,6 +297,38 @@ test('S3-T1 pantheon_step_ledger exposes merge_ephemeral end to end (preview the
     assert.equal(applied.ok, true)
     assert.equal(applied.unstaged, true)
     assert.match(statusOf(fixture.repo), /^ M src\/a\.ts$/m)
+  } finally {
+    cleanup(fixture)
+  }
+})
+
+test('S3-V1 apply requires an approval for the exact commit, or an explicit recorded opt-out', async () => {
+  resetMergeTokens()
+  const fixture = await setupMergeFixture({ unreviewed: true })
+  const { repo, stepKey, branch } = fixture
+  const run = async (mode: 'preview' | 'apply', extra = {}) =>
+    mergeEphemeralStep({ cwd: repo, stepKey, mode, ...extra })
+  const apply = async (extra = {}) =>
+    run('apply', { confirmToken: (await run('preview')).token, ...extra })
+  try {
+    const preview = await run('preview')
+    assert.deepEqual(preview.blockers, ['review_required'])
+    assert.equal((await apply()).error, 'review_required')
+
+    approveBranch(repo, stepKey, 'BLOCK')
+    assert.match(String((await apply()).message), /review blocked/)
+
+    // An approval does not cover a commit added after it.
+    approveBranch(repo, stepKey)
+    git(repo, ['checkout', '-q', branch])
+    writeFiles(repo, { 'src/a.ts': 'export const a = "sneaked in"\n' })
+    commitAll(repo, 'after the review')
+    git(repo, ['checkout', '-q', 'main'])
+    assert.match(String((await apply()).message), /changed after its review/)
+    assert.equal(statusOf(repo), '')
+
+    assert.equal((await apply({ allowUnreviewed: true })).ok, true)
+    assert.equal(ledgerEntry(repo, stepKey).ephemeral?.mergedUnreviewed, true)
   } finally {
     cleanup(fixture)
   }
@@ -1277,6 +1324,7 @@ test('S3-B2 apply refuses merge_in_progress and leaves the user merge untouched'
       assert.ok(entry)
       entry.ephemeral = { ...entry.ephemeral, branch, baseHead: git(repo, ['rev-parse', 'HEAD']) }
     })
+    approveBranch(repo, stepKey)
 
     const preview = await mergeEphemeralStep({ cwd: repo, stepKey, mode: 'preview' })
     assert.equal(preview.readyToApply, true)
@@ -1494,6 +1542,7 @@ async function seedTwoStepRepo(parent: string): Promise<string> {
         baseHead: git(repo, ['rev-parse', 'HEAD']),
       }
     })
+    approveBranch(repo, step.stepKey)
   }
   return repo
 }
@@ -1758,6 +1807,7 @@ test('S3-S2 a second apply on a non-overlapping branch is refused while one is m
         assert.ok(entry)
         entry.ephemeral = { ...entry.ephemeral, branch, baseHead: git(repo, ['rev-parse', 'HEAD']) }
       })
+      approveBranch(repo, step.stepKey)
     }
 
     const previewA = await mergeEphemeralStep({ cwd: repo, stepKey: 'parallel-a', mode: 'preview' })
@@ -1970,7 +2020,24 @@ test('S3-7 spawnEphemeralWorker returns baseHead and records ephemeral.branch/ba
     assert.equal(preview.branch, `pantheon/eph/${stepKey}`)
     assert.equal(preview.baseHead, baseHead)
     assert.ok(preview.changes?.includes('feature.ts'))
-    assert.equal(preview.readyToApply, true)
+    assert.deepEqual(preview.blockers, ['review_required'])
+    const reviewed = await verifyEphemeralBranches({
+      branches: [`pantheon/eph/${stepKey}`],
+      sharedRoot: repo,
+      sessionDomain: {
+        create: async () => ({ id: 'ses-review' }),
+        prompt: async () => ({ ok: true }),
+        context: async () => [
+          {
+            type: 'assistant',
+            content: [{ type: 'text', text: `pantheon/eph/${stepKey}: APPROVE` }],
+          },
+        ],
+      },
+    })
+    assert.equal(reviewed.ok, true)
+    const ready = await mergeEphemeralStep({ cwd: repo, stepKey, mode: 'preview' })
+    assert.equal(ready.readyToApply, true, 'the recorded approval opens the gate')
   } finally {
     rmSync(parent, { recursive: true, force: true })
   }

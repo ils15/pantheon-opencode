@@ -184,14 +184,14 @@ ou diretamente:
 
 **Prompt de Teamwork:**
 ```text
-/pantheon-teamwork Entregue a migração de cobrança como teamwork em camadas: entrevista primeiro, roteamento dinâmico e conselho com votação cega antes de tocar dados de produção.
+/pantheon-teamwork Entregue a migração de cobrança: divida em partes independentes, revise cada branch e me pergunte antes de tocar dados de produção.
 ```
 
 **Como funciona:**
 - Tarefas paralelas são isoladas em `<project-parent>/.pantheon-worktrees/<repo>/<task>` por meio de `pantheon_worktree` e `ctx.worktree.transform`.
 - Worktrees ligados compartilham automaticamente o `.pantheon/` do repositório principal (`PANTHEON_ISOLATE_WORKTREE_MEMORY=1` permite isolar por worktree).
 - Planos são salvos em `.pantheon/deepwork/<slug>/PLAN.md` e abrem diretamente pelos links clicáveis da Home e Sidebar.
-- **`/pantheon-teamwork`** (ou `/teamwork`) — orquestração em camadas sobre a mesma maquinaria: entrevista pré-execução, roteamento dinâmico de especialistas e conselho com votação cega cujo nível de aconselhamento é derivado dos sinais (Tier0 inline para trabalho de baixo risco em domínio único, Tier1 amplo para múltiplos domínios ou override manual, Tier2 verify para movimentos irreversíveis/deepwork; abstenção do roteador pergunta primeiro em vez de despachar silenciosamente).
+- **`/pantheon-teamwork`** (ou `/teamwork`) — um objetivo com partes independentes: entrevista quando algo não está claro, um plano no `pantheon_deepwork`, até quatro workers isolados em arquivos diferentes, uma revisão por branch e um merge que recusa commit sem revisão.
 - **Autorroteamento de comandos (apenas consultivo)** — o hook de prompt pode anexar uma sugestão de uma linha quando o pedido se encaixa claramente em um único domínio (ex.: `/pantheon-audit`, alias `/audit`); nunca despacha silenciosamente, pedidos ambíguos são abstidos, e os aliases curtos (`/teamwork`, `/audit`, `/focus`, `/forge`) resolvem para seus comandos canônicos. Desative todas as sugestões em runtime com `PANTHEON_COMMAND_AUTOSUGGEST=0` (`0`/`false`/`off`/`no`). Invocações slash incrementam um contador de uso limitado em memória apenas pelo nome canônico (`/teamwork` conta como `/pantheon-teamwork`; argumentos e texto do prompt nunca são registrados, e nada é persistido).
 
 ---
