@@ -70,7 +70,7 @@ O plugin é registrado sob a chave plural `plugins` (via
 ferramentas nativas em TypeScript** (`src/pantheon/`), dispensando runtime Python:
 
 - **Edição, custo, modelo e roteamento:** `hashline_edit`, `pantheon_cost`,
-  `pantheon_model`, `pantheon_local_decision` (somente Zeus) e `shell`.
+  `pantheon_model` e `pantheon_local_decision` (somente Zeus).
 - **Memória FTS5, checkpoints e metas (`native-memory-tools.ts`, compartilhado
   entre worktrees Git):** `memory_store`, `memory_recall`, `memory_search`,
   `memory_forget`, `memory_stats`, `context_save`, `context_get`, `goal_create`,

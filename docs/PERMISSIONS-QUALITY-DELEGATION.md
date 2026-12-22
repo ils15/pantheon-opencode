@@ -380,8 +380,8 @@ action; for `webfetch`, `grep`, `glob` and `question` the host action was
 (`evidence/action-names/EVIDENCE.md:16-20`). Two keys are not action names: `mcp`
 is a *server map*, not an action — write `<server>_*` rules instead, because the
 host never evaluates an action called `mcp` (see [MCP rules](#mcp-rules-the-form-the-host-evaluates)) — and
-`hashline_edit` is a Code Mode plugin tool for which the host emits no permission
-evaluation at all. `websearch` is the only key **not measured**; it is neither
+`hashline_edit` is a plugin tool name: it and `ast_rewrite` are evaluated under `edit`
+(see [Pantheon's own tools](#pantheons-own-tools)). `websearch` is the only key **not measured**; it is neither
 confirmed nor refuted.
 
 **A `deny` cannot be downgraded, and a scoped `allow` can survive a broader
@@ -438,10 +438,26 @@ translated `permission.mcp.*` defaults — including the two servers whose defau
 `ask`, `pantheon-code-mode` and `pantheon-vision` — was the retired installer's, and
 it is gone.
 
-Two plugin tools are outside this gate entirely. `hashline_edit` and
-`vision_describe` reach the model through Code Mode, and the host emits **no
-permission evaluation** for those calls — a `permissions` rule naming them decides
-nothing. Their protection is the plugin's own guard, not the host permission layer.
+#### Pantheon's own tools
+
+The host evaluates no rule around a plugin tool, so a tool that writes files has to
+ask for permission itself.
+
+- **`hashline_edit` and `ast_rewrite`** request the action `edit` before writing, with
+  the workspace-relative path, exactly like the native `edit`. Your `edit` rules apply
+  to them; a file outside the workspace also needs `external_directory`. `ast_rewrite`
+  sends one request for all the files it will change, and `dryRun` sends none. Rules
+  that name the tools themselves (`hashline_edit: deny`) still decide nothing.
+- **`shell`** is the host's native tool. Pantheon no longer registers its own, which
+  used to replace it and skip `shell` rules. On top of your rules, Pantheon refuses
+  destructive commands and any command from `@zeus`, `@athena` or `@apollo`.
+- **`vision_describe`** has no host evaluation; its protection is the plugin's own guard.
+
+**An `ask` can still be answered for you.** With auto-permissions on (the default),
+Pantheon turns an `ask` into `allow` for edits by implementation agents and for routine
+development commands. Set `PANTHEON_AUTO_PERMISSIONS=off` to see every prompt. A `deny`
+is never changed.
+
 `websearch` has not been measured; this document makes no claim about it in either
 direction.
 
@@ -959,7 +975,7 @@ product limitations. They are not silently `UNVERIFIED`:
   `reasoning_effort` are honoured; whether a blocking status tool exists on a
   given runtime; whether background completion is observable.
 - **Known Issues:** `ask` is not expressible for MCP on 2.x, so an `ask` rule hides
-  the tool instead of prompting; `hashline_edit` and `vision_describe` have no host
+  the tool instead of prompting; `vision_describe` has no host
   permission gate; and no config-generation step exists, so every rule a deployment
   needs is hand-written and unverified against the next host minor.
 - **Explicitly not measured:** whether `websearch` is gated. No delivered

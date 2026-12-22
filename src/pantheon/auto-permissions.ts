@@ -149,6 +149,22 @@ export function isExcludedReadPath(rawPath: string): boolean {
 }
 
 /** Check if auto-permissions engine is enabled in environment. */
+/**
+ * Reason to refuse a native `shell` call whatever the host rules say, or
+ * `undefined` to leave the decision to them. `evaluateAutoPermission` cannot
+ * cover this: it never overrides an explicit `allow`.
+ */
+export function shellCallDenial(agent: string | undefined, command: string): string | undefined {
+  const caller = (agent ?? '').toLowerCase().trim()
+  if (NON_SHELL_AGENTS.has(caller)) {
+    return `shell denied: agent '${caller}' is not permitted to execute shell commands`
+  }
+  if (isDangerousCommand(command)) {
+    return 'shell denied: destructive or privilege-escalation command blocked by safety guard'
+  }
+  return undefined
+}
+
 export function autoPermissionsEnabled(
   env: Record<string, string | undefined> = process.env,
 ): boolean {

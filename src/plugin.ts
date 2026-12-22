@@ -114,7 +114,7 @@ import {
   isNonInteractiveApprovalMode,
   requestApprovalViaForm,
 } from './pantheon/approval-form.ts'
-import { evaluateAutoPermission } from './pantheon/auto-permissions.ts'
+import { evaluateAutoPermission, shellCallDenial } from './pantheon/auto-permissions.ts'
 import { type EffectiveOverrides, mergeOverrides } from './pantheon/behavior-overrides.ts'
 import {
   BOUNDED_READ_TOOL,
@@ -198,6 +198,7 @@ import type {
   HostFormApi,
   HostToolCalls,
 } from './pantheon/host-capabilities.ts'
+import { createEditPermissionGate } from './pantheon/host-edit-permission.ts'
 import { readHostModelCatalog } from './pantheon/host-model-catalog.ts'
 import {
   assertSupportedPantheonInstall,
@@ -1709,6 +1710,11 @@ async function registerV2Tools(
           p3Sink.emit({ ...record, mode: 'shadow' })
         },
         ...(host.session !== undefined ? { sessionDomain: host.session } : {}),
+        editPermission: createEditPermissionGate(
+          typeof host.permission?.assert === 'function'
+            ? host.permission.assert.bind(host.permission)
+            : undefined,
+        ),
       },
       runtime,
       host.location?.directory,
@@ -1733,6 +1739,8 @@ async function registerV2Tools(
       // `adaptV2ExecuteBeforeEvent`.
       draft.namespace({ name: 'pantheon', description: 'Pantheon orchestration tools' })
       for (const def of toolDefs) {
+        // Pantheon registers no `shell`: a plugin tool of that name replaces the
+        // native one, and with it the host's permission rules and interrupt.
         // Never shadow host-provided native todowrite/todoread (which persist into
         // OpenCode's native Todo panel); register Pantheon's fallback only when
         // the host does not already ship them. Use `draft.get` (not `draft.list`)
@@ -3312,6 +3320,11 @@ async function registerV2ToolHooks(
         } else if (input.tool === 'bash' || input.tool === 'shell') {
           const shellArgs = (output.args ?? {}) as Record<string, unknown>
           const rawCommand = shellArgs.command ?? shellArgs.cmd ?? ''
+          const shellDenial = shellCallDenial(
+            typeof agent === 'string' ? agent : undefined,
+            typeof rawCommand === 'string' ? rawCommand : '',
+          )
+          if (shellDenial !== undefined) throw new Error(shellDenial)
           if (typeof rawCommand === 'string' && rawCommand.trim() !== '') {
             const shellLeaseVerdict = checkShellWriteLease(input.sessionID, rawCommand)
             if (!shellLeaseVerdict.allowed) {

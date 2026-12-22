@@ -1260,7 +1260,7 @@ async function main(): Promise<void> {
         tool: 'bash',
         sessionID: 'ses_j1_off',
         messageID: 'msg_j1_off',
-        agent: 'zeus',
+        agent: 'brontes',
         id: 'call_j1_off',
         input: { command: 'ls -la' },
       })
@@ -1362,7 +1362,7 @@ async function main(): Promise<void> {
             tool: 'bash',
             sessionID: 'ses_j1_on',
             messageID: 'msg_j1_on',
-            agent: 'zeus',
+            agent: 'brontes',
             id: 'call_j1_on',
             input: hostileInput,
           })
@@ -3036,7 +3036,6 @@ async function main(): Promise<void> {
       'pantheon_step_ledger',
       'pantheon_strategy',
       'pantheon_worktree',
-      'shell',
       'todoread',
       'todowrite',
     ])
@@ -3211,7 +3210,6 @@ async function main(): Promise<void> {
       'model',
       'scope',
     ])
-    assert.deepEqual(propertyNames(byName, 'shell'), ['command'])
     assert.deepEqual(propertyNames(byName, 'todoread'), ['status'])
     const modelProperties = byName.get('pantheon_model')?.input.properties as
       | Record<string, { enum?: string[] }>
@@ -3272,7 +3270,6 @@ async function main(): Promise<void> {
       'pantheon_step_ledger',
       'pantheon_strategy',
       'pantheon_worktree',
-      'shell',
       'todoread',
       'todowrite',
     ])
@@ -3925,7 +3922,7 @@ async function main(): Promise<void> {
     const v2WriteTools = [...DEFAULT_BLOCKED_TOOLS].filter((tool) => registeredNames.has(tool))
     assert.deepEqual(
       v2WriteTools.sort(),
-      ['ast_rewrite', 'hashline_edit', 'pantheon_model', 'pantheon_worktree', 'shell'],
+      ['ast_rewrite', 'hashline_edit', 'pantheon_model', 'pantheon_worktree'],
       'the V2 surface exposes mutating tools; all must be in the blocked set',
     )
     for (const tool of v2WriteTools) {
@@ -3948,6 +3945,34 @@ async function main(): Promise<void> {
       })
       assert.equal(denial, null, `${agent} must be allowed to call hashline_edit`)
     }
+  })
+
+  test('Pantheon never registers a shell, so the native one keeps its permission rules', () => {
+    assert.equal(
+      apolloCaptured.tools.some((t) => t.name === 'shell' || t.name === 'bash'),
+      false,
+    )
+  })
+
+  test('the native shell is refused for destructive commands and terminal-less agents', async () => {
+    const run = async (agent: string, command: string): Promise<string | null> => {
+      try {
+        await (apolloCaptured.before as (e: unknown) => Promise<void>)({
+          tool: 'shell',
+          sessionID: `ses_v2_shell_${agent}`,
+          agent,
+          messageID: 'msg_1',
+          id: 'call_1',
+          input: { command },
+        })
+        return null
+      } catch (error: unknown) {
+        return error instanceof Error ? error.message : String(error)
+      }
+    }
+    assert.match((await run('brontes', 'sudo rm -rf /')) ?? '', /destructive/)
+    assert.match((await run('zeus', 'ls')) ?? '', /not permitted|READ-ONLY/)
+    assert.equal(await run('brontes', 'ls'), null)
   })
 
   test('a read-only tool stays available in a read-only session (pantheon_cost reads only)', async () => {

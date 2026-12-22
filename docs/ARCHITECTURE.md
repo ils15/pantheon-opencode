@@ -94,8 +94,7 @@ tool-hook registration in `src/plugin.ts` is fed by the native tool definitions
 in `src/pantheon/tools.ts` and sibling TypeScript modules:
 
 - **Core editing, cost, model & routing:** `hashline_edit`, `pantheon_cost`,
-  `pantheon_model`, `pantheon_local_decision` (Zeus-only advisory selector),
-  and `shell`.
+  `pantheon_model`, and `pantheon_local_decision` (Zeus-only advisory selector).
 - **FTS5 memory, checkpoints & goals (`native-memory-tools.ts`, shared across
   linked git worktrees):** `memory_store`, `memory_recall`, `memory_search`,
   `memory_forget`, `memory_stats`, `context_save`, `context_get`,
