@@ -74,6 +74,19 @@ Change these yourself, because OpenCode reads them without Pantheon:
 
 New background jobs of this agent get aliases such as `bro-1` instead of `her-1`.
 
+## Behavior that changed in 2.10
+
+- **Merging a worker branch needs an approval.** `merge_ephemeral` refuses a branch
+  whose current commit was not approved by `verify_ephemeral`. Pass
+  `allowUnreviewed: true` to land it anyway; the ledger records that you did.
+- **Automatic rollback is more careful.** It runs only when the step recorded every
+  changed file. `autoRollback: true` restores the old behavior.
+- **The Desktop view needs GUI contract 1.22**, which OpenCode Desktop 2.6.7 has.
+  Update Desktop if the Pantheon view does not open.
+- **Unused modules are gone**, with the cockpit and About rows that showed them:
+  best-of-N, tiered council, A2A, SWE-eval and route validation. No command or tool
+  ever ran them. Code that imported those files from inside the package breaks.
+
 ## The 2.3.0 floor
 
 `src/pantheon/install-guard.mjs` declares two floors:

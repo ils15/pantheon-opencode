@@ -77,6 +77,19 @@ Troque você mesmo os itens abaixo, porque o OpenCode os lê sem passar pelo Pan
 
 Novos jobs em segundo plano desse agente recebem apelidos como `bro-1`, não `her-1`.
 
+## Comportamento que mudou na 2.10
+
+- **Integrar a branch de um worker exige aprovação.** O `merge_ephemeral` recusa a
+  branch cujo commit atual não foi aprovado pelo `verify_ephemeral`. Passe
+  `allowUnreviewed: true` para integrar mesmo assim; o ledger registra essa escolha.
+- **O rollback automático ficou mais cuidadoso.** Ele roda só quando a etapa registrou
+  todos os arquivos alterados. `autoRollback: true` volta ao comportamento antigo.
+- **A tela do Desktop exige o contrato de GUI 1.22**, presente no OpenCode Desktop
+  2.6.7. Atualize o Desktop se a tela do Pantheon não abrir.
+- **Módulos sem uso saíram**, junto das linhas do cockpit e do Sobre que os exibiam:
+  best-of-N, conselho em níveis, A2A, SWE-eval e validação de rota. Nenhum comando ou
+  ferramenta os executava. Código que importava esses arquivos de dentro do pacote quebra.
+
 ## O piso 2.3.0
 
 `src/pantheon/install-guard.mjs` declara dois pisos:
