@@ -416,6 +416,8 @@ jobs:
         run: npm run docs:check-changelog
       - name: Cookbook parity
         run: npm run docs:check-cookbook
+      - name: No new unwired modules
+        run: npm run check:unwired
 
   # Host-free acceptance leg: runs every acceptance check that does not need a
   # live OpenCode host and says so in its output (`host leg not run
