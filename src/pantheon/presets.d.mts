@@ -69,6 +69,7 @@ export interface ResolveOptions {
   }
 }
 
+export declare function findCapability(model: string): CapabilityEntry | undefined
 export declare function capabilityEntry(model: string): CapabilityEntry
 
 export declare function normalizeCapability(

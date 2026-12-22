@@ -9,6 +9,7 @@ import {
 } from '../../src/pantheon/host-model-catalog.ts'
 import { readModelConfigurationDetailed } from '../../src/pantheon/model-overrides.ts'
 import {
+  dispatchDelegationWithHostValidation,
   dispatchWithRouteValidation,
   ROUTE_PRECEDENCE_ORDER,
   validateDelegationPlan,
@@ -20,6 +21,7 @@ const MOCK_CATALOG: readonly NormalizedHostModel[] = [
     providerID: 'openai',
     id: 'gpt-5.6',
     enabled: true,
+    variants: ['low', 'medium', 'high'],
     cost: { input: 2.5, output: 10 },
     limit: { context: 128_000 },
   },
@@ -27,6 +29,7 @@ const MOCK_CATALOG: readonly NormalizedHostModel[] = [
     providerID: 'deepseek',
     id: 'deepseek-v4-pro',
     enabled: true,
+    variants: ['low', 'medium', 'high'],
     cost: { input: 1, output: 3 },
     limit: { context: 128_000 },
   },
@@ -262,8 +265,8 @@ async function main(): Promise<void> {
     clampedVariant.validation.issues.some((i) => i.code === 'variant_unsupported_for_model'),
   )
 
-  // 6. Distinguish unknown model in plugin vs unavailable/disabled model in provider.
-  const unknownInPlugin = validateRoute({
+  // 6. Host models work without a preset entry. Disabled models remain unavailable.
+  const hostOnly = validateRoute({
     agent: 'zeus',
     role: 'entry',
     mode: 'primary',
@@ -271,10 +274,11 @@ async function main(): Promise<void> {
     explicitCall: { model: 'custom/mystery-model-x' },
     catalog: MOCK_CATALOG,
   })
-  assert.equal(unknownInPlugin.allowed, false)
-  assert.ok(unknownInPlugin.issues.some((i) => i.code === 'model_unknown_in_plugin'))
+  assert.equal(hostOnly.allowed, true)
+  assert.equal(hostOnly.hasPresetMetadata, false)
+  assert.equal(hostOnly.resolved.model, 'custom/mystery-model-x')
   assert.equal(
-    unknownInPlugin.issues.some((i) => i.code === 'model_unavailable_in_provider'),
+    hostOnly.issues.some((i) => i.code === 'model_unavailable_in_provider'),
     false,
   )
 
@@ -289,7 +293,7 @@ async function main(): Promise<void> {
   assert.equal(disabledInProvider.allowed, false)
   assert.ok(disabledInProvider.issues.some((i) => i.code === 'model_unavailable_in_provider'))
   assert.equal(
-    disabledInProvider.issues.some((i) => i.code === 'model_unknown_in_plugin'),
+    disabledInProvider.issues.some((i) => i.code === 'invalid_model_ref'),
     false,
   )
 
@@ -633,6 +637,185 @@ async function main(): Promise<void> {
     assert.equal(detailed.readFailure, true)
   } finally {
     rmSync(badShapeDir, { recursive: true, force: true })
+  }
+
+  // 13. #583 host boundary wrapper: readModelConfigurationDetailed + readHostModelCatalog
+  //     proves zero transport calls on incompatible mandatory child and allows
+  //     distinct parent/child positive control.
+  const boundaryDir = mkdtempSync(join(tmpdir(), 'pantheon-rv-host-boundary-'))
+  try {
+    const presetFile = join(boundaryDir, 'active-preset.json')
+    writeFileSync(
+      presetFile,
+      JSON.stringify({
+        overrides: {
+          agents: {
+            zeus: { model: 'openai/gpt-5.6', variant: 'medium' },
+            hermes: { model: 'deepseek/deepseek-v4-pro', variant: 'high' },
+          },
+        },
+      }),
+    )
+
+    const hostWithDisabledChild = {
+      model: {
+        list: async () => [
+          { providerID: 'openai', id: 'gpt-5.6', enabled: true },
+          { providerID: 'deepseek', id: 'deepseek-v4-pro', enabled: false },
+        ],
+      },
+    }
+
+    let boundarySends = 0
+    const refused = await dispatchDelegationWithHostValidation(
+      {
+        host: hostWithDisabledChild,
+        configCandidates: [presetFile],
+        env: {},
+        entry: { agent: 'zeus', role: 'entry', mode: 'primary', mandatory: true },
+        children: [
+          {
+            agent: 'hermes',
+            role: 'child',
+            mode: 'subagent',
+            parent: { agent: 'zeus', mode: 'primary' },
+            mandatory: true,
+          },
+        ],
+      },
+      async () => {
+        boundarySends += 1
+        return { result: 'should-never-dispatch' }
+      },
+    )
+    assert.equal(refused.dispatched, false)
+    assert.equal(boundarySends, 0, 'incompatible mandatory child must trigger zero sends')
+    assert.ok(
+      refused.validation.issues.some(
+        (i) => i.agent === 'hermes' && i.code === 'model_unavailable_in_provider',
+      ),
+    )
+
+    // Positive control: distinct parent/child models both enabled with explicit variants
+    const hostWithBothEnabled = {
+      model: {
+        list: async () => [
+          { providerID: 'openai', id: 'gpt-5.6', enabled: true, variants: { medium: {} } },
+          {
+            providerID: 'deepseek',
+            id: 'deepseek-v4-pro',
+            enabled: true,
+            variants: { high: {} },
+          },
+        ],
+      },
+    }
+    const allowed = await dispatchDelegationWithHostValidation(
+      {
+        host: hostWithBothEnabled,
+        configCandidates: [presetFile],
+        env: {},
+        entry: { agent: 'zeus', role: 'entry', mode: 'primary', mandatory: true },
+        children: [
+          {
+            agent: 'hermes',
+            role: 'child',
+            mode: 'subagent',
+            parent: { agent: 'zeus', mode: 'primary' },
+            mandatory: true,
+          },
+        ],
+      },
+      async () => {
+        boundarySends += 1
+        return {
+          result: 'ok',
+          observed: {
+            entry: { model: 'openai/gpt-5.6', variant: 'medium' },
+            children: { hermes: { model: 'deepseek/deepseek-v4-pro', variant: 'high' } },
+          },
+        }
+      },
+    )
+    // P1 regression: mismatched child.parent.agent refuses with 0 sends
+    let mismatchSends = 0
+    const parentMismatch = await dispatchDelegationWithHostValidation(
+      {
+        host: hostWithBothEnabled,
+        configCandidates: [presetFile],
+        env: {},
+        entry: { agent: 'zeus', role: 'entry', mode: 'primary', mandatory: true },
+        children: [
+          {
+            agent: 'hermes',
+            role: 'child',
+            mode: 'subagent',
+            parent: { agent: 'athena', mode: 'primary' },
+            mandatory: true,
+          },
+        ],
+      },
+      async () => {
+        mismatchSends += 1
+        return { result: 'should-not-send' }
+      },
+    )
+    assert.equal(parentMismatch.dispatched, false)
+    assert.equal(mismatchSends, 0)
+    assert.ok(parentMismatch.validation.issues.some((i) => i.code === 'parent_fallback_forbidden'))
+
+    // P1 regression: omitted variants and { high: { disabled: true } } refuse mandatory variant
+    for (const childVariants of [undefined, { high: { disabled: true } }]) {
+      let unconfirmedSends = 0
+      const unconfirmedHost = {
+        model: {
+          list: async () => [
+            { providerID: 'openai', id: 'gpt-5.6', enabled: true, variants: { medium: {} } },
+            {
+              providerID: 'deepseek',
+              id: 'deepseek-v4-pro',
+              enabled: true,
+              ...(childVariants !== undefined ? { variants: childVariants } : {}),
+            },
+          ],
+        },
+      }
+      const unconfirmed = await dispatchDelegationWithHostValidation(
+        {
+          host: unconfirmedHost,
+          configCandidates: [presetFile],
+          env: {},
+          entry: { agent: 'zeus', role: 'entry', mode: 'primary', mandatory: true },
+          children: [
+            {
+              agent: 'hermes',
+              role: 'child',
+              mode: 'subagent',
+              parent: { agent: 'zeus', mode: 'primary' },
+              mandatory: true,
+            },
+          ],
+        },
+        async () => {
+          unconfirmedSends += 1
+          return { result: 'should-not-send' }
+        },
+      )
+      assert.equal(unconfirmed.dispatched, false)
+      assert.equal(unconfirmedSends, 0)
+      assert.ok(
+        unconfirmed.validation.issues.some((i) => i.code === 'variant_unsupported_for_model'),
+      )
+    }
+
+    assert.equal(allowed.dispatched, true)
+    assert.equal(boundarySends, 1)
+    assert.equal(allowed.validation.entry.resolved.model, 'openai/gpt-5.6')
+    assert.equal(allowed.validation.children[0]?.resolved.model, 'deepseek/deepseek-v4-pro')
+    assert.equal(allowed.validation.entry.observed.model, 'openai/gpt-5.6')
+    assert.equal(allowed.validation.children[0]?.observed.model, 'deepseek/deepseek-v4-pro')
+  } finally {
+    rmSync(boundaryDir, { recursive: true, force: true })
   }
 
   console.log(

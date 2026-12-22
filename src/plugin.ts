@@ -238,7 +238,7 @@ import {
   applyModelOverride,
   applyModelOverrides,
   type ModelOverride,
-  readModelConfiguration,
+  readModelConfigurationDetailed,
 } from './pantheon/model-overrides.ts'
 import type { NativeDecisionRequest } from './pantheon/native-decisions.ts'
 import { buildV2VisionPromptContext, type V2VisionRuntime } from './pantheon/native-vision.ts'
@@ -970,13 +970,26 @@ function transformAgents(draft: AgentDraft): void {
   }
   let configuredOverrides: Record<string, ModelOverride> = {}
   try {
-    const modelConfiguration = readModelConfiguration({
+    // OpenCode V2 host boundary (#583): `agent.transform` runs once at setup
+    // without per-child dispatch arguments, `tool.hook('execute.before')` does
+    // not guarantee model/variant override fields for native `subagent`, and
+    // `permission.hook('evaluate')` checks target authorization only. There is
+    // no V2 pre-child-launch hook that replaces a restored child session's
+    // model or reports the dispatched model before transport. Use the detailed
+    // reader here so read failures / partial rejections stay observable, and
+    // route Pantheon-controlled dispatches through
+    // `dispatchDelegationWithHostValidation` (`src/pantheon/route-validation.ts`).
+    const modelConfiguration = readModelConfigurationDetailed({
       candidates: [
         path.join(activeHostWorkspaceDir ?? process.cwd(), '.pantheon', 'active-preset.json'),
       ],
     })
     configuredOverrides = modelConfiguration.overrides
-    if (modelConfiguration.warnings.length > 0) {
+    if (
+      modelConfiguration.readFailure ||
+      modelConfiguration.rejected.length > 0 ||
+      modelConfiguration.warnings.length > 0
+    ) {
       // The server PluginContext has no documented user-visible notification
       // or logging channel; preserve the degradation for status diagnostics.
       markUnsupported('agent-model-overrides')

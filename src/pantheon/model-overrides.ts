@@ -1,11 +1,11 @@
 import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { KNOWN_AGENTS } from './model-agents.ts'
-import { capabilityEntry, normalizeCapability } from './presets.mjs'
+import { type Effort, findCapability, normalizeCapability } from './presets.mjs'
 
 export interface ModelOverride {
   model: string
-  variant?: 'low' | 'medium' | 'high' | 'max'
+  variant?: string
 }
 
 export interface ModelConfiguration {
@@ -40,29 +40,41 @@ interface AgentModelLike {
   model?: unknown
 }
 
-const MODEL_REF_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._:+-]*$/
-const VARIANTS = new Set(['low', 'medium', 'high', 'max'])
+// Split only at the first slash. Gateways may namespace model IDs (org/model:tag).
+const ID_SEGMENT = /^[\p{L}\p{N}_@][\p{L}\p{N}._:@+-]*$/u
+export function validateModelRef(value: unknown): value is string {
+  if (typeof value !== 'string') return false
+  const [provider, ...parts] = value.split('/')
+  return (
+    !!provider &&
+    /^[\p{L}\p{N}_][\p{L}\p{N}._-]*$/u.test(provider) &&
+    parts.length > 0 &&
+    parts.every((part) => ID_SEGMENT.test(part))
+  )
+}
+
+export function isStandardEffort(value: string): value is Effort {
+  return value === 'low' || value === 'medium' || value === 'high' || value === 'max'
+}
+
 const KNOWN_AGENTS_SET = new Set<string>(KNOWN_AGENTS)
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function isVariant(value: unknown): value is NonNullable<ModelOverride['variant']> {
-  return typeof value === 'string' && VARIANTS.has(value)
+export function isVariant(value: unknown): value is string {
+  return typeof value === 'string' && value !== 'unknown' && ID_SEGMENT.test(value)
 }
 
-function isSupportedModelChoice(model: unknown, variant: unknown): model is string {
-  if (typeof model !== 'string' || !MODEL_REF_PATTERN.test(model)) return false
-  if (variant !== undefined && !isVariant(variant)) return false
-  try {
-    capabilityEntry(model)
-    if (variant === undefined) return true
-    const normalized = normalizeCapability(model, variant)
-    return !normalized.clamped && normalized.variant === variant
-  } catch {
-    return false
-  }
+export function isSupportedModelChoice(model: unknown, variant: unknown): model is string {
+  if (!validateModelRef(model)) return false
+  if (variant === undefined) return true
+  if (!isVariant(variant)) return false
+  // Custom names are opaque. Only OpenCode can confirm them at dispatch.
+  if (!isStandardEffort(variant) || !findCapability(model)) return true
+  const normalized = normalizeCapability(model, variant)
+  return !normalized.clamped && normalized.variant === variant
 }
 
 interface PresetFileSystem {

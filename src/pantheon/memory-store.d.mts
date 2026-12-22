@@ -39,11 +39,79 @@ export interface TraversalResult {
   readonly max_depth: number
 }
 
+export interface MemoryStoreInput {
+  readonly namespace: string
+  readonly key: string
+  readonly value: string
+  readonly metadata?: string | null | undefined
+  readonly expires_at?: string | null | undefined
+  readonly event_id?: string | null | undefined
+  readonly nowIso?: string | undefined
+}
+
+export type MemoryStoreResult =
+  | {
+      readonly ok: true
+      readonly status: 'stored' | 'replayed'
+      readonly replayed: boolean
+      readonly namespace: string
+      readonly key: string
+      readonly version: number | null
+      readonly event_id: string | null
+    }
+  | {
+      readonly ok: false
+      readonly status: 'conflict'
+      readonly code: 'event_id_collision'
+      readonly replayed: false
+      readonly namespace: string
+      readonly key: string
+      readonly existing_key: string
+      readonly version: null
+      readonly event_id: string
+    }
+
+export interface MemoryForgetResult {
+  readonly ok: true
+  readonly deleted: boolean
+  readonly history_deleted: number
+  readonly namespace: string
+  readonly key: string
+}
+
+export interface MemoryHistoryEntry {
+  readonly id: number
+  readonly namespace: string
+  readonly key: string
+  readonly version: number
+  readonly previous_value: string | null
+  readonly new_value: string
+  readonly previous_metadata: string | null
+  readonly new_metadata: string | null
+  readonly event_id: string | null
+  readonly created_at: string
+}
+
 export declare function isGoalStoreRecord(record: unknown): boolean
 
 export declare function ensureUnifiedSchema(db: DatabaseSync): void
 
 export declare function openUnifiedMemoryStore(workspaceDir: string): DatabaseSync
+
+export declare function storeMemoryEntry(
+  db: DatabaseSync,
+  input: MemoryStoreInput,
+): MemoryStoreResult
+
+export declare function forgetMemoryEntry(
+  db: DatabaseSync,
+  args: { readonly namespace: string; readonly key: string },
+): MemoryForgetResult
+
+export declare function getMemoryHistory(
+  db: DatabaseSync,
+  args: { readonly namespace: string; readonly key: string; readonly limit?: number },
+): MemoryHistoryEntry[]
 
 export declare function saveContextCheckpoint(
   db: DatabaseSync,

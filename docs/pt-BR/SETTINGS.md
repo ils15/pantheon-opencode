@@ -114,12 +114,14 @@ Settings para overrides por agente (`overrides.agents[agent]`): cada agente
 canônico mostra seu modelo override efetivo (ou `none` = herda preset/modelo do
 chat). Ciclar uma linha define o override de **projeto** do agente; voltar para
 `none` o remove. O ciclo oferece `none`, o override atual (se houver) e a
-lista curada de modelos (as opções de visão sem `auto`). Ciclar nas
-Configurações limpa o effort — para
-`provider/model-id` arbitrários, `--effort` e escopo **global** (que exige
-`confirm` + `authorize_global`), use a ferramenta `pantheon_model`. O comando
-`/pantheon-model` é um front-end depreciado da mesma ferramenta e continua
-funcionando.
+lista curada de modelos (as opções de visão sem `auto`). Ao trocar o modelo aqui, a variante anterior é apagada.
+
+Para acessar o catálogo completo do OpenCode, use a ferramenta `pantheon_model`
+com `action: "catalog"`. A lista reflete o carregamento mais recente do plugin.
+Para escolher um modelo fora das sugestões, use `action: "set"`, `agent`,
+`model` e, se necessário, `effort` com o ID exato da variante. O V2 grava
+apenas no projeto. Recarregue a configuração para aplicar a escolha. Veja
+[como validar uma rota](../ROUTE-VALIDATION.md).
 
 ![Aba Preset no Pantheon Settings](../assets/tui/settings-preset.png)
 

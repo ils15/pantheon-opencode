@@ -2444,7 +2444,7 @@ function wireCockpitBusRecorder(workspaceDir) {
 }
 
 // src/pantheon/cockpit-http.ts
-import { createHash as createHash6, timingSafeEqual } from "node:crypto";
+import { createHash as createHash7, timingSafeEqual } from "node:crypto";
 import { readFileSync as readFileSync16 } from "node:fs";
 import { createServer } from "node:http";
 import { basename as basename6, resolve as resolve15 } from "node:path";
@@ -10724,6 +10724,7 @@ function getFederatedStats(primaryWorkspaceDir, options = {}) {
 }
 
 // src/pantheon/memory-store.mjs
+import { createHash as createHash4 } from "node:crypto";
 import {
   existsSync as existsSync13,
   mkdirSync as mkdirSync7,
@@ -10797,6 +10798,27 @@ function ensureUnifiedSchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_memory_edges_from ON memory_edges(from_type, from_id);
     CREATE INDEX IF NOT EXISTS idx_memory_edges_to ON memory_edges(to_type, to_id);
+    CREATE TABLE IF NOT EXISTS memory_events (
+      namespace TEXT NOT NULL,
+      event_id TEXT NOT NULL,
+      key TEXT NOT NULL,
+      value_digest TEXT,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (namespace, event_id)
+    );
+    CREATE TABLE IF NOT EXISTS memory_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      namespace TEXT NOT NULL,
+      key TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      previous_value TEXT,
+      new_value TEXT NOT NULL,
+      previous_metadata TEXT,
+      new_metadata TEXT,
+      event_id TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_memory_history_ns_key ON memory_history(namespace, key, version);
   `);
   try {
     db.exec(`
@@ -10837,6 +10859,121 @@ function openUnifiedMemoryStore(workspaceDir) {
   ensureUnifiedSchema(db);
   dbCache.set(dbPath, db);
   return db;
+}
+function storeMemoryEntry(db, input) {
+  const namespace = String(input.namespace).trim();
+  const key = String(input.key).trim();
+  const value = String(input.value);
+  const metadata = typeof input.metadata === "string" ? input.metadata : null;
+  const expiresAt = typeof input.expires_at === "string" ? input.expires_at : null;
+  const eventId = typeof input.event_id === "string" && input.event_id.trim().length > 0 ? input.event_id.trim() : null;
+  const nowIso = typeof input.nowIso === "string" ? input.nowIso : (/* @__PURE__ */ new Date()).toISOString();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    if (eventId !== null) {
+      const seen = db.prepare("SELECT key, value_digest FROM memory_events WHERE namespace = ? AND event_id = ?").get(namespace, eventId);
+      if (seen) {
+        const existingKey = String(seen.key);
+        if (existingKey !== key) {
+          db.exec("COMMIT");
+          return {
+            ok: false,
+            status: "conflict",
+            code: "event_id_collision",
+            replayed: false,
+            namespace,
+            key,
+            existing_key: existingKey,
+            version: null,
+            event_id: eventId
+          };
+        }
+        db.exec("COMMIT");
+        return {
+          ok: true,
+          status: "replayed",
+          replayed: true,
+          namespace,
+          key,
+          version: null,
+          event_id: eventId
+        };
+      }
+    }
+    const existing = db.prepare("SELECT value, metadata FROM memories WHERE namespace = ? AND key = ?").get(namespace, key);
+    const maxRow = db.prepare("SELECT MAX(version) AS max_ver FROM memory_history WHERE namespace = ? AND key = ?").get(namespace, key);
+    const nextVersion = (typeof maxRow?.max_ver === "number" ? maxRow.max_ver : 0) + 1;
+    db.prepare(
+      `INSERT INTO memories (namespace, key, value, metadata, created_at, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(namespace, key) DO UPDATE SET
+         value = excluded.value,
+         metadata = excluded.metadata,
+         created_at = excluded.created_at,
+         expires_at = excluded.expires_at`
+    ).run(namespace, key, value, metadata, nowIso, expiresAt);
+    db.prepare(
+      `INSERT INTO memory_history
+         (namespace, key, version, previous_value, new_value, previous_metadata, new_metadata, event_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      namespace,
+      key,
+      nextVersion,
+      existing ? String(existing.value) : null,
+      value,
+      existing && existing.metadata !== null && existing.metadata !== void 0 ? String(existing.metadata) : null,
+      metadata,
+      eventId,
+      nowIso
+    );
+    if (eventId !== null) {
+      const digest = createHash4("sha256").update(value, "utf8").digest("hex");
+      db.prepare(
+        `INSERT INTO memory_events (namespace, event_id, key, value_digest, created_at)
+         VALUES (?, ?, ?, ?, ?)`
+      ).run(namespace, eventId, key, digest, nowIso);
+    }
+    db.exec("COMMIT");
+    return {
+      ok: true,
+      status: "stored",
+      replayed: false,
+      namespace,
+      key,
+      version: nextVersion,
+      event_id: eventId
+    };
+  } catch (error) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+    }
+    throw error;
+  }
+}
+function forgetMemoryEntry(db, { namespace, key }) {
+  const ns = String(namespace).trim();
+  const k = String(key).trim();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const info = db.prepare("DELETE FROM memories WHERE namespace = ? AND key = ?").run(ns, k);
+    const historyInfo = db.prepare("DELETE FROM memory_history WHERE namespace = ? AND key = ?").run(ns, k);
+    db.exec("COMMIT");
+    return {
+      ok: true,
+      deleted: info.changes > 0,
+      history_deleted: historyInfo.changes,
+      namespace: ns,
+      key: k
+    };
+  } catch (error) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+    }
+    throw error;
+  }
 }
 function contextColumns(record2) {
   const content = typeof record2.content === "string" ? record2.content : JSON.stringify(record2.content ?? "");
@@ -11170,7 +11307,11 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
           key: { type: "string", description: "Unique key within the namespace" },
           value: { type: "string", description: "Durable fact, ADR, or convention text (<=64KiB)" },
           metadata: { type: "string", description: "Optional JSON metadata string" },
-          expires_at: { type: "string", description: "Optional ISO-8601 expiration timestamp" }
+          expires_at: { type: "string", description: "Optional ISO-8601 expiration timestamp" },
+          event_id: {
+            type: "string",
+            description: 'Optional idempotency key (scoped to namespace). Replaying the same event_id returns status="replayed" without duplicating writes or history.'
+          }
         }
       },
       output: {},
@@ -11196,24 +11337,43 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
           }
           const cwd = resolveMemoryStoreCwd(context, fallbackDir);
           const db = getMemoryDb(cwd);
-          const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-          db.prepare(
-            `INSERT INTO memories (namespace, key, value, metadata, created_at, expires_at)
-             VALUES (?, ?, ?, ?, ?, ?)
-             ON CONFLICT(namespace, key) DO UPDATE SET
-               value = excluded.value,
-               metadata = excluded.metadata,
-               created_at = excluded.created_at,
-               expires_at = excluded.expires_at`
-          ).run(
-            ns.trim(),
-            key.trim(),
+          const result = storeMemoryEntry(db, {
+            namespace: ns.trim(),
+            key: key.trim(),
             value,
-            typeof input.metadata === "string" ? input.metadata : null,
-            nowIso,
-            typeof input.expires_at === "string" ? input.expires_at : null
+            metadata: typeof input.metadata === "string" ? input.metadata : null,
+            expires_at: typeof input.expires_at === "string" ? input.expires_at : null,
+            event_id: typeof input.event_id === "string" ? input.event_id : null
+          });
+          if (!result.ok) {
+            return jsonResult3({
+              ok: false,
+              status: result.status,
+              code: result.code,
+              error: `event_id "${result.event_id}" is already bound to key "${result.existing_key}" in namespace "${result.namespace}"`,
+              namespace: result.namespace,
+              key: result.key,
+              existing_key: result.existing_key,
+              event_id: result.event_id
+            });
+          }
+          return jsonResult3(
+            result.replayed ? {
+              ok: true,
+              status: "replayed",
+              replayed: true,
+              namespace: result.namespace,
+              key: result.key,
+              event_id: result.event_id
+            } : {
+              ok: true,
+              status: "stored",
+              namespace: result.namespace,
+              key: result.key,
+              version: result.version,
+              ...result.event_id !== null ? { event_id: result.event_id } : {}
+            }
           );
-          return jsonResult3({ ok: true, status: "stored", namespace: ns.trim(), key: key.trim() });
         } catch (err) {
           return jsonResult3({
             ok: false,
@@ -11370,13 +11530,8 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
           }
           const cwd = resolveMemoryStoreCwd(context, fallbackDir);
           const db = getMemoryDb(cwd);
-          const info = db.prepare("DELETE FROM memories WHERE namespace = ? AND key = ?").run(ns.trim(), key.trim());
-          return jsonResult3({
-            ok: true,
-            deleted: info.changes > 0,
-            namespace: ns.trim(),
-            key: key.trim()
-          });
+          const result = forgetMemoryEntry(db, { namespace: ns.trim(), key: key.trim() });
+          return jsonResult3(result);
         } catch (err) {
           return jsonResult3({
             ok: false,
@@ -11834,7 +11989,7 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
 }
 
 // src/pantheon/playbook-loop.ts
-import { createHash as createHash4 } from "node:crypto";
+import { createHash as createHash5 } from "node:crypto";
 import {
   existsSync as existsSync15,
   mkdirSync as mkdirSync9,
@@ -11875,7 +12030,7 @@ function jaccard(a, b) {
   return union === 0 ? 0 : intersection / union;
 }
 function playbookDeltaId(stack, rule) {
-  return createHash4("sha256").update(`${sanitizePlaybookStack(stack)}
+  return createHash5("sha256").update(`${sanitizePlaybookStack(stack)}
 ${normalizeRule(rule)}`).digest("hex").slice(0, 16);
 }
 function playbooksDir(cwd) {
@@ -13099,7 +13254,7 @@ function newRunId() {
 }
 
 // src/pantheon/design-evidence.ts
-import { createHash as createHash5 } from "node:crypto";
+import { createHash as createHash6 } from "node:crypto";
 var DESIGN_CHECK_IDS = [
   "contrast",
   "focus-visible",
@@ -13713,7 +13868,7 @@ function evaluateDesignEvidenceGate(results, options) {
   return { verdict, results: normalized, failures, incomplete, waived, reasons };
 }
 function sha256Hex(content) {
-  return createHash5("sha256").update(content, "utf8").digest("hex");
+  return createHash6("sha256").update(content, "utf8").digest("hex");
 }
 function canonicalJson(value) {
   const normalize4 = (v) => {
@@ -16367,7 +16522,7 @@ function headerValue(req, name) {
 function workspaceIdentity(workspaceDir) {
   const absolute = resolve15(workspaceDir);
   const name = basename6(absolute) || "workspace";
-  const hash = createHash6("sha256").update(absolute).digest("hex").slice(0, 8);
+  const hash = createHash7("sha256").update(absolute).digest("hex").slice(0, 8);
   return { name, id: `${name}-${hash}` };
 }
 function createRequestHandler(workspaceDir, config, log6) {
@@ -20851,10 +21006,10 @@ import { dirname as dirname13, extname, relative as relative3, resolve as resolv
 import { promisify as promisify5 } from "node:util";
 
 // src/pantheon/j1-approvals.ts
-import { createHash as createHash8 } from "node:crypto";
+import { createHash as createHash9 } from "node:crypto";
 
 // src/pantheon/approval-checkpoint-store.ts
-import { createHash as createHash7, randomUUID as randomUUID4 } from "node:crypto";
+import { createHash as createHash8, randomUUID as randomUUID4 } from "node:crypto";
 import { existsSync as existsSync19, mkdirSync as mkdirSync12, readFileSync as readFileSync20, renameSync as renameSync5, rmSync as rmSync5, writeFileSync as writeFileSync9 } from "node:fs";
 import { dirname as dirname12, join as join22, resolve as resolve18 } from "node:path";
 var APPROVAL_CHECKPOINT_SCHEMA_VERSION = 1;
@@ -20928,10 +21083,10 @@ function canonicalStringify(value) {
   return write(value, /* @__PURE__ */ new Set()) ?? "undefined";
 }
 function computeActionHash(input) {
-  return createHash7("sha256").update(canonicalStringify(input), "utf8").digest("hex");
+  return createHash8("sha256").update(canonicalStringify(input), "utf8").digest("hex");
 }
 function approvalCheckpointId(sessionID, actionHash, stepKey) {
-  const digest = createHash7("sha256").update(`${sessionID}
+  const digest = createHash8("sha256").update(`${sessionID}
 ${actionHash}
 ${stepKey ?? ""}`, "utf8").digest("hex").slice(0, 16);
   return `apc-${actionHash.slice(0, 12)}-${digest}`;
@@ -21498,7 +21653,7 @@ function approvalInputHash(input) {
       serialized = "unserializable-tool-input";
     }
   }
-  return createHash8("sha256").update(serialized, "utf8").digest("hex");
+  return createHash9("sha256").update(serialized, "utf8").digest("hex");
 }
 
 // src/pantheon/edit-guardrails.ts
@@ -21971,7 +22126,7 @@ function createContextSandbox(config = DEFAULT_CONFIG) {
 }
 
 // src/pantheon/hashline/xxhash.ts
-import { createHash as createHash9 } from "node:crypto";
+import { createHash as createHash10 } from "node:crypto";
 var HASHLINE_DICT = "ZPMQVRWSNKTXJBYH";
 var ALNUM_RE = /[\p{L}\p{N}]/u;
 function normalizeLine(line) {
@@ -21980,7 +22135,7 @@ function normalizeLine(line) {
 function hashTag(line, lineNumber) {
   const normalized = normalizeLine(line);
   const seed = ALNUM_RE.test(normalized) ? 0 : lineNumber;
-  const digest = createHash9("sha256").update(`${seed}\0${normalized}`).digest();
+  const digest = createHash10("sha256").update(`${seed}\0${normalized}`).digest();
   const first = digest[0] ?? 0;
   return HASHLINE_DICT.charAt(first >> 4) + HASHLINE_DICT.charAt(first & 15);
 }
@@ -24336,7 +24491,7 @@ function formatterApplies(tool2, input) {
 }
 
 // src/pantheon/host-automations-bridge.ts
-import { createHash as createHash10 } from "node:crypto";
+import { createHash as createHash11 } from "node:crypto";
 import { resolve as resolve24 } from "node:path";
 
 // src/pantheon/trigger-scheduler.ts
@@ -24772,7 +24927,7 @@ function mapScheduleToHostAutomation(schedule) {
   }
 }
 function hashHostAutomationDescriptor(descriptor) {
-  return createHash10("sha256").update(JSON.stringify(descriptor)).digest("hex");
+  return createHash11("sha256").update(JSON.stringify(descriptor)).digest("hex");
 }
 function parseActionTimeout(action) {
   const timeout = safeGet4(action, "timeout");
@@ -25657,13 +25812,22 @@ function readLimit(raw) {
   };
 }
 function readVariants(raw) {
+  const ids = /* @__PURE__ */ new Set();
+  function add(id, value) {
+    if (typeof id !== "string" || !id.trim()) return;
+    if (value !== true && !isRecord20(value)) return;
+    if (isRecord20(value) && (value.disabled === true || value.enabled === false)) return;
+    ids.add(id.trim());
+  }
   if (Array.isArray(raw)) {
-    return raw.filter((v) => typeof v === "string" && v.trim() !== "").map((v) => v.trim().toLowerCase());
-  }
-  if (isRecord20(raw)) {
-    return Object.keys(raw).filter((k) => k.trim() !== "" && raw[k] !== false && raw[k] !== null).map((k) => k.trim().toLowerCase());
-  }
-  return void 0;
+    for (const value of raw) {
+      if (typeof value === "string") add(value, true);
+      else if (isRecord20(value)) add(value.id, value);
+    }
+  } else if (isRecord20(raw)) {
+    for (const [id, value] of Object.entries(raw)) add(id, value);
+  } else return void 0;
+  return [...ids];
 }
 function parseModelEntry(value, containerProviderID) {
   if (!isRecord20(value)) return void 0;
@@ -25678,7 +25842,7 @@ function parseModelEntry(value, containerProviderID) {
   const limit = readLimit(value.limit);
   const rawType = value.type ?? (isRecord20(value.capabilities) ? value.capabilities.type : void 0);
   const type = typeof rawType === "string" && rawType.trim() !== "" ? rawType.trim() : void 0;
-  const enabled = typeof value.enabled === "boolean" ? value.enabled : void 0;
+  const enabled = value.disabled === true ? false : typeof value.enabled === "boolean" ? value.enabled : void 0;
   const variants = readVariants(value.variants);
   return {
     providerID,
@@ -26823,7 +26987,7 @@ function consumeJevVerifyResult(response, request) {
 }
 
 // src/pantheon/jev-risk-gate.ts
-import { createHash as createHash11 } from "node:crypto";
+import { createHash as createHash12 } from "node:crypto";
 var J1_RISK_GATE_FLAG_ENV = "PANTHEON_J1_RISK_SCORE";
 var J1_RISK_GATE_POINT = "J1";
 var J1_RISK_GATE_TIMEOUT_MS = 2e3;
@@ -26895,7 +27059,7 @@ function hashToolInput(input) {
       serialized = "unserializable-tool-input";
     }
   }
-  return createHash11("sha256").update(serialized, "utf8").digest("hex");
+  return createHash12("sha256").update(serialized, "utf8").digest("hex");
 }
 var RISK_LEVELS = Object.freeze(
   Array.from({ length: J1_RISK_SCORE_LEVEL_COUNT }, (_, index) => {
@@ -28745,7 +28909,7 @@ function createV2JevDecisionDefinition(runtime) {
 }
 
 // src/pantheon/jev-escalation.ts
-import { createHash as createHash12 } from "node:crypto";
+import { createHash as createHash13 } from "node:crypto";
 
 // src/pantheon/model-overrides.ts
 import { closeSync as closeSync5, constants as constants4, fstatSync, openSync as openSync5, readFileSync as readFileSync26 } from "node:fs";
@@ -28768,6 +28932,9 @@ var CAPABILITY_TABLE = [
   { prefix: "gpt-5.6-luna-fast", maxEffort: "low", stripEffort: false, vision: true },
   { prefix: "gpt-5.6-luna", maxEffort: "low", stripEffort: false, vision: true },
   { prefix: "gpt-5.6", maxEffort: "medium", stripEffort: false, vision: true },
+  // gpt-6 / gpt-6.2 family (OpenAI / opencode-go)
+  { prefix: "gpt-6.2-sol", maxEffort: "high", stripEffort: false, vision: true },
+  { prefix: "gpt-6", maxEffort: "high", stripEffort: false, vision: true },
   // o-series are multimodal (models.dev input: text+image+pdf)
   { prefix: "o1", maxEffort: "high", stripEffort: false, vision: true },
   { prefix: "o3", maxEffort: "high", stripEffort: false, vision: true },
@@ -28824,17 +28991,19 @@ var CAPABILITY_TABLE = [
   { prefix: "ollama/", maxEffort: null, stripEffort: true, vision: false },
   { prefix: "openrouter/", maxEffort: "high", stripEffort: false, vision: true }
 ];
-function capabilityEntry(model) {
+function findCapability(model) {
   const matches = CAPABILITY_TABLE.filter((entry) => {
     if (model.startsWith(entry.prefix)) return true;
     const segment = model.slice(model.lastIndexOf("/") + 1);
     return segment.startsWith(entry.prefix);
   });
-  if (matches.length === 0) {
-    throw new Error(`presets: no capability entry for model ${model}`);
-  }
   matches.sort((a, b) => b.prefix.length - a.prefix.length);
   return matches[0];
+}
+function capabilityEntry(model) {
+  const entry = findCapability(model);
+  if (!entry) throw new Error(`presets: no capability entry for model ${model}`);
+  return entry;
 }
 function normalizeCapability(model, requestedEffort) {
   const entry = capabilityEntry(model);
@@ -28958,26 +29127,29 @@ function buildResolved(defs, name, source, rawFile) {
 }
 
 // src/pantheon/model-overrides.ts
-var MODEL_REF_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._:+-]*$/;
-var VARIANTS = /* @__PURE__ */ new Set(["low", "medium", "high", "max"]);
+var ID_SEGMENT = /^[\p{L}\p{N}_@][\p{L}\p{N}._:@+-]*$/u;
+function validateModelRef(value) {
+  if (typeof value !== "string") return false;
+  const [provider, ...parts] = value.split("/");
+  return !!provider && /^[\p{L}\p{N}_][\p{L}\p{N}._-]*$/u.test(provider) && parts.length > 0 && parts.every((part) => ID_SEGMENT.test(part));
+}
+function isStandardEffort(value) {
+  return value === "low" || value === "medium" || value === "high" || value === "max";
+}
 var KNOWN_AGENTS_SET = new Set(KNOWN_AGENTS);
 function isRecord23(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isVariant(value) {
-  return typeof value === "string" && VARIANTS.has(value);
+  return typeof value === "string" && value !== "unknown" && ID_SEGMENT.test(value);
 }
 function isSupportedModelChoice(model, variant) {
-  if (typeof model !== "string" || !MODEL_REF_PATTERN.test(model)) return false;
-  if (variant !== void 0 && !isVariant(variant)) return false;
-  try {
-    capabilityEntry(model);
-    if (variant === void 0) return true;
-    const normalized = normalizeCapability(model, variant);
-    return !normalized.clamped && normalized.variant === variant;
-  } catch {
-    return false;
-  }
+  if (!validateModelRef(model)) return false;
+  if (variant === void 0) return true;
+  if (!isVariant(variant)) return false;
+  if (!isStandardEffort(variant) || !findCapability(model)) return true;
+  const normalized = normalizeCapability(model, variant);
+  return !normalized.clamped && normalized.variant === variant;
 }
 var SecurePresetReadUnavailableError = class extends Error {
   constructor() {
@@ -29377,7 +29549,7 @@ function createJ3EscalationObserver(options) {
       const hasRiskWord = containsRiskWord(briefText);
       const built = classifyTurnComplexity({
         delegateId,
-        stateHash: createHash12("sha256").update(briefText, "utf8").digest("hex"),
+        stateHash: createHash13("sha256").update(briefText, "utf8").digest("hex"),
         stateLength,
         hasRiskWord
       });
@@ -29463,7 +29635,7 @@ function safeSessionPath(id) {
 }
 
 // src/pantheon/vision.ts
-import { createHash as createHash13, randomUUID as randomUUID7 } from "node:crypto";
+import { createHash as createHash14, randomUUID as randomUUID7 } from "node:crypto";
 import {
   chmodSync as chmodSync4,
   existsSync as existsSync26,
@@ -30042,7 +30214,7 @@ async function describeImagesNative(payloads, target, prompt = NATIVE_PROMPT, ma
   }
 }
 function hashContent2(content) {
-  return createHash13("sha256").update(content).digest("hex");
+  return createHash14("sha256").update(content).digest("hex");
 }
 var MAX_PROMPT_USER_TEXT_CHARS = 2e3;
 function truncateUserText(text2, maxChars = MAX_PROMPT_USER_TEXT_CHARS) {
@@ -33716,7 +33888,7 @@ function createAstTools(fallbackDir) {
 }
 
 // src/pantheon/codemap-tools.ts
-import { createHash as createHash14 } from "node:crypto";
+import { createHash as createHash15 } from "node:crypto";
 import { existsSync as existsSync30, mkdirSync as mkdirSync18, readdirSync as readdirSync11, readFileSync as readFileSync31, realpathSync as realpathSync14, statSync as statSync11 } from "node:fs";
 import { extname as extname4, join as join38, relative as relative7, resolve as resolve30, sep as sep13 } from "node:path";
 import { DatabaseSync as DatabaseSync6 } from "node:sqlite";
@@ -34051,7 +34223,7 @@ function createCodemapTools(fallbackDir) {
             if (!lang) continue;
             const relFile = relative7(canonicalRoot, filePath).replace(/\\/g, "/");
             const content = readFileSync31(filePath, "utf8");
-            const hash = createHash14("sha256").update(content).digest("hex");
+            const hash = createHash15("sha256").update(content).digest("hex");
             const existing = db.prepare("SELECT hash FROM code_files WHERE path = ?").get(relFile);
             if (!force && existing?.hash === hash) {
               skipped += 1;
@@ -36830,14 +37002,13 @@ import { lstat as lstat2, mkdir as mkdir8, open as open4, rename as rename7, unl
 import { homedir as homedir11 } from "node:os";
 import { basename as basename9, dirname as dirname20, join as join44, resolve as resolve32 } from "node:path";
 import { z as z5 } from "zod";
-var MODEL_REF_PATTERN2 = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._:+-]*$/;
 var SAFE_PRESET_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 var KNOWN_AGENTS_SET2 = new Set(KNOWN_AGENTS);
 var modelArgs = {
   action: z5.enum(["status", "show", "set", "reset"]).optional().describe("Operation: status/show, set, or reset. No args runs wizard."),
   agent: z5.string().optional().describe("Agent name (one of 8 canonical agents)."),
   model: z5.string().optional().describe("Model in provider/model-id format; used by set."),
-  effort: z5.enum(["low", "medium", "high"]).optional().describe("Reasoning effort (variant), clamped to model capability."),
+  effort: z5.string().optional().describe("Exact OpenCode variant ID. Omit to use the model default."),
   scope: z5.enum(["project", "global"]).optional().describe("Configuration scope for active-preset.json (default project)."),
   confirm: z5.boolean().optional().describe("Explicitly confirm a mutating operation, required for global changes."),
   authorize_global: z5.boolean().optional().describe("Separate authorization for changing global configuration; not implied by -y.")
@@ -36977,9 +37148,6 @@ async function withPathLock(path6, operation) {
     if (pathLocks.get(path6) === queued) pathLocks.delete(path6);
   }
 }
-function validateModelRef(value) {
-  return typeof value === "string" && MODEL_REF_PATTERN2.test(value);
-}
 function envValue(options) {
   return options.env ?? process.env;
 }
@@ -37116,7 +37284,7 @@ function validateAgent(agent) {
 function isValidEffort(value) {
   return value === "low" || value === "medium" || value === "high";
 }
-function validateSetArgs(args) {
+function validateSetArgs(args, v2Mode) {
   if (!args.agent) throw new ModelCommandError("set requires --agent <name>");
   validateAgent(args.agent);
   if (args.model !== void 0 && !validateModelRef(args.model)) {
@@ -37124,6 +37292,12 @@ function validateSetArgs(args) {
   }
   if (args.model === void 0) {
     throw new ModelCommandError("set requires --model <provider/model-id>");
+  }
+  if (v2Mode) {
+    if (!isSupportedModelChoice(args.model, args.effort)) {
+      throw new ModelCommandError("invalid variant or effort outside the model ceiling");
+    }
+    return;
   }
   if (args.effort !== void 0 && !isValidEffort(args.effort)) {
     throw new ModelCommandError("effort must be one of low, medium, high");
@@ -37202,7 +37376,7 @@ function defaultFallbackPreset() {
 }
 async function updateActivePreset(options, args, action, scope) {
   validateMutationAuthorization(args, scope);
-  if (action === "set") validateSetArgs(args);
+  if (action === "set") validateSetArgs(args, options.v2Mode === true);
   else validateResetArgs(args);
   const path6 = presetPathForScope(options, scope);
   return withPathLock(path6, async () => {
@@ -37244,20 +37418,13 @@ async function updateActivePreset(options, args, action, scope) {
       }
       const model = args.model;
       const effort = args.effort;
-      let variantInfo;
-      try {
-        variantInfo = normalizeCapability(model, effort);
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
-        throw new ModelCommandError(msg);
-      }
+      const variantInfo = options.v2Mode ? { variant: effort ?? null, clamped: false } : normalizeCapability(model, isValidEffort(effort) ? effort : void 0);
+      const hint = findCapability(model);
       let visionWarning = "";
-      try {
-        const vision = hasVision(model);
-        if (!vision) {
-          visionWarning = `warning: model ${model} is text-only (no vision) \u2014 image turns will use vision fallback`;
-        }
-      } catch {
+      if (!hint) {
+        visionWarning = "Availability, variants and vision are unverified. Check the OpenCode catalog before use.";
+      } else if (!hint.vision) {
+        visionWarning = `warning: model ${model} is text-only (no vision) \u2014 image turns will use vision fallback`;
       }
       const entry = { model };
       if (variantInfo.variant !== null) entry.variant = variantInfo.variant;
@@ -37308,14 +37475,7 @@ async function resolvePerAgentStatus(options) {
     warnings.push(...configuration.warnings);
     const agents2 = KNOWN_AGENTS.map((agent) => {
       const override = configuration.overrides[agent];
-      let vision;
-      if (override?.model) {
-        try {
-          vision = hasVision(override.model);
-        } catch {
-          vision = void 0;
-        }
-      }
+      const vision = override?.model ? findCapability(override.model)?.vision : void 0;
       return {
         agent,
         model: override?.model,
@@ -38574,15 +38734,14 @@ var MODEL_INPUT = {
   properties: {
     action: {
       type: "string",
-      enum: ["status", "show", "set", "reset"],
+      enum: ["status", "show", "catalog", "set", "reset"],
       description: "Operation to perform. Defaults to status when agent/model are absent."
     },
     agent: { type: "string", description: "Agent name (one of the 8 canonical agents)." },
     model: { type: "string", description: "Model in provider/model-id format; used by set." },
     effort: {
       type: "string",
-      enum: ["low", "medium", "high"],
-      description: "Reasoning effort (variant), clamped to model capability."
+      description: "Exact case-sensitive variant ID from the catalog. Omit for the model default."
     },
     scope: {
       type: "string",
@@ -38591,21 +38750,40 @@ var MODEL_INPUT = {
     }
   }
 };
-var modelCommand = createModelCommand({ v2Mode: true });
-async function executeModel(input, context) {
-  if (input.scope !== void 0 && input.scope !== "project") {
-    return { output: "Error: pantheon_model is project-only; global scope is not supported." };
-  }
-  if (Object.hasOwn(input, "confirm") || Object.hasOwn(input, "authorize_global")) {
-    return {
-      output: "Error: pantheon_model does not accept authorization flags; global authorization is not supported by this tool."
-    };
-  }
-  const output = await modelCommand.pantheon_model.execute(
-    input,
-    toolContext(context)
-  );
-  return { output };
+function createModelExecutor(directory, hostCatalog) {
+  const modelCommand = createModelCommand({
+    v2Mode: true,
+    ...directory ? { cwd: directory } : {}
+  });
+  return async (input, context) => {
+    if (input.scope !== void 0 && input.scope !== "project") {
+      return { output: "Error: pantheon_model is project-only; global scope is not supported." };
+    }
+    if (Object.hasOwn(input, "confirm") || Object.hasOwn(input, "authorize_global")) {
+      return {
+        output: "Error: pantheon_model does not accept authorization flags; global authorization is not supported by this tool."
+      };
+    }
+    if (input.action === "catalog") {
+      const models = normalizeHostModelCatalog(hostCatalog);
+      if (!models)
+        return { output: "Host catalog unavailable. Reload OpenCode to refresh model discovery." };
+      return {
+        output: JSON.stringify(
+          models.map(({ providerID, id, enabled, variants }) => ({
+            model: `${providerID}/${id}`,
+            enabled: enabled ?? "unknown",
+            variants: variants ?? "unknown"
+          }))
+        )
+      };
+    }
+    const output = await modelCommand.pantheon_model.execute(
+      input,
+      toolContext(context)
+    );
+    return { output };
+  };
 }
 var TODOWRITE_INPUT = {
   type: "object",
@@ -38780,10 +38958,10 @@ function createV2ToolDefinitions(visionRuntime, shadow = {}, jevRuntime, hostLoc
     createCostTool(hostCatalog),
     {
       name: "pantheon_model",
-      description: 'Show, set, or reset explicit per-agent project-scoped model overrides in active-preset.json. Ignores static preset names and PANTHEON_MODEL_PRESET; no wizard or implicit model selection. Global overrides are not read or written; future global support requires separate explicit authorization. Pass action="status" to read project-scoped overrides. Never writes .env or top-level model/small_model.',
+      description: 'Use action="catalog" for the OpenCode model and variant snapshot at setup. Show, set, or reset explicit per-agent project-scoped model overrides in active-preset.json. Ignores static preset names and PANTHEON_MODEL_PRESET; no wizard or implicit model selection. Global overrides are not read or written; future global support requires separate explicit authorization. Pass action="status" to read project-scoped overrides. Never writes .env or top-level model/small_model.',
       input: MODEL_INPUT,
       output: {},
-      execute: executeModel
+      execute: createModelExecutor(hostLocationDirectory, hostCatalog)
     }
   ];
   definitions.push(
@@ -39135,13 +39313,13 @@ function transformAgents(draft) {
   }
   let configuredOverrides = {};
   try {
-    const modelConfiguration = readModelConfiguration({
+    const modelConfiguration = readModelConfigurationDetailed({
       candidates: [
         path5.join(activeHostWorkspaceDir ?? process.cwd(), ".pantheon", "active-preset.json")
       ]
     });
     configuredOverrides = modelConfiguration.overrides;
-    if (modelConfiguration.warnings.length > 0) {
+    if (modelConfiguration.readFailure || modelConfiguration.rejected.length > 0 || modelConfiguration.warnings.length > 0) {
       markUnsupported("agent-model-overrides");
     }
   } catch {
