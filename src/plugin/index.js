@@ -18904,12 +18904,31 @@ var DEFAULT_DECISION_ROUTER_CONFIG = Object.freeze({
 });
 var DECISION_ROUTER_MODELS = Object.freeze({
   "openrouter-jev": Object.freeze([
+    "typesafe/jev-1.16",
     "typesafe/jev-1.14",
     "typesafe/jev-1.13",
-    "~typesafe/jev-latest"
+    "~typesafe/jev-latest",
+    "google/gemini-decision-2",
+    "liquid/d1.3-ultra",
+    "liquid/d1.3",
+    "perplexity/pplx-decider-v1.3:free",
+    "openai/gpt-6-luna-decisions"
   ]),
-  "opencode-go-jev": Object.freeze(["jev-1.14"]),
-  "opencode-console-jev": Object.freeze(["jev-1.13-free"])
+  "opencode-go-jev": Object.freeze([
+    "jev-1.16",
+    "jev-1.14",
+    "gemini-decision-1",
+    "gpt-6-luna-decision"
+  ]),
+  "opencode-console-jev": Object.freeze([
+    "jev-1.13-free",
+    "jev-1.16",
+    "jev-1.14",
+    "jev-1.13",
+    "gemini-decision-2",
+    "gemini-decision-1",
+    "gpt-6-luna-decision"
+  ])
 });
 var DECISION_PROVIDER_BUDGET_MAPPING = Object.freeze({
   "openrouter-jev": "openrouter",
@@ -27427,11 +27446,12 @@ function createJ1RiskGateObserver(options) {
         );
         if (enforce) {
           const risk = evaluation.riskScore;
-          const block = risk !== null && risk >= threshold;
+          const normalizedRisk = risk !== null ? risk / (J1_RISK_SCORE_LEVEL_COUNT - 1) : null;
+          const block = normalizedRisk !== null && normalizedRisk >= threshold;
           return {
             block,
             riskScore: risk,
-            reason: block ? `J1 enforce: risco ${risk.toFixed(2)} >= threshold ${threshold}` : "allow"
+            reason: block ? `J1 enforce: risco ${normalizedRisk.toFixed(2)} (${risk.toFixed(2)}/${J1_RISK_SCORE_LEVEL_COUNT - 1}) >= threshold ${threshold}` : "allow"
           };
         }
         return;

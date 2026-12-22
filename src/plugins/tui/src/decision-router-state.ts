@@ -70,10 +70,41 @@ export const DECISION_KNOWN_PROVIDERS: readonly string[] = Object.freeze([
 export const DECISION_CONSENT_CYCLE: readonly string[] = Object.freeze(['not granted', 'granted'])
 /** provider → default model, straight from the runtime matrix (drift-pinned in tests). */
 export const DECISION_KNOWN_MODELS: Readonly<Record<string, string>> = Object.freeze({
-  'openrouter-jev': 'typesafe/jev-1.14',
-  'opencode-go-jev': 'jev-1.14',
+  'openrouter-jev': 'typesafe/jev-1.16',
+  'opencode-go-jev': 'jev-1.16',
   'opencode-console-jev': 'jev-1.13-free',
 })
+
+/** provider → full allowed model list, straight from the runtime matrix (drift-pinned in tests). */
+export const DECISION_KNOWN_MODEL_LISTS: Readonly<Record<string, readonly string[]>> =
+  Object.freeze({
+    'openrouter-jev': Object.freeze([
+      'typesafe/jev-1.16',
+      'typesafe/jev-1.14',
+      'typesafe/jev-1.13',
+      '~typesafe/jev-latest',
+      'google/gemini-decision-2',
+      'liquid/d1.3-ultra',
+      'liquid/d1.3',
+      'perplexity/pplx-decider-v1.3:free',
+      'openai/gpt-6-luna-decisions',
+    ]),
+    'opencode-go-jev': Object.freeze([
+      'jev-1.16',
+      'jev-1.14',
+      'gemini-decision-1',
+      'gpt-6-luna-decision',
+    ]),
+    'opencode-console-jev': Object.freeze([
+      'jev-1.13-free',
+      'jev-1.16',
+      'jev-1.14',
+      'jev-1.13',
+      'gemini-decision-2',
+      'gemini-decision-1',
+      'gpt-6-luna-decision',
+    ]),
+  })
 
 /**
  * Credential surface per provider: the ENV VAR the host provider entry reads
@@ -99,11 +130,26 @@ export const DECISION_PROVIDER_CREDENTIALS: Readonly<
 })
 
 export const DECISION_TARGET_CYCLE: readonly string[] = Object.freeze([
+  'openrouter-jev/typesafe/jev-1.16',
   'openrouter-jev/typesafe/jev-1.14',
   'openrouter-jev/typesafe/jev-1.13',
   'openrouter-jev/~typesafe/jev-latest',
+  'openrouter-jev/google/gemini-decision-2',
+  'openrouter-jev/liquid/d1.3-ultra',
+  'openrouter-jev/liquid/d1.3',
+  'openrouter-jev/perplexity/pplx-decider-v1.3:free',
+  'openrouter-jev/openai/gpt-6-luna-decisions',
+  'opencode-go-jev/jev-1.16',
   'opencode-go-jev/jev-1.14',
+  'opencode-go-jev/gemini-decision-1',
+  'opencode-go-jev/gpt-6-luna-decision',
   'opencode-console-jev/jev-1.13-free',
+  'opencode-console-jev/jev-1.16',
+  'opencode-console-jev/jev-1.14',
+  'opencode-console-jev/jev-1.13',
+  'opencode-console-jev/gemini-decision-2',
+  'opencode-console-jev/gemini-decision-1',
+  'opencode-console-jev/gpt-6-luna-decision',
 ])
 
 export function decisionRouterConfigPath(env: Record<string, string | undefined> = process.env) {
@@ -273,7 +319,7 @@ export function applyDecisionRow(
       const provider = value.slice(0, separator)
       const model = value.slice(separator + 1)
       if (!DECISION_KNOWN_PROVIDERS.includes(provider)) return config
-      if (DECISION_KNOWN_MODELS[provider] !== model) return config
+      if (!(DECISION_KNOWN_MODEL_LISTS[provider] ?? []).includes(model)) return config
       next.selection = { mode: 'explicit', provider, model }
       next.enabled_candidates = [{ provider, model }]
       return next

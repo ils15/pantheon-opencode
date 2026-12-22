@@ -12,12 +12,31 @@ var DEFAULT_DECISION_ROUTER_CONFIG = Object.freeze({
 });
 var DECISION_ROUTER_MODELS = Object.freeze({
   "openrouter-jev": Object.freeze([
+    "typesafe/jev-1.16",
     "typesafe/jev-1.14",
     "typesafe/jev-1.13",
-    "~typesafe/jev-latest"
+    "~typesafe/jev-latest",
+    "google/gemini-decision-2",
+    "liquid/d1.3-ultra",
+    "liquid/d1.3",
+    "perplexity/pplx-decider-v1.3:free",
+    "openai/gpt-6-luna-decisions"
   ]),
-  "opencode-go-jev": Object.freeze(["jev-1.14"]),
-  "opencode-console-jev": Object.freeze(["jev-1.13-free"])
+  "opencode-go-jev": Object.freeze([
+    "jev-1.16",
+    "jev-1.14",
+    "gemini-decision-1",
+    "gpt-6-luna-decision"
+  ]),
+  "opencode-console-jev": Object.freeze([
+    "jev-1.13-free",
+    "jev-1.16",
+    "jev-1.14",
+    "jev-1.13",
+    "gemini-decision-2",
+    "gemini-decision-1",
+    "gpt-6-luna-decision"
+  ])
 });
 var DECISION_PROVIDER_BUDGET_MAPPING = Object.freeze({
   "openrouter-jev": "openrouter",
