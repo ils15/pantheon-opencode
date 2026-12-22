@@ -56,7 +56,7 @@ KNOWN_AGENTS = frozenset(
     {
         "athena",
         "apollo",
-        "hermes",
+        "brontes",
         "aphrodite",
         "demeter",
         "themis",

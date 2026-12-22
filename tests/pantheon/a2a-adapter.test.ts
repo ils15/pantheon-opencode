@@ -49,7 +49,7 @@ function step(overrides: Partial<A2aStepRecordLike> = {}): A2aStepRecordLike {
   return {
     stepKey: 'a2a-step-1',
     objective: 'ship the adapter',
-    agent: 'hermes',
+    agent: 'brontes',
     state: 'pending',
     updatedAt: '2026-12-15T00:00:00.000Z',
     ...overrides,
@@ -76,7 +76,7 @@ describe('agent card builder: real roster, honest capabilities', () => {
     assert.equal(cards.length, 8)
     assert.deepEqual(
       cards.map((c) => c.name),
-      ['aphrodite', 'apollo', 'athena', 'demeter', 'hermes', 'iris', 'themis', 'zeus'],
+      ['aphrodite', 'apollo', 'athena', 'demeter', 'brontes', 'iris', 'themis', 'zeus'],
     )
     for (const card of cards) {
       const agent = roster.agents[card.name]
@@ -129,7 +129,7 @@ describe('agent card builder: real roster, honest capabilities', () => {
 })
 
 describe('agent card validator table', () => {
-  const valid = () => buildA2aAgentCard(roster, 'hermes', { url: URL_OK })
+  const valid = () => buildA2aAgentCard(roster, 'brontes', { url: URL_OK })
 
   it('accepts a built card and each transport enum value', () => {
     assert.equal(validateA2aAgentCard(valid()).ok, true)

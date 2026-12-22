@@ -3,7 +3,7 @@
  *
  * Allows `@zeus` to spawn short-lived slice workers with:
  * - dynamic role slug or v2.3 archetype/retired-agent alias,
- * - canonical base agent (`hermes` default, `apollo` when `readOnly: true`,
+ * - canonical base agent (`brontes` default, `apollo` when `readOnly: true`,
  *   or resolved from `EPHEMERAL_ARCHETYPES` / `RETIRED_AGENT_ALIASES`),
  * - optional disposable sibling git worktree under `<project-parent>/.pantheon-worktrees/`,
  * - `#seq` claim + final `[done]`/`[blocker]` slots on `pantheon_board`,
@@ -48,25 +48,25 @@ export const EPHEMERAL_ARCHETYPES: Readonly<Record<string, EphemeralArchetypeSpe
   {
     hotfix: {
       role: 'hotfix',
-      baseAgent: 'hermes',
+      baseAgent: 'brontes',
       readOnly: false,
       description: 'Bounded hotfixes, typos, and surgical style fixes.',
     },
     'infra-ci': {
       role: 'infra-ci',
-      baseAgent: 'hermes',
+      baseAgent: 'brontes',
       readOnly: false,
       description: 'Docker, CI pipelines, deployment, and infra configuration.',
     },
     'ai-pipeline': {
       role: 'ai-pipeline',
-      baseAgent: 'hermes',
+      baseAgent: 'brontes',
       readOnly: false,
       description: 'AI pipelines, RAG, embeddings, and vector store integration.',
     },
     observability: {
       role: 'observability',
-      baseAgent: 'hermes',
+      baseAgent: 'brontes',
       readOnly: false,
       description: 'Tracing, telemetry, metrics, and cost/latency instrumentation.',
     },
@@ -451,7 +451,7 @@ export async function spawnEphemeralWorker(
       ok: false,
       workerId: `eph-${input.stepKey}`,
       role: rawRole,
-      baseAgent: input.readOnly === true ? 'apollo' : 'hermes',
+      baseAgent: input.readOnly === true ? 'apollo' : 'brontes',
       stepKey: input.stepKey,
       worktreeCleaned: false,
       error: 'role must match ^[a-z0-9][a-z0-9-]{0,31}$',
@@ -465,8 +465,8 @@ export async function spawnEphemeralWorker(
     input.readOnly !== undefined
       ? input.readOnly
         ? 'apollo'
-        : 'hermes'
-      : (archetype?.baseAgent ?? (effectiveReadOnly ? 'apollo' : 'hermes'))
+        : 'brontes'
+      : (archetype?.baseAgent ?? (effectiveReadOnly ? 'apollo' : 'brontes'))
   const baseAgent =
     typeof input.baseAgent === 'string' && input.baseAgent.trim()
       ? input.baseAgent.trim().replace(/^@/, '').toLowerCase()

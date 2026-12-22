@@ -30,7 +30,7 @@
  * ## Rails (all local, no Jev call involved)
  *
  * Three independent local rails force the verdict to `main` regardless of the
- * reported complexity — mirroring the hermes discipline that a wrong `cheap`
+ * reported complexity — mirroring the brontes discipline that a wrong `cheap`
  * costs task quality while a wrong `main` only costs tokens:
  *
  * 1. **Risk words** ({@link J3_RISK_WORDS}, exported as a fixture for tests):

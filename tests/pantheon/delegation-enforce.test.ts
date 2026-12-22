@@ -185,7 +185,7 @@ async function main() {
   await testAsync(
     'zeus read guard: Non-Zeus + read src/index.ts → allowed (no change)',
     async () => {
-      zeusReadGuard('read', { filePath: 'src/index.ts' }, 'hermes')
+      zeusReadGuard('read', { filePath: 'src/index.ts' }, 'brontes')
       zeusReadGuard('read', { filePath: 'src/index.ts' }, 'apollo')
       zeusReadGuard('read', { filePath: 'src/index.ts' }, undefined)
     },
@@ -395,8 +395,8 @@ async function main() {
   )
 
   await testAsync('zeus read guard: non-Zeus grep without a path stays unaffected', async () => {
-    zeusReadGuard('grep', { pattern: 'secret' }, 'hermes', () => ({ raw: '', failed: true }))
-    zeusReadGuard('grep', { path: '..', pattern: 'secret' }, 'hermes', () => ({
+    zeusReadGuard('grep', { pattern: 'secret' }, 'brontes', () => ({ raw: '', failed: true }))
+    zeusReadGuard('grep', { path: '..', pattern: 'secret' }, 'brontes', () => ({
       raw: '..',
       failed: true,
     }))
@@ -521,20 +521,20 @@ async function main() {
     async () => {
       const registry = new ReadOnlySessionRegistry()
 
-      assert.equal(syncReadOnlySession(registry, 'ses_switch', 'hermes'), false)
+      assert.equal(syncReadOnlySession(registry, 'ses_switch', 'brontes'), false)
       assert.equal(registry.has('ses_switch'), false)
 
       assert.equal(syncReadOnlySession(registry, 'ses_switch', 'apollo'), true)
       assert.equal(registry.has('ses_switch'), true)
 
       // Agent switch inside the same session → registration is revoked.
-      assert.equal(syncReadOnlySession(registry, 'ses_switch', 'hermes'), false)
+      assert.equal(syncReadOnlySession(registry, 'ses_switch', 'brontes'), false)
       assert.equal(registry.has('ses_switch'), false)
 
       assert.equal(syncReadOnlySession(registry, 'ses_absent', undefined), false)
       assert.equal(syncReadOnlySession(registry, 'ses_absent', 'ZEUS'), false)
       assert.equal(isReadOnlyAgent('APOLLO'), true, 'identity is normalized case-insensitively')
-      assert.equal(isReadOnlyAgent('hermes'), false)
+      assert.equal(isReadOnlyAgent('brontes'), false)
       assert.equal(isReadOnlyAgent(undefined), false)
     },
   )
@@ -691,8 +691,8 @@ async function main() {
       assert.equal(isDelegationAllowed('apollo', 'general'), false)
       // Roster edges are unchanged.
       assert.equal(isDelegationAllowed('zeus', 'themis', { '*': 'allow' }), true)
-      assert.equal(isDelegationAllowed('hermes', 'apollo', { '*': 'allow' }), true)
-      assert.equal(isDelegationAllowed('hermes', 'themis', { '*': 'allow' }), false)
+      assert.equal(isDelegationAllowed('brontes', 'apollo', { '*': 'allow' }), true)
+      assert.equal(isDelegationAllowed('brontes', 'themis', { '*': 'allow' }), false)
     },
   )
 
@@ -777,7 +777,7 @@ async function main() {
         'predicate decides per-target',
       )
       // No other caller gains an edge to custom targets.
-      for (const caller of ['athena', 'hermes', 'apollo', 'custom-caller']) {
+      for (const caller of ['athena', 'brontes', 'apollo', 'custom-caller']) {
         assert.equal(
           isDelegationAllowed(caller, 'spec-x', undefined, allowCustom),
           false,

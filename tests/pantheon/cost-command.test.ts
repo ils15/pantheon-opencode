@@ -53,7 +53,7 @@ function freshDir(): string {
   return mkdtempSync(join(tmpdir(), 'pantheon-costcmd-'))
 }
 
-function createDb(path: string, compatible: boolean, agent = 'hermes'): void {
+function createDb(path: string, compatible: boolean, agent = 'brontes'): void {
   const db = new DatabaseSync(path)
   if (compatible) {
     db.exec('CREATE TABLE message (data TEXT NOT NULL, time_created INTEGER NOT NULL)')
@@ -263,14 +263,14 @@ async function main() {
       createV2Db(dbPath, [
         { type: 'assistant', agent: 'zeus', tokens: { input: 100, output: 10 } },
         { type: 'assistant', agent: 'zeus', tokens: { input: 20, output: 5 } },
-        { type: 'assistant', agent: 'hermes', tokens: { input: 7, output: 3 } },
+        { type: 'assistant', agent: 'brontes', tokens: { input: 7, output: 3 } },
       ])
       const output = await createCostCommand({ dbPath }).pantheon_cost.execute(
         {},
         { sessionID: 'ses_root' },
       )
       assert.match(output, /zeus \| unknown \| 120 \| 15 \| 135/)
-      assert.match(output, /hermes \| unknown \| 7 \| 3 \| 10/)
+      assert.match(output, /brontes \| unknown \| 7 \| 3 \| 10/)
       assert.ok(output.includes('status: OK'), `expected OK, got: ${output.slice(0, 300)}`)
     } finally {
       rmSync(dir, { recursive: true, force: true })
@@ -452,7 +452,7 @@ async function main() {
         // lie about a working schema, so this must be an explicit diagnosis.
         createV2Db(dbPath, [
           { type: 'assistant', agent: 'zeus' },
-          { type: 'assistant', agent: 'hermes' },
+          { type: 'assistant', agent: 'brontes' },
         ])
         const output = await createCostCommand({ dbPath }).pantheon_cost.execute(
           {},
@@ -483,7 +483,7 @@ async function main() {
         // so silence is a lie about a working schema.
         createV2Db(dbPath, [
           { type: 'assistant', agent: 'zeus' },
-          { type: 'assistant', agent: 'hermes' },
+          { type: 'assistant', agent: 'brontes' },
         ])
         // This is the ONLY guard on the mirror's own diagnosis: the in-process
         // reader never reaches scripts/cost.mjs on a healthy runtime, so a
@@ -532,7 +532,7 @@ async function main() {
       createV2Db(dbPath, [
         {
           type: 'assistant',
-          agent: 'hermes',
+          agent: 'brontes',
           tokens: { input: 5, output: 5 },
           timeCreated: threeDaysAgo,
         },

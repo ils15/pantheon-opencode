@@ -7,7 +7,7 @@ import {
 
 test('buildPrefixCachedPrompt structures prompt with invariant prefix first', () => {
   const result = buildPrefixCachedPrompt({
-    identity: '# Agent Identity: Hermes',
+    identity: '# Agent Identity: Brontes',
     tools: ['tool: git_diff', 'tool: run_test'],
     conventions: ['Rule: Always run test slice', 'Rule: Follow TDD'],
     history: ['Turn 1: user hello', 'Turn 2: assistant ready'],
@@ -15,7 +15,7 @@ test('buildPrefixCachedPrompt structures prompt with invariant prefix first', ()
   })
 
   assert.ok(result.prefixBoundaryIndex > 0)
-  assert.ok(result.prompt.startsWith('# Agent Identity: Hermes'))
+  assert.ok(result.prompt.startsWith('# Agent Identity: Brontes'))
   assert.ok(result.prompt.includes('## Tool Specifications'))
   assert.ok(result.prompt.includes('## Project Standards & Gates'))
   assert.ok(result.prompt.includes('## Conversation History'))

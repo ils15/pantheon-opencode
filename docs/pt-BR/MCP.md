@@ -98,7 +98,7 @@ Cada arquivo canônico em `src/agents/*.md` declara, em `mcp_tools`, quais ferra
 | **zeus** | all | — | search | context_save, context_get, goal_create, goal_get, goal_update, goal_done | describe |
 | **athena** | all | — | search, code_query, code_neighbors | — | — |
 | **apollo** | all | — | search, code_query, code_neighbors | — | — |
-| **hermes** | all | execute script | search | — | — |
+| **brontes** | all | execute script | search | — | — |
 | **aphrodite** | all | execute script | search | — | describe/OCR/analyze |
 | **demeter** | all | execute script | search | — | — |
 | **themis** | all | — | search | — | — |

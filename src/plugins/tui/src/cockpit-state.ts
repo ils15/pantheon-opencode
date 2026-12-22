@@ -2523,7 +2523,7 @@ const PROBE_SLUG_RE = /^(?:win-val-|probe-|diag-|smoke-)/i
 const CANONICAL_AGENTS = new Set([
   'zeus',
   'athena',
-  'hermes',
+  'brontes',
   'apollo',
   'themis',
   'hephaestus',
@@ -2533,7 +2533,7 @@ const CANONICAL_AGENTS = new Set([
 const CANONICAL_ROLE_SUMMARIES: Readonly<Record<string, string>> = {
   zeus: 'Orchestration & synthesis',
   athena: 'Architecture & planning',
-  hermes: 'Implementation & refactoring',
+  brontes: 'Implementation & refactoring',
   apollo: 'Investigation & diagnostics',
   themis: 'Verification & quality gate',
   hephaestus: 'Build, tooling & infra',

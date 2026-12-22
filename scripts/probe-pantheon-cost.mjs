@@ -292,7 +292,7 @@ async function main() {
         : [
             {
               role: 'assistant',
-              agent: 'hermes',
+              agent: 'brontes',
               phase: 'plan',
               model: PRICED_MODEL,
               cost: 999.99,
@@ -300,7 +300,7 @@ async function main() {
             },
             {
               role: 'assistant',
-              agent: 'hermes',
+              agent: 'brontes',
               phase: 'plan',
               model: PRICED_MODEL,
               cost: 999.99,
@@ -365,7 +365,7 @@ async function main() {
               { agent: 'zeus', phase: 'unknown', input: 4, output: 6, total: 10, cost: '—' },
             ]
           : [
-              { agent: 'hermes', phase: 'plan', input: 13, output: 24, total: 37, cost: '$3.70' },
+              { agent: 'brontes', phase: 'plan', input: 13, output: 24, total: 37, cost: '$3.70' },
               { agent: 'athena', phase: 'review', input: 2, output: 5, total: 7, cost: '—' },
             ],
         requestedVersion === 'v2'

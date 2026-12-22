@@ -277,9 +277,9 @@ describe('config-migration', () => {
 
     it('maps agent-level permission.write to edit as well', () => {
       const v2 = normalizeLegacyV1Config({
-        agent: { hermes: { permission: { write: { 'src/**': 'deny' } } } },
+        agent: { brontes: { permission: { write: { 'src/**': 'deny' } } } },
       })
-      assert.deepEqual(v2.agents.hermes.permissions, [
+      assert.deepEqual(v2.agents.brontes.permissions, [
         { action: 'edit', resource: 'src/**', effect: 'deny' },
       ])
     })
@@ -297,7 +297,7 @@ describe('config-migration', () => {
       assert.throws(
         () =>
           normalizeLegacyV1Config({
-            agent: { hermes: { permission: { bash: 'deny', shell: 'allow' } } },
+            agent: { brontes: { permission: { bash: 'deny', shell: 'allow' } } },
           }),
         /distinct V1 permission sources overlap.*normalization/i,
       )
@@ -334,7 +334,7 @@ describe('config-migration', () => {
         { action: 'edit', resource: 'src/**', effect: 'allow' },
       ])
       assert.equal(effectiveEffect(rules, 'subagent', 'apollo'), 'allow')
-      assert.equal(effectiveEffect(rules, 'subagent', 'hermes'), 'deny')
+      assert.equal(effectiveEffect(rules, 'subagent', 'brontes'), 'deny')
     })
 
     it('keeps same-key disjoint deny and allow resource patterns supported', () => {

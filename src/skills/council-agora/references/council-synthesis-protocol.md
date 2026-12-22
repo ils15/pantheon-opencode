@@ -19,7 +19,7 @@ channels, targeted rebuttals, peer handoffs, and ephemeral slice workers live in
 
    - **Escalation trigger:** a factual conflict between two positions MUST escalate to a rebuttal round **regardless of how many positions agree** — unanimity among unverified assertions is not evidence.
    - **One vote per model:** count votes per underlying model, not per agent. Two specialists running the same model are one vote for every counting purpose; read models from `suggested_model` in `src/agents/roster.json` and the routing presets. Prefer positions whose model differs from the judge's.
-   - **Domain Authority Precedence:** Technical domain owners carry decisive authority when backed by verifiable claims (High/Medium confidence): `@themis` (Security/Auth/Audit veto), `@demeter` (Database/Schema/Queries), `@aphrodite` (Frontend/UX/A11y), `@hermes` (Backend/API/Infra), `@athena` (Architecture/Modularity).
+   - **Domain Authority Precedence:** Technical domain owners carry decisive authority when backed by verifiable claims (High/Medium confidence): `@themis` (Security/Auth/Audit veto), `@demeter` (Database/Schema/Queries), `@aphrodite` (Frontend/UX/A11y), `@brontes` (Backend/API/Infra), `@athena` (Architecture/Modularity).
    - **JEV Multi-Criteria Arbitration (`pantheon_jev_decide`):** When trade-offs span competing domains without a single owner, invoke `pantheon_jev_decide` (`order` or `score`) in ONE call.
    - **Arbitration order and the judge's role:** Zeus is the judge and not a participant. Order: Domain Authority Precedence → evidence weight (claims with reproducible `file:line` or a command beat assertions) → when still tied, escalate to the user. If Zeus overrides the evidence-weighted majority, record the dissent with reason; never override silently.
    - **Targeted `#seq` Rebuttal & `[consensus]`/`[deadlock]` Convergence:** On a surviving factual conflict, run one targeted rebuttal round citing visible Round 1 `#seq` IDs (`replyToSeq` / `@agent #seq`) and requiring `[consensus]` or `[deadlock]`. Every rebuttal must carry **new evidence**: a reply that only restates a position or agrees is invalid and does not count as a rebuttal contribution, and each rebuttal states in one line "what evidence would change my position". Agreement without a new fact is explicitly not consensus. On `[consensus]`, post `pantheon_board(action="post", channel="council", threadId="<slug>", tag="consensus", replyToSeq=<seq>, body=...)` and synthesize. If `[deadlock]` persists or the tie survives evidence weighting, research factual divergence points (max 3 searches), post `pantheon_board(action="post", channel="council", threadId="<slug>", tag="deadlock", replyToSeq=<seq>, body=...)` (surfacing in the Cockpit Attention Queue as `decision`), and escalate 2–3 concrete options to the user via the native `question` tool (or @themis as separate moderator, keeping moderator and audit roles separate).
@@ -35,14 +35,14 @@ Require `## specialist_response` from `## Agent Return Format`. First-round agre
 
 | Domain | Candidate agents |
 |---|---|
-| Architecture | athena, hermes, demeter, themis |
-| Security | themis, hermes, athena |
-| Database | demeter, hermes, athena |
-| AI/RAG | hermes, athena, themis |
-| Infrastructure | hermes, themis, athena |
-| Frontend/UX | aphrodite, themis, hermes |
-| Observability | hermes, themis, apollo |
-| General | athena, themis, hermes |
+| Architecture | athena, brontes, demeter, themis |
+| Security | themis, brontes, athena |
+| Database | demeter, brontes, athena |
+| AI/RAG | brontes, athena, themis |
+| Infrastructure | brontes, themis, athena |
+| Frontend/UX | aphrodite, themis, brontes |
+| Observability | brontes, themis, apollo |
+| General | athena, themis, brontes |
 
 Dispatching two specialists on the same model is one vote, so the second seat buys coverage, not a second count.
 

@@ -20,7 +20,7 @@ If ANY condition is violated, route via **Deep-Track** (Specialist $\to$ `@themi
 
 ## Fast-Path Protocol
 
-`<= 2 files & low risk?` → YES (default) → single specialist (`@hermes` / `@aphrodite` / `spawn_ephemeral` hotfix)
+`<= 2 files & low risk?` → YES (default) → single specialist (`@brontes` / `@aphrodite` / `spawn_ephemeral` hotfix)
 + attached relevant `SKILL.md` → implement + targeted test slice → pass & low risk? → report completion to the user
 → NO (regression / review triggered) → `@themis` review cycle (max 2 iterations) → exhausted or architectural → Deep-Track
 (`@themis` review cycle; Athena or council only on explicit request).
@@ -30,7 +30,7 @@ If ANY condition is violated, route via **Deep-Track** (Specialist $\to$ `@themi
 1. **Default for Bounded Tasks & Zero-Council:** Do NOT call `pantheon_jev_decide`, local selector, or Athena planning for a bounded route. Dispatch directly via native `subagent`.
 2. **Favor Skills Over Domain Personas:** When a bounded task needs specialized guidance (testing, security, UI review, DB queries), attach the relevant `SKILL.md` (`Skill: <name> (Path: <path>)`) to the single active implementer instead of spawning multiple domain persona subagents. One owner with the right skill beats multi-persona handoffs.
 3. **Dedicated Lane:**
-   - Small bug, typo, isolated CSS, backend logic, single endpoint: dispatch to `@hermes` (or `pantheon_step_ledger(action="spawn_ephemeral", role="hotfix")`).
+   - Small bug, typo, isolated CSS, backend logic, single endpoint: dispatch to `@brontes` (or `pantheon_step_ledger(action="spawn_ephemeral", role="hotfix")`).
    - Frontend component, style: dispatch to `@aphrodite`.
 4. **Inline Verification & `@themis` Review Cycle:** For low-risk bounded edits, the specialist runs the sliced test (`test-slicing`), verifies GREEN, and completes without a separate review phase. When review is required or triggered by regression/risk, model review as a **bounded cycle** (`implement -> @themis review -> remediate findings -> @themis re-verify`, max 2 reflex iterations) rather than a one-way handoff.
 5. **Hard Escalation Boundary:** If the fix unexpectedly breaks unrelated tests, touches 3+ files, exhausts the 2-iteration `@themis` review cycle, or uncovers architectural debt, abort Fast-Path immediately and escalate to `@zeus` for Deep-Track orchestration.

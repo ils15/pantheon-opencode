@@ -139,7 +139,7 @@ async function setupMergeFixture(
 
   const ledger = createStepLedgerTool(repo)
   const created = await ledger.execute(
-    { action: 'init_step', stepKey, objective: 'merge fixture', agent: 'hermes' },
+    { action: 'init_step', stepKey, objective: 'merge fixture', agent: 'brontes' },
     { directory: repo },
   )
   assert.equal(JSON.parse(String(created.output)).ok, true)
@@ -793,7 +793,7 @@ test('S3-A1 apply leaves the squash unstaged, records ephemeral metadata, emits 
     assert.equal(entry.ephemeral?.baseHead, fixture.baseHead)
     assert.equal(entry.ephemeral?.mergedAt, res.mergedAt)
     assert.equal(entry.ephemeral?.mergeTree, preview.mergeTree)
-    assert.equal(entry.ephemeral?.role, 'hermes')
+    assert.equal(entry.ephemeral?.role, 'brontes')
 
     // The branch is kept; only discard deletes it.
     assert.equal(
@@ -811,7 +811,7 @@ test('S3-A1 apply leaves the squash unstaged, records ephemeral metadata, emits 
     )
     assert.ok(done, 'a [done] board slot must announce the merge')
     assert.match(done.body, /pantheon\/eph\/eph-merge-1/)
-    assert.deepEqual(done.mentions, ['hermes'])
+    assert.deepEqual(done.mentions, ['brontes'])
   } finally {
     off()
     cleanup(fixture)
@@ -1268,7 +1268,7 @@ test('S3-B2 apply refuses merge_in_progress and leaves the user merge untouched'
 
     const ledger = createStepLedgerTool(repo)
     const created = await ledger.execute(
-      { action: 'init_step', stepKey, objective: 'foreign merge', agent: 'hermes' },
+      { action: 'init_step', stepKey, objective: 'foreign merge', agent: 'brontes' },
       { directory: repo },
     )
     assert.equal(JSON.parse(String(created.output)).ok, true)
@@ -1474,7 +1474,7 @@ async function seedTwoStepRepo(parent: string): Promise<string> {
   const tool = createStepLedgerTool(repo)
   for (const step of steps) {
     const created = await tool.execute(
-      { action: 'init_step', stepKey: step.stepKey, objective: 'xproc', agent: 'hermes' },
+      { action: 'init_step', stepKey: step.stepKey, objective: 'xproc', agent: 'brontes' },
       { directory: repo },
     )
     assert.equal(JSON.parse(String(created.output)).ok, true)
@@ -1741,7 +1741,7 @@ test('S3-S2 a second apply on a non-overlapping branch is refused while one is m
           action: 'init_step',
           stepKey: step.stepKey,
           objective: 'parallel merge',
-          agent: 'hermes',
+          agent: 'brontes',
         },
         { directory: repo },
       )
@@ -1905,7 +1905,7 @@ test('S3-7 spawnEphemeralWorker returns baseHead and records ephemeral.branch/ba
   try {
     const ledger = createStepLedgerTool(repo)
     const created = await ledger.execute(
-      { action: 'init_step', stepKey, objective: 'worker merge fixture', agent: 'hermes' },
+      { action: 'init_step', stepKey, objective: 'worker merge fixture', agent: 'brontes' },
       { directory: repo },
     )
     assert.equal(JSON.parse(String(created.output)).ok, true)

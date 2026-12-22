@@ -1,5 +1,5 @@
 /**
- * Automated Test Suite by @hermes & @themis.
+ * Automated Test Suite by @brontes & @themis.
  * TDD: Verifies endpoint contracts, status codes, and streaming CSV output.
  */
 

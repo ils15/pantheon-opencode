@@ -153,8 +153,8 @@ model ids, `--effort`, and confirmed global changes.
 
 ```text
 /pantheon-model status
-/pantheon-model set --agent hermes --model opencode-go/gpt-5.6-terra --effort medium --scope project
-/pantheon-model reset --agent hermes --scope project
+/pantheon-model set --agent brontes --model opencode-go/gpt-5.6-terra --effort medium --scope project
+/pantheon-model reset --agent brontes --scope project
 ```
 
 The tool exposes explicit `status`, `show`, `set`, and `reset` actions and no

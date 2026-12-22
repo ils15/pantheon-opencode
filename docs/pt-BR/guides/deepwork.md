@@ -43,7 +43,7 @@ Quando uma tarefa de Deepwork é iniciada pelo comando `/pantheon-deepwork` ou p
     {
       "id": "T1",
       "title": "Escrever testes de contrato do streaming CSV",
-      "specialist": "@hermes",
+      "specialist": "@brontes",
       "touches": ["tests/metrics-export.test.ts"],
       "depends_on": [],
       "parallel_safe": true,
@@ -56,7 +56,7 @@ Quando uma tarefa de Deepwork é iniciada pelo comando `/pantheon-deepwork` ou p
     {
       "id": "T2",
       "title": "Implementar gerador de stream de CSV",
-      "specialist": "@hermes",
+      "specialist": "@brontes",
       "touches": ["src/api/reports.ts"],
       "depends_on": ["T1"],
       "parallel_safe": false,
@@ -98,7 +98,7 @@ O arquivo `PLAN.md` projeta os dados do `plan.json` em um formato visual de fác
 
 ```mermaid
 graph TD
-    T1["T1: Testes de Contrato (@hermes)"] --> T2["T2: Gerador de Stream (@hermes)"]
+    T1["T1: Testes de Contrato (@brontes)"] --> T2["T2: Gerador de Stream (@brontes)"]
     T2 --> T3["T3: Botão na UI (@aphrodite)"]
     D1{{"Decisão D1: UTF-8 BOM"}} -.->|bloqueia| T2
 

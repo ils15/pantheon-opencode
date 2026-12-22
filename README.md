@@ -38,7 +38,7 @@ When a single AI agent plans, edits, runs tests, and declares victory in the sam
 ```mermaid
 flowchart LR
     You(["👤 You"]) -->|"Request"| Coord["⚡ Coordinator (Zeus)"]
-    Coord -->|"Clear & bounded"| Build["🛠️ Builder (Hermes)"]
+    Coord -->|"Clear & bounded"| Build["🛠️ Builder (Brontes)"]
     Coord -->|"Complex task"| Plan["🏛️ Planner (Athena)"]
     Plan -->|"Read-only research"| Explore["🔍 Explorer (Apollo)"]
     Plan -.->|"Approval gate"| You
@@ -54,7 +54,7 @@ flowchart LR
 | **Coordinator (`@zeus`)** | Routes work by risk and scope, presents approval gates, and reports verified outcomes. |
 | **Planner (`@athena`)** | Designs phased plans, dependency graphs, and fail-first acceptance criteria. |
 | **Explorer (`@apollo`)** | Read-only codebase scout that maps files and flows without touching your tree. |
-| **Builder (`@hermes`)** | Implements backend, APIs, and infrastructure changes using TDD (`RED → GREEN → REFACTOR`). |
+| **Builder (`@brontes`)** | Implements backend, APIs, and infrastructure changes using TDD (`RED → GREEN → REFACTOR`). |
 | **UI/UX (`@aphrodite`)** | Builds accessible frontend components, layouts, and visual styles. |
 | **Data (`@demeter`)** | Handles database schemas, migrations, queries, and data pipelines. |
 | **Custodian (`@iris`)** | Manages GitHub workflows, releases, and persistent project memory. |

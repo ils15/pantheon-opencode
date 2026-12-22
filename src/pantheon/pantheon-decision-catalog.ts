@@ -76,7 +76,7 @@ export const PANTHEON_AGENT_CATALOG: readonly DecisionCatalogEntry[] = Object.fr
     description: 'Read-only investigation, geospatial/domain discovery scout.',
   },
   {
-    id: 'hermes',
+    id: 'brontes',
     description:
       'Backend (FastAPI, Python), infrastructure, AI pipeline, observability, and hotfix specialist.',
   },

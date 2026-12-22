@@ -80,7 +80,7 @@ test('trace propagation: parent traceparent -> child span parentSpanId, same tra
       cwd: dir,
       stepKey: 'otel-parent',
       objective: 'parent objective',
-      agent: 'hermes',
+      agent: 'brontes',
     })
     assert.equal(parent.ok, true)
     assert.ok(parent.traceContext)
@@ -103,7 +103,7 @@ test('trace propagation: parent traceparent -> child span parentSpanId, same tra
       cwd: dir,
       stepKey: 'otel-child',
       objective: 'child objective',
-      agent: 'hermes',
+      agent: 'brontes',
       parentTraceContext: parent.traceContext,
       otelExporter: exporter,
     })
@@ -145,7 +145,7 @@ test('redaction: secrets in objective/extraContext never appear in spans, waterf
       cwd: dir,
       stepKey: 'otel-redact',
       objective: `use key ${SECRET} and password=${PASSWORD}`,
-      agent: 'hermes',
+      agent: 'brontes',
       extraContext: `context ${SECRET} Bearer ${SECRET}`,
       otelExporter: exporter,
     })
@@ -233,7 +233,7 @@ test('exporter off by default: zero network calls', async () => {
       cwd: dir,
       stepKey: 'otel-off',
       objective: 'no network expected',
-      agent: 'hermes',
+      agent: 'brontes',
     })
     assert.equal(res.ok, true)
     assert.equal(globalCalls, 0)
@@ -259,7 +259,7 @@ test('exporter failure never fails the step (throwing exporter + rejected fetch 
       cwd: dir,
       stepKey: 'otel-failopen',
       objective: 'step must survive telemetry failure',
-      agent: 'hermes',
+      agent: 'brontes',
       otelExporter: throwing,
     })
     assert.equal(res.ok, true)
@@ -345,7 +345,7 @@ test('bus + cockpit: step:executed carries trace fields, recorder persists them 
       cwd: dir,
       stepKey: 'otel-bus',
       objective: 'bus mirror',
-      agent: 'hermes',
+      agent: 'brontes',
       otelExporter: capturingExporter(),
     })
     assert.equal(res.ok, true)

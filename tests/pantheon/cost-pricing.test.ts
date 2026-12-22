@@ -366,7 +366,7 @@ await testAsync('cache tokens are billed from the catalog, not at the input rate
       [
         {
           sessionId: 'ses_a',
-          agent: 'hermes',
+          agent: 'brontes',
           provider: 'acme',
           model: 'alpha',
           tokens: {
@@ -588,7 +588,7 @@ await testAsync('a model bucket sums its priced groups when one lacks a cache ra
         // Same model, same bucket, but cache-read tokens with no rate to bill.
         {
           sessionId: 'ses_a',
-          agent: 'hermes',
+          agent: 'brontes',
           provider: 'acme',
           model: 'nocache',
           tokens: { input: 1_000_000, output: 0, cache: { read: 1_000_000 } },
@@ -616,7 +616,7 @@ await testAsync('a model bucket sums its priced groups when one lacks a cache ra
       'the by-agent total must agree with the by-model total',
     )
     assert.ok(
-      output.includes('| hermes | unknown | 1000000 | 0 | 1000000 | — |'),
+      output.includes('| brontes | unknown | 1000000 | 0 | 1000000 | — |'),
       'the fully unpriced group must still read —',
     )
 
@@ -706,7 +706,7 @@ function treeFixture(dir: string): { dbPath: string; cachePath: string } {
       },
       {
         sessionId: 'ses_child',
-        agent: 'hermes',
+        agent: 'brontes',
         provider: 'acme',
         model: 'alpha',
         tokens: { input: 0, output: 1_000_000 },
@@ -845,7 +845,7 @@ await testAsync('a V1 ledger is priced and scoped through the V1 session table',
         tokens: { input, output: 0, cache: { read: 0, write: 0 } },
       })
     insert.run('m1', 'ses_v1_root', at, at, payload('zeus', 1_000_000))
-    insert.run('m2', 'ses_v1_child', at, at, payload('hermes', 1_000_000))
+    insert.run('m2', 'ses_v1_child', at, at, payload('brontes', 1_000_000))
     insert.run('m3', 'ses_v1_other', at, at, payload('apollo', 1_000_000))
     db.close()
 
@@ -855,7 +855,7 @@ await testAsync('a V1 ledger is priced and scoped through the V1 session table',
     )
     // V1 phases are real, not the V2 `unknown` literal.
     assert.match(output, /\| zeus \| green \| 1000000 \| 0 \| 1000000 \| \$1\.00 \|/)
-    assert.match(output, /\| hermes \| green \| 1000000 \| 0 \| 1000000 \| \$1\.00 \|/)
+    assert.match(output, /\| brontes \| green \| 1000000 \| 0 \| 1000000 \| \$1\.00 \|/)
     assert.match(output, /Scope: the root session plus 1 descendant session\(s\)/)
     assert.match(output, /Root \+ descendants.*\*\*\$2\.00\*\*/)
     assert.ok(!output.includes('apollo'), 'a V1 session outside the subtree was counted')

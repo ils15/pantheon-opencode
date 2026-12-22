@@ -3,7 +3,7 @@ export const KNOWN_AGENTS = [
   'zeus',
   'athena',
   'apollo',
-  'hermes',
+  'brontes',
   'aphrodite',
   'demeter',
   'themis',
@@ -23,10 +23,10 @@ export interface RetiredAgentAlias {
  * archetype and canonical base agent.
  */
 export const RETIRED_AGENT_ALIASES: Readonly<Record<string, RetiredAgentAlias>> = Object.freeze({
-  talos: { role: 'hotfix', baseAgent: 'hermes', readOnly: false },
-  prometheus: { role: 'infra-ci', baseAgent: 'hermes', readOnly: false },
-  hephaestus: { role: 'ai-pipeline', baseAgent: 'hermes', readOnly: false },
-  nyx: { role: 'observability', baseAgent: 'hermes', readOnly: false },
+  talos: { role: 'hotfix', baseAgent: 'brontes', readOnly: false },
+  prometheus: { role: 'infra-ci', baseAgent: 'brontes', readOnly: false },
+  hephaestus: { role: 'ai-pipeline', baseAgent: 'brontes', readOnly: false },
+  nyx: { role: 'observability', baseAgent: 'brontes', readOnly: false },
   gaia: { role: 'geospatial', baseAgent: 'apollo', readOnly: true },
   mnemosyne: { role: 'memory-adr', baseAgent: 'iris', readOnly: false },
 })

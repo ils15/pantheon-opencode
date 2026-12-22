@@ -71,7 +71,7 @@ async function runSimulatedMode(
   if (!selection.skipAthenaPlanning) {
     plan.push({ agent: 'athena', phase: 'plan' })
   }
-  plan.push({ agent: 'hermes', phase: 'implement' })
+  plan.push({ agent: 'brontes', phase: 'implement' })
   if (selection.reviewCycle.mode === 'cycle') {
     plan.push({ agent: 'themis', phase: 'review' })
   }
@@ -130,7 +130,7 @@ test('#587: Direct mode handles bounded #585 cases with single specialist and no
     assert.equal(result.maxActiveSpecialists, 1)
     assert.deepEqual(
       result.trace.map((s) => s.agent),
-      ['hermes'],
+      ['brontes'],
     )
   }
 })
@@ -151,7 +151,7 @@ test('#587: Standard mode runs serial implement -> themis review with max 1 acti
     assert.equal(result.maxActiveSpecialists, 1, 'never two active specialists at once')
     assert.deepEqual(
       result.trace.map((s) => `${s.agent}:${s.phase}`),
-      ['hermes:implement', 'themis:review'],
+      ['brontes:implement', 'themis:review'],
     )
   }
 })
@@ -174,13 +174,13 @@ test('#587: Deep mode runs serial plan -> implement -> review on deepPlanningEli
     assert.equal(result.maxActiveSpecialists, 1, 'never two active specialists at once')
     assert.deepEqual(
       result.trace.map((s) => `${s.agent}:${s.phase}`),
-      ['athena:plan', 'hermes:implement', 'themis:review'],
+      ['athena:plan', 'brontes:implement', 'themis:review'],
     )
   }
 })
 
 test('#587: recursive delegation from child specialist sessions is denied', () => {
-  for (const childAgent of ['athena', 'hermes', 'themis']) {
+  for (const childAgent of ['athena', 'brontes', 'themis']) {
     const decision = evaluateV2Delegation(
       {
         sessionID: `child-${childAgent}`,

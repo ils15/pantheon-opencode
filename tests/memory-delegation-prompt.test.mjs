@@ -18,7 +18,7 @@ const readme = readPrompt('../README.md')
 const councilSynthesis = readPrompt(
   '../src/skills/council-agora/references/council-synthesis-protocol.md',
 )
-const sessionAgents = ['aphrodite', 'demeter', 'hermes'].map((agent) =>
+const sessionAgents = ['aphrodite', 'demeter', 'brontes'].map((agent) =>
   readPrompt(`../src/agents/${agent}.md`),
 )
 const autoContinue = readPrompt('../src/skills/auto-continue/SKILL.md')
@@ -29,7 +29,7 @@ const mcpGuide = readPrompt('../docs/mcp-tools.md')
 const agentMcpGuide = readPrompt('../docs/MCP.md')
 const generatedAgents = readPrompt('../AGENTS.md')
 const delegationRoleDocs = Object.fromEntries(
-  ['athena', 'hermes', 'demeter'].map((agent) => [agent, readPrompt(`../src/agents/${agent}.md`)]),
+  ['athena', 'brontes', 'demeter'].map((agent) => [agent, readPrompt(`../src/agents/${agent}.md`)]),
 )
 const discoveryRoleDocs = Object.fromEntries(
   ['aphrodite'].map((agent) => [agent, readPrompt(`../src/agents/${agent}.md`)]),
@@ -317,8 +317,8 @@ test('child agents route discovery and review requests to Zeus root', () => {
     /Only an Athena root session may delegate discovery to @apollo/i,
   )
   assert.match(
-    delegationRoleDocs.hermes,
-    /Only a root Hermes session may delegate discovery to @apollo/i,
+    delegationRoleDocs.brontes,
+    /Only a root Brontes session may delegate discovery to @apollo/i,
   )
   assert.match(
     delegationRoleDocs.demeter,
@@ -328,7 +328,7 @@ test('child agents route discovery and review requests to Zeus root', () => {
     assert.match(roleDoc, /child session[\s\S]*must not dispatch another Pantheon agent/i)
   }
   for (const roleDoc of Object.values(discoveryRoleDocs)) {
-    assert.match(roleDoc, /Only root Athena\/Hermes sessions may call @apollo directly/i)
+    assert.match(roleDoc, /Only root Athena\/Brontes sessions may call @apollo directly/i)
     assert.match(roleDoc, /send discovery needs and any findings to Zeus/i)
     assert.match(roleDoc, /child sessions must not dispatch another Pantheon agent/i)
     assert.match(roleDoc, /Zeus root decides and dispatches Themis/i)

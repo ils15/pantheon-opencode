@@ -15,10 +15,10 @@ function samplePolicy(): LocalDecisionPolicy {
   return {
     version: 1,
     defaultAgent: 'zeus',
-    agents: ['zeus', 'athena', 'apollo', 'hermes', 'themis', 'iris'],
+    agents: ['zeus', 'athena', 'apollo', 'brontes', 'themis', 'iris'],
     delegation: {
       zeus: {
-        canDelegateTo: ['athena', 'apollo', 'hermes', 'themis', 'iris'],
+        canDelegateTo: ['athena', 'apollo', 'brontes', 'themis', 'iris'],
       },
     },
     permissionTask: { '*': 'allow' },
@@ -135,7 +135,7 @@ test('step-ledger rejects overlapping ownedFiles in the same wave and allows seq
       action: 'init_step',
       stepKey: 'step-a',
       objective: 'Edit auth module',
-      agent: 'hermes',
+      agent: 'brontes',
       ownedFiles: ['src/auth/**', 'src/a.ts'],
     })
     assert.equal(a.ok, true)
@@ -145,7 +145,7 @@ test('step-ledger rejects overlapping ownedFiles in the same wave and allows seq
       action: 'init_step',
       stepKey: 'step-b',
       objective: 'Also edit src/a.ts',
-      agent: 'hermes',
+      agent: 'brontes',
       ownedFiles: ['./src/a.ts'],
     })
     assert.equal(bExact.ok, false)
@@ -157,7 +157,7 @@ test('step-ledger rejects overlapping ownedFiles in the same wave and allows seq
       action: 'init_step',
       stepKey: 'step-b-glob',
       objective: 'Edit login inside src/auth',
-      agent: 'hermes',
+      agent: 'brontes',
       ownedFiles: ['src/auth/login.ts'],
     })
     assert.equal(bGlob.ok, false)
@@ -168,7 +168,7 @@ test('step-ledger rejects overlapping ownedFiles in the same wave and allows seq
       action: 'init_step',
       stepKey: 'step-c',
       objective: 'Edit src/ab.ts',
-      agent: 'hermes',
+      agent: 'brontes',
       ownedFiles: ['src/ab.ts'],
     })
     assert.equal(cDisjoint.ok, true)
@@ -178,7 +178,7 @@ test('step-ledger rejects overlapping ownedFiles in the same wave and allows seq
       action: 'init_step',
       stepKey: 'step-d',
       objective: 'Follow-up edit to src/a.ts',
-      agent: 'hermes',
+      agent: 'brontes',
       dependsOn: ['step-a'],
       ownedFiles: ['src/a.ts'],
     })
@@ -191,7 +191,7 @@ test('step-ledger rejects overlapping ownedFiles in the same wave and allows seq
         action: 'execute_step',
         stepKey: 'step-c',
         objective: 'Edit src/a.ts at launch time',
-        agent: 'hermes',
+        agent: 'brontes',
         ownedFiles: ['src/a.ts'],
       },
       { agent: 'zeus' },
@@ -215,27 +215,27 @@ test('step-ledger enforces caller->target matrix on execute_step and spawn_ephem
       action: 'init_step',
       stepKey: 's1',
       objective: 'Run worker',
-      agent: 'hermes',
+      agent: 'brontes',
     })
 
-    // athena -> hermes denied on execute_step
-    const athenaToHermes = await call(
+    // athena -> brontes denied on execute_step
+    const athenaToBrontes = await call(
       tool,
-      { action: 'execute_step', stepKey: 's1', agent: 'hermes', objective: 'Run worker' },
+      { action: 'execute_step', stepKey: 's1', agent: 'brontes', objective: 'Run worker' },
       { agent: 'athena' },
     )
-    assert.equal(athenaToHermes.ok, false)
-    assert.equal(athenaToHermes.error, 'delegation_denied')
+    assert.equal(athenaToBrontes.ok, false)
+    assert.equal(athenaToBrontes.error, 'delegation_denied')
     assert.equal(domain.calls, 0)
 
-    // hermes -> themis denied on execute_step
-    const hermesToThemis = await call(
+    // brontes -> themis denied on execute_step
+    const brontesToThemis = await call(
       tool,
       { action: 'execute_step', stepKey: 's1', agent: 'themis', objective: 'Run worker' },
-      { agent: 'hermes' },
+      { agent: 'brontes' },
     )
-    assert.equal(hermesToThemis.ok, false)
-    assert.equal(hermesToThemis.error, 'delegation_denied')
+    assert.equal(brontesToThemis.ok, false)
+    assert.equal(brontesToThemis.error, 'delegation_denied')
     assert.equal(domain.calls, 0)
 
     // apollo -> apollo denied on execute_step
@@ -248,22 +248,22 @@ test('step-ledger enforces caller->target matrix on execute_step and spawn_ephem
     assert.equal(apolloToApollo.error, 'delegation_denied')
     assert.equal(domain.calls, 0)
 
-    // athena -> hermes denied on spawn_ephemeral (explicit baseAgent and default non-readOnly)
-    const athenaSpawnHermes = await call(
+    // athena -> brontes denied on spawn_ephemeral (explicit baseAgent and default non-readOnly)
+    const athenaSpawnBrontes = await call(
       tool,
-      { action: 'spawn_ephemeral', stepKey: 's1', baseAgent: 'hermes', objective: 'Spawn worker' },
+      { action: 'spawn_ephemeral', stepKey: 's1', baseAgent: 'brontes', objective: 'Spawn worker' },
       { agent: 'athena' },
     )
-    assert.equal(athenaSpawnHermes.ok, false)
-    assert.equal(athenaSpawnHermes.error, 'delegation_denied')
+    assert.equal(athenaSpawnBrontes.ok, false)
+    assert.equal(athenaSpawnBrontes.error, 'delegation_denied')
 
-    const hermesSpawnDefault = await call(
+    const brontesSpawnDefault = await call(
       tool,
       { action: 'spawn_ephemeral', stepKey: 's1', objective: 'Spawn default worker' },
-      { agent: 'hermes' },
+      { agent: 'brontes' },
     )
-    assert.equal(hermesSpawnDefault.ok, false)
-    assert.equal(hermesSpawnDefault.error, 'delegation_denied')
+    assert.equal(brontesSpawnDefault.ok, false)
+    assert.equal(brontesSpawnDefault.error, 'delegation_denied')
 
     // athena -> apollo allowed on execute_step (passes matrix and reaches fake session domain)
     const athenaToApollo = await call(
@@ -274,14 +274,14 @@ test('step-ledger enforces caller->target matrix on execute_step and spawn_ephem
     assert.notEqual(athenaToApollo.error, 'delegation_denied')
     assert.ok(domain.calls >= 1)
 
-    // zeus -> hermes allowed on execute_step
+    // zeus -> brontes allowed on execute_step
     const callsBeforeZeus = domain.calls
-    const zeusToHermes = await call(
+    const zeusToBrontes = await call(
       tool,
-      { action: 'execute_step', stepKey: 's1', agent: 'hermes', objective: 'Run hermes' },
+      { action: 'execute_step', stepKey: 's1', agent: 'brontes', objective: 'Run brontes' },
       { agent: 'zeus' },
     )
-    assert.notEqual(zeusToHermes.error, 'delegation_denied')
+    assert.notEqual(zeusToBrontes.error, 'delegation_denied')
     assert.ok(domain.calls > callsBeforeZeus)
 
     // Absent caller agent skips enforcement (backwards compatibility)
@@ -289,7 +289,7 @@ test('step-ledger enforces caller->target matrix on execute_step and spawn_ephem
     const unknownCaller = await call(tool, {
       action: 'execute_step',
       stepKey: 's1',
-      agent: 'hermes',
+      agent: 'brontes',
       objective: 'Run without caller',
     })
     assert.notEqual(unknownCaller.error, 'delegation_denied')

@@ -99,12 +99,12 @@ function samplePolicy(overrides: Partial<LocalDecisionPolicy> = {}): LocalDecisi
   return {
     agents: {
       zeus: {
-        canDelegateTo: ['hermes', 'aphrodite'],
+        canDelegateTo: ['brontes', 'aphrodite'],
         canReceiveDelegation: true,
         capabilities: [],
         skills: [],
       },
-      hermes: {
+      brontes: {
         canDelegateTo: [],
         canReceiveDelegation: true,
         capabilities: [],
@@ -204,16 +204,16 @@ function testAgentSkillFallbackFeedsPtDelegations(): void {
   process.env.PANTHEON_LOCAL_DECISION_ROUTER = '1'
   try {
     const en = decideLocalForTurnSync(
-      'delegar para hermes: implement a FastAPI backend endpoint with pytest',
+      'delegar para brontes: implement a FastAPI backend endpoint with pytest',
     )
-    assert.equal(en.agent, 'hermes')
+    assert.equal(en.agent, 'brontes')
     assert.ok(en.skillIds.length > 0, 'EN feeds')
     const pt = decideLocalForTurnSync(
       'delegar: implementar um endpoint FastAPI com testes de integracao',
     )
-    assert.equal(pt.agent, 'hermes')
+    assert.equal(pt.agent, 'brontes')
     assert.ok(pt.skillIds.length > 0, 'PT no longer starves (D3)')
-    assert.ok(pt.skillIds.includes('tdd-with-agents'), 'the fallback is hermes-relevant')
+    assert.ok(pt.skillIds.includes('tdd-with-agents'), 'the fallback is brontes-relevant')
     // A no-signal request stays skill-only, no agent fallback leaks.
     const quiet = decideLocalForTurnSync('apenas um comentario qualquer sem delegacao')
     assert.equal(quiet.agent, null)
@@ -250,10 +250,10 @@ function testAgentRecommendationOnlyUsesEligibleCandidates(): void {
   assert.equal(hasDelegationSignal('write a short poem'), false)
   assert.equal(
     recommendLocalDecisionAgent('implement a FastAPI backend endpoint', policy).agent,
-    'hermes',
+    'brontes',
   )
   const deniedPolicy = samplePolicy({
-    permissionTask: { '*': 'allow', hermes: 'deny' },
+    permissionTask: { '*': 'allow', brontes: 'deny' },
   })
   assert.equal(
     recommendLocalDecisionAgent('implement a FastAPI backend endpoint', deniedPolicy).agent,
@@ -344,7 +344,7 @@ function testPromptApplicationIsIdempotentAndBounded(): void {
     active: true,
     source: 'local',
     skillIds: ['tdd-with-agents', 'not-a-skill'],
-    agent: 'hermes',
+    agent: 'brontes',
     reasonCode: 'LOCAL_SELECTION',
   }
   // SYNTHETIC host shape: a populated `prompt.skills` array was never observed
@@ -412,7 +412,7 @@ function testEmptySelectionNeverErasesHostSkills(): void {
     active: true,
     source: 'local',
     skillIds: [],
-    agent: 'hermes',
+    agent: 'brontes',
     reasonCode: 'LOCAL_SELECTION',
   }
 

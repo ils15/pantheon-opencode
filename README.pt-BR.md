@@ -38,7 +38,7 @@ Quando um único agente de IA planeja, edita, roda testes e declara que terminou
 ```mermaid
 flowchart LR
     Voce(["👤 Você"]) -->|"Pedido"| Coord["⚡ Coordenador (Zeus)"]
-    Coord -->|"Claro e delimitado"| Build["🛠️ Construtor (Hermes)"]
+    Coord -->|"Claro e delimitado"| Build["🛠️ Construtor (Brontes)"]
     Coord -->|"Tarefa complexa"| Plan["🏛️ Arquiteta (Athena)"]
     Plan -->|"Pesquisa somente leitura"| Explore["🔍 Explorador (Apollo)"]
     Plan -.->|"Portão de aprovação"| Voce
@@ -54,7 +54,7 @@ flowchart LR
 | **Coordenador (`@zeus`)** | Roteia o trabalho por risco e escopo, abre portões de aprovação e entrega resultados verificados. |
 | **Arquiteta (`@athena`)** | Desenha planos em fases, grafos de dependências e critérios de aceite. |
 | **Explorador (`@apollo`)** | Batedor somente leitura que mapeia arquivos e fluxos sem alterar o código. |
-| **Construtor (`@hermes`)** | Implementa backend, APIs e infraestrutura em TDD (`RED → GREEN → REFACTOR`). |
+| **Construtor (`@brontes`)** | Implementa backend, APIs e infraestrutura em TDD (`RED → GREEN → REFACTOR`). |
 | **UI/UX (`@aphrodite`)** | Constrói componentes visuais acessíveis, layouts e estilos. |
 | **Dados (`@demeter`)** | Cuida de schemas de banco, migrações, queries e pipelines de dados. |
 | **Custódia (`@iris`)** | Gerencia fluxos no GitHub, releases e memória persistente do projeto. |

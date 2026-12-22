@@ -136,7 +136,7 @@ that agent; unrelated user MCP servers are untouched.
 | **zeus** | all | — | search | context_save, context_get, goal_create, goal_get, goal_update, goal_done | describe |
 | **athena** | all | — | search, code_query, code_neighbors | — | — |
 | **apollo** | all | — | search, code_query, code_neighbors | — | — |
-| **hermes** | all | execute script | search | — | — |
+| **brontes** | all | execute script | search | — | — |
 | **aphrodite** | all | execute script | search | — | describe/OCR/analyze |
 | **demeter** | all | execute script | search | — | — |
 | **themis** | all | — | search | — | — |
@@ -290,7 +290,7 @@ tools. Declare them in the agent's canonical file.
 
 ```yaml
 ---
-name: hermes
+name: brontes
 mcp_tools:
   my-tools:
     - analyze_dependency

@@ -1,5 +1,5 @@
 /**
- * Metrics Domain & CSV Streaming Service by @hermes.
+ * Metrics Domain & CSV Streaming Service by @brontes.
  *
  * @typedef {Object} MetricItem
  * @property {string} id

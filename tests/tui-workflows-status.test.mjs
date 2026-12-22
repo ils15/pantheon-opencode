@@ -54,7 +54,7 @@ function validManifest(id, version, extra = {}) {
     preconditions: [],
     stages: [
       { id: 'scout', agent: 'apollo', depends_on: [], parallel_safe: true },
-      { id: 'build', agent: 'hermes', depends_on: ['scout'], parallel_safe: false },
+      { id: 'build', agent: 'brontes', depends_on: ['scout'], parallel_safe: false },
     ],
     gates: [
       { stage: 'scout', kind: 'human_approval' },

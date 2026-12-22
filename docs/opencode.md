@@ -59,7 +59,7 @@ A step may declare prerequisites with `dependsOn`:
   "action": "init_step",
   "stepKey": "b-tests",
   "objective": "Add the ledger dependency tests",
-  "agent": "hermes",
+  "agent": "brontes",
   "dependsOn": ["a-schema"]
 }
 ```
@@ -366,7 +366,7 @@ consolidated into `/pantheon-cockpit`.)
 
 The header is `◈ Dispatch — <session>` (+ `[fullscreen]`) with counters for the
 whole tree (`2 rodando · 70 concluídos · 1 falha · $3.59`; a zero counter is
-omitted) over one row per child — `⠋ hermes     plan   $0.09  14m34s` — running
+omitted) over one row per child — `⠋ brontes    plan   $0.09  14m34s` — running
 first, then most recent activity, with `✓`/`✗`/`○`/`?` for
 completed/failed/interrupted/unknown. The detail pane shows the selected child's
 title or spawning description, short id, model, in/out/reasoning/cache tokens,

@@ -64,7 +64,7 @@ async function main(): Promise<void> {
   ])
 
   const precedenceBase = {
-    agent: 'hermes',
+    agent: 'brontes',
     role: 'child' as const,
     mode: 'subagent' as const,
     parent: { agent: 'zeus', mode: 'primary' as const },
@@ -126,7 +126,7 @@ async function main(): Promise<void> {
       },
       children: [
         {
-          agent: 'hermes',
+          agent: 'brontes',
           role: 'child',
           mode: 'subagent',
           parent: { agent: 'zeus', mode: 'primary' },
@@ -143,7 +143,7 @@ async function main(): Promise<void> {
         observed: {
           entry: { model: 'openai/gpt-5.6', variant: 'medium' },
           // Deliberately omit variant on child to verify missing fields are marked 'unknown'.
-          children: { hermes: { providerID: 'deepseek', model: 'deepseek-v4-pro' } },
+          children: { brontes: { providerID: 'deepseek', model: 'deepseek-v4-pro' } },
         },
       }
     },
@@ -200,7 +200,7 @@ async function main(): Promise<void> {
       },
       children: [
         {
-          agent: 'hermes',
+          agent: 'brontes',
           role: 'child',
           mode: 'subagent',
           parent: { agent: 'zeus', mode: 'primary' },
@@ -330,7 +330,7 @@ async function main(): Promise<void> {
   assert.ok(badMode.issues.some((i) => i.code === 'invalid_mode'))
 
   const missingParent = validateRoute({
-    agent: 'hermes',
+    agent: 'brontes',
     role: 'child',
     mode: 'subagent',
     mandatory: false,
@@ -359,25 +359,25 @@ async function main(): Promise<void> {
     const projectAFile = join(projectADir, 'active-preset.json')
     const projectBFile = join(projectBDir, 'active-preset.json')
 
-    // Project A: valid demeter override, rejected hermes override (unsupported variant).
+    // Project A: valid demeter override, rejected brontes override (unsupported variant).
     writeFileSync(
       projectAFile,
       JSON.stringify({
         overrides: {
           agents: {
             demeter: { model: 'openai/gpt-5.6', variant: 'medium' },
-            hermes: { model: 'opencode/deepseek-v4-flash-free', variant: 'high' },
+            brontes: { model: 'opencode/deepseek-v4-flash-free', variant: 'high' },
           },
         },
       }),
     )
-    // Project B: valid hermes override on deepseek-v4-pro.
+    // Project B: valid brontes override on deepseek-v4-pro.
     writeFileSync(
       projectBFile,
       JSON.stringify({
         overrides: {
           agents: {
-            hermes: { model: 'deepseek/deepseek-v4-pro', variant: 'high' },
+            brontes: { model: 'deepseek/deepseek-v4-pro', variant: 'high' },
           },
         },
       }),
@@ -387,11 +387,11 @@ async function main(): Promise<void> {
     const configB = readModelConfigurationDetailed({ candidates: [projectBFile], env: {} })
 
     assert.deepEqual(configA.overrides.demeter, { model: 'openai/gpt-5.6', variant: 'medium' })
-    assert.equal(configA.overrides.hermes, undefined)
+    assert.equal(configA.overrides.brontes, undefined)
     assert.deepEqual(configA.rejected, [
-      { agent: 'hermes', reason: 'unsupported_model_or_variant' },
+      { agent: 'brontes', reason: 'unsupported_model_or_variant' },
     ])
-    assert.deepEqual(configB.overrides.hermes, {
+    assert.deepEqual(configB.overrides.brontes, {
       model: 'deepseek/deepseek-v4-pro',
       variant: 'high',
     })
@@ -410,13 +410,13 @@ async function main(): Promise<void> {
         },
         children: [
           {
-            agent: 'hermes',
+            agent: 'brontes',
             role: 'child',
             mode: 'subagent',
             parent: { agent: 'zeus', mode: 'primary' },
             mandatory: true,
             projectConfig: {
-              override: configA.overrides.hermes,
+              override: configA.overrides.brontes,
               readFailed: configA.readFailure,
               rejected: configA.rejected,
             },
@@ -449,13 +449,13 @@ async function main(): Promise<void> {
         },
         children: [
           {
-            agent: 'hermes',
+            agent: 'brontes',
             role: 'child',
             mode: 'subagent',
             parent: { agent: 'zeus', mode: 'primary' },
             mandatory: true,
             projectConfig: {
-              override: configB.overrides.hermes,
+              override: configB.overrides.brontes,
               readFailed: configB.readFailure,
               rejected: configB.rejected,
             },
@@ -569,7 +569,7 @@ async function main(): Promise<void> {
       },
       children: [
         {
-          agent: 'hermes',
+          agent: 'brontes',
           role: 'child',
           mode: 'subagent',
           mandatory: true,
@@ -607,7 +607,7 @@ async function main(): Promise<void> {
     const blockedEmpty = await dispatchWithRouteValidation(
       {
         entry: {
-          agent: 'hermes',
+          agent: 'brontes',
           role: 'entry',
           mode: 'primary',
           mandatory: true,
@@ -651,7 +651,7 @@ async function main(): Promise<void> {
         overrides: {
           agents: {
             zeus: { model: 'openai/gpt-5.6', variant: 'medium' },
-            hermes: { model: 'deepseek/deepseek-v4-pro', variant: 'high' },
+            brontes: { model: 'deepseek/deepseek-v4-pro', variant: 'high' },
           },
         },
       }),
@@ -675,7 +675,7 @@ async function main(): Promise<void> {
         entry: { agent: 'zeus', role: 'entry', mode: 'primary', mandatory: true },
         children: [
           {
-            agent: 'hermes',
+            agent: 'brontes',
             role: 'child',
             mode: 'subagent',
             parent: { agent: 'zeus', mode: 'primary' },
@@ -692,7 +692,7 @@ async function main(): Promise<void> {
     assert.equal(boundarySends, 0, 'incompatible mandatory child must trigger zero sends')
     assert.ok(
       refused.validation.issues.some(
-        (i) => i.agent === 'hermes' && i.code === 'model_unavailable_in_provider',
+        (i) => i.agent === 'brontes' && i.code === 'model_unavailable_in_provider',
       ),
     )
 
@@ -718,7 +718,7 @@ async function main(): Promise<void> {
         entry: { agent: 'zeus', role: 'entry', mode: 'primary', mandatory: true },
         children: [
           {
-            agent: 'hermes',
+            agent: 'brontes',
             role: 'child',
             mode: 'subagent',
             parent: { agent: 'zeus', mode: 'primary' },
@@ -732,7 +732,7 @@ async function main(): Promise<void> {
           result: 'ok',
           observed: {
             entry: { model: 'openai/gpt-5.6', variant: 'medium' },
-            children: { hermes: { model: 'deepseek/deepseek-v4-pro', variant: 'high' } },
+            children: { brontes: { model: 'deepseek/deepseek-v4-pro', variant: 'high' } },
           },
         }
       },
@@ -747,7 +747,7 @@ async function main(): Promise<void> {
         entry: { agent: 'zeus', role: 'entry', mode: 'primary', mandatory: true },
         children: [
           {
-            agent: 'hermes',
+            agent: 'brontes',
             role: 'child',
             mode: 'subagent',
             parent: { agent: 'athena', mode: 'primary' },
@@ -788,7 +788,7 @@ async function main(): Promise<void> {
           entry: { agent: 'zeus', role: 'entry', mode: 'primary', mandatory: true },
           children: [
             {
-              agent: 'hermes',
+              agent: 'brontes',
               role: 'child',
               mode: 'subagent',
               parent: { agent: 'zeus', mode: 'primary' },

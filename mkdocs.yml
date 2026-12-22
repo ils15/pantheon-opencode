@@ -84,7 +84,7 @@ nav:
       - Compatibility: COMPATIBILITY.md
   - 4. First Workflows:
       - First Project (End-to-End): guides/first-project.md
-      - Fast CLI Utility (@hermes): guides/cli-tool.md
+      - Fast CLI Utility (@brontes): guides/cli-tool.md
       - Execution Modes: guides/execution-modes.md
   - 5. Planning & Docs:
       - Deepwork Blueprint: guides/deepwork.md
@@ -131,7 +131,7 @@ nav:
           - Compatibilidade: pt-BR/COMPATIBILITY.md
       - 4. Guias & Tutoriais:
           - Primeiro Projeto (Ponta a Ponta): pt-BR/guides/first-project.md
-          - Utilitário CLI (@hermes): pt-BR/guides/cli-tool.md
+          - Utilitário CLI (@brontes): pt-BR/guides/cli-tool.md
           - Blueprint Deepwork: pt-BR/guides/deepwork.md
           - Agentes Externos: pt-BR/guides/external-agents.md
           - Docs & Planos (`/pantheon-artifacts`): pt-BR/ARTIFACTS.md

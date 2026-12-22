@@ -195,7 +195,7 @@ describe('readRunningJobs', () => {
                   id: 'j3',
                   kind: 'subagent',
                   status: 'running',
-                  agent: 'hermes',
+                  agent: 'brontes',
                   description: 'fix',
                 },
                 { id: 'j4', kind: 'image', status: 'running', path: '/tmp/a.png' },

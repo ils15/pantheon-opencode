@@ -184,7 +184,7 @@ function seedSnapshot() {
           timestamp: now - 190000,
           channel: 'general',
           threadId: 'main',
-          from: 'hermes',
+          from: 'brontes',
           mentions: ['themis'],
           tag: 'done',
           bodyLength: 55,

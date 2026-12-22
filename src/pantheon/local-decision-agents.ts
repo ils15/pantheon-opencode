@@ -61,7 +61,7 @@ const ACTION_TOKENS = new Set([
 const AGENT_KEYWORDS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   athena: ['plan', 'planning', 'architecture', 'architect', 'strategy', 'spec', 'requirements'],
   apollo: ['investigate', 'investigation', 'research', 'discovery', 'explore', 'find', 'search'],
-  hermes: [
+  brontes: [
     'api',
     'backend',
     'fastapi',

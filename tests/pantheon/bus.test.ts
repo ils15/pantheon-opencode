@@ -41,7 +41,7 @@ test('PantheonBus once fires exactly once and cleans up', () => {
   bus.emit('job:terminal', {
     taskID: 'task-1',
     alias: 'her-1',
-    agent: 'hermes',
+    agent: 'brontes',
     state: 'completed',
     timestamp: 1000,
   })
@@ -49,7 +49,7 @@ test('PantheonBus once fires exactly once and cleans up', () => {
   bus.emit('job:terminal', {
     taskID: 'task-1',
     alias: 'her-1',
-    agent: 'hermes',
+    agent: 'brontes',
     state: 'completed',
     timestamp: 1001,
   })
@@ -74,7 +74,7 @@ test('PantheonBus waitFor resolves on matching event', async () => {
   bus.emit('job:terminal', {
     taskID: 'target-task',
     alias: 'her-2',
-    agent: 'hermes',
+    agent: 'brontes',
     state: 'completed',
     timestamp: 200,
   })

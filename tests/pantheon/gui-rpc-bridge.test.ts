@@ -341,7 +341,7 @@ test('postBoardMessage validates input and delegates to the shared board module'
   assert.ok(handlers)
 
   const posted = await handlers.postBoardMessage({
-    body: 'hello @hermes',
+    body: 'hello @brontes',
     channel: 'general',
     tag: 'note',
   })
@@ -349,14 +349,14 @@ test('postBoardMessage validates input and delegates to the shared board module'
   if (posted.ok) {
     const json = posted.json as { ok: boolean; message: Record<string, unknown> }
     assert.equal(json.ok, true)
-    assert.equal(json.message.body, 'hello @hermes')
+    assert.equal(json.message.body, 'hello @brontes')
     assert.equal(json.message.channel, 'general')
     assert.equal(json.message.tag, 'note')
     assert.equal(json.message.from, 'user')
     assert.equal(json.message.seq, 1)
   }
   const log = readFileSync(join(dir, '.pantheon', 'board', 'messages.ndjson'), 'utf8')
-  assert.match(log, /hello @hermes/)
+  assert.match(log, /hello @brontes/)
   assert.match(log, /"from":"user"/)
 
   const boundaryBody = await handlers.postBoardMessage({

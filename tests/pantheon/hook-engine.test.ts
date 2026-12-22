@@ -69,7 +69,7 @@ function testMasking(): void {
 function testAuditLines(): void {
   const now = Date.parse('2026-11-02T12:00:00.000Z')
   const start = delegationStartLine({
-    agent: 'hermes',
+    agent: 'brontes',
     task: '',
     sessionID: 'ses_1',
     delegationID: 'd-1',
@@ -78,14 +78,14 @@ function testAuditLines(): void {
   assert.deepEqual(start, {
     event: 'SubagentStart',
     timestamp: '2026-11-02T12:00:00Z',
-    agent: 'hermes',
-    task: 'hermes',
+    agent: 'brontes',
+    task: 'brontes',
     session_id: 'ses_1',
     delegation_id: 'd-1',
   })
 
   const stop = delegationStopLine({
-    agent: 'hermes',
+    agent: 'brontes',
     status: 'success',
     reason: 'success',
     task: 'implement endpoint',
@@ -104,7 +104,7 @@ function testAuditLines(): void {
   assert.equal(stop.duration_ms, 0)
 
   const withMeta = delegationStopLine({
-    agent: 'hermes',
+    agent: 'brontes',
     status: 'dispatched',
     reason: 'dispatched',
     task: 'x',
@@ -119,7 +119,7 @@ function testAuditLines(): void {
   assert.equal(withMeta.duration_ms, 1500)
 
   const noDuration = delegationStopLine({
-    agent: 'hermes',
+    agent: 'brontes',
     status: 'failure',
     reason: 'failure',
     task: 'x',

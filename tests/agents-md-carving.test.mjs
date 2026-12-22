@@ -143,7 +143,7 @@ test('project artifact: repo-specific setup only, no shared rule bodies', () => 
 
 test('global artifact excludes every agent-scoped instruction body', () => {
   const global = readFileSync(AGENTS_GLOBAL_MD_PATH, 'utf8')
-  assert.ok(!global.includes('Backend Development Standards (Hermes)'))
+  assert.ok(!global.includes('Backend Development Standards (Brontes)'))
   assert.ok(!global.includes('Frontend Development Standards (Aphrodite)'))
   assert.ok(!global.includes('INLINE COUNCIL SYNTHESIS'))
   assert.ok(!global.includes('STALL DETECTION'))

@@ -7,7 +7,7 @@ import {
   V2SubagentOriginRegistry,
 } from '../../src/pantheon/delegation-policy.ts'
 
-const agents = ['zeus', 'athena', 'apollo', 'hermes', 'aphrodite', 'demeter', 'themis', 'iris']
+const agents = ['zeus', 'athena', 'apollo', 'brontes', 'aphrodite', 'demeter', 'themis', 'iris']
 
 function event(sessionID: string, target: string, callerAgent?: string) {
   return {
@@ -34,15 +34,15 @@ function origin(sessionID: string, caller: string, target: string) {
 const cases: Array<{ caller: string; target: string; allowed: boolean }> = [
   ...agents.map((target) => ({ caller: 'zeus', target, allowed: true })),
   { caller: 'athena', target: 'apollo', allowed: true },
-  { caller: 'hermes', target: 'apollo', allowed: true },
+  { caller: 'brontes', target: 'apollo', allowed: true },
   ...agents
     .filter((target) => target !== 'apollo')
     .flatMap((target) => [
       { caller: 'athena', target, allowed: false },
-      { caller: 'hermes', target, allowed: false },
+      { caller: 'brontes', target, allowed: false },
     ]),
   ...agents
-    .filter((caller) => !['zeus', 'athena', 'hermes'].includes(caller))
+    .filter((caller) => !['zeus', 'athena', 'brontes'].includes(caller))
     .flatMap((caller) => agents.map((target) => ({ caller, target, allowed: false }))),
 ]
 
@@ -102,7 +102,7 @@ assert.equal(
 )
 assert.equal(
   evaluateV2Delegation(
-    event('root', 'apollo', 'hermes'),
+    event('root', 'apollo', 'brontes'),
     session('root', 'athena'),
     undefined,
     origin('root', 'athena', 'apollo'),
@@ -180,7 +180,7 @@ assert.equal(
   'a Pantheon caller cannot reach a host built-in target (general/explore)',
 )
 assert.equal(
-  evaluateV2Delegation(event('root', 'general', 'hermes'), session('root', 'hermes')),
+  evaluateV2Delegation(event('root', 'general', 'brontes'), session('root', 'brontes')),
   'deny',
   'every Pantheon caller is bound to the roster, not just zeus',
 )
@@ -218,12 +218,12 @@ assert.equal(
   'mixed resources are denied when their Pantheon target is not allowed',
 )
 assert.equal(
-  evaluateV2Delegation(resourcesEvent('root', ['apollo', 'hermes']), session('root', 'zeus')),
+  evaluateV2Delegation(resourcesEvent('root', ['apollo', 'brontes']), session('root', 'zeus')),
   'deny',
   'multiple Pantheon targets do not match a single native subagent dispatch',
 )
 assert.equal(
-  evaluateV2Delegation(resourcesEvent('root', ['apollo', 'hermes']), session('root', 'athena')),
+  evaluateV2Delegation(resourcesEvent('root', ['apollo', 'brontes']), session('root', 'athena')),
   'deny',
   'a partially allowed multi-Pantheon request is denied',
 )
@@ -582,7 +582,7 @@ assert.equal(
   'passthrough',
   'without a predicate (or event identity) a custom target stays host-owned, never allowed',
 )
-for (const caller of ['athena', 'hermes', 'apollo']) {
+for (const caller of ['athena', 'brontes', 'apollo']) {
   assert.equal(
     evaluateV2Delegation(
       event('root', 'spec-x'),
@@ -667,7 +667,7 @@ for (const [caller, target] of [
   ['zeus', 'apollo'],
   ['zeus', 'demeter'],
   ['athena', 'apollo'],
-  ['hermes', 'apollo'],
+  ['brontes', 'apollo'],
 ]) {
   assert.equal(
     evaluateV2Delegation(
@@ -681,7 +681,7 @@ for (const [caller, target] of [
   )
 }
 
-for (const caller of ['zeus', 'athena', 'hermes', 'apollo']) {
+for (const caller of ['zeus', 'athena', 'brontes', 'apollo']) {
   for (const target of ['general', 'explore']) {
     assert.equal(
       evaluateV2Delegation(

@@ -804,7 +804,7 @@ function enforceCallerTargetMatrix(
       error: 'delegation_denied',
       caller,
       target,
-      message: `Caller "${caller}" is not allowed to delegate ${action} to "${target}" (zeus -> any; athena/hermes -> apollo only)`,
+      message: `Caller "${caller}" is not allowed to delegate ${action} to "${target}" (zeus -> any; athena/brontes -> apollo only)`,
     }
   }
   return undefined
@@ -1186,7 +1186,7 @@ export function createStepLedgerTool(
         baseAgent: {
           type: 'string',
           description:
-            'Canonical agent or project .opencode/agents/<name>.md specialist for spawn_ephemeral (default hermes, or apollo when readOnly)',
+            'Canonical agent or project .opencode/agents/<name>.md specialist for spawn_ephemeral (default brontes, or apollo when readOnly)',
         },
         readOnly: {
           type: 'boolean',
@@ -1559,7 +1559,7 @@ export function createStepLedgerTool(
           const agent =
             typeof input.agent === 'string' && input.agent.trim()
               ? input.agent.trim().replace(/^@/, '')
-              : (launchStore.steps[key]?.agent ?? 'hermes')
+              : (launchStore.steps[key]?.agent ?? 'brontes')
           const delegationDenial = enforceCallerTargetMatrix(context, agent, 'execute_step', key)
           if (delegationDenial) return jsonResult(delegationDenial)
           const effectiveOwnedFiles = Array.isArray(input.ownedFiles)
@@ -1650,7 +1650,7 @@ export function createStepLedgerTool(
               ? input.baseAgent.trim().replace(/^@/, '')
               : input.readOnly === true
                 ? 'apollo'
-                : 'hermes'
+                : 'brontes'
           const delegationDenial = enforceCallerTargetMatrix(
             context,
             targetBaseAgent,

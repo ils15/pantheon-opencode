@@ -38,22 +38,22 @@ opencode plugin add pantheon-opencode@2.6.0      # pin an exact version — the 
 **Workflow:**
 1. `@zeus` analyzes scope, optionally runs `detect_stack`, and delegates planning to `@athena`.
 2. `@athena` defines phases and acceptance criteria; ambiguities use OpenCode's native `question` dialog.
-3. `@hermes` executes steps tracked in `pantheon_step_ledger` (including isolated `execute_step` sub-sessions when appropriate) — RED tests first, then GREEN implementation with post-edit LSP diagnostics (`tsc` / `pyright` / stdio / pooled TCP).
+3. `@brontes` executes steps tracked in `pantheon_step_ledger` (including isolated `execute_step` sub-sessions when appropriate) — RED tests first, then GREEN implementation with post-edit LSP diagnostics (`tsc` / `pyright` / stdio / pooled TCP).
 4. `@themis` runs linters, security scans, and emits a structured verdict via `pantheon_review_verdict`.
 
 ---
 
-## Recipe 2: Express 1-Turn Fix (`@hermes` / `spawn_ephemeral` `hotfix`)
+## Recipe 2: Express 1-Turn Fix (`@brontes` / `spawn_ephemeral` `hotfix`)
 
 **Scenario:** Fix a CSS styling bug, a typo, or a missing import without planning ceremony.
 
 **Prompt:**
 ```text
-@hermes Update the login submit button background from blue to emerald green in login.css using hashline_edit
+@brontes Update the login submit button background from blue to emerald green in login.css using hashline_edit
 ```
 
-**Why use `@hermes` or `spawn_ephemeral`?**
-Bounded edits go straight to `@hermes` (or `@zeus` via `pantheon_step_ledger(action="spawn_ephemeral", role="hotfix")` for isolated worktree execution) using `hashline_edit` and immediate verification.
+**Why use `@brontes` or `spawn_ephemeral`?**
+Bounded edits go straight to `@brontes` (or `@zeus` via `pantheon_step_ledger(action="spawn_ephemeral", role="hotfix")` for isolated worktree execution) using `hashline_edit` and immediate verification.
 
 ---
 
@@ -68,7 +68,7 @@ Bounded edits go straight to `@hermes` (or `@zeus` via `pantheon_step_ledger(act
 
 **Workflow (`pantheon_step_ledger`):**
 1. `@zeus` initializes a `bugfix` step (`init_step`) capturing a non-invasive `GIT_INDEX_FILE` `baselineTree` snapshot without touching `.git/index`.
-2. `tool.execute.before` blocks edits (`edit`, `write`, `hashline_edit`, `ast_rewrite`) on production files by `@hermes` while allowing edits to test files.
+2. `tool.execute.before` blocks edits (`edit`, `write`, `hashline_edit`, `ast_rewrite`) on production files by `@brontes` while allowing edits to test files.
 3. Once a failing test is recorded via `record_reproduction` (`exitCode !== 0`), production edits unlock automatically.
 4. If verification fails repeatedly and `ThemisReflexController` escalates, `pantheon_step_ledger` rolls back cleanly to `baselineTree` (`rollback_step` is also available manually).
 
@@ -80,7 +80,7 @@ Bounded edits go straight to `@hermes` (or `@zeus` via `pantheon_step_ledger(act
 
 **Prompt:**
 ```text
-@hermes Use ast_search to find all calls to legacyFetch($URL, $$$ARGS) across src/ and preview an ast_rewrite with dryRun=true before applying.
+@brontes Use ast_search to find all calls to legacyFetch($URL, $$$ARGS) across src/ and preview an ast_rewrite with dryRun=true before applying.
 ```
 
 **Why use `ast_search` / `ast_rewrite`?**
@@ -280,11 +280,11 @@ curl -s http://127.0.0.1:4747/ | head -c 400
 **Command:**
 ```bash
 PANTHEON_NON_INTERACTIVE=1 opencode run --standalone --format json --auto \
-  --agent hermes "Fix the retry loop in src/queue.ts. Done when 'node --test tests/queue.test.ts' passes."
+  --agent brontes "Fix the retry loop in src/queue.ts. Done when 'node --test tests/queue.test.ts' passes."
 ```
 
 **Why this works:**
-- `--agent` selects the agent. `@hermes` in the message does not, in a headless run.
+- `--agent` selects the agent. `@brontes` in the message does not, in a headless run.
 - Approval gates fail fast instead of waiting for a person.
 - Every JSON line carries `sessionID`, so a follow-up can use `--session`.
 - Exit code 0 only means the turn ended: check the diff and run the test. See [External Agents](external-agents.md).

@@ -116,10 +116,10 @@ const GLOBAL_HEADER = `# Pantheon Agent System — OpenCode
 | @apollo | Read-only investigation scout — 3–10 parallel searches (codebase, docs, GitHub). No edits, no commands. |
 | @athena | Planner/architect — research-first, plan-only, never implements. Plans carry quality gates (ruff/Biome, dep detection, LTS policy). |
 | @demeter | Database — SQLAlchemy 2.0, Alembic, query optimization, N+1 prevention, migrations; preserves schema/data review gates. |
-| @hermes | Backend & execution — FastAPI, Python/TS, async, modern stdlib, obsolete lib detection, infra/hotfix slices. |
+| @brontes | Backend & execution — FastAPI, Python/TS, async, modern stdlib, obsolete lib detection, infra/hotfix slices. |
 | @iris | GitHub ops & memory custody — branches, PRs, issues, releases, tags, durable memory & ADRs on request. Never pushes or merges without explicit human approval. |
 | @themis | Quality/security gate — ruff/Biome, dead/legacy code, OWASP Top 10, coverage, correctness, deprecation audit. Reviews material/sensitive changes. |
-| @zeus | Central orchestrator — never implements. Delegates to: athena, apollo, hermes, aphrodite, demeter, themis, iris (plus \`spawn_ephemeral\` roles). |
+| @zeus | Central orchestrator — never implements. Delegates to: athena, apollo, brontes, aphrodite, demeter, themis, iris (plus \`spawn_ephemeral\` roles). |
 
 ## Accessible Communication Policy
 

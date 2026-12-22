@@ -148,7 +148,7 @@ export function normalizeDelegationAgent(agent: unknown): string | undefined {
  * Runtime delegation matrix from Fase B2, gated by the O5 permission.task
  * glob rules when provided. The glob rules run FIRST (last-match-wins; a
  * deny blocks the target regardless of the matrix), then the static matrix
- * (zeus → anyone; athena/hermes → apollo only).
+ * (zeus → anyone; athena/brontes → apollo only).
  *
  * A Pantheon caller may only reach a Pantheon target — or, for `zeus` only,
  * a custom project target the injected predicate vouches for. `zeus` holds the host
@@ -177,7 +177,7 @@ export function isDelegationAllowed(
   }
   if (!PANTHEON_AGENTS.has(caller)) return false
   if (caller === 'zeus') return true
-  return (caller === 'athena' || caller === 'hermes') && target === 'apollo'
+  return (caller === 'athena' || caller === 'brontes') && target === 'apollo'
 }
 
 function targetFromTool(tool: string, args: unknown): string | undefined {
@@ -602,7 +602,7 @@ export function createEnforcementGuard(input: {
         `This session was delegated for investigation only (read-only agent); it cannot ` +
         `modify files, run commands, or spawn subagents. ` +
         `If a write result is needed, dispatch a write-capable agent ` +
-        `(e.g. hermes, aphrodite) with native task() instead.`,
+        `(e.g. brontes, aphrodite) with native task() instead.`,
     )
   }
 }

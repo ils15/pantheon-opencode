@@ -305,7 +305,7 @@ async function main() {
     assert.equal(board.canDispatch('apollo'), false) // at limit
 
     // Different agent is not blocked
-    assert.ok(board.canDispatch('hermes'))
+    assert.ok(board.canDispatch('brontes'))
   })
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -614,7 +614,7 @@ async function main() {
     const tmpDir = mkdtempSync(join(tmpdir(), 'board-atomic-'))
     try {
       const board = new BackgroundJobBoard({ signalDir: tmpDir })
-      const job = await board.registerLaunch(makeLaunch({ agent: 'hermes' }))
+      const job = await board.registerLaunch(makeLaunch({ agent: 'brontes' }))
       await board.updateStatus({ taskID: job.taskID, state: 'error', error: 'fail' })
 
       // The .tmp file should be gone (renamed to .signal.json)

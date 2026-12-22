@@ -60,7 +60,7 @@ async function main(): Promise<void> {
         preset: 'go-fast',
         overrides: {
           agents: {
-            hermes: { model: 'deepseek/deepseek-v4-pro', variant: 'high' },
+            brontes: { model: 'deepseek/deepseek-v4-pro', variant: 'high' },
             demeter: { model: 'openai/gpt-5.6', variant: 'low' },
           },
         },
@@ -83,11 +83,11 @@ async function main(): Promise<void> {
       JSON.stringify({
         version: 1,
         preset: 'go-free',
-        overrides: { agents: { hermes: { model: 'deepseek/deepseek-v4-pro', variant: 'high' } } },
+        overrides: { agents: { brontes: { model: 'deepseek/deepseek-v4-pro', variant: 'high' } } },
       }),
     )
     const merged = readModelConfiguration({ candidates: [projectFile, globalFile], env: {} })
-    assert.deepEqual(merged.overrides.hermes, {
+    assert.deepEqual(merged.overrides.brontes, {
       model: 'deepseek/deepseek-v4-pro',
       variant: 'high',
     })
@@ -98,7 +98,7 @@ async function main(): Promise<void> {
       JSON.stringify({
         overrides: {
           agents: {
-            hermes: { model: 'openai/gpt-5.6', variant: 'low' },
+            brontes: { model: 'openai/gpt-5.6', variant: 'low' },
             demeter: { model: 'openai/gpt-5.6', variant: 'medium' },
             athena: { model: 'deepseek/deepseek-v4-pro', variant: 'high' },
             apollo: { model: 'openai/gpt-5.6', reasoning_effort: 'medium' },
@@ -108,7 +108,7 @@ async function main(): Promise<void> {
     )
     const variants = readModelConfiguration({ candidates: [projectFile], env: {} })
     assert.deepEqual(variants.overrides, {
-      hermes: { model: 'openai/gpt-5.6', variant: 'low' },
+      brontes: { model: 'openai/gpt-5.6', variant: 'low' },
       demeter: { model: 'openai/gpt-5.6', variant: 'medium' },
       athena: { model: 'deepseek/deepseek-v4-pro', variant: 'high' },
       apollo: { model: 'openai/gpt-5.6', variant: 'medium' },
@@ -121,7 +121,7 @@ async function main(): Promise<void> {
       variant: 'host-variant',
     }
     const agents = new Map<string, Record<string, unknown>>([
-      ['hermes', { id: 'hermes', model: originalModel, request: { body: { keep: true } } }],
+      ['brontes', { id: 'brontes', model: originalModel, request: { body: { keep: true } } }],
       ['demeter', { id: 'demeter', model: { providerID: 'host-provider', id: 'demeter-default' } }],
       [
         'unsupported-secret-agent',
@@ -138,21 +138,21 @@ async function main(): Promise<void> {
         if (agent) update(agent as { id: string; model?: unknown })
       },
     }
-    const hermesOverride = merged.overrides.hermes
-    assert.ok(hermesOverride)
+    const brontesOverride = merged.overrides.brontes
+    assert.ok(brontesOverride)
     applyModelOverrides(draft, {
-      hermes: hermesOverride,
+      brontes: brontesOverride,
       'unsupported-secret-agent': { model: 'openai/gpt-5.6' },
     })
 
-    const hermes = agents.get('hermes')
-    assert.ok(hermes)
-    assert.deepEqual(hermes.model, {
+    const brontes = agents.get('brontes')
+    assert.ok(brontes)
+    assert.deepEqual(brontes.model, {
       providerID: 'deepseek',
       id: 'deepseek-v4-pro',
       variant: 'high',
     })
-    assert.deepEqual(hermes.request, { body: { keep: true } }, 'other host settings stay intact')
+    assert.deepEqual(brontes.request, { body: { keep: true } }, 'other host settings stay intact')
     assert.deepEqual(
       agents.get('demeter')?.model,
       { providerID: 'host-provider', id: 'demeter-default' },
@@ -167,7 +167,7 @@ async function main(): Promise<void> {
     // Explicit model changes update variant when supplied and clear inherited
     // variants when omitted, without dropping unrelated host model properties.
     const variantAgent = {
-      id: 'hermes',
+      id: 'brontes',
       model: { providerID: 'old-provider', id: 'old-model', variant: 'high', temperature: 0.2 },
     }
     const variantDraft: AgentDraftLike = {
@@ -175,7 +175,7 @@ async function main(): Promise<void> {
       update: (_id, update) => update(variantAgent),
     }
     applyModelOverrides(variantDraft, {
-      hermes: { model: 'openai/gpt-5.6', variant: 'low' },
+      brontes: { model: 'openai/gpt-5.6', variant: 'low' },
     })
     assert.deepEqual(variantAgent.model, {
       providerID: 'openai',
@@ -183,7 +183,7 @@ async function main(): Promise<void> {
       variant: 'low',
       temperature: 0.2,
     })
-    applyModelOverrides(variantDraft, { hermes: { model: 'anthropic/claude-sonnet-4-6' } })
+    applyModelOverrides(variantDraft, { brontes: { model: 'anthropic/claude-sonnet-4-6' } })
     assert.deepEqual(variantAgent.model, {
       providerID: 'anthropic',
       id: 'claude-sonnet-4-6',
@@ -212,13 +212,13 @@ async function main(): Promise<void> {
       id: 'host-default',
       variant: 'host-variant',
     }
-    const unsupportedVariantAgent = { id: 'hermes', model: unsupportedVariantModel }
+    const unsupportedVariantAgent = { id: 'brontes', model: unsupportedVariantModel }
     const unsupportedVariantDraft: AgentDraftLike = {
       list: () => [unsupportedVariantAgent],
       update: (_id, update) => update(unsupportedVariantAgent),
     }
     applyModelOverrides(unsupportedVariantDraft, {
-      hermes: { model: 'opencode/deepseek-v4-flash-free', variant: 'high' },
+      brontes: { model: 'opencode/deepseek-v4-flash-free', variant: 'high' },
     })
     assert.strictEqual(
       unsupportedVariantAgent.model,
@@ -235,7 +235,7 @@ async function main(): Promise<void> {
     assert.deepEqual(legacyOnly.overrides, {})
     assert.deepEqual(legacyOnly.legacyPresetMarker, { source: 'file' })
     assert.doesNotMatch(JSON.stringify(legacyOnly), /secret-marker-value/)
-    const unchanged = { id: 'hermes', model: originalModel }
+    const unchanged = { id: 'brontes', model: originalModel }
     const unchangedDraft: AgentDraftLike = {
       list: () => [unchanged],
       update: (_id, update) => update(unchanged),
@@ -270,7 +270,7 @@ async function main(): Promise<void> {
       JSON.stringify({
         overrides: {
           agents: {
-            hermes: {
+            brontes: {
               model: 'openai/gpt-5.6',
               variant: null,
               reasoning_effort: 'high',
@@ -291,7 +291,7 @@ async function main(): Promise<void> {
     )
     assert.doesNotMatch(
       invalidEntries.warnings.join('\n'),
-      /hermes|unsupported-secret-agent|private-model-value|deepseek-v4-flash-free|secret-variant|openai\/gpt-5\.6|high/,
+      /brontes|unsupported-secret-agent|private-model-value|deepseek-v4-flash-free|secret-variant|openai\/gpt-5\.6|high/,
     )
     assert.ok(
       invalidEntries.warnings.some(
@@ -301,7 +301,7 @@ async function main(): Promise<void> {
       ),
     )
     const invalidVariantHost = {
-      id: 'hermes',
+      id: 'brontes',
       model: { providerID: 'host-provider', id: 'host-default', variant: 'host-variant' },
     }
     const invalidVariantDraft: AgentDraftLike = {
@@ -346,7 +346,7 @@ async function main(): Promise<void> {
     const symlinkPath = join(projectDir, 'symlink-active-preset.json')
     writeFileSync(
       symlinkTarget,
-      JSON.stringify({ overrides: { agents: { hermes: { model: 'openai/gpt-5.6' } } } }),
+      JSON.stringify({ overrides: { agents: { brontes: { model: 'openai/gpt-5.6' } } } }),
     )
     symlinkSync(symlinkTarget, symlinkPath)
     const symlinkConfig = readModelConfiguration({ candidates: [symlinkPath], env: {} })

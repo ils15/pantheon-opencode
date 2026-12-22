@@ -155,8 +155,8 @@ tool `pantheon_model` e ao comando `/pantheon-model`; ambos escrevem
 
 ```text
 /pantheon-model status
-/pantheon-model set --agent hermes --model opencode-go/gpt-5.6-terra --effort medium --scope project
-/pantheon-model reset --agent hermes --scope project
+/pantheon-model set --agent brontes --model opencode-go/gpt-5.6-terra --effort medium --scope project
+/pantheon-model reset --agent brontes --scope project
 ```
 
 A tool expõe ações explícitas `status`, `show`, `set` e `reset`, sem assistente:

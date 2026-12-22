@@ -69,7 +69,7 @@ module.exports = {
         'zeus',
         'athena',
         'apollo',
-        'hermes',
+        'brontes',
         'aphrodite',
         'demeter',
         'themis',

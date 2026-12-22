@@ -52,7 +52,7 @@ test('canonical targets are allowed with zero filesystem access', () => {
     'zeus',
     'athena',
     'apollo',
-    'hermes',
+    'brontes',
     'aphrodite',
     'demeter',
     'themis',

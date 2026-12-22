@@ -10,7 +10,7 @@ This document specifies the architecture, visual design, and implementation plan
 
 ## 1. Vision & Motivation
 
-Pantheon is a multi-agent orchestration framework where `@zeus` dispatches specialized domain agents (`@athena`, `@hermes`, `@demeter`, `@aphrodite`, `@themis`). As orchestrations scale across tens of turns and millions of tokens, developers face critical visibility gaps:
+Pantheon is a multi-agent orchestration framework where `@zeus` dispatches specialized domain agents (`@athena`, `@brontes`, `@demeter`, `@aphrodite`, `@themis`). As orchestrations scale across tens of turns and millions of tokens, developers face critical visibility gaps:
 
 1. **Token Velocity & Cost Predictability**: Developers need real-time awareness of context gauge saturation, token burn rate, cache hit efficiency, and per-turn incremental cost.
 2. **Subagent Concurrency & Hierarchy**: Traditional linear stdout obscures multi-agent delegation. Developers cannot easily see which agents run in parallel, which are stalled, or who called what tool.
@@ -91,7 +91,7 @@ The `Swarm` page provides micro-level execution tracking across specialist agent
 │ ▾ @zeus             deepseek-v4.1-flash    thinking              18 calls 9s │
 │   ├─ @athena        deepseek-v4.1-flash    14k tokens   ✓ done    1 call  12s│
 │   ├─ @demeter       deepseek-v4.1-flash    56k tokens   ✓ done    2 calls 18s│
-│   ├─ @hermes        deepseek-v4.1-flash   279k tokens   ✓ done    6 calls 45s│
+│   ├─ @brontes       deepseek-v4.1-flash   279k tokens   ✓ done    6 calls 45s│
 │   ├─ @aphrodite     deepseek-v4.1-flash   354k tokens   ✓ done    8 calls 62s│
 │   └─ @themis        deepseek-v4.1-flash   148k tokens   ● active  3 calls 24s│
 │ ↑↓ select · enter shows the agent's calls and answer                         │
@@ -100,7 +100,7 @@ The `Swarm` page provides micro-level execution tracking across specialist agent
 │  @zeus       [─────────────────────────────────────────────────────────────►]│
 │  @athena         [████████]                                                  │
 │  @demeter                 [████████████]                                     │
-│  @hermes                          [████████████████████]                     │
+│  @brontes                         [████████████████████]                     │
 │  @aphrodite                       [████████████████████████████]             │
 │  @themis                                                  [████████████►]    │
 ├──────────────────────────────────────────────────────────────────────────────┤
@@ -108,17 +108,17 @@ The `Swarm` page provides micro-level execution tracking across specialist agent
 │  15:59:48  @themis     shell      pytest tests/api/test_webhooks.py -v     ✓ │
 │  15:59:47  @aphrodite  write      src/components/WebhookTable.tsx          ✓ │
 │  15:59:45  @aphrodite  read       src/types/webhook.ts                     ✓ │
-│  15:59:24  @hermes     shell      alembic upgrade head                     ✓ │
+│  15:59:24  @brontes    shell      alembic upgrade head                     ✓ │
 │  15:59:22  @themis     gate       J1 verification gate                     ✓ │
-│  15:59:19  @hermes     edit       src/main.py                     ✗ mismatch │
-│  15:59:17  @zeus       handoff    dispatch @hermes for worker.py           ✓ │
+│  15:59:19  @brontes    edit       src/main.py                     ✗ mismatch │
+│  15:59:17  @zeus       handoff    dispatch @brontes for worker.py           ✓ │
 ├──────────────────────────────────────────────────────────────────────────────┤
 │ 1-3 pages · tab next · ↑↓ select · enter detail · q quit                     │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
 #### Key Components:
-- **Orchestration Tree**: Hierarchical specialist tree mapping Pantheon's pantheon of agents (`@zeus`, `@athena`, `@demeter`, `@hermes`, `@aphrodite`, `@themis`). Each node displays model ID, accumulated tokens, call count, elapsed time, and status.
+- **Orchestration Tree**: Hierarchical specialist tree mapping Pantheon's pantheon of agents (`@zeus`, `@athena`, `@demeter`, `@brontes`, `@aphrodite`, `@themis`). Each node displays model ID, accumulated tokens, call count, elapsed time, and status.
 - **Concurrency Timeline (Gantt Chart)**: Real-time visual representation of subagent execution overlap, instantly surfacing concurrency bottlenecks or deadlocks.
 - **Activity Stream**: Formatted event stream documenting every tool invocation with exact timestamp, responsible agent, action category, target path/command, and outcome indicator (`✓`, `✗ error`, `✗ denied`).
 
@@ -143,7 +143,7 @@ The `Flightdeck` page acts as the operational nerve center for safety governance
 │ AGENTS (Active Progress)                                   2 / 4 running     │
 │  1 @themis     [████████████████████████░░░░░░░░] 11s                        │
 │  2 @aphrodite  [████████████████░░░░░░░░░░░░░░░░] 8s                         │
-│  3 @hermes     [████████████████████████████████] done 45s                   │
+│  3 @brontes    [████████████████████████████████] done 45s                   │
 │  4 @demeter    [████████████████████████████████] done 18s                   │
 ├──────────────────────────────────────────────────────────────────────────────┤
 │ TURN                                                                 running │

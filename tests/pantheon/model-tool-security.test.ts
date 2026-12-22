@@ -18,12 +18,12 @@ async function main(): Promise<void> {
     const projectContent = JSON.stringify({
       version: 1,
       preset: 'keep-project-marker',
-      overrides: { agents: { hermes: { model: 'openai/gpt-5.6' } } },
+      overrides: { agents: { brontes: { model: 'openai/gpt-5.6' } } },
     })
     const globalContent = JSON.stringify({
       version: 1,
       preset: 'keep-global-marker',
-      overrides: { agents: { hermes: { model: 'anthropic/claude-sonnet-4-6' } } },
+      overrides: { agents: { brontes: { model: 'anthropic/claude-sonnet-4-6' } } },
     })
     writeFileSync(projectFile, projectContent)
     writeFileSync(globalFile, globalContent)
@@ -44,7 +44,7 @@ async function main(): Promise<void> {
     const globalSet = await modelTool.execute(
       {
         action: 'set',
-        agent: 'hermes',
+        agent: 'brontes',
         model: 'openai/gpt-5.6',
         scope: 'global',
         confirm: true,
@@ -58,7 +58,7 @@ async function main(): Promise<void> {
     const globalReset = await modelTool.execute(
       {
         action: 'reset',
-        agent: 'hermes',
+        agent: 'brontes',
         scope: 'global',
         confirm: true,
         authorize_global: true,
@@ -71,7 +71,7 @@ async function main(): Promise<void> {
     const explicitConfirmation = await modelTool.execute(
       {
         action: 'set',
-        agent: 'hermes',
+        agent: 'brontes',
         model: 'openai/gpt-5.6',
         scope: 'project',
         confirm: true,
@@ -87,7 +87,7 @@ async function main(): Promise<void> {
     const explicitGlobalAuthorization = await modelTool.execute(
       {
         action: 'reset',
-        agent: 'hermes',
+        agent: 'brontes',
         scope: 'project',
         authorize_global: true,
       },
@@ -99,7 +99,7 @@ async function main(): Promise<void> {
     )
     assert.deepEqual(snapshot(), before, 'global authorization must be rejected before writing')
     const statusAfterRejectedCalls = await modelTool.execute({ action: 'status' }, {})
-    assert.match(statusAfterRejectedCalls.output, /hermes: openai\/gpt-5\.6 \(origin: override/i)
+    assert.match(statusAfterRejectedCalls.output, /brontes: openai\/gpt-5\.6 \(origin: override/i)
     assert.doesNotMatch(statusAfterRejectedCalls.output, /anthropic\/claude-sonnet-4-6/)
 
     console.log(

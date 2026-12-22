@@ -664,7 +664,7 @@ await check(
     })
     const input = {
       schemaVersion: 1,
-      candidateAgents: ['hermes'],
+      candidateAgents: ['brontes'],
       domain: null,
       candidateSkillIds: [],
       candidateResourceIds: [],

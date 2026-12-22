@@ -198,7 +198,7 @@ export const AGENT_MODEL_IDS: readonly string[] = Object.freeze([
   'zeus',
   'athena',
   'apollo',
-  'hermes',
+  'brontes',
   'aphrodite',
   'demeter',
   'themis',

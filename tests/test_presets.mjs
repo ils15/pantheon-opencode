@@ -162,7 +162,7 @@ test('T7: only listed agents mutated; others untouched/absent', () => {
         baseURL: https://opencode.ai/zen/go/v1
         apiKeyEnv: PANTHEON_OPENCODE_API_KEY
     agents:
-      hermes: { model: opencode-go/deepseek-v4-flash, reasoning_effort: medium }
+      brontes: { model: opencode-go/deepseek-v4-flash, reasoning_effort: medium }
 `)
   const resolved = presets.resolveActivePreset({
     env: { PANTHEON_MODEL_PRESET: 'partial' },
@@ -175,8 +175,8 @@ test('T7: only listed agents mutated; others untouched/absent', () => {
   // pre-existing agent untouched (not listed in preset)
   assert.deepEqual(config.agent.apollo, { model: 'x/y', variant: 'high' })
   // listed agent created from preset
-  assert.equal(config.agent.hermes.model, 'opencode-go/deepseek-v4-flash')
-  assert.equal(config.agent.hermes.variant, 'medium')
+  assert.equal(config.agent.brontes.model, 'opencode-go/deepseek-v4-flash')
+  assert.equal(config.agent.brontes.variant, 'medium')
   // unlisted agent never created
   assert.equal(config.agent.athena, undefined)
 })
@@ -426,7 +426,7 @@ test('T11: file overrides win per-agent and per-provider', () => {
       source: 'cli',
       updated_at: '2026-07-26T00:00:00.000Z',
       overrides: {
-        agents: { hermes: { model: 'opencode/deepseek-v4-pro', variant: 'high' } },
+        agents: { brontes: { model: 'opencode/deepseek-v4-pro', variant: 'high' } },
         providers: {
           opencode: {
             baseURL: 'https://alt.opencode.ai/zen/v1',
@@ -442,8 +442,8 @@ test('T11: file overrides win per-agent and per-provider', () => {
   assert.equal(resolved.source, 'file')
   assert.ok(resolved.overrides, 'overrides should be present')
   // per-agent override wins; variant becomes reasoning_effort
-  assert.equal(resolved.agents.hermes.model, 'opencode/deepseek-v4-pro')
-  assert.equal(resolved.agents.hermes.reasoning_effort, 'high')
+  assert.equal(resolved.agents.brontes.model, 'opencode/deepseek-v4-pro')
+  assert.equal(resolved.agents.brontes.reasoning_effort, 'high')
   // non-overridden agent keeps preset value
   assert.equal(resolved.agents.athena.model, 'opencode/nemotron-3-super-free')
   // provider override wins
@@ -478,7 +478,7 @@ test('T13: validatePresetDefs rejects bad fixtures', () => {
   // unknown agent
   r = presets.validatePresetDefs(
     { p: { agents: { herms: { model: 'deepseek/deepseek-v4-pro', reasoning_effort: 'high' } } } },
-    { agents: ['hermes'] },
+    { agents: ['brontes'] },
   )
   assert.equal(r.ok, false)
   assert.ok(
@@ -488,7 +488,7 @@ test('T13: validatePresetDefs rejects bad fixtures', () => {
 
   // invalid reasoning_effort
   r = presets.validatePresetDefs({
-    p: { agents: { hermes: { model: 'deepseek/deepseek-v4-pro', reasoning_effort: 'extreme' } } },
+    p: { agents: { brontes: { model: 'deepseek/deepseek-v4-pro', reasoning_effort: 'extreme' } } },
   })
   assert.equal(r.ok, false)
   assert.ok(
@@ -498,7 +498,7 @@ test('T13: validatePresetDefs rejects bad fixtures', () => {
 
   // model with no capability entry
   r = presets.validatePresetDefs({
-    p: { agents: { hermes: { model: 'unknown/model-x', reasoning_effort: 'low' } } },
+    p: { agents: { brontes: { model: 'unknown/model-x', reasoning_effort: 'low' } } },
   })
   assert.equal(r.ok, false)
   assert.ok(
@@ -507,7 +507,7 @@ test('T13: validatePresetDefs rejects bad fixtures', () => {
   )
 
   // missing model
-  r = presets.validatePresetDefs({ p: { agents: { hermes: { reasoning_effort: 'low' } } } })
+  r = presets.validatePresetDefs({ p: { agents: { brontes: { reasoning_effort: 'low' } } } })
   assert.equal(r.ok, false)
   assert.ok(
     r.errors.some((e) => e.includes('model')),
@@ -518,7 +518,7 @@ test('T13: validatePresetDefs rejects bad fixtures', () => {
   r = presets.validatePresetDefs({
     p: {
       agents: {
-        hermes: {
+        brontes: {
           model: 'deepseek/deepseek-v4-pro',
           reasoning_effort: 'low',
           fallback_models: [42],
@@ -615,8 +615,8 @@ test('T22: applyPreset openai injects OpenAI provider + gpt-5.6 agents', () => {
   // tiering: sol → high, luna high→clamped low, luna-fast low
   assert.equal(config.agent.athena.model, 'openai/gpt-5.6-sol')
   assert.equal(config.agent.athena.variant, 'high')
-  assert.equal(config.agent.hermes.model, 'openai/gpt-5.6-luna')
-  assert.equal(config.agent.hermes.variant, 'low')
+  assert.equal(config.agent.brontes.model, 'openai/gpt-5.6-luna')
+  assert.equal(config.agent.brontes.variant, 'low')
   assert.equal(config.agent.apollo.model, 'openai/gpt-5.6-luna-fast')
   assert.equal(config.agent.apollo.variant, 'low')
   assert.equal(config.agent.iris.model, 'openai/gpt-5.6-luna-fast')
@@ -699,7 +699,7 @@ test('Anthropic runtime preset maps provider URL, models, and key env without lo
     apiKey: 'fixture-not-a-real-key',
   })
   assert.equal(config.agent.zeus.model, 'anthropic/claude-sonnet-5-5')
-  assert.equal(config.agent.hermes.model, 'anthropic/claude-sonnet-5-5')
+  assert.equal(config.agent.brontes.model, 'anthropic/claude-sonnet-5-5')
   assert.deepEqual(keyReads, ['ANTHROPIC_API_KEY', 'ANTHROPIC_API_KEY'])
   assert.deepEqual(logged, [], 'runtime application must not log the fixture key')
 })
@@ -728,8 +728,8 @@ test('T24: applyPreset go-premium injects opencode-go provider + tiered agents',
   assert.equal(config.agent.athena.variant, 'high')
   assert.equal(config.agent.themis.model, 'opencode-go/qwen3.8-max')
   assert.equal(config.agent.themis.variant, 'high')
-  assert.equal(config.agent.hermes.model, 'opencode-go/gpt-5.6-terra')
-  assert.equal(config.agent.hermes.variant, 'medium')
+  assert.equal(config.agent.brontes.model, 'opencode-go/gpt-5.6-terra')
+  assert.equal(config.agent.brontes.variant, 'medium')
   assert.equal(config.agent.aphrodite.model, 'opencode-go/kimi-k3')
   assert.equal(config.agent.aphrodite.variant, 'medium')
   assert.equal(config.agent.apollo.model, 'opencode-go/gpt-5.6-luna')
@@ -773,8 +773,8 @@ test('T25: applyPreset go-free injects opencode provider + free models', () => {
   assert.equal(config.agent.themis.variant, 'medium')
   assert.equal(config.agent.apollo.model, 'opencode/mimo-v2.5-free')
   assert.equal(config.agent.apollo.variant, 'low')
-  assert.equal(config.agent.hermes.model, 'opencode/deepseek-v4-flash-free')
-  assert.equal(config.agent.hermes.variant, 'medium')
+  assert.equal(config.agent.brontes.model, 'opencode/deepseek-v4-flash-free')
+  assert.equal(config.agent.brontes.variant, 'medium')
 
   let thrown = null
   try {
@@ -804,13 +804,13 @@ test('T26: applyPreset go-fast injects opencode-go provider + fast tiered models
     baseURL: 'https://opencode.ai/zen/go/v1',
     apiKey: 'sk-go',
   })
-  // tiering: kimi-k2.7-code athena high, glm-5.3-flash themis high, deepseek flash hermes medium, luna-fast scouts low
+  // tiering: kimi-k2.7-code athena high, glm-5.3-flash themis high, deepseek flash brontes medium, luna-fast scouts low
   assert.equal(config.agent.athena.model, 'opencode-go/kimi-k2.7-code')
   assert.equal(config.agent.athena.variant, 'high')
   assert.equal(config.agent.themis.model, 'opencode-go/glm-5.3-flash')
   assert.equal(config.agent.themis.variant, 'high')
-  assert.equal(config.agent.hermes.model, 'opencode-go/deepseek-v4-flash')
-  assert.equal(config.agent.hermes.variant, 'medium')
+  assert.equal(config.agent.brontes.model, 'opencode-go/deepseek-v4-flash')
+  assert.equal(config.agent.brontes.variant, 'medium')
   assert.equal(config.agent.apollo.model, 'opencode-go/gpt-5.6-luna-fast')
   assert.equal(config.agent.apollo.variant, 'low')
 
@@ -839,8 +839,8 @@ test('T27: applyPreset openai luna-fast fallback to luna low', () => {
   assert.equal(config.agent.apollo.model, 'openai/gpt-5.6-luna-fast')
   assert.equal(config.agent.apollo.variant, 'low')
   // implementers luna high is clamped to low
-  assert.equal(config.agent.hermes.model, 'openai/gpt-5.6-luna')
-  assert.equal(config.agent.hermes.variant, 'low')
+  assert.equal(config.agent.brontes.model, 'openai/gpt-5.6-luna')
+  assert.equal(config.agent.brontes.variant, 'low')
   assert.equal(config.agent.athena.model, 'openai/gpt-5.6-sol')
   assert.equal(config.agent.athena.variant, 'high')
 })

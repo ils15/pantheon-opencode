@@ -237,7 +237,7 @@ Selected examples, to show the shapes in use:
 | Agent | Shape | Citation |
 |---|---|---|
 | `zeus` | flat allows plus `task: {"*": allow}` | [`src/agents/zeus.md:11`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/zeus.md#L11) |
-| `hermes` | flat allows plus `task: {"*": deny, apollo: allow}` | [`src/agents/hermes.md:15`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/hermes.md#L15) |
+| `brontes` | flat allows plus `task: {"*": deny, apollo: allow}` | [`src/agents/brontes.md:15`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/brontes.md#L15) |
 | `themis` | flat allows **and** flat denies on mutating tools | [`src/agents/themis.md:12`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/themis.md#L12) |
 | `iris` | nested command globs under `bash` | [`src/agents/iris.md:13`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/iris.md#L13) |
 | `apollo` | flat denies, no shell | [`src/agents/apollo.md:11`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/apollo.md#L11) |
@@ -302,7 +302,7 @@ path (`src/plugin.ts` wires it; the logic is
 | Guard | What it refuses | Where |
 |---|---|---|
 | `DEFAULT_BLOCKED_TOOLS` | A mutating tool call in a read-only session. The set is the blocked-tool default for those sessions, including the native `task` (V1) and `subagent` (V2) delegation tools, so a read-only agent cannot spawn children even without the permission hook. | [`delegation-enforce.ts:191`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L191), applied at `:521` |
-| The caller/target matrix (`isDelegationAllowed`) | A delegation the matrix does not admit: orchestrator → anyone, `athena`/`hermes` → `apollo` only, everything else denied. | [`delegation-enforce.ts:138`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L138) |
+| The caller/target matrix (`isDelegationAllowed`) | A delegation the matrix does not admit: orchestrator → anyone, `athena`/`brontes` → `apollo` only, everything else denied. | [`delegation-enforce.ts:138`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L138) |
 | `zeusReadGuard` | The orchestrator's `read`/`glob`/`grep` of checked source, tests and scripts. | [`delegation-enforce.ts:313`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L313) |
 
 The read guard's rules are stated in [§1.2](#12-what-the-reviewer-enforces-and-what-it-does-not):
@@ -591,9 +591,9 @@ Three layers again, and this time they do not all agree.
 
 | Layer | Says | Enforced by |
 |---|---|---|
-| Frontmatter `permission.task` | Orchestrator: `"*": allow`. `hermes`/`athena`: `"*": deny, apollo: allow`. All others: `"*": deny`. | Nothing today, unless you write the rules into your own config. The block reaches no config file ([§2.4](#24-layer-3-the-plugins-runtime-guards)). Where a config carries such rules, the host applies these glob semantics — **measured, PASS**: D1 lets `apollo` complete with 1 child session, D2 denies `demeter` with 0 child sessions ([`bench/results/p05-permission-matrix-2026-10-22.md:75-76`](https://github.com/ils15/pantheon-opencode/blob/main/bench/results/p05-permission-matrix-2026-10-22.md#L75-L76); [§5](#5-open-questions-and-known-issues) row 5) |
+| Frontmatter `permission.task` | Orchestrator: `"*": allow`. `brontes`/`athena`: `"*": deny, apollo: allow`. All others: `"*": deny`. | Nothing today, unless you write the rules into your own config. The block reaches no config file ([§2.4](#24-layer-3-the-plugins-runtime-guards)). Where a config carries such rules, the host applies these glob semantics — **measured, PASS**: D1 lets `apollo` complete with 1 child session, D2 denies `demeter` with 0 child sessions ([`bench/results/p05-permission-matrix-2026-10-22.md:75-76`](https://github.com/ils15/pantheon-opencode/blob/main/bench/results/p05-permission-matrix-2026-10-22.md#L75-L76); [§5](#5-open-questions-and-known-issues) row 5) |
 | Routing matrix (`agents.<a>.subagent_can_delegate_to`) | Same intent, per agent. Enforced as a consistency invariant by the repo validator (`scripts/validate-routing.mjs:236`) and `can_delegate` by `scripts/validate-routing.mjs:214`. | The validator, not the runtime |
-| Runtime matrix (`isDelegationAllowed`) | Orchestrator → any Pantheon agent or vouched project agent; `athena`/`hermes` → `apollo` only; host built-ins `general`/`explore` denied for every Pantheon caller; **everything else denied** ([`src/pantheon/delegation-enforce.ts:138`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L138)) | **The plugin's tool hook** |
+| Runtime matrix (`isDelegationAllowed`) | Orchestrator → any Pantheon agent or vouched project agent; `athena`/`brontes` → `apollo` only; host built-ins `general`/`explore` denied for every Pantheon caller; **everything else denied** ([`src/pantheon/delegation-enforce.ts:138`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L138)) | **The plugin's tool hook** |
 
 The runtime matrix is a hard-coded two-line function, not a table read from
 `routing.yml`. Its glob gate is dead in the plugin: the guard is constructed without
@@ -736,7 +736,7 @@ The V2 matrix is implemented by `registerV2PermissionHook`
 ([`src/plugin.ts:3046-3274`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L3046-L3274), registered best-effort at [`src/plugin.ts:3580`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L3580)),
 which calls `evaluateV2Delegation`
 ([`src/pantheon/delegation-policy.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-policy.ts)). That decision is: Zeus may
-target any Pantheon agent or vouched custom project agent; Athena and Hermes may
+target any Pantheon agent or vouched custom project agent; Athena and Brontes may
 target Apollo only; every other Pantheon caller is denied; `general`/`explore` are
 denied for every Pantheon caller (including depth-2 children); a child session
 (`parentID` present) is denied; native/non-roster callers pass through for native
@@ -825,7 +825,7 @@ Athena→Demeter root dispatch is denied without a child or extra model request
 Reproduce with `bash tests/canary/run-v2-permission-proof.sh`.
 
 **What this means for planning:** on the V2 contract, the caller/target matrix
-(Zeus may target any Pantheon agent; Athena and Hermes may target Apollo only;
+(Zeus may target any Pantheon agent; Athena and Brontes may target Apollo only;
 every other caller is denied) is a **control when the host registers the
 permission hook**, and a **convention when it does not**. Read the install's
 unsupported markers and `doctor` output before relying on it. The separate rule

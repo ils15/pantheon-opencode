@@ -65,7 +65,7 @@ const TOOL_INPUT = {
       type: 'choice',
       name: 'specialist',
       instructions: 'Pick one specialist or none.',
-      choices: [{ value: 'hermes' }, { value: 'themis' }, { value: 'none' }],
+      choices: [{ value: 'brontes' }, { value: 'themis' }, { value: 'none' }],
     },
   ],
 }
@@ -75,9 +75,9 @@ const HOST_RESULT = {
     {
       type: 'choice',
       name: 'specialist',
-      choice: 'hermes',
+      choice: 'brontes',
       probabilities: [
-        { value: 'hermes', probability: 0.9 },
+        { value: 'brontes', probability: 0.9 },
         { value: 'none', probability: 0.1 },
       ],
       confidence: 0.9,
@@ -307,7 +307,7 @@ function testPreparation(): void {
       type: 'choice',
       name: 'specialist',
       instructions: 'Pick one specialist or none.',
-      choices: [{ value: 'hermes' }, { value: 'themis' }, { value: 'none' }],
+      choices: [{ value: 'brontes' }, { value: 'themis' }, { value: 'none' }],
     })
   }
 
@@ -459,15 +459,15 @@ function testPresets(): void {
     assert.equal(question.choices.length, PANTHEON_AGENT_IDS.size - 1 + 1)
     // Defect 1 (field report beta.11→12): descriptions ride with the values —
     // the model cannot pick a domain it cannot see.
-    const hermes = question.choices.find((option) => option.value === 'hermes')
-    assert.ok(hermes?.description?.includes('FastAPI'), 'hermes carries its catalog description')
+    const brontes = question.choices.find((option) => option.value === 'brontes')
+    assert.ok(brontes?.description?.includes('FastAPI'), 'brontes carries its catalog description')
     const none = question.choices.find((option) => option.value === 'none')
     assert.ok(none?.description, 'none is described, not a bare token')
     assert.equal(
       question.choices.some((option) => option.value === 'zeus'),
       false,
     )
-    assert.ok(question.choices.some((option) => option.value === 'hermes'))
+    assert.ok(question.choices.some((option) => option.value === 'brontes'))
   }
 
   // Host-installed skills extend the pool after the catalog pool, deduped,
@@ -563,7 +563,7 @@ function testPresets(): void {
     undefined,
     [
       { id: 'forged-agent', description: 'A forged project agent.' },
-      { id: 'hermes', description: 'duplicate' },
+      { id: 'brontes', description: 'duplicate' },
       { id: 'zeus' },
       { id: '' },
     ],
@@ -577,7 +577,7 @@ function testPresets(): void {
       choices.find((option) => option.value === 'forged-agent')?.description,
       'A forged project agent.',
     )
-    assert.equal(choices.filter((option) => option.value === 'hermes').length, 1)
+    assert.equal(choices.filter((option) => option.value === 'brontes').length, 1)
     assert.equal(
       choices.some((option) => option.value === 'zeus'),
       false,
@@ -640,7 +640,7 @@ function testConsumption(): void {
         type: 'choice' as const,
         name: 'specialist',
         instructions: 'Pick one.',
-        choices: [{ value: 'hermes' }, { value: 'none' }],
+        choices: [{ value: 'brontes' }, { value: 'none' }],
       },
       { type: 'predicate' as const, name: 'urgent', instructions: 'Is it urgent?' },
     ],
@@ -655,7 +655,7 @@ function testConsumption(): void {
   assert.deepEqual(advice.answers[0], {
     type: 'choice',
     name: 'specialist',
-    choice: 'hermes',
+    choice: 'brontes',
     confidence: 0.9,
   })
 
@@ -701,7 +701,7 @@ function testConsumption(): void {
   const duplicated = consumeJevDecisionResult(
     {
       answers: [
-        { type: 'choice', name: 'specialist', choice: 'hermes', confidence: 0.9 },
+        { type: 'choice', name: 'specialist', choice: 'brontes', confidence: 0.9 },
         { type: 'choice', name: 'specialist', choice: 'none', confidence: 0.1 },
       ],
     },
@@ -887,7 +887,7 @@ async function testToolGateChain(): Promise<void> {
         id: MODEL,
         billing: 'OpenCode Console',
       })
-      assert.deepEqual(parsed.answers[0]?.choice, 'hermes')
+      assert.deepEqual(parsed.answers[0]?.choice, 'brontes')
       assert.equal(parsed.usage.costUsd, 0.000002)
     } finally {
       globalThis.fetch = originalFetch
@@ -1189,7 +1189,7 @@ async function testCallerMatrix(): Promise<void> {
 
       // A non-allowlisted specialist is still refused.
       const off = JSON.parse(
-        await runJevDecision(QUESTIONS_INPUT, toolContext('hermes'), stubRuntime().runtime),
+        await runJevDecision(QUESTIONS_INPUT, toolContext('brontes'), stubRuntime().runtime),
       )
       assert.equal(off.reasonCode, 'CALLER_NOT_ALLOWED')
 

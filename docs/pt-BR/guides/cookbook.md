@@ -38,22 +38,22 @@ opencode plugin add pantheon-opencode@2.6.0      # fixa uma versão exata — o 
 **Fluxo de Execução:**
 1. `@zeus` analisa o escopo, opcionalmente executa `detect_stack`, e delega o planejamento à `@athena`.
 2. `@athena` estrutura fases e critérios de aceite; ambiguidades usam o diálogo nativo `question`.
-3. `@hermes` executa as etapas rastreadas no `pantheon_step_ledger` (inclusive com sub-sessões isoladas via `execute_step` quando necessário) — testes RED primeiro, depois código GREEN com diagnósticos LSP pós-edição (`tsc` / `pyright` / stdio / TCP pool).
+3. `@brontes` executa as etapas rastreadas no `pantheon_step_ledger` (inclusive com sub-sessões isoladas via `execute_step` quando necessário) — testes RED primeiro, depois código GREEN com diagnósticos LSP pós-edição (`tsc` / `pyright` / stdio / TCP pool).
 4. `@themis` executa linters, auditoria de segurança e emite o parecer estruturado via `pantheon_review_verdict`.
 
 ---
 
-## Receita 2: Correção Expressa em 1 Turno (`@hermes` / `spawn_ephemeral` `hotfix`)
+## Receita 2: Correção Expressa em 1 Turno (`@brontes` / `spawn_ephemeral` `hotfix`)
 
 **Cenário:** Corrigir um estilo CSS, typo ou import ausente sem cerimônia de planejamento.
 
 **Prompt:**
 ```text
-@hermes Altere a cor de fundo do botão de login para verde esmeralda em login.css usando hashline_edit
+@brontes Altere a cor de fundo do botão de login para verde esmeralda em login.css usando hashline_edit
 ```
 
-**Por que usar `@hermes` ou `spawn_ephemeral`?**
-Edições pontuais vão direto ao `@hermes` (ou via `@zeus` com `pantheon_step_ledger(action="spawn_ephemeral", role="hotfix")` em worktree isolado) usando `hashline_edit` e verificação imediata.
+**Por que usar `@brontes` ou `spawn_ephemeral`?**
+Edições pontuais vão direto ao `@brontes` (ou via `@zeus` com `pantheon_step_ledger(action="spawn_ephemeral", role="hotfix")` em worktree isolado) usando `hashline_edit` e verificação imediata.
 
 ---
 
@@ -68,7 +68,7 @@ Edições pontuais vão direto ao `@hermes` (ou via `@zeus` com `pantheon_step_l
 
 **Fluxo (`pantheon_step_ledger`):**
 1. `@zeus` inicia um step `bugfix` (`init_step`), gravando um snapshot `baselineTree` isolado via `GIT_INDEX_FILE` sem mexer no `.git/index` do usuário.
-2. O hook `tool.execute.before` bloqueia edições (`edit`, `write`, `hashline_edit`, `ast_rewrite`) em arquivos de produção por `@hermes`, mantendo escrita livre em arquivos de teste.
+2. O hook `tool.execute.before` bloqueia edições (`edit`, `write`, `hashline_edit`, `ast_rewrite`) em arquivos de produção por `@brontes`, mantendo escrita livre em arquivos de teste.
 3. Assim que um teste falhando é registrado via `record_reproduction` (`exitCode !== 0`), a edição em produção é liberada automaticamente.
 4. Se as tentativas de validação esgotarem e `ThemisReflexController` escalar, o `pantheon_step_ledger` restaura o `baselineTree` automaticamente (`rollback_step` também pode ser chamado sob demanda).
 
@@ -80,7 +80,7 @@ Edições pontuais vão direto ao `@hermes` (ou via `@zeus` com `pantheon_step_l
 
 **Prompt:**
 ```text
-@hermes Use ast_search para localizar todas as chamadas a legacyFetch($URL, $$$ARGS) em src/ e faça uma prévia com ast_rewrite usando dryRun=true antes de aplicar.
+@brontes Use ast_search para localizar todas as chamadas a legacyFetch($URL, $$$ARGS) em src/ e faça uma prévia com ast_rewrite usando dryRun=true antes de aplicar.
 ```
 
 **Por que usar `ast_search` / `ast_rewrite`?**
@@ -216,7 +216,7 @@ ou diretamente:
 - **`/pantheon-model`** — prefira a aba **Preset** de `/pantheon-settings` para sugestões ou a ferramenta `pantheon_model` para consultar o catálogo completo.
 - **`/pantheon-optimize`** — analisa e remove artefatos Deepwork antigos, worktrees órfãos, excessos de contexto e memórias duplicadas (`--consolidate`).
 
-**Escolha de modelo no V2.** Peça ao Hermes para executar `pantheon_model` com cada entrada separadamente. A primeira mostra o catálogo do OpenCode. Na segunda, substitua o exemplo pelo ID e pela variante que o host informou.
+**Escolha de modelo no V2.** Peça ao Brontes para executar `pantheon_model` com cada entrada separadamente. A primeira mostra o catálogo do OpenCode. Na segunda, substitua o exemplo pelo ID e pela variante que o host informou.
 
 ```json
 { "action": "catalog" }
@@ -280,11 +280,11 @@ curl -s http://127.0.0.1:4747/ | head -c 400
 **Comando:**
 ```bash
 PANTHEON_NON_INTERACTIVE=1 opencode run --standalone --format json --auto \
-  --agent hermes "Corrija o laço de retry em src/queue.ts. Pronto quando 'node --test tests/queue.test.ts' passar."
+  --agent brontes "Corrija o laço de retry em src/queue.ts. Pronto quando 'node --test tests/queue.test.ts' passar."
 ```
 
 **Por que funciona:**
-- `--agent` seleciona o agente. Em execução headless, `@hermes` na mensagem não seleciona.
+- `--agent` seleciona o agente. Em execução headless, `@brontes` na mensagem não seleciona.
 - As aprovações falham na hora em vez de esperar por uma pessoa.
 - Cada linha JSON traz `sessionID`, então dá para continuar com `--session`.
 - Código de saída 0 só indica que o turno terminou: confira o diff e rode o teste. Veja [Agentes Externos](external-agents.md).

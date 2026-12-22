@@ -66,7 +66,7 @@ export interface ContextFile {
 export interface BackgroundJobRecord {
   taskID: string
   parentSessionID: string
-  /** Agent name, e.g. "apollo", "hermes". */
+  /** Agent name, e.g. "apollo", "brontes". */
   agent: string
   /** Human-readable description of the job. */
   description: string
@@ -149,7 +149,7 @@ interface TerminalWaiter {
 
 const AGENT_PREFIXES: Record<string, string> = {
   apollo: 'apo',
-  hermes: 'her',
+  brontes: 'her',
   aphrodite: 'aph',
   demeter: 'dem',
   themis: 'the',

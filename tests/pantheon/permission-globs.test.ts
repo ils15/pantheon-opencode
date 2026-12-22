@@ -60,14 +60,14 @@ async function main() {
   await testAsync('(a) glob allow: matching agents are allowed', async () => {
     const rules = { '*': 'deny', 'orchestrator-*': 'allow' } as const
     assert.equal(isAgentAllowed(rules, 'orchestrator-zeus'), true, 'matches the allow glob')
-    assert.equal(isAgentAllowed(rules, 'orchestrator-hermes'), true)
-    assert.equal(isAgentAllowed(rules, 'hermes'), false, 'deny-all default applies')
+    assert.equal(isAgentAllowed(rules, 'orchestrator-brontes'), true)
+    assert.equal(isAgentAllowed(rules, 'brontes'), false, 'deny-all default applies')
   })
 
   // ── (b) glob deny ────────────────────────────────────────────────────
   await testAsync('(b) glob deny: matching agents are denied', async () => {
     const rules = { '*': 'allow', apollo: 'deny' } as const
-    assert.equal(isAgentAllowed(rules, 'hermes'), true, 'allow-all default')
+    assert.equal(isAgentAllowed(rules, 'brontes'), true, 'allow-all default')
     assert.equal(isAgentAllowed(rules, 'apollo'), false, 'explicit deny wins')
     assert.equal(isAgentAllowed(rules, 'gaia'), true)
   })
@@ -93,7 +93,7 @@ async function main() {
   // ── (d) deny removes the agent from the tool description ─────────────
   await testAsync('(d) deny removes the agent from the tool description entirely', async () => {
     const rules = { '*': 'deny', 'orchestrator-*': 'allow' } as const
-    const agents = ['orchestrator-zeus', 'orchestrator-athena', 'hermes', 'apollo']
+    const agents = ['orchestrator-zeus', 'orchestrator-athena', 'brontes', 'apollo']
     const allowed = filterAllowedAgents(rules, agents)
     assert.deepEqual(
       allowed,
@@ -104,19 +104,19 @@ async function main() {
     const description = buildAgentListDescription(rules, agents)
     assert.ok(description.includes('orchestrator-zeus'), 'allowed agent listed')
     assert.ok(description.includes('orchestrator-athena'), 'allowed agent listed')
-    assert.ok(!description.includes('hermes'), 'denied agent REMOVED from the description')
+    assert.ok(!description.includes('brontes'), 'denied agent REMOVED from the description')
     assert.ok(!description.includes('apollo'), 'denied agent REMOVED from the description')
   })
 
   await testAsync('buildAgentListDescription: all denied → explicit empty message', async () => {
     const rules = { '*': 'deny' } as const
-    const description = buildAgentListDescription(rules, ['hermes', 'apollo'])
+    const description = buildAgentListDescription(rules, ['brontes', 'apollo'])
     assert.match(description, /no subagents available/i)
   })
 
   await testAsync('buildAgentListDescription: no rules → lists every agent', async () => {
-    const description = buildAgentListDescription(undefined, ['hermes', 'apollo'])
-    assert.ok(description.includes('hermes'))
+    const description = buildAgentListDescription(undefined, ['brontes', 'apollo'])
+    assert.ok(description.includes('brontes'))
     assert.ok(description.includes('apollo'))
   })
 

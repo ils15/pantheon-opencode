@@ -71,7 +71,7 @@ The adapter accepts V2 variant objects such as `[{ "id": "customFast" }]`, strin
   "overrides": {
     "agents": {
       "zeus": { "model": "openai/gpt-6.2-sol", "variant": "medium" },
-      "hermes": { "model": "opencode-go/deepseek-v4.1-flash", "variant": "high" },
+      "brontes": { "model": "opencode-go/deepseek-v4.1-flash", "variant": "high" },
       "aphrodite": { "model": "lab/team/community-v1:Q4_K_M", "variant": "customFast" },
       "iris": { "model": "private/text-only" }
     }

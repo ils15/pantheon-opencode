@@ -2874,7 +2874,7 @@ interface V2ToolExecuteBeforeEvent {
  * The caller/target half is NOT this guard's job on V2, and that is a division
  * of labour rather than a gap: V2 delegates through the native `subagent` tool
  * and its `permission.hook('evaluate')` handler, which calls
- * `evaluateV2Delegation` — the matrix (zeus → anyone; athena/hermes → apollo)
+ * `evaluateV2Delegation` — the matrix (zeus → anyone; athena/brontes → apollo)
  * plus the same depth-2 rule, expressed as "a caller session that carries a
  * `parentID` is denied". Both are proved in
  * tests/pantheon/plugin-contract.test.ts and

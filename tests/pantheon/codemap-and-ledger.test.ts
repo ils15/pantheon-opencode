@@ -98,7 +98,7 @@ test('step-ledger enforces mechanical completion gate and invalidates verificati
         action: 'init_step',
         stepKey: 'step-1-auth',
         objective: 'Implement token verifier',
-        agent: 'hermes',
+        agent: 'brontes',
       },
       ctx,
     )

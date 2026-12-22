@@ -4,7 +4,7 @@ export const PANTHEON_AGENTS: ReadonlySet<string> = new Set([
   'zeus',
   'athena',
   'apollo',
-  'hermes',
+  'brontes',
   'aphrodite',
   'demeter',
   'themis',
@@ -23,7 +23,7 @@ export const DENIED_DELEGATION_TARGETS: ReadonlySet<string> = new Set(['general'
  * PR8 Tier-1 counselor exception (scoped, opt-in): an ephemeral `counselor`
  * session at delegation depth 1 may CONSULT the two bounded read-only peers.
  * This never widens the canonical matrix for any real roster caller
- * (`athena`/`hermes` still reach `apollo` only), never admits the denied
+ * (`athena`/`brontes` still reach `apollo` only), never admits the denied
  * host built-ins, and never applies beyond depth 1 — the composition layer
  * must pass `counselorDepth: 1` explicitly; omitted means no exception.
  */
@@ -219,7 +219,7 @@ export function v2ResourceTarget(resource: unknown): string | undefined {
 /**
  * Enforce the canonical V2 caller->target delegation matrix:
  * - `zeus` -> any agent
- * - `athena` / `hermes` -> `apollo` only
+ * - `athena` / `brontes` -> `apollo` only
  * - any other caller -> denied
  *
  * The matrix only governs Pantheon targets; `evaluateV2Delegation` rejects
@@ -239,7 +239,7 @@ export function isCallerAllowedToTarget(
   if (isCounselorConsult(normalizedCaller, normalizedTarget, options)) return true
   return (
     normalizedCaller === 'zeus' ||
-    ((normalizedCaller === 'athena' || normalizedCaller === 'hermes') &&
+    ((normalizedCaller === 'athena' || normalizedCaller === 'brontes') &&
       normalizedTarget === 'apollo')
   )
 }

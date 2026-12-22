@@ -61,7 +61,7 @@ function buildFixture(path: string): void {
     'INSERT INTO session_v2 (id, parent_id, title, agent) VALUES (?, ?, ?, ?)',
   )
   insertSession.run('ses_root', null, 'root work', 'zeus')
-  insertSession.run('ses_child', 'ses_root', 'child work', 'hermes')
+  insertSession.run('ses_child', 'ses_root', 'child work', 'brontes')
   insertSession.run('ses_grand', 'ses_child', 'grandchild work', 'themis')
   insertSession.run('ses_other', null, 'unrelated work', 'apollo')
 
@@ -77,7 +77,7 @@ function buildFixture(path: string): void {
     })
   const rows: Array<[string, string, string, string | undefined, Record<string, number>]> = [
     ['m1', 'ses_root', 'zeus', 'alpha', { input: 10, output: 0 }],
-    ['m2', 'ses_child', 'hermes', 'alpha', { input: 0, output: 10 }],
+    ['m2', 'ses_child', 'brontes', 'alpha', { input: 0, output: 10 }],
     // In no catalog ⇒ the row must read —, never $0.00.
     ['m3', 'ses_grand', 'themis', 'mystery-model', { input: 10, output: 0 }],
     ['m4', 'ses_other', 'apollo', 'alpha', { input: 10_000, output: 0 }],
@@ -198,7 +198,7 @@ async function main(): Promise<void> {
     assert.equal(fetchCalls, 1, 'refreshPricing must trigger exactly one refresh')
     assert.ok(existsSync(cachePath), 'the refresh must be persisted for later calls')
     assert.match(priced.output, /\| zeus \| unknown \| 10 \| 0 \| 10 \| \$1\.00 \|/)
-    assert.match(priced.output, /\| hermes \| unknown \| 0 \| 10 \| 10 \| \$1\.00 \|/)
+    assert.match(priced.output, /\| brontes \| unknown \| 0 \| 10 \| 10 \| \$1\.00 \|/)
     assert.match(priced.output, /\| themis \| unknown \| 10 \| 0 \| 10 \| — \|/)
     assert.match(
       priced.output,

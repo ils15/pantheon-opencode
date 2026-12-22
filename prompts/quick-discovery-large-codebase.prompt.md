@@ -12,7 +12,7 @@ Discovery (Apollo) was taking 10-20+ minutes on large codebases. This prompt ens
 
 ✅ **USE THIS when**:
 - Athena delegates: "Discover how authentication is currently implemented"
-- Hermes needs: "Find all API versioning patterns"
+- Brontes needs: "Find all API versioning patterns"
 - Aphrodite asks: "Where are reusable form components?"
 - Broad, unfamiliar discovery where multiple independent searches materially help
 

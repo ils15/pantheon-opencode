@@ -180,7 +180,7 @@ These are exact per-agent `mcp_tools.pantheon-memory` frontmatter grants:
 |----------|-------------------------------|
 | Apollo, Athena | `[memory_search, code_query, code_neighbors]` |
 | Iris | `[memory_recall, memory_store, memory_search, memory_forget, memory_list, memory_stats]` |
-| Aphrodite, Demeter, Hermes, Themis, Zeus | `[memory_search]` |
+| Aphrodite, Demeter, Brontes, Themis, Zeus | `[memory_search]` |
 
 Only Apollo and Athena receive `code_query` and `code_neighbors`; no agent
 receives any other `code_*` tool, including `code_index`. Zeus and all other
@@ -264,7 +264,7 @@ The server also registers `pantheon://code-mode/scripts` and
 | `execute_code_script` | `(script_name: str, args?: list[str], json_output?: bool)` | Run an approved script from `.pantheon/code-mode/`. Returns a plain-text summary, or with `json_output=true` a structured dict with `stdout`, `stderr`, `exit_code`, `duration_ms`, `timed_out` and frontmatter metadata | Agents that grant `pantheon-code-mode: [execute_code_script]` |
 | `approve_code_script` | `(script_name: str, json_output?: bool)` | Record or refresh the script's SHA-256 in the approval manifest. Execution is opt-in: only approved scripts whose hash matches run | No bundled agent — see [Unreachable by any agent](#unreachable-by-any-agent) |
 
-**Agents granted:** `aphrodite`, `demeter`, `hermes`, `iris`
+**Agents granted:** `aphrodite`, `demeter`, `brontes`, `iris`
 
 **Agents without a grant:** `apollo`, `athena`, `themis`, `zeus`
 
@@ -276,7 +276,7 @@ records that `execute_code_script` was removed and that execution is delegated.
 **Use cases by agent** (illustrative, not exhaustive):
 | Agent | Typical scripts |
 |-------|----------------|
-| hermes | `pytest`, `ruff check`, `ruff format`, Docker/CI/hotfix scripts |
+| brontes | `pytest`, `ruff check`, `ruff format`, Docker/CI/hotfix scripts |
 | aphrodite | Focused tests for the changed surface; full `npm test` only when the scope or risk warrants it; `biome check` |
 | demeter | `alembic upgrade head && pytest` |
 | iris | Memory-bank / ADR maintenance scripts |
@@ -328,7 +328,7 @@ MCP servers listed above.
 decomposition that keeps failing.
 
 - **Identity.** `strategy_id` is free-form (the step ledger derives
-  `<agent>:<taskType>`, e.g. `hermes:feature`). Run ids default to
+  `<agent>:<taskType>`, e.g. `brontes:feature`). Run ids default to
   `<stepKey>:<attempt>`; a duplicate run id is ignored and reported
   (`recorded: false`, `reason: "duplicate_run_id"`).
 - **Ladder (D02, evaluated at query time).** `proven` needs ≥3 attempts and a

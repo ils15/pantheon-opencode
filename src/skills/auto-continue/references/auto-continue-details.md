@@ -68,7 +68,7 @@ Maintain an in-context (not persistent/native) checklist of delegations when nee
 | Agent | Started | Timeout | Status | Partial OK? |
 |-------|---------|---------|--------|-------------|
 | apollo | T+0s | T+60s | complete | YES |
-| hermes | T+0s | T+180s | in progress | NO |
+| brontes | T+0s | T+180s | in progress | NO |
 
 ---
 
@@ -140,6 +140,6 @@ ID so the `latest` pointer survives compaction. `state` must be an object — ne
 
 ## Scope
 
-**Applies to:** Zeus (multi-phase), Hermes/Aphrodite/Demeter (TDD cycles), Apollo (parallel searches), Talos (bug fixes).
+**Applies to:** Zeus (multi-phase), Brontes/Aphrodite/Demeter (TDD cycles), Apollo (parallel searches), Talos (bug fixes).
 
 **Does NOT apply to:** Athena planning (always presents plan = Gate 1), Iris (confirms before push), destructive operations (always ask).

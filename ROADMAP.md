@@ -4,7 +4,7 @@ This roadmap records customer-visible themes, maintenance boundaries, and readin
 
 ## Current State: 2.8.3 Stable (`v2.8.3`, published 2026-12-18)
 
-`v2.8.3` is the current stable release. The 2.8.x line shipped unified SQLite memory, durable approval checkpoints, step-ledger instrumentation, TUI catch-up surfaces, the Psychoscript Desktop GUI, Hermes integration, and headless deepwork guards (see the `[v2.8.3]` through `[v2.8.0]` sections in [CHANGELOG](CHANGELOG.md)).
+`v2.8.3` is the current stable release. The 2.8.x line shipped unified SQLite memory, durable approval checkpoints, step-ledger instrumentation, TUI catch-up surfaces, the Psychoscript Desktop GUI, Hermes Agent integration, and headless deepwork guards (see the `[v2.8.3]` through `[v2.8.0]` sections in [CHANGELOG](CHANGELOG.md)).
 
 The sections below the 2.8 candidates are the historical record for the 2.2.0 and 2.1.x deliveries. They are kept as delivered; the candidates section is the only forward-looking content on this page.
 
@@ -75,7 +75,7 @@ Planning source (local roadmap note, not a tracked promise): `.pantheon/deepwork
    - Registered `ctx.worktree.transform` (`create`, `remove`, `list`) enforcing sibling `.pantheon-worktrees/<repo>/<task>` isolation.
    - Exposed `pantheon_review_verdict` emitting `'review:verdict'` and triggering bounded `ctx.session.synthetic` remediation turns (max 2) when `@themis` emits `BLOCK`.
 6. **Pillar 4 — Mandatory Fault-Localization & Reproduction Gate**
-   - Enforces a failing `record_reproduction` (`exitCode !== 0`) on `taskType: 'bugfix'` steps before unlocking production file edits (`edit`/`hashline_edit`/`ast_rewrite`) for `@hermes` or `@talos`, while allowing `RED` test creation first.
+   - Enforces a failing `record_reproduction` (`exitCode !== 0`) on `taskType: 'bugfix'` steps before unlocking production file edits (`edit`/`hashline_edit`/`ast_rewrite`) for `@brontes` or `@talos`, while allowing `RED` test creation first.
 7. **Pillar 5 — Interactive `/pantheon-forge` Wizard & Stack Auto-Detection**
    - Added `/pantheon-forge` command, `detect_stack` action in `pantheon_agent_forge`, and `--project` stack hints in `bin/pantheon-init.mjs` (`package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`).
 8. **TUI Mission Control Cockpit, `/pantheon-artifacts`, & Telemetry**
@@ -91,7 +91,7 @@ Planning source (local roadmap note, not a tracked promise): `.pantheon/deepwork
 | **Step-Ledger & Sub-Session Isolation** | SHA-256 receipts, isolated `ctx.session.create` runner, temp-index git checkpoints & auto-rollback | **Delivered (`v2.2.0`)** — `step-ledger.ts`, `step-runner.ts`, `git-checkpoint.ts`, `themis-reflex.ts`. |
 | **Spec-First Review & Worktree Isolation** | `>>` Prompt Refinery, sibling `.pantheon-worktrees/` orchestration, `pantheon_review_verdict` + `ctx.session.synthetic` | **Delivered (`v2.2.0`)** — `worktree-orchestrator.ts`, `review-verdict.ts`, `plugin.ts`. |
 | **Graph Localization & Reproduction Gates** | `code_index`/`code_query`/`code_neighbors` auto-pruning, failing `RED` test gate for bugfixes | **Delivered (`v2.2.0`)** — `codemap-tools.ts`, `reproduction-gate.ts`, `swe-eval-harness.ts`. |
-| **Polyglot Core & Domain Extensibility** | Polyglot `@hermes`/`@demeter`/`@aphrodite`, `pantheon_agent_forge`, `/pantheon-forge`, deterministic stack detector | **Delivered (`v2.2.0`)** — `stack-detector.ts`, `agent-forge-tool.ts`, `commands/pantheon-forge.md`. |
+| **Polyglot Core & Domain Extensibility** | Polyglot `@brontes`/`@demeter`/`@aphrodite`, `pantheon_agent_forge`, `/pantheon-forge`, deterministic stack detector | **Delivered (`v2.2.0`)** — `stack-detector.ts`, `agent-forge-tool.ts`, `commands/pantheon-forge.md`. |
 
 ---
 

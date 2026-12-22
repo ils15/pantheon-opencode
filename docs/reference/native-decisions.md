@@ -375,7 +375,7 @@ plumbing and the rails; it does NOT measure model quality — the request
 carries structural fields only, so the live classifier's accuracy against
 real Briefs is unknown until replayed with consented live replies), the
 shadow-record distribution reviewed, and the activation itself is a
-separately reviewed change. A quiet log proves nothing — the hermes gate this
+separately reviewed change. A quiet log proves nothing — the brontes gate this
 series adopts.
 
 ## J4 output quality scoring (advisory, on demand)
@@ -613,7 +613,7 @@ The **discovery pipeline** binds these steps into one measured ladder
 4. The winning candidate(s) are PROACTIVELY presented to the user via the
    native `question` tool with 1-click execution options. Zeus never instructs the
    user to run terminal commands; upon the user's approval in the interactive gate,
-   Zeus dispatches an execution specialist with bash permissions (@hermes)
+   Zeus dispatches an execution specialist with bash permissions (@brontes)
    to execute `npx skills add <owner/repo@skill> -a opencode -y` strictly in the project
    root (`.agents/skills/`). The installed skill joins the local pool that step 1 answers over.
 

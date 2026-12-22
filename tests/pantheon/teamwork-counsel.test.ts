@@ -155,7 +155,7 @@ function launchPlan(overrides: Partial<DeepworkPlan> = {}): DeepworkPlan {
       {
         id: 'T01',
         title: 'spec-dependent step',
-        agent: 'hermes',
+        agent: 'brontes',
         state: 'pending',
         depends_on: [],
         acceptance: [{ kind: 'test', check: 'npm test', fails_now: true }],
@@ -205,7 +205,7 @@ describe('A: fail-closed deepwork launch guard', () => {
         {
           id: 'T01',
           title: 'unspecd',
-          agent: 'hermes',
+          agent: 'brontes',
           state: 'pending',
           depends_on: [],
           acceptance: [],
@@ -237,13 +237,13 @@ describe('D: CounselQuestion schema', () => {
   it('builds and validates a typed question', () => {
     const q = buildCounselQuestion({
       objective: 'Sign JWTs with EdDSA or RS256?',
-      domains: ['hermes', 'themis'],
+      domains: ['brontes', 'themis'],
       risk: 'high',
       constraints: ['no new deps'],
       decisionsNeeded: ['signing algorithm'],
     })
     assert.equal(validateCounselQuestion(q).ok, true)
-    assert.deepEqual(q.domains, ['hermes', 'themis'])
+    assert.deepEqual(q.domains, ['brontes', 'themis'])
     assert.ok(q.ballotOptions.includes('approve'))
   })
 
@@ -268,7 +268,7 @@ describe('D: CounselQuestion schema', () => {
 })
 
 describe('D: signal->tier golden table (no silent dispatch on abstain)', () => {
-  const q = (risk: 'low' | 'medium' | 'high', domains: string[] = ['hermes']) =>
+  const q = (risk: 'low' | 'medium' | 'high', domains: string[] = ['brontes']) =>
     buildCounselQuestion({ objective: 'golden', domains, risk })
 
   it('single-domain low-risk -> Tier0 specialist', () => {
@@ -284,7 +284,7 @@ describe('D: signal->tier golden table (no silent dispatch on abstain)', () => {
   })
 
   it('multi-domain -> Tier1 broad', () => {
-    const d = decideCounselTier(q('low', ['hermes', 'demeter']), {})
+    const d = decideCounselTier(q('low', ['brontes', 'demeter']), {})
     assert.equal(d.tier, 1)
     assert.equal(d.broad, true)
   })
@@ -314,7 +314,7 @@ describe('D: signal->tier golden table (no silent dispatch on abstain)', () => {
   })
 
   it('budget exhausted -> Tier0 advisory even for high risk', () => {
-    const d = decideCounselTier(q('high', ['hermes', 'themis']), {
+    const d = decideCounselTier(q('high', ['brontes', 'themis']), {
       budgetExhausted: true,
       manualOverride: true,
     })
@@ -348,13 +348,13 @@ describe('D: signal->tier golden table (no silent dispatch on abstain)', () => {
 describe('D: calibration + receipts', () => {
   it('proven preferred, anti_pattern avoided', () => {
     const weights = calibrationWeights([
-      { agent: 'hermes', status: 'proven', success_rate: 0.9 },
+      { agent: 'brontes', status: 'proven', success_rate: 0.9 },
       { agent: 'demeter', status: 'anti_pattern', success_rate: 0.2 },
       { agent: 'iris', status: 'candidate', success_rate: 0.5 },
     ])
-    assert.ok((weights.get('hermes') ?? 0) > (weights.get('iris') ?? 0))
+    assert.ok((weights.get('brontes') ?? 0) > (weights.get('iris') ?? 0))
     assert.equal(weights.get('demeter'), 0)
-    assert.deepEqual(rankCounselors(['iris', 'demeter', 'hermes'], weights), ['hermes', 'iris'])
+    assert.deepEqual(rankCounselors(['iris', 'demeter', 'brontes'], weights), ['brontes', 'iris'])
   })
 
   it('receipt is SHA-256 over {signals,decision,policyVersion,session} and persists via PolicyGate', () => {
@@ -363,7 +363,7 @@ describe('D: calibration + receipts', () => {
       const store = new ApprovalCheckpointStore({ workspaceDir: dir })
       const gate = new PolicyGate({ store })
       const decision = decideCounselTier(
-        buildCounselQuestion({ objective: 'receipt case', domains: ['hermes'], risk: 'high' }),
+        buildCounselQuestion({ objective: 'receipt case', domains: ['brontes'], risk: 'high' }),
         { risk: 'high' },
       )
       const issued = issueCounselReceipt(
@@ -412,13 +412,13 @@ function ballot(
 describe('C: blind first round + quorum + escalation', () => {
   const question = buildCounselQuestion({
     objective: 'blind?',
-    domains: ['hermes', 'themis'],
+    domains: ['brontes', 'themis'],
     risk: 'high',
   })
 
   it('first-round ballots are blind: ballot fn never sees peer votes', () => {
     const seenKeys: string[][] = []
-    const ballots = collectBlindBallots(question, ['apollo', 'themis', 'hermes'], (ctx) => {
+    const ballots = collectBlindBallots(question, ['apollo', 'themis', 'brontes'], (ctx) => {
       seenKeys.push(Object.keys(ctx).sort())
       return ballot(ctx.counselor, 'approve')
     })
@@ -540,9 +540,9 @@ describe('B: dynamic routing + waves', () => {
       filterRoutableAgents('athena', roster).map((r) => r.id),
       ['apollo'],
     )
-    assert.ok(filterRoutableAgents('zeus', roster).some((r) => r.id === 'hermes'))
+    assert.ok(filterRoutableAgents('zeus', roster).some((r) => r.id === 'brontes'))
     assert.equal(
-      filterRoutableAgents('hermes', roster).some((r) => r.id === 'themis'),
+      filterRoutableAgents('brontes', roster).some((r) => r.id === 'themis'),
       false,
     )
   })
@@ -575,7 +575,7 @@ describe('C: counselor depth-1 exception (PR2 canonical permissions unchanged)',
     assert.equal(isCallerAllowedToTarget(COUNSELOR_CALLER, 'apollo', { counselorDepth: 1 }), true)
     assert.equal(isCallerAllowedToTarget(COUNSELOR_CALLER, 'themis', { counselorDepth: 1 }), true)
     assert.equal(isCallerAllowedToTarget(COUNSELOR_CALLER, 'themis', { counselorDepth: 2 }), false)
-    assert.equal(isCallerAllowedToTarget(COUNSELOR_CALLER, 'hermes', { counselorDepth: 1 }), false)
+    assert.equal(isCallerAllowedToTarget(COUNSELOR_CALLER, 'brontes', { counselorDepth: 1 }), false)
     assert.equal(isCallerAllowedToTarget(COUNSELOR_CALLER, 'general', { counselorDepth: 1 }), false)
     assert.equal(isCallerAllowedToTarget(COUNSELOR_CALLER, 'explore', { counselorDepth: 1 }), false)
     // Canonical matrix untouched for real callers.
@@ -623,7 +623,7 @@ describe('C: counselor depth-1 exception (PR2 canonical permissions unchanged)',
     assert.equal(hops.length, 1)
     assert.equal(evaluateCounselorConsult({ target: 'apollo', depth: 2 }, hops).allowed, false)
     assert.equal(evaluateCounselorConsult({ target: 'general', depth: 1 }, hops).allowed, false)
-    assert.equal(evaluateCounselorConsult({ target: 'hermes', depth: 1 }, hops).allowed, false)
+    assert.equal(evaluateCounselorConsult({ target: 'brontes', depth: 1 }, hops).allowed, false)
   })
 })
 

@@ -11,7 +11,7 @@ O **Pantheon** é um framework de orquestração multi-agente para o **OpenCode*
 | Se você deseja… | Consulte |
 |---|---|
 | Construir seu primeiro projeto de ponta a ponta (scaffold → UI → skills → deploy → métricas) | [Guia do Primeiro Projeto](guides/first-project.md) |
-| Criar uma ferramenta CLI rápida e testável com a Linha Expressa (`@hermes` / `spawn_ephemeral`) | [Utilitário CLI](guides/cli-tool.md) |
+| Criar uma ferramenta CLI rápida e testável com a Linha Expressa (`@brontes` / `spawn_ephemeral`) | [Utilitário CLI](guides/cli-tool.md) |
 | Saber exatamente o que cada um dos 8 agentes canônicos pode e não pode fazer | [Matriz de Capacidades dos Agentes](AGENT-CAPABILITY-MATRIX.md) |
 | Dominar planejamento canônico em JSON, DAGs em Mermaid e aprovações interativas | [Blueprint do Deepwork](guides/deepwork.md) |
 | Inspecionar interfaces visuais e screenshots com modelos de visão | [Visão Multimodal](guides/vision.md) |

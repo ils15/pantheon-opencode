@@ -2520,7 +2520,7 @@ var UPDATE_TRANSITIONS = {
 };
 var AGENT_PREFIXES = {
   apollo: "apo",
-  hermes: "her",
+  brontes: "her",
   aphrodite: "aph",
   demeter: "dem",
   themis: "the",
@@ -4209,7 +4209,7 @@ var PANTHEON_AGENTS = /* @__PURE__ */ new Set([
   "zeus",
   "athena",
   "apollo",
-  "hermes",
+  "brontes",
   "aphrodite",
   "demeter",
   "themis",
@@ -4314,7 +4314,7 @@ function isCallerAllowedToTarget(caller, target, options) {
   if (normalizedCaller === void 0 || normalizedTarget === void 0) return false;
   if (DENIED_DELEGATION_TARGETS.has(normalizedTarget)) return false;
   if (isCounselorConsult(normalizedCaller, normalizedTarget, options)) return true;
-  return normalizedCaller === "zeus" || (normalizedCaller === "athena" || normalizedCaller === "hermes") && normalizedTarget === "apollo";
+  return normalizedCaller === "zeus" || (normalizedCaller === "athena" || normalizedCaller === "brontes") && normalizedTarget === "apollo";
 }
 function evaluateV2Delegation(event, session, existingStatus, origin, options) {
   const isAllowedNonCanonicalTarget2 = options?.isAllowedNonCanonicalTarget ?? (() => false);
@@ -6388,17 +6388,17 @@ var KNOWN_AGENTS = [
   "zeus",
   "athena",
   "apollo",
-  "hermes",
+  "brontes",
   "aphrodite",
   "demeter",
   "themis",
   "iris"
 ];
 var RETIRED_AGENT_ALIASES = Object.freeze({
-  talos: { role: "hotfix", baseAgent: "hermes", readOnly: false },
-  prometheus: { role: "infra-ci", baseAgent: "hermes", readOnly: false },
-  hephaestus: { role: "ai-pipeline", baseAgent: "hermes", readOnly: false },
-  nyx: { role: "observability", baseAgent: "hermes", readOnly: false },
+  talos: { role: "hotfix", baseAgent: "brontes", readOnly: false },
+  prometheus: { role: "infra-ci", baseAgent: "brontes", readOnly: false },
+  hephaestus: { role: "ai-pipeline", baseAgent: "brontes", readOnly: false },
+  nyx: { role: "observability", baseAgent: "brontes", readOnly: false },
   gaia: { role: "geospatial", baseAgent: "apollo", readOnly: true },
   mnemosyne: { role: "memory-adr", baseAgent: "iris", readOnly: false }
 });
@@ -6894,7 +6894,7 @@ var PANTHEON_AGENT_CATALOG = Object.freeze([
     description: "Read-only investigation, geospatial/domain discovery scout."
   },
   {
-    id: "hermes",
+    id: "brontes",
     description: "Backend (FastAPI, Python), infrastructure, AI pipeline, observability, and hotfix specialist."
   },
   { id: "aphrodite", description: "Frontend specialist: React, TypeScript, WCAG." },
@@ -7781,25 +7781,25 @@ var EPHEMERAL_ARCHETYPES = Object.freeze(
   {
     hotfix: {
       role: "hotfix",
-      baseAgent: "hermes",
+      baseAgent: "brontes",
       readOnly: false,
       description: "Bounded hotfixes, typos, and surgical style fixes."
     },
     "infra-ci": {
       role: "infra-ci",
-      baseAgent: "hermes",
+      baseAgent: "brontes",
       readOnly: false,
       description: "Docker, CI pipelines, deployment, and infra configuration."
     },
     "ai-pipeline": {
       role: "ai-pipeline",
-      baseAgent: "hermes",
+      baseAgent: "brontes",
       readOnly: false,
       description: "AI pipelines, RAG, embeddings, and vector store integration."
     },
     observability: {
       role: "observability",
-      baseAgent: "hermes",
+      baseAgent: "brontes",
       readOnly: false,
       description: "Tracing, telemetry, metrics, and cost/latency instrumentation."
     },
@@ -7990,7 +7990,7 @@ async function spawnEphemeralWorker(input) {
       ok: false,
       workerId: `eph-${input.stepKey}`,
       role: rawRole,
-      baseAgent: input.readOnly === true ? "apollo" : "hermes",
+      baseAgent: input.readOnly === true ? "apollo" : "brontes",
       stepKey: input.stepKey,
       worktreeCleaned: false,
       error: "role must match ^[a-z0-9][a-z0-9-]{0,31}$"
@@ -7999,7 +7999,7 @@ async function spawnEphemeralWorker(input) {
   const archetype = resolveEphemeralArchetype(rawRole);
   const role = archetype?.role ?? rawRole;
   const effectiveReadOnly = input.readOnly ?? archetype?.readOnly ?? false;
-  const defaultBase = input.readOnly !== void 0 ? input.readOnly ? "apollo" : "hermes" : archetype?.baseAgent ?? (effectiveReadOnly ? "apollo" : "hermes");
+  const defaultBase = input.readOnly !== void 0 ? input.readOnly ? "apollo" : "brontes" : archetype?.baseAgent ?? (effectiveReadOnly ? "apollo" : "brontes");
   const baseAgent = typeof input.baseAgent === "string" && input.baseAgent.trim() ? input.baseAgent.trim().replace(/^@/, "").toLowerCase() : defaultBase;
   const failEarly = (error) => ({
     ok: false,
@@ -15201,7 +15201,7 @@ function enforceCallerTargetMatrix(context, targetAgent, action, stepKey) {
       error: "delegation_denied",
       caller,
       target,
-      message: `Caller "${caller}" is not allowed to delegate ${action} to "${target}" (zeus -> any; athena/hermes -> apollo only)`
+      message: `Caller "${caller}" is not allowed to delegate ${action} to "${target}" (zeus -> any; athena/brontes -> apollo only)`
     };
   }
   return void 0;
@@ -15455,7 +15455,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
         },
         baseAgent: {
           type: "string",
-          description: "Canonical agent or project .opencode/agents/<name>.md specialist for spawn_ephemeral (default hermes, or apollo when readOnly)"
+          description: "Canonical agent or project .opencode/agents/<name>.md specialist for spawn_ephemeral (default brontes, or apollo when readOnly)"
         },
         readOnly: {
           type: "boolean",
@@ -15746,7 +15746,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
           if (!launchGate.ok) return jsonResult4({ ...launchGate, stepKey: key });
           const objective = typeof input.objective === "string" && input.objective.trim() ? input.objective.trim() : launchStore.steps[key]?.objective ?? "";
           if (!objective) return jsonResult4({ ok: false, error: "objective is required" });
-          const agent = typeof input.agent === "string" && input.agent.trim() ? input.agent.trim().replace(/^@/, "") : launchStore.steps[key]?.agent ?? "hermes";
+          const agent = typeof input.agent === "string" && input.agent.trim() ? input.agent.trim().replace(/^@/, "") : launchStore.steps[key]?.agent ?? "brontes";
           const delegationDenial = enforceCallerTargetMatrix(context, agent, "execute_step", key);
           if (delegationDenial) return jsonResult4(delegationDenial);
           const effectiveOwnedFiles = Array.isArray(input.ownedFiles) ? input.ownedFiles.filter(
@@ -15801,7 +15801,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
           if (!launchGate.ok) return jsonResult4({ ...launchGate, stepKey: key });
           const objective = typeof input.objective === "string" && input.objective.trim() ? input.objective.trim() : launchStore.steps[key]?.objective ?? "";
           if (!objective) return jsonResult4({ ok: false, error: "objective is required" });
-          const targetBaseAgent = typeof input.baseAgent === "string" && input.baseAgent.trim() ? input.baseAgent.trim().replace(/^@/, "") : input.readOnly === true ? "apollo" : "hermes";
+          const targetBaseAgent = typeof input.baseAgent === "string" && input.baseAgent.trim() ? input.baseAgent.trim().replace(/^@/, "") : input.readOnly === true ? "apollo" : "brontes";
           const delegationDenial = enforceCallerTargetMatrix(
             context,
             targetBaseAgent,
@@ -19001,7 +19001,7 @@ var ACTION_TOKENS = /* @__PURE__ */ new Set([
 var AGENT_KEYWORDS = Object.freeze({
   athena: ["plan", "planning", "architecture", "architect", "strategy", "spec", "requirements"],
   apollo: ["investigate", "investigation", "research", "discovery", "explore", "find", "search"],
-  hermes: [
+  brontes: [
     "api",
     "backend",
     "fastapi",
@@ -19598,7 +19598,7 @@ var AGENT_SKILL_FALLBACK = Object.freeze({
   athena: ["spec-driven-development", "verification-planning"],
   apollo: ["codemap"],
   themis: ["code-review-checklist", "security-hardening"],
-  hermes: ["incremental-implementation", "tdd-with-agents"],
+  brontes: ["incremental-implementation", "tdd-with-agents"],
   aphrodite: ["incremental-implementation", "visual-review-pipeline"],
   demeter: ["incremental-implementation", "tdd-with-agents"],
   iris: ["artifact-management", "git-workflow-and-versioning", "memory-bank"]
@@ -19681,7 +19681,7 @@ function localDecisionForTest(request, policy, reasonCode) {
   };
 }
 var DOMAIN_LEXICON = [
-  ["hermes", /\b(backend|api|endpoint|rest|graphql|microservice|server|servidor|webhook)\b/i],
+  ["brontes", /\b(backend|api|endpoint|rest|graphql|microservice|server|servidor|webhook)\b/i],
   ["demeter", /\b(database|schema|migration|sql|postgres|sqlite|banco de dados|persist)\w*/i],
   ["aphrodite", /\b(frontend|ui|dashboard|tela|component|componente|layout|acessibilidade)\b/i],
   [
@@ -20799,7 +20799,7 @@ function isDelegationAllowed(callerAgent, targetAgent, permissionTask, options) 
   }
   if (!PANTHEON_AGENTS.has(caller)) return false;
   if (caller === "zeus") return true;
-  return (caller === "athena" || caller === "hermes") && target === "apollo";
+  return (caller === "athena" || caller === "brontes") && target === "apollo";
 }
 function targetFromTool(tool2, args) {
   if (args === null || typeof args !== "object") return void 0;
@@ -20995,7 +20995,7 @@ function createEnforcementGuard(input) {
     if (!blockedTools.has(hook.tool)) return;
     if (!input.getReadOnlySessions().has(hook.sessionID)) return;
     throw new Error(
-      `${prefix}: session ${hook.sessionID} is READ-ONLY \u2014 tool "${hook.tool}" is denied. This session was delegated for investigation only (read-only agent); it cannot modify files, run commands, or spawn subagents. If a write result is needed, dispatch a write-capable agent (e.g. hermes, aphrodite) with native task() instead.`
+      `${prefix}: session ${hook.sessionID} is READ-ONLY \u2014 tool "${hook.tool}" is denied. This session was delegated for investigation only (read-only agent); it cannot modify files, run commands, or spawn subagents. If a write result is needed, dispatch a write-capable agent (e.g. brontes, aphrodite) with native task() instead.`
     );
   };
 }
@@ -31262,7 +31262,7 @@ ${layers.history.map((h) => h.trim()).join("\n\n")}`
 
 // src/pantheon/reproduction-gate.ts
 var MUTATING_TOOLS = /* @__PURE__ */ new Set(["edit", "write", "hashline_edit", "ast_rewrite", "patch"]);
-var BUGFIX_GATED_AGENTS = /* @__PURE__ */ new Set(["hermes"]);
+var BUGFIX_GATED_AGENTS = /* @__PURE__ */ new Set(["brontes"]);
 function isTestOrReproFile(filePath) {
   const norm = filePath.replace(/\\/g, "/").toLowerCase();
   if (!norm) return false;
@@ -38058,7 +38058,7 @@ function createReviewVerdictTool(sessionDomain, options) {
         summary: { type: "string", description: "Concise review verdict summary" },
         targetAgent: {
           type: "string",
-          description: "Specialist agent responsible for remediation (e.g. hermes, aphrodite)"
+          description: "Specialist agent responsible for remediation (e.g. brontes, aphrodite)"
         },
         stepKey: { type: "string", description: "Optional associated step-ledger key" },
         reviewId: {
@@ -38129,7 +38129,7 @@ function createReviewVerdictTool(sessionDomain, options) {
       const canApprove = reconciled.canApprove;
       const intentMismatch = reconciled.intentMismatch;
       const reconciliationBlockReason = shouldEnforceReconciliation || rawVerdict === "BLOCK" ? reconciled.blockReason : void 0;
-      const targetAgent = typeof input.targetAgent === "string" && input.targetAgent.trim() ? input.targetAgent.trim().replace(/^@/, "") : "hermes";
+      const targetAgent = typeof input.targetAgent === "string" && input.targetAgent.trim() ? input.targetAgent.trim().replace(/^@/, "") : "brontes";
       const findings = normalizeFindings(input.findings);
       const ctxRec = context ?? {};
       const sessionID = typeof ctxRec.sessionID === "string" ? ctxRec.sessionID : void 0;
@@ -38378,7 +38378,7 @@ function createStrategyTool(fallbackDir) {
         task: { type: "string", description: "Task text used to rank playbook excerpt rules" },
         strategyId: {
           type: "string",
-          description: 'Stable strategy identity (e.g. "hermes:feature" or a decomposition name)'
+          description: 'Stable strategy identity (e.g. "brontes:feature" or a decomposition name)'
         },
         agent: { type: "string", description: "Owning specialist agent" },
         success: { type: "boolean", description: "Whether the step succeeded" },

@@ -17,7 +17,7 @@
  *     "source": "cli",
  *     "updated_at": "2026-08-02T12:00:00.000Z",
  *     "overrides": {
- *       "agents":    { "hermes": { "model": "...", "variant": "high" } },
+ *       "agents":    { "brontes": { "model": "...", "variant": "high" } },
  *       "providers": { "deepseek": { "baseURL": "...", "apiKeyEnv": "..." } }
  *     }
  *   }

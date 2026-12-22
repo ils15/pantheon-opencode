@@ -12,7 +12,7 @@
     {
       "id": "T1",
       "title": "Especificar modelo de métricas e testes unitários",
-      "specialist": "@hermes",
+      "specialist": "@brontes",
       "touches": ["src/server/metrics.mjs", "tests/metrics-api.test.mjs"],
       "depends_on": [],
       "parallel_safe": true,
@@ -25,7 +25,7 @@
     {
       "id": "T2",
       "title": "Implementar rotas HTTP e streaming CSV",
-      "specialist": "@hermes",
+      "specialist": "@brontes",
       "touches": ["src/server/index.mjs"],
       "depends_on": ["T1"],
       "parallel_safe": false,

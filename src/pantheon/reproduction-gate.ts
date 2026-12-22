@@ -1,7 +1,7 @@
 /**
  * Mandatory Fault-Localization & Reproduction Gate (`reproduction-gate.ts`).
  *
- * When a `@hermes` implementer runs inside a `bugfix` Step-Ledger
+ * When a `@brontes` implementer runs inside a `bugfix` Step-Ledger
  * task (`taskType === 'bugfix'`), blocks production source edits until a
  * failing reproduction test (`exitCode !== 0`) has been recorded via
  * `pantheon_step_ledger(action="record_reproduction", ...)`. Editing test or
@@ -12,7 +12,7 @@ import { getSharedBus } from './bus.ts'
 import { readStepLedger, type StepLedgerEntry } from './step-ledger.ts'
 
 const MUTATING_TOOLS = new Set(['edit', 'write', 'hashline_edit', 'ast_rewrite', 'patch'])
-const BUGFIX_GATED_AGENTS = new Set(['hermes'])
+const BUGFIX_GATED_AGENTS = new Set(['brontes'])
 
 export interface ReproductionGateVerdict {
   readonly allowed: boolean

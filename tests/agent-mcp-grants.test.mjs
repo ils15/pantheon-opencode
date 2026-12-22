@@ -46,7 +46,7 @@ const EXPECTED_AGENT_MCP_GRANTS = {
     'pantheon-memory': ['memory_search'],
     'pantheon-resources': 'all',
   },
-  hermes: {
+  brontes: {
     'pantheon-code-mode': ['execute_code_script'],
     'pantheon-memory': ['memory_search'],
     'pantheon-resources': 'all',

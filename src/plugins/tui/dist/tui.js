@@ -11514,7 +11514,7 @@ const AGENT_MODEL_IDS = Object.freeze([
 	"zeus",
 	"athena",
 	"apollo",
-	"hermes",
+	"brontes",
 	"aphrodite",
 	"demeter",
 	"themis",
@@ -16978,7 +16978,7 @@ function collectDispatch(context, sessionID, options = {}) {
 	}
 	return entries.sort((a, b) => compareDelegations(a.view, b.view));
 }
-/** Agent handle from a child title like `Fix login (@hermes subagent)`. */
+/** Agent handle from a child title like `Fix login (@brontes subagent)`. */
 function agentFromChildTitle(title) {
 	if (!title) return null;
 	const mention = /@([a-zA-Z0-9_-]+)/.exec(title);
@@ -17510,7 +17510,7 @@ function dispatchPanelCell(value, width) {
 	const text = typeof value === "string" ? value.trim() : "";
 	return padCell(text === "" ? "—" : text, cells);
 }
-/** One list row: `⠋ hermes       plan   $0.09  14m34s`. The agent cell absorbs
+/** One list row: `⠋ brontes       plan   $0.09  14m34s`. The agent cell absorbs
 *  the width difference (down to `DISPATCH_PANEL_MIN_AGENT_WIDTH`), so a narrow
 *  panel truncates the label rather than the numbers; the cost column grows by
 *  itself for a sub-cent value so the row never spends more than its budget.

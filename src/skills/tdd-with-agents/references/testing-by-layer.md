@@ -8,7 +8,7 @@ proportional rules, coverage rules, and workflow stay in `SKILL.md`.
 
 ## Testing by Layer
 
-### Backend (Hermes)
+### Backend (Brontes)
 ```python
 # Unit: service logic
 def test_calculate_discount_applies_percentage():
@@ -54,7 +54,7 @@ def test_migration_rollback_drops_table():
 
 | Agent | Tests |
 |-------|-------|
-| **Hermes** | Unit + integration for FastAPI endpoints, services, middleware |
+| **Brontes** | Unit + integration for FastAPI endpoints, services, middleware |
 | **Aphrodite** | Component behavior tests with React Testing Library |
 | **Demeter** | Migration upgrade/downgrade, query correctness |
 | **Themis** | Reviews the changed surface, relevant edge/error cases, and applicable repository coverage requirements; always review sensitive/material changes |

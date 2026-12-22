@@ -227,8 +227,8 @@ console.log(`  Presets defined: ${Object.keys(presetDefs).length}`)
 // G. Delegation Matrix Invariants (B1 — Zeus strict + read-only exceptions)
 console.log(`\n  Delegation matrix invariants:`)
 
-// G1. can_delegate: true only for zeus, athena (→apollo), hermes (→apollo)
-const CAN_DELEGATE_AGENTS = ['zeus', 'athena', 'hermes']
+// G1. can_delegate: true only for zeus, athena (→apollo), brontes (→apollo)
+const CAN_DELEGATE_AGENTS = ['zeus', 'athena', 'brontes']
 for (const [name, agentInfo] of Object.entries(routing.agents || {})) {
   if (agentInfo.can_delegate === true) {
     check(
@@ -249,8 +249,8 @@ for (const [name, agentInfo] of Object.entries(routing.agents || {})) {
   }
 }
 
-// G4. athena and hermes can only delegate to apollo (read-only exception)
-for (const agentName of ['athena', 'hermes']) {
+// G4. athena and brontes can only delegate to apollo (read-only exception)
+for (const agentName of ['athena', 'brontes']) {
   const agentInfo = routing.agents[agentName]
   if (agentInfo) {
     const delegates = agentInfo.subagent_can_delegate_to || []
@@ -316,7 +316,7 @@ for (const [name, agentInfo] of Object.entries(routing.agents || {})) {
 const EXPECTED_TASK_PERMISSIONS = {
   zeus: { '*': 'allow' },
   athena: { '*': 'deny', apollo: 'allow' },
-  hermes: { '*': 'deny', apollo: 'allow' },
+  brontes: { '*': 'deny', apollo: 'allow' },
   themis: { '*': 'deny' },
   aphrodite: { '*': 'deny' },
   demeter: { '*': 'deny' },

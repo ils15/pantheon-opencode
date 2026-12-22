@@ -92,7 +92,7 @@ Use RED → GREEN → REFACTOR for behavior-changing implementation where a mean
 
 | Action / trigger | Reference |
 |---|---|
-| Writing tests for a specific layer (Hermes/Aphrodite/Demeter) or assigning per-agent test duties | [references/testing-by-layer.md](references/testing-by-layer.md) |
+| Writing tests for a specific layer (Brontes/Aphrodite/Demeter) or assigning per-agent test duties | [references/testing-by-layer.md](references/testing-by-layer.md) |
 | When risk or surface warrants E2E, load, contract, mutation, or visual-regression testing | [references/advanced-testing-patterns.md](references/advanced-testing-patterns.md) |
 
 A missing reference interrupts the action — read nothing in its place, never improvise from memory.

@@ -137,7 +137,7 @@ async function main() {
       const record: BackgroundJobRecord = {
         taskID: 'test-atomic',
         parentSessionID: 'ses_1',
-        agent: 'hermes',
+        agent: 'brontes',
         description: 'Atomic test',
         state: 'completed',
         timedOut: false,
@@ -191,7 +191,7 @@ async function main() {
       await adapter.saveJob({
         taskID: 'job-b',
         parentSessionID: 's1',
-        agent: 'hermes',
+        agent: 'brontes',
         description: 'Job B',
         state: 'running',
         timedOut: false,
@@ -295,7 +295,7 @@ async function main() {
       await adapter.saveJob({
         taskID: 'delete-me',
         parentSessionID: 's1',
-        agent: 'hermes',
+        agent: 'brontes',
         description: 'Delete me',
         state: 'completed',
         timedOut: false,

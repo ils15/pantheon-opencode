@@ -47,8 +47,8 @@ function validPlan(slug, overrides = {}) {
     out_of_scope: [],
     tasks: [
       { id: 'T01', title: 'Design token flow', state: 'done', agent: 'athena', phase: 1 },
-      { id: 'T02', title: 'Implement handler', state: 'in_progress', agent: 'hermes', phase: 1 },
-      { id: 'T03', title: 'Add rate limit', state: 'blocked', agent: 'hermes', phase: 2 },
+      { id: 'T02', title: 'Implement handler', state: 'in_progress', agent: 'brontes', phase: 1 },
+      { id: 'T03', title: 'Add rate limit', state: 'blocked', agent: 'brontes', phase: 2 },
     ],
     metadata: {
       created_at: '2026-01-01T00:00:00.000Z',

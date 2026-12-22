@@ -153,7 +153,7 @@ test('pantheon_review_verdict emits bus event and routes bounded SessionSyntheti
           {
             verdict: 'BLOCK',
             summary: 'Missing null guard in auth callback',
-            targetAgent: 'hermes',
+            targetAgent: 'brontes',
             findings: [
               { severity: 'critical', file: 'src/auth.ts', message: 'Unhandled null user' },
             ],
@@ -186,13 +186,13 @@ test('pantheon_review_verdict emits bus event and routes bounded SessionSyntheti
 
     // Bounded at 2 per session+agent so a third consecutive BLOCK stops auto-looping
     await tool.execute(
-      { verdict: 'BLOCK', summary: 'Still failing', targetAgent: 'hermes' },
+      { verdict: 'BLOCK', summary: 'Still failing', targetAgent: 'brontes' },
       { sessionID: 'ses_review_1', agent: 'themis', directory: dir },
     )
     const res3 = JSON.parse(
       (
         await tool.execute(
-          { verdict: 'BLOCK', summary: 'Still failing x3', targetAgent: 'hermes' },
+          { verdict: 'BLOCK', summary: 'Still failing x3', targetAgent: 'brontes' },
           { sessionID: 'ses_review_1', agent: 'themis', directory: dir },
         )
       ).output,
@@ -214,7 +214,7 @@ test('reproduction gate blocks production edits in bugfix steps until a failing 
         action: 'init_step',
         stepKey: 'fix-login-500',
         objective: 'Fix login null crash',
-        agent: 'hermes',
+        agent: 'brontes',
         taskType: 'bugfix',
       },
       { directory: dir },
@@ -224,7 +224,7 @@ test('reproduction gate blocks production edits in bugfix steps until a failing 
     const allowTest = evaluateReproductionGate({
       cwd: dir,
       tool: 'write',
-      agent: 'hermes',
+      agent: 'brontes',
       args: { filePath: join(dir, 'tests', 'login.test.ts') },
     })
     assert.equal(allowTest.allowed, true)
@@ -233,7 +233,7 @@ test('reproduction gate blocks production edits in bugfix steps until a failing 
     const blockProd = evaluateReproductionGate({
       cwd: dir,
       tool: 'hashline_edit',
-      agent: 'hermes',
+      agent: 'brontes',
       args: { file: 'src/login.ts' },
     })
     assert.equal(blockProd.allowed, false)
@@ -274,7 +274,7 @@ test('reproduction gate blocks production edits in bugfix steps until a failing 
     const allowProd = evaluateReproductionGate({
       cwd: dir,
       tool: 'hashline_edit',
-      agent: 'hermes',
+      agent: 'brontes',
       args: { file: 'src/login.ts' },
     })
     assert.equal(allowProd.allowed, true)

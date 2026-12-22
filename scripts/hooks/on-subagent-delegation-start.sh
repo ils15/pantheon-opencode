@@ -168,7 +168,7 @@ fi
 declare -A TIER_MAP
 TIER_MAP[athena]="premium"
 TIER_MAP[themis]="premium"
-TIER_MAP[hermes]="default"
+TIER_MAP[brontes]="default"
 TIER_MAP[aphrodite]="default"
 TIER_MAP[demeter]="default"
 TIER_MAP[zeus]="default"

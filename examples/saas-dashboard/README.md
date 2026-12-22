@@ -10,7 +10,7 @@ Cada parte deste repositório foi produzida e validada pelo especialista corresp
 
 * **⚡ @zeus:** Coordenou as etapas e mediou as decisões de negócio.
 * **🏛️ @athena:** Desenhou a arquitetura do plano Deepwork em `.pantheon/deepwork/PLAN_001_metrics-dashboard/`.
-* **✉️ @hermes:** Implementou o servidor HTTP (`src/server/index.mjs`), o serviço de streaming de CSV (`src/server/metrics.mjs`) e a suíte de testes automatizados (`tests/metrics-api.test.mjs`).
+* **✉️ @brontes:** Implementou o servidor HTTP (`src/server/index.mjs`), o serviço de streaming de CSV (`src/server/metrics.mjs`) e a suíte de testes automatizados (`tests/metrics-api.test.mjs`).
 * **🎨 @aphrodite:** Criou o componente React acessível (`src/client/MetricsDashboard.jsx`) com Tailwind CSS e conformidade WCAG AA.
 * **⚖️ @themis:** Conduziu a auditoria de qualidade e segurança emitindo o veredicto `PASS`.
 

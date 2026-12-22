@@ -318,7 +318,7 @@ describe('execution plan generation', () => {
       validManifest({
         stages: [
           { id: 'a', agent: 'zeus', depends_on: [] },
-          { id: 'b', agent: 'hermes', depends_on: ['a'] },
+          { id: 'b', agent: 'brontes', depends_on: ['a'] },
           { id: 'c', archetype: 'hotfix', depends_on: ['a'] },
           { id: 'd', agent: 'themis', depends_on: ['b', 'c'] },
         ],

@@ -22,10 +22,10 @@ Sim! Tanto a memória SQLite FTS5 (`.pantheon/memory/memory.db`) quanto o visual
 O ambiente totalmente suportado hoje no Windows é rodar via **WSL2 (Linux)** (inclusive conectando o OpenCode Desktop ao workspace WSL2). No Windows nativo (`win32`) sem WSL2 há limitações conhecidas por chamadas POSIX e shell `/bin/bash`; veja [Plataformas](../docs/PLATFORMS.md).
 
 ### 6. Por que o `@zeus` não edita código diretamente?
-O Zeus é o orquestrador central (fail-closed: sem acesso de escrita ou shell direto). Ele analisa o pedido, planeja com `@athena`/`@apollo` e delega a execução para especialistas (`@hermes`, `@aphrodite`, `@demeter`) ou workers efêmeros, com revisão da `@themis`.
+O Zeus é o orquestrador central (fail-closed: sem acesso de escrita ou shell direto). Ele analisa o pedido, planeja com `@athena`/`@apollo` e delega a execução para especialistas (`@brontes`, `@aphrodite`, `@demeter`) ou workers efêmeros, com revisão da `@themis`.
 
 ### 7. Como resolver um bug urgente rapidamente sem planejamento longo?
-Peça ao **`@zeus`** um worker efêmero de `hotfix` (agente base `hermes`) para a fatia isolada:
+Peça ao **`@zeus`** um worker efêmero de `hotfix` (agente base `brontes`) para a fatia isolada:
 
 ```text
 @zeus corrija o typo na mensagem de erro do arquivo auth.ts usando um worker hotfix
