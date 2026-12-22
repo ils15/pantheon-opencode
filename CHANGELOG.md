@@ -13,6 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+### Added
+- **docs** — architecture evolution proposal (pt-BR): maturity, comparison with current tools, alternatives and roadmap
+
 ## [v2.9.0] - 2026-12-22
 
 ### Added
