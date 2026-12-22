@@ -2459,7 +2459,7 @@ function wireCockpitBusRecorder(workspaceDir) {
 }
 
 // src/pantheon/cockpit-http.ts
-import { createHash as createHash7, timingSafeEqual } from "node:crypto";
+import { createHash as createHash8, timingSafeEqual } from "node:crypto";
 import { readFileSync as readFileSync16 } from "node:fs";
 import { createServer } from "node:http";
 import { basename as basename6, resolve as resolve15 } from "node:path";
@@ -10666,6 +10666,261 @@ function backupAndRemovePath(target, backupScopeRoot, deleted, dryRun = false) {
   return true;
 }
 
+// src/pantheon/memory-embeddings.ts
+import { createHash as createHash4 } from "node:crypto";
+var MEMORY_EMBEDDINGS_TABLE = "memory_embeddings_v2";
+var DEFAULT_EMBEDDING_VERSION = 1;
+var DEFAULT_EMBEDDING_DIMENSIONS = 512;
+var DEFAULT_EMBEDDING_TIMEOUT_MS = 5e3;
+var DEFAULT_RRF_K = 60;
+var EMBEDDING_PROVIDER_ENDPOINTS = Object.freeze({
+  openrouter: "https://openrouter.ai/api/v1/embeddings",
+  "opencode-go": "https://opencode.ai/inference/go/openai/v1/embeddings"
+});
+var ALLOWED_EMBEDDING_MODELS = Object.freeze({
+  openrouter: Object.freeze([
+    "qwen/qwen3-embedding-8b",
+    "perplexity/pplx-embed-v1-0.6b",
+    "mongodb/voyage-code-4",
+    "openai/text-embedding-3-small",
+    "baai/bge-m3"
+  ]),
+  "opencode-go": Object.freeze([
+    "qwen3-embedding-8b",
+    "text-embedding-3-small",
+    "gemini-embedding-2"
+  ])
+});
+function computeContentHash(text2) {
+  return createHash4("sha256").update(text2, "utf8").digest("hex");
+}
+function isAllowedEmbeddingModel(provider, modelId) {
+  return ALLOWED_EMBEDDING_MODELS[provider]?.includes(modelId) ?? false;
+}
+function l2Normalize(input) {
+  const out = new Float32Array(input.length);
+  let sumSq = 0;
+  for (let i = 0; i < input.length; i++) {
+    const v = input[i] ?? 0;
+    if (!Number.isFinite(v)) return new Float32Array(input.length);
+    sumSq += v * v;
+  }
+  const norm = Math.sqrt(sumSq);
+  if (norm === 0 || !Number.isFinite(norm)) return out;
+  for (let i = 0; i < input.length; i++) {
+    out[i] = (input[i] ?? 0) / norm;
+  }
+  return out;
+}
+function truncateAndNormalize(input, targetDimensions) {
+  const len = targetDimensions !== void 0 && targetDimensions > 0 && targetDimensions < input.length ? targetDimensions : input.length;
+  const slice = input instanceof Float32Array ? input.subarray(0, len) : input.slice(0, len);
+  return l2Normalize(slice);
+}
+function decodeBase64Float32(encoded) {
+  const buf = Buffer.from(encoded, "base64");
+  if (buf.byteLength === 0 || buf.byteLength % 4 !== 0) {
+    throw new RangeError("Invalid base64 Float32 embedding payload length");
+  }
+  const copy = new Uint8Array(buf.byteLength);
+  copy.set(buf);
+  return new Float32Array(copy.buffer);
+}
+function cosineSimilarityNormalized(a, b) {
+  if (a.length !== b.length || a.length === 0) return 0;
+  let dot = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot += (a[i] ?? 0) * (b[i] ?? 0);
+  }
+  return dot;
+}
+function float32ToBlob(vector) {
+  return new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength);
+}
+function blobToFloat32(blob) {
+  const copy = new Uint8Array(blob.byteLength);
+  copy.set(blob);
+  return new Float32Array(copy.buffer);
+}
+function ensureMemoryEmbeddingsV2Schema(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS ${MEMORY_EMBEDDINGS_TABLE} (
+      namespace TEXT NOT NULL,
+      memory_id TEXT NOT NULL,
+      model_id TEXT NOT NULL,
+      dimensions INTEGER NOT NULL,
+      content_hash TEXT NOT NULL,
+      embedding_version INTEGER NOT NULL,
+      updated_at TEXT NOT NULL,
+      vector BLOB NOT NULL,
+      PRIMARY KEY (namespace, memory_id, model_id, dimensions, embedding_version)
+    );
+    CREATE INDEX IF NOT EXISTS idx_memory_embeddings_v2_lookup
+      ON ${MEMORY_EMBEDDINGS_TABLE} (namespace, model_id, dimensions, embedding_version);
+  `);
+}
+function getStoredEmbeddingHash(db, key) {
+  const version = key.embeddingVersion ?? DEFAULT_EMBEDDING_VERSION;
+  const row = db.prepare(
+    `SELECT content_hash FROM ${MEMORY_EMBEDDINGS_TABLE}
+       WHERE namespace = ? AND memory_id = ? AND model_id = ? AND dimensions = ? AND embedding_version = ?`
+  ).get(key.namespace, key.memoryId, key.modelId, key.dimensions, version);
+  return row?.content_hash ?? null;
+}
+function upsertMemoryEmbeddingV2(db, entry) {
+  const version = entry.embeddingVersion ?? DEFAULT_EMBEDDING_VERSION;
+  const normalized = l2Normalize(entry.vector);
+  const dimensions = normalized.length;
+  const updatedAt = entry.updatedAt ?? (/* @__PURE__ */ new Date()).toISOString();
+  db.prepare(
+    `INSERT INTO ${MEMORY_EMBEDDINGS_TABLE}
+       (namespace, memory_id, model_id, dimensions, content_hash, embedding_version, updated_at, vector)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(namespace, memory_id, model_id, dimensions, embedding_version)
+     DO UPDATE SET
+       content_hash = excluded.content_hash,
+       updated_at = excluded.updated_at,
+       vector = excluded.vector`
+  ).run(
+    entry.namespace,
+    entry.memoryId,
+    entry.modelId,
+    dimensions,
+    entry.contentHash,
+    version,
+    updatedAt,
+    float32ToBlob(normalized)
+  );
+  return {
+    memoryId: entry.memoryId,
+    namespace: entry.namespace,
+    modelId: entry.modelId,
+    dimensions,
+    contentHash: entry.contentHash,
+    embeddingVersion: version,
+    updatedAt
+  };
+}
+function searchMemoryEmbeddingsV2(db, query) {
+  const version = query.embeddingVersion ?? DEFAULT_EMBEDDING_VERSION;
+  const limit = query.limit ?? 20;
+  const normalizedQuery = truncateAndNormalize(query.queryVector, query.dimensions);
+  const dims = normalizedQuery.length;
+  if (dims === 0) return [];
+  const sql = query.namespace ? `SELECT memory_id, vector FROM ${MEMORY_EMBEDDINGS_TABLE}
+       WHERE namespace = ? AND model_id = ? AND dimensions = ? AND embedding_version = ?` : `SELECT memory_id, vector FROM ${MEMORY_EMBEDDINGS_TABLE}
+       WHERE model_id = ? AND dimensions = ? AND embedding_version = ?`;
+  const params = query.namespace ? [query.namespace, query.modelId, dims, version] : [query.modelId, dims, version];
+  const rows = db.prepare(sql).all(...params);
+  const scored = [];
+  for (const row of rows) {
+    const vec = blobToFloat32(row.vector);
+    if (vec.length !== dims) continue;
+    scored.push({ id: row.memory_id, score: cosineSimilarityNormalized(normalizedQuery, vec) });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, limit);
+}
+function reciprocalRankFusion(rankings, options = {}) {
+  const k = options.k ?? DEFAULT_RRF_K;
+  const limit = options.limit ?? 20;
+  const scores = /* @__PURE__ */ new Map();
+  for (const list of rankings) {
+    for (let rank = 0; rank < list.length; rank++) {
+      const item = list[rank];
+      if (!item) continue;
+      scores.set(item.id, (scores.get(item.id) ?? 0) + 1 / (k + rank + 1));
+    }
+  }
+  return Array.from(scores.entries()).map(([id, score]) => ({ id, score })).sort((a, b) => b.score - a.score).slice(0, limit);
+}
+async function fetchEmbeddings(inputs, config, fetchImpl = globalThis.fetch) {
+  if (!config.egressConsent) {
+    return { ok: false, fallbackReason: "consent-denied" };
+  }
+  if (!config.apiKey || config.apiKey.trim().length === 0) {
+    return { ok: false, fallbackReason: "missing-api-key" };
+  }
+  if (!isAllowedEmbeddingModel(config.provider, config.modelId)) {
+    return {
+      ok: false,
+      fallbackReason: "unsupported-model",
+      detail: `${config.provider}/${config.modelId}`
+    };
+  }
+  const endpoint = EMBEDDING_PROVIDER_ENDPOINTS[config.provider];
+  const body = {
+    model: config.modelId,
+    input: inputs,
+    encoding_format: "base64"
+  };
+  if (config.dimensions !== void 0 && config.dimensions > 0) {
+    body.dimensions = config.dimensions;
+  }
+  if (config.provider === "openrouter" && config.zdr !== false) {
+    body.provider = { data_collection: "deny", zdr: true };
+  }
+  const controller = new AbortController();
+  const timeoutMs = config.timeoutMs ?? DEFAULT_EMBEDDING_TIMEOUT_MS;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const startedAt = performance.now();
+  try {
+    const response = await fetchImpl(endpoint, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${config.apiKey}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal
+    });
+    const latencyMs = performance.now() - startedAt;
+    if (!response.ok) {
+      return {
+        ok: false,
+        fallbackReason: "http-error",
+        detail: `HTTP ${response.status}`
+      };
+    }
+    const payload = await response.json();
+    if (!Array.isArray(payload.data) || payload.data.length !== inputs.length) {
+      return { ok: false, fallbackReason: "invalid-response" };
+    }
+    const sorted = [...payload.data].sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+    const vectors = [];
+    for (const row of sorted) {
+      const raw = row.embedding;
+      if (typeof raw === "string") {
+        vectors.push(truncateAndNormalize(decodeBase64Float32(raw), config.dimensions));
+      } else if (Array.isArray(raw)) {
+        vectors.push(truncateAndNormalize(raw, config.dimensions));
+      } else {
+        return { ok: false, fallbackReason: "invalid-response" };
+      }
+    }
+    const dims = vectors[0]?.length ?? 0;
+    return {
+      ok: true,
+      vectors,
+      modelId: typeof payload.model === "string" ? payload.model : config.modelId,
+      dimensions: dims,
+      latencyMs,
+      ...typeof payload.usage?.prompt_tokens === "number" ? { inputTokens: payload.usage.prompt_tokens } : {}
+    };
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      return { ok: false, fallbackReason: "timeout" };
+    }
+    return {
+      ok: false,
+      fallbackReason: "network-error",
+      detail: error instanceof Error ? error.message : String(error)
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // src/pantheon/memory-federation.ts
 import { existsSync as existsSync12, readFileSync as readFileSync11, realpathSync as realpathSync7 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
@@ -10815,7 +11070,7 @@ function getFederatedStats(primaryWorkspaceDir, options = {}) {
 }
 
 // src/pantheon/memory-store.mjs
-import { createHash as createHash4 } from "node:crypto";
+import { createHash as createHash5 } from "node:crypto";
 import {
   existsSync as existsSync13,
   mkdirSync as mkdirSync7,
@@ -11019,7 +11274,7 @@ function storeMemoryEntry(db, input) {
       nowIso
     );
     if (eventId !== null) {
-      const digest = createHash4("sha256").update(value, "utf8").digest("hex");
+      const digest = createHash5("sha256").update(value, "utf8").digest("hex");
       db.prepare(
         `INSERT INTO memory_events (namespace, event_id, key, value_digest, created_at)
          VALUES (?, ?, ?, ?, ?)`
@@ -11564,6 +11819,26 @@ function buildMemoryFtsQuery(rawQuery) {
     return word.length >= MEMORY_FTS_MIN_PREFIX_LEN ? `"${escaped}"*` : `"${escaped}"`;
   }).join(" OR ");
 }
+var FLAG_ENABLED = /* @__PURE__ */ new Set(["1", "true", "on", "yes"]);
+function readMemoryEmbeddingConfig(env = process.env) {
+  const flag = (env.PANTHEON_MEMORY_EMBEDDINGS ?? "").trim().toLowerCase();
+  const consent = (env.PANTHEON_MEMORY_EMBEDDINGS_CONSENT ?? "").trim().toLowerCase();
+  if (!FLAG_ENABLED.has(flag) || !FLAG_ENABLED.has(consent)) return null;
+  const providerRaw = (env.PANTHEON_MEMORY_EMBEDDINGS_PROVIDER ?? "openrouter").trim();
+  const provider = providerRaw === "opencode-go" ? "opencode-go" : "openrouter";
+  const modelId = (env.PANTHEON_MEMORY_EMBEDDINGS_MODEL ?? "").trim() || (provider === "opencode-go" ? "qwen3-embedding-8b" : "qwen/qwen3-embedding-8b");
+  const dimsRaw = Number((env.PANTHEON_MEMORY_EMBEDDINGS_DIMS ?? "").trim());
+  const dimensions = Number.isInteger(dimsRaw) && dimsRaw > 0 ? dimsRaw : DEFAULT_EMBEDDING_DIMENSIONS;
+  const apiKey = provider === "opencode-go" ? env.OPENCODE_API_KEY ?? env.OPENCODE_GO_API_KEY : env.OPENROUTER_API_KEY;
+  if (!apiKey || apiKey.trim().length === 0) return null;
+  return {
+    provider,
+    modelId,
+    dimensions,
+    egressConsent: true,
+    apiKey: apiKey.trim()
+  };
+}
 function isSafeSegment2(value) {
   return typeof value === "string" && SAFE_SEGMENT_RE3.test(value) && value !== "." && value !== ".." && !value.includes("..") && !value.includes("/") && !value.includes("\\");
 }
@@ -11667,6 +11942,35 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
               existing_key: result.existing_key,
               event_id: result.event_id
             });
+          }
+          const embeddingConfig = readMemoryEmbeddingConfig();
+          if (embeddingConfig !== null && !result.replayed && typeof input.value === "string") {
+            try {
+              const db2 = getMemoryDb(cwd);
+              ensureMemoryEmbeddingsV2Schema(db2);
+              const dims = embeddingConfig.dimensions ?? DEFAULT_EMBEDDING_DIMENSIONS;
+              const contentHash = computeContentHash(input.value);
+              const existingHash = getStoredEmbeddingHash(db2, {
+                namespace: result.namespace,
+                memoryId: result.key,
+                modelId: embeddingConfig.modelId,
+                dimensions: dims
+              });
+              if (existingHash !== contentHash) {
+                const embedded = await fetchEmbeddings([input.value], embeddingConfig);
+                const vector = embedded.ok ? embedded.vectors[0] : void 0;
+                if (vector !== void 0) {
+                  upsertMemoryEmbeddingV2(db2, {
+                    namespace: result.namespace,
+                    memoryId: result.key,
+                    modelId: embeddingConfig.modelId,
+                    contentHash,
+                    vector
+                  });
+                }
+              }
+            } catch {
+            }
           }
           return jsonResult3(
             result.replayed ? {
@@ -11803,13 +12107,60 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
             params.push(limit);
             localRows = db.prepare(sql).all(...params);
           }
+          let retrievalMode = matchedFts ? "fts5" : "like";
+          const embeddingConfig = readMemoryEmbeddingConfig();
+          if (embeddingConfig !== null) {
+            try {
+              ensureMemoryEmbeddingsV2Schema(db);
+              const embedded = await fetchEmbeddings([rawQuery], embeddingConfig);
+              const queryVector = embedded.ok ? embedded.vectors[0] : void 0;
+              if (queryVector !== void 0) {
+                const semanticHits = searchMemoryEmbeddingsV2(db, {
+                  queryVector,
+                  modelId: embeddingConfig.modelId,
+                  dimensions: embeddingConfig.dimensions,
+                  ...ns ? { namespace: ns } : {},
+                  limit: Math.max(limit * 2, 20)
+                });
+                if (semanticHits.length > 0) {
+                  const rowByKey = /* @__PURE__ */ new Map();
+                  const lexicalRanking = localRows.map((row, idx) => {
+                    const id = String(row.key ?? `row-${idx}`);
+                    rowByKey.set(id, row);
+                    return { id, score: localRows.length - idx };
+                  });
+                  const fused = reciprocalRankFusion([lexicalRanking, semanticHits], { limit });
+                  const fusedRows = [];
+                  for (const item of fused) {
+                    let row = rowByKey.get(item.id);
+                    if (row === void 0) {
+                      const lookupSql = ns ? `SELECT namespace, key, value, metadata, created_at FROM memories WHERE namespace = ? AND key = ? AND ${NOT_EXPIRED_SQL2} LIMIT 1` : `SELECT namespace, key, value, metadata, created_at FROM memories WHERE key = ? AND ${NOT_EXPIRED_SQL2} LIMIT 1`;
+                      const lookupParams = ns ? [ns, item.id, nowIso] : [item.id, nowIso];
+                      row = db.prepare(lookupSql).get(...lookupParams);
+                    }
+                    if (row !== void 0) fusedRows.push(row);
+                  }
+                  if (fusedRows.length > 0) {
+                    localRows = fusedRows;
+                    retrievalMode = "hybrid-rrf";
+                  }
+                }
+              }
+            } catch {
+            }
+          }
           const remaining = Math.max(0, limit - localRows.length);
           const peerRows = useFederated && remaining > 0 ? searchFederatedMemories(cwd, rawQuery, {
             ...ns ? { namespace: ns } : {},
             limit: remaining
           }) : [];
           const combined = [...localRows, ...peerRows];
-          return jsonResult3({ ok: true, count: combined.length, results: combined });
+          return jsonResult3({
+            ok: true,
+            count: combined.length,
+            retrieval_mode: retrievalMode,
+            results: combined
+          });
         } catch (err) {
           return jsonResult3({
             ok: false,
@@ -12299,7 +12650,7 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
 }
 
 // src/pantheon/playbook-loop.ts
-import { createHash as createHash5 } from "node:crypto";
+import { createHash as createHash6 } from "node:crypto";
 import {
   existsSync as existsSync15,
   mkdirSync as mkdirSync9,
@@ -12340,7 +12691,7 @@ function jaccard(a, b) {
   return union === 0 ? 0 : intersection / union;
 }
 function playbookDeltaId(stack, rule) {
-  return createHash5("sha256").update(`${sanitizePlaybookStack(stack)}
+  return createHash6("sha256").update(`${sanitizePlaybookStack(stack)}
 ${normalizeRule(rule)}`).digest("hex").slice(0, 16);
 }
 function playbooksDir(cwd) {
@@ -13617,7 +13968,7 @@ function newRunId() {
 }
 
 // src/pantheon/design-evidence.ts
-import { createHash as createHash6 } from "node:crypto";
+import { createHash as createHash7 } from "node:crypto";
 var DESIGN_CHECK_IDS = [
   "contrast",
   "focus-visible",
@@ -14231,7 +14582,7 @@ function evaluateDesignEvidenceGate(results, options) {
   return { verdict, results: normalized, failures, incomplete, waived, reasons };
 }
 function sha256Hex(content) {
-  return createHash6("sha256").update(content, "utf8").digest("hex");
+  return createHash7("sha256").update(content, "utf8").digest("hex");
 }
 function canonicalJson(value) {
   const normalize4 = (v) => {
@@ -16927,7 +17278,7 @@ function headerValue(req, name) {
 function workspaceIdentity(workspaceDir) {
   const absolute = resolve15(workspaceDir);
   const name = basename6(absolute) || "workspace";
-  const hash = createHash7("sha256").update(absolute).digest("hex").slice(0, 8);
+  const hash = createHash8("sha256").update(absolute).digest("hex").slice(0, 8);
   return { name, id: `${name}-${hash}` };
 }
 function createRequestHandler(workspaceDir, config, log6) {
@@ -21485,10 +21836,10 @@ import { dirname as dirname13, extname, relative as relative4, resolve as resolv
 import { promisify as promisify5 } from "node:util";
 
 // src/pantheon/j1-approvals.ts
-import { createHash as createHash9 } from "node:crypto";
+import { createHash as createHash10 } from "node:crypto";
 
 // src/pantheon/approval-checkpoint-store.ts
-import { createHash as createHash8, randomUUID as randomUUID4 } from "node:crypto";
+import { createHash as createHash9, randomUUID as randomUUID4 } from "node:crypto";
 import { existsSync as existsSync19, mkdirSync as mkdirSync12, readFileSync as readFileSync20, renameSync as renameSync5, rmSync as rmSync5, writeFileSync as writeFileSync9 } from "node:fs";
 import { dirname as dirname12, join as join22, resolve as resolve18 } from "node:path";
 var APPROVAL_CHECKPOINT_SCHEMA_VERSION = 1;
@@ -21562,10 +21913,10 @@ function canonicalStringify(value) {
   return write(value, /* @__PURE__ */ new Set()) ?? "undefined";
 }
 function computeActionHash(input) {
-  return createHash8("sha256").update(canonicalStringify(input), "utf8").digest("hex");
+  return createHash9("sha256").update(canonicalStringify(input), "utf8").digest("hex");
 }
 function approvalCheckpointId(sessionID, actionHash, stepKey) {
-  const digest = createHash8("sha256").update(`${sessionID}
+  const digest = createHash9("sha256").update(`${sessionID}
 ${actionHash}
 ${stepKey ?? ""}`, "utf8").digest("hex").slice(0, 16);
   return `apc-${actionHash.slice(0, 12)}-${digest}`;
@@ -22132,7 +22483,7 @@ function approvalInputHash(input) {
       serialized = "unserializable-tool-input";
     }
   }
-  return createHash9("sha256").update(serialized, "utf8").digest("hex");
+  return createHash10("sha256").update(serialized, "utf8").digest("hex");
 }
 
 // src/pantheon/edit-guardrails.ts
@@ -22605,7 +22956,7 @@ function createContextSandbox(config = DEFAULT_CONFIG) {
 }
 
 // src/pantheon/hashline/xxhash.ts
-import { createHash as createHash10 } from "node:crypto";
+import { createHash as createHash11 } from "node:crypto";
 var HASHLINE_DICT = "ZPMQVRWSNKTXJBYH";
 var ALNUM_RE = /[\p{L}\p{N}]/u;
 function normalizeLine(line) {
@@ -22614,7 +22965,7 @@ function normalizeLine(line) {
 function hashTag(line, lineNumber) {
   const normalized = normalizeLine(line);
   const seed = ALNUM_RE.test(normalized) ? 0 : lineNumber;
-  const digest = createHash10("sha256").update(`${seed}\0${normalized}`).digest();
+  const digest = createHash11("sha256").update(`${seed}\0${normalized}`).digest();
   const first = digest[0] ?? 0;
   return HASHLINE_DICT.charAt(first >> 4) + HASHLINE_DICT.charAt(first & 15);
 }
@@ -24970,7 +25321,7 @@ function formatterApplies(tool2, input) {
 }
 
 // src/pantheon/host-automations-bridge.ts
-import { createHash as createHash11 } from "node:crypto";
+import { createHash as createHash12 } from "node:crypto";
 import { resolve as resolve24 } from "node:path";
 
 // src/pantheon/trigger-scheduler.ts
@@ -25406,7 +25757,7 @@ function mapScheduleToHostAutomation(schedule) {
   }
 }
 function hashHostAutomationDescriptor(descriptor) {
-  return createHash11("sha256").update(JSON.stringify(descriptor)).digest("hex");
+  return createHash12("sha256").update(JSON.stringify(descriptor)).digest("hex");
 }
 function parseActionTimeout(action) {
   const timeout = safeGet4(action, "timeout");
@@ -27496,7 +27847,7 @@ function consumeJevVerifyResult(response, request) {
 }
 
 // src/pantheon/jev-risk-gate.ts
-import { createHash as createHash12 } from "node:crypto";
+import { createHash as createHash13 } from "node:crypto";
 var J1_RISK_GATE_FLAG_ENV = "PANTHEON_J1_RISK_SCORE";
 var J1_RISK_GATE_POINT = "J1";
 var J1_RISK_GATE_TIMEOUT_MS = 2e3;
@@ -27568,7 +27919,7 @@ function hashToolInput(input) {
       serialized = "unserializable-tool-input";
     }
   }
-  return createHash12("sha256").update(serialized, "utf8").digest("hex");
+  return createHash13("sha256").update(serialized, "utf8").digest("hex");
 }
 var RISK_LEVELS = Object.freeze(
   Array.from({ length: J1_RISK_SCORE_LEVEL_COUNT }, (_, index) => {
@@ -27717,6 +28068,7 @@ function createJ1RiskGateObserver(options) {
             sessionID: payload.sessionID,
             messageID: payload.messageID,
             agent: typeof payload.agent === "string" ? payload.agent : void 0,
+            decisionType: "J1",
             runtime: options.runtime,
             prepare: (route) => ({
               ok: true,
@@ -27738,23 +28090,28 @@ function createJ1RiskGateObserver(options) {
           return void 0;
         }
         const evaluation = evaluateRiskGateDecision(outcome.call.response, outcome.call.request);
+        const risk = evaluation.riskScore;
+        const normalizedRisk = risk !== null ? risk / (J1_RISK_SCORE_LEVEL_COUNT - 1) : null;
+        const wouldBlock = normalizedRisk !== null && normalizedRisk >= threshold;
+        const metrics = outcome.call.metrics;
         observeShadow(
           J1_RISK_GATE_POINT,
           evaluation,
           (isolated) => ({
             decision: "observe",
-            reason: encodeRiskGateReason(isolated)
+            reason: encodeRiskGateReason(isolated),
+            recommendedDecision: wouldBlock ? "block" : "allow",
+            executedDecision: enforce && wouldBlock ? "block" : "allow",
+            outcome: "ok",
+            ...metrics ?? {}
           }),
           sink
         );
         if (enforce) {
-          const risk = evaluation.riskScore;
-          const normalizedRisk = risk !== null ? risk / (J1_RISK_SCORE_LEVEL_COUNT - 1) : null;
-          const block = normalizedRisk !== null && normalizedRisk >= threshold;
           return {
-            block,
+            block: wouldBlock,
             riskScore: risk,
-            reason: block ? `J1 enforce: risco ${normalizedRisk.toFixed(2)} (${risk.toFixed(2)}/${J1_RISK_SCORE_LEVEL_COUNT - 1}) >= threshold ${threshold}` : "allow"
+            reason: wouldBlock && risk !== null && normalizedRisk !== null ? `J1 enforce: risco ${normalizedRisk.toFixed(2)} (${risk.toFixed(2)}/${J1_RISK_SCORE_LEVEL_COUNT - 1}) >= threshold ${threshold}` : "allow"
           };
         }
         return;
@@ -27780,7 +28137,7 @@ import {
 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
 import { basename as basename8, dirname as dirname17, isAbsolute as isAbsolute8, join as join29, parse as parse3, resolve as resolve25, sep as sep11 } from "node:path";
-import { performance } from "node:perf_hooks";
+import { performance as performance2 } from "node:perf_hooks";
 import { DatabaseSync as DatabaseSync5 } from "node:sqlite";
 
 // src/pantheon/local-decision-usage-evidence.internal.ts
@@ -27896,7 +28253,7 @@ function openLocalDecisionBudgetLedger(options = {}) {
     throw new RangeError("Invalid SQLite busy timeout");
   }
   const wallClock = options.clock ?? Date.now;
-  const monotonicClock = options.monotonicClock ?? performance.now.bind(performance);
+  const monotonicClock = options.monotonicClock ?? performance2.now.bind(performance2);
   const reservationIdFactory = options.reservationIdFactory ?? randomUUID6;
   const directoryPath = dirname17(dbPath);
   ensureTrustedDirectoryChain(directoryPath);
@@ -28825,6 +29182,34 @@ function reviewRefusalSkipReason(reasonCode) {
   if (reasonCode === "CRITERIA_INVALID") return "skip-criteria-invalid";
   return mapGateFailureToSkipReason(reasonCode);
 }
+function asNonNegFinite(value) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : void 0;
+}
+function extractGatedNativeJevMetrics(requestedModel, response, latencyMs) {
+  const out = {
+    requestedModel: requestedModel.slice(0, 200),
+    latencyMs: Math.round(latencyMs * 100) / 100
+  };
+  if (response !== null && typeof response === "object" && !Array.isArray(response)) {
+    const rec = response;
+    if (typeof rec.model === "string" && rec.model.trim().length > 0) {
+      out.effectiveModel = rec.model.trim().slice(0, 200);
+    }
+    const usage = rec.usage !== null && typeof rec.usage === "object" && !Array.isArray(rec.usage) ? rec.usage : void 0;
+    const inputTokens = asNonNegFinite(usage?.inputTokens) ?? asNonNegFinite(usage?.input_tokens) ?? asNonNegFinite(usage?.prompt_tokens);
+    const outputTokens = asNonNegFinite(usage?.outputTokens) ?? asNonNegFinite(usage?.output_tokens) ?? asNonNegFinite(usage?.completion_tokens);
+    const cachedTokens = asNonNegFinite(usage?.cachedTokens) ?? asNonNegFinite(usage?.cached_tokens) ?? asNonNegFinite(usage?.cached_read_tokens);
+    if (inputTokens !== void 0) out.inputTokens = inputTokens;
+    if (outputTokens !== void 0) out.outputTokens = outputTokens;
+    if (cachedTokens !== void 0) out.cachedTokens = cachedTokens;
+    const opencodeMeta = rec.opencode !== null && typeof rec.opencode === "object" && !Array.isArray(rec.opencode) ? rec.opencode : void 0;
+    const allowance = asNonNegFinite(opencodeMeta?.allowance);
+    if (allowance !== void 0) out.allowance = allowance;
+    const cost = asNonNegFinite(rec.cost) ?? asNonNegFinite(rec.costUsd) ?? asNonNegFinite(usage?.cost) ?? asNonNegFinite(usage?.costUsd);
+    if (cost !== void 0) out.providerCostUsd = cost;
+  }
+  return out;
+}
 async function runGatedNativeJevCall(params) {
   if (!isNonBlankString(params.sessionID) || !isNonBlankString(params.messageID)) {
     return { ok: false, reasonCode: "CONTEXT_UNAVAILABLE" };
@@ -28845,7 +29230,8 @@ async function runGatedNativeJevCall(params) {
   try {
     let selection = resolveNativeJevRoute(
       config,
-      (provider, model) => ledger.canReserve(provider, model)
+      (provider, model) => ledger.canReserve(provider, model),
+      params.decisionType
     );
     if (!selection.ok && selection.reasonCode === "PERIOD_MISMATCH" && params.runtime.autoRollover === true) {
       const wallPeriod = (/* @__PURE__ */ new Date()).toISOString().slice(0, 7);
@@ -28855,7 +29241,8 @@ async function runGatedNativeJevCall(params) {
         if (rolled.status === "confirmed") {
           selection = resolveNativeJevRoute(
             config,
-            (provider, model) => ledger.canReserve(provider, model)
+            (provider, model) => ledger.canReserve(provider, model),
+            params.decisionType
           );
         }
       }
@@ -28895,6 +29282,7 @@ async function runGatedNativeJevCall(params) {
     );
     if (reservation.status !== "reserved") return { ok: false, reasonCode: "RESERVATION_DENIED" };
     let response;
+    const startedAt = performance.now();
     try {
       response = await params.runtime.decide(prepared.request);
     } catch (err) {
@@ -28934,13 +29322,20 @@ async function runGatedNativeJevCall(params) {
     if (reconciliation.status !== "reconciled") {
       return { ok: false, reasonCode: "USAGE_UNRECONCILED" };
     }
+    const latencyMs = performance.now() - startedAt;
+    const metrics = extractGatedNativeJevMetrics(
+      `${selection.selection.provider}/${selection.selection.model}`,
+      response,
+      latencyMs
+    );
     return {
       ok: true,
       call: {
         selection: selection.selection,
         request: prepared.request,
         response,
-        frozen: reconciliation.frozen
+        frozen: reconciliation.frozen,
+        metrics
       }
     };
   } finally {
@@ -29105,10 +29500,12 @@ async function runJevDecision(input, toolContext2, runtime) {
     orderCandidates = prepared.candidates;
     prebuilt = prepared.request;
   }
+  const decisionType = requested.mode === "review" ? "J4" : requested.mode === "rank" || requested.mode === "order" ? "ranking" : requested.mode === "verify" ? "verify" : requested.mode === "delegation" ? "routing" : "classification";
   const result = await runGatedNativeJevCall({
     sessionID: context?.sessionID,
     messageID: context?.messageID,
     agent: caller,
+    decisionType,
     runtime,
     prepare: async (route) => prebuilt !== void 0 ? {
       ok: true,
@@ -29419,7 +29816,7 @@ function createV2JevDecisionDefinition(runtime) {
 }
 
 // src/pantheon/jev-escalation.ts
-import { createHash as createHash13 } from "node:crypto";
+import { createHash as createHash14 } from "node:crypto";
 
 // src/pantheon/model-overrides.ts
 import { closeSync as closeSync5, constants as constants4, fstatSync, openSync as openSync5, readFileSync as readFileSync26 } from "node:fs";
@@ -30058,7 +30455,7 @@ function createJ3EscalationObserver(options) {
       const hasRiskWord = containsRiskWord(briefText);
       const built = classifyTurnComplexity({
         delegateId,
-        stateHash: createHash13("sha256").update(briefText, "utf8").digest("hex"),
+        stateHash: createHash14("sha256").update(briefText, "utf8").digest("hex"),
         stateLength,
         hasRiskWord
       });
@@ -30080,6 +30477,7 @@ function createJ3EscalationObserver(options) {
             sessionID: payload.sessionID,
             messageID: payload.messageID,
             agent: typeof payload.agent === "string" ? payload.agent : void 0,
+            decisionType: "J3",
             runtime: options.runtime,
             prepare: (route) => ({
               ok: true,
@@ -30102,6 +30500,7 @@ function createJ3EscalationObserver(options) {
         }
         const evaluation = evaluateEscalationDecision(outcome.call.response, outcome.call.request);
         const verdict = escalationVerdict({ complexity: evaluation.complexity, rails });
+        const metrics = outcome.call.metrics;
         observeShadow(
           J3_ESCALATION_POINT,
           evaluation,
@@ -30110,7 +30509,11 @@ function createJ3EscalationObserver(options) {
             reason: encodeEscalationReason({
               verdict,
               complexity: isolated.complexity
-            })
+            }),
+            recommendedDecision: verdict,
+            executedDecision: "observe",
+            outcome: "ok",
+            ...metrics ?? {}
           }),
           sink
         );
@@ -30144,7 +30547,7 @@ function safeSessionPath(id) {
 }
 
 // src/pantheon/vision.ts
-import { createHash as createHash14, randomUUID as randomUUID7 } from "node:crypto";
+import { createHash as createHash15, randomUUID as randomUUID7 } from "node:crypto";
 import {
   chmodSync as chmodSync4,
   existsSync as existsSync26,
@@ -30723,7 +31126,7 @@ async function describeImagesNative(payloads, target, prompt = NATIVE_PROMPT, ma
   }
 }
 function hashContent2(content) {
-  return createHash14("sha256").update(content).digest("hex");
+  return createHash15("sha256").update(content).digest("hex");
 }
 var MAX_PROMPT_USER_TEXT_CHARS = 2e3;
 function truncateUserText(text2, maxChars = MAX_PROMPT_USER_TEXT_CHARS) {
@@ -34399,7 +34802,7 @@ function createAstTools(fallbackDir) {
 }
 
 // src/pantheon/codemap-tools.ts
-import { createHash as createHash15 } from "node:crypto";
+import { createHash as createHash16 } from "node:crypto";
 import { existsSync as existsSync30, mkdirSync as mkdirSync18, readdirSync as readdirSync11, readFileSync as readFileSync31, realpathSync as realpathSync14, statSync as statSync11 } from "node:fs";
 import { extname as extname4, join as join38, relative as relative8, resolve as resolve30, sep as sep13 } from "node:path";
 import { DatabaseSync as DatabaseSync6 } from "node:sqlite";
@@ -34734,7 +35137,7 @@ function createCodemapTools(fallbackDir) {
             if (!lang) continue;
             const relFile = relative8(canonicalRoot, filePath).replace(/\\/g, "/");
             const content = readFileSync31(filePath, "utf8");
-            const hash = createHash15("sha256").update(content).digest("hex");
+            const hash = createHash16("sha256").update(content).digest("hex");
             const existing = db.prepare("SELECT hash FROM code_files WHERE path = ?").get(relFile);
             if (!force && existing?.hash === hash) {
               skipped += 1;

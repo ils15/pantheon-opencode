@@ -15,6 +15,18 @@ import {
   ensureLegacyStoresMigratedOnce,
   resolveSafeGlobalConfigDir,
 } from './legacy-store-migration.mjs'
+import {
+  computeContentHash,
+  DEFAULT_EMBEDDING_DIMENSIONS,
+  type EmbeddingConfig,
+  type EmbeddingProviderId,
+  ensureMemoryEmbeddingsV2Schema,
+  fetchEmbeddings,
+  getStoredEmbeddingHash,
+  reciprocalRankFusion,
+  searchMemoryEmbeddingsV2,
+  upsertMemoryEmbeddingV2,
+} from './memory-embeddings.ts'
 import { getFederatedStats, searchFederatedMemories } from './memory-federation.ts'
 import {
   addMemoryEdge,
@@ -87,6 +99,42 @@ export function buildMemoryFtsQuery(rawQuery: string): string {
       return word.length >= MEMORY_FTS_MIN_PREFIX_LEN ? `"${escaped}"*` : `"${escaped}"`
     })
     .join(' OR ')
+}
+
+const FLAG_ENABLED = new Set(['1', 'true', 'on', 'yes'])
+
+/**
+ * Read opt-in embedding config from env. Returns null unless BOTH
+ * `PANTHEON_MEMORY_EMBEDDINGS=1` and `PANTHEON_MEMORY_EMBEDDINGS_CONSENT=1`
+ * are explicitly set — preserving zero-network offline default.
+ */
+export function readMemoryEmbeddingConfig(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): EmbeddingConfig | null {
+  const flag = (env.PANTHEON_MEMORY_EMBEDDINGS ?? '').trim().toLowerCase()
+  const consent = (env.PANTHEON_MEMORY_EMBEDDINGS_CONSENT ?? '').trim().toLowerCase()
+  if (!FLAG_ENABLED.has(flag) || !FLAG_ENABLED.has(consent)) return null
+  const providerRaw = (env.PANTHEON_MEMORY_EMBEDDINGS_PROVIDER ?? 'openrouter').trim()
+  const provider: EmbeddingProviderId =
+    providerRaw === 'opencode-go' ? 'opencode-go' : 'openrouter'
+  const modelId =
+    (env.PANTHEON_MEMORY_EMBEDDINGS_MODEL ?? '').trim() ||
+    (provider === 'opencode-go' ? 'qwen3-embedding-8b' : 'qwen/qwen3-embedding-8b')
+  const dimsRaw = Number((env.PANTHEON_MEMORY_EMBEDDINGS_DIMS ?? '').trim())
+  const dimensions =
+    Number.isInteger(dimsRaw) && dimsRaw > 0 ? dimsRaw : DEFAULT_EMBEDDING_DIMENSIONS
+  const apiKey =
+    provider === 'opencode-go'
+      ? (env.OPENCODE_API_KEY ?? env.OPENCODE_GO_API_KEY)
+      : env.OPENROUTER_API_KEY
+  if (!apiKey || apiKey.trim().length === 0) return null
+  return {
+    provider,
+    modelId,
+    dimensions,
+    egressConsent: true,
+    apiKey: apiKey.trim(),
+  }
 }
 
 function isSafeSegment(value: unknown): value is string {
@@ -227,6 +275,36 @@ export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2T
               existing_key: result.existing_key,
               event_id: result.event_id,
             })
+          }
+          const embeddingConfig = readMemoryEmbeddingConfig()
+          if (embeddingConfig !== null && !result.replayed && typeof input.value === 'string') {
+            try {
+              const db = getMemoryDb(cwd)
+              ensureMemoryEmbeddingsV2Schema(db)
+              const dims = embeddingConfig.dimensions ?? DEFAULT_EMBEDDING_DIMENSIONS
+              const contentHash = computeContentHash(input.value)
+              const existingHash = getStoredEmbeddingHash(db, {
+                namespace: result.namespace,
+                memoryId: result.key,
+                modelId: embeddingConfig.modelId,
+                dimensions: dims,
+              })
+              if (existingHash !== contentHash) {
+                const embedded = await fetchEmbeddings([input.value], embeddingConfig)
+                const vector = embedded.ok ? embedded.vectors[0] : undefined
+                if (vector !== undefined) {
+                  upsertMemoryEmbeddingV2(db, {
+                    namespace: result.namespace,
+                    memoryId: result.key,
+                    modelId: embeddingConfig.modelId,
+                    contentHash,
+                    vector,
+                  })
+                }
+              }
+            } catch {
+              /* fail-open: FTS5 memory_store always succeeds */
+            }
           }
           return jsonResult(
             result.replayed
@@ -378,6 +456,54 @@ export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2T
             localRows = db.prepare(sql).all(...params) as Record<string, unknown>[]
           }
 
+          let retrievalMode = matchedFts ? 'fts5' : 'like'
+          const embeddingConfig = readMemoryEmbeddingConfig()
+          if (embeddingConfig !== null) {
+            try {
+              ensureMemoryEmbeddingsV2Schema(db)
+              const embedded = await fetchEmbeddings([rawQuery], embeddingConfig)
+              const queryVector = embedded.ok ? embedded.vectors[0] : undefined
+              if (queryVector !== undefined) {
+                const semanticHits = searchMemoryEmbeddingsV2(db, {
+                  queryVector,
+                  modelId: embeddingConfig.modelId,
+                  dimensions: embeddingConfig.dimensions,
+                  ...(ns ? { namespace: ns } : {}),
+                  limit: Math.max(limit * 2, 20),
+                })
+                if (semanticHits.length > 0) {
+                  const rowByKey = new Map<string, Record<string, unknown>>()
+                  const lexicalRanking = localRows.map((row, idx) => {
+                    const id = String(row.key ?? `row-${idx}`)
+                    rowByKey.set(id, row)
+                    return { id, score: localRows.length - idx }
+                  })
+                  const fused = reciprocalRankFusion([lexicalRanking, semanticHits], { limit })
+                  const fusedRows: Record<string, unknown>[] = []
+                  for (const item of fused) {
+                    let row = rowByKey.get(item.id)
+                    if (row === undefined) {
+                      const lookupSql = ns
+                        ? `SELECT namespace, key, value, metadata, created_at FROM memories WHERE namespace = ? AND key = ? AND ${NOT_EXPIRED_SQL} LIMIT 1`
+                        : `SELECT namespace, key, value, metadata, created_at FROM memories WHERE key = ? AND ${NOT_EXPIRED_SQL} LIMIT 1`
+                      const lookupParams = ns ? [ns, item.id, nowIso] : [item.id, nowIso]
+                      row = db.prepare(lookupSql).get(...lookupParams) as
+                        | Record<string, unknown>
+                        | undefined
+                    }
+                    if (row !== undefined) fusedRows.push(row)
+                  }
+                  if (fusedRows.length > 0) {
+                    localRows = fusedRows
+                    retrievalMode = 'hybrid-rrf'
+                  }
+                }
+              }
+            } catch {
+              /* fail-open: preserve lexical FTS5/LIKE results */
+            }
+          }
+
           const remaining = Math.max(0, limit - localRows.length)
           const peerRows =
             useFederated && remaining > 0
@@ -387,7 +513,12 @@ export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2T
                 })
               : []
           const combined = [...localRows, ...peerRows]
-          return jsonResult({ ok: true, count: combined.length, results: combined })
+          return jsonResult({
+            ok: true,
+            count: combined.length,
+            retrieval_mode: retrievalMode,
+            results: combined,
+          })
         } catch (err) {
           return jsonResult({
             ok: false,
