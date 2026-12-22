@@ -659,3 +659,49 @@ test('the phantom jq program is empty only for healthy protection fixtures', {
     'an empty reporting string must not silently satisfy required contexts',
   )
 })
+
+test('protection audit distinguishes false, missing, incomplete and healthy checks', {
+  skip: skipWithoutJq || process.platform === 'win32',
+}, () => {
+  const step = stepSection(
+    jobSection('protection-audit'),
+    'Assert main branch protection matches the checks that really report',
+  )
+  const script = runBlock(step).replace(/^run:\s*\|\s*\n/, '')
+  // Run the actual read-only workflow against local responses. Never invoke gh.
+  const fixture = (strict, contexts) => {
+    const checks = contexts.map((context) => ({ context }))
+    const stub = `gh() {
+      case "$*" in
+        *branches/main/protection*) printf '%s\\n' "$PROTECTION" ;;
+        *check-runs*) printf '%s\\n' validate test-suite ;;
+        *) return 1 ;;
+      esac
+    }
+    ${script}`
+    return spawnSync('bash', ['-c', stub], {
+      encoding: 'utf8',
+      env: {
+        PATH: process.env.PATH,
+        GH_TOKEN: 'fixture',
+        GITHUB_REPOSITORY: 'fixture/example',
+        REQUIRED_CONTEXTS: 'validate|test-suite',
+        PROTECTION: JSON.stringify({ required_status_checks: { strict, checks } }),
+      },
+    })
+  }
+
+  const disabled = fixture(false, ['validate'])
+  assert.equal(disabled.status, 1)
+  assert.match(disabled.stdout, /actual value: false/)
+  const absent = fixture(undefined, ['validate'])
+  assert.equal(absent.status, 1)
+  assert.match(absent.stdout, /actual value: missing/)
+  const incomplete = fixture(true, ['validate'])
+  assert.equal(incomplete.status, 0, incomplete.stderr)
+  assert.match(incomplete.stdout, /missing documented checks: test-suite/)
+  assert.doesNotMatch(incomplete.stdout, /All protection-audit checks passed/)
+  const healthy = fixture(true, ['validate', 'test-suite'])
+  assert.equal(healthy.status, 0, healthy.stderr)
+  assert.match(healthy.stdout, /All protection-audit checks passed/)
+})

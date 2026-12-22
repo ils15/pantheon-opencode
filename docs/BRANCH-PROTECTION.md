@@ -57,9 +57,16 @@ job id when a job has no `name:` override):
 > **Branch protection is external repository configuration.** It is not
 > stored in this repository, and no workflow applies it — a workflow cannot
 > grant itself protection. The `protection-audit` job in
-> `.github/workflows/auto-merge.yml` only reads it and fails when it drifts
-> from the documented set above. Applying or changing protection is a
-> **manual maintainer action**; an agent must never do it.
+> `.github/workflows/auto-merge.yml` only reads it. A read error, disabled strict
+> checks or a required context that never reports fails the audit. A documented
+> check missing from the configured set produces a warning.
+> Applying or changing protection remains a **manual maintainer action**.
+
+If the scheduled audit returns HTTP 403 on the protection read, the current
+settings are unverified. A maintainer can check the repository access and
+administration read permission of the credential used for that step, then rerun
+the audit manually. Keep the token out of logs. A green PR build does not
+exercise the scheduled audit.
 
 > **Tip:** Type each name in the search box and select it. GitHub will auto-suggest
 > matching check names once the workflow has run at least once on `main`.
