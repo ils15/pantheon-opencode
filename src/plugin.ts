@@ -102,11 +102,11 @@ import { fileURLToPath } from 'node:url'
 import type {
   AgentDraft,
   CommandDraft,
+  Plugin,
   PluginContext,
   ReferenceDraft,
   SkillDraft,
 } from '@opencode-ai/plugin/v2/promise'
-import { define } from '@opencode-ai/plugin/v2/promise'
 import { canonicalAgentName, LEGACY_AGENT_NAMES } from './pantheon/agent-names.mjs'
 import {
   formatNonInteractiveApprovalError,
@@ -3958,7 +3958,9 @@ type CleanupFn = () => void
 /** Active cleanup handlers for the plugin lifecycle. */
 const activeCleanups: CleanupFn[] = []
 
-export const plugin = define({
+// Typed literal, not the SDK's identity `define()`: importing it at runtime would
+// make every install carry the SDK and its `effect` dependency.
+export const plugin: Plugin = {
   id: 'pantheon-opencode',
 
   async setup(context: PluginContext): Promise<void> {
@@ -4587,7 +4589,7 @@ export const plugin = define({
     // setup() as returning Promise<void>, so cast cleanly at the boundary.
     return lifecycle.dispose as unknown as undefined
   },
-})
+}
 
 // ─── Cleanup and dispose ─────────────────────────────────────────────
 

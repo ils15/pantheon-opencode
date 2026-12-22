@@ -126,7 +126,6 @@ import { appendFileSync as appendFileSync3, existsSync as existsSync35, mkdirSyn
 import { realpath as realpathAsync } from "node:fs/promises";
 import path5 from "node:path";
 import { fileURLToPath as fileURLToPath7 } from "node:url";
-import { define } from "@opencode-ai/plugin/v2/promise";
 
 // src/pantheon/agent-names.mjs
 var LEGACY_AGENT_NAMES = Object.freeze({ hermes: "brontes" });
@@ -20987,10 +20986,10 @@ function isDelegationAllowed(callerAgent, targetAgent, permissionTask, options) 
   if (caller === "zeus") return true;
   return (caller === "athena" || caller === "brontes") && target === "apollo";
 }
-function targetFromTool(tool2, args) {
+function targetFromTool(tool, args) {
   if (args === null || typeof args !== "object") return void 0;
   const record2 = args;
-  if (tool2 === "task" || tool2 === "subagent") {
+  if (tool === "task" || tool === "subagent") {
     return normalizeDelegationAgent(record2.subagent_type ?? record2.subagentType ?? record2.agent);
   }
   return void 0;
@@ -21028,14 +21027,14 @@ function normalizeGuardPath(value) {
   while (normalized.startsWith("./")) normalized = normalized.slice(2);
   return normalized;
 }
-function guardPathCandidates(tool2, args) {
+function guardPathCandidates(tool, args) {
   if (args === null || typeof args !== "object") return [];
   const record2 = args;
   const candidates = [];
   for (const key of ["filePath", "path", "pattern"]) {
     const value = record2[key];
     if (typeof value !== "string" || value.trim() === "") continue;
-    candidates.push({ value, target: key !== "pattern" || tool2 === "glob" });
+    candidates.push({ value, target: key !== "pattern" || tool === "glob" });
   }
   return candidates;
 }
@@ -21070,10 +21069,10 @@ function isDeniedGlobPattern(pattern) {
   }
   return false;
 }
-function zeusReadGuard(tool2, args, agent, resolvePath) {
+function zeusReadGuard(tool, args, agent, resolvePath) {
   if (agent !== "zeus") return;
-  if (tool2 !== "read" && tool2 !== "glob" && tool2 !== "grep") return;
-  if (tool2 === "grep") {
+  if (tool !== "read" && tool !== "glob" && tool !== "grep") return;
+  if (tool === "grep") {
     const record2 = args !== null && typeof args === "object" ? args : {};
     const grepPath = record2.path;
     if (typeof grepPath !== "string" || grepPath.trim() === "") {
@@ -21083,27 +21082,27 @@ function zeusReadGuard(tool2, args, agent, resolvePath) {
       throw new Error("Zeus cannot use grep include filters \u2014 delegate to @apollo");
     }
   }
-  for (const candidate of guardPathCandidates(tool2, args)) {
+  for (const candidate of guardPathCandidates(tool, args)) {
     const normalized = normalizeGuardPath(candidate.value);
     const deny = () => {
       throw new Error(`Zeus cannot read ${candidate.value} \u2014 delegate to @apollo`);
     };
     if (normalized === "") {
-      if (tool2 === "grep" && candidate.target) deny();
+      if (tool === "grep" && candidate.target) deny();
       continue;
     }
-    if (tool2 === "grep" && candidate.target && normalized === ".") deny();
+    if (tool === "grep" && candidate.target && normalized === ".") deny();
     const resolution = candidate.target && resolvePath !== void 0 ? resolvePath(candidate.value) : void 0;
     if (resolution?.failed) deny();
-    if (tool2 === "grep" && candidate.target && (resolution === void 0 || resolution.isRegularFile !== true || resolution.withinProject !== true)) {
+    if (tool === "grep" && candidate.target && (resolution === void 0 || resolution.isRegularFile !== true || resolution.withinProject !== true)) {
       deny();
     }
     const effectivePath = normalizeGuardPath(resolution?.resolved ?? normalized);
-    if (effectivePath === "" || tool2 === "grep" && candidate.target && effectivePath === ".") {
-      if (tool2 === "grep" && candidate.target) deny();
+    if (effectivePath === "" || tool === "grep" && candidate.target && effectivePath === ".") {
+      if (tool === "grep" && candidate.target) deny();
       continue;
     }
-    if (tool2 === "glob" && candidate.target && isDeniedGlobPattern(effectivePath)) deny();
+    if (tool === "glob" && candidate.target && isDeniedGlobPattern(effectivePath)) deny();
     if (isDeniedReadPath(effectivePath, candidate.target)) deny();
   }
 }
@@ -21891,12 +21890,12 @@ function isProtectedLintConfig(filePath) {
   if (PROTECTED_LINT_CONFIG_BASENAMES.has(base)) return true;
   return /^tsconfig\..+\.json$/i.test(base);
 }
-function extractAddedText(tool2, args) {
+function extractAddedText(tool, args) {
   const chunks = [];
   for (const key of ["newString", "new_string", "newText", "new_text", "content", "text"]) {
     if (typeof args[key] === "string") chunks.push(args[key]);
   }
-  if (tool2 === "hashline_edit" && Array.isArray(args.edits)) {
+  if (tool === "hashline_edit" && Array.isArray(args.edits)) {
     for (const edit of args.edits) {
       if (!edit || typeof edit !== "object") continue;
       const rec = edit;
@@ -21923,14 +21922,14 @@ function evaluateEditGuardrail(toolName, rawArgs, options = {}) {
   if (options.enabled === false || process.env.PANTHEON_EDIT_GUARDRAILS === "off") {
     return { allowed: true };
   }
-  const tool2 = typeof toolName === "string" ? toolName.trim().toLowerCase() : "";
-  if (!MUTATING_EDIT_TOOLS.has(tool2)) return { allowed: true };
+  const tool = typeof toolName === "string" ? toolName.trim().toLowerCase() : "";
+  if (!MUTATING_EDIT_TOOLS.has(tool)) return { allowed: true };
   if (!rawArgs || typeof rawArgs !== "object" || Array.isArray(rawArgs)) {
     return { allowed: true };
   }
   const args = rawArgs;
   const targetPath = extractTargetPath(args);
-  const hash12 = approvalInputHash({ tool: tool2, targetPath, args });
+  const hash12 = approvalInputHash({ tool, targetPath, args });
   const marker = guardrailApprovalMarker(hash12);
   if (isProtectedLintConfig(targetPath)) {
     return {
@@ -21943,7 +21942,7 @@ function evaluateEditGuardrail(toolName, rawArgs, options = {}) {
       message: `[Edit-Guardrail] Modification of linter/typecheck config "${targetPath}" is gated. Fix the rule violation in application code instead, OR ask the user via \`question\` including "${marker}" to explicitly approve modifying "${targetPath}".`
     };
   }
-  const addedText = extractAddedText(tool2, args);
+  const addedText = extractAddedText(tool, args);
   if (!addedText) return { allowed: true };
   const previousText = extractPreviousText(args);
   for (const { label, re } of SUPPRESSION_PATTERNS) {
@@ -22246,9 +22245,9 @@ function sandboxWebfetch(output, limits = DEFAULT_LIMITS.webfetch) {
 `;
   return head + marker;
 }
-function sandboxOutput(tool2, output, limits = DEFAULT_LIMITS) {
+function sandboxOutput(tool, output, limits = DEFAULT_LIMITS) {
   if (typeof output !== "string" || output.length === 0) return output;
-  const normalized = tool2.trim().toLowerCase();
+  const normalized = tool.trim().toLowerCase();
   switch (normalized) {
     case "read":
       return sandboxRead(output, limits.read);
@@ -22888,8 +22887,8 @@ ${res.stderr}`, absFile, cwd);
 var log4 = createPantheonLogger({ module: "pantheon-task-result-guard" });
 var EMPTY_TASK_ERROR = "ERROR: task() returned empty output \u2014 child session produced no assistant or tool output. This typically means the provider rejected the request (admission control / rate limit) or the child session crashed before producing any response. Consider splitting the work into a smaller task. No retry is automatic; investigate before retrying manually.";
 var HOST_EMPTY_RESULT_TEXT = "Subagent completed without a text response.";
-function isChildDispatchTool(tool2) {
-  return tool2 === "task" || tool2 === "subagent";
+function isChildDispatchTool(tool) {
+  return tool === "task" || tool === "subagent";
 }
 function isEmptyOutput(output) {
   if (output == null) return true;
@@ -22911,8 +22910,8 @@ function createTaskResultGuard(options) {
 }
 
 // src/pantheon/execute-after.ts
-function extractText(result, tool2) {
-  const childOutput = isChildDispatchTool(tool2) && result.output !== null && typeof result.output === "object" && !Array.isArray(result.output) ? result.output.output : void 0;
+function extractText(result, tool) {
+  const childOutput = isChildDispatchTool(tool) && result.output !== null && typeof result.output === "object" && !Array.isArray(result.output) ? result.output.output : void 0;
   if (typeof childOutput === "string" && childOutput.trim() !== "") {
     return { text: childOutput, field: "child-output-envelope" };
   }
@@ -22968,7 +22967,7 @@ function rewriteChildContentMirror(content, originalText, replacement) {
   }
   return content;
 }
-function writeText(result, field, text2, originalText, tool2) {
+function writeText(result, field, text2, originalText, tool) {
   if (field === "output") {
     result.output = text2;
   } else if (field === "content") {
@@ -22979,7 +22978,7 @@ function writeText(result, field, text2, originalText, tool2) {
     const envelope = result.output;
     envelope.output = text2;
   }
-  if (isChildDispatchTool(tool2) && field !== "content" && field !== "content-array") {
+  if (isChildDispatchTool(tool) && field !== "content" && field !== "content-array") {
     result.content = rewriteChildContentMirror(result.content, originalText, text2);
   }
 }
@@ -22994,22 +22993,22 @@ function createV2ExecuteAfter(options = {}) {
       if (payload.status !== "completed") return;
       const result = payload.result;
       if (result === null || typeof result !== "object" || Array.isArray(result)) return;
-      const tool2 = typeof payload.tool === "string" ? payload.tool : "";
+      const tool = typeof payload.tool === "string" ? payload.tool : "";
       const sessionID = typeof payload.sessionID === "string" ? payload.sessionID : "";
       const callID = typeof payload.id === "string" ? payload.id : "";
-      const extracted = extractText(result, tool2);
+      const extracted = extractText(result, tool);
       const resultContent = result.content;
       if (hasMeaningfulStructuredContent(resultContent) && (extracted === null || extracted.text.trim() === "")) {
         return;
       }
-      if (extracted === null && !isChildDispatchTool(tool2)) return;
+      if (extracted === null && !isChildDispatchTool(tool)) return;
       const original = extracted === null ? { text: "", field: "output" } : extracted;
-      const input = { tool: tool2, sessionID, callID, args: payload.input };
+      const input = { tool, sessionID, callID, args: payload.input };
       const output = { output: original.text };
       await taskResultGuard(input, output);
       await sandbox(input, output);
       await readEnhancer(input, output);
-      const lowerTool = tool2.trim().toLowerCase();
+      const lowerTool = tool.trim().toLowerCase();
       if (lowerTool === "edit" || lowerTool === "write" || lowerTool === "hashline_edit" || lowerTool === "ast_rewrite") {
         const explicitCwd = typeof options.cwd === "function" ? options.cwd() : options.cwd;
         const baseCwd = explicitCwd ?? process.cwd();
@@ -23060,7 +23059,7 @@ ${lspDiagnostic}`;
         }
       }
       if (output.output !== original.text) {
-        writeText(result, original.field, output.output, original.text, tool2);
+        writeText(result, original.field, output.output, original.text, tool);
       }
       if (output.metadata && Object.keys(output.metadata).length > 0) {
         ;
@@ -24516,9 +24515,9 @@ var READ_ONLY_TOOLS = /* @__PURE__ */ new Set([
   "worktree_list",
   "subagent_list"
 ]);
-function secretScanApplies(tool2) {
-  if (typeof tool2 !== "string") return true;
-  const normalized = tool2.trim().toLowerCase();
+function secretScanApplies(tool) {
+  if (typeof tool !== "string") return true;
+  const normalized = tool.trim().toLowerCase();
   if (normalized === "") return true;
   return !READ_ONLY_TOOLS.has(normalized);
 }
@@ -24662,8 +24661,8 @@ function formattablePath(value) {
   if (dot <= value.lastIndexOf("/")) return false;
   return FORMATTABLE_EXTENSIONS.has(value.slice(dot).toLowerCase());
 }
-function formatterApplies(tool2, input) {
-  const normalized = tool2.trim().toLowerCase();
+function formatterApplies(tool, input) {
+  const normalized = tool.trim().toLowerCase();
   if (normalized === "edit" || normalized === "write" || normalized === "hashline_edit") {
     if (input !== null && typeof input === "object") {
       const rec = input;
@@ -27222,16 +27221,16 @@ function j1EnforceThresholdFromEnv(env = process.env) {
   if (!Number.isFinite(raw) || raw < 0 || raw > 1) return J1_ENFORCE_THRESHOLD_DEFAULT;
   return raw;
 }
-function classifyRiskGateScope(tool2) {
-  if (typeof tool2 !== "string") return "read";
-  const normalized = tool2.trim().toLowerCase();
+function classifyRiskGateScope(tool) {
+  if (typeof tool !== "string") return "read";
+  const normalized = tool.trim().toLowerCase();
   if (EXECUTE_TOOLS.has(normalized)) return "execute";
   if (WRITE_TOOLS.has(normalized)) return "write";
   return "read";
 }
-function isRiskGateTarget(tool2) {
-  if (!secretScanApplies(tool2)) return false;
-  const scope = classifyRiskGateScope(tool2);
+function isRiskGateTarget(tool) {
+  if (!secretScanApplies(tool)) return false;
+  const scope = classifyRiskGateScope(tool);
   return scope === "write" || scope === "execute";
 }
 function hashToolInput(input) {
@@ -27375,10 +27374,10 @@ function createJ1RiskGateObserver(options) {
     try {
       const payload = event ?? {};
       if (!isRiskGateTarget(payload.tool)) return void 0;
-      const tool2 = payload.tool;
-      const scope = classifyRiskGateScope(tool2);
+      const tool = payload.tool;
+      const scope = classifyRiskGateScope(tool);
       const built = buildRiskGateRequest({
-        toolName: tool2,
+        toolName: tool,
         toolInputHash: hashToolInput(payload.input),
         scope
       });
@@ -30918,8 +30917,8 @@ var BUILTIN_SAFE_TOOLS = /* @__PURE__ */ new Set([
 ]);
 var EFFECT_STRICTNESS = { allow: 0, ask: 1, deny: 2 };
 var LAYER_NAMES = ["global", "agent", "session"];
-function grantMatches(grant, tool2, ctx) {
-  if (grant.tool !== tool2) return false;
+function grantMatches(grant, tool, ctx) {
+  if (grant.tool !== tool) return false;
   if (grant.scope !== "always" && grant.sessionID !== ctx.sessionID) return false;
   if (grant.agent !== void 0 && grant.agent !== ctx.agent) return false;
   return true;
@@ -30952,16 +30951,16 @@ var PolicyGrantStore = class {
     });
     return grant;
   }
-  hasMatchingGrant(tool2, ctx) {
-    return this.grants.find((g2) => grantMatches(g2, tool2, ctx));
+  hasMatchingGrant(tool, ctx) {
+    return this.grants.find((g2) => grantMatches(g2, tool, ctx));
   }
   /**
    * Spend-on-match: find a matching grant and, for `once`, remove it.
    * When several grants match, the most perishable (`once`) is spent first
    * so reusable session/always grants are not burned through needlessly.
    */
-  consumeMatchingGrant(tool2, ctx) {
-    const matches = this.grants.filter((g2) => grantMatches(g2, tool2, ctx));
+  consumeMatchingGrant(tool, ctx) {
+    const matches = this.grants.filter((g2) => grantMatches(g2, tool, ctx));
     const match = matches.find((g2) => g2.scope === "once") ?? matches[0];
     if (match === void 0) return void 0;
     if (match.scope === "once") {
@@ -31000,17 +30999,17 @@ var PolicyGrantStore = class {
     return [...this.audit];
   }
 };
-function ruleMatches(ruleTool, tool2) {
-  if (ruleTool === "*" || ruleTool === tool2) return true;
-  if (ruleTool === "os-tools") return OS_TOOL_NAMES.has(tool2);
-  if (ruleTool === "file-write") return FILE_WRITE_TOOL_NAMES.has(tool2);
-  if (ruleTool.endsWith("*")) return tool2.startsWith(ruleTool.slice(0, -1));
+function ruleMatches(ruleTool, tool) {
+  if (ruleTool === "*" || ruleTool === tool) return true;
+  if (ruleTool === "os-tools") return OS_TOOL_NAMES.has(tool);
+  if (ruleTool === "file-write") return FILE_WRITE_TOOL_NAMES.has(tool);
+  if (ruleTool.endsWith("*")) return tool.startsWith(ruleTool.slice(0, -1));
   return false;
 }
-function layerEffect(doc, tool2) {
+function layerEffect(doc, tool) {
   let best;
   for (const rule of doc.rules ?? []) {
-    if (!ruleMatches(rule.tool, tool2)) continue;
+    if (!ruleMatches(rule.tool, tool)) continue;
     if (best === void 0 || EFFECT_STRICTNESS[rule.effect] > EFFECT_STRICTNESS[best]) {
       best = rule.effect;
     }
@@ -31635,7 +31634,7 @@ var DELEGATION_STOP_SCRIPT = "on-subagent-delegation-stop.sh";
 var IDLE_RESULT = { code: 0, stdout: "", stderr: "", signal: null, timedOut: false };
 var defaultRunner2 = async (script, payload) => {
   const record2 = payload ?? {};
-  const tool2 = typeof record2.tool_name === "string" ? record2.tool_name : "";
+  const tool = typeof record2.tool_name === "string" ? record2.tool_name : "";
   if (script === DELEGATION_START_SCRIPT) {
     const delegationID = typeof record2.delegation_id === "string" ? record2.delegation_id : "";
     const agent = typeof record2.agent_id === "string" ? record2.agent_id : "";
@@ -31670,7 +31669,7 @@ var defaultRunner2 = async (script, payload) => {
     return IDLE_RESULT;
   }
   if (script === FORMATTER_SCRIPT) {
-    if (!formatterApplies(tool2, record2.tool_input)) return IDLE_RESULT;
+    if (!formatterApplies(tool, record2.tool_input)) return IDLE_RESULT;
     return runHook(script, payload);
   }
   return runHook(script, payload);
@@ -31679,7 +31678,7 @@ var MAX_PENDING_STARTS = 256;
 function text(value) {
   return typeof value === "string" ? value : "";
 }
-function delegationAgent(tool2, args) {
+function delegationAgent(tool, args) {
   if (args !== null && typeof args === "object") {
     const record2 = args;
     for (const key of ["subagent_type", "subagentType", "agent", "target"]) {
@@ -31687,7 +31686,7 @@ function delegationAgent(tool2, args) {
       if (typeof candidate === "string" && candidate.trim() !== "") return candidate;
     }
   }
-  return tool2;
+  return tool;
 }
 function extractTaskID(result) {
   if (result === null || typeof result !== "object") return "";
@@ -31745,8 +31744,8 @@ function createV2ShellHooks(options = {}) {
     async before(rawEvent) {
       if (rawEvent === null || typeof rawEvent !== "object") return;
       const event = rawEvent;
-      const tool2 = text(event.tool);
-      if (!V2_DELEGATION_TOOL_RE.test(tool2)) return;
+      const tool = text(event.tool);
+      if (!V2_DELEGATION_TOOL_RE.test(tool)) return;
       const callID = text(event.id);
       if (callID === "") {
         warnUnkeyed("execute.before");
@@ -31754,7 +31753,7 @@ function createV2ShellHooks(options = {}) {
       }
       const start = {
         delegationId: randomUUID9(),
-        agent: delegationAgent(tool2, event.input),
+        agent: delegationAgent(tool, event.input),
         startedAt: now()
       };
       while (starts.size >= MAX_PENDING_STARTS) {
@@ -31772,10 +31771,10 @@ function createV2ShellHooks(options = {}) {
     async after(rawEvent) {
       if (rawEvent === null || typeof rawEvent !== "object") return;
       const event = rawEvent;
-      const tool2 = text(event.tool);
+      const tool = text(event.tool);
       const payload = basePayload(event);
       await fire(FORMATTER_SCRIPT, payload);
-      if (!V2_DELEGATION_TOOL_RE.test(tool2)) return;
+      if (!V2_DELEGATION_TOOL_RE.test(tool)) return;
       const callID = text(event.id);
       if (callID === "") {
         warnUnkeyed("execute.after");
@@ -37037,7 +37036,7 @@ function createHashlineEditTool(fallbackDir) {
 }
 
 // src/pantheon/local-decision-tool.ts
-import { tool } from "@opencode-ai/plugin";
+import { z as z5 } from "zod";
 
 // src/pantheon/decision-points/p3-complexity.ts
 var COMPLEXITY_LABEL_LEVEL = Object.freeze({ low: 1, medium: 2, high: 3 });
@@ -37093,21 +37092,19 @@ var gateStatuses = [
   "unresolved"
 ];
 var inputShape = {
-  schemaVersion: tool.schema.literal(1),
-  candidateAgents: tool.schema.array(tool.schema.string().min(1)).max(14),
-  domain: tool.schema.string().nullable(),
-  candidateSkillIds: tool.schema.array(tool.schema.string().min(1)).max(64),
-  candidateResourceIds: tool.schema.array(tool.schema.string().min(1)).max(32),
-  memorySearchRelevant: tool.schema.boolean(),
-  gateStatus: tool.schema.enum(
-    gateStatuses
-  ),
-  complexity: tool.schema.object({
-    boundedness: tool.schema.number().int().min(0).max(2),
-    reversibility: tool.schema.number().int().min(0).max(2),
-    dependencies: tool.schema.number().int().min(0).max(2),
-    uncertainty: tool.schema.number().int().min(0).max(2),
-    verification: tool.schema.number().int().min(0).max(2)
+  schemaVersion: z5.literal(1),
+  candidateAgents: z5.array(z5.string().min(1)).max(14),
+  domain: z5.string().nullable(),
+  candidateSkillIds: z5.array(z5.string().min(1)).max(64),
+  candidateResourceIds: z5.array(z5.string().min(1)).max(32),
+  memorySearchRelevant: z5.boolean(),
+  gateStatus: z5.enum(gateStatuses),
+  complexity: z5.object({
+    boundedness: z5.number().int().min(0).max(2),
+    reversibility: z5.number().int().min(0).max(2),
+    dependencies: z5.number().int().min(0).max(2),
+    uncertainty: z5.number().int().min(0).max(2),
+    verification: z5.number().int().min(0).max(2)
   }).strict()
 };
 function observeToolComplexity(input, sink) {
@@ -37178,17 +37175,17 @@ import { constants as constants6 } from "node:fs";
 import { lstat as lstat2, mkdir as mkdir8, open as open4, rename as rename7, unlink as unlink4 } from "node:fs/promises";
 import { homedir as homedir11 } from "node:os";
 import { basename as basename9, dirname as dirname20, join as join44, resolve as resolve32 } from "node:path";
-import { z as z5 } from "zod";
+import { z as z6 } from "zod";
 var SAFE_PRESET_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 var KNOWN_AGENTS_SET2 = new Set(KNOWN_AGENTS);
 var modelArgs = {
-  action: z5.enum(["status", "show", "set", "reset"]).optional().describe("Operation: status/show, set, or reset. No args runs wizard."),
-  agent: z5.string().optional().describe("Agent name (one of 8 canonical agents)."),
-  model: z5.string().optional().describe("Model in provider/model-id format; used by set."),
-  effort: z5.string().optional().describe("Exact OpenCode variant ID. Omit to use the model default."),
-  scope: z5.enum(["project", "global"]).optional().describe("Configuration scope for active-preset.json (default project)."),
-  confirm: z5.boolean().optional().describe("Explicitly confirm a mutating operation, required for global changes."),
-  authorize_global: z5.boolean().optional().describe("Separate authorization for changing global configuration; not implied by -y.")
+  action: z6.enum(["status", "show", "set", "reset"]).optional().describe("Operation: status/show, set, or reset. No args runs wizard."),
+  agent: z6.string().optional().describe("Agent name (one of 8 canonical agents)."),
+  model: z6.string().optional().describe("Model in provider/model-id format; used by set."),
+  effort: z6.string().optional().describe("Exact OpenCode variant ID. Omit to use the model default."),
+  scope: z6.enum(["project", "global"]).optional().describe("Configuration scope for active-preset.json (default project)."),
+  confirm: z6.boolean().optional().describe("Explicitly confirm a mutating operation, required for global changes."),
+  authorize_global: z6.boolean().optional().describe("Separate authorization for changing global configuration; not implied by -y.")
 };
 var ModelCommandError = class extends Error {
   constructor(message) {
@@ -37986,25 +37983,25 @@ function hasProvidedValue(value) {
 function reconcileReviewVerdict(input) {
   const toolProvided = hasProvidedValue(input.toolVerdict);
   const textProvided = hasProvidedValue(input.textVerdict);
-  const tool2 = normalizeReviewVerdict(input.toolVerdict);
+  const tool = normalizeReviewVerdict(input.toolVerdict);
   const text2 = normalizeReviewVerdict(input.textVerdict);
-  if (toolProvided && !tool2 || textProvided && !text2) {
+  if (toolProvided && !tool || textProvided && !text2) {
     const conflicts = [];
-    if (toolProvided && !tool2) conflicts.push(`tool:${String(input.toolVerdict).trim()}`);
+    if (toolProvided && !tool) conflicts.push(`tool:${String(input.toolVerdict).trim()}`);
     if (textProvided && !text2) conflicts.push(`text:${String(input.textVerdict).trim()}`);
     return {
       verdict: null,
       canApprove: false,
       blocking: true,
-      intentMismatch: Boolean(tool2?.intentMismatch || text2?.intentMismatch),
+      intentMismatch: Boolean(tool?.intentMismatch || text2?.intentMismatch),
       stale: false,
-      legacyAliasUsed: Boolean(tool2?.legacyAlias || text2?.legacyAlias),
+      legacyAliasUsed: Boolean(tool?.legacyAlias || text2?.legacyAlias),
       blockReason: "missing_verdict",
       conflicts,
       recommendation: "blocked"
     };
   }
-  if (!tool2 && !text2) {
+  if (!tool && !text2) {
     return {
       verdict: null,
       canApprove: false,
@@ -38016,9 +38013,9 @@ function reconcileReviewVerdict(input) {
       recommendation: "blocked"
     };
   }
-  const intentMismatch = Boolean(tool2?.intentMismatch || text2?.intentMismatch);
-  const legacyAliasUsed = Boolean(tool2?.legacyAlias || text2?.legacyAlias);
-  if (tool2 && text2 && tool2.verdict !== text2.verdict) {
+  const intentMismatch = Boolean(tool?.intentMismatch || text2?.intentMismatch);
+  const legacyAliasUsed = Boolean(tool?.legacyAlias || text2?.legacyAlias);
+  if (tool && text2 && tool.verdict !== text2.verdict) {
     return {
       verdict: "BLOCK",
       canApprove: false,
@@ -38027,11 +38024,11 @@ function reconcileReviewVerdict(input) {
       stale: false,
       legacyAliasUsed,
       blockReason: intentMismatch ? "intent_mismatch" : "conflicting_verdict",
-      conflicts: [`tool:${tool2.raw}->${tool2.verdict}`, `text:${text2.raw}->${text2.verdict}`],
+      conflicts: [`tool:${tool.raw}->${tool.verdict}`, `text:${text2.raw}->${text2.verdict}`],
       recommendation: intentMismatch ? "intent-mismatch" : "blocked"
     };
   }
-  const resolved = tool2 ?? text2;
+  const resolved = tool ?? text2;
   const expectedRev = input.expectedRevision?.trim();
   const reviewedRev = input.reviewedRevision?.trim();
   const revisionMismatch = Boolean(expectedRev && reviewedRev && expectedRev !== reviewedRev);
@@ -38686,8 +38683,8 @@ function projectHostToolCalls(context) {
   try {
     if (!hasToolCall(context)) return void 0;
     if (typeof context !== "object" || context === null) return void 0;
-    const tool2 = context.tool;
-    return typeof tool2 === "object" && tool2 !== null ? tool2 : void 0;
+    const tool = context.tool;
+    return typeof tool === "object" && tool !== null ? tool : void 0;
   } catch {
     return void 0;
   }
@@ -40425,7 +40422,7 @@ function benchEventIdentity(event) {
 }
 function logBenchHookTiming(phase, event, startedAt) {
   try {
-    const { tool: tool2, callID } = benchEventIdentity(event);
+    const { tool, callID } = benchEventIdentity(event);
     const endedAt = Date.now();
     if (phase === "before") {
       if (callID !== "") {
@@ -40433,7 +40430,7 @@ function logBenchHookTiming(phase, event, startedAt) {
         pruneBenchTimings(startedAt);
       }
       appendV2HookLog(
-        `[bench] tool.execute.before end tool=${tool2} callID=${callID} started_at=${new Date(startedAt).toISOString()} duration_ms=${endedAt - startedAt}`
+        `[bench] tool.execute.before end tool=${tool} callID=${callID} started_at=${new Date(startedAt).toISOString()} duration_ms=${endedAt - startedAt}`
       );
       return;
     }
@@ -40441,7 +40438,7 @@ function logBenchHookTiming(phase, event, startedAt) {
     if (beforeAt !== void 0) benchTimings.delete(callID);
     const sinceBefore = beforeAt === void 0 ? "unavailable" : String(endedAt - beforeAt);
     appendV2HookLog(
-      `[bench] tool.execute.after end tool=${tool2} callID=${callID} duration_ms=${endedAt - startedAt} since_before_ms=${sinceBefore}`
+      `[bench] tool.execute.after end tool=${tool} callID=${callID} duration_ms=${endedAt - startedAt} since_before_ms=${sinceBefore}`
     );
   } catch {
   }
@@ -40501,8 +40498,8 @@ function resetV2IdleEnforcerForTests() {
 function extractSubagentLifecycleInfo(event) {
   if (event === null || typeof event !== "object") return void 0;
   const record2 = event;
-  const tool2 = typeof record2.tool === "string" ? record2.tool.trim().toLowerCase() : "";
-  if (tool2 !== "task" && tool2 !== "subagent") return void 0;
+  const tool = typeof record2.tool === "string" ? record2.tool.trim().toLowerCase() : "";
+  if (tool !== "task" && tool !== "subagent") return void 0;
   const input = record2.input !== null && typeof record2.input === "object" ? record2.input : {};
   const rawAgent = typeof input.agent === "string" ? input.agent : typeof input.subagent_type === "string" ? input.subagent_type : "subagent";
   const agent = rawAgent.trim().toLowerCase() || "subagent";
@@ -40510,7 +40507,7 @@ function extractSubagentLifecycleInfo(event) {
   const callID = typeof record2.callID === "string" && record2.callID ? record2.callID : typeof record2.id === "string" && record2.id ? record2.id : void 0;
   const description = typeof input.description === "string" && input.description.trim() ? input.description.trim().slice(0, 120) : void 0;
   return {
-    tool: tool2,
+    tool,
     agent,
     ...sessionID ? { sessionID } : {},
     ...callID ? { callID } : {},
@@ -41061,7 +41058,7 @@ async function prepareV2BoundedRead(context) {
   });
 }
 var activeCleanups = [];
-var plugin = define({
+var plugin = {
   id: "pantheon-opencode",
   async setup(context) {
     const hostFacts = probeHostCapabilities(context);
@@ -41459,7 +41456,7 @@ var plugin = define({
     }
     return lifecycle.dispose;
   }
-});
+};
 function v2Dispose() {
   activeHostAutomationsBridge = void 0;
   hostAutomationsProbeLogged = false;
