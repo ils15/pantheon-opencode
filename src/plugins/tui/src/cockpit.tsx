@@ -19,6 +19,8 @@ import {
   type CockpitTabId,
   formatBestOfNOutcome,
   formatCockpitDuration,
+  formatReviewVerdictMeta,
+  formatReviewVerdictStatus,
   formatStepDetail,
   writeCockpitReplayArtifact,
 } from './cockpit-state.ts'
@@ -1199,35 +1201,49 @@ export function CockpitView(props: {
               fallback={<text fg={muted()}>{t(I18N.cockpit.noReviewVerdicts, lang())}</text>}
             >
               <For each={auditVerdicts()}>
-                {(v) => (
-                  <box flexDirection="column">
-                    <text fg={v.severity === 'error' ? errFg() : muted()}>
-                      {clipText(
-                        `  [${v.verdict}] @${v.agent}: ${v.summary}`,
-                        Math.max(10, innerWidth() - 2),
-                      )}
-                    </text>
-                    <Show
-                      when={(v.lensBreakdown?.length ?? 0) > 0}
-                      fallback={
-                        <text fg={muted()}>
-                          {`      ${t(I18N.cockpit.summaryOnlyNoLens, lang())}`}
-                        </text>
-                      }
-                    >
-                      <For each={v.lensBreakdown ?? []}>
-                        {(lens) => (
-                          <text fg={muted()}>
-                            {clipText(
-                              `      lens ${lens.lens}: ${lens.count} finding(s)${lens.ruleIds.length > 0 ? ` (${lens.ruleIds.join(', ')})` : ''}`,
-                              Math.max(10, innerWidth() - 6),
-                            )}
-                          </text>
+                {(v) => {
+                  const statusLabel = formatReviewVerdictStatus(v)
+                  const metaLine = formatReviewVerdictMeta(v)
+                  const isError =
+                    v.severity === 'error' ||
+                    statusLabel === 'blocked' ||
+                    statusLabel.startsWith('blocked:') ||
+                    statusLabel.startsWith('stalled:')
+                  return (
+                    <box flexDirection="column">
+                      <text fg={isError ? errFg() : muted()}>
+                        {clipText(
+                          `  [${v.verdict}] [${statusLabel}] @${v.agent}: ${v.summary}`,
+                          Math.max(10, innerWidth() - 2),
                         )}
-                      </For>
-                    </Show>
-                  </box>
-                )}
+                      </text>
+                      <Show when={metaLine !== ''}>
+                        <text fg={muted()}>
+                          {clipText(`      ${metaLine}`, Math.max(10, innerWidth() - 6))}
+                        </text>
+                      </Show>
+                      <Show
+                        when={(v.lensBreakdown?.length ?? 0) > 0}
+                        fallback={
+                          <text fg={muted()}>
+                            {`      ${t(I18N.cockpit.summaryOnlyNoLens, lang())}`}
+                          </text>
+                        }
+                      >
+                        <For each={v.lensBreakdown ?? []}>
+                          {(lens) => (
+                            <text fg={muted()}>
+                              {clipText(
+                                `      lens ${lens.lens}: ${lens.count} finding(s)${lens.ruleIds.length > 0 ? ` (${lens.ruleIds.join(', ')})` : ''}`,
+                                Math.max(10, innerWidth() - 6),
+                              )}
+                            </text>
+                          )}
+                        </For>
+                      </Show>
+                    </box>
+                  )
+                }}
               </For>
             </Show>
 

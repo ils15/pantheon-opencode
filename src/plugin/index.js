@@ -2181,6 +2181,33 @@ function resolveTelemetryFilePath(workspaceDir, filename) {
 function resolveCockpitTelemetryPath(workspaceDir) {
   return resolveTelemetryFilePath(workspaceDir, "cockpit-events.ndjson");
 }
+function validatedReviewVerdictFields(source) {
+  const nonEmpty2 = (v) => typeof v === "string" && v.trim() ? v.trim() : void 0;
+  const nonNegInt = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.trunc(v) : void 0;
+  const remediationState = nonEmpty2(source.remediationState);
+  const remediationAttempt = nonNegInt(source.remediationAttempt);
+  const maxRemediations = nonNegInt(source.maxRemediations);
+  const blockReason = nonEmpty2(source.blockReason);
+  const controlMode = nonEmpty2(source.controlMode);
+  const reviewId = nonEmpty2(source.reviewId);
+  const attemptId = nonEmpty2(source.attemptId);
+  const expectedRevision = nonEmpty2(source.expectedRevision);
+  const reviewedRevision = nonEmpty2(source.reviewedRevision);
+  return {
+    ...remediationState !== void 0 ? { remediationState } : {},
+    ...remediationAttempt !== void 0 ? { remediationAttempt } : {},
+    ...maxRemediations !== void 0 ? { maxRemediations } : {},
+    ...typeof source.syntheticTriggered === "boolean" ? { syntheticTriggered: source.syntheticTriggered } : {},
+    ...typeof source.canApprove === "boolean" ? { canApprove: source.canApprove } : {},
+    ...source.intentMismatch === true ? { intentMismatch: true } : {},
+    ...blockReason !== void 0 ? { blockReason } : {},
+    ...controlMode !== void 0 ? { controlMode } : {},
+    ...reviewId !== void 0 ? { reviewId } : {},
+    ...attemptId !== void 0 ? { attemptId } : {},
+    ...expectedRevision !== void 0 ? { expectedRevision } : {},
+    ...reviewedRevision !== void 0 ? { reviewedRevision } : {}
+  };
+}
 function validatedTraceFields(source) {
   return {
     ...isTraceId(source.traceId) ? { traceId: source.traceId } : {},
@@ -2279,7 +2306,8 @@ function wireCockpitBusRecorder(workspaceDir) {
         agent: ev.targetAgent,
         detail: `${ev.verdict}: ${ev.summary}`,
         severity: ev.verdict === "BLOCK" ? "error" : ev.verdict === "APPROVE_WITH_NOTES" ? "warn" : "ok",
-        attentionCategory: "review"
+        attentionCategory: "review",
+        ...validatedReviewVerdictFields(ev)
       });
     }),
     bus.on("step:rollback", (ev) => {

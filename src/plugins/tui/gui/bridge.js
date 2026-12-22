@@ -240,6 +240,15 @@ function normalizeStep(raw) {
   withOptional(step, 'verificationFailures', nonNegInt(safeGet(raw, 'verificationFailures')))
   withOptional(step, 'verificationExitCode', finiteNumber(safeGet(raw, 'verificationExitCode')))
   withOptional(step, 'hops', nonNegInt(safeGet(raw, 'hops')))
+  const rawTokensIn = safeGet(raw, 'tokensIn')
+  if (rawTokensIn === null) step.tokensIn = null
+  else withOptional(step, 'tokensIn', nonNegInt(rawTokensIn))
+  const rawTokensOut = safeGet(raw, 'tokensOut')
+  if (rawTokensOut === null) step.tokensOut = null
+  else withOptional(step, 'tokensOut', nonNegInt(rawTokensOut))
+  withOptional(step, 'blockReason', optionalString(safeGet(raw, 'blockReason'), LIMITS.text))
+  withOptional(step, 'waitingOn', optionalString(safeGet(raw, 'waitingOn'), 128))
+  withOptional(step, 'owner', optionalString(safeGet(raw, 'owner'), 128))
   withOptional(step, 'receiptId', optionalString(safeGet(raw, 'receiptId'), 256))
   withOptional(step, 'mutatedFiles', stringList(safeGet(raw, 'mutatedFiles'), LIMITS.files, 512))
   withOptional(
@@ -405,6 +414,30 @@ function normalizeBoard(raw) {
   }
 }
 
+function normalizeReviewVerdict(raw) {
+  if (!isPlainObject(raw)) return null
+  const out = {}
+  withOptional(out, 'verdict', optionalString(safeGet(raw, 'verdict'), 64))
+  withOptional(out, 'summary', optionalString(safeGet(raw, 'summary'), LIMITS.text))
+  withOptional(out, 'detail', optionalString(safeGet(raw, 'detail'), LIMITS.text))
+  withOptional(out, 'agent', optionalString(safeGet(raw, 'agent'), 128))
+  withOptional(out, 'targetAgent', optionalString(safeGet(raw, 'targetAgent'), 128))
+  withOptional(out, 'severity', optionalString(safeGet(raw, 'severity'), 32))
+  withOptional(out, 'timestamp', finiteNumber(safeGet(raw, 'timestamp')))
+  withOptional(out, 'remediationState', optionalString(safeGet(raw, 'remediationState'), 64))
+  withOptional(out, 'remediationAttempt', nonNegInt(safeGet(raw, 'remediationAttempt')))
+  withOptional(out, 'maxRemediations', nonNegInt(safeGet(raw, 'maxRemediations')))
+  const syntheticTriggered = safeGet(raw, 'syntheticTriggered')
+  if (typeof syntheticTriggered === 'boolean') out.syntheticTriggered = syntheticTriggered
+  const canApprove = safeGet(raw, 'canApprove')
+  if (typeof canApprove === 'boolean') out.canApprove = canApprove
+  const intentMismatch = safeGet(raw, 'intentMismatch')
+  if (intentMismatch === true) out.intentMismatch = true
+  withOptional(out, 'blockReason', optionalString(safeGet(raw, 'blockReason'), LIMITS.text))
+  withOptional(out, 'controlMode', optionalString(safeGet(raw, 'controlMode'), 64))
+  return Object.keys(out).length > 0 ? out : null
+}
+
 /** Build a bounded plain-data snapshot from any untrusted envelope shape. */
 function normalizeSnapshot(data) {
   if (!isPlainObject(data)) throw new Error('snapshot must be a JSON object')
@@ -416,9 +449,21 @@ function normalizeSnapshot(data) {
     const normalized = normalizeStep(step)
     if (normalized) steps.push(normalized)
   }
-  const orchestration = isPlainObject(safeGet(data, 'orchestration'))
+  const rawOrch = isPlainObject(safeGet(data, 'orchestration'))
     ? safeGet(data, 'orchestration')
     : {}
+  const orchestration = { hops: nonNegInt(safeGet(rawOrch, 'hops')) ?? 0 }
+  const orchTokensIn = safeGet(rawOrch, 'tokensIn')
+  if (orchTokensIn === null) orchestration.tokensIn = null
+  else withOptional(orchestration, 'tokensIn', nonNegInt(orchTokensIn))
+  const orchTokensOut = safeGet(rawOrch, 'tokensOut')
+  if (orchTokensOut === null) orchestration.tokensOut = null
+  else withOptional(orchestration, 'tokensOut', nonNegInt(orchTokensOut))
+  const reviewVerdicts = []
+  for (const rv of safeArray(safeGet(data, 'reviewVerdicts'), 50)) {
+    const normalized = normalizeReviewVerdict(rv)
+    if (normalized) reviewVerdicts.push(normalized)
+  }
   return {
     schema: COCKPIT_SCHEMA,
     version: optionalString(safeGet(data, 'version'), 64) || 'unknown',
@@ -429,8 +474,9 @@ function normalizeSnapshot(data) {
     stepsCorrupt: booleanField(safeGet(data, 'stepsCorrupt')),
     steps,
     graph: normalizeGraph(safeGet(data, 'graph')),
-    orchestration: { hops: nonNegInt(safeGet(orchestration, 'hops')) ?? 0 },
+    orchestration,
     board: normalizeBoard(safeGet(data, 'board')),
+    ...(reviewVerdicts.length > 0 ? { reviewVerdicts } : {}),
   }
 }
 
