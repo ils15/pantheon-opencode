@@ -11344,6 +11344,226 @@ function migrateFileBackedStores(workspaceDir) {
 // src/pantheon/native-memory-tools.ts
 var SAFE_SEGMENT_RE3 = /^[a-zA-Z0-9._:-]{1,128}$/;
 var MAX_MEMORY_VALUE_BYTES = 65536;
+var MEMORY_FTS_MIN_PREFIX_LEN = 4;
+var MEMORY_FTS_STOPWORDS = /* @__PURE__ */ new Set([
+  // English function words
+  "a",
+  "about",
+  "above",
+  "after",
+  "again",
+  "against",
+  "all",
+  "am",
+  "an",
+  "and",
+  "any",
+  "are",
+  "as",
+  "at",
+  "be",
+  "because",
+  "been",
+  "before",
+  "being",
+  "below",
+  "between",
+  "both",
+  "but",
+  "by",
+  "can",
+  "cannot",
+  "could",
+  "did",
+  "do",
+  "does",
+  "doing",
+  "down",
+  "during",
+  "each",
+  "few",
+  "for",
+  "from",
+  "further",
+  "had",
+  "has",
+  "have",
+  "having",
+  "he",
+  "her",
+  "here",
+  "hers",
+  "herself",
+  "him",
+  "himself",
+  "his",
+  "how",
+  "if",
+  "in",
+  "into",
+  "is",
+  "it",
+  "its",
+  "itself",
+  "just",
+  "me",
+  "more",
+  "most",
+  "my",
+  "myself",
+  "no",
+  "nor",
+  "not",
+  "now",
+  "of",
+  "off",
+  "on",
+  "once",
+  "only",
+  "or",
+  "other",
+  "our",
+  "ours",
+  "ourselves",
+  "out",
+  "over",
+  "own",
+  "same",
+  "she",
+  "should",
+  "so",
+  "some",
+  "such",
+  "than",
+  "that",
+  "the",
+  "their",
+  "theirs",
+  "them",
+  "themselves",
+  "then",
+  "there",
+  "these",
+  "they",
+  "this",
+  "those",
+  "through",
+  "to",
+  "too",
+  "under",
+  "until",
+  "up",
+  "very",
+  "was",
+  "we",
+  "were",
+  "what",
+  "when",
+  "where",
+  "which",
+  "while",
+  "who",
+  "whom",
+  "why",
+  "will",
+  "with",
+  "would",
+  "you",
+  "your",
+  "yours",
+  // Portuguese (PT-BR) function words
+  "ao",
+  "aos",
+  "aquilo",
+  "as",
+  "ate",
+  "at\xE9",
+  "com",
+  "como",
+  "da",
+  "das",
+  "de",
+  "depois",
+  "do",
+  "dos",
+  "em",
+  "essa",
+  "esse",
+  "esta",
+  "este",
+  "estao",
+  "est\xE3o",
+  "est\xE1",
+  "fica",
+  "ficar",
+  "foi",
+  "isso",
+  "isto",
+  "ja",
+  "j\xE1",
+  "mais",
+  "mas",
+  "menos",
+  "meu",
+  "minha",
+  "muito",
+  "na",
+  "nao",
+  "nas",
+  "nem",
+  "no",
+  "nos",
+  "nossa",
+  "nosso",
+  "n\xE3o",
+  "num",
+  "numa",
+  "o",
+  "onde",
+  "os",
+  "ou",
+  "para",
+  "pela",
+  "pelas",
+  "pelo",
+  "pelos",
+  "por",
+  "porque",
+  "quais",
+  "qual",
+  "quando",
+  "que",
+  "quem",
+  "sao",
+  "s\xE3o",
+  "se",
+  "sem",
+  "ser",
+  "seu",
+  "sim",
+  "sob",
+  "sobre",
+  "sua",
+  "tambem",
+  "tamb\xE9m",
+  "tem",
+  "ter",
+  "t\xEAm",
+  "um",
+  "uma",
+  "umas",
+  "uns",
+  "\xE0",
+  "\xE0s"
+]);
+function buildMemoryFtsQuery(rawQuery) {
+  const words = rawQuery.split(/\s+/).map((raw) => raw.replace(/^[?!.,;:()[\]{}<>]+|[?!.,;:()[\]{}<>]+$/g, "")).filter((word) => word.length >= 2).filter((word) => !MEMORY_FTS_STOPWORDS.has(word.toLowerCase()));
+  if (words.length === 0) return "";
+  return words.map((word) => {
+    const escaped = word.replace(/"/g, '""');
+    return word.length >= MEMORY_FTS_MIN_PREFIX_LEN ? `"${escaped}"*` : `"${escaped}"`;
+  }).join(" OR ");
+}
 function isSafeSegment2(value) {
   return typeof value === "string" && SAFE_SEGMENT_RE3.test(value) && value !== "." && value !== ".." && !value.includes("..") && !value.includes("/") && !value.includes("\\");
 }
@@ -11540,12 +11760,11 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
           const cwd = resolveMemoryStoreCwd(context, fallbackDir);
           const db = getMemoryDb(cwd);
           const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-          const tokens2 = rawQuery.replace(/[^\p{L}\p{N}_-]+/gu, " ").trim().split(/\s+/).filter((t) => t.length >= 2);
+          const ftsExpr = buildMemoryFtsQuery(rawQuery);
           let localRows = [];
           let matchedFts = false;
-          if (tokens2.length > 0) {
+          if (ftsExpr.length > 0) {
             try {
-              const ftsExpr = tokens2.map((t) => `"${t.replace(/"/g, '""')}"*`).join(" OR ");
               let ftsSql = `
                 SELECT m.namespace, m.key, m.value, m.metadata, m.created_at, bm25(memories_fts) AS score
                 FROM memories_fts
@@ -26144,16 +26363,44 @@ var MAX_FILE_BYTES = 1048576;
 function defaultMirrorPath(cwd = process.cwd()) {
   return join28(cwd, ".pantheon", "logs", "j-telemetry.jsonl");
 }
-var ALLOWED_FIELDS = ["point", "mode", "effect", "decision", "reason"];
+var ALLOWED_STRING_FIELDS = [
+  "point",
+  "mode",
+  "effect",
+  "decision",
+  "reason",
+  "requestedModel",
+  "effectiveModel",
+  "recommendedDecision",
+  "executedDecision",
+  "outcome",
+  "fallbackReason",
+  "embeddingModel"
+];
+var ALLOWED_NUMBER_FIELDS = [
+  "latencyMs",
+  "inputTokens",
+  "outputTokens",
+  "cachedTokens",
+  "allowance",
+  "providerCostUsd",
+  "embeddingDimensions"
+];
 function mirrorProjection(record2) {
   if (record2 === null || typeof record2 !== "object" || Array.isArray(record2)) return null;
   const source = record2;
   const projected = { ts: (/* @__PURE__ */ new Date()).toISOString() };
-  for (const field of ALLOWED_FIELDS) {
+  for (const field of ALLOWED_STRING_FIELDS) {
     const value = source[field];
     if (value === void 0) continue;
     if (typeof value !== "string") return null;
     if (value.length > 200) return null;
+    projected[field] = value;
+  }
+  for (const field of ALLOWED_NUMBER_FIELDS) {
+    const value = source[field];
+    if (value === void 0) continue;
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
     projected[field] = value;
   }
   return projected;
@@ -40570,12 +40817,15 @@ async function registerV2ToolHooks(context, subagentOrigins, boundedReadOrigins,
   if (jevRuntime !== void 0 && j1Mode !== "off" && !j1OverrideOff) {
     const j1Sink = createTelemetrySink();
     j1TelemetrySink = j1Sink;
+    const j1Mirror = createJTelemetryMirror({ enabled: true });
     j1Observer = createJ1RiskGateObserver({
       runtime: jevRuntime,
       mode: j1Mode,
       threshold: j1EnforceThresholdFromEnv(),
       sink: (record2) => {
-        j1Sink.emit({ ...record2, mode: j1Mode === "enforce" ? "enforce" : "shadow" });
+        const j1Record = { ...record2, mode: j1Mode === "enforce" ? "enforce" : "shadow" };
+        j1Sink.emit(j1Record);
+        j1Mirror?.record(j1Record);
       }
     });
   }
