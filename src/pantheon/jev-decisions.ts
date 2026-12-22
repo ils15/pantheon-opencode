@@ -166,7 +166,9 @@ export function resolveNativeJevRoute(
       ? (record.routes as Record<string, unknown>)
       : undefined
   const rawSelection =
-    decisionType !== undefined && routesRecord !== undefined && Object.hasOwn(routesRecord, decisionType)
+    decisionType !== undefined &&
+    routesRecord !== undefined &&
+    Object.hasOwn(routesRecord, decisionType)
       ? routesRecord[decisionType]
       : record.selection
   const selection =

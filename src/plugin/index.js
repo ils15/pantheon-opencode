@@ -12118,7 +12118,7 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
                 const semanticHits = searchMemoryEmbeddingsV2(db, {
                   queryVector,
                   modelId: embeddingConfig.modelId,
-                  dimensions: embeddingConfig.dimensions,
+                  ...embeddingConfig.dimensions !== void 0 ? { dimensions: embeddingConfig.dimensions } : {},
                   ...ns ? { namespace: ns } : {},
                   limit: Math.max(limit * 2, 20)
                 });

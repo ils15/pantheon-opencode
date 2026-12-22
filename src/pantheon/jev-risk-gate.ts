@@ -543,9 +543,10 @@ export function createJ1RiskGateObserver(
           return {
             block: wouldBlock,
             riskScore: risk,
-            reason: wouldBlock && risk !== null && normalizedRisk !== null
-              ? `J1 enforce: risco ${normalizedRisk.toFixed(2)} (${risk.toFixed(2)}/${J1_RISK_SCORE_LEVEL_COUNT - 1}) >= threshold ${threshold}`
-              : 'allow',
+            reason:
+              wouldBlock && risk !== null && normalizedRisk !== null
+                ? `J1 enforce: risco ${normalizedRisk.toFixed(2)} (${risk.toFixed(2)}/${J1_RISK_SCORE_LEVEL_COUNT - 1}) >= threshold ${threshold}`
+                : 'allow',
           }
         }
         return

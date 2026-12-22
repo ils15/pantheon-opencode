@@ -216,7 +216,8 @@ export function migrateUserDecisionRouterConfig(value) {
     schema_version: USER_DECISION_ROUTER_CONFIG_SCHEMA_VERSION,
     enabled: value.enabled,
     selection,
-    egress_consent: selection.mode === 'local' && Object.keys(routes).length === 0 ? false : value.egress_consent,
+    egress_consent:
+      selection.mode === 'local' && Object.keys(routes).length === 0 ? false : value.egress_consent,
     enabled_candidates: candidates,
     routes,
   }
@@ -291,7 +292,8 @@ export function updateUserDecisionRouterConfig(config, update) {
   if (!isPlainObject(update)) throw new TypeError('Invalid decision-router update')
   if (
     Object.keys(update).some(
-      (key) => !['enabled', 'selection', 'egress_consent', 'enabled_candidates', 'routes'].includes(key),
+      (key) =>
+        !['enabled', 'selection', 'egress_consent', 'enabled_candidates', 'routes'].includes(key),
     )
   ) {
     throw new TypeError('Unsupported decision-router configuration field')

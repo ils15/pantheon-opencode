@@ -104,7 +104,10 @@ const fused = reciprocalRankFusion([
   ],
 ])
 assert.equal(fused[0]?.id, 'exact-id-match', 'item present in both rankings wins RRF')
-assert.ok(fused.some((item) => item.id === 'mem-pg'), 'semantic-only PT->EN hit is preserved')
+assert.ok(
+  fused.some((item) => item.id === 'mem-pg'),
+  'semantic-only PT->EN hit is preserved',
+)
 
 // 4. Fail-open gates + OpenRouter base64 ZDR fetch mock
 const denied = await fetchEmbeddings(['hello'], {

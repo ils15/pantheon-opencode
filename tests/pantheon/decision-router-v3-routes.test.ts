@@ -3,8 +3,8 @@ import {
   DECISION_TYPES,
   migrateUserDecisionRouterConfig,
   resolveSelectionForDecisionType,
-  updateUserDecisionRouterConfig,
   USER_DECISION_ROUTER_CONFIG_SCHEMA_VERSION,
+  updateUserDecisionRouterConfig,
 } from '../../scripts/install/decision-router-config.mjs'
 import { resolveNativeJevRoute } from '../../src/pantheon/jev-decisions.ts'
 
