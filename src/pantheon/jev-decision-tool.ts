@@ -277,11 +277,19 @@ function extractGatedNativeJevMetrics(
       rec.usage !== null && typeof rec.usage === 'object' && !Array.isArray(rec.usage)
         ? (rec.usage as Record<string, unknown>)
         : undefined
+    // The native Decisions API reports `tokens: { input, output }`; `usage` is
+    // the shape of raw provider payloads.
+    const tokens =
+      rec.tokens !== null && typeof rec.tokens === 'object' && !Array.isArray(rec.tokens)
+        ? (rec.tokens as Record<string, unknown>)
+        : undefined
     const inputTokens =
+      asNonNegFinite(tokens?.input) ??
       asNonNegFinite(usage?.inputTokens) ??
       asNonNegFinite(usage?.input_tokens) ??
       asNonNegFinite(usage?.prompt_tokens)
     const outputTokens =
+      asNonNegFinite(tokens?.output) ??
       asNonNegFinite(usage?.outputTokens) ??
       asNonNegFinite(usage?.output_tokens) ??
       asNonNegFinite(usage?.completion_tokens)
@@ -904,6 +912,10 @@ export async function runJevDecision(
         return {
           decision: qualityVerdict(scored),
           reason: encodeQualityScoreReason(scored),
+          recommendedDecision: qualityVerdict(scored),
+          executedDecision: 'observe',
+          outcome: 'ok',
+          ...(result.call.metrics ?? {}),
         }
       },
       runtime.shadowSink,

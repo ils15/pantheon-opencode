@@ -33,6 +33,31 @@ check('a shadow record has exactly the observable no-op shape', () => {
   assert.equal(Object.isFrozen(record), true)
 })
 
+check('bounded metrics survive; unknown, unsafe and invalid ones are dropped', () => {
+  const record = observeShadow('J1', {}, () => ({
+    decision: 'observe',
+    reason: 'risk-1-intent-yes',
+    requestedModel: 'openrouter-jev/~typesafe/jev-latest',
+    effectiveModel: 'free text with user content',
+    latencyMs: 12.5,
+    inputTokens: 408,
+    outputTokens: -1,
+    providerCostUsd: Number.NaN,
+    recommendedDecision: 'allow',
+    ...({ prompt: 'MUST_BE_DROPPED' } as object),
+  }))
+  assert.deepEqual(record, {
+    point: 'J1',
+    decision: 'observe',
+    effect: 'none',
+    reason: 'risk-1-intent-yes',
+    requestedModel: 'openrouter-jev/~typesafe/jev-latest',
+    recommendedDecision: 'allow',
+    latencyMs: 12.5,
+    inputTokens: 408,
+  })
+})
+
 check('a mutating decision cannot change the admission payload (F-08 shape)', () => {
   const payload = structuredClone(HOST_PROMPT_PAYLOAD_F08)
   const before = structuredClone(payload)

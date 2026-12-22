@@ -18384,6 +18384,17 @@ async function consumeDecisionEvents(source, options) {
 // src/pantheon/decision-shadow.ts
 var TOKEN2 = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 var UNCLONABLE = /* @__PURE__ */ Symbol("unclonable-payload");
+var MODEL_REF = /^[A-Za-z0-9~][A-Za-z0-9._:/~-]{0,199}$/;
+var MODEL_METRICS = ["requestedModel", "effectiveModel"];
+var TOKEN_METRICS = ["recommendedDecision", "executedDecision", "outcome"];
+var NUMBER_METRICS = [
+  "latencyMs",
+  "inputTokens",
+  "outputTokens",
+  "cachedTokens",
+  "allowance",
+  "providerCostUsd"
+];
 function isToken(value) {
   return typeof value === "string" && TOKEN2.test(value);
 }
@@ -18403,12 +18414,29 @@ function deepFreeze(value, seen = /* @__PURE__ */ new WeakSet()) {
   }
   Object.freeze(value);
 }
-function record(point, decision2, reason) {
+function boundedMetrics(source) {
+  const out = {};
+  for (const field of MODEL_METRICS) {
+    const value = source[field];
+    if (typeof value === "string" && MODEL_REF.test(value)) out[field] = value;
+  }
+  for (const field of TOKEN_METRICS) {
+    const value = source[field];
+    if (isToken(value)) out[field] = value;
+  }
+  for (const field of NUMBER_METRICS) {
+    const value = source[field];
+    if (typeof value === "number" && Number.isFinite(value) && value >= 0) out[field] = value;
+  }
+  return out;
+}
+function record(point, decision2, reason, metrics = {}) {
   return Object.freeze({
     point: isToken(point) ? point : "unknown-point",
     decision: isToken(decision2) ? decision2 : "unavailable",
     effect: "none",
-    reason: isToken(reason) ? reason : "invalid_record"
+    reason: isToken(reason) ? reason : "invalid_record",
+    ...metrics
   });
 }
 function observeShadow(point, payload, decide, sink) {
@@ -18419,11 +18447,13 @@ function observeShadow(point, payload, decide, sink) {
   deepFreeze(isolated);
   let decision2;
   let reason;
+  let metrics = {};
   try {
     const result = decide(isolated);
     if (result !== null && typeof result === "object" && isToken(result.decision) && isToken(result.reason)) {
       decision2 = result.decision;
       reason = result.reason;
+      metrics = boundedMetrics(result);
     } else {
       decision2 = "unavailable";
       reason = "invalid_decision";
@@ -18432,7 +18462,7 @@ function observeShadow(point, payload, decide, sink) {
     decision2 = "unavailable";
     reason = "decision_error";
   }
-  const shadowRecord = record(String(point), decision2, reason);
+  const shadowRecord = record(String(point), decision2, reason, metrics);
   if (sink) {
     try {
       sink(shadowRecord);
@@ -29196,8 +29226,9 @@ function extractGatedNativeJevMetrics(requestedModel, response, latencyMs) {
       out.effectiveModel = rec.model.trim().slice(0, 200);
     }
     const usage = rec.usage !== null && typeof rec.usage === "object" && !Array.isArray(rec.usage) ? rec.usage : void 0;
-    const inputTokens = asNonNegFinite(usage?.inputTokens) ?? asNonNegFinite(usage?.input_tokens) ?? asNonNegFinite(usage?.prompt_tokens);
-    const outputTokens = asNonNegFinite(usage?.outputTokens) ?? asNonNegFinite(usage?.output_tokens) ?? asNonNegFinite(usage?.completion_tokens);
+    const tokens2 = rec.tokens !== null && typeof rec.tokens === "object" && !Array.isArray(rec.tokens) ? rec.tokens : void 0;
+    const inputTokens = asNonNegFinite(tokens2?.input) ?? asNonNegFinite(usage?.inputTokens) ?? asNonNegFinite(usage?.input_tokens) ?? asNonNegFinite(usage?.prompt_tokens);
+    const outputTokens = asNonNegFinite(tokens2?.output) ?? asNonNegFinite(usage?.outputTokens) ?? asNonNegFinite(usage?.output_tokens) ?? asNonNegFinite(usage?.completion_tokens);
     const cachedTokens = asNonNegFinite(usage?.cachedTokens) ?? asNonNegFinite(usage?.cached_tokens) ?? asNonNegFinite(usage?.cached_read_tokens);
     if (inputTokens !== void 0) out.inputTokens = inputTokens;
     if (outputTokens !== void 0) out.outputTokens = outputTokens;
@@ -29569,7 +29600,11 @@ async function runJevDecision(input, toolContext2, runtime) {
         const scored = isolated;
         return {
           decision: qualityVerdict(scored),
-          reason: encodeQualityScoreReason(scored)
+          reason: encodeQualityScoreReason(scored),
+          recommendedDecision: qualityVerdict(scored),
+          executedDecision: "observe",
+          outcome: "ok",
+          ...result.call.metrics ?? {}
         };
       },
       runtime.shadowSink
