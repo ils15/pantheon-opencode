@@ -97,6 +97,11 @@ export interface RankedItem {
   readonly score: number
 }
 
+/** A semantic hit. `id` (the memory key) is only unique within `namespace`. */
+export interface SemanticHit extends RankedItem {
+  readonly namespace: string
+}
+
 export function computeContentHash(text: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex')
 }
@@ -173,6 +178,10 @@ export function blobToFloat32(blob: Uint8Array): Float32Array {
  * Create the `memory_embeddings_v2` table if absent.
  * Includes the 5 safety/evolution metadata columns:
  * `model_id`, `dimensions`, `content_hash`, `embedding_version`, `updated_at`.
+ *
+ * When the store has a `memories` table, triggers on it drop the vectors of a
+ * deleted or changed memory. They live in the database file, so every writer
+ * (native tools, MCP servers) is covered.
  */
 export function ensureMemoryEmbeddingsV2Schema(db: DatabaseSync): void {
   db.exec(`
@@ -189,6 +198,24 @@ export function ensureMemoryEmbeddingsV2Schema(db: DatabaseSync): void {
     );
     CREATE INDEX IF NOT EXISTS idx_memory_embeddings_v2_lookup
       ON ${MEMORY_EMBEDDINGS_TABLE} (namespace, model_id, dimensions, embedding_version);
+  `)
+  const hasMemories = db
+    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'memories'")
+    .get()
+  if (hasMemories === undefined) return
+  db.exec(`
+    CREATE TRIGGER IF NOT EXISTS memory_embeddings_v2_ad AFTER DELETE ON memories BEGIN
+      DELETE FROM ${MEMORY_EMBEDDINGS_TABLE}
+      WHERE namespace = old.namespace AND memory_id = old.key;
+    END;
+    CREATE TRIGGER IF NOT EXISTS memory_embeddings_v2_au AFTER UPDATE ON memories
+    WHEN old.value IS NOT new.value
+      OR old.namespace IS NOT new.namespace
+      OR old.key IS NOT new.key
+    BEGIN
+      DELETE FROM ${MEMORY_EMBEDDINGS_TABLE}
+      WHERE namespace = old.namespace AND memory_id = old.key;
+    END;
   `)
 }
 
@@ -277,7 +304,7 @@ export function searchMemoryEmbeddingsV2(
     namespace?: string
     limit?: number
   },
-): RankedItem[] {
+): SemanticHit[] {
   const version = query.embeddingVersion ?? DEFAULT_EMBEDDING_VERSION
   const limit = query.limit ?? 20
   const normalizedQuery = truncateAndNormalize(query.queryVector, query.dimensions)
@@ -285,20 +312,28 @@ export function searchMemoryEmbeddingsV2(
   if (dims === 0) return []
 
   const sql = query.namespace
-    ? `SELECT memory_id, vector FROM ${MEMORY_EMBEDDINGS_TABLE}
+    ? `SELECT namespace, memory_id, vector FROM ${MEMORY_EMBEDDINGS_TABLE}
        WHERE namespace = ? AND model_id = ? AND dimensions = ? AND embedding_version = ?`
-    : `SELECT memory_id, vector FROM ${MEMORY_EMBEDDINGS_TABLE}
+    : `SELECT namespace, memory_id, vector FROM ${MEMORY_EMBEDDINGS_TABLE}
        WHERE model_id = ? AND dimensions = ? AND embedding_version = ?`
   const params = query.namespace
     ? [query.namespace, query.modelId, dims, version]
     : [query.modelId, dims, version]
-  const rows = db.prepare(sql).all(...params) as Array<{ memory_id: string; vector: Uint8Array }>
+  const rows = db.prepare(sql).all(...params) as Array<{
+    namespace: string
+    memory_id: string
+    vector: Uint8Array
+  }>
 
-  const scored: RankedItem[] = []
+  const scored: SemanticHit[] = []
   for (const row of rows) {
     const vec = blobToFloat32(row.vector)
     if (vec.length !== dims) continue
-    scored.push({ id: row.memory_id, score: cosineSimilarityNormalized(normalizedQuery, vec) })
+    scored.push({
+      namespace: row.namespace,
+      id: row.memory_id,
+      score: cosineSimilarityNormalized(normalizedQuery, vec),
+    })
   }
   scored.sort((a, b) => b.score - a.score)
   return scored.slice(0, limit)
@@ -307,6 +342,8 @@ export function searchMemoryEmbeddingsV2(
 /**
  * Reciprocal Rank Fusion (RRF) combining lexical (FTS5/BM25) and semantic
  * rankings into a single score list without fragile score normalization.
+ * Items are matched by `id` alone, so callers must pass ids that are unique
+ * across every ranking (namespace included).
  */
 export function reciprocalRankFusion(
   rankings: readonly (readonly RankedItem[])[],

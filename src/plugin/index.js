@@ -10758,6 +10758,22 @@ function ensureMemoryEmbeddingsV2Schema(db) {
     CREATE INDEX IF NOT EXISTS idx_memory_embeddings_v2_lookup
       ON ${MEMORY_EMBEDDINGS_TABLE} (namespace, model_id, dimensions, embedding_version);
   `);
+  const hasMemories = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'memories'").get();
+  if (hasMemories === void 0) return;
+  db.exec(`
+    CREATE TRIGGER IF NOT EXISTS memory_embeddings_v2_ad AFTER DELETE ON memories BEGIN
+      DELETE FROM ${MEMORY_EMBEDDINGS_TABLE}
+      WHERE namespace = old.namespace AND memory_id = old.key;
+    END;
+    CREATE TRIGGER IF NOT EXISTS memory_embeddings_v2_au AFTER UPDATE ON memories
+    WHEN old.value IS NOT new.value
+      OR old.namespace IS NOT new.namespace
+      OR old.key IS NOT new.key
+    BEGIN
+      DELETE FROM ${MEMORY_EMBEDDINGS_TABLE}
+      WHERE namespace = old.namespace AND memory_id = old.key;
+    END;
+  `);
 }
 function getStoredEmbeddingHash(db, key) {
   const version = key.embeddingVersion ?? DEFAULT_EMBEDDING_VERSION;
@@ -10807,8 +10823,8 @@ function searchMemoryEmbeddingsV2(db, query) {
   const normalizedQuery = truncateAndNormalize(query.queryVector, query.dimensions);
   const dims = normalizedQuery.length;
   if (dims === 0) return [];
-  const sql = query.namespace ? `SELECT memory_id, vector FROM ${MEMORY_EMBEDDINGS_TABLE}
-       WHERE namespace = ? AND model_id = ? AND dimensions = ? AND embedding_version = ?` : `SELECT memory_id, vector FROM ${MEMORY_EMBEDDINGS_TABLE}
+  const sql = query.namespace ? `SELECT namespace, memory_id, vector FROM ${MEMORY_EMBEDDINGS_TABLE}
+       WHERE namespace = ? AND model_id = ? AND dimensions = ? AND embedding_version = ?` : `SELECT namespace, memory_id, vector FROM ${MEMORY_EMBEDDINGS_TABLE}
        WHERE model_id = ? AND dimensions = ? AND embedding_version = ?`;
   const params = query.namespace ? [query.namespace, query.modelId, dims, version] : [query.modelId, dims, version];
   const rows = db.prepare(sql).all(...params);
@@ -10816,7 +10832,11 @@ function searchMemoryEmbeddingsV2(db, query) {
   for (const row of rows) {
     const vec = blobToFloat32(row.vector);
     if (vec.length !== dims) continue;
-    scored.push({ id: row.memory_id, score: cosineSimilarityNormalized(normalizedQuery, vec) });
+    scored.push({
+      namespace: row.namespace,
+      id: row.memory_id,
+      score: cosineSimilarityNormalized(normalizedQuery, vec)
+    });
   }
   scored.sort((a, b) => b.score - a.score);
   return scored.slice(0, limit);
@@ -11878,6 +11898,9 @@ function openMemoryDb(workspaceDir) {
 function jsonResult3(payload) {
   return { output: JSON.stringify(payload) };
 }
+function memoryIdentity(namespace, key) {
+  return JSON.stringify([namespace, key]);
+}
 var NOT_EXPIRED_SQL2 = "(expires_at IS NULL OR expires_at > ?)";
 function createNativeMemoryAndPersistenceTools(fallbackDir) {
   return [
@@ -11959,7 +11982,8 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
               if (existingHash !== contentHash) {
                 const embedded = await fetchEmbeddings([input.value], embeddingConfig);
                 const vector = embedded.ok ? embedded.vectors[0] : void 0;
-                if (vector !== void 0) {
+                const current = db2.prepare("SELECT value FROM memories WHERE namespace = ? AND key = ?").get(result.namespace, result.key);
+                if (vector !== void 0 && current?.value === input.value) {
                   upsertMemoryEmbeddingV2(db2, {
                     namespace: result.namespace,
                     memoryId: result.key,
@@ -12123,23 +12147,26 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
                   limit: Math.max(limit * 2, 20)
                 });
                 if (semanticHits.length > 0) {
-                  const rowByKey = /* @__PURE__ */ new Map();
+                  const rowById = /* @__PURE__ */ new Map();
                   const lexicalRanking = localRows.map((row, idx) => {
-                    const id = String(row.key ?? `row-${idx}`);
-                    rowByKey.set(id, row);
+                    const id = memoryIdentity(row.namespace, row.key);
+                    rowById.set(id, row);
                     return { id, score: localRows.length - idx };
                   });
-                  const fused = reciprocalRankFusion([lexicalRanking, semanticHits], { limit });
-                  const fusedRows = [];
-                  for (const item of fused) {
-                    let row = rowByKey.get(item.id);
-                    if (row === void 0) {
-                      const lookupSql = ns ? `SELECT namespace, key, value, metadata, created_at FROM memories WHERE namespace = ? AND key = ? AND ${NOT_EXPIRED_SQL2} LIMIT 1` : `SELECT namespace, key, value, metadata, created_at FROM memories WHERE key = ? AND ${NOT_EXPIRED_SQL2} LIMIT 1`;
-                      const lookupParams = ns ? [ns, item.id, nowIso] : [item.id, nowIso];
-                      row = db.prepare(lookupSql).get(...lookupParams);
+                  const lookup = db.prepare(
+                    `SELECT namespace, key, value, metadata, created_at FROM memories WHERE namespace = ? AND key = ? AND ${NOT_EXPIRED_SQL2}`
+                  );
+                  const semanticRanking = semanticHits.map((hit) => {
+                    const id = memoryIdentity(hit.namespace, hit.id);
+                    if (!rowById.has(id)) {
+                      const row = lookup.get(hit.namespace, hit.id, nowIso);
+                      if (row !== void 0) rowById.set(id, row);
                     }
-                    if (row !== void 0) fusedRows.push(row);
-                  }
+                    return { id, score: hit.score };
+                  });
+                  const fusedRows = reciprocalRankFusion([lexicalRanking, semanticRanking], {
+                    limit: lexicalRanking.length + semanticRanking.length
+                  }).map((item) => rowById.get(item.id)).filter((row) => row !== void 0).slice(0, limit);
                   if (fusedRows.length > 0) {
                     localRows = fusedRows;
                     retrievalMode = "hybrid-rrf";

@@ -392,6 +392,11 @@ function jsonResult(payload: unknown): V2ToolResult {
   return { output: JSON.stringify(payload) }
 }
 
+/** Collision-free identity of a memory across namespaces. */
+function memoryIdentity(namespace: unknown, key: unknown): string {
+  return JSON.stringify([namespace, key])
+}
+
 const NOT_EXPIRED_SQL = '(expires_at IS NULL OR expires_at > ?)'
 
 export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2ToolDef[] {
@@ -476,7 +481,13 @@ export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2T
               if (existingHash !== contentHash) {
                 const embedded = await fetchEmbeddings([input.value], embeddingConfig)
                 const vector = embedded.ok ? embedded.vectors[0] : undefined
-                if (vector !== undefined) {
+                // The memory may have been forgotten or rewritten while the
+                // request was in flight; never store a vector for a value
+                // that is no longer there.
+                const current = db
+                  .prepare('SELECT value FROM memories WHERE namespace = ? AND key = ?')
+                  .get(result.namespace, result.key)
+                if (vector !== undefined && current?.value === input.value) {
                   upsertMemoryEmbeddingV2(db, {
                     namespace: result.namespace,
                     memoryId: result.key,
@@ -658,27 +669,33 @@ export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2T
                   limit: Math.max(limit * 2, 20),
                 })
                 if (semanticHits.length > 0) {
-                  const rowByKey = new Map<string, Record<string, unknown>>()
+                  // A key is unique only within its namespace: fuse on both.
+                  const rowById = new Map<string, Record<string, unknown>>()
                   const lexicalRanking = localRows.map((row, idx) => {
-                    const id = String(row.key ?? `row-${idx}`)
-                    rowByKey.set(id, row)
+                    const id = memoryIdentity(row.namespace, row.key)
+                    rowById.set(id, row)
                     return { id, score: localRows.length - idx }
                   })
-                  const fused = reciprocalRankFusion([lexicalRanking, semanticHits], { limit })
-                  const fusedRows: Record<string, unknown>[] = []
-                  for (const item of fused) {
-                    let row = rowByKey.get(item.id)
-                    if (row === undefined) {
-                      const lookupSql = ns
-                        ? `SELECT namespace, key, value, metadata, created_at FROM memories WHERE namespace = ? AND key = ? AND ${NOT_EXPIRED_SQL} LIMIT 1`
-                        : `SELECT namespace, key, value, metadata, created_at FROM memories WHERE key = ? AND ${NOT_EXPIRED_SQL} LIMIT 1`
-                      const lookupParams = ns ? [ns, item.id, nowIso] : [item.id, nowIso]
-                      row = db.prepare(lookupSql).get(...lookupParams) as
+                  const lookup = db.prepare(
+                    `SELECT namespace, key, value, metadata, created_at FROM memories WHERE namespace = ? AND key = ? AND ${NOT_EXPIRED_SQL}`,
+                  )
+                  const semanticRanking = semanticHits.map((hit) => {
+                    const id = memoryIdentity(hit.namespace, hit.id)
+                    if (!rowById.has(id)) {
+                      const row = lookup.get(hit.namespace, hit.id, nowIso) as
                         | Record<string, unknown>
                         | undefined
+                      if (row !== undefined) rowById.set(id, row)
                     }
-                    if (row !== undefined) fusedRows.push(row)
-                  }
+                    return { id, score: hit.score }
+                  })
+                  // Expired hits have no row: drop them before applying the limit.
+                  const fusedRows = reciprocalRankFusion([lexicalRanking, semanticRanking], {
+                    limit: lexicalRanking.length + semanticRanking.length,
+                  })
+                    .map((item) => rowById.get(item.id))
+                    .filter((row) => row !== undefined)
+                    .slice(0, limit)
                   if (fusedRows.length > 0) {
                     localRows = fusedRows
                     retrievalMode = 'hybrid-rrf'
