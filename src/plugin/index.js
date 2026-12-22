@@ -29836,11 +29836,6 @@ import {
 import { readFile as readFile5, unlink as unlink3 } from "node:fs/promises";
 import { homedir as homedir6, tmpdir as tmpdir2 } from "node:os";
 import { join as join33 } from "node:path";
-
-// src/pantheon/vision-local.ts
-var PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-
-// src/pantheon/vision.ts
 var TEMP_DIR_NAME = "pantheon-vision";
 var TEMP_FILE_GRACE_MS = 12e4;
 var TEMP_MAX_FILES = 200;
@@ -29860,7 +29855,6 @@ var NATIVE_TIMEOUT_PER_MB_MS = 1e4;
 var NATIVE_TIMEOUT_MAX_MS = 3e5;
 var BYTES_PER_MB = 1024 * 1024;
 var NATIVE_MAX_TOKENS = 2048;
-var MAX_NATIVE_IMAGE_BYTES = 25 * 1024 * 1024;
 function computeNativeTimeoutMs(totalBytes) {
   const bytes = Number.isFinite(totalBytes) && totalBytes > 0 ? totalBytes : 0;
   const mb = Math.floor(bytes / BYTES_PER_MB);
@@ -29874,7 +29868,6 @@ function estimateNativePayloadsBytes(payloads) {
   }
   return total;
 }
-var DESCRIPTION_CACHE_TTL_MS = 30 * 60 * 1e3;
 var NATIVE_VISION_NPM_ALLOWLIST = /* @__PURE__ */ new Set([
   "@ai-sdk/openai-compatible",
   "@ai-sdk/openai"
@@ -29933,10 +29926,6 @@ function providerIsTextOnly(providerID) {
   );
   if (providerEntries.length === 0) return false;
   return providerEntries.every((entry) => !entry.vision);
-}
-var nativeVisionSessions = /* @__PURE__ */ new Set();
-function isNativeVisionSession(sessionID) {
-  return nativeVisionSessions.has(sessionID);
 }
 function modelAcceptsImages(model, providerID) {
   if (!model) {
@@ -30419,13 +30408,13 @@ function syntheticHistoryPart(message, text2) {
     synthetic: true
   };
 }
-function sanitizeVisionHistory(output, sessionVisionText, nativeVisionSessions2 = /* @__PURE__ */ new Set()) {
+function sanitizeVisionHistory(output, sessionVisionText, nativeVisionSessions = /* @__PURE__ */ new Set()) {
   if (!Array.isArray(output.messages)) return;
   for (const message of output.messages) {
     if (!message || typeof message !== "object") continue;
     const historyMessage = message;
     const sessionID = historyMessage.info?.sessionID ?? historyMessage.sessionID ?? "";
-    if (nativeVisionSessions2.has(sessionID)) continue;
+    if (nativeVisionSessions.has(sessionID)) continue;
     const descriptions = sessionVisionText.get(sessionID);
     const sanitize = (value, inParts) => {
       if (Array.isArray(value)) {
@@ -40352,7 +40341,7 @@ async function registerV2SessionHooks(context, lifecycle) {
               return false;
             }
           })();
-          if (sessionID !== void 0 && !isNativeVisionSession(sessionID) && !nativeByLookup) {
+          if (sessionID !== void 0 && !nativeByLookup) {
             const visualContext = buildV2VisionPromptContext(prompt.files, prompt.text, sessionID);
             if (visualContext) prompt.text = `${prompt.text}
 

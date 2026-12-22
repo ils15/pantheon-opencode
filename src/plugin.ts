@@ -275,11 +275,7 @@ import {
 import { resolveSharedPantheonRoot } from './pantheon/tool-context.ts'
 import { createV2ToolDefinitions, type V2ToolResult } from './pantheon/tools.ts'
 import { UNSUPPORTED_FEATURE_SEED } from './pantheon/unsupported.mjs'
-import {
-  isNativeVisionSession,
-  modelAcceptsImages,
-  sanitizeVisionHistory,
-} from './pantheon/vision.ts'
+import { modelAcceptsImages, sanitizeVisionHistory } from './pantheon/vision.ts'
 import { createPantheonWorktreeDefinition } from './pantheon/worktree-orchestrator.ts'
 import type { HookPayload, HookResult } from './plugins/hook-runner.ts'
 
@@ -2457,9 +2453,8 @@ async function registerV2SessionHooks(
           // beta.5: "zero coisas" — the image flows to the model directly and
           // the relay block sat above the user's own words). The relay stays
           // ONLY for intercepted (non-native) sessions, where it is the
-          // model's only bridge to the materialized file. Classification:
-          // the chat.message hook's per-session set, plus a direct session
-          // lookup when the host exposes one (first prompt of a session).
+          // model's only bridge to the materialized file. Classification: a
+          // direct session lookup, when the host exposes one.
           const nativeByLookup = await (async () => {
             if (sessionID === undefined) return false
             try {
@@ -2474,7 +2469,7 @@ async function registerV2SessionHooks(
               return false
             }
           })()
-          if (sessionID !== undefined && !isNativeVisionSession(sessionID) && !nativeByLookup) {
+          if (sessionID !== undefined && !nativeByLookup) {
             const visualContext = buildV2VisionPromptContext(prompt.files, prompt.text, sessionID)
             if (visualContext) prompt.text = `${prompt.text}\n\n${visualContext}`
           }

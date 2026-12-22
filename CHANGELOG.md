@@ -16,6 +16,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - **ci** — `npm run test:ts` runs the test files in parallel, one process each, and reports every failure instead of stopping at the first
 
+### Removed
+- **vision** — the OpenCode 1.x image handler in `vision.ts` and the helpers only it used; `vision_describe` is unchanged
+
 ## [v2.10.0] - 2026-12-22
 
 ### 🆕 What's New
