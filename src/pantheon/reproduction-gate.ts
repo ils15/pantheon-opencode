@@ -8,6 +8,7 @@
  * spec files remains permitted so the RED test can be written first.
  */
 
+import { canonicalAgentName } from './agent-names.mjs'
 import { getSharedBus } from './bus.ts'
 import { readStepLedger, type StepLedgerEntry } from './step-ledger.ts'
 
@@ -75,7 +76,9 @@ export function evaluateReproductionGate(params: {
   const toolName = params.tool.trim().toLowerCase()
   if (!MUTATING_TOOLS.has(toolName)) return { allowed: true }
 
-  const normalizedAgent = (params.agent ?? '').trim().toLowerCase().replace(/^@/, '')
+  const normalizedAgent = canonicalAgentName(
+    (params.agent ?? '').trim().toLowerCase().replace(/^@/, ''),
+  )
   if (!BUGFIX_GATED_AGENTS.has(normalizedAgent)) return { allowed: true }
 
   const activeStep = findActiveBugfixStep(params.cwd, normalizedAgent, params.stepKey)

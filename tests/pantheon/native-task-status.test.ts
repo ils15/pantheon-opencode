@@ -41,7 +41,7 @@ function makeRecord(overrides: Partial<BackgroundJobRecord> = {}): BackgroundJob
     description: 'test job',
     state: 'completed',
     timedOut: false,
-    alias: 'her-1',
+    alias: 'bro-1',
     launchedAt: Date.now(),
     updatedAt: Date.now(),
     totalErrors: 0,

@@ -16,6 +16,7 @@ import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
+import { canonicalAgentName } from './agent-names.mjs'
 import { NON_EDIT_AGENTS } from './auto-permissions.ts'
 import { appendBoardMessage } from './board-messages.ts'
 import { getSharedBus } from './bus.ts'
@@ -469,7 +470,7 @@ export async function spawnEphemeralWorker(
       : (archetype?.baseAgent ?? (effectiveReadOnly ? 'apollo' : 'brontes'))
   const baseAgent =
     typeof input.baseAgent === 'string' && input.baseAgent.trim()
-      ? input.baseAgent.trim().replace(/^@/, '').toLowerCase()
+      ? canonicalAgentName(input.baseAgent.trim().replace(/^@/, '').toLowerCase())
       : defaultBase
   const failEarly = (error: string): SpawnEphemeralWorkerResult => ({
     ok: false,

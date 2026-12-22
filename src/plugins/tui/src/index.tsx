@@ -21,6 +21,7 @@ import {
   onMount,
   Show,
 } from 'solid-js'
+import { canonicalAgentRecord } from './agent-names.ts'
 import { openArtifactsDialog, setupPantheonArtifacts } from './artifacts'
 import { type PantheonArtifactEntry, scanPantheonArtifacts } from './artifacts-state.ts'
 import { openPantheonCockpit, setupPantheonCockpit } from './cockpit'
@@ -243,7 +244,9 @@ export function parsePresetOverrides(value: unknown): PresetOverrides {
   if (!value || typeof value !== 'object') return overrides
   const agents = (value as { agents?: unknown }).agents
   if (!agents || typeof agents !== 'object') return overrides
-  for (const [agent, entry] of Object.entries(agents as Record<string, unknown>)) {
+  for (const [agent, entry] of Object.entries(
+    canonicalAgentRecord(agents as Record<string, unknown>),
+  )) {
     if (agent === '' || !entry || typeof entry !== 'object') continue
     const model = (entry as { model?: unknown }).model
     const variant = (entry as { variant?: unknown }).variant

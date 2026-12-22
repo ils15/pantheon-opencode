@@ -1,4 +1,5 @@
 /** V2 caller/target policy and one-shot host tool-origin correlation. */
+import { canonicalAgentName } from './agent-names.mjs'
 
 export const PANTHEON_AGENTS: ReadonlySet<string> = new Set([
   'zeus',
@@ -206,7 +207,7 @@ export type V2DelegationDecision = 'allow' | 'deny' | 'passthrough' | 'preserve-
 function agentName(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const valueNormalized = value.trim().toLowerCase()
-  return valueNormalized.length === 0 ? undefined : valueNormalized
+  return valueNormalized.length === 0 ? undefined : canonicalAgentName(valueNormalized)
 }
 
 /** Extract the target from the host's resource string or `{ target }` entry. */

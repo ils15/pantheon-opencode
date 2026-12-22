@@ -374,6 +374,10 @@ fi
 if [ -z "$AGENT_NAME" ]; then
     AGENT_NAME="unknown"
 fi
+# Legacy name of brontes, removed in 3.0.
+if [ "$AGENT_NAME" = "hermes" ]; then
+    AGENT_NAME="brontes"
+fi
 
 # Legacy positional/env reason fallback (only when the derivation found none).
 if [ -z "$REASON" ]; then

@@ -107,6 +107,7 @@ import type {
   SkillDraft,
 } from '@opencode-ai/plugin/v2/promise'
 import { define } from '@opencode-ai/plugin/v2/promise'
+import { canonicalAgentName, LEGACY_AGENT_NAMES } from './pantheon/agent-names.mjs'
 import {
   formatNonInteractiveApprovalError,
   isApprovedFormDecision,
@@ -1001,6 +1002,20 @@ function transformAgents(draft: AgentDraft): void {
   try {
     const roster = readCanonicalRoster()
     const rosterIds = new Set(Object.keys(roster))
+    // Old names stay selectable (`--agent hermes`) but never listed. An agent
+    // the project or host already defines under the old name is not replaced.
+    const provisioned = { ...roster }
+    for (const [legacy, current] of Object.entries(LEGACY_AGENT_NAMES)) {
+      const def = roster[current]
+      if (def && !roster[legacy]) {
+        provisioned[legacy] = {
+          ...def,
+          name: legacy,
+          description: `Legacy name of ${current}; removed in 3.0.`,
+          hidden: true,
+        }
+      }
+    }
     if (rosterIds.size === 0) {
       // Missing or corrupt roster: all roster-driven behavior is skipped
       // (provisioning, overrides, default), so surface the degradation.
@@ -1039,7 +1054,7 @@ function transformAgents(draft: AgentDraft): void {
     }
 
     // Auto-provision any missing Pantheon agents (for single-command plugin add installs)
-    for (const [id, def] of Object.entries(roster)) {
+    for (const [id, def] of Object.entries(provisioned)) {
       if (!seenIds.has(id) && typeof draft.update === 'function') {
         try {
           draft.update(id, (current: Record<string, unknown>) => {
@@ -1049,6 +1064,7 @@ function transformAgents(draft: AgentDraft): void {
             current.name = def.name ?? id
             current.description = def.description ?? ''
             current.mode = id === 'zeus' ? 'primary' : (def.mode ?? 'subagent')
+            if (def.hidden === true) current.hidden = true
             if (def.temperature !== undefined) {
               current.temperature = def.temperature
               const req = current.request as { body?: Record<string, unknown> } | undefined
@@ -1062,7 +1078,7 @@ function transformAgents(draft: AgentDraft): void {
                 req.body.reasoning_effort = def.reasoning_effort
               }
             }
-            const override = rosterOverrides[id]
+            const override = rosterOverrides[canonicalAgentName(id)]
             if (override) {
               applyModelOverride(current as { id: string; model?: unknown }, override)
             }
@@ -1095,7 +1111,7 @@ function transformAgents(draft: AgentDraft): void {
     // preserved verbatim (fields, model, system, and presence).
     if (typeof draft.update === 'function') {
       for (const agent of agents) {
-        if (!agent?.id || !rosterIds.has(agent.id)) continue
+        if (!agent?.id || !rosterIds.has(canonicalAgentName(agent.id))) continue
         try {
           draft.update(agent.id, (current) => {
             // Beta 19192 hardening + SystemPart SKIP: `system` may be a non-string

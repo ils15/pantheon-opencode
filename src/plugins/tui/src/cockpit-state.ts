@@ -6,6 +6,7 @@
 
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
+import { canonicalAgentName } from './agent-names.ts'
 import {
   type ApprovalCheckpointsLoad,
   type ApprovalsLoadState,
@@ -2549,7 +2550,7 @@ function normalizeDagAgentId(raw: string | undefined): string | null {
   if (!raw) return null
   const cleaned = raw.trim().replace(/^@+/, '')
   if (!cleaned || TIDY_DAG_IGNORED_AGENTS.has(cleaned.toLowerCase())) return null
-  return cleaned
+  return canonicalAgentName(cleaned)
 }
 
 function clipPreview(raw: string | undefined, max = 80): string | undefined {

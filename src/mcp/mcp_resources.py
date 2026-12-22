@@ -227,6 +227,8 @@ async def get_routing() -> str:
 async def get_agent(agent_name: str) -> str:
     """Return the full content of an agent file, case-insensitively."""
     name_lower = agent_name.lower()
+    if name_lower == "hermes":  # legacy name of brontes, removed in 3.0
+        name_lower = "brontes"
     for agents_dir in _resource_roots("agents"):
         for entry in agents_dir.iterdir():
             f = _safe_child(agents_dir, entry.name)

@@ -49,6 +49,7 @@
 
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
+import { canonicalAgentName, LEGACY_AGENT_NAMES } from './agent-names.mjs'
 import { openMemoryDb } from './native-memory-tools.ts'
 import {
   type PlaybookReflectionOutcome,
@@ -363,7 +364,7 @@ export function computeEffectiveStatus(
 
 /** Shared identity for a step's strategy: the agent plus the task shape. */
 export function deriveStrategyKey(agent: string, taskType?: string | null): string {
-  const normalizedAgent = agent.trim() || 'unknown'
+  const normalizedAgent = canonicalAgentName(agent.trim()) || 'unknown'
   const normalizedTask = (taskType ?? '').trim() || 'general'
   return `${normalizedAgent}:${normalizedTask}`
 }
@@ -582,6 +583,72 @@ export function ensureStrategySchema(db: DatabaseSync): StrategySchemaReport {
   }
 }
 
+/** `hermes:feature` → `brontes:feature`; free-form strategy ids are left alone. */
+function canonicalStrategyId(strategyId: string): string {
+  const separator = strategyId.indexOf(':')
+  if (separator < 0) return strategyId
+  return canonicalAgentName(strategyId.slice(0, separator)) + strategyId.slice(separator)
+}
+
+/**
+ * Move history recorded under a legacy agent name to the current one. This is
+ * a data change only: `schema_version` stays put, because an older Pantheon
+ * refuses to write to a store with a newer version. It runs on every open so
+ * rows written by an older version sharing the store are folded in too.
+ */
+function renameLegacyStrategyAgents(db: DatabaseSync): void {
+  for (const [legacy, current] of Object.entries(LEGACY_AGENT_NAMES)) {
+    const present = db
+      .prepare(
+        `SELECT 1 FROM strategy_stats WHERE agent = ?
+         UNION ALL SELECT 1 FROM strategy_runs WHERE agent = ?
+         UNION ALL SELECT 1 FROM strategy_docs WHERE agent = ? LIMIT 1`,
+      )
+      .get(legacy, legacy, legacy)
+    if (!present) continue
+    const newId = `CASE WHEN strategy_id LIKE '${legacy}:%'
+      THEN '${current}' || substr(strategy_id, ${legacy.length + 1}) ELSE strategy_id END`
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      db.exec(`
+        UPDATE strategy_runs SET strategy_id = ${newId}, agent = '${current}'
+          WHERE agent = '${legacy}';
+        UPDATE strategy_objections SET strategy_id = ${newId}, agent = '${current}'
+          WHERE agent = '${legacy}';
+        INSERT INTO strategy_stats (strategy_id, agent, attempts, successes, objections,
+            files_total, duration_ms_total, status, first_seen, last_seen)
+          SELECT ${newId}, '${current}', attempts, successes, objections,
+            files_total, duration_ms_total, status, first_seen, last_seen
+          FROM strategy_stats WHERE agent = '${legacy}'
+          ON CONFLICT(strategy_id, agent) DO UPDATE SET
+            attempts = attempts + excluded.attempts,
+            successes = successes + excluded.successes,
+            objections = objections + excluded.objections,
+            files_total = files_total + excluded.files_total,
+            duration_ms_total = duration_ms_total + excluded.duration_ms_total,
+            first_seen = min(first_seen, excluded.first_seen),
+            last_seen = max(last_seen, excluded.last_seen);
+        DELETE FROM strategy_stats WHERE agent = '${legacy}';
+        UPDATE OR IGNORE strategy_docs SET strategy_id = ${newId}, agent = '${current}'
+          WHERE agent = '${legacy}';
+        DELETE FROM strategy_docs WHERE agent = '${legacy}';
+      `)
+      const renamed = db
+        .prepare('SELECT strategy_id FROM strategy_stats WHERE agent = ?')
+        .all(current) as Array<{ strategy_id: string }>
+      for (const row of renamed) recomputeStoredStatus(db, row.strategy_id, current)
+      db.exec('COMMIT')
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK')
+      } catch {
+        /* the transaction may already be gone */
+      }
+      throw err
+    }
+  }
+}
+
 const ensuredHandles = new WeakMap<DatabaseSync, StrategySchemaReport>()
 
 /**
@@ -591,6 +658,7 @@ const ensuredHandles = new WeakMap<DatabaseSync, StrategySchemaReport>()
 export function openStrategyDb(workspaceDir: string): DatabaseSync {
   const db = openMemoryDb(workspaceDir)
   if (!ensuredHandles.has(db)) ensuredHandles.set(db, ensureStrategySchema(db))
+  renameLegacyStrategyAgents(db)
   return db
 }
 
@@ -706,8 +774,9 @@ export function recordStrategyRun(
   workspaceDir: string,
   input: StrategyRunInput,
 ): StrategyRecordResult {
-  const strategyId = typeof input.strategyId === 'string' ? input.strategyId.trim() : ''
-  const agent = typeof input.agent === 'string' ? input.agent.trim() : ''
+  const strategyId =
+    typeof input.strategyId === 'string' ? canonicalStrategyId(input.strategyId.trim()) : ''
+  const agent = typeof input.agent === 'string' ? canonicalAgentName(input.agent.trim()) : ''
   if (!strategyId) throw new Error('strategyId is required')
   if (!agent) throw new Error('agent is required')
   if (typeof input.success !== 'boolean') throw new Error('success must be a boolean')
@@ -1040,8 +1109,8 @@ export function queryStrategies(
   const policy = resolveStrategyPolicy(env)
   const now = options.now ?? new Date()
   const limit = clampInt(options.limit, 10, 1, 100)
-  const strategyId = options.strategyId?.trim() || null
-  const agent = options.agent?.trim() || null
+  const strategyId = canonicalStrategyId(options.strategyId?.trim() ?? '') || null
+  const agent = canonicalAgentName(options.agent?.trim() ?? '') || null
   const statusFilter = options.status && options.status !== 'all' ? options.status : null
 
   try {
@@ -1347,8 +1416,8 @@ export function attachThemisVerdict(
   }
   const policy = resolveStrategyPolicy()
   const stepKey = input.stepKey?.trim() || null
-  const strategyId = input.strategyId?.trim() || null
-  const agent = input.agent?.trim() || null
+  const strategyId = canonicalStrategyId(input.strategyId?.trim() ?? '') || null
+  const agent = canonicalAgentName(input.agent?.trim() ?? '') || null
   const now = input.now ?? new Date()
   const nowIso = now.toISOString()
 

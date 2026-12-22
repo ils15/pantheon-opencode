@@ -618,8 +618,8 @@ async function main() {
       await board.updateStatus({ taskID: job.taskID, state: 'error', error: 'fail' })
 
       // The .tmp file should be gone (renamed to .signal.json)
-      const tmpFile = join(tmpDir, 'her-1.signal.tmp')
-      const signalFile = join(tmpDir, 'her-1.signal.json')
+      const tmpFile = join(tmpDir, 'bro-1.signal.tmp')
+      const signalFile = join(tmpDir, 'bro-1.signal.json')
       assert.equal(existsSync(tmpFile), false, 'tmp file should be gone after rename')
       assert.ok(existsSync(signalFile), 'signal file should exist')
     } finally {

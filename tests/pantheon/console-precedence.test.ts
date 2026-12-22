@@ -227,7 +227,7 @@ test('console workspace config: Pantheon mutates only roster IDs, preserves unkn
     // 1. Pantheon mutates only its own roster agent IDs. Unknown Console agents
     // are never updated, removed, or otherwise touched.
     assert.deepEqual(
-      [...new Set(mock.updatedIds)].filter((id) => !ROSTER_ID_SET.has(id)),
+      [...new Set(mock.updatedIds)].filter((id) => !ROSTER_ID_SET.has(id) && id !== 'hermes'),
       [],
       'draft.update must only be called for Pantheon roster agent IDs',
     )
@@ -505,5 +505,31 @@ test('an empty or corrupt canonical roster marks an agent-transform degradation 
     } finally {
       setCanonicalRosterForTests(null)
     }
+  })
+})
+
+test('hermes is provisioned as a hidden alias of brontes', async () => {
+  await withIsolatedWorkspace(async (root) => {
+    writeActivePreset(root, { hermes: { model: 'deepseek/deepseek-v4-pro', variant: 'high' } })
+    const mock = createMockDraft([])
+    await plugin.setup(makeContext(mock.draft) as never)
+    const brontes = mock.agents.find((agent) => agent.id === 'brontes')
+    const hermes = mock.agents.find((agent) => agent.id === 'hermes')
+    assert.equal(hermes?.hidden, true)
+    assert.equal(brontes?.hidden, undefined)
+    assert.equal(hermes?.system, brontes?.system)
+    assert.equal(brontes?.model?.id, 'deepseek-v4-pro')
+    assert.deepEqual(hermes?.model, brontes?.model)
+  })
+})
+
+test('an agent the user already defines as hermes is not replaced or hidden', async () => {
+  await withIsolatedWorkspace(async () => {
+    const mock = createMockDraft([{ id: 'hermes', mode: 'primary', system: 'Mine.' }])
+    await plugin.setup(makeContext(mock.draft) as never)
+    const hermes = mock.agents.find((agent) => agent.id === 'hermes')
+    assert.match(String(hermes?.system), /^Mine\./)
+    assert.equal(hermes?.mode, 'primary')
+    assert.equal(hermes?.hidden, undefined)
   })
 })

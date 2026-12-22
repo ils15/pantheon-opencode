@@ -512,6 +512,19 @@ class TestResourceTemplates:
             result = await module.get_agent("zeus")
         assert "not found" in result.lower()
 
+    async def test_get_agent_accepts_legacy_hermes_name(
+        self, module, tmp_path: Path
+    ) -> None:
+        """`hermes` resolves to `brontes` until the alias is removed in 3.0."""
+        agents = tmp_path / ".opencode" / "agents"
+        agents.mkdir(parents=True)
+        (agents / "brontes.md").write_text("backend", encoding="utf-8")
+        with (
+            patch.object(module, "pantheon_project", return_value=tmp_path),
+            patch.object(module, "_PANTHEON_HOME", tmp_path / "missing-global"),
+        ):
+            assert await module.get_agent("hermes") == "backend"
+
     async def test_get_agent_local_precedes_global(
         self, module, tmp_path: Path
     ) -> None:

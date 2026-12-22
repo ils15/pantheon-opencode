@@ -31,6 +31,7 @@ import {
   writeSync,
 } from 'node:fs'
 import { basename, dirname, join, resolve, sep } from 'node:path'
+import { canonicalAgentName } from './agent-names.mjs'
 import { getSharedBus } from './bus.ts'
 import { isCallerAllowedToTarget } from './delegation-policy.ts'
 import { mergeEphemeralStep } from './ephemeral-merge.ts'
@@ -297,7 +298,11 @@ function readLedgerFileAtPath(
   if (!candidate || typeof candidate.steps !== 'object' || candidate.steps === null) {
     throw corruptError('no "steps" object')
   }
-  return { version: 1, steps: candidate.steps as Record<string, StepLedgerEntry> }
+  const steps = candidate.steps as Record<string, StepLedgerEntry>
+  for (const step of Object.values(steps)) {
+    if (typeof step?.agent === 'string') step.agent = canonicalAgentName(step.agent)
+  }
+  return { version: 1, steps }
 }
 
 export function readStepLedger(
@@ -1419,7 +1424,7 @@ export function createStepLedgerTool(
           if (!objective) return jsonResult({ ok: false, error: 'objective is required' })
           const agent =
             typeof input.agent === 'string' && input.agent.trim()
-              ? input.agent.trim()
+              ? canonicalAgentName(input.agent.trim().replace(/^@/, ''))
               : 'specialist'
           const rawTaskType = input.taskType
           const taskType: StepTaskType | undefined =
@@ -1558,7 +1563,7 @@ export function createStepLedgerTool(
           if (!objective) return jsonResult({ ok: false, error: 'objective is required' })
           const agent =
             typeof input.agent === 'string' && input.agent.trim()
-              ? input.agent.trim().replace(/^@/, '')
+              ? canonicalAgentName(input.agent.trim().replace(/^@/, ''))
               : (launchStore.steps[key]?.agent ?? 'brontes')
           const delegationDenial = enforceCallerTargetMatrix(context, agent, 'execute_step', key)
           if (delegationDenial) return jsonResult(delegationDenial)

@@ -38,6 +38,7 @@
  *
  * This module maintains NO second model list and performs NO network I/O.
  */
+import { canonicalAgentName } from './agent-names.mjs'
 import { type NormalizedHostModel, readHostModelCatalog } from './host-model-catalog.ts'
 import { KNOWN_AGENTS } from './model-agents.ts'
 import {
@@ -324,7 +325,10 @@ function validateModeAndParent(input: RouteValidationInput, issues: RouteValidat
       reason: 'Agent ID is missing or empty.',
       actionable: 'Specify a valid canonical Pantheon agent ID.',
     })
-  } else if (!input.allowNonCanonicalAgent && !KNOWN_AGENTS_SET.has(input.agent)) {
+  } else if (
+    !input.allowNonCanonicalAgent &&
+    !KNOWN_AGENTS_SET.has(canonicalAgentName(input.agent))
+  ) {
     issues.push({
       code: 'invalid_role',
       agent: input.agent,

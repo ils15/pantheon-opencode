@@ -14,6 +14,7 @@
  * is displayed read-only. `none` DELETES the marker with a .bak backup — the
  * same contract as the CLI's `set-tier none`.
  */
+
 import {
   copyFileSync,
   existsSync,
@@ -24,6 +25,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { canonicalAgentRecord } from './agent-names.ts'
 import {
   modelRefWithVariant,
   type SettingsRow,
@@ -270,7 +272,7 @@ function readPresetFileObject(path: string): Record<string, unknown> {
 function agentOverridesRecord(root: Record<string, unknown>): Record<string, unknown> {
   const overrides = isRecord(root.overrides) ? root.overrides : {}
   root.overrides = overrides
-  const agents = isRecord(overrides.agents) ? overrides.agents : {}
+  const agents = canonicalAgentRecord(isRecord(overrides.agents) ? overrides.agents : {})
   overrides.agents = agents
   return agents
 }
@@ -283,8 +285,9 @@ export function readAgentModelOverrides(path: string): Record<string, AgentModel
   } catch {
     return {}
   }
-  const agents =
-    isRecord(root.overrides) && isRecord(root.overrides.agents) ? root.overrides.agents : {}
+  const agents = canonicalAgentRecord(
+    isRecord(root.overrides) && isRecord(root.overrides.agents) ? root.overrides.agents : {},
+  )
   const out: Record<string, AgentModelOverride> = {}
   for (const agent of AGENT_MODEL_IDS) {
     const entry = agents[agent]

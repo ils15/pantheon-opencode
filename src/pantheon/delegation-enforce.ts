@@ -42,6 +42,7 @@
 
 // ─── Types ─────────────────────────────────────────────────────────────
 
+import { canonicalAgentName } from './agent-names.mjs'
 import {
   DENIED_DELEGATION_TARGETS,
   type NonCanonicalTargetPredicate,
@@ -141,7 +142,7 @@ export class SessionHierarchyRegistry {
 export function normalizeDelegationAgent(agent: unknown): string | undefined {
   if (typeof agent !== 'string') return undefined
   const normalized = agent.trim().toLowerCase()
-  return normalized === '' ? undefined : normalized
+  return normalized === '' ? undefined : canonicalAgentName(normalized)
 }
 
 /**

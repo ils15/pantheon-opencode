@@ -75,6 +75,7 @@
  */
 
 import { createHash } from 'node:crypto'
+import { canonicalAgentName } from './agent-names.mjs'
 import { observeShadow, type ShadowSink } from './decision-shadow.ts'
 import {
   DENIED_DELEGATION_TARGETS,
@@ -204,7 +205,7 @@ export function subagentDispatchTarget(
   if (!isRecord(input)) return undefined
   const agent = input.agent
   if (typeof agent !== 'string') return undefined
-  const normalized = agent.trim().toLowerCase()
+  const normalized = canonicalAgentName(agent.trim().toLowerCase())
   if (PANTHEON_AGENTS.has(normalized)) return normalized
   // Custom project targets classify only when the injected resolver
   // predicate vouches for them (default: unseen). Denylisted built-ins

@@ -11,6 +11,26 @@ import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 //#region \0rolldown/runtime.js
 var __require = /* #__PURE__ */ (() => createRequire(import.meta.url))();
+//#endregion
+//#region src/agent-names.ts
+/**
+* Mirror of `src/pantheon/agent-names.mjs`: the TUI ships without
+* `src/pantheon`. `tests/pantheon/legacy-agent-name.test.ts` keeps them equal.
+*/
+const LEGACY_AGENT_NAMES = Object.freeze({ hermes: "brontes" });
+function canonicalAgentName(name) {
+	return Object.hasOwn(LEGACY_AGENT_NAMES, name) ? LEGACY_AGENT_NAMES[name] ?? name : name;
+}
+/** Copy of a map keyed by agent name with legacy keys converted; the current name wins. */
+function canonicalAgentRecord(record) {
+	const out = {};
+	for (const [name, value] of Object.entries(record)) {
+		const current = canonicalAgentName(name);
+		if (current !== name && Object.hasOwn(record, current)) continue;
+		out[current] = value;
+	}
+	return out;
+}
 Object.freeze([
 	"auto",
 	"pt-BR",
@@ -10283,6 +10303,7 @@ const CANONICAL_AGENT_MD_FILES = Object.freeze([
 	"aphrodite.md",
 	"apollo.md",
 	"athena.md",
+	"brontes.md",
 	"demeter.md",
 	"hermes.md",
 	"iris.md",
@@ -11553,7 +11574,7 @@ function readPresetFileObject(path) {
 function agentOverridesRecord(root) {
 	const overrides = isRecord$1(root.overrides) ? root.overrides : {};
 	root.overrides = overrides;
-	const agents = isRecord$1(overrides.agents) ? overrides.agents : {};
+	const agents = canonicalAgentRecord(isRecord$1(overrides.agents) ? overrides.agents : {});
 	overrides.agents = agents;
 	return agents;
 }
@@ -11565,7 +11586,7 @@ function readAgentModelOverrides(path) {
 	} catch {
 		return {};
 	}
-	const agents = isRecord$1(root.overrides) && isRecord$1(root.overrides.agents) ? root.overrides.agents : {};
+	const agents = canonicalAgentRecord(isRecord$1(root.overrides) && isRecord$1(root.overrides.agents) ? root.overrides.agents : {});
 	const out = {};
 	for (const agent of AGENT_MODEL_IDS) {
 		const entry = agents[agent];
@@ -15135,7 +15156,7 @@ function parsePresetOverrides(value) {
 	if (!value || typeof value !== "object") return overrides;
 	const agents = value.agents;
 	if (!agents || typeof agents !== "object") return overrides;
-	for (const [agent, entry] of Object.entries(agents)) {
+	for (const [agent, entry] of Object.entries(canonicalAgentRecord(agents))) {
 		if (agent === "" || !entry || typeof entry !== "object") continue;
 		const model = entry.model;
 		const variant = entry.variant;

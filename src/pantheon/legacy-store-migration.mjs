@@ -1979,8 +1979,9 @@ const CANONICAL_AGENT_MD_FILES = Object.freeze([
   'aphrodite.md',
   'apollo.md',
   'athena.md',
+  'brontes.md',
   'demeter.md',
-  'hermes.md',
+  'hermes.md', // name of brontes.md before 2.10
   'iris.md',
   'themis.md',
   'zeus.md',
