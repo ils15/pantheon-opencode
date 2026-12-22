@@ -34,7 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 - **ledger** — `merge_ephemeral` needs an approved review of the exact commit; `allowUnreviewed: true` skips it and is recorded
-- **ledger** — only a line that says `<branch>: APPROVE` counts as approval, any BLOCK wins, and only themis, athena, apollo or a read-only project agent can review
+- **ledger** — approval counts only as `<branch>: APPROVE` at the end of the review, any BLOCK wins, and only themis, athena, apollo or a read-only project agent can review
 - **commands** — `/pantheon-teamwork` now describes only what runs: plan, isolated workers, review per branch and reviewed merges
 - **agents** — the internal backend agent `hermes` is now `brontes`, so it is not mistaken for Hermes Agent ([upgrade notes](docs/UPGRADING.md#hermes-is-now-brontes-210))
 - **delegation** — size and risk now select review without Athena planning; planning needs an explicit request, as the Zeus prompt already said

@@ -8423,23 +8423,18 @@ function partitionBranchesForVerifiers(items) {
   return batches;
 }
 function parseVerifierVerdict(transcript, branch) {
-  let verdict;
-  let fenced = false;
-  for (const line of transcript.flatMap(assistantTexts).join("\n").split(/\r?\n/)) {
-    if (/^\s*(```|~~~)/.test(line)) {
-      fenced = !fenced;
-      continue;
-    }
-    if (fenced) continue;
-    const plain = line.replace(/[*`]/g, "").replace(/^[\s|#-]+/, "");
-    if (!plain.startsWith(branch)) continue;
-    const said = /^\s*[:|]\s*(.*?)[\s|.]*$/.exec(plain.slice(branch.length))?.[1];
-    if (said === void 0) continue;
-    const approved = said === "APPROVE" || /^APPROVE_WITH_NOTES\b/.test(said) && !/BLOCK/i.test(said);
-    if (!approved) return "BLOCK";
-    verdict = "APPROVE";
+  const messages = transcript.map((entry) => assistantTexts(entry).join("\n").trimEnd()).filter((text2) => text2 !== "");
+  const name = new RegExp(`(?<![\\w/-])${branch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`);
+  const lines = messages.flatMap((text2) => text2.split(/\r?\n/));
+  if (lines.some((line) => name.test(line) && /\bBLOCK/i.test(line))) return "BLOCK";
+  for (const line of (messages.at(-1) ?? "").split(/\r?\n/).reverse()) {
+    if (line.trim() === "") continue;
+    const plain = line.replace(/[*`|]/g, " ").replace(/^ {0,3}(?:[-#]+ +)?/, "");
+    const [, subject, word] = /^(\S+?)\s*[:\s]\s*(APPROVE\s*$|APPROVE_WITH_NOTES\b|BLOCK\b)/.exec(plain) ?? [];
+    if (word === void 0) return void 0;
+    if (subject === branch) return "APPROVE";
   }
-  return verdict;
+  return void 0;
 }
 async function verifyEphemeralBranches(input) {
   const sharedRoot = resolveSharedPantheonRoot(input.sharedRoot);
@@ -8520,7 +8515,7 @@ async function verifyEphemeralBranches(input) {
             "<branch>: APPROVE",
             "<branch>: APPROVE_WITH_NOTES <notes>",
             "<branch>: BLOCK <reason>",
-            "Write nothing after APPROVE. Any other wording blocks the branch.",
+            "Write nothing after APPROVE and nothing below these lines. Any other wording blocks the branch.",
             "",
             ...diffs.map(
               (d) => `--- ${d.target.branch} (step: ${d.target.stepKey}, worker: @${d.target.workerRole}) ---

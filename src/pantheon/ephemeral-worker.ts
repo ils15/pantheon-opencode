@@ -911,33 +911,31 @@ export function partitionBranchesForVerifiers<T>(items: readonly T[]): T[][] {
 /**
  * The verdict the reviewer gave for one branch, or `undefined` when there is none.
  *
- * Every line that starts with the full branch name is a verdict line. It approves only when it
- * ends in `APPROVE`, or says `APPROVE_WITH_NOTES`; anything else on it blocks, and one BLOCK
- * wins over any approval. Quotes and code blocks are skipped: they may repeat text from the diff.
+ * The reviewer may quote the diff, and the diff may contain a forged approval. So an approval
+ * counts only in the verdict lines that end the last message, while a BLOCK next to the branch
+ * name counts anywhere, quoted or not. A good review can be refused, never the other way round.
  */
 function parseVerifierVerdict(
   transcript: readonly unknown[],
   branch: string,
 ): 'APPROVE' | 'BLOCK' | undefined {
-  let verdict: 'APPROVE' | undefined
-  let fenced = false
-  for (const line of transcript.flatMap(assistantTexts).join('\n').split(/\r?\n/)) {
-    if (/^\s*(```|~~~)/.test(line)) {
-      fenced = !fenced
-      continue
-    }
-    if (fenced) continue
-    // List markers, headings, bold, code and table bars around the name are decoration.
-    const plain = line.replace(/[*`]/g, '').replace(/^[\s|#-]+/, '')
-    if (!plain.startsWith(branch)) continue
-    const said = /^\s*[:|]\s*(.*?)[\s|.]*$/.exec(plain.slice(branch.length))?.[1]
-    if (said === undefined) continue
-    const approved =
-      said === 'APPROVE' || (/^APPROVE_WITH_NOTES\b/.test(said) && !/BLOCK/i.test(said))
-    if (!approved) return 'BLOCK'
-    verdict = 'APPROVE'
+  const messages = transcript
+    .map((entry) => assistantTexts(entry).join('\n').trimEnd())
+    .filter((text) => text !== '')
+  const name = new RegExp(`(?<![\\w/-])${branch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`)
+  const lines = messages.flatMap((text) => text.split(/\r?\n/))
+  if (lines.some((line) => name.test(line) && /\bBLOCK/i.test(line))) return 'BLOCK'
+
+  for (const line of (messages.at(-1) ?? '').split(/\r?\n/).reverse()) {
+    if (line.trim() === '') continue
+    // Four spaces are quoted code. A list marker, heading, table bar, bold or code around the name is decoration.
+    const plain = line.replace(/[*`|]/g, ' ').replace(/^ {0,3}(?:[-#]+ +)?/, '')
+    const [, subject, word] =
+      /^(\S+?)\s*[:\s]\s*(APPROVE\s*$|APPROVE_WITH_NOTES\b|BLOCK\b)/.exec(plain) ?? []
+    if (word === undefined) return undefined
+    if (subject === branch) return 'APPROVE'
   }
-  return verdict
+  return undefined
 }
 
 /**
@@ -1062,7 +1060,7 @@ export async function verifyEphemeralBranches(
             '<branch>: APPROVE',
             '<branch>: APPROVE_WITH_NOTES <notes>',
             '<branch>: BLOCK <reason>',
-            'Write nothing after APPROVE. Any other wording blocks the branch.',
+            'Write nothing after APPROVE and nothing below these lines. Any other wording blocks the branch.',
             '',
             ...diffs.map(
               (d) =>
