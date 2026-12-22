@@ -57,6 +57,11 @@ export const DECISION_ROUTER_BUNDLES = Object.freeze([
     entry: join(ROOT, 'src', 'pantheon', 'behavior-overrides.ts'),
     output: join(ROOT, 'scripts', 'install', 'behavior-overrides.bundle.mjs'),
   }),
+  Object.freeze({
+    name: 'mcp-codemap',
+    entry: join(ROOT, 'src', 'pantheon', 'codemap-tools.ts'),
+    output: join(ROOT, 'src', 'mcp', 'codemap-tools.bundle.mjs'),
+  }),
 ])
 
 async function bundle({ entry, output }) {

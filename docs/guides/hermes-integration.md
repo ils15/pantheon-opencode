@@ -6,7 +6,7 @@
 
 - **Auto-discovered context:** Hermes loads `AGENTS.md` automatically (priority: `.hermes.md` / `HERMES.md` > `AGENTS.md` > `CLAUDE.md` > `.cursorrules`).
 - **Two integration surfaces:**
-  1. **`pantheon-mcp` (stdio MCP)** — direct, zero-LLM-overhead access to Pantheon memory, codemap, goals, resources, and vision.
+  1. **`pantheon-mcp` (stdio MCP)** — direct, zero-LLM-overhead access to Pantheon memory, codemap, goals, and resources.
   2. **`opencode run` / `opencode serve`** — headless coding delegation to `@zeus`, `@hermes`, `@themis`, and `/pantheon-*` workflows.
 
 ---
@@ -26,14 +26,28 @@ mcp_servers:
       - all
     env:
       PANTHEON_PROJECT: /home/hermes/projects/my-repo
-      PANTHEON_MCP_SKILLS: "1"
-      # Optional: enables OpenCode Zen vision tools (vision_describe / vision_ocr / vision_analyze)
-      PANTHEON_OPENCODE_API_KEY: "${PANTHEON_OPENCODE_API_KEY}"
+    tools:
+      include:
+        - memory_search
+        - memory_recall
+        - memory_list
+        - memory_store
+        - code_index
+        - code_query
+        - code_neighbors
+        - goal_get
+        - goal_create
+        - goal_update
+        - goal_done
 ```
 
 Notes:
 - `PANTHEON_PROJECT` must be an **absolute path** to the target repository (used for project-first resolution of code mode, codemap, and persistence).
-- `PANTHEON_MCP_SKILLS: "1"` opts `pantheon-mcp` into advertising the `io.modelcontextprotocol/skills` JSON-RPC methods (`skills/list`, `skills/get`) for OpenCode 2.6 host discovery. External MCP clients such as Hermes Agent read the agent and skill catalogs via the `pantheon://agents` and `pantheon://skills` MCP resources instead (available with or without `PANTHEON_MCP_SKILLS`).
+- **Keep the `tools.include` allowlist.** Hermes treats a configured MCP server as `trust: full` unless told otherwise, and `--server all` also serves `approve_code_script` and `execute_code_script`. An agent holding both can approve and run its own script, so leave them out when Hermes takes messages from chat gateways. Approve scripts yourself, from an interactive session.
+- Read-only tools carry the MCP `readOnlyHint` annotation, which clients may use to tell lookups from writes. It is a hint, not access control.
+- Run `code_index` once per repository, and again after large changes, before relying on `code_query` or `code_neighbors`.
+- The agent catalog, routing rules and Deepwork files are MCP resources (`pantheon://agents`, `pantheon://routing`, `pantheon://deepwork/{slug}`). Hermes exposes them through its own resource utilities.
+- Image analysis is not available over this bridge: `vision_describe` only answers that the native plugin tool must be used. Send images to a coding session with `opencode run --file <image>`.
 - If `pantheon-opencode` is not installed globally on `PATH`, replace `command: pantheon-mcp` with `command: node` and prepend `/path/to/pantheon-opencode/src/mcp/pantheon-mcp-server.mjs` to `args`.
 
 ---
@@ -54,23 +68,23 @@ description: Delegate coding, TDD, code-graph queries, and security audits to Pa
 
 1. **Use `pantheon-mcp` tools directly** for fast, zero-orchestration lookups:
    - `memory_search` / `memory_store` — recall or persist architectural facts and decisions.
-   - `code_query` / `code_neighbors` — structural symbol & call-graph lookup without spawning a coding session.
+   - `code_index`, then `code_query` / `code_neighbors` — structural symbol & call-graph lookup without spawning a coding session.
    - `goal_get` / `goal_create` / `goal_update` — inspect or track session goals.
    - `pantheon://agents`, `pantheon://skills`, `pantheon://routing`, `pantheon://deepwork/{slug}`, `pantheon://deepwork/{slug}/status` — read the agent/skill catalogs, routing rules, and Deepwork plan status.
-   - `vision_describe` / `vision_ocr` / `vision_analyze` — inspect local screenshots/images.
 
 2. **Use `opencode run` for multi-step coding, TDD, and reviews**:
-   - **Against a persistent `opencode serve` (preferred on VPS — avoids cold starts):**
+   - **Against a persistent `opencode serve` (preferred on VPS — avoids cold starts).** The server process must already have `PANTHEON_NON_INTERACTIVE=1` in its environment (see the `systemd` unit below); setting it on this command has no effect:
      ```bash
-     PANTHEON_NON_INTERACTIVE=1 opencode run \
+     opencode run \
        --server http://127.0.0.1:4096 \
        --format json \
        --auto \
        "@zeus Implement and test <task>"
      ```
-   - **One-shot headless run (no running `opencode serve`):**
+   - **One-shot headless run.** `--standalone` starts a private server that inherits the variable. Without it, `opencode run` connects to the shared background service, which keeps the environment it was started with:
      ```bash
      PANTHEON_NON_INTERACTIVE=1 opencode run \
+       --standalone \
        --format json \
        --auto \
        "@hermes Fix <bounded-issue>"
@@ -80,7 +94,7 @@ description: Delegate coding, TDD, code-graph queries, and security audits to Pa
 
 - **NEVER pass `-w` or `--worktree` to `opencode run`.**
   Pantheon manages its own isolated git worktrees via `pantheon_worktree` and `ctx.worktree.transform` (`<project-parent>/.pantheon-worktrees/<repo>/<task>`). Passing `opencode run -w/--worktree` opens a second checkout that moves the paths, step ledger, and memory root Pantheon's checks assert on.
-- **Always set `PANTHEON_NON_INTERACTIVE=1`** in unattended runs (`cron`, Telegram/Discord triggers). Interactive `ctx.session.form` and `question` prompts cannot be answered without a TUI; `PANTHEON_NON_INTERACTIVE=1` makes approval gates fail fast instead of hanging.
+- **Always set `PANTHEON_NON_INTERACTIVE=1` on the process that hosts the plugin** (the `opencode serve` unit, or the command itself with `--standalone`) in unattended runs (`cron`, Telegram/Discord triggers). Interactive `ctx.session.form` and `question` prompts cannot be answered without a TUI; `PANTHEON_NON_INTERACTIVE=1` makes approval gates fail fast instead of hanging.
 - **If a run fails with `[non-interactive] approval required`**, stop and relay the exact marker/reason to the user for interactive approval or explicit `OPENCODE_PERMISSION` / `opencode.jsonc` policy adjustment.
 ````
 
@@ -138,6 +152,7 @@ sudo systemctl status opencode-serve
 In interactive TUI sessions, approval gates (such as J1 enforce and edit guardrails) wait on `ctx.session.form` (60s poll) or hand off to `question`. In unattended VPS runs (`opencode serve`, `opencode run`, `cron`), no user is attached to the TUI to answer.
 
 - Setting `PANTHEON_NON_INTERACTIVE=1` (also accepts `true`, `deny`, `fail-closed`, case-insensitive) skips the 60s form wait and `question` handoff and **fails fast** with a deterministic error (`[non-interactive] approval required for <marker> ...`).
+- `--auto` approves every host permission that is not explicitly denied. It does not answer Pantheon's own gates, so add explicit `deny` rules for anything an unattended run must never do.
 - Pre-approve safe, expected operations in `opencode.jsonc` or `OPENCODE_PERMISSION` so routine work proceeds unattended while risky gates fail fast and surface cleanly to Hermes.
 
 ### Read-only Cockpit monitoring (`PANTHEON_COCKPIT_PORT=4747`)

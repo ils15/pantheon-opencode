@@ -13,6 +13,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+### Added
+- **mcp** — the Node bridge serves `code_index`, `code_query`, `code_neighbors` and the `pantheon://deepwork/{slug}` plan and status resources, and marks read-only tools with `readOnlyHint`
+
+### Changed
+- **mcp** — `approve_code_script` writes the documented `{"version": 1, "scripts": {"<name>": "<sha256>"}}` manifest shape
+
+### Fixed
+- **mcp** — tool calls missing a required argument return `-32602` instead of storing an entry under the key `undefined`
+- **docs** — the Hermes Agent guide uses a tool allowlist, sets `PANTHEON_NON_INTERACTIVE` where it takes effect, and no longer lists vision tools the bridge does not provide
+
+### Security
+- **mcp** — `execute_code_script` on the Node bridge now fails closed: a missing manifest, an unlisted script or an edited script is rejected
+- **mcp** — scripts that ran without approval must be approved once with `approve_code_script`
+
 ## [v2.9.0] - 2026-12-22
 
 ### Added

@@ -26,7 +26,8 @@
       "!bench/results/*.json",
       "!bench-run-A",
       "!evals",
-      "!scripts/install/behavior-overrides.bundle.mjs"
+      "!scripts/install/behavior-overrides.bundle.mjs",
+      "!src/mcp/codemap-tools.bundle.mjs"
     ]
   },
   "linter": {
