@@ -548,8 +548,9 @@ Everything in [§3.2](#32-who-may-delegate-to-whom) concerns its enforcement.
 **Observed root inventory (Beta 10 report, not a cross-host contract):** `subagent`
 was callable; `task_status` and a todo-write tool were not exposed. Status/todo
 capabilities are host- and runtime-dependent. Use only tools visible in the active
-root schema; without an observable status result or host completion notification,
-prefer synchronous dispatch. Keep an explicit conversation checklist when no
+root schema. Since OpenCode 2.3 every `subagent` call runs in the background and the
+host notifies the parent when the child goes idle, so there is no synchronous
+dispatch to prefer. Keep an explicit conversation checklist when no
 todo-write tool is exposed, and do not claim native todos were updated.
 
 **The background job board.** A pure-TypeScript state machine

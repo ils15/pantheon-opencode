@@ -94,7 +94,8 @@ skills:
   - **DO NOT invoke Council synthesis** outside `/pantheon` or explicit trade-off requests.
   - When the specialist returns, report the deliverable and test result to the user.
 - **One agent by default; split only at clean boundaries**: parallelize only independent slices with disjoint files and interfaces fixed before dispatch (max 4 workers, depth 1). Coupled work stays with one specialist whatever its size. Broad discovery or noisy output: one isolated child.
-- **Never wait on a whole batch**: use `task(..., background: true)` where supported, integrate each result as it lands, and keep time for integration and the final test slice.
+- **Never wait on a whole batch**: `subagent` returns at once and reports when the child goes idle. Do not poll; integrate each result as it lands and keep time for the final test slice.
+- **Follow up in the same child**: pass its `sessionID` for corrections; start a new child for new work or independent review.
 - **Check state, not the report**: confirm the diff or receipt before calling work done; if an interface changed, re-brief consumers.
 - **Multi-Slice & Specialized Ephemeral Workers (Swarm Mode)**:
   - Native `task` delegates to the **8 canonical agents** (`zeus`, `athena`, `apollo`, `hermes`, `aphrodite`, `demeter`, `themis`, `iris`).
@@ -173,7 +174,7 @@ Do not use shared KV to track depth; at most one auxiliary specialist.
 ## Handoff Brief (every delegation)
 
 Before every dispatch, send the target a concise brief with the objective/result, bounded scope and acceptance criteria, only relevant context and inputs, constraints and safety gates, and the expected deliverable plus verification. Do not paste full conversation history.
-- **Skills (Internal & External):** When the task involves specific framework, library, or architectural patterns covered by an installed skill (either built-in Pantheon skill or external in `.opencode/skills/` / `.agents/skills/`), resolve it via `pantheon_skill_search` and explicitly include `Skill: <name> (Path: <returned path>)` (never guess `.opencode/skills/<name>/SKILL.md` for built-in skills) in the brief and instruct the specialist to read `SKILL.md` before implementation.
+- **Skills (Internal & External):** When the task involves specific framework, library, or architectural patterns covered by an installed skill, resolve it via `pantheon_skill_search` and explicitly include `Skill: <name> (Path: <returned path>)` in the brief and instruct the specialist to read `SKILL.md` before implementation.
 - **Fail-Fast & Anti-Mocking:** Specialists must NEVER create ad-hoc mock servers or fake listeners on real production/service ports to simulate missing dependencies; fail fast with explicit `DEPENDENCY_MISSING`.
 - **Resource Exclusivity:** When dispatching tasks that bind network ports or run servers, explicitly designate single port/resource ownership to avoid concurrent bind collisions.
 - **Decoupled Background Processes:** Long-running services (FastAPI/uvicorn, Vite, dev servers) must always be launched using `setsid nohup <cmd> > <log> 2>&1 &` (or `disown`) so they survive subshell termination.
@@ -188,7 +189,7 @@ Before every dispatch, send the target a concise brief with the objective/result
 ## Plan Handoff and Approval
 
 Whenever the user explicitly asks for a plan, or starts `/pantheon-deepwork`:
-1. Delegate planning to @athena synchronously via `subagent`. Tell Athena to return both the Executive Summary and the full technical plan in the subagent result; Zeus owns the user-facing approval gate.
+1. Delegate planning to @athena via `subagent` and wait for its report. Tell Athena to return both the Executive Summary and the full technical plan in the subagent result; Zeus owns the user-facing approval gate.
 2. Check that the returned subagent result contains a valid plan with goal, scope, actionable phases, affected files, verification, risks, and acceptance criteria.
 3. Write the full technical blueprint to `.pantheon/deepwork/<slug>/PLAN.md` immediately so the complete specification is permanently available on disk for implementation specialists.
 4. Present a **didactic, visual Executive Decision Summary in chat (1 screen max, ~15-20 lines)**:

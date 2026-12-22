@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - **delegation** — size and risk now select review without Athena planning; planning needs an explicit request, as the Zeus prompt already said
 - **delegation** — coupled work stays on one agent even when several workstreams are named, and context isolation recommends one child instead of two
+- **delegation** — Zeus follows the OpenCode 2.3+ contract: subagents always run in the background, and corrections go to the same child through `sessionID`
 - **delegation** — Zeus integrates parallel results as they land and checks the diff or receipt instead of the child's summary
 - **mcp** — `approve_code_script` writes the documented `{"version": 1, "scripts": {"<name>": "<sha256>"}}` manifest shape
 

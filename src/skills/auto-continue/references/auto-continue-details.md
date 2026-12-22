@@ -35,13 +35,12 @@ Only expand to full cooldown when hitting a mandatory gate.
 
 ## Timeout & Retry Enforcement
 
-Delegate through the root `subagent` tool observed in the Beta 10 runtime. `task()` is
-host/API terminology, not an assumed root tool; call shape and background support are
-runtime-dependent. Prefer synchronous dispatch unless the active schema exposes background
-and the host provides an observable completion notification. Do not assume `task_status`,
-`cancel_task`, or board-based tracking/recovery tools are available. When no completion
-mechanism is observable, use synchronous dispatch or state the limitation; do not claim
-that jobs are being tracked or recovered.
+Delegate through the root `subagent` tool. `task()` is host/API terminology, not an
+assumed root tool. Since OpenCode 2.3 the call always runs in the background: it returns a
+`sessionID` at once and the parent receives a `<background-result>` message when the child
+goes idle. Wait for that message; do not poll. Pass the `sessionID` to continue the same
+child. Do not assume `task_status`, `cancel_task`, or board-based tracking/recovery tools
+are available, and do not claim that jobs are being tracked or recovered.
 
 When a delegated agent does not respond in time, enforce the timeout policy defined in
 `src/instructions/zeus-timeout-retry.instructions.md`.
