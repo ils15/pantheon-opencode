@@ -273,6 +273,24 @@ curl -s http://127.0.0.1:4747/ | head -c 400
 
 ---
 
+## Recipe 16: Delegate from an External Agent (`opencode run --agent`)
+
+**Scenario:** An autonomous agent outside OpenCode hands Pantheon one bounded fix and reads a machine-readable result.
+
+**Command:**
+```bash
+PANTHEON_NON_INTERACTIVE=1 opencode run --standalone --format json --auto \
+  --agent hermes "Fix the retry loop in src/queue.ts. Done when 'node --test tests/queue.test.ts' passes."
+```
+
+**Why this works:**
+- `--agent` selects the agent. `@hermes` in the message does not, in a headless run.
+- Approval gates fail fast instead of waiting for a person.
+- Every JSON line carries `sessionID`, so a follow-up can use `--session`.
+- Exit code 0 only means the turn ended: check the diff and run the test. See [External Agents](external-agents.md).
+
+---
+
 ## Quick Reference: All Commands
 
 | Surface | Commands |

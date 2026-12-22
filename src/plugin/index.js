@@ -4389,7 +4389,7 @@ function assessDeepWorkNeed(input) {
 }
 function assessParallelization(input) {
   const streams = typeof input.independentWorkstreams === "number" && Number.isFinite(input.independentWorkstreams) ? Math.max(1, Math.floor(input.independentWorkstreams)) : 1;
-  if (input.sharedContextHeavy && streams < 2) {
+  if (input.sharedContextHeavy) {
     return {
       parallelize: false,
       recommendedWorkers: 1,
@@ -4406,9 +4406,9 @@ function assessParallelization(input) {
   }
   if (input.needsContextIsolation) {
     return {
-      parallelize: true,
-      recommendedWorkers: 2,
-      reason: "Context isolation requested (broad discovery, noisy output, or independent review): use isolated subagent"
+      parallelize: false,
+      recommendedWorkers: 1,
+      reason: "Context isolation requested (broad discovery, noisy output, or independent review): use one isolated subagent"
     };
   }
   return {
@@ -4468,7 +4468,7 @@ function selectDelegationWorkflow(input) {
       defaultSkill: "fast-path-execution",
       preferSkillOverPersona: true,
       skipAthenaPlanning: true,
-      skipCouncil: !parallelization.parallelize,
+      skipCouncil: true,
       deepWork,
       parallelization,
       cacheStrategy: cacheStrategy2,
@@ -4484,8 +4484,9 @@ function selectDelegationWorkflow(input) {
     workflow: "deep-track",
     defaultSkill: "spec-driven-development",
     preferSkillOverPersona: true,
-    skipAthenaPlanning: false,
-    skipCouncil: !parallelization.parallelize,
+    // Athena is explicit-request only (src/agents/zeus.md); size and risk buy review, not a plan.
+    skipAthenaPlanning: input.explicitPlanRequested !== true,
+    skipCouncil: true,
     deepWork,
     parallelization,
     cacheStrategy,

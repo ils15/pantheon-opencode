@@ -16,10 +16,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - **mcp** — the Node bridge serves `code_index`, `code_query`, `code_neighbors` and the `pantheon://deepwork/{slug}` plan and status resources, and marks read-only tools with `readOnlyHint`
 
+- **docs** — new External Agents guide (EN and pt-BR), an installable `integrations/pantheon-opencode` skill, and a tested table of Node bridge signatures
+
 ### Changed
+- **delegation** — size and risk now select review without Athena planning; planning needs an explicit request, as the Zeus prompt already said
+- **delegation** — coupled work stays on one agent even when several workstreams are named, and context isolation recommends one child instead of two
+- **delegation** — Zeus integrates parallel results as they land and checks the diff or receipt instead of the child's summary
 - **mcp** — `approve_code_script` writes the documented `{"version": 1, "scripts": {"<name>": "<sha256>"}}` manifest shape
 
 ### Fixed
+- **docs** — headless examples select the agent with `--agent`; `@agent` in the message left the default agent answering
 - **mcp** — tool calls missing a required argument return `-32602` instead of storing an entry under the key `undefined`
 - **docs** — the Hermes Agent guide uses a tool allowlist, sets `PANTHEON_NON_INTERACTIVE` where it takes effect, and no longer lists vision tools the bridge does not provide
 

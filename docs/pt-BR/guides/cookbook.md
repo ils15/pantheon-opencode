@@ -273,6 +273,24 @@ curl -s http://127.0.0.1:4747/ | head -c 400
 
 ---
 
+## Receita 16: Delegar a partir de um Agente Externo (`opencode run --agent`)
+
+**Cenário:** Um agente autônomo fora do OpenCode entrega ao Pantheon uma correção delimitada e lê um resultado estruturado.
+
+**Comando:**
+```bash
+PANTHEON_NON_INTERACTIVE=1 opencode run --standalone --format json --auto \
+  --agent hermes "Corrija o laço de retry em src/queue.ts. Pronto quando 'node --test tests/queue.test.ts' passar."
+```
+
+**Por que funciona:**
+- `--agent` seleciona o agente. Em execução headless, `@hermes` na mensagem não seleciona.
+- As aprovações falham na hora em vez de esperar por uma pessoa.
+- Cada linha JSON traz `sessionID`, então dá para continuar com `--session`.
+- Código de saída 0 só indica que o turno terminou: confira o diff e rode o teste. Veja [Agentes Externos](external-agents.md).
+
+---
+
 ## Referência Rápida: Todos os Comandos
 
 | Superfície | Comandos |

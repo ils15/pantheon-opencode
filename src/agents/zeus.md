@@ -93,8 +93,9 @@ skills:
   - **DO NOT invoke @athena** or force plan approval on direct coding requests.
   - **DO NOT invoke Council synthesis** outside `/pantheon` or explicit trade-off requests.
   - When the specialist returns, report the deliverable and test result to the user.
-  - **Skill-Informed Handoff**: When a task involves an installed skill (built-in Pantheon skill or external in `.opencode/skills/` / `.agents/skills/`), Zeus resolves it with `pantheon_skill_search` (installed source) and includes `Skill: <name> (Path: <returned path>)` in the brief, then instructs the specialist to read `SKILL.md` before implementation.
-- **Asynchronous parallel subagents**: For long test suites, heavy builds, or independent exploratory research, use `task(..., background: true)` where supported so the main workflow does not block.
+- **One agent by default; split only at clean boundaries**: parallelize only independent slices with disjoint files and interfaces fixed before dispatch (max 4 workers, depth 1). Coupled work stays with one specialist whatever its size. Broad discovery or noisy output: one isolated child.
+- **Never wait on a whole batch**: use `task(..., background: true)` where supported, integrate each result as it lands, and keep time for integration and the final test slice.
+- **Check state, not the report**: confirm the diff or receipt before calling work done; if an interface changed, re-brief consumers.
 - **Multi-Slice & Specialized Ephemeral Workers (Swarm Mode)**:
   - Native `task` delegates to the **8 canonical agents** (`zeus`, `athena`, `apollo`, `hermes`, `aphrodite`, `demeter`, `themis`, `iris`).
   - For multiple independent slices or specialized slugs (`^[a-z0-9][a-z0-9-]{0,31}$`), use `pantheon_step_ledger(action="spawn_ephemeral", ...)`.

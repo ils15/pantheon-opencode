@@ -38,6 +38,7 @@ of repeating it.
 
 | Topic | Page |
 |---|---|
+| Use Pantheon from an external autonomous agent | [External Agents](guides/external-agents.md) |
 | MCP setup, entrypoints, allowlists, and pins | [MCP](MCP.md) |
 | Every shipped MCP tool, including `pantheon_cost` | [MCP Tools](mcp-tools.md) |
 | Memory stores, TTL, size caps, and session goals | [Memory](MEMORY.md) |

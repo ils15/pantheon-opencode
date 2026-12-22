@@ -126,6 +126,7 @@ tests/            suítes de teste em Node e TypeScript
 | [Primeiro projeto ponta a ponta](docs/pt-BR/guides/first-project.md) | [Permissões, gates e delegação](docs/PERMISSIONS-QUALITY-DELEGATION.md) |
 | [Configurações e janela TUI](docs/pt-BR/SETTINGS.md) | [Docs & Planos (`/pantheon-artifacts`)](docs/pt-BR/ARTIFACTS.md) |
 | [Livro de Receitas (Cookbook)](docs/pt-BR/guides/cookbook.md) | [Destaques de versões](docs/releases/highlights.md) |
+| [Usar a partir de um agente externo](docs/pt-BR/guides/external-agents.md) | [Integração com Hermes Agent](docs/guides/hermes-integration.md) |
 | [CHANGELOG](CHANGELOG.md) | [Como Contribuir](CONTRIBUTING.md) |
 
 Exemplos executáveis: [dashboard SaaS](examples/saas-dashboard/) e [CLI de saúde do repositório](examples/cli-tool/).

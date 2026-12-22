@@ -122,7 +122,7 @@ Legacy Python registrations keep the `<venv-python> <script.py>` shape from the 
 Restart the client after changing MCP configuration. Servers are separate OS
 processes launched by the host.
 
-For external orchestrators such as Hermes Agent (`~/.hermes/config.yaml` with `pantheon-mcp --server all` and headless `opencode serve` / `opencode run`), see [Hermes Agent Integration](guides/hermes-integration.md). Restrict the tools you hand to an external agent with the allowlist shown there.
+For any external agent, start with [External Agents](guides/external-agents.md). For Hermes Agent (`~/.hermes/config.yaml` with `pantheon-mcp --server all` and headless `opencode serve` / `opencode run`), also see [Hermes Agent Integration](guides/hermes-integration.md). Restrict the tools you hand to an external agent with the allowlist shown there.
 
 ## Per-agent allowlists
 

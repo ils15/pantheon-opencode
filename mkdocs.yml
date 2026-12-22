@@ -97,6 +97,8 @@ nav:
       - Platforms: PLATFORMS.md
   - 7. Practical Recipes:
       - Practical Cookbook: guides/cookbook.md
+      - External Agents: guides/external-agents.md
+      - Hermes Agent: guides/hermes-integration.md
   - 8. Agents, Governance & Architecture:
       - Agent Capability Matrix: AGENT-CAPABILITY-MATRIX.md
       - Agents & Skills: agents/README.md
@@ -131,6 +133,7 @@ nav:
           - Primeiro Projeto (Ponta a Ponta): pt-BR/guides/first-project.md
           - Utilitário CLI (@hermes): pt-BR/guides/cli-tool.md
           - Blueprint Deepwork: pt-BR/guides/deepwork.md
+          - Agentes Externos: pt-BR/guides/external-agents.md
           - Docs & Planos (`/pantheon-artifacts`): pt-BR/ARTIFACTS.md
           - Configurações & TUI: pt-BR/SETTINGS.md
           - Visão Multimodal: pt-BR/guides/vision.md

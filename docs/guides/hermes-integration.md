@@ -1,13 +1,15 @@
 # Hermes Agent Integration (Headless VPS & MCP)
 
-> Related: [MCP Servers](../MCP.md), [Environment Variables](../reference/env-vars.md), [Cookbook](cookbook.md), [OpenCode 2.x Runtime](../opencode.md).
+> Related: [External Agents](external-agents.md), [MCP Servers](../MCP.md), [Environment Variables](../reference/env-vars.md), [Cookbook](cookbook.md), [OpenCode 2.x Runtime](../opencode.md).
 
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) runs 24/7 on a VPS as a user-facing orchestrator (Telegram/Discord/WhatsApp gateways, `cron`, and `heartbeat` watchdogs) and delegates software engineering tasks to Pantheon on OpenCode 2.x.
+
+> Pantheon also has an internal agent named `hermes`, its backend specialist. On this page, "Hermes" means Hermes Agent, and `--agent hermes` means Pantheon's specialist.
 
 - **Auto-discovered context:** Hermes loads `AGENTS.md` automatically (priority: `.hermes.md` / `HERMES.md` > `AGENTS.md` > `CLAUDE.md` > `.cursorrules`).
 - **Two integration surfaces:**
   1. **`pantheon-mcp` (stdio MCP)** — direct, zero-LLM-overhead access to Pantheon memory, codemap, goals, and resources.
-  2. **`opencode run` / `opencode serve`** — headless coding delegation to `@zeus`, `@hermes`, `@themis`, and `/pantheon-*` workflows.
+  2. **`opencode run` / `opencode serve`** — headless coding delegation to an agent chosen with `--agent` (`zeus`, `hermes`, `themis` and others).
 
 ---
 
@@ -52,51 +54,17 @@ Notes:
 
 ---
 
-## 2. Hermes `SKILL.md` (`agentskills.io` format)
+## 2. Install the Pantheon skill
 
-Save this skill to `~/.hermes/skills/pantheon-opencode/SKILL.md` (or symlink it into your Hermes skills directory):
+The skill tells Hermes which surface to use, how to write the brief and how to read the result. Install it from this repository:
 
-````markdown
----
-name: pantheon-opencode
-description: Delegate coding, TDD, code-graph queries, and security audits to Pantheon on OpenCode 2.x via pantheon-mcp or headless opencode run.
----
+```bash
+hermes skills install https://raw.githubusercontent.com/ils15/pantheon-opencode/main/integrations/pantheon-opencode/SKILL.md
+```
 
-# Pantheon on OpenCode 2.x
+You can also copy [`integrations/pantheon-opencode/SKILL.md`](https://github.com/ils15/pantheon-opencode/blob/main/integrations/pantheon-opencode/SKILL.md) to `~/.hermes/skills/pantheon-opencode/SKILL.md`. The npm package includes it at the same path.
 
-## Choose the right surface
-
-1. **Use `pantheon-mcp` tools directly** for fast, zero-orchestration lookups:
-   - `memory_search` / `memory_store` — recall or persist architectural facts and decisions.
-   - `code_index`, then `code_query` / `code_neighbors` — structural symbol & call-graph lookup without spawning a coding session.
-   - `goal_get` / `goal_create` / `goal_update` — inspect or track session goals.
-   - `pantheon://agents`, `pantheon://skills`, `pantheon://routing`, `pantheon://deepwork/{slug}`, `pantheon://deepwork/{slug}/status` — read the agent/skill catalogs, routing rules, and Deepwork plan status.
-
-2. **Use `opencode run` for multi-step coding, TDD, and reviews**:
-   - **Against a persistent `opencode serve` (preferred on VPS — avoids cold starts).** The server process must already have `PANTHEON_NON_INTERACTIVE=1` in its environment (see the `systemd` unit below); setting it on this command has no effect:
-     ```bash
-     opencode run \
-       --server http://127.0.0.1:4096 \
-       --format json \
-       --auto \
-       "@zeus Implement and test <task>"
-     ```
-   - **One-shot headless run.** `--standalone` starts a private server that inherits the variable. Without it, `opencode run` connects to the shared background service, which keeps the environment it was started with:
-     ```bash
-     PANTHEON_NON_INTERACTIVE=1 opencode run \
-       --standalone \
-       --format json \
-       --auto \
-       "@hermes Fix <bounded-issue>"
-     ```
-
-## Hard rules
-
-- **NEVER pass `-w` or `--worktree` to `opencode run`.**
-  Pantheon manages its own isolated git worktrees via `pantheon_worktree` and `ctx.worktree.transform` (`<project-parent>/.pantheon-worktrees/<repo>/<task>`). Passing `opencode run -w/--worktree` opens a second checkout that moves the paths, step ledger, and memory root Pantheon's checks assert on.
-- **Always set `PANTHEON_NON_INTERACTIVE=1` on the process that hosts the plugin** (the `opencode serve` unit, or the command itself with `--standalone`) in unattended runs (`cron`, Telegram/Discord triggers). Interactive `ctx.session.form` and `question` prompts cannot be answered without a TUI; `PANTHEON_NON_INTERACTIVE=1` makes approval gates fail fast instead of hanging.
-- **If a run fails with `[non-interactive] approval required`**, stop and relay the exact marker/reason to the user for interactive approval or explicit `OPENCODE_PERMISSION` / `opencode.jsonc` policy adjustment.
-````
+The commands, output format and rules it relies on are explained in [External Agents](external-agents.md).
 
 ---
 

@@ -16,14 +16,14 @@ A task defaults to **Fast-Path Execution** if **ALL** of the following hold:
 - **Risk:** Zero database schema migrations, zero auth/credential changes, zero breaking API contract modifications.
 - **Clarity:** The problem and solution are clear (bug fix, typo, CSS adjustment, localized refactor).
 
-If ANY condition is violated, route via **Deep-Track** (Athena planning $\to$ Specialist $\to$ `@themis` review cycle).
+If ANY condition is violated, route via **Deep-Track** (Specialist $\to$ `@themis` review cycle). Size and risk add review, not planning: call Athena only when the user asks for a plan.
 
 ## Fast-Path Protocol
 
 `<= 2 files & low risk?` → YES (default) → single specialist (`@hermes` / `@aphrodite` / `spawn_ephemeral` hotfix)
 + attached relevant `SKILL.md` → implement + targeted test slice → pass & low risk? → report completion to the user
 → NO (regression / review triggered) → `@themis` review cycle (max 2 iterations) → exhausted or architectural → Deep-Track
-(Athena planning / council / `@themis` review cycle).
+(`@themis` review cycle; Athena or council only on explicit request).
 
 ## Execution Rules
 

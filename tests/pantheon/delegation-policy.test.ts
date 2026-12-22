@@ -496,7 +496,7 @@ const deepTrack = selectDelegationWorkflow({
 assert.equal(deepTrack.workflow, 'deep-track')
 assert.equal(deepTrack.defaultSkill, 'spec-driven-development')
 assert.equal(deepTrack.preferSkillOverPersona, true)
-assert.equal(deepTrack.skipAthenaPlanning, false)
+assert.equal(deepTrack.skipAthenaPlanning, true, 'Athena planning is explicit-request only')
 assert.equal(deepTrack.reviewCycle.mode, 'cycle')
 assert.equal(deepTrack.reviewCycle.escalateTo, 'zeus')
 

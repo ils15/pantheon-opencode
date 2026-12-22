@@ -446,9 +446,9 @@ export function assessDeepWorkNeed(input: BoundedTaskInput): DeepWorkAssessment 
 
 /**
  * Evaluate whether multi-agent parallelization is justified.
- * Parallelization pays off only for >= 2 independent non-overlapping workstreams or
- * explicit context isolation needs; shared-context single-module work should stay single-agent
- * to avoid handoff overhead and preserve model KV/prompt cache.
+ * It pays off only for >= 2 independent, non-overlapping workstreams. Coupling wins over the
+ * workstream count: shared-context work stays on one agent. Context isolation is a reason to use
+ * one child, not a team. Evidence: arXiv 2609.19759, 2610.10263.
  */
 export function assessParallelization(input: BoundedTaskInput): ParallelizationAssessment {
   const streams =
@@ -457,7 +457,7 @@ export function assessParallelization(input: BoundedTaskInput): ParallelizationA
       ? Math.max(1, Math.floor(input.independentWorkstreams))
       : 1
 
-  if (input.sharedContextHeavy && streams < 2) {
+  if (input.sharedContextHeavy) {
     return {
       parallelize: false,
       recommendedWorkers: 1,
@@ -477,10 +477,10 @@ export function assessParallelization(input: BoundedTaskInput): ParallelizationA
 
   if (input.needsContextIsolation) {
     return {
-      parallelize: true,
-      recommendedWorkers: 2,
+      parallelize: false,
+      recommendedWorkers: 1,
       reason:
-        'Context isolation requested (broad discovery, noisy output, or independent review): use isolated subagent',
+        'Context isolation requested (broad discovery, noisy output, or independent review): use one isolated subagent',
     }
   }
 
@@ -575,7 +575,7 @@ export function selectDelegationWorkflow(input: BoundedTaskInput): WorkflowSelec
       defaultSkill: 'fast-path-execution',
       preferSkillOverPersona: true,
       skipAthenaPlanning: true,
-      skipCouncil: !parallelization.parallelize,
+      skipCouncil: true,
       deepWork,
       parallelization,
       cacheStrategy,
@@ -595,8 +595,9 @@ export function selectDelegationWorkflow(input: BoundedTaskInput): WorkflowSelec
     workflow: 'deep-track',
     defaultSkill: 'spec-driven-development',
     preferSkillOverPersona: true,
-    skipAthenaPlanning: false,
-    skipCouncil: !parallelization.parallelize,
+    // Athena is explicit-request only (src/agents/zeus.md); size and risk buy review, not a plan.
+    skipAthenaPlanning: input.explicitPlanRequested !== true,
+    skipCouncil: true,
     deepWork,
     parallelization,
     cacheStrategy,

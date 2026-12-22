@@ -39,6 +39,7 @@ O **Pantheon** é um framework de orquestração multi-agente para o **OpenCode*
 
 | Tópico | Documento |
 |---|---|
+| Usar o Pantheon a partir de um agente autônomo externo | [Agentes Externos](guides/external-agents.md) |
 | Configuração de servidores MCP, pontos de entrada e allowlists | [Servidores MCP](MCP.md) |
 | Catálogo de ferramentas MCP disponíveis, incluindo telemetria de custos | [Ferramentas MCP](../mcp-tools.md) |
 | Gerenciamento de memória, TTL, limites de contexto e checkpoints de sessão | [Memória](MEMORY.md) |

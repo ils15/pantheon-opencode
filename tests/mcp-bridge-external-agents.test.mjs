@@ -15,7 +15,14 @@ import { fileURLToPath } from 'node:url'
 import { load as parseYaml } from 'js-yaml'
 
 const SERVER = fileURLToPath(new URL('../src/mcp/pantheon-mcp-server.mjs', import.meta.url))
-const GUIDE = readFileSync(new URL('../docs/guides/hermes-integration.md', import.meta.url), 'utf8')
+const text = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
+const HERMES_GUIDE = text('docs/guides/hermes-integration.md')
+const EXTERNAL_DOCS = [
+  HERMES_GUIDE,
+  text('docs/guides/external-agents.md'),
+  text('docs/pt-BR/guides/external-agents.md'),
+  text('integrations/pantheon-opencode/SKILL.md'),
+]
 
 function makeProject(t) {
   const project = mkdtempSync(join(tmpdir(), 'pantheon-bridge-'))
@@ -168,25 +175,43 @@ test('only tools without side effects advertise readOnlyHint', (t) => {
   ])
 })
 
-test('the Hermes guide only references surfaces the bridge serves', (t) => {
+test('external-agent docs only reference tools the bridge serves', (t) => {
   const [list] = rpc(makeProject(t), [{ method: 'tools/list' }])
   const served = new Set(list.result.tools.map((tool) => tool.name))
-  const config = parseYaml(GUIDE.match(/```yaml\n(mcp_servers:[\s\S]*?)```/)[1])
+  const config = parseYaml(HERMES_GUIDE.match(/```yaml\n(mcp_servers:[\s\S]*?)```/)[1])
   const include = config.mcp_servers.pantheon.tools.include
-  assert.deepEqual(
-    include.filter((name) => !served.has(name)),
-    [],
-  )
   assert.ok(!include.some((name) => /code_script/.test(name)), 'script tools stay off by default')
-  const mentioned = GUIDE.match(/`(?:memory|code|goal|vision|context|persistence)_[a-z_]+`/g) ?? []
+  const mentioned = EXTERNAL_DOCS.flatMap(
+    (doc) => doc.match(/`(?:memory|code|goal|vision|context|persistence)_[a-z_]+`/g) ?? [],
+  ).map((name) => name.slice(1, -1))
   assert.deepEqual(
-    mentioned.map((name) => name.slice(1, -1)).filter((name) => !served.has(name)),
+    [...include, ...mentioned].filter((name) => !served.has(name)),
     [],
   )
 })
 
-test('the Hermes guide never relies on a client-side flag reaching a shared server', () => {
-  const recipes = GUIDE.match(/PANTHEON_NON_INTERACTIVE=1 opencode run[\s\S]*?```/g) ?? []
-  assert.ok(recipes.length > 0)
-  for (const recipe of recipes) assert.match(recipe, /--standalone/)
+test('headless recipes start a private server and select the agent with --agent', () => {
+  for (const doc of EXTERNAL_DOCS.slice(1)) {
+    const recipes = doc.match(/PANTHEON_NON_INTERACTIVE=1 opencode run[\s\S]*?```/g) ?? []
+    assert.ok(recipes.length > 0)
+    for (const recipe of recipes) {
+      assert.match(recipe, /--standalone/)
+      assert.match(recipe, /--agent \w+/)
+    }
+  }
+})
+
+test('the documented Node bridge signatures match the served schemas', (t) => {
+  const [list] = rpc(makeProject(t), [{ method: 'tools/list' }])
+  const served = list.result.tools.map((tool) => {
+    const required = new Set(tool.inputSchema.required ?? [])
+    const args = Object.keys(tool.inputSchema.properties ?? {})
+      .map((name) => (required.has(name) ? name : `${name}?`))
+      .join(', ')
+    const readOnly = tool.annotations?.readOnlyHint ? 'Yes' : 'No'
+    return `| \`${tool.name}\` | ${args ? `\`${args}\`` : 'none'} | ${readOnly} |`
+  })
+  const section = text('docs/mcp-tools.md').match(/### Node bridge signatures[\s\S]*?\n### /)[0]
+  const documented = section.split('\n').filter((line) => line.startsWith('| `'))
+  assert.deepEqual(documented, served)
 })

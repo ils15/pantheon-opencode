@@ -126,6 +126,7 @@ tests/            Node and TypeScript test suites
 | [First project end-to-end](docs/guides/first-project.md) | [Permissions, gates & delegation](docs/PERMISSIONS-QUALITY-DELEGATION.md) |
 | [Settings & TUI window](docs/SETTINGS.md) | [Docs & Plans (`/pantheon-artifacts`)](docs/ARTIFACTS.md) |
 | [Practical Cookbook](docs/guides/cookbook.md) | [Release highlights](docs/releases/highlights.md) |
+| [Use from an external agent](docs/guides/external-agents.md) | [Hermes Agent integration](docs/guides/hermes-integration.md) |
 | [CHANGELOG](CHANGELOG.md) | [Contributing](CONTRIBUTING.md) |
 
 Runnable examples: [SaaS performance dashboard](examples/saas-dashboard/) and [repo health CLI](examples/cli-tool/).

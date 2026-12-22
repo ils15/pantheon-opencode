@@ -11,6 +11,38 @@ Canonical reference for Pantheon agents. Lists every tool across the 5 native MC
 
 Pantheon provides 5 native MCP servers. See below for full tool registries.
 
+### Node bridge signatures
+
+The default server, `pantheon-mcp` (`src/mcp/pantheon-mcp-server.mjs`), accepts exactly the arguments below. `?` marks an optional argument. The memory, code-mode and vision sections further down describe the deprecated Python servers, whose argument names differ.
+
+| Tool | Arguments | Read-only |
+|---|---|---|
+| `code_index` | `path?, force?` | No |
+| `code_query` | `query, kind?, limit?` | Yes |
+| `code_neighbors` | `target, direction?` | Yes |
+| `memory_store` | `namespace, key, value, metadata?, expires_at?` | No |
+| `memory_search` | `query, namespace?, top_k?, limit?` | Yes |
+| `memory_recall` | `namespace, key` | Yes |
+| `memory_forget` | `namespace, key` | No |
+| `memory_list` | `namespace?, limit?` | Yes |
+| `memory_stats` | none | Yes |
+| `memory_link` | `from_type, from_id, edge, to_type, to_id` | No |
+| `memory_traverse` | `from_type, from_id, max_depth?` | Yes |
+| `context_save` | `session_id, content, namespace?` | No |
+| `context_get` | `session_id, namespace?` | Yes |
+| `goal_create` | `id?, title, criteria?` | No |
+| `goal_get` | `id?` | Yes |
+| `goal_update` | `id, status?, notes?` | No |
+| `goal_done` | `id, summary?` | No |
+| `persistence_save` | `namespace, key, payload` | No |
+| `persistence_load` | `namespace, key` | Yes |
+| `persistence_list` | `namespace` | Yes |
+| `execute_code_script` | `script, args?` | No |
+| `approve_code_script` | `script` | No |
+| `vision_describe` | `image_path, prompt?` | No |
+
+`vision_describe` does not analyze images on this server. It answers that the native plugin tool must be used.
+
 ### pantheon-resources (read-only)
 
 Read-only resource server. No tools — read resources directly via `pantheon://` URIs using `read_mcp_resource`.
