@@ -299,6 +299,16 @@ export async function stripPantheonFromTree(
   }
 }
 
+/** Paths that differ between two checkpoint trees, `.pantheon/` runtime state excluded. */
+export async function changedCheckpointPaths(
+  cwd: string,
+  fromTree: string,
+  toTree: string,
+): Promise<string[]> {
+  const out = await runGit(resolve(cwd), ['diff-tree', '-r', '-z', '--name-only', fromTree, toTree])
+  return out.split('\0').filter((path) => path !== '' && !isPantheonRuntimePath(path))
+}
+
 /**
  * Restore the workspace directory to a previously captured Git tree SHA.
  * Removes files added after the snapshot and restores tracked modifications.

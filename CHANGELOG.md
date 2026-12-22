@@ -13,6 +13,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+### Changed
+- **ledger** — automatic rollback runs only when the step recorded every changed file; `autoRollback: true` restores the old behavior
+- **ledger** — relaunching a finished step returns `step_already_done` instead of repeating the old receipt
+
+### Fixed
+- **ledger** — `spawn_ephemeral` workers now run inside their worktree; before, relative edits landed in the main checkout
+- **ledger** — branch review reads the real host transcript and never approves without a readable verdict
+- **ledger** — the per-worker cost cap and token usage now work on OpenCode 2.x
+- **ledger** — automatic rollback keeps a recovery snapshot under `refs/pantheon`
+
 ## [v2.9.0] - 2026-12-22
 
 ### Added

@@ -30,7 +30,7 @@ import {
   writeFileSync,
   writeSync,
 } from 'node:fs'
-import { basename, dirname, join, resolve, sep } from 'node:path'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { getSharedBus } from './bus.ts'
 import { isCallerAllowedToTarget } from './delegation-policy.ts'
 import { mergeEphemeralStep } from './ephemeral-merge.ts'
@@ -43,6 +43,7 @@ import { createExecutionReceipt } from './execution-receipt.ts'
 import {
   anchorCheckpointTree,
   captureGitCheckpoint,
+  changedCheckpointPaths,
   checkpointTreeExists,
   restoreGitCheckpoint,
   stripPantheonFromTree,
@@ -614,6 +615,7 @@ type LaunchGate =
       readonly cascadeReason?: string
     }
   | { readonly ok: false; readonly error: 'dependencies_unmet'; readonly unmet: string[] }
+  | { readonly ok: false; readonly error: 'step_already_done'; readonly hint: string }
 
 /**
  * Mechanical launch gate for `execute_step` / `spawn_ephemeral`.
@@ -628,6 +630,15 @@ function evaluateLaunchGate(
   store: StepLedgerStore,
 ): LaunchGate {
   if (!entry) return { ok: true }
+  // The runner reads `done` as success after one turn, so relaunching would
+  // report the previous receipt as if the new objective had been carried out.
+  if (entry.state === 'done') {
+    return {
+      ok: false,
+      error: 'step_already_done',
+      hint: 'Use a new stepKey, or re-run init_step to start this one over.',
+    }
+  }
   if (entry.state === 'blocked' && entry.cascadeReason) {
     return {
       ok: false,
@@ -1137,6 +1148,49 @@ function emitBlocked(stepKey: string, entry: StepLedgerEntry | undefined): void 
   })
 }
 
+interface AutoRollbackResult {
+  readonly ok: boolean
+  readonly rolledBackToTree?: string
+  /** Anchored snapshot of the tree as it was before the restore. */
+  readonly preRollbackTree?: string
+  readonly skipped?: 'baseline_missing' | 'unattributed_changes' | 'no_recovery_snapshot'
+  readonly files?: readonly string[]
+}
+
+/**
+ * Restore a step's baseline without being asked to. The baseline covers the
+ * whole tree, so this only runs when the step accounts for every change since
+ * then (or the caller passed `autoRollback: true`): anything else belongs to the
+ * user or to another step.
+ */
+async function autoRollbackStep(
+  cwd: string,
+  step: StepLedgerEntry,
+  baselineTree: string,
+  force: boolean,
+): Promise<AutoRollbackResult> {
+  if (!(await checkpointTreeExists(cwd, baselineTree))) {
+    return { ok: false, skipped: 'baseline_missing' }
+  }
+  const recoveryKey = `${step.stepKey}-pre-rollback`
+  const current = await captureGitCheckpoint(cwd, recoveryKey)
+  if (!current.ok || !current.treeHash) return { ok: false, skipped: 'no_recovery_snapshot' }
+  if (!force) {
+    const own = new Set(step.mutatedFiles.map((file) => relative(cwd, resolve(cwd, file))))
+    const changed = await changedCheckpointPaths(cwd, baselineTree, current.treeHash)
+    const files = changed.filter((file) => !own.has(file))
+    if (files.length > 0) return { ok: false, skipped: 'unattributed_changes', files }
+  }
+  const anchor = await anchorCheckpointTree(cwd, current.treeHash, recoveryKey)
+  if (!anchor.ok) return { ok: false, skipped: 'no_recovery_snapshot' }
+  const restored = await preserveLedgerBytes(cwd, () => restoreGitCheckpoint(cwd, baselineTree))
+  return {
+    ok: restored.ok,
+    rolledBackToTree: baselineTree,
+    preRollbackTree: current.treeHash,
+  }
+}
+
 export function createStepLedgerTool(
   fallbackDir?: string,
   sessionDomain?: SubSessionDomainLike,
@@ -1275,7 +1329,7 @@ export function createStepLedgerTool(
         autoRollback: {
           type: 'boolean',
           description:
-            'Auto-restore baselineTree when verification exhausts reflex retries (default: true)',
+            'Restore baselineTree when verification exhausts reflex retries. Default: only when every changed file was recorded by record_mutation; true: always; false: never',
         },
         files: {
           type: 'array',
@@ -2034,11 +2088,15 @@ export function createStepLedgerTool(
           // invalidation like an explicit rollback so dependents never keep a
           // stale "ready" state.
           const cascadeReason = `Step "${key}" exhausted reflexive retries; dependent invalidated by cascade`
-          let rollbackResult: { rolledBackToTree?: string; ok?: boolean } | undefined
           let blocked: string[] = []
           if (input.autoRollback !== false && outcome.baselineTree) {
-            const rb = await restoreGitCheckpoint(cwd, outcome.baselineTree)
-            rollbackResult = { rolledBackToTree: outcome.baselineTree, ok: rb.ok }
+            const rollbackResult = await autoRollbackStep(
+              cwd,
+              outcome.step,
+              outcome.baselineTree,
+              input.autoRollback === true,
+            )
+            const rb = { ok: rollbackResult.ok }
             const patched = updateStepLedger(cwd, (ledger) => {
               const entry = ledger.steps[key]
               if (!entry) return { step: undefined, blocked: [] as string[] }
@@ -2072,7 +2130,7 @@ export function createStepLedgerTool(
               ok: false,
               verified: false,
               reflex: outcome.reflex,
-              ...(rollbackResult ? { rollback: rollbackResult } : {}),
+              rollback: rollbackResult,
               step: patched.step ?? outcome.step,
               strategy: strategyPayload(strategy),
               ...(blocked.length > 0 ? { blocked } : {}),
