@@ -19159,18 +19159,40 @@ var REMOTELY_ELIGIBLE_DECISION_PROVIDERS = Object.freeze([
   "opencode-go-jev",
   "opencode-console-jev"
 ]);
-var USER_DECISION_ROUTER_CONFIG_SCHEMA_VERSION = 2;
+var DECISION_TYPES = Object.freeze([
+  "J1",
+  "J2",
+  "J3",
+  "J4",
+  "classification",
+  "routing",
+  "ranking",
+  "verify",
+  "review",
+  "escalation"
+]);
+var allowedDecisionTypes = new Set(DECISION_TYPES);
+var USER_DECISION_ROUTER_CONFIG_SCHEMA_VERSION = 3;
 var DEFAULT_USER_DECISION_ROUTER_CONFIG = Object.freeze({
   schema_version: USER_DECISION_ROUTER_CONFIG_SCHEMA_VERSION,
   enabled: false,
   selection: Object.freeze({ mode: "local" }),
   egress_consent: false,
-  enabled_candidates: Object.freeze([])
+  enabled_candidates: Object.freeze([]),
+  routes: Object.freeze({})
 });
 var LEGACY_PROVIDER_ALIASES = Object.freeze({ jev: "opencode-console-jev" });
 var userCandidateProviders = new Set(Object.keys(DECISION_ROUTER_MODELS));
 var remotelyEligibleProviders = new Set(REMOTELY_ELIGIBLE_DECISION_PROVIDERS);
 var USER_CONFIG_KEYS = [
+  "egress_consent",
+  "enabled",
+  "enabled_candidates",
+  "routes",
+  "schema_version",
+  "selection"
+];
+var V2_USER_CONFIG_KEYS = [
   "egress_consent",
   "enabled",
   "enabled_candidates",
@@ -19201,10 +19223,28 @@ function resolveUserDecisionRouterConfigPath(env = process.env) {
 function migrateUserDecisionRouterConfig(value) {
   if (!isPlainObject2(value)) return cloneDefaultUserConfig();
   if (value.schema_version === 1) return migrateLegacyUserConfig(value);
+  if (value.schema_version === 2) return migrateV2UserConfig(value);
   if (value.schema_version !== USER_DECISION_ROUTER_CONFIG_SCHEMA_VERSION) {
     return cloneDefaultUserConfig();
   }
   if (!hasExactKeys(value, USER_CONFIG_KEYS) || typeof value.egress_consent !== "boolean" || typeof value.enabled !== "boolean" || !Array.isArray(value.enabled_candidates)) {
+    return cloneDefaultUserConfig();
+  }
+  const selection = normalizeSelection(value.selection);
+  const candidates = normalizeEnabledCandidates(value.enabled_candidates);
+  const routes = normalizeRoutes(value.routes);
+  if (selection === null || candidates === null || routes === null) return cloneDefaultUserConfig();
+  return {
+    schema_version: USER_DECISION_ROUTER_CONFIG_SCHEMA_VERSION,
+    enabled: value.enabled,
+    selection,
+    egress_consent: selection.mode === "local" && Object.keys(routes).length === 0 ? false : value.egress_consent,
+    enabled_candidates: candidates,
+    routes
+  };
+}
+function migrateV2UserConfig(value) {
+  if (!hasExactKeys(value, V2_USER_CONFIG_KEYS) || typeof value.egress_consent !== "boolean" || typeof value.enabled !== "boolean" || !Array.isArray(value.enabled_candidates)) {
     return cloneDefaultUserConfig();
   }
   const selection = normalizeSelection(value.selection);
@@ -19215,7 +19255,8 @@ function migrateUserDecisionRouterConfig(value) {
     enabled: value.enabled,
     selection,
     egress_consent: selection.mode === "local" ? false : value.egress_consent,
-    enabled_candidates: candidates
+    enabled_candidates: candidates,
+    routes: {}
   };
 }
 function migrateLegacyUserConfig(value) {
@@ -19231,7 +19272,8 @@ function migrateLegacyUserConfig(value) {
     enabled: selection.mode !== "local" && egressConsent && candidates.length > 0,
     selection,
     egress_consent: egressConsent,
-    enabled_candidates: candidates
+    enabled_candidates: candidates,
+    routes: {}
   };
 }
 function isUserDecisionRouterEnabled(config) {
@@ -19278,6 +19320,17 @@ function normalizeEnabledCandidates(value) {
   }
   return result;
 }
+function normalizeRoutes(value) {
+  if (!isPlainObject2(value)) return null;
+  const result = {};
+  for (const key of Object.keys(value).sort()) {
+    if (!allowedDecisionTypes.has(key)) return null;
+    const selection = normalizeSelection(value[key]);
+    if (selection === null) return null;
+    result[key] = selection;
+  }
+  return result;
+}
 function isKnownCandidate(value) {
   if (!isPlainObject2(value) || typeof value.provider !== "string" || typeof value.model !== "string") {
     return false;
@@ -19304,7 +19357,8 @@ function cloneDefaultUserConfig() {
     enabled: false,
     selection: { mode: "local" },
     egress_consent: false,
-    enabled_candidates: []
+    enabled_candidates: [],
+    routes: {}
   };
 }
 function assertPrivatePath(stat2, isFile) {
@@ -26553,12 +26607,14 @@ function readEnabledCandidates(config) {
     (candidate) => candidate !== null && typeof candidate === "object" && !Array.isArray(candidate) && typeof candidate.provider === "string" && typeof candidate.model === "string"
   );
 }
-function resolveNativeJevRoute(config, checkAdmission) {
+function resolveNativeJevRoute(config, checkAdmission, decisionType) {
   const record2 = config !== null && typeof config === "object" && !Array.isArray(config) ? config : void 0;
   if (record2?.enabled !== true || record2.egress_consent !== true) {
     return { ok: false, reasonCode: "NO_ELIGIBLE_CANDIDATE" };
   }
-  const selection = record2.selection !== null && typeof record2.selection === "object" && !Array.isArray(record2.selection) ? record2.selection : void 0;
+  const routesRecord = record2.routes !== null && typeof record2.routes === "object" && !Array.isArray(record2.routes) ? record2.routes : void 0;
+  const rawSelection = decisionType !== void 0 && routesRecord !== void 0 && Object.hasOwn(routesRecord, decisionType) ? routesRecord[decisionType] : record2.selection;
+  const selection = rawSelection !== null && typeof rawSelection === "object" && !Array.isArray(rawSelection) ? rawSelection : void 0;
   if (typeof selection?.mode !== "string" || selection.mode === "local") {
     return { ok: false, reasonCode: "NO_ELIGIBLE_CANDIDATE" };
   }

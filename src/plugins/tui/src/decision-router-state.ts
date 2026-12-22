@@ -20,13 +20,28 @@ import type { SettingsRow, SettingsTab } from './pantheon-settings-state.ts'
 
 export const DECISION_ENABLED_CYCLE: readonly string[] = Object.freeze(['enabled', 'disabled'])
 
-export const DECISION_CONFIG_SCHEMA_VERSION = 2
+export const DECISION_CONFIG_SCHEMA_VERSION = 3
+
+/** Allowed decision-type keys for per-route model overrides (drift-pinned against canonical config). */
+export const DECISION_TYPES: readonly string[] = Object.freeze([
+  'J1',
+  'J2',
+  'J3',
+  'J4',
+  'classification',
+  'routing',
+  'ranking',
+  'verify',
+  'review',
+  'escalation',
+])
 
 /** Exact top-level key set — anything else fail-closes the runtime. */
 export const DECISION_CONFIG_KEYS: readonly string[] = Object.freeze([
   'egress_consent',
   'enabled',
   'enabled_candidates',
+  'routes',
   'schema_version',
   'selection',
 ])
@@ -50,6 +65,7 @@ export interface DecisionRouterConfig {
   selection: DecisionSelection
   egress_consent: boolean
   enabled_candidates: readonly DecisionCandidate[]
+  routes: Readonly<Record<string, DecisionSelection>>
 }
 
 export const DEFAULT_DECISION_CONFIG: DecisionRouterConfig = Object.freeze({
@@ -58,6 +74,7 @@ export const DEFAULT_DECISION_CONFIG: DecisionRouterConfig = Object.freeze({
   selection: Object.freeze({ mode: 'local' as const }),
   egress_consent: false,
   enabled_candidates: Object.freeze([]),
+  routes: Object.freeze({}),
 })
 
 /** The runtime's provider→model matrix (drift-pinned against the installer source). */
@@ -189,6 +206,7 @@ function cloneDefault(): DecisionRouterConfig {
     selection: { ...DEFAULT_DECISION_CONFIG.selection },
     egress_consent: DEFAULT_DECISION_CONFIG.egress_consent,
     enabled_candidates: [...DEFAULT_DECISION_CONFIG.enabled_candidates],
+    routes: {},
   }
 }
 
@@ -212,6 +230,15 @@ export function isValidDecisionConfig(value: unknown): value is DecisionRouterCo
     if (typeof entry.provider !== 'string' || typeof entry.model !== 'string') return false
     if (Object.keys(entry).length !== 2) return false
   }
+  if (typeof record.routes !== 'object' || record.routes === null || Array.isArray(record.routes)) {
+    return false
+  }
+  for (const [decisionType, routeSelection] of Object.entries(
+    record.routes as Record<string, unknown>,
+  )) {
+    if (!DECISION_TYPES.includes(decisionType)) return false
+    if (!isValidSelection(routeSelection)) return false
+  }
   return true
 }
 
@@ -232,6 +259,16 @@ function isValidSelection(value: unknown): value is DecisionSelection {
 
 /** Stable serializer: exact keys in sorted order, 2-space, trailing newline. */
 export function serializeDecisionConfig(config: DecisionRouterConfig): string {
+  const routes: Record<string, DecisionSelection> = {}
+  for (const key of Object.keys(config.routes).sort()) {
+    const entry = config.routes[key]
+    if (!entry) continue
+    routes[key] = {
+      mode: entry.mode,
+      ...(entry.model !== undefined ? { model: entry.model } : {}),
+      ...(entry.provider !== undefined ? { provider: entry.provider } : {}),
+    }
+  }
   const ordered = {
     egress_consent: config.egress_consent,
     enabled: config.enabled,
@@ -239,6 +276,7 @@ export function serializeDecisionConfig(config: DecisionRouterConfig): string {
       model: candidate.model,
       provider: candidate.provider,
     })),
+    routes,
     schema_version: config.schema_version,
     selection: {
       mode: config.selection.mode,

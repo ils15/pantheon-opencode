@@ -99,6 +99,9 @@ describe('serialize round-trip', () => {
         { provider: 'opencode-console-jev', model: 'jev-1.13' },
         { provider: 'cloudflare-workers-jev', model: 'clef' },
       ],
+      routes: {
+        J1: { mode: 'explicit', provider: 'openrouter-jev', model: 'google/gemini-decision-2' },
+      },
     }
     const text = serializeDecisionConfig(rich)
     assert.equal(text, serializeDecisionConfig(rich), 'stable bytes')

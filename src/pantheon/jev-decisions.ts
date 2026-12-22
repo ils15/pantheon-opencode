@@ -147,6 +147,7 @@ function readEnabledCandidates(config: unknown): UserDecisionRouterCandidate[] {
 export function resolveNativeJevRoute(
   config: unknown,
   checkAdmission: (provider: BudgetProvider, model: string) => NativeAdmissionCheckResult,
+  decisionType?: string,
 ): NativeJevRouteResolution {
   const record =
     config !== null && typeof config === 'object' && !Array.isArray(config)
@@ -154,16 +155,23 @@ export function resolveNativeJevRoute(
           enabled?: unknown
           egress_consent?: unknown
           selection?: unknown
+          routes?: unknown
         })
       : undefined
   if (record?.enabled !== true || record.egress_consent !== true) {
     return { ok: false, reasonCode: 'NO_ELIGIBLE_CANDIDATE' }
   }
+  const routesRecord =
+    record.routes !== null && typeof record.routes === 'object' && !Array.isArray(record.routes)
+      ? (record.routes as Record<string, unknown>)
+      : undefined
+  const rawSelection =
+    decisionType !== undefined && routesRecord !== undefined && Object.hasOwn(routesRecord, decisionType)
+      ? routesRecord[decisionType]
+      : record.selection
   const selection =
-    record.selection !== null &&
-    typeof record.selection === 'object' &&
-    !Array.isArray(record.selection)
-      ? (record.selection as { mode?: unknown; provider?: unknown; model?: unknown })
+    rawSelection !== null && typeof rawSelection === 'object' && !Array.isArray(rawSelection)
+      ? (rawSelection as { mode?: unknown; provider?: unknown; model?: unknown })
       : undefined
   if (typeof selection?.mode !== 'string' || selection.mode === 'local') {
     return { ok: false, reasonCode: 'NO_ELIGIBLE_CANDIDATE' }
