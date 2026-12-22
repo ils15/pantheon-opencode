@@ -13,6 +13,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+## [v2.10.0] - 2026-12-22
+
+### 🆕 What's New
+- **Reviewed merges** — a worker's branch lands only after an approved review of that exact commit
+- **Isolated workers** — they now really edit their own worktree, not your checkout
+- **Cockpit** — it scrolls, opens subagents and shows which one is waiting for you
+- **Desktop** — native tabs, a sortable plans table and live subagents
+- **Brontes** — the new name of the backend agent; `hermes` keeps working until 3.0
+- **Leaner package** — 17 modules that never ran are gone, along with the docs that promised them
+
 ### Added
 - **mcp** — the Node bridge serves `code_index`, `code_query`, `code_neighbors` and the `pantheon://deepwork/{slug}` plan and status resources, and marks read-only tools with `readOnlyHint`
 - **docs** — new External Agents guide (EN and pt-BR), an installable `integrations/pantheon-opencode` skill, and a tested table of Node bridge signatures
@@ -72,6 +82,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **deps** — one moderate `effect` advisory remains through `@opencode-ai/plugin` 1.19.6; upstream has no compatible fix yet
 - **mcp** — `execute_code_script` on the Node bridge now fails closed: a missing manifest, an unlisted script or an edited script is rejected
 - **mcp** — scripts that ran without approval must be approved once with `approve_code_script`
+
+### ⚠️ Known Issues
+- The new Desktop view passed automated tests but was not opened in a real OpenCode Desktop 2.6.7
 
 ## [v2.9.0] - 2026-12-22
 

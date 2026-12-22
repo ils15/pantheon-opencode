@@ -6,7 +6,7 @@
 # Plain CommonJS folder: plugin.toml + init.js + local modules. No build step.
 id = "pantheon"
 name = "Pantheon Cockpit"
-version = "2.9.0"
+version = "2.10.0"
 contract = "1.22"
 description = "Pantheon Desktop cockpit: read-only Team, Board, Runs, Steps and Artifacts views over the Pantheon headless cockpit envelope, plus settings, commands and diagnostics. RPC writes are opt-in (cockpitRpc=true) and disabled by default until explicit opt-in, host capability approval and the bridge probe succeed."
 entry = "init.js"

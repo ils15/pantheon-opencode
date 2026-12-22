@@ -1,4 +1,4 @@
-<!-- pantheon:cookbook-version v2.9 -->
+<!-- pantheon:cookbook-version v2.10 -->
 # Pantheon Cookbook: Everyday Practical Recipes
 
 > 🇧🇷 **Versão em Português disponível:** [Leia em Português](../pt-BR/guides/cookbook.md)
