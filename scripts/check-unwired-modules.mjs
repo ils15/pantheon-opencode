@@ -25,25 +25,7 @@ export const ENTRY_POINTS = [
   'src/plugins/tui/gui/init.js',
 ]
 
-export const KNOWN_UNWIRED = [
-  'src/pantheon/a2a-adapter.ts',
-  'src/pantheon/best-of-n.ts',
-  'src/pantheon/command-normalizer.ts',
-  'src/pantheon/counsel-tiers.ts',
-  'src/pantheon/decision-points/p10-claims.ts',
-  'src/pantheon/decision-points/p4-memory.ts',
-  'src/pantheon/decision-points/p5-themis-verify.ts',
-  'src/pantheon/decision-points/p6-council.ts',
-  'src/pantheon/decision-policy.ts',
-  'src/pantheon/host-decision-routing.ts',
-  'src/pantheon/plugin-once.ts',
-  'src/pantheon/route-validation.ts',
-  'src/pantheon/swe-eval-harness.ts',
-  'src/pantheon/teamwork-orchestration.ts',
-  'src/pantheon/token-metrics.ts',
-  'src/pantheon/tui-version-check.ts',
-  'src/pantheon/update-notifier.ts',
-]
+export const KNOWN_UNWIRED = []
 
 const SOURCE = /(?<!\.d)\.(ts|tsx|mts|mjs|js)$/
 const IMPORT =

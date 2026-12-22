@@ -83,14 +83,14 @@ function productionImportGraph(entry: string): string[] {
   return [...seen].sort()
 }
 
-/** The adapter module is discovered by point number, never by a maintained map. */
-function adapterFileFor(pointId: string): string {
+/** The adapter module is discovered by point number, never by a maintained map. Null when there is none. */
+function adapterFileFor(pointId: string): string | null {
   const prefix = `p${Number(pointId.slice(1))}-`
   const matches = readdirSync(ADAPTER_DIR).filter(
     (name) => name.startsWith(prefix) && name.endsWith('.ts'),
   )
-  assert.equal(matches.length, 1, `expected exactly one adapter module for ${pointId}`)
-  return join(ADAPTER_DIR, matches[0] as string)
+  assert.ok(matches.length <= 1, `expected at most one adapter module for ${pointId}`)
+  return matches[0] === undefined ? null : join(ADAPTER_DIR, matches[0])
 }
 
 /** Exported constructor names, read from the adapter's own declarations. */
@@ -104,6 +104,7 @@ function handlerSymbols(adapterFile: string): readonly string[] {
 /** A point is wired only when a reachable file imports AND calls its handler. */
 function isConstructed(pointId: string, productionFiles: readonly string[]): boolean {
   const adapterFile = adapterFileFor(pointId)
+  if (adapterFile === null) return false
   const handlers = new Set(handlerSymbols(adapterFile))
   if (handlers.size === 0) return false
   for (const file of productionFiles) {
@@ -425,6 +426,7 @@ function deriveSurfaces(
   const surfaces = new Map<string, DecisionHostSurface | null>()
   for (const point of points) {
     const adapterFile = adapterFileFor(point.id)
+    if (adapterFile === null) continue
     const handlers = handlerSymbols(adapterFile)
     let derived: DecisionHostSurface | null = null
     for (const file of files) {

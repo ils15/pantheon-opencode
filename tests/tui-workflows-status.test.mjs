@@ -5,20 +5,15 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { ApprovalCheckpointStore } from '../src/pantheon/approval-checkpoint-store.ts'
-import { issueCounselReceipt } from '../src/pantheon/counsel-tiers.ts'
 import { PolicyGate } from '../src/pantheon/policy-gates.ts'
-import {
-  buildCockpitSnapshot,
-  isCounselDecisionReceipt,
-  summarizeTeamworkBoardMessages,
-} from '../src/plugins/tui/src/cockpit-state.ts'
+import { buildCockpitSnapshot } from '../src/plugins/tui/src/cockpit-state.ts'
 import {
   buildAboutTab,
   CANONICAL_SLASH_COMMANDS_REPLICA,
   readCommandAutosuggestState,
   tabRows,
 } from '../src/plugins/tui/src/pantheon-settings-state.ts'
-import { I18N, t } from '../src/plugins/tui/src/settings-i18n.ts'
+import { I18N } from '../src/plugins/tui/src/settings-i18n.ts'
 import {
   discoverWorkflowManifests,
   emptyWorkflowDiscovery,
@@ -172,7 +167,7 @@ test('canonical slash commands replica is drift-pinned against src/plugin.ts tex
   assert.deepEqual(replica, expected, 'TUI replica matches plugin.ts CANONICAL_SLASH_COMMANDS')
 })
 
-test('About tab Commands & automation: aliases, workflows, autosuggest env, counter, A2A, SWE-eval', () => {
+test('About tab Commands & automation: aliases, workflows, autosuggest env, counter', () => {
   withDir((ws) => {
     const builtin = join(ws, 'src', 'workflows')
     writeManifest(builtin, 'pantheon-alpha.json', validManifest('pantheon-alpha', '1.0.0'))
@@ -206,8 +201,6 @@ test('About tab Commands & automation: aliases, workflows, autosuggest env, coun
     assert.match(rows.get('about.autosuggest')?.note ?? '', /PANTHEON_COMMAND_AUTOSUGGEST/)
     assert.match(rows.get('about.commands.counter')?.value ?? '', /in-memory/)
     assert.match(rows.get('about.commands.counter')?.note ?? '', /not readable from the TUI/)
-    assert.match(rows.get('about.a2a')?.note ?? '', /no serving endpoint/)
-    assert.match(rows.get('about.swe-eval')?.note ?? '', /execution receipts\/baseline/)
     for (const row of tabRows(tab)) {
       assert.equal(row.cycle, undefined, `${row.id} is status-only, never editable`)
     }
@@ -243,116 +236,27 @@ test('About tab Commands & automation: aliases, workflows, autosuggest env, coun
   assert.match(ptRows.get('about.workflows')?.note ?? '', /estrutural/)
 })
 
-test('counsel filter: real PolicyGate receipts, tampered hash listed not trusted, honest empty', () => {
+test('a tampered policy receipt is still listed, marked as not trusted', () => {
   withDir((dir) => {
     const filePath = join(dir, '.pantheon', 'ledger', 'approval-checkpoints.json')
     const store = new ApprovalCheckpointStore({ filePath, workspaceDir: dir })
-    // Advance clock per receipt so ordering is deterministic: listDecisions /
-    // readPolicyDecisions sort by `ts` asc then random UUID `id`.
-    let clock = T0
-    const gate = new PolicyGate({ store, now: () => (clock += 1_000) })
-    issueCounselReceipt(
-      {
-        signals: { risk: 'high' },
-        decision: 'counsel-tier:2',
-        policyVersion: 3,
-        sessionID: 'ses-counsel',
-      },
-      gate,
-    )
-    issueCounselReceipt(
-      {
-        signals: { risk: 'low' },
-        decision: 'counsel-tier:0',
-        policyVersion: 3,
-        sessionID: 'ses-counsel',
-      },
-      gate,
-    )
-    gate.recordJevReceipt({
-      sessionID: 'ses-counsel',
+    new PolicyGate({ store, now: () => T0 }).recordJevReceipt({
+      sessionID: 'ses-1',
       decision: 'verify',
       verdict: 'ok',
       effect: 'advisory',
       policyVersion: 3,
     })
+    const recent = () =>
+      buildCockpitSnapshot({ workspaceDir: dir, now: T0, children: [] }).audit?.decisionsRecent
+    assert.equal(recent()?.[0]?.hashValid, true)
 
-    const snap = buildCockpitSnapshot({ workspaceDir: dir, now: T0, children: [] })
-    assert.ok(snap.audit, 'audit projection present')
-    assert.equal(snap.audit.counselTotal, 2)
-    assert.equal(snap.audit.counselRecent?.length, 2)
-    assert.equal(snap.audit.counselRecent?.[0]?.decision, 'counsel-tier:0', 'newest counsel first')
-    assert.equal(snap.audit.counselRecent?.[0]?.tierLabel, 'tier 0')
-    assert.equal(snap.audit.counselRecent?.[0]?.policyVersion, 3)
-    assert.equal(snap.audit.counselRecent?.[0]?.hashValid, true)
-
-    // Tamper: rewrite a counsel decision in place — hash no longer verifies,
-    // but the receipt must still list (hash ✗), never silently vanish.
     const parsed = JSON.parse(readFileSync(filePath, 'utf8'))
-    const target = parsed.decisions.find((d) => d.decision === 'counsel-tier:2')
-    assert.ok(target)
-    target.decision = 'counsel-tier:1'
+    parsed.decisions[0].decision = 'forged'
     writeFileSync(filePath, `${JSON.stringify(parsed, null, 2)}\n`)
-    const tampered = buildCockpitSnapshot({ workspaceDir: dir, now: T0, children: [] })
-    const forged = tampered.audit?.counselRecent?.find((c) => c.decision === 'counsel-tier:1')
-    assert.ok(forged, 'tampered counsel receipt still listed')
-    assert.equal(forged?.hashValid, false)
+    assert.equal(recent()?.[0]?.decision, 'forged')
+    assert.equal(recent()?.[0]?.hashValid, false)
   })
-
-  const emptySnap = buildCockpitSnapshot({ workspaceDir: '', now: T0, children: [] })
-  assert.deepEqual(emptySnap.audit?.counselRecent, [])
-  assert.equal(emptySnap.audit?.counselTotal, 0)
-  assert.equal(isCounselDecisionReceipt({ decision: 'counsel-tier:1' }), true)
-  assert.equal(isCounselDecisionReceipt({ decision: 'verify' }), false)
-  assert.equal(isCounselDecisionReceipt({ decision: 'grant:once' }), false)
-})
-
-test('teamwork summary derives only from exact counsel lifecycle board patterns', () => {
-  const base = {
-    seq: 1,
-    timestamp: T0,
-    channel: 'swarm',
-    threadId: 'general',
-    from: 'zeus',
-    mentions: [],
-    body: '',
-  }
-  const messages = [
-    { ...base, seq: 1, tag: 'note', body: '[note] CounselorInvited @zeus: objective x' },
-    { ...base, seq: 2, tag: 'note', body: '[note] VoteCast @apollo: approve (confidence 0.9)' },
-    { ...base, seq: 3, tag: 'consensus', body: '[consensus] QuorumReached: approve at high risk' },
-    {
-      ...base,
-      seq: 4,
-      tag: 'alert',
-      body: '[alert] Escalated (risk): Jev ask proposal pending — no silent dispatch',
-    },
-    { ...base, seq: 5, tag: 'note', body: 'ordinary swarm chatter' },
-    {
-      ...base,
-      seq: 6,
-      channel: 'other',
-      tag: 'note',
-      body: '[note] CounselorInvited @zeus: wrong channel',
-    },
-    { ...base, seq: 7, tag: 'consensus', body: '[note] CounselorInvited @zeus: tag mismatch' },
-    { ...base, seq: 8, body: '[note] VoteCast @apollo: approve (confidence 0.5)' },
-  ]
-  const summary = summarizeTeamworkBoardMessages(messages)
-  assert.equal(summary.boardMessageCount, 4)
-  assert.deepEqual(summary.byTag, { note: 2, consensus: 1, alert: 1 })
-
-  withDir((dir) => {
-    const snap = buildCockpitSnapshot({
-      workspaceDir: dir,
-      now: T0,
-      children: [],
-      boardMessages: messages,
-    })
-    assert.equal(snap.audit?.teamwork?.boardMessageCount, 4)
-  })
-  const noBoard = buildCockpitSnapshot({ workspaceDir: '', now: T0, children: [] })
-  assert.equal(noBoard.audit?.teamwork?.boardMessageCount, 0)
 })
 
 test('i18n keys bilingual and consumed; bundle rule holds (no server imports, workflows reader read-only)', () => {
@@ -364,12 +268,6 @@ test('i18n keys bilingual and consumed; bundle rule holds (no server imports, wo
     }
     assert.ok(entry.en.length > 0 && entry.pt.length > 0, `aboutCommands.${key} non-empty`)
   }
-  for (const key of ['counselTitle', 'noCounselReceipts', 'teamworkSummary']) {
-    const entry = I18N.cockpit[key]
-    assert.ok(entry, `cockpit.${key} exists`)
-    assert.notEqual(t(entry, 'en'), t(entry, 'pt-BR'), `cockpit.${key} differs by language`)
-  }
-
   const settingsState = readFileSync(
     join(root, 'src/plugins/tui/src/pantheon-settings-state.ts'),
     'utf8',
@@ -381,10 +279,6 @@ test('i18n keys bilingual and consumed; bundle rule holds (no server imports, wo
     )
   }
   const cockpitSrc = readFileSync(join(root, 'src/plugins/tui/src/cockpit.tsx'), 'utf8')
-  assert.match(cockpitSrc, /I18N\.cockpit\.counselTitle/)
-  assert.match(cockpitSrc, /I18N\.cockpit\.noCounselReceipts/)
-  assert.match(cockpitSrc, /I18N\.cockpit\.teamworkSummary/)
-  assert.match(cockpitSrc, /auditCounsel\(\)/)
   assert.match(cockpitSrc, /hashValid \? '✓' : '✗'/)
 
   const workflowsSrc = readFileSync(join(root, 'src/plugins/tui/src/workflows-state.ts'), 'utf8')

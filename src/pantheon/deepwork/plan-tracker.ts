@@ -480,51 +480,6 @@ export function evaluateTaskLaunchGuard(plan: DeepworkPlan, taskId: string): Tas
 }
 
 /**
- * PR8 pre-exec interview outcome: persist the structured-interview results
- * into the canonical plan fields (`decisions_needed` with chosen->resolved,
- * `done_when`, `out_of_scope`) and append an `interview_recorded` journal
- * event. Replaces (not appends) the three spec fields so re-interviews are
- * the new source of truth, mirroring `writePlan` atomicity + PLAN.md projection.
- */
-export async function recordInterviewOutcome(
-  cwd = process.cwd(),
-  slug: string,
-  outcome: {
-    readonly decisionsNeeded?: readonly PlanDecision[]
-    readonly doneWhen?: readonly string[]
-    readonly outOfScope?: readonly string[]
-  },
-): Promise<DeepworkPlan> {
-  return withPlanLock(cwd, slug, async () => {
-    const plan = await readPlan(cwd, slug)
-    if (!plan) {
-      throw new Error(`Deepwork plan "${slug}" not found`)
-    }
-    const decisions = (outcome.decisionsNeeded ?? plan.decisions_needed).map((d) => ({
-      ...d,
-      status: d.chosen !== undefined || d.choice !== undefined ? ('resolved' as const) : d.status,
-    }))
-    const nextPlan: DeepworkPlan = {
-      ...plan,
-      decisions_needed: decisions,
-      done_when: (outcome.doneWhen ?? plan.done_when).map((s) => s.trim()).filter(Boolean),
-      out_of_scope: (outcome.outOfScope ?? plan.out_of_scope).map((s) => s.trim()).filter(Boolean),
-    }
-    await writePlan(cwd, nextPlan)
-    await appendJournal(cwd, slug, {
-      type: 'interview_recorded',
-      timestamp: new Date().toISOString(),
-      payload: {
-        decisions: decisions.map((d) => ({ id: d.id, status: d.status })),
-        done_when: nextPlan.done_when,
-        out_of_scope: nextPlan.out_of_scope,
-      },
-    })
-    return (await readPlan(cwd, slug)) ?? nextPlan
-  })
-}
-
-/**
  * Update the state of a specific task and persist both plan and journal.
  */
 export async function updateTaskState(

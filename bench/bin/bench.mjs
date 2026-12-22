@@ -183,7 +183,7 @@ function readHostConfig() {
  * `plugins` is pinned to THIS REPO's V2 plugin. A shadow dir — not a config
  * override — is required because opencode's config merge is ADDITIVE: an
  * OPENCODE_CONFIG override still loads the host's globally installed plugin,
- * and whichever copy registers first wins (plugin-once), so the instrumented
+ * and whichever copy registers first wins, so the instrumented
  * repo plugin could silently lose its registration.
  *
  * When `globalAgentsPath` is given, that file is installed as the shadow's

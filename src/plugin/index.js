@@ -18655,7 +18655,7 @@ var DECISION_POINT_REGISTRY = Object.freeze([
     evidence: ["F-02", "F-03"],
     premises: ["PM-05"],
     blockingCondition: null,
-    notes: "System-array carrier and checkpoint reinjection measured (F-02, F-03); channel exclusivity unproven (PM-05). Unwired: the measured `session.hook('context')` payload carries `sessionID`, `model`, `system` (text parts), `messages`, `options`, `agent` and `tools` \u2014 no candidate list with `id`/`score`/`justification`, which is the adapter's only input. Constructing it there could pass nothing but `undefined` and record `memory.source.absent` on every request, so it stays library code until a measured surface carries the candidates it ranks. Memory TEXT crossing in `system` is the carrier, not a candidate source, and is not read as one."
+    notes: "System-array carrier and checkpoint reinjection measured (F-02, F-03); channel exclusivity unproven (PM-05). Unwired: the measured `session.hook('context')` payload carries `sessionID`, `model`, `system` (text parts), `messages`, `options`, `agent` and `tools` \u2014 no candidate list with `id`/`score`/`justification`, which is the adapter's only input. Constructing it there could pass nothing but `undefined` and record `memory.source.absent` on every request. Its adapter was removed in 2.10: no measured surface carries the candidates it ranks. Memory TEXT crossing in `system` is the carrier, not a candidate source, and is not read as one."
   }),
   Object.freeze({
     id: "P5",
@@ -18685,7 +18685,7 @@ var DECISION_POINT_REGISTRY = Object.freeze([
     evidence: ["F-08"],
     premises: ["PM-07"],
     blockingCondition: null,
-    notes: "Prompt payload shape measured (F-08); populated prompt.agents was never observed (PM-07). Unwired: the prompt surface carries `prompt.agents`/`prompt.skills`, never the `{ id, score, justification }` candidate list this adapter ranks, so constructing it there would only record a permanent `council.source.absent` refusal. No measured surface carries council candidates; it stays library code until one does."
+    notes: "Prompt payload shape measured (F-08); populated prompt.agents was never observed (PM-07). Unwired: the prompt surface carries `prompt.agents`/`prompt.skills`, never the `{ id, score, justification }` candidate list this adapter ranks, so constructing it there would only record a permanent `council.source.absent` refusal. No measured surface carries council candidates; its adapter was removed in 2.10."
   }),
   Object.freeze({
     id: "P7",
@@ -19895,7 +19895,7 @@ function requiresStructuredInterview(decision2) {
   const reasons = decision2.workflowGuidance?.deepWork.reasons ?? [];
   return reasons.some((reason) => HIGH_RISK_DEEPWORK_REASONS.has(reason));
 }
-var STRUCTURED_INTERVIEW_GUIDANCE = "\n\n[Parallel pre-exec structured interview required BEFORE dispatch: this request is refine-recommended and multi-domain/high-risk. Use the native `question` tool to run a structured interview BEFORE dispatching any worker, then persist the outcome to the deepwork plan.json fields decisions_needed / done_when / out_of_scope and append journal.ndjson events (recordInterviewOutcome). No step depending on that spec may launch while decisions remain pending \u2014 the deepwork launch guard fails closed.]";
+var STRUCTURED_INTERVIEW_GUIDANCE = "\n\n[Parallel pre-exec structured interview required BEFORE dispatch: this request is refine-recommended and multi-domain/high-risk. Use the native `question` tool to run a structured interview BEFORE dispatching any worker, then record the outcome with the `pantheon_deepwork` tool: decisions and done_when on init, each answer with resolve_decision. No step depending on that spec may launch while decisions remain pending \u2014 the deepwork launch guard fails closed.]";
 var CONCERN_MARKERS = [
   // EN + PT: fix / improve / redesign / create / refactor / add
   "corrigir",

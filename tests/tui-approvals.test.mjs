@@ -483,7 +483,7 @@ test('audit snapshot projection: approvals summary, recent decisions/verdicts, h
     mkdirSync(eventsDir, { recursive: true })
     writeFileSync(
       join(eventsDir, 'cockpit-events.ndjson'),
-      [
+      `${[
         JSON.stringify({
           kind: 'review:verdict',
           timestamp: T0 + 5_000,
@@ -502,7 +502,7 @@ test('audit snapshot projection: approvals summary, recent decisions/verdicts, h
           detail: 'APPROVE: looks good',
           severity: 'ok',
         }),
-      ].join('\n') + '\n',
+      ].join('\n')}\n`,
     )
 
     const snap = buildCockpitSnapshot({

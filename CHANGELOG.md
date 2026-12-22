@@ -42,9 +42,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **agents** — `hermes` still works as a hidden alias and in saved models, ledger, strategy history and task rules; it is removed in 3.0
 
 ### Removed
+- **pantheon** — 17 modules that nothing in the package ever called, among them best-of-N, tiered council, A2A, SWE-eval and route validation
+- **tui** — cockpit and About rows that existed only for those modules: best-of-n, counsel receipts, teamwork messages, A2A and SWE-eval
+- **docs** — the mandatory route guarantees in ROUTE-VALIDATION.md, which no code path enforced
 - **tui** — the decorative work map and the always-empty "Design evidence" section of the cockpit
 
 ### Fixed
+- **delegation** — the interview guidance added to prompts now names `pantheon_deepwork` instead of a function the agent cannot call
 - **commands** — `/pantheon-teamwork` told the agent to call internal functions that are not tools, and promised a blind-ballot council that never ran
 - **docs** — headless examples select the agent with `--agent`; `@agent` in the message left the default agent answering
 - **mcp** — tool calls missing a required argument return `-32602` instead of storing an entry under the key `undefined`

@@ -37,7 +37,7 @@ These results come from the models and benchmarks in each paper. They support th
 
 ## Safety & Invariant Contracts
 
-- **Mode validation:** before starting a task, validate the entry agent's effective `mode` (`primary` vs `subagent`) in project config using `src/pantheon/route-validation.ts` (#583). Never launch a subagent-only agent as primary and never fall back silently.
+- **Mode validation:** before starting a task, validate the entry agent's effective `mode` (`primary` vs `subagent`) in project config. Never launch a subagent-only agent as primary and never fall back silently.
 - **No silent escalation on failure:** errors, insufficient quota, timeouts, or cancelled questions stay failed/blocked; they never promote `Direct → Standard → Deep` or waive approvals.
 - **New risk triggers re-evaluation:** if a seemingly local edit touches auth, security, migrations, data integrity, or cross-module contracts, risk prevails over file count (#584) and the task must be re-evaluated before proceeding.
 - **Serial execution & non-recursion:** child sessions (`session.parentID`) cannot recursively delegate beyond scoped depth rules in `delegation-policy.ts`.

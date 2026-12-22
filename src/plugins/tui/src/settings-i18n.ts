@@ -415,30 +415,6 @@ export const I18N = {
       en: 'host-session scoped — not readable from the TUI; never persisted',
       pt: 'escopo da sessão do host — não legível pela TUI; nunca persistido',
     },
-    a2aName: {
-      en: 'Experimental A2A',
-      pt: 'A2A experimental',
-    },
-    a2aValue: {
-      en: 'library only',
-      pt: 'apenas biblioteca',
-    },
-    a2aNote: {
-      en: 'library adapter, no serving endpoint',
-      pt: 'adaptador de biblioteca, sem endpoint de serviço',
-    },
-    sweEvalName: {
-      en: 'SWE-eval harness',
-      pt: 'Harness SWE-eval',
-    },
-    sweEvalValue: {
-      en: 'test-time only',
-      pt: 'apenas em tempo de teste',
-    },
-    sweEvalNote: {
-      en: 'results via execution receipts/baseline reports',
-      pt: 'resultados via recibos de execução/relatórios de baseline',
-    },
   },
   cockpit: {
     attentionQueue: {
@@ -548,18 +524,6 @@ export const I18N = {
     auditReadOnlyNote: {
       en: '  (read-only — approve/reject via the chat approval flow)',
       pt: '  (somente leitura — aprove/rejeite pelo fluxo de aprovação no chat)',
-    },
-    counselTitle: {
-      en: 'Counsel receipts',
-      pt: 'Recibos de conselho',
-    },
-    noCounselReceipts: {
-      en: '  ○ no counsel receipts recorded',
-      pt: '  ○ nenhum recibo de conselho registrado',
-    },
-    teamworkSummary: {
-      en: 'Teamwork · counsel lifecycle board messages: {n}',
-      pt: 'Teamwork · mensagens do board do ciclo de vida do conselho: {n}',
     },
   },
 } as const

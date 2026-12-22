@@ -109,7 +109,7 @@ async function pathExists(path: string): Promise<boolean> {
 
 /**
  * Default state path: `<configDir>/.pantheon/whats-new.json`, resolving the
- * OpenCode config directory exactly like src/pantheon/tui-version-check.ts
+ * OpenCode config directory
  * (`$XDG_CONFIG_HOME/opencode` → `~/.opencode`), defaulting to the XDG
  * location `init` creates when neither exists yet.
  */

@@ -9,7 +9,6 @@ import { wireCockpitBusRecorder } from '../src/pantheon/cockpit-events.ts'
 import {
   buildBoardInteractionGraph,
   buildCockpitSnapshot,
-  formatBestOfNOutcome,
   formatCockpitReplayArtifact,
   formatGanttBar,
   formatStepDetail,
@@ -852,136 +851,7 @@ test('step ledger keeps explicit null distinct from absent token keys end-to-end
   }
 })
 
-test('best-of-N outcome persisted on a step record surfaces in the step detail (winner, candidates, short receipt)', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pantheon-cockpit-bestofn-'))
-  try {
-    mkdirSync(join(dir, '.pantheon', 'ledger'), { recursive: true })
-    writeFileSync(
-      join(dir, '.pantheon', 'ledger', 'step-ledger.json'),
-      JSON.stringify({
-        version: 1,
-        steps: {
-          'step-bo': {
-            stepKey: 'step-bo',
-            objective: 'Best-of-N auth implementation',
-            agent: 'brontes',
-            state: 'done',
-            taskType: 'feature',
-            mutatedFiles: ['src/auth.ts'],
-            receiptId: 'rcpt_bo',
-            updatedAt: '2026-12-11T00:00:03.000Z',
-            bestOfN: {
-              ok: true,
-              status: 'elected',
-              reason: 'council_majority',
-              stepKey: 'step-bo',
-              winner: {
-                stepKey: 'step-bo-c1',
-                branch: 'feat/bo-c1',
-                diffHash: 'f00df00df00df00d',
-              },
-              candidates: [
-                {
-                  index: 0,
-                  stepKey: 'step-bo-c0',
-                  receiptHash: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-                  elected: false,
-                },
-                {
-                  index: 1,
-                  stepKey: 'step-bo-c1',
-                  receiptHash: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
-                  elected: true,
-                },
-                {
-                  index: 2,
-                  stepKey: 'step-bo-c2',
-                  receiptHash: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
-                  elected: false,
-                },
-              ],
-              elapsedMs: 1200,
-            },
-          },
-          'step-plain': {
-            stepKey: 'step-plain',
-            objective: 'Plain step without best-of-N',
-            agent: 'talos',
-            state: 'done',
-            mutatedFiles: [],
-            updatedAt: '2026-12-11T00:00:02.000Z',
-          },
-          'step-bo-failed': {
-            stepKey: 'step-bo-failed',
-            objective: 'Best-of-N with no passing candidate',
-            agent: 'brontes',
-            state: 'failed',
-            mutatedFiles: [],
-            updatedAt: '2026-12-11T00:00:01.000Z',
-            bestOfNOutcome: {
-              ok: false,
-              status: 'failed',
-              reason: 'no_passing_candidate',
-              stepKey: 'step-bo-failed',
-              candidates: [
-                {
-                  index: 0,
-                  stepKey: 'step-bo-failed-c0',
-                  receiptHash: 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
-                  elected: false,
-                },
-              ],
-            },
-          },
-        },
-      }),
-    )
-
-    const snapshot = buildCockpitSnapshot({ workspaceDir: dir, children: [] })
-    const byKey = new Map(snapshot.flightdeck.steps.map((step) => [step.stepKey, step]))
-
-    const elected = byKey.get('step-bo')
-    assert.ok(elected?.bestOfN)
-    assert.equal(elected.bestOfN.winnerStepKey, 'step-bo-c1')
-    assert.equal(elected.bestOfN.winnerBranch, 'feat/bo-c1')
-    assert.equal(elected.bestOfN.candidateCount, 3)
-    assert.match(elected.bestOfN.receiptHash ?? '', /^01234567/)
-    const electedDetail = formatStepDetail(elected)
-    // Best-of-N renders exactly once in the step detail: cockpit.tsx keeps
-    // the dedicated `best-of-n:` line, formatStepDetail carries no segment.
-    assert.ok(!electedDetail.includes('bestOfN='))
-    assert.ok(!electedDetail.includes('winner='))
-    const electedRenderedDetail = `${electedDetail}\n      best-of-n: ${formatBestOfNOutcome(elected.bestOfN)}`
-    assert.equal(electedRenderedDetail.split('winner=step-bo-c1').length - 1, 1)
-    assert.equal(electedRenderedDetail.split('best-of-n:').length - 1, 1)
-    assert.ok(
-      electedRenderedDetail.includes('best-of-n: winner=step-bo-c1 candidates=3 receipt=01234567'),
-    )
-    assert.ok(formatBestOfNOutcome(elected.bestOfN).includes('reason=council_majority'))
-
-    // Absent on plain steps: no segment, no invented winner/receipt.
-    const plain = byKey.get('step-plain')
-    assert.equal(plain?.bestOfN, undefined)
-    assert.ok(!formatStepDetail(plain).includes('bestOfN='))
-
-    // Failed election: winner=none and no receipt (nothing was elected).
-    const failed = byKey.get('step-bo-failed')
-    assert.ok(failed?.bestOfN)
-    assert.equal(failed.bestOfN.winnerStepKey, undefined)
-    const failedDetail = formatStepDetail(failed)
-    assert.ok(!failedDetail.includes('bestOfN='))
-    assert.ok(!failedDetail.includes('winner='))
-    const failedRenderedDetail = `${failedDetail}\n      best-of-n: ${formatBestOfNOutcome(failed.bestOfN)}`
-    assert.equal(failedRenderedDetail.split('winner=none').length - 1, 1)
-    assert.ok(failedRenderedDetail.includes('best-of-n: winner=none candidates=1'))
-    assert.ok(failedRenderedDetail.includes('reason=no_passing_candidate'))
-    assert.ok(!failedRenderedDetail.includes('receipt='))
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-})
-
-test('cockpit.tsx renders Deepwork, Waterfall and best-of-N detail surfaces in Flightdeck', () => {
+test('cockpit.tsx renders Deepwork and Waterfall detail surfaces in Flightdeck', () => {
   const src = readFileSync(join(root, 'src/plugins/tui/src/cockpit.tsx'), 'utf8')
   assert.match(src, /snapshot\(\)\.deepwork/)
   assert.match(src, /DEEPWORK PLANS/)
@@ -991,7 +861,6 @@ test('cockpit.tsx renders Deepwork, Waterfall and best-of-N detail surfaces in F
   assert.match(src, /snapshot\(\)\.flightdeck\.waterfall/)
   assert.match(src, /operationName/)
   assert.match(src, /WATERFALL \/ TRACES/)
-  assert.match(src, /formatBestOfNOutcome\(bon\(\)\)/)
   // Self-contained bundle rule: TUI state readers never import the server tree.
   const deepworkSrc = readFileSync(join(root, 'src/plugins/tui/src/deepwork-state.ts'), 'utf8')
   assert.doesNotMatch(deepworkSrc, /from '[^']*src\/pantheon\//)

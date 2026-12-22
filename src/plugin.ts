@@ -977,9 +977,7 @@ function transformAgents(draft: AgentDraft): void {
     // `permission.hook('evaluate')` checks target authorization only. There is
     // no V2 pre-child-launch hook that replaces a restored child session's
     // model or reports the dispatched model before transport. Use the detailed
-    // reader here so read failures / partial rejections stay observable, and
-    // route Pantheon-controlled dispatches through
-    // `dispatchDelegationWithHostValidation` (`src/pantheon/route-validation.ts`).
+    // reader here so read failures / partial rejections stay observable.
     const modelConfiguration = readModelConfigurationDetailed({
       candidates: [
         path.join(activeHostWorkspaceDir ?? process.cwd(), '.pantheon', 'active-preset.json'),

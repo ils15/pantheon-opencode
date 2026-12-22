@@ -4,7 +4,7 @@
  *
  * WHY globalThis and not a module-level `const`: opencode loads each plugin
  * TWICE from two different filesystem paths (the installed npm package AND
- * the repo source — see src/pantheon/plugin-once.ts). Each load is a separate
+ * the repo source). Each load is a separate
  * module instance, so a plain ESM singleton would yield TWO boards: the
  * native-task mirror in pantheon-hooks would register jobs on one instance
  * while the finalize path (session.idle + idle scan in plugin.ts) listens on

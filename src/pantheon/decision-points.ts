@@ -18,8 +18,8 @@
  * carrying `complexity`/`gateStatus`), P7 on the event channel, P8 on
  * permission.evaluate, P9 on the compaction hook (the only surface carrying its
  * top-level `sessionID`) and P11 inside `ctx.tool.transform` (the only measured
- * catalogue surface); P4, P5, P6 and P10 remain library code with no caller
- * outside the harness and the tests, and their `wired` stays `false`.
+ * catalogue surface); P4, P5, P6 and P10 have no adapter (the unused ones were
+ * removed in 2.10), and their `wired` stays `false`.
  */
 
 import type { DecisionPoint } from './decision-registry.ts'
@@ -97,7 +97,7 @@ export const DECISION_POINT_REGISTRY: readonly DecisionPoint[] = Object.freeze([
     premises: ['PM-05'],
     blockingCondition: null,
     notes:
-      "System-array carrier and checkpoint reinjection measured (F-02, F-03); channel exclusivity unproven (PM-05). Unwired: the measured `session.hook('context')` payload carries `sessionID`, `model`, `system` (text parts), `messages`, `options`, `agent` and `tools` — no candidate list with `id`/`score`/`justification`, which is the adapter's only input. Constructing it there could pass nothing but `undefined` and record `memory.source.absent` on every request, so it stays library code until a measured surface carries the candidates it ranks. Memory TEXT crossing in `system` is the carrier, not a candidate source, and is not read as one.",
+      "System-array carrier and checkpoint reinjection measured (F-02, F-03); channel exclusivity unproven (PM-05). Unwired: the measured `session.hook('context')` payload carries `sessionID`, `model`, `system` (text parts), `messages`, `options`, `agent` and `tools` — no candidate list with `id`/`score`/`justification`, which is the adapter's only input. Constructing it there could pass nothing but `undefined` and record `memory.source.absent` on every request. Its adapter was removed in 2.10: no measured surface carries the candidates it ranks. Memory TEXT crossing in `system` is the carrier, not a candidate source, and is not read as one.",
   }),
   Object.freeze<DecisionPoint>({
     id: 'P5',
@@ -130,7 +130,7 @@ export const DECISION_POINT_REGISTRY: readonly DecisionPoint[] = Object.freeze([
     premises: ['PM-07'],
     blockingCondition: null,
     notes:
-      'Prompt payload shape measured (F-08); populated prompt.agents was never observed (PM-07). Unwired: the prompt surface carries `prompt.agents`/`prompt.skills`, never the `{ id, score, justification }` candidate list this adapter ranks, so constructing it there would only record a permanent `council.source.absent` refusal. No measured surface carries council candidates; it stays library code until one does.',
+      'Prompt payload shape measured (F-08); populated prompt.agents was never observed (PM-07). Unwired: the prompt surface carries `prompt.agents`/`prompt.skills`, never the `{ id, score, justification }` candidate list this adapter ranks, so constructing it there would only record a permanent `council.source.absent` refusal. No measured surface carries council candidates; its adapter was removed in 2.10.',
   }),
   Object.freeze<DecisionPoint>({
     id: 'P7',

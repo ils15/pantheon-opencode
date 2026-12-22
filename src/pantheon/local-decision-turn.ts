@@ -278,9 +278,8 @@ export function requiresStructuredInterview(decision: TurnDecision | null | unde
 export const STRUCTURED_INTERVIEW_GUIDANCE =
   '\n\n[Parallel pre-exec structured interview required BEFORE dispatch: ' +
   'this request is refine-recommended and multi-domain/high-risk. Use the native `question` tool ' +
-  'to run a structured interview BEFORE dispatching any worker, then persist the outcome to the ' +
-  'deepwork plan.json fields decisions_needed / done_when / out_of_scope and append journal.ndjson ' +
-  'events (recordInterviewOutcome). No step depending on that spec may launch while decisions ' +
+  'to run a structured interview BEFORE dispatching any worker, then record the outcome with the ' +
+  '`pantheon_deepwork` tool: decisions and done_when on init, each answer with resolve_decision. No step depending on that spec may launch while decisions ' +
   'remain pending — the deepwork launch guard fails closed.]'
 
 /**

@@ -211,31 +211,12 @@ export interface CockpitLogEntry {
   readonly controlMode?: string
 }
 
-/**
- * Best-of-N outcome as persisted on a step record, extracted from the
- * server `BestOfNOutcome` shape (`src/pantheon/best-of-n.ts`:
- * `status`/`reason`, `winner{stepKey,branch,diffHash}`,
- * `candidates[]{receiptHash,elected}`). Absent fields stay absent — the
- * TUI never invents a winner or a receipt the ledger did not record.
- */
-export interface CockpitBestOfNOutcome {
-  readonly status?: string
-  readonly reason?: string
-  readonly winnerStepKey?: string
-  readonly winnerBranch?: string
-  readonly winnerDiffHash?: string
-  readonly candidateCount: number
-  /** Elected/winner candidate `receiptHash` (full; rendering shortens it). */
-  readonly receiptHash?: string
-}
-
 export interface CockpitStepEntry {
   readonly stepKey: string
   readonly objective: string
   readonly agent: string
   readonly state: string
   readonly taskType?: string
-  readonly bestOfN?: CockpitBestOfNOutcome
   readonly mutatedCount: number
   /** Delegation dispatches the ledger performed for this step. */
   readonly hops?: number
@@ -286,23 +267,6 @@ function formatStepTokens(step: CockpitStepEntry): string | undefined {
   return `tokens=${direction(step.tokensIn)}/${direction(step.tokensOut)}`
 }
 
-/**
- * One-line Best-of-N summary (pure). Only fields the ledger recorded are
- * shown: a missing winner renders `winner=none` (failed election), never
- * an invented candidate; the receipt is shortened to its first 8 chars.
- */
-export function formatBestOfNOutcome(outcome: CockpitBestOfNOutcome): string {
-  return [
-    `winner=${outcome.winnerStepKey ?? 'none'}`,
-    `candidates=${outcome.candidateCount}`,
-    outcome.receiptHash ? `receipt=${outcome.receiptHash.slice(0, 8)}` : undefined,
-    outcome.reason ? `reason=${outcome.reason}` : undefined,
-    outcome.status ? `status=${outcome.status}` : undefined,
-  ]
-    .filter(Boolean)
-    .join(' ')
-}
-
 function formatStepTimestamp(value: number | null | undefined): string | undefined {
   if (typeof value !== 'number' || !Number.isFinite(value)) return undefined
   try {
@@ -349,8 +313,6 @@ export function formatStepWaitContext(step: CockpitStepEntry): {
 
 /**
  * One-line detail row for a Flightdeck task step (pure: no I/O, no JSX).
- * Best-of-N is intentionally not a segment here: `cockpit.tsx` renders it
- * once on its own dedicated detail line via `formatBestOfNOutcome`.
  */
 export function formatStepDetail(step: CockpitStepEntry): string {
   const verify =
@@ -489,41 +451,6 @@ export interface CockpitAuditProjection {
   readonly decisionsRecent: readonly PolicyDecisionEntry[]
   /** Most recent `review:verdict` events, newest first (at most 8). */
   readonly verdictsRecent: readonly CockpitReviewVerdictEntry[]
-  /**
-   * Counsel receipts filtered from the loaded policy decisions (additive).
-   * Counsel receipts persist as `kind: 'policy-decision'` Jev receipts —
-   * the only reliable counsel marker is the decision convention
-   * `counsel-tier:<tier>` written by `issueCounselReceipt` callers
-   * (see `isCounselDecisionReceipt`). Newest first, at most 5.
-   */
-  readonly counselRecent?: readonly CockpitCounselReceiptEntry[]
-  /** Counsel receipts within the loaded decisions window (before the 5-row cap). */
-  readonly counselTotal?: number
-  /**
-   * Teamwork counsel-lifecycle board summary (additive). Present only when
-   * the projection was built with board messages — otherwise the UI omits
-   * the row instead of claiming a count it cannot derive.
-   */
-  readonly teamwork?: CockpitTeamworkSummary
-}
-
-/** One counsel receipt projected for the Audit section. */
-export interface CockpitCounselReceiptEntry {
-  /** Full persisted decision label, e.g. `counsel-tier:1`. */
-  readonly decision: string
-  /** Display tier label derived from the decision suffix (`tier 1`, `ask-first`). */
-  readonly tierLabel: string
-  readonly policyVersion: number
-  readonly sessionID: string
-  readonly verdict: string
-  readonly hashValid: boolean
-  readonly ts: number
-}
-
-/** Counsel-lifecycle subset of the swarm board (exact server patterns only). */
-export interface CockpitTeamworkSummary {
-  readonly boardMessageCount: number
-  readonly byTag: Readonly<Partial<Record<'note' | 'consensus' | 'alert', number>>>
 }
 
 export interface CockpitSnapshot {
@@ -689,65 +616,6 @@ function isRecordValue(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/**
- * Extract a Best-of-N outcome from a step record when one was persisted.
- * The server `runBestOfN` outcome (best-of-n.ts) is not written onto step
- * records today, so this accepts the canonical outcome shape under
- * `bestOfN` / `bestOfNOutcome` / `best_of_n` / `bestOfNResult` when a
- * future writer stores it, and returns `undefined` otherwise — no winner
- * or receipt is ever derived from unrelated step fields.
- */
-function extractBestOfNOutcome(
-  step: Record<string, unknown>,
-): { bestOfN: CockpitBestOfNOutcome } | Record<string, never> {
-  let source: Record<string, unknown> | undefined
-  for (const key of ['bestOfN', 'bestOfNOutcome', 'best_of_n', 'bestOfNResult']) {
-    if (isRecordValue(step[key])) {
-      source = step[key]
-      break
-    }
-  }
-  if (!source) return {}
-
-  const candidates = Array.isArray(source.candidates) ? source.candidates.filter(isRecordValue) : []
-  const winner = isRecordValue(source.winner) ? source.winner : undefined
-  const winnerStepKey =
-    (typeof winner?.stepKey === 'string' && winner.stepKey) ||
-    (typeof source.winner === 'string' && source.winner) ||
-    candidates.find((c) => c.elected === true && typeof c.stepKey === 'string')?.stepKey ||
-    undefined
-  const winnerCandidate =
-    candidates.find((c) => c.elected === true) ??
-    (winnerStepKey ? candidates.find((c) => c.stepKey === winnerStepKey) : undefined)
-  const receiptHash =
-    (winnerCandidate && typeof winnerCandidate.receiptHash === 'string'
-      ? winnerCandidate.receiptHash
-      : undefined) ??
-    (winnerCandidate && typeof winnerCandidate.receiptId === 'string'
-      ? winnerCandidate.receiptId
-      : undefined)
-  const declaredCount =
-    typeof source.candidateCount === 'number' && Number.isFinite(source.candidateCount)
-      ? Math.max(0, Math.trunc(source.candidateCount))
-      : undefined
-
-  return {
-    bestOfN: {
-      ...(typeof source.status === 'string' && source.status ? { status: source.status } : {}),
-      ...(typeof source.reason === 'string' && source.reason ? { reason: source.reason } : {}),
-      ...(typeof winnerStepKey === 'string' && winnerStepKey ? { winnerStepKey } : {}),
-      ...(typeof winner?.branch === 'string' && winner.branch
-        ? { winnerBranch: winner.branch }
-        : {}),
-      ...(typeof winner?.diffHash === 'string' && winner.diffHash
-        ? { winnerDiffHash: winner.diffHash }
-        : {}),
-      candidateCount: candidates.length > 0 ? candidates.length : (declaredCount ?? 0),
-      ...(receiptHash ? { receiptHash } : {}),
-    },
-  }
-}
-
 export interface RowSelection {
   readonly index: number
   readonly key?: string | undefined
@@ -779,7 +647,6 @@ function loadStepEntries(workspaceDir: string): StepLedgerLoad {
         agent: String(s.agent ?? 'specialist'),
         state: String(s.state ?? 'pending'),
         ...(typeof s.taskType === 'string' ? { taskType: s.taskType } : {}),
-        ...extractBestOfNOutcome(s),
         mutatedCount: Array.isArray(s.mutatedFiles) ? s.mutatedFiles.length : 0,
         ...(typeof s.hops === 'number' && Number.isFinite(s.hops) && s.hops >= 0
           ? { hops: s.hops }
@@ -1156,111 +1023,15 @@ export function buildReviewVerdictEntries(
   })
 }
 
-/** Counsel receipt cap in the Audit section (documented, enforced here). */
-export const COCKPIT_COUNSEL_RECENT_LIMIT = 5
-
-/**
- * Decision convention written by counsel receipt callers
- * (`issueCounselReceipt` input `decision: 'counsel-tier:<tier>'`,
- * counsel-tiers.ts:305; persisted via `PolicyGate.recordJevReceipt`, which
- * hardcodes `kind: 'policy-decision'` — so the prefix is the ONLY reliable
- * counsel marker on the persisted record).
- */
-const COUNSEL_DECISION_PREFIX = 'counsel-tier:'
-
-export function isCounselDecisionReceipt(entry: { readonly decision: string }): boolean {
-  return entry.decision.startsWith(COUNSEL_DECISION_PREFIX)
-}
-
-/** `counsel-tier:1` → `tier 1`; missing/`null` tier (ask-first) → `ask-first`. */
-export function counselTierLabel(decision: string): string {
-  const suffix = decision.slice(COUNSEL_DECISION_PREFIX.length).trim()
-  return suffix === '' || suffix === 'null' ? 'ask-first' : `tier ${suffix}`
-}
-
-/**
- * Filter loaded policy decisions to counsel receipts. Input is the reader's
- * loaded window (oldest-first, capped by the approvals reader); output is
- * newest-first, capped at `limit`, with the pre-cap filtered total.
- */
-export function projectCounselReceipts(
-  decisions: readonly PolicyDecisionEntry[],
-  limit: number = COCKPIT_COUNSEL_RECENT_LIMIT,
-): {
-  readonly entries: readonly CockpitCounselReceiptEntry[]
-  readonly total: number
-} {
-  const cap = Math.max(
-    0,
-    Math.min(50, Math.trunc(Number.isFinite(limit) ? limit : COCKPIT_COUNSEL_RECENT_LIMIT)),
-  )
-  const filtered = decisions.filter(isCounselDecisionReceipt)
-  const entries = [...filtered]
-    .slice(-cap)
-    .reverse()
-    .map((d) => ({
-      decision: d.decision,
-      tierLabel: counselTierLabel(d.decision),
-      policyVersion: d.policyVersion,
-      sessionID: d.sessionID,
-      verdict: d.verdict,
-      hashValid: d.hashValid,
-      ts: d.ts,
-    }))
-  return { entries, total: filtered.length }
-}
-
-/**
- * Exact counsel-lifecycle board patterns from the server
- * `counselBoardRecords` (teamwork-orchestration.ts): swarm channel only,
- * tag-checked (`note`/`consensus`/`alert`), summary prefix-matched.
- * Anything else is not claimed as teamwork — no fabricated taxonomy.
- */
-export function isTeamworkCounselBoardMessage(message: CockpitBoardMessage): boolean {
-  if (message.channel !== 'swarm') return false
-  const body = message.body.trim()
-  if (message.tag === 'note') {
-    return (
-      body.startsWith('[note] CounselorInvited') ||
-      body.startsWith('[note] VoteCast') ||
-      body.startsWith('[note] counsel event')
-    )
-  }
-  if (message.tag === 'consensus') {
-    return body.startsWith('[consensus] QuorumReached')
-  }
-  if (message.tag === 'alert') {
-    return body.startsWith('[alert] Escalated')
-  }
-  return false
-}
-
-export function summarizeTeamworkBoardMessages(
-  messages: readonly CockpitBoardMessage[],
-): CockpitTeamworkSummary {
-  const byTag: Partial<Record<'note' | 'consensus' | 'alert', number>> = {}
-  let count = 0
-  for (const message of messages) {
-    if (!isTeamworkCounselBoardMessage(message)) continue
-    const tag = message.tag as 'note' | 'consensus' | 'alert'
-    byTag[tag] = (byTag[tag] ?? 0) + 1
-    count += 1
-  }
-  return { boardMessageCount: count, byTag }
-}
-
 /** Build the snapshot audit projection (read-only; see CockpitAuditProjection). */
 export function buildCockpitAuditProjection(input: {
   readonly workspaceDir: string
   readonly now?: number
   readonly events: readonly CockpitLogEntry[]
-  /** Board messages for the teamwork summary; absent = row omitted (unknown). */
-  readonly boardMessages?: readonly CockpitBoardMessage[]
 }): CockpitAuditProjection {
   const now = Number.isFinite(input.now) ? (input.now as number) : Date.now()
   const approvals = readApprovalCheckpoints(input.workspaceDir, { now })
   const decisions = readPolicyDecisions(input.workspaceDir)
-  const counsel = projectCounselReceipts(decisions.decisions)
   return {
     approvals,
     approvalsSummary: {
@@ -1275,11 +1046,6 @@ export function buildCockpitAuditProjection(input: {
     decisions,
     decisionsRecent: [...decisions.decisions].slice(-COCKPIT_AUDIT_RECENT_LIMIT).reverse(),
     verdictsRecent: buildReviewVerdictEntries(input.events, COCKPIT_AUDIT_RECENT_LIMIT),
-    counselRecent: counsel.entries,
-    counselTotal: counsel.total,
-    ...(input.boardMessages !== undefined
-      ? { teamwork: summarizeTeamworkBoardMessages(input.boardMessages) }
-      : {}),
   }
 }
 

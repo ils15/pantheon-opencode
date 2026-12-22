@@ -47,9 +47,8 @@ Deferred to the 2.9.x line; out of scope for the 2.8.1 patch (no dates or commit
 - **Interactive actions in Desktop GUI** — approve/edit/schedule from GUI deferred; 2.8.1 ships read-only mirror.
 - **Full schedule/workflow creation/edit forms** — deferred; 2.8.1 ships read/status surfaces.
 - **Interactive/visual memory graph** — deferred; 2.8.1 ships read-only browser/traversal data.
-- **Workflow execution controls + best-of-N controls** — deferred; 2.8.1 ships status only.
+- **Workflow execution controls** — deferred; 2.8.1 ships status only.
 - **Interactive OTel waterfall exploration** — deferred; 2.8.1 ships trace text/waterfall records.
-- **A2A/SWE-eval panels beyond status readouts** — deferred; 2.8.1 stays at status readouts.
 - **Any new HTTP endpoints beyond existing cockpit-http GET/HEAD loopback** — deferred; 2.8.1 stays within the existing loopback surface.
 - **Broader UI telemetry beyond the existing local bounded counter** — deferred beyond that counter; any broader telemetry is opt-in only.
 - **Approval approve/reject actions outside TUI session seam** — deferred if not shipped via the existing seam in 2.8.1; no new seam in patch scope.

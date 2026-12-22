@@ -192,10 +192,6 @@ Dois grupos somente leitura aparecem abaixo, rotulados como o que são:
   válido pelo servidor; o validador `check:workflows` continua sendo a
   autoridade), o estado do kill-switch de sugestões
   (`PANTHEON_COMMAND_AUTOSUGGEST`) e o contador de uso como apenas em memória.
-  O mesmo grupo traz duas linhas somente status: o **A2A experimental** é um
-  adaptador de biblioteca, sem endpoint de serviço, e o **harness SWE-eval**
-  roda apenas em tempo de teste — resultados aparecem via recibos de execução
-  e relatórios de baseline, não como superfície de serviço.
 
 ![Aba Sobre listando ferramentas nativas](../assets/tui/settings-about.png)
 
@@ -226,8 +222,7 @@ Dois grupos somente leitura aparecem abaixo, rotulados como o que são:
     com contagem regressiva, depois histórico; **somente leitura** — aprovar/
     rejeitar continua no fluxo de aprovação do chat), recibos de decisão de
     política/Jev com hash `✓`/`✗` (recibos inválidos são listados, não
-    confiados), recibos de conselho mais a contagem de mensagens do board do
-    teamwork, e vereditos de revisão — apenas resumo, salvo quando uma análise
+    confiados) e vereditos de revisão — apenas resumo, salvo quando uma análise
     por lente foi registrada ("somente resumo — nenhuma análise por lente
     registrada").
 
@@ -235,10 +230,6 @@ Dois grupos somente leitura aparecem abaixo, rotulados como o que são:
   atenção** é ranqueada `decision > failure > review > stuck > quota`, e
   `decision` só nasce de tags `question`/`deadlock` do board (e de esperas ao
   vivo de permissão/pergunta de filhos) — nunca inferida de texto arbitrário.
-  E um passo cujo registro no ledger carrega um resultado Best-of-N ganha a
-  linha de detalhe `best-of-n:` (`winner=… candidates=… receipt=…` encurtado
-  para 8 caracteres, mais `reason`/`status` quando registrados; sem vencedor,
-  lê-se `winner=none`, nunca um candidato inventado).
 
 ![Cockpit Mission Control — aba Overview](../assets/tui/cockpit-overview.png)
 

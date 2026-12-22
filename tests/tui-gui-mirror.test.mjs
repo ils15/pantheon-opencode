@@ -67,8 +67,6 @@ test('shared builders still carry the autonomy goals/schedules groups and about 
       'about.workflows',
       'about.autosuggest',
       'about.commands.counter',
-      'about.a2a',
-      'about.swe-eval',
     ]) {
       assert.ok(aboutRows.includes(id), `missing ${id}`)
     }

@@ -83,8 +83,8 @@ All are feature-detected with a working fallback on older hosts:
 - **B3 — Host model catalog and provider discovery.** `host-model-catalog.ts`
   plus `model-pricing.ts` prefer the host catalog (no fetch/cache) with a
   `models.dev` fallback. Provider discovery formats (`openai`, `openrouter`,
-  `litellm`) and `limit.context` are accepted; native decision routing
-  (`host-decision-routing.ts`) and the `pantheon_cost` tool use the catalog.
+  `litellm`) and `limit.context` are accepted; the `pantheon_cost`
+  tool uses the catalog.
 - **B4 — Configurable Code Mode timeout + 2.6 recipes.** `PANTHEON_CODE_MODE_TIMEOUT`
   (integer seconds, clamped 1–300, default 30; explicit frontmatter `timeout`
   wins and is itself capped at 300). Recipes live in the code-mode docs; see

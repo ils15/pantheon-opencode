@@ -17,7 +17,6 @@ import {
   type CockpitChildEntry,
   type CockpitLogEntry,
   type CockpitTabId,
-  formatBestOfNOutcome,
   formatCockpitDuration,
   formatReviewVerdictMeta,
   formatReviewVerdictStatus,
@@ -318,8 +317,6 @@ export function CockpitView(props: {
     (snapshot().audit?.approvals.checkpoints ?? []).filter((c) => c.status !== 'pending')
   const auditDecisions = () => snapshot().audit?.decisionsRecent ?? []
   const auditVerdicts = () => snapshot().audit?.verdictsRecent ?? []
-  const auditCounsel = () => snapshot().audit?.counselRecent ?? []
-  const auditTeamwork = () => snapshot().audit?.teamwork
 
   const fg = () => props.context?.theme?.text?.base
   const muted = () => props.context?.theme?.text?.muted ?? fg()
@@ -917,13 +914,6 @@ export function CockpitView(props: {
                         <Show when={sel() && showDetail()}>
                           <text fg={fg()}>{`      ${st.objective}`}</text>
                           <text fg={muted()}>{`      ${formatStepDetail(st)}`}</text>
-                          <Show when={st.bestOfN}>
-                            {(bon) => (
-                              <text
-                                fg={fg()}
-                              >{`      best-of-n: ${formatBestOfNOutcome(bon())}`}</text>
-                            )}
-                          </Show>
                         </Show>
                       </box>
                     )
@@ -1279,36 +1269,6 @@ export function CockpitView(props: {
                       : `  +${(snapshot().audit?.decisions.totalDecisions ?? 0) - auditDecisions().length} more receipt(s) not listed`}
                   </text>
                 </Show>
-              </Show>
-
-              <text fg={accent()} attributes={1}>
-                {`  ${t(I18N.cockpit.counselTitle, lang())} (${snapshot().audit?.counselTotal ?? 0})`}
-              </text>
-              <Show
-                when={auditCounsel().length > 0}
-                fallback={<text fg={muted()}>{t(I18N.cockpit.noCounselReceipts, lang())}</text>}
-              >
-                <For each={auditCounsel()}>
-                  {(c) => (
-                    <text fg={c.hashValid ? muted() : errFg()}>
-                      {clipText(
-                        `  counsel ${c.tierLabel} · policy v${c.policyVersion} · ses ${c.sessionID.slice(0, 12)} · hash ${c.hashValid ? '✓' : '✗'}`,
-                        Math.max(10, innerWidth() - 2),
-                      )}
-                    </text>
-                  )}
-                </For>
-              </Show>
-              <Show when={auditTeamwork() !== undefined}>
-                <text fg={muted()}>
-                  {clipText(
-                    `  ${t(I18N.cockpit.teamworkSummary, lang()).replaceAll(
-                      '{n}',
-                      String(auditTeamwork()?.boardMessageCount ?? 0),
-                    )}`,
-                    Math.max(10, innerWidth() - 2),
-                  )}
-                </text>
               </Show>
 
               <text fg={accent()} attributes={1}>
