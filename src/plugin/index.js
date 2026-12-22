@@ -6114,7 +6114,7 @@ async function applyMerge(ctx) {
           };
         }
         if (input.onAfterMerge) await input.onAfterMerge();
-        return await finishMerge(ctx, preMergeSnapshot, lock);
+        return await finishMerge({ ...ctx, approved: stillApproved }, preMergeSnapshot, lock);
       } catch (err) {
         const recovery = preMerge?.treeHash ? await recoverFromFailedMerge(root, {
           treeHash: preMerge.treeHash,
@@ -6595,7 +6595,8 @@ function assistantTexts(entry) {
   if (!entry || typeof entry !== "object") return [];
   const rec = entry;
   const info = rec.info;
-  if ([rec.type, rec.role, info?.role].includes("user")) return [];
+  const tags = [rec.type, rec.role, info?.role].filter((tag) => tag !== void 0);
+  if (tags.length > 0 && !tags.includes("assistant")) return [];
   const texts = typeof rec.text === "string" ? [rec.text] : [];
   for (const list of [rec.content, rec.parts]) {
     if (!Array.isArray(list)) continue;
@@ -7913,6 +7914,7 @@ function resolveFileLeaseHook(input) {
 }
 var DEFAULT_EPHEMERAL_MAX_TURNS = 8;
 var DEFAULT_VERIFIER_AGENT = "themis";
+var REVIEW_AGENTS = /* @__PURE__ */ new Set(["themis", "athena", "apollo"]);
 var MAX_REVIEW_PATCH_CHARS = 12e3;
 var execFileAsync4 = promisify4(execFile4);
 async function runGit3(cwd, args) {
@@ -8422,12 +8424,19 @@ function partitionBranchesForVerifiers(items) {
 }
 function parseVerifierVerdict(transcript, branch) {
   let verdict;
-  for (const line of transcript.flatMap(assistantTexts).join("\n").split("\n")) {
-    const plain = line.replace(/[*`]/g, "").replace(/^[\s>#-]+/, "");
+  let fenced = false;
+  for (const line of transcript.flatMap(assistantTexts).join("\n").split(/\r?\n/)) {
+    if (/^\s*(```|~~~)/.test(line)) {
+      fenced = !fenced;
+      continue;
+    }
+    if (fenced) continue;
+    const plain = line.replace(/[*`]/g, "").replace(/^[\s|#-]+/, "");
     if (!plain.startsWith(branch)) continue;
-    const [, word, rest = ""] = /^\s*:\s*(APPROVE_WITH_NOTES|APPROVE|BLOCK)\b(.*)$/.exec(plain.slice(branch.length)) ?? [];
-    if (word === void 0) continue;
-    if (word === "BLOCK" || /\bBLOCK\b/.test(rest)) return "BLOCK";
+    const said = /^\s*[:|]\s*(.*?)[\s|.]*$/.exec(plain.slice(branch.length))?.[1];
+    if (said === void 0) continue;
+    const approved = said === "APPROVE" || /^APPROVE_WITH_NOTES\b/.test(said) && !/BLOCK/i.test(said);
+    if (!approved) return "BLOCK";
     verdict = "APPROVE";
   }
   return verdict;
@@ -8440,7 +8449,7 @@ async function verifyEphemeralBranches(input) {
   if (targets.length === 0) {
     return { ok: true, verifierAgent, verifiersSpawned: 0, results: [] };
   }
-  const canReview = NON_EDIT_AGENTS.has(verifierAgent) || resolveProjectAgent(sharedRoot, verifierAgent)?.readOnly === true;
+  const canReview = REVIEW_AGENTS.has(verifierAgent) || resolveProjectAgent(sharedRoot, verifierAgent)?.readOnly === true;
   if (!canReview) {
     return {
       ok: false,
@@ -8449,7 +8458,7 @@ async function verifyEphemeralBranches(input) {
       results: targets.map((target) => ({
         ...target,
         verdict: "BLOCK",
-        error: `"${verifierAgent}" can edit files, so it cannot review; use themis or a read-only project agent`
+        error: `"${verifierAgent}" can write files or records, so it cannot review; use themis or a read-only project agent`
       }))
     };
   }
@@ -8508,8 +8517,10 @@ async function verifyEphemeralBranches(input) {
             `branches: ${batch.map((b) => `${b.branch} (@${b.workerRole})`).join(", ")}`,
             "",
             "Review each branch diff below. End with one line per branch, starting with its full name:",
-            "<branch>: APPROVE | BLOCK <reason>",
-            "Pick one of the two words. A branch without such a line counts as not reviewed.",
+            "<branch>: APPROVE",
+            "<branch>: APPROVE_WITH_NOTES <notes>",
+            "<branch>: BLOCK <reason>",
+            "Write nothing after APPROVE. Any other wording blocks the branch.",
             "",
             ...diffs.map(
               (d) => `--- ${d.target.branch} (step: ${d.target.stepKey}, worker: @${d.target.workerRole}) ---

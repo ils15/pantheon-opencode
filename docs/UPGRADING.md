@@ -85,7 +85,8 @@ New background jobs of this agent get aliases such as `bro-1` instead of `her-1`
   Update Desktop if the Pantheon view does not open.
 - **Unused modules are gone**, with the cockpit and About rows that showed them:
   best-of-N, tiered council, A2A, SWE-eval and route validation. No command or tool
-  ever ran them. Code that imported those files from inside the package breaks.
+  ever ran them. `spawn_ephemeral` with the old `counselor` role now needs
+  `readOnly: true` to stay read-only. Code that imported those files from inside the package breaks.
 
 ## The 2.3.0 floor
 

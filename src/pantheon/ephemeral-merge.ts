@@ -1736,7 +1736,7 @@ async function applyMerge(ctx: MergeApplyContext): Promise<MergeEphemeralResult>
 
         // `await` is load-bearing: without it the `finally` would release the
         // lock before the post-window ownership check inside finishMerge runs.
-        return await finishMerge(ctx, preMergeSnapshot, lock)
+        return await finishMerge({ ...ctx, approved: stillApproved }, preMergeSnapshot, lock)
       } catch (err: unknown) {
         // An unexpected failure inside the mutation window: compensate with the
         // checkpoint if we have one, and never pretend nothing happened.

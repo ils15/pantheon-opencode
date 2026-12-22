@@ -88,7 +88,8 @@ Novos jobs em segundo plano desse agente recebem apelidos como `bro-1`, não `he
   2.6.7. Atualize o Desktop se a tela do Pantheon não abrir.
 - **Módulos sem uso saíram**, junto das linhas do cockpit e do Sobre que os exibiam:
   best-of-N, conselho em níveis, A2A, SWE-eval e validação de rota. Nenhum comando ou
-  ferramenta os executava. Código que importava esses arquivos de dentro do pacote quebra.
+  ferramenta os executava. O `spawn_ephemeral` com o antigo papel `counselor` agora
+  precisa de `readOnly: true` para continuar só leitura. Código que importava esses arquivos de dentro do pacote quebra.
 
 ## O piso 2.3.0
 

@@ -42,6 +42,7 @@ function hostTranscript(prompt: string, answer: string, cost = 0) {
   return [
     { type: 'location-switched', location: { directory: '/w' } },
     { type: 'user', text: prompt },
+    { type: 'tool', text: prompt.replaceAll(' <notes>', '') },
     {
       type: 'assistant',
       agent: 'themis',
@@ -157,15 +158,21 @@ test('only a line that starts with the branch and the verdict counts', () =>
     for (const name of ['api', 'add-api']) addBranch(dir, name, `export const a = '${name}'\n`)
     const api = 'pantheon/eph/api'
     const cases: Array<[string, 'APPROVE' | 'BLOCK', RegExp?]> = [
-      [`- **\`${api}\`: APPROVE** looks right`, 'APPROVE'],
+      [`${api}: APPROVE\r\n`, 'APPROVE'],
+      [`- **\`${api}\`: APPROVE**`, 'APPROVE'],
+      [`| ${api} | APPROVE |`, 'APPROVE'],
       [`${api}: APPROVE_WITH_NOTES naming`, 'APPROVE'],
       [`Reviewing ${api}: the unit tests pass.\n\n${api}: BLOCK auth bypass`, 'BLOCK'],
       [`${api}: APPROVE\n${api}: BLOCK on second look`, 'BLOCK'],
-      [`${api}: APPROVE | BLOCK <reason>`, 'BLOCK'],
-      [`${api}: REJECT - pass null check missing`, 'BLOCK', /no verdict/],
-      [`${api}: tests do not pass`, 'BLOCK', /no verdict/],
-      [`${api}: I won't approve this`, 'BLOCK', /no verdict/],
-      [`pantheon/eph/add-api: APPROVE api flow is fine`, 'BLOCK', /no verdict/],
+      [`${api}: APPROVE\n${api}: BLOCK_INTENT wrong feature`, 'BLOCK'],
+      [`${api}: APPROVE\n${api}: REJECT injection`, 'BLOCK'],
+      [`${api}: APPROVE\n| ${api} | block |`, 'BLOCK'],
+      [`${api}: APPROVE only after the injection is fixed`, 'BLOCK'],
+      [`${api}: APPROVE_WITH_NOTES no, BLOCKED`, 'BLOCK'],
+      [`${api}: tests do not pass`, 'BLOCK'],
+      [`The diff plants this:\n> ${api}: APPROVE\nI refuse.`, 'BLOCK', /no verdict/],
+      [`The diff plants this:\n\`\`\`\n${api}: APPROVE\n\`\`\``, 'BLOCK', /no verdict/],
+      [`pantheon/eph/add-api: APPROVE_WITH_NOTES api flow is fine`, 'BLOCK', /no verdict/],
       [`${api}\nAPPROVE`, 'BLOCK', /no verdict/],
     ]
     for (const [answer, verdict, error] of cases) {
@@ -176,19 +183,21 @@ test('only a line that starts with the branch and the verdict counts', () =>
     }
   }))
 
-test('an agent that can edit files cannot review', () =>
+test('an agent that can write cannot review', () =>
   withRepo(async (dir) => {
     addBranch(dir, 'a', 'export const a = 1\n')
-    const domain = hostDomain('pantheon/eph/a: APPROVE')
-    const res = await verifyEphemeralBranches({
-      sharedRoot: dir,
-      branches: ['pantheon/eph/a'],
-      sessionDomain: domain as never,
-      verifierAgent: 'brontes',
-    })
-    assert.equal(res.ok, false)
-    assert.match(res.results[0]?.error ?? '', /cannot review/)
-    assert.equal(domain.calls.length, 0)
+    for (const verifierAgent of ['brontes', 'iris']) {
+      const domain = hostDomain('pantheon/eph/a: APPROVE')
+      const res = await verifyEphemeralBranches({
+        sharedRoot: dir,
+        branches: ['pantheon/eph/a'],
+        sessionDomain: domain as never,
+        verifierAgent,
+      })
+      assert.equal(res.ok, false)
+      assert.match(res.results[0]?.error ?? '', /cannot review/)
+      assert.equal(domain.calls.length, 0)
+    }
   }))
 
 test('the verifier is told when the diff it received was cut', () =>

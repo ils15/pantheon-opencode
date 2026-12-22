@@ -28,14 +28,15 @@ export async function readSessionTranscript(
 }
 
 /**
- * Text the model answered with in one entry. Prompts and reasoning are left
- * out: both can quote a verdict without being one.
+ * Text the model answered with in one entry. Prompts, tool output and
+ * reasoning are left out: they can quote a verdict without being one.
  */
 export function assistantTexts(entry: unknown): string[] {
   if (!entry || typeof entry !== 'object') return []
   const rec = entry as Record<string, unknown>
   const info = rec.info as Record<string, unknown> | undefined
-  if ([rec.type, rec.role, info?.role].includes('user')) return []
+  const tags = [rec.type, rec.role, info?.role].filter((tag) => tag !== undefined)
+  if (tags.length > 0 && !tags.includes('assistant')) return []
   const texts = typeof rec.text === 'string' ? [rec.text] : []
   for (const list of [rec.content, rec.parts]) {
     if (!Array.isArray(list)) continue

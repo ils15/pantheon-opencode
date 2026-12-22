@@ -241,6 +241,7 @@ export interface VerifyEphemeralBranchesResult {
 
 export const DEFAULT_EPHEMERAL_MAX_TURNS = 8
 export const DEFAULT_VERIFIER_AGENT = 'themis'
+const REVIEW_AGENTS: ReadonlySet<string> = new Set(['themis', 'athena', 'apollo'])
 const MAX_REVIEW_PATCH_CHARS = 12_000
 const execFileAsync = promisify(execFile)
 
@@ -910,22 +911,30 @@ export function partitionBranchesForVerifiers<T>(items: readonly T[]): T[][] {
 /**
  * The verdict the reviewer gave for one branch, or `undefined` when there is none.
  *
- * Only a line that starts with the full branch name followed by the verdict counts, as the
- * prompt asks. Prose is never read as an approval, and any BLOCK for the branch wins.
+ * Every line that starts with the full branch name is a verdict line. It approves only when it
+ * ends in `APPROVE`, or says `APPROVE_WITH_NOTES`; anything else on it blocks, and one BLOCK
+ * wins over any approval. Quotes and code blocks are skipped: they may repeat text from the diff.
  */
 function parseVerifierVerdict(
   transcript: readonly unknown[],
   branch: string,
 ): 'APPROVE' | 'BLOCK' | undefined {
   let verdict: 'APPROVE' | undefined
-  for (const line of transcript.flatMap(assistantTexts).join('\n').split('\n')) {
-    // Markdown around the name or the verdict (list marker, bold, code) is decoration.
-    const plain = line.replace(/[*`]/g, '').replace(/^[\s>#-]+/, '')
+  let fenced = false
+  for (const line of transcript.flatMap(assistantTexts).join('\n').split(/\r?\n/)) {
+    if (/^\s*(```|~~~)/.test(line)) {
+      fenced = !fenced
+      continue
+    }
+    if (fenced) continue
+    // List markers, headings, bold, code and table bars around the name are decoration.
+    const plain = line.replace(/[*`]/g, '').replace(/^[\s|#-]+/, '')
     if (!plain.startsWith(branch)) continue
-    const [, word, rest = ''] =
-      /^\s*:\s*(APPROVE_WITH_NOTES|APPROVE|BLOCK)\b(.*)$/.exec(plain.slice(branch.length)) ?? []
-    if (word === undefined) continue
-    if (word === 'BLOCK' || /\bBLOCK\b/.test(rest)) return 'BLOCK'
+    const said = /^\s*[:|]\s*(.*?)[\s|.]*$/.exec(plain.slice(branch.length))?.[1]
+    if (said === undefined) continue
+    const approved =
+      said === 'APPROVE' || (/^APPROVE_WITH_NOTES\b/.test(said) && !/BLOCK/i.test(said))
+    if (!approved) return 'BLOCK'
     verdict = 'APPROVE'
   }
   return verdict
@@ -955,9 +964,9 @@ export async function verifyEphemeralBranches(
     return { ok: true, verifierAgent, verifiersSpawned: 0, results: [] }
   }
 
-  // The author of a change must not approve it: only agents that cannot edit may review.
+  // The author of a change must not approve it: only agents that never write may review.
   const canReview =
-    NON_EDIT_AGENTS.has(verifierAgent) ||
+    REVIEW_AGENTS.has(verifierAgent) ||
     resolveProjectAgent(sharedRoot, verifierAgent)?.readOnly === true
   if (!canReview) {
     return {
@@ -967,7 +976,7 @@ export async function verifyEphemeralBranches(
       results: targets.map((target) => ({
         ...target,
         verdict: 'BLOCK' as const,
-        error: `"${verifierAgent}" can edit files, so it cannot review; use themis or a read-only project agent`,
+        error: `"${verifierAgent}" can write files or records, so it cannot review; use themis or a read-only project agent`,
       })),
     }
   }
@@ -1050,8 +1059,10 @@ export async function verifyEphemeralBranches(
             `branches: ${batch.map((b) => `${b.branch} (@${b.workerRole})`).join(', ')}`,
             '',
             'Review each branch diff below. End with one line per branch, starting with its full name:',
-            '<branch>: APPROVE | BLOCK <reason>',
-            'Pick one of the two words. A branch without such a line counts as not reviewed.',
+            '<branch>: APPROVE',
+            '<branch>: APPROVE_WITH_NOTES <notes>',
+            '<branch>: BLOCK <reason>',
+            'Write nothing after APPROVE. Any other wording blocks the branch.',
             '',
             ...diffs.map(
               (d) =>
