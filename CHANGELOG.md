@@ -13,6 +13,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+## [v2.9.0] - 2026-12-22
+
+### Added
+- **tui** — close TUI and Desktop observability parity (#588) (#591)
+- **pantheon** — close core follow-ups for #583, #586, and #587 (#590)
+- **pantheon** — resolve v2.8.3 open issues (#575-#587) (#589)
+
+### Fixed
+- **ci** — align runtime pins and report protection audit results accurately (#592)
 ## [v2.8.3] - 2026-12-18
 
 ### 🆕 What's New
