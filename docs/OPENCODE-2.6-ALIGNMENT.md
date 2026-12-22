@@ -117,8 +117,7 @@ All are feature-detected with a working fallback on older hosts:
 
 - **C1a — GUI contract research.** The Psychoscript / `plugin.toml` contract was
   documented with offline evidence (manifest schema, CommonJS-only runtime,
-  `GET /api/plugin/gui`, capability + SHA-256 trust model) in
-  `.pantheon/reports/gui-psychoscript-contract-2026-12-17.md`.
+  `GET /api/plugin/gui`, capability + SHA-256 trust model).
 - **C1b — Desktop Cockpit port to Psychoscript.** The legacy Electron/SolidJS
   bundle was replaced by a plain-CommonJS plugin folder at
   `src/plugins/tui/gui/{plugin.toml,init.js,bridge.js,view.js,paths.js}`:
