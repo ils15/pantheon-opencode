@@ -12117,7 +12117,7 @@ async function readChangelogForBundle(bundleUrl) {
 }
 /** The ambient build-time version, or null outside a tsdown build. */
 function embeddedVersion() {
-	return "2.8.3";
+	return "2.9.0";
 }
 /**
 * Resolve the running Pantheon version for the what's-new window: the plugin
@@ -12359,7 +12359,7 @@ function persistUpdateCheckState(previous, latest) {
 	} catch {}
 }
 function resolveRunningVersion() {
-	return "2.8.3";
+	return "2.9.0";
 }
 const NAME_WIDTH = 24;
 const VALUE_WIDTH = 32;
@@ -18011,7 +18011,7 @@ function updateCheckStateFile() {
 *  version via toast, and keeps the persistent Home/Sidebar badge updated. */
 async function checkForPantheonUpdate(context) {
 	const { statePath, readState } = updateCheckStateFile();
-	const currentVersion = "2.8.3";
+	const currentVersion = "2.9.0";
 	const initialState = readState();
 	setAvailableUpdateVersion(resolveCachedAvailableUpdate(currentVersion, initialState));
 	const nowMs = Date.now();
@@ -18929,7 +18929,7 @@ function Sidebar(props) {
 			setProp(_el$14, "paddingLeft", 1);
 			setProp(_el$14, "paddingRight", 1);
 			setProp(_el$15, "attributes", 1);
-			insert(_el$15, `Pantheon v2.8.3`);
+			insert(_el$15, `Pantheon v2.9.0`);
 			insert(_el$16, () => `Erro no painel: ${err?.message ?? "desconhecido"}`);
 			effect((_p$) => {
 				var _v$3 = text(), _v$4 = muted();
@@ -18993,10 +18993,10 @@ function SidebarInner(props) {
 	};
 	const failedSuffix = () => failedSuffixText(dispatchView()?.failures);
 	const header = () => tuiPrefs().sidebar.header;
-	const availableUpdate = useAvailableUpdate("2.8.3");
+	const availableUpdate = useAvailableUpdate("2.9.0");
 	const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === "pt-BR";
 	const subagentSpendLine = () => tuiPrefs().sidebar.context.spent ? formatSubagentSpendLine(model.subagentSpend(), isPt()) : null;
-	const updateBadge = () => formatUpdateBadge("2.8.3", availableUpdate(), { isPt: isPt() });
+	const updateBadge = () => formatUpdateBadge("2.9.0", availableUpdate(), { isPt: isPt() });
 	const artifacts = useWorkspaceArtifacts(context);
 	const activePlan = () => artifacts().find((entry) => entry.kind === "plan");
 	return (() => {
@@ -19019,7 +19019,7 @@ function SidebarInner(props) {
 					get children() {
 						var _el$19 = createElement("text");
 						setProp(_el$19, "attributes", 1);
-						insert(_el$19, `Pantheon v2.8.3 ›`);
+						insert(_el$19, `Pantheon v2.9.0 ›`);
 						effect((_$p) => setProp(_el$19, "fg", text(), _$p));
 						return _el$19;
 					}
@@ -20368,7 +20368,7 @@ function useWorkspaceArtifacts(context) {
 *  this keeps a compact Pantheon line visible on the home footer meanwhile. */
 function HomeStatus(props) {
 	const preset = useActivePreset(props.context).preset;
-	const availableUpdate = useAvailableUpdate("2.8.3");
+	const availableUpdate = useAvailableUpdate("2.9.0");
 	const artifacts = useWorkspaceArtifacts(props.context);
 	const activePlan = () => artifacts().find((entry) => entry.kind === "plan");
 	const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === "pt-BR";
@@ -20383,7 +20383,7 @@ function HomeStatus(props) {
 		return olympus();
 	};
 	const muted = () => props.context.theme?.text?.muted ?? props.context.theme?.text?.base;
-	const updateBadge = () => formatUpdateBadge("2.8.3", availableUpdate(), {
+	const updateBadge = () => formatUpdateBadge("2.9.0", availableUpdate(), {
 		isPt: isPt(),
 		compact: true
 	});
@@ -20410,7 +20410,7 @@ function HomeStatus(props) {
 			}));
 			insertNode(_el$140, createTextNode(`◈ `));
 			setProp(_el$140, "attributes", 1);
-			insert(_el$142, () => `Pantheon v2.8.3${preset().name ? ` ▸ ${preset().name}` : ""}`);
+			insert(_el$142, () => `Pantheon v2.9.0${preset().name ? ` ▸ ${preset().name}` : ""}`);
 			insert(_el$138, createComponent(Show, {
 				get when() {
 					return updateBadge();
@@ -20572,7 +20572,7 @@ function PromptFooter(props) {
 const plugin = Plugin.define({
 	id: "pantheon.tui",
 	setup(context) {
-		const currentVer = "2.8.3";
+		const currentVer = "2.9.0";
 		const globalState = globalThis;
 		const existing = globalState[SINGLETON];
 		if (existing) {
