@@ -40,6 +40,55 @@ import type { V2ToolDef, V2ToolResult } from './tools.ts'
 const SAFE_SEGMENT_RE = /^[a-zA-Z0-9._:-]{1,128}$/
 const MAX_MEMORY_VALUE_BYTES = 65_536
 
+export const MEMORY_FTS_MIN_PREFIX_LEN = 4
+
+export const MEMORY_FTS_STOPWORDS: ReadonlySet<string> = new Set([
+  // English function words
+  'a', 'about', 'above', 'after', 'again', 'against', 'all', 'am', 'an', 'and',
+  'any', 'are', 'as', 'at', 'be', 'because', 'been', 'before', 'being', 'below',
+  'between', 'both', 'but', 'by', 'can', 'cannot', 'could', 'did', 'do', 'does',
+  'doing', 'down', 'during', 'each', 'few', 'for', 'from', 'further', 'had',
+  'has', 'have', 'having', 'he', 'her', 'here', 'hers', 'herself', 'him',
+  'himself', 'his', 'how', 'if', 'in', 'into', 'is', 'it', 'its', 'itself',
+  'just', 'me', 'more', 'most', 'my', 'myself', 'no', 'nor', 'not', 'now', 'of',
+  'off', 'on', 'once', 'only', 'or', 'other', 'our', 'ours', 'ourselves', 'out',
+  'over', 'own', 'same', 'she', 'should', 'so', 'some', 'such', 'than', 'that',
+  'the', 'their', 'theirs', 'them', 'themselves', 'then', 'there', 'these',
+  'they', 'this', 'those', 'through', 'to', 'too', 'under', 'until', 'up',
+  'very', 'was', 'we', 'were', 'what', 'when', 'where', 'which', 'while', 'who',
+  'whom', 'why', 'will', 'with', 'would', 'you', 'your', 'yours',
+  // Portuguese (PT-BR) function words
+  'ao', 'aos', 'aquilo', 'as', 'ate', 'até', 'com', 'como', 'da', 'das', 'de',
+  'depois', 'do', 'dos', 'em', 'essa', 'esse', 'esta', 'este', 'estao', 'estão',
+  'está', 'fica', 'ficar', 'foi', 'isso', 'isto', 'ja', 'já', 'mais', 'mas',
+  'menos', 'meu', 'minha', 'muito', 'na', 'nao', 'nas', 'nem', 'no', 'nos',
+  'nossa', 'nosso', 'não', 'num', 'numa', 'o', 'onde', 'os', 'ou', 'para',
+  'pela', 'pelas', 'pelo', 'pelos', 'por', 'porque', 'quais', 'qual', 'quando',
+  'que', 'quem', 'sao', 'são', 'se', 'sem', 'ser', 'seu', 'sim', 'sob', 'sobre',
+  'sua', 'tambem', 'também', 'tem', 'ter', 'têm', 'um', 'uma', 'umas', 'uns',
+  'à', 'às',
+])
+
+/**
+ * Build a safe FTS5 MATCH expression matching `memory_mcp.py`:
+ * drops EN+PT-BR stopwords, uses exact match for short tokens (< 4 chars),
+ * prefix match (`*`) only for tokens >= 4 chars, and escapes quotes (`""`).
+ */
+export function buildMemoryFtsQuery(rawQuery: string): string {
+  const words = rawQuery
+    .split(/\s+/)
+    .map((raw) => raw.replace(/^[?!.,;:()[\]{}<>]+|[?!.,;:()[\]{}<>]+$/g, ''))
+    .filter((word) => word.length >= 2)
+    .filter((word) => !MEMORY_FTS_STOPWORDS.has(word.toLowerCase()))
+  if (words.length === 0) return ''
+  return words
+    .map((word) => {
+      const escaped = word.replace(/"/g, '""')
+      return word.length >= MEMORY_FTS_MIN_PREFIX_LEN ? `"${escaped}"*` : `"${escaped}"`
+    })
+    .join(' OR ')
+}
+
 function isSafeSegment(value: unknown): value is string {
   return (
     typeof value === 'string' &&
@@ -282,17 +331,12 @@ export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2T
           const db = getMemoryDb(cwd)
           const nowIso = new Date().toISOString()
 
-          const tokens = rawQuery
-            .replace(/[^\p{L}\p{N}_-]+/gu, ' ')
-            .trim()
-            .split(/\s+/)
-            .filter((t) => t.length >= 2)
+          const ftsExpr = buildMemoryFtsQuery(rawQuery)
 
           let localRows: Record<string, unknown>[] = []
           let matchedFts = false
-          if (tokens.length > 0) {
+          if (ftsExpr.length > 0) {
             try {
-              const ftsExpr = tokens.map((t) => `"${t.replace(/"/g, '""')}"*`).join(' OR ')
               let ftsSql = `
                 SELECT m.namespace, m.key, m.value, m.metadata, m.created_at, bm25(memories_fts) AS score
                 FROM memories_fts
