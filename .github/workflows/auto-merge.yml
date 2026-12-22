@@ -227,7 +227,7 @@ jobs:
           fi
           echo "Check 2/5: asserting required_status_checks.strict == true"
           if ! printf '%s' "$protection" | jq -e '.required_status_checks.strict == true' >/dev/null; then
-            strict_val="$(printf '%s' "$protection" | jq -r '.required_status_checks.strict // "missing"')"
+            strict_val="$(printf '%s' "$protection" | jq -r '.required_status_checks.strict | if . == null then "missing" else . end')"
             echo "::error::[strict] main protection must require up-to-date status checks (strict: true); actual value: $strict_val"
             exit 1
           fi
@@ -274,6 +274,7 @@ jobs:
           if [ -n "$missing" ]; then
             echo "::warning::main protection is missing documented checks: $missing"
             echo "::warning::apply manually (external config, do not automate): add them with the PUT documented in docs/BRANCH-PROTECTION.md (missing: $missing)"
+          else
+            echo "All protection-audit checks passed. Configured required contexts:"
           fi
-          echo "All protection-audit checks passed. Configured required contexts:"
           printf '%s\n' "$protection" | jq -r '.required_status_checks.checks[].context'
