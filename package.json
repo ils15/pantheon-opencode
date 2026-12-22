@@ -50,6 +50,7 @@
     "engine:check": "node scripts/validate-node-engine-policy.mjs",
     "check:generated": "npm run check:roster && npm run check:routing-skills && npm run check:tui-dist && npm run check:decision-router && npm run check:plugin && node scripts/build-agents-md.mjs --check && npm run check:workflows",
     "check:workflows": "node scripts/validate-workflows.mjs",
+    "check:unwired": "node scripts/check-unwired-modules.mjs",
     "check:tui-dist": "node scripts/check-tui-dist.mjs",
     "check:plugin": "node scripts/build-plugin.mjs --check",
     "package:validate": "node scripts/validate-package.mjs && npm run engine:check && npm run check:generated",

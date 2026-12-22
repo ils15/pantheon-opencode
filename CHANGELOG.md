@@ -13,6 +13,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+### Added
+- **ci** — `npm run check:unwired` fails when a new module under `src/pantheon` is reached by no shipped entry point
+
+### Changed
+- **instructions** — YAGNI rule 2: tested code that no user path calls is not done either
+
 ## [v2.9.0] - 2026-12-22
 
 ### Added
