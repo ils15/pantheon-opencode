@@ -149,7 +149,7 @@ jobs:
           # This reads the INSTALLED tree, so it also proves the override
           # actually applied rather than merely being declared.
           node -e "
-            const want='1.2.7';
+            const want='1.5.1';
             const got=require('./node_modules/rolldown/package.json').version;
             if(got!==want){
               console.error('rolldown resolved to '+got+', expected '+want);

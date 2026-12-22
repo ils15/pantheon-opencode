@@ -2,7 +2,7 @@
  * delegation-matrix — 2.7.0 caller/target matrix and host-floor behavior.
  *
  * Positive: Pantheon callers cannot reach host built-ins (`general`,
- * `explore`), `hermes → apollo` and `zeus → themis` are allowed, ordinary
+ * `explore`), `brontes → apollo` and `zeus → themis` are allowed, ordinary
  * actions pass through, and an absent host version loads while reporting
  * `hostVersion: null` with no `host-version` reason.
  *
@@ -58,9 +58,9 @@ export async function run(ctx) {
       }
     })
 
-    ctx.record.assertion('hermes → apollo and zeus → themis are allowed', () => {
-      assert.equal(isCallerAllowedToTarget('hermes', 'apollo'), true)
-      assert.equal(isDelegationAllowed('hermes', 'apollo'), true)
+    ctx.record.assertion('brontes → apollo and zeus → themis are allowed', () => {
+      assert.equal(isCallerAllowedToTarget('brontes', 'apollo'), true)
+      assert.equal(isDelegationAllowed('brontes', 'apollo'), true)
       assert.equal(isCallerAllowedToTarget('zeus', 'themis'), true)
       assert.equal(isDelegationAllowed('zeus', 'themis'), true)
     })
@@ -86,7 +86,7 @@ export async function run(ctx) {
     ctx.record.assertion('host permission globs can only narrow the matrix', () => {
       const denyAll = { task: { '*': 'deny' } }
       assert.equal(isDelegationAllowed('zeus', 'themis', denyAll), false)
-      assert.equal(isDelegationAllowed('hermes', 'apollo', denyAll), false)
+      assert.equal(isDelegationAllowed('brontes', 'apollo', denyAll), false)
     })
 
     ctx.record.assertion('non-delegation actions pass through to host permissions', () => {
@@ -245,6 +245,8 @@ export async function run(ctx) {
     let policyMutant
     let guardMutant
     await ctx.record.assertionAsync('scratch delegation mutants load', async () => {
+      // The policy imports it, so the scratch copy needs it too.
+      writeScratchCopy(ctx.repoRoot, mutantRoot, 'agent-names.mjs', (source) => source)
       const policyUrl = writeScratchCopy(
         ctx.repoRoot,
         mutantRoot,

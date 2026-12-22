@@ -63,7 +63,7 @@ export async function run(ctx) {
 
     ctx.record.assertion('roster drives routing.yml: sync reports no change and no drift', () => {
       const skills = readRosterSkills({ root: ctx.repoRoot })
-      assert.ok(skills.hermes.includes('clonedeps'), 'fixture expects the hermes grant list')
+      assert.ok(skills.brontes.includes('clonedeps'), 'fixture expects the brontes grant list')
       const result = syncRoutingSkills({ root: ctx.repoRoot, check: true })
       assert.equal(result.changed, false)
       assert.deepEqual(result.errors, [])
@@ -97,7 +97,7 @@ export async function run(ctx) {
       '    skills:\n    - clonedeps\n',
       '    skills:\n    - simplify\n',
     )
-    assert.notEqual(perturbed, cleanRouting, 'the fixture must contain the hermes grant list')
+    assert.notEqual(perturbed, cleanRouting, 'the fixture must contain the brontes grant list')
     writeFileSync(join(base, ROUTING_PATH), perturbed, 'utf8')
     ctx.record.control(
       'perturbed grant rejected by --check (mutation must go RED)',
@@ -110,7 +110,7 @@ export async function run(ctx) {
     ctx.record.assertion('--check names the drift and leaves the file untouched', () => {
       const checked = runCli(base, generator, ['--check'])
       assert.equal(checked.status, 1)
-      assert.match(checked.stderr, /\[DRIFT\] src\/routing\.yml agents\.hermes\.skills differs/)
+      assert.match(checked.stderr, /\[DRIFT\] src\/routing\.yml agents\.brontes\.skills differs/)
       assert.equal(readScratch(base, ROUTING_PATH), perturbed, '--check must not write')
     })
 
@@ -123,7 +123,7 @@ export async function run(ctx) {
 
     // ── roster is the only authored source ───────────────────────────────
     const roster = JSON.parse(cleanRoster)
-    roster.agents.hermes.skills = [...roster.agents.hermes.skills, 'simplify']
+    roster.agents.brontes.skills = [...roster.agents.brontes.skills, 'simplify']
     writeFileSync(join(base, ROSTER_PATH), `${JSON.stringify(roster, null, 2)}\n`, 'utf8')
     const expected = applyRoutingSkills(cleanRouting, readRosterSkills({ root: base })).text
     ctx.record.assertion('a roster-only grant change is rendered into routing.yml', () => {
@@ -132,8 +132,8 @@ export async function run(ctx) {
       assert.equal(readScratch(base, ROUTING_PATH), expected)
       assert.match(
         expected,
-        / {2}hermes:[\s\S]*?- simplify/,
-        'the roster grant must appear under hermes',
+        / {2}brontes:[\s\S]*?- simplify/,
+        'the roster grant must appear under brontes',
       )
       assert.equal(runCli(base, generator, ['--check']).status, 0)
     })

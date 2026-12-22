@@ -72,7 +72,7 @@ async function hopsScenario(run, dir) {
     cwd: dir,
     stepKey: 'hops-1',
     objective: 'Distance accounting',
-    agent: 'hermes',
+    agent: 'brontes',
     maxTurns: 2,
   })
   const afterFirstDispatch = readStepLedger(dir).steps['hops-1']?.hops
@@ -81,7 +81,7 @@ async function hopsScenario(run, dir) {
     cwd: dir,
     stepKey: 'hops-1',
     objective: 'Distance accounting',
-    agent: 'hermes',
+    agent: 'brontes',
     maxTurns: 1,
   })
   return { afterFirstDispatch, afterSecondDispatch: readStepLedger(dir).steps['hops-1']?.hops }
@@ -97,7 +97,7 @@ async function tokensScenario(run, dir) {
     cwd: dir,
     stepKey: 'tokens-1',
     objective: 'Unknown usage',
-    agent: 'hermes',
+    agent: 'brontes',
     maxTurns: 1,
   })
   const status = await call(createStepLedgerTool(dir), { action: 'status' })
@@ -167,7 +167,7 @@ export async function run(ctx) {
         'legacy-1': {
           stepKey: 'legacy-1',
           objective: 'older record',
-          agent: 'hermes',
+          agent: 'brontes',
           state: 'done',
           mutatedFiles: ['app.ts'],
           lastMutationAt: 1000,

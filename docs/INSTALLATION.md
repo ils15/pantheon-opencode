@@ -353,14 +353,14 @@ the TUI subpackage; there is no second install step, and
 `npm ci` is the only accepted path: there is no fallback to `npm install`, and
 `PANTHEON_ALLOW_NPM_INSTALL_FALLBACK` is not a supported escape hatch.
 
-### Why `overrides: { "rolldown": "1.2.7" }` exists
+### Why `overrides: { "rolldown": "1.5.1" }` exists
 
-`tsdown@0.23.0` requires `rolldown: "~1.2.7"`. The exact `1.2.7` override
+`tsdown@0.23.10` requires `rolldown: "~1.5.0"`. The exact `1.5.1` override
 satisfies that range and keeps the workspace and standalone TUI installs on the
 same bundler, whose minifier output is part of the committed bundle. Pinning
 tsdown alone does not pin its dependency; a direct `devDependency` would not hold
 either because Node resolution can prefer a nearer nested copy. The root and
-standalone TUI overrides both enforce the same version. tsdown 0.23.0's engine
+standalone TUI overrides both enforce the same version. tsdown 0.23.10's engine
 range (`^22.18.0 || ^24.11.0 || >=26.0.0`) includes the project's declared Node
 support floor (`>=26.3.0`).
 
@@ -370,19 +370,15 @@ Two consequences a maintainer must know before touching it:
   silently contradict a dependent's declared range.
   `tests/tui-workspace-lock.test.mjs` asserts the override against `tsdown`'s
   declared range and that the root lock resolves exactly one `rolldown`; CI
-  additionally asserts the installed version is exactly `1.2.7`.
+  additionally asserts the installed version is exactly `1.5.1`.
 - Changing it can alter minifier output and break the `TUI dist freshness` gate.
   Update both overrides, regenerate both locks, rebuild `dist`, and review the
   generated diff together.
 
-`tsdown` stayed at `0.23.0` in the 2.3.4 dependency refresh on purpose. Every
-later release needs a newer Rolldown, verified with
-`npm view tsdown@<v> dependencies.rolldown`: `0.23.1` → `~1.2.13`, `0.23.2`–`0.23.4`
-→ `~1.2.15`, `0.23.5` → `~1.2.16`, `0.23.7` → `~1.3.0`. The pinned `1.2.7`
-satisfies none of those, so bumping `tsdown` is a four-part change: both
-manifests, both locks, the committed `dist`, and the `want='1.2.7'` literal in
-the `Assert rolldown override resolved to the pinned version` step in
-`.github/workflows/ci.yml`.
+Bumping `tsdown` is a four-part change: both manifests, both locks, the committed
+`dist`, and the `want='1.5.1'` literal in the `Assert rolldown override resolved to
+the pinned version` step in `.github/workflows/ci.yml`. Check the range a release
+needs with `npm view tsdown@<v> dependencies.rolldown`.
 
 ### TUI production security overrides
 
