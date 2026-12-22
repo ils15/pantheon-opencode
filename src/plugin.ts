@@ -1165,7 +1165,7 @@ const CANONICAL_SLASH_COMMANDS: ReadonlyArray<{
   {
     name: 'pantheon-teamwork',
     description:
-      'Tiered teamwork orchestration: pre-exec interview, dynamic routing, blind-ballot council (alias: /teamwork)',
+      'Coordinated team work: one tracked plan, isolated workers and reviewed merges (alias: /teamwork)',
     aliases: ['teamwork'],
   },
   {

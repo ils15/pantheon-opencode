@@ -90,13 +90,6 @@ export const EPHEMERAL_ARCHETYPES: Readonly<Record<string, EphemeralArchetypeSpe
       readOnly: false,
       description: 'Memory-bank consolidation, deduplication, and archival.',
     },
-    counselor: {
-      role: 'counselor',
-      baseAgent: 'athena',
-      readOnly: true,
-      description:
-        'Tier-1 council voter: read-only blind ballot on one CounselQuestion; may CONSULT apollo/themis at depth 1 (see delegation-policy counselor exception).',
-    },
   },
 )
 
@@ -249,8 +242,6 @@ export interface VerifyEphemeralBranchesResult {
 export const DEFAULT_EPHEMERAL_MAX_TURNS = 8
 export const DEFAULT_VERIFIER_AGENT = 'themis'
 const MAX_REVIEW_PATCH_CHARS = 12_000
-const VERDICT_BLOCK =
-  /\b(BLOCK|BLOCK_INTENT)\b|\[blocker\]|\b(not|cannot|can't|don't)\s+(\w+\s+)?approve\b/i
 const execFileAsync = promisify(execFile)
 
 async function runGit(cwd: string, args: readonly string[]): Promise<string> {
@@ -916,34 +907,28 @@ export function partitionBranchesForVerifiers<T>(items: readonly T[]): T[][] {
   return batches
 }
 
-/** True when `line` names `id` itself, not a longer id that starts with it. */
-function namesBranch(line: string, id: string): boolean {
-  const at = line.indexOf(id)
-  return at !== -1 && !/[\w-]/.test(line[at + id.length] ?? '')
-}
-
-/** Newest verdict for one branch; `undefined` when the verifier never gave one. */
+/**
+ * The verdict the reviewer gave for one branch, or `undefined` when there is none.
+ *
+ * Only a line that starts with the full branch name followed by the verdict counts, as the
+ * prompt asks. Prose is never read as an approval, and any BLOCK for the branch wins.
+ */
 function parseVerifierVerdict(
   transcript: readonly unknown[],
-  stepKey: string,
   branch: string,
 ): 'APPROVE' | 'BLOCK' | undefined {
-  let general: 'APPROVE' | 'BLOCK' | undefined
-  for (const entry of [...transcript].reverse()) {
-    const lines = assistantTexts(entry).join('\n').split('\n')
-    for (const line of lines) {
-      const block = VERDICT_BLOCK.test(line)
-      const approve = /\b(APPROVE|PASS|PASS_WITH_NOTES)\b|\[done\]/i.test(line)
-      if (!block && !approve) continue
-      if (namesBranch(line, branch) || namesBranch(line, stepKey)) {
-        return block ? 'BLOCK' : 'APPROVE'
-      }
-      if (line.includes('pantheon/eph/')) continue
-      if (block) general = 'BLOCK'
-      else general ??= 'APPROVE'
-    }
+  let verdict: 'APPROVE' | undefined
+  for (const line of transcript.flatMap(assistantTexts).join('\n').split('\n')) {
+    // Markdown around the name or the verdict (list marker, bold, code) is decoration.
+    const plain = line.replace(/[*`]/g, '').replace(/^[\s>#-]+/, '')
+    if (!plain.startsWith(branch)) continue
+    const [, word, rest = ''] =
+      /^\s*:\s*(APPROVE_WITH_NOTES|APPROVE|BLOCK)\b(.*)$/.exec(plain.slice(branch.length)) ?? []
+    if (word === undefined) continue
+    if (word === 'BLOCK' || /\bBLOCK\b/.test(rest)) return 'BLOCK'
+    verdict = 'APPROVE'
   }
-  return general
+  return verdict
 }
 
 /**
@@ -970,6 +955,23 @@ export async function verifyEphemeralBranches(
     return { ok: true, verifierAgent, verifiersSpawned: 0, results: [] }
   }
 
+  // The author of a change must not approve it: only agents that cannot edit may review.
+  const canReview =
+    NON_EDIT_AGENTS.has(verifierAgent) ||
+    resolveProjectAgent(sharedRoot, verifierAgent)?.readOnly === true
+  if (!canReview) {
+    return {
+      ok: false,
+      verifierAgent,
+      verifiersSpawned: 0,
+      results: targets.map((target) => ({
+        ...target,
+        verdict: 'BLOCK' as const,
+        error: `"${verifierAgent}" can edit files, so it cannot review; use themis or a read-only project agent`,
+      })),
+    }
+  }
+
   const batches = partitionBranchesForVerifiers(targets)
   const results: VerifyEphemeralBranchItemResult[] = []
 
@@ -985,9 +987,10 @@ export async function verifyEphemeralBranches(
     }> = []
 
     for (const target of batch) {
+      let sha: string | undefined
       try {
         // Diff the commit, not the name, so the verdict covers exactly what was read.
-        const sha = (
+        sha = (
           await runGit(sharedRoot, [
             'rev-parse',
             '--verify',
@@ -1017,6 +1020,8 @@ export async function verifyEphemeralBranches(
       } catch (err: unknown) {
         diffs.push({
           target,
+          // Kept so the failed review replaces an older approval of the same commit.
+          ...(sha ? { sha } : {}),
           patch: '',
           gitError: err instanceof Error ? err.message : String(err),
         })
@@ -1044,8 +1049,9 @@ export async function verifyEphemeralBranches(
             `verifierAgent: ${verifierAgent}`,
             `branches: ${batch.map((b) => `${b.branch} (@${b.workerRole})`).join(', ')}`,
             '',
-            'Review each branch diff below. For each branch, emit a verdict line:',
+            'Review each branch diff below. End with one line per branch, starting with its full name:',
             '<branch>: APPROVE | BLOCK <reason>',
+            'Pick one of the two words. A branch without such a line counts as not reviewed.',
             '',
             ...diffs.map(
               (d) =>
@@ -1083,7 +1089,7 @@ export async function verifyEphemeralBranches(
 
     for (const item of diffs) {
       const { target, diffSummary: itemDiffSummary, gitError } = item
-      const parsed = parseVerifierVerdict(transcript ?? [], target.stepKey, target.branch)
+      const parsed = parseVerifierVerdict(transcript ?? [], target.branch)
       const itemError =
         gitError ??
         batchError ??

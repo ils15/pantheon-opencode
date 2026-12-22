@@ -1903,6 +1903,26 @@ test('S3-S2b a writer that moved HEAD while queued is detected before the merge'
   }
 })
 
+test('S3-V2 a BLOCK recorded while the apply is queued stops the merge', async () => {
+  resetMergeTokens()
+  const fixture = await setupMergeFixture()
+  try {
+    const { repo: cwd, stepKey } = fixture
+    const preview = await mergeEphemeralStep({ cwd, stepKey, mode: 'preview' })
+    const res = await mergeEphemeralStep({
+      cwd,
+      stepKey,
+      mode: 'apply',
+      confirmToken: preview.token,
+      onAfterLock: () => approveBranch(cwd, stepKey, 'BLOCK'),
+    })
+    assert.equal(res.error, 'review_required')
+    assert.equal(readFileSync(join(cwd, 'src/a.ts'), 'utf8'), 'export const a = 1\n')
+  } finally {
+    cleanup(fixture)
+  }
+})
+
 // ---------------------------------------------------------------------------
 // S3 — a branch that cannot be previewed can still be discarded
 // ---------------------------------------------------------------------------

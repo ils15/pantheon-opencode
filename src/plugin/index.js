@@ -4231,11 +4231,6 @@ var PANTHEON_AGENTS = /* @__PURE__ */ new Set([
   "iris"
 ]);
 var DENIED_DELEGATION_TARGETS = /* @__PURE__ */ new Set(["general", "explore"]);
-var COUNSELOR_CALLER = "counselor";
-var COUNSELOR_CONSULT_TARGETS = /* @__PURE__ */ new Set(["apollo", "themis"]);
-function isCounselorConsult(caller, target, options) {
-  return options?.counselorDepth === 1 && caller === COUNSELOR_CALLER && target !== void 0 && COUNSELOR_CONSULT_TARGETS.has(target);
-}
 var ORIGIN_TTL_MS2 = 6e4;
 var MAX_PENDING_ORIGINS = 256;
 function originKey2(sessionID, messageID, callID) {
@@ -4323,12 +4318,11 @@ function v2ResourceTarget(resource) {
   if (resource === null || typeof resource !== "object" || Array.isArray(resource)) return void 0;
   return agentName(resource.target);
 }
-function isCallerAllowedToTarget(caller, target, options) {
+function isCallerAllowedToTarget(caller, target) {
   const normalizedCaller = agentName(caller);
   const normalizedTarget = agentName(target);
   if (normalizedCaller === void 0 || normalizedTarget === void 0) return false;
   if (DENIED_DELEGATION_TARGETS.has(normalizedTarget)) return false;
-  if (isCounselorConsult(normalizedCaller, normalizedTarget, options)) return true;
   return normalizedCaller === "zeus" || (normalizedCaller === "athena" || normalizedCaller === "brontes") && normalizedTarget === "apollo";
 }
 function evaluateV2Delegation(event, session, existingStatus, origin, options) {
@@ -4355,7 +4349,6 @@ function evaluateV2Delegation(event, session, existingStatus, origin, options) {
     if (action !== "subagent" && action !== "task") return "passthrough";
     const caller2 = agentName(event.agent);
     if (caller2 !== void 0 && PANTHEON_AGENTS.has(caller2)) return "deny";
-    if (options?.counselorDepth !== void 0) return "deny";
     return "passthrough";
   }
   if (event.action !== "subagent" || targets.length !== 1 || origin === void 0) return "deny";
@@ -4370,12 +4363,11 @@ function evaluateV2Delegation(event, session, existingStatus, origin, options) {
   }
   const eventCaller = agentName(event.agent);
   if (eventCaller !== void 0 && eventCaller !== caller) return "deny";
-  const counselorConsult = isCounselorConsult(caller, managedTargets[0], options);
-  if (session.parentID !== void 0 && session.parentID !== null && !counselorConsult) {
+  if (session.parentID !== void 0 && session.parentID !== null) {
     return "deny";
   }
   return managedTargets.every(
-    (target) => PANTHEON_AGENTS.has(target) ? isCallerAllowedToTarget(caller, target, options) : caller === "zeus"
+    (target) => PANTHEON_AGENTS.has(target) ? isCallerAllowedToTarget(caller, target) : caller === "zeus"
   ) ? "allow" : "deny";
 }
 var FAST_PATH_MAX_FILES = 2;
@@ -6039,6 +6031,19 @@ async function applyMerge(ctx) {
             tokenValid: false,
             message: `HEAD changed while this apply waited for the merge lock (${headNow.slice(0, 12)} -> ${(headSeen ?? "unknown").slice(0, 12)}).`,
             hint: 'Nothing was merged. Re-run mode:"preview" against the new HEAD.'
+          });
+        }
+        const review = readStepLedger(sharedRoot).steps[stepKey]?.ephemeral;
+        const stillApproved = review?.verdict === "APPROVE" && review.reviewedSha === branchSha;
+        if (!stillApproved && input.allowUnreviewed !== true) {
+          return refuse(base, "review_required", {
+            branch,
+            baseHead,
+            head: headNow,
+            changes: mergeFiles,
+            tokenValid: false,
+            message: `The approval of ${branch} was withdrawn while this apply waited for the merge lock.`,
+            hint: 'Nothing was merged. Read the new review, then re-run mode:"preview".'
           });
         }
         const statusRecheck = await readStatus(root);
@@ -7876,12 +7881,6 @@ var EPHEMERAL_ARCHETYPES = Object.freeze(
       baseAgent: "iris",
       readOnly: false,
       description: "Memory-bank consolidation, deduplication, and archival."
-    },
-    counselor: {
-      role: "counselor",
-      baseAgent: "athena",
-      readOnly: true,
-      description: "Tier-1 council voter: read-only blind ballot on one CounselQuestion; may CONSULT apollo/themis at depth 1 (see delegation-policy counselor exception)."
     }
   }
 );
@@ -7915,7 +7914,6 @@ function resolveFileLeaseHook(input) {
 var DEFAULT_EPHEMERAL_MAX_TURNS = 8;
 var DEFAULT_VERIFIER_AGENT = "themis";
 var MAX_REVIEW_PATCH_CHARS = 12e3;
-var VERDICT_BLOCK = /\b(BLOCK|BLOCK_INTENT)\b|\[blocker\]|\b(not|cannot|can't|don't)\s+(\w+\s+)?approve\b/i;
 var execFileAsync4 = promisify4(execFile4);
 async function runGit3(cwd, args) {
   const { stdout } = await execFileAsync4("git", [...args], {
@@ -8422,27 +8420,17 @@ function partitionBranchesForVerifiers(items) {
   }
   return batches;
 }
-function namesBranch(line, id) {
-  const at = line.indexOf(id);
-  return at !== -1 && !/[\w-]/.test(line[at + id.length] ?? "");
-}
-function parseVerifierVerdict(transcript, stepKey, branch) {
-  let general;
-  for (const entry of [...transcript].reverse()) {
-    const lines = assistantTexts(entry).join("\n").split("\n");
-    for (const line of lines) {
-      const block = VERDICT_BLOCK.test(line);
-      const approve = /\b(APPROVE|PASS|PASS_WITH_NOTES)\b|\[done\]/i.test(line);
-      if (!block && !approve) continue;
-      if (namesBranch(line, branch) || namesBranch(line, stepKey)) {
-        return block ? "BLOCK" : "APPROVE";
-      }
-      if (line.includes("pantheon/eph/")) continue;
-      if (block) general = "BLOCK";
-      else general ??= "APPROVE";
-    }
+function parseVerifierVerdict(transcript, branch) {
+  let verdict;
+  for (const line of transcript.flatMap(assistantTexts).join("\n").split("\n")) {
+    const plain = line.replace(/[*`]/g, "").replace(/^[\s>#-]+/, "");
+    if (!plain.startsWith(branch)) continue;
+    const [, word, rest = ""] = /^\s*:\s*(APPROVE_WITH_NOTES|APPROVE|BLOCK)\b(.*)$/.exec(plain.slice(branch.length)) ?? [];
+    if (word === void 0) continue;
+    if (word === "BLOCK" || /\bBLOCK\b/.test(rest)) return "BLOCK";
+    verdict = "APPROVE";
   }
-  return general;
+  return verdict;
 }
 async function verifyEphemeralBranches(input) {
   const sharedRoot = resolveSharedPantheonRoot(input.sharedRoot);
@@ -8452,6 +8440,19 @@ async function verifyEphemeralBranches(input) {
   if (targets.length === 0) {
     return { ok: true, verifierAgent, verifiersSpawned: 0, results: [] };
   }
+  const canReview = NON_EDIT_AGENTS.has(verifierAgent) || resolveProjectAgent(sharedRoot, verifierAgent)?.readOnly === true;
+  if (!canReview) {
+    return {
+      ok: false,
+      verifierAgent,
+      verifiersSpawned: 0,
+      results: targets.map((target) => ({
+        ...target,
+        verdict: "BLOCK",
+        error: `"${verifierAgent}" can edit files, so it cannot review; use themis or a read-only project agent`
+      }))
+    };
+  }
   const batches = partitionBranchesForVerifiers(targets);
   const results = [];
   for (let batchIdx = 0; batchIdx < batches.length; batchIdx += 1) {
@@ -8459,8 +8460,9 @@ async function verifyEphemeralBranches(input) {
     if (!batch) continue;
     const diffs = [];
     for (const target of batch) {
+      let sha;
       try {
-        const sha = (await runGit3(sharedRoot, [
+        sha = (await runGit3(sharedRoot, [
           "rev-parse",
           "--verify",
           "--end-of-options",
@@ -8481,6 +8483,8 @@ async function verifyEphemeralBranches(input) {
       } catch (err) {
         diffs.push({
           target,
+          // Kept so the failed review replaces an older approval of the same commit.
+          ...sha ? { sha } : {},
           patch: "",
           gitError: err instanceof Error ? err.message : String(err)
         });
@@ -8503,8 +8507,9 @@ async function verifyEphemeralBranches(input) {
             `verifierAgent: ${verifierAgent}`,
             `branches: ${batch.map((b) => `${b.branch} (@${b.workerRole})`).join(", ")}`,
             "",
-            "Review each branch diff below. For each branch, emit a verdict line:",
+            "Review each branch diff below. End with one line per branch, starting with its full name:",
             "<branch>: APPROVE | BLOCK <reason>",
+            "Pick one of the two words. A branch without such a line counts as not reviewed.",
             "",
             ...diffs.map(
               (d) => `--- ${d.target.branch} (step: ${d.target.stepKey}, worker: @${d.target.workerRole}) ---
@@ -8538,7 +8543,7 @@ ${d.patch || "(empty diff)"}`)
     }
     for (const item of diffs) {
       const { target, diffSummary: itemDiffSummary, gitError } = item;
-      const parsed = parseVerifierVerdict(transcript ?? [], target.stepKey, target.branch);
+      const parsed = parseVerifierVerdict(transcript ?? [], target.branch);
       const itemError = gitError ?? batchError ?? (parsed === void 0 ? `no verdict from ${verifierAgent}; treat as unreviewed` : void 0);
       const verdict = itemError ? "BLOCK" : parsed ?? "BLOCK";
       let recordError;
@@ -39629,7 +39634,7 @@ var CANONICAL_SLASH_COMMANDS = [
   },
   {
     name: "pantheon-teamwork",
-    description: "Tiered teamwork orchestration: pre-exec interview, dynamic routing, blind-ballot council (alias: /teamwork)",
+    description: "Coordinated team work: one tracked plan, isolated workers and reviewed merges (alias: /teamwork)",
     aliases: ["teamwork"]
   },
   {

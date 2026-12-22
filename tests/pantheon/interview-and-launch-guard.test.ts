@@ -1,5 +1,5 @@
 /**
- * Pre-exec interview, deepwork launch guard and the counselor depth-1 exception.
+ * Pre-exec interview and deepwork launch guard.
  */
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -13,12 +13,6 @@ import {
   updateTaskState,
   writePlan,
 } from '../../src/pantheon/deepwork/plan-tracker.ts'
-import {
-  COUNSELOR_CALLER,
-  evaluateV2Delegation,
-  isCallerAllowedToTarget,
-} from '../../src/pantheon/delegation-policy.ts'
-import { resolveEphemeralArchetype } from '../../src/pantheon/ephemeral-worker.ts'
 import { applyTurnDecisionToPrompt } from '../../src/pantheon/local-decision-prompt.ts'
 import {
   localDecisionForTest,
@@ -167,59 +161,5 @@ describe('A: fail-closed deepwork launch guard', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
-  })
-})
-
-describe('C: counselor depth-1 exception (PR2 canonical permissions unchanged)', () => {
-  it('counselor archetype exists, read-only, based on athena', () => {
-    const spec = resolveEphemeralArchetype('counselor')
-    assert.ok(spec)
-    assert.equal(spec?.readOnly, true)
-    assert.equal(spec?.baseAgent, 'athena')
-  })
-
-  it('depth-1 counselor may consult apollo/themis; depth-2 and other targets denied; general/explore always denied', () => {
-    assert.equal(isCallerAllowedToTarget(COUNSELOR_CALLER, 'apollo', { counselorDepth: 1 }), true)
-    assert.equal(isCallerAllowedToTarget(COUNSELOR_CALLER, 'themis', { counselorDepth: 1 }), true)
-    assert.equal(isCallerAllowedToTarget(COUNSELOR_CALLER, 'themis', { counselorDepth: 2 }), false)
-    assert.equal(isCallerAllowedToTarget(COUNSELOR_CALLER, 'brontes', { counselorDepth: 1 }), false)
-    assert.equal(isCallerAllowedToTarget(COUNSELOR_CALLER, 'general', { counselorDepth: 1 }), false)
-    assert.equal(isCallerAllowedToTarget(COUNSELOR_CALLER, 'explore', { counselorDepth: 1 }), false)
-    // Canonical matrix untouched for real callers.
-    assert.equal(isCallerAllowedToTarget('athena', 'themis'), false)
-    assert.equal(isCallerAllowedToTarget('athena', 'apollo'), true)
-  })
-
-  it('evaluateV2Delegation: counselor depth-1 consult allowed from child session; depth-2 denied', () => {
-    const event = {
-      sessionID: 'ses-counselor',
-      action: 'subagent',
-      resources: ['themis'],
-      agent: COUNSELOR_CALLER,
-      source: { type: 'tool', messageID: 'msg-1', id: 'call-1' },
-    }
-    const session = { id: 'ses-counselor', parentID: 'ses-root' }
-    const origin = {
-      sessionID: 'ses-counselor',
-      messageID: 'msg-1',
-      callID: 'call-1',
-      caller: COUNSELOR_CALLER,
-      target: 'themis',
-    }
-    assert.equal(
-      evaluateV2Delegation(event, session, undefined, origin, { counselorDepth: 1 }),
-      'allow',
-    )
-    assert.equal(
-      evaluateV2Delegation(event, session, undefined, origin, { counselorDepth: 2 }),
-      'deny',
-    )
-    assert.equal(evaluateV2Delegation(event, session, undefined, origin), 'deny')
-    const deniedEvent = { ...event, resources: ['general'] }
-    const deniedOrigin = { ...origin, target: 'general' }
-    assert.notEqual(
-      evaluateV2Delegation(deniedEvent, session, undefined, deniedOrigin, { counselorDepth: 1 }),
-      'allow',
-    )
   })
 })

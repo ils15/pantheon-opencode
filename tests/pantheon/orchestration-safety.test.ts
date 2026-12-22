@@ -152,6 +152,45 @@ test('step names that are prefixes of each other keep their own verdict', () =>
     assert.deepEqual(byKey, { s1: 'APPROVE', s10: 'BLOCK' })
   }))
 
+test('only a line that starts with the branch and the verdict counts', () =>
+  withRepo(async (dir) => {
+    for (const name of ['api', 'add-api']) addBranch(dir, name, `export const a = '${name}'\n`)
+    const api = 'pantheon/eph/api'
+    const cases: Array<[string, 'APPROVE' | 'BLOCK', RegExp?]> = [
+      [`- **\`${api}\`: APPROVE** looks right`, 'APPROVE'],
+      [`${api}: APPROVE_WITH_NOTES naming`, 'APPROVE'],
+      [`Reviewing ${api}: the unit tests pass.\n\n${api}: BLOCK auth bypass`, 'BLOCK'],
+      [`${api}: APPROVE\n${api}: BLOCK on second look`, 'BLOCK'],
+      [`${api}: APPROVE | BLOCK <reason>`, 'BLOCK'],
+      [`${api}: REJECT - pass null check missing`, 'BLOCK', /no verdict/],
+      [`${api}: tests do not pass`, 'BLOCK', /no verdict/],
+      [`${api}: I won't approve this`, 'BLOCK', /no verdict/],
+      [`pantheon/eph/add-api: APPROVE api flow is fine`, 'BLOCK', /no verdict/],
+      [`${api}\nAPPROVE`, 'BLOCK', /no verdict/],
+    ]
+    for (const [answer, verdict, error] of cases) {
+      const res = await verify(dir, hostDomain(answer), ['api', 'add-api'])
+      const got = res.results.find((r) => r.stepKey === 'api')
+      assert.equal(got?.verdict, verdict, answer)
+      if (error) assert.match(got?.error ?? '', error, answer)
+    }
+  }))
+
+test('an agent that can edit files cannot review', () =>
+  withRepo(async (dir) => {
+    addBranch(dir, 'a', 'export const a = 1\n')
+    const domain = hostDomain('pantheon/eph/a: APPROVE')
+    const res = await verifyEphemeralBranches({
+      sharedRoot: dir,
+      branches: ['pantheon/eph/a'],
+      sessionDomain: domain as never,
+      verifierAgent: 'brontes',
+    })
+    assert.equal(res.ok, false)
+    assert.match(res.results[0]?.error ?? '', /cannot review/)
+    assert.equal(domain.calls.length, 0)
+  }))
+
 test('the verifier is told when the diff it received was cut', () =>
   withRepo(async (dir) => {
     addBranch(dir, 'big', `export const s = '${'x'.repeat(13_000)}'\n`)

@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 - **ledger** — `merge_ephemeral` needs an approved review of the exact commit; `allowUnreviewed: true` skips it and is recorded
+- **ledger** — only a `<branch>: APPROVE` line counts as approval, any BLOCK wins, and an agent that can edit files cannot review
 - **commands** — `/pantheon-teamwork` now describes only what runs: plan, isolated workers, review per branch and reviewed merges
 - **agents** — the internal backend agent `hermes` is now `brontes`, so it is not mistaken for Hermes Agent ([upgrade notes](docs/UPGRADING.md#hermes-is-now-brontes-210))
 - **delegation** — size and risk now select review without Athena planning; planning needs an explicit request, as the Zeus prompt already said
@@ -43,7 +44,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **agents** — `hermes` still works as a hidden alias and in saved models, ledger, strategy history and task rules; it is removed in 3.0
 
 ### Removed
-- **pantheon** — 17 modules that nothing in the package ever called, among them best-of-N, tiered council, A2A, SWE-eval and route validation
+- **pantheon** — 17 modules that nothing in the package ever called, among them best-of-N, tiered council and its `counselor` role, A2A, SWE-eval and route validation
 - **tui** — cockpit and About rows that existed only for those modules: best-of-n, counsel receipts, teamwork messages, A2A and SWE-eval
 - **docs** — the mandatory route guarantees in ROUTE-VALIDATION.md, which no code path enforced
 - **tui** — the decorative work map and the always-empty "Design evidence" section of the cockpit

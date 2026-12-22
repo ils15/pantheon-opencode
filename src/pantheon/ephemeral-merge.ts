@@ -1639,6 +1639,19 @@ async function applyMerge(ctx: MergeApplyContext): Promise<MergeEphemeralResult>
             hint: 'Nothing was merged. Re-run mode:"preview" against the new HEAD.',
           })
         }
+        const review = readStepLedger(sharedRoot).steps[stepKey]?.ephemeral
+        const stillApproved = review?.verdict === 'APPROVE' && review.reviewedSha === branchSha
+        if (!stillApproved && input.allowUnreviewed !== true) {
+          return refuse(base, 'review_required', {
+            branch,
+            baseHead,
+            head: headNow,
+            changes: mergeFiles,
+            tokenValid: false,
+            message: `The approval of ${branch} was withdrawn while this apply waited for the merge lock.`,
+            hint: 'Nothing was merged. Read the new review, then re-run mode:"preview".',
+          })
+        }
         const statusRecheck = await readStatus(root)
         if (!statusRecheck.ok || statusFingerprint(statusRecheck.value) !== statusPrint) {
           return refuse(base, 'worktree_changed', {

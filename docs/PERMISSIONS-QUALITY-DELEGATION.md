@@ -699,7 +699,7 @@ callers and is unaffected by the wider host defaults:
   including depth-2 children. A project file shadowing those names cannot admit them.
 - A child session (`parentID` present) cannot delegate, so the host's depth-2
   default does not create Pantheon grandchildren on V1 or on a V2 host with the
-  permission hook. The scoped depth-1 `counselor` consult is the only exception.
+  permission hook.
 - Custom project agents are admitted per the matrix: `zeus` only, and only when the
   project-agent predicate vouches for the target; other Pantheon callers gain no
   edge.
