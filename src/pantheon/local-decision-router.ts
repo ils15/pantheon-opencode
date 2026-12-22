@@ -23,10 +23,7 @@ export type LocalDecisionComplexityDimensions = Readonly<
 >
 
 export type LocalDecisionGateStatus =
-  | 'none'
-  | 'review_required'
-  | 'human_approval_required'
-  | 'unresolved'
+  'none' | 'review_required' | 'human_approval_required' | 'unresolved'
 
 /** Versioned structured input; domain entries are exact canonical specialist IDs. */
 export interface LocalDecisionInput {
@@ -47,10 +44,7 @@ export type LocalDecisionRouteReasonCode =
   | 'CANONICAL_ROLE'
 
 export type LocalDecisionComplexityReasonCode =
-  | 'DISABLED'
-  | 'INVALID_INPUT'
-  | 'INVALID_COMPLEXITY'
-  | 'CLASSIFIED_FROM_STRUCTURED_DIMENSIONS'
+  'DISABLED' | 'INVALID_INPUT' | 'INVALID_COMPLEXITY' | 'CLASSIFIED_FROM_STRUCTURED_DIMENSIONS'
 
 export interface LocalDecisionRecommendation {
   schemaVersion: 1

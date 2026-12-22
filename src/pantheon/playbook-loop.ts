@@ -41,11 +41,7 @@ import type { PromptLayers } from './prompt-cache-order.ts'
 
 export type PlaybookStatus = 'candidate' | 'proven' | 'anti_pattern'
 export type PlaybookDeltaSource =
-  | 'test-failure'
-  | 'rollback'
-  | 'themis-block'
-  | 'strategy-failure'
-  | 'manual'
+  'test-failure' | 'rollback' | 'themis-block' | 'strategy-failure' | 'manual'
 
 export const DEFAULT_PLAYBOOK_MAX_LINES = 120
 export const DEFAULT_PLAYBOOK_MAX_FILES = 20

@@ -26,7 +26,7 @@ O suporte do Pantheon é declarado para a **família** OpenCode, e não para ver
 
 O Pantheon declara `engines.node` como `>=26.3.0`. A CI fixa o build oficial de Node do OpenCode em 26.4.0 para os próprios jobs, mas esse pin é uma escolha de ambiente de teste, não o piso do pacote; o `.nvmrc` mantém 26.4.0 como versão de desenvolvimento recomendada. Versões como Node 22, Node 24 e Node 26.0–26.2 não fazem parte do suporte oficial.
 
-A dependência fixada da TUI `@opentui/core@0.9.18` declara seu próprio piso `engines.node` de `>=26.4.0`, acima do piso do pacote do Pantheon (`>=26.3.0`). O runtime atual de desenvolvimento e CI é Node 26.4.0; Node 26.3.x satisfaz o manifesto do Pantheon, mas fica fora da faixa de engines declarada pelo OpenTUI.
+A dependência fixada da TUI `@opentui/core@0.9.19` declara seu próprio piso `engines.node` de `>=26.4.0`, acima do piso do pacote do Pantheon (`>=26.3.0`). O runtime atual de desenvolvimento e CI é Node 26.4.0; Node 26.3.x satisfaz o manifesto do Pantheon, mas fica fora da faixa de engines declarada pelo OpenTUI.
 
 O pacote não grava configuração. Abaixo do piso, o `postinstall` apenas avisa e
 pula sua etapa de limpeza de artefatos legados; nada mais roda no momento da
@@ -131,11 +131,11 @@ não como cobertas. Uma linha de fronteira `2.6.0` foi adicionada à
 sandbox/tarball ainda está pendente.
 
 A superfície `./tui` é compilada contra `@opentui/core` e `@opentui/solid`
-**0.9.18** (`src/plugins/tui/package.json`), acima do piso `>=0.8.0` exigido dos
+**0.9.19** (`src/plugins/tui/package.json`), acima do piso `>=0.8.0` exigido dos
 plugins de TUI a partir do host 2.2.3. Ela importa apenas `useKeyboard` e
 `useTerminalDimensions`, sem a fachada `ScrollBox` nem o clock de
 `RenderContext`/`onAnimationTick`: não há migração 0.8 pendente.
-`@opentui/core@0.9.18` declara `engines.node >=26.4.0`; veja o Requisito
+`@opentui/core@0.9.19` declara `engines.node >=26.4.0`; veja o Requisito
 Mínimo do Runtime Node.js acima.
 
 ---

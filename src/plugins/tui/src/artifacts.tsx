@@ -985,7 +985,7 @@ function createArtifactsViewerSession(opts: {
   const initialIndex = opts.initialArtifactId
     ? initialEntries.findIndex((entry) => entry.id === opts.initialArtifactId)
     : -1
-  const resolvedIndex = initialIndex >= 0 ? initialIndex : 0
+  const resolvedIndex = Math.max(initialIndex, 0)
   const isPt = resolveLanguage(tuiPrefs().layout?.language) === 'pt-BR'
   const [open, setOpen] = createSignal(false)
   const [entriesVersion, setEntriesVersion] = createSignal(0)

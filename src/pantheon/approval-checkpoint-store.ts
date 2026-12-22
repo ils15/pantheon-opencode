@@ -167,12 +167,7 @@ export interface ConsumeApprovalCheckpointInput {
 }
 
 export type ApprovalConsumeDenyReason =
-  | 'not_found'
-  | 'session_mismatch'
-  | 'hash_mismatch'
-  | 'expired'
-  | 'already_consumed'
-  | 'corrupt'
+  'not_found' | 'session_mismatch' | 'hash_mismatch' | 'expired' | 'already_consumed' | 'corrupt'
 
 export interface ApprovalConsumeResult {
   readonly ok: boolean

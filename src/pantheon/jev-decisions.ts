@@ -62,9 +62,7 @@ export type NativeJevRouteFailure =
   | 'BUDGET_FROZEN'
 
 export type NativeAdmissionCheckResult =
-  | boolean
-  | { readonly status: 'eligible' }
-  | { readonly status: 'denied'; readonly reason: string }
+  boolean | { readonly status: 'eligible' } | { readonly status: 'denied'; readonly reason: string }
 
 export interface NativeJevRouteSelection {
   readonly route: ResolvedNativeDecisionRoute

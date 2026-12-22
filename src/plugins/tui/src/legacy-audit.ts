@@ -37,12 +37,7 @@ function createSqliteDb(dbPath: string, options?: { readOnly?: boolean }): Datab
 
 export type LegacyScope = 'global' | 'project'
 export type LegacyCategory =
-  | 'legacyStore'
-  | 'hooks'
-  | 'v1Obsolete'
-  | 'backup'
-  | 'redundantAsset'
-  | 'drift'
+  'legacyStore' | 'hooks' | 'v1Obsolete' | 'backup' | 'redundantAsset' | 'drift'
 
 export interface LegacyAuditItem {
   readonly path: string

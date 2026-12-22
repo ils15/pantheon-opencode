@@ -61,10 +61,7 @@ export interface TokenAmounts {
 
 /** Why a row could not be priced. */
 export type UnpricedReason =
-  | 'no-pricing'
-  | 'unknown-model'
-  | 'ambiguous-model'
-  | 'missing-cache-price'
+  'no-pricing' | 'unknown-model' | 'ambiguous-model' | 'missing-cache-price'
 
 /** Resolved prices, ready for lookup. */
 export interface PricingSnapshot {

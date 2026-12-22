@@ -60,7 +60,7 @@ optional `pantheon_cost` SQLite backend has a separate, lower capability
 threshold — `node:sqlite` on Node >= 22.5 — which does not lower the package
 floor.
 
-The pinned TUI dependency `@opentui/core@0.9.18` declares its own
+The pinned TUI dependency `@opentui/core@0.9.19` declares its own
 `engines.node` floor of `>=26.4.0`, above Pantheon's package floor `>=26.3.0`.
 The current development and CI runtime is Node 26.4.0; Node 26.3.x satisfies
 Pantheon's manifest but is outside OpenTUI's declared engine range.
@@ -215,11 +215,11 @@ it — `permission.evaluate` delegation-matrix enforcement. See
 ## TUI plugin: OpenTUI 0.8 requirement
 
 The `./tui` surface is built against `@opentui/core` and `@opentui/solid`
-**0.9.18** (`src/plugins/tui/package.json`), above the `>=0.8.0` floor the host
+**0.9.19** (`src/plugins/tui/package.json`), above the `>=0.8.0` floor the host
 raised for TUI plugins in OpenCode 2.2.3 — no 0.8 migration is outstanding. It
 imports only `useKeyboard` and `useTerminalDimensions` from `@opentui/solid`
 and touches neither the `ScrollBox` facade nor the `RenderContext`
-clock/`onAnimationTick` APIs that 0.8 changed. `@opentui/core@0.9.18` declares
+clock/`onAnimationTick` APIs that 0.8 changed. `@opentui/core@0.9.19` declares
 `engines.node >=26.4.0`; see [Node runtime floor](#node-runtime-floor).
 
 ## Verified versions (evidence)
@@ -252,15 +252,12 @@ after the host smoke passed; its first release-gate output is still pending.
 
 ## Pin policy and 2.4.1–2.6.0 capability shims
 
-Registry check on 2026-12-17: `@opencode-ai/plugin` and `@opencode-ai/sdk` are
-still latest at `1.19.6` (the current pins); `@opencode/plugin` is pinned at
-`2.4.1` while `2.6.0`/`2.6.1` are published. The `@opencode/plugin` pin is
-**kept at 2.4.1**, not bumped: 2.6.x drops the legacy `./gui` export surface
-that the current TUI GUI bundle still imports and moves the shared
-`@opencode/*` runtime stack to 2.6.x, while the TUI workspace carries its own
-pin and lock. No OpenCode 2.6 runtime API is required by this package.
+`@opencode-ai/plugin` and `@opencode-ai/sdk` stay at `1.19.6`. `@opencode/plugin`
+is pinned at `2.6.6` since 2.10. The Desktop view no longer uses the `./gui`
+entrypoint that kept it at 2.4.1, and the decision types the package relies on
+did not change between the two versions. No OpenCode 2.6 runtime API is required.
 
-OpenCode 2.4.1–2.6.0 surfaces are instead exposed to TypeScript through the
+OpenCode 2.4.1–2.6.0 surfaces are exposed to TypeScript through the
 optional structural interfaces and presence helpers in
 `src/pantheon/host-capabilities.ts`: `session.form`, the `experimental.step`
 session hook, `context.tool.call`, `ctx.experimental.automation`, plugin tool
@@ -269,8 +266,7 @@ session hook, `context.tool.call`, `ctx.experimental.automation`, plugin tool
 (`hasForm`, `hasStepHook`, `hasAutomation`, `hasToolCall`,
 `hasModelCatalog`) return `false` on old, partial, malformed or throwing host
 contexts and never call host methods. Callers must feature-detect and fall
-back; 2.6-only types are never imported at runtime. Revisit the pin when the
-GUI workspace migrates off the legacy `./gui` entrypoints.
+back; 2.6-only types are never imported at runtime.
 
 ## End of life and known issues
 

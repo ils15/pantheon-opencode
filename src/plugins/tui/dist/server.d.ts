@@ -1,4 +1,3 @@
-//#region src/server.d.ts
 /**
  * No-op server stub for the OpenCode V2 plugin loader.
  *
@@ -25,6 +24,5 @@ declare const _default: {
   id: string;
   setup(): {};
 };
-//#endregion
 export { _default as default };
 //# sourceMappingURL=server.d.ts.map

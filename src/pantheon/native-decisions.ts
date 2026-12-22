@@ -35,8 +35,7 @@ export const NATIVE_STOCK_DECISION_ROUTES = Object.freeze([
 ] as const)
 
 type NativeDecisionRouteKind =
-  | (typeof NATIVE_STOCK_DECISION_ROUTES)[number]['kind']
-  | 'custom-decision'
+  (typeof NATIVE_STOCK_DECISION_ROUTES)[number]['kind'] | 'custom-decision'
 
 export interface ResolvedNativeDecisionRoute {
   readonly model: NativeDecisionModelRef

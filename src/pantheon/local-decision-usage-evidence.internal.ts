@@ -9,11 +9,7 @@
 
 /** Providers that can appear in usage details: native Decisions routes. */
 export type UsageProvider =
-  | 'typesafe-jev'
-  | 'opencode-console'
-  | 'opencode-go'
-  | 'openrouter'
-  | 'vercel-ai-gateway'
+  'typesafe-jev' | 'opencode-console' | 'opencode-go' | 'openrouter' | 'vercel-ai-gateway'
 
 export interface ParsedUsageCounts {
   provider: UsageProvider

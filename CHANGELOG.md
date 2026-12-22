@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **ci** — lint rejects undeclared names in the TUI and Desktop sources, which the type check does not cover
 - **tui** — Desktop: native tabs and a sortable Docs & Plans table with type filters; the plugin now needs GUI contract 1.22 (Desktop 2.6.7)
 - **tui** — TUI cockpit: header, tabs and footer stay on screen and the body scrolls, down to 50x18
+- **deps** — `@opencode/plugin` 2.6.6, OpenTUI 0.9.19, TypeScript 7.1.2, Biome 2.6.11, tsdown 0.23.10, Python `mcp` 2.4.0 and current GitHub Actions
 
 ### Deprecated
 - **agents** — `hermes` still works as a hidden alias and in saved models, ledger, strategy history and task rules; it is removed in 3.0
@@ -66,6 +67,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **tui** — a cost the host did not report shows "—" instead of $0.000
 
 ### Security
+- **deps** — TUI lockfile moves to patched `tar`, `cross-spawn`, `parse5`, `glob` and `minimatch`; its audit goes from 1 critical and 23 high to zero
+- **deps** — one moderate `effect` advisory remains through `@opencode-ai/plugin` 1.19.6; upstream has no compatible fix yet
 - **mcp** — `execute_code_script` on the Node bridge now fails closed: a missing manifest, an unlisted script or an edited script is rejected
 - **mcp** — scripts that ran without approval must be approved once with `approve_code_script`
 

@@ -768,11 +768,7 @@ export interface WorkflowGateReceipt {
 }
 
 export type WorkflowGateEvaluationStatus =
-  | 'pending'
-  | 'passed'
-  | 'blocked'
-  | 'recorded'
-  | 'unavailable'
+  'pending' | 'passed' | 'blocked' | 'recorded' | 'unavailable'
 
 export interface WorkflowGateEvaluation {
   readonly stage: string

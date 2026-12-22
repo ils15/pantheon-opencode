@@ -55,6 +55,8 @@
       "semicolons": "asNeeded"
     }
   },
+  "markdown": { "formatter": { "enabled": false }, "linter": { "enabled": false } },
+  "yaml": { "formatter": { "enabled": false }, "linter": { "enabled": false } },
   "overrides": [
     {
       "includes": ["src/plugins/tui/src/**", "src/plugins/tui/gui/**"],

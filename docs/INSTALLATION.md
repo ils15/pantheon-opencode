@@ -389,7 +389,7 @@ the `Assert rolldown override resolved to the pinned version` step in
 The root and standalone TUI manifests override `@babel/core` (security floor
 `>=7.29.6`) and `seroval` (security floor `>=1.6.3`). The affected packages are
 reachable from the shipped TUI runtime; these pins must stay at or above the
-audited security floors while upstream `@opentui/solid@0.9.18` pins Babel
+audited security floors while upstream `@opentui/solid@0.9.19` pins Babel
 `7.29.7` and requires Solid `^1.9.12` as a peer.
 
 `solid-js` stays pinned to the exact `1.9.12` peer required by OpenTUI rather

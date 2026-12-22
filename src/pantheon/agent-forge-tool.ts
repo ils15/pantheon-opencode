@@ -36,13 +36,7 @@ import { resolveToolCwd } from './tool-context.ts'
 import type { PantheonToolDef, PantheonToolResult } from './tools.ts'
 
 export type ForgeArchetype =
-  | 'backend'
-  | 'frontend'
-  | 'data'
-  | 'security'
-  | 'ml-pipeline'
-  | 'geospatial'
-  | 'custom'
+  'backend' | 'frontend' | 'data' | 'security' | 'ml-pipeline' | 'geospatial' | 'custom'
 
 export type ForgeScope = 'project' | 'global'
 export type ForgeReasoningEffort = 'low' | 'medium' | 'high'

@@ -1,4 +1,4 @@
-//#region src/server.ts
+// src/server.ts
 /**
 * No-op server stub for the OpenCode V2 plugin loader.
 *
@@ -27,7 +27,6 @@ var server_default = {
 		return {};
 	}
 };
-//#endregion
 export { server_default as default };
 
 //# sourceMappingURL=server.js.map

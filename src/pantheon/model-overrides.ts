@@ -16,10 +16,7 @@ export interface ModelConfiguration {
 }
 
 export type ModelOverrideRejectionReason =
-  | 'unsupported_agent'
-  | 'invalid_entry'
-  | 'invalid_variant'
-  | 'unsupported_model_or_variant'
+  'unsupported_agent' | 'invalid_entry' | 'invalid_variant' | 'unsupported_model_or_variant'
 
 export interface ModelOverrideRejection {
   agent: string
