@@ -36,11 +36,7 @@ export type ReviewControlMode = 'autonomous' | 'external'
 
 /** Explicit lifecycle state separating verdict, request, confirmation, and failure. */
 export type RemediationState =
-  | 'verdict_recorded'
-  | 'fix_requested'
-  | 'start_confirmed'
-  | 'dispatch_failed'
-  | 'cap_exhausted'
+  'verdict_recorded' | 'fix_requested' | 'start_confirmed' | 'dispatch_failed' | 'cap_exhausted'
 
 export interface ReviewFinding {
   readonly severity: 'critical' | 'major' | 'minor'

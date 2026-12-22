@@ -654,10 +654,7 @@ export async function runRegressionTask(
 // ---------------------------------------------------------------------------
 
 export type SweEvalCapabilityProbe =
-  | 'counsel-tier'
-  | 'policy-gates'
-  | 'teamwork-waves'
-  | 'module-load'
+  'counsel-tier' | 'policy-gates' | 'teamwork-waves' | 'module-load'
 
 export interface SweEvalCapabilityEval {
   readonly id: string

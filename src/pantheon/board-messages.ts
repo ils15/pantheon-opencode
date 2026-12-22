@@ -590,7 +590,7 @@ export function readBoardMessages(
 ): BoardMessagesReadResult {
   const filePath = resolveBoardMessagesPath(workspaceDir, false)
   const all = readAllMessagesSync(filePath)
-  const head = all.reduce((max, m) => (m.seq > max ? m.seq : max), 0)
+  const head = all.reduce((max, m) => Math.max(m.seq, max), 0)
 
   const seqSet =
     Array.isArray(filter.seqs) && filter.seqs.length > 0
@@ -642,7 +642,7 @@ export function getBoardStatus(
 ): BoardStatusSummary {
   const filePath = resolveBoardMessagesPath(workspaceDir, false)
   const all = readAllMessagesSync(filePath)
-  const head = all.reduce((max, m) => (m.seq > max ? m.seq : max), 0)
+  const head = all.reduce((max, m) => Math.max(m.seq, max), 0)
   const channelHeaders = listBoardChannels(workspaceDir)
 
   const threadMap = new Map<

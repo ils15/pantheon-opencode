@@ -145,8 +145,7 @@ export function evaluatePeriodGate(input: {
 export type LedgerGateDenial = 'ledger-missing' | 'frozen' | 'monthly-cap'
 
 export type LedgerGateResult =
-  | { concern: 'ledger'; ok: true }
-  | { concern: 'ledger'; ok: false; reason: LedgerGateDenial }
+  { concern: 'ledger'; ok: true } | { concern: 'ledger'; ok: false; reason: LedgerGateDenial }
 
 /**
  * Decide only the LEDGER concern: capacity against the three monthly buckets,

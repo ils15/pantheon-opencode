@@ -30,10 +30,7 @@ export interface HeuristicRequest {
 }
 
 export type HeuristicRefusalReason =
-  | 'NO_CANDIDATES'
-  | 'INSUFFICIENT_EVIDENCE'
-  | 'TIE'
-  | 'INVALID_INPUT'
+  'NO_CANDIDATES' | 'INSUFFICIENT_EVIDENCE' | 'TIE' | 'INVALID_INPUT'
 
 export type HeuristicOutcome =
   | {

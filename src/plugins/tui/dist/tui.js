@@ -1,4 +1,3 @@
-import { createRequire } from "node:module";
 import { createComponent, createElement, createTextNode, effect, insert, insertNode, memo, mergeProps, setProp, spread, use, useKeyboard, useTerminalDimensions } from "@opentui/solid";
 import { execFile } from "node:child_process";
 import { chmodSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -7,12 +6,12 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Plugin } from "@opencode/plugin/tui";
 import { ErrorBoundary, For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
-//#region \0rolldown/runtime.js
+// \0rolldown/runtime.js
 var __require = /* #__PURE__ */ (() => createRequire(import.meta.url))();
-//#endregion
-//#region src/agent-names.ts
+// src/agent-names.ts
 /**
 * Mirror of `src/pantheon/agent-names.mjs`: the TUI ships without
 * `src/pantheon`. `tests/pantheon/legacy-agent-name.test.ts` keeps them equal.
@@ -551,8 +550,7 @@ const I18N = {
 function t(entry, lang) {
 	return lang === "pt-BR" ? entry.pt : entry.en;
 }
-//#endregion
-//#region src/sidebar-width.ts
+// src/sidebar-width.ts
 const GRAPHEMES = new Intl.Segmenter(void 0, { granularity: "grapheme" });
 /** A grapheme the host draws two cells wide: emoji presentation, an extended
 *  pictograph (a bare `❤` counts too, exactly as the host's `emoji-regex`
@@ -1813,8 +1811,7 @@ function traverseMemory1Hop(workspaceDir, nodeType, nodeId) {
 		};
 	}
 }
-//#endregion
-//#region src/mermaid-ascii.ts
+// src/mermaid-ascii.ts
 function cleanLabel(raw) {
 	return raw.replace(/<br\s*\/?>/gi, " / ").replace(/^["'`]|["'`]$/g, "").replace(/\s+/g, " ").trim();
 }
@@ -3039,8 +3036,7 @@ function buildPlaybooksSectionLines(workspaceDir, opts) {
 	if (load.overflowCount > 0) lines.push(`+${load.overflowCount} more playbook(s)`);
 	return lines;
 }
-//#endregion
-//#region src/mouse-click.ts
+// src/mouse-click.ts
 /** Shared mouse-event helpers for OpenTUI shortcuts and dialog controls.
 *
 *  Opening or closing a dialog inside `onMouseDown` lets the subsequent
@@ -3056,8 +3052,7 @@ function handleMouseClick(event, action) {
 	stopMouseEvent(event);
 	action?.();
 }
-//#endregion
-//#region src/tui-prefs.ts
+// src/tui-prefs.ts
 const LEGACY_TUI_PREFS_STORAGE_KEY = "tui-prefs";
 const NAMESPACED_TUI_PREFS_STORAGE_KEY_PREFIX = "tui-prefs:";
 /** Marker used to detect a freshly-created namespaced store (no exists API). */
@@ -3189,8 +3184,7 @@ function initTuiPrefs(context, namespace) {
 		registry.stores.set(storageKey, handle);
 		registry.activeKey = storageKey;
 		if (needsMigration) {
-			const legacy = context.storage?.store?.(LEGACY_TUI_PREFS_STORAGE_KEY, { initial: DEFAULT_TUI_PREFS });
-			const legacyPrefs = normalizeTuiPrefs(legacy?.[0]);
+			const legacyPrefs = normalizeTuiPrefs((context.storage?.store?.(LEGACY_TUI_PREFS_STORAGE_KEY, { initial: DEFAULT_TUI_PREFS }))?.[0]);
 			handle[1]((draft) => {
 				copyTuiPrefsIntoDraft(draft, legacyPrefs);
 			}).catch(() => {});
@@ -3721,8 +3715,7 @@ function isSessionPinned(sessionID) {
 	const list = tuiPrefs().sidebar.pinnedSessions;
 	return Array.isArray(list) && list.includes(sessionID);
 }
-//#endregion
-//#region src/artifacts.tsx
+// src/artifacts.tsx
 /** @jsxImportSource @opentui/solid */
 /**
 * artifacts.tsx — Interactive `/pantheon-artifacts` (and `/artifacts`) TUI dialog.
@@ -4685,7 +4678,7 @@ function ArtifactsDialogHost(props) {
 function createArtifactsViewerSession(opts) {
 	const initialEntries = scanPantheonArtifacts(opts.workspaceDir);
 	const initialIndex = opts.initialArtifactId ? initialEntries.findIndex((entry) => entry.id === opts.initialArtifactId) : -1;
-	const resolvedIndex = initialIndex >= 0 ? initialIndex : 0;
+	const resolvedIndex = Math.max(initialIndex, 0);
 	const isPt = resolveLanguage(tuiPrefs().layout?.language) === "pt-BR";
 	const [open, setOpen] = createSignal(false);
 	const [entriesVersion, setEntriesVersion] = createSignal(0);
@@ -5768,8 +5761,7 @@ function listDeepworkPlans(dir, opts) {
 		corruptCount
 	};
 }
-//#endregion
-//#region src/cockpit-state.ts
+// src/cockpit-state.ts
 /**
 * cockpit-state.ts — Pure selectors, Gantt renderers, Work Map topology, and
 * Gate Matrix aggregation for the TUI Mission Control Cockpit (`Overview`,
@@ -6826,7 +6818,7 @@ function buildCockpitSnapshot(input) {
 	const childCost = input.children.reduce((acc, c) => acc + c.cost, 0);
 	const now = Number.isFinite(input.now) ? input.now : Date.now();
 	const endOf = (c) => c.status === "running" ? Math.max(c.updatedAt, now) : c.updatedAt;
-	const minMs = input.children.reduce((m, c) => Math.min(m, c.startedAt), Infinity);
+	const minMs = input.children.reduce((m, c) => Math.min(m, c.startedAt), 1e400);
 	const maxMs = input.children.reduce((m, c) => Math.max(m, endOf(c)), 0);
 	const safeMin = Number.isFinite(minMs) ? minMs : 0;
 	const safeMax = maxMs > safeMin ? maxMs : safeMin + 1e3;
@@ -7051,13 +7043,7 @@ function writeCockpitReplayArtifact(workspaceDir, snapshot, now = /* @__PURE__ *
 	writeFileSync(target, artifact.markdown, "utf8");
 	return artifact.relPath;
 }
-//#endregion
-//#region src/cockpit.tsx
-/** @jsxImportSource @opentui/solid */
-/**
-* cockpit.tsx — High-Density TUI Mission Control Cockpit (Overview, Swarm,
-* Flightdeck) rendered natively on `@opentui/solid` via `ui.router.register`.
-*/
+// src/cockpit.tsx
 const ROUTE_NAME$1 = "pantheon.cockpit";
 const ROUTE_MODE$1 = "pantheon-cockpit";
 const TABS = [
@@ -8963,8 +8949,7 @@ function openPantheonCockpit(context, workspaceDir, initialTab = "overview") {
 		});
 	} catch {}
 }
-//#endregion
-//#region src/context-gauge.ts
+// src/context-gauge.ts
 const CONTEXT_BAR_CELLS = 12;
 const CONTEXT_BAR_FILLED_CELL = "▰";
 const CONTEXT_BAR_EMPTY_CELL = "▱";
@@ -9062,8 +9047,7 @@ function formatSpent(cost) {
 	if (value === null || value < 0) return null;
 	return `$${value.toFixed(2)}`;
 }
-//#endregion
-//#region src/j1-gate-status.ts
+// src/j1-gate-status.ts
 const J1_FLAG_ENV = "PANTHEON_J1_RISK_SCORE";
 const J1_THRESHOLD_ENV = "PANTHEON_J1_ENFORCE_THRESHOLD";
 const J1_THRESHOLD_DEFAULT = .8;
@@ -9134,14 +9118,12 @@ function buildJ1Tab(env, disabledByOverride, languagePref) {
 		}]
 	};
 }
-//#endregion
-//#region src/model-usage-limits.ts
+// src/model-usage-limits.ts
 /** Shared bounds for cached recent model-usage aggregation. */
 const MODEL_USAGE_VISIBLE_CEILING = 3;
 const MODEL_USAGE_MESSAGE_LIMIT = 400;
 const MODEL_USAGE_SESSION_LIMIT = 8;
-//#endregion
-//#region src/observability.ts
+// src/observability.ts
 /**
 * Observability helpers for the OpenCode V2 TUI.
 *
@@ -9659,8 +9641,7 @@ function buildAutonomyTab(input) {
 		]
 	};
 }
-//#endregion
-//#region src/decision-router-state.ts
+// src/decision-router-state.ts
 /**
 * decision-router-state.ts — the Decision Model section of the settings window.
 *
@@ -9977,8 +9958,7 @@ function buildDecisionTab(read, env = process.env, authProviders = /* @__PURE__ 
 		}]
 	};
 }
-//#endregion
-//#region src/update-notice.ts
+// src/update-notice.ts
 /**
 * Update notifier core (TUI-local copy — the bundle must stay self-contained,
 * same precedent as cost-data.ts/model-pricing.ts).
@@ -10101,8 +10081,7 @@ function nextCheckState(previous, notice, nowMs) {
 		...lastNotifiedVersion !== void 0 ? { lastNotifiedVersion } : {}
 	};
 }
-//#endregion
-//#region src/doctor-state.ts
+// src/doctor-state.ts
 /**
 * doctor-state.ts — the Doctor section of the settings window (read-only).
 *
@@ -10375,8 +10354,7 @@ function listPersistedGoals(workspaceDir) {
 		totalGoalFiles
 	};
 }
-//#endregion
-//#region src/legacy-audit.ts
+// src/legacy-audit.ts
 /**
 * legacy-audit.ts — Self-contained Legacy & Drift Auditor for the TUI Settings panel.
 *
@@ -11500,8 +11478,7 @@ function purgeAllPantheonData(options = {}) {
 		errors
 	};
 }
-//#endregion
-//#region src/preset-state.ts
+// src/preset-state.ts
 /**
 * preset-state.ts — the Model Preset section of the settings window.
 *
@@ -11934,8 +11911,7 @@ function listSchedules(workspaceDir) {
 		error: void 0
 	};
 }
-//#endregion
-//#region src/update-status.ts
+// src/update-status.ts
 /**
 * update-status.ts — the Updates section of the settings window.
 *
@@ -12255,8 +12231,7 @@ async function resolveRunningVersion$1(bundleUrl, embedded = embeddedVersion()) 
 	} catch {}
 	return embedded;
 }
-//#endregion
-//#region src/pantheon-settings.tsx
+// src/pantheon-settings.tsx
 /** @jsxImportSource @opentui/solid */
 /**
 * pantheon-settings.tsx — the /pantheon-settings window (2.0.0-beta.4).
@@ -13083,8 +13058,7 @@ function createWindowController(context, exit) {
 		return input;
 	};
 	const tabs = () => {
-		const rawLang = tuiPrefs().layout?.language;
-		const lang = resolveLanguage(rawLang);
+		const lang = resolveLanguage(tuiPrefs().layout?.language);
 		const activeScope = draft()["gates.scope"] ?? overridesScope();
 		return [
 			buildGatesTab(load(), lang, activeScope),
@@ -14246,8 +14220,7 @@ async function openPantheonSettings(context, options = {}) {
 	setSettingsOpen(true);
 	setBlocking(true);
 }
-//#endregion
-//#region src/todo-state.ts
+// src/todo-state.ts
 function summarizeTodos(items) {
 	let done = 0;
 	let inProgress = 0;
@@ -14345,17 +14318,7 @@ function todoListWindow(selected, total, size) {
 		end: start + span
 	};
 }
-//#endregion
-//#region src/todo.tsx
-/** @jsxImportSource @opentui/solid */
-/**
-* todo.tsx — Interactive `/pantheon-todo` dialog.
-*
-* The sidebar block only fits ~6 truncated rows. This dialog shows the whole
-* `todowrite` list with wrapped text, a progress bar, an all/open/done filter,
-* keyboard + mouse selection, and re-reads the transcript while open so it
-* follows the agent live.
-*/
+// src/todo.tsx
 const PANEL_WIDTH = 72;
 const ROW_WINDOW = 9;
 const REFRESH_MS = 1e3;
@@ -14693,8 +14656,7 @@ function openTodoDialog(context, readItems) {
 		setOpen(false);
 	}
 }
-//#endregion
-//#region src/whats-new-state.ts
+// src/whats-new-state.ts
 /**
 * whats-new-state.ts — last-seen version for the one-time "What's new" window.
 *
@@ -14800,8 +14762,7 @@ async function defaultWhatsNewStatePath(env = process.env, home = homedir()) {
 	if (await pathExists(legacy)) return join(legacy, ".pantheon", WHATS_NEW_STATE_FILENAME);
 	return join(primary, ".pantheon", WHATS_NEW_STATE_FILENAME);
 }
-//#endregion
-//#region src/whats-new-open.ts
+// src/whats-new-open.ts
 /**
 * whats-new-open.ts — the show-once decision for the "What's new" window.
 *
@@ -14869,8 +14830,7 @@ async function openWhatsNew(input) {
 	});
 	return true;
 }
-//#endregion
-//#region src/whats-new.tsx
+// src/whats-new.tsx
 /** @jsxImportSource @opentui/solid */
 /**
 * whats-new.tsx — the one-time "What's new" window (per Pantheon version).
@@ -15169,8 +15129,7 @@ async function maybeShowWhatsNew(context, options = {}) {
 		});
 	} catch {}
 }
-//#endregion
-//#region src/index.tsx
+// src/index.tsx
 /** @jsxImportSource @opentui/solid */
 const SINGLETON = Symbol.for("pantheon.tui.v2.loaded");
 function resolveSiblingCoreVersion() {
@@ -20822,7 +20781,6 @@ const plugin = Plugin.define({
 		return cleanup;
 	}
 });
-//#endregion
 export { BLOCK_ICONS, CONTEXT_BAR_CELLS, CONTEXT_BAR_EMPTY_CELL, CONTEXT_BAR_FILLED_CELL, DELEGATION_CHILD_STATUS_GRACE_MS, DISPATCH_AGENT_CEILING, DISPATCH_AGENT_WIDTH, DISPATCH_COST_WIDTH, DISPATCH_COUNT_WIDTH, DISPATCH_DONE_MARKER, DISPATCH_DURATION_WIDTH, DISPATCH_GROUP_COST_WIDTH, DISPATCH_KIND_ORIGIN_LABELS, DISPATCH_MAX_LINES, DISPATCH_MAX_WIDTH, DISPATCH_MIN_AGENT_WIDTH, DISPATCH_MODEL_WIDTH, DISPATCH_PANEL_AGENT_WIDTH, DISPATCH_PANEL_COMMANDS, DISPATCH_PANEL_COST_WIDTH, DISPATCH_PANEL_DASH, DISPATCH_PANEL_DURATION_WIDTH, DISPATCH_PANEL_EMPTY_TEXT, DISPATCH_PANEL_FULLSCREEN_BADGE, DISPATCH_PANEL_HEADER_MARKER, DISPATCH_PANEL_KIND_WIDTH, DISPATCH_PANEL_MIN_AGENT_WIDTH, DISPATCH_PANEL_NAME, DISPATCH_PANEL_PAGE_SIZE, DISPATCH_PANEL_RULE_CHAR, DISPATCH_PANEL_SELECTION_GUTTER, DISPATCH_PANEL_SELECTION_MARKER, DISPATCH_PANEL_TITLE_WIDTH, DISPATCH_PANEL_TOAST, DISPATCH_PANEL_WIDE_MIN_WIDTH, DISPATCH_RUNNING_CEILING, GIT_ARROW_DOWN, GIT_ARROW_UP, GIT_CHANGES_DEBOUNCE_MS, GIT_CLI_DEBOUNCE_MS, GIT_CLI_MAX_BUFFER, GIT_CLI_MIN_INTERVAL_MS, GIT_CLI_TIMEOUT_MS, HEADER_MAX_WIDTH, MODEL_USAGE_COST_WIDTH, MODEL_USAGE_DEBOUNCE_MS, MODEL_USAGE_MESSAGE_LIMIT, MODEL_USAGE_MODEL_WIDTH, MODEL_USAGE_SESSION_LIMIT, MODEL_USAGE_TOKEN_WIDTH, MODEL_USAGE_VISIBLE_CEILING, PRESET_MARKER, RUNNING_JOBS_CEILING, SIDEBAR_REFRESH_EVENTS, SIDEBAR_WAITING_LABEL, SPEND_30D_LABEL, SPEND_30D_MS, SPEND_LINE_SEPARATOR, SPEND_PROBE_TOLERANCE_MS, SPEND_PROBE_WINDOW_MS, SPEND_REFRESH_DEBOUNCE_MS, SPEND_TODAY_LABEL, TODO_TEXT_WIDTH, TODO_VISIBLE_CEILING, UNKNOWN_AGENT, agentKey, buildDispatchBlock, cacheHitPercent, cacheHitRate, ceilingModelUsage, ceilingTodoItems, cellWidth, childAgentRowText, classifyDispatchKind, classifyToolPart, collectChildAgentUsage, collectCockpitChildren, collectCockpitTelemetry, collectDispatch, collectModelUsage, collectSubagentCalls, collectWarmupTargets, completedSummaryText, computeContextUsage, computeSubagentSpend, contextBar, contextBarFilled, contextBlockRows, contextPerformanceLine, contextProgressColor, contextSpendLine, contextSpendLines, contextUsageTone, countGitChanges, countSessionCompactions, countToolCalls, countUserTurns, createDispatchPanelModel, createFooterModel, createSidebarModel, plugin as default, defaultGitExec, delegationStateFromOutcome, delegationStateFromStatus, detectDelegationCompletions, dispatchAgentText, dispatchElapsed, dispatchHeaderSummary, dispatchKindFromAgent, dispatchKindFromPrefix, dispatchKindSuffix, dispatchModelText, dispatchPanelCell, dispatchPanelDetail, dispatchPanelFooter, dispatchPanelHeader, dispatchPanelKeymapLayer, dispatchPanelLayout, dispatchPanelMarker, dispatchPanelRangeText, dispatchPanelRowText, dispatchPanelRows, dispatchPanelRule, dispatchPanelTitle, dispatchPanelWindow, dispatchTokenLine, dispatchTokens, dispatchTotalCost, enrichDispatchEntries, extractChildActivity, extractCompactionInfo, extractTokenAnatomy, failedSuffixText, formatCompactionBadge, formatContextWindow, formatDispatchCost, formatDispatchDuration, formatGitChanges, formatGitSnapshot, formatRunningJobLine, formatRunningJobsSummary, formatSpendUSD, formatSpent, formatSubagentSpendLine, formatTokenAnatomyLine, formatTokenAnatomySplit, formatTokenCount, formatToolCallLine, formatToolDomainLine, formatTurnCostLine, formatTurnCostUSD, formatTurnsBadge, formatUsageCost, formatUsageTokens, gitProbeAllowed, hiddenChildAgentsText, hiddenModelUsageText, hiddenTodoText, isTodoStatus, isValidSessionID, lastAssistantWithTokens, latestTodoItems, latestTurnCost, messageTokensTotal, modelRefID, modelUsageRowLines, modelUsageRowText, modelUsageRows, navigateToSession, normalizeSessionStats, normalizeTokenCounters, openDispatchPanel, openTodoPanel, orderDispatchEntries, orderTodoItems, padCell, parseGitAheadBehind, parseGitStatusPorcelain, parsePresetOverrides, parseTodoItems, performDispatchPanelAction, presetFromEnv, presetHeaderLine, providerIDFromModels, providerIDFromRef, readGitSnapshot, readRunningJobs, resetSpendUnit, resolveActiveModelRef, resolveActivePresetForTui, resolveContextLimit, resolveGateStatus, resolveModelContextSnapshot, resolvePromptHints, resolvedSpendUnit, runDispatchPanelCommand, runningChildRowText, shortModelID, shortSessionID, sidebarMoneyLines, sidebarPlaceholder, sidebarTextLines, spendWindows, spinnerFrame, startOfLocalDay, statsCost, statsRangeMatches, summarizeToolDomains, toDelegationView, toDispatchEntry, todoRowText, todoTone, transcriptWindow, truncateLabel, turnTokensPerSecond, withBlockSpacers };
 
 //# sourceMappingURL=tui.js.map

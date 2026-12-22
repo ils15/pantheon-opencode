@@ -300,9 +300,7 @@ export const ORDER_ENVELOPE_KEYS: ReadonlySet<string> = new Set([
 ])
 
 export type JevOrderBuildFailure =
-  | 'ORDER_INPUT_INVALID'
-  | 'ORDER_CANDIDATE_INVALID'
-  | 'STATE_INVALID'
+  'ORDER_INPUT_INVALID' | 'ORDER_CANDIDATE_INVALID' | 'STATE_INVALID'
 
 export type JevOrderBuildDetail = 'ORDER_CANDIDATE_COUNT_RANGE'
 

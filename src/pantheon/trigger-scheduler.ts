@@ -63,11 +63,7 @@ import type { GateReserveResult } from './policy-gates.ts'
 
 /** Bus events a schedule may react to (the PR6 reactive seam). */
 export type ScheduleTriggerEvent =
-  | 'board:message'
-  | 'step:unlocked'
-  | 'job:terminal'
-  | 'review:verdict'
-  | 'swarm:stall:detected'
+  'board:message' | 'step:unlocked' | 'job:terminal' | 'review:verdict' | 'swarm:stall:detected'
 
 export type ScheduleActionRisk = 'normal' | 'destructive' | 'high-risk'
 

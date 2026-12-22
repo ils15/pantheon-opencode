@@ -19,10 +19,7 @@ export const COMMAND_AUTOROUTING_POLICY_VERSION = 'command-autorouting/v1'
 
 export type CouncilTierHint = 'council' | 'teamwork'
 export type CommandGateStatus =
-  | 'none'
-  | 'review_required'
-  | 'human_approval_required'
-  | 'unresolved'
+  'none' | 'review_required' | 'human_approval_required' | 'unresolved'
 
 export interface CommandOverrideSignal {
   kind: 'keyword-override'

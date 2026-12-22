@@ -60,8 +60,7 @@ export type ReservationResult =
 
 export type ReservationDenialReason = Extract<ReservationResult, { status: 'denied' }>['reason']
 export type AdmissionCheckResult =
-  | { status: 'eligible' }
-  | { status: 'denied'; reason: ReservationDenialReason }
+  { status: 'eligible' } | { status: 'denied'; reason: ReservationDenialReason }
 
 export type PeriodConfirmationResult =
   | { status: 'confirmed'; activePeriod: string }

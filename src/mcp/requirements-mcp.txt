@@ -3,7 +3,7 @@
 # Update deliberately via: pip install -U <pkg> && pip freeze | grep -iE '^(mcp|fastmcp|pyyaml|httpx)=='
 # Memory search is FTS5 (SQLite stdlib): sqlite-vec and fastembed were removed
 # with the vector pipeline — the server no longer imports either.
-mcp==2.3.0
+mcp==2.4.0
 fastmcp==4.2.10
 pydantic==2.14.4
 pydantic-settings==2.16.4

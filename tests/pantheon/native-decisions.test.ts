@@ -31,9 +31,9 @@ const packageManifest = JSON.parse(
 // must re-measure the host surface, not just edit the literal: `npm run
 // typecheck` proves `Context['experimental']['generate'].decisions` survived,
 // and the field notes in src/pantheon/decision-points/ name the build each
-// measured behavior came from. `@opencode/plugin@2.4.1` keeps the method and
+// measured behavior came from. `@opencode/plugin@2.6.6` keeps the method and
 // its schema; the 2.2.5 measurements remain the last recorded field evidence.
-assert.equal(packageManifest.devDependencies?.['@opencode/plugin'], '2.4.1')
+assert.equal(packageManifest.devDependencies?.['@opencode/plugin'], '2.6.6')
 
 const event = {
   sessionID: 'ses_current',

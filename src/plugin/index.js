@@ -3579,7 +3579,7 @@ async function appendBoardMessage(workspaceDir, input) {
 function readBoardMessages(workspaceDir, filter = {}) {
   const filePath = resolveBoardMessagesPath(workspaceDir, false);
   const all = readAllMessagesSync(filePath);
-  const head = all.reduce((max, m) => m.seq > max ? m.seq : max, 0);
+  const head = all.reduce((max, m) => Math.max(m.seq, max), 0);
   const seqSet = Array.isArray(filter.seqs) && filter.seqs.length > 0 ? new Set(filter.seqs.filter((n) => Number.isInteger(n) && n >= 1)) : null;
   const mentionTarget = typeof filter.mention === "string" && filter.mention.trim() ? normalizeAgentToken(filter.mention) : void 0;
   const channelFilter = typeof filter.channel === "string" && filter.channel.trim() ? filter.channel.trim() : void 0;
@@ -3604,7 +3604,7 @@ function readBoardMessages(workspaceDir, filter = {}) {
 function getBoardStatus(workspaceDir, board = getSharedBoard()) {
   const filePath = resolveBoardMessagesPath(workspaceDir, false);
   const all = readAllMessagesSync(filePath);
-  const head = all.reduce((max, m) => m.seq > max ? m.seq : max, 0);
+  const head = all.reduce((max, m) => Math.max(m.seq, max), 0);
   const channelHeaders = listBoardChannels(workspaceDir);
   const threadMap = /* @__PURE__ */ new Map();
   for (const hdr of channelHeaders) {

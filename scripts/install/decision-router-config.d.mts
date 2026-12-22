@@ -1,7 +1,5 @@
 export type UserDecisionRouterProvider =
-  | 'openrouter-jev'
-  | 'opencode-go-jev'
-  | 'opencode-console-jev'
+  'openrouter-jev' | 'opencode-go-jev' | 'opencode-console-jev'
 
 export type UserDecisionRouterCandidate = {
   provider: UserDecisionRouterProvider

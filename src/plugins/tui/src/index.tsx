@@ -3577,15 +3577,7 @@ export function dispatchPanelRows(
 
 /** Panel action, one per command. */
 export type DispatchPanelAction =
-  | 'up'
-  | 'down'
-  | 'home'
-  | 'end'
-  | 'pageup'
-  | 'pagedown'
-  | 'toggle'
-  | 'fullscreen'
-  | 'close'
+  'up' | 'down' | 'home' | 'end' | 'pageup' | 'pagedown' | 'toggle' | 'fullscreen' | 'close'
 
 /** One namespaced command: stable id, explicit binding, and the action it runs. */
 export type DispatchPanelCommandSpec = {
