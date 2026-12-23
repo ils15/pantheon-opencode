@@ -13,6 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+### Changed
+- **tui** — the Desktop Cockpit now points to the `server-rpc` permission for its opt-in writes, not the broader `server-write`; neither is requested yet
+
 ## [v2.10.0] - 2026-12-22
 
 ### 🆕 What's New

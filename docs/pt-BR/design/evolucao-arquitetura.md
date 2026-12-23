@@ -196,7 +196,7 @@ Princípios, válidos para as duas:
 | Papel | Operar a missão pelo teclado e por SSH | Acompanhar e abrir conversas |
 | Pronto em rascunho | Cabeçalho e rodapé fixos, rolagem, `o` e `w`, conferido de 50x18 a 140x44 | Subagentes ao vivo, cartão de espera, abas e tabela nativas |
 | Próximo | `NO_COLOR` e modo ASCII, idioma único por tela, motivo da rota | Validar no Desktop real, painel da missão |
-| Depois do registro único | Pausar, cancelar e reatribuir | As mesmas ações, com a permissão `server-write` |
+| Depois do registro único | Pausar, cancelar e reatribuir | As mesmas ações, com a permissão `server-rpc` |
 
 O painel da missão (Mission Control) só deve crescer depois do registro único. Antes disso ele mostraria estados que discordam.
 

@@ -12,10 +12,12 @@ description = "Pantheon Desktop cockpit: read-only Team, Board, Runs, Steps and 
 entry = "init.js"
 # network: GET /snapshot from the loopback headless cockpit endpoint (read-only path).
 # The pantheon.bridge server RPC is registered server-side via RpcDomain.register
-# with feature-detect (no-op on old hosts), but host server-write capability is
+# with feature-detect (no-op on old hosts), but host server-rpc capability is
 # intentionally NOT declared here yet pending real OpenCode Desktop v2.6.0
 # validation (manual gate, a confirmar). RPC writes stay disabled by default:
-# opting in later requires cockpitRpc=true AND adding/approving server-write.
+# opting in later requires cockpitRpc=true AND adding/approving server-rpc,
+# never the broader server-write, which also covers device pairing and sending
+# composer attachments.
 capabilities = ["network"]
 authors = ["ils15"]
 homepage = "https://github.com/ils15/pantheon-opencode"

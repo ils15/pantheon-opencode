@@ -187,10 +187,10 @@ superfícies no contrato `ctx.Add*`/`ui.*`:
   via `RpcDomain.register` com feature-detect (no-op em hosts antigos;
   `snapshot`/`postBoardMessage`/`saveSettings`/`runAction`). Escritas da GUI
   continuam **desabilitadas por padrão**: exigem `cockpitRpc: true` explícito, a
-  capability `server-write` do host (intencionalmente não declarada ainda
+  capability `server-rpc` do host (intencionalmente não declarada ainda
   enquanto a validação no Desktop v2.6.0 real estiver pendente; IDs de RPC são
   globais do host) e um probe de ponte bem-sucedido. A aprovação da capability
-  `server-write` do host é o único portão — não existe auth do Pantheon — e o
+  `server-rpc` do host é o único portão — não existe auth do Pantheon — e o
   endpoint loopback é somente GET/HEAD, então escritas falham fechadas. Prefs da
   janela ficam no `Store` do host (`prefs`); o `saveSettings` do servidor
   persiste uma cópia separada permitida (`tab`, `locale`, `full`) em plugin
