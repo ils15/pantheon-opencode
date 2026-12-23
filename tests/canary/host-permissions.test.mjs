@@ -59,10 +59,12 @@ const hashline = {
 }
 const ast = {
   name: 'ast_rewrite',
+  path: 'ast.rewrite',
   input: { pattern: 'foo($A)', replacement: 'bar($A)', path: 't.js' },
 }
 const forge = {
   name: 'pantheon_agent_forge',
+  path: 'pantheon.agent_forge',
   input: { action: 'create', name: 'probe-x', archetype: 'backend' },
 }
 const rule = (action, resource, effect) => ({ action, resource, effect })
@@ -143,7 +145,7 @@ async function startModel(call) {
       : {
           name: 'execute',
           arguments: JSON.stringify({
-            code: `return await tools.${call.name}(${JSON.stringify(call.input)})`,
+            code: `return await tools.${call.path ?? call.name}(${JSON.stringify(call.input)})`,
           }),
         }
     const delta = act
