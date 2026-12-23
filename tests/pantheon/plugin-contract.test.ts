@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -740,6 +741,85 @@ async function main(): Promise<void> {
       sourceDirRegistered?.endsWith('skills'),
       `expected SkillDraft.source directory registration, got ${sourceDirRegistered}`,
     )
+  })
+
+  test('bundled skills keep their full description and drop the frontmatter from the body', async () => {
+    const added = new Map<string, { description: string; content: string }>()
+    await plugin.setup(
+      makeBaseContext({
+        skill: {
+          transform: async (callback: (draft: never) => void) => {
+            callback({
+              add: (skill: { id: string; description: string; content: string }) => {
+                added.set(skill.id, skill)
+              },
+            } as never)
+            return { dispose: async () => {} }
+          },
+        },
+      }) as never,
+    )
+    // The apostrophes in this description used to cut it at "asks for".
+    assert.match(added.get('agent-forge')?.description ?? '', /wants a specialist the roster lacks/)
+    for (const [id, skill] of added) assert.match(skill.content, /^#/, `${id} body`)
+  })
+
+  test('a Pantheon agent is denied exactly the bundled skills its roster entry does not grant', async () => {
+    type Rule = { action: string; resource: string; effect: string }
+    const workspace = mkdtempSync(join(tmpdir(), 'pantheon-skill-grants-'))
+    const own = join(workspace, '.agents', 'skills', 'security-hardening')
+    mkdirSync(own, { recursive: true })
+    writeFileSync(join(own, 'SKILL.md'), '---\nname: security-hardening\n---\n# mine\n')
+    const agents = new Map<string, { id: string; permissions: Rule[] }>()
+    try {
+      await plugin.setup(
+        makeBaseContext({
+          location: { directory: workspace },
+          agent: {
+            transform: async (callback: (draft: never) => void) => {
+              callback({
+                list: () => [],
+                update: (id: string, update: (agent: never) => void) => {
+                  const agent = agents.get(id) ?? {
+                    id,
+                    permissions: [{ action: '*', resource: '*', effect: 'allow' }],
+                  }
+                  agents.set(id, agent)
+                  update(agent as never)
+                },
+              } as never)
+              return { dispose: async () => {} }
+            },
+          },
+        }) as never,
+      )
+      const roster = JSON.parse(
+        readFileSync(new URL('../../src/agents/roster.json', import.meta.url), 'utf8'),
+      ).agents as Record<string, { skills: string[] }>
+      const bundled = readdirSync(new URL('../../src/skills', import.meta.url), {
+        withFileTypes: true,
+      })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => entry.name)
+      for (const [id, entry] of Object.entries(roster)) {
+        const rules = agents.get(id)?.permissions ?? []
+        assert.deepEqual(rules[0], { action: '*', resource: '*', effect: 'allow' }, id)
+        assert.deepEqual(
+          rules
+            .slice(1)
+            .map((rule) => `${rule.action}:${rule.resource}:${rule.effect}`)
+            .sort(),
+          bundled
+            // The workspace has its own copy of this one, so it is never denied.
+            .filter((skill) => skill !== 'security-hardening' && !entry.skills.includes(skill))
+            .map((skill) => `skill:${skill}:deny`)
+            .sort(),
+          id,
+        )
+      }
+    } finally {
+      rmSync(workspace, { recursive: true, force: true })
+    }
   })
 
   test('transform registration rejection does not abort setup or later hook registration', () => {

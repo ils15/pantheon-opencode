@@ -58,8 +58,7 @@ cited.
   the index (`src/skills/README.md`), then run `node scripts/update-skills-lock.mjs`.
 - Grants: `agents.<id>.skills` in `src/agents/roster.json` is the single source of the
   grant list (rendered into agent frontmatter, mirrored in `src/routing.yml`, pinned by
-  `tests/agent-skills-contract.test.mjs`). It is governance metadata, not a runtime
-  filter: `transformSkills` (`src/plugin.ts`) registers every installed skill for every
-  agent, so an agent can load a skill its frontmatter does not list.
+  `tests/agent-skills-contract.test.mjs`). It is enforced: `transformAgents`
+  (`src/plugin.ts`) denies each Pantheon agent the bundled skills it is not granted.
 - Capture the friction through `reflect` first; if the artifact is an agent
   (not a skill), route to `agent-forge` instead.

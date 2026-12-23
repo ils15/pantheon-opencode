@@ -13,6 +13,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+### Changed
+- **agents** — each Pantheon agent lists and loads only the bundled skills it is granted; Apollo's prompt is about 4,900 characters shorter
+- **agents** — your own skills are never hidden, you can still invoke any skill, and a `skill` allow rule in your config wins
+
+### Fixed
+- **plugin** — skill descriptions with an apostrophe are no longer cut, as in `agent-forge`
+- **plugin** — loading a bundled skill no longer puts its frontmatter in the conversation
+
 ## [v2.10.0] - 2026-12-22
 
 ### 🆕 What's New

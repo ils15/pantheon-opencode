@@ -254,6 +254,7 @@ import { evaluateReproductionGate } from './pantheon/reproduction-gate.ts'
 import { getSharedBoard } from './pantheon/shared-board.ts'
 import { createV2ShellHooks, type V2ShellRunner } from './pantheon/shell-hooks.ts'
 import { checkShellWriteLease } from './pantheon/shell-write-guard.ts'
+import { extractSkillMetadata, scanInstalledSkills } from './pantheon/skill-search-tool.ts'
 import {
   createStepHookAdapter,
   registerStepHook,
@@ -1051,6 +1052,7 @@ function transformAgents(draft: AgentDraft): void {
       /* fail-open: older hosts may not expose agent removal */
     }
 
+    const bundledSkills = bundledSkillIds()
     // Auto-provision any missing Pantheon agents (for single-command plugin add installs)
     for (const [id, def] of Object.entries(provisioned)) {
       if (!seenIds.has(id) && typeof draft.update === 'function') {
@@ -1076,6 +1078,7 @@ function transformAgents(draft: AgentDraft): void {
                 req.body.reasoning_effort = def.reasoning_effort
               }
             }
+            denyUngrantedSkills(current.permissions, def.skills, bundledSkills)
             const override = rosterOverrides[canonicalAgentName(id)]
             if (override) {
               applyModelOverride(current as { id: string; model?: unknown }, override)
@@ -1445,24 +1448,33 @@ function resolveCanonicalSkillsDir(): string | undefined {
   return undefined
 }
 
-function parseSkillFrontmatter(
-  content: string,
-  fallbackId: string,
-): {
-  name: string
-  description: string
-} {
-  let name = fallbackId
-  let description = `Pantheon ${fallbackId} skill`
-  const fmMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---/)
-  const yaml = fmMatch?.[1]
-  if (yaml) {
-    const nameMatch = yaml.match(/^name:\s*["']?([^"'\r\n]+)["']?/m)
-    if (nameMatch?.[1]) name = nameMatch[1].trim()
-    const descMatch = yaml.match(/^description:\s*["']?([^"'\r\n]+)["']?/m)
-    if (descMatch?.[1]) description = descMatch[1].trim()
+/**
+ * Bundled skill ids, minus any the user or project defines under the same id:
+ * that copy is theirs, and no roster grant applies to it. Read from disk
+ * because the host runs every agent transform before the skill ones.
+ */
+function bundledSkillIds(): string[] {
+  return [...scanInstalledSkills(activeHostWorkspaceDir ?? process.cwd()).values()]
+    .filter((skill) => skill.scope === 'internal')
+    .map((skill) => skill.id)
+}
+
+/**
+ * Hide from a Pantheon agent the bundled skills its roster entry does not
+ * grant. The host lists every skill an agent may use in that agent's system
+ * prompt and drops denied ones. It applies the user's own `permissions` after
+ * this transform, so a user rule can grant any of them back.
+ */
+function denyUngrantedSkills(
+  permissions: unknown,
+  granted: unknown,
+  bundled: readonly string[],
+): void {
+  if (!Array.isArray(permissions) || !Array.isArray(granted)) return
+  for (const id of bundled) {
+    if (granted.includes(id)) continue
+    permissions.push({ action: 'skill', resource: id, effect: 'deny' })
   }
-  return { name, description }
 }
 
 function transformSkills(draft: SkillDraft): void {
@@ -1497,14 +1509,16 @@ function transformSkills(draft: SkillDraft): void {
         try {
           // User/project skills already registered take precedence over bundled defaults.
           if (typeof editor.get === 'function' && editor.get(skillId)) continue
-          const content = readFileSync(skillMdPath, 'utf8')
-          const { name, description } = parseSkillFrontmatter(content, skillId)
+          const raw = readFileSync(skillMdPath, 'utf8')
+          const { name, description } = extractSkillMetadata(raw, skillId)
           editor.add({
             id: skillId,
             name,
             description,
             path: skillMdPath,
-            content,
+            // The host's own loader passes the body only; the frontmatter is
+            // already carried by the fields above.
+            content: raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n+/, ''),
           })
         } catch {
           /* ignore individual skill collision/malformed file */
