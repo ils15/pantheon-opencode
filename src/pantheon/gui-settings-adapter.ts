@@ -11,7 +11,7 @@
  *   declared in `src/routing.yml`.
  */
 
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { load as loadYaml } from 'js-yaml'
 import {
@@ -22,8 +22,13 @@ import {
   updateUserDecisionRouterConfig,
   writeUserDecisionRouterConfig,
 } from '../../scripts/install/decision-router-config.mjs'
-import { writeFileAtomically } from '../../scripts/install/verify.mjs'
 import { type EffectiveOverrides, parseOverridesFile } from './behavior-overrides.ts'
+
+function writeOverridesAtomically(targetPath: string, content: string): void {
+  const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`
+  writeFileSync(tmpPath, content, { encoding: 'utf8', mode: 0o600 })
+  renameSync(tmpPath, targetPath)
+}
 
 export const GUI_SETTINGS_SECTIONS = Object.freeze([
   'gates',
@@ -291,7 +296,7 @@ export function applyGuiSettingsPatch(
     try {
       const overrideDir = dirname(current.overridePath)
       mkdirSync(overrideDir, { recursive: true, mode: 0o700 })
-      writeFileAtomically(current.overridePath, `${JSON.stringify(nextEntries, null, 2)}\n`)
+      writeOverridesAtomically(current.overridePath, `${JSON.stringify(nextEntries, null, 2)}\n`)
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }

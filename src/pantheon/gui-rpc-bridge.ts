@@ -913,23 +913,23 @@ function createReadSettingsHandler(deps: GuiRpcHandlerDependencies): GuiRpcHandl
     const reader =
       deps.readSettings ?? ((workspaceDir: string) => readGuiSettingsSnapshot({ workspaceDir }))
     const snapshot = reader(deps.workspaceDir)
-    return okEnvelope(200, snapshot)
+    return okEnvelope(snapshot)
   }
 }
 
 function createApplySettingsHandler(deps: GuiRpcHandlerDependencies): GuiRpcHandler {
   return async (input: unknown) => {
     if (!isRecord(input)) {
-      return failEnvelope(400, 'invalid_settings_patch')
+      return errorEnvelope(400, 'invalid_settings_patch')
     }
     const applier =
       deps.applySettings ??
       ((workspaceDir: string, patch: unknown) => applyGuiSettingsPatch(patch, { workspaceDir }))
     const result = applier(deps.workspaceDir, input)
     if (!result.ok) {
-      return failEnvelope(400, result.error)
+      return errorEnvelope(400, result.error)
     }
-    return okEnvelope(200, result.snapshot)
+    return okEnvelope(result.snapshot)
   }
 }
 

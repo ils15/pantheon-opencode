@@ -24069,9 +24069,14 @@ import { isAbsolute as isAbsolute8, join as join25, relative as relative8, resol
 import { DatabaseSync as DatabaseSync4 } from "node:sqlite";
 
 // src/pantheon/gui-settings-adapter.ts
-import { existsSync as existsSync24, mkdirSync as mkdirSync13, readFileSync as readFileSync23 } from "node:fs";
+import { existsSync as existsSync24, mkdirSync as mkdirSync13, readFileSync as readFileSync23, renameSync as renameSync6, writeFileSync as writeFileSync10 } from "node:fs";
 import { dirname as dirname16, join as join24 } from "node:path";
 import { load as loadYaml } from "js-yaml";
+function writeOverridesAtomically(targetPath, content) {
+  const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
+  writeFileSync10(tmpPath, content, { encoding: "utf8", mode: 384 });
+  renameSync6(tmpPath, targetPath);
+}
 var GUI_SETTINGS_SECTIONS = Object.freeze([
   "gates",
   "decisionRouter",
@@ -24254,7 +24259,7 @@ function applyGuiSettingsPatch(rawPatch, options) {
     try {
       const overrideDir = dirname16(current.overridePath);
       mkdirSync13(overrideDir, { recursive: true, mode: 448 });
-      writeFileAtomically(current.overridePath, `${JSON.stringify(nextEntries, null, 2)}
+      writeOverridesAtomically(current.overridePath, `${JSON.stringify(nextEntries, null, 2)}
 `);
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
@@ -24901,20 +24906,20 @@ function createReadSettingsHandler(deps) {
   return async () => {
     const reader = deps.readSettings ?? ((workspaceDir) => readGuiSettingsSnapshot({ workspaceDir }));
     const snapshot = reader(deps.workspaceDir);
-    return okEnvelope(200, snapshot);
+    return okEnvelope(snapshot);
   };
 }
 function createApplySettingsHandler(deps) {
   return async (input) => {
     if (!isRecord19(input)) {
-      return failEnvelope(400, "invalid_settings_patch");
+      return errorEnvelope(400, "invalid_settings_patch");
     }
     const applier = deps.applySettings ?? ((workspaceDir, patch) => applyGuiSettingsPatch(patch, { workspaceDir }));
     const result = applier(deps.workspaceDir, input);
     if (!result.ok) {
-      return failEnvelope(400, result.error);
+      return errorEnvelope(400, result.error);
     }
-    return okEnvelope(200, result.snapshot);
+    return okEnvelope(result.snapshot);
   };
 }
 function createGuiRpcHandlers(deps) {
@@ -25266,7 +25271,7 @@ import { resolve as resolve25 } from "node:path";
 
 // src/pantheon/trigger-scheduler.ts
 import { randomUUID as randomUUID5 } from "node:crypto";
-import { existsSync as existsSync26, mkdirSync as mkdirSync15, readFileSync as readFileSync24, renameSync as renameSync6, rmSync as rmSync6, writeFileSync as writeFileSync10 } from "node:fs";
+import { existsSync as existsSync26, mkdirSync as mkdirSync15, readFileSync as readFileSync24, renameSync as renameSync7, rmSync as rmSync6, writeFileSync as writeFileSync11 } from "node:fs";
 import { dirname as dirname17, join as join27, resolve as resolve24 } from "node:path";
 var SCHEDULES_SCHEMA_VERSION = 1;
 var ScheduleStoreCorruptError = class extends Error {
@@ -25327,13 +25332,13 @@ var ScheduleStore = class {
     mkdirSync15(dir, { recursive: true });
     const tmpPath = join27(dir, `.schedules.json.tmp-${process.pid}-${randomUUID5()}`);
     try {
-      writeFileSync10(
+      writeFileSync11(
         tmpPath,
         `${JSON.stringify({ version: SCHEDULES_SCHEMA_VERSION, schedules }, null, 2)}
 `,
         "utf8"
       );
-      renameSync6(tmpPath, this.filePath);
+      renameSync7(tmpPath, this.filePath);
     } catch (err) {
       try {
         rmSync6(tmpPath, { force: true });
@@ -30495,10 +30500,10 @@ import {
   mkdirSync as mkdirSync17,
   readdirSync as readdirSync8,
   readFileSync as readFileSync28,
-  renameSync as renameSync7,
+  renameSync as renameSync8,
   statSync as statSync9,
   unlinkSync as unlinkSync5,
-  writeFileSync as writeFileSync11
+  writeFileSync as writeFileSync12
 } from "node:fs";
 import { readFile as readFile4, unlink as unlink3 } from "node:fs/promises";
 import { homedir as homedir6, tmpdir as tmpdir2 } from "node:os";
@@ -30882,9 +30887,9 @@ function decodeDataUrlImage(dataUrl) {
 function writeFileAtomicSync(filePath, data) {
   const tempPath = `${filePath}.tmp-${process.pid}`;
   try {
-    writeFileSync11(tempPath, data, { mode: 384 });
+    writeFileSync12(tempPath, data, { mode: 384 });
     chmodSync4(tempPath, 384);
-    renameSync7(tempPath, filePath);
+    renameSync8(tempPath, filePath);
   } catch (err) {
     try {
       unlinkSync5(tempPath);
@@ -33033,7 +33038,7 @@ import {
   readFileSync as readFileSync30,
   realpathSync as realpathSync14,
   rmSync as rmSync7,
-  writeFileSync as writeFileSync12
+  writeFileSync as writeFileSync13
 } from "node:fs";
 import { homedir as homedir8 } from "node:os";
 import { join as join36, resolve as resolve29, sep as sep13 } from "node:path";
@@ -33568,7 +33573,7 @@ function createAgentForgeTool(fallbackDir, permission) {
             ...mcpCheck.mcpTools ? { mcpTools: mcpCheck.mcpTools } : {}
           });
           await authorize(formatAgentPath(scope, agentsDir, `${name}.md`));
-          writeFileSync12(filePath, markdown, {
+          writeFileSync13(filePath, markdown, {
             encoding: "utf8",
             flag: input.overwrite === true ? "w" : "wx"
           });
@@ -33596,7 +33601,7 @@ function createAgentForgeTool(fallbackDir, permission) {
 }
 
 // src/pantheon/ast-tools.ts
-import { readdirSync as readdirSync10, readFileSync as readFileSync31, statSync as statSync10, writeFileSync as writeFileSync13 } from "node:fs";
+import { readdirSync as readdirSync10, readFileSync as readFileSync31, statSync as statSync10, writeFileSync as writeFileSync14 } from "node:fs";
 import { extname as extname3, join as join37, relative as relative9, resolve as resolve30 } from "node:path";
 
 // src/pantheon/utf8-file.ts
@@ -34023,7 +34028,7 @@ function createAstTools(fallbackDir, editPermission) {
           }
           updated += original.slice(cursor);
           if (!dryRun && updated !== original) {
-            writeFileSync13(f, updated, "utf8");
+            writeFileSync14(f, updated, "utf8");
           }
           if (updated !== original) filesModified.push(rel);
         }
@@ -34561,7 +34566,7 @@ import { homedir as homedir10 } from "node:os";
 import { join as join40 } from "node:path";
 
 // src/plugins/tui/src/model-pricing.ts
-import { existsSync as existsSync33, mkdirSync as mkdirSync20, readFileSync as readFileSync33, renameSync as renameSync8, writeFileSync as writeFileSync14 } from "node:fs";
+import { existsSync as existsSync33, mkdirSync as mkdirSync20, readFileSync as readFileSync33, renameSync as renameSync9, writeFileSync as writeFileSync15 } from "node:fs";
 import { homedir as homedir9 } from "node:os";
 import { dirname as dirname20, join as join39 } from "node:path";
 var MODELS_DEV_URL = "https://models.dev/api.json";
@@ -34717,9 +34722,9 @@ function writePricingCache(cachePath, catalog) {
   const temp = `${cachePath}.tmp-${process.pid}`;
   try {
     mkdirSync20(dirname20(cachePath), { recursive: true });
-    writeFileSync14(temp, `${JSON.stringify(catalog)}
+    writeFileSync15(temp, `${JSON.stringify(catalog)}
 `, "utf8");
-    renameSync8(temp, cachePath);
+    renameSync9(temp, cachePath);
     return true;
   } catch {
     return false;
