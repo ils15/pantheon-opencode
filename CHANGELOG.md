@@ -34,6 +34,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **plugin** — the goal loop (`options.goal_loop`, now ignored): nothing ever started it. Use OpenCode's `/goal <objective>`; the `goal_*` tools stay
 - **plugin** — the idle todo enforcer and `PANTHEON_TODO_ENFORCER`: OpenCode 2.x lacks the session methods it needed
 - **tui** — the auto-continue, persisted-goals and idle-todo rows in `/pantheon-settings`
+### Fixed
+- **pantheon** — startup cleanup moves skills, agents and commands that share a bundled name to `.pantheon/backups` instead of deleting them
+- **pantheon** — when that backup cannot be made, the file now stays where it is
 
 ## [v2.10.0] - 2026-12-22
 

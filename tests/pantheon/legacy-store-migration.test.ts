@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   utimesSync,
@@ -601,4 +602,46 @@ test('ensureLegacyStoresMigratedOnce batches 4000 global rows, writes stamp fast
     assert.equal(countRow.cnt, 4001)
     assert.equal(extraRow?.value, 'val-extra')
   })
+})
+
+test('a user skill, agent or command that shares a bundled name is moved to backups, not deleted', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pantheon-migration-user-assets-'))
+  try {
+    const own = {
+      'skills/tdd-with-agents/SKILL.md': '# my own skill',
+      'skills/tdd-with-agents/notes.md': 'my notes',
+      'agents/zeus.md': '---\ndescription: my own zeus\n---\nmine',
+      'prompts/zeus.md': '---\ndescription: my own prompt\n---\nalso mine',
+      'commands/pantheon.md': '---\ndescription: my own command\n---\n',
+    }
+    for (const [file, content] of Object.entries(own)) {
+      writeFixtureFile(join(root, '.opencode', file), content)
+    }
+    migrateLegacyStoresAndPurgeStale(root, { cleanCopiedInstallArtifacts: true })
+
+    const backups = join(root, '.opencode', '.pantheon', 'backups')
+    const stamps = readdirSync(backups)
+    for (const [file, content] of Object.entries(own)) {
+      assert.equal(existsSync(join(root, '.opencode', file)), false, `${file} still in place`)
+      const copies = stamps.map((stamp) => join(backups, stamp, file)).filter(existsSync)
+      assert.equal(copies.length, 1, `${file} has no backup`)
+      assert.equal(readFileSync(copies[0] as string, 'utf8'), content)
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('without a possible backup, a user skill with a bundled name stays where it is', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pantheon-migration-no-backup-'))
+  try {
+    const skill = join(root, '.opencode', 'skills', 'codemap', 'SKILL.md')
+    writeFixtureFile(skill, '# mine')
+    // A file where the backup directory should go makes every backup fail.
+    writeFixtureFile(join(root, '.opencode', '.pantheon', 'backups'), 'not a directory')
+    migrateLegacyStoresAndPurgeStale(root, { cleanCopiedInstallArtifacts: true })
+    assert.equal(readFileSync(skill, 'utf8'), '# mine')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })
