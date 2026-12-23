@@ -398,3 +398,279 @@ test('plugin sources exist as plain CommonJS and the hostile snapshot test fixtu
   assert.match(bridgeSource, /function normalizeSnapshot/)
   assert.match(bridgeSource, /LIMITS/)
 })
+
+test('renderRuns supports list, tree, cards, and timeline modes safely on hostile workers', () => {
+  const hostileWorkers = [
+    null,
+    42,
+    'bad',
+    {
+      id: 'w-a',
+      parentId: 'w-b',
+      title: 'Cycle A',
+      agent: 'athena',
+      model: 'claude',
+      status: 'busy',
+      depth: -3,
+      cost: 'free',
+      tokens: { input: -1, output: 'x', total: Number.POSITIVE_INFINITY },
+      created: 'yesterday',
+      updated: {},
+      elapsedMs: -10,
+    },
+    {
+      id: 'w-b',
+      parentId: 'w-a',
+      title: 'Cycle B',
+      agent: 'hermes',
+      model: 'gpt',
+      status: 'waiting-permission',
+      depth: 1,
+      cost: 0.05,
+      tokens: { input: 100, output: 200, total: 300 },
+      created: 1000,
+      updated: 4000,
+      elapsedMs: null,
+    },
+    {
+      id: 'w-self',
+      parentId: 'w-self',
+      title: 'Self loop',
+      status: 'unknown',
+      depth: 2,
+      cost: null,
+      tokens: null,
+      created: null,
+      updated: null,
+      elapsedMs: null,
+    },
+    {
+      get id() {
+        return 'w-throw'
+      },
+      get parentId() {
+        throw new Error('boom parentId')
+      },
+      get tokens() {
+        throw new Error('boom tokens')
+      },
+      get created() {
+        throw new Error('boom created')
+      },
+    },
+  ]
+
+  for (const mode of ['list', 'tree', 'cards', 'timeline', 'invalid-mode', null, 123]) {
+    const { ui, nodes } = uiMock()
+    const switched = []
+    const opened = []
+    const state = {
+      locale: 'en',
+      tab: 'runs',
+      runsView: mode,
+      workers: hostileWorkers,
+      prefs: {},
+      snapshotState: { status: 'ready', snapshot: baseSnapshot() },
+      artifacts: { status: 'ready', items: [] },
+      bridge: {},
+      actions: {
+        setRunsView: (next) => switched.push(next),
+        openSession: (worker) => opened.push(worker.id),
+      },
+    }
+    assert.doesNotThrow(() => viewModule.renderCockpit(ui, viewMock, state), `mode ${String(mode)}`)
+    const texts = nodes.filter((n) => n.type === 'text').map((n) => String(n.args[0] ?? ''))
+    assert.ok(texts.length > 0)
+    const buttons = nodes.filter((n) => n.type === 'button')
+    const listBtn = buttons.find((b) => b.args[0]?.key === 'runs-view-list')
+    assert.ok(listBtn, 'view switcher must render list button')
+    listBtn.args[0].onPress()
+    assert.deepEqual(switched, ['list'])
+  }
+
+  // Cycle-safe tree ordering visits every valid worker exactly once.
+  const tree = viewModule.buildLocalWorkerTree([
+    { id: 'root', parentId: '', title: 'Root' },
+    { id: 'c1', parentId: 'root', title: 'Child 1' },
+    { id: 'c2', parentId: 'root', title: 'Child 2' },
+    { id: 'gc1', parentId: 'c1', title: 'Grandchild 1' },
+    { id: 'cyc1', parentId: 'cyc2', title: 'Cycle 1' },
+    { id: 'cyc2', parentId: 'cyc1', title: 'Cycle 2' },
+    { id: 'orp', parentId: 'missing', title: 'Orphan' },
+  ])
+  assert.equal(tree.length, 7)
+  assert.equal(new Set(tree.map((e) => e.worker.id)).size, 7)
+  const c1 = tree.find((e) => e.worker.id === 'c1')
+  const c2 = tree.find((e) => e.worker.id === 'c2')
+  const gc1 = tree.find((e) => e.worker.id === 'gc1')
+  const orp = tree.find((e) => e.worker.id === 'orp')
+  assert.equal(c1.prefix, '├─ ')
+  assert.equal(c2.prefix, '└─ ')
+  assert.equal(gc1.prefix, '│  └─ ')
+  assert.equal(orp.orphan, true)
+})
+
+test('renderRuns timeline is truthful when start timestamps are missing vs present', () => {
+  const { ui: uiNoTimes, nodes: noTimeNodes } = uiMock()
+  const baseState = {
+    locale: 'en',
+    tab: 'runs',
+    runsView: 'timeline',
+    prefs: {},
+    snapshotState: { status: 'ready', snapshot: baseSnapshot() },
+    artifacts: { status: 'ready', items: [] },
+    bridge: {},
+    actions: { openSession: () => {} },
+  }
+  viewModule.renderCockpit(uiNoTimes, viewMock, {
+    ...baseState,
+    workers: [
+      {
+        id: 'w1',
+        title: 'No start',
+        status: 'busy',
+        cost: null,
+        updated: 10000,
+        created: null,
+        elapsedMs: null,
+      },
+    ],
+  })
+  const noTimeTexts = noTimeNodes
+    .filter((n) => n.type === 'text')
+    .map((n) => String(n.args[0] ?? ''))
+  assert.ok(noTimeTexts.some((t) => /no start timestamps/i.test(t)))
+  assert.equal(
+    noTimeTexts.some((t) => t.includes('█')),
+    false,
+    'must not fabricate timeline bars without start timestamps',
+  )
+
+  const { ui: uiWithTimes, nodes: withTimeNodes } = uiMock()
+  viewModule.renderCockpit(uiWithTimes, viewMock, {
+    ...baseState,
+    workers: [
+      {
+        id: 'w1',
+        title: 'Alpha',
+        status: 'busy',
+        cost: 0.02,
+        tokens: { input: 500, output: 700, total: 1200 },
+        created: 1000,
+        updated: 6000,
+        elapsedMs: 5000,
+      },
+      {
+        id: 'w2',
+        title: 'Beta',
+        status: 'idle',
+        cost: null,
+        created: 3000,
+        updated: 11000,
+        elapsedMs: 8000,
+      },
+    ],
+  })
+  const withTimeTexts = withTimeNodes
+    .filter((n) => n.type === 'text')
+    .map((n) => String(n.args[0] ?? ''))
+  assert.ok(
+    withTimeTexts.some((t) => t.includes('█')),
+    'real timestamps should render timeline bars',
+  )
+  assert.ok(withTimeTexts.some((t) => /5\.0s|8\.0s/.test(t)))
+
+  // List & cards show real tokens/elapsed badges when present and preserve openSession.
+  for (const mode of ['list', 'cards']) {
+    const { ui, nodes } = uiMock()
+    const opened = []
+    viewModule.renderCockpit(ui, viewMock, {
+      ...baseState,
+      runsView: mode,
+      actions: { openSession: (w) => opened.push(w.id) },
+      workers: [
+        {
+          id: 'w1',
+          title: 'Alpha',
+          agent: 'athena',
+          model: 'sonnet',
+          status: 'busy',
+          depth: 1,
+          cost: 0.02,
+          tokens: { input: 500, output: 700, total: 1200 },
+          elapsedMs: 5000,
+        },
+      ],
+    })
+    const texts = nodes.filter((n) => n.type === 'text').map((n) => String(n.args[0] ?? ''))
+    assert.ok(
+      texts.some((t) => t.includes('1.2k tok') && t.includes('5.0s')),
+      `mode ${mode} telemetry`,
+    )
+    const pressable = nodes.find((n) =>
+      n.type === 'row' || n.type === 'col' ? typeof n.args[0]?.onPress === 'function' : false,
+    )
+    assert.ok(pressable, `mode ${mode} must remain click-to-open`)
+    pressable.args[0].onPress()
+    assert.deepEqual(opened, ['w1'])
+  }
+})
+
+test('renderTeam renders Execution Waves with state glyphs and hostile graph safety', () => {
+  const snapshot = baseSnapshot()
+  snapshot.steps.push(
+    {
+      stepKey: 'T2:api',
+      state: 'in_progress',
+      agent: 'athena',
+      dependsOn: ['T1:schema'],
+      blockedBy: [],
+    },
+    {
+      stepKey: 'T3:ui',
+      state: 'pending',
+      agent: 'aphrodite',
+      dependsOn: ['T2:api'],
+      blockedBy: [],
+    },
+  )
+  snapshot.graph = {
+    waves: [['T1:schema'], ['T2:api', 'T3:ui', null, 42]],
+    ready: ['T3:ui'],
+    unplaced: ['T9:orphan'],
+    cycles: [['T4:a', 'T5:b'], 'T6:self', { steps: ['T7', 'T8'] }, null, 99],
+    dangling: [{ from: 'T3:ui', to: 'T99:missing' }],
+    unmet: {},
+  }
+  const { ui, nodes } = uiMock()
+  const state = {
+    locale: 'en',
+    tab: 'team',
+    workers: [],
+    prefs: {},
+    snapshotState: { status: 'ready', snapshot },
+    artifacts: { status: 'ready', items: [] },
+    bridge: {},
+    actions: {},
+  }
+  assert.doesNotThrow(() => viewModule.renderCockpit(ui, viewMock, state))
+  const texts = nodes.filter((n) => n.type === 'text').map((n) => String(n.args[0] ?? ''))
+  assert.ok(texts.some((t) => t === 'Execution Waves'))
+  assert.ok(texts.some((t) => t === 'Wave 1'))
+  assert.ok(texts.some((t) => t === 'Wave 2'))
+  assert.ok(texts.some((t) => t.includes('✓ T1:schema')))
+  assert.ok(texts.some((t) => t.includes('◐ T2:api')))
+  assert.ok(texts.some((t) => t.includes('○ T3:ui') && t.includes('[ready]')))
+  assert.ok(texts.some((t) => t.includes('Unplaced') && t.includes('T9:orphan')))
+  assert.ok(texts.some((t) => t.includes('Cycles') && t.includes('T4:a → T5:b')))
+  assert.ok(texts.some((t) => t.includes('Dangling') && t.includes('T3:ui→T99:missing')))
+
+  // Hostile graph shapes never throw.
+  const { ui: hostileUi } = uiMock()
+  assert.doesNotThrow(() =>
+    viewModule.renderCockpit(hostileUi, viewMock, {
+      ...state,
+      snapshotState: { status: 'ready', snapshot: hostileSnapshot() },
+    }),
+  )
+})

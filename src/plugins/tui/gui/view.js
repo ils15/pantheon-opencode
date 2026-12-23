@@ -13,6 +13,14 @@
 
 const { isWaiting } = require('./sessions')
 
+const RUNS_VIEWS = Object.freeze([
+  { id: 'list', en: 'List', pt: 'Lista' },
+  { id: 'tree', en: 'Tree', pt: 'Árvore' },
+  { id: 'cards', en: 'Cards', pt: 'Cartões' },
+  { id: 'timeline', en: 'Timeline', pt: 'Linha do tempo' },
+])
+const RUNS_VIEW_IDS = Object.freeze(RUNS_VIEWS.map((entry) => entry.id))
+
 const TABS = Object.freeze([
   { id: 'team', en: 'Team & Flow', pt: 'Equipe & Fluxo' },
   { id: 'board', en: 'Team Board', pt: 'Mural da Equipe' },
@@ -272,19 +280,178 @@ const WORKER_STATES = Object.freeze({
   idle: ['Idle', 'Parado', 'dash', 'text-weak'],
 })
 
-function renderWorker(ui, view, locale, worker, actions) {
-  const [en, pt, iconName, color] = WORKER_STATES[worker.status] || WORKER_STATES.unknown
-  const title = worker.title || worker.agent || worker.id
-  const status = tr(locale, en, pt)
+function normalizeRunsView(value) {
+  const mode = asText(value, '')
+  return RUNS_VIEW_IDS.includes(mode) ? mode : 'tree'
+}
+
+function formatCost(value) {
+  const cost = asNumber(value, NaN)
+  if (!Number.isFinite(cost) || cost <= 0) return ''
+  return `$${cost.toFixed(cost < 0.01 ? 4 : 2)}`
+}
+
+function readWorkerTokens(worker) {
+  const raw = safeGet(worker, 'tokens')
+  if (!isRenderableObject(raw)) return null
+  const input = asNumber(safeGet(raw, 'input'), NaN)
+  const output = asNumber(safeGet(raw, 'output'), NaN)
+  const total = asNumber(safeGet(raw, 'total'), NaN)
+  const hasInput = Number.isFinite(input) && input >= 0
+  const hasOutput = Number.isFinite(output) && output >= 0
+  const hasTotal = Number.isFinite(total) && total >= 0
+  if (!hasTotal && !hasInput && !hasOutput) return null
+  const resolvedTotal = hasTotal ? total : (hasInput ? input : 0) + (hasOutput ? output : 0)
+  return {
+    input: hasInput ? input : null,
+    output: hasOutput ? output : null,
+    total: resolvedTotal,
+  }
+}
+
+function formatTokensBadge(worker) {
+  const tokens = readWorkerTokens(worker)
+  if (!tokens) return ''
+  const total = tokens.total
+  const label = total >= 1000 ? `${(total / 1000).toFixed(1)}k` : String(Math.round(total))
+  return `${label} tok`
+}
+
+function readWorkerCreated(worker) {
+  const created = asNumber(safeGet(worker, 'created'), NaN)
+  return Number.isFinite(created) && created > 0 ? created : null
+}
+
+function readWorkerUpdated(worker) {
+  const updated = asNumber(safeGet(worker, 'updated'), NaN)
+  return Number.isFinite(updated) && updated > 0 ? updated : null
+}
+
+function readWorkerElapsedMs(worker) {
+  const direct = asNumber(safeGet(worker, 'elapsedMs'), NaN)
+  if (Number.isFinite(direct) && direct >= 0) return direct
+  const created = readWorkerCreated(worker)
+  const updated = readWorkerUpdated(worker)
+  if (created !== null && updated !== null && updated >= created) return updated - created
+  return null
+}
+
+function formatElapsed(ms) {
+  const value = asNumber(ms, NaN)
+  if (!Number.isFinite(value) || value < 0) return ''
+  if (value < 1000) return `${Math.round(value)}ms`
+  if (value < 60000) return `${(value / 1000).toFixed(1)}s`
+  const totalSeconds = Math.floor(value / 1000)
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  if (minutes < 60) return `${minutes}m ${seconds}s`
+  const hours = Math.floor(minutes / 60)
+  return `${hours}h ${minutes % 60}m`
+}
+
+function workerTelemetryParts(worker) {
+  const parts = []
+  const cost = formatCost(safeGet(worker, 'cost'))
+  if (cost) parts.push(cost)
+  const tokens = formatTokensBadge(worker)
+  if (tokens) parts.push(tokens)
+  const elapsed = formatElapsed(readWorkerElapsedMs(worker))
+  if (elapsed) parts.push(elapsed)
+  return parts
+}
+
+function workerTitle(worker) {
+  return (
+    asText(safeGet(worker, 'title'), '') ||
+    asText(safeGet(worker, 'agent'), '') ||
+    asText(safeGet(worker, 'id'), '') ||
+    'unknown'
+  )
+}
+
+function workerSubtitle(worker) {
+  const agent = asText(safeGet(worker, 'agent'), '')
+  const model = asText(safeGet(worker, 'model'), '')
+  return [agent ? `@${agent}` : '', model].filter(Boolean).join(' · ')
+}
+
+function workerStateInfo(locale, worker) {
+  const rawStatus = asText(safeGet(worker, 'status'), 'unknown')
+  const [en, pt, iconName, color] = WORKER_STATES[rawStatus] || WORKER_STATES.unknown
+  return { status: tr(locale, en, pt), iconName, color }
+}
+
+/** Cycle-safe local tree ordering using `parentId` with clear box-drawing connectors. */
+function buildLocalWorkerTree(rawWorkers) {
+  const workers = objectItems(rawWorkers, 60)
+  const keyed = workers.map((worker, index) => ({
+    worker,
+    key: asText(safeGet(worker, 'id'), '') || `__idx_${index}`,
+    id: asText(safeGet(worker, 'id'), ''),
+    parentId: asText(safeGet(worker, 'parentId'), ''),
+  }))
+  const byId = new Map()
+  for (const item of keyed) {
+    if (item.id && !byId.has(item.id)) byId.set(item.id, item)
+  }
+  const children = new Map()
+  const roots = []
+  for (const item of keyed) {
+    if (item.parentId && item.parentId !== item.id && byId.has(item.parentId)) {
+      if (!children.has(item.parentId)) children.set(item.parentId, [])
+      children.get(item.parentId).push(item)
+    } else {
+      roots.push({ item, orphan: item.parentId.length > 0 })
+    }
+  }
+  const visited = new Set()
+  const result = []
+  const MAX_TREE_DEPTH = 12
+  function walk(item, depth, prefix, branch, orphan) {
+    if (visited.has(item.key) || depth > MAX_TREE_DEPTH) return
+    visited.add(item.key)
+    result.push({
+      worker: item.worker,
+      depth,
+      prefix: depth === 0 ? '' : `${prefix}${branch}`,
+      orphan: orphan === true,
+    })
+    const kids = item.id ? children.get(item.id) || [] : []
+    const nextPrefix = depth === 0 ? '' : `${prefix}${branch === '└─ ' ? '   ' : '│  '}`
+    for (let index = 0; index < kids.length; index += 1) {
+      const child = kids[index]
+      if (visited.has(child.key)) continue
+      const isLast = index === kids.length - 1
+      walk(child, depth + 1, nextPrefix, isLast ? '└─ ' : '├─ ', false)
+    }
+  }
+  for (const root of roots) {
+    walk(root.item, 0, '', '', root.orphan)
+  }
+  // Recover any nodes trapped in a cycle with no external root.
+  for (const item of keyed) {
+    if (!visited.has(item.key)) {
+      walk(item, 0, '', '', true)
+    }
+  }
+  return result
+}
+
+function renderWorker(ui, view, locale, worker, actions, options) {
+  const { status, iconName, color } = workerStateInfo(locale, worker)
+  const title = workerTitle(worker)
+  const id = asText(safeGet(worker, 'id'), '')
+  const trailing = workerTelemetryParts(worker).join(' · ')
+  const prefix = options && typeof options.prefix === 'string' ? options.prefix : ''
   return listRow(ui, view, {
-    key: `worker-${worker.id}`,
+    key: `worker-${id || title}${options?.keySuffix ? options.keySuffix : ''}`,
     icon: iconName,
     iconColor: color,
-    title,
-    subtitle: [worker.agent ? `@${worker.agent}` : '', worker.model].filter(Boolean).join(' · '),
+    title: prefix ? `${prefix}${title}` : title,
+    subtitle: workerSubtitle(worker),
     status,
     statusColor: color,
-    trailing: worker.cost === null ? '' : `$${worker.cost.toFixed(worker.cost < 0.01 ? 4 : 2)}`,
+    trailing,
     label: `${title}, ${status}. ${tr(locale, 'Open conversation', 'Abrir conversa')}`,
     onPress: actions.openSession ? () => actions.openSession(worker) : undefined,
   })
@@ -864,6 +1031,157 @@ function stepRows(ui, locale, steps) {
   return rows
 }
 
+function formatCycleEntry(entry) {
+  if (typeof entry === 'string') return entry
+  if (Array.isArray(entry)) return stringItems(entry, 50).join(' → ')
+  if (isRenderableObject(entry)) {
+    const steps = stringItems(safeGet(entry, 'steps'), 50)
+    if (steps.length > 0) return steps.join(' → ')
+    const label = asText(safeGet(entry, 'id'), '') || asText(safeGet(entry, 'label'), '')
+    if (label) return label
+  }
+  return ''
+}
+
+function renderExecutionWaves(ui, locale, rawWaves, rawSteps, graph) {
+  const waves = asArray(rawWaves, 200)
+  const steps = objectItems(rawSteps, 500)
+  const stepByKey = new Map()
+  for (const step of steps) {
+    const key = asText(safeGet(step, 'stepKey'), '')
+    if (key) stepByKey.set(key, step)
+  }
+  const readySet = new Set(stringItems(safeGet(graph, 'ready'), 500))
+  const unplaced = stringItems(safeGet(graph, 'unplaced'), 500)
+  const rawCycles = asArray(safeGet(graph, 'cycles'), 200)
+  const cycleLabels = rawCycles.map(formatCycleEntry).filter((label) => label.length > 0)
+  const dangling = objectItems(safeGet(graph, 'dangling'), 200)
+  const danglingLabels = dangling
+    .map((item) => {
+      const from = asText(safeGet(item, 'from'), '?')
+      const to = asText(safeGet(item, 'to'), '')
+      return to.length > 0 ? `${from}→${to}` : from
+    })
+    .filter((label) => label.length > 0)
+
+  const body = []
+  if (waves.length === 0) {
+    body.push(
+      ui.text(tr(locale, 'No execution waves reported.', 'Nenhuma onda de execução informada.'), {
+        size: 12,
+        color: 'text-weak',
+      }),
+    )
+  } else {
+    body.push(
+      ui.col(
+        { w: 'full', gap: 6 },
+        waves.map((wave, waveIndex) => {
+          const ids = stringItems(wave, 500)
+          return ui.col(
+            {
+              key: `wave-band-${waveIndex}`,
+              w: 'full',
+              gap: 6,
+              pad: 8,
+              fill: 'bg-weak',
+              radius: 6,
+              border: 'border-weak',
+              borderWidth: 1,
+            },
+            [
+              ui.row({ w: 'full', gap: 8, align: 'center', wrap: true }, [
+                ui.text(`${tr(locale, 'Wave', 'Onda')} ${waveIndex + 1}`, {
+                  size: 11,
+                  weight: 'semibold',
+                  color: 'text-strong',
+                }),
+                ui.text(
+                  `${ids.length} ${tr(locale, ids.length === 1 ? 'step' : 'steps', ids.length === 1 ? 'passo' : 'passos')}`,
+                  {
+                    size: 11,
+                    color: 'text-weak',
+                  },
+                ),
+              ]),
+              ids.length === 0
+                ? ui.text(tr(locale, 'Empty wave', 'Onda vazia'), { size: 11, color: 'text-weak' })
+                : ui.row(
+                    { w: 'full', gap: 6, wrap: true },
+                    ids.map((stepId, chipIndex) => {
+                      const step = stepByKey.get(stepId)
+                      const stepState = step ? asText(safeGet(step, 'state'), 'unknown') : 'unknown'
+                      const agent = step ? asText(safeGet(step, 'agent'), '') : ''
+                      const isReady = readySet.has(stepId)
+                      const chipParts = [`${glyphForState(stepState)} ${stepId}`]
+                      if (agent) chipParts.push(`@${agent}`)
+                      if (isReady) chipParts.push(`[${tr(locale, 'ready', 'pronto')}]`)
+                      return ui.col(
+                        {
+                          key: `wave-${waveIndex}-step-${chipIndex}-${stepId}`,
+                          gap: 2,
+                          px: 8,
+                          py: 4,
+                          fill: 'surface-1',
+                          radius: 6,
+                          border: isReady ? 'accent' : 'border-weak',
+                          borderWidth: 1,
+                        },
+                        [
+                          ui.text(chipParts.join(' · '), {
+                            size: 11,
+                            color: toneForState(stepState),
+                            mono: true,
+                            selectable: true,
+                          }),
+                        ],
+                      )
+                    }),
+                  ),
+            ],
+          )
+        }),
+      ),
+    )
+  }
+
+  if (unplaced.length > 0) {
+    body.push(
+      ui.text(`${tr(locale, 'Unplaced', 'Sem posição')}: ${unplaced.join(', ')}`, {
+        size: 11,
+        color: 'status-warning',
+        mono: true,
+        wrap: true,
+        selectable: true,
+      }),
+    )
+  }
+  if (cycleLabels.length > 0) {
+    body.push(
+      ui.text(`${tr(locale, 'Cycles', 'Ciclos')}: ${cycleLabels.join(' · ')}`, {
+        size: 11,
+        color: 'status-danger',
+        mono: true,
+        wrap: true,
+        selectable: true,
+      }),
+    )
+  }
+  if (danglingLabels.length > 0) {
+    body.push(
+      ui.text(`${tr(locale, 'Dangling', 'Dependências soltas')}: ${danglingLabels.join(', ')}`, {
+        size: 11,
+        color: 'status-warning',
+        mono: true,
+        wrap: true,
+        selectable: true,
+      }),
+    )
+  }
+
+  return card(ui, tr(locale, 'Execution Waves', 'Ondas de Execução'), body)
+}
+
 function renderTeam(ui, view, state, rawSnapshot) {
   const locale = state.locale
   const actions = state.actions
@@ -874,7 +1192,7 @@ function renderTeam(ui, view, state, rawSnapshot) {
   const waves = asArray(safeGet(graph, 'waves'), 200)
   const ready = stringItems(safeGet(graph, 'ready'), 500)
   const unplaced = stringItems(safeGet(graph, 'unplaced'), 500)
-  const cycles = objectItems(safeGet(graph, 'cycles'), 200)
+  const cycles = asArray(safeGet(graph, 'cycles'), 200)
   const dangling = objectItems(safeGet(graph, 'dangling'), 200)
   const threads = objectItems(safeGet(board, 'threads'), 200)
   const messages = objectItems(safeGet(board, 'messages'), 200)
@@ -952,6 +1270,7 @@ function renderTeam(ui, view, state, rawSnapshot) {
           )
         : null,
     ]),
+    renderExecutionWaves(ui, locale, waves, safeGet(snapshot, 'steps'), graph),
     card(ui, tr(locale, 'Board summary', 'Resumo do mural'), [
       ui.row({ gap: 18, wrap: true }, [
         metric(ui, tr(locale, 'Channels', 'Canais'), channels.length),
@@ -1049,22 +1368,333 @@ function renderBoard(ui, view, state, rawSnapshot) {
   ]
 }
 
+function renderWorkersSwitcher(ui, view, locale, activeMode, actions) {
+  return ui.row(
+    { key: 'runs-view-switcher', w: 'full', gap: 4, wrap: true, align: 'center' },
+    RUNS_VIEWS.map((entry) => {
+      const active = activeMode === entry.id
+      return ui.button({
+        key: `runs-view-${entry.id}`,
+        text: tr(locale, entry.en, entry.pt),
+        size: 'small',
+        variant: active ? 'primary' : 'ghost',
+        pressed: active,
+        onPress: view.Handler(() => {
+          if (typeof actions.setRunsView === 'function') actions.setRunsView(entry.id)
+        }),
+      })
+    }),
+  )
+}
+
+function renderWorkersTree(ui, view, locale, workers, actions) {
+  const entries = buildLocalWorkerTree(workers)
+  return ui.col(
+    { key: 'workers-tree', w: 'full', gap: 2, role: 'list' },
+    entries.map((entry, index) => {
+      const worker = entry.worker
+      const { status, iconName, color } = workerStateInfo(locale, worker)
+      const title = workerTitle(worker)
+      const id = asText(safeGet(worker, 'id'), '')
+      const telemetry = workerTelemetryParts(worker).join(' · ')
+      const subtitle = workerSubtitle(worker)
+      const orphanTag = entry.orphan ? ` · ${tr(locale, 'detached', 'sem pai')}` : ''
+      return ui.row(
+        {
+          key: `worker-tree-${id || index}`,
+          w: 'full',
+          gap: 6,
+          px: 8,
+          py: 5,
+          radius: 6,
+          align: 'center',
+          hover: 'surface-hover',
+          focusable: typeof actions.openSession === 'function',
+          role: typeof actions.openSession === 'function' ? 'button' : 'listitem',
+          label: `${title}, ${status}. ${tr(locale, 'Open conversation', 'Abrir conversa')}`,
+          ...(typeof actions.openSession === 'function'
+            ? { onPress: view.Handler(() => actions.openSession(worker)) }
+            : {}),
+        },
+        compactChildren([
+          entry.prefix
+            ? ui.text(entry.prefix, { size: 12, color: 'text-weaker', mono: true })
+            : null,
+          icon(ui, iconName, color),
+          ui.col({ grow: 1, minW: 0, shrink: true, gap: 1 }, [
+            ui.text(title, { size: 13, color: 'text-strong', truncate: true }),
+            subtitle || orphanTag
+              ? ui.text(`${subtitle}${orphanTag}`, {
+                  size: 11,
+                  color: 'text-weak',
+                  truncate: true,
+                })
+              : null,
+          ]),
+          ui.text(status, { size: 11, color }),
+          telemetry ? ui.text(telemetry, { size: 11, color: 'text-weaker', tabular: true }) : null,
+        ]),
+      )
+    }),
+  )
+}
+
+function renderWorkersCards(ui, view, locale, workers, actions) {
+  const byDepth = new Map()
+  for (const worker of objectItems(workers, 60)) {
+    const rawDepth = asNumber(safeGet(worker, 'depth'), 0)
+    const depth = rawDepth >= 0 ? Math.floor(rawDepth) : 0
+    if (!byDepth.has(depth)) byDepth.set(depth, [])
+    byDepth.get(depth).push(worker)
+  }
+  const depths = [...byDepth.keys()].sort((a, b) => a - b)
+  return ui.col(
+    { key: 'workers-cards', w: 'full', gap: 10 },
+    depths.map((depth) => {
+      const group = byDepth.get(depth) || []
+      return ui.col({ key: `workers-depth-${depth}`, w: 'full', gap: 6 }, [
+        ui.text(`${tr(locale, 'Depth', 'Profundidade')} ${depth} (${group.length})`, {
+          size: 11,
+          weight: 'medium',
+          color: 'text-weak',
+        }),
+        ui.row(
+          { w: 'full', gap: 8, wrap: true },
+          group.map((worker, index) => {
+            const { status, iconName, color } = workerStateInfo(locale, worker)
+            const title = workerTitle(worker)
+            const id = asText(safeGet(worker, 'id'), '')
+            const agent = asText(safeGet(worker, 'agent'), '')
+            const model = asText(safeGet(worker, 'model'), '')
+            const telemetry = workerTelemetryParts(worker)
+            return ui.col(
+              {
+                key: `worker-card-${id || index}`,
+                gap: 4,
+                pad: 10,
+                minW: 180,
+                fill: 'bg-weak',
+                border: 'border-weak',
+                borderWidth: 1,
+                radius: 6,
+                hover: 'surface-hover',
+                focusable: typeof actions.openSession === 'function',
+                role: typeof actions.openSession === 'function' ? 'button' : 'listitem',
+                label: `${title}, ${status}. ${tr(locale, 'Open conversation', 'Abrir conversa')}`,
+                ...(typeof actions.openSession === 'function'
+                  ? { onPress: view.Handler(() => actions.openSession(worker)) }
+                  : {}),
+              },
+              compactChildren([
+                ui.row({ gap: 6, align: 'center' }, [
+                  icon(ui, iconName, color),
+                  ui.text(title, {
+                    size: 13,
+                    weight: 'medium',
+                    color: 'text-strong',
+                    truncate: true,
+                    grow: 1,
+                  }),
+                ]),
+                ui.text(status, { size: 11, color }),
+                agent || model
+                  ? ui.text([agent ? `@${agent}` : '', model].filter(Boolean).join(' · '), {
+                      size: 11,
+                      color: 'text-weak',
+                      truncate: true,
+                    })
+                  : null,
+                telemetry.length > 0
+                  ? ui.text(telemetry.join(' · '), {
+                      size: 11,
+                      color: 'text-weaker',
+                      tabular: true,
+                      wrap: true,
+                    })
+                  : null,
+              ]),
+            )
+          }),
+        ),
+      ])
+    }),
+  )
+}
+
+function buildTimelineBar(start, end, minStart, spanMs, width = 24) {
+  if (!Number.isFinite(spanMs) || spanMs <= 0) return '█'.repeat(1)
+  const startFrac = Math.max(0, Math.min(1, (start - minStart) / spanMs))
+  const endFrac = Math.max(startFrac, Math.min(1, (end - minStart) / spanMs))
+  const left = Math.min(width - 1, Math.floor(startFrac * width))
+  const right = Math.max(left + 1, Math.min(width, Math.ceil(endFrac * width)))
+  return `${'░'.repeat(left)}${'█'.repeat(right - left)}${'░'.repeat(width - right)}`
+}
+
+function renderWorkersTimeline(ui, view, locale, workers, actions) {
+  const validWorkers = objectItems(workers, 60)
+  const timed = []
+  const updatedOnly = []
+  const untimed = []
+  for (const worker of validWorkers) {
+    const created = readWorkerCreated(worker)
+    const updated = readWorkerUpdated(worker)
+    const elapsedMs = readWorkerElapsedMs(worker)
+    if (created !== null) {
+      const end =
+        updated !== null && updated >= created
+          ? updated
+          : elapsedMs !== null
+            ? created + elapsedMs
+            : created
+      timed.push({ worker, start: created, end, elapsedMs })
+    } else if (updated !== null) {
+      updatedOnly.push({ worker, updated, elapsedMs })
+    } else {
+      untimed.push(worker)
+    }
+  }
+
+  if (timed.length === 0) {
+    const nodes = [
+      ui.text(
+        tr(
+          locale,
+          'No start timestamps reported by the host. Timeline bars are not shown because durations cannot be determined truthfully.',
+          'O host não informou horários de início. Barras da linha do tempo não são exibidas porque as durações não podem ser determinadas com precisão.',
+        ),
+        { size: 12, color: 'text-weak', wrap: true },
+      ),
+    ]
+    if (updatedOnly.length > 0) {
+      nodes.push(
+        ui.col(
+          { w: 'full', gap: 2 },
+          updatedOnly.map((entry, index) => {
+            const { status, iconName, color } = workerStateInfo(locale, entry.worker)
+            const title = workerTitle(entry.worker)
+            const id = asText(safeGet(entry.worker, 'id'), '')
+            const elapsed = formatElapsed(entry.elapsedMs)
+            const trailing = [
+              elapsed,
+              `${tr(locale, 'updated', 'atualizado')} ${clockTime(entry.updated)}`,
+            ]
+              .filter(Boolean)
+              .join(' · ')
+            return listRow(ui, view, {
+              key: `timeline-updated-${id || index}`,
+              icon: iconName,
+              iconColor: color,
+              title,
+              subtitle: workerSubtitle(entry.worker),
+              status,
+              statusColor: color,
+              trailing,
+              label: `${title}, ${status}. ${tr(locale, 'Open conversation', 'Abrir conversa')}`,
+              onPress: actions.openSession ? () => actions.openSession(entry.worker) : undefined,
+            })
+          }),
+        ),
+      )
+    }
+    return ui.col({ key: 'workers-timeline-empty', w: 'full', gap: 8 }, nodes)
+  }
+
+  let minStart = timed[0].start
+  let maxEnd = timed[0].end
+  for (const entry of timed) {
+    if (entry.start < minStart) minStart = entry.start
+    if (entry.end > maxEnd) maxEnd = entry.end
+  }
+  const spanMs = Math.max(0, maxEnd - minStart)
+  const nodes = [
+    ui.text(
+      `${tr(locale, 'Window', 'Janela')}: ${clockTime(minStart)} → ${clockTime(maxEnd)}${
+        spanMs > 0 ? ` (${formatElapsed(spanMs)})` : ''
+      }`,
+      { size: 11, color: 'text-weak', mono: true },
+    ),
+    ui.col(
+      { key: 'workers-timeline-rows', w: 'full', gap: 4, role: 'list' },
+      timed.map((entry, index) => {
+        const { status, iconName, color } = workerStateInfo(locale, entry.worker)
+        const title = workerTitle(entry.worker)
+        const id = asText(safeGet(entry.worker, 'id'), '')
+        const bar =
+          spanMs > 0 ? buildTimelineBar(entry.start, entry.end, minStart, spanMs, 24) : '█'
+        const durationText = entry.elapsedMs !== null ? formatElapsed(entry.elapsedMs) : ''
+        const meta = [`${clockTime(entry.start)}`, durationText].filter(Boolean).join(' · ')
+        return ui.row(
+          {
+            key: `timeline-row-${id || index}`,
+            w: 'full',
+            gap: 8,
+            px: 8,
+            py: 5,
+            radius: 6,
+            align: 'center',
+            hover: 'surface-hover',
+            focusable: typeof actions.openSession === 'function',
+            role: typeof actions.openSession === 'function' ? 'button' : 'listitem',
+            label: `${title}, ${status}. ${tr(locale, 'Open conversation', 'Abrir conversa')}`,
+            ...(typeof actions.openSession === 'function'
+              ? { onPress: view.Handler(() => actions.openSession(entry.worker)) }
+              : {}),
+          },
+          compactChildren([
+            icon(ui, iconName, color),
+            ui.text(title, { size: 12, color: 'text-strong', truncate: true, minW: 120 }),
+            ui.text(bar, { size: 11, color, mono: true }),
+            ui.text(meta, { size: 11, color: 'text-weak', mono: true, tabular: true }),
+          ]),
+        )
+      }),
+    ),
+  ]
+
+  if (updatedOnly.length > 0 || untimed.length > 0) {
+    nodes.push(
+      ui.text(
+        tr(
+          locale,
+          `${updatedOnly.length + untimed.length} subagent(s) without start timestamp reported.`,
+          `${updatedOnly.length + untimed.length} subagente(s) sem horário de início informado.`,
+        ),
+        { size: 11, color: 'text-weaker' },
+      ),
+    )
+  }
+
+  return ui.col({ key: 'workers-timeline', w: 'full', gap: 6 }, nodes)
+}
+
 function renderWorkers(ui, view, state) {
   const { locale, actions, workers } = state
+  const mode = normalizeRunsView(state.runsView)
+  let body = null
+  if (workers.length === 0) {
+    body = ui.text(
+      tr(
+        locale,
+        'This conversation has no subagents that OpenCode reported to this window.',
+        'O OpenCode não informou nenhum subagente desta conversa a esta janela.',
+      ),
+      { size: 12, color: 'text-weak', wrap: true },
+    )
+  } else if (mode === 'tree') {
+    body = renderWorkersTree(ui, view, locale, workers, actions)
+  } else if (mode === 'cards') {
+    body = renderWorkersCards(ui, view, locale, workers, actions)
+  } else if (mode === 'timeline') {
+    body = renderWorkersTimeline(ui, view, locale, workers, actions)
+  } else {
+    body = ui.col(
+      { w: 'full', gap: 2, role: 'list' },
+      workers.map((worker) => renderWorker(ui, view, locale, worker, actions)),
+    )
+  }
   return card(ui, `${tr(locale, 'Subagents', 'Subagentes')} (${workers.length})`, [
-    workers.length === 0
-      ? ui.text(
-          tr(
-            locale,
-            'This conversation has no subagents that OpenCode reported to this window.',
-            'O OpenCode não informou nenhum subagente desta conversa a esta janela.',
-          ),
-          { size: 12, color: 'text-weak', wrap: true },
-        )
-      : ui.col(
-          { w: 'full', gap: 2, role: 'list' },
-          workers.map((worker) => renderWorker(ui, view, locale, worker, actions)),
-        ),
+    renderWorkersSwitcher(ui, view, locale, mode, actions),
+    body,
     workers.length > 0
       ? ui.text(
           tr(
@@ -1480,6 +2110,7 @@ function normalizeRenderState(rawState) {
   return {
     locale: asText(safeGet(source, 'locale'), 'en'),
     tab: asText(safeGet(source, 'tab'), 'team'),
+    runsView: normalizeRunsView(safeGet(source, 'runsView')),
     prefs: asObject(safeGet(source, 'prefs')),
     snapshotState: {
       status: asText(safeGet(snapshotState, 'status'), 'idle'),
@@ -1632,6 +2263,7 @@ function renderDiagnostics(ui, rawState) {
 
 module.exports = {
   TABS,
+  RUNS_VIEWS,
   tr,
   glyphForState,
   toneForState,
@@ -1639,6 +2271,9 @@ module.exports = {
   formatStepTokens,
   formatOrchestrationTokens,
   formatReviewVerdictStatus,
+  formatElapsed,
+  formatTokensBadge,
+  buildLocalWorkerTree,
   renderCockpit,
   renderSettings,
   renderDiagnostics,
