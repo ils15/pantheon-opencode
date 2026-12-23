@@ -1320,14 +1320,19 @@ export async function mergeEphemeralStep(
       )
       .map((step) => step.stepKey),
   )
+  const settledOrDoneRoles = new Set(
+    Object.values(store.steps)
+      .filter((step) => settledOrDoneSteps.has(step.stepKey) && Boolean(step.ephemeral?.role))
+      .map((step) => step.ephemeral?.role as string),
+  )
   const dirtySet = new Set(dirty)
   const leaseConflicts: MergeLeaseConflict[] = mergeFiles
     .filter((file) => dirtySet.has(file))
     .map((file) => ({ file, holder: 'working-tree', source: 'dirty' as const }))
   const activeLeases = listActiveLeases({ rootDir: root }).filter((lease) => {
-    const step = store.steps[lease.stepKey ?? '']
-    if (lease.stepKey && settledOrDoneSteps.has(lease.stepKey)) return false
-    if (step && step.stepKey !== stepKey && step.state === 'done') return false
+    if (lease.role && (settledOrDoneSteps.has(lease.role) || settledOrDoneRoles.has(lease.role))) {
+      return false
+    }
     return true
   })
   leaseConflicts.push(...leaseConflictsFor(mergeFiles, activeLeases, input.sessionID))

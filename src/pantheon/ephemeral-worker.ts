@@ -937,10 +937,9 @@ function parseVerifierVerdict(
     .map((entry) => assistantTexts(entry).join('\n').trimEnd())
     .filter((text) => text !== '')
   const escaped = branch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const explicitBlockLine = new RegExp(
-    `^\\s*(?:[-#]+\\s+)?(?:[*'\`])?${escaped}(?:[*'\`])?\\s*[:\\|]?\\s*BLOCK\\b`,
-    'i',
-  )
+  const name = new RegExp(`(?<![\\w/-])${escaped}(?![\\w-])`)
+  const allLines = messages.flatMap((text) => text.split(/\r?\n/))
+  if (allLines.some((line) => name.test(line) && /\bBLOCK/i.test(line))) return 'BLOCK'
 
   const lastLines = (messages.at(-1) ?? '').split(/\r?\n/).reverse()
   let foundInLastBlock: 'APPROVE' | 'BLOCK' | undefined
@@ -950,20 +949,13 @@ function parseVerifierVerdict(
     const plain = line.replace(/[*`|]/g, ' ').replace(/^ {0,3}(?:[-#]+ +)?/, '')
     const [, subject, word] =
       /^(\S+?)\s*[:\s]\s*(APPROVE\s*$|APPROVE_WITH_NOTES\b|BLOCK\b)/.exec(plain) ?? []
-    if (word === undefined) {
-      if (foundInLastBlock !== undefined) break
-      continue
-    }
+    if (word === undefined) return foundInLastBlock
     if (subject === branch) {
       if (/^BLOCK\b/i.test(word)) return 'BLOCK'
       foundInLastBlock = 'APPROVE'
     }
   }
-  if (foundInLastBlock !== undefined) return foundInLastBlock
-
-  const allLines = messages.flatMap((text) => text.split(/\r?\n/))
-  if (allLines.some((line) => explicitBlockLine.test(line))) return 'BLOCK'
-  return undefined
+  return foundInLastBlock
 }
 
 /**
@@ -1117,7 +1109,7 @@ export async function verifyEphemeralBranches(
             if (allHaveVerdict) break
             await new Promise((resolve) => setTimeout(resolve, delayMs))
             const next = await readSessionTranscript(input.sessionDomain, verifierSessionId)
-            if (next.length > (transcript?.length ?? 0)) transcript = next
+            if (Array.isArray(next) && next.length > (transcript?.length ?? 0)) transcript = next
           }
         } else {
           batchError = 'verifier session.create returned no session id'

@@ -5893,12 +5893,15 @@ async function mergeEphemeralStep(input) {
       (step) => step.stepKey !== stepKey && (Boolean(step.ephemeral?.mergedAt) || Boolean(step.ephemeral?.discardedAt) || step.state === "done")
     ).map((step) => step.stepKey)
   );
+  const settledOrDoneRoles = new Set(
+    Object.values(store.steps).filter((step) => settledOrDoneSteps.has(step.stepKey) && Boolean(step.ephemeral?.role)).map((step) => step.ephemeral?.role)
+  );
   const dirtySet = new Set(dirty);
   const leaseConflicts = mergeFiles.filter((file) => dirtySet.has(file)).map((file) => ({ file, holder: "working-tree", source: "dirty" }));
   const activeLeases = listActiveLeases({ rootDir: root }).filter((lease) => {
-    const step = store.steps[lease.stepKey ?? ""];
-    if (lease.stepKey && settledOrDoneSteps.has(lease.stepKey)) return false;
-    if (step && step.stepKey !== stepKey && step.state === "done") return false;
+    if (lease.role && (settledOrDoneSteps.has(lease.role) || settledOrDoneRoles.has(lease.role))) {
+      return false;
+    }
     return true;
   });
   leaseConflicts.push(...leaseConflictsFor(mergeFiles, activeLeases, input.sessionID));
@@ -8557,29 +8560,22 @@ function partitionBranchesForVerifiers(items) {
 function parseVerifierVerdict(transcript, branch) {
   const messages = transcript.map((entry) => assistantTexts(entry).join("\n").trimEnd()).filter((text2) => text2 !== "");
   const escaped = branch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const explicitBlockLine = new RegExp(
-    `^\\s*(?:[-#]+\\s+)?(?:[*'\`])?${escaped}(?:[*'\`])?\\s*[:\\|]?\\s*BLOCK\\b`,
-    "i"
-  );
+  const name = new RegExp(`(?<![\\w/-])${escaped}(?![\\w-])`);
+  const allLines = messages.flatMap((text2) => text2.split(/\r?\n/));
+  if (allLines.some((line) => name.test(line) && /\bBLOCK/i.test(line))) return "BLOCK";
   const lastLines = (messages.at(-1) ?? "").split(/\r?\n/).reverse();
   let foundInLastBlock;
   for (const line of lastLines) {
     if (line.trim() === "") continue;
     const plain = line.replace(/[*`|]/g, " ").replace(/^ {0,3}(?:[-#]+ +)?/, "");
     const [, subject, word] = /^(\S+?)\s*[:\s]\s*(APPROVE\s*$|APPROVE_WITH_NOTES\b|BLOCK\b)/.exec(plain) ?? [];
-    if (word === void 0) {
-      if (foundInLastBlock !== void 0) break;
-      continue;
-    }
+    if (word === void 0) return foundInLastBlock;
     if (subject === branch) {
       if (/^BLOCK\b/i.test(word)) return "BLOCK";
       foundInLastBlock = "APPROVE";
     }
   }
-  if (foundInLastBlock !== void 0) return foundInLastBlock;
-  const allLines = messages.flatMap((text2) => text2.split(/\r?\n/));
-  if (allLines.some((line) => explicitBlockLine.test(line))) return "BLOCK";
-  return void 0;
+  return foundInLastBlock;
 }
 async function verifyEphemeralBranches(input) {
   const sharedRoot = resolveSharedPantheonRoot(input.sharedRoot);
@@ -8686,7 +8682,7 @@ ${d.patch || "(empty diff)"}`)
             if (allHaveVerdict) break;
             await new Promise((resolve34) => setTimeout(resolve34, delayMs));
             const next = await readSessionTranscript(input.sessionDomain, verifierSessionId);
-            if (next.length > (transcript?.length ?? 0)) transcript = next;
+            if (Array.isArray(next) && next.length > (transcript?.length ?? 0)) transcript = next;
           }
         } else {
           batchError = "verifier session.create returned no session id";
