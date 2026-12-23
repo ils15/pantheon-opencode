@@ -15,9 +15,8 @@
  *   - Merge is deny > ask > allow; numeric caps take the MIN across layers.
  *   - A workspace-local policy file is never read as any layer, so it cannot
  *     loosen the global floor (trust root lives outside the workspace).
- *   - Malformed policy FAILS CLOSED (deny). This deliberately differs from
- *     `goal-loop-config.ts`, where malformed config yields defaults because
- *     config parsing must never take the hook down.
+ *   - Malformed policy FAILS CLOSED (deny), unlike plugin options, where a
+ *     malformed value yields defaults so parsing never takes a hook down.
  *   - Jev (local-decision) outcomes are ADVISORY receipts hash-pinned into
  *     the single PR13 store's decisions collection. A receipt is NEVER an
  *     approval: approval remains PR13's distinct-principal checkpoint flow.

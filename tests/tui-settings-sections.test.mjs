@@ -93,7 +93,7 @@ describe('window section composition (order contract)', () => {
 
   it('the flat row order is stable so up/down cannot jump across renders', () => {
     const flat = tabRows(sections('2.0.0-beta.2')[0])
-    assert.equal(flat.length, 7)
+    assert.equal(flat.length, 6)
     assert.equal(flat[0].id, 'gate.skill-auto-continue')
   })
 

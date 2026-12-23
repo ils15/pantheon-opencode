@@ -65,7 +65,9 @@ O `pantheon-memory` usa `src/mcp/memory_mcp.py` como sua fonte de runtime canôn
 
 ## Configuração no OpenCode
 
-O Pantheon não grava este formato por você. Adicione um servidor e sua concessão do lado do agente manualmente quando quiser ferramentas MCP em uma sessão:
+O Pantheon não grava este formato por você. Adicione um servidor e sua concessão do lado do agente manualmente quando quiser ferramentas MCP em uma sessão.
+
+Com o plugin instalado, só vale a pena adicionar estes dois servidores. O plugin já registra de forma nativa, no mesmo banco, as ferramentas de memória, mapa de código, checkpoints, metas e visão; `pantheon-memory`, `pantheon-persistence` e `pantheon-vision` listariam essas ferramentas duas vezes (só as três `persistence_*`, de chave e valor, existem apenas via MCP). Cada servidor registrado também é um processo Node próprio, com cerca de 52 MB de memória (medido no Node 26.4, Linux). O `--server all` não inclui o `vision_describe`.
 
 ```json
 {

@@ -17,10 +17,10 @@ import {
 } from '../src/plugins/tui/src/pantheon-settings-state.ts'
 
 describe('settings behaviors registry', () => {
-  it('carries the seven 2.0 behaviors with unique ids', () => {
+  it('carries the six behaviors with unique ids', () => {
     const ids = SETTINGS_BEHAVIORS.map((b) => b.id)
-    assert.equal(ids.length, 7)
-    assert.equal(new Set(ids).size, 7, 'behavior ids must be unique')
+    assert.equal(ids.length, 6)
+    assert.equal(new Set(ids).size, 6, 'behavior ids must be unique')
     for (const id of ids) assert.match(id, /^(skill|gate)-/)
   })
 

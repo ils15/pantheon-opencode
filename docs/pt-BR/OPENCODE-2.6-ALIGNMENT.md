@@ -16,13 +16,12 @@ A política de suporte e as regras do portão de host continuam em
   em runtime; hosts 2.x anteriores continuam funcionando com o comportamento
   antigo. Onde o contrato 2.6 não pôde ser exercitado offline, a mudança
   permanece opt-in ou somente observação até um gate manual de host confirmar.
-- **Status de medição:** a medição mais recente do host é um **host smoke**
-  local contra `opencode v2.6.0` (version, tty, serve). A medição completa do
-  2.6.0 (e do Desktop v2.6.0) ainda é um gate manual — veja
-  [O que ainda falta](#o-que-ainda-falta).
-- **Estado do worktree:** todas as mudanças estão atualmente **não
-  commitadas/não rastreadas** na árvore de trabalho; nada foi commitado,
-  enviado, tagueado ou publicado.
+- **Status de medição:** o portão `host` de release e o teste de permissões
+  passaram na `2.6.0` e na `2.6.7` em 2026-12-22 (veja
+  [Compatibilidade](COMPATIBILITY.md)). O Desktop v2.6.0 ainda é um gate manual;
+  veja [O que ainda falta](#o-que-ainda-falta).
+- **Estado:** este trabalho saiu no Pantheon v2.8.2. Os resultados abaixo são de
+  2026-12-17 e ficam como registro.
 
 ## O que foi feito e melhorado
 
@@ -62,7 +61,7 @@ Evidência: `tests/pantheon/auto-permissions.test.ts` (23/23) e
 | ID | Mudança |
 |---|---|
 | A2 | Removida a flag obsoleta `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS` dos scripts do pacote e dos docs EN/pt-BR; sessões nativas v2.6 e o `ctx.session.*` do step runner passam a ser documentados. |
-| A3 | Corrigida a defasagem de docs (`docs/opencode.md` goal-loop real, nota de instalação `plugin.use` v2.5.0, comentário `//overrides`), adicionada linha honesta de 2.6.0 na tabela de evidências de compatibilidade e uma fronteira 2.6.0 em `scripts/release-gates.mjs` e no workflow de release, além do host smoke local (`scripts/host-acceptance-smoke.mjs`). |
+| A3 | Corrigida a defasagem de docs (nota de instalação `plugin.use` v2.5.0, comentário `//overrides`), adicionada linha honesta de 2.6.0 na tabela de evidências de compatibilidade e uma fronteira 2.6.0 em `scripts/release-gates.mjs` e no workflow de release, além do host smoke local (`scripts/host-acceptance-smoke.mjs`). |
 | A4 | **Precedência de console workspace config:** o Pantheon só altera IDs do roster, preserva agentes desconhecidos e o default do host, e mantém o system object/`SystemPart` e a string de policy append-only. `draft.default('zeus')` só é definido quando o roster inclui `zeus` **e** (o getter não reporta default **ou** existe marcador de instalação nova). Os docs dizem honestamente que hosts stock sem introspecção não recebem o default (defina `default_agent` manualmente); a limpeza de `LEGACY_AGENT_IDS` é a única exceção. Testes: `console-precedence` 12/12, `plugin-contract` 149/149. |
 | A5 | **Compaction payload fail-safe:** novo `src/pantheon/compaction-payload.ts` lê ambos os carriers de ID, valida toda a forma e é no-op total em payload malformado, Fold ou compaction idle. O canary shape-only é controlado por env (`PANTHEON_COMPACTION_CANARY=1`). A TUI não inventa mais fallback de 200k e mostra "limite de contexto indisponível" com honestidade. Os caps de contexto estão documentados em [Configurações](SETTINGS.md) §4: Claude 432k auto-compact 367.2k, OpenAI 500k/272k, opt-outs e `limit.context`. Testes: `compaction-failsafe` 5/5, `tui-cockpit` 24/24. |
 | A6 | **OpenTUI 0.9.18** (`@opentui/core`/`@opentui/solid`, solid-js 1.9.12 mantido) e **prefs da TUI namespaced** (`tui-prefs:<workspaceID\|directory>`) com migração one-shot da chave legada e cache por namespace. `check:tui-dist` passa. |
@@ -94,8 +93,8 @@ Todas são feature-detectadas e têm fallback funcional em hosts antigos:
   Mode; veja [Code Mode](../reference/code-mode.md).
 - **B5 — `tool.call` de contexto + `session.interrupt`.** `host-native-actions.ts`
   chama tools do host pelo contexto de execução quando disponível e interrompe
-  sessões com fallback de abort; o step runner e o goal loop usam isso. Testes:
-  `host-native-actions` 13/13.
+  sessões com fallback de abort; o step runner usa isso. Testes:
+  `host-native-actions`.
 - **B6 — MCP skills do host.** O contrato (`io.modelcontextprotocol/skills`,
   `skills/list`, `skills/get`, digest sha256) foi verificado offline contra o
   binário local v2.6.0 e implementado **opt-in** via `PANTHEON_MCP_SKILLS=1`
@@ -123,8 +122,7 @@ Todas são feature-detectadas e têm fallback funcional em hosts antigos:
 
 - **C1a — Pesquisa do contrato GUI.** O contrato Psychoscript / `plugin.toml`
   foi documentado com evidências offline (schema do manifest, runtime só
-  CommonJS, `GET /api/plugin/gui`, modelo de confiança por capability + SHA-256)
-  em `.pantheon/reports/gui-psychoscript-contract-2026-12-17.md`.
+  CommonJS, `GET /api/plugin/gui`, modelo de confiança por capability + SHA-256).
 - **C1b — Port do Cockpit Desktop para Psychoscript.** O bundle legado
   Electron/SolidJS foi substituído por uma pasta de plugin em CommonJS puro em
   `src/plugins/tui/gui/{plugin.toml,init.js,bridge.js,view.js,paths.js}`:
@@ -139,7 +137,7 @@ Todas são feature-detectadas e têm fallback funcional em hosts antigos:
     `.pantheon/reports` e `docs/adr`; teto de 512 KiB, confinamento por realpath
     resolvido, negação com `nlink > 1` e leitura única TOCTOU-safe.
   - **Capabilities:** apenas `["network"]`. O RPC de servidor é opt-in
-    (`cockpitRpc: true`) e **`server-write` não é declarada de propósito**
+    (`cockpitRpc: true`) e **`server-rpc` não é declarada de propósito**
     enquanto a validação no Desktop v2.6.0 real estiver pendente, então
     escritas ficam desabilitadas por padrão.
   - **Bridge de servidor:** `pantheon.bridge` é registrado no setup do plugin
@@ -219,8 +217,6 @@ Notas:
    `<server>:<skill>` e os campos `ttlMs`/`cacheScope`.
 6. **TUI:** validar OpenTUI 0.9.18 em WSLg, Konsole e Zellij, e as preferências
    namespaced por servidor no armazenamento real do host.
-7. **Gate de release:** rodar `scripts/test-opencode-sandbox.sh --prepare --run v2`
-   completo (instala `@opencode/cli@2.6.0` / tarball).
 
 ### 2. Follow-ups técnicos não bloqueantes
 
@@ -246,7 +242,7 @@ Notas:
   pode mostrar o agregado diário.
 - **C2:** NITs opcionais (mock do plugin-contract com automation para o
   invariante de bloqueio; timer armado durante o fire; nota de evidência RED).
-- **C1b:** declarar `server-write` e habilitar escritas só após validação no
+- **C1b:** declarar `server-rpc` e habilitar escritas só após validação no
   Desktop v2.6.0; manter em sincronia as constantes duplicadas de artefatos
   entre cliente e servidor; fallback 0 de `O_NOFOLLOW` e race de diretório-pai
   sem `openat2`; `workspace_unavailable` 500 usa mapeamento genérico no
@@ -256,22 +252,10 @@ Notas:
 
 ### 3. Operacional e release
 
-- As mudanças do worktree estão não commitadas — commitar/abrir PR por onda e
-  decidir bump de versão/release quando quiser.
-- Adicionar entrada no `CHANGELOG.md` no momento da release.
 - Após `release:dry-run`, restaurar devDependencies com `npm ci --ignore-scripts`.
 - Ajustes de budget de `prompts/validate-v2.8.1.prompt.md` seguem anotados.
 
 ## Referências
-
-Evidências do deepwork e da auditoria (arquivos do repositório, não linkados
-aqui porque links em docs precisam ficar dentro de `docs/`):
-
-- `.pantheon/reports/opencode-v26-alignment-final-report-2026-12-17.md`
-- `.pantheon/reports/opencode-changelog-gap-2026-12-17.md`
-- `.pantheon/reports/gui-psychoscript-contract-2026-12-17.md`
-- `.pantheon/reports/mcp-skills-contract-2026-12-17.md`
-- `.pantheon/deepwork/opencode-v26-alignment/PLAN.md`
 
 Documentação relacionada:
 

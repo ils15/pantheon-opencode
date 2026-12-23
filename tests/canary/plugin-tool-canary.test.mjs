@@ -1593,7 +1593,7 @@ return JSON.stringify({ result });
 `.trim()
 
 const boundedReadScript = `
-const result = await tools.pantheon_bounded_read({ path: 'bounded.txt', offset: 1, limit: 2 });
+const result = await tools.pantheon.bounded_read({ path: 'bounded.txt', offset: 1, limit: 2 });
 return JSON.stringify({ result });
 `.trim()
 

@@ -70,6 +70,7 @@ import {
 import { ThemisReflexController } from './themis-reflex.ts'
 import { resolveMemoryStoreCwd, resolveSharedPantheonRoot, resolveToolCwd } from './tool-context.ts'
 import type { PantheonToolDef, PantheonToolResult } from './tools.ts'
+import { stripTrailingSlashes } from './trailing-slashes.ts'
 
 export type StepState = 'pending' | 'in_progress' | 'done' | 'blocked' | 'rolled_back'
 export type StepTaskType = 'feature' | 'bugfix' | 'refactor' | 'chore'
@@ -709,11 +710,12 @@ function dependencyFailurePayload(
 }
 
 function normalizeOwnedPattern(raw: string): string {
-  return raw
-    .trim()
-    .replace(/\\/g, '/')
-    .replace(/^(?:\.\/)+/, '')
-    .replace(/\/+$/, '')
+  return stripTrailingSlashes(
+    raw
+      .trim()
+      .replace(/\\/g, '/')
+      .replace(/^(?:\.\/)+/, ''),
+  )
 }
 
 function ownedPatternToRegex(pattern: string): RegExp {

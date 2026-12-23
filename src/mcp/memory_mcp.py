@@ -444,6 +444,90 @@ _STOPWORDS = frozenset(
         "you",
         "your",
         "yours",
+        # Portuguese (PT-BR) function words — prevents OR blowups on PT queries.
+        "ao",
+        "aos",
+        "aquilo",
+        "as",
+        "ate",
+        "até",
+        "com",
+        "como",
+        "da",
+        "das",
+        "de",
+        "depois",
+        "do",
+        "dos",
+        "em",
+        "essa",
+        "esse",
+        "esta",
+        "este",
+        "estao",
+        "estão",
+        "está",
+        "fica",
+        "ficar",
+        "foi",
+        "isso",
+        "isto",
+        "ja",
+        "já",
+        "mais",
+        "mas",
+        "menos",
+        "meu",
+        "minha",
+        "muito",
+        "na",
+        "nao",
+        "nas",
+        "nem",
+        "no",
+        "nos",
+        "nossa",
+        "nosso",
+        "não",
+        "num",
+        "numa",
+        "o",
+        "onde",
+        "os",
+        "ou",
+        "para",
+        "pela",
+        "pelas",
+        "pelo",
+        "pelos",
+        "por",
+        "porque",
+        "quais",
+        "qual",
+        "quando",
+        "que",
+        "quem",
+        "sao",
+        "são",
+        "se",
+        "sem",
+        "ser",
+        "seu",
+        "sim",
+        "sob",
+        "sobre",
+        "sua",
+        "tambem",
+        "também",
+        "tem",
+        "ter",
+        "têm",
+        "um",
+        "uma",
+        "umas",
+        "uns",
+        "à",
+        "às",
     ]
 )
 
@@ -462,14 +546,16 @@ def _build_fts_query(query: str) -> str:
     ``purge threshold checkpoint`` pulled 1,001 documents as candidates and
     1,524 of them were noise. Two corrections:
 
-    - Stopwords are dropped rather than OR-ed in.
+    - Stopwords (EN + PT-BR) are dropped rather than OR-ed in.
     - Tokens shorter than ``_MIN_PREFIX_LEN`` characters match exactly instead
       of by prefix, which removes the 3-character prefix blowups (``"com"*``
       alone matched 1,235 of 1,550 documents).
 
     Tokens surviving both filters are still prefix-matched, so a query term
-    retrieves documents containing a longer word that starts with it. If every
-    token is a stopword, the query is empty and returns no results.
+    retrieves documents containing a longer word that starts with it. Double
+    quotes are escaped per FTS5 syntax (``""``) and boundary punctuation is
+    stripped while keeping internal ``-``, ``_`` and ``.`` for identifiers.
+    If every token is a stopword, the query is empty and returns no results.
 
     Args:
         query: Raw, user-supplied search text.
@@ -478,16 +564,21 @@ def _build_fts_query(query: str) -> str:
         An FTS5 expression (terms joined with ``OR``), or ``""`` when there are
         no searchable terms.
     """
-    words = [word for word in query.split() if word]
+    words = [raw.strip("?!.,;:()[]{}<>") for raw in query.split()]
+    words = [word for word in words if word]
     if not words:
         return ""
     content = [word for word in words if word.lower() not in _STOPWORDS]
     if not content:
         return ""
-    return " OR ".join(
-        f'"{word}"*' if len(word) >= _MIN_PREFIX_LEN else f'"{word}"'
-        for word in content
-    )
+    terms: list[str] = []
+    for word in content:
+        escaped = word.replace('"', '""')
+        if len(word) >= _MIN_PREFIX_LEN:
+            terms.append(f'"{escaped}"*')
+        else:
+            terms.append(f'"{escaped}"')
+    return " OR ".join(terms)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────

@@ -184,9 +184,9 @@ maps these surfaces onto the documented `ctx.Add*`/`ui.*` contract:
   Phase 0.6 via `RpcDomain.register` with feature-detect (no-op on old hosts;
   `snapshot`/`postBoardMessage`/`saveSettings`/`runAction`). GUI writes remain
   **disabled by default**: they require explicit `cockpitRpc: true`, the host
-  `server-write` capability (intentionally not declared yet pending real
+  `server-rpc` capability (intentionally not declared yet pending real
   Desktop v2.6.0 validation; RPC IDs are host-global) and a successful bridge
-  probe. Host `server-write` approval is the only gate — there is no
+  probe. Host `server-rpc` approval is the only gate — there is no
   Pantheon-level auth — and the loopback endpoint itself is GET/HEAD-only, so
   writes fail closed. Window preferences live in the host `Store` (`prefs`);
   server `saveSettings` persists a separate allowlisted copy (`tab`, `locale`,

@@ -27,12 +27,31 @@ export const DEFAULT_DECISION_ROUTER_CONFIG = Object.freeze({
  */
 export const DECISION_ROUTER_MODELS = Object.freeze({
   'openrouter-jev': Object.freeze([
+    'typesafe/jev-1.16',
     'typesafe/jev-1.14',
     'typesafe/jev-1.13',
     '~typesafe/jev-latest',
+    'google/gemini-decision-2',
+    'liquid/d1.3-ultra',
+    'liquid/d1.3',
+    'perplexity/pplx-decider-v1.3:free',
+    'openai/gpt-6-luna-decisions',
   ]),
-  'opencode-go-jev': Object.freeze(['jev-1.14']),
-  'opencode-console-jev': Object.freeze(['jev-1.13-free']),
+  'opencode-go-jev': Object.freeze([
+    'jev-1.16',
+    'jev-1.14',
+    'gemini-decision-1',
+    'gpt-6-luna-decision',
+  ]),
+  'opencode-console-jev': Object.freeze([
+    'jev-1.13-free',
+    'jev-1.16',
+    'jev-1.14',
+    'jev-1.13',
+    'gemini-decision-2',
+    'gemini-decision-1',
+    'gpt-6-luna-decision',
+  ]),
 })
 
 /** Single mapping from a user-level provider ID to the local budget provider. */
@@ -49,19 +68,44 @@ export const REMOTELY_ELIGIBLE_DECISION_PROVIDERS = Object.freeze([
   'opencode-console-jev',
 ])
 
-export const USER_DECISION_ROUTER_CONFIG_SCHEMA_VERSION = 2
+/** Allowed decision-type keys for per-route model overrides in schema v3. */
+export const DECISION_TYPES = Object.freeze([
+  'J1',
+  'J2',
+  'J3',
+  'J4',
+  'classification',
+  'routing',
+  'ranking',
+  'verify',
+  'review',
+  'escalation',
+])
+
+const allowedDecisionTypes = new Set(DECISION_TYPES)
+
+export const USER_DECISION_ROUTER_CONFIG_SCHEMA_VERSION = 3
 export const DEFAULT_USER_DECISION_ROUTER_CONFIG = Object.freeze({
   schema_version: USER_DECISION_ROUTER_CONFIG_SCHEMA_VERSION,
   enabled: false,
   selection: Object.freeze({ mode: 'local' }),
   egress_consent: false,
   enabled_candidates: Object.freeze([]),
+  routes: Object.freeze({}),
 })
 
 const LEGACY_PROVIDER_ALIASES = Object.freeze({ jev: 'opencode-console-jev' })
 const userCandidateProviders = new Set(Object.keys(DECISION_ROUTER_MODELS))
 const remotelyEligibleProviders = new Set(REMOTELY_ELIGIBLE_DECISION_PROVIDERS)
 const USER_CONFIG_KEYS = [
+  'egress_consent',
+  'enabled',
+  'enabled_candidates',
+  'routes',
+  'schema_version',
+  'selection',
+]
+const V2_USER_CONFIG_KEYS = [
   'egress_consent',
   'enabled',
   'enabled_candidates',
@@ -152,11 +196,37 @@ export function resolveUserDecisionRouterConfigPath(env = process.env) {
 export function migrateUserDecisionRouterConfig(value) {
   if (!isPlainObject(value)) return cloneDefaultUserConfig()
   if (value.schema_version === 1) return migrateLegacyUserConfig(value)
+  if (value.schema_version === 2) return migrateV2UserConfig(value)
   if (value.schema_version !== USER_DECISION_ROUTER_CONFIG_SCHEMA_VERSION) {
     return cloneDefaultUserConfig()
   }
   if (
     !hasExactKeys(value, USER_CONFIG_KEYS) ||
+    typeof value.egress_consent !== 'boolean' ||
+    typeof value.enabled !== 'boolean' ||
+    !Array.isArray(value.enabled_candidates)
+  ) {
+    return cloneDefaultUserConfig()
+  }
+  const selection = normalizeSelection(value.selection)
+  const candidates = normalizeEnabledCandidates(value.enabled_candidates)
+  const routes = normalizeRoutes(value.routes)
+  if (selection === null || candidates === null || routes === null) return cloneDefaultUserConfig()
+  return {
+    schema_version: USER_DECISION_ROUTER_CONFIG_SCHEMA_VERSION,
+    enabled: value.enabled,
+    selection,
+    egress_consent:
+      selection.mode === 'local' && Object.keys(routes).length === 0 ? false : value.egress_consent,
+    enabled_candidates: candidates,
+    routes,
+  }
+}
+
+/** Migrate a valid schema v2 config into schema v3 with an empty routes map. */
+function migrateV2UserConfig(value) {
+  if (
+    !hasExactKeys(value, V2_USER_CONFIG_KEYS) ||
     typeof value.egress_consent !== 'boolean' ||
     typeof value.enabled !== 'boolean' ||
     !Array.isArray(value.enabled_candidates)
@@ -172,6 +242,7 @@ export function migrateUserDecisionRouterConfig(value) {
     selection,
     egress_consent: selection.mode === 'local' ? false : value.egress_consent,
     enabled_candidates: candidates,
+    routes: {},
   }
 }
 
@@ -198,7 +269,21 @@ function migrateLegacyUserConfig(value) {
     selection,
     egress_consent: egressConsent,
     enabled_candidates: candidates,
+    routes: {},
   }
+}
+
+/** Resolve the effective selection for a given decision type, falling back to global selection. */
+export function resolveSelectionForDecisionType(config, decisionType) {
+  const normalized = migrateUserDecisionRouterConfig(config)
+  if (
+    typeof decisionType === 'string' &&
+    allowedDecisionTypes.has(decisionType) &&
+    Object.hasOwn(normalized.routes, decisionType)
+  ) {
+    return normalized.routes[decisionType]
+  }
+  return normalized.selection
 }
 
 /** Return a validated immutable update, without implying consent or enablement. */
@@ -207,13 +292,17 @@ export function updateUserDecisionRouterConfig(config, update) {
   if (!isPlainObject(update)) throw new TypeError('Invalid decision-router update')
   if (
     Object.keys(update).some(
-      (key) => !['enabled', 'selection', 'egress_consent', 'enabled_candidates'].includes(key),
+      (key) =>
+        !['enabled', 'selection', 'egress_consent', 'enabled_candidates', 'routes'].includes(key),
     )
   ) {
     throw new TypeError('Unsupported decision-router configuration field')
   }
   if (Object.hasOwn(update, 'selection') && normalizeSelection(update.selection) === null) {
     throw new TypeError('Invalid decision-router selection')
+  }
+  if (Object.hasOwn(update, 'routes') && normalizeRoutes(update.routes) === null) {
+    throw new TypeError('Invalid decision-router per-type routes')
   }
   if (Object.hasOwn(update, 'enabled') && typeof update.enabled !== 'boolean') {
     throw new TypeError('Enabled must be explicitly true or false')
@@ -240,8 +329,20 @@ export function updateUserDecisionRouterConfig(config, update) {
   ) {
     next.egress_consent = false
   }
+  // A per-type route is a target too: the same rule applies when one moves.
+  if (
+    Object.hasOwn(update, 'routes') &&
+    !Object.hasOwn(update, 'egress_consent') &&
+    JSON.stringify(normalizeRoutes(update.routes)) !== JSON.stringify(current.routes)
+  ) {
+    next.egress_consent = false
+  }
   const normalized = migrateUserDecisionRouterConfig(next)
-  if (normalized.selection.mode === 'local' && update.egress_consent === true) {
+  if (
+    normalized.selection.mode === 'local' &&
+    Object.keys(normalized.routes).length === 0 &&
+    update.egress_consent === true
+  ) {
     throw new TypeError('Local selection cannot enable egress consent')
   }
   return normalized
@@ -348,7 +449,13 @@ export function readUserDecisionRouterConfig({ env = process.env } = {}) {
 /** Persist only non-secret preference data in a user-owned 0600 file. */
 export function writeUserDecisionRouterConfig(config, { env = process.env } = {}) {
   const normalized = migrateUserDecisionRouterConfig(config)
-  if (JSON.stringify(normalized) !== JSON.stringify(config)) {
+  const matchesInput = JSON.stringify(normalized) === JSON.stringify(config)
+  const isValidV2Upgrade =
+    isPlainObject(config) &&
+    config.schema_version === 2 &&
+    hasExactKeys(config, V2_USER_CONFIG_KEYS) &&
+    JSON.stringify(normalized) === JSON.stringify({ ...config, schema_version: 3, routes: {} })
+  if (!matchesInput && !isValidV2Upgrade) {
     throw new TypeError('Refusing to persist invalid decision-router configuration')
   }
   const filePath = resolveUserDecisionRouterConfigPath(env)
@@ -479,6 +586,18 @@ function normalizeEnabledCandidates(value) {
   return result
 }
 
+function normalizeRoutes(value) {
+  if (!isPlainObject(value)) return null
+  const result = {}
+  for (const key of Object.keys(value).sort()) {
+    if (!allowedDecisionTypes.has(key)) return null
+    const selection = normalizeSelection(value[key])
+    if (selection === null) return null
+    result[key] = selection
+  }
+  return result
+}
+
 function isKnownCandidate(value) {
   if (
     !isPlainObject(value) ||
@@ -516,6 +635,7 @@ function cloneDefaultUserConfig() {
     selection: { mode: 'local' },
     egress_consent: false,
     enabled_candidates: [],
+    routes: {},
   }
 }
 

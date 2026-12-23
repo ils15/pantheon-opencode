@@ -57,13 +57,15 @@ as surviving compaction or a new session. For multi-phase work that needs
 persistent checkpoints, use `/pantheon-deepwork`.
 
 The V2 plugin does register a file-backed goal surface: `goal_create`,
-`goal_get`, `goal_update`, and `goal_done` write under `.pantheon/goals/` and are
-folded into the compaction context when the goal loop is enabled. The tools exist
-and can be called; ask before writing one, because it creates a project file. Do
-not proactively pitch them as a session-persistent or self-continuing loop: no
-runner starts the next turn from a stored goal (`goal-loop` is a declared
-reduction), and a new session does not resume one on its own. Pantheon does not
-implement a `/memories/session/` filesystem store, and the V1 `pantheon_goal_*`
+`goal_get`, `goal_update`, and `goal_done` write under `.pantheon/goals/`. The
+tools exist and can be called; ask before writing one, because it creates a
+project file. A stored goal is a record only: it does not start the next turn, and
+a new session does not resume it on its own.
+
+To keep a session working until an objective is met, point the user to OpenCode's
+own `/goal <objective>` command (`pause`, `resume` and `clear` control it). It is a
+host command the user types; do not emulate it. Pantheon does not implement a
+`/memories/session/` filesystem store, and the V1 `pantheon_goal_*`
 aliases are not registered on the V2 surface.
 
 ---

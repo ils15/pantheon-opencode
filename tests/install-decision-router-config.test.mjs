@@ -212,7 +212,8 @@ test('legacy v1 user config migrates intent to the explicit enabled switch', () 
     egress_consent: true,
     enabled_candidates: [{ provider: 'jev', model: 'jev-1.13-free' }],
   })
-  assert.equal(migrated.schema_version, 2)
+  assert.equal(migrated.schema_version, 3)
+  assert.deepEqual(migrated.routes, {})
   assert.equal(migrated.enabled, true)
   assert.deepEqual(migrated.selection, {
     mode: 'explicit',
@@ -398,4 +399,32 @@ test('group-writable ancestor is rejected with actionable hint unless PANTHEON_A
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
+})
+
+test('moving a per-type route revokes consent recorded for the previous targets', () => {
+  const route = { mode: 'explicit', provider: 'opencode-go-jev', model: 'jev-1.16' }
+  const consented = {
+    schema_version: 3,
+    enabled: true,
+    selection: { mode: 'explicit', provider: 'openrouter-jev', model: 'typesafe/jev-1.16' },
+    egress_consent: true,
+    enabled_candidates: [
+      { provider: 'openrouter-jev', model: 'typesafe/jev-1.16' },
+      { provider: 'opencode-go-jev', model: 'jev-1.16' },
+    ],
+    routes: {},
+  }
+  assert.equal(
+    updateUserDecisionRouterConfig(consented, { routes: { J1: route } }).egress_consent,
+    false,
+  )
+  const withRoute = updateUserDecisionRouterConfig(consented, {
+    routes: { J1: route },
+    egress_consent: true,
+  })
+  assert.equal(withRoute.egress_consent, true)
+  assert.equal(
+    updateUserDecisionRouterConfig(withRoute, { routes: { J1: route } }).egress_consent,
+    true,
+  )
 })

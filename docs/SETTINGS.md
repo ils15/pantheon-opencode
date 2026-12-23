@@ -11,11 +11,11 @@ Control Cockpit (`/pantheon-cockpit`)**, **`/pantheon-settings`**,
 `TitlebarItem`, `ComposerPill`, `SettingsPage`, Panel/commands/dialogs fed by
 the loopback `PANTHEON_COCKPIT=1` envelope and confined workspace artifacts).
 The plugin requests only the `network` capability (Desktop asks to enable the
-plugin and lists it), sufficient for the read-only loopback path; `server-write`
+plugin and lists it), sufficient for the read-only loopback path; `server-rpc`
 is intentionally omitted pending real Desktop v2.6.0 validation. The
 `pantheon.bridge` server RPC is registered server-side (Phase 0.6,
 `RpcDomain.register`, feature-detect), while GUI writes stay disabled by default
-and need explicit `cockpitRpc: true` plus host `server-write` approval (the only
+and need explicit `cockpitRpc: true` plus host `server-rpc` approval (the only
 RPC gate; no Pantheon-level auth) and a successful probe. Window prefs use the
 host `Store` (`prefs`); server `saveSettings` writes a separate allowlisted
 copy under plugin storage `pantheon.gui.settings`. Artifacts are Markdown-only
@@ -89,7 +89,7 @@ copy instead.
 ### `Gates` — Scoped Behavior & Guardrails
 Toggle edit scope (`global` vs `project`), installed governance skills
 (`Auto-continue`, `TDD with agents`, `Code review checklist`, `Prompt refinery`),
-and execution gates (`Idle todo enforcer`, `Context pruner`, `J1 risk gate`),
+and execution gates (`Context pruner`, `J1 risk gate`),
 persisting atomically to `pantheon-overrides.json`.
 
 ![Pantheon Settings Gates tab](assets/tui/settings-gates.png)
@@ -130,20 +130,14 @@ gauge style (`line`, `block`, `smooth`, `ascii`, `dots`, `braille`), and sidebar
 
 ![Pantheon Settings TUI customization tab](assets/tui/settings-tui.png)
 
-### `Autonomia` / `Autonomy` — Auto-Continue Loop, Persisted Goals, Schedules & Decision Budgets
-The writable rows are **config**: the auto-continue loop (`enabled` /
-`disabled`, `maxContinuations`, cooldown in ms — the turn-to-turn runner has
-run since 2.8 when enabled, and staged values apply after an OpenCode
-restart, which the tab flags) and the Jev monthly / per-decision USD budget
-caps, alongside the read-only decision gradient reference.
+### `Autonomia` / `Autonomy` — Schedules & Decision Budgets
+The writable rows are the Jev monthly / per-decision USD budget caps, alongside
+the read-only decision gradient reference. To keep a session working until an
+objective is met, use OpenCode's own `/goal`; see
+[Working until a goal is met](opencode.md#working-until-a-goal-is-met).
 
-Two read-only live groups sit below them, labeled as what they are:
+One read-only live group sits below them:
 
-- **Persisted goals** — GoalStore goals read from `.pantheon/goals/` (persisted
-  `status`, `objective`, `continuationCount`; manual memory goals are skipped
-  and counted, never conflated). The runner's live timers/counters are
-  in-memory and are **not** read or derived here. A corrupt goal file banners
-  "state unknown, not empty" while valid goals still list.
 - **Schedules** — a read-only listing of `.pantheon/schedules.json` (no
   pause/remove/edit yet). Next-run is honest by source: a stored `nextRunAt`
   verbatim (`stored`), else `lastRunAt + intervalMs` (`derived-interval`),

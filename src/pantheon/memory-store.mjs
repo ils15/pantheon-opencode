@@ -19,8 +19,8 @@
  *   rollback to the previous release keep working. Migration imports files
  *   with INSERT OR IGNORE and never deletes or rewrites a source file, so it
  *   is idempotent and rerunnable.
- * - GoalStore (session-scoped `.pantheon/goals/<sessionID>.json`, see
- *   `goal-store.ts`) files are NEVER migrated, surfaced as manual goals, or
+ * - GoalStore files (session-scoped `.pantheon/goals/<sessionID>.json`, left by
+ *   the removed goal loop) are NEVER migrated, surfaced as manual goals, or
  *   overwritten by a mirror write. They are recognized by shape
  *   (`sessionID` + `objective` + numeric `createdAt`), which the manual
  *   `goal_*` record shape never has.
@@ -69,7 +69,7 @@ function confinedPath(baseDir, ...segments) {
 
 /**
  * True when a parsed `.pantheon/goals/*.json` document is a GoalStore
- * (session goal-loop) record rather than a manual `goal_*` record. The two
+ * (removed goal loop) record rather than a manual `goal_*` record. The two
  * surfaces share the directory but never the shape: GoalStore records carry
  * `sessionID`, `objective` and numeric `createdAt`/`updatedAt` timestamps.
  */

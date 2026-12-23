@@ -112,7 +112,7 @@ The `SKILL.md` file contains YAML frontmatter with `name`, `description`, and pl
 ## How Skills Work
 
 - **On-demand loading**: Skills are loaded when an agent's task matches the skill's description. The agent invokes the skill via the `skill` tool, injecting the domain knowledge into context.
-- **Agent frontmatter**: Agents declare which skills they are granted via the `skills:` field in their frontmatter. That declaration is governance metadata — the platform registers every installed skill for every agent (see [How Skills Are Registered](#how-skills-are-registered)).
+- **Agent frontmatter**: Agents declare which skills they are granted via the `skills:` field in their frontmatter. A Pantheon agent sees and can load only the bundled skills it is granted (see [How Skills Are Registered](#how-skills-are-registered)).
 - **OpenCode platform**: Skills are listed in the system prompt's `<available_skills>` block. The agent invokes `skill` with the matching name to load the full content.
 
 When editing a skill, run `npm run skills:lock` to refresh its content digest,
@@ -131,9 +131,20 @@ Do not add a second copy to this file.
 
 ## How Skills Are Registered
 
-`transformSkills` ([`src/plugin.ts:982`](../plugin.ts)) registers **every** directory in this
-folder for **every** agent, so the `skills:` grant list is governance metadata, not a runtime
-filter: an agent can load any installed skill regardless of what its frontmatter declares.
+`transformSkills` ([`src/plugin.ts`](../plugin.ts)) registers every directory in this folder.
+`transformAgents` then adds a `skill` deny rule to each Pantheon agent for every bundled skill
+its roster entry does not grant, and the host leaves denied skills out of that agent's system
+prompt. The rest is yours:
+
+- Skills you or the project define are never denied, even under a bundled id.
+- You can still invoke any skill yourself; the rule only limits what the agent loads.
+- To grant one back, add a rule to your OpenCode config. It is applied after Pantheon's:
+
+  ```json
+  { "agents": { "zeus": { "permissions": [
+    { "action": "skill", "resource": "tdd-with-agents", "effect": "allow" }
+  ] } } }
+  ```
 
 ---
 

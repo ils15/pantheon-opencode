@@ -223,9 +223,10 @@ describe('IA copy (titles/subtitles, tab ids and order unchanged)', () => {
     assert.ok(win.includes('Apenas status'), 'PT J1 subtitle must say status only')
   })
 
-  it('Autonomy helper says the loop runs when enabled (no absent-runner implication)', () => {
-    assert.ok(win.includes('runs when enabled'), 'EN autonomy helper')
-    assert.ok(win.includes('roda quando ativado'), 'PT autonomy helper')
+  it('Autonomy helper promises no session loop (the host /goal owns it)', () => {
+    assert.ok(win.includes('decision budgets, and schedules.'), 'EN autonomy helper')
+    assert.ok(win.includes('orçamentos de decisão e agendamentos.'), 'PT autonomy helper')
+    assert.ok(!/auto-continue loop|continuação automática/.test(win), 'no loop promise left')
   })
 
   it('tab assembly order is unchanged (gates … about) — ids are persisted prefs', () => {

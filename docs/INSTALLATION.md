@@ -129,7 +129,7 @@ no CLI flags to remember: every surface below is a slash command.
 
 | Surface | What it does |
 |---|---|
-| `/pantheon-settings` | The configuration panel: **Gates**, **Decision**, **Preset**, **TUI**, **Autonomy**, **J1 Safety**, **Updates**, **Changelog**, **Doctor**, **About**. The J1 tab is status-only (mode/threshold are env-configured and read at startup); Autonomy also lists persisted goals and read-only schedules. |
+| `/pantheon-settings` | The configuration panel: **Gates**, **Decision**, **Preset**, **TUI**, **Autonomy**, **J1 Safety**, **Updates**, **Changelog**, **Doctor**, **About**. The J1 tab is status-only (mode/threshold are env-configured and read at startup); Autonomy also lists read-only schedules. |
 | `/pantheon-model` | Per-agent model overrides (deprecated front-end — prefer `/pantheon-settings` → **Models** or the `pantheon_model` tool; still works, see below). |
 | `/pantheon-vision` | Vision mode, vision model, and tool fallback (see below). |
 | `/pantheon-audit` | Three-layer audit: heuristic scan → Themis deep review → OWASP Top 10. |
@@ -414,7 +414,7 @@ enforces **no** threshold — the repository has no established coverage floor, 
 a percentage gate would fail immediately on pre-existing untested code and block
 unrelated work. The number is a baseline to improve against, not a gate.
 
-What it does **not** cover: `test:ts` is a hand-rolled `tsx` loop with no
+What it does **not** cover: `test:ts` runs one `tsx` process per file, with no
 `node --test` runner, so the TypeScript sources under `src/` are entirely
 unmeasured by this command; `test:ci` is pytest and reports no JavaScript
 coverage at all. Python coverage additionally requires `pytest-cov`, which is not

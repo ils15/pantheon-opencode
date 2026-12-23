@@ -32,9 +32,7 @@ import { createEffect, createSignal, For, onCleanup, onMount, Show } from 'solid
 import {
   buildAutonomyTab,
   DEFAULT_DECISION_BUDGETS,
-  DEFAULT_GOAL_LOOP_PREFS,
   type DecisionBudgets,
-  type GoalLoopPrefs,
   parseUsd,
 } from './autonomy-state.ts'
 import {
@@ -46,7 +44,6 @@ import {
   writeDecisionRouterConfig,
 } from './decision-router-state.ts'
 import { buildDoctorTab } from './doctor-state.ts'
-import { listPersistedGoals } from './goal-state.ts'
 import { buildJ1Tab, j1ModeFromEnv } from './j1-gate-status.ts'
 import {
   cleanLegacyArtifacts,
@@ -243,33 +240,6 @@ function userOpenCodeConfigPath(): string {
   return join(xdgConfig, 'opencode', 'opencode.json')
 }
 
-/** Read options.goal_loop from the user's opencode.json (fail-open). */
-function readGoalLoopPrefs(): GoalLoopPrefs {
-  const fallback = { ...DEFAULT_GOAL_LOOP_PREFS }
-  try {
-    const parsed = JSON.parse(readFileSync(userOpenCodeConfigPath(), 'utf8')) as {
-      options?: { goal_loop?: Partial<GoalLoopPrefs> }
-    }
-    const raw = parsed?.options?.goal_loop
-    if (raw && typeof raw === 'object') {
-      return {
-        enabled: typeof raw.enabled === 'boolean' ? raw.enabled : fallback.enabled,
-        cooldownMs:
-          typeof raw.cooldownMs === 'number' && raw.cooldownMs >= 1000
-            ? Math.floor(raw.cooldownMs)
-            : fallback.cooldownMs,
-        maxContinuations:
-          typeof raw.maxContinuations === 'number' && raw.maxContinuations >= 1
-            ? Math.min(200, Math.floor(raw.maxContinuations))
-            : fallback.maxContinuations,
-      }
-    }
-  } catch {
-    /* fail-open */
-  }
-  return fallback
-}
-
 /** Read the decision budgets from decision-router.json's `budget` envelope (fail-open). */
 function readDecisionBudgets(): DecisionBudgets {
   const fallback = { ...DEFAULT_DECISION_BUDGETS }
@@ -297,29 +267,6 @@ function readDecisionBudgets(): DecisionBudgets {
     /* fail-open */
   }
   return fallback
-}
-
-/**
- * Surgically set one key under `options` in the user's opencode.json
- * (preserving every other key). Startup-applied options live here — the
- * runtime resolves them once at plugin setup.
- */
-function writeUserOption(key: string, value: unknown): void {
-  const path = userOpenCodeConfigPath()
-  let doc: Record<string, unknown> = {}
-  try {
-    const parsed = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>
-    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) doc = parsed
-  } catch {
-    /* start a fresh object — nothing parseable to preserve */
-  }
-  const options =
-    typeof doc.options === 'object' && doc.options !== null && !Array.isArray(doc.options)
-      ? { ...(doc.options as Record<string, unknown>) }
-      : {}
-  options[key] = value
-  doc.options = options
-  writeFileSync(path, `${JSON.stringify(doc, null, 2)}\n`)
 }
 
 /** Merge the `budget` envelope into decision-router.json (0600 preserved). */
@@ -527,8 +474,8 @@ export function SettingsWindow(props: {
       case 'autonomy':
         // Copy-only (F2): the runner exists since 2.8 — never imply it is absent.
         return pt
-          ? 'Limites mensais de gasto, orçamentos de decisão e o loop de continuação automática (roda quando ativado; vale após reiniciar).'
-          : 'Monthly spend limits, decision budgets, and the auto-continue loop (runs when enabled; applies after restart).'
+          ? 'Limites mensais de gasto, orçamentos de decisão e agendamentos.'
+          : 'Monthly spend limits, decision budgets, and schedules.'
       default:
         return undefined
     }
@@ -988,9 +935,7 @@ function createWindowController(
     Object.keys(initialLoad.project).length > 0 ? 'project' : 'global',
   )
   const [decision, setDecision] = createSignal<DecisionConfigRead>(readDecisionRouterConfig())
-  const [goalLoop, setGoalLoop] = createSignal<GoalLoopPrefs>(readGoalLoopPrefs())
   const [budgets, setBudgets] = createSignal<DecisionBudgets>(readDecisionBudgets())
-  const [autonomyRestartPending, setAutonomyRestartPending] = createSignal(false)
   const [presetTick, setPresetTick] = createSignal(0)
   const [selectedChannel, setSelectedChannel] = createSignal<UpdateChannel>(
     updateChannelFor(currentVersion),
@@ -1100,11 +1045,8 @@ function createWindowController(
       buildPresetTab(presetInput(), lang),
       buildTuiTab(tuiPrefs(), lang),
       buildAutonomyTab({
-        goalLoop: goalLoop(),
         budgets: budgets(),
-        goalLoopRestartPending: autonomyRestartPending(),
         languagePref: lang,
-        goals: listPersistedGoals(workspaceDir),
         schedules: listSchedules(workspaceDir),
       }),
       buildJ1Tab(
@@ -1477,32 +1419,6 @@ function createWindowController(
           ok: false,
           reason: error instanceof Error ? error.message : 'vision model config write failed',
         }
-      }
-    }
-    if (id.startsWith('autonomy.goal_loop.')) {
-      const next = { ...goalLoop() }
-      if (id === 'autonomy.goal_loop.enabled') {
-        next.enabled = value === 'enabled'
-      } else if (id === 'autonomy.goal_loop.maxContinuations') {
-        const parsed = Number(value)
-        if (!Number.isFinite(parsed) || parsed < 1 || parsed > 200) {
-          return { ok: false, reason: 'max continuations must be 1..200' }
-        }
-        next.maxContinuations = Math.floor(parsed)
-      } else if (id === 'autonomy.goal_loop.cooldownMs') {
-        const parsed = Number(value)
-        if (!Number.isFinite(parsed) || parsed < 1000) {
-          return { ok: false, reason: 'cooldown must be >= 1000ms' }
-        }
-        next.cooldownMs = Math.floor(parsed)
-      }
-      try {
-        writeUserOption('goal_loop', next)
-        setGoalLoop(next)
-        setAutonomyRestartPending(true)
-        return { ok: true }
-      } catch {
-        return { ok: false, reason: 'opencode.json write failed' }
       }
     }
     if (id === 'autonomy.budget.monthly' || id === 'autonomy.budget.perDecision') {

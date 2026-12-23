@@ -1,4 +1,4 @@
-<!-- pantheon:cookbook-version v2.10 -->
+<!-- pantheon:cookbook-version v2.11 -->
 # Livro de Receitas do Pantheon: Fluxos Práticos do Dia a Dia
 
 > 🇺🇸 **English version available:** [Read in English](../../guides/cookbook.md)
@@ -86,6 +86,7 @@ Edições pontuais vão direto ao `@brontes` (ou via `@zeus` com `pantheon_step_
 **Por que usar `ast_search` / `ast_rewrite`?**
 - Ignora comentários e strings literais automaticamente, suportando capturas `$VAR` e variádicas `$$$ARGS`.
 - Garante confinamento por symlink dentro do workspace e retorna `[LSP-Diagnostics]` + lint por diff no mesmo turno.
+- As duas tools de edição só alteram arquivos UTF-8: `ast_rewrite` lista os demais em `skippedNotUtf8` e `hashline_edit` os recusa, sem mexer nos bytes.
 
 ---
 
@@ -204,6 +205,7 @@ ou diretamente:
 - **`/pantheon-focus`** (ou `/focus`) — consultar ou atualizar metas duráveis da sessão (`goal_create`, `goal_get`, `goal_update`, `goal_done`).
 - **`/pantheon-optimize --consolidate`** — delegar para `@iris` compactar, deduplicar e consolidar entradas no banco `node:sqlite` FTS5 local.
 - **`memory_search` federado** — configure `PANTHEON_FEDERATED_REPOS` ou `~/.pantheon/federation.json` para que `memory_search(federated=true)` pesquise bancos `.pantheon/memory/memory.db` de outros repositórios em modo estritamente somente leitura.
+- **Busca semântica (opcional)** — encontra entradas sem nenhuma palavra em comum com a consulta. Ela envia o texto das memórias a um provedor, por isso fica desligada até você definir duas variáveis: veja [Memória](../MEMORY.md#embeddings-opcional).
 
 ---
 
@@ -236,7 +238,7 @@ Omita `effort` se o modelo não tiver variantes. Recarregue a configuração do 
 
 ![Aba Flightdeck do Pantheon Mission Control Cockpit](../../assets/tui/cockpit-flightdeck.png)
 
-- **`/pantheon-cockpit`** (ou `/cockpit`) — abre o Mission Control Cockpit em 3 abas na TUI (ou o Cockpit **Psychoscript** reduzido e somente leitura de 6 abas no Desktop via `TitlebarItem` `Pantheon` / `ComposerPill`: *Equipe & Fluxo*, *Mural da Equipe*, *Execuções & Subagentes*, *Segurança & Passos*, *Docs & Planos*, *Config & Custos*). O painel Desktop lê o envelope loopback `PANTHEON_COCKPIT=1` e artefatos Markdown sob `.pantheon/deepwork`, `.pantheon/reports`, `docs/adr`, e declara apenas `network` (o Desktop pede para habilitar o plugin e lista a capability). O RPC `pantheon.bridge` é registrado no servidor (feature-detect), mas escritas da GUI continuam desabilitadas por padrão: exigem `cockpitRpc: true` explícito, aprovação da capability `server-write` do host (intencionalmente não declarada enquanto a validação no Desktop v2.6.0 real estiver pendente; o único portão, sem auth do Pantheon) e probe bem-sucedido. Prefs da janela usam o `Store` do host; o `saveSettings` do servidor persiste uma cópia separada em `pantheon.gui.settings`. Execuções/custo ao vivo, cards de Memória/Playbooks, controles J1/UI e a GUI Electron/SolidJS legada não foram carregados. A validação manual no Desktop v2.6.0 está pendente:
+- **`/pantheon-cockpit`** (ou `/cockpit`) — abre o Mission Control Cockpit em 3 abas na TUI (ou o Cockpit **Psychoscript** reduzido e somente leitura de 6 abas no Desktop via `TitlebarItem` `Pantheon` / `ComposerPill`: *Equipe & Fluxo*, *Mural da Equipe*, *Execuções & Subagentes*, *Segurança & Passos*, *Docs & Planos*, *Config & Custos*). O painel Desktop lê o envelope loopback `PANTHEON_COCKPIT=1` e artefatos Markdown sob `.pantheon/deepwork`, `.pantheon/reports`, `docs/adr`, e declara apenas `network` (o Desktop pede para habilitar o plugin e lista a capability). O RPC `pantheon.bridge` é registrado no servidor (feature-detect), mas escritas da GUI continuam desabilitadas por padrão: exigem `cockpitRpc: true` explícito, aprovação da capability `server-rpc` do host (intencionalmente não declarada enquanto a validação no Desktop v2.6.0 real estiver pendente; o único portão, sem auth do Pantheon) e probe bem-sucedido. Prefs da janela usam o `Store` do host; o `saveSettings` do servidor persiste uma cópia separada em `pantheon.gui.settings`. Execuções/custo ao vivo, cards de Memória/Playbooks, controles J1/UI e a GUI Electron/SolidJS legada não foram carregados. A validação manual no Desktop v2.6.0 está pendente:
   No Desktop, clique num subagente em **Execuções & Subagentes** para abri-lo, ou use `/pantheon-waiting` para ir ao que precisa de você.
   - `1 Visão Geral`: velocidade de tokens, medidor de contexto, saúde das superfícies (**Ferramentas & Saúde**), **Docs & Planos** recentes (`[feitos/total]`).
   - `2 Equipe`: linha do tempo Gantt concorrente, custo por subagente, agrupamento **Objetivos & Frentes** do `Mural da Equipe` (referências `#seq` e badges de workers efêmeros) e fila ranqueada **Precisa da sua atenção** (`decision > failure > review > stuck > quota`).
@@ -250,7 +252,7 @@ Omita `effort` se o modelo não tiver variantes. Recarregue a configuração do 
 
 **Cenário:** Ajustar presets de autonomia/portões, remover caches antigos de npm ou validar a integração com o OpenCode.
 
-- **`/pantheon-settings`** — abre o painel interativo de 10 abas (`Gates`, `Decisão`, `Preset`, `TUI`, `Autonomia`, `Segurança J1`, `Atualizações`, `Changelog`, `Doctor`, `Sobre`) — use **Atualizações** (que embute **Legados, Drift & Limpeza** em seu próprio grupo) para verificar novas versões no npm e limpar caches obsoletos em `~/.cache/opencode/npm/pantheon-opencode*`, ou **Changelog** para ver os destaques da versão. **Autonomia** também lista metas persistidas e agendamentos somente leitura (próximo run mostrado como gravado/derivado/runner, nunca inventado; corrompido nunca lê como vazio), e **Segurança J1** é apenas status: modo/limiar vêm de env (`PANTHEON_J1_RISK_SCORE`, `PANTHEON_J1_ENFORCE_THRESHOLD`, padrão `0.8`), lidos na inicialização.
+- **`/pantheon-settings`** — abre o painel interativo de 10 abas (`Gates`, `Decisão`, `Preset`, `TUI`, `Autonomia`, `Segurança J1`, `Atualizações`, `Changelog`, `Doctor`, `Sobre`) — use **Atualizações** (que embute **Legados, Drift & Limpeza** em seu próprio grupo) para verificar novas versões no npm e limpar caches obsoletos em `~/.cache/opencode/npm/pantheon-opencode*`, ou **Changelog** para ver os destaques da versão. **Autonomia** também lista agendamentos somente leitura (próximo run mostrado como gravado/derivado/runner, nunca inventado; corrompido nunca lê como vazio), e **Segurança J1** é apenas status: modo/limiar vêm de env (`PANTHEON_J1_RISK_SCORE`, `PANTHEON_J1_ENFORCE_THRESHOLD`, padrão `0.8`), lidos na inicialização.
 - **Doctor e saúde:** `/pantheon-settings` → **Doctor** reporta drift e artefatos legados, e → **Sobre** reporta a versão em execução e as superfícies que o plugin registrou. Em um checkout do repositório do Pantheon, `npm run doctor` (equivalente a `node scripts/doctor.mjs`, com `--target <dir>` para apontar para outro lugar) roda a mesma classe de checagens pelo terminal.
 
 ---

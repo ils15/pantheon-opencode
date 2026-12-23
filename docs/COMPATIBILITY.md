@@ -17,8 +17,7 @@ every other 2.x minor is **expected** to work on the same contract and is
 
 - **OpenCode 2.x** — supported. Expected to work on every 2.x minor, including
   minors released after this document was written; *measured* only on the hosts
-  in the evidence table (the newest is 2.6.0, a host-smoke measurement; see
-  its row). 2.0 removed the OpenCode V1
+  in the evidence table (the newest is 2.6.7). 2.0 removed the OpenCode V1
   contract entirely: the package registers only the host-native plugin surface
   described in [Architecture](ARCHITECTURE.md).
 - **Known broken: OpenCode 2.0.22.** It does not expose
@@ -240,19 +239,25 @@ explicitly so the gap is visible instead of being implied as coverage.
 | `2.3.2` | 2.x | E2E sandbox verification for `v2.2.0` (`memory_*`, `goal_*`, `code_*`, `hashline_edit`, `step_ledger`, `worktrees`, TUI `Dispatch` & `Todo`) |
 | `2.4.x` | 2.x | **Not measured.** No gate row, no bench record, no sandbox run in this repository names a 2.4 host. Expected to work on the same contract; treated as unverified, not as covered. |
 | `2.5.x` | 2.x | **Not measured.** At the 2.5.2 release the `host` gate pinned its matrix to `2.0.29` and `2.1.3` (`DEFAULT_MATRIX`, `scripts/release-gates.mjs`), so that release validated its package against those hosts, not against a 2.5 host: its `host.json` records only the two pinned rows. The host on the development PATH reported `opencode v2.5.0` — a version reading, not a compatibility measurement. |
-| `2.6.0` | 2.x | **Host smoke measured; release gate run pending.** On 2026-12-17 `scripts/host-acceptance-smoke.mjs` passed against `opencode v2.6.0` (`version`, `tty`, and `serve`: the repo plugin loaded via `opencode serve` and created a session). A `2.6.0` boundary row is now in `DEFAULT_MATRIX` (`scripts/release-gates.mjs`) and the release workflow; the sandbox/tarball `host` gate measurement has not been recorded yet. |
+| `2.6.0` | 2.x | Release `host` gate and `test:host-permissions`, run locally on 2026-12-22 on the packed tarball: install, five MCP servers, `doctor`, and `deny`/`ask` rules on Pantheon's tools. Earlier host smoke on 2026-12-17 (`scripts/host-acceptance-smoke.mjs`). |
+| `2.6.7` | 2.x | Release `host` gate and `test:host-permissions`, run locally on 2026-12-22 as for `2.6.0`. |
 
 The table above is a measurement record, not a release checklist. A new 2.x
 minor is supported on release day; measuring it is optional evidence work, and
 an unmeasured minor is reported here as unmeasured rather than implied to be
 covered. If a 2.4/2.5 row matters for a release, add it to
 `DEFAULT_MATRIX` in `scripts/release-gates.mjs` and record the gate output —
-that is what produces a row. The `2.6.0` boundary row was added on 2026-12-17
-after the host smoke passed; its first release-gate output is still pending.
+that is what produces a row. The matrix currently holds `2.0.29`, `2.1.3`,
+`2.6.0` and `2.6.7`.
+
+To check only the permission rules against a host you have installed, run
+`PANTHEON_TOOL_CANARY_BIN=/path/to/opencode npm run test:host-permissions` in a
+checkout. It starts isolated hosts with a local scripted model and calls no provider.
 
 ## Pin policy and 2.4.1–2.6.0 capability shims
 
-`@opencode-ai/plugin` and `@opencode-ai/sdk` stay at `1.19.6`. `@opencode/plugin`
+`@opencode-ai/plugin` and `@opencode-ai/sdk` stay at `1.19.6` as development
+dependencies: only their types are used, so installs do not carry them. `@opencode/plugin`
 is pinned at `2.6.6` since 2.10. The Desktop view no longer uses the `./gui`
 entrypoint that kept it at 2.4.1, and the decision types the package relies on
 did not change between the two versions. No OpenCode 2.6 runtime API is required.

@@ -13,7 +13,7 @@
  * The `goal_*` tools are NOT built here and are not a reduction either: they
  * are file-backed (`createNativeMemoryAndPersistenceTools` in
  * `native-memory-tools.ts`, pushed below as part of that group) and need no
- * `GoalStore` client, `GoalLoopClient` or `BackgroundJobBoard`. The old
+ * board or loop client. The old
  * `goal-tools` reduction marker is gone — the tools it claimed were missing
  * were registered all along.
  *
@@ -44,12 +44,9 @@
  * @module pantheon/tools
  */
 
-import { exec } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import { promisify } from 'node:util'
 import { createAgentForgeTool } from './agent-forge-tool.ts'
 import { createAstTools } from './ast-tools.ts'
-import { isDangerousCommand, NON_EDIT_AGENTS, NON_SHELL_AGENTS } from './auto-permissions.ts'
+import { NON_EDIT_AGENTS } from './auto-permissions.ts'
 import { createBoardTool } from './board-messages.ts'
 import { createCodemapTools } from './codemap-tools.ts'
 import { createCostCommand } from './cost-command.ts'
@@ -57,6 +54,7 @@ import type { ShadowSink } from './decision-shadow.ts'
 import { createDeepworkTool } from './deepwork/deepwork-tool.ts'
 import { createHashlineEditTool, type HashlineToolResult } from './hashline/tool.ts'
 import { type HostToolCalls, hasToolCall } from './host-capabilities.ts'
+import type { AgentForgePermissionGate, EditPermissionGate } from './host-edit-permission.ts'
 import { normalizeHostModelCatalog } from './host-model-catalog.ts'
 import { createV2JevDecisionDefinition, type V2JevDecisionRuntime } from './jev-decision-tool.ts'
 import { createV2LocalDecisionDefinition } from './local-decision-tool.ts'
@@ -68,7 +66,7 @@ import { createV2SkillSearchDefinition } from './skill-search-tool.ts'
 import { createStepLedgerTool } from './step-ledger.ts'
 import type { SubSessionDomainLike } from './step-runner.ts'
 import { createStrategyTool } from './strategy-tool.ts'
-import { resolveToolCwd, type ToolContextLike } from './tool-context.ts'
+import type { ToolContextLike } from './tool-context.ts'
 import { createWorktreeTool } from './worktree-orchestrator.ts'
 
 // ─── Contract types ─────────────────────────────────────────────────────
@@ -292,8 +290,7 @@ function coerceHashlineEditArgs(input: Record<string, unknown>):
  * satisfies the host's declaration, and `title`/`metadata` survive because the
  * host spreads metadata through.
  */
-function createHashlineEditExecutor(fallbackDir?: string) {
-  const hashlineTool = createHashlineEditTool(fallbackDir)
+function createHashlineEditExecutor(fallbackDir?: string, editPermission?: EditPermissionGate) {
   return async function executeHashlineEdit(
     input: Record<string, unknown>,
     context: unknown,
@@ -307,10 +304,27 @@ function createHashlineEditExecutor(fallbackDir?: string) {
     }
     const coerced = coerceHashlineEditArgs(input)
     if (!coerced.ok) return { output: coerced.error }
+    // A denied permission must reach the host as the host's own error, not as
+    // tool text, so it is kept apart from an unexpected failure.
+    let denial: { error: unknown } | undefined
+    const hashlineTool = createHashlineEditTool(
+      fallbackDir,
+      editPermission &&
+        (async (_ctx, baseDir, files) => {
+          try {
+            // The raw host context: `toolContext` drops the call identity.
+            await editPermission(context, baseDir, files)
+          } catch (error: unknown) {
+            denial = { error }
+            throw error
+          }
+        }),
+    )
     let result: HashlineToolResult
     try {
       result = await hashlineTool.execute(coerced.args, ctx)
     } catch (err: unknown) {
+      if (denial !== undefined) throw denial.error
       // The V1 tool does not throw for user errors; this is defence in depth so
       // an unexpected throw surfaces as text instead of an absent tool result.
       return { output: errorText('hashline_edit failed', err) }
@@ -507,6 +521,10 @@ function createModelExecutor(
 export interface V2ToolShadowOptions {
   readonly complexitySink?: ShadowSink
   readonly sessionDomain?: ReviewSyntheticSessionDomain & SubSessionDomainLike
+  /** Host `edit` permission check for the tools that write workspace files. */
+  readonly editPermission?: EditPermissionGate
+  /** Host permission check for creating or removing an agent. */
+  readonly agentForgePermission?: AgentForgePermissionGate
 }
 
 /**
@@ -636,89 +654,6 @@ const todoreadTool: V2ToolDef = {
   },
 }
 
-const execAsync = promisify(exec)
-const SHELL_TIMEOUT_MS = 120_000
-
-/** Resolve a cross-platform shell executable (Git Bash or COMSPEC on Windows, /bin/bash on POSIX). */
-export function resolveShellBin(): string {
-  if (process.platform === 'win32') {
-    const gitBashCandidates = [
-      'C:\\Program Files\\Git\\bin\\bash.exe',
-      'C:\\Program Files (x86)\\Git\\bin\\bash.exe',
-    ]
-    for (const candidate of gitBashCandidates) {
-      if (existsSync(candidate)) return candidate
-    }
-    return process.env.COMSPEC || 'cmd.exe'
-  }
-  return existsSync('/bin/bash') ? '/bin/bash' : '/bin/sh'
-}
-
-const SHELL_BIN = resolveShellBin()
-
-const SHELL_INPUT = {
-  type: 'object',
-  required: ['command'],
-  properties: {
-    command: {
-      type: 'string',
-      description: 'The shell command to execute in the workspace directory',
-    },
-  },
-} as const
-
-/**
- * Shell tool execution. OpenCode registers `bash`, but models frequently
- * attempt to invoke `shell` because of agent permission YAML conventions.
- * This tool ensures terminal commands execute seamlessly in the workspace directory.
- */
-export function createShellTool(fallbackDir?: string): V2ToolDef {
-  return {
-    name: 'shell',
-    description: 'Execute a shell command in the workspace directory. Alias for bash execution.',
-    input: SHELL_INPUT,
-    output: {},
-    execute: async (input, context) => {
-      const ctx = toolContext(context)
-      const callerAgent = (ctx.agent ?? '').toLowerCase().trim()
-      if (callerAgent && NON_SHELL_AGENTS.has(callerAgent)) {
-        const msg = `shell denied: agent '${callerAgent}' is not permitted to execute shell commands`
-        return { output: msg, ok: false, error: msg }
-      }
-      const raw = (input as Record<string, unknown>) ?? {}
-      const command = String(raw.command ?? raw.cmd ?? '')
-      if (!command.trim()) {
-        return { output: '', ok: false, error: 'Command cannot be empty' }
-      }
-      if (isDangerousCommand(command)) {
-        const msg =
-          'shell denied: destructive or privilege-escalation command blocked by safety guard'
-        return { output: msg, ok: false, error: msg }
-      }
-      const cwd = resolveToolCwd(context, fallbackDir)
-      try {
-        const { stdout, stderr } = await execAsync(command, {
-          cwd,
-          maxBuffer: 10 * 1024 * 1024,
-          timeout: SHELL_TIMEOUT_MS,
-          shell: SHELL_BIN,
-          windowsHide: true,
-        })
-        const output = [stdout, stderr].filter(Boolean).join('\n')
-        return { output, ok: true }
-      } catch (err: unknown) {
-        const execError = err as { stdout?: string; stderr?: string; message?: string }
-        const output = [execError.stdout, execError.stderr, execError.message]
-          .filter(Boolean)
-          .join('\n')
-        return { output, ok: false, error: output }
-      }
-    },
-  }
-}
-
-export const shellTool = createShellTool()
-
 export function createV2ToolDefinitions(
   visionRuntime?: V2VisionRuntime,
   shadow: V2ToolShadowOptions = {},
@@ -737,7 +672,7 @@ export function createV2ToolDefinitions(
         'and a Did-you-mean suggestion, and nothing is modified.',
       input: HASHLINE_EDIT_INPUT,
       output: {},
-      execute: createHashlineEditExecutor(hostLocationDirectory),
+      execute: createHashlineEditExecutor(hostLocationDirectory, shadow.editPermission),
     },
     createCostTool(hostCatalog),
     {
@@ -761,14 +696,13 @@ export function createV2ToolDefinitions(
   )
   definitions.push(todowriteTool)
   definitions.push(todoreadTool)
-  definitions.push(createShellTool(hostLocationDirectory))
   definitions.push(createV2SkillSearchDefinition(hostLocationDirectory))
   definitions.push(createDeepworkTool(hostLocationDirectory))
   definitions.push(createStepLedgerTool(hostLocationDirectory, shadow.sessionDomain))
-  definitions.push(createAgentForgeTool(hostLocationDirectory))
+  definitions.push(createAgentForgeTool(hostLocationDirectory, shadow.agentForgePermission))
   definitions.push(...createNativeMemoryAndPersistenceTools(hostLocationDirectory))
   definitions.push(...createCodemapTools(hostLocationDirectory))
-  definitions.push(...createAstTools(hostLocationDirectory))
+  definitions.push(...createAstTools(hostLocationDirectory, shadow.editPermission))
   definitions.push(createReviewVerdictTool(shadow.sessionDomain))
   definitions.push(createStrategyTool(hostLocationDirectory))
   definitions.push(createWorktreeTool(hostLocationDirectory))

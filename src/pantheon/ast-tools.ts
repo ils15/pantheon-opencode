@@ -14,8 +14,10 @@
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { extname, join, relative, resolve } from 'node:path'
 import { evaluateEditGuardrail } from './edit-guardrails.ts'
+import type { EditPermissionGate } from './host-edit-permission.ts'
 import { resolveSafeToolPath, resolveToolCwd } from './tool-context.ts'
 import type { PantheonToolDef, PantheonToolResult } from './tools.ts'
+import { decodeUtf8 } from './utf8-file.ts'
 
 interface Token {
   readonly kind: 'ident' | 'number' | 'string' | 'punct' | 'meta'
@@ -357,7 +359,10 @@ function jsonResult(payload: unknown): PantheonToolResult {
   return { output: JSON.stringify(payload) }
 }
 
-export function createAstTools(fallbackDir?: string): PantheonToolDef[] {
+export function createAstTools(
+  fallbackDir?: string,
+  editPermission?: EditPermissionGate,
+): PantheonToolDef[] {
   const astSearch: PantheonToolDef = {
     name: 'ast_search',
     description:
@@ -461,6 +466,7 @@ export function createAstTools(fallbackDir?: string): PantheonToolDef[] {
     },
     output: {},
     execute: async (input, context) => {
+      let denial: { error: unknown } | undefined
       try {
         const pattern = typeof input.pattern === 'string' ? input.pattern.trim() : ''
         const replacement = typeof input.replacement === 'string' ? input.replacement : ''
@@ -485,16 +491,39 @@ export function createAstTools(fallbackDir?: string): PantheonToolDef[] {
         }
 
         const files = collectFiles(targetAbs)
+        const relOf = (f: string): string => relative(resolve(cwd), f).replace(/\\/g, '/') || f
         const filesModified: string[] = []
+        const skippedNotUtf8: string[] = []
         const previews: Array<{ file: string; line: number; before: string; after: string }> = []
         let totalReplacements = 0
 
-        for (const f of files) {
-          const rel = relative(resolve(cwd), f).replace(/\\/g, '/') || f
+        // One request covers every file, before the first write, so a denial
+        // never leaves a half-applied rewrite.
+        const targets =
+          dryRun || editPermission === undefined
+            ? files
+            : files.filter((f) => findAstMatchesInFile(f, relOf(f), pattern).length > 0)
+        if (!dryRun && editPermission !== undefined) {
+          try {
+            await editPermission(context, cwd, targets)
+          } catch (error: unknown) {
+            denial = { error }
+            throw error
+          }
+        }
+
+        for (const f of targets) {
+          const rel = relOf(f)
+          // Matched again after the approval: the file may have changed while
+          // the host was waiting for an answer.
           const spans = findAstMatchesInFile(f, rel, pattern)
           if (spans.length === 0) continue
 
-          const original = readFileSync(f, 'utf8')
+          const original = decodeUtf8(readFileSync(f))
+          if (original === undefined) {
+            skippedNotUtf8.push(rel)
+            continue
+          }
           let updated = ''
           let cursor = 0
           for (const span of spans) {
@@ -514,15 +543,25 @@ export function createAstTools(fallbackDir?: string): PantheonToolDef[] {
           if (updated !== original) filesModified.push(rel)
         }
 
+        if (skippedNotUtf8.length > 0 && filesModified.length === 0) {
+          return jsonResult({
+            ok: false,
+            error: `Nothing was modified: not valid UTF-8, and saving would corrupt: ${skippedNotUtf8.join(', ')}`,
+            skippedNotUtf8,
+          })
+        }
+
         return jsonResult({
           ok: true,
           dryRun,
           pattern,
           replacements: totalReplacements,
           filesModified,
+          ...(skippedNotUtf8.length > 0 ? { skippedNotUtf8 } : {}),
           previews,
         })
       } catch (err: unknown) {
+        if (denial !== undefined) throw denial.error
         const message = err instanceof Error ? err.message : String(err)
         return jsonResult({ ok: false, error: message })
       }

@@ -18,7 +18,6 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { GoalLoopRunner } from '../../src/pantheon/goal-loop-runner.ts'
 import {
   askQuestionThroughToolCall,
   callHostToolThroughContext,
@@ -329,83 +328,4 @@ test('step-runner wall-clock timeout degrades from rejecting interrupt to abort'
     t,
   )
   assert.deepEqual(calls, ['interrupt', 'abort'])
-})
-
-// ─── wiring: goal-loop runner stagnation/timeout ────────────────────────
-
-function memoryGoalStore() {
-  let goal: Record<string, unknown> | undefined
-  return {
-    async load(): Promise<never> {
-      return goal as never
-    },
-    async save(next: Record<string, unknown>): Promise<void> {
-      goal = { ...next }
-    },
-  }
-}
-
-test('goal-loop runner stops a stagnated session through interrupt/abort', async () => {
-  const calls: string[] = []
-  let ticks = 0
-  let clock = 1_000_000
-  const store = memoryGoalStore()
-  const runner = new GoalLoopRunner({
-    config: { enabled: true, maxContinuations: 10, cooldownMs: 1000 },
-    store,
-    now: () => clock,
-    sessionDomain: {
-      interrupt: async (input) => {
-        calls.push(`interrupt:${input.sessionID}`)
-      },
-      abort: async (input) => {
-        calls.push(`abort:${input.sessionID}`)
-      },
-    },
-    onContinuation: async () => {
-      ticks += 1
-      return { changedFiles: [] }
-    },
-  })
-  await runner.start('ses_stagnant', 'objective')
-  const signal = { type: 'session.execution.succeeded', sessionID: 'ses_stagnant' } as const
-  await runner.handleExecutionSucceeded(signal)
-  clock += 1000
-  const second = await runner.handleExecutionSucceeded(signal)
-  assert.equal(second.status, 'stopped')
-  assert.equal(second.reason, 'stagnation_no_diff')
-  assert.equal(ticks, 2)
-  assert.deepEqual(calls, ['interrupt:ses_stagnant'])
-})
-
-test('goal-loop runner wall-clock timeout prefers interrupt and degrades to abort', async () => {
-  const calls: string[] = []
-  let clock = 2_000_000
-  const store = memoryGoalStore()
-  const runner = new GoalLoopRunner({
-    config: { enabled: true, maxContinuations: 10, cooldownMs: 1000 },
-    store,
-    now: () => clock,
-    wallClockMs: 1,
-    sessionDomain: {
-      interrupt: async () => {
-        calls.push('interrupt')
-        throw new Error('no interrupt')
-      },
-      abort: async () => {
-        calls.push('abort')
-      },
-    },
-    onContinuation: () => new Promise(() => {}),
-  })
-  await runner.start('ses_timeout', 'objective')
-  const pending = runner.handleExecutionSucceeded({
-    type: 'session.execution.succeeded',
-    sessionID: 'ses_timeout',
-  })
-  await new Promise((r) => setTimeout(r, 15))
-  const result = await pending
-  assert.equal(result.status, 'timeout')
-  assert.deepEqual(calls, ['interrupt', 'abort'])
-  clock += 1
 })

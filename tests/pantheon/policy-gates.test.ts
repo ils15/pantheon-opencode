@@ -9,7 +9,6 @@ import {
   computeActionHash,
 } from '../../src/pantheon/approval-checkpoint-store.ts'
 import { evaluateAutoPermission } from '../../src/pantheon/auto-permissions.ts'
-import { resolveGoalLoopConfig } from '../../src/pantheon/goal-loop-config.ts'
 import { hasApproval } from '../../src/pantheon/j1-approvals.ts'
 import type { PolicyDocument, PolicyLayer } from '../../src/pantheon/policy-gates.ts'
 import {
@@ -340,7 +339,7 @@ test('grants: session grant does not match another session; always does', () => 
 })
 
 // ---------------------------------------------------------------------------
-// Policy document parsing: malformed fails closed, unlike goal-loop defaults
+// Policy document parsing: malformed fails closed, unlike plugin options
 // ---------------------------------------------------------------------------
 
 test('parse: malformed policy is rejected (no silent defaults)', () => {
@@ -370,16 +369,7 @@ test('parse: malformed policy is rejected (no silent defaults)', () => {
   assert.equal(good.ok, true)
 })
 
-test('parse: goal-loop-config malformed yields defaults — policy must NOT copy that', () => {
-  // Existing convention (goal-loop-config.ts): malformed config -> defaults,
-  // because config parsing must never take the hook down.
-  assert.deepEqual(resolveGoalLoopConfig({ goal_loop: 'garbage' }), {
-    enabled: false,
-    cooldownMs: 5000,
-    maxContinuations: 25,
-  })
-  // PR17 policy is a security gate: malformed -> fail-closed deny, tested here
-  // so the two conventions can never be silently conflated.
+test('parse: a malformed layer fails closed with deny', () => {
   const decision = resolvePolicyDecision({
     tool: 'read',
     sessionID: 'ses-1',

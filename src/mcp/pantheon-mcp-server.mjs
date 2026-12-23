@@ -149,6 +149,23 @@ const SKILLS_EXTENSION_ENABLED =
   isEnvEnabled('PANTHEON_MCP_SKILLS') &&
   (serverType === 'all' || serverType === 'pantheon-resources')
 
+// ── Server instructions ────────────────────────────────────────────────
+//
+// The host lists an MCP server by its bare name unless `initialize` returns
+// instructions, so without these a model cannot tell what the server is for.
+const SERVER_INSTRUCTIONS = {
+  'pantheon-resources':
+    'Read-only Pantheon metadata as resources: agents, skills, routing rules, Deepwork plans.',
+  'pantheon-memory':
+    'Durable project memory and code map. Same store as the native Pantheon plugin tools: when those are listed, use them instead.',
+  'pantheon-persistence':
+    'Session checkpoints, manual goals and key-value records. Checkpoints and goals share the store of the native Pantheon plugin tools: when those are listed, use them instead.',
+  'pantheon-code-mode': 'Runs approved scripts from .pantheon/code-mode by file name.',
+  'pantheon-vision':
+    'Answers only that the native vision_describe tool must be used. Call that tool directly.',
+  all: 'Pantheon project memory, code map, session checkpoints, manual goals and approved scripts, plus agents, skills and plans as resources.',
+}
+
 // ── Path Helpers ───────────────────────────────────────────────────────
 
 function getProjectRoot() {
@@ -462,7 +479,8 @@ function getToolsForServer(type) {
     )
   }
 
-  if (type === 'all' || type === 'pantheon-vision') {
+  // Not in `all`: outside OpenCode there is no native tool for it to point at.
+  if (type === 'pantheon-vision') {
     tools.push({
       name: 'vision_describe',
       description:
@@ -1121,6 +1139,9 @@ rl.on('line', async (line) => {
             name: serverType === 'all' ? 'pantheon-mcp-native' : serverType,
             version: PACKAGE_VERSION,
           },
+          ...(Object.hasOwn(SERVER_INSTRUCTIONS, serverType)
+            ? { instructions: SERVER_INSTRUCTIONS[serverType] }
+            : {}),
         })
         break
       }

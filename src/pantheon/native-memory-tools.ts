@@ -15,6 +15,18 @@ import {
   ensureLegacyStoresMigratedOnce,
   resolveSafeGlobalConfigDir,
 } from './legacy-store-migration.mjs'
+import {
+  computeContentHash,
+  DEFAULT_EMBEDDING_DIMENSIONS,
+  type EmbeddingConfig,
+  type EmbeddingProviderId,
+  ensureMemoryEmbeddingsV2Schema,
+  fetchEmbeddings,
+  getStoredEmbeddingHash,
+  reciprocalRankFusion,
+  searchMemoryEmbeddingsV2,
+  upsertMemoryEmbeddingV2,
+} from './memory-embeddings.ts'
 import { getFederatedStats, searchFederatedMemories } from './memory-federation.ts'
 import {
   addMemoryEdge,
@@ -39,6 +51,275 @@ import type { V2ToolDef, V2ToolResult } from './tools.ts'
 
 const SAFE_SEGMENT_RE = /^[a-zA-Z0-9._:-]{1,128}$/
 const MAX_MEMORY_VALUE_BYTES = 65_536
+
+export const MEMORY_FTS_MIN_PREFIX_LEN = 4
+
+export const MEMORY_FTS_STOPWORDS: ReadonlySet<string> = new Set([
+  // English function words
+  'a',
+  'about',
+  'above',
+  'after',
+  'again',
+  'against',
+  'all',
+  'am',
+  'an',
+  'and',
+  'any',
+  'are',
+  'as',
+  'at',
+  'be',
+  'because',
+  'been',
+  'before',
+  'being',
+  'below',
+  'between',
+  'both',
+  'but',
+  'by',
+  'can',
+  'cannot',
+  'could',
+  'did',
+  'do',
+  'does',
+  'doing',
+  'down',
+  'during',
+  'each',
+  'few',
+  'for',
+  'from',
+  'further',
+  'had',
+  'has',
+  'have',
+  'having',
+  'he',
+  'her',
+  'here',
+  'hers',
+  'herself',
+  'him',
+  'himself',
+  'his',
+  'how',
+  'if',
+  'in',
+  'into',
+  'is',
+  'it',
+  'its',
+  'itself',
+  'just',
+  'me',
+  'more',
+  'most',
+  'my',
+  'myself',
+  'no',
+  'nor',
+  'not',
+  'now',
+  'of',
+  'off',
+  'on',
+  'once',
+  'only',
+  'or',
+  'other',
+  'our',
+  'ours',
+  'ourselves',
+  'out',
+  'over',
+  'own',
+  'same',
+  'she',
+  'should',
+  'so',
+  'some',
+  'such',
+  'than',
+  'that',
+  'the',
+  'their',
+  'theirs',
+  'them',
+  'themselves',
+  'then',
+  'there',
+  'these',
+  'they',
+  'this',
+  'those',
+  'through',
+  'to',
+  'too',
+  'under',
+  'until',
+  'up',
+  'very',
+  'was',
+  'we',
+  'were',
+  'what',
+  'when',
+  'where',
+  'which',
+  'while',
+  'who',
+  'whom',
+  'why',
+  'will',
+  'with',
+  'would',
+  'you',
+  'your',
+  'yours',
+  // Portuguese (PT-BR) function words
+  'ao',
+  'aos',
+  'aquilo',
+  'as',
+  'ate',
+  'até',
+  'com',
+  'como',
+  'da',
+  'das',
+  'de',
+  'depois',
+  'do',
+  'dos',
+  'em',
+  'essa',
+  'esse',
+  'esta',
+  'este',
+  'estao',
+  'estão',
+  'está',
+  'fica',
+  'ficar',
+  'foi',
+  'isso',
+  'isto',
+  'ja',
+  'já',
+  'mais',
+  'mas',
+  'menos',
+  'meu',
+  'minha',
+  'muito',
+  'na',
+  'nao',
+  'nas',
+  'nem',
+  'no',
+  'nos',
+  'nossa',
+  'nosso',
+  'não',
+  'num',
+  'numa',
+  'o',
+  'onde',
+  'os',
+  'ou',
+  'para',
+  'pela',
+  'pelas',
+  'pelo',
+  'pelos',
+  'por',
+  'porque',
+  'quais',
+  'qual',
+  'quando',
+  'que',
+  'quem',
+  'sao',
+  'são',
+  'se',
+  'sem',
+  'ser',
+  'seu',
+  'sim',
+  'sob',
+  'sobre',
+  'sua',
+  'tambem',
+  'também',
+  'tem',
+  'ter',
+  'têm',
+  'um',
+  'uma',
+  'umas',
+  'uns',
+  'à',
+  'às',
+])
+
+/**
+ * Build a safe FTS5 MATCH expression matching `memory_mcp.py`:
+ * drops EN+PT-BR stopwords, uses exact match for short tokens (< 4 chars),
+ * prefix match (`*`) only for tokens >= 4 chars, and escapes quotes (`""`).
+ */
+export function buildMemoryFtsQuery(rawQuery: string): string {
+  const words = rawQuery
+    .split(/\s+/)
+    .map((raw) => raw.replace(/^[?!.,;:()[\]{}<>]+|[?!.,;:()[\]{}<>]+$/g, ''))
+    .filter((word) => word.length >= 2)
+    .filter((word) => !MEMORY_FTS_STOPWORDS.has(word.toLowerCase()))
+  if (words.length === 0) return ''
+  return words
+    .map((word) => {
+      const escaped = word.replace(/"/g, '""')
+      return word.length >= MEMORY_FTS_MIN_PREFIX_LEN ? `"${escaped}"*` : `"${escaped}"`
+    })
+    .join(' OR ')
+}
+
+const FLAG_ENABLED = new Set(['1', 'true', 'on', 'yes'])
+
+/**
+ * Read opt-in embedding config from env. Returns null unless BOTH
+ * `PANTHEON_MEMORY_EMBEDDINGS=1` and `PANTHEON_MEMORY_EMBEDDINGS_CONSENT=1`
+ * are explicitly set — preserving zero-network offline default.
+ */
+export function readMemoryEmbeddingConfig(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): EmbeddingConfig | null {
+  const flag = (env.PANTHEON_MEMORY_EMBEDDINGS ?? '').trim().toLowerCase()
+  const consent = (env.PANTHEON_MEMORY_EMBEDDINGS_CONSENT ?? '').trim().toLowerCase()
+  if (!FLAG_ENABLED.has(flag) || !FLAG_ENABLED.has(consent)) return null
+  const providerRaw = (env.PANTHEON_MEMORY_EMBEDDINGS_PROVIDER ?? 'openrouter').trim()
+  const provider: EmbeddingProviderId = providerRaw === 'opencode-go' ? 'opencode-go' : 'openrouter'
+  const modelId =
+    (env.PANTHEON_MEMORY_EMBEDDINGS_MODEL ?? '').trim() ||
+    (provider === 'opencode-go' ? 'qwen3-embedding-8b' : 'qwen/qwen3-embedding-8b')
+  const dimsRaw = Number((env.PANTHEON_MEMORY_EMBEDDINGS_DIMS ?? '').trim())
+  const dimensions =
+    Number.isInteger(dimsRaw) && dimsRaw > 0 ? dimsRaw : DEFAULT_EMBEDDING_DIMENSIONS
+  const apiKey =
+    provider === 'opencode-go'
+      ? (env.OPENCODE_API_KEY ?? env.OPENCODE_GO_API_KEY)
+      : env.OPENROUTER_API_KEY
+  if (!apiKey || apiKey.trim().length === 0) return null
+  return {
+    provider,
+    modelId,
+    dimensions,
+    egressConsent: true,
+    apiKey: apiKey.trim(),
+  }
+}
 
 function isSafeSegment(value: unknown): value is string {
   return (
@@ -111,6 +392,11 @@ function jsonResult(payload: unknown): V2ToolResult {
   return { output: JSON.stringify(payload) }
 }
 
+/** Collision-free identity of a memory across namespaces. */
+function memoryIdentity(namespace: unknown, key: unknown): string {
+  return JSON.stringify([namespace, key])
+}
+
 const NOT_EXPIRED_SQL = '(expires_at IS NULL OR expires_at > ?)'
 
 export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2ToolDef[] {
@@ -178,6 +464,42 @@ export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2T
               existing_key: result.existing_key,
               event_id: result.event_id,
             })
+          }
+          const embeddingConfig = readMemoryEmbeddingConfig()
+          if (embeddingConfig !== null && !result.replayed && typeof input.value === 'string') {
+            try {
+              const db = getMemoryDb(cwd)
+              ensureMemoryEmbeddingsV2Schema(db)
+              const dims = embeddingConfig.dimensions ?? DEFAULT_EMBEDDING_DIMENSIONS
+              const contentHash = computeContentHash(input.value)
+              const existingHash = getStoredEmbeddingHash(db, {
+                namespace: result.namespace,
+                memoryId: result.key,
+                modelId: embeddingConfig.modelId,
+                dimensions: dims,
+              })
+              if (existingHash !== contentHash) {
+                const embedded = await fetchEmbeddings([input.value], embeddingConfig)
+                const vector = embedded.ok ? embedded.vectors[0] : undefined
+                // The memory may have been forgotten or rewritten while the
+                // request was in flight; never store a vector for a value
+                // that is no longer there.
+                const current = db
+                  .prepare('SELECT value FROM memories WHERE namespace = ? AND key = ?')
+                  .get(result.namespace, result.key)
+                if (vector !== undefined && current?.value === input.value) {
+                  upsertMemoryEmbeddingV2(db, {
+                    namespace: result.namespace,
+                    memoryId: result.key,
+                    modelId: embeddingConfig.modelId,
+                    contentHash,
+                    vector,
+                  })
+                }
+              }
+            } catch {
+              /* fail-open: FTS5 memory_store always succeeds */
+            }
           }
           return jsonResult(
             result.replayed
@@ -282,17 +604,12 @@ export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2T
           const db = getMemoryDb(cwd)
           const nowIso = new Date().toISOString()
 
-          const tokens = rawQuery
-            .replace(/[^\p{L}\p{N}_-]+/gu, ' ')
-            .trim()
-            .split(/\s+/)
-            .filter((t) => t.length >= 2)
+          const ftsExpr = buildMemoryFtsQuery(rawQuery)
 
           let localRows: Record<string, unknown>[] = []
           let matchedFts = false
-          if (tokens.length > 0) {
+          if (ftsExpr.length > 0) {
             try {
-              const ftsExpr = tokens.map((t) => `"${t.replace(/"/g, '""')}"*`).join(' OR ')
               let ftsSql = `
                 SELECT m.namespace, m.key, m.value, m.metadata, m.created_at, bm25(memories_fts) AS score
                 FROM memories_fts
@@ -334,6 +651,62 @@ export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2T
             localRows = db.prepare(sql).all(...params) as Record<string, unknown>[]
           }
 
+          let retrievalMode = matchedFts ? 'fts5' : 'like'
+          const embeddingConfig = readMemoryEmbeddingConfig()
+          if (embeddingConfig !== null) {
+            try {
+              ensureMemoryEmbeddingsV2Schema(db)
+              const embedded = await fetchEmbeddings([rawQuery], embeddingConfig)
+              const queryVector = embedded.ok ? embedded.vectors[0] : undefined
+              if (queryVector !== undefined) {
+                const semanticHits = searchMemoryEmbeddingsV2(db, {
+                  queryVector,
+                  modelId: embeddingConfig.modelId,
+                  ...(embeddingConfig.dimensions !== undefined
+                    ? { dimensions: embeddingConfig.dimensions }
+                    : {}),
+                  ...(ns ? { namespace: ns } : {}),
+                  limit: Math.max(limit * 2, 20),
+                })
+                if (semanticHits.length > 0) {
+                  // A key is unique only within its namespace: fuse on both.
+                  const rowById = new Map<string, Record<string, unknown>>()
+                  const lexicalRanking = localRows.map((row, idx) => {
+                    const id = memoryIdentity(row.namespace, row.key)
+                    rowById.set(id, row)
+                    return { id, score: localRows.length - idx }
+                  })
+                  const lookup = db.prepare(
+                    `SELECT namespace, key, value, metadata, created_at FROM memories WHERE namespace = ? AND key = ? AND ${NOT_EXPIRED_SQL}`,
+                  )
+                  const semanticRanking = semanticHits.map((hit) => {
+                    const id = memoryIdentity(hit.namespace, hit.id)
+                    if (!rowById.has(id)) {
+                      const row = lookup.get(hit.namespace, hit.id, nowIso) as
+                        | Record<string, unknown>
+                        | undefined
+                      if (row !== undefined) rowById.set(id, row)
+                    }
+                    return { id, score: hit.score }
+                  })
+                  // Expired hits have no row: drop them before applying the limit.
+                  const fusedRows = reciprocalRankFusion([lexicalRanking, semanticRanking], {
+                    limit: lexicalRanking.length + semanticRanking.length,
+                  })
+                    .map((item) => rowById.get(item.id))
+                    .filter((row) => row !== undefined)
+                    .slice(0, limit)
+                  if (fusedRows.length > 0) {
+                    localRows = fusedRows
+                    retrievalMode = 'hybrid-rrf'
+                  }
+                }
+              }
+            } catch {
+              /* fail-open: preserve lexical FTS5/LIKE results */
+            }
+          }
+
           const remaining = Math.max(0, limit - localRows.length)
           const peerRows =
             useFederated && remaining > 0
@@ -343,7 +716,12 @@ export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2T
                 })
               : []
           const combined = [...localRows, ...peerRows]
-          return jsonResult({ ok: true, count: combined.length, results: combined })
+          return jsonResult({
+            ok: true,
+            count: combined.length,
+            retrieval_mode: retrievalMode,
+            results: combined,
+          })
         } catch (err) {
           return jsonResult({
             ok: false,
@@ -567,7 +945,7 @@ export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2T
     {
       name: 'goal_create',
       description:
-        'Create a persistent manual session goal in the unified memory store (mirrored to .pantheon/goals; distinct from GoalStore session goals).',
+        'Create a persistent manual session goal in the unified memory store (mirrored to .pantheon/goals). It is a record only: it does not continue the session; the host /goal command does.',
       input: {
         type: 'object',
         additionalProperties: false,

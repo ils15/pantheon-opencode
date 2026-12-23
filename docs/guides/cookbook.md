@@ -1,4 +1,4 @@
-<!-- pantheon:cookbook-version v2.10 -->
+<!-- pantheon:cookbook-version v2.11 -->
 # Pantheon Cookbook: Everyday Practical Recipes
 
 > 🇧🇷 **Versão em Português disponível:** [Leia em Português](../pt-BR/guides/cookbook.md)
@@ -86,6 +86,7 @@ Bounded edits go straight to `@brontes` (or `@zeus` via `pantheon_step_ledger(ac
 **Why use `ast_search` / `ast_rewrite`?**
 - Ignores comments and strings automatically, supporting `$VAR` single-node and `$$$ARGS` variadic captures.
 - Enforces strict workspace symlink confinement and post-write LSP + diff-scoped lint diagnostics (`[LSP-Diagnostics]`) in the exact same turn.
+- Both edit tools change only UTF-8 files: `ast_rewrite` lists the others in `skippedNotUtf8` and `hashline_edit` refuses them, leaving the bytes as they were.
 
 ---
 
@@ -204,6 +205,7 @@ or directly:
 - **`/pantheon-focus`** (or `/focus`) — inspect or update durable session goals (`goal_create`, `goal_get`, `goal_update`, `goal_done`).
 - **`/pantheon-optimize --consolidate`** — delegate to `@iris` to compact, deduplicate, and merge local `node:sqlite` FTS5 memory entries.
 - **`memory_search` with federation** — set `PANTHEON_FEDERATED_REPOS` or `~/.pantheon/federation.json` so `memory_search(federated=true)` queries peer `.pantheon/memory/memory.db` stores strictly read-only.
+- **Semantic search (optional)** — finds entries that share no word with the query. It sends memory text to a provider, so it is off until you set two variables: see [Memory](../MEMORY.md#optional-semantic-search).
 
 ---
 
@@ -236,7 +238,7 @@ Omit `effort` for models without variants. Reload project configuration and insp
 
 ![Pantheon Mission Control Cockpit Flightdeck tab](../assets/tui/cockpit-flightdeck.png)
 
-- **`/pantheon-cockpit`** (or `/cockpit`) — opens the 3-tab TUI Mission Control dashboard (or the reduced read-only 6-tab Desktop **Psychoscript** Cockpit via the `Pantheon` `TitlebarItem` / `ComposerPill`: *Team & Flow*, *Team Board*, *Runs & Subagents*, *Safety & Steps*, *Docs & Plans*, *Settings & Costs*). The Desktop panel reads the loopback `PANTHEON_COCKPIT=1` envelope and Markdown artifacts under `.pantheon/deepwork`, `.pantheon/reports`, `docs/adr`, and declares only `network` (Desktop asks to enable the plugin and lists the capability). The `pantheon.bridge` server RPC is registered server-side (feature-detect), but GUI writes stay disabled by default: they require explicit `cockpitRpc: true`, host `server-write` capability approval (intentionally undeclared pending real Desktop v2.6.0 validation; the only gate, no Pantheon-level auth) and a successful probe. Window prefs use the host `Store`; server `saveSettings` persists a separate copy in `pantheon.gui.settings`. Memory/Playbooks cards, J1/UI controls and the legacy Electron/SolidJS GUI are not carried over. Manual Desktop v2.6.0 validation is pending:
+- **`/pantheon-cockpit`** (or `/cockpit`) — opens the 3-tab TUI Mission Control dashboard (or the reduced read-only 6-tab Desktop **Psychoscript** Cockpit via the `Pantheon` `TitlebarItem` / `ComposerPill`: *Team & Flow*, *Team Board*, *Runs & Subagents*, *Safety & Steps*, *Docs & Plans*, *Settings & Costs*). The Desktop panel reads the loopback `PANTHEON_COCKPIT=1` envelope and Markdown artifacts under `.pantheon/deepwork`, `.pantheon/reports`, `docs/adr`, and declares only `network` (Desktop asks to enable the plugin and lists the capability). The `pantheon.bridge` server RPC is registered server-side (feature-detect), but GUI writes stay disabled by default: they require explicit `cockpitRpc: true`, host `server-rpc` capability approval (intentionally undeclared pending real Desktop v2.6.0 validation; the only gate, no Pantheon-level auth) and a successful probe. Window prefs use the host `Store`; server `saveSettings` persists a separate copy in `pantheon.gui.settings`. Memory/Playbooks cards, J1/UI controls and the legacy Electron/SolidJS GUI are not carried over. Manual Desktop v2.6.0 validation is pending:
   Press one of the subagents in the Desktop **Runs & Subagents** tab to open it, or run `/pantheon-waiting` to go to the one that needs you.
   - `1 Overview`: token velocity, context meter, runtime health (**Tools & Health**), recent **Docs & Plans** (`[done/total]`).
   - `2 Team`: subagent concurrency Gantt timeline (`o` opens the selected subagent, `w` the one waiting for you), per-agent cost breakdown, **Goals & Workstreams** grouping from `Team Board` (`#seq` refs and ephemeral worker badges), and the ranked **Needs Your Attention** queue (`decision > failure > review > stuck > quota`).
@@ -250,7 +252,7 @@ Omit `effort` for models without variants. Reload project configuration and insp
 
 **Scenario:** Inspect active gates/autonomy presets, purge outdated plugin caches, or diagnose host integration issues.
 
-- **`/pantheon-settings`** — opens the interactive 10-tab configuration panel (`Gates`, `Decision`, `Preset`, `TUI`, `Autonomy`, `J1 Safety`, `Updates`, `Changelog`, `Doctor`, `About`) — use **Updates** (which embeds **Legacy & Drift Cleanup** in its own group) to check npm for newer Pantheon releases and remove stale `~/.cache/opencode/npm/pantheon-opencode*` caches, or **Changelog** to review release highlights. **Autonomy** also lists persisted goals and read-only schedules (next-run shown as stored/derived/runner, never invented; corrupt never reads as empty), and **J1 Safety** is status-only: mode/threshold are env-only (`PANTHEON_J1_RISK_SCORE`, `PANTHEON_J1_ENFORCE_THRESHOLD`, default `0.8`), read at startup.
+- **`/pantheon-settings`** — opens the interactive 10-tab configuration panel (`Gates`, `Decision`, `Preset`, `TUI`, `Autonomy`, `J1 Safety`, `Updates`, `Changelog`, `Doctor`, `About`) — use **Updates** (which embeds **Legacy & Drift Cleanup** in its own group) to check npm for newer Pantheon releases and remove stale `~/.cache/opencode/npm/pantheon-opencode*` caches, or **Changelog** to review release highlights. **Autonomy** also lists read-only schedules (next-run shown as stored/derived/runner, never invented; corrupt never reads as empty), and **J1 Safety** is status-only: mode/threshold are env-only (`PANTHEON_J1_RISK_SCORE`, `PANTHEON_J1_ENFORCE_THRESHOLD`, default `0.8`), read at startup.
 - **Doctor & health:** `/pantheon-settings` → **Doctor** reports drift and legacy artifacts, and → **About** reports the running version and the surfaces the plugin registered. From a Pantheon repository checkout, `npm run doctor` (equivalently `node scripts/doctor.mjs`, with `--target <dir>` to point it elsewhere) runs the same class of checks from a terminal.
 
 ---

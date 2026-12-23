@@ -156,11 +156,6 @@ Two non-obvious consequences of this vocabulary:
   the quality-gate system where the prompt contract and an enforcement mechanism
   agree.
 
-A third, different vocabulary exists for the orchestrator's session-level
-continuation and is unrelated to review verdicts: the injected "pending todos
-remain" prompt ([`src/pantheon/todo-enforcer.ts:65`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/todo-enforcer.ts#L65)). Do not read it as a review
-outcome.
-
 ## When a review is required
 
 The reviewer role defines *what* a review checks; this section defines *when* a
@@ -199,7 +194,6 @@ use, which is not always what the hatch's name suggests.
 | Hatch | Where | Consequence on use |
 |---|---|---|
 | Classify as a subtask | [`src/instructions/zeus-timeout-retry.instructions.md:92`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/zeus-timeout-retry.instructions.md#L92) | Reviewer is never invoked. Nothing downstream fails. The transcript contains no review verdict, and no code checks for one. **This is the widest hatch and the only one with no trace.** |
-| `PANTHEON_TODO_ENFORCER=off` | [`src/pantheon/todo-enforcer.ts:79-84`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/todo-enforcer.ts#L79-L84) | Session-level continuation stops. The env var is the only switch; the name and the semantics live in the module, not in YAML. Read once at plugin construction, so it takes effect on the next process start, not mid-session. |
 | `PANTHEON_HOOKS_LOG=1` | [`src/pantheon/logger.ts:97`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/logger.ts#L97), [`src/plugins/pantheon-hooks.ts:192`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugins/pantheon-hooks.ts#L192) | Console echo of the file-only log. Does not change enforcement. |
 | `PANTHEON_TOASTS=off` | [`src/plugins/pantheon-hooks.ts:76`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugins/pantheon-hooks.ts#L76) | TUI notifications suppressed by category. Every suppressed toast is still written to the structured log and the hook log, so the trail stays auditable at any setting. |
 | `OPENCODE_VERSION`, `OPENCODE_BIN` | nothing — retired | **Not a hatch, and not a gate switch.** Both were read by `scripts/install/opencode-version.mjs`, which is deleted; nothing reads either today. The live host gate reads the version the host reports at plugin load and refuses below `2.0.0` ([Compatibility](COMPATIBILITY.md#the-host-gate)). |
@@ -258,7 +252,7 @@ Measured, per top-level block, by searching [`src/`](https://github.com/ils15/pa
 | `agents:` (roles, capabilities, skills, model mapping) | Partly — the validator reads it, and the advisory local decision router reads `skills` ([`src/pantheon/local-orchestration.ts:305`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/local-orchestration.ts#L305)); the plugin does not |
 | `permission.task:` | **Read at runtime**, by the advisory local decision router ([`src/pantheon/local-orchestration.ts:115`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/local-orchestration.ts#L115), applied at `:280`). The plugin's enforcement matrix is code, not this file |
 | `fallback_chains:` | **No code reader.** Prompt text ([`src/instructions/zeus-timeout-retry.instructions.md:31`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/zeus-timeout-retry.instructions.md#L31)) plus one shape assertion ([`tests/agent-instruction-routing.test.mjs:146`](https://github.com/ils15/pantheon-opencode/blob/main/tests/agent-instruction-routing.test.mjs#L146)) |
-| `auto_continue:` | **Removed** — no consumer; loop defaults live in `GOAL_LOOP_DEFAULTS` (`src/pantheon/goal-store.ts`) |
+| `auto_continue:` | **Removed** — no consumer. OpenCode's `/goal` continues a session |
 | `background_job_board:` | **Removed** — no consumer; board values are hard-coded in `src/pantheon/shared-board.ts` |
 | `background_delegation:` | Comment references only, plus parity tests on `read_only_agents` and `retry_count` |
 | `handoffs:` | Read by the validator, for referential integrity only |
@@ -380,8 +374,8 @@ action; for `webfetch`, `grep`, `glob` and `question` the host action was
 (`evidence/action-names/EVIDENCE.md:16-20`). Two keys are not action names: `mcp`
 is a *server map*, not an action — write `<server>_*` rules instead, because the
 host never evaluates an action called `mcp` (see [MCP rules](#mcp-rules-the-form-the-host-evaluates)) — and
-`hashline_edit` is a Code Mode plugin tool for which the host emits no permission
-evaluation at all. `websearch` is the only key **not measured**; it is neither
+`hashline_edit` is a plugin tool name: it and `ast_rewrite` are evaluated under `edit`
+(see [Pantheon's own tools](#pantheons-own-tools)). `websearch` is the only key **not measured**; it is neither
 confirmed nor refuted.
 
 **A `deny` cannot be downgraded, and a scoped `allow` can survive a broader
@@ -438,10 +432,35 @@ translated `permission.mcp.*` defaults — including the two servers whose defau
 `ask`, `pantheon-code-mode` and `pantheon-vision` — was the retired installer's, and
 it is gone.
 
-Two plugin tools are outside this gate entirely. `hashline_edit` and
-`vision_describe` reach the model through Code Mode, and the host emits **no
-permission evaluation** for those calls — a `permissions` rule naming them decides
-nothing. Their protection is the plugin's own guard, not the host permission layer.
+#### Pantheon's own tools
+
+The host evaluates no rule around a plugin tool, so a tool that writes files has to
+ask for permission itself.
+
+- **`hashline_edit` and `ast_rewrite`** request the action `edit` before writing, with
+  the workspace-relative path, exactly like the native `edit`. Your `edit` rules apply
+  to them; a file outside the workspace also needs `external_directory`. `ast_rewrite`
+  sends one request for all the files it will change, and `dryRun` sends none. A rule
+  that names the tool itself only works as a blanket `deny` (`resource: "*"`): the host
+  then hides the tool. `ask` or a path under the tool's name has no effect (measured on
+  host 2.6.7).
+- **`pantheon_agent_forge`** requests the action `pantheon_agent_forge` before creating or
+  removing an agent, with the agent file's path. Listing, inspecting and `detect_stack`
+  ask nothing. Pantheon's agents ask you by default, and auto-permissions never answers
+  for you. Your own rules decide instead when they cover the action, and a rule that
+  allows everything (`action: "*"`) does. To be asked in that case, add after it
+  `{ "action": "pantheon_agent_forge", "resource": "*", "effect": "ask" }`. Agents that
+  are not Pantheon's, such as `build`, follow only your rules.
+- **`shell`** is the host's native tool. Pantheon no longer registers its own, which
+  used to replace it and skip `shell` rules. On top of your rules, Pantheon refuses
+  destructive commands and any command from `@zeus`, `@athena` or `@apollo`.
+- **`vision_describe`** has no host evaluation; its protection is the plugin's own guard.
+
+**An `ask` can still be answered for you.** With auto-permissions on (the default),
+Pantheon turns an `ask` into `allow` for edits by implementation agents and for routine
+development commands. Set `PANTHEON_AUTO_PERMISSIONS=off` to see every prompt. A `deny`
+is never changed.
+
 `websearch` has not been measured; this document makes no claim about it in either
 direction.
 
@@ -840,21 +859,13 @@ This is the part with no existing documentation, and the part whose absence is n
 
 **On the V2 contract there is no board.** Not "a reduced board" — the state machine,
 the store and the client it needs are all reachable only from the V1 plugin, which
-the V2 contract does not register. The adapter lists `goal-loop` and
-`board-transitions` as absent for exactly this reason: a turn-to-turn loop and the
-board's writers need a store, a loop client and a board, none of which the V2
-plugin context exposes ([`src/pantheon/unsupported.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/unsupported.mjs)). The four
+the V2 contract does not register. The adapter lists `board-transitions` as absent
+for exactly this reason: the board's writers need a store and a client that the V2
+plugin context does not expose ([`src/pantheon/unsupported.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/unsupported.mjs)). The four
 `goal_create`/`goal_get`/`goal_update`/`goal_done` tools are a separate,
 file-backed surface (`<workdir>/.pantheon/goals`) and remain registered on V2.
 
-**The idle enforcer is wired, and the board is still inert.** The V2 entry builds
-its own enforcer (`installV2TodoEnforcer`,
-[`src/plugin.ts:679`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L679)) over the shared board, so `session.idle` reaches the
-todo enforcer when the host's session domain exposes the four methods it needs.
-Construction is guarded by that check: when a method is absent the enforcer is
-left unset and the runtime marker `idle-todo-enforcer` is appended, rather than
-rejecting `setup()` and taking the read guard, the secret scan and every tool with
-it. What the shared board does **not** gain is a writer: the transitions below are
+**The board is still inert.** It has no writer: the transitions below are
 driven from V1's event hook and from `pantheon-hooks.ts`, neither of which a
 V2-only install loads, and the reduction is declared as `board-transitions`.
 
@@ -959,7 +970,7 @@ product limitations. They are not silently `UNVERIFIED`:
   `reasoning_effort` are honoured; whether a blocking status tool exists on a
   given runtime; whether background completion is observable.
 - **Known Issues:** `ask` is not expressible for MCP on 2.x, so an `ask` rule hides
-  the tool instead of prompting; `hashline_edit` and `vision_describe` have no host
+  the tool instead of prompting; `vision_describe` has no host
   permission gate; and no config-generation step exists, so every rule a deployment
   needs is hand-written and unverified against the next host minor.
 - **Explicitly not measured:** whether `websearch` is gated. No delivered
