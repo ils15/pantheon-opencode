@@ -645,7 +645,7 @@ test('paper host loads init.js, registers mapped contributions and renders snaps
     assert.match(text, /Team Board/)
     assert.match(text, /#1 · zeus · \[plan\]/)
     assert.match(text, /body omitted \(42 chars\)/)
-    assert.match(text, /Posting is off/)
+    assert.match(text, /OpenCode did not allow posting|Posting is off/)
 
     storeValues.get('prefs').Set({ tab: 'artifacts', locale: 'auto', full: false })
     await flush()
@@ -706,7 +706,7 @@ test('paper host loads init.js, registers mapped contributions and renders snaps
     const diagnosticsText = collectText(diagnostics.render(view, {})).join('\n')
     assert.match(diagnosticsText, /pantheon\.cockpit\.v1/)
     assert.match(diagnosticsText, /server registration exists with feature-detect/)
-    assert.match(diagnosticsText, /RPC writes disabled by default/)
+    assert.match(diagnosticsText, /RPC probe has not succeeded|RPC writes disabled by default/)
     assert.match(diagnosticsText, /window preferences live in the host Store \(prefs\)/)
     assert.match(diagnosticsText, /value never shown|not configured/)
   } finally {

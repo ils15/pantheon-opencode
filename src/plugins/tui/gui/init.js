@@ -191,10 +191,11 @@ module.exports = plugin.defineWindow((ctx) => {
       ? Store.Value('prefs', DEFAULT_PREFS)
       : memoryValue(DEFAULT_PREFS)
   const draft = typeof ctx.CreateEditor === 'function' ? ctx.CreateEditor('') : memoryEditor('')
+  const rawOptions = ctx.options && typeof ctx.options === 'object' ? ctx.options : {}
   const bridge = createBridge({
     http: Http,
     server: Server,
-    options: ctx.options && typeof ctx.options === 'object' ? ctx.options : {},
+    options: { cockpitRpc: true, ...rawOptions },
   })
 
   let snapshotState = {
