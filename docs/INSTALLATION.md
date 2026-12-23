@@ -414,7 +414,7 @@ enforces **no** threshold — the repository has no established coverage floor, 
 a percentage gate would fail immediately on pre-existing untested code and block
 unrelated work. The number is a baseline to improve against, not a gate.
 
-What it does **not** cover: `test:ts` is a hand-rolled `tsx` loop with no
+What it does **not** cover: `test:ts` runs one `tsx` process per file, with no
 `node --test` runner, so the TypeScript sources under `src/` are entirely
 unmeasured by this command; `test:ci` is pytest and reports no JavaScript
 coverage at all. Python coverage additionally requires `pytest-cov`, which is not

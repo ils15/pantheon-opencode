@@ -69,24 +69,16 @@ test('the ./plugin export loads from a clean production-only consumer', () => {
         { cwd: ROOT, encoding: 'utf8', env: npmEnv },
       )
       const consumerLock = readJson(join(consumer, 'package-lock.json'))
-      const runtimePlugin = consumerLock.packages['node_modules/@opencode-ai/plugin']
-      assert.ok(runtimePlugin, 'the runtime dependency must be installed')
-      assert.equal(runtimePlugin.dev, undefined, 'the runtime dependency must not be dev-only')
+      // The host SDK is types-only here; at runtime it would pull ~60 MB (`effect`).
+      for (const typesOnly of ['@opencode-ai/plugin', '@opencode-ai/sdk', 'effect']) {
+        assert.equal(consumerLock.packages[`node_modules/${typesOnly}`], undefined, typesOnly)
+      }
     } else {
       mkdirSync(installedRoot, { recursive: true })
       execFileSync('tar', ['-xzf', tarball, '-C', installedRoot, '--strip-components=1'], {
         encoding: 'utf8',
       })
-      for (const dep of [
-        '@opencode-ai',
-        '@ai-sdk',
-        'effect',
-        'zod',
-        'js-yaml',
-        'jsonc-parser',
-        'tiktoken',
-        'argparse',
-      ]) {
+      for (const dep of ['zod', 'js-yaml', 'argparse']) {
         const src = join(ROOT, 'node_modules', dep)
         const dst = join(consumer, 'node_modules', dep)
         if (existsSync(src) && !existsSync(dst)) {
@@ -97,11 +89,7 @@ test('the ./plugin export loads from a clean production-only consumer', () => {
 
     const installedManifest = readJson(join(installedRoot, 'package.json'))
     assert.equal(installedManifest.type, 'module')
-    assert.equal(
-      installedManifest.dependencies['@opencode-ai/plugin'],
-      readJson(join(ROOT, 'package.json')).dependencies['@opencode-ai/plugin'],
-    )
-    assert.equal(installedManifest.devDependencies?.['@opencode-ai/plugin'], undefined)
+    assert.deepEqual(Object.keys(installedManifest.dependencies).sort(), ['js-yaml', 'zod'])
     // The single plugin export: ./plugin -> the entry file at src/plugin.ts.
     assert.equal(installedManifest.exports['./plugin'], './src/plugin.ts')
     assert.equal(

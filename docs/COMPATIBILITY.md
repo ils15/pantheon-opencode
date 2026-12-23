@@ -252,7 +252,8 @@ after the host smoke passed; its first release-gate output is still pending.
 
 ## Pin policy and 2.4.1–2.6.0 capability shims
 
-`@opencode-ai/plugin` and `@opencode-ai/sdk` stay at `1.19.6`. `@opencode/plugin`
+`@opencode-ai/plugin` and `@opencode-ai/sdk` stay at `1.19.6` as development
+dependencies: only their types are used, so installs do not carry them. `@opencode/plugin`
 is pinned at `2.6.6` since 2.10. The Desktop view no longer uses the `./gui`
 entrypoint that kept it at 2.4.1, and the decision types the package relies on
 did not change between the two versions. No OpenCode 2.6 runtime API is required.

@@ -102,11 +102,11 @@ import { fileURLToPath } from 'node:url'
 import type {
   AgentDraft,
   CommandDraft,
+  Plugin,
   PluginContext,
   ReferenceDraft,
   SkillDraft,
 } from '@opencode-ai/plugin/v2/promise'
-import { define } from '@opencode-ai/plugin/v2/promise'
 import { canonicalAgentName, LEGACY_AGENT_NAMES } from './pantheon/agent-names.mjs'
 import {
   formatNonInteractiveApprovalError,
@@ -275,11 +275,7 @@ import {
 import { resolveSharedPantheonRoot } from './pantheon/tool-context.ts'
 import { createV2ToolDefinitions, type V2ToolResult } from './pantheon/tools.ts'
 import { UNSUPPORTED_FEATURE_SEED } from './pantheon/unsupported.mjs'
-import {
-  isNativeVisionSession,
-  modelAcceptsImages,
-  sanitizeVisionHistory,
-} from './pantheon/vision.ts'
+import { modelAcceptsImages, sanitizeVisionHistory } from './pantheon/vision.ts'
 import { createPantheonWorktreeDefinition } from './pantheon/worktree-orchestrator.ts'
 import type { HookPayload, HookResult } from './plugins/hook-runner.ts'
 
@@ -2457,9 +2453,8 @@ async function registerV2SessionHooks(
           // beta.5: "zero coisas" — the image flows to the model directly and
           // the relay block sat above the user's own words). The relay stays
           // ONLY for intercepted (non-native) sessions, where it is the
-          // model's only bridge to the materialized file. Classification:
-          // the chat.message hook's per-session set, plus a direct session
-          // lookup when the host exposes one (first prompt of a session).
+          // model's only bridge to the materialized file. Classification: a
+          // direct session lookup, when the host exposes one.
           const nativeByLookup = await (async () => {
             if (sessionID === undefined) return false
             try {
@@ -2474,7 +2469,7 @@ async function registerV2SessionHooks(
               return false
             }
           })()
-          if (sessionID !== undefined && !isNativeVisionSession(sessionID) && !nativeByLookup) {
+          if (sessionID !== undefined && !nativeByLookup) {
             const visualContext = buildV2VisionPromptContext(prompt.files, prompt.text, sessionID)
             if (visualContext) prompt.text = `${prompt.text}\n\n${visualContext}`
           }
@@ -3963,7 +3958,9 @@ type CleanupFn = () => void
 /** Active cleanup handlers for the plugin lifecycle. */
 const activeCleanups: CleanupFn[] = []
 
-export const plugin = define({
+// Typed literal, not the SDK's identity `define()`: importing it at runtime would
+// make every install carry the SDK and its `effect` dependency.
+export const plugin: Plugin = {
   id: 'pantheon-opencode',
 
   async setup(context: PluginContext): Promise<void> {
@@ -4592,7 +4589,7 @@ export const plugin = define({
     // setup() as returning Promise<void>, so cast cleanly at the boundary.
     return lifecycle.dispose as unknown as undefined
   },
-})
+}
 
 // ─── Cleanup and dispose ─────────────────────────────────────────────
 
