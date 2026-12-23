@@ -24,6 +24,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **plugin** — Pantheon no longer replaces the native `shell` tool. Its own version ran commands that a `shell: deny` rule should have blocked, and kept running after the session was interrupted
 - **plugin** — `hashline_edit` and `ast_rewrite` ask the host for `edit` permission before writing, so an `edit: deny` rule now stops them
 - **plugin** — `pantheon_agent_forge` asks you before creating or removing an agent, under its own `pantheon_agent_forge` permission
+### Fixed
+- **tools** — `hashline_edit` and `ast_rewrite` no longer corrupt files that are not UTF-8: they leave them untouched and say so
+- **tools** — `hashline_edit` keeps the file's permissions (an executable script stays executable) and writes through a symlink instead of replacing it
 
 ## [v2.10.0] - 2026-12-22
 
