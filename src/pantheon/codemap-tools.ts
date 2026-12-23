@@ -17,6 +17,7 @@ import { extname, join, relative, resolve, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { resolveToolCwd } from './tool-context.ts'
 import type { PantheonToolDef, PantheonToolResult } from './tools.ts'
+import { stripTrailingSlashes } from './trailing-slashes.ts'
 
 export interface CodeEntity {
   readonly name: string
@@ -306,7 +307,7 @@ function deleteIndexedFile(db: DatabaseSync, relFile: string): void {
 }
 
 function pruneMissingFilesInScope(db: DatabaseSync, canonicalRoot: string, subRel: string): number {
-  const cleanScope = subRel.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '')
+  const cleanScope = stripTrailingSlashes(subRel.replace(/\\/g, '/').replace(/^\.\//, ''))
   const rows =
     cleanScope === '' || cleanScope === '.'
       ? (db.prepare('SELECT path FROM code_files').all() as Array<{ path: string }>)

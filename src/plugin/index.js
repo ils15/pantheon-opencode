@@ -4629,6 +4629,15 @@ import { promisify as promisify3 } from "node:util";
 
 // src/pantheon/file-leases.ts
 import path2 from "node:path";
+
+// src/pantheon/trailing-slashes.ts
+function stripTrailingSlashes(path6) {
+  let end = path6.length;
+  while (end > 0 && path6[end - 1] === "/") end--;
+  return path6.slice(0, end);
+}
+
+// src/pantheon/file-leases.ts
 var LEASE_REGISTRY_KEY = "__pantheonFileLeases";
 var LEASE_REGISTRY_FALLBACK_KEY = "__pantheonFileLeaseRegistry";
 var WINDOWS_DRIVE_RE = /^([a-zA-Z]):\//;
@@ -4653,7 +4662,7 @@ function stripTrailingSlash(forwardPath) {
   if (forwardPath === "/" || /^[a-zA-Z]:\/$/.test(forwardPath)) {
     return forwardPath;
   }
-  return forwardPath.replace(/\/+$/, "");
+  return stripTrailingSlashes(forwardPath);
 }
 function canonicalizeForwardPath(raw) {
   const forward = raw.replace(/\\/g, "/");
@@ -15966,7 +15975,9 @@ function dependencyFailurePayload(stepKey, result) {
   };
 }
 function normalizeOwnedPattern(raw) {
-  return raw.trim().replace(/\\/g, "/").replace(/^(?:\.\/)+/, "").replace(/\/+$/, "");
+  return stripTrailingSlashes(
+    raw.trim().replace(/\\/g, "/").replace(/^(?:\.\/)+/, "")
+  );
 }
 function ownedPatternToRegex(pattern) {
   const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&");
@@ -33920,7 +33931,7 @@ function deleteIndexedFile(db, relFile) {
   db.prepare("DELETE FROM code_files WHERE path = ?").run(relFile);
 }
 function pruneMissingFilesInScope(db, canonicalRoot, subRel) {
-  const cleanScope = subRel.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");
+  const cleanScope = stripTrailingSlashes(subRel.replace(/\\/g, "/").replace(/^\.\//, ""));
   const rows = cleanScope === "" || cleanScope === "." ? db.prepare("SELECT path FROM code_files").all() : db.prepare("SELECT path FROM code_files WHERE path = ? OR path LIKE ? ESCAPE '\\'").all(cleanScope, `${cleanScope.replace(/[\\%_]/g, "\\$&")}/%`);
   let pruned = 0;
   for (const row of rows) {

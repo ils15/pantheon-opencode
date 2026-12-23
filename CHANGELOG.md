@@ -64,6 +64,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **routing** — the J1 risk gate in `enforce` mode compared a 0–4 score with a 0–1 threshold, so it also blocked low-risk actions
 - **tui** — any known decision model can be selected, not only each provider's default
 - **memory** — a search containing double quotes no longer fails in the memory server
+- **plugin** — a path with a very long run of slashes no longer stalls the step ledger, file leases or code index
 
 ### Security
 - **plugin** — Pantheon no longer replaces the native `shell` tool. Its own version ran commands that a `shell: deny` rule should have blocked, and kept running after the session was interrupted
