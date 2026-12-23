@@ -13,6 +13,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+### Changed
+- **plugin** — Pantheon tools are grouped by namespace in the host catalog, so each agent's system prompt is about 2,300 characters shorter
+- **plugin** — Code Mode calls `tools.memory.store(...)` instead of `tools.memory_store(...)`; tool ids, permission rules and hooks stay the same
+- **plugin** — `todowrite` and `memory_search` show their signature up front, so using them no longer needs a `search` first
+- **tui** — the sidebar recognizes the namespaced Code Mode calls
+
 ## [v2.10.0] - 2026-12-22
 
 ### 🆕 What's New

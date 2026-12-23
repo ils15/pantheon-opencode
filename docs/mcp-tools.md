@@ -437,6 +437,12 @@ Pantheon runs only on OpenCode, which exposes an MCP tool as
 multi-platform naming examples were removed with multi-platform support in
 v1.0.
 
+The plugin's own tools are grouped by namespace in Code Mode: the tool
+`memory_store` is called as `tools.memory.store(...)` and `pantheon_board` as
+`tools.pantheon.board(...)`. The namespaces are `pantheon`, `memory`, `goal`,
+`context`, `code` and `ast`. The tool id does not change, so permission rules keep
+using `memory_store`.
+
 > **In the Code Mode `execute` sandbox the visible catalog is a subset, not the
 > registry above.** Resolve a hidden tool by calling `search()` for its exact path
 > and then invoking that path **literally** — passing the whole path string as a

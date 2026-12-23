@@ -33093,6 +33093,28 @@ var TodoEnforcer = class {
   }
 };
 
+// src/pantheon/tool-catalog.ts
+var CATALOG_NAMESPACES = [
+  {
+    name: "pantheon",
+    description: "Pantheon orchestration: council board, Deepwork plans, step ledger, worktrees, review verdicts, skill search, agent forge, local and Jev decisions, strategies, cost, models."
+  },
+  { name: "memory", description: "Durable project memory: search, recall, store, forget, link." },
+  { name: "goal", description: "Manual session goals: create, get, update, done." },
+  { name: "context", description: "Session checkpoints: save, get." },
+  { name: "code", description: "Code map: index symbols, query them, find callers and imports." },
+  { name: "ast", description: "Structural code search and rewrite by AST pattern." }
+];
+var PINNED = /* @__PURE__ */ new Set(["todowrite", "memory_search"]);
+function placeInCatalog(id) {
+  const codemode = PINNED.has(id) ? { codemode: { pinned: true } } : {};
+  const namespace = CATALOG_NAMESPACES.find((entry) => id.startsWith(`${entry.name}_`))?.name;
+  if (namespace !== void 0) {
+    return { name: id.slice(namespace.length + 1), options: { namespace, ...codemode } };
+  }
+  return PINNED.has(id) ? { name: id, options: codemode } : { name: id };
+}
+
 // src/pantheon/tools.ts
 import { exec } from "node:child_process";
 import { existsSync as existsSync34 } from "node:fs";
@@ -40041,13 +40063,15 @@ async function registerV2Tools(context, boundedRead, jevRuntime, lifecycle) {
     const p11Sink = createTelemetrySink();
     p11TelemetrySink = p11Sink;
     const registration = await toolCtx.transform((draft) => {
-      draft.namespace({ name: "pantheon", description: "Pantheon orchestration tools" });
+      for (const namespace of CATALOG_NAMESPACES) draft.namespace(namespace);
       for (const def of toolDefs) {
         if ((def.name === "todowrite" || def.name === "todoread") && draft.get?.(def.name) !== void 0) {
           continue;
         }
+        const { name, options } = placeInCatalog(def.name);
         draft.add({
-          name: def.name,
+          name,
+          ...options === void 0 ? {} : { options },
           description: def.description,
           input: def.input,
           // Required by the host contract: without this the tool fails on

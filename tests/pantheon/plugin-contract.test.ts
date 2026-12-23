@@ -123,6 +123,15 @@ function registration(disposed: string[], name: string): Registration {
   }
 }
 
+/**
+ * The id a real host registers a tool under. Permission rules, hooks and the
+ * blocked-tool list all match this id, not the bare `name`.
+ */
+function hostToolId(tool: { name: string; options?: { namespace?: string } }): string {
+  const namespace = tool.options?.namespace
+  return namespace === undefined ? tool.name : `${namespace}_${tool.name}`
+}
+
 async function main(): Promise<void> {
   const {
     default: plugin,
@@ -1038,7 +1047,7 @@ async function main(): Promise<void> {
               callback({
                 namespace: () => {},
                 add: (tool: { name: string; execute: typeof jevExecute }) => {
-                  if (tool.name === 'pantheon_jev_decide') jevExecute = tool.execute
+                  if (hostToolId(tool) === 'pantheon_jev_decide') jevExecute = tool.execute
                 },
               } as never)
               return { dispose: async () => {} }
@@ -1139,7 +1148,7 @@ async function main(): Promise<void> {
               callback({
                 namespace: () => {},
                 add: (tool: { name: string; execute: typeof jevExecute }) => {
-                  if (tool.name === 'pantheon_jev_decide') jevExecute = tool.execute
+                  if (hostToolId(tool) === 'pantheon_jev_decide') jevExecute = tool.execute
                 },
               } as never)
               return { dispose: async () => {} }
@@ -2971,7 +2980,7 @@ async function main(): Promise<void> {
                 execute: (input: unknown, ctx: unknown) => Promise<unknown>
               }) => {
                 registered.push({
-                  name: tool.name,
+                  name: hostToolId(tool),
                   description: tool.description,
                   input: tool.input,
                   outputSchema: tool.output,
@@ -3053,7 +3062,7 @@ async function main(): Promise<void> {
               get: (id: string) => (id === 'todowrite' || id === 'todoread' ? { id } : undefined),
               namespace: () => {},
               add: (tool: { name: string }) => {
-                registeredNames.push(tool.name)
+                registeredNames.push(hostToolId(tool))
               },
             })
             return { dispose: async () => {} }
@@ -3219,25 +3228,19 @@ async function main(): Promise<void> {
     assert.deepEqual(modelProperties?.scope?.enum, ['project'])
   })
 
-  test('draft.namespace declares the pantheon namespace (the mock used to swallow it)', async () => {
-    const registered = await registerToolsThroughHostMock()
-    assert.ok(registered.length > 0, 'expected at least one registered tool')
+  test('every namespace a tool uses is declared with a description', async () => {
+    await registerToolsThroughHostMock()
     assert.deepEqual(
       declaredNamespaces.map((ns) => ns.name),
-      ['pantheon'],
-      'Pantheon must declare its catalog namespace',
+      ['pantheon', 'memory', 'goal', 'context', 'code', 'ast'],
     )
-    assert.match(declaredNamespaces[0]?.description ?? '', /Pantheon/)
+    for (const ns of declaredNamespaces) assert.ok(ns.description, `${ns.name} has no description`)
   })
 
-  test('namespace does not prefix tool names — the guard matches on the bare id', async () => {
-    // The host computes a tool's registration id as
-    // `options.namespace === undefined ? name : `${namespace}_${name}``, and
-    // `draft.namespace()` does NOT set `options.namespace` on later `add` calls
-    // (the host's own built-in plugins rely on the same behaviour). So the
-    // blocked-tool list must be matched against the BARE names. If this ever
-    // changes, `DEFAULT_BLOCKED_TOOLS` silently stops matching and enforcement
-    // is off — which is why it is asserted rather than assumed.
+  test('namespaces keep the tool ids that permissions and the guard match on', async () => {
+    // The host registers `<namespace>_<name>`. A placement that changed an id
+    // would silently drop it from `DEFAULT_BLOCKED_TOOLS` and from every user
+    // permission rule, so the full list is asserted.
     const registered = await registerToolsThroughHostMock()
     const names = registered.map((t) => t.name).sort()
     assert.deepEqual(names, [
@@ -3276,20 +3279,6 @@ async function main(): Promise<void> {
       'todoread',
       'todowrite',
     ])
-
-    // Derive what a namespaced id WOULD look like and assert none of them is in
-    // the registered set. Comparing prefixes directly would false-positive on
-    // `pantheon_model`, whose own name legitimately starts with `pantheon_`.
-    const namespace = declaredNamespaces[0]?.name ?? 'pantheon'
-    const namespacedIds = new Set(names.map((n) => `${namespace}_${n}`))
-    for (const name of names) {
-      assert.equal(
-        namespacedIds.has(name),
-        false,
-        `${name} was registered under its namespaced id — DEFAULT_BLOCKED_TOOLS matches bare ` +
-          'names, so enforcement would silently stop firing',
-      )
-    }
   })
 
   test('host mock validates the resolved output against the declared schema (3rd step)', async () => {
@@ -3647,7 +3636,7 @@ async function main(): Promise<void> {
                 execute: (input: unknown, ctx: unknown) => Promise<unknown>
               }) => {
                 captured.tools.push({
-                  name: tool.name,
+                  name: hostToolId(tool),
                   description: tool.description,
                   input: tool.input,
                   outputSchema: tool.output,
@@ -5032,7 +5021,7 @@ async function main(): Promise<void> {
                   name: string
                   execute: (i: Record<string, unknown>, c: unknown) => Promise<{ output: string }>
                 }) => {
-                  registered.push(tool)
+                  registered.push({ ...tool, name: hostToolId(tool) })
                 },
               })
               return { dispose: async () => {} }
@@ -5281,7 +5270,7 @@ async function main(): Promise<void> {
                 name: string
                 execute: (i: Record<string, unknown>, c: unknown) => Promise<{ output: string }>
               }) => {
-                if (tool.name === 'pantheon_cost') execute = tool.execute
+                if (hostToolId(tool) === 'pantheon_cost') execute = tool.execute
               },
             })
             return { dispose: async () => {} }
@@ -5505,7 +5494,7 @@ async function main(): Promise<void> {
                     ctx: unknown,
                   ) => Promise<{ output: string }>
                 }) => {
-                  registered.push(tool)
+                  registered.push({ ...tool, name: hostToolId(tool) })
                 },
               })
               return { dispose: async () => {} }
@@ -5587,7 +5576,7 @@ async function main(): Promise<void> {
                 get: () => undefined,
                 namespace: () => {},
                 add: (tool: { name: string }) => {
-                  registered.push(tool.name)
+                  registered.push(hostToolId(tool))
                 },
               })
               return { dispose: async () => {} }

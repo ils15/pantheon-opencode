@@ -272,6 +272,7 @@ import {
   type TodoLike,
   todoEnforcerEnabledFromEnv,
 } from './pantheon/todo-enforcer.ts'
+import { CATALOG_NAMESPACES, type CatalogOptions, placeInCatalog } from './pantheon/tool-catalog.ts'
 import { resolveSharedPantheonRoot } from './pantheon/tool-context.ts'
 import { createV2ToolDefinitions, type V2ToolResult } from './pantheon/tools.ts'
 import { UNSUPPORTED_FEATURE_SEED } from './pantheon/unsupported.mjs'
@@ -1724,14 +1725,10 @@ async function registerV2Tools(
     p11TelemetrySink = p11Sink
 
     const registration = await toolCtx.transform((draft: V2ToolDraft) => {
-      // Catalog grouping only. The host computes a tool's registration id as
-      // `options.namespace === undefined ? name : `${namespace}_${name}``, and
-      // `draft.namespace()` does NOT set `options.namespace` on later `add`
-      // calls — so the tools stay `hashline_edit` / `pantheon_cost` /
-      // `pantheon_model`, not `pantheon_*`. That bare name is what the
-      // enforcement guard's blocked-tool list matches on; see
-      // `adaptV2ExecuteBeforeEvent`.
-      draft.namespace({ name: 'pantheon', description: 'Pantheon orchestration tools' })
+      // The host registers a tool as `<options.namespace>_<name>`, so
+      // `placeInCatalog` groups tools without changing the ids that permission
+      // rules, hooks and the enforcement guard match on.
+      for (const namespace of CATALOG_NAMESPACES) draft.namespace(namespace)
       for (const def of toolDefs) {
         // Never shadow host-provided native todowrite/todoread (which persist into
         // OpenCode's native Todo panel); register Pantheon's fallback only when
@@ -1743,8 +1740,10 @@ async function registerV2Tools(
         ) {
           continue
         }
+        const { name, options } = placeInCatalog(def.name)
         draft.add({
-          name: def.name,
+          name,
+          ...(options === undefined ? {} : { options }),
           description: def.description,
           input: def.input,
           // Required by the host contract: without this the tool fails on
@@ -3863,6 +3862,7 @@ interface V2ToolDraft {
     output: Record<string, unknown>
     // `context` is the host TOOL EXECUTION context (`V2ToolExecutionContext`
     // on 2.6, exposing `context.tool.call`). It is not the setup ctx.
+    options?: CatalogOptions
     execute: (
       input: Record<string, unknown>,
       context: V2ToolExecutionContext,
