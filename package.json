@@ -75,6 +75,7 @@
     "test:ts": "node scripts/run-ts-tests.mjs 'tests/pantheon/*.test.ts'",
     "test:hooks": "node scripts/run-node-tests.mjs --label 'test:hooks' 'tests/pantheon/plugin-hook-canary.test.mjs'",
     "test:tool-canary": "node scripts/run-node-tests.mjs --label 'test:tool-canary' 'tests/canary/tool-canary-support.test.mjs' 'tests/canary/plugin-tool-canary.test.mjs'",
+    "test:host-permissions": "node scripts/run-node-tests.mjs --label 'test:host-permissions' 'tests/canary/host-permissions.test.mjs'",
     "test:acceptance:2.7.0": "node dev/tests/2.7.0/run-acceptance.mjs",
     "test:acceptance:host": "node scripts/host-acceptance-smoke.mjs",
     "test:all": "npm run test:ci && npm run test:node && npm run test:ts",

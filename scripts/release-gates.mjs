@@ -9,7 +9,7 @@
  * binary result and one named evidence file:
  *
  *   host       The measured OpenCode host evidence, installed and exercised in
- *              an isolated sandbox. Support is family-level: a measured row
+ *              an isolated sandbox, where the user's permission rules must hold. Support is family-level: a measured row
  *              must PASS, an unmeasured supported family is reported as such,
  *              and a known-broken host is a failure.
  *   install    The one immutable .tgz installed as a real user, initialized
@@ -66,8 +66,9 @@ export const KNOWN_BROKEN_HOSTS = Object.freeze(['2.0.22'])
 const UNSUPPORTED_HOSTS = new Set(KNOWN_BROKEN_HOSTS)
 
 /**
- * Boundary testing: the oldest supported 2.x line member and the newest.
- * Middle hosts add little for a beta patch (host APIs move monotonically);
+ * Boundary testing: the oldest supported 2.x line member and the newest, plus
+ * two in between. The newest row goes stale with every OpenCode release: move it
+ * when a new host has been measured, here and in `release.yml`.
  * a release that wants the full measured set overrides this via
  * `PANTHEON_RELEASE_MATRIX` (JSON array, same row shape).
  */
@@ -75,6 +76,7 @@ const DEFAULT_MATRIX = [
   { host: '2.0.29', line: '2.x', kind: 'sandbox-v2' },
   { host: '2.1.3', line: '2.x', kind: 'sandbox-v2' },
   { host: '2.6.0', line: '2.x', kind: 'sandbox-v2' },
+  { host: '2.6.7', line: '2.x', kind: 'sandbox-v2' },
 ]
 
 const REQUIRED_TARBALL_PAYLOAD = [
@@ -233,6 +235,17 @@ function sandboxEnv(root, host, tarball, port) {
   }
 }
 
+/** Point a canary at the host and the package installed in the sandbox `root`. */
+function installedCanaryEnv(root, host) {
+  const prefix = join(root, 'home', '.npm-global')
+  return {
+    PANTHEON_RELEASE_CONTEXT: '1',
+    PANTHEON_TOOL_CANARY_BIN: join(prefix, 'bin', 'opencode'),
+    PANTHEON_TOOL_CANARY_PACKAGE_ROOT: join(prefix, 'lib', 'node_modules', 'pantheon-opencode'),
+    PANTHEON_TOOL_CANARY_EXPECT_HOST: host,
+  }
+}
+
 function safeName(value) {
   return String(value).replace(/[^0-9A-Za-z.-]/g, '-')
 }
@@ -336,6 +349,9 @@ function hostGate(options) {
           env: sandboxEnv(root, row.host, tarball, 49380 + matrixIndex),
         },
       ),
+      run(`host-permissions-${row.host}`, 'npm', ['run', 'test:host-permissions'], {
+        env: installedCanaryEnv(root, row.host),
+      }),
     )
   })
   const measuredFamilies = [...new Set(selected.map((row) => row.line))]
@@ -382,13 +398,9 @@ function installGate(options) {
     )
   }
 
-  const binary = join(root, 'home', '.npm-global', 'bin', 'opencode')
-  const packageRoot = join(root, 'home', '.npm-global', 'lib', 'node_modules', 'pantheon-opencode')
   const canary = run('tool-canary', 'npm', ['run', 'test:tool-canary'], {
     env: {
-      PANTHEON_TOOL_CANARY_BIN: binary,
-      PANTHEON_TOOL_CANARY_PACKAGE_ROOT: packageRoot,
-      PANTHEON_TOOL_CANARY_EXPECT_HOST: host,
+      ...installedCanaryEnv(root, host),
       PANTHEON_TOOL_CANARY_EXPECT_PACKAGE_VERSION: options.version,
     },
   })
