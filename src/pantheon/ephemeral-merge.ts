@@ -1289,28 +1289,56 @@ export async function mergeEphemeralStep(
   const driftCommits = driftRead.value
   let headDrift: MergeHeadDrift | undefined
   if (driftCommits > 0) {
-    const driftFiles = await changedFiles(root, baseHead, 'HEAD')
-    if (!driftFiles.ok) {
-      return refuse(base, 'drift_unavailable', {
-        branch,
-        baseHead,
-        head: headNow,
-        message: driftFiles.reason,
-      })
+    // If the branch was rebased onto the new HEAD AND freshly approved at its exact
+    // tip commit, the rebase + new review supersedes the spawn-time baseHead (#631).
+    const approvedAtTip =
+      entry.ephemeral?.verdict === 'APPROVE' && entry.ephemeral?.reviewedSha === branchSha
+    const rebasedOntoHead =
+      approvedAtTip && (await git(root, ['merge-base', '--is-ancestor', headNow, branchSha])).ok
+    if (!rebasedOntoHead) {
+      const driftFiles = await changedFiles(root, baseHead, 'HEAD')
+      if (!driftFiles.ok) {
+        return refuse(base, 'drift_unavailable', {
+          branch,
+          baseHead,
+          head: headNow,
+          message: driftFiles.reason,
+        })
+      }
+      headDrift = { commits: driftCommits, files: driftFiles.value }
     }
-    headDrift = { commits: driftCommits, files: driftFiles.value }
   }
 
+  const settledOrDoneSteps = new Set(
+    Object.values(store.steps)
+      .filter(
+        (step) =>
+          step.stepKey !== stepKey &&
+          (Boolean(step.ephemeral?.mergedAt) ||
+            Boolean(step.ephemeral?.discardedAt) ||
+            step.state === 'done'),
+      )
+      .map((step) => step.stepKey),
+  )
   const dirtySet = new Set(dirty)
   const leaseConflicts: MergeLeaseConflict[] = mergeFiles
     .filter((file) => dirtySet.has(file))
     .map((file) => ({ file, holder: 'working-tree', source: 'dirty' as const }))
-  leaseConflicts.push(
-    ...leaseConflictsFor(mergeFiles, listActiveLeases({ rootDir: root }), input.sessionID),
-  )
+  const activeLeases = listActiveLeases({ rootDir: root }).filter((lease) => {
+    const step = store.steps[lease.stepKey ?? '']
+    if (lease.stepKey && settledOrDoneSteps.has(lease.stepKey)) return false
+    if (step && step.stepKey !== stepKey && step.state === 'done') return false
+    return true
+  })
+  leaseConflicts.push(...leaseConflictsFor(mergeFiles, activeLeases, input.sessionID))
   const mergedSteps = new Set(
     Object.values(store.steps)
-      .filter((step) => Boolean(step.ephemeral?.mergedAt))
+      .filter(
+        (step) =>
+          Boolean(step.ephemeral?.mergedAt) ||
+          Boolean(step.ephemeral?.discardedAt) ||
+          (step.stepKey !== stepKey && step.state === 'done'),
+      )
       .map((step) => step.stepKey),
   )
   leaseConflicts.push(

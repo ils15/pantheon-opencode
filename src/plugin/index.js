@@ -5873,24 +5873,39 @@ async function mergeEphemeralStep(input) {
   const driftCommits = driftRead.value;
   let headDrift;
   if (driftCommits > 0) {
-    const driftFiles = await changedFiles(root, baseHead, "HEAD");
-    if (!driftFiles.ok) {
-      return refuse(base, "drift_unavailable", {
-        branch,
-        baseHead,
-        head: headNow,
-        message: driftFiles.reason
-      });
+    const approvedAtTip = entry.ephemeral?.verdict === "APPROVE" && entry.ephemeral?.reviewedSha === branchSha;
+    const rebasedOntoHead = approvedAtTip && (await git(root, ["merge-base", "--is-ancestor", headNow, branchSha])).ok;
+    if (!rebasedOntoHead) {
+      const driftFiles = await changedFiles(root, baseHead, "HEAD");
+      if (!driftFiles.ok) {
+        return refuse(base, "drift_unavailable", {
+          branch,
+          baseHead,
+          head: headNow,
+          message: driftFiles.reason
+        });
+      }
+      headDrift = { commits: driftCommits, files: driftFiles.value };
     }
-    headDrift = { commits: driftCommits, files: driftFiles.value };
   }
+  const settledOrDoneSteps = new Set(
+    Object.values(store.steps).filter(
+      (step) => step.stepKey !== stepKey && (Boolean(step.ephemeral?.mergedAt) || Boolean(step.ephemeral?.discardedAt) || step.state === "done")
+    ).map((step) => step.stepKey)
+  );
   const dirtySet = new Set(dirty);
   const leaseConflicts = mergeFiles.filter((file) => dirtySet.has(file)).map((file) => ({ file, holder: "working-tree", source: "dirty" }));
-  leaseConflicts.push(
-    ...leaseConflictsFor(mergeFiles, listActiveLeases({ rootDir: root }), input.sessionID)
-  );
+  const activeLeases = listActiveLeases({ rootDir: root }).filter((lease) => {
+    const step = store.steps[lease.stepKey ?? ""];
+    if (lease.stepKey && settledOrDoneSteps.has(lease.stepKey)) return false;
+    if (step && step.stepKey !== stepKey && step.state === "done") return false;
+    return true;
+  });
+  leaseConflicts.push(...leaseConflictsFor(mergeFiles, activeLeases, input.sessionID));
   const mergedSteps = new Set(
-    Object.values(store.steps).filter((step) => Boolean(step.ephemeral?.mergedAt)).map((step) => step.stepKey)
+    Object.values(store.steps).filter(
+      (step) => Boolean(step.ephemeral?.mergedAt) || Boolean(step.ephemeral?.discardedAt) || step.stepKey !== stepKey && step.state === "done"
+    ).map((step) => step.stepKey)
   );
   leaseConflicts.push(
     ...await branchConflictsFor(root, mergeFiles, branch, stepKey, mergedSteps, warnings)
@@ -8287,16 +8302,22 @@ async function spawnEphemeralWorker(input) {
         baseHead = void 0;
       }
     }
+    const claimSummary = input.objective.split(/\r?\n/).map((line) => line.trim()).find((line) => line.length > 0) ?? "";
+    const boundedClaimSummary = claimSummary.length > 200 ? `${claimSummary.slice(0, 197)}...` : claimSummary;
+    const claimRecipients = Array.from(/* @__PURE__ */ new Set([...recipients, DEFAULT_VERIFIER_AGENT]));
+    const replyToSeqRaw = input.replyToSeq;
+    const replyToSeq = typeof replyToSeqRaw === "number" && Number.isInteger(replyToSeqRaw) && replyToSeqRaw > 0 ? replyToSeqRaw : void 0;
     const claimMsg = await appendBoardMessage(sharedRoot, {
       channel: "swarm",
       threadId,
+      ...replyToSeq !== void 0 ? { replyToSeq } : {},
       ...input.goal !== void 0 ? { goal: input.goal } : {},
       ...input.workstream !== void 0 ? { workstream: input.workstream } : {},
       stepKey: input.stepKey,
       from: role,
-      to: ["zeus"],
+      to: claimRecipients,
       tag: "claim",
-      body: `[claim] Ephemeral worker (${role} on @${baseAgent}) starting step ${input.stepKey}: ${input.objective}`,
+      body: `[claim] Ephemeral worker (${role} on @${baseAgent}) starting step ${input.stepKey}${boundedClaimSummary ? `: ${boundedClaimSummary}` : ""}`,
       ephemeral: {
         role,
         baseAgent,
@@ -8535,16 +8556,29 @@ function partitionBranchesForVerifiers(items) {
 }
 function parseVerifierVerdict(transcript, branch) {
   const messages = transcript.map((entry) => assistantTexts(entry).join("\n").trimEnd()).filter((text2) => text2 !== "");
-  const name = new RegExp(`(?<![\\w/-])${branch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`);
-  const lines = messages.flatMap((text2) => text2.split(/\r?\n/));
-  if (lines.some((line) => name.test(line) && /\bBLOCK/i.test(line))) return "BLOCK";
-  for (const line of (messages.at(-1) ?? "").split(/\r?\n/).reverse()) {
+  const escaped = branch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const explicitBlockLine = new RegExp(
+    `^\\s*(?:[-#]+\\s+)?(?:[*'\`])?${escaped}(?:[*'\`])?\\s*[:\\|]?\\s*BLOCK\\b`,
+    "i"
+  );
+  const lastLines = (messages.at(-1) ?? "").split(/\r?\n/).reverse();
+  let foundInLastBlock;
+  for (const line of lastLines) {
     if (line.trim() === "") continue;
     const plain = line.replace(/[*`|]/g, " ").replace(/^ {0,3}(?:[-#]+ +)?/, "");
     const [, subject, word] = /^(\S+?)\s*[:\s]\s*(APPROVE\s*$|APPROVE_WITH_NOTES\b|BLOCK\b)/.exec(plain) ?? [];
-    if (word === void 0) return void 0;
-    if (subject === branch) return "APPROVE";
+    if (word === void 0) {
+      if (foundInLastBlock !== void 0) break;
+      continue;
+    }
+    if (subject === branch) {
+      if (/^BLOCK\b/i.test(word)) return "BLOCK";
+      foundInLastBlock = "APPROVE";
+    }
   }
+  if (foundInLastBlock !== void 0) return foundInLastBlock;
+  const allLines = messages.flatMap((text2) => text2.split(/\r?\n/));
+  if (allLines.some((line) => explicitBlockLine.test(line))) return "BLOCK";
   return void 0;
 }
 async function verifyEphemeralBranches(input) {
@@ -8644,6 +8678,16 @@ ${d.patch || "(empty diff)"}`)
             await input.sessionDomain.wait({ sessionID: verifierSessionId });
           }
           transcript = await readSessionTranscript(input.sessionDomain, verifierSessionId);
+          const retryDelaysMs = [150, 300, 600];
+          for (const delayMs of retryDelaysMs) {
+            const allHaveVerdict = batch.every(
+              (target) => parseVerifierVerdict(transcript ?? [], target.branch) !== void 0
+            );
+            if (allHaveVerdict) break;
+            await new Promise((resolve34) => setTimeout(resolve34, delayMs));
+            const next = await readSessionTranscript(input.sessionDomain, verifierSessionId);
+            if (next.length > (transcript?.length ?? 0)) transcript = next;
+          }
         } else {
           batchError = "verifier session.create returned no session id";
         }
@@ -35905,9 +35949,10 @@ function normalizePlanData(data, fallbackSlug = "plan") {
       "blocked"
     ];
     const state = validStates.includes(rawState) ? rawState : "pending";
-    const depends_on = Array.isArray(task.depends_on) ? task.depends_on.map((dep) => String(dep).trim()).filter(Boolean) : [];
-    const parallel_safe = Boolean(task.parallel_safe ?? task.parallel);
-    const rawAcceptance = Array.isArray(task.acceptance) ? task.acceptance : Array.isArray(task.acceptance_criteria) ? task.acceptance_criteria : Array.isArray(task.criteria) ? task.criteria : [];
+    const rawDepends = task.depends_on ?? task.dependsOn;
+    const depends_on = Array.isArray(rawDepends) ? rawDepends.map((dep) => String(dep).trim()).filter(Boolean) : [];
+    const parallel_safe = Boolean(task.parallel_safe ?? task.parallelSafe ?? task.parallel);
+    const rawAcceptance = Array.isArray(task.acceptance) ? task.acceptance : Array.isArray(task.acceptance_criteria) ? task.acceptance_criteria : Array.isArray(task.acceptanceCriteria) ? task.acceptanceCriteria : Array.isArray(task.criteria) ? task.criteria : [];
     const acceptance = rawAcceptance.map((a) => {
       if (typeof a === "string") {
         const checkText2 = a.trim();
