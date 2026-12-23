@@ -1996,7 +1996,7 @@ function renderPantheonSettingsSection(ui, view, state) {
       size: 'small',
       variant: activeTab === id ? 'primary' : 'ghost',
       pressed: activeTab === id,
-      onPress: view.Handler(() => actions.setSettingsTab && actions.setSettingsTab(id)),
+      onPress: view.Handler(() => actions.setSettingsTab?.(id)),
     })
 
   const nodes = [
@@ -2013,7 +2013,7 @@ function renderPantheonSettingsSection(ui, view, state) {
         variant: 'outline',
         disabled: !rpcReady,
         loading: asText(settingsState.status, '') === 'loading',
-        onPress: view.Handler(() => actions.loadServerSettings && actions.loadServerSettings()),
+        onPress: view.Handler(() => actions.loadServerSettings?.()),
       }),
     ]),
   ]
@@ -2068,10 +2068,8 @@ function renderPantheonSettingsSection(ui, view, state) {
                 ui.switch({
                   checked: enabled,
                   disabled: !rpcReady,
-                  onChange: view.Handler(
-                    (event) =>
-                      actions.stageGateChange &&
-                      actions.stageGateChange(id, Boolean(event && event.checked === true)),
+                  onChange: view.Handler((event) =>
+                    actions.stageGateChange?.(id, Boolean(event && event.checked === true)),
                   ),
                 }),
               )
@@ -2118,12 +2116,10 @@ function renderPantheonSettingsSection(ui, view, state) {
               ui.switch({
                 checked: enabled,
                 disabled: !rpcReady,
-                onChange: view.Handler(
-                  (event) =>
-                    actions.stageDecisionChange &&
-                    actions.stageDecisionChange({
-                      enabled: Boolean(event && event.checked === true),
-                    }),
+                onChange: view.Handler((event) =>
+                  actions.stageDecisionChange?.({
+                    enabled: Boolean(event && event.checked === true),
+                  }),
                 ),
               }),
             ),
@@ -2140,12 +2136,10 @@ function renderPantheonSettingsSection(ui, view, state) {
               ui.switch({
                 checked: consent,
                 disabled: !rpcReady || asText(safeGet(selection, 'mode'), 'local') === 'local',
-                onChange: view.Handler(
-                  (event) =>
-                    actions.stageDecisionChange &&
-                    actions.stageDecisionChange({
-                      egress_consent: Boolean(event && event.checked === true),
-                    }),
+                onChange: view.Handler((event) =>
+                  actions.stageDecisionChange?.({
+                    egress_consent: Boolean(event && event.checked === true),
+                  }),
                 ),
               }),
             ),
@@ -2165,10 +2159,8 @@ function renderPantheonSettingsSection(ui, view, state) {
                     variant:
                       asText(safeGet(selection, 'mode'), 'local') === 'local' ? 'primary' : 'ghost',
                     disabled: !rpcReady,
-                    onPress: view.Handler(
-                      () =>
-                        actions.stageDecisionChange &&
-                        actions.stageDecisionChange({ selection: { mode: 'local' } }),
+                    onPress: view.Handler(() =>
+                      actions.stageDecisionChange?.({ selection: { mode: 'local' } }),
                     ),
                   }),
                   ...Object.entries(curated).flatMap(([provider, models]) =>
@@ -2183,12 +2175,10 @@ function renderPantheonSettingsSection(ui, view, state) {
                         size: 'small',
                         variant: active ? 'primary' : 'ghost',
                         disabled: !rpcReady,
-                        onPress: view.Handler(
-                          () =>
-                            actions.stageDecisionChange &&
-                            actions.stageDecisionChange({
-                              selection: { mode: 'explicit', provider, model },
-                            }),
+                        onPress: view.Handler(() =>
+                          actions.stageDecisionChange?.({
+                            selection: { mode: 'explicit', provider, model },
+                          }),
                         ),
                       })
                     }),
@@ -2258,16 +2248,14 @@ function renderPantheonSettingsSection(ui, view, state) {
           size: 'small',
           variant: 'primary',
           disabled: !rpcReady,
-          onPress: view.Handler(() => actions.saveSettingsDraft && actions.saveSettingsDraft()),
+          onPress: view.Handler(() => actions.saveSettingsDraft?.()),
         }),
         ui.button({
           key: 'settings-discard-draft',
           text: tr(locale, 'Discard', 'Descartar'),
           size: 'small',
           variant: 'ghost',
-          onPress: view.Handler(
-            () => actions.discardSettingsDraft && actions.discardSettingsDraft(),
-          ),
+          onPress: view.Handler(() => actions.discardSettingsDraft?.()),
         }),
       ]),
     )

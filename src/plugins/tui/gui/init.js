@@ -714,12 +714,12 @@ module.exports = plugin.defineWindow((ctx) => {
     settingsState = { ...settingsState, status: 'loading', error: '' }
     fire()
     const result = await bridge.readSettings()
-    if (result && result.ok) {
+    if (result?.ok) {
       settingsState = { status: 'ready', error: '', data: result.json || null }
     } else {
       settingsState = {
         status: 'unavailable',
-        error: (result && result.message) || 'Settings RPC unavailable.',
+        error: result?.message || 'Settings RPC unavailable.',
         data: settingsState.data,
       }
     }
@@ -771,7 +771,7 @@ module.exports = plugin.defineWindow((ctx) => {
       patch.decisionRouter = settingsDraft.decisionRouter
     }
     const result = await bridge.applySettings(patch)
-    if (result && result.ok) {
+    if (result?.ok) {
       settingsDraft = {}
       settingsState = { status: 'ready', error: '', data: result.json || settingsState.data }
       showToast('success', 'Pantheon settings saved', 'Applied via server RPC.')
@@ -780,7 +780,7 @@ module.exports = plugin.defineWindow((ctx) => {
       showToast(
         'error',
         'Failed to save Pantheon settings',
-        (result && result.message) || 'Server RPC rejected the patch.',
+        result?.message || 'Server RPC rejected the patch.',
       )
     }
   }
