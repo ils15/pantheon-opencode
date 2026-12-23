@@ -70,6 +70,11 @@ import {
   isBoardMessageTag,
 } from './board-messages.ts'
 import { buildHeadlessSnapshot, COCKPIT_SCHEMA } from './cockpit-http.ts'
+import {
+  applyGuiSettingsPatch,
+  type GuiSettingsSnapshot,
+  readGuiSettingsSnapshot,
+} from './gui-settings-adapter.ts'
 import { resolveSafeToolPath, resolveSharedPantheonRoot } from './tool-context.ts'
 
 export const GUI_RPC_ID = 'pantheon.bridge'
@@ -77,6 +82,8 @@ export const GUI_RPC_METHODS = Object.freeze([
   'snapshot',
   'postBoardMessage',
   'saveSettings',
+  'readSettings',
+  'applySettings',
   'runAction',
 ] as const)
 export const READ_ONLY_ACTIONS = Object.freeze(['read-artifact', 'read-memory-search'] as const)
@@ -190,12 +197,19 @@ export interface GuiRpcHandlers {
   readonly snapshot: GuiRpcHandler
   readonly postBoardMessage: GuiRpcHandler
   readonly saveSettings: GuiRpcHandler
+  readonly readSettings: GuiRpcHandler
+  readonly applySettings: GuiRpcHandler
   readonly runAction: GuiRpcHandler
 }
 
 export interface GuiRpcHandlerDependencies {
   readonly workspaceDir: string
   readonly settingsStore?: GuiSettingsStore
+  readonly readSettings?: (workspaceDir: string) => GuiSettingsSnapshot
+  readonly applySettings?: (
+    workspaceDir: string,
+    patch: unknown,
+  ) => { ok: true; snapshot: GuiSettingsSnapshot } | { ok: false; error: string }
   readonly buildSnapshot?: (workspaceDir: string, options: { readonly full?: boolean }) => unknown
   readonly appendBoardMessage?: (
     workspaceDir: string,
@@ -342,6 +356,25 @@ export function createGuiRpcDefinition(): GuiRpcDefinition {
             tab: { type: 'string', enum: [...VALID_TAB_VALUES] },
             locale: { type: 'string', enum: [...VALID_LOCALE_VALUES] },
             full: { type: 'boolean' },
+          },
+          additionalProperties: false,
+          minProperties: 1,
+        },
+        output: { type: 'object' },
+      },
+      readSettings: {
+        input: {
+          type: 'object',
+          additionalProperties: false,
+        },
+        output: { type: 'object' },
+      },
+      applySettings: {
+        input: {
+          type: 'object',
+          properties: {
+            decisionRouter: { type: 'object' },
+            gates: { type: 'object' },
           },
           additionalProperties: false,
           minProperties: 1,
@@ -875,12 +908,39 @@ function wrapHandler(method: string, handler: GuiRpcHandler): GuiRpcHandler {
   }
 }
 
-/** Build the four server handlers. All dependencies are injectable for tests. */
+function createReadSettingsHandler(deps: GuiRpcHandlerDependencies): GuiRpcHandler {
+  return async () => {
+    const reader =
+      deps.readSettings ?? ((workspaceDir: string) => readGuiSettingsSnapshot({ workspaceDir }))
+    const snapshot = reader(deps.workspaceDir)
+    return okEnvelope(200, snapshot)
+  }
+}
+
+function createApplySettingsHandler(deps: GuiRpcHandlerDependencies): GuiRpcHandler {
+  return async (input: unknown) => {
+    if (!isRecord(input)) {
+      return failEnvelope(400, 'invalid_settings_patch')
+    }
+    const applier =
+      deps.applySettings ??
+      ((workspaceDir: string, patch: unknown) => applyGuiSettingsPatch(patch, { workspaceDir }))
+    const result = applier(deps.workspaceDir, input)
+    if (!result.ok) {
+      return failEnvelope(400, result.error)
+    }
+    return okEnvelope(200, result.snapshot)
+  }
+}
+
+/** Build the server handlers. All dependencies are injectable for tests. */
 export function createGuiRpcHandlers(deps: GuiRpcHandlerDependencies): GuiRpcHandlers {
   return {
     snapshot: wrapHandler('snapshot', createSnapshotHandler(deps)),
     postBoardMessage: wrapHandler('postBoardMessage', createPostBoardMessageHandler(deps)),
     saveSettings: wrapHandler('saveSettings', createSaveSettingsHandler(deps)),
+    readSettings: wrapHandler('readSettings', createReadSettingsHandler(deps)),
+    applySettings: wrapHandler('applySettings', createApplySettingsHandler(deps)),
     runAction: wrapHandler('runAction', createRunActionHandler(deps)),
   }
 }
@@ -952,6 +1012,11 @@ export async function disposeGuiRpcBridge(): Promise<void> {
 export interface RegisterGuiRpcOptions {
   readonly workspaceDir?: string
   readonly settingsStore?: GuiSettingsStore
+  readonly readSettings?: (workspaceDir: string) => GuiSettingsSnapshot
+  readonly applySettings?: (
+    workspaceDir: string,
+    patch: unknown,
+  ) => { ok: true; snapshot: GuiSettingsSnapshot } | { ok: false; error: string }
   readonly log?: (line: string) => void
 }
 

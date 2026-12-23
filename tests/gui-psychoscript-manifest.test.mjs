@@ -140,11 +140,7 @@ test('plugin.toml declares required manifest fields, stores, settings search and
   assert.match(top.contract, /^\d+\.\d+$/)
   assert.equal(top.entry, 'init.js')
   assert.match(top.entry, /^[A-Za-z0-9_./-]+\.js$/)
-  assert.deepEqual(top.capabilities, ['network'])
-  assert.ok(
-    !top.capabilities.includes('server-rpc'),
-    'server-rpc stays omitted until RPC registration is verified',
-  )
+  assert.deepEqual(top.capabilities, ['network', 'server-rpc'])
   assert.ok(
     !top.capabilities.includes('server-write'),
     'server-write is broader than the bridge needs; server-rpc is the one to request',
