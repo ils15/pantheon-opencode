@@ -2,9 +2,9 @@
 
 This roadmap records customer-visible themes, maintenance boundaries, and readiness conditions for stable releases. Internal tracking identifiers, per-item evidence bundles, and per-commit history are intentionally not part of this page.
 
-## Current State: 2.8.3 Stable (`v2.8.3`, published 2026-12-18)
+## Current State: 2.11 Stable
 
-`v2.8.3` is the current stable release. The 2.8.x line shipped unified SQLite memory, durable approval checkpoints, step-ledger instrumentation, TUI catch-up surfaces, the Psychoscript Desktop GUI, Hermes Agent integration, and headless deepwork guards (see the `[v2.8.3]` through `[v2.8.0]` sections in [CHANGELOG](CHANGELOG.md)).
+The [CHANGELOG](CHANGELOG.md) lists what 2.9, 2.10 and 2.11 shipped. The 2.8.x line shipped unified SQLite memory, durable approval checkpoints, step-ledger instrumentation, TUI catch-up surfaces, the Psychoscript Desktop GUI, Hermes Agent integration, and headless deepwork guards (see the `[v2.8.3]` through `[v2.8.0]` sections in [CHANGELOG](CHANGELOG.md)).
 
 The sections below the 2.8 candidates are the historical record for the 2.2.0 and 2.1.x deliveries. They are kept as delivered; the candidates section is the only forward-looking content on this page.
 

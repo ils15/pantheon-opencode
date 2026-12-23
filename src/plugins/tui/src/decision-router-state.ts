@@ -20,13 +20,28 @@ import type { SettingsRow, SettingsTab } from './pantheon-settings-state.ts'
 
 export const DECISION_ENABLED_CYCLE: readonly string[] = Object.freeze(['enabled', 'disabled'])
 
-export const DECISION_CONFIG_SCHEMA_VERSION = 2
+export const DECISION_CONFIG_SCHEMA_VERSION = 3
+
+/** Allowed decision-type keys for per-route model overrides (drift-pinned against canonical config). */
+export const DECISION_TYPES: readonly string[] = Object.freeze([
+  'J1',
+  'J2',
+  'J3',
+  'J4',
+  'classification',
+  'routing',
+  'ranking',
+  'verify',
+  'review',
+  'escalation',
+])
 
 /** Exact top-level key set — anything else fail-closes the runtime. */
 export const DECISION_CONFIG_KEYS: readonly string[] = Object.freeze([
   'egress_consent',
   'enabled',
   'enabled_candidates',
+  'routes',
   'schema_version',
   'selection',
 ])
@@ -50,6 +65,7 @@ export interface DecisionRouterConfig {
   selection: DecisionSelection
   egress_consent: boolean
   enabled_candidates: readonly DecisionCandidate[]
+  routes: Readonly<Record<string, DecisionSelection>>
 }
 
 export const DEFAULT_DECISION_CONFIG: DecisionRouterConfig = Object.freeze({
@@ -58,6 +74,7 @@ export const DEFAULT_DECISION_CONFIG: DecisionRouterConfig = Object.freeze({
   selection: Object.freeze({ mode: 'local' as const }),
   egress_consent: false,
   enabled_candidates: Object.freeze([]),
+  routes: Object.freeze({}),
 })
 
 /** The runtime's provider→model matrix (drift-pinned against the installer source). */
@@ -70,10 +87,41 @@ export const DECISION_KNOWN_PROVIDERS: readonly string[] = Object.freeze([
 export const DECISION_CONSENT_CYCLE: readonly string[] = Object.freeze(['not granted', 'granted'])
 /** provider → default model, straight from the runtime matrix (drift-pinned in tests). */
 export const DECISION_KNOWN_MODELS: Readonly<Record<string, string>> = Object.freeze({
-  'openrouter-jev': 'typesafe/jev-1.14',
-  'opencode-go-jev': 'jev-1.14',
+  'openrouter-jev': 'typesafe/jev-1.16',
+  'opencode-go-jev': 'jev-1.16',
   'opencode-console-jev': 'jev-1.13-free',
 })
+
+/** provider → full allowed model list, straight from the runtime matrix (drift-pinned in tests). */
+export const DECISION_KNOWN_MODEL_LISTS: Readonly<Record<string, readonly string[]>> =
+  Object.freeze({
+    'openrouter-jev': Object.freeze([
+      'typesafe/jev-1.16',
+      'typesafe/jev-1.14',
+      'typesafe/jev-1.13',
+      '~typesafe/jev-latest',
+      'google/gemini-decision-2',
+      'liquid/d1.3-ultra',
+      'liquid/d1.3',
+      'perplexity/pplx-decider-v1.3:free',
+      'openai/gpt-6-luna-decisions',
+    ]),
+    'opencode-go-jev': Object.freeze([
+      'jev-1.16',
+      'jev-1.14',
+      'gemini-decision-1',
+      'gpt-6-luna-decision',
+    ]),
+    'opencode-console-jev': Object.freeze([
+      'jev-1.13-free',
+      'jev-1.16',
+      'jev-1.14',
+      'jev-1.13',
+      'gemini-decision-2',
+      'gemini-decision-1',
+      'gpt-6-luna-decision',
+    ]),
+  })
 
 /**
  * Credential surface per provider: the ENV VAR the host provider entry reads
@@ -99,11 +147,26 @@ export const DECISION_PROVIDER_CREDENTIALS: Readonly<
 })
 
 export const DECISION_TARGET_CYCLE: readonly string[] = Object.freeze([
+  'openrouter-jev/typesafe/jev-1.16',
   'openrouter-jev/typesafe/jev-1.14',
   'openrouter-jev/typesafe/jev-1.13',
   'openrouter-jev/~typesafe/jev-latest',
+  'openrouter-jev/google/gemini-decision-2',
+  'openrouter-jev/liquid/d1.3-ultra',
+  'openrouter-jev/liquid/d1.3',
+  'openrouter-jev/perplexity/pplx-decider-v1.3:free',
+  'openrouter-jev/openai/gpt-6-luna-decisions',
+  'opencode-go-jev/jev-1.16',
   'opencode-go-jev/jev-1.14',
+  'opencode-go-jev/gemini-decision-1',
+  'opencode-go-jev/gpt-6-luna-decision',
   'opencode-console-jev/jev-1.13-free',
+  'opencode-console-jev/jev-1.16',
+  'opencode-console-jev/jev-1.14',
+  'opencode-console-jev/jev-1.13',
+  'opencode-console-jev/gemini-decision-2',
+  'opencode-console-jev/gemini-decision-1',
+  'opencode-console-jev/gpt-6-luna-decision',
 ])
 
 export function decisionRouterConfigPath(env: Record<string, string | undefined> = process.env) {
@@ -115,7 +178,7 @@ export function decisionRouterConfigPath(env: Record<string, string | undefined>
 
 export interface DecisionConfigRead {
   config: DecisionRouterConfig
-  /** The file exists but is not a valid v2 config — the runtime fail-closes. */
+  /** The file exists but is neither a valid v3 nor v2 config — the runtime fail-closes. */
   corrupt: boolean
 }
 
@@ -133,7 +196,27 @@ export function readDecisionRouterConfig(
     return { config: cloneDefault(), corrupt: true }
   }
   if (isValidDecisionConfig(raw)) return { config: raw, corrupt: false }
+  const migrated = migrateV2DecisionConfig(raw)
+  if (migrated !== null) return { config: migrated, corrupt: false }
   return { config: cloneDefault(), corrupt: true }
+}
+
+/**
+ * In-memory v2 → v3 upgrade mirroring the runtime's: the file on disk is
+ * rewritten only by the next explicit edit. Returns null for anything that is
+ * not a valid v2 config.
+ */
+function migrateV2DecisionConfig(raw: unknown): DecisionRouterConfig | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
+  const record = raw as Record<string, unknown>
+  if (record.schema_version !== 2 || Object.hasOwn(record, 'routes')) return null
+  const upgraded: unknown = {
+    ...record,
+    schema_version: DECISION_CONFIG_SCHEMA_VERSION,
+    routes: {},
+  }
+  if (!isValidDecisionConfig(upgraded)) return null
+  return upgraded.selection.mode === 'local' ? { ...upgraded, egress_consent: false } : upgraded
 }
 
 function cloneDefault(): DecisionRouterConfig {
@@ -143,6 +226,7 @@ function cloneDefault(): DecisionRouterConfig {
     selection: { ...DEFAULT_DECISION_CONFIG.selection },
     egress_consent: DEFAULT_DECISION_CONFIG.egress_consent,
     enabled_candidates: [...DEFAULT_DECISION_CONFIG.enabled_candidates],
+    routes: {},
   }
 }
 
@@ -166,6 +250,15 @@ export function isValidDecisionConfig(value: unknown): value is DecisionRouterCo
     if (typeof entry.provider !== 'string' || typeof entry.model !== 'string') return false
     if (Object.keys(entry).length !== 2) return false
   }
+  if (typeof record.routes !== 'object' || record.routes === null || Array.isArray(record.routes)) {
+    return false
+  }
+  for (const [decisionType, routeSelection] of Object.entries(
+    record.routes as Record<string, unknown>,
+  )) {
+    if (!DECISION_TYPES.includes(decisionType)) return false
+    if (!isValidSelection(routeSelection)) return false
+  }
   return true
 }
 
@@ -186,6 +279,16 @@ function isValidSelection(value: unknown): value is DecisionSelection {
 
 /** Stable serializer: exact keys in sorted order, 2-space, trailing newline. */
 export function serializeDecisionConfig(config: DecisionRouterConfig): string {
+  const routes: Record<string, DecisionSelection> = {}
+  for (const key of Object.keys(config.routes).sort()) {
+    const entry = config.routes[key]
+    if (!entry) continue
+    routes[key] = {
+      mode: entry.mode,
+      ...(entry.model !== undefined ? { model: entry.model } : {}),
+      ...(entry.provider !== undefined ? { provider: entry.provider } : {}),
+    }
+  }
   const ordered = {
     egress_consent: config.egress_consent,
     enabled: config.enabled,
@@ -193,6 +296,7 @@ export function serializeDecisionConfig(config: DecisionRouterConfig): string {
       model: candidate.model,
       provider: candidate.provider,
     })),
+    routes,
     schema_version: config.schema_version,
     selection: {
       mode: config.selection.mode,
@@ -273,7 +377,7 @@ export function applyDecisionRow(
       const provider = value.slice(0, separator)
       const model = value.slice(separator + 1)
       if (!DECISION_KNOWN_PROVIDERS.includes(provider)) return config
-      if (DECISION_KNOWN_MODELS[provider] !== model) return config
+      if (!(DECISION_KNOWN_MODEL_LISTS[provider] ?? []).includes(model)) return config
       next.selection = { mode: 'explicit', provider, model }
       next.enabled_candidates = [{ provider, model }]
       return next

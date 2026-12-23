@@ -67,18 +67,9 @@ export const UNSUPPORTED_FEATURE_SEED = Object.freeze([
   // NOT a reduction: `goal_create`, `goal_get`, `goal_update` and `goal_done`
   // ARE registered on the V2 surface (`createNativeMemoryAndPersistenceTools`
   // in `src/pantheon/native-memory-tools.ts`, pushed by `src/pantheon/tools.ts`).
-  // They are file-backed (`<workdir>/.pantheon/goals`) and need none of V1's
-  // GoalLoopClient/BackgroundJobBoard, so a `goal-tools` marker would claim a
+  // They are file-backed (`<workdir>/.pantheon/goals`) and need no board or
+  // loop client, so a `goal-tools` marker would claim a
   // loss the user does not have. Do not re-add it without removing the tools.
-  // CONDITIONAL reduction (issue #265/#267): the V2 entry DOES construct the
-  // V1 TodoEnforcer and inject it through the bridge, but only when the host's
-  // `session` domain exposes the four methods the enforcer uses (`todo`,
-  // `messages`, `children`, `promptAsync`). The measured 2.1.4 domain exposes
-  // `hook`/`get`/`list`/`create`/`remove`/`prompt`/`generate`/… and NOT the
-  // four, so on that host idle continuation does not run and the enforcer is
-  // not constructed — the limitation is announced here instead of being hidden
-  // behind a null bridge. V1 reaches those calls through `client.session`.
-  'idle-todo-enforcer',
   // Todo preservation across compaction (`todo-preserve.ts`): V1 captures the
   // session's todo list in `experimental.session.compacting`, activates the
   // snapshot on `session.compacted` and rewrites the first post-compaction

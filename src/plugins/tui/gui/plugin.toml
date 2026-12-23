@@ -6,16 +6,18 @@
 # Plain CommonJS folder: plugin.toml + init.js + local modules. No build step.
 id = "pantheon"
 name = "Pantheon Cockpit"
-version = "2.10.0"
+version = "2.11.0"
 contract = "1.22"
 description = "Pantheon Desktop cockpit: read-only Team, Board, Runs, Steps and Artifacts views over the Pantheon headless cockpit envelope, plus settings, commands and diagnostics. RPC writes are opt-in (cockpitRpc=true) and disabled by default until explicit opt-in, host capability approval and the bridge probe succeed."
 entry = "init.js"
 # network: GET /snapshot from the loopback headless cockpit endpoint (read-only path).
 # The pantheon.bridge server RPC is registered server-side via RpcDomain.register
-# with feature-detect (no-op on old hosts), but host server-write capability is
+# with feature-detect (no-op on old hosts), but host server-rpc capability is
 # intentionally NOT declared here yet pending real OpenCode Desktop v2.6.0
 # validation (manual gate, a confirmar). RPC writes stay disabled by default:
-# opting in later requires cockpitRpc=true AND adding/approving server-write.
+# opting in later requires cockpitRpc=true AND adding/approving server-rpc,
+# never the broader server-write, which also covers device pairing and sending
+# composer attachments.
 capabilities = ["network"]
 authors = ["ils15"]
 homepage = "https://github.com/ils15/pantheon-opencode"

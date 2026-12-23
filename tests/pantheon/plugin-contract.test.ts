@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -24,7 +25,7 @@ import {
   DECISION_EGRESS_ACTION,
   decisionPermissionSource,
 } from '../../src/pantheon/local-decision-egress-gate.ts'
-import { TODO_CONTINUATION_PROMPT } from '../../src/pantheon/todo-enforcer.ts'
+import { recordStrategyRunSafe } from '../../src/pantheon/strategy-store.ts'
 import type { HookResult } from '../../src/plugins/hook-runner.ts'
 
 type Registration = { dispose: () => Promise<void> }
@@ -123,6 +124,15 @@ function registration(disposed: string[], name: string): Registration {
   }
 }
 
+/**
+ * The id a real host registers a tool under. Permission rules, hooks and the
+ * blocked-tool list all match this id, not the bare `name`.
+ */
+function hostToolId(tool: { name: string; options?: { namespace?: string } }): string {
+  const namespace = tool.options?.namespace
+  return namespace === undefined ? tool.name : `${namespace}_${tool.name}`
+}
+
 async function main(): Promise<void> {
   const {
     default: plugin,
@@ -139,7 +149,6 @@ async function main(): Promise<void> {
     getHostAutomationsBridgeForTests,
     getHostAutomationsProbeLoggedForTests,
     getUnsupportedFeatures,
-    resetV2IdleEnforcerForTests,
     setV2ShellRunnerForTests,
     v2Dispose,
   } = await import('../../src/plugin.ts')
@@ -394,7 +403,7 @@ async function main(): Promise<void> {
     // anonymous casts it replaced do not come back.
     assert.match(pluginSource, /interface HostPluginContext extends PluginContext/)
     assert.match(pluginSource, /function hostDomains\(context: PluginContext\): HostPluginContext/)
-    // Ten call sites: installV2TodoEnforcer, registerV2Tools, subscribeV2Events,
+    // Nine call sites: registerV2Tools, subscribeV2Events,
     // registerV2SessionHooks, registerV2ToolHooks, registerV2PermissionHook,
     // bounded-read preparation, Phase 7's compaction hook, the setup
     // flow's one-shot Jev runtime build (Phase 5, threaded to the tool
@@ -403,7 +412,7 @@ async function main(): Promise<void> {
     // cast). New host-domain reads must continue to use this declaration.
     assert.equal(
       (pluginSource.match(/hostDomains\(context\)/g) ?? []).length,
-      10,
+      9,
       'every host-domain read must go through hostDomains(context)',
     )
     assert.doesNotMatch(
@@ -742,6 +751,85 @@ async function main(): Promise<void> {
     )
   })
 
+  test('bundled skills keep their full description and drop the frontmatter from the body', async () => {
+    const added = new Map<string, { description: string; content: string }>()
+    await plugin.setup(
+      makeBaseContext({
+        skill: {
+          transform: async (callback: (draft: never) => void) => {
+            callback({
+              add: (skill: { id: string; description: string; content: string }) => {
+                added.set(skill.id, skill)
+              },
+            } as never)
+            return { dispose: async () => {} }
+          },
+        },
+      }) as never,
+    )
+    // The apostrophes in this description used to cut it at "asks for".
+    assert.match(added.get('agent-forge')?.description ?? '', /wants a specialist the roster lacks/)
+    for (const [id, skill] of added) assert.match(skill.content, /^#/, `${id} body`)
+  })
+
+  test('a Pantheon agent is denied exactly the bundled skills its roster entry does not grant', async () => {
+    type Rule = { action: string; resource: string; effect: string }
+    const workspace = mkdtempSync(join(tmpdir(), 'pantheon-skill-grants-'))
+    const own = join(workspace, '.agents', 'skills', 'security-hardening')
+    mkdirSync(own, { recursive: true })
+    writeFileSync(join(own, 'SKILL.md'), '---\nname: security-hardening\n---\n# mine\n')
+    const agents = new Map<string, { id: string; permissions: Rule[] }>()
+    try {
+      await plugin.setup(
+        makeBaseContext({
+          location: { directory: workspace },
+          agent: {
+            transform: async (callback: (draft: never) => void) => {
+              callback({
+                list: () => [],
+                update: (id: string, update: (agent: never) => void) => {
+                  const agent = agents.get(id) ?? {
+                    id,
+                    permissions: [{ action: '*', resource: '*', effect: 'allow' }],
+                  }
+                  agents.set(id, agent)
+                  update(agent as never)
+                },
+              } as never)
+              return { dispose: async () => {} }
+            },
+          },
+        }) as never,
+      )
+      const roster = JSON.parse(
+        readFileSync(new URL('../../src/agents/roster.json', import.meta.url), 'utf8'),
+      ).agents as Record<string, { skills: string[] }>
+      const bundled = readdirSync(new URL('../../src/skills', import.meta.url), {
+        withFileTypes: true,
+      })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => entry.name)
+      for (const [id, entry] of Object.entries(roster)) {
+        const rules = agents.get(id)?.permissions ?? []
+        assert.deepEqual(rules[0], { action: '*', resource: '*', effect: 'allow' }, id)
+        assert.deepEqual(
+          rules
+            .filter((rule) => rule.action === 'skill')
+            .map((rule) => `${rule.action}:${rule.resource}:${rule.effect}`)
+            .sort(),
+          bundled
+            // The workspace has its own copy of this one, so it is never denied.
+            .filter((skill) => skill !== 'security-hardening' && !entry.skills.includes(skill))
+            .map((skill) => `skill:${skill}:deny`)
+            .sort(),
+          id,
+        )
+      }
+    } finally {
+      rmSync(workspace, { recursive: true, force: true })
+    }
+  })
+
   test('transform registration rejection does not abort setup or later hook registration', () => {
     assert.match(pluginSource, /Promise\.allSettled/)
     assert.doesNotMatch(
@@ -1038,7 +1126,7 @@ async function main(): Promise<void> {
               callback({
                 namespace: () => {},
                 add: (tool: { name: string; execute: typeof jevExecute }) => {
-                  if (tool.name === 'pantheon_jev_decide') jevExecute = tool.execute
+                  if (hostToolId(tool) === 'pantheon_jev_decide') jevExecute = tool.execute
                 },
               } as never)
               return { dispose: async () => {} }
@@ -1139,7 +1227,7 @@ async function main(): Promise<void> {
               callback({
                 namespace: () => {},
                 add: (tool: { name: string; execute: typeof jevExecute }) => {
-                  if (tool.name === 'pantheon_jev_decide') jevExecute = tool.execute
+                  if (hostToolId(tool) === 'pantheon_jev_decide') jevExecute = tool.execute
                 },
               } as never)
               return { dispose: async () => {} }
@@ -1260,7 +1348,7 @@ async function main(): Promise<void> {
         tool: 'bash',
         sessionID: 'ses_j1_off',
         messageID: 'msg_j1_off',
-        agent: 'zeus',
+        agent: 'brontes',
         id: 'call_j1_off',
         input: { command: 'ls -la' },
       })
@@ -1362,7 +1450,7 @@ async function main(): Promise<void> {
             tool: 'bash',
             sessionID: 'ses_j1_on',
             messageID: 'msg_j1_on',
-            agent: 'zeus',
+            agent: 'brontes',
             id: 'call_j1_on',
             input: hostileInput,
           })
@@ -1687,7 +1775,6 @@ async function main(): Promise<void> {
   })
 
   test('P9 reads the measured compaction carrier and leaves the payload identical', async () => {
-    resetV2IdleEnforcerForTests()
     // Isolated location root: the compaction handler loads playbook context
     // from the shared pantheon root, so an ambient .pantheon/playbooks in the
     // checkout (written by an earlier suite) must not leak into this payload.
@@ -2192,48 +2279,33 @@ async function main(): Promise<void> {
     ])
   })
 
-  test('event subscription delivers session idle and v2Dispose aborts its stream', async () => {
-    const deliveredSessionIDs: string[] = []
-    const expectedSessionID = 'ses-contract-event'
+  test('event subscription delivers session events and v2Dispose aborts its stream', async () => {
+    const sessionID = 'ses-contract-event'
     let signal: AbortSignal | undefined
     let streamClosed = false
     let streamFinished!: () => void
     const finished = new Promise<void>((resolve) => {
       streamFinished = resolve
     })
-    let idleDelivered!: () => void
+    let handled!: () => void
     const delivered = new Promise<void>((resolve) => {
-      idleDelivered = resolve
+      handled = resolve
     })
+    // Delivery is observed through a real handler: `session.deleted` drops the
+    // read-only registration.
+    syncReadOnlySession(readOnlyRegistry, sessionID, 'apollo')
 
-    // Delivery is observed through the REAL enforcer the V2 entry now builds:
-    // `onSessionIdle` dispatches to the constructed enforcer, whose first
-    // action is the todo lookup. A hand-injected enforcer would hide exactly
-    // the wiring under test.
-    resetV2IdleEnforcerForTests()
     await plugin.setup(
       makeBaseContext({
-        session: {
-          hook: async () => ({ dispose: async () => {} }),
-          todo: async (input: { path: { id: string } }) => {
-            deliveredSessionIDs.push(input.path.id)
-            idleDelivered()
-            return []
-          },
-          messages: async () => [],
-          children: async () => [],
-          promptAsync: async () => ({}),
-        },
         event: {
           subscribe: ({ signal: subscribedSignal }: { signal: AbortSignal }) => {
             signal = subscribedSignal
             return {
               async *[Symbol.asyncIterator]() {
                 try {
-                  yield {
-                    type: 'session.idle',
-                    properties: { sessionID: expectedSessionID },
-                  }
+                  yield { type: 'session.deleted', properties: { sessionID } }
+                  // Pulled again only after the first event was handled.
+                  handled()
                   await new Promise<void>((resolve) => {
                     if (subscribedSignal.aborted) {
                       resolve()
@@ -2253,13 +2325,74 @@ async function main(): Promise<void> {
     )
     await delivered
 
-    assert.deepEqual(deliveredSessionIDs, [expectedSessionID])
+    assert.equal(readOnlyRegistry.has(sessionID), false, 'the event reached its handler')
     assert.equal(signal?.aborted, false, 'subscription remains active before disposal')
     assert.equal(streamClosed, false, 'event stream remains open until disposal')
     v2Dispose()
     assert.equal(signal?.aborted, true, 'v2Dispose aborts the event subscription')
     await finished
     assert.equal(streamClosed, true, 'event iterator exits after the disposal signal')
+  })
+
+  test('an old goal_loop option is ignored: setup succeeds and nothing continues the session', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'pantheon-old-goal-loop-'))
+    const sessionID = 'ses_old_goal_loop'
+    const goals = join(root, '.pantheon', 'goals')
+    mkdirSync(goals, { recursive: true })
+    writeFileSync(
+      join(goals, `${sessionID}.json`),
+      JSON.stringify({
+        id: `goal-loop:${sessionID}`,
+        sessionID,
+        objective: 'Legacy loop objective',
+        status: 'in_progress',
+        createdAt: 1,
+        updatedAt: 1,
+        continuationCount: 0,
+      }),
+    )
+    const prompts: string[] = []
+    const record = (name: string) => async () => {
+      prompts.push(name)
+      return {}
+    }
+    let handled!: () => void
+    const delivered = new Promise<void>((resolve) => {
+      handled = resolve
+    })
+    try {
+      await plugin.setup(
+        makeBaseContext({
+          options: { goal_loop: { enabled: true, maxContinuations: 5, cooldownMs: 1000 } },
+          location: { directory: root },
+          session: {
+            hook: async () => ({ dispose: async () => {} }),
+            todo: async () => [{ content: 'pending work', status: 'pending' }],
+            messages: async () => [],
+            children: async () => [],
+            prompt: record('prompt'),
+            promptAsync: record('promptAsync'),
+            synthetic: record('synthetic'),
+          },
+          event: {
+            subscribe: () => ({
+              async *[Symbol.asyncIterator]() {
+                yield { type: 'session.idle', properties: { sessionID } }
+                yield { type: 'session.execution.succeeded', data: { sessionID } }
+                handled()
+              },
+            }),
+          },
+        }) as never,
+      )
+      await delivered
+      await new Promise((resolve) => setImmediate(resolve))
+      assert.deepEqual(prompts, [])
+      assert.equal(getUnsupportedFeatures().includes('idle-todo-enforcer'), false)
+    } finally {
+      v2Dispose()
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   // ─── P7 sink wiring (Phase 4c) ──────────────────────────────────────
@@ -2324,7 +2457,6 @@ async function main(): Promise<void> {
         data: { sessionID: 'ses_p7_telemetry' },
       })
       try {
-        resetV2IdleEnforcerForTests()
         await plugin.setup(makeBaseContext({ event: { subscribe: stream.subscribe } }) as never)
         await stream.processed
 
@@ -2357,7 +2489,6 @@ async function main(): Promise<void> {
         data: { sessionID: 'ses_p7_enabled_off' },
       })
       try {
-        resetV2IdleEnforcerForTests()
         await plugin.setup(makeBaseContext({ event: { subscribe: stream.subscribe } }) as never)
         await stream.processed
 
@@ -2595,89 +2726,6 @@ async function main(): Promise<void> {
     })
   })
 
-  // ─── Idle todo enforcer ────────────────────────────────────────────
-  //
-  // setup constructs the shared board + todo enforcer (when the host
-  // session domain exposes the methods the enforcer needs). These drive
-  // `plugin.setup`, assert the enforcer it builds, and prove `session.idle`
-  // reaches a real enforcer (a prompt is injected) instead of a no-op.
-
-  console.log('\n🤖 Idle Todo Enforcer Tests')
-
-  /** The four session methods the enforcer client needs, with recorders. */
-  function idleSessionDomain(options: {
-    todos?: Array<{ content?: string; status: string; id?: string }>
-    onPrompt?: (body: Record<string, unknown>) => void
-  }): Record<string, unknown> {
-    return {
-      hook: async () => ({ dispose: async () => {} }),
-      todo: async () => options.todos ?? [],
-      messages: async () => [],
-      children: async () => [],
-      promptAsync: async (input: { body: Record<string, unknown> }) => {
-        options.onPrompt?.(input.body)
-        return {}
-      },
-    }
-  }
-
-  test('plugin.setup constructs the idle enforcer when the session domain supports it', async () => {
-    resetV2IdleEnforcerForTests()
-    const context = makeBaseContext({ session: idleSessionDomain({}) })
-    // Markers accumulate process-wide; assert this setup added nothing.
-    const markersBefore = getUnsupportedFeatures().slice()
-    await plugin.setup(context as never)
-    const markersAfter = getUnsupportedFeatures()
-    assert.ok(
-      markersBefore.includes('idle-todo-enforcer') || !markersAfter.includes('idle-todo-enforcer'),
-      'a supporting session domain must not mark the enforcer reduction',
-    )
-  })
-
-  test('session.idle reaches the enforcer and injects a continuation prompt', async () => {
-    resetV2IdleEnforcerForTests()
-    const prompts: Array<Record<string, unknown>> = []
-    const sessionID = 'ses-v2-idle-enforcer'
-    let idleDelivered!: () => void
-    const delivered = new Promise<void>((resolve) => {
-      idleDelivered = resolve
-    })
-    await plugin.setup(
-      makeBaseContext({
-        session: idleSessionDomain({
-          todos: [{ content: 'Finish the parity work', status: 'pending' }],
-          onPrompt: (body) => {
-            prompts.push(body)
-            idleDelivered()
-          },
-        }),
-        event: {
-          subscribe: (_options: { signal: AbortSignal }) => ({
-            async *[Symbol.asyncIterator]() {
-              yield { type: 'session.idle', properties: { sessionID } }
-            },
-          }),
-        },
-      }) as never,
-    )
-    await delivered
-    v2Dispose()
-
-    assert.equal(prompts.length, 1, 'one idle with pending todos must inject exactly one prompt')
-    const parts = prompts[0]?.parts as Array<{ type: string; text: string }> | undefined
-    assert.equal(parts?.[0]?.text, TODO_CONTINUATION_PROMPT)
-  })
-
-  test('a host without the session methods yields no enforcer (declared reduction)', async () => {
-    resetV2IdleEnforcerForTests()
-    const context = makeBaseContext({})
-    await plugin.setup(context as never)
-    assert.ok(
-      getUnsupportedFeatures().includes('idle-todo-enforcer'),
-      'the reduction must be reported, not silent',
-    )
-    resetV2IdleEnforcerForTests()
-  })
   // ─── Registry leak: session.deleted (S3) ────────────────────────────
 
   test('session.deleted drops the read-only registration instead of leaking it', async () => {
@@ -2971,7 +3019,7 @@ async function main(): Promise<void> {
                 execute: (input: unknown, ctx: unknown) => Promise<unknown>
               }) => {
                 registered.push({
-                  name: tool.name,
+                  name: hostToolId(tool),
                   description: tool.description,
                   input: tool.input,
                   outputSchema: tool.output,
@@ -2998,7 +3046,7 @@ async function main(): Promise<void> {
   test('V2 registers the self-sufficient tools including the local advisory router', async () => {
     const registered = await registerToolsThroughHostMock()
     // The goal tools are file-backed (`<workdir>/.pantheon/goals` in
-    // native-memory-tools.ts): they need no GoalStore client, GoalLoopClient
+    // native-memory-tools.ts): they need no loop client
     // or BackgroundJobBoard, so this surface registers them outright. They
     // were once listed as a reduction (`goal-tools`) while the tools were in
     // fact registered — the marker is gone; do not re-add it without removing
@@ -3036,7 +3084,6 @@ async function main(): Promise<void> {
       'pantheon_step_ledger',
       'pantheon_strategy',
       'pantheon_worktree',
-      'shell',
       'todoread',
       'todowrite',
     ])
@@ -3053,7 +3100,7 @@ async function main(): Promise<void> {
               get: (id: string) => (id === 'todowrite' || id === 'todoread' ? { id } : undefined),
               namespace: () => {},
               add: (tool: { name: string }) => {
-                registeredNames.push(tool.name)
+                registeredNames.push(hostToolId(tool))
               },
             })
             return { dispose: async () => {} }
@@ -3211,7 +3258,6 @@ async function main(): Promise<void> {
       'model',
       'scope',
     ])
-    assert.deepEqual(propertyNames(byName, 'shell'), ['command'])
     assert.deepEqual(propertyNames(byName, 'todoread'), ['status'])
     const modelProperties = byName.get('pantheon_model')?.input.properties as
       | Record<string, { enum?: string[] }>
@@ -3219,25 +3265,19 @@ async function main(): Promise<void> {
     assert.deepEqual(modelProperties?.scope?.enum, ['project'])
   })
 
-  test('draft.namespace declares the pantheon namespace (the mock used to swallow it)', async () => {
-    const registered = await registerToolsThroughHostMock()
-    assert.ok(registered.length > 0, 'expected at least one registered tool')
+  test('every namespace a tool uses is declared with a description', async () => {
+    await registerToolsThroughHostMock()
     assert.deepEqual(
       declaredNamespaces.map((ns) => ns.name),
-      ['pantheon'],
-      'Pantheon must declare its catalog namespace',
+      ['pantheon', 'memory', 'goal', 'context', 'code', 'ast'],
     )
-    assert.match(declaredNamespaces[0]?.description ?? '', /Pantheon/)
+    for (const ns of declaredNamespaces) assert.ok(ns.description, `${ns.name} has no description`)
   })
 
-  test('namespace does not prefix tool names — the guard matches on the bare id', async () => {
-    // The host computes a tool's registration id as
-    // `options.namespace === undefined ? name : `${namespace}_${name}``, and
-    // `draft.namespace()` does NOT set `options.namespace` on later `add` calls
-    // (the host's own built-in plugins rely on the same behaviour). So the
-    // blocked-tool list must be matched against the BARE names. If this ever
-    // changes, `DEFAULT_BLOCKED_TOOLS` silently stops matching and enforcement
-    // is off — which is why it is asserted rather than assumed.
+  test('namespaces keep the tool ids that permissions and the guard match on', async () => {
+    // The host registers `<namespace>_<name>`. A placement that changed an id
+    // would silently drop it from `DEFAULT_BLOCKED_TOOLS` and from every user
+    // permission rule, so the full list is asserted.
     const registered = await registerToolsThroughHostMock()
     const names = registered.map((t) => t.name).sort()
     assert.deepEqual(names, [
@@ -3272,24 +3312,9 @@ async function main(): Promise<void> {
       'pantheon_step_ledger',
       'pantheon_strategy',
       'pantheon_worktree',
-      'shell',
       'todoread',
       'todowrite',
     ])
-
-    // Derive what a namespaced id WOULD look like and assert none of them is in
-    // the registered set. Comparing prefixes directly would false-positive on
-    // `pantheon_model`, whose own name legitimately starts with `pantheon_`.
-    const namespace = declaredNamespaces[0]?.name ?? 'pantheon'
-    const namespacedIds = new Set(names.map((n) => `${namespace}_${n}`))
-    for (const name of names) {
-      assert.equal(
-        namespacedIds.has(name),
-        false,
-        `${name} was registered under its namespaced id — DEFAULT_BLOCKED_TOOLS matches bare ` +
-          'names, so enforcement would silently stop firing',
-      )
-    }
   })
 
   test('host mock validates the resolved output against the declared schema (3rd step)', async () => {
@@ -3647,7 +3672,7 @@ async function main(): Promise<void> {
                 execute: (input: unknown, ctx: unknown) => Promise<unknown>
               }) => {
                 captured.tools.push({
-                  name: tool.name,
+                  name: hostToolId(tool),
                   description: tool.description,
                   input: tool.input,
                   outputSchema: tool.output,
@@ -3925,7 +3950,7 @@ async function main(): Promise<void> {
     const v2WriteTools = [...DEFAULT_BLOCKED_TOOLS].filter((tool) => registeredNames.has(tool))
     assert.deepEqual(
       v2WriteTools.sort(),
-      ['ast_rewrite', 'hashline_edit', 'pantheon_model', 'pantheon_worktree', 'shell'],
+      ['ast_rewrite', 'hashline_edit', 'pantheon_model', 'pantheon_worktree'],
       'the V2 surface exposes mutating tools; all must be in the blocked set',
     )
     for (const tool of v2WriteTools) {
@@ -3948,6 +3973,34 @@ async function main(): Promise<void> {
       })
       assert.equal(denial, null, `${agent} must be allowed to call hashline_edit`)
     }
+  })
+
+  test('Pantheon never registers a shell, so the native one keeps its permission rules', () => {
+    assert.equal(
+      apolloCaptured.tools.some((t) => t.name === 'shell' || t.name === 'bash'),
+      false,
+    )
+  })
+
+  test('the native shell is refused for destructive commands and terminal-less agents', async () => {
+    const run = async (agent: string, command: string): Promise<string | null> => {
+      try {
+        await (apolloCaptured.before as (e: unknown) => Promise<void>)({
+          tool: 'shell',
+          sessionID: `ses_v2_shell_${agent}`,
+          agent,
+          messageID: 'msg_1',
+          id: 'call_1',
+          input: { command },
+        })
+        return null
+      } catch (error: unknown) {
+        return error instanceof Error ? error.message : String(error)
+      }
+    }
+    assert.match((await run('brontes', 'sudo rm -rf /')) ?? '', /destructive/)
+    assert.match((await run('zeus', 'ls')) ?? '', /not permitted|READ-ONLY/)
+    assert.equal(await run('brontes', 'ls'), null)
   })
 
   test('a read-only tool stays available in a read-only session (pantheon_cost reads only)', async () => {
@@ -4283,47 +4336,58 @@ async function main(): Promise<void> {
 
   console.log('\n🧩 V1 Parity Tests (compaction context, vision history, shell hooks)')
 
-  test('the compaction hook appends the V1 compaction-context blocks to payload.system', async () => {
-    resetV2IdleEnforcerForTests()
-    const sessionID = 'ses-v2-compaction' // cspell:disable-line
+  test('the compaction hook appends the compaction-context blocks to payload.system', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'pantheon-compaction-context-'))
     let compactionHandler: ((event: unknown) => void | Promise<void>) | undefined
-    await plugin.setup(
-      makeBaseContext({
-        session: {
-          // The enforcer needs the todo listing; that is what makes V1's
-          // `<todo_context>` block constructible on V2 at all.
-          ...idleSessionDomain({
-            todos: [{ content: 'Ship the V2 parity fixes', status: 'in_progress' }],
-          }),
-          hook: async (name: string, handler: (event: unknown) => void | Promise<void>) => {
-            if (name === 'compaction') compactionHandler = handler
-            return { dispose: async () => {} }
+    try {
+      const recorded = recordStrategyRunSafe(root, {
+        strategyId: 'brontes:typescript',
+        agent: 'brontes',
+        success: false,
+        taskType: 'typescript',
+        stepKey: 'step-1',
+        errorClass: 'test-failure',
+        summary: 'missing targeted slice',
+        stack: 'typescript',
+      })
+      assert.equal(recorded.playbook?.applied, true, JSON.stringify(recorded))
+      await plugin.setup(
+        makeBaseContext({
+          location: { directory: root },
+          session: {
+            hook: async (name: string, handler: (event: unknown) => void | Promise<void>) => {
+              if (name === 'compaction') compactionHandler = handler
+              return { dispose: async () => {} }
+            },
           },
-        },
-      }) as never,
-    )
-    assert.equal(typeof compactionHandler, 'function')
+        }) as never,
+      )
+      assert.equal(typeof compactionHandler, 'function')
 
-    // The host's compaction payload: the id lives on `session.id`, and the
-    // only text sink is `system`.
-    const payload = {
-      session: { id: sessionID },
-      agent: 'zeus',
-      system: [{ type: 'text', text: 'existing system prompt' }],
-      messages: [],
+      // The host's compaction payload: the id lives on `session.id`, and the
+      // only text sink is `system`.
+      const payload = {
+        session: { id: 'ses-v2-compaction' }, // cspell:disable-line
+        agent: 'zeus',
+        system: [{ type: 'text', text: 'existing system prompt' }],
+        messages: [],
+      }
+      await compactionHandler?.(payload)
+      const system = payload.system as Array<{ type: string; text: string }>
+      const appended = system.slice(1).map((part) => part.text)
+      assert.ok(
+        appended.some((text) => text.includes('<pantheon-context')),
+        'the preservation directive must be injected',
+      )
+      assert.ok(
+        appended.some((text) => text.includes('<playbook_context')),
+        'curated rules must reach the summarized context',
+      )
+      assert.equal(system[0]?.text, 'existing system prompt', 'the host system prompt is kept')
+    } finally {
+      v2Dispose()
+      rmSync(root, { recursive: true, force: true })
     }
-    await compactionHandler?.(payload)
-    const system = payload.system as Array<{ type: string; text: string }>
-    const appended = system.slice(1).map((part) => part.text)
-    assert.ok(
-      appended.some((text) => text.includes('<pantheon-context')),
-      'the preservation directive must be injected — V1 does it from experimental.session.compacting',
-    )
-    assert.ok(
-      appended.some((text) => text.includes('Ship the V2 parity fixes')),
-      'pending todos must reach the summarized context (<todo_context>)',
-    )
-    assert.equal(system[0]?.text, 'existing system prompt', 'the host system prompt is kept')
   })
 
   test('the context hook replaces image parts with the V1 placeholder text', async () => {
@@ -5032,7 +5096,7 @@ async function main(): Promise<void> {
                   name: string
                   execute: (i: Record<string, unknown>, c: unknown) => Promise<{ output: string }>
                 }) => {
-                  registered.push(tool)
+                  registered.push({ ...tool, name: hostToolId(tool) })
                 },
               })
               return { dispose: async () => {} }
@@ -5281,7 +5345,7 @@ async function main(): Promise<void> {
                 name: string
                 execute: (i: Record<string, unknown>, c: unknown) => Promise<{ output: string }>
               }) => {
-                if (tool.name === 'pantheon_cost') execute = tool.execute
+                if (hostToolId(tool) === 'pantheon_cost') execute = tool.execute
               },
             })
             return { dispose: async () => {} }
@@ -5505,7 +5569,7 @@ async function main(): Promise<void> {
                     ctx: unknown,
                   ) => Promise<{ output: string }>
                 }) => {
-                  registered.push(tool)
+                  registered.push({ ...tool, name: hostToolId(tool) })
                 },
               })
               return { dispose: async () => {} }
@@ -5587,7 +5651,7 @@ async function main(): Promise<void> {
                 get: () => undefined,
                 namespace: () => {},
                 add: (tool: { name: string }) => {
-                  registered.push(tool.name)
+                  registered.push(hostToolId(tool))
                 },
               })
               return { dispose: async () => {} }

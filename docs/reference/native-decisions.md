@@ -25,9 +25,12 @@ the catalog. Pantheon never maps or switches providers on your behalf.
 
 | Decision model | Config candidate | Host reference | Billing / auth | Route requirement |
 | --- | --- | --- | --- | --- |
-| OpenRouter-hosted Jev | `openrouter-jev` / `typesafe/jev-1.14`, `typesafe/jev-1.13`, `~typesafe/jev-latest` | `{ providerID: "openrouter", id: "<model>" }` | OpenRouter credits (`OPENROUTER_API_KEY`; `/connect` or env) | None — host-native (verified live on OpenCode 2.x) |
-| OpenCode Go Jev | `opencode-go-jev` / `jev-1.14` | `{ providerID: "opencode-go", id: "jev-1.14" }` | OpenCode Go login | None — host-native (verified live on OpenCode 2.x) |
-| OpenCode Console Jev | `opencode-console-jev` / `jev-1.13-free` | `{ providerID: "opencode", id: "jev-1.13-free" }` | Free Console variant via OpenCode login | None — host-native (verified live on OpenCode 2.x) |
+| OpenRouter-hosted Jev | `openrouter-jev` / `typesafe/jev-1.16` (default), `typesafe/jev-1.14`, `typesafe/jev-1.13`, `~typesafe/jev-latest`, `google/gemini-decision-2`, `liquid/d1.3-ultra`, `liquid/d1.3`, `perplexity/pplx-decider-v1.3:free`, `openai/gpt-6-luna-decisions` | `{ providerID: "openrouter", id: "<model>" }` | OpenRouter credits (`OPENROUTER_API_KEY`; `/connect` or env) | None — host-native (verified live on OpenCode 2.x) |
+| OpenCode Go Jev | `opencode-go-jev` / `jev-1.16` (default), `jev-1.14`, `gemini-decision-1`, `gpt-6-luna-decision` | `{ providerID: "opencode-go", id: "<model>" }` | OpenCode Go login | None — host-native (verified live on OpenCode 2.x) |
+| OpenCode Console Jev | `opencode-console-jev` / `jev-1.13-free` (default), `jev-1.16`, `jev-1.14`, `jev-1.13`, `gemini-decision-2`, `gemini-decision-1`, `gpt-6-luna-decision` | `{ providerID: "opencode", id: "<model>" }` | OpenCode login; only `jev-1.13-free` is free | None — host-native (verified live on OpenCode 2.x) |
+
+"Verified live" covers `jev-1.13` and `jev-1.14`. The models added in 2.11 are accepted by the config; the
+OpenCode ones are in its public catalog, and none has been called from Pantheon in a release test.
 
 Use `node scripts/decision-router.mjs` (from the `pantheon-opencode` package directory) to manage configuration, caps, period rollover, holds, and diagnostics:
 - `setup-model <provider>/<model> --monthly-usd N --per-decision-usd N`: configures selection, enablement, consent, caps, and period in one step, and runs a credential preflight warning if the required env var is `UNSET`.

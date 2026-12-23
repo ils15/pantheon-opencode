@@ -1,14 +1,9 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { buildAutonomyTab } from '../src/plugins/tui/src/autonomy-state.ts'
-import {
-  isGoalStoreRecord,
-  isManualGoalRecord,
-  listPersistedGoals,
-} from '../src/plugins/tui/src/goal-state.ts'
 import {
   describeScheduleSource,
   listSchedules,
@@ -20,155 +15,6 @@ const root = new URL('..', import.meta.url)
 function tmpWorkspace(prefix) {
   return mkdtempSync(join(tmpdir(), prefix))
 }
-
-function writeGoalFile(dir, sessionID, record) {
-  const goalsDir = join(dir, '.pantheon', 'goals')
-  mkdirSync(goalsDir, { recursive: true })
-  writeFileSync(join(goalsDir, `${sessionID}.json`), `${JSON.stringify(record, null, 2)}\n`)
-}
-
-function goalStoreRecord(sessionID, overrides = {}) {
-  return {
-    id: `goal-loop:${sessionID}`,
-    sessionID,
-    objective: 'Ship the OAuth callback handler with PKCE and token rotation',
-    status: 'in_progress',
-    createdAt: 1_700_000_000_000,
-    updatedAt: 1_700_000_100_000,
-    continuationCount: 3,
-    ...overrides,
-  }
-}
-
-test('listPersistedGoals lists GoalStore goals, clips objective preview, keeps full detail', () => {
-  const dir = tmpWorkspace('pantheon-goals-')
-  try {
-    const sessionID = 'ses_abcdef1234567890'
-    writeGoalFile(dir, sessionID, goalStoreRecord(sessionID))
-
-    const load = listPersistedGoals(dir)
-    assert.equal(load.state, 'ok')
-    assert.equal(load.corruptCount, 0)
-    assert.equal(load.skippedManualCount, 0)
-    assert.equal(load.goals.length, 1)
-
-    const goal = load.goals[0]
-    assert.equal(goal.sessionID, sessionID)
-    assert.equal(goal.sessionShort, 'ses_abcdef1…')
-    assert.equal(goal.statusText, 'in_progress')
-    assert.equal(goal.continuationCount, 3)
-    assert.equal(goal.objective, 'Ship the OAuth callback handler with PKCE and token rotation')
-    assert.ok(goal.objectivePreview.endsWith('…'), 'long objective is F2-clipped in the preview')
-    assert.ok(goal.objectivePreview.length < goal.objective.length)
-    assert.equal(goal.detail, goal.objective, 'full objective reachable via detail')
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-})
-
-test('manual goal_* shapes are skipped (never conflated); missing dir is empty and not created', () => {
-  const dir = tmpWorkspace('pantheon-goals-manual-')
-  try {
-    const missing = listPersistedGoals(dir)
-    assert.equal(missing.state, 'empty')
-    assert.deepEqual(missing.goals, [])
-    assert.equal(
-      existsSync(join(dir, '.pantheon', 'goals')),
-      false,
-      'reader must not create the dir',
-    )
-
-    const goalsDir = join(dir, '.pantheon', 'goals')
-    mkdirSync(goalsDir, { recursive: true })
-    writeFileSync(
-      join(goalsDir, 'goal-1700000000000.json'),
-      `${JSON.stringify({
-        id: 'goal-1700000000000',
-        title: 'Manual memory goal',
-        criteria: ['done'],
-        status: 'active',
-        created_at: '2026-01-01T00:00:00.000Z',
-        updated_at: '2026-01-01T00:00:00.000Z',
-      })}\n`,
-    )
-
-    const onlyManual = listPersistedGoals(dir)
-    assert.equal(onlyManual.state, 'empty')
-    assert.equal(onlyManual.skippedManualCount, 1)
-    assert.equal(onlyManual.goals.length, 0)
-    assert.equal(onlyManual.corruptCount, 0)
-
-    const sessionID = 'ses_manualmix001'
-    writeGoalFile(dir, sessionID, goalStoreRecord(sessionID))
-    const mixed = listPersistedGoals(dir)
-    assert.equal(mixed.state, 'ok')
-    assert.equal(mixed.skippedManualCount, 1)
-    assert.deepEqual(
-      mixed.goals.map((g) => g.sessionID),
-      [sessionID],
-    )
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-})
-
-test('corrupt goal files banner as corrupt (never empty-ok) while valid goals still list', () => {
-  const dir = tmpWorkspace('pantheon-goals-corrupt-')
-  try {
-    const okID = 'ses_corruptok0001'
-    writeGoalFile(dir, okID, goalStoreRecord(okID))
-    const goalsDir = join(dir, '.pantheon', 'goals')
-    writeFileSync(join(goalsDir, 'ses_brokenjson001.json'), '{not json')
-    writeFileSync(
-      join(goalsDir, 'ses_mismatch00001.json'),
-      `${JSON.stringify(goalStoreRecord('ses_someoneelse01'))}\n`,
-    )
-    writeFileSync(join(goalsDir, 'ses_unknownshape1.json'), `${JSON.stringify({ foo: 1 })}\n`)
-
-    const load = listPersistedGoals(dir)
-    assert.equal(load.state, 'corrupt')
-    assert.equal(load.corruptCount, 3)
-    assert.equal(load.corruptEntries.length, 3)
-    assert.deepEqual(
-      load.goals.map((g) => g.sessionID),
-      [okID],
-    )
-    assert.ok(
-      load.corruptEntries.some((entry) => /does not match sessionID/.test(entry.error)),
-      'stem/sessionID mismatch is a named corrupt entry',
-    )
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-})
-
-test('goal shape detectors agree with the server memory-store detector (drift pin)', async () => {
-  const server = await import('../src/pantheon/memory-store.mjs')
-  const samples = [
-    goalStoreRecord('ses_pin0000000001'),
-    {
-      id: 'goal-1',
-      title: 'Manual',
-      status: 'active',
-      created_at: '2026-01-01',
-      updated_at: '2026-01-01',
-    },
-    { sessionID: 'ses_x', objective: 'missing timestamps' },
-    { sessionID: 42, objective: 'wrong type', createdAt: 1, updatedAt: 2 },
-    null,
-    'string',
-    [1, 2, 3],
-  ]
-  for (const sample of samples) {
-    assert.equal(
-      isGoalStoreRecord(sample),
-      server.isGoalStoreRecord(sample),
-      `detector drift for ${JSON.stringify(sample)}`,
-    )
-  }
-  assert.equal(isManualGoalRecord(samples[1]), true)
-  assert.equal(isManualGoalRecord(samples[0]), false)
-})
 
 function writeSchedules(dir, payload) {
   const pantheonDir = join(dir, '.pantheon')
@@ -424,7 +270,6 @@ test('buildAutonomyTab renders host-mirrored schedules as host-owned (en + pt-BR
 
     const schedules = listSchedules(dir)
     const base = {
-      goalLoop: { enabled: false, cooldownMs: 5000, maxContinuations: 25 },
       budgets: { monthlyUsd: 5, perDecisionUsd: 0.1 },
     }
     const rows = buildAutonomyTab({ ...base, schedules }).groups.flatMap((group) => group.rows)
@@ -499,46 +344,34 @@ test('schedules: missing file is empty, corrupt store fails closed (never empty-
   }
 })
 
-test('buildAutonomyTab appends persisted goals + schedules groups only when loads are supplied', () => {
+test('buildAutonomyTab appends the schedules group only when a load is supplied', () => {
   const dir = tmpWorkspace('pantheon-autonomy-tab-')
   try {
-    const sessionID = 'ses_autonomytab01'
-    writeGoalFile(dir, sessionID, goalStoreRecord(sessionID))
-    writeFileSync(join(dir, '.pantheon', 'goals', 'ses_brokentab0001.json'), '{nope')
     writeSchedules(dir, {
       version: 1,
       schedules: [{ id: 'cron-a', cron: '0 9 * * *', timezone: 'UTC', action: { kind: 'report' } }],
     })
 
-    const goals = listPersistedGoals(dir)
     const schedules = listSchedules(dir)
     const base = {
-      goalLoop: { enabled: true, cooldownMs: 5000, maxContinuations: 25 },
       budgets: { monthlyUsd: 5, perDecisionUsd: 0.1 },
     }
 
     const withoutLoads = buildAutonomyTab(base)
     assert.equal(
-      withoutLoads.groups.some((group) => group.title.includes('Persisted Goals')),
+      withoutLoads.groups.some((group) => group.title.includes('Schedules')),
       false,
-      'back-compat: no live groups without loads',
+      'back-compat: no schedule group without a load',
     )
     assert.equal(withoutLoads.groups.at(-1).rows.length, 3, 'gradient stays last without loads')
 
-    const tab = buildAutonomyTab({ ...base, goals, schedules })
+    const tab = buildAutonomyTab({ ...base, schedules })
     const rows = tab.groups.flatMap((group) => group.rows)
-    const goalRow = rows.find((row) => row.id === 'autonomy.goals.entry.0')
-    assert.equal(goalRow.name, 'ses_autonom…')
-    assert.match(goalRow.note, /continuations 3\/25/)
-    assert.match(goalRow.note, /persisted/)
-
-    const runnerRow = rows.find((row) => row.id === 'autonomy.goals.runner')
-    assert.equal(runnerRow.value, 'in-memory (not read)')
-    assert.match(runnerRow.note, /in-memory and not read/)
-
-    const corruptRow = rows.find((row) => row.id === 'autonomy.goals.corrupt')
-    assert.equal(corruptRow.value, 'corrupt')
-    assert.match(corruptRow.note, /not empty/)
+    assert.deepEqual(
+      rows.filter((row) => /^autonomy\.(goal_loop|goals)\b/.test(row.id)),
+      [],
+      'the retired goal loop has no rows',
+    )
 
     const scheduleRow = rows.find((row) => row.id === 'autonomy.schedules.entry.0')
     assert.equal(scheduleRow.name, 'cron-a')
@@ -548,26 +381,13 @@ test('buildAutonomyTab appends persisted goals + schedules groups only when load
     const lastGroup = tab.groups.at(-1)
     assert.equal(lastGroup.rows.length, 3, 'gradient remains the last group')
     assert.ok(lastGroup.rows.every((row) => row.cycle === undefined))
-
-    const tabPt = buildAutonomyTab({ ...base, goals, schedules, languagePref: 'pt-BR' })
-    const ptRows = tabPt.groups.flatMap((group) => group.rows)
-    assert.equal(
-      ptRows.find((row) => row.id === 'autonomy.goals.runner').value,
-      'em memória (não lido)',
-    )
-    assert.equal(ptRows.find((row) => row.id === 'autonomy.goals.corrupt').value, 'corrompido')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
 })
 
-test('TUI goal/schedules/memory/playbook readers import nothing from src/pantheon', () => {
-  for (const rel of [
-    'goal-state.ts',
-    'schedules-state.ts',
-    'memory-state.ts',
-    'playbooks-state.ts',
-  ]) {
+test('TUI schedules/memory/playbook readers import nothing from src/pantheon', () => {
+  for (const rel of ['schedules-state.ts', 'memory-state.ts', 'playbooks-state.ts']) {
     const src = readFileSync(new URL(`../src/plugins/tui/src/${rel}`, import.meta.url), 'utf8')
     assert.doesNotMatch(
       src,

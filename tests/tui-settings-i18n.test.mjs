@@ -99,14 +99,11 @@ describe('Bilingual settings tabs rendering', () => {
 
   it('renders Autonomy tab localized in pt-BR', () => {
     const tabPt = buildAutonomyTab({
-      goalLoop: { enabled: true, cooldownMs: 5000, maxContinuations: 25 },
       budgets: { monthlyUsd: 10, perDecisionUsd: 0.25 },
       languagePref: 'pt-BR',
     })
     assert.equal(tabPt.title, 'Autonomia')
     const rows = tabPt.groups.flatMap((g) => g.rows)
-    const goalLoop = rows.find((r) => r.id === 'autonomy.goal_loop.enabled')
-    assert.equal(goalLoop.name, 'Loop Contínuo')
     const monthly = rows.find((r) => r.id === 'autonomy.budget.monthly')
     assert.equal(monthly.name, 'Teto Mensal (USD)')
     assert.match(monthly.note, /USD para arbitragem/)

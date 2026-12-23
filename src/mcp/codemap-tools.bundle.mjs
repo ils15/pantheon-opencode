@@ -23,6 +23,13 @@ function resolveToolCwd(context, fallbackDir) {
   return process.cwd();
 }
 
+// src/pantheon/trailing-slashes.ts
+function stripTrailingSlashes(path) {
+  let end = path.length;
+  while (end > 0 && path[end - 1] === "/") end--;
+  return path.slice(0, end);
+}
+
 // src/pantheon/codemap-tools.ts
 var IGNORED_DIRS = /* @__PURE__ */ new Set([
   ".git",
@@ -275,7 +282,7 @@ function deleteIndexedFile(db, relFile) {
   db.prepare("DELETE FROM code_files WHERE path = ?").run(relFile);
 }
 function pruneMissingFilesInScope(db, canonicalRoot, subRel) {
-  const cleanScope = subRel.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");
+  const cleanScope = stripTrailingSlashes(subRel.replace(/\\/g, "/").replace(/^\.\//, ""));
   const rows = cleanScope === "" || cleanScope === "." ? db.prepare("SELECT path FROM code_files").all() : db.prepare("SELECT path FROM code_files WHERE path = ? OR path LIKE ? ESCAPE '\\'").all(cleanScope, `${cleanScope.replace(/[\\%_]/g, "\\$&")}/%`);
   let pruned = 0;
   for (const row of rows) {

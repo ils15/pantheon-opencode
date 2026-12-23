@@ -5465,6 +5465,22 @@ test('v2.1.7 TUI enhancements: turn cost delta, token anatomy, tool health and c
       ],
     },
   ]
+  // A namespaced Code Mode path counts as the registered id it stands for.
+  const namespaced = v2.summarizeToolDomains([
+    {
+      type: 'assistant',
+      content: [
+        {
+          type: 'tool',
+          name: 'execute',
+          state: { status: 'running', input: { code: 'await tools.memory.store({ key: "b" })' } },
+        },
+      ],
+    },
+  ])
+  assert.equal(namespaced.byDomain.mem, 1)
+  assert.equal(namespaced.activeTool, 'memory_store')
+
   const cmDomains = v2.summarizeToolDomains(msgsCodeMode)
   assert.equal(cmDomains.total, 3)
   assert.equal(cmDomains.byDomain.read, 1)

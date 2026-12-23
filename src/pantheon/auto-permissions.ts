@@ -31,6 +31,8 @@
  * @module auto-permissions
  */
 
+import { AGENT_FORGE_ACTION } from './host-edit-permission.ts'
+
 export interface AutoPermissionEvent {
   action?: unknown
   resources?: unknown
@@ -149,6 +151,22 @@ export function isExcludedReadPath(rawPath: string): boolean {
 }
 
 /** Check if auto-permissions engine is enabled in environment. */
+/**
+ * Reason to refuse a native `shell` call whatever the host rules say, or
+ * `undefined` to leave the decision to them. `evaluateAutoPermission` cannot
+ * cover this: it never overrides an explicit `allow`.
+ */
+export function shellCallDenial(agent: string | undefined, command: string): string | undefined {
+  const caller = (agent ?? '').toLowerCase().trim()
+  if (NON_SHELL_AGENTS.has(caller)) {
+    return `shell denied: agent '${caller}' is not permitted to execute shell commands`
+  }
+  if (isDangerousCommand(command)) {
+    return 'shell denied: destructive or privilege-escalation command blocked by safety guard'
+  }
+  return undefined
+}
+
 export function autoPermissionsEnabled(
   env: Record<string, string | undefined> = process.env,
 ): boolean {
@@ -1051,6 +1069,11 @@ function evaluateAutoPermissionInner(
   const agent = String(event.agent ?? '')
     .toLowerCase()
     .trim()
+
+  // 0. A new agent carries its own permissions, so only the user answers.
+  if (action === AGENT_FORGE_ACTION) {
+    return { decision: 'passthrough', reason: 'agent-change-needs-user' }
+  }
 
   // 1. Native Pantheon tools and Todo tools are always auto-allowed
   if (

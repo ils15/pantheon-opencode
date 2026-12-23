@@ -9,6 +9,7 @@
  */
 
 import path from 'node:path'
+import { stripTrailingSlashes } from './trailing-slashes.ts'
 
 const LEASE_REGISTRY_KEY = '__pantheonFileLeases' as const
 /**
@@ -79,7 +80,7 @@ function stripTrailingSlash(forwardPath: string): string {
   if (forwardPath === '/' || /^[a-zA-Z]:\/$/.test(forwardPath)) {
     return forwardPath
   }
-  return forwardPath.replace(/\/+$/, '')
+  return stripTrailingSlashes(forwardPath)
 }
 
 function canonicalizeForwardPath(raw: string): string {

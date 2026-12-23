@@ -21,7 +21,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs'
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import {
   isBelowSupportedPantheonVersion,
@@ -1763,12 +1763,13 @@ export function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
         }
       }
 
+      // These names are ours, but the content may be the user's: a skill or agent
+      // of their own can share an id with a bundled one. Move it to the backups, never delete it.
       for (const agentFile of CANONICAL_AGENT_MD_FILES) {
         for (const sub of ['agents', 'agent', 'prompts']) {
           const candidate = join(dir, sub, agentFile)
           if (existsSync(candidate) && isPantheonMarkdown(candidate)) {
-            if (!dryRun) rmSync(candidate, { force: true })
-            staleFilesDeleted.push(candidate)
+            backupOrKeepPath(candidate, dir, staleFilesDeleted, dryRun)
           }
         }
       }
@@ -1777,8 +1778,7 @@ export function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
         for (const sub of ['agents', 'agent', 'prompts']) {
           const candidate = join(dir, sub, agentFile)
           if (existsSync(candidate) && isPantheonMarkdown(candidate)) {
-            if (!dryRun) rmSync(candidate, { force: true })
-            staleFilesDeleted.push(candidate)
+            backupOrKeepPath(candidate, dir, staleFilesDeleted, dryRun)
           }
         }
       }
@@ -1787,8 +1787,7 @@ export function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
         for (const sub of ['commands', 'command']) {
           const candidate = join(dir, sub, cmdFile)
           if (existsSync(candidate) && isPantheonMarkdown(candidate)) {
-            if (!dryRun) rmSync(candidate, { force: true })
-            staleFilesDeleted.push(candidate)
+            backupOrKeepPath(candidate, dir, staleFilesDeleted, dryRun)
           }
         }
       }
@@ -1797,8 +1796,7 @@ export function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
         for (const sub of ['commands', 'command']) {
           const candidate = join(dir, sub, cmdFile)
           if (existsSync(candidate) && isPantheonMarkdown(candidate)) {
-            if (!dryRun) rmSync(candidate, { force: true })
-            staleFilesDeleted.push(candidate)
+            backupOrKeepPath(candidate, dir, staleFilesDeleted, dryRun)
           }
         }
       }
@@ -1806,8 +1804,7 @@ export function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
       for (const instr of LEGACY_INSTRUCTION_FILES) {
         const candidate = join(dir, 'instructions', instr)
         if (existsSync(candidate)) {
-          if (!dryRun) rmSync(candidate, { force: true })
-          staleFilesDeleted.push(candidate)
+          backupOrKeepPath(candidate, dir, staleFilesDeleted, dryRun)
         }
       }
 
@@ -1818,8 +1815,7 @@ export function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
           !lstatSync(skillDir).isSymbolicLink() &&
           existsSync(join(skillDir, 'SKILL.md'))
         ) {
-          if (!dryRun) rmSync(skillDir, { recursive: true, force: true })
-          staleFilesDeleted.push(skillDir)
+          backupOrKeepPath(skillDir, dir, staleFilesDeleted, dryRun)
         }
       }
 
@@ -1828,8 +1824,7 @@ export function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
         try {
           const routingContent = readFileSync(routingCandidate, 'utf8')
           if (/pantheon|zeus:|athena:|apollo:/i.test(routingContent)) {
-            if (!dryRun) rmSync(routingCandidate, { force: true })
-            staleFilesDeleted.push(routingCandidate)
+            backupOrKeepPath(routingCandidate, dir, staleFilesDeleted, dryRun)
           }
         } catch {
           /* ignore */
@@ -2249,6 +2244,11 @@ export function collectLegacyOpenCodeCacheInstalls(homeDir, env) {
   return found
 }
 
+/** Same move, for a path that may hold the user's own work: without a backup it stays. */
+function backupOrKeepPath(target, backupScopeRoot, deleted, dryRun = false) {
+  return backupAndRemovePath(target, backupScopeRoot, deleted, dryRun, true)
+}
+
 /**
  * Move a legacy directory into `<scope>/.pantheon/backups/` before it disappears.
  *
@@ -2256,7 +2256,13 @@ export function collectLegacyOpenCodeCacheInstalls(homeDir, env) {
  * reversible. When the rename cannot happen (another filesystem), the directory
  * is still removed — install cleanup never fails over a best-effort backup.
  */
-function backupAndRemovePath(target, backupScopeRoot, deleted, dryRun = false) {
+function backupAndRemovePath(
+  target,
+  backupScopeRoot,
+  deleted,
+  dryRun = false,
+  requireBackup = false,
+) {
   if (!existsSync(target)) return false
   const tagged = resolve(target)
   if (dryRun) {
@@ -2269,12 +2275,21 @@ function backupAndRemovePath(target, backupScopeRoot, deleted, dryRun = false) {
     const backupDir = join(backupScopeRoot, '.pantheon', 'backups', `legacy-migration-${stamp}`)
     mkdirSync(backupDir, { recursive: true, mode: 0o700 })
     chmodSync(backupDir, 0o700)
-    renameSync(target, join(backupDir, basename(target)))
+    // Keep the relative path: `agents/zeus.md` and `prompts/zeus.md` share a
+    // basename and can land in the same timestamped directory.
+    const inScope = relative(resolve(backupScopeRoot), tagged)
+    const outside = inScope === '' || inScope.startsWith('..') || isAbsolute(inScope)
+    const backupPath = join(backupDir, outside ? basename(target) : inScope)
+    mkdirSync(dirname(backupPath), { recursive: true, mode: 0o700 })
+    renameSync(target, backupPath)
     moved = true
   } catch {
     /* backup is best-effort */
   }
-  if (!moved) rmSync(target, { recursive: true, force: true })
+  if (!moved) {
+    if (requireBackup) return false
+    rmSync(target, { recursive: true, force: true })
+  }
   deleted.push(tagged)
   return true
 }

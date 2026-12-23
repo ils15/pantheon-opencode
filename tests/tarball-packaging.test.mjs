@@ -86,7 +86,7 @@ function unpackInstalledPackage(tarball, prefixDir) {
   execFileSync('tar', ['-xzf', tarball, '-C', installedRoot, '--strip-components=1'], {
     encoding: 'utf8',
   })
-  const runtimeDeps = ['@opencode-ai', 'js-yaml', 'jsonc-parser', 'tiktoken']
+  const runtimeDeps = ['js-yaml', 'zod', 'argparse']
   for (const dep of runtimeDeps) {
     const src = join(ROOT, 'node_modules', dep)
     const dst = join(prefixDir, 'node_modules', dep)

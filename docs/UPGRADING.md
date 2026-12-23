@@ -88,6 +88,32 @@ New background jobs of this agent get aliases such as `bro-1` instead of `her-1`
   ever ran them. `spawn_ephemeral` with the old `counselor` role now needs
   `readOnly: true` to stay read-only. Code that imported those files from inside the package breaks.
 
+## Behavior that changed in 2.11
+
+- **Permission rules now cover Pantheon's tools.** `edit` rules apply to `hashline_edit`
+  and `ast_rewrite`, `shell` rules always apply, and `pantheon_agent_forge` asks before
+  creating or removing an agent. With `edit: deny`, those tools now stop.
+- **Code Mode paths have a namespace.** Call `tools.memory.store(...)`, not
+  `tools.memory_store(...)`. Tool ids and permission rules stay the same.
+- **Agents load only their own skills.** You can still invoke any skill. To give one back
+  to an agent, add a `skill` allow rule for it in your config.
+- **The decision router file becomes version 3** the next time it is saved. If you go back to
+  2.10, it reads that file as disabled and you have to configure the router again.
+
+## The goal loop is gone (2.11)
+
+Pantheon no longer has its own goal loop or idle todo
+continuation. On OpenCode 2.x neither ever continued a session.
+
+- **Use OpenCode's `/goal <objective>` instead.** `pause`, `resume` and `clear`
+  control it. See [Working until a goal is met](opencode.md#working-until-a-goal-is-met).
+- **Nothing to change in your config.** An old `options.goal_loop`, a
+  `gate-idle-todo-enforcer` override and `PANTHEON_TODO_ENFORCER` are ignored. You
+  can delete them. `doctor` warns about the override until you do.
+- **The `goal_create`, `goal_get`, `goal_update` and `goal_done` tools stay.** They
+  record a goal; they do not continue the session.
+- Old `.pantheon/goals/<sessionID>.json` files are left in place and not read.
+
 ## The 2.3.0 floor
 
 `src/pantheon/install-guard.mjs` declares two floors:

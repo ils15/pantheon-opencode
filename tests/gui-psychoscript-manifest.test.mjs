@@ -142,8 +142,12 @@ test('plugin.toml declares required manifest fields, stores, settings search and
   assert.match(top.entry, /^[A-Za-z0-9_./-]+\.js$/)
   assert.deepEqual(top.capabilities, ['network'])
   assert.ok(
+    !top.capabilities.includes('server-rpc'),
+    'server-rpc stays omitted until RPC registration is verified',
+  )
+  assert.ok(
     !top.capabilities.includes('server-write'),
-    'server-write stays omitted until RPC registration is verified',
+    'server-write is broader than the bridge needs; server-rpc is the one to request',
   )
   const capabilityEnum = new Set([
     'process',
@@ -151,6 +155,7 @@ test('plugin.toml declares required manifest fields, stores, settings search and
     'workspace-write',
     'terminal',
     'server-write',
+    'server-rpc',
     'servers',
     'secrets',
     'embeds',
@@ -164,7 +169,7 @@ test('plugin.toml declares required manifest fields, stores, settings search and
   }
   assert.match(toml, /RpcDomain\.register/)
   assert.match(toml, /Desktop v2\.6\.0/)
-  assert.match(toml, /server-write/)
+  assert.match(toml, /adding\/approving server-rpc/)
   assert.equal(top.license, 'MIT')
   assert.equal(typeof top.homepage, 'string')
 
@@ -1190,7 +1195,7 @@ test('docs and harnesses describe the Psychoscript plugin and the pending Deskto
   assert.match(artifacts, /Pre-v2\.6 legacy|Legacy screenshots/i)
   assert.match(artifacts, /does \*\*not\*\* mirror these cards/)
   assert.match(artifacts, /declares only the `network`\s+capability/i)
-  assert.match(artifacts, /`server-write`\s+capability/i)
+  assert.match(artifacts, /`server-rpc`\s+capability/i)
   assert.match(artifacts, /pantheon\.gui\.settings/)
   assert.match(artifacts, /\.pantheon\/deepwork/)
   const artifactsPt = readFileSync(join(root, 'docs', 'pt-BR', 'ARTIFACTS.md'), 'utf8')

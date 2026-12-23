@@ -12,7 +12,7 @@
  *   host tool context identifies the caller as Zeus.
  *   The file-backed `goal_*` tools need no V1 infrastructure and ARE part of
  *   this surface (`src/pantheon/native-memory-tools.ts`).
- * - 5 event subscriptions (session.created, idle, deleted, error, compacted)
+ * - 4 event subscriptions (session.created, deleted, error, compacted)
  * - Session hooks (prompt, context, compaction), plus the feature-detected
  *   OpenCode 2.6 `experimental.step` single step-hook adapter (B2)
  * - A tool `execute.before` hook that ENFORCES read-only sessions: the agent
@@ -102,11 +102,11 @@ import { fileURLToPath } from 'node:url'
 import type {
   AgentDraft,
   CommandDraft,
+  Plugin,
   PluginContext,
   ReferenceDraft,
   SkillDraft,
 } from '@opencode-ai/plugin/v2/promise'
-import { define } from '@opencode-ai/plugin/v2/promise'
 import { canonicalAgentName, LEGACY_AGENT_NAMES } from './pantheon/agent-names.mjs'
 import {
   formatNonInteractiveApprovalError,
@@ -114,7 +114,7 @@ import {
   isNonInteractiveApprovalMode,
   requestApprovalViaForm,
 } from './pantheon/approval-form.ts'
-import { evaluateAutoPermission } from './pantheon/auto-permissions.ts'
+import { evaluateAutoPermission, shellCallDenial } from './pantheon/auto-permissions.ts'
 import { type EffectiveOverrides, mergeOverrides } from './pantheon/behavior-overrides.ts'
 import {
   BOUNDED_READ_TOOL,
@@ -176,9 +176,6 @@ import {
 import { evaluateEditGuardrail } from './pantheon/edit-guardrails.ts'
 import { createV2ExecuteAfter, resolveV2SandboxConfig } from './pantheon/execute-after.ts'
 import { checkFileLease } from './pantheon/file-leases.ts'
-import { resolveGoalLoopConfig } from './pantheon/goal-loop-config.ts'
-import { GoalLoopRunner } from './pantheon/goal-loop-runner.ts'
-import { GoalStore } from './pantheon/goal-store.ts'
 import { createGuardPathResolver } from './pantheon/guard-path.ts'
 import {
   disposeGuiRpcBridge,
@@ -198,6 +195,11 @@ import type {
   HostFormApi,
   HostToolCalls,
 } from './pantheon/host-capabilities.ts'
+import {
+  askBeforeAgentForge,
+  createAgentForgePermissionGate,
+  createEditPermissionGate,
+} from './pantheon/host-edit-permission.ts'
 import { readHostModelCatalog } from './pantheon/host-model-catalog.ts'
 import {
   assertSupportedPantheonInstall,
@@ -208,7 +210,6 @@ import {
   approvalInputHash,
   configureApprovalCheckpointStore,
   createApprovalCheckpoint,
-  getApprovalCheckpointStore,
   hasApproval,
   isAffirmativeAnswer,
   j1ApprovalMarker,
@@ -244,16 +245,15 @@ import {
 import type { NativeDecisionRequest } from './pantheon/native-decisions.ts'
 import { buildV2VisionPromptContext, type V2VisionRuntime } from './pantheon/native-vision.ts'
 import { buildPlaybookContextBlock } from './pantheon/playbook-loop.ts'
-import { PolicyGate } from './pantheon/policy-gates.ts'
 import {
   createProjectAgentTargetPredicate,
   resolveDelegationTarget,
 } from './pantheon/project-agent-resolver.ts'
 import { buildPrefixCachedPrompt } from './pantheon/prompt-cache-order.ts'
 import { evaluateReproductionGate } from './pantheon/reproduction-gate.ts'
-import { getSharedBoard } from './pantheon/shared-board.ts'
 import { createV2ShellHooks, type V2ShellRunner } from './pantheon/shell-hooks.ts'
 import { checkShellWriteLease } from './pantheon/shell-write-guard.ts'
+import { extractSkillMetadata, scanInstalledSkills } from './pantheon/skill-search-tool.ts'
 import {
   createStepHookAdapter,
   registerStepHook,
@@ -263,23 +263,11 @@ import {
   type StepHookTelemetry,
 } from './pantheon/step-hook-adapter.ts'
 import { wireSwarmWatchdog } from './pantheon/swarm-watchdog.ts'
-import {
-  TODO_ENFORCER_DEFAULTS,
-  TodoEnforcer,
-  type TodoEnforcerChild,
-  type TodoEnforcerClient,
-  type TodoEnforcerMessage,
-  type TodoLike,
-  todoEnforcerEnabledFromEnv,
-} from './pantheon/todo-enforcer.ts'
+import { CATALOG_NAMESPACES, type CatalogOptions, placeInCatalog } from './pantheon/tool-catalog.ts'
 import { resolveSharedPantheonRoot } from './pantheon/tool-context.ts'
 import { createV2ToolDefinitions, type V2ToolResult } from './pantheon/tools.ts'
 import { UNSUPPORTED_FEATURE_SEED } from './pantheon/unsupported.mjs'
-import {
-  isNativeVisionSession,
-  modelAcceptsImages,
-  sanitizeVisionHistory,
-} from './pantheon/vision.ts'
+import { modelAcceptsImages, sanitizeVisionHistory } from './pantheon/vision.ts'
 import { createPantheonWorktreeDefinition } from './pantheon/worktree-orchestrator.ts'
 import type { HookPayload, HookResult } from './plugins/hook-runner.ts'
 
@@ -379,7 +367,6 @@ function normalizeSystemToParts(system: unknown): unknown[] | null {
 let compactionChannelWarned = false
 
 /** Set once, so a failed enforcer construction logs one line per process. */
-let idleEnforcerFailureLogged = false
 
 // Compaction payload parsing and system-block injection live in
 // `pantheon/compaction-payload.ts`: total no-op on unknown shapes, both id
@@ -560,9 +547,8 @@ interface HostCapabilityFacts {
  * Read the host-facing facts the capability claims rest on.
  *
  * This exists so those claims are EVIDENCE-BACKED instead of assumed: the
- * step runner reads usage from `session.messages`, and the idle enforcer's
- * availability is decided by which methods the `session` domain really
- * carries. Only DATA carriers are read — a function-valued carrier is
+ * step runner reads usage from `session.messages`. Only DATA carriers are
+ * read — a function-valued carrier is
  * `typeof`-checked, never called, because invoking an unmeasured host method
  * during setup is a worse failure than omitting a fact. Every read is guarded:
  * a host that exposes nothing yields `appVersion: undefined`, empty
@@ -618,26 +604,6 @@ function recordHostProbe(facts: HostCapabilityFacts): void {
       `sessionKeys=${sessionKeys}`,
   )
 }
-
-// ─── Idle todo enforcer ────────────────────────────────────────────────
-
-/**
- * Module-level todo enforcer, set at plugin setup by
- * `installV2TodoEnforcer`. Event handlers receive no context, so it lives
- * here for the process lifetime. Stays `undefined` when the host session
- * domain lacks the methods the enforcer needs — reported via the
- * `idle-todo-enforcer` marker.
- */
-let idleTodoEnforcer: TodoEnforcer | undefined
-
-/**
- * Module-level goal-loop runner (PR6), set at setup only when
- * `options.goal_loop.enabled` is true. The V2 event subscription forwards
- * ONLY `session.execution.succeeded` to it (host-verified reliable;
- * `session.idle` measured 0/11 and is never a tick source). Stays
- * `undefined` when the loop is disabled — the fail-safe default.
- */
-let activeGoalLoopRunner: GoalLoopRunner | undefined
 
 /**
  * B2 — module-level `experimental.step` adapter created at plugin setup.
@@ -733,85 +699,6 @@ function resolveGlobalOverrideDir(): string {
 /** True when a runtime gate behavior is disabled by override. */
 function gateDisabled(behaviorId: string): boolean {
   return runtimeOverrides[behaviorId]?.action === 'disable'
-}
-
-/**
- * The subset of the host's `session` domain a `TodoEnforcerClient` needs.
- *
- * Declared structurally and checked at runtime instead of being added to
- * {@link V2SessionDomain} on faith: the measured 2.1.4 host exposes
- * `hook`/`get`/`list`/`create`/`remove`/`prompt`/`generate`/`interrupt` on that
- * domain. Its `prompt` takes `{ sessionID, text }` and is a DIFFERENT call from
- * V1's `promptAsync({ path, body: { agent?, model?, parts } })` — the enforcer's
- * agent/model inheritance has no V2 counterpart — and whether it exposes
- * `todo`/`messages`/`children` at all is not measured by the repository. The
- * check below therefore requires the V1 shape exactly: a client built on a
- * method that is absent (or on a same-named method with a different contract)
- * would throw inside the enforcer's fail-open guards and leave idle
- * continuation silently dead again — the exact defect this wiring closes.
- */
-interface V2TodoSessionMethods {
-  todo?: (input: { path: { id: string } }) => Promise<unknown>
-  messages?: (input: { path: { id: string } }) => Promise<unknown>
-  children?: (input: { path: { id: string } }) => Promise<unknown>
-  promptAsync?: (input: { path: { id: string }; body: Record<string, unknown> }) => Promise<unknown>
-}
-
-const V2_TODO_CLIENT_METHODS = ['todo', 'messages', 'children', 'promptAsync'] as const
-
-/**
- * Adapt the host's `session` domain to the {@link TodoEnforcerClient} the V1
- * enforcer instance expects, or `undefined` when the domain does not carry the
- * four methods. The input shape is V1's (`{ path: { id } }`) because the
- * enforcer is the V1 instance — this is an adapter, not a second enforcer.
- */
-function createV2TodoEnforcerClient(
-  session: V2SessionDomain | undefined,
-): TodoEnforcerClient | undefined {
-  if (session === undefined) return undefined
-  const methods = session as V2TodoSessionMethods
-  for (const method of V2_TODO_CLIENT_METHODS) {
-    if (typeof methods[method] !== 'function') return undefined
-  }
-  // Every method is present: the guard above is the only place absence is
-  // tolerated, so the assertions below cannot fire at runtime.
-  const todo = methods.todo as NonNullable<V2TodoSessionMethods['todo']>
-  const messages = methods.messages as NonNullable<V2TodoSessionMethods['messages']>
-  const children = methods.children as NonNullable<V2TodoSessionMethods['children']>
-  const promptAsync = methods.promptAsync as NonNullable<V2TodoSessionMethods['promptAsync']>
-  return {
-    session: {
-      todo: (input) => todo.call(session, input) as Promise<TodoLike[]>,
-      messages: (input) => messages.call(session, input) as Promise<TodoEnforcerMessage[]>,
-      children: (input) => children.call(session, input) as Promise<TodoEnforcerChild[]>,
-      promptAsync: (input) => promptAsync.call(session, input),
-    },
-  }
-}
-
-/**
- * Construct the idle-path singletons, V2-native (no V1 plugin): the shared
- * background-job board and the todo enforcer. The enforcer exists only when
- * the host session domain exposes the four methods it needs — otherwise the
- * `idle-todo-enforcer` reduction is marked and stays part of the seed.
- *
- * Stored module-level (event handlers get no context) and returned to
- * setup, so the compaction hook lists pending todos with the same instance.
- */
-function installV2TodoEnforcer(context: PluginContext): TodoEnforcer | undefined {
-  const todoClient = createV2TodoEnforcerClient(hostDomains(context).session)
-  if (todoClient === undefined) markUnsupported('idle-todo-enforcer')
-  const board = getSharedBoard()
-  const todoEnforcer =
-    todoClient === undefined
-      ? undefined
-      : new TodoEnforcer({
-          client: todoClient,
-          board,
-          options: { ...TODO_ENFORCER_DEFAULTS, enabled: todoEnforcerEnabledFromEnv() },
-        })
-  idleTodoEnforcer = todoEnforcer
-  return todoEnforcer
 }
 
 // ─── V2 Transform Functions ─────────────────────────────────────────────
@@ -1051,6 +938,7 @@ function transformAgents(draft: AgentDraft): void {
       /* fail-open: older hosts may not expose agent removal */
     }
 
+    const bundledSkills = bundledSkillIds()
     // Auto-provision any missing Pantheon agents (for single-command plugin add installs)
     for (const [id, def] of Object.entries(provisioned)) {
       if (!seenIds.has(id) && typeof draft.update === 'function') {
@@ -1076,6 +964,7 @@ function transformAgents(draft: AgentDraft): void {
                 req.body.reasoning_effort = def.reasoning_effort
               }
             }
+            denyUngrantedSkills(current.permissions, def.skills, bundledSkills)
             const override = rosterOverrides[canonicalAgentName(id)]
             if (override) {
               applyModelOverride(current as { id: string; model?: unknown }, override)
@@ -1087,6 +976,17 @@ function transformAgents(draft: AgentDraft): void {
           })
         } catch {
           /* fail-open */
+        }
+      }
+    }
+
+    if (typeof draft.update === 'function') {
+      for (const id of new Set([...seenIds, ...Object.keys(provisioned)])) {
+        if (!rosterIds.has(canonicalAgentName(id))) continue
+        try {
+          draft.update(id, askBeforeAgentForge)
+        } catch {
+          /* fail-open: the tool's own request still applies the user's rules */
         }
       }
     }
@@ -1445,24 +1345,33 @@ function resolveCanonicalSkillsDir(): string | undefined {
   return undefined
 }
 
-function parseSkillFrontmatter(
-  content: string,
-  fallbackId: string,
-): {
-  name: string
-  description: string
-} {
-  let name = fallbackId
-  let description = `Pantheon ${fallbackId} skill`
-  const fmMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---/)
-  const yaml = fmMatch?.[1]
-  if (yaml) {
-    const nameMatch = yaml.match(/^name:\s*["']?([^"'\r\n]+)["']?/m)
-    if (nameMatch?.[1]) name = nameMatch[1].trim()
-    const descMatch = yaml.match(/^description:\s*["']?([^"'\r\n]+)["']?/m)
-    if (descMatch?.[1]) description = descMatch[1].trim()
+/**
+ * Bundled skill ids, minus any the user or project defines under the same id:
+ * that copy is theirs, and no roster grant applies to it. Read from disk
+ * because the host runs every agent transform before the skill ones.
+ */
+function bundledSkillIds(): string[] {
+  return [...scanInstalledSkills(activeHostWorkspaceDir ?? process.cwd()).values()]
+    .filter((skill) => skill.scope === 'internal')
+    .map((skill) => skill.id)
+}
+
+/**
+ * Hide from a Pantheon agent the bundled skills its roster entry does not
+ * grant. The host lists every skill an agent may use in that agent's system
+ * prompt and drops denied ones. It applies the user's own `permissions` after
+ * this transform, so a user rule can grant any of them back.
+ */
+function denyUngrantedSkills(
+  permissions: unknown,
+  granted: unknown,
+  bundled: readonly string[],
+): void {
+  if (!Array.isArray(permissions) || !Array.isArray(granted)) return
+  for (const id of bundled) {
+    if (granted.includes(id)) continue
+    permissions.push({ action: 'skill', resource: id, effect: 'deny' })
   }
-  return { name, description }
 }
 
 function transformSkills(draft: SkillDraft): void {
@@ -1497,14 +1406,16 @@ function transformSkills(draft: SkillDraft): void {
         try {
           // User/project skills already registered take precedence over bundled defaults.
           if (typeof editor.get === 'function' && editor.get(skillId)) continue
-          const content = readFileSync(skillMdPath, 'utf8')
-          const { name, description } = parseSkillFrontmatter(content, skillId)
+          const raw = readFileSync(skillMdPath, 'utf8')
+          const { name, description } = extractSkillMetadata(raw, skillId)
           editor.add({
             id: skillId,
             name,
             description,
             path: skillMdPath,
-            content,
+            // The host's own loader passes the body only; the frontmatter is
+            // already carried by the fields above.
+            content: raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n+/, ''),
           })
         } catch {
           /* ignore individual skill collision/malformed file */
@@ -1702,6 +1613,10 @@ async function registerV2Tools(
     // carries `mode: 'shadow'` — the mode the registry declares.
     const p3Sink = createTelemetrySink()
     p3TelemetrySink = p3Sink
+    const permissionAssert =
+      typeof host.permission?.assert === 'function'
+        ? host.permission.assert.bind(host.permission)
+        : undefined
     const toolDefs = createV2ToolDefinitions(
       visionRuntime,
       {
@@ -1709,6 +1624,8 @@ async function registerV2Tools(
           p3Sink.emit({ ...record, mode: 'shadow' })
         },
         ...(host.session !== undefined ? { sessionDomain: host.session } : {}),
+        editPermission: createEditPermissionGate(permissionAssert),
+        agentForgePermission: createAgentForgePermissionGate(permissionAssert),
       },
       runtime,
       host.location?.directory,
@@ -1724,15 +1641,13 @@ async function registerV2Tools(
     p11TelemetrySink = p11Sink
 
     const registration = await toolCtx.transform((draft: V2ToolDraft) => {
-      // Catalog grouping only. The host computes a tool's registration id as
-      // `options.namespace === undefined ? name : `${namespace}_${name}``, and
-      // `draft.namespace()` does NOT set `options.namespace` on later `add`
-      // calls — so the tools stay `hashline_edit` / `pantheon_cost` /
-      // `pantheon_model`, not `pantheon_*`. That bare name is what the
-      // enforcement guard's blocked-tool list matches on; see
-      // `adaptV2ExecuteBeforeEvent`.
-      draft.namespace({ name: 'pantheon', description: 'Pantheon orchestration tools' })
+      // The host registers a tool as `<options.namespace>_<name>`, so
+      // `placeInCatalog` groups tools without changing the ids that permission
+      // rules, hooks and the enforcement guard match on.
+      for (const namespace of CATALOG_NAMESPACES) draft.namespace(namespace)
       for (const def of toolDefs) {
+        // Pantheon registers no `shell`: a plugin tool of that name replaces the
+        // native one, and with it the host's permission rules and interrupt.
         // Never shadow host-provided native todowrite/todoread (which persist into
         // OpenCode's native Todo panel); register Pantheon's fallback only when
         // the host does not already ship them. Use `draft.get` (not `draft.list`)
@@ -1743,8 +1658,10 @@ async function registerV2Tools(
         ) {
           continue
         }
+        const { name, options } = placeInCatalog(def.name)
         draft.add({
-          name: def.name,
+          name,
+          ...(options === undefined ? {} : { options }),
           description: def.description,
           input: def.input,
           // Required by the host contract: without this the tool fails on
@@ -2016,22 +1933,6 @@ function subscribeV2Events(
                   ? infoID
                   : undefined
           if (sessionID) onTurnEnd?.(sessionID)
-          // PR6 goal loop: ONLY the host-verified execution.succeeded signal
-          // ticks the runner — never session.idle (0/11 measured, see the
-          // KNOWN DEFECT note above). Fail-open: a runner fault must not
-          // break the dispatch loop.
-          if (event.type === 'session.execution.succeeded' && sessionID) {
-            try {
-              void activeGoalLoopRunner
-                ?.handleExecutionSucceeded({
-                  type: 'session.execution.succeeded',
-                  sessionID,
-                })
-                .catch(() => {})
-            } catch {
-              /* fail-open: observation must never reach the dispatch loop */
-            }
-          }
         }
       }
     } catch (err: unknown) {
@@ -2051,10 +1952,6 @@ async function handleV2SessionEvent(event: V2SessionEvent): Promise<void> {
   switch (event.type) {
     case 'session.created':
       await onSessionCreated(event)
-      break
-    case 'session.idle':
-    case 'session.execution.succeeded':
-      await onSessionIdle(event)
       break
     case 'session.deleted':
       await onSessionDeleted(event)
@@ -2109,38 +2006,6 @@ async function onSessionCreated(event: V2SessionEvent): Promise<void> {
   })
 }
 
-async function onSessionIdle(_event: V2SessionEvent): Promise<void> {
-  // Temp-image sweep on the V2-only path: DELIBERATELY DEFERRED.
-  //
-  // V1 unlinks a session's temp images on `session.idle`/`session.deleted`
-  // (`cleanupSessionTempImages`, grace-guarded and refcounted). V2 cannot reuse
-  // it: `saveDataUrlImageSync` (the V2 materialization path) receives no session
-  // id, so there is no per-session `path → createdAt` map to sweep, and the
-  // content-hash temp dir is refcounted ONLY on the V1 path. The one reusable
-  // piece, `enforceTempFileCap`, is already invoked off every V2 save
-  // (`saveDataUrlImageSync`), so disk usage is bounded without an idle pass —
-  // re-running it here would be redundant, and a GLOBAL age-based unlink fired
-  // by one session's idle could delete a file another live session still
-  // references. Delivery is also best-effort: with no `ctx.event.subscribe`
-  // the stream is unsupported (`markUnsupported('event-stream')`) and no idle
-  // ever arrives. Implementing this safely needs V2-side session threading
-  // first; until then it stays deferred rather than approximated.
-  //
-  // Idle continuation — todo enforcer dispatch. The enforcer is constructed
-  // by THIS module at setup (installV2TodoEnforcer) when the host session
-  // domain exposes the methods the enforcer uses.
-  const sessionID = _event.properties?.sessionID as string | undefined
-  if (!sessionID) return
-  const enforcer = idleTodoEnforcer
-  if (enforcer != null) {
-    try {
-      await enforcer.onIdle(sessionID)
-    } catch {
-      // Fail-open: the enforcer never breaks the session.
-    }
-  }
-}
-
 /**
  * Session-deleted handler: drop the read-only registration.
  *
@@ -2156,8 +2021,7 @@ async function onSessionIdle(_event: V2SessionEvent): Promise<void> {
  * `sessionAgents` map here; V2 has no such map and needs no equivalent, since
  * it reads the active agent off the event instead of caching it.
  *
- * The id is read from `properties.sessionID` — the field the sibling
- * `session.idle` handler already uses — falling back to V1's
+ * The id is read from `properties.sessionID`, falling back to V1's
  * `properties.info.id`. Both spellings are accepted because the V2 SDK types
  * `session.deleted` as `{ sessionID, info }` and a miss here is a silent leak,
  * which is precisely the bug this handler exists to close.
@@ -2205,9 +2069,8 @@ async function onSessionError(_event: V2SessionEvent): Promise<void> {}
 /**
  * Session-compacted handler: no V2-side implementation.
  *
- * Todo preservation and compaction context build live in the V1 path
- * (`todo-preserve.ts`, driven by V1's compaction hook), which is not loaded on
- * a V2-only install.
+ * The compaction context is injected by the session `compaction` hook, before
+ * the host summarizes; there is nothing left to do once it has finished.
  */
 async function onSessionCompacted(_event: V2SessionEvent): Promise<void> {}
 
@@ -2457,9 +2320,8 @@ async function registerV2SessionHooks(
           // beta.5: "zero coisas" — the image flows to the model directly and
           // the relay block sat above the user's own words). The relay stays
           // ONLY for intercepted (non-native) sessions, where it is the
-          // model's only bridge to the materialized file. Classification:
-          // the chat.message hook's per-session set, plus a direct session
-          // lookup when the host exposes one (first prompt of a session).
+          // model's only bridge to the materialized file. Classification: a
+          // direct session lookup, when the host exposes one.
           const nativeByLookup = await (async () => {
             if (sessionID === undefined) return false
             try {
@@ -2474,7 +2336,7 @@ async function registerV2SessionHooks(
               return false
             }
           })()
-          if (sessionID !== undefined && !isNativeVisionSession(sessionID) && !nativeByLookup) {
+          if (sessionID !== undefined && !nativeByLookup) {
             const visualContext = buildV2VisionPromptContext(prompt.files, prompt.text, sessionID)
             if (visualContext) prompt.text = `${prompt.text}\n\n${visualContext}`
           }
@@ -2962,16 +2824,6 @@ export function setV2ShellRunnerForTests(runner: V2ShellRunner | null): void {
 
 let shellRunnerOverride: V2ShellRunner | undefined
 
-/**
- * Test seam — clear the module-level idle todo enforcer.
- *
- * Exported only for tests/pantheon/plugin-contract.test.ts, which must
- * start from "no enforcer" when asserting the construction path.
- */
-export function resetV2IdleEnforcerForTests(): void {
-  idleTodoEnforcer = undefined
-}
-
 /** Extract agent/call metadata when a V2 tool hook fires for `task` or `subagent`. */
 function extractSubagentLifecycleInfo(
   event: unknown,
@@ -3071,12 +2923,15 @@ async function registerV2ToolHooks(
   if (jevRuntime !== undefined && j1Mode !== 'off' && !j1OverrideOff) {
     const j1Sink = createTelemetrySink()
     j1TelemetrySink = j1Sink
+    const j1Mirror = createJTelemetryMirror({ enabled: true })
     j1Observer = createJ1RiskGateObserver({
       runtime: jevRuntime,
       mode: j1Mode,
       threshold: j1EnforceThresholdFromEnv(),
       sink: (record) => {
-        j1Sink.emit({ ...record, mode: j1Mode === 'enforce' ? 'enforce' : 'shadow' })
+        const j1Record = { ...record, mode: j1Mode === 'enforce' ? 'enforce' : 'shadow' }
+        j1Sink.emit(j1Record)
+        j1Mirror?.record(j1Record)
       },
     })
   }
@@ -3312,6 +3167,11 @@ async function registerV2ToolHooks(
         } else if (input.tool === 'bash' || input.tool === 'shell') {
           const shellArgs = (output.args ?? {}) as Record<string, unknown>
           const rawCommand = shellArgs.command ?? shellArgs.cmd ?? ''
+          const shellDenial = shellCallDenial(
+            typeof agent === 'string' ? agent : undefined,
+            typeof rawCommand === 'string' ? rawCommand : '',
+          )
+          if (shellDenial !== undefined) throw new Error(shellDenial)
           if (typeof rawCommand === 'string' && rawCommand.trim() !== '') {
             const shellLeaseVerdict = checkShellWriteLease(input.sessionID, rawCommand)
             if (!shellLeaseVerdict.allowed) {
@@ -3863,6 +3723,7 @@ interface V2ToolDraft {
     output: Record<string, unknown>
     // `context` is the host TOOL EXECUTION context (`V2ToolExecutionContext`
     // on 2.6, exposing `context.tool.call`). It is not the setup ctx.
+    options?: CatalogOptions
     execute: (
       input: Record<string, unknown>,
       context: V2ToolExecutionContext,
@@ -3963,7 +3824,9 @@ type CleanupFn = () => void
 /** Active cleanup handlers for the plugin lifecycle. */
 const activeCleanups: CleanupFn[] = []
 
-export const plugin = define({
+// Typed literal, not the SDK's identity `define()`: importing it at runtime would
+// make every install carry the SDK and its `effect` dependency.
+export const plugin: Plugin = {
   id: 'pantheon-opencode',
 
   async setup(context: PluginContext): Promise<void> {
@@ -4041,32 +3904,6 @@ export const plugin = define({
             ? ` (migrated ${migrationReport.memoriesMigrated} memory record(s))`
             : ''),
       )
-    }
-
-    // ─── Phase 0: idle todo enforcer ─────────────────────────────────────
-    // First, because the event subscription below can deliver `session.idle`
-    // as soon as it starts: an enforcer installed after it would lose the
-    // first idle of the process.
-    //
-    // Guarded, because an unguarded throw here would reject `setup()` and
-    // remove every later registration with it. A degraded run is better
-    // than none, and the degradation is reported instead of invisible.
-    let idleEnforcer: TodoEnforcer | undefined
-    try {
-      idleEnforcer = installV2TodoEnforcer(context)
-    } catch (error) {
-      idleEnforcer = undefined
-      idleTodoEnforcer = undefined
-      markUnsupported('idle-todo-enforcer')
-      if (!idleEnforcerFailureLogged) {
-        idleEnforcerFailureLogged = true
-        const reason = error instanceof Error ? error.message : String(error)
-        appendV2HookLog(
-          '[idle-todo-enforcer] construction failed; continuing without ' +
-            'idle continuation and todo context: ' +
-            reason,
-        )
-      }
     }
 
     const lifecycle = createV2InstanceLifecycle()
@@ -4200,66 +4037,6 @@ export const plugin = define({
       markUnsupported('event-stream')
     }
 
-    // ─── Phase 3.5: Goal Loop runner (PR6, opt-in) ────────────────────
-    // Constructed only when `options.goal_loop.enabled`. The runner consumes
-    // `maxContinuations`/`cooldownMs` and ticks on the host-verified
-    // `session.execution.succeeded` signal (forwarded in subscribeV2Events);
-    // `session.idle` is never a tick source. The continuation prompt uses the
-    // same V1 `session.promptAsync` seam the todo enforcer requires; on hosts
-    // without it the handler reports an error and the runner's stagnation
-    // breaker disarms the session after two identical cycles (fail-safe).
-    // Budget reserves/settles through a PR17 PolicyGate sharing the PR13
-    // approval store — the gate stays the single session-counter owner.
-    const setupGoalLoopConfig = resolveGoalLoopConfig(context.options)
-    if (setupGoalLoopConfig.enabled) {
-      const runnerGoalStore = new GoalStore({
-        dir: hostLocationDir ? path.join(hostLocationDir, '.pantheon', 'goals') : '.pantheon/goals',
-      })
-      const runnerApprovalStore = hostLocationDir
-        ? getApprovalCheckpointStore({ workspaceDir: hostLocationDir })
-        : getApprovalCheckpointStore()
-      activeGoalLoopRunner = new GoalLoopRunner({
-        config: setupGoalLoopConfig,
-        store: runnerGoalStore,
-        approvalStore: runnerApprovalStore,
-        policyGate: new PolicyGate({ store: runnerApprovalStore }),
-        // 2.6 stop bridge: wall-clock timeouts and stagnation stops prefer
-        // `session.interrupt`, falling back to `session.abort` (the runner's
-        // helper never throws). Absent on legacy hosts -> loop-local stop.
-        ...(setupHost.session !== undefined ? { sessionDomain: setupHost.session } : {}),
-        onContinuation: async ({ sessionID, goal }) => {
-          const sessionDomain = setupHost.session
-          if (sessionDomain === undefined) {
-            return { error: 'goal_loop_host_prompt_unavailable' }
-          }
-          const methods = sessionDomain as V2TodoSessionMethods
-          if (typeof methods.promptAsync !== 'function') {
-            return { error: 'goal_loop_host_prompt_unavailable' }
-          }
-          await methods.promptAsync.call(sessionDomain, {
-            path: { id: sessionID },
-            body: {
-              parts: [
-                {
-                  type: 'text',
-                  text:
-                    `Continue working on your active goal: ${goal.objective}. ` +
-                    'Advance it by one concrete step; if it is complete, say so explicitly.',
-                },
-              ],
-            },
-          })
-          return {}
-        },
-      })
-      const stopGoalLoop = () => {
-        activeGoalLoopRunner?.dispose()
-        activeGoalLoopRunner = undefined
-      }
-      activeCleanups.push(stopGoalLoop)
-      lifecycle.trackCleanup(stopGoalLoop)
-    }
-
     // ─── Phase 3.6: OpenCode 2.6+ host automations bridge (feature-detect) ──
     // Optional capability (C2 / D01): absent on legacy hosts, where nothing
     // changes and Pantheon's TriggerScheduler keeps its legacy behavior for
@@ -4303,8 +4080,7 @@ export const plugin = define({
     // ONE adapter/deduplicator (per-step key) so a legacy event and the step
     // hook cannot double-count the same step. The only handler wired today is
     // the shape-only observation counter: J1/J3/reproduction are per-tool-call
-    // gates, and goal-loop/todo continuation are turn-boundary actions that
-    // must not run mid-step, so they stay on the verified legacy triggers.
+    // gates and stay on the verified legacy triggers.
     const stepHandler: StepHandler = (step) => {
       pluginStepHandlerCount += 1
       pluginStepHandlerLastSessionID = step.sessionID
@@ -4405,12 +4181,6 @@ export const plugin = define({
     // ─── Phase 7: V2 Compaction Hook (best-effort) ───────────────────
     const compactionCtx = setupHost.session
     if (compactionCtx?.hook) {
-      // File-based goal store, constructed once: the compaction context needs
-      // active goals per session, and the store needs no host API (same
-      // `.pantheon/goals` directory V1 uses).
-      const goalStore = new GoalStore({
-        dir: hostLocationDir ? path.join(hostLocationDir, '.pantheon', 'goals') : '.pantheon/goals',
-      })
       // P9's record sink, created per registration (in-memory, bounded,
       // I/O-free) so one setup cannot observe another's records.
       const p9Sink = createTelemetrySink()
@@ -4501,12 +4271,6 @@ export const plugin = define({
               // Observation must never reach the compaction request.
             }
             const prunerConfig = resolveContextPrunerConfig(context.options)
-            // `goal_loop.enabled` decides whether open goals are folded into the
-            // compaction context here. `maxContinuations`/`cooldownMs` are
-            // consumed by the PR6 GoalLoopRunner (Phase 3.5 above), which ticks
-            // on `session.execution.succeeded` — so the settings Autonomy rows
-            // persist numbers the runner enforces.
-            const goalLoopConfig = resolveGoalLoopConfig(context.options)
             loadRuntimeOverrides()
             if (gateDisabled('gate-context-pruner')) {
               logPruneFailureOnce(
@@ -4520,18 +4284,12 @@ export const plugin = define({
               logPruneShapeIssue(stats, sessionID, 'compaction')
             }
 
-            // Compaction context (V1 `experimental.session.compacting`
-            // parity, #266). The SAME builder V1 uses — directive +
-            // `<mission_context>` — pushed into the payload's `system` array,
-            // which is the only text sink the V2 compaction hook exposes
-            // (`context` is the session-hook name in V1, not a field here).
+            // Compaction context (#266): directive + `<playbook_context>`,
+            // pushed into the payload's `system` array, which is the only text
+            // sink the V2 compaction hook exposes.
             //
-            // The `<todo_context>` section is present only when setup built a real
-            // enforcer (host session domain exposes the todo listing), and `<tool_ceiling>` has no V2 producer at all — both
-            // reductions are declared in the capability seed instead of
-            // silently missing.
+            // `<tool_ceiling>` has no V2 producer; the capability seed declares it.
             const blocks = await buildCompactionContext({
-              ...(sessionID === undefined ? {} : { sessionID }),
               // ACE playbook loop (PR4): bounded curated rules ride the
               // dynamic compaction context only — never the static prefix.
               playbooks: {
@@ -4542,26 +4300,10 @@ export const plugin = define({
                     {},
                   ),
               },
-              goals: {
-                // Enabled via `options.goal_loop.enabled` (beta.6): the Wave 3
-                // mechanics were hard-disabled by a constant since shipping;
-                // the settings window's Autonomy tab now writes this option.
-                enabled: goalLoopConfig.enabled,
-                list: (id: string) => goalStore.list(id),
-              },
-              ...(idleEnforcer === undefined
-                ? {}
-                : {
-                    todos: {
-                      // V1's own source: `TodoEnforcer.listPendingTodos`.
-                      enabled: todoEnforcerEnabledFromEnv(),
-                      list: (id: string) => idleEnforcer.listPendingTodos(id),
-                    },
-                  }),
             })
             if (blocks.length > 0 && !appendCompactionSystemBlocks(payload, blocks)) {
               // The payload carried no usable `system`. Diagnostic once per
-              // process: a silent miss here would look like "no goals".
+              // process: a silent miss here would look like "no rules".
               if (!compactionChannelWarned) {
                 compactionChannelWarned = true
                 appendV2HookLog(
@@ -4592,7 +4334,7 @@ export const plugin = define({
     // setup() as returning Promise<void>, so cast cleanly at the boundary.
     return lifecycle.dispose as unknown as undefined
   },
-})
+}
 
 // ─── Cleanup and dispose ─────────────────────────────────────────────
 
@@ -4632,7 +4374,6 @@ export function getUnsupportedFeatures(): readonly string[] {
 
 export const UNSUPPORTED_FEATURES = V2_UNSUPPORTED_FEATURES
 export const disposePlugin = v2Dispose
-export const resetIdleEnforcerForTests = resetV2IdleEnforcerForTests
 export const setSecretScanRunnerForTests = setV2SecretScanRunnerForTests
 export const setShellRunnerForTests = setV2ShellRunnerForTests
 

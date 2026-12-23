@@ -175,7 +175,14 @@ test('every node test script routes through the guard', () => {
     }).stdout,
   )
 
-  const guarded = ['test:node', 'test:install', 'coverage', 'test:hooks', 'test:tool-canary']
+  const guarded = [
+    'test:node',
+    'test:install',
+    'coverage',
+    'test:hooks',
+    'test:tool-canary',
+    'test:host-permissions',
+  ]
   for (const name of guarded) {
     assert.match(
       pkg[name],

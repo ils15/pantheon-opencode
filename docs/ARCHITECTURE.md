@@ -94,8 +94,7 @@ tool-hook registration in `src/plugin.ts` is fed by the native tool definitions
 in `src/pantheon/tools.ts` and sibling TypeScript modules:
 
 - **Core editing, cost, model & routing:** `hashline_edit`, `pantheon_cost`,
-  `pantheon_model`, `pantheon_local_decision` (Zeus-only advisory selector),
-  and `shell`.
+  `pantheon_model`, and `pantheon_local_decision` (Zeus-only advisory selector).
 - **FTS5 memory, checkpoints & goals (`native-memory-tools.ts`, shared across
   linked git worktrees):** `memory_store`, `memory_recall`, `memory_search`,
   `memory_forget`, `memory_stats`, `context_save`, `context_get`,
@@ -112,16 +111,14 @@ in `src/pantheon/tools.ts` and sibling TypeScript modules:
   - Native `todowrite`/`todoread` are preserved from the host whenever already
     registered so OpenCode's native Todo panel stays authoritative.
 
-The plugin also wires five event subscriptions (`session.created`,
-`session.idle`, `session.deleted`, `session.error`, `session.compacted`),
+The plugin also wires four event subscriptions (`session.created`,
+`session.deleted`, `session.error`, `session.compacted`),
 session hooks (`prompt`, `context`, `compaction`), a read-only-enforcing
 `execute.before` hook (the same handler denies the orchestrator
 `read`/`glob`/`grep` of source, tests and scripts), an `execute.after` chain
 (`task-result-guard` → `context-sandbox` → `read-enhancer` → formatter +
 delegation audit), and a `permission.evaluate` hook when the host exposes it.
-The entry constructs the idle todo enforcer itself when the host's `session`
-domain exposes what it needs; where it does not, the gap is reported as
-`idle-todo-enforcer`.
+It does not continue sessions on its own: OpenCode's `/goal` command does that.
 
 ```mermaid
 sequenceDiagram

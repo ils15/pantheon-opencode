@@ -17,7 +17,6 @@ import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { GoalStore } from '../../src/pantheon/goal-store.ts'
 import { migrateFileBackedStores } from '../../src/pantheon/memory-store.mjs'
 import { createNativeMemoryAndPersistenceTools } from '../../src/pantheon/native-memory-tools.ts'
 import type { V2ToolDef } from '../../src/pantheon/tools.ts'
@@ -273,12 +272,6 @@ test('GoalStore non-collision: session goal files are neither migrated nor overw
   )
   assert.equal(created.ok, true)
   assert.equal(readFileSync(sessionGoalPath, 'utf8'), originalBytes)
-
-  // GoalStore still reads its own goal, untouched.
-  const store = new GoalStore({ dir: goalsDir })
-  const loaded = await store.load('ses_loop_1')
-  assert.equal(loaded?.objective, 'Finish the wave')
-  assert.equal(loaded?.continuationCount, 2)
 
   const report = migrateFileBackedStores(dir)
   assert.ok(report.goalStoreSkipped >= 1, 'GoalStore-shaped files must be skipped by migration')

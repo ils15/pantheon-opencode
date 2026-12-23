@@ -1,6 +1,6 @@
 {
   "name": "pantheon-opencode",
-  "version": "2.10.0",
+  "version": "2.11.0",
   "description": "Multi-agent orchestration for OpenCode — 8 canonical agents + on-demand ephemeral workers, TDD, Themis review gates.",
   "type": "module",
   "workspaces": [
@@ -70,11 +70,12 @@
     "test:slice": "node scripts/test-slice.mjs",
     "test:node": "node scripts/run-node-tests.mjs --label 'test:node' 'tests/*.mjs' 'tests/pantheon/*.mjs' 'tests/eval/*.mjs'",
     "test:install": "node scripts/run-node-tests.mjs --label 'test:install' 'tests/install-modernization-cleanup.test.mjs' 'tests/opencode-sandbox.test.mjs' 'tests/validate-sandbox-install.test.mjs'",
-    "coverage": "echo 'Node coverage (report-only, NO threshold is enforced).' && echo 'Covers: the .mjs/.js modules under scripts/ and src/ that test:node exercises.' && echo 'Does NOT cover: test:ts (hand-rolled tsx loop, no node --test runner) and test:ci (pytest).' && echo '             TypeScript under src/ (41 files) is therefore entirely unmeasured here.' && echo '' && node scripts/run-node-tests.mjs --label 'coverage' -- --experimental-test-coverage --test-coverage-include='scripts/**/*.mjs' --test-coverage-include='src/**/*.mjs' --test-coverage-include='src/**/*.js' 'tests/*.mjs' 'tests/pantheon/*.mjs'",
+    "coverage": "echo 'Node coverage (report-only, NO threshold is enforced).' && echo 'Covers: the .mjs/.js modules under scripts/ and src/ that test:node exercises.' && echo 'Does NOT cover: test:ts (one tsx process per file, no node --test runner) and test:ci (pytest).' && echo '             TypeScript under src/ (41 files) is therefore entirely unmeasured here.' && echo '' && node scripts/run-node-tests.mjs --label 'coverage' -- --experimental-test-coverage --test-coverage-include='scripts/**/*.mjs' --test-coverage-include='src/**/*.mjs' --test-coverage-include='src/**/*.js' 'tests/*.mjs' 'tests/pantheon/*.mjs'",
     "coverage:plugin": "node scripts/check-plugin-coverage.mjs",
-    "test:ts": "for f in tests/pantheon/*.test.ts; do if [ \"$f\" = tests/pantheon/plugin-contract.test.ts ]; then NODE_OPTIONS=--conditions=import tsx \"$f\"; else tsx \"$f\"; fi || exit 1; done",
+    "test:ts": "node scripts/run-ts-tests.mjs 'tests/pantheon/*.test.ts'",
     "test:hooks": "node scripts/run-node-tests.mjs --label 'test:hooks' 'tests/pantheon/plugin-hook-canary.test.mjs'",
     "test:tool-canary": "node scripts/run-node-tests.mjs --label 'test:tool-canary' 'tests/canary/tool-canary-support.test.mjs' 'tests/canary/plugin-tool-canary.test.mjs'",
+    "test:host-permissions": "node scripts/run-node-tests.mjs --label 'test:host-permissions' 'tests/canary/host-permissions.test.mjs'",
     "test:acceptance:2.7.0": "node dev/tests/2.7.0/run-acceptance.mjs",
     "test:acceptance:host": "node scripts/host-acceptance-smoke.mjs",
     "test:all": "npm run test:ci && npm run test:node && npm run test:ts",
@@ -129,9 +130,6 @@
     "!**/*.pyc"
   ],
   "dependencies": {
-    "@clack/prompts": "1.9.0",
-    "@opencode-ai/plugin": "1.19.6",
-    "@opencode-ai/sdk": "1.19.6",
     "js-yaml": "^5.4.2",
     "zod": "4.6.7"
   },
@@ -139,6 +137,8 @@
     "@biomejs/biome": "2.6.11",
     "@commitlint/cli": "21.3.0",
     "@commitlint/config-conventional": "21.3.0",
+    "@opencode-ai/plugin": "1.19.6",
+    "@opencode-ai/sdk": "1.19.6",
     "@opencode/plugin": "2.6.6",
     "ajv": "8.20.0",
     "esbuild": "0.28.2",

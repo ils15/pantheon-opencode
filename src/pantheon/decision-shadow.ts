@@ -12,7 +12,8 @@
  *   - `effect` is the literal `'none'` on every record, with no branch that can
  *     set anything else.
  *
- * The record is `{ point, decision, effect: 'none', reason }`. A sink observes
+ * The record is `{ point, decision, effect: 'none', reason }`, plus the bounded
+ * {@link ShadowMetrics} a decision chooses to report. A sink observes
  * it; the sink cannot change the outcome because there is no outcome to change.
  */
 
@@ -21,7 +22,36 @@ import type { DecisionPointId } from './decision-registry.ts'
 const TOKEN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/
 const UNCLONABLE = Symbol('unclonable-payload')
 
-export interface ShadowRecord {
+/** `provider/model` reference: no whitespace, so prose can never ride along. */
+const MODEL_REF = /^[A-Za-z0-9~][A-Za-z0-9._:/~-]{0,199}$/
+
+/** Optional measurements of the call behind a decision. Never user content. */
+export interface ShadowMetrics {
+  readonly requestedModel?: string
+  readonly effectiveModel?: string
+  readonly recommendedDecision?: string
+  readonly executedDecision?: string
+  readonly outcome?: string
+  readonly latencyMs?: number
+  readonly inputTokens?: number
+  readonly outputTokens?: number
+  readonly cachedTokens?: number
+  readonly allowance?: number
+  readonly providerCostUsd?: number
+}
+
+const MODEL_METRICS = ['requestedModel', 'effectiveModel'] as const
+const TOKEN_METRICS = ['recommendedDecision', 'executedDecision', 'outcome'] as const
+const NUMBER_METRICS = [
+  'latencyMs',
+  'inputTokens',
+  'outputTokens',
+  'cachedTokens',
+  'allowance',
+  'providerCostUsd',
+] as const
+
+export interface ShadowRecord extends ShadowMetrics {
   readonly point: string
   readonly decision: string
   readonly effect: 'none'
@@ -31,7 +61,7 @@ export interface ShadowRecord {
 /** Observer of shadow records. Errors thrown here are swallowed. */
 export type ShadowSink = (record: ShadowRecord) => void
 
-export interface ShadowDecision {
+export interface ShadowDecision extends ShadowMetrics {
   readonly decision: string
   readonly reason: string
 }
@@ -60,12 +90,36 @@ function deepFreeze(value: unknown, seen: WeakSet<object> = new WeakSet()): void
   Object.freeze(value)
 }
 
-function record(point: string, decision: string, reason: string): ShadowRecord {
+/** Copy only allowlisted, well-formed metrics; an invalid one is dropped alone. */
+function boundedMetrics(source: ShadowMetrics): ShadowMetrics {
+  const out: Record<string, string | number> = {}
+  for (const field of MODEL_METRICS) {
+    const value: unknown = source[field]
+    if (typeof value === 'string' && MODEL_REF.test(value)) out[field] = value
+  }
+  for (const field of TOKEN_METRICS) {
+    const value: unknown = source[field]
+    if (isToken(value)) out[field] = value
+  }
+  for (const field of NUMBER_METRICS) {
+    const value: unknown = source[field]
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) out[field] = value
+  }
+  return out
+}
+
+function record(
+  point: string,
+  decision: string,
+  reason: string,
+  metrics: ShadowMetrics = {},
+): ShadowRecord {
   return Object.freeze({
     point: isToken(point) ? point : 'unknown-point',
     decision: isToken(decision) ? decision : 'unavailable',
     effect: 'none' as const,
     reason: isToken(reason) ? reason : 'invalid_record',
+    ...metrics,
   })
 }
 
@@ -92,6 +146,7 @@ export function observeShadow(
 
   let decision: string
   let reason: string
+  let metrics: ShadowMetrics = {}
   try {
     const result = decide(isolated)
     if (
@@ -102,6 +157,7 @@ export function observeShadow(
     ) {
       decision = result.decision
       reason = result.reason
+      metrics = boundedMetrics(result)
     } else {
       decision = 'unavailable'
       reason = 'invalid_decision'
@@ -111,7 +167,7 @@ export function observeShadow(
     reason = 'decision_error'
   }
 
-  const shadowRecord = record(String(point), decision, reason)
+  const shadowRecord = record(String(point), decision, reason, metrics)
   if (sink) {
     try {
       sink(shadowRecord)

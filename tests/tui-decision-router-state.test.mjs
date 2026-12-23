@@ -6,6 +6,7 @@ import { describe, it } from 'node:test'
 import {
   DECISION_ROUTER_MODELS,
   DECISION_ROUTER_PROVIDERS,
+  migrateUserDecisionRouterConfig,
 } from '../scripts/install/decision-router-config.mjs'
 import {
   applyDecisionRow,
@@ -99,6 +100,9 @@ describe('serialize round-trip', () => {
         { provider: 'opencode-console-jev', model: 'jev-1.13' },
         { provider: 'cloudflare-workers-jev', model: 'clef' },
       ],
+      routes: {
+        J1: { mode: 'explicit', provider: 'openrouter-jev', model: 'google/gemini-decision-2' },
+      },
     }
     const text = serializeDecisionConfig(rich)
     assert.equal(text, serializeDecisionConfig(rich), 'stable bytes')
@@ -177,6 +181,54 @@ describe('disk I/O', () => {
       const read = readDecisionRouterConfig(env)
       assert.equal(read.corrupt, true)
       assert.equal(read.config.enabled, false)
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  it('a valid v2 file is migrated in memory, never reported corrupt', () => {
+    const home = mkdtempSync(join(tmpdir(), 'pantheon-decision-'))
+    try {
+      const env = { XDG_CONFIG_HOME: join(home, 'config') }
+      const path = join(home, 'config', 'pantheon', 'decision-router.json')
+      const target = { provider: 'openrouter-jev', model: 'typesafe/jev-1.14' }
+      const v2 = {
+        schema_version: 2,
+        enabled: true,
+        selection: { mode: 'explicit', ...target },
+        egress_consent: true,
+        enabled_candidates: [target],
+      }
+      mkdirSync(join(home, 'config', 'pantheon'), { recursive: true })
+      const seed = (value) => writeFileSync(path, JSON.stringify(value), 'utf8')
+
+      seed(v2)
+      const read = readDecisionRouterConfig(env)
+      assert.equal(read.corrupt, false)
+      assert.deepEqual(read.config, { ...v2, schema_version: 3, routes: {} })
+      assert.deepEqual(read.config, migrateUserDecisionRouterConfig(v2), 'same as the runtime')
+
+      // Consent stays revocable from the TUI on an upgraded install.
+      writeDecisionRouterConfig(
+        applyDecisionRow(read.config, 'decision.consent', 'not granted'),
+        env,
+      )
+      const revoked = readDecisionRouterConfig(env)
+      assert.equal(revoked.corrupt, false)
+      assert.equal(revoked.config.schema_version, 3)
+      assert.equal(revoked.config.egress_consent, false)
+
+      // Local never carries consent, and a malformed v2 stays corrupt.
+      seed({ ...v2, selection: { mode: 'local' } })
+      assert.equal(readDecisionRouterConfig(env).config.egress_consent, false)
+      for (const bad of [
+        { ...v2, routes: {} },
+        { ...v2, egress_consent: 'yes' },
+      ]) {
+        seed(bad)
+        assert.equal(readDecisionRouterConfig(env).corrupt, true)
+        assert.equal(readDecisionRouterConfig(env).config.egress_consent, false)
+      }
     } finally {
       rmSync(home, { recursive: true, force: true })
     }

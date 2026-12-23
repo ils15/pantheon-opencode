@@ -834,8 +834,8 @@ function rpcStatusText(locale, bridge) {
   if (!enabled) {
     return tr(
       locale,
-      'RPC writes disabled by default (opt-in cockpitRpc=true). The pantheon.bridge server registration exists via RpcDomain.register with feature-detect (no-op on old hosts), but host server-write capability is intentionally not declared yet pending Desktop v2.6.0 validation; the loopback cockpit endpoint is read-only.',
-      'Escritas RPC desabilitadas por padrão (opt-in cockpitRpc=true). O registro do servidor pantheon.bridge existe via RpcDomain.register com feature-detect (no-op em hosts antigos), mas a capability server-write do host não é declarada de propósito enquanto a validação no Desktop v2.6.0 estiver pendente; o endpoint loopback do cockpit é somente leitura.',
+      'RPC writes disabled by default (opt-in cockpitRpc=true). The pantheon.bridge server registration exists via RpcDomain.register with feature-detect (no-op on old hosts), but host server-rpc capability is intentionally not declared yet pending Desktop v2.6.0 validation; the loopback cockpit endpoint is read-only.',
+      'Escritas RPC desabilitadas por padrão (opt-in cockpitRpc=true). O registro do servidor pantheon.bridge existe via RpcDomain.register com feature-detect (no-op em hosts antigos), mas a capability server-rpc do host não é declarada de propósito enquanto a validação no Desktop v2.6.0 estiver pendente; o endpoint loopback do cockpit é somente leitura.',
     )
   }
   if (!transport) {
@@ -848,14 +848,14 @@ function rpcStatusText(locale, bridge) {
   if (!ready) {
     return tr(
       locale,
-      'RPC probe has not succeeded: host server-write capability may be undeclared/denied or the bridge unavailable. Writes stay disabled; host server-write capability is the only gate (no Pantheon-level auth).',
-      'O probe RPC não teve sucesso: a capability server-write do host pode estar não declarada/negada ou a ponte indisponível. Escrita permanece desabilitada; a capability server-write do host é o único portão (sem auth do Pantheon).',
+      'RPC probe has not succeeded: host server-rpc capability may be undeclared/denied or the bridge unavailable. Writes stay disabled; host server-rpc capability is the only gate (no Pantheon-level auth).',
+      'O probe RPC não teve sucesso: a capability server-rpc do host pode estar não declarada/negada ou a ponte indisponível. Escrita permanece desabilitada; a capability server-rpc do host é o único portão (sem auth do Pantheon).',
     )
   }
   return tr(
     locale,
-    'RPC probe succeeded. Host server-write capability is the only gate (no Pantheon-level auth); writes remain subject to server policy.',
-    'Probe RPC bem-sucedido. A capability server-write do host é o único portão (sem auth do Pantheon); escritas continuam sujeitas à política do servidor.',
+    'RPC probe succeeded. Host server-rpc capability is the only gate (no Pantheon-level auth); writes remain subject to server policy.',
+    'Probe RPC bem-sucedido. A capability server-rpc do host é o único portão (sem auth do Pantheon); escritas continuam sujeitas à política do servidor.',
   )
 }
 
@@ -2228,7 +2228,7 @@ function renderDiagnostics(ui, rawState) {
     'Plugin: pantheon (Psychoscript GUI, contract 1.22)',
     `Schema: ${asText(bridge.schema, 'pantheon.cockpit.v1')}`,
     `Endpoint: ${asText(bridge.baseUrl, DEFAULT_ENDPOINT)} (host ${asText(bridge.host, '127.0.0.1')}, port ${asText(bridge.port, '4747')}, transport ${asText(bridge.transport, 'auto')})`,
-    'Capabilities: network only (read-only loopback GET); server-write intentionally omitted pending Desktop v2.6.0 validation (RPC writes opt-in cockpitRpc=true; host server-write capability is the only gate, no Pantheon-level auth)',
+    'Capabilities: network only (read-only loopback GET); server-rpc intentionally omitted pending Desktop v2.6.0 validation (RPC writes opt-in cockpitRpc=true; host server-rpc capability is the only gate, no Pantheon-level auth)',
     `RPC: ${asText(bridge.rpcId, 'pantheon.bridge')} server registration exists with feature-detect (no-op on old hosts) · option ${asBool(bridge.rpcEnabled) ? 'enabled' : 'disabled by default'} · transport ${asBool(bridge.rpcTransport) ? 'Server.RpcAsync present' : 'unavailable'} · probe ${asBool(bridge.rpcReady) ? 'ready' : asBool(bridge.rpcChecked) ? 'failed' : 'not run'} · Desktop v2.6.0 runtime/capability validation pending`,
     `RPC status: ${asText(bridge.rpcStatusError, 'none')}`,
     rpcStatusText(state.locale, bridge),

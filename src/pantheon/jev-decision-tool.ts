@@ -234,6 +234,90 @@ export type GatedNativeJevRuntime = Pick<V2JevDecisionRuntime, 'decide'> & {
   readonly autoRollover?: boolean
 }
 
+/** Bounded, non-secret telemetry metrics captured from a native Jev call. */
+export interface GatedNativeJevMetrics {
+  readonly requestedModel?: string
+  readonly effectiveModel?: string
+  readonly latencyMs?: number
+  readonly inputTokens?: number
+  readonly outputTokens?: number
+  readonly cachedTokens?: number
+  readonly allowance?: number
+  readonly providerCostUsd?: number
+}
+
+function asNonNegFinite(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
+}
+
+function extractGatedNativeJevMetrics(
+  requestedModel: string,
+  response: unknown,
+  latencyMs: number,
+): GatedNativeJevMetrics {
+  const out: {
+    requestedModel?: string
+    effectiveModel?: string
+    latencyMs?: number
+    inputTokens?: number
+    outputTokens?: number
+    cachedTokens?: number
+    allowance?: number
+    providerCostUsd?: number
+  } = {
+    requestedModel: requestedModel.slice(0, 200),
+    latencyMs: Math.round(latencyMs * 100) / 100,
+  }
+  if (response !== null && typeof response === 'object' && !Array.isArray(response)) {
+    const rec = response as Record<string, unknown>
+    if (typeof rec.model === 'string' && rec.model.trim().length > 0) {
+      out.effectiveModel = rec.model.trim().slice(0, 200)
+    }
+    const usage =
+      rec.usage !== null && typeof rec.usage === 'object' && !Array.isArray(rec.usage)
+        ? (rec.usage as Record<string, unknown>)
+        : undefined
+    // The native Decisions API reports `tokens: { input, output }`; `usage` is
+    // the shape of raw provider payloads.
+    const tokens =
+      rec.tokens !== null && typeof rec.tokens === 'object' && !Array.isArray(rec.tokens)
+        ? (rec.tokens as Record<string, unknown>)
+        : undefined
+    const inputTokens =
+      asNonNegFinite(tokens?.input) ??
+      asNonNegFinite(usage?.inputTokens) ??
+      asNonNegFinite(usage?.input_tokens) ??
+      asNonNegFinite(usage?.prompt_tokens)
+    const outputTokens =
+      asNonNegFinite(tokens?.output) ??
+      asNonNegFinite(usage?.outputTokens) ??
+      asNonNegFinite(usage?.output_tokens) ??
+      asNonNegFinite(usage?.completion_tokens)
+    const cachedTokens =
+      asNonNegFinite(usage?.cachedTokens) ??
+      asNonNegFinite(usage?.cached_tokens) ??
+      asNonNegFinite(usage?.cached_read_tokens)
+    if (inputTokens !== undefined) out.inputTokens = inputTokens
+    if (outputTokens !== undefined) out.outputTokens = outputTokens
+    if (cachedTokens !== undefined) out.cachedTokens = cachedTokens
+
+    const opencodeMeta =
+      rec.opencode !== null && typeof rec.opencode === 'object' && !Array.isArray(rec.opencode)
+        ? (rec.opencode as Record<string, unknown>)
+        : undefined
+    const allowance = asNonNegFinite(opencodeMeta?.allowance)
+    if (allowance !== undefined) out.allowance = allowance
+
+    const cost =
+      asNonNegFinite(rec.cost) ??
+      asNonNegFinite(rec.costUsd) ??
+      asNonNegFinite(usage?.cost) ??
+      asNonNegFinite(usage?.costUsd)
+    if (cost !== undefined) out.providerCostUsd = cost
+  }
+  return out
+}
+
 /** One completed, settled native Jev call: gates passed, usage reconciled. */
 export interface GatedNativeJevCall {
   /** The route the config + ledger gates selected. */
@@ -244,6 +328,8 @@ export interface GatedNativeJevCall {
   readonly response: unknown
   /** The frozen ledger reconciliation state. */
   readonly frozen: boolean
+  /** Optional bounded metrics for Phase D telemetry mirror. */
+  readonly metrics?: GatedNativeJevMetrics
 }
 
 export type GatedNativeJevCallResult =
@@ -288,6 +374,8 @@ export async function runGatedNativeJevCall(params: {
   readonly messageID: unknown
   /** Current agent, only when the caller actually knows it. */
   readonly agent?: unknown
+  /** Optional decision type for schema v3 per-route model overrides. */
+  readonly decisionType?: string
   readonly runtime: GatedNativeJevRuntime
   readonly prepare: (
     route: ResolvedNativeDecisionRoute,
@@ -318,8 +406,10 @@ export async function runGatedNativeJevCall(params: {
 
   const ledger = openLocalDecisionBudgetLedger({ dbPath: resolveLocalDecisionBudgetDbPath() })
   try {
-    let selection = resolveNativeJevRoute(config, (provider, model) =>
-      ledger.canReserve(provider, model),
+    let selection = resolveNativeJevRoute(
+      config,
+      (provider, model) => ledger.canReserve(provider, model),
+      params.decisionType,
     )
     if (
       !selection.ok &&
@@ -331,8 +421,10 @@ export async function runGatedNativeJevCall(params: {
       if (activePeriod !== null && activePeriod !== wallPeriod) {
         const rolled = ledger.confirmBudgetPeriod(activePeriod, wallPeriod)
         if (rolled.status === 'confirmed') {
-          selection = resolveNativeJevRoute(config, (provider, model) =>
-            ledger.canReserve(provider, model),
+          selection = resolveNativeJevRoute(
+            config,
+            (provider, model) => ledger.canReserve(provider, model),
+            params.decisionType,
           )
         }
       }
@@ -388,6 +480,7 @@ export async function runGatedNativeJevCall(params: {
     if (reservation.status !== 'reserved') return { ok: false, reasonCode: 'RESERVATION_DENIED' }
 
     let response: unknown
+    const startedAt = performance.now()
     try {
       response = await params.runtime.decide(prepared.request)
     } catch (err) {
@@ -451,6 +544,12 @@ export async function runGatedNativeJevCall(params: {
       return { ok: false, reasonCode: 'USAGE_UNRECONCILED' }
     }
 
+    const latencyMs = performance.now() - startedAt
+    const metrics = extractGatedNativeJevMetrics(
+      `${selection.selection.provider}/${selection.selection.model}`,
+      response,
+      latencyMs,
+    )
     return {
       ok: true,
       call: {
@@ -458,6 +557,7 @@ export async function runGatedNativeJevCall(params: {
         request: prepared.request,
         response,
         frozen: reconciliation.frozen,
+        metrics,
       },
     }
   } finally {
@@ -712,10 +812,21 @@ export async function runJevDecision(
     orderCandidates = prepared.candidates
     prebuilt = prepared.request
   }
+  const decisionType =
+    requested.mode === 'review'
+      ? 'J4'
+      : requested.mode === 'rank' || requested.mode === 'order'
+        ? 'ranking'
+        : requested.mode === 'verify'
+          ? 'verify'
+          : requested.mode === 'delegation'
+            ? 'routing'
+            : 'classification'
   const result = await runGatedNativeJevCall({
     sessionID: context?.sessionID,
     messageID: context?.messageID,
     agent: caller,
+    decisionType,
     runtime,
     prepare: async (route) =>
       prebuilt !== undefined
@@ -801,6 +912,10 @@ export async function runJevDecision(
         return {
           decision: qualityVerdict(scored),
           reason: encodeQualityScoreReason(scored),
+          recommendedDecision: qualityVerdict(scored),
+          executedDecision: 'observe',
+          outcome: 'ok',
+          ...(result.call.metrics ?? {}),
         }
       },
       runtime.shadowSink,

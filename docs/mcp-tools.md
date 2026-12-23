@@ -39,9 +39,8 @@ The default server, `pantheon-mcp` (`src/mcp/pantheon-mcp-server.mjs`), accepts 
 | `persistence_list` | `namespace` | Yes |
 | `execute_code_script` | `script, args?` | No |
 | `approve_code_script` | `script` | No |
-| `vision_describe` | `image_path, prompt?` | No |
 
-`vision_describe` does not analyze images on this server. It answers that the native plugin tool must be used.
+This is what `--server all` serves. Image analysis is not in it: `--server pantheon-vision` alone still serves `vision_describe` (`image_path, prompt?`), which only answers that the native plugin tool must be used.
 
 ### pantheon-resources (read-only)
 
@@ -242,9 +241,8 @@ Expired checkpoints are filtered on reads, not automatically purged.
 Goal tools are Zeus-only because goals are session-scoped and cannot be read
 across sessions. Athena and Themis run in child sessions and cannot read Zeus's
 goal; as root they cannot create a goal in their own session because only Zeus
-has `goal_create`. Manual goals do not enable automatic continuation and do not
-replace the V1 `GoalStore`. See
-[Memory](MEMORY.md#manual-session-goals) for details.
+has `goal_create`. Manual goals do not enable automatic continuation;
+OpenCode's `/goal` does. See [Memory](MEMORY.md#manual-session-goals) for details.
 
 ---
 
@@ -436,6 +434,12 @@ Pantheon runs only on OpenCode, which exposes an MCP tool as
 `{server}_{tool}` — for example `pantheon-memory_memory_recall`. The older
 multi-platform naming examples were removed with multi-platform support in
 v1.0.
+
+The plugin's own tools are grouped by namespace in Code Mode: the tool
+`memory_store` is called as `tools.memory.store(...)` and `pantheon_board` as
+`tools.pantheon.board(...)`. The namespaces are `pantheon`, `memory`, `goal`,
+`context`, `code` and `ast`. The tool id does not change, so permission rules keep
+using `memory_store`.
 
 > **In the Code Mode `execute` sandbox the visible catalog is a subset, not the
 > registry above.** Resolve a hidden tool by calling `search()` for its exact path

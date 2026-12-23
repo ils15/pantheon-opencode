@@ -12,11 +12,11 @@ reduzido e somente leitura (Psychoscript `src/plugins/tui/gui/plugin.toml`:
 abastecidos pelo envelope loopback `PANTHEON_COCKPIT=1` e artefatos confinados
 do workspace). O plugin pede apenas a capability `network` (o Desktop pede para habilitar o
 plugin e lista a capability), suficiente para o caminho loopback somente
-leitura; `server-write` fica intencionalmente omitida enquanto a validação no
+leitura; `server-rpc` fica intencionalmente omitida enquanto a validação no
 Desktop v2.6.0 real estiver pendente. O RPC de servidor `pantheon.bridge` é
 registrado no servidor (Fase 0.6, `RpcDomain.register`, feature-detect), mas
 escritas da GUI continuam desabilitadas por padrão e exigem `cockpitRpc: true`
-explícito, aprovação da capability `server-write` do host (o único portão RPC;
+explícito, aprovação da capability `server-rpc` do host (o único portão RPC;
 sem auth do Pantheon) e probe bem-sucedido. Prefs da janela usam o `Store` do
 host (`prefs`); o `saveSettings` do servidor grava uma cópia separada permitida
 em plugin storage `pantheon.gui.settings`. Artefatos são somente Markdown sob
@@ -90,7 +90,7 @@ muscular deliberada — a passada de IA da 2.8 a manteve e mudou a redação.
 ### `Gates` — Regras & Guardrails por Escopo
 Alterne entre escopo global e projeto, ative/desative skills instaladas
 (`Auto-continue`, `TDD with agents`, `Code review checklist`, `Prompt refinery`) e
-portões de execução (`Idle todo enforcer`, `Context pruner`, `J1 risk gate`) com
+portões de execução (`Context pruner`, `J1 risk gate`) com
 gravação atômica em `pantheon-overrides.json`.
 
 ![Aba Gates no Pantheon Settings](../assets/tui/settings-gates.png)
@@ -132,21 +132,14 @@ superfície (`docked` / `fullscreen` / `dialog`), estilo de barras (`line`, `blo
 
 ![Aba TUI no Pantheon Settings](../assets/tui/settings-tui.png)
 
-### `Autonomia` — Loop Contínuo, Metas Persistidas, Agendamentos & Orçamentos Jev
-As linhas graváveis são **configuração**: o loop contínuo (`ativado` /
-`desativado`, teto de continuações, intervalo em ms entre turnos — o executor
-turno a turno roda desde a 2.8 quando ativado, e valores entram após
-reiniciar o OpenCode, o que a aba sinaliza) e os tetos mensais/por consulta
-em USD do Jev, ao lado da referência somente leitura do gradiente de decisão.
+### `Autonomia` — Agendamentos & Orçamentos Jev
+As linhas graváveis são os tetos mensais/por consulta em USD do Jev, ao lado da
+referência somente leitura do gradiente de decisão. Para manter uma sessão
+trabalhando até cumprir um objetivo, use o `/goal` do próprio OpenCode; veja
+[Working until a goal is met](../opencode.md#working-until-a-goal-is-met).
 
-Dois grupos somente leitura aparecem abaixo, rotulados como o que são:
+Um grupo somente leitura aparece abaixo:
 
-- **Metas persistidas** — metas do GoalStore lidas de `.pantheon/goals/`
-  (`status`, `objective` e `continuationCount` persistidos; metas manuais da
-  memória são ignoradas e contadas, nunca confundidas). Timers/contadores ao
-  vivo do runner ficam em memória e **não** são lidos nem derivados aqui. Um
-  arquivo de meta corrompido exibe "estado desconhecido, não vazio" enquanto
-  as metas válidas continuam listadas.
 - **Agendamentos** — listagem somente leitura de `.pantheon/schedules.json`
   (sem pausar/remover/editar ainda). O próximo run é honesto por fonte: um
   `nextRunAt` gravado verbatim (`stored`), senão `lastRunAt + intervalMs`

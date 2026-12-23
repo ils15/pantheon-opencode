@@ -10,9 +10,10 @@
  *
  * RPC path: opt-in only (`cockpitRpc: true` plugin option), disabled by
  * default. `Server.RpcAsync("pantheon.bridge", method, input)` requires the
- * host `server-write` capability (not declared while the Pantheon server RPC
+ * host `server-rpc` capability (not declared while the Pantheon server RPC
  * registration is unverified), so writes fail closed until the server part is
  * registered, the capability is added, and the registration probe succeeds.
+ * `server-write` would also satisfy the call but grants far more; do not use it.
  */
 
 const { validateArtifactFilePath } = require('./paths')
@@ -558,7 +559,7 @@ function createBridge(services) {
         code: 'rpc_disabled',
         source: 'rpc',
         message:
-          'Pantheon server RPC is opt-in and disabled by default. The pantheon.bridge server registration exists with feature-detect; enable cockpitRpc=true only with host server-write capability approval and after the bridge probe succeeds (Desktop v2.6.0 validation pending, a confirmar).',
+          'Pantheon server RPC is opt-in and disabled by default. The pantheon.bridge server registration exists with feature-detect; enable cockpitRpc=true only with host server-rpc capability approval and after the bridge probe succeeds (Desktop v2.6.0 validation pending, a confirmar).',
       }
     }
     if (!rpcTransportAvailable()) {
@@ -728,7 +729,7 @@ function createBridge(services) {
         checked: true,
         ready: false,
         error:
-          'Pantheon server RPC is opt-in and disabled by default; the pantheon.bridge server registration exists with feature-detect (set cockpitRpc=true only with host server-write approval; Desktop v2.6.0 validation pending, a confirmar).',
+          'Pantheon server RPC is opt-in and disabled by default; the pantheon.bridge server registration exists with feature-detect (set cockpitRpc=true only with host server-rpc approval; Desktop v2.6.0 validation pending, a confirmar).',
       }
       return { ok: false, code: 'rpc_disabled', source: 'rpc', message: rpcStatus.error }
     }

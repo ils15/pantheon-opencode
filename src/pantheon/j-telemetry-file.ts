@@ -26,19 +26,49 @@ export function defaultMirrorPath(cwd: string = process.cwd()): string {
   return join(cwd, '.pantheon', 'logs', 'j-telemetry.jsonl')
 }
 
-/** The record fields allowed on the wire. Everything else is dropped. */
-const ALLOWED_FIELDS = ['point', 'mode', 'effect', 'decision', 'reason'] as const
+/** Bounded string fields allowed on the wire. Everything else is dropped. */
+const ALLOWED_STRING_FIELDS = [
+  'point',
+  'mode',
+  'effect',
+  'decision',
+  'reason',
+  'requestedModel',
+  'effectiveModel',
+  'recommendedDecision',
+  'executedDecision',
+  'outcome',
+  'fallbackReason',
+  'embeddingModel',
+] as const
+
+/** Bounded non-negative finite numeric fields allowed on the wire. */
+const ALLOWED_NUMBER_FIELDS = [
+  'latencyMs',
+  'inputTokens',
+  'outputTokens',
+  'cachedTokens',
+  'allowance',
+  'providerCostUsd',
+  'embeddingDimensions',
+] as const
 
 /** Extract the bounded projection a mirror line may carry. */
 export function mirrorProjection(record: unknown): Record<string, unknown> | null {
   if (record === null || typeof record !== 'object' || Array.isArray(record)) return null
   const source = record as Record<string, unknown>
   const projected: Record<string, unknown> = { ts: new Date().toISOString() }
-  for (const field of ALLOWED_FIELDS) {
+  for (const field of ALLOWED_STRING_FIELDS) {
     const value = source[field]
     if (value === undefined) continue
     if (typeof value !== 'string') return null
     if (value.length > 200) return null
+    projected[field] = value
+  }
+  for (const field of ALLOWED_NUMBER_FIELDS) {
+    const value = source[field]
+    if (value === undefined) continue
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null
     projected[field] = value
   }
   return projected

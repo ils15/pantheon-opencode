@@ -428,9 +428,6 @@ behaviors:
   - id: skill-prompt-refinery
     kind: install
     owner: src/skills/prompt-refinery/SKILL.md
-  - id: gate-idle-todo-enforcer
-    kind: runtime
-    owner: src/plugin.ts (idle todo enforcer)
   - id: gate-context-pruner
     kind: runtime
     owner: src/pantheon/context-pruner.ts

@@ -1,4 +1,5 @@
-import { type ToolContext, tool } from '@opencode-ai/plugin'
+import type { ToolContext } from '@opencode-ai/plugin'
+import { z } from 'zod'
 import { evaluateComplexityPoint } from './decision-points/p3-complexity.ts'
 import type { ShadowSink } from './decision-shadow.ts'
 import {
@@ -27,22 +28,20 @@ const gateStatuses: LocalDecisionGateStatus[] = [
 ]
 
 const inputShape = {
-  schemaVersion: tool.schema.literal(1),
-  candidateAgents: tool.schema.array(tool.schema.string().min(1)).max(14),
-  domain: tool.schema.string().nullable(),
-  candidateSkillIds: tool.schema.array(tool.schema.string().min(1)).max(64),
-  candidateResourceIds: tool.schema.array(tool.schema.string().min(1)).max(32),
-  memorySearchRelevant: tool.schema.boolean(),
-  gateStatus: tool.schema.enum(
-    gateStatuses as [LocalDecisionGateStatus, ...LocalDecisionGateStatus[]],
-  ),
-  complexity: tool.schema
+  schemaVersion: z.literal(1),
+  candidateAgents: z.array(z.string().min(1)).max(14),
+  domain: z.string().nullable(),
+  candidateSkillIds: z.array(z.string().min(1)).max(64),
+  candidateResourceIds: z.array(z.string().min(1)).max(32),
+  memorySearchRelevant: z.boolean(),
+  gateStatus: z.enum(gateStatuses as [LocalDecisionGateStatus, ...LocalDecisionGateStatus[]]),
+  complexity: z
     .object({
-      boundedness: tool.schema.number().int().min(0).max(2),
-      reversibility: tool.schema.number().int().min(0).max(2),
-      dependencies: tool.schema.number().int().min(0).max(2),
-      uncertainty: tool.schema.number().int().min(0).max(2),
-      verification: tool.schema.number().int().min(0).max(2),
+      boundedness: z.number().int().min(0).max(2),
+      reversibility: z.number().int().min(0).max(2),
+      dependencies: z.number().int().min(0).max(2),
+      uncertainty: z.number().int().min(0).max(2),
+      verification: z.number().int().min(0).max(2),
     })
     .strict(),
 }
@@ -94,11 +93,12 @@ async function runDecision(
 /** Create the V1 plugin tool; execution is fail-closed unless host context identifies Zeus. */
 export function createLocalDecisionTool(options: LocalDecisionToolOptions = {}) {
   const policyLoader = options.loadPolicy ?? loadLocalDecisionPolicy
-  return tool({
+  return {
     description: TOOL_DESCRIPTION,
     args: inputShape,
-    execute: async (input, context: ToolContext) => runDecision(input, context.agent, policyLoader),
-  })
+    execute: async (input: unknown, context: ToolContext): Promise<string> =>
+      runDecision(input, context.agent, policyLoader),
+  }
 }
 
 const v2InputSchema: Record<string, unknown> = {

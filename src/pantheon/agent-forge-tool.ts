@@ -30,6 +30,7 @@ import { homedir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { canonicalAgentName } from './agent-names.mjs'
 import { PANTHEON_AGENTS } from './delegation-policy.ts'
+import type { AgentForgePermissionGate } from './host-edit-permission.ts'
 import { scanInstalledSkills } from './skill-search-tool.ts'
 import { detectRepositoryStacks } from './stack-detector.ts'
 import { resolveToolCwd } from './tool-context.ts'
@@ -265,7 +266,10 @@ function jsonResult(payload: unknown): PantheonToolResult {
   return { output: JSON.stringify(payload) }
 }
 
-export function createAgentForgeTool(fallbackDir?: string): PantheonToolDef {
+export function createAgentForgeTool(
+  fallbackDir?: string,
+  permission?: AgentForgePermissionGate,
+): PantheonToolDef {
   return {
     name: 'pantheon_agent_forge',
     description:
@@ -351,6 +355,15 @@ export function createAgentForgeTool(fallbackDir?: string): PantheonToolDef {
     },
     output: {},
     execute: async (input, context) => {
+      let denial: { error: unknown } | undefined
+      const authorize = async (path: string): Promise<void> => {
+        try {
+          await permission?.(context, path)
+        } catch (error: unknown) {
+          denial = { error }
+          throw error
+        }
+      }
       try {
         const action = typeof input.action === 'string' ? input.action : 'list'
         const cwd = resolveToolCwd(context, fallbackDir)
@@ -417,6 +430,7 @@ export function createAgentForgeTool(fallbackDir?: string): PantheonToolDef {
           if (!existsSync(filePath)) {
             return jsonResult({ ok: false, error: 'agent_not_found', name })
           }
+          await authorize(formatAgentPath(scope, agentsDir, `${name}.md`))
           rmSync(filePath, { force: true })
           return jsonResult({ ok: true, removed: true, name })
         }
@@ -501,7 +515,13 @@ export function createAgentForgeTool(fallbackDir?: string): PantheonToolDef {
             ...(reasoningEffort ? { reasoningEffort } : {}),
             ...(mcpCheck.mcpTools ? { mcpTools: mcpCheck.mcpTools } : {}),
           })
-          writeFileSync(filePath, markdown, 'utf8')
+          await authorize(formatAgentPath(scope, agentsDir, `${name}.md`))
+          // `wx` without overwrite: the file may have appeared while the user
+          // was deciding.
+          writeFileSync(filePath, markdown, {
+            encoding: 'utf8',
+            flag: input.overwrite === true ? 'w' : 'wx',
+          })
           return jsonResult({
             ok: true,
             created: true,
@@ -516,6 +536,8 @@ export function createAgentForgeTool(fallbackDir?: string): PantheonToolDef {
 
         return jsonResult({ ok: false, error: `Unsupported action: ${action}` })
       } catch (err) {
+        // The host needs its own error back to handle a rejection.
+        if (denial !== undefined) throw denial.error
         return jsonResult({
           ok: false,
           error: err instanceof Error ? err.message : String(err),

@@ -10,7 +10,7 @@ Esta página é a fonte de verdade para a política de suporte do Pantheon, regr
 
 O suporte do Pantheon é declarado para a **família** OpenCode, e não para versões menores individuais. "Suportado" e "medido" são coisas diferentes nesta página: qualquer versão menor pertencente à família 2.x é **esperada** como compatível, mas apenas os hosts da tabela de evidências foram realmente exercitados neste repositório.
 
-- **OpenCode 2.x — Suportado:** Esperado como compatível em toda a linha 2.x, incluindo versões publicadas depois deste documento; **medido** apenas nos hosts da tabela de evidências (o mais recente é 2.6.0, medido por host smoke; veja a linha correspondente). A partir da versão 2.0, o contrato legado V1 do OpenCode foi totalmente descontinuado. O Pantheon registra exclusivamente a superfície de plugin nativa documentada em [Arquitetura](ARCHITECTURE.md).
+- **OpenCode 2.x — Suportado:** Esperado como compatível em toda a linha 2.x, incluindo versões publicadas depois deste documento; **medido** apenas nos hosts da tabela de evidências (o mais recente é 2.6.7). A partir da versão 2.0, o contrato legado V1 do OpenCode foi totalmente descontinuado. O Pantheon registra exclusivamente a superfície de plugin nativa documentada em [Arquitetura](ARCHITECTURE.md).
 - **Incompatibilidade Conhecida: OpenCode 2.0.22:** Essa versão específica não expõe o método `ctx.permission.assert`, o que impede a execução segura das regras de ordenação de permissões e leituras limitadas. Não utilize o Pantheon no OpenCode 2.0.22.
 - **Node.js >= 26.3.0:** Requisito de piso do pacote para execução do plugin, do empacotador e da interface TUI.
 - **Python >= 3.11 (Opcional):** Necessário apenas se você for utilizar os servidores MCP locais em Python.
@@ -120,15 +120,13 @@ distribuído os chama; apenas os testes.
 
 A tabela completa de versões verificadas e o registro de cada evidência ficam na
 [versão em inglês](../COMPATIBILITY.md#verified-versions-evidence): `1.19.4`
-(histórico V1), `2.0.29`, `2.0.30`, `2.1.0`, `2.1.2`, `2.1.3` e `2.3.2` foram
-medidos, e `2.6.0` passou em host smoke em 2026-12-17
-(`scripts/host-acceptance-smoke.mjs`: o plugin carregou via `opencode serve` e
-criou uma sessão). **`2.4.x` e `2.5.x` não foram medidos** — o portão de release
+(histórico V1), `2.0.29`, `2.0.30`, `2.1.0`, `2.1.2`, `2.1.3`, `2.3.2`, `2.6.0` e `2.6.7`
+foram medidos. **`2.4.x` e `2.5.x` não foram medidos** — o portão de release
 (`host`) fixava a matriz em `2.0.29` e `2.1.3` (`DEFAULT_MATRIX`,
 `scripts/release-gates.mjs`), então essas linhas aparecem como não medidas, e
-não como cobertas. Uma linha de fronteira `2.6.0` foi adicionada à
-`DEFAULT_MATRIX` e ao workflow de release; a execução do portão `host` em
-sandbox/tarball ainda está pendente.
+não como cobertas. A matriz atual tem `2.0.29`, `2.1.3`, `2.6.0` e `2.6.7`, e em
+cada uma o portão também confere se as regras `deny` e `ask` valem para as tools
+do Pantheon (`npm run test:host-permissions`).
 
 A superfície `./tui` é compilada contra `@opentui/core` e `@opentui/solid`
 **0.9.19** (`src/plugins/tui/package.json`), acima do piso `>=0.8.0` exigido dos

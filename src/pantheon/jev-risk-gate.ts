@@ -500,6 +500,7 @@ export function createJ1RiskGateObserver(
             sessionID: payload.sessionID,
             messageID: payload.messageID,
             agent: typeof payload.agent === 'string' ? payload.agent : undefined,
+            decisionType: 'J1',
             runtime: options.runtime,
             prepare: (route) => ({
               ok: true as const,
@@ -521,24 +522,31 @@ export function createJ1RiskGateObserver(
           return undefined
         }
         const evaluation = evaluateRiskGateDecision(outcome.call.response, outcome.call.request)
+        const risk = evaluation.riskScore
+        const normalizedRisk = risk !== null ? risk / (J1_RISK_SCORE_LEVEL_COUNT - 1) : null
+        const wouldBlock = normalizedRisk !== null && normalizedRisk >= threshold
+        const metrics = outcome.call.metrics
         observeShadow(
           J1_RISK_GATE_POINT,
           evaluation,
           (isolated) => ({
             decision: 'observe',
             reason: encodeRiskGateReason(isolated as RiskGateEvaluation),
+            recommendedDecision: wouldBlock ? 'block' : 'allow',
+            executedDecision: enforce && wouldBlock ? 'block' : 'allow',
+            outcome: 'ok',
+            ...(metrics ?? {}),
           }),
           sink,
         )
         if (enforce) {
-          const risk = evaluation.riskScore
-          const block = risk !== null && risk >= threshold
           return {
-            block,
+            block: wouldBlock,
             riskScore: risk,
-            reason: block
-              ? `J1 enforce: risco ${risk.toFixed(2)} >= threshold ${threshold}`
-              : 'allow',
+            reason:
+              wouldBlock && risk !== null && normalizedRisk !== null
+                ? `J1 enforce: risco ${normalizedRisk.toFixed(2)} (${risk.toFixed(2)}/${J1_RISK_SCORE_LEVEL_COUNT - 1}) >= threshold ${threshold}`
+                : 'allow',
           }
         }
         return

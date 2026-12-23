@@ -41,7 +41,9 @@ with zero external Python dependency, automatically available in any workspace v
   `pantheon_deepwork`, `pantheon_agent_forge` (including `detect_stack`), and `pantheon_skill_search`.
 - **Editing, LSP diagnostics, telemetry & routing:** `hashline_edit` (workspace-confined
   relative paths + post-edit TypeScript/Pyright/stdio + pooled TCP LSP proxy via `PANTHEON_LSP_TCP_ENDPOINTS`),
-  `shell`, `todowrite`/`todoread`, `pantheon_cost`, `pantheon_model`, and `pantheon_local_decision` (Zeus-only advisory selector).
+  `todowrite`/`todoread`, `pantheon_cost`, `pantheon_model`, and `pantheon_local_decision` (Zeus-only advisory selector).
+  `shell` is the host's own tool: Pantheon does not replace it. `hashline_edit` and
+  `ast_rewrite` ask the host for `edit` permission before writing, like the native `edit`.
 - **Native worktree orchestration & commands:** `ctx.worktree.transform` (`create`, `remove`,
   `list`) in `<project-parent>/.pantheon-worktrees/<repo>/<task>`, plus **8 server slash commands**
   and **4 interactive TUI commands** (`/pantheon-cockpit`, `/pantheon-artifacts`,
@@ -588,9 +590,7 @@ The plugin reports these gaps through `getUnsupportedFeatures()` (the seed in
   version, which makes the `OpenCode >= 2.0.0` floor unverifiable for that run.
   The plugin still loads (the gate is advisory), but the reduction is named
   instead of being assumed to have passed.
-- Host-domain gaps: `idle-todo-enforcer` (the enforcer is constructed only when
-  the host's `session` domain exposes `todo`/`messages`/`children`/`promptAsync`;
-  the measured 2.x domain does not), `tool-ceiling` (no
+- Host-domain gaps: `tool-ceiling` (no
   `message.updated` producer for the host-reported budget, so the
   `<tool_ceiling>` block is not injected), `todo-restore` (no todo API to
   snapshot across compaction), and `board-transitions` (the shared board is
@@ -601,18 +601,22 @@ The plugin reports these gaps through `getUnsupportedFeatures()` (the seed in
 Everything else the removed generation wired is here: the Zeus read guard, the
 compaction context, vision history sanitization, the post-write formatter, and
 the delegation audit trail (start/stop records joined on `delegation_id`).
-Goal Loop is wired too: `src/pantheon/goal-loop-runner.ts` is constructed in
-`src/plugin.ts` Phase 3.5 (when `options.goal_loop.enabled`), consumes the
-Autonomy tab's `maxContinuations` and `cooldownMs`, and is ticked only by the
-host-verified `session.execution.succeeded` signal forwarded from the V2 event
-subscription (`subscribeV2Events`) — never `session.idle`. The continuation
-prompt uses the `session.promptAsync` seam; on hosts without it the handler
-reports `goal_loop_host_prompt_unavailable` and the stagnation breaker disarms
-the session (fail-safe). Budget reserves/settle through the shared PolicyGate,
-and `goal_loop.enabled` still gates folding open goals into the compaction
-context.
-Idle dispatch is wired but **conditional** — it reaches an enforcer only where
-`idle-todo-enforcer` is not in the seed, which is why that marker is listed
-above. `pantheon_bounded_read` applies the same code-root restriction as the
+
+`pantheon_bounded_read` applies the same code-root restriction as the
 read guard: `src/`, `tests/` and `scripts/` are refused; docs, config, the
 memory bank and `.pantheon/` remain readable.
+
+### Working until a goal is met
+
+Pantheon does not continue sessions on its own. Use OpenCode's own command:
+
+- `/goal <objective>` starts it. After each turn, a review by the model decides
+  whether the objective is met. If it is not, the session goes on.
+- `/goal pause`, `/goal resume` and `/goal clear` control it.
+
+It works with Pantheon loaded, checked on OpenCode 2.6.7. The command exists since
+OpenCode 2.2.1.
+
+The `goal_loop` plugin option, the `PANTHEON_TODO_ENFORCER` variable and their
+settings rows were removed: they never continued a session on OpenCode 2.x. An old
+`goal_loop` value is ignored; see [Upgrading](UPGRADING.md#the-goal-loop-is-gone-211).

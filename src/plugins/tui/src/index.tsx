@@ -1009,8 +1009,9 @@ function resolveEffectiveToolNames(part: any): string[] {
     const code = part?.state?.input?.code
     if (typeof code === 'string' && code !== '') {
       const inner: string[] = []
-      for (const match of code.matchAll(/\btools\.([a-zA-Z0-9_]+)\s*\(/g)) {
-        if (match[1]) inner.push(match[1])
+      for (const match of code.matchAll(/\btools\.([a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)*)\s*\(/g)) {
+        // `tools.memory.store` is the namespaced path of the tool `memory_store`.
+        if (match[1]) inner.push(match[1].replaceAll('.', '_'))
       }
       if (inner.length > 0) return inner
     }

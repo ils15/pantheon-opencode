@@ -226,10 +226,15 @@ function installedPackageFiles() {
       `installed V2 package entry is incomplete: expected ${entryFile} and ${REAL_PLUGIN_SRC}`,
     )
   }
-  const sdkManifest = join(PACKAGE_ROOT, 'node_modules', '@opencode-ai', 'plugin', 'package.json')
-  if (!existsSync(sdkManifest)) {
+  // Nested install (sandbox) or hoisted next to the package (npm's choice).
+  const missing = Object.keys(packageJSON.dependencies ?? {}).filter(
+    (name) =>
+      !existsSync(join(PACKAGE_ROOT, 'node_modules', name, 'package.json')) &&
+      !existsSync(join(PACKAGE_ROOT, '..', name, 'package.json')),
+  )
+  if (missing.length > 0) {
     throw new Error(
-      `installed V2 package dependency is missing: ${sdkManifest}; install the artifact with its runtime dependencies before running the canary`,
+      `installed V2 package dependency is missing: ${missing.join(', ')}; install the artifact with its runtime dependencies before running the canary`,
     )
   }
   const source = readFileSync(REAL_PLUGIN_SRC, 'utf8')
@@ -1593,7 +1598,7 @@ return JSON.stringify({ result });
 `.trim()
 
 const boundedReadScript = `
-const result = await tools.pantheon_bounded_read({ path: 'bounded.txt', offset: 1, limit: 2 });
+const result = await tools.pantheon.bounded_read({ path: 'bounded.txt', offset: 1, limit: 2 });
 return JSON.stringify({ result });
 `.trim()
 

@@ -597,7 +597,7 @@ module.exports = plugin.defineWindow((ctx) => {
       'Pantheon Cockpit diagnostics (Psychoscript GUI contract 1.22)',
       `schema: ${info.schema}`,
       `endpoint: ${info.baseUrl} (host ${info.host}, port ${info.port}, transport ${info.transport})`,
-      `capabilities: network only (server-write intentionally omitted; RPC writes opt-in cockpitRpc=true; host server-write capability is the only gate, no Pantheon-level auth)`,
+      `capabilities: network only (server-rpc intentionally omitted; RPC writes opt-in cockpitRpc=true; host server-rpc capability is the only gate, no Pantheon-level auth)`,
       `rpc: ${info.rpcId} registered server-side with feature-detect (no-op on old hosts); option ${info.rpcEnabled ? 'enabled' : 'disabled by default'}; transport ${info.rpcTransport ? 'present' : 'unavailable'}; probe ${info.rpcReady ? 'ready' : info.rpcChecked ? 'failed' : 'not run'}; Desktop v2.6.0 runtime/capability validation pending`,
       `rpc status: ${info.rpcStatusError || 'none'}`,
       `storage: window prefs use host Store (prefs); server settings are separate in plugin storage pantheon.gui.settings via RPC saveSettings`,

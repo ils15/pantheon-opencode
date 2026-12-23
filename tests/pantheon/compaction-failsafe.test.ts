@@ -25,6 +25,7 @@ import {
   parseCompactionPayload,
   resolveCompactionSessionID,
 } from '../../src/pantheon/compaction-payload.ts'
+import { recordStrategyRunSafe } from '../../src/pantheon/strategy-store.ts'
 import plugin from '../../src/plugin.ts'
 
 function cloneEvent(event: unknown): unknown {
@@ -94,15 +95,31 @@ async function setupCompactionHook(
   return { handler: handler as (event: unknown) => void | Promise<void>, cleanup }
 }
 
-function writeGoal(root: string, sessionID: string, objective: string): void {
+/** One curated rule in the workspace: the content the hook must inject. */
+function writePlaybook(root: string): void {
+  const recorded = recordStrategyRunSafe(root, {
+    strategyId: 'brontes:typescript',
+    agent: 'brontes',
+    success: false,
+    taskType: 'typescript',
+    stepKey: 'step-1',
+    errorClass: 'test-failure',
+    summary: 'missing targeted slice',
+    stack: 'typescript',
+  })
+  assert.equal(recorded.playbook?.applied, true, JSON.stringify(recorded))
+}
+
+/** A session goal file left behind by the removed goal loop. */
+function writeLegacyGoal(root: string, sessionID: string): void {
   const dir = join(root, '.pantheon', 'goals')
   mkdirSync(dir, { recursive: true })
   writeFileSync(
     join(dir, `${sessionID}.json`),
     JSON.stringify({
-      id: `goal-${sessionID}`,
+      id: `goal-loop:${sessionID}`,
       sessionID,
-      objective,
+      objective: 'Legacy loop objective',
       status: 'in_progress',
       createdAt: 1,
       updatedAt: 1,
@@ -249,11 +266,10 @@ test('compaction measurement canary is env-gated and never records values or sec
 
 test('compaction hook no-ops unknown shapes, injects on known shapes via both id carriers, and preserves object system', async () => {
   await withIsolatedWorkspace(async (root) => {
-    writeGoal(root, 'ses-top', 'Top-level goal objective')
-    writeGoal(root, 'ses-nested', 'Nested goal objective')
-    writeGoal(root, 'ses-both-top', 'Both top goal objective')
-    writeGoal(root, 'ses-both-nested', 'Both nested goal objective')
+    writePlaybook(root)
+    writeLegacyGoal(root, 'ses-top')
 
+    // `goal_loop` is an option of the removed goal loop: still accepted, ignored.
     const { handler, cleanup } = await setupCompactionHook(root, { goal_loop: { enabled: true } })
     try {
       const unknownEvents: unknown[] = [
@@ -278,7 +294,7 @@ test('compaction hook no-ops unknown shapes, injects on known shapes via both id
         assert.deepEqual(event, before, 'unknown/malformed event must be left byte-identical')
       }
 
-      // Top-level carrier: pending goal reaches the compaction payload's system array.
+      // Top-level carrier: the curated rule reaches the compaction payload's system array.
       const topPayload = {
         sessionID: 'ses-top',
         agent: 'zeus',
@@ -290,7 +306,8 @@ test('compaction hook no-ops unknown shapes, injects on known shapes via both id
       await handler(topPayload)
       const topTexts = topPayload.system.map((part) => part.text).join('\n')
       assert.match(topTexts, /<pantheon-context directive>/)
-      assert.match(topTexts, /Top-level goal objective/)
+      assert.match(topTexts, /<playbook_context>/)
+      assert.doesNotMatch(topTexts, /Legacy loop objective|<mission_context>/)
       assert.equal(topPayload.system[0]?.text, 'host system')
       assert.equal(topPayload.extraFoldKey, 'preserved', 'extra Fold keys remain untouched')
 
@@ -306,19 +323,7 @@ test('compaction hook no-ops unknown shapes, injects on known shapes via both id
       const nestedTexts = (nestedPayload.system as Array<{ text: string }>)
         .map((p) => p.text)
         .join('\n')
-      assert.match(nestedTexts, /Nested goal objective/)
-
-      // Both carriers present: top-level wins for context scoping.
-      const bothPayload = {
-        sessionID: 'ses-both-top',
-        session: { id: 'ses-both-nested' },
-        system: [{ type: 'text', text: 'base' }],
-        messages: [],
-      }
-      await handler(bothPayload)
-      const bothTexts = bothPayload.system.map((part) => part.text).join('\n')
-      assert.match(bothTexts, /Both top goal objective/)
-      assert.doesNotMatch(bothTexts, /Both nested goal objective/)
+      assert.match(nestedTexts, /<playbook_context>/)
 
       // Object `system` is never mutated even when blocks exist.
       const objectSystemPayload = {

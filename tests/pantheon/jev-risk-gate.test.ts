@@ -25,6 +25,7 @@ import {
 } from '../../scripts/install/decision-router-config.mjs'
 import { createTelemetrySink, sanitizeTelemetry } from '../../src/pantheon/decision-telemetry.ts'
 import { secretScanApplies } from '../../src/pantheon/hook-engine.ts'
+import { mirrorProjection } from '../../src/pantheon/j-telemetry-file.ts'
 import {
   buildRiskGateRequest,
   classifyRiskGateScope,
@@ -712,6 +713,50 @@ async function testObserverSuccessPath(): Promise<void> {
   })
 }
 
+async function testObserverMetricsReachMirror(): Promise<void> {
+  await withSandbox(sandbox(), async () => {
+    writeEnabledConfig()
+    confirmCaps()
+    const { collected, sink } = spySink()
+    await createJ1RiskGateObserver({ runtime: stubRuntime().runtime, sink })(bashEvent())
+    const line = mirrorProjection({ ...collected[0], mode: 'shadow' })
+    assert.ok(line !== null)
+    assert.equal(line.requestedModel, `${PROVIDER}/${MODEL}`)
+    assert.equal(line.inputTokens, 10, 'host `tokens.input` is captured')
+    assert.equal(line.outputTokens, 5, 'host `tokens.output` is captured')
+    assert.equal(line.providerCostUsd, 0.000002)
+    assert.equal(typeof line.latencyMs, 'number')
+    assert.equal(line.recommendedDecision, 'allow')
+    assert.equal(line.executedDecision, 'allow')
+    assert.equal(line.outcome, 'ok')
+    // The strict in-memory sink still accepts the wider record.
+    assert.equal(createTelemetrySink().emit({ ...collected[0], mode: 'shadow' }).ok, true)
+  })
+}
+
+async function testEnforceNormalizesScoreScale(): Promise<void> {
+  await withSandbox(sandbox(), async () => {
+    writeEnabledConfig()
+    confirmCaps()
+    for (const [score, block] of [
+      [0, false],
+      [1, false],
+      [3, false],
+      [3.2, true],
+      [4, true],
+    ] as const) {
+      const response = { ...JEV_RESPONSE, answers: [{ type: 'score', name: 'risk', score }] }
+      const observer = createJ1RiskGateObserver({
+        runtime: stubRuntime({}, response).runtime,
+        mode: 'enforce',
+        threshold: 0.8,
+      })
+      const verdict = (await observer(bashEvent())) as { block: boolean } | undefined
+      assert.equal(verdict?.block, block, `score ${score}/4 against threshold 0.8`)
+    }
+  })
+}
+
 async function testObserverSkipsReadScope(): Promise<void> {
   const paths = sandbox()
   await withSandbox(paths, async () => {
@@ -1017,5 +1062,7 @@ await checkAsync(
   'observer: write scope observed; missing context skips cleanly',
   testObserverWriteScopeAndMissingContext,
 )
+await checkAsync('observer: call metrics reach the mirror line', testObserverMetricsReachMirror)
+await checkAsync('enforce: 0..4 score is normalized', testEnforceNormalizesScoreScale)
 
 console.log(`J1 risk gate: ${checks} checks passed`)
