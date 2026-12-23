@@ -5706,7 +5706,9 @@ async function main(): Promise<void> {
       assert.ok(registered)
       assert.equal(registered.definition.id, 'pantheon.bridge')
       assert.deepEqual(Object.keys(registered.definition.methods).sort(), [
+        'applySettings',
         'postBoardMessage',
+        'readSettings',
         'runAction',
         'saveSettings',
         'snapshot',

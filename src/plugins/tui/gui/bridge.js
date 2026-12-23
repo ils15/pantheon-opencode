@@ -22,7 +22,14 @@ const COCKPIT_SCHEMA = 'pantheon.cockpit.v1'
 const DEFAULT_COCKPIT_PORT = 4747
 const COCKPIT_TOKEN_HEADER = 'x-pantheon-cockpit-token'
 const BRIDGE_RPC_ID = 'pantheon.bridge'
-const BRIDGE_METHODS = Object.freeze(['snapshot', 'postBoardMessage', 'saveSettings', 'runAction'])
+const BRIDGE_METHODS = Object.freeze([
+  'snapshot',
+  'postBoardMessage',
+  'saveSettings',
+  'readSettings',
+  'applySettings',
+  'runAction',
+])
 const READ_ONLY_ACTIONS = Object.freeze(['read-artifact', 'read-memory-search'])
 const LOOPBACK_HOSTS = Object.freeze(['127.0.0.1', '::1', 'localhost'])
 const DANGEROUS_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
@@ -986,12 +993,43 @@ function createBridge(services) {
     return rpcCall('runAction', { action, input: payload })
   }
 
+  async function readSettings() {
+    const gate = rpcGateError()
+    if (gate) return gate
+    return rpcCall('readSettings', {})
+  }
+
+  async function applySettings(patch) {
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+      return {
+        ok: false,
+        code: 'invalid_input',
+        source: 'rpc',
+        message: 'Settings patch must be an object.',
+      }
+    }
+    const keys = Object.keys(patch)
+    if (keys.length === 0 || keys.some((key) => key !== 'decisionRouter' && key !== 'gates')) {
+      return {
+        ok: false,
+        code: 'invalid_input',
+        source: 'rpc',
+        message: 'Settings patch must contain only decisionRouter or gates.',
+      }
+    }
+    const gate = rpcGateError()
+    if (gate) return gate
+    return rpcCall('applySettings', patch)
+  }
+
   return {
     info,
     probeRpc,
     snapshot,
     postBoardMessage,
     saveSettings,
+    readSettings,
+    applySettings,
     runAction,
   }
 }

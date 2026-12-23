@@ -217,6 +217,9 @@ module.exports = plugin.defineWindow((ctx) => {
   let inFlight = false
   let artifactsInFlight = false
   let revision = 0
+  let settingsTab = 'gates'
+  let settingsState = { status: 'idle', error: '', data: null }
+  let settingsDraft = {}
   let runsView = DEFAULT_RUNS_VIEW
   // Subagents announced by the host; `Sessions.List` may leave child sessions out.
   const seenSessions = new Set()
@@ -699,12 +702,98 @@ module.exports = plugin.defineWindow((ctx) => {
     }
   }
 
+  function hasDraftChanges() {
+    return (
+      (settingsDraft.gates && Object.keys(settingsDraft.gates).length > 0) ||
+      (settingsDraft.decisionRouter && Object.keys(settingsDraft.decisionRouter).length > 0)
+    )
+  }
+
+  async function loadServerSettings() {
+    if (typeof bridge.readSettings !== 'function') return
+    settingsState = { ...settingsState, status: 'loading', error: '' }
+    fire()
+    const result = await bridge.readSettings()
+    if (result?.ok) {
+      settingsState = { status: 'ready', error: '', data: result.json || null }
+    } else {
+      settingsState = {
+        status: 'unavailable',
+        error: result?.message || 'Settings RPC unavailable.',
+        data: settingsState.data,
+      }
+    }
+    fire()
+  }
+
+  function setSettingsTab(next) {
+    const valid = ['gates', 'decisionRouter', 'presets', 'j1']
+    if (!valid.includes(next) || settingsTab === next) return
+    settingsTab = next
+    fire()
+  }
+
+  function stageGateChange(id, enabled) {
+    if (typeof id !== 'string' || !id) return
+    settingsDraft = {
+      ...settingsDraft,
+      gates: { ...(settingsDraft.gates || {}), [id]: enabled === true },
+    }
+    fire()
+  }
+
+  function stageDecisionChange(partial) {
+    if (!partial || typeof partial !== 'object') return
+    const nextDecision = { ...(settingsDraft.decisionRouter || {}), ...partial }
+    // Changing selection or routes never implies egress consent.
+    if (
+      (Object.hasOwn(partial, 'selection') || Object.hasOwn(partial, 'routes')) &&
+      !Object.hasOwn(partial, 'egress_consent')
+    ) {
+      nextDecision.egress_consent = false
+    }
+    settingsDraft = { ...settingsDraft, decisionRouter: nextDecision }
+    fire()
+  }
+
+  function discardSettingsDraft() {
+    settingsDraft = {}
+    fire()
+  }
+
+  async function saveSettingsDraft() {
+    if (!hasDraftChanges() || typeof bridge.applySettings !== 'function') return
+    const patch = {}
+    if (settingsDraft.gates && Object.keys(settingsDraft.gates).length > 0) {
+      patch.gates = settingsDraft.gates
+    }
+    if (settingsDraft.decisionRouter && Object.keys(settingsDraft.decisionRouter).length > 0) {
+      patch.decisionRouter = settingsDraft.decisionRouter
+    }
+    const result = await bridge.applySettings(patch)
+    if (result?.ok) {
+      settingsDraft = {}
+      settingsState = { status: 'ready', error: '', data: result.json || settingsState.data }
+      showToast('success', 'Pantheon settings saved', 'Applied via server RPC.')
+      fire()
+    } else {
+      showToast(
+        'error',
+        'Failed to save Pantheon settings',
+        result?.message || 'Server RPC rejected the patch.',
+      )
+    }
+  }
+
   function buildRenderState(extra) {
     const prefs = getPrefs()
     const sessionId = extra && typeof extra.sessionId === 'string' ? extra.sessionId : ''
     return {
       locale: effectiveLocale(),
       tab: prefs.tab,
+      settingsTab,
+      settingsState,
+      settingsDraft,
       prefs,
       snapshotState,
       artifacts: artifactsState,
@@ -764,6 +853,16 @@ module.exports = plugin.defineWindow((ctx) => {
         rescanArtifacts: () => {
           schedule(loadArtifacts)
         },
+        setSettingsTab,
+        loadServerSettings: () => {
+          schedule(loadServerSettings)
+        },
+        stageGateChange,
+        stageDecisionChange,
+        saveSettingsDraft: () => {
+          schedule(saveSettingsDraft)
+        },
+        discardSettingsDraft,
       },
     }
   }
