@@ -15222,7 +15222,7 @@ function resolveEffectiveToolNames(part) {
 		const code = part?.state?.input?.code;
 		if (typeof code === "string" && code !== "") {
 			const inner = [];
-			for (const match of code.matchAll(/\btools\.([a-zA-Z0-9_]+)\s*\(/g)) if (match[1]) inner.push(match[1]);
+			for (const match of code.matchAll(/\btools\.([a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)*)\s*\(/g)) if (match[1]) inner.push(match[1].replaceAll(".", "_"));
 			if (inner.length > 0) return inner;
 		}
 	}

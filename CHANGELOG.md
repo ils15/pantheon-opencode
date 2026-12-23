@@ -37,6 +37,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - **pantheon** — startup cleanup moves skills, agents and commands that share a bundled name to `.pantheon/backups` instead of deleting them
 - **pantheon** — when that backup cannot be made, the file now stays where it is
+- **plugin** — Pantheon tools are grouped by namespace in the host catalog, so each agent's system prompt is about 2,300 characters shorter
+- **plugin** — Code Mode calls `tools.memory.store(...)` instead of `tools.memory_store(...)`; tool ids, permission rules and hooks stay the same
+- **plugin** — `todowrite` and `memory_search` show their signature up front, so using them no longer needs a `search` first
+- **tui** — the sidebar recognizes the namespaced Code Mode calls
 
 ## [v2.10.0] - 2026-12-22
 
