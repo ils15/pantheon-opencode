@@ -39,6 +39,65 @@ function text(value, limit = 200) {
   return typeof value === 'string' ? value.slice(0, limit) : ''
 }
 
+function positiveFinite(value) {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
+}
+
+function nonNegativeFinite(value) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
+}
+
+function createdOf(session) {
+  const time = read(session, 'time')
+  const candidates = [
+    read(session, 'created'),
+    read(session, 'createdAt'),
+    read(session, 'startedAt'),
+    read(time, 'created'),
+  ]
+  for (const value of candidates) {
+    const parsed = positiveFinite(value)
+    if (parsed !== null) return parsed
+  }
+  return null
+}
+
+function tokensOf(session) {
+  const rawTokens = read(session, 'tokens')
+  const rawUsage = read(session, 'usage')
+  const raw =
+    rawUsage && typeof rawUsage === 'object' && !Array.isArray(rawUsage) ? rawUsage : rawTokens
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const input = nonNegativeFinite(read(raw, 'input'))
+  const output = nonNegativeFinite(read(raw, 'output'))
+  const explicitTotal = nonNegativeFinite(read(raw, 'total'))
+  if (input !== null && output !== null) {
+    return {
+      input,
+      output,
+      total: explicitTotal !== null ? explicitTotal : input + output,
+    }
+  }
+  if (explicitTotal !== null) {
+    return {
+      input: input ?? 0,
+      output: output ?? 0,
+      total: explicitTotal,
+    }
+  }
+  return null
+}
+
+function elapsedMsOf(session, created, updated) {
+  const direct =
+    nonNegativeFinite(read(session, 'durationMs')) ?? nonNegativeFinite(read(session, 'elapsedMs'))
+  if (direct !== null) return direct
+  if (created !== null && updated !== null && updated >= created) {
+    return updated - created
+  }
+  return null
+}
+
 function statusOf(session) {
   const status = read(session, 'status')
   if (STATUS_ORDER.includes(status)) return status
@@ -49,9 +108,14 @@ function statusOf(session) {
 
 function toWorker(session, depth) {
   const cost = read(session, 'cost')
-  const updated = read(session, 'updated')
+  const updatedRaw = read(session, 'updated')
+  const updated = typeof updatedRaw === 'number' && Number.isFinite(updatedRaw) ? updatedRaw : null
+  const created = createdOf(session)
+  const tokens = tokensOf(session)
+  const elapsedMs = elapsedMsOf(session, created, updated)
   return {
     id: text(read(session, 'id')),
+    parentId: text(read(session, 'parentId')),
     server: text(read(session, 'serverId')),
     title: text(read(session, 'title')),
     agent: text(read(session, 'agent')),
@@ -59,7 +123,10 @@ function toWorker(session, depth) {
     status: statusOf(session),
     // 0 can be a free model or a price the host does not know, so it is not shown as "$0".
     cost: typeof cost === 'number' && Number.isFinite(cost) && cost > 0 ? cost : null,
-    updated: typeof updated === 'number' && Number.isFinite(updated) ? updated : null,
+    updated,
+    created,
+    tokens,
+    elapsedMs,
     depth,
   }
 }
@@ -130,11 +197,88 @@ function isWaiting(worker) {
   return worker.status === 'waiting-permission' || worker.status === 'waiting-question'
 }
 
+/**
+ * Cycle-safe ordered tree entries for a flat worker list.
+ * Orphans (workers whose parentId is missing from `workers`) and pure cycles
+ * are promoted cleanly to top-level entries so every worker appears once.
+ */
+function buildWorkerTree(workers) {
+  const list = Array.isArray(workers) ? workers : []
+  const byId = new Map()
+  for (const worker of list) {
+    if (!worker || typeof worker !== 'object') continue
+    const id = text(read(worker, 'id'))
+    if (!id || byId.has(id)) continue
+    byId.set(id, worker)
+  }
+
+  const childrenByParent = new Map()
+  const roots = []
+  for (const [id, worker] of byId.entries()) {
+    const parentId = text(read(worker, 'parentId'))
+    if (parentId && parentId !== id && byId.has(parentId)) {
+      if (!childrenByParent.has(parentId)) childrenByParent.set(parentId, [])
+      childrenByParent.get(parentId).push(id)
+    } else {
+      roots.push({ id, orphan: Boolean(parentId) })
+    }
+  }
+
+  const ordered = []
+  const visited = new Set()
+
+  function walk(id, depth, ancestorContinues, isLast, orphan) {
+    if (visited.has(id)) return
+    visited.add(id)
+    const worker = byId.get(id)
+    const rawChildren = childrenByParent.get(id) || []
+    const unvisitedChildren = rawChildren.filter((childId) => !visited.has(childId))
+    let prefix = ''
+    if (depth > 0) {
+      for (const hasNext of ancestorContinues) {
+        prefix += hasNext ? '│  ' : '   '
+      }
+      prefix += isLast ? '└─ ' : '├─ '
+    }
+    ordered.push({
+      worker,
+      depth,
+      isLast,
+      hasChildren: unvisitedChildren.length > 0,
+      orphan,
+      prefix,
+    })
+    const nextAncestors = depth > 0 ? [...ancestorContinues, !isLast] : []
+    for (let index = 0; index < unvisitedChildren.length; index += 1) {
+      const childId = unvisitedChildren[index]
+      if (visited.has(childId)) continue
+      walk(childId, depth + 1, nextAncestors, index === unvisitedChildren.length - 1, false)
+    }
+  }
+
+  for (let index = 0; index < roots.length; index += 1) {
+    const root = roots[index]
+    walk(root.id, 0, [], index === roots.length - 1, root.orphan)
+  }
+
+  // Pure cycles have no external root; pick remaining unvisited nodes in input order.
+  for (const id of byId.keys()) {
+    if (visited.has(id)) continue
+    const worker = byId.get(id)
+    walk(id, 0, [], true, Boolean(text(read(worker, 'parentId'))))
+  }
+
+  return ordered
+}
+
 /** Changes only when something the list draws changes, not on every streamed token. */
 function workersVersion(workers) {
-  return workers
-    .map((w) => `${w.id}|${w.status}|${w.title}|${w.agent}|${w.model}|${w.cost ?? ''}`)
+  return (Array.isArray(workers) ? workers : [])
+    .map(
+      (w) =>
+        `${w.id}|${w.parentId ?? ''}|${w.status}|${w.title}|${w.agent}|${w.model}|${w.cost ?? ''}|${w.tokens?.total ?? ''}|${w.elapsedMs ?? ''}`,
+    )
     .join(';')
 }
 
-module.exports = { collectWorkers, isWaiting, workersVersion }
+module.exports = { buildWorkerTree, collectWorkers, isWaiting, workersVersion }

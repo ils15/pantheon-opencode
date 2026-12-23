@@ -25,6 +25,8 @@ const { collectWorkers, isWaiting, workersVersion } = require('./sessions')
 
 const DEFAULT_PREFS = Object.freeze({ tab: 'team', locale: 'auto', full: false })
 const VALID_TABS = new Set(cockpitView.TABS.map((tab) => tab.id))
+const DEFAULT_RUNS_VIEW = 'tree'
+const VALID_RUNS_VIEWS = new Set(['list', 'tree', 'cards', 'timeline'])
 const REFRESH_MIN_GAP_S = 5
 const POLL_S = 20
 const VALID_LOCALES = new Set(['auto', 'en', 'pt'])
@@ -215,6 +217,7 @@ module.exports = plugin.defineWindow((ctx) => {
   let inFlight = false
   let artifactsInFlight = false
   let revision = 0
+  let runsView = DEFAULT_RUNS_VIEW
   // Subagents announced by the host; `Sessions.List` may leave child sessions out.
   const seenSessions = new Set()
   let workersSeen = ''
@@ -708,6 +711,7 @@ module.exports = plugin.defineWindow((ctx) => {
       bridge: bridge.info(),
       theme: themeLabel(),
       workers: workers(sessionId),
+      runsView,
       draft,
       draftText: typeof draft.Text === 'function' ? draft.Text() : '',
       sessionId,
@@ -721,6 +725,12 @@ module.exports = plugin.defineWindow((ctx) => {
         copyDiagnostics: () => copyDiagnostics(),
         setTab: (tab) => {
           if (VALID_TABS.has(tab)) updatePrefs({ tab })
+        },
+        setRunsView: (next) => {
+          if (typeof next !== 'string' || !VALID_RUNS_VIEWS.has(next)) return
+          if (runsView === next) return
+          runsView = next
+          fire()
         },
         setLocale: (locale) => updatePrefs({ locale }),
         setFull: (full) => {
@@ -772,6 +782,7 @@ module.exports = plugin.defineWindow((ctx) => {
       artifactsState.status,
       artifactsState.selectedPath || '',
       sessionId || currentSessionId(),
+      runsView,
       workersVersion(workers(sessionId)),
     ].join(':')
   }
