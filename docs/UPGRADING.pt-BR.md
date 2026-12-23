@@ -101,7 +101,7 @@ continuar uma sessão.
   execução. Veja [Working until a goal is met](opencode.md#working-until-a-goal-is-met).
 - **Nada a mudar na sua configuração.** Um `options.goal_loop` antigo, um override
   `gate-idle-todo-enforcer` e a variável `PANTHEON_TODO_ENFORCER` são ignorados.
-  Você pode apagá-los.
+  Você pode apagá-los. O `doctor` avisa sobre o override até lá.
 - **As tools `goal_create`, `goal_get`, `goal_update` e `goal_done` ficam.** Elas
   registram uma meta; não continuam a sessão.
 - Arquivos antigos `.pantheon/goals/<sessionID>.json` ficam no lugar e não são lidos.
