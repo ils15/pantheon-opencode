@@ -95,7 +95,7 @@ assert.throws(
 const badMigrated = migrateUserDecisionRouterConfig({
   ...v3,
   routes: {
-    J1: { mode: 'explicit', provider: 'openrouter-jev', model: 'nonexistent-model' },
+    J1: { mode: 'explicit', provider: 'openrouter-jev', model: 'invalid model/../bad' },
   },
 })
 assert.equal(badMigrated.enabled, false)

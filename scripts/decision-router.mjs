@@ -32,6 +32,7 @@ import {
   DECISION_ROUTER_MODELS,
   diffDecisionRouterSurfaces,
   inspectTypesafeHostProvider,
+  isValidDecisionRouterModelId,
   provisionCloudflareHostProvider,
   provisionTypesafeHostProvider,
   readUserDecisionRouterConfig,
@@ -867,7 +868,7 @@ function parseSelectionTarget(target) {
     const prefix = `${provider}/`
     if (!value.startsWith(prefix)) continue
     const model = value.slice(prefix.length)
-    if (DECISION_ROUTER_MODELS[provider].includes(model)) {
+    if (isValidDecisionRouterModelId(model)) {
       return { mode: 'explicit', provider, model }
     }
   }
@@ -984,8 +985,8 @@ function parseUsdMicros(value) {
 function isKnownCandidate(provider, model) {
   return (
     typeof provider === 'string' &&
-    typeof model === 'string' &&
-    DECISION_ROUTER_MODELS[provider]?.includes(model)
+    Object.hasOwn(DECISION_ROUTER_MODELS, provider) &&
+    isValidDecisionRouterModelId(model)
   )
 }
 

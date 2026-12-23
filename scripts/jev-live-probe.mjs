@@ -19,7 +19,7 @@ import { spawnSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import {
-  DECISION_ROUTER_MODELS,
+  isValidDecisionRouterModelId,
   readUserDecisionRouterConfig,
 } from './install/decision-router-config.mjs'
 
@@ -117,10 +117,7 @@ export function resolveConfiguredRoute(config) {
   }
   const { provider, model } = config.selection
   const hostProvider = HOST_PROVIDERS[provider]
-  if (
-    !Object.hasOwn(HOST_PROVIDERS, provider) ||
-    !DECISION_ROUTER_MODELS[provider]?.includes(model)
-  ) {
+  if (!Object.hasOwn(HOST_PROVIDERS, provider) || !isValidDecisionRouterModelId(model)) {
     throw new Error(`unknown or unsupported selection: ${provider}/${model}`)
   }
   return { providerID: hostProvider, id: model }

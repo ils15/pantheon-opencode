@@ -18,6 +18,7 @@ import {
   DEFAULT_DECISION_ROUTER_CONFIG,
   DEFAULT_USER_DECISION_ROUTER_CONFIG,
   diffDecisionRouterSurfaces,
+  explainUserDecisionRouterAutoSelection,
   isUserDecisionRouterEnabled,
   migrateDecisionRouterConfig,
   migrateUserDecisionRouterConfig,
@@ -92,7 +93,7 @@ test('user-level config migrates invalid data to local-only without consent', ()
   assert.deepEqual(
     migrateUserDecisionRouterConfig({
       schema_version: 1,
-      selection: { mode: 'explicit', provider: 'openrouter-jev', model: 'wrong-model' },
+      selection: { mode: 'explicit', provider: 'openrouter-jev', model: 'invalid model/../bad' },
       egress_consent: true,
       enabled_candidates: [{ provider: 'openrouter-jev', model: 'typesafe/jev-1.14' }],
     }),
@@ -427,4 +428,85 @@ test('moving a per-type route revokes consent recorded for the previous targets'
     updateUserDecisionRouterConfig(withRoute, { routes: { J1: route } }).egress_consent,
     true,
   )
+})
+
+test('opencode-go-jev gemini-decision-2 and arbitrary valid Go/Zen models survive migration', () => {
+  assert.ok(DECISION_ROUTER_MODELS['opencode-go-jev'].includes('gemini-decision-2'))
+
+  const candidates = [
+    { provider: 'opencode-go-jev', model: 'gemini-decision-2' },
+    { provider: 'opencode-go-jev', model: 'future-decision-9' },
+    { provider: 'opencode-console-jev', model: 'text-embedding-zen-1' },
+    { provider: 'openrouter-jev', model: 'liquid/d1.3-ultra' },
+  ]
+  const migrated = migrateUserDecisionRouterConfig({
+    schema_version: 3,
+    enabled: true,
+    selection: { mode: 'explicit', provider: 'opencode-go-jev', model: 'gemini-decision-2' },
+    egress_consent: true,
+    enabled_candidates: candidates,
+    routes: {
+      J1: { mode: 'explicit', provider: 'opencode-console-jev', model: 'text-embedding-zen-1' },
+    },
+  })
+  assert.equal(migrated.enabled, true)
+  assert.equal(migrated.egress_consent, true)
+  assert.deepEqual(migrated.selection, {
+    mode: 'explicit',
+    provider: 'opencode-go-jev',
+    model: 'gemini-decision-2',
+  })
+  assert.deepEqual(migrated.enabled_candidates, candidates)
+  assert.deepEqual(migrated.routes.J1, {
+    mode: 'explicit',
+    provider: 'opencode-console-jev',
+    model: 'text-embedding-zen-1',
+  })
+
+  const auto = explainUserDecisionRouterAutoSelection(
+    {
+      schema_version: 3,
+      enabled: true,
+      selection: { mode: 'auto' },
+      egress_consent: true,
+      enabled_candidates: [{ provider: 'opencode-go-jev', model: 'gemini-decision-2' }],
+      routes: {},
+    },
+    [{ provider: 'opencode-go-jev', model: 'gemini-decision-2' }],
+  )
+  assert.deepEqual(auto, {
+    outcome: 'single',
+    reason: 'SINGLE_ELIGIBLE_CANDIDATE',
+    count: 1,
+    candidate: { provider: 'opencode-go-jev', model: 'gemini-decision-2' },
+  })
+})
+
+test('malformed model IDs and unauthorized providers fail closed to local-only', () => {
+  const badConfigs = [
+    { provider: 'opencode-go-jev', model: '' },
+    { provider: 'opencode-go-jev', model: ' gemini-decision-2' },
+    { provider: 'opencode-go-jev', model: 'gemini/../decision' },
+    { provider: 'opencode-go-jev', model: 'gemini//decision' },
+    { provider: 'opencode-go-jev', model: 'a'.repeat(161) },
+    { provider: 'openai', model: 'gpt-6-luna-decisions' },
+    { provider: 'openai-decisions', model: 'gpt-6-luna-decisions' },
+  ]
+  for (const selection of badConfigs) {
+    assert.deepEqual(
+      migrateUserDecisionRouterConfig({
+        schema_version: 3,
+        enabled: true,
+        selection: { mode: 'explicit', ...selection },
+        egress_consent: true,
+        enabled_candidates: [selection],
+        routes: {},
+      }),
+      DEFAULT_USER_DECISION_ROUTER_CONFIG,
+      `expected fail-closed for ${selection.provider}/${selection.model}`,
+    )
+  }
+  assert.equal(DEFAULT_USER_DECISION_ROUTER_CONFIG.enabled, false)
+  assert.equal(DEFAULT_USER_DECISION_ROUTER_CONFIG.egress_consent, false)
+  assert.deepEqual(DEFAULT_USER_DECISION_ROUTER_CONFIG.selection, { mode: 'local' })
 })

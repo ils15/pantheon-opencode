@@ -85,6 +85,8 @@ export function updateUserDecisionRouterConfig(
   update: unknown,
 ): UserDecisionRouterConfig
 export function isUserDecisionRouterEnabled(config: unknown): boolean
+export function isValidDecisionRouterModelId(model: unknown): boolean
+export function isKnownDecisionRouterCandidate(value: unknown): boolean
 export function normalizeDecisionProviderId(provider: string): string
 export function resolveSelectionForDecisionType(
   config: unknown,
