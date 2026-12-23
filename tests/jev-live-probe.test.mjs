@@ -35,7 +35,15 @@ test('route resolver refuses disabled, implicit, and unsupported selections', ()
     () =>
       resolveConfiguredRoute({
         enabled: true,
-        selection: { mode: 'explicit', provider: 'openrouter-jev', model: 'unknown' },
+        selection: { mode: 'explicit', provider: 'openrouter-jev', model: 'invalid model/../bad' },
+      }),
+    /unknown or unsupported selection/,
+  )
+  assert.throws(
+    () =>
+      resolveConfiguredRoute({
+        enabled: true,
+        selection: { mode: 'explicit', provider: 'openai-decisions', model: 'gpt-6-luna' },
       }),
     /unknown or unsupported selection/,
   )

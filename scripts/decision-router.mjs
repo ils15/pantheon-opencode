@@ -32,7 +32,6 @@ import {
   DECISION_ROUTER_MODELS,
   diffDecisionRouterSurfaces,
   inspectTypesafeHostProvider,
-  isKnownDecisionRouterCandidate,
   isValidDecisionRouterModelId,
   provisionCloudflareHostProvider,
   provisionTypesafeHostProvider,
@@ -984,7 +983,11 @@ function parseUsdMicros(value) {
 }
 
 function isKnownCandidate(provider, model) {
-  return isKnownDecisionRouterCandidate({ provider, model })
+  return (
+    typeof provider === 'string' &&
+    Object.hasOwn(DECISION_ROUTER_MODELS, provider) &&
+    isValidDecisionRouterModelId(model)
+  )
 }
 
 function isMonth(value) {
