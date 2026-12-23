@@ -136,7 +136,7 @@ slash.
 
 | Superfície | O que faz |
 |---|---|
-| `/pantheon-settings` | O painel de configuração: **Gates**, **Decisão**, **Preset**, **TUI**, **Autonomia**, **Segurança J1**, **Atualizações**, **Changelog**, **Doctor**, **Sobre**. A aba J1 é apenas status (modo/limiar vêm de env e são lidos na inicialização); **Autonomia** também lista metas persistidas e agendamentos somente leitura. |
+| `/pantheon-settings` | O painel de configuração: **Gates**, **Decisão**, **Preset**, **TUI**, **Autonomia**, **Segurança J1**, **Atualizações**, **Changelog**, **Doctor**, **Sobre**. A aba J1 é apenas status (modo/limiar vêm de env e são lidos na inicialização); **Autonomia** também lista agendamentos somente leitura. |
 | `/pantheon-model` | Overrides de modelo por agente (veja abaixo). |
 | `/pantheon-vision` | Modo de visão, modelo de visão e fallback de ferramenta (veja abaixo). |
 | `/pantheon-audit` | Auditoria em três camadas: varredura heurística → revisão profunda da Themis → OWASP Top 10. |

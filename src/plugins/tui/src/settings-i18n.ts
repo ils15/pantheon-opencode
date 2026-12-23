@@ -145,34 +145,6 @@ export const I18N = {
     },
   },
   autonomy: {
-    groupGoalLoop: {
-      en: 'Goal loop (multi-turn session auto-continuation)',
-      pt: 'Execução Contínua (Goal Loop)',
-    },
-    goalLoopName: {
-      en: 'Goal loop',
-      pt: 'Loop contínuo',
-    },
-    goalLoopNote: {
-      en: 'auto-continues multi-turn tasks when session goes idle · applies after OpenCode restart',
-      pt: 'continua tarefas de múltiplos passos automaticamente · requer reinício',
-    },
-    maxContinuationsName: {
-      en: 'Max continuations',
-      pt: 'Limite de turnos',
-    },
-    maxContinuationsNote: {
-      en: '1..200 — safety ceiling to prevent runaway tasks',
-      pt: '1..200 — teto de segurança contra tarefas infinitas',
-    },
-    cooldownName: {
-      en: 'Cooldown (ms)',
-      pt: 'Intervalo (ms)',
-    },
-    cooldownNote: {
-      en: 'delay between autonomous turns (min 1000ms)',
-      pt: 'tempo de espera entre turnos autônomos (mín 1000ms)',
-    },
     groupBudgets: {
       en: 'Decision budgets (applies live per gated call)',
       pt: 'Orçamento Jev (teto financeiro de proteção)',
@@ -220,26 +192,6 @@ export const I18N = {
     humanNote: {
       en: 'high-risk & destructive operations (J1 gate)',
       pt: 'ações de alto risco e destrutivas (portão de segurança J1)',
-    },
-    groupGoalsPersisted: {
-      en: 'Persisted Goals (read-only · on disk)',
-      pt: 'Metas Persistentes (somente leitura · em disco)',
-    },
-    persistedGoalsName: {
-      en: 'Persisted goals',
-      pt: 'Metas persistentes',
-    },
-    runnerLiveName: {
-      en: 'Runner live state',
-      pt: 'Estado ao vivo do runner',
-    },
-    runnerLiveValue: {
-      en: 'in-memory (not read)',
-      pt: 'em memória (não lido)',
-    },
-    goalConfigNote: {
-      en: 'config value (rows above) · applies after OpenCode restart',
-      pt: 'valor de configuração (linhas acima) · vale após reiniciar o OpenCode',
     },
     groupSchedules: {
       en: 'Schedules (read-only · .pantheon/schedules.json)',

@@ -62,7 +62,7 @@ Evidência: `tests/pantheon/auto-permissions.test.ts` (23/23) e
 | ID | Mudança |
 |---|---|
 | A2 | Removida a flag obsoleta `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS` dos scripts do pacote e dos docs EN/pt-BR; sessões nativas v2.6 e o `ctx.session.*` do step runner passam a ser documentados. |
-| A3 | Corrigida a defasagem de docs (`docs/opencode.md` goal-loop real, nota de instalação `plugin.use` v2.5.0, comentário `//overrides`), adicionada linha honesta de 2.6.0 na tabela de evidências de compatibilidade e uma fronteira 2.6.0 em `scripts/release-gates.mjs` e no workflow de release, além do host smoke local (`scripts/host-acceptance-smoke.mjs`). |
+| A3 | Corrigida a defasagem de docs (nota de instalação `plugin.use` v2.5.0, comentário `//overrides`), adicionada linha honesta de 2.6.0 na tabela de evidências de compatibilidade e uma fronteira 2.6.0 em `scripts/release-gates.mjs` e no workflow de release, além do host smoke local (`scripts/host-acceptance-smoke.mjs`). |
 | A4 | **Precedência de console workspace config:** o Pantheon só altera IDs do roster, preserva agentes desconhecidos e o default do host, e mantém o system object/`SystemPart` e a string de policy append-only. `draft.default('zeus')` só é definido quando o roster inclui `zeus` **e** (o getter não reporta default **ou** existe marcador de instalação nova). Os docs dizem honestamente que hosts stock sem introspecção não recebem o default (defina `default_agent` manualmente); a limpeza de `LEGACY_AGENT_IDS` é a única exceção. Testes: `console-precedence` 12/12, `plugin-contract` 149/149. |
 | A5 | **Compaction payload fail-safe:** novo `src/pantheon/compaction-payload.ts` lê ambos os carriers de ID, valida toda a forma e é no-op total em payload malformado, Fold ou compaction idle. O canary shape-only é controlado por env (`PANTHEON_COMPACTION_CANARY=1`). A TUI não inventa mais fallback de 200k e mostra "limite de contexto indisponível" com honestidade. Os caps de contexto estão documentados em [Configurações](SETTINGS.md) §4: Claude 432k auto-compact 367.2k, OpenAI 500k/272k, opt-outs e `limit.context`. Testes: `compaction-failsafe` 5/5, `tui-cockpit` 24/24. |
 | A6 | **OpenTUI 0.9.18** (`@opentui/core`/`@opentui/solid`, solid-js 1.9.12 mantido) e **prefs da TUI namespaced** (`tui-prefs:<workspaceID\|directory>`) com migração one-shot da chave legada e cache por namespace. `check:tui-dist` passa. |
@@ -94,8 +94,8 @@ Todas são feature-detectadas e têm fallback funcional em hosts antigos:
   Mode; veja [Code Mode](../reference/code-mode.md).
 - **B5 — `tool.call` de contexto + `session.interrupt`.** `host-native-actions.ts`
   chama tools do host pelo contexto de execução quando disponível e interrompe
-  sessões com fallback de abort; o step runner e o goal loop usam isso. Testes:
-  `host-native-actions` 13/13.
+  sessões com fallback de abort; o step runner usa isso. Testes:
+  `host-native-actions`.
 - **B6 — MCP skills do host.** O contrato (`io.modelcontextprotocol/skills`,
   `skills/list`, `skills/get`, digest sha256) foi verificado offline contra o
   binário local v2.6.0 e implementado **opt-in** via `PANTHEON_MCP_SKILLS=1`

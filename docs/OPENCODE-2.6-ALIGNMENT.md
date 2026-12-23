@@ -60,7 +60,7 @@ Evidence: `tests/pantheon/auto-permissions.test.ts` (23/23) and
 | ID | Change |
 |---|---|
 | A2 | Removed the obsolete `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS` flag from package scripts and EN/pt-BR docs; native sessions v2.6 and the step runner's `ctx.session.*` are documented instead. |
-| A3 | Fixed documentation drift (`docs/opencode.md` goal-loop runner, `plugin.use` v2.5.0 install note, `//overrides` comment), added an honest 2.6.0 row to the compatibility evidence table and a 2.6.0 boundary to `scripts/release-gates.mjs` and the release workflow, and added the local host smoke (`scripts/host-acceptance-smoke.mjs`). |
+| A3 | Fixed documentation drift (`plugin.use` v2.5.0 install note, `//overrides` comment), added an honest 2.6.0 row to the compatibility evidence table and a 2.6.0 boundary to `scripts/release-gates.mjs` and the release workflow, and added the local host smoke (`scripts/host-acceptance-smoke.mjs`). |
 | A4 | **Console workspace config precedence:** Pantheon only mutates roster IDs, preserves unknown agents and the host default, and keeps the system object/`SystemPart` and append-only policy string. `draft.default('zeus')` is set only when the roster includes `zeus` **and** (the getter reports no default **or** a fresh-install marker is present). Docs state honestly that stock hosts without introspection will not get the default set (set `default_agent` manually); `LEGACY_AGENT_IDS` cleanup is the one exception. Tests: `console-precedence` 12/12, `plugin-contract` 149/149. |
 | A5 | **Compaction payload fail-safe:** new `src/pantheon/compaction-payload.ts` parses both ID carriers, validates the full shape, and is a complete no-op on malformed payloads, Fold, or idle compactions. Shape-only canary is env-gated (`PANTHEON_COMPACTION_CANARY=1`). The TUI no longer invents a 200k fallback and shows an honest "context limit unavailable". Context caps are documented in [Settings](SETTINGS.md) §4: Claude 432k auto-compact 367.2k, OpenAI 500k/272k, opt-outs, and `limit.context`. Tests: `compaction-failsafe` 5/5, `tui-cockpit` 24/24. |
 | A6 | **OpenTUI 0.9.18** (`@opentui/core`/`@opentui/solid`, solid-js 1.9.12 kept) and **namespaced TUI preferences** (`tui-prefs:<workspaceID\|directory>`) with a one-shot migration from the legacy key and a per-namespace cache. `check:tui-dist` passes. |
@@ -91,8 +91,8 @@ All are feature-detected with a working fallback on older hosts:
   [Code Mode](reference/code-mode.md).
 - **B5 — Context `tool.call` + `session.interrupt`.** `host-native-actions.ts`
   calls host tools through the execution context where available and interrupts
-  sessions with an abort fallback; the step runner and goal loop use it.
-  Tests: `host-native-actions` 13/13.
+  sessions with an abort fallback; the step runner uses it.
+  Tests: `host-native-actions`.
 - **B6 — MCP skills from the host.** The contract (`io.modelcontextprotocol/skills`,
   `skills/list`, `skills/get`, sha256 digest) was verified offline against the
   local v2.6.0 binary and implemented **opt-in** via `PANTHEON_MCP_SKILLS=1` in

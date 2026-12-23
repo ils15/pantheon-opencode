@@ -24,7 +24,7 @@ import {
   DECISION_EGRESS_ACTION,
   decisionPermissionSource,
 } from '../../src/pantheon/local-decision-egress-gate.ts'
-import { TODO_CONTINUATION_PROMPT } from '../../src/pantheon/todo-enforcer.ts'
+import { recordStrategyRunSafe } from '../../src/pantheon/strategy-store.ts'
 import type { HookResult } from '../../src/plugins/hook-runner.ts'
 
 type Registration = { dispose: () => Promise<void> }
@@ -139,7 +139,6 @@ async function main(): Promise<void> {
     getHostAutomationsBridgeForTests,
     getHostAutomationsProbeLoggedForTests,
     getUnsupportedFeatures,
-    resetV2IdleEnforcerForTests,
     setV2ShellRunnerForTests,
     v2Dispose,
   } = await import('../../src/plugin.ts')
@@ -394,7 +393,7 @@ async function main(): Promise<void> {
     // anonymous casts it replaced do not come back.
     assert.match(pluginSource, /interface HostPluginContext extends PluginContext/)
     assert.match(pluginSource, /function hostDomains\(context: PluginContext\): HostPluginContext/)
-    // Ten call sites: installV2TodoEnforcer, registerV2Tools, subscribeV2Events,
+    // Nine call sites: registerV2Tools, subscribeV2Events,
     // registerV2SessionHooks, registerV2ToolHooks, registerV2PermissionHook,
     // bounded-read preparation, Phase 7's compaction hook, the setup
     // flow's one-shot Jev runtime build (Phase 5, threaded to the tool
@@ -403,7 +402,7 @@ async function main(): Promise<void> {
     // cast). New host-domain reads must continue to use this declaration.
     assert.equal(
       (pluginSource.match(/hostDomains\(context\)/g) ?? []).length,
-      10,
+      9,
       'every host-domain read must go through hostDomains(context)',
     )
     assert.doesNotMatch(
@@ -1687,7 +1686,6 @@ async function main(): Promise<void> {
   })
 
   test('P9 reads the measured compaction carrier and leaves the payload identical', async () => {
-    resetV2IdleEnforcerForTests()
     // Isolated location root: the compaction handler loads playbook context
     // from the shared pantheon root, so an ambient .pantheon/playbooks in the
     // checkout (written by an earlier suite) must not leak into this payload.
@@ -2192,48 +2190,33 @@ async function main(): Promise<void> {
     ])
   })
 
-  test('event subscription delivers session idle and v2Dispose aborts its stream', async () => {
-    const deliveredSessionIDs: string[] = []
-    const expectedSessionID = 'ses-contract-event'
+  test('event subscription delivers session events and v2Dispose aborts its stream', async () => {
+    const sessionID = 'ses-contract-event'
     let signal: AbortSignal | undefined
     let streamClosed = false
     let streamFinished!: () => void
     const finished = new Promise<void>((resolve) => {
       streamFinished = resolve
     })
-    let idleDelivered!: () => void
+    let handled!: () => void
     const delivered = new Promise<void>((resolve) => {
-      idleDelivered = resolve
+      handled = resolve
     })
+    // Delivery is observed through a real handler: `session.deleted` drops the
+    // read-only registration.
+    syncReadOnlySession(readOnlyRegistry, sessionID, 'apollo')
 
-    // Delivery is observed through the REAL enforcer the V2 entry now builds:
-    // `onSessionIdle` dispatches to the constructed enforcer, whose first
-    // action is the todo lookup. A hand-injected enforcer would hide exactly
-    // the wiring under test.
-    resetV2IdleEnforcerForTests()
     await plugin.setup(
       makeBaseContext({
-        session: {
-          hook: async () => ({ dispose: async () => {} }),
-          todo: async (input: { path: { id: string } }) => {
-            deliveredSessionIDs.push(input.path.id)
-            idleDelivered()
-            return []
-          },
-          messages: async () => [],
-          children: async () => [],
-          promptAsync: async () => ({}),
-        },
         event: {
           subscribe: ({ signal: subscribedSignal }: { signal: AbortSignal }) => {
             signal = subscribedSignal
             return {
               async *[Symbol.asyncIterator]() {
                 try {
-                  yield {
-                    type: 'session.idle',
-                    properties: { sessionID: expectedSessionID },
-                  }
+                  yield { type: 'session.deleted', properties: { sessionID } }
+                  // Pulled again only after the first event was handled.
+                  handled()
                   await new Promise<void>((resolve) => {
                     if (subscribedSignal.aborted) {
                       resolve()
@@ -2253,13 +2236,74 @@ async function main(): Promise<void> {
     )
     await delivered
 
-    assert.deepEqual(deliveredSessionIDs, [expectedSessionID])
+    assert.equal(readOnlyRegistry.has(sessionID), false, 'the event reached its handler')
     assert.equal(signal?.aborted, false, 'subscription remains active before disposal')
     assert.equal(streamClosed, false, 'event stream remains open until disposal')
     v2Dispose()
     assert.equal(signal?.aborted, true, 'v2Dispose aborts the event subscription')
     await finished
     assert.equal(streamClosed, true, 'event iterator exits after the disposal signal')
+  })
+
+  test('an old goal_loop option is ignored: setup succeeds and nothing continues the session', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'pantheon-old-goal-loop-'))
+    const sessionID = 'ses_old_goal_loop'
+    const goals = join(root, '.pantheon', 'goals')
+    mkdirSync(goals, { recursive: true })
+    writeFileSync(
+      join(goals, `${sessionID}.json`),
+      JSON.stringify({
+        id: `goal-loop:${sessionID}`,
+        sessionID,
+        objective: 'Legacy loop objective',
+        status: 'in_progress',
+        createdAt: 1,
+        updatedAt: 1,
+        continuationCount: 0,
+      }),
+    )
+    const prompts: string[] = []
+    const record = (name: string) => async () => {
+      prompts.push(name)
+      return {}
+    }
+    let handled!: () => void
+    const delivered = new Promise<void>((resolve) => {
+      handled = resolve
+    })
+    try {
+      await plugin.setup(
+        makeBaseContext({
+          options: { goal_loop: { enabled: true, maxContinuations: 5, cooldownMs: 1000 } },
+          location: { directory: root },
+          session: {
+            hook: async () => ({ dispose: async () => {} }),
+            todo: async () => [{ content: 'pending work', status: 'pending' }],
+            messages: async () => [],
+            children: async () => [],
+            prompt: record('prompt'),
+            promptAsync: record('promptAsync'),
+            synthetic: record('synthetic'),
+          },
+          event: {
+            subscribe: () => ({
+              async *[Symbol.asyncIterator]() {
+                yield { type: 'session.idle', properties: { sessionID } }
+                yield { type: 'session.execution.succeeded', data: { sessionID } }
+                handled()
+              },
+            }),
+          },
+        }) as never,
+      )
+      await delivered
+      await new Promise((resolve) => setImmediate(resolve))
+      assert.deepEqual(prompts, [])
+      assert.equal(getUnsupportedFeatures().includes('idle-todo-enforcer'), false)
+    } finally {
+      v2Dispose()
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   // ─── P7 sink wiring (Phase 4c) ──────────────────────────────────────
@@ -2324,7 +2368,6 @@ async function main(): Promise<void> {
         data: { sessionID: 'ses_p7_telemetry' },
       })
       try {
-        resetV2IdleEnforcerForTests()
         await plugin.setup(makeBaseContext({ event: { subscribe: stream.subscribe } }) as never)
         await stream.processed
 
@@ -2357,7 +2400,6 @@ async function main(): Promise<void> {
         data: { sessionID: 'ses_p7_enabled_off' },
       })
       try {
-        resetV2IdleEnforcerForTests()
         await plugin.setup(makeBaseContext({ event: { subscribe: stream.subscribe } }) as never)
         await stream.processed
 
@@ -2595,89 +2637,6 @@ async function main(): Promise<void> {
     })
   })
 
-  // ─── Idle todo enforcer ────────────────────────────────────────────
-  //
-  // setup constructs the shared board + todo enforcer (when the host
-  // session domain exposes the methods the enforcer needs). These drive
-  // `plugin.setup`, assert the enforcer it builds, and prove `session.idle`
-  // reaches a real enforcer (a prompt is injected) instead of a no-op.
-
-  console.log('\n🤖 Idle Todo Enforcer Tests')
-
-  /** The four session methods the enforcer client needs, with recorders. */
-  function idleSessionDomain(options: {
-    todos?: Array<{ content?: string; status: string; id?: string }>
-    onPrompt?: (body: Record<string, unknown>) => void
-  }): Record<string, unknown> {
-    return {
-      hook: async () => ({ dispose: async () => {} }),
-      todo: async () => options.todos ?? [],
-      messages: async () => [],
-      children: async () => [],
-      promptAsync: async (input: { body: Record<string, unknown> }) => {
-        options.onPrompt?.(input.body)
-        return {}
-      },
-    }
-  }
-
-  test('plugin.setup constructs the idle enforcer when the session domain supports it', async () => {
-    resetV2IdleEnforcerForTests()
-    const context = makeBaseContext({ session: idleSessionDomain({}) })
-    // Markers accumulate process-wide; assert this setup added nothing.
-    const markersBefore = getUnsupportedFeatures().slice()
-    await plugin.setup(context as never)
-    const markersAfter = getUnsupportedFeatures()
-    assert.ok(
-      markersBefore.includes('idle-todo-enforcer') || !markersAfter.includes('idle-todo-enforcer'),
-      'a supporting session domain must not mark the enforcer reduction',
-    )
-  })
-
-  test('session.idle reaches the enforcer and injects a continuation prompt', async () => {
-    resetV2IdleEnforcerForTests()
-    const prompts: Array<Record<string, unknown>> = []
-    const sessionID = 'ses-v2-idle-enforcer'
-    let idleDelivered!: () => void
-    const delivered = new Promise<void>((resolve) => {
-      idleDelivered = resolve
-    })
-    await plugin.setup(
-      makeBaseContext({
-        session: idleSessionDomain({
-          todos: [{ content: 'Finish the parity work', status: 'pending' }],
-          onPrompt: (body) => {
-            prompts.push(body)
-            idleDelivered()
-          },
-        }),
-        event: {
-          subscribe: (_options: { signal: AbortSignal }) => ({
-            async *[Symbol.asyncIterator]() {
-              yield { type: 'session.idle', properties: { sessionID } }
-            },
-          }),
-        },
-      }) as never,
-    )
-    await delivered
-    v2Dispose()
-
-    assert.equal(prompts.length, 1, 'one idle with pending todos must inject exactly one prompt')
-    const parts = prompts[0]?.parts as Array<{ type: string; text: string }> | undefined
-    assert.equal(parts?.[0]?.text, TODO_CONTINUATION_PROMPT)
-  })
-
-  test('a host without the session methods yields no enforcer (declared reduction)', async () => {
-    resetV2IdleEnforcerForTests()
-    const context = makeBaseContext({})
-    await plugin.setup(context as never)
-    assert.ok(
-      getUnsupportedFeatures().includes('idle-todo-enforcer'),
-      'the reduction must be reported, not silent',
-    )
-    resetV2IdleEnforcerForTests()
-  })
   // ─── Registry leak: session.deleted (S3) ────────────────────────────
 
   test('session.deleted drops the read-only registration instead of leaking it', async () => {
@@ -2998,7 +2957,7 @@ async function main(): Promise<void> {
   test('V2 registers the self-sufficient tools including the local advisory router', async () => {
     const registered = await registerToolsThroughHostMock()
     // The goal tools are file-backed (`<workdir>/.pantheon/goals` in
-    // native-memory-tools.ts): they need no GoalStore client, GoalLoopClient
+    // native-memory-tools.ts): they need no loop client
     // or BackgroundJobBoard, so this surface registers them outright. They
     // were once listed as a reduction (`goal-tools`) while the tools were in
     // fact registered — the marker is gone; do not re-add it without removing
@@ -4283,47 +4242,58 @@ async function main(): Promise<void> {
 
   console.log('\n🧩 V1 Parity Tests (compaction context, vision history, shell hooks)')
 
-  test('the compaction hook appends the V1 compaction-context blocks to payload.system', async () => {
-    resetV2IdleEnforcerForTests()
-    const sessionID = 'ses-v2-compaction' // cspell:disable-line
+  test('the compaction hook appends the compaction-context blocks to payload.system', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'pantheon-compaction-context-'))
     let compactionHandler: ((event: unknown) => void | Promise<void>) | undefined
-    await plugin.setup(
-      makeBaseContext({
-        session: {
-          // The enforcer needs the todo listing; that is what makes V1's
-          // `<todo_context>` block constructible on V2 at all.
-          ...idleSessionDomain({
-            todos: [{ content: 'Ship the V2 parity fixes', status: 'in_progress' }],
-          }),
-          hook: async (name: string, handler: (event: unknown) => void | Promise<void>) => {
-            if (name === 'compaction') compactionHandler = handler
-            return { dispose: async () => {} }
+    try {
+      const recorded = recordStrategyRunSafe(root, {
+        strategyId: 'brontes:typescript',
+        agent: 'brontes',
+        success: false,
+        taskType: 'typescript',
+        stepKey: 'step-1',
+        errorClass: 'test-failure',
+        summary: 'missing targeted slice',
+        stack: 'typescript',
+      })
+      assert.equal(recorded.playbook?.applied, true, JSON.stringify(recorded))
+      await plugin.setup(
+        makeBaseContext({
+          location: { directory: root },
+          session: {
+            hook: async (name: string, handler: (event: unknown) => void | Promise<void>) => {
+              if (name === 'compaction') compactionHandler = handler
+              return { dispose: async () => {} }
+            },
           },
-        },
-      }) as never,
-    )
-    assert.equal(typeof compactionHandler, 'function')
+        }) as never,
+      )
+      assert.equal(typeof compactionHandler, 'function')
 
-    // The host's compaction payload: the id lives on `session.id`, and the
-    // only text sink is `system`.
-    const payload = {
-      session: { id: sessionID },
-      agent: 'zeus',
-      system: [{ type: 'text', text: 'existing system prompt' }],
-      messages: [],
+      // The host's compaction payload: the id lives on `session.id`, and the
+      // only text sink is `system`.
+      const payload = {
+        session: { id: 'ses-v2-compaction' }, // cspell:disable-line
+        agent: 'zeus',
+        system: [{ type: 'text', text: 'existing system prompt' }],
+        messages: [],
+      }
+      await compactionHandler?.(payload)
+      const system = payload.system as Array<{ type: string; text: string }>
+      const appended = system.slice(1).map((part) => part.text)
+      assert.ok(
+        appended.some((text) => text.includes('<pantheon-context')),
+        'the preservation directive must be injected',
+      )
+      assert.ok(
+        appended.some((text) => text.includes('<playbook_context')),
+        'curated rules must reach the summarized context',
+      )
+      assert.equal(system[0]?.text, 'existing system prompt', 'the host system prompt is kept')
+    } finally {
+      v2Dispose()
+      rmSync(root, { recursive: true, force: true })
     }
-    await compactionHandler?.(payload)
-    const system = payload.system as Array<{ type: string; text: string }>
-    const appended = system.slice(1).map((part) => part.text)
-    assert.ok(
-      appended.some((text) => text.includes('<pantheon-context')),
-      'the preservation directive must be injected — V1 does it from experimental.session.compacting',
-    )
-    assert.ok(
-      appended.some((text) => text.includes('Ship the V2 parity fixes')),
-      'pending todos must reach the summarized context (<todo_context>)',
-    )
-    assert.equal(system[0]?.text, 'existing system prompt', 'the host system prompt is kept')
   })
 
   test('the context hook replaces image parts with the V1 placeholder text', async () => {

@@ -4,7 +4,7 @@
  * The V2 seed (`src/pantheon/unsupported.mjs`) is what install and `doctor`
  * show a migrating user, and what the plugin itself appends to at runtime. It
  * had drifted: it listed only the adapter's scope choices while four V1
- * behaviours (Zeus read guard, idle continuation, compaction context, tool
+ * behaviours (Zeus read guard, compaction context, tool
  * ceiling, todo restore, delegation audit) were missing from the V2 surface with
  * no marker at all.
  *
@@ -68,26 +68,6 @@ const MECHANISMS: readonly Mechanism[] = [
     v2: /zeusReadGuard\(/,
   },
   {
-    id: 'idle-dispatch (#265)',
-    // CONDITIONAL, not ported: the call site exists, but it can only reach an
-    // enforcer the measured host cannot construct (see the enforcer entry).
-    // Marking this "ported" would claim idle continuation works on every V2
-    // install, which is exactly the overstatement #267 exists to stop.
-    state: 'conditional',
-    v1: /idleDispatcher\.onIdle\(/,
-    v2: /enforcer\.onIdle\(/,
-    seed: 'idle-todo-enforcer',
-  },
-  {
-    id: 'idle-todo-enforcer (#265)',
-    state: 'conditional',
-    // The V1 enforcer is constructed from `client.session`; V2 builds the same
-    // class only when the host's session domain exposes the four methods.
-    v1: /new TodoEnforcer\(/,
-    v2: /new TodoEnforcer\(/,
-    seed: 'idle-todo-enforcer',
-  },
-  {
     id: 'compaction-context (#266)',
     state: 'ported',
     v1: /buildCompactionContext\(/,
@@ -132,18 +112,6 @@ const MECHANISMS: readonly Mechanism[] = [
     v1: /handleToolCeilingEvent\(/,
     v2: /handleToolCeilingEvent\(/,
     seed: 'tool-ceiling',
-  },
-  {
-    id: 'goal-loop (continuation runner)',
-    state: 'ported',
-    // PR6 (v2.8.0): `GoalLoopRunner` (`goal-loop-runner.ts`) now consumes
-    // `maxContinuations`/`cooldownMs` and ticks on the host-verified
-    // `session.execution.succeeded` signal (never `session.idle`). Setup
-    // constructs it when `goal_loop.enabled` and the event loop forwards
-    // that one event type to it — so the `goal-loop` seed entry is gone.
-    // DISTINCT from `goal-tools` (the four `pantheon_goal_*` tools), whose
-    // registration was never the missing piece; the LOOP was.
-    v2: /new GoalLoopRunner\(/,
   },
   {
     id: 'todo-restore (#266)',

@@ -129,7 +129,7 @@ no CLI flags to remember: every surface below is a slash command.
 
 | Surface | What it does |
 |---|---|
-| `/pantheon-settings` | The configuration panel: **Gates**, **Decision**, **Preset**, **TUI**, **Autonomy**, **J1 Safety**, **Updates**, **Changelog**, **Doctor**, **About**. The J1 tab is status-only (mode/threshold are env-configured and read at startup); Autonomy also lists persisted goals and read-only schedules. |
+| `/pantheon-settings` | The configuration panel: **Gates**, **Decision**, **Preset**, **TUI**, **Autonomy**, **J1 Safety**, **Updates**, **Changelog**, **Doctor**, **About**. The J1 tab is status-only (mode/threshold are env-configured and read at startup); Autonomy also lists read-only schedules. |
 | `/pantheon-model` | Per-agent model overrides (deprecated front-end — prefer `/pantheon-settings` → **Models** or the `pantheon_model` tool; still works, see below). |
 | `/pantheon-vision` | Vision mode, vision model, and tool fallback (see below). |
 | `/pantheon-audit` | Three-layer audit: heuristic scan → Themis deep review → OWASP Top 10. |

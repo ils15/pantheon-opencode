@@ -3,8 +3,8 @@
  * tool's `execute()`.
  *
  * Extracted from `delegation.ts` (Fase 2 of the delegate removal) so the
- * surviving structural tools (cost-command, model-command, goal-loop) no
- * longer depend on the delegation module. Pure type — zero runtime code.
+ * surviving structural tools (cost-command, model-command) no longer
+ * depend on the delegation module. Pure type — zero runtime code.
  *
  * @module tool-context
  */

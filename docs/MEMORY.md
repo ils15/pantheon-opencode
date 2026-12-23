@@ -209,8 +209,8 @@ imported with `INSERT OR IGNORE` (existing rows always win), and the legacy
 Python databases are first materialized as those same files by
 `legacy-store-migration.mjs`. Source files are never deleted or rewritten by
 migration, and writes still mirror to them, so rolling back to the previous
-release loses nothing. GoalStore session goals (`.pantheon/goals/<sessionID>.json`,
-a different record shape owned by the goal loop) are never imported,
+release loses nothing. Files left by the removed goal loop
+(`.pantheon/goals/<sessionID>.json`, a different record shape) are never imported,
 surfaced as manual goals, or overwritten.
 
 > **DEPRECATED (legacy Python servers):** `src/mcp/memory_mcp.py` and
@@ -239,6 +239,10 @@ Python persistence surface diverges in both:
   description?, clear_description?)`, and `goal_done(goal_id,
   expected_version)`. Canonical agent frontmatter grants this MCP set only
   to Zeus; all other agents are denied it.
+
+A manual goal is a record. It does not start another turn. To keep a session
+working until an objective is met, use OpenCode's `/goal <objective>`; see
+[Working until a goal is met](opencode.md#working-until-a-goal-is-met).
 
 Do not pass ids to the DEPRECATED Python surface: a canonical `id` names a
 `manual_goals` row (mirrored to a JSON file), while a Python `goal_id` names
