@@ -41,6 +41,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **plugin** — Code Mode calls `tools.memory.store(...)` instead of `tools.memory_store(...)`; tool ids, permission rules and hooks stay the same
 - **plugin** — `todowrite` and `memory_search` show their signature up front, so using them no longer needs a `search` first
 - **tui** — the sidebar recognizes the namespaced Code Mode calls
+- **agents** — each Pantheon agent lists and loads only the bundled skills it is granted; Apollo's prompt is about 4,900 characters shorter
+- **agents** — your own skills are never hidden, you can still invoke any skill, and a `skill` allow rule in your config wins
+
+### Fixed
+- **plugin** — skill descriptions with an apostrophe are no longer cut, as in `agent-forge`
+- **plugin** — loading a bundled skill no longer puts its frontmatter in the conversation
 
 ## [v2.10.0] - 2026-12-22
 

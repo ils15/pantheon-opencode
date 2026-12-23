@@ -38273,6 +38273,7 @@ function transformAgents(draft) {
       }
     } catch {
     }
+    const bundledSkills = bundledSkillIds();
     for (const [id, def] of Object.entries(provisioned)) {
       if (!seenIds.has(id) && typeof draft.update === "function") {
         try {
@@ -38296,6 +38297,7 @@ function transformAgents(draft) {
                 req.body.reasoning_effort = def.reasoning_effort;
               }
             }
+            denyUngrantedSkills(current.permissions, def.skills, bundledSkills);
             const override = rosterOverrides[canonicalAgentName(id)];
             if (override) {
               applyModelOverride(current, override);
@@ -38584,18 +38586,15 @@ function resolveCanonicalSkillsDir() {
   }
   return void 0;
 }
-function parseSkillFrontmatter(content, fallbackId) {
-  let name = fallbackId;
-  let description = `Pantheon ${fallbackId} skill`;
-  const fmMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-  const yaml = fmMatch?.[1];
-  if (yaml) {
-    const nameMatch = yaml.match(/^name:\s*["']?([^"'\r\n]+)["']?/m);
-    if (nameMatch?.[1]) name = nameMatch[1].trim();
-    const descMatch = yaml.match(/^description:\s*["']?([^"'\r\n]+)["']?/m);
-    if (descMatch?.[1]) description = descMatch[1].trim();
+function bundledSkillIds() {
+  return [...scanInstalledSkills(activeHostWorkspaceDir ?? process.cwd()).values()].filter((skill) => skill.scope === "internal").map((skill) => skill.id);
+}
+function denyUngrantedSkills(permissions, granted, bundled) {
+  if (!Array.isArray(permissions) || !Array.isArray(granted)) return;
+  for (const id of bundled) {
+    if (granted.includes(id)) continue;
+    permissions.push({ action: "skill", resource: id, effect: "deny" });
   }
-  return { name, description };
 }
 function transformSkills(draft) {
   const skillsDir = resolveCanonicalSkillsDir();
@@ -38616,14 +38615,16 @@ function transformSkills(draft) {
         if (!existsSync35(skillMdPath)) continue;
         try {
           if (typeof editor.get === "function" && editor.get(skillId)) continue;
-          const content = readFileSync33(skillMdPath, "utf8");
-          const { name, description } = parseSkillFrontmatter(content, skillId);
+          const raw = readFileSync33(skillMdPath, "utf8");
+          const { name, description } = extractSkillMetadata(raw, skillId);
           editor.add({
             id: skillId,
             name,
             description,
             path: skillMdPath,
-            content
+            // The host's own loader passes the body only; the frontmatter is
+            // already carried by the fields above.
+            content: raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n+/, "")
           });
         } catch {
         }
