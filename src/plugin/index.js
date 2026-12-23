@@ -19615,6 +19615,7 @@ var DECISION_ROUTER_MODELS = Object.freeze({
     "jev-1.16",
     "jev-1.14",
     "gemini-decision-1",
+    "gemini-decision-2",
     "gpt-6-luna-decision"
   ]),
   "opencode-console-jev": Object.freeze([
@@ -19809,12 +19810,22 @@ function normalizeRoutes(value) {
   }
   return result;
 }
-function isKnownCandidate(value) {
+var MODEL_ID_PATTERN = /^[A-Za-z0-9~][A-Za-z0-9._/:~-]{0,159}$/;
+function isValidDecisionRouterModelId(model) {
+  if (typeof model !== "string") return false;
+  if (model.length === 0 || model.length > 160 || model.trim() !== model) return false;
+  if (model.includes("..") || model.includes("//")) return false;
+  return MODEL_ID_PATTERN.test(model);
+}
+function isKnownDecisionRouterCandidate(value) {
   if (!isPlainObject2(value) || typeof value.provider !== "string" || typeof value.model !== "string") {
     return false;
   }
   const provider = normalizeDecisionProviderId(value.provider);
-  return userCandidateProviders.has(provider) && DECISION_ROUTER_MODELS[provider].includes(value.model);
+  return userCandidateProviders.has(provider) && isValidDecisionRouterModelId(value.model);
+}
+function isKnownCandidate(value) {
+  return isKnownDecisionRouterCandidate(value);
 }
 function candidateKey(provider, model) {
   return `${provider}/${model}`;

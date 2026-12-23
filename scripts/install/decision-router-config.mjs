@@ -41,6 +41,7 @@ export const DECISION_ROUTER_MODELS = Object.freeze({
     'jev-1.16',
     'jev-1.14',
     'gemini-decision-1',
+    'gemini-decision-2',
     'gpt-6-luna-decision',
   ]),
   'opencode-console-jev': Object.freeze([
@@ -598,7 +599,31 @@ function normalizeRoutes(value) {
   return result
 }
 
-function isKnownCandidate(value) {
+const MODEL_ID_PATTERN = /^[A-Za-z0-9~][A-Za-z0-9._/:~-]{0,159}$/
+
+/**
+ * Structural validator for decision/embedding model IDs served by OpenCode Go,
+ * OpenCode Zen (Console), or OpenRouter. The host is the authority on model
+ * existence, so the migrator must not reject newly added models with
+ * `NO_ELIGIBLE_CANDIDATE` just because they are absent from the curated list.
+ * @param {unknown} model
+ * @returns {boolean}
+ */
+export function isValidDecisionRouterModelId(model) {
+  if (typeof model !== 'string') return false
+  if (model.length === 0 || model.length > 160 || model.trim() !== model) return false
+  if (model.includes('..') || model.includes('//')) return false
+  return MODEL_ID_PATTERN.test(model)
+}
+
+/**
+ * True when `{ provider, model }` targets a supported decision-router provider
+ * with a structurally valid model ID. `DECISION_ROUTER_MODELS` remains the
+ * curated suggestion list, not a closed allowlist that drops live Go/Zen models.
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isKnownDecisionRouterCandidate(value) {
   if (
     !isPlainObject(value) ||
     typeof value.provider !== 'string' ||
@@ -607,9 +632,11 @@ function isKnownCandidate(value) {
     return false
   }
   const provider = normalizeDecisionProviderId(value.provider)
-  return (
-    userCandidateProviders.has(provider) && DECISION_ROUTER_MODELS[provider].includes(value.model)
-  )
+  return userCandidateProviders.has(provider) && isValidDecisionRouterModelId(value.model)
+}
+
+function isKnownCandidate(value) {
+  return isKnownDecisionRouterCandidate(value)
 }
 
 function candidateKey(provider, model) {
