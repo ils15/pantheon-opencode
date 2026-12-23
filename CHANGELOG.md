@@ -13,6 +13,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+### Fixed
+- **pantheon** — startup cleanup moves skills, agents and commands that share a bundled name to `.pantheon/backups` instead of deleting them
+- **pantheon** — when that backup cannot be made, the file now stays where it is
+
 ## [v2.10.0] - 2026-12-22
 
 ### 🆕 What's New

@@ -1520,8 +1520,8 @@ function parseArgs(input) {
   return { path: filePath, offset, limit };
 }
 function isWithin(root, target) {
-  const relative9 = path.relative(root, target);
-  return relative9 === "" || !relative9.startsWith(`..${path.sep}`) && relative9 !== ".." && !path.isAbsolute(relative9);
+  const relative10 = path.relative(root, target);
+  return relative10 === "" || !relative10.startsWith(`..${path.sep}`) && relative10 !== ".." && !path.isAbsolute(relative10);
 }
 function sensitivePath(relativePath) {
   const components = relativePath.split("/").map((component) => component.toLowerCase());
@@ -4217,7 +4217,7 @@ import {
   writeFileSync as writeFileSync6,
   writeSync as writeSync2
 } from "node:fs";
-import { basename as basename5, dirname as dirname10, join as join19, relative as relative2, resolve as resolve14, sep as sep7 } from "node:path";
+import { basename as basename5, dirname as dirname10, join as join19, relative as relative3, resolve as resolve14, sep as sep7 } from "node:path";
 
 // src/pantheon/delegation-policy.ts
 var PANTHEON_AGENTS = /* @__PURE__ */ new Set([
@@ -8660,7 +8660,7 @@ import {
   statSync as statSync4,
   writeFileSync as writeFileSync3
 } from "node:fs";
-import { basename as basename3, dirname as dirname9, isAbsolute as isAbsolute4, join as join14, resolve as resolve10 } from "node:path";
+import { basename as basename3, dirname as dirname9, isAbsolute as isAbsolute4, join as join14, relative as relative2, resolve as resolve10 } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 // src/pantheon/install-guard.mjs
@@ -10269,8 +10269,7 @@ function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
         for (const sub of ["agents", "agent", "prompts"]) {
           const candidate = join14(dir, sub, agentFile);
           if (existsSync11(candidate) && isPantheonMarkdown(candidate)) {
-            if (!dryRun) rmSync3(candidate, { force: true });
-            staleFilesDeleted.push(candidate);
+            backupOrKeepPath(candidate, dir, staleFilesDeleted, dryRun);
           }
         }
       }
@@ -10278,8 +10277,7 @@ function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
         for (const sub of ["agents", "agent", "prompts"]) {
           const candidate = join14(dir, sub, agentFile);
           if (existsSync11(candidate) && isPantheonMarkdown(candidate)) {
-            if (!dryRun) rmSync3(candidate, { force: true });
-            staleFilesDeleted.push(candidate);
+            backupOrKeepPath(candidate, dir, staleFilesDeleted, dryRun);
           }
         }
       }
@@ -10287,8 +10285,7 @@ function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
         for (const sub of ["commands", "command"]) {
           const candidate = join14(dir, sub, cmdFile);
           if (existsSync11(candidate) && isPantheonMarkdown(candidate)) {
-            if (!dryRun) rmSync3(candidate, { force: true });
-            staleFilesDeleted.push(candidate);
+            backupOrKeepPath(candidate, dir, staleFilesDeleted, dryRun);
           }
         }
       }
@@ -10296,23 +10293,20 @@ function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
         for (const sub of ["commands", "command"]) {
           const candidate = join14(dir, sub, cmdFile);
           if (existsSync11(candidate) && isPantheonMarkdown(candidate)) {
-            if (!dryRun) rmSync3(candidate, { force: true });
-            staleFilesDeleted.push(candidate);
+            backupOrKeepPath(candidate, dir, staleFilesDeleted, dryRun);
           }
         }
       }
       for (const instr of LEGACY_INSTRUCTION_FILES) {
         const candidate = join14(dir, "instructions", instr);
         if (existsSync11(candidate)) {
-          if (!dryRun) rmSync3(candidate, { force: true });
-          staleFilesDeleted.push(candidate);
+          backupOrKeepPath(candidate, dir, staleFilesDeleted, dryRun);
         }
       }
       for (const skillId of CANONICAL_SKILL_IDS) {
         const skillDir = join14(dir, "skills", skillId);
         if (existsSync11(skillDir) && !lstatSync(skillDir).isSymbolicLink() && existsSync11(join14(skillDir, "SKILL.md"))) {
-          if (!dryRun) rmSync3(skillDir, { recursive: true, force: true });
-          staleFilesDeleted.push(skillDir);
+          backupOrKeepPath(skillDir, dir, staleFilesDeleted, dryRun);
         }
       }
       const routingCandidate = join14(dir, "routing.yml");
@@ -10320,8 +10314,7 @@ function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
         try {
           const routingContent = readFileSync10(routingCandidate, "utf8");
           if (/pantheon|zeus:|athena:|apollo:/i.test(routingContent)) {
-            if (!dryRun) rmSync3(routingCandidate, { force: true });
-            staleFilesDeleted.push(routingCandidate);
+            backupOrKeepPath(routingCandidate, dir, staleFilesDeleted, dryRun);
           }
         } catch {
         }
@@ -10644,7 +10637,10 @@ function collectLegacyOpenCodeCacheInstalls(homeDir, env) {
   }
   return found;
 }
-function backupAndRemovePath(target, backupScopeRoot, deleted, dryRun = false) {
+function backupOrKeepPath(target, backupScopeRoot, deleted, dryRun = false) {
+  return backupAndRemovePath(target, backupScopeRoot, deleted, dryRun, true);
+}
+function backupAndRemovePath(target, backupScopeRoot, deleted, dryRun = false, requireBackup = false) {
   if (!existsSync11(target)) return false;
   const tagged = resolve10(target);
   if (dryRun) {
@@ -10657,11 +10653,18 @@ function backupAndRemovePath(target, backupScopeRoot, deleted, dryRun = false) {
     const backupDir = join14(backupScopeRoot, ".pantheon", "backups", `legacy-migration-${stamp}`);
     mkdirSync6(backupDir, { recursive: true, mode: 448 });
     chmodSync(backupDir, 448);
-    renameSync2(target, join14(backupDir, basename3(target)));
+    const inScope = relative2(resolve10(backupScopeRoot), tagged);
+    const outside = inScope === "" || inScope.startsWith("..") || isAbsolute4(inScope);
+    const backupPath = join14(backupDir, outside ? basename3(target) : inScope);
+    mkdirSync6(dirname9(backupPath), { recursive: true, mode: 448 });
+    renameSync2(target, backupPath);
     moved = true;
   } catch {
   }
-  if (!moved) rmSync3(target, { recursive: true, force: true });
+  if (!moved) {
+    if (requireBackup) return false;
+    rmSync3(target, { recursive: true, force: true });
+  }
   deleted.push(tagged);
   return true;
 }
@@ -15577,7 +15580,7 @@ async function autoRollbackStep(cwd, step, baselineTree, force) {
   const current = await captureGitCheckpoint(cwd, recoveryKey);
   if (!current.ok || !current.treeHash) return { ok: false, skipped: "no_recovery_snapshot" };
   if (!force) {
-    const own = new Set(step.mutatedFiles.map((file) => relative2(cwd, resolve14(cwd, file))));
+    const own = new Set(step.mutatedFiles.map((file) => relative3(cwd, resolve14(cwd, file))));
     const changed = await changedCheckpointPaths(cwd, baselineTree, current.treeHash);
     const files = changed.filter((file) => !own.has(file));
     if (files.length > 0) return { ok: false, skipped: "unattributed_changes", files };
@@ -18870,7 +18873,7 @@ import {
   unlinkSync as unlinkSync4,
   writeFileSync as writeFileSync7
 } from "node:fs";
-import { isAbsolute as isAbsolute5, parse, relative as relative3, resolve as resolve16, sep as sep8 } from "node:path";
+import { isAbsolute as isAbsolute5, parse, relative as relative4, resolve as resolve16, sep as sep8 } from "node:path";
 function assertNoSymlinkAncestors(filePath, { includeLeaf = true } = {}) {
   const absolute = resolve16(filePath);
   const root = parse(absolute).root;
@@ -21189,7 +21192,7 @@ function createEnforcementGuard(input) {
 // src/pantheon/edit-guardrails.ts
 import { execFile as execFile5 } from "node:child_process";
 import { existsSync as existsSync20, readFileSync as readFileSync21 } from "node:fs";
-import { dirname as dirname13, extname, relative as relative4, resolve as resolve19 } from "node:path";
+import { dirname as dirname13, extname, relative as relative5, resolve as resolve19 } from "node:path";
 import { promisify as promisify5 } from "node:util";
 
 // src/pantheon/j1-approvals.ts
@@ -22009,7 +22012,7 @@ function parseGitDiffChangedLines(diffText) {
   return changed;
 }
 async function resolveChangedLinesVsHead(projectRoot, absFile, runner) {
-  const rel = relative4(projectRoot, absFile);
+  const rel = relative5(projectRoot, absFile);
   if (!rel || rel.startsWith("..")) return null;
   const tracked = await runner("git", ["ls-files", "--error-unmatch", rel], {
     cwd: projectRoot,
@@ -22111,7 +22114,7 @@ async function runPostEditLint(filePath, options = {}) {
   const ext = extname(absFile).toLowerCase();
   const projectRoot = findProjectRoot(absFile, options.cwd ?? process.cwd());
   const runner = options.runner ?? defaultExecRunner;
-  const rel = relative4(projectRoot, absFile) || absFile;
+  const rel = relative5(projectRoot, absFile) || absFile;
   let linterName = "";
   let diagnostics = [];
   if (JS_TS_EXTS.has(ext)) {
@@ -22377,7 +22380,7 @@ function createReadEnhancer() {
 import { execFile as execFile6, spawn } from "node:child_process";
 import { existsSync as existsSync21, readFileSync as readFileSync22 } from "node:fs";
 import { createConnection } from "node:net";
-import { basename as basename7, dirname as dirname14, extname as extname2, join as join23, relative as relative5, resolve as resolve20 } from "node:path";
+import { basename as basename7, dirname as dirname14, extname as extname2, join as join23, relative as relative6, resolve as resolve20 } from "node:path";
 import { pathToFileURL as pathToFileURL2 } from "node:url";
 import { promisify as promisify6 } from "node:util";
 var execFileAsync6 = promisify6(execFile6);
@@ -22738,7 +22741,7 @@ function findNearestTsConfig(filePath, stopDir) {
 }
 function parseTscOutput(output, absFile, cwd) {
   const items = [];
-  const targetRel = relative5(cwd, absFile).replace(/\\/g, "/");
+  const targetRel = relative6(cwd, absFile).replace(/\\/g, "/");
   const targetBase = basename7(absFile);
   const TSC_LINE_RE = /^(.+?)\((\d+),(\d+)\):\s+(error|warning)\s+(TS\d+):\s+(.+)$/;
   for (const rawLine of output.split(/\r?\n/)) {
@@ -22781,7 +22784,7 @@ function parsePyrightJson(output, absFile) {
   }
 }
 function formatDiagnosticsBlock(absFile, cwd, items) {
-  const rel = relative5(cwd, absFile) || basename7(absFile);
+  const rel = relative6(cwd, absFile) || basename7(absFile);
   const shown = items.slice(0, MAX_DIAGNOSTICS);
   const lines = shown.map(
     (d) => `  ${rel}:${d.line}:${d.column} ${d.severity}${d.code ? ` ${d.code}` : ""}: ${d.message}`
@@ -22809,7 +22812,7 @@ async function runPostEditDiagnostics(filePath, options = {}) {
         timeoutMs
       });
       getSharedBus().emit("lsp:diagnostics", {
-        file: relative5(cwd, absFile) || absFile,
+        file: relative6(cwd, absFile) || absFile,
         source: "lsp-stdio",
         count: lspItems.length,
         errors: lspItems.filter((d) => d.severity === "error").length,
@@ -22827,7 +22830,7 @@ async function runPostEditDiagnostics(filePath, options = {}) {
         timeoutMs
       });
       getSharedBus().emit("lsp:diagnostics", {
-        file: relative5(cwd, absFile) || absFile,
+        file: relative6(cwd, absFile) || absFile,
         source: "lsp-tcp",
         count: tcpItems.length,
         errors: tcpItems.filter((d) => d.severity === "error").length,
@@ -22856,7 +22859,7 @@ async function runPostEditDiagnostics(filePath, options = {}) {
       const items = parseTscOutput(`${res.stdout}
 ${res.stderr}`, absFile, cwd);
       getSharedBus().emit("lsp:diagnostics", {
-        file: relative5(cwd, absFile) || absFile,
+        file: relative6(cwd, absFile) || absFile,
         source: "typescript",
         count: items.length,
         errors: items.filter((d) => d.severity === "error").length,
@@ -22870,7 +22873,7 @@ ${res.stderr}`, absFile, cwd);
       const res = await runner(pyrightBin, ["--outputjson", absFile], { cwd, timeoutMs });
       const items = parsePyrightJson(res.stdout, absFile);
       getSharedBus().emit("lsp:diagnostics", {
-        file: relative5(cwd, absFile) || absFile,
+        file: relative6(cwd, absFile) || absFile,
         source: "pyright",
         count: items.length,
         errors: items.filter((d) => d.severity === "error").length,
@@ -23656,8 +23659,8 @@ function isMissing(error) {
   return MISSING_CODES.has(errorCode(error));
 }
 function isWithin2(root, target) {
-  const relative9 = path3.relative(root, target);
-  return relative9 === "" || !relative9.startsWith(`..${path3.sep}`) && relative9 !== ".." && !path3.isAbsolute(relative9);
+  const relative10 = path3.relative(root, target);
+  return relative10 === "" || !relative10.startsWith(`..${path3.sep}`) && relative10 !== ".." && !path3.isAbsolute(relative10);
 }
 function resolveExistingPrefix(absolute) {
   let cursor = path3.resolve(absolute);
@@ -23683,8 +23686,8 @@ function resolveExistingPrefix(absolute) {
   return void 0;
 }
 function toGuardForm(resolvedAbsolute, rootReal) {
-  const relative9 = isWithin2(rootReal, resolvedAbsolute) ? path3.relative(rootReal, resolvedAbsolute) : resolvedAbsolute;
-  return relative9.split(path3.sep).join("/");
+  const relative10 = isWithin2(rootReal, resolvedAbsolute) ? path3.relative(rootReal, resolvedAbsolute) : resolvedAbsolute;
+  return relative10.split(path3.sep).join("/");
 }
 function canonicalProjectRoot(projectRoot) {
   try {
@@ -23722,7 +23725,7 @@ function createGuardPathResolver(projectRoot) {
 var import_paths = __toESM(require_paths(), 1);
 import { constants as constants3, existsSync as existsSync23, realpathSync as realpathSync12 } from "node:fs";
 import { open as open3 } from "node:fs/promises";
-import { isAbsolute as isAbsolute7, join as join25, relative as relative6, resolve as resolve22, sep as sep10 } from "node:path";
+import { isAbsolute as isAbsolute7, join as join25, relative as relative7, resolve as resolve22, sep as sep10 } from "node:path";
 import { DatabaseSync as DatabaseSync4 } from "node:sqlite";
 var GUI_RPC_ID = "pantheon.bridge";
 var GUI_RPC_METHODS = Object.freeze([
@@ -24068,7 +24071,7 @@ function isAllowedArtifactFilePath(normalized) {
   return import_paths.ARTIFACT_FILE_EXTENSIONS.some((extension) => lower.endsWith(extension));
 }
 function resolvedWorkspaceRelativePath(workspaceReal, resolved) {
-  const rel = relative6(workspaceReal, resolved);
+  const rel = relative7(workspaceReal, resolved);
   if (rel.length === 0 || rel === ".." || rel.startsWith(`..${sep10}`) || isAbsolute7(rel)) {
     return void 0;
   }
@@ -33655,7 +33658,7 @@ function createAgentForgeTool(fallbackDir) {
 
 // src/pantheon/ast-tools.ts
 import { readdirSync as readdirSync10, readFileSync as readFileSync30, statSync as statSync10, writeFileSync as writeFileSync13 } from "node:fs";
-import { extname as extname3, join as join37, relative as relative7, resolve as resolve29 } from "node:path";
+import { extname as extname3, join as join37, relative as relative8, resolve as resolve29 } from "node:path";
 var SKIP_DIRS = /* @__PURE__ */ new Set([".git", "node_modules", ".pantheon", ".venv", "dist", "build"]);
 var SUPPORTED_EXTS = /* @__PURE__ */ new Set([
   ".ts",
@@ -33962,7 +33965,7 @@ function createAstTools(fallbackDir) {
         const files = collectFiles(targetAbs);
         const results = [];
         for (const f of files) {
-          const rel = relative7(resolve29(cwd), f).replace(/\\/g, "/") || f;
+          const rel = relative8(resolve29(cwd), f).replace(/\\/g, "/") || f;
           for (const m of findAstMatchesInFile(f, rel, pattern)) {
             results.push({
               file: m.file,
@@ -34037,7 +34040,7 @@ function createAstTools(fallbackDir) {
         const previews = [];
         let totalReplacements = 0;
         for (const f of files) {
-          const rel = relative7(resolve29(cwd), f).replace(/\\/g, "/") || f;
+          const rel = relative8(resolve29(cwd), f).replace(/\\/g, "/") || f;
           const spans = findAstMatchesInFile(f, rel, pattern);
           if (spans.length === 0) continue;
           const original = readFileSync30(f, "utf8");
@@ -34078,7 +34081,7 @@ function createAstTools(fallbackDir) {
 // src/pantheon/codemap-tools.ts
 import { createHash as createHash15 } from "node:crypto";
 import { existsSync as existsSync30, mkdirSync as mkdirSync18, readdirSync as readdirSync11, readFileSync as readFileSync31, realpathSync as realpathSync14, statSync as statSync11 } from "node:fs";
-import { extname as extname4, join as join38, relative as relative8, resolve as resolve30, sep as sep13 } from "node:path";
+import { extname as extname4, join as join38, relative as relative9, resolve as resolve30, sep as sep13 } from "node:path";
 import { DatabaseSync as DatabaseSync6 } from "node:sqlite";
 var IGNORED_DIRS = /* @__PURE__ */ new Set([
   ".git",
@@ -34409,7 +34412,7 @@ function createCodemapTools(fallbackDir) {
             const ext = extname4(filePath).toLowerCase();
             const lang = SUPPORTED_EXT_LANG[ext];
             if (!lang) continue;
-            const relFile = relative8(canonicalRoot, filePath).replace(/\\/g, "/");
+            const relFile = relative9(canonicalRoot, filePath).replace(/\\/g, "/");
             const content = readFileSync31(filePath, "utf8");
             const hash = createHash15("sha256").update(content).digest("hex");
             const existing = db.prepare("SELECT hash FROM code_files WHERE path = ?").get(relFile);
@@ -34439,7 +34442,7 @@ function createCodemapTools(fallbackDir) {
             ).run(relFile, hash, lang, nowIso);
             indexed += 1;
           }
-          const pruned = st.isFile() ? 0 : pruneMissingFilesInScope(db, canonicalRoot, relative8(canonicalRoot, targetPath));
+          const pruned = st.isFile() ? 0 : pruneMissingFilesInScope(db, canonicalRoot, relative9(canonicalRoot, targetPath));
           return jsonResult7({
             ok: true,
             indexed,
