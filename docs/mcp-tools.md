@@ -39,9 +39,8 @@ The default server, `pantheon-mcp` (`src/mcp/pantheon-mcp-server.mjs`), accepts 
 | `persistence_list` | `namespace` | Yes |
 | `execute_code_script` | `script, args?` | No |
 | `approve_code_script` | `script` | No |
-| `vision_describe` | `image_path, prompt?` | No |
 
-`vision_describe` does not analyze images on this server. It answers that the native plugin tool must be used.
+This is what `--server all` serves. Image analysis is not in it: `--server pantheon-vision` alone still serves `vision_describe` (`image_path, prompt?`), which only answers that the native plugin tool must be used.
 
 ### pantheon-resources (read-only)
 

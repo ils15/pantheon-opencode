@@ -13,6 +13,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+### Changed
+- **mcp** — every bridge server tells the host what it is for, instead of being listed by a bare name
+- **mcp** — `--server all` no longer serves `vision_describe`, which could only answer that the OpenCode native tool must be used
+- **docs** — with the plugin installed, only `pantheon-resources` and `pantheon-code-mode` are worth registering; the rest duplicate native tools
+
 ## [v2.10.0] - 2026-12-22
 
 ### 🆕 What's New

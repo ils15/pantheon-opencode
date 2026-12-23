@@ -15,7 +15,7 @@
 
 ## 1. `~/.hermes/config.yaml` (`mcp_servers`)
 
-Pantheon exports the `pantheon-mcp` binary (`./src/mcp/pantheon-mcp-server.mjs`), which speaks JSON-RPC 2.0 over stdio and serves all five Pantheon MCP servers with `--server all`.
+Pantheon exports the `pantheon-mcp` binary (`./src/mcp/pantheon-mcp-server.mjs`), which speaks JSON-RPC 2.0 over stdio and serves the Pantheon memory, persistence, code-mode and resources servers from one process with `--server all`.
 
 Add this to `~/.hermes/config.yaml`:
 
@@ -49,7 +49,7 @@ Notes:
 - Read-only tools carry the MCP `readOnlyHint` annotation, which clients may use to tell lookups from writes. It is a hint, not access control.
 - Run `code_index` once per repository, and again after large changes, before relying on `code_query` or `code_neighbors`.
 - The agent catalog, routing rules and Deepwork files are MCP resources (`pantheon://agents`, `pantheon://routing`, `pantheon://deepwork/{slug}`). Hermes exposes them through its own resource utilities.
-- Image analysis is not available over this bridge: `vision_describe` only answers that the native plugin tool must be used. Send images to a coding session with `opencode run --file <image>`.
+- Image analysis is not available over this bridge. Send images to a coding session with `opencode run --file <image>`.
 - If `pantheon-opencode` is not installed globally on `PATH`, replace `command: pantheon-mcp` with `command: node` and prepend `/path/to/pantheon-opencode/src/mcp/pantheon-mcp-server.mjs` to `args`.
 
 ---

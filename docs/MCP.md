@@ -99,6 +99,13 @@ copy.
 Pantheon does not write this shape for you. Add a server and its agent-side
 grant by hand when you want MCP tools in a session.
 
+With the plugin installed, these two are the only servers worth adding. The
+plugin already registers the memory, code-map, checkpoint, goal and vision tools
+natively, on the same store, so `pantheon-memory`, `pantheon-persistence` and
+`pantheon-vision` would list them twice (only the three `persistence_*` key-value
+tools are MCP-only). Each registered server is also
+its own Node process, about 52 MB of memory (measured on Node 26.4, Linux).
+
 ```json
 {
   "mcp": {
@@ -252,7 +259,7 @@ bounds, and migration of an existing database.
 ## pantheon-vision
 
 The Node bridge serves only `vision_describe`, which answers that the native
-plugin tool must be used. Everything below describes the DEPRECATED Python server.
+plugin tool must be used. `--server all` leaves it out. Everything below describes the DEPRECATED Python server.
 
 Three tools: `vision_describe(path, prompt?, session_id?)`,
 `vision_ocr(path, session_id?)`, and `vision_analyze(path, session_id?)`.
