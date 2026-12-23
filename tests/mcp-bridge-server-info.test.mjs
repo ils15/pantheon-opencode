@@ -66,3 +66,43 @@ test('bridge serverInfo.version equals package.json version over stdio', () => {
   assert.ok(Array.isArray(toolsResp?.result?.tools), 'tools/list must return a tools array')
   assert.ok(toolsResp.result.tools.length > 0, 'tools/list must be non-empty')
 })
+
+function rpc(server, ...requests) {
+  const input = requests
+    .map((request, i) => JSON.stringify({ jsonrpc: '2.0', id: i + 1, ...request }))
+    .join('\n')
+  const result = spawnSync(process.execPath, [MCP_SERVER_SCRIPT, '--server', server], {
+    cwd: ROOT,
+    input: `${input}\n`,
+    encoding: 'utf8',
+    timeout: 30_000,
+  })
+  assert.equal(result.status, 0, result.stderr)
+  return result.stdout
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line).result)
+}
+
+test('every server says what it is for in its initialize instructions', () => {
+  for (const server of [
+    'pantheon-resources',
+    'pantheon-memory',
+    'pantheon-persistence',
+    'pantheon-code-mode',
+    'pantheon-vision',
+    'all',
+  ]) {
+    const [init] = rpc(server, { method: 'initialize', params: {} })
+    assert.ok(init.instructions, `${server} has no instructions`)
+    assert.ok(init.instructions.length <= 200, `${server} instructions cost every prompt`)
+  }
+  const [unknown] = rpc('constructor', { method: 'initialize', params: {} })
+  assert.equal('instructions' in unknown, false)
+})
+
+test('all leaves out the vision stub that only works inside OpenCode', () => {
+  const names = (server) => rpc(server, { method: 'tools/list' })[0].tools.map((tool) => tool.name)
+  assert.equal(names('all').includes('vision_describe'), false)
+  assert.deepEqual(names('pantheon-vision'), ['vision_describe'])
+})
