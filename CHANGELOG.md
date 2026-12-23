@@ -13,6 +13,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+## [v2.11.1] - 2026-12-23
+
+### 🆕 What's New
+- **OpenCode Go & Zen model compatibility** — accepts all valid decision and embedding model IDs, including `gemini-decision-2` on Go
+- **Desktop Cockpit task graph** — adds List, Tree, Cards and truthful Timeline views for subagents plus Execution Waves
+
+### Added
+- **tui** — Desktop Cockpit **Runs & Subagents** switcher (**List | Tree | Cards | Timeline**) with cycle-safe tree, depth cards, and truthful timeline fallback (#626)
+- **tui** — Desktop Cockpit **Team & Flow** **Execution Waves** bands rendering `graph.waves`, `ready`, `unplaced`, `cycles` and `dangling` markers (#626)
+- **tui** — `sessions.js` preserves `parentId`, reads optional real-only telemetry (`created`, `tokens` from `Session.usage`, `elapsedMs`), and exports cycle-safe `buildWorkerTree` (#626)
+
+### Fixed
+- **config** — decision-router migrator, CLI and probe now validate Go/Zen/OpenRouter model IDs structurally instead of rejecting valid models with `NO_ELIGIBLE_CANDIDATE` (#627)
+- **config** — added `gemini-decision-2` to `opencode-go-jev` while keeping egress off by default and rejecting malformed IDs, legacy `jev` CLI alias, and direct `openai` (#627)
+
 ## [v2.11.0] - 2026-12-23
 
 ### 🆕 What's New
