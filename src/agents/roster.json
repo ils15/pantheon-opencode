@@ -395,7 +395,7 @@
         "pantheon_jev_decide": "allow",
         "pantheon_skill_search": "allow",
         "pantheon_deepwork": "allow",
-        "pantheon_agent_forge": "allow",
+        "pantheon_agent_forge": "ask",
         "pantheon_board": "allow",
         "pantheon_step_ledger": "allow",
         "pantheon_strategy": "allow",

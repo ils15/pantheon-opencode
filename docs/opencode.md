@@ -41,7 +41,9 @@ with zero external Python dependency, automatically available in any workspace v
   `pantheon_deepwork`, `pantheon_agent_forge` (including `detect_stack`), and `pantheon_skill_search`.
 - **Editing, LSP diagnostics, telemetry & routing:** `hashline_edit` (workspace-confined
   relative paths + post-edit TypeScript/Pyright/stdio + pooled TCP LSP proxy via `PANTHEON_LSP_TCP_ENDPOINTS`),
-  `shell`, `todowrite`/`todoread`, `pantheon_cost`, `pantheon_model`, and `pantheon_local_decision` (Zeus-only advisory selector).
+  `todowrite`/`todoread`, `pantheon_cost`, `pantheon_model`, and `pantheon_local_decision` (Zeus-only advisory selector).
+  `shell` is the host's own tool: Pantheon does not replace it. `hashline_edit` and
+  `ast_rewrite` ask the host for `edit` permission before writing, like the native `edit`.
 - **Native worktree orchestration & commands:** `ctx.worktree.transform` (`create`, `remove`,
   `list`) in `<project-parent>/.pantheon-worktrees/<repo>/<task>`, plus **8 server slash commands**
   and **4 interactive TUI commands** (`/pantheon-cockpit`, `/pantheon-artifacts`,

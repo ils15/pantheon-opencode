@@ -25,6 +25,7 @@ import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { isAbsolute, resolve, sep } from 'node:path'
 import { z } from 'zod'
 
+import type { EditPermissionGate } from '../host-edit-permission.ts'
 import { resolveToolCwd } from '../tool-context.ts'
 import { buildMismatchError, HASHLINE_REF_RE } from './core.ts'
 import { hashTag } from './xxhash.ts'
@@ -188,7 +189,7 @@ function validateEdits(
  * partially); on success returns the summary with `{firstChangedLine,
  * changedCount}` metadata.
  */
-export function createHashlineEditTool(fallbackDir?: string) {
+export function createHashlineEditTool(fallbackDir?: string, editPermission?: EditPermissionGate) {
   return {
     description:
       'Edit a file anchored by hashline refs (LINE#TAG) instead of raw line numbers. ' +
@@ -204,6 +205,9 @@ export function createHashlineEditTool(fallbackDir?: string) {
       const resolved = resolveFile(args.file, ctx, fallbackDir)
       if (!resolved.ok) return resolved.error
       const file = resolved.file
+
+      // Before the read: a mismatch error quotes file content.
+      await editPermission?.(ctx, resolveToolCwd(ctx, fallbackDir), [file])
 
       let original: string
       try {
