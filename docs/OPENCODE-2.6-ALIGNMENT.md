@@ -131,7 +131,7 @@ All are feature-detected with a working fallback on older hosts:
     and `docs/adr`; 512 KiB cap, resolved-realpath confinement, `nlink > 1`
     denial, and a TOCTOU-safe single-open read.
   - **Capabilities:** only `["network"]`. Server RPC is opt-in (`cockpitRpc: true`)
-    and **`server-write` is intentionally not declared** pending real Desktop
+    and **`server-rpc` is intentionally not declared** pending real Desktop
     v2.6.0 validation, so writes stay disabled by default.
   - **Server bridge:** `pantheon.bridge` is registered during plugin setup via
     `RpcDomain.register` (Phase 0.6, feature-detect, `dispose`). Methods:
@@ -232,7 +232,7 @@ Notes:
   the daily aggregate.
 - **C2:** optional NITs (plugin-contract mock with automation for the
   blocked-set invariant; timer armed during fire; RED evidence note).
-- **C1b:** declare `server-write` and enable writes only after Desktop v2.6.0
+- **C1b:** declare `server-rpc` and enable writes only after Desktop v2.6.0
   validation; keep duplicated artifact path constants in sync between client and
   server; `O_NOFOLLOW` fallback 0 and parent-directory race without `openat2`;
   `workspace_unavailable` 500 uses a generic client mapping; memory search is

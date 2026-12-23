@@ -50,6 +50,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **mcp** — every bridge server tells the host what it is for, instead of being listed by a bare name
 - **mcp** — `--server all` no longer serves `vision_describe`, which could only answer that the OpenCode native tool must be used
 - **docs** — with the plugin installed, only `pantheon-resources` and `pantheon-code-mode` are worth registering; the rest duplicate native tools
+- **tui** — the Desktop Cockpit now points to the `server-rpc` permission for its opt-in writes, not the broader `server-write`; neither is requested yet
 
 ## [v2.10.0] - 2026-12-22
 

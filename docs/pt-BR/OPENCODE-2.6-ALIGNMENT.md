@@ -137,7 +137,7 @@ Todas são feature-detectadas e têm fallback funcional em hosts antigos:
     `.pantheon/reports` e `docs/adr`; teto de 512 KiB, confinamento por realpath
     resolvido, negação com `nlink > 1` e leitura única TOCTOU-safe.
   - **Capabilities:** apenas `["network"]`. O RPC de servidor é opt-in
-    (`cockpitRpc: true`) e **`server-write` não é declarada de propósito**
+    (`cockpitRpc: true`) e **`server-rpc` não é declarada de propósito**
     enquanto a validação no Desktop v2.6.0 real estiver pendente, então
     escritas ficam desabilitadas por padrão.
   - **Bridge de servidor:** `pantheon.bridge` é registrado no setup do plugin
@@ -242,7 +242,7 @@ Notas:
   pode mostrar o agregado diário.
 - **C2:** NITs opcionais (mock do plugin-contract com automation para o
   invariante de bloqueio; timer armado durante o fire; nota de evidência RED).
-- **C1b:** declarar `server-write` e habilitar escritas só após validação no
+- **C1b:** declarar `server-rpc` e habilitar escritas só após validação no
   Desktop v2.6.0; manter em sincronia as constantes duplicadas de artefatos
   entre cliente e servidor; fallback 0 de `O_NOFOLLOW` e race de diretório-pai
   sem `openat2`; `workspace_unavailable` 500 usa mapeamento genérico no

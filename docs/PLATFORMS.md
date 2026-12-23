@@ -32,9 +32,10 @@ extension. All three share the same `opencode.json` (`plugins: ["pantheon-openco
   0.6 via `RpcDomain.register` with feature-detect (no-op on old hosts; dispose
   on teardown; methods `snapshot`, `postBoardMessage`, `saveSettings`,
   `runAction`). GUI RPC writes remain disabled by default: they require
-  explicit `cockpitRpc: true`, the host `server-write` capability (intentionally
+  explicit `cockpitRpc: true`, the host `server-rpc` capability (intentionally
   not declared in `plugin.toml` pending real Desktop v2.6.0 validation) and a
-  successful bridge probe. Host `server-write` approval is the only RPC gate
+  successful bridge probe. `server-rpc` covers only plugin RPC calls; the
+  broader `server-write` is never requested. Host `server-rpc` approval is the only RPC gate
   (no Pantheon-level auth; RPC IDs are host-global). Window preferences live in
   the host `Store` (`prefs`); server `saveSettings` persists a separate
   allowlisted copy (`tab`, `locale`, `full`) under plugin storage

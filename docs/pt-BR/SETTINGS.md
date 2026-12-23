@@ -12,11 +12,11 @@ reduzido e somente leitura (Psychoscript `src/plugins/tui/gui/plugin.toml`:
 abastecidos pelo envelope loopback `PANTHEON_COCKPIT=1` e artefatos confinados
 do workspace). O plugin pede apenas a capability `network` (o Desktop pede para habilitar o
 plugin e lista a capability), suficiente para o caminho loopback somente
-leitura; `server-write` fica intencionalmente omitida enquanto a validação no
+leitura; `server-rpc` fica intencionalmente omitida enquanto a validação no
 Desktop v2.6.0 real estiver pendente. O RPC de servidor `pantheon.bridge` é
 registrado no servidor (Fase 0.6, `RpcDomain.register`, feature-detect), mas
 escritas da GUI continuam desabilitadas por padrão e exigem `cockpitRpc: true`
-explícito, aprovação da capability `server-write` do host (o único portão RPC;
+explícito, aprovação da capability `server-rpc` do host (o único portão RPC;
 sem auth do Pantheon) e probe bem-sucedido. Prefs da janela usam o `Store` do
 host (`prefs`); o `saveSettings` do servidor grava uma cópia separada permitida
 em plugin storage `pantheon.gui.settings`. Artefatos são somente Markdown sob

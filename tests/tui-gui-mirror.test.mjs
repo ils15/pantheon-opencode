@@ -110,7 +110,7 @@ test('Psychoscript cockpit gates RPC writes behind explicit opt-in/probe and cap
   assert.match(manifestSrc, /^id = "pantheon"$/m)
   assert.match(manifestSrc, /^contract = "1\.22"$/m)
   assert.match(manifestSrc, /^capabilities = \["network"\]$/m)
-  assert.doesNotMatch(manifestSrc, /^capabilities = .*server-write/m)
+  assert.doesNotMatch(manifestSrc, /^capabilities = .*server-(?:write|rpc)/m)
   assert.match(
     manifestSrc,
     /pantheon\.bridge server RPC is registered server-side via RpcDomain\.register/,

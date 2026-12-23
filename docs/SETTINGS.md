@@ -11,11 +11,11 @@ Control Cockpit (`/pantheon-cockpit`)**, **`/pantheon-settings`**,
 `TitlebarItem`, `ComposerPill`, `SettingsPage`, Panel/commands/dialogs fed by
 the loopback `PANTHEON_COCKPIT=1` envelope and confined workspace artifacts).
 The plugin requests only the `network` capability (Desktop asks to enable the
-plugin and lists it), sufficient for the read-only loopback path; `server-write`
+plugin and lists it), sufficient for the read-only loopback path; `server-rpc`
 is intentionally omitted pending real Desktop v2.6.0 validation. The
 `pantheon.bridge` server RPC is registered server-side (Phase 0.6,
 `RpcDomain.register`, feature-detect), while GUI writes stay disabled by default
-and need explicit `cockpitRpc: true` plus host `server-write` approval (the only
+and need explicit `cockpitRpc: true` plus host `server-rpc` approval (the only
 RPC gate; no Pantheon-level auth) and a successful probe. Window prefs use the
 host `Store` (`prefs`); server `saveSettings` writes a separate allowlisted
 copy under plugin storage `pantheon.gui.settings`. Artifacts are Markdown-only
