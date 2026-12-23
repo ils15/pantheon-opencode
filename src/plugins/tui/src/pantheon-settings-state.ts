@@ -182,12 +182,6 @@ export const SETTINGS_BEHAVIORS: readonly SettingsBehavior[] = Object.freeze([
     description: 'Vague requests refined — silent adjust, >> full contract.',
   },
   {
-    id: 'gate-idle-todo-enforcer',
-    kind: 'runtime',
-    title: 'Idle todo enforcer',
-    description: 'Continues pending todos when a session goes idle.',
-  },
-  {
     id: 'gate-context-pruner',
     kind: 'runtime',
     title: 'Context pruner',

@@ -242,9 +242,8 @@ Expired checkpoints are filtered on reads, not automatically purged.
 Goal tools are Zeus-only because goals are session-scoped and cannot be read
 across sessions. Athena and Themis run in child sessions and cannot read Zeus's
 goal; as root they cannot create a goal in their own session because only Zeus
-has `goal_create`. Manual goals do not enable automatic continuation and do not
-replace the V1 `GoalStore`. See
-[Memory](MEMORY.md#manual-session-goals) for details.
+has `goal_create`. Manual goals do not enable automatic continuation;
+OpenCode's `/goal` does. See [Memory](MEMORY.md#manual-session-goals) for details.
 
 ---
 

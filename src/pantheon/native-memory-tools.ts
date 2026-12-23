@@ -567,7 +567,7 @@ export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2T
     {
       name: 'goal_create',
       description:
-        'Create a persistent manual session goal in the unified memory store (mirrored to .pantheon/goals; distinct from GoalStore session goals).',
+        'Create a persistent manual session goal in the unified memory store (mirrored to .pantheon/goals). It is a record only: it does not continue the session; the host /goal command does.',
       input: {
         type: 'object',
         additionalProperties: false,

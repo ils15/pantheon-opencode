@@ -88,6 +88,20 @@ New background jobs of this agent get aliases such as `bro-1` instead of `her-1`
   ever ran them. `spawn_ephemeral` with the old `counselor` role now needs
   `readOnly: true` to stay read-only. Code that imported those files from inside the package breaks.
 
+## The goal loop is gone
+
+Next release after 2.10. Pantheon no longer has its own goal loop or idle todo
+continuation. On OpenCode 2.x neither ever continued a session.
+
+- **Use OpenCode's `/goal <objective>` instead.** `pause`, `resume` and `clear`
+  control it. See [Working until a goal is met](opencode.md#working-until-a-goal-is-met).
+- **Nothing to change in your config.** An old `options.goal_loop`, a
+  `gate-idle-todo-enforcer` override and `PANTHEON_TODO_ENFORCER` are ignored. You
+  can delete them. `doctor` warns about the override until you do.
+- **The `goal_create`, `goal_get`, `goal_update` and `goal_done` tools stay.** They
+  record a goal; they do not continue the session.
+- Old `.pantheon/goals/<sessionID>.json` files are left in place and not read.
+
 ## The 2.3.0 floor
 
 `src/pantheon/install-guard.mjs` declares two floors:

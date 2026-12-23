@@ -128,34 +128,6 @@ const I18N = {
 		}
 	},
 	autonomy: {
-		groupGoalLoop: {
-			en: "Goal loop (multi-turn session auto-continuation)",
-			pt: "Execução Contínua (Goal Loop)"
-		},
-		goalLoopName: {
-			en: "Goal loop",
-			pt: "Loop contínuo"
-		},
-		goalLoopNote: {
-			en: "auto-continues multi-turn tasks when session goes idle · applies after OpenCode restart",
-			pt: "continua tarefas de múltiplos passos automaticamente · requer reinício"
-		},
-		maxContinuationsName: {
-			en: "Max continuations",
-			pt: "Limite de turnos"
-		},
-		maxContinuationsNote: {
-			en: "1..200 — safety ceiling to prevent runaway tasks",
-			pt: "1..200 — teto de segurança contra tarefas infinitas"
-		},
-		cooldownName: {
-			en: "Cooldown (ms)",
-			pt: "Intervalo (ms)"
-		},
-		cooldownNote: {
-			en: "delay between autonomous turns (min 1000ms)",
-			pt: "tempo de espera entre turnos autônomos (mín 1000ms)"
-		},
 		groupBudgets: {
 			en: "Decision budgets (applies live per gated call)",
 			pt: "Orçamento Jev (teto financeiro de proteção)"
@@ -203,26 +175,6 @@ const I18N = {
 		humanNote: {
 			en: "high-risk & destructive operations (J1 gate)",
 			pt: "ações de alto risco e destrutivas (portão de segurança J1)"
-		},
-		groupGoalsPersisted: {
-			en: "Persisted Goals (read-only · on disk)",
-			pt: "Metas Persistentes (somente leitura · em disco)"
-		},
-		persistedGoalsName: {
-			en: "Persisted goals",
-			pt: "Metas persistentes"
-		},
-		runnerLiveName: {
-			en: "Runner live state",
-			pt: "Estado ao vivo do runner"
-		},
-		runnerLiveValue: {
-			en: "in-memory (not read)",
-			pt: "em memória (não lido)"
-		},
-		goalConfigNote: {
-			en: "config value (rows above) · applies after OpenCode restart",
-			pt: "valor de configuração (linhas acima) · vale após reiniciar o OpenCode"
 		},
 		groupSchedules: {
 			en: "Schedules (read-only · .pantheon/schedules.json)",
@@ -944,12 +896,6 @@ const SETTINGS_BEHAVIORS = Object.freeze([
 		kind: "install",
 		title: "Prompt refinery skill",
 		description: "Vague requests refined — silent adjust, >> full contract."
-	},
-	{
-		id: "gate-idle-todo-enforcer",
-		kind: "runtime",
-		title: "Idle todo enforcer",
-		description: "Continues pending todos when a session goes idle."
 	},
 	{
 		id: "gate-context-pruner",
@@ -9193,25 +9139,6 @@ function resolvePromptHints(context, slotProps) {
 	for (const candidate of candidates) if (typeof candidate === "boolean") return candidate;
 	return true;
 }
-const DEFAULT_GOAL_LOOP_PREFS = {
-	enabled: false,
-	cooldownMs: 5e3,
-	maxContinuations: 25
-};
-const GOAL_LOOP_ENABLED_CYCLE = Object.freeze(["enabled", "disabled"]);
-const MAX_CONTINUATIONS_CYCLE = Object.freeze([
-	"10",
-	"25",
-	"50",
-	"100",
-	"200"
-]);
-const COOLDOWN_MS_CYCLE = Object.freeze([
-	"1000",
-	"2000",
-	"5000",
-	"10000"
-]);
 const DEFAULT_DECISION_BUDGETS = {
 	monthlyUsd: 5,
 	perDecisionUsd: .1
@@ -9243,54 +9170,6 @@ const PER_DECISION_USD_CYCLE = Object.freeze([
 function parseUsd(cell) {
 	const value = Number(cell.replace("$", ""));
 	return Number.isFinite(value) && value > 0 ? value : null;
-}
-function goalStatusLabel(statusText, isPt) {
-	if (!isPt) return statusText;
-	if (statusText === "done") return "concluída";
-	if (statusText === "in_progress") return "em andamento";
-	if (statusText === "pending") return "pendente";
-	if (statusText === "unknown") return "desconhecido";
-	return statusText;
-}
-function buildGoalsGroup(input) {
-	const lang = input.isPt ? "pt-BR" : "en";
-	const { goals } = input;
-	const rows = [{
-		id: "autonomy.goals.summary",
-		name: t(I18N.autonomy.persistedGoalsName, lang),
-		value: goals.state === "empty" ? "0" : `${goals.goals.length}`,
-		note: goals.state === "empty" ? input.isPt ? "nenhuma meta persistida em disco (.pantheon/goals) · metas manuais da memória ignoradas" : "no persisted goals on disk (.pantheon/goals) · manual memory goals ignored" : input.isPt ? `${goals.totalGoalFiles} arquivo(s) GoalStore · ${goals.skippedManualCount} manual(is) ignorado(s) · valores acima são configuração` : `${goals.totalGoalFiles} GoalStore file(s) · ${goals.skippedManualCount} manual skipped · rows above are config values`
-	}, {
-		id: "autonomy.goals.runner",
-		name: t(I18N.autonomy.runnerLiveName, lang),
-		value: t(I18N.autonomy.runnerLiveValue, lang),
-		note: input.isPt ? "timers e contadores ao vivo do runner ficam em memória e não são lidos — só campos persistidos (status, objective, continuationCount)" : "runner live timers/counters are in-memory and not read — persisted fields only (status, objective, continuationCount)"
-	}];
-	if (goals.corruptCount > 0) rows.push({
-		id: "autonomy.goals.corrupt",
-		name: t(I18N.autonomy.persistedGoalsName, lang),
-		value: t(I18N.autonomy.corruptValue, lang),
-		note: input.isPt ? `${goals.corruptCount} arquivo(s) de meta corrompido(s) — estado desconhecido, não vazio` : `${goals.corruptCount} corrupt goal file(s) — state unknown, not empty`
-	});
-	goals.goals.slice(0, 10).forEach((goal, index) => {
-		rows.push({
-			id: `autonomy.goals.entry.${index}`,
-			name: goal.sessionShort,
-			value: goalStatusLabel(goal.statusText, input.isPt),
-			note: `${goal.objectivePreview} · continuations ${goal.continuationCount}/${input.maxContinuations} (${input.isPt ? "config" : "config"}) · ${input.isPt ? "persistido" : "persisted"}`
-		});
-	});
-	const hiddenByBuilder = Math.max(0, goals.goals.length - 10);
-	if (hiddenByBuilder > 0 || goals.overflowCount > 0) rows.push({
-		id: "autonomy.goals.overflow",
-		name: t(I18N.autonomy.persistedGoalsName, lang),
-		value: `+${hiddenByBuilder + goals.overflowCount}`,
-		note: input.isPt ? `mais ${hiddenByBuilder + goals.overflowCount} meta(s) persistente(s) não listadas aqui` : `+${hiddenByBuilder + goals.overflowCount} more persisted goal(s) not listed here`
-	});
-	return {
-		title: t(I18N.autonomy.groupGoalsPersisted, lang),
-		rows
-	};
 }
 function buildSchedulesGroup(input) {
 	const lang = input.isPt ? "pt-BR" : "en";
@@ -9339,32 +9218,6 @@ function buildAutonomyTab(input) {
 		title: isPt ? "Autonomia" : "Autonomy",
 		groups: [
 			{
-				title: isPt ? "Loop Contínuo (auto-continuação de sessões multi-turn)" : "Auto-Continue Loop (multi-turn session auto-continuation)",
-				rows: [
-					{
-						id: "autonomy.goal_loop.enabled",
-						name: isPt ? "Loop Contínuo" : "Auto-Continue Loop",
-						value: input.goalLoop.enabled ? "enabled" : "disabled",
-						cycle: GOAL_LOOP_ENABLED_CYCLE,
-						note: isPt ? "continua tarefas multi-turn quando a sessão fica ociosa" + (input.goalLoopRestartPending ? " · [!] reinício necessário para aplicar (restart)" : " · aplicado após reiniciar o OpenCode") : "auto-continues multi-turn tasks when session goes idle" + (input.goalLoopRestartPending ? " · [!] restart required to apply" : " · applies after OpenCode restart")
-					},
-					{
-						id: "autonomy.goal_loop.maxContinuations",
-						name: isPt ? "Limite continuações" : "Max continuations",
-						value: String(input.goalLoop.maxContinuations),
-						cycle: MAX_CONTINUATIONS_CYCLE,
-						note: isPt ? "1..200 — teto de segurança contra loops infinitos" : "1..200 — safety ceiling to prevent runaway tasks"
-					},
-					{
-						id: "autonomy.goal_loop.cooldownMs",
-						name: isPt ? "Pausa entre turnos (ms)" : "Cooldown (ms)",
-						value: String(input.goalLoop.cooldownMs),
-						cycle: COOLDOWN_MS_CYCLE,
-						note: isPt ? "intervalo entre turnos autônomos (mín 1000ms)" : "delay between autonomous turns (min 1000ms)"
-					}
-				]
-			},
-			{
 				title: isPt ? "Orçamentos de Decisão (Jev)" : "Decision Budgets (Jev)",
 				rows: [{
 					id: "autonomy.budget.monthly",
@@ -9380,11 +9233,6 @@ function buildAutonomyTab(input) {
 					note: isPt ? "teto de custo por decisão — acima disso é recusada" : "price cap — gated decisions above this are refused"
 				}]
 			},
-			...input.goals ? [buildGoalsGroup({
-				goals: input.goals,
-				maxContinuations: input.goalLoop.maxContinuations,
-				isPt
-			})] : [],
 			...input.schedules ? [buildSchedulesGroup({
 				schedules: input.schedules,
 				isPt
@@ -9993,139 +9841,6 @@ function buildDoctorTab(input) {
 			value: "Settings -> Updates -> Legacy & Drift",
 			note: "Scan & clean obsolete files/MCPs or purge Pantheon stores in-app"
 		}] }]
-	};
-}
-/** Objective preview budget in terminal cells (full objective stays in `objective`). */
-const GOAL_OBJECTIVE_PREVIEW_WIDTH = 32;
-const VALID_GOAL_STATUSES = /* @__PURE__ */ new Set([
-	"pending",
-	"in_progress",
-	"done"
-]);
-/**
-* Mirror of `memory-store.mjs` `isGoalStoreRecord`: a parsed
-* `.pantheon/goals/*.json` document is a GoalStore (session goal-loop)
-* record when it carries string `sessionID` + string `objective` and
-* numeric `createdAt`/`updatedAt`. The manual `goal_*` shape never does.
-*/
-function isGoalStoreRecord(record) {
-	if (record === null || typeof record !== "object" || Array.isArray(record)) return false;
-	const candidate = record;
-	return typeof candidate.sessionID === "string" && typeof candidate.objective === "string" && typeof candidate.createdAt === "number" && typeof candidate.updatedAt === "number";
-}
-/** Manual `goal_*` shape: string `id` + string `title`, never GoalStore-shaped. */
-function isManualGoalRecord(record) {
-	if (record === null || typeof record !== "object" || Array.isArray(record)) return false;
-	if (isGoalStoreRecord(record)) return false;
-	const candidate = record;
-	return typeof candidate.id === "string" && typeof candidate.title === "string";
-}
-/** `ses_abcdef…` style short id for list rows (full id stays on the entry). */
-function shortGoalSessionID(sessionID) {
-	const text = typeof sessionID === "string" ? sessionID.trim() : "";
-	if (text === "") return "—";
-	return text.length <= 12 ? text : `${text.slice(0, 11)}…`;
-}
-function finiteCount(value) {
-	return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : 0;
-}
-function emptyLoad(skippedManualCount = 0) {
-	return {
-		state: "empty",
-		goals: [],
-		corruptEntries: [],
-		corruptCount: 0,
-		skippedManualCount,
-		overflowCount: 0,
-		totalGoalFiles: 0
-	};
-}
-/**
-* List persisted GoalStore goals under `<workspaceDir>/.pantheon/goals`.
-* Missing dir = `empty` (ok). Manual `goal_*` files are skipped/counted.
-* Unparseable files, non-GoalStore/non-manual shapes, and filename/sessionID
-* mismatches are corrupt entries (counted, banner via `state: 'corrupt'`).
-* Never throws, never writes.
-*/
-function listPersistedGoals(workspaceDir) {
-	const dir = join(workspaceDir, ".pantheon", "goals");
-	if (!workspaceDir || !existsSync(dir)) return emptyLoad();
-	let names;
-	try {
-		names = readdirSync(dir).filter((name) => name.endsWith(".json")).sort();
-	} catch {
-		return {
-			...emptyLoad(),
-			state: "corrupt",
-			corruptCount: 1
-		};
-	}
-	if (names.length === 0) return emptyLoad();
-	const goals = [];
-	const corruptEntries = [];
-	let skippedManualCount = 0;
-	let totalGoalFiles = 0;
-	for (const name of names) {
-		const fileStem = name.slice(0, -5);
-		let parsed;
-		try {
-			parsed = JSON.parse(readFileSync(join(dir, name), "utf8"));
-		} catch (err) {
-			corruptEntries.push({
-				file: name,
-				fileStem,
-				error: err instanceof Error ? err.message : "invalid JSON"
-			});
-			continue;
-		}
-		if (isManualGoalRecord(parsed)) {
-			skippedManualCount += 1;
-			continue;
-		}
-		if (!isGoalStoreRecord(parsed)) {
-			corruptEntries.push({
-				file: name,
-				fileStem,
-				error: "not a GoalStore record (sessionID/objective/numeric timestamps missing)"
-			});
-			continue;
-		}
-		const record = parsed;
-		if (fileStem !== record.sessionID) {
-			corruptEntries.push({
-				file: name,
-				fileStem,
-				error: `filename stem "${fileStem}" does not match sessionID "${record.sessionID}"`
-			});
-			continue;
-		}
-		totalGoalFiles += 1;
-		const status = typeof record.status === "string" && record.status !== "" ? record.status : "";
-		const objectivePreview = ellipsizeEnd(record.objective, GOAL_OBJECTIVE_PREVIEW_WIDTH);
-		goals.push({
-			sessionID: record.sessionID,
-			sessionShort: shortGoalSessionID(record.sessionID),
-			fileStem,
-			objective: record.objective,
-			objectivePreview,
-			detail: objectivePreview !== record.objective ? record.objective : void 0,
-			status,
-			statusText: VALID_GOAL_STATUSES.has(status) ? status : status === "" ? "unknown" : status,
-			continuationCount: finiteCount(record.continuationCount),
-			createdAt: record.createdAt,
-			updatedAt: record.updatedAt
-		});
-	}
-	const listed = [...goals].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 50);
-	const corruptCount = corruptEntries.length;
-	return {
-		state: corruptCount > 0 ? "corrupt" : listed.length > 0 ? "ok" : "empty",
-		goals: listed,
-		corruptEntries,
-		corruptCount,
-		skippedManualCount,
-		overflowCount: Math.max(0, totalGoalFiles - listed.length),
-		totalGoalFiles
 	};
 }
 // src/legacy-audit.ts
@@ -12114,19 +11829,6 @@ function userOpenCodeConfigPath() {
 	const xdgConfig = process.env.XDG_CONFIG_HOME ?? join(process.env.HOME ?? "", ".config");
 	return join(xdgConfig, "opencode", "opencode.json");
 }
-/** Read options.goal_loop from the user's opencode.json (fail-open). */
-function readGoalLoopPrefs() {
-	const fallback = { ...DEFAULT_GOAL_LOOP_PREFS };
-	try {
-		const raw = JSON.parse(readFileSync(userOpenCodeConfigPath(), "utf8"))?.options?.goal_loop;
-		if (raw && typeof raw === "object") return {
-			enabled: typeof raw.enabled === "boolean" ? raw.enabled : fallback.enabled,
-			cooldownMs: typeof raw.cooldownMs === "number" && raw.cooldownMs >= 1e3 ? Math.floor(raw.cooldownMs) : fallback.cooldownMs,
-			maxContinuations: typeof raw.maxContinuations === "number" && raw.maxContinuations >= 1 ? Math.min(200, Math.floor(raw.maxContinuations)) : fallback.maxContinuations
-		};
-	} catch {}
-	return fallback;
-}
 /** Read the decision budgets from decision-router.json's `budget` envelope (fail-open). */
 function readDecisionBudgets() {
 	const fallback = { ...DEFAULT_DECISION_BUDGETS };
@@ -12139,23 +11841,6 @@ function readDecisionBudgets() {
 		};
 	} catch {}
 	return fallback;
-}
-/**
-* Surgically set one key under `options` in the user's opencode.json
-* (preserving every other key). Startup-applied options live here — the
-* runtime resolves them once at plugin setup.
-*/
-function writeUserOption(key, value) {
-	const path = userOpenCodeConfigPath();
-	let doc = {};
-	try {
-		const parsed = JSON.parse(readFileSync(path, "utf8"));
-		if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) doc = parsed;
-	} catch {}
-	const options = typeof doc.options === "object" && doc.options !== null && !Array.isArray(doc.options) ? { ...doc.options } : {};
-	options[key] = value;
-	doc.options = options;
-	writeFileSync(path, `${JSON.stringify(doc, null, 2)}\n`);
 }
 /** Merge the `budget` envelope into decision-router.json (0600 preserved). */
 function writeDecisionBudget(budgets) {
@@ -12260,7 +11945,7 @@ function SettingsWindow(props) {
 			case "decision": return pt ? "Escolha se decisões difíceis rodam no seu PC (grátis) ou em modelos na nuvem." : "Choose whether tough routing calls run locally (free) or on cloud models.";
 			case "j1": return pt ? "Apenas status — filtro de risco antes de ações destrutivas ou externas (definido via env, lido na inicialização; nada aqui altera)." : "Status only — risk check before destructive or external tool calls (configured via env, read at startup; nothing here changes it).";
 			case "tui": return pt ? "Idioma, cores, barras e layout da barra lateral no terminal." : "Language, accent colors, gauges, and sidebar layout in the terminal.";
-			case "autonomy": return pt ? "Limites mensais de gasto, orçamentos de decisão e o loop de continuação automática (roda quando ativado; vale após reiniciar)." : "Monthly spend limits, decision budgets, and the auto-continue loop (runs when enabled; applies after restart).";
+			case "autonomy": return pt ? "Limites mensais de gasto, orçamentos de decisão e agendamentos." : "Monthly spend limits, decision budgets, and schedules.";
 			default: return;
 		}
 	};
@@ -12746,9 +12431,7 @@ function createWindowController(context, exit) {
 	const [load, setLoad] = createSignal(initialLoad);
 	const [overridesScope, setOverridesScope] = createSignal(Object.keys(initialLoad.project).length > 0 ? "project" : "global");
 	const [decision, setDecision] = createSignal(readDecisionRouterConfig());
-	const [goalLoop, setGoalLoop] = createSignal(readGoalLoopPrefs());
 	const [budgets, setBudgets] = createSignal(readDecisionBudgets());
-	const [autonomyRestartPending, setAutonomyRestartPending] = createSignal(false);
 	const [presetTick, setPresetTick] = createSignal(0);
 	const [selectedChannel, setSelectedChannel] = createSignal(updateChannelFor(currentVersion));
 	const [lastChecked, setLastChecked] = createSignal(void 0);
@@ -12840,11 +12523,8 @@ function createWindowController(context, exit) {
 			buildPresetTab(presetInput(), lang),
 			buildTuiTab(tuiPrefs(), lang),
 			buildAutonomyTab({
-				goalLoop: goalLoop(),
 				budgets: budgets(),
-				goalLoopRestartPending: autonomyRestartPending(),
 				languagePref: lang,
-				goals: listPersistedGoals(workspaceDir),
 				schedules: listSchedules(workspaceDir)
 			}),
 			buildJ1Tab(process.env, isBehaviorDisabled(mergedOverrides(load()), "gate-j1-risk-gate"), lang),
@@ -13211,36 +12891,6 @@ function createWindowController(context, exit) {
 				ok: false,
 				reason: error instanceof Error ? error.message : "vision model config write failed"
 			};
-		}
-		if (id.startsWith("autonomy.goal_loop.")) {
-			const next = { ...goalLoop() };
-			if (id === "autonomy.goal_loop.enabled") next.enabled = value === "enabled";
-			else if (id === "autonomy.goal_loop.maxContinuations") {
-				const parsed = Number(value);
-				if (!Number.isFinite(parsed) || parsed < 1 || parsed > 200) return {
-					ok: false,
-					reason: "max continuations must be 1..200"
-				};
-				next.maxContinuations = Math.floor(parsed);
-			} else if (id === "autonomy.goal_loop.cooldownMs") {
-				const parsed = Number(value);
-				if (!Number.isFinite(parsed) || parsed < 1e3) return {
-					ok: false,
-					reason: "cooldown must be >= 1000ms"
-				};
-				next.cooldownMs = Math.floor(parsed);
-			}
-			try {
-				writeUserOption("goal_loop", next);
-				setGoalLoop(next);
-				setAutonomyRestartPending(true);
-				return { ok: true };
-			} catch {
-				return {
-					ok: false,
-					reason: "opencode.json write failed"
-				};
-			}
 		}
 		if (id === "autonomy.budget.monthly" || id === "autonomy.budget.perDecision") {
 			const parsed = parseUsd(value);

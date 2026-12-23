@@ -10,7 +10,7 @@
 Abre via `/pantheon-settings` (também funciona direto na tela inicial, pela paleta `Ctrl+P`, ou clicando no selo `↑ vX.Y.Z` na Home/Sidebar). Navegação completa por teclado (`Tab`, setas, `Enter`, `Ctrl+S`) ou mouse.
 
 ### `Gates` — Regras & Portões em Tempo Real
-Ative/desative skills (`Auto-continue`, `TDD with agents`, `Code review checklist`, `Prompt refinery`) e portões de execução (`Idle todo enforcer`, `Context pruner`, `J1 risk gate`) no escopo **global** ou do **projeto**:
+Ative/desative skills (`Auto-continue`, `TDD with agents`, `Code review checklist`, `Prompt refinery`) e portões de execução (`Context pruner`, `J1 risk gate`) no escopo **global** ou do **projeto**:
 
 ![Aba Gates no Pantheon Settings](../docs/assets/tui/settings-gates.png)
 

@@ -13,7 +13,7 @@
  * The `goal_*` tools are NOT built here and are not a reduction either: they
  * are file-backed (`createNativeMemoryAndPersistenceTools` in
  * `native-memory-tools.ts`, pushed below as part of that group) and need no
- * `GoalStore` client, `GoalLoopClient` or `BackgroundJobBoard`. The old
+ * board or loop client. The old
  * `goal-tools` reduction marker is gone — the tools it claimed were missing
  * were registered all along.
  *

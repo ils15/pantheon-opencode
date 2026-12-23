@@ -10,7 +10,6 @@ import {
 } from '../src/plugins/tui/src/artifacts-state.ts'
 import { buildAutonomyTab } from '../src/plugins/tui/src/autonomy-state.ts'
 import { buildCockpitSnapshot } from '../src/plugins/tui/src/cockpit-state.ts'
-import { listPersistedGoals } from '../src/plugins/tui/src/goal-state.ts'
 import { buildAboutTab } from '../src/plugins/tui/src/pantheon-settings-state.ts'
 import { listSchedules } from '../src/plugins/tui/src/schedules-state.ts'
 
@@ -47,17 +46,14 @@ test('cockpit snapshot still carries the additive deepwork/waterfall/audit field
   }
 })
 
-test('shared builders still carry the autonomy goals/schedules groups and about command rows', () => {
+test('shared builders still carry the autonomy schedules group and about command rows', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'pantheon-gui-mirror-'))
   try {
     const autonomy = buildAutonomyTab({
-      goalLoop: { enabled: true, maxContinuations: 20, cooldownMs: 2000 },
       budgets: { monthlyUsd: 10, perDecisionUsd: 1 },
-      goals: listPersistedGoals(tmp),
       schedules: listSchedules(tmp),
     })
     const autonomyRows = autonomy.groups.flatMap((g) => g.rows.map((r) => r.id))
-    assert.ok(autonomyRows.includes('autonomy.goals.summary'))
     assert.ok(autonomyRows.includes('autonomy.schedules.summary'))
 
     const about = buildAboutTab('2.8.1', { workspaceDir: tmp, nodeVersion: '26.0.0' })

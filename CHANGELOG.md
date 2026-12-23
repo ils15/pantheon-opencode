@@ -30,6 +30,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - **tools** — `hashline_edit` and `ast_rewrite` no longer corrupt files that are not UTF-8: they leave them untouched and say so
 - **tools** — `hashline_edit` keeps the file's permissions (an executable script stays executable) and writes through a symlink instead of replacing it
+### Removed
+- **plugin** — the goal loop (`options.goal_loop`, now ignored): nothing ever started it. Use OpenCode's `/goal <objective>`; the `goal_*` tools stay
+- **plugin** — the idle todo enforcer and `PANTHEON_TODO_ENFORCER`: OpenCode 2.x lacks the session methods it needed
+- **tui** — the auto-continue, persisted-goals and idle-todo rows in `/pantheon-settings`
 
 ## [v2.10.0] - 2026-12-22
 

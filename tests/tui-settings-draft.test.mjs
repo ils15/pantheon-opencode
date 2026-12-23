@@ -168,19 +168,14 @@ describe('draft row display contract', () => {
   })
 })
 
-describe('autonomy tab (goal loop + budgets)', () => {
-  it('builds cyclable rows for goal-loop and budgets with the restart note', async () => {
+describe('autonomy tab (budgets)', () => {
+  it('builds cyclable budget rows', async () => {
     const { buildAutonomyTab } = await import('../src/plugins/tui/src/autonomy-state.ts')
     const tab = buildAutonomyTab({
-      goalLoop: { enabled: false, cooldownMs: 5000, maxContinuations: 25 },
       budgets: { monthlyUsd: 5, perDecisionUsd: 0.1 },
     })
     const rows = tab.groups.flatMap((g) => g.rows)
     assert.equal(tab.id, 'autonomy')
-    const goal = rows.find((r) => r.id === 'autonomy.goal_loop.enabled')
-    assert.equal(goal.value, 'disabled')
-    assert.deepEqual(goal.cycle, ['enabled', 'disabled'])
-    assert.match(goal.note, /restart|reiniciar/)
     const monthly = rows.find((r) => r.id === 'autonomy.budget.monthly')
     assert.equal(monthly.value, '$5')
     assert.ok(monthly.cycle?.includes('$10'))
@@ -189,7 +184,6 @@ describe('autonomy tab (goal loop + budgets)', () => {
   it('the gradient rows document the decision ladder without cyclers', async () => {
     const { buildAutonomyTab } = await import('../src/plugins/tui/src/autonomy-state.ts')
     const rows = buildAutonomyTab({
-      goalLoop: { enabled: true, cooldownMs: 5000, maxContinuations: 25 },
       budgets: { monthlyUsd: 5, perDecisionUsd: 0.1 },
     }).groups.at(-1).rows
     assert.equal(rows.length, 3)
