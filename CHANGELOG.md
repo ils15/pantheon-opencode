@@ -13,44 +13,63 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
-### Changed
-- **deps** — `@opencode-ai/plugin` and `@opencode-ai/sdk` are now development dependencies, because only their types are used; an install drops from 84 MB to 21 MB
-- **ci** — `npm run test:ts` runs the test files in parallel, one process each, and reports every failure instead of stopping at the first
+## [v2.11.0] - 2026-12-23
 
-### Removed
-- **deps** — `@clack/prompts`, which nothing imported
-- **vision** — the OpenCode 1.x image handler in `vision.ts` and the helpers only it used; `vision_describe` is unchanged
+### 🆕 What's New
+- **Your rules hold** — `deny` and `ask` now stop Pantheon's shell, edit and agent tools too
+- **Your files are safe** — startup no longer deletes skills and agents that share a name with ours
+- **Shorter prompts** — each agent gets fewer tools and skills to read; Apollo's prompt is about 30% shorter
+- **Edits keep files intact** — encoding, permissions and symlinks survive
+- **Decision models** — `jev-1.16`, and a different model per decision type
+- **Semantic memory** — optional, off by default, with its own consent
+
 ### Added
 - **release** — the host gate also measures OpenCode 2.6.7, and checks on every measured host that your `deny` and `ask` rules hold for Pantheon's tools
+- **memory** — opt-in semantic search in `memory_search`, off by default, with its own consent variable ([setup](docs/MEMORY.md#optional-semantic-search))
+- **routing** — a different decision model per decision type, through `routes` in `decision-router.json` (schema version 3; version 2 files still work)
+- **routing** — `jev-1.16`, Gemini Decision, Liquid D1.3 and other decision models can be selected
+- **telemetry** — J1, J3 and J4 records carry model, latency, tokens and cost when the host reports them, and J1 is also written to disk
+- **docs** — research reports on the decision and memory layers (pt-BR), a snapshot of 2.10.0
+
+### Changed
+- **plugin** — Pantheon tools are grouped by namespace in the host catalog, so each agent's system prompt is about 2,300 characters shorter
+- **plugin** — Code Mode calls `tools.memory.store(...)` instead of `tools.memory_store(...)`; tool ids, permission rules and hooks stay the same
+- **plugin** — `todowrite` and `memory_search` show their signature up front, so using them no longer needs a `search` first
+- **agents** — each Pantheon agent lists and loads only the bundled skills it is granted; Apollo's prompt is about 4,900 characters shorter
+- **agents** — your own skills are never hidden, you can still invoke any skill, and a `skill` allow rule in your config wins
+- **mcp** — every bridge server tells the host what it is for, instead of being listed by a bare name
+- **mcp** — `--server all` no longer serves `vision_describe`, which could only answer that the OpenCode native tool must be used
+- **docs** — with the plugin installed, only `pantheon-resources` and `pantheon-code-mode` are worth registering; the rest duplicate native tools
+- **tui** — the Desktop Cockpit now points to the `server-rpc` permission for its opt-in writes, not the broader `server-write`; neither is requested yet
+- **deps** — `@opencode-ai/plugin` and `@opencode-ai/sdk` are now development dependencies, because only their types are used; an install drops from 84 MB to 21 MB
+- **ci** — `npm run test:ts` runs the test files in parallel, one process each, and reports every failure instead of stopping at the first
+- **routing** — the default decision model for OpenRouter and OpenCode Go is `jev-1.16`; an existing selection is kept
+- **memory** — `memory_search` skips Portuguese function words and matches short words exactly, so common words no longer flood the results
+
+### Removed
+- **plugin** — the goal loop (`options.goal_loop`, now ignored): nothing ever started it. Use OpenCode's `/goal <objective>`; the `goal_*` tools stay
+- **plugin** — the idle todo enforcer and `PANTHEON_TODO_ENFORCER`: OpenCode 2.x lacks the session methods it needed
+- **tui** — the auto-continue, persisted-goals and idle-todo rows in `/pantheon-settings`
+- **deps** — `@clack/prompts`, which nothing imported
+- **vision** — the OpenCode 1.x image handler in `vision.ts` and the helpers only it used; `vision_describe` is unchanged
+
+### Fixed
+- **pantheon** — startup cleanup moves skills, agents and commands that share a bundled name to `.pantheon/backups` instead of deleting them
+- **pantheon** — when that backup cannot be made, the file now stays where it is
+- **tools** — `hashline_edit` and `ast_rewrite` no longer corrupt files that are not UTF-8: they leave them untouched and say so
+- **tools** — `hashline_edit` keeps the file's permissions (an executable script stays executable) and writes through a symlink instead of replacing it
+- **plugin** — skill descriptions with an apostrophe are no longer cut, as in `agent-forge`
+- **plugin** — loading a bundled skill no longer puts its frontmatter in the conversation
+- **tui** — the sidebar recognizes the namespaced Code Mode calls
+- **routing** — the J1 risk gate in `enforce` mode compared a 0–4 score with a 0–1 threshold, so it also blocked low-risk actions
+- **tui** — any known decision model can be selected, not only each provider's default
+- **memory** — a search containing double quotes no longer fails in the memory server
 
 ### Security
 - **plugin** — Pantheon no longer replaces the native `shell` tool. Its own version ran commands that a `shell: deny` rule should have blocked, and kept running after the session was interrupted
 - **plugin** — `hashline_edit` and `ast_rewrite` ask the host for `edit` permission before writing, so an `edit: deny` rule now stops them
 - **plugin** — `pantheon_agent_forge` asks you before creating or removing an agent, under its own `pantheon_agent_forge` permission
-### Fixed
-- **tools** — `hashline_edit` and `ast_rewrite` no longer corrupt files that are not UTF-8: they leave them untouched and say so
-- **tools** — `hashline_edit` keeps the file's permissions (an executable script stays executable) and writes through a symlink instead of replacing it
-### Removed
-- **plugin** — the goal loop (`options.goal_loop`, now ignored): nothing ever started it. Use OpenCode's `/goal <objective>`; the `goal_*` tools stay
-- **plugin** — the idle todo enforcer and `PANTHEON_TODO_ENFORCER`: OpenCode 2.x lacks the session methods it needed
-- **tui** — the auto-continue, persisted-goals and idle-todo rows in `/pantheon-settings`
-### Fixed
-- **pantheon** — startup cleanup moves skills, agents and commands that share a bundled name to `.pantheon/backups` instead of deleting them
-- **pantheon** — when that backup cannot be made, the file now stays where it is
-- **plugin** — Pantheon tools are grouped by namespace in the host catalog, so each agent's system prompt is about 2,300 characters shorter
-- **plugin** — Code Mode calls `tools.memory.store(...)` instead of `tools.memory_store(...)`; tool ids, permission rules and hooks stay the same
-- **plugin** — `todowrite` and `memory_search` show their signature up front, so using them no longer needs a `search` first
-- **tui** — the sidebar recognizes the namespaced Code Mode calls
-- **agents** — each Pantheon agent lists and loads only the bundled skills it is granted; Apollo's prompt is about 4,900 characters shorter
-- **agents** — your own skills are never hidden, you can still invoke any skill, and a `skill` allow rule in your config wins
-
-### Fixed
-- **plugin** — skill descriptions with an apostrophe are no longer cut, as in `agent-forge`
-- **plugin** — loading a bundled skill no longer puts its frontmatter in the conversation
-- **mcp** — every bridge server tells the host what it is for, instead of being listed by a bare name
-- **mcp** — `--server all` no longer serves `vision_describe`, which could only answer that the OpenCode native tool must be used
-- **docs** — with the plugin installed, only `pantheon-resources` and `pantheon-code-mode` are worth registering; the rest duplicate native tools
-- **tui** — the Desktop Cockpit now points to the `server-rpc` permission for its opt-in writes, not the broader `server-write`; neither is requested yet
+- **routing** — changing a per-type route revokes the consent recorded for the previous target, as changing the global model already did
 
 ## [v2.10.0] - 2026-12-22
 

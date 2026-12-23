@@ -117,6 +117,34 @@ not cover the new one; keeping the same target leaves consent untouched.
 `typesafe-jev` is accepted as a canonical provider id so a stored preference
 survives a read/write round trip instead of resetting to Local.
 
+### A different model per decision type
+
+Since schema version 3 the file has a `routes` map. A decision type listed there uses its own
+selection; every other type uses the global `selection`:
+
+```json
+{
+  "schema_version": 3,
+  "enabled": true,
+  "egress_consent": true,
+  "selection": { "mode": "explicit", "provider": "openrouter-jev", "model": "typesafe/jev-1.16" },
+  "enabled_candidates": [
+    { "provider": "openrouter-jev", "model": "typesafe/jev-1.16" },
+    { "provider": "opencode-go-jev", "model": "jev-1.16" }
+  ],
+  "routes": {
+    "J1": { "mode": "explicit", "provider": "opencode-go-jev", "model": "jev-1.16" },
+    "verify": { "mode": "local" }
+  }
+}
+```
+
+Types: `J1`, `J2`, `J3`, `J4`, `classification`, `routing`, `ranking`, `verify`, `review`, `escalation`.
+Pantheon's calls use `J1`, `J3`, `J4` (reviews), `ranking`, `verify`, `routing` and `classification` today.
+A routed model must also be in `enabled_candidates` and have caps. A version 1 or 2 file is still
+read, and becomes version 3 the next time it is saved. Pantheon 2.10 does not read version 3 and treats
+it as disabled.
+
 Budget facts are the same story: caps are local admission controls computed from
 explicit configuration, and they are not invoice guarantees. There are no default
 caps, no automatic period rollover, and no admission from a missing ledger. A

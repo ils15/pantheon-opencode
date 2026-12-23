@@ -1,7 +1,7 @@
 # 03 — Auditoria Forense dos Pontos de Decisão (`P1`–`P11`), Premissas (`PM-*`) e Duplicação
 
-**Commit analisado:** `76c355b151978f4d61d96620095a8d633097ca58` (`v2.10.0`)  
-**Fontes canônicas:** [decision-points.ts](file:///home/antigravity/ils15/pantheon-opencode/src/pantheon/decision-points.ts), [decision-premises.ts](file:///home/antigravity/ils15/pantheon-opencode/src/pantheon/decision-premises.ts), [decision-registry.ts](file:///home/antigravity/ils15/pantheon-opencode/src/pantheon/decision-registry.ts), adaptadores em `src/pantheon/decision-points/*.ts`, wiring em [src/plugin.ts](file:///home/antigravity/ils15/pantheon-opencode/src/plugin.ts) e medições em `bench/results/`.
+**Commit analisado:** `76c355b151978f4d61d96620095a8d633097ca58` (`v2.10.0`)
+**Fontes canônicas:** [decision-points.ts](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/src/pantheon/decision-points.ts), [decision-premises.ts](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/src/pantheon/decision-premises.ts), [decision-registry.ts](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/src/pantheon/decision-registry.ts), adaptadores em `src/pantheon/decision-points/*.ts`, wiring em [src/plugin.ts](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/src/plugin.ts) e medições em `bench/results/`.
 
 ---
 
@@ -27,12 +27,12 @@
 
 ### P1 — Seleção de Agente (`agent`)
 - **Finalidade:** Selecionar o agente especialista a partir de candidatos presentes no payload de entrada do prompt. `[CONFIRMADO]`
-- **Evento disparador:** `session.hook('prompt')` → [decision-prompt-surface.ts](file:///home/antigravity/ils15/pantheon-opencode/src/pantheon/decision-prompt-surface.ts#L100) ([plugin.ts](file:///home/antigravity/ils15/pantheon-opencode/src/plugin.ts#L2515)).
+- **Evento disparador:** `session.hook('prompt')` → [decision-prompt-surface.ts](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/src/pantheon/decision-prompt-surface.ts#L100) ([plugin.ts](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/src/plugin.ts#L2515)).
 - **Dados recebidos / enviados:** Recebe projeção `{ prompt: { agents, skills } }` (sem texto do prompt, sem arquivos, sem metadados). Envia `ShadowRecord` `{ point: 'P1', decision, effect: 'none', reason }` para `promptSurfaceSink` (em memória).
-- **Tokens / Modelo:** **0 tokens**, sem modelo. Usa `decideHeuristic` (`minimumEvidence: 1`, cada candidato recebe `evidence: []` em [p1-agent.ts](file:///home/antigravity/ils15/pantheon-opencode/src/pantheon/decision-points/p1-agent.ts#L77-L80)).
+- **Tokens / Modelo:** **0 tokens**, sem modelo. Usa `decideHeuristic` (`minimumEvidence: 1`, cada candidato recebe `evidence: []` em [p1-agent.ts](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/src/pantheon/decision-points/p1-agent.ts#L77-L80)).
 - **Alternativa determinística:** Já é 100% determinístico. Além disso, o roteamento real de agentes ocorre via prompt/decisão de `@zeus` ou `pantheon_jev_decide(mode='delegation')`.
 - **Frequência:** 1× por prompt submetido.
-- **Integração:** `wired: true` ([p1-agent.ts](file:///home/antigravity/ils15/pantheon-opencode/src/pantheon/decision-points/p1-agent.ts)).
+- **Integração:** `wired: true` ([p1-agent.ts](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/src/pantheon/decision-points/p1-agent.ts)).
 - **Shadow mode / Autoridade:** `mode: 'shadow'`, autoridade zero (`effect: 'none'`).
 - **Fallback:** Se `prompt.agents` é ausente ou a string literal `"undefined"` (F-08), retorna `refusal` / `no.candidates`. Mesmo se populado, sem evidência retorna `insufficient.evidence`.
 - **Risco / Custo:** Risco operacional nulo (clonado, congelado, catch isolado). Custo = 0 LLM + ~µs CPU por prompt.
@@ -42,33 +42,33 @@
 
 ### P2 — Seleção e Filtragem de Skills (`skill`)
 - **Finalidade:** `P2a` identifica a origem da lista de skills (`prompt` vs `draft` vs `none`) e ordena deterministicamente. `P2b` visava filtrar skills injetadas no turno. `[CONFIRMADO]`
-- **Evento disparador:** `session.hook('prompt')` → [decision-prompt-surface.ts](file:///home/antigravity/ils15/pantheon-opencode/src/pantheon/decision-prompt-surface.ts#L102).
+- **Evento disparador:** `session.hook('prompt')` → [decision-prompt-surface.ts](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/src/pantheon/decision-prompt-surface.ts#L102).
 - **Dados recebidos / enviados:** Projeção `{ prompt: { agents, skills } }`. `draftSkills` **não é passado** em produção. Envia `ShadowRecord` ao `promptSurfaceSink`.
 - **Tokens / Modelo:** **0 tokens**, sem modelo. Usa `resolveSkillSource` + `rankCandidates` (score fixo `1`).
 - **Alternativa determinística:** Já determinístico. Descoberta real de skills é feita por `pantheon_skill_search` + `local-decision-skills.ts`.
 - **Frequência:** 1× por prompt submetido.
-- **Integração:** `wired: true` ([p2-skill.ts](file:///home/antigravity/ils15/pantheon-opencode/src/pantheon/decision-points/p2-skill.ts)). `status: 'advisory'`.
+- **Integração:** `wired: true` ([p2-skill.ts](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/src/pantheon/decision-points/p2-skill.ts)). `status: 'advisory'`.
 - **Shadow mode / Autoridade:** `mode: 'shadow'`, autoridade zero. **P2b foi cancelado por medição**: `skill.transform` não alcança project skills (PROBE-E §5.1/§9).
 - **Fallback:** Recusa com `reason` explícito quando `skillsSource === 'none'`.
-- **Risco / Custo:** Risco nulo; custo \$0. Nota de custo do ecossistema de skills: `[MEDIDO]` em [cost-inventory-pre-stable-2026-11-07.md](file:///home/antigravity/ils15/pantheon-opencode/bench/results/cost-inventory-pre-stable-2026-11-07.md#L7-L9), 22 descriptions de skills consomem **666 tokens fixos/sessão** (Tier 1) e **17.171 tokens** se todas as 22 ativassem simultaneamente (Tier 2).
+- **Risco / Custo:** Risco nulo; custo \$0. Nota de custo do ecossistema de skills: `[MEDIDO]` em [cost-inventory-pre-stable-2026-11-07.md](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/bench/results/cost-inventory-pre-stable-2026-11-07.md#L7-L9), 22 descriptions de skills consomem **666 tokens fixos/sessão** (Tier 1) e **17.171 tokens** se todas as 22 ativassem simultaneamente (Tier 2).
 - **Premissas abertas:** `PRE-02`, `PM-07`, `PM-13` (por analogia). `PM-06` fechada para `ctx.skill`.
 - **Evidência experimental:** `[MEDIDO]` `F-06`, `F-08`, `F-09`, `F-10`. P2 não reduz tokens e nunca filtra.
 - **Otimização:** `[REFUTADO]` A hipótese de economia de tokens via filtragem `P2b` em project skills foi **refutada** pelo host atual (PROBE-E). Otimizar Tier 1/Tier 2 diretamente nos `SKILL.md` (ex.: `auto-continue` 2.656 tok, `visual-review-pipeline` 1.858 tok → extrair para `references/`).
 
 ### P3 — Classificação de Complexidade (`complexity`)
 - **Finalidade:** Classificar o vetor de 5 dimensões `{ boundedness, reversibility, dependencies, uncertainty, verification }` (0..2, onde **maior = mais arriscado/menos contido**) em `low`/`medium`/`high` e cruzar com `gateStatus`. `[CONFIRMADO]`
-- **Evento disparador:** `tool.invoke` de `pantheon_local_decision` ([local-decision-tool.ts](file:///home/antigravity/ils15/pantheon-opencode/src/pantheon/local-decision-tool.ts#L74), [:153](file:///home/antigravity/ils15/pantheon-opencode/src/pantheon/local-decision-tool.ts#L153)).
+- **Evento disparador:** `tool.invoke` de `pantheon_local_decision` ([local-decision-tool.ts](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/src/pantheon/local-decision-tool.ts#L74), [:153](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/src/pantheon/local-decision-tool.ts#L153)).
 - **Dados recebidos / enviados:** `{ complexity, gateStatus }` do input da tool (Zeus-only). Emite `ShadowRecord` para `p3Sink` (em memória).
 - **Tokens / Modelo:** **0 tokens**, sem modelo. `label = max(dimensions)` (`2→high`, `1→medium`, `0→low`).
 - **Alternativa determinística:** Já determinístico (`classifyLocalDecisionComplexity`).
 - **Frequência:** Sob demanda, apenas quando `@zeus` invoca `pantheon_local_decision` (tool instrui uso seletivo).
-- **Integração:** `wired: true` ([p3-complexity.ts](file:///home/antigravity/ils15/pantheon-opencode/src/pantheon/decision-points/p3-complexity.ts)).
+- **Integração:** `wired: true` ([p3-complexity.ts](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/src/pantheon/decision-points/p3-complexity.ts)).
 - **Shadow mode / Autoridade:** `mode: 'shadow'`. Não altera o retorno JSON de `pantheon_local_decision`.
 - **Fallback:** Vetor inválido → `refusal` (`complexity.invalid`); gate inválido → `refusal` (`invalid.gate`); `human_approval_required` / `unresolved` → `refusal`.
-- **Risco / Custo:** Risco baixo. Bug semântico conhecido (D4): `boundedness: 2` soa como "muito delimitado", mas significa **mal delimitado** ([local-decision-router.ts](file:///home/antigravity/ils15/pantheon-opencode/src/pantheon/local-decision-router.ts#L8-L11)).
+- **Risco / Custo:** Risco baixo. Bug semântico conhecido (D4): `boundedness: 2` soa como "muito delimitado", mas significa **mal delimitado** ([local-decision-router.ts](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/src/pantheon/local-decision-router.ts#L8-L11)).
 - **Premissas abertas:** `PM-09` (nenhuma chamada de tool medida no harness de probes).
 - **Evidência experimental:** `[CONFIRMADO]` Sem evidência `F-*` no registro (`evidence: []`).
-- **Otimização:** `[HIPÓTESE]` Renomear/inverter polaridade de `boundedness` em eventual `schemaVersion: 2` para eliminar erro de interpretação de LLM (D4 aberto em [jev-beta12-acceptance-2026-11-05.md](file:///home/antigravity/ils15/pantheon-opencode/bench/results/jev-beta12-acceptance-2026-11-05.md#L61-L62)).
+- **Otimização:** `[HIPÓTESE]` Renomear/inverter polaridade de `boundedness` em eventual `schemaVersion: 2` para eliminar erro de interpretação de LLM (D4 aberto em [jev-beta12-acceptance-2026-11-05.md](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/bench/results/jev-beta12-acceptance-2026-11-05.md#L61-L62)).
 
 ### P4 — Ranking de Memória (`memory`)
 - **Finalidade:** Ranquear candidatos de memória (`{ id, score, justification }`) para injeção em `system`. `[CONFIRMADO]`
@@ -77,7 +77,7 @@
 - **Tokens / Modelo:** **0 tokens**, sem modelo (`rank`).
 - **Alternativa determinística:** FTS5/BM25 em SQLite (`memory_search` em `native-memory-tools.ts`).
 - **Frequência:** 0× em runtime.
-- **Integração:** `wired: false` — **adaptador removido em 2.10** ([decision-points.ts](file:///home/antigravity/ils15/pantheon-opencode/src/pantheon/decision-points.ts#L100)).
+- **Integração:** `wired: false` — **adaptador removido em 2.10** ([decision-points.ts](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/src/pantheon/decision-points.ts#L100)).
 - **Shadow mode / Autoridade:** `mode: 'shadow'`, inexistente em runtime.
 - **Fallback:** N/A (desconectado para evitar emitir `memory.source.absent` em toda request).
 - **Risco / Custo:** Risco/custo zero.
@@ -97,7 +97,7 @@
 - **Fallback:** N/A.
 - **Risco / Custo:** Risco/custo zero.
 - **Premissas abertas:** `PM-09` (blocking condition cita `C8 open`, embora PROBE-F tenha medido hooks de tool posteriormente).
-- **Evidência experimental:** `[]` (nenhuma). Nota: verificação via Jev (`mode='verify'`, v3.1) **foi** validada em campo em [jev-field-validation-2026-11-05.md](file:///home/antigravity/ils15/pantheon-opencode/bench/results/jev-field-validation-2026-11-05.md#L39-L45).
+- **Evidência experimental:** `[]` (nenhuma). Nota: verificação via Jev (`mode='verify'`, v3.1) **foi** validada em campo em [jev-field-validation-2026-11-05.md](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/bench/results/jev-field-validation-2026-11-05.md#L39-L45).
 - **Otimização:** Manter desconectado; `P5` sobrepõe-se diretamente a `pantheon_review_verdict` + `pantheon_jev_decide(mode='verify')`.
 
 ### P6 — Ranking de Conselho (`council`)
@@ -107,7 +107,7 @@
 - **Tokens / Modelo:** **0 tokens**, sem modelo (`rank`, `score`).
 - **Alternativa determinística:** Roteamento estático do roster (`src/agents/roster.json`) + `pantheon_jev_decide(mode='delegation')`.
 - **Frequência:** 0× em runtime.
-- **Integração:** `wired: false` — **adaptador removido em 2.10** ([decision-points.ts](file:///home/antigravity/ils15/pantheon-opencode/src/pantheon/decision-points.ts#L133)).
+- **Integração:** `wired: false` — **adaptador removido em 2.10** ([decision-points.ts](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/src/pantheon/decision-points.ts#L133)).
 - **Shadow mode / Autoridade:** `mode: 'shadow'`, inexistente.
 - **Fallback:** N/A.
 - **Risco / Custo:** Risco/custo zero.
@@ -117,12 +117,12 @@
 
 ### P7 — Contador de Execuções / Proteção de Loop (`loop`)
 - **Finalidade:** Contar execuções por `sessionID` no canal de eventos e sinalizar pressão de loop (`score` 1..3 em thresholds `[2, 4]`) e teto *advisory* (`P7_LOOP_MAX_EXECUTIONS = 12`). `[CONFIRMADO]`
-- **Evento disparador:** `event.channel` → `session.execution.succeeded` (lê **apenas** `data.sessionID`; proíbe `properties`). ([plugin.ts](file:///home/antigravity/ils15/pantheon-opencode/src/plugin.ts#L1975-L1993)).
+- **Evento disparador:** `event.channel` → `session.execution.succeeded` (lê **apenas** `data.sessionID`; proíbe `properties`). ([plugin.ts](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/src/plugin.ts#L1975-L1993)).
 - **Dados recebidos / enviados:** Envelope do evento → `ShadowRecord` `{ point: 'P7', decision: 'loop.continue'|'loop.stop', effect: 'none', reason }` para `p7TelemetrySink` (em memória, `mode: 'migration'`). `executionCount` **não** é gravado na telemetria (fora da allowlist).
 - **Tokens / Modelo:** **0 tokens**, sem modelo (`noul`, `score`).
-- **Alternativa determinística:** Já determinístico. Note que `activeGoalLoopRunner.handleExecutionSucceeded` também escuta o mesmo evento ([plugin.ts](file:///home/antigravity/ils15/pantheon-opencode/src/plugin.ts#L2023-L2034)).
+- **Alternativa determinística:** Já determinístico. Note que `activeGoalLoopRunner.handleExecutionSucceeded` também escuta o mesmo evento ([plugin.ts](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/src/plugin.ts#L2023-L2034)).
 - **Frequência:** 1× por execução (drain da inbox). `[MEDIDO]` 44 `started` = 44 `succeeded` para 46 itens de inbox (PROBE-D §4.3); compactação manual +1, automática +0, notificação de background tardia +1 no pai.
-- **Integração:** `wired: true` ([p7-loop.ts](file:///home/antigravity/ils15/pantheon-opencode/src/pantheon/decision-points/p7-loop.ts)).
+- **Integração:** `wired: true` ([p7-loop.ts](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/src/pantheon/decision-points/p7-loop.ts)).
 - **Shadow mode / Autoridade:** `mode: 'migration'`, flag `PANTHEON_P7_LOOP` **OFF por padrão**. Mesmo ligada, só observa (`effect: 'none'`).
 - **Fallback:** Payload sem `data.sessionID` ou tipo diferente → `noDecision` fail-closed (`p7.session.absent` / `p7.event.unrelated`).
 - **Risco / Custo:** Risco operacional nulo com flag off. Risco de falso positivo se ativado sem `reset()`: **nenhum evento de input do usuário reseta o contador** (`PM-17`). Custo \$0.
@@ -132,12 +132,12 @@
 
 ### P8 — Guardrail de Estreitamento de Permissão (`guardrail`)
 - **Finalidade:** Filtro `noul` monotonicamente restritivo (`p8(x) ⊆ baseline(x)`) em `permission.evaluate`: só pode trocar `allow`/`ask` → `deny`, nunca ampliar. `[CONFIRMADO]`
-- **Evento disparador:** `permission.evaluate` ([plugin.ts](file:///home/antigravity/ils15/pantheon-opencode/src/plugin.ts#L3804)).
+- **Evento disparador:** `permission.evaluate` ([plugin.ts](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/src/plugin.ts#L3804)).
 - **Dados recebidos / enviados:** `{ sessionID, agent, action, resources, metadata, source, effect }`. Emite para `p8Sink` (em memória) com `mode: 'off'` (espelhado do registro, N10a).
 - **Tokens / Modelo:** **0 tokens**, sem modelo (`noul`).
 - **Alternativa determinística:** Já determinístico. As duas únicas regras declaradas são `p8.rule.action.unusable` e `p8.rule.allow.unattributed`.
 - **Frequência:** 1× por `permission.evaluate` que não seja `deny` prévio nem `decision.egress`.
-- **Integração:** `wired: true` ([p8-guardrail.ts](file:///home/antigravity/ils15/pantheon-opencode/src/pantheon/decision-points/p8-guardrail.ts)). `status: 'advisory'`.
+- **Integração:** `wired: true` ([p8-guardrail.ts](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/src/pantheon/decision-points/p8-guardrail.ts)). `status: 'advisory'`.
 - **Shadow mode / Autoridade:** `mode: 'off'`, flag `PANTHEON_P8_GUARDRAIL` **OFF por padrão**. `execute.before` permanece a única *hard barrier* (throw lá nega; throw em `permission.evaluate` **não** nega, PROBE-F §3.7).
 - **Fallback:** Propriedade `effect` não-own/accessor → `p8.write.delegation`; non-writable → `p8.write.rejected`; re-leitura pós-escrita divergente → `p8.write.unconfirmed` (N9).
 - **Risco / Custo:** Risco nulo com flag off. `[REFUTADO]` A utilidade das 2 regras atuais foi **refutada por PROBE-F**: 24/24 eventos reais tinham `action` válido e `sessionID` preenchido → **0 estreitamentos possíveis** (`p8.rule.none` / `guardrail.keep`).
@@ -147,12 +147,12 @@
 
 ### P9 — Memória na Compactação (`compaction`)
 - **Finalidade:** Decidir retenção (`noul`) e prioridade (`score` 1..3) de candidatos de memória durante compactação de sessão. `[CONFIRMADO]`
-- **Evento disparador:** `session.hook('compaction')` ([plugin.ts](file:///home/antigravity/ils15/pantheon-opencode/src/plugin.ts#L4497)), antes do `pruneMessages` e da injeção `<mission_context>`.
+- **Evento disparador:** `session.hook('compaction')` ([plugin.ts](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/src/plugin.ts#L4497)), antes do `pruneMessages` e da injeção `<mission_context>`.
 - **Dados recebidos / enviados:** `{ payload }` (lê **somente** `payload.sessionID` top-level e `payload.system` como array). Não recebe `candidates` → sempre recusa com `compaction.memory.source.absent`. Emite `ShadowRecord` para `p9Sink` (em memória).
 - **Tokens / Modelo:** **0 tokens**, sem modelo (`noul`, `score`).
 - **Alternativa determinística:** Já determinístico (`rankCandidates` + threshold `retainAbove: 0`, prioridade em `[0.5, 0.75]`). Na prática, a compactação real é gerenciada por `context-pruner.ts` e `compaction-context.ts`.
 - **Frequência:** 1× por compactação (sessões top-level e filhas; PROBE-G §3.1: 3/3 em child com shape idêntico).
-- **Integração:** `wired: true` ([p9-memory-compaction.ts](file:///home/antigravity/ils15/pantheon-opencode/src/pantheon/decision-points/p9-memory-compaction.ts)). `scope: 'overflow-unmeasured'`.
+- **Integração:** `wired: true` ([p9-memory-compaction.ts](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/src/pantheon/decision-points/p9-memory-compaction.ts)). `scope: 'overflow-unmeasured'`.
 - **Shadow mode / Autoridade:** `mode: 'shadow'`, autoridade zero.
 - **Fallback:** Sem `payload.sessionID` top-level (ex.: apenas `session.id` aninhado) → falha fechada sem decisão (`compaction.session.absent`).
 - **Risco / Custo:** Risco nulo; custo \$0.
@@ -177,24 +177,24 @@
 
 ### P11 — Seleção no Catálogo de Ferramentas (`catalog`)
 - **Finalidade:** Construir uma pergunta `choice` validada sobre os IDs dinâmicos do `draft` em `ctx.tool.transform`. `[CONFIRMADO]`
-- **Evento disparador:** `ctx.tool.transform` ([plugin.ts](file:///home/antigravity/ils15/pantheon-opencode/src/plugin.ts#L1769)), após os `add` das tools do Pantheon.
+- **Evento disparador:** `ctx.tool.transform` ([plugin.ts](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/src/plugin.ts#L1769)), após os `add` das tools do Pantheon.
 - **Dados recebidos / enviados:** `draft` (`{ list, get, namespace, add, update, remove }`; 20 tools host, 26 com plugin, 46 com MCPs). **Sem `answer`** → sempre emite `decision: 'unavailable'`, `reason: 'catalog.no.answer'` em `p11Sink` (em memória).
 - **Tokens / Modelo:** **0 tokens**, sem modelo (`choice`).
 - **Alternativa determinística:** Já é validação determinística do draft. `ctx.catalog` não existe no host medido (F-05).
 - **Frequência:** 1× por execução de `ctx.tool.transform` (setup/registro).
-- **Integração:** `wired: true` ([p11-catalog.ts](file:///home/antigravity/ils15/pantheon-opencode/src/pantheon/decision-points/p11-catalog.ts)).
+- **Integração:** `wired: true` ([p11-catalog.ts](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/src/pantheon/decision-points/p11-catalog.ts)).
 - **Shadow mode / Autoridade:** `mode: 'shadow'`, nunca chama `add`/`update`/`remove`.
 - **Fallback:** Draft ausente ou sem os 6 membros-função → `refusal` (`draft.absent` / `draft.shape.unsupported`).
 - **Risco / Custo:** Risco nulo; custo \$0.
 - **Premissas abertas:** `PM-06` fechada para tools/skills (aberta apenas para `ctx.agent.transform`); `PM-08` (`ctx.model`/`ctx.provider` não exercitados como fonte de catálogo).
 - **Evidência experimental:** `[MEDIDO]` `F-05`, `F-07`, PROBE-E §6.
-- **Otimização:** Se `P11` evoluir para filtragem dinâmica de catálogo (economia de tokens de tool definitions), atenção ao limite de `ASK_CHOICE_MAX_LABELS = 255` e à descoberta em campo de [jev-field-validation-2026-11-05.md](file:///home/antigravity/ils15/pantheon-opencode/bench/results/jev-field-validation-2026-11-05.md#L80-L82): `winner+fit` **não escala além de ~10 candidatos** em uma única pergunta (requer redesign tiered/tournament).
+- **Otimização:** Se `P11` evoluir para filtragem dinâmica de catálogo (economia de tokens de tool definitions), atenção ao limite de `ASK_CHOICE_MAX_LABELS = 255` e à descoberta em campo de [jev-field-validation-2026-11-05.md](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/bench/results/jev-field-validation-2026-11-05.md#L80-L82): `winner+fit` **não escala além de ~10 candidatos** em uma única pergunta (requer redesign tiered/tournament).
 
 ---
 
 ## 3. Registro Completo de Premissas (`PRE-*` e `PM-03`…`PM-18`)
 
-Fonte: [decision-premises.ts](file:///home/antigravity/ils15/pantheon-opencode/src/pantheon/decision-premises.ts#L21-L140).
+Fonte: [decision-premises.ts](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/src/pantheon/decision-premises.ts#L21-L140).
 
 | ID | Status no Código | Enunciado Resumido | O que Bloqueia | Observação Forense |
 |---|---|---|---|---|
@@ -222,12 +222,12 @@ Fonte: [decision-premises.ts](file:///home/antigravity/ils15/pantheon-opencode/s
 ## 4. Evidência Experimental da Série J (Contexto para Comparação)
 
 `[MEDIDO]` Resultados reais em `bench/results/`:
-- **Custo real reconciliado** ([cost-inventory-pre-stable-2026-11-07.md](file:///home/antigravity/ils15/pantheon-opencode/bench/results/cost-inventory-pre-stable-2026-11-07.md#L33-L37)): **275 decisões → \$0,0068** (**\$0,000025/decisão**).
-- **Acurácia `delegation` após fix de descrições beta.12** ([jev-beta12-acceptance-2026-11-05.md](file:///home/antigravity/ils15/pantheon-opencode/bench/results/jev-beta12-acceptance-2026-11-05.md#L11-L24)): **5/5 exatos** (antes: `hermes`/`aphrodite`/`demeter` caíam em `none` com 0.67–0.89).
-- **Scorecard 16 cenários** ([jev-field-validation-2026-11-05.md](file:///home/antigravity/ils15/pantheon-opencode/bench/results/jev-field-validation-2026-11-05.md#L28-L32)): **14/16 exatos** (8/8 em zero-dispatch-agent).
-- **Pipeline E2E de skills** ([jev-field-validation-2026-11-05.md](file:///home/antigravity/ils15/pantheon-opencode/bench/results/jev-field-validation-2026-11-05.md#L96-L108)): 1 chamada Jev `choice` (\$0,000018, conf 0.49) escolheu `pdf-processing-pro` entre 3 candidatos.
-- **J1/J3/J4 baseline** ([j1-j3-field-baseline-2026-11-04.md](file:///home/antigravity/ils15/pantheon-opencode/bench/results/j1-j3-field-baseline-2026-11-04.md#L8-L17)): `J3` = 7 registros (`esc-cheap-c2`, shadow intacto); `J4` = 7 registros `q-7-review-yes` + skips de envelope; `J1` = 0 registros (todas as chamadas de bateria eram read-scope).
-- **Expansão descartada** ([jev-field-validation-2026-11-05.md](file:///home/antigravity/ils15/pantheon-opencode/bench/results/jev-field-validation-2026-11-05.md#L76-L84)): Jev como árbitro de chamada MCP = **não** (economia negativa: chamada paga bloqueando tool local grátis); Jev como vision spend gate = **adiado**.
+- **Custo real reconciliado** ([cost-inventory-pre-stable-2026-11-07.md](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/bench/results/cost-inventory-pre-stable-2026-11-07.md#L33-L37)): **275 decisões → \$0,0068** (**\$0,000025/decisão**).
+- **Acurácia `delegation` após fix de descrições beta.12** ([jev-beta12-acceptance-2026-11-05.md](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/bench/results/jev-beta12-acceptance-2026-11-05.md#L11-L24)): **5/5 exatos** (antes: `hermes`/`aphrodite`/`demeter` caíam em `none` com 0.67–0.89).
+- **Scorecard 16 cenários** ([jev-field-validation-2026-11-05.md](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/bench/results/jev-field-validation-2026-11-05.md#L28-L32)): **14/16 exatos** (8/8 em zero-dispatch-agent).
+- **Pipeline E2E de skills** ([jev-field-validation-2026-11-05.md](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/bench/results/jev-field-validation-2026-11-05.md#L96-L108)): 1 chamada Jev `choice` (\$0,000018, conf 0.49) escolheu `pdf-processing-pro` entre 3 candidatos.
+- **J1/J3/J4 baseline** ([j1-j3-field-baseline-2026-11-04.md](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/bench/results/j1-j3-field-baseline-2026-11-04.md#L8-L17)): `J3` = 7 registros (`esc-cheap-c2`, shadow intacto); `J4` = 7 registros `q-7-review-yes` + skips de envelope; `J1` = 0 registros (todas as chamadas de bateria eram read-scope).
+- **Expansão descartada** ([jev-field-validation-2026-11-05.md](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/bench/results/jev-field-validation-2026-11-05.md#L76-L84)): Jev como árbitro de chamada MCP = **não** (economia negativa: chamada paga bloqueando tool local grátis); Jev como vision spend gate = **adiado**.
 
 ---
 
@@ -240,5 +240,5 @@ Fonte: [decision-premises.ts](file:///home/antigravity/ils15/pantheon-opencode/s
 | **Classificação de complexidade / risco da tarefa** | 1) `P3` (`p3-complexity.ts`, dentro de `pantheon_local_decision`) · 2) `J3` (`jev-escalation.ts`, em `execute.before` de `subagent`) · 3) `command-autorouting.ts` (`suggestTierUp`) | **3 classificadores distintos** | `[CONFIRMADO]` Escalas incompatíveis (`P3`: 5 dims 0..2 `max`; `J3`: classifier de escalação shadow; `command-autorouting`: regex PT/EN). Nenhum altera despacho hoje. |
 | **Autorização / segurança de tool call** | 1) `execute.before` (plugin hard barrier + `J1` se `enforce`) · 2) `permission.evaluate` (host + delegation policy + `P8` off + `evaluateAutoPermission`) · 3) `permission.assert` (host kill-switch para `decision.egress`) | **3 camadas de permissão** | `[CONFIRMADO]` Separadas por papel, mas `P8` é redundante e inerte diante da política de delegação e do `execute.before`. |
 | **Verificação de saída / review** | 1) `@themis` (`pantheon_review_verdict`) · 2) `pantheon_jev_decide(mode='verify'|'review')` (`J4`) · 3) `P5` e `P10` (declarados, sem adaptador) | **Duplicação conceitual** | `[CONFIRMADO]` `P5` e `P10` não devem ser reimplementados separados de `review-verdict.ts` e `jev-rank-verify.ts`. |
-| **Fim de execução / loop** | 1) `P7` (`p7-loop.ts`, flag off) · 2) `GoalLoopRunner.handleExecutionSucceeded` ([plugin.ts](file:///home/antigravity/ils15/pantheon-opencode/src/plugin.ts#L2025)) | **2 consumidores do mesmo evento** (`session.execution.succeeded`) | `[CONFIRMADO]` Mesmo sinal, sem estado compartilhado. `GoalLoopRunner` é ativo; `P7` é shadow/migration off. |
+| **Fim de execução / loop** | 1) `P7` (`p7-loop.ts`, flag off) · 2) `GoalLoopRunner.handleExecutionSucceeded` ([plugin.ts](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/src/plugin.ts#L2025)) | **2 consumidores do mesmo evento** (`session.execution.succeeded`) | `[CONFIRMADO]` Mesmo sinal, sem estado compartilhado. `GoalLoopRunner` é ativo; `P7` é shadow/migration off. |
 | **Compactação de contexto** | 1) `context-pruner.ts` (`pruneMessages`) · 2) `compaction-context.ts` (`<mission_context>`) · 3) `P9` (`p9-memory-compaction.ts`, shadow) · 4) Host OpenCode | **P9 observa antes do pruner, sem candidatos** | `[CONFIRMADO]` Não há conflito de mutação (P9 é read-only), mas P9 não recebe o pool real de memória nem se comunica com `context-pruner.ts`. |

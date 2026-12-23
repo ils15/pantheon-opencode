@@ -88,9 +88,21 @@ New background jobs of this agent get aliases such as `bro-1` instead of `her-1`
   ever ran them. `spawn_ephemeral` with the old `counselor` role now needs
   `readOnly: true` to stay read-only. Code that imported those files from inside the package breaks.
 
-## The goal loop is gone
+## Behavior that changed in 2.11
 
-Next release after 2.10. Pantheon no longer has its own goal loop or idle todo
+- **Permission rules now cover Pantheon's tools.** `edit` rules apply to `hashline_edit`
+  and `ast_rewrite`, `shell` rules always apply, and `pantheon_agent_forge` asks before
+  creating or removing an agent. With `edit: deny`, those tools now stop.
+- **Code Mode paths have a namespace.** Call `tools.memory.store(...)`, not
+  `tools.memory_store(...)`. Tool ids and permission rules stay the same.
+- **Agents load only their own skills.** You can still invoke any skill. To give one back
+  to an agent, add a `skill` allow rule for it in your config.
+- **The decision router file becomes version 3** the next time it is saved. If you go back to
+  2.10, it reads that file as disabled and you have to configure the router again.
+
+## The goal loop is gone (2.11)
+
+Pantheon no longer has its own goal loop or idle todo
 continuation. On OpenCode 2.x neither ever continued a session.
 
 - **Use OpenCode's `/goal <objective>` instead.** `pause`, `resume` and `clear`

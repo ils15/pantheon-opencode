@@ -91,9 +91,22 @@ Novos jobs em segundo plano desse agente recebem apelidos como `bro-1`, não `he
   ferramenta os executava. O `spawn_ephemeral` com o antigo papel `counselor` agora
   precisa de `readOnly: true` para continuar só leitura. Código que importava esses arquivos de dentro do pacote quebra.
 
-## O goal loop saiu
+## Comportamento que mudou na 2.11
 
-Próxima versão depois da 2.10. O Pantheon não tem mais goal loop próprio nem
+- **As regras de permissão agora valem para as tools do Pantheon.** Regras de `edit` valem
+  para `hashline_edit` e `ast_rewrite`, regras de `shell` valem sempre, e o
+  `pantheon_agent_forge` pergunta antes de criar ou remover um agente. Com `edit: deny`,
+  essas tools agora param.
+- **Os caminhos do Code Mode têm namespace.** Chame `tools.memory.store(...)`, não
+  `tools.memory_store(...)`. Os ids das tools e as regras de permissão não mudam.
+- **Cada agente carrega só as próprias skills.** Você ainda pode chamar qualquer uma. Para
+  devolver uma skill a um agente, adicione uma regra `skill` de permissão na sua configuração.
+- **O arquivo do roteador de decisões passa para a versão 3** na próxima vez que for salvo. Se
+  você voltar para a 2.10, ela lê o arquivo como desligado e é preciso configurar de novo.
+
+## O goal loop saiu (2.11)
+
+O Pantheon não tem mais goal loop próprio nem
 continuação automática de tarefas. No OpenCode 2.x nenhum dos dois chegou a
 continuar uma sessão.
 

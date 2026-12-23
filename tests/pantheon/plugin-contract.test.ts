@@ -814,7 +814,7 @@ async function main(): Promise<void> {
         assert.deepEqual(rules[0], { action: '*', resource: '*', effect: 'allow' }, id)
         assert.deepEqual(
           rules
-            .slice(1)
+            .filter((rule) => rule.action === 'skill')
             .map((rule) => `${rule.action}:${rule.resource}:${rule.effect}`)
             .sort(),
           bundled

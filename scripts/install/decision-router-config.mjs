@@ -329,6 +329,14 @@ export function updateUserDecisionRouterConfig(config, update) {
   ) {
     next.egress_consent = false
   }
+  // A per-type route is a target too: the same rule applies when one moves.
+  if (
+    Object.hasOwn(update, 'routes') &&
+    !Object.hasOwn(update, 'egress_consent') &&
+    JSON.stringify(normalizeRoutes(update.routes)) !== JSON.stringify(current.routes)
+  ) {
+    next.egress_consent = false
+  }
   const normalized = migrateUserDecisionRouterConfig(next)
   if (
     normalized.selection.mode === 'local' &&

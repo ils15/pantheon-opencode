@@ -1,7 +1,7 @@
 # 14 — Roadmap Sequenciado da Camada de Inteligência
 
 > **Repositório:** `ils15/pantheon-opencode` · **Base:** `v2.10.0` (`76c355b1`)
-> **Princípio:** Corrigir bugs reais e alavancas determinísticas de custo `$0` antes de expandir IA paga ou embeddings. Cada fase possui critérios de aceitação objetivos e preserva os invariantes auditados em [`13-independent-review.md`](file:///home/antigravity/ils15/pantheon-opencode/docs/research/intelligence-layer/13-independent-review.md).
+> **Princípio:** Corrigir bugs reais e alavancas determinísticas de custo `$0` antes de expandir IA paga ou embeddings. Cada fase possui critérios de aceitação objetivos e preserva os invariantes auditados em [`13-independent-review.md`](13-independent-review.md).
 
 ---
 

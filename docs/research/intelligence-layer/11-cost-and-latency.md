@@ -21,16 +21,16 @@
 
 | Fonte | Data | Rota / Modelo | Amostra | Custo total | Custo médio / chamada | Tokens observados | Nota de auditoria |
 |---|---|---|---:|---:|---:|---|---|
-| [`cost-inventory-pre-stable-2026-11-07.md`](file:///home/antigravity/ils15/pantheon-opencode/bench/results/cost-inventory-pre-stable-2026-11-07.md) | 2026-11-07 | Ledger Jev reconciliado (nov/2026) | 275 decisões | **`$0.0068`** | **`$0.00002473`** | Não discriminado | **Correção:** o texto original diz *"40 decisões por centavo"*. Cálculo exato: `$0.01 / ($0.0068 / 275) =` **404,4 decisões por centavo** (erro de fator 10× no original). |
-| [`j2-live-scorecard-2026-11-10.md`](file:///home/antigravity/ils15/pantheon-opencode/bench/results/j2-live-scorecard-2026-11-10.md) | 2026-11-10 | `opencode/jev-1.13` | 16 decisões | `$0.000381` | `$0.00002381` | ~567 tok implícitos a `$0.042/M` | Smoke test de 1 rodada. |
-| [`j2-live-scorecard-2026-11-11.md`](file:///home/antigravity/ils15/pantheon-opencode/bench/results/j2-live-scorecard-2026-11-11.md) | 2026-11-11 | `openrouter/typesafe/jev-1.13` | 16 decisões | **`$0.000381066`** | **`$0.000023817`** | ~567 tok implícitos a `$0.042/M` | `-run1` e `-run2` são idênticos ao arquivo base. |
-| [`jev-field-validation-2026-11-05.md`](file:///home/antigravity/ils15/pantheon-opencode/bench/results/jev-field-validation-2026-11-05.md) (re-teste N4) | 2026-11-05 | OpenRouter `typesafe/jev-1.13` | 1 decisão | **`$0.000017136`** | `$0.000017136` | **408 in + 132 out = 540 tok** | `frozen: false`; reconciliado. |
-| [`jev-field-validation-2026-11-05.md`](file:///home/antigravity/ils15/pantheon-opencode/bench/results/jev-field-validation-2026-11-05.md) (skill E2E) | 2026-11-05 | OpenRouter `typesafe/jev-1.13` | 1 decisão | **`$0.000018`** | `$0.000018` | Não reportado | `pdf-processing-pro`, conf `0.49`. |
-| [`j2-live-scorecard-2026-11-04.md`](file:///home/antigravity/ils15/pantheon-opencode/bench/results/j2-live-scorecard-2026-11-04.md) e `11-05` | 2026-11-04/05 | `openrouter/typesafe/jev-1.13` | 16 × 2 | `$0.000000` | `$0` (reportado) | Não reportado | **Gap de telemetria:** OpenRouter não populava o campo `cost` para esse modelo. Não significa custo zero real. |
+| [`cost-inventory-pre-stable-2026-11-07.md`](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/bench/results/cost-inventory-pre-stable-2026-11-07.md) | 2026-11-07 | Ledger Jev reconciliado (nov/2026) | 275 decisões | **`$0.0068`** | **`$0.00002473`** | Não discriminado | **Correção:** o texto original diz *"40 decisões por centavo"*. Cálculo exato: `$0.01 / ($0.0068 / 275) =` **404,4 decisões por centavo** (erro de fator 10× no original). |
+| [`j2-live-scorecard-2026-11-10.md`](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/bench/results/j2-live-scorecard-2026-11-10.md) | 2026-11-10 | `opencode/jev-1.13` | 16 decisões | `$0.000381` | `$0.00002381` | ~567 tok implícitos a `$0.042/M` | Smoke test de 1 rodada. |
+| [`j2-live-scorecard-2026-11-11.md`](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/bench/results/j2-live-scorecard-2026-11-11.md) | 2026-11-11 | `openrouter/typesafe/jev-1.13` | 16 decisões | **`$0.000381066`** | **`$0.000023817`** | ~567 tok implícitos a `$0.042/M` | `-run1` e `-run2` são idênticos ao arquivo base. |
+| [`jev-field-validation-2026-11-05.md`](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/bench/results/jev-field-validation-2026-11-05.md) (re-teste N4) | 2026-11-05 | OpenRouter `typesafe/jev-1.13` | 1 decisão | **`$0.000017136`** | `$0.000017136` | **408 in + 132 out = 540 tok** | `frozen: false`; reconciliado. |
+| [`jev-field-validation-2026-11-05.md`](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/bench/results/jev-field-validation-2026-11-05.md) (skill E2E) | 2026-11-05 | OpenRouter `typesafe/jev-1.13` | 1 decisão | **`$0.000018`** | `$0.000018` | Não reportado | `pdf-processing-pro`, conf `0.49`. |
+| [`j2-live-scorecard-2026-11-04.md`](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/bench/results/j2-live-scorecard-2026-11-04.md) e `11-05` | 2026-11-04/05 | `openrouter/typesafe/jev-1.13` | 16 × 2 | `$0.000000` | `$0` (reportado) | Não reportado | **Gap de telemetria:** OpenRouter não populava o campo `cost` para esse modelo. Não significa custo zero real. |
 
 ### 1.2 Risco operacional medido: congelamento de budget por *holds* mortos `[CONFIRMADO]`
 
-Em [`jev-field-validation-2026-11-05.md`](file:///home/antigravity/ils15/pantheon-opencode/bench/results/jev-field-validation-2026-11-05.md):
+Em [`jev-field-validation-2026-11-05.md`](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/bench/results/jev-field-validation-2026-11-05.md):
 - **43 holds não reconciliados** congelaram **`$4.30` de um teto mensal de `$5.00` (86% do orçamento!)** mesmo com gasto real acumulado de apenas **`$0.0068`** (0,14% do teto!).
 - Causa: 33 holds de `openrouter` (build antigo `beta.4`) + 10 fósseis `jev-free` (`$1.00` liberados no schema v4).
 - **Lição econômica:** o principal risco financeiro de Jev **não** é o preço por token, e sim **indisponibilidade por reserva/hold preso**.
@@ -67,7 +67,7 @@ Base de referência por chamada de decisão: **540 tokens** (`408 input + 132 ou
 | **`gemini-embedding-2`** | `$0.200` | `$0.000108` | `$0.000200` | `$0.1080` | `$1.0800` | `$10.800` | `[BLOQUEADO]` (sem bench) |
 
 **Verificação cruzada de tokens implícitos:**
-- No scorecard [`j2-live-scorecard-2026-11-11.md`](file:///home/antigravity/ils15/pantheon-opencode/bench/results/j2-live-scorecard-2026-11-11.md), a média foi `$0.000023817`/chamada.
+- No scorecard [`j2-live-scorecard-2026-11-11.md`](https://github.com/ils15/pantheon-opencode/blob/76c355b151978f4d61d96620095a8d633097ca58/bench/results/j2-live-scorecard-2026-11-11.md), a média foi `$0.000023817`/chamada.
 - A `$0.042/M` isso corresponde a **567,1 tokens/chamada** — coerente com os **540 tokens** (`408 in + 132 out`) medidos no re-teste N4!
 - A `$0.021/M` corresponderia a 1.134,1 tokens/chamada (incompatível com o tamanho real do preset `delegation`).
 

@@ -619,4 +619,4 @@ OpenCode 2.2.1.
 
 The `goal_loop` plugin option, the `PANTHEON_TODO_ENFORCER` variable and their
 settings rows were removed: they never continued a session on OpenCode 2.x. An old
-`goal_loop` value is ignored; see [Upgrading](UPGRADING.md#the-goal-loop-is-gone).
+`goal_loop` value is ignored; see [Upgrading](UPGRADING.md#the-goal-loop-is-gone-211).

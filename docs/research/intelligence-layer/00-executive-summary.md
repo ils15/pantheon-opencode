@@ -3,6 +3,9 @@
 > **Repositório:** `ils15/pantheon-opencode` · **Commit:** `76c355b151978f4d61d96620095a8d633097ca58` (`v2.10.0`) · **Data:** `2026-12-22`
 > **Síntese independente** dos relatórios `01`–`15`. Nenhum código de produção foi alterado.
 
+>
+> **Leitura histórica:** estes relatórios retratam a `v2.10.0`. O que mudou na `v2.11.0` está em [18](18-implementation-status.md). Preços, latências e índices de provedores são da data da pesquisa e não foram medidos no Pantheon, salvo onde marcado `[MEDIDO]`.
+
 ---
 
 ## 1. Matriz Final Consolidada

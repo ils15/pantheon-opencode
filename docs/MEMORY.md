@@ -69,11 +69,34 @@ is on-demand, not auto-loaded.
 ## Memory MCP
 
 The server stores entries in SQLite and indexes them with FTS5/BM25. Retrieval
-is lexical: a query must share words with stored content; there is no embedding
-model or vector search. The default namespace is `default`; use a named
+is lexical: a query must share words with stored content. The MCP server
+has no embedding model or vector search; the plugin's `memory_search` can add one, see
+[Optional semantic search](#optional-semantic-search). The default namespace is `default`; use a named
 namespace when entries have a distinct owner or purpose.
 Namespace is an organizational/search filter, not an access-control boundary;
 searches without a namespace filter can return matches from any namespace.
+
+### Optional semantic search
+
+Off by default. When on, the plugin's `memory_store` and `memory_search` also use embeddings, so a query
+can match an entry that shares no word with it, and the two rankings are combined.
+
+**This sends the text of each stored memory and of each search to the provider.** It needs two variables,
+so one alone never sends anything:
+
+| Variable | Value |
+| --- | --- |
+| `PANTHEON_MEMORY_EMBEDDINGS` | `1` to enable |
+| `PANTHEON_MEMORY_EMBEDDINGS_CONSENT` | `1` to agree to send that text |
+| `PANTHEON_MEMORY_EMBEDDINGS_PROVIDER` | `openrouter` (default) or `opencode-go` |
+| `PANTHEON_MEMORY_EMBEDDINGS_MODEL` | Default `qwen/qwen3-embedding-8b` (OpenRouter) or `qwen3-embedding-8b` (OpenCode Go) |
+| `PANTHEON_MEMORY_EMBEDDINGS_DIMS` | Vector size, default `512` |
+
+The key comes from `OPENROUTER_API_KEY`, or from `OPENCODE_API_KEY` or `OPENCODE_GO_API_KEY`. OpenRouter
+requests ask for zero data retention. Without a key, on an error or after 5 seconds, the search stays
+lexical. `retrieval_mode` in the result is `hybrid-rrf`, `fts5` or `like`. Only entries stored while it is
+on have vectors; changing or forgetting an entry deletes its vector. The gain in search quality has not been
+measured yet.
 
 Two limits keep the store from growing without bound:
 

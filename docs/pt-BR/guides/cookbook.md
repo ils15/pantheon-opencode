@@ -1,4 +1,4 @@
-<!-- pantheon:cookbook-version v2.10 -->
+<!-- pantheon:cookbook-version v2.11 -->
 # Livro de Receitas do Pantheon: Fluxos Práticos do Dia a Dia
 
 > 🇺🇸 **English version available:** [Read in English](../../guides/cookbook.md)
@@ -205,6 +205,7 @@ ou diretamente:
 - **`/pantheon-focus`** (ou `/focus`) — consultar ou atualizar metas duráveis da sessão (`goal_create`, `goal_get`, `goal_update`, `goal_done`).
 - **`/pantheon-optimize --consolidate`** — delegar para `@iris` compactar, deduplicar e consolidar entradas no banco `node:sqlite` FTS5 local.
 - **`memory_search` federado** — configure `PANTHEON_FEDERATED_REPOS` ou `~/.pantheon/federation.json` para que `memory_search(federated=true)` pesquise bancos `.pantheon/memory/memory.db` de outros repositórios em modo estritamente somente leitura.
+- **Busca semântica (opcional)** — encontra entradas sem nenhuma palavra em comum com a consulta. Ela envia o texto das memórias a um provedor, por isso fica desligada até você definir duas variáveis: veja [Memória](../MEMORY.md#embeddings-opcional).
 
 ---
 

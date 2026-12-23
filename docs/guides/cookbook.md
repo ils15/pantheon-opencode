@@ -1,4 +1,4 @@
-<!-- pantheon:cookbook-version v2.10 -->
+<!-- pantheon:cookbook-version v2.11 -->
 # Pantheon Cookbook: Everyday Practical Recipes
 
 > 🇧🇷 **Versão em Português disponível:** [Leia em Português](../pt-BR/guides/cookbook.md)
@@ -205,6 +205,7 @@ or directly:
 - **`/pantheon-focus`** (or `/focus`) — inspect or update durable session goals (`goal_create`, `goal_get`, `goal_update`, `goal_done`).
 - **`/pantheon-optimize --consolidate`** — delegate to `@iris` to compact, deduplicate, and merge local `node:sqlite` FTS5 memory entries.
 - **`memory_search` with federation** — set `PANTHEON_FEDERATED_REPOS` or `~/.pantheon/federation.json` so `memory_search(federated=true)` queries peer `.pantheon/memory/memory.db` stores strictly read-only.
+- **Semantic search (optional)** — finds entries that share no word with the query. It sends memory text to a provider, so it is off until you set two variables: see [Memory](../MEMORY.md#optional-semantic-search).
 
 ---
 

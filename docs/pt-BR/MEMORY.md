@@ -48,7 +48,23 @@ Esses três armazenamentos **não são sincronizados automaticamente**. Em parti
 
 ## 1. Memória Durável (`pantheon-memory`)
 
-O servidor armazena entradas em SQLite e as indexa com FTS5/BM25. A recuperação é estritamente léxica: a busca encontra correspondências a partir de palavras compartilhadas com o conteúdo gravado, eliminando a dependência e o consumo de tokens de modelos de embeddings vetoriais.
+O servidor armazena entradas em SQLite e as indexa com FTS5/BM25. A recuperação é estritamente léxica: a busca encontra correspondências a partir de palavras compartilhadas com o conteúdo gravado. O servidor MCP não usa embeddings.
+
+### Embeddings (opcional)
+
+Desligada por padrão. Ligada, o `memory_store` e o `memory_search` do plugin também usam embeddings, e a busca encontra entradas que não têm nenhuma palavra em comum com a consulta.
+
+**Isso envia ao provedor o texto de cada memória gravada e de cada busca.** São necessárias duas variáveis; uma sozinha não envia nada:
+
+| Variável | Valor |
+| --- | --- |
+| `PANTHEON_MEMORY_EMBEDDINGS` | `1` para ligar |
+| `PANTHEON_MEMORY_EMBEDDINGS_CONSENT` | `1` para concordar com o envio |
+| `PANTHEON_MEMORY_EMBEDDINGS_PROVIDER` | `openrouter` (padrão) ou `opencode-go` |
+| `PANTHEON_MEMORY_EMBEDDINGS_MODEL` | Padrão `qwen/qwen3-embedding-8b` (OpenRouter) ou `qwen3-embedding-8b` (OpenCode Go) |
+| `PANTHEON_MEMORY_EMBEDDINGS_DIMS` | Tamanho do vetor, padrão `512` |
+
+A chave vem de `OPENROUTER_API_KEY`, ou de `OPENCODE_API_KEY` ou `OPENCODE_GO_API_KEY`. No OpenRouter, o pedido exige retenção zero. Sem chave, com erro ou após 5 segundos, a busca continua léxica. Só entradas gravadas com o recurso ligado têm vetor; alterar ou esquecer uma entrada apaga o vetor. O ganho de qualidade ainda não foi medido.
 
 O namespace padrão é `default`. Use namespaces nomeados quando as entradas tiverem um dono ou propósito específico (ex: `architecture`, `conventions`, `testing`).
 

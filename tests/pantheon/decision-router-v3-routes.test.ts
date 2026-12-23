@@ -27,7 +27,9 @@ assert.equal(migratedV2.egress_consent, true)
 assert.deepEqual(migratedV2.routes, {})
 
 // 2. Per-decision-type overrides in schema v3
+// Moving a route moves the egress target, so consent is given again here.
 const v3 = updateUserDecisionRouterConfig(migratedV2, {
+  egress_consent: true,
   enabled_candidates: [
     { provider: 'openrouter-jev', model: 'typesafe/jev-1.16' },
     { provider: 'openrouter-jev', model: 'google/gemini-decision-2' },
