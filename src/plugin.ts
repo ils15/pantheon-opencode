@@ -2923,12 +2923,15 @@ async function registerV2ToolHooks(
   if (jevRuntime !== undefined && j1Mode !== 'off' && !j1OverrideOff) {
     const j1Sink = createTelemetrySink()
     j1TelemetrySink = j1Sink
+    const j1Mirror = createJTelemetryMirror({ enabled: true })
     j1Observer = createJ1RiskGateObserver({
       runtime: jevRuntime,
       mode: j1Mode,
       threshold: j1EnforceThresholdFromEnv(),
       sink: (record) => {
-        j1Sink.emit({ ...record, mode: j1Mode === 'enforce' ? 'enforce' : 'shadow' })
+        const j1Record = { ...record, mode: j1Mode === 'enforce' ? 'enforce' : 'shadow' }
+        j1Sink.emit(j1Record)
+        j1Mirror?.record(j1Record)
       },
     })
   }

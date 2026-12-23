@@ -212,7 +212,8 @@ test('legacy v1 user config migrates intent to the explicit enabled switch', () 
     egress_consent: true,
     enabled_candidates: [{ provider: 'jev', model: 'jev-1.13-free' }],
   })
-  assert.equal(migrated.schema_version, 2)
+  assert.equal(migrated.schema_version, 3)
+  assert.deepEqual(migrated.routes, {})
   assert.equal(migrated.enabled, true)
   assert.deepEqual(migrated.selection, {
     mode: 'explicit',

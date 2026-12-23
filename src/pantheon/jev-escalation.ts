@@ -609,6 +609,7 @@ export function createJ3EscalationObserver(
             sessionID: payload.sessionID,
             messageID: payload.messageID,
             agent: typeof payload.agent === 'string' ? payload.agent : undefined,
+            decisionType: 'J3',
             runtime: options.runtime,
             prepare: (route) => ({
               ok: true as const,
@@ -631,6 +632,7 @@ export function createJ3EscalationObserver(
         }
         const evaluation = evaluateEscalationDecision(outcome.call.response, outcome.call.request)
         const verdict = escalationVerdict({ complexity: evaluation.complexity, rails })
+        const metrics = outcome.call.metrics
         observeShadow(
           J3_ESCALATION_POINT,
           evaluation,
@@ -640,6 +642,10 @@ export function createJ3EscalationObserver(
               verdict,
               complexity: (isolated as EscalationEvaluation).complexity,
             }),
+            recommendedDecision: verdict,
+            executedDecision: 'observe',
+            outcome: 'ok',
+            ...(metrics ?? {}),
           }),
           sink,
         )

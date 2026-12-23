@@ -9281,20 +9281,35 @@ function buildAutonomyTab(input) {
 * refuses to enable the router while remote candidates exist without it.
 */
 const DECISION_ENABLED_CYCLE = Object.freeze(["enabled", "disabled"]);
+/** Allowed decision-type keys for per-route model overrides (drift-pinned against canonical config). */
+const DECISION_TYPES = Object.freeze([
+	"J1",
+	"J2",
+	"J3",
+	"J4",
+	"classification",
+	"routing",
+	"ranking",
+	"verify",
+	"review",
+	"escalation"
+]);
 /** Exact top-level key set — anything else fail-closes the runtime. */
 const DECISION_CONFIG_KEYS = Object.freeze([
 	"egress_consent",
 	"enabled",
 	"enabled_candidates",
+	"routes",
 	"schema_version",
 	"selection"
 ]);
 const DEFAULT_DECISION_CONFIG = Object.freeze({
-	schema_version: 2,
+	schema_version: 3,
 	enabled: false,
 	selection: Object.freeze({ mode: "local" }),
 	egress_consent: false,
-	enabled_candidates: Object.freeze([])
+	enabled_candidates: Object.freeze([]),
+	routes: Object.freeze({})
 });
 /** The runtime's provider→model matrix (drift-pinned against the installer source). */
 const DECISION_KNOWN_PROVIDERS = Object.freeze([
@@ -9303,11 +9318,39 @@ const DECISION_KNOWN_PROVIDERS = Object.freeze([
 	"opencode-console-jev"
 ]);
 const DECISION_CONSENT_CYCLE = Object.freeze(["not granted", "granted"]);
-/** provider → default model, straight from the runtime matrix (drift-pinned in tests). */
-const DECISION_KNOWN_MODELS = Object.freeze({
-	"openrouter-jev": "typesafe/jev-1.14",
-	"opencode-go-jev": "jev-1.14",
+Object.freeze({
+	"openrouter-jev": "typesafe/jev-1.16",
+	"opencode-go-jev": "jev-1.16",
 	"opencode-console-jev": "jev-1.13-free"
+});
+/** provider → full allowed model list, straight from the runtime matrix (drift-pinned in tests). */
+const DECISION_KNOWN_MODEL_LISTS = Object.freeze({
+	"openrouter-jev": Object.freeze([
+		"typesafe/jev-1.16",
+		"typesafe/jev-1.14",
+		"typesafe/jev-1.13",
+		"~typesafe/jev-latest",
+		"google/gemini-decision-2",
+		"liquid/d1.3-ultra",
+		"liquid/d1.3",
+		"perplexity/pplx-decider-v1.3:free",
+		"openai/gpt-6-luna-decisions"
+	]),
+	"opencode-go-jev": Object.freeze([
+		"jev-1.16",
+		"jev-1.14",
+		"gemini-decision-1",
+		"gpt-6-luna-decision"
+	]),
+	"opencode-console-jev": Object.freeze([
+		"jev-1.13-free",
+		"jev-1.16",
+		"jev-1.14",
+		"jev-1.13",
+		"gemini-decision-2",
+		"gemini-decision-1",
+		"gpt-6-luna-decision"
+	])
 });
 /**
 * Credential surface per provider: the ENV VAR the host provider entry reads
@@ -9330,11 +9373,26 @@ const DECISION_PROVIDER_CREDENTIALS = Object.freeze({
 	}
 });
 const DECISION_TARGET_CYCLE = Object.freeze([
+	"openrouter-jev/typesafe/jev-1.16",
 	"openrouter-jev/typesafe/jev-1.14",
 	"openrouter-jev/typesafe/jev-1.13",
 	"openrouter-jev/~typesafe/jev-latest",
+	"openrouter-jev/google/gemini-decision-2",
+	"openrouter-jev/liquid/d1.3-ultra",
+	"openrouter-jev/liquid/d1.3",
+	"openrouter-jev/perplexity/pplx-decider-v1.3:free",
+	"openrouter-jev/openai/gpt-6-luna-decisions",
+	"opencode-go-jev/jev-1.16",
 	"opencode-go-jev/jev-1.14",
-	"opencode-console-jev/jev-1.13-free"
+	"opencode-go-jev/gemini-decision-1",
+	"opencode-go-jev/gpt-6-luna-decision",
+	"opencode-console-jev/jev-1.13-free",
+	"opencode-console-jev/jev-1.16",
+	"opencode-console-jev/jev-1.14",
+	"opencode-console-jev/jev-1.13",
+	"opencode-console-jev/gemini-decision-2",
+	"opencode-console-jev/gemini-decision-1",
+	"opencode-console-jev/gpt-6-luna-decision"
 ]);
 function decisionRouterConfigPath(env = process.env) {
 	const xdg = env.XDG_CONFIG_HOME;
@@ -9361,10 +9419,35 @@ function readDecisionRouterConfig(env = process.env) {
 		config: raw,
 		corrupt: false
 	};
+	const migrated = migrateV2DecisionConfig(raw);
+	if (migrated !== null) return {
+		config: migrated,
+		corrupt: false
+	};
 	return {
 		config: cloneDefault(),
 		corrupt: true
 	};
+}
+/**
+* In-memory v2 → v3 upgrade mirroring the runtime's: the file on disk is
+* rewritten only by the next explicit edit. Returns null for anything that is
+* not a valid v2 config.
+*/
+function migrateV2DecisionConfig(raw) {
+	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+	const record = raw;
+	if (record.schema_version !== 2 || Object.hasOwn(record, "routes")) return null;
+	const upgraded = {
+		...record,
+		schema_version: 3,
+		routes: {}
+	};
+	if (!isValidDecisionConfig(upgraded)) return null;
+	return upgraded.selection.mode === "local" ? {
+		...upgraded,
+		egress_consent: false
+	} : upgraded;
 }
 function cloneDefault() {
 	return {
@@ -9372,7 +9455,8 @@ function cloneDefault() {
 		enabled: DEFAULT_DECISION_CONFIG.enabled,
 		selection: { ...DEFAULT_DECISION_CONFIG.selection },
 		egress_consent: DEFAULT_DECISION_CONFIG.egress_consent,
-		enabled_candidates: [...DEFAULT_DECISION_CONFIG.enabled_candidates]
+		enabled_candidates: [...DEFAULT_DECISION_CONFIG.enabled_candidates],
+		routes: {}
 	};
 }
 /** The exact-key, exact-shape validation the runtime applies (fail-closed otherwise). */
@@ -9382,7 +9466,7 @@ function isValidDecisionConfig(value) {
 	const keys = Object.keys(record).sort();
 	if (keys.length !== DECISION_CONFIG_KEYS.length) return false;
 	for (const key of DECISION_CONFIG_KEYS) if (!keys.includes(key)) return false;
-	if (record.schema_version !== 2) return false;
+	if (record.schema_version !== 3) return false;
 	if (typeof record.enabled !== "boolean") return false;
 	if (typeof record.egress_consent !== "boolean") return false;
 	if (!isValidSelection(record.selection)) return false;
@@ -9392,6 +9476,11 @@ function isValidDecisionConfig(value) {
 		const entry = candidate;
 		if (typeof entry.provider !== "string" || typeof entry.model !== "string") return false;
 		if (Object.keys(entry).length !== 2) return false;
+	}
+	if (typeof record.routes !== "object" || record.routes === null || Array.isArray(record.routes)) return false;
+	for (const [decisionType, routeSelection] of Object.entries(record.routes)) {
+		if (!DECISION_TYPES.includes(decisionType)) return false;
+		if (!isValidSelection(routeSelection)) return false;
 	}
 	return true;
 }
@@ -9407,6 +9496,16 @@ function isValidSelection(value) {
 }
 /** Stable serializer: exact keys in sorted order, 2-space, trailing newline. */
 function serializeDecisionConfig(config) {
+	const routes = {};
+	for (const key of Object.keys(config.routes).sort()) {
+		const entry = config.routes[key];
+		if (!entry) continue;
+		routes[key] = {
+			mode: entry.mode,
+			...entry.model !== void 0 ? { model: entry.model } : {},
+			...entry.provider !== void 0 ? { provider: entry.provider } : {}
+		};
+	}
 	const ordered = {
 		egress_consent: config.egress_consent,
 		enabled: config.enabled,
@@ -9414,6 +9513,7 @@ function serializeDecisionConfig(config) {
 			model: candidate.model,
 			provider: candidate.provider
 		})),
+		routes,
 		schema_version: config.schema_version,
 		selection: {
 			mode: config.selection.mode,
@@ -9483,7 +9583,7 @@ function applyDecisionRow(config, id, value) {
 			const provider = value.slice(0, separator);
 			const model = value.slice(separator + 1);
 			if (!DECISION_KNOWN_PROVIDERS.includes(provider)) return config;
-			if (DECISION_KNOWN_MODELS[provider] !== model) return config;
+			if (!(DECISION_KNOWN_MODEL_LISTS[provider] ?? []).includes(model)) return config;
 			next.selection = {
 				mode: "explicit",
 				provider,
