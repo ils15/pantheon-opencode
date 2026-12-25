@@ -5,6 +5,7 @@ import Module, { createRequire } from 'node:module'
 import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { guiViewSource } from './helpers/tui-source.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const guiDir = join(root, 'src', 'plugins', 'tui', 'gui')
@@ -244,7 +245,15 @@ test('GUI plugin sources are plain CommonJS with no legacy or privileged Node/DO
   const files = readdirSync(guiDir)
     .filter((name) => name.endsWith('.js'))
     .sort()
-  assert.deepEqual(files, ['bridge.js', 'init.js', 'paths.js', 'sessions.js', 'view.js'])
+  assert.deepEqual(files, [
+    'bridge.js',
+    'helpers.js',
+    'init.js',
+    'pages.js',
+    'paths.js',
+    'sessions.js',
+    'view.js',
+  ])
   for (const name of files) {
     const abs = join(guiDir, name)
     execFileSync(process.execPath, ['--check', abs], { stdio: 'pipe' })
@@ -289,7 +298,7 @@ test('GUI plugin sources are plain CommonJS with no legacy or privileged Node/DO
   const guiPkg = JSON.parse(readFileSync(join(guiDir, 'package.json'), 'utf8'))
   assert.equal(guiPkg.type, 'commonjs')
   assert.equal(guiPkg.private, true)
-  const viewSource = readFileSync(join(guiDir, 'view.js'), 'utf8')
+  const viewSource = guiViewSource()
   for (const node of [
     'ui.col',
     'ui.row',
@@ -636,25 +645,24 @@ test('paper host loads init.js, registers mapped contributions and renders snaps
       })
 
     let text = collectText(renderPanel()).join('\n')
-    assert.match(text, /Pantheon Cockpit/)
-    assert.match(text, /Dependency readiness/)
-    assert.match(text, /Read-only: the steps/)
-    assert.match(text, /Updated at \d\d:\d\d:\d\d/)
+    assert.match(text, /^Pantheon$/m)
+    assert.match(text, /Working now/)
+    assert.match(text, /Updated at \d\d:\d\d\n/)
     assert.doesNotMatch(text, /127\.0\.0\.1|a confirmar/)
-    assert.match(text, /Steps\n2/)
+    assert.match(text, /\d of 2 steps done/)
 
     storeValues.get('prefs').Set({ tab: 'flightdeck', locale: 'auto', full: false })
     text = collectText(renderPanel()).join('\n')
     assert.match(text, /T1:schema/)
     assert.match(text, /T3:ui/)
-    assert.match(text, /✓ done · T1:schema · demeter/)
-    assert.match(text, /◐ in_progress · T3:ui · aphrodite/)
+    assert.match(text, /T1:schema\ndemeter · [^\n]*\nDone\n/)
+    assert.match(text, /T3:ui\naphrodite · [^\n]*\nIn progress\n/)
 
     storeValues.get('prefs').Set({ tab: 'board', locale: 'auto', full: false })
     text = collectText(renderPanel()).join('\n')
-    assert.match(text, /Team Board/)
-    assert.match(text, /#1 · zeus · \[plan\]/)
-    assert.match(text, /body omitted \(42 chars\)/)
+    assert.match(text, /Write to the team/)
+    assert.match(text, /\nzeus\nplan\n/)
+    assert.match(text, /Text hidden \(42 characters\)/)
     assert.match(text, /OpenCode did not allow posting|Posting is off/)
 
     storeValues.get('prefs').Set({ tab: 'artifacts', locale: 'auto', full: false })

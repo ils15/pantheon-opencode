@@ -241,11 +241,6 @@ export declare function transcriptWindow(messages: readonly any[], revertMessage
  *  window wins. Null when there is no limit or no such message — the caller
  *  then omits the block. */
 export declare function computeContextUsage(messages: readonly any[], contextLimit: number | null | undefined, revertMessageID?: string | null): ContextUsage | null;
-/** Color for one gauge stage. Filled cells and the percent value both come from
- *  this one call, so the bar and its number can never disagree. `theme` is the
- *  host's resolved theme (loosely typed at runtime); a missing token falls back
- *  to the theme's base text instead of an unstyled cell. Pure. */
-export declare function contextProgressColor(stage: ContextProgressTone, theme: any): any;
 /** The muted extra line under the gauge: `cache 92% · 42.3 tok/s`. Either half
  *  may be missing (no cache read, no measurable turn); no data at all yields
  *  null so no empty line is rendered. The speed keeps the host's own one
@@ -820,13 +815,6 @@ export type SidebarBlock = {
   key: SidebarBlockKey;
   spacer: boolean;
 };
-/** Header glyph per block — one codepoint each, rendered muted before the bold
- *  label. The fixed header (version/preset/session) takes none.
- *  Measured as one terminal cell by the host (`@opentui/core` counts
- *  `emoji-regex` matches as two): ▤ U+25A4 (EAW=A), ◆ U+25C6 (A),
- *  ▣ U+25A3 (A), ◈ U+25C8 (A). `⌁` U+2301 (the old Dispatch glyph) was
- *  replaced by the host's own Notice glyph. */
-export declare const BLOCK_ICONS: Record<SidebarBlockKey, string>;
 /** Tag every block that has content with its spacer: never before the first
  *  (the view puts a single blank line after the fixed header instead), one
  *  blank line before every later block. A repeated key collapses instead of
@@ -1193,6 +1181,8 @@ export type SidebarModel = {
   /** The rendered `Dispatch` block: live rows, the finished rollup and the
    *  spend totals. Null when the session has no child (block hidden). */
   dispatch: Accessor<DispatchBlockView | null>;
+  /** Every child of the session, live and finished, as the sidebar lists them. */
+  delegations: Accessor<DelegationView[]>;
   /** Blocks that have content, in render order, each tagged with its spacer. */
   blocks: Accessor<SidebarBlock[]>;
   hasRunning: Accessor<boolean>;

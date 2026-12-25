@@ -91,6 +91,8 @@ const REQUIRED_TARBALL_PAYLOAD = [
   'package/src/plugins/tui/gui/plugin.toml',
   'package/src/plugins/tui/gui/init.js',
   'package/src/plugins/tui/gui/bridge.js',
+  'package/src/plugins/tui/gui/helpers.js',
+  'package/src/plugins/tui/gui/pages.js',
   'package/src/plugins/tui/gui/paths.js',
   'package/src/plugins/tui/gui/sessions.js',
   'package/src/plugins/tui/gui/view.js',

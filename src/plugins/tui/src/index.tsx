@@ -26,6 +26,7 @@ import { openArtifactsDialog, setupPantheonArtifacts } from './artifacts'
 import { type PantheonArtifactEntry, scanPantheonArtifacts } from './artifacts-state.ts'
 import { openPantheonCockpit, setupPantheonCockpit } from './cockpit'
 import type { CockpitChildEntry } from './cockpit-state.ts'
+import { createCockpitPalette } from './cockpit-ui'
 import {
   CONTEXT_BAR_CELLS,
   type ContextProgressTone,
@@ -45,8 +46,6 @@ import { handleMouseClick, stopMouseEvent } from './mouse-click'
 import {
   cacheHitRate,
   computeSubagentSpend,
-  formatRunningJobLine,
-  formatRunningJobsSummary,
   formatSubagentSpendLine,
   normalizeSessionStats,
   type RunningJobsView,
@@ -64,6 +63,7 @@ import {
 import { isBehaviorDisabled, mergedOverrides } from './pantheon-settings-state'
 import { PRESET_NONE } from './preset-state'
 import { resolveLanguage } from './settings-i18n'
+import { type SidebarFact, SidebarView } from './sidebar-view'
 import {
   cellWidth,
   clipToCellWidth,
@@ -72,7 +72,6 @@ import {
   SIDEBAR_CONTENT_WIDTH,
 } from './sidebar-width'
 import { openTodoDialog } from './todo'
-import { formatTodoProgressBar, summarizeTodos } from './todo-state.ts'
 import {
   initTuiPrefs,
   isSessionPinned,
@@ -747,14 +746,6 @@ export function computeContextUsage(
     return { tokens, percent: Math.round((tokens / limit) * 100), limit }
   }
   return null
-}
-
-/** Color for one gauge stage. Filled cells and the percent value both come from
- *  this one call, so the bar and its number can never disagree. `theme` is the
- *  host's resolved theme (loosely typed at runtime); a missing token falls back
- *  to the theme's base text instead of an unstyled cell. Pure. */
-export function contextProgressColor(stage: ContextProgressTone, theme: any): any {
-  return theme?.text?.feedback?.[stage]?.base ?? theme?.text?.base
 }
 
 /** The muted extra line under the gauge: `cache 92% · 42.3 tok/s`. Either half
@@ -2874,19 +2865,6 @@ export type SidebarBlockKey = 'context' | 'git' | 'todo' | 'dispatch'
 /** One rendered block: its key, and whether a blank line precedes it. */
 export type SidebarBlock = { key: SidebarBlockKey; spacer: boolean }
 
-/** Header glyph per block — one codepoint each, rendered muted before the bold
- *  label. The fixed header (version/preset/session) takes none.
- *  Measured as one terminal cell by the host (`@opentui/core` counts
- *  `emoji-regex` matches as two): ▤ U+25A4 (EAW=A), ◆ U+25C6 (A),
- *  ▣ U+25A3 (A), ◈ U+25C8 (A). `⌁` U+2301 (the old Dispatch glyph) was
- *  replaced by the host's own Notice glyph. */
-export const BLOCK_ICONS: Record<SidebarBlockKey, string> = {
-  context: '\u25A4',
-  git: '\u25C6',
-  todo: '\u25A3',
-  dispatch: '\u25C8',
-}
-
 /** Tag every block that has content with its spacer: never before the first
  *  (the view puts a single blank line after the fixed header instead), one
  *  blank line before every later block. A repeated key collapses instead of
@@ -4369,6 +4347,8 @@ export type SidebarModel = {
   /** The rendered `Dispatch` block: live rows, the finished rollup and the
    *  spend totals. Null when the session has no child (block hidden). */
   dispatch: Accessor<DispatchBlockView | null>
+  /** Every child of the session, live and finished, as the sidebar lists them. */
+  delegations: Accessor<DelegationView[]>
   /** Blocks that have content, in render order, each tagged with its spacer. */
   blocks: Accessor<SidebarBlock[]>
   hasRunning: Accessor<boolean>
@@ -5154,6 +5134,7 @@ export function createSidebarModel(
     gitCli,
     performance,
     dispatch,
+    delegations: allDelegations,
     blocks,
     hasRunning,
     frame,
@@ -5186,102 +5167,6 @@ export function createSidebarModel(
 
 /* ─── Components ─────────────────────────────────────────── */
 
-/** One `Context` row: an optional toned lead segment (the gauge's filled
- *  cells), the value, the muted gauge tail (empty cells) and the muted unit
- *  suffix (`tokens` / `of 200K` / `spent`). */
-function ContextRowView(props: { row: ContextRow; fg: string; muted: string; isPt?: boolean }) {
-  const displaySuffix = () => {
-    const s = props.row.suffix
-    if (!s) return s
-    if (!props.isPt) return s
-    if (s.startsWith(' of ')) return s.replace(/^ of /, ' de ')
-    return s
-  }
-  const fullWidth = () =>
-    cellWidth(
-      `${props.row.lead ?? ''}${props.row.tail ?? ''}${props.row.value}${displaySuffix() ?? ''}`,
-    )
-  return (
-    <Show
-      when={props.row.suffix !== ' spent in session'}
-      fallback={
-        <box flexDirection="column">
-          <For
-            each={sidebarMoneyLines(
-              props.isPt ? 'gasto na sessão' : 'spent in session',
-              props.row.value,
-            )}
-          >
-            {(line) => <text fg={props.fg}>{line}</text>}
-          </For>
-        </box>
-      }
-    >
-      <Show
-        when={fullWidth() <= SIDEBAR_CONTENT_WIDTH}
-        fallback={
-          <box flexDirection="column">
-            <For each={sidebarTextLines(`${props.row.value.trim()}${displaySuffix() ?? ''}`)}>
-              {(line) => <text fg={props.fg}>{line}</text>}
-            </For>
-          </box>
-        }
-      >
-        <box flexDirection="row">
-          <Show when={props.row.lead}>{(lead) => <text fg={props.fg}>{lead()}</text>}</Show>
-          <Show when={props.row.tail}>{(tail) => <text fg={props.muted}>{tail()}</text>}</Show>
-          <text fg={props.fg}>{props.row.value}</text>
-          <Show when={displaySuffix()}>{(suffix) => <text fg={props.muted}>{suffix()}</text>}</Show>
-        </box>
-      </Show>
-    </Show>
-  )
-}
-
-/** Block title: a muted single-width glyph, then the bold label. The fixed
- *  header at the top of the sidebar deliberately renders no icon. `summary` is
- *  the muted tail some blocks carry (`· 2 rodando · $0.47`), so the header
- *  stays one line. */
-/** A sidebar row that does something when clicked. Every non-obvious sidebar
- *  element goes through this so nothing on screen is dead text. */
-function Clickable(props: { onClick: () => void; children: JSX.Element }): JSX.Element {
-  return (
-    <box
-      flexDirection="column"
-      flexShrink={0}
-      onMouseDown={stopMouseEvent}
-      onMouseUp={(event: any) => handleMouseClick(event, props.onClick)}
-    >
-      {props.children}
-    </box>
-  )
-}
-
-function BlockHeader(props: {
-  icon: string
-  label: string
-  fg: string
-  muted: string
-  iconFg?: string
-  summary?: string | null
-  right?: JSX.Element
-}) {
-  return (
-    <box flexDirection="row" justifyContent="space-between" width="100%">
-      <box flexDirection="row">
-        <text fg={props.iconFg ?? props.muted}>{`${props.icon} `}</text>
-        <text fg={props.fg} attributes={1}>
-          {props.label}
-        </text>
-        <Show when={props.summary}>
-          {(summary) => <text fg={props.muted}>{`${SPEND_LINE_SEPARATOR}${summary()}`}</text>}
-        </Show>
-      </box>
-      <Show when={props.right}>{props.right}</Show>
-    </box>
-  )
-}
-
 interface SidebarProps {
   context: Context
   sessionID?: string
@@ -5295,7 +5180,11 @@ function Sidebar(props: SidebarProps): JSX.Element {
       fallback={(err: any) => (
         <box flexDirection="column" paddingLeft={1} paddingRight={1}>
           <text fg={text()} attributes={1}>{`Pantheon v${__PANTHEON_VERSION__}`}</text>
-          <text fg={muted()}>{`Erro no painel: ${err?.message ?? 'desconhecido'}`}</text>
+          <text fg={muted()}>
+            {resolveLanguage(tuiPrefs().layout?.language) === 'pt-BR'
+              ? `Erro no painel: ${err?.message ?? 'desconhecido'}`
+              : `Panel error: ${err?.message ?? 'unknown'}`}
+          </text>
         </box>
       )}
     >
@@ -5304,656 +5193,200 @@ function Sidebar(props: SidebarProps): JSX.Element {
   )
 }
 
+/** Ask the host to compact the session, with one toast for the start and one for the end. */
+function createCompactAction(
+  context: any,
+  sessionID: () => string,
+  isPt: () => boolean,
+): { readonly available: () => boolean; readonly run: () => void } {
+  let inFlight = false
+  const call = (id: string): Promise<unknown> | null => {
+    const session = context.client?.session
+    if (typeof session?.compact === 'function') return session.compact({ sessionID: id })
+    if (typeof session?.command === 'function') {
+      return session.command({ sessionID: id, name: 'compact', text: '' })
+    }
+    return null
+  }
+  const toast = (variant: 'info' | 'success' | 'error', message: string) =>
+    context.ui?.toast?.show?.({ title: 'Pantheon', message, variant })
+  return {
+    available: () =>
+      sessionID() !== '' &&
+      (typeof context.client?.session?.compact === 'function' ||
+        typeof context.client?.session?.command === 'function'),
+    run: () => {
+      const id = sessionID()
+      if (inFlight || id === '') return
+      inFlight = true
+      void (async () => {
+        try {
+          const pending = call(id)
+          if (pending === null) return
+          toast('info', isPt() ? 'Compactando o contexto...' : 'Compacting the context...')
+          await pending
+          toast('success', isPt() ? 'Contexto compactado.' : 'Context compacted.')
+        } catch (err: any) {
+          const reason = err?.message ?? (isPt() ? 'motivo desconhecido' : 'unknown reason')
+          toast(
+            'error',
+            isPt() ? `Não consegui compactar: ${reason}` : `Could not compact: ${reason}`,
+          )
+        } finally {
+          inFlight = false
+        }
+      })()
+    },
+  }
+}
+
 function SidebarInner(props: SidebarProps): JSX.Element {
   const { context } = props
   const model = createSidebarModel(context, () => props.sessionID)
-  const text = () => context.theme.text?.base
-  const muted = () => context.theme.text?.muted ?? text()
-  const isLight = () =>
-    resolveThemeIsLight(tuiPrefs().theme?.mode, (context as any).themeMode === 'light')
-  const noColor = isNoColorEnv()
-  const successHex = () => (isLight() ? '#047857' : '#49d9ab')
-  const olympusHex = () => (isLight() ? '#5b46e5' : '#a896ff')
-  const accent = () => {
-    const pref = tuiDraftPreview()?.theme?.accent ?? tuiPrefs().theme?.accent
-    if (pref && pref !== 'host' && pref !== 'pantheon') {
-      return resolveAccentColor(pref, context.theme)
-    }
-    const hostWarn = context.theme?.text?.feedback?.warning?.base
-    if (pref === 'host' && hostWarn) return hostWarn
-    return olympusHex()
-  }
-  const tone = (value: DelegationTone) => context.theme?.text?.feedback?.[value]?.base ?? text()
-  const open = (sessionID: string) => () => navigateToSession(context.ui?.router, sessionID)
-  /* Spacing comes from the block list, never from the view: a block with no
-   * content is simply absent there, so it leaves no orphan gap behind. */
-  const block = (key: SidebarBlockKey) => model.blocks().find((entry) => entry.key === key)
-  /* Read the flag live (not through a captured entry) so a block that becomes
-   * the first one loses its spacer instead of keeping a stale blank line. */
-  const spacer = (key: SidebarBlockKey) => block(key)?.spacer === true
-  const usageHidden = () =>
-    hiddenModelUsageText(model.modelUsage().hidden, model.modelUsage().hiddenCost)
-  // The TUI tab's prefs gate the context rows: gauge style shapes the percent
-  // row; the token/spent lines drop entirely (the prefs live in the reactive
-  // host store, so a flip in /pantheon-settings re-renders here instantly).
-  const contextRows = () => {
-    const prefs = tuiPrefs()
-    const barCells =
-      prefs.sidebar.context.barWidth === 'compact'
-        ? 8
-        : prefs.sidebar.context.barWidth === 'wide'
-          ? 16
-          : prefs.sidebar.context.barWidth === 'full'
-            ? 20
-            : 12
-    const rows = contextBlockRows(model.contextUsage(), model.cost(), prefs.sidebar.context.gauge, {
-      shape: prefs.sidebar.context.barShape,
-      cells: barCells,
-      evenMark: prefs.sidebar.context.evenMark,
-    })
-    if (rows === null) return null
-    return {
-      tokens: prefs.sidebar.context.tokens ? rows.tokens : null,
-      percent: rows.percent,
-      spent: prefs.sidebar.context.spent ? rows.spent : null,
-    }
-  }
-  const spendLine = () =>
-    tuiPrefs().sidebar.context.localSpend ? contextSpendLine(model.spend()) : null
-  const usageRows = () =>
-    tuiPrefs().sidebar.context.modelUsage ? modelUsageRows(model.modelUsage().visible) : []
-  /* Filled cells and the percent value resolve through the same stage, so the
-   * bar and its number can never disagree. */
-  const gaugeFg = (row: ContextRow) => contextProgressColor(row.tone ?? 'warning', context.theme)
-  const dispatchView = () => model.dispatch()
-  const jobsView = () => model.jobs()
-  const dispatchSummary = () => {
-    const view = dispatchView()
-    return view === null ? null : dispatchHeaderSummary(view.runningCount, view.totalCost)
-  }
-  const failedSuffix = () => failedSuffixText(dispatchView()?.failures)
-
-  // The fixed header lines are prefs-gated too (TUI tab): version, preset and
-  // session each drop independently; nothing reflows — the column just shortens.
-  const header = () => tuiPrefs().sidebar.header
-  const availableUpdate = useAvailableUpdate(__PANTHEON_VERSION__)
+  const ui = createCockpitPalette(context)
   const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === 'pt-BR'
-  const subagentSpendLine = () =>
-    tuiPrefs().sidebar.context.spent ? formatSubagentSpendLine(model.subagentSpend(), isPt()) : null
-  const updateBadge = () =>
-    formatSidebarUpdateBadge(
-      __PANTHEON_VERSION__,
-      availableUpdate(),
-      isPt(),
-      SIDEBAR_CONTENT_WIDTH,
-      noColor,
-    )
+  const has = (key: SidebarBlockKey) => model.blocks().some((entry) => entry.key === key)
+  const availableUpdate = useAvailableUpdate(__PANTHEON_VERSION__)
   const artifacts = useWorkspaceArtifacts(context)
   const activePlan = () => artifacts().find((entry) => entry.kind === 'plan')
+  const compact = createCompactAction(context, model.activeSessionID, isPt)
+  const usd = (value: number) => formatSpendUSD(value) ?? '—'
+
+  /** The rows under the context bar. Each one is a switch in the settings, so none is implied. */
+  const facts = (): SidebarFact[] => {
+    const prefs = tuiPrefs().sidebar.context
+    const pt = isPt()
+    const rows: SidebarFact[] = []
+    const cost = model.cost()
+    const turn = model.turnCost()
+    if (prefs.spent && cost !== null) {
+      rows.push({ label: pt ? 'Gasto' : 'Spent', value: usd(cost) })
+    }
+    if (prefs.turnCost && turn !== null) {
+      rows.push({ label: pt ? 'Última resposta' : 'Last answer', value: usd(turn.current) })
+    }
+    const anatomy = prefs.tokenAnatomy ? model.tokenAnatomySplit() : null
+    if (anatomy?.inOut) {
+      rows.push({ label: 'Tokens', value: anatomy.inOut.replace(' · ', '  ') })
+    }
+    const speed = prefs.performance ? model.performanceSplit() : null
+    if (speed?.cache) {
+      rows.push({
+        label: pt ? 'Reaproveitado' : 'Cached',
+        value: speed.cache.replace(/^Cache:\s*/, ''),
+      })
+    }
+    if (speed?.speed) {
+      rows.push({
+        label: pt ? 'Velocidade' : 'Speed',
+        value: speed.speed.replace(/^Speed:\s*/, ''),
+      })
+    }
+    const usage = model.modelUsage()
+    if (prefs.modelUsage && usage.visible.length > 1) {
+      for (const row of modelUsageRows(usage.visible)) {
+        rows.push({ label: row.model.trim(), value: row.cost.trim() })
+      }
+    }
+    const spend = prefs.localSpend ? model.spend() : null
+    if (spend?.today != null) rows.push({ label: pt ? 'Hoje' : 'Today', value: usd(spend.today) })
+    if (spend?.thirtyDays != null) {
+      rows.push({ label: pt ? '30 dias' : '30 days', value: usd(spend.thirtyDays) })
+    }
+    return rows
+  }
+
   return (
-    <box
-      flexDirection="column"
-      width="100%"
-      paddingLeft={1}
-      paddingRight={1}
-      paddingTop={tuiPrefs().layout.preset === 'compact' ? 0 : 1}
-      paddingBottom={tuiPrefs().layout.preset === 'compact' ? 0 : 1}
-    >
-      <box flexDirection="row" justifyContent="space-between">
-        <Show when={header().version}>
-          <Clickable onClick={() => openPantheonCockpit(context, resolveSidebarCwd(context))}>
-            <text fg={text()} attributes={1}>{`Pantheon v${__PANTHEON_VERSION__} ›`}</text>
-          </Clickable>
-        </Show>
-        <box flexDirection="row">
-          <Show when={model.turnsBadge()}>{(turns) => <text fg={muted()}>{turns()}</text>}</Show>
-          <Show when={model.isPinned()}>
-            <text fg={accent()}>{isPt() ? ' 📌 fixada' : ' 📌 pinned'}</text>
-          </Show>
-        </box>
-      </box>
-      <Show when={header().version && updateBadge()}>
-        {(badge) => (
-          <box
-            onMouseDown={stopMouseEvent}
-            onMouseUp={(event: any) =>
-              handleMouseClick(event, () => {
-                void openPantheonSettings(context, { initialTab: 'updates' })
-              })
-            }
-          >
-            <text fg={accent()} wrapMode="none">
-              {badge()}
-            </text>
-          </box>
-        )}
-      </Show>
-
-      {/* Preset plus the provider of the model in use — both derived from host
-          state. The provider is dropped when nothing resolves, so the row is
-          never a placeholder. */}
-      <Show when={header().preset}>
-        {() => {
-          const badge = () => {
-            const raw = model.compactionBadge()
-            if (!raw) return null
-            const label = isPt() ? raw.replace(/\bcompact\b/, 'compacto') : raw
-            return `[${label}]`
-          }
-          const leftPreset = () => {
-            const b = badge()
-            const maxCols = b ? Math.max(10, 31 - cellWidth(b) - 1) : HEADER_MAX_WIDTH
-            return truncateLabel(
-              presetHeaderLine(model.preset().name ?? '', model.provider()),
-              maxCols,
+    <SidebarView
+      ui={ui}
+      isPt={isPt}
+      version={() => (tuiPrefs().sidebar.header.version ? __PANTHEON_VERSION__ : null)}
+      preset={() =>
+        tuiPrefs().sidebar.header.preset
+          ? presetHeaderLine(model.preset().name ?? '', model.provider()).replace(
+              `${PRESET_MARKER} `,
+              '',
             )
-          }
-          let compactInFlight = false
-          const triggerCompaction = () => {
-            if (compactInFlight) return
-            compactInFlight = true
-            try {
-              context.ui?.toast?.show?.({
-                title: 'Pantheon',
-                message: 'Iniciando compactação de contexto...',
-                variant: 'info',
-              })
-              const id = model.activeSessionID()
-              if (id) {
-                const compactCall = context.client?.session?.compact
-                const commandCall = context.client?.session?.command
-                const p =
-                  typeof compactCall === 'function'
-                    ? compactCall.call(context.client.session, { sessionID: id })
-                    : typeof commandCall === 'function'
-                      ? commandCall.call(context.client.session, {
-                          sessionID: id,
-                          name: 'compact',
-                          text: '',
-                        })
-                      : Promise.reject(new Error('compact indisponível'))
-                void Promise.resolve(p)
-                  .then(() => {
-                    context.ui?.toast?.show?.({
-                      title: 'Pantheon',
-                      message: 'Contexto compactado com sucesso!',
-                      variant: 'success',
-                    })
-                  })
-                  .catch((err: any) => {
-                    context.ui?.toast?.show?.({
-                      title: 'Pantheon',
-                      message: `Erro na compactação: ${err?.message ?? 'falhou'}`,
-                      variant: 'error',
-                    })
-                  })
-                  .finally(() => {
-                    compactInFlight = false
-                  })
-              } else {
-                compactInFlight = false
-              }
-            } catch {
-              compactInFlight = false
-              /* fail-open */
-            }
-          }
-          return (
-            <box flexDirection="row" justifyContent="space-between">
-              <text fg={muted()}>{leftPreset()}</text>
-              <Show when={badge()}>
-                {(b) => (
-                  <box onMouseDown={triggerCompaction} flexShrink={0}>
-                    <text fg={accent()} attributes={1}>
-                      {b()}
-                    </text>
-                  </box>
-                )}
-              </Show>
-            </box>
-          )
-        }}
-      </Show>
-      <Show
-        when={header().session && model.activeSessionID() !== '' && model.session()}
-        fallback={
-          <Show when={header().session} fallback={<box height={0} />}>
-            <text fg={muted()}>{sidebarPlaceholder(props.sessionID)}</text>
-          </Show>
+          : null
+      }
+      update={() =>
+        formatSidebarUpdateBadge(
+          __PANTHEON_VERSION__,
+          availableUpdate(),
+          isPt(),
+          SIDEBAR_CONTENT_WIDTH,
+          ui.noColor(),
+        )
+      }
+      safety={() => {
+        const status = model.gateStatus()
+        return status.startsWith('○') ? null : formatStatusGlyph(status, ui.noColor())
+      }}
+      placeholder={() =>
+        sidebarPlaceholder(props.sessionID ?? model.activeSessionID()) === null
+          ? null
+          : isPt()
+            ? 'Esperando a conversa…'
+            : SIDEBAR_WAITING_LABEL
+      }
+      pinned={model.isPinned}
+      context={() => {
+        if (!has('context')) return null
+        const prefs = tuiPrefs().sidebar.context
+        const usage = model.contextUsage()
+        return {
+          percent: usage && prefs.gauge !== 'off' ? usage.percent : null,
+          showBar: prefs.gauge === 'both' || prefs.gauge === 'bar',
+          tokens: usage && prefs.tokens ? formatUsageTokens(usage.tokens) : null,
+          window: usage ? formatUsageTokens(usage.limit) : null,
+          facts: facts(),
         }
-      >
-        {(current: any) => (
-          <box flexDirection="row">
-            <text fg="#22c55e">{'● '}</text>
-            <text fg={muted()}>{isPt() ? 'Sessão: ' : 'Session: '}</text>
-            <text fg={text()} attributes={1}>
-              {truncateLabel(current().title || current().id, 18)}
-            </text>
-          </box>
-        )}
-      </Show>
-
-      {/* Exactly one blank line between the fixed header and the first block, so
-          the session line never touches the first gauge. Blocks carry their own
-          spacer (see `withBlockSpacers`), so this never doubles. */}
-      <Show when={model.blocks().length > 0}>
-        <box height={1} />
-      </Show>
-
-      {/* Context — a 12-cell gauge of the model's window, one row per model
-          with real message cost > 0 (`<model> <tokens> $<cost>`), and one muted
-          footer line with the local `hoje` / `30d` totals. The native block is
-          disabled in cli.json, so this is the only source of the data. Only the
-          gauge carries a semantic tone; labels and units stay muted. */}
-      <Show when={block('context')}>
-        <box flexDirection="column">
-          <Show when={spacer('context')}>
-            <box height={1} />
-          </Show>
-          <BlockHeader
-            icon={BLOCK_ICONS.context}
-            iconFg="#38bdf8"
-            label={isPt() ? 'Contexto' : 'Context'}
-            fg={text()}
-            muted={muted()}
-            right={
-              <Show when={tuiPrefs().sidebar.context.turnCost && model.turnCostLine()}>
-                {(line) => {
-                  const display = () => {
-                    const l = line()
-                    if (cellWidth(l) + 11 > 31) {
-                      const cost = model.turnCost()
-                      return cost ? `Turn: ${formatTurnCostUSD(cost.current)}` : l
-                    }
-                    return l
-                  }
-                  const formattedValue = () => {
-                    const raw = display().replace(/^Turn:\s*/, '')
-                    return isPt() ? raw.replace(/\(prev:\s*/, '(ant: ') : raw
-                  }
-                  return (
-                    <box flexDirection="row">
-                      <text fg={muted()}>{isPt() ? 'Turno: ' : 'Turn: '}</text>
-                      <text fg={successHex()} attributes={1}>
-                        {formattedValue()}
-                      </text>
-                    </box>
-                  )
-                }}
-              </Show>
-            }
-          />
-          <Show when={contextRows()}>
-            {(rows) => (
-              <box flexDirection="column">
-                <Show when={rows().percent}>
-                  {(row) => (
-                    <box flexDirection="row" justifyContent="space-between">
-                      <ContextRowView
-                        row={model.contextRatioLine() ? { ...row(), suffix: null } : row()}
-                        fg={gaugeFg(row())}
-                        muted={muted()}
-                        isPt={isPt()}
-                      />
-                      <Show when={model.contextRatioLine()}>
-                        {(ratio) => {
-                          const parts = ratio().split(' / ')
-                          return (
-                            <box flexDirection="row">
-                              <text fg={text() ?? '#f1f5f9'} attributes={1}>
-                                {parts[0]}
-                              </text>
-                              <text fg={muted()}>{` / ${parts[1] ?? ''}`}</text>
-                            </box>
-                          )
-                        }}
-                      </Show>
-                    </box>
-                  )}
-                </Show>
-                <Show when={rows().tokens && !rows().percent}>
-                  {(row) => (
-                    <ContextRowView row={row()} fg={text()} muted={muted()} isPt={isPt()} />
-                  )}
-                </Show>
-                <Show when={rows().spent}>
-                  {(row) => (
-                    <ContextRowView row={row()} fg={text()} muted={muted()} isPt={isPt()} />
-                  )}
-                </Show>
-              </box>
-            )}
-          </Show>
-          <Show when={tuiPrefs().sidebar.context.tokenAnatomy && model.tokenAnatomySplit()}>
-            {(anatomy) => (
-              <box flexDirection="row" justifyContent="space-between">
-                <box flexDirection="row">
-                  <text fg="#60a5fa">↑</text>
-                  <text fg={muted()}>
-                    {anatomy().inOut?.split(' · ')[0]?.replace(/^↑\s*/, '') ?? ''}
-                  </text>
-                  <Show when={anatomy().inOut?.includes(' · ')}>
-                    <text fg={muted()}> · </text>
-                    <text fg="#4ade80">↓</text>
-                    <text fg={muted()}>
-                      {anatomy().inOut?.split(' · ')[1]?.replace(/^↓\s*/, '') ?? ''}
-                    </text>
-                  </Show>
-                </box>
-                <Show when={anatomy().think}>
-                  {(think) => (
-                    <text fg={olympusHex()} attributes={1}>
-                      {isPt() ? think().replace(/ think$/, ' pens.') : think()}
-                    </text>
-                  )}
-                </Show>
-              </box>
-            )}
-          </Show>
-          <Show when={tuiPrefs().sidebar.context.performance && model.performanceSplit()}>
-            {(perf) => (
-              <box flexDirection="row" justifyContent="space-between">
-                <Show when={perf().cache}>
-                  {(cache) => (
-                    <box flexDirection="row">
-                      <text fg={muted()}>Cache: </text>
-                      <text fg={successHex()}>{cache().replace(/^Cache:\s*/, '')}</text>
-                    </box>
-                  )}
-                </Show>
-                <Show when={perf().speed}>
-                  {(speed) => (
-                    <box flexDirection="row">
-                      <text fg={muted()}>{isPt() ? 'Vel.: ' : 'Speed: '}</text>
-                      <text fg="#38bdf8">{speed().replace(/^Speed:\s*/, '')}</text>
-                    </box>
-                  )}
-                </Show>
-              </box>
-            )}
-          </Show>
-          <text fg={isLight() ? '#d4d4d8' : '#374151'}>{'─'.repeat(30)}</text>
-          <Clickable
-            onClick={() => openPantheonCockpit(context, resolveSidebarCwd(context), 'flightdeck')}
-          >
-            <box flexDirection="column">
-              <Show
-                when={model.toolCallsLine()}
-                fallback={<text fg={muted()}>{isPt() ? 'ações: 0' : 'tools: 0'}</text>}
-              >
-                {(line) => (
-                  <text fg={muted()}>{isPt() ? line() : line().replace(/ \(0 err\)$/, '')}</text>
-                )}
-              </Show>
-              <text fg={model.gateStatus().startsWith('✓') ? successHex() : muted()}>
-                {model.gateStatus()}
-              </text>
-            </box>
-            <Show when={model.toolCallsDetailLine()}>
-              {(line) => <text fg={muted()}>{line()}</text>}
-            </Show>
-          </Clickable>
-          <Show when={tuiPrefs().sidebar.context.modelUsage && usageRows().length > 0}>
-            <text fg={muted()}>
-              {isPt() ? 'Sessão · custo reportado' : 'Session · reported cost'}
-            </text>
-            <text fg={muted()}>
-              {(isPt() ? 'Modelo' : 'Model').padEnd(MODEL_USAGE_MODEL_WIDTH) +
-                '  Tokens'.padStart(8) +
-                '  USD'.padStart(10)}
-            </text>
-            <For each={usageRows()}>
-              {(row: ModelUsageRow) => (
-                <box flexDirection="column">
-                  <For each={modelUsageRowLines(row)}>
-                    {(line) => <text fg={text()}>{line}</text>}
-                  </For>
-                </box>
-              )}
-            </For>
-            <Show when={usageHidden()}>
-              {(line) => (
-                <For each={sidebarTextLines(line())}>
-                  {(part) => <text fg={muted()}>{part}</text>}
-                </For>
-              )}
-            </Show>
-          </Show>
-          <Show when={spendLine()}>
-            {(line) => (
-              <For each={contextSpendLines(line())}>
-                {(part) => <text fg={muted()}>{part}</text>}
-              </For>
-            )}
-          </Show>
-          <Show when={subagentSpendLine()}>{(line) => <text fg={muted()}>{line()}</text>}</Show>
-        </box>
-      </Show>
-
-      {/* Git status — branch from the location cache; file counts from the git
-          CLI (`+1 ±2 −1 ?2 ↑3 ↓1`, async, debounced, 5 s cooldown) and only
-          `client.vcs.status` when git is unavailable. Untracked and
-          ahead/behind exist only on the CLI path: the HTTP protocol has no
-          field for either. The header renders even without a branch when the
-          CLI answered, so a repo with a detached HEAD still shows its counts. */}
-      <Show when={block('git')}>
-        <box flexDirection="column">
-          <Show when={spacer('git')}>
-            <box height={1} />
-          </Show>
-          <BlockHeader
-            icon={BLOCK_ICONS.git}
-            iconFg="#f59e0b"
-            label="Git status"
-            fg={text()}
-            muted={muted()}
-          />
-          <box flexDirection="row" justifyContent="space-between">
-            <Show when={model.branch()}>
-              {(value) => (
-                <box flexDirection="row">
-                  <text fg="#38bdf8">{'⎇ '}</text>
-                  <text fg={text()} attributes={1}>
-                    {truncateLabel(value(), model.gitLine() ? 18 : 24)}
-                  </text>
-                </box>
-              )}
-            </Show>
-            <Show when={model.gitLine()}>{(line) => <text fg="#f59e0b">{line()}</text>}</Show>
-          </box>
-        </box>
-      </Show>
-
-      {/* Dispatch — one block for the whole child set. The header carries the
-          live count and the subtree's real spend; then one row per live child
-          (newest first, capped at three, `… +N rodando` beyond), the aggregated
-          `✓ <total> · $<soma> · <M> agentes` line of the finished ones, up to
-          three per-agent rollup rows (`<agente> ×<n>  $<soma>`), `… +K  $<soma>`
-          beyond, and `· <F> falhas` on the summary when any child failed. Every
-          row is one preformatted line, so no column can be squeezed away by the
-          layout; live rows navigate to the child session on click. */}
-      {/* Todo — compact modern task list from `todowrite`. */}
-      <Show when={block('todo')}>
-        <box flexDirection="column">
-          <Show when={spacer('todo')}>
-            <box height={1} />
-          </Show>
-          <Clickable onClick={() => openTodoPanel(context)}>
-            <BlockHeader
-              icon={BLOCK_ICONS.todo}
-              iconFg={olympusHex()}
-              label="Todo"
-              fg={text()}
-              muted={muted()}
-              right={(() => {
-                const sum = summarizeTodos(model.todoAll())
-                return (
-                  <text
-                    fg={sum.allDone ? successHex() : muted()}
-                  >{`${sum.done}/${sum.total}`}</text>
-                )
-              })()}
-            />
-            <Show when={model.todoAll().length > 0}>
-              {(() => {
-                const sum = () => summarizeTodos(model.todoAll())
-                return (
-                  <box flexDirection="row">
-                    <text fg={sum().allDone ? successHex() : olympusHex()}>
-                      {formatTodoProgressBar(sum().percent, 14)}
-                    </text>
-                    <text fg={muted()}>{` ${sum().percent}%`}</text>
-                  </box>
-                )
-              })()}
-            </Show>
-            <For each={model.todo().visible}>
-              {(item) => {
-                const marker = TODO_MARKERS[item.status]
-                const label = truncateLabel(item.content, TODO_TEXT_WIDTH)
-                const markerFg =
-                  item.status === 'in_progress'
-                    ? '#38bdf8'
-                    : item.status === 'completed'
-                      ? successHex()
-                      : muted()
-                const labelFg =
-                  item.status === 'in_progress'
-                    ? '#38bdf8'
-                    : item.status === 'pending'
-                      ? text()
-                      : muted()
-                return (
-                  <box flexDirection="row">
-                    <text fg={markerFg}>{`${marker} `}</text>
-                    <text fg={labelFg} attributes={item.status === 'in_progress' ? 1 : 0}>
-                      {label}
-                    </text>
-                  </box>
-                )
-              }}
-            </For>
-            <Show when={hiddenTodoText(model.todo().hidden)}>
-              {(line) => <text fg={muted()}>{`${line()} ›`}</text>}
-            </Show>
-          </Clickable>
-        </box>
-      </Show>
-
-      <Show when={block('dispatch')}>
-        <box flexDirection="column">
-          <Show when={spacer('dispatch')}>
-            <box height={1} />
-          </Show>
-          <Show when={dispatchView()}>
-            {(view) => (
-              <box flexDirection="column">
-                <Clickable onClick={() => openDispatchPanel(context)}>
-                  <BlockHeader
-                    icon={BLOCK_ICONS.dispatch}
-                    iconFg={olympusHex()}
-                    label={isPt() ? 'Subagentes (Dispatch)' : 'Subagents (Dispatch)'}
-                    fg={view().runningCount > 0 ? tone('success') : muted()}
-                    muted={muted()}
-                    summary={dispatchSummary()}
-                  />
-                </Clickable>
-                <For each={view().running}>
-                  {(row: DispatchRunningLine) => (
-                    <box onMouseDown={open(row.id)} flexShrink={0}>
-                      <text fg={tone(row.tone ?? 'success')}>{row.text}</text>
-                    </box>
-                  )}
-                </For>
-                <Clickable onClick={() => openDispatchPanel(context)}>
-                  <Show when={view().runningHidden > 0}>
-                    <text fg={muted()}>
-                      {isPt()
-                        ? `\u2026 +${view().runningHidden} rodando ›`
-                        : `\u2026 +${view().runningHidden} running ›`}
-                    </text>
-                  </Show>
-                  <Show when={view().summary}>
-                    {(line) => (
-                      <box flexDirection="row" flexShrink={0}>
-                        <text fg={muted()}>{line()}</text>
-                        <Show when={failedSuffix()}>
-                          {(suffix) => (
-                            <text fg={tone('error')}>{`${SPEND_LINE_SEPARATOR}${suffix()}`}</text>
-                          )}
-                        </Show>
-                      </box>
-                    )}
-                  </Show>
-                  <For each={view().agents}>
-                    {(row: ChildAgentUsage) => <text fg={muted()}>{childAgentRowText(row)}</text>}
-                  </For>
-                  <Show when={hiddenChildAgentsText(view().agentsHidden, view().agentsHiddenCost)}>
-                    {(line) => <text fg={muted()}>{`${line()} ›`}</text>}
-                  </Show>
-                </Clickable>
-              </box>
-            )}
-          </Show>
-          <Show when={jobsView()}>
-            {(view) => (
-              <box flexDirection="column">
-                <Show when={formatRunningJobsSummary(view(), isPt())}>
-                  {(line) => <text fg={muted()}>{line()}</text>}
-                </Show>
-                <For each={view().items}>
-                  {(job) => (
-                    <text fg={muted()}>{truncateLabel(formatRunningJobLine(job), 32)}</text>
-                  )}
-                </For>
-                <Show when={view().hidden > 0}>
-                  <text fg={muted()}>{`\u2026 +${view().hidden} jobs`}</text>
-                </Show>
-              </box>
-            )}
-          </Show>
-        </box>
-      </Show>
-
-      <Show when={artifacts().length > 0}>
-        <box flexDirection="column" marginTop={1}>
-          <Show when={activePlan()}>
-            {(plan) => (
-              <box
-                onMouseDown={stopMouseEvent}
-                onMouseUp={(event: any) =>
-                  handleMouseClick(event, () => {
-                    openArtifactsDialog(context, resolveSidebarCwd(context), {
-                      initialArtifactId: plan().id,
-                    })
-                  })
-                }
-                flexShrink={0}
-              >
-                <text fg={accent()} wrapMode="none">
-                  {formatSidebarActivePlan(plan().title, isPt(), SIDEBAR_CONTENT_WIDTH, noColor)}
-                </text>
-              </box>
-            )}
-          </Show>
-          <box
-            onMouseDown={stopMouseEvent}
-            onMouseUp={(event: any) =>
-              handleMouseClick(event, () => {
-                openArtifactsDialog(context, resolveSidebarCwd(context))
-              })
-            }
-            flexShrink={0}
-          >
-            <text fg={muted()}>
-              {isPt()
-                ? `◈ Docs & Planos (${artifacts().length})`
-                : `◈ Docs & Plans (${artifacts().length})`}
-            </text>
-          </box>
-        </box>
-      </Show>
-    </box>
+      }}
+      canCompact={compact.available}
+      workers={() => {
+        if (!has('dispatch')) return []
+        // The spinner frame is the clock that keeps live durations moving.
+        model.frame()
+        const now = Date.now()
+        return model.delegations().map((view) => ({
+          id: view.id,
+          agent: view.agent ?? view.label,
+          status: view.state,
+          attention: view.activity?.attention ?? undefined,
+          durationSec:
+            view.startedAt === null
+              ? 0
+              : ((view.state === 'running' ? now : (view.updatedAt ?? now)) - view.startedAt) /
+                1000,
+          cost: view.cost,
+        }))
+      }}
+      jobs={() => (has('dispatch') ? (model.jobs()?.count ?? 0) : 0)}
+      tasks={() =>
+        has('todo') ? model.todoAll().map((t) => ({ text: t.content, status: t.status })) : []
+      }
+      branch={() => (has('git') ? { name: model.branch(), changes: model.gitLine() } : null)}
+      documents={() => artifacts().length}
+      plan={() => activePlan()?.title ?? null}
+      actions={{
+        cockpit: () => openPantheonCockpit(context, resolveSidebarCwd(context)),
+        team: () => openPantheonCockpit(context, resolveSidebarCwd(context), 'swarm'),
+        history: () => openDispatchPanel(context),
+        updates: () => void openPantheonSettings(context, { initialTab: 'updates' }),
+        compact: compact.run,
+        session: (id) => void navigateToSession(context.ui?.router, id),
+        tasks: () => openTodoPanel(context),
+        documents: () => openArtifactsDialog(context, resolveSidebarCwd(context)),
+        plan: () => {
+          const plan = activePlan()
+          openArtifactsDialog(
+            context,
+            resolveSidebarCwd(context),
+            plan ? { initialArtifactId: plan.id } : undefined,
+          )
+        },
+      }}
+    />
   )
 }
 

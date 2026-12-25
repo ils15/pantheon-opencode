@@ -12,10 +12,11 @@ import { buildAutonomyTab } from '../src/plugins/tui/src/autonomy-state.ts'
 import { buildCockpitSnapshot } from '../src/plugins/tui/src/cockpit-state.ts'
 import { buildAboutTab } from '../src/plugins/tui/src/pantheon-settings-state.ts'
 import { listSchedules } from '../src/plugins/tui/src/schedules-state.ts'
+import { guiViewSource } from './helpers/tui-source.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const guiDir = join(root, 'src', 'plugins', 'tui', 'gui')
-const view = () => readFileSync(join(guiDir, 'view.js'), 'utf8')
+const view = guiViewSource
 const init = () => readFileSync(join(guiDir, 'init.js'), 'utf8')
 const manifest = () => readFileSync(join(guiDir, 'plugin.toml'), 'utf8')
 
@@ -77,11 +78,9 @@ test('Psychoscript Cockpit renders the reduced pantheon.cockpit.v1 envelope read
   const src = view()
   assert.match(src, /safeGet\(snapshot, 'steps'\)/)
   assert.match(src, /safeGet\(snapshot, 'graph'\)/)
-  assert.match(src, /safeGet\(snapshot, 'orchestration'\)/)
   assert.match(src, /safeGet\(snapshot, 'board'\)/)
   assert.match(src, /'stepsCorrupt'/)
   assert.match(src, /'bodiesRedacted'/)
-  assert.match(src, /'objectiveLength'/)
   assert.match(src, /'replyToSeq'/)
   assert.match(src, /ui\.markdown/)
   // Anti-pattern rule objects and write actions never reach the Cockpit.

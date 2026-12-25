@@ -9,6 +9,7 @@ import {
   formatSwarmActivity,
   formatTimelineAxis,
 } from '../src/plugins/tui/src/cockpit-state.ts'
+import { cockpitSource, guiViewSource } from './helpers/tui-source.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const NOW = 1_800_000_000_000
@@ -119,10 +120,10 @@ test('overview never fabricates velocity and lists recent artifacts with counts'
 })
 
 test('cockpit.tsx renders descriptions, activity, axis, recent artifacts and the artifacts shortcut', () => {
-  const src = readFileSync(join(root, 'src/plugins/tui/src/cockpit.tsx'), 'utf8')
+  const src = cockpitSource()
   assert.match(src, /row\.description/)
-  assert.match(src, /row\.activityLine/)
-  assert.match(src, /swarm\.timelineAxis/)
+  assert.match(src, /activityText\(/)
+  assert.match(src, /timelineSpan\(/)
   assert.match(src, /overview\.recentArtifacts/)
   assert.match(src, /id: 'pantheon\.cockpit\.artifacts'/)
   // The V1 accessors removed in OpenCode 2.x must no longer feed the cockpit.
@@ -149,12 +150,16 @@ test('Psychoscript cockpit exposes Flightdeck and Artifacts tabs backed by confi
   assert.match(view, /ui\.markdown/)
 })
 
-test('sidebar has no dead text: dispatch, tools/gate and version rows are clickable', () => {
+test('sidebar has no dead text: every row action is wired and used', () => {
   const idx = readFileSync(join(root, 'src/plugins/tui/src/index.tsx'), 'utf8')
-  assert.match(idx, /function Clickable\(/)
-  assert.match(idx, /<Clickable onClick=\{\(\) => openDispatchPanel\(context\)\}>/)
-  assert.match(idx, /openPantheonCockpit\(context, resolveSidebarCwd\(context\), 'flightdeck'\)/)
-  assert.match(idx, /<Clickable onClick=\{\(\) => openTodoPanel\(context\)\}>/)
+  const view = readFileSync(join(root, 'src/plugins/tui/src/sidebar-view.tsx'), 'utf8')
+  // Every action the view asks for is wired, and every wired action is used by a row.
+  const wanted = [...view.matchAll(/props\.actions\.(\w+)/g)].map((m) => m[1])
+  const block = idx.slice(idx.indexOf('actions={{'), idx.indexOf('/** Panel actions that only'))
+  const wired = [...block.matchAll(/^ {8}(\w+):/gm)].map((m) => m[1])
+  assert.deepEqual([...new Set(wanted)].sort(), [...wired].sort())
+  assert.match(block, /history: \(\) => openDispatchPanel\(context\)/)
+  assert.match(block, /tasks: \(\) => openTodoPanel\(context\)/)
 })
 
 test('swarm Gantt is windowed to the last 30 minutes so old runs cannot squeeze live ones', () => {
@@ -185,7 +190,7 @@ test('swarm Gantt is windowed to the last 30 minutes so old runs cannot squeeze 
 })
 
 test('Psychoscript cockpit uses host semantic tokens and service signals instead of DOM theme detection', () => {
-  const view = readFileSync(join(root, 'src/plugins/tui/gui/view.js'), 'utf8')
+  const view = guiViewSource()
   const init = readFileSync(join(root, 'src/plugins/tui/gui/init.js'), 'utf8')
   for (const token of ['bg-base', 'surface-1', 'text-weak', 'border-weak', 'status-danger']) {
     assert.ok(view.includes(token), `missing semantic token: ${token}`)

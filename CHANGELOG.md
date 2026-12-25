@@ -13,6 +13,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+### 🆕 What's New
+- **A calmer cockpit** — terminal and Desktop open on what needs you, then on who is working and how far the steps are
+
+### Changed
+- **tui** — redesigned the terminal cockpit: raised panels, one progress bar and plain wording in EN and pt-BR
+- **tui** — cockpit events, telemetry, traces and audit moved behind **Diagnostics** (`v`)
+- **tui** — the sidebar shows context, team, tasks, branch and documents on aligned lines, whoever waits for you first
+- **tui** — the Desktop cockpit uses the same words: **Overview**, **Subagents**, **Steps**, **Messages**, **Documents**, **Settings**
+
+### Fixed
+- **tui** — the cockpit and the sidebar no longer wrap or overlap at 80 and 50 columns
+- **tui** — a worker with an unknown state is no longer marked as done, and Portuguese words no longer leak into the English screens
+- **tui** — the Desktop subagent tree no longer labels every direct subagent as detached
+
 ## [v2.12.0] - 2026-12-25
 
 ### 🆕 What's New

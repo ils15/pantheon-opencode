@@ -15,7 +15,6 @@ import {
   computeExecutionWaves,
   formatCockpitReplayArtifact,
   formatGanttBar,
-  formatStepDetail,
   formatStepSummary,
   formatTimelineAxis,
   isNoColorEnv,
@@ -23,7 +22,9 @@ import {
   resolveAttentionTarget,
   writeCockpitReplayArtifact,
 } from '../src/plugins/tui/src/cockpit-state.ts'
+import { stepDetailText } from '../src/plugins/tui/src/cockpit-view-model.ts'
 import { cellWidth } from '../src/plugins/tui/src/sidebar-width.ts'
+import { cockpitSource, guiViewSource } from './helpers/tui-source.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 
@@ -430,9 +431,9 @@ test('cockpit.tsx and settings-i18n.ts expose bilingual Swarm threads and attent
   assert.notEqual(t(I18N.cockpit.attentionQueue, 'pt-BR'), t(I18N.cockpit.attentionQueue, 'en'))
   assert.notEqual(t(I18N.cockpit.outcomeThreads, 'pt-BR'), t(I18N.cockpit.outcomeThreads, 'en'))
 
-  const cockpitSrc = readFileSync(join(root, 'src/plugins/tui/src/cockpit.tsx'), 'utf8')
+  const cockpitSrc = cockpitSource()
   assert.match(cockpitSrc, /snapshot\(\)\.attention/)
-  assert.match(cockpitSrc, /snapshot\(\)\.threads\.groups/)
+  assert.match(cockpitSrc, /\.threads\.groups/)
   assert.match(cockpitSrc, /stopMouseEvent/)
   assert.match(cockpitSrc, /handleMouseClick/)
 })
@@ -555,15 +556,13 @@ test('buildBoardInteractionGraph extracts @mention edges, supports #seq replay c
 })
 
 test('Psychoscript cockpit view and cockpit.tsx expose @mention interaction graph and #seq replay data', () => {
-  const viewSrc = readFileSync(join(root, 'src/plugins/tui/gui/view.js'), 'utf8')
+  const viewSrc = guiViewSource()
   assert.match(viewSrc, /replyToSeq/)
   assert.match(viewSrc, /mentions/)
-  assert.match(viewSrc, /Team Board/)
-  assert.match(viewSrc, /body omitted/)
+  assert.match(viewSrc, /Text hidden/)
 
-  const cockpitSrc = readFileSync(join(root, 'src/plugins/tui/src/cockpit.tsx'), 'utf8')
-  assert.match(cockpitSrc, /AGENT HANDOFFS|TROCAS ENTRE AGENTES/)
-  assert.match(cockpitSrc, /snapshot\(\)\.interactions\.edges/)
+  const cockpitSrc = cockpitSource()
+  assert.match(cockpitSrc, /interactions\.edges/)
 })
 
 test('computeTidyDagLayout builds 3+ level tree with zero node overlap', async () => {
@@ -601,21 +600,30 @@ test('computeTidyDagLayout builds 3+ level tree with zero node overlap', async (
 })
 
 test('Psychoscript cockpit exposes six read-only tabs with refresh guard, memoization and no TUI tab', () => {
-  const viewSrc = readFileSync(join(root, 'src/plugins/tui/gui/view.js'), 'utf8')
+  const viewSrc = guiViewSource()
   const initSrc = readFileSync(join(root, 'src/plugins/tui/gui/init.js'), 'utf8')
   for (const label of [
-    'Team & Flow',
-    'Team Board',
-    'Runs & Subagents',
-    'Safety & Steps',
-    'Docs & Plans',
-    'Settings & Costs',
+    "en: 'Overview'",
+    "en: 'Subagents'",
+    "en: 'Steps'",
+    "en: 'Messages'",
+    "en: 'Documents'",
+    "en: 'Settings'",
   ]) {
     assert.ok(viewSrc.includes(label), `missing Cockpit tab: ${label}`)
   }
   const tabsBlock = viewSrc.match(/const TABS = Object\.freeze\(\[[\s\S]*?\]\)/)?.[0] ?? ''
   assert.ok(tabsBlock.length > 0, 'TABS definition must exist in view.js')
   assert.doesNotMatch(tabsBlock, /id:\s*'tui'/)
+  // Stored in the user's preferences: a renamed id would reset the open tab.
+  assert.deepEqual([...tabsBlock.matchAll(/id: '(\w+)'/g)].map((m) => m[1]).sort(), [
+    'artifacts',
+    'board',
+    'flightdeck',
+    'runs',
+    'settings',
+    'team',
+  ])
   assert.match(initSrc, /inFlight/)
   assert.match(initSrc, /view\.Memo\(/)
   assert.match(initSrc, /changed\.Fire\(\)/)
@@ -784,34 +792,17 @@ const makeStep = (overrides = {}) => ({
   ...overrides,
 })
 
-test('formatStepDetail reports tokens=unreported for a dispatched step with explicit null usage', () => {
-  const detail = formatStepDetail(makeStep({ hops: 1, tokensIn: null, tokensOut: null }))
-  assert.ok(detail.includes('hops=1'))
-  assert.ok(detail.includes('tokens=unreported'))
-})
-
-test('formatStepDetail reports tokens=unreported when a dispatched step carries no token keys', () => {
-  const detail = formatStepDetail(makeStep({ hops: 2 }))
-  assert.ok(detail.includes('tokens=unreported'))
-})
-
-test('formatStepDetail labels the missing direction of mixed usage instead of printing null', () => {
-  const detail = formatStepDetail(makeStep({ hops: 1, tokensIn: 120, tokensOut: null }))
-  assert.ok(detail.includes('tokens=120/unreported'))
-  assert.ok(!detail.includes('null'))
-  assert.ok(!detail.includes('undefined'))
-})
-
-test('formatStepDetail omits the tokens segment for a step that was never dispatched', () => {
-  const detail = formatStepDetail(makeStep({ mutatedCount: 0 }))
-  assert.ok(!detail.includes('tokens='))
-  assert.ok(!detail.includes('hops='))
-})
-
-test('formatStepDetail keeps numeric token formatting unchanged', () => {
-  const detail = formatStepDetail(makeStep({ hops: 1, tokensIn: 1234, tokensOut: 5678 }))
-  assert.ok(detail.includes('hops=1'))
-  assert.ok(detail.includes('tokens=1234/5678'))
+test('step details never print a total or a zero for usage nobody reported', () => {
+  const detail = (extra) => stepDetailText(makeStep(extra), false)
+  assert.match(detail({ hops: 1, tokensIn: null, tokensOut: null }), /tokens not reported/)
+  assert.match(detail({ hops: 2 }), /tokens not reported/)
+  assert.match(detail({ hops: 1, tokensIn: 120, tokensOut: null }), /tokens: 120 in, \? out/)
+  assert.match(detail({ hops: 1, tokensIn: 1234, tokensOut: 5678 }), /tokens: 1234 in, 5678 out/)
+  // Never dispatched: nothing to say about tokens or sends.
+  assert.doesNotMatch(detail({ mutatedCount: 0 }), /tokens|sent/)
+  for (const extra of [{ hops: 1, tokensIn: 120, tokensOut: null }, {}]) {
+    assert.doesNotMatch(detail(extra), /null|undefined|NaN/)
+  }
 })
 
 test('step ledger keeps explicit null distinct from absent token keys end-to-end', () => {
@@ -853,20 +844,19 @@ test('step ledger keeps explicit null distinct from absent token keys end-to-end
 
     assert.equal(silent?.tokensIn, null)
     assert.equal(silent?.tokensOut, null)
-    assert.ok(formatStepDetail(silent).includes('tokens=unreported'))
+    assert.match(stepDetailText(silent, false), /tokens not reported/)
 
     assert.equal(Object.hasOwn(never ?? {}, 'tokensIn'), false)
     assert.equal(Object.hasOwn(never ?? {}, 'tokensOut'), false)
-    assert.ok(!formatStepDetail(never).includes('tokens='))
+    assert.doesNotMatch(stepDetailText(never, false), /tokens/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
 })
 
 test('cockpit.tsx renders Deepwork and Waterfall detail surfaces in Flightdeck', () => {
-  const src = readFileSync(join(root, 'src/plugins/tui/src/cockpit.tsx'), 'utf8')
+  const src = cockpitSource()
   assert.match(src, /snapshot\(\)\.deepwork/)
-  assert.match(src, /DEEPWORK PLANS/)
   assert.match(src, /pendingDecisions/)
   assert.match(src, /journalTail/)
   assert.match(src, /corruptCount/)
@@ -1222,7 +1212,7 @@ test('clipText uses Unicode-aware cellWidth() so wide chars and emojis never ove
 
 test('cockpit.tsx and cockpit-state.ts have zero src/pantheon imports, respect theme mode/NO_COLOR, and wire shortcuts', () => {
   const stateSrc = readFileSync(join(root, 'src/plugins/tui/src/cockpit-state.ts'), 'utf8')
-  const viewSrc = readFileSync(join(root, 'src/plugins/tui/src/cockpit.tsx'), 'utf8')
+  const viewSrc = cockpitSource()
 
   // Zero imports from src/pantheon in TUI cockpit modules.
   assert.doesNotMatch(stateSrc, /from ['"][^'"]*src\/pantheon\//)
@@ -1238,8 +1228,8 @@ test('cockpit.tsx and cockpit-state.ts have zero src/pantheon imports, respect t
   assert.match(viewSrc, /id: 'pantheon\.cockpit\.tree-toggle'/)
   assert.match(viewSrc, /id: 'pantheon\.cockpit\.deepwork'/)
   assert.match(viewSrc, /id: 'pantheon\.cockpit\.clear-resolved'/)
+  assert.match(viewSrc, /id: 'pantheon\.cockpit\.diagnostics'/)
   assert.match(viewSrc, /J-SERIES TELEMETRY/)
-  assert.match(viewSrc, /EXECUTION WAVES/)
 
   // No conditional JSX object spreads like {...(cond ? { ... } : {})}.
   assert.doesNotMatch(viewSrc, /\{\.\.\.\([^)]*\?/)
