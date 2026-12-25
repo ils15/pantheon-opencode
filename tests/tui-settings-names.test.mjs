@@ -15,6 +15,7 @@ import {
 import { buildPresetTab } from '../src/plugins/tui/src/preset-state.ts'
 import { cellWidth } from '../src/plugins/tui/src/sidebar-width.ts'
 import { buildUpdatesTab } from '../src/plugins/tui/src/update-status.ts'
+import { guiViewSource } from './helpers/tui-source.mjs'
 
 /**
  * F2 name/value rendering (T02): long names ellipsize inside their column
@@ -276,15 +277,13 @@ describe('render wiring (source pins, settings-visual pattern)', () => {
     assert.ok(!win.includes(oldPadEnd), 'old overflow padEnd must be gone')
   })
 
-  it('cockpit widens the agent clip at >=80 cols, shows full agent in detail, clips header model', () => {
+  it('cockpit header shares one width budget between title and model', () => {
     const src = read('src/plugins/tui/src/cockpit.tsx')
-    assert.ok(src.includes('formatCockpitHeader'), 'header must use the shared-budget formatter')
-    assert.ok(src.includes('agent=$' + '{row.agent}'), 'row detail must carry the full agent name')
-    assert.ok(src.includes('cols < 80 ? 11 : 14'), 'agent clip must widen at >=80 cols')
+    assert.ok(src.includes('formatCockpitHeader('), 'header must use the shared-budget formatter')
   })
 
   it('Psychoscript cockpit keeps full row text selectable and wraps instead of pre-slicing names', () => {
-    const view = read('src/plugins/tui/gui/view.js')
+    const view = guiViewSource()
     const init = read('src/plugins/tui/gui/init.js')
     assert.ok(!view.includes('slice(0, 26)'), 'Cockpit view must not pre-slice names to 26 chars')
     assert.ok(!init.includes('slice(0, 26)'), 'Cockpit entry must not pre-slice row names')

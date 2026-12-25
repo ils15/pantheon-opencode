@@ -2550,21 +2550,24 @@ test('spend line: absent client.session.stats hides it without calling or throwi
   }
 })
 
-test('sidebar renders Context → Git status → Todo → Dispatch and no quota block', async () => {
-  const { BLOCK_ICONS } = await loadV2()
+test('sidebar renders Context → Team → Tasks → branch → documents and no quota block', () => {
   const source = readFileSync(join(root, 'src/plugins/tui/src/index.tsx'), 'utf8')
 
-  const contextAt = source.indexOf("<Show when={block('context')}>")
-  const gitAt = source.indexOf("<Show when={block('git')}>")
-  const todoAt = source.indexOf("<Show when={block('todo')}>")
-  const dispatchAt = source.indexOf("<Show when={block('dispatch')}>")
-
-  assert.ok(contextAt > 0 && gitAt > 0 && todoAt > 0 && dispatchAt > 0, 'four blocks exist')
-  assert.ok(contextAt < gitAt, 'Context renders before Git status')
-  assert.ok(gitAt < todoAt, 'Todo follows Git status')
-  assert.ok(todoAt < dispatchAt, 'Dispatch follows Todo')
-
-  assert.equal(/block\('todo'\)/.test(source), true, '`todo` block key is read')
+  const view = readFileSync(join(root, 'src/plugins/tui/src/sidebar-view.tsx'), 'utf8')
+  const order = ['context', 'workers', 'tasks', 'branch', 'documents'].map((name) =>
+    view.search(new RegExp(`<Show when=\\{props\\.${name}\\(\\)`)),
+  )
+  assert.ok(
+    order.every((at) => at > 0),
+    'five blocks exist',
+  )
+  assert.deepEqual(
+    order,
+    [...order].sort((a, b) => a - b),
+  )
+  for (const key of ['context', 'git', 'todo', 'dispatch']) {
+    assert.ok(source.includes(`has('${key}')`), `the ${key} switch still hides its block`)
+  }
   assert.equal(
     /SidebarBlockKey =[^\n]*'todo'/.test(source),
     true,
@@ -2607,105 +2610,41 @@ test('sidebar renders Context → Git status → Todo → Dispatch and no quota 
   assert.equal(source.includes('SkillIndexSummary'), false, 'the skill estimate is gone')
   assert.equal(source.includes('AgentUsageBlock'), false, 'the old agentes rows are gone')
 
-  assert.deepEqual(
-    Object.keys(BLOCK_ICONS),
-    ['context', 'git', 'todo', 'dispatch'],
-    'the four sidebar blocks carry a header glyph',
-  )
-
   // Spend is not a block (its numbers live inside Context) and the TUI still
   // never claims the native block: it only ever appends.
   assert.equal(source.includes("block('spend')"), false, 'the Spend block stays gone')
   assert.match(
     source,
-    /contextSpendLine\(model\.spend\(\)\)/,
-    'the totals ride on the Context block',
+    /prefs\.localSpend \? model\.spend\(\) : null/,
+    'the totals follow their switch',
   )
-  assert.equal(/\n\s+git\n/.test(source), false, 'the old lowercase `git` label is gone')
-  assert.ok(source.includes('label="Git status"'), 'the git block label is `Git status`')
-  assert.ok(source.includes("'⎇ '"), 'the branch row keeps its ⎇ prefix')
 })
 
-test('Dispatch is a single block: one header, the live rows and one rollup', async () => {
-  const source = readFileSync(join(root, 'src/plugins/tui/src/index.tsx'), 'utf8')
-
+test('Team is a single block: waiting rows first, then live rows, then one closing line', () => {
+  const view = readFileSync(join(root, 'src/plugins/tui/src/sidebar-view.tsx'), 'utf8')
+  assert.equal((view.match(/'Equipe' : 'Team'/g) ?? []).length, 1)
+  assert.match(view, /Number\(Boolean\(b\.attention\)\) - Number\(Boolean\(a\.attention\)\)/)
+  assert.match(view, /'espera você'\s*: 'needs you'/)
+  // Every line that ends on the right edge shares one width, the worker rows included.
   assert.equal(
-    (
-      source.match(/label=\{isPt\(\) \? 'Subagentes \(Dispatch\)' : 'Subagents \(Dispatch\)'\}/g) ??
-      []
-    ).length,
-    1,
-    'exactly one Dispatch header is rendered',
+    (view.match(/height=\{1\} width=\{WIDTH\}/g) ?? []).length,
+    2,
+    'Line and the worker row end on the same column',
   )
-  assert.equal(
-    (source.match(/label="agentes"/g) ?? []).length,
-    0,
-    'the duplicated agent list is gone, so the block cannot print the same data twice',
-  )
-  assert.match(
-    source,
-    /label=\{isPt\(\) \? 'Subagentes \(Dispatch\)' : 'Subagents \(Dispatch\)'\}[\s\S]{0,400}summary=\{dispatchSummary\(\)\}/,
-  )
-  assert.match(source, /✓ <total> · \$<soma> · <M> agentes/, 'the summary documents its own shape')
-  assert.equal(source.includes('… +N member'), false, 'no per-session `… +N` list survives')
 })
 
-test('sidebar icons are single-width glyphs; the fixed header has none', async () => {
-  const { BLOCK_ICONS, cellWidth } = await loadV2()
-
-  assert.deepEqual(
-    BLOCK_ICONS,
-    {
-      context: '\u25A4',
-      git: '\u25C6',
-      todo: '\u25A3',
-      dispatch: '\u25C8',
-    },
-    '▤ Context · ◆ Git status · ▣ Todo · ◈ Dispatch',
-  )
-  for (const [key, icon] of Object.entries(BLOCK_ICONS)) {
-    assert.equal([...icon].length, 1, `${key} uses exactly one codepoint, never a sequence`)
-    assert.equal(cellWidth(icon), 1, `${key} measures as exactly one terminal cell`)
-    assert.ok(icon.codePointAt(0) < 0x2e80, `${key} stays out of the wide CJK blocks`)
-    assert.equal(
-      /\uFE0F/.test(icon),
-      false,
-      `${key} carries no variation selector that could widen it`,
-    )
-  }
-  // The host measures a `emoji-regex` match as two cells, so no header glyph may
-  // match it (☑ U+2611 was the one candidate that did).
+test('sidebar view glyphs are single-width and have an ASCII fallback', async () => {
+  const { cellWidth } = await loadV2()
+  const view = readFileSync(join(root, 'src/plugins/tui/src/sidebar-view.tsx'), 'utf8')
+  const pairs = [...view.matchAll(/ui\.sym\('([^']+)', '([^']+)'\)/g)]
+  assert.ok(pairs.length >= 6)
   const emoji = (await import('emoji-regex')).default()
-  for (const [key, icon] of Object.entries(BLOCK_ICONS)) {
+  for (const [, glyph, ascii] of pairs) {
+    assert.equal(cellWidth(glyph), cellWidth(ascii), `${glyph} takes the room of ${ascii}`)
+    assert.match(ascii, /^[\x20-\x7e]+$/)
     emoji.lastIndex = 0
-    assert.equal(emoji.test(icon), false, `${key} glyph is never measured as wide`)
+    assert.equal(emoji.test(glyph), false, `${glyph} is never measured as wide`)
   }
-
-  const source = readFileSync(join(root, 'src/plugins/tui/src/index.tsx'), 'utf8')
-  for (const label of ['Git status', 'Todo']) {
-    assert.ok(
-      source.includes(`label="${label}"`),
-      `the ${label} block renders its own labeled header`,
-    )
-  }
-  assert.ok(
-    source.includes("label={isPt() ? 'Contexto' : 'Context'}"),
-    'the Context block renders its own localized labeled header',
-  )
-  assert.ok(
-    source.includes("label={isPt() ? 'Subagentes (Dispatch)' : 'Subagents (Dispatch)'}"),
-    'the Dispatch block renders its own labeled header',
-  )
-  assert.match(source, /<Show when=\{perf\(\)\.speed\}>/, 'Speed row only renders when present')
-  assert.equal((source.match(/<BlockHeader/g) ?? []).length, 4, 'exactly four block headers')
-
-  // The fixed header (version / preset / session) takes no icon.
-  const fixedHeader = source.slice(
-    source.indexOf('<text fg={text()} attributes={1}>'),
-    source.indexOf("block('context')"),
-  )
-  assert.ok(fixedHeader.length > 0, 'the fixed header block was located')
-  assert.equal(fixedHeader.includes('BlockHeader'), false, 'the fixed header has no glyph')
 })
 
 test('Dispatch rows carry the child cost, and the spend totals ride inside Context', async () => {
@@ -2851,23 +2790,10 @@ test('block spacing: one blank line between rendered blocks, never before the fi
     'a repeated key collapses instead of stacking spacers',
   )
 
-  // The fixed header is separated from the first block by exactly one blank
-  // line, and the block list itself never opens or closes with one.
-  const source = readFileSync(join(root, 'src/plugins/tui/src/index.tsx'), 'utf8')
-  assert.match(
-    source,
-    /<Show when=\{model\.blocks\(\)\.length > 0\}>\s*<box height=\{1\} \/>/,
-    'one blank line sits between the fixed header and the first block',
-  )
-  assert.equal(
-    (
-      source
-        .slice(source.indexOf('function Sidebar('), source.indexOf('/** Keymap layer of the panel'))
-        .match(/<box height=\{1\} \/>/g) ?? []
-    ).length,
-    4 + 1,
-    'one slot per block plus the one after the fixed header — no duplicates',
-  )
+  // In the view, every block opens with its own blank line and none closes with one.
+  const view = readFileSync(join(root, 'src/plugins/tui/src/sidebar-view.tsx'), 'utf8')
+  assert.equal((view.match(/marginTop=/g) ?? []).length, 5)
+  assert.equal(/marginBottom|<box height=\{1\} \/>/.test(view), false)
 })
 
 test('Dispatch formatting: columns, truncation, caps and the money guarantee', async () => {
@@ -4283,20 +4209,13 @@ test('Dispatch: a child with no agent lands in the ? bucket', async () => {
 test('Dispatch keeps click-through on live rows and adds no replace claim', async () => {
   const source = readFileSync(join(root, 'src/plugins/tui/src/index.tsx'), 'utf8')
 
+  const view = readFileSync(join(root, 'src/plugins/tui/src/sidebar-view.tsx'), 'utf8')
   assert.match(
-    source,
-    /onMouseDown=\{open\(row\.id\)\}/,
-    'a live Dispatch row still navigates to the child session',
+    view,
+    /onClick=\{\(\) => props\.actions\.session\(worker\.id\)\}/,
+    'a live row still navigates to the child session',
   )
-  assert.equal(
-    /onMouseDown=\{open\([^)]*\)\}[\s\S]{0,200}childAgentRowText/.test(source),
-    false,
-    'the aggregated rollup rows are not click targets (one row, many sessions)',
-  )
-  assert.ok(
-    source.includes("label={isPt() ? 'Subagentes (Dispatch)' : 'Subagents (Dispatch)'}"),
-    'the block header is `Subagents (Dispatch)`',
-  )
+  assert.match(source, /session: \(id\) => void navigateToSession\(/)
   assert.equal(
     /\breplace\s*:/.test(source),
     false,
@@ -4319,31 +4238,19 @@ test('Dispatch keeps click-through on live rows and adds no replace claim', asyn
   )
 })
 
-test('gauge colors: blue → green → yellow → red, with the bar and the percent sharing one color', async () => {
-  const { contextUsageTone, contextProgressColor, contextBlockRows } = await loadV2()
-
-  const theme = {
-    text: {
-      base: '#111111',
-      feedback: {
-        info: { base: '#61afef' },
-        success: { base: '#98c379' },
-        warning: { base: '#e5c07b' },
-        error: { base: '#e06c75' },
-      },
-    },
-  }
+test('context usage bands: info → success → warning → error, inclusive at the top of each', async () => {
+  const { contextUsageTone, contextBlockRows } = await loadV2()
 
   // Inclusive at the top of each band: 25/26, 50/51 and 90/91 split bands.
   const bands = [
-    { percent: 0, tone: 'info', color: '#61afef' },
-    { percent: 25, tone: 'info', color: '#61afef' },
-    { percent: 26, tone: 'success', color: '#98c379' },
-    { percent: 50, tone: 'success', color: '#98c379' },
-    { percent: 51, tone: 'warning', color: '#e5c07b' },
-    { percent: 90, tone: 'warning', color: '#e5c07b' },
-    { percent: 91, tone: 'error', color: '#e06c75' },
-    { percent: 100, tone: 'error', color: '#e06c75' },
+    { percent: 0, tone: 'info' },
+    { percent: 25, tone: 'info' },
+    { percent: 26, tone: 'success' },
+    { percent: 50, tone: 'success' },
+    { percent: 51, tone: 'warning' },
+    { percent: 90, tone: 'warning' },
+    { percent: 91, tone: 'error' },
+    { percent: 100, tone: 'error' },
   ]
 
   assert.deepEqual(
@@ -4351,54 +4258,11 @@ test('gauge colors: blue → green → yellow → red, with the bar and the perc
     bands.map(({ tone }) => tone),
     'each percentage lands in its own band',
   )
-  assert.deepEqual(
-    bands.map(({ percent }) => contextProgressColor(contextUsageTone(percent), theme)),
-    bands.map(({ color }) => color),
-    'each band resolves to its own feedback token, no literal color',
-  )
-  assert.equal(
-    contextProgressColor('info', { text: { base: '#222222' } }),
-    '#222222',
-    'a theme without feedback tokens falls back to its base text',
-  )
-  assert.equal(
-    contextProgressColor('error', undefined),
-    undefined,
-    'a missing theme yields no color instead of throwing',
-  )
-
-  // The percent row carries exactly one tone, and the view paints the filled
-  // cells and the number with the same resolved color.
   for (const { percent, tone } of bands) {
     const row = contextBlockRows({ tokens: 10, percent, limit: 1_000 }, null)?.percent
     assert.equal(row?.tone, tone, `${percent}% keeps its band on the row`)
-    assert.equal(
-      contextProgressColor(row?.tone ?? 'info', theme),
-      contextProgressColor(contextUsageTone(percent), theme),
-      `${percent}% shares one color between bar and percent`,
-    )
     assert.ok(row?.lead !== null && row?.value !== undefined)
   }
-
-  const source = readFileSync(join(root, 'src/plugins/tui/src/index.tsx'), 'utf8')
-  const rowView = source.slice(
-    source.indexOf('function ContextRowView'),
-    source.indexOf('function BlockHeader'),
-  )
-  assert.ok(rowView.length > 0, 'the context row view was located')
-  assert.match(rowView, /fg=\{props\.fg\}>\{lead\(\)\}/, 'the filled cells use the gauge color')
-  assert.match(rowView, /fg=\{props\.fg\}>\{props\.row\.value\}/, 'the value uses the gauge color')
-  assert.match(rowView, /fg=\{props\.muted\}>\{tail\(\)\}/, 'the ▱ track stays muted')
-  assert.match(
-    source,
-    /fg=\{gaugeFg\(row\(\)\)\}/,
-    'the percent row resolves its color through the shared stage helper',
-  )
-  const helper = source.slice(
-    source.indexOf('export function contextProgressColor'),
-    source.indexOf('/** The muted extra line under the gauge'),
-  )
-  assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(helper), false, 'the stage helper holds no literal color')
 })
 
 test('Context telemetry: cache hit and turn speed, hidden when unmeasurable', async () => {
@@ -5181,14 +5045,8 @@ test('Dispatch: native spinner per live row, header summary, frame freeze', asyn
 })
 
 test('new glyphs are one terminal cell and never match emoji-regex', async () => {
-  const {
-    PRESET_MARKER,
-    GIT_ARROW_UP,
-    GIT_ARROW_DOWN,
-    BLOCK_ICONS,
-    spinnerFrame,
-    DISPATCH_DONE_MARKER,
-  } = await loadV2()
+  const { PRESET_MARKER, GIT_ARROW_UP, GIT_ARROW_DOWN, spinnerFrame, DISPATCH_DONE_MARKER } =
+    await loadV2()
   const emoji = (await import('emoji-regex')).default()
   const spinner = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((frame) => spinnerFrame(frame))
 
@@ -5196,9 +5054,6 @@ test('new glyphs are one terminal cell and never match emoji-regex', async () =>
     preset: PRESET_MARKER,
     ahead: GIT_ARROW_UP,
     behind: GIT_ARROW_DOWN,
-    contextHeader: BLOCK_ICONS.context,
-    gitHeader: BLOCK_ICONS.git,
-    dispatchHeader: BLOCK_ICONS.dispatch,
     done: DISPATCH_DONE_MARKER,
     ...Object.fromEntries(spinner.map((glyph, index) => [`spinner${index}`, glyph])),
   }
@@ -5213,7 +5068,6 @@ test('new glyphs are one terminal cell and never match emoji-regex', async () =>
 
   const source = readFileSync(join(root, 'src/plugins/tui/src/index.tsx'), 'utf8')
   assert.equal(source.includes('\u26A1'), false, 'the two-cell preset bolt is gone from the source')
-  assert.match(source, /'⎇ '/, 'the branch row keeps the git glyph')
   // The aggregated design dropped the tree vocabulary entirely.
   assert.equal(source.includes('\u251C\u2500'), false, 'no `├─` branch survives')
   assert.equal(source.includes('\u2514\u2500'), false, 'no `└─` branch survives')

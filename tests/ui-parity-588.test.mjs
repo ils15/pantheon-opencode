@@ -21,16 +21,20 @@ import {
   buildReviewVerdictEntries,
   formatReviewVerdictMeta,
   formatReviewVerdictStatus,
-  formatStepDetail,
 } from '../src/plugins/tui/src/cockpit-state.ts'
+import {
+  messageTagLabel,
+  REASONS,
+  stepDetailText,
+} from '../src/plugins/tui/src/cockpit-view-model.ts'
 
 const require = createRequire(import.meta.url)
 const guiView = require('../src/plugins/tui/gui/view.js')
 const guiBridge = require('../src/plugins/tui/gui/bridge.js')
+const guiPages = require('../src/plugins/tui/gui/pages.js')
 
 const BASE_MUTATION_MS = Date.UTC(2026, 11, 21, 12, 0, 0)
 const BASE_VERIFIED_MS = Date.UTC(2026, 11, 21, 12, 1, 30)
-const BASE_MUTATION_ISO = new Date(BASE_MUTATION_MS).toISOString()
 const BASE_VERIFIED_ISO = new Date(BASE_VERIFIED_MS).toISOString()
 
 function makeMockUi() {
@@ -288,87 +292,61 @@ function renderDesktopFlightdeck(steps, orchestration, reviewVerdicts) {
   return collectText(tree).join('\n')
 }
 
-test('TUI and Desktop report identical honest token semantics on shared fixture', () => {
+test('TUI and Desktop report usage honestly on a shared fixture', () => {
   const desktopText = renderDesktopFlightdeck(
     SHARED_STEPS_FIXTURE,
     { hops: 6, tokensIn: null, tokensOut: null },
     [],
   )
+  const tui = SHARED_STEPS_FIXTURE.map((step) => stepDetailText(step, false))
 
-  // Partial reporting: 120/unreported
-  const inProgressTui = formatStepDetail(SHARED_STEPS_FIXTURE[0])
-  assert.match(inProgressTui, /tokens=120\/unreported/)
-  assert.match(desktopText, /tokens=120\/unreported/)
+  // Half a report never becomes a total.
+  assert.match(tui[0], /tokens: 120 in, \? out/)
+  assert.match(desktopText, /120 tok in, output not reported/)
 
-  // Dispatched with both null: tokens=unreported (never 0)
-  const unreportedTui = formatStepDetail(SHARED_STEPS_FIXTURE[1])
-  assert.match(unreportedTui, /tokens=unreported/)
-  assert.match(desktopText, /tokens=unreported/)
-  assert.doesNotMatch(unreportedTui, /tokens=0/)
+  // Dispatched, but the host reported nothing: said in words, never a zero.
+  assert.match(tui[1], /tokens not reported/)
+  assert.doesNotMatch(desktopText, /\b0 tok/)
 
-  // Complete reporting: 300/150
-  const doneTui = formatStepDetail(SHARED_STEPS_FIXTURE[4])
-  assert.match(doneTui, /tokens=300\/150/)
-  assert.match(desktopText, /tokens=300\/150/)
+  assert.match(tui[4], /tokens: 300 in, 150 out/)
+  assert.match(desktopText, /450 tok/)
 
-  // Legacy never-dispatched step: omit tokens segment, never invent 0
-  const legacyTui = formatStepDetail(SHARED_STEPS_FIXTURE[5])
-  assert.doesNotMatch(legacyTui, /tokens=/)
-  assert.equal(guiView.formatStepTokens(SHARED_STEPS_FIXTURE[5]), undefined)
+  // Never dispatched: no word about tokens.
+  assert.doesNotMatch(tui[5], /token/)
 
-  // Orchestration rollup with hops > 0 and null tokens -> unreported (never 0)
-  assert.equal(
-    guiView.formatOrchestrationTokens({ hops: 3, tokensIn: null, tokensOut: null }),
-    'unreported',
-  )
-  assert.equal(
-    guiView.formatOrchestrationTokens({ hops: 3, tokensIn: 120, tokensOut: null }),
-    '120/unreported',
-  )
-  assert.equal(guiView.formatOrchestrationTokens({ hops: 0 }), '—')
+  // Raw fields never reach a person.
+  for (const text of [...tui, desktopText]) {
+    assert.doesNotMatch(text, /tokens=|unreported\/|null|undefined|=\w/)
+  }
 })
 
-test('TUI and Desktop surface verification, timestamps, wait reason, and owner identically', () => {
+test('TUI and Desktop say why a step is stuck, and for what it waits', () => {
   const desktopText = renderDesktopFlightdeck(
     SHARED_STEPS_FIXTURE,
     { hops: 6, tokensIn: 670, tokensOut: 230 },
     [],
   )
+  const blocked = stepDetailText(SHARED_STEPS_FIXTURE[2], false)
+  assert.match(blocked, /2 checks, 2 failed/)
+  assert.match(blocked, /not checked yet/)
+  assert.match(blocked, /blocked by step-in-progress/)
+  assert.match(desktopText, /nobody checked the result/)
+  assert.match(desktopText, /hephaestus · step-blocked · waiting for step-in-progress/)
+  assert.match(desktopText, /checked 2×, 2 failed/)
 
-  const blockedTui = formatStepDetail(SHARED_STEPS_FIXTURE[2])
-  assert.match(blockedTui, /verify=2\/2fail/)
-  assert.match(blockedTui, /blockReason=missing_verification_evidence/)
-  assert.match(blockedTui, /owner=@hephaestus/)
-  assert.ok(
-    blockedTui.includes(`lastMutationAt=${BASE_MUTATION_ISO}`),
-    `expected lastMutationAt=${BASE_MUTATION_ISO} in: ${blockedTui}`,
-  )
-  assert.doesNotMatch(blockedTui, /lastVerifiedAt=/)
+  assert.match(stepDetailText(SHARED_STEPS_FIXTURE[3], false), /step-blocked/)
+  assert.match(desktopText, /iris · .*step-blocked/)
 
-  assert.match(desktopText, /verify: 2 attempts \/ 2 fail/)
-  assert.match(desktopText, /blockReason=missing_verification_evidence/)
-  assert.match(desktopText, /owner=@hephaestus/)
-  assert.ok(
-    desktopText.includes(`lastMutationAt=${BASE_MUTATION_ISO}`),
-    `expected lastMutationAt=${BASE_MUTATION_ISO} in desktopText`,
-  )
-  assert.ok(
-    desktopText.includes(`lastVerifiedAt=${BASE_VERIFIED_ISO}`),
-    `expected lastVerifiedAt=${BASE_VERIFIED_ISO} in desktopText`,
-  )
+  const legacy = stepDetailText(SHARED_STEPS_FIXTURE[5], false)
+  assert.doesNotMatch(legacy, /checks|receipt|undefined|NaN/)
+})
 
-  const waitingTui = formatStepDetail(SHARED_STEPS_FIXTURE[3])
-  assert.match(waitingTui, /waitingOn=step-blocked/)
-  assert.match(waitingTui, /owner=@iris/)
-  assert.match(desktopText, /waitingOn=step-blocked/)
-  assert.match(desktopText, /owner=@iris/)
-
-  // Legacy step omits optional fields without throwing or inventing zeros
-  const legacyTui = formatStepDetail(SHARED_STEPS_FIXTURE[5])
-  assert.doesNotMatch(legacyTui, /verify=/)
-  assert.doesNotMatch(legacyTui, /lastMutationAt=/)
-  assert.doesNotMatch(legacyTui, /lastVerifiedAt=/)
-  assert.doesNotMatch(legacyTui, /owner=/)
+test('TUI and Desktop use the same words for reasons and message tags', () => {
+  assert.deepEqual(guiPages.REASONS, REASONS)
+  for (const [tag, [en, pt]] of Object.entries(guiPages.MESSAGE_TAGS)) {
+    assert.equal(messageTagLabel(tag, false), en)
+    assert.equal(messageTagLabel(tag, true), pt)
+  }
 })
 
 test('TUI and Desktop classify and render review:verdict metadata with parity', () => {
@@ -415,22 +393,20 @@ test('TUI and Desktop classify and render review:verdict metadata with parity', 
   const legacyMeta = formatReviewVerdictMeta(tuiVerdicts[6])
   assert.equal(legacyMeta, '')
 
-  // Desktop renders the same metadata & status labels
-  assert.match(desktopText, /\[BLOCK\] \[blocked\] @themis: Intent mismatch detected/)
-  assert.match(desktopText, /state=verdict_recorded/)
-  assert.match(desktopText, /synthetic=no/)
-  assert.match(desktopText, /canApprove=no/)
-  assert.match(desktopText, /intentMismatch=yes/)
-  assert.match(desktopText, /blockReason=intent_mismatch/)
-  assert.match(desktopText, /\[BLOCK\] \[fix-started\] @themis: Missing unit test coverage/)
-  assert.match(desktopText, /attempt=1\/2/)
-  assert.match(desktopText, /synthetic=yes/)
-  assert.match(desktopText, /\[BLOCK\] \[fix-requested\] @themis: Lint error in view\.js/)
-  assert.match(desktopText, /\[BLOCK\] \[stalled:dispatch-failed\] @themis: Worker failed to start/)
-  assert.match(desktopText, /blockReason=dispatch_timeout/)
-  assert.match(desktopText, /\[APPROVE\] \[approved\] @themis: All parity checks green/)
-  assert.match(desktopText, /\[unknown\] \[review-in-progress\] @themis: reviewing diff/)
-  assert.match(desktopText, /\[BLOCK\] \[blocked\] @themis: Legacy flattened summary/)
+  // Desktop says the same in words, one line per review.
+  const lines = desktopText.split('\n')
+  const after = (summary, count = 4) => {
+    const at = lines.indexOf(summary)
+    assert.ok(at >= 0, `missing review: ${summary}`)
+    return lines.slice(at, at + count).join(' | ')
+  }
+  assert.match(after('Intent mismatch detected'), /differs from the request \| themis \| Blocked$/)
+  assert.match(after('Missing unit test coverage'), /fix attempt 1\/2 \| themis \| Fix started$/)
+  assert.match(after('Lint error in view.js'), /themis \| Fix requested$/)
+  assert.match(after('Worker failed to start'), /did not start in time.*themis \| Stalled: the fix/)
+  assert.match(after('All parity checks green', 3), /themis \| Approved$/)
+  assert.match(after('reviewing diff', 3), /themis \| Review in progress$/)
+  assert.match(after('Legacy flattened summary', 3), /themis \| Blocked$/)
 })
 
 test('Desktop view.js handles malformed and legacy snapshots without throwing', () => {
@@ -444,10 +420,11 @@ test('Desktop view.js handles malformed and legacy snapshots without throwing', 
     [{ kind: 'review:verdict' }, { kind: 'review:verdict', verdict: 'APPROVE', canApprove: false }],
   )
   assert.match(text, /minimal/)
-  assert.match(text, /tokens=unreported\/unreported/)
-  assert.match(text, /tokens=0\/0/)
-  assert.match(text, /\[review-in-progress\]/)
-  assert.match(text, /\[cannot-approve\]/)
+  // A real zero is shown; an unreadable number is left out.
+  assert.match(text, /zero-tokens\n0 tok/)
+  assert.doesNotMatch(text, /NaN|nope/)
+  assert.match(text, /Review in progress/)
+  assert.match(text, /Not enough to approve/)
 })
 
 test('P1 regression: bus recorder -> reader -> TUI preserves authorization and remediation fields', () => {
@@ -574,10 +551,9 @@ test('P1 regression: bridge.normalizeSnapshot preserves tokens and reviewVerdict
       snapshotState: { status: 'ok', snapshot: normalized },
     }),
   ).join('\n')
-  assert.ok(rendered.includes('160/5'), `expected 160/5 in:\n${rendered}`)
-  assert.ok(rendered.includes('tokens=120/5'))
-  assert.ok(rendered.includes('tokens=40/unreported'))
-  assert.ok(rendered.includes('tokens=0/0'))
-  assert.ok(rendered.includes('tokens=unreported'))
-  assert.ok(rendered.includes('[BLOCK] [fix-requested]'))
+  assert.match(rendered, /full\nbrontes · 125 tok/)
+  assert.match(rendered, /partial\nbrontes · 40 tok in, output not reported/)
+  assert.match(rendered, /zero\napollo · 0 tok/)
+  assert.match(rendered, /absent\napollo\n/)
+  assert.match(rendered, /Retry\nthemis\nFix requested/)
 })

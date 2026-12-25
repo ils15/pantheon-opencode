@@ -390,7 +390,7 @@ test('bridge validates hostile HTTP snapshots through normalization before rende
 })
 
 test('plugin sources exist as plain CommonJS and the hostile snapshot test fixture is not shipped', () => {
-  const source = readFileSync(join(guiDir, 'view.js'), 'utf8')
+  const source = readFileSync(join(guiDir, 'helpers.js'), 'utf8')
   assert.match(source, /function asObject/)
   assert.match(source, /function asArray/)
   assert.match(source, /function asText/)
@@ -481,10 +481,13 @@ test('renderRuns supports list, tree, cards, and timeline modes safely on hostil
     assert.doesNotThrow(() => viewModule.renderCockpit(ui, viewMock, state), `mode ${String(mode)}`)
     const texts = nodes.filter((n) => n.type === 'text').map((n) => String(n.args[0] ?? ''))
     assert.ok(texts.length > 0)
-    const buttons = nodes.filter((n) => n.type === 'button')
-    const listBtn = buttons.find((b) => b.args[0]?.key === 'runs-view-list')
-    assert.ok(listBtn, 'view switcher must render list button')
-    listBtn.args[0].onPress()
+    const switcher = nodes.find((n) => n.type === 'segmented' && n.args[0]?.key === 'runs-view')
+    assert.ok(switcher, 'view switcher must render')
+    assert.deepEqual(
+      switcher.args[0].items.map((item) => item.id),
+      ['list', 'tree', 'cards', 'timeline'],
+    )
+    switcher.args[0].onChange({ value: 'list' })
     assert.deepEqual(switched, ['list'])
   }
 
@@ -539,10 +542,12 @@ test('renderRuns timeline is truthful when start timestamps are missing vs prese
   const noTimeTexts = noTimeNodes
     .filter((n) => n.type === 'text')
     .map((n) => String(n.args[0] ?? ''))
-  assert.ok(noTimeTexts.some((t) => /no start timestamps/i.test(t)))
+  assert.ok(noTimeTexts.some((t) => /did not report when these started/.test(t)))
+  const bars = (list) =>
+    list.filter((n) => String(n.args[0]?.key ?? '').startsWith('timeline-row-'))
   assert.equal(
-    noTimeTexts.some((t) => t.includes('█')),
-    false,
+    bars(noTimeNodes).length,
+    0,
     'must not fabricate timeline bars without start timestamps',
   )
 
@@ -574,10 +579,7 @@ test('renderRuns timeline is truthful when start timestamps are missing vs prese
   const withTimeTexts = withTimeNodes
     .filter((n) => n.type === 'text')
     .map((n) => String(n.args[0] ?? ''))
-  assert.ok(
-    withTimeTexts.some((t) => t.includes('█')),
-    'real timestamps should render timeline bars',
-  )
+  assert.equal(bars(withTimeNodes).length, 2, 'real timestamps should render timeline bars')
   assert.ok(withTimeTexts.some((t) => /5\.0s|8\.0s/.test(t)))
 
   // List & cards show real tokens/elapsed badges when present and preserve openSession.
@@ -616,7 +618,7 @@ test('renderRuns timeline is truthful when start timestamps are missing vs prese
   }
 })
 
-test('renderTeam renders Execution Waves with state glyphs and hostile graph safety', () => {
+test('plan problems, order and hostile graph shapes render safely', () => {
   const snapshot = baseSnapshot()
   snapshot.steps.push(
     {
@@ -655,15 +657,25 @@ test('renderTeam renders Execution Waves with state glyphs and hostile graph saf
   }
   assert.doesNotThrow(() => viewModule.renderCockpit(ui, viewMock, state))
   const texts = nodes.filter((n) => n.type === 'text').map((n) => String(n.args[0] ?? ''))
-  assert.ok(texts.some((t) => t === 'Execution Waves'))
-  assert.ok(texts.some((t) => t === 'Wave 1'))
-  assert.ok(texts.some((t) => t === 'Wave 2'))
-  assert.ok(texts.some((t) => t.includes('✓ T1:schema')))
-  assert.ok(texts.some((t) => t.includes('◐ T2:api')))
-  assert.ok(texts.some((t) => t.includes('○ T3:ui') && t.includes('[ready]')))
-  assert.ok(texts.some((t) => t.includes('Unplaced') && t.includes('T9:orphan')))
-  assert.ok(texts.some((t) => t.includes('Cycles') && t.includes('T4:a → T5:b')))
-  assert.ok(texts.some((t) => t.includes('Dangling') && t.includes('T3:ui→T99:missing')))
+  // A broken plan is announced on the first screen.
+  assert.ok(texts.includes('The plan has a problem'))
+  assert.ok(texts.some((t) => t.startsWith('Cannot be scheduled') && t.includes('T9:orphan')))
+  assert.ok(texts.some((t) => t.startsWith('Waiting on each other') && t.includes('T4:a → T5:b')))
+  assert.ok(texts.some((t) => t.startsWith('Depends on a missing') && t.includes('T3:ui → T99')))
+  assert.ok(texts.includes('1 of 3 steps done'))
+
+  // The order lives on the Steps tab, one column per wave, with the ready step outlined.
+  const { ui: stepsUi, nodes: stepNodes } = uiMock()
+  viewModule.renderCockpit(stepsUi, viewMock, { ...state, tab: 'flightdeck' })
+  const cells = stepNodes.filter((n) => /^wave-\d+-/.test(String(n.args[0]?.key ?? '')))
+  assert.deepEqual(
+    cells.map((n) => n.args[0].key),
+    ['wave-0-T1:schema', 'wave-1-T2:api', 'wave-1-T3:ui'],
+  )
+  assert.deepEqual(
+    cells.map((n) => n.args[0].border),
+    [undefined, undefined, 'accent'],
+  )
 
   // Hostile graph shapes never throw.
   const { ui: hostileUi } = uiMock()

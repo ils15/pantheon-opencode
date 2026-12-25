@@ -447,13 +447,7 @@ async function main() {
   let rendered = collectNodes(tree)
   assert.ok(rendered.length > 20, `panel render returned too few nodes: ${rendered.length}`)
 
-  for (const label of [
-    'Team Board',
-    'Runs & Subagents',
-    'Safety & Steps',
-    'Docs & Plans',
-    'Settings & Costs',
-  ]) {
+  for (const label of ['Subagents', 'Steps', 'Messages', 'Documents', 'Settings']) {
     nodes.length = 0
     tree = panel.render(view, {
       sessionId: 'ses_demo',

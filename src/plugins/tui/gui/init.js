@@ -1160,7 +1160,7 @@ module.exports = plugin.defineWindow((ctx) => {
             waitingRow,
             {
               id: 'open-artifacts',
-              label: 'Open Pantheon Docs & Plans',
+              label: 'Open Pantheon documents',
               run: () => openCockpit('artifacts'),
             },
             {
@@ -1240,13 +1240,13 @@ module.exports = plugin.defineWindow((ctx) => {
           },
           {
             id: 'open-board',
-            label: 'Open Pantheon Team Board',
+            label: 'Open Pantheon messages',
             detail: `${messages} msgs`,
             run: () => openCockpit('board'),
           },
           {
             id: 'open-artifacts',
-            label: 'Open Pantheon Docs & Plans',
+            label: 'Open Pantheon documents',
             detail: `${artifacts} files`,
             run: () => openCockpit('artifacts'),
           },
@@ -1300,7 +1300,7 @@ module.exports = plugin.defineWindow((ctx) => {
   ctx.AddCommand({
     id: 'cockpit',
     title: 'Open Pantheon Cockpit',
-    description: 'Open Team & Flow, Team Board, Runs, Safety & Docs',
+    description: 'Open the overview, subagents, steps, messages and documents',
     keywords: 'pantheon cockpit team board runs safety docs',
     slash: { name: 'pantheon-cockpit' },
     run: () => openCockpit(),
@@ -1317,7 +1317,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
   ctx.AddCommand({
     id: 'artifacts',
-    title: 'Open Pantheon Docs & Plans',
+    title: 'Open Pantheon documents',
     description: 'Browse plans, reports and architecture decisions in Pantheon Cockpit',
     keywords: 'pantheon artifacts docs plans reports adr',
     slash: { name: 'pantheon-artifacts' },

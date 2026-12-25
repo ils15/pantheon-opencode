@@ -18,6 +18,7 @@ import {
 } from '../src/plugins/tui/src/approvals-state.ts'
 import { buildCockpitSnapshot } from '../src/plugins/tui/src/cockpit-state.ts'
 import { I18N } from '../src/plugins/tui/src/settings-i18n.ts'
+import { cockpitSource } from './helpers/tui-source.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const T0 = 1_000_000
@@ -571,7 +572,7 @@ test('formatApprovalCountdown renders expired / sub-minute / minute+second in EN
 })
 
 test('cockpit.tsx renders the Audit section with read-only copy; bundle rule holds; i18n keys bilingual', () => {
-  const src = readFileSync(join(root, 'src/plugins/tui/src/cockpit.tsx'), 'utf8')
+  const src = cockpitSource()
   assert.match(src, /snapshot\(\)\.audit/)
   assert.match(src, /I18N\.cockpit\.auditTitle/)
   assert.match(src, /auditPending\(\)/)
@@ -582,9 +583,8 @@ test('cockpit.tsx renders the Audit section with read-only copy; bundle rule hol
   assert.match(src, /lensBreakdown/)
   assert.match(src, /I18N\.cockpit\.summaryOnlyNoLens/)
   assert.match(src, /I18N\.cockpit\.auditReadOnlyNote/)
-  // Audit sits in Flightdeck below Deepwork/Waterfall (after the waterfall box).
+  // Audit follows the traces inside Diagnostics.
   assert.ok(src.indexOf('WATERFALL / TRACES') < src.indexOf('I18N.cockpit.auditTitle'))
-  assert.ok(src.indexOf('I18N.cockpit.auditTitle') < src.indexOf('Export Replay Trace'))
 
   const approvalsSrc = readFileSync(join(root, 'src/plugins/tui/src/approvals-state.ts'), 'utf8')
   assert.doesNotMatch(approvalsSrc, /from '[^']*src\/pantheon\//)

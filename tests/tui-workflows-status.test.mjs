@@ -20,6 +20,7 @@ import {
   evaluateWorkflowStructure,
   WORKFLOWS_MAX_MANIFESTS,
 } from '../src/plugins/tui/src/workflows-state.ts'
+import { cockpitSource } from './helpers/tui-source.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const T0 = 1_700_000_000_000
@@ -278,7 +279,7 @@ test('i18n keys bilingual and consumed; bundle rule holds (no server imports, wo
       `aboutCommands.${key} consumed in builder`,
     )
   }
-  const cockpitSrc = readFileSync(join(root, 'src/plugins/tui/src/cockpit.tsx'), 'utf8')
+  const cockpitSrc = cockpitSource()
   assert.match(cockpitSrc, /hashValid \? '✓' : '✗'/)
 
   const workflowsSrc = readFileSync(join(root, 'src/plugins/tui/src/workflows-state.ts'), 'utf8')

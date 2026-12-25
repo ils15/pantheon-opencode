@@ -95,7 +95,7 @@ test('todoListWindow keeps the selected row visible', () => {
 
 test('sidebar Todo block reports the real total and opens the interactive panel', () => {
   const idx = readFileSync(join(root, 'src/plugins/tui/src/index.tsx'), 'utf8')
-  assert.match(idx, /summarizeTodos\(model\.todoAll\(\)\)/)
+  assert.match(idx, /model\.todoAll\(\)\.map\(/)
   assert.match(idx, /openTodoDialog/)
   assert.match(idx, /id: 'pantheon\.todo\.open'/)
   assert.match(idx, /name: 'pantheon-todo'/)
@@ -161,11 +161,9 @@ test('selection backgrounds follow the theme mode so the light theme stays legib
 })
 
 test('light theme swaps the pastel greens/blues for AA-contrast ones (artifacts, todo, cockpit)', () => {
-  for (const file of ['artifacts.tsx', 'todo.tsx', 'cockpit.tsx']) {
+  for (const file of ['artifacts.tsx', 'todo.tsx', 'cockpit-ui.tsx']) {
     const src = readFileSync(join(root, 'src/plugins/tui/src', file), 'utf8')
     assert.match(src, /#047857/, `${file} light success`)
     assert.match(src, /#5b46e5/, `${file} light olympus accent`)
   }
-  const cockpit = readFileSync(join(root, 'src/plugins/tui/src/cockpit.tsx'), 'utf8')
-  assert.match(cockpit, /swarmStatusColor\(row\.status, isLight\(\)\)/)
 })
