@@ -10,14 +10,8 @@
       "temperature": 0.3,
       "suggested_model": "opencode-go/mimo-v2.5",
       "scopes": {
-        "write_scope": [
-          "src/**",
-          "tests/**",
-          "docs/ui/**"
-        ],
-        "allowed_shell_patterns": [
-          "*"
-        ]
+        "write_scope": ["src/**", "tests/**", "docs/ui/**"],
+        "allowed_shell_patterns": ["*"]
       },
       "skills": [
         "git-workflow-and-versioning",
@@ -29,17 +23,9 @@
       ],
       "mcp_tools": {
         "pantheon-resources": "all",
-        "pantheon-memory": [
-          "memory_search"
-        ],
-        "pantheon-code-mode": [
-          "execute_code_script"
-        ],
-        "pantheon-vision": [
-          "vision_describe",
-          "vision_ocr",
-          "vision_analyze"
-        ]
+        "pantheon-memory": ["memory_search"],
+        "pantheon-code-mode": ["execute_code_script"],
+        "pantheon-vision": ["vision_describe", "vision_ocr", "vision_analyze"]
       },
       "permission": {
         "read": "allow",
@@ -71,19 +57,10 @@
         "write_scope": [],
         "allowed_shell_patterns": []
       },
-      "skills": [
-        "codemap",
-        "reflect",
-        "simplify",
-        "worktrees"
-      ],
+      "skills": ["codemap", "reflect", "simplify", "worktrees"],
       "mcp_tools": {
         "pantheon-resources": "all",
-        "pantheon-memory": [
-          "memory_search",
-          "code_query",
-          "code_neighbors"
-        ]
+        "pantheon-memory": ["memory_search", "code_query", "code_neighbors"]
       },
       "permission": {
         "read": "allow",
@@ -125,11 +102,7 @@
       ],
       "mcp_tools": {
         "pantheon-resources": "all",
-        "pantheon-memory": [
-          "memory_search",
-          "code_query",
-          "code_neighbors"
-        ]
+        "pantheon-memory": ["memory_search", "code_query", "code_neighbors"]
       },
       "permission": {
         "edit": "deny",
@@ -171,9 +144,7 @@
           "drizzle/**",
           "docs/data/**"
         ],
-        "allowed_shell_patterns": [
-          "*"
-        ]
+        "allowed_shell_patterns": ["*"]
       },
       "skills": [
         "git-workflow-and-versioning",
@@ -184,12 +155,8 @@
       ],
       "mcp_tools": {
         "pantheon-resources": "all",
-        "pantheon-memory": [
-          "memory_search"
-        ],
-        "pantheon-code-mode": [
-          "execute_code_script"
-        ]
+        "pantheon-memory": ["memory_search"],
+        "pantheon-code-mode": ["execute_code_script"]
       },
       "permission": {
         "read": "allow",
@@ -216,14 +183,8 @@
       "temperature": 0.3,
       "suggested_model": "opencode-go/deepseek-v4-flash",
       "scopes": {
-        "write_scope": [
-          "src/**",
-          "scripts/**",
-          "tests/**"
-        ],
-        "allowed_shell_patterns": [
-          "*"
-        ]
+        "write_scope": ["src/**", "scripts/**", "tests/**"],
+        "allowed_shell_patterns": ["*"]
       },
       "skills": [
         "clonedeps",
@@ -236,12 +197,8 @@
       ],
       "mcp_tools": {
         "pantheon-resources": "all",
-        "pantheon-memory": [
-          "memory_search"
-        ],
-        "pantheon-code-mode": [
-          "execute_code_script"
-        ]
+        "pantheon-memory": ["memory_search"],
+        "pantheon-code-mode": ["execute_code_script"]
       },
       "permission": {
         "bash": "allow",
@@ -270,10 +227,7 @@
       "suggested_model": "opencode-go/gpt-5.6-luna-fast",
       "scopes": {
         "write_scope": [],
-        "allowed_shell_patterns": [
-          "git *",
-          "gh *"
-        ]
+        "allowed_shell_patterns": ["git *", "gh *"]
       },
       "skills": [
         "artifact-management",
@@ -293,9 +247,7 @@
           "memory_list",
           "memory_stats"
         ],
-        "pantheon-code-mode": [
-          "execute_code_script"
-        ]
+        "pantheon-code-mode": ["execute_code_script"]
       },
       "permission": {
         "read": "allow",
@@ -329,22 +281,12 @@
       "suggested_model": "opencode-go/qwen3.8-max",
       "scopes": {
         "write_scope": [],
-        "allowed_shell_patterns": [
-          "*"
-        ]
+        "allowed_shell_patterns": ["*"]
       },
-      "skills": [
-        "code-review-checklist",
-        "reflect",
-        "simplify",
-        "tdd-with-agents",
-        "worktrees"
-      ],
+      "skills": ["code-review-checklist", "reflect", "simplify", "tdd-with-agents", "worktrees"],
       "mcp_tools": {
         "pantheon-resources": "all",
-        "pantheon-memory": [
-          "memory_search"
-        ]
+        "pantheon-memory": ["memory_search"]
       },
       "permission": {
         "read": "allow",
@@ -393,16 +335,9 @@
       ],
       "mcp_tools": {
         "pantheon-resources": "all",
-        "pantheon-memory": [
-          "memory_search"
-        ],
-        "pantheon-persistence": [
-          "context_save",
-          "context_get"
-        ],
-        "pantheon-vision": [
-          "vision_describe"
-        ]
+        "pantheon-memory": ["memory_search"],
+        "pantheon-persistence": ["context_save", "context_get"],
+        "pantheon-vision": ["vision_describe"]
       },
       "permission": {
         "read": "allow",
