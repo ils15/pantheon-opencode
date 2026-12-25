@@ -87,7 +87,7 @@ test('CodeQL has a push trigger on main so main-head checks can report', () => {
     /^ {2}push:\n {4}branches: \[ "main" \]$/m,
     'without a push trigger, Analyze (…) never reports on main and the audit false-positives',
   )
-  for (const language of ['actions', 'javascript-typescript', 'python']) {
+  for (const language of ['actions', 'javascript-typescript']) {
     assert.match(
       codeql,
       new RegExp(`^ {8}- language: ${language}$`, 'm'),

@@ -13,7 +13,7 @@ Pantheon provides 5 native MCP servers. See below for full tool registries.
 
 ### Node bridge signatures
 
-The default server, `pantheon-mcp` (`src/mcp/pantheon-mcp-server.mjs`), accepts exactly the arguments below. `?` marks an optional argument. The memory, code-mode and vision sections further down describe the deprecated Python servers, whose argument names differ.
+The default server, `pantheon-mcp` (`src/mcp/pantheon-mcp-server.mjs`), accepts exactly the arguments below. `?` marks an optional argument.
 
 | Tool | Arguments | Read-only |
 |---|---|---|
@@ -55,25 +55,14 @@ Read-only resource server. No tools — read resources directly via `pantheon://
 | `pantheon://skills/{name}` | Specific skill `SKILL.md` content |
 | `pantheon://deepwork/{slug}` | Deepwork `PLAN.md` |
 | `pantheon://deepwork/{slug}/status` | Deepwork `STATUS.md` (defaults to IN_PROGRESS) |
-| `pantheon://memory-bank/{path}` | Any file under `.pantheon/memory-bank/` (path traversal blocked) |
-| `pantheon://eval` | Latest plugin/skill certification scores from the `plugin_eval` namespace |
-| `pantheon://eval/{plugin}` | Latest certification report for one plugin/skill |
 
-**Used by:** ALL agents. Common reads: `routing` (zeus, athena), `agents/{name}` (any), `skills/{name}` (implementers), `memory-bank/{path}` (aphrodite, iris), and eval reports when needed.
+**Used by:** ALL agents. Common reads: `routing` (zeus, athena), `agents/{name}` (any), and `skills/{name}` (implementers).
 
 Native host discovery (OpenCode v2.6 `<server>:<skill>`) is opt-in via
 `PANTHEON_MCP_SKILLS=1` on this server; without it the `pantheon://skills`
 resource remains the manual fallback. Host skill permissions and
 approval/version rules apply to MCP skills; `mcp_tools` allowlists only gate
 MCP tools. See [MCP Servers](MCP.md#mcp-skills-exposure).
-
-`pantheon://memory-bank/{path}` reads project files on demand; it does not
-auto-load them. The eval resources are registered by this server and read the
-global Memory SQLite database (`PANTHEON_HOME` / `XDG_CONFIG_HOME` override the
-default `~/.config/opencode/memory/memory.db`) in the `plugin_eval` namespace.
-This namespace is not an access-control boundary: clients that can read the
-resources server can read the reports, and unfiltered `memory_search` calls can
-match entries from `plugin_eval` too.
 
 **Call pattern:**
 ```
@@ -84,12 +73,8 @@ read_mcp_resource(server="pantheon-resources", uri="pantheon://routing")
 
 ### pantheon-memory (persistent storage)
 
-Lexical memory with SQLite FTS5 (BM25). The canonical source,
-[`src/mcp/memory_mcp.py`](https://github.com/ils15/pantheon-opencode/blob/main/src/mcp/memory_mcp.py), registers **9 tools**: 6 `memory_*` tools for storing,
-searching, recalling, forgetting, listing, and inspecting entries, plus 3
-`code_*` codemap operations. `scripts/memory_mcp.py` is a compatibility
-entrypoint that delegates to this canonical implementation. Keyword retrieval
-only — no embedding or vector index. The Memory server registers no resources.
+Lexical memory with SQLite FTS5 (BM25), in the project's `.pantheon/memory/memory.db`.
+The server and the plugin's own tools read and write the same file.
 
 This Pantheon-owned SQLite store is separate from external MCP stores such as
 `flashmemory`; matching namespace strings do not share or synchronize entries.
@@ -98,76 +83,17 @@ refer to provider- and version-specific documentation for those details.
 
 | Tool | Signature | Description | Who uses it |
 |------|-----------|-------------|-------------|
-| `memory_store` | `(value, namespace?: "default", key?, metadata?: "{}", ttl_seconds?)` | Store a reusable memory entry (FTS5 index updated by trigger); `metadata` is a JSON string. Over-cap writes are rejected, never truncated (see [entry cap and expiry](#entry-cap-expiry-and-purge-contract)). `ttl_seconds` gives the entry a lifetime; on success returns `{id, namespace, key, status, expires_at}`, where `expires_at` is `null` when the entry does not expire | Iris when durable context is warranted and write access is granted |
-| `memory_search` | `(query, namespace?, top_k?: 5, decay_days?, include_expired?: false)` | FTS5 BM25 keyword search (stopwords dropped, 4+ char terms prefix-matched); `top_k` is clamped to 1–50. Expired entries are filtered in SQL before `LIMIT`, so they cannot consume a candidate slot; `include_expired=true` opts back in. Optional freshness decay via `decay_days` (default off) only re-ranks, it does not expire. Empty results mean nothing matched; structured errors mean the memory store could not be read. | Coordinator or specialist only when prior project context is relevant |
-| `memory_recall` | `(key, namespace?: "default")` | Exact recall of an entry by key within a namespace, including `expires_at`. Expiry is ignored on purpose: an expired entry is still returned (see [entry cap and expiry](#entry-cap-expiry-and-purge-contract)) | Exact-key lookup when needed |
-| `memory_forget` | `(id?, key?, namespace?: "default", expired_only?: false)` | Delete an entry by ID or key (FTS index cleaned via trigger), or purge every expired entry with `expired_only=true` — the only path that removes expired rows. Returns `{deleted, purged, expired_only}` on the purge path; not combinable with `id`/`key` | Iris only — expiry purge is explicit maintenance |
-| `memory_list` | `(namespace?, prefix?, limit?: 50)` | List entries chronologically with namespace and key-prefix filters; `limit` is clamped to 1–500. Still lists expired entries, because this maintenance view is how they are inspected before purging | Iris — explicit maintenance |
-| `memory_stats` | `()` | Database statistics: `total_entries`, `namespaces`, `db_size_bytes`, `db_size_human`, plus payload-size accounting — `max_entry_bytes` (cap in force), `warning_threshold_bytes` (half the cap, minimum 1 byte), `total_bytes` (summed serialized entry bytes), `oversized_entries` (count above the warning threshold) and `largest_entries` (up to 5 `{namespace, key, bytes}`) | Iris — explicit maintenance |
+| `memory_store` | `(namespace, key, value, metadata?, expires_at?)` | Store or replace one entry. `metadata` is a JSON string and `expires_at` an ISO-8601 time. A value over 64 KiB is refused, never cut | Iris, or Zeus when asked |
+| `memory_search` | `(query, namespace?, top_k?, limit?)` | FTS5 BM25 keyword search, with a plain text match when nothing ranks. Expired entries are left out. An empty `results` means nothing matched | Coordinator or specialist only when prior project context is relevant |
+| `memory_recall` | `(namespace, key)` | One entry by exact key, or `{"error":"not_found"}`. An expired entry counts as not found | Exact-key lookup when needed |
+| `memory_forget` | `(namespace, key)` | Delete one entry | Iris only |
+| `memory_list` | `(namespace?, limit?: 50)` | Keys of the active entries, newest first | Iris, for maintenance |
+| `memory_stats` | `()` | Number of active entries, in total and by namespace | Iris, for maintenance |
+| `memory_link` | `(from_type, from_id, edge, to_type, to_id)` | Add a typed link between two items; adding it again changes nothing | — |
+| `memory_traverse` | `(from_type, from_id, max_depth?: 2)` | Follow those links, up to 5 steps | — |
 | `code_index` | `(path?, force?)` | Index codebase files into a knowledge graph (hash-based skip) | No agent — blocked by design |
-| `code_query` | `(query, type?, limit?: 10)` | Search code entities via FTS5 | apollo, athena |
-| `code_neighbors` | `(entity_id, depth?: 1)` | Graph neighbors of a code entity (BFS depth 1-3) | apollo, athena |
-
-### `memory_search` result and error contract
-
-A successful search returns an array; no matches (including an empty or
-all-stopword query) return `[]`. A failure to open or read the memory store
-returns this JSON object as normal tool result content:
-
-```json
-{"error":{"type":"MemorySearchError","message":"Memory search failed while reading the SQLite FTS index or stored entries. Check the memory store and FTS index, then retry."}}
-```
-
-The `type` is `DatabaseUnavailableError` when the database cannot be opened or
-`MemorySearchError` when search reads fail. The `message` is sanitized and does
-not contain filesystem paths, SQL, or raw exception text. MCP `isError` remains
-`false` because this is a returned data envelope, not a protocol-level tool
-exception. Callers should parse the returned JSON content and distinguish an
-array (including `[]`, a successful search) from an object with an `error` key
-(a failed search); do not use `isError` or an empty array alone to detect this
-failure.
-
-### Entry cap, expiry and purge contract
-
-**Size.** A write is rejected when the serialized entry — `value`, `metadata`,
-`namespace` and `key` as UTF-8 — exceeds the per-entry cap: 65,536 bytes
-(64 KiB) by default, the same bound the Persistence MCP applies to checkpoint
-content. Set `PANTHEON_MEMORY_MAX_ENTRY_BYTES` in the memory server's
-environment to change the cap; it is read on every write, accepts any positive
-integer, and an unparseable or non-positive value falls back to 64 KiB. An
-over-cap write is rejected, never truncated — a shortened memory is silent data
-loss — and the error states the actual size, the cap in force, and that
-variable with an actionable value. The per-entry size behind `memory_stats`
-(`total_bytes` and `largest_entries[].bytes`) is measured the same way, so
-`oversized_entries` and the write guard agree.
-
-**Expiry.** `memory_store(ttl_seconds=...)` accepts 1 to 31,536,000 seconds
-(365 days) and stores an ISO-8601 UTC `expires_at`. Omitting it stores `NULL`,
-meaning "never expires" — which is how every entry written before TTL support
-behaves. An entry is expired when `expires_at` is non-null and at or before the
-current UTC time.
-
-**What expiry changes.** `memory_search` excludes expired entries by default and
-filters them in SQL before `LIMIT`, so an expired row cannot consume one of the
-candidate slots; `include_expired=true` returns them. `memory_recall` and
-`memory_list` still expose expired entries: `null` is already the answer for a
-key that does not exist, so hiding an expired entry from exact recall would make
-"expired" indistinguishable from "never existed", and the maintenance listing is
-how an operator inspects them before purging. `decay_days` is unrelated to
-expiry — it only multiplies BM25 scores by a freshness factor.
-
-**Explicit purge.** No read deletes a row. `memory_forget(expired_only=true)`
-deletes every entry whose `expires_at` has passed, across all namespaces,
-returns `{deleted, purged, expired_only}`, is idempotent (`purged: 0` once
-drained), cannot be combined with `id`/`key`, and never touches entries with a
-`NULL` expiry.
-
-**Older databases.** A `memory.db` created before TTL support is upgraded on
-open: the server checks `PRAGMA table_info(memories)` and runs
-`ALTER TABLE memories ADD COLUMN expires_at TEXT` only when the column is
-missing, then creates its index with `IF NOT EXISTS`. A second open is a no-op,
-no row is rewritten or dropped, and no migration command is required from the
-user.
+| `code_query` | `(query, kind?, limit?)` | Search code entities via FTS5 | apollo, athena |
+| `code_neighbors` | `(target, direction?)` | Callers, imports and other neighbors of a code entity | apollo, athena |
 
 Apollo and Athena receive only the read-only code map operations
 (`code_query`, `code_neighbors`). No agent is granted `code_index`; its
@@ -192,14 +118,10 @@ Mode, and do not include `execute_code_script`.
 memory_search(query="existing auth patterns", top_k=2)
 
 # Store once at the top level only if the result is reusable in a later session.
-memory_store(value="Refresh tokens rotate on every use", key="decision-42")
+memory_store(namespace="auth", key="decision-42", value="Refresh tokens rotate on every use")
 ```
 
-The `plugin_eval` namespace shares this Memory database. Eval scripts write
-certification entries there; the `pantheon-resources` server exposes them via
-`pantheon://eval` and `pantheon://eval/{plugin}`. Namespaces organize queries
-but do not enforce access: unfiltered Memory searches can include eval entries,
-and access to the resource URIs follows access to the resources server.
+Namespaces organize entries; they are not access control.
 
 The table describes server capabilities, not per-agent grants. Agent allowlists
 and runtime tool exposure can differ; inspect the active tool grants/catalog
@@ -220,23 +142,18 @@ is already known; do not search and then immediately recall the same entry.
 
 ### pantheon-persistence (session checkpoints + manual goals)
 
-The MCP server exposes exactly **6 tools**. SQLite's KV table remains an internal
-implementation detail used by checkpoint storage; the former KV management,
-search, context-list/statistics, rehydration, and session-summary tools are not
-registered.
-
 Use `pantheon-memory` for durable knowledge. Persistence stores explicit
 session-scoped checkpoints and manual goals; it is **not the default cache for agent handoffs**.
-Expired checkpoints are filtered on reads, not automatically purged.
 
 | Tool | Signature | Description | Who uses it |
 |------|-----------|-------------|-------------|
-| `context_save` | `(slug, key, content, session_id, ttl?, scope?, revision?)` | Save a bounded session checkpoint and update its latest pointer | Zeus |
-| `context_get` | `(slug, key?, session_id?, legacy?, scope?)` | Read session-qualified checkpoint content | Zeus |
-| `goal_create` | `(title, description?)` | Create the caller session's active manual goal | No bundled agent |
-| `goal_get` | `(goal_id?)` | Read the caller session's active or latest completed goal | No bundled agent |
-| `goal_update` | `(goal_id, expected_version, title?, description?, clear_description?)` | Edit goal fields with optimistic version checking | No bundled agent |
-| `goal_done` | `(goal_id, expected_version)` | Complete the caller session's goal | No bundled agent |
+| `context_save` | `(session_id, content, namespace?: "checkpoints")` | Save the checkpoint of a session, replacing the previous one | Zeus |
+| `context_get` | `(session_id, namespace?)` | Read that checkpoint | Zeus |
+| `goal_create` | `(id?, title, criteria?)` | Record a manual goal | No bundled agent |
+| `goal_get` | `(id?)` | Read one goal, or the latest | No bundled agent |
+| `goal_update` | `(id, status?, notes?)` | Change its status or add notes | No bundled agent |
+| `goal_done` | `(id, summary?)` | Mark it completed | No bundled agent |
+| `persistence_save`, `persistence_load`, `persistence_list` | see [Node bridge signatures](#node-bridge-signatures) | Key-value records for other MCP clients | No bundled agent |
 
 Pantheon's agents do not use the goal tools: in OpenCode, `/goal` does that work. They
 stay for other MCP clients and for reading goals saved by earlier versions. See
@@ -246,19 +163,14 @@ stay for other MCP clients and for reading goals saved by earlier versions. See
 
 ### pantheon-code-mode (script execution)
 
-Confined automation scripts from `.pantheon/code-mode/`. Two tools, 30s default
-timeout, configurable via `PANTHEON_CODE_MODE_TIMEOUT` (integer seconds, clamped
-to 1–300s; unset/invalid keeps 30s), overridden per script via YAML frontmatter
-`timeout` (capped at 300s). `.sh` and `.py` only.
-
-The server also registers `pantheon://code-mode/scripts` and
-`pantheon://code-mode/scripts/{name}` resources; these are not part of
-`pantheon-resources`.
+Your own automation scripts, from the project's `.pantheon/code-mode/`. A script stops after
+30 seconds; `PANTHEON_CODE_MODE_TIMEOUT` changes that (whole seconds, 1 to 300). `.sh` runs
+with bash, `.py` with python3 and anything else with Node.
 
 | Tool | Signature | Description | Who uses it |
 |------|-----------|-------------|-------------|
-| `execute_code_script` | `(script_name: str, args?: list[str], json_output?: bool)` | Run an approved script from `.pantheon/code-mode/`. Returns a plain-text summary, or with `json_output=true` a structured dict with `stdout`, `stderr`, `exit_code`, `duration_ms`, `timed_out` and frontmatter metadata | Agents that grant `pantheon-code-mode: [execute_code_script]` |
-| `approve_code_script` | `(script_name: str, json_output?: bool)` | Record or refresh the script's SHA-256 in the approval manifest. Execution is opt-in: only approved scripts whose hash matches run | No bundled agent — see [Unreachable by any agent](#unreachable-by-any-agent) |
+| `execute_code_script` | `(script, args?)` | Run an approved script. Returns `exitCode` with `stdout` or `stderr` | Agents that grant `pantheon-code-mode: [execute_code_script]` |
+| `approve_code_script` | `(script)` | Record the script's SHA-256 in the approval manifest. Only approved scripts whose hash matches run | No bundled agent — see [Unreachable by any agent](#unreachable-by-any-agent) |
 
 **Agents granted:** `aphrodite`, `demeter`, `brontes`, `iris`
 
@@ -279,28 +191,15 @@ records that `execute_code_script` was removed and that execution is delegated.
 
 **Call pattern:**
 ```
-execute_code_script("lint-and-test.sh", args=["backend/"])
+execute_code_script(script="lint-and-test.sh", args=["backend/"])
 ```
 
 ---
 
 ### pantheon-vision (image analysis)
 
-The local vision server accepts local paths, `file:` URIs, data URIs, and HTTP(S)
-image URLs. The plugin first tries its configured native gateway, then falls
-back to this MCP. Bifrost is not a default dependency; use it only through an
-explicit `imageAnalysisTool` setting.
-
-| Tool | Signature | Description |
-|------|-----------|-------------|
-| `vision_describe` | `(path: str, prompt?: str, session_id?: str)` | Describe image content, visible text, layout, and objects |
-| `vision_ocr` | `(path: str, session_id?: str)` | Extract visible text while preserving line formatting |
-| `vision_analyze` | `(path: str, session_id?: str)` | Return image metadata, description, and OCR as JSON |
-
-**Permission:** `ask` is recommended because images or remote URLs are sent to
-the configured gateway. The server reads `PANTHEON_OPENCODE_API_KEY` or
-`OPENCODE_API_KEY`, then the OpenCode auth store; no API key is stored in the
-repository configuration.
+This server answers only that the plugin's own `vision_describe` must be used. The plugin
+reads images itself: see [Vision](guides/vision.md).
 
 ---
 
@@ -505,28 +404,25 @@ restrict the process's underlying OS permissions.
 |--------|-----------------|-----------|
 | pantheon-resources | `allow` | Read-only, same trust boundary as repo |
 | pantheon-code-mode | `ask` | Executes scripts — needs user confirmation |
-| pantheon-memory | Per-agent exact `mcp_tools` lists above | Host grants authorize only each listed tool; they are not an OS sandbox, and Memory data/index records use the user-global database |
-| pantheon-persistence | per-agent exact tools | Checkpoint tools can use the user-global or project database; manual goals are session-scoped in the deployment database, shared across projects in a global install |
-| pantheon-vision | `ask` | Sends image input to the configured vision gateway |
+| pantheon-memory | Per-agent exact `mcp_tools` lists above | Host grants authorize only each listed tool; they are not an OS sandbox |
+| pantheon-persistence | per-agent exact tools | Same project database as Memory |
 
 ---
 
 ## Security Notes
 
-- **pantheon-resources** — path traversal protection on `memory-bank/{path}`
-- **pantheon-code-mode** — only `.sh`/`.py` in `.pantheon/code-mode/`, 30s default timeout (`PANTHEON_CODE_MODE_TIMEOUT`, clamped 1–300s; frontmatter `timeout` override capped at 300s), no `../` escape
-- **pantheon-memory** — SQLite data in `~/.config/opencode/memory/memory.db` by default (`PANTHEON_HOME` / `XDG_CONFIG_HOME` can override it); agent tool grants determine which tools are available
-- **pantheon-persistence** — checkpoint database at `~/.config/opencode/persistence/global.db` by default; project scope uses `.pantheon/persistence/project.db`. `PANTHEON_HOME` / `XDG_CONFIG_HOME` override the global root.
-- **pantheon-vision** — 25 MB image cap, supported-format validation, safe errors, and API-key redaction
+- **pantheon-resources** — names and slugs are checked, so a URI cannot leave its folder
+- **pantheon-code-mode** — only approved files directly inside `.pantheon/code-mode/`, 30s timeout by default, no `../` escape
+- **pantheon-memory** and **pantheon-persistence** — SQLite data in the project's `.pantheon/memory/memory.db`; agent tool grants determine which tools are available
 
 See the `code-review-checklist` skill (security reference) for the complete rules.
 
 ## Unreachable by any agent
 
-These tools are registered by the runtime sources but no bundled agent grants them. This is intentional pending a future evidence-based grant; the list is verified against the MCP decorators and agent frontmatter by `tests/agent-mcp-grants.test.mjs`.
+These tools are registered by the runtime sources but no bundled agent grants them. This is intentional pending a future evidence-based grant; the list is verified against the server's tool list and the agent frontmatter by `tests/agent-mcp-grants.test.mjs`.
 
 | Server | Exposed tools with no agent grant |
 |--------|-----------------------------------|
 | pantheon-code-mode | `approve_code_script` |
-| pantheon-memory | `code_index` |
-| pantheon-persistence | `goal_create`, `goal_done`, `goal_get`, `goal_update` |
+| pantheon-memory | `code_index`, `memory_link`, `memory_traverse` |
+| pantheon-persistence | `goal_create`, `goal_done`, `goal_get`, `goal_update`, `persistence_list`, `persistence_load`, `persistence_save` |

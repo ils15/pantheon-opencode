@@ -11935,6 +11935,26 @@ const OBSOLETE_AGENT_MD_FILES = Object.freeze([
 	"prometheus.md",
 	"talos.md"
 ]);
+/** Same list as `legacy-store-migration.mjs`; a test keeps the two equal. */
+const SHIPPED_CODE_MODE_SHA256 = /* @__PURE__ */ new Set([
+	"083ecc446cfe281be8f4aaca678eb2ae93adcbfef165f1746fb5bd364778f9d1",
+	"11088a722642d022e5e2ebad78292db4aa4803087b32e261b6eb069e9b991c48",
+	"487b4e3525ba03102fab1cd6283bb95d7489cd1848c72cf875884ac88b448ff7",
+	"55d8b580983c2b4b27cad7d1c0ae1ba0c238ae53d2114b14c6b236b421c8ba6d",
+	"5b07e7c6c309e1db5c63f1f409eeb300a446bb9598899d94fdb13d94b56eb5f1",
+	"5fb410143bf62ed7d7c912805b00ae79171127b1b8ff0825db0eb4bf03b595a8",
+	"6ea48a044451e5938e28fcb709368a7249a7d1b42615b190e40682ad26d4d1f9",
+	"723b116490044ffb403092c74b6bb94ee37330fecf453241f4cca22977ae8cdf",
+	"7fce84c8dc5a9d25d441a4cb59549a2731910e72d6ef82df45ac5ca6ea66c729",
+	"8c52919eae450147742553f11faa347644c9e79f7acffa2fcc4452a5ed294a0a",
+	"9f4d7868ca9688769aad70dadb2a524dd8bee584c347c898fcc98e8ffe766680",
+	"a82bca59d3c7a8b7c2b273622dc89762bd6a02e155629567a6c5b9aab4b92761",
+	"b70f6667ba287622d6353ada2612c7f2fb70d4ee170d456ecd7ee2b6ead891aa",
+	"b98c6d13e602ec9cbeb2891dd6143d608eb4fed46a73b51c9cf42b4427e14ecf",
+	"c8b781f4d96f18e64a40a5599485194c3df33e17fb58b3c3a0b8136fc0859ee8",
+	"d3185cef07ff8b57d5a98d6c06a5b71504186ad2112fdb5a1ff48b0214d9cd3c",
+	"de2641a4da0f26e9653f320d44763e5b5ed698cf9c701c103c5c82f91175376f"
+]);
 const CANONICAL_COMMAND_MD_FILES = Object.freeze([
 	"pantheon.md",
 	"pantheon-audit.md",
@@ -12517,7 +12537,7 @@ function collectScopeAudit(scope, baseRoot, configRoot, options) {
 			bytes: 0
 		});
 	}
-	if (!(existsSync(join(configRoot, "src", "mcp", "code_mode.py")) && existsSync(join(configRoot, "package.json"))) && existsSync(configRoot)) {
+	if (!(existsSync(join(configRoot, "src", "agents", "roster.json")) && existsSync(join(configRoot, "package.json"))) && existsSync(configRoot)) {
 		const scriptsDir = join(configRoot, "scripts");
 		const hasPyScripts = existsSync(scriptsDir) && LEGACY_PYTHON_RUNTIME_SCRIPTS.some((name) => existsSync(join(scriptsDir, name)));
 		if (existsSync(scriptsDir)) for (const name of LEGACY_PYTHON_RUNTIME_SCRIPTS) addItem(join(scriptsDir, name), "v1Obsolete", "Obsolete legacy Python MCP script (replaced by native tools / Node MCP)");
@@ -12595,7 +12615,7 @@ function collectScopeAudit(scope, baseRoot, configRoot, options) {
 			addItem(join(configRoot, "command", cmdFile), "v1Obsolete", "Legacy Pantheon command removed from the server transform");
 		}
 		for (const instr of LEGACY_INSTRUCTION_FILES) addItem(join(configRoot, "instructions", instr), "redundantAsset", "Legacy instruction file superseded by AGENTS.global.md");
-		if (!(existsSync(join(configRoot, "src", "mcp", "code_mode.py")) && existsSync(join(configRoot, "package.json")))) {
+		if (!(existsSync(join(configRoot, "src", "agents", "roster.json")) && existsSync(join(configRoot, "package.json")))) {
 			const globalAgentsCopy = join(configRoot, "AGENTS.global.md");
 			if (existsSync(globalAgentsCopy)) try {
 				const st = lstatSync(globalAgentsCopy);
@@ -12646,7 +12666,10 @@ function collectScopeAudit(scope, baseRoot, configRoot, options) {
 		for (const cmDir of codeModeDirs) {
 			if (!existsSync(cmDir)) continue;
 			try {
-				for (const entry of readdirSync(cmDir)) if (entry.endsWith(".py") || entry.endsWith(".sh") || entry === "manifest.json") addItem(join(cmDir, entry), "v1Obsolete", "Obsolete Python code-mode script (replaced by native tools)");
+				const shipped = readdirSync(cmDir).filter((name) => /\.(?:py|sh)$/.test(name)).filter((name) => SHIPPED_CODE_MODE_SHA256.has(createHash("sha256").update(readFileSync(join(cmDir, name))).digest("hex")));
+				const own = readdirSync(cmDir).filter((name) => name !== "manifest.json").length;
+				const names = shipped.length === own ? [...shipped, "manifest.json"] : shipped;
+				for (const name of names) addItem(join(cmDir, name), "v1Obsolete", "Helper script that Pantheon no longer ships");
 			} catch {}
 		}
 	}
@@ -12689,7 +12712,12 @@ function ensureCanonicalMemoryDb(dbPath) {
   `);
 	return db;
 }
-function migrateScopeBeforeDelete(baseRoot) {
+/** `tableExists` reads a damaged file as an empty one; this throws instead. */
+function assertReadable(db) {
+	db.prepare("SELECT count(*) FROM sqlite_master").get();
+}
+/** Copies old stores into the current ones; a store it could not copy whole goes in `kept`. */
+function migrateScopeBeforeDelete(baseRoot, kept) {
 	const pantheonDir = join(baseRoot, ".pantheon");
 	if (!existsSync(pantheonDir)) return 0;
 	let migrated = 0;
@@ -12698,14 +12726,15 @@ function migrateScopeBeforeDelete(baseRoot) {
 	const canonicalMemPath = join(pantheonDir, "memory", "memory.db");
 	if (existsSync(flatMemDbPath)) try {
 		const src = createSqliteDb(flatMemDbPath, { readOnly: true });
+		assertReadable(src);
 		const dst = ensureCanonicalMemoryDb(canonicalMemPath);
 		if (tableExists(src, "memories")) {
 			const rows = src.prepare("SELECT namespace, key, value, created_at FROM memories").all();
-			const insert = dst.prepare("INSERT OR IGNORE INTO memories (namespace, key, value, importance, created_at) VALUES (?, ?, ?, ?, ?)");
+			const insert = dst.prepare("INSERT OR IGNORE INTO memories (namespace, key, value, created_at) VALUES (?, ?, ?, ?)");
 			dst.exec("BEGIN IMMEDIATE");
 			try {
 				for (const r of rows) {
-					insert.run(String(r.namespace ?? "default"), String(r.key ?? ""), String(r.value ?? ""), .5, String(r.created_at ?? nowIso));
+					insert.run(String(r.namespace ?? "default"), String(r.key ?? ""), String(r.value ?? ""), String(r.created_at ?? nowIso));
 					migrated += 1;
 				}
 				dst.exec("COMMIT");
@@ -12718,7 +12747,9 @@ function migrateScopeBeforeDelete(baseRoot) {
 		}
 		src.close();
 		dst.close();
-	} catch {}
+	} catch {
+		kept.add(flatMemDbPath);
+	}
 	if (existsSync(canonicalMemPath)) try {
 		const db = ensureCanonicalMemoryDb(canonicalMemPath);
 		for (const trig of [
@@ -12743,6 +12774,7 @@ function migrateScopeBeforeDelete(baseRoot) {
 		if (!existsSync(dbPath)) continue;
 		try {
 			const db = createSqliteDb(dbPath, { readOnly: true });
+			assertReadable(db);
 			for (const tbl of [
 				"kv",
 				"kv_store",
@@ -12776,8 +12808,11 @@ function migrateScopeBeforeDelete(baseRoot) {
 					}
 				}
 			}
+			if (tableExists(db, "pantheon_goals") && countTableRows(db, "pantheon_goals") > 0) kept.add(dbPath);
 			db.close();
-		} catch {}
+		} catch {
+			kept.add(dbPath);
+		}
 	}
 	const legacyGoalsPath = join(pantheonDir, "goals.json");
 	if (existsSync(legacyGoalsPath)) try {
@@ -12852,14 +12887,22 @@ function cleanLegacyArtifacts(options = {}) {
 	const scopeFilter = options.scope && options.scope !== "all" ? options.scope : null;
 	const scan = scanLegacyArtifacts(options);
 	let migratedRecords = 0;
-	if (scopeFilter !== "project" && globalConfigDir && existsSync(globalConfigDir) && globalConfigDir !== "/") migratedRecords += migrateScopeBeforeDelete(globalConfigDir);
-	if (scopeFilter !== "global" && workspaceDir && existsSync(workspaceDir) && workspaceDir !== "/" && (!globalConfigDir || !samePath(workspaceDir, globalConfigDir))) migratedRecords += migrateScopeBeforeDelete(workspaceDir);
+	const kept = /* @__PURE__ */ new Set();
+	if (scopeFilter !== "project" && globalConfigDir && existsSync(globalConfigDir) && globalConfigDir !== "/") migratedRecords += migrateScopeBeforeDelete(globalConfigDir, kept);
+	if (scopeFilter !== "global" && workspaceDir && existsSync(workspaceDir) && workspaceDir !== "/" && (!globalConfigDir || !samePath(workspaceDir, globalConfigDir))) migratedRecords += migrateScopeBeforeDelete(workspaceDir, kept);
 	const removed = [];
 	const errors = [];
 	let reclaimedBytes = 0;
 	const cleanedConfigs = /* @__PURE__ */ new Set();
 	for (const item of scan.items) {
 		if (scopeFilter && item.scope !== scopeFilter) continue;
+		if (kept.has(item.path)) {
+			errors.push({
+				path: item.path,
+				reason: "Kept: some of its data could not be copied"
+			});
+			continue;
+		}
 		if (item.path.endsWith("#legacy-vec")) {
 			removed.push(item.path);
 			continue;
@@ -12986,7 +13029,7 @@ function purgeAllPantheonData(options = {}) {
 	}
 	const purgeRoot = (rootDir, configRoot) => {
 		if (!rootDir || rootDir === "/" || !existsSync(rootDir)) return;
-		if (existsSync(join(rootDir, "src", "mcp", "code_mode.py")) && existsSync(join(rootDir, "package.json"))) return;
+		if (existsSync(join(rootDir, "src", "agents", "roster.json")) && existsSync(join(rootDir, "package.json"))) return;
 		for (const store of [join(rootDir, ".pantheon"), join(configRoot, ".pantheon")]) {
 			if (!existsSync(store) || !isConfinedWithin(rootDir, store)) continue;
 			const bytes = measurePathBytes(store);

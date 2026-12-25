@@ -12,6 +12,7 @@
  * and NEVER touches user-created custom agents or custom user skills.
  */
 
+import { createHash } from 'node:crypto'
 import {
   chmodSync,
   existsSync,
@@ -104,6 +105,27 @@ const OBSOLETE_AGENT_MD_FILES: readonly string[] = Object.freeze([
 // Mirrors the shipped commands/*.md files (the 9 server commands in
 // CANONICAL_SLASH_COMMANDS) — drift-pinned by tests/docs-command-registry.test.mjs.
 // `pantheon-consolidate.md` was listed here historically but never shipped.
+/** Same list as `legacy-store-migration.mjs`; a test keeps the two equal. */
+export const SHIPPED_CODE_MODE_SHA256: ReadonlySet<string> = new Set([
+  '083ecc446cfe281be8f4aaca678eb2ae93adcbfef165f1746fb5bd364778f9d1',
+  '11088a722642d022e5e2ebad78292db4aa4803087b32e261b6eb069e9b991c48',
+  '487b4e3525ba03102fab1cd6283bb95d7489cd1848c72cf875884ac88b448ff7',
+  '55d8b580983c2b4b27cad7d1c0ae1ba0c238ae53d2114b14c6b236b421c8ba6d',
+  '5b07e7c6c309e1db5c63f1f409eeb300a446bb9598899d94fdb13d94b56eb5f1',
+  '5fb410143bf62ed7d7c912805b00ae79171127b1b8ff0825db0eb4bf03b595a8',
+  '6ea48a044451e5938e28fcb709368a7249a7d1b42615b190e40682ad26d4d1f9',
+  '723b116490044ffb403092c74b6bb94ee37330fecf453241f4cca22977ae8cdf',
+  '7fce84c8dc5a9d25d441a4cb59549a2731910e72d6ef82df45ac5ca6ea66c729',
+  '8c52919eae450147742553f11faa347644c9e79f7acffa2fcc4452a5ed294a0a',
+  '9f4d7868ca9688769aad70dadb2a524dd8bee584c347c898fcc98e8ffe766680',
+  'a82bca59d3c7a8b7c2b273622dc89762bd6a02e155629567a6c5b9aab4b92761',
+  'b70f6667ba287622d6353ada2612c7f2fb70d4ee170d456ecd7ee2b6ead891aa',
+  'b98c6d13e602ec9cbeb2891dd6143d608eb4fed46a73b51c9cf42b4427e14ecf',
+  'c8b781f4d96f18e64a40a5599485194c3df33e17fb58b3c3a0b8136fc0859ee8',
+  'd3185cef07ff8b57d5a98d6c06a5b71504186ad2112fdb5a1ff48b0214d9cd3c',
+  'de2641a4da0f26e9653f320d44763e5b5ed698cf9c701c103c5c82f91175376f',
+])
+
 const CANONICAL_COMMAND_MD_FILES: readonly string[] = Object.freeze([
   'pantheon.md',
   'pantheon-audit.md',
@@ -867,7 +889,7 @@ function collectScopeAudit(
   }
 
   const isRepoCheckout =
-    existsSync(join(configRoot, 'src', 'mcp', 'code_mode.py')) &&
+    existsSync(join(configRoot, 'src', 'agents', 'roster.json')) &&
     existsSync(join(configRoot, 'package.json'))
   if (!isRepoCheckout && existsSync(configRoot)) {
     const scriptsDir = join(configRoot, 'scripts')
@@ -1038,7 +1060,7 @@ function collectScopeAudit(
     }
 
     const isRepoSource =
-      existsSync(join(configRoot, 'src', 'mcp', 'code_mode.py')) &&
+      existsSync(join(configRoot, 'src', 'agents', 'roster.json')) &&
       existsSync(join(configRoot, 'package.json'))
     if (!isRepoSource) {
       const globalAgentsCopy = join(configRoot, 'AGENTS.global.md')
@@ -1153,14 +1175,19 @@ function collectScopeAudit(
     for (const cmDir of codeModeDirs) {
       if (!existsSync(cmDir)) continue
       try {
-        for (const entry of readdirSync(cmDir)) {
-          if (entry.endsWith('.py') || entry.endsWith('.sh') || entry === 'manifest.json') {
-            addItem(
-              join(cmDir, entry),
-              'v1Obsolete',
-              'Obsolete Python code-mode script (replaced by native tools)',
-            )
-          }
+        const scripts = readdirSync(cmDir).filter((name) => /\.(?:py|sh)$/.test(name))
+        const shipped = scripts.filter((name) =>
+          SHIPPED_CODE_MODE_SHA256.has(
+            createHash('sha256')
+              .update(readFileSync(join(cmDir, name)))
+              .digest('hex'),
+          ),
+        )
+        // The manifest also approves the user's scripts: it goes only with the last one.
+        const own = readdirSync(cmDir).filter((name) => name !== 'manifest.json').length
+        const names = shipped.length === own ? [...shipped, 'manifest.json'] : shipped
+        for (const name of names) {
+          addItem(join(cmDir, name), 'v1Obsolete', 'Helper script that Pantheon no longer ships')
         }
       } catch {
         /* ignore */
@@ -1206,7 +1233,13 @@ function ensureCanonicalMemoryDb(dbPath: string): DatabaseSyncType {
   return db
 }
 
-function migrateScopeBeforeDelete(baseRoot: string): number {
+/** `tableExists` reads a damaged file as an empty one; this throws instead. */
+function assertReadable(db: DatabaseSyncType): void {
+  db.prepare('SELECT count(*) FROM sqlite_master').get()
+}
+
+/** Copies old stores into the current ones; a store it could not copy whole goes in `kept`. */
+function migrateScopeBeforeDelete(baseRoot: string, kept: Set<string>): number {
   const pantheonDir = join(baseRoot, '.pantheon')
   if (!existsSync(pantheonDir)) return 0
   let migrated = 0
@@ -1218,6 +1251,7 @@ function migrateScopeBeforeDelete(baseRoot: string): number {
   if (existsSync(flatMemDbPath)) {
     try {
       const src = createSqliteDb(flatMemDbPath, { readOnly: true })
+      assertReadable(src)
       const dst = ensureCanonicalMemoryDb(canonicalMemPath)
       if (tableExists(src, 'memories')) {
         const rows = src
@@ -1229,7 +1263,7 @@ function migrateScopeBeforeDelete(baseRoot: string): number {
           created_at?: string
         }>
         const insert = dst.prepare(
-          'INSERT OR IGNORE INTO memories (namespace, key, value, importance, created_at) VALUES (?, ?, ?, ?, ?)',
+          'INSERT OR IGNORE INTO memories (namespace, key, value, created_at) VALUES (?, ?, ?, ?)',
         )
         dst.exec('BEGIN IMMEDIATE')
         try {
@@ -1238,7 +1272,6 @@ function migrateScopeBeforeDelete(baseRoot: string): number {
               String(r.namespace ?? 'default'),
               String(r.key ?? ''),
               String(r.value ?? ''),
-              0.5,
               String(r.created_at ?? nowIso),
             )
             migrated += 1
@@ -1256,7 +1289,7 @@ function migrateScopeBeforeDelete(baseRoot: string): number {
       src.close()
       dst.close()
     } catch {
-      /* fail-open */
+      kept.add(flatMemDbPath)
     }
   }
 
@@ -1285,6 +1318,7 @@ function migrateScopeBeforeDelete(baseRoot: string): number {
     if (!existsSync(dbPath)) continue
     try {
       const db = createSqliteDb(dbPath, { readOnly: true })
+      assertReadable(db)
       for (const tbl of ['kv', 'kv_store', 'context', 'checkpoints', 'sessions']) {
         if (!tableExists(db, tbl) || countTableRows(db, tbl) === 0) continue
         const cols = db.prepare(`PRAGMA table_info(${tbl})`).all() as Array<{ name: string }>
@@ -1335,9 +1369,13 @@ function migrateScopeBeforeDelete(baseRoot: string): number {
           }
         }
       }
+      // Only the start-up migration copies goals. If it could not, they are still only here.
+      if (tableExists(db, 'pantheon_goals') && countTableRows(db, 'pantheon_goals') > 0) {
+        kept.add(dbPath)
+      }
       db.close()
     } catch {
-      /* fail-open */
+      kept.add(dbPath)
     }
   }
 
@@ -1457,6 +1495,7 @@ export function cleanLegacyArtifacts(
 
   const scan = scanLegacyArtifacts(options)
   let migratedRecords = 0
+  const kept = new Set<string>()
 
   if (
     scopeFilter !== 'project' &&
@@ -1464,7 +1503,7 @@ export function cleanLegacyArtifacts(
     existsSync(globalConfigDir) &&
     globalConfigDir !== '/'
   ) {
-    migratedRecords += migrateScopeBeforeDelete(globalConfigDir)
+    migratedRecords += migrateScopeBeforeDelete(globalConfigDir, kept)
   }
   if (
     scopeFilter !== 'global' &&
@@ -1473,7 +1512,7 @@ export function cleanLegacyArtifacts(
     workspaceDir !== '/' &&
     (!globalConfigDir || !samePath(workspaceDir, globalConfigDir))
   ) {
-    migratedRecords += migrateScopeBeforeDelete(workspaceDir)
+    migratedRecords += migrateScopeBeforeDelete(workspaceDir, kept)
   }
 
   const removed: string[] = []
@@ -1483,6 +1522,10 @@ export function cleanLegacyArtifacts(
 
   for (const item of scan.items) {
     if (scopeFilter && item.scope !== scopeFilter) continue
+    if (kept.has(item.path)) {
+      errors.push({ path: item.path, reason: 'Kept: some of its data could not be copied' })
+      continue
+    }
     if (item.path.endsWith('#legacy-vec')) {
       removed.push(item.path)
       continue
@@ -1611,7 +1654,7 @@ export function purgeAllPantheonData(
   const purgeRoot = (rootDir: string, configRoot: string) => {
     if (!rootDir || rootDir === '/' || !existsSync(rootDir)) return
     const isRepo =
-      existsSync(join(rootDir, 'src', 'mcp', 'code_mode.py')) &&
+      existsSync(join(rootDir, 'src', 'agents', 'roster.json')) &&
       existsSync(join(rootDir, 'package.json'))
     if (isRepo) return
     for (const store of [join(rootDir, '.pantheon'), join(configRoot, '.pantheon')]) {

@@ -184,6 +184,31 @@ Novos jobs em segundo plano desse agente recebem apelidos como `bro-1`, não `he
 
 Os detalhes dos limites estão em [variáveis de ambiente](reference/env-vars.md#parallel-workers) (em inglês).
 
+## Fim dos servidores em Python (2.13)
+
+Os antigos servidores MCP em Python (`memory_mcp.py`, `mcp_persistence.py`, `code_mode.py`,
+`mcp_resources.py`, `pantheon_vision.py`) não vêm mais no pacote, então o Pantheon não precisa
+mais de Python. O plugin tem as mesmas ferramentas desde a 2.8.
+
+- **No OpenCode não há nada a fazer.** O Pantheon tira as entradas antigas em Python da sua
+  configuração, como já fazia. Memórias, checkpoints e metas dos bancos antigos são lidos para
+  `.pantheon/memory/memory.db`.
+- **Em outro cliente MCP**, ou se uma entrada apontar para um desses arquivos, troque o comando:
+
+  ```json
+  { "command": ["node", "<instalado>/src/mcp/pantheon-mcp-server.mjs", "--server", "pantheon-memory"] }
+  ```
+
+  Os nomes dos argumentos mudam em relação aos servidores em Python; veja as
+  [assinaturas da bridge Node](mcp-tools.md#node-bridge-signatures). Os recursos de memory-bank
+  e de avaliação, e `vision_ocr` e `vision_analyze`, não têm substituto ali.
+- **Os seus scripts de code-mode ficam.** Só sai a cópia intacta de um auxiliar que o Pantheon
+  trazia. Até a 2.12, a limpeza podia apagar todo arquivo `.py` e `.sh` de
+  `.pantheon/code-mode/`.
+- **Um banco antigo que não pôde ser lido fica guardado**, com o nome `<nome>.unmigrated`. Antes
+  ele era apagado, e bastava um checkpoint do servidor em Python para isso acontecer.
+- `PANTHEON_USE_PYTHON_MCP` e `PANTHEON_MEMORY_MAX_ENTRY_BYTES` não têm mais efeito.
+
 ## O goal loop saiu (2.11)
 
 O Pantheon não tem mais goal loop próprio nem

@@ -50,7 +50,6 @@ bash scripts/test-opencode-sandbox.sh --prepare && bash scripts/test-opencode-sa
 |---|---|---|
 | **OpenCode** | `2.x` | The host that loads the plugin. OpenCode 1.x is not supported. |
 | **Node.js** | `>=26.3.0` | The plugin bundle, its tooling, and the TUI run on Node. Declared in `package.json` (`engines.node`) and enforced by `scripts/node-engine-policy.mjs`. |
-| **Python** | `3.11+` *(optional)* | The legacy Python stdio MCP servers. Nothing registers them for you — see [MCP](MCP.md). |
 | **Git** | any recent *(optional)* | TUI git state and worktree workflows. |
 
 - **Known broken:** OpenCode 2.0.22 does not expose `ctx.permission.assert`. The
@@ -160,8 +159,7 @@ check, resolved target and origin, then the model picker. It writes
 Resolution order for the effective model is env `PANTHEON_VISION_MODEL` → config
 `visionModel` → active preset `vision.model` → automatic discovery in the host
 catalog → built-in default; `PANTHEON_VISION_MODE` overrides the config `mode`.
-Model precedence, the degradation chain (native model → vision MCP server → local
-extraction), and credential rules are in [MCP](MCP.md#pantheon-vision).
+Credential rules are in [Vision](guides/vision.md#4-configuring-your-vision-model).
 
 ### Decision routing (Jev)
 
@@ -395,6 +393,4 @@ unrelated work. The number is a baseline to improve against, not a gate.
 
 What it does **not** cover: `test:ts` runs one `tsx` process per file, with no
 `node --test` runner, so the TypeScript sources under `src/` are entirely
-unmeasured by this command; `test:ci` is pytest and reports no JavaScript
-coverage at all. Python coverage additionally requires `pytest-cov`, which is not
-declared in any requirements file.
+unmeasured by this command.

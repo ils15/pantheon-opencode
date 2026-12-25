@@ -647,3 +647,81 @@ test('without a possible backup, a user skill with a bundled name stays where it
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+/** The tables and value shapes that the Python persistence server wrote. */
+function pythonPersistenceDb(path: string): void {
+  mkdirSync(dirname(path), { recursive: true })
+  const db = new DatabaseSync(path)
+  db.exec(`
+    CREATE TABLE kv_store (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, namespace TEXT NOT NULL, key TEXT NOT NULL,
+      value TEXT NOT NULL, expires_at TEXT, deleted_at TEXT, created_at TEXT, updated_at TEXT,
+      revision INTEGER
+    );
+    CREATE TABLE pantheon_goals (
+      goal_id TEXT PRIMARY KEY, session_id TEXT, title TEXT, status TEXT, created_at TEXT,
+      updated_at TEXT
+    );
+    INSERT INTO kv_store (namespace, key, value, updated_at, revision) VALUES
+      ('checkpoint:job:sess-1', 'latest', '{"goal":{"objective":"ship it"}}', '2026-12-25', 1798239781320582194);
+    INSERT INTO pantheon_goals VALUES ('goal-1', 'sess-1', 'Ship it', 'active', '2026-12-25', '2026-12-25');
+  `)
+  db.close()
+}
+
+test('a Python checkpoint, whose revision is larger than a JS number, is found by its session', async () => {
+  await withTempDirs(['pantheon-py-checkpoint-'], async ([dir]) => {
+    pythonPersistenceDb(join(dir, '.pantheon', 'persistence', 'project.db'))
+    const report = migrateLegacyStoresAndPurgeStale(dir)
+    assert.equal(report.contextsMigrated, 1)
+    assert.equal(report.goalsMigrated, 1)
+    assert.deepEqual(report.storesSetAside, [])
+    const saved = await createToolRunner(dir)('context_get', { session_id: 'sess-1' })
+    assert.match(JSON.stringify(saved), /ship it/)
+  })
+})
+
+test('a memory the Python server stored without a key gets one', async () => {
+  await withTempDirs(['pantheon-py-memory-'], async ([dir]) => {
+    mkdirSync(join(dir, 'memory'), { recursive: true })
+    const db = new DatabaseSync(join(dir, 'memory', 'memory.db'))
+    db.exec(`
+      CREATE TABLE memories (id INTEGER PRIMARY KEY, namespace TEXT, key TEXT, value TEXT, created_at TEXT);
+      INSERT INTO memories VALUES (7, 'default', NULL, 'Tokens rotate on every use', '2026-12-25');
+    `)
+    db.close()
+    migrateLegacyStoresAndPurgeStale(dir)
+    const store = new DatabaseSync(join(dir, '.pantheon', 'memory', 'memory.db'))
+    assert.deepEqual(
+      { ...store.prepare('SELECT key, value FROM memories').get() },
+      {
+        key: 'memory-7',
+        value: 'Tokens rotate on every use',
+      },
+    )
+    store.close()
+  })
+})
+
+test('an old store that cannot be read is kept under another name, never deleted', async () => {
+  await withTempDirs(['pantheon-unreadable-'], async ([dir]) => {
+    const stores = [
+      join(dir, '.pantheon', 'persistence', 'project.db'),
+      join(dir, 'memory', 'memory.db'),
+    ]
+    for (const store of stores) {
+      mkdirSync(dirname(store), { recursive: true })
+      writeFileSync(store, 'not a database, but maybe still recoverable')
+    }
+    const report = migrateLegacyStoresAndPurgeStale(dir)
+    assert.deepEqual(
+      report.storesSetAside.sort(),
+      stores.map((store) => `${store}.unmigrated`).sort(),
+    )
+    for (const store of stores) {
+      assert.equal(existsSync(store), false)
+      assert.match(readFileSync(`${store}.unmigrated`, 'utf8'), /recoverable/)
+    }
+    assert.deepEqual(migrateLegacyStoresAndPurgeStale(dir).storesSetAside, [])
+  })
+})

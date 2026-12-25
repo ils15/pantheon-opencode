@@ -15,13 +15,11 @@ agent: "zeus"
 ## Layers
 
 ### Layer 1 — Heuristic Scan
-Delegate Layer 1 execution to `@themis` (who holds `bash`/`shell` access). Resolve the installed `themis_heuristic_scan.py` helper first (do not assume the current project contains Pantheon source). Check, in order: `$OPENCODE_CONFIG_DIR/.opencode/scripts/themis_heuristic_scan.py`,
-`$OPENCODE_CONFIG_DIR/scripts/themis_heuristic_scan.py`, `${XDG_CONFIG_HOME:-$HOME/.config}/opencode/scripts/themis_heuristic_scan.py`,
-`$HOME/.opencode/scripts/themis_heuristic_scan.py`, `.opencode/scripts/themis_heuristic_scan.py`, then
-`$(npm root -g)/pantheon-opencode/scripts/themis_heuristic_scan.py`. Resolve the first existing file to
-an absolute path and run `python3 "$helper" --path="$PWD"`; if none exists,
-report the helper as missing and stop Layer 1 rather than claiming it passed.
-Zero tokens, <2s. Checks: ruff, biome, anti-pattern slop, anti-overengineering (YAGNI), hash-anchored edits. Returns score 0-100 + APPROVED/BLOCKING.
+Delegate Layer 1 to `@themis`. It runs:
+
+`node "{{PANTHEON_SCRIPTS}}/heuristic-scan.mjs" --path="$PWD"`
+
+Zero tokens. It reads the files changed since the last commit (`--all` for the whole project), runs the project's own biome or ruff when it has one, and flags merge conflicts and patterns worth a second look. It prints a score from 0 to 100 and APPROVED or BLOCKING. If the script cannot run, say so and stop Layer 1 rather than claiming it passed.
 
 ### Layer 2 — Themis Deep Review
 ~500 tokens. Confidence scoring, regression prediction, OWASP Top 10.

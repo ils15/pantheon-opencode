@@ -32,7 +32,7 @@ export const DEFAULT_ABLATION_BUDGET = 24_000
 
 /**
  * Deterministic UTF-8 byte-based token estimator (~4 bytes per token).
- * Mirrors `benchmarks/beta2` and `src/pantheon` static token estimation.
+ * Mirrors the static token estimation in `src/pantheon`.
  */
 export function estimateTokens(text) {
   if (!text) return 0

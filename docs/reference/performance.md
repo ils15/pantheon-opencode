@@ -78,9 +78,8 @@ picks what to load per task instead of carrying everything always.
 
 | Cost | Number | Note |
 | --- | --- | --- |
-| `fastmcp` import per server (legacy Python) | 0.5–0.8 s | Paid once per host session at server spawn (5 servers ⇒ ~2.5–4 s of Python imports at startup); per-CALL costs are sqlite-local and fast. Startup parallelization is host-side. |
+| Each registered server | about 52 MB of memory | One Node process per entry (measured on Node 26.4, Linux). |
 | Memory search | FTS5 (BM25) | SQLite-side keyword search with freshness decay; the vector pipeline (sqlite-vec + fastembed) is documented as not active — no embedding fallback exists, so storage shape matters (see MEMORY.md). |
-| Vision deps | heavy (legacy Python only) | The legacy Python vision server needs its deps in a manual venv (`src/mcp/requirements-mcp.txt`); the Node bridge vision server needs no Python deps. |
 
 Improvement queue (deliberately not done): an embeddings pipeline for memory
 (needs model + storage decisions), and host-side server warm-start. Neither is

@@ -36,7 +36,7 @@ Title convention — Conventional Commits, in English:
 
 ## Testing
 <!-- Commands run + results. Examples:
-- `python3 -m pytest tests/ -q` — N passed
+- `npm run test:node` — N passed
 - `node tests/test_plugin_vision.mjs` — N asserts
 - `npm run typecheck` — 0 errors
 - `npm run lint` — clean

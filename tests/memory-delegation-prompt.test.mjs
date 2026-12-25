@@ -173,18 +173,10 @@ test('memory documentation describes the current low-call policy and current API
 })
 
 test('memory docs and prompts state the current storage, privacy, and grant contracts', () => {
-  assert.match(
-    memoryGuide,
-    /SQLite `memory\.db`[\s\S]*capped at 64 KiB serialized[\s\S]*`ttl_seconds`/i,
-  )
-  assert.doesNotMatch(
-    memoryGuide,
-    /entries have no TTL/i,
-    'entries can now expire via ttl_seconds; the no-TTL claim is stale',
-  )
+  assert.match(memoryGuide, /SQLite `memory\.db`[\s\S]*capped at 64 KiB[\s\S]*`expires_at`/i)
+  assert.doesNotMatch(memoryGuide, /ttl_seconds|Default TTL/i, 'the Node store has no TTL argument')
   assert.match(memoryGuide, /FTS5\/BM25[\s\S]*no embedding[\s\S]*model or vector search/i)
-  assert.match(memoryGuide, /session-qualified checkpoint/i)
-  assert.match(memoryGuide, /Default TTL: 4 hours/i)
+  assert.match(memoryGuide, /one checkpoint per session/i)
   assert.match(memoryGuide, /_tasks\/[`]? records may be Git-ignored/i)
   assert.match(memoryGuide, /automatic secret scrubbing\/redaction is not guaranteed/i)
   assert.match(
