@@ -114,6 +114,11 @@ Novos jobs em segundo plano desse agente recebem apelidos como `bro-1`, não `he
   continuam valendo mais.
 - **Cada agente vê só as ferramentas do seu papel.** Imagem e vídeo ficam com
   `@zeus` e `@aphrodite`, e abrir sessões fica com `@zeus`.
+- **Só o agente com quem você conversa pergunta a você.** Um subagente devolve a dúvida
+  a quem o chamou, em geral `@zeus`, e esse agente pergunta. Aberto direto, qualquer
+  agente ainda pode perguntar.
+- **O seu sim a uma edição bloqueada agora vale.** Ele libera aquela edição exata por
+  15 minutos. Um não, ou nenhuma resposta, mantém o bloqueio.
 - **O `read` mostra as marcas de linha só nas sessões que usam `hashline_edit`.** A
   opção `read_tags` do plugin (`auto`, `always`, `off`) muda isso.
 - **Os limites de workers são aplicados.** Até 4 subagentes rodam ao mesmo tempo

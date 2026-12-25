@@ -110,6 +110,11 @@ New background jobs of this agent get aliases such as `bro-1` instead of `her-1`
   still win.
 - **Agents see only the tools of their role.** Image and video tools stay with
   `@zeus` and `@aphrodite`, and opening sessions stays with `@zeus`.
+- **Only the agent you talk to asks you.** A subagent hands its open question back to
+  the agent that called it, usually `@zeus`, and that agent asks. Opened directly, any
+  agent can still ask.
+- **Your yes to a blocked edit now counts.** It releases that exact edit for 15
+  minutes. A no, or no answer, keeps it blocked.
 - **`read` shows line refs only in sessions that use `hashline_edit`.** The plugin
   option `read_tags` (`auto`, `always`, `off`) changes that.
 - **Worker limits are enforced.** Up to 4 subagents run at the same time in a
