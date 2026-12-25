@@ -457,6 +457,37 @@ The same object takes `read_tags`. `hashline_edit` needs a short ref on every li
 (the default) they appear in a session from its first `hashline_edit` call on; `always`
 adds them to every read, and `off` never does.
 
+### Reserve models
+
+`fallback_models`, in the same object, lists the models a session may go on with when its
+own fails. It is off until you write it, because another model is another bill.
+
+```json
+{
+  "package": "pantheon-opencode",
+  "options": {
+    "fallback_models": {
+      "zeus": ["provider-b/large", { "model": "provider-c/large", "variant": "high" }],
+      "iris": [],
+      "*": ["provider-b/small"]
+    }
+  }
+}
+```
+
+The names above are examples. A plain list serves every agent; `*` serves the agents without a list, and an
+empty list leaves that agent without a reserve.
+
+- **When it switches:** at once when the provider is out of quota, refuses the account or
+  asks for a wait over 30 seconds, and after one more try when it is busy or down. An
+  invalid request, a full context or a content filter never switches the model.
+- **Which one:** the first of your list that OpenCode can call now, leaving providers that
+  just failed for last. When none is left, OpenCode's own retry decides as before.
+- **What you see:** OpenCode marks the change in the conversation, and the Team board gets
+  an alert with the reason. `PANTHEON_MAX_MISSION_COST_USD` still applies.
+- **Going back:** after 30 minutes the session returns to its first model at the end of a
+  turn that worked, unless you picked another one meanwhile.
+
 Memory retrieval
 uses the `pantheon-memory` MCP only when an agent explicitly calls
 `memory_search`; see [Memory](MEMORY.md#recall-and-compaction-policy).

@@ -127,6 +127,7 @@ import {
 } from './pantheon/approval-form.ts'
 import { evaluateAutoPermission, shellCallDenial } from './pantheon/auto-permissions.ts'
 import { type EffectiveOverrides, mergeOverrides } from './pantheon/behavior-overrides.ts'
+import { appendBoardMessage } from './pantheon/board-messages.ts'
 import {
   BOUNDED_READ_TOOL,
   createV2BoundedReadTool,
@@ -252,6 +253,13 @@ import {
 } from './pantheon/legacy-store-migration.mjs'
 import { DECISION_EGRESS_ACTION } from './pantheon/local-decision-egress-gate.ts'
 import { applyDecisionRouterToPrompt } from './pantheon/local-decision-prompt.ts'
+import {
+  createModelFailover,
+  describeSwitch,
+  type FailedAttempt,
+  type ReserveModel,
+  resolveReserveModels,
+} from './pantheon/model-failover.ts'
 import {
   applyModelOverride,
   applyModelOverrides,
@@ -458,6 +466,7 @@ interface V2SessionDomain {
   hook?: (name: string, handler: (event: unknown) => void | Promise<void>) => Promise<unknown>
   get?: (input: { sessionID: string }) => Promise<unknown>
   synthetic?: (input: { sessionID: string; text: string; agent?: string }) => Promise<unknown>
+  switchModel?: (input: { sessionID: string; model: ReserveModel }) => Promise<unknown>
   /** OpenCode 2.6+ structured approvals; absent on older hosts, always checked. */
   form?: HostFormApi
   /** OpenCode 2.6+ native stop path; preferred over `abort` when present. */
@@ -2000,6 +2009,7 @@ function observeWorkerEvent(event: V2SessionEvent): void {
       return
     }
     case 'session.execution.succeeded':
+      for (const failover of modelFailovers) void failover.onSuccess(sessionID)
       endWorkerSession(sessionID, false)
       return
     case 'session.execution.failed':
@@ -2008,6 +2018,7 @@ function observeWorkerEvent(event: V2SessionEvent): void {
       return
     case 'session.deleted':
       endWorkerSession(sessionID, true)
+      for (const failover of modelFailovers) failover.forget(sessionID)
       forgetMission(sessionID)
       return
     default:
@@ -2321,6 +2332,69 @@ export function limitChildRequest(
   )
 }
 
+/** One per open workspace; each knows only the sessions it switched. */
+const modelFailovers = new Set<ReturnType<typeof createModelFailover>>()
+
+/**
+ * Reserve models: registered only when the user listed some in the plugin option
+ * `fallback_models`, because another model means another bill.
+ */
+async function registerModelFailover(
+  context: PluginContext,
+  session: V2SessionDomain | undefined,
+  lifecycle?: V2InstanceLifecycle,
+): Promise<void> {
+  const { reserves, invalid } = resolveReserveModels(context.options)
+  const tell = (tag: 'alert' | 'note', text: string): void => {
+    void appendBoardMessage(activeHostWorkspaceDir ?? process.cwd(), {
+      channel: 'team',
+      threadId: 'models',
+      from: 'watchdog',
+      to: ['zeus'],
+      tag,
+      body: `[${tag}] ${text}`,
+    }).catch(() => {})
+  }
+  if (invalid.length > 0) {
+    tell('alert', `fallback_models ignored ${invalid.join(', ')}: write "provider/model".`)
+  }
+  if (!reserves) return
+  const { hook, switchModel } = session ?? {}
+  if (!session || typeof hook !== 'function' || typeof switchModel !== 'function') {
+    markUnsupported('model-failover')
+    return
+  }
+  const failover = createModelFailover({
+    reserves,
+    switchModel: (input) => switchModel.call(session, input),
+    currentModel: async (sessionID) => {
+      const info = (await session.get?.({ sessionID })) as
+        | { model?: ReserveModel; data?: { model?: ReserveModel } }
+        | null
+        | undefined
+      return info?.model ?? info?.data?.model
+    },
+    availableModels: async () => {
+      const catalog = await readHostModelCatalog(context)
+      return catalog && catalog.length > 0
+        ? catalog.filter((model) => model.enabled !== false)
+        : undefined
+    },
+    onSwitch: (change) => tell(change.restored ? 'note' : 'alert', describeSwitch(change)),
+  })
+  try {
+    const registration = await hook.call(session, 'retry', async (event: unknown) => {
+      if (lifecycle?.isDisposed()) return
+      await failover.onRetry(event as FailedAttempt)
+    })
+    lifecycle?.trackRegistration(registration)
+    modelFailovers.add(failover)
+    lifecycle?.trackCleanup(() => modelFailovers.delete(failover))
+  } catch {
+    markUnsupported('model-failover')
+  }
+}
+
 /**
  * Register session hooks via V2 ctx.session.hook.
  *
@@ -2352,6 +2426,8 @@ async function registerV2SessionHooks(
   const prunerConfig = resolveContextPrunerConfig(context.options)
 
   let registered = false
+
+  await registerModelFailover(context, sessionCtx, lifecycle)
 
   try {
     // "context" hook — inject routing policy + compaction state

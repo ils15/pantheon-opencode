@@ -1809,6 +1809,680 @@ function mergeOverrides(globalRaw, projectRaw) {
   return { entries: effective, errors };
 }
 
+// src/pantheon/board-messages.ts
+import { existsSync as existsSync3, mkdirSync, readFileSync as readFileSync2, realpathSync as realpathSync3, writeFileSync } from "node:fs";
+import { appendFile, mkdir, readFile } from "node:fs/promises";
+import { dirname as dirname3, join as join2, resolve as resolve3, sep as sep3 } from "node:path";
+
+// src/pantheon/tool-context.ts
+import { existsSync as existsSync2, readFileSync, realpathSync as realpathSync2, statSync } from "node:fs";
+import { basename, dirname as dirname2, join, relative as relative2, resolve as resolve2, sep as sep2 } from "node:path";
+function resolveToolCwd(context, fallbackDir) {
+  const ctx = context ?? {};
+  if (typeof ctx.directory === "string" && ctx.directory.trim().length > 0) {
+    return ctx.directory;
+  }
+  if (typeof ctx.worktree === "string" && ctx.worktree.trim().length > 0) {
+    return ctx.worktree;
+  }
+  if (typeof fallbackDir === "string" && fallbackDir.trim().length > 0) {
+    return fallbackDir;
+  }
+  return process.cwd();
+}
+function resolveSharedPantheonRoot(cwd) {
+  if (process.env.PANTHEON_ISOLATE_WORKTREE_MEMORY === "1") return cwd;
+  try {
+    let cur = resolve2(cwd);
+    for (let depth = 0; depth < 32; depth += 1) {
+      const dotGit = join(cur, ".git");
+      if (existsSync2(dotGit)) {
+        const st = statSync(dotGit);
+        if (st.isDirectory()) return cwd;
+        if (st.isFile()) {
+          const content = readFileSync(dotGit, "utf8");
+          const match = /^gitdir:\s*(.+)$/m.exec(content);
+          if (!match?.[1]) return cwd;
+          const gitDir = resolve2(cur, match[1].trim());
+          const commonFile = join(gitDir, "commondir");
+          let commonGitDir = null;
+          if (existsSync2(commonFile)) {
+            commonGitDir = resolve2(gitDir, readFileSync(commonFile, "utf8").trim());
+          } else if (basename(dirname2(gitDir)) === "worktrees") {
+            commonGitDir = dirname2(dirname2(gitDir));
+          }
+          if (commonGitDir && basename(commonGitDir) === ".git") {
+            const mainRoot = dirname2(commonGitDir);
+            if (existsSync2(mainRoot)) return mainRoot;
+          }
+          return cwd;
+        }
+      }
+      const parent = dirname2(cur);
+      if (parent === cur) break;
+      cur = parent;
+    }
+  } catch {
+  }
+  return cwd;
+}
+function resolveMemoryStoreCwd(context, fallbackDir) {
+  return resolveSharedPantheonRoot(resolveToolCwd(context, fallbackDir));
+}
+function resolveSafeToolPath(workspaceDir, targetPath) {
+  const rootReal = realpathSync2(resolve2(workspaceDir));
+  const candidate = resolve2(rootReal, targetPath);
+  const resolved = existsSync2(candidate) ? realpathSync2(candidate) : candidate;
+  const rel = relative2(rootReal, resolved);
+  if (rel === ".." || rel.startsWith(`..${sep2}`) || rel !== "" && rel.startsWith("..")) {
+    throw new Error(`Path "${targetPath}" escapes workspace boundary`);
+  }
+  return resolved;
+}
+
+// src/pantheon/board-messages.ts
+var VALID_TAGS = /* @__PURE__ */ new Set([
+  "claim",
+  "handoff",
+  "question",
+  "rebuttal",
+  "consensus",
+  "deadlock",
+  "done",
+  "blocker",
+  "alert",
+  "note"
+]);
+var QUEUE_KEY = "__pantheonBoardMessageQueues";
+var SEQ_CACHE_KEY = "__pantheonBoardMessageSeqCache";
+var IDENTITY_REGISTRY_KEY = "__pantheonBoardIdentityRegistry";
+var DEFAULT_CHANNEL = "team";
+var RENAMED_CHANNELS = /* @__PURE__ */ new Map([["swarm", DEFAULT_CHANNEL]]);
+var DEFAULT_THREAD_ID = "main";
+var DEFAULT_READ_LIMIT = 20;
+var MAX_READ_LIMIT = 100;
+var DEFAULT_WAIT_TIMEOUT_MS = 3e4;
+var MAX_WAIT_TIMEOUT_MS = 10 * 6e4;
+function channelName(value) {
+  const name = typeof value === "string" ? value.trim() : "";
+  return name === "" ? void 0 : RENAMED_CHANNELS.get(name) ?? name;
+}
+function getWriteQueues() {
+  const host = globalThis;
+  if (host[QUEUE_KEY] instanceof Map) return host[QUEUE_KEY];
+  const map = /* @__PURE__ */ new Map();
+  host[QUEUE_KEY] = map;
+  return map;
+}
+function getSeqCache() {
+  const host = globalThis;
+  if (host[SEQ_CACHE_KEY] instanceof Map) return host[SEQ_CACHE_KEY];
+  const map = /* @__PURE__ */ new Map();
+  host[SEQ_CACHE_KEY] = map;
+  return map;
+}
+function getIdentityRegistry() {
+  const host = globalThis;
+  if (host[IDENTITY_REGISTRY_KEY] instanceof Map) return host[IDENTITY_REGISTRY_KEY];
+  const map = /* @__PURE__ */ new Map();
+  host[IDENTITY_REGISTRY_KEY] = map;
+  return map;
+}
+function resolveBoardIdentity(sessionID) {
+  const sid = typeof sessionID === "string" ? sessionID.trim() : "";
+  if (!sid) return void 0;
+  return getIdentityRegistry().get(sid);
+}
+function enqueueSerialized(key, task) {
+  const queues = getWriteQueues();
+  const prev = queues.get(key) ?? Promise.resolve();
+  const run = prev.then(task, task);
+  queues.set(
+    key,
+    run.then(
+      () => void 0,
+      () => void 0
+    )
+  );
+  return run;
+}
+function resolveBoardDir(workspaceDir, create = false) {
+  const sharedRoot = resolveSharedPantheonRoot(workspaceDir);
+  const dir = join2(sharedRoot, ".pantheon", "board");
+  if (create) {
+    mkdirSync(dir, { recursive: true });
+  }
+  const canonicalParent = existsSync3(dir) ? realpathSync3(dir) : existsSync3(sharedRoot) ? join2(realpathSync3(sharedRoot), ".pantheon", "board") : resolve3(dir);
+  const expectedPrefix = resolve3(sharedRoot);
+  if (!canonicalParent.startsWith(expectedPrefix)) {
+    throw new Error("Board storage path escapes shared pantheon root");
+  }
+  return canonicalParent;
+}
+function resolveConfinedBoardFile(workspaceDir, fileName, createDir = false) {
+  const boardDir = resolveBoardDir(workspaceDir, createDir);
+  const target = resolve3(boardDir, fileName);
+  const prefix = boardDir.endsWith(sep3) ? boardDir : `${boardDir}${sep3}`;
+  if (!target.startsWith(prefix)) {
+    throw new Error(`Board path "${fileName}" escapes .pantheon/board boundary`);
+  }
+  return target;
+}
+function resolveBoardMessagesPath(workspaceDir, createDir = false) {
+  return resolveConfinedBoardFile(workspaceDir, "messages.ndjson", createDir);
+}
+function resolveBoardThreadsPath(workspaceDir, createDir = false) {
+  return resolveConfinedBoardFile(workspaceDir, "threads.json", createDir);
+}
+function normalizeAgentToken(value) {
+  return canonicalAgentName(value.trim().replace(/^@/, "").toLowerCase());
+}
+function isBoardMessageTag(value) {
+  return typeof value === "string" && VALID_TAGS.has(value);
+}
+function extractBoardMentions(body) {
+  const seen = /* @__PURE__ */ new Set();
+  const matches = body.matchAll(/(?:^|[\s(])@([a-zA-Z0-9][a-zA-Z0-9_-]{0,63})/g);
+  for (const match of matches) {
+    if (match[1]) seen.add(normalizeAgentToken(match[1]));
+  }
+  return Array.from(seen);
+}
+function extractLeadingBoardTag(body) {
+  const match = /^\s*(?:@[a-zA-Z0-9][a-zA-Z0-9_-]*\s+)*\[([a-z]+)\]/i.exec(body);
+  const candidate = match?.[1]?.toLowerCase();
+  return isBoardMessageTag(candidate) ? candidate : void 0;
+}
+function parseBoardMessageLine(line) {
+  try {
+    const parsed = JSON.parse(line);
+    if (typeof parsed.seq !== "number" || !Number.isInteger(parsed.seq) || parsed.seq < 1 || typeof parsed.body !== "string") {
+      return null;
+    }
+    const mentions = Array.isArray(parsed.mentions) ? parsed.mentions.filter((m) => typeof m === "string" && m.trim() !== "").map((m) => normalizeAgentToken(m)) : [];
+    const eph = parsed.ephemeral;
+    const ephemeral = eph && typeof eph === "object" && typeof eph.role === "string" && typeof eph.baseAgent === "string" ? {
+      role: eph.role,
+      baseAgent: eph.baseAgent,
+      status: eph.status === "completed" || eph.status === "failed" || eph.status === "cleaned" ? eph.status : "running",
+      ...typeof eph.sessionID === "string" && eph.sessionID ? { sessionID: eph.sessionID } : {},
+      ...typeof eph.worktreeDir === "string" && eph.worktreeDir ? { worktreeDir: eph.worktreeDir } : {}
+    } : void 0;
+    return {
+      seq: parsed.seq,
+      timestamp: typeof parsed.timestamp === "number" ? parsed.timestamp : Date.now(),
+      channel: channelName(parsed.channel) ?? DEFAULT_CHANNEL,
+      threadId: typeof parsed.threadId === "string" && parsed.threadId.trim() ? parsed.threadId.trim() : DEFAULT_THREAD_ID,
+      from: typeof parsed.from === "string" && parsed.from.trim() ? parsed.from.trim() : "unknown",
+      mentions,
+      body: parsed.body,
+      ...typeof parsed.goal === "string" && parsed.goal.trim() ? { goal: parsed.goal.trim() } : {},
+      ...typeof parsed.workstream === "string" && parsed.workstream.trim() ? { workstream: parsed.workstream.trim() } : {},
+      ...typeof parsed.stepKey === "string" && parsed.stepKey.trim() ? { stepKey: parsed.stepKey.trim() } : {},
+      ...typeof parsed.replyToSeq === "number" && Number.isInteger(parsed.replyToSeq) && parsed.replyToSeq >= 1 ? { replyToSeq: parsed.replyToSeq } : {},
+      ...isBoardMessageTag(parsed.tag) ? { tag: parsed.tag } : {},
+      ...ephemeral !== void 0 ? { ephemeral } : {}
+    };
+  } catch {
+    return null;
+  }
+}
+function readAllMessagesSync(filePath) {
+  if (!existsSync3(filePath)) return [];
+  try {
+    const raw = readFileSync2(filePath, "utf8");
+    const out = [];
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const parsed = parseBoardMessageLine(trimmed);
+      if (parsed) out.push(parsed);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+async function readHeadSeqFromDisk(filePath) {
+  if (!existsSync3(filePath)) return 0;
+  try {
+    const raw = await readFile(filePath, "utf8");
+    let maxSeq = 0;
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const parsed = parseBoardMessageLine(trimmed);
+      if (parsed && parsed.seq > maxSeq) maxSeq = parsed.seq;
+    }
+    return maxSeq;
+  } catch {
+    return 0;
+  }
+}
+function threadHeaderKey(channel, threadId) {
+  return `${channel}::${threadId}`;
+}
+function withCurrentChannelNames(store) {
+  const out = {};
+  for (const [savedKey, header] of Object.entries(store)) {
+    const channel = channelName(header?.channel);
+    const renamed = channel !== void 0 && channel !== header.channel;
+    const key = renamed ? threadHeaderKey(channel, header.threadId) : savedKey;
+    const other = out[key];
+    if (other !== void 0 && (other.updatedAt ?? 0) >= (header.updatedAt ?? 0)) continue;
+    out[key] = renamed ? { ...header, channel } : header;
+  }
+  return out;
+}
+function readThreadsStoreSync(filePath) {
+  if (!existsSync3(filePath)) return {};
+  try {
+    const raw = JSON.parse(readFileSync2(filePath, "utf8"));
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+    return withCurrentChannelNames(raw);
+  } catch {
+    return {};
+  }
+}
+async function upsertBoardChannel(workspaceDir, input) {
+  const channel = channelName(input.channel) ?? DEFAULT_CHANNEL;
+  const threadId = input.threadId.trim() || DEFAULT_THREAD_ID;
+  const threadsPath = resolveBoardThreadsPath(workspaceDir, true);
+  return enqueueSerialized(threadsPath, async () => {
+    await mkdir(dirname3(threadsPath), { recursive: true });
+    const store = readThreadsStoreSync(threadsPath);
+    const key = threadHeaderKey(channel, threadId);
+    const existing = store[key];
+    const goal = typeof input.goal === "string" && input.goal.trim() ? input.goal.trim() : existing?.goal;
+    const workstream = typeof input.workstream === "string" && input.workstream.trim() ? input.workstream.trim() : existing?.workstream;
+    const header = {
+      channel,
+      threadId,
+      updatedAt: Date.now(),
+      ...goal !== void 0 ? { goal } : {},
+      ...workstream !== void 0 ? { workstream } : {}
+    };
+    store[key] = header;
+    writeFileSync(threadsPath, `${JSON.stringify(store, null, 2)}
+`, "utf8");
+    return header;
+  });
+}
+function listBoardChannels(workspaceDir) {
+  const threadsPath = resolveBoardThreadsPath(workspaceDir, false);
+  return Object.values(readThreadsStoreSync(threadsPath));
+}
+async function appendBoardMessage(workspaceDir, input) {
+  const body = input.body.trim();
+  if (!body) {
+    throw new Error("Board message body must be non-empty");
+  }
+  const filePath = resolveBoardMessagesPath(workspaceDir, true);
+  const threadsPath = resolveBoardThreadsPath(workspaceDir, false);
+  const channel = channelName(input.channel) ?? DEFAULT_CHANNEL;
+  const threadId = typeof input.threadId === "string" && input.threadId.trim() ? input.threadId.trim() : DEFAULT_THREAD_ID;
+  const message = await enqueueSerialized(filePath, async () => {
+    await mkdir(dirname3(filePath), { recursive: true });
+    const seqCache = getSeqCache();
+    const diskHead = await readHeadSeqFromDisk(filePath);
+    const cachedHead = seqCache.get(filePath) ?? 0;
+    const nextSeq = Math.max(diskHead, cachedHead) + 1;
+    seqCache.set(filePath, nextSeq);
+    const threadHeader = readThreadsStoreSync(threadsPath)[threadHeaderKey(channel, threadId)];
+    const goal = typeof input.goal === "string" && input.goal.trim() ? input.goal.trim() : threadHeader?.goal;
+    const workstream = typeof input.workstream === "string" && input.workstream.trim() ? input.workstream.trim() : threadHeader?.workstream;
+    const stepKey = typeof input.stepKey === "string" && input.stepKey.trim() ? input.stepKey.trim() : void 0;
+    const from = normalizeAgentToken(input.from) || "unknown";
+    const explicitMentions = Array.isArray(input.to) ? input.to.filter((item) => typeof item === "string" && item.trim() !== "").map((item) => normalizeAgentToken(item)) : [];
+    const mentions = Array.from(
+      new Set(explicitMentions.length > 0 ? explicitMentions : extractBoardMentions(body))
+    );
+    const tag = isBoardMessageTag(input.tag) ? input.tag : extractLeadingBoardTag(body);
+    const timestamp = typeof input.timestamp === "number" ? input.timestamp : Date.now();
+    const entry = {
+      seq: nextSeq,
+      timestamp,
+      channel,
+      threadId,
+      from,
+      mentions,
+      body,
+      ...goal !== void 0 ? { goal } : {},
+      ...workstream !== void 0 ? { workstream } : {},
+      ...stepKey !== void 0 ? { stepKey } : {},
+      ...typeof input.replyToSeq === "number" && Number.isInteger(input.replyToSeq) && input.replyToSeq >= 1 ? { replyToSeq: input.replyToSeq } : {},
+      ...tag !== void 0 ? { tag } : {},
+      ...input.ephemeral !== void 0 ? { ephemeral: input.ephemeral } : {}
+    };
+    await appendFile(filePath, `${JSON.stringify(entry)}
+`, "utf8");
+    return entry;
+  });
+  const firstLine2 = message.body.split(/\r?\n/)[0] ?? message.body;
+  const summary = firstLine2.length > 160 ? `${firstLine2.slice(0, 157)}...` : firstLine2;
+  getSharedBus().emit("board:message", {
+    seq: message.seq,
+    channel: message.channel,
+    threadId: message.threadId,
+    from: message.from,
+    mentions: message.mentions,
+    ...message.replyToSeq !== void 0 ? { replyToSeq: message.replyToSeq } : {},
+    ...message.tag !== void 0 ? { tag: message.tag } : {},
+    ...message.stepKey !== void 0 ? { stepKey: message.stepKey } : {},
+    summary,
+    timestamp: message.timestamp
+  });
+  return message;
+}
+function readBoardMessages(workspaceDir, filter = {}) {
+  const filePath = resolveBoardMessagesPath(workspaceDir, false);
+  const all = readAllMessagesSync(filePath);
+  const head = all.reduce((max, m) => Math.max(m.seq, max), 0);
+  const seqSet = Array.isArray(filter.seqs) && filter.seqs.length > 0 ? new Set(filter.seqs.filter((n) => Number.isInteger(n) && n >= 1)) : null;
+  const mentionTarget = typeof filter.mention === "string" && filter.mention.trim() ? normalizeAgentToken(filter.mention) : void 0;
+  const channelFilter = channelName(filter.channel);
+  const threadFilter = typeof filter.threadId === "string" && filter.threadId.trim() ? filter.threadId.trim() : void 0;
+  const stepKeyFilter = typeof filter.stepKey === "string" && filter.stepKey.trim() ? filter.stepKey.trim() : void 0;
+  const filtered = all.filter((msg) => {
+    if (seqSet !== null && !seqSet.has(msg.seq)) return false;
+    if (seqSet === null && typeof filter.since === "number" && msg.seq <= filter.since) return false;
+    if (channelFilter !== void 0 && msg.channel !== channelFilter) return false;
+    if (threadFilter !== void 0 && msg.threadId !== threadFilter) return false;
+    if (stepKeyFilter !== void 0 && msg.stepKey !== stepKeyFilter) return false;
+    if (mentionTarget !== void 0 && !msg.mentions.includes(mentionTarget) && !msg.mentions.includes("all")) {
+      return false;
+    }
+    return true;
+  });
+  const rawLimit = typeof filter.limit === "number" ? filter.limit : DEFAULT_READ_LIMIT;
+  const limit = Math.max(1, Math.min(MAX_READ_LIMIT, Math.trunc(rawLimit)));
+  const messages = seqSet !== null || typeof filter.since === "number" ? filtered.slice(0, limit) : filtered.slice(-limit);
+  return { head, messages };
+}
+function getBoardStatus(workspaceDir) {
+  const filePath = resolveBoardMessagesPath(workspaceDir, false);
+  const all = readAllMessagesSync(filePath);
+  const head = all.reduce((max, m) => Math.max(m.seq, max), 0);
+  const channelHeaders = listBoardChannels(workspaceDir);
+  const threadMap = /* @__PURE__ */ new Map();
+  for (const hdr of channelHeaders) {
+    threadMap.set(threadHeaderKey(hdr.channel, hdr.threadId), {
+      channel: hdr.channel,
+      threadId: hdr.threadId,
+      headSeq: 0,
+      messageCount: 0,
+      updatedAt: hdr.updatedAt,
+      ...hdr.goal !== void 0 ? { goal: hdr.goal } : {},
+      ...hdr.workstream !== void 0 ? { workstream: hdr.workstream } : {}
+    });
+  }
+  for (const msg of all) {
+    const key = threadHeaderKey(msg.channel, msg.threadId);
+    const cur = threadMap.get(key);
+    if (!cur) {
+      threadMap.set(key, {
+        channel: msg.channel,
+        threadId: msg.threadId,
+        headSeq: msg.seq,
+        messageCount: 1,
+        updatedAt: msg.timestamp,
+        ...msg.goal !== void 0 ? { goal: msg.goal } : {},
+        ...msg.workstream !== void 0 ? { workstream: msg.workstream } : {},
+        ...msg.tag !== void 0 ? { lastTag: msg.tag } : {}
+      });
+    } else {
+      cur.headSeq = Math.max(cur.headSeq, msg.seq);
+      cur.messageCount += 1;
+      cur.updatedAt = Math.max(cur.updatedAt, msg.timestamp);
+      if (msg.goal !== void 0) cur.goal = msg.goal;
+      if (msg.workstream !== void 0) cur.workstream = msg.workstream;
+      if (msg.tag !== void 0) cur.lastTag = msg.tag;
+    }
+  }
+  const threads = Array.from(threadMap.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+  const channels = Array.from(new Set(threads.map((t) => t.channel))).sort();
+  const now = Date.now();
+  const limit = maxWorkersPerMission();
+  const workers = {
+    active: listActiveWorkers(now).map((worker) => ({
+      agent: worker.agent,
+      kind: worker.kind,
+      ...worker.stepKey ? { stepKey: worker.stepKey } : {},
+      ownedFiles: worker.ownedFiles,
+      runningMs: now - worker.startedAt,
+      idleMs: now - worker.lastActivityAt
+    })),
+    limit: Number.isFinite(limit) ? limit : null
+  };
+  const recentAlerts = all.filter((m) => m.tag === "alert" || m.tag === "blocker" || m.tag === "deadlock").slice(-10);
+  return { head, channels, threads, workers, recentAlerts };
+}
+function waitForBoardMessages(workspaceDir, options = {}) {
+  const channelFilter = channelName(options.channel);
+  const targetToken = typeof options.target === "string" && options.target.trim() ? normalizeAgentToken(options.target) : void 0;
+  const mentionsOnly = options.mentions_only !== false;
+  const mentionFilter = mentionsOnly ? targetToken : void 0;
+  const timeoutMs = typeof options.timeoutMs === "number" && Number.isFinite(options.timeoutMs) && options.timeoutMs >= 0 ? Math.min(options.timeoutMs, MAX_WAIT_TIMEOUT_MS) : DEFAULT_WAIT_TIMEOUT_MS;
+  const initialHead = readBoardMessages(workspaceDir, { limit: 1 }).head;
+  const effectiveSince = typeof options.since === "number" && Number.isInteger(options.since) && options.since >= 0 ? options.since : initialHead;
+  return new Promise((resolveWait) => {
+    let settled = false;
+    let timer = null;
+    let unsubscribe = null;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      unsubscribe?.();
+      resolveWait(result);
+    };
+    const matchesEvent = (ev) => {
+      if (ev.seq <= effectiveSince) return false;
+      if (channelFilter !== void 0 && ev.channel !== channelFilter) return false;
+      if (mentionFilter !== void 0 && !ev.mentions.includes(mentionFilter) && !ev.mentions.includes("all")) {
+        return false;
+      }
+      return true;
+    };
+    unsubscribe = getSharedBus().on("board:message", (ev) => {
+      if (!matchesEvent(ev)) return;
+      const result = readBoardMessages(workspaceDir, {
+        since: effectiveSince,
+        ...channelFilter !== void 0 ? { channel: channelFilter } : {},
+        ...mentionFilter !== void 0 ? { mention: mentionFilter } : {}
+      });
+      if (result.messages.length > 0) {
+        finish({ timedOut: false, head: result.head, messages: result.messages });
+      }
+    });
+    const existing = readBoardMessages(workspaceDir, {
+      since: effectiveSince,
+      ...channelFilter !== void 0 ? { channel: channelFilter } : {},
+      ...mentionFilter !== void 0 ? { mention: mentionFilter } : {}
+    });
+    if (existing.messages.length > 0) {
+      finish({ timedOut: false, head: existing.head, messages: existing.messages });
+      return;
+    }
+    if (timeoutMs === 0) {
+      finish({ timedOut: true, head: existing.head, messages: [] });
+      return;
+    }
+    timer = setTimeout(() => {
+      const currentHead = readBoardMessages(workspaceDir, { limit: 1 }).head;
+      finish({ timedOut: true, head: currentHead, messages: [] });
+    }, timeoutMs);
+  });
+}
+function jsonResult(payload) {
+  return { output: JSON.stringify(payload) };
+}
+function createBoardTool(fallbackDir) {
+  return {
+    name: "pantheon_board",
+    description: "Persistent #seq-indexed Team & Council Board (actions: post | read | status | channel | wait). Supports @mentions, replyToSeq citations, semantic tags ([claim], [handoff], [question], [rebuttal], [consensus], [deadlock], [done], [blocker], [alert], [note]), reactive wait, and thread metadata.",
+    input: {
+      type: "object",
+      additionalProperties: false,
+      required: ["action"],
+      properties: {
+        action: {
+          type: "string",
+          enum: ["post", "read", "status", "channel", "wait"],
+          description: "Board operation to execute"
+        },
+        body: { type: "string", description: "Message content for action=post" },
+        channel: {
+          type: "string",
+          description: "Logical board channel (e.g. team, council). Default: team"
+        },
+        threadId: { type: "string", description: "Thread identifier within the channel" },
+        goal: { type: "string", description: "Goal title for thread grouping" },
+        workstream: { type: "string", description: "Workstream label for thread grouping" },
+        stepKey: { type: "string", description: "Associated Step-Ledger stepKey" },
+        to: {
+          type: "array",
+          items: { type: "string" },
+          description: "Target agent @mentions (auto-extracted from body if omitted)"
+        },
+        replyToSeq: {
+          type: "integer",
+          minimum: 1,
+          description: "Referenced #seq number for rebuttal or handoff replies"
+        },
+        tag: {
+          type: "string",
+          enum: [
+            "claim",
+            "handoff",
+            "question",
+            "rebuttal",
+            "consensus",
+            "deadlock",
+            "done",
+            "blocker",
+            "alert",
+            "note"
+          ],
+          description: "Semantic message tag (auto-extracted from leading [tag] if omitted)"
+        },
+        from: {
+          type: "string",
+          description: "Sender agent name (defaults to caller agent from tool context or unknown)"
+        },
+        since: {
+          type: "integer",
+          minimum: 0,
+          description: "Return messages with seq > since (for action=read or action=wait)"
+        },
+        seqs: {
+          type: "array",
+          items: { type: "integer", minimum: 1 },
+          description: "Specific #seq IDs to fetch (for action=read)"
+        },
+        mention: {
+          type: "string",
+          description: "Filter messages mentioning this agent (for action=read)"
+        },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: 100,
+          description: "Maximum messages to return (1..100, default 20)"
+        },
+        mentions_only: {
+          type: "boolean",
+          description: "For action=wait: wake only on @target or @all mentions (default true)"
+        },
+        timeoutMs: {
+          type: "integer",
+          minimum: 0,
+          description: "For action=wait: maximum milliseconds to wait before timing out"
+        },
+        target: {
+          type: "string",
+          description: "For action=wait: target agent role to match @mentions against"
+        }
+      }
+    },
+    output: {},
+    execute: async (input, context) => {
+      try {
+        const action = typeof input.action === "string" ? input.action : "read";
+        const cwd = resolveToolCwd(context, fallbackDir);
+        const ctxAgent = typeof context?.agent === "string" ? context.agent.trim() || "unknown" : "unknown";
+        const ctxSessionID = typeof context?.sessionID === "string" ? context.sessionID.trim() : "";
+        const registeredRole = ctxSessionID ? resolveBoardIdentity(ctxSessionID) : void 0;
+        if (action === "post") {
+          const body = typeof input.body === "string" ? input.body.trim() : "";
+          if (!body) return jsonResult({ ok: false, error: "body is required for action=post" });
+          const from = registeredRole ?? (typeof input.from === "string" && input.from.trim() ? input.from.trim() : ctxAgent);
+          const to = Array.isArray(input.to) ? input.to.filter((x) => typeof x === "string") : void 0;
+          const message = await appendBoardMessage(cwd, {
+            from,
+            body,
+            ...typeof input.channel === "string" ? { channel: input.channel } : {},
+            ...typeof input.threadId === "string" ? { threadId: input.threadId } : {},
+            ...typeof input.goal === "string" ? { goal: input.goal } : {},
+            ...typeof input.workstream === "string" ? { workstream: input.workstream } : {},
+            ...typeof input.stepKey === "string" ? { stepKey: input.stepKey } : {},
+            ...to !== void 0 ? { to } : {},
+            ...typeof input.replyToSeq === "number" && Number.isInteger(input.replyToSeq) ? { replyToSeq: input.replyToSeq } : {},
+            ...isBoardMessageTag(input.tag) ? { tag: input.tag } : {}
+          });
+          return jsonResult({ ok: true, message });
+        }
+        if (action === "read") {
+          const seqs = Array.isArray(input.seqs) ? input.seqs.filter((n) => typeof n === "number" && Number.isInteger(n)) : void 0;
+          const result = readBoardMessages(cwd, {
+            ...typeof input.since === "number" && Number.isInteger(input.since) ? { since: input.since } : {},
+            ...seqs !== void 0 ? { seqs } : {},
+            ...typeof input.channel === "string" ? { channel: input.channel } : {},
+            ...typeof input.threadId === "string" ? { threadId: input.threadId } : {},
+            ...typeof input.stepKey === "string" ? { stepKey: input.stepKey } : {},
+            ...typeof input.mention === "string" ? { mention: input.mention } : {},
+            ...typeof input.limit === "number" && Number.isInteger(input.limit) ? { limit: input.limit } : {}
+          });
+          return jsonResult({ ok: true, ...result });
+        }
+        if (action === "wait") {
+          const target = typeof input.target === "string" && input.target.trim() ? input.target.trim() : registeredRole ?? (ctxAgent !== "unknown" ? ctxAgent : void 0);
+          const waitResult = await waitForBoardMessages(cwd, {
+            ...typeof input.since === "number" && Number.isInteger(input.since) ? { since: input.since } : {},
+            ...typeof input.mentions_only === "boolean" ? { mentions_only: input.mentions_only } : {},
+            ...typeof input.timeoutMs === "number" ? { timeoutMs: input.timeoutMs } : {},
+            ...typeof input.channel === "string" ? { channel: input.channel } : {},
+            ...target !== void 0 ? { target } : {}
+          });
+          return jsonResult({ ok: true, ...waitResult });
+        }
+        if (action === "status") {
+          const summary = getBoardStatus(cwd);
+          return jsonResult({ ok: true, ...summary });
+        }
+        if (action === "channel") {
+          if (typeof input.threadId === "string" && input.threadId.trim()) {
+            const header = await upsertBoardChannel(cwd, {
+              ...typeof input.channel === "string" ? { channel: input.channel } : {},
+              threadId: input.threadId.trim(),
+              ...typeof input.goal === "string" ? { goal: input.goal } : {},
+              ...typeof input.workstream === "string" ? { workstream: input.workstream } : {}
+            });
+            return jsonResult({ ok: true, header, channels: listBoardChannels(cwd) });
+          }
+          return jsonResult({ ok: true, channels: listBoardChannels(cwd) });
+        }
+        return jsonResult({ ok: false, error: `Unsupported action: ${action}` });
+      } catch (err) {
+        return jsonResult({
+          ok: false,
+          error: err instanceof Error ? err.message : String(err)
+        });
+      }
+    }
+  };
+}
+
 // src/pantheon/bounded-read.ts
 import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
@@ -2308,13 +2982,13 @@ function createV2BoundedReadTool(dependencies) {
 // src/pantheon/cockpit-events.ts
 import {
   appendFileSync,
-  existsSync as existsSync3,
-  mkdirSync,
-  readFileSync as readFileSync2,
-  realpathSync as realpathSync3,
-  writeFileSync
+  existsSync as existsSync4,
+  mkdirSync as mkdirSync2,
+  readFileSync as readFileSync3,
+  realpathSync as realpathSync4,
+  writeFileSync as writeFileSync2
 } from "node:fs";
-import { join as join2, resolve as resolve3, sep as sep3 } from "node:path";
+import { join as join3, resolve as resolve4, sep as sep4 } from "node:path";
 
 // src/pantheon/otel-exporter.ts
 import { randomBytes } from "node:crypto";
@@ -2518,82 +3192,16 @@ async function exportSpansFailOpen(exporter, spans) {
   }
 }
 
-// src/pantheon/tool-context.ts
-import { existsSync as existsSync2, readFileSync, realpathSync as realpathSync2, statSync } from "node:fs";
-import { basename, dirname as dirname2, join, relative as relative2, resolve as resolve2, sep as sep2 } from "node:path";
-function resolveToolCwd(context, fallbackDir) {
-  const ctx = context ?? {};
-  if (typeof ctx.directory === "string" && ctx.directory.trim().length > 0) {
-    return ctx.directory;
-  }
-  if (typeof ctx.worktree === "string" && ctx.worktree.trim().length > 0) {
-    return ctx.worktree;
-  }
-  if (typeof fallbackDir === "string" && fallbackDir.trim().length > 0) {
-    return fallbackDir;
-  }
-  return process.cwd();
-}
-function resolveSharedPantheonRoot(cwd) {
-  if (process.env.PANTHEON_ISOLATE_WORKTREE_MEMORY === "1") return cwd;
-  try {
-    let cur = resolve2(cwd);
-    for (let depth = 0; depth < 32; depth += 1) {
-      const dotGit = join(cur, ".git");
-      if (existsSync2(dotGit)) {
-        const st = statSync(dotGit);
-        if (st.isDirectory()) return cwd;
-        if (st.isFile()) {
-          const content = readFileSync(dotGit, "utf8");
-          const match = /^gitdir:\s*(.+)$/m.exec(content);
-          if (!match?.[1]) return cwd;
-          const gitDir = resolve2(cur, match[1].trim());
-          const commonFile = join(gitDir, "commondir");
-          let commonGitDir = null;
-          if (existsSync2(commonFile)) {
-            commonGitDir = resolve2(gitDir, readFileSync(commonFile, "utf8").trim());
-          } else if (basename(dirname2(gitDir)) === "worktrees") {
-            commonGitDir = dirname2(dirname2(gitDir));
-          }
-          if (commonGitDir && basename(commonGitDir) === ".git") {
-            const mainRoot = dirname2(commonGitDir);
-            if (existsSync2(mainRoot)) return mainRoot;
-          }
-          return cwd;
-        }
-      }
-      const parent = dirname2(cur);
-      if (parent === cur) break;
-      cur = parent;
-    }
-  } catch {
-  }
-  return cwd;
-}
-function resolveMemoryStoreCwd(context, fallbackDir) {
-  return resolveSharedPantheonRoot(resolveToolCwd(context, fallbackDir));
-}
-function resolveSafeToolPath(workspaceDir, targetPath) {
-  const rootReal = realpathSync2(resolve2(workspaceDir));
-  const candidate = resolve2(rootReal, targetPath);
-  const resolved = existsSync2(candidate) ? realpathSync2(candidate) : candidate;
-  const rel = relative2(rootReal, resolved);
-  if (rel === ".." || rel.startsWith(`..${sep2}`) || rel !== "" && rel.startsWith("..")) {
-    throw new Error(`Path "${targetPath}" escapes workspace boundary`);
-  }
-  return resolved;
-}
-
 // src/pantheon/cockpit-events.ts
 var MAX_RETAINED_EVENTS = 160;
 var MAX_RETAINED_SPANS = 500;
 function resolveTelemetryFilePath(workspaceDir, filename) {
   const root = resolveSharedPantheonRoot(workspaceDir);
-  const dir = join2(root, ".pantheon", "telemetry");
-  mkdirSync(dir, { recursive: true });
-  const canonicalDir = realpathSync3(dir);
-  const target = resolve3(canonicalDir, filename);
-  const prefix = canonicalDir.endsWith(sep3) ? canonicalDir : `${canonicalDir}${sep3}`;
+  const dir = join3(root, ".pantheon", "telemetry");
+  mkdirSync2(dir, { recursive: true });
+  const canonicalDir = realpathSync4(dir);
+  const target = resolve4(canonicalDir, filename);
+  const prefix = canonicalDir.endsWith(sep4) ? canonicalDir : `${canonicalDir}${sep4}`;
   if (!target.startsWith(prefix)) {
     throw new Error("Cockpit telemetry path escapes .pantheon/telemetry boundary");
   }
@@ -2642,10 +3250,10 @@ function appendCockpitBusEvent(workspaceDir, entry) {
     const filePath = resolveCockpitTelemetryPath(workspaceDir);
     appendFileSync(filePath, `${JSON.stringify(entry)}
 `, "utf8");
-    const raw = readFileSync2(filePath, "utf8");
+    const raw = readFileSync3(filePath, "utf8");
     const lines = raw.split(/\r?\n/).filter(Boolean);
     if (lines.length > MAX_RETAINED_EVENTS) {
-      writeFileSync(filePath, `${lines.slice(-MAX_RETAINED_EVENTS).join("\n")}
+      writeFileSync2(filePath, `${lines.slice(-MAX_RETAINED_EVENTS).join("\n")}
 `, "utf8");
     }
   } catch {
@@ -2683,9 +3291,9 @@ function appendWaterfallSpan(workspaceDir, span) {
     const filePath = resolveTelemetryFilePath(workspaceDir, "waterfall.jsonl");
     appendFileSync(filePath, `${JSON.stringify(record2)}
 `, "utf8");
-    const lines = readFileSync2(filePath, "utf8").split(/\r?\n/).filter(Boolean);
+    const lines = readFileSync3(filePath, "utf8").split(/\r?\n/).filter(Boolean);
     if (lines.length > MAX_RETAINED_SPANS) {
-      writeFileSync(filePath, `${lines.slice(-MAX_RETAINED_SPANS).join("\n")}
+      writeFileSync2(filePath, `${lines.slice(-MAX_RETAINED_SPANS).join("\n")}
 `, "utf8");
     }
   } catch {
@@ -2881,612 +3489,6 @@ import { createHash as createHash8, timingSafeEqual } from "node:crypto";
 import { existsSync as existsSync21, readdirSync as readdirSync7, readFileSync as readFileSync19 } from "node:fs";
 import { createServer } from "node:http";
 import { basename as basename7, isAbsolute as isAbsolute10, join as join22, resolve as resolve19 } from "node:path";
-
-// src/pantheon/board-messages.ts
-import { existsSync as existsSync4, mkdirSync as mkdirSync2, readFileSync as readFileSync3, realpathSync as realpathSync4, writeFileSync as writeFileSync2 } from "node:fs";
-import { appendFile, mkdir, readFile } from "node:fs/promises";
-import { dirname as dirname3, join as join3, resolve as resolve4, sep as sep4 } from "node:path";
-var VALID_TAGS = /* @__PURE__ */ new Set([
-  "claim",
-  "handoff",
-  "question",
-  "rebuttal",
-  "consensus",
-  "deadlock",
-  "done",
-  "blocker",
-  "alert",
-  "note"
-]);
-var QUEUE_KEY = "__pantheonBoardMessageQueues";
-var SEQ_CACHE_KEY = "__pantheonBoardMessageSeqCache";
-var IDENTITY_REGISTRY_KEY = "__pantheonBoardIdentityRegistry";
-var DEFAULT_CHANNEL = "team";
-var RENAMED_CHANNELS = /* @__PURE__ */ new Map([["swarm", DEFAULT_CHANNEL]]);
-var DEFAULT_THREAD_ID = "main";
-var DEFAULT_READ_LIMIT = 20;
-var MAX_READ_LIMIT = 100;
-var DEFAULT_WAIT_TIMEOUT_MS = 3e4;
-var MAX_WAIT_TIMEOUT_MS = 10 * 6e4;
-function channelName(value) {
-  const name = typeof value === "string" ? value.trim() : "";
-  return name === "" ? void 0 : RENAMED_CHANNELS.get(name) ?? name;
-}
-function getWriteQueues() {
-  const host = globalThis;
-  if (host[QUEUE_KEY] instanceof Map) return host[QUEUE_KEY];
-  const map = /* @__PURE__ */ new Map();
-  host[QUEUE_KEY] = map;
-  return map;
-}
-function getSeqCache() {
-  const host = globalThis;
-  if (host[SEQ_CACHE_KEY] instanceof Map) return host[SEQ_CACHE_KEY];
-  const map = /* @__PURE__ */ new Map();
-  host[SEQ_CACHE_KEY] = map;
-  return map;
-}
-function getIdentityRegistry() {
-  const host = globalThis;
-  if (host[IDENTITY_REGISTRY_KEY] instanceof Map) return host[IDENTITY_REGISTRY_KEY];
-  const map = /* @__PURE__ */ new Map();
-  host[IDENTITY_REGISTRY_KEY] = map;
-  return map;
-}
-function resolveBoardIdentity(sessionID) {
-  const sid = typeof sessionID === "string" ? sessionID.trim() : "";
-  if (!sid) return void 0;
-  return getIdentityRegistry().get(sid);
-}
-function enqueueSerialized(key, task) {
-  const queues = getWriteQueues();
-  const prev = queues.get(key) ?? Promise.resolve();
-  const run = prev.then(task, task);
-  queues.set(
-    key,
-    run.then(
-      () => void 0,
-      () => void 0
-    )
-  );
-  return run;
-}
-function resolveBoardDir(workspaceDir, create = false) {
-  const sharedRoot = resolveSharedPantheonRoot(workspaceDir);
-  const dir = join3(sharedRoot, ".pantheon", "board");
-  if (create) {
-    mkdirSync2(dir, { recursive: true });
-  }
-  const canonicalParent = existsSync4(dir) ? realpathSync4(dir) : existsSync4(sharedRoot) ? join3(realpathSync4(sharedRoot), ".pantheon", "board") : resolve4(dir);
-  const expectedPrefix = resolve4(sharedRoot);
-  if (!canonicalParent.startsWith(expectedPrefix)) {
-    throw new Error("Board storage path escapes shared pantheon root");
-  }
-  return canonicalParent;
-}
-function resolveConfinedBoardFile(workspaceDir, fileName, createDir = false) {
-  const boardDir = resolveBoardDir(workspaceDir, createDir);
-  const target = resolve4(boardDir, fileName);
-  const prefix = boardDir.endsWith(sep4) ? boardDir : `${boardDir}${sep4}`;
-  if (!target.startsWith(prefix)) {
-    throw new Error(`Board path "${fileName}" escapes .pantheon/board boundary`);
-  }
-  return target;
-}
-function resolveBoardMessagesPath(workspaceDir, createDir = false) {
-  return resolveConfinedBoardFile(workspaceDir, "messages.ndjson", createDir);
-}
-function resolveBoardThreadsPath(workspaceDir, createDir = false) {
-  return resolveConfinedBoardFile(workspaceDir, "threads.json", createDir);
-}
-function normalizeAgentToken(value) {
-  return canonicalAgentName(value.trim().replace(/^@/, "").toLowerCase());
-}
-function isBoardMessageTag(value) {
-  return typeof value === "string" && VALID_TAGS.has(value);
-}
-function extractBoardMentions(body) {
-  const seen = /* @__PURE__ */ new Set();
-  const matches = body.matchAll(/(?:^|[\s(])@([a-zA-Z0-9][a-zA-Z0-9_-]{0,63})/g);
-  for (const match of matches) {
-    if (match[1]) seen.add(normalizeAgentToken(match[1]));
-  }
-  return Array.from(seen);
-}
-function extractLeadingBoardTag(body) {
-  const match = /^\s*(?:@[a-zA-Z0-9][a-zA-Z0-9_-]*\s+)*\[([a-z]+)\]/i.exec(body);
-  const candidate = match?.[1]?.toLowerCase();
-  return isBoardMessageTag(candidate) ? candidate : void 0;
-}
-function parseBoardMessageLine(line) {
-  try {
-    const parsed = JSON.parse(line);
-    if (typeof parsed.seq !== "number" || !Number.isInteger(parsed.seq) || parsed.seq < 1 || typeof parsed.body !== "string") {
-      return null;
-    }
-    const mentions = Array.isArray(parsed.mentions) ? parsed.mentions.filter((m) => typeof m === "string" && m.trim() !== "").map((m) => normalizeAgentToken(m)) : [];
-    const eph = parsed.ephemeral;
-    const ephemeral = eph && typeof eph === "object" && typeof eph.role === "string" && typeof eph.baseAgent === "string" ? {
-      role: eph.role,
-      baseAgent: eph.baseAgent,
-      status: eph.status === "completed" || eph.status === "failed" || eph.status === "cleaned" ? eph.status : "running",
-      ...typeof eph.sessionID === "string" && eph.sessionID ? { sessionID: eph.sessionID } : {},
-      ...typeof eph.worktreeDir === "string" && eph.worktreeDir ? { worktreeDir: eph.worktreeDir } : {}
-    } : void 0;
-    return {
-      seq: parsed.seq,
-      timestamp: typeof parsed.timestamp === "number" ? parsed.timestamp : Date.now(),
-      channel: channelName(parsed.channel) ?? DEFAULT_CHANNEL,
-      threadId: typeof parsed.threadId === "string" && parsed.threadId.trim() ? parsed.threadId.trim() : DEFAULT_THREAD_ID,
-      from: typeof parsed.from === "string" && parsed.from.trim() ? parsed.from.trim() : "unknown",
-      mentions,
-      body: parsed.body,
-      ...typeof parsed.goal === "string" && parsed.goal.trim() ? { goal: parsed.goal.trim() } : {},
-      ...typeof parsed.workstream === "string" && parsed.workstream.trim() ? { workstream: parsed.workstream.trim() } : {},
-      ...typeof parsed.stepKey === "string" && parsed.stepKey.trim() ? { stepKey: parsed.stepKey.trim() } : {},
-      ...typeof parsed.replyToSeq === "number" && Number.isInteger(parsed.replyToSeq) && parsed.replyToSeq >= 1 ? { replyToSeq: parsed.replyToSeq } : {},
-      ...isBoardMessageTag(parsed.tag) ? { tag: parsed.tag } : {},
-      ...ephemeral !== void 0 ? { ephemeral } : {}
-    };
-  } catch {
-    return null;
-  }
-}
-function readAllMessagesSync(filePath) {
-  if (!existsSync4(filePath)) return [];
-  try {
-    const raw = readFileSync3(filePath, "utf8");
-    const out = [];
-    for (const line of raw.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      const parsed = parseBoardMessageLine(trimmed);
-      if (parsed) out.push(parsed);
-    }
-    return out;
-  } catch {
-    return [];
-  }
-}
-async function readHeadSeqFromDisk(filePath) {
-  if (!existsSync4(filePath)) return 0;
-  try {
-    const raw = await readFile(filePath, "utf8");
-    let maxSeq = 0;
-    for (const line of raw.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      const parsed = parseBoardMessageLine(trimmed);
-      if (parsed && parsed.seq > maxSeq) maxSeq = parsed.seq;
-    }
-    return maxSeq;
-  } catch {
-    return 0;
-  }
-}
-function threadHeaderKey(channel, threadId) {
-  return `${channel}::${threadId}`;
-}
-function withCurrentChannelNames(store) {
-  const out = {};
-  for (const [savedKey, header] of Object.entries(store)) {
-    const channel = channelName(header?.channel);
-    const renamed = channel !== void 0 && channel !== header.channel;
-    const key = renamed ? threadHeaderKey(channel, header.threadId) : savedKey;
-    const other = out[key];
-    if (other !== void 0 && (other.updatedAt ?? 0) >= (header.updatedAt ?? 0)) continue;
-    out[key] = renamed ? { ...header, channel } : header;
-  }
-  return out;
-}
-function readThreadsStoreSync(filePath) {
-  if (!existsSync4(filePath)) return {};
-  try {
-    const raw = JSON.parse(readFileSync3(filePath, "utf8"));
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-    return withCurrentChannelNames(raw);
-  } catch {
-    return {};
-  }
-}
-async function upsertBoardChannel(workspaceDir, input) {
-  const channel = channelName(input.channel) ?? DEFAULT_CHANNEL;
-  const threadId = input.threadId.trim() || DEFAULT_THREAD_ID;
-  const threadsPath = resolveBoardThreadsPath(workspaceDir, true);
-  return enqueueSerialized(threadsPath, async () => {
-    await mkdir(dirname3(threadsPath), { recursive: true });
-    const store = readThreadsStoreSync(threadsPath);
-    const key = threadHeaderKey(channel, threadId);
-    const existing = store[key];
-    const goal = typeof input.goal === "string" && input.goal.trim() ? input.goal.trim() : existing?.goal;
-    const workstream = typeof input.workstream === "string" && input.workstream.trim() ? input.workstream.trim() : existing?.workstream;
-    const header = {
-      channel,
-      threadId,
-      updatedAt: Date.now(),
-      ...goal !== void 0 ? { goal } : {},
-      ...workstream !== void 0 ? { workstream } : {}
-    };
-    store[key] = header;
-    writeFileSync2(threadsPath, `${JSON.stringify(store, null, 2)}
-`, "utf8");
-    return header;
-  });
-}
-function listBoardChannels(workspaceDir) {
-  const threadsPath = resolveBoardThreadsPath(workspaceDir, false);
-  return Object.values(readThreadsStoreSync(threadsPath));
-}
-async function appendBoardMessage(workspaceDir, input) {
-  const body = input.body.trim();
-  if (!body) {
-    throw new Error("Board message body must be non-empty");
-  }
-  const filePath = resolveBoardMessagesPath(workspaceDir, true);
-  const threadsPath = resolveBoardThreadsPath(workspaceDir, false);
-  const channel = channelName(input.channel) ?? DEFAULT_CHANNEL;
-  const threadId = typeof input.threadId === "string" && input.threadId.trim() ? input.threadId.trim() : DEFAULT_THREAD_ID;
-  const message = await enqueueSerialized(filePath, async () => {
-    await mkdir(dirname3(filePath), { recursive: true });
-    const seqCache = getSeqCache();
-    const diskHead = await readHeadSeqFromDisk(filePath);
-    const cachedHead = seqCache.get(filePath) ?? 0;
-    const nextSeq = Math.max(diskHead, cachedHead) + 1;
-    seqCache.set(filePath, nextSeq);
-    const threadHeader = readThreadsStoreSync(threadsPath)[threadHeaderKey(channel, threadId)];
-    const goal = typeof input.goal === "string" && input.goal.trim() ? input.goal.trim() : threadHeader?.goal;
-    const workstream = typeof input.workstream === "string" && input.workstream.trim() ? input.workstream.trim() : threadHeader?.workstream;
-    const stepKey = typeof input.stepKey === "string" && input.stepKey.trim() ? input.stepKey.trim() : void 0;
-    const from = normalizeAgentToken(input.from) || "unknown";
-    const explicitMentions = Array.isArray(input.to) ? input.to.filter((item) => typeof item === "string" && item.trim() !== "").map((item) => normalizeAgentToken(item)) : [];
-    const mentions = Array.from(
-      new Set(explicitMentions.length > 0 ? explicitMentions : extractBoardMentions(body))
-    );
-    const tag = isBoardMessageTag(input.tag) ? input.tag : extractLeadingBoardTag(body);
-    const timestamp = typeof input.timestamp === "number" ? input.timestamp : Date.now();
-    const entry = {
-      seq: nextSeq,
-      timestamp,
-      channel,
-      threadId,
-      from,
-      mentions,
-      body,
-      ...goal !== void 0 ? { goal } : {},
-      ...workstream !== void 0 ? { workstream } : {},
-      ...stepKey !== void 0 ? { stepKey } : {},
-      ...typeof input.replyToSeq === "number" && Number.isInteger(input.replyToSeq) && input.replyToSeq >= 1 ? { replyToSeq: input.replyToSeq } : {},
-      ...tag !== void 0 ? { tag } : {},
-      ...input.ephemeral !== void 0 ? { ephemeral: input.ephemeral } : {}
-    };
-    await appendFile(filePath, `${JSON.stringify(entry)}
-`, "utf8");
-    return entry;
-  });
-  const firstLine2 = message.body.split(/\r?\n/)[0] ?? message.body;
-  const summary = firstLine2.length > 160 ? `${firstLine2.slice(0, 157)}...` : firstLine2;
-  getSharedBus().emit("board:message", {
-    seq: message.seq,
-    channel: message.channel,
-    threadId: message.threadId,
-    from: message.from,
-    mentions: message.mentions,
-    ...message.replyToSeq !== void 0 ? { replyToSeq: message.replyToSeq } : {},
-    ...message.tag !== void 0 ? { tag: message.tag } : {},
-    ...message.stepKey !== void 0 ? { stepKey: message.stepKey } : {},
-    summary,
-    timestamp: message.timestamp
-  });
-  return message;
-}
-function readBoardMessages(workspaceDir, filter = {}) {
-  const filePath = resolveBoardMessagesPath(workspaceDir, false);
-  const all = readAllMessagesSync(filePath);
-  const head = all.reduce((max, m) => Math.max(m.seq, max), 0);
-  const seqSet = Array.isArray(filter.seqs) && filter.seqs.length > 0 ? new Set(filter.seqs.filter((n) => Number.isInteger(n) && n >= 1)) : null;
-  const mentionTarget = typeof filter.mention === "string" && filter.mention.trim() ? normalizeAgentToken(filter.mention) : void 0;
-  const channelFilter = channelName(filter.channel);
-  const threadFilter = typeof filter.threadId === "string" && filter.threadId.trim() ? filter.threadId.trim() : void 0;
-  const stepKeyFilter = typeof filter.stepKey === "string" && filter.stepKey.trim() ? filter.stepKey.trim() : void 0;
-  const filtered = all.filter((msg) => {
-    if (seqSet !== null && !seqSet.has(msg.seq)) return false;
-    if (seqSet === null && typeof filter.since === "number" && msg.seq <= filter.since) return false;
-    if (channelFilter !== void 0 && msg.channel !== channelFilter) return false;
-    if (threadFilter !== void 0 && msg.threadId !== threadFilter) return false;
-    if (stepKeyFilter !== void 0 && msg.stepKey !== stepKeyFilter) return false;
-    if (mentionTarget !== void 0 && !msg.mentions.includes(mentionTarget) && !msg.mentions.includes("all")) {
-      return false;
-    }
-    return true;
-  });
-  const rawLimit = typeof filter.limit === "number" ? filter.limit : DEFAULT_READ_LIMIT;
-  const limit = Math.max(1, Math.min(MAX_READ_LIMIT, Math.trunc(rawLimit)));
-  const messages = seqSet !== null || typeof filter.since === "number" ? filtered.slice(0, limit) : filtered.slice(-limit);
-  return { head, messages };
-}
-function getBoardStatus(workspaceDir) {
-  const filePath = resolveBoardMessagesPath(workspaceDir, false);
-  const all = readAllMessagesSync(filePath);
-  const head = all.reduce((max, m) => Math.max(m.seq, max), 0);
-  const channelHeaders = listBoardChannels(workspaceDir);
-  const threadMap = /* @__PURE__ */ new Map();
-  for (const hdr of channelHeaders) {
-    threadMap.set(threadHeaderKey(hdr.channel, hdr.threadId), {
-      channel: hdr.channel,
-      threadId: hdr.threadId,
-      headSeq: 0,
-      messageCount: 0,
-      updatedAt: hdr.updatedAt,
-      ...hdr.goal !== void 0 ? { goal: hdr.goal } : {},
-      ...hdr.workstream !== void 0 ? { workstream: hdr.workstream } : {}
-    });
-  }
-  for (const msg of all) {
-    const key = threadHeaderKey(msg.channel, msg.threadId);
-    const cur = threadMap.get(key);
-    if (!cur) {
-      threadMap.set(key, {
-        channel: msg.channel,
-        threadId: msg.threadId,
-        headSeq: msg.seq,
-        messageCount: 1,
-        updatedAt: msg.timestamp,
-        ...msg.goal !== void 0 ? { goal: msg.goal } : {},
-        ...msg.workstream !== void 0 ? { workstream: msg.workstream } : {},
-        ...msg.tag !== void 0 ? { lastTag: msg.tag } : {}
-      });
-    } else {
-      cur.headSeq = Math.max(cur.headSeq, msg.seq);
-      cur.messageCount += 1;
-      cur.updatedAt = Math.max(cur.updatedAt, msg.timestamp);
-      if (msg.goal !== void 0) cur.goal = msg.goal;
-      if (msg.workstream !== void 0) cur.workstream = msg.workstream;
-      if (msg.tag !== void 0) cur.lastTag = msg.tag;
-    }
-  }
-  const threads = Array.from(threadMap.values()).sort((a, b) => b.updatedAt - a.updatedAt);
-  const channels = Array.from(new Set(threads.map((t) => t.channel))).sort();
-  const now = Date.now();
-  const limit = maxWorkersPerMission();
-  const workers = {
-    active: listActiveWorkers(now).map((worker) => ({
-      agent: worker.agent,
-      kind: worker.kind,
-      ...worker.stepKey ? { stepKey: worker.stepKey } : {},
-      ownedFiles: worker.ownedFiles,
-      runningMs: now - worker.startedAt,
-      idleMs: now - worker.lastActivityAt
-    })),
-    limit: Number.isFinite(limit) ? limit : null
-  };
-  const recentAlerts = all.filter((m) => m.tag === "alert" || m.tag === "blocker" || m.tag === "deadlock").slice(-10);
-  return { head, channels, threads, workers, recentAlerts };
-}
-function waitForBoardMessages(workspaceDir, options = {}) {
-  const channelFilter = channelName(options.channel);
-  const targetToken = typeof options.target === "string" && options.target.trim() ? normalizeAgentToken(options.target) : void 0;
-  const mentionsOnly = options.mentions_only !== false;
-  const mentionFilter = mentionsOnly ? targetToken : void 0;
-  const timeoutMs = typeof options.timeoutMs === "number" && Number.isFinite(options.timeoutMs) && options.timeoutMs >= 0 ? Math.min(options.timeoutMs, MAX_WAIT_TIMEOUT_MS) : DEFAULT_WAIT_TIMEOUT_MS;
-  const initialHead = readBoardMessages(workspaceDir, { limit: 1 }).head;
-  const effectiveSince = typeof options.since === "number" && Number.isInteger(options.since) && options.since >= 0 ? options.since : initialHead;
-  return new Promise((resolveWait) => {
-    let settled = false;
-    let timer = null;
-    let unsubscribe = null;
-    const finish = (result) => {
-      if (settled) return;
-      settled = true;
-      if (timer) clearTimeout(timer);
-      unsubscribe?.();
-      resolveWait(result);
-    };
-    const matchesEvent = (ev) => {
-      if (ev.seq <= effectiveSince) return false;
-      if (channelFilter !== void 0 && ev.channel !== channelFilter) return false;
-      if (mentionFilter !== void 0 && !ev.mentions.includes(mentionFilter) && !ev.mentions.includes("all")) {
-        return false;
-      }
-      return true;
-    };
-    unsubscribe = getSharedBus().on("board:message", (ev) => {
-      if (!matchesEvent(ev)) return;
-      const result = readBoardMessages(workspaceDir, {
-        since: effectiveSince,
-        ...channelFilter !== void 0 ? { channel: channelFilter } : {},
-        ...mentionFilter !== void 0 ? { mention: mentionFilter } : {}
-      });
-      if (result.messages.length > 0) {
-        finish({ timedOut: false, head: result.head, messages: result.messages });
-      }
-    });
-    const existing = readBoardMessages(workspaceDir, {
-      since: effectiveSince,
-      ...channelFilter !== void 0 ? { channel: channelFilter } : {},
-      ...mentionFilter !== void 0 ? { mention: mentionFilter } : {}
-    });
-    if (existing.messages.length > 0) {
-      finish({ timedOut: false, head: existing.head, messages: existing.messages });
-      return;
-    }
-    if (timeoutMs === 0) {
-      finish({ timedOut: true, head: existing.head, messages: [] });
-      return;
-    }
-    timer = setTimeout(() => {
-      const currentHead = readBoardMessages(workspaceDir, { limit: 1 }).head;
-      finish({ timedOut: true, head: currentHead, messages: [] });
-    }, timeoutMs);
-  });
-}
-function jsonResult(payload) {
-  return { output: JSON.stringify(payload) };
-}
-function createBoardTool(fallbackDir) {
-  return {
-    name: "pantheon_board",
-    description: "Persistent #seq-indexed Team & Council Board (actions: post | read | status | channel | wait). Supports @mentions, replyToSeq citations, semantic tags ([claim], [handoff], [question], [rebuttal], [consensus], [deadlock], [done], [blocker], [alert], [note]), reactive wait, and thread metadata.",
-    input: {
-      type: "object",
-      additionalProperties: false,
-      required: ["action"],
-      properties: {
-        action: {
-          type: "string",
-          enum: ["post", "read", "status", "channel", "wait"],
-          description: "Board operation to execute"
-        },
-        body: { type: "string", description: "Message content for action=post" },
-        channel: {
-          type: "string",
-          description: "Logical board channel (e.g. team, council). Default: team"
-        },
-        threadId: { type: "string", description: "Thread identifier within the channel" },
-        goal: { type: "string", description: "Goal title for thread grouping" },
-        workstream: { type: "string", description: "Workstream label for thread grouping" },
-        stepKey: { type: "string", description: "Associated Step-Ledger stepKey" },
-        to: {
-          type: "array",
-          items: { type: "string" },
-          description: "Target agent @mentions (auto-extracted from body if omitted)"
-        },
-        replyToSeq: {
-          type: "integer",
-          minimum: 1,
-          description: "Referenced #seq number for rebuttal or handoff replies"
-        },
-        tag: {
-          type: "string",
-          enum: [
-            "claim",
-            "handoff",
-            "question",
-            "rebuttal",
-            "consensus",
-            "deadlock",
-            "done",
-            "blocker",
-            "alert",
-            "note"
-          ],
-          description: "Semantic message tag (auto-extracted from leading [tag] if omitted)"
-        },
-        from: {
-          type: "string",
-          description: "Sender agent name (defaults to caller agent from tool context or unknown)"
-        },
-        since: {
-          type: "integer",
-          minimum: 0,
-          description: "Return messages with seq > since (for action=read or action=wait)"
-        },
-        seqs: {
-          type: "array",
-          items: { type: "integer", minimum: 1 },
-          description: "Specific #seq IDs to fetch (for action=read)"
-        },
-        mention: {
-          type: "string",
-          description: "Filter messages mentioning this agent (for action=read)"
-        },
-        limit: {
-          type: "integer",
-          minimum: 1,
-          maximum: 100,
-          description: "Maximum messages to return (1..100, default 20)"
-        },
-        mentions_only: {
-          type: "boolean",
-          description: "For action=wait: wake only on @target or @all mentions (default true)"
-        },
-        timeoutMs: {
-          type: "integer",
-          minimum: 0,
-          description: "For action=wait: maximum milliseconds to wait before timing out"
-        },
-        target: {
-          type: "string",
-          description: "For action=wait: target agent role to match @mentions against"
-        }
-      }
-    },
-    output: {},
-    execute: async (input, context) => {
-      try {
-        const action = typeof input.action === "string" ? input.action : "read";
-        const cwd = resolveToolCwd(context, fallbackDir);
-        const ctxAgent = typeof context?.agent === "string" ? context.agent.trim() || "unknown" : "unknown";
-        const ctxSessionID = typeof context?.sessionID === "string" ? context.sessionID.trim() : "";
-        const registeredRole = ctxSessionID ? resolveBoardIdentity(ctxSessionID) : void 0;
-        if (action === "post") {
-          const body = typeof input.body === "string" ? input.body.trim() : "";
-          if (!body) return jsonResult({ ok: false, error: "body is required for action=post" });
-          const from = registeredRole ?? (typeof input.from === "string" && input.from.trim() ? input.from.trim() : ctxAgent);
-          const to = Array.isArray(input.to) ? input.to.filter((x) => typeof x === "string") : void 0;
-          const message = await appendBoardMessage(cwd, {
-            from,
-            body,
-            ...typeof input.channel === "string" ? { channel: input.channel } : {},
-            ...typeof input.threadId === "string" ? { threadId: input.threadId } : {},
-            ...typeof input.goal === "string" ? { goal: input.goal } : {},
-            ...typeof input.workstream === "string" ? { workstream: input.workstream } : {},
-            ...typeof input.stepKey === "string" ? { stepKey: input.stepKey } : {},
-            ...to !== void 0 ? { to } : {},
-            ...typeof input.replyToSeq === "number" && Number.isInteger(input.replyToSeq) ? { replyToSeq: input.replyToSeq } : {},
-            ...isBoardMessageTag(input.tag) ? { tag: input.tag } : {}
-          });
-          return jsonResult({ ok: true, message });
-        }
-        if (action === "read") {
-          const seqs = Array.isArray(input.seqs) ? input.seqs.filter((n) => typeof n === "number" && Number.isInteger(n)) : void 0;
-          const result = readBoardMessages(cwd, {
-            ...typeof input.since === "number" && Number.isInteger(input.since) ? { since: input.since } : {},
-            ...seqs !== void 0 ? { seqs } : {},
-            ...typeof input.channel === "string" ? { channel: input.channel } : {},
-            ...typeof input.threadId === "string" ? { threadId: input.threadId } : {},
-            ...typeof input.stepKey === "string" ? { stepKey: input.stepKey } : {},
-            ...typeof input.mention === "string" ? { mention: input.mention } : {},
-            ...typeof input.limit === "number" && Number.isInteger(input.limit) ? { limit: input.limit } : {}
-          });
-          return jsonResult({ ok: true, ...result });
-        }
-        if (action === "wait") {
-          const target = typeof input.target === "string" && input.target.trim() ? input.target.trim() : registeredRole ?? (ctxAgent !== "unknown" ? ctxAgent : void 0);
-          const waitResult = await waitForBoardMessages(cwd, {
-            ...typeof input.since === "number" && Number.isInteger(input.since) ? { since: input.since } : {},
-            ...typeof input.mentions_only === "boolean" ? { mentions_only: input.mentions_only } : {},
-            ...typeof input.timeoutMs === "number" ? { timeoutMs: input.timeoutMs } : {},
-            ...typeof input.channel === "string" ? { channel: input.channel } : {},
-            ...target !== void 0 ? { target } : {}
-          });
-          return jsonResult({ ok: true, ...waitResult });
-        }
-        if (action === "status") {
-          const summary = getBoardStatus(cwd);
-          return jsonResult({ ok: true, ...summary });
-        }
-        if (action === "channel") {
-          if (typeof input.threadId === "string" && input.threadId.trim()) {
-            const header = await upsertBoardChannel(cwd, {
-              ...typeof input.channel === "string" ? { channel: input.channel } : {},
-              threadId: input.threadId.trim(),
-              ...typeof input.goal === "string" ? { goal: input.goal } : {},
-              ...typeof input.workstream === "string" ? { workstream: input.workstream } : {}
-            });
-            return jsonResult({ ok: true, header, channels: listBoardChannels(cwd) });
-          }
-          return jsonResult({ ok: true, channels: listBoardChannels(cwd) });
-        }
-        return jsonResult({ ok: false, error: `Unsupported action: ${action}` });
-      } catch (err) {
-        return jsonResult({
-          ok: false,
-          error: err instanceof Error ? err.message : String(err)
-        });
-      }
-    }
-  };
-}
 
 // src/pantheon/gui-settings-adapter.ts
 import {
@@ -31919,6 +31921,162 @@ function createJ3EscalationObserver(options) {
   };
 }
 
+// src/pantheon/model-failover.ts
+var SPENT_RE = /quota|billing|credit|payment|balance|spending.?limit|usage.?limit|(?:weekly|monthly|daily|5-hour) limit|budget|allowance|unauthori[sz]ed|invalid.{0,12}api.?key|no auth/i;
+var BUSY_RE = /rate.?limit|too many requests|overloaded|concurrency|queue is full/i;
+var GONE_RE = /model.{0,60}(?:not found|not available|unavailable|not supported|does not exist|no longer|deprecated)|unknown model|unsupported model|end of life/i;
+var DOWN_RE = /timed? ?out|fetch failed|socket hang up|econn|enotfound|eai_again|bad gateway|service unavailable|internal server error|cannot connect/i;
+function failureKind(error) {
+  const type = error.type ?? "";
+  const message = error.message ?? "";
+  const status = error.status;
+  if (/content.?filter|context|abort|interrupt/i.test(type)) return void 0;
+  if (GONE_RE.test(message) && status !== 429) return "gone";
+  if (/quota|auth|budget|(?:go|free|chatgpt[\w-]*)-limit/i.test(type)) return "spent";
+  if (status === 401 || status === 402 || status === 403) return "spent";
+  if (status === 429 || /rate-limit/i.test(type)) return SPENT_RE.test(message) ? "spent" : "busy";
+  if (status !== void 0 && status >= 400 && status < 500 && status !== 408) {
+    return SPENT_RE.test(message) && /quota|credit|billing|balance/i.test(message) ? "spent" : void 0;
+  }
+  if (BUSY_RE.test(message)) return "busy";
+  if (status !== void 0 && status >= 500 || status === 408) return "down";
+  if (/transport|timeout|internal/i.test(type) || DOWN_RE.test(message)) return "down";
+  return void 0;
+}
+var PATIENCE = 2;
+var LONGEST_WAIT_MS = 3e4;
+var REST_MS = 30 * 6e4;
+var SWITCH_DELAY_MS = 250;
+var MAX_SESSIONS2 = 256;
+var keyOf = (model) => `${model.providerID}/${model.id}`;
+var same = (a, b) => keyOf(a) === keyOf(b);
+function parseReserve(raw) {
+  const entry = typeof raw === "string" ? { model: raw } : raw;
+  const ref = entry?.model;
+  if (!validateModelRef(ref)) return void 0;
+  const slash = ref.indexOf("/");
+  const variant = entry?.variant;
+  return {
+    providerID: ref.slice(0, slash),
+    id: ref.slice(slash + 1),
+    ...typeof variant === "string" && variant ? { variant } : {}
+  };
+}
+function resolveReserveModels(options) {
+  const raw = options?.fallback_models;
+  if (raw === void 0 || raw === null) return { reserves: void 0, invalid: [] };
+  const lists = Array.isArray(raw) ? { "*": raw } : typeof raw === "object" ? raw : { "*": [raw] };
+  const invalid = [];
+  const reserves = {};
+  for (const [agent, list] of Object.entries(lists)) {
+    const id = agent === "*" ? agent : canonicalAgentName(agent);
+    const models = [];
+    for (const item of Array.isArray(list) ? list : [list]) {
+      const model = parseReserve(item);
+      if (model) models.push(model);
+      else invalid.push(`${agent}: ${JSON.stringify(item)}`);
+    }
+    reserves[id] = models;
+  }
+  return {
+    reserves: Object.values(reserves).some((list) => list.length > 0) ? reserves : void 0,
+    invalid
+  };
+}
+function createModelFailover(options) {
+  const now = options.now ?? Date.now;
+  const descents = /* @__PURE__ */ new Map();
+  const resting = /* @__PURE__ */ new Map();
+  const isResting = (key) => (resting.get(key) ?? 0) > now();
+  const reservesOf = (agent) => {
+    const id = canonicalAgentName((agent ?? "").toLowerCase());
+    return options.reserves[id] ?? options.reserves["*"] ?? [];
+  };
+  return {
+    /** `retry` hook. Leaves the host's decision alone unless it switched the model. */
+    async onRetry(event) {
+      const reserves = reservesOf(event.agent);
+      if (reserves.length === 0) return;
+      const kind = failureKind(event.error);
+      if (!kind) return;
+      const wait = event.error.retryAfterMs ?? (event.decision.retry ? event.decision.delay : 0);
+      const mayPass = (kind === "busy" || kind === "down") && event.decision.retry;
+      if (mayPass && event.attempt <= PATIENCE && wait <= LONGEST_WAIT_MS) return;
+      resting.set(kind === "spent" ? event.model.providerID : keyOf(event.model), now() + REST_MS);
+      const known = descents.get(event.sessionID);
+      const descent = known && same(known.current, event.model) ? known : { original: event.model, current: event.model, tried: /* @__PURE__ */ new Set(), switchedAt: 0 };
+      descent.tried.add(keyOf(event.model));
+      const available = await options.availableModels?.().catch(() => void 0);
+      const untried = reserves.filter(
+        (model) => !descent.tried.has(keyOf(model)) && (!available || available.some((candidate) => same(candidate, model)))
+      );
+      const next = untried.find((model) => !isResting(keyOf(model)) && !isResting(model.providerID)) ?? untried[0];
+      if (!next) return;
+      try {
+        await options.switchModel({ sessionID: event.sessionID, model: next });
+      } catch {
+        descent.tried.add(keyOf(next));
+        return;
+      }
+      const from = event.model;
+      descent.current = next;
+      descent.switchedAt = now();
+      descents.delete(event.sessionID);
+      descents.set(event.sessionID, descent);
+      if (descents.size > MAX_SESSIONS2) {
+        const oldest = descents.keys().next().value;
+        if (oldest !== void 0) descents.delete(oldest);
+      }
+      event.decision = { retry: true, delay: SWITCH_DELAY_MS };
+      options.onSwitch?.({
+        sessionID: event.sessionID,
+        agent: canonicalAgentName(event.agent ?? ""),
+        from,
+        to: next,
+        reason: kind
+      });
+    },
+    /** After a turn that worked: go back to the first model once it has rested. */
+    async onSuccess(sessionID) {
+      const descent = descents.get(sessionID);
+      if (!descent) return;
+      descent.tried.clear();
+      if (now() - descent.switchedAt < REST_MS) return;
+      if (isResting(keyOf(descent.original)) || isResting(descent.original.providerID)) return;
+      descents.delete(sessionID);
+      try {
+        const current = await options.currentModel?.(sessionID);
+        if (!current || !same(current, descent.current)) return;
+        await options.switchModel({ sessionID, model: descent.original });
+      } catch {
+        return;
+      }
+      options.onSwitch?.({
+        sessionID,
+        agent: "",
+        from: descent.current,
+        to: descent.original,
+        reason: "busy",
+        restored: true
+      });
+    },
+    forget(sessionID) {
+      descents.delete(sessionID);
+    }
+  };
+}
+function describeSwitch(change) {
+  const to = keyOf(change.to);
+  if (change.restored) return `Back on ${to}.`;
+  const why = {
+    spent: "is out of quota or refused the account",
+    busy: "keeps asking to wait",
+    down: "is not answering",
+    gone: "does not serve this model"
+  }[change.reason];
+  return `${change.agent ? `@${change.agent}` : "The session"} went on with ${to}, because ${keyOf(change.from)} ${why}.`;
+}
+
 // src/pantheon/native-vision.ts
 import { lookup as dnsLookup } from "node:dns/promises";
 import { existsSync as existsSync30 } from "node:fs";
@@ -41446,6 +41604,7 @@ function observeWorkerEvent(event) {
       return;
     }
     case "session.execution.succeeded":
+      for (const failover of modelFailovers) void failover.onSuccess(sessionID);
       endWorkerSession(sessionID, false);
       return;
     case "session.execution.failed":
@@ -41454,6 +41613,7 @@ function observeWorkerEvent(event) {
       return;
     case "session.deleted":
       endWorkerSession(sessionID, true);
+      for (const failover of modelFailovers) failover.forget(sessionID);
       forgetMission(sessionID);
       return;
     default:
@@ -41610,6 +41770,54 @@ function limitChildRequest(event, parentOf) {
     }
   );
 }
+var modelFailovers = /* @__PURE__ */ new Set();
+async function registerModelFailover(context, session, lifecycle) {
+  const { reserves, invalid } = resolveReserveModels(context.options);
+  const tell = (tag, text2) => {
+    void appendBoardMessage(activeHostWorkspaceDir ?? process.cwd(), {
+      channel: "team",
+      threadId: "models",
+      from: "watchdog",
+      to: ["zeus"],
+      tag,
+      body: `[${tag}] ${text2}`
+    }).catch(() => {
+    });
+  };
+  if (invalid.length > 0) {
+    tell("alert", `fallback_models ignored ${invalid.join(", ")}: write "provider/model".`);
+  }
+  if (!reserves) return;
+  const { hook, switchModel } = session ?? {};
+  if (!session || typeof hook !== "function" || typeof switchModel !== "function") {
+    markUnsupported("model-failover");
+    return;
+  }
+  const failover = createModelFailover({
+    reserves,
+    switchModel: (input) => switchModel.call(session, input),
+    currentModel: async (sessionID) => {
+      const info = await session.get?.({ sessionID });
+      return info?.model ?? info?.data?.model;
+    },
+    availableModels: async () => {
+      const catalog = await readHostModelCatalog(context);
+      return catalog && catalog.length > 0 ? catalog.filter((model) => model.enabled !== false) : void 0;
+    },
+    onSwitch: (change) => tell(change.restored ? "note" : "alert", describeSwitch(change))
+  });
+  try {
+    const registration = await hook.call(session, "retry", async (event) => {
+      if (lifecycle?.isDisposed()) return;
+      await failover.onRetry(event);
+    });
+    lifecycle?.trackRegistration(registration);
+    modelFailovers.add(failover);
+    lifecycle?.trackCleanup(() => modelFailovers.delete(failover));
+  } catch {
+    markUnsupported("model-failover");
+  }
+}
 async function registerV2SessionHooks(context, lifecycle) {
   warnContextPrunerConfigOnce(context.options);
   const host = hostDomains(context);
@@ -41619,6 +41827,7 @@ async function registerV2SessionHooks(context, lifecycle) {
   }
   const prunerConfig = resolveContextPrunerConfig(context.options);
   let registered = false;
+  await registerModelFailover(context, sessionCtx, lifecycle);
   try {
     const parentOf = createParentSessionLookup(sessionCtx);
     const contextReg = await sessionCtx.hook("context", (event) => {
