@@ -1,0 +1,34 @@
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮┌──────────────────────────────┐
+│ Pantheon v2.13.0                                                                                               ││ Pantheon            2.13.0 › │
+│                                                                                                                ││ default                      │
+│  Gates   Smart Routing   Models   Appearance (TUI)   Autonomy   Risk Filter (J1) — status   Updates            ││ Waiting for session…         │
+│                                                                                                                ││                              │
+│  What's New   Diagnostics   About                                                                              ││ Context                      │
+│                                                                                                                ││ Today                  $0.00 │
+│  esc                                                                                                           ││ 30 days                $0.00 │
+│                                                                                                                ││                              │
+│ Model preset                                                                                                 █ ││ main                      ?6 │
+│ ▸ Preset                            < none >                                global marker · atomic write, .  █ ││ Plan: Deepwork: CSV export › │
+│                                                                             bak backup · none = opencode     █ ││ Documents                3 › │
+│                                                                             defaults                         █ ││                              │
+│   Vision Model                      < auto >                                model for image inspection (     █ ││                              │
+│                                                                             vision_describe) · saved in      █ ││                              │
+│                                                                             opencode-vision.json             █ ││                              │
+│                                                                                                              █ ││                              │
+│ Per-agent models                                                                                             █ ││                              │
+│   zeus                              < none >                                no override — inherits preset/   █ ││                              │
+│                                                                             chat model; cycle sets a project █ ││                              │
+│                                                                             override                         █ ││                              │
+│   athena                            < none >                                no override — inherits preset/   █ ││                              │
+│                                                                             chat model; cycle sets a project █ ││                              │
+│                                                                             override                           ││                              │
+│   apollo                            < none >                                no override — inherits preset/     ││                              │
+│                                                                             chat model; cycle sets a project   ││                              │
+│                                                                             override                           ││                              │
+│   brontes                           < none >                                no override — inherits preset/     ││                              │
+│                                                                             chat model; cycle sets a project   ││                              │
+│                                                                             override                           ││                              │
+│   aphrodite                         < none >                                no override — inherits preset/     ││                              │
+│  Close    Reset page    Defaults                                                             no staged changes ││                              │
+│ click or ›/←/→ change · ↑↓ select · tab next tab · ctrl+s save · ctrl+r reset page · esc close                 ││                              │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯└──────────────────────────────┘

@@ -1,0 +1,9 @@
+agent       system   tools   total  next request reuses it
+zeus          9011    3285   12296  yes
+athena        4456    2382    6838  yes
+apollo        2043    1847    3890  yes
+brontes       4531    3339    7870  yes
+aphrodite     4850    2803    7653  yes
+demeter       3356    2803    6159  yes
+themis        4754    2274    7028  yes
+iris          2527    2803    5330  yes

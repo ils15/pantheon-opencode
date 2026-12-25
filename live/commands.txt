@@ -1,0 +1,30 @@
+
+
+
+
+
+                   ┃ /pantheon             Dispatch inline multi-specialist Council synthesi ┃
+                   ┃ /pantheon-todo        Pantheon: Session Tasks (Todo)                    ┃
+                   ┃ /pantheon-audit       Run zero-token heuristic static scan and Themis 3 ┃
+                   ┃ /pantheon-forge       Interactive wizard to detect repository stacks an ┃
+                   ┃ /pantheon-vision      Inspect or configure multimodal vision gateway an ┃
+                   ┃ /pantheon-settings    Pantheon: Settings & Preferences                  ┃
+                   ┃ /pantheon-cockpit     Pantheon: Dashboard (team, steps, what needs you) ┃
+                   ┃ /pantheon-teamwork    Coordinated team work: one tracked plan, isolated ┃
+                   ┃ /pantheon-optimize    Analyze and prune stale artifacts, worktrees, con ┃
+                   ┃ /pantheon-deepwork    Execute multi-phase Deepwork plan with DAG checkp ┃
+                   ┃
+                   ┃  /pantheon
+                   ┃
+                   ┃  Zeus · Example model Example
+                   ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+                   /…/pantheon-shots-nsP…/my-dashboard:main  shift+tab agents  ctrl+p commands
+
+
+
+
+
+
+  ◈ Pantheon v2.13.0 · ▸ Plan: Deepwork: CSV export · Documents (3) · Tasks · Cockpit · Settings         2.6.7
+  Commands: /pantheon-cockpit (Team) · /pantheon-artifacts (Documents) · /pantheon-todo (Tasks) · /pa
+

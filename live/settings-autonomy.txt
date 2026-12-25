@@ -1,0 +1,34 @@
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮┌──────────────────────────────┐
+│ Pantheon v2.13.0                                                                                               ││ Pantheon            2.13.0 › │
+│                                                                                                                ││ default                      │
+│  Gates   Smart Routing   Models   Appearance (TUI)   Autonomy   Risk Filter (J1) — status   Updates            ││ Waiting for session…         │
+│                                                                                                                ││                              │
+│  What's New   Diagnostics   About                                                                              ││ Context                      │
+│                                                                                                                ││ Today                  $0.00 │
+│  esc                                                                                                           ││ 30 days                $0.00 │
+│                                                                                                                ││                              │
+│ Monthly spend limits, decision budgets, and schedules.                                                         ││ main                      ?6 │
+│                                                                                                                ││ Plan: Deepwork: CSV export › │
+│ Decision Budgets (Jev)                                                                                         ││ Documents                3 › │
+│ ▸ Monthly Budget Cap                < $5 >                                  monthly USD ceiling for gated      ││                              │
+│                                                                             arbitrator decisions               ││                              │
+│   Per-Decision Cap                  < $0.10 >                               price cap — gated decisions above  ││                              │
+│                                                                             this are refused                   ││                              │
+│                                                                                                                ││                              │
+│ Schedules (read-only · .pantheon/schedules.json)                                                               ││                              │
+│   Schedules                         0                                       read-only — pause/remove actions   ││                              │
+│                                                                             arrive in a later phase            ││                              │
+│                                                                                                                ││                              │
+│ Decision Gradient (reference policy · governed by J1 & Budgets)                                                ││                              │
+│   Decide solo                       [ref] autonomous                        reversible & low-risk edits,       ││                              │
+│                                                                             routine fixes (no gate)            ││                              │
+│   Jev decides                       [ref] arbitrated                        typed ambiguity & candidate        ││                              │
+│                                                                             ranking · configured via Budgets   ││                              │
+│                                                                             above                              ││                              │
+│   Human decides                     [ref] human review                      high-risk & destructive operations ││                              │
+│                                                                             · configured via J1 Gate           ││                              │
+│                                                                                                                ││                              │
+│                                                                                                                ││                              │
+│  Close    Reset page    Defaults                                                             no staged changes ││                              │
+│ click or ›/←/→ change · ↑↓ select · tab next tab · ctrl+s save · ctrl+r reset page · esc close                 ││                              │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯└──────────────────────────────┘

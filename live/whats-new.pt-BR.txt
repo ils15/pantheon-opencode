@@ -1,0 +1,30 @@
+
+
+
+
+            ╭──────────────────────────────────────────────────────────────────────────────────────╮
+            │                                                                                      │
+            │   NOVIDADES  O que há de novo — Pantheon v2.13.0                        [ Esc / Q ]  │
+            │                                                                                      │
+            │  ────────────────────────────────────────────────────────────────────────            │
+            │                                                                                      │
+            │  • A calmer cockpit — terminal and Desktop open on what needs you, then o            │
+            │  n who is working and how far the steps are                                          │
+            │  • Limits that hold — up to 4 workers at once, one owner per file, and an            │
+            │   alert when a worker goes quiet                                                     │
+            │  • Less context per request — specialists get requests 18% to 49% smaller            │
+            │  , and a file is read in one call                                                    │
+            │  • Roles that hold — @zeus, @athena, @themis and @iris cannot edit your s            │
+            │  ource, and only the agent you talk to asks you                                      │
+            │  • One plain name — the agents working together are the Team; what you sa            │
+            │  ved under swarm still opens                                                         │
+            │  • Done means proven — a Deepwork task needs evidence and finished depend            │
+            │  encies, and every goal needs a task                                                 │
+            │                                                                                      │
+            │  ────────────────────────────────────────────────────────────────────────            │
+            │                                                                                      │
+            │  Enter / Esc / Q fechar                                             OK, Entendido    │
+            │                                                                                      │
+  ◈ Pantheon╰──────────────────────────────────────────────────────────────────────────────────────╯     2.6.7
+  Atalhos: /pantheon-cockpit (Equipe) · /pantheon-artifacts (Documentos) · /pantheon-todo (Tarefas) ·
+

@@ -1,0 +1,34 @@
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮┌──────────────────────────────┐
+│ Pantheon v2.13.0                                                                                               ││ Pantheon            2.13.0 › │
+│                                                                                                                ││ default                      │
+│  Portões   Roteamento Inteligente   Modelos   Visual (TUI)   Autonomia   Filtro de Risco (J1) — status         ││ Esperando a conversa…        │
+│                                                                                                                ││                              │
+│  Atualizações   Novidades   Diagnóstico   Sobre                                                                ││ Contexto                     │
+│                                                                                                                ││ Hoje                   $0.00 │
+│  esc                                                                                                           ││ 30 dias                $0.00 │
+│                                                                                                                ││                              │
+│ Atualizações do Plugin                                                                                         ││ main                      ?6 │
+│ ▸ Canal                             < stable >                              stable segue npm `latest`; beta    ││ Plano: Deepwork: Exportaç… › │
+│                                                                             segue npm `beta`                   ││ Documentos               3 › │
+│   Verificar agora                   [ verificado agora mesmo ]              enter consulta o registro npm para ││                              │
+│                                                                             o canal ativo                      ││                              │
+│   Comando no terminal               opencode plugin update                  rode `opencode plugin update       ││                              │
+│                                                                             pantheon-opencode && opencode      ││                              │
+│                                                                             reload` (sem npx)                  ││                              │
+│                                                                                                                ││                              │
+│ Legados, Drift & Limpeza                                                                                       ││                              │
+│   Auditoria legada                  limpo (0 obsoletos)                     verifica caches npm antigos, hooks ││                              │
+│                                                                             V1, bancos e cópias redundantes    ││                              │
+│   Escanear obsoletos                [ escanear agora ]                      enter verifica global, projeto e   ││                              │
+│                                                                             cache npm sem apagar nada          ││                              │
+│   Migrar & limpar                   [ nada a remover ]                      migra memória/contexto/goals       ││                              │
+│                                                                             antes; preserva agentes/skills     ││                              │
+│                                                                             custom                             ││                              │
+│   Apagar dados (.pantheon)          [ resetar dados locais ]                remove .pantheon/ (memória, goals, ││                              │
+│                                                                             backups) + configs legadas;        ││                              │
+│                                                                             desinstale o plugin com `opencode  ││                              │
+│                                                                             plugin remove pantheon-opencode`   ││                              │
+│                                                                                                                ││                              │
+│  Fechar    Resetar aba    Padrões                                                     sem alterações pendentes ││                              │
+│ clique ou ›/←/→ alterar · ↑↓ selecionar · tab próxima aba · ctrl+s salvar · ctrl+r redefinir · esc fechar      ││                              │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯└──────────────────────────────┘

@@ -1,0 +1,34 @@
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮┌──────────────────────────────┐
+│ Pantheon v2.13.0                                                                                               ││ Pantheon            2.13.0 › │
+│                                                                                                                ││ default                      │
+│  Portões   Roteamento Inteligente   Modelos   Visual (TUI)   Autonomia   Filtro de Risco (J1) — status         ││ Esperando a conversa…        │
+│                                                                                                                ││                              │
+│  Atualizações   Novidades   Diagnóstico   Sobre                                                                ││ Contexto                     │
+│                                                                                                                ││ Hoje                   $0.00 │
+│  esc                                                                                                           ││ 30 dias                $0.00 │
+│                                                                                                                ││                              │
+│ Idioma, cores, barras e layout da barra lateral no terminal.                                                 █ ││ main                      ?6 │
+│                                                                                                              █ ││ Plano: Deepwork: Exportaç… › │
+│ Predefinição & Layout                                                                                        █ ││ Documentos               3 › │
+│ ▸ Predefinição de layout            < comfortable >                         comfortable | compact — define   █ ││                              │
+│                                                                             espaçamento e bordas             █ ││                              │
+│   Separador                         < spaces >                              spaces | pipes | dots | slashes —█ ││                              │
+│                                                                             glifos na linha de status        █ ││                              │
+│   Superfície de configurações       < docked >                              docked (acima do prompt) |       █ ││                              │
+│                                                                             fullscreen | dialog              ▀ ││                              │
+│   Idioma / Language                 < automático >                          auto (detecta via fuso/locale) |   ││                              │
+│                                                                             pt-BR (Português) | en (English)   ││                              │
+│                                                                                                                ││                              │
+│ Cores & Tema                                                                                                   ││                              │
+│   Modo do tema                      < automático >                          auto (segue o OpenCode) | dark |   ││                              │
+│                                                                             light                              ││                              │
+│   Cor de destaque                   < host >                                host (segue tema) | pantheon |     ││                              │
+│                                                                             emerald | cyan | amber | purple |  ││                              │
+│                                                                             rose                               ││                              │
+│                                                                                                                ││                              │
+│ Barras & Medidores                                                                                             ││                              │
+│   Formato da barra                  < smooth >                              line (━─) | block (▰▱) | smooth (  ││                              │
+│                                                                             █░) | ascii (=) | dots (●○) |      ││                              │
+│  Fechar    Resetar aba    Padrões                                                     sem alterações pendentes ││                              │
+│ clique ou ›/←/→ alterar · ↑↓ selecionar · tab próxima aba · ctrl+s salvar · ctrl+r redefinir · esc fechar      ││                              │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯└──────────────────────────────┘

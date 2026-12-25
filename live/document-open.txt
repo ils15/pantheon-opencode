@@ -1,0 +1,30 @@
+
+   DOCS & PLANS  [PLAN] Deepwork: CSV export                            [ m: Modal ] [ ↻ Refresh ] [ Esc / Q ]
+
+  ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  .pantheon/deepwork/csv-export/PLAN.md · 2/4 tasks · 42 lines · 1.4 KB · now
+
+  DEEPWORK: CSV EXPORT                                                                                       █
+                                                                                                             █
+  > Plan ID: csv-export                                                                                      █
+  > Created: 2026-12-25T23:24:20.061Z · Updated: 2026-12-25T23:24:20.066Z                                    █
+                                                                                                             █
+  1. Intent and goals                                                                                        █
+  Let people download the metrics                                                                            ▀
+
+  2. Done when
+  ☑ G1 The export test passes (covered by T01)
+  ☐ G2 The dashboard has an export button (covered by T02)
+
+  4. Dependency graph (DAG)
+  [Diagram: Flowchart]
+  ╭───────────────────────────╮
+  │ T01["[T01] Export route"] │
+  ╰───────────────────────────╯
+
+
+  ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+   ‹ List   ‹ Prev   Next ›  ↑/↓/j/k scroll · n/p pg · g/G · r · b lista · esc                         Close
+

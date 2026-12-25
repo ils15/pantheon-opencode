@@ -1,0 +1,30 @@
+
+
+
+
+
+
+
+
+
+                                                                      ▄
+                                     █▀▀█ █▀▀█ █▀▀█ █▀▀▄ █▀▀▀ █▀▀█ █▀▀█ █▀▀█
+                                     █  █ █  █ █▀▀▀ █  █ █    █  █ █  █ █▀▀▀
+                                     ▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀
+
+
+                   ┃
+                   ┃  Ask anything… "What is the tech stack of this project?"
+                   ┃
+                   ┃  Zeus · Example model Example
+                   ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+                   /…/pantheon-shots-nsP…/my-dashboard:main  shift+tab agents  ctrl+p commands
+
+
+
+
+
+
+  ◈ Pantheon v2.13.0 · ▸ Plan: Deepwork: CSV export · Documents (3) · Tasks · Cockpit · Settings         2.6.7
+  Commands: /pantheon-cockpit (Team) · /pantheon-artifacts (Documents) · /pantheon-todo (Tasks) · /pa
+

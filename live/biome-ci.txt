@@ -1,0 +1,129 @@
+::warning title=suppressions/unused,file=/tmp/clean/website/scripts/ansi-svg.mjs,line=90,endLine=90,col=7,endColumn=82::Suppression comment has no effect. Remove the suppression or make sure you are suppressing the correct rule.
+::warning title=lint/complexity/noImportantStyles,file=/tmp/clean/website/src/styles/pantheon.css,line=189,endLine=189,col=28,endColumn=38::Avoid the use of the !important style.
+::error title=lint/suspicious/noControlCharactersInRegex,file=/tmp/clean/website/scripts/ansi-svg.mjs,line=92,endLine=92,col=10,endColumn=14::Unexpected control character in a regular expression.
+::error title=lint/suspicious/noControlCharactersInRegex,file=/tmp/clean/website/scripts/ansi-svg.mjs,line=92,endLine=92,col=27,endColumn=31::Unexpected control character in a regular expression.
+::error title=lint/suspicious/noControlCharactersInRegex,file=/tmp/clean/website/scripts/ansi-svg.mjs,line=92,endLine=92,col=45,endColumn=49::Unexpected control character in a regular expression.
+::error title=lint/suspicious/noControlCharactersInRegex,file=/tmp/clean/website/scripts/ansi-svg.mjs,line=92,endLine=92,col=49,endColumn=53::Unexpected control character in a regular expression.
+::error title=lint/suspicious/noControlCharactersInRegex,file=/tmp/clean/website/scripts/ansi-svg.mjs,line=92,endLine=92,col=58,endColumn=62::Unexpected control character in a regular expression.
+::error title=lint/suspicious/noShadowRestrictedNames,file=/tmp/clean/website/scripts/ansi-svg.mjs,line=136,endLine=136,col=7,endColumn=13::Do not shadow the global "escape" property.
+website/scripts/ansi-svg.mjs:90:7 suppressions/unused ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ! Suppression comment has no effect. Remove the suppression or make sure you are suppressing the correct rule.
+  
+    88 │     .map((line) => {
+    89 │       const row = []
+  > 90 │       // biome-ignore lint/suspicious/noControlCharactersInRegex: terminal output
+       │       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    91 │       for (const token of line.matchAll(
+    92 │         /\x1b\[([\d;:]*)m|\x1b[()][A-Z0-9]|[\x0e\x0f]|([^\x1b])/gu,
+  
+
+website/src/styles/pantheon.css:189:28 lint/complexity/noImportantStyles  FIXABLE  ━━━━━━━━━━━━━━━━━
+
+  ! Avoid the use of the !important style.
+  
+    188 │ starlight-lang-select label {
+  > 189 │   --sl-select-width: 8.5em !important;
+        │                            ^^^^^^^^^^
+    190 │ }
+    191 │ 
+  
+  i This style reverses the cascade logic, and precedence is reversed. This could lead to having styles with higher specificity being overridden by styles with lower specificity.
+  
+  i Unsafe fix: Remove the style.
+  
+    189 │ ··--sl-select-width:·8.5em·!important;
+        │                           ----------- 
+
+website/scripts/ansi-svg.mjs:92:10 lint/suspicious/noControlCharactersInRegex ━━━━━━━━━━━━━━━━━━━━━━
+
+  × Unexpected control character in a regular expression.
+  
+    90 │       // biome-ignore lint/suspicious/noControlCharactersInRegex: terminal output
+    91 │       for (const token of line.matchAll(
+  > 92 │         /\x1b\[([\d;:]*)m|\x1b[()][A-Z0-9]|[\x0e\x0f]|([^\x1b])/gu,
+       │          ^^^^
+    93 │       )) {
+    94 │         if (token[1] !== undefined) applySgr(style, token[1] || '0')
+  
+  i Control characters are unusual and potentially incorrect inputs, so they are disallowed.
+  
+
+website/scripts/ansi-svg.mjs:92:27 lint/suspicious/noControlCharactersInRegex ━━━━━━━━━━━━━━━━━━━━━━
+
+  × Unexpected control character in a regular expression.
+  
+    90 │       // biome-ignore lint/suspicious/noControlCharactersInRegex: terminal output
+    91 │       for (const token of line.matchAll(
+  > 92 │         /\x1b\[([\d;:]*)m|\x1b[()][A-Z0-9]|[\x0e\x0f]|([^\x1b])/gu,
+       │                           ^^^^
+    93 │       )) {
+    94 │         if (token[1] !== undefined) applySgr(style, token[1] || '0')
+  
+  i Control characters are unusual and potentially incorrect inputs, so they are disallowed.
+  
+
+website/scripts/ansi-svg.mjs:92:45 lint/suspicious/noControlCharactersInRegex ━━━━━━━━━━━━━━━━━━━━━━
+
+  × Unexpected control character in a regular expression.
+  
+    90 │       // biome-ignore lint/suspicious/noControlCharactersInRegex: terminal output
+    91 │       for (const token of line.matchAll(
+  > 92 │         /\x1b\[([\d;:]*)m|\x1b[()][A-Z0-9]|[\x0e\x0f]|([^\x1b])/gu,
+       │                                             ^^^^
+    93 │       )) {
+    94 │         if (token[1] !== undefined) applySgr(style, token[1] || '0')
+  
+  i Control characters are unusual and potentially incorrect inputs, so they are disallowed.
+  
+
+website/scripts/ansi-svg.mjs:92:49 lint/suspicious/noControlCharactersInRegex ━━━━━━━━━━━━━━━━━━━━━━
+
+  × Unexpected control character in a regular expression.
+  
+    90 │       // biome-ignore lint/suspicious/noControlCharactersInRegex: terminal output
+    91 │       for (const token of line.matchAll(
+  > 92 │         /\x1b\[([\d;:]*)m|\x1b[()][A-Z0-9]|[\x0e\x0f]|([^\x1b])/gu,
+       │                                                 ^^^^
+    93 │       )) {
+    94 │         if (token[1] !== undefined) applySgr(style, token[1] || '0')
+  
+  i Control characters are unusual and potentially incorrect inputs, so they are disallowed.
+  
+
+website/scripts/ansi-svg.mjs:92:58 lint/suspicious/noControlCharactersInRegex ━━━━━━━━━━━━━━━━━━━━━━
+
+  × Unexpected control character in a regular expression.
+  
+    90 │       // biome-ignore lint/suspicious/noControlCharactersInRegex: terminal output
+    91 │       for (const token of line.matchAll(
+  > 92 │         /\x1b\[([\d;:]*)m|\x1b[()][A-Z0-9]|[\x0e\x0f]|([^\x1b])/gu,
+       │                                                          ^^^^
+    93 │       )) {
+    94 │         if (token[1] !== undefined) applySgr(style, token[1] || '0')
+  
+  i Control characters are unusual and potentially incorrect inputs, so they are disallowed.
+  
+
+website/scripts/ansi-svg.mjs:136:7 lint/suspicious/noShadowRestrictedNames ━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  × Do not shadow the global "escape" property.
+  
+    134 │   '▓': [0, 0, 1, 1, 0.75],
+    135 │ }
+  > 136 │ const escape = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        │       ^^^^^^
+    137 │ const n = (value) => Number(value.toFixed(2))
+    138 │ 
+  
+  i Consider renaming this variable. It's easy to confuse the origin of variables when they're named after a known global.
+  
+
+Checked 1025 files in 1560ms. No fixes applied.
+Found 6 errors.
+Found 2 warnings.
+ci ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  × Some errors were emitted while running checks.
+  
+

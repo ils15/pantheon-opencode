@@ -1,0 +1,30 @@
+
+   DOCS & PLANOS  [PLANO] Deepwork: Exportação CSV                    [ m: Modal ] [ ↻ Atualizar ] [ Esc / Q ]
+
+  ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  .pantheon/deepwork/csv-export/PLAN.md · 2/4 tarefas · 42 linhas · 1.5 KB · agora
+
+  DEEPWORK: EXPORTAÇÃO CSV                                                                                   █
+                                                                                                             █
+  > ID do Plano: csv-export                                                                                  █
+  > Criado em: 2026-12-25T23:24:51.520Z · Atualizado em: 2026-12-25T23:24:51.521Z                            █
+                                                                                                             █
+  1. Intenção & Objetivos                                                                                    █
+  Deixar as pessoas baixarem as métricas                                                                     ▀
+
+  2. Critérios de Conclusão (Done When)
+  ☑ G1 O teste da exportação passa (coberto por T01)
+  ☐ G2 O painel tem um botão de exportar (coberto por T02)
+
+  4. Grafo de Dependências (DAG)
+  [Diagram: Flowchart]
+  ╭─────────────────────────────────╮
+  │ T01["[T01] Rota de exportação"] │
+  ╰─────────────────────────────────╯
+
+
+  ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+   ‹ Lista   ‹ Anterior   Próxima ›  ↑/↓/j/k scroll · n/p pg · g/G · r · b lista · esc                Fechar
+

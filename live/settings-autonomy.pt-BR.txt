@@ -1,0 +1,34 @@
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮┌──────────────────────────────┐
+│ Pantheon v2.13.0                                                                                               ││ Pantheon            2.13.0 › │
+│                                                                                                                ││ default                      │
+│  Portões   Roteamento Inteligente   Modelos   Visual (TUI)   Autonomia   Filtro de Risco (J1) — status         ││ Esperando a conversa…        │
+│                                                                                                                ││                              │
+│  Atualizações   Novidades   Diagnóstico   Sobre                                                                ││ Contexto                     │
+│                                                                                                                ││ Hoje                   $0.00 │
+│  esc                                                                                                           ││ 30 dias                $0.00 │
+│                                                                                                                ││                              │
+│ Limites mensais de gasto, orçamentos de decisão e agendamentos.                                              █ ││ main                      ?6 │
+│                                                                                                              █ ││ Plano: Deepwork: Exportaç… › │
+│ Orçamentos de Decisão (Jev)                                                                                  █ ││ Documentos               3 › │
+│ ▸ Teto Mensal (USD)                 < $5 >                                  teto mensal em USD para          █ ││                              │
+│                                                                             arbitragem do Jev                █ ││                              │
+│   Teto por Consulta                 < $0.10 >                               teto de custo por decisão — acima█ ││                              │
+│                                                                             disso é recusada                 █ ││                              │
+│                                                                                                              █ ││                              │
+│ Agendamentos (somente leitura · .pantheon/schedules.json)                                                    █ ││                              │
+│   Agendamentos                      0                                       somente leitura — pausar/remover █ ││                              │
+│                                                                             agendamentos chega em fase       █ ││                              │
+│                                                                             posterior                        █ ││                              │
+│                                                                                                              █ ││                              │
+│ Gradiente de Decisão (política de referência · governado por J1 e Orçamentos)                                █ ││                              │
+│   Decisão solo                      [ref] autônomo                          ações rotineiras de baixo risco ·█ ││                              │
+│                                                                             reversível sem travas (sem       █ ││                              │
+│                                                                             portão)                          █ ││                              │
+│   Decisão Jev                       [ref] arbitrado                         ambiguidade de tipos e rotas ·   █ ││                              │
+│                                                                             configurado nos Tetos de         █ ││                              │
+│                                                                             Orçamento acima                  █ ││                              │
+│   Aprovação humana                  [ref] revisão humana                    ações destrutivas e de alto risco  ││                              │
+│                                                                             · configurado no limiar do Portão  ││                              │
+│  Fechar    Resetar aba    Padrões                                                     sem alterações pendentes ││                              │
+│ clique ou ›/←/→ alterar · ↑↓ selecionar · tab próxima aba · ctrl+s salvar · ctrl+r redefinir · esc fechar      ││                              │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯└──────────────────────────────┘

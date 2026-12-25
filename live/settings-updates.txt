@@ -1,0 +1,34 @@
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮┌──────────────────────────────┐
+│ Pantheon v2.13.0                                                                                               ││ Pantheon            2.13.0 › │
+│                                                                                                                ││ default                      │
+│  Gates   Smart Routing   Models   Appearance (TUI)   Autonomy   Risk Filter (J1) — status   Updates            ││ Waiting for session…         │
+│                                                                                                                ││                              │
+│  What's New   Diagnostics   About                                                                              ││ Context                      │
+│                                                                                                                ││ Today                  $0.00 │
+│  esc                                                                                                           ││ 30 days                $0.00 │
+│                                                                                                                ││                              │
+│ Plugin Updates                                                                                                 ││ main                      ?6 │
+│ ▸ Channel                           < stable >                              stable tracks npm `latest`; beta   ││ Plan: Deepwork: CSV export › │
+│                                                                             tracks npm `beta`                  ││ Documents                3 › │
+│   Check now                         [ last check just now ]                 enter probes the registry for the  ││                              │
+│                                                                             running channel                    ││                              │
+│   CLI Command                       opencode plugin update                  run `opencode plugin update        ││                              │
+│                                                                             pantheon-opencode && opencode      ││                              │
+│                                                                             reload` (no npx)                   ││                              │
+│                                                                                                                ││                              │
+│ Legacy, Drift & Cleanup                                                                                        ││                              │
+│   Legacy & Drift                    clean (0 obsolete)                      checks stale npm caches, V1 hooks, ││                              │
+│                                                                             unmigrated stores & copied files   ││                              │
+│   Scan legacy & drift               [ scan global + project ]               enter scans global, project & npm  ││                              │
+│                                                                             cache read-only                    ││                              │
+│   Migrate & clean obsolete          [ nothing to remove ]                   migrates memory/context/goals      ││                              │
+│                                                                             first · preserves custom agents/   ││                              │
+│                                                                             skills                             ││                              │
+│   Purge Pantheon data               [ reset local stores ]                  removes .pantheon/ (memory, goals, ││                              │
+│                                                                             backups) + legacy configs; remove  ││                              │
+│                                                                             plugin via `opencode plugin remove ││                              │
+│                                                                             pantheon-opencode`                 ││                              │
+│                                                                                                                ││                              │
+│  Close    Reset page    Defaults                                                             no staged changes ││                              │
+│ click or ›/←/→ change · ↑↓ select · tab next tab · ctrl+s save · ctrl+r reset page · esc close                 ││                              │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯└──────────────────────────────┘

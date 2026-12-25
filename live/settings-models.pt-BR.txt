@@ -1,0 +1,34 @@
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮┌──────────────────────────────┐
+│ Pantheon v2.13.0                                                                                               ││ Pantheon            2.13.0 › │
+│                                                                                                                ││ default                      │
+│  Portões   Roteamento Inteligente   Modelos   Visual (TUI)   Autonomia   Filtro de Risco (J1) — status         ││ Esperando a conversa…        │
+│                                                                                                                ││                              │
+│  Atualizações   Novidades   Diagnóstico   Sobre                                                                ││ Contexto                     │
+│                                                                                                                ││ Hoje                   $0.00 │
+│  esc                                                                                                           ││ 30 dias                $0.00 │
+│                                                                                                                ││                              │
+│ Predefinição de modelo                                                                                       █ ││ main                      ?6 │
+│ ▸ Predefinição                      < nenhum >                              marcador global · gravação       █ ││ Plano: Deepwork: Exportaç… › │
+│                                                                             atômica, backup .bak · none =    █ ││ Documentos               3 › │
+│                                                                             padrão OpenCode                  █ ││                              │
+│   Modelo de Visão                   < automático >                          modelo para inspeção de imagens (█ ││                              │
+│                                                                             vision_describe) · salvo em      █ ││                              │
+│                                                                             opencode-vision.json             █ ││                              │
+│                                                                                                              █ ││                              │
+│ Modelos por agente                                                                                           █ ││                              │
+│   zeus                              < nenhum >                              sem override — herda preset/     █ ││                              │
+│                                                                             modelo do chat; ciclar define    █ ││                              │
+│                                                                             override de projeto              █ ││                              │
+│   athena                            < nenhum >                              sem override — herda preset/     █ ││                              │
+│                                                                             modelo do chat; ciclar define    █ ││                              │
+│                                                                             override de projeto                ││                              │
+│   apollo                            < nenhum >                              sem override — herda preset/       ││                              │
+│                                                                             modelo do chat; ciclar define      ││                              │
+│                                                                             override de projeto                ││                              │
+│   brontes                           < nenhum >                              sem override — herda preset/       ││                              │
+│                                                                             modelo do chat; ciclar define      ││                              │
+│                                                                             override de projeto                ││                              │
+│   aphrodite                         < nenhum >                              sem override — herda preset/       ││                              │
+│  Fechar    Resetar aba    Padrões                                                     sem alterações pendentes ││                              │
+│ clique ou ›/←/→ alterar · ↑↓ selecionar · tab próxima aba · ctrl+s salvar · ctrl+r redefinir · esc fechar      ││                              │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯└──────────────────────────────┘

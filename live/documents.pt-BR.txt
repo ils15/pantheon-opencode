@@ -1,0 +1,30 @@
+
+   DOCS & PLANOS  Planos, Relatórios & Decisões (3)                   [ m: Modal ] [ ↻ Atualizar ] [ Esc / Q ]
+
+   Todos 3   Plano 1   Relatório 1   Decisão (ADR) 1                                             [ / buscar ]
+
+  ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  ▸ [PLANO]      [2/4] Deepwork: Exportação CSV        agora  …-export/PLAN.md
+    [RELATÓRIO]  Auditoria de segurança              agora  …12-20-security.md
+    [DECISÃO]    001: Datas em UTC                   agora  …1-dates-in-utc.md
+
+  ◆ Memória (somente leitura) — .pantheon/memory/memory.db
+  Nenhum banco de memória ainda (.pantheon/memory/memory.db ausente).
+  ◆ Playbooks (somente leitura) — .pantheon/playbooks
+  Nenhum playbook ainda (.pantheon/playbooks/ ausente).
+
+
+
+
+
+
+
+
+
+
+
+  ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  ↑/↓ · / buscar · f filtro · r atualiz · enter · esc                                                  Abrir
+

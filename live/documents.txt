@@ -1,0 +1,30 @@
+
+   DOCS & PLANS  Plans, Reports & Decisions (3)                         [ m: Modal ] [ ↻ Refresh ] [ Esc / Q ]
+
+   All 3   Plan 1   Report 1   Decision (ADR) 1                                                  [ / search ]
+
+  ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  ▸ [PLAN]       [2/4] Deepwork: CSV export              now  …-export/PLAN.md
+    [REPORT]     Security audit                        now  …12-20-security.md
+    [DECISION]   001: Dates in UTC                     now  …1-dates-in-utc.md
+
+  ◆ Memory (read-only) — .pantheon/memory/memory.db
+  No memory database yet (.pantheon/memory/memory.db missing).
+  ◆ Playbooks (read-only) — .pantheon/playbooks
+  No playbooks yet (.pantheon/playbooks/ missing).
+
+
+
+
+
+
+
+
+
+
+
+  ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  ↑/↓ · / search · f filter · r refresh · enter · esc                                                   Open
+

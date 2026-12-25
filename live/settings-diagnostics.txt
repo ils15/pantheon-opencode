@@ -1,0 +1,34 @@
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮┌──────────────────────────────┐
+│ Pantheon v2.13.0                                                                                               ││ Pantheon            2.13.0 › │
+│                                                                                                                ││ default                      │
+│  Gates   Smart Routing   Models   Appearance (TUI)   Autonomy   Risk Filter (J1) — status   Updates            ││ Waiting for session…         │
+│                                                                                                                ││                              │
+│  What's New   Diagnostics   About                                                                              ││ Context                      │
+│                                                                                                                ││ Today                  $0.00 │
+│  esc                                                                                                           ││ 30 days                $0.00 │
+│                                                                                                                ││                              │
+│ Health (file-derived)                                                                                          ││ main                      ?6 │
+│ ▸ Install version                   v2.13.0 — current                       zero-init install (no legacy       ││ Plan: Deepwork: CSV export › │
+│                                                                             install-state.json)                ││ Documents                3 › │
+│   Node runtime                      26.3.0                                  meets the >= 26.3.0 floor          ││                              │
+│   Overrides                         valid                                   both files parse against the       ││                              │
+│                                                                             behavior registry                  ││                              │
+│   Decision config                   absent                                  read from <config>/pantheon/       ││                              │
+│                                                                             decision-router.json               ││                              │
+│                                                                                                                ││                              │
+│ Semantic Memory (opt-in, read-only)                                                                            ││                              │
+│   Semantic memory                   disabled                                opt-in via                         ││                              │
+│                                                                             PANTHEON_MEMORY_EMBEDDINGS (read-  ││                              │
+│                                                                             only)                              ││                              │
+│   Consent                           not granted                             PANTHEON_MEMORY_EMBEDDINGS_CONSENT ││                              │
+│                                                                             (no keys exposed)                  ││                              │
+│   Provider / model                  openrouter/qwen/qwen3-embedding-8b      PANTHEON_MEMORY_EMBEDDINGS_PROVIDE ││                              │
+│                                                                             R & _MODEL                         ││                              │
+│   Dimensions                        1536                                    PANTHEON_MEMORY_EMBEDDINGS_DIMS    ││                              │
+│                                                                                                                ││                              │
+│   Full check                        Settings -> Updates -> Legacy & Drift   Scan & clean obsolete files/MCPs   ││                              │
+│                                                                             or purge Pantheon stores in-app    ││                              │
+│                                                                                                                ││                              │
+│  Close    Reset page    Defaults                                                             no staged changes ││                              │
+│ [ref] documented reference (read-only) · ↑↓ select · tab next tab · esc close                                  ││                              │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯└──────────────────────────────┘

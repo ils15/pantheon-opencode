@@ -1,0 +1,34 @@
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮┌──────────────────────────────┐
+│ Pantheon v2.13.0                                                                                               ││ Pantheon            2.13.0 › │
+│                                                                                                                ││ default                      │
+│  Portões   Roteamento Inteligente   Modelos   Visual (TUI)   Autonomia   Filtro de Risco (J1) — status         ││ Esperando a conversa…        │
+│                                                                                                                ││                              │
+│  Atualizações   Novidades   Diagnóstico   Sobre                                                                ││ Contexto                     │
+│                                                                                                                ││ Hoje                   $0.00 │
+│  esc                                                                                                           ││ 30 dias                $0.00 │
+│                                                                                                                ││                              │
+│ Saúde (derivada de arquivos)                                                                                 █ ││ main                      ?6 │
+│ ▸ Versão instalada                  v2.13.0 — atual                         instalação zero-init (sem        █ ││ Plano: Deepwork: Exportaç… › │
+│                                                                             install-state.json legado)       █ ││ Documentos               3 › │
+│   Runtime Node                      26.3.0                                  atende ao mínimo >= 26.3.0       █ ││                              │
+│   Overrides                         válido                                  ambos os arquivos válidos perante█ ││                              │
+│                                                                             o registro de comportamentos     █ ││                              │
+│   Config de decisão                 ausente                                 lido de <config>/pantheon/       █ ││                              │
+│                                                                             decision-router.json             █ ││                              │
+│                                                                                                              █ ││                              │
+│ Memória Semântica (opt-in, somente leitura)                                                                  █ ││                              │
+│   Memória semântica                 desativado                              opt-in via                       █ ││                              │
+│                                                                             PANTHEON_MEMORY_EMBEDDINGS (     █ ││                              │
+│                                                                             somente leitura)                 █ ││                              │
+│   Consentimento                     não concedido                           PANTHEON_MEMORY_EMBEDDINGS_CONSEN█ ││                              │
+│                                                                             T (sem chaves expostas)          █ ││                              │
+│   Provedor / modelo                 openrouter/qwen/qwen3-embedding-8b      PANTHEON_MEMORY_EMBEDDINGS_PROVID█ ││                              │
+│                                                                             ER & _MODEL                      █ ││                              │
+│   Dimensões                         1536                                    PANTHEON_MEMORY_EMBEDDINGS_DIMS  █ ││                              │
+│                                                                                                              █ ││                              │
+│   Verificação completa              Configurações -> Atualizações -> Lega…  Varre e limpa arquivos/MCPs      █ ││                              │
+│                                                                             obsoletos ou purga stores do     █ ││                              │
+│                                                                             Pantheon no app                    ││                              │
+│  Fechar    Resetar aba    Padrões                                                     sem alterações pendentes ││                              │
+│ [ref] política de referência (somente leitura) · ↑↓ selecionar · tab próxima aba · esc fechar                  ││                              │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯└──────────────────────────────┘
