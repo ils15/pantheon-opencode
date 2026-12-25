@@ -16,7 +16,7 @@ fallback: shared
 
 While a delegation is outstanding, continue only on independent work. Never poll, cancel, or claim persistent tracking.
 
-- Make one retry after the initial attempt, only for a transient dispatch failure (timeout, crash, or empty response), with the same task and context.
+- Make one retry after the initial attempt, and apply it only to a transient dispatch failure (timeout, crash, or empty response), with the same task and context.
 - A failed test, validation or migration is a result to diagnose, not a reason to repeat it. A scope refusal is an answer, do not retry it: correct the route once if the right specialist is clear, otherwise stop and ask.
 - For auth/security/data/schema work, a fallback must preserve specialist competence, Themis review, and human approval; otherwise stop and escalate. Full-auto never bypasses these gates.
 
