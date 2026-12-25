@@ -66,6 +66,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **tui** — a worker with an unknown state is no longer marked as done, and Portuguese words no longer leak into the English screens
 - **tui** — the Desktop subagent tree no longer labels every direct subagent as detached
 - **docs** — `PANTHEON_P7_LOOP` and `PANTHEON_P8_GUARDRAIL` were documented with names the code never read
+
 ## [v2.12.0] - 2026-12-25
 
 ### 🆕 What's New
