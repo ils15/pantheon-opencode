@@ -77,8 +77,8 @@ ferramentas nativas em TypeScript** (`src/pantheon/`), dispensando runtime Pytho
   `goal_get`, `goal_update` e `goal_done`.
 - **Codemap, Step-Ledger e orquestração:** `code_index`, `code_query`,
   `code_neighbors` (com poda automática de arquivos removidos),
-  `pantheon_step_ledger`, `pantheon_deepwork`, `pantheon_agent_forge` e
-  `pantheon_skill_search`.
+  `pantheon_step_ledger`, `pantheon_deepwork`, `pantheon_agent_forge`,
+  `pantheon_pr_feedback` e `pantheon_skill_search`.
 - **Ferramentas dependentes do host:**
   - `vision_describe` — adicionada quando `ctx.model.list` está disponível (`src/pantheon/native-vision.ts`).
   - `pantheon_bounded_read` — adicionada quando o hook `tool.execute.before` e

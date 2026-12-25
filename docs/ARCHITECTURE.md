@@ -101,8 +101,8 @@ in `src/pantheon/tools.ts` and sibling TypeScript modules:
   `goal_create`, `goal_get`, `goal_update`, and `goal_done`.
 - **Structural codemap, Step-Ledger & orchestration:** `code_index`,
   `code_query`, `code_neighbors` (with automatic orphan pruning),
-  `pantheon_step_ledger`, `pantheon_deepwork`, `pantheon_agent_forge`, and
-  `pantheon_skill_search`.
+  `pantheon_step_ledger`, `pantheon_deepwork`, `pantheon_agent_forge`,
+  `pantheon_pr_feedback`, and `pantheon_skill_search`.
 - **Host-dependent tools:**
   - `vision_describe` — added when `ctx.model.list` is exposed (`src/pantheon/native-vision.ts`).
   - `pantheon_bounded_read` — added when `tool.execute.before` and host

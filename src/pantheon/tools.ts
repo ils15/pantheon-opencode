@@ -61,6 +61,7 @@ import { createV2LocalDecisionDefinition } from './local-decision-tool.ts'
 import { createModelCommand } from './model-command.ts'
 import { createNativeMemoryAndPersistenceTools } from './native-memory-tools.ts'
 import { createV2VisionTool, type V2VisionRuntime } from './native-vision.ts'
+import { createPrFeedbackTool } from './pr-feedback.ts'
 import { createReviewVerdictTool, type ReviewSyntheticSessionDomain } from './review-verdict.ts'
 import { createV2SkillSearchDefinition } from './skill-search-tool.ts'
 import { createStepLedgerTool } from './step-ledger.ts'
@@ -705,6 +706,7 @@ export function createV2ToolDefinitions(
   definitions.push(...createAstTools(hostLocationDirectory, shadow.editPermission))
   definitions.push(createReviewVerdictTool(shadow.sessionDomain))
   definitions.push(createStrategyTool(hostLocationDirectory))
+  definitions.push(createPrFeedbackTool(hostLocationDirectory))
   definitions.push(createWorktreeTool(hostLocationDirectory))
   definitions.push(createBoardTool(hostLocationDirectory))
   if (visionRuntime) definitions.push(createV2VisionTool(visionRuntime))

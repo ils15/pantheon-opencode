@@ -97,6 +97,7 @@ const ROLE_TOOLS: ReadonlyArray<readonly [action: string, agents: readonly strin
   ['pantheon_deepwork', ['zeus', 'athena', 'themis']],
   ['pantheon_strategy', ['zeus', 'athena', 'themis']],
   ['pantheon_review_verdict', ['zeus', 'themis']],
+  ['pantheon_pr_feedback', ['zeus', 'iris']],
   ['memory_store', ['zeus', 'iris']],
   ['memory_forget', ['zeus', 'iris']],
   ['memory_link', ['zeus', 'iris']],
