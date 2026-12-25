@@ -66,10 +66,10 @@ Backend resolution and report dimensions are in
 | Variable | Default | Purpose |
 |---|---|---|
 | `PANTHEON_VISION_MODEL` | unset | Highest-precedence vision model pin. An explicit pin that does not qualify (non-Zen, text-only, or absent from the catalog) is discarded and automatic selection takes over. |
-| `PANTHEON_OPENCODE_API_KEY` | unset | OpenCode Zen credential for native vision and the vision MCP. |
+| `PANTHEON_OPENCODE_API_KEY` | unset | OpenCode Zen credential for vision. |
 | `OPENCODE_API_KEY` | unset | Shared fallback credential for Zen endpoints. |
 
-Model precedence and the degradation chain are in [MCP](../MCP.md#pantheon-vision).
+Model precedence and credentials are in [Vision](../guides/vision.md#4-configuring-your-vision-model).
 
 ## Models
 

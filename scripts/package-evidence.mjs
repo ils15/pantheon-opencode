@@ -29,7 +29,6 @@ const MAX_CHILD_BUFFER_BYTES = 64 * 1024 * 1024
 const REQUIRED_PAYLOAD = [
   'package/package.json',
   'package/plugin.json',
-  'package/pyproject.toml',
   'package/src/plugins/tui/package.json',
   'package/src/plugins/tui/package-lock.json',
   'package/src/plugins/tui/dist/tui.js',
@@ -39,7 +38,7 @@ const REQUIRED_PAYLOAD = [
   'package/scripts/doctor.mjs',
   'package/scripts/node-engine-policy.mjs',
   'package/scripts/validate-node-engine-policy.mjs',
-  'package/.pantheon/code-mode/compress-inline.py',
+  'package/scripts/heuristic-scan.mjs',
 ]
 
 function fail(message) {

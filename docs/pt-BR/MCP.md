@@ -2,7 +2,7 @@
 
 > 🇺🇸 **English version available:** [Read in English](../MCP.md)
 
-O Pantheon inclui uma bridge MCP em Node (`src/mcp/pantheon-mcp-server.mjs`, exportada como `./mcp`) que serve os cinco servidores locais via stdio — memória de projeto, persistência de checkpoints, recursos do framework, execução confinada de scripts e visão multimodal — com zero dependências de Python. Registre cada servidor desejado manualmente (abaixo); nada sobe sozinho. Os servidores Python FastMCP em `scripts/` e `src/mcp/*.py` são o caminho legado opt-in, mantido para registros manuais existentes.
+O Pantheon inclui uma bridge MCP em Node (`src/mcp/pantheon-mcp-server.mjs`, exportada como `./mcp`) que serve os cinco servidores locais via stdio — memória de projeto, persistência de checkpoints, recursos do framework, execução confinada de scripts e visão multimodal. Registre cada servidor desejado manualmente (abaixo); nada sobe sozinho. Os servidores antigos em Python saíram na 2.13: veja [Atualização](../UPGRADING.pt-BR.md#fim-dos-servidores-em-python-213).
 
 Esta página detalha a configuração dos servidores MCP, pontos de entrada, allowlists por agente e pinos de versão. As assinaturas completas das ferramentas estão em [Ferramentas MCP](../mcp-tools.md); a política de gerenciamento de memória está documentada em [Memória](../MEMORY.md).
 
@@ -25,16 +25,14 @@ flowchart LR
     Host <-->|"stdio (JSON-RPC)"| Vis
 
     Mem <--> DB1[("memory.db")]
-    Pers <--> DB2[("persistence.db")]
+    Pers <--> DB1
 ```
 
 ---
 
 ## Pinos de Versão do Runtime
 
-Padrão: a bridge Node distribuída precisa apenas de Node `>=26.3.0` — sem venv e sem pacotes Python. O `package.json` a exporta como `./mcp` (`src/mcp/pantheon-mcp-server.mjs`); entradas por servidor passam `--server <nome>` (veja o cabeçalho da bridge para os cinco nomes e `all`).
-
-Apenas o caminho Python legado: esses servidores fixam `mcp==2.2.0` e `fastmcp==4.1.2` (`src/mcp/requirements-mcp.txt`); criar esse venv isolado manualmente faz parte da opção por eles.
+A bridge precisa apenas de Node `>=26.3.0`. O `package.json` a exporta como `./mcp` (`src/mcp/pantheon-mcp-server.mjs`); entradas por servidor passam `--server <nome>` (veja o cabeçalho da bridge para os cinco nomes e `all`).
 
 ---
 
@@ -45,21 +43,7 @@ O ponto de entrada padrão para cada servidor abaixo é a única bridge Node:
 `pantheon-resources`, `pantheon-memory`, `pantheon-persistence`,
 `pantheon-code-mode`, `pantheon-vision` ou `all`).
 
-Pontos de entrada Python legados (apenas opt-in) — cada um é um script real e independente, não um `server.py` compartilhado:
-
-| Servidor | Ponto de Entrada | Ferramentas | Recursos |
-|---|---|---|---|
-| `pantheon-resources` | `scripts/mcp_resources.py` | — | 4 estáticos + 6 templates |
-| `pantheon-code-mode` | `scripts/code_mode.py` | 2 | 1 estático + 1 template |
-| `pantheon-memory` | `scripts/memory_mcp.py` | 9 | — |
-| `pantheon-persistence` | `scripts/mcp_persistence.py` | 6 | — |
-| `pantheon-vision` | `src/mcp/pantheon_vision.py` | 3 | — |
-
-Os pontos de entrada foram renomeados para longe do token compartilhado `*_server.py`; o mapa de nome antigo → atual é `MCP_ENTRYPOINT_RENAMES` (`scripts/install/config-migration.mjs`).
-
 **O registro é manual.** Nenhum código do plugin escreve configuração `mcp` e o antigo helper `install-mcp.mjs` não existe mais; adicione a entrada da bridge manualmente na seção de configuração abaixo. Um servidor que você adiciona manualmente é responsabilidade sua: veja [Adicionando um servidor MCP customizado](../MCP.md#adding-a-custom-mcp-server) para o formato da config e [Allowlists por agente](#allowlists-de-permisses-por-agente) para a concessão do lado do agente.
-
-O `pantheon-memory` usa `src/mcp/memory_mcp.py` como sua fonte de runtime canônica; `scripts/memory_mcp.py` é um ponto de entrada de compatibilidade na árvore de fontes que delega a ele. Não mantenha uma segunda cópia da fonte.
 
 ---
 
@@ -101,7 +85,7 @@ Cada arquivo canônico em `src/agents/*.md` declara, em `mcp_tools`, quais ferra
 | **athena** | all | — | search, code_query, code_neighbors | — | — |
 | **apollo** | all | — | search, code_query, code_neighbors | — | — |
 | **brontes** | all | execute script | search | — | — |
-| **aphrodite** | all | execute script | search | — | describe/OCR/analyze |
+| **aphrodite** | all | execute script | search | — | describe |
 | **demeter** | all | execute script | search | — | — |
 | **themis** | all | — | search | — | — |
 | **iris** | all | execute script | ferramentas explícitas de escrita | — | — |
@@ -136,16 +120,12 @@ ferramentas MCP). O acesso a `pantheon://skills` permanece sob as concessões de
 ## Detalhamento dos 5 Servidores
 
 ### 1. `pantheon-resources`
-Servidor somente-leitura que expõe metadados e esquemas do Pantheon via URIs `pantheon://`:
-- `pantheon://framework/capabilities` — Capacidades e papéis dos 8 agentes canônicos.
-- `pantheon://templates/athena-plan` — Template do plano Deepwork.
-- `pantheon://templates/themis-report` — Formato do veredito de auditoria.
-- `pantheon://memory-bank/{file}` — Leitura sob demanda dos arquivos em `.pantheon/memory-bank/`.
+Somente leitura, por URIs `pantheon://`: `routing`, `agents`, `agents/{nome}`, `skills`, `skills/{nome}`, `deepwork/{slug}` e `deepwork/{slug}/status`.
 
 ### 2. `pantheon-code-mode`
-Ambiente para execução segura e confinada de scripts de alto volume (reduz consumo de tokens ao processar grandes massas de dados via scripts isolados).
-- `execute_script` — Executa código Python ou Node.js em processo filho com timeout configurável.
-- `approve_manifest` — Registra hashes de scripts aprovados.
+Roda os scripts que você aprovou em `.pantheon/code-mode/`:
+- `execute_code_script` — Executa um script aprovado, com limite de 30 segundos (`PANTHEON_CODE_MODE_TIMEOUT` muda).
+- `approve_code_script` — Registra o hash de um script para liberar a execução.
 
 ### 3. `pantheon-memory`
 Banco SQLite local (`memory.db`) com indexação FTS5 e busca BM25 por palavras-chave:
@@ -159,7 +139,4 @@ Lida com dados efêmeros da sessão atual:
 - `goal_create`, `goal_get`, `goal_update` e `goal_done` — Metas manuais, para outros clientes MCP e para ler metas antigas. No OpenCode, use o `/goal`.
 
 ### 5. `pantheon-vision`
-Servidor de visão local que realiza análise e extração de informações de imagens e capturas de tela:
-- `vision_describe` — Descrição estruturada de interfaces e gráficos.
-- `vision_ocr` — Extração de texto de telas e diagramas.
-- `vision_analyze` — Mapeamento de componentes e hierarquia visual para o `@aphrodite`.
+Só responde que a ferramenta `vision_describe` do próprio plugin deve ser usada. Para imagens no OpenCode, veja [Visão](guides/vision.md).

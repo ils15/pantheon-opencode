@@ -35,6 +35,9 @@ import {
 
 const REPO_ROOT = process.cwd()
 
+/** `test-allowed.sh`, byte for byte as Pantheon shipped it. */
+const SHIPPED_HELPER = '#!/bin/bash\n# ---\n# allowed_args: [foo, bar]\n# ---\necho $*\n'
+
 function seedFullLegacyTarget(configDir, workspaceDir) {
   mkdirSync(join(configDir, 'plugins', 'pantheon-tui', 'dist'), { recursive: true })
   mkdirSync(join(configDir, 'agents'), { recursive: true })
@@ -61,7 +64,10 @@ function seedFullLegacyTarget(configDir, workspaceDir) {
   writeFileSync(join(configDir, 'skills', 'my-custom-skill', 'SKILL.md'), '# user skill\n')
   writeFileSync(join(configDir, 'routing.yml'), 'agents:\n  zeus:\n    tier: T1\n')
   writeFileSync(join(configDir, '.pantheon', 'install-state.json'), '{"schema_version":2}\n')
-  writeFileSync(join(configDir, '.pantheon', 'code-mode', 'compress-inline.py'), '# py\n')
+  // An exact copy of a helper Pantheon used to ship, beside a script of the user's own.
+  writeFileSync(join(configDir, '.pantheon', 'code-mode', 'test-allowed.sh'), SHIPPED_HELPER)
+  writeFileSync(join(configDir, '.pantheon', 'code-mode', 'my-report.py'), '# mine\n')
+  writeFileSync(join(configDir, '.pantheon', 'code-mode', 'manifest.json'), '{"scripts":{}}\n')
   writeFileSync(join(configDir, 'tui.json'), JSON.stringify({ plugin: ['plugins/pantheon-tui'] }))
   writeFileSync(join(configDir, 'cli.json'), JSON.stringify({ plugins: ['!plugins/pantheon-tui'] }))
 
@@ -163,7 +169,10 @@ test('exact reproducer: boot migration cleans Python MCPs, old TUI, and copied a
     assert.equal(existsSync(join(configDir, 'skills', 'memory-bank')), false)
     assert.equal(existsSync(join(configDir, 'routing.yml')), false)
     assert.equal(existsSync(join(configDir, '.pantheon', 'install-state.json')), false)
-    assert.equal(existsSync(join(configDir, '.pantheon', 'code-mode', 'compress-inline.py')), false)
+    const codeMode = join(configDir, '.pantheon', 'code-mode')
+    assert.equal(existsSync(join(codeMode, 'test-allowed.sh')), false)
+    assert.equal(existsSync(join(codeMode, 'my-report.py')), true, 'the user script stays')
+    assert.equal(existsSync(join(codeMode, 'manifest.json')), true, 'and so does its approval')
 
     // User custom assets and project files untouched
     assert.equal(existsSync(join(configDir, 'agents', 'custom-agent.md')), true)
@@ -357,6 +366,43 @@ test('cleanCopiedInstallArtifacts preserves an active standalone /src/plugin pat
     assert.deepEqual(after.plugins, [{ package: pluginDir, options: {} }])
   } finally {
     resetLegacyMigrationCacheForTests()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('the boot cleanup and the settings screen know the same shipped helpers', () => {
+  const hashes = (file) => {
+    const list = readFileSync(join(REPO_ROOT, file), 'utf8').match(
+      /SHIPPED_CODE_MODE_SHA256[^=]*= new Set\(\[([\s\S]*?)\]\)/,
+    )
+    return [...list[1].matchAll(/'([0-9a-f]{64})'/g)].map((match) => match[1]).sort()
+  }
+  const boot = hashes('src/pantheon/legacy-store-migration.mjs')
+  assert.equal(boot.length, 17)
+  assert.deepEqual(hashes('src/plugins/tui/src/legacy-audit.ts'), boot)
+})
+
+test('a project with only its own Node script keeps the manifest that approves it', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pantheon-own-script-'))
+  try {
+    const project = join(root, 'project')
+    const globalCfg = join(root, 'xdg', 'opencode')
+    const codeMode = join(project, '.pantheon', 'code-mode')
+    mkdirSync(codeMode, { recursive: true })
+    mkdirSync(globalCfg, { recursive: true })
+    writeFileSync(join(codeMode, 'report.mjs'), 'console.log(1)\n')
+    writeFileSync(join(codeMode, 'manifest.json'), '{"scripts":{"report.mjs":"x"}}\n')
+    ensureLegacyStoresMigratedOnce(project, {
+      globalConfigDir: globalCfg,
+      cleanCopiedInstallArtifacts: true,
+    })
+    const scan = tuiScanLegacyArtifacts({ workspaceDir: project, globalConfigDir: globalCfg })
+    assert.equal(existsSync(join(codeMode, 'manifest.json')), true)
+    assert.equal(
+      scan.items.some((item) => item.path.startsWith(codeMode)),
+      false,
+    )
+  } finally {
     rmSync(root, { recursive: true, force: true })
   }
 })

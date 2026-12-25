@@ -385,19 +385,8 @@ test('cross-surface parity: Node MCP bridge and native tools share one store', a
   assert.ok(ids.includes('goal-bridge'), 'bridge-written edge must be visible natively')
 })
 
-test('legacy Python entrypoints marked DEPRECATED in docs (docs-only; removal is a follow-up)', async (t) => {
-  const dir = makeWorkspace(t)
-  assert.ok(dir)
-  const memoryMd = readFileSync(join(ROOT, 'docs/MEMORY.md'), 'utf8')
-  const mcpMd = readFileSync(join(ROOT, 'docs/MCP.md'), 'utf8')
-  assert.match(memoryMd, /DEPRECATED/i)
-  assert.match(mcpMd, /DEPRECATED/i)
-  // The unified store is documented as one SQLite WAL store.
-  assert.match(memoryMd, /memory\.db/)
-  // Python sources are NOT deleted in this PR (removal is a follow-up).
-  assert.ok(existsSync(join(ROOT, 'src/mcp/mcp_persistence.py')))
-  assert.ok(existsSync(join(ROOT, 'src/mcp/memory_mcp.py')))
-  // Sanity: MCP server script still parses (deprecation notes did not break it).
+test('docs describe one SQLite store, and the MCP server script parses', () => {
+  assert.match(readFileSync(join(ROOT, 'docs/MEMORY.md'), 'utf8'), /memory\.db/)
   const check = spawnSync(process.execPath, ['--check', MCP_SERVER_SCRIPT], {
     cwd: ROOT,
     encoding: 'utf8',

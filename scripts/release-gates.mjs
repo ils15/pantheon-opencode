@@ -82,7 +82,6 @@ const DEFAULT_MATRIX = [
 const REQUIRED_TARBALL_PAYLOAD = [
   'package/package.json',
   'package/plugin.json',
-  'package/pyproject.toml',
   // The plugin export target and its directory shim (the registered entry).
   'package/src/plugin.ts',
   'package/src/plugin/index.ts',
@@ -101,7 +100,7 @@ const REQUIRED_TARBALL_PAYLOAD = [
   'package/src/plugin/index.js',
   'package/scripts/postinstall.mjs',
   'package/scripts/doctor.mjs',
-  'package/.pantheon/code-mode/compress-inline.py',
+  'package/scripts/heuristic-scan.mjs',
 ]
 
 function usage(message) {

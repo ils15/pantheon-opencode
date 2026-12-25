@@ -51,7 +51,6 @@ bash scripts/test-opencode-sandbox.sh --prepare && bash scripts/test-opencode-sa
 |---|---|---|
 | **OpenCode** | `2.x` | O host que carrega o plugin. OpenCode 1.x não é suportado. |
 | **Node.js** | `>=26.3.0` | O bundle do plugin, o tooling e a TUI rodam em Node. Declarado em `package.json` (`engines.node`) e aplicado por `scripts/node-engine-policy.mjs`. |
-| **Python** | `3.11+` *(opcional)* | Os servidores MCP locais em Python. Nada os registra por você — veja [MCP](MCP.md). |
 | **Git** | recente *(opcional)* | Estado de git na TUI e fluxos de worktree. |
 
 - **Quebrado conhecido:** o OpenCode 2.0.22 não expõe `ctx.permission.assert`. A

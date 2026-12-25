@@ -36,6 +36,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **delegation** — a merged worker branch has its checks repeated on the merged files, and a failure undoes the merge
 - **models** — plugin option `fallback_models`: a session goes on with your reserve model when its own is out of quota or down; off by default
 - **github** — `pantheon_pr_feedback` reads the failing checks and open comments of a pull request and says which agent fixes each part
+- **bench** — `bench/bin/compare.mjs` compares the team with a single agent on ten checked tasks, under a spending cap
 - **bench** — `bench/bin/context-cost.mjs` measures each agent's request on a real host, with no paid call
 
 ### Changed
@@ -63,6 +64,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **deps** — js-yaml 5.6.1 and tsdown 0.23.11, and the last GitHub Action used by tag is pinned by commit
 
 ### Removed
+- **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 - **commands** — `/pantheon-focus` and the `goal_*` tools: use OpenCode's `/goal`; saved goals stay readable through the MCP server
 - **commands** — `/pantheon-model` and `pantheon_model`: use the Models tab, or `agents.<id>.model` in `opencode.json`
 - **plugin** — `pantheon_worktree`: OpenCode creates, lists and removes worktrees itself
@@ -71,6 +73,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **delegation** — the unused background job board, its `.pantheon/board/state.json` file and the wait-cycle detector nothing fed
 
 ### Fixed
+- **plugin** — the cleanup of old files could delete your own scripts in `.pantheon/code-mode/`; now only Pantheon's old copies go
+- **plugin** — moving old Python data could fail on a saved checkpoint and then delete that database, goals included; now it is read, and one that cannot be is kept
+- **commands** — `/pantheon-audit` could not find its quick scan on most installs; now the plugin gives its exact path
 - **permissions** — the `edit: deny` of `@zeus`, `@athena`, `@themis` and `@iris` never reached the host, so they could edit any file
 - **plugin** — a `read` of over 200 lines reached the agent as 60, even for a range it asked for; now it gets the page
 - **plugin** — long `grep`, `glob` and `webfetch` results are no longer cut below OpenCode's own limits
@@ -180,6 +185,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **memory** — `memory_search` skips Portuguese function words and matches short words exactly, so common words no longer flood the results
 
 ### Removed
+- **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 - **plugin** — the goal loop (`options.goal_loop`, now ignored): nothing ever started it. Use OpenCode's `/goal <objective>`; the `goal_*` tools stay
 - **plugin** — the idle todo enforcer and `PANTHEON_TODO_ENFORCER`: OpenCode 2.x lacks the session methods it needed
 - **tui** — the auto-continue, persisted-goals and idle-todo rows in `/pantheon-settings`
@@ -246,6 +252,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **agents** — `hermes` still works as a hidden alias and in saved models, ledger, strategy history and task rules; it is removed in 3.0
 
 ### Removed
+- **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 - **pantheon** — 17 modules that nothing in the package ever called, among them best-of-N, tiered council and its `counselor` role, A2A, SWE-eval and route validation
 - **tui** — cockpit and About rows that existed only for those modules: best-of-n, counsel receipts, teamwork messages, A2A and SWE-eval
 - **docs** — the mandatory route guarantees in ROUTE-VALIDATION.md, which no code path enforced
@@ -355,6 +362,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **release** — add OpenCode `2.6.0` boundary to `scripts/release-gates.mjs` and require the Psychoscript GUI files in the tarball payload
 
 ### Removed
+- **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 - **gui** — remove legacy Electron/SolidJS GUI bundle (`src/plugins/tui/src/gui.tsx`, `tsdown.gui.config.ts`, `tsconfig.gui.json`, `dist/gui-experimental.cjs`)
 
 ### Fixed
@@ -469,6 +477,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **optimize** — `scripts/optimize.mjs` no longer advertises the retired `pantheon-opencode optimize` CLI in its header
 
 ### Removed
+- **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 - **install-guard** — removed the dead `hostGate` surface; the guard returns `hostVersion`, `reasons`, and the `host-version-unknown` marker
 
 ### Fixed
@@ -547,6 +556,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **plugin** — `board-transitions` now states the decision (the board is not a scheduler; recurring work belongs to the host) instead of implying a pending feature
 
 ### Removed
+- **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 - **schema** — deleted `pantheon.schema.json` and dropped it from `package.json#files`
 - **prompts** — deleted `prompts/dynamic/agora-generated.txt` and `prompts/dynamic/orchestrate-generated.txt`
 - **step-ledger** — removed the deprecated `writeStepLedger` alias; write through `updateStepLedger`
@@ -623,6 +633,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **docs** — rewrote `README.md` / `README.pt-BR.md` as product landing pages with comparison table and screenshots, and reorganized `mkdocs.yml` into a 10-stage progressive journey
 
 ### Removed
+- **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 - **commands** — removed `/pantheon-consolidate`, `/pantheon-updates`, `/pantheon-whats-new` (`/whats-new`), and `/dispatch` (`/pantheon-dispatch`)
 
 ### Fixed
@@ -835,6 +846,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **docs** — updated `README.md`, `README.pt-BR.md`, `ROADMAP.md`, `docs/`, and `wiki/` with complete v2.2.0 architecture, 30 tools, Cockpit guides, and live TUI screenshots.
 
 ### Removed
+- **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 
 - **tui** — removed the placeholder `Quotas & Spend` (`Cotas & Gastos`) tab from `/pantheon-settings`.
 
@@ -1220,6 +1232,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **agents** — distilled system prompts for Talos and Apollo stripping generic MCP governance to maximize fast-path throughput.
 
 ### Removed
+- **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 
 - **cli** — remove obsolete V1 legacy wizard documentation and comments in `model-command.ts`.
 
@@ -1323,6 +1336,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **OpenCode V1 contract (1.19.x)** — supported through this release, deprecated afterward: the next minor targets OpenCode 2.x only.
 
 ### Removed
+- **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 
 - **The lexical skills prefilter** — replaced by the full-catalog offer (the filter dropped the exact skill the state described).
 - **The Console Jev free-variant route** and the legacy PR+SHA beta-version scheme.
@@ -1371,6 +1385,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **council** — Assertive synthesis protocol with Domain Authority precedence and JEV arbitration.
 
 ### Removed
+- **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 
 - 💥 **host** — Removed OpenCode V1 runtime contract, shims, and legacy bridge per ADR-0014.
 - **install** — Removed interactive init wizard in favor of one-shot preview and /pantheon-settings configuration.
@@ -1545,6 +1560,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **vision** — temp-dir reconciliation: restart orphans in `pantheon-vision` become visible to the LRU disk cap again, and crash strays (`.tmp-<pid>`) are swept age-guarded
 
 ### Removed
+- **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 
 - **plugin** — the OpenCode V1 contract (1.19.x hosts): V1 plugin, bridge, hooks, goal-loop lifecycle, tool-ceiling, presets application
 - **validate** — the v1-permission canary proofs and the dual-generation test branches
@@ -1781,6 +1797,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [v1.6.3-beta.2] - 2026-11-04
 
 ### Removed
+- **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 
 - **routing** — The Console Jev **free variant** route (`opencode-console-jev-free` / `jev-1.13-free`) is removed from the matrix, the wizard, and the ledger: the free tier is rate-limited hard enough to 429 mid-work (field-measured), which is exactly the failure mode a decision route must not have. Existing configs selecting it degrade to skip with a fix hint pointing at the Zen-credited route (`OPENCODE_API_KEY`) or the TypeSafe direct route.
 
@@ -1813,6 +1830,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **install** — `--opencode-version v1` keeps its deprecation warning on this line; Pantheon 2.0 refuses it outright.
 
 ### Removed
+- **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 
 - **tui** — The native `/quota` panel, the sidebar quota block, usage history, go-key diagnostics, and the `pantheon.quota` RPC; see the community replacement below.
 - **tui** — `/quota-go-check` and the undocumented `PANTHEON_TRUSTED_BL_EXECUTABLE` env var.
@@ -2031,6 +2049,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **install** — Existing native V2 permission arrays remain authoritative; legacy defaults are seeded only when no V2 array exists.
 
 ### Removed
+- **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 
 - **plugin** — Removed ambient V2 memory injection and its debug environment variable; the legacy `memory_injection` option is ignored if preserved in an existing config.
 
@@ -2062,6 +2081,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Deprecated
 
 ### Removed
+- **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 
 ## [v1.6.0] - 2026-10-22
 
@@ -2092,6 +2112,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 **Upgrade required:** `npm install -g pantheon-opencode@beta && pantheon-opencode update` — see [UPGRADING.md](docs/UPGRADING.md).
 
 ### Removed
+- **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 
 - Twelve Persistence KV and context-management tools are unregistered; checkpoints and manual goals remain.
 - The legacy vector/embedding memory path is removed; SQLite FTS5/BM25 search and the `code_*` tools remain.

@@ -22,19 +22,34 @@ the first request. OpenCode alone is 6,372.
 
 | Agent | 2.12.0 | Now | Change |
 |---|---:|---:|---:|
-| `@zeus` | 13,232 | 12,673 | -4% |
-| `@athena` | 10,283 | 6,953 | -32% |
-| `@apollo` | 7,874 | 4,008 | -49% |
-| `@brontes` | 10,368 | 8,133 | -22% |
-| `@aphrodite` | 9,611 | 7,876 | -18% |
-| `@demeter` | 8,991 | 6,220 | -31% |
-| `@themis` | 10,636 | 7,198 | -32% |
-| `@iris` | 8,310 | 5,513 | -34% |
+| `@zeus` | 13,232 | 12,332 | -7% |
+| `@athena` | 10,283 | 6,832 | -34% |
+| `@apollo` | 7,874 | 3,884 | -51% |
+| `@brontes` | 10,368 | 7,864 | -24% |
+| `@aphrodite` | 9,611 | 7,664 | -20% |
+| `@demeter` | 8,991 | 6,153 | -32% |
+| `@themis` | 10,636 | 7,022 | -34% |
+| `@iris` | 8,310 | 5,324 | -36% |
 
 An agent called by another one also loses the `question` tool, and `@athena` and
 `@brontes` the `subagent` tool: a child neither delegates nor asks you. Without `question`
 each child request is about 245 tokens smaller (o200k tokenizer). Each request stays an exact prefix of the next one, so
 the provider's prompt cache keeps working; the script fails when it does not.
+
+## Does the team earn its cost?
+
+`bench/bin/compare.mjs` runs ten small tasks (edits, backend, screen, data, three layers at
+once, investigation, review) on several setups with the same model, judges each result by
+running it, and reports how many passed, the cost per task that passed, and the time.
+
+```sh
+node bench/bin/compare.mjs --model <provider/model> --max-usd 10 --arm team=. --arm single=none
+```
+
+**It calls paid models** with the account your `opencode` is signed in to, so it needs
+`--max-usd` and does not start another run that could pass it; the request in flight when the
+cap is reached is still charged. `--plan` lists the runs without calling anything. No result is
+published here yet.
 
 ## What a read returns
 
@@ -63,9 +78,8 @@ picks what to load per task instead of carrying everything always.
 
 | Cost | Number | Note |
 | --- | --- | --- |
-| `fastmcp` import per server (legacy Python) | 0.5–0.8 s | Paid once per host session at server spawn (5 servers ⇒ ~2.5–4 s of Python imports at startup); per-CALL costs are sqlite-local and fast. Startup parallelization is host-side. |
+| Each registered server | about 52 MB of memory | One Node process per entry (measured on Node 26.4, Linux). |
 | Memory search | FTS5 (BM25) | SQLite-side keyword search with freshness decay; the vector pipeline (sqlite-vec + fastembed) is documented as not active — no embedding fallback exists, so storage shape matters (see MEMORY.md). |
-| Vision deps | heavy (legacy Python only) | The legacy Python vision server needs its deps in a manual venv (`src/mcp/requirements-mcp.txt`); the Node bridge vision server needs no Python deps. |
 
 Improvement queue (deliberately not done): an embeddings pipeline for memory
 (needs model + storage decisions), and host-side server warm-start. Neither is

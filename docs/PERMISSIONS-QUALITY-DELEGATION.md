@@ -67,7 +67,7 @@ The quality gate spans three distinct layers that must not be conflated:
 3. **Remaining limitations** (what is *not* guaranteed for every delivery):
    - **No universal reviewer-invocation gate:** no global pre-merge or pre-delivery hook in this repository forces `@themis` to be invoked on every sensitive change. If a workflow skips calling `@themis`, nothing blocks the delivery automatically.
    - **Tool-level vs delivery-level verification:** `pantheon_review_verdict` validates its own enum and summary; it does **not** automatically verify git diff hashes or test receipts unless a caller/coordinator invokes `reconcileReviewVerdict` (or equivalent revision/evidence checks).
-   - **Advisory scanner:** `scripts/themis_heuristic_scan.py` is run by hand from `pantheon-audit` and cannot block a change.
+   - **Advisory scanner:** `scripts/heuristic-scan.mjs` is run by hand from `pantheon-audit` and cannot block a change.
 
 > **Historical note:** Earlier revisions of this guide stated that no code in this repository read a review verdict. That is no longer true: `pantheon_review_verdict`, `strategy-store.ts`, `ephemeral-worker.ts`, `review-lenses.ts`, and `verdict-contract.ts` all process verdicts. What remains prompt-level is *invoking* the reviewer consistently on every risk-qualifying change.
 
@@ -80,7 +80,7 @@ failing-closed gates, but they are not the reviewer:
 | A child session may not delegate again | same guard, child-session branch; the permission hook also checks `parentID` | [`src/pantheon/delegation-enforce.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts) |
 | Caller/target delegation matrix | the permission hook, when the host exposes it (see [§3.5](#35-what-you-can-rely-on-at-runtime)) | [`src/pantheon/delegation-enforce.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts) |
 | The orchestrator's source-read policy denies checked source targets | `zeusReadGuard` throws for denied targets | [`src/pantheon/delegation-enforce.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts), fed by the agent of the `execute.before` event ([`src/plugin.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts)) |
-| Code-mode scripts must be approved | SHA-256 manifest, opt-in | [`src/mcp/code_mode.py`](https://github.com/ils15/pantheon-opencode/blob/main/src/mcp/code_mode.py) via `approve_code_script` |
+| Code-mode scripts must be approved | SHA-256 manifest, opt-in | [`src/mcp/pantheon-mcp-server.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/src/mcp/pantheon-mcp-server.mjs) via `approve_code_script` |
 | Routing/frontmatter consistency | repo validator script | `scripts/validate-routing.mjs` |
 | Secrets | pre-commit gitleaks + CI scan | `.pre-commit-config.yaml:7` |
 
@@ -111,13 +111,13 @@ every pull request**, and a failing check fails the job. The residue is the trig
 list: the workflow has no `push:` trigger, so a commit pushed straight to `main` is
 ungated. Verified 2026-10-04 at `80bac52`.
 
-**Not enforced as a general review contract.** The repository has focused 80% gates
-for Python MCP code and the TypeScript plugin, but they do not guarantee that the
+**Not enforced as a general review contract.** The repository has a focused coverage gate
+for the TypeScript plugin, but it does not guarantee that the
 reviewer runs on every risk-qualifying change. While `pantheon_review_verdict` and
 `verdict-contract.ts` handle structured verdict validation, `BLOCK` remediation, and
 fail-closed reconciliation, invoking IntentGate, post-delegation review, and deprecation
 audits remains a prompt-level contract. The broad Node coverage command is report-only;
-the focused gates are separate CI jobs.
+the focused gate is a separate CI job.
 
 **Orchestrator control boundary.** When `pantheon_review_verdict` records `BLOCK` in
 autonomous mode, it emits `'review:verdict'` and can trigger up to 2 synthetic
@@ -826,7 +826,7 @@ layers themselves are described in section 2.
 | INSTALLATION's permission example vs the host's form | Write `{action, resource, effect}` yourself; no converter normalises anything. |
 | Orchestrator depth counter vs session hierarchy | The plugin's parent-child hierarchy is the enforced mechanism. |
 | `AGENTS.global.md` role table vs canonical agents | The table is a generator string, not rendered. |
-| Broad coverage report vs focused gates | The broad report is report-only; Python MCP and the plugin have separate 80% gates. |
+| Broad coverage report vs focused gates | The broad report is report-only; the plugin has its own gate. |
 | `permission.mcp.*` vs what the host evaluates | The host evaluates `<server>_<tool>`/`<server>_*`; the old key is inert and nothing translates it. |
 
 ## 5. Open questions and known issues

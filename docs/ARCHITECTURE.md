@@ -171,23 +171,11 @@ grants; namespaces are organizational filters, not access-control boundaries.
 
 ## MCP entrypoints
 
-Five local Python stdio servers ship with the package. Each entrypoint is a real
-script, not a shared `server.py`:
-
-| Server | Entrypoint |
-|---|---|
-| `pantheon-resources` | `scripts/mcp_resources.py` |
-| `pantheon-code-mode` | `scripts/code_mode.py` |
-| `pantheon-memory` | `scripts/memory_mcp.py` |
-| `pantheon-persistence` | `scripts/mcp_persistence.py` |
-| `pantheon-vision` | `src/mcp/pantheon_vision.py` |
-
-The entrypoints were renamed away from the shared `*_server.py` token; the
-stale → current basename map is `MCP_ENTRYPOINT_RENAMES` in
-`scripts/install/config-migration.mjs`. Pantheon does **not** register these
-servers: no plugin code writes `mcp` configuration and the old `install-mcp.mjs`
-helper is gone, so registration is manual. Setup, allowlists, and the manual
-path are in [MCP](MCP.md).
+One Node server ships with the package, `src/mcp/pantheon-mcp-server.mjs`. Its `--server`
+argument picks what it serves: `pantheon-resources`, `pantheon-code-mode`,
+`pantheon-memory`, `pantheon-persistence`, `pantheon-vision` or `all`. Pantheon does **not**
+register it: add it to your `mcp` configuration if you want it. Setup and allowlists
+are in [MCP](MCP.md).
 
 ## Design principles
 

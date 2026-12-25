@@ -8,6 +8,7 @@
  * @module pantheon/legacy-store-migration
  */
 
+import { createHash } from 'node:crypto'
 import {
   chmodSync,
   existsSync,
@@ -93,6 +94,24 @@ function sameFileOrPath(a, b) {
   }
 }
 
+/**
+ * A store that could not be read is never deleted: it moves to `<name>.unmigrated`, with its
+ * sidecars, so the data is still there and the next start does not try the same file again.
+ */
+function setAsideUnreadableStore(filePath, setAside, dryRun = false) {
+  let target = `${filePath}.unmigrated`
+  if (existsSync(target)) target = `${filePath}.${Date.now()}.unmigrated`
+  if (!dryRun) {
+    for (const suffix of ['', '-wal', '-journal']) {
+      if (existsSync(`${filePath}${suffix}`)) {
+        renameSync(`${filePath}${suffix}`, `${target}${suffix}`)
+      }
+    }
+    rmSync(`${filePath}-shm`, { force: true })
+  }
+  setAside.push(target)
+}
+
 function removeFileAndSqliteSidecars(filePath, deleted, dryRun = false) {
   const dir = dirname(filePath)
   const base = filePath.slice(dir.length + 1)
@@ -176,6 +195,35 @@ const LEGACY_PYTHON_RUNTIME_SCRIPTS = [
   'themis_heuristic_scan.py',
   'scrub-secrets.py',
 ]
+
+/**
+ * SHA-256 of every helper script Pantheon once copied into `.pantheon/code-mode/`.
+ * The folder also holds the user's own approved scripts, so only an exact copy
+ * is cleaned up.
+ */
+export const SHIPPED_CODE_MODE_SHA256 = new Set([
+  '083ecc446cfe281be8f4aaca678eb2ae93adcbfef165f1746fb5bd364778f9d1',
+  '11088a722642d022e5e2ebad78292db4aa4803087b32e261b6eb069e9b991c48',
+  '487b4e3525ba03102fab1cd6283bb95d7489cd1848c72cf875884ac88b448ff7',
+  '55d8b580983c2b4b27cad7d1c0ae1ba0c238ae53d2114b14c6b236b421c8ba6d',
+  '5b07e7c6c309e1db5c63f1f409eeb300a446bb9598899d94fdb13d94b56eb5f1',
+  '5fb410143bf62ed7d7c912805b00ae79171127b1b8ff0825db0eb4bf03b595a8',
+  '6ea48a044451e5938e28fcb709368a7249a7d1b42615b190e40682ad26d4d1f9',
+  '723b116490044ffb403092c74b6bb94ee37330fecf453241f4cca22977ae8cdf',
+  '7fce84c8dc5a9d25d441a4cb59549a2731910e72d6ef82df45ac5ca6ea66c729',
+  '8c52919eae450147742553f11faa347644c9e79f7acffa2fcc4452a5ed294a0a',
+  '9f4d7868ca9688769aad70dadb2a524dd8bee584c347c898fcc98e8ffe766680',
+  'a82bca59d3c7a8b7c2b273622dc89762bd6a02e155629567a6c5b9aab4b92761',
+  'b70f6667ba287622d6353ada2612c7f2fb70d4ee170d456ecd7ee2b6ead891aa',
+  'b98c6d13e602ec9cbeb2891dd6143d608eb4fed46a73b51c9cf42b4427e14ecf',
+  'c8b781f4d96f18e64a40a5599485194c3df33e17fb58b3c3a0b8136fc0859ee8',
+  'd3185cef07ff8b57d5a98d6c06a5b71504186ad2112fdb5a1ff48b0214d9cd3c',
+  'de2641a4da0f26e9653f320d44763e5b5ed698cf9c701c103c5c82f91175376f',
+])
+
+function fileSha256(path) {
+  return createHash('sha256').update(readFileSync(path)).digest('hex')
+}
 
 function isPlainObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
@@ -382,9 +430,9 @@ function isPantheonMcpServer(name, entry) {
   )
 }
 
-function classifyPantheonMcpEntry(name, entry, configDir, options = {}) {
+function classifyPantheonMcpEntry(name, entry, configDir) {
   if (!isPantheonMcpServer(name, entry) || !isPlainObject(entry)) {
-    return { remove: false, isPython: false, isWorkingPython: false }
+    return { remove: false, isPython: false }
   }
   const cmdList = Array.isArray(entry.command)
     ? entry.command.filter((x) => typeof x === 'string')
@@ -417,10 +465,7 @@ function classifyPantheonMcpEntry(name, entry, configDir, options = {}) {
   const isLocal = entry.type === 'local' || entry.type === 'stdio' || entry.type === undefined
   const isBrokenLocal = isLocal && (hasMissingExe || hasMissingScript)
 
-  if (options.preserveWorkingPythonMcp && isPython && !isBrokenLocal) {
-    return { remove: false, isPython: true, isWorkingPython: true }
-  }
-  return { remove: isPython || isBrokenLocal, isPython, isWorkingPython: false }
+  return { remove: isPython || isBrokenLocal, isPython }
 }
 
 function getPluginRefString(entry) {
@@ -552,10 +597,8 @@ function classifyLegacyPluginEntry(
 function isRepoSourceRoot(dirPath) {
   return (
     existsSync(join(dirPath, 'package.json')) &&
-    ((existsSync(join(dirPath, 'src', 'mcp', 'code_mode.py')) &&
-      existsSync(join(dirPath, 'src', 'plugin.ts'))) ||
-      (existsSync(join(dirPath, 'src', 'plugin.ts')) &&
-        existsSync(join(dirPath, 'src', 'agents', 'roster.json'))))
+    existsSync(join(dirPath, 'src', 'plugin.ts')) &&
+    existsSync(join(dirPath, 'src', 'agents', 'roster.json'))
   )
 }
 
@@ -622,22 +665,19 @@ function inspectConfigFileLegacyItems(filePath, configDir, options = {}) {
 
   const isTuiConfig = basename(filePath) === 'tui.json' || basename(filePath) === 'cli.json'
   const legacyMcps = []
-  let hasWorkingPythonMcp = false
 
   if (!isTuiConfig && isPlainObject(parsed.mcp)) {
     const servers = isPlainObject(parsed.mcp.servers) ? parsed.mcp.servers : null
     if (servers) {
       for (const [name, entry] of Object.entries(servers)) {
-        const res = classifyPantheonMcpEntry(name, entry, configDir, options)
+        const res = classifyPantheonMcpEntry(name, entry, configDir)
         if (res.remove) legacyMcps.push({ layout: 'v2', name, isPython: res.isPython })
-        else if (res.isWorkingPython) hasWorkingPythonMcp = true
       }
     }
     for (const [name, entry] of Object.entries(parsed.mcp)) {
       if (servers && name === 'servers') continue
-      const res = classifyPantheonMcpEntry(name, entry, configDir, options)
+      const res = classifyPantheonMcpEntry(name, entry, configDir)
       if (res.remove) legacyMcps.push({ layout: 'v1', name, isPython: res.isPython })
-      else if (res.isWorkingPython) hasWorkingPythonMcp = true
     }
   }
 
@@ -720,7 +760,6 @@ function inspectConfigFileLegacyItems(filePath, configDir, options = {}) {
     legacyMcps,
     legacyPlugins,
     hasNpmNativePlugin,
-    hasWorkingPythonMcp,
   }
 }
 
@@ -896,7 +935,6 @@ function inspectAndCleanLegacyConfigs(root, options = {}) {
   const isGlobalConfig = options.isGlobalConfig === true
   const configDirs = collectConfigDirsForRoot(root, isGlobalConfig)
   const inspectedFiles = []
-  let hasWorkingPythonMcp = false
   let hasNpmNativePlugin = options.cleanCopiedInstallArtifacts === true
   const cleanedConfigTags = []
 
@@ -909,18 +947,11 @@ function inspectAndCleanLegacyConfigs(root, options = {}) {
     const resolved = resolve(filePath)
     if (seenFiles.has(resolved)) return
     seenFiles.add(resolved)
-    const preserveWorkingPythonMcp =
-      options.preserveWorkingPythonMcp ??
-      (hasNpmNativePlugin || options.cleanCopiedInstallArtifacts === true
-        ? false
-        : process.env.PANTHEON_USE_PYTHON_MCP === '1')
     const info = inspectConfigFileLegacyItems(resolved, dir, {
-      preserveWorkingPythonMcp,
       forceNativePluginActive: hasNpmNativePlugin,
     })
     if (!info) return
     inspectedFiles.push({ ...info, configDir: dir, isConfigScope })
-    if (info.hasWorkingPythonMcp) hasWorkingPythonMcp = true
     if (info.hasNpmNativePlugin) hasNpmNativePlugin = true
     if (info.legacyMcps.length > 0 || info.legacyPlugins.length > 0) {
       const changed = cleanConfigFileInPlace(info, root, dryRun)
@@ -949,7 +980,6 @@ function inspectAndCleanLegacyConfigs(root, options = {}) {
   return {
     configDirs,
     inspectedFiles,
-    hasWorkingPythonMcp,
     hasNpmNativePlugin,
     cleanedConfigTags,
   }
@@ -977,12 +1007,9 @@ function hasPendingLegacyFiles(rootDir, isGlobalConfig = false) {
   ]
   if (checks.some((p) => existsSync(p))) return true
 
-  const preserveWorkingPythonMcp = process.env.PANTHEON_USE_PYTHON_MCP === '1'
   for (const { dir, isConfigScope } of collectConfigDirsForRoot(rootDir, isGlobalConfig)) {
     for (const fileName of ['opencode.json', 'opencode.jsonc', 'tui.json', 'cli.json']) {
-      const info = inspectConfigFileLegacyItems(join(dir, fileName), dir, {
-        preserveWorkingPythonMcp,
-      })
+      const info = inspectConfigFileLegacyItems(join(dir, fileName), dir)
       if (info && (info.legacyMcps.length > 0 || info.legacyPlugins.length > 0)) return true
     }
     if (isConfigScope) {
@@ -1000,10 +1027,8 @@ function hasPendingLegacyFiles(rootDir, isGlobalConfig = false) {
         if (existsSync(join(dir, 'command', cmdFile))) return true
       }
       if (inspectConfigAgentsFiles(dir).length > 0) return true
-      if (!preserveWorkingPythonMcp) {
-        for (const py of LEGACY_PYTHON_RUNTIME_SCRIPTS) {
-          if (existsSync(join(dir, 'scripts', py))) return true
-        }
+      for (const py of LEGACY_PYTHON_RUNTIME_SCRIPTS) {
+        if (existsSync(join(dir, 'scripts', py))) return true
       }
     }
   }
@@ -1069,6 +1094,7 @@ export function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
   let contextsMigrated = 0
   let goalsMigrated = 0
   const staleFilesDeleted = []
+  const storesSetAside = []
 
   if (root === '/' || !existsSync(root)) {
     return {
@@ -1078,6 +1104,7 @@ export function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
       contextsMigrated,
       goalsMigrated,
       staleFilesDeleted,
+      storesSetAside,
     }
   }
 
@@ -1089,7 +1116,6 @@ export function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
       const globalReport = migrateLegacyStoresAndPurgeStale(globalRoot, {
         dryRun,
         isGlobalConfig: true,
-        preserveWorkingPythonMcp: options.preserveWorkingPythonMcp,
         cleanCopiedInstallArtifacts: options.cleanCopiedInstallArtifacts,
       })
       memoriesMigrated += globalReport.memoriesMigrated
@@ -1098,6 +1124,7 @@ export function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
       contextsMigrated += globalReport.contextsMigrated
       goalsMigrated += globalReport.goalsMigrated
       staleFilesDeleted.push(...globalReport.staleFilesDeleted)
+      storesSetAside.push(...globalReport.storesSetAside)
       globalCanonicalMemDb = join(globalRoot, '.pantheon', 'memory', 'memory.db')
     }
   }
@@ -1107,7 +1134,6 @@ export function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
   const configCleanup = inspectAndCleanLegacyConfigs(root, {
     dryRun,
     isGlobalConfig: options.isGlobalConfig === true,
-    preserveWorkingPythonMcp: options.preserveWorkingPythonMcp,
     cleanCopiedInstallArtifacts: options.cleanCopiedInstallArtifacts,
   })
   for (const tag of configCleanup.cleanedConfigTags) {
@@ -1177,6 +1203,7 @@ export function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
 
       for (const candidate of existingLegacyMemDbs) {
         let srcDb = null
+        let readable = true
         try {
           srcDb = new DatabaseSync(candidate.path, { readOnly: true })
           try {
@@ -1196,16 +1223,19 @@ export function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
             const hasMeta = colNames.has('metadata')
             const hasCreated = colNames.has('created_at')
 
+            // The Python server allowed an entry without a key.
+            const rowKey = colNames.has('id')
+              ? "COALESCE(NULLIF(trim(key), ''), 'memory-' || id)"
+              : 'key'
             const selectSql = `
               SELECT
                 namespace,
-                key,
+                ${rowKey} AS key,
                 value,
                 ${hasMeta ? 'metadata' : 'NULL AS metadata'},
                 ${hasCreated ? 'created_at' : `'${nowIso}' AS created_at`},
                 ${hasExpires ? 'expires_at' : 'NULL AS expires_at'}
               FROM memories
-              WHERE key IS NOT NULL AND trim(key) != ''
             `
             const rows = srcDb.prepare(selectSql).all()
 
@@ -1260,7 +1290,7 @@ export function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
             }
           }
         } catch {
-          /* corrupted legacy db — will still be cleaned up below */
+          readable = false
         } finally {
           try {
             srcDb?.close()
@@ -1269,7 +1299,9 @@ export function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
           }
         }
 
-        if (candidate.deleteAfter) {
+        if (candidate.deleteAfter && !readable) {
+          setAsideUnreadableStore(candidate.path, storesSetAside, dryRun)
+        } else if (candidate.deleteAfter) {
           removeFileAndSqliteSidecars(candidate.path, staleFilesDeleted, dryRun)
           removeEmptyDirIfPossible(dirname(candidate.path), staleFilesDeleted, dryRun)
         }
@@ -1386,6 +1418,7 @@ export function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
     seenPersistenceDbs.add(real)
 
     let pDb = null
+    let readable = true
     try {
       pDb = new DatabaseSync(dbPath, { readOnly: true })
 
@@ -1412,8 +1445,9 @@ export function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
                ${hasDeleted ? 'deleted_at' : 'NULL AS deleted_at'},
                ${hasCreated ? 'created_at' : `'${nowIso}' AS created_at`},
                ${hasUpdated ? 'updated_at' : `'${nowIso}' AS updated_at`},
-               ${hasRevision ? 'revision' : 'NULL AS revision'}
-             FROM kv_store`,
+               ${hasRevision ? 'CAST(revision AS TEXT)' : 'NULL'} AS revision
+             FROM kv_store
+             ${hasUpdated ? 'ORDER BY updated_at DESC' : ''}`,
           )
           .all()
 
@@ -1423,8 +1457,9 @@ export function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
           if (exp && exp <= nowIso) continue
 
           const rawNs = String(row.namespace ?? 'checkpoints').trim() || 'checkpoints'
-          const safeNs = toSafeSegment(rawNs, 'checkpoints')
-          const safeKey = toSafeSegment(row.key, '')
+          // Windows does not allow `:` in a folder or file name.
+          const safeNs = toSafeSegment(rawNs.replaceAll(':', '_'), 'checkpoints')
+          const safeKey = toSafeSegment(String(row.key ?? '').replaceAll(':', '_'), '')
           if (!safeKey) continue
 
           const valueStr = String(row.value ?? '')
@@ -1437,20 +1472,31 @@ export function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
             created_at: typeof row.created_at === 'string' ? row.created_at : nowIso,
             updated_at: typeof row.updated_at === 'string' ? row.updated_at : nowIso,
             ...(exp ? { expires_at: exp } : {}),
-            ...(typeof row.revision === 'number' ? { revision: row.revision } : {}),
+            // Nanoseconds: too large for a number, so it stays text.
+            ...(typeof row.revision === 'string' ? { revision: row.revision } : {}),
           }
 
-          const targetNamespaces = safeNs === 'context' ? ['context', 'checkpoints'] : [safeNs]
+          // The Python server kept a checkpoint as `checkpoint:<task>:<session>` / `latest`;
+          // `context_get` looks it up by session.
+          const session =
+            safeKey === 'latest' ? /^checkpoint:.+:([^:]+)$/.exec(rawNs)?.[1] : undefined
+          const targets = [[safeNs, safeKey]]
+          if (safeNs === 'context') targets.push(['checkpoints', safeKey])
+          if (session) targets.push(['checkpoints', toSafeSegment(session, safeKey)])
           let wroteAny = false
-          for (const targetNs of targetNamespaces) {
+          for (const [targetNs, targetKey] of targets) {
             const nsDir = join(canonicalPersistenceDir, targetNs)
-            const outFile = join(nsDir, `${safeKey}.json`)
+            const outFile = join(nsDir, `${targetKey}.json`)
             if (!existsSync(outFile)) {
               if (!dryRun) {
                 mkdirSync(nsDir, { recursive: true })
                 writeFileSync(
                   outFile,
-                  JSON.stringify({ ...record, namespace: targetNs }, null, 2),
+                  JSON.stringify(
+                    { ...record, session_id: targetKey, key: targetKey, namespace: targetNs },
+                    null,
+                    2,
+                  ),
                   'utf8',
                 )
               }
@@ -1512,7 +1558,7 @@ export function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
         }
       }
     } catch {
-      /* unreadable legacy SQLite persistence db — remove below */
+      readable = false
     } finally {
       try {
         pDb?.close()
@@ -1521,6 +1567,10 @@ export function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
       }
     }
 
+    if (!readable) {
+      setAsideUnreadableStore(dbPath, storesSetAside, dryRun)
+      continue
+    }
     removeFileAndSqliteSidecars(dbPath, staleFilesDeleted, dryRun)
     const parentDir = dirname(dbPath)
     if (parentDir !== canonicalPersistenceDir) {
@@ -1694,51 +1744,48 @@ export function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
     }
   }
 
-  // Purge obsolete Python MCP scripts, requirements-vision.txt, and OpenCode config .venv
-  // when no active Python MCP configuration requires them, plus copied pantheon-tui when
-  // the native npm plugin (pantheon-opencode) is active.
-  if (!configCleanup.hasWorkingPythonMcp) {
-    for (const { dir, isConfigScope } of configCleanup.configDirs) {
-      if (!isConfigScope) continue
-      const scriptsDir = join(dir, 'scripts')
-      const hadPantheonPy =
-        existsSync(scriptsDir) &&
-        LEGACY_PYTHON_RUNTIME_SCRIPTS.some((name) => existsSync(join(scriptsDir, name)))
-      const hadRequirementsVision = existsSync(join(dir, 'requirements-vision.txt'))
-      const hadRemovedPythonMcps = configCleanup.cleanedConfigTags.some((tag) =>
-        tag.includes('#legacy-mcp:'),
-      )
+  // Purge the copied Python MCP scripts, requirements-vision.txt and OpenCode config .venv,
+  // plus copied pantheon-tui when the native npm plugin (pantheon-opencode) is active.
+  for (const { dir, isConfigScope } of configCleanup.configDirs) {
+    if (!isConfigScope) continue
+    const scriptsDir = join(dir, 'scripts')
+    const hadPantheonPy =
+      existsSync(scriptsDir) &&
+      LEGACY_PYTHON_RUNTIME_SCRIPTS.some((name) => existsSync(join(scriptsDir, name)))
+    const hadRequirementsVision = existsSync(join(dir, 'requirements-vision.txt'))
+    const hadRemovedPythonMcps = configCleanup.cleanedConfigTags.some((tag) =>
+      tag.includes('#legacy-mcp:'),
+    )
 
-      if (existsSync(scriptsDir)) {
-        for (const name of LEGACY_PYTHON_RUNTIME_SCRIPTS) {
-          const pyPath = join(scriptsDir, name)
-          if (existsSync(pyPath)) {
-            if (!dryRun) rmSync(pyPath, { force: true })
-            staleFilesDeleted.push(pyPath)
-          }
+    if (existsSync(scriptsDir)) {
+      for (const name of LEGACY_PYTHON_RUNTIME_SCRIPTS) {
+        const pyPath = join(scriptsDir, name)
+        if (existsSync(pyPath)) {
+          if (!dryRun) rmSync(pyPath, { force: true })
+          staleFilesDeleted.push(pyPath)
         }
-        const pycacheDir = join(scriptsDir, '__pycache__')
-        if (existsSync(pycacheDir) && hadPantheonPy) {
-          if (!dryRun) rmSync(pycacheDir, { recursive: true, force: true })
-          staleFilesDeleted.push(pycacheDir)
-        }
-        removeEmptyDirIfPossible(scriptsDir, staleFilesDeleted, dryRun)
       }
+      const pycacheDir = join(scriptsDir, '__pycache__')
+      if (existsSync(pycacheDir) && hadPantheonPy) {
+        if (!dryRun) rmSync(pycacheDir, { recursive: true, force: true })
+        staleFilesDeleted.push(pycacheDir)
+      }
+      removeEmptyDirIfPossible(scriptsDir, staleFilesDeleted, dryRun)
+    }
 
-      const reqVisionPath = join(dir, 'requirements-vision.txt')
-      if (existsSync(reqVisionPath)) {
-        if (!dryRun) rmSync(reqVisionPath, { force: true })
-        staleFilesDeleted.push(reqVisionPath)
-      }
+    const reqVisionPath = join(dir, 'requirements-vision.txt')
+    if (existsSync(reqVisionPath)) {
+      if (!dryRun) rmSync(reqVisionPath, { force: true })
+      staleFilesDeleted.push(reqVisionPath)
+    }
 
-      const configVenvPath = join(dir, '.venv')
-      if (
-        existsSync(configVenvPath) &&
-        (hadPantheonPy || hadRequirementsVision || hadRemovedPythonMcps)
-      ) {
-        if (!dryRun) rmSync(configVenvPath, { recursive: true, force: true })
-        staleFilesDeleted.push(configVenvPath)
-      }
+    const configVenvPath = join(dir, '.venv')
+    if (
+      existsSync(configVenvPath) &&
+      (hadPantheonPy || hadRequirementsVision || hadRemovedPythonMcps)
+    ) {
+      if (!dryRun) rmSync(configVenvPath, { recursive: true, force: true })
+      staleFilesDeleted.push(configVenvPath)
     }
   }
 
@@ -1843,25 +1890,29 @@ export function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
       }
 
       const rootIsRepoSource = isRepoSourceRoot(root)
-      if (!configCleanup.hasWorkingPythonMcp) {
-        const codeModeDirs = [join(dir, '.pantheon', 'code-mode')]
-        if (!rootIsRepoSource && join(root, '.pantheon', 'code-mode') !== codeModeDirs[0]) {
-          codeModeDirs.push(join(root, '.pantheon', 'code-mode'))
-        }
-        for (const cmDir of codeModeDirs) {
-          if (!existsSync(cmDir) || lstatSync(cmDir).isSymbolicLink()) continue
-          try {
-            for (const entry of readdirSync(cmDir)) {
-              if (entry.endsWith('.py') || entry.endsWith('.sh') || entry === 'manifest.json') {
-                const target = join(cmDir, entry)
-                if (!dryRun) rmSync(target, { force: true })
-                staleFilesDeleted.push(target)
-              }
-            }
-            removeEmptyDirIfPossible(cmDir, staleFilesDeleted, dryRun)
-          } catch {
-            /* ignore */
+      const codeModeDirs = [join(dir, '.pantheon', 'code-mode')]
+      if (!rootIsRepoSource && join(root, '.pantheon', 'code-mode') !== codeModeDirs[0]) {
+        codeModeDirs.push(join(root, '.pantheon', 'code-mode'))
+      }
+      for (const cmDir of codeModeDirs) {
+        if (!existsSync(cmDir) || lstatSync(cmDir).isSymbolicLink()) continue
+        try {
+          const scripts = readdirSync(cmDir).filter((name) => /\.(?:py|sh)$/.test(name))
+          const shipped = scripts.filter((name) =>
+            SHIPPED_CODE_MODE_SHA256.has(fileSha256(join(cmDir, name))),
+          )
+          const targets = shipped.map((name) => join(cmDir, name))
+          // The manifest also approves the user's scripts: it goes only with the last one.
+          const manifest = join(cmDir, 'manifest.json')
+          const own = readdirSync(cmDir).filter((name) => name !== 'manifest.json').length
+          if (shipped.length === own && existsSync(manifest)) targets.push(manifest)
+          for (const target of targets) {
+            if (!dryRun) rmSync(target, { force: true })
+            staleFilesDeleted.push(target)
           }
+          removeEmptyDirIfPossible(cmDir, staleFilesDeleted, dryRun)
+        } catch {
+          /* ignore */
         }
       }
 
@@ -1967,6 +2018,7 @@ export function migrateLegacyStoresAndPurgeStale(workspaceDir, options = {}) {
     contextsMigrated,
     goalsMigrated,
     staleFilesDeleted,
+    storesSetAside,
   }
 }
 
@@ -2662,7 +2714,6 @@ export function purgeAllPantheonData(options = {}) {
     const cfgCleanup = inspectAndCleanLegacyConfigs(rootDir, {
       dryRun,
       isGlobalConfig: isGlobal,
-      preserveWorkingPythonMcp: false,
       cleanCopiedInstallArtifacts: true,
     })
     for (const tag of cfgCleanup.cleanedConfigTags) removed.push(tag)
@@ -2670,7 +2721,6 @@ export function purgeAllPantheonData(options = {}) {
     const legRes = migrateLegacyStoresAndPurgeStale(rootDir, {
       dryRun,
       isGlobalConfig: isGlobal,
-      preserveWorkingPythonMcp: false,
       cleanCopiedInstallArtifacts: true,
       skipMemoryMigration: true,
     })

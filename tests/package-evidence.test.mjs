@@ -77,7 +77,6 @@ function fixtureDocuments() {
     'plugin.json': `${pluginJson}\n`,
     '.zenodo.json': `${JSON.stringify({ version: VERSION }, null, 2)}\n`,
     'CITATION.cff': `cff-version: 1.2.0\nversion: ${VERSION}\n`,
-    'pyproject.toml': `[project]\nname = "pantheon"\nversion = "${VERSION}"\n`,
     'package-lock.json': `${rootLock}\n`,
     'src/plugins/tui/package.json': `${tuiJson}\n`,
     'src/plugins/tui/package-lock.json': `${tuiLock}\n`,
@@ -100,7 +99,7 @@ function makeFixture() {
     'scripts/doctor.mjs',
     'scripts/node-engine-policy.mjs',
     'scripts/validate-node-engine-policy.mjs',
-    '.pantheon/code-mode/compress-inline.py',
+    'scripts/heuristic-scan.mjs',
   ]) {
     writeFixtureFile(root, join('package', path), 'fixture\n')
   }

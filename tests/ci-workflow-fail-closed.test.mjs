@@ -1,15 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import {
-  chmodSync,
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs'
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -33,23 +24,23 @@ const TUI_WORKSPACE = 'src/plugins/tui'
 
 test('CI dependency installation and required gates are fail-closed', () => {
   assert.doesNotMatch(workflow, /npm ci[^\n]*\|\|[^\n]*npm install/)
-  assert.doesNotMatch(workflow, /(?:pytest|npm audit)[^\n]*\|\|/)
+  assert.doesNotMatch(workflow, /npm audit[^\n]*\|\|/)
   for (const command of [
     'npm run lint',
     'npm run typecheck',
-    'npm test',
+    'npm run test:node',
+    'npm run test:ts',
     'npm run doctor',
     'npm run audit',
     'npm run package:validate',
     'npm run package:evidence -- ',
-    'python3 -m coverage report --fail-under=80',
   ]) {
     assert.ok(workflow.includes(command), `CI must run ${command}`)
   }
   // `npm test` delegates to `test:all`; the unified runner must still cover
-  // pytest, node, and ts so the single CI step cannot silently drop a suite.
+  // node and ts so the single CI step cannot silently drop a suite.
   const testAll = packageJson.scripts['test:all']
-  for (const step of ['npm run test:ci', 'npm run test:node', 'npm run test:ts']) {
+  for (const step of ['npm run test:node', 'npm run test:ts']) {
     assert.ok(testAll.includes(step), `test:all must include ${step}`)
   }
 })
@@ -101,8 +92,8 @@ test('CI package validation and evidence preserve failures and remain blocking',
   }
 })
 
-test('CI validates YAML and installs locked dependencies only', () => {
-  assert.match(workflow, /python3 scripts\/ci-validate-yaml\.py/)
+test('CI installs locked dependencies only, and no Python', () => {
+  assert.doesNotMatch(workflow, /python|pytest|pip install|requirements/i)
   assert.match(workflow, /npm ci --ignore-scripts/)
   // The TUI plugin used to need its own `npm ci --prefix src/plugins/tui`
   // step. It is removed because it is now REDUNDANT, not because `--prefix`
@@ -134,48 +125,9 @@ test('CI validates YAML and installs locked dependencies only', () => {
     'pantheon-tui',
     'root package-lock.json must carry a package entry for the TUI workspace itself',
   )
-  assert.match(
-    workflow,
-    /pip install[^\n]*pytest-asyncio==\d+\.\d+\.\d+/,
-    'CI must install locked pytest-asyncio before pytest so asyncio_mode=auto resolves async tests',
-  )
-  assert.match(
-    workflow,
-    /pip install[^\n]*-r src\/mcp\/requirements-mcp\.txt/,
-    'CI must install the locked MCP deps before pytest',
-  )
-  // The memory server's vector pipeline (sqlite-vec + fastembed) was removed
-  // outright — no flag, no fallback. memory_mcp is stdlib + FTS5 now,
-  // so CI must install NEITHER backend. These guards are inverted from the
-  // original pair, which asserted sqlite-vec was installed and fastembed was
-  // not: they now keep the removal fail-closed, so reintroducing either wheel
-  // into the install step fails here instead of silently restoring ~50MB of
-  // deps and the RSS the deletion was meant to reclaim.
-  assert.doesNotMatch(
-    workflow,
-    /pip install[^\n]*sqlite-vec/,
-    'CI must not install sqlite-vec: the memory vector pipeline was removed and the server is FTS5-only',
-  )
-  assert.doesNotMatch(
-    workflow,
-    /pip install[^\n]*fastembed/,
-    'CI must not install fastembed: the memory vector pipeline was removed and the server is FTS5-only',
-  )
-  assert.doesNotMatch(workflow, /pip install[^\n]*\|\|/)
-  const testGate = workflow.indexOf('npm test')
-  assert.ok(testGate >= 0, 'CI must run the unified test gate (npm test)')
-  assert.ok(
-    workflow.indexOf('pytest-asyncio==') < testGate,
-    'Locked pytest-asyncio pip install must run BEFORE the pytest gate',
-  )
-  assert.ok(
-    workflow.indexOf('requirements-vision.txt') < testGate,
-    'Locked vision pip install must run BEFORE the pytest gate',
-  )
   assert.doesNotMatch(workflow, /npm install(?!.*--dry-run)/)
   assert.doesNotMatch(workflow, /\|\| true/)
   assert.doesNotMatch(workflow, /echo ["']?(?:test|audit) warnings/i)
-  assert.match(workflow, /PANTHEON_PYTHON: python3/)
 })
 
 test('root workspace lock provides TUI test dependencies without vector packages', () => {
@@ -190,20 +142,13 @@ test('root workspace lock provides TUI test dependencies without vector packages
 })
 
 test('CI wires explicit coverage and V2 isolation gates', () => {
-  assert.match(
-    workflow,
-    /python3 -m coverage run --branch --source=src\/mcp -m pytest/,
-    'CI coverage must execute the Python suite rather than inspect a stale artifact',
-  )
-  assert.match(workflow, /python3 -m coverage report --fail-under=80/)
-
   const testJob = workflow.match(/^ {2}test-suite:[\s\S]*?(?=^ {2}plugin-ts-coverage:)/m)
   assert.ok(testJob, 'CI must run the test suite in its own parallel job')
   assert.match(testJob[0], /fetch-depth: 0/)
   assert.match(testJob[0], /npm run test:node/)
   assert.match(testJob[0], /npm run test:ts/)
   assert.match(testJob[0], /npm run test:install/)
-  assert.match(testJob[0], /coverage run --branch --source=src\/mcp -m pytest/)
+  assert.match(workflow, /npm run coverage:plugin/)
   const validateJob = workflow.match(/^ {2}validate:[\s\S]*?(?=^ {2}test-suite:)/m)
   assert.ok(validateJob, 'CI must keep packaging and sandbox validation separate')
   assert.doesNotMatch(validateJob[0], /npm test|coverage run/)
@@ -236,7 +181,7 @@ test('CI wires explicit coverage and V2 isolation gates', () => {
   assert.doesNotMatch(sandboxStep[0], /continue-on-error:\s*true/)
 })
 
-test('V2 harness isolates config, database, port, and waits for five MCP handshakes', () => {
+test('V2 harness isolates config, database, port, and never reuses another service', () => {
   const harness = readFileSync(
     fileURLToPath(new URL('../scripts/test-opencode-sandbox.sh', import.meta.url)),
     'utf8',
@@ -286,13 +231,11 @@ test('V2 harness isolates config, database, port, and waits for five MCP handsha
     harness,
     /V2_SERVICE_STATE="\$SANDBOX_HOME\/\.local\/state\/opencode\/service\.json"/,
   )
-  assert.match(harness, /message=\\"mcp connected\\"/)
   assert.match(harness, /MCP connectivity check failed/)
-  assert.match(harness, /MCP registration check failed/)
   assert.match(harness, /refusing to reuse an unrelated service/)
 })
 
-test('V2 loader order starts mcp list before waiting for handshakes', () => {
+test('V2 harness passes only when the plugin needs no MCP server', () => {
   const harness = readFileSync(
     fileURLToPath(new URL('../scripts/test-opencode-sandbox.sh', import.meta.url)),
     'utf8',
@@ -305,11 +248,7 @@ test('V2 loader order starts mcp list before waiting for handshakes', () => {
     /wait_for_v2_service_registration/,
     'healthcheck helper must wait for the dedicated service registration before mcp list',
   )
-  assert.doesNotMatch(
-    serviceBody,
-    /wait_for_v2_handshakes/,
-    'healthcheck helper must not wait for MCPs before mcp list triggers loading',
-  )
+  assert.doesNotMatch(harness, /wait_for_v2_handshakes/)
 
   for (const [name, launch] of [
     [
@@ -322,110 +261,16 @@ test('V2 loader order starts mcp list before waiting for handshakes', () => {
     ],
   ]) {
     const launchIndex = harness.indexOf(`${launch} \\`)
-    const waitIndex = harness.indexOf('wait_for_v2_handshakes', launchIndex)
-    assert.ok(launchIndex >= 0, `${name} must launch mcp list asynchronously`)
-    assert.ok(waitIndex > launchIndex, `${name} must wait for handshakes after mcp list starts`)
+    assert.ok(launchIndex >= 0, `${name} must launch mcp list under a timeout`)
   }
   assert.match(
     harness,
-    /connected_count.*-eq 5/s,
-    'the output gate must remain fail-closed at exactly five connected MCPs',
+    /connected_count" -eq 0 \]; then[\s\S]*?"PASS"/,
+    'any connected MCP server fails the gate: Pantheon registers none',
   )
   assert.match(harness, /V2_LOOPBACK_HOST="\$\{PANTHEON_V2_HOST:-127\.0\.0\.1\}"/)
   assert.match(harness, /registration_url.*http:\/\/\$V2_LOOPBACK_HOST:\$V2_PORT/)
   assert.match(harness, /registration_pid.*\$V2_SERVER_PID/)
-})
-
-test('V2 config merge rewrites stale MCP paths to the active sandbox', (t) => {
-  const harness = readFileSync(
-    fileURLToPath(new URL('../scripts/test-opencode-sandbox.sh', import.meta.url)),
-    'utf8',
-  )
-  const sandboxRoot = mkdtempSync(join(tmpdir(), 'pantheon-v2-config-contract-'))
-  t.after(() => rmSync(sandboxRoot, { recursive: true, force: true }))
-  const project = join(sandboxRoot, 'project-v2')
-  const runtime = join(project, '.opencode')
-  const managed = [
-    ['pantheon-code-mode', 'code_mode.py'],
-    ['pantheon-memory', 'memory_mcp.py'],
-    ['pantheon-persistence', 'mcp_persistence.py'],
-    ['pantheon-resources', 'mcp_resources.py'],
-    ['pantheon-vision', 'pantheon_vision.py'],
-  ]
-  const scripts = managed.map(([, script]) => script)
-  mkdirSync(join(runtime, 'scripts'), { recursive: true })
-  mkdirSync(join(project, '.venv', 'bin'), { recursive: true })
-  const python = join(project, '.venv', 'bin', 'python3')
-  writeFileSync(python, '#!/bin/sh\n', { mode: 0o755 })
-  for (const script of scripts) writeFileSync(join(runtime, 'scripts', script), '')
-
-  const config = join(project, 'opencode.json')
-  const names = managed.map(([name]) => name)
-  writeFileSync(
-    config,
-    JSON.stringify({
-      mcp: {
-        servers: Object.fromEntries(
-          names.map((name) => [
-            name,
-            {
-              type: 'local',
-              cwd: '/old-sandbox/project-v2/.opencode',
-              command: ['/old-sandbox/project-v2/.venv/bin/python3', 'scripts/stale.py'],
-              enabled: true,
-            },
-          ]),
-        ),
-      },
-    }),
-  )
-
-  const defsFile = join(sandboxRoot, 'runner-definitions.sh')
-  const cliMarker = harness.indexOf('# ── CLI ─')
-  const bootstrapStart = harness.indexOf('# Keep this bootstrap self-contained')
-  const bootstrapEnd = harness.indexOf('\n# Derived from this script', bootstrapStart)
-  assert.ok(cliMarker > 0, 'runner CLI marker must be present')
-  assert.ok(bootstrapStart > 0 && bootstrapEnd > bootstrapStart, 'runner preflight must be present')
-  writeFileSync(
-    defsFile,
-    `${harness.slice(0, bootstrapStart)}
-SCRIPT_DIR="$(cd "$(dirname "$DEFS")" && pwd)"
-SANDBOX_ENV_HELPER="$SCRIPT_DIR/sandbox-env.sh"
-source "$SANDBOX_ENV_HELPER"
-SANDBOX_ROOT="\${PANTHEON_SANDBOX_ROOT:-$HOME/pantheon-sandbox}"
-pantheon_validate_sandbox_root "$SANDBOX_ROOT" || exit 2
-${harness.slice(bootstrapEnd + 1, cliMarker)}`,
-  )
-  copyFileSync(
-    fileURLToPath(new URL('../scripts/sandbox-env.sh', import.meta.url)),
-    join(sandboxRoot, 'sandbox-env.sh'),
-  )
-  const result = spawnSync(
-    'bash',
-    [
-      '-c',
-      'set -euo pipefail; source "$DEFS"; SANDBOX_ROOT="$ROOT"; TARGET_VERSION=v2; V2_CONFIG="$CONFIG"; rewrite_v2_mcp_config',
-    ],
-    {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        DEFS: defsFile,
-        ROOT: sandboxRoot,
-        CONFIG: config,
-      },
-    },
-  )
-  assert.equal(result.status, 0, `config rewrite failed:\n${result.stdout}\n${result.stderr}`)
-
-  const rewritten = JSON.parse(readFileSync(config, 'utf8'))
-  for (const [name, script] of managed) {
-    const entry = rewritten.mcp.servers[name]
-    assert.equal(entry.cwd, runtime)
-    assert.deepEqual(entry.command, [python, `scripts/${script}`])
-    assert.equal(entry.enabled, true)
-    assert.doesNotMatch(JSON.stringify(entry), /old-sandbox/)
-  }
 })
 
 test('no workflow installs the TUI plugin separately from the root lockfile', () => {

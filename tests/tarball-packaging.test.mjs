@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import {
   accessSync,
   cpSync,
@@ -207,24 +206,6 @@ test('tarball contains no machine paths and ships the runtime inputs', () => {
     // check above (plugin.json description vs the packaged inventory) is the
     // remaining contract.
 
-    const codeModeRoot = join(packageRoot, '.pantheon', 'code-mode')
-    const codeModeManifest = JSON.parse(readFileSync(join(codeModeRoot, 'manifest.json'), 'utf8'))
-    const manifestEntries = Object.entries(codeModeManifest.scripts ?? {})
-    const shippedScripts = textFiles(codeModeRoot)
-      .filter((file) => /\.(?:py|sh)$/.test(file))
-      .map((file) => file.slice(codeModeRoot.length + 1))
-      .sort()
-    assert.deepEqual(
-      manifestEntries.map(([script]) => script).sort(),
-      shippedScripts,
-      'code-mode manifest must contain exactly the scripts shipped in the tarball',
-    )
-    for (const [script, expectedHash] of manifestEntries) {
-      const scriptPath = join(codeModeRoot, script)
-      assert.equal(existsSync(scriptPath), true, `manifest script is missing: ${script}`)
-      const actualHash = createHash('sha256').update(readFileSync(scriptPath)).digest('hex')
-      assert.equal(actualHash, expectedHash, `manifest hash mismatch: ${script}`)
-    }
     assertExecutableConfigIsPathFree(packageRoot)
     // Node refuses to strip TypeScript types inside node_modules, so any
     // published .mjs that imports a relative .ts specifier is dead on install.
@@ -259,19 +240,9 @@ test('tarball contains no machine paths and ships the runtime inputs', () => {
     assert.match(listing, /^package\/src\/plugin\.ts$/m)
     assert.match(listing, /^package\/scripts\/postinstall\.mjs$/m)
     assert.doesNotMatch(listing, /^package\/bin\//m)
-    // The code-mode payload must ship inside the tarball so fresh installs
-    // can seed the runtime scripts directory.
-    assert.match(listing, /^package\/\.pantheon\/code-mode\/compress-inline\.py$/m)
-    assert.doesNotMatch(
-      listing,
-      /package\/\.pantheon\/code-mode\/session-end-save\.(?:py|sh)/,
-      'retired session-save scripts must not be packaged',
-    )
-    assert.doesNotMatch(
-      listing,
-      /package\/\.pantheon\/code-mode\/eval-[^/]+\.py/,
-      'evaluation helpers must remain local-only',
-    )
+    // Pantheon needs no Python: neither the old servers nor their helpers ship.
+    assert.doesNotMatch(listing, /\.py$|^package\/\.pantheon\//m)
+    assert.match(listing, /^package\/scripts\/heuristic-scan\.mjs$/m)
     assert.doesNotMatch(
       listing,
       /(?:^|\/)evals?(?:\/|$)|(?:^|\/)promptfoo(?:\/|$)/i,

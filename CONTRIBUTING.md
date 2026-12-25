@@ -102,7 +102,6 @@ Examples of focused checks:
 ```bash
 node --test tests/<focused-test>.test.mjs
 tsx tests/pantheon/<focused-test>.test.ts
-python3 -m pytest -q tests/test_<focused_test>.py
 ```
 
 ```bash

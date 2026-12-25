@@ -5,6 +5,8 @@ export interface MigrationReport {
   readonly contextsMigrated: number
   readonly goalsMigrated: number
   readonly staleFilesDeleted: string[]
+  /** Stores that could not be read, under the new name each one was given. */
+  readonly storesSetAside: string[]
 }
 
 export interface MigrateLegacyStoresOptions {
@@ -12,7 +14,6 @@ export interface MigrateLegacyStoresOptions {
   readonly env?: NodeJS.ProcessEnv
   readonly dryRun?: boolean
   readonly isGlobalConfig?: boolean
-  readonly preserveWorkingPythonMcp?: boolean
   readonly cleanCopiedInstallArtifacts?: boolean
   /** Home whose `~/.npm/_npx` cache is swept for pre-2.3.0 installs. */
   readonly homeDir?: string
@@ -28,7 +29,6 @@ export declare function collectLegacyOpenCodeCacheInstalls(
 ): Array<{ readonly cacheDir: string; readonly version: string }>
 
 export interface CleanLegacyConfigsResult {
-  readonly hasWorkingPythonMcp: boolean
   readonly hasNpmNativePlugin: boolean
   readonly cleanedConfigTags: string[]
 }
@@ -38,7 +38,6 @@ export function cleanLegacyOpenCodeConfigs(
   options?: {
     readonly dryRun?: boolean
     readonly isGlobalConfig?: boolean
-    readonly preserveWorkingPythonMcp?: boolean
   },
 ): CleanLegacyConfigsResult
 

@@ -25,8 +25,7 @@ every other 2.x minor is **expected** to work on the same contract and is
   `bench/results/p05-permission-matrix-2026-10-22.md:169`), so Pantheon's
   permission-ordering and bounded-read paths fail there. Do not install
   Pantheon on 2.0.22.
-- **Node.js >=26.3.0** is the package floor; Python **>=3.11** is required for
-  the optional MCP servers. The `node:sqlite` >=22.5 threshold for
+- **Node.js >=26.3.0** is the package floor. The `node:sqlite` >=22.5 threshold for
   `pantheon_cost` is a capability threshold, not the package floor.
 
 | Pantheon line | OpenCode 1.19.x | OpenCode 2.x | OpenCode 2.0.22 |

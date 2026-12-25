@@ -32,7 +32,6 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { resolveRuntimePython } from '../scripts/doctor.mjs'
 import {
   classifyWorktreeCollisions,
   collectGuardrailFindings,
@@ -57,7 +56,6 @@ const DOCTOR_CLI = join(REPO_ROOT, 'scripts', 'doctor.mjs')
 
 /** Doctor resolves the user config from HOME; isolate it like the repo's other doctor tests. */
 const ISOLATED_HOME = mkdtempSync(join(tmpdir(), 'pantheon-guardrails-home-'))
-const RUNTIME_PYTHON = resolveRuntimePython({ target: REPO_ROOT, env: process.env })
 
 /**
  * Above `/proc/sys/kernel/pid_max` on Linux (4194304), so `kill(pid, 0)` can
@@ -448,7 +446,6 @@ function runDoctor(extraArgs) {
       LANG: 'C',
       LC_ALL: 'C',
       PANTHEON_HOME: ISOLATED_HOME,
-      PANTHEON_PYTHON: RUNTIME_PYTHON,
     },
     timeout: 300_000,
   })

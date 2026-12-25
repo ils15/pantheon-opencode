@@ -12,7 +12,6 @@ Certifique-se de que seu ambiente atende aos seguintes requisitos:
 
 1. **OpenCode:** Versão 2.x instalada (suporte nativo ao host 2.x).
 2. **Node.js:** Versão `>=26.3.0` (necessária para as ferramentas nativas e interface TUI do Pantheon).
-3. **Python (Opcional / Legado):** Versão `3.11+` apenas se você optar pelos servidores MCP legados em Python (todas as ferramentas nativas rodam em TypeScript/Node).
 
 ---
 

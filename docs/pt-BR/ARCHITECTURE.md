@@ -134,17 +134,7 @@ Elas não são sincronizadas automaticamente. A disponibilidade das ferramentas 
 
 ## Servidores MCP (Pontos de Entrada)
 
-Cinco servidores locais stdio em Python acompanham o pacote. Cada ponto de entrada é um script real, não um `server.py` compartilhado:
-
-| Servidor | Ponto de Entrada | Ferramentas | Recursos |
-|---|---|---|---|
-| `pantheon-resources` | `scripts/mcp_resources.py` | — | 4 estáticos + 6 templates |
-| `pantheon-code-mode` | `scripts/code_mode.py` | 2 | 1 estático + 1 template |
-| `pantheon-memory` | `scripts/memory_mcp.py` | 9 | — |
-| `pantheon-persistence` | `scripts/mcp_persistence.py` | 6 | — |
-| `pantheon-vision` | `src/mcp/pantheon_vision.py` | 3 | — |
-
-Os pontos de entrada foram renomeados para longe do token compartilhado `*_server.py`; o mapa de nome antigo → atual é `MCP_ENTRYPOINT_RENAMES` em `scripts/install/config-migration.mjs`. O Pantheon **não** registra esses servidores: nenhum código do plugin escreve configuração `mcp` e o antigo helper `install-mcp.mjs` não existe mais, então o registro é manual. Configuração, allowlists e o caminho manual estão em [Servidores MCP](../MCP.md).
+O pacote traz um único servidor em Node, `src/mcp/pantheon-mcp-server.mjs`. O argumento `--server` escolhe o que ele oferece: `pantheon-resources`, `pantheon-code-mode`, `pantheon-memory`, `pantheon-persistence`, `pantheon-vision` ou `all`. O Pantheon **não** o registra: adicione-o à sua configuração `mcp` se quiser usá-lo. A configuração e as allowlists estão em [Servidores MCP](MCP.md).
 
 ---
 

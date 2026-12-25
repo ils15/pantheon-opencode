@@ -24,15 +24,7 @@
 
 import { execSync, spawn as spawnAsync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  statSync,
-} from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -624,30 +616,6 @@ function isValidMcpServerEntry(entry, layout) {
   )
 }
 
-function isPythonMcpCommand(command) {
-  if (!Array.isArray(command) || command.length === 0) return false
-  const exe = typeof command[0] === 'string' ? command[0] : ''
-  const base = basename(exe).toLowerCase()
-  const usesPythonExe =
-    base === 'python' ||
-    base === 'python3' ||
-    base === 'python.exe' ||
-    base.startsWith('python3.') ||
-    exe.replaceAll('\\', '/').includes('.venv')
-  const hasPyArg = command.slice(1).some((arg) => typeof arg === 'string' && arg.endsWith('.py'))
-  return usesPythonExe || hasPyArg
-}
-
-function hasConfiguredPythonMcp(configs) {
-  for (const cfg of configs) {
-    for (const [, { entry, layout }] of getMcpServerEntryRecords(cfg.data?.mcp)) {
-      if (!isValidMcpServerEntry(entry, layout) || entry.type !== 'local') continue
-      if (isPythonMcpCommand(entry.command)) return true
-    }
-  }
-  return false
-}
-
 function hasConfiguredMcpServer(configs, serverName) {
   return configs.some((cfg) => getMcpServerEntryRecords(cfg.data?.mcp).has(serverName))
 }
@@ -656,8 +624,6 @@ export function checkLegacyConfigs(args) {
   section('B.0 Legacy MCP & Plugin Config Hygiene')
   const env = args.env ?? process.env
   const target = resolve(args.target)
-  const initialConfigs = collectMcpConfigs(args)
-  const hasNativePlugin = isPantheonPluginRegistered(initialConfigs)
 
   const roots = []
   const seen = new Set()
@@ -679,7 +645,6 @@ export function checkLegacyConfigs(args) {
   for (const rootDir of roots) {
     const res = cleanLegacyOpenCodeConfigs(rootDir, {
       dryRun: !args.fix,
-      preserveWorkingPythonMcp: !hasNativePlugin,
     })
     for (const fileResult of res.files ?? []) {
       const mcpCount = fileResult.removedMcp?.length ?? 0
@@ -1045,108 +1010,6 @@ function checkAgentMcpReferences(cfg) {
 }
 
 // ---------------------------------------------------------------------------
-// Check C: Permission Mismatches
-// ---------------------------------------------------------------------------
-
-function checkPermissionMismatches(args) {
-  section('C. Permission Mismatches')
-
-  // Locate the validation script
-  const validator = join(ROOT, 'scripts', 'validate-agent-frontmatter.py')
-  if (!existsSync(validator)) {
-    info(
-      `validate-agent-frontmatter.py not found — optional helper skipped (${args.profile} profile)`,
-    )
-    return
-  }
-
-  // Determine which agent directories to check
-  // Validate the canonical agents and the OpenCode installation independently.
-  info('Running validate-agent-frontmatter.py...')
-
-  const result = spawn('python3', [validator])
-
-  if (result.status === 0) {
-    pass('Frontmatter validation passed')
-    if (result.stdout && args.verbose) {
-      console.log(`    ${result.stdout}`)
-    }
-  } else {
-    // Parse output for errors and warnings
-    const lines = (result.stderr || '').split('\n').filter(Boolean)
-    const errLines = lines.filter((l) => l.startsWith('\u274C')) // ❌
-    const warnLines = lines.filter((l) => l.includes('\u26A0')) // ⚠️
-
-    if (errLines.length > 0) {
-      error(`${errLines.length} frontmatter error(s) found`)
-      if (args.verbose) {
-        for (const line of errLines) {
-          console.log(`    ${line}`)
-        }
-      }
-    }
-
-    if (warnLines.length > 0) {
-      warn(`${warnLines.length} frontmatter warning(s) found`)
-      if (args.verbose) {
-        for (const line of warnLines) {
-          console.log(`    ${line}`)
-        }
-      }
-    }
-
-    // If there were only warnings but no errors, the script exits 0
-    // If it exited non-zero, there are real errors
-    if (errLines.length === 0 && result.status !== 0) {
-      error('Frontmatter validation script failed')
-      if (result.stderr && args.verbose) {
-        console.log(`    ${result.stderr}`)
-      }
-    }
-  }
-
-  // Also do a quick inline check for agents with bash: deny missing the ⛔ section
-  info('Checking permission.body consistency...')
-  const canonical = getCanonicalAgentNames()
-  let bodyIssues = 0
-
-  for (const agent of canonical) {
-    const filePath = join(AGENTS_DIR, `${agent}.md`)
-    if (!existsSync(filePath)) continue
-
-    const content = readFileSync(filePath, 'utf8')
-
-    // Quick frontmatter parse
-    const fmMatch = content.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/)
-    if (!fmMatch) continue
-
-    const rawFm = fmMatch[1]
-    const body = fmMatch[2]
-
-    // Check bash: deny → must have ⛔ TOOLS NOT AVAILABLE
-    const bashDeny = /permission:[\s\S]*?bash:\s*deny/.test(rawFm)
-    if (bashDeny && !body.includes('\u26D4 TOOLS NOT AVAILABLE'.normalize())) {
-      warn(`${agent}: permission.bash is deny but body missing "⛔ TOOLS NOT AVAILABLE"`)
-      bodyIssues++
-    }
-
-    // Check edit: deny → should not reference "edit" in body
-    const editDeny = /permission:[\s\S]*?edit:\s*deny/.test(rawFm)
-    if (editDeny) {
-      const editCount = (body.match(/\bedit\b/gi) || []).length
-      if (editCount > 0) {
-        warn(`${agent}: permission.edit is deny but "edit" appears ${editCount} time(s) in body`)
-        bodyIssues++
-      }
-    }
-  }
-
-  if (bodyIssues === 0) {
-    pass('All permission.body consistency checks passed')
-  }
-}
-
-// ---------------------------------------------------------------------------
 // Check D: OpenCode Status
 // ---------------------------------------------------------------------------
 
@@ -1292,266 +1155,18 @@ function checkGuardrails(args) {
 }
 
 // ---------------------------------------------------------------------------
-// Check F: Runtime Layer — Runtime Python & pinned dependencies
-// ---------------------------------------------------------------------------
-// The MCP servers run on the venv Python under ~/.config/opencode/.venv
-// (same resolution as scripts/install-mcp.mjs) after installation. A
-// repository checkout/CI job is not an installed target, however, so it may
-// intentionally have no venv. In that case the doctor uses PANTHEON_PYTHON or
-// python3 and still validates the exact pins. Missing or mismatched packages
-// remain blocking errors; the fallback never makes the runtime check advisory
-// (issue #18 / #21).
-
-/** Parse `pip freeze` output into a normalized name → version map. */
-function parsePipFreeze(text) {
-  const map = {}
-  for (const line of text.split('\n')) {
-    const m = line.trim().match(/^([A-Za-z0-9_.-]+)==(\S+)/)
-    if (!m) continue
-    map[m[1].toLowerCase().replace(/-/g, '_')] = m[2]
-  }
-  return map
-}
-
-/** Split a version string into comparable numeric segments. */
-function parseVersion(v) {
-  const m = String(v).match(/(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:\.(\d+))?/)
-  if (!m) return []
-  return [m[1], m[2] ?? '0', m[3] ?? '0', m[4] ?? '0'].map(Number)
-}
-
-/** Compare two versions numerically. Returns <0, 0 or >0. */
-function compareVersions(a, b) {
-  const pa = parseVersion(a)
-  const pb = parseVersion(b)
-  for (let i = 0; i < 4; i++) {
-    const da = pa[i] ?? 0
-    const db = pb[i] ?? 0
-    if (da !== db) return da - db
-  }
-  return 0
-}
-
-/**
- * Check one requirement line (name + operator + version) against installed.
- * Emits pass/error through the doctor counters.
- */
-function checkRequirementLine(line, installed) {
-  const m = line.match(/^\s*([A-Za-z0-9_.-]+)\s*(==|>=|<=|>|<|~=|!=)\s*([^\s#]+)/)
-  if (!m) return
-  const name = m[1].toLowerCase().replace(/-/g, '_')
-  const op = m[2]
-  const want = m[3]
-  const have = installed[name]
-  if (have === undefined) {
-    error(`Dependency "${m[1]}" not installed (required ${op}${want})`)
-    return
-  }
-  const cmp = compareVersions(have, want)
-  let ok = false
-  switch (op) {
-    case '==':
-      ok = cmp === 0
-      break
-    case '>=':
-      ok = cmp >= 0
-      break
-    case '<=':
-      ok = cmp <= 0
-      break
-    case '>':
-      ok = cmp > 0
-      break
-    case '<':
-      ok = cmp < 0
-      break
-    case '!=':
-      ok = cmp !== 0
-      break
-    case '~=': {
-      const spec = parseVersion(want)
-      const got = parseVersion(have)
-      ok = got[0] === spec[0] && got[1] === spec[1] && cmp >= 0
-      break
-    }
-  }
-  if (ok) {
-    pass(`Dependency ${m[1]}==${have} satisfies ${m[1]}${op}${want}`)
-  } else {
-    error(`Dependency ${m[1]} version mismatch: installed ${have}, required ${op}${want}`)
-  }
-}
-
-/** Classify whether a required runtime file is available to the doctor. */
-export function classifyRequiredRuntimeFile(exists) {
-  return exists ? 'present' : 'error'
-}
-
-/** Validate a required runtime requirements file without downgrading absence. */
-export function validateRequiredRuntimeFile(filePath) {
-  const present = classifyRequiredRuntimeFile(existsSync(filePath)) === 'present'
-  return {
-    ok: present,
-    message: present
-      ? `requirements file present: ${filePath}`
-      : `requirements file not found: ${filePath}`,
-  }
-}
-
-function checkVenvLayer(args) {
-  section('F. Runtime Layer — Runtime Python & Dependencies')
-
-  const env = args.env ?? process.env
-  const explicitPython =
-    typeof env.PANTHEON_PYTHON === 'string' && env.PANTHEON_PYTHON.trim() !== ''
-  const configs = collectMcpConfigs(args)
-  if (!explicitPython && !hasConfiguredPythonMcp(configs)) {
-    info(
-      'No Python MCP servers configured (using native Node.js / plugin tools) — Python runtime check skipped',
-    )
-    return
-  }
-
-  const runtimePython = resolveRuntimePython(args)
-
-  if (!isAbsolute(runtimePython) || !existsSync(runtimePython)) {
-    if (runtimePython === 'python3') {
-      info('No dedicated .venv found — validating the Python interpreter on PATH')
-    } else {
-      error(
-        `Runtime Python not found: ${runtimePython} (set PANTHEON_PYTHON to an existing interpreter)`,
-      )
-      return
-    }
-  }
-  if (isAbsolute(runtimePython) && existsSync(runtimePython)) {
-    pass(`Runtime Python exists: ${runtimePython}`)
-  }
-
-  const probe = spawn(runtimePython, ['-c', 'import sys; print(sys.version.split()[0])'])
-  if (probe.status !== 0) {
-    error(
-      `Runtime Python does not respond (exit ${probe.status}): ${probe.stderr || 'interpreter is unavailable'}`,
-    )
-    return
-  }
-  pass(`Runtime Python responds (Python ${probe.stdout})`)
-
-  const freeze = spawn(runtimePython, ['-m', 'pip', 'freeze'])
-  if (freeze.status !== 0) {
-    error(`pip freeze failed (exit ${freeze.status}) — cannot verify pinned versions`)
-    return
-  }
-  const installed = parsePipFreeze(freeze.stdout)
-
-  const reqFiles = [
-    join(ROOT, 'src', 'mcp', 'requirements-mcp.txt'),
-    join(ROOT, 'src', 'mcp', 'requirements-vision.txt'),
-  ]
-  for (const reqFile of reqFiles) {
-    const requirement = validateRequiredRuntimeFile(reqFile)
-    if (!requirement.ok) {
-      error(requirement.message)
-      continue
-    }
-    const base = basename(reqFile)
-    info(`Checking ${base} pins against installed packages`)
-    const lines = readFileSync(reqFile, 'utf8').split('\n')
-    let checked = 0
-    for (const line of lines) {
-      const trimmed = line.trim()
-      if (!trimmed || trimmed.startsWith('#')) continue
-      checked++
-      checkRequirementLine(trimmed, installed)
-    }
-    if (checked === 0) warn(`${base}: no requirement entries found`)
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Check F.2: Code-Mode Scripts Directory
+// Check F.2: Code-Mode Scripts
 // ---------------------------------------------------------------------------
 
-/**
- * Return whether *dir* contains an executable code-mode target.
- *
- * Mirrors `_has_usable_scripts` in `scripts/code_mode.py`: a directory
- * is only a valid resolver candidate when it is a real (non-symlink) directory
- * containing a regular `.py`/`.sh` direct child. This prevents an empty project
- * overlay from masking a lower-priority installation that actually ships
- * scripts. Keep both implementations in sync (see tests/test_doctor_layers.mjs).
- */
-function hasUsableScripts(dir) {
-  try {
-    if (!existsSync(dir)) return false
-    const stat = lstatSync(dir)
-    if (stat.isSymbolicLink() || !stat.isDirectory()) return false
-    return readdirSync(dir).some((name) => {
-      if (name.startsWith('.')) return false
-      const lower = name.toLowerCase()
-      if (!lower.endsWith('.py') && !lower.endsWith('.sh')) return false
-      try {
-        return statSync(join(dir, name)).isFile()
-      } catch {
-        return false
-      }
-    })
-  } catch {
-    return false
-  }
-}
-
-/**
- * Verify the code-mode scripts directory exists for the resolved runtime
- * root (project → <target>/.opencode, otherwise the global config dir).
- * When absent, create it with a warning so the pantheon-code-mode MCP
- * server has a stable home (mirrors the installer's runtime seeding).
- */
-export function checkCodeModeDir(args) {
-  section('F.2 Code-Mode Scripts')
-  const env = args.env ?? process.env
-  const target = resolve(env.PANTHEON_PROJECT ?? args.target)
-  const projectCandidates = [
-    join(target, '.opencode', '.pantheon', 'code-mode'),
-    join(target, '.pantheon', 'code-mode'),
-  ]
-  // Seeding semantics: an existing project candidate wins; a project
-  // install (.opencode present) gets its runtime dir created when missing.
-  // Only targets with no project layout fall back to the global config dir.
-  const codeModeDir =
-    projectCandidates.find(hasUsableScripts) ??
-    (existsSync(join(target, '.opencode'))
-      ? projectCandidates[0]
-      : join(resolveOpenCodeConfigDir(env), '.pantheon', 'code-mode'))
-  if (existsSync(codeModeDir)) {
-    pass(`Code-mode scripts directory exists: ${codeModeDir}`)
-    return codeModeDir
-  }
-  if (!args.fix) {
-    warn(`Code-mode scripts directory missing: ${codeModeDir}`)
-    return codeModeDir
-  }
-  warn(`Code-mode scripts directory missing — creating empty ${codeModeDir}`)
-  try {
-    mkdirSync(codeModeDir, { recursive: true })
-    info(`Created ${codeModeDir} (for legacy pantheon-code-mode setups)`)
-  } catch (err) {
-    error(`Cannot create code-mode directory ${codeModeDir}: ${err.message}`)
-  }
-  return codeModeDir
-}
-
-/** Resolve code-mode using the same project-first rule as the MCP server. */
-export function resolveCodeModeDir(args) {
-  const env = args.env ?? process.env
-  const target = resolve(env.PANTHEON_PROJECT ?? args.target)
-  const projectCandidates = [
-    join(target, '.opencode', '.pantheon', 'code-mode'),
-    join(target, '.pantheon', 'code-mode'),
-  ]
-  const projectDir = projectCandidates.find(hasUsableScripts)
-  if (projectDir) return projectDir
-  return join(resolveOpenCodeConfigDir(env), '.pantheon', 'code-mode')
+/** Files that `execute_code_script` could run; `eval-*` helpers are local notes. */
+function codeModeScripts(codeModeDir) {
+  if (!existsSync(codeModeDir)) return []
+  return readdirSync(codeModeDir).filter(
+    (name) =>
+      !name.startsWith('eval-') &&
+      /\.(?:py|sh|mjs|cjs|js)$/.test(name) &&
+      statSync(join(codeModeDir, name)).isFile(),
+  )
 }
 
 /** Validate a code-mode manifest without modifying it. */
@@ -1585,12 +1200,7 @@ export function validateCodeModeManifest(codeModeDir) {
     return { ok: false, message: `Code-mode manifest invalid digest: ${invalid.join(', ')}` }
   }
 
-  const actualScripts = readdirSync(codeModeDir).filter(
-    (name) =>
-      !name.startsWith('eval-') &&
-      (name.endsWith('.py') || name.endsWith('.sh')) &&
-      statSync(join(codeModeDir, name)).isFile(),
-  )
+  const actualScripts = codeModeScripts(codeModeDir)
   const missing = listed.filter((name) => !existsSync(join(codeModeDir, name)))
   const extra = actualScripts.filter((name) => !Object.hasOwn(data.scripts, name))
   const differing = listed.filter((name) => {
@@ -1609,43 +1219,21 @@ export function validateCodeModeManifest(codeModeDir) {
   return { ok: true, count: listed.length, total: actualScripts.length }
 }
 
-/** Run the diagnostic manifest check after directory validation. */
-export function checkCodeModeManifest(args) {
-  const codeModeDir = resolveCodeModeDir(args)
-  const result = validateCodeModeManifest(codeModeDir)
-  if (!result.ok) {
-    error(result.message)
+/**
+ * Pantheon ships no code-mode script, so a project without any is healthy. A script that is
+ * not approved, or that changed since, only waits for `approve_code_script`.
+ */
+export function checkCodeModeScripts(args) {
+  section('F.2 Code-Mode Scripts')
+  const env = args.env ?? process.env
+  const codeModeDir = join(resolve(env.PANTHEON_PROJECT ?? args.target), '.pantheon', 'code-mode')
+  if (codeModeScripts(codeModeDir).length === 0) {
+    info('No code-mode scripts in this project (optional)')
     return
   }
-  pass(`✅ Code-mode manifest valid: ${result.count}/${result.total} scripts verified`)
-}
-
-/**
- * Resolve the Python used by the runtime checks.
- *
- * Installed targets use the venv created by init. A checkout in CI does not
- * have that installation state, however, so the explicit PANTHEON_PYTHON
- * override and the PATH fallback make the contract reproducible without
- * silently skipping dependency validation.
- */
-export function resolveRuntimePython(args) {
-  const env = args.env ?? process.env
-  if (typeof env.PANTHEON_PYTHON === 'string' && env.PANTHEON_PYTHON.trim() !== '') {
-    return env.PANTHEON_PYTHON.trim()
-  }
-
-  const target = resolve(args.target)
-  const isProject = existsSync(join(target, '.opencode'))
-  const runtimeRoot = isProject ? target : resolveOpenCodeConfigDir(env)
-  const venvCandidates =
-    process.platform === 'win32'
-      ? [
-          join(runtimeRoot, '.venv', 'Scripts', 'python.exe'),
-          join(runtimeRoot, '.venv', 'Scripts', 'python'),
-        ]
-      : [join(runtimeRoot, '.venv', 'bin', 'python3'), join(runtimeRoot, '.venv', 'bin', 'python')]
-  const existing = venvCandidates.find((candidate) => existsSync(candidate))
-  return existing ?? 'python3'
+  const result = validateCodeModeManifest(codeModeDir)
+  if (result.ok) pass(`Code-mode manifest valid: ${result.count}/${result.total} scripts verified`)
+  else warn(`${result.message} — approve the script again with approve_code_script`)
 }
 
 /** Return relative script arguments as absolute paths using an MCP entry cwd. */
@@ -3408,7 +2996,6 @@ async function main() {
   checkAgentFiles(args)
   checkLegacyConfigs(args)
   checkMcpConfig(args)
-  checkVenvLayer(args)
   const postConfigChecks = collectMcpConfigs(args)
   if (
     isPantheonPluginRegistered(postConfigChecks) &&
@@ -3417,8 +3004,7 @@ async function main() {
     section('F.2 Code-Mode Scripts')
     info('Native pantheon-opencode plugin active without external pantheon-code-mode MCP — skipped')
   } else {
-    checkCodeModeDir(args)
-    checkCodeModeManifest(args)
+    checkCodeModeScripts(args)
   }
   checkInstallVersionDrift(args)
   checkPathShadowing(args)
@@ -3432,7 +3018,6 @@ async function main() {
   } else {
     await checkMcpRuntimeSmoke(args)
   }
-  checkPermissionMismatches(args)
   checkBehaviorOverrides(args)
   checkSyncStatus(args)
   checkGitStatus(args)
