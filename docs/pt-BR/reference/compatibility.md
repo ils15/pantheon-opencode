@@ -7,7 +7,6 @@
 | OpenCode Desktop | 2.6 ou mais novo | Testado em um simulador. |
 | Node.js | 26.3 ou mais novo | |
 | Git | qualquer recente | 2.38 ou mais novo para ensaiar uma junção. |
-| Python | 3.11 ou mais novo | Opcional: `/pantheon-audit` e os servidores MCP antigos. |
 | `gh` | qualquer recente | Opcional: pull requests. |
 
 "Testado" quer dizer que há registro de uma execução de verdade. As outras versões 2.x seguem as mesmas regras e devem funcionar, mas não medimos uma por uma.

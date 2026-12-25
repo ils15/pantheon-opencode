@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -34,10 +34,40 @@ jobs:
           WIKI_PREVIEW: '1'
       - run: |
           npm install --no-save --ignore-scripts playwright-core@1.66.1
-          node scripts/screenshots.mjs shots /pt-br/ /pt-br/concepts/request-path/ /concepts/parallel/ /pt-br/screens/settings/ /pt-br/gains/measured/ /reference/commands/ /pt-br/reference/tools/ /pt-br/guides/big-project/
+          node scripts/screenshots.mjs shots /pt-br/screens/documents/ /pt-br/start/install/ /pt-br/ /pt-br/concepts/request-path/ /pt-br/screens/settings/ /pt-br/gains/measured/ /reference/commands/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: wiki-screenshots
           path: website/shots
           retention-days: 7
+      - if: ${{ !cancelled() && github.event_name == 'push' }}
+        working-directory: .
+        run: |
+          npm ci --ignore-scripts && npm install --prefix /tmp/host @opencode/cli@2.6.7
+          bin=$(find /tmp/host -path '*cli-linux-x64/bin/opencode' -type f | head -1); chmod +x "$bin"
+          mkdir -p website/shots/live
+          npx biome check --write website tests/memory-delegation-prompt.test.mjs > website/shots/live/biome.txt 2>&1 || true
+          git diff -- website/scripts website/src website/astro.config.mjs tests > website/shots/live/biome.diff
+          npx biome ci . > website/shots/live/biome-ci.txt 2>&1 || true
+          node --test $(grep -rlE 'docs/|wiki/|README|workflows' tests --include='*.test.mjs') > website/shots/live/tests.txt 2>&1 || true
+          node website/scripts/capture-terminal.mjs --bin "$bin" --out website/shots/live > website/shots/live/log.txt 2>&1 || true
+          node bench/bin/context-cost.mjs --bin "$bin" > website/shots/live/context-cost.txt 2>&1 || true
+          cd website && cat > svg.mjs <<'JS'
+          import { chromium } from 'playwright-core'
+          import { readdirSync } from 'node:fs'
+          const browser = await chromium.launch({ channel: 'chrome' })
+          const page = await browser.newPage({ colorScheme: 'dark', deviceScaleFactor: 1.5 })
+          for (const file of readdirSync('shots/live').filter((f) => f.endsWith('.svg'))) {
+            await page.goto(`file://${process.cwd()}/shots/live/${file}`)
+            await page.locator('svg').first().screenshot({ path: `shots/live/${file}.png` })
+          }
+          await browser.close()
+          JS
+          node svg.mjs || true
+      - if: ${{ !cancelled() && github.event_name == 'push' }}
+        working-directory: website/shots
+        run: |
+          git init -q && git checkout -q -b shots && git add .
+          git -c user.name=wiki -c user.email=wiki@users.noreply.github.com commit -qm shots
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" shots:docs-wiki-shots

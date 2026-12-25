@@ -3,7 +3,7 @@
 These are the numbers we have, how each one was obtained and what it does not prove.
 
 > [!IMPORTANT]
-> All of them count **tokens sent**, with a simulated model that always answers the same. They do not measure the quality of the code, the time or your bill. A comparison with real models is still to be done.
+> All of them count **tokens sent**, with a simulated model that always answers the same. They do not measure the quality of the code, the time or your bill. A comparison with real models is still to be done: the script is [ready to run](#compare-with-real-models).
 
 ## Reading four whole files
 
@@ -33,14 +33,14 @@ The size of the first message, before your request: instructions plus tools. Ope
 
 | Agent | 2.12 | 2.13 | Change |
 |---|---:|---:|---:|
-| `@zeus` | 13,232 | 12,296 | −7% |
-| `@athena` | 10,283 | 6,838 | −34% |
-| `@apollo` | 7,874 | 3,890 | −51% |
-| `@brontes` | 10,368 | 7,870 | −24% |
-| `@aphrodite` | 9,611 | 7,670 | −20% |
-| `@demeter` | 8,991 | 6,159 | −31% |
-| `@themis` | 10,636 | 7,028 | −34% |
-| `@iris` | 8,310 | 5,330 | −36% |
+| `@zeus` | 13,232 | 12,332 | −7% |
+| `@athena` | 10,283 | 6,832 | −34% |
+| `@apollo` | 7,874 | 3,884 | −51% |
+| `@brontes` | 10,368 | 7,864 | −24% |
+| `@aphrodite` | 9,611 | 7,664 | −20% |
+| `@demeter` | 8,991 | 6,153 | −32% |
+| `@themis` | 10,636 | 7,022 | −34% |
+| `@iris` | 8,310 | 5,324 | −36% |
 
 The cost of having a coordinator is here: talking to `@zeus` starts with about twice what OpenCode sends alone. That is why, for a small job, it is worth [calling the agent directly](../guides/small-change.md).
 
@@ -54,5 +54,16 @@ node bench/bin/context-cost.mjs --bin "$(which opencode)"
 ```
 
 It opens a real OpenCode in a temporary folder, with a fake model. It costs nothing and touches none of your files.
+
+## Compare with real models
+
+The same repository has a comparison of ten small tasks, with the team and with a single agent. It runs the result of each one to know whether it is right, and says the cost per correct task.
+
+```bash
+node bench/bin/compare.mjs --model <provider/model> --max-usd 10 --plan
+```
+
+> [!WARNING]
+> With `--plan`, it only lists what it would do. Without it, it **makes paid calls** on your account, up to the ceiling in `--max-usd`.
 
 *Measured on December 25, 2026, on OpenCode 2.6.7. One token was counted as four characters.*

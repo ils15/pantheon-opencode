@@ -29,8 +29,6 @@ It answers with one of three verdicts:
 | `--full` | The review happens even if the quick checks fail | Yes |
 | `--plan` | Only says how a large change should be checked | Yes |
 
-The quick checks need Python 3.
-
 ## Fix a pull request
 
 With GitHub's `gh` program installed and signed in, Pantheon reads the checks that failed and the open comments:

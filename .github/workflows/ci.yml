@@ -27,20 +27,20 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    outputs:
-      docs_only: ${{ steps.files.outputs.docs_only }}
     steps:
       - name: Look at the changed files
         id: files
         env:
           GH_TOKEN: ${{ github.token }}
-          FILES: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files
+          PR: ${{ github.event.pull_request.number }}
         run: |
           docs_only=false
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] && files=$(gh api --paginate "$FILES" --jq '.[] | .filename, (.previous_filename // empty)') && [ -n "$files" ]; then
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)') && [ -n "$files" ]; then
             if ! printf '%s\n' "$files" | grep -qvE '^(docs|wiki)/'; then docs_only=true; fi
           fi
-          echo "docs_only=$docs_only" | tee -a "$GITHUB_OUTPUT"
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+    outputs:
+      docs_only: ${{ steps.files.outputs.docs_only }}
 
   validate:
     needs: scope

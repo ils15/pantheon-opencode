@@ -29,8 +29,6 @@ Ela responde com um de três vereditos:
 | `--full` | A revisão acontece mesmo se as conferências rápidas falharem | Sim |
 | `--plan` | Só diz como conferir uma mudança grande | Sim |
 
-As conferências rápidas precisam do Python 3.
-
 ## Conserte um pull request
 
 Com o programa `gh` do GitHub instalado e conectado, o Pantheon lê os testes que falharam e os comentários abertos:
