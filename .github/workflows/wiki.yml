@@ -47,8 +47,8 @@ jobs:
           npm ci --ignore-scripts && npm install --prefix /tmp/host @opencode/cli@2.6.7
           bin=$(find /tmp/host -path '*cli-linux-x64/bin/opencode' -type f | head -1); chmod +x "$bin"
           mkdir -p website/shots/live
-          (git stash -q -u; npx biome ci --max-diagnostics=200 . ; git stash pop -q) > /tmp/biome-ci.txt 2>&1 || true
-          cp /tmp/biome-ci.txt website/shots/live/
+          git worktree add -q /tmp/clean HEAD
+          (cd /tmp/clean && "$GITHUB_WORKSPACE/node_modules/.bin/biome" ci --max-diagnostics=60 .) > website/shots/live/biome-ci.txt 2>&1 || true
           node website/scripts/capture-terminal.mjs --bin "$bin" --out website/shots/live > website/shots/live/log.txt 2>&1 || true
           node bench/bin/context-cost.mjs --bin "$bin" > website/shots/live/context-cost.txt 2>&1 || true
           cd website && cat > svg.mjs <<'JS'
