@@ -1977,6 +1977,293 @@ function renderArtifacts(ui, view, state) {
   ]
 }
 
+function renderPantheonSettingsSection(ui, view, state) {
+  const locale = state.locale
+  const actions = state.actions
+  const rpcReady = asBool(state.bridge.rpcReady)
+  const activeTab = asText(state.settingsTab, 'gates')
+  const settingsState = asObject(state.settingsState)
+  const data = isRenderableObject(settingsState.data) ? settingsState.data : null
+  const draft = asObject(state.settingsDraft)
+  const draftGates = asObject(draft.gates)
+  const draftDecision = asObject(draft.decisionRouter)
+  const dirty = Object.keys(draftGates).length > 0 || Object.keys(draftDecision).length > 0
+
+  const tabButton = (id, en, pt) =>
+    ui.button({
+      key: `settings-tab-${id}`,
+      text: tr(locale, en, pt),
+      size: 'small',
+      variant: activeTab === id ? 'primary' : 'ghost',
+      pressed: activeTab === id,
+      onPress: view.Handler(() => actions.setSettingsTab?.(id)),
+    })
+
+  const nodes = [
+    ui.row({ w: 'full', gap: 6, wrap: true, align: 'center' }, [
+      tabButton('gates', 'Gates', 'Gates'),
+      tabButton('decisionRouter', 'Decision Router', 'Roteador de Decisão'),
+      tabButton('presets', 'Presets', 'Presets'),
+      tabButton('j1', 'J1 Risk Gate', 'Gate de Risco J1'),
+      ui.spacer(),
+      ui.button({
+        key: 'settings-load-rpc',
+        text: tr(locale, 'Load from server', 'Carregar do servidor'),
+        size: 'small',
+        variant: 'outline',
+        disabled: !rpcReady,
+        loading: asText(settingsState.status, '') === 'loading',
+        onPress: view.Handler(() => actions.loadServerSettings?.()),
+      }),
+    ]),
+  ]
+
+  if (!rpcReady) {
+    nodes.push(
+      ui.text(
+        tr(
+          locale,
+          'Server RPC unavailable on this host. Full settings stay read-only until server-rpc is approved and connected (use /pantheon-settings in TUI meanwhile).',
+          'RPC do servidor indisponível neste host. As configurações completas ficam somente leitura até server-rpc ser aprovado e conectado (use /pantheon-settings no TUI enquanto isso).',
+        ),
+        { size: 11, color: 'text-weak', wrap: true },
+      ),
+    )
+  } else if (asText(settingsState.error, '').length > 0) {
+    nodes.push(
+      ui.text(asText(settingsState.error, ''), {
+        size: 11,
+        color: 'status-warning',
+        wrap: true,
+      }),
+    )
+  }
+
+  if (data) {
+    if (activeTab === 'gates') {
+      const gates = asObject(safeGet(data, 'gates'))
+      const behaviors = objectItems(safeGet(gates, 'behaviors'), 200)
+      if (behaviors.length === 0) {
+        nodes.push(
+          ui.text(tr(locale, 'No behavior gates reported.', 'Nenhum gate reportado.'), {
+            size: 12,
+            color: 'text-weak',
+          }),
+        )
+      } else {
+        nodes.push(
+          ui.settingsList(
+            { title: tr(locale, 'Behavior Gates', 'Gates de Comportamento') },
+            behaviors.map((entry) => {
+              const id = asText(safeGet(entry, 'id'), '')
+              const enabled = Object.hasOwn(draftGates, id)
+                ? asBool(draftGates[id])
+                : asBool(safeGet(entry, 'enabled'))
+              return ui.settingsRow(
+                {
+                  id: `gate-${id}`,
+                  title: id,
+                  description: `${asText(safeGet(entry, 'kind'), 'runtime')} · ${asText(safeGet(entry, 'owner'), 'pantheon')}`,
+                },
+                ui.switch({
+                  checked: enabled,
+                  disabled: !rpcReady,
+                  onChange: view.Handler((event) =>
+                    actions.stageGateChange?.(id, Boolean(event && event.checked === true)),
+                  ),
+                }),
+              )
+            }),
+          ),
+        )
+      }
+    } else if (activeTab === 'decisionRouter') {
+      const dr = asObject(safeGet(data, 'decisionRouter'))
+      const enabled = Object.hasOwn(draftDecision, 'enabled')
+        ? asBool(draftDecision.enabled)
+        : asBool(safeGet(dr, 'enabled'))
+      const consent = Object.hasOwn(draftDecision, 'egress_consent')
+        ? asBool(draftDecision.egress_consent)
+        : asBool(safeGet(dr, 'egressConsent'))
+      const selection = Object.hasOwn(draftDecision, 'selection')
+        ? asObject(draftDecision.selection)
+        : asObject(safeGet(dr, 'selection'))
+      const credentials = asObject(safeGet(dr, 'credentials'))
+      const curated = asObject(safeGet(dr, 'curatedModels'))
+      const selText =
+        asText(safeGet(selection, 'mode'), 'local') === 'explicit'
+          ? `${asText(safeGet(selection, 'provider'), '')}/${asText(safeGet(selection, 'model'), '')}`
+          : asText(safeGet(selection, 'mode'), 'local')
+      const credSummary = Object.keys(credentials)
+        .map((key) => `${key}=${asText(credentials[key], 'MISSING')}`)
+        .join(' · ')
+      nodes.push(
+        ui.settingsList(
+          {
+            title: `${tr(locale, 'Decision Router', 'Roteador de Decisão')} (v${asNumber(safeGet(dr, 'schemaVersion'), 3)})`,
+          },
+          [
+            ui.settingsRow(
+              {
+                id: 'dr.enabled',
+                title: tr(locale, 'Enable remote decision router', 'Ativar roteador remoto'),
+                description: tr(
+                  locale,
+                  'Default off. Enabling alone never grants egress consent.',
+                  'Padrão desligado. Ativar sozinho nunca concede consentimento de envio.',
+                ),
+              },
+              ui.switch({
+                checked: enabled,
+                disabled: !rpcReady,
+                onChange: view.Handler((event) =>
+                  actions.stageDecisionChange?.({
+                    enabled: Boolean(event && event.checked === true),
+                  }),
+                ),
+              }),
+            ),
+            ui.settingsRow(
+              {
+                id: 'dr.consent',
+                title: tr(locale, 'Egress consent', 'Consentimento de envio externo'),
+                description: tr(
+                  locale,
+                  'Revoked automatically whenever the selected model or route changes.',
+                  'Revogado automaticamente sempre que o modelo ou rota selecionada muda.',
+                ),
+              },
+              ui.switch({
+                checked: consent,
+                disabled: !rpcReady || asText(safeGet(selection, 'mode'), 'local') === 'local',
+                onChange: view.Handler((event) =>
+                  actions.stageDecisionChange?.({
+                    egress_consent: Boolean(event && event.checked === true),
+                  }),
+                ),
+              }),
+            ),
+            ui.settingsRow(
+              {
+                id: 'dr.selection',
+                title: tr(locale, 'Current selection', 'Seleção atual'),
+                description: `${selText}${credSummary ? ` · ${credSummary}` : ''}`,
+              },
+              ui.row(
+                { gap: 4, wrap: true },
+                compactChildren([
+                  ui.button({
+                    key: 'dr-sel-local',
+                    text: 'local',
+                    size: 'small',
+                    variant:
+                      asText(safeGet(selection, 'mode'), 'local') === 'local' ? 'primary' : 'ghost',
+                    disabled: !rpcReady,
+                    onPress: view.Handler(() =>
+                      actions.stageDecisionChange?.({ selection: { mode: 'local' } }),
+                    ),
+                  }),
+                  ...Object.entries(curated).flatMap(([provider, models]) =>
+                    stringItems(models, 12).map((model) => {
+                      const active =
+                        asText(safeGet(selection, 'mode'), '') === 'explicit' &&
+                        asText(safeGet(selection, 'provider'), '') === provider &&
+                        asText(safeGet(selection, 'model'), '') === model
+                      return ui.button({
+                        key: `dr-sel-${provider}-${model}`,
+                        text: `${provider}/${model}`,
+                        size: 'small',
+                        variant: active ? 'primary' : 'ghost',
+                        disabled: !rpcReady,
+                        onPress: view.Handler(() =>
+                          actions.stageDecisionChange?.({
+                            selection: { mode: 'explicit', provider, model },
+                          }),
+                        ),
+                      })
+                    }),
+                  ),
+                ]),
+              ),
+            ),
+          ],
+        ),
+      )
+    } else if (activeTab === 'presets') {
+      const presets = asObject(safeGet(data, 'presets'))
+      const active = asText(safeGet(presets, 'active'), '—')
+      const available = stringItems(safeGet(presets, 'available'), 100)
+      nodes.push(
+        card(ui, tr(locale, 'Routing Presets', 'Presets de Roteamento'), [
+          ui.text(`${tr(locale, 'Active', 'Ativo')}: ${active}`, {
+            size: 12,
+            color: 'text-strong',
+          }),
+          ui.text(
+            available.length > 0
+              ? `${tr(locale, 'Available', 'Disponíveis')}: ${available.join(', ')}`
+              : tr(
+                  locale,
+                  'No presets declared in routing.yml.',
+                  'Nenhum preset declarado em routing.yml.',
+                ),
+            { size: 11, color: 'text-weak', wrap: true },
+          ),
+        ]),
+      )
+    } else if (activeTab === 'j1') {
+      const j1 = asObject(safeGet(data, 'j1'))
+      nodes.push(
+        card(
+          ui,
+          tr(locale, 'J1 Risk Gate (read-only env)', 'Gate de Risco J1 (env somente leitura)'),
+          [
+            ui.text(`${tr(locale, 'Mode', 'Modo')}: ${asText(safeGet(j1, 'mode'), 'off')}`, {
+              size: 12,
+              color: 'text-strong',
+            }),
+            ui.text(
+              `${tr(locale, 'Threshold', 'Limiar')}: ${asNumber(safeGet(j1, 'threshold'), 0.8)}`,
+              {
+                size: 12,
+                color: 'text-weak',
+              },
+            ),
+            ui.text(
+              `${asText(safeGet(j1, 'envVar'), 'PANTHEON_J1_RISK_SCORE')} / ${asText(safeGet(j1, 'thresholdEnvVar'), 'PANTHEON_J1_ENFORCE_THRESHOLD')}`,
+              { size: 11, color: 'text-weaker', mono: true },
+            ),
+          ],
+        ),
+      )
+    }
+  }
+
+  if (dirty) {
+    nodes.push(
+      ui.row({ w: 'full', gap: 8, align: 'center' }, [
+        ui.button({
+          key: 'settings-save-draft',
+          text: tr(locale, 'Save changes', 'Salvar alterações'),
+          size: 'small',
+          variant: 'primary',
+          disabled: !rpcReady,
+          onPress: view.Handler(() => actions.saveSettingsDraft?.()),
+        }),
+        ui.button({
+          key: 'settings-discard-draft',
+          text: tr(locale, 'Discard', 'Descartar'),
+          size: 'small',
+          variant: 'ghost',
+          onPress: view.Handler(() => actions.discardSettingsDraft?.()),
+        }),
+      ]),
+    )
+  }
+
+  return card(ui, tr(locale, 'Pantheon Settings', 'Configurações do Pantheon'), nodes)
+}
+
 function renderSettingsContent(ui, view, state, options) {
   const locale = state.locale
   const actions = state.actions
@@ -2089,6 +2376,7 @@ function renderSettingsContent(ui, view, state, options) {
             onPress: view.Handler(() => actions.saveServerSettings()),
           })
         : null,
+      renderPantheonSettingsSection(ui, view, state),
       options?.showOpenButton
         ? ui.button({
             text: tr(locale, 'Open cockpit panel', 'Abrir painel do cockpit'),
@@ -2110,6 +2398,9 @@ function normalizeRenderState(rawState) {
   return {
     locale: asText(safeGet(source, 'locale'), 'en'),
     tab: asText(safeGet(source, 'tab'), 'team'),
+    settingsTab: asText(safeGet(source, 'settingsTab'), 'gates'),
+    settingsState: asObject(safeGet(source, 'settingsState')),
+    settingsDraft: asObject(safeGet(source, 'settingsDraft')),
     runsView: normalizeRunsView(safeGet(source, 'runsView')),
     prefs: asObject(safeGet(source, 'prefs')),
     snapshotState: {

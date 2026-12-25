@@ -18,7 +18,7 @@ entry = "init.js"
 # opting in later requires cockpitRpc=true AND adding/approving server-rpc,
 # never the broader server-write, which also covers device pairing and sending
 # composer attachments.
-capabilities = ["network"]
+capabilities = ["network", "server-rpc"]
 authors = ["ils15"]
 homepage = "https://github.com/ils15/pantheon-opencode"
 license = "MIT"

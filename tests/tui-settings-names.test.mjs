@@ -293,8 +293,8 @@ describe('render wiring (source pins, settings-visual pattern)', () => {
     const manifest = read('src/plugins/tui/gui/plugin.toml')
     assert.ok(manifest.includes('entry = "init.js"'), 'Psychoscript manifest declares init.js')
     assert.ok(
-      /^capabilities = \["network"\]$/m.test(manifest),
-      'only network capability is requested',
+      /^capabilities = \["network", "server-rpc"\]$/m.test(manifest),
+      'only network and server-rpc capabilities are requested',
     )
     assert.ok(view.includes('asText('), 'Cockpit view coerces untrusted snapshot text safely')
   })
