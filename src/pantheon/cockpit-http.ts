@@ -30,7 +30,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { basename, resolve } from 'node:path'
+import { basename, isAbsolute, resolve } from 'node:path'
 import {
   type BoardMessage,
   type BoardMessageTag,
@@ -501,12 +501,79 @@ function workspaceIdentity(workspaceDir: string): { name: string; id: string } {
   return { name, id: `${name}-${hash}` }
 }
 
-function createRequestHandler(
+interface RegisteredWorkspace {
+  readonly workspaceDir: string
+  readonly identity: { readonly name: string; readonly id: string }
+  readonly env: CockpitEnv
+  readonly refs: Set<symbol>
+}
+
+function normalizeWorkspaceKey(workspaceDir: string): string {
+  const absolute = resolve(workspaceDir.trim())
+  return process.platform === 'win32' ? absolute.toLowerCase() : absolute
+}
+
+function addWorkspaceRegistration(
+  workspaces: Map<string, RegisteredWorkspace>,
   workspaceDir: string,
+  env: CockpitEnv,
+  regId: symbol,
+): string {
+  const key = normalizeWorkspaceKey(workspaceDir)
+  const existing = workspaces.get(key)
+  if (existing !== undefined) {
+    existing.refs.add(regId)
+    return key
+  }
+  workspaces.set(key, {
+    workspaceDir: resolve(workspaceDir.trim()),
+    identity: workspaceIdentity(workspaceDir),
+    env,
+    refs: new Set([regId]),
+  })
+  return key
+}
+
+function removeWorkspaceRegistration(
+  workspaces: Map<string, RegisteredWorkspace>,
+  key: string,
+  regId: symbol,
+): void {
+  const entry = workspaces.get(key)
+  if (entry === undefined) return
+  entry.refs.delete(regId)
+  if (entry.refs.size === 0) workspaces.delete(key)
+}
+
+function resolveRequestWorkspace(
+  url: URL,
+  workspaces: ReadonlyMap<string, RegisteredWorkspace>,
+):
+  | { readonly ok: true; readonly entry: RegisteredWorkspace }
+  | { readonly ok: false; readonly status: number; readonly error: string } {
+  if (url.searchParams.has('directory')) {
+    const raw = (url.searchParams.get('directory') ?? '').trim()
+    if (raw.length === 0 || !isAbsolute(raw)) {
+      return { ok: false, status: 403, error: 'workspace_not_registered' }
+    }
+    const matched = workspaces.get(normalizeWorkspaceKey(raw))
+    if (matched === undefined) {
+      return { ok: false, status: 403, error: 'workspace_not_registered' }
+    }
+    return { ok: true, entry: matched }
+  }
+  const primary = workspaces.values().next().value
+  if (primary === undefined) {
+    return { ok: false, status: 503, error: 'workspace_unavailable' }
+  }
+  return { ok: true, entry: primary }
+}
+
+function createRequestHandler(
+  workspaces: ReadonlyMap<string, RegisteredWorkspace>,
   config: CockpitConfig,
   log: (line: string) => void,
 ): (req: IncomingMessage, res: ServerResponse) => void {
-  const workspace = workspaceIdentity(workspaceDir)
   return (req, res) => {
     try {
       // 1. The rebinding gate, before anything else and for every method.
@@ -542,6 +609,11 @@ function createRequestHandler(
       }
 
       if (url.pathname === '/healthz') {
+        const target = resolveRequestWorkspace(url, workspaces)
+        if (!target.ok) {
+          sendJson(res, target.status, { error: target.error }, head)
+          return
+        }
         sendJson(
           res,
           200,
@@ -549,8 +621,8 @@ function createRequestHandler(
             ok: true,
             schema: COCKPIT_SCHEMA,
             version: PACKAGE_VERSION,
-            workspaceId: workspace.id,
-            workspaceName: workspace.name,
+            workspaceId: target.entry.identity.id,
+            workspaceName: target.entry.identity.name,
           },
           head,
         )
@@ -558,8 +630,16 @@ function createRequestHandler(
       }
 
       if (url.pathname === '/settings') {
+        const target = resolveRequestWorkspace(url, workspaces)
+        if (!target.ok) {
+          sendJson(res, target.status, { error: target.error }, head)
+          return
+        }
         try {
-          const settings = readGuiSettingsSnapshot({ workspaceDir })
+          const settings = readGuiSettingsSnapshot({
+            workspaceDir: target.entry.workspaceDir,
+            env: target.entry.env,
+          })
           sendJson(res, 200, settings, head)
         } catch (error) {
           log(`cockpit settings failed: ${error instanceof Error ? error.message : String(error)}`)
@@ -569,10 +649,15 @@ function createRequestHandler(
       }
 
       if (url.pathname === '/' || url.pathname === '/snapshot') {
+        const target = resolveRequestWorkspace(url, workspaces)
+        if (!target.ok) {
+          sendJson(res, target.status, { error: target.error }, head)
+          return
+        }
         const full = url.searchParams.get('full') === '1'
         let snapshot: HeadlessCockpitSnapshot
         try {
-          snapshot = buildHeadlessSnapshot(workspaceDir, { full })
+          snapshot = buildHeadlessSnapshot(target.entry.workspaceDir, { full })
         } catch (error) {
           log(`cockpit snapshot failed: ${error instanceof Error ? error.message : String(error)}`)
           sendJson(res, 500, { error: 'snapshot_failed' }, head)
@@ -626,6 +711,14 @@ export interface StartCockpitOptions {
   readonly stderr?: (line: string) => void
   /** Production hook used to log the bound port; also the test's listener probe. */
   readonly onListening?: (info: CockpitListenInfo) => void
+  /**
+   * When `true`, attach this workspace to an in-process shared loopback
+   * dispatcher for `(host, port)` instead of binding a second socket on the
+   * same port (multi-workspace OpenCode Desktop). Requests select a workspace
+   * via `?directory=<registered-path>` and fall back to the primary workspace
+   * when omitted; unregistered directories are rejected with 403.
+   */
+  readonly shared?: boolean
 }
 
 function hasCode(error: unknown, code: string): boolean {
@@ -637,8 +730,114 @@ export interface CockpitHandle {
   readonly config: CockpitConfig
   /** Resolves once the socket listens; rejects on bind failure (e.g. EADDRINUSE). */
   readonly ready: Promise<CockpitListenInfo>
-  /** Closes the listener and force-closes keep-alive sockets. Idempotent. */
+  /** Closes the listener (or unregisters from a shared dispatcher). Idempotent. */
   close(): Promise<void>
+}
+
+interface SharedCockpitEntry {
+  readonly key: string
+  readonly config: CockpitConfig
+  readonly server: Server
+  readonly ready: Promise<CockpitListenInfo>
+  readonly workspaces: Map<string, RegisteredWorkspace>
+  closeServer(): Promise<void>
+}
+
+const sharedCockpitServers = new Map<string, SharedCockpitEntry>()
+
+function bindCockpitServer(
+  workspaces: Map<string, RegisteredWorkspace>,
+  config: CockpitConfig,
+  log: (line: string) => void,
+  onListening?: (info: CockpitListenInfo) => void,
+  onBindFailed?: () => void,
+): {
+  readonly server: Server
+  readonly ready: Promise<CockpitListenInfo>
+  closeServer(): Promise<void>
+} {
+  const server = createServer(createRequestHandler(workspaces, config, log))
+  server.on('clientError', (_error, socket) => {
+    socket.end(
+      'HTTP/1.1 400 Bad Request\r\nCache-Control: no-store\r\n' +
+        'X-Content-Type-Options: nosniff\r\nContent-Length: 0\r\nConnection: close\r\n\r\n',
+    )
+  })
+
+  const displayHost = config.host === '::1' ? '[::1]' : config.host
+  let closeRequested = false
+  let settled = false
+  const ready = new Promise<CockpitListenInfo>((resolveReady, rejectReady) => {
+    // Persistent listener with a state guard: `once('error')` would be consumed
+    // by the first post-listen error, turning the second one into an uncaught
+    // exception. Pre-listen errors reject `ready`; post-listen errors are logged.
+    server.on('error', (error: unknown) => {
+      const described = hasCode(error, 'EADDRINUSE')
+        ? new CockpitBindError(config.port, error)
+        : error
+      if (!settled) {
+        settled = true
+        try {
+          onBindFailed?.()
+        } catch {
+          /* cleanup callback must not mask bind failure */
+        }
+        rejectReady(described)
+        return
+      }
+      log(
+        `cockpit error after listening: ${
+          described instanceof Error ? described.message : String(described)
+        }`,
+      )
+    })
+    server.once('listening', () => {
+      const address = server.address()
+      const port = address !== null && typeof address === 'object' ? address.port : config.port
+      const info: CockpitListenInfo = {
+        host: config.host,
+        port,
+        url: `http://${displayHost}:${port}`,
+      }
+      settled = true
+      if (closeRequested) {
+        server.close(() => {})
+        server.closeAllConnections()
+      } else {
+        log(`cockpit listening on ${info.url} (loopback only, GET/HEAD, read-only)`)
+        try {
+          onListening?.(info)
+        } catch {
+          /* a listener callback must never break the socket */
+        }
+      }
+      resolveReady(info)
+    })
+    server.listen(config.port, config.host)
+  })
+
+  // Never hold the process open on the cockpit's account.
+  server.unref()
+
+  let closing: Promise<void> | null = null
+  const closeServer = (): Promise<void> => {
+    if (closing !== null) return closing
+    closeRequested = true
+    closing = new Promise<void>((resolveClose, rejectClose) => {
+      if (!server.listening) {
+        resolveClose()
+        return
+      }
+      server.close((error) => {
+        if (error) rejectClose(error)
+        else resolveClose()
+      })
+      server.closeAllConnections()
+    })
+    return closing
+  }
+
+  return { server, ready, closeServer }
 }
 
 /**
@@ -679,74 +878,110 @@ export function startCockpitServer(options: StartCockpitOptions): CockpitHandle 
     return null
   }
 
-  const server = createServer(createRequestHandler(options.workspaceDir, config, log))
-  server.on('clientError', (_error, socket) => {
-    socket.end(
-      'HTTP/1.1 400 Bad Request\r\nCache-Control: no-store\r\n' +
-        'X-Content-Type-Options: nosniff\r\nContent-Length: 0\r\nConnection: close\r\n\r\n',
-    )
-  })
+  const regId = Symbol('cockpit-workspace')
 
-  const displayHost = config.host === '::1' ? '[::1]' : config.host
-  const ready = new Promise<CockpitListenInfo>((resolve, reject) => {
-    // Persistent listener with a state guard: `once('error')` would be consumed
-    // by the first post-listen error, turning the second one into an uncaught
-    // exception. Pre-listen errors reject `ready`; post-listen errors are logged.
-    let settled = false
-    server.on('error', (error: unknown) => {
-      const described = hasCode(error, 'EADDRINUSE')
-        ? new CockpitBindError(config.port, error)
-        : error
-      if (!settled) {
-        settled = true
-        reject(described)
-        return
+  if (options.shared === true) {
+    const serverKey = `${config.host}:${config.port}`
+    const existing = sharedCockpitServers.get(serverKey)
+    if (existing !== undefined) {
+      if (existing.config.token !== config.token) {
+        const error = new CockpitConfigError(
+          'token_mismatch',
+          `PANTHEON_COCKPIT_TOKEN does not match the active shared loopback listener on ${serverKey}`,
+        )
+        stderr(`pantheon: fatal cockpit configuration error [${error.code}]: ${error.message}`)
+        throw error
       }
-      log(
-        `cockpit error after listening: ${
-          described instanceof Error ? described.message : String(described)
-        }`,
+      const workspaceKey = addWorkspaceRegistration(
+        existing.workspaces,
+        options.workspaceDir,
+        env,
+        regId,
       )
-    })
-    server.once('listening', () => {
-      const address = server.address()
-      const port = address !== null && typeof address === 'object' ? address.port : config.port
-      const info: CockpitListenInfo = {
-        host: config.host,
-        port,
-        url: `http://${displayHost}:${port}`,
+      log(`cockpit attached workspace to shared loopback ${serverKey}`)
+      if (typeof options.onListening === 'function') {
+        void existing.ready.then(
+          (info) => {
+            try {
+              options.onListening?.(info)
+            } catch {
+              /* a listener callback must never break the socket */
+            }
+          },
+          () => {},
+        )
       }
-      settled = true
-      log(`cockpit listening on ${info.url} (loopback only, GET/HEAD, read-only)`)
-      try {
-        options.onListening?.(info)
-      } catch {
-        /* a listener callback must never break the socket */
+      let closed = false
+      const close = (): Promise<void> => {
+        if (closed) return Promise.resolve()
+        closed = true
+        removeWorkspaceRegistration(existing.workspaces, workspaceKey, regId)
+        if (existing.workspaces.size === 0) {
+          if (sharedCockpitServers.get(serverKey) === existing) {
+            sharedCockpitServers.delete(serverKey)
+          }
+          return existing.closeServer()
+        }
+        return Promise.resolve()
       }
-      resolve(info)
-    })
-    server.listen(config.port, config.host)
-  })
+      return { server: existing.server, config: existing.config, ready: existing.ready, close }
+    }
 
-  // Never hold the process open on the cockpit's account.
-  server.unref()
-
-  let closing: Promise<void> | null = null
-  const close = (): Promise<void> => {
-    if (closing !== null) return closing
-    closing = new Promise<void>((resolve, reject) => {
-      if (!server.listening) {
-        resolve()
-        return
+    const workspaces = new Map<string, RegisteredWorkspace>()
+    const workspaceKey = addWorkspaceRegistration(workspaces, options.workspaceDir, env, regId)
+    let entry: SharedCockpitEntry | undefined
+    const bound = bindCockpitServer(workspaces, config, log, options.onListening, () => {
+      if (entry !== undefined && sharedCockpitServers.get(serverKey) === entry) {
+        sharedCockpitServers.delete(serverKey)
       }
-      server.close((error) => {
-        if (error) reject(error)
-        else resolve()
-      })
-      server.closeAllConnections()
     })
-    return closing
+    entry = {
+      key: serverKey,
+      config,
+      server: bound.server,
+      ready: bound.ready,
+      workspaces,
+      closeServer: bound.closeServer,
+    }
+    sharedCockpitServers.set(serverKey, entry)
+    const activeEntry = entry
+    let closed = false
+    const close = (): Promise<void> => {
+      if (closed) return Promise.resolve()
+      closed = true
+      removeWorkspaceRegistration(activeEntry.workspaces, workspaceKey, regId)
+      if (activeEntry.workspaces.size === 0) {
+        if (sharedCockpitServers.get(serverKey) === activeEntry) {
+          sharedCockpitServers.delete(serverKey)
+        }
+        return activeEntry.closeServer()
+      }
+      return Promise.resolve()
+    }
+    return { server: activeEntry.server, config, ready: activeEntry.ready, close }
   }
 
-  return { server, config, ready, close }
+  const workspaces = new Map<string, RegisteredWorkspace>()
+  const workspaceKey = addWorkspaceRegistration(workspaces, options.workspaceDir, env, regId)
+  const bound = bindCockpitServer(workspaces, config, log, options.onListening)
+  let closed = false
+  const close = (): Promise<void> => {
+    if (closed) return bound.closeServer()
+    closed = true
+    removeWorkspaceRegistration(workspaces, workspaceKey, regId)
+    return bound.closeServer()
+  }
+
+  return { server: bound.server, config, ready: bound.ready, close }
+}
+
+/**
+ * Register a workspace with the in-process shared multi-workspace loopback
+ * cockpit dispatcher (`?directory=<workspace>`). Disposes the underlying
+ * socket cleanly when the last workspace unregisters.
+ */
+export function registerSharedCockpitWorkspace(
+  options: Omit<StartCockpitOptions, 'shared'>,
+): CockpitHandle | null {
+  return startCockpitServer({ ...options, shared: true })
 }

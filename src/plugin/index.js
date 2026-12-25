@@ -125,7 +125,7 @@ var require_paths = __commonJS({
 import { appendFileSync as appendFileSync3, existsSync as existsSync36, mkdirSync as mkdirSync21, readdirSync as readdirSync12, readFileSync as readFileSync34 } from "node:fs";
 import { realpath as realpathAsync } from "node:fs/promises";
 import path5 from "node:path";
-import { fileURLToPath as fileURLToPath7 } from "node:url";
+import { fileURLToPath as fileURLToPath8 } from "node:url";
 
 // src/pantheon/agent-names.mjs
 var LEGACY_AGENT_NAMES = Object.freeze({ hermes: "brontes" });
@@ -1622,8 +1622,8 @@ function parseArgs(input) {
   return { path: filePath, offset, limit };
 }
 function isWithin(root, target) {
-  const relative11 = path.relative(root, target);
-  return relative11 === "" || !relative11.startsWith(`..${path.sep}`) && relative11 !== ".." && !path.isAbsolute(relative11);
+  const relative12 = path.relative(root, target);
+  return relative12 === "" || !relative12.startsWith(`..${path.sep}`) && relative12 !== ".." && !path.isAbsolute(relative12);
 }
 function sensitivePath(relativePath) {
   const components = relativePath.split("/").map((component) => component.toLowerCase());
@@ -2564,7 +2564,7 @@ function wireCockpitBusRecorder(workspaceDir) {
 import { createHash as createHash8, timingSafeEqual } from "node:crypto";
 import { readFileSync as readFileSync19 } from "node:fs";
 import { createServer } from "node:http";
-import { basename as basename6, resolve as resolve18 } from "node:path";
+import { basename as basename6, isAbsolute as isAbsolute8, resolve as resolve18 } from "node:path";
 
 // src/pantheon/board-messages.ts
 import { existsSync as existsSync4, mkdirSync as mkdirSync2, readFileSync as readFileSync3, realpathSync as realpathSync4, writeFileSync as writeFileSync2 } from "node:fs";
@@ -3985,12 +3985,13 @@ function createBoardTool(fallbackDir) {
 // src/pantheon/gui-settings-adapter.ts
 import { existsSync as existsSync6, mkdirSync as mkdirSync4, readFileSync as readFileSync6, renameSync as renameSync2, writeFileSync as writeFileSync5 } from "node:fs";
 import { dirname as dirname8, join as join7 } from "node:path";
+import { fileURLToPath } from "node:url";
 import { load as loadYaml } from "js-yaml";
 
 // scripts/install/decision-router-config.mjs
 import { chmodSync, existsSync as existsSync5, lstatSync as lstatSync2, mkdirSync as mkdirSync3, readFileSync as readFileSync5, writeFileSync as writeFileSync4 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
-import { dirname as dirname7, isAbsolute as isAbsolute3, join as join6, parse as parse2, resolve as resolve7, sep as sep6 } from "node:path";
+import { dirname as dirname7, isAbsolute as isAbsolute3, join as join6, parse as parse2, relative as relative4, resolve as resolve7, sep as sep6 } from "node:path";
 
 // scripts/install/verify.mjs
 import {
@@ -4182,9 +4183,14 @@ function normalizeDecisionProviderId(provider) {
   if (typeof provider !== "string") return provider;
   return LEGACY_PROVIDER_ALIASES[provider] ?? provider;
 }
+function resolveEffectiveHome(env = process.env) {
+  if (env.HOME && isAbsolute3(env.HOME)) return env.HOME;
+  if (env.USERPROFILE && isAbsolute3(env.USERPROFILE)) return env.USERPROFILE;
+  return homedir2();
+}
 function resolveUserDecisionRouterConfigPath(env = process.env) {
   const xdg = env.XDG_CONFIG_HOME;
-  const home = env.HOME && isAbsolute3(env.HOME) ? env.HOME : homedir2();
+  const home = resolveEffectiveHome(env);
   const root = xdg && isAbsolute3(xdg) ? xdg : join6(home, ".config");
   return resolve7(root, "pantheon", "decision-router.json");
 }
@@ -4283,13 +4289,16 @@ function updateUserDecisionRouterConfig(config, update) {
 function isUserDecisionRouterEnabled(config) {
   return migrateUserDecisionRouterConfig(config).enabled;
 }
-function readUserDecisionRouterConfig({ env = process.env } = {}) {
+function readUserDecisionRouterConfig({
+  env = process.env,
+  platform = process.platform
+} = {}) {
   const filePath = resolveUserDecisionRouterConfigPath(env);
   try {
     assertNoSymlinkAncestors(filePath);
-    assertTrustedDirectoryChain(dirname7(filePath), { env });
+    assertTrustedDirectoryChain(dirname7(filePath), { env, platform });
     const stat3 = lstatSync2(filePath);
-    assertPrivatePath(stat3, true);
+    assertPrivatePath(stat3, true, { platform });
     const parsed = JSON.parse(readFileSync5(filePath, "utf8"));
     return migrateUserDecisionRouterConfig(parsed);
   } catch (error) {
@@ -4297,7 +4306,7 @@ function readUserDecisionRouterConfig({ env = process.env } = {}) {
     throw error;
   }
 }
-function writeUserDecisionRouterConfig(config, { env = process.env } = {}) {
+function writeUserDecisionRouterConfig(config, { env = process.env, platform = process.platform } = {}) {
   const normalized = migrateUserDecisionRouterConfig(config);
   const matchesInput = JSON.stringify(normalized) === JSON.stringify(config);
   const isValidV2Upgrade = isPlainObject(config) && config.schema_version === 2 && hasExactKeys(config, V2_USER_CONFIG_KEYS) && JSON.stringify(normalized) === JSON.stringify({ ...config, schema_version: 3, routes: {} });
@@ -4309,11 +4318,11 @@ function writeUserDecisionRouterConfig(config, { env = process.env } = {}) {
   assertNoSymlinkAncestors(directory, { includeLeaf: false });
   mkdirSync3(directory, { recursive: true, mode: 448 });
   assertNoSymlinkAncestors(directory);
-  assertTrustedDirectoryChain(directory, { env });
-  assertPrivateDirectory(directory);
+  assertTrustedDirectoryChain(directory, { env, platform });
+  assertPrivateDirectory(directory, { platform });
   try {
     const existing = lstatSync2(filePath);
-    assertPrivatePath(existing, true);
+    assertPrivatePath(existing, true, { platform });
   } catch (error) {
     if (error?.code !== "ENOENT") throw error;
   }
@@ -4409,9 +4418,12 @@ function cloneDefaultUserConfig() {
     routes: {}
   };
 }
-function assertPrivatePath(stat3, isFile) {
+function assertPrivatePath(stat3, isFile, { platform = process.platform } = {}) {
   if (stat3.isSymbolicLink() || (isFile ? !stat3.isFile() : !stat3.isDirectory())) {
     throw new Error("Decision-router configuration path is not a regular private path");
+  }
+  if (platform === "win32") {
+    return;
   }
   if (typeof process.getuid !== "function" || stat3.uid !== process.getuid()) {
     throw new Error("Decision-router configuration must be owned by the current user");
@@ -4419,9 +4431,22 @@ function assertPrivatePath(stat3, isFile) {
   if ((stat3.mode & 63) !== 0)
     throw new Error("Decision-router configuration permissions must be private");
 }
-function assertPrivateDirectory(directory) {
+function assertPrivateDirectory(directory, { platform = process.platform } = {}) {
   const stat3 = lstatSync2(directory);
-  assertPrivatePath(stat3, false);
+  assertPrivatePath(stat3, false, { platform });
+}
+function assertWindowsUserHomeConfinement(directory, env = process.env) {
+  const home = resolve7(resolveEffectiveHome(env));
+  const homeRoot = parse2(home).root;
+  if (!home || home === homeRoot) {
+    throw new Error("Decision-router configuration requires a valid user home directory");
+  }
+  const normalizedHome = home.toLowerCase();
+  const normalizedTarget = resolve7(directory).toLowerCase();
+  const rel = relative4(normalizedHome, normalizedTarget);
+  if (rel === ".." || rel.startsWith(`..${sep6}`) || isAbsolute3(rel)) {
+    throw new Error("Decision-router configuration path must stay within the user home directory");
+  }
 }
 function isPermittedGroupWritable(_current, env = process.env) {
   if (env.PANTHEON_ALLOW_GROUP_WRITABLE === "1" || env.PANTHEON_ALLOW_GROUP_WRITABLE === "true") {
@@ -4432,14 +4457,19 @@ function isPermittedGroupWritable(_current, env = process.env) {
   }
   return false;
 }
-function assertTrustedDirectoryChain(directory, { env = process.env } = {}) {
+function assertTrustedDirectoryChain(directory, { env = process.env, platform = process.platform } = {}) {
   const absolute = resolve7(directory);
   const root = parse2(absolute).root;
   const parts = absolute.slice(root.length).split(sep6).filter(Boolean);
   let current = root;
-  const uid = process.getuid?.();
-  if (uid === void 0)
+  const isWin32 = platform === "win32";
+  if (isWin32) {
+    assertWindowsUserHomeConfinement(absolute, env);
+  }
+  const uid = isWin32 ? void 0 : process.getuid?.();
+  if (!isWin32 && uid === void 0) {
     throw new Error("Decision-router configuration requires user ownership checks");
+  }
   for (const part of parts) {
     current = join6(current, part);
     let stat3;
@@ -4452,6 +4482,7 @@ function assertTrustedDirectoryChain(directory, { env = process.env } = {}) {
     if (!stat3.isDirectory() || stat3.isSymbolicLink()) {
       throw new Error("Decision-router configuration path contains a non-directory component");
     }
+    if (isWin32) continue;
     const mode = stat3.mode & 4095;
     const isSticky = (mode & 512) !== 0;
     const isSystemOrUser = stat3.uid === uid || stat3.uid === 0 || isSticky && stat3.uid === 65534;
@@ -4501,7 +4532,7 @@ function isPlainRecord(value) {
 function defaultRoutingPath(workspaceDir) {
   const local = join7(workspaceDir, "src", "routing.yml");
   if (existsSync6(local)) return local;
-  return join7(dirname8(dirname8(new URL(import.meta.url).pathname)), "routing.yml");
+  return join7(dirname8(dirname8(fileURLToPath(import.meta.url))), "routing.yml");
 }
 function readRoutingCatalog(routingPath) {
   try {
@@ -4570,7 +4601,10 @@ function readGuiSettingsSnapshot(options) {
   const routingPath = options.routingPath ?? defaultRoutingPath(options.workspaceDir);
   const catalog = readRoutingCatalog(routingPath);
   const overrides = readProjectOverrides(options.workspaceDir);
-  const decision2 = readUserDecisionRouterConfig({ env });
+  const decision2 = readUserDecisionRouterConfig({
+    env,
+    ...options.platform === void 0 ? {} : { platform: options.platform }
+  });
   return {
     sections: [...GUI_SETTINGS_SECTIONS],
     gates: {
@@ -4628,9 +4662,13 @@ function applyGuiSettingsPatch(rawPatch, options) {
       }
     }
     try {
-      const current = readUserDecisionRouterConfig({ env });
+      const routerIo = {
+        env,
+        ...options.platform === void 0 ? {} : { platform: options.platform }
+      };
+      const current = readUserDecisionRouterConfig(routerIo);
       const updated = updateUserDecisionRouterConfig(current, rawPatch.decisionRouter);
-      writeUserDecisionRouterConfig(updated, { env });
+      writeUserDecisionRouterConfig(updated, routerIo);
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
@@ -5005,7 +5043,7 @@ import {
   writeFileSync as writeFileSync9,
   writeSync as writeSync2
 } from "node:fs";
-import { basename as basename5, dirname as dirname13, join as join21, relative as relative5, resolve as resolve17, sep as sep10 } from "node:path";
+import { basename as basename5, dirname as dirname13, join as join21, relative as relative6, resolve as resolve17, sep as sep10 } from "node:path";
 
 // src/pantheon/delegation-policy.ts
 var PANTHEON_AGENTS = /* @__PURE__ */ new Set([
@@ -7426,7 +7464,7 @@ function assistantTexts(entry) {
 import { existsSync as existsSync10, readdirSync, readFileSync as readFileSync9 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
 import { join as join12 } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // scripts/skill-search.mjs
 import { spawn as nodeSpawn } from "node:child_process";
@@ -7847,7 +7885,7 @@ function extractSkillMetadata(content, fallbackName) {
 }
 function resolveBuiltinSkillsDir() {
   const candidates = ["../skills", "skills", "../src/skills", "../../src/skills", "src/skills"].map(
-    (rel) => fileURLToPath(new URL(rel, import.meta.url))
+    (rel) => fileURLToPath2(new URL(rel, import.meta.url))
   );
   return candidates.find((c) => existsSync10(c));
 }
@@ -9497,13 +9535,13 @@ import {
   statSync as statSync4,
   writeFileSync as writeFileSync6
 } from "node:fs";
-import { basename as basename3, dirname as dirname12, isAbsolute as isAbsolute7, join as join16, relative as relative4, resolve as resolve13 } from "node:path";
+import { basename as basename3, dirname as dirname12, isAbsolute as isAbsolute7, join as join16, relative as relative5, resolve as resolve13 } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 // src/pantheon/install-guard.mjs
 import { existsSync as existsSync13, readFileSync as readFileSync12 } from "node:fs";
 import { dirname as dirname11, isAbsolute as isAbsolute6, join as join15, resolve as resolve12 } from "node:path";
-import { fileURLToPath as fileURLToPath2 } from "node:url";
+import { fileURLToPath as fileURLToPath3 } from "node:url";
 var MIN_SUPPORTED_PANTHEON_VERSION = "2.3.0";
 var MIN_SUPPORTED_HOST_VERSION = "2.0.0";
 var PANTHEON_PACKAGE_NAME = "pantheon-opencode";
@@ -9534,7 +9572,7 @@ function readJson(filePath) {
 }
 function defaultPackageRoot() {
   try {
-    let dir = dirname11(fileURLToPath2(import.meta.url));
+    let dir = dirname11(fileURLToPath3(import.meta.url));
     for (let depth = 0; depth < 6; depth += 1) {
       const manifestPath = join15(dir, "package.json");
       const manifest = existsSync13(manifestPath) ? readJson(manifestPath) : null;
@@ -11490,7 +11528,7 @@ function backupAndRemovePath(target, backupScopeRoot, deleted, dryRun = false, r
     const backupDir = join16(backupScopeRoot, ".pantheon", "backups", `legacy-migration-${stamp}`);
     mkdirSync8(backupDir, { recursive: true, mode: 448 });
     chmodSync2(backupDir, 448);
-    const inScope = relative4(resolve13(backupScopeRoot), tagged);
+    const inScope = relative5(resolve13(backupScopeRoot), tagged);
     const outside = inScope === "" || inScope.startsWith("..") || isAbsolute7(inScope);
     const backupPath = join16(backupDir, outside ? basename3(target) : inScope);
     mkdirSync8(dirname12(backupPath), { recursive: true, mode: 448 });
@@ -17016,7 +17054,7 @@ async function autoRollbackStep(cwd, step, baselineTree, force) {
   const current = await captureGitCheckpoint(cwd, recoveryKey);
   if (!current.ok || !current.treeHash) return { ok: false, skipped: "no_recovery_snapshot" };
   if (!force) {
-    const own = new Set(step.mutatedFiles.map((file) => relative5(cwd, resolve17(cwd, file))));
+    const own = new Set(step.mutatedFiles.map((file) => relative6(cwd, resolve17(cwd, file))));
     const changed = await changedCheckpointPaths(cwd, baselineTree, current.treeHash);
     const files = changed.filter((file) => !own.has(file));
     if (files.length > 0) return { ok: false, skipped: "unattributed_changes", files };
@@ -18150,8 +18188,50 @@ function workspaceIdentity(workspaceDir) {
   const hash = createHash8("sha256").update(absolute).digest("hex").slice(0, 8);
   return { name, id: `${name}-${hash}` };
 }
-function createRequestHandler(workspaceDir, config, log5) {
-  const workspace = workspaceIdentity(workspaceDir);
+function normalizeWorkspaceKey(workspaceDir) {
+  const absolute = resolve18(workspaceDir.trim());
+  return process.platform === "win32" ? absolute.toLowerCase() : absolute;
+}
+function addWorkspaceRegistration(workspaces, workspaceDir, env, regId) {
+  const key = normalizeWorkspaceKey(workspaceDir);
+  const existing = workspaces.get(key);
+  if (existing !== void 0) {
+    existing.refs.add(regId);
+    return key;
+  }
+  workspaces.set(key, {
+    workspaceDir: resolve18(workspaceDir.trim()),
+    identity: workspaceIdentity(workspaceDir),
+    env,
+    refs: /* @__PURE__ */ new Set([regId])
+  });
+  return key;
+}
+function removeWorkspaceRegistration(workspaces, key, regId) {
+  const entry = workspaces.get(key);
+  if (entry === void 0) return;
+  entry.refs.delete(regId);
+  if (entry.refs.size === 0) workspaces.delete(key);
+}
+function resolveRequestWorkspace(url, workspaces) {
+  if (url.searchParams.has("directory")) {
+    const raw = (url.searchParams.get("directory") ?? "").trim();
+    if (raw.length === 0 || !isAbsolute8(raw)) {
+      return { ok: false, status: 403, error: "workspace_not_registered" };
+    }
+    const matched = workspaces.get(normalizeWorkspaceKey(raw));
+    if (matched === void 0) {
+      return { ok: false, status: 403, error: "workspace_not_registered" };
+    }
+    return { ok: true, entry: matched };
+  }
+  const primary = workspaces.values().next().value;
+  if (primary === void 0) {
+    return { ok: false, status: 503, error: "workspace_unavailable" };
+  }
+  return { ok: true, entry: primary };
+}
+function createRequestHandler(workspaces, config, log5) {
   return (req, res) => {
     try {
       if (!isAllowedHost(req.headers.host, config.port)) {
@@ -18179,6 +18259,11 @@ function createRequestHandler(workspaceDir, config, log5) {
         return;
       }
       if (url.pathname === "/healthz") {
+        const target = resolveRequestWorkspace(url, workspaces);
+        if (!target.ok) {
+          sendJson(res, target.status, { error: target.error }, head);
+          return;
+        }
         sendJson(
           res,
           200,
@@ -18186,16 +18271,24 @@ function createRequestHandler(workspaceDir, config, log5) {
             ok: true,
             schema: COCKPIT_SCHEMA,
             version: PACKAGE_VERSION,
-            workspaceId: workspace.id,
-            workspaceName: workspace.name
+            workspaceId: target.entry.identity.id,
+            workspaceName: target.entry.identity.name
           },
           head
         );
         return;
       }
       if (url.pathname === "/settings") {
+        const target = resolveRequestWorkspace(url, workspaces);
+        if (!target.ok) {
+          sendJson(res, target.status, { error: target.error }, head);
+          return;
+        }
         try {
-          const settings = readGuiSettingsSnapshot({ workspaceDir });
+          const settings = readGuiSettingsSnapshot({
+            workspaceDir: target.entry.workspaceDir,
+            env: target.entry.env
+          });
           sendJson(res, 200, settings, head);
         } catch (error) {
           log5(`cockpit settings failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -18204,10 +18297,15 @@ function createRequestHandler(workspaceDir, config, log5) {
         return;
       }
       if (url.pathname === "/" || url.pathname === "/snapshot") {
+        const target = resolveRequestWorkspace(url, workspaces);
+        if (!target.ok) {
+          sendJson(res, target.status, { error: target.error }, head);
+          return;
+        }
         const full = url.searchParams.get("full") === "1";
         let snapshot;
         try {
-          snapshot = buildHeadlessSnapshot(workspaceDir, { full });
+          snapshot = buildHeadlessSnapshot(target.entry.workspaceDir, { full });
         } catch (error) {
           log5(`cockpit snapshot failed: ${error instanceof Error ? error.message : String(error)}`);
           sendJson(res, 500, { error: "snapshot_failed" }, head);
@@ -18239,6 +18337,77 @@ var CockpitBindError = class extends Error {
 function hasCode(error, code) {
   return typeof error === "object" && error !== null && error.code === code;
 }
+var sharedCockpitServers = /* @__PURE__ */ new Map();
+function bindCockpitServer(workspaces, config, log5, onListening, onBindFailed) {
+  const server = createServer(createRequestHandler(workspaces, config, log5));
+  server.on("clientError", (_error, socket) => {
+    socket.end(
+      "HTTP/1.1 400 Bad Request\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    );
+  });
+  const displayHost = config.host === "::1" ? "[::1]" : config.host;
+  let closeRequested = false;
+  let settled = false;
+  const ready = new Promise((resolveReady, rejectReady) => {
+    server.on("error", (error) => {
+      const described = hasCode(error, "EADDRINUSE") ? new CockpitBindError(config.port, error) : error;
+      if (!settled) {
+        settled = true;
+        try {
+          onBindFailed?.();
+        } catch {
+        }
+        rejectReady(described);
+        return;
+      }
+      log5(
+        `cockpit error after listening: ${described instanceof Error ? described.message : String(described)}`
+      );
+    });
+    server.once("listening", () => {
+      const address = server.address();
+      const port = address !== null && typeof address === "object" ? address.port : config.port;
+      const info = {
+        host: config.host,
+        port,
+        url: `http://${displayHost}:${port}`
+      };
+      settled = true;
+      if (closeRequested) {
+        server.close(() => {
+        });
+        server.closeAllConnections();
+      } else {
+        log5(`cockpit listening on ${info.url} (loopback only, GET/HEAD, read-only)`);
+        try {
+          onListening?.(info);
+        } catch {
+        }
+      }
+      resolveReady(info);
+    });
+    server.listen(config.port, config.host);
+  });
+  server.unref();
+  let closing = null;
+  const closeServer = () => {
+    if (closing !== null) return closing;
+    closeRequested = true;
+    closing = new Promise((resolveClose, rejectClose) => {
+      if (!server.listening) {
+        resolveClose();
+        return;
+      }
+      server.close((error) => {
+        if (error) rejectClose(error);
+        else resolveClose();
+      });
+      server.closeAllConnections();
+    });
+    return closing;
+  };
+  return { server, ready, closeServer };
+}
 function startCockpitServer(options) {
   const env = options.env ?? process.env;
   const log5 = options.log ?? (() => {
@@ -18266,62 +18435,100 @@ function startCockpitServer(options) {
     log5(reasons.length === 0 ? "cockpit disabled" : `cockpit disabled: ${reasons.join("; ")}`);
     return null;
   }
-  const server = createServer(createRequestHandler(options.workspaceDir, config, log5));
-  server.on("clientError", (_error, socket) => {
-    socket.end(
-      "HTTP/1.1 400 Bad Request\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-    );
-  });
-  const displayHost = config.host === "::1" ? "[::1]" : config.host;
-  const ready = new Promise((resolve34, reject) => {
-    let settled = false;
-    server.on("error", (error) => {
-      const described = hasCode(error, "EADDRINUSE") ? new CockpitBindError(config.port, error) : error;
-      if (!settled) {
-        settled = true;
-        reject(described);
-        return;
+  const regId = /* @__PURE__ */ Symbol("cockpit-workspace");
+  if (options.shared === true) {
+    const serverKey = `${config.host}:${config.port}`;
+    const existing = sharedCockpitServers.get(serverKey);
+    if (existing !== void 0) {
+      if (existing.config.token !== config.token) {
+        const error = new CockpitConfigError(
+          "token_mismatch",
+          `PANTHEON_COCKPIT_TOKEN does not match the active shared loopback listener on ${serverKey}`
+        );
+        stderr(`pantheon: fatal cockpit configuration error [${error.code}]: ${error.message}`);
+        throw error;
       }
-      log5(
-        `cockpit error after listening: ${described instanceof Error ? described.message : String(described)}`
+      const workspaceKey3 = addWorkspaceRegistration(
+        existing.workspaces,
+        options.workspaceDir,
+        env,
+        regId
       );
-    });
-    server.once("listening", () => {
-      const address = server.address();
-      const port = address !== null && typeof address === "object" ? address.port : config.port;
-      const info = {
-        host: config.host,
-        port,
-        url: `http://${displayHost}:${port}`
+      log5(`cockpit attached workspace to shared loopback ${serverKey}`);
+      if (typeof options.onListening === "function") {
+        void existing.ready.then(
+          (info) => {
+            try {
+              options.onListening?.(info);
+            } catch {
+            }
+          },
+          () => {
+          }
+        );
+      }
+      let closed3 = false;
+      const close3 = () => {
+        if (closed3) return Promise.resolve();
+        closed3 = true;
+        removeWorkspaceRegistration(existing.workspaces, workspaceKey3, regId);
+        if (existing.workspaces.size === 0) {
+          if (sharedCockpitServers.get(serverKey) === existing) {
+            sharedCockpitServers.delete(serverKey);
+          }
+          return existing.closeServer();
+        }
+        return Promise.resolve();
       };
-      settled = true;
-      log5(`cockpit listening on ${info.url} (loopback only, GET/HEAD, read-only)`);
-      try {
-        options.onListening?.(info);
-      } catch {
+      return { server: existing.server, config: existing.config, ready: existing.ready, close: close3 };
+    }
+    const workspaces2 = /* @__PURE__ */ new Map();
+    const workspaceKey2 = addWorkspaceRegistration(workspaces2, options.workspaceDir, env, regId);
+    let entry;
+    const bound2 = bindCockpitServer(workspaces2, config, log5, options.onListening, () => {
+      if (entry !== void 0 && sharedCockpitServers.get(serverKey) === entry) {
+        sharedCockpitServers.delete(serverKey);
       }
-      resolve34(info);
     });
-    server.listen(config.port, config.host);
-  });
-  server.unref();
-  let closing = null;
+    entry = {
+      key: serverKey,
+      config,
+      server: bound2.server,
+      ready: bound2.ready,
+      workspaces: workspaces2,
+      closeServer: bound2.closeServer
+    };
+    sharedCockpitServers.set(serverKey, entry);
+    const activeEntry = entry;
+    let closed2 = false;
+    const close2 = () => {
+      if (closed2) return Promise.resolve();
+      closed2 = true;
+      removeWorkspaceRegistration(activeEntry.workspaces, workspaceKey2, regId);
+      if (activeEntry.workspaces.size === 0) {
+        if (sharedCockpitServers.get(serverKey) === activeEntry) {
+          sharedCockpitServers.delete(serverKey);
+        }
+        return activeEntry.closeServer();
+      }
+      return Promise.resolve();
+    };
+    return { server: activeEntry.server, config, ready: activeEntry.ready, close: close2 };
+  }
+  const workspaces = /* @__PURE__ */ new Map();
+  const workspaceKey = addWorkspaceRegistration(workspaces, options.workspaceDir, env, regId);
+  const bound = bindCockpitServer(workspaces, config, log5, options.onListening);
+  let closed = false;
   const close = () => {
-    if (closing !== null) return closing;
-    closing = new Promise((resolve34, reject) => {
-      if (!server.listening) {
-        resolve34();
-        return;
-      }
-      server.close((error) => {
-        if (error) reject(error);
-        else resolve34();
-      });
-      server.closeAllConnections();
-    });
-    return closing;
+    if (closed) return bound.closeServer();
+    closed = true;
+    removeWorkspaceRegistration(workspaces, workspaceKey, regId);
+    return bound.closeServer();
   };
-  return { server, config, ready, close };
+  return { server: bound.server, config, ready: bound.ready, close };
+}
+function registerSharedCockpitWorkspace(options) {
+  return startCockpitServer({ ...options, shared: true });
 }
 
 // src/pantheon/command-autorouting.ts
@@ -22349,7 +22556,7 @@ function createEnforcementGuard(input) {
 // src/pantheon/edit-guardrails.ts
 import { execFile as execFile5 } from "node:child_process";
 import { existsSync as existsSync22, readFileSync as readFileSync22 } from "node:fs";
-import { dirname as dirname15, extname, relative as relative6, resolve as resolve20 } from "node:path";
+import { dirname as dirname15, extname, relative as relative7, resolve as resolve20 } from "node:path";
 import { promisify as promisify5 } from "node:util";
 
 // src/pantheon/j1-approvals.ts
@@ -23169,7 +23376,7 @@ function parseGitDiffChangedLines(diffText) {
   return changed;
 }
 async function resolveChangedLinesVsHead(projectRoot, absFile, runner) {
-  const rel = relative6(projectRoot, absFile);
+  const rel = relative7(projectRoot, absFile);
   if (!rel || rel.startsWith("..")) return null;
   const tracked = await runner("git", ["ls-files", "--error-unmatch", rel], {
     cwd: projectRoot,
@@ -23271,7 +23478,7 @@ async function runPostEditLint(filePath, options = {}) {
   const ext = extname(absFile).toLowerCase();
   const projectRoot = findProjectRoot(absFile, options.cwd ?? process.cwd());
   const runner = options.runner ?? defaultExecRunner;
-  const rel = relative6(projectRoot, absFile) || absFile;
+  const rel = relative7(projectRoot, absFile) || absFile;
   let linterName = "";
   let diagnostics = [];
   if (JS_TS_EXTS.has(ext)) {
@@ -23537,7 +23744,7 @@ function createReadEnhancer() {
 import { execFile as execFile6, spawn } from "node:child_process";
 import { existsSync as existsSync23, readFileSync as readFileSync23 } from "node:fs";
 import { createConnection } from "node:net";
-import { basename as basename7, dirname as dirname16, extname as extname2, join as join24, relative as relative7, resolve as resolve21 } from "node:path";
+import { basename as basename7, dirname as dirname16, extname as extname2, join as join24, relative as relative8, resolve as resolve21 } from "node:path";
 import { pathToFileURL as pathToFileURL2 } from "node:url";
 import { promisify as promisify6 } from "node:util";
 var execFileAsync6 = promisify6(execFile6);
@@ -23898,7 +24105,7 @@ function findNearestTsConfig(filePath, stopDir) {
 }
 function parseTscOutput(output, absFile, cwd) {
   const items = [];
-  const targetRel = relative7(cwd, absFile).replace(/\\/g, "/");
+  const targetRel = relative8(cwd, absFile).replace(/\\/g, "/");
   const targetBase = basename7(absFile);
   const TSC_LINE_RE = /^(.+?)\((\d+),(\d+)\):\s+(error|warning)\s+(TS\d+):\s+(.+)$/;
   for (const rawLine of output.split(/\r?\n/)) {
@@ -23941,7 +24148,7 @@ function parsePyrightJson(output, absFile) {
   }
 }
 function formatDiagnosticsBlock(absFile, cwd, items) {
-  const rel = relative7(cwd, absFile) || basename7(absFile);
+  const rel = relative8(cwd, absFile) || basename7(absFile);
   const shown = items.slice(0, MAX_DIAGNOSTICS);
   const lines = shown.map(
     (d) => `  ${rel}:${d.line}:${d.column} ${d.severity}${d.code ? ` ${d.code}` : ""}: ${d.message}`
@@ -23969,7 +24176,7 @@ async function runPostEditDiagnostics(filePath, options = {}) {
         timeoutMs
       });
       getSharedBus().emit("lsp:diagnostics", {
-        file: relative7(cwd, absFile) || absFile,
+        file: relative8(cwd, absFile) || absFile,
         source: "lsp-stdio",
         count: lspItems.length,
         errors: lspItems.filter((d) => d.severity === "error").length,
@@ -23987,7 +24194,7 @@ async function runPostEditDiagnostics(filePath, options = {}) {
         timeoutMs
       });
       getSharedBus().emit("lsp:diagnostics", {
-        file: relative7(cwd, absFile) || absFile,
+        file: relative8(cwd, absFile) || absFile,
         source: "lsp-tcp",
         count: tcpItems.length,
         errors: tcpItems.filter((d) => d.severity === "error").length,
@@ -24016,7 +24223,7 @@ async function runPostEditDiagnostics(filePath, options = {}) {
       const items = parseTscOutput(`${res.stdout}
 ${res.stderr}`, absFile, cwd);
       getSharedBus().emit("lsp:diagnostics", {
-        file: relative7(cwd, absFile) || absFile,
+        file: relative8(cwd, absFile) || absFile,
         source: "typescript",
         count: items.length,
         errors: items.filter((d) => d.severity === "error").length,
@@ -24030,7 +24237,7 @@ ${res.stderr}`, absFile, cwd);
       const res = await runner(pyrightBin, ["--outputjson", absFile], { cwd, timeoutMs });
       const items = parsePyrightJson(res.stdout, absFile);
       getSharedBus().emit("lsp:diagnostics", {
-        file: relative7(cwd, absFile) || absFile,
+        file: relative8(cwd, absFile) || absFile,
         source: "pyright",
         count: items.length,
         errors: items.filter((d) => d.severity === "error").length,
@@ -24251,8 +24458,8 @@ function isMissing(error) {
   return MISSING_CODES.has(errorCode(error));
 }
 function isWithin2(root, target) {
-  const relative11 = path3.relative(root, target);
-  return relative11 === "" || !relative11.startsWith(`..${path3.sep}`) && relative11 !== ".." && !path3.isAbsolute(relative11);
+  const relative12 = path3.relative(root, target);
+  return relative12 === "" || !relative12.startsWith(`..${path3.sep}`) && relative12 !== ".." && !path3.isAbsolute(relative12);
 }
 function resolveExistingPrefix(absolute) {
   let cursor = path3.resolve(absolute);
@@ -24278,8 +24485,8 @@ function resolveExistingPrefix(absolute) {
   return void 0;
 }
 function toGuardForm(resolvedAbsolute, rootReal) {
-  const relative11 = isWithin2(rootReal, resolvedAbsolute) ? path3.relative(rootReal, resolvedAbsolute) : resolvedAbsolute;
-  return relative11.split(path3.sep).join("/");
+  const relative12 = isWithin2(rootReal, resolvedAbsolute) ? path3.relative(rootReal, resolvedAbsolute) : resolvedAbsolute;
+  return relative12.split(path3.sep).join("/");
 }
 function canonicalProjectRoot(projectRoot) {
   try {
@@ -24317,7 +24524,7 @@ function createGuardPathResolver(projectRoot) {
 var import_paths = __toESM(require_paths(), 1);
 import { constants as constants3, existsSync as existsSync25, realpathSync as realpathSync13 } from "node:fs";
 import { open as open3 } from "node:fs/promises";
-import { isAbsolute as isAbsolute8, join as join25, relative as relative8, resolve as resolve23, sep as sep11 } from "node:path";
+import { isAbsolute as isAbsolute9, join as join25, relative as relative9, resolve as resolve23, sep as sep11 } from "node:path";
 import { DatabaseSync as DatabaseSync4 } from "node:sqlite";
 var GUI_RPC_ID = "pantheon.bridge";
 var GUI_RPC_METHODS = Object.freeze([
@@ -24684,8 +24891,8 @@ function isAllowedArtifactFilePath(normalized) {
   return import_paths.ARTIFACT_FILE_EXTENSIONS.some((extension) => lower.endsWith(extension));
 }
 function resolvedWorkspaceRelativePath(workspaceReal, resolved) {
-  const rel = relative8(workspaceReal, resolved);
-  if (rel.length === 0 || rel === ".." || rel.startsWith(`..${sep11}`) || isAbsolute8(rel)) {
+  const rel = relative9(workspaceReal, resolved);
+  if (rel.length === 0 || rel === ".." || rel.startsWith(`..${sep11}`) || isAbsolute9(rel)) {
     return void 0;
   }
   return rel.split(sep11).join("/");
@@ -24955,7 +25162,7 @@ function wrapHandler(method, handler) {
 function createReadSettingsHandler(deps) {
   return async () => {
     const reader = deps.readSettings ?? ((workspaceDir) => readGuiSettingsSnapshot({ workspaceDir }));
-    const snapshot = reader(deps.workspaceDir);
+    const snapshot = await reader(deps.workspaceDir);
     return okEnvelope(snapshot);
   };
 }
@@ -24965,7 +25172,7 @@ function createApplySettingsHandler(deps) {
       return errorEnvelope(400, "invalid_settings_patch");
     }
     const applier = deps.applySettings ?? ((workspaceDir, patch) => applyGuiSettingsPatch(patch, { workspaceDir }));
-    const result = applier(deps.workspaceDir, input);
+    const result = await applier(deps.workspaceDir, input);
     if (!result.ok) {
       return errorEnvelope(400, result.error);
     }
@@ -25009,7 +25216,7 @@ function rpcRegisterFromContext(context) {
   try {
     if (!isRecord19(context)) return void 0;
     const rpc = context.rpc;
-    if (!isRecord19(rpc)) return void 0;
+    if (typeof rpc !== "object" && typeof rpc !== "function" || rpc === null) return void 0;
     const register = rpc.register;
     if (typeof register !== "function") return void 0;
     return (definition, handlers) => register.call(
@@ -25021,15 +25228,34 @@ function rpcRegisterFromContext(context) {
     return void 0;
   }
 }
-var activeRegistration;
-async function disposeGuiRpcBridge() {
-  const current = activeRegistration;
-  if (current === void 0) return;
-  activeRegistration = void 0;
-  try {
-    await current.dispose();
-  } catch {
+function normalizeWorkspaceKey2(workspaceDir) {
+  const normalized = resolve23(workspaceDir.trim());
+  return process.platform === "win32" ? normalized.toLowerCase() : normalized;
+}
+var activeRegistrations = /* @__PURE__ */ new Map();
+async function disposeGuiRpcBridge(workspaceDir) {
+  if (workspaceDir !== void 0) {
+    const key = normalizeWorkspaceKey2(workspaceDir);
+    const current = activeRegistrations.get(key);
+    if (current === void 0) return;
+    activeRegistrations.delete(key);
+    try {
+      await current.dispose();
+    } catch {
+    }
+    return;
   }
+  const entries = [...activeRegistrations.values()];
+  activeRegistrations.clear();
+  if (entries.length === 0) return;
+  await Promise.allSettled(
+    entries.map(async (entry) => {
+      try {
+        await entry.dispose();
+      } catch {
+      }
+    })
+  );
 }
 function safeLog(log5, line) {
   if (typeof log5 !== "function") return;
@@ -25039,7 +25265,9 @@ function safeLog(log5, line) {
   }
 }
 async function registerGuiRpcBridge(context, options = {}) {
-  await disposeGuiRpcBridge();
+  const workspaceDir = typeof options.workspaceDir === "string" && options.workspaceDir.trim().length > 0 ? options.workspaceDir.trim() : process.cwd();
+  const workspaceKey = normalizeWorkspaceKey2(workspaceDir);
+  await disposeGuiRpcBridge(workspaceDir);
   const rpcRegister = rpcRegisterFromContext(context);
   if (rpcRegister === void 0) {
     return {
@@ -25049,12 +25277,13 @@ async function registerGuiRpcBridge(context, options = {}) {
       }
     };
   }
-  const workspaceDir = typeof options.workspaceDir === "string" && options.workspaceDir.trim().length > 0 ? options.workspaceDir.trim() : process.cwd();
   const settingsStore = options.settingsStore ?? settingsStoreFromContext(context);
   const definition = createGuiRpcDefinition();
   const handlers = createGuiRpcHandlers({
     workspaceDir,
-    ...settingsStore === void 0 ? {} : { settingsStore }
+    ...settingsStore === void 0 ? {} : { settingsStore },
+    ...options.readSettings === void 0 ? {} : { readSettings: options.readSettings },
+    ...options.applySettings === void 0 ? {} : { applySettings: options.applySettings }
   });
   let registration;
   try {
@@ -25085,7 +25314,9 @@ async function registerGuiRpcBridge(context, options = {}) {
   const dispose = async () => {
     if (disposed) return;
     disposed = true;
-    if (activeRegistration?.dispose === dispose) activeRegistration = void 0;
+    if (activeRegistrations.get(workspaceKey)?.dispose === dispose) {
+      activeRegistrations.delete(workspaceKey);
+    }
     try {
       const registrationDispose = registration.dispose;
       if (typeof registrationDispose === "function") {
@@ -25101,7 +25332,7 @@ async function registerGuiRpcBridge(context, options = {}) {
     handlers,
     dispose
   };
-  activeRegistration = { dispose };
+  activeRegistrations.set(workspaceKey, { dispose });
   return handle;
 }
 function isThenable(value) {
@@ -28131,7 +28362,7 @@ import {
   openSync as openSync4
 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
-import { basename as basename8, dirname as dirname19, isAbsolute as isAbsolute9, join as join29, parse as parse3, resolve as resolve26, sep as sep12 } from "node:path";
+import { basename as basename8, dirname as dirname19, isAbsolute as isAbsolute10, join as join29, parse as parse3, resolve as resolve26, sep as sep12 } from "node:path";
 import { performance as performance2 } from "node:perf_hooks";
 import { DatabaseSync as DatabaseSync5 } from "node:sqlite";
 
@@ -28234,8 +28465,8 @@ var RESERVATION_ID2 = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 var CLOCK_ROLLBACK_TOLERANCE_MS = 6e4;
 function resolveLocalDecisionBudgetDbPath(env = process.env) {
   const xdgStateHome = env.XDG_STATE_HOME;
-  const home = env.HOME && isAbsolute9(env.HOME) ? env.HOME : homedir5();
-  const base = xdgStateHome && isAbsolute9(xdgStateHome) ? xdgStateHome : join29(home, ".local", "state");
+  const home = env.HOME && isAbsolute10(env.HOME) ? env.HOME : homedir5();
+  const base = xdgStateHome && isAbsolute10(xdgStateHome) ? xdgStateHome : join29(home, ".local", "state");
   return resolve26(base, "pantheon", DB_FILENAME);
 }
 function openLocalDecisionBudgetLedger(options = {}) {
@@ -29825,7 +30056,7 @@ import { join as join32 } from "node:path";
 // src/pantheon/presets.mjs
 import { readFileSync as readFileSync26 } from "node:fs";
 import { join as join31 } from "node:path";
-import { fileURLToPath as fileURLToPath3 } from "node:url";
+import { fileURLToPath as fileURLToPath4 } from "node:url";
 import { load as load2 } from "js-yaml";
 var EFFORT_RANK = { low: 0, medium: 1, high: 2, max: 3 };
 var CAPABILITY_TABLE = [
@@ -29936,7 +30167,7 @@ function visionBrokenOnGateway(model, providerID) {
   return GATEWAY_BROKEN_VISION_MODELS.has(segment);
 }
 function loadPresetDefs(routingPath) {
-  const path6 = routingPath ?? fileURLToPath3(new URL("../routing.yml", import.meta.url));
+  const path6 = routingPath ?? fileURLToPath4(new URL("../routing.yml", import.meta.url));
   let raw;
   try {
     raw = readFileSync26(path6, "utf8");
@@ -30535,7 +30766,7 @@ import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 import { homedir as homedir7 } from "node:os";
 import { join as join34, resolve as resolve27 } from "node:path";
-import { fileURLToPath as fileURLToPath4 } from "node:url";
+import { fileURLToPath as fileURLToPath5 } from "node:url";
 
 // src/pantheon/session-guard.ts
 function isValidSessionId(id) {
@@ -31464,7 +31695,7 @@ async function imageAttachment(value, directory, signal) {
   }
   let localPath;
   if (url?.protocol === "file:") {
-    localPath = fileURLToPath4(url);
+    localPath = fileURLToPath5(url);
   } else if (url) {
     throw new Error("only file, HTTP, HTTPS, and base64 image sources are supported");
   } else {
@@ -31715,11 +31946,11 @@ import { randomUUID as randomUUID8 } from "node:crypto";
 // src/plugins/hook-runner.ts
 import { spawn as spawn2 } from "node:child_process";
 import path4 from "node:path";
-import { fileURLToPath as fileURLToPath5 } from "node:url";
+import { fileURLToPath as fileURLToPath6 } from "node:url";
 var HOOK_TIMEOUT_MS = 15e3;
 var HOOK_MAX_BUFFER = 10 * 1024 * 1024;
 function resolveHooksDir() {
-  return fileURLToPath5(new URL("../../scripts/hooks/", import.meta.url));
+  return fileURLToPath6(new URL("../../scripts/hooks/", import.meta.url));
 }
 function hookEnv(payload, extra) {
   return {
@@ -33652,7 +33883,7 @@ function createAgentForgeTool(fallbackDir, permission) {
 
 // src/pantheon/ast-tools.ts
 import { readdirSync as readdirSync10, readFileSync as readFileSync31, statSync as statSync10, writeFileSync as writeFileSync14 } from "node:fs";
-import { extname as extname3, join as join37, relative as relative9, resolve as resolve30 } from "node:path";
+import { extname as extname3, join as join37, relative as relative10, resolve as resolve30 } from "node:path";
 
 // src/pantheon/utf8-file.ts
 function decodeUtf8(bytes) {
@@ -33970,7 +34201,7 @@ function createAstTools(fallbackDir, editPermission) {
         const files = collectFiles(targetAbs);
         const results = [];
         for (const f of files) {
-          const rel = relative9(resolve30(cwd), f).replace(/\\/g, "/") || f;
+          const rel = relative10(resolve30(cwd), f).replace(/\\/g, "/") || f;
           for (const m of findAstMatchesInFile(f, rel, pattern)) {
             results.push({
               file: m.file,
@@ -34042,7 +34273,7 @@ function createAstTools(fallbackDir, editPermission) {
           });
         }
         const files = collectFiles(targetAbs);
-        const relOf = (f) => relative9(resolve30(cwd), f).replace(/\\/g, "/") || f;
+        const relOf = (f) => relative10(resolve30(cwd), f).replace(/\\/g, "/") || f;
         const filesModified = [];
         const skippedNotUtf8 = [];
         const previews = [];
@@ -34111,7 +34342,7 @@ function createAstTools(fallbackDir, editPermission) {
 // src/pantheon/codemap-tools.ts
 import { createHash as createHash16 } from "node:crypto";
 import { existsSync as existsSync32, mkdirSync as mkdirSync19, readdirSync as readdirSync11, readFileSync as readFileSync32, realpathSync as realpathSync15, statSync as statSync11 } from "node:fs";
-import { extname as extname4, join as join38, relative as relative10, resolve as resolve31, sep as sep14 } from "node:path";
+import { extname as extname4, join as join38, relative as relative11, resolve as resolve31, sep as sep14 } from "node:path";
 import { DatabaseSync as DatabaseSync6 } from "node:sqlite";
 var IGNORED_DIRS = /* @__PURE__ */ new Set([
   ".git",
@@ -34442,7 +34673,7 @@ function createCodemapTools(fallbackDir) {
             const ext = extname4(filePath).toLowerCase();
             const lang = SUPPORTED_EXT_LANG[ext];
             if (!lang) continue;
-            const relFile = relative10(canonicalRoot, filePath).replace(/\\/g, "/");
+            const relFile = relative11(canonicalRoot, filePath).replace(/\\/g, "/");
             const content = readFileSync32(filePath, "utf8");
             const hash = createHash16("sha256").update(content).digest("hex");
             const existing = db.prepare("SELECT hash FROM code_files WHERE path = ?").get(relFile);
@@ -34472,7 +34703,7 @@ function createCodemapTools(fallbackDir) {
             ).run(relFile, hash, lang, nowIso);
             indexed += 1;
           }
-          const pruned = st.isFile() ? 0 : pruneMissingFilesInScope(db, canonicalRoot, relative10(canonicalRoot, targetPath));
+          const pruned = st.isFile() ? 0 : pruneMissingFilesInScope(db, canonicalRoot, relative11(canonicalRoot, targetPath));
           return jsonResult7({
             ok: true,
             indexed,
@@ -34608,7 +34839,7 @@ function createCodemapTools(fallbackDir) {
 import { execFile as execFile7 } from "node:child_process";
 import { accessSync as accessSync2, constants as constants5, existsSync as existsSync34, statSync as statSync12 } from "node:fs";
 import { delimiter, dirname as dirname21, join as join41 } from "node:path";
-import { fileURLToPath as fileURLToPath6 } from "node:url";
+import { fileURLToPath as fileURLToPath7 } from "node:url";
 import { z } from "zod";
 
 // src/plugins/tui/src/cost-data.ts
@@ -35087,7 +35318,7 @@ async function forceRefreshPricing2(options) {
 }
 
 // src/pantheon/cost-command.ts
-var __filename = fileURLToPath6(import.meta.url);
+var __filename = fileURLToPath7(import.meta.url);
 var __dirname = dirname21(__filename);
 var costArgs = {
   days: z.number().int().min(1).max(365).optional().describe("Number of rolling 24-hour days of history to include (default 7)."),
@@ -36955,7 +37186,7 @@ ${JSON.stringify(todoPayload, null, 2)}
 
 // src/pantheon/hashline/tool.ts
 import { chmod, readFile as readFile7, realpath as realpath2, rename as rename5, rm, stat as stat2, writeFile as writeFile3 } from "node:fs/promises";
-import { isAbsolute as isAbsolute10, resolve as resolve32, sep as sep15 } from "node:path";
+import { isAbsolute as isAbsolute11, resolve as resolve32, sep as sep15 } from "node:path";
 import { z as z4 } from "zod";
 var hashlineEditOpArgs = {
   op: z4.enum(["replace", "append", "prepend", "delete"]),
@@ -36969,7 +37200,7 @@ var hashlineEditArgs = {
   edits: z4.array(z4.object(hashlineEditOpArgs)).min(1)
 };
 function resolveFile(file, ctx, fallbackDir) {
-  if (isAbsolute10(file)) return { ok: true, file: resolve32(file) };
+  if (isAbsolute11(file)) return { ok: true, file: resolve32(file) };
   const base = resolve32(resolveToolCwd(ctx, fallbackDir));
   const resolved = resolve32(base, file);
   if (resolved !== base && !resolved.startsWith(base + sep15)) {
@@ -37042,7 +37273,7 @@ function createHashlineEditTool(fallbackDir, editPermission) {
       let mode;
       try {
         target = await realpath2(file);
-        if (!isAbsolute10(args.file)) {
+        if (!isAbsolute11(args.file)) {
           const base = await realpath2(resolveToolCwd(ctx, fallbackDir));
           if (!target.startsWith(base.endsWith(sep15) ? base : base + sep15)) {
             return `hashline_edit: file "${args.file}" links outside the worktree (to "${target}") \u2014 path containment denied`;
@@ -39355,11 +39586,11 @@ function readCanonicalRoster() {
   if (canonicalRosterOverride !== void 0) return canonicalRosterOverride;
   try {
     const candidates = [
-      fileURLToPath7(new URL("agents/roster.json", import.meta.url)),
-      fileURLToPath7(new URL("../agents/roster.json", import.meta.url)),
-      fileURLToPath7(new URL("../src/agents/roster.json", import.meta.url)),
-      fileURLToPath7(new URL("../../src/agents/roster.json", import.meta.url)),
-      fileURLToPath7(new URL("src/agents/roster.json", import.meta.url)),
+      fileURLToPath8(new URL("agents/roster.json", import.meta.url)),
+      fileURLToPath8(new URL("../agents/roster.json", import.meta.url)),
+      fileURLToPath8(new URL("../src/agents/roster.json", import.meta.url)),
+      fileURLToPath8(new URL("../../src/agents/roster.json", import.meta.url)),
+      fileURLToPath8(new URL("src/agents/roster.json", import.meta.url)),
       path5.join(process.cwd(), "src", "agents", "roster.json")
     ];
     for (const p of candidates) {
@@ -39631,12 +39862,12 @@ var CANONICAL_SLASH_COMMANDS = [
 ];
 function resolveCanonicalCommandsDir() {
   const candidates = [
-    fileURLToPath7(new URL("commands", import.meta.url)),
-    fileURLToPath7(new URL("../commands", import.meta.url)),
-    fileURLToPath7(new URL("../../commands", import.meta.url)),
-    fileURLToPath7(new URL("../src/commands", import.meta.url)),
-    fileURLToPath7(new URL("../../src/commands", import.meta.url)),
-    fileURLToPath7(new URL("src/commands", import.meta.url)),
+    fileURLToPath8(new URL("commands", import.meta.url)),
+    fileURLToPath8(new URL("../commands", import.meta.url)),
+    fileURLToPath8(new URL("../../commands", import.meta.url)),
+    fileURLToPath8(new URL("../src/commands", import.meta.url)),
+    fileURLToPath8(new URL("../../src/commands", import.meta.url)),
+    fileURLToPath8(new URL("src/commands", import.meta.url)),
     path5.join(activeHostWorkspaceDir ?? process.cwd(), "src", "commands")
   ];
   for (const candidate of candidates) {
@@ -39673,8 +39904,8 @@ ${args}`.trim() : template.trim();
 function discoverWorkflowManifestsForTransform() {
   try {
     const builtinCandidates = [
-      fileURLToPath7(new URL("workflows", import.meta.url)),
-      fileURLToPath7(new URL("../workflows", import.meta.url)),
+      fileURLToPath8(new URL("workflows", import.meta.url)),
+      fileURLToPath8(new URL("../workflows", import.meta.url)),
       path5.join(activeHostWorkspaceDir ?? process.cwd(), "src", "workflows")
     ];
     const builtinDir = builtinCandidates.find((candidate) => existsSync36(candidate));
@@ -39791,14 +40022,14 @@ function transformCommands(draft, sessionDomain) {
 }
 function transformReferences(draft) {
   const candidates = [
-    fileURLToPath7(new URL("../AGENTS.global.md", import.meta.url)),
-    fileURLToPath7(new URL("../../AGENTS.global.md", import.meta.url)),
-    fileURLToPath7(new URL("../../../AGENTS.global.md", import.meta.url)),
-    fileURLToPath7(new URL("../AGENTS.md", import.meta.url)),
-    fileURLToPath7(new URL("../../AGENTS.md", import.meta.url)),
-    fileURLToPath7(new URL("../../../AGENTS.md", import.meta.url))
+    fileURLToPath8(new URL("../AGENTS.global.md", import.meta.url)),
+    fileURLToPath8(new URL("../../AGENTS.global.md", import.meta.url)),
+    fileURLToPath8(new URL("../../../AGENTS.global.md", import.meta.url)),
+    fileURLToPath8(new URL("../AGENTS.md", import.meta.url)),
+    fileURLToPath8(new URL("../../AGENTS.md", import.meta.url)),
+    fileURLToPath8(new URL("../../../AGENTS.md", import.meta.url))
   ];
-  const resolvedPath = candidates.find((p) => existsSync36(p)) ?? fileURLToPath7(new URL("../AGENTS.md", import.meta.url));
+  const resolvedPath = candidates.find((p) => existsSync36(p)) ?? fileURLToPath8(new URL("../AGENTS.md", import.meta.url));
   draft.add("pantheon-agents", {
     type: "local",
     path: resolvedPath,
@@ -39807,11 +40038,11 @@ function transformReferences(draft) {
 }
 function resolveCanonicalSkillsDir() {
   const candidates = [
-    fileURLToPath7(new URL("skills", import.meta.url)),
-    fileURLToPath7(new URL("../skills", import.meta.url)),
-    fileURLToPath7(new URL("../src/skills", import.meta.url)),
-    fileURLToPath7(new URL("../../src/skills", import.meta.url)),
-    fileURLToPath7(new URL("src/skills", import.meta.url)),
+    fileURLToPath8(new URL("skills", import.meta.url)),
+    fileURLToPath8(new URL("../skills", import.meta.url)),
+    fileURLToPath8(new URL("../src/skills", import.meta.url)),
+    fileURLToPath8(new URL("../../src/skills", import.meta.url)),
+    fileURLToPath8(new URL("src/skills", import.meta.url)),
     path5.join(activeHostWorkspaceDir ?? process.cwd(), "src", "skills")
   ];
   for (const candidate of candidates) {
@@ -41067,7 +41298,7 @@ var plugin = {
       );
     }
     const lifecycle = createV2InstanceLifecycle();
-    const cockpit = startCockpitServer({
+    const cockpit = registerSharedCockpitWorkspace({
       workspaceDir: hostLocationDir ?? process.cwd(),
       log: (line) => {
         appendV2HookLog(`[cockpit] ${line}`);
@@ -41102,6 +41333,10 @@ var plugin = {
     }));
     if (guiRpc.registered) {
       appendV2HookLog(`[gui-rpc] registered ${GUI_RPC_ID} (${GUI_RPC_METHODS.join(", ")})`);
+    } else {
+      appendV2HookLog(
+        `[gui-rpc] not registered (${GUI_RPC_ID}): reason=${guiRpc.reason ?? "unknown"}`
+      );
     }
     const stopGuiRpc = () => {
       void guiRpc.dispose().catch(() => {

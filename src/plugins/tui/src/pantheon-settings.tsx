@@ -24,21 +24,23 @@
  * report beta.2: navigation "stopped working" was exactly that theft).
  */
 import { execFile } from 'node:child_process'
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@opencode/plugin/tui/context'
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from 'solid-js'
 import {
   buildAutonomyTab,
-  DEFAULT_DECISION_BUDGETS,
   type DecisionBudgets,
   parseUsd,
+  readDecisionBudgets,
+  writeDecisionBudgets,
 } from './autonomy-state.ts'
 import {
   applyDecisionRow,
   buildDecisionTab,
   type DecisionConfigRead,
+  orderDecisionDraft,
   readDecisionRouterConfig,
   setDecisionEnabled,
   writeDecisionRouterConfig,
@@ -238,55 +240,6 @@ function writeProjectOverridesToDisk(workspaceDir: string, overrides: EffectiveO
 function userOpenCodeConfigPath(): string {
   const xdgConfig = process.env.XDG_CONFIG_HOME ?? join(process.env.HOME ?? '', '.config')
   return join(xdgConfig, 'opencode', 'opencode.json')
-}
-
-/** Read the decision budgets from decision-router.json's `budget` envelope (fail-open). */
-function readDecisionBudgets(): DecisionBudgets {
-  const fallback = { ...DEFAULT_DECISION_BUDGETS }
-  try {
-    const path = join(
-      process.env.XDG_CONFIG_HOME ?? join(process.env.HOME ?? '', '.config'),
-      'pantheon',
-      'decision-router.json',
-    )
-    const parsed = JSON.parse(readFileSync(path, 'utf8')) as { budget?: Partial<DecisionBudgets> }
-    const raw = parsed?.budget
-    if (raw && typeof raw === 'object') {
-      return {
-        monthlyUsd:
-          typeof raw.monthlyUsd === 'number' && raw.monthlyUsd > 0
-            ? raw.monthlyUsd
-            : fallback.monthlyUsd,
-        perDecisionUsd:
-          typeof raw.perDecisionUsd === 'number' && raw.perDecisionUsd > 0
-            ? raw.perDecisionUsd
-            : fallback.perDecisionUsd,
-      }
-    }
-  } catch {
-    /* fail-open */
-  }
-  return fallback
-}
-
-/** Merge the `budget` envelope into decision-router.json (0600 preserved). */
-function writeDecisionBudget(budgets: { monthlyUsd: number; perDecisionUsd: number }): void {
-  const path = join(
-    process.env.XDG_CONFIG_HOME ?? join(process.env.HOME ?? '', '.config'),
-    'pantheon',
-    'decision-router.json',
-  )
-  let doc: Record<string, unknown> = {}
-  try {
-    const parsed = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>
-    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) doc = parsed
-  } catch {
-    throw new Error('decision-router.json unreadable — repair via `decision-router setup-model`')
-  }
-  doc.budget = { ...budgets }
-  const temp = `${path}.tui.tmp`
-  writeFileSync(temp, `${JSON.stringify(doc, null, 2)}\n`, { mode: 0o600 })
-  renameSync(temp, path)
 }
 
 function decisionAuthStorePath(): string {
@@ -1371,6 +1324,17 @@ function createWindowController(
           reason: 'decision-router.json unreadable — repair via `decision-router setup-model`',
         }
       }
+      if (
+        id === 'decision.consent' &&
+        value === 'granted' &&
+        current.config.selection.mode === 'local' &&
+        Object.keys(current.config.routes).length === 0
+      ) {
+        return {
+          ok: false,
+          reason: 'local mode cannot grant egress consent — select a remote mode or model first',
+        }
+      }
       const staged = applyDecisionRow(current.config, id, value)
       if (staged === current.config) return { ok: false, reason: 'unknown or invalid value' }
       try {
@@ -1427,13 +1391,10 @@ function createWindowController(
       const next = { ...budgets() }
       if (id === 'autonomy.budget.monthly') next.monthlyUsd = parsed
       else next.perDecisionUsd = parsed
-      try {
-        writeDecisionBudget(next)
-        setBudgets(next)
-        return { ok: true }
-      } catch {
-        return { ok: false, reason: 'budget write failed' }
-      }
+      const written = writeDecisionBudgets(next)
+      if (!written.ok) return { ok: false, reason: written.reason }
+      setBudgets(next)
+      return { ok: true }
     }
     if (id.startsWith('tui.')) {
       try {
@@ -1461,11 +1422,12 @@ function createWindowController(
       return
     }
     const writer: DraftWriter = dispatchWrite
-    const { applied, failed } = applyDraft(draft(), writer)
+    const { applied, failed } = applyDraft(orderDecisionDraft(draft()), writer)
     if (applied.length > 0) {
       setDraft(settledDraft(draft(), applied))
       setLoad(readOverridesLoad(workspaceDir))
       setDecision(readDecisionRouterConfig())
+      setBudgets(readDecisionBudgets())
       setPresetTick((tick) => tick + 1)
     }
     if (failed.length > 0) {

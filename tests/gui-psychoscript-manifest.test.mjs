@@ -164,8 +164,8 @@ test('plugin.toml declares required manifest fields, stores, settings search and
     assert.ok(capabilityEnum.has(capability), `unknown capability: ${capability}`)
   }
   assert.match(toml, /RpcDomain\.register/)
-  assert.match(toml, /Desktop v2\.6\.0/)
-  assert.match(toml, /adding\/approving server-rpc/)
+  assert.match(toml, /server-rpc/)
+  assert.doesNotMatch(toml, /Desktop v2\.6\.0|intentionally NOT declared|a confirmar/i)
   assert.equal(top.license, 'MIT')
   assert.equal(typeof top.homepage, 'string')
 
@@ -705,8 +705,10 @@ test('paper host loads init.js, registers mapped contributions and renders snaps
     const diagnostics = contributions.AddDialog.find((dialog) => dialog.id === 'diagnostics')
     const diagnosticsText = collectText(diagnostics.render(view, {})).join('\n')
     assert.match(diagnosticsText, /pantheon\.cockpit\.v1/)
+    assert.match(diagnosticsText, /Capabilities: network, server-rpc/)
     assert.match(diagnosticsText, /server registration exists with feature-detect/)
-    assert.match(diagnosticsText, /RPC probe has not succeeded|RPC writes disabled by default/)
+    assert.match(diagnosticsText, /RPC probe has not succeeded|RPC writes disabled/)
+    assert.doesNotMatch(diagnosticsText, /server-rpc intentionally omitted|Desktop v2\.6\.0/)
     assert.match(diagnosticsText, /window preferences live in the host Store \(prefs\)/)
     assert.match(diagnosticsText, /value never shown|not configured/)
   } finally {

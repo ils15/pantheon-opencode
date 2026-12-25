@@ -1,8 +1,9 @@
 /**
  * Tests for the C1b-RPC Pantheon GUI server-part RPC bridge.
  *
- * Covers the verified `context.rpc.register(Rpc.define(...), handlers)` shape,
- * the four `pantheon.bridge` methods the Psychoscript Cockpit client calls,
+ * Covers the verified `context.rpc.register(Rpc.define(...), handlers)` shape
+ * (both callable-function and object `context.rpc`), the six `pantheon.bridge`
+ * methods the Psychoscript Cockpit client calls, multi-workspace registration,
  * feature-detection on legacy/hostile hosts, allowlists, workspace confinement,
  * read-only memory search, structured failures, and dispose/reload cleanup.
  *
@@ -93,7 +94,7 @@ function makeSettingsStorage(initial?: unknown) {
   }
 }
 
-test('registers pantheon.bridge with the four portable methods and disposes idempotently', async (t) => {
+test('registers pantheon.bridge with the six portable methods and disposes idempotently', async (t) => {
   t.after(async () => {
     await disposeGuiRpcBridge()
   })
@@ -232,7 +233,7 @@ test('absent or hostile rpc domains are a safe no-op and registration failures n
   assert.equal(invalidHandle.reason, 'registration-invalid')
 })
 
-test('re-registration disposes the previous bridge (hot reload idempotence)', async (t) => {
+test('re-registration disposes the previous bridge for the same workspace (hot reload idempotence)', async (t) => {
   t.after(async () => {
     await disposeGuiRpcBridge()
   })
@@ -250,6 +251,184 @@ test('re-registration disposes the previous bridge (hot reload idempotence)', as
   assert.deepEqual(first.disposed, [1])
   await handleTwo.dispose()
   assert.deepEqual(second.disposed, [1])
+})
+
+test('accepts callable-function context.rpc (OpenCode 2.6.x Plugin.Rpc.fromEffect shape)', async (t) => {
+  t.after(async () => {
+    await disposeGuiRpcBridge()
+  })
+  const { dir } = tempWorkspace(t)
+  const calls: Array<{ self: unknown; definition: GuiRpcDefinition; handlers: GuiRpcHandlers }> = []
+  const disposed: number[] = []
+  const rpcClientFn = Object.assign(
+    function rpcClient() {
+      return 'client'
+    },
+    {
+      register: async function register(
+        this: unknown,
+        definition: GuiRpcDefinition,
+        handlers: GuiRpcHandlers,
+      ) {
+        calls.push({ self: this, definition, handlers })
+        return {
+          dispose: async () => {
+            disposed.push(1)
+          },
+        }
+      },
+    },
+  )
+  assert.equal(typeof rpcClientFn, 'function')
+
+  const handle = await registerGuiRpcBridge({ rpc: rpcClientFn }, { workspaceDir: dir })
+  assert.equal(handle.registered, true)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0]?.self, rpcClientFn)
+  assert.equal(calls[0]?.definition.id, GUI_RPC_ID)
+
+  await handle.dispose()
+  assert.deepEqual(disposed, [1])
+})
+
+test('multi-workspace registration keeps earlier workspaces active and supports targeted dispose', async (t) => {
+  t.after(async () => {
+    await disposeGuiRpcBridge()
+  })
+  const { dir: dirA } = tempWorkspace(t)
+  const { dir: dirB } = tempWorkspace(t)
+  const hostA1 = mockRpcHost()
+  const hostB = mockRpcHost()
+  const hostA2 = mockRpcHost()
+
+  const handleA1 = await registerGuiRpcBridge(hostA1.context, { workspaceDir: dirA })
+  assert.equal(handleA1.registered, true)
+
+  // Registering workspace B must NOT dispose workspace A.
+  const handleB = await registerGuiRpcBridge(hostB.context, { workspaceDir: dirB })
+  assert.equal(handleB.registered, true)
+  assert.deepEqual(hostA1.disposed, [])
+  assert.deepEqual(hostB.disposed, [])
+
+  // Hot-reloading workspace A disposes ONLY workspace A's previous registration.
+  const handleA2 = await registerGuiRpcBridge(hostA2.context, { workspaceDir: dirA })
+  assert.equal(handleA2.registered, true)
+  assert.deepEqual(hostA1.disposed, [1])
+  assert.deepEqual(hostB.disposed, [])
+  assert.deepEqual(hostA2.disposed, [])
+
+  // Targeted disposeGuiRpcBridge(dirA) leaves workspace B intact.
+  await disposeGuiRpcBridge(dirA)
+  assert.deepEqual(hostA2.disposed, [1])
+  assert.deepEqual(hostB.disposed, [])
+
+  // Calling disposeGuiRpcBridge() with no argument disposes all remaining workspaces.
+  await disposeGuiRpcBridge()
+  assert.deepEqual(hostB.disposed, [1])
+})
+
+test('registerGuiRpcBridge forwards readSettings and applySettings handlers and fails closed', async (t) => {
+  t.after(async () => {
+    await disposeGuiRpcBridge()
+  })
+  const { dir } = tempWorkspace(t)
+  const host = mockRpcHost()
+  const readCalls: string[] = []
+  const applyCalls: Array<{ workspaceDir: string; patch: unknown }> = []
+  const fakeSnapshot = {
+    sections: ['gates', 'decisionRouter', 'presets', 'j1'],
+    gates: { behaviors: [], overridePath: join(dir, '.pantheon', 'overrides.json'), errors: [] },
+    decisionRouter: {
+      schemaVersion: 3,
+      enabled: false,
+      egressConsent: false,
+      selection: { mode: 'local' as const },
+      enabledCandidates: [],
+      routes: {},
+      curatedModels: {},
+      decisionTypes: ['J1'],
+      credentials: { OPENROUTER_API_KEY: 'MISSING' as const },
+    },
+    presets: { active: null, available: [] },
+    j1: {
+      mode: 'off' as const,
+      threshold: 0.8,
+      envVar: 'PANTHEON_J1_RISK_SCORE',
+      thresholdEnvVar: 'PANTHEON_J1_ENFORCE_THRESHOLD',
+      readOnly: true as const,
+    },
+  }
+
+  const handle = await registerGuiRpcBridge(host.context, {
+    workspaceDir: dir,
+    readSettings: (workspaceDir) => {
+      readCalls.push(workspaceDir)
+      return fakeSnapshot
+    },
+    applySettings: (workspaceDir, patch) => {
+      applyCalls.push({ workspaceDir, patch })
+      if ((patch as { gates?: { bad?: boolean } }).gates?.bad === false) {
+        return { ok: false, error: 'Unknown behavior gate: bad' }
+      }
+      return { ok: true, snapshot: fakeSnapshot }
+    },
+  })
+  assert.equal(handle.registered, true)
+  const handlers = host.calls[0]?.handlers
+  assert.ok(handlers)
+
+  const readRes = await handlers.readSettings({})
+  assert.equal(readRes.ok, true)
+  if (readRes.ok) {
+    assert.deepEqual(readRes.json, fakeSnapshot)
+  }
+  assert.deepEqual(readCalls, [dir])
+
+  const applied = await handlers.applySettings({ gates: { 'gate-a': false } })
+  assert.equal(applied.ok, true)
+  if (applied.ok) {
+    assert.deepEqual(applied.json, fakeSnapshot)
+  }
+  assert.deepEqual(applyCalls, [{ workspaceDir: dir, patch: { gates: { 'gate-a': false } } }])
+
+  const rejectedPatch = await handlers.applySettings({ gates: { bad: false } })
+  assert.equal(rejectedPatch.ok, false)
+  if (!rejectedPatch.ok) {
+    assert.equal(rejectedPatch.status, 400)
+    assert.equal(rejectedPatch.error, 'Unknown behavior gate: bad')
+  }
+
+  const nonObjectPatch = await handlers.applySettings('not-an-object')
+  assert.equal(nonObjectPatch.ok, false)
+  if (!nonObjectPatch.ok) {
+    assert.equal(nonObjectPatch.status, 400)
+    assert.equal(nonObjectPatch.error, 'invalid_settings_patch')
+  }
+
+  const failingHost = mockRpcHost()
+  await registerGuiRpcBridge(failingHost.context, {
+    workspaceDir: dir,
+    readSettings: () => {
+      throw new Error('disk failure')
+    },
+    applySettings: () => {
+      throw new Error('write failure')
+    },
+  })
+  const failingHandlers = failingHost.calls[0]?.handlers
+  assert.ok(failingHandlers)
+  const failedRead = await failingHandlers.readSettings({})
+  assert.equal(failedRead.ok, false)
+  if (!failedRead.ok) {
+    assert.equal(failedRead.status, 500)
+    assert.equal(failedRead.error, 'readSettings_failed')
+  }
+  const failedApply = await failingHandlers.applySettings({ gates: {} })
+  assert.equal(failedApply.ok, false)
+  if (!failedApply.ok) {
+    assert.equal(failedApply.status, 500)
+    assert.equal(failedApply.error, 'applySettings_failed')
+  }
 })
 
 test('snapshot reuses the headless cockpit builder, accepts only a boolean full flag and fails closed', async (t) => {
@@ -999,6 +1178,9 @@ test('portable input schemas validate exact client payloads with Ajv', () => {
   accepts('postBoardMessage', { body: 'hello', channel: 'general', tag: 'note' })
   accepts('saveSettings', { tab: 'board' })
   accepts('saveSettings', { tab: 'board', locale: 'pt', full: true })
+  accepts('readSettings', {})
+  accepts('applySettings', { gates: { 'gate-context-pruner': false } })
+  accepts('applySettings', { decisionRouter: { enabled: true } })
   accepts('runAction', {
     action: 'read-artifact',
     input: { path: '.pantheon/deepwork/x/PLAN.md' },
@@ -1027,6 +1209,9 @@ test('portable input schemas validate exact client payloads with Ajv', () => {
   rejects('postBoardMessage', { body: 'ok', tag: 'not-a-tag' })
   rejects('saveSettings', {})
   rejects('saveSettings', { theme: 'dark' })
+  rejects('readSettings', { extra: 1 })
+  rejects('applySettings', {})
+  rejects('applySettings', { unknown: {} })
   rejects('runAction', { action: 'read-artifact', input: { path: 'x'.repeat(513) } })
   rejects('runAction', { action: 'read-memory-search', input: { query: 'alpha', top_k: 0 } })
   rejects('runAction', { action: 'read-memory-search', input: { query: 'alpha', top_k: -1 } })

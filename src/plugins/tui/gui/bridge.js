@@ -8,11 +8,11 @@
  * host `Http.FetchAsync` service (`network` capability). The reply is
  * normalized into bounded, plain-data shapes before any render sees it.
  *
- * RPC path: opt-in only (`cockpitRpc: true` plugin option), disabled by
- * default. `Server.RpcAsync("pantheon.bridge", method, input)` requires the
- * host `server-rpc` capability (not declared while the Pantheon server RPC
- * registration is unverified), so writes fail closed until the server part is
- * registered, the capability is added, and the registration probe succeeds.
+ * RPC path: enabled when `cockpitRpc: true` (the Cockpit window default;
+ * `createBridge` defaults `cockpitRpc` to false when called standalone).
+ * `Server.RpcAsync("pantheon.bridge", method, input, { directory })` requires
+ * the host `server-rpc` capability declared in `plugin.toml`, and writes fail
+ * closed until the `pantheon.bridge` registration probe succeeds.
  * `server-write` would also satisfy the call but grants far more; do not use it.
  */
 
@@ -513,7 +513,7 @@ function normalizeHttpResponse(raw, baseUrl) {
       baseUrl,
       message:
         `Pantheon cockpit endpoint ${baseUrl} returned no response. ` +
-        'Enable the loopback cockpit with PANTHEON_COCKPIT=1 (matching PANTHEON_COCKPIT_PORT/PANTHEON_COCKPIT_TOKEN) or register the Pantheon server RPC bridge (a confirmar).',
+        'Enable the loopback cockpit with PANTHEON_COCKPIT=1 (matching PANTHEON_COCKPIT_PORT/PANTHEON_COCKPIT_TOKEN) or ensure the Pantheon server RPC bridge is registered.',
     }
   }
   const status = safeGet(raw, 'status')
@@ -533,7 +533,7 @@ function normalizeHttpResponse(raw, baseUrl) {
         : 'unreachable'
   let message =
     `Pantheon cockpit endpoint ${baseUrl} is unavailable (${reason}). ` +
-    'Enable the loopback cockpit with PANTHEON_COCKPIT=1 (matching PANTHEON_COCKPIT_PORT/PANTHEON_COCKPIT_TOKEN) or register the Pantheon server RPC bridge (a confirmar).'
+    'Enable the loopback cockpit with PANTHEON_COCKPIT=1 (matching PANTHEON_COCKPIT_PORT/PANTHEON_COCKPIT_TOKEN) or ensure the Pantheon server RPC bridge is registered.'
   let code = 'http_error'
   if (statusCode === 0) code = 'unreachable'
   else if (statusCode === 401) {
@@ -551,9 +551,32 @@ function createBridge(services) {
   const input = services && typeof services === 'object' ? services : {}
   const http = input.http || null
   const server = input.server || null
+  const getDirectory = typeof input.getDirectory === 'function' ? input.getDirectory : null
   const config = normalizeOptions(input.options)
+  const optionDirectory =
+    input.options &&
+    typeof input.options === 'object' &&
+    typeof input.options.directory === 'string'
+      ? input.options.directory
+      : ''
   const baseUrl = baseUrlOf(config)
   let rpcStatus = { checked: false, ready: false, error: null }
+
+  function resolveDirectory() {
+    let raw = ''
+    if (getDirectory) {
+      try {
+        const value = getDirectory()
+        if (typeof value === 'string') raw = value
+      } catch {
+        raw = ''
+      }
+    }
+    if (!raw && optionDirectory) raw = optionDirectory
+    const trimmed = typeof raw === 'string' ? raw.trim() : ''
+    if (trimmed.length === 0 || hasControlChars(trimmed)) return undefined
+    return trimmed
+  }
 
   function rpcTransportAvailable() {
     return Boolean(server && typeof server.RpcAsync === 'function')
@@ -566,7 +589,7 @@ function createBridge(services) {
         code: 'rpc_disabled',
         source: 'rpc',
         message:
-          'Pantheon server RPC is opt-in and disabled by default. The pantheon.bridge server registration exists with feature-detect; enable cockpitRpc=true only with host server-rpc capability approval and after the bridge probe succeeds (Desktop v2.6.0 validation pending, a confirmar).',
+          'Pantheon server RPC is disabled in bridge options (cockpitRpc is not true). Enable cockpitRpc=true with host server-rpc capability approval and a passing bridge probe.',
       }
     }
     if (!rpcTransportAvailable()) {
@@ -584,7 +607,7 @@ function createBridge(services) {
         source: 'rpc',
         message:
           rpcStatus.error ||
-          'Pantheon server RPC bridge registration/health check has not succeeded (a confirmar); writes stay disabled.',
+          'Pantheon server RPC bridge registration/health check has not succeeded; writes stay disabled.',
       }
     }
     return null
@@ -630,12 +653,16 @@ function createBridge(services) {
         baseUrl,
         message:
           'The host Http service is not available in this window. ' +
-          'Enable the loopback cockpit with PANTHEON_COCKPIT=1 or register the Pantheon server RPC bridge (a confirmar).',
+          'Enable the loopback cockpit with PANTHEON_COCKPIT=1 or ensure the Pantheon server RPC bridge is registered.',
       }
     }
     const headers = { accept: 'application/json' }
     if (config.token !== undefined) headers[COCKPIT_TOKEN_HEADER] = config.token
-    const url = `${baseUrl}/snapshot${full ? '?full=1' : ''}`
+    const params = []
+    if (full) params.push('full=1')
+    const directory = resolveDirectory()
+    if (directory) params.push(`directory=${encodeURIComponent(directory)}`)
+    const url = `${baseUrl}/snapshot${params.length > 0 ? `?${params.join('&')}` : ''}`
     try {
       const raw = await http.FetchAsync({
         url,
@@ -676,7 +703,11 @@ function createBridge(services) {
   async function rpcCall(method, payload) {
     let raw
     try {
-      raw = await server.RpcAsync(BRIDGE_RPC_ID, method, payload === undefined ? {} : payload)
+      const directory = resolveDirectory()
+      const rpcInput = payload === undefined ? {} : payload
+      raw = directory
+        ? await server.RpcAsync(BRIDGE_RPC_ID, method, rpcInput, { directory })
+        : await server.RpcAsync(BRIDGE_RPC_ID, method, rpcInput)
     } catch (error) {
       return {
         ok: false,
@@ -717,8 +748,49 @@ function createBridge(services) {
       }
       const jsonValue = safeGet(raw, 'json')
       const textValue = safeGet(raw, 'text')
-      const data = jsonValue !== undefined ? jsonValue : parseJson(textValue)
-      return { ok: true, status: status || 200, data, source: 'rpc' }
+      const outer = jsonValue !== undefined ? jsonValue : parseJson(textValue)
+      // OpenCode v2.6.7 server.rpc wraps handler output in `{ output: <handlerReturn> }`.
+      const unwrapped =
+        isPlainObject(outer) && Object.hasOwn(outer, 'output') ? safeGet(outer, 'output') : outer
+      // gui-rpc-bridge wraps handler replies in `{ ok, status, json?, error? }`.
+      if (
+        isPlainObject(unwrapped) &&
+        typeof safeGet(unwrapped, 'ok') === 'boolean' &&
+        typeof safeGet(unwrapped, 'status') === 'number' &&
+        Number.isFinite(safeGet(unwrapped, 'status'))
+      ) {
+        const innerOk = safeGet(unwrapped, 'ok')
+        const innerStatus = safeGet(unwrapped, 'status')
+        if (!innerOk) {
+          const innerError = safeGet(unwrapped, 'error')
+          const reason =
+            typeof innerError === 'string' && innerError.length > 0
+              ? innerStatus > 0
+                ? `HTTP ${innerStatus}: ${innerError}`
+                : innerError
+              : innerStatus > 0
+                ? `HTTP ${innerStatus}`
+                : 'request failed'
+          return {
+            ok: false,
+            code: innerStatus === 403 ? 'forbidden' : 'rpc_failed',
+            status: innerStatus,
+            source: 'rpc',
+            message: `Pantheon server RPC ${BRIDGE_RPC_ID}.${method} failed (${reason}).`,
+          }
+        }
+        const innerJson = safeGet(unwrapped, 'json')
+        const innerText = safeGet(unwrapped, 'text')
+        const innerData = innerJson !== undefined ? innerJson : parseJson(innerText)
+        return {
+          ok: true,
+          status: innerStatus || status || 200,
+          data: innerData,
+          json: innerData,
+          source: 'rpc',
+        }
+      }
+      return { ok: true, status: status || 200, data: unwrapped, json: unwrapped, source: 'rpc' }
     } catch (error) {
       return {
         ok: false,
@@ -736,7 +808,7 @@ function createBridge(services) {
         checked: true,
         ready: false,
         error:
-          'Pantheon server RPC is opt-in and disabled by default; the pantheon.bridge server registration exists with feature-detect (set cockpitRpc=true only with host server-rpc approval; Desktop v2.6.0 validation pending, a confirmar).',
+          'Pantheon server RPC is disabled in bridge options (cockpitRpc is not true). Enable cockpitRpc=true with host server-rpc capability approval.',
       }
       return { ok: false, code: 'rpc_disabled', source: 'rpc', message: rpcStatus.error }
     }
@@ -994,6 +1066,17 @@ function createBridge(services) {
   }
 
   async function fetchSettingsHttp() {
+    if (config.tokenRejected) {
+      return {
+        ok: false,
+        code: 'invalid_token',
+        status: 0,
+        source: 'http',
+        baseUrl,
+        message:
+          'Plugin option cockpitToken contains control characters or only whitespace and was rejected; no request was sent.',
+      }
+    }
     if (!http || typeof http.FetchAsync !== 'function') {
       return {
         ok: false,
@@ -1004,41 +1087,37 @@ function createBridge(services) {
         message: 'Http.FetchAsync is not available in this host.',
       }
     }
+    const headers = { accept: 'application/json' }
+    if (config.token !== undefined) headers[COCKPIT_TOKEN_HEADER] = config.token
+    const directory = resolveDirectory()
+    const settingsUrl = `${baseUrl}/settings${directory ? `?directory=${encodeURIComponent(directory)}` : ''}`
     try {
-      const headers = { Accept: 'application/json' }
-      if (config.token) headers[COCKPIT_TOKEN_HEADER] = config.token
-      const response = await http.FetchAsync(`${baseUrl}/settings`, {
+      const raw = await http.FetchAsync({
+        url: settingsUrl,
         method: 'GET',
         headers,
+        timeout: 15,
       })
-      const status = typeof response?.status === 'number' ? response.status : 0
-      if (!response?.ok) {
-        return {
-          ok: false,
-          code: 'http_error',
-          status,
-          source: 'http',
-          baseUrl,
-          message: `Pantheon settings request failed (HTTP ${status}).`,
-        }
-      }
-      const data =
-        response.json !== undefined
-          ? response.json
-          : typeof response.text === 'string'
-            ? parseJson(response.text)
-            : undefined
-      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      const response = normalizeHttpResponse(raw, baseUrl)
+      if (!response.ok) return response
+      if (!isPlainObject(response.data)) {
         return {
           ok: false,
           code: 'invalid_response',
-          status,
+          status: response.status,
           source: 'http',
           baseUrl,
           message: 'Pantheon settings response was not a JSON object.',
         }
       }
-      return { ok: true, status: status || 200, json: data, source: 'http', readOnly: true }
+      return {
+        ok: true,
+        status: response.status || 200,
+        data: response.data,
+        json: response.data,
+        source: 'http',
+        readOnly: true,
+      }
     } catch (error) {
       return {
         ok: false,
@@ -1055,7 +1134,10 @@ function createBridge(services) {
     const gate = rpcGateError()
     if (!gate) {
       const rpcResult = await rpcCall('readSettings', {})
-      if (rpcResult?.ok) return { ...rpcResult, json: rpcResult.data ?? rpcResult.json }
+      if (rpcResult?.ok) {
+        const json = rpcResult.json ?? rpcResult.data
+        return { ...rpcResult, data: rpcResult.data ?? json, json }
+      }
     }
     return fetchSettingsHttp()
   }
@@ -1080,7 +1162,12 @@ function createBridge(services) {
     }
     const gate = rpcGateError()
     if (gate) return gate
-    return rpcCall('applySettings', patch)
+    const rpcResult = await rpcCall('applySettings', patch)
+    if (rpcResult?.ok) {
+      const json = rpcResult.json ?? rpcResult.data
+      return { ...rpcResult, data: rpcResult.data ?? json, json }
+    }
+    return rpcResult
   }
 
   return {

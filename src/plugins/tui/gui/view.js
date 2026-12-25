@@ -834,8 +834,8 @@ function rpcStatusText(locale, bridge) {
   if (!enabled) {
     return tr(
       locale,
-      'RPC writes disabled by default (opt-in cockpitRpc=true). The pantheon.bridge server registration exists via RpcDomain.register with feature-detect (no-op on old hosts), but host server-rpc capability is intentionally not declared yet pending Desktop v2.6.0 validation; the loopback cockpit endpoint is read-only.',
-      'Escritas RPC desabilitadas por padrão (opt-in cockpitRpc=true). O registro do servidor pantheon.bridge existe via RpcDomain.register com feature-detect (no-op em hosts antigos), mas a capability server-rpc do host não é declarada de propósito enquanto a validação no Desktop v2.6.0 estiver pendente; o endpoint loopback do cockpit é somente leitura.',
+      'RPC writes disabled (set cockpitRpc=true). The pantheon.bridge server registration exists via RpcDomain.register with feature-detect (no-op on old hosts); the loopback cockpit endpoint is read-only.',
+      'Escritas RPC desabilitadas (defina cockpitRpc=true). O registro do servidor pantheon.bridge existe via RpcDomain.register com feature-detect (no-op em hosts antigos); o endpoint loopback do cockpit é somente leitura.',
     )
   }
   if (!transport) {
@@ -915,7 +915,7 @@ function renderEndpointStatus(ui, view, locale, snapshotState, bridge, actions) 
             ? asBool(bridge.rpcReady)
               ? tr(locale, 'ready', 'pronto')
               : tr(locale, 'pending', 'pendente')
-            : tr(locale, 'disabled by default', 'desabilitado por padrão')
+            : tr(locale, 'disabled', 'desabilitado')
         }`,
         { size: 11, color: 'text-weak', wrap: true, selectable: true },
       ),
@@ -2017,18 +2017,19 @@ function renderPantheonSettingsSection(ui, view, state) {
     ]),
   ]
 
+  const settingsError = asText(settingsState.error, '')
   if (!rpcReady && settingsState.readOnly === true) {
     nodes.push(
       ui.text(
         tr(
           locale,
-          'Read-only via loopback HTTP (OpenCode server-rpc returned HTTP 400 on this host). Use /pantheon-settings in TUI to edit.',
-          'Somente leitura via HTTP loopback (server-rpc do OpenCode retornou HTTP 400 neste host). Use /pantheon-settings no TUI para editar.',
+          'Read-only via loopback HTTP (server RPC unavailable on this host). Use /pantheon-settings in TUI to edit.',
+          'Somente leitura via HTTP loopback (RPC do servidor indisponível neste host). Use /pantheon-settings no TUI para editar.',
         ),
         { size: 11, color: 'text-weak', wrap: true },
       ),
     )
-  } else if (!rpcReady && !data) {
+  } else if (!rpcReady && !data && settingsError.length === 0) {
     nodes.push(
       ui.text(
         tr(
@@ -2039,9 +2040,10 @@ function renderPantheonSettingsSection(ui, view, state) {
         { size: 11, color: 'text-weak', wrap: true },
       ),
     )
-  } else if (asText(settingsState.error, '').length > 0) {
+  }
+  if (settingsError.length > 0) {
     nodes.push(
-      ui.text(asText(settingsState.error, ''), {
+      ui.text(settingsError, {
         size: 11,
         color: 'status-warning',
         wrap: true,
@@ -2529,8 +2531,8 @@ function renderDiagnostics(ui, rawState) {
     'Plugin: pantheon (Psychoscript GUI, contract 1.22)',
     `Schema: ${asText(bridge.schema, 'pantheon.cockpit.v1')}`,
     `Endpoint: ${asText(bridge.baseUrl, DEFAULT_ENDPOINT)} (host ${asText(bridge.host, '127.0.0.1')}, port ${asText(bridge.port, '4747')}, transport ${asText(bridge.transport, 'auto')})`,
-    'Capabilities: network only (read-only loopback GET); server-rpc intentionally omitted pending Desktop v2.6.0 validation (RPC writes opt-in cockpitRpc=true; host server-rpc capability is the only gate, no Pantheon-level auth)',
-    `RPC: ${asText(bridge.rpcId, 'pantheon.bridge')} server registration exists with feature-detect (no-op on old hosts) · option ${asBool(bridge.rpcEnabled) ? 'enabled' : 'disabled by default'} · transport ${asBool(bridge.rpcTransport) ? 'Server.RpcAsync present' : 'unavailable'} · probe ${asBool(bridge.rpcReady) ? 'ready' : asBool(bridge.rpcChecked) ? 'failed' : 'not run'} · Desktop v2.6.0 runtime/capability validation pending`,
+    'Capabilities: network, server-rpc (host server-rpc capability is the only gate for RPC writes, no Pantheon-level auth; server-write is never requested)',
+    `RPC: ${asText(bridge.rpcId, 'pantheon.bridge')} server registration exists with feature-detect (no-op on old hosts) · option ${asBool(bridge.rpcEnabled) ? 'enabled' : 'disabled'} · transport ${asBool(bridge.rpcTransport) ? 'Server.RpcAsync present' : 'unavailable'} · probe ${asBool(bridge.rpcReady) ? 'ready' : asBool(bridge.rpcChecked) ? 'failed' : 'not run'}`,
     `RPC status: ${asText(bridge.rpcStatusError, 'none')}`,
     rpcStatusText(state.locale, bridge),
     `Token: ${asBool(bridge.tokenRejected) ? 'rejected (control characters)' : asBool(bridge.tokenConfigured) ? 'configured (value never shown)' : 'not configured'}`,

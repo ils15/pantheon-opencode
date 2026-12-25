@@ -192,10 +192,24 @@ module.exports = plugin.defineWindow((ctx) => {
       : memoryValue(DEFAULT_PREFS)
   const draft = typeof ctx.CreateEditor === 'function' ? ctx.CreateEditor('') : memoryEditor('')
   const rawOptions = ctx.options && typeof ctx.options === 'object' ? ctx.options : {}
+
+  function activeDirectory() {
+    const route = App && typeof App.Route === 'function' ? callMaybe(App, 'Route', []) : null
+    const routeDir = route && typeof route === 'object' ? route.directory : undefined
+    if (typeof routeDir === 'string' && routeDir.trim().length > 0) return routeDir.trim()
+    const wsDir =
+      Workspace && typeof Workspace.Directory === 'function'
+        ? callMaybe(Workspace, 'Directory', [])
+        : Workspace?.Directory
+    if (typeof wsDir === 'string' && wsDir.trim().length > 0) return wsDir.trim()
+    return ''
+  }
+
   const bridge = createBridge({
     http: Http,
     server: Server,
     options: { cockpitRpc: true, ...rawOptions },
+    getDirectory: activeDirectory,
   })
 
   let snapshotState = {
@@ -601,8 +615,8 @@ module.exports = plugin.defineWindow((ctx) => {
       'Pantheon Cockpit diagnostics (Psychoscript GUI contract 1.22)',
       `schema: ${info.schema}`,
       `endpoint: ${info.baseUrl} (host ${info.host}, port ${info.port}, transport ${info.transport})`,
-      `capabilities: network only (server-rpc intentionally omitted; RPC writes opt-in cockpitRpc=true; host server-rpc capability is the only gate, no Pantheon-level auth)`,
-      `rpc: ${info.rpcId} registered server-side with feature-detect (no-op on old hosts); option ${info.rpcEnabled ? 'enabled' : 'disabled by default'}; transport ${info.rpcTransport ? 'present' : 'unavailable'}; probe ${info.rpcReady ? 'ready' : info.rpcChecked ? 'failed' : 'not run'}; Desktop v2.6.0 runtime/capability validation pending`,
+      `capabilities: network, server-rpc (host server-rpc capability is the only gate for RPC writes, no Pantheon-level auth; server-write is never requested)`,
+      `rpc: ${info.rpcId} registered server-side with feature-detect (no-op on old hosts); option ${info.rpcEnabled ? 'enabled' : 'disabled'}; transport ${info.rpcTransport ? 'present' : 'unavailable'}; probe ${info.rpcReady ? 'ready' : info.rpcChecked ? 'failed' : 'not run'}`,
       `rpc status: ${info.rpcStatusError || 'none'}`,
       `storage: window prefs use host Store (prefs); server settings are separate in plugin storage pantheon.gui.settings via RPC saveSettings`,
       `token: ${info.tokenConfigured ? 'configured (value not shown)' : 'not configured'}`,
@@ -676,7 +690,7 @@ module.exports = plugin.defineWindow((ctx) => {
         'error',
         'Board write unavailable',
         result?.message ||
-          'Pantheon server RPC write unavailable (opt-in/probe/capability; see Diagnostics).',
+          'Pantheon server RPC write unavailable (probe/capability; see Diagnostics).',
       )
     }
   }

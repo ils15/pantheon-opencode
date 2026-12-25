@@ -9171,6 +9171,135 @@ function parseUsd(cell) {
 	const value = Number(cell.replace("$", ""));
 	return Number.isFinite(value) && value > 0 ? value : null;
 }
+const BUDGET_DB_FILENAME = "decision-budget.sqlite";
+const BUDGET_APPLICATION_ID = 0x50424c31;
+const BUDGET_SUPPORTED_VERSIONS = /* @__PURE__ */ new Set([3, 4]);
+const MICROS_PER_USD = 1e6;
+/** Resolve the canonical SQLite budget ledger path (`~/.local/state/pantheon/decision-budget.sqlite`). */
+function decisionBudgetDbPath(env = process.env) {
+	const xdgStateHome = env.XDG_STATE_HOME;
+	const home = env.HOME && isAbsolute(env.HOME) ? env.HOME : homedir();
+	const base = xdgStateHome && isAbsolute(xdgStateHome) ? xdgStateHome : join(home, ".local", "state");
+	return resolve(base, "pantheon", BUDGET_DB_FILENAME);
+}
+function loadDatabaseSync() {
+	const { DatabaseSync } = (typeof __require === "function" ? __require : createRequire(import.meta.url))("node:sqlite");
+	return DatabaseSync;
+}
+function hasSupportedBudgetSchema(db) {
+	const applicationId = db.prepare("PRAGMA application_id").get()?.application_id;
+	const userVersion = db.prepare("PRAGMA user_version").get()?.user_version;
+	return applicationId === BUDGET_APPLICATION_ID && typeof userVersion === "number" && BUDGET_SUPPORTED_VERSIONS.has(userVersion);
+}
+function usdToMicros(value) {
+	if (!Number.isFinite(value) || value <= 0) return null;
+	const micros = Math.round(value * MICROS_PER_USD);
+	return Number.isSafeInteger(micros) && micros > 0 ? micros : null;
+}
+/**
+* Read monthly/per-decision USD caps from the canonical SQLite budget ledger
+* (`decision-budget.sqlite`, `user_caps` table). Strictly read-only: never
+* creates or migrates the database, and never touches `decision-router.json`.
+*/
+function readDecisionBudgets(env = process.env) {
+	const fallback = { ...DEFAULT_DECISION_BUDGETS };
+	const dbPath = decisionBudgetDbPath(env);
+	try {
+		const stat = lstatSync(dbPath);
+		if (!stat.isFile() || stat.isSymbolicLink()) return fallback;
+	} catch {
+		return fallback;
+	}
+	let db;
+	try {
+		db = new (loadDatabaseSync())(dbPath, { readOnly: true });
+		if (!hasSupportedBudgetSchema(db)) return fallback;
+		const row = db.prepare("SELECT monthly_cap_micros, per_decision_cap_micros FROM user_caps WHERE id = 1").get();
+		if (!row) return fallback;
+		const monthlyMicros = Number(row.monthly_cap_micros);
+		const perDecisionMicros = Number(row.per_decision_cap_micros);
+		return {
+			monthlyUsd: Number.isFinite(monthlyMicros) && monthlyMicros > 0 ? monthlyMicros / MICROS_PER_USD : fallback.monthlyUsd,
+			perDecisionUsd: Number.isFinite(perDecisionMicros) && perDecisionMicros > 0 ? perDecisionMicros / MICROS_PER_USD : fallback.perDecisionUsd
+		};
+	} catch {
+		return fallback;
+	} finally {
+		try {
+			db?.close();
+		} catch {}
+	}
+}
+/**
+* Persist monthly/per-decision USD caps to the canonical SQLite budget ledger
+* (`decision-budget.sqlite`, `user_caps` table). Fails safely with a clear
+* reason if the ledger DB does not exist yet or cannot be written, and NEVER
+* touches `decision-router.json`.
+*/
+function writeDecisionBudgets(budgets, env = process.env) {
+	const monthlyCapMicros = usdToMicros(budgets.monthlyUsd);
+	const perDecisionCapMicros = usdToMicros(budgets.perDecisionUsd);
+	if (monthlyCapMicros === null || perDecisionCapMicros === null) return {
+		ok: false,
+		reason: "invalid USD budget cap"
+	};
+	const dbPath = decisionBudgetDbPath(env);
+	let stat;
+	try {
+		stat = lstatSync(dbPath);
+	} catch (error) {
+		if (error?.code === "ENOENT") return {
+			ok: false,
+			reason: "budget ledger not initialized — configure via `decision-router setup-model` first"
+		};
+		return {
+			ok: false,
+			reason: "budget ledger path is inaccessible"
+		};
+	}
+	if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) return {
+		ok: false,
+		reason: "budget ledger path is not a private regular file"
+	};
+	if (typeof process.getuid === "function" && stat.uid !== process.getuid()) return {
+		ok: false,
+		reason: "budget ledger must be owned by the current user"
+	};
+	let db;
+	try {
+		db = new (loadDatabaseSync())(dbPath);
+		db.exec("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;");
+		if (!hasSupportedBudgetSchema(db)) return {
+			ok: false,
+			reason: "budget ledger has an unsupported or incompatible schema"
+		};
+		const timestamp = Date.now();
+		db.exec("BEGIN IMMEDIATE");
+		try {
+			db.prepare(`INSERT INTO user_caps (id, monthly_cap_micros, per_decision_cap_micros, updated_at_ms)
+         VALUES (1, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET monthly_cap_micros = excluded.monthly_cap_micros,
+                                       per_decision_cap_micros = excluded.per_decision_cap_micros,
+                                       updated_at_ms = excluded.updated_at_ms`).run(monthlyCapMicros, perDecisionCapMicros, timestamp);
+			db.exec("COMMIT");
+		} catch (txError) {
+			try {
+				db.exec("ROLLBACK");
+			} catch {}
+			throw txError;
+		}
+		return { ok: true };
+	} catch (error) {
+		return {
+			ok: false,
+			reason: `budget ledger write failed (${error instanceof Error ? error.message : String(error)})`
+		};
+	} finally {
+		try {
+			db?.close();
+		} catch {}
+	}
+}
 function buildSchedulesGroup(input) {
 	const lang = input.isPt ? "pt-BR" : "en";
 	const { schedules } = input;
@@ -9277,8 +9406,9 @@ function buildAutonomyTab(input) {
 * load-bearing: any unknown key fail-closes the runtime to disabled/local,
 * so the writer validates before persisting.
 *
-* Egress consent is CLI-owned: the window never writes `egress_consent`, and
-* refuses to enable the router while remote candidates exist without it.
+* Egress consent is toggled explicitly in this tab (and revoked automatically
+* per D9 whenever the remote target or mode changes); enabling remote routes
+* without granted consent is refused.
 */
 const DECISION_ENABLED_CYCLE = Object.freeze(["enabled", "disabled"]);
 /** Allowed decision-type keys for per-route model overrides (drift-pinned against canonical config). */
@@ -9318,13 +9448,13 @@ const DECISION_KNOWN_PROVIDERS = Object.freeze([
 	"opencode-console-jev"
 ]);
 const DECISION_CONSENT_CYCLE = Object.freeze(["not granted", "granted"]);
-Object.freeze({
+/** provider → default model, straight from the runtime matrix (drift-pinned in tests). */
+const DECISION_KNOWN_MODELS = Object.freeze({
 	"openrouter-jev": "typesafe/jev-1.16",
 	"opencode-go-jev": "jev-1.16",
 	"opencode-console-jev": "jev-1.13-free"
 });
-/** provider → full allowed model list, straight from the runtime matrix (drift-pinned in tests). */
-const DECISION_KNOWN_MODEL_LISTS = Object.freeze({
+Object.freeze({
 	"openrouter-jev": Object.freeze([
 		"typesafe/jev-1.16",
 		"typesafe/jev-1.14",
@@ -9340,6 +9470,7 @@ const DECISION_KNOWN_MODEL_LISTS = Object.freeze({
 		"jev-1.16",
 		"jev-1.14",
 		"gemini-decision-1",
+		"gemini-decision-2",
 		"gpt-6-luna-decision"
 	]),
 	"opencode-console-jev": Object.freeze([
@@ -9385,6 +9516,7 @@ const DECISION_TARGET_CYCLE = Object.freeze([
 	"opencode-go-jev/jev-1.16",
 	"opencode-go-jev/jev-1.14",
 	"opencode-go-jev/gemini-decision-1",
+	"opencode-go-jev/gemini-decision-2",
 	"opencode-go-jev/gpt-6-luna-decision",
 	"opencode-console-jev/jev-1.13-free",
 	"opencode-console-jev/jev-1.16",
@@ -9459,6 +9591,29 @@ function cloneDefault() {
 		routes: {}
 	};
 }
+const MODEL_ID_PATTERN = /^[A-Za-z0-9~][A-Za-z0-9._/:~-]{0,159}$/;
+/**
+* Structural validator for decision/embedding model IDs served by OpenCode Go,
+* OpenCode Zen (Console), or OpenRouter — mirrors canonical
+* `isValidDecisionRouterModelId` in `scripts/install/decision-router-config.mjs`.
+*/
+function isValidDecisionRouterModelId(model) {
+	if (typeof model !== "string") return false;
+	if (model.length === 0 || model.length > 160 || model.trim() !== model) return false;
+	if (model.includes("..") || model.includes("//")) return false;
+	return MODEL_ID_PATTERN.test(model);
+}
+/** True when `{ provider, model }` targets a supported provider with a valid model ID. */
+function isKnownDecisionRouterCandidate(value) {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+	const entry = value;
+	return typeof entry.provider === "string" && typeof entry.model === "string" && DECISION_KNOWN_PROVIDERS.includes(entry.provider) && isValidDecisionRouterModelId(entry.model);
+}
+function sameSelection(left, right) {
+	if (left.mode !== right.mode) return false;
+	if (left.mode !== "explicit") return true;
+	return left.provider === right.provider && left.model === right.model;
+}
 /** The exact-key, exact-shape validation the runtime applies (fail-closed otherwise). */
 function isValidDecisionConfig(value) {
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
@@ -9471,11 +9626,15 @@ function isValidDecisionConfig(value) {
 	if (typeof record.egress_consent !== "boolean") return false;
 	if (!isValidSelection(record.selection)) return false;
 	if (!Array.isArray(record.enabled_candidates)) return false;
+	const seenCandidates = /* @__PURE__ */ new Set();
 	for (const candidate of record.enabled_candidates) {
-		if (typeof candidate !== "object" || candidate === null) return false;
+		if (typeof candidate !== "object" || candidate === null || Array.isArray(candidate)) return false;
 		const entry = candidate;
-		if (typeof entry.provider !== "string" || typeof entry.model !== "string") return false;
 		if (Object.keys(entry).length !== 2) return false;
+		if (!isKnownDecisionRouterCandidate(entry)) return false;
+		const key = `${entry.provider}/${entry.model}`;
+		if (seenCandidates.has(key)) return false;
+		seenCandidates.add(key);
 	}
 	if (typeof record.routes !== "object" || record.routes === null || Array.isArray(record.routes)) return false;
 	for (const [decisionType, routeSelection] of Object.entries(record.routes)) {
@@ -9485,14 +9644,15 @@ function isValidDecisionConfig(value) {
 	return true;
 }
 function isValidSelection(value) {
-	if (typeof value !== "object" || value === null) return false;
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
 	const selection = value;
-	if (selection.mode !== "local" && selection.mode !== "auto" && selection.mode !== "explicit") return false;
-	const keys = Object.keys(selection).sort();
-	for (const key of keys) if (key !== "mode" && key !== "provider" && key !== "model") return false;
-	if (selection.provider !== void 0 && typeof selection.provider !== "string") return false;
-	if (selection.model !== void 0 && typeof selection.model !== "string") return false;
-	return true;
+	if (selection.mode === "local" || selection.mode === "auto") return Object.keys(selection).length === 1;
+	if (selection.mode !== "explicit") return false;
+	if (Object.keys(selection).length !== 3) return false;
+	return isKnownDecisionRouterCandidate({
+		provider: selection.provider,
+		model: selection.model
+	});
 }
 /** Stable serializer: exact keys in sorted order, 2-space, trailing newline. */
 function serializeDecisionConfig(config) {
@@ -9525,13 +9685,15 @@ function serializeDecisionConfig(config) {
 }
 /**
 * Enable/disable the router in a config copy. The guard mirrors the runtime's
-* fail-close: with remote candidates and no egress consent, an enabled flag
-* would be a lie — enabling requires consent, or a local-only selection.
-* Never touches `egress_consent` (CLI-owned).
+* fail-close: with remote candidates or per-type routes and no egress consent,
+* an enabled flag would be a lie — enabling requires consent, or a local-only
+* selection. Never mutates `egress_consent` implicitly — consent is staged via
+* its own row.
 */
 function setDecisionEnabled(config, enabled) {
 	if (enabled) {
-		if (!(config.selection.mode === "local" || config.enabled_candidates.length === 0) && !config.egress_consent) return {
+		const hasRoutes = Object.keys(config.routes).length > 0;
+		if (!(config.selection.mode === "local" && !hasRoutes) && (config.enabled_candidates.length > 0 || hasRoutes) && !config.egress_consent) return {
 			ok: false,
 			reason: "remote candidates need egress consent — toggle Egress consent in this tab, then enable"
 		};
@@ -9562,19 +9724,70 @@ const DECISION_SELECTION_CYCLE = Object.freeze([
 	"auto",
 	"explicit"
 ]);
-/** Stage a selection/consent row into a config copy; unknown rows are no-ops. */
+const DECISION_DRAFT_ORDER = Object.freeze({
+	"decision.selection.mode": 1,
+	"decision.selection.target": 2,
+	"decision.consent": 3,
+	"decision.enabled": 4
+});
+/**
+* Order staged settings so `decision.selection.*` and `decision.consent` are
+* always applied BEFORE `decision.enabled` (and selection updates before
+* consent, so D9 consent revocation never undoes a consent granted in the same
+* Ctrl+S save). Non-decision keys keep their original relative order.
+*/
+function orderDecisionDraft(draft) {
+	const nonDecision = [];
+	const decision = [];
+	for (const entry of Object.entries(draft)) if (Object.hasOwn(DECISION_DRAFT_ORDER, entry[0])) decision.push(entry);
+	else nonDecision.push(entry);
+	decision.sort((a, b) => (DECISION_DRAFT_ORDER[a[0]] ?? 99) - (DECISION_DRAFT_ORDER[b[0]] ?? 99));
+	return Object.fromEntries([...nonDecision, ...decision]);
+}
+/** Stage a selection/consent row into a config copy; unknown or invalid rows are no-ops. */
 function applyDecisionRow(config, id, value) {
 	const next = {
 		...config,
 		selection: { ...config.selection },
-		enabled_candidates: [...config.enabled_candidates]
+		enabled_candidates: [...config.enabled_candidates],
+		routes: { ...config.routes }
 	};
 	switch (id) {
 		case "decision.selection.mode": {
 			const mode = value;
 			if (mode !== "local" && mode !== "auto" && mode !== "explicit") return config;
-			next.selection.mode = mode;
-			if (mode === "local") next.enabled_candidates = [];
+			if (mode === "local") {
+				next.selection = { mode: "local" };
+				next.enabled_candidates = [];
+				if (Object.keys(next.routes).length === 0 || !sameSelection(next.selection, config.selection)) next.egress_consent = false;
+				return next;
+			}
+			if (mode === "auto") {
+				next.selection = { mode: "auto" };
+				if (!sameSelection(next.selection, config.selection)) next.egress_consent = false;
+				return next;
+			}
+			const fallbackProvider = DECISION_KNOWN_PROVIDERS[0] ?? "openrouter-jev";
+			const fallbackModel = DECISION_KNOWN_MODELS[fallbackProvider] ?? "typesafe/jev-1.16";
+			const existingExplicit = config.selection.mode === "explicit" && isKnownDecisionRouterCandidate(config.selection) ? {
+				provider: config.selection.provider,
+				model: config.selection.model
+			} : void 0;
+			const firstCandidate = config.enabled_candidates.find(isKnownDecisionRouterCandidate);
+			const chosen = existingExplicit ?? firstCandidate ?? {
+				provider: fallbackProvider,
+				model: fallbackModel
+			};
+			next.selection = {
+				mode: "explicit",
+				provider: chosen.provider,
+				model: chosen.model
+			};
+			if (!next.enabled_candidates.some((candidate) => candidate.provider === chosen.provider && candidate.model === chosen.model)) next.enabled_candidates = [{
+				provider: chosen.provider,
+				model: chosen.model
+			}];
+			if (!sameSelection(next.selection, config.selection)) next.egress_consent = false;
 			return next;
 		}
 		case "decision.selection.target": {
@@ -9583,7 +9796,7 @@ function applyDecisionRow(config, id, value) {
 			const provider = value.slice(0, separator);
 			const model = value.slice(separator + 1);
 			if (!DECISION_KNOWN_PROVIDERS.includes(provider)) return config;
-			if (!(DECISION_KNOWN_MODEL_LISTS[provider] ?? []).includes(model)) return config;
+			if (!isValidDecisionRouterModelId(model)) return config;
 			next.selection = {
 				mode: "explicit",
 				provider,
@@ -9593,11 +9806,16 @@ function applyDecisionRow(config, id, value) {
 				provider,
 				model
 			}];
+			if (!sameSelection(next.selection, config.selection)) next.egress_consent = false;
 			return next;
 		}
-		case "decision.consent":
-			next.egress_consent = value === "granted";
+		case "decision.consent": {
+			if (value !== "granted" && value !== "not granted") return config;
+			const granted = value === "granted";
+			if (granted && config.selection.mode === "local" && Object.keys(config.routes).length === 0) return config;
+			next.egress_consent = granted;
 			return next;
+		}
 		default: return config;
 	}
 }
@@ -9638,12 +9856,13 @@ function buildDecisionTab(read, env = process.env, authProviders = /* @__PURE__ 
 		...corrupt ? {} : { cycle: DECISION_SELECTION_CYCLE },
 		note: isPt ? "local = no seu PC (grátis); auto/explícito = modelo nuvem (OpenRouter)" : "local routes on-device; auto/explicit pick a remote decision model"
 	}];
-	const explicitTarget = config.selection.provider ? `${config.selection.provider}/${config.selection.model ?? ""}` : DECISION_TARGET_CYCLE[0] ?? "openrouter-jev/typesafe/jev-1.13";
+	const explicitTarget = config.selection.provider ? `${config.selection.provider}/${config.selection.model ?? ""}` : DECISION_TARGET_CYCLE[0] ?? "openrouter-jev/typesafe/jev-1.16";
+	const targetCycle = config.selection.provider && config.selection.model && DECISION_KNOWN_PROVIDERS.includes(config.selection.provider) && isValidDecisionRouterModelId(config.selection.model) && !DECISION_TARGET_CYCLE.includes(explicitTarget) ? [explicitTarget, ...DECISION_TARGET_CYCLE] : DECISION_TARGET_CYCLE;
 	rows.push({
 		id: "decision.selection.target",
 		name: isPt ? "Modelo de Decisão" : "Decision Model",
 		value: config.selection.mode === "local" ? config.selection.provider ? `${config.selection.provider}/${config.selection.model ?? ""}` : "local (on-device)" : explicitTarget,
-		...corrupt ? {} : { cycle: DECISION_TARGET_CYCLE },
+		...corrupt ? {} : { cycle: targetCycle },
 		note: isPt ? config.selection.mode === "local" ? "ciclar seleciona modelo remoto e ativa modo explícito" : "provedor/modelo ativo — define candidato para arbitragem" : config.selection.mode === "local" ? "cycle to select a remote model and activate explicit mode" : "provider/model — sets the candidate list"
 	});
 	if ((config.enabled_candidates?.length ?? 0) > 0) rows.push({
@@ -11929,34 +12148,6 @@ function userOpenCodeConfigPath() {
 	const xdgConfig = process.env.XDG_CONFIG_HOME ?? join(process.env.HOME ?? "", ".config");
 	return join(xdgConfig, "opencode", "opencode.json");
 }
-/** Read the decision budgets from decision-router.json's `budget` envelope (fail-open). */
-function readDecisionBudgets() {
-	const fallback = { ...DEFAULT_DECISION_BUDGETS };
-	try {
-		const path = join(process.env.XDG_CONFIG_HOME ?? join(process.env.HOME ?? "", ".config"), "pantheon", "decision-router.json");
-		const raw = JSON.parse(readFileSync(path, "utf8"))?.budget;
-		if (raw && typeof raw === "object") return {
-			monthlyUsd: typeof raw.monthlyUsd === "number" && raw.monthlyUsd > 0 ? raw.monthlyUsd : fallback.monthlyUsd,
-			perDecisionUsd: typeof raw.perDecisionUsd === "number" && raw.perDecisionUsd > 0 ? raw.perDecisionUsd : fallback.perDecisionUsd
-		};
-	} catch {}
-	return fallback;
-}
-/** Merge the `budget` envelope into decision-router.json (0600 preserved). */
-function writeDecisionBudget(budgets) {
-	const path = join(process.env.XDG_CONFIG_HOME ?? join(process.env.HOME ?? "", ".config"), "pantheon", "decision-router.json");
-	let doc = {};
-	try {
-		const parsed = JSON.parse(readFileSync(path, "utf8"));
-		if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) doc = parsed;
-	} catch {
-		throw new Error("decision-router.json unreadable — repair via `decision-router setup-model`");
-	}
-	doc.budget = { ...budgets };
-	const temp = `${path}.tui.tmp`;
-	writeFileSync(temp, `${JSON.stringify(doc, null, 2)}\n`, { mode: 384 });
-	renameSync(temp, path);
-}
 function decisionAuthStorePath() {
 	const xdgData = process.env.XDG_DATA_HOME ?? join(process.env.HOME ?? "", ".local", "share");
 	return join(xdgData, "opencode", "auth.json");
@@ -12937,6 +13128,10 @@ function createWindowController(context, exit) {
 				ok: false,
 				reason: "decision-router.json unreadable — repair via `decision-router setup-model`"
 			};
+			if (id === "decision.consent" && value === "granted" && current.config.selection.mode === "local" && Object.keys(current.config.routes).length === 0) return {
+				ok: false,
+				reason: "local mode cannot grant egress consent — select a remote mode or model first"
+			};
 			const staged = applyDecisionRow(current.config, id, value);
 			if (staged === current.config) return {
 				ok: false,
@@ -13001,16 +13196,13 @@ function createWindowController(context, exit) {
 			const next = { ...budgets() };
 			if (id === "autonomy.budget.monthly") next.monthlyUsd = parsed;
 			else next.perDecisionUsd = parsed;
-			try {
-				writeDecisionBudget(next);
-				setBudgets(next);
-				return { ok: true };
-			} catch {
-				return {
-					ok: false,
-					reason: "budget write failed"
-				};
-			}
+			const written = writeDecisionBudgets(next);
+			if (!written.ok) return {
+				ok: false,
+				reason: written.reason
+			};
+			setBudgets(next);
+			return { ok: true };
 		}
 		if (id.startsWith("tui.")) try {
 			mutateTuiPrefs((prefsDraft) => applyTuiRow(prefsDraft, id, value)).then(() => setNotice(void 0)).catch(() => setNotice("tui prefs: persist failed — the change is active for this session only"));
@@ -13033,11 +13225,12 @@ function createWindowController(context, exit) {
 			return;
 		}
 		const writer = dispatchWrite;
-		const { applied, failed } = applyDraft(draft(), writer);
+		const { applied, failed } = applyDraft(orderDecisionDraft(draft()), writer);
 		if (applied.length > 0) {
 			setDraft(settledDraft(draft(), applied));
 			setLoad(readOverridesLoad(workspaceDir));
 			setDecision(readDecisionRouterConfig());
+			setBudgets(readDecisionBudgets());
 			setPresetTick((tick) => tick + 1);
 		}
 		if (failed.length > 0) setNotice(`${failed.map((f) => `${f.id}: ${f.reason}`).join(" · ")} — ${isPt ? "alterações mantidas" : "staged changes kept"}`);

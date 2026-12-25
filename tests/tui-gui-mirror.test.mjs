@@ -26,8 +26,8 @@ const manifest = () => readFileSync(join(guiDir, 'plugin.toml'), 'utf8')
  *
  * The TUI snapshot builders below remain the source for the TUI Cockpit; the
  * Psychoscript window half reads the reduced `pantheon.cockpit.v1` headless
- * envelope (ledger + board + readiness) and workspace files, keeping host-only
- * surfaces behind the pending server RPC bridge (a confirmar).
+ * envelope (ledger + board + readiness) and workspace files, routing writes and
+ * settings through the `pantheon.bridge` server RPC with loopback HTTP fallback.
  */
 
 test('cockpit snapshot still carries the additive deepwork/waterfall/audit fields', () => {
@@ -97,7 +97,9 @@ test('Psychoscript cockpit gates RPC writes behind explicit opt-in/probe and cap
   const manifestSrc = manifest()
   assert.match(viewSrc, /function rpcStatusText\(/)
   assert.match(viewSrc, /asBool\(bridge\.rpcReady\)/)
-  assert.match(viewSrc, /RPC writes disabled by default/)
+  assert.match(viewSrc, /RPC writes disabled/)
+  assert.match(viewSrc, /Capabilities: network, server-rpc/)
+  assert.doesNotMatch(viewSrc, /server-rpc intentionally omitted|Desktop v2\.6\.0/)
   assert.match(viewSrc, /pantheon\.bridge server registration exists via RpcDomain\.register/)
   assert.match(viewSrc, /Storage split: window preferences live in the host Store \(prefs\)/)
   assert.match(initSrc, /bridge\.postBoardMessage/)
@@ -111,11 +113,8 @@ test('Psychoscript cockpit gates RPC writes behind explicit opt-in/probe and cap
   assert.match(manifestSrc, /^contract = "1\.22"$/m)
   assert.match(manifestSrc, /^capabilities = \["network", "server-rpc"\]$/m)
   assert.doesNotMatch(manifestSrc, /^capabilities = .*server-write/m)
-  assert.match(
-    manifestSrc,
-    /pantheon\.bridge server RPC is registered server-side via RpcDomain\.register/,
-  )
-  assert.match(manifestSrc, /Desktop v2\.6\.0/)
+  assert.match(manifestSrc, /RpcDomain\.register/)
+  assert.doesNotMatch(manifestSrc, /Desktop v2\.6\.0|intentionally NOT declared|a confirmar/i)
   assert.doesNotMatch(initSrc, /require\(['"]node:(fs|child_process|sqlite)['"]\)/)
   assert.doesNotMatch(initSrc, /require\(['"]electron['"]\)/)
   assert.doesNotMatch(initSrc, /@opencode\/plugin\/gui(?:['"]|\/)/)

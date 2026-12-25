@@ -13,6 +13,7 @@
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { load as loadYaml } from 'js-yaml'
 import {
   DECISION_ROUTER_MODELS,
@@ -95,16 +96,17 @@ export interface GuiSettingsIoOptions {
   readonly workspaceDir: string
   readonly env?: Readonly<Record<string, string | undefined>>
   readonly routingPath?: string
+  readonly platform?: NodeJS.Platform
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-function defaultRoutingPath(workspaceDir: string): string {
+export function defaultRoutingPath(workspaceDir: string): string {
   const local = join(workspaceDir, 'src', 'routing.yml')
   if (existsSync(local)) return local
-  return join(dirname(dirname(new URL(import.meta.url).pathname)), 'routing.yml')
+  return join(dirname(dirname(fileURLToPath(import.meta.url))), 'routing.yml')
 }
 
 function readRoutingCatalog(routingPath: string): {
@@ -198,7 +200,10 @@ export function readGuiSettingsSnapshot(options: GuiSettingsIoOptions): GuiSetti
   const routingPath = options.routingPath ?? defaultRoutingPath(options.workspaceDir)
   const catalog = readRoutingCatalog(routingPath)
   const overrides = readProjectOverrides(options.workspaceDir)
-  const decision = readUserDecisionRouterConfig({ env })
+  const decision = readUserDecisionRouterConfig({
+    env,
+    ...(options.platform === undefined ? {} : { platform: options.platform }),
+  })
 
   return {
     sections: [...GUI_SETTINGS_SECTIONS],
@@ -264,9 +269,13 @@ export function applyGuiSettingsPatch(
       }
     }
     try {
-      const current = readUserDecisionRouterConfig({ env })
+      const routerIo = {
+        env,
+        ...(options.platform === undefined ? {} : { platform: options.platform }),
+      }
+      const current = readUserDecisionRouterConfig(routerIo)
       const updated = updateUserDecisionRouterConfig(current, rawPatch.decisionRouter)
-      writeUserDecisionRouterConfig(updated, { env })
+      writeUserDecisionRouterConfig(updated, routerIo)
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }
