@@ -66,8 +66,8 @@ flowchart LR
 
 ### Visual Surfaces (Terminal TUI & OpenCode Desktop)
 
-- **Terminal TUI:** live sidebar (`Context`, `Tasks`, `Subagents (Dispatch)`), **Mission Control Cockpit** (`/pantheon-cockpit` · *Overview*, *Team*, *Safety & Steps*), full-screen **Docs & Plans** (`/pantheon-artifacts`), interactive **Tasks** (`/pantheon-todo`), and `/pantheon-settings` (the **native toolset**, listed under **About**).
-- **OpenCode Desktop:** **Pantheon** titlebar button, live status pill, Settings page, and 6-tab **Pantheon Cockpit** (*Team & Flow*, *Team Board*, *Runs & Subagents*, *Safety & Steps*, *Docs & Plans*, *Settings & Costs*).
+- **Terminal TUI:** live sidebar (`Context`, `Tasks`, `Subagents (Dispatch)`), **Mission Control Cockpit** (`/pantheon-cockpit` · *Overview*, *Team* with Tree & Execution Waves, *Safety & Steps* with bounded `j-telemetry.jsonl` metrics, `NO_COLOR`/ASCII & `#605` alert clearing), full-screen **Docs & Plans** (`/pantheon-artifacts`), interactive **Tasks** (`/pantheon-todo`), and 10-tab `/pantheon-settings` (the **native toolset**, listed under **About**).
+- **OpenCode Desktop (aligned to `@opencode/plugin` `2.6.7`, contract `1.22`):** **Pantheon** titlebar button, live status pill, 10-tab **Settings** page (14 `[[settings_search]]` entries, two-step confirmation for **Updates & Legacy Cleanup**), and 6-tab **Pantheon Cockpit** (*Team & Flow* with **Execution Waves**, *Team Board*, *Runs & Subagents* with **List | Tree | Cards | Timeline**, *Safety & Steps* with `j-telemetry.jsonl`, *Docs & Plans* with `read-memory-search`, *Settings & Costs* with honest Costs & Budget Summary). Uses `capabilities = ["network", "server-rpc"]` (never `server-write`).
 
 ![Pantheon Desktop Cockpit — Team & Flow](docs/assets/gui/cockpit-team.png)
 

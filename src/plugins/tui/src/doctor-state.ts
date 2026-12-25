@@ -21,6 +21,7 @@ import {
   type SettingsRow,
   type SettingsTab,
 } from './pantheon-settings-state.ts'
+import { resolveLanguage } from './settings-i18n.ts'
 import { comparePantheonVersions } from './update-notice.ts'
 
 /** Drift-pinned against scripts/node-engine-policy.mjs MIN_SUPPORTED_NODE_VERSION. */
@@ -115,90 +116,234 @@ export function classifyDecisionConfigHealth(
   return readDecisionRouterConfig(env).corrupt ? { status: 'corrupt' } : { status: 'ok' }
 }
 
+export interface SemanticMemoryStatus {
+  enabled: boolean
+  consent: boolean
+  provider: string
+  model: string
+  dimensions: number
+}
+
+const FLAG_ENABLED = new Set(['1', 'true', 'on', 'yes'])
+const DEFAULT_EMBEDDING_DIMENSIONS = 1536
+
+/**
+ * Read-only, secret-free summary of Semantic Memory opt-in env config.
+ * Matches `readMemoryEmbeddingConfig` in `src/pantheon/native-memory-tools.ts`,
+ * without ever reading or returning API key values.
+ */
+export function classifySemanticMemoryConfig(
+  env: Record<string, string | undefined> = process.env,
+): SemanticMemoryStatus {
+  const flag = (env.PANTHEON_MEMORY_EMBEDDINGS ?? '').trim().toLowerCase()
+  const consentRaw = (env.PANTHEON_MEMORY_EMBEDDINGS_CONSENT ?? '').trim().toLowerCase()
+  const providerRaw = (env.PANTHEON_MEMORY_EMBEDDINGS_PROVIDER ?? 'openrouter').trim()
+  const provider = providerRaw === 'opencode-go' ? 'opencode-go' : 'openrouter'
+  const model =
+    (env.PANTHEON_MEMORY_EMBEDDINGS_MODEL ?? '').trim() ||
+    (provider === 'opencode-go' ? 'qwen3-embedding-8b' : 'qwen/qwen3-embedding-8b')
+  const dimsRaw = Number((env.PANTHEON_MEMORY_EMBEDDINGS_DIMS ?? '').trim())
+  const dimensions =
+    Number.isInteger(dimsRaw) && dimsRaw > 0 ? dimsRaw : DEFAULT_EMBEDDING_DIMENSIONS
+  return {
+    enabled: FLAG_ENABLED.has(flag),
+    consent: FLAG_ENABLED.has(consentRaw),
+    provider,
+    model,
+    dimensions,
+  }
+}
+
 export interface DoctorSectionInput {
   runningVersion: string
   nodeVersion: string
   load: OverridesLoad
   env?: Record<string, string | undefined>
+  languagePref?: string | undefined
 }
 
 export function buildDoctorTab(input: DoctorSectionInput): SettingsTab {
   const env = input.env ?? process.env
+  const isPt = resolveLanguage(input.languagePref, env) === 'pt-BR'
   const rows: SettingsRow[] = []
 
   const version = classifyInstallVersion(input.runningVersion, env)
+  const hasRunningVersion =
+    typeof input.runningVersion === 'string' &&
+    input.runningVersion !== '' &&
+    input.runningVersion !== 'unknown'
   rows.push({
     id: 'doctor.version',
-    name: 'Install version',
+    name: isPt ? 'Versão instalada' : 'Install version',
     value:
       version.status === 'ok'
-        ? `v${version.installed} — matches`
+        ? isPt
+          ? `v${version.installed} — atual`
+          : `v${version.installed} — matches`
         : version.status === 'older'
-          ? `v${version.installed} older`
+          ? isPt
+            ? `v${version.installed} antiga`
+            : `v${version.installed} older`
           : version.status === 'newer'
-            ? `v${version.installed} newer`
-            : 'unknown',
+            ? isPt
+              ? `v${version.installed} mais nova`
+              : `v${version.installed} newer`
+            : hasRunningVersion
+              ? isPt
+                ? `v${input.runningVersion} — atual`
+                : `v${input.runningVersion} — current`
+              : isPt
+                ? 'desconhecida'
+                : 'unknown',
     note:
       version.status === 'older'
-        ? 'refresh with `opencode plugin update pantheon-opencode`'
-        : 'read from <config>/opencode/.pantheon/install-state.json',
+        ? isPt
+          ? 'atualize com `opencode plugin update pantheon-opencode`'
+          : 'refresh with `opencode plugin update pantheon-opencode`'
+        : version.status === 'unknown'
+          ? isPt
+            ? 'instalação zero-init (sem install-state.json legado)'
+            : 'zero-init install (no legacy install-state.json)'
+          : isPt
+            ? 'lido de <config>/opencode/.pantheon/install-state.json'
+            : 'read from <config>/opencode/.pantheon/install-state.json',
   })
 
   const nodeOk = isSupportedNodeFloor(input.nodeVersion)
   rows.push({
     id: 'doctor.node',
-    name: 'Node runtime',
+    name: isPt ? 'Runtime Node' : 'Node runtime',
     value: input.nodeVersion.replace(/^v/, ''),
     note: nodeOk
-      ? `meets the >= ${MIN_SUPPORTED_NODE_VERSION} floor`
-      : `below the >= ${MIN_SUPPORTED_NODE_VERSION} floor — tooling may refuse`,
+      ? isPt
+        ? `atende ao mínimo >= ${MIN_SUPPORTED_NODE_VERSION}`
+        : `meets the >= ${MIN_SUPPORTED_NODE_VERSION} floor`
+      : isPt
+        ? `abaixo do mínimo >= ${MIN_SUPPORTED_NODE_VERSION} — ferramentas podem recusar`
+        : `below the >= ${MIN_SUPPORTED_NODE_VERSION} floor — tooling may refuse`,
   })
 
   const overrides = classifyOverridesHealth(input.load)
   rows.push({
     id: 'doctor.overrides',
-    name: 'Overrides',
+    name: isPt ? 'Overrides' : 'Overrides',
     value:
       overrides.status === 'clean'
-        ? 'valid'
+        ? isPt
+          ? 'válido'
+          : 'valid'
         : overrides.status === 'corrupt'
-          ? 'unreadable'
-          : `${overrides.unknownIds.length} unknown id(s)`,
+          ? isPt
+            ? 'ilegível'
+            : 'unreadable'
+          : isPt
+            ? `${overrides.unknownIds.length} id(s) desconhecido(s)`
+            : `${overrides.unknownIds.length} unknown id(s)`,
     note:
       overrides.status === 'unknown-ids'
-        ? `${overrides.unknownIds.join(', ')} — harmless; repair with doctor --fix`
+        ? isPt
+          ? `${overrides.unknownIds.join(', ')} — inofensivo; revise em Configurações -> Atualizações -> Legado e Deriva ou <config>/opencode/pantheon-overrides.json`
+          : `${overrides.unknownIds.join(', ')} — harmless; review in Settings -> Updates -> Legacy & Drift or <config>/opencode/pantheon-overrides.json`
         : overrides.status === 'corrupt'
-          ? 'writes are refused until repaired (doctor --fix)'
-          : 'both files parse against the behavior registry',
+          ? isPt
+            ? 'gravações bloqueadas até reparar <config>/opencode/pantheon-overrides.json (Configurações -> Atualizações -> Legado e Deriva)'
+            : 'writes are refused until <config>/opencode/pantheon-overrides.json is repaired (Settings -> Updates -> Legacy & Drift)'
+          : isPt
+            ? 'ambos os arquivos válidos perante o registro de comportamentos'
+            : 'both files parse against the behavior registry',
   })
 
   const decision = classifyDecisionConfigHealth(env)
   rows.push({
     id: 'doctor.decision',
-    name: 'Decision config',
+    name: isPt ? 'Config de decisão' : 'Decision config',
     value:
-      decision.status === 'ok' ? 'valid' : decision.status === 'corrupt' ? 'corrupt' : 'absent',
+      decision.status === 'ok'
+        ? isPt
+          ? 'válido'
+          : 'valid'
+        : decision.status === 'corrupt'
+          ? isPt
+            ? 'corrompido'
+            : 'corrupt'
+          : isPt
+            ? 'ausente'
+            : 'absent',
     note:
       decision.status === 'corrupt'
-        ? 'runtime fail-closes to disabled · read from <config>/pantheon/decision-router.json'
-        : 'read from <config>/pantheon/decision-router.json',
+        ? isPt
+          ? 'runtime desativa por segurança · lido de <config>/pantheon/decision-router.json'
+          : 'runtime fail-closes to disabled · read from <config>/pantheon/decision-router.json'
+        : isPt
+          ? 'lido de <config>/pantheon/decision-router.json'
+          : 'read from <config>/pantheon/decision-router.json',
   })
+
+  const semantic = classifySemanticMemoryConfig(env)
+  const memoryRows: SettingsRow[] = [
+    {
+      id: 'doctor.memory.enabled',
+      name: isPt ? 'Memória semântica' : 'Semantic memory',
+      value: semantic.enabled ? (isPt ? 'ativado' : 'enabled') : isPt ? 'desativado' : 'disabled',
+      note: isPt
+        ? 'opt-in via PANTHEON_MEMORY_EMBEDDINGS (somente leitura)'
+        : 'opt-in via PANTHEON_MEMORY_EMBEDDINGS (read-only)',
+    },
+    {
+      id: 'doctor.memory.consent',
+      name: isPt ? 'Consentimento' : 'Consent',
+      value: semantic.consent
+        ? isPt
+          ? 'concedido'
+          : 'granted'
+        : isPt
+          ? 'não concedido'
+          : 'not granted',
+      note: isPt
+        ? 'PANTHEON_MEMORY_EMBEDDINGS_CONSENT (sem chaves expostas)'
+        : 'PANTHEON_MEMORY_EMBEDDINGS_CONSENT (no keys exposed)',
+    },
+    {
+      id: 'doctor.memory.provider',
+      name: isPt ? 'Provedor / modelo' : 'Provider / model',
+      value: `${semantic.provider}/${semantic.model}`,
+      note: isPt
+        ? 'PANTHEON_MEMORY_EMBEDDINGS_PROVIDER & _MODEL'
+        : 'PANTHEON_MEMORY_EMBEDDINGS_PROVIDER & _MODEL',
+    },
+    {
+      id: 'doctor.memory.dims',
+      name: isPt ? 'Dimensões' : 'Dimensions',
+      value: String(semantic.dimensions),
+      note: isPt ? 'PANTHEON_MEMORY_EMBEDDINGS_DIMS' : 'PANTHEON_MEMORY_EMBEDDINGS_DIMS',
+    },
+  ]
 
   return {
     id: 'doctor',
-    title: 'Doctor',
+    title: isPt ? 'Diagnóstico' : 'Doctor',
     groups: [
       {
-        title: 'Health (file-derived)',
+        title: isPt ? 'Saúde (derivada de arquivos)' : 'Health (file-derived)',
         rows,
+      },
+      {
+        title: isPt
+          ? 'Memória Semântica (opt-in, somente leitura)'
+          : 'Semantic Memory (opt-in, read-only)',
+        rows: memoryRows,
       },
       {
         rows: [
           {
             id: 'doctor.cli',
-            name: 'Full check',
-            value: 'Settings -> Updates -> Legacy & Drift',
-            note: 'Scan & clean obsolete files/MCPs or purge Pantheon stores in-app',
+            name: isPt ? 'Verificação completa' : 'Full check',
+            value: isPt
+              ? 'Configurações -> Atualizações -> Legado e Deriva'
+              : 'Settings -> Updates -> Legacy & Drift',
+            note: isPt
+              ? 'Varre e limpa arquivos/MCPs obsoletos ou purga stores do Pantheon no app'
+              : 'Scan & clean obsolete files/MCPs or purge Pantheon stores in-app',
           },
         ],
       },

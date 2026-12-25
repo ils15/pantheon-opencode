@@ -150,6 +150,18 @@ test('registers pantheon.bridge with the six portable methods and disposes idemp
   assert.deepEqual(settingsSchema.properties?.locale?.enum, ['auto', 'en', 'pt'])
   assert.equal(settingsSchema.properties?.full?.type, 'boolean')
 
+  const applySchema = fresh.methods.applySettings?.input as SchemaView
+  assert.equal(applySchema.additionalProperties, false)
+  assert.equal(applySchema.minProperties, 1)
+  assert.deepEqual(Object.keys(applySchema.properties ?? {}).sort(), [
+    'autonomy',
+    'decisionRouter',
+    'gates',
+    'presets',
+    'tui',
+    'updates',
+  ])
+
   const actionSchema = fresh.methods.runAction?.input as SchemaView
   assert.equal(actionSchema.additionalProperties, false)
   assert.deepEqual(actionSchema.required, ['action', 'input'])
@@ -336,8 +348,26 @@ test('registerGuiRpcBridge forwards readSettings and applySettings handlers and 
   const readCalls: string[] = []
   const applyCalls: Array<{ workspaceDir: string; patch: unknown }> = []
   const fakeSnapshot = {
-    sections: ['gates', 'decisionRouter', 'presets', 'j1'],
-    gates: { behaviors: [], overridePath: join(dir, '.pantheon', 'overrides.json'), errors: [] },
+    sections: [
+      'gates',
+      'decisionRouter',
+      'presets',
+      'tui',
+      'autonomy',
+      'j1',
+      'updates',
+      'changelog',
+      'doctor',
+      'about',
+    ],
+    gates: {
+      scope: 'project' as const,
+      overridePath: join(dir, '.pantheon', 'overrides.json'),
+      projectOverridePath: join(dir, '.pantheon', 'overrides.json'),
+      globalOverridePath: join(dir, 'pantheon-overrides.json'),
+      behaviors: [],
+      errors: [],
+    },
     decisionRouter: {
       schemaVersion: 3,
       enabled: false,
@@ -349,13 +379,90 @@ test('registerGuiRpcBridge forwards readSettings and applySettings handlers and 
       decisionTypes: ['J1'],
       credentials: { OPENROUTER_API_KEY: 'MISSING' as const },
     },
-    presets: { active: null, available: [] },
+    presets: { active: null, available: [], details: [], activePresetPath: '' },
+    tui: {
+      layoutPreset: 'comfortable',
+      separator: 'spaces',
+      surface: 'docked',
+      language: 'auto',
+      themeMode: 'auto',
+      accent: 'host',
+      barStyle: 'smooth',
+      barWidth: 'standard',
+      meterStyle: 'both',
+      showSidebar: true,
+      showFooter: true,
+    },
+    autonomy: {
+      dailyCapUsd: null,
+      monthlyCapUsd: null,
+      perCallCapUsd: null,
+      spentTodayUsd: null,
+      spentMonthUsd: null,
+      ledgerStatus: 'missing' as const,
+      budgetDbPath: '',
+      schedules: { status: 'missing' as const, total: 0, items: [] },
+      decisionLadder: [],
+    },
     j1: {
       mode: 'off' as const,
       threshold: 0.8,
       envVar: 'PANTHEON_J1_RISK_SCORE',
       thresholdEnvVar: 'PANTHEON_J1_ENFORCE_THRESHOLD',
       readOnly: true as const,
+      gateState: {
+        active: false,
+        mode: 'off' as const,
+        telemetry: {
+          total: 0,
+          blocks: 0,
+          warns: 0,
+          shadows: 0,
+          avgLatencyMs: null,
+          totalCostUsd: null,
+        },
+      },
+    },
+    updates: {
+      currentVersion: '2.11.1',
+      channel: 'stable' as const,
+      updateCommand: 'opencode plugin update pantheon-opencode',
+      legacyItemsCount: 0,
+      legacyTotalBytes: 0,
+      legacyGlobalCount: 0,
+      legacyProjectCount: 0,
+      legacyItems: [],
+    },
+    changelog: { entries: [] },
+    doctor: {
+      runningVersion: '2.11.1',
+      nodeVersion: process.version,
+      platform: process.platform,
+      workspaceDir: dir,
+      configPaths: {
+        decisionRouter: '',
+        activePreset: '',
+        tuiPrefs: '',
+        budgetDb: '',
+        projectOverrides: '',
+        globalOverrides: '',
+      },
+      checks: [],
+      semanticMemory: {
+        enabled: false,
+        consent: false,
+        provider: 'openrouter',
+        model: 'qwen/qwen3-embedding-8b',
+        dims: 1024,
+        status: 'disabled' as const,
+      },
+    },
+    about: {
+      version: '2.11.1',
+      contractVersion: '1.22' as const,
+      agents: [],
+      toolGroups: [],
+      commands: [],
     },
   }
 
@@ -403,6 +510,30 @@ test('registerGuiRpcBridge forwards readSettings and applySettings handlers and 
   if (!nonObjectPatch.ok) {
     assert.equal(nonObjectPatch.status, 400)
     assert.equal(nonObjectPatch.error, 'invalid_settings_patch')
+  }
+
+  const unknownSectionPatch = await handlers.applySettings({ rogueSection: {} })
+  assert.equal(unknownSectionPatch.ok, false)
+  if (!unknownSectionPatch.ok) {
+    assert.equal(unknownSectionPatch.status, 400)
+    assert.equal(unknownSectionPatch.error, 'invalid_settings_patch')
+  }
+
+  const emptyPatch = await handlers.applySettings({})
+  assert.equal(emptyPatch.ok, false)
+  if (!emptyPatch.ok) {
+    assert.equal(emptyPatch.status, 400)
+    assert.equal(emptyPatch.error, 'invalid_settings_patch')
+  }
+
+  for (const sectionPatch of [
+    { presets: { active: 'balanced' } },
+    { tui: { layoutPreset: 'compact' } },
+    { autonomy: { monthlyCapUsd: 10 } },
+    { updates: { action: 'scan' } },
+  ]) {
+    const res = await handlers.applySettings(sectionPatch)
+    assert.equal(res.ok, true, `expected section patch accepted: ${JSON.stringify(sectionPatch)}`)
   }
 
   const failingHost = mockRpcHost()

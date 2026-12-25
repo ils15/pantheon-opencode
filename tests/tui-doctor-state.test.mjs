@@ -8,6 +8,7 @@ import {
   classifyDecisionConfigHealth,
   classifyInstallVersion,
   classifyOverridesHealth,
+  classifySemanticMemoryConfig,
   isSupportedNodeFloor,
   MIN_SUPPORTED_NODE_VERSION,
 } from '../src/plugins/tui/src/doctor-state.ts'
@@ -128,17 +129,28 @@ describe('decision config health', () => {
 })
 
 describe('doctor section rows', () => {
-  it('renders the four file checks with the Settings Legacy & Drift pointer', () => {
+  it('renders the four file checks, semantic memory section, and zero-init running version', () => {
     const section = buildDoctorTab({
       runningVersion: '2.0.0-beta.2',
       nodeVersion: '26.4.0',
       load: EMPTY_LOAD,
       env: { XDG_CONFIG_HOME: '/nonexistent-doctor-fixture' },
+      languagePref: 'en',
     })
     const rows = section.groups.flatMap((group) => group.rows)
     assert.deepEqual(
       rows.map((row) => row.id).filter((id) => id.startsWith('doctor.')),
-      ['doctor.version', 'doctor.node', 'doctor.overrides', 'doctor.decision', 'doctor.cli'],
+      [
+        'doctor.version',
+        'doctor.node',
+        'doctor.overrides',
+        'doctor.decision',
+        'doctor.memory.enabled',
+        'doctor.memory.consent',
+        'doctor.memory.provider',
+        'doctor.memory.dims',
+        'doctor.cli',
+      ],
     )
     assert.ok(
       rows.some((row) => row.id === 'doctor.cli' && row.value.includes('Legacy & Drift')),
@@ -148,6 +160,73 @@ describe('doctor section rows', () => {
     assert.equal(node.value, '26.4.0')
     assert.match(node.note, /meets the >= 26\.3\.0 floor/)
     const version = rows.find((row) => row.id === 'doctor.version')
-    assert.match(version.value, /unknown/, 'missing install-state reads as unknown')
+    assert.equal(version.value, 'v2.0.0-beta.2 — current')
+    assert.match(version.note, /zero-init/)
+  })
+
+  it('localizes 100% of Doctor labels in pt-BR and never mentions retired doctor --fix', () => {
+    const sectionPt = buildDoctorTab({
+      runningVersion: '2.10.0',
+      nodeVersion: '26.4.0',
+      load: {
+        global: { 'legacy-unknown-id': { action: 'disable' } },
+        project: {},
+        corruptGlobal: false,
+      },
+      env: { XDG_CONFIG_HOME: '/nonexistent-doctor-fixture' },
+      languagePref: 'pt-BR',
+    })
+    assert.equal(sectionPt.title, 'Diagnóstico')
+    const rows = sectionPt.groups.flatMap((group) => group.rows)
+    assert.equal(rows.find((row) => row.id === 'doctor.version').name, 'Versão instalada')
+    assert.equal(rows.find((row) => row.id === 'doctor.version').value, 'v2.10.0 — atual')
+    assert.equal(rows.find((row) => row.id === 'doctor.node').name, 'Runtime Node')
+    assert.equal(rows.find((row) => row.id === 'doctor.memory.enabled').name, 'Memória semântica')
+    assert.match(rows.find((row) => row.id === 'doctor.cli').value, /Legado e Deriva/)
+
+    const serialized = JSON.stringify(sectionPt)
+    assert.doesNotMatch(serialized, /doctor --fix/)
+
+    const doctorSrc = readFileSync(
+      new URL('../src/plugins/tui/src/doctor-state.ts', import.meta.url),
+      'utf8',
+    )
+    const settingsSrc = readFileSync(
+      new URL('../src/plugins/tui/src/pantheon-settings.tsx', import.meta.url),
+      'utf8',
+    )
+    assert.doesNotMatch(doctorSrc, /repair with doctor --fix|\(doctor --fix\)/)
+    assert.doesNotMatch(settingsSrc, /doctor --fix/)
+  })
+
+  it('exposes Semantic Memory opt-in status without leaking secrets', () => {
+    const secretEnv = {
+      XDG_CONFIG_HOME: '/nonexistent-doctor-fixture',
+      PANTHEON_MEMORY_EMBEDDINGS: '1',
+      PANTHEON_MEMORY_EMBEDDINGS_CONSENT: '1',
+      PANTHEON_MEMORY_EMBEDDINGS_PROVIDER: 'opencode-go',
+      PANTHEON_MEMORY_EMBEDDINGS_MODEL: 'qwen3-embedding-8b',
+      PANTHEON_MEMORY_EMBEDDINGS_DIMS: '1024',
+      OPENROUTER_API_KEY: 'sk-super-secret-value',
+      OPENCODE_API_KEY: 'oc-super-secret-value',
+    }
+    const status = classifySemanticMemoryConfig(secretEnv)
+    assert.deepEqual(status, {
+      enabled: true,
+      consent: true,
+      provider: 'opencode-go',
+      model: 'qwen3-embedding-8b',
+      dimensions: 1024,
+    })
+    const tab = buildDoctorTab({
+      runningVersion: '2.10.0',
+      nodeVersion: '26.4.0',
+      load: EMPTY_LOAD,
+      env: secretEnv,
+      languagePref: 'en',
+    })
+    const whole = JSON.stringify(tab)
+    assert.doesNotMatch(whole, /sk-super-secret-value/)
+    assert.doesNotMatch(whole, /oc-super-secret-value/)
   })
 })

@@ -3,6 +3,8 @@ import { Context, KeymapLayer, PanelInput } from "@opencode/plugin/tui/context";
 import { Accessor } from "solid-js";
 interface CockpitChildEntry {
   readonly id: string;
+  /** Optional parent session ID for nested subagent tree rendering. */
+  readonly parentID?: string;
   readonly agent: string;
   readonly kind: string;
   readonly status: 'running' | 'completed' | 'failed' | 'interrupted' | 'unknown';
@@ -124,6 +126,24 @@ export declare const MODEL_USAGE_SESSION_LIMIT = 8;
  *  Asian Ambiguous as one, combining marks and variation selectors as none.
  *  Pure. */
 export declare function cellWidth(value: string): number;
+/** Clip `value` to at most `maxCells` terminal cells on grapheme boundaries,
+ *  appending `ellipsis` (default `'…'`) when truncated. Wide CJK/emoji glyphs
+ *  are never split. Pure. */
+export declare function clipToCellWidth(value: string, maxCells: number, ellipsis?: string): string;
+/** Resolve effective light-theme flag from `tui.theme.mode` (`'light' | 'dark' | 'auto'`). */
+export declare function resolveThemeIsLight(mode: string | undefined, hostIsLight: boolean): boolean;
+/** True when `NO_COLOR` is set (non-empty), `TERM=dumb`, or `PANTHEON_ASCII=1`. */
+export declare function isNoColorEnv(env?: Record<string, string | undefined>): boolean;
+/** Map Unicode status glyphs / meter bars to ASCII equivalents in NO_COLOR/ASCII mode (#605). */
+export declare function formatStatusGlyph(text: string, ascii: boolean): string;
+/** Compact single-line update badge clamped to `maxCells` so it never wraps awkwardly. */
+export declare function formatSidebarUpdateBadge(currentVersion: string, availableVersion: string | null | undefined, isPt: boolean, maxCells?: number, ascii?: boolean): string | null;
+/** Single-line active plan label clamped to `maxCells` so it never wraps a trailing glyph. */
+export declare function formatSidebarActivePlan(title: string, isPt: boolean, maxCells?: number, ascii?: boolean): string;
+/** Concise command hints that fit gracefully on narrow 50-col terminals (#605). */
+export declare function formatHomeCommandHints(isPt: boolean, columns: number | undefined): string;
+/** Localized PromptFooter status line with optional ASCII glyph fallback. */
+export declare function formatPromptFooterText(presetName: string | null | undefined, runningCount: number, isPt: boolean, ascii?: boolean): string;
 /** Sidebar body shown while the host has not published a session yet. */
 export declare const SIDEBAR_WAITING_LABEL = "Waiting for session…";
 /** Marker before the preset label (fixed header, home status, prompt footer).
@@ -611,7 +631,7 @@ export declare function truncateLabel(value: string, max?: number): string;
  *  CJK/emoji cell and the next column drifts. Pure. */
 export declare function padCell(value: string, cells: number): string;
 /** Columns the fixed header may use before it would wrap the sidebar. */
-export declare const HEADER_MAX_WIDTH = 34;
+export declare const HEADER_MAX_WIDTH = 28;
 /** Preset row of the fixed header: `▸ <preset> · <provider>`. The provider is
  *  cut first when the row overflows, so the preset name is never the casualty;
  *  a missing provider leaves the preset alone (no `unknown` placeholder). */
@@ -776,7 +796,9 @@ export declare function toDispatchEntry(child: any, status: string | undefined, 
 export declare function collectDispatch(context: any, sessionID: string | undefined, options?: CollectDispatchOptions): DispatchEntry[];
 /** Cockpit Swarm rows from the same collector the sidebar and Dispatch panel
  *  use, including the task description, live activity and attention flags. */
-export declare function collectCockpitChildren(context: any, sessionID: string | undefined): CockpitChildEntry[];
+export declare function collectCockpitChildren(context: any, sessionID: string | undefined): Array<CockpitChildEntry & {
+  readonly parentID?: string;
+}>;
 /** Cockpit header/gauge telemetry via the V2 accessors the sidebar uses. */
 export declare function collectCockpitTelemetry(context: any, sessionID: string | undefined): {
   title?: any;

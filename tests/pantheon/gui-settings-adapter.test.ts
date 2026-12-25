@@ -454,3 +454,198 @@ test('shared loopback cockpit routes ?directory=<workspace> across workspaces, r
   await h2.close()
   await assertPortBindable(port)
 })
+
+test('all 10 sections are exposed with presets, scoped gates preserving replace.content, tui prefs, autonomy SQLite caps, updates confirmation, changelog, doctor and about', (t) => {
+  const { home, workspace } = makeTempFixture(t)
+  writeTestRoutingYml(workspace)
+  const env = {
+    HOME: home,
+    XDG_CONFIG_HOME: join(home, '.config'),
+    XDG_STATE_HOME: join(home, '.local', 'state'),
+    PANTHEON_MEMORY_EMBEDDINGS: '1',
+    PANTHEON_MEMORY_EMBEDDINGS_CONSENT: '0',
+  }
+
+  // 1. Snapshot exposes all 10 canonical sections.
+  const initial = readGuiSettingsSnapshot({ workspaceDir: workspace, env })
+  assert.deepEqual(initial.sections, [
+    'gates',
+    'decisionRouter',
+    'presets',
+    'tui',
+    'autonomy',
+    'j1',
+    'updates',
+    'changelog',
+    'doctor',
+    'about',
+  ])
+  assert.equal(initial.about.contractVersion, '1.22')
+  assert.ok(initial.about.toolGroups.some((g) => g.name === 'pantheon_host_automations'))
+  assert.equal(
+    initial.about.toolGroups.some((g) => g.name === 'shell'),
+    false,
+    'retired shell tool must not appear in about.toolGroups',
+  )
+  assert.equal(initial.doctor.semanticMemory.enabled, true)
+  assert.equal(initial.doctor.semanticMemory.consent, false)
+  assert.equal(initial.doctor.semanticMemory.status, 'missing_consent')
+  assert.equal(
+    initial.doctor.checks.some((c) => c.detail.includes('--fix')),
+    false,
+    'doctor must not suggest retired doctor --fix',
+  )
+
+  // 2. Presets: write valid active preset atomically, reject unknown preset.
+  const badPreset = applyGuiSettingsPatch(
+    { presets: { active: 'nonexistent' } },
+    { workspaceDir: workspace, env },
+  )
+  assert.equal(badPreset.ok, false)
+  const goodPreset = applyGuiSettingsPatch(
+    { presets: { active: 'turbo' } },
+    { workspaceDir: workspace, env },
+  )
+  assert.equal(goodPreset.ok, true)
+  if (goodPreset.ok) {
+    assert.equal(goodPreset.snapshot.presets.active, 'turbo')
+  }
+  const activePresetDisk = JSON.parse(
+    readFileSync(join(home, '.config', 'pantheon', 'active-preset.json'), 'utf8'),
+  )
+  assert.equal(activePresetDisk.preset, 'turbo')
+
+  // 3. Gates: preserve replace.content entries across project & global toggles.
+  mkdirSync(join(workspace, '.pantheon'), { recursive: true })
+  writeFileSync(
+    join(workspace, '.pantheon', 'overrides.json'),
+    JSON.stringify({
+      'gate-context-pruner': { action: 'replace', content: 'CUSTOM REPLACE BODY' },
+    }),
+  )
+  // Toggling a different gate preserves custom replace content.
+  const toggleOther = applyGuiSettingsPatch(
+    { gates: { scope: 'project', behaviors: { 'gate-install-check': false } } },
+    { workspaceDir: workspace, env },
+  )
+  assert.equal(toggleOther.ok, true)
+  const projectAfter = JSON.parse(
+    readFileSync(join(workspace, '.pantheon', 'overrides.json'), 'utf8'),
+  )
+  assert.equal(projectAfter['gate-context-pruner'].action, 'replace')
+  assert.equal(projectAfter['gate-context-pruner'].content, 'CUSTOM REPLACE BODY')
+  assert.equal(projectAfter['gate-install-check'].action, 'disable')
+
+  // Attempting to disable a gate with a custom replace block fails closed without clobbering.
+  const clobberAttempt = applyGuiSettingsPatch(
+    { gates: { scope: 'project', behaviors: { 'gate-context-pruner': false } } },
+    { workspaceDir: workspace, env },
+  )
+  assert.equal(clobberAttempt.ok, false)
+  const stillIntact = JSON.parse(
+    readFileSync(join(workspace, '.pantheon', 'overrides.json'), 'utf8'),
+  )
+  assert.equal(stillIntact['gate-context-pruner'].content, 'CUSTOM REPLACE BODY')
+
+  // Global scope write goes to pantheon-overrides.json.
+  const globalWrite = applyGuiSettingsPatch(
+    { gates: { scope: 'global', behaviors: { 'gate-install-check': false } } },
+    { workspaceDir: workspace, env },
+  )
+  assert.equal(globalWrite.ok, true)
+  assert.equal(existsSync(join(home, '.config', 'opencode', 'pantheon-overrides.json')), true)
+
+  // 4. TUI prefs: allowlist validation & persistence.
+  const badTui = applyGuiSettingsPatch(
+    { tui: { accent: 'neon-pink' } },
+    { workspaceDir: workspace, env },
+  )
+  assert.equal(badTui.ok, false)
+  const goodTui = applyGuiSettingsPatch(
+    { tui: { layoutPreset: 'compact', language: 'pt-BR', showFooter: false } },
+    { workspaceDir: workspace, env },
+  )
+  assert.equal(goodTui.ok, true)
+  if (goodTui.ok) {
+    assert.equal(goodTui.snapshot.tui.layoutPreset, 'compact')
+    assert.equal(goodTui.snapshot.tui.language, 'pt-BR')
+    assert.equal(goodTui.snapshot.tui.showFooter, false)
+  }
+
+  // 5. Autonomy: budget caps persist to SQLite user_caps and NEVER touch decision-router.json.
+  const badAutonomy = applyGuiSettingsPatch(
+    { autonomy: { monthlyCapUsd: -5 } },
+    { workspaceDir: workspace, env },
+  )
+  assert.equal(badAutonomy.ok, false)
+  const goodAutonomy = applyGuiSettingsPatch(
+    { autonomy: { monthlyCapUsd: 12.5, perCallCapUsd: 0.25 } },
+    { workspaceDir: workspace, env },
+  )
+  assert.equal(goodAutonomy.ok, true)
+  if (goodAutonomy.ok) {
+    assert.equal(goodAutonomy.snapshot.autonomy.monthlyCapUsd, 12.5)
+    assert.equal(goodAutonomy.snapshot.autonomy.perCallCapUsd, 0.25)
+    assert.equal(goodAutonomy.snapshot.autonomy.ledgerStatus, 'ok')
+  }
+  const drPath = join(home, '.config', 'pantheon', 'decision-router.json')
+  if (existsSync(drPath)) {
+    const drJson = JSON.parse(readFileSync(drPath, 'utf8'))
+    assert.equal('budget' in drJson, false, 'decision-router.json must never contain budget')
+  }
+
+  // 6. Updates: scan works, clean/purge require confirm === true.
+  const legacyFile = join(workspace, '.pantheon', 'tiers.json')
+  writeFileSync(legacyFile, '{"legacy":true}')
+  const scanRes = applyGuiSettingsPatch(
+    { updates: { action: 'scan' } },
+    { workspaceDir: workspace, env },
+  )
+  assert.equal(scanRes.ok, true)
+  if (scanRes.ok) {
+    assert.equal(scanRes.snapshot.updates.legacyProjectCount >= 1, true)
+    assert.equal(scanRes.snapshot.updates.lastActionResult?.action, 'scan')
+  }
+
+  const unconfirmedClean = applyGuiSettingsPatch(
+    { updates: { action: 'clean' } },
+    { workspaceDir: workspace, env },
+  )
+  assert.equal(unconfirmedClean.ok, false)
+  if (!unconfirmedClean.ok) assert.equal(unconfirmedClean.error, 'confirmation_required')
+  assert.equal(existsSync(legacyFile), true)
+
+  const confirmedClean = applyGuiSettingsPatch(
+    { updates: { action: 'clean', confirm: true } },
+    { workspaceDir: workspace, env },
+  )
+  assert.equal(confirmedClean.ok, true)
+  if (confirmedClean.ok) {
+    assert.equal(confirmedClean.snapshot.updates.lastActionResult?.action, 'clean')
+    assert.equal((confirmedClean.snapshot.updates.lastActionResult?.removedCount ?? 0) >= 1, true)
+  }
+  assert.equal(existsSync(legacyFile), false)
+
+  const unconfirmedPurge = applyGuiSettingsPatch(
+    { updates: { action: 'purge' } },
+    { workspaceDir: workspace, env },
+  )
+  assert.equal(unconfirmedPurge.ok, false)
+  if (!unconfirmedPurge.ok) assert.equal(unconfirmedPurge.error, 'confirmation_required')
+  assert.equal(existsSync(join(workspace, '.pantheon')), true)
+
+  const confirmedPurge = applyGuiSettingsPatch(
+    { updates: { action: 'purge', confirm: true } },
+    { workspaceDir: workspace, env },
+  )
+  assert.equal(confirmedPurge.ok, true)
+  assert.equal(existsSync(join(workspace, '.pantheon')), false)
+
+  // 7. Updates channel persistence.
+  const betaChannel = applyGuiSettingsPatch(
+    { updates: { channel: 'beta' } },
+    { workspaceDir: workspace, env },
+  )
+  assert.equal(betaChannel.ok, true)
+  if (betaChannel.ok) assert.equal(betaChannel.snapshot.updates.channel, 'beta')
+})

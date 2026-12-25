@@ -13,7 +13,7 @@
 
 const plugin = require('@opencode/plugin')
 const ui = require('@opencode/ui')
-const { createBridge } = require('./bridge')
+const { buildDiagnosticsText, createBridge } = require('./bridge')
 const {
   validateArtifactDirPath,
   validateNestedArtifactDirPath,
@@ -235,6 +235,13 @@ module.exports = plugin.defineWindow((ctx) => {
   let settingsTab = 'gates'
   let settingsState = { status: 'idle', error: '', data: null }
   let settingsDraft = {}
+  let boardChannel = 'general'
+  let boardTag = 'note'
+  let customDecisionModel = ''
+  let routeEditType = 'J1'
+  let routeEditTarget = ''
+  let pendingUpdatesAction = ''
+  let memorySearch = { status: 'idle', query: '', results: [], error: '' }
   let runsView = DEFAULT_RUNS_VIEW
   // Subagents announced by the host; `Sessions.List` may leave child sessions out.
   const seenSessions = new Set()
@@ -609,24 +616,14 @@ module.exports = plugin.defineWindow((ctx) => {
   }
 
   function diagnosticsText() {
-    const snapshot = snapshotState.snapshot
-    const info = bridge.info()
-    return [
-      'Pantheon Cockpit diagnostics (Psychoscript GUI contract 1.22)',
-      `schema: ${info.schema}`,
-      `endpoint: ${info.baseUrl} (host ${info.host}, port ${info.port}, transport ${info.transport})`,
-      `capabilities: network, server-rpc (host server-rpc capability is the only gate for RPC writes, no Pantheon-level auth; server-write is never requested)`,
-      `rpc: ${info.rpcId} registered server-side with feature-detect (no-op on old hosts); option ${info.rpcEnabled ? 'enabled' : 'disabled'}; transport ${info.rpcTransport ? 'present' : 'unavailable'}; probe ${info.rpcReady ? 'ready' : info.rpcChecked ? 'failed' : 'not run'}`,
-      `rpc status: ${info.rpcStatusError || 'none'}`,
-      `storage: window prefs use host Store (prefs); server settings are separate in plugin storage pantheon.gui.settings via RPC saveSettings`,
-      `token: ${info.tokenConfigured ? 'configured (value not shown)' : 'not configured'}`,
-      `snapshot: ${snapshotState.status}${snapshot ? ` (v${snapshot.version || '?'}, ${snapshot.kind || '?'}/${snapshot.source || '?'}, parity=${snapshot.parity || '?'})` : ''}`,
-      `generatedAt: ${snapshot?.generatedAt ? snapshot.generatedAt : 'n/a'}`,
-      `fetchedAt: ${snapshotState.fetchedAt > 0 ? new Date(snapshotState.fetchedAt).toISOString() : 'never'}`,
-      `error: ${snapshotState.error || 'none'}`,
-      `theme: ${themeLabel() || 'host default'} · locale: ${effectiveLocale()}`,
-      `artifacts: ${artifactsState.status} (${artifactsState.items.length})`,
-    ].join('\n')
+    return buildDiagnosticsText({
+      info: bridge.info(),
+      snapshotState,
+      theme: themeLabel(),
+      locale: effectiveLocale(),
+      artifacts: artifactsState,
+      prefs: getPrefs(),
+    })
   }
 
   function copyDiagnostics() {
@@ -672,25 +669,38 @@ module.exports = plugin.defineWindow((ctx) => {
     schedule(refresh)
   }
 
-  async function postBoard(text) {
+  async function postBoard(text, channel, tag) {
     const body = typeof text === 'string' ? text.trim() : ''
     if (body.length === 0) return
-    const result = await bridge.postBoardMessage({ body })
+    const payload = { body }
+    if (typeof channel === 'string' && channel.trim().length > 0) payload.channel = channel.trim()
+    if (typeof tag === 'string' && tag.trim().length > 0) payload.tag = tag.trim()
+    const result = await bridge.postBoardMessage(payload)
     if (result && result.ok === true) {
       draft.SetText('')
       fire()
+      const loc = effectiveLocale()
       showToast(
         'success',
-        'Board message posted',
-        'The board message was accepted by the Pantheon server RPC.',
+        cockpitView.tr(loc, 'Board message posted', 'Mensagem publicada no mural'),
+        cockpitView.tr(
+          loc,
+          'The board message was accepted by the Pantheon server RPC.',
+          'A mensagem foi aceita pelo RPC do servidor Pantheon.',
+        ),
       )
       schedule(refresh)
     } else {
+      const loc = effectiveLocale()
       showToast(
         'error',
-        'Board write unavailable',
+        cockpitView.tr(loc, 'Board write unavailable', 'Escrita no mural indisponível'),
         result?.message ||
-          'Pantheon server RPC write unavailable (probe/capability; see Diagnostics).',
+          cockpitView.tr(
+            loc,
+            'Pantheon server RPC write unavailable (probe/capability; see Diagnostics).',
+            'Escrita RPC do servidor Pantheon indisponível (probe/capability; veja Diagnóstico).',
+          ),
       )
     }
   }
@@ -720,7 +730,8 @@ module.exports = plugin.defineWindow((ctx) => {
   function hasDraftChanges() {
     return (
       (settingsDraft.gates && Object.keys(settingsDraft.gates).length > 0) ||
-      (settingsDraft.decisionRouter && Object.keys(settingsDraft.decisionRouter).length > 0)
+      (settingsDraft.decisionRouter && Object.keys(settingsDraft.decisionRouter).length > 0) ||
+      (settingsDraft.autonomy && Object.keys(settingsDraft.autonomy).length > 0)
     )
   }
 
@@ -748,17 +759,49 @@ module.exports = plugin.defineWindow((ctx) => {
   }
 
   function setSettingsTab(next) {
-    const valid = ['gates', 'decisionRouter', 'presets', 'j1']
+    const valid = [
+      'gates',
+      'decisionRouter',
+      'presets',
+      'tui',
+      'autonomy',
+      'j1',
+      'updates',
+      'changelog',
+      'doctor',
+      'about',
+    ]
     if (!valid.includes(next) || settingsTab === next) return
     settingsTab = next
+    pendingUpdatesAction = ''
     fire()
   }
 
-  function stageGateChange(id, enabled) {
+  function setGatesScope(scope) {
+    if (scope !== 'project' && scope !== 'global') return
+    const prev = settingsDraft.gates || {}
+    const behaviors = prev.behaviors && typeof prev.behaviors === 'object' ? prev.behaviors : {}
+    settingsDraft = { ...settingsDraft, gates: { scope, behaviors } }
+    fire()
+  }
+
+  function stageGateChange(id, enabled, scope) {
     if (typeof id !== 'string' || !id) return
+    const prev = settingsDraft.gates || {}
+    const resolvedScope =
+      scope === 'global' || scope === 'project'
+        ? scope
+        : prev.scope === 'global'
+          ? 'global'
+          : 'project'
+    const prevBehaviors =
+      prev.behaviors && typeof prev.behaviors === 'object' ? prev.behaviors : prev
     settingsDraft = {
       ...settingsDraft,
-      gates: { ...(settingsDraft.gates || {}), [id]: enabled === true },
+      gates: {
+        scope: resolvedScope,
+        behaviors: { ...prevBehaviors, [id]: enabled === true },
+      },
     }
     fire()
   }
@@ -777,9 +820,49 @@ module.exports = plugin.defineWindow((ctx) => {
     fire()
   }
 
+  function stageAutonomyChange(partial) {
+    if (!partial || typeof partial !== 'object') return
+    settingsDraft = {
+      ...settingsDraft,
+      autonomy: { ...(settingsDraft.autonomy || {}), ...partial },
+    }
+    fire()
+  }
+
   function discardSettingsDraft() {
     settingsDraft = {}
     fire()
+  }
+
+  async function applyImmediatePatch(patch) {
+    if (!patch || typeof patch !== 'object' || typeof bridge.applySettings !== 'function') return
+    const loc = effectiveLocale()
+    const result = await bridge.applySettings(patch)
+    if (result?.ok) {
+      settingsState = {
+        ...settingsState,
+        status: 'ready',
+        error: '',
+        data: result.json || settingsState.data,
+      }
+      showToast(
+        'success',
+        cockpitView.tr(loc, 'Pantheon settings updated', 'Configurações do Pantheon atualizadas'),
+        cockpitView.tr(loc, 'Applied via server RPC.', 'Aplicado via RPC do servidor.'),
+      )
+      fire()
+    } else {
+      showToast(
+        'error',
+        cockpitView.tr(loc, 'Failed to apply Pantheon settings', 'Falha ao aplicar configurações'),
+        result?.message ||
+          cockpitView.tr(
+            loc,
+            'Server RPC rejected the patch.',
+            'O RPC do servidor rejeitou a alteração.',
+          ),
+      )
+    }
   }
 
   async function saveSettingsDraft() {
@@ -791,19 +874,62 @@ module.exports = plugin.defineWindow((ctx) => {
     if (settingsDraft.decisionRouter && Object.keys(settingsDraft.decisionRouter).length > 0) {
       patch.decisionRouter = settingsDraft.decisionRouter
     }
+    if (settingsDraft.autonomy && Object.keys(settingsDraft.autonomy).length > 0) {
+      patch.autonomy = settingsDraft.autonomy
+    }
+    const loc = effectiveLocale()
     const result = await bridge.applySettings(patch)
     if (result?.ok) {
       settingsDraft = {}
-      settingsState = { status: 'ready', error: '', data: result.json || settingsState.data }
-      showToast('success', 'Pantheon settings saved', 'Applied via server RPC.')
+      settingsState = {
+        ...settingsState,
+        status: 'ready',
+        error: '',
+        data: result.json || settingsState.data,
+      }
+      showToast(
+        'success',
+        cockpitView.tr(loc, 'Pantheon settings saved', 'Configurações do Pantheon salvas'),
+        cockpitView.tr(loc, 'Applied via server RPC.', 'Aplicado via RPC do servidor.'),
+      )
       fire()
     } else {
       showToast(
         'error',
-        'Failed to save Pantheon settings',
-        result?.message || 'Server RPC rejected the patch.',
+        cockpitView.tr(loc, 'Failed to save Pantheon settings', 'Falha ao salvar configurações'),
+        result?.message ||
+          cockpitView.tr(
+            loc,
+            'Server RPC rejected the patch.',
+            'O RPC do servidor rejeitou a alteração.',
+          ),
       )
     }
+  }
+
+  async function runMemorySearch(query) {
+    const trimmed = typeof query === 'string' ? query.trim() : ''
+    if (trimmed.length === 0 || typeof bridge.runAction !== 'function') return
+    memorySearch = { ...memorySearch, status: 'loading', query: trimmed, error: '' }
+    fire()
+    const result = await bridge.runAction('read-memory-search', { query: trimmed })
+    if (result?.ok) {
+      const payload = result.json || result.data || {}
+      const results = Array.isArray(payload.results)
+        ? payload.results
+        : Array.isArray(payload)
+          ? payload
+          : []
+      memorySearch = { status: 'ready', query: trimmed, results, error: '' }
+    } else {
+      memorySearch = {
+        status: 'error',
+        query: trimmed,
+        results: [],
+        error: result?.message || 'Memory search failed.',
+      }
+    }
+    fire()
   }
 
   function buildRenderState(extra) {
@@ -824,6 +950,13 @@ module.exports = plugin.defineWindow((ctx) => {
       runsView,
       draft,
       draftText: typeof draft.Text === 'function' ? draft.Text() : '',
+      boardChannel,
+      boardTag,
+      customDecisionModel,
+      routeEditType,
+      routeEditTarget,
+      pendingUpdatesAction,
+      memorySearch,
       sessionId,
       actions: {
         refresh: () => {
@@ -849,8 +982,20 @@ module.exports = plugin.defineWindow((ctx) => {
           updatePrefs({ full: full === true })
           schedule(refresh)
         },
-        postBoard: (text) => {
-          schedule(() => postBoard(text))
+        postBoard: (text, channel, tag) => {
+          schedule(() => postBoard(text, channel, tag))
+        },
+        setBoardChannel: (next) => {
+          if (typeof next === 'string' && next.trim().length > 0) {
+            boardChannel = next.trim()
+            fire()
+          }
+        },
+        setBoardTag: (next) => {
+          if (typeof next === 'string' && next.trim().length > 0) {
+            boardTag = next.trim()
+            fire()
+          }
         },
         saveServerSettings: () => {
           schedule(saveServerSettings)
@@ -875,11 +1020,41 @@ module.exports = plugin.defineWindow((ctx) => {
           schedule(loadArtifacts)
         },
         setSettingsTab,
+        setGatesScope,
         loadServerSettings: () => {
           schedule(loadServerSettings)
         },
         stageGateChange,
         stageDecisionChange,
+        stageAutonomyChange,
+        setCustomDecisionModel: (val) => {
+          customDecisionModel = typeof val === 'string' ? val : ''
+          fire()
+        },
+        setRouteEditType: (val) => {
+          if (typeof val === 'string' && val.length > 0) {
+            routeEditType = val
+            fire()
+          }
+        },
+        setRouteEditTarget: (val) => {
+          routeEditTarget = typeof val === 'string' ? val : ''
+          fire()
+        },
+        setPendingUpdatesAction: (val) => {
+          pendingUpdatesAction = val === 'clean' || val === 'purge' ? val : ''
+          fire()
+        },
+        applyImmediatePatch: (patch) => {
+          schedule(() => applyImmediatePatch(patch))
+        },
+        setMemoryQuery: (val) => {
+          memorySearch = { ...memorySearch, query: typeof val === 'string' ? val : '' }
+          fire()
+        },
+        runMemorySearch: (query) => {
+          schedule(() => runMemorySearch(query))
+        },
         saveSettingsDraft: () => {
           schedule(saveSettingsDraft)
         },

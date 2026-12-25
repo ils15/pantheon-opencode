@@ -28,9 +28,9 @@
  */
 
 import { createHash, timingSafeEqual } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { basename, isAbsolute, resolve } from 'node:path'
+import { basename, isAbsolute, join, resolve } from 'node:path'
 import {
   type BoardMessage,
   type BoardMessageTag,
@@ -38,7 +38,8 @@ import {
   listBoardChannels,
   readBoardMessages,
 } from './board-messages.ts'
-import { readGuiSettingsSnapshot } from './gui-settings-adapter.ts'
+import { readBudgetLedgerSnapshot, readGuiSettingsSnapshot } from './gui-settings-adapter.ts'
+import { type JTelemetryEntry, readJTelemetrySummary } from './j-telemetry-file.ts'
 import { buildDependencyGraph, type DependencyGraph } from './step-dependencies.ts'
 import {
   readStepLedgerSnapshot,
@@ -148,6 +149,67 @@ export function resolveCockpitConfig(env: CockpitEnv = process.env): CockpitConf
   }
 }
 
+export interface HeadlessJTelemetry {
+  readonly total: number
+  readonly blocks: number
+  readonly warns: number
+  readonly shadows: number
+  readonly avgLatencyMs: number | null
+  readonly byGate: Readonly<Record<string, number>>
+  /** Full mode only (S5-5: no cost/token keys in default payload). */
+  readonly totalCostUsd?: number | null
+  /** Full mode only (bounded, sanitized entries). */
+  readonly recent?: readonly JTelemetryEntry[]
+}
+
+export interface HeadlessReviewVerdicts {
+  readonly total: number
+  readonly approve: number
+  readonly approveWithNotes: number
+  readonly block: number
+  readonly recent: ReadonlyArray<{
+    readonly verdict: string
+    readonly targetAgent: string
+    readonly stepKey?: string
+    readonly summary?: string
+    readonly createdAt?: number
+  }>
+}
+
+export interface HeadlessDeepworkSummary {
+  readonly activePlanId: string | null
+  readonly plans: ReadonlyArray<{
+    readonly planId: string
+    readonly taskCount: number
+    readonly doneCount: number
+    readonly pendingDecisions: number
+    /** Full mode only. */
+    readonly title?: string
+  }>
+}
+
+export interface HeadlessApprovalsSummary {
+  readonly total: number
+  readonly pending: number
+  readonly items: ReadonlyArray<{
+    readonly id: string
+    readonly status: string
+    readonly stepKey?: string
+    readonly tool?: string
+    readonly createdAt: number
+    readonly expiresAt: number
+  }>
+}
+
+export interface HeadlessCostsSummary {
+  readonly todayUsd: number | null
+  readonly monthUsd: number | null
+  readonly dailyCapUsd: number | null
+  readonly monthlyCapUsd: number | null
+  readonly perCallCapUsd: number | null
+  readonly source: 'ledger' | 'unreported'
+}
+
 /** Headless reduction of the on-disk artifacts. Deliberately not `CockpitSnapshot`. */
 export interface HeadlessCockpitSnapshot {
   readonly schema: typeof COCKPIT_SCHEMA
@@ -166,6 +228,13 @@ export interface HeadlessCockpitSnapshot {
    */
   readonly orchestration: { readonly hops: number }
   readonly board: HeadlessBoard
+  /** Additive bounded telemetry summary (cost/token fields omitted in default mode). */
+  readonly jTelemetry: HeadlessJTelemetry
+  readonly reviewVerdicts: HeadlessReviewVerdicts
+  readonly deepwork: HeadlessDeepworkSummary
+  readonly approvals: HeadlessApprovalsSummary
+  /** Full mode only (`?full=1`) — S5-5 forbids `cost`/`token` keys in default payload. */
+  readonly costs?: HeadlessCostsSummary
 }
 
 export interface HeadlessStep {
@@ -274,6 +343,8 @@ export interface BuildHeadlessSnapshotOptions {
   readonly full?: boolean
   /** Injectable clock for deterministic tests. */
   readonly now?: Date
+  /** Optional env override (used for budget ledger lookup in `?full=1` mode). */
+  readonly env?: CockpitEnv
 }
 
 function optional<T>(key: string, value: T | undefined): Record<string, T> {
@@ -349,6 +420,157 @@ function reduceMessage(message: BoardMessage, full: boolean): HeadlessBoardMessa
   }
 }
 
+function readReviewVerdictsSummary(workspaceDir: string, full: boolean): HeadlessReviewVerdicts {
+  const empty: HeadlessReviewVerdicts = {
+    total: 0,
+    approve: 0,
+    approveWithNotes: 0,
+    block: 0,
+    recent: [],
+  }
+  const filePath = join(workspaceDir, '.pantheon', 'ledger', 'review-verdicts.json')
+  try {
+    if (!existsSync(filePath)) return empty
+    const parsed = JSON.parse(readFileSync(filePath, 'utf8')) as unknown
+    const rawList = Array.isArray(parsed)
+      ? parsed
+      : parsed !== null &&
+          typeof parsed === 'object' &&
+          Array.isArray((parsed as { verdicts?: unknown }).verdicts)
+        ? (parsed as { verdicts: unknown[] }).verdicts
+        : null
+    if (rawList === null) return empty
+    let approve = 0
+    let approveWithNotes = 0
+    let block = 0
+    const recent: Array<{
+      readonly verdict: string
+      readonly targetAgent: string
+      readonly stepKey?: string
+      readonly summary?: string
+      readonly createdAt?: number
+    }> = []
+    for (const item of rawList) {
+      if (item === null || typeof item !== 'object' || Array.isArray(item)) continue
+      const row = item as Record<string, unknown>
+      const verdict = typeof row.verdict === 'string' ? row.verdict.toUpperCase() : ''
+      if (verdict === 'APPROVE') approve += 1
+      else if (verdict === 'APPROVE_WITH_NOTES') approveWithNotes += 1
+      else if (verdict === 'BLOCK') block += 1
+      if (recent.length < 20) {
+        recent.push({
+          verdict,
+          targetAgent: typeof row.targetAgent === 'string' ? row.targetAgent : 'unknown',
+          ...(typeof row.stepKey === 'string' ? { stepKey: row.stepKey } : {}),
+          ...(full && typeof row.summary === 'string'
+            ? { summary: row.summary.slice(0, 240) }
+            : {}),
+          ...(typeof row.createdAt === 'number' && Number.isFinite(row.createdAt)
+            ? { createdAt: row.createdAt }
+            : {}),
+        })
+      }
+    }
+    return {
+      total: approve + approveWithNotes + block,
+      approve,
+      approveWithNotes,
+      block,
+      recent,
+    }
+  } catch {
+    return empty
+  }
+}
+
+function readDeepworkSummary(workspaceDir: string, full: boolean): HeadlessDeepworkSummary {
+  const empty: HeadlessDeepworkSummary = { activePlanId: null, plans: [] }
+  const deepworkDir = join(workspaceDir, '.pantheon', 'deepwork')
+  try {
+    if (!existsSync(deepworkDir)) return empty
+    const dirs = readdirSync(deepworkDir, { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .map((d) => d.name)
+      .sort()
+      .slice(0, 20)
+    const plans: Array<{
+      readonly planId: string
+      readonly taskCount: number
+      readonly doneCount: number
+      readonly pendingDecisions: number
+      readonly title?: string
+    }> = []
+    for (const name of dirs) {
+      const planFile = join(deepworkDir, name, 'plan.json')
+      if (!existsSync(planFile)) continue
+      try {
+        const parsed = JSON.parse(readFileSync(planFile, 'utf8')) as Record<string, unknown>
+        const tasks = Array.isArray(parsed.tasks) ? parsed.tasks : []
+        const doneCount = tasks.filter(
+          (t) => t !== null && typeof t === 'object' && (t as { state?: unknown }).state === 'done',
+        ).length
+        const decisions = Array.isArray(parsed.decisions_needed) ? parsed.decisions_needed : []
+        const pendingDecisions = decisions.filter(
+          (d) =>
+            d !== null && typeof d === 'object' && (d as { status?: unknown }).status === 'pending',
+        ).length
+        plans.push({
+          planId: typeof parsed.plan_id === 'string' ? parsed.plan_id : name,
+          taskCount: tasks.length,
+          doneCount,
+          pendingDecisions,
+          ...(full && typeof parsed.title === 'string'
+            ? { title: parsed.title.slice(0, 160) }
+            : {}),
+        })
+      } catch {
+        /* skip corrupt plan */
+      }
+    }
+    return { activePlanId: plans[0]?.planId ?? null, plans }
+  } catch {
+    return empty
+  }
+}
+
+function readApprovalsSummary(workspaceDir: string): HeadlessApprovalsSummary {
+  const empty: HeadlessApprovalsSummary = { total: 0, pending: 0, items: [] }
+  const filePath = join(workspaceDir, '.pantheon', 'ledger', 'approval-checkpoints.json')
+  try {
+    if (!existsSync(filePath)) return empty
+    const parsed = JSON.parse(readFileSync(filePath, 'utf8')) as Record<string, unknown>
+    const rawList = Array.isArray(parsed.checkpoints) ? parsed.checkpoints : []
+    let pending = 0
+    const items: Array<{
+      readonly id: string
+      readonly status: string
+      readonly stepKey?: string
+      readonly tool?: string
+      readonly createdAt: number
+      readonly expiresAt: number
+    }> = []
+    for (const item of rawList) {
+      if (item === null || typeof item !== 'object' || Array.isArray(item)) continue
+      const row = item as Record<string, unknown>
+      const status = typeof row.status === 'string' ? row.status : 'unknown'
+      if (status === 'pending') pending += 1
+      if (items.length < 25) {
+        items.push({
+          id: typeof row.id === 'string' ? row.id : '',
+          status,
+          ...(typeof row.stepKey === 'string' ? { stepKey: row.stepKey } : {}),
+          ...(typeof row.tool === 'string' ? { tool: row.tool } : {}),
+          createdAt: typeof row.createdAt === 'number' ? row.createdAt : 0,
+          expiresAt: typeof row.expiresAt === 'number' ? row.expiresAt : 0,
+        })
+      }
+    }
+    return { total: rawList.length, pending, items }
+  } catch {
+    return empty
+  }
+}
+
 /**
  * Build the `pantheon.cockpit.v1` envelope from on-disk artifacts only.
  *
@@ -361,6 +583,7 @@ export function buildHeadlessSnapshot(
   options: BuildHeadlessSnapshotOptions = {},
 ): HeadlessCockpitSnapshot {
   const full = options.full === true
+  const now = options.now ?? new Date()
   const ledger = readStepLedgerSnapshot(workspaceDir)
   const entries = Object.values(ledger.store.steps).sort((a, b) =>
     a.stepKey.localeCompare(b.stepKey),
@@ -389,13 +612,46 @@ export function buildHeadlessSnapshot(
       : {}),
   }))
 
+  const telemetryRaw = readJTelemetrySummary(workspaceDir)
+  const jTelemetry: HeadlessJTelemetry = full
+    ? {
+        total: telemetryRaw.total,
+        blocks: telemetryRaw.blocks,
+        warns: telemetryRaw.warns,
+        shadows: telemetryRaw.shadows,
+        avgLatencyMs: telemetryRaw.avgLatencyMs,
+        byGate: telemetryRaw.byGate,
+        totalCostUsd: telemetryRaw.totalCostUsd,
+        recent: telemetryRaw.recent,
+      }
+    : {
+        total: telemetryRaw.total,
+        blocks: telemetryRaw.blocks,
+        warns: telemetryRaw.warns,
+        shadows: telemetryRaw.shadows,
+        avgLatencyMs: telemetryRaw.avgLatencyMs,
+        byGate: telemetryRaw.byGate,
+      }
+
+  const budget = full ? readBudgetLedgerSnapshot(options.env ?? process.env, now) : undefined
+  const costs: HeadlessCostsSummary | undefined = budget
+    ? {
+        todayUsd: budget.spentTodayUsd,
+        monthUsd: budget.spentMonthUsd,
+        dailyCapUsd: budget.dailyCapUsd,
+        monthlyCapUsd: budget.monthlyCapUsd,
+        perCallCapUsd: budget.perCallCapUsd,
+        source: budget.ledgerStatus === 'ok' ? 'ledger' : 'unreported',
+      }
+    : undefined
+
   return {
     schema: COCKPIT_SCHEMA,
     version: PACKAGE_VERSION,
     kind: 'headless',
     source: 'on-disk',
     parity: 'not-tui-snapshot',
-    generatedAt: (options.now ?? new Date()).toISOString(),
+    generatedAt: now.toISOString(),
     stepsCorrupt: ledger.corrupt,
     steps: entries.map((entry) => reduceStep(entry, full)),
     graph,
@@ -421,6 +677,11 @@ export function buildHeadlessSnapshot(
       messageLimit: BOARD_MESSAGE_LIMIT,
       bodiesRedacted: !full,
     },
+    jTelemetry,
+    reviewVerdicts: readReviewVerdictsSummary(workspaceDir, full),
+    deepwork: readDeepworkSummary(workspaceDir, full),
+    approvals: readApprovalsSummary(workspaceDir),
+    ...(costs === undefined ? {} : { costs }),
   }
 }
 
@@ -657,7 +918,10 @@ function createRequestHandler(
         const full = url.searchParams.get('full') === '1'
         let snapshot: HeadlessCockpitSnapshot
         try {
-          snapshot = buildHeadlessSnapshot(target.entry.workspaceDir, { full })
+          snapshot = buildHeadlessSnapshot(target.entry.workspaceDir, {
+            full,
+            env: target.entry.env,
+          })
         } catch (error) {
           log(`cockpit snapshot failed: ${error instanceof Error ? error.message : String(error)}`)
           sendJson(res, 500, { error: 'snapshot_failed' }, head)

@@ -176,10 +176,20 @@ test('plugin.toml declares required manifest fields, stores, settings search and
 
   const searches = sectionValues(sections, 'settings_search')
   assert.deepEqual(searches.map((entry) => entry.id).sort(), [
+    'pantheon.about',
+    'pantheon.autonomy',
+    'pantheon.changelog',
+    'pantheon.decisionRouter',
+    'pantheon.doctor',
     'pantheon.endpoint',
     'pantheon.full',
+    'pantheon.gates',
+    'pantheon.j1',
     'pantheon.language',
     'pantheon.overview',
+    'pantheon.presets',
+    'pantheon.tui',
+    'pantheon.updates',
   ])
   for (const entry of searches) {
     assert.equal(entry.page, 'pantheon')
@@ -1162,7 +1172,7 @@ test('docs and harnesses describe the Psychoscript plugin and the pending Deskto
   )
   assert.match(platforms, /Psychoscript/)
   assert.match(platforms, /plugin\.toml/)
-  assert.match(platforms, /Desktop v2\.6\.0/)
+  assert.match(platforms, /Desktop `?v?2\.6/)
   assert.match(platforms, /pantheon\.bridge/)
   assert.match(platforms, /pantheon\.gui\.settings/)
   assert.match(visual, /Psychoscript/)
@@ -1185,22 +1195,20 @@ test('docs and harnesses describe the Psychoscript plugin and the pending Deskto
   ]) {
     const doc = readFileSync(join(root, rel), 'utf8')
     assert.match(doc, /Psychoscript/, rel)
-    assert.match(doc, /Desktop v2\.6\.0/, rel)
-    assert.match(doc, /cockpitRpc|network/, rel)
+    assert.match(doc, /v?2\.6/, rel)
+    assert.match(doc, /cockpitRpc|network|server-rpc/, rel)
     assert.doesNotMatch(doc, new RegExp(LEGACY_BUNDLE.replaceAll('.', '\\.')), rel)
   }
   const artifacts = readFileSync(join(root, 'docs', 'ARTIFACTS.md'), 'utf8')
   assert.match(artifacts, /Pre-v2\.6 legacy|Legacy screenshots/i)
-  assert.match(artifacts, /does \*\*not\*\* mirror these cards/)
-  assert.match(artifacts, /declares only the `network`\s+capability/i)
-  assert.match(artifacts, /`server-rpc`\s+capability/i)
-  assert.match(artifacts, /pantheon\.gui\.settings/)
+  assert.match(artifacts, /read-memory-search/)
+  assert.match(artifacts, /server-rpc/i)
   assert.match(artifacts, /\.pantheon\/deepwork/)
   const artifactsPt = readFileSync(join(root, 'docs', 'pt-BR', 'ARTIFACTS.md'), 'utf8')
   assert.match(artifactsPt, /Capturas legadas/)
-  assert.match(artifactsPt, /\*\*não\*\* espelha estes cards/)
+  assert.match(artifactsPt, /read-memory-search/)
   const cookbook = readFileSync(join(root, 'docs', 'guides', 'cookbook.md'), 'utf8')
-  assert.match(cookbook, /does not mirror Memory\/Playbooks/)
+  assert.match(cookbook, /read-memory-search|Docs & Plans/)
   const settings = readFileSync(join(root, 'docs', 'SETTINGS.md'), 'utf8')
   assert.match(settings, /Legacy Desktop screenshots/)
   const settingsPt = readFileSync(join(root, 'docs', 'pt-BR', 'SETTINGS.md'), 'utf8')

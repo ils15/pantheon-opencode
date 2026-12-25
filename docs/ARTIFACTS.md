@@ -107,11 +107,10 @@ corrupt store banners honestly instead of posing as empty.
   anti-pattern rule text never appears. Corrupt files are counted and
   bannered while valid playbooks still list.
 
-The Desktop **Docs & Plans** tab does **not** mirror these cards: the reduced
-Psychoscript Cockpit is artifacts-only, and Memory/Playbooks map to the opt-in
-Pantheon server RPC bridge (registered server-side; Desktop validation pending,
-`a confirmar`). Anti-pattern content still never
-reaches any rendered line.
+The Desktop **Docs & Plans** tab exposes live read-only **Memory** search via
+the `read-memory-search` method on the `pantheon.bridge` RPC (parameterized
+read-only SQLite); Playbooks cards stay in the TUI `/pantheon-artifacts` viewer.
+Anti-pattern content still never reaches any rendered line.
 
 The TUI follows the host's light and dark themes (selection fills and the
 semantic colors are chosen per theme mode):
@@ -141,22 +140,23 @@ Desktop no longer loads that legacy `./gui-experimental` target. The plugin
 maps these surfaces onto the documented `ctx.Add*`/`ui.*` contract:
 
 - **Pantheon `TitlebarItem`**, read-only **`ComposerPill`** (shortcuts to
-  Cockpit, Board, Docs & Plans, Settings) and **`SettingsPage`** (`Pantheon`
-  preferences: snapshot status/refresh, Cockpit language, opt-in full/unredacted
-  snapshot, endpoint/token status and diagnostics; preferences live in the host
-  `Store`). UI & Cockpit / J1 controls from the legacy Settings page are no
-  longer present.
-- **Pantheon Cockpit `Panel` (six read-only tabs):** **Team & Flow**, **Team
-  Board**, **Runs & Subagents**, **Safety & Steps**, **Docs & Plans**, and
-  **Settings & Costs** — also opened by `/pantheon-cockpit`, `/pantheon-artifacts`,
-  `/pantheon-settings`, and the **Pantheon Cockpit** / **Diagnostics** dialogs.
-  The panel reads Pantheon's loopback headless envelope (`pantheon.cockpit.v1`,
-  `GET /snapshot` on `PANTHEON_COCKPIT=1`, default-redacted, `?full=1` explicit
-  opt-in) for persisted ledger/board/readiness summaries. It shows counts,
-  step keys/states/dependencies, redacted body lengths and board metadata; it
-  does not carry token telemetry, in-process jobs,
-  custom SVG topology/animations, or expandable run cards (`ctx.tabs.open` is
-  gone).
+  Cockpit, Board, Docs & Plans, Settings) and 10-tab **`SettingsPage`**
+  (`Gates`, `Decision Router`, `Presets`, `Visual (TUI/UI)`,
+  `Autonomy & Budgets`, `J1 Risk Gate`, `Updates & Legacy Cleanup` with
+  two-step explicit confirmation, `Changelog`, `Doctor` + Semantic Memory,
+  `About`; 14 `[[settings_search]]` entries; window prefs live in the host
+  `Store`).
+- **Pantheon Cockpit `Panel` (six tabs):** **Team & Flow** (with **Execution
+  Waves**), **Team Board**, **Runs & Subagents** (**List | Tree | Cards |
+  Timeline**), **Safety & Steps** (with bounded `j-telemetry.jsonl` metrics and
+  approvals), **Docs & Plans** (with `read-memory-search`), and **Settings &
+  Costs** (with an honest Costs & Budget Summary) — also opened by
+  `/pantheon-cockpit`, `/pantheon-artifacts`, `/pantheon-settings`, and the
+  **Pantheon Cockpit** / **Diagnostics** dialogs. The panel reads Pantheon's
+  loopback headless envelope (`pantheon.cockpit.v1`, `GET /snapshot` and
+  read-only `GET /settings` on `PANTHEON_COCKPIT=1`, scoped with `?directory=`
+  on the shared `:4747` server, default-redacted, `?full=1` explicit opt-in)
+  and calls `pantheon.bridge` RPC for live reads/writes.
 - **Subagents & approvals:** **Runs & Subagents** lists the subagents OpenCode
   reported to the window, with state, agent, model and cost. Those waiting for an
   approval or an answer come first, also show on every other tab and in the
@@ -176,26 +176,18 @@ maps these surfaces onto the documented `ctx.Add*`/`ui.*` contract:
   and refuses oversized reads. The table sorts by name, type or date and filters by
   type. Live search, `[done/total]` badges and the Memory/Playbooks cards are not part of the reduced Desktop tab (the TUI
   `/pantheon-artifacts` viewer above keeps them).
-- **Writes, capabilities & trust:** the plugin declares only the `network`
-  capability for the loopback GET, which is sufficient for the read-only path.
-  Desktop asks *Enable plugin "Pantheon Cockpit"?* on first run for
-  installed/package plugins and lists the requested capability. The
-  `pantheon.bridge` server RPC is registered server-side in `src/plugin.ts`
+- **Writes, capabilities & trust:** the plugin declares
+  `capabilities = ["network", "server-rpc"]` — never the broader
+  `server-write`. `network` covers the loopback GET fallback (`GET /snapshot`
+  and `GET /settings` with `?directory=`). `server-rpc` calls the
+  `pantheon.bridge` server RPC registered server-side in `src/plugin.ts`
   Phase 0.6 via `RpcDomain.register` with feature-detect (no-op on old hosts;
-  `snapshot`/`postBoardMessage`/`saveSettings`/`runAction`). GUI writes remain
-  **disabled by default**: they require explicit `cockpitRpc: true`, the host
-  `server-rpc` capability (intentionally not declared yet pending real
-  Desktop v2.6.0 validation; RPC IDs are host-global) and a successful bridge
-  probe. Host `server-rpc` approval is the only gate — there is no
-  Pantheon-level auth — and the loopback endpoint itself is GET/HEAD-only, so
-  writes fail closed. Window preferences live in the host `Store` (`prefs`);
-  server `saveSettings` persists a separate allowlisted copy (`tab`, `locale`,
-  `full`) under plugin storage `pantheon.gui.settings` via `context.storage`,
-  not in the window Store.
-- **Validation gate:** no OpenCode Desktop v2.6.0 binary is installed in this
-  development environment (only CLI `opencode v2.6.0`), so the real Desktop
-  capability prompt, rendering, `--plugin-dir`/`--plugin-hot` and
-  authorization flows remain a **pending manual Desktop v2.6.0 validation gate**.
+  methods `snapshot`, `postBoardMessage`, `readSettings`, `applySettings`,
+  `runAction`, `read-artifact`, `read-memory-search`), passing `{ directory }`
+  and unwrapping OpenCode v2.6.7's `{ output }` envelope. Writes are gated by
+  host `server-rpc` approval and a passing bridge probe (`updates.clean` /
+  `updates.purge` additionally require explicit `confirm: true`). Window
+  preferences live in the host `Store` (`prefs`).
 - **Desktop sandbox helper:** run `bash scripts/test-desktop-sandbox.sh --prepare`
   to stage the `gui/plugin.toml` folder + TUI dist and seed a local validation
   workspace with sample plans, reports, ADRs, board messages, and ledger entries.
@@ -204,8 +196,7 @@ maps these surfaces onto the documented `ctx.Add*`/`ui.*` contract:
 
 > **Legacy screenshots:** the images below (`assets/gui/*.png`) were captured
 > from the pre-v2.6 Electron/SolidJS Cockpit and are kept as historical
-> artifacts. They do not represent the reduced Psychoscript rendering and must
-> be regenerated during the manual OpenCode Desktop v2.6.0 validation gate.
+> artifacts.
 
 ![Pre-v2.6 legacy Team & Flow screenshot](assets/gui/cockpit-team.png)
 

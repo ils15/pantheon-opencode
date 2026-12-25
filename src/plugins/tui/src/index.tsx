@@ -64,7 +64,13 @@ import {
 import { isBehaviorDisabled, mergedOverrides } from './pantheon-settings-state'
 import { PRESET_NONE } from './preset-state'
 import { resolveLanguage } from './settings-i18n'
-import { cellWidth, GRAPHEMES, SIDEBAR_CONTENT_WIDTH } from './sidebar-width'
+import {
+  cellWidth,
+  clipToCellWidth,
+  GRAPHEMES,
+  resolveThemeIsLight,
+  SIDEBAR_CONTENT_WIDTH,
+} from './sidebar-width'
 import { openTodoDialog } from './todo'
 import { formatTodoProgressBar, summarizeTodos } from './todo-state.ts'
 import {
@@ -128,7 +134,87 @@ export {
   readRunningJobs,
   resolvePromptHints,
 } from './observability'
-export { cellWidth } from './sidebar-width'
+export { cellWidth, clipToCellWidth, resolveThemeIsLight } from './sidebar-width'
+
+/** True when `NO_COLOR` is set (non-empty), `TERM=dumb`, or `PANTHEON_ASCII=1`. */
+export function isNoColorEnv(env: Record<string, string | undefined> = process.env): boolean {
+  if (typeof env.NO_COLOR === 'string' && env.NO_COLOR.length > 0) return true
+  if (env.TERM === 'dumb') return true
+  if (env.PANTHEON_ASCII === '1') return true
+  return false
+}
+
+const ASCII_GLYPH_MAP: Readonly<Record<string, string>> = {
+  '▸': '>',
+  '◈': '*',
+  '✦': '*',
+  '↑': '^',
+  '↓': 'v',
+  '█': '#',
+  '▓': '#',
+  '▒': '=',
+  '░': '-',
+  '•': '-',
+  '─': '-',
+}
+
+/** Map Unicode status glyphs / meter bars to ASCII equivalents in NO_COLOR/ASCII mode (#605). */
+export function formatStatusGlyph(text: string, ascii: boolean): string {
+  if (!ascii) return text
+  let out = ''
+  for (const ch of text) out += ASCII_GLYPH_MAP[ch] ?? ch
+  return out
+}
+
+/** Compact single-line update badge clamped to `maxCells` so it never wraps awkwardly. */
+export function formatSidebarUpdateBadge(
+  currentVersion: string,
+  availableVersion: string | null | undefined,
+  isPt: boolean,
+  maxCells = SIDEBAR_CONTENT_WIDTH,
+  ascii = false,
+): string | null {
+  const raw = formatUpdateBadge(currentVersion, availableVersion, { isPt, compact: true })
+  if (!raw) return null
+  return clipToCellWidth(formatStatusGlyph(raw, ascii), maxCells)
+}
+
+/** Single-line active plan label clamped to `maxCells` so it never wraps a trailing glyph. */
+export function formatSidebarActivePlan(
+  title: string,
+  isPt: boolean,
+  maxCells = SIDEBAR_CONTENT_WIDTH,
+  ascii = false,
+): string {
+  const prefix = formatStatusGlyph(isPt ? '▸ Plano: ' : '▸ Plan: ', ascii)
+  return `${prefix}${clipToCellWidth(title, Math.max(1, maxCells - cellWidth(prefix)))}`
+}
+
+/** Concise command hints that fit gracefully on narrow 50-col terminals (#605). */
+export function formatHomeCommandHints(isPt: boolean, columns: number | undefined): string {
+  const narrow = typeof columns === 'number' && Number.isFinite(columns) && columns < 80
+  if (narrow) {
+    return isPt
+      ? '/cockpit · /artifacts · /todo · /settings'
+      : '/cockpit · /artifacts · /todo · /settings'
+  }
+  return isPt
+    ? 'Atalhos: /pantheon-cockpit (Equipe) · /pantheon-artifacts (Docs & Planos) · /pantheon-todo (Tarefas) · /pantheon-settings'
+    : 'Commands: /pantheon-cockpit (Team) · /pantheon-artifacts (Docs & Plans) · /pantheon-todo (Tasks) · /pantheon-settings'
+}
+
+/** Localized PromptFooter status line with optional ASCII glyph fallback. */
+export function formatPromptFooterText(
+  presetName: string | null | undefined,
+  runningCount: number,
+  isPt: boolean,
+  ascii = false,
+): string {
+  const marker = formatStatusGlyph(PRESET_MARKER, ascii)
+  const spark = formatStatusGlyph('✦', ascii)
+  const activeLabel = isPt ? (runningCount === 1 ? 'ativo' : 'ativos') : 'active'
+  return `${marker}${presetName ?? 'default'} · ${spark}${runningCount} ${activeLabel}`
+}
 
 const SINGLETON = Symbol.for('pantheon.tui.v2.loaded')
 
@@ -166,10 +252,10 @@ function resolveSiblingCoreVersion(): string | undefined {
 
 /* ─── Constants ─────────────────────────────────────────── */
 
-/** How often the sidebar re-reads .pantheon/active-preset.json (V1 parity) so
+/** How often the sidebar re-reads .pantheon/active-preset.json so
  *  `set-tier` changes made while opencode is open show up within ~30s. */
 const PRESET_REFRESH_MS = 30_000
-/** Running-row spinner cadence — matches V1's animation tick. */
+/** Running-row spinner cadence. */
 const SPINNER_INTERVAL_MS = 80
 /** Bounded warm-up: sync at most this many sessions at plugin load. */
 const WARMUP_SESSION_LIMIT = 24
@@ -2693,7 +2779,7 @@ function agentFromChildTitle(title: string | null): string | null {
 export function collectCockpitChildren(
   context: any,
   sessionID: string | undefined,
-): CockpitChildEntry[] {
+): Array<CockpitChildEntry & { readonly parentID?: string }> {
   const now = Date.now()
   return collectDispatch(context, sessionID, { now, includeChildActivity: true }).map((entry) => {
     const view = entry.view
@@ -2703,6 +2789,7 @@ export function collectCockpitChildren(
     const activity = view.activity ?? null
     return {
       id: view.id,
+      ...(entry.parentID ? { parentID: entry.parentID } : {}),
       agent: view.agent ?? agentFromChildTitle(entry.title) ?? 'subagent',
       kind: view.kind ?? (view.background ? 'background' : 'task'),
       status: view.state,
@@ -5222,7 +5309,9 @@ function SidebarInner(props: SidebarProps): JSX.Element {
   const model = createSidebarModel(context, () => props.sessionID)
   const text = () => context.theme.text?.base
   const muted = () => context.theme.text?.muted ?? text()
-  const isLight = () => (context as any).themeMode === 'light'
+  const isLight = () =>
+    resolveThemeIsLight(tuiPrefs().theme?.mode, (context as any).themeMode === 'light')
+  const noColor = isNoColorEnv()
   const successHex = () => (isLight() ? '#047857' : '#49d9ab')
   const olympusHex = () => (isLight() ? '#5b46e5' : '#a896ff')
   const accent = () => {
@@ -5292,9 +5381,13 @@ function SidebarInner(props: SidebarProps): JSX.Element {
   const subagentSpendLine = () =>
     tuiPrefs().sidebar.context.spent ? formatSubagentSpendLine(model.subagentSpend(), isPt()) : null
   const updateBadge = () =>
-    formatUpdateBadge(__PANTHEON_VERSION__, availableUpdate(), {
-      isPt: isPt(),
-    })
+    formatSidebarUpdateBadge(
+      __PANTHEON_VERSION__,
+      availableUpdate(),
+      isPt(),
+      SIDEBAR_CONTENT_WIDTH,
+      noColor,
+    )
   const artifacts = useWorkspaceArtifacts(context)
   const activePlan = () => artifacts().find((entry) => entry.kind === 'plan')
   return (
@@ -5329,7 +5422,9 @@ function SidebarInner(props: SidebarProps): JSX.Element {
               })
             }
           >
-            <text fg={accent()}>{badge()}</text>
+            <text fg={accent()} wrapMode="none">
+              {badge()}
+            </text>
           </box>
         )}
       </Show>
@@ -5835,8 +5930,8 @@ function SidebarInner(props: SidebarProps): JSX.Element {
                 }
                 flexShrink={0}
               >
-                <text fg={accent()}>
-                  {`${isPt() ? '▸ Plano' : '▸ Plan'}: ${truncateLabel(plan().title, 22)}`}
+                <text fg={accent()} wrapMode="none">
+                  {formatSidebarActivePlan(plan().title, isPt(), SIDEBAR_CONTENT_WIDTH, noColor)}
                 </text>
               </box>
             )}
@@ -6142,7 +6237,13 @@ function HomeStatus(props: { context: any }) {
   const activePlan = () => artifacts().find((entry) => entry.kind === 'plan')
   const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === 'pt-BR'
   const hints = () => resolvePromptHints(props.context)
-  const isLight = () => props.context?.themeMode === 'light'
+  const isLight = () =>
+    resolveThemeIsLight(tuiPrefs().theme?.mode, props.context?.themeMode === 'light')
+  const noColor = isNoColorEnv()
+  const terminalCols = () => {
+    const cols = props.context?.ui?.terminal?.width ?? process.stdout?.columns
+    return typeof cols === 'number' && Number.isFinite(cols) ? cols : undefined
+  }
   const olympus = () => (isLight() ? '#5b46e5' : '#a896ff')
   const accent = () => {
     const pref = tuiDraftPreview()?.theme?.accent ?? tuiPrefs().theme?.accent
@@ -6173,10 +6274,10 @@ function HomeStatus(props: { context: any }) {
             }
           >
             <text fg={olympus()} attributes={1}>
-              {'◈ '}
+              {formatStatusGlyph('◈ ', noColor)}
             </text>
             <text fg={muted()}>
-              {`Pantheon v${__PANTHEON_VERSION__}${preset().name ? ` ${PRESET_MARKER} ${preset().name}` : ''}`}
+              {`Pantheon v${__PANTHEON_VERSION__}${preset().name ? ` ${formatStatusGlyph(PRESET_MARKER, noColor)} ${preset().name}` : ''}`}
             </text>
           </box>
           <Show when={updateBadge()}>
@@ -6259,10 +6360,8 @@ function HomeStatus(props: { context: any }) {
           </box>
         </box>
         <Show when={hints()}>
-          <text fg={muted()}>
-            {isPt()
-              ? 'Atalhos: /pantheon-cockpit (Equipe) · /pantheon-artifacts (Docs & Planos) · /pantheon-todo (Tarefas) · /pantheon-settings'
-              : 'Commands: /pantheon-cockpit (Team) · /pantheon-artifacts (Docs & Plans) · /pantheon-todo (Tasks) · /pantheon-settings'}
+          <text fg={muted()} wrapMode="none">
+            {clipToCellWidth(formatHomeCommandHints(isPt(), terminalCols()), terminalCols() ?? 120)}
           </text>
         </Show>
       </box>
@@ -6326,10 +6425,12 @@ export function createFooterModel(context: any, sessionID: () => string | undefi
 function PromptFooter(props: { context: any; sessionID?: string | undefined }) {
   const model = createFooterModel(props.context, () => props.sessionID)
   const muted = () => props.context.theme?.text?.muted ?? props.context.theme?.text?.base
+  const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === 'pt-BR'
+  const noColor = isNoColorEnv()
   return (
     <Show when={tuiPrefs().footer.prompt && model.running() > 0}>
       <text fg={muted()}>
-        {`${PRESET_MARKER}${model.preset().name ?? 'default'} · ✦${model.running()} ativos`}
+        {formatPromptFooterText(model.preset().name, model.running(), isPt(), noColor)}
       </text>
     </Show>
   )

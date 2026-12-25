@@ -143,6 +143,14 @@ function hasControlCharacters(value: string): boolean {
 const READ_ONLY_ACTION_SET: ReadonlySet<string> = new Set(READ_ONLY_ACTIONS)
 const GUI_SETTINGS_KEY_SET: ReadonlySet<string> = new Set(GUI_SETTINGS_KEYS)
 const SNAPSHOT_KEYS: ReadonlySet<string> = new Set(['full'])
+const ALLOWED_APPLY_SETTINGS_KEYS: ReadonlySet<string> = new Set([
+  'gates',
+  'decisionRouter',
+  'presets',
+  'tui',
+  'autonomy',
+  'updates',
+])
 const BOARD_KEYS: ReadonlySet<string> = new Set(['body', 'channel', 'tag'])
 const RUN_ACTION_KEYS: ReadonlySet<string> = new Set(['action', 'input'])
 const ARTIFACT_KEYS: ReadonlySet<string> = new Set(['path'])
@@ -384,8 +392,12 @@ export function createGuiRpcDefinition(): GuiRpcDefinition {
         input: {
           type: 'object',
           properties: {
-            decisionRouter: { type: 'object' },
             gates: { type: 'object' },
+            decisionRouter: { type: 'object' },
+            presets: { type: 'object' },
+            tui: { type: 'object' },
+            autonomy: { type: 'object' },
+            updates: { type: 'object' },
           },
           additionalProperties: false,
           minProperties: 1,
@@ -931,6 +943,13 @@ function createReadSettingsHandler(deps: GuiRpcHandlerDependencies): GuiRpcHandl
 function createApplySettingsHandler(deps: GuiRpcHandlerDependencies): GuiRpcHandler {
   return async (input: unknown) => {
     if (!isRecord(input)) {
+      return errorEnvelope(400, 'invalid_settings_patch')
+    }
+    if (checkKeys(input, ALLOWED_APPLY_SETTINGS_KEYS) !== 'ok') {
+      return errorEnvelope(400, 'invalid_settings_patch')
+    }
+    const keys = ownKeys(input) ?? []
+    if (keys.length === 0) {
       return errorEnvelope(400, 'invalid_settings_patch')
     }
     const applier =

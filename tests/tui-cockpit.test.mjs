@@ -9,11 +9,21 @@ import { wireCockpitBusRecorder } from '../src/pantheon/cockpit-events.ts'
 import {
   buildBoardInteractionGraph,
   buildCockpitSnapshot,
+  buildSubagentTree,
+  clearResolvedAlerts,
+  clipText,
+  computeExecutionWaves,
   formatCockpitReplayArtifact,
   formatGanttBar,
   formatStepDetail,
+  formatStepSummary,
+  formatTimelineAxis,
+  isNoColorEnv,
+  readJTelemetrySummary,
+  resolveAttentionTarget,
   writeCockpitReplayArtifact,
 } from '../src/plugins/tui/src/cockpit-state.ts'
+import { cellWidth } from '../src/plugins/tui/src/sidebar-width.ts'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 
@@ -603,7 +613,9 @@ test('Psychoscript cockpit exposes six read-only tabs with refresh guard, memoiz
   ]) {
     assert.ok(viewSrc.includes(label), `missing Cockpit tab: ${label}`)
   }
-  assert.doesNotMatch(viewSrc, /'tui'/)
+  const tabsBlock = viewSrc.match(/const TABS = Object\.freeze\(\[[\s\S]*?\]\)/)?.[0] ?? ''
+  assert.ok(tabsBlock.length > 0, 'TABS definition must exist in view.js')
+  assert.doesNotMatch(tabsBlock, /id:\s*'tui'/)
   assert.match(initSrc, /inFlight/)
   assert.match(initSrc, /view\.Memo\(/)
   assert.match(initSrc, /changed\.Fire\(\)/)
@@ -865,4 +877,370 @@ test('cockpit.tsx renders Deepwork and Waterfall detail surfaces in Flightdeck',
   const deepworkSrc = readFileSync(join(root, 'src/plugins/tui/src/deepwork-state.ts'), 'utf8')
   assert.doesNotMatch(deepworkSrc, /from '[^']*src\/pantheon\//)
   assert.doesNotMatch(deepworkSrc, /from '\.\.\/\.\.\/\.\.\/pantheon\//)
+})
+
+test('buildSubagentTree nests parent->child, promotes orphans, guards cycles, and supports ASCII', () => {
+  const base = {
+    kind: 'task',
+    status: 'completed',
+    cost: 0,
+    tokens: 100,
+    updatedAt: 2000,
+  }
+  const tree = buildSubagentTree([
+    { ...base, id: 'root', agent: 'zeus', startedAt: 1 },
+    { ...base, id: 'child-1', parentID: 'root', agent: 'brontes', startedAt: 2 },
+    { ...base, id: 'grandchild', parentID: 'child-1', agent: 'themis', startedAt: 3 },
+    { ...base, id: 'orphan', parentID: 'missing-parent', agent: 'apollo', startedAt: 4 },
+    { ...base, id: 'self-loop', parentID: 'self-loop', agent: 'iris', startedAt: 5 },
+    { ...base, id: 'cyc-a', parentID: 'cyc-b', agent: 'athena', startedAt: 6 },
+    { ...base, id: 'cyc-b', parentID: 'cyc-a', agent: 'talos', startedAt: 7 },
+  ])
+
+  // Every entry appears exactly once despite cycles and missing parents.
+  assert.equal(tree.flat.length, 7)
+  assert.equal(new Set(tree.flat.map((r) => r.entry.id)).size, 7)
+  assert.equal(tree.hasHierarchy, true)
+  assert.ok(tree.cycleCount >= 2)
+
+  // Nesting order: root (0) -> child-1 (1) -> grandchild (2).
+  const idx = (id) => tree.flat.findIndex((r) => r.entry.id === id)
+  assert.ok(idx('root') < idx('child-1'))
+  assert.ok(idx('child-1') < idx('grandchild'))
+  assert.equal(tree.flat[idx('root')]?.depth, 0)
+  assert.equal(tree.flat[idx('child-1')]?.depth, 1)
+  assert.equal(tree.flat[idx('grandchild')]?.depth, 2)
+
+  // Orphan promoted to root with isOrphan=true.
+  assert.equal(tree.flat[idx('orphan')]?.depth, 0)
+  assert.equal(tree.flat[idx('orphan')]?.isOrphan, true)
+
+  // ASCII mode emits only ASCII connectors.
+  const asciiTree = buildSubagentTree(
+    [
+      { ...base, id: 'r', agent: 'zeus', startedAt: 1 },
+      { ...base, id: 'c', parentID: 'r', agent: 'brontes', startedAt: 2 },
+    ],
+    { ascii: true },
+  )
+  assert.equal(asciiTree.flat[1]?.prefix, '`- ')
+  assert.match(asciiTree.flat[1]?.prefix ?? '', /^[\x20-\x7e]*$/)
+})
+
+test('computeExecutionWaves groups steps topologically and handles dependency cycles safely', () => {
+  const mk = (stepKey, state, dependsOn = []) => ({
+    stepKey,
+    objective: stepKey,
+    agent: 'brontes',
+    state,
+    mutatedCount: 0,
+    hasBaselineTree: false,
+    updatedAt: '',
+    ...(dependsOn.length > 0 ? { dependsOn } : {}),
+  })
+
+  const res = computeExecutionWaves([
+    mk('s1', 'done'),
+    mk('s2', 'done'),
+    mk('s3', 'in_progress', ['s1']),
+    mk('s4', 'blocked', ['s1', 's2']),
+    mk('s5', 'pending', ['s3', 's4', 'external-missing']),
+  ])
+
+  assert.equal(res.hasCycles, false)
+  assert.deepEqual(res.cycleStepKeys, [])
+  assert.equal(res.waves.length, 3)
+  assert.deepEqual(
+    res.waves[0]?.steps.map((s) => s.stepKey),
+    ['s1', 's2'],
+  )
+  assert.equal(res.waves[0]?.done, 2)
+  assert.deepEqual(
+    res.waves[1]?.steps.map((s) => s.stepKey),
+    ['s3', 's4'],
+  )
+  assert.equal(res.waves[1]?.active, 1)
+  assert.equal(res.waves[1]?.blocked, 1)
+  assert.deepEqual(
+    res.waves[2]?.steps.map((s) => s.stepKey),
+    ['s5'],
+  )
+  assert.equal(res.waves[2]?.pending, 1)
+
+  const cyclic = computeExecutionWaves([
+    mk('a', 'pending', ['b']),
+    mk('b', 'pending', ['a']),
+    mk('root', 'done'),
+  ])
+  assert.equal(cyclic.hasCycles, true)
+  assert.deepEqual(cyclic.cycleStepKeys, ['a', 'b'])
+  assert.equal(cyclic.waves.length, 2)
+})
+
+test('readJTelemetrySummary reads bounded j-telemetry.jsonl safely (missing, corrupt, valid, no secrets)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pantheon-cockpit-jtel-'))
+  try {
+    // Missing file -> empty state with zero counts and null averages/costs.
+    const empty = readJTelemetrySummary(dir)
+    assert.equal(empty.state, 'empty')
+    assert.equal(empty.totalLines, 0)
+    assert.equal(empty.corruptLines, 0)
+    assert.equal(empty.points.J1.avgLatencyMs, null)
+    assert.equal(empty.points.J1.totalCostUsd, null)
+
+    mkdirSync(join(dir, '.pantheon', 'logs'), { recursive: true })
+    const logPath = join(dir, '.pantheon', 'logs', 'j-telemetry.jsonl')
+    const lines = [
+      '{not-json',
+      JSON.stringify({ point: 'J9', effect: 'allow' }),
+      JSON.stringify({
+        point: 'J1',
+        effect: 'block',
+        latencyMs: 10,
+        providerCostUsd: 0.001,
+        prompt: 'TOP_SECRET_USER_PROMPT_MUST_NOT_LEAK',
+      }),
+      JSON.stringify({
+        point: 'j1_risk_gate',
+        effect: 'allow',
+        latencyMs: 20,
+        providerCostUsd: 0.002,
+      }),
+      JSON.stringify({
+        point: 'J3',
+        decision: 'deny',
+        latencyMs: 30,
+      }),
+      JSON.stringify({
+        point: 'J4',
+        outcome: 'approved',
+        latencyMs: 50,
+        providerCostUsd: 0.004,
+      }),
+    ]
+    writeFileSync(logPath, `${lines.join('\n')}\n`, 'utf8')
+
+    const summary = readJTelemetrySummary(dir)
+    assert.equal(summary.state, 'ok')
+    assert.equal(summary.totalLines, 4)
+    assert.equal(summary.corruptLines, 2)
+    assert.equal(summary.points.J1.hits, 2)
+    assert.equal(summary.points.J1.blocks, 1)
+    assert.equal(summary.points.J1.avgLatencyMs, 15)
+    assert.equal(summary.points.J1.totalCostUsd, 0.003)
+    assert.equal(summary.points.J3.hits, 1)
+    assert.equal(summary.points.J3.blocks, 1)
+    assert.equal(summary.points.J3.avgLatencyMs, 30)
+    assert.equal(summary.points.J3.totalCostUsd, null)
+    assert.equal(summary.points.J4.hits, 1)
+    assert.equal(summary.points.J4.blocks, 0)
+    assert.equal(summary.points.J4.avgLatencyMs, 50)
+    assert.equal(summary.points.J4.totalCostUsd, 0.004)
+    assert.ok(!JSON.stringify(summary).includes('TOP_SECRET_USER_PROMPT_MUST_NOT_LEAK'))
+
+    // Bounded line cap keeps only the tail lines.
+    const capped = readJTelemetrySummary(dir, { maxLines: 2 })
+    assert.equal(capped.truncated, true)
+    assert.equal(capped.totalLines, 2)
+    assert.equal(capped.points.J1.hits, 0)
+    assert.equal(capped.points.J3.hits, 1)
+    assert.equal(capped.points.J4.hits, 1)
+
+    // All corrupt lines -> state: 'corrupt'.
+    writeFileSync(logPath, 'bad-1\nbad-2\n', 'utf8')
+    const corrupt = readJTelemetrySummary(dir)
+    assert.equal(corrupt.state, 'corrupt')
+    assert.equal(corrupt.totalLines, 0)
+    assert.equal(corrupt.corruptLines, 2)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('clearResolvedAlerts removes only resolved alerts and resolveAttentionTarget jumps cleanly', () => {
+  const steps = [
+    {
+      stepKey: 'step-done',
+      objective: 'Done step',
+      agent: 'brontes',
+      state: 'done',
+      mutatedCount: 0,
+      hasBaselineTree: false,
+      updatedAt: '',
+    },
+    {
+      stepKey: 'step-open',
+      objective: 'Open step',
+      agent: 'talos',
+      state: 'blocked',
+      mutatedCount: 0,
+      hasBaselineTree: false,
+      updatedAt: '',
+    },
+  ]
+  const children = [
+    {
+      id: 'ses-done',
+      agent: 'apollo',
+      kind: 'task',
+      status: 'completed',
+      cost: 0,
+      startedAt: 1,
+      updatedAt: 2,
+      tokens: 0,
+    },
+    {
+      id: 'ses-fail',
+      agent: 'themis',
+      kind: 'task',
+      status: 'failed',
+      cost: 0,
+      startedAt: 1,
+      updatedAt: 2,
+      tokens: 0,
+    },
+  ]
+  const items = [
+    {
+      rank: 2,
+      category: 'failure',
+      title: 'Step done alert',
+      detail: 'Resolved failure',
+      agent: 'brontes',
+      timestamp: 1,
+      stepKey: 'step-done',
+    },
+    {
+      rank: 2,
+      category: 'failure',
+      title: 'Step open alert',
+      detail: 'Active failure',
+      agent: 'talos',
+      timestamp: 2,
+      stepKey: 'step-open',
+    },
+    {
+      rank: 2,
+      category: 'failure',
+      title: 'Subagent finished',
+      detail: 'task (ses-done)',
+      agent: 'apollo',
+      timestamp: 3,
+    },
+    {
+      rank: 2,
+      category: 'failure',
+      title: 'Subagent failed',
+      detail: 'task (ses-fail)',
+      agent: 'themis',
+      timestamp: 4,
+    },
+  ]
+
+  const cleared = clearResolvedAlerts(items, { steps, children })
+  assert.equal(cleared.clearedKeys.length, 2)
+  assert.deepEqual(
+    cleared.active.map((i) => i.title),
+    ['Step open alert', 'Subagent failed'],
+  )
+
+  assert.deepEqual(resolveAttentionTarget(items[1], children), {
+    kind: 'step',
+    tab: 'flightdeck',
+    stepKey: 'step-open',
+  })
+  assert.deepEqual(resolveAttentionTarget(items[3], children), {
+    kind: 'session',
+    tab: 'swarm',
+    sessionID: 'ses-fail',
+  })
+})
+
+test('NO_COLOR / ASCII mode renders pure ASCII gauges, bars, axes, and step summaries', () => {
+  assert.equal(isNoColorEnv({}), false)
+  assert.equal(isNoColorEnv({ NO_COLOR: '' }), false)
+  assert.equal(isNoColorEnv({ NO_COLOR: '1' }), true)
+
+  const asciiBar = formatGanttBar(0, 500, 0, 1000, 16, true)
+  assert.match(asciiBar, /^[#-]{16}$/)
+
+  const asciiAxis = formatTimelineAxis(120, 20, '0s', undefined, true)
+  assert.equal(asciiAxis.length, 20)
+  assert.match(asciiAxis, /^[0-9sm -]+$/)
+
+  const asciiSummary = formatStepSummary(
+    { done: 1, withReceipt: 1, inProgress: 2, pending: 3, blocked: 0, rolledBack: 0 },
+    false,
+    true,
+  )
+  assert.match(asciiSummary, /^[\x20-\x7e]+$/)
+  assert.ok(asciiSummary.includes('[OK]'))
+
+  const snap = buildCockpitSnapshot({
+    workspaceDir: '',
+    ascii: true,
+    contextTokens: 500,
+    contextWindow: 1000,
+    children: [
+      {
+        id: 'c1',
+        agent: 'brontes',
+        kind: 'task',
+        status: 'running',
+        cost: 0,
+        startedAt: 1000,
+        updatedAt: 2000,
+        tokens: 12_000,
+      },
+    ],
+    now: 3000,
+  })
+  assert.match(snap.overview.contextGauge, /^\[[#-]{20}\] 50%$/)
+  assert.match(snap.overview.velocityBars, /^[#=\-.]+$/)
+  assert.match(snap.swarm.rows[0]?.ganttBar ?? '', /^[#-]+$/)
+  assert.match(snap.flightdeck.gateSummary, /^[\x20-\x7e]+$/)
+})
+
+test('clipText uses Unicode-aware cellWidth() so wide chars and emojis never overflow', () => {
+  // CJK characters are 2 terminal cells each.
+  const cjk = '日本語テスト'
+  const clippedCjk = clipText(cjk, 7)
+  assert.ok(cellWidth(clippedCjk) <= 7, `expected width <= 7, got ${cellWidth(clippedCjk)}`)
+  assert.ok(clippedCjk.endsWith('…'))
+
+  // Emoji grapheme clusters are 2 cells each and never split mid-glyph.
+  const emoji = '🚀🔥✅🎉'
+  const clippedEmoji = clipText(emoji, 5)
+  assert.ok(cellWidth(clippedEmoji) <= 5, `expected width <= 5, got ${cellWidth(clippedEmoji)}`)
+  assert.ok(clippedEmoji.endsWith('…'))
+
+  // ASCII ellipsis when ascii=true.
+  const clippedAscii = clipText('hello world example', 10, true)
+  assert.ok(cellWidth(clippedAscii) <= 10)
+  assert.ok(clippedAscii.endsWith('...'))
+})
+
+test('cockpit.tsx and cockpit-state.ts have zero src/pantheon imports, respect theme mode/NO_COLOR, and wire shortcuts', () => {
+  const stateSrc = readFileSync(join(root, 'src/plugins/tui/src/cockpit-state.ts'), 'utf8')
+  const viewSrc = readFileSync(join(root, 'src/plugins/tui/src/cockpit.tsx'), 'utf8')
+
+  // Zero imports from src/pantheon in TUI cockpit modules.
+  assert.doesNotMatch(stateSrc, /from ['"][^'"]*src\/pantheon\//)
+  assert.doesNotMatch(stateSrc, /from ['"]\.\.\/\.\.\/\.\.\/pantheon\//)
+  assert.doesNotMatch(viewSrc, /from ['"][^'"]*src\/pantheon\//)
+  assert.doesNotMatch(viewSrc, /from ['"]\.\.\/\.\.\/\.\.\/pantheon\//)
+
+  // Respect tui.theme.mode and NO_COLOR.
+  assert.match(viewSrc, /tuiPrefs\(\)\.theme\?\.mode/)
+  assert.match(viewSrc, /isNoColorEnv\(\)/)
+
+  // Keyboard shortcuts for tree toggle, Deepwork inspection, and clearing resolved alerts.
+  assert.match(viewSrc, /id: 'pantheon\.cockpit\.tree-toggle'/)
+  assert.match(viewSrc, /id: 'pantheon\.cockpit\.deepwork'/)
+  assert.match(viewSrc, /id: 'pantheon\.cockpit\.clear-resolved'/)
+  assert.match(viewSrc, /J-SERIES TELEMETRY/)
+  assert.match(viewSrc, /EXECUTION WAVES/)
+
+  // No conditional JSX object spreads like {...(cond ? { ... } : {})}.
+  assert.doesNotMatch(viewSrc, /\{\.\.\.\([^)]*\?/)
 })

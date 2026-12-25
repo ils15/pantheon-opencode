@@ -136,10 +136,28 @@ Todas são feature-detectadas e têm fallback funcional em hosts antigos:
   - **Artefatos:** somente Markdown sob `.pantheon/deepwork`,
     `.pantheon/reports` e `docs/adr`; teto de 512 KiB, confinamento por realpath
     resolvido, negação com `nlink > 1` e leitura única TOCTOU-safe.
-  - **Capabilities:** apenas `["network"]`. O RPC de servidor é opt-in
-    (`cockpitRpc: true`) e **`server-rpc` não é declarada de propósito**
-    enquanto a validação no Desktop v2.6.0 real estiver pendente, então
-    escritas ficam desabilitadas por padrão.
+  - **Capabilities:** `["network", "server-rpc"]` (nunca a capability ampla
+    `server-write`). `network` cobre o fallback loopback somente leitura em
+    `:4747` (`GET /snapshot` e `GET /settings` com `?directory=`). `server-rpc`
+    chama `pantheon.bridge` com escopo multi-workspace `{ directory }` e unwrap
+    do envelope `{ output }` do OpenCode v2.6.7.
+  - **Alinhamento 2.6.7, Settings & Paridade do Cockpit:** o
+    `package-lock.json` aninhado da TUI está sincronizado com
+    `@opencode/plugin` `2.6.7`. O Desktop expõe 10 abas de Settings (`Gates`,
+    `Decision Router`, `Presets`, `Visual (TUI/UI)`, `Autonomy & Budgets`,
+    `J1 Risk Gate`, `Updates & Legacy Cleanup` com confirmação explícita em dois
+    passos `confirm: true`, `Changelog`, `Doctor` + Memória Semântica, `About`;
+    14 entradas `[[settings_search]]`) e 6 abas no Cockpit (**Lista | Árvore |
+    Cards | Timeline** + **Execution Waves**, métricas limitadas de
+    `j-telemetry.jsonl`, `read-memory-search`, resumo honesto de custos e
+    orçamento). O Decision Router suporta `routes` no schema v3, IDs estruturais
+    de modelos OpenCode Go/Zen/OpenRouter e `opencode-go-jev/gemini-decision-2`,
+    enquanto os limites de orçamento da Autonomia persistem em SQLite
+    `~/.local/state/pantheon/decision-budget.sqlite` (nunca em
+    `decision-router.json`). O Cockpit TUI no Linux adiciona Árvore/Execution
+    Waves, leitor limitado de `j-telemetry.jsonl`, renderização
+    `NO_COLOR`/ASCII, `cellWidth()` Unicode e limpeza de alertas resolvidos
+    (`#605`).
   - **Bridge de servidor:** `pantheon.bridge` é registrado no setup do plugin
     via `RpcDomain.register` (Fase 0.6, feature-detect, `dispose`). Métodos:
     `snapshot`, `postBoardMessage`, `saveSettings`, `runAction`; allowlists nas
@@ -242,8 +260,7 @@ Notas:
   pode mostrar o agregado diário.
 - **C2:** NITs opcionais (mock do plugin-contract com automation para o
   invariante de bloqueio; timer armado durante o fire; nota de evidência RED).
-- **C1b:** declarar `server-rpc` e habilitar escritas só após validação no
-  Desktop v2.6.0; manter em sincronia as constantes duplicadas de artefatos
+- **C1b:** manter em sincronia as constantes duplicadas de artefatos
   entre cliente e servidor; fallback 0 de `O_NOFOLLOW` e race de diretório-pai
   sem `openat2`; `workspace_unavailable` 500 usa mapeamento genérico no
   cliente; busca de memória local-only; screenshots pré-v2.6; o

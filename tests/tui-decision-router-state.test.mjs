@@ -28,12 +28,15 @@ import {
 import {
   applyDecisionRow,
   buildDecisionTab,
+  credentialStatus,
   DECISION_CONFIG_KEYS,
   DECISION_CONFIG_SCHEMA_VERSION,
   DECISION_KNOWN_MODEL_LISTS,
   DECISION_KNOWN_PROVIDERS,
   DECISION_PROVIDER_CREDENTIALS,
+  DECISION_ROUTE_NONE,
   DECISION_TARGET_CYCLE,
+  DECISION_TYPES,
   DEFAULT_DECISION_CONFIG,
   isValidDecisionConfig,
   isValidDecisionRouterModelId,
@@ -290,6 +293,31 @@ describe('disk I/O', () => {
         assert.equal(readDecisionRouterConfig(env).corrupt, true)
         assert.equal(readDecisionRouterConfig(env).config.egress_consent, false)
       }
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  it('a valid v1 file is migrated in memory to v3, matching canonical migrator', () => {
+    const home = mkdtempSync(join(tmpdir(), 'pantheon-decision-v1-'))
+    try {
+      const env = { XDG_CONFIG_HOME: join(home, 'config') }
+      const path = join(home, 'config', 'pantheon', 'decision-router.json')
+      const target = { provider: 'openrouter-jev', model: 'typesafe/jev-1.14' }
+      const v1 = {
+        schema_version: 1,
+        selection: { mode: 'explicit', ...target },
+        egress_consent: true,
+        enabled_candidates: [target],
+      }
+      mkdirSync(join(home, 'config', 'pantheon'), { recursive: true })
+      writeFileSync(path, JSON.stringify(v1), 'utf8')
+      const read = readDecisionRouterConfig(env)
+      assert.equal(read.corrupt, false)
+      assert.deepEqual(read.config, migrateUserDecisionRouterConfig(v1))
+      assert.equal(read.config.schema_version, 3)
+      assert.equal(read.config.enabled, true)
+      assert.deepEqual(read.config.routes, {})
     } finally {
       rmSync(home, { recursive: true, force: true })
     }
@@ -636,6 +664,57 @@ describe('credential status surface', () => {
     assert.match(DECISION_PROVIDER_CREDENTIALS['opencode-go-jev'].note, /OpenCode Go login/)
   })
 
+  it('schema v3 per-type routes render, edit, clear, and revoke consent (D9)', () => {
+    const consented = config({
+      enabled: true,
+      selection: { mode: 'explicit', provider: 'opencode-go-jev', model: 'gemini-decision-2' },
+      enabled_candidates: [{ provider: 'opencode-go-jev', model: 'gemini-decision-2' }],
+      egress_consent: true,
+      routes: {},
+    })
+    const tab = buildDecisionTab({ config: consented, corrupt: false })
+    const rows = tab.groups.flatMap((g) => g.rows)
+    for (const type of DECISION_TYPES) {
+      const r = rows.find((row) => row.id === `decision.route.${type}`)
+      assert.ok(r !== undefined, `route row present for ${type}`)
+      assert.equal(r.value, DECISION_ROUTE_NONE)
+      assert.ok(Array.isArray(r.cycle) && r.cycle.includes('opencode-go-jev/gemini-decision-2'))
+    }
+
+    const withRoute = applyDecisionRow(
+      consented,
+      'decision.route.J1',
+      'openrouter-jev/google/gemini-decision-2',
+    )
+    assert.deepEqual(withRoute.routes.J1, {
+      mode: 'explicit',
+      provider: 'openrouter-jev',
+      model: 'google/gemini-decision-2',
+    })
+    assert.equal(withRoute.egress_consent, false, 'D9: setting a route revokes consent')
+    assert.equal(isValidDecisionConfig(withRoute), true)
+    assert.deepEqual(migrateUserDecisionRouterConfig(withRoute), withRoute)
+
+    const cleared = applyDecisionRow(
+      { ...withRoute, egress_consent: true },
+      'decision.route.J1',
+      DECISION_ROUTE_NONE,
+    )
+    assert.equal(Object.hasOwn(cleared.routes, 'J1'), false)
+    assert.equal(cleared.egress_consent, false, 'D9: clearing a route revokes consent')
+
+    const ordered = orderDecisionDraft({
+      'decision.enabled': 'enabled',
+      'decision.consent': 'granted',
+      'decision.route.J1': 'opencode-go-jev/gemini-decision-2',
+    })
+    assert.deepEqual(Object.keys(ordered), [
+      'decision.route.J1',
+      'decision.consent',
+      'decision.enabled',
+    ])
+  })
+
   it('the tab renders SET/MISSING from the injected env, never values', () => {
     const tab = buildDecisionTab(
       { config: structuredClone(DEFAULT_DECISION_CONFIG), corrupt: false },
@@ -646,6 +725,15 @@ describe('credential status surface', () => {
     const rows = tab.groups.flatMap((g) => g.rows)
     const openrouter = rows.find((row) => row.id === 'decision.key.openrouter-jev')
     assert.equal(openrouter.value, 'env')
+    assert.equal(
+      credentialStatus('opencode-go-jev', {}, new Set(), new Set()),
+      'missing',
+      'honest MISSING when auth store has no matching login',
+    )
+    assert.equal(
+      credentialStatus('opencode-go-jev', {}, new Set(['opencode']), new Set()),
+      'auth store',
+    )
     const whole = JSON.stringify(tab)
     assert.doesNotMatch(whole, /sk-secret-should-never-appear/, 'key values NEVER enter the window')
   })

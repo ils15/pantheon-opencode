@@ -172,6 +172,22 @@ export const DECISION_TARGET_CYCLE: readonly string[] = Object.freeze([
   'opencode-console-jev/gpt-6-luna-decision',
 ])
 
+export const DECISION_ROUTE_NONE = 'inherit'
+
+export const DECISION_ROUTE_CYCLE: readonly string[] = Object.freeze([
+  DECISION_ROUTE_NONE,
+  'local',
+  'auto',
+  ...DECISION_TARGET_CYCLE,
+])
+
+const LEGACY_V1_CONFIG_KEYS: readonly string[] = Object.freeze([
+  'egress_consent',
+  'enabled_candidates',
+  'schema_version',
+  'selection',
+])
+
 export function decisionRouterConfigPath(env: Record<string, string | undefined> = process.env) {
   const xdg = env.XDG_CONFIG_HOME
   const home = env.HOME ?? ''
@@ -199,9 +215,42 @@ export function readDecisionRouterConfig(
     return { config: cloneDefault(), corrupt: true }
   }
   if (isValidDecisionConfig(raw)) return { config: raw, corrupt: false }
-  const migrated = migrateV2DecisionConfig(raw)
-  if (migrated !== null) return { config: migrated, corrupt: false }
+  const migratedV2 = migrateV2DecisionConfig(raw)
+  if (migratedV2 !== null) return { config: migratedV2, corrupt: false }
+  const migratedV1 = migrateV1DecisionConfig(raw)
+  if (migratedV1 !== null) return { config: migratedV1, corrupt: false }
   return { config: cloneDefault(), corrupt: true }
+}
+
+/**
+ * In-memory v1 → v3 upgrade mirroring `migrateLegacyUserConfig` in
+ * `scripts/install/decision-router-config.mjs`.
+ */
+function migrateV1DecisionConfig(raw: unknown): DecisionRouterConfig | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
+  const record = raw as Record<string, unknown>
+  if (record.schema_version !== 1) return null
+  const keys = Object.keys(record).sort()
+  if (keys.length !== LEGACY_V1_CONFIG_KEYS.length) return null
+  for (const key of LEGACY_V1_CONFIG_KEYS) {
+    if (!keys.includes(key)) return null
+  }
+  if (typeof record.egress_consent !== 'boolean' || !Array.isArray(record.enabled_candidates)) {
+    return null
+  }
+  if (!isValidSelection(record.selection)) return null
+  const candidates = record.enabled_candidates
+  const selection = record.selection
+  const egressConsent = selection.mode === 'local' ? false : record.egress_consent
+  const upgraded: unknown = {
+    schema_version: DECISION_CONFIG_SCHEMA_VERSION,
+    enabled: selection.mode !== 'local' && egressConsent && candidates.length > 0,
+    selection,
+    egress_consent: egressConsent,
+    enabled_candidates: candidates,
+    routes: {},
+  }
+  return isValidDecisionConfig(upgraded) ? upgraded : null
 }
 
 /**
@@ -411,10 +460,15 @@ export function orderDecisionDraft<T extends Record<string, string>>(
   const nonDecision: [string, string][] = []
   const decision: [string, string][] = []
   for (const entry of Object.entries(draft)) {
-    if (Object.hasOwn(DECISION_DRAFT_ORDER, entry[0])) decision.push(entry)
-    else nonDecision.push(entry)
+    if (Object.hasOwn(DECISION_DRAFT_ORDER, entry[0]) || entry[0].startsWith('decision.route.')) {
+      decision.push(entry)
+    } else {
+      nonDecision.push(entry)
+    }
   }
-  decision.sort((a, b) => (DECISION_DRAFT_ORDER[a[0]] ?? 99) - (DECISION_DRAFT_ORDER[b[0]] ?? 99))
+  const orderOf = (key: string): number =>
+    key.startsWith('decision.route.') ? 2 : (DECISION_DRAFT_ORDER[key] ?? 99)
+  decision.sort((a, b) => orderOf(a[0]) - orderOf(b[0]))
   return Object.fromEntries([...nonDecision, ...decision])
 }
 
@@ -499,8 +553,41 @@ export function applyDecisionRow(
       next.egress_consent = granted
       return next
     }
-    default:
+    default: {
+      if (id.startsWith('decision.route.')) {
+        const decisionType = id.slice('decision.route.'.length)
+        if (!DECISION_TYPES.includes(decisionType)) return config
+        const previous = config.routes[decisionType]
+        if (value === DECISION_ROUTE_NONE || value === 'none' || value === '') {
+          if (previous === undefined) return config
+          const nextRoutes = { ...config.routes }
+          delete nextRoutes[decisionType]
+          next.routes = nextRoutes
+          // D9: modifying per-type routes revokes prior egress consent.
+          next.egress_consent = false
+          return next
+        }
+        if (value === 'local' || value === 'auto') {
+          const replacement: DecisionSelection = { mode: value }
+          if (previous !== undefined && sameSelection(previous, replacement)) return config
+          next.routes = { ...config.routes, [decisionType]: replacement }
+          next.egress_consent = false
+          return next
+        }
+        const separator = value.indexOf('/')
+        if (separator <= 0) return config
+        const provider = value.slice(0, separator)
+        const model = value.slice(separator + 1)
+        if (!DECISION_KNOWN_PROVIDERS.includes(provider)) return config
+        if (!isValidDecisionRouterModelId(model)) return config
+        const replacement: DecisionSelection = { mode: 'explicit', provider, model }
+        if (previous !== undefined && sameSelection(previous, replacement)) return config
+        next.routes = { ...config.routes, [decisionType]: replacement }
+        next.egress_consent = false
+        return next
+      }
       return config
+    }
   }
 }
 
@@ -515,8 +602,8 @@ export function decisionAuthStorePath(env: Record<string, string | undefined> = 
 /** Provider ids as they appear in the host auth store / config providers. */
 const PROVIDER_AUTH_NAMES: Readonly<Record<string, readonly string[]>> = Object.freeze({
   'openrouter-jev': Object.freeze(['openrouter']),
-  'opencode-go-jev': Object.freeze([]),
-  'opencode-console-jev': Object.freeze([]),
+  'opencode-go-jev': Object.freeze(['opencode-go', 'opencode']),
+  'opencode-console-jev': Object.freeze(['opencode-console', 'opencode']),
 })
 
 export type CredentialForm = 'env' | 'auth store' | 'config' | 'missing'
@@ -542,7 +629,6 @@ export function credentialStatus(
   for (const name of PROVIDER_AUTH_NAMES[provider] ?? []) {
     if (configProviders.has(name)) return 'config'
   }
-  if (provider === 'opencode-console-jev' || provider === 'opencode-go-jev') return 'auth store'
   return 'missing'
 }
 
@@ -641,11 +727,38 @@ export function buildDecisionTab(
         : 'not granted = remote routes fail closed; grant to allow cloud calls',
   })
 
+  const routeRows: SettingsRow[] = DECISION_TYPES.map((decisionType) => {
+    const route = config.routes?.[decisionType]
+    const value =
+      route === undefined
+        ? DECISION_ROUTE_NONE
+        : route.mode === 'explicit'
+          ? `${route.provider ?? ''}/${route.model ?? ''}`
+          : route.mode
+    const cycle =
+      value !== DECISION_ROUTE_NONE && !DECISION_ROUTE_CYCLE.includes(value)
+        ? [value, ...DECISION_ROUTE_CYCLE]
+        : DECISION_ROUTE_CYCLE
+    return {
+      id: `decision.route.${decisionType}`,
+      name: decisionType,
+      value,
+      ...(corrupt ? {} : { cycle }),
+      note: isPt
+        ? 'inherit = usa seleção global · alterar revoga egress consent (D9)'
+        : 'inherit = use global selection · changing revokes egress consent (D9)',
+    }
+  })
+
   return {
     id: 'decision',
     title: isPt ? 'Decisão' : 'Decision',
     groups: [
       { title: isPt ? 'Assistente de Decisão (Jev)' : 'Decision Assistant (Jev)', rows },
+      {
+        title: isPt ? 'Rotas por Tipo (schema v3)' : 'Per-type Routes (schema v3)',
+        rows: routeRows,
+      },
       {
         title: isPt
           ? 'Credenciais (status apenas — valores nunca gravados na janela)'

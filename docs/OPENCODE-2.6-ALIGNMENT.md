@@ -130,9 +130,26 @@ All are feature-detected with a working fallback on older hosts:
   - **Artifacts:** Markdown only under `.pantheon/deepwork`, `.pantheon/reports`,
     and `docs/adr`; 512 KiB cap, resolved-realpath confinement, `nlink > 1`
     denial, and a TOCTOU-safe single-open read.
-  - **Capabilities:** only `["network"]`. Server RPC is opt-in (`cockpitRpc: true`)
-    and **`server-rpc` is intentionally not declared** pending real Desktop
-    v2.6.0 validation, so writes stay disabled by default.
+  - **Capabilities:** `["network", "server-rpc"]` (never the broader
+    `server-write`). `network` covers the shared `:4747` loopback read-only
+    fallback (`GET /snapshot` and `GET /settings` with `?directory=`).
+    `server-rpc` calls `pantheon.bridge` with multi-workspace `{ directory }`
+    scoping and OpenCode v2.6.7 `{ output }` envelope unwrapping.
+  - **2.6.7 Alignment, Settings & Cockpit Parity:** nested TUI
+    `package-lock.json` is synced to `@opencode/plugin` `2.6.7`. Desktop
+    exposes 10 Settings tabs (`Gates`, `Decision Router`, `Presets`,
+    `Visual (TUI/UI)`, `Autonomy & Budgets`, `J1 Risk Gate`,
+    `Updates & Legacy Cleanup` with two-step explicit `confirm: true`,
+    `Changelog`, `Doctor` + Semantic Memory, `About`; 14 `[[settings_search]]`
+    entries) and 6 Cockpit tabs (**List | Tree | Cards | Timeline** +
+    **Execution Waves**, bounded `j-telemetry.jsonl` metrics,
+    `read-memory-search`, honest Costs & Budget Summary). Decision Router
+    supports schema v3 `routes`, structural OpenCode Go/Zen/OpenRouter model
+    IDs, and `opencode-go-jev/gemini-decision-2`, while Autonomy budget caps
+    persist in SQLite `~/.local/state/pantheon/decision-budget.sqlite` (never
+    in `decision-router.json`). Linux TUI Cockpit adds Tree/Execution Waves,
+    bounded `j-telemetry.jsonl` reader, `NO_COLOR`/ASCII rendering,
+    Unicode-aware `cellWidth()`, and clear-resolved-alerts (`#605`).
   - **Server bridge:** `pantheon.bridge` is registered during plugin setup via
     `RpcDomain.register` (Phase 0.6, feature-detect, `dispose`). Methods:
     `snapshot`, `postBoardMessage`, `saveSettings`, `runAction`; allowlists on
@@ -232,8 +249,7 @@ Notes:
   the daily aggregate.
 - **C2:** optional NITs (plugin-contract mock with automation for the
   blocked-set invariant; timer armed during fire; RED evidence note).
-- **C1b:** declare `server-rpc` and enable writes only after Desktop v2.6.0
-  validation; keep duplicated artifact path constants in sync between client and
+- **C1b:** keep duplicated artifact path constants in sync between client and
   server; `O_NOFOLLOW` fallback 0 and parent-directory race without `openat2`;
   `workspace_unavailable` 500 uses a generic client mapping; memory search is
   local-only; pre-v2.6 screenshots; pt-BR `COMPATIBILITY.md` is a reduced

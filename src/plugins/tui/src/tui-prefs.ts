@@ -375,6 +375,15 @@ export const ACCENT_PALETTE: Record<
   rose: { primary: '#f43f5e', hover: '#fb7185', muted: '#e11d48' },
 }
 
+export function resolveThemeIsLight(
+  mode: ThemeModePref | undefined,
+  hostIsLight: boolean,
+): boolean {
+  if (mode === 'light') return true
+  if (mode === 'dark') return false
+  return hostIsLight
+}
+
 export function resolveAccentColor(accent: AccentColorPref | undefined, contextTheme: any): string {
   if (!accent || accent === 'host') {
     return contextTheme?.text?.feedback?.warning?.base ?? contextTheme?.text?.base ?? '#fba970'

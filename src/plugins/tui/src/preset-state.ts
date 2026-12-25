@@ -56,8 +56,8 @@ export function globalActivePresetPath(env: Record<string, string | undefined> =
   return join(root, 'opencode', '.pantheon', 'active-preset.json')
 }
 
-export function projectActivePresetPath() {
-  return join(process.cwd(), '.pantheon', 'active-preset.json')
+export function projectActivePresetPath(workspaceDir = process.cwd()) {
+  return join(workspaceDir, '.pantheon', 'active-preset.json')
 }
 
 /** Fail-open read: missing/corrupt marker = no active preset. */
@@ -350,6 +350,8 @@ export interface PresetSectionInput {
   visionModel?: string
   /** Per-agent overrides (project marker) — renders the Models status rows. */
   agentOverrides?: Record<string, AgentModelOverride>
+  /** Workspace directory for resolving project-local marker paths. */
+  workspaceDir?: string
 }
 
 /** The staged value 'none' means: delete the global marker (the CLI contract). */
@@ -371,13 +373,14 @@ export function buildPresetTab(input: PresetSectionInput, languagePref?: string)
     },
   ]
   if (input.projectName !== null) {
+    const projectPath = projectActivePresetPath(input.workspaceDir)
     rows.push({
       id: 'preset.project',
       name: isPt ? 'Projeto' : 'Project',
       value: input.projectName,
       note: isPt
-        ? `${projectActivePresetPath()} tem precedência sobre o global — somente leitura aqui`
-        : `${projectActivePresetPath()} wins over the global marker — read-only here`,
+        ? `${projectPath} tem precedência sobre o global — somente leitura aqui`
+        : `${projectPath} wins over the global marker — read-only here`,
     })
   }
   if (input.visionModel !== undefined) {

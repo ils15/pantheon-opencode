@@ -4,7 +4,17 @@
  * `Swarm`, `Flightdeck`).
  */
 
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import {
+  closeSync,
+  existsSync,
+  fstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { canonicalAgentName } from './agent-names.ts'
 import {
@@ -21,6 +31,7 @@ import {
   emptyDeepworkPlansLoad,
   listDeepworkPlans,
 } from './deepwork-state.ts'
+import { cellWidth, GRAPHEMES } from './sidebar-width.ts'
 
 export type {
   ApprovalCheckpointEntry,
@@ -138,6 +149,8 @@ export interface BoardInteractionGraph {
 
 export interface CockpitChildEntry {
   readonly id: string
+  /** Optional parent session ID for nested subagent tree rendering. */
+  readonly parentID?: string
   readonly agent: string
   readonly kind: string
   readonly status: 'running' | 'completed' | 'failed' | 'interrupted' | 'unknown'
@@ -352,6 +365,8 @@ export interface CockpitInput {
   readonly events?: readonly CockpitLogEntry[]
   readonly boardMessages?: readonly CockpitBoardMessage[]
   readonly isPt?: boolean
+  /** Force ASCII-safe symbols/bars (defaults to `isNoColorEnv()`). */
+  readonly ascii?: boolean
   /** Clock used for running-row durations and artifact ages (tests pin it). */
   readonly now?: number
 }
@@ -509,7 +524,40 @@ export interface CockpitSnapshot {
     readonly logs: readonly CockpitLogEntry[]
     /** Waterfall spans projection (additive; absent in hand-built snapshots). */
     readonly waterfall?: CockpitWaterfallProjection
+    /** Topological execution waves derived from step `dependsOn` (additive). */
+    readonly executionWaves?: CockpitExecutionWavesResult
+    /** Bounded `.pantheon/logs/j-telemetry.jsonl` summary (additive). */
+    readonly jTelemetry?: JTelemetrySummary
   }
+}
+
+/** True when `NO_COLOR` is set to a non-empty value (https://no-color.org/). */
+export function isNoColorEnv(env: NodeJS.ProcessEnv = process.env): boolean {
+  return Boolean(env.NO_COLOR && env.NO_COLOR.length > 0)
+}
+
+/**
+ * Truncate `text` to at most `maxCells` terminal columns using Unicode-aware
+ * grapheme segmentation and `cellWidth()`, so wide CJK/emoji characters never
+ * overflow or split mid-glyph.
+ */
+export function clipText(text: string, maxCells: number, ascii = false): string {
+  const limit = Math.max(0, Math.floor(maxCells))
+  if (limit <= 0) return ''
+  if (cellWidth(text) <= limit) return text
+  const ellipsis = ascii ? (limit >= 3 ? '...' : '.') : '…'
+  const ellipsisWidth = cellWidth(ellipsis)
+  if (limit <= ellipsisWidth) return ellipsis
+  const budget = limit - ellipsisWidth
+  let used = 0
+  let out = ''
+  for (const { segment } of GRAPHEMES.segment(text)) {
+    const w = cellWidth(segment)
+    if (used + w > budget) break
+    out += segment
+    used += w
+  }
+  return `${out}${ellipsis}`
 }
 
 export function formatGanttBar(
@@ -518,13 +566,16 @@ export function formatGanttBar(
   minMs: number,
   maxMs: number,
   width = 24,
+  ascii = false,
 ): string {
   const span = Math.max(1, maxMs - minMs)
   const s = Math.max(0, Math.min(width - 1, Math.floor(((startMs - minMs) / span) * width)))
   const e = Math.max(s + 1, Math.min(width, Math.ceil(((endMs - minMs) / span) * width)))
+  const fillChar = ascii ? '#' : '█'
+  const emptyChar = ascii ? '-' : '░'
   const cells: string[] = []
   for (let i = 0; i < width; i += 1) {
-    cells.push(i >= s && i < e ? '█' : '░')
+    cells.push(i >= s && i < e ? fillChar : emptyChar)
   }
   return cells.join('')
 }
@@ -543,10 +594,11 @@ export function formatTimelineAxis(
   width = 24,
   startLabel = '0s',
   endLabel?: string,
+  ascii = false,
 ): string {
   const end = endLabel ?? formatCockpitDuration(spanSec)
   const fill = Math.max(1, width - [...startLabel].length - 2 - [...end].length)
-  return `${startLabel} ${'─'.repeat(fill)} ${end}`
+  return `${startLabel} ${(ascii ? '-' : '─').repeat(fill)} ${end}`
 }
 
 /** Longest stretch of history the swarm Gantt shows. Older children are
@@ -576,23 +628,567 @@ export interface CockpitStepSummary {
 }
 
 /** Counts of recorded steps only; events and subagents are different things and stay out. */
-export function formatStepSummary(summary: CockpitStepSummary, isPt = false): string {
+export function formatStepSummary(
+  summary: CockpitStepSummary,
+  isPt = false,
+  ascii = false,
+): string {
+  const g = ascii
+    ? { done: '[OK]', run: '[~]', pend: '[ ]', block: '[X]', roll: '[<]' }
+    : { done: '✓', run: '◐', pend: '○', block: '✗', roll: '↺' }
   const parts = isPt
     ? [
-        `✓ ${summary.done} concluídas (${summary.withReceipt} com recibo)`,
-        `◐ ${summary.inProgress} em andamento`,
-        `○ ${summary.pending} pendentes`,
-        `✗ ${summary.blocked} bloqueadas`,
-        `↺ ${summary.rolledBack} revertidas`,
+        `${g.done} ${summary.done} concluídas (${summary.withReceipt} com recibo)`,
+        `${g.run} ${summary.inProgress} em andamento`,
+        `${g.pend} ${summary.pending} pendentes`,
+        `${g.block} ${summary.blocked} bloqueadas`,
+        `${g.roll} ${summary.rolledBack} revertidas`,
       ]
     : [
-        `✓ ${summary.done} done (${summary.withReceipt} with receipt)`,
-        `◐ ${summary.inProgress} in progress`,
-        `○ ${summary.pending} pending`,
-        `✗ ${summary.blocked} blocked`,
-        `↺ ${summary.rolledBack} rolled back`,
+        `${g.done} ${summary.done} done (${summary.withReceipt} with receipt)`,
+        `${g.run} ${summary.inProgress} in progress`,
+        `${g.pend} ${summary.pending} pending`,
+        `${g.block} ${summary.blocked} blocked`,
+        `${g.roll} ${summary.rolledBack} rolled back`,
       ]
-  return parts.join(' · ')
+  return parts.join(ascii ? ' | ' : ' · ')
+}
+
+// --- Subagent Tree View & Execution Waves (Desktop GUI parity) ---
+
+export interface SubagentTreeNode<T extends CockpitChildEntry = CockpitChildEntry> {
+  readonly entry: T
+  readonly depth: number
+  readonly parentID?: string
+  readonly children: readonly SubagentTreeNode<T>[]
+  readonly isOrphan: boolean
+}
+
+export interface SubagentTreeFlatRow<T extends CockpitChildEntry = CockpitChildEntry> {
+  readonly entry: T
+  readonly depth: number
+  readonly prefix: string
+  readonly isOrphan: boolean
+}
+
+export interface SubagentTreeResult<T extends CockpitChildEntry = CockpitChildEntry> {
+  readonly roots: readonly SubagentTreeNode<T>[]
+  readonly flat: readonly SubagentTreeFlatRow<T>[]
+  readonly hasHierarchy: boolean
+  readonly cycleCount: number
+}
+
+/**
+ * Build a cycle-safe parent->children tree from subagent/child session records.
+ * - Nested children (matching `parentID`) appear indented beneath their parent.
+ * - Orphan records (missing `parentID` target) are promoted to roots (`isOrphan: true`).
+ * - Self-references and pure cycle components are broken safely so every entry
+ *   appears exactly once and `cycleCount` records how many cycles were broken.
+ */
+export function buildSubagentTree<T extends CockpitChildEntry>(
+  children: readonly T[],
+  options?: { readonly ascii?: boolean },
+): SubagentTreeResult<T> {
+  const ascii = Boolean(options?.ascii)
+  if (children.length === 0) {
+    return { roots: [], flat: [], hasHierarchy: false, cycleCount: 0 }
+  }
+
+  const byId = new Map<string, T>()
+  for (const child of children) {
+    if (!byId.has(child.id)) byId.set(child.id, child)
+  }
+
+  const childMap = new Map<string, T[]>()
+  const rootEntries: Array<{ entry: T; isOrphan: boolean }> = []
+  let cycleCount = 0
+
+  for (const entry of byId.values()) {
+    const pid = entry.parentID?.trim()
+    if (!pid) {
+      rootEntries.push({ entry, isOrphan: false })
+      continue
+    }
+    if (pid === entry.id) {
+      cycleCount += 1
+      rootEntries.push({ entry, isOrphan: true })
+      continue
+    }
+    if (!byId.has(pid)) {
+      rootEntries.push({ entry, isOrphan: true })
+      continue
+    }
+    const list = childMap.get(pid)
+    if (list) list.push(entry)
+    else childMap.set(pid, [entry])
+  }
+
+  const sortEntries = (list: T[]) =>
+    list.sort((a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id))
+
+  for (const list of childMap.values()) sortEntries(list)
+  rootEntries.sort(
+    (a, b) => a.entry.startedAt - b.entry.startedAt || a.entry.id.localeCompare(b.entry.id),
+  )
+
+  const emitted = new Set<string>()
+  const flat: SubagentTreeFlatRow<T>[] = []
+  let hasHierarchy = false
+
+  const buildNode = (
+    entry: T,
+    depth: number,
+    isOrphan: boolean,
+    ancestorsContinue: readonly boolean[],
+    isLast: boolean,
+  ): SubagentTreeNode<T> => {
+    emitted.add(entry.id)
+    if (depth > 0) hasHierarchy = true
+
+    let prefix = ''
+    if (depth > 0) {
+      for (let i = 0; i < ancestorsContinue.length; i += 1) {
+        prefix += ancestorsContinue[i] ? (ascii ? '|  ' : '│  ') : '   '
+      }
+      prefix += isLast ? (ascii ? '`- ' : '└─ ') : ascii ? '|- ' : '├─ '
+    }
+    flat.push({ entry, depth, prefix, isOrphan })
+
+    const rawKids = childMap.get(entry.id) ?? []
+    const visibleKids: T[] = []
+    for (const kid of rawKids) {
+      if (emitted.has(kid.id)) {
+        cycleCount += 1
+        continue
+      }
+      visibleKids.push(kid)
+    }
+
+    const nextAncestors = depth > 0 ? [...ancestorsContinue, !isLast] : []
+    const nodeChildren: SubagentTreeNode<T>[] = []
+    for (let i = 0; i < visibleKids.length; i += 1) {
+      const kid = visibleKids[i]
+      if (!kid) continue
+      if (emitted.has(kid.id)) {
+        cycleCount += 1
+        continue
+      }
+      nodeChildren.push(
+        buildNode(kid, depth + 1, false, nextAncestors, i === visibleKids.length - 1),
+      )
+    }
+
+    return {
+      entry,
+      depth,
+      ...(entry.parentID ? { parentID: entry.parentID } : {}),
+      children: nodeChildren,
+      isOrphan,
+    }
+  }
+
+  const roots: SubagentTreeNode<T>[] = []
+  for (const { entry, isOrphan } of rootEntries) {
+    if (emitted.has(entry.id)) continue
+    roots.push(buildNode(entry, 0, isOrphan, [], true))
+  }
+
+  // Promote any unvisited nodes belonging to pure cycles (no external root).
+  const remaining = [...byId.values()].sort(
+    (a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id),
+  )
+  for (const entry of remaining) {
+    if (emitted.has(entry.id)) continue
+    cycleCount += 1
+    roots.push(buildNode(entry, 0, true, [], true))
+  }
+
+  return { roots, flat, hasHierarchy, cycleCount }
+}
+
+export interface CockpitExecutionWave {
+  readonly wave: number
+  readonly steps: readonly CockpitStepEntry[]
+  readonly done: number
+  readonly active: number
+  readonly blocked: number
+  readonly pending: number
+}
+
+export interface CockpitExecutionWavesResult {
+  readonly waves: readonly CockpitExecutionWave[]
+  readonly hasCycles: boolean
+  readonly cycleStepKeys: readonly string[]
+}
+
+/**
+ * Group steps into topological execution waves from `dependsOn`.
+ * Independent steps share Wave 1; downstream steps enter the first wave
+ * after all of their in-set dependencies. Cycles are placed in a trailing wave
+ * and reported via `hasCycles` + `cycleStepKeys` (never infinite-loops).
+ */
+export function computeExecutionWaves(
+  steps: readonly CockpitStepEntry[],
+): CockpitExecutionWavesResult {
+  if (steps.length === 0) {
+    return { waves: [], hasCycles: false, cycleStepKeys: [] }
+  }
+
+  const byKey = new Map<string, CockpitStepEntry>()
+  for (const step of steps) {
+    if (step.stepKey && !byKey.has(step.stepKey)) {
+      byKey.set(step.stepKey, step)
+    }
+  }
+
+  const inDegree = new Map<string, number>()
+  const dependents = new Map<string, string[]>()
+
+  for (const key of byKey.keys()) {
+    inDegree.set(key, 0)
+    dependents.set(key, [])
+  }
+
+  for (const [key, step] of byKey.entries()) {
+    const seenDeps = new Set<string>()
+    for (const dep of step.dependsOn ?? []) {
+      if (!dep || dep === key || !byKey.has(dep) || seenDeps.has(dep)) continue
+      seenDeps.add(dep)
+      inDegree.set(key, (inDegree.get(key) ?? 0) + 1)
+      dependents.get(dep)?.push(key)
+    }
+  }
+
+  const summarizeWave = (waveNum: number, waveSteps: CockpitStepEntry[]): CockpitExecutionWave => {
+    let done = 0
+    let active = 0
+    let blocked = 0
+    let pending = 0
+    for (const s of waveSteps) {
+      if (s.state === 'done') done += 1
+      else if (s.state === 'in_progress' || s.state === 'running') active += 1
+      else if (s.state === 'blocked' || s.state === 'rolled_back' || s.state === 'failed')
+        blocked += 1
+      else pending += 1
+    }
+    return { wave: waveNum, steps: waveSteps, done, active, blocked, pending }
+  }
+
+  const waves: CockpitExecutionWave[] = []
+  let frontier = [...byKey.keys()]
+    .filter((key) => (inDegree.get(key) ?? 0) === 0)
+    .sort((a, b) => a.localeCompare(b))
+  const placed = new Set<string>()
+
+  while (frontier.length > 0) {
+    const waveSteps: CockpitStepEntry[] = []
+    const nextFrontier: string[] = []
+    for (const key of frontier) {
+      const step = byKey.get(key)
+      if (!step || placed.has(key)) continue
+      placed.add(key)
+      waveSteps.push(step)
+      for (const depKey of dependents.get(key) ?? []) {
+        const nextDeg = (inDegree.get(depKey) ?? 1) - 1
+        inDegree.set(depKey, nextDeg)
+        if (nextDeg === 0) nextFrontier.push(depKey)
+      }
+    }
+    if (waveSteps.length > 0) {
+      waves.push(summarizeWave(waves.length + 1, waveSteps))
+    }
+    frontier = nextFrontier.sort((a, b) => a.localeCompare(b))
+  }
+
+  const cycleStepKeys = [...byKey.keys()]
+    .filter((key) => !placed.has(key))
+    .sort((a, b) => a.localeCompare(b))
+  const hasCycles = cycleStepKeys.length > 0
+  if (hasCycles) {
+    const cycleSteps = cycleStepKeys
+      .map((key) => byKey.get(key))
+      .filter((s): s is CockpitStepEntry => Boolean(s))
+    waves.push(summarizeWave(waves.length + 1, cycleSteps))
+  }
+
+  return { waves, hasCycles, cycleStepKeys }
+}
+
+// --- Bounded j-telemetry.jsonl reader (zero src/pantheon imports) ---
+
+export type JTelemetryPoint = 'J1' | 'J3' | 'J4'
+
+export interface JTelemetryPointSummary {
+  readonly point: JTelemetryPoint
+  readonly hits: number
+  readonly blocks: number
+  readonly avgLatencyMs: number | null
+  readonly totalCostUsd: number | null
+}
+
+export interface JTelemetrySummary {
+  readonly state: 'empty' | 'ok' | 'corrupt'
+  readonly totalLines: number
+  readonly corruptLines: number
+  readonly truncated: boolean
+  readonly points: Readonly<Record<JTelemetryPoint, JTelemetryPointSummary>>
+}
+
+export const J_TELEMETRY_MAX_BYTES = 262_144
+export const J_TELEMETRY_MAX_LINES = 500
+const J_POINT_RE = /^(J[134])(?:\b|[_:-])/i
+
+function emptyPointSummary(point: JTelemetryPoint): JTelemetryPointSummary {
+  return { point, hits: 0, blocks: 0, avgLatencyMs: null, totalCostUsd: null }
+}
+
+function emptyJTelemetrySummary(
+  state: 'empty' | 'corrupt' = 'empty',
+  corruptLines = 0,
+): JTelemetrySummary {
+  return {
+    state,
+    totalLines: 0,
+    corruptLines,
+    truncated: false,
+    points: {
+      J1: emptyPointSummary('J1'),
+      J3: emptyPointSummary('J3'),
+      J4: emptyPointSummary('J4'),
+    },
+  }
+}
+
+function isJTelemetryBlockRecord(rec: Record<string, unknown>): boolean {
+  for (const field of ['effect', 'decision', 'executedDecision', 'outcome'] as const) {
+    const raw = rec[field]
+    if (typeof raw !== 'string') continue
+    const val = raw.trim().toLowerCase()
+    if (val === 'block' || val === 'blocked' || val === 'deny' || val === 'denied') return true
+  }
+  return false
+}
+
+/**
+ * Standalone, zero-`src/pantheon`-import bounded tail-reader for
+ * `.pantheon/logs/j-telemetry.jsonl`. Missing files return `state: 'empty'`,
+ * corrupt/invalid lines are skipped and counted, reads are bounded by bytes
+ * and lines, and only numeric aggregates are returned (zero secrets/prompts).
+ */
+export function readJTelemetrySummary(
+  workspaceDir: string,
+  options?: { readonly maxBytes?: number; readonly maxLines?: number },
+): JTelemetrySummary {
+  if (!workspaceDir) return emptyJTelemetrySummary('empty')
+  const maxBytes = Math.max(
+    1024,
+    Math.min(J_TELEMETRY_MAX_BYTES, Math.trunc(options?.maxBytes ?? J_TELEMETRY_MAX_BYTES)),
+  )
+  const maxLines = Math.max(
+    1,
+    Math.min(J_TELEMETRY_MAX_LINES, Math.trunc(options?.maxLines ?? J_TELEMETRY_MAX_LINES)),
+  )
+  try {
+    const root = resolveSharedTelemetryRoot(workspaceDir)
+    const filePath = join(root, '.pantheon', 'logs', 'j-telemetry.jsonl')
+    if (!existsSync(filePath)) return emptyJTelemetrySummary('empty')
+
+    const fd = openSync(filePath, 'r')
+    let text = ''
+    let truncated = false
+    try {
+      const size = fstatSync(fd).size
+      if (size === 0) return emptyJTelemetrySummary('empty')
+      const start = Math.max(0, size - maxBytes)
+      const len = size - start
+      truncated = start > 0
+      const buf = Buffer.allocUnsafe(len)
+      let readTotal = 0
+      while (readTotal < len) {
+        const bytes = readSync(fd, buf, readTotal, len - readTotal, start + readTotal)
+        if (bytes <= 0) break
+        readTotal += bytes
+      }
+      text = buf.subarray(0, readTotal).toString('utf8')
+      if (start > 0) {
+        const firstNewline = text.indexOf('\n')
+        text = firstNewline >= 0 ? text.slice(firstNewline + 1) : ''
+      }
+    } finally {
+      closeSync(fd)
+    }
+
+    const nonEmpty = text.split(/\r?\n/).filter((line) => line.trim().length > 0)
+    if (nonEmpty.length === 0) return emptyJTelemetrySummary('empty')
+    const windowLines = nonEmpty.slice(-maxLines)
+    if (nonEmpty.length > maxLines) truncated = true
+
+    const acc: Record<
+      JTelemetryPoint,
+      {
+        hits: number
+        blocks: number
+        latencySum: number
+        latencyCount: number
+        costSum: number
+        costCount: number
+      }
+    > = {
+      J1: { hits: 0, blocks: 0, latencySum: 0, latencyCount: 0, costSum: 0, costCount: 0 },
+      J3: { hits: 0, blocks: 0, latencySum: 0, latencyCount: 0, costSum: 0, costCount: 0 },
+      J4: { hits: 0, blocks: 0, latencySum: 0, latencyCount: 0, costSum: 0, costCount: 0 },
+    }
+
+    let validLines = 0
+    let corruptLines = 0
+    for (const line of windowLines) {
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(line)
+      } catch {
+        corruptLines += 1
+        continue
+      }
+      if (!isRecordValue(parsed) || typeof parsed.point !== 'string') {
+        corruptLines += 1
+        continue
+      }
+      const match = J_POINT_RE.exec(parsed.point.trim())
+      if (!match?.[1]) {
+        corruptLines += 1
+        continue
+      }
+      const point = match[1].toUpperCase() as JTelemetryPoint
+      const bucket = acc[point]
+      validLines += 1
+      bucket.hits += 1
+      if (isJTelemetryBlockRecord(parsed)) bucket.blocks += 1
+      if (
+        typeof parsed.latencyMs === 'number' &&
+        Number.isFinite(parsed.latencyMs) &&
+        parsed.latencyMs >= 0
+      ) {
+        bucket.latencySum += parsed.latencyMs
+        bucket.latencyCount += 1
+      }
+      if (
+        typeof parsed.providerCostUsd === 'number' &&
+        Number.isFinite(parsed.providerCostUsd) &&
+        parsed.providerCostUsd >= 0
+      ) {
+        bucket.costSum += parsed.providerCostUsd
+        bucket.costCount += 1
+      }
+    }
+
+    const finalize = (point: JTelemetryPoint): JTelemetryPointSummary => {
+      const b = acc[point]
+      return {
+        point,
+        hits: b.hits,
+        blocks: b.blocks,
+        avgLatencyMs:
+          b.latencyCount > 0 ? Math.round((b.latencySum / b.latencyCount) * 10) / 10 : null,
+        totalCostUsd: b.costCount > 0 ? Math.round(b.costSum * 1_000_000) / 1_000_000 : null,
+      }
+    }
+
+    return {
+      state: validLines > 0 ? 'ok' : 'corrupt',
+      totalLines: validLines,
+      corruptLines,
+      truncated,
+      points: {
+        J1: finalize('J1'),
+        J3: finalize('J3'),
+        J4: finalize('J4'),
+      },
+    }
+  } catch {
+    return emptyJTelemetrySummary('corrupt', 1)
+  }
+}
+
+// --- Attention alert resolution & keyboard navigation helpers (#605) ---
+
+/** Stable key identifying an attention item across refreshes. */
+export function attentionItemKey(item: CockpitAttentionItem): string {
+  if (item.seq !== undefined) return `seq:${item.seq}:${item.category}`
+  if (item.stepKey !== undefined) return `step:${item.stepKey}:${item.category}`
+  return `ev:${item.category}:${item.agent}:${item.timestamp}:${item.title}`
+}
+
+/** True when an attention item's underlying step or subagent has already resolved. */
+export function isAttentionItemResolved(
+  item: CockpitAttentionItem,
+  context: {
+    readonly steps: readonly CockpitStepEntry[]
+    readonly children: readonly CockpitChildEntry[]
+  },
+): boolean {
+  if (item.stepKey) {
+    const step = context.steps.find((s) => s.stepKey === item.stepKey)
+    if (step && step.state === 'done') return true
+  }
+  const idMatch = /\(([^()\s]+)\)\s*$/.exec(item.detail)
+  if (idMatch?.[1]) {
+    const child = context.children.find((c) => c.id === idMatch[1])
+    if (child && child.status === 'completed') return true
+  }
+  return false
+}
+
+/**
+ * Clear resolved alerts cleanly while preserving every active unresolved alert.
+ * Returns the remaining active items and the keys of alerts that were cleared.
+ */
+export function clearResolvedAlerts(
+  items: readonly CockpitAttentionItem[],
+  context: {
+    readonly steps: readonly CockpitStepEntry[]
+    readonly children: readonly CockpitChildEntry[]
+  },
+): {
+  readonly active: readonly CockpitAttentionItem[]
+  readonly clearedKeys: readonly string[]
+} {
+  const active: CockpitAttentionItem[] = []
+  const clearedKeys: string[] = []
+  for (const item of items) {
+    if (isAttentionItemResolved(item, context)) {
+      clearedKeys.push(attentionItemKey(item))
+    } else {
+      active.push(item)
+    }
+  }
+  return { active, clearedKeys }
+}
+
+export type AttentionJumpTarget =
+  | { readonly kind: 'step'; readonly tab: 'flightdeck'; readonly stepKey: string }
+  | { readonly kind: 'session'; readonly tab: 'swarm'; readonly sessionID: string }
+  | { readonly kind: 'tab'; readonly tab: CockpitTabId }
+
+/** Determine where pressing Enter on an Attention Queue item should jump. */
+export function resolveAttentionTarget(
+  item: CockpitAttentionItem,
+  children: readonly CockpitChildEntry[],
+): AttentionJumpTarget {
+  if (item.stepKey) {
+    return { kind: 'step', tab: 'flightdeck', stepKey: item.stepKey }
+  }
+  const idMatch = /\(([^()\s]+)\)\s*$/.exec(item.detail)
+  if (idMatch?.[1] && children.some((c) => c.id === idMatch[1])) {
+    return { kind: 'session', tab: 'swarm', sessionID: idMatch[1] }
+  }
+  const agentMatch = children.find((c) => c.agent === item.agent)
+  if (agentMatch) {
+    return { kind: 'session', tab: 'swarm', sessionID: agentMatch.id }
+  }
+  return {
+    kind: 'tab',
+    tab: item.category === 'decision' || item.category === 'review' ? 'flightdeck' : 'swarm',
+  }
 }
 
 function loadStepDependencyField(
@@ -1838,6 +2434,7 @@ export function probeWorkspaceSurfaces(opts: {
 
 export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
   const isPt = Boolean(input.isPt)
+  const ascii = input.ascii ?? isNoColorEnv()
   const ctxTokens = Math.max(0, input.contextTokens ?? 0)
   // The window comes from host/model metadata (`limit.context`); when unknown
   // the gauge stays unknown instead of inventing a fixed window constant.
@@ -1846,7 +2443,10 @@ export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
     typeof rawWindow === 'number' && Number.isFinite(rawWindow) && rawWindow > 0 ? rawWindow : 0
   const ctxPct = ctxWindow > 0 ? Math.min(100, Math.round((ctxTokens / ctxWindow) * 100)) : 0
   const filled = ctxWindow > 0 ? Math.min(20, Math.round((ctxPct / 100) * 20)) : 0
-  const gauge = ctxWindow > 0 ? `[${'█'.repeat(filled)}${'░'.repeat(20 - filled)}] ${ctxPct}%` : ''
+  const gaugeFill = ascii ? '#' : '█'
+  const gaugeEmpty = ascii ? '-' : '░'
+  const gauge =
+    ctxWindow > 0 ? `[${gaugeFill.repeat(filled)}${gaugeEmpty.repeat(20 - filled)}] ${ctxPct}%` : ''
 
   const artifacts = input.workspaceDir ? scanPantheonArtifacts(input.workspaceDir) : []
   // Additive P0 observability projections (read-only; corrupt stays corrupt).
@@ -1856,10 +2456,14 @@ export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
   const waterfall = input.workspaceDir
     ? loadWaterfallProjection(input.workspaceDir)
     : { state: 'empty' as const, spans: [], corruptLines: 0, scannedLines: 0 }
+  const jTelemetry = input.workspaceDir
+    ? readJTelemetrySummary(input.workspaceDir)
+    : emptyJTelemetrySummary('empty')
   const stepLedger = input.workspaceDir
     ? loadStepEntries(input.workspaceDir)
     : { entries: [], corrupt: false }
   const steps = stepLedger.entries
+  const executionWaves = computeExecutionWaves(steps)
   const stepsDone = steps.filter((s) => s.state === 'done').length
 
   const runningCount = input.children.filter((c) => c.status === 'running').length
@@ -1888,6 +2492,8 @@ export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
       Math.max(Math.max(c.startedAt, winMin) + 1, endOf(c)),
       winMin,
       safeMax,
+      24,
+      ascii,
     ),
     activityLine: c.status === 'running' ? formatSwarmActivity(c.activity) : '',
   }))
@@ -1948,7 +2554,21 @@ export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
       ? input.children
           .slice(0, 14)
           .map((c) =>
-            c.tokens > 20_000 ? '█' : c.tokens > 10_000 ? '▆' : c.tokens > 3_000 ? '▄' : '▂',
+            ascii
+              ? c.tokens > 20_000
+                ? '#'
+                : c.tokens > 10_000
+                  ? '='
+                  : c.tokens > 3_000
+                    ? '-'
+                    : '.'
+              : c.tokens > 20_000
+                ? '█'
+                : c.tokens > 10_000
+                  ? '▆'
+                  : c.tokens > 3_000
+                    ? '▄'
+                    : '▂',
           )
           .join('')
       : ''
@@ -1990,6 +2610,7 @@ export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
         24,
         windowed ? '-30m' : '0s',
         windowed ? 'now' : undefined,
+        ascii,
       ),
       rows: swarmRows,
     },
@@ -2005,11 +2626,13 @@ export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
     }),
     flightdeck: {
       stepSummary,
-      gateSummary: formatStepSummary(stepSummary, isPt),
+      gateSummary: formatStepSummary(stepSummary, isPt, ascii),
       steps,
       stepsCorrupt: stepLedger.corrupt,
       logs: events,
       waterfall,
+      executionWaves,
+      jTelemetry,
     },
   }
 }
