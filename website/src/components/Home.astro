@@ -2,7 +2,7 @@
 import type { ImageMetadata } from 'astro'
 import { Image } from 'astro:assets'
 import facts from '../data/facts.json'
-import { publishedSlugs } from '../../scripts/page-map.mjs'
+import { PAGE_MAP, publishedSlugs } from '../../scripts/page-map.mjs'
 import { text } from './home-text.ts'
 
 interface Props {
@@ -10,7 +10,9 @@ interface Props {
 }
 const { lang } = Astro.props
 const t = text[lang]
-const root = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/${lang === 'pt' ? 'pt-br/' : ''}`
+const site = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/`
+const root = lang === 'pt' ? `${site}pt-br/` : site
+const preview = process.env.WIKI_PREVIEW === '1'
 const pages = new Set(publishedSlugs())
 const screens = import.meta.glob<{ default: ImageMetadata }>('../../../docs/assets/screens/*.png', {
   eager: true,
@@ -24,13 +26,26 @@ const screen = (name: string) => {
 const number = new Intl.NumberFormat(lang === 'pt' ? 'pt-BR' : 'en-US')
 const install = 'opencode plugin add pantheon-opencode'
 const order = ['zeus', 'athena', 'apollo', 'brontes', 'aphrodite', 'demeter', 'themis', 'iris'] as const
-const next = t.next.filter(([, slug]) => pages.has(slug) || process.env.WIKI_PREVIEW === '1')
+const sections = PAGE_MAP.map((section) => ({
+  title: section[lang],
+  pages: section.pages
+    .map(([slug, en, pt]) => ({ slug, label: lang === 'pt' ? pt : en }))
+    .filter(({ slug }) => preview || pages.has(slug)),
+})).filter((section) => section.pages.length > 0)
+const next = t.next.filter(([, slug]) => preview || pages.has(slug))
 ---
 
 <div class="home not-content">
   <section class="hero">
     <div class="pitch">
-      <h1 id="_top">{t.headline}</h1>
+      <a
+        class="other-lang"
+        href={lang === 'pt' ? site : `${site}pt-br/`}
+        hreflang={lang === 'pt' ? 'en' : 'pt-BR'}
+        lang={lang === 'pt' ? 'en' : 'pt-BR'}>{t.otherLang}</a>
+      <h1 id="_top">
+        {t.headline.map((sentence) => <span>{sentence} </span>)}
+      </h1>
       <p>{t.lead}</p>
       <div class="install">
         <code><span aria-hidden="true">$ </span>{install}</code>
@@ -167,6 +182,26 @@ const next = t.next.filter(([, slug]) => pages.has(slug) || process.env.WIKI_PRE
       }
     </ul>
   </section>
+
+  <section>
+    <h2>{t.allTitle}</h2>
+    <div class="all">
+      {
+        sections.map((section) => (
+          <nav aria-label={section.title}>
+            <h3>{section.title}</h3>
+            <ul>
+              {section.pages.map(({ slug, label }) => (
+                <li>
+                  <a href={pages.has(slug) ? `${root}${slug}/` : undefined}>{label}</a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        ))
+      }
+    </div>
+  </section>
 </div>
 
 <script>
@@ -230,6 +265,16 @@ const next = t.next.filter(([, slug]) => pages.has(slug) || process.env.WIKI_PRE
     letter-spacing: -0.035em;
     word-spacing: 0.06em;
     line-height: 1.03;
+  }
+  .hero h1 span {
+    display: block;
+  }
+  /* The header hides the language menu on a phone. */
+  .other-lang {
+    display: inline-block;
+    padding-block: 0.625rem;
+    font-size: 0.9375rem;
+    color: var(--sl-color-text-accent);
   }
   .hero .pitch > p {
     max-width: 34rem;
@@ -309,7 +354,7 @@ const next = t.next.filter(([, slug]) => pages.has(slug) || process.env.WIKI_PRE
     width: 46rem;
     max-width: none;
     height: auto;
-    margin: -1.375rem -1rem -1.5rem -1rem;
+    margin: -0.95rem;
   }
 
   .path {
@@ -479,6 +524,35 @@ const next = t.next.filter(([, slug]) => pages.has(slug) || process.env.WIKI_PRE
     text-decoration: underline;
   }
 
+  .all {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 13.5rem), 1fr));
+    gap: 2.25rem 2rem;
+    margin-top: 2rem;
+  }
+  .all h3 {
+    font-size: 1rem;
+    font-weight: 700;
+  }
+  .all ul {
+    margin: 0.625rem 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.9375rem;
+  }
+  .all a {
+    display: block;
+    padding-block: 0.3125rem;
+    text-decoration: none;
+    color: var(--sl-color-gray-3);
+  }
+  .all a[href] {
+    color: var(--sl-color-text-accent);
+  }
+  .all a[href]:hover {
+    text-decoration: underline;
+  }
+
   @media (max-width: 39.99rem) {
     .who thead {
       position: absolute;
@@ -508,10 +582,12 @@ const next = t.next.filter(([, slug]) => pages.has(slug) || process.env.WIKI_PRE
     }
   }
 
-  @media (min-width: 48rem) {
-    .path {
-      grid-template-columns: 1fr;
+  @media (min-width: 50em) {
+    .other-lang {
+      display: none;
     }
+  }
+  @media (min-width: 48rem) {
     .next li {
       grid-template-columns: 17rem 1fr;
     }
@@ -535,7 +611,7 @@ const next = t.next.filter(([, slug]) => pages.has(slug) || process.env.WIKI_PRE
     }
     .shot img {
       width: 58rem;
-      margin: -1.75rem -1.25rem -1.875rem -1.25rem;
+      margin: -1.2rem;
     }
     .path {
       grid-template-columns: 1fr 6.5rem 1fr 6.5rem 1fr 6.5rem 1fr;

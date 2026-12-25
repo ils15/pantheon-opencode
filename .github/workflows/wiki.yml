@@ -37,6 +37,10 @@ jobs:
       - run: |
           npm install --no-save --ignore-scripts playwright-core@1.66.1
           node scripts/screenshots.mjs shots /pt-br/ /pt-br/start/first-task/ / /start/first-task/
+      # Temporary: the published page that the first guide replaces.
+      - run: |
+          git fetch -q --depth 1 origin gh-pages && git worktree add -q ../old-site FETCH_HEAD
+          WIKI_DIST="$PWD/../old-site" node scripts/screenshots.mjs shots/before /latest/pt-BR/QUICKSTART/ /latest/pt-BR/ || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

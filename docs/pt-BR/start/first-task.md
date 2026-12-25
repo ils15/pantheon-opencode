@@ -34,11 +34,10 @@ Nada é copiado para o seu projeto: o OpenCode carrega o Pantheon quando abre. A
 
 ## 2. Peça
 
-Escreva no chat o que você quer, como prova de que ficou pronto:
+Escreva no chat o que você quer e como saber que ficou pronto:
 
 ```text
-@zeus Adicione a opção --min <nota> ao repo-health: ele deve sair com
-código 1 quando a pontuação ficar abaixo da nota. Inclua um teste.
+@zeus Adicione a opção --min <nota> ao repo-health: ele deve sair com código 1 quando a pontuação ficar abaixo da nota. Inclua um teste.
 ```
 
 `@zeus` é quem recebe seus pedidos. Ele não escreve código. Este pedido é claro e pequeno, então ele passa direto para `@brontes`, que cuida de código de servidor e de terminal, sem etapa de planejamento.

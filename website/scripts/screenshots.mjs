@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 
 const [out = 'shots', ...paths] = process.argv.slice(2)
-const DIST = resolve(fileURLToPath(new URL('../dist', import.meta.url)))
+const DIST = resolve(process.env.WIKI_DIST ?? fileURLToPath(new URL('../dist', import.meta.url)))
 const BASE = process.env.WIKI_BASE ?? '/pantheon-opencode'
 const TYPES = {
   '.html': 'text/html',

@@ -4,7 +4,7 @@ export const text = {
     title: 'Pantheon',
     description:
       'Pantheon is an OpenCode plugin that splits a coding request among eight agents with fixed roles, and shows you what each one is doing.',
-    headline: 'Ask once. A team plans, builds and reviews.',
+    headline: ['Ask once.', 'A team plans, builds and reviews.'],
     lead: 'Pantheon is an OpenCode plugin. It splits your request among eight agents with fixed roles, and brings to you only what needs your decision.',
     start: 'Do your first task',
     how: 'See how it works',
@@ -56,6 +56,8 @@ export const text = {
     ],
     screensNote:
       'Drawn from the interface’s own code with sample data. The Desktop window was tested in a simulator, not yet in the real app.',
+    otherLang: 'Ler em português',
+    allTitle: 'Every page',
     nextTitle: 'Where to go from here',
     next: [
       ['I have never used it', 'start/first-task', 'Install it and ask for a small change.'],
@@ -68,7 +70,7 @@ export const text = {
     title: 'Pantheon',
     description:
       'O Pantheon é um plugin do OpenCode que divide um pedido de código entre oito agentes com papéis fixos e mostra o que cada um está fazendo.',
-    headline: 'Peça uma vez. Uma equipe planeja, faz e revisa.',
+    headline: ['Peça uma vez.', 'Uma equipe planeja, faz e revisa.'],
     lead: 'O Pantheon é um plugin do OpenCode. Ele divide seu pedido entre oito agentes com papéis fixos e traz até você só o que precisa da sua decisão.',
     start: 'Faça sua primeira tarefa',
     how: 'Veja como funciona',
@@ -120,6 +122,8 @@ export const text = {
     ],
     screensNote:
       'Desenhadas com o código da própria interface e dados de exemplo. A janela do Desktop foi testada num simulador, ainda não no aplicativo de verdade.',
+    otherLang: 'Read in English',
+    allTitle: 'Todas as páginas',
     nextTitle: 'Por onde seguir',
     next: [
       ['Nunca usei', 'start/first-task', 'Instale e peça uma mudança pequena.'],

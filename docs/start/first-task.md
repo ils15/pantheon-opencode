@@ -37,8 +37,7 @@ Nothing is copied into your project: OpenCode loads Pantheon when it opens. The 
 Write what you want in the chat, and how you will know it is done:
 
 ```text
-@zeus Add a --min <score> option to repo-health: it must exit with
-code 1 when the score is below that value. Include a test.
+@zeus Add a --min <score> option to repo-health: it must exit with code 1 when the score is below that value. Include a test.
 ```
 
 `@zeus` is the one who takes your requests. It writes no code. This request is clear and small, so it goes straight to `@brontes`, who handles server and terminal code, with no planning stage.
