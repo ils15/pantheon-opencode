@@ -12,14 +12,14 @@ test('the J1 enforce block is a handoff contract, not a bare error', () => {
     'utf8',
   )
   assert.ok(
-    source.includes('APROVAÇÃO EXPLÍCITA NECESSÁRIA'),
+    source.includes('EXPLICIT APPROVAL NEEDED'),
     'demands explicit approval (field beta.20→21: the deny must be askable)',
   )
-  assert.ok(source.includes('question com o nome'), 'names the question channel')
+  assert.ok(source.includes('use the question tool named'), 'names the question channel')
   assert.ok(/j1-approval-/, 'carries the approval marker')
   assert.ok(
-    source.includes('sem executá-la nem contorná-la'),
+    source.includes('without running or working around it'),
     'forbids executing or working around',
   )
-  assert.ok(source.includes('reintente a MESMA chamada'), 'the approved retry passes')
+  assert.ok(source.includes('retry the SAME call'), 'the approved retry passes')
 })

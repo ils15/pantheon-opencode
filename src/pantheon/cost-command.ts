@@ -58,8 +58,10 @@ import {
   type PricingSnapshot,
   type UnpricedReason,
 } from './model-pricing.ts'
-import type { NativeTaskStatus } from './native-task-status.ts'
 import type { ToolContextLike } from './tool-context.ts'
+
+/** What a failed cost query reports, so the caller knows whether a retry helps. */
+type CostFailureStatus = 'UNSUPPORTED' | 'CORRUPT_DATA' | 'UNAVAILABLE'
 
 export type {
   ActiveContextCostEstimate,
@@ -1485,7 +1487,7 @@ export function createCostCommand(options?: CostCommandOptions): CostCommand {
   const loadSqlite =
     options?.sqliteLoader ?? (async () => (await import('node:sqlite')) as SqliteModule)
 
-  const failure = (status: NativeTaskStatus, detail: string): string =>
+  const failure = (status: CostFailureStatus, detail: string): string =>
     `status: ${status}\npantheon_cost failed: ${detail}`
 
   const diagnostic = (err: unknown): string => {
@@ -1498,7 +1500,7 @@ export function createCostCommand(options?: CostCommandOptions): CostCommand {
     return String(err)
   }
 
-  const statusForError = (err: unknown): NativeTaskStatus => {
+  const statusForError = (err: unknown): CostFailureStatus => {
     const detail = diagnostic(err).toLowerCase()
     if (
       detail.includes('not found') ||

@@ -46,6 +46,10 @@ test('attention drops the tag, the mentions and the session id, and keeps the qu
 test('reasons and tags become words; a sentence passes unchanged', () => {
   assert.equal(reasonText('missing_evidence', true), 'faltam as evidências')
   assert.equal(reasonText('some_new_code', false), 'some new code')
+  assert.equal(
+    reasonText('owned_files_taken: src/api.ts → @brontes (api)', true),
+    'outro agente está com estes arquivos: src/api.ts → @brontes (api)',
+  )
   assert.equal(reasonText('waiting for auth_api', false), 'waiting for auth_api')
   assert.equal(messageTagLabel('handoff', true), 'passou adiante')
   assert.equal(messageTagLabel('custom', true), 'custom')

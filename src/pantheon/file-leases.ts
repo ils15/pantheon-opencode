@@ -8,19 +8,13 @@
  * @module pantheon/file-leases
  */
 
+import { realpathSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { ownedPatternMatches } from './owned-patterns.ts'
 import { stripTrailingSlashes } from './trailing-slashes.ts'
 
 const LEASE_REGISTRY_KEY = '__pantheonFileLeases' as const
-/**
- * Secondary slot for the registry.
- *
- * `__pantheonFileLeases` is also used by callers that expect a *hook object*
- * (`{ acquireFileLease, releaseFileLease }`) rather than the registry Map. When
- * such an object occupies the primary key, the registry lives here instead of
- * overwriting it — both shapes coexist, and neither silently disables the other.
- */
-const LEASE_REGISTRY_FALLBACK_KEY = '__pantheonFileLeaseRegistry' as const
 const WINDOWS_DRIVE_RE = /^([a-zA-Z]):\//
 
 export interface FileLeaseInput {
@@ -34,6 +28,7 @@ export interface FileLeaseRecord {
   readonly sessionID: string
   readonly role: string
   readonly rootDir: string
+  readonly realRootDir: string
   readonly ownedFiles: readonly string[]
   readonly forbiddenFiles: readonly string[]
   readonly normalizedOwned: readonly string[]
@@ -49,23 +44,9 @@ export interface FileLeaseCheckResult {
 }
 
 function getLeaseRegistry(): Map<string, FileLeaseRecord> {
-  const host = globalThis as {
-    [LEASE_REGISTRY_KEY]?: unknown
-    [LEASE_REGISTRY_FALLBACK_KEY]?: unknown
-  }
-  const primary = host[LEASE_REGISTRY_KEY]
-  if (primary instanceof Map) return primary as Map<string, FileLeaseRecord>
-  const fallback = host[LEASE_REGISTRY_FALLBACK_KEY]
-  if (fallback instanceof Map) return fallback as Map<string, FileLeaseRecord>
-  const registry = new Map<string, FileLeaseRecord>()
-  // Keep the historical slot when it is free (tests and older plugins read it
-  // directly); otherwise hold the registry beside the hook object.
-  if (primary === undefined) {
-    host[LEASE_REGISTRY_KEY] = registry
-  } else {
-    host[LEASE_REGISTRY_FALLBACK_KEY] = registry
-  }
-  return registry
+  const host = globalThis as { [LEASE_REGISTRY_KEY]?: Map<string, FileLeaseRecord> }
+  host[LEASE_REGISTRY_KEY] ??= new Map<string, FileLeaseRecord>()
+  return host[LEASE_REGISTRY_KEY]
 }
 
 function isAbsoluteAnyPlatform(forwardPath: string): boolean {
@@ -117,10 +98,30 @@ function toDisplayPath(normalizedTarget: string, normalizedRoot: string): string
   return normalizedTarget
 }
 
-function matchesLeaseEntry(normalizedTarget: string, normalizedEntry: string): boolean {
-  if (normalizedTarget === normalizedEntry) return true
-  const prefix = normalizedEntry.endsWith('/') ? normalizedEntry : `${normalizedEntry}/`
-  return normalizedTarget.startsWith(prefix)
+/** Hosts may report a file by its real path while the project was opened through a symlink. */
+function realRootOf(rootDir: string): string {
+  try {
+    return canonicalizeForwardPath(realpathSync(rootDir))
+  } catch {
+    return rootDir
+  }
+}
+
+function leaseTarget(lease: FileLeaseRecord, targetPath: string): string {
+  const target = normalizeLeasePath(targetPath, lease.rootDir)
+  if (lease.realRootDir === lease.rootDir) return target
+  return target.startsWith(`${lease.realRootDir}/`)
+    ? `${lease.rootDir}${target.slice(lease.realRootDir.length)}`
+    : target
+}
+
+/**
+ * Scratch files are nobody's property: a worker may write to the system temp
+ * folder, unless the project itself lives there.
+ */
+function isScratchPath(normalizedTarget: string, normalizedRoot: string): boolean {
+  const temp = canonicalizeForwardPath(tmpdir())
+  return ownedPatternMatches(normalizedTarget, temp) && !ownedPatternMatches(normalizedRoot, temp)
 }
 
 /**
@@ -134,6 +135,7 @@ export function acquireFileLease(sessionID: string, lease: FileLeaseInput): File
     sessionID,
     role: lease.role,
     rootDir,
+    realRootDir: realRootOf(rootDir),
     ownedFiles,
     forbiddenFiles,
     normalizedOwned: ownedFiles.map((entry) => normalizeLeasePath(entry, rootDir)),
@@ -183,9 +185,9 @@ export function listActiveLeases(options?: { readonly rootDir?: string }): FileL
 export function leaseClaimsPath(lease: FileLeaseRecord, targetPath: string): boolean {
   const trimmed = targetPath.trim()
   if (!trimmed) return false
-  const normalizedTarget = normalizeLeasePath(trimmed, lease.rootDir)
+  const normalizedTarget = leaseTarget(lease, trimmed)
   return [...lease.normalizedOwned, ...lease.normalizedForbidden].some((entry) =>
-    matchesLeaseEntry(normalizedTarget, entry),
+    ownedPatternMatches(normalizedTarget, entry),
   )
 }
 
@@ -201,11 +203,11 @@ export function checkFileLease(sessionID: string, targetPath: string): FileLease
   const trimmed = targetPath.trim()
   if (!trimmed) return { allowed: true }
 
-  const normalizedTarget = normalizeLeasePath(trimmed, lease.rootDir)
+  const normalizedTarget = leaseTarget(lease, trimmed)
   const displayTarget = toDisplayPath(normalizedTarget, lease.rootDir)
 
   for (const forbidden of lease.normalizedForbidden) {
-    if (matchesLeaseEntry(normalizedTarget, forbidden)) {
+    if (ownedPatternMatches(normalizedTarget, forbidden)) {
       const allowedNote =
         lease.ownedFiles.length > 0
           ? ` Allowed files: ${lease.ownedFiles.join(', ')}`
@@ -220,9 +222,9 @@ export function checkFileLease(sessionID: string, targetPath: string): FileLease
     }
   }
 
-  if (lease.normalizedOwned.length > 0) {
+  if (lease.normalizedOwned.length > 0 && !isScratchPath(normalizedTarget, lease.rootDir)) {
     const isOwned = lease.normalizedOwned.some((owned) =>
-      matchesLeaseEntry(normalizedTarget, owned),
+      ownedPatternMatches(normalizedTarget, owned),
     )
     if (!isOwned) {
       return {

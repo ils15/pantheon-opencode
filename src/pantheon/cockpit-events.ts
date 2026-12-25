@@ -414,14 +414,26 @@ export function wireCockpitBusRecorder(workspaceDir: string): () => void {
         ...validatedTraceFields(ev),
       })
     }),
-    bus.on('swarm:stall:detected', (ev) => {
+    bus.on('worker:stalled', (ev) => {
       appendCockpitBusEvent(workspaceDir, {
-        kind: 'swarm:stall:detected',
+        kind: 'worker:stalled',
         timestamp: ev.timestamp,
         agent: ev.agent,
         detail: `${ev.alias} (${ev.reason}, idle=${Math.round(ev.idleMs / 1000)}s, attempt=${ev.attempt})`,
         severity: 'warn',
         attentionCategory: ev.reason === 'quota_exhausted' ? 'quota' : 'stuck',
+        ...(ev.stepKey !== undefined ? { stepKey: ev.stepKey } : {}),
+      })
+    }),
+    bus.on('worker:refused', (ev) => {
+      appendCockpitBusEvent(workspaceDir, {
+        kind: 'worker:refused',
+        timestamp: ev.timestamp,
+        agent: ev.agent,
+        detail: ev.message,
+        severity: 'warn',
+        // The other refusals clear up by themselves; only the ceiling needs a person.
+        ...(ev.code === 'worker_cost_limit' ? { attentionCategory: 'quota' as const } : {}),
         ...(ev.stepKey !== undefined ? { stepKey: ev.stepKey } : {}),
       })
     }),

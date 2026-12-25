@@ -35,4 +35,4 @@ Use checkpoints only for long-running or multi-phase work when `context_save` an
 
 ## Watchdog & Swarm Handoffs
 
-On a `swarm:stall:detected` `[alert]` from the Plugin Stall Watchdog, check `pantheon_board(action="status")` or `(action="read", tag="alert")` before re-dispatching. Peer `#seq` verifier handoffs and `pantheon_step_ledger(action="spawn_ephemeral")` slice workers: `src/skills/council-agora/SKILL.md` §4.
+On a `worker:stalled` `[alert]` from the Plugin Stall Watchdog, check `pantheon_board(action="status")` or `(action="read", tag="alert")` before re-dispatching. Peer `#seq` verifier handoffs and `pantheon_step_ledger(action="spawn_ephemeral")` slice workers: `src/skills/council-agora/SKILL.md` §4.

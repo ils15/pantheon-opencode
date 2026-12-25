@@ -3773,6 +3773,72 @@ async function main(): Promise<void> {
     assert.equal(permissionEvent.message, 'host approval required')
   })
 
+  test('the fifth simultaneous native subagent is refused, and a denied or finished one frees its slot', async () => {
+    const events: unknown[] = []
+    let wake: () => void = () => {}
+    const captured = await setupCapturingPermissionHooks({
+      event: {
+        subscribe: async function* () {
+          for (;;) {
+            while (events.length > 0) yield events.shift()
+            await new Promise<void>((resolve) => {
+              wake = resolve
+            })
+          }
+        },
+      },
+    })
+    const start = async (n: number) =>
+      captured.toolBefore?.({
+        tool: 'subagent',
+        sessionID: 'ses_slots',
+        agent: 'zeus',
+        messageID: `msg_slot_${n}`,
+        id: `call_slot_${n}`,
+        input: { agent: 'apollo' },
+      })
+    const say = async (event: unknown) => {
+      events.push(event)
+      wake()
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+    for (let n = 1; n <= 4; n += 1) await start(n)
+    await assert.rejects(async () => start(5), /4 of 4 workers are already running/)
+
+    await captured.evaluate?.({
+      action: 'subagent',
+      resources: ['general'],
+      sessionID: 'ses_slots',
+      agent: 'zeus',
+      source: { type: 'tool', messageID: 'msg_slot_1', id: 'call_slot_1' },
+      effect: 'ask',
+    })
+    await start(5)
+    await assert.rejects(async () => start(6), /already running/)
+
+    await say({
+      type: 'session.created',
+      data: { sessionID: 'ses_slot_kid', parentID: 'ses_slots', agent: 'apollo' },
+    })
+    await assert.rejects(
+      async () =>
+        captured.toolBefore?.({
+          tool: 'subagent',
+          sessionID: 'ses_slot_kid',
+          agent: 'brontes',
+          messageID: 'msg_deep',
+          id: 'call_deep',
+          input: { agent: 'apollo' },
+        }),
+      /cannot start another worker/,
+    )
+    await say({ type: 'session.execution.succeeded', data: { sessionID: 'ses_slot_kid' } })
+    await start(6)
+    await say({ type: 'session.execution.interrupted', data: { sessionID: 'ses_slots' } })
+    await start(7)
+    await say({ type: 'session.execution.interrupted', data: { sessionID: 'ses_slots' } })
+  })
+
   test('registered hooks admit zeus → valid project custom agent and deny zeus → general', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pantheon-custom-delegation-'))
     try {

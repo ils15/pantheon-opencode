@@ -256,6 +256,8 @@ export interface HeadlessStep {
   readonly cascadeReason?: string
   /** Default mode only (also present in full mode): length of the omitted reason. */
   readonly cascadeReasonLength?: number
+  /** Why the last launch was refused. Default mode carries the code without file names. */
+  readonly blockReason?: string
   readonly verificationAttempts?: number
   readonly verificationFailures?: number
   readonly verificationExitCode?: number
@@ -370,6 +372,7 @@ function reduceStep(entry: StepLedgerEntry, full: boolean): HeadlessStep {
     ...(entry.cascadeReason === undefined
       ? {}
       : { cascadeReasonLength: entry.cascadeReason.length }),
+    ...optional('blockReason', entry.blockReason?.split(':')[0]),
     ...optional('verificationAttempts', entry.verificationAttempts),
     ...optional('verificationFailures', entry.verificationFailures),
     ...optional('verificationExitCode', entry.verificationExitCode),
@@ -380,6 +383,7 @@ function reduceStep(entry: StepLedgerEntry, full: boolean): HeadlessStep {
     ...base,
     objective: entry.objective,
     ...optional('cascadeReason', entry.cascadeReason),
+    ...optional('blockReason', entry.blockReason),
     mutatedFiles: [...(entry.mutatedFiles ?? [])],
     ...optional('receiptId', entry.receiptId),
     ...optional('verificationCommand', entry.verificationCommand),
@@ -596,8 +600,8 @@ export function buildHeadlessSnapshot(
     })),
   )
 
-  // Persisted summary only. `getBoardStatus` mixes in the in-process
-  // BackgroundJobBoard; a headless reader has no live jobs, so that field is
+  // Persisted summary only. `getBoardStatus` mixes in the workers
+  // of this process; a headless reader has none, so that field is
   // deliberately not copied into the envelope.
   const status = getBoardStatus(workspaceDir)
   const read = readBoardMessages(workspaceDir, { limit: BOARD_MESSAGE_LIMIT })

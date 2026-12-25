@@ -1898,9 +1898,11 @@ function inferEventAttentionCategory(ev: CockpitLogEntry): AttentionCategory | u
   if (ev.kind === 'review:verdict') {
     return ev.severity === 'ok' ? undefined : 'review'
   }
-  if (ev.kind === 'swarm:stall:detected') {
+  if (ev.kind === 'worker:stalled' || ev.kind === 'swarm:stall:detected') {
     return isQuotaText(ev.detail) ? 'quota' : 'stuck'
   }
+  // Routine: the step itself says why it is waiting.
+  if (ev.kind === 'worker:refused') return undefined
   if (ev.kind === 'themis:reflex:escalated') {
     return 'failure'
   }

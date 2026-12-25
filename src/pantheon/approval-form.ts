@@ -273,10 +273,10 @@ export async function requestApprovalViaForm(
 
     if (isAborted(request.signal)) return decided('cancelled', undefined, { reason: 'aborted' })
 
-    const title = request.title ?? `Aprovação necessária (${request.kind})`
+    const title = request.title ?? `Approval needed (${request.kind})`
     const description =
       request.description ??
-      `Aprovar a chamada protegida ${request.tool === undefined ? request.marker : `${request.tool} (${request.marker})`}?`
+      `Approve the protected call ${request.tool === undefined ? request.marker : `${request.tool} (${request.marker})`}?`
     const fields: HostFormField[] = [
       {
         key: APPROVAL_FORM_DECISION_KEY,
@@ -285,8 +285,8 @@ export async function requestApprovalViaForm(
         type: 'select',
         required: true,
         options: [
-          { value: 'approve', label: 'Aprovar' },
-          { value: 'deny', label: 'Negar' },
+          { value: 'approve', label: 'Approve' },
+          { value: 'deny', label: 'Deny' },
         ],
       },
     ]

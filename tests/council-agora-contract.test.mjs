@@ -75,7 +75,7 @@ test('agent-coordination, zeus-anti-stall, agent-return-format, and zeus cover p
   assert.match(coordination, /\[alert\]|watchdog/i)
 
   const antiStall = read('src/instructions/zeus-anti-stall.instructions.md')
-  assert.match(antiStall, /swarm:stall:detected/)
+  assert.match(antiStall, /worker:stalled/)
   assert.match(antiStall, /pantheon_board/)
   assert.match(antiStall, /\[alert\]/)
   assert.match(antiStall, /replyToSeq|#seq/)
@@ -88,7 +88,7 @@ test('agent-coordination, zeus-anti-stall, agent-return-format, and zeus cover p
   const zeusMd = read('src/agents/zeus.md')
   assert.match(zeusMd, /pantheon_board/)
   assert.match(zeusMd, /spawn_ephemeral/)
-  assert.match(zeusMd, /swarm:stall:detected|watchdog/i)
+  assert.match(zeusMd, /worker:stalled|watchdog/i)
 })
 
 /**

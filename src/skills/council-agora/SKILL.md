@@ -39,7 +39,7 @@ The full inline-council contract — dispatch steps, confidence validation, evid
 ## 4. Peer Handoffs & Ephemeral Operation Workers
 
 - **Peer Handoffs:** Cite the preceding `#seq` via `replyToSeq` and `@mention` only the next peer (e.g. implementer -> `@themis` verifier); tag `@zeus` only on `[done]` or `[blocker]`.
-- **Watchdog Awareness:** Check `pantheon_board(action="status")` or `pantheon_board(action="read", tag="alert")` when `swarm:stall:detected` fires (`[alert]` from `watchdog`).
+- **Watchdog Awareness:** Check `pantheon_board(action="status")` or `pantheon_board(action="read", tag="alert")` when `worker:stalled` fires (`[alert]` from `watchdog`).
 - **Ephemeral Slice Workers:** Use `pantheon_step_ledger(action="spawn_ephemeral", stepKey=..., role=..., baseAgent=...)` for short-lived isolated worktree slices; it posts `[claim]` / `[done]` / `[blocker]` `#seq` slots and cleans up sub-sessions and `.pantheon-worktrees/` automatically without writing `.opencode/agents/`.
 
 ## Routing

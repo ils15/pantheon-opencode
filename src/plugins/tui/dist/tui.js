@@ -6797,7 +6797,8 @@ function isBoardMessageResolved(msg, ordered) {
 function inferEventAttentionCategory(ev) {
 	if (ev.attentionCategory && VALID_ATTENTION_CATEGORIES.has(ev.attentionCategory)) return ev.attentionCategory;
 	if (ev.kind === "review:verdict") return ev.severity === "ok" ? void 0 : "review";
-	if (ev.kind === "swarm:stall:detected") return isQuotaText(ev.detail) ? "quota" : "stuck";
+	if (ev.kind === "worker:stalled" || ev.kind === "swarm:stall:detected") return isQuotaText(ev.detail) ? "quota" : "stuck";
+	if (ev.kind === "worker:refused") return void 0;
 	if (ev.kind === "themis:reflex:escalated") return "failure";
 	if (ev.kind === "step:rollback") return ev.severity === "warn" || ev.severity === "error" ? "failure" : void 0;
 	if (ev.kind === "reproduction:gate") return ev.severity === "warn" || ev.severity === "error" ? "review" : void 0;
@@ -7967,10 +7968,22 @@ const REASONS = {
 	missing_verdict: ["the review is missing", "falta a revisão"],
 	missing_verification_evidence: ["nobody checked the result", "ninguém verificou o resultado"],
 	review_finding: ["the review found a problem", "a revisão achou um problema"],
-	stale_approval: ["the approval is out of date", "a aprovação ficou desatualizada"]
+	stale_approval: ["the approval is out of date", "a aprovação ficou desatualizada"],
+	worker_limit: ["too many workers at once, waiting for a free slot", "muitos agentes ao mesmo tempo, esperando vaga"],
+	worker_depth: ["a worker cannot start another worker", "um agente não pode chamar outro"],
+	worker_cost_limit: ["the mission reached its cost ceiling", "a missão chegou ao teto de custo"],
+	owned_files_taken: ["another worker has these files", "outro agente está com estes arquivos"]
 };
-/** A sentence written by an agent passes unchanged; a code becomes words. */
-const reasonText = (reason, isPt) => pick(REASONS[reason], isPt, /^[a-z]+(?:_[a-z]+)+$/.test(reason) ? reason.replaceAll("_", " ") : reason);
+/**
+* A reason is a code, sometimes with `: detail` after it (which files, whose).
+* A sentence written by an agent passes unchanged.
+*/
+function reasonText(reason, isPt) {
+	const [, code, detail] = /^([a-z]+(?:_[a-z]+)+)(?:: (.+))?$/s.exec(reason) ?? [];
+	if (!code) return reason;
+	const words = pick(REASONS[code], isPt, code.replaceAll("_", " "));
+	return detail ? `${words}: ${detail}` : words;
+}
 /** What happened, in words: the board tag, the leading mentions and the session id go away. */
 function attentionText(item) {
 	return item.detail.replace(/^\s*\[[a-z]+\]\s*/i, "").replace(/^(?:@[a-z0-9_-]+\s+)+/i, "").replace(/\s*\([^()\s]+\)\s*$/, "").trim();

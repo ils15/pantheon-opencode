@@ -14,7 +14,6 @@ import {
   canonicalAgentRecord,
   LEGACY_AGENT_NAMES,
 } from '../../src/pantheon/agent-names.mjs'
-import { BackgroundJobBoard } from '../../src/pantheon/background-job-board.ts'
 import {
   appendBoardMessage,
   extractBoardMentions,
@@ -186,16 +185,11 @@ test(
 )
 
 test(
-  'board mentions and job aliases follow the new name',
+  'board mentions follow the new name',
   withDir(async (dir) => {
     assert.deepEqual(extractBoardMentions('@hermes and @brontes: go'), ['brontes'])
     await appendBoardMessage(dir, { from: 'zeus', body: '@hermes [handoff] ready' })
     const { messages } = readBoardMessages(dir, { mention: 'hermes' })
     assert.deepEqual(messages[0]?.mentions, ['brontes'])
-    const board = new BackgroundJobBoard()
-    const launch = async (agent: string, taskID: string) =>
-      (await board.registerLaunch({ agent, taskID, parentSessionID: 's', description: 'd' })).alias
-    assert.equal(await launch('hermes', 't1'), 'bro-1')
-    assert.equal(await launch('brontes', 't2'), 'bro-2')
   }),
 )
