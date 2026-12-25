@@ -91,12 +91,9 @@ export function parseAnsi(text) {
     .split('\n')
     .map((line) => {
       const row = []
-      // biome-ignore lint/suspicious/noControlCharactersInRegex: terminal output
-      for (const token of line.matchAll(
-        /\x1b\[([\d;:]*)m|\x1b[()][A-Z0-9]|[\x0e\x0f]|([^\x1b])/gu,
-      )) {
+      for (const token of line.matchAll(TOKEN)) {
         if (token[1] !== undefined) applySgr(style, token[1] || '0')
-        else if (token[2] !== undefined) row.push({ char: token[2], ...style })
+        else if (token[2] >= ' ') row.push({ char: token[2], ...style })
       }
       return row
     })
@@ -137,8 +134,7 @@ const BLOCKS = {
   '▒': [0, 0, 1, 1, 0.5],
   '▓': [0, 0, 1, 1, 0.75],
 }
-const escapeXml = (text) =>
-  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const escapeXml = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const n = (value) => Number(value.toFixed(2))
 
 export function ansiToSvg(
