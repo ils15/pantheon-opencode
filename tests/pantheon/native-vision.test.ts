@@ -195,11 +195,12 @@ async function main(): Promise<void> {
   // genérico byte-a-byte; com pergunta → interpolação single-pass (literais
   // {…} no texto do usuário ficam inertes) e teto de 2000 chars.
   assert.equal(
-    buildV2ImagePrompt(),
+    buildV2ImagePrompt(undefined, 'pt-BR'),
     'Descreva fielmente a imagem anexada. Inclua conteúdo, texto visível, layout e objetos; ' +
       'declare incerteza em vez de adivinhar e responda em português claro.',
     'sem pergunta → prompt genérico inalterado',
   )
+  assert.match(buildV2ImagePrompt('why?', 'en'), /^Describe the attached.*\nUser question: why\?$/s)
   const questionPrompt = buildV2ImagePrompt('qual o erro no log?')
   assert.match(questionPrompt, /qual o erro no log\?/, 'pergunta interpolada no prompt')
   const probePrompt = buildV2ImagePrompt('veja {imageList} e {toolName}')

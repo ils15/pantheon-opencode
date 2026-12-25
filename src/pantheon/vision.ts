@@ -21,6 +21,7 @@ import {
   resolveActivePreset,
   visionBrokenOnGateway,
 } from './presets.mjs'
+import { userLanguage } from './user-language.ts'
 
 // ─── Constants ────────────────────────────────────────────────────────────
 
@@ -60,8 +61,14 @@ const MIME_TO_EXTENSION: Record<string, string> = {
 const DEFAULT_VISION_MODEL = 'opencode-go/mimo-v2.5'
 const ZEN_BASE_URL = 'https://opencode.ai/zen/v1'
 const ZEN_GO_BASE_URL = 'https://opencode.ai/zen/go/v1'
-const NATIVE_PROMPT =
-  'Descreva fielmente esta imagem em detalhes (texto visível, cores, layout, objetos).'
+const NATIVE_PROMPTS = {
+  en: 'Describe this image faithfully and in detail (visible text, colors, layout, objects).',
+  'pt-BR': 'Descreva fielmente esta imagem em detalhes (texto visível, cores, layout, objetos).',
+} as const
+const REMOVED_IMAGE_TEXTS = {
+  en: 'Image removed from the history before sending it to a text-only provider.',
+  'pt-BR': 'Imagem removida do histórico antes do envio ao provedor textual.',
+} as const
 /**
  * Base timeout for the native vision gateway call (small/unknown payloads).
  * 60s, not 20s: the vision model is a REASONING model (mimo-v2.6-flash) and a
@@ -1042,7 +1049,7 @@ export function stripProviderPrefix(modelID: string): string {
 export async function describeImagesNative(
   payloads: readonly NativeImagePayload[],
   target: NativeVisionTarget,
-  prompt: string = NATIVE_PROMPT,
+  prompt: string = NATIVE_PROMPTS[userLanguage()],
   maxTokens: number = NATIVE_MAX_TOKENS,
   signal?: AbortSignal,
   onFailure?: (failure: NativeVisionFailure) => void,
@@ -1259,9 +1266,7 @@ export function sanitizeVisionHistory(
         raw.mime.toLowerCase().startsWith('image/')
       if (isImageUrl || isImagePart || isImageFile) {
         const partID = typeof raw.id === 'string' ? raw.id : ''
-        const text =
-          descriptions?.get(partID) ??
-          'Imagem removida do histórico antes do envio ao provedor textual.'
+        const text = descriptions?.get(partID) ?? REMOVED_IMAGE_TEXTS[userLanguage()]
         return {
           value: inParts ? syntheticHistoryPart(historyMessage, text) : { type: 'text', text },
           changed: true,

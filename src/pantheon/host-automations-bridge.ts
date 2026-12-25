@@ -21,18 +21,17 @@
  *   (`wallClockMs`). Nothing is invented when it is absent.
  *
  * MAPPING (pure, documented):
- * - schedule `cron` (+ `timezone`, defaulting to `UTC` exactly like Pantheon's
- *   own scheduler) -> host `cron` trigger with an explicit `tz`;
+ * - schedule `cron` (+ `timezone`, `UTC` when unset) -> host `cron` trigger with an explicit `tz`;
  * - schedule `intervalMs` -> host `every` trigger (`"<n> seconds"`, keeping
  *   millisecond precision as `"<n> millis"` / fractional seconds when needed);
- * - schedule `on` (internal PantheonBus event) -> NOT bridgeable (host event
- *   triggers are MCP push events), stays on Pantheon's own scheduler;
+ * - schedule `on` (event trigger of an earlier version) -> NOT bridgeable (host
+ *   event triggers are MCP push events); it stays in the file and never runs;
  * - schedule `action.payload` must carry the explicit host-shaped material:
  *   `kind: "shell"` -> `payload.command` (or string payload),
  *   `kind: "code"` -> `payload.code` + optional `payload.args`,
  *   `kind: "prompt"` -> `payload.prompt` (or `message`/`text`) + optional
  *   `payload.to`/`payload.session`/`payload.subagent`. Any other kind stays
- *   local (never guessed).
+ *   in the file and never runs (never guessed).
  *
  * IDEMPOTENCY:
  * - Host automation name is deterministic: `pantheon:<scheduleId>` with a
@@ -59,13 +58,10 @@
  *   the deterministic `pantheon:<id>` name.
  *
  * SINGLE SCHEDULING SOURCE OF TRUTH:
- * - `TriggerScheduler` treats any entry with `hostAutomationId` as mirrored:
- *   no local timer, no bus subscription, `fire()` -> `skipped_mirrored`.
- * - A running `TriggerScheduler` is notified after bridge writes
- *   (`reloadFromStore()`) and merges mirror markers from disk on persist so a
- *   live scheduler never fires a mirrored entry twice or clobbers markers.
- * - Without the host automation API every function here is a no-op: no
- *   store writes, no markers, legacy scheduler behavior unchanged.
+ * - OpenCode runs the schedules. An entry without `hostAutomationId` is only a
+ *   line in the file until it is synced.
+ * - Without the host automation API every function here is a no-op: no store
+ *   writes and no markers.
  *
  * REACHABILITY:
  * - Plugin setup constructs the bridge I/O-free (feature-detected) and
@@ -86,12 +82,11 @@ import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
 import { type HostAutomationApi, hasAutomation } from './host-capabilities.ts'
 import {
-  notifyScheduleStoreChanged,
-  parseCronExpression,
+  isValidCron,
   type ScheduleRecord,
   ScheduleStore,
   validateSchedule,
-} from './trigger-scheduler.ts'
+} from './schedule-store.ts'
 
 export const HOST_AUTOMATION_NAME_PREFIX = 'pantheon:'
 export const HOST_AUTOMATION_TOOL_NAME = 'pantheon_host_automations'
@@ -409,7 +404,7 @@ export function mapTimeoutToHost(
 function mapTrigger(schedule: ScheduleRecord): HostAutomationTrigger | string {
   const timezone = nonEmptyString(schedule.timezone)
   if (typeof schedule.cron === 'string' && schedule.cron.trim() !== '') {
-    if (parseCronExpression(schedule.cron) === undefined) return 'unsupported-trigger'
+    if (!isValidCron(schedule.cron)) return 'unsupported-trigger'
     // Pantheon resolves an unset schedule timezone to UTC; the host trigger
     // must carry the same explicit tz or the job would follow the host zone.
     return {
@@ -432,8 +427,8 @@ function mapTrigger(schedule: ScheduleRecord): HostAutomationTrigger | string {
       tz: timezone ?? 'UTC',
     }
   }
-  // Pantheon event triggers are internal PantheonBus events; host event
-  // triggers are MCP server push events. Never guess a foreign mapping.
+  // A file from an earlier version may hold an event trigger (`on`). Host event
+  // triggers are MCP server push events, so there is no mapping to guess.
   return 'unsupported-trigger'
 }
 
@@ -628,7 +623,7 @@ function reverseMapTrigger(trigger: unknown, recordTz: unknown): ReverseTriggerM
   const timezone = triggerTz ?? nonEmptyString(recordTz)
   if (triggerType === 'cron') {
     const cron = nonEmptyString(safeGet(record, 'cron'))
-    if (cron === undefined || parseCronExpression(cron) === undefined) {
+    if (cron === undefined || !isValidCron(cron)) {
       return 'unsupported-trigger'
     }
     if (timezone === undefined) return 'missing-timezone'
@@ -999,9 +994,8 @@ interface SyncCounters {
  * API it is a pure no-op (`status: 'host-unavailable'`) and touches nothing.
  */
 /**
- * Persist bridge mutations without clobbering concurrent scheduler runtime
- * fields or disk-only records, then notify any running scheduler on the same
- * store file so it reloads mirror markers.
+ * Persist bridge mutations without clobbering disk-only records or the run
+ * history that earlier versions saved.
  */
 function saveBridgeSchedules(
   store: ScheduleStore,
@@ -1037,7 +1031,6 @@ function saveBridgeSchedules(
     if (!localIds.has(record.id)) merged.push(structuredClone(record))
   }
   store.saveAll(merged)
-  notifyScheduleStoreChanged(store.filePath)
 }
 
 export async function syncSchedulesWithHost(
@@ -1337,10 +1330,6 @@ export async function syncSchedulesWithHost(
         error: errorText(error),
       }
     }
-  } else {
-    // Reload running schedulers even without a local write: the file itself
-    // may have been edited (e.g. a local schedule removed) before this sync.
-    notifyScheduleStoreChanged(store.filePath)
   }
 
   return { status: counts.failed > 0 ? 'partial' : 'synced', ...counts, entries }

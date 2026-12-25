@@ -56,6 +56,7 @@ import {
   restoreGitCheckpoint,
   stripPantheonFromTree,
 } from './git-checkpoint.ts'
+import { type EvidenceSource, findObservedCommand } from './observed-commands.ts'
 import { findOwnedFilesOverlap } from './owned-patterns.ts'
 import {
   buildDependencyGraph,
@@ -94,6 +95,8 @@ export interface EphemeralStepMetadata {
   reviewedSha?: string
   /** The caller landed the branch with `allowUnreviewed`. */
   mergedUnreviewed?: boolean
+  /** Result of the checks that ran on the merged files; `failed` only with `allowFailedCheck`. */
+  mergeCheck?: 'passed' | 'failed' | 'timed_out' | 'not_run'
   mergedSha?: string
   mergeTree?: string
   mergedAt?: string
@@ -121,6 +124,10 @@ export interface StepLedgerEntry {
   lastVerifiedAt: number | null
   verificationCommand?: string
   verificationExitCode?: number
+  /** `observed` when the plugin saw that command end; `declared` is the agent's word. */
+  verificationEvidence?: EvidenceSource
+  /** Agent that ran (observed) or reported (declared) the verification. */
+  verifiedBy?: string
   /** Number of `record_verification` calls (success and failure) for this step. */
   verificationAttempts?: number
   /**
@@ -622,6 +629,28 @@ export function canTransitionStepToDone(step: StepLedgerEntry): {
     }
   }
   return { allowed: true }
+}
+
+/**
+ * How `command` ended. What the plugin saw wins over the exit code the agent
+ * passes; without either, the command counts as failed.
+ */
+function commandOutcome(
+  command: string,
+  input: Readonly<Record<string, unknown>>,
+  context: unknown,
+): { exitCode: number; evidence: EvidenceSource; agent?: string } {
+  const caller = (context ?? {}) as { sessionID?: unknown; agent?: unknown }
+  const run = findObservedCommand(
+    command,
+    typeof caller.sessionID === 'string' ? caller.sessionID : undefined,
+  )
+  const agent = run?.agent ?? (typeof caller.agent === 'string' ? caller.agent : undefined)
+  return {
+    exitCode: run?.exitCode ?? (typeof input.exitCode === 'number' ? input.exitCode : 1),
+    evidence: run === undefined ? 'declared' : 'observed',
+    ...(agent === undefined ? {} : { agent }),
+  }
 }
 
 function jsonResult(payload: unknown): PantheonToolResult {
@@ -1242,7 +1271,7 @@ export function createStepLedgerTool(
     description:
       'Manage atomic Step-Ledger execution contracts with hard verification gates, Git checkpoints, bugfix reproduction tracking, and isolated sub-session step runner. ' +
       'Lifecycle: init_step | execute_step -> [record_reproduction] -> record_mutation -> record_verification -> complete_step | rollback_step | unblock_step | status. ' +
-      'Ephemeral handoff: spawn_ephemeral -> verify_ephemeral -> merge_ephemeral (preview mints a single-use MERGE- token; apply squashes it unstaged, or discard deletes the branch).',
+      'Ephemeral handoff: spawn_ephemeral -> verify_ephemeral -> merge_ephemeral (preview mints a single-use MERGE- token; apply squashes it unstaged and repeats the recorded checks, undoing the merge when one fails, or discard deletes the branch).',
     input: {
       type: 'object',
       additionalProperties: false,
@@ -1277,7 +1306,8 @@ export function createStepLedgerTool(
         agent: { type: 'string', description: 'Assigned specialist agent' },
         role: {
           type: 'string',
-          description: 'Dynamic ephemeral worker role slug (for spawn_ephemeral)',
+          description:
+            'Worker role slug for spawn_ephemeral. Built in: `challenger` tries to prove a risky plan or change wrong, `tracer` finds the cause of a failure that survived repairs; both change nothing and answer with a report.',
         },
         baseAgent: {
           type: 'string',
@@ -1297,7 +1327,8 @@ export function createStepLedgerTool(
         },
         isolateWorktree: {
           type: 'boolean',
-          description: 'Create disposable sibling git worktree for spawn_ephemeral (default true)',
+          description:
+            'Create disposable sibling git worktree for spawn_ephemeral (default true; challenger and tracer work in the project itself)',
         },
         keepWorktree: {
           type: 'boolean',
@@ -1435,6 +1466,11 @@ export function createStepLedgerTool(
           description:
             'merge_ephemeral apply: land a branch without an approved review. Only when the user asked for it; recorded on the step.',
         },
+        allowFailedCheck: {
+          type: 'boolean',
+          description:
+            'merge_ephemeral apply: keep the merge although its checks failed. Only when the user asked for it; recorded on the step.',
+        },
         commit: {
           type: 'boolean',
           description:
@@ -1525,6 +1561,7 @@ export function createStepLedgerTool(
             ...(typeof input.allowDirty === 'boolean' ? { allowDirty: input.allowDirty } : {}),
             ...(typeof input.commit === 'boolean' ? { commit: input.commit } : {}),
             ...(input.allowUnreviewed === true ? { allowUnreviewed: true } : {}),
+            ...(input.allowFailedCheck === true ? { allowFailedCheck: true } : {}),
             ...(typeof input.cascade === 'boolean' ? { cascade: input.cascade } : {}),
             ...(callerSidMerge ? { sessionID: callerSidMerge } : {}),
           })
@@ -1866,7 +1903,7 @@ export function createStepLedgerTool(
 
         if (action === 'record_reproduction') {
           const command = typeof input.command === 'string' ? input.command.trim() : ''
-          const exitCode = typeof input.exitCode === 'number' ? input.exitCode : 1
+          const { exitCode } = commandOutcome(command, input, context)
           if (!command) return jsonResult({ ok: false, error: 'command is required' })
           if (exitCode === 0) {
             return jsonResult({
@@ -2069,7 +2106,7 @@ export function createStepLedgerTool(
 
         if (action === 'record_verification') {
           const command = typeof input.command === 'string' ? input.command.trim() : ''
-          const exitCode = typeof input.exitCode === 'number' ? input.exitCode : 1
+          const { exitCode, evidence, agent: verifiedBy } = commandOutcome(command, input, context)
           const durationMs = typeof input.durationMs === 'number' ? input.durationMs : 0
           if (!command) return jsonResult({ ok: false, error: 'command is required' })
 
@@ -2078,6 +2115,9 @@ export function createStepLedgerTool(
             if (!entry) return { kind: 'missing' as const }
             entry.verificationCommand = command
             entry.verificationExitCode = exitCode
+            entry.verificationEvidence = evidence
+            if (verifiedBy === undefined) delete entry.verifiedBy
+            else entry.verifiedBy = verifiedBy
             entry.lastVerifiedAt = now
             entry.verificationAttempts = (entry.verificationAttempts ?? 0) + 1
             if (exitCode !== 0) {

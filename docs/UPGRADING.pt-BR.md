@@ -112,8 +112,20 @@ Novos jobs em segundo plano desse agente recebem apelidos como `bro-1`, não `he
   `docs/adr/`. Se você contava com um deles editando arquivos, peça a um construtor
   como `@brontes`, ou libere `edit` para esse agente nas suas `permissions`, que
   continuam valendo mais.
+- **`@iris` e `@themis` também não gravam código pelo terminal.** `@iris` roda `git`,
+  `gh` e comandos que só leem, como `head` e `grep`. `@themis` roda qualquer
+  verificação, mas não formatadores que reescrevem arquivos nem comandos do git que
+  mudam a árvore. Para dar outro programa à `@iris`, libere-o para esse agente nas suas
+  `permissions`, por exemplo `{ "action": "shell", "resource": "npm *", "effect": "allow" }`.
+- **Uma tarefa do Deepwork só conclui com prova.** Marcar `done` é recusado enquanto
+  houver dependência aberta ou critério sem evidência. Em planos novos, nenhuma tarefa
+  começa até cada objetivo do `done_when` ter uma tarefa, indicada em `covers`. Os
+  planos que você já tem seguem sem isso. Veja o
+  [Deepwork](pt-BR/guides/deepwork.md#todo-objetivo-precisa-de-uma-tarefa).
+- **O Deepwork escreve no seu idioma.** O `PLAN.md` e as mensagens seguem o idioma das
+  configurações do Pantheon, e ficam em inglês quando nada indica outro.
 - **Cada agente vê só as ferramentas do seu papel.** Imagem e vídeo ficam com
-  `@zeus` e `@aphrodite`; sessões, worktrees, agendamentos, metas, custos, presets e
+  `@zeus` e `@aphrodite`; sessões, worktrees, agendamentos, custos, presets e
   criação de agentes ficam com `@zeus`. Gravar memória fica com `@zeus` e `@iris`.
 - **As 26 skills viraram 17.** `fast-path-execution` e `auto-continue` estão em
   `agent-coordination`; `test-slicing` em `tdd-with-agents`; `verification-planning` em
@@ -123,6 +135,20 @@ Novos jobs em segundo plano desse agente recebem apelidos como `bro-1`, não `he
   OpenCode precisam dos novos. `session-goal`, `loop-engineering` e `context-compression`
   saíram: o `/goal` e a compactação do OpenCode fazem esse trabalho. Um override de
   `skill-auto-continue` não vale mais; use `skill-agent-coordination`.
+- **O que o OpenCode já faz saiu do Pantheon.**
+
+  | Removido | Use no lugar |
+  |---|---|
+  | `/pantheon-focus` (`/focus`) e as tools `goal_*` | `/goal <objetivo>`, do OpenCode |
+  | `/pantheon-model` e `pantheon_model` | `/pantheon-settings` → **Modelos**, ou `agents.<id>.model` no `opencode.json`; `opencode models` lista o catálogo |
+  | `pantheon_worktree` | As worktrees do próprio OpenCode; cada worker do Pantheon ainda ganha a sua |
+
+  Os modelos que você escolheu por agente continuam valendo. As metas salvas ficam em
+  `.pantheon/`, e o [servidor MCP](MEMORY.md#manual-session-goals) ainda as lê.
+- **Opções que não faziam nada saíram.** `background_delegation` e `platforms` no
+  `routing.yml`, e o `policy.json`, nunca foram aplicados. Agendamentos por evento (`on`)
+  nunca dispararam; eles ainda são listados, e os agendamentos cron continuam
+  sincronizando com as automações do OpenCode.
 - **Só o agente com quem você conversa pergunta a você.** Um subagente devolve a dúvida
   a quem o chamou, em geral `@zeus`, e esse agente pergunta. Aberto direto, qualquer
   agente ainda pode perguntar.
@@ -137,6 +163,13 @@ Novos jobs em segundo plano desse agente recebem apelidos como `bro-1`, não `he
   em uma conversa, e um subagente não abre outro. Use `PANTHEON_MAX_WORKERS`
   (1 a 32, ou `0` para não limitar) para mudar, e `PANTHEON_MAX_MISSION_COST_USD`
   para impedir novos acima de um custo.
+- **Trabalho recusado troca de mãos.** Depois que o `@themis` recusa dois reparos do mesmo
+  trabalho, ele vai uma vez para um worker que ainda não mexeu nele, com a causa levantada
+  antes. Se for recusado de novo, quem decide é você.
+- **A branch de um worker é testada depois de integrada.** O `merge_ephemeral` repete as
+  verificações registradas sobre os arquivos já juntos e desfaz a integração quando uma
+  falha. `PANTHEON_MERGE_CHECK=off` desliga isso, e um comando único, como `npm test`,
+  troca o que é executado.
 - **`ownedFiles` e `forbiddenFiles` são aplicados.** Um worker que edita fora dos
   seus arquivos é recusado, e dois workers não podem ter o mesmo arquivo.
 - **`pantheon_board(action="status")`** devolve `workers` no lugar de `activeJobs`.
@@ -162,8 +195,8 @@ continuar uma sessão.
 - **Nada a mudar na sua configuração.** Um `options.goal_loop` antigo, um override
   `gate-idle-todo-enforcer` e a variável `PANTHEON_TODO_ENFORCER` são ignorados.
   Você pode apagá-los. O `doctor` avisa sobre o override até lá.
-- **As tools `goal_create`, `goal_get`, `goal_update` e `goal_done` ficam.** Elas
-  registram uma meta; não continuam a sessão.
+- **As tools `goal_*`** ficaram até a 2.13. Elas registravam uma meta; não continuavam a
+  sessão.
 - Arquivos antigos `.pantheon/goals/<sessionID>.json` ficam no lugar e não são lidos.
 
 ## O piso 2.3.0

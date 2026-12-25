@@ -592,9 +592,9 @@ export const NATIVE_TOOL_GROUPS: readonly NativeToolGroup[] = Object.freeze([
   },
   {
     id: 'persistence',
-    en: 'Checkpoints & Goals',
-    pt: 'Checkpoints & Metas',
-    tools: ['context_save', 'context_get', 'goal_create', 'goal_get', 'goal_update', 'goal_done'],
+    en: 'Checkpoints',
+    pt: 'Checkpoints',
+    tools: ['context_save', 'context_get'],
   },
   {
     id: 'codemap',
@@ -614,14 +614,13 @@ export const NATIVE_TOOL_GROUPS: readonly NativeToolGroup[] = Object.freeze([
     pt: 'Orquestração & Custos',
     tools: [
       'pantheon_cost',
-      'pantheon_model',
       'pantheon_skill_search',
       'pantheon_deepwork',
       'pantheon_step_ledger',
       'pantheon_agent_forge',
       'pantheon_local_decision',
       'pantheon_review_verdict',
-      'pantheon_worktree',
+      'pantheon_pr_feedback',
       'pantheon_strategy',
       'pantheon_board',
       'pantheon_host_automations',
@@ -653,9 +652,7 @@ export const CANONICAL_SLASH_COMMANDS_REPLICA: readonly CanonicalSlashCommandRep
     { name: 'pantheon-deepwork' },
     { name: 'pantheon-teamwork', aliases: ['teamwork'] },
     { name: 'pantheon-audit', aliases: ['audit'] },
-    { name: 'pantheon-focus', aliases: ['focus'] },
     { name: 'pantheon-forge', aliases: ['forge'] },
-    { name: 'pantheon-model' },
     { name: 'pantheon-optimize' },
     { name: 'pantheon-vision' },
   ])

@@ -18,7 +18,6 @@ export const REQUIRED_CORE_MARKERS = [
   'ast_rewrite',
   'hashline_edit',
   'pantheon_step_ledger',
-  'pantheon_worktree',
   'pantheon_review_verdict',
   'detect_stack',
   'pantheon_agent_forge',

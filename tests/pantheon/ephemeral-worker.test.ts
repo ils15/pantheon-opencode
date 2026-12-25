@@ -282,6 +282,60 @@ test('resolveEphemeralArchetype maps retired v2.2 agents and v2.3 archetypes wit
   }
 })
 
+test('challenger and tracer read the project itself and deliver their final message as the report', async () => {
+  const parent = mkdtempSync(join(tmpdir(), 'pantheon-eph-report-'))
+  const repoDir = join(parent, 'app')
+  try {
+    initGitRepo(repoDir)
+    const report = `src/a.ts:12 reads the cache before it is filled. ${'Evidence. '.repeat(30)}`
+    const run = (role: string, answer: string | undefined) => {
+      const prompts: string[] = []
+      const agents: Array<string | undefined> = []
+      return spawnEphemeralWorker({
+        sessionDomain: {
+          create: async (opts?: { agent?: string }) => {
+            agents.push(opts?.agent)
+            return { id: `ses-${role}` }
+          },
+          prompt: async (input: { text: string }) => {
+            prompts.push(input.text)
+          },
+          wait: async () => {},
+          messages: async () =>
+            answer === undefined
+              ? []
+              : [
+                  { type: 'assistant', content: [{ type: 'text', text: answer }] },
+                  { type: 'assistant', content: [{ type: 'text', text: 'Done.' }] },
+                ],
+          remove: async () => {},
+        },
+        cwd: repoDir,
+        stepKey: `report-${role}-${answer ? 'yes' : 'no'}`,
+        role,
+        objective: 'Why does the list come back empty?',
+        maxTurns: 2,
+      }).then((result) => ({ result, prompts, agents }))
+    }
+    for (const role of ['challenger', 'tracer']) {
+      const { result, prompts, agents } = await run(role, report)
+      assert.equal(result.ok, true)
+      assert.equal(result.report, report.trim(), 'the words after the report do not replace it')
+      assert.equal(result.worktreeDir, undefined, 'uncommitted work must be visible')
+      assert.deepEqual(agents, ['themis'])
+      assert.equal(prompts.length, 1)
+      assert.match(prompts[0] ?? '', /Change no file/)
+      assert.doesNotMatch(prompts[0] ?? '', /record_verification/)
+      assert.equal(readStepLedger(repoDir).steps[`report-${role}-yes`]?.state, 'done')
+    }
+    const silent = await run('tracer', undefined)
+    assert.equal(silent.result.ok, false, 'no report, no result')
+    assert.equal(silent.prompts.length, 2)
+  } finally {
+    rmSync(parent, { recursive: true, force: true })
+  }
+})
+
 test('spawnEphemeralWorker preserves worktree edits to pantheon/eph/<stepKey>, writes ledger to sharedRoot, defaults maxTurns >= 5, and supports peer to handoffs', async () => {
   const parent = mkdtempSync(join(tmpdir(), 'pantheon-eph-preserve-'))
   const repoDir = join(parent, 'app')

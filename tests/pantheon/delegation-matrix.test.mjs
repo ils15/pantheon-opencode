@@ -234,10 +234,3 @@ test('brontes can only delegate to apollo (read-only exception)', () => {
   const delegates = brontesInfo.subagent_can_delegate_to || []
   assert.deepEqual(delegates, ['apollo'], 'brontes subagent_can_delegate_to must be [apollo] only')
 })
-
-// ─── background_delegation.read_only_agents ───────────────────────────
-
-test('read_only_agents includes apollo', () => {
-  const roa = routing.background_delegation?.read_only_agents || []
-  assert.ok(roa.includes('apollo'), 'read_only_agents must include apollo')
-})

@@ -2,29 +2,10 @@
  * V2 tool surface — the Pantheon tools that are self-sufficient on the
  * OpenCode V2 host, declared for `ctx.tool.transform`'s `draft.add`.
  *
- * ## Why four unconditional tools
- *
- * A V2 tool can only be served here when it needs no V1 infrastructure.
- * `hashline_edit` (pure filesystem), `pantheon_cost` (reads `opencode.db`),
- * `pantheon_model` (reads/writes `active-preset.json`), and the local-only
- * `pantheon_local_decision` selector qualify. Its execution rejects any host
- * context that does not identify Zeus.
- *
- * The `goal_*` tools are NOT built here and are not a reduction either: they
- * are file-backed (`createNativeMemoryAndPersistenceTools` in
- * `native-memory-tools.ts`, pushed below as part of that group) and need no
- * board or loop client. The old
- * `goal-tools` reduction marker is gone — the tools it claimed were missing
- * were registered all along.
- *
- * ## Four unconditional tools, up to two host-dependent ones
- *
- * The four above are always built. Two more exist on the V2 host and are
- * conditional: `vision_describe` is added here when the caller supplies a
- * vision runtime (the host model catalog), and `pantheon_bounded_read` is
- * appended by the plugin when the host exposes its permission and session APIs
- * (root Zeus sessions only). The effective count is therefore 4 unconditional
- * plus up to 2 host-dependent.
+ * A tool is served here when it needs only the filesystem, the host's own
+ * database or a runtime the caller passes in: `vision_describe` needs the host
+ * model catalog, and `pantheon_bounded_read` is appended by the plugin when the
+ * host exposes its permission and session APIs.
  *
  * ## The output declaration is mandatory
  *
@@ -36,10 +17,9 @@
  *   `def.output !== undefined` and `!('output' in result)` -> throws
  *     "Tool did not return its declared output"
  *
- * Declaring `output` and returning it are therefore one decision, not two. The
- * first branch is the historical Pantheon defect; the second is why the two
- * must move together. `V2ToolDef` makes the field required so TypeScript
- * rejects a tool that forgets it.
+ * Declaring `output` and returning it are therefore one decision, not two.
+ * `V2ToolDef` makes the field required so TypeScript rejects a tool that
+ * forgets it.
  *
  * @module pantheon/tools
  */
@@ -55,19 +35,17 @@ import { createDeepworkTool } from './deepwork/deepwork-tool.ts'
 import { createHashlineEditTool, type HashlineToolResult } from './hashline/tool.ts'
 import { type HostToolCalls, hasToolCall } from './host-capabilities.ts'
 import type { AgentForgePermissionGate, EditPermissionGate } from './host-edit-permission.ts'
-import { normalizeHostModelCatalog } from './host-model-catalog.ts'
 import { createV2JevDecisionDefinition, type V2JevDecisionRuntime } from './jev-decision-tool.ts'
 import { createV2LocalDecisionDefinition } from './local-decision-tool.ts'
-import { createModelCommand } from './model-command.ts'
 import { createNativeMemoryAndPersistenceTools } from './native-memory-tools.ts'
 import { createV2VisionTool, type V2VisionRuntime } from './native-vision.ts'
+import { createPrFeedbackTool } from './pr-feedback.ts'
 import { createReviewVerdictTool, type ReviewSyntheticSessionDomain } from './review-verdict.ts'
 import { createV2SkillSearchDefinition } from './skill-search-tool.ts'
 import { createStepLedgerTool } from './step-ledger.ts'
 import type { SubSessionDomainLike } from './step-runner.ts'
 import { createStrategyTool } from './strategy-tool.ts'
 import type { ToolContextLike } from './tool-context.ts'
-import { createWorktreeTool } from './worktree-orchestrator.ts'
 
 // ─── Contract types ─────────────────────────────────────────────────────
 
@@ -443,72 +421,6 @@ function createCostTool(hostCatalog: unknown): V2ToolDef {
   }
 }
 
-// ─── pantheon_model ─────────────────────────────────────────────────────
-
-/** JSON Schema for V2 `pantheon_model`; global scope is intentionally absent. */
-const MODEL_INPUT: Record<string, unknown> = {
-  type: 'object',
-  additionalProperties: false,
-  properties: {
-    action: {
-      type: 'string',
-      enum: ['status', 'show', 'catalog', 'set', 'reset'],
-      description: 'Operation to perform. Defaults to status when agent/model are absent.',
-    },
-    agent: { type: 'string', description: 'Agent name (one of the 8 canonical agents).' },
-    model: { type: 'string', description: 'Model in provider/model-id format; used by set.' },
-    effort: {
-      type: 'string',
-      description: 'Exact case-sensitive variant ID from the catalog. Omit for the model default.',
-    },
-    scope: {
-      type: 'string',
-      enum: ['project'],
-      description: 'Project scope only; global overrides are not supported.',
-    },
-  },
-}
-
-function createModelExecutor(
-  directory: string | undefined,
-  hostCatalog: unknown,
-): V2ToolDef['execute'] {
-  const modelCommand = createModelCommand({
-    v2Mode: true,
-    ...(directory ? { cwd: directory } : {}),
-  })
-  return async (input, context) => {
-    if (input.scope !== undefined && input.scope !== 'project') {
-      return { output: 'Error: pantheon_model is project-only; global scope is not supported.' }
-    }
-    if (Object.hasOwn(input, 'confirm') || Object.hasOwn(input, 'authorize_global')) {
-      return {
-        output:
-          'Error: pantheon_model does not accept authorization flags; global authorization is not supported by this tool.',
-      }
-    }
-    if (input.action === 'catalog') {
-      const models = normalizeHostModelCatalog(hostCatalog)
-      if (!models)
-        return { output: 'Host catalog unavailable. Reload OpenCode to refresh model discovery.' }
-      return {
-        output: JSON.stringify(
-          models.map(({ providerID, id, enabled, variants }) => ({
-            model: `${providerID}/${id}`,
-            enabled: enabled ?? 'unknown',
-            variants: variants ?? 'unknown',
-          })),
-        ),
-      }
-    }
-    const output = await modelCommand.pantheon_model.execute(
-      input as Parameters<typeof modelCommand.pantheon_model.execute>[0],
-      toolContext(context),
-    )
-    return { output }
-  }
-}
-
 // ─── Tool set ───────────────────────────────────────────────────────────
 
 /**
@@ -536,8 +448,7 @@ export interface V2ToolShadowOptions {
  * to fail validation. The protection against forgetting the field is the
  * required `output` on `V2ToolDef`, not the emptiness of this schema.
  *
- * Both `pantheon_cost` and `pantheon_model` capture the host model catalog
- * snapshot per registration. Model writes use the host project directory. The local
+ * `pantheon_cost` captures the host model catalog snapshot per registration. The local
  * selector is a per-call definition with no construction-time I/O. A fresh
  * descriptor array prevents callers from mutating another registration's
  * definitions.
@@ -675,19 +586,6 @@ export function createV2ToolDefinitions(
       execute: createHashlineEditExecutor(hostLocationDirectory, shadow.editPermission),
     },
     createCostTool(hostCatalog),
-    {
-      name: 'pantheon_model',
-      description:
-        'Use action="catalog" for the OpenCode model and variant snapshot at setup. ' +
-        'Show, set, or reset explicit per-agent project-scoped model overrides in active-preset.json. ' +
-        'Ignores static preset names and PANTHEON_MODEL_PRESET; no wizard or implicit model ' +
-        'selection. Global overrides are not read or written; future global support requires ' +
-        'separate explicit authorization. Pass action="status" to read project-scoped overrides. ' +
-        'Never writes .env or top-level model/small_model.',
-      input: MODEL_INPUT,
-      output: {},
-      execute: createModelExecutor(hostLocationDirectory, hostCatalog),
-    },
   ]
   definitions.push(
     createV2LocalDecisionDefinition({
@@ -705,7 +603,7 @@ export function createV2ToolDefinitions(
   definitions.push(...createAstTools(hostLocationDirectory, shadow.editPermission))
   definitions.push(createReviewVerdictTool(shadow.sessionDomain))
   definitions.push(createStrategyTool(hostLocationDirectory))
-  definitions.push(createWorktreeTool(hostLocationDirectory))
+  definitions.push(createPrFeedbackTool(hostLocationDirectory))
   definitions.push(createBoardTool(hostLocationDirectory))
   if (visionRuntime) definitions.push(createV2VisionTool(visionRuntime))
   if (jevRuntime) definitions.push(createV2JevDecisionDefinition(jevRuntime))

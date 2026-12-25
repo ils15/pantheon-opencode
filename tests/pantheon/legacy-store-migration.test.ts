@@ -295,11 +295,13 @@ test('migrates legacy memory.db, persistence global/project.db, checkpoints, and
     assert.equal(ctxFlat.content, 'checkpoint-from-flat-dir')
 
     // 5c. Verify migrated goals from SQLite pantheon_goals and goals.json
-    const goalSql = await runTool('goal_get', { id: 'goal-legacy-sql' })
+    const savedGoal = (id: string) =>
+      JSON.parse(readFileSync(join(pantheonDir, 'goals', `${id}.json`), 'utf8'))
+    const goalSql = savedGoal('goal-legacy-sql')
     assert.equal(goalSql.title, 'Complete native store migration')
     assert.deepEqual(goalSql.criteria, ['migrate memory.db', 'migrate project.db'])
 
-    const goalJson = await runTool('goal_get', { id: 'goal-legacy-json' })
+    const goalJson = savedGoal('goal-legacy-json')
     assert.equal(goalJson.title, 'Clean up stale vector cache')
 
     // 5d. Verify all obsolete/stale files & databases were deleted

@@ -21,13 +21,11 @@ with zero external Python dependency, automatically available in any workspace v
 `opencode plugin add pantheon-opencode` (check the live inventory in `/pantheon-settings`
 → **About**):
 
-- **Memory, context, federation & goals:** `memory_store`, `memory_recall`, `memory_search`,
-  `memory_forget`, `memory_list`, `memory_stats`, `context_save`, `context_get`, `goal_create`,
-  `goal_get`, `goal_update`, and `goal_done` — FTS5-backed persistence under `.pantheon/`
+- **Memory, context & federation:** `memory_store`, `memory_recall`, `memory_search`,
+  `memory_forget`, `memory_list`, `memory_stats`, `context_save`, and `context_get` — FTS5-backed persistence under `.pantheon/`
   that automatically shares the main repository root across linked git worktrees
   (override with `PANTHEON_ISOLATE_WORKTREE_MEMORY=1`), plus optional read-only multi-repo
-  federation (`PANTHEON_FEDERATED_REPOS` / `~/.pantheon/federation.json`). `goal_update` uses `notes`
-  to append progress entries.
+  federation (`PANTHEON_FEDERATED_REPOS` / `~/.pantheon/federation.json`).
 - **Structural codemap & AST rewriting:** `code_index`, `code_query`, `code_neighbors`,
   `ast_search`, and `ast_rewrite` — symbol/relation graph with automatic orphan pruning
   plus comment-aware AST matching/rewriting (`$VAR` / `$$$ARGS`) confined to workspace bounds.
@@ -39,13 +37,16 @@ with zero external Python dependency, automatically available in any workspace v
   [Ephemeral branch merge](#ephemeral-branch-merge)),
   `pantheon_review_verdict` (typed `@themis` verdict + bounded `ctx.session.synthetic` remediation),
   `pantheon_deepwork`, `pantheon_agent_forge` (including `detect_stack`), and `pantheon_skill_search`.
+- **Pull request feedback:** `pantheon_pr_feedback` reads the failing checks and open comments of a
+  GitHub pull request through your own `gh` login and says which agent fixes each part. It cuts each
+  log to the lines that explain the failure, keeps comments from outside the repository apart, and
+  only reads. Pushing and replying still wait for your yes.
 - **Editing, LSP diagnostics, telemetry & routing:** `hashline_edit` (workspace-confined
   relative paths + post-edit TypeScript/Pyright/stdio + pooled TCP LSP proxy via `PANTHEON_LSP_TCP_ENDPOINTS`),
-  `todowrite`/`todoread`, `pantheon_cost`, `pantheon_model`, and `pantheon_local_decision` (Zeus-only advisory selector).
+  `todowrite`/`todoread`, `pantheon_cost`, and `pantheon_local_decision` (Zeus-only advisory selector).
   `shell` is the host's own tool: Pantheon does not replace it. `hashline_edit` and
   `ast_rewrite` ask the host for `edit` permission before writing, like the native `edit`.
-- **Native worktree orchestration & commands:** `ctx.worktree.transform` (`create`, `remove`,
-  `list`) in `<project-parent>/.pantheon-worktrees/<repo>/<task>`, plus **9 server slash commands**
+- **Worktrees & commands:** each parallel worker runs in its own git worktree in `<project-parent>/.pantheon-worktrees/<repo>/<task>`, plus **7 server slash commands**
   and **4 interactive TUI commands** (`/pantheon-cockpit`, `/pantheon-artifacts`,
   `/pantheon-todo`, `/pantheon-settings`).
 - **Host-conditional tools:** `vision_describe` when the host exposes its model catalog,
@@ -212,6 +213,14 @@ is the only supported way to land that branch:
   with `review_required` when the branch was never reviewed, was blocked, or
   changed after the review. `allowUnreviewed: true` skips this when the user asks
   for it, and the step keeps `ephemeral.mergedUnreviewed: true`.
+- **The checks run again on the merged files.** `apply` repeats the verification command
+  the step recorded, plus those of the slices already merged on the same base, for up to
+  2 minutes in total. When one fails the merge is undone before any commit, the branch
+  stays, and `check_failed` carries the command and the end of its output. Only a plain
+  call to a known test, lint or type runner is repeated; anything else, a tool that is
+  not installed or a run that takes too long is reported in `check` and undoes nothing.
+  `PANTHEON_MERGE_CHECK` turns this off or names the one command to run, and
+  `allowFailedCheck: true` keeps a failing merge when the user asks for it.
 - **Preview never touches your checkout.** The trial merge runs through
   `git merge-tree --write-tree --name-only` (git ≥ 2.38); older git merges inside
   a disposable worktree at
@@ -449,16 +458,47 @@ The same object takes `read_tags`. `hashline_edit` needs a short ref on every li
 (the default) they appear in a session from its first `hashline_edit` call on; `always`
 adds them to every read, and `off` never does.
 
+### Reserve models
+
+`fallback_models`, in the same object, lists the models a session may go on with when its
+own fails. It is off until you write it, because another model is another bill.
+
+```json
+{
+  "package": "pantheon-opencode",
+  "options": {
+    "fallback_models": {
+      "zeus": ["provider-b/large", { "model": "provider-c/large", "variant": "high" }],
+      "iris": [],
+      "*": ["provider-b/small"]
+    }
+  }
+}
+```
+
+The names above are examples. A plain list serves every agent; `*` serves the agents without a list, and an
+empty list leaves that agent without a reserve.
+
+- **When it switches:** at once when the provider is out of quota, refuses the account or
+  asks for a wait over 30 seconds, and after one more try when it is busy or down. An
+  invalid request, a full context or a content filter never switches the model.
+- **Which one:** the first of your list that OpenCode can call now, leaving providers that
+  just failed for last. When none is left, OpenCode's own retry decides as before.
+- **What you see:** OpenCode marks the change in the conversation, and the Team board gets
+  an alert with the reason. `PANTHEON_MAX_MISSION_COST_USD` still applies.
+- **Going back:** after 30 minutes the session returns to its first model at the end of a
+  turn that worked, unless you picked another one meanwhile.
+
 Memory retrieval
 uses the `pantheon-memory` MCP only when an agent explicitly calls
 `memory_search`; see [Memory](MEMORY.md#recall-and-compaction-policy).
 
 ## Session goals
 
-Durable manual goals are registered as native plugin tools (`goal_create`, `goal_get`,
-`goal_update`, and `goal_done`), backed by the shared `.pantheon/` store across
-worktrees. They are granted to Zeus, scoped cleanly, and never continue a session
-automatically. See [Memory](MEMORY.md#manual-session-goals).
+Pantheon has no goal tools of its own. Use OpenCode's `/goal <objective>`; see
+[Working until a goal is met](#working-until-a-goal-is-met). Goals saved by an earlier
+version stay in `.pantheon/` and can be read through the
+[MCP server](MEMORY.md#manual-session-goals).
 
 ## Task-result guard
 

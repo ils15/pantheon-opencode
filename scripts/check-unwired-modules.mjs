@@ -25,11 +25,7 @@ export const ENTRY_POINTS = [
   'src/plugins/tui/gui/init.js',
 ]
 
-export const KNOWN_UNWIRED = [
-  // Offline image description. Its only caller was the V1 vision handler; kept,
-  // with its tests, until someone decides between wiring it to V2 and deleting it.
-  'src/pantheon/vision-local.ts',
-]
+export const KNOWN_UNWIRED = []
 
 const SOURCE = /(?<!\.d)\.(ts|tsx|mts|mjs|js)$/
 const IMPORT =

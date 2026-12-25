@@ -51,8 +51,6 @@ export interface CommandAutoroutingSuggestion {
   overrideSignal: CommandOverrideSignal | null
   /** True only for forge: the consumer MUST get explicit user confirmation first. */
   requiresConfirm: boolean
-  /** Focus only: the pin is conversation-only and non-durable. */
-  pinScope: 'conversation-only-non-durable' | null
   notice: string | null
   /** Ambiguous abstention only: data inviting the consumer to tier up via `question`. */
   suggestTierUp: boolean
@@ -60,16 +58,9 @@ export interface CommandAutoroutingSuggestion {
   autoDispatch: false
 }
 
-type DomainId = 'audit' | 'deepwork' | 'focus' | 'forge' | 'council' | 'teamwork'
+type DomainId = 'audit' | 'deepwork' | 'forge' | 'council' | 'teamwork'
 
-const DOMAIN_ORDER: readonly DomainId[] = [
-  'audit',
-  'deepwork',
-  'focus',
-  'forge',
-  'council',
-  'teamwork',
-]
+const DOMAIN_ORDER: readonly DomainId[] = ['audit', 'deepwork', 'forge', 'council', 'teamwork']
 
 interface DomainSignal {
   domain: DomainId
@@ -103,26 +94,6 @@ const SIGNALS: readonly DomainSignal[] = [
   { domain: 'deepwork', label: 'varias etapas', pattern: /\bvarias etapas\b/ },
   { domain: 'deepwork', label: 'refatoracao completa', pattern: /\brefatoracao completa\b/ },
   { domain: 'deepwork', label: 'migracao completa', pattern: /\bmigracao completa\b/ },
-  {
-    domain: 'focus',
-    label: 'pin the goal',
-    pattern: /\bpin\b.{0,40}\b(goal|objective|objetivo)\b/,
-  },
-  {
-    domain: 'focus',
-    label: 'session goal',
-    pattern: /\b(session goal|goal for this (session|conversation))\b/,
-  },
-  { domain: 'focus', label: 'stay focused', pattern: /\bstay focused\b|\bkeep focus\b/ },
-  { domain: 'focus', label: 'this conversation only', pattern: /\bthis conversation only\b/ },
-  { domain: 'focus', label: 'esta conversa', pattern: /\besta (conversa|sessao)\b/ },
-  { domain: 'focus', label: 'focar', pattern: /\bfocar\b/ },
-  { domain: 'focus', label: 'manter foco', pattern: /\bmanter (o )?foco\b/ },
-  {
-    domain: 'focus',
-    label: 'foco na sessao/conversa',
-    pattern: /\bfoco (na|nessa|nesta) (sessao|conversa)\b/,
-  },
   {
     domain: 'forge',
     label: 'forge an agent',
@@ -227,7 +198,6 @@ function baseSuggestion(
     reasons: [],
     overrideSignal: null,
     requiresConfirm: false,
-    pinScope: null,
     notice: null,
     suggestTierUp: false,
     autoDispatch: false,
@@ -374,17 +344,6 @@ function evaluate(input: CommandAutoroutingInput): CommandAutoroutingSuggestion 
         reasons,
         overrideSignal: override?.signal ?? null,
       })
-    case 'focus':
-      return baseSuggestion({
-        decision: 'suggest',
-        command: '/pantheon-focus',
-        confidence,
-        reasons,
-        overrideSignal: override?.signal ?? null,
-        pinScope: 'conversation-only-non-durable',
-        notice:
-          'Conversation-only pin: /pantheon-focus anchors this goal for this conversation only — non-durable, not saved to memory or files, and it does not survive compaction or a new session.',
-      })
     case 'forge':
       return baseSuggestion({
         decision: 'suggest',
@@ -458,7 +417,6 @@ const COMMAND_USAGE_TOKEN_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/
 
 const COMMAND_ALIAS_TO_CANONICAL: Readonly<Record<string, string>> = Object.freeze({
   teamwork: 'pantheon-teamwork',
-  focus: 'pantheon-focus',
   forge: 'pantheon-forge',
   audit: 'pantheon-audit',
 })

@@ -24,10 +24,9 @@ export const CATALOG_NAMESPACES: ReadonlyArray<{ name: string; description: stri
   {
     name: 'pantheon',
     description:
-      'Pantheon orchestration: council board, Deepwork plans, step ledger, worktrees, review verdicts, skill search, agent forge, local and Jev decisions, strategies, cost, models.',
+      'Pantheon orchestration: council board, Deepwork plans, step ledger, review verdicts, skill search, agent forge, local and Jev decisions, strategies, cost, what blocks a pull request (failing CI, open comments).',
   },
   { name: 'memory', description: 'Durable project memory: search, recall, store, forget, link.' },
-  { name: 'goal', description: 'Manual session goals: create, get, update, done.' },
   { name: 'context', description: 'Session checkpoints: save, get.' },
   { name: 'code', description: 'Code map: index symbols, query them, find callers and imports.' },
   { name: 'ast', description: 'Structural code search and rewrite by AST pattern.' },

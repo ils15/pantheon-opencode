@@ -48,6 +48,16 @@ test('plans and records stay writable for the agents that keep them', () => {
   assert.equal(effect(rulesOf('themis'), 'edit', '.pantheon/reports/x.md'), 'deny')
 })
 
+test('@iris runs git and gh, reads their output, and runs nothing else', () => {
+  const rules = rulesOf('iris')
+  for (const command of ['git status', 'gh pr list', 'head -3', 'cat', 'grep x']) {
+    assert.equal(effect(rules, 'shell', command), 'allow', command)
+  }
+  for (const command of ['node x.js', 'npm test', 'python3 -c x', 'gitx', 'sed -i s/a/b/ f']) {
+    assert.equal(effect(rules, 'shell', command), 'deny', command)
+  }
+})
+
 test('shell is denied exactly where the roster denies it', () => {
   for (const id of ids) {
     const expected = roster[id]?.permission.shell === 'deny' ? 'deny' : 'allow'
@@ -84,7 +94,6 @@ test('image and video tools stay with the agents whose prompts use them', () => 
 test('each Pantheon tool goes to the roles that use it, and every role keeps the shared ones', () => {
   const allowed = (tool: string) => ids.filter((id) => effect(rulesOf(id), tool, '*') === 'allow')
   assert.deepEqual(allowed('pantheon_agent_forge'), ['zeus'])
-  assert.deepEqual(allowed('goal_*'), ['zeus'])
   assert.deepEqual(allowed('pantheon_review_verdict').sort(), ['themis', 'zeus'])
   assert.deepEqual(allowed('memory_store').sort(), ['iris', 'zeus'])
   for (const shared of ['pantheon_board', 'pantheon_step_ledger', 'memory_search', 'code_query']) {

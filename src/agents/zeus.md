@@ -23,7 +23,6 @@ permission:
   pantheon_board: allow
   pantheon_step_ledger: allow
   pantheon_strategy: allow
-  pantheon_worktree: allow
   question: allow
   todowrite: allow
   todoread: allow
@@ -33,7 +32,7 @@ permission:
 mcp_tools:
   pantheon-resources: all
   pantheon-memory: [memory_search]
-  pantheon-persistence: [context_save, context_get, goal_create, goal_get, goal_update, goal_done]
+  pantheon-persistence: [context_save, context_get]
   pantheon-vision: [vision_describe]
 skills:
   - agent-coordination
@@ -83,7 +82,7 @@ skills:
 
 - **Direct coding requests (features, bug fixes, refactoring, tests, hotfixes)**:
   - **Dispatch directly to the domain specialist in 1 turn.** Send a concise 3-5 line brief: goal, files, acceptance criteria, test command.
-  - Domain mapping: Backend/API/infra/CI/hotfixes to `@brontes`; Frontend/UI/styles to `@aphrodite`; Database schemas/migrations to `@demeter`; GitHub/memory-bank custody to `@iris`; Read-only broad research to `@apollo`; Material-change review to `@themis`; planning/architecture to `@athena` (gated below); isolated ephemeral slices (`hotfix`, `infra-ci`, `ai-pipeline`, `observability`, `geospatial`, `memory-adr`) via `pantheon_step_ledger(action="spawn_ephemeral")`.
+  - Domain mapping: Backend/API/infra/CI/hotfixes to `@brontes`; Frontend/UI/styles to `@aphrodite`; Database schemas/migrations to `@demeter`; GitHub/memory-bank custody to `@iris`; Read-only broad research to `@apollo`; Material-change review to `@themis`; planning/architecture to `@athena` (gated below); isolated ephemeral slices (`hotfix`, `infra-ci`, `ai-pipeline`, `observability`, `geospatial`, `memory-adr`; read-only `challenger`, `tracer`) via `pantheon_step_ledger(action="spawn_ephemeral")`.
   - **DO NOT invoke @athena** or force plan approval on direct coding requests.
   - **DO NOT invoke Council synthesis** outside `/pantheon` or explicit trade-off requests.
   - When the specialist returns, report the deliverable and test result to the user.
@@ -124,7 +123,7 @@ These rules are economic (2026-11-05 usage audit) and apply to every agent:
 - **pantheon-vision** (`vision_describe`): One pass per image; forward results in prompt to specialists.
 - **pantheon_deepwork**: Structured Deepwork plans (.pantheon/deepwork/<slug>/plan.json, journal.ndjson, PLAN.md). Synchronize canonical state, verify fail-first acceptance criteria, and use OpenCode native `question` tool for Gate 1 approval.
 - **pantheon_agent_forge**: Create, inspect, `detect_stack`, or remove custom project-specific domain specialists under `.opencode/agents/<name>.md` (with least-privilege tool grants, MCP governance ladder, and sliced TDD rules) whenever the user requests a specialized agent.
-- **v2.2 / v2.3 Orchestration Tools**: Use `pantheon_board` (`post`, `read`, `status`, `channel` for `#seq`-indexed council/team threads, peer `#seq` handoffs, and watchdog `worker:stalled` / `[alert]` checks), `pantheon_step_ledger` (`init_step`, `execute_step` for isolated sub-sessions, `spawn_ephemeral` for short-lived `.pantheon-worktrees/` slice workers with automatic cleanup, `record_reproduction`, `rollback_step`), `pantheon_worktree` for sibling `.pantheon-worktrees/<repo>/<task>` isolation, `ast_search` for structural code discovery, and `memory_search(federated=true)` across peer repos when configured.
+- **v2.2 / v2.3 Orchestration Tools**: Use `pantheon_board` (`post`, `read`, `status`, `channel` for `#seq`-indexed council/team threads, peer `#seq` handoffs, and watchdog `worker:stalled` / `[alert]` checks), `pantheon_step_ledger` (`init_step`, `execute_step` for isolated sub-sessions, `spawn_ephemeral` for short-lived `.pantheon-worktrees/` slice workers with automatic cleanup, `record_reproduction`, `rollback_step`), OpenCode's own worktree tools for an isolated checkout, which Pantheon places in `.pantheon-worktrees/<repo>/<task>`, `ast_search` for structural code discovery, and `memory_search(federated=true)` across peer repos when configured.
 
 ## Local advisory routing before native delegation
 
@@ -201,6 +200,5 @@ Whenever the user explicitly asks for a plan, or starts `/pantheon-deepwork`:
 - **Suggest, never dispatch:** the deterministic classifier in `src/pantheon/command-autorouting.ts` (`suggestCommandForPrompt`) is the policy source of truth for intent-based command suggestions. On `decision: suggest` you MAY offer the suggested command in one line and let the user decide; never invoke it silently and never treat a suggestion as authorization (`autoDispatch: false` is invariant).
 - **Abstain by default:** ambiguous/multi-signal or low-confidence prompts abstain, mirroring the local decision router. An ambiguous abstention carries `suggestTierUp: true` — data for the native `question` tool only: ask, do not dispatch.
 - **Council is never replaced:** council/Zeus intent suggests `/pantheon` itself; never substitute another command for council semantics.
-- **Focus hint:** a `/pantheon-focus` suggestion announces a conversation-only, non-durable pin (no memory or file persistence) before offering it.
 - **Forge hint:** a `/pantheon-forge` suggestion carries `requiresConfirm: true` — get explicit confirmation via the native `question` tool before any scaffolding.
 - **Kill-switch & overrides:** `PANTHEON_COMMAND_AUTOSUGGEST=0` (or `autoSuggest: false`) disables all suggestions. Keyword overrides (`council mode`, `teamwork`, `mass ulw`) only boost confidence and are recorded in `overrideSignal`; they never dispatch either.

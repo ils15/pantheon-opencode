@@ -339,6 +339,43 @@ function extractSubshellCommand(cmdLower: string, args: readonly ShellToken[]): 
   return undefined
 }
 
+const WRAPPERS = new Set(['env', 'command', 'sudo', 'nohup', 'time', 'exec', 'nice'])
+
+/** Drop `NAME=value` prefixes and wrappers such as `env` that run what follows. */
+function unwrapCommand(words: readonly ShellToken[]): readonly ShellToken[] {
+  let i = 0
+  while (i < words.length) {
+    const value = words[i]?.value ?? ''
+    const wrapper = WRAPPERS.has(value.split('/').pop() ?? value)
+    if (!wrapper && !/^[A-Za-z_]\w*=/.test(value)) break
+    i++
+    if (wrapper) while (i < words.length && (words[i]?.value ?? '').startsWith('-')) i++
+  }
+  return words.slice(i)
+}
+
+/** Every simple command in `command`, as words, with `sh -c '…'` opened up. */
+export function listShellCommands(command: string): string[][] {
+  const out: string[][] = []
+  for (const segment of splitSegments(tokenizeShellCommand(command))) {
+    const plain = segment.filter(
+      (token, i) => token.kind === 'word' && segment[i - 1]?.kind !== 'redir',
+    )
+    const [head, ...args] = unwrapCommand(plain)
+    if (head === undefined) continue
+    const name = head.value.split('/').pop() ?? head.value
+    const nested = extractSubshellCommand(name.toLowerCase(), args)
+    if (nested !== undefined) out.push(...listShellCommands(nested))
+    else out.push([name, ...args.map((arg) => arg.value)])
+  }
+  return out
+}
+
+/** `dd of=…` names its output in an operand. */
+function extractDdTargets(args: readonly ShellToken[]): string[] {
+  return args.flatMap((arg) => (arg.value.startsWith('of=') ? [arg.value.slice(3)] : []))
+}
+
 /**
  * Extract file paths that a POSIX, PowerShell, or cmd command may write/modify/delete.
  */
@@ -364,11 +401,10 @@ export function extractShellWriteTargets(command: string): string[] {
       words.push(tok)
     }
 
-    const head = words[0]
+    const [head, ...args] = unwrapCommand(words)
     if (!head) continue
     const cmdBase = head.value.split('/').pop() ?? head.value
     const cmdLower = cmdBase.toLowerCase()
-    const args = words.slice(1)
 
     const nested = extractSubshellCommand(cmdLower, args)
     if (nested !== undefined) {
@@ -380,7 +416,11 @@ export function extractShellWriteTargets(command: string): string[] {
       rawTargets.push(...extractPositionalTargets(args, new Set()))
     } else if (cmdLower === 'sed') {
       rawTargets.push(...extractSedInPlaceTargets(args))
-    } else if (cmdLower === 'cp' || cmdLower === 'mv') {
+    } else if (cmdLower === 'dd') {
+      rawTargets.push(...extractDdTargets(args))
+    } else if (cmdLower === 'truncate') {
+      rawTargets.push(...extractPositionalTargets(args, new Set(['-s', '--size', '-r'])))
+    } else if (['cp', 'mv', 'install', 'ln'].includes(cmdLower)) {
       rawTargets.push(...extractCopyOrMoveTargets(cmdLower, args))
     } else if (cmdLower === 'rm' || cmdLower === 'unlink') {
       rawTargets.push(...extractPositionalTargets(args, new Set()))

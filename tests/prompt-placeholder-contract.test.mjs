@@ -24,9 +24,7 @@ test('manual prompt templates use only named uppercase placeholders', () => {
 
 test('native command argument expansion is limited to documented OpenCode variables', () => {
   const command = readFileSync(join(COMMANDS_DIR, 'pantheon.md'), 'utf8')
-  const focus = readFileSync(join(COMMANDS_DIR, 'pantheon-focus.md'), 'utf8')
   assert.match(command, /\$ARGUMENTS/)
-  assert.match(focus, /\$ARGUMENTS/)
   for (const filename of readdirSync(COMMANDS_DIR).filter((name) => name.endsWith('.md'))) {
     const content = readFileSync(join(COMMANDS_DIR, filename), 'utf8')
     assert.doesNotMatch(

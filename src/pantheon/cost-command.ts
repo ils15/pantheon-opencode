@@ -841,9 +841,10 @@ function diagnoseUnreadableLedger(query: CostQuery, days: number): string | unde
     !(query.byModel ?? []).some((row) => row.tokensCacheRead !== 0 || row.tokensCacheWrite !== 0)
   ) {
     return (
-      `no readable token source: ${assistantRows} assistant row(s) were found in ${tables} ` +
-      'but none carried both an attributable agent and a token payload, so no usage can be ' +
-      'attributed. This is an unrecognised ledger layout, not an empty one.'
+      `no readable token source yet: ${assistantRows} assistant answer(s) in ${tables} have no tokens recorded. ` +
+      'OpenCode writes them when an answer ends, so in the first answer of a new history there is ' +
+      'nothing to add up: ask again after it. If this persists, the ledger layout is one this ' +
+      'build does not read.'
     )
   }
   return undefined

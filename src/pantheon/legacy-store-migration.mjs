@@ -1999,15 +1999,17 @@ const CANONICAL_COMMAND_MD_FILES = Object.freeze([
   'pantheon-audit.md',
   'pantheon-consolidate.md',
   'pantheon-deepwork.md',
-  'pantheon-focus.md',
   'pantheon-forge.md',
-  'pantheon-model.md',
   'pantheon-optimize.md',
   'pantheon-vision.md',
 ])
 
 // TUI-only/legacy command copies that the V2 server transform no longer ships.
-const OBSOLETE_COMMAND_MD_FILES = Object.freeze(['pantheon-settings.md'])
+const OBSOLETE_COMMAND_MD_FILES = Object.freeze([
+  'pantheon-focus.md',
+  'pantheon-model.md',
+  'pantheon-settings.md',
+])
 
 const CANONICAL_SKILL_IDS = Object.freeze([
   'agent-coordination',

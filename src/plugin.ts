@@ -2,23 +2,21 @@
  * Pantheon V2 Plugin — full orchestration plugin for OpenCode V2.
  *
  * Registers:
- * - 4 unconditional self-sufficient tools via V2 tool.transform (hashline_edit,
- *   pantheon_cost, pantheon_model, pantheon_local_decision) plus up to 2 host-dependent ones: native
+ * - 3 unconditional self-sufficient tools via V2 tool.transform (hashline_edit,
+ *   pantheon_cost, pantheon_local_decision) plus up to 2 host-dependent ones: native
  *   `vision_describe` when the host exposes the V2 model catalog (it resolves
  *   OpenCode Zen auth and sends images directly to the selected multimodal
  *   model), and `pantheon_bounded_read` when the host exposes its permission
  *   and session APIs (root Zeus sessions only).
  *   `pantheon_local_decision` is advisory and rejects execution unless the
  *   host tool context identifies the caller as Zeus.
- *   The file-backed `goal_*` tools need no V1 infrastructure and ARE part of
- *   this surface (`src/pantheon/native-memory-tools.ts`).
  * - 4 event subscriptions (session.created, deleted, error, compacted)
  * - Session hooks (prompt, context, compaction), plus the feature-detected
  *   OpenCode 2.6 `experimental.step` single step-hook adapter (B2)
  * - A tool `execute.before` hook that ENFORCES read-only sessions: the agent
  *   arrives on the host's event, a read-only agent (apollo/gaia) registers its
  *   session, and the shared `createEnforcementGuard` throws to deny
- *   `hashline_edit` / `pantheon_model` / `edit` / `write` / `bash` / `task`.
+ *   `hashline_edit` / `edit` / `write` / `bash` / `task`.
  *   See `registerV2ToolHooks`.
  * - The SAME `execute.before` hook runs scripts/hooks/scan-secrets.sh over the
  *   tool input and throws on exit 2 (high-confidence token match). This is the
@@ -127,6 +125,7 @@ import {
 } from './pantheon/approval-form.ts'
 import { evaluateAutoPermission, shellCallDenial } from './pantheon/auto-permissions.ts'
 import { type EffectiveOverrides, mergeOverrides } from './pantheon/behavior-overrides.ts'
+import { appendBoardMessage } from './pantheon/board-messages.ts'
 import {
   BOUNDED_READ_TOOL,
   createV2BoundedReadTool,
@@ -253,6 +252,13 @@ import {
 import { DECISION_EGRESS_ACTION } from './pantheon/local-decision-egress-gate.ts'
 import { applyDecisionRouterToPrompt } from './pantheon/local-decision-prompt.ts'
 import {
+  createModelFailover,
+  describeSwitch,
+  type FailedAttempt,
+  type ReserveModel,
+  resolveReserveModels,
+} from './pantheon/model-failover.ts'
+import {
   applyModelOverride,
   applyModelOverrides,
   type ModelOverride,
@@ -260,6 +266,7 @@ import {
 } from './pantheon/model-overrides.ts'
 import type { NativeDecisionRequest } from './pantheon/native-decisions.ts'
 import { buildV2VisionPromptContext, type V2VisionRuntime } from './pantheon/native-vision.ts'
+import { observeShellResult } from './pantheon/observed-commands.ts'
 import { buildPlaybookContextBlock } from './pantheon/playbook-loop.ts'
 import {
   createProjectAgentTargetPredicate,
@@ -269,6 +276,8 @@ import { buildPrefixCachedPrompt } from './pantheon/prompt-cache-order.ts'
 import { evaluateReproductionGate } from './pantheon/reproduction-gate.ts'
 import { rolePermissionRules } from './pantheon/role-permissions.ts'
 import { createV2ShellHooks, type V2ShellRunner } from './pantheon/shell-hooks.ts'
+import { assertRoleShellCall } from './pantheon/shell-role-guard.ts'
+import { appendResultNotice, createShellTreeWatch } from './pantheon/shell-tree-watch.ts'
 import { checkShellWriteLease } from './pantheon/shell-write-guard.ts'
 import { extractSkillMetadata, scanInstalledSkills } from './pantheon/skill-search-tool.ts'
 import {
@@ -458,6 +467,7 @@ interface V2SessionDomain {
   hook?: (name: string, handler: (event: unknown) => void | Promise<void>) => Promise<unknown>
   get?: (input: { sessionID: string }) => Promise<unknown>
   synthetic?: (input: { sessionID: string; text: string; agent?: string }) => Promise<unknown>
+  switchModel?: (input: { sessionID: string; model: ReserveModel }) => Promise<unknown>
   /** OpenCode 2.6+ structured approvals; absent on older hosts, always checked. */
   form?: HostFormApi
   /** OpenCode 2.6+ native stop path; preferred over `abort` when present. */
@@ -1096,19 +1106,9 @@ const CANONICAL_SLASH_COMMANDS: ReadonlyArray<{
     aliases: ['audit'],
   },
   {
-    name: 'pantheon-focus',
-    description: 'Manage persistent session goals and focus boundaries across compactions',
-    aliases: ['focus'],
-  },
-  {
     name: 'pantheon-forge',
     description: 'Interactive wizard to detect repository stacks and forge tailored specialists',
     aliases: ['forge'],
-  },
-  {
-    name: 'pantheon-model',
-    description:
-      'Inspect or configure per-agent model overrides in active-preset.json (deprecated front-end — prefer /pantheon-settings Models tab or the pantheon_model tool; this command still works)',
   },
   {
     name: 'pantheon-optimize',
@@ -2000,6 +2000,7 @@ function observeWorkerEvent(event: V2SessionEvent): void {
       return
     }
     case 'session.execution.succeeded':
+      for (const failover of modelFailovers) void failover.onSuccess(sessionID)
       endWorkerSession(sessionID, false)
       return
     case 'session.execution.failed':
@@ -2008,6 +2009,7 @@ function observeWorkerEvent(event: V2SessionEvent): void {
       return
     case 'session.deleted':
       endWorkerSession(sessionID, true)
+      for (const failover of modelFailovers) failover.forget(sessionID)
       forgetMission(sessionID)
       return
     default:
@@ -2321,6 +2323,69 @@ export function limitChildRequest(
   )
 }
 
+/** One per open workspace; each knows only the sessions it switched. */
+const modelFailovers = new Set<ReturnType<typeof createModelFailover>>()
+
+/**
+ * Reserve models: registered only when the user listed some in the plugin option
+ * `fallback_models`, because another model means another bill.
+ */
+async function registerModelFailover(
+  context: PluginContext,
+  session: V2SessionDomain | undefined,
+  lifecycle?: V2InstanceLifecycle,
+): Promise<void> {
+  const { reserves, invalid } = resolveReserveModels(context.options)
+  const tell = (tag: 'alert' | 'note', text: string): void => {
+    void appendBoardMessage(activeHostWorkspaceDir ?? process.cwd(), {
+      channel: 'team',
+      threadId: 'models',
+      from: 'watchdog',
+      to: ['zeus'],
+      tag,
+      body: `[${tag}] ${text}`,
+    }).catch(() => {})
+  }
+  if (invalid.length > 0) {
+    tell('alert', `fallback_models ignored ${invalid.join(', ')}: write "provider/model".`)
+  }
+  if (!reserves) return
+  const { hook, switchModel } = session ?? {}
+  if (!session || typeof hook !== 'function' || typeof switchModel !== 'function') {
+    markUnsupported('model-failover')
+    return
+  }
+  const failover = createModelFailover({
+    reserves,
+    switchModel: (input) => switchModel.call(session, input),
+    currentModel: async (sessionID) => {
+      const info = (await session.get?.({ sessionID })) as
+        | { model?: ReserveModel; data?: { model?: ReserveModel } }
+        | null
+        | undefined
+      return info?.model ?? info?.data?.model
+    },
+    availableModels: async () => {
+      const catalog = await readHostModelCatalog(context)
+      return catalog && catalog.length > 0
+        ? catalog.filter((model) => model.enabled !== false)
+        : undefined
+    },
+    onSwitch: (change) => tell(change.restored ? 'note' : 'alert', describeSwitch(change)),
+  })
+  try {
+    const registration = await hook.call(session, 'retry', async (event: unknown) => {
+      if (lifecycle?.isDisposed()) return
+      await failover.onRetry(event as FailedAttempt)
+    })
+    lifecycle?.trackRegistration(registration)
+    modelFailovers.add(failover)
+    lifecycle?.trackCleanup(() => modelFailovers.delete(failover))
+  } catch {
+    markUnsupported('model-failover')
+  }
+}
+
 /**
  * Register session hooks via V2 ctx.session.hook.
  *
@@ -2352,6 +2417,8 @@ async function registerV2SessionHooks(
   const prunerConfig = resolveContextPrunerConfig(context.options)
 
   let registered = false
+
+  await registerModelFailover(context, sessionCtx, lifecycle)
 
   try {
     // "context" hook — inject routing policy + compaction state
@@ -2835,7 +2902,7 @@ interface V2ToolExecuteBeforeEvent {
  *
  * The same factory, the same `DEFAULT_BLOCKED_TOOLS` and the same read-only set
  * that V1 uses, so the two surfaces cannot drift on what counts as a mutating
- * tool — `hashline_edit` and `pantheon_model` are denied here for exactly the
+ * tool — `hashline_edit` is denied here for exactly the
  * reason they are denied in V1.
  *
  * Deliberately NOT passed `getSessionAgent` / `isRootSession` / `isChildSession`.
@@ -3102,6 +3169,13 @@ async function registerV2ToolHooks(
   // two registration paths stay consistent.
   const resolveGuardPath = createGuardPathResolver(host.location?.directory || process.cwd())
 
+  const roleEditGate = createEditPermissionGate(
+    typeof host.permission?.assert === 'function'
+      ? host.permission.assert.bind(host.permission)
+      : undefined,
+  )
+  const shellTreeWatch = createShellTreeWatch()
+
   let registered = false
   let beforeRegistered = false
 
@@ -3241,7 +3315,7 @@ async function registerV2ToolHooks(
             // back as `fallthrough` and the existing `question` handoff below
             // runs unchanged. Only an explicit affirmative answer approves.
             const gFormResult =
-              gSessionID !== '' && gHash !== ''
+              gSessionID !== '' && gSessionID === ownSessionID && gHash !== ''
                 ? await requestApprovalViaForm(host, {
                     sessionID: gSessionID,
                     actionHash: gHash,
@@ -3254,11 +3328,17 @@ async function registerV2ToolHooks(
                       : {}),
                   })
                 : undefined
-            if (gFormResult !== undefined && gFormResult.fallthrough === false) {
+            // Nobody answered the window in time: ask in the conversation instead.
+            if (
+              gFormResult !== undefined &&
+              gFormResult.fallthrough === false &&
+              gFormResult.decision !== 'timeout'
+            ) {
               if (!isApprovedFormDecision(gFormResult)) {
                 throw new Error(
-                  `[guardrail] approval was not granted in the host form ` +
-                    `(${gFormResult.decision}): ${guardrailVerdict.message ?? 'edit blocked'}`,
+                  `[guardrail] the user did not allow this edit (${gFormResult.decision}): ` +
+                    `${guardrailVerdict.pattern} in "${guardrailVerdict.targetPath}". Do not ask again ` +
+                    'or work around it: fix the violation in the code, or leave it and say so.',
                 )
               }
               const resolved = resolveApprovalAnswer(gSessionID, gHash)
@@ -3311,11 +3391,33 @@ async function registerV2ToolHooks(
             typeof rawCommand === 'string' ? rawCommand : '',
           )
           if (shellDenial !== undefined) throw new Error(shellDenial)
+          const shellAgent = normalizeDelegationAgent(agent) ?? ''
+          const shellCall = (event ?? {}) as { id?: unknown; messageID?: unknown }
+          const shellRoot = activeHostWorkspaceDir ?? process.cwd()
+          await assertRoleShellCall({
+            agent: shellAgent,
+            command: typeof rawCommand === 'string' ? rawCommand : '',
+            workdir: shellArgs.workdir,
+            baseDir: shellRoot,
+            context: {
+              sessionID: input.sessionID,
+              messageID: shellCall.messageID,
+              id: shellCall.id,
+              agent,
+            },
+            gate: roleEditGate,
+          })
           if (typeof rawCommand === 'string' && rawCommand.trim() !== '') {
             const shellLeaseVerdict = checkShellWriteLease(input.sessionID, rawCommand)
             if (!shellLeaseVerdict.allowed) {
               throw new Error(shellLeaseVerdict.reason ?? 'File lease violation')
             }
+            await shellTreeWatch.before({
+              callID: typeof shellCall.id === 'string' ? shellCall.id : '',
+              sessionID: input.sessionID,
+              agent: shellAgent,
+              rootDir: shellRoot,
+            })
           }
         }
         const boundedReadOrigin = boundedReadOrigins?.capture(event)
@@ -3396,7 +3498,7 @@ async function registerV2ToolHooks(
               // below byte-for-byte. Never echo the tool input (may hold the
               // flagged secret); only the tool name and risk score are shown.
               const j1FormResult =
-                sessionID !== ''
+                sessionID !== '' && sessionID === ownSessionID
                   ? await requestApprovalViaForm(host, {
                       sessionID,
                       actionHash: inputHash,
@@ -3410,7 +3512,11 @@ async function registerV2ToolHooks(
                       ...(typeof enforceEvent.tool === 'string' ? { tool: enforceEvent.tool } : {}),
                     })
                   : undefined
-              if (j1FormResult !== undefined && j1FormResult.fallthrough === false) {
+              if (
+                j1FormResult !== undefined &&
+                j1FormResult.fallthrough === false &&
+                j1FormResult.decision !== 'timeout'
+              ) {
                 if (isApprovedFormDecision(j1FormResult)) {
                   const resolved = resolveApprovalAnswer(sessionID, inputHash)
                   if (resolved.allowed) {
@@ -3545,7 +3651,16 @@ async function registerV2ToolHooks(
         } catch {
           // The minter is best-effort; a parse failure just means no approval (fail-closed).
         }
+        observeShellResult(event)
         await v2ExecuteAfter(event)
+        const finished = (event ?? {}) as { id?: unknown; sessionID?: unknown }
+        if (typeof finished.id === 'string' && typeof finished.sessionID === 'string') {
+          const notice = await shellTreeWatch.after({
+            callID: finished.id,
+            sessionID: finished.sessionID,
+          })
+          if (notice !== undefined) appendResultNotice(event, notice)
+        }
         // Formatter + delegation audit STOP (#266). Awaited for the same
         // reason V1 awaits it: the log record should exist before the tool
         // result is surfaced. Failures are swallowed inside the module.

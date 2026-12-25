@@ -35,4 +35,4 @@ Zeus tracks active sessions with a `task_id` per delegation:
 | brontes | ses_abc123 | 4 files | 15 min |
 | aphrodite | ses_def456 | 3 files | 15 min |
 
-When `session_max: 2` is set in routing.yml, Zeus keeps the last 2 sessions for that agent and discards older ones. This prevents stale context from accumulating.
+Keep the last 2 sessions of an agent and discard older ones. This prevents stale context from accumulating.

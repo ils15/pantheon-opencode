@@ -83,6 +83,7 @@ Model precedence and the degradation chain are in [MCP](../MCP.md#pantheon-visio
 |---|---|---|
 | `PANTHEON_MAX_WORKERS` | `4` | Workers one conversation can have running at the same time, native subagents included. From `1` to `32`; `0` removes the limit. Anything else falls back to the default. |
 | `PANTHEON_MAX_MISSION_COST_USD` | unset (no ceiling) | Once the conversation and its workers have cost this much, no new worker starts. Uses the cost OpenCode reports; when it reports none, the cost is unknown and nothing is blocked. Running workers are not stopped. |
+| `PANTHEON_MERGE_CHECK` | `auto` | What runs after `merge_ephemeral` lands a worker branch. `auto` repeats the checks the steps recorded; `off` runs nothing; any other value is the one command to run, without pipes or `&&`. |
 
 A worker never starts another worker. That limit is fixed.
 

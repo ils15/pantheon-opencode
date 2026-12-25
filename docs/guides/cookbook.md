@@ -169,7 +169,7 @@ or directly:
 
 ---
 
-## Recipe 10: Council Arbitration, Strategic Deepwork & Teamwork (`/pantheon`, `/pantheon-deepwork`, `/pantheon-teamwork`, `pantheon_worktree`)
+## Recipe 10: Council Arbitration, Strategic Deepwork & Teamwork (`/pantheon`, `/pantheon-deepwork`, `/pantheon-teamwork`)
 
 **Scenarios:** Arbitrate high-stakes design trade-offs or execute multi-phase refactors safely in isolated git worktrees.
 
@@ -180,7 +180,7 @@ or directly:
 
 **Deepwork + Worktree prompt:**
 ```text
-/pantheon-deepwork Migrate session authentication to rotating refresh tokens using pantheon_worktree isolation and Deepwork checkpoints.
+/pantheon-deepwork Migrate session authentication to rotating refresh tokens in isolated worktrees with Deepwork checkpoints.
 ```
 
 **Teamwork prompt:**
@@ -189,46 +189,42 @@ or directly:
 ```
 
 **How it runs:**
-- Parallel tasks isolate cleanly inside `<project-parent>/.pantheon-worktrees/<repo>/<task>` via `pantheon_worktree` and `ctx.worktree.transform`.
+- Parallel tasks isolate cleanly inside `<project-parent>/.pantheon-worktrees/<repo>/<task>`.
 - Linked git worktrees automatically share the primary repository's `.pantheon/` knowledge store (`PANTHEON_ISOLATE_WORKTREE_MEMORY=1` opts out).
 - Plan artifacts save to `.pantheon/deepwork/<slug>/PLAN.md` and remain clickable directly from the Home/Sidebar links.
 - **`/pantheon-teamwork`** (or `/teamwork`) — one objective with independent parts: an interview when something is unclear, one `pantheon_deepwork` plan, up to four isolated workers on different files, a review per branch and a merge that refuses unreviewed commits.
-- **Command autorouting (advisory only)** — the prompt hook may append a one-line suggestion when a prompt clearly fits one domain (e.g. `/pantheon-audit`, alias `/audit`); it never dispatches silently, ambiguous prompts abstain, and the short aliases (`/teamwork`, `/audit`, `/focus`, `/forge`) resolve to their canonical commands. Disable all suggestions at runtime with `PANTHEON_COMMAND_AUTOSUGGEST=0` (`0`/`false`/`off`/`no`). Slash invocations bump a bounded in-memory usage counter keyed by canonical name only (`/teamwork` counts as `/pantheon-teamwork`; arguments and prompt text are never recorded, and nothing is persisted).
+- **Command autorouting (advisory only)** — the prompt hook may append a one-line suggestion when a prompt clearly fits one domain (e.g. `/pantheon-audit`, alias `/audit`); it never dispatches silently, ambiguous prompts abstain, and the short aliases (`/teamwork`, `/audit`, `/forge`) resolve to their canonical commands. Disable all suggestions at runtime with `PANTHEON_COMMAND_AUTOSUGGEST=0` (`0`/`false`/`off`/`no`). Slash invocations bump a bounded in-memory usage counter keyed by canonical name only (`/teamwork` counts as `/pantheon-teamwork`; arguments and prompt text are never recorded, and nothing is persisted).
 
 ---
 
-## Recipe 11: Persistent Memory, Focus & Cross-Repo Federation (`/pantheon-focus`, `/pantheon-optimize --consolidate`)
+## Recipe 11: Persistent Memory & Cross-Repo Federation (`/pantheon-optimize --consolidate`)
 
 **Scenario:** Keep goals sharp across compactions and search architectural decisions stored in peer repositories.
 
 **Commands & Tools:**
-- **`/pantheon-focus`** (or `/focus`) — inspect or update durable session goals (`goal_create`, `goal_get`, `goal_update`, `goal_done`).
+- **`/goal <objective>`** — OpenCode's own command: keeps the session working until the objective is met.
 - **`/pantheon-optimize --consolidate`** — delegate to `@iris` to compact, deduplicate, and merge local `node:sqlite` FTS5 memory entries.
 - **`memory_search` with federation** — set `PANTHEON_FEDERATED_REPOS` or `~/.pantheon/federation.json` so `memory_search(federated=true)` queries peer `.pantheon/memory/memory.db` stores strictly read-only.
 - **Semantic search (optional)** — finds entries that share no word with the query. It sends memory text to a provider, so it is off until you set two variables: see [Memory](../MEMORY.md#optional-semantic-search).
 
 ---
 
-## Recipe 12: Custom Stack Specialists, Model Overrides & Pruning (`/pantheon-forge`, `/pantheon-model`, `/pantheon-optimize`)
+## Recipe 12: Custom Stack Specialists, Model Overrides & Pruning (`/pantheon-forge`, `/pantheon-optimize`)
 
 **Scenario:** Tailor project agents to your exact stack (`Node`, `Python`, `Rust`, `Go`), tune per-agent models, or prune stale artifacts.
 
 **Commands:**
 - **`/pantheon-forge`** (or `/forge`) — runs `detect_stack` (`package.json`, `pyproject.toml`, `requirements.txt`, `Cargo.toml`, `go.mod`) and scaffolds specialized agents into `.opencode/agents/` via `pantheon_agent_forge`.
-- **`/pantheon-model`** — prefer the **Preset** tab in `/pantheon-settings` for suggestions or the `pantheon_model` tool for the full catalog.
+- **`/pantheon-settings` → Models** — picks a model per agent for this project.
 - **`/pantheon-optimize`** — analyze and prune stale Deepwork artifacts, leftover worktrees, context overhead, and duplicate memories (`--consolidate`).
 
-**Choosing a V2 model.** Call `pantheon_model` separately for each input. The first reads the OpenCode catalog. In the second, substitute the exact model and variant IDs from your host.
+**A model outside the list.** Run `opencode models` to see everything your host offers, then set it in `opencode.json`:
 
 ```json
-{ "action": "catalog" }
+{ "agents": { "aphrodite": { "model": "lab/team/community-v1:Q4_K_M" } } }
 ```
 
-```json
-{ "action": "set", "agent": "aphrodite", "model": "lab/team/community-v1:Q4_K_M", "effort": "customFast" }
-```
-
-Omit `effort` for models without variants. Reload project configuration and inspect `action: "status"`. To undo, use `action: "reset"` with the same agent and reload. Status reports the saved configuration. See [route validation](../ROUTE-VALIDATION.md) for availability checks before dispatch.
+Reload the configuration to apply it. See [route validation](../ROUTE-VALIDATION.md) for availability checks before dispatch.
 
 ---
 
@@ -300,5 +296,5 @@ PANTHEON_NON_INTERACTIVE=1 opencode run --standalone --format json --auto \
 
 | Surface | Commands |
 |---|---|
-| **Server Commands** | `/pantheon`, `/pantheon-deepwork`, `/pantheon-teamwork`, `/pantheon-audit`, `/pantheon-focus`, `/pantheon-forge`, `/pantheon-model`, `/pantheon-optimize`, `/pantheon-vision` |
+| **Server Commands** | `/pantheon`, `/pantheon-deepwork`, `/pantheon-teamwork`, `/pantheon-audit`, `/pantheon-forge`, `/pantheon-optimize`, `/pantheon-vision` |
 | **TUI Commands** | `/pantheon-cockpit`, `/pantheon-artifacts`, `/pantheon-todo`, `/pantheon-settings` |

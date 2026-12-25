@@ -60,8 +60,10 @@ Usage:  --resume <slug> | --status <slug> | --list
 ### Native OpenCode Gates & Acceptance
 
 - **Approval Gate (Gate 1):** Uses OpenCode native `question` tool to prompt user approval directly in chat.
-- **Fail-First Acceptance:** Every task defines concrete acceptance criteria (`kind: test|command|file|manual`, `fails_now: true`). Verification is recorded with execution proof receipts.
-- **Deepwork Tool:** Managed natively via `pantheon_deepwork` tool (`init`, `status`, `update_task`, `verify_acceptance`, `resolve_decision`, `list`).
+- **Fail-First Acceptance:** Every task defines concrete acceptance criteria (`kind: test|command|file|manual`, `fails_now: true`). Record each one with `verify_acceptance` and the exact `command` you ran: Pantheon marks what it saw run as observed and the rest as declared.
+- **Deepwork Tool:** Managed natively via `pantheon_deepwork` tool (`init`, `status`, `update_task`, `verify_acceptance`, `resolve_decision`, `add_tasks`, `list`).
+- **Goals need tasks:** list in each task's `covers` the `done_when` goals it delivers (`G1` is the first). No task starts while a goal has none.
+- **Done needs proof:** a task is done when its dependencies are done and every criterion has evidence. The last `verify_acceptance` marks it; `update_task` with `done` is refused before that and says what is missing.
 
 ## Full-Auto Mode (`--full-auto`)
 
