@@ -25,7 +25,7 @@ export const PANTHEON_SKILL_CATALOG: readonly DecisionCatalogEntry[] = Object.fr
   { id: 'context-compression', description: 'Explicit compaction and resumable checkpoints.' },
   {
     id: 'council-agora',
-    description: 'Structured #seq council synthesis, targeted rebuttals, and swarm board handoffs.',
+    description: 'Structured #seq council synthesis, targeted rebuttals, and team board handoffs.',
   },
   {
     id: 'fast-path-execution',

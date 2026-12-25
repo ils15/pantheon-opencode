@@ -1331,6 +1331,12 @@ function parseEphemeralMeta(raw: unknown): CockpitEphemeralMeta | undefined {
   }
 }
 
+/** Board channel as shown; `swarm` is the name versions before 2.13 wrote for `team`. */
+function boardChannelName(value: unknown): string {
+  const name = typeof value === 'string' ? value.trim() : ''
+  return name === '' || name === 'swarm' ? 'team' : name
+}
+
 function loadPersistedBoardMessages(workspaceDir: string): CockpitBoardMessage[] {
   try {
     const root = resolveSharedTelemetryRoot(workspaceDir)
@@ -1363,10 +1369,7 @@ function parseBoardMessages(lines: readonly string[]): CockpitBoardMessage[] {
       out.push({
         seq: parsed.seq,
         timestamp: typeof parsed.timestamp === 'number' ? parsed.timestamp : 0,
-        channel:
-          typeof parsed.channel === 'string' && parsed.channel.trim()
-            ? parsed.channel.trim()
-            : 'swarm',
+        channel: boardChannelName(parsed.channel),
         threadId:
           typeof parsed.threadId === 'string' && parsed.threadId.trim()
             ? parsed.threadId.trim()

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -293,7 +293,7 @@ test('pantheon_board action=wait resolves reactively on matching @mention, suppo
 
     // Non-matching channel and non-matching mention should not wake
     await appendBoardMessage(dir, {
-      channel: 'swarm',
+      channel: 'team',
       from: 'brontes',
       body: '@themis wrong channel',
     })
@@ -346,14 +346,14 @@ test('pantheon_board action=wait resolves reactively on matching @mention, suppo
       {
         action: 'wait',
         since: 3,
-        channel: 'swarm',
+        channel: 'team',
         mentions_only: false,
         timeoutMs: 2_000,
       },
       { directory: dir, agent: 'themis' },
     )
     await appendBoardMessage(dir, {
-      channel: 'swarm',
+      channel: 'team',
       from: 'apollo',
       body: '[note] general broadcast without mention',
     })
@@ -413,6 +413,48 @@ test('registerBoardMentionWakeup notifies idle sessions on @mention or @all and 
     assert.equal(wokeEvents.length, 2)
   } finally {
     unregisterBoardMentionWakeup(sessionID)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a board saved under the old channel name `swarm` is read and continued as `team`', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pantheon-board-renamed-'))
+  try {
+    mkdirSync(join(dir, '.pantheon', 'board'), { recursive: true })
+    writeFileSync(
+      join(dir, '.pantheon', 'board', 'messages.ndjson'),
+      `${JSON.stringify({ seq: 1, timestamp: 1, channel: 'swarm', threadId: 'main', from: 'zeus', mentions: [], body: 'saved by 2.12' })}\n`,
+    )
+    writeFileSync(
+      join(dir, '.pantheon', 'board', 'threads.json'),
+      JSON.stringify({
+        'swarm::main': { channel: 'swarm', threadId: 'main', goal: 'Old goal', updatedAt: 1 },
+        'council::arch': { channel: 'council', threadId: 'arch', updatedAt: 1 },
+      }),
+    )
+
+    // The saved goal follows the thread, and the default channel is the new name.
+    const next = await appendBoardMessage(dir, { from: 'brontes', body: 'written now' })
+    assert.equal(next.seq, 2)
+    assert.equal(next.channel, 'team')
+    assert.equal(next.goal, 'Old goal')
+
+    // Both names reach the whole conversation.
+    for (const channel of ['team', 'swarm']) {
+      const seqs = readBoardMessages(dir, { channel }).messages.map((m) => m.seq)
+      assert.deepEqual(seqs, [1, 2], channel)
+    }
+    assert.deepEqual(getBoardStatus(dir).channels, ['council', 'team'])
+
+    // Updating the header leaves one entry, under the new name.
+    await upsertBoardChannel(dir, { channel: 'swarm', threadId: 'main', workstream: 'api' })
+    const saved = JSON.parse(
+      readFileSync(join(dir, '.pantheon', 'board', 'threads.json'), 'utf8'),
+    ) as Record<string, { goal?: string; workstream?: string }>
+    assert.deepEqual(Object.keys(saved).sort(), ['council::arch', 'team::main'])
+    assert.equal(saved['team::main']?.goal, 'Old goal')
+    assert.equal(saved['team::main']?.workstream, 'api')
+  } finally {
     rmSync(dir, { recursive: true, force: true })
   }
 })

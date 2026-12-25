@@ -563,7 +563,7 @@ export async function spawnEphemeralWorker(
         ? replyToSeqRaw
         : undefined
     const claimMsg = await appendBoardMessage(sharedRoot, {
-      channel: 'swarm',
+      channel: 'team',
       threadId,
       ...(replyToSeq !== undefined ? { replyToSeq } : {}),
       ...(input.goal !== undefined ? { goal: input.goal } : {}),
@@ -725,7 +725,7 @@ export async function spawnEphemeralWorker(
         : ''
     try {
       const finalMsg = await appendBoardMessage(sharedRoot, {
-        channel: 'swarm',
+        channel: 'team',
         threadId,
         ...(input.goal !== undefined ? { goal: input.goal } : {}),
         ...(input.workstream !== undefined ? { workstream: input.workstream } : {}),
@@ -1075,7 +1075,7 @@ export async function verifyEphemeralBranches(
       let boardSeq: number | undefined
       try {
         const msg = await appendBoardMessage(sharedRoot, {
-          channel: 'swarm',
+          channel: 'team',
           threadId: input.threadId?.trim() || target.stepKey,
           stepKey: target.stepKey,
           from: verifierAgent,

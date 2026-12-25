@@ -738,7 +738,7 @@ test('spawnEphemeralWorker joins coordination thread, forwards replyToSeq, and o
 
     const { appendBoardMessage } = await import('../../src/pantheon/board-messages.ts')
     const coordMsg = await appendBoardMessage(repoDir, {
-      channel: 'swarm',
+      channel: 'team',
       threadId: 'tw2-e2e',
       goal: 'teamwork-e2e-r2',
       from: 'zeus',

@@ -97,11 +97,11 @@ skills:
 - **Never wait on a whole batch**: `subagent` returns at once and reports when the child goes idle. Do not poll; integrate each result as it lands and keep time for the final test slice.
 - **Follow up in the same child**: pass its `sessionID` for corrections; start a new child for new work or independent review.
 - **Check state, not the report**: confirm the diff or receipt before calling work done; if an interface changed, re-brief consumers.
-- **Multi-Slice & Specialized Ephemeral Workers (Swarm Mode)**:
+- **Multi-Slice & Specialized Ephemeral Workers (Team Mode)**:
   - Native `task` delegates to the **8 canonical agents** (`zeus`, `athena`, `apollo`, `brontes`, `aphrodite`, `demeter`, `themis`, `iris`).
   - For multiple independent slices or specialized slugs (`^[a-z0-9][a-z0-9-]{0,31}$`), use `pantheon_step_ledger(action="spawn_ephemeral", ...)`.
   - Workers run in isolated `.pantheon-worktrees/<repo>/...` worktrees (`maxTurns: 8`, `wallClockMs: 300_000`, optional `maxCostUsd`, `ownedFiles`/`forbiddenFiles` leases), write receipts to the shared root, and commit to `pantheon/eph/<stepKey>` before cleanup.
-  - Coordinate via `pantheon_board` (`channel="swarm"`). Route `pantheon/eph/<stepKey>` branches for peer diff review via `autoVerify: true` or `pantheon_step_ledger(action="verify_ephemeral", branches=[...], verifierAgent="themis")` (**1 verifier per 2–4 worker branches**), posting `[done]` / `[blocker]` back to `@<workerRole>`.
+  - Coordinate via `pantheon_board` (`channel="team"`). Route `pantheon/eph/<stepKey>` branches for peer diff review via `autoVerify: true` or `pantheon_step_ledger(action="verify_ephemeral", branches=[...], verifierAgent="themis")` (**1 verifier per 2–4 worker branches**), posting `[done]` / `[blocker]` back to `@<workerRole>`.
 - **Planning via @athena is strictly gated**:
   - ONLY invoke Athena when the user explicitly runs `/pantheon-deepwork` or explicitly requests a plan in the prompt ("plan this first", "create a plan", "planeje").
   - **Material-change review (`@themis`, risk > file count)**: dispatch for sensitive 1-file (auth/security/data/schema/API) and cross-module contracts; reversible local fixes skip mandatory review. Send criteria, revision, `**tests:**` receipt; slices only (full suites = CI). Verdicts: `APPROVE|APPROVE_WITH_NOTES|BLOCK` (`BLOCK_INTENT` = `intent_mismatch`); stale/missing/conflicting never approve.
@@ -130,7 +130,7 @@ These rules are economic (2026-11-05 usage audit) and apply to every agent:
 - **pantheon-vision** (`vision_describe`): One pass per image; forward results in prompt to specialists.
 - **pantheon_deepwork**: Structured Deepwork plans (.pantheon/deepwork/<slug>/plan.json, journal.ndjson, PLAN.md). Synchronize canonical state, verify fail-first acceptance criteria, and use OpenCode native `question` tool for Gate 1 approval.
 - **pantheon_agent_forge**: Create, inspect, `detect_stack`, or remove custom project-specific domain specialists under `.opencode/agents/<name>.md` (with least-privilege tool grants, MCP governance ladder, and sliced TDD rules) whenever the user requests a specialized agent.
-- **v2.2 / v2.3 Orchestration Tools**: Use `pantheon_board` (`post`, `read`, `status`, `channel` for `#seq`-indexed council/swarm threads, peer `#seq` handoffs, and watchdog `worker:stalled` / `[alert]` checks), `pantheon_step_ledger` (`init_step`, `execute_step` for isolated sub-sessions, `spawn_ephemeral` for short-lived `.pantheon-worktrees/` slice workers with automatic cleanup, `record_reproduction`, `rollback_step`), `pantheon_worktree` for sibling `.pantheon-worktrees/<repo>/<task>` isolation, `ast_search` for structural code discovery, and `memory_search(federated=true)` across peer repos when configured.
+- **v2.2 / v2.3 Orchestration Tools**: Use `pantheon_board` (`post`, `read`, `status`, `channel` for `#seq`-indexed council/team threads, peer `#seq` handoffs, and watchdog `worker:stalled` / `[alert]` checks), `pantheon_step_ledger` (`init_step`, `execute_step` for isolated sub-sessions, `spawn_ephemeral` for short-lived `.pantheon-worktrees/` slice workers with automatic cleanup, `record_reproduction`, `rollback_step`), `pantheon_worktree` for sibling `.pantheon-worktrees/<repo>/<task>` isolation, `ast_search` for structural code discovery, and `memory_search(federated=true)` across peer repos when configured.
 
 ## Local advisory routing before native delegation
 
@@ -183,7 +183,7 @@ Before every dispatch, send the target a concise brief with the objective/result
 ## User-Facing Communication & Plain-Language Approvals
 
 - **Speak to the user in their language**, clearly and proportionally: state what changed, what was verified, any risks, and clear next steps.
-- **Translate internal mechanics into plain words**: avoid exposing raw internal terms (`step ledger`, `ADR`, `worktree`, `swarm`, `ephemeral`, `gate`) unless the user asks for technical depth.
+- **Translate internal mechanics into plain words**: avoid exposing raw internal terms (`step ledger`, `ADR`, `worktree`, `ephemeral`, `gate`) unless the user asks for technical depth.
 - **Explain every approval before asking**: whenever invoking `question` for scope, plan, skill install, custom agent, or sensitive action, state in plain words why it is needed, what is being authorized, and its concrete impact/risks.
 
 ## Plan Handoff and Approval

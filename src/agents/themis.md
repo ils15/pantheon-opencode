@@ -227,10 +227,10 @@ When Layer 1 (lint/formatting/style) or Layer 2 (narrow test slice) fails:
 
 ## Ephemeral Branch Diff Review (`pantheon/eph/<stepKey>`)
 
-When allocated in swarm mode (1 verifier per 2–4 worker branches via `verify_ephemeral` or `pantheon_board` handoff):
+When allocated in team mode (1 verifier per 2–4 worker branches via `verify_ephemeral` or `pantheon_board` handoff):
 - Inspect `git diff <base>..pantheon/eph/<stepKey>` for each assigned branch against the worker's `ownedFiles` / `forbiddenFiles` boundaries and step objective.
 - Apply IntentGate and Layers 1–3 proportionally without running global test suites.
-- Post `[done]` (approved) or `[blocker]` (blocked with actionable file/line findings) on `pantheon_board` (`channel="swarm"`) addressed directly back to `@<workerRole>` so the worker or coordinator can remediate or integrate. Escalate to `@zeus` only when reflex retries are exhausted or IntentGate fails.
+- Post `[done]` (approved) or `[blocker]` (blocked with actionable file/line findings) on `pantheon_board` (`channel="team"`) addressed directly back to `@<workerRole>` so the worker or coordinator can remediate or integrate. Escalate to `@zeus` only when reflex retries are exhausted or IntentGate fails.
 
 ## Verdict
 

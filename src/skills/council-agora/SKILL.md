@@ -1,9 +1,9 @@
 ---
 name: council-agora
-description: "Structured #seq council synthesis, targeted rebuttals, and swarm board handoffs. Use for /pantheon Agora councils, peer handoffs, and ephemeral slice workers."
+description: "Structured #seq council synthesis, targeted rebuttals, and team board handoffs. Use for /pantheon Agora councils, peer handoffs, and ephemeral slice workers."
 ---
 
-# Council Agora & Swarm Board
+# Council Agora & Team Board
 
 Protocol for `#seq`-indexed council deliberations, targeted rebuttals, peer verifier handoffs, and ephemeral operation workers on `pantheon_board`.
 

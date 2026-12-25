@@ -262,6 +262,8 @@ test('cockpit-state groups board messages into Goal -> Threads -> Workstreams ac
 
     const group = snapshot.threads.groups[0]
     assert.equal(group.goal, 'Ship OAuth PKCE')
+    // The file was written before 2.13, when this channel was called `swarm`.
+    assert.deepEqual(group.threads.map((t) => t.channel).sort(), ['council', 'team'])
     assert.equal(group.latestSeq, 3)
     assert.equal(group.threads.length, 2)
 

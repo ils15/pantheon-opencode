@@ -2015,7 +2015,7 @@ async function finishMerge(
     : 'zeus'
   try {
     await appendBoardMessage(sharedRoot, {
-      channel: 'swarm',
+      channel: 'team',
       threadId: stepKey,
       stepKey,
       from: 'zeus',

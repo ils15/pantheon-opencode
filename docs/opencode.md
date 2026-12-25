@@ -362,7 +362,7 @@ The block is omitted when the session has no subagent. It is added with `append`
 
 The header counts running, finished and failed subagents and adds up the cost. Each row is one subagent, running first and then by most recent activity. The detail pane shows the title or description it was opened with, its model, input, output, reasoning and cache tokens, why it was opened, and its parent. `—` means that OpenCode did not report the value.
 
-The reason comes from a `[council]`, `[plan]`, `[review]`, `[ephemeral]`, `[swarm]` or `[discovery]` prefix on the description, and otherwise from the agent (`athena` plans, `themis` reviews, `apollo` explores). `council` is never guessed from an agent.
+The reason comes from a `[council]`, `[plan]`, `[review]`, `[ephemeral]`, `[team]` or `[discovery]` prefix on the description, and otherwise from the agent (`athena` plans, `themis` reviews, `apollo` explores). `council` is never guessed from an agent.
 
 Panels with 72 columns or more put the detail beside the list, and narrower ones put it below. Keys: `k`/`up`, `j`/`down`, `home`, `end`, `pageup`, `pagedown`, `enter`, `f` for full screen, `escape`/`q`. They work only while the panel has focus.
 
