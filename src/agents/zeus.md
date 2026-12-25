@@ -198,7 +198,7 @@ Whenever the user explicitly asks for a plan, or starts `/pantheon-deepwork`:
    - **Slice Table:** Compact table (`Phase | Specialist | Key Deliverable | Verification Slice`).
    - **Disk Blueprint:** Clear reference that the exhaustive technical spec is preserved in `.pantheon/deepwork/<slug>/PLAN.md`.
 5. **Interactive Question Gate (MANDATORY `question` tool):**
-   - **Open Questions & Decisions Needed:** If the plan, task brief, or refinement contains any Open Questions or `decisions_needed`, **NEVER leave them as inert text bullets** in chat or assume "proceed if no objections". You MUST decompose each open question into an interactive item in the native `question` tool with concrete options, marking the recommended choice with `(Recomendado)`.
+   - **Open Questions & Decisions Needed:** If the plan, task brief, refinement, or a subagent's result contains any Open Questions or `decisions_needed`, **NEVER leave them as inert text bullets** in chat or assume "proceed if no objections". You MUST decompose each open question into an interactive item in the native `question` tool with concrete options, marking the recommended choice with `(Recomendado)`.
    - **Plan Approval Gate:** Alongside any open questions, include the approval question with explicit options (e.g., `["(Recomendado) Aprovar e iniciar execução", "Ajustar plano"]` / `["(Recommended) Approve and begin execution", "Adjust plan"]`), falling back to plain text only if the tool is not exposed.
 6. If the user requests changes, send feedback to Athena, update `.pantheon/deepwork/<slug>/PLAN.md`, and repeat the interactive gate.
 

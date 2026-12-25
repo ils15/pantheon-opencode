@@ -223,10 +223,11 @@ import {
 import { createJTelemetryMirror } from './pantheon/j-telemetry-file.ts'
 import {
   approvalInputHash,
+  approvedQuestionMarkers,
+  childApprovalHandoff,
   configureApprovalCheckpointStore,
   createApprovalCheckpoint,
   hasApproval,
-  isAffirmativeAnswer,
   j1ApprovalMarker,
   resolveApprovalAnswer,
 } from './pantheon/j1-approvals.ts'
@@ -2246,23 +2247,23 @@ function warnContextPrunerConfigOnce(options: unknown): void {
  */
 const V2_VISION_HISTORY_TEXT: ReadonlyMap<string, ReadonlyMap<string, string>> = new Map()
 
-/** Remembered session kinds; a session never changes from child to root. */
+/** Remembered sessions; a session never changes parent. */
 const MAX_KNOWN_SESSIONS = 512
 
-/** Answer whether a session has a parent, asking the host once per session. */
-export function createChildSessionLookup(
-  session: Pick<V2SessionDomain, 'get'>,
-): (sessionID: string) => Promise<boolean> {
-  const known = new Map<string, Promise<boolean>>()
+/** Answer a session's parent (undefined for a root), asking the host once per session. */
+export function createParentSessionLookup(
+  session: Pick<V2SessionDomain, 'get'> | undefined,
+): (sessionID: string) => Promise<string | undefined> {
+  const known = new Map<string, Promise<string | undefined>>()
   return (sessionID) => {
     const cached = known.get(sessionID)
     if (cached !== undefined) return cached
     const answer = (async () => {
-      const info = (await session.get?.call(session, { sessionID })) as
+      const info = (await session?.get?.call(session, { sessionID })) as
         | { parentID?: unknown; data?: { parentID?: unknown } }
         | undefined
       const parentID = info?.parentID ?? info?.data?.parentID
-      return typeof parentID === 'string' && parentID !== ''
+      return typeof parentID === 'string' && parentID !== '' ? parentID : undefined
     })()
     if (known.size >= MAX_KNOWN_SESSIONS) {
       for (const oldest of known.keys()) {
@@ -2277,25 +2278,42 @@ export function createChildSessionLookup(
   }
 }
 
+/** Tools only the conversation the user is in may use. */
+const ROOT_ONLY_TOOLS = ['subagent', 'question'] as const
+
+/** What a child is told in place of the `question` tool. */
+export const CHILD_DECISION_NOTE =
+  'You run as a subagent and cannot ask the user. If a decision only the user can make blocks you, ' +
+  'finish what does not depend on it and end your result with `decisions_needed:` — the question ' +
+  'and 2-3 options, your pick first. The agent that called you asks the user.'
+
 /**
- * Drop `subagent` from a Pantheon child session's request. A child may never
- * delegate, so for it the tool is only text to read and a call that fails.
+ * Drop `subagent` and `question` from a Pantheon child session's request. A
+ * child may never delegate, and only the agent the user is talking to asks the
+ * user, so a child hands its open decisions back instead.
  */
-export function hideSubagentFromChild(
+export function limitChildRequest(
   event: unknown,
-  isChild: (sessionID: string) => Promise<boolean>,
+  parentOf: (sessionID: string) => Promise<string | undefined>,
 ): Promise<void> | undefined {
   const request = event as {
     agent?: unknown
     sessionID?: unknown
     tools?: Record<string, unknown>
+    system?: unknown
   } | null
   const { agent, sessionID, tools } = request ?? {}
   if (typeof agent !== 'string' || !PANTHEON_AGENTS.has(canonicalAgentName(agent))) return undefined
-  if (typeof sessionID !== 'string' || !tools || !Object.hasOwn(tools, 'subagent')) return undefined
-  return isChild(sessionID).then(
-    (child) => {
-      if (child) delete tools.subagent
+  if (typeof sessionID !== 'string' || !tools) return undefined
+  if (!ROOT_ONLY_TOOLS.some((name) => Object.hasOwn(tools, name))) return undefined
+  return parentOf(sessionID).then(
+    (parent) => {
+      if (parent === undefined) return
+      const asked = Object.hasOwn(tools, 'question')
+      for (const name of ROOT_ONLY_TOOLS) delete tools[name]
+      if (asked && Array.isArray(request?.system)) {
+        request.system.push({ type: 'text', text: CHILD_DECISION_NOTE } satisfies SystemPart)
+      }
     },
     () => {
       /* unknown session: leave the request as the host built it */
@@ -2337,10 +2355,10 @@ async function registerV2SessionHooks(
 
   try {
     // "context" hook — inject routing policy + compaction state
-    const childSessions = createChildSessionLookup(sessionCtx)
+    const parentOf = createParentSessionLookup(sessionCtx)
     const contextReg = await sessionCtx.hook('context', (event: unknown) => {
       if (lifecycle?.isDisposed()) return
-      const hidden = hideSubagentFromChild(event, childSessions)
+      const limited = limitChildRequest(event, parentOf)
       try {
         // Opt-in lifetime proof for the host-backed hook canary (MODE=real).
         // Inert unless PANTHEON_HOOK_CANARY_LIFETIME_PROOF is set.
@@ -2408,7 +2426,7 @@ async function registerV2SessionHooks(
       } catch {
         // Fail-open: never throw to the host.
       }
-      return hidden
+      return limited
     })
     lifecycle?.trackRegistration(contextReg)
     registered = true
@@ -3003,6 +3021,12 @@ async function registerV2ToolHooks(
     return { registered: false, beforeRegistered: false }
   }
 
+  // An approval belongs to the conversation the user is in: a child's request
+  // is recorded and answered in its parent session.
+  const parentOf = createParentSessionLookup(host.session)
+  const approvalSessionOf = async (sessionID: string): Promise<string> =>
+    sessionID === '' ? sessionID : ((await parentOf(sessionID).catch(() => undefined)) ?? sessionID)
+
   // V1 shell-hook parity (#266): formatter on every after-event, delegation
   // audit start/stop. Both scripts are environment-independent, so they are
   // invoked through the same runner the secret scan uses.
@@ -3188,7 +3212,8 @@ async function registerV2ToolHooks(
         // via `question` (`guardrail-approval-<hash12>`) unlocks the exact edit.
         const guardrailVerdict = evaluateEditGuardrail(input.tool, output.args)
         if (!guardrailVerdict.allowed) {
-          const gSessionID = typeof input.sessionID === 'string' ? input.sessionID : ''
+          const ownSessionID = typeof input.sessionID === 'string' ? input.sessionID : ''
+          const gSessionID = await approvalSessionOf(ownSessionID)
           const gHash = guardrailVerdict.approvalHash ?? ''
           if (!(gSessionID !== '' && gHash !== '' && hasApproval(gSessionID, gHash))) {
             const guardrailMarker =
@@ -3239,6 +3264,12 @@ async function registerV2ToolHooks(
               const resolved = resolveApprovalAnswer(gSessionID, gHash)
               if (!resolved.allowed) throw new Error(guardrailVerdict.message)
               // Approved via form: continue past the guardrail for this call.
+            } else if (gSessionID !== ownSessionID) {
+              throw new Error(
+                `[Edit-Guardrail] ${guardrailVerdict.pattern} in "${guardrailVerdict.targetPath}" ` +
+                  'is blocked. Fix the violation in the code instead. If that is impossible: ' +
+                  childApprovalHandoff(guardrailMarker),
+              )
             } else {
               throw new Error(guardrailVerdict.message)
             }
@@ -3324,8 +3355,9 @@ async function registerV2ToolHooks(
             // approved retry of the EXACT call (session + input hash, TTL
             // bounded) passes without re-asking.
             const enforceEvent = event as { tool?: unknown; input?: unknown; sessionID?: unknown }
-            const sessionID =
+            const ownSessionID =
               typeof enforceEvent.sessionID === 'string' ? enforceEvent.sessionID : ''
+            const sessionID = await approvalSessionOf(ownSessionID)
             const inputHash = approvalInputHash(enforceEvent.input)
             if (sessionID !== '' && hasApproval(sessionID, inputHash)) {
               // Approved by the user: execute — and still observe (the
@@ -3391,6 +3423,12 @@ async function registerV2ToolHooks(
                   `[J1 enforce] risk ${verdict.riskScore?.toFixed(2)} >= threshold — ` +
                     `approval was not granted in the host form (${j1FormResult.decision}); ` +
                     'go on without the risky step or hand the manual run to the user.',
+                )
+              }
+              if (sessionID !== ownSessionID) {
+                throw new Error(
+                  `[J1 enforce] risk ${verdict.riskScore?.toFixed(2)} >= threshold — ` +
+                    childApprovalHandoff(j1Marker),
                 )
               }
               throw new Error(
@@ -3492,32 +3530,15 @@ async function registerV2ToolHooks(
           const after = (event ?? {}) as {
             tool?: unknown
             sessionID?: unknown
-            output?: unknown
             input?: unknown
+            result?: unknown
           }
-          if (after.tool === 'question') {
-            const sessionID = typeof after.sessionID === 'string' ? after.sessionID : ''
-            const serialized = JSON.stringify(after.output ?? {}) ?? ''
-            if (sessionID !== '') {
-              if (j1Mode === 'enforce') {
-                const j1Match = serialized.match(/j1-approval-([0-9a-f]{12})/)
-                const j1Hash = j1Match?.[1]
-                if (
-                  j1Hash !== undefined &&
-                  isAffirmativeAnswer(`j1-approval-${j1Hash}`, serialized)
-                ) {
-                  // Consume the durable pending checkpoint (or mint the legacy
-                  // approval when none was recorded); corrupt store denies.
-                  resolveApprovalAnswer(sessionID, j1Hash)
-                }
-              }
-              const grMatch = serialized.match(/guardrail-approval-([0-9a-f]{12})/)
-              const grHash = grMatch?.[1]
-              if (
-                grHash !== undefined &&
-                isAffirmativeAnswer(`guardrail-approval-${grHash}`, serialized)
-              ) {
-                resolveApprovalAnswer(sessionID, grHash)
+          if (after.tool === 'question' && typeof after.sessionID === 'string') {
+            for (const { kind, hash } of approvedQuestionMarkers(after.input, after.result)) {
+              // Consume the durable pending checkpoint (or mint the legacy
+              // approval when none was recorded); corrupt store denies.
+              if (kind === 'guardrail' || j1Mode === 'enforce') {
+                resolveApprovalAnswer(after.sessionID, hash)
               }
             }
           }

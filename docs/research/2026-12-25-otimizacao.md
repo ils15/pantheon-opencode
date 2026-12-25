@@ -13,7 +13,7 @@ O que mudou nas ferramentas próximas ao Pantheon e o que vale trazer. Os númer
 | OpenCode 2.4.5 (04/12) | O catálogo do Code Mode mostra só grupos e ferramentas fixadas | Já adotado na 2.11 |
 | OpenCode 2.6.0 (17/12) | Subagente pode chamar subagente (dois níveis) | Não. A regra do Pantheon é um nível, e agora a ferramenta some para quem não pode usar |
 | OMO Slim 3.0.5 (18/10) | Desliga `general` e `explore` do host | **Adotado** para os agentes do Pantheon |
-| OMO Slim 3.0.6 (24/10) | Nega `question` aos subagentes | Em aberto: muda quem pode perguntar a você |
+| OMO Slim 3.0.6 (24/10) | Nega `question` aos subagentes | Sim: o subagente devolve a dúvida e só quem fala com você pergunta (245 tokens a menos por pedido) |
 | OMO Slim 3.0.8 (22/11) | Carrega partes opcionais só quando usadas | Não compensa: carregar o plugin inteiro leva cerca de 80 ms |
 | OMO Slim 3.0.10 (22/12) | Entrega as permissões ao OpenCode (#2046) | **Adotado**, com a mesma ideia e código próprio |
 | Oh My OpenAgent 5.0 beta | Limita a saída de shell que volta para o modelo | Já existe: saídas longas são cortadas |

@@ -24921,13 +24921,32 @@ var AFFIRMATIVE = /* @__PURE__ */ new Set(["approve", "approved", "yes", "y", "s
 function j1ApprovalMarker(inputHash) {
   return `${J1_APPROVAL_MARKER_PREFIX}${inputHash.slice(0, 12)}`;
 }
-function isAffirmativeAnswer(marker, serializedResult) {
-  if (!serializedResult.includes(marker)) return false;
-  const bounded = serializedResult.slice(0, 2e3).toLowerCase();
-  for (const token of AFFIRMATIVE) {
-    if (new RegExp(`\\b${token}\\b`).test(bounded)) return true;
+var NEGATIVE = /* @__PURE__ */ new Set([
+  ...["deny", "denied", "no", "not", "n", "never", "reject", "rejected", "cancel", "don't"],
+  ...["n\xE3o", "nao", "negar", "recusar", "rejeitar", "cancelar"]
+]);
+function isAffirmativeAnswer(answer) {
+  const words = answer.toLowerCase().match(/[\p{L}']+/gu) ?? [];
+  return words.some((word) => AFFIRMATIVE.has(word)) && !words.some((word) => NEGATIVE.has(word));
+}
+function approvedQuestionMarkers(input, result) {
+  const questions = input?.questions;
+  const answers = result?.output?.answers;
+  if (!Array.isArray(questions) || !Array.isArray(answers)) return [];
+  const approved = [];
+  for (const [index, question] of questions.entries()) {
+    const { question: text2, header } = question ?? {};
+    const markers = [...`${text2} ${header}`.matchAll(/\b(j1|guardrail)-approval-([0-9a-f]{12})/g)];
+    if (new Set(markers.map((marker) => marker[0])).size !== 1) continue;
+    const answer = answers[index];
+    if (!Array.isArray(answer) || !isAffirmativeAnswer(answer.join(" "))) continue;
+    const [, kind, hash] = markers[0];
+    approved.push({ kind, hash });
   }
-  return false;
+  return approved;
+}
+function childApprovalHandoff(marker) {
+  return `you run as a subagent and cannot ask the user, so do not retry or work around this. Finish the rest and report "${marker}" to the agent that called you, with the exact call and why it is needed. That agent asks the user with the question tool, putting "${marker}" in the question and the options Approve and Deny; after a yes, dispatch the SAME call again and it passes.`;
 }
 var defaultStore;
 function wireCockpitDecisions(store) {
@@ -41184,15 +41203,15 @@ function warnContextPrunerConfigOnce(options) {
 }
 var V2_VISION_HISTORY_TEXT = /* @__PURE__ */ new Map();
 var MAX_KNOWN_SESSIONS = 512;
-function createChildSessionLookup(session) {
+function createParentSessionLookup(session) {
   const known = /* @__PURE__ */ new Map();
   return (sessionID) => {
     const cached = known.get(sessionID);
     if (cached !== void 0) return cached;
     const answer = (async () => {
-      const info = await session.get?.call(session, { sessionID });
+      const info = await session?.get?.call(session, { sessionID });
       const parentID = info?.parentID ?? info?.data?.parentID;
-      return typeof parentID === "string" && parentID !== "";
+      return typeof parentID === "string" && parentID !== "" ? parentID : void 0;
     })();
     if (known.size >= MAX_KNOWN_SESSIONS) {
       for (const oldest of known.keys()) {
@@ -41205,14 +41224,22 @@ function createChildSessionLookup(session) {
     return answer;
   };
 }
-function hideSubagentFromChild(event, isChild) {
+var ROOT_ONLY_TOOLS = ["subagent", "question"];
+var CHILD_DECISION_NOTE = "You run as a subagent and cannot ask the user. If a decision only the user can make blocks you, finish what does not depend on it and end your result with `decisions_needed:` \u2014 the question and 2-3 options, your pick first. The agent that called you asks the user.";
+function limitChildRequest(event, parentOf) {
   const request = event;
   const { agent, sessionID, tools } = request ?? {};
   if (typeof agent !== "string" || !PANTHEON_AGENTS.has(canonicalAgentName(agent))) return void 0;
-  if (typeof sessionID !== "string" || !tools || !Object.hasOwn(tools, "subagent")) return void 0;
-  return isChild(sessionID).then(
-    (child) => {
-      if (child) delete tools.subagent;
+  if (typeof sessionID !== "string" || !tools) return void 0;
+  if (!ROOT_ONLY_TOOLS.some((name) => Object.hasOwn(tools, name))) return void 0;
+  return parentOf(sessionID).then(
+    (parent) => {
+      if (parent === void 0) return;
+      const asked = Object.hasOwn(tools, "question");
+      for (const name of ROOT_ONLY_TOOLS) delete tools[name];
+      if (asked && Array.isArray(request?.system)) {
+        request.system.push({ type: "text", text: CHILD_DECISION_NOTE });
+      }
     },
     () => {
     }
@@ -41228,10 +41255,10 @@ async function registerV2SessionHooks(context, lifecycle) {
   const prunerConfig = resolveContextPrunerConfig(context.options);
   let registered = false;
   try {
-    const childSessions = createChildSessionLookup(sessionCtx);
+    const parentOf = createParentSessionLookup(sessionCtx);
     const contextReg = await sessionCtx.hook("context", (event) => {
       if (lifecycle?.isDisposed()) return;
-      const hidden = hideSubagentFromChild(event, childSessions);
+      const limited = limitChildRequest(event, parentOf);
       try {
         if (process.env.PANTHEON_HOOK_CANARY_LIFETIME_PROOF) {
           try {
@@ -41268,7 +41295,7 @@ async function registerV2SessionHooks(context, lifecycle) {
         }
       } catch {
       }
-      return hidden;
+      return limited;
     });
     lifecycle?.trackRegistration(contextReg);
     registered = true;
@@ -41465,6 +41492,8 @@ async function registerV2ToolHooks(context, subagentOrigins, boundedReadOrigins,
   if (!toolCtx?.hook) {
     return { registered: false, beforeRegistered: false };
   }
+  const parentOf = createParentSessionLookup(host.session);
+  const approvalSessionOf = async (sessionID) => sessionID === "" ? sessionID : await parentOf(sessionID).catch(() => void 0) ?? sessionID;
   const shellHooks = createV2ShellHooks({
     ...shellRunnerOverride === void 0 ? {} : { run: shellRunnerOverride },
     onUnkeyed: appendV2HookLog
@@ -41551,7 +41580,8 @@ async function registerV2ToolHooks(context, subagentOrigins, boundedReadOrigins,
         if (blockError !== null) throw blockError;
         const guardrailVerdict = evaluateEditGuardrail(input.tool, output.args);
         if (!guardrailVerdict.allowed) {
-          const gSessionID = typeof input.sessionID === "string" ? input.sessionID : "";
+          const ownSessionID = typeof input.sessionID === "string" ? input.sessionID : "";
+          const gSessionID = await approvalSessionOf(ownSessionID);
           const gHash = guardrailVerdict.approvalHash ?? "";
           if (!(gSessionID !== "" && gHash !== "" && hasApproval(gSessionID, gHash))) {
             const guardrailMarker = guardrailVerdict.approvalMarker ?? (gHash !== "" ? `guardrail-approval-${gHash.slice(0, 12)}` : "guardrail-approval");
@@ -41584,6 +41614,10 @@ async function registerV2ToolHooks(context, subagentOrigins, boundedReadOrigins,
               }
               const resolved = resolveApprovalAnswer(gSessionID, gHash);
               if (!resolved.allowed) throw new Error(guardrailVerdict.message);
+            } else if (gSessionID !== ownSessionID) {
+              throw new Error(
+                `[Edit-Guardrail] ${guardrailVerdict.pattern} in "${guardrailVerdict.targetPath}" is blocked. Fix the violation in the code instead. If that is impossible: ` + childApprovalHandoff(guardrailMarker)
+              );
             } else {
               throw new Error(guardrailVerdict.message);
             }
@@ -41643,7 +41677,8 @@ async function registerV2ToolHooks(context, subagentOrigins, boundedReadOrigins,
         if (j1Observer !== void 0 && isRiskGateTarget(event.tool)) {
           if (j1Mode === "enforce") {
             const enforceEvent = event;
-            const sessionID = typeof enforceEvent.sessionID === "string" ? enforceEvent.sessionID : "";
+            const ownSessionID = typeof enforceEvent.sessionID === "string" ? enforceEvent.sessionID : "";
+            const sessionID = await approvalSessionOf(ownSessionID);
             const inputHash = approvalInputHash(enforceEvent.input);
             if (sessionID !== "" && hasApproval(sessionID, inputHash)) {
               void j1Observer(event);
@@ -41683,6 +41718,11 @@ async function registerV2ToolHooks(context, subagentOrigins, boundedReadOrigins,
                 }
                 throw new Error(
                   `[J1 enforce] risk ${verdict.riskScore?.toFixed(2)} >= threshold \u2014 approval was not granted in the host form (${j1FormResult.decision}); go on without the risky step or hand the manual run to the user.`
+                );
+              }
+              if (sessionID !== ownSessionID) {
+                throw new Error(
+                  `[J1 enforce] risk ${verdict.riskScore?.toFixed(2)} >= threshold \u2014 ` + childApprovalHandoff(j1Marker)
                 );
               }
               throw new Error(
@@ -41744,21 +41784,10 @@ async function registerV2ToolHooks(context, subagentOrigins, boundedReadOrigins,
         if (typeof afterSession === "string") markWorkerTool(afterSession, false);
         try {
           const after = event ?? {};
-          if (after.tool === "question") {
-            const sessionID = typeof after.sessionID === "string" ? after.sessionID : "";
-            const serialized = JSON.stringify(after.output ?? {}) ?? "";
-            if (sessionID !== "") {
-              if (j1Mode === "enforce") {
-                const j1Match = serialized.match(/j1-approval-([0-9a-f]{12})/);
-                const j1Hash = j1Match?.[1];
-                if (j1Hash !== void 0 && isAffirmativeAnswer(`j1-approval-${j1Hash}`, serialized)) {
-                  resolveApprovalAnswer(sessionID, j1Hash);
-                }
-              }
-              const grMatch = serialized.match(/guardrail-approval-([0-9a-f]{12})/);
-              const grHash = grMatch?.[1];
-              if (grHash !== void 0 && isAffirmativeAnswer(`guardrail-approval-${grHash}`, serialized)) {
-                resolveApprovalAnswer(sessionID, grHash);
+          if (after.tool === "question" && typeof after.sessionID === "string") {
+            for (const { kind, hash } of approvedQuestionMarkers(after.input, after.result)) {
+              if (kind === "guardrail" || j1Mode === "enforce") {
+                resolveApprovalAnswer(after.sessionID, hash);
               }
             }
           }
@@ -42379,9 +42408,10 @@ var setSecretScanRunnerForTests = setV2SecretScanRunnerForTests;
 var setShellRunnerForTests = setV2ShellRunnerForTests;
 var plugin_default = plugin;
 export {
+  CHILD_DECISION_NOTE,
   UNSUPPORTED_FEATURES,
   V2_UNSUPPORTED_FEATURES,
-  createChildSessionLookup,
+  createParentSessionLookup,
   plugin_default as default,
   disposePlugin,
   getHostAutomationsBridgeForTests,
@@ -42397,7 +42427,7 @@ export {
   getPromptSurfaceTelemetrySinkForTests,
   getStepHookTelemetryForTests,
   getUnsupportedFeatures,
-  hideSubagentFromChild,
+  limitChildRequest,
   plugin,
   setCanonicalRosterForTests,
   setSecretScanRunnerForTests,

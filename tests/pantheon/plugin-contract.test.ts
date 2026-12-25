@@ -5851,6 +5851,59 @@ async function main(): Promise<void> {
     }
   })
 
+  test("an edit a subagent may not approve itself passes after a yes in its caller's conversation", async () => {
+    const run = async (answer: string, tag: string) => {
+      const child = `ses_child_${tag}`
+      const parent = `ses_parent_${tag}`
+      const captured = await setupCapturingToolHooks({
+        session: {
+          get: async ({ sessionID }: { sessionID: string }) =>
+            sessionID === child ? { parentID: parent } : {},
+        },
+      })
+      const before = captured.before as (e: unknown) => Promise<void>
+      const after = captured.after as (e: unknown) => Promise<void>
+      const edit = (sessionID: string) => ({
+        tool: 'write',
+        sessionID,
+        agent: 'brontes',
+        messageID: 'msg_1',
+        id: `call_${tag}`,
+        input: { filePath: 'tsconfig.json', content: `{"tag":"${tag}"}` },
+      })
+      const denial = await before(edit(child)).then(
+        () => assert.fail('the first try must be denied'),
+        (error: Error) => error.message,
+      )
+      assert.match(denial, /cannot ask the user/)
+      const marker = denial.match(/guardrail-approval-[0-9a-f]+/)?.[0]
+      await after({
+        tool: 'question',
+        sessionID: parent,
+        agent: 'zeus',
+        messageID: 'msg_2',
+        id: 'call_q',
+        input: { questions: [{ question: `Approve the edit? ${marker}`, header: 'Edit' }] },
+        status: 'completed',
+        result: { output: { answers: [[answer]] } },
+      })
+      return before(edit(child))
+    }
+    setV2SecretScanRunnerForTests(async () => ({
+      code: 0,
+      stdout: '',
+      stderr: '',
+      signal: null,
+      timedOut: false,
+    }))
+    try {
+      await run('Approve', 'yes')
+      await assert.rejects(run('Deny', 'no'), /Edit-Guardrail/)
+    } finally {
+      setV2SecretScanRunnerForTests(null)
+    }
+  })
+
   test('PANTHEON_NON_INTERACTIVE fails fast on direct question calls', async () => {
     const captured = await setupCapturingToolHooks()
     try {

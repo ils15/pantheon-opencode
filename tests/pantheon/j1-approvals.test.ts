@@ -2,9 +2,9 @@ import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import {
   approvalInputHash,
+  approvedQuestionMarkers,
   hasApproval,
   hashFromMarker,
-  isAffirmativeAnswer,
   J1_APPROVAL_TTL_MS,
   j1ApprovalMarker,
   mintApproval,
@@ -39,17 +39,47 @@ test('session-scoped and TTL-bounded (fail-closed on expiry)', () => {
   assert.equal(hasApproval('ses_2', hash, 1_000 + J1_APPROVAL_TTL_MS + 1), false, 'expired')
 })
 
-test('affirmative answer detection: marker-bound, token-gated', () => {
-  const hash = approvalInputHash('curl')
-  const marker = j1ApprovalMarker(hash)
-  assert.equal(isAffirmativeAnswer(marker, `{"text":"Aprovado? [${marker}] resposta: sim"}`), true)
-  assert.equal(isAffirmativeAnswer(marker, `{"text":"[${marker}] resposta: não"`), false)
-  assert.equal(
-    isAffirmativeAnswer(marker, '{"text":"sim, pode seguir"}'),
-    false,
-    'no marker, no mint',
+/** One `question` call as the host reports it: answers match questions by position. */
+const asked = (...pairs: [question: string, ...answer: string[]][]) =>
+  approvedQuestionMarkers(
+    { questions: pairs.map(([question]) => ({ question, header: 'Approve' })) },
+    { output: { answers: pairs.map(([, ...answer]) => answer) } },
   )
-  assert.equal(isAffirmativeAnswer(marker, `{"text":"[${marker}] aprovar"`), true)
+
+test('approval reads the user answer, never the wording of the question', () => {
+  const marker = j1ApprovalMarker(approvalInputHash('curl'))
+  const hash = marker.slice(-12)
+  const ask = `Approve this call, yes or no? (${marker})`
+  for (const yes of ['Approve', 'sim', '(Recomendado) Aprovar', 'Yes, go ahead']) {
+    assert.deepEqual(asked([ask, yes]), [{ kind: 'j1', hash }], yes)
+  }
+  for (const no of ['Deny', 'não', 'Do not approve', "Don't approve", 'later', '']) {
+    assert.deepEqual(asked([ask, no]), [], no)
+  }
+  assert.deepEqual(asked([ask]), [], 'unanswered')
+})
+
+test('approval is bound to the question that names the marker', () => {
+  const other = 'guardrail-approval-0123456789ab'
+  const marker = j1ApprovalMarker(approvalInputHash('curl'))
+  assert.deepEqual(asked(['Continue?', 'yes']), [], 'no marker, no approval')
+  assert.deepEqual(asked([marker, 'Deny'], ['Continue?', 'yes']), [])
+  assert.deepEqual(asked([marker, 'no'], [other, 'yes']), [
+    { kind: 'guardrail', hash: '0123456789ab' },
+  ])
+  assert.deepEqual(asked([`${marker} and ${other}`, 'yes']), [], 'two markers are ambiguous')
+  // The deny message carries the full hash; its first 12 characters pin the call.
+  assert.deepEqual(asked([`guardrail-approval-${'ab'.repeat(32)}`, 'yes']), [
+    { kind: 'guardrail', hash: 'ab'.repeat(6) },
+  ])
+})
+
+test('a malformed question event approves nothing', () => {
+  const input = { questions: [{ question: 'guardrail-approval-0123456789ab' }] }
+  for (const result of [undefined, null, {}, { output: 'yes' }, { output: { answers: 'yes' } }]) {
+    assert.deepEqual(approvedQuestionMarkers(input, result), [])
+  }
+  assert.deepEqual(approvedQuestionMarkers(null, { output: { answers: [['yes']] } }), [])
 })
 
 test('bounded memory: oldest evicted beyond the per-session cap', () => {

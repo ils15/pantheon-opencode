@@ -31,8 +31,9 @@ the first request. OpenCode alone is 6,372.
 | `@themis` | 10,636 | 7,535 | -29% |
 | `@iris` | 8,310 | 5,846 | -30% |
 
-`@athena` and `@brontes` lose the `subagent` tool too when another agent called them,
-because a child cannot delegate. Each request stays an exact prefix of the next one, so
+An agent called by another one also loses the `question` tool, and `@athena` and
+`@brontes` the `subagent` tool: a child neither delegates nor asks you. Without `question`
+each child request is about 245 tokens smaller (o200k tokenizer). Each request stays an exact prefix of the next one, so
 the provider's prompt cache keeps working; the script fails when it does not.
 
 Skill stacking is the intended lever: `pantheon_jev_decide` `mode: "skills"`

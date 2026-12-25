@@ -3,10 +3,11 @@
  *
  * Field-driven design (the owner's call, beta.20→21): a high-risk call must
  * not be a dead deny — it demands EXPLICIT human approval, then executes.
- * The channel is the agent's own `question` tool: the deny message names a
- * marker `j1-approval-<hash12>`; when the host's after-hook reports the user
- * answered affirmatively to THAT marker, the exact call (session + tool +
- * input hash) is minted approved for a bounded TTL, and the retry passes.
+ * The channel is the `question` tool of the conversation the user is in; a
+ * subagent hands the request to its caller. The deny message names a marker
+ * `j1-approval-<hash12>`; when the host's after-hook reports the user answered
+ * affirmatively to THAT marker, the exact call (session + tool + input hash)
+ * is minted approved for a bounded TTL, and the retry passes.
  *
  * Durable checkpoints (v2.8.0, PR13): this module is now an adapter over
  * `approval-checkpoint-store.ts`. Approvals persist in
@@ -81,18 +82,54 @@ export function hashFromMarker(name: string): string | null {
   return /^[0-9a-f]{12}$/.test(tail) ? tail : null
 }
 
+/** A refusal anywhere in the answer wins over an affirmative token. */
+const NEGATIVE = new Set([
+  ...['deny', 'denied', 'no', 'not', 'n', 'never', 'reject', 'rejected', 'cancel', "don't"],
+  ...['não', 'nao', 'negar', 'recusar', 'rejeitar', 'cancelar'],
+])
+
+function isAffirmativeAnswer(answer: string): boolean {
+  const words = answer.toLowerCase().match(/[\p{L}']+/gu) ?? []
+  return words.some((word) => AFFIRMATIVE.has(word)) && !words.some((word) => NEGATIVE.has(word))
+}
+
 /**
- * Whether a serialized `question` tool RESULT reads as the user approving the
- * marker. Defensive by design: the result shape is host-defined; we match the
- * marker and an affirmative token anywhere in a bounded serialization.
+ * The approval markers the user said yes to in one `question` call. The host
+ * reports the answers by position (`result.output.answers[i]` answers
+ * `input.questions[i]`), so only the user's own answer is read: the wording of
+ * the question ("Approve ...?") must never count as the answer.
  */
-export function isAffirmativeAnswer(marker: string, serializedResult: string): boolean {
-  if (!serializedResult.includes(marker)) return false
-  const bounded = serializedResult.slice(0, 2000).toLowerCase()
-  for (const token of AFFIRMATIVE) {
-    if (new RegExp(`\\b${token}\\b`).test(bounded)) return true
+export function approvedQuestionMarkers(
+  input: unknown,
+  result: unknown,
+): { kind: 'j1' | 'guardrail'; hash: string }[] {
+  const questions = (input as { questions?: unknown } | null | undefined)?.questions
+  const answers = (result as { output?: { answers?: unknown } | null } | null | undefined)?.output
+    ?.answers
+  if (!Array.isArray(questions) || !Array.isArray(answers)) return []
+  const approved: { kind: 'j1' | 'guardrail'; hash: string }[] = []
+  for (const [index, question] of questions.entries()) {
+    const { question: text, header } = (question ?? {}) as { question?: unknown; header?: unknown }
+    const markers = [...`${text} ${header}`.matchAll(/\b(j1|guardrail)-approval-([0-9a-f]{12})/g)]
+    // One answer approves one call: two markers in a question are ambiguous.
+    if (new Set(markers.map((marker) => marker[0])).size !== 1) continue
+    const answer = answers[index]
+    if (!Array.isArray(answer) || !isAffirmativeAnswer(answer.join(' '))) continue
+    const [, kind, hash] = markers[0] as unknown as [string, 'j1' | 'guardrail', string]
+    approved.push({ kind, hash })
   }
-  return false
+  return approved
+}
+
+/** What a denied subagent does: it cannot ask, so its caller asks for it. */
+export function childApprovalHandoff(marker: string): string {
+  return (
+    'you run as a subagent and cannot ask the user, so do not retry or work around this. ' +
+    `Finish the rest and report "${marker}" to the agent that called you, with the exact call ` +
+    'and why it is needed. That agent asks the user with the question tool, putting ' +
+    `"${marker}" in the question and the options Approve and Deny; after a yes, ` +
+    'dispatch the SAME call again and it passes.'
+  )
 }
 
 // ---------------------------------------------------------------------------

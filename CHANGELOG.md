@@ -19,7 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **A calmer cockpit** — terminal and Desktop open on what needs you, then on who is working and how far the steps are
 - **Limits that hold** — up to 4 workers at once, one owner per file, and an alert when a worker goes quiet
 - **Less context per request** — agents no longer read the tools they cannot use: 15% to 45% smaller for the specialists
-- **Read-only means read-only** — `@zeus`, `@athena`, `@themis` and `@iris` can no longer edit your source
+- **Roles that hold** — `@zeus`, `@athena`, `@themis` and `@iris` cannot edit your source, and only the agent you talk to asks you
 - **One plain name** — the agents working together are the **Team**; what you saved under `swarm` still opens
 - **Docs you can trust** — every page checked against the code, with new pictures in English and Portuguese
 
@@ -31,6 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 - **agents** — the host hides from each agent the tools its role denies; your own `permissions` still win
+- **agents** — a subagent no longer has the `question` tool: it returns `decisions_needed` and its caller asks you
 - **agents** — image, video and session tools are offered only to the agents whose prompts use them
 - **plugin** — `read` shows line refs only in sessions that use `hashline_edit`, which makes a file about 14% shorter
 - **plugin** — the TypeScript check after an edit is incremental, and a project too large for it no longer delays every edit
@@ -52,6 +53,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - **permissions** — the `edit: deny` of `@zeus`, `@athena`, `@themis` and `@iris` never reached the host, so they could edit any file
+- **approvals** — a yes to a blocked edit or a high-risk call never unlocked it on OpenCode 2.6; now it does
+- **approvals** — only your answer counts: the word "approve" inside the question can no longer pass for a yes
+- **approvals** — a yes given to `@zeus` unlocks the exact call its subagent was refused
 - **plugin** — removed a policy message sent on every prompt in a format OpenCode always refused
 - **delegation** — file ownership was never applied: nothing registered an owner, so every edit passed
 - **delegation** — the stall watchdog watched a list nobody filled; it now follows every running worker
