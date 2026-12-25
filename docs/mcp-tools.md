@@ -522,7 +522,7 @@ restrict the process's underlying OS permissions.
 - **pantheon-persistence** — checkpoint database at `~/.config/opencode/persistence/global.db` by default; project scope uses `.pantheon/persistence/project.db`. `PANTHEON_HOME` / `XDG_CONFIG_HOME` override the global root.
 - **pantheon-vision** — 25 MB image cap, supported-format validation, safe errors, and API-key redaction
 
-See the `security-hardening` skill for the complete rules.
+See the `code-review-checklist` skill (security reference) for the complete rules.
 
 ## Unreachable by any agent
 

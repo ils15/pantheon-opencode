@@ -54,6 +54,29 @@ const ORCHESTRATOR_ACTIONS = [
   'automation_*',
 ] as const
 
+/**
+ * Pantheon tools that belong to some roles, and to which. A tool that is not
+ * here is open to every agent: the board and the step ledger, for example, are
+ * how any worker reports.
+ */
+const ROLE_TOOLS: ReadonlyArray<readonly [action: string, agents: readonly string[]]> = [
+  ['pantheon_agent_forge', ['zeus']],
+  ['pantheon_cost', ['zeus']],
+  ['pantheon_host_automations', ['zeus']],
+  ['pantheon_jev_decide', ['zeus']],
+  ['pantheon_local_decision', ['zeus']],
+  ['pantheon_model', ['zeus']],
+  ['pantheon_skill_search', ['zeus']],
+  ['context_*', ['zeus']],
+  ['goal_*', ['zeus']],
+  ['pantheon_deepwork', ['zeus', 'athena', 'themis']],
+  ['pantheon_strategy', ['zeus', 'athena', 'themis']],
+  ['pantheon_review_verdict', ['zeus', 'themis']],
+  ['memory_store', ['zeus', 'iris']],
+  ['memory_forget', ['zeus', 'iris']],
+  ['memory_link', ['zeus', 'iris']],
+]
+
 /** Host skills about OpenCode itself; no specialist's work needs them. */
 const HOST_SKILLS = ['opencode', 'report'] as const
 
@@ -90,6 +113,9 @@ export function rolePermissionRules(id: string, permission: unknown): HostPermis
         rules.push({ action, resource: target, effect: 'deny' })
       }
     }
+  }
+  for (const [action, agents] of ROLE_TOOLS) {
+    if (!agents.includes(id)) rules.push({ action, resource: '*', effect: 'deny' })
   }
   if (!MEDIA_AGENTS.has(id)) {
     for (const action of MEDIA_ACTIONS) rules.push({ action, resource: '*', effect: 'deny' })

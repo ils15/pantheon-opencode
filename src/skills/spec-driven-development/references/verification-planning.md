@@ -1,8 +1,3 @@
----
-name: verification-planning
-description: Plans an evidence path before non-trivial changes, ensuring changes are testable and verifiable
----
-
 # Verification Planning
 
 Before making non-trivial changes, plan how you'll verify correctness. Define the evidence needed to confirm the change works.

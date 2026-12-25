@@ -88,7 +88,7 @@ muscular deliberada — a passada de IA da 2.8 a manteve e mudou a redação.
 
 ### `Gates` — Regras & Guardrails por Escopo
 Alterne entre escopo global e projeto, ative/desative skills instaladas
-(`Auto-continue`, `TDD with agents`, `Code review checklist`, `Prompt refinery`) e
+(`Agent coordination`, `TDD with agents`, `Code review checklist`, `Prompt refinery`) e
 portões de execução (`Context pruner`, `J1 risk gate`) com
 gravação atômica em `pantheon-overrides.json`.
 

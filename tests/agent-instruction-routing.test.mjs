@@ -161,8 +161,8 @@ test('context_save guidance documents the object content contract', () => {
 
   // The checkpoint contract moved to references/ (cost inventory beta.27:
   // the SKILL.md body was 2,656 tokens; the detail is read under demand).
-  const skillCore = read('../src/skills/auto-continue/SKILL.md')
-  const skillDetails = read('../src/skills/auto-continue/references/auto-continue-details.md')
+  const skillCore = read('../src/skills/agent-coordination/references/auto-continue.md')
+  const skillDetails = read('../src/skills/agent-coordination/references/auto-continue-details.md')
   assert.match(skillCore, /checkpoint/, 'the core still points at checkpointing')
   assert.match(skillDetails, /JSON\.stringify\(state\)/)
   assert.match(skillDetails, /omit the key rather than passing a string/)

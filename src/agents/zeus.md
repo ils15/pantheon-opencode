@@ -38,21 +38,15 @@ mcp_tools:
 skills:
   - agent-coordination
   - agent-forge
-  - instruction-forge
   - artifact-management
-  - auto-continue
-  - council-agora
-  - prompt-refinery
   - codemap
-  - context-compression
-  - fast-path-execution
-  - incremental-implementation
-  - loop-engineering
+  - council-agora
+  - instruction-forge
+  - prompt-refinery
   - reflect
-  - session-goal
   - simplify
-  - test-slicing
-  - verification-planning
+  - spec-driven-development
+  - tdd-with-agents
   - worktrees
 ---
 

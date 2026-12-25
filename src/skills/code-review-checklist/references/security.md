@@ -1,11 +1,4 @@
----
-name: security-hardening
-description: "Security gate — OWASP, SAST, secrets, MCP hardening, dependency audit"
----
-
 # Security Hardening
-
-**Código inseguro em produção = pesadelo. Isso é não-negociável.**
 
 ## Scope
 | Domain | Coverage |

@@ -35,6 +35,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **agents** — a subagent no longer has the `question` tool: it returns `decisions_needed` and its caller asks you
 - **agents** — image, video and session tools are offered only to the agents whose prompts use them
 - **agents** — worktree and scheduling tools and the two skills about OpenCode itself are offered only to `@zeus`
+- **agents** — goals, cost, presets, schedules and agent creation show only for `@zeus`; review verdicts only for `@zeus` and `@themis`
+- **skills** — 26 skills became 17: repeated ones were joined, and three that OpenCode already covers are gone; most old names still resolve
 - **plugin** — `read` shows line refs only in sessions that use `hashline_edit`, which makes a file about 14% shorter
 - **plugin** — the TypeScript check after an edit is incremental, and a project too large for it no longer delays every edit
 - **delegation** — `ownedFiles` and `forbiddenFiles` are now enforced on the worker, and accept folders and globs

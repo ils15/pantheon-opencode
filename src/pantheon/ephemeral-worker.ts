@@ -24,7 +24,7 @@ import { DENIED_DELEGATION_TARGETS, PANTHEON_AGENTS } from './delegation-policy.
 import { type KnownAgent, RETIRED_AGENT_ALIASES } from './model-agents.ts'
 import { resolveDelegationTarget } from './project-agent-resolver.ts'
 import { assistantTexts, readSessionTranscript } from './session-transcript.ts'
-import { scanInstalledSkills } from './skill-search-tool.ts'
+import { findInstalledSkill, scanInstalledSkills } from './skill-search-tool.ts'
 import { updateStepLedger } from './step-ledger.ts'
 import {
   DEFAULT_WALL_CLOCK_MS,
@@ -418,7 +418,7 @@ function resolveSkillLines(
   for (const raw of skills) {
     const id = typeof raw === 'string' ? raw.trim() : ''
     if (!id) continue
-    const rec = installed.get(id.toLowerCase())
+    const rec = findInstalledSkill(installed, id)
     if (!rec) {
       unknown.push(id)
       continue

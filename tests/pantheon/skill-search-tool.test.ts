@@ -7,6 +7,7 @@ import {
   createV2SkillSearchDefinition,
   executeSkillSearch,
   extractSkillMetadata,
+  findInstalledSkill,
   scanInstalledSkills,
 } from '../../src/pantheon/skill-search-tool.ts'
 
@@ -15,7 +16,6 @@ test('executeSkillSearch returns installed local skills matching query', async (
   assert.equal(result.ok, true)
   assert.ok(result.count > 0)
   assert.ok(result.results.some((r) => r.skill === 'tdd-with-agents'))
-  assert.ok(result.results.some((r) => r.skill === 'test-slicing'))
   for (const item of result.results) {
     assert.equal(item.source, 'installed')
     assert.equal(item.installed, true)
@@ -190,8 +190,8 @@ test('built-in skill paths resolve to real files even from an external cwd', () 
   try {
     process.chdir(tmp)
     const scanned = scanInstalledSkills(tmp)
-    const rec = scanned.get('test-slicing')
-    assert.ok(rec, 'built-in test-slicing present')
+    const rec = scanned.get('agent-coordination')
+    assert.ok(rec, 'built-in agent-coordination present')
     assert.equal(rec.scope, 'internal')
     assert.ok(isAbsolute(rec.path), `path must be absolute: ${rec.path}`)
     assert.ok(existsSync(rec.path), `path must exist: ${rec.path}`)
@@ -342,6 +342,23 @@ test('installCommand is null for installed external hits and set for uninstalled
     assert.equal(pdf?.installCommand, null)
     assert.equal(docx?.installed, false)
     assert.equal(docx?.installCommand, 'npx skills add anthropics/skills@docx -a opencode -y')
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
+})
+
+test('a skill merged in 2.13 still answers by its old name, unless the project has its own', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'pantheon-skill-renamed-'))
+  try {
+    assert.equal(
+      findInstalledSkill(scanInstalledSkills(tmp), 'Test-Slicing')?.id,
+      'tdd-with-agents',
+    )
+    assert.equal(findInstalledSkill(scanInstalledSkills(tmp), 'session-goal'), undefined)
+    const own = join(tmp, '.agents', 'skills', 'test-slicing')
+    mkdirSync(own, { recursive: true })
+    writeFileSync(join(own, 'SKILL.md'), '---\nname: test-slicing\n---\n# mine\n')
+    assert.equal(findInstalledSkill(scanInstalledSkills(tmp), 'test-slicing')?.scope, 'project')
   } finally {
     rmSync(tmp, { recursive: true, force: true })
   }

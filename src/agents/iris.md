@@ -39,12 +39,9 @@ mcp_tools:
   pantheon-code-mode: [execute_code_script]
 skills:
   - artifact-management
-  - context-compression
   - git-workflow-and-versioning
-  - loop-engineering
   - memory-bank
   - reflect
-  - session-goal
   - simplify
   - worktrees
 ---
@@ -121,4 +118,4 @@ skills:
 - Keep PRs as DRAFT by default — ask before marking ready
 
 ## Skills
-`git-workflow-and-versioning`, `memory-bank`, `context-compression`, `artifact-management`
+`git-workflow-and-versioning`, `memory-bank`, `artifact-management`

@@ -81,12 +81,12 @@ function readConfig(): UserDecisionRouterConfig | undefined {
  * canonical frontmatter by tests/pantheon/local-decision-turn.test.ts.
  */
 const AGENT_SKILL_FALLBACK: Readonly<Record<string, readonly string[]>> = Object.freeze({
-  athena: ['spec-driven-development', 'verification-planning'],
+  athena: ['artifact-management', 'spec-driven-development'],
   apollo: ['codemap'],
-  themis: ['code-review-checklist', 'security-hardening'],
-  brontes: ['incremental-implementation', 'tdd-with-agents'],
-  aphrodite: ['incremental-implementation', 'visual-review-pipeline'],
-  demeter: ['incremental-implementation', 'tdd-with-agents'],
+  themis: ['code-review-checklist', 'tdd-with-agents'],
+  brontes: ['git-workflow-and-versioning', 'tdd-with-agents'],
+  aphrodite: ['git-workflow-and-versioning', 'visual-review-pipeline'],
+  demeter: ['git-workflow-and-versioning', 'tdd-with-agents'],
   iris: ['artifact-management', 'git-workflow-and-versioning', 'memory-bank'],
 })
 

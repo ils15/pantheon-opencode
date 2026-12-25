@@ -33,14 +33,10 @@ mcp_tools:
 skills:
   - clonedeps
   - code-review-checklist
-  - fast-path-execution
   - git-workflow-and-versioning
-  - incremental-implementation
-  - loop-engineering
   - reflect
   - simplify
   - tdd-with-agents
-  - test-slicing
   - worktrees
 ---
 
@@ -222,7 +218,7 @@ When completing a task, return:
 - Auto-continue through the chosen tier for authorized work; stop for required Themis review; stop and diagnose when tests fail unexpectedly; no partial results.
 
 ## Skills
-Implementation: `tdd-with-agents`, `incremental-implementation`, `code-review-checklist`, `git-workflow-and-versioning`
+Implementation: `tdd-with-agents`, `code-review-checklist`, `git-workflow-and-versioning`
 
 ## Domain conventions doc
 

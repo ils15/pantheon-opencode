@@ -20,7 +20,7 @@ Certifique-se de que seu ambiente atende aos seguintes requisitos:
 
 ### Instalação Nativa como Plugin do OpenCode (Fluxo Único na v2.2.2+)
 
-Um único comando registra em memória os 8 agentes canônicos, 26 skills, 9 comandos de servidor (mais 4 comandos TUI), o toolset nativo em TypeScript e as interfaces TUI/Desktop, sem copiar arquivos redundantes para o disco (e limpando automaticamente MCPs Python legados e cópias antigas da TUI/CLI):
+Um único comando registra em memória os 8 agentes canônicos, 17 skills, 9 comandos de servidor (mais 4 comandos TUI), o toolset nativo em TypeScript e as interfaces TUI/Desktop, sem copiar arquivos redundantes para o disco (e limpando automaticamente MCPs Python legados e cópias antigas da TUI/CLI):
 
 ```bash
 opencode plugin add pantheon-opencode

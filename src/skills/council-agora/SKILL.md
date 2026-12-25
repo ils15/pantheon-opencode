@@ -1,11 +1,11 @@
 ---
 name: council-agora
-description: "Structured #seq council synthesis, targeted rebuttals, and team board handoffs. Use for /pantheon Agora councils, peer handoffs, and ephemeral slice workers."
+description: "Structured #seq council synthesis, targeted rebuttals and the final synthesis. Use for /pantheon Agora councils."
 ---
 
-# Council Agora & Team Board
+# Council Agora
 
-Protocol for `#seq`-indexed council deliberations, targeted rebuttals, peer verifier handoffs, and ephemeral operation workers on `pantheon_board`.
+Protocol for `#seq`-indexed council deliberations and targeted rebuttals on `pantheon_board`. Board handoffs and temporary workers: `skill: agent-coordination`.
 
 The full inline-council contract — dispatch steps, confidence validation, evidence weighting, agreement-rate derivation (descriptive only), domain map, and the user-facing output template — is the single source of truth in [`references/council-synthesis-protocol.md`](references/council-synthesis-protocol.md). The Zeus prompt carries only the always-on rules and points here.
 
@@ -35,12 +35,6 @@ The full inline-council contract — dispatch steps, confidence validation, evid
 |---|---|---|
 | `[consensus]` | `pantheon_board(action="post", channel="council", threadId="<slug>", tag="consensus", replyToSeq=<seq>, body="...")` | Emit synthesis + `@themis` audit gate |
 | `[deadlock]` | `pantheon_board(action="post", channel="council", threadId="<slug>", tag="deadlock", replyToSeq=<seq>, body="...")` | Surfaces in Cockpit Attention Queue as `decision`; escalate 2–3 concrete options via native `question` tool |
-
-## 4. Peer Handoffs & Ephemeral Operation Workers
-
-- **Peer Handoffs:** Cite the preceding `#seq` via `replyToSeq` and `@mention` only the next peer (e.g. implementer -> `@themis` verifier); tag `@zeus` only on `[done]` or `[blocker]`.
-- **Watchdog Awareness:** Check `pantheon_board(action="status")` or `pantheon_board(action="read", tag="alert")` when `worker:stalled` fires (`[alert]` from `watchdog`).
-- **Ephemeral Slice Workers:** Use `pantheon_step_ledger(action="spawn_ephemeral", stepKey=..., role=..., baseAgent=...)` for short-lived isolated worktree slices; it posts `[claim]` / `[done]` / `[blocker]` `#seq` slots and cleans up sub-sessions and `.pantheon-worktrees/` automatically without writing `.opencode/agents/`.
 
 ## Routing
 

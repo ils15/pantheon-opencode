@@ -31,9 +31,7 @@ mcp_tools:
     - code_query
     - code_neighbors
 skills:
-  - auto-continue
   - codemap
-  - loop-engineering
   - reflect
   - simplify
   - worktrees

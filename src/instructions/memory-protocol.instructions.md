@@ -18,4 +18,4 @@ agents: ["*"]
 
 ### Tool Call Timing
 - Bounded reads: Prefer grep/ranges; avoid dumping large files.
-- Fast-Track: Edits ≤2 files skip planning/council; verify with inline test-slicing.
+- Fast-Track: Edits ≤2 files skip planning/council; verify with an inline test slice.

@@ -160,12 +160,12 @@ export interface SettingsBehavior {
 /** Mirrors routing.yml `behaviors:` — drift-pinned by the registry test. */
 export const SETTINGS_BEHAVIORS: readonly SettingsBehavior[] = Object.freeze([
   {
-    id: 'skill-auto-continue',
+    id: 'skill-agent-coordination',
     kind: 'install',
-    title: 'Auto-continue skill',
-    description: 'Continue multi-step todos while keeping safety gates.',
-    titlePt: 'Skill de continuação automática',
-    descriptionPt: 'Continua tarefas em múltiplas etapas mantendo os portões de segurança.',
+    title: 'Agent coordination skill',
+    description: 'Fast path, when to continue without asking, and safety gates.',
+    titlePt: 'Skill de coordenação dos agentes',
+    descriptionPt: 'Caminho rápido, quando continuar sem perguntar e portões de segurança.',
   },
   {
     id: 'skill-tdd-with-agents',
