@@ -13,16 +13,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+## [v2.13.0] - 2026-12-25
+
 ### 🆕 What's New
 - **A calmer cockpit** — terminal and Desktop open on what needs you, then on who is working and how far the steps are
 - **Limits that hold** — up to 4 workers at once, one owner per file, and an alert when a worker goes quiet
 - **Less context per request** — agents no longer read the tools they cannot use: 15% to 45% smaller for the specialists
 - **Read-only means read-only** — `@zeus`, `@athena`, `@themis` and `@iris` can no longer edit your source
+- **One plain name** — the agents working together are the **Team**; what you saved under `swarm` still opens
+- **Docs you can trust** — every page checked against the code, with new pictures in English and Portuguese
 
 ### Added
 - **delegation** — `PANTHEON_MAX_WORKERS` (default 4) and an optional `PANTHEON_MAX_MISSION_COST_USD` ceiling per conversation
 - **delegation** — a refused launch names who holds the slot or the files, and the step says why it waits in both cockpits
-
 - **config** — plugin option `read_tags` (`auto`, `always`, `off`) for the line refs that `hashline_edit` uses
 - **bench** — `bench/bin/context-cost.mjs` measures each agent's request on a real host, with no paid call
 
@@ -40,7 +43,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **tui** — cockpit events, telemetry, traces and audit moved behind **Diagnostics** (`v`)
 - **tui** — the sidebar shows context, team, tasks, branch and documents on aligned lines, whoever waits for you first
 - **tui** — the Desktop cockpit uses the same words: **Overview**, **Subagents**, **Steps**, **Messages**, **Documents**, **Settings**
-
 - **docs** — every page was checked against the code, with new pictures of the screens in English and Portuguese
 - **docs** — the Desktop contract is described once, in Platforms, and the roadmap lists only what comes next
 - **deps** — js-yaml 5.6.1 and tsdown 0.23.11, and the last GitHub Action used by tag is pinned by commit
@@ -60,7 +62,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **tui** — a worker with an unknown state is no longer marked as done, and Portuguese words no longer leak into the English screens
 - **tui** — the Desktop subagent tree no longer labels every direct subagent as detached
 - **docs** — `PANTHEON_P7_LOOP` and `PANTHEON_P8_GUARDRAIL` were documented with names the code never read
-
 ## [v2.12.0] - 2026-12-25
 
 ### 🆕 What's New

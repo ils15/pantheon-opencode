@@ -6,6 +6,7 @@ What is being worked on and what comes next. What already shipped is in the [CHA
 
 - **New screens** in the terminal and in OpenCode Desktop, with what needs you at the top.
 - **Limits that hold:** how many subagents run at once, how deep they nest and which files each one owns are now checked in code.
+- **Less context, stricter roles:** each agent gets only the tools its role allows, and OpenCode refuses the rest.
 - **Documentation review:** pages match what the code does, with new pictures.
 
 ## Next

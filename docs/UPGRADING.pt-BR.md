@@ -106,6 +106,16 @@ Novos jobs em segundo plano desse agente recebem apelidos como `bro-1`, não `he
 
 ## O que mudou de comportamento na 2.13
 
+- **Quem coordena não edita mais o código.** `@zeus`, `@athena`, `@themis` e
+  `@iris` sempre foram descritos como somente leitura, mas o OpenCode nunca era
+  avisado. Agora ele recusa. `@zeus` ainda grava em `.pantheon/`, e `@iris` ali e em
+  `docs/adr/`. Se você contava com um deles editando arquivos, peça a um construtor
+  como `@brontes`, ou libere `edit` para esse agente nas suas `permissions`, que
+  continuam valendo mais.
+- **Cada agente vê só as ferramentas do seu papel.** Imagem e vídeo ficam com
+  `@zeus` e `@aphrodite`, e abrir sessões fica com `@zeus`.
+- **O `read` mostra as marcas de linha só nas sessões que usam `hashline_edit`.** A
+  opção `read_tags` do plugin (`auto`, `always`, `off`) muda isso.
 - **Os limites de workers são aplicados.** Até 4 subagentes rodam ao mesmo tempo
   em uma conversa, e um subagente não abre outro. Use `PANTHEON_MAX_WORKERS`
   (1 a 32, ou `0` para não limitar) para mudar, e `PANTHEON_MAX_MISSION_COST_USD`
