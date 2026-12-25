@@ -1191,10 +1191,10 @@ function formatBytes(value) {
 
 function badgeNode(ui, label, tone) {
   if (typeof ui.badge === 'function') {
-    return ui.badge({ text: label, tone: tone || 'neutral', size: 'small' })
+    return ui.badge({ text: label, tone: tone || 'neutral' })
   }
   if (typeof ui.pill === 'function') {
-    return ui.pill({ text: label, tone: tone || 'neutral', size: 'small' })
+    return ui.pill({ text: label, tone: tone || 'neutral' })
   }
   return ui.text(`[${label}]`, { size: 10, color: tone || 'text-weak', mono: true })
 }
@@ -1205,7 +1205,6 @@ function segmentedNode(ui, view, key, items, value, onChange) {
       key,
       items,
       value,
-      size: 'small',
       onChange: view.Handler((event) => onChange(event?.value)),
     })
   }
@@ -1232,7 +1231,6 @@ function selectNode(ui, view, key, options, value, disabled, onChange) {
       options: options.map((opt) => (typeof opt === 'string' ? { value: opt, label: opt } : opt)),
       value,
       disabled: disabled === true,
-      size: 'small',
       onChange: view.Handler((event) => onChange(event?.value)),
     })
   }
@@ -1260,7 +1258,6 @@ function inputNode(ui, view, key, placeholder, value, disabled, onChange) {
       placeholder,
       value: asText(value, ''),
       disabled: disabled === true,
-      size: 'small',
       onChange: view.Handler((event) => {
         const next = event && typeof event.value === 'string' ? event.value : ''
         onChange(next)

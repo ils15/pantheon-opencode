@@ -1324,6 +1324,24 @@ export function createStepLedgerTool(
           description:
             'Optional recipient handles for spawn_ephemeral final [done]/[blocker] handoff (default ["zeus"], e.g. ["themis"])',
         },
+        threadId: {
+          type: 'string',
+          description:
+            'Optional coordination board threadId for spawn_ephemeral claim/[done] messages (defaults to goal, then stepKey)',
+        },
+        replyToSeq: {
+          type: 'number',
+          description: 'Optional board message #seq that the spawn_ephemeral auto-claim replies to',
+        },
+        goal: {
+          type: 'string',
+          description: 'Optional coordination goal slug/label for spawn_ephemeral board messages',
+        },
+        workstream: {
+          type: 'string',
+          description:
+            'Optional structured workstream label shown in the spawn_ephemeral auto-claim message (avoids leaking raw objective text)',
+        },
         extraContext: {
           type: 'string',
           description: 'Optional bounded context for isolated execute_step sub-session',
@@ -1805,6 +1823,20 @@ export function createStepLedgerTool(
               : {}),
             ...(Array.isArray(input.to)
               ? { to: input.to.filter((entry): entry is string => typeof entry === 'string') }
+              : {}),
+            ...(typeof input.threadId === 'string' && input.threadId.trim()
+              ? { threadId: input.threadId.trim() }
+              : {}),
+            ...(typeof input.replyToSeq === 'number' &&
+            Number.isInteger(input.replyToSeq) &&
+            input.replyToSeq > 0
+              ? { replyToSeq: input.replyToSeq }
+              : {}),
+            ...(typeof input.goal === 'string' && input.goal.trim()
+              ? { goal: input.goal.trim() }
+              : {}),
+            ...(typeof input.workstream === 'string' && input.workstream.trim()
+              ? { workstream: input.workstream.trim() }
               : {}),
           })
           return jsonResult(ephOut)
