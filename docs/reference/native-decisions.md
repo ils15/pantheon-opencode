@@ -337,7 +337,7 @@ verdict to the main model regardless of the reported score:
    goes cheap (case-insensitive substring match on purpose: inflections and
    plurals rail too, and over-matching biases to the safe direction).
 2. **User-pinned model** — an explicit per-agent override for the delegate in
-   the project model configuration (the same file `pantheon_model` writes)
+   the project model configuration (`.pantheon/active-preset.json`)
    is never overridden; a configuration that cannot be read counts as pinned.
 3. **Context length** — a Brief longer than 8,000 chars never downgrades.
 

@@ -85,7 +85,7 @@ If memory affected the result, state the takeaway briefly; do not repeat the ent
 
 ## Timeout & Retry
 
-Subtasks default to a 120s timeout. `background_delegation.retry_count: 1` means one retry after the initial attempt.
+Subtasks default to a 120s timeout. Give it one retry after the initial attempt.
 
 ```
 When a subtask times out:

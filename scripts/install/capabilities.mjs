@@ -32,18 +32,7 @@
 import { listV2UnsupportedFeatures } from '../../src/pantheon/unsupported.mjs'
 
 /** Tools registered unconditionally through `ctx.tool.transform`. */
-export const V2_REGISTERED_TOOLS = Object.freeze([
-  'hashline_edit',
-  'pantheon_cost',
-  'pantheon_model',
-  // File-backed (`<workdir>/.pantheon/goals`, `native-memory-tools.ts`), so they
-  // need no board or loop client and are always registered. Omitting them here made the report claim a
-  // smaller surface than the plugin actually registers.
-  'goal_create',
-  'goal_get',
-  'goal_update',
-  'goal_done',
-])
+export const V2_REGISTERED_TOOLS = Object.freeze(['hashline_edit', 'pantheon_cost'])
 
 /** Tools registered only when the host exposes the API they need. */
 export const V2_HOST_DEPENDENT_TOOLS = Object.freeze(['vision_describe', 'pantheon_bounded_read'])

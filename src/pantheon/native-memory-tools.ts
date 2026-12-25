@@ -32,19 +32,13 @@ import {
   addMemoryEdge,
   forgetMemoryEntry,
   getContextCheckpoint,
-  getLatestManualGoal,
-  getManualGoal,
   migrateFileBackedStores,
   openUnifiedMemoryStore,
   readContextFile,
-  readGoalFile,
-  readLatestGoalFile,
   saveContextCheckpoint,
-  saveManualGoal,
   storeMemoryEntry,
   traverseMemoryEdges,
   writeContextFile,
-  writeGoalFile,
 } from './memory-store.mjs'
 import { resolveMemoryStoreCwd } from './tool-context.ts'
 import type { V2ToolDef, V2ToolResult } from './tools.ts'
@@ -934,176 +928,6 @@ export function createNativeMemoryAndPersistenceTools(fallbackDir?: string): V2T
             }
           }
           return jsonResult({ ok: false, error: 'not_found', session_id: sessionId })
-        } catch (err) {
-          return jsonResult({
-            ok: false,
-            error: err instanceof Error ? err.message : String(err),
-          })
-        }
-      },
-    },
-    {
-      name: 'goal_create',
-      description:
-        'Create a persistent manual session goal in the unified memory store (mirrored to .pantheon/goals). It is a record only: it does not continue the session; the host /goal command does.',
-      input: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['title'],
-        properties: {
-          id: { type: 'string', description: 'Optional goal identifier' },
-          title: { type: 'string', description: 'Concise goal statement' },
-          criteria: {
-            type: 'array',
-            items: { type: 'string' },
-            description: 'Completion criteria checklist',
-          },
-        },
-      },
-      output: {},
-      execute: async (input, context) => {
-        try {
-          const title = typeof input.title === 'string' ? input.title.trim() : ''
-          if (!title) return jsonResult({ ok: false, error: 'title is required' })
-          const rawId =
-            typeof input.id === 'string' && input.id.trim() ? input.id.trim() : `goal-${Date.now()}`
-          if (!isSafeSegment(rawId)) {
-            return jsonResult({ ok: false, error: 'id must be a safe identifier' })
-          }
-          const cwd = resolveMemoryStoreCwd(context, fallbackDir)
-          const db = getMemoryDb(cwd)
-          const nowIso = new Date().toISOString()
-          const goal = {
-            id: rawId,
-            title,
-            criteria: Array.isArray(input.criteria) ? input.criteria.map(String) : [],
-            status: 'active',
-            created_at: nowIso,
-            updated_at: nowIso,
-          }
-          saveManualGoal(db, goal)
-          // Legacy mirror file (skipped when a GoalStore record owns the name).
-          writeGoalFile(cwd, goal)
-          return jsonResult({ ok: true, goal })
-        } catch (err) {
-          return jsonResult({
-            ok: false,
-            error: err instanceof Error ? err.message : String(err),
-          })
-        }
-      },
-    },
-    {
-      name: 'goal_get',
-      description: 'Retrieve an active session goal by id or latest.',
-      input: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          id: { type: 'string', description: 'Optional goal id (defaults to latest)' },
-        },
-      },
-      output: {},
-      execute: async (input, context) => {
-        try {
-          const cwd = resolveMemoryStoreCwd(context, fallbackDir)
-          const db = getMemoryDb(cwd)
-          if (typeof input.id === 'string' && input.id.trim()) {
-            const id = input.id.trim()
-            if (!isSafeSegment(id)) {
-              return jsonResult({ ok: false, error: 'id must be a safe identifier' })
-            }
-            const stored = getManualGoal(db, id)
-            if (stored) return jsonResult(stored)
-            const fileGoal = readGoalFile(cwd, id)
-            if (fileGoal) return jsonResult(fileGoal)
-            return jsonResult({ ok: false, error: 'not_found', id })
-          }
-          const latestGoal = getLatestManualGoal(db) ?? readLatestGoalFile(cwd)
-          if (!latestGoal) return jsonResult({ ok: false, error: 'no_active_goals' })
-          return jsonResult(latestGoal)
-        } catch (err) {
-          return jsonResult({
-            ok: false,
-            error: err instanceof Error ? err.message : String(err),
-          })
-        }
-      },
-    },
-    {
-      name: 'goal_update',
-      description:
-        'Update progress notes or status on an active session goal. Use "notes" (not "progress") for progress text.',
-      input: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['id'],
-        properties: {
-          id: { type: 'string', description: 'Goal identifier' },
-          status: { type: 'string', description: 'Updated status (active, paused, completed)' },
-          notes: { type: 'string', description: 'Progress notes (use "notes", not "progress")' },
-        },
-      },
-      output: {},
-      execute: async (input, context) => {
-        try {
-          const id = typeof input.id === 'string' ? input.id.trim() : ''
-          if (!isSafeSegment(id)) {
-            return jsonResult({ ok: false, error: 'valid goal id is required' })
-          }
-          const cwd = resolveMemoryStoreCwd(context, fallbackDir)
-          const db = getMemoryDb(cwd)
-          const existing = getManualGoal(db, id) ?? readGoalFile(cwd, id)
-          if (!existing) return jsonResult({ ok: false, error: 'not_found', id })
-          const updated = {
-            ...existing,
-            status: typeof input.status === 'string' ? input.status : existing.status,
-            ...(typeof input.notes === 'string' ? { notes: input.notes } : {}),
-            updated_at: new Date().toISOString(),
-          }
-          saveManualGoal(db, updated)
-          writeGoalFile(cwd, updated)
-          return jsonResult({ ok: true, goal: updated })
-        } catch (err) {
-          return jsonResult({
-            ok: false,
-            error: err instanceof Error ? err.message : String(err),
-          })
-        }
-      },
-    },
-    {
-      name: 'goal_done',
-      description: 'Mark a session goal as completed.',
-      input: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['id'],
-        properties: {
-          id: { type: 'string', description: 'Goal identifier' },
-          summary: { type: 'string', description: 'Completion summary' },
-        },
-      },
-      output: {},
-      execute: async (input, context) => {
-        try {
-          const id = typeof input.id === 'string' ? input.id.trim() : ''
-          if (!isSafeSegment(id)) {
-            return jsonResult({ ok: false, error: 'valid goal id is required' })
-          }
-          const cwd = resolveMemoryStoreCwd(context, fallbackDir)
-          const db = getMemoryDb(cwd)
-          const existing = getManualGoal(db, id) ?? readGoalFile(cwd, id)
-          if (!existing) return jsonResult({ ok: false, error: 'not_found', id })
-          const updated = {
-            ...existing,
-            status: 'completed',
-            ...(typeof input.summary === 'string' ? { summary: input.summary } : {}),
-            updated_at: new Date().toISOString(),
-          }
-          saveManualGoal(db, updated)
-          writeGoalFile(cwd, updated)
-          return jsonResult({ ok: true, goal: updated })
         } catch (err) {
           return jsonResult({
             ok: false,

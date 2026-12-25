@@ -66,15 +66,14 @@ Existe uma geração única: a linha de plugins V1 foi removida no 2.0, e a supe
 
 O plugin é registrado sob a chave plural `plugins` (via
 `opencode plugin add pantheon-opencode` ou `<installed>/src/plugin`). O bundle
-`src/plugin/index.js` é compilado a partir de `src/plugin.ts` e registra **26
-ferramentas nativas em TypeScript** (`src/pantheon/`), dispensando runtime Python:
+`src/plugin/index.js` é compilado a partir de `src/plugin.ts` e registra as
+ferramentas nativas em TypeScript (`src/pantheon/`), dispensando runtime Python:
 
-- **Edição, custo, modelo e roteamento:** `hashline_edit`, `pantheon_cost`,
-  `pantheon_model` e `pantheon_local_decision` (somente Zeus).
-- **Memória FTS5, checkpoints e metas (`native-memory-tools.ts`, compartilhado
+- **Edição, custo e roteamento:** `hashline_edit`, `pantheon_cost`
+  e `pantheon_local_decision` (somente Zeus).
+- **Memória FTS5 e checkpoints (`native-memory-tools.ts`, compartilhado
   entre worktrees Git):** `memory_store`, `memory_recall`, `memory_search`,
-  `memory_forget`, `memory_stats`, `context_save`, `context_get`, `goal_create`,
-  `goal_get`, `goal_update` e `goal_done`.
+  `memory_forget`, `memory_stats`, `context_save` e `context_get`.
 - **Codemap, Step-Ledger e orquestração:** `code_index`, `code_query`,
   `code_neighbors` (com poda automática de arquivos removidos),
   `pantheon_step_ledger`, `pantheon_deepwork`, `pantheon_agent_forge`,

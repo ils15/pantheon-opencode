@@ -9,19 +9,17 @@
  * module never needs the opencode SDK — the handler is a structural closure
  * wired from plugin.ts.
  *
- * Blocked tools (edit, write, bash, task, subagent, hashline_edit, pantheon_model,
+ * Blocked tools (edit, write, bash, task, subagent, hashline_edit,
  * pantheon_host_automations):
  *   - edit/write/bash are the mutating surface — read-only agents (apollo,
  *     gaia) must stay investigation-only.
  *   - `hashline_edit` is the Wave 2 (PR #46) tag-anchored edit tool — it is a
  *     write surface too, so read-only agents must not bypass enforcement via
  *     it.
- *   - `pantheon_model` writes active-preset.json in project and global scope —
- *     a config write a read-only session must not perform.
  *   - `pantheon_host_automations` `sync`/`import` write `.pantheon/schedules.json`
  *     and create/delete host automations, so a read-only session must not call
  *     it even though its `status` action is read-only (enforcement is
- *     name-level; the whole tool is blocked like `pantheon_model`).
+ *     name-level; the whole tool is blocked).
  *   - `task` (V1 tool name) and `subagent` (V2 native tool name, the one
  *     OpenCode v2.6.0 emits) are blocked too, which hard-enforces depth-2: a
  *     read-only agent cannot spawn its own subagents. The v2.6.0 host default
@@ -34,7 +32,7 @@
  *
  * The registry is populated by the plugin's `chat.params` hook — the only
  * place the SDK exposes the active agent: when the session's agent is
- * read-only (apollo, gaia — routing.yml `background_delegation.read_only_agents`),
+ * read-only (`READ_ONLY_AGENTS`),
  * the session is registered; `session.deleted` unregisters it.
  *
  * @module delegation-enforce
@@ -225,20 +223,12 @@ export const DEFAULT_BLOCKED_TOOLS: ReadonlySet<string> = new Set([
   'subagent',
   'hashline_edit',
   'ast_rewrite',
-  'pantheon_worktree',
-  // `pantheon_model` writes active-preset.json in BOTH the project and the
-  // global scope, so it is a write surface with the same blast radius as
-  // `write`. Read-only agents have no reason to change agent models, and a
-  // global override from an investigation-only session is unrecoverable from
-  // inside that session. `pantheon_cost` is deliberately absent: it only reads
-  // opencode.db.
-  'pantheon_model',
   // Host automations bridge (`HOST_AUTOMATION_TOOL_NAME` in
   // `host-automations-bridge.ts`): `sync`/`import` write `.pantheon/schedules.json`
   // and create/delete host `shell`/`code`/`prompt` automations. Blocked as a
   // whole tool because enforcement is name-level; keep this literal in sync
   // with the exported constant (importing the bridge here would drag
-  // node:crypto/trigger-scheduler into this pure guard module).
+  // node:crypto and node:fs into this pure guard module).
   'pantheon_host_automations',
 ])
 
@@ -502,10 +492,7 @@ export const readOnlyRegistry = new ReadOnlySessionRegistry()
 // ─── Read-Only Agent Policy ────────────────────────────────────────────
 
 /**
- * Agents that must stay investigation-only. Mirrors
- * `background_delegation.read_only_agents` in routing.yml — the parity is
- * enforced by tests/pantheon/delegation-enforce.test.ts so the two cannot
- * drift silently.
+ * Agents that must stay investigation-only.
  */
 export const READ_ONLY_AGENTS: ReadonlySet<string> = new Set(['apollo'])
 

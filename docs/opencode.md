@@ -21,13 +21,11 @@ with zero external Python dependency, automatically available in any workspace v
 `opencode plugin add pantheon-opencode` (check the live inventory in `/pantheon-settings`
 → **About**):
 
-- **Memory, context, federation & goals:** `memory_store`, `memory_recall`, `memory_search`,
-  `memory_forget`, `memory_list`, `memory_stats`, `context_save`, `context_get`, `goal_create`,
-  `goal_get`, `goal_update`, and `goal_done` — FTS5-backed persistence under `.pantheon/`
+- **Memory, context & federation:** `memory_store`, `memory_recall`, `memory_search`,
+  `memory_forget`, `memory_list`, `memory_stats`, `context_save`, and `context_get` — FTS5-backed persistence under `.pantheon/`
   that automatically shares the main repository root across linked git worktrees
   (override with `PANTHEON_ISOLATE_WORKTREE_MEMORY=1`), plus optional read-only multi-repo
-  federation (`PANTHEON_FEDERATED_REPOS` / `~/.pantheon/federation.json`). `goal_update` uses `notes`
-  to append progress entries.
+  federation (`PANTHEON_FEDERATED_REPOS` / `~/.pantheon/federation.json`).
 - **Structural codemap & AST rewriting:** `code_index`, `code_query`, `code_neighbors`,
   `ast_search`, and `ast_rewrite` — symbol/relation graph with automatic orphan pruning
   plus comment-aware AST matching/rewriting (`$VAR` / `$$$ARGS`) confined to workspace bounds.
@@ -45,11 +43,10 @@ with zero external Python dependency, automatically available in any workspace v
   only reads. Pushing and replying still wait for your yes.
 - **Editing, LSP diagnostics, telemetry & routing:** `hashline_edit` (workspace-confined
   relative paths + post-edit TypeScript/Pyright/stdio + pooled TCP LSP proxy via `PANTHEON_LSP_TCP_ENDPOINTS`),
-  `todowrite`/`todoread`, `pantheon_cost`, `pantheon_model`, and `pantheon_local_decision` (Zeus-only advisory selector).
+  `todowrite`/`todoread`, `pantheon_cost`, and `pantheon_local_decision` (Zeus-only advisory selector).
   `shell` is the host's own tool: Pantheon does not replace it. `hashline_edit` and
   `ast_rewrite` ask the host for `edit` permission before writing, like the native `edit`.
-- **Native worktree orchestration & commands:** `ctx.worktree.transform` (`create`, `remove`,
-  `list`) in `<project-parent>/.pantheon-worktrees/<repo>/<task>`, plus **9 server slash commands**
+- **Worktrees & commands:** each parallel worker runs in its own git worktree in `<project-parent>/.pantheon-worktrees/<repo>/<task>`, plus **7 server slash commands**
   and **4 interactive TUI commands** (`/pantheon-cockpit`, `/pantheon-artifacts`,
   `/pantheon-todo`, `/pantheon-settings`).
 - **Host-conditional tools:** `vision_describe` when the host exposes its model catalog,
@@ -498,10 +495,10 @@ uses the `pantheon-memory` MCP only when an agent explicitly calls
 
 ## Session goals
 
-Durable manual goals are registered as native plugin tools (`goal_create`, `goal_get`,
-`goal_update`, and `goal_done`), backed by the shared `.pantheon/` store across
-worktrees. They are granted to Zeus, scoped cleanly, and never continue a session
-automatically. See [Memory](MEMORY.md#manual-session-goals).
+Pantheon has no goal tools of its own. Use OpenCode's `/goal <objective>`; see
+[Working until a goal is met](#working-until-a-goal-is-met). Goals saved by an earlier
+version stay in `.pantheon/` and can be read through the
+[MCP server](MEMORY.md#manual-session-goals).
 
 ## Task-result guard
 

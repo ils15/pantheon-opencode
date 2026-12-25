@@ -252,7 +252,7 @@ Measured, per top-level block, by searching [`src/`](https://github.com/ils15/pa
 | `fallback_chains:` | **No code reader.** Prompt text ([`src/instructions/zeus-timeout-retry.instructions.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/zeus-timeout-retry.instructions.md)) plus one shape assertion ([`tests/agent-instruction-routing.test.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/tests/agent-instruction-routing.test.mjs)) |
 | `auto_continue:` | **Removed** — no consumer. OpenCode's `/goal` continues a session |
 | `background_job_board:` | **Removed** — no consumer. The limit on parallel workers is an environment variable ([§3.1](#31-two-mechanisms-and-what-each-is-for)) |
-| `background_delegation:` | Comment references only, plus parity tests on `read_only_agents` and `retry_count` |
+| `background_delegation:`, `platforms:` | **Removed** — no consumer |
 | `handoffs:` | Read by the validator, for referential integrity only |
 | `delegation:`, `intent_gate:`, `todo_enforcer:`, `hashline:`, `full_auto:` | **Deleted** — no consumer in `src/`, `scripts/` or `tests/`. The validator's only read (`delegation.zeus`, check G5b) duplicated its own G5c check and was removed with the block |
 
@@ -339,10 +339,10 @@ either, so their output never reaches a config on a machine that installed with
 
 Nothing writes your config today. When the plugin registers a Pantheon agent it adds
 that agent's own limits as host rules (`src/pantheon/role-permissions.ts`): the
-denials of `edit`, `shell`, `hashline_edit`, `ast_rewrite`, `pantheon_worktree` and
+denials of `edit`, `shell`, `hashline_edit`, `ast_rewrite` and
 `task` from its `permission:` block, and the host's image, video and session tools when
 its role does not use them. Worktree and scheduling tools, and the host's skills about
-OpenCode itself, stay with `@zeus`. Pantheon's own tools follow the same rule: goals, cost,
+OpenCode itself, stay with `@zeus`. Pantheon's own tools follow the same rule: cost,
 presets, schedules and agent creation are for `@zeus`, review verdicts for `@zeus` and
 `@themis`, and storing memory for `@zeus` and `@iris`. The host then refuses the call and leaves the tool out of
 the agent's request. `@zeus` may still write under `.pantheon/`, and `@iris` there and
@@ -639,10 +639,8 @@ test that asserts the block's shape
 ([`tests/agent-instruction-routing.test.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/tests/agent-instruction-routing.test.mjs)). The chain is
 model-executed text. Two consequences:
 
-- **The timeouts in the routing file are decorative.** `background_delegation.timeout_ms`
-  ([`src/routing.yml`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml)) has no consumer; the table that is actually presented to the
-  orchestrator is in the instructions file. Where the two disagree, the instructions
-  win because they are what the model reads.
+- **The timeouts are guidance.** They are in the instructions file, which is what the
+  orchestrator reads; no code enforces them.
 - **No chain step invokes anything.** Every entry is a decision the orchestrator
   makes, including the terminal ones. For the reviewer and the GitHub/memory-bank
   owner the chain terminates at the orchestrator itself
@@ -660,9 +658,8 @@ agent.
 The reuse protocol is in the instructions
 ([`src/instructions/zeus-timeout-retry.instructions.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/zeus-timeout-retry.instructions.md)): before dispatching,
 check for a prior session with that agent and continue it, passing the files already
-examined. The retention count is `background_delegation.session_max`
-([`src/routing.yml`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml)) — **decorative**; no consumer. So the numeric bound is
-whatever the instructions say, and the YAML value is not the limit.
+examined. No code limits how many sessions are kept; the
+instructions are the only bound.
 
 Two reuse mechanisms exist and are unrelated to each other: host-level session
 continuation for subagent conversations, and the persistence MCP's checkpoint store

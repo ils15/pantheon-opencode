@@ -183,7 +183,7 @@ var PantheonBus = class {
    * Wait asynchronously for a specific event matching a predicate, with an optional timeout.
    */
   waitFor(event, predicate, timeoutMs = 3e4) {
-    return new Promise((resolve35, reject) => {
+    return new Promise((resolve34, reject) => {
       let timer = null;
       let unsubscribe = null;
       if (timeoutMs > 0 && Number.isFinite(timeoutMs)) {
@@ -197,7 +197,7 @@ var PantheonBus = class {
           if (predicate(payload)) {
             if (timer) clearTimeout(timer);
             unsubscribe?.();
-            resolve35(payload);
+            resolve34(payload);
           }
         } catch (err) {
           if (timer) clearTimeout(timer);
@@ -768,7 +768,7 @@ function isAborted(signal) {
   }
 }
 function sleep(ms, signal) {
-  return new Promise((resolve35) => {
+  return new Promise((resolve34) => {
     let settled = false;
     let timer;
     const finish = () => {
@@ -776,7 +776,7 @@ function sleep(ms, signal) {
       settled = true;
       if (timer !== void 0) clearTimeout(timer);
       signal?.removeEventListener?.("abort", finish);
-      resolve35();
+      resolve34();
     };
     timer = setTimeout(finish, ms);
     try {
@@ -1701,25 +1701,6 @@ function isUnconstrainedTestSuite(command) {
   return segments.some((segment) => matchesUnconstrainedSuiteSegment(segment));
 }
 function evaluateAutoPermission(event, options = {}) {
-  const result = evaluateAutoPermissionInner(event, options);
-  const policyEffect = options.policyEffect;
-  if (policyEffect === void 0 || result.decision === "disabled" || result.decision === "preserve-deny") {
-    return result;
-  }
-  if (policyEffect === "deny") {
-    event.effect = "deny";
-    if (typeof event.message !== "string" || event.message === "") {
-      event.message = `Pantheon policy gate denied: ${options.policyReason ?? "policy-deny"}`;
-    }
-    return { decision: "deny", reason: options.policyReason ?? "policy-deny" };
-  }
-  if (policyEffect === "ask" && event.effect === "allow") {
-    event.effect = "ask";
-    return { decision: "passthrough", reason: options.policyReason ?? "policy-ask" };
-  }
-  return result;
-}
-function evaluateAutoPermissionInner(event, options = {}) {
   const env = options.env ?? process.env;
   if (!autoPermissionsEnabled(env)) {
     return { decision: "disabled" };
@@ -5281,10 +5262,9 @@ function validateDirectoryTrust(stat3, uid, isFinalDirectory) {
 var CATALOG_NAMESPACES = [
   {
     name: "pantheon",
-    description: "Pantheon orchestration: council board, Deepwork plans, step ledger, worktrees, review verdicts, skill search, agent forge, local and Jev decisions, strategies, cost, models, what blocks a pull request (failing CI, open comments)."
+    description: "Pantheon orchestration: council board, Deepwork plans, step ledger, review verdicts, skill search, agent forge, local and Jev decisions, strategies, cost, what blocks a pull request (failing CI, open comments)."
   },
   { name: "memory", description: "Durable project memory: search, recall, store, forget, link." },
-  { name: "goal", description: "Manual session goals: create, get, update, done." },
   { name: "context", description: "Session checkpoints: save, get." },
   { name: "code", description: "Code map: index symbols, query them, find callers and imports." },
   { name: "ast", description: "Structural code search and rewrite by AST pattern." }
@@ -5398,9 +5378,7 @@ var CANONICAL_COMMANDS = Object.freeze([
   "/pantheon-artifacts",
   "/pantheon-audit",
   "/pantheon-deepwork",
-  "/pantheon-focus",
   "/pantheon-forge",
-  "/pantheon-model",
   "/pantheon-optimize",
   "/pantheon-teamwork",
   "/pantheon-vision"
@@ -7417,7 +7395,7 @@ function planMergeCheck(ledger, stepKey, baseHead, env = process.env) {
   };
 }
 function runProcess(argv, cwd, timeoutMs) {
-  return new Promise((resolve35) => {
+  return new Promise((resolve34) => {
     let output = "";
     let timedOut = false;
     const [bin = "", ...args] = argv;
@@ -7445,11 +7423,11 @@ function runProcess(argv, cwd, timeoutMs) {
     }, timeoutMs);
     child.once("error", (error) => {
       clearTimeout(timer);
-      resolve35({ exitCode: null, output, timedOut, startError: error.message });
+      resolve34({ exitCode: null, output, timedOut, startError: error.message });
     });
     child.once("close", (exitCode) => {
       clearTimeout(timer);
-      resolve35({ exitCode, output, timedOut });
+      resolve34({ exitCode, output, timedOut });
     });
   });
 }
@@ -7627,68 +7605,6 @@ function createPantheonWorktreeDefinition() {
         });
       }
       return entries;
-    }
-  };
-}
-function jsonResult2(payload) {
-  return { output: JSON.stringify(payload) };
-}
-function createWorktreeTool(fallbackDir) {
-  const driver = createPantheonWorktreeDefinition();
-  return {
-    name: "pantheon_worktree",
-    description: "Manage isolated git worktrees strictly outside the main repository under <project-parent>/.pantheon-worktrees/<repo>/<task> (actions: create | list | remove).",
-    input: {
-      type: "object",
-      additionalProperties: false,
-      required: ["action"],
-      properties: {
-        action: { type: "string", enum: ["create", "list", "remove"] },
-        task: { type: "string", description: "Short task slug for sibling worktree folder" },
-        branch: { type: "string", description: "Optional existing git branch/ref to check out" },
-        directory: { type: "string", description: "Target worktree directory (for remove)" },
-        force: { type: "boolean", description: "Force worktree removal even with dirty files" }
-      }
-    },
-    output: {},
-    execute: async (input, context) => {
-      try {
-        const action = typeof input.action === "string" ? input.action : "list";
-        const workspaceDir = resolveSharedPantheonRoot(resolveToolCwd(context, fallbackDir));
-        const ac = new AbortController();
-        if (action === "list") {
-          const entries = await driver.list(workspaceDir, { signal: ac.signal });
-          return jsonResult2({ ok: true, entries });
-        }
-        if (action === "create") {
-          const task = typeof input.task === "string" && input.task.trim() ? input.task.trim() : `wt-${Date.now()}`;
-          const targetDir = resolvePantheonWorktreePath(workspaceDir, task);
-          const res = await driver.create(
-            {
-              sourceDirectory: workspaceDir,
-              directory: targetDir,
-              ...typeof input.branch === "string" && input.branch.trim() ? { branch: input.branch.trim() } : {}
-            },
-            { signal: ac.signal }
-          );
-          return jsonResult2({ ok: true, action: "create", directory: res.directory });
-        }
-        if (action === "remove") {
-          const target = typeof input.directory === "string" && input.directory.trim() ? input.directory.trim() : typeof input.task === "string" && input.task.trim() ? resolvePantheonWorktreePath(workspaceDir, input.task.trim()) : "";
-          if (!target) return jsonResult2({ ok: false, error: "directory or task is required" });
-          await driver.remove(
-            { directory: target, force: input.force === true },
-            { signal: ac.signal }
-          );
-          return jsonResult2({ ok: true, action: "remove", directory: target });
-        }
-        return jsonResult2({ ok: false, error: `Unsupported action: ${action}` });
-      } catch (err) {
-        return jsonResult2({
-          ok: false,
-          error: err instanceof Error ? err.message : String(err)
-        });
-      }
     }
   };
 }
@@ -8078,7 +7994,7 @@ var MergeLockError = class extends Error {
   }
 };
 function sleepMs(ms) {
-  return new Promise((resolve35) => setTimeout(resolve35, ms));
+  return new Promise((resolve34) => setTimeout(resolve34, ms));
 }
 function mergeLockToken(path6) {
   try {
@@ -9341,7 +9257,7 @@ import { spawn as nodeSpawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
 function spawnAsync(cmd, args, options = {}) {
   const { timeout, stdio = ["ignore", "pipe", "pipe"] } = options;
-  return new Promise((resolve35) => {
+  return new Promise((resolve34) => {
     let settled = false;
     let stdout = "";
     let stderr = "";
@@ -9350,7 +9266,7 @@ function spawnAsync(cmd, args, options = {}) {
       if (settled) return;
       settled = true;
       if (timer !== void 0) clearTimeout(timer);
-      resolve35(result);
+      resolve34(result);
     };
     let child;
     try {
@@ -10478,8 +10394,8 @@ async function runAtomicStepSubSession(input) {
       let timerId;
       const turnOutcome = await Promise.race([
         runTurn(),
-        new Promise((resolve35) => {
-          timerId = setTimeout(() => resolve35("timeout"), remainingMs);
+        new Promise((resolve34) => {
+          timerId = setTimeout(() => resolve34("timeout"), remainingMs);
           if (typeof timerId === "object" && "unref" in timerId) timerId.unref();
         })
       ]).finally(() => {
@@ -11301,7 +11217,7 @@ ${d.patch || "(empty diff)"}`)
               (target) => parseVerifierVerdict(transcript ?? [], target.branch) !== void 0
             );
             if (allHaveVerdict) break;
-            await new Promise((resolve35) => setTimeout(resolve35, delayMs));
+            await new Promise((resolve34) => setTimeout(resolve34, delayMs));
             const next = await readSessionTranscript(input.sessionDomain, verifierSessionId);
             if (Array.isArray(next) && next.length > (transcript?.length ?? 0)) transcript = next;
           }
@@ -13271,13 +13187,15 @@ var CANONICAL_COMMAND_MD_FILES = Object.freeze([
   "pantheon-audit.md",
   "pantheon-consolidate.md",
   "pantheon-deepwork.md",
-  "pantheon-focus.md",
   "pantheon-forge.md",
-  "pantheon-model.md",
   "pantheon-optimize.md",
   "pantheon-vision.md"
 ]);
-var OBSOLETE_COMMAND_MD_FILES = Object.freeze(["pantheon-settings.md"]);
+var OBSOLETE_COMMAND_MD_FILES = Object.freeze([
+  "pantheon-focus.md",
+  "pantheon-model.md",
+  "pantheon-settings.md"
+]);
 var CANONICAL_SKILL_IDS = Object.freeze([
   "agent-coordination",
   "agent-forge",
@@ -14186,43 +14104,6 @@ function getContextCheckpoint(db, namespace, sessionId) {
     return null;
   }
 }
-function saveManualGoal(db, goal) {
-  db.prepare(
-    `INSERT INTO manual_goals (id, title, status, record_json, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET
-       title = excluded.title,
-       status = excluded.status,
-       record_json = excluded.record_json,
-       created_at = COALESCE(manual_goals.created_at, excluded.created_at),
-       updated_at = excluded.updated_at`
-  ).run(
-    String(goal.id),
-    typeof goal.title === "string" ? goal.title : "",
-    typeof goal.status === "string" ? goal.status : "active",
-    JSON.stringify(goal),
-    typeof goal.created_at === "string" ? goal.created_at : null,
-    typeof goal.updated_at === "string" ? goal.updated_at : null
-  );
-}
-function getManualGoal(db, id) {
-  const row = db.prepare("SELECT record_json FROM manual_goals WHERE id = ?").get(id);
-  if (!row) return null;
-  try {
-    return JSON.parse(String(row.record_json));
-  } catch {
-    return null;
-  }
-}
-function getLatestManualGoal(db) {
-  const row = db.prepare("SELECT record_json FROM manual_goals ORDER BY id DESC LIMIT 1").get();
-  if (!row) return null;
-  try {
-    return JSON.parse(String(row.record_json));
-  } catch {
-    return null;
-  }
-}
 function addMemoryEdge(db, { fromType, fromId, edge, toType, toId }) {
   const info = db.prepare(
     `INSERT OR IGNORE INTO memory_edges (from_type, from_id, edge, to_type, to_id, created_at)
@@ -14300,47 +14181,6 @@ function writeContextFile(workspaceDir, record3) {
   mkdirSync10(dir, { recursive: true });
   writeFileSync7(join19(dir, `${sessionId}.json`), JSON.stringify(record3, null, 2), "utf8");
   return true;
-}
-function readGoalFile(workspaceDir, id) {
-  if (!isSafeSegment(id)) return null;
-  const filePath = join19(goalsBase(workspaceDir), `${id}.json`);
-  if (!existsSync17(filePath)) return null;
-  try {
-    const parsed = JSON.parse(readFileSync16(filePath, "utf8"));
-    return isGoalStoreRecord(parsed) ? null : parsed;
-  } catch {
-    return null;
-  }
-}
-function writeGoalFile(workspaceDir, goal) {
-  const id = String(goal.id ?? "");
-  if (!isSafeSegment(id)) return false;
-  const dir = goalsBase(workspaceDir);
-  mkdirSync10(dir, { recursive: true });
-  const filePath = join19(dir, `${id}.json`);
-  if (existsSync17(filePath)) {
-    try {
-      if (isGoalStoreRecord(JSON.parse(readFileSync16(filePath, "utf8")))) return false;
-    } catch {
-    }
-  }
-  writeFileSync7(filePath, JSON.stringify(goal, null, 2), "utf8");
-  return true;
-}
-function readLatestGoalFile(workspaceDir) {
-  const dir = goalsBase(workspaceDir);
-  if (!existsSync17(dir)) return null;
-  const files = readdirSync4(dir).filter((f) => f.endsWith(".json")).sort();
-  for (let i = files.length - 1; i >= 0; i--) {
-    const file = files[i];
-    if (!file) continue;
-    try {
-      const parsed = JSON.parse(readFileSync16(join19(dir, file), "utf8"));
-      if (!isGoalStoreRecord(parsed)) return parsed;
-    } catch {
-    }
-  }
-  return null;
 }
 function readJsonFile(path6) {
   try {
@@ -14708,7 +14548,7 @@ function getMemoryDb(workspaceDir) {
 function openMemoryDb(workspaceDir) {
   return getMemoryDb(workspaceDir);
 }
-function jsonResult3(payload) {
+function jsonResult2(payload) {
   return { output: JSON.stringify(payload) };
 }
 function memoryIdentity(namespace, key) {
@@ -14743,19 +14583,19 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
           const key = input.key;
           const value = input.value;
           if (typeof ns !== "string" || !ns.trim() || typeof key !== "string" || !key.trim()) {
-            return jsonResult3({
+            return jsonResult2({
               ok: false,
               error: "namespace and key are required non-empty strings"
             });
           }
           if (typeof value !== "string" || !value.trim()) {
-            return jsonResult3({
+            return jsonResult2({
               ok: false,
               error: "value is required and must be a non-empty string"
             });
           }
           if (Buffer.byteLength(value, "utf8") > MAX_MEMORY_VALUE_BYTES) {
-            return jsonResult3({ ok: false, error: "value exceeds maximum size of 64 KiB" });
+            return jsonResult2({ ok: false, error: "value exceeds maximum size of 64 KiB" });
           }
           const cwd = resolveMemoryStoreCwd(context, fallbackDir);
           const db = getMemoryDb(cwd);
@@ -14768,7 +14608,7 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
             event_id: typeof input.event_id === "string" ? input.event_id : null
           });
           if (!result.ok) {
-            return jsonResult3({
+            return jsonResult2({
               ok: false,
               status: result.status,
               code: result.code,
@@ -14809,7 +14649,7 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
             } catch {
             }
           }
-          return jsonResult3(
+          return jsonResult2(
             result.replayed ? {
               ok: true,
               status: "replayed",
@@ -14827,7 +14667,7 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
             }
           );
         } catch (err) {
-          return jsonResult3({
+          return jsonResult2({
             ok: false,
             error: err instanceof Error ? err.message : String(err)
           });
@@ -14852,7 +14692,7 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
           const ns = input.namespace;
           const key = input.key;
           if (typeof ns !== "string" || !ns.trim() || typeof key !== "string" || !key.trim()) {
-            return jsonResult3({ ok: false, error: "namespace and key are required" });
+            return jsonResult2({ ok: false, error: "namespace and key are required" });
           }
           const cwd = resolveMemoryStoreCwd(context, fallbackDir);
           const db = getMemoryDb(cwd);
@@ -14862,9 +14702,9 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
                FROM memories
                WHERE namespace = ? AND key = ? AND ${NOT_EXPIRED_SQL2}`
           ).get(ns.trim(), key.trim(), nowIso);
-          return jsonResult3(row ?? { ok: false, error: "not_found" });
+          return jsonResult2(row ?? { ok: false, error: "not_found" });
         } catch (err) {
-          return jsonResult3({
+          return jsonResult2({
             ok: false,
             error: err instanceof Error ? err.message : String(err)
           });
@@ -14893,7 +14733,7 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
         try {
           const rawQuery = typeof input.query === "string" ? input.query.trim() : "";
           if (!rawQuery) {
-            return jsonResult3({ ok: false, error: "query is required", count: 0, results: [] });
+            return jsonResult2({ ok: false, error: "query is required", count: 0, results: [] });
           }
           const limit = typeof input.top_k === "number" && Number.isFinite(input.top_k) && input.top_k > 0 ? Math.min(Math.floor(input.top_k), 100) : 10;
           const ns = typeof input.namespace === "string" && input.namespace.trim() ? input.namespace.trim() : void 0;
@@ -14995,14 +14835,14 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
             limit: remaining
           }) : [];
           const combined = [...localRows, ...peerRows];
-          return jsonResult3({
+          return jsonResult2({
             ok: true,
             count: combined.length,
             retrieval_mode: retrievalMode,
             results: combined
           });
         } catch (err) {
-          return jsonResult3({
+          return jsonResult2({
             ok: false,
             error: err instanceof Error ? err.message : String(err)
           });
@@ -15027,14 +14867,14 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
           const ns = input.namespace;
           const key = input.key;
           if (typeof ns !== "string" || !ns.trim() || typeof key !== "string" || !key.trim()) {
-            return jsonResult3({ ok: false, error: "namespace and key are required" });
+            return jsonResult2({ ok: false, error: "namespace and key are required" });
           }
           const cwd = resolveMemoryStoreCwd(context, fallbackDir);
           const db = getMemoryDb(cwd);
           const result = forgetMemoryEntry(db, { namespace: ns.trim(), key: key.trim() });
-          return jsonResult3(result);
+          return jsonResult2(result);
         } catch (err) {
-          return jsonResult3({
+          return jsonResult2({
             ok: false,
             error: err instanceof Error ? err.message : String(err)
           });
@@ -15068,9 +14908,9 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
           sql += " ORDER BY id DESC LIMIT ?";
           params.push(limit);
           const rows = db.prepare(sql).all(...params);
-          return jsonResult3({ ok: true, count: rows.length, entries: rows });
+          return jsonResult2({ ok: true, count: rows.length, entries: rows });
         } catch (err) {
-          return jsonResult3({
+          return jsonResult2({
             ok: false,
             error: err instanceof Error ? err.message : String(err)
           });
@@ -15098,14 +14938,14 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
             `SELECT namespace, count(*) as count FROM memories WHERE ${NOT_EXPIRED_SQL2} GROUP BY namespace`
           ).all(nowIso);
           const fed = getFederatedStats(cwd);
-          return jsonResult3({
+          return jsonResult2({
             ok: true,
             total: total?.count ?? 0,
             byNamespace,
             ...fed.repos.length > 0 ? { federated: fed } : {}
           });
         } catch (err) {
-          return jsonResult3({
+          return jsonResult2({
             ok: false,
             error: err instanceof Error ? err.message : String(err)
           });
@@ -15131,13 +14971,13 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
           const sessionId = input.session_id;
           const ns = input.namespace ?? "checkpoints";
           if (!isSafeSegment2(sessionId) || !isSafeSegment2(ns)) {
-            return jsonResult3({
+            return jsonResult2({
               ok: false,
               error: "session_id and namespace must be safe identifiers without path traversal"
             });
           }
           if (typeof input.content !== "string" || !input.content.trim()) {
-            return jsonResult3({ ok: false, error: "content must be a non-empty string" });
+            return jsonResult2({ ok: false, error: "content must be a non-empty string" });
           }
           const cwd = resolveMemoryStoreCwd(context, fallbackDir);
           const db = getMemoryDb(cwd);
@@ -15150,14 +14990,14 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
           };
           saveContextCheckpoint(db, record3);
           writeContextFile(cwd, record3);
-          return jsonResult3({
+          return jsonResult2({
             ok: true,
             status: "saved",
             session_id: sessionId,
             updated_at: nowIso
           });
         } catch (err) {
-          return jsonResult3({
+          return jsonResult2({
             ok: false,
             error: err instanceof Error ? err.message : String(err)
           });
@@ -15182,7 +15022,7 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
           const sessionId = input.session_id;
           const ns = input.namespace ?? "checkpoints";
           if (!isSafeSegment2(sessionId) || !isSafeSegment2(ns)) {
-            return jsonResult3({
+            return jsonResult2({
               ok: false,
               error: "session_id and namespace must be safe identifiers without path traversal"
             });
@@ -15190,188 +15030,22 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
           const cwd = resolveMemoryStoreCwd(context, fallbackDir);
           const db = getMemoryDb(cwd);
           const stored = getContextCheckpoint(db, ns, sessionId);
-          if (stored) return jsonResult3(stored);
+          if (stored) return jsonResult2(stored);
           const fileRecord = readContextFile(cwd, ns, sessionId);
-          if (fileRecord) return jsonResult3(fileRecord);
+          if (fileRecord) return jsonResult2(fileRecord);
           const globalDir = resolveSafeGlobalConfigDir();
           if (globalDir) {
             const globalNsDir = join20(globalDir, ".pantheon", "persistence", ns);
             if (existsSync18(join20(globalNsDir, `${sessionId}.json`))) {
               const globalFile = resolveConfinedPath(globalNsDir, `${sessionId}.json`);
               if (existsSync18(globalFile)) {
-                return jsonResult3(JSON.parse(readFileSync17(globalFile, "utf8")));
+                return jsonResult2(JSON.parse(readFileSync17(globalFile, "utf8")));
               }
             }
           }
-          return jsonResult3({ ok: false, error: "not_found", session_id: sessionId });
+          return jsonResult2({ ok: false, error: "not_found", session_id: sessionId });
         } catch (err) {
-          return jsonResult3({
-            ok: false,
-            error: err instanceof Error ? err.message : String(err)
-          });
-        }
-      }
-    },
-    {
-      name: "goal_create",
-      description: "Create a persistent manual session goal in the unified memory store (mirrored to .pantheon/goals). It is a record only: it does not continue the session; the host /goal command does.",
-      input: {
-        type: "object",
-        additionalProperties: false,
-        required: ["title"],
-        properties: {
-          id: { type: "string", description: "Optional goal identifier" },
-          title: { type: "string", description: "Concise goal statement" },
-          criteria: {
-            type: "array",
-            items: { type: "string" },
-            description: "Completion criteria checklist"
-          }
-        }
-      },
-      output: {},
-      execute: async (input, context) => {
-        try {
-          const title = typeof input.title === "string" ? input.title.trim() : "";
-          if (!title) return jsonResult3({ ok: false, error: "title is required" });
-          const rawId = typeof input.id === "string" && input.id.trim() ? input.id.trim() : `goal-${Date.now()}`;
-          if (!isSafeSegment2(rawId)) {
-            return jsonResult3({ ok: false, error: "id must be a safe identifier" });
-          }
-          const cwd = resolveMemoryStoreCwd(context, fallbackDir);
-          const db = getMemoryDb(cwd);
-          const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-          const goal = {
-            id: rawId,
-            title,
-            criteria: Array.isArray(input.criteria) ? input.criteria.map(String) : [],
-            status: "active",
-            created_at: nowIso,
-            updated_at: nowIso
-          };
-          saveManualGoal(db, goal);
-          writeGoalFile(cwd, goal);
-          return jsonResult3({ ok: true, goal });
-        } catch (err) {
-          return jsonResult3({
-            ok: false,
-            error: err instanceof Error ? err.message : String(err)
-          });
-        }
-      }
-    },
-    {
-      name: "goal_get",
-      description: "Retrieve an active session goal by id or latest.",
-      input: {
-        type: "object",
-        additionalProperties: false,
-        properties: {
-          id: { type: "string", description: "Optional goal id (defaults to latest)" }
-        }
-      },
-      output: {},
-      execute: async (input, context) => {
-        try {
-          const cwd = resolveMemoryStoreCwd(context, fallbackDir);
-          const db = getMemoryDb(cwd);
-          if (typeof input.id === "string" && input.id.trim()) {
-            const id = input.id.trim();
-            if (!isSafeSegment2(id)) {
-              return jsonResult3({ ok: false, error: "id must be a safe identifier" });
-            }
-            const stored = getManualGoal(db, id);
-            if (stored) return jsonResult3(stored);
-            const fileGoal = readGoalFile(cwd, id);
-            if (fileGoal) return jsonResult3(fileGoal);
-            return jsonResult3({ ok: false, error: "not_found", id });
-          }
-          const latestGoal = getLatestManualGoal(db) ?? readLatestGoalFile(cwd);
-          if (!latestGoal) return jsonResult3({ ok: false, error: "no_active_goals" });
-          return jsonResult3(latestGoal);
-        } catch (err) {
-          return jsonResult3({
-            ok: false,
-            error: err instanceof Error ? err.message : String(err)
-          });
-        }
-      }
-    },
-    {
-      name: "goal_update",
-      description: 'Update progress notes or status on an active session goal. Use "notes" (not "progress") for progress text.',
-      input: {
-        type: "object",
-        additionalProperties: false,
-        required: ["id"],
-        properties: {
-          id: { type: "string", description: "Goal identifier" },
-          status: { type: "string", description: "Updated status (active, paused, completed)" },
-          notes: { type: "string", description: 'Progress notes (use "notes", not "progress")' }
-        }
-      },
-      output: {},
-      execute: async (input, context) => {
-        try {
-          const id = typeof input.id === "string" ? input.id.trim() : "";
-          if (!isSafeSegment2(id)) {
-            return jsonResult3({ ok: false, error: "valid goal id is required" });
-          }
-          const cwd = resolveMemoryStoreCwd(context, fallbackDir);
-          const db = getMemoryDb(cwd);
-          const existing = getManualGoal(db, id) ?? readGoalFile(cwd, id);
-          if (!existing) return jsonResult3({ ok: false, error: "not_found", id });
-          const updated = {
-            ...existing,
-            status: typeof input.status === "string" ? input.status : existing.status,
-            ...typeof input.notes === "string" ? { notes: input.notes } : {},
-            updated_at: (/* @__PURE__ */ new Date()).toISOString()
-          };
-          saveManualGoal(db, updated);
-          writeGoalFile(cwd, updated);
-          return jsonResult3({ ok: true, goal: updated });
-        } catch (err) {
-          return jsonResult3({
-            ok: false,
-            error: err instanceof Error ? err.message : String(err)
-          });
-        }
-      }
-    },
-    {
-      name: "goal_done",
-      description: "Mark a session goal as completed.",
-      input: {
-        type: "object",
-        additionalProperties: false,
-        required: ["id"],
-        properties: {
-          id: { type: "string", description: "Goal identifier" },
-          summary: { type: "string", description: "Completion summary" }
-        }
-      },
-      output: {},
-      execute: async (input, context) => {
-        try {
-          const id = typeof input.id === "string" ? input.id.trim() : "";
-          if (!isSafeSegment2(id)) {
-            return jsonResult3({ ok: false, error: "valid goal id is required" });
-          }
-          const cwd = resolveMemoryStoreCwd(context, fallbackDir);
-          const db = getMemoryDb(cwd);
-          const existing = getManualGoal(db, id) ?? readGoalFile(cwd, id);
-          if (!existing) return jsonResult3({ ok: false, error: "not_found", id });
-          const updated = {
-            ...existing,
-            status: "completed",
-            ...typeof input.summary === "string" ? { summary: input.summary } : {},
-            updated_at: (/* @__PURE__ */ new Date()).toISOString()
-          };
-          saveManualGoal(db, updated);
-          writeGoalFile(cwd, updated);
-          return jsonResult3({ ok: true, goal: updated });
-        } catch (err) {
-          return jsonResult3({
+          return jsonResult2({
             ok: false,
             error: err instanceof Error ? err.message : String(err)
           });
@@ -15412,13 +15086,13 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
             return code < 32 || code === 127;
           });
           if (!isSafeSegment2(fromType) || !isSafeSegment2(toType) || !isSafeSegment2(edge)) {
-            return jsonResult3({
+            return jsonResult2({
               ok: false,
               error: "from_type, to_type and edge must be safe identifiers"
             });
           }
           if (!validId(fromId) || !validId(toId)) {
-            return jsonResult3({
+            return jsonResult2({
               ok: false,
               error: "from_id and to_id must be non-empty strings (max 512 chars)"
             });
@@ -15432,7 +15106,7 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
             toType,
             toId
           });
-          return jsonResult3({
+          return jsonResult2({
             ok: true,
             created,
             from_type: fromType,
@@ -15442,7 +15116,7 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
             to_id: toId
           });
         } catch (err) {
-          return jsonResult3({
+          return jsonResult2({
             ok: false,
             error: err instanceof Error ? err.message : String(err)
           });
@@ -15468,7 +15142,7 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
           const fromType = typeof input.from_type === "string" ? input.from_type.trim() : "";
           const fromId = typeof input.from_id === "string" ? input.from_id.trim() : "";
           if (!isSafeSegment2(fromType) || !fromId) {
-            return jsonResult3({ ok: false, error: "valid from_type and from_id are required" });
+            return jsonResult2({ ok: false, error: "valid from_type and from_id are required" });
           }
           const cwd = resolveMemoryStoreCwd(context, fallbackDir);
           const db = getMemoryDb(cwd);
@@ -15477,9 +15151,9 @@ function createNativeMemoryAndPersistenceTools(fallbackDir) {
             fromId,
             maxDepth: typeof input.max_depth === "number" ? input.max_depth : void 0
           });
-          return jsonResult3({ ok: true, ...result });
+          return jsonResult2({ ok: true, ...result });
         } catch (err) {
-          return jsonResult3({
+          return jsonResult2({
             ok: false,
             error: err instanceof Error ? err.message : String(err)
           });
@@ -16883,17 +16557,17 @@ function parseCssRules(css) {
   const walk = (text2) => {
     let i = 0;
     while (i < text2.length) {
-      const open4 = text2.indexOf("{", i);
-      if (open4 === -1) return;
-      const selector = text2.slice(i, open4).trim();
+      const open3 = text2.indexOf("{", i);
+      if (open3 === -1) return;
+      const selector = text2.slice(i, open3).trim();
       let depth = 1;
-      let j = open4 + 1;
+      let j = open3 + 1;
       while (j < text2.length && depth > 0) {
         if (text2[j] === "{") depth++;
         else if (text2[j] === "}") depth--;
         j++;
       }
-      const body = text2.slice(open4 + 1, depth === 0 ? j - 1 : j);
+      const body = text2.slice(open3 + 1, depth === 0 ? j - 1 : j);
       if (selector.startsWith("@")) walk(body);
       else if (selector.length > 0) rules.push({ selector, body });
       i = j;
@@ -18632,7 +18306,7 @@ function commandOutcome(command, input, context) {
     ...agent === void 0 ? {} : { agent }
   };
 }
-function jsonResult4(payload) {
+function jsonResult3(payload) {
   return { output: JSON.stringify(payload) };
 }
 function evaluateLaunchGate(entry, store) {
@@ -19225,8 +18899,8 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
           if (typeof input.stepKey === "string" && input.stepKey.trim()) {
             const key2 = assertSafeStepKey(input.stepKey.trim());
             const step = store.steps[key2];
-            if (!step) return jsonResult4({ ok: false, error: "step_not_found", stepKey: key2 });
-            return jsonResult4({
+            if (!step) return jsonResult3({ ok: false, error: "step_not_found", stepKey: key2 });
+            return jsonResult3({
               ok: true,
               step,
               gate: canTransitionStepToDone(step),
@@ -19234,7 +18908,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
               unmet: unmetDependencies(nodes2)[key2] ?? []
             });
           }
-          return jsonResult4({
+          return jsonResult3({
             ok: true,
             steps: entries,
             graph: buildDependencyGraph(nodes2),
@@ -19246,7 +18920,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             (b) => typeof b === "string" && b.trim().length > 0
           ) : [];
           if (branches.length === 0) {
-            return jsonResult4({
+            return jsonResult3({
               ok: false,
               error: "branches array is required for verify_ephemeral"
             });
@@ -19259,11 +18933,11 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             ...sessionDomain ? { sessionDomain } : {},
             ...parentSid ? { parentSessionID: parentSid } : {}
           });
-          return jsonResult4(verifyOut);
+          return jsonResult3(verifyOut);
         }
         if (action === "scrub_checkpoints") {
           const outcome = await scrubCheckpointHistory(cwd, { dryRun: input.dryRun === true });
-          return jsonResult4(outcome);
+          return jsonResult3(outcome);
         }
         const key = assertSafeStepKey(input.stepKey);
         if (action === "merge_ephemeral") {
@@ -19282,11 +18956,11 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             ...typeof input.cascade === "boolean" ? { cascade: input.cascade } : {},
             ...callerSidMerge ? { sessionID: callerSidMerge } : {}
           });
-          return jsonResult4(mergeOut);
+          return jsonResult3(mergeOut);
         }
         if (action === "init_step") {
           const objective = typeof input.objective === "string" ? input.objective.trim() : "";
-          if (!objective) return jsonResult4({ ok: false, error: "objective is required" });
+          if (!objective) return jsonResult3({ ok: false, error: "objective is required" });
           const agent = typeof input.agent === "string" && input.agent.trim() ? canonicalAgentName(input.agent.trim().replace(/^@/, "")) : "specialist";
           const rawTaskType = input.taskType;
           const taskType = rawTaskType === "feature" || rawTaskType === "bugfix" || rawTaskType === "refactor" || rawTaskType === "chore" ? rawTaskType : void 0;
@@ -19303,14 +18977,14 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             requestedDeps,
             Object.values(precheckStore.steps)
           );
-          if (!precheck.ok) return jsonResult4(dependencyFailurePayload(key, precheck));
+          if (!precheck.ok) return jsonResult3(dependencyFailurePayload(key, precheck));
           const precheckOverlap = validateSameWaveOwnedFilesOverlap(
             key,
             precheck.dependencies,
             ownedFiles,
             precheckStore.steps
           );
-          if (!precheckOverlap.ok) return jsonResult4(precheckOverlap.failure);
+          if (!precheckOverlap.ok) return jsonResult3(precheckOverlap.failure);
           const ckpt = await captureGitCheckpoint(cwd, key);
           const anchor = ckpt.ok && ckpt.treeHash ? await anchorCheckpointTree(cwd, ckpt.treeHash, key) : void 0;
           const outcome = updateStepLedger(cwd, (ledger) => {
@@ -19353,8 +19027,8 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             ledger.steps[key] = entry;
             return { ok: true, entry, unmetDeps };
           });
-          if (!outcome.ok) return jsonResult4(outcome.failure);
-          return jsonResult4({
+          if (!outcome.ok) return jsonResult3(outcome.failure);
+          return jsonResult3({
             ok: true,
             step: outcome.entry,
             ...outcome.entry.state === "pending" ? { unmet: outcome.unmetDeps } : {}
@@ -19362,16 +19036,16 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
         }
         if (action === "execute_step") {
           if (!sessionDomain) {
-            return jsonResult4({ ok: false, error: "host session domain unavailable" });
+            return jsonResult3({ ok: false, error: "host session domain unavailable" });
           }
           const launchStore = readStepLedger(cwd);
           const launchGate = evaluateLaunchGate(launchStore.steps[key], launchStore);
-          if (!launchGate.ok) return jsonResult4({ ...launchGate, stepKey: key });
+          if (!launchGate.ok) return jsonResult3({ ...launchGate, stepKey: key });
           const objective = typeof input.objective === "string" && input.objective.trim() ? input.objective.trim() : launchStore.steps[key]?.objective ?? "";
-          if (!objective) return jsonResult4({ ok: false, error: "objective is required" });
+          if (!objective) return jsonResult3({ ok: false, error: "objective is required" });
           const agent = typeof input.agent === "string" && input.agent.trim() ? canonicalAgentName(input.agent.trim().replace(/^@/, "")) : launchStore.steps[key]?.agent ?? "brontes";
           const delegationDenial = enforceCallerTargetMatrix(context, agent, "execute_step", key);
-          if (delegationDenial) return jsonResult4(delegationDenial);
+          if (delegationDenial) return jsonResult3(delegationDenial);
           const effectiveOwnedFiles = declaredFiles(
             input.ownedFiles,
             launchStore.steps[key]?.ownedFiles
@@ -19386,7 +19060,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             effectiveOwnedFiles,
             launchStore.steps
           );
-          if (!overlapCheck.ok) return jsonResult4(overlapCheck.failure);
+          if (!overlapCheck.ok) return jsonResult3(overlapCheck.failure);
           const slot = await claimStepWorker({
             context,
             sessionDomain,
@@ -19396,11 +19070,11 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             stepKey: key,
             ownedFiles: effectiveOwnedFiles
           });
-          if (!slot.ok) return jsonResult4({ ...slot, stepKey: key });
+          if (!slot.ok) return jsonResult3({ ...slot, stepKey: key });
           const claim = claimStepForLaunch(cwd, key, nowIso);
           if (!claim.ok) {
             releaseWorker(slot.worker.id, "error");
-            return jsonResult4({ ...claim.gate, stepKey: key });
+            return jsonResult3({ ...claim.gate, stepKey: key });
           }
           const rawTaskType = input.taskType;
           const taskType = rawTaskType === "feature" || rawTaskType === "bugfix" || rawTaskType === "refactor" || rawTaskType === "chore" ? rawTaskType : launchStore.steps[key]?.taskType;
@@ -19427,20 +19101,20 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
               ...Array.isArray(input.to) ? { to: input.to.filter((entry) => typeof entry === "string") } : {}
             });
             ok2 = runOut.ok;
-            return jsonResult4(runOut);
+            return jsonResult3(runOut);
           } finally {
             releaseWorker(slot.worker.id, ok2 ? "completed" : "error");
           }
         }
         if (action === "spawn_ephemeral") {
           if (!sessionDomain) {
-            return jsonResult4({ ok: false, error: "host session domain unavailable" });
+            return jsonResult3({ ok: false, error: "host session domain unavailable" });
           }
           const launchStore = readStepLedger(cwd);
           const launchGate = evaluateLaunchGate(launchStore.steps[key], launchStore);
-          if (!launchGate.ok) return jsonResult4({ ...launchGate, stepKey: key });
+          if (!launchGate.ok) return jsonResult3({ ...launchGate, stepKey: key });
           const objective = typeof input.objective === "string" && input.objective.trim() ? input.objective.trim() : launchStore.steps[key]?.objective ?? "";
-          if (!objective) return jsonResult4({ ok: false, error: "objective is required" });
+          if (!objective) return jsonResult3({ ok: false, error: "objective is required" });
           const targetBaseAgent = typeof input.baseAgent === "string" && input.baseAgent.trim() ? input.baseAgent.trim().replace(/^@/, "") : input.readOnly === true ? "apollo" : "brontes";
           const delegationDenial = enforceCallerTargetMatrix(
             context,
@@ -19448,7 +19122,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             "spawn_ephemeral",
             key
           );
-          if (delegationDenial) return jsonResult4(delegationDenial);
+          if (delegationDenial) return jsonResult3(delegationDenial);
           const effectiveOwnedFiles = declaredFiles(
             input.ownedFiles,
             launchStore.steps[key]?.ownedFiles
@@ -19463,7 +19137,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             effectiveOwnedFiles,
             launchStore.steps
           );
-          if (!overlapCheck.ok) return jsonResult4(overlapCheck.failure);
+          if (!overlapCheck.ok) return jsonResult3(overlapCheck.failure);
           const slot = await claimStepWorker({
             context,
             sessionDomain,
@@ -19473,11 +19147,11 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             stepKey: key,
             ownedFiles: effectiveOwnedFiles
           });
-          if (!slot.ok) return jsonResult4({ ...slot, stepKey: key });
+          if (!slot.ok) return jsonResult3({ ...slot, stepKey: key });
           const claim = claimStepForLaunch(cwd, key, nowIso);
           if (!claim.ok) {
             releaseWorker(slot.worker.id, "error");
-            return jsonResult4({ ...claim.gate, stepKey: key });
+            return jsonResult3({ ...claim.gate, stepKey: key });
           }
           const role = typeof input.role === "string" && input.role.trim() ? input.role.trim() : deriveEphemeralRoleSlug(`worker-${key}`);
           const parentSid = callerSessionID(context);
@@ -19515,7 +19189,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
               ...typeof input.workstream === "string" && input.workstream.trim() ? { workstream: input.workstream.trim() } : {}
             });
             ok2 = ephOut.ok;
-            return jsonResult4(ephOut);
+            return jsonResult3(ephOut);
           } finally {
             releaseWorker(slot.worker.id, ok2 ? "completed" : "error");
           }
@@ -19523,9 +19197,9 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
         if (action === "record_reproduction") {
           const command = typeof input.command === "string" ? input.command.trim() : "";
           const { exitCode } = commandOutcome(command, input, context);
-          if (!command) return jsonResult4({ ok: false, error: "command is required" });
+          if (!command) return jsonResult3({ ok: false, error: "command is required" });
           if (exitCode === 0) {
-            return jsonResult4({
+            return jsonResult3({
               ok: false,
               error: "Bugfix reproduction must demonstrate a failing test/probe (exitCode !== 0)"
             });
@@ -19540,18 +19214,18 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             return { kind: "ok", step: entry };
           });
           if (outcome.kind === "missing") {
-            return jsonResult4({ ok: false, error: `Step "${key}" is not initialized` });
+            return jsonResult3({ ok: false, error: `Step "${key}" is not initialized` });
           }
-          return jsonResult4({ ok: true, reproduced: true, step: outcome.step });
+          return jsonResult3({ ok: true, reproduced: true, step: outcome.step });
         }
         if (action === "rollback_step") {
           const preStore = readStepLedger(cwd);
           const step = preStore.steps[key];
           if (!step) {
-            return jsonResult4({ ok: false, error: `Step "${key}" is not initialized` });
+            return jsonResult3({ ok: false, error: `Step "${key}" is not initialized` });
           }
           if (!step.baselineTree) {
-            return jsonResult4({ ok: false, error: `Step "${key}" has no Git baselineTree`, step });
+            return jsonResult3({ ok: false, error: `Step "${key}" has no Git baselineTree`, step });
           }
           const cascade = input.cascade === true;
           const doneDependentKeys = (store) => cascadeBlock(
@@ -19561,7 +19235,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
           ).filter((target) => store.steps[target.stepKey]?.state === "done").map((target) => target.stepKey);
           const preflightDone = doneDependentKeys(preStore);
           if (preflightDone.length > 0 && !cascade) {
-            return jsonResult4({
+            return jsonResult3({
               ok: false,
               error: "dependents_done",
               dependents: preflightDone,
@@ -19580,10 +19254,10 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             return { kind: "proceed" };
           });
           if (decision2.kind === "missing") {
-            return jsonResult4({ ok: false, error: `Step "${key}" is not initialized` });
+            return jsonResult3({ ok: false, error: `Step "${key}" is not initialized` });
           }
           if (decision2.kind === "refused") {
-            return jsonResult4({
+            return jsonResult3({
               ok: false,
               error: "dependents_done",
               dependents: decision2.dependents,
@@ -19592,7 +19266,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             });
           }
           if (!await checkpointTreeExists(cwd, step.baselineTree)) {
-            return jsonResult4({
+            return jsonResult3({
               ok: false,
               error: "baseline_missing",
               baselineTree: step.baselineTree,
@@ -19635,7 +19309,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
               cwd,
               () => compensateRollbackTree(cwd, preRollback)
             );
-            return jsonResult4({
+            return jsonResult3({
               ok: false,
               error: `Step "${key}" is not initialized`,
               ...compensationPayload(compensation),
@@ -19647,7 +19321,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
               cwd,
               () => compensateRollbackTree(cwd, preRollback)
             );
-            return jsonResult4({
+            return jsonResult3({
               ok: false,
               error: "dependents_done",
               dependents: outcome.dependents,
@@ -19666,7 +19340,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
           const latest = readStepLedger(cwd);
           for (const blockedKey of outcome.blocked)
             emitBlocked(blockedKey, latest.steps[blockedKey]);
-          return jsonResult4({
+          return jsonResult3({
             ok: rb.ok,
             // Distinct from `restoredTree` (which only ever reports a verified
             // compensating restore): this is the tree the rollback moved to.
@@ -19689,15 +19363,15 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             return { kind: "ok", step: entry };
           });
           if (outcome.kind === "missing") {
-            return jsonResult4({ ok: false, error: `Step "${key}" is not initialized` });
+            return jsonResult3({ ok: false, error: `Step "${key}" is not initialized` });
           }
-          return jsonResult4({ ok: true, step: outcome.step });
+          return jsonResult3({ ok: true, step: outcome.step });
         }
         if (action === "record_verification") {
           const command = typeof input.command === "string" ? input.command.trim() : "";
           const { exitCode, evidence, agent: verifiedBy } = commandOutcome(command, input, context);
           const durationMs = typeof input.durationMs === "number" ? input.durationMs : 0;
-          if (!command) return jsonResult4({ ok: false, error: "command is required" });
+          if (!command) return jsonResult3({ ok: false, error: "command is required" });
           const outcome = updateStepLedger(cwd, (ledger) => {
             const entry = ledger.steps[key];
             if (!entry) return { kind: "missing" };
@@ -19741,10 +19415,10 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             return { kind: "failed", reflex, step: entry };
           });
           if (outcome.kind === "missing") {
-            return jsonResult4({ ok: false, error: `Step "${key}" is not initialized` });
+            return jsonResult3({ ok: false, error: `Step "${key}" is not initialized` });
           }
           if (outcome.kind === "verified") {
-            return jsonResult4({
+            return jsonResult3({
               ok: true,
               verified: true,
               receiptId: outcome.receiptId,
@@ -19752,7 +19426,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             });
           }
           if (outcome.kind === "failed") {
-            return jsonResult4({
+            return jsonResult3({
               ok: false,
               verified: false,
               reflex: outcome.reflex,
@@ -19798,7 +19472,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
               patched2.step ?? outcome.step,
               { success: false, errorClass: "verification_failed", now }
             );
-            return jsonResult4({
+            return jsonResult3({
               ok: false,
               verified: false,
               reflex: outcome.reflex,
@@ -19826,7 +19500,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             patched.step ?? outcome.step,
             { success: false, errorClass: "verification_failed", now }
           );
-          return jsonResult4({
+          return jsonResult3({
             ok: false,
             verified: false,
             reflex: outcome.reflex,
@@ -19853,10 +19527,10 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             return { kind: "unblocked", step: entry };
           });
           if (outcome.kind === "missing") {
-            return jsonResult4({ ok: false, error: `Step "${key}" is not initialized` });
+            return jsonResult3({ ok: false, error: `Step "${key}" is not initialized` });
           }
           if (outcome.kind === "unmet") {
-            return jsonResult4({
+            return jsonResult3({
               ok: false,
               error: "dependencies_unmet",
               unmet: outcome.unmet,
@@ -19864,14 +19538,14 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             });
           }
           if (outcome.kind === "not_blocked") {
-            return jsonResult4({
+            return jsonResult3({
               ok: false,
               error: "not_blocked",
               state: outcome.state,
               step: outcome.step
             });
           }
-          return jsonResult4({ ok: true, status: "in_progress", step: outcome.step });
+          return jsonResult3({ ok: true, status: "in_progress", step: outcome.step });
         }
         if (action === "complete_step") {
           const outcome = updateStepLedger(cwd, (ledger) => {
@@ -19898,10 +19572,10 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             return { kind: "done", step: entry, unlocked, wasDone };
           });
           if (outcome.kind === "missing") {
-            return jsonResult4({ ok: false, error: `Step "${key}" is not initialized` });
+            return jsonResult3({ ok: false, error: `Step "${key}" is not initialized` });
           }
           if (outcome.kind === "unmet") {
-            return jsonResult4({
+            return jsonResult3({
               ok: false,
               error: "dependencies_unmet",
               unmet: outcome.unmet,
@@ -19909,7 +19583,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             });
           }
           if (outcome.kind === "refused") {
-            return jsonResult4({ ok: false, error: outcome.reason, step: outcome.step });
+            return jsonResult3({ ok: false, error: outcome.reason, step: outcome.step });
           }
           const latest = readStepLedger(cwd);
           for (const dependent of outcome.unlocked) {
@@ -19928,7 +19602,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             outcome.step,
             { success: true, now }
           );
-          return jsonResult4({
+          return jsonResult3({
             ok: true,
             status: "done",
             receiptId: outcome.step.receiptId,
@@ -19937,11 +19611,11 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             ...outcome.unlocked.length > 0 ? { unlocked: outcome.unlocked } : {}
           });
         }
-        return jsonResult4({ ok: false, error: `Unsupported action: ${action}` });
+        return jsonResult3({ ok: false, error: `Unsupported action: ${action}` });
       } catch (err) {
         const structured = describeLedgerError(err);
-        if (structured) return jsonResult4(structured);
-        return jsonResult4({
+        if (structured) return jsonResult3(structured);
+        return jsonResult3({
           ok: false,
           error: err instanceof Error ? err.message : String(err)
         });
@@ -20680,14 +20354,7 @@ function registerSharedCockpitWorkspace(options) {
 // src/pantheon/command-autorouting.ts
 var COMMAND_AUTOSUGGEST_ENV = "PANTHEON_COMMAND_AUTOSUGGEST";
 var COMMAND_AUTOROUTING_POLICY_VERSION = "command-autorouting/v1";
-var DOMAIN_ORDER = [
-  "audit",
-  "deepwork",
-  "focus",
-  "forge",
-  "council",
-  "teamwork"
-];
+var DOMAIN_ORDER = ["audit", "deepwork", "forge", "council", "teamwork"];
 var SIGNALS = [
   { domain: "audit", label: "audit", pattern: /\baudit\b/ },
   { domain: "audit", label: "security", pattern: /\bsecurity\b/ },
@@ -20711,26 +20378,6 @@ var SIGNALS = [
   { domain: "deepwork", label: "varias etapas", pattern: /\bvarias etapas\b/ },
   { domain: "deepwork", label: "refatoracao completa", pattern: /\brefatoracao completa\b/ },
   { domain: "deepwork", label: "migracao completa", pattern: /\bmigracao completa\b/ },
-  {
-    domain: "focus",
-    label: "pin the goal",
-    pattern: /\bpin\b.{0,40}\b(goal|objective|objetivo)\b/
-  },
-  {
-    domain: "focus",
-    label: "session goal",
-    pattern: /\b(session goal|goal for this (session|conversation))\b/
-  },
-  { domain: "focus", label: "stay focused", pattern: /\bstay focused\b|\bkeep focus\b/ },
-  { domain: "focus", label: "this conversation only", pattern: /\bthis conversation only\b/ },
-  { domain: "focus", label: "esta conversa", pattern: /\besta (conversa|sessao)\b/ },
-  { domain: "focus", label: "focar", pattern: /\bfocar\b/ },
-  { domain: "focus", label: "manter foco", pattern: /\bmanter (o )?foco\b/ },
-  {
-    domain: "focus",
-    label: "foco na sessao/conversa",
-    pattern: /\bfoco (na|nessa|nesta) (sessao|conversa)\b/
-  },
   {
     domain: "forge",
     label: "forge an agent",
@@ -20825,7 +20472,6 @@ function baseSuggestion(overrides) {
     reasons: [],
     overrideSignal: null,
     requiresConfirm: false,
-    pinScope: null,
     notice: null,
     suggestTierUp: false,
     autoDispatch: false,
@@ -20941,16 +20587,6 @@ function evaluate(input) {
         reasons,
         overrideSignal: override?.signal ?? null
       });
-    case "focus":
-      return baseSuggestion({
-        decision: "suggest",
-        command: "/pantheon-focus",
-        confidence,
-        reasons,
-        overrideSignal: override?.signal ?? null,
-        pinScope: "conversation-only-non-durable",
-        notice: "Conversation-only pin: /pantheon-focus anchors this goal for this conversation only \u2014 non-durable, not saved to memory or files, and it does not survive compaction or a new session."
-      });
     case "forge":
       return baseSuggestion({
         decision: "suggest",
@@ -20986,7 +20622,6 @@ var COMMAND_USAGE_MAX_DISTINCT_KEYS = 64;
 var COMMAND_USAGE_TOKEN_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 var COMMAND_ALIAS_TO_CANONICAL = Object.freeze({
   teamwork: "pantheon-teamwork",
-  focus: "pantheon-focus",
   forge: "pantheon-forge",
   audit: "pantheon-audit"
 });
@@ -23676,14 +23311,13 @@ var COMMAND_SUGGESTION_MARKER = "pantheon-command-suggestion:v1";
 function commandSuggestionGuidance(suggestion) {
   if (suggestion.decision !== "suggest") return null;
   const confirmSuffix = suggestion.requiresConfirm ? "; explicit user confirmation required first" : "";
-  const pinSuffix = suggestion.pinScope ? "; conversation-only non-durable pin" : "";
   if (suggestion.command) {
     return `
-[${COMMAND_SUGGESTION_MARKER}] Pantheon command suggestion (advisory only, never dispatched): ${suggestion.command}${confirmSuffix}${pinSuffix}.`;
+[${COMMAND_SUGGESTION_MARKER}] Pantheon command suggestion (advisory only, never dispatched): ${suggestion.command}${confirmSuffix}.`;
   }
   if (suggestion.councilTierHint) {
     return `
-[${COMMAND_SUGGESTION_MARKER}] Pantheon tier hint (advisory only, never dispatched): ${suggestion.councilTierHint} tier${confirmSuffix}${pinSuffix}.`;
+[${COMMAND_SUGGESTION_MARKER}] Pantheon tier hint (advisory only, never dispatched): ${suggestion.councilTierHint} tier${confirmSuffix}.`;
   }
   return null;
 }
@@ -24582,20 +24216,12 @@ var DEFAULT_BLOCKED_TOOLS = /* @__PURE__ */ new Set([
   "subagent",
   "hashline_edit",
   "ast_rewrite",
-  "pantheon_worktree",
-  // `pantheon_model` writes active-preset.json in BOTH the project and the
-  // global scope, so it is a write surface with the same blast radius as
-  // `write`. Read-only agents have no reason to change agent models, and a
-  // global override from an investigation-only session is unrecoverable from
-  // inside that session. `pantheon_cost` is deliberately absent: it only reads
-  // opencode.db.
-  "pantheon_model",
   // Host automations bridge (`HOST_AUTOMATION_TOOL_NAME` in
   // `host-automations-bridge.ts`): `sync`/`import` write `.pantheon/schedules.json`
   // and create/delete host `shell`/`code`/`prompt` automations. Blocked as a
   // whole tool because enforcement is name-level; keep this literal in sync
   // with the exported constant (importing the bridge here would drag
-  // node:crypto/trigger-scheduler into this pure guard module).
+  // node:crypto and node:fs into this pure guard module).
   "pantheon_host_automations"
 ]);
 function normalizeGuardPath(value) {
@@ -27886,7 +27512,7 @@ function formatterApplies(tool, input) {
 import { createHash as createHash14 } from "node:crypto";
 import { resolve as resolve26 } from "node:path";
 
-// src/pantheon/trigger-scheduler.ts
+// src/pantheon/schedule-store.ts
 import { randomUUID as randomUUID7 } from "node:crypto";
 import { existsSync as existsSync28, mkdirSync as mkdirSync17, readFileSync as readFileSync25, renameSync as renameSync7, rmSync as rmSync7, writeFileSync as writeFileSync11 } from "node:fs";
 import { dirname as dirname17, join as join30, resolve as resolve25 } from "node:path";
@@ -27965,94 +27591,30 @@ var ScheduleStore = class {
     }
   }
 };
-function parseCronField(raw, min, max, normalize4) {
-  const values = /* @__PURE__ */ new Set();
-  for (const part of raw.split(",")) {
-    if (part === "") return void 0;
-    const [base, stepRaw] = part.split("/");
-    if (base === void 0 || base === "") return void 0;
-    let step = 1;
-    if (stepRaw !== void 0) {
-      if (!/^\d+$/.test(stepRaw)) return void 0;
-      step = Number.parseInt(stepRaw, 10);
-      if (step < 1) return void 0;
-    }
-    let lo;
-    let hi;
-    if (base === "*") {
-      lo = min;
-      hi = max;
-    } else if (/^\d+$/.test(base)) {
-      lo = Number.parseInt(base, 10);
-      hi = stepRaw !== void 0 ? max : lo;
-    } else {
-      const range = /^(\d+)-(\d+)$/.exec(base);
-      if (range === null) return void 0;
-      lo = Number.parseInt(range[1], 10);
-      hi = Number.parseInt(range[2], 10);
-    }
-    if (lo < min || hi > max || lo > hi) return void 0;
-    for (let v = lo; v <= hi; v += step) values.add(normalize4 !== void 0 ? normalize4(v) : v);
-  }
-  return [...values].sort((a, b) => a - b);
+function isValidCronField(raw, min, max) {
+  return raw.split(",").every((part) => {
+    const match = /^(?:\*|(\d+)(?:-(\d+))?)(?:\/(\d+))?$/.exec(part);
+    if (match === null) return false;
+    const [, from, to, step] = match;
+    const low = from === void 0 ? min : Number(from);
+    const high = to === void 0 ? low : Number(to);
+    return low >= min && high <= max && low <= high && (step === void 0 || Number(step) >= 1);
+  });
 }
-function parseCronExpression(expression) {
+function isValidCron(expression) {
   const fields = expression.trim().split(/\s+/);
-  if (fields.length !== 5) return void 0;
-  const [minuteRaw, hourRaw, domRaw, monthRaw, dowRaw] = fields;
-  const minutes = parseCronField(minuteRaw, 0, 59);
-  const hours = parseCronField(hourRaw, 0, 23);
-  const dom = parseCronField(domRaw, 1, 31);
-  const months = parseCronField(monthRaw, 1, 12);
-  const dow = parseCronField(dowRaw, 0, 7, (v) => v === 7 ? 0 : v);
-  if (minutes === void 0 || hours === void 0 || dom === void 0 || months === void 0 || dow === void 0) {
-    return void 0;
-  }
-  return {
-    minutes,
-    hours,
-    dom,
-    months,
-    dow,
-    domRestricted: domRaw !== "*",
-    dowRestricted: dowRaw !== "*"
-  };
+  const ranges = [
+    [0, 59],
+    [0, 23],
+    [1, 31],
+    [1, 12],
+    [0, 7]
+  ];
+  return fields.length === ranges.length && ranges.every(([min, max], index) => isValidCronField(fields[index] ?? "", min, max));
 }
-var formatterCache = /* @__PURE__ */ new Map();
-function zonedFormatter(timezone) {
-  let formatter = formatterCache.get(timezone);
-  if (formatter === void 0) {
-    formatter = new Intl.DateTimeFormat("en-US", {
-      timeZone: timezone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hourCycle: "h23"
-    });
-    formatterCache.set(timezone, formatter);
-  }
-  return formatter;
-}
-var RENAMED_TRIGGER_EVENTS = {
-  "swarm:stall:detected": "worker:stalled"
-};
-function currentEventNames(on) {
-  const events = on === void 0 ? [] : Array.isArray(on) ? on : [on];
-  return events.map((event) => RENAMED_TRIGGER_EVENTS[event] ?? event);
-}
-var TRIGGER_EVENTS = /* @__PURE__ */ new Set([
-  "board:message",
-  "step:unlocked",
-  "job:terminal",
-  "review:verdict",
-  "worker:stalled"
-]);
 function isValidTimezone(timezone) {
   try {
-    zonedFormatter(timezone);
+    new Intl.DateTimeFormat("en-US", { timeZone: timezone });
     return true;
   } catch {
     return false;
@@ -28065,11 +27627,10 @@ function validateSchedule(input) {
   }
   const hasCron = input.cron !== void 0;
   const hasInterval = input.intervalMs !== void 0;
-  const hasEvent = input.on !== void 0;
-  if (!hasCron && !hasInterval && !hasEvent) {
-    errors.push("schedule needs a trigger: cron, intervalMs, or on");
+  if (!hasCron && !hasInterval) {
+    errors.push("schedule needs a trigger: cron or intervalMs");
   }
-  if (hasCron && parseCronExpression(input.cron) === void 0) {
+  if (hasCron && !isValidCron(input.cron)) {
     errors.push(`invalid cron expression: ${input.cron}`);
   }
   if (hasInterval && (!Number.isInteger(input.intervalMs) || input.intervalMs < 1e3)) {
@@ -28092,30 +27653,9 @@ function validateSchedule(input) {
   if (input.overlapPolicy !== void 0 && input.overlapPolicy !== "skip") {
     errors.push("only overlapPolicy 'skip' is supported");
   }
-  if (hasEvent) {
-    for (const event of currentEventNames(input.on)) {
-      if (!TRIGGER_EVENTS.has(event)) errors.push(`unsupported trigger event: ${String(event)}`);
-    }
-  }
   if (errors.length > 0) return { ok: false, errors };
   return { ok: true, schedule: input };
 }
-var activeSchedulers = /* @__PURE__ */ new Set();
-function notifyScheduleStoreChanged(filePath) {
-  for (const scheduler of [...activeSchedulers]) {
-    try {
-      scheduler.reloadFromStore(filePath);
-    } catch {
-    }
-  }
-}
-var SCHEDULE_TRIGGER_EVENTS = Object.freeze([
-  "board:message",
-  "step:unlocked",
-  "job:terminal",
-  "review:verdict",
-  "worker:stalled"
-]);
 
 // src/pantheon/host-automations-bridge.ts
 var HOST_AUTOMATION_NAME_PREFIX = "pantheon:";
@@ -28235,7 +27775,7 @@ function mapTimeoutToHost(timeoutMs, actionType) {
 function mapTrigger(schedule) {
   const timezone = nonEmptyString2(schedule.timezone);
   if (typeof schedule.cron === "string" && schedule.cron.trim() !== "") {
-    if (parseCronExpression(schedule.cron) === void 0) return "unsupported-trigger";
+    if (!isValidCron(schedule.cron)) return "unsupported-trigger";
     return {
       type: "cron",
       cron: schedule.cron,
@@ -28404,7 +27944,7 @@ function reverseMapTrigger(trigger, recordTz) {
   const timezone = triggerTz ?? nonEmptyString2(recordTz);
   if (triggerType === "cron") {
     const cron = nonEmptyString2(safeGet4(record3, "cron"));
-    if (cron === void 0 || parseCronExpression(cron) === void 0) {
+    if (cron === void 0 || !isValidCron(cron)) {
       return "unsupported-trigger";
     }
     if (timezone === void 0) return "missing-timezone";
@@ -28704,7 +28244,6 @@ function saveBridgeSchedules(store, mutable) {
     if (!localIds.has(record3.id)) merged.push(structuredClone(record3));
   }
   store.saveAll(merged);
-  notifyScheduleStoreChanged(store.filePath);
 }
 async function syncSchedulesWithHost(input) {
   const surface = readAutomationSurface(input.context);
@@ -28961,8 +28500,6 @@ async function syncSchedulesWithHost(input) {
         error: errorText(error)
       };
     }
-  } else {
-    notifyScheduleStoreChanged(store.filePath);
   }
   return { status: counts.failed > 0 ? "partial" : "synced", ...counts, entries };
 }
@@ -30516,12 +30053,12 @@ function recordSkip(sink, skipReason) {
   );
 }
 function abortDeadline(signal) {
-  return new Promise((resolve35) => {
+  return new Promise((resolve34) => {
     if (signal.aborted) {
-      resolve35("timeout");
+      resolve34("timeout");
       return;
     }
-    signal.addEventListener("abort", () => resolve35("timeout"), { once: true });
+    signal.addEventListener("abort", () => resolve34("timeout"), { once: true });
   });
 }
 function createJ1RiskGateObserver(options) {
@@ -31946,12 +31483,12 @@ function recordSkip2(sink, skipReason) {
   );
 }
 function abortDeadline2(signal) {
-  return new Promise((resolve35) => {
+  return new Promise((resolve34) => {
     if (signal.aborted) {
-      resolve35("timeout");
+      resolve34("timeout");
       return;
     }
-    signal.addEventListener("abort", () => resolve35("timeout"), { once: true });
+    signal.addEventListener("abort", () => resolve34("timeout"), { once: true });
   });
 }
 function createJ3EscalationObserver(options) {
@@ -33398,7 +32935,6 @@ var HOST_ACTIONS = [
   ["edit", "edit"],
   ["hashline_edit", "hashline_edit"],
   ["ast_rewrite", "ast_rewrite"],
-  ["pantheon_worktree", "pantheon_worktree"],
   ["shell", "shell"],
   ["task", "subagent"]
 ];
@@ -33440,10 +32976,8 @@ var ROLE_TOOLS = [
   ["pantheon_host_automations", ["zeus"]],
   ["pantheon_jev_decide", ["zeus"]],
   ["pantheon_local_decision", ["zeus"]],
-  ["pantheon_model", ["zeus"]],
   ["pantheon_skill_search", ["zeus"]],
   ["context_*", ["zeus"]],
-  ["goal_*", ["zeus"]],
   ["pantheon_deepwork", ["zeus", "athena", "themis"]],
   ["pantheon_strategy", ["zeus", "athena", "themis"]],
   ["pantheon_review_verdict", ["zeus", "themis"]],
@@ -33542,7 +33076,7 @@ function runHook(script, payload, opts = {}) {
       timedOut: false
     });
   }
-  return new Promise((resolve35) => {
+  return new Promise((resolve34) => {
     const stdoutBuf = { value: "" };
     const stderrBuf = { value: "" };
     let settled = false;
@@ -33552,7 +33086,7 @@ function runHook(script, payload, opts = {}) {
       if (!settled) {
         settled = true;
         if (timeoutHandle !== void 0) clearTimeout(timeoutHandle);
-        resolve35(result);
+        resolve34(result);
       }
     };
     const spawnOpts = {
@@ -35129,7 +34663,7 @@ function buildAgentMarkdown(params) {
     ""
   ].join("\n");
 }
-function jsonResult5(payload) {
+function jsonResult4(payload) {
   return { output: JSON.stringify(payload) };
 }
 function createAgentForgeTool(fallbackDir, permission) {
@@ -35228,12 +34762,12 @@ function createAgentForgeTool(fallbackDir, permission) {
         const cwd = resolveToolCwd(context, fallbackDir);
         if (action === "detect_stack") {
           const report = detectRepositoryStacks2(cwd);
-          return jsonResult5({ ok: true, workspace: cwd, ...report });
+          return jsonResult4({ ok: true, workspace: cwd, ...report });
         }
         let scope = "project";
         if (input.scope !== void 0) {
           if (typeof input.scope !== "string" || !VALID_SCOPES.includes(input.scope)) {
-            return jsonResult5({
+            return jsonResult4({
               ok: false,
               error: `Invalid scope "${String(input.scope)}". Expected one of: ${VALID_SCOPES.join(", ")}`
             });
@@ -35253,11 +34787,11 @@ function createAgentForgeTool(fallbackDir, permission) {
               description: descMatch?.[1]?.replace(/^["']|["']$/g, "") ?? ""
             };
           });
-          return jsonResult5({ ok: true, count: agents.length, agents });
+          return jsonResult4({ ok: true, count: agents.length, agents });
         }
         const name = typeof input.name === "string" ? input.name.trim().toLowerCase() : "";
         if (!isValidAgentSlug(name)) {
-          return jsonResult5({
+          return jsonResult4({
             ok: false,
             error: "name must be a lowercase kebab-case identifier (2..49 chars, [a-z0-9-])"
           });
@@ -35265,9 +34799,9 @@ function createAgentForgeTool(fallbackDir, permission) {
         const filePath = resolveConfinedAgentFile(agentsDir, name);
         if (action === "inspect") {
           if (!existsSync32(filePath)) {
-            return jsonResult5({ ok: false, error: "agent_not_found", name });
+            return jsonResult4({ ok: false, error: "agent_not_found", name });
           }
-          return jsonResult5({
+          return jsonResult4({
             ok: true,
             name,
             path: formatAgentPath(scope, agentsDir, `${name}.md`),
@@ -35276,15 +34810,15 @@ function createAgentForgeTool(fallbackDir, permission) {
         }
         if (action === "remove") {
           if (!existsSync32(filePath)) {
-            return jsonResult5({ ok: false, error: "agent_not_found", name });
+            return jsonResult4({ ok: false, error: "agent_not_found", name });
           }
           await authorize(formatAgentPath(scope, agentsDir, `${name}.md`));
           rmSync8(filePath, { force: true });
-          return jsonResult5({ ok: true, removed: true, name });
+          return jsonResult4({ ok: true, removed: true, name });
         }
         if (action === "create") {
           if (PANTHEON_AGENTS.has(canonicalAgentName(name)) && input.allowOverrideCanonical !== true) {
-            return jsonResult5({
+            return jsonResult4({
               ok: false,
               error: `"${name}" is a canonical Pantheon agent. Pass allowOverrideCanonical: true only if you intentionally want a project-local override.`
             });
@@ -35293,7 +34827,7 @@ function createAgentForgeTool(fallbackDir, permission) {
           let archetype = "custom";
           if (input.archetype !== void 0) {
             if (typeof input.archetype !== "string" || !VALID_ARCHETYPES.includes(input.archetype)) {
-              return jsonResult5({
+              return jsonResult4({
                 ok: false,
                 error: `Invalid archetype "${String(input.archetype)}". Expected one of: ${VALID_ARCHETYPES.join(", ")}`
               });
@@ -35303,7 +34837,7 @@ function createAgentForgeTool(fallbackDir, permission) {
           let reasoningEffort;
           if (input.reasoningEffort !== void 0) {
             if (typeof input.reasoningEffort !== "string" || !VALID_REASONING_EFFORTS.includes(input.reasoningEffort)) {
-              return jsonResult5({
+              return jsonResult4({
                 ok: false,
                 error: `Invalid reasoningEffort "${String(input.reasoningEffort)}". Expected one of: ${VALID_REASONING_EFFORTS.join(", ")}`
               });
@@ -35312,16 +34846,16 @@ function createAgentForgeTool(fallbackDir, permission) {
           }
           const skillsCheck = validateAndResolveSkills(input.skills, cwd);
           if (!skillsCheck.ok) {
-            return jsonResult5({
+            return jsonResult4({
               ok: false,
               error: skillsCheck.error,
               ...skillsCheck.unknownSkills ? { unknownSkills: skillsCheck.unknownSkills } : {}
             });
           }
           const mcpCheck = validateMcpTools(input.mcpTools);
-          if (!mcpCheck.ok) return jsonResult5({ ok: false, error: mcpCheck.error });
+          if (!mcpCheck.ok) return jsonResult4({ ok: false, error: mcpCheck.error });
           if (existsSync32(filePath) && input.overwrite !== true) {
-            return jsonResult5({
+            return jsonResult4({
               ok: false,
               error: `Agent "${name}" already exists at ${formatAgentPath(scope, agentsDir, `${name}.md`)}. Pass overwrite: true to replace it.`,
               exists: true
@@ -35348,7 +34882,7 @@ function createAgentForgeTool(fallbackDir, permission) {
             encoding: "utf8",
             flag: input.overwrite === true ? "w" : "wx"
           });
-          return jsonResult5({
+          return jsonResult4({
             ok: true,
             created: true,
             name,
@@ -35359,10 +34893,10 @@ function createAgentForgeTool(fallbackDir, permission) {
             skills: skillsCheck.skills
           });
         }
-        return jsonResult5({ ok: false, error: `Unsupported action: ${action}` });
+        return jsonResult4({ ok: false, error: `Unsupported action: ${action}` });
       } catch (err) {
         if (denial !== void 0) throw denial.error;
-        return jsonResult5({
+        return jsonResult4({
           ok: false,
           error: err instanceof Error ? err.message : String(err)
         });
@@ -35653,7 +35187,7 @@ function findAstMatchesInFile(absFile, relFile, pattern) {
 function substituteCaptures(template, captures) {
   return template.replace(/\${1,3}[A-Za-z_][A-Za-z0-9_]*/g, (token) => captures[token] ?? token);
 }
-function jsonResult6(payload) {
+function jsonResult5(payload) {
   return { output: JSON.stringify(payload) };
 }
 function createAstTools(fallbackDir, editPermission) {
@@ -35683,7 +35217,7 @@ function createAstTools(fallbackDir, editPermission) {
     execute: async (input, context) => {
       try {
         const pattern = typeof input.pattern === "string" ? input.pattern.trim() : "";
-        if (!pattern) return jsonResult6({ ok: false, error: "pattern is required" });
+        if (!pattern) return jsonResult5({ ok: false, error: "pattern is required" });
         const cwd = resolveToolCwd(context, fallbackDir);
         const rawPath = typeof input.path === "string" && input.path.trim() ? input.path.trim() : ".";
         const targetAbs = resolveSafeToolPath(cwd, rawPath);
@@ -35704,7 +35238,7 @@ function createAstTools(fallbackDir, editPermission) {
           }
           if (results.length >= limit) break;
         }
-        return jsonResult6({
+        return jsonResult5({
           ok: true,
           pattern,
           scannedFiles: files.length,
@@ -35713,7 +35247,7 @@ function createAstTools(fallbackDir, editPermission) {
         });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        return jsonResult6({ ok: false, error: message });
+        return jsonResult5({ ok: false, error: message });
       }
     }
   };
@@ -35746,8 +35280,8 @@ function createAstTools(fallbackDir, editPermission) {
       try {
         const pattern = typeof input.pattern === "string" ? input.pattern.trim() : "";
         const replacement = typeof input.replacement === "string" ? input.replacement : "";
-        if (!pattern) return jsonResult6({ ok: false, error: "pattern is required" });
-        if (!replacement) return jsonResult6({ ok: false, error: "replacement is required" });
+        if (!pattern) return jsonResult5({ ok: false, error: "pattern is required" });
+        if (!replacement) return jsonResult5({ ok: false, error: "replacement is required" });
         const cwd = resolveToolCwd(context, fallbackDir);
         const rawPath = typeof input.path === "string" && input.path.trim() ? input.path.trim() : ".";
         const targetAbs = resolveSafeToolPath(cwd, rawPath);
@@ -35757,7 +35291,7 @@ function createAstTools(fallbackDir, editPermission) {
           newString: replacement
         });
         if (!guardrail.allowed) {
-          return jsonResult6({
+          return jsonResult5({
             ok: false,
             error: guardrail.message ?? "Edit blocked by Pantheon guardrail"
           });
@@ -35804,13 +35338,13 @@ function createAstTools(fallbackDir, editPermission) {
           if (updated !== original) filesModified.push(rel);
         }
         if (skippedNotUtf8.length > 0 && filesModified.length === 0) {
-          return jsonResult6({
+          return jsonResult5({
             ok: false,
             error: `Nothing was modified: not valid UTF-8, and saving would corrupt: ${skippedNotUtf8.join(", ")}`,
             skippedNotUtf8
           });
         }
-        return jsonResult6({
+        return jsonResult5({
           ok: true,
           dryRun,
           pattern,
@@ -35822,7 +35356,7 @@ function createAstTools(fallbackDir, editPermission) {
       } catch (err) {
         if (denial !== void 0) throw denial.error;
         const message = err instanceof Error ? err.message : String(err);
-        return jsonResult6({ ok: false, error: message });
+        return jsonResult5({ ok: false, error: message });
       }
     }
   };
@@ -36076,7 +35610,7 @@ function collectSourceFiles(currentDir, maxFiles = 500) {
   walk(currentDir);
   return results;
 }
-function jsonResult7(payload) {
+function jsonResult6(payload) {
   return { output: JSON.stringify(payload) };
 }
 function deleteIndexedFile(db, relFile) {
@@ -36145,10 +35679,10 @@ function createCodemapTools(fallbackDir) {
           const targetPath = resolve32(canonicalRoot, subPath);
           const rootPrefix = canonicalRoot.endsWith(sep16) ? canonicalRoot : `${canonicalRoot}${sep16}`;
           if (targetPath !== canonicalRoot && !targetPath.startsWith(rootPrefix)) {
-            return jsonResult7({ ok: false, error: "path escapes workspace root" });
+            return jsonResult6({ ok: false, error: "path escapes workspace root" });
           }
           if (!existsSync33(targetPath)) {
-            return jsonResult7({ ok: false, error: `path not found: ${subPath}` });
+            return jsonResult6({ ok: false, error: `path not found: ${subPath}` });
           }
           const force = input.force === true;
           const db = getCodemapDb(canonicalRoot);
@@ -36194,7 +35728,7 @@ function createCodemapTools(fallbackDir) {
             indexed += 1;
           }
           const pruned = st.isFile() ? 0 : pruneMissingFilesInScope(db, canonicalRoot, relative13(canonicalRoot, targetPath));
-          return jsonResult7({
+          return jsonResult6({
             ok: true,
             indexed,
             skipped,
@@ -36203,7 +35737,7 @@ function createCodemapTools(fallbackDir) {
             relations: relationsCount
           });
         } catch (err) {
-          return jsonResult7({
+          return jsonResult6({
             ok: false,
             error: err instanceof Error ? err.message : String(err)
           });
@@ -36230,7 +35764,7 @@ function createCodemapTools(fallbackDir) {
       execute: async (input, context) => {
         try {
           const q = typeof input.query === "string" ? input.query.trim() : "";
-          if (!q) return jsonResult7({ ok: false, error: "query is required", results: [] });
+          if (!q) return jsonResult6({ ok: false, error: "query is required", results: [] });
           const limit = typeof input.limit === "number" && Number.isFinite(input.limit) && input.limit > 0 ? Math.min(Math.floor(input.limit), 100) : 25;
           const cwd = resolveToolCwd(context, fallbackDir);
           const canonicalRoot = realpathSync17(cwd);
@@ -36253,9 +35787,9 @@ function createCodemapTools(fallbackDir) {
             canonicalRoot,
             db.prepare(sql).all(...params)
           );
-          return jsonResult7({ ok: true, count: rows.length, results: rows });
+          return jsonResult6({ ok: true, count: rows.length, results: rows });
         } catch (err) {
-          return jsonResult7({
+          return jsonResult6({
             ok: false,
             error: err instanceof Error ? err.message : String(err)
           });
@@ -36282,7 +35816,7 @@ function createCodemapTools(fallbackDir) {
       execute: async (input, context) => {
         try {
           const target = typeof input.target === "string" ? input.target.trim() : "";
-          if (!target) return jsonResult7({ ok: false, error: "target is required", neighbors: [] });
+          if (!target) return jsonResult6({ ok: false, error: "target is required", neighbors: [] });
           const direction = typeof input.direction === "string" ? input.direction : "both";
           const cwd = resolveToolCwd(context, fallbackDir);
           const canonicalRoot = realpathSync17(cwd);
@@ -36308,14 +35842,14 @@ function createCodemapTools(fallbackDir) {
                        LIMIT 50`
             ).all(target, `%${escaped}%`)
           );
-          return jsonResult7({
+          return jsonResult6({
             ok: true,
             target,
             outgoing,
             incoming
           });
         } catch (err) {
-          return jsonResult7({
+          return jsonResult6({
             ok: false,
             error: err instanceof Error ? err.message : String(err)
           });
@@ -37444,7 +36978,7 @@ function defaultIsExecutable(path6) {
   }
 }
 function defaultExecFile(file, args) {
-  return new Promise((resolve35, reject) => {
+  return new Promise((resolve34, reject) => {
     execFile8(file, [...args], { encoding: "utf8", windowsHide: true }, (error, stdout, stderr) => {
       if (error) {
         const failure = error;
@@ -37453,7 +36987,7 @@ function defaultExecFile(file, args) {
         reject(failure);
         return;
       }
-      resolve35({ stdout, stderr });
+      resolve34({ stdout, stderr });
     });
   });
 }
@@ -37728,8 +37262,8 @@ function taskHasEvidence(task) {
 }
 function missingForDone(plan, task) {
   const missing = [];
-  const open4 = openDependencies(plan, task);
-  if (open4.length > 0) missing.push(`depends on ${open4.join(", ")}, not done yet`);
+  const open3 = openDependencies(plan, task);
+  if (open3.length > 0) missing.push(`depends on ${open3.join(", ")}, not done yet`);
   task.acceptance.forEach((criterion, index) => {
     if (!criterion.verified) {
       missing.push(`criterion #${index} (${criterion.check}) not verified`);
@@ -38438,8 +37972,8 @@ async function withPlanLock(cwd, slug, fn) {
   const key = `${cwd}::${slug}`;
   const prev = planLocks.get(key) ?? Promise.resolve();
   let resolveCurrent;
-  const current = new Promise((resolve35) => {
-    resolveCurrent = resolve35;
+  const current = new Promise((resolve34) => {
+    resolveCurrent = resolve34;
   });
   planLocks.set(key, current);
   try {
@@ -38498,9 +38032,9 @@ function evaluateTaskLaunchGuard(plan, taskId) {
   if (plan.done_when.length === 0 && task.acceptance.length === 0) {
     reasons.push("launch guard: spec empty (plan done_when and task acceptance both empty)");
   }
-  const open4 = openDependencies(plan, task);
-  if (open4.length > 0) {
-    reasons.push(`launch guard: ${taskId} depends on ${open4.join(", ")}, not done yet`);
+  const open3 = openDependencies(plan, task);
+  if (open3.length > 0) {
+    reasons.push(`launch guard: ${taskId} depends on ${open3.join(", ")}, not done yet`);
   }
   const goals = plan.metadata.goals_need_tasks === true ? uncoveredGoals(plan) : [];
   if (goals.length > 0) {
@@ -39350,749 +38884,6 @@ function createV2LocalDecisionDefinition(options = {}) {
   };
 }
 
-// src/pantheon/model-command.ts
-import { randomBytes as randomBytes2 } from "node:crypto";
-import { constants as constants6 } from "node:fs";
-import { lstat as lstat2, mkdir as mkdir5, open as open3, rename as rename4, unlink as unlink2 } from "node:fs/promises";
-import { homedir as homedir14 } from "node:os";
-import { basename as basename9, dirname as dirname20, join as join46, resolve as resolve34 } from "node:path";
-import { z as z6 } from "zod";
-var SAFE_PRESET_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-var KNOWN_AGENTS_SET2 = new Set(KNOWN_AGENTS);
-var modelArgs = {
-  action: z6.enum(["status", "show", "set", "reset"]).optional().describe("Operation: status/show, set, or reset. No args runs wizard."),
-  agent: z6.string().optional().describe("Agent name (one of 8 canonical agents)."),
-  model: z6.string().optional().describe("Model in provider/model-id format; used by set."),
-  effort: z6.string().optional().describe("Exact OpenCode variant ID. Omit to use the model default."),
-  scope: z6.enum(["project", "global"]).optional().describe("Configuration scope for active-preset.json (default project)."),
-  confirm: z6.boolean().optional().describe("Explicitly confirm a mutating operation, required for global changes."),
-  authorize_global: z6.boolean().optional().describe("Separate authorization for changing global configuration; not implied by -y.")
-};
-var ModelCommandError = class extends Error {
-  constructor(message) {
-    super(message);
-    this.name = "ModelCommandError";
-  }
-};
-var NO_FOLLOW = constants6.O_NOFOLLOW ?? 0;
-var PERMISSION_MASK = 4095;
-var DEFAULT_FILE_MODE = 384;
-var pathLocks = /* @__PURE__ */ new Map();
-function errorCode2(error) {
-  return error instanceof Error && "code" in error ? error.code : void 0;
-}
-async function existingPath(path6) {
-  try {
-    return await lstat2(path6);
-  } catch (error) {
-    if (errorCode2(error) === "ENOENT") return void 0;
-    throw error;
-  }
-}
-function assertRegular(stats, label) {
-  if (stats.isSymbolicLink()) {
-    throw new ModelCommandError(`${label} must not be a symlink`);
-  }
-  if (!stats.isFile()) {
-    throw new ModelCommandError(`${label} must be a regular file`);
-  }
-}
-async function regularPath(path6, label) {
-  const stats = await existingPath(path6);
-  if (stats !== void 0) assertRegular(stats, label);
-  return stats;
-}
-async function readRegularFile(path6, label) {
-  const stats = await regularPath(path6, label);
-  if (stats === void 0) return void 0;
-  let file;
-  try {
-    file = await open3(path6, constants6.O_RDONLY | NO_FOLLOW);
-    const openedStats = await file.stat();
-    if (!openedStats.isFile()) throw new ModelCommandError(`${label} must be a regular file`);
-    return {
-      content: await file.readFile("utf8"),
-      mode: openedStats.mode & PERMISSION_MASK
-    };
-  } catch (error) {
-    if (errorCode2(error) === "ELOOP") {
-      throw new ModelCommandError(`${label} must not be a symlink`);
-    }
-    throw error;
-  } finally {
-    await file?.close().catch(() => void 0);
-  }
-}
-async function syncDirectory(path6) {
-  let directory;
-  try {
-    directory = await open3(path6, constants6.O_RDONLY | NO_FOLLOW);
-    const stats = await directory.stat();
-    if (!stats.isDirectory()) {
-      throw new ModelCommandError("configuration directory is not a directory");
-    }
-    await directory.sync();
-  } catch (error) {
-    if (errorCode2(error) !== "EINVAL" && errorCode2(error) !== "ENOTSUP") throw error;
-  } finally {
-    await directory?.close().catch(() => void 0);
-  }
-}
-async function createTemporaryFile(path6) {
-  const directory = dirname20(path6);
-  const prefix = `.${basename9(path6)}.tmp-`;
-  const flags = constants6.O_WRONLY | constants6.O_CREAT | constants6.O_EXCL | NO_FOLLOW;
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    const temporaryPath = join46(directory, `${prefix}${randomBytes2(16).toString("hex")}`);
-    try {
-      return { path: temporaryPath, file: await open3(temporaryPath, flags, DEFAULT_FILE_MODE) };
-    } catch (error) {
-      if (errorCode2(error) !== "EEXIST") throw error;
-    }
-  }
-  throw new ModelCommandError("could not allocate a unique temporary file");
-}
-async function atomicReplace(path6, content, mode, label, expectedExists) {
-  const before = await regularPath(path6, label);
-  if (before !== void 0 !== expectedExists) {
-    throw new ModelCommandError(`${label} changed while it was being updated`);
-  }
-  let temporaryPath;
-  let temporaryFile;
-  let renamed = false;
-  try {
-    const temporary = await createTemporaryFile(path6);
-    temporaryPath = temporary.path;
-    temporaryFile = temporary.file;
-    await temporaryFile.writeFile(content, "utf8");
-    await temporaryFile.chmod(mode);
-    await temporaryFile.sync();
-    await temporaryFile.close();
-    temporaryFile = void 0;
-    const temporaryStats = await regularPath(temporaryPath, "temporary configuration file");
-    if (temporaryStats === void 0) {
-      throw new ModelCommandError("temporary configuration file disappeared");
-    }
-    const current = await regularPath(path6, label);
-    if (current !== void 0 !== expectedExists) {
-      throw new ModelCommandError(`${label} changed while it was being updated`);
-    }
-    await rename4(temporaryPath, path6);
-    renamed = true;
-    await syncDirectory(dirname20(path6));
-  } finally {
-    await temporaryFile?.close().catch(() => void 0);
-    if (temporaryPath !== void 0 && !renamed) {
-      await unlink2(temporaryPath).catch(() => void 0);
-    }
-  }
-}
-async function withPathLock(path6, operation) {
-  const previous = pathLocks.get(path6) ?? Promise.resolve();
-  let release;
-  const own = new Promise((resolveRelease) => {
-    release = resolveRelease;
-  });
-  const queued = previous.then(() => own);
-  pathLocks.set(path6, queued);
-  await previous;
-  try {
-    return await operation();
-  } finally {
-    release();
-    if (pathLocks.get(path6) === queued) pathLocks.delete(path6);
-  }
-}
-function envValue(options) {
-  return options.env ?? process.env;
-}
-function projectConfigPath(options) {
-  return options.projectConfigPath ?? join46(options.cwd ?? process.cwd(), "opencode.json");
-}
-function defaultGlobalConfigPath(options) {
-  const env = envValue(options);
-  const home = env.HOME?.trim() || homedir14();
-  const xdg = env.XDG_CONFIG_HOME?.trim() || join46(home, ".config");
-  return join46(xdg, "opencode", "opencode.json");
-}
-function globalConfigCandidates(options) {
-  if (options.globalConfigPath !== void 0) return [options.globalConfigPath];
-  const canonical = defaultGlobalConfigPath(options);
-  const home = envValue(options).HOME?.trim() || homedir14();
-  const legacy = join46(home, ".opencode", "opencode.json");
-  return [.../* @__PURE__ */ new Set([canonical, legacy])];
-}
-function activePresetCandidatesList(options) {
-  if (options.activePresetCandidates !== void 0) {
-    return options.activePresetCandidates.map((p) => resolve34(p));
-  }
-  const projectPreset = join46(dirname20(projectConfigPath(options)), ".pantheon", "active-preset.json");
-  const globalPresets = globalConfigCandidates(options).map(
-    (p) => join46(dirname20(p), ".pantheon", "active-preset.json")
-  );
-  return [...new Set([projectPreset, ...globalPresets].map((p) => resolve34(p)))];
-}
-function presetPathForScope(options, scope) {
-  const candidates = activePresetCandidatesList(options);
-  if (scope === "project") {
-    const first = candidates[0];
-    if (!first) throw new ModelCommandError("project preset path is unavailable");
-    return first;
-  }
-  const second = candidates[1];
-  if (second) return second;
-  const globalCandidates = globalConfigCandidates(options).map(
-    (p) => resolve34(join46(dirname20(p), ".pantheon", "active-preset.json"))
-  );
-  const fallback = globalCandidates[0] ?? candidates[0];
-  if (!fallback) throw new ModelCommandError("global preset path is unavailable");
-  return fallback;
-}
-async function readActivePresetRaw(path6, label) {
-  const file = await readRegularFile(path6, label);
-  if (file === void 0) return { exists: false, valid: true, data: null };
-  try {
-    const parsed = JSON.parse(file.content);
-    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return { exists: true, valid: false, data: null, content: file.content, mode: file.mode };
-    }
-    return {
-      exists: true,
-      valid: true,
-      data: parsed,
-      content: file.content,
-      mode: file.mode
-    };
-  } catch {
-    return { exists: true, valid: false, data: null, content: file.content, mode: file.mode };
-  }
-}
-async function readV2ActivePresetRaw(path6, label, fileSystem = {
-  open: async (filePath, flags) => open3(filePath, flags)
-}) {
-  const noFollowFlag = constants6.O_NOFOLLOW;
-  const nonBlockFlag = constants6.O_NONBLOCK;
-  if (noFollowFlag === void 0 || noFollowFlag === 0 || nonBlockFlag === void 0 || nonBlockFlag === 0) {
-    throw new ModelCommandError(
-      `${label} cannot be read securely on this platform; configuration was not changed`
-    );
-  }
-  let file;
-  try {
-    file = await fileSystem.open(path6, constants6.O_RDONLY | noFollowFlag | nonBlockFlag);
-    const openedStats = await file.stat();
-    if (!openedStats.isFile()) {
-      throw new ModelCommandError(
-        `${label} must be a regular file and must not be a symlink; configuration was not changed`
-      );
-    }
-    const content = await file.readFile("utf8");
-    try {
-      const parsed = JSON.parse(content);
-      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-        return {
-          exists: true,
-          valid: false,
-          data: null,
-          content,
-          mode: openedStats.mode & PERMISSION_MASK
-        };
-      }
-      return {
-        exists: true,
-        valid: true,
-        data: parsed,
-        content,
-        mode: openedStats.mode & PERMISSION_MASK
-      };
-    } catch {
-      return {
-        exists: true,
-        valid: false,
-        data: null,
-        content,
-        mode: openedStats.mode & PERMISSION_MASK
-      };
-    }
-  } catch (error) {
-    if (errorCode2(error) === "ENOENT") return { exists: false, valid: true, data: null };
-    if (errorCode2(error) === "ELOOP") {
-      throw new ModelCommandError(`${label} must not be a symlink; configuration was not changed`);
-    }
-    throw error;
-  } finally {
-    await file?.close().catch(() => void 0);
-  }
-}
-function normalizeAgentName2(value) {
-  return canonicalAgentName(value.trim().toLowerCase());
-}
-function validateAgent(agent) {
-  const normalized = normalizeAgentName2(agent);
-  if (!KNOWN_AGENTS_SET2.has(normalized)) {
-    throw new ModelCommandError(
-      `unknown agent "${agent}"; known agents: ${KNOWN_AGENTS.join(", ")}`
-    );
-  }
-  return normalized;
-}
-function isValidEffort(value) {
-  return value === "low" || value === "medium" || value === "high";
-}
-function validateSetArgs(args, v2Mode) {
-  if (!args.agent) throw new ModelCommandError("set requires --agent <name>");
-  validateAgent(args.agent);
-  if (args.model !== void 0 && !validateModelRef(args.model)) {
-    throw new ModelCommandError("model must use provider/model-id format");
-  }
-  if (args.model === void 0) {
-    throw new ModelCommandError("set requires --model <provider/model-id>");
-  }
-  if (v2Mode) {
-    if (!isSupportedModelChoice(args.model, args.effort)) {
-      throw new ModelCommandError("invalid variant or effort outside the model ceiling");
-    }
-    return;
-  }
-  if (args.effort !== void 0 && !isValidEffort(args.effort)) {
-    throw new ModelCommandError("effort must be one of low, medium, high");
-  }
-  try {
-    capabilityEntry(args.model);
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    throw new ModelCommandError(msg);
-  }
-}
-function validateResetArgs(args) {
-  if (!args.agent) throw new ModelCommandError("reset requires --agent <name>");
-  validateAgent(args.agent);
-}
-function validateMutationAuthorization(args, scope) {
-  if (scope !== "global") return;
-  if (args.confirm !== true || args.authorize_global !== true) {
-    throw new ModelCommandError(
-      "global set/reset requires explicit confirmation and separate global authorization; -y is not sufficient"
-    );
-  }
-}
-async function writeActivePresetAtomically(path6, data, current) {
-  const backupPath = `${path6}.bak`;
-  await mkdir5(dirname20(path6), { recursive: true });
-  const originalMode = current.mode ?? DEFAULT_FILE_MODE;
-  const backupMode = originalMode & 384;
-  const backup = await regularPath(backupPath, "configuration backup");
-  if (current.exists) {
-    if (current.content === void 0) {
-      throw new ModelCommandError("configuration content could not be read; file preserved");
-    }
-    await atomicReplace(
-      backupPath,
-      current.content,
-      backupMode,
-      "configuration backup",
-      backup !== void 0
-    );
-  }
-  await atomicReplace(
-    path6,
-    `${JSON.stringify(data, null, 2)}
-`,
-    originalMode,
-    "configuration file",
-    current.exists
-  );
-}
-function ensureActivePresetShape(raw, fallbackPreset) {
-  const out = raw && typeof raw === "object" ? { ...raw } : {};
-  if (typeof out.version !== "number") out.version = 1;
-  if (fallbackPreset !== void 0 && (typeof out.preset !== "string" || out.preset.trim() === "")) {
-    out.preset = fallbackPreset;
-  }
-  if (typeof out.source !== "string") out.source = "cli";
-  out.updated_at = (/* @__PURE__ */ new Date()).toISOString();
-  if (out.overrides === void 0 || out.overrides === null || typeof out.overrides !== "object" || Array.isArray(out.overrides)) {
-    out.overrides = {};
-  }
-  const overrides = out.overrides;
-  if (overrides.agents === void 0 || overrides.agents === null || typeof overrides.agents !== "object" || Array.isArray(overrides.agents)) {
-    overrides.agents = {};
-  }
-  overrides.agents = canonicalAgentRecord(overrides.agents);
-  return out;
-}
-function defaultFallbackPreset() {
-  try {
-    const defs = loadPresetDefs();
-    const first = Object.keys(defs)[0];
-    if (first) return first;
-  } catch {
-  }
-  return "go-free";
-}
-async function updateActivePreset(options, args, action, scope) {
-  validateMutationAuthorization(args, scope);
-  if (action === "set") validateSetArgs(args, options.v2Mode === true);
-  else validateResetArgs(args);
-  const path6 = presetPathForScope(options, scope);
-  return withPathLock(path6, async () => {
-    const current = options.v2Mode ? await readV2ActivePresetRaw(path6, "configuration file", options.v2PresetReadFileSystem) : await readActivePresetRaw(path6, "configuration file");
-    if (current.exists && !current.valid) {
-      throw new ModelCommandError(`${scope} preset file contains invalid JSON; file preserved`);
-    }
-    let fallbackPreset;
-    if (!options.v2Mode) {
-      const env = envValue(options);
-      fallbackPreset = defaultFallbackPreset();
-      const envPreset = env.PANTHEON_MODEL_PRESET?.trim();
-      if (envPreset && envPreset !== "" && envPreset !== "none") {
-        try {
-          const defs = loadPresetDefs();
-          if (Object.hasOwn(defs, envPreset)) fallbackPreset = envPreset;
-        } catch {
-        }
-      } else if (current.data && typeof current.data === "object" && current.data.preset) {
-        const existing = current.data.preset;
-        if (typeof existing === "string" && existing.trim() !== "" && SAFE_PRESET_NAME.test(existing.trim())) {
-          fallbackPreset = existing.trim();
-        }
-      }
-    }
-    const shaped = ensureActivePresetShape(
-      current.data,
-      fallbackPreset
-    );
-    const overrides = shaped.overrides;
-    const agents = overrides.agents;
-    if (typeof args.agent !== "string") {
-      throw new ModelCommandError(`${action} requires --agent <name>`);
-    }
-    const agentKey = validateAgent(args.agent);
-    if (action === "set") {
-      if (typeof args.model !== "string") {
-        throw new ModelCommandError("set requires --model <provider/model-id>");
-      }
-      const model = args.model;
-      const effort = args.effort;
-      const variantInfo = options.v2Mode ? { variant: effort ?? null, clamped: false } : normalizeCapability(model, isValidEffort(effort) ? effort : void 0);
-      const hint = findCapability(model);
-      let visionWarning = "";
-      if (!hint) {
-        visionWarning = "Availability, variants and vision are unverified. Check the OpenCode catalog before use.";
-      } else if (!hint.vision) {
-        visionWarning = `warning: model ${model} is text-only (no vision) \u2014 image turns will use vision fallback`;
-      }
-      const entry = { model };
-      if (variantInfo.variant !== null) entry.variant = variantInfo.variant;
-      agents[agentKey] = entry;
-      if (variantInfo.clamped) {
-        visionWarning = [
-          visionWarning,
-          `effort clamped to ${variantInfo.variant} for model ${model}`
-        ].filter(Boolean).join("; ");
-      }
-      await writeActivePresetAtomically(path6, shaped, current);
-      try {
-        if (options.v2Mode) {
-          const written = await readV2ActivePresetRaw(
-            path6,
-            "configuration file",
-            options.v2PresetReadFileSystem
-          );
-          if (written.exists && written.content !== void 0) JSON.parse(written.content);
-        } else {
-          const written = await readRegularFile(path6, "configuration file");
-          if (written) JSON.parse(written.content);
-        }
-      } catch {
-        options.logger?.warn?.("health-check: active-preset.json verification failed");
-      }
-      const activation = options.v2Mode ? "Pantheon reads this override during the next agent-config transform on a subsequent OpenCode configuration load; the current session is unchanged." : "Restart OpenCode for the change to take effect.";
-      const base = `Model override set (${scope}): ${agentKey} \u2192 ${model} (effort: ${variantInfo.variant ?? "none"}). ${activation}`;
-      return visionWarning ? `${base}
-${visionWarning}` : base;
-    } else {
-      if (!Object.hasOwn(agents, agentKey)) {
-        return `No override to remove for agent "${agentKey}" in ${scope} preset.`;
-      }
-      delete agents[agentKey];
-      await writeActivePresetAtomically(path6, shaped, current);
-      const activation = options.v2Mode ? "Pantheon reads overrides during the next agent-config transform on a subsequent OpenCode configuration load; the current session is unchanged." : "Restart OpenCode for the change to take effect.";
-      return `Model override removed (${scope}): ${agentKey}. ${activation}`;
-    }
-  });
-}
-async function resolvePerAgentStatus(options) {
-  const env = envValue(options);
-  const candidates = activePresetCandidatesList(options);
-  const warnings = [];
-  if (options.v2Mode) {
-    const configuration = readModelConfiguration({ candidates, env });
-    warnings.push(...configuration.warnings);
-    const agents2 = KNOWN_AGENTS.map((agent) => {
-      const override = configuration.overrides[agent];
-      const vision = override?.model ? findCapability(override.model)?.vision : void 0;
-      return {
-        agent,
-        model: override?.model,
-        effort: override?.variant,
-        origin: override ? "override" : "none",
-        vision
-      };
-    });
-    return {
-      presetName: null,
-      presetSource: null,
-      legacyPresetMarker: configuration.legacyPresetMarker,
-      agents: agents2,
-      warnings
-    };
-  }
-  const logger = {
-    warn: (m) => warnings.push(m),
-    log: () => {
-    }
-  };
-  let resolved = null;
-  try {
-    resolved = resolveActivePreset({ env, candidates, logger });
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    warnings.push(msg);
-    resolved = null;
-  }
-  const agents = [];
-  for (const agent of KNOWN_AGENTS) {
-    const key = agent;
-    let model;
-    let effort;
-    let origin = "none";
-    let vision;
-    if (resolved) {
-      const merged = resolved.agents?.[key];
-      if (merged?.model) {
-        model = merged.model;
-        effort = merged.reasoning_effort ?? merged.variant;
-        const fileOverrides = canonicalAgentRecord(
-          resolved.overrides?.agents ?? {}
-        );
-        if (resolved.source === "file" && Object.hasOwn(fileOverrides, key)) {
-          origin = "override";
-        } else if (resolved.source === "env") {
-          origin = "env";
-        } else {
-          origin = "preset";
-        }
-        try {
-          if (model) vision = hasVision(model);
-        } catch {
-          vision = void 0;
-        }
-      } else {
-        origin = "none";
-      }
-    } else {
-      origin = "none";
-    }
-    agents.push({ agent: key, model, effort, origin, vision });
-  }
-  return {
-    presetName: resolved?.name ?? null,
-    presetSource: resolved?.source ?? null,
-    legacyPresetMarker: null,
-    agents,
-    warnings
-  };
-}
-async function renderStatus(options) {
-  const { presetName, presetSource, legacyPresetMarker, agents, warnings } = await resolvePerAgentStatus(options);
-  const lines = [];
-  lines.push(
-    options.v2Mode ? "Pantheon model configuration per-agent (configured values only; not a readout of the model serving a completion):" : "Pantheon model configuration per-agent (restart OpenCode after changes):"
-  );
-  if (options.v2Mode) {
-    lines.push("Manual override scope: project only; global overrides are not read or applied.");
-    if (legacyPresetMarker) {
-      const markerSource = legacyPresetMarker.source === "env" ? "PANTHEON_MODEL_PRESET" : "active-preset.json";
-      lines.push(
-        `Legacy preset marker present in ${markerSource} \u2014 ignored; static presets are retired.`
-      );
-    } else {
-      lines.push("Legacy preset marker: none (static presets are retired and ignored).");
-    }
-    lines.push("Host default remains unchanged when no manual override is set.");
-    lines.push(
-      "Manual project-scoped per-agent overrides are read by the agent transform on the next OpenCode configuration load; the current session is unchanged."
-    );
-  } else if (presetName) {
-    const originLabel = presetSource === "env" ? "env" : presetSource === "file" ? "preset" : presetSource;
-    lines.push(`active preset: ${presetName} (${presetSource ?? "unknown"})`);
-    void originLabel;
-  } else {
-    lines.push("active preset: none");
-  }
-  lines.push(`agents: ${KNOWN_AGENTS.length} canonical`);
-  for (const a of agents) {
-    const modelStr = a.model ?? "not configured";
-    const effortStr = a.effort ?? "none";
-    const visionStr = a.vision === void 0 ? "unknown" : a.vision ? "vision" : "text-only";
-    lines.push(`${a.agent}: ${modelStr} (origin: ${a.origin}, effort: ${effortStr}, ${visionStr})`);
-  }
-  for (const w of warnings) {
-    if (/api[_-]?key/i.test(w) && w.length > 80) continue;
-    lines.push(`warning: ${w}`);
-  }
-  return lines.join("\n");
-}
-function buildWizardQuestions() {
-  return [
-    {
-      header: "Agent",
-      question: "Choose the agent to configure (one of the 8 canonical agents)",
-      options: KNOWN_AGENTS.map((a) => ({ label: a, description: `Agent ${a}` })),
-      multiSelect: false
-    },
-    {
-      header: "Model",
-      question: "Enter model in provider/model-id format (e.g. openai/gpt-5.6 or opencode-go/kimi-k2.7-code)",
-      kind: "text"
-    },
-    {
-      header: "Effort",
-      question: "Choose reasoning effort",
-      options: [
-        { label: "low", description: "Low latency, concise responses" },
-        { label: "medium", description: "Balanced cost and quality" },
-        { label: "high", description: "Maximum reasoning and quality" }
-      ],
-      multiSelect: false
-    },
-    {
-      header: "Scope",
-      question: "Where should the override be saved?",
-      options: [
-        {
-          label: "project",
-          description: "./.pantheon/active-preset.json (project scope, safe)"
-        },
-        {
-          label: "global",
-          description: "~/.config/opencode/.pantheon/active-preset.json (global)"
-        }
-      ],
-      multiSelect: false
-    }
-  ];
-}
-async function promptViaReadline(questions, rl) {
-  const answers = {};
-  const agentQ = questions[0];
-  const modelQ = questions[1];
-  const effortQ = questions[2];
-  const scopeQ = questions[3];
-  if (!agentQ || !modelQ || !effortQ || !scopeQ) {
-    throw new ModelCommandError("wizard requires agent, model, effort, and scope questions");
-  }
-  const agentPrompt = `${agentQ.question} [${KNOWN_AGENTS.join("/")}] : `;
-  const agentAns = (await rl.question(agentPrompt)).trim().toLowerCase();
-  answers.agent = agentAns || KNOWN_AGENTS[0];
-  const modelAns = (await rl.question(`${modelQ.question} : `)).trim();
-  answers.model = modelAns;
-  const effortAns = (await rl.question(`${effortQ.question} [low/medium/high] : `)).trim().toLowerCase();
-  answers.effort = effortAns || "medium";
-  const scopeAns = (await rl.question(`${scopeQ.question} [project/global] : `)).trim().toLowerCase();
-  answers.scope = scopeAns || "project";
-  return answers;
-}
-async function runWizard(options) {
-  const questions = buildWizardQuestions();
-  let answers;
-  if (typeof options.ask === "function") {
-    try {
-      answers = await options.ask(questions);
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      return `pantheon_model wizard canceled: ${msg}`;
-    }
-  } else if (options.rl) {
-    answers = await promptViaReadline(questions, options.rl);
-  } else {
-    const { createInterface } = await import("node:readline/promises");
-    const rli = createInterface({ input: process.stdin, output: process.stdout });
-    try {
-      answers = await promptViaReadline(questions, rli);
-    } finally {
-      rli.close();
-    }
-  }
-  const agent = typeof answers.agent === "string" ? answers.agent.trim() : "";
-  const model = typeof answers.model === "string" ? answers.model.trim() : "";
-  const effort = typeof answers.effort === "string" ? answers.effort.trim().toLowerCase() : "";
-  const scopeRaw = typeof answers.scope === "string" ? answers.scope.trim().toLowerCase() : "project";
-  const scope = scopeRaw === "global" ? "global" : "project";
-  if (!agent) return "pantheon_model wizard failed: agent is required";
-  if (!model) return "pantheon_model wizard failed: model is required";
-  const wizardArgs = {
-    action: "set",
-    agent,
-    model,
-    scope
-  };
-  if (effort === "low" || effort === "medium" || effort === "high") {
-    wizardArgs.effort = effort;
-  }
-  if (scope === "global") {
-    wizardArgs.confirm = true;
-    wizardArgs.authorize_global = true;
-  }
-  try {
-    return await updateActivePreset(options, wizardArgs, "set", scope);
-  } catch (error) {
-    if (error instanceof ModelCommandError) return `pantheon_model wizard failed: ${error.message}`;
-    options.logger?.warn?.("pantheon_model wizard failed");
-    return "pantheon_model wizard failed: operation could not be completed; file preserved when possible";
-  }
-}
-function createModelCommand(options = {}) {
-  const args = options.v2Mode ? {
-    ...modelArgs,
-    action: modelArgs.action.describe("Operation: status/show, set, or reset.")
-  } : modelArgs;
-  return {
-    pantheon_model: {
-      description: options.v2Mode ? "Show, set, or reset explicit per-agent project-scoped model overrides in active-preset.json. Global overrides are not read or written; future support requires separate explicit authorization. Ignores static preset names and PANTHEON_MODEL_PRESET; no wizard or implicit model selection. Status reports project-scoped configured values only and never writes .env or top-level model/small_model." : "Show, set, or reset per-agent model overrides in active-preset.json (project or global). Overrides win over preset; env preset wins over file. Never writes .env or top-level model/small_model.",
-      args,
-      execute: async (args2, _ctx) => {
-        try {
-          const hasAction = args2.action !== void 0;
-          const hasAgentModelEffort = args2.agent !== void 0 || args2.model !== void 0 || args2.effort !== void 0;
-          if (!hasAction && !hasAgentModelEffort) {
-            if (options.v2Mode) return await renderStatus(options);
-            return await runWizard(options);
-          }
-          const action = args2.action ?? (hasAgentModelEffort ? "set" : "status");
-          if (action === "status" || action === "show") return await renderStatus(options);
-          const scope = args2.scope ?? "project";
-          if (scope !== "project" && scope !== "global") {
-            throw new ModelCommandError("scope must be project or global");
-          }
-          if (action === "set") {
-            return await updateActivePreset(options, args2, "set", scope);
-          }
-          if (action === "reset") {
-            return await updateActivePreset(options, args2, "reset", scope);
-          }
-          return `pantheon_model failed: unknown action "${action}"`;
-        } catch (error) {
-          if (error instanceof ModelCommandError) return `pantheon_model failed: ${error.message}`;
-          options.logger?.warn?.("pantheon_model operation failed");
-          return "pantheon_model failed: operation could not be completed; file preserved when possible";
-        }
-      }
-    }
-  };
-}
-
 // src/pantheon/pr-feedback.ts
 import { execFile as execFile9 } from "node:child_process";
 var MAX_LOGS = 5;
@@ -40108,14 +38899,14 @@ var FAILED = /* @__PURE__ */ new Set([
   "startup_failure",
   "error"
 ]);
-var runGh = (args, cwd) => new Promise((resolve35, reject) => {
+var runGh = (args, cwd) => new Promise((resolve34, reject) => {
   execFile9(
     "gh",
     [...args],
     { cwd, timeout: 3e4, maxBuffer: 32 * 1024 * 1024, windowsHide: true },
     (error, stdout, stderr) => {
       if (error) reject(new Error(stderr.trim().split("\n")[0] || error.message));
-      else resolve35(stdout);
+      else resolve34(stdout);
     }
   );
 });
@@ -40298,20 +39089,20 @@ async function readByRest(gh, cwd, repo, pr) {
   };
 }
 async function findPullRequest(gh, cwd, repo) {
-  const branch = await new Promise((resolve35) => {
+  const branch = await new Promise((resolve34) => {
     execFile9(
       "git",
       ["branch", "--show-current"],
       { cwd, timeout: 5e3 },
-      (error, stdout) => resolve35(error ? "" : stdout.trim())
+      (error, stdout) => resolve34(error ? "" : stdout.trim())
     );
   });
   if (!branch) throw new Error("no branch is checked out; pass the pull request number");
   const head = encodeURIComponent(`${repo.split("/")[0]}:${branch}`);
-  const open4 = arr(
+  const open3 = arr(
     JSON.parse(await gh(["api", `repos/${repo}/pulls?state=open&head=${head}`], cwd))
   );
-  const found = num(open4[0]?.number);
+  const found = num(open3[0]?.number);
   if (!found) throw new Error(`branch "${branch}" has no open pull request; pass its number`);
   return found;
 }
@@ -40658,7 +39449,7 @@ function createInMemoryReviewAttemptStore(initialRecords = []) {
     snapshot: () => Array.from(byAttempt.values())
   };
 }
-function jsonResult8(payload) {
+function jsonResult7(payload) {
   return { output: JSON.stringify(payload) };
 }
 function resolveControlMode(optionMode, context) {
@@ -40836,8 +39627,8 @@ function createReviewVerdictTool(sessionDomain, options) {
     execute: async (input, context) => {
       const rawVerdict = input.verdict === "APPROVE" || input.verdict === "APPROVE_WITH_NOTES" || input.verdict === "BLOCK" ? input.verdict : null;
       const summary = typeof input.summary === "string" ? input.summary.trim() : "";
-      if (!rawVerdict) return jsonResult8({ ok: false, error: "Invalid verdict" });
-      if (!summary) return jsonResult8({ ok: false, error: "summary is required" });
+      if (!rawVerdict) return jsonResult7({ ok: false, error: "Invalid verdict" });
+      if (!summary) return jsonResult7({ ok: false, error: "summary is required" });
       const textVerdict = typeof input.textVerdict === "string" && input.textVerdict.trim() ? input.textVerdict.trim() : void 0;
       const expectedRevision = typeof input.expectedRevision === "string" && input.expectedRevision.trim() ? input.expectedRevision.trim() : void 0;
       const reviewedRevision = typeof input.reviewedRevision === "string" && input.reviewedRevision.trim() ? input.reviewedRevision.trim() : void 0;
@@ -40883,7 +39674,7 @@ function createReviewVerdictTool(sessionDomain, options) {
         const prior = attemptStore.getByEventId(eventId);
         if (prior) {
           if (!isEquivalentReplay(prior)) {
-            return jsonResult8({
+            return jsonResult7({
               ok: false,
               code: "idempotency_collision",
               error: "eventId was already recorded for a different session, agent, review, or payload",
@@ -40891,7 +39682,7 @@ function createReviewVerdictTool(sessionDomain, options) {
               existingAttemptId: prior.attemptId
             });
           }
-          return jsonResult8(buildPayloadFromRecord(prior, { replayed: true }));
+          return jsonResult7(buildPayloadFromRecord(prior, { replayed: true }));
         }
       }
       if (inputReviewId) {
@@ -40899,7 +39690,7 @@ function createReviewVerdictTool(sessionDomain, options) {
         const latest = existingForReview[existingForReview.length - 1];
         if (latest) {
           if (!isEquivalentReplay(latest)) {
-            return jsonResult8({
+            return jsonResult7({
               ok: false,
               code: "review_id_collision",
               error: "reviewId was already recorded for a different session, agent, verdict, or contentDigest",
@@ -40907,7 +39698,7 @@ function createReviewVerdictTool(sessionDomain, options) {
               existingAttemptId: latest.attemptId
             });
           }
-          return jsonResult8(buildPayloadFromRecord(latest, { replayed: true }));
+          return jsonResult7(buildPayloadFromRecord(latest, { replayed: true }));
         }
       }
       if (controlMode === "external" && sessionID) {
@@ -40918,7 +39709,7 @@ function createReviewVerdictTool(sessionDomain, options) {
           (rec) => contentDigest === void 0 ? rec.contentDigest !== void 0 : rec.contentDigest === contentDigest
         );
         if (priorMatchingBlock) {
-          return jsonResult8({
+          return jsonResult7({
             ok: false,
             code: "unchanged_content",
             error: contentDigest === void 0 ? "A new review after a BLOCK with contentDigest must supply an updated contentDigest" : "A new review after BLOCK requires changed content (contentDigest matches prior BLOCK review)",
@@ -40932,7 +39723,7 @@ function createReviewVerdictTool(sessionDomain, options) {
       const reviewId = inputReviewId ?? `review:${sessionID ?? "anon"}:${targetAgent}:${nonce}`;
       const attemptId = `${reviewId}#${nonce}`;
       if (attemptStore.get(attemptId)) {
-        return jsonResult8({
+        return jsonResult7({
           ok: false,
           code: "attempt_id_collision",
           error: `attemptId "${attemptId}" already exists; refusing to overwrite prior review record`
@@ -41073,13 +39864,13 @@ function createReviewVerdictTool(sessionDomain, options) {
           ...attach.error ? { error: attach.error } : {}
         };
       }
-      return jsonResult8(buildPayloadFromRecord(record3, strategy ? { strategy } : void 0));
+      return jsonResult7(buildPayloadFromRecord(record3, strategy ? { strategy } : void 0));
     }
   };
 }
 
 // src/pantheon/strategy-tool.ts
-function jsonResult9(payload) {
+function jsonResult8(payload) {
   return { output: JSON.stringify(payload) };
 }
 function optionalString(value) {
@@ -41149,10 +39940,10 @@ function createStrategyTool(fallbackDir) {
         if (action === "record") {
           const strategyId = optionalString(input.strategyId);
           const agent = optionalString(input.agent);
-          if (!strategyId) return jsonResult9({ ok: false, error: "strategyId is required" });
-          if (!agent) return jsonResult9({ ok: false, error: "agent is required" });
+          if (!strategyId) return jsonResult8({ ok: false, error: "strategyId is required" });
+          if (!agent) return jsonResult8({ ok: false, error: "agent is required" });
           if (typeof input.success !== "boolean") {
-            return jsonResult9({ ok: false, error: "success must be a boolean" });
+            return jsonResult8({ ok: false, error: "success must be a boolean" });
           }
           const runInput = {
             strategyId,
@@ -41173,13 +39964,13 @@ function createStrategyTool(fallbackDir) {
             stack: optionalString(input.stack)
           };
           const result = recordStrategyRunSafe(cwd, runInput);
-          return jsonResult9({ ...result, action });
+          return jsonResult8({ ...result, action });
         }
         if (action === "query") {
           const limit = typeof input.limit === "number" && Number.isFinite(input.limit) && input.limit > 0 ? Math.min(Math.floor(input.limit), 50) : 10;
           const rawStatus = optionalString(input.status);
           if (rawStatus && rawStatus !== "all" && !STATUSES.includes(rawStatus)) {
-            return jsonResult9({ ok: false, error: `unknown status "${rawStatus}"` });
+            return jsonResult8({ ok: false, error: `unknown status "${rawStatus}"` });
           }
           const result = queryStrategies(cwd, {
             ...optionalString(input.query) ? { query: input.query } : {},
@@ -41188,7 +39979,7 @@ function createStrategyTool(fallbackDir) {
             ...rawStatus && rawStatus !== "all" ? { status: rawStatus } : { status: "all" },
             limit
           });
-          return jsonResult9({ ...result, action });
+          return jsonResult8({ ...result, action });
         }
         if (action === "playbook") {
           const stack = optionalString(input.stack) ?? optionalString(input.taskType) ?? void 0;
@@ -41197,7 +39988,7 @@ function createStrategyTool(fallbackDir) {
             ...optionalString(input.task) ?? optionalString(input.query) ? { task: optionalString(input.task) ?? optionalString(input.query) } : {},
             ...optionalNumber(input.limit) ? { maxLines: optionalNumber(input.limit) } : {}
           });
-          return jsonResult9({
+          return jsonResult8({
             ok: true,
             action,
             ...stack ? { stack } : {},
@@ -41207,12 +39998,12 @@ function createStrategyTool(fallbackDir) {
         }
         if (action === "stats") {
           const result = strategyStats(cwd);
-          return jsonResult9({ ...result, action });
+          return jsonResult8({ ...result, action });
         }
         if (action === "prune") {
           const result = pruneStrategyRuns(cwd, {});
           const playbookGc = gcPlaybooks(cwd, {});
-          return jsonResult9({
+          return jsonResult8({
             ok: result.ok,
             action,
             deletedByAge: result.deletedByAge,
@@ -41223,9 +40014,9 @@ function createStrategyTool(fallbackDir) {
             ...result.error ? { error: result.error } : {}
           });
         }
-        return jsonResult9({ ok: false, error: `Unsupported action: ${action || "(missing)"}` });
+        return jsonResult8({ ok: false, error: `Unsupported action: ${action || "(missing)"}` });
       } catch (err) {
-        return jsonResult9({
+        return jsonResult8({
           ok: false,
           error: err instanceof Error ? err.message : String(err)
         });
@@ -41473,63 +40264,6 @@ function createCostTool(hostCatalog) {
     }
   };
 }
-var MODEL_INPUT = {
-  type: "object",
-  additionalProperties: false,
-  properties: {
-    action: {
-      type: "string",
-      enum: ["status", "show", "catalog", "set", "reset"],
-      description: "Operation to perform. Defaults to status when agent/model are absent."
-    },
-    agent: { type: "string", description: "Agent name (one of the 8 canonical agents)." },
-    model: { type: "string", description: "Model in provider/model-id format; used by set." },
-    effort: {
-      type: "string",
-      description: "Exact case-sensitive variant ID from the catalog. Omit for the model default."
-    },
-    scope: {
-      type: "string",
-      enum: ["project"],
-      description: "Project scope only; global overrides are not supported."
-    }
-  }
-};
-function createModelExecutor(directory, hostCatalog) {
-  const modelCommand = createModelCommand({
-    v2Mode: true,
-    ...directory ? { cwd: directory } : {}
-  });
-  return async (input, context) => {
-    if (input.scope !== void 0 && input.scope !== "project") {
-      return { output: "Error: pantheon_model is project-only; global scope is not supported." };
-    }
-    if (Object.hasOwn(input, "confirm") || Object.hasOwn(input, "authorize_global")) {
-      return {
-        output: "Error: pantheon_model does not accept authorization flags; global authorization is not supported by this tool."
-      };
-    }
-    if (input.action === "catalog") {
-      const models = normalizeHostModelCatalog(hostCatalog);
-      if (!models)
-        return { output: "Host catalog unavailable. Reload OpenCode to refresh model discovery." };
-      return {
-        output: JSON.stringify(
-          models.map(({ providerID, id, enabled, variants }) => ({
-            model: `${providerID}/${id}`,
-            enabled: enabled ?? "unknown",
-            variants: variants ?? "unknown"
-          }))
-        )
-      };
-    }
-    const output = await modelCommand.pantheon_model.execute(
-      input,
-      toolContext(context)
-    );
-    return { output };
-  };
-}
 var TODOWRITE_INPUT = {
   type: "object",
   additionalProperties: false,
@@ -41632,14 +40366,7 @@ function createV2ToolDefinitions(visionRuntime, shadow = {}, jevRuntime, hostLoc
       output: {},
       execute: createHashlineEditExecutor(hostLocationDirectory, shadow.editPermission)
     },
-    createCostTool(hostCatalog),
-    {
-      name: "pantheon_model",
-      description: 'Use action="catalog" for the OpenCode model and variant snapshot at setup. Show, set, or reset explicit per-agent project-scoped model overrides in active-preset.json. Ignores static preset names and PANTHEON_MODEL_PRESET; no wizard or implicit model selection. Global overrides are not read or written; future global support requires separate explicit authorization. Pass action="status" to read project-scoped overrides. Never writes .env or top-level model/small_model.',
-      input: MODEL_INPUT,
-      output: {},
-      execute: createModelExecutor(hostLocationDirectory, hostCatalog)
-    }
+    createCostTool(hostCatalog)
   ];
   definitions.push(
     createV2LocalDecisionDefinition({
@@ -41658,7 +40385,6 @@ function createV2ToolDefinitions(visionRuntime, shadow = {}, jevRuntime, hostLoc
   definitions.push(createReviewVerdictTool(shadow.sessionDomain));
   definitions.push(createStrategyTool(hostLocationDirectory));
   definitions.push(createPrFeedbackTool(hostLocationDirectory));
-  definitions.push(createWorktreeTool(hostLocationDirectory));
   definitions.push(createBoardTool(hostLocationDirectory));
   if (visionRuntime) definitions.push(createV2VisionTool(visionRuntime));
   if (jevRuntime) definitions.push(createV2JevDecisionDefinition(jevRuntime));
@@ -41678,12 +40404,6 @@ var UNSUPPORTED_FEATURE_SEED = Object.freeze([
   // registered via `SkillEditor.add()` / `SkillDraft.source()` and only marks
   // `'skill-transform'` at runtime when a host lacks both helpers.
   "integration-transform",
-  // NOT a reduction: `goal_create`, `goal_get`, `goal_update` and `goal_done`
-  // ARE registered on the V2 surface (`createNativeMemoryAndPersistenceTools`
-  // in `src/pantheon/native-memory-tools.ts`, pushed by `src/pantheon/tools.ts`).
-  // They are file-backed (`<workdir>/.pantheon/goals`) and need no board or
-  // loop client, so a `goal-tools` marker would claim a
-  // loss the user does not have. Do not re-add it without removing the tools.
   // Todo preservation across compaction (`todo-preserve.ts`): V1 captures the
   // session's todo list in `experimental.session.compacting`, activates the
   // snapshot on `session.compacted` and rewrites the first post-compaction
@@ -42208,18 +40928,9 @@ var CANONICAL_SLASH_COMMANDS = [
     aliases: ["audit"]
   },
   {
-    name: "pantheon-focus",
-    description: "Manage persistent session goals and focus boundaries across compactions",
-    aliases: ["focus"]
-  },
-  {
     name: "pantheon-forge",
     description: "Interactive wizard to detect repository stacks and forge tailored specialists",
     aliases: ["forge"]
-  },
-  {
-    name: "pantheon-model",
-    description: "Inspect or configure per-agent model overrides in active-preset.json (deprecated front-end \u2014 prefer /pantheon-settings Models tab or the pantheon_model tool; this command still works)"
   },
   {
     name: "pantheon-optimize",

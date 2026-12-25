@@ -130,44 +130,25 @@ no CLI flags to remember: every surface below is a slash command.
 | Surface | What it does |
 |---|---|
 | `/pantheon-settings` | The configuration panel: **Gates**, **Decision**, **Preset**, **TUI**, **Autonomy**, **J1 Safety**, **Updates**, **Changelog**, **Doctor**, **About**. The J1 tab is status-only (mode/threshold are env-configured and read at startup); Autonomy also lists read-only schedules. |
-| `/pantheon-model` | Per-agent model overrides (deprecated front-end — prefer `/pantheon-settings` → **Models** or the `pantheon_model` tool; still works, see below). |
 | `/pantheon-vision` | Vision mode, vision model, and tool fallback (see below). |
 | `/pantheon-audit` | Three-layer audit: heuristic scan → Themis deep review → OWASP Top 10. |
 | `/pantheon-optimize` | Archives or cleans completed deepwork sessions, prunes stale logs, and consolidates duplicate memory entries. |
 | `/pantheon-deepwork` | Multi-phase task with persisted checkpoints and review gates. |
 | `/pantheon-teamwork` | Coordinated team work: interview, one tracked plan, parallel isolated workers and reviewed merges. |
 | `/pantheon-forge` | Detects the project stack and scaffolds stack-specific specialist agents. |
-| `/pantheon-focus` | Pins the working goal for the current conversation (session-only). |
 | `/pantheon` | Multi-perspective council synthesis. |
 
-### Model overrides (`pantheon_model`)
+### Model per agent
 
-There is no install-time model wizard. Per-agent overrides belong to the
-`pantheon_model` tool and the `/pantheon-model` command; both write
-`active-preset.json` and never write `.env` or a top-level `model`/`small_model`.
-The `/pantheon-model` slash command is a **deprecated front-end** (visible hint
-in the palette and in `commands/pantheon-model.md`; never silently removed):
-the same status/set/reset management lives in `/pantheon-settings` → **Models**
-(per-agent rows, project scope), while the tool stays canonical for arbitrary
-model ids, `--effort`, and confirmed global changes.
+Each agent uses the model of the chat unless you choose another one, in one of these ways:
 
-```text
-/pantheon-model status
-/pantheon-model set --agent brontes --model opencode-go/gpt-5.6-terra --effort medium --scope project
-/pantheon-model reset --agent brontes --scope project
-```
+- **`/pantheon-settings` → Models:** one row per agent, saved for this project in
+  `.pantheon/active-preset.json`.
+- **Your own `opencode.json`:** `agents.<id>.model`, as for any OpenCode agent. Run
+  `opencode models` to list every model you can use.
 
-The tool exposes explicit `status`, `show`, `set`, and `reset` actions and no
-wizard: project-only, rejecting `scope=global` and authorization flags in the
-same call. The `/pantheon-model` command with no arguments defaults to `status`;
-the command's `set`/`reset` accept `--scope project|global`, and a global change
-requires explicit `confirm` + `authorize_global`. Values must use
-`provider/model-id`; an unknown model, invalid effort, or a non-canonical agent is
-rejected (a valid effort above the model ceiling is clamped with a warning), and
-a text-only model requested for vision produces a warning. Without an override the
-host model stays intact; delegates inherit the parent chat model natively. See
-[MCP Tools](mcp-tools.md#opencode-plugin-tools) and
-[`/pantheon-model`](https://github.com/ils15/pantheon-opencode/blob/main/commands/pantheon-model.md).
+Pantheon never writes `.env` nor a top-level `model` or `small_model`. See
+[Models per agent](ROUTE-VALIDATION.md).
 
 ### Vision
 
@@ -212,8 +193,7 @@ For parallel or risky work, the recommended persistent location is
 (for example `/home/user/.pantheon-worktrees/My Project/feature-name`). Use the
 project directory's exact basename, including spaces; do not normalize it into a
 slug. This is guidance for agents only — installation and plugin load create no
-worktrees or directories; `pantheon_worktree` and the ephemeral-worker tools
-create them only when invoked.
+worktrees or directories; the ephemeral-worker tools create them only when invoked.
 
 ## Upgrade
 
@@ -310,7 +290,7 @@ flowchart LR
     A["opencode plugin add pantheon-opencode"] --> B["Host resolves the package entry<br/>src/plugin/index.js"]
     B --> C["postinstall + plugin setup():<br/>Node floor, install-shape guard,<br/>one-time legacy store migration"]
     C --> D["Surfaces register in-process<br/>agents, skills, commands,<br/>native tools, TUI"]
-    D --> E["Configure via /pantheon-settings,<br>/pantheon-model, /pantheon-vision"]
+    D --> E["Configure via /pantheon-settings<br/>and /pantheon-vision"]
     E --> F["/pantheon ..."]
 ```
 

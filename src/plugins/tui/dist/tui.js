@@ -1145,16 +1145,9 @@ const NATIVE_TOOL_GROUPS = Object.freeze([
 	},
 	{
 		id: "persistence",
-		en: "Checkpoints & Goals",
-		pt: "Checkpoints & Metas",
-		tools: [
-			"context_save",
-			"context_get",
-			"goal_create",
-			"goal_get",
-			"goal_update",
-			"goal_done"
-		]
+		en: "Checkpoints",
+		pt: "Checkpoints",
+		tools: ["context_save", "context_get"]
 	},
 	{
 		id: "codemap",
@@ -1184,7 +1177,6 @@ const NATIVE_TOOL_GROUPS = Object.freeze([
 		pt: "Orquestração & Custos",
 		tools: [
 			"pantheon_cost",
-			"pantheon_model",
 			"pantheon_skill_search",
 			"pantheon_deepwork",
 			"pantheon_step_ledger",
@@ -1192,7 +1184,6 @@ const NATIVE_TOOL_GROUPS = Object.freeze([
 			"pantheon_local_decision",
 			"pantheon_review_verdict",
 			"pantheon_pr_feedback",
-			"pantheon_worktree",
 			"pantheon_strategy",
 			"pantheon_board",
 			"pantheon_host_automations"
@@ -1219,14 +1210,9 @@ const CANONICAL_SLASH_COMMANDS_REPLICA = Object.freeze([
 		aliases: ["audit"]
 	},
 	{
-		name: "pantheon-focus",
-		aliases: ["focus"]
-	},
-	{
 		name: "pantheon-forge",
 		aliases: ["forge"]
 	},
-	{ name: "pantheon-model" },
 	{ name: "pantheon-optimize" },
 	{ name: "pantheon-vision" }
 ]);
@@ -11953,14 +11939,12 @@ const CANONICAL_COMMAND_MD_FILES = Object.freeze([
 	"pantheon.md",
 	"pantheon-audit.md",
 	"pantheon-deepwork.md",
-	"pantheon-focus.md",
 	"pantheon-forge.md",
-	"pantheon-model.md",
 	"pantheon-optimize.md",
 	"pantheon-teamwork.md",
 	"pantheon-vision.md"
 ]);
-const OBSOLETE_COMMAND_MD_FILES = Object.freeze([]);
+const OBSOLETE_COMMAND_MD_FILES = Object.freeze(["pantheon-focus.md", "pantheon-model.md"]);
 const CANONICAL_SKILL_IDS = Object.freeze([
 	"agent-coordination",
 	"agent-forge",

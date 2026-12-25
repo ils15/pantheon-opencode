@@ -45,7 +45,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **agents** — a subagent no longer has the `question` tool: it returns `decisions_needed` and its caller asks you
 - **agents** — image, video and session tools are offered only to the agents whose prompts use them
 - **agents** — worktree and scheduling tools and the two skills about OpenCode itself are offered only to `@zeus`
-- **agents** — goals, cost, presets, schedules and agent creation show only for `@zeus`; review verdicts only for `@zeus` and `@themis`
+- **agents** — cost, presets, schedules and agent creation show only for `@zeus`; review verdicts only for `@zeus` and `@themis`
 - **skills** — 26 skills became 17: repeated ones were joined, and three that OpenCode already covers are gone; most old names still resolve
 - **plugin** — `read` shows line refs only in sessions that use `hashline_edit`, which makes a file about 14% shorter
 - **plugin** — the TypeScript check after an edit is incremental, and a project too large for it no longer delays every edit
@@ -63,6 +63,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **deps** — js-yaml 5.6.1 and tsdown 0.23.11, and the last GitHub Action used by tag is pinned by commit
 
 ### Removed
+- **commands** — `/pantheon-focus` and the `goal_*` tools: use OpenCode's `/goal`; saved goals stay readable through the MCP server
+- **commands** — `/pantheon-model` and `pantheon_model`: use the Models tab, or `agents.<id>.model` in `opencode.json`
+- **plugin** — `pantheon_worktree`: OpenCode creates, lists and removes worktrees itself
+- **config** — options nothing applied: `background_delegation` and `platforms` in `routing.yml`, `policy.json`, and event schedules
+- **vision** — an offline image reader that nothing called
 - **delegation** — the unused background job board, its `.pantheon/board/state.json` file and the wait-cycle detector nothing fed
 
 ### Fixed

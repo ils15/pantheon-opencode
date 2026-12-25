@@ -2,23 +2,21 @@
  * Pantheon V2 Plugin — full orchestration plugin for OpenCode V2.
  *
  * Registers:
- * - 4 unconditional self-sufficient tools via V2 tool.transform (hashline_edit,
- *   pantheon_cost, pantheon_model, pantheon_local_decision) plus up to 2 host-dependent ones: native
+ * - 3 unconditional self-sufficient tools via V2 tool.transform (hashline_edit,
+ *   pantheon_cost, pantheon_local_decision) plus up to 2 host-dependent ones: native
  *   `vision_describe` when the host exposes the V2 model catalog (it resolves
  *   OpenCode Zen auth and sends images directly to the selected multimodal
  *   model), and `pantheon_bounded_read` when the host exposes its permission
  *   and session APIs (root Zeus sessions only).
  *   `pantheon_local_decision` is advisory and rejects execution unless the
  *   host tool context identifies the caller as Zeus.
- *   The file-backed `goal_*` tools need no V1 infrastructure and ARE part of
- *   this surface (`src/pantheon/native-memory-tools.ts`).
  * - 4 event subscriptions (session.created, deleted, error, compacted)
  * - Session hooks (prompt, context, compaction), plus the feature-detected
  *   OpenCode 2.6 `experimental.step` single step-hook adapter (B2)
  * - A tool `execute.before` hook that ENFORCES read-only sessions: the agent
  *   arrives on the host's event, a read-only agent (apollo/gaia) registers its
  *   session, and the shared `createEnforcementGuard` throws to deny
- *   `hashline_edit` / `pantheon_model` / `edit` / `write` / `bash` / `task`.
+ *   `hashline_edit` / `edit` / `write` / `bash` / `task`.
  *   See `registerV2ToolHooks`.
  * - The SAME `execute.before` hook runs scripts/hooks/scan-secrets.sh over the
  *   tool input and throws on exit 2 (high-confidence token match). This is the
@@ -1108,19 +1106,9 @@ const CANONICAL_SLASH_COMMANDS: ReadonlyArray<{
     aliases: ['audit'],
   },
   {
-    name: 'pantheon-focus',
-    description: 'Manage persistent session goals and focus boundaries across compactions',
-    aliases: ['focus'],
-  },
-  {
     name: 'pantheon-forge',
     description: 'Interactive wizard to detect repository stacks and forge tailored specialists',
     aliases: ['forge'],
-  },
-  {
-    name: 'pantheon-model',
-    description:
-      'Inspect or configure per-agent model overrides in active-preset.json (deprecated front-end — prefer /pantheon-settings Models tab or the pantheon_model tool; this command still works)',
   },
   {
     name: 'pantheon-optimize',
@@ -2914,7 +2902,7 @@ interface V2ToolExecuteBeforeEvent {
  *
  * The same factory, the same `DEFAULT_BLOCKED_TOOLS` and the same read-only set
  * that V1 uses, so the two surfaces cannot drift on what counts as a mutating
- * tool — `hashline_edit` and `pantheon_model` are denied here for exactly the
+ * tool — `hashline_edit` is denied here for exactly the
  * reason they are denied in V1.
  *
  * Deliberately NOT passed `getSessionAgent` / `isRootSession` / `isChildSession`.

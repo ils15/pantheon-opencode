@@ -5,7 +5,6 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { ApprovalCheckpointStore } from '../src/pantheon/approval-checkpoint-store.ts'
-import { PolicyGate } from '../src/pantheon/policy-gates.ts'
 import { buildCockpitSnapshot } from '../src/plugins/tui/src/cockpit-state.ts'
 import {
   buildAboutTab,
@@ -164,7 +163,7 @@ test('canonical slash commands replica is drift-pinned against src/plugin.ts tex
   const replica = CANONICAL_SLASH_COMMANDS_REPLICA.map((c) =>
     c.aliases !== undefined ? { name: c.name, aliases: [...c.aliases] } : { name: c.name },
   )
-  assert.equal(replica.length, 9, 'nine canonical commands')
+  assert.equal(replica.length, 7, 'seven canonical commands')
   assert.deepEqual(replica, expected, 'TUI replica matches plugin.ts CANONICAL_SLASH_COMMANDS')
 })
 
@@ -186,7 +185,7 @@ test('About tab Commands & automation: aliases, workflows, autosuggest env, coun
     assert.ok(group, 'commands group present (appended last)')
     assert.equal(tab.groups[tab.groups.length - 1].title, 'Commands & automation')
     const rows = new Map(tabRows(tab).map((r) => [r.id, r]))
-    assert.match(rows.get('about.commands')?.value ?? '', /^9 commands/)
+    assert.match(rows.get('about.commands')?.value ?? '', /^7 commands/)
     assert.match(rows.get('about.commands')?.note ?? '', /pantheon-teamwork \(\/teamwork\)/)
     assert.match(rows.get('about.commands')?.note ?? '', /pantheon-forge \(\/forge\)/)
     assert.match(rows.get('about.workflows')?.value ?? '', /1 manifest/)
@@ -241,8 +240,11 @@ test('a tampered policy receipt is still listed, marked as not trusted', () => {
   withDir((dir) => {
     const filePath = join(dir, '.pantheon', 'ledger', 'approval-checkpoints.json')
     const store = new ApprovalCheckpointStore({ filePath, workspaceDir: dir })
-    new PolicyGate({ store, now: () => T0 }).recordJevReceipt({
+    store.appendDecisionReceipt({
+      kind: 'policy-decision',
       sessionID: 'ses-1',
+      inputHash: 'a'.repeat(64),
+      ts: T0,
       decision: 'verify',
       verdict: 'ok',
       effect: 'advisory',
