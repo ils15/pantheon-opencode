@@ -23,6 +23,7 @@ export default defineConfig({
         root: { label: 'English', lang: 'en' },
         'pt-br': { label: 'Português', lang: 'pt-BR' },
       },
+      components: { Hero: './src/components/NoHero.astro' },
       customCss: [
         '@fontsource-variable/inter',
         '@fontsource-variable/plus-jakarta-sans',
@@ -31,7 +32,13 @@ export default defineConfig({
       ],
       expressiveCode: {
         themes: ['github-dark', 'github-light'],
-        styleOverrides: { borderRadius: '10px', codeFontSize: '0.875rem' },
+        defaultProps: { frame: 'none', wrap: true },
+        styleOverrides: {
+          borderRadius: '10px',
+          borderColor: 'var(--sl-color-hairline)',
+          codeBackground: 'var(--pt-raised)',
+          codeFontSize: '0.875rem',
+        },
       },
       sidebar: sidebar({ preview }),
     }),

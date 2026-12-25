@@ -5,7 +5,12 @@ import { text } from '../../components/home-text.ts'
 ---
 
 <StarlightPage
-  frontmatter={{ title: text.pt.title, description: text.pt.description, template: 'splash' }}
+  frontmatter={{
+    title: text.pt.title,
+    description: text.pt.description,
+    template: 'splash',
+    hero: { title: text.pt.title },
+  }}
 >
   <Home lang="pt" />
 </StarlightPage>

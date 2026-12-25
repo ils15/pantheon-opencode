@@ -78,6 +78,7 @@ h1#_top,
 .sl-markdown-content :is(h1, h2, h3, h4):not(:where(.not-content *)) {
   font-family: var(--pt-display);
   letter-spacing: -0.02em;
+  word-spacing: 0.06em;
   text-wrap: balance;
 }
 h1#_top {
@@ -123,10 +124,22 @@ h1#_top {
   cursor: default;
 }
 
-/* Pictures of the screens sit on their own dark plate in both themes */
-.sl-markdown-content p > img {
-  border-radius: 12px;
-  border: 1px solid var(--sl-color-hairline-light);
+/* Pictures of the screens carry a grey plate around the window: cut it off. */
+img[src*='/terminal-'] {
+  clip-path: inset(3.4% 2.05% round 12px);
+  margin: -1.5% 0;
+}
+img[src*='/desktop-'] {
+  clip-path: inset(3.75% 2.4% 3% round 12px);
+  margin: -2% 0;
+}
+.sl-markdown-content p > img,
+.home .screens img {
+  display: block;
+  width: 104%;
+  max-width: none;
+  height: auto;
+  margin-inline: -2%;
 }
 .sl-markdown-content p:has(> img) + p > em:only-child {
   display: block;
@@ -154,9 +167,37 @@ h1#_top {
   border-radius: 5px;
 }
 
+/* Notes: one quiet plate, colored only by what they are */
 .starlight-aside {
+  --sl-color-asides-border: transparent;
+  --sl-color-asides-text-accent: var(--sl-color-text-accent);
+  border: 1px solid var(--sl-color-hairline);
   border-radius: 10px;
-  border-inline-start: 0;
+  color: var(--sl-color-gray-2);
+  background: var(--pt-raised);
+}
+.starlight-aside--caution,
+.starlight-aside--danger {
+  --sl-color-asides-text-accent: var(--pt-you);
+  background: var(--pt-you-bg);
+}
+.starlight-aside__title {
+  font-size: 1rem;
+}
+
+starlight-lang-select label {
+  --sl-select-width: 8.5em !important;
+}
+
+/* On a phone the copy button must not sit on the code */
+@media (max-width: 49.99em) {
+  .expressive-code .copy button {
+    width: 2rem;
+    height: 2rem;
+  }
+  .expressive-code pre > code {
+    padding-inline-end: 2.75rem;
+  }
 }
 
 :focus-visible {
