@@ -9,7 +9,8 @@
  *   2. context-sandbox   — oversized read/grep/glob/webfetch output is truncated
  *      with a marker + metadata;
  *   3. read-enhancer     — a `read` result gains per-line hashline tags
- *      (`N#TAG|content`) so `hashline_edit` refs resolve.
+ *      (`N#TAG|content`) so `hashline_edit` refs resolve. By default only in
+ *      sessions that use `hashline_edit`; see {@link ReadTagsMode}.
  *
  * On a V2-only install (`opencode.json` `plugins` declares only `plugin`),
  * `src/plugin.ts` is NOT loaded, so that chain does not exist. `plugin.ts`
@@ -67,6 +68,22 @@ export interface V2ExecuteAfterEvent {
   result?: unknown
 }
 
+/**
+ * When `read` results carry hashline tags. Nothing but `hashline_edit` reads
+ * them, and they make every file about 16% longer for the model, so `auto` adds
+ * them to a session from its first `hashline_edit` call on.
+ */
+export type ReadTagsMode = 'auto' | 'always' | 'off'
+
+/** Read `ctx.options.read_tags`; anything unknown means `auto`. */
+export function resolveReadTagsMode(options: unknown): ReadTagsMode {
+  const raw = (options as { read_tags?: unknown } | null | undefined)?.read_tags
+  return raw === 'always' || raw === 'off' ? raw : 'auto'
+}
+
+/** Sessions remembered as `hashline_edit` users; the oldest is dropped first. */
+const MAX_TAGGED_SESSIONS = 256
+
 /** Options for {@link createV2ExecuteAfter}. */
 export interface V2ExecuteAfterOptions {
   /**
@@ -74,6 +91,8 @@ export interface V2ExecuteAfterOptions {
    * {@link resolveSandboxConfig}. Defaults to the shared defaults.
    */
   sandbox?: ContextSandboxConfig
+  /** When `read` results carry hashline tags. Defaults to `auto`. */
+  readTags?: ReadTagsMode
   /** Active workspace root used to resolve relative edited paths. */
   cwd?: string | (() => string | undefined)
   /** Configure or disable per-edit diff-scoped lint diagnostics. */
@@ -234,11 +253,25 @@ export function createV2ExecuteAfter(
   const taskResultGuard = createTaskResultGuard()
   const sandbox = createContextSandbox(options.sandbox ?? SANDBOX_DEFAULT_CONFIG)
   const readEnhancer = createReadEnhancer()
+  const readTags = options.readTags ?? 'auto'
+  const taggedSessions = new Set<string>()
 
   return async function v2ExecuteAfter(event: unknown): Promise<void> {
     try {
       if (event === null || typeof event !== 'object' || Array.isArray(event)) return
       const payload = event as V2ExecuteAfterEvent
+      // Before the status check: a first call without tags fails, and the read
+      // that follows it is the one that needs them.
+      if (payload.tool === 'hashline_edit' && typeof payload.sessionID === 'string') {
+        taggedSessions.delete(payload.sessionID)
+        taggedSessions.add(payload.sessionID)
+        if (taggedSessions.size > MAX_TAGGED_SESSIONS) {
+          for (const oldest of taggedSessions) {
+            taggedSessions.delete(oldest)
+            break
+          }
+        }
+      }
       // Only a completed result has a result to augment; an error event is left
       // untouched (no after-on-error semantics are claimed).
       if (payload.status !== 'completed') return
@@ -277,7 +310,9 @@ export function createV2ExecuteAfter(
 
       await taskResultGuard(input, output)
       await sandbox(input, output)
-      await readEnhancer(input, output)
+      if (readTags === 'always' || (readTags === 'auto' && taggedSessions.has(sessionID))) {
+        await readEnhancer(input, output)
+      }
 
       // Per-edit deterministic lint check (biome/eslint/ruff/gofmt + JSON syntax):
       // runs single-file, scoped to lines modified vs HEAD, and surfaces new

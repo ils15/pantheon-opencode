@@ -10,7 +10,11 @@
  */
 import { strict as assert } from 'node:assert'
 import { DEFAULT_CONFIG, resolveSandboxConfig } from '../../src/pantheon/context-sandbox.ts'
-import { createV2ExecuteAfter, resolveV2SandboxConfig } from '../../src/pantheon/execute-after.ts'
+import {
+  createV2ExecuteAfter,
+  resolveReadTagsMode,
+  resolveV2SandboxConfig,
+} from '../../src/pantheon/execute-after.ts'
 import { EMPTY_TASK_ERROR, HOST_EMPTY_RESULT_TEXT } from '../../src/pantheon/task-result-guard.ts'
 
 // ─── Harness ─────────────────────────────────────────────────────────────
@@ -48,7 +52,7 @@ function completedEvent(over: Record<string, unknown> = {}): Record<string, unkn
   }
 }
 
-const handler = createV2ExecuteAfter()
+const handler = createV2ExecuteAfter({ readTags: 'always' })
 
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -119,12 +123,44 @@ async function main() {
   await testAsync('sandbox disabled config: no truncation, tags still applied', async () => {
     const disabled = createV2ExecuteAfter({
       sandbox: resolveSandboxConfig({ enabled: false }),
+      readTags: 'always',
     })
     const event = completedEvent({ result: { output: makeLines(250) } })
     await disabled(event)
     const out = (event.result as { output: string }).output
     assert.ok(!out.includes('[TRUNCATED:'), 'sandbox disabled must not truncate')
     assert.match(out, HASHLINE_TAG_RE)
+  })
+
+  await testAsync('by default only a session that uses hashline_edit gets tags', async () => {
+    const auto = createV2ExecuteAfter({ readTags: resolveReadTagsMode({}) })
+    const text = (event: { result: unknown }) => (event.result as { output: string }).output
+    const before = completedEvent()
+    await auto(before)
+    assert.equal(text(before), '1: hello\n2: world', 'untouched until the tool is used')
+
+    // A first call without refs fails; the next read must still carry them.
+    await auto({ ...completedEvent({ tool: 'hashline_edit', status: 'error' }), result: undefined })
+    const after = completedEvent()
+    await auto(after)
+    assert.match(text(after), HASHLINE_TAG_RE)
+
+    const other = completedEvent({ sessionID: 'ses_2' })
+    await auto(other)
+    assert.equal(text(other), '1: hello\n2: world', 'other sessions are not affected')
+  })
+
+  await testAsync('read_tags accepts always and off, and ignores the rest', async () => {
+    assert.equal(resolveReadTagsMode({ read_tags: 'always' }), 'always')
+    assert.equal(resolveReadTagsMode({ read_tags: 'off' }), 'off')
+    for (const value of [undefined, null, {}, { read_tags: true }]) {
+      assert.equal(resolveReadTagsMode(value), 'auto')
+    }
+    const off = createV2ExecuteAfter({ readTags: 'off' })
+    await off(completedEvent({ tool: 'hashline_edit' }))
+    const event = completedEvent()
+    await off(event)
+    assert.equal((event.result as { output: string }).output, '1: hello\n2: world')
   })
 
   await testAsync('custom sandbox limits are honoured', async () => {

@@ -185,7 +185,11 @@ import {
   v2ResourceTarget,
 } from './pantheon/delegation-policy.ts'
 import { evaluateEditGuardrail } from './pantheon/edit-guardrails.ts'
-import { createV2ExecuteAfter, resolveV2SandboxConfig } from './pantheon/execute-after.ts'
+import {
+  createV2ExecuteAfter,
+  resolveReadTagsMode,
+  resolveV2SandboxConfig,
+} from './pantheon/execute-after.ts'
 import { checkFileLease } from './pantheon/file-leases.ts'
 import { createGuardPathResolver } from './pantheon/guard-path.ts'
 import {
@@ -262,6 +266,7 @@ import {
 } from './pantheon/project-agent-resolver.ts'
 import { buildPrefixCachedPrompt } from './pantheon/prompt-cache-order.ts'
 import { evaluateReproductionGate } from './pantheon/reproduction-gate.ts'
+import { rolePermissionRules } from './pantheon/role-permissions.ts'
 import { createV2ShellHooks, type V2ShellRunner } from './pantheon/shell-hooks.ts'
 import { checkShellWriteLease } from './pantheon/shell-write-guard.ts'
 import { extractSkillMetadata, scanInstalledSkills } from './pantheon/skill-search-tool.ts'
@@ -974,6 +979,11 @@ function transformAgents(draft: AgentDraft): void {
               if (req && typeof req === 'object' && req.body && typeof req.body === 'object') {
                 req.body.reasoning_effort = def.reasoning_effort
               }
+            }
+            if (Array.isArray(current.permissions)) {
+              current.permissions.push(
+                ...rolePermissionRules(canonicalAgentName(id), def.permission),
+              )
             }
             denyUngrantedSkills(current.permissions, def.skills, bundledSkills)
             const override = rosterOverrides[canonicalAgentName(id)]
@@ -2236,6 +2246,63 @@ function warnContextPrunerConfigOnce(options: unknown): void {
  */
 const V2_VISION_HISTORY_TEXT: ReadonlyMap<string, ReadonlyMap<string, string>> = new Map()
 
+/** Remembered session kinds; a session never changes from child to root. */
+const MAX_KNOWN_SESSIONS = 512
+
+/** Answer whether a session has a parent, asking the host once per session. */
+export function createChildSessionLookup(
+  session: Pick<V2SessionDomain, 'get'>,
+): (sessionID: string) => Promise<boolean> {
+  const known = new Map<string, Promise<boolean>>()
+  return (sessionID) => {
+    const cached = known.get(sessionID)
+    if (cached !== undefined) return cached
+    const answer = (async () => {
+      const info = (await session.get?.call(session, { sessionID })) as
+        | { parentID?: unknown; data?: { parentID?: unknown } }
+        | undefined
+      const parentID = info?.parentID ?? info?.data?.parentID
+      return typeof parentID === 'string' && parentID !== ''
+    })()
+    if (known.size >= MAX_KNOWN_SESSIONS) {
+      for (const oldest of known.keys()) {
+        known.delete(oldest)
+        break
+      }
+    }
+    known.set(sessionID, answer)
+    // A failed lookup is not an answer: ask again next time.
+    answer.catch(() => known.delete(sessionID))
+    return answer
+  }
+}
+
+/**
+ * Drop `subagent` from a Pantheon child session's request. A child may never
+ * delegate, so for it the tool is only text to read and a call that fails.
+ */
+export function hideSubagentFromChild(
+  event: unknown,
+  isChild: (sessionID: string) => Promise<boolean>,
+): Promise<void> | undefined {
+  const request = event as {
+    agent?: unknown
+    sessionID?: unknown
+    tools?: Record<string, unknown>
+  } | null
+  const { agent, sessionID, tools } = request ?? {}
+  if (typeof agent !== 'string' || !PANTHEON_AGENTS.has(canonicalAgentName(agent))) return undefined
+  if (typeof sessionID !== 'string' || !tools || !Object.hasOwn(tools, 'subagent')) return undefined
+  return isChild(sessionID).then(
+    (child) => {
+      if (child) delete tools.subagent
+    },
+    () => {
+      /* unknown session: leave the request as the host built it */
+    },
+  )
+}
+
 /**
  * Register session hooks via V2 ctx.session.hook.
  *
@@ -2270,8 +2337,10 @@ async function registerV2SessionHooks(
 
   try {
     // "context" hook — inject routing policy + compaction state
+    const childSessions = createChildSessionLookup(sessionCtx)
     const contextReg = await sessionCtx.hook('context', (event: unknown) => {
       if (lifecycle?.isDisposed()) return
+      const hidden = hideSubagentFromChild(event, childSessions)
       try {
         // Opt-in lifetime proof for the host-backed hook canary (MODE=real).
         // Inert unless PANTHEON_HOOK_CANARY_LIFETIME_PROOF is set.
@@ -2339,6 +2408,7 @@ async function registerV2SessionHooks(
       } catch {
         // Fail-open: never throw to the host.
       }
+      return hidden
     })
     lifecycle?.trackRegistration(contextReg)
     registered = true
@@ -2406,29 +2476,6 @@ async function registerV2SessionHooks(
         // Local deterministic recommendations are advisory only. This path
         // never consults provider consent/credentials or invokes remote egress.
         await applyDecisionRouterToPrompt(admission, userRequest)
-
-        // When the OpenCode 2.2+ host exposes keyed session instructions,
-        // publish the Pantheon policy marker via `instructions.entry.put`
-        // so it stays KV-cache friendly.
-        try {
-          const sid = (admission as { sessionID?: unknown } | null)?.sessionID
-          const instrEntry = (
-            sessionCtx as unknown as {
-              instructions?: {
-                entry?: { put?: (arg: { sessionID: string; key: string; text: string }) => unknown }
-              }
-            }
-          ).instructions?.entry
-          if (typeof sid === 'string' && typeof instrEntry?.put === 'function') {
-            await instrEntry.put({
-              sessionID: sid,
-              key: 'pantheon.policy',
-              text: POLICY,
-            })
-          }
-        } catch {
-          /* optional host capability */
-        }
 
         // Shadow observation only. The projection carries `prompt.agents` and
         // `prompt.skills` and nothing else, so no prompt text or file bytes
@@ -3424,6 +3471,7 @@ async function registerV2ToolHooks(
     // the same resolver V1 uses.
     const v2ExecuteAfter = createV2ExecuteAfter({
       sandbox: resolveV2SandboxConfig(context.options),
+      readTags: resolveReadTagsMode(context.options),
       cwd: () => activeHostWorkspaceDir ?? process.cwd(),
     })
     const afterReg = await toolCtx.hook('execute.after', async (event: unknown) => {

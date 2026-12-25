@@ -16,12 +16,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### 🆕 What's New
 - **A calmer cockpit** — terminal and Desktop open on what needs you, then on who is working and how far the steps are
 - **Limits that hold** — up to 4 workers at once, one owner per file, and an alert when a worker goes quiet
+- **Less context per request** — agents no longer read the tools they cannot use: 15% to 45% smaller for the specialists
+- **Read-only means read-only** — `@zeus`, `@athena`, `@themis` and `@iris` can no longer edit your source
 
 ### Added
 - **delegation** — `PANTHEON_MAX_WORKERS` (default 4) and an optional `PANTHEON_MAX_MISSION_COST_USD` ceiling per conversation
 - **delegation** — a refused launch names who holds the slot or the files, and the step says why it waits in both cockpits
 
+- **config** — plugin option `read_tags` (`auto`, `always`, `off`) for the line refs that `hashline_edit` uses
+- **bench** — `bench/bin/context-cost.mjs` measures each agent's request on a real host, with no paid call
+
 ### Changed
+- **agents** — the host hides from each agent the tools its role denies; your own `permissions` still win
+- **agents** — image, video and session tools are offered only to the agents whose prompts use them
+- **plugin** — `read` shows line refs only in sessions that use `hashline_edit`, which makes a file about 14% shorter
+- **plugin** — the TypeScript check after an edit is incremental, and a project too large for it no longer delays every edit
 - **delegation** — `ownedFiles` and `forbiddenFiles` are now enforced on the worker, and accept folders and globs
 - **board** — "swarm" is now **Team** (**Equipe** in pt-BR): channel `team`, prefix `[team]`; `swarm` keeps working and old messages stay
 - **delegation** — the stall event is `worker:stalled`; schedules saved with `swarm:stall:detected` keep working
@@ -40,6 +49,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **delegation** — the unused background job board, its `.pantheon/board/state.json` file and the wait-cycle detector nothing fed
 
 ### Fixed
+- **permissions** — the `edit: deny` of `@zeus`, `@athena`, `@themis` and `@iris` never reached the host, so they could edit any file
+- **plugin** — removed a policy message sent on every prompt in a format OpenCode always refused
 - **delegation** — file ownership was never applied: nothing registered an owner, so every edit passed
 - **delegation** — the stall watchdog watched a list nobody filled; it now follows every running worker
 - **delegation** — `job:terminal` schedules now run, because workers announce when they end

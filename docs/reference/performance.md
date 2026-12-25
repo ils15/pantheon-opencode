@@ -12,14 +12,28 @@ Nothing here changes security semantics; every gate keeps its default.
 | Post-write formatting | spawns only when applicable | `format-multi-language.sh` runs only for `edit`/`write`/`hashline_edit` on formattable extensions (and `bash`); every other tool call skips it. |
 | Prompt admission hook | cheap | Local deterministic selection (routing.yml parsed once per process), P1/P2 shadow records in memory. |
 | Compaction hook | shadow | Observes the carrier; injects nothing. |
+| Type check after an edit | up to 6 s, once | `tsc` runs on the edited file's project with a cache in `~/.cache/pantheon/tsc`. On this repository with TypeScript 5.9: 5.9 s cold, 3.5 s after. When a project does not finish in 6 s, its checks pause while one run fills the cache in the background. |
 
-## Prompt budget (per turn / per dispatch)
+## What each request carries
 
-| Payload | Size | Knob |
-|---|---|---|
-| Zeus system prompt | ~17 KB | Kept lean by pruning release history; behavior detail lives in skills loaded on demand. |
-| Specialist system prompts | 3–12 KB | Two-tier verification (`src/agents/*.md`): small bounded fix → one targeted proof; material change → full test discipline. |
-| AGENTS.md injection | ~1.8 KB | Project-owned; regenerated region is install metadata. |
+Measured on OpenCode 2.6.7 with `node bench/bin/context-cost.mjs --bin <opencode>`, on
+2026-12-25. Tokens are characters / 4, for the system prompt plus the tool definitions of
+the first request. OpenCode alone is 6,372.
+
+| Agent | 2.12.0 | Now | Change |
+|---|---:|---:|---:|
+| `@zeus` | 13,232 | 12,667 | -4% |
+| `@athena` | 10,283 | 7,290 | -29% |
+| `@apollo` | 7,874 | 4,346 | -45% |
+| `@brontes` | 10,368 | 8,466 | -18% |
+| `@aphrodite` | 9,611 | 8,209 | -15% |
+| `@demeter` | 8,991 | 6,553 | -27% |
+| `@themis` | 10,636 | 7,535 | -29% |
+| `@iris` | 8,310 | 5,846 | -30% |
+
+`@athena` and `@brontes` lose the `subagent` tool too when another agent called them,
+because a child cannot delegate. Each request stays an exact prefix of the next one, so
+the provider's prompt cache keeps working; the script fails when it does not.
 
 Skill stacking is the intended lever: `pantheon_jev_decide` `mode: "skills"`
 picks what to load per task instead of carrying everything always.

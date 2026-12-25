@@ -442,7 +442,14 @@ The host writes the entry in its object form when you register with
 `opencode plugin add` (`{ "package": …, "options": { … } }`); see
 [Installation](INSTALLATION.md#how-the-host-discovers-a-plugin) for that shape.
 That object is the place to put `context_pruner` — a bare-string entry leaves
-the host with no options at all. `enabled` defaults to `false`. Memory retrieval
+the host with no options at all. `enabled` defaults to `false`.
+
+The same object takes `read_tags`. `hashline_edit` needs a short ref on every line of a
+`read` result, and those refs make a file about 16% longer for the model. With `auto`
+(the default) they appear in a session from its first `hashline_edit` call on; `always`
+adds them to every read, and `off` never does.
+
+Memory retrieval
 uses the `pantheon-memory` MCP only when an agent explicitly calls
 `memory_search`; see [Memory](MEMORY.md#recall-and-compaction-policy).
 
