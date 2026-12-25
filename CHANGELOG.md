@@ -13,6 +13,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+## [v2.12.0] - 2026-12-25
+
+### 🆕 What's New
+- **Desktop GUI 10-tab Settings** — full Pantheon Settings inside OpenCode Desktop with live RPC writes and loopback fallback
+- **Multi-workspace RPC & loopback** — fixes `pantheon.bridge` HTTP 400 and shares `:4747` via `?directory=` without `EADDRINUSE`
+- **Desktop Cockpit polish** — adds `j-telemetry.jsonl`, `read-memory-search`, board channel/tag and honest Costs & Budget Summary
+- **Linux TUI modernization** — fixes stuck tab pills, sidebar wrapping, Doctor running version, Tree + Execution Waves and `NO_COLOR`
+- **Ephemeral & Deepwork fixes** — resolves batch verdict, `head_drift`, `lease_conflict`, `deepwork init` and auto-claim threading
+- **OpenCode 2.6.7 alignment** — bumps `@opencode/plugin` to `2.6.7` and adds full `win32` decision-router safety
+
+### Added
+- **tui** — Desktop GUI 10-tab Settings (`Gates`, `Decision Router` v3, `Presets`, `Visual`, `Autonomy`, `J1`, `Updates` w/ confirm, `Changelog`, `Doctor`, `About`) + 14 search entries (#629, #636)
+- **tui** — Desktop Cockpit 6-tab enrichments: `j-telemetry.jsonl`, `read-memory-search`, board `channel`/`tag`, `untimed` timeline labels, and honest Costs & Budget Summary (#636)
+- **tui** — Linux TUI Cockpit Tree + Waves toggle (`t`), `j-telemetry.jsonl` reader, Deepwork shortcut (`d`), Attention Queue `Enter`, clear alerts (`c`), and `NO_COLOR`/ASCII (#636)
+- **pantheon** — `pantheon_step_ledger` `spawn_ephemeral` now declares and forwards `threadId`, `replyToSeq`, `goal`, and `workstream` (#637)
+
+### Changed
+- **tui** — bumped `@opencode/plugin` to `2.6.7` (keeping `contract = "1.22"` and `capabilities = ["network", "server-rpc"]`, never `server-write`) (#636)
+- **docs** — synchronized 13 EN and pt-BR documentation files (`README.md`, `ROADMAP.md`, `QUICKSTART`, `PLATFORMS`, `SETTINGS`, `ARTIFACTS`, `OPENCODE-2.6-ALIGNMENT`, cookbooks) (#636)
+
+### Fixed
+- **pantheon** — `gui-rpc-bridge.ts` accepts callable-function `context.rpc` (OpenCode 2.6.x) and tracks registrations per workspace (`Map`) instead of a singleton (#636)
+- **pantheon** — shared multi-workspace loopback `:4747` via `?directory=<workspace>` (HTTP 403 for unregistered paths), eliminating `EADDRINUSE` (#636)
+- **config** — `decision-router-config.mjs` skips POSIX `getuid`/mode checks on `win32` (preserving symlink rejection and home confinement); `gui-settings-adapter.ts` uses `fileURLToPath` (#636)
+- **tui** — fixed `Http.FetchAsync` single-object call, v2.6.7 `{ output }` RPC unwrap, `{ directory }` arg, error visibility, and removed string `size: 'small'` from Psychoscript widgets (#636, #637)
+- **tui** — removed illegal `doc.budget` write on `decision-router.json` (moved caps to `decision-budget.sqlite`), fixed `applyDraft` order, and added `gemini-decision-2` validation (#636)
+- **tui** — fixed stuck `backgroundColor` tab pills, responsive widths, Doctor running version, PT-BR/EN parity, sidebar wrapping, and removed retired `'shell'` from `NATIVE_TOOL_GROUPS` (#636)
+- **pantheon** — fixed `verify_ephemeral` batch verdict loss (#630), `head_drift` after rebase (#631), `lease_conflict` on unmerged done steps (#632), and `deepwork init` aliases (#633, #635)
+- **pantheon** — fixed `spawn_ephemeral` auto-claim threading, `goal` fallback, `replyToSeq`, and objective redaction (#634, #635, #637)
+
+### ✅ Closed Issues
+- #630 - verify_ephemeral batch verdict loss and false BLOCK
+- #631 - merge_ephemeral head_drift after rebase and re-approval
+- #632 - merge_ephemeral lease_conflict on unmerged done steps
+- #633 - deepwork init preserves dependsOn and acceptanceCriteria aliases
+- #634 - spawn_ephemeral auto-claim threading, replyToSeq, mentions, and prompt redaction
 ## [v2.11.1] - 2026-12-23
 
 ### 🆕 What's New
