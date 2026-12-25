@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 640" width="520" height="640" role="img" aria-label="O caminho de um pedido"><style>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 680" width="520" height="680" role="img" aria-label="O caminho de um pedido"><style>
 :root{--bg:#f7f6fd;--card:#fff;--line:#cfcee4;--text:#0b1020;--soft:#59607f;--gold:#b45309;--goldbg:#fff4d6}
 @media (prefers-color-scheme:dark){:root{--bg:#121830;--card:#1c2340;--line:#3d4675;--text:#f5f3ff;--soft:#a3a7c4;--gold:#fbbf24;--goldbg:#2b2410}}
 .bg{fill:var(--bg)}.card{fill:var(--card);stroke:var(--line);stroke-width:1.5}.you{fill:var(--goldbg);stroke:var(--gold);stroke-width:1.5}
@@ -7,7 +7,7 @@ text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;fill:var(-
 .b{font-weight:650}.s{font-size:14px;fill:var(--soft)}.g{fill:var(--gold);font-weight:650}.l{text-anchor:start}
 .a{fill:none;stroke:var(--soft);stroke-width:1.8;marker-end:url(#m)}.arrow{fill:var(--soft)}
 </style><defs><marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrow" d="M0 0 10 5 0 10z"/></marker></defs>
-<rect class="bg" width="520" height="640" rx="14"/>
+<rect class="bg" width="520" height="680" rx="14"/>
 <rect class="you" x="170" y="20" width="180" height="56" rx="10"/>
 <text x="260" y="44" class="b">Você</text>
 <text x="260" y="64" class="s">escreve um pedido</text>
@@ -15,36 +15,41 @@ text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;fill:var(-
 <rect class="card" x="170" y="114" width="180" height="56" rx="10"/>
 <text x="260" y="138" class="b">@zeus</text>
 <text x="260" y="158" class="s">escolhe quem faz</text>
-<path class="a" d="M195 170C195 200 95 196 95 236"/>
-<text x="82" y="206" class="s">uma pergunta</text>
+<path class="a" d="M170 142H95V236"/>
+<rect class="bg" x="46.8" y="190" width="96.4" height="22"/>
+<text x="95" y="206" class="s">uma pergunta</text>
 <path class="a" d="M260 170V380"/>
-<rect class="bg" x="208" y="262" width="104" height="24"/>
-<text x="260" y="279" class="s">algo claro</text>
-<path class="a" d="M325 170C325 200 425 196 425 236"/>
-<text x="438" y="206" class="s">você pediu um plano</text>
-<rect class="card" x="15" y="238" width="170" height="56" rx="10"/>
-<text x="100" y="262" class="b">@apollo</text>
-<text x="100" y="282" class="s">olha, não muda nada</text>
+<rect class="bg" x="219" y="260" width="82" height="22"/>
+<text x="260" y="276" class="s">algo claro</text>
+<path class="a" d="M350 142H425V236"/>
+<rect class="bg" x="351.6" y="190" width="146.8" height="22"/>
+<text x="425" y="206" class="s">você pediu um plano</text>
+<rect class="card" x="10" y="238" width="170" height="56" rx="10"/>
+<text x="95" y="262" class="b">@apollo</text>
+<text x="95" y="282" class="s">olha, não muda nada</text>
 <rect class="card" x="345" y="238" width="160" height="56" rx="10"/>
 <text x="425" y="262" class="b">@athena</text>
 <text x="425" y="282" class="s">escreve o plano</text>
 <path class="a" d="M425 294V322"/>
 <rect class="you" x="345" y="324" width="160" height="40" rx="10"/>
 <text x="425" y="350" class="b">Você aprova</text>
-<path class="a" d="M425 364C425 392 400 386 380 396"/>
+<path class="a" d="M425 364V398H392"/>
 <rect class="card" x="110" y="382" width="280" height="60" rx="10"/>
 <text x="250" y="408" class="b">Um construtor</text>
 <text x="250" y="428" class="s">@brontes, @aphrodite ou @demeter</text>
-<path class="a" d="M260 442V548"/>
-<path class="a" d="M330 442V474"/>
-<text x="436" y="466" class="s">só mudanças de risco</text>
-<rect class="card" x="320" y="476" width="150" height="50" rx="10"/>
-<text x="395" y="497" class="b">@themis</text>
-<text x="395" y="517" class="s">revisa</text>
-<path class="a" d="M395 526C395 540 380 548 366 552"/>
-<path class="a" d="M470 500C508 480 500 420 392 414"/>
-<path class="a" d="M60 294V576H128"/>
-<rect class="you" x="130" y="550" width="260" height="60" rx="10"/>
-<text x="260" y="576" class="b">Você recebe</text>
-<text x="260" y="596" class="s">o que mudou e quais testes rodaram</text>
+<path class="a" d="M200 442V588"/>
+<path class="a" d="M340 442V502"/>
+<rect class="bg" x="263" y="462" width="154" height="22"/>
+<text x="340" y="478" class="s">só mudanças de risco</text>
+<rect class="card" x="265" y="504" width="150" height="52" rx="10"/>
+<text x="340" y="526" class="b">@themis</text>
+<text x="340" y="546" class="s">revisa</text>
+<path class="a" d="M415 530H470V426H392"/>
+<rect class="bg" x="436.2" y="482" width="67.6" height="22"/>
+<text x="470" y="498" class="s">corrigir</text>
+<path class="a" d="M340 556V588"/>
+<path class="a" d="M60 294V620H98"/>
+<rect class="you" x="100" y="590" width="320" height="60" rx="10"/>
+<text x="260" y="616" class="b">Você recebe</text>
+<text x="260" y="636" class="s">o que mudou e quais testes rodaram</text>
 </svg>

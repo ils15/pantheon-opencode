@@ -60,7 +60,7 @@ You do not write this file. It helps to know it when you read a plan.
 /pantheon-deepwork --resume csv-export
 ```
 
-Everything is in `.pantheon/deepwork/<name>/`: `plan.json` is the plan, `PLAN.md` is the same plan for you to read, and `journal.ndjson` is the history. Git ignores this folder.
+Everything is in `.pantheon/deepwork/<name>/`: `plan.json` is the plan, `PLAN.md` is the same plan for you to read, and `journal.ndjson` is the history. Leave this folder [out of Git](../reference/files.md).
 
 ## Fewer pauses
 

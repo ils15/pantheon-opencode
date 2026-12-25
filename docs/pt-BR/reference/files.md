@@ -1,6 +1,14 @@
 # Arquivos que ele grava
 
-Tudo sobre um projeto fica na pasta `.pantheon/` dele. O Git ignora essa pasta, exceto onde a tabela diz o contrário.
+Tudo sobre um projeto fica na pasta `.pantheon/` dele, menos as decisões, que vão para `docs/adr/`.
+
+O Pantheon não muda o seu `.gitignore`. Acrescente a pasta, para notas e registros não irem parar em um commit:
+
+```bash
+echo ".pantheon/" >> .gitignore
+```
+
+## No projeto
 
 | Caminho | O que guarda | Posso apagar? |
 |---|---|---|

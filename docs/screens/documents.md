@@ -10,7 +10,7 @@ Plans, reports and decisions are Markdown files in your project. `/pantheon-arti
 | Report | `.pantheon/reports/` | `@apollo`, `@themis` or you, with `x` in the dashboard |
 | Decision (ADR) | `docs/adr/` | `@iris` |
 
-Git ignores plans and reports. Decisions go into your repository, because they matter to the whole team.
+Plans and reports are working notes: leave `.pantheon/` [out of Git](../reference/files.md). Decisions go into your repository, because they matter to the whole team.
 
 ## Read
 

@@ -28,6 +28,14 @@ Close and open OpenCode. Plugins load only at the start.
 
 *Captured from a real terminal session.*
 
+## Keep its notes out of Git
+
+Pantheon saves plans, memory and logs in the project's `.pantheon/` folder. Add it to your `.gitignore`:
+
+```bash
+echo ".pantheon/" >> .gitignore
+```
+
 ## Make `@zeus` the default
 
 OpenCode opens with its own agent. For your messages to go to `@zeus` without writing the name, add this line to `opencode.jsonc`:

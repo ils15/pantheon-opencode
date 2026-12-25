@@ -10,7 +10,7 @@ Planos, relatórios e decisões são arquivos Markdown no seu projeto. `/pantheo
 | Relatório | `.pantheon/reports/` | `@apollo`, `@themis` ou você, com `x` no painel |
 | Decisão (ADR) | `docs/adr/` | `@iris` |
 
-O Git ignora planos e relatórios. As decisões entram no repositório, porque interessam ao time inteiro.
+Planos e relatórios são rascunhos de trabalho: deixe `.pantheon/` [fora do Git](../reference/files.md). As decisões entram no repositório, porque interessam ao time inteiro.
 
 ## Ler
 

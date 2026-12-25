@@ -84,8 +84,12 @@ const BLOCKS = {
 const escape = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const n = (value) => Number(value.toFixed(2))
 
-export function ansiToSvg(text, { title, columns, background = '#0a0a0a', foreground = '#eeeeee' }) {
-  const rows = parseAnsi(text)
+export function ansiToSvg(text, { title, columns, crop, background = '#0a0a0a', foreground = '#eeeeee' }) {
+  let rows = parseAnsi(text)
+  if (crop) {
+    const [left, top, across, down] = crop
+    rows = rows.slice(top, top + down).map((row) => row.slice(left, left + across))
+  }
   const { width: w, height: h, font } = CELL
   const pad = 14
   const fills = []
@@ -154,7 +158,7 @@ export function ansiToSvg(text, { title, columns, background = '#0a0a0a', foregr
       }
     }
   })
-  const across = columns ?? Math.max(...rows.map((row) => row.length))
+  const across = crop?.[2] ?? columns ?? Math.max(...rows.map((row) => row.length))
   const size = [n(across * w + pad * 2), rows.length * h + pad * 2]
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size[0]} ${size[1]}" width="${size[0]}" height="${size[1]}" role="img" aria-label="${escape(title).replace(/"/g, '&quot;')}" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="${font}" xml:space="preserve">
 <rect width="100%" height="100%" rx="10" fill="${background}"/>

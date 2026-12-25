@@ -1,6 +1,14 @@
 # Files it writes
 
-Everything about a project stays in its `.pantheon/` folder. Git ignores it, except where the table says otherwise.
+Everything about a project stays in its `.pantheon/` folder, except the decisions, which go to `docs/adr/`.
+
+Pantheon does not change your `.gitignore`. Add the folder to it, so that notes and logs do not end up in a commit:
+
+```bash
+echo ".pantheon/" >> .gitignore
+```
+
+## In the project
 
 | Path | What it holds | Can I delete it? |
 |---|---|---|

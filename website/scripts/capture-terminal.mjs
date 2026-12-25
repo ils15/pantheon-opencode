@@ -26,8 +26,8 @@ const { values: args, positionals: wanted } = parseArgs({
     out: { type: 'string', default: join(REPO, 'docs', 'assets', 'live') },
   },
 })
-const COLUMNS = 112
-const ROWS = 32
+const SMALL = [112, 30]
+const WIDE = [146, 34]
 const pause = (ms) => new Promise((done) => setTimeout(done, ms))
 
 const TEXT = {
@@ -52,6 +52,7 @@ const TEXT = {
 async function project(root, text, locale) {
   const dir = join(root, 'my-dashboard')
   cpSync(join(REPO, 'examples', 'saas-dashboard'), dir, { recursive: true })
+  rmSync(join(dir, '.pantheon'), { recursive: true, force: true })
   const git = (...rest) => execFileSync('git', ['-c', 'user.name=me', '-c', 'user.email=me@example.com', ...rest], { cwd: dir })
   git('init', '-q', '-b', 'main')
   git('add', '.')
@@ -126,11 +127,18 @@ function terminal(root, cwd, text) {
     OPENCODE_DISABLE_AUTOUPDATE: '1',
   }
   const start = Object.entries(env).map(([key, value]) => `${key}=${value}`)
-  tmux('new-session', '-d', '-x', String(COLUMNS), '-y', String(ROWS), '-c', cwd, 'env', '-i', ...start, args.bin)
+  tmux('new-session', '-d', '-x', String(SMALL[0]), '-y', String(SMALL[1]), '-c', cwd, 'env', '-i', ...start, args.bin)
   tmux('set', '-g', 'status', 'off')
   tmux('set', '-ga', 'terminal-overrides', ',*:Tc')
+  let size = SMALL
   const screen = (colors) => tmux('capture-pane', '-p', ...(colors ? ['-e'] : []))
   return {
+    size: () => size,
+    resize([columns, rows]) {
+      size = [columns, rows]
+      tmux('resize-window', '-x', String(columns), '-y', String(rows))
+      return pause(1500)
+    },
     press: (...keys) => tmux('send-keys', ...keys),
     type: (words) => tmux('send-keys', '-l', words),
     screen,
@@ -182,7 +190,7 @@ const SCENES = {
     }
   },
   async 'settings-models'(term) {
-    await pause(500)
+    await term.resize(WIDE)
     term.type('/pantheon-settings')
     await pause(1200)
     term.press('Enter')
@@ -193,6 +201,12 @@ const SCENES = {
   'settings-autonomy': (term) => tabs(term, 1),
   'settings-updates': (term) => tabs(term, 2),
   'settings-diagnostics': (term) => tabs(term, 2),
+}
+/** The part of the screen worth showing: first column, first row, columns, rows. */
+const CROPS = {
+  'whats-new': [10, 5, 92, 25],
+  commands: [17, 5, 80, 16],
+  documents: [0, 0, 112, 18],
 }
 async function tabs(term, count) {
   for (let i = 0; i < count; i++) {
@@ -215,7 +229,7 @@ for (const [locale, text] of Object.entries(TEXT)) {
       if (wanted.length === 0 || wanted.includes(name)) {
         mkdirSync(args.out, { recursive: true })
         const shot = term.screen(true).replaceAll(cwd, '~/my-dashboard')
-        writeFileSync(join(args.out, `${name}${suffix}.svg`), ansiToSvg(shot, { title: `Pantheon: ${name}`, columns: COLUMNS }))
+        writeFileSync(join(args.out, `${name}${suffix}.svg`), ansiToSvg(shot, { title: `Pantheon: ${name}`, columns: term.size()[0], crop: CROPS[name] }))
         writeFileSync(join(args.out, `${name}${suffix}.txt`), term.screen())
       }
       await leave?.()

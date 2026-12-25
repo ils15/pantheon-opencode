@@ -28,6 +28,14 @@ Feche e abra o OpenCode. Os plugins só são carregados no início.
 
 *Captura de uma sessão real no terminal.*
 
+## Deixe as notas fora do Git
+
+O Pantheon guarda planos, memória e registros na pasta `.pantheon/` do projeto. Acrescente ao seu `.gitignore`:
+
+```bash
+echo ".pantheon/" >> .gitignore
+```
+
 ## Deixar `@zeus` como padrão
 
 O OpenCode abre com o agente dele. Para suas mensagens irem para `@zeus` sem escrever o nome, acrescente esta linha ao `opencode.jsonc`:
