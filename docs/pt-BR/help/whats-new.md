@@ -14,4 +14,4 @@ Alguns comandos saíram, porque o OpenCode já faz o mesmo. Veja [Atualizar](upg
 
 ## 2.12 e anteriores
 
-A lista detalhada de cada versão está no [CHANGELOG](../../../CHANGELOG.md) (em inglês), e os pacotes estão na [página de releases](https://github.com/ils15/pantheon-opencode/releases).
+A lista detalhada de cada versão está no [CHANGELOG](https://github.com/ils15/pantheon-opencode/blob/main/CHANGELOG.md) (em inglês), e os pacotes estão na [página de releases](https://github.com/ils15/pantheon-opencode/releases).

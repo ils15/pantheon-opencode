@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 796 348" width="796" height="348" role="img" aria-label="Pantheon: commands" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="16" xml:space="preserve">
+<rect width="100%" height="100%" rx="10" fill="#0a0a0a"/>
+<rect x="14" y="14" width="28.8" height="20" fill="#080808"/>
+<rect x="42.8" y="14" width="700.8" height="20" fill="#23344b"/>
+<rect x="743.6" y="14" width="9.6" height="20" fill="#080808"/>
+<rect x="14" y="34" width="28.8" height="20" fill="#080808"/>
+<rect x="42.8" y="34" width="700.8" height="20" fill="#202020"/>
+<rect x="743.6" y="34" width="9.6" height="20" fill="#080808"/>
+<rect x="14" y="54" width="28.8" height="20" fill="#080808"/>
+<rect x="42.8" y="54" width="700.8" height="20" fill="#202020"/>
+<rect x="743.6" y="54" width="9.6" height="20" fill="#080808"/>
+<rect x="14" y="74" width="28.8" height="20" fill="#080808"/>
+<rect x="42.8" y="74" width="700.8" height="20" fill="#202020"/>
+<rect x="743.6" y="74" width="9.6" height="20" fill="#080808"/>
+<rect x="14" y="94" width="28.8" height="20" fill="#080808"/>
+<rect x="42.8" y="94" width="700.8" height="20" fill="#202020"/>
+<rect x="743.6" y="94" width="9.6" height="20" fill="#080808"/>
+<rect x="14" y="114" width="28.8" height="20" fill="#080808"/>
+<rect x="42.8" y="114" width="700.8" height="20" fill="#202020"/>
+<rect x="743.6" y="114" width="9.6" height="20" fill="#080808"/>
+<rect x="14" y="134" width="28.8" height="20" fill="#080808"/>
+<rect x="42.8" y="134" width="700.8" height="20" fill="#202020"/>
+<rect x="743.6" y="134" width="9.6" height="20" fill="#080808"/>
+<rect x="14" y="154" width="28.8" height="20" fill="#080808"/>
+<rect x="42.8" y="154" width="700.8" height="20" fill="#202020"/>
+<rect x="743.6" y="154" width="9.6" height="20" fill="#080808"/>
+<rect x="14" y="174" width="28.8" height="20" fill="#080808"/>
+<rect x="42.8" y="174" width="700.8" height="20" fill="#202020"/>
+<rect x="743.6" y="174" width="9.6" height="20" fill="#080808"/>
+<rect x="14" y="194" width="28.8" height="20" fill="#080808"/>
+<rect x="42.8" y="194" width="700.8" height="20" fill="#202020"/>
+<rect x="743.6" y="194" width="9.6" height="20" fill="#080808"/>
+<rect x="14" y="214" width="28.8" height="20" fill="#080808"/>
+<rect x="42.8" y="214" width="710.4" height="20" fill="#202020"/>
+<rect x="14" y="234" width="28.8" height="20" fill="#080808"/>
+<rect x="42.8" y="234" width="710.4" height="20" fill="#202020"/>
+<rect x="14" y="254" width="28.8" height="20" fill="#080808"/>
+<rect x="42.8" y="254" width="710.4" height="20" fill="#202020"/>
+<rect x="14" y="274" width="28.8" height="20" fill="#080808"/>
+<rect x="42.8" y="274" width="710.4" height="20" fill="#202020"/>
+<rect x="14" y="294" width="739.2" height="20" fill="#080808"/>
+<rect x="14" y="314" width="739.2" height="20" fill="#080808"/>
+<path d="M38 14V24" stroke="#7699fe" stroke-width="3"/>
+<path d="M38 24V34" stroke="#7699fe" stroke-width="3"/>
+<path d="M748.4 14V24" stroke="#484848" stroke-width="3"/>
+<path d="M748.4 24V34" stroke="#484848" stroke-width="3"/>
+<path d="M38 34V44" stroke="#484848" stroke-width="3"/>
+<path d="M38 44V54" stroke="#484848" stroke-width="3"/>
+<path d="M748.4 34V44" stroke="#484848" stroke-width="3"/>
+<path d="M748.4 44V54" stroke="#484848" stroke-width="3"/>
+<path d="M38 54V64" stroke="#484848" stroke-width="3"/>
+<path d="M38 64V74" stroke="#484848" stroke-width="3"/>
+<path d="M748.4 54V64" stroke="#484848" stroke-width="3"/>
+<path d="M748.4 64V74" stroke="#484848" stroke-width="3"/>
+<path d="M38 74V84" stroke="#484848" stroke-width="3"/>
+<path d="M38 84V94" stroke="#484848" stroke-width="3"/>
+<path d="M748.4 74V84" stroke="#484848" stroke-width="3"/>
+<path d="M748.4 84V94" stroke="#484848" stroke-width="3"/>
+<path d="M38 94V104" stroke="#484848" stroke-width="3"/>
+<path d="M38 104V114" stroke="#484848" stroke-width="3"/>
+<path d="M748.4 94V104" stroke="#484848" stroke-width="3"/>
+<path d="M748.4 104V114" stroke="#484848" stroke-width="3"/>
+<path d="M38 114V124" stroke="#484848" stroke-width="3"/>
+<path d="M38 124V134" stroke="#484848" stroke-width="3"/>
+<path d="M748.4 114V124" stroke="#484848" stroke-width="3"/>
+<path d="M748.4 124V134" stroke="#484848" stroke-width="3"/>
+<path d="M38 134V144" stroke="#484848" stroke-width="3"/>
+<path d="M38 144V154" stroke="#484848" stroke-width="3"/>
+<path d="M748.4 134V144" stroke="#484848" stroke-width="3"/>
+<path d="M748.4 144V154" stroke="#484848" stroke-width="3"/>
+<path d="M38 154V164" stroke="#484848" stroke-width="3"/>
+<path d="M38 164V174" stroke="#484848" stroke-width="3"/>
+<path d="M748.4 154V164" stroke="#484848" stroke-width="3"/>
+<path d="M748.4 164V174" stroke="#484848" stroke-width="3"/>
+<path d="M38 174V184" stroke="#484848" stroke-width="3"/>
+<path d="M38 184V194" stroke="#484848" stroke-width="3"/>
+<path d="M748.4 174V184" stroke="#484848" stroke-width="3"/>
+<path d="M748.4 184V194" stroke="#484848" stroke-width="3"/>
+<path d="M38 194V204" stroke="#484848" stroke-width="3"/>
+<path d="M38 204V214" stroke="#484848" stroke-width="3"/>
+<path d="M748.4 194V204" stroke="#484848" stroke-width="3"/>
+<path d="M748.4 204V214" stroke="#484848" stroke-width="3"/>
+<path d="M38 214V224" stroke="#7699fe" stroke-width="3"/>
+<path d="M38 224V234" stroke="#7699fe" stroke-width="3"/>
+<path d="M38 234V244" stroke="#7699fe" stroke-width="3"/>
+<path d="M38 244V254" stroke="#7699fe" stroke-width="3"/>
+<path d="M38 254V264" stroke="#7699fe" stroke-width="3"/>
+<path d="M38 264V274" stroke="#7699fe" stroke-width="3"/>
+<path d="M38 274V284" stroke="#7699fe" stroke-width="3"/>
+<path d="M38 284V294" stroke="#7699fe" stroke-width="3"/>
+<path d="M38 294V304" stroke="#7699fe" stroke-width="3"/>
+<rect x="42.8" y="294" width="710.4" height="10" fill="#202020"/>
+<text x="52.4" y="28.8" fill="#ffffff" textLength="86.4" lengthAdjust="spacingAndGlyphs">/pantheon</text>
+<text x="263.6" y="28.8" fill="#ffffff" textLength="470.4" lengthAdjust="spacingAndGlyphs">Dispatch inline multi-specialist Council synthesi</text>
+<text x="52.4" y="48.8" fill="#ffffff" textLength="134.4" lengthAdjust="spacingAndGlyphs">/pantheon-todo</text>
+<text x="263.6" y="48.8" fill="#808080" textLength="326.4" lengthAdjust="spacingAndGlyphs">Pantheon: Tarefas da Sessão (Todo)</text>
+<text x="52.4" y="68.8" fill="#ffffff" textLength="144" lengthAdjust="spacingAndGlyphs">/pantheon-audit</text>
+<text x="263.6" y="68.8" fill="#808080" textLength="470.4" lengthAdjust="spacingAndGlyphs">Run zero-token heuristic static scan and Themis 3</text>
+<text x="52.4" y="88.8" fill="#ffffff" textLength="144" lengthAdjust="spacingAndGlyphs">/pantheon-forge</text>
+<text x="263.6" y="88.8" fill="#808080" textLength="470.4" lengthAdjust="spacingAndGlyphs">Interactive wizard to detect repository stacks an</text>
+<text x="52.4" y="108.8" fill="#ffffff" textLength="153.6" lengthAdjust="spacingAndGlyphs">/pantheon-vision</text>
+<text x="263.6" y="108.8" fill="#808080" textLength="470.4" lengthAdjust="spacingAndGlyphs">Inspect or configure multimodal vision gateway an</text>
+<text x="52.4" y="128.8" fill="#ffffff" textLength="163.2" lengthAdjust="spacingAndGlyphs">/pantheon-cockpit</text>
+<text x="263.6" y="128.8" fill="#808080" textLength="441.6" lengthAdjust="spacingAndGlyphs">Pantheon: Painel (equipe, etapas e pendências)</text>
+<text x="52.4" y="148.8" fill="#ffffff" textLength="172.8" lengthAdjust="spacingAndGlyphs">/pantheon-settings</text>
+<text x="263.6" y="148.8" fill="#808080" textLength="364.8" lengthAdjust="spacingAndGlyphs">Pantheon: Configurações &amp; Preferências</text>
+<text x="52.4" y="168.8" fill="#ffffff" textLength="172.8" lengthAdjust="spacingAndGlyphs">/pantheon-teamwork</text>
+<text x="263.6" y="168.8" fill="#808080" textLength="470.4" lengthAdjust="spacingAndGlyphs">Coordinated team work: one tracked plan, isolated</text>
+<text x="52.4" y="188.8" fill="#ffffff" textLength="172.8" lengthAdjust="spacingAndGlyphs">/pantheon-optimize</text>
+<text x="263.6" y="188.8" fill="#808080" textLength="470.4" lengthAdjust="spacingAndGlyphs">Analyze and prune stale artifacts, worktrees, con</text>
+<text x="52.4" y="208.8" fill="#ffffff" textLength="172.8" lengthAdjust="spacingAndGlyphs">/pantheon-deepwork</text>
+<text x="263.6" y="208.8" fill="#808080" textLength="470.4" lengthAdjust="spacingAndGlyphs">Execute multi-phase Deepwork plan with DAG checkp</text>
+<text x="62" y="248.8" fill="#ffffff" textLength="86.4" lengthAdjust="spacingAndGlyphs">/pantheon</text>
+<text x="62" y="288.8" fill="#7699fe" textLength="38.4" lengthAdjust="spacingAndGlyphs">Zeus</text>
+<text x="110" y="288.8" fill="#808080" textLength="9.6" lengthAdjust="spacingAndGlyphs">·</text>
+<text x="129.2" y="288.8" fill="#ffffff" textLength="124.8" lengthAdjust="spacingAndGlyphs">Example model</text>
+<text x="263.6" y="288.8" fill="#808080" textLength="67.2" lengthAdjust="spacingAndGlyphs">Example</text>
+<text x="33.2" y="328.8" fill="#808080" textLength="384" lengthAdjust="spacingAndGlyphs">/…/pantheon-shots-YYZ…/my-dashboard:main</text>
+<text x="436.4" y="328.8" fill="#ffffff" textLength="86.4" lengthAdjust="spacingAndGlyphs">shift+tab</text>
+<text x="532.4" y="328.8" fill="#808080" textLength="57.6" lengthAdjust="spacingAndGlyphs">agents</text>
+<text x="609.2" y="328.8" fill="#ffffff" textLength="57.6" lengthAdjust="spacingAndGlyphs">ctrl+p</text>
+<text x="676.4" y="328.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">commands</text>
+</svg>

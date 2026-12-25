@@ -2,6 +2,10 @@
 
 Comece por `/pantheon-settings` → **Diagnóstico**. Se nem o comando aparece, o plugin não carregou: vá ao primeiro item.
 
+![Aba Diagnóstico dos ajustes](../../assets/live/settings-diagnostics.pt-BR.svg)
+
+*Capturada do OpenCode 2.6.7.*
+
 ## Os agentes não aparecem
 
 1. Rode `opencode plugin list`. `pantheon-opencode` deve estar lá.

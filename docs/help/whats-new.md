@@ -14,4 +14,4 @@ Some commands left, because OpenCode already does the same. See [Upgrade](upgrad
 
 ## 2.12 and older
 
-The detailed list of every version is in the [CHANGELOG](../../CHANGELOG.md), and the packages are on the [releases page](https://github.com/ils15/pantheon-opencode/releases).
+The detailed list of every version is in the [CHANGELOG](https://github.com/ils15/pantheon-opencode/blob/main/CHANGELOG.md), and the packages are on the [releases page](https://github.com/ils15/pantheon-opencode/releases).

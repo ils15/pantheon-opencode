@@ -10,11 +10,11 @@ Dois agentes na mesma pasta se atrapalham: um salva por cima do outro, e o teste
 
 ```text
 projetos/
-├── minha-loja/                    seu projeto, intocado
+├── minha-loja/  seu projeto, intocado
 └── .pantheon-worktrees/
     └── minha-loja/
-        ├── api-de-pedidos/        @brontes trabalha aqui
-        └── tela-de-pedidos/       @aphrodite trabalha aqui
+        ├── api-de-pedidos/  @brontes trabalha aqui
+        └── tela-de-pedidos/  @aphrodite trabalha aqui
 ```
 
 ## Um dono por arquivo

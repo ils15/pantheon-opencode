@@ -24,9 +24,9 @@ Feche e abra o OpenCode. Os plugins só são carregados no início.
 2. Ao digitar `@`, os oito agentes aparecem na lista.
 3. `/pantheon-settings` → **Diagnóstico** não mostra avisos.
 
-![Tela inicial do OpenCode com o Pantheon ativo](../../assets/tui/home-status.png)
+![Tela inicial do OpenCode com o Pantheon ativo](../../assets/live/home.pt-BR.svg)
 
-*Captura de uma sessão real no terminal.*
+*Capturada do OpenCode 2.6.7.*
 
 ## Deixe as notas fora do Git
 

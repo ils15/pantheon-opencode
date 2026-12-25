@@ -59,6 +59,11 @@ function resolveLink(target, from, outFile) {
   return (pageOf.get(file) ?? `${GITHUB}/${relative(REPO, file).split(sep).join('/')}`) + anchor
 }
 
+/** In a table, a short command or option stays on one line on a phone. */
+const keepShortCodeWhole = (text) =>
+  text.replace(/^\|.*$/gm, (row) =>
+    row.replace(/`((?:--|\/)[a-z-]{2,20})`/g, '<code class="pt-whole">$1</code>'),
+  )
 const NOTES = { NOTE: 'note', TIP: 'tip', IMPORTANT: 'note', WARNING: 'caution', CAUTION: 'danger' }
 
 const convertNotes = (text) =>
@@ -77,7 +82,7 @@ function convert(file, outFile) {
     .replace(/\s+/g, ' ')
     .trim()
   const body = outsideCode(rest, (text) =>
-    convertNotes(text).replace(
+    keepShortCodeWhole(convertNotes(text)).replace(
       /(!?\[[^\]]*\])\(([^)\s]+)\)/g,
       (_, label, target) => `${label}(${resolveLink(target, file, outFile)})`,
     ),

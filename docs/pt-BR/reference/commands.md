@@ -2,6 +2,10 @@
 
 Digite `/pantheon` no OpenCode para ver todos. Alguns têm nome curto.
 
+![Comandos do Pantheon no OpenCode](../../assets/live/commands.pt-BR.svg)
+
+*Capturada do OpenCode 2.6.7.*
+
 ## Trabalho
 
 | Comando | O que faz |

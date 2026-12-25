@@ -1,55 +1,46 @@
 name: Docs
 
+# Publishes the wiki on GitHub Pages. It runs only by hand: neither a merge nor
+# a release tag changes the public site.
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
-    inputs:
-      version:
-        description: 'Version alias to deploy (e.g., v1.4.3)'
-        required: true
+
+concurrency:
+  group: docs-publish
+  cancel-in-progress: false
 
 permissions:
-  # `mike` only pushes the versioned docs to the `gh-pages` branch. It does not
-  # call the Pages deployment API, so `pages: write` and `id-token: write`
-  # (OIDC) are not required and have been removed to keep the token minimal.
-  contents: write
+  contents: write # pushes the built site to the gh-pages branch
 
 jobs:
-  deploy:
+  publish:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          fetch-depth: 0
-
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-          cache: pip
-          cache-dependency-path: docs/requirements.txt
-
-      - name: Install dependencies
+          node-version: '26.4.0'
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - run: npm ci --ignore-scripts
+        working-directory: website
+      - run: npm run build
+        working-directory: website
+      # The folders of the older versions (v2.8.2/ and the like) stay as they are.
+      - name: Replace the site and keep the old versions
         run: |
-          pip install -r docs/requirements.txt
-
-      - name: Configure Git
+          git fetch --depth 1 origin gh-pages
+          git worktree add -B gh-pages site FETCH_HEAD
+          find site -mindepth 1 -maxdepth 1 ! -name .git ! -name 'v[0-9]*' -exec rm -rf {} +
+          cp -a website/dist/. site/
+          touch site/.nojekyll
+          node website/scripts/redirects.mjs site
+      - name: Publish
+        working-directory: site
         run: |
-          git config user.name "pantheon-bot"
-          git config user.email "bot@pantheon.ai"
-
-      - name: Deploy versioned docs
-        if: github.event_name == 'push'
-        env:
-          VERSION: ${{ github.ref_name }}
-        run: |
-          mike deploy --push --update-aliases "${VERSION}" latest
-          mike set-default --push latest
-
-      - name: Deploy docs (manual dispatch)
-        if: github.event_name == 'workflow_dispatch'
-        run: |
-          mike deploy --push --update-aliases "${{ github.event.inputs.version }}" latest
-          mike set-default --push latest
+          git add -A
+          git diff --cached --quiet && exit 0
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "docs: publish the wiki from ${GITHUB_SHA::8}"
+          git push origin gh-pages

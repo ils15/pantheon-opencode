@@ -10,11 +10,11 @@ Two agents in the same folder get in each other's way: one saves over the other,
 
 ```text
 projects/
-├── my-shop/                       your project, untouched
+├── my-shop/  your project, untouched
 └── .pantheon-worktrees/
     └── my-shop/
-        ├── orders-api/            @brontes works here
-        └── orders-screen/         @aphrodite works here
+        ├── orders-api/  @brontes works here
+        └── orders-screen/  @aphrodite works here
 ```
 
 ## One owner per file

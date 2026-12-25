@@ -205,8 +205,9 @@ const SCENES = {
 /** The part of the screen worth showing: first column, first row, columns, rows. */
 const CROPS = {
   'whats-new': [10, 5, 92, 25],
-  commands: [17, 5, 80, 16],
-  documents: [0, 0, 112, 18],
+  commands: [18, 5, 78, 14],
+  documents: [0, 0, 112, 16],
+  home: [0, 9, 112, 21],
 }
 async function tabs(term, count) {
   for (let i = 0; i < count; i++) {

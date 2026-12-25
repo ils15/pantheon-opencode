@@ -19,7 +19,32 @@ permissions:
   contents: read
 
 jobs:
+  # A pull request that only edits text under docs/ or wiki/ skips the heavy
+  # jobs. A skipped job satisfies its required check, the `docs` job runs the
+  # tests that read those files, and the push to main still runs everything.
+  scope:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      docs_only: ${{ steps.files.outputs.docs_only }}
+    steps:
+      - name: Look at the changed files
+        id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FILES: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files
+        run: |
+          docs_only=false
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && files=$(gh api --paginate "$FILES" --jq '.[] | .filename, (.previous_filename // empty)') && [ -n "$files" ]; then
+            if ! printf '%s\n' "$files" | grep -qvE '^(docs|wiki)/'; then docs_only=true; fi
+          fi
+          echo "docs_only=$docs_only" | tee -a "$GITHUB_OUTPUT"
+
   validate:
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -292,6 +317,8 @@ jobs:
           bash scripts/test-opencode-sandbox.sh --prepare --run v2
 
   test-suite:
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -386,6 +413,8 @@ jobs:
         run: npm run test:install
 
   plugin-ts-coverage:
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -400,6 +429,7 @@ jobs:
         run: npm run coverage:plugin
 
   docs:
+    needs: scope
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -408,16 +438,23 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26.4.0'
-      # The docs checks use only Node's standard library; no dependency
-      # install and no mkdocs virtualenv are needed.
+      # These checks use only Node's standard library: no install is needed.
       - name: Docs link check
         run: npm run docs:lint
       - name: Changelog structure
         run: npm run docs:check-changelog
       - name: Cookbook parity
         run: npm run docs:check-cookbook
+      - name: Wiki reference matches the code
+        run: node website/scripts/check-reference.mjs
       - name: No new unwired modules
         run: npm run check:unwired
+      # The full suite is skipped here, so run its tests that read the docs.
+      - name: Tests that read the docs
+        if: needs.scope.outputs.docs_only == 'true'
+        run: |
+          npm ci --ignore-scripts
+          grep -rlE 'docs/|wiki/' tests --include='*.test.mjs' | xargs node --test
 
   # Host-free acceptance leg: runs every acceptance check that does not need a
   # live OpenCode host and says so in its output (`host leg not run
@@ -425,6 +462,8 @@ jobs:
   # visible instead of being folded into a green validate step. Full mode
   # (without --in-process) still exits non-zero on a host skip: SKIP ≠ PASS.
   acceptance-in-process:
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
