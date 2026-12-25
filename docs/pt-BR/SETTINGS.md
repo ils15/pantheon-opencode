@@ -67,8 +67,7 @@ consultiva de uma linha (ex.: `/pantheon-audit`, `/pantheon-deepwork`,
 `/pantheon`) quando o pedido se encaixa claramente em um único domínio; o
 Zeus pode então oferecê-la em uma linha. As sugestões nunca são despachadas
 silenciosamente, pedidos ambíguos são abstidos (nada é anexado), intenção de
-conselho continua significando `/pantheon`, e um pin de `/pantheon-focus`
-vale apenas para a conversa (não durável). Desative todas as sugestões em
+conselho continua significando `/pantheon`. Desative todas as sugestões em
 runtime com `PANTHEON_COMMAND_AUTOSUGGEST=0` (`0`/`false`/`off`/`no`); o
 kill-switch é consultado no hook de prompt, então nenhuma linha de sugestão
 é anexada enquanto ele estiver definido. Invocações de slash commands
@@ -115,11 +114,9 @@ chat). Ciclar uma linha define o override de **projeto** do agente; voltar para
 `none` o remove. O ciclo oferece `none`, o override atual (se houver) e a
 lista curada de modelos (as opções de visão sem `auto`). Ao trocar o modelo aqui, a variante anterior é apagada.
 
-Para acessar o catálogo completo do OpenCode, use a ferramenta `pantheon_model`
-com `action: "catalog"`. A lista reflete o carregamento mais recente do plugin.
-Para escolher um modelo fora das sugestões, use `action: "set"`, `agent`,
-`model` e, se necessário, `effort` com o ID exato da variante. O V2 grava
-apenas no projeto. Recarregue a configuração para aplicar a escolha. Veja
+Para usar um modelo fora da lista, rode `opencode models` para ver o catálogo completo e
+defina-o em `agents.<id>.model` do seu `opencode.json`, ou em
+`.pantheon/active-preset.json` com o ID exato da variante. Recarregue a configuração para aplicar a escolha. Veja
 [como validar uma rota](../ROUTE-VALIDATION.md).
 
 ![Aba Preset no Pantheon Settings](../assets/tui/settings-preset.png)
@@ -293,8 +290,8 @@ O botão **Pantheon** abre uma janela com seis abas: **Visão geral**, **Subagen
   (`ctx.experimental.automation`) apenas quando `create`, `list` e `delete` são
   chamáveis; `update` é opcional e verificado antes do uso. Em hosts sem a API
   a ponte é inerte: sem escritas no store, sem marcadores, sem tool registrada,
-  sem log de descoberta, e o scheduler próprio
-  `src/pantheon/trigger-scheduler.ts` mantém o comportamento legado inalterado.
+  sem log de descoberta, e os agendamentos do arquivo
+  não rodam, porque o Pantheon não tem um scheduler próprio.
 - **Invocação explícita (sem automação silenciosa):** o setup do plugin
   constrói a ponte sem I/O e registra a tool `pantheon_host_automations`
   (ação `status` padrão, `sync` ou `import`) apenas quando a API de automações
@@ -358,18 +355,12 @@ O botão **Pantheon** abre uma janela com seis abas: **Visão geral**, **Subagen
   host. O Pantheon registra apenas a lista de métodos da dica de descoberta —
   nunca payloads ou segredos. Não coloque segredos em payloads espelhados a
   menos que o store de automações do host seja um lugar aceitável para eles.
-- **Fonte única de agendamento:** uma entrada espelhada (com
-  `hostAutomationId`) é ignorada pelo scheduler do Pantheon — sem timer local,
-  sem inscrição em eventos, e `fire()` retorna `skipped_mirrored`. Entradas não
-  espelhadas mantêm o timer legado. Um `TriggerScheduler` em execução é
-  notificado após escritas da ponte e recarrega o store (`reloadFromStore()`,
-  também executado no `start()`), limpando temporizadores/inscrições de
-  entradas recém-espelhadas; seu persist relê o disco e trata marcadores do
-  host (e entradas só presentes no disco) como autoritativos, então um
-  scheduler vivo nunca dispara duas vezes uma entrada espelhada nem apaga
-  marcadores. Ordem segura: sync/import antes de iniciar o scheduler, ou a
-  qualquer momento enquanto ele roda (a notificação recarrega); após editar
-  `schedules.json` à mão, rode um sync/notify ou reinicie o scheduler.
+- **Quem roda os agendamentos é o OpenCode, não o Pantheon.** Uma entrada roda
+  depois de espelhada, o que o marcador `hostAutomationId` mostra. A que nunca foi
+  sincronizada é só uma linha no arquivo. Rode `sync` depois de editar
+  `schedules.json` à mão. Os gatilhos de evento (`on`) que uma versão anterior
+  aceitava nunca rodaram; eles ficam no arquivo, e o `sync` os mostra como
+  `unsupported-trigger`.
 - **Mapeamento de timeout:** um `wallClockMs` explícito no schedule do Pantheon
   vira o campo `timeout` da ação do host como duração (por exemplo
   `"90 seconds"`, ou `"1.5 seconds"` para segundos não inteiros), com mínimo de

@@ -14,8 +14,6 @@ const AUDIT_PROMPT =
   'Please audit the security of this repository and run a security review for OWASP vulnerabilities'
 const DEEPWORK_PROMPT =
   'This is a multi-phase migration spanning multiple sessions; run it as deepwork with checkpoints'
-const FOCUS_PROMPT =
-  'Pin this goal for this conversation only: stay focused on the JWT auth slice for this session'
 const FORGE_PROMPT = 'Forge a custom specialist agent for our GeoServer stack'
 const COUNCIL_PROMPT =
   'Ask zeus and the council: multiple perspectives on this architecture trade-off'
@@ -58,17 +56,6 @@ function testGoldenClearSingleDomainSuggestions(): void {
   // No /pantheon-teamwork command exists yet: teamwork is a tier hint only.
   assert.equal(teamwork.command, null)
   assert.equal(teamwork.councilTierHint, 'teamwork')
-}
-
-function testFocusProactiveHintAnnouncesNonDurablePin(): void {
-  const focus = suggestCommandForPrompt(FOCUS_PROMPT)
-  assertNeverDispatches(focus)
-  assert.equal(focus.decision, 'suggest')
-  assert.equal(focus.command, '/pantheon-focus')
-  assert.equal(focus.pinScope, 'conversation-only-non-durable')
-  assert.match(focus.notice ?? '', /conversation-only/i)
-  assert.match(focus.notice ?? '', /non-durable/i)
-  assert.equal(focus.requiresConfirm, false)
 }
 
 function testForgeProactiveHintRequiresConfirm(): void {
@@ -290,7 +277,6 @@ function testUsageCounterCountsCanonicalNamesOnlyAndStaysBounded(): void {
 }
 
 testGoldenClearSingleDomainSuggestions()
-testFocusProactiveHintAnnouncesNonDurablePin()
 testForgeProactiveHintRequiresConfirm()
 testAmbiguousMultiSignalAbstainsWithTierUpData()
 testLowConfidenceAndEmptyPromptsAbstain()
@@ -337,11 +323,6 @@ function testPtBrNoSignalAbstains(): void {
 }
 
 function testPtBrDomainSignals(): void {
-  const focus = suggestCommandForPrompt('manter foco na sessão: focar só no slice de auth')
-  assert.equal(focus.decision, 'suggest')
-  assert.equal(focus.command, '/pantheon-focus')
-  assert.equal(focus.pinScope, 'conversation-only-non-durable')
-
   const forge = suggestCommandForPrompt(
     'quero criar um novo agente especialista para o nosso stack GeoServer',
   )

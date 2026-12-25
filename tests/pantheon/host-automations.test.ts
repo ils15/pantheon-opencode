@@ -12,9 +12,7 @@
  *   - disabled mirrored entries delete their host automation, unsupported
  *     actions stay local;
  *   - hostile/missing/throwing host APIs never throw and leave the legacy
- *     scheduler + store untouched byte-for-byte;
- *   - TriggerScheduler skips mirrored entries (no timer, no event, fire ->
- *     skipped_mirrored) while non-mirrored entries keep scheduling;
+ *     store untouched byte-for-byte;
  *   - importHostAutomations marker recovery + foreign/hostile shape handling.
  *
  * Run with: npx tsx tests/pantheon/host-automations.test.ts
@@ -24,7 +22,6 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
-import { PantheonBus } from '../../src/pantheon/bus.ts'
 import {
   createHostAutomationsBridge,
   createHostAutomationsToolDefinition,
@@ -39,11 +36,7 @@ import {
   parseHostDurationMs,
   syncSchedulesWithHost,
 } from '../../src/pantheon/host-automations-bridge.ts'
-import {
-  type ScheduleRecord,
-  ScheduleStore,
-  TriggerScheduler,
-} from '../../src/pantheon/trigger-scheduler.ts'
+import { type ScheduleRecord, ScheduleStore } from '../../src/pantheon/schedule-store.ts'
 
 const NOW = 1_800_000_000_000
 
@@ -182,38 +175,6 @@ function createMockHost(
     automations,
     api,
   }
-}
-
-class FakeTimers {
-  private nextId = 1
-  private timers = new Map<number, () => void>()
-
-  setTimeout = (fn: () => void, _ms: number): unknown => {
-    const id = this.nextId++
-    this.timers.set(id, fn)
-    return { id, unref() {} }
-  }
-
-  clearTimeout = (handle: unknown): void => {
-    if (handle !== null && typeof handle === 'object' && 'id' in handle) {
-      this.timers.delete((handle as { id: number }).id)
-    }
-  }
-
-  pendingCount(): number {
-    return this.timers.size
-  }
-
-  fireAll(): void {
-    const entries = [...this.timers.entries()]
-    this.timers.clear()
-    for (const [, fn] of entries) fn()
-  }
-}
-
-async function flushMicrotasks(): Promise<void> {
-  await Promise.resolve()
-  await Promise.resolve()
 }
 
 // ---------------------------------------------------------------------------
@@ -602,7 +563,7 @@ test('sync: mapping changes to unsupported actions delete stale host mirrors', a
 // Host unavailable / hostile / no-throw
 // ---------------------------------------------------------------------------
 
-test('sync: missing/partial/throwing host API is a no-op that leaves store and legacy scheduler unchanged', async (t) => {
+test('sync: missing/partial/throwing host API is a no-op that leaves the store unchanged', async (t) => {
   const { store, dir } = tempStore(t)
   store.saveAll([shellSchedule()])
   const filePath = join(dir, 'schedules.json')
@@ -632,26 +593,6 @@ test('sync: missing/partial/throwing host API is a no-op that leaves store and l
     assert.deepEqual(summary.entries, [])
   }
   assert.equal(readFileSync(filePath, 'utf8'), beforeBytes, 'store untouched without host API')
-
-  // Legacy scheduler behavior is completely unchanged: the entry still arms a timer and fires.
-  const timers = new FakeTimers()
-  let fires = 0
-  const scheduler = new TriggerScheduler({
-    enabled: true,
-    store,
-    timers,
-    now: () => NOW,
-    onFire: async () => {
-      fires += 1
-      return { changedFiles: ['ok'] }
-    },
-  })
-  scheduler.start()
-  assert.equal(timers.pendingCount(), 1)
-  timers.fireAll()
-  await scheduler.settled()
-  assert.equal(fires, 1)
-  scheduler.dispose()
 })
 
 test('sync: throwing/malformed host calls never throw, keep markers accurate and allow retry', async (t) => {
@@ -712,95 +653,6 @@ test('sync: corrupt store fails closed without throwing or calling the host', as
 
 // ---------------------------------------------------------------------------
 // Scheduler: single source of truth (no double-schedule)
-// ---------------------------------------------------------------------------
-
-test('scheduler: mirrored entries are skipped (no timer/event/fire) while non-mirrored schedule normally', async (t) => {
-  const { store } = tempStore(t)
-  store.saveAll([
-    shellSchedule({
-      id: 'mirror',
-      intervalMs: 10_000,
-      cron: undefined,
-      hostAutomationId: 'aut_1',
-      hostAutomationHash: 'hash-1',
-      hostAutomationSyncedAt: NOW,
-    }),
-    {
-      id: 'mirror-evt',
-      on: 'board:message',
-      action: { kind: 'react' },
-      hostAutomationId: 'aut_2',
-    },
-    {
-      id: 'local',
-      intervalMs: 10_000,
-      action: { kind: 'poll-step' },
-      enabled: true,
-    },
-  ])
-  const timers = new FakeTimers()
-  const bus = new PantheonBus()
-  const fired: string[] = []
-  const scheduler = new TriggerScheduler({
-    enabled: true,
-    store,
-    bus,
-    timers,
-    now: () => NOW,
-    onFire: async (ctx) => {
-      fired.push(ctx.scheduleId)
-      return { changedFiles: ['ok'] }
-    },
-  })
-  scheduler.start()
-  assert.equal(timers.pendingCount(), 1, 'only the non-mirrored local entry arms a timer')
-  assert.equal(scheduler.nextRunAt('mirror'), undefined)
-  assert.equal((await scheduler.fire('mirror')).status, 'skipped_mirrored')
-
-  bus.emit('board:message', {
-    seq: 1,
-    channel: 'c',
-    threadId: 't',
-    from: 'apollo',
-    mentions: [],
-    tag: 'note',
-    summary: 's',
-    timestamp: NOW,
-  })
-  await flushMicrotasks()
-  assert.deepEqual(fired, [], 'mirrored event entry is not subscribed')
-
-  timers.fireAll()
-  await flushMicrotasks()
-  await scheduler.settled()
-  assert.deepEqual(fired, ['local'])
-  scheduler.dispose()
-})
-
-test('scheduler: a schedule mirrored by sync is not double-scheduled by Pantheon', async (t) => {
-  const { store } = tempStore(t)
-  const host = createMockHost({ withUpdate: true })
-  store.saveAll([
-    shellSchedule({ id: 'paired', intervalMs: 10_000, cron: undefined }),
-    { id: 'local', intervalMs: 10_000, action: { kind: 'poll-step' }, enabled: true },
-  ])
-  await syncSchedulesWithHost({ context: host.ctx, store, now: () => NOW })
-  const timers = new FakeTimers()
-  const scheduler = new TriggerScheduler({
-    enabled: true,
-    store,
-    timers,
-    now: () => NOW,
-    onFire: async () => ({ changedFiles: ['ok'] }),
-  })
-  scheduler.start()
-  assert.equal(timers.pendingCount(), 1, 'only the unmirrored entry is timer-scheduled')
-  assert.ok(scheduler.getSchedule('paired')?.hostAutomationId)
-  scheduler.dispose()
-})
-
-// ---------------------------------------------------------------------------
-// Import host automations
 // ---------------------------------------------------------------------------
 
 test('import: recovers markers, imports Pantheon-managed entries, skips foreign/hostile shapes, idempotent', async (t) => {
@@ -1363,120 +1215,6 @@ test('import: paused/done statuses are skipped, Info.tz fallback is kept, and ha
       action: { type: 'shell', command: 'echo tz', timeout: '2.5 seconds' },
     }),
   )
-})
-
-test('scheduler: a live scheduler reloads mirror markers after sync and later persist keeps them', async (t) => {
-  const { store } = tempStore(t)
-  const host = createMockHost({ withUpdate: true })
-  store.saveAll([
-    shellSchedule({ id: 'paired', intervalMs: 10_000, cron: undefined }),
-    { id: 'local', intervalMs: 10_000, action: { kind: 'poll-step' }, enabled: true },
-  ])
-  const timers = new FakeTimers()
-  const scheduler = new TriggerScheduler({
-    enabled: true,
-    store,
-    timers,
-    now: () => NOW,
-    onFire: async () => ({ changedFiles: ['ok'] }),
-  })
-  scheduler.start()
-  assert.equal(timers.pendingCount(), 2)
-
-  await syncSchedulesWithHost({ context: host.ctx, store, now: () => NOW })
-  assert.ok(scheduler.getSchedule('paired')?.hostAutomationId, 'live scheduler sees the marker')
-  assert.equal(timers.pendingCount(), 1, 'mirrored entry timer is cleared after reload')
-  assert.equal(scheduler.nextRunAt('paired'), undefined)
-  assert.equal((await scheduler.fire('paired')).status, 'skipped_mirrored')
-
-  // A scheduler-driven persist must not drop the bridge markers.
-  scheduler.setEnabled('local', true)
-  const persisted = store.load()
-  assert.ok(persisted.find((s) => s.id === 'paired')?.hostAutomationId)
-  assert.ok(persisted.find((s) => s.id === 'paired')?.hostAutomationHash)
-  scheduler.dispose()
-
-  // Constructed before sync, started after sync: start reloads and skips it.
-  const { store: store2 } = tempStore(t)
-  const host2 = createMockHost({ withUpdate: true })
-  store2.saveAll([
-    shellSchedule({ id: 'paired2', intervalMs: 10_000, cron: undefined }),
-    { id: 'local2', intervalMs: 10_000, action: { kind: 'poll-step' }, enabled: true },
-  ])
-  const scheduler2 = new TriggerScheduler({
-    enabled: true,
-    store: store2,
-    timers: new FakeTimers(),
-    now: () => NOW,
-    onFire: async () => ({ changedFiles: ['ok'] }),
-  })
-  await syncSchedulesWithHost({ context: host2.ctx, store: store2, now: () => NOW })
-  scheduler2.start()
-  // FakeTimers instance was not retained; verify via scheduler state instead.
-  assert.equal(scheduler2.nextRunAt('paired2'), undefined)
-  assert.ok(scheduler2.getSchedule('paired2')?.hostAutomationId)
-  scheduler2.dispose()
-})
-
-test('scheduler: reload during an in-flight fire preserves run accounting on the live record', async (t) => {
-  const { store } = tempStore(t)
-  store.saveAll([{ id: 'job', intervalMs: 10_000, action: { kind: 'poll' }, enabled: true }])
-  const timers = new FakeTimers()
-  let release: (() => void) | undefined
-  const gate = new Promise<void>((resolveGate) => {
-    release = resolveGate
-  })
-  const scheduler = new TriggerScheduler({
-    enabled: true,
-    store,
-    timers,
-    now: () => NOW,
-    onFire: async () => {
-      await gate
-      return { changedFiles: ['ok'] }
-    },
-  })
-  scheduler.start()
-  const firing = scheduler.fire('job')
-  await flushMicrotasks()
-
-  // Reload while the handler is suspended; disk has no runtime accounting yet.
-  assert.equal(scheduler.reloadFromStore(), true)
-  release?.()
-  const result = await firing
-  assert.equal(result.status, 'ran')
-
-  const after = scheduler.getSchedule('job')
-  assert.equal(after?.runCount, 1, 'in-flight run count survives reload')
-  assert.equal(after?.lastRunAt, NOW, 'in-flight lastRunAt survives reload')
-  assert.equal(after?.lastOutcome, 'ran')
-  assert.deepEqual(after?.recentRunAts, [NOW])
-  assert.equal(scheduler.stats('job').runs, 1)
-  assert.equal(store.load()[0]?.runCount, 1, 'persisted accounting includes the in-flight run')
-  scheduler.dispose()
-})
-
-test('scheduler: reload with a changed trigger requeues the timer instead of keeping the stale one', async (t) => {
-  const { store } = tempStore(t)
-  store.saveAll([{ id: 'job', intervalMs: 10_000, action: { kind: 'poll' }, enabled: true }])
-  const timers = new FakeTimers()
-  const scheduler = new TriggerScheduler({
-    enabled: true,
-    store,
-    timers,
-    now: () => NOW,
-    onFire: async () => ({ changedFiles: ['ok'] }),
-  })
-  scheduler.start()
-  assert.equal(timers.pendingCount(), 1)
-  assert.equal(scheduler.nextRunAt('job'), NOW + 10_000)
-
-  store.saveAll([{ id: 'job', intervalMs: 60_000, action: { kind: 'poll' }, enabled: true }])
-  assert.equal(scheduler.reloadFromStore(), true)
-  assert.equal(timers.pendingCount(), 1, 'stale timer cleared, new timer armed without duplication')
-  assert.equal(scheduler.nextRunAt('job'), NOW + 60_000)
-  assert.equal(scheduler.getSchedule('job')?.intervalMs, 60_000)
-  scheduler.dispose()
 })
 
 test('bridge: construction is I/O-free and the tool is the explicit status/sync/import trigger', async (t) => {

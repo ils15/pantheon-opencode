@@ -97,7 +97,7 @@ Cada arquivo canônico em `src/agents/*.md` declara, em `mcp_tools`, quais ferra
 
 | Agente | Recursos | Code-mode | Memory | Persistence | Vision |
 |---|---|---|---|---|---|
-| **zeus** | all | — | search | context_save, context_get, goal_create, goal_get, goal_update, goal_done | describe |
+| **zeus** | all | — | search | context_save, context_get | describe |
 | **athena** | all | — | search, code_query, code_neighbors | — | — |
 | **apollo** | all | — | search, code_query, code_neighbors | — | — |
 | **brontes** | all | execute script | search | — | — |
@@ -156,7 +156,7 @@ Banco SQLite local (`memory.db`) com indexação FTS5 e busca BM25 por palavras-
 ### 4. `pantheon-persistence`
 Lida com dados efêmeros da sessão atual:
 - `context_save` e `context_get` — Checkpoints de estado entre fases do Deepwork.
-- `goal_create`, `goal_update` e `goal_done` — Rastreamento estruturado de metas.
+- `goal_create`, `goal_get`, `goal_update` e `goal_done` — Metas manuais, para outros clientes MCP e para ler metas antigas. No OpenCode, use o `/goal`.
 
 ### 5. `pantheon-vision`
 Servidor de visão local que realiza análise e extração de informações de imagens e capturas de tela:

@@ -7,7 +7,7 @@ fallback: shared
 
 # TIMEOUT & RETRY ENFORCEMENT
 
-When a delegated agent does not respond in time, enforce the timeout policy from `routing.yml`. Use the root `subagent` dispatch (`task()` is host/API terminology); do not assume `task_status`, `cancel_task`, or board tracking exists, and while a delegation is outstanding do not advance dependent work — continue only on non-overlapping independent work.
+When a delegated agent does not respond in time, apply the timeouts below. Use the root `subagent` dispatch (`task()` is host/API terminology); do not assume `task_status`, `cancel_task`, or board tracking exists, and while a delegation is outstanding do not advance dependent work — continue only on non-overlapping independent work.
 
 ## Timeout Behavior by Agent Role
 
@@ -22,7 +22,7 @@ Only agents marked Yes may return partial results; keep only an in-context list 
 
 ## Retry Flow
 
-`background_delegation.retry_count: 1` means one retry after the initial attempt, not one total attempt. If the retry fails, try fallback agents left-to-right with the original task/context; if fallbacks fail or none exist, report the chain and escalate. Never retry the same chain automatically.
+Make one retry after the initial attempt. If the retry fails, try fallback agents left-to-right with the original task/context; if fallbacks fail or none exist, report the chain and escalate. Never retry the same chain automatically.
 
 Apply the retry only to a transient dispatch failure (timeout, crash, or empty response). A failed test, validation, or migration is a result to diagnose, not a reason to repeat the same command or agent blindly. For auth/security/data/schema work, a fallback must preserve specialist competence, Themis review, and human approval; otherwise stop and escalate — never let full-auto bypass these gates. A scope refusal is not a transient failure: do not retry it; correct the route once if the right specialist is clear, otherwise stop and ask.
 

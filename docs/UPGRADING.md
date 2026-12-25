@@ -120,7 +120,7 @@ New background jobs of this agent get aliases such as `bro-1` instead of `her-1`
 - **Deepwork writes in your language.** `PLAN.md` and its messages follow the language
   in the Pantheon settings, and are in English when nothing says otherwise.
 - **Agents see only the tools of their role.** Image and video tools stay with
-  `@zeus` and `@aphrodite`; sessions, worktrees, scheduled jobs, goals, costs, presets
+  `@zeus` and `@aphrodite`; sessions, worktrees, scheduled jobs, costs, presets
   and agent creation stay with `@zeus`. Storing memory stays with `@zeus` and `@iris`.
 - **26 skills became 17.** `fast-path-execution` and `auto-continue` are in
   `agent-coordination`; `test-slicing` in `tdd-with-agents`; `verification-planning` in
@@ -130,6 +130,20 @@ New background jobs of this agent get aliases such as `bro-1` instead of `her-1`
   `session-goal`, `loop-engineering` and `context-compression` are gone: OpenCode's `/goal`
   and compaction do that work. An override for `skill-auto-continue` no longer applies; use
   `skill-agent-coordination`.
+- **What OpenCode already does is gone from Pantheon.**
+
+  | Removed | Use instead |
+  |---|---|
+  | `/pantheon-focus` (`/focus`) and the `goal_*` tools | `/goal <objective>`, from OpenCode |
+  | `/pantheon-model` and `pantheon_model` | `/pantheon-settings` → **Models**, or `agents.<id>.model` in `opencode.json`; `opencode models` lists the catalog |
+  | `pantheon_worktree` | OpenCode's own worktrees; Pantheon's workers still get one each |
+
+  The models you chose per agent keep working. Saved goals stay in `.pantheon/`, and the
+  [MCP server](MEMORY.md#manual-session-goals) still reads them.
+- **Options that did nothing are gone.** `background_delegation` and `platforms` in
+  `routing.yml`, and `policy.json`, were never applied. Schedules with an event (`on`)
+  never fired; they are still listed, and cron schedules still sync with OpenCode's
+  automations.
 - **Only the agent you talk to asks you.** A subagent hands its open question back to
   the agent that called it, usually `@zeus`, and that agent asks. Opened directly, any
   agent can still ask.
@@ -174,8 +188,8 @@ continuation. On OpenCode 2.x neither ever continued a session.
 - **Nothing to change in your config.** An old `options.goal_loop`, a
   `gate-idle-todo-enforcer` override and `PANTHEON_TODO_ENFORCER` are ignored. You
   can delete them. `doctor` warns about the override until you do.
-- **The `goal_create`, `goal_get`, `goal_update` and `goal_done` tools stay.** They
-  record a goal; they do not continue the session.
+- **The `goal_*` tools** stayed until 2.13. They recorded a goal; they did not continue
+  the session.
 - Old `.pantheon/goals/<sessionID>.json` files are left in place and not read.
 
 ## The 2.3.0 floor

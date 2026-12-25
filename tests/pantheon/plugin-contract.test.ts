@@ -3060,10 +3060,6 @@ async function main(): Promise<void> {
       'code_query',
       'context_get',
       'context_save',
-      'goal_create',
-      'goal_done',
-      'goal_get',
-      'goal_update',
       'hashline_edit',
       'memory_forget',
       'memory_link',
@@ -3078,13 +3074,11 @@ async function main(): Promise<void> {
       'pantheon_cost',
       'pantheon_deepwork',
       'pantheon_local_decision',
-      'pantheon_model',
       'pantheon_pr_feedback',
       'pantheon_review_verdict',
       'pantheon_skill_search',
       'pantheon_step_ledger',
       'pantheon_strategy',
-      'pantheon_worktree',
       'todoread',
       'todowrite',
     ])
@@ -3252,25 +3246,14 @@ async function main(): Promise<void> {
     const byName = new Map(registered.map((t) => [t.name, t]))
     assert.deepEqual(propertyNames(byName, 'hashline_edit'), ['edits', 'file'])
     assert.deepEqual(propertyNames(byName, 'pantheon_cost'), ['days', 'refreshPricing', 'session'])
-    assert.deepEqual(propertyNames(byName, 'pantheon_model'), [
-      'action',
-      'agent',
-      'effort',
-      'model',
-      'scope',
-    ])
     assert.deepEqual(propertyNames(byName, 'todoread'), ['status'])
-    const modelProperties = byName.get('pantheon_model')?.input.properties as
-      | Record<string, { enum?: string[] }>
-      | undefined
-    assert.deepEqual(modelProperties?.scope?.enum, ['project'])
   })
 
   test('every namespace a tool uses is declared with a description', async () => {
     await registerToolsThroughHostMock()
     assert.deepEqual(
       declaredNamespaces.map((ns) => ns.name),
-      ['pantheon', 'memory', 'goal', 'context', 'code', 'ast'],
+      ['pantheon', 'memory', 'context', 'code', 'ast'],
     )
     for (const ns of declaredNamespaces) assert.ok(ns.description, `${ns.name} has no description`)
   })
@@ -3289,10 +3272,6 @@ async function main(): Promise<void> {
       'code_query',
       'context_get',
       'context_save',
-      'goal_create',
-      'goal_done',
-      'goal_get',
-      'goal_update',
       'hashline_edit',
       'memory_forget',
       'memory_link',
@@ -3307,13 +3286,11 @@ async function main(): Promise<void> {
       'pantheon_cost',
       'pantheon_deepwork',
       'pantheon_local_decision',
-      'pantheon_model',
       'pantheon_pr_feedback',
       'pantheon_review_verdict',
       'pantheon_skill_search',
       'pantheon_step_ledger',
       'pantheon_strategy',
-      'pantheon_worktree',
       'todoread',
       'todowrite',
     ])
@@ -3986,19 +3963,6 @@ async function main(): Promise<void> {
     assert.match(denial, /hashline_edit/)
   })
 
-  test('a read-only apollo session is DENIED pantheon_model through the V2 registration path', async () => {
-    // pantheon_model writes active-preset.json in project AND global scope, so
-    // it is a write surface with a wider blast radius than the file write above.
-    const denial = await denyMessage(apolloCaptured.before as (e: unknown) => Promise<void>, {
-      tool: 'pantheon_model',
-      sessionID: 'ses_v2_apollo_model',
-      agent: 'apollo',
-    })
-    assert.ok(denial !== null, 'pantheon_model must be denied in a read-only session')
-    assert.match(denial, /READ-ONLY/)
-    assert.match(denial, /pantheon_model/)
-  })
-
   test('a read-only apollo session is DENIED pantheon_host_automations through the V2 registration path', async () => {
     // The host automations tool is only registered when the host automation
     // API exists, but its sync/import actions write .pantheon/schedules.json
@@ -4018,7 +3982,7 @@ async function main(): Promise<void> {
     const v2WriteTools = [...DEFAULT_BLOCKED_TOOLS].filter((tool) => registeredNames.has(tool))
     assert.deepEqual(
       v2WriteTools.sort(),
-      ['ast_rewrite', 'hashline_edit', 'pantheon_model', 'pantheon_worktree'],
+      ['ast_rewrite', 'hashline_edit'],
       'the V2 surface exposes mutating tools; all must be in the blocked set',
     )
     for (const tool of v2WriteTools) {

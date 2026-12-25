@@ -169,7 +169,7 @@ ou diretamente:
 
 ---
 
-## Receita 10: Conselho de Arquitetura, Deepwork Estratégico e Teamwork (`/pantheon`, `/pantheon-deepwork`, `/pantheon-teamwork`, `pantheon_worktree`)
+## Receita 10: Conselho de Arquitetura, Deepwork Estratégico e Teamwork (`/pantheon`, `/pantheon-deepwork`, `/pantheon-teamwork`)
 
 **Cenários:** Arbitrar trade-offs arquiteturais críticos ou executar refatorações multifase em worktrees isolados.
 
@@ -180,7 +180,7 @@ ou diretamente:
 
 **Prompt de Deepwork + Worktree:**
 ```text
-/pantheon-deepwork Migre a autenticação de sessões para refresh tokens rotativos usando isolamento via pantheon_worktree e checkpoints do Deepwork.
+/pantheon-deepwork Migre a autenticação de sessões para refresh tokens rotativos em worktrees isolados, com checkpoints do Deepwork.
 ```
 
 **Prompt de Teamwork:**
@@ -189,46 +189,42 @@ ou diretamente:
 ```
 
 **Como funciona:**
-- Tarefas paralelas são isoladas em `<project-parent>/.pantheon-worktrees/<repo>/<task>` por meio de `pantheon_worktree` e `ctx.worktree.transform`.
+- Tarefas paralelas são isoladas em `<project-parent>/.pantheon-worktrees/<repo>/<task>`.
 - Worktrees ligados compartilham automaticamente o `.pantheon/` do repositório principal (`PANTHEON_ISOLATE_WORKTREE_MEMORY=1` permite isolar por worktree).
 - Planos são salvos em `.pantheon/deepwork/<slug>/PLAN.md` e abrem diretamente pelos links clicáveis da Home e Sidebar.
 - **`/pantheon-teamwork`** (ou `/teamwork`) — um objetivo com partes independentes: entrevista quando algo não está claro, um plano no `pantheon_deepwork`, até quatro workers isolados em arquivos diferentes, uma revisão por branch e um merge que recusa commit sem revisão.
-- **Autorroteamento de comandos (apenas consultivo)** — o hook de prompt pode anexar uma sugestão de uma linha quando o pedido se encaixa claramente em um único domínio (ex.: `/pantheon-audit`, alias `/audit`); nunca despacha silenciosamente, pedidos ambíguos são abstidos, e os aliases curtos (`/teamwork`, `/audit`, `/focus`, `/forge`) resolvem para seus comandos canônicos. Desative todas as sugestões em runtime com `PANTHEON_COMMAND_AUTOSUGGEST=0` (`0`/`false`/`off`/`no`). Invocações slash incrementam um contador de uso limitado em memória apenas pelo nome canônico (`/teamwork` conta como `/pantheon-teamwork`; argumentos e texto do prompt nunca são registrados, e nada é persistido).
+- **Autorroteamento de comandos (apenas consultivo)** — o hook de prompt pode anexar uma sugestão de uma linha quando o pedido se encaixa claramente em um único domínio (ex.: `/pantheon-audit`, alias `/audit`); nunca despacha silenciosamente, pedidos ambíguos são abstidos, e os aliases curtos (`/teamwork`, `/audit`, `/forge`) resolvem para seus comandos canônicos. Desative todas as sugestões em runtime com `PANTHEON_COMMAND_AUTOSUGGEST=0` (`0`/`false`/`off`/`no`). Invocações slash incrementam um contador de uso limitado em memória apenas pelo nome canônico (`/teamwork` conta como `/pantheon-teamwork`; argumentos e texto do prompt nunca são registrados, e nada é persistido).
 
 ---
 
-## Receita 11: Memória Persistente, Foco e Federação Cross-Repo (`/pantheon-focus`, `/pantheon-optimize --consolidate`)
+## Receita 11: Memória Persistente e Federação Cross-Repo (`/pantheon-optimize --consolidate`)
 
 **Cenário:** Preservar metas entre compactações de contexto e consultar decisões salvas em repositórios pares.
 
 **Comandos e Ferramentas:**
-- **`/pantheon-focus`** (ou `/focus`) — consultar ou atualizar metas duráveis da sessão (`goal_create`, `goal_get`, `goal_update`, `goal_done`).
+- **`/goal <objetivo>`** — comando do próprio OpenCode: mantém a sessão trabalhando até cumprir o objetivo.
 - **`/pantheon-optimize --consolidate`** — delegar para `@iris` compactar, deduplicar e consolidar entradas no banco `node:sqlite` FTS5 local.
 - **`memory_search` federado** — configure `PANTHEON_FEDERATED_REPOS` ou `~/.pantheon/federation.json` para que `memory_search(federated=true)` pesquise bancos `.pantheon/memory/memory.db` de outros repositórios em modo estritamente somente leitura.
 - **Busca semântica (opcional)** — encontra entradas sem nenhuma palavra em comum com a consulta. Ela envia o texto das memórias a um provedor, por isso fica desligada até você definir duas variáveis: veja [Memória](../MEMORY.md#embeddings-opcional).
 
 ---
 
-## Receita 12: Especialistas Sob Medida, Modelos e Limpeza (`/pantheon-forge`, `/pantheon-model`, `/pantheon-optimize`)
+## Receita 12: Especialistas Sob Medida, Modelos e Limpeza (`/pantheon-forge`, `/pantheon-optimize`)
 
 **Cenário:** Adaptar agentes à stack exata do projeto (`Node`, `Python`, `Rust`, `Go`), ajustar modelos por agente ou limpar artefatos antigos.
 
 **Comandos:**
 - **`/pantheon-forge`** (ou `/forge`) — executa `detect_stack` (`package.json`, `pyproject.toml`, `requirements.txt`, `Cargo.toml`, `go.mod`) e cria agentes customizados em `.opencode/agents/` via `pantheon_agent_forge`.
-- **`/pantheon-model`** — prefira a aba **Preset** de `/pantheon-settings` para sugestões ou a ferramenta `pantheon_model` para consultar o catálogo completo.
+- **`/pantheon-settings` → Modelos** — escolhe o modelo de cada agente neste projeto.
 - **`/pantheon-optimize`** — analisa e remove artefatos Deepwork antigos, worktrees órfãos, excessos de contexto e memórias duplicadas (`--consolidate`).
 
-**Escolha de modelo no V2.** Peça ao Brontes para executar `pantheon_model` com cada entrada separadamente. A primeira mostra o catálogo do OpenCode. Na segunda, substitua o exemplo pelo ID e pela variante que o host informou.
+**Um modelo fora da lista.** Rode `opencode models` para ver tudo o que o seu host oferece e defina-o no `opencode.json`:
 
 ```json
-{ "action": "catalog" }
+{ "agents": { "aphrodite": { "model": "lab/team/community-v1:Q4_K_M" } } }
 ```
 
-```json
-{ "action": "set", "agent": "aphrodite", "model": "lab/team/community-v1:Q4_K_M", "effort": "customFast" }
-```
-
-Omita `effort` se o modelo não tiver variantes. Recarregue a configuração do projeto e confira com `action: "status"`. Para desfazer, use `action: "reset"` com o mesmo agente e recarregue. O status mostra a configuração salva. Consulte a [validação da rota](../../ROUTE-VALIDATION.md) para confirmar a disponibilidade antes do envio.
+Recarregue a configuração para aplicar. Consulte a [validação da rota](../../ROUTE-VALIDATION.md) para confirmar a disponibilidade antes do envio.
 
 ---
 
@@ -300,5 +296,5 @@ PANTHEON_NON_INTERACTIVE=1 opencode run --standalone --format json --auto \
 
 | Superfície | Comandos |
 |---|---|
-| **Comandos de Servidor** | `/pantheon`, `/pantheon-deepwork`, `/pantheon-teamwork`, `/pantheon-audit`, `/pantheon-focus`, `/pantheon-forge`, `/pantheon-model`, `/pantheon-optimize`, `/pantheon-vision` |
+| **Comandos de Servidor** | `/pantheon`, `/pantheon-deepwork`, `/pantheon-teamwork`, `/pantheon-audit`, `/pantheon-forge`, `/pantheon-optimize`, `/pantheon-vision` |
 | **Comandos TUI** | `/pantheon-cockpit`, `/pantheon-artifacts`, `/pantheon-todo`, `/pantheon-settings` |

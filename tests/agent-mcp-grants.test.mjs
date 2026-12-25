@@ -69,14 +69,7 @@ const EXPECTED_AGENT_MCP_GRANTS = {
   },
   zeus: {
     'pantheon-memory': ['memory_search'],
-    'pantheon-persistence': [
-      'context_get',
-      'context_save',
-      'goal_create',
-      'goal_done',
-      'goal_get',
-      'goal_update',
-    ],
+    'pantheon-persistence': ['context_get', 'context_save'],
     'pantheon-resources': 'all',
     'pantheon-vision': ['vision_describe'],
   },
@@ -87,6 +80,8 @@ const EXPECTED_AGENT_MCP_GRANTS = {
 const UNREACHABLE_BY_ANY_AGENT = {
   'pantheon-code-mode': ['approve_code_script'],
   'pantheon-memory': ['code_index'],
+  // Kept for external MCP clients; in OpenCode the host's own /goal does this.
+  'pantheon-persistence': ['goal_create', 'goal_done', 'goal_get', 'goal_update'],
 }
 
 const PYTHON_REGISTRATION_SCANNER = `

@@ -67,8 +67,7 @@ every prompt and appends a one-line advisory suggestion (e.g.
 `/pantheon-audit`, `/pantheon-deepwork`, `/pantheon`) when the prompt clearly
 fits a single domain; Zeus may then offer it in one line. Suggestions are
 never dispatched silently, ambiguous prompts abstain (nothing is appended),
-council intent still means `/pantheon`, and a `/pantheon-focus` pin is
-conversation-only and non-durable. Disable all suggestions at runtime with
+and council intent still means `/pantheon`. Disable all suggestions at runtime with
 `PANTHEON_COMMAND_AUTOSUGGEST=0` (`0`/`false`/`off`/`no`); the kill-switch is
 consulted in the prompt hook, so no suggestion line is appended while it is
 set. Slash-command invocations increment a bounded in-memory counter keyed
@@ -115,10 +114,9 @@ Cycling a row sets that agent's **project** override; cycling back to `none`
 resets it. The cycle offers `none`, the current override (if any), and the
 curated model list (the vision-model options sans `auto`). Cycling clears the previous effort variant.
 
-For the full OpenCode catalog, use `pantheon_model` with `action: "catalog"`.
-The list reflects the latest plugin setup. To go beyond the suggestions, use
-`action: "set"`, `agent`, `model` and optionally `effort` with the exact variant
-ID. V2 writes only to the project. Reload the configuration to apply the choice.
+To use a model outside the list, run `opencode models` to see the full catalog, then
+set it in `agents.<id>.model` of your `opencode.json`, or in `.pantheon/active-preset.json`
+with the exact variant ID. Reload the configuration to apply the choice.
 See [route validation](ROUTE-VALIDATION.md).
 
 ![Pantheon Settings Preset tab](assets/tui/settings-preset.png)
@@ -288,8 +286,8 @@ The **Pantheon** button opens a window with six tabs: **Overview**, **Subagents*
   entries to the host automation API (`ctx.experimental.automation`) only when
   `create`, `list` and `delete` are callable; `update` is optional and checked
   before use. On hosts without the API the bridge is a no-op: no store writes,
-  no markers, no tool registered, no discovery log, and Pantheon's own
-  `src/pantheon/trigger-scheduler.ts` keeps its legacy behavior unchanged.
+  no markers, no tool registered, no discovery log, and the
+  schedules in the file do not run, because Pantheon has no scheduler of its own.
 - **Explicit invocation (no silent automation):** plugin setup constructs the
   bridge I/O-free and registers the `pantheon_host_automations` tool (action
   `status` default, `sync`, or `import`) only when the host automation API is
@@ -352,18 +350,11 @@ The **Pantheon** button opens a window with six tabs: **Overview**, **Subagents*
   command/tools. Pantheon logs only the discovery hint method list — never
   payloads or secrets. Do not place secrets in mirrored payloads unless the
   host automation store is an acceptable place for them.
-- **Single scheduling source of truth:** a mirrored entry (with
-  `hostAutomationId`) is skipped by Pantheon's own scheduler — no local
-  timer, no bus subscription, and `fire()` returns `skipped_mirrored`.
-  Non-mirrored entries keep the legacy timer behavior. A running
-  `TriggerScheduler` is notified after bridge writes and reloads the store
-  (`reloadFromStore()`, also run on `start()`), clearing timers/subscriptions
-  for newly mirrored entries; its persist re-reads disk and takes host mirror
-  markers (and disk-only entries) as authoritative, so a live scheduler never
-  double-fires a mirrored entry or clobbers markers. Safe ordering: sync/import
-  before starting the scheduler, or at any time while it runs (notification
-  reloads it); after editing `schedules.json` by hand, run a sync/notify or
-  restart the scheduler.
+- **OpenCode runs the schedules, not Pantheon.** An entry runs once it is
+  mirrored, which the `hostAutomationId` marker shows. One that was never synced
+  is only a line in the file. Run `sync` after editing `schedules.json` by hand.
+  Event triggers (`on`) that an earlier version accepted never ran; they stay in
+  the file, and `sync` reports them as `unsupported-trigger`.
 - **Timeout mapping:** an explicit `wallClockMs` on a Pantheon schedule is
   translated to the host action `timeout` duration string (for example
   `"90 seconds"`, or `"1.5 seconds"` for non-whole seconds), minimum 1 second.

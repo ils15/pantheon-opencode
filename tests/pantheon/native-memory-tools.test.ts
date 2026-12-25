@@ -103,7 +103,7 @@ test('native memory tools store, recall, search via FTS5, filter expired entries
   }
 })
 
-test('native persistence and goal tools save/load state and block path traversal', async () => {
+test('native persistence tools save/load state and block path traversal', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pantheon-native-persist-'))
   const prevHome = process.env.HOME
   const prevXdg = process.env.XDG_CONFIG_HOME
@@ -140,32 +140,6 @@ test('native persistence and goal tools save/load state and block path traversal
       ctx,
     )
     assert.equal(traversalRes.ok, false)
-
-    // Goal lifecycle
-    const created = await callTool(
-      tools,
-      'goal_create',
-      {
-        id: 'goal-1',
-        title: 'Migrate to native tools',
-        criteria: ['Zero Python deps'],
-      },
-      ctx,
-    )
-    assert.equal(created.ok, true)
-    assert.equal((created.goal as Record<string, unknown>).status, 'active')
-
-    const done = await callTool(
-      tools,
-      'goal_done',
-      {
-        id: 'goal-1',
-        summary: 'All native tools active',
-      },
-      ctx,
-    )
-    assert.equal(done.ok, true)
-    assert.equal((done.goal as Record<string, unknown>).status, 'completed')
   } finally {
     if (prevHome === undefined) delete process.env.HOME
     else process.env.HOME = prevHome
@@ -175,7 +149,7 @@ test('native persistence and goal tools save/load state and block path traversal
   }
 })
 
-test('worktree sessions share the main repository memory, checkpoints, and goals store', async () => {
+test('worktree sessions share the main repository memory store', async () => {
   const base = mkdtempSync(join(tmpdir(), 'pantheon-wt-mem-'))
   const mainRepo = join(base, 'repo')
   const worktreeDir = join(base, 'wt-task')
@@ -221,21 +195,6 @@ test('worktree sessions share the main repository memory, checkpoints, and goals
     )
     assert.equal(recalledFromWt.key, 'solo-rule')
     assert.equal(recalledFromWt.value, 'Share memory across worktrees')
-
-    await callTool(
-      wtTools,
-      'goal_create',
-      { id: 'wt-goal-1', title: 'Keep goals visible from main', criteria: ['Shared root'] },
-      { directory: worktreeDir, worktree: worktreeDir, sessionID: 'ses_wt' },
-    )
-    const goalFromMain = await callTool(
-      mainTools,
-      'goal_get',
-      { id: 'wt-goal-1' },
-      { directory: mainRepo, sessionID: 'ses_main' },
-    )
-    assert.equal(goalFromMain.id, 'wt-goal-1')
-    assert.equal(goalFromMain.title, 'Keep goals visible from main')
   } finally {
     if (prevHome === undefined) delete process.env.HOME
     else process.env.HOME = prevHome
