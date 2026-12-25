@@ -1,7 +1,7 @@
 /**
  * cockpit-state.ts — Pure selectors, Gantt renderers, Work Map topology, and
  * Gate Matrix aggregation for the TUI Mission Control Cockpit (`Overview`,
- * `Swarm`, `Flightdeck`).
+ * `Team`, `Flightdeck`).
  */
 
 import {
@@ -13,6 +13,7 @@ import {
   readFileSync,
   readSync,
   realpathSync,
+  statSync,
   writeFileSync,
 } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
@@ -50,7 +51,7 @@ export type {
   DeepworkTaskEntry,
 } from './deepwork-state.ts'
 
-export type CockpitTabId = 'overview' | 'swarm' | 'flightdeck'
+export type CockpitTabId = 'overview' | 'team' | 'flightdeck'
 
 export type BoardMessageTag =
   | 'claim'
@@ -389,7 +390,7 @@ export interface CockpitSnapshot {
     readonly artifactCounts: Readonly<Record<'all' | 'plan' | 'report' | 'adr', number>>
     readonly recentArtifacts: readonly CockpitRecentArtifact[]
   }
-  readonly swarm: {
+  readonly team: {
     readonly activeCount: number
     readonly completedCount: number
     readonly failedCount: number
@@ -500,13 +501,13 @@ export function formatTimelineAxis(
   return `${startLabel} ${(ascii ? '-' : '─').repeat(fill)} ${end}`
 }
 
-/** Longest stretch of history the swarm Gantt shows. Older children are
+/** Longest stretch of history the team timeline shows. Older children are
  *  clamped to the left edge so a days-old finished run cannot squeeze the live
  *  ones into a single cell. */
-export const SWARM_TIMELINE_WINDOW_MS = 30 * 60 * 1000
+export const TEAM_TIMELINE_WINDOW_MS = 30 * 60 * 1000
 
 /** One-line live activity of a child: `editing · a.ts, b.ts +1`. */
-export function formatSwarmActivity(activity: CockpitChildActivity | undefined): string {
+export function formatWorkerActivity(activity: CockpitChildActivity | undefined): string {
   if (!activity) return ''
   const head = activity.verb?.trim() || activity.tool?.trim() || ''
   const files = (activity.files ?? []).filter((f) => typeof f === 'string' && f.trim() !== '')
@@ -1065,7 +1066,7 @@ export function clearResolvedAlerts(
 
 export type AttentionJumpTarget =
   | { readonly kind: 'step'; readonly tab: 'flightdeck'; readonly stepKey: string }
-  | { readonly kind: 'session'; readonly tab: 'swarm'; readonly sessionID: string }
+  | { readonly kind: 'session'; readonly tab: 'team'; readonly sessionID: string }
   | { readonly kind: 'tab'; readonly tab: CockpitTabId }
 
 /** Determine where pressing Enter on an Attention Queue item should jump. */
@@ -1078,15 +1079,15 @@ export function resolveAttentionTarget(
   }
   const idMatch = /\(([^()\s]+)\)\s*$/.exec(item.detail)
   if (idMatch?.[1] && children.some((c) => c.id === idMatch[1])) {
-    return { kind: 'session', tab: 'swarm', sessionID: idMatch[1] }
+    return { kind: 'session', tab: 'team', sessionID: idMatch[1] }
   }
   const agentMatch = children.find((c) => c.agent === item.agent)
   if (agentMatch) {
-    return { kind: 'session', tab: 'swarm', sessionID: agentMatch.id }
+    return { kind: 'session', tab: 'team', sessionID: agentMatch.id }
   }
   return {
     kind: 'tab',
-    tab: item.category === 'decision' || item.category === 'review' ? 'flightdeck' : 'swarm',
+    tab: item.category === 'decision' || item.category === 'review' ? 'flightdeck' : 'team',
   }
 }
 
@@ -1122,6 +1123,53 @@ export function selectedIndex(keys: readonly string[], selection: RowSelection):
   return at >= 0 ? at : Math.max(0, Math.min(selection.index, keys.length - 1))
 }
 
+/** Room for the newest few hundred records of any log the cockpit shows. */
+const LOG_TAIL_BYTES = 1024 * 1024
+const FILE_CACHE_MAX = 32
+
+const fileCache = new Map<string, { readonly stamp: string; readonly value: unknown }>()
+
+/**
+ * Parse a file again only when it changed. The cockpit asks every 1.5 s while
+ * these files change far less often.
+ */
+function cachedByFile<T>(filePath: string, load: () => T, key = filePath): T {
+  const { ino, size, mtimeMs, ctimeMs } = statSync(filePath)
+  const stamp = `${ino}:${size}:${mtimeMs}:${ctimeMs}`
+  const hit = fileCache.get(key)
+  if (hit?.stamp === stamp) return hit.value as T
+  const value = load()
+  fileCache.delete(key)
+  if (fileCache.size >= FILE_CACHE_MAX) {
+    const oldest = fileCache.keys().next().value
+    if (oldest !== undefined) fileCache.delete(oldest)
+  }
+  fileCache.set(key, { stamp, value })
+  return value
+}
+
+/** Non-empty lines at the end of a log, without reading what came before. */
+function readLogTail(filePath: string): string[] {
+  const fd = openSync(filePath, 'r')
+  try {
+    const { size } = fstatSync(fd)
+    const start = Math.max(0, size - LOG_TAIL_BYTES)
+    const buffer = Buffer.alloc(size - start)
+    let filled = 0
+    while (filled < buffer.length) {
+      const bytes = readSync(fd, buffer, filled, buffer.length - filled, start + filled)
+      if (bytes <= 0) break
+      filled += bytes
+    }
+    const lines = buffer.subarray(0, filled).toString('utf8').split(/\r?\n/)
+    // The first line is cut in half unless the read began at the start of the file.
+    if (start > 0) lines.shift()
+    return lines.filter((line) => line.trim().length > 0)
+  } finally {
+    closeSync(fd)
+  }
+}
+
 function loadStepEntries(workspaceDir: string): StepLedgerLoad {
   // The runtime writes to the main checkout unless isolation is on. A ledger left in a worktree is stale.
   const root =
@@ -1131,63 +1179,67 @@ function loadStepEntries(workspaceDir: string): StepLedgerLoad {
   const ledgerPath = join(root, '.pantheon', 'ledger', 'step-ledger.json')
   if (!existsSync(ledgerPath)) return { entries: [], corrupt: false }
   try {
-    const parsed = JSON.parse(readFileSync(ledgerPath, 'utf8')) as {
-      steps?: Record<string, Record<string, unknown>>
-    }
-    const list = Object.values(parsed.steps ?? {})
-    const entries = list
-      .map((s) => ({
-        stepKey: String(s.stepKey ?? ''),
-        objective: String(s.objective ?? ''),
-        agent: String(s.agent ?? 'specialist'),
-        state: String(s.state ?? 'pending'),
-        ...(typeof s.taskType === 'string' ? { taskType: s.taskType } : {}),
-        mutatedCount: Array.isArray(s.mutatedFiles) ? s.mutatedFiles.length : 0,
-        ...(typeof s.hops === 'number' && Number.isFinite(s.hops) && s.hops >= 0
-          ? { hops: s.hops }
-          : {}),
-        ...(typeof s.tokensIn === 'number' || s.tokensIn === null ? { tokensIn: s.tokensIn } : {}),
-        ...(typeof s.tokensOut === 'number' || s.tokensOut === null
-          ? { tokensOut: s.tokensOut }
-          : {}),
-        ...(typeof s.verificationAttempts === 'number' &&
-        Number.isFinite(s.verificationAttempts) &&
-        s.verificationAttempts >= 0
-          ? { verificationAttempts: s.verificationAttempts }
-          : {}),
-        ...(typeof s.verificationFailures === 'number' &&
-        Number.isFinite(s.verificationFailures) &&
-        s.verificationFailures >= 0
-          ? { verificationFailures: s.verificationFailures }
-          : {}),
-        ...(typeof s.lastMutationAt === 'number' && Number.isFinite(s.lastMutationAt)
-          ? { lastMutationAt: s.lastMutationAt }
-          : s.lastMutationAt === null
-            ? { lastMutationAt: null }
-            : {}),
-        ...(typeof s.lastVerifiedAt === 'number' && Number.isFinite(s.lastVerifiedAt)
-          ? { lastVerifiedAt: s.lastVerifiedAt }
-          : s.lastVerifiedAt === null
-            ? { lastVerifiedAt: null }
-            : {}),
-        ...(typeof s.receiptId === 'string' ? { receiptId: s.receiptId } : {}),
-        hasBaselineTree: typeof s.baselineTree === 'string' && s.baselineTree.length === 40,
-        ...loadStepDependencyField(s, 'dependsOn'),
-        ...loadStepDependencyField(s, 'blockedBy'),
-        ...(typeof s.blockReason === 'string' && s.blockReason.trim()
-          ? { blockReason: s.blockReason.trim() }
-          : typeof s.cascadeReason === 'string' && s.cascadeReason.trim()
-            ? { blockReason: s.cascadeReason.trim() }
-            : {}),
-        updatedAt: String(s.updatedAt ?? ''),
-      }))
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    return { entries, corrupt: false }
+    return cachedByFile(ledgerPath, () => parseStepLedger(ledgerPath))
   } catch {
     // An unreadable ledger is NOT an empty ledger: surface it instead of
     // rendering "no steps", which hides a corrupt/partial write.
     return { entries: [], corrupt: true }
   }
+}
+
+function parseStepLedger(ledgerPath: string): StepLedgerLoad {
+  const parsed = JSON.parse(readFileSync(ledgerPath, 'utf8')) as {
+    steps?: Record<string, Record<string, unknown>>
+  }
+  const list = Object.values(parsed.steps ?? {})
+  const entries = list
+    .map((s) => ({
+      stepKey: String(s.stepKey ?? ''),
+      objective: String(s.objective ?? ''),
+      agent: String(s.agent ?? 'specialist'),
+      state: String(s.state ?? 'pending'),
+      ...(typeof s.taskType === 'string' ? { taskType: s.taskType } : {}),
+      mutatedCount: Array.isArray(s.mutatedFiles) ? s.mutatedFiles.length : 0,
+      ...(typeof s.hops === 'number' && Number.isFinite(s.hops) && s.hops >= 0
+        ? { hops: s.hops }
+        : {}),
+      ...(typeof s.tokensIn === 'number' || s.tokensIn === null ? { tokensIn: s.tokensIn } : {}),
+      ...(typeof s.tokensOut === 'number' || s.tokensOut === null
+        ? { tokensOut: s.tokensOut }
+        : {}),
+      ...(typeof s.verificationAttempts === 'number' &&
+      Number.isFinite(s.verificationAttempts) &&
+      s.verificationAttempts >= 0
+        ? { verificationAttempts: s.verificationAttempts }
+        : {}),
+      ...(typeof s.verificationFailures === 'number' &&
+      Number.isFinite(s.verificationFailures) &&
+      s.verificationFailures >= 0
+        ? { verificationFailures: s.verificationFailures }
+        : {}),
+      ...(typeof s.lastMutationAt === 'number' && Number.isFinite(s.lastMutationAt)
+        ? { lastMutationAt: s.lastMutationAt }
+        : s.lastMutationAt === null
+          ? { lastMutationAt: null }
+          : {}),
+      ...(typeof s.lastVerifiedAt === 'number' && Number.isFinite(s.lastVerifiedAt)
+        ? { lastVerifiedAt: s.lastVerifiedAt }
+        : s.lastVerifiedAt === null
+          ? { lastVerifiedAt: null }
+          : {}),
+      ...(typeof s.receiptId === 'string' ? { receiptId: s.receiptId } : {}),
+      hasBaselineTree: typeof s.baselineTree === 'string' && s.baselineTree.length === 40,
+      ...loadStepDependencyField(s, 'dependsOn'),
+      ...loadStepDependencyField(s, 'blockedBy'),
+      ...(typeof s.blockReason === 'string' && s.blockReason.trim()
+        ? { blockReason: s.blockReason.trim() }
+        : typeof s.cascadeReason === 'string' && s.cascadeReason.trim()
+          ? { blockReason: s.cascadeReason.trim() }
+          : {}),
+      updatedAt: String(s.updatedAt ?? ''),
+    }))
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  return { entries, corrupt: false }
 }
 
 function resolveSharedTelemetryRoot(workspaceDir: string): string {
@@ -1284,63 +1336,66 @@ function loadPersistedBoardMessages(workspaceDir: string): CockpitBoardMessage[]
     const root = resolveSharedTelemetryRoot(workspaceDir)
     const filePath = join(root, '.pantheon', 'board', 'messages.ndjson')
     if (!existsSync(filePath)) return []
-    const lines = readFileSync(filePath, 'utf8').split(/\r?\n/).filter(Boolean)
-    const out: CockpitBoardMessage[] = []
-    for (const line of lines.slice(-200)) {
-      try {
-        const parsed = JSON.parse(line) as Record<string, unknown>
-        if (
-          typeof parsed.seq !== 'number' ||
-          !Number.isFinite(parsed.seq) ||
-          typeof parsed.from !== 'string' ||
-          typeof parsed.body !== 'string'
-        ) {
-          continue
-        }
-        const tag =
-          typeof parsed.tag === 'string' && VALID_BOARD_TAGS.has(parsed.tag as BoardMessageTag)
-            ? (parsed.tag as BoardMessageTag)
-            : undefined
-        const ephemeral = parseEphemeralMeta(parsed.ephemeral)
-        out.push({
-          seq: parsed.seq,
-          timestamp: typeof parsed.timestamp === 'number' ? parsed.timestamp : 0,
-          channel:
-            typeof parsed.channel === 'string' && parsed.channel.trim()
-              ? parsed.channel.trim()
-              : 'swarm',
-          threadId:
-            typeof parsed.threadId === 'string' && parsed.threadId.trim()
-              ? parsed.threadId.trim()
-              : 'general',
-          from: parsed.from,
-          mentions: Array.isArray(parsed.mentions)
-            ? parsed.mentions.filter((m): m is string => typeof m === 'string')
-            : [],
-          body: parsed.body,
-          ...(typeof parsed.goal === 'string' && parsed.goal.trim()
-            ? { goal: parsed.goal.trim() }
-            : {}),
-          ...(typeof parsed.workstream === 'string' && parsed.workstream.trim()
-            ? { workstream: parsed.workstream.trim() }
-            : {}),
-          ...(typeof parsed.stepKey === 'string' && parsed.stepKey.trim()
-            ? { stepKey: parsed.stepKey.trim() }
-            : {}),
-          ...(typeof parsed.replyToSeq === 'number' && Number.isFinite(parsed.replyToSeq)
-            ? { replyToSeq: parsed.replyToSeq }
-            : {}),
-          ...(tag !== undefined ? { tag } : {}),
-          ...(ephemeral !== undefined ? { ephemeral } : {}),
-        })
-      } catch {
-        /* ignore malformed board message line */
-      }
-    }
-    return out
+    return cachedByFile(filePath, () => parseBoardMessages(readLogTail(filePath)))
   } catch {
     return []
   }
+}
+
+function parseBoardMessages(lines: readonly string[]): CockpitBoardMessage[] {
+  const out: CockpitBoardMessage[] = []
+  for (const line of lines.slice(-200)) {
+    try {
+      const parsed = JSON.parse(line) as Record<string, unknown>
+      if (
+        typeof parsed.seq !== 'number' ||
+        !Number.isFinite(parsed.seq) ||
+        typeof parsed.from !== 'string' ||
+        typeof parsed.body !== 'string'
+      ) {
+        continue
+      }
+      const tag =
+        typeof parsed.tag === 'string' && VALID_BOARD_TAGS.has(parsed.tag as BoardMessageTag)
+          ? (parsed.tag as BoardMessageTag)
+          : undefined
+      const ephemeral = parseEphemeralMeta(parsed.ephemeral)
+      out.push({
+        seq: parsed.seq,
+        timestamp: typeof parsed.timestamp === 'number' ? parsed.timestamp : 0,
+        channel:
+          typeof parsed.channel === 'string' && parsed.channel.trim()
+            ? parsed.channel.trim()
+            : 'swarm',
+        threadId:
+          typeof parsed.threadId === 'string' && parsed.threadId.trim()
+            ? parsed.threadId.trim()
+            : 'general',
+        from: parsed.from,
+        mentions: Array.isArray(parsed.mentions)
+          ? parsed.mentions.filter((m): m is string => typeof m === 'string')
+          : [],
+        body: parsed.body,
+        ...(typeof parsed.goal === 'string' && parsed.goal.trim()
+          ? { goal: parsed.goal.trim() }
+          : {}),
+        ...(typeof parsed.workstream === 'string' && parsed.workstream.trim()
+          ? { workstream: parsed.workstream.trim() }
+          : {}),
+        ...(typeof parsed.stepKey === 'string' && parsed.stepKey.trim()
+          ? { stepKey: parsed.stepKey.trim() }
+          : {}),
+        ...(typeof parsed.replyToSeq === 'number' && Number.isFinite(parsed.replyToSeq)
+          ? { replyToSeq: parsed.replyToSeq }
+          : {}),
+        ...(tag !== undefined ? { tag } : {}),
+        ...(ephemeral !== undefined ? { ephemeral } : {}),
+      })
+    } catch {
+      /* ignore malformed board message line */
+    }
+  }
+  return out
 }
 
 /**
@@ -1549,53 +1604,56 @@ function loadPersistedCockpitEvents(workspaceDir: string): CockpitLogEntry[] {
     const root = resolveSharedTelemetryRoot(workspaceDir)
     const filePath = join(root, '.pantheon', 'telemetry', 'cockpit-events.ndjson')
     if (!existsSync(filePath)) return []
-    const lines = readFileSync(filePath, 'utf8').split(/\r?\n/).filter(Boolean)
-    const out: CockpitLogEntry[] = []
-    for (const line of lines.slice(-80)) {
-      try {
-        const parsed = JSON.parse(line) as Partial<CockpitLogEntry>
-        if (typeof parsed.kind === 'string' && typeof parsed.detail === 'string') {
-          const attentionCategory =
-            typeof parsed.attentionCategory === 'string' &&
-            VALID_ATTENTION_CATEGORIES.has(parsed.attentionCategory)
-              ? parsed.attentionCategory
-              : undefined
-          out.push({
-            kind: parsed.kind,
-            timestamp: typeof parsed.timestamp === 'number' ? parsed.timestamp : Date.now(),
-            agent: typeof parsed.agent === 'string' ? parsed.agent : 'pantheon',
-            detail: parsed.detail,
-            severity:
-              parsed.severity === 'ok' || parsed.severity === 'warn' || parsed.severity === 'error'
-                ? parsed.severity
-                : 'info',
-            ...(typeof parsed.seq === 'number' && Number.isFinite(parsed.seq)
-              ? { seq: parsed.seq }
-              : {}),
-            ...(typeof parsed.threadId === 'string' && parsed.threadId
-              ? { threadId: parsed.threadId }
-              : {}),
-            ...(typeof parsed.stepKey === 'string' && parsed.stepKey
-              ? { stepKey: parsed.stepKey }
-              : {}),
-            ...(attentionCategory !== undefined ? { attentionCategory } : {}),
-            // Findings survive only when the persisted record carries them
-            // (today's writer flattens verdict+summary, so usually absent).
-            ...(() => {
-              const findings = parseReviewFindings((parsed as Record<string, unknown>).findings)
-              return findings.length > 0 ? { findings } : {}
-            })(),
-            ...extractReviewVerdictMeta(parsed as Record<string, unknown>),
-          })
-        }
-      } catch {
-        /* ignore malformed event line */
-      }
-    }
-    return out
+    return cachedByFile(filePath, () => parseCockpitEvents(readLogTail(filePath)))
   } catch {
     return []
   }
+}
+
+function parseCockpitEvents(lines: readonly string[]): CockpitLogEntry[] {
+  const out: CockpitLogEntry[] = []
+  for (const line of lines.slice(-80)) {
+    try {
+      const parsed = JSON.parse(line) as Partial<CockpitLogEntry>
+      if (typeof parsed.kind === 'string' && typeof parsed.detail === 'string') {
+        const attentionCategory =
+          typeof parsed.attentionCategory === 'string' &&
+          VALID_ATTENTION_CATEGORIES.has(parsed.attentionCategory)
+            ? parsed.attentionCategory
+            : undefined
+        out.push({
+          kind: parsed.kind,
+          timestamp: typeof parsed.timestamp === 'number' ? parsed.timestamp : Date.now(),
+          agent: typeof parsed.agent === 'string' ? parsed.agent : 'pantheon',
+          detail: parsed.detail,
+          severity:
+            parsed.severity === 'ok' || parsed.severity === 'warn' || parsed.severity === 'error'
+              ? parsed.severity
+              : 'info',
+          ...(typeof parsed.seq === 'number' && Number.isFinite(parsed.seq)
+            ? { seq: parsed.seq }
+            : {}),
+          ...(typeof parsed.threadId === 'string' && parsed.threadId
+            ? { threadId: parsed.threadId }
+            : {}),
+          ...(typeof parsed.stepKey === 'string' && parsed.stepKey
+            ? { stepKey: parsed.stepKey }
+            : {}),
+          ...(attentionCategory !== undefined ? { attentionCategory } : {}),
+          // Findings survive only when the persisted record carries them
+          // (today's writer flattens verdict+summary, so usually absent).
+          ...(() => {
+            const findings = parseReviewFindings((parsed as Record<string, unknown>).findings)
+            return findings.length > 0 ? { findings } : {}
+          })(),
+          ...extractReviewVerdictMeta(parsed as Record<string, unknown>),
+        })
+      }
+    } catch {
+      /* ignore malformed event line */
+    }
+  }
+  return out
 }
 
 // --- Waterfall spans (replica of server cockpit-events.ts readWaterfallSpans) ---
@@ -1677,58 +1735,63 @@ export function loadWaterfallProjection(
     const root = resolveSharedTelemetryRoot(workspaceDir)
     const filePath = join(root, '.pantheon', 'telemetry', 'waterfall.jsonl')
     if (!existsSync(filePath)) return empty
-    const lines = readFileSync(filePath, 'utf8')
-      .split(/\r?\n/)
-      .filter((line) => line.trim().length > 0)
-    if (lines.length === 0) return empty
-    const windowLines = lines.slice(
-      -Math.max(1, Math.min(WATERFALL_MAX_SPANS, Math.trunc(limit) || WATERFALL_MAX_SPANS)),
+    const max = Math.max(1, Math.min(WATERFALL_MAX_SPANS, Math.trunc(limit) || WATERFALL_MAX_SPANS))
+    return cachedByFile(
+      filePath,
+      () => {
+        const lines = readLogTail(filePath)
+        return lines.length === 0 ? empty : parseWaterfall(lines.slice(-max))
+      },
+      `${filePath}#${max}`,
     )
-    const spans: CockpitWaterfallSpan[] = []
-    let corruptLines = 0
-    for (const line of windowLines) {
-      try {
-        const parsed = JSON.parse(line) as Record<string, unknown>
-        if (
-          parsed.kind !== 'span' ||
-          !isWaterfallTraceId(parsed.traceId) ||
-          !isWaterfallSpanId(parsed.spanId) ||
-          typeof parsed.name !== 'string' ||
-          typeof parsed.traceparent !== 'string'
-        ) {
-          corruptLines += 1
-          continue
-        }
-        const attributes = isRecordValue(parsed.attributes)
-          ? sanitizeWaterfallAttributes(parsed.attributes)
-          : {}
-        const genAiName = attributes['gen_ai.operation.name']
-        spans.push({
-          name: parsed.name,
-          operationName: typeof genAiName === 'string' && genAiName ? genAiName : parsed.name,
-          traceId: parsed.traceId,
-          spanId: parsed.spanId,
-          ...(isWaterfallSpanId(parsed.parentSpanId) ? { parentSpanId: parsed.parentSpanId } : {}),
-          timestamp: typeof parsed.timestamp === 'number' ? parsed.timestamp : 0,
-          durationMs:
-            typeof parsed.durationMs === 'number' && Number.isFinite(parsed.durationMs)
-              ? parsed.durationMs
-              : 0,
-          status: parsed.status === 'error' ? 'error' : 'ok',
-          attributes,
-        })
-      } catch {
-        corruptLines += 1
-      }
-    }
-    return {
-      state: spans.length > 0 ? 'ok' : 'corrupt',
-      spans,
-      corruptLines,
-      scannedLines: windowLines.length,
-    }
   } catch {
     return { state: 'corrupt', spans: [], corruptLines: 1, scannedLines: 0 }
+  }
+}
+
+function parseWaterfall(windowLines: readonly string[]): CockpitWaterfallProjection {
+  const spans: CockpitWaterfallSpan[] = []
+  let corruptLines = 0
+  for (const line of windowLines) {
+    try {
+      const parsed = JSON.parse(line) as Record<string, unknown>
+      if (
+        parsed.kind !== 'span' ||
+        !isWaterfallTraceId(parsed.traceId) ||
+        !isWaterfallSpanId(parsed.spanId) ||
+        typeof parsed.name !== 'string' ||
+        typeof parsed.traceparent !== 'string'
+      ) {
+        corruptLines += 1
+        continue
+      }
+      const attributes = isRecordValue(parsed.attributes)
+        ? sanitizeWaterfallAttributes(parsed.attributes)
+        : {}
+      const genAiName = attributes['gen_ai.operation.name']
+      spans.push({
+        name: parsed.name,
+        operationName: typeof genAiName === 'string' && genAiName ? genAiName : parsed.name,
+        traceId: parsed.traceId,
+        spanId: parsed.spanId,
+        ...(isWaterfallSpanId(parsed.parentSpanId) ? { parentSpanId: parsed.parentSpanId } : {}),
+        timestamp: typeof parsed.timestamp === 'number' ? parsed.timestamp : 0,
+        durationMs:
+          typeof parsed.durationMs === 'number' && Number.isFinite(parsed.durationMs)
+            ? parsed.durationMs
+            : 0,
+        status: parsed.status === 'error' ? 'error' : 'ok',
+        attributes,
+      })
+    } catch {
+      corruptLines += 1
+    }
+  }
+  return {
+    state: spans.length > 0 ? 'ok' : 'corrupt',
+    spans,
+    corruptLines,
+    scannedLines: windowLines.length,
   }
 }
 
@@ -2382,10 +2445,10 @@ export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
   const maxMs = input.children.reduce((m, c) => Math.max(m, endOf(c)), 0)
   const safeMin = Number.isFinite(minMs) ? minMs : 0
   const safeMax = maxMs > safeMin ? maxMs : safeMin + 1000
-  const windowed = safeMax - safeMin > SWARM_TIMELINE_WINDOW_MS
-  const winMin = windowed ? safeMax - SWARM_TIMELINE_WINDOW_MS : safeMin
+  const windowed = safeMax - safeMin > TEAM_TIMELINE_WINDOW_MS
+  const winMin = windowed ? safeMax - TEAM_TIMELINE_WINDOW_MS : safeMin
 
-  const swarmRows = input.children.map((c) => ({
+  const teamRows = input.children.map((c) => ({
     ...c,
     durationSec: Math.max(0, Math.round((endOf(c) - c.startedAt) / 100) / 10),
     ganttBar: formatGanttBar(
@@ -2396,7 +2459,7 @@ export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
       24,
       ascii,
     ),
-    activityLine: c.status === 'running' ? formatSwarmActivity(c.activity) : '',
+    activityLine: c.status === 'running' ? formatWorkerActivity(c.activity) : '',
   }))
   const waitingCount = input.children.filter(
     (c) => c.status === 'running' && (c.attention === 'permission' || c.attention === 'question'),
@@ -2500,7 +2563,7 @@ export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
       artifactCounts,
       recentArtifacts,
     },
-    swarm: {
+    team: {
       activeCount: runningCount,
       completedCount,
       failedCount,
@@ -2513,7 +2576,7 @@ export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
         windowed ? 'now' : undefined,
         ascii,
       ),
-      rows: swarmRows,
+      rows: teamRows,
     },
     threads,
     interactions,
@@ -2580,22 +2643,22 @@ export function formatCockpitReplayArtifact(
     seqLines.push(`  ${cleanFrom}->>${cleanTarget}: #${edge.seq}${tagPart}${replyPart}`)
   }
 
-  for (const row of snapshot.swarm.rows.slice(0, 12)) {
+  for (const row of snapshot.team.rows.slice(0, 12)) {
     const cleanAgent = ensureParticipant(row.agent)
     seqLines.push(
       `  Zeus->>${cleanAgent}: ${row.kind} ($${row.cost.toFixed(3)}, ${row.durationSec}s)`,
     )
     seqLines.push(`  ${cleanAgent}-->>Zeus: ${row.status}`)
   }
-  if (interactionEdges.length === 0 && snapshot.swarm.rows.length === 0) {
+  if (interactionEdges.length === 0 && snapshot.team.rows.length === 0) {
     seqLines.push('  You->>Zeus: active session telemetry snapshot')
     seqLines.push('  Zeus-->>You: Flightdeck gate check')
   }
   seqLines.push('```')
 
   const ganttRows =
-    snapshot.swarm.rows.length > 0
-      ? snapshot.swarm.rows
+    snapshot.team.rows.length > 0
+      ? snapshot.team.rows
           .map(
             (r) =>
               `| \`@${r.agent}\` | ${r.status} | \`${r.ganttBar}\` | ${r.durationSec}s | $${r.cost.toFixed(4)} |`,
@@ -2685,7 +2748,7 @@ export function formatCockpitReplayArtifact(
     '',
     threadLines,
     '',
-    '## Swarm Concurrency Timeline',
+    '## Team timeline',
     '',
     '| Agent | Status | Gantt Window | Duration | Cost |',
     '|---|---|---|---|---|',

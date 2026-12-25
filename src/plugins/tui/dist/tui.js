@@ -356,29 +356,13 @@ const I18N = {
 			en: "Attention Queue",
 			pt: "Fila de Atenção"
 		},
-		noAttentionItems: {
-			en: "  (no pending attention items)",
-			pt: "  (nenhum item pendente de atenção)"
-		},
 		outcomeThreads: {
 			en: "Outcome Threads (Goal -> Threads -> Workstreams)",
 			pt: "Threads por Objetivo (Goal -> Threads -> Workstreams)"
 		},
-		noThreads: {
-			en: "  (no board threads recorded yet)",
-			pt: "  (nenhuma thread registrada no board ainda)"
-		},
 		workersGantt: {
 			en: "Workers & Concurrency Gantt",
 			pt: "Workers & Linha do Tempo Gantt"
-		},
-		noSubagents: {
-			en: "No subagent delegations recorded in this session yet.",
-			pt: "Nenhum subagente registrado nesta sessão ainda."
-		},
-		tokenMeter: {
-			en: "Token Meter & Context",
-			pt: "Medidor de Tokens & Contexto"
 		},
 		runtimeSurfaces: {
 			en: "Runtime Surfaces & Health",
@@ -396,33 +380,9 @@ const I18N = {
 			en: "General",
 			pt: "Geral"
 		},
-		catDecision: {
-			en: "DECISION",
-			pt: "DECISÃO"
-		},
-		catFailure: {
-			en: "FAILURE",
-			pt: "FALHA"
-		},
-		catReview: {
-			en: "REVIEW",
-			pt: "REVISÃO"
-		},
-		catStuck: {
-			en: "STUCK",
-			pt: "TRAVADO"
-		},
-		catQuota: {
-			en: "QUOTA",
-			pt: "COTA"
-		},
 		interactionGraph: {
 			en: "@mention Interaction Graph",
 			pt: "Grafo de Interações (@mention)"
-		},
-		noInteractions: {
-			en: "  (no @mention edges recorded yet)",
-			pt: "  (nenhuma interação @mention registrada ainda)"
 		},
 		auditTitle: {
 			en: "AUDIT",
@@ -5762,7 +5722,7 @@ function listDeepworkPlans(dir, opts) {
 /**
 * cockpit-state.ts — Pure selectors, Gantt renderers, Work Map topology, and
 * Gate Matrix aggregation for the TUI Mission Control Cockpit (`Overview`,
-* `Swarm`, `Flightdeck`).
+* `Team`, `Flightdeck`).
 */
 /** True when `NO_COLOR` is set to a non-empty value (https://no-color.org/). */
 function isNoColorEnv$1(env = process.env) {
@@ -5814,12 +5774,12 @@ function formatTimelineAxis(spanSec, width = 24, startLabel = "0s", endLabel, as
 	const fill = Math.max(1, width - [...startLabel].length - 2 - [...end].length);
 	return `${startLabel} ${(ascii ? "-" : "─").repeat(fill)} ${end}`;
 }
-/** Longest stretch of history the swarm Gantt shows. Older children are
+/** Longest stretch of history the team timeline shows. Older children are
 *  clamped to the left edge so a days-old finished run cannot squeeze the live
 *  ones into a single cell. */
-const SWARM_TIMELINE_WINDOW_MS = 18e5;
+const TEAM_TIMELINE_WINDOW_MS = 18e5;
 /** One-line live activity of a child: `editing · a.ts, b.ts +1`. */
-function formatSwarmActivity(activity) {
+function formatWorkerActivity(activity) {
 	if (!activity) return "";
 	const head = activity.verb?.trim() || activity.tool?.trim() || "";
 	const files = (activity.files ?? []).filter((f) => typeof f === "string" && f.trim() !== "");
@@ -6257,18 +6217,18 @@ function resolveAttentionTarget(item, children) {
 	const idMatch = /\(([^()\s]+)\)\s*$/.exec(item.detail);
 	if (idMatch?.[1] && children.some((c) => c.id === idMatch[1])) return {
 		kind: "session",
-		tab: "swarm",
+		tab: "team",
 		sessionID: idMatch[1]
 	};
 	const agentMatch = children.find((c) => c.agent === item.agent);
 	if (agentMatch) return {
 		kind: "session",
-		tab: "swarm",
+		tab: "team",
 		sessionID: agentMatch.id
 	};
 	return {
 		kind: "tab",
-		tab: item.category === "decision" || item.category === "review" ? "flightdeck" : "swarm"
+		tab: item.category === "decision" || item.category === "review" ? "flightdeck" : "team"
 	};
 }
 function loadStepDependencyField(step, field) {
@@ -6286,6 +6246,51 @@ function selectedIndex(keys, selection) {
 	const at = selection.key === void 0 ? -1 : keys.indexOf(selection.key);
 	return at >= 0 ? at : Math.max(0, Math.min(selection.index, keys.length - 1));
 }
+/** Room for the newest few hundred records of any log the cockpit shows. */
+const LOG_TAIL_BYTES = 1048576;
+const FILE_CACHE_MAX = 32;
+const fileCache = /* @__PURE__ */ new Map();
+/**
+* Parse a file again only when it changed. The cockpit asks every 1.5 s while
+* these files change far less often.
+*/
+function cachedByFile(filePath, load, key = filePath) {
+	const { ino, size, mtimeMs, ctimeMs } = statSync(filePath);
+	const stamp = `${ino}:${size}:${mtimeMs}:${ctimeMs}`;
+	const hit = fileCache.get(key);
+	if (hit?.stamp === stamp) return hit.value;
+	const value = load();
+	fileCache.delete(key);
+	if (fileCache.size >= FILE_CACHE_MAX) {
+		const oldest = fileCache.keys().next().value;
+		if (oldest !== void 0) fileCache.delete(oldest);
+	}
+	fileCache.set(key, {
+		stamp,
+		value
+	});
+	return value;
+}
+/** Non-empty lines at the end of a log, without reading what came before. */
+function readLogTail(filePath) {
+	const fd = openSync(filePath, "r");
+	try {
+		const { size } = fstatSync(fd);
+		const start = Math.max(0, size - LOG_TAIL_BYTES);
+		const buffer = Buffer.alloc(size - start);
+		let filled = 0;
+		while (filled < buffer.length) {
+			const bytes = readSync(fd, buffer, filled, buffer.length - filled, start + filled);
+			if (bytes <= 0) break;
+			filled += bytes;
+		}
+		const lines = buffer.subarray(0, filled).toString("utf8").split(/\r?\n/);
+		if (start > 0) lines.shift();
+		return lines.filter((line) => line.trim().length > 0);
+	} finally {
+		closeSync(fd);
+	}
+}
 function loadStepEntries(workspaceDir) {
 	const root = process.env.PANTHEON_ISOLATE_WORKTREE_MEMORY === "1" ? workspaceDir : resolveSharedTelemetryRoot(workspaceDir);
 	const ledgerPath = join(root, ".pantheon", "ledger", "step-ledger.json");
@@ -6294,37 +6299,40 @@ function loadStepEntries(workspaceDir) {
 		corrupt: false
 	};
 	try {
-		const parsed = JSON.parse(readFileSync(ledgerPath, "utf8"));
-		return {
-			entries: Object.values(parsed.steps ?? {}).map((s) => ({
-				stepKey: String(s.stepKey ?? ""),
-				objective: String(s.objective ?? ""),
-				agent: String(s.agent ?? "specialist"),
-				state: String(s.state ?? "pending"),
-				...typeof s.taskType === "string" ? { taskType: s.taskType } : {},
-				mutatedCount: Array.isArray(s.mutatedFiles) ? s.mutatedFiles.length : 0,
-				...typeof s.hops === "number" && Number.isFinite(s.hops) && s.hops >= 0 ? { hops: s.hops } : {},
-				...typeof s.tokensIn === "number" || s.tokensIn === null ? { tokensIn: s.tokensIn } : {},
-				...typeof s.tokensOut === "number" || s.tokensOut === null ? { tokensOut: s.tokensOut } : {},
-				...typeof s.verificationAttempts === "number" && Number.isFinite(s.verificationAttempts) && s.verificationAttempts >= 0 ? { verificationAttempts: s.verificationAttempts } : {},
-				...typeof s.verificationFailures === "number" && Number.isFinite(s.verificationFailures) && s.verificationFailures >= 0 ? { verificationFailures: s.verificationFailures } : {},
-				...typeof s.lastMutationAt === "number" && Number.isFinite(s.lastMutationAt) ? { lastMutationAt: s.lastMutationAt } : s.lastMutationAt === null ? { lastMutationAt: null } : {},
-				...typeof s.lastVerifiedAt === "number" && Number.isFinite(s.lastVerifiedAt) ? { lastVerifiedAt: s.lastVerifiedAt } : s.lastVerifiedAt === null ? { lastVerifiedAt: null } : {},
-				...typeof s.receiptId === "string" ? { receiptId: s.receiptId } : {},
-				hasBaselineTree: typeof s.baselineTree === "string" && s.baselineTree.length === 40,
-				...loadStepDependencyField(s, "dependsOn"),
-				...loadStepDependencyField(s, "blockedBy"),
-				...typeof s.blockReason === "string" && s.blockReason.trim() ? { blockReason: s.blockReason.trim() } : typeof s.cascadeReason === "string" && s.cascadeReason.trim() ? { blockReason: s.cascadeReason.trim() } : {},
-				updatedAt: String(s.updatedAt ?? "")
-			})).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
-			corrupt: false
-		};
+		return cachedByFile(ledgerPath, () => parseStepLedger(ledgerPath));
 	} catch {
 		return {
 			entries: [],
 			corrupt: true
 		};
 	}
+}
+function parseStepLedger(ledgerPath) {
+	const parsed = JSON.parse(readFileSync(ledgerPath, "utf8"));
+	return {
+		entries: Object.values(parsed.steps ?? {}).map((s) => ({
+			stepKey: String(s.stepKey ?? ""),
+			objective: String(s.objective ?? ""),
+			agent: String(s.agent ?? "specialist"),
+			state: String(s.state ?? "pending"),
+			...typeof s.taskType === "string" ? { taskType: s.taskType } : {},
+			mutatedCount: Array.isArray(s.mutatedFiles) ? s.mutatedFiles.length : 0,
+			...typeof s.hops === "number" && Number.isFinite(s.hops) && s.hops >= 0 ? { hops: s.hops } : {},
+			...typeof s.tokensIn === "number" || s.tokensIn === null ? { tokensIn: s.tokensIn } : {},
+			...typeof s.tokensOut === "number" || s.tokensOut === null ? { tokensOut: s.tokensOut } : {},
+			...typeof s.verificationAttempts === "number" && Number.isFinite(s.verificationAttempts) && s.verificationAttempts >= 0 ? { verificationAttempts: s.verificationAttempts } : {},
+			...typeof s.verificationFailures === "number" && Number.isFinite(s.verificationFailures) && s.verificationFailures >= 0 ? { verificationFailures: s.verificationFailures } : {},
+			...typeof s.lastMutationAt === "number" && Number.isFinite(s.lastMutationAt) ? { lastMutationAt: s.lastMutationAt } : s.lastMutationAt === null ? { lastMutationAt: null } : {},
+			...typeof s.lastVerifiedAt === "number" && Number.isFinite(s.lastVerifiedAt) ? { lastVerifiedAt: s.lastVerifiedAt } : s.lastVerifiedAt === null ? { lastVerifiedAt: null } : {},
+			...typeof s.receiptId === "string" ? { receiptId: s.receiptId } : {},
+			hasBaselineTree: typeof s.baselineTree === "string" && s.baselineTree.length === 40,
+			...loadStepDependencyField(s, "dependsOn"),
+			...loadStepDependencyField(s, "blockedBy"),
+			...typeof s.blockReason === "string" && s.blockReason.trim() ? { blockReason: s.blockReason.trim() } : typeof s.cascadeReason === "string" && s.cascadeReason.trim() ? { blockReason: s.cascadeReason.trim() } : {},
+			updatedAt: String(s.updatedAt ?? "")
+		})).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+		corrupt: false
+	};
 }
 function resolveSharedTelemetryRoot(workspaceDir) {
 	try {
@@ -6399,33 +6407,35 @@ function loadPersistedBoardMessages(workspaceDir) {
 		const root = resolveSharedTelemetryRoot(workspaceDir);
 		const filePath = join(root, ".pantheon", "board", "messages.ndjson");
 		if (!existsSync(filePath)) return [];
-		const lines = readFileSync(filePath, "utf8").split(/\r?\n/).filter(Boolean);
-		const out = [];
-		for (const line of lines.slice(-200)) try {
-			const parsed = JSON.parse(line);
-			if (typeof parsed.seq !== "number" || !Number.isFinite(parsed.seq) || typeof parsed.from !== "string" || typeof parsed.body !== "string") continue;
-			const tag = typeof parsed.tag === "string" && VALID_BOARD_TAGS.has(parsed.tag) ? parsed.tag : void 0;
-			const ephemeral = parseEphemeralMeta(parsed.ephemeral);
-			out.push({
-				seq: parsed.seq,
-				timestamp: typeof parsed.timestamp === "number" ? parsed.timestamp : 0,
-				channel: typeof parsed.channel === "string" && parsed.channel.trim() ? parsed.channel.trim() : "swarm",
-				threadId: typeof parsed.threadId === "string" && parsed.threadId.trim() ? parsed.threadId.trim() : "general",
-				from: parsed.from,
-				mentions: Array.isArray(parsed.mentions) ? parsed.mentions.filter((m) => typeof m === "string") : [],
-				body: parsed.body,
-				...typeof parsed.goal === "string" && parsed.goal.trim() ? { goal: parsed.goal.trim() } : {},
-				...typeof parsed.workstream === "string" && parsed.workstream.trim() ? { workstream: parsed.workstream.trim() } : {},
-				...typeof parsed.stepKey === "string" && parsed.stepKey.trim() ? { stepKey: parsed.stepKey.trim() } : {},
-				...typeof parsed.replyToSeq === "number" && Number.isFinite(parsed.replyToSeq) ? { replyToSeq: parsed.replyToSeq } : {},
-				...tag !== void 0 ? { tag } : {},
-				...ephemeral !== void 0 ? { ephemeral } : {}
-			});
-		} catch {}
-		return out;
+		return cachedByFile(filePath, () => parseBoardMessages(readLogTail(filePath)));
 	} catch {
 		return [];
 	}
+}
+function parseBoardMessages(lines) {
+	const out = [];
+	for (const line of lines.slice(-200)) try {
+		const parsed = JSON.parse(line);
+		if (typeof parsed.seq !== "number" || !Number.isFinite(parsed.seq) || typeof parsed.from !== "string" || typeof parsed.body !== "string") continue;
+		const tag = typeof parsed.tag === "string" && VALID_BOARD_TAGS.has(parsed.tag) ? parsed.tag : void 0;
+		const ephemeral = parseEphemeralMeta(parsed.ephemeral);
+		out.push({
+			seq: parsed.seq,
+			timestamp: typeof parsed.timestamp === "number" ? parsed.timestamp : 0,
+			channel: typeof parsed.channel === "string" && parsed.channel.trim() ? parsed.channel.trim() : "swarm",
+			threadId: typeof parsed.threadId === "string" && parsed.threadId.trim() ? parsed.threadId.trim() : "general",
+			from: parsed.from,
+			mentions: Array.isArray(parsed.mentions) ? parsed.mentions.filter((m) => typeof m === "string") : [],
+			body: parsed.body,
+			...typeof parsed.goal === "string" && parsed.goal.trim() ? { goal: parsed.goal.trim() } : {},
+			...typeof parsed.workstream === "string" && parsed.workstream.trim() ? { workstream: parsed.workstream.trim() } : {},
+			...typeof parsed.stepKey === "string" && parsed.stepKey.trim() ? { stepKey: parsed.stepKey.trim() } : {},
+			...typeof parsed.replyToSeq === "number" && Number.isFinite(parsed.replyToSeq) ? { replyToSeq: parsed.replyToSeq } : {},
+			...tag !== void 0 ? { tag } : {},
+			...ephemeral !== void 0 ? { ephemeral } : {}
+		});
+	} catch {}
+	return out;
 }
 /**
 * Validate persisted review findings — replica of the server
@@ -6575,34 +6585,36 @@ function loadPersistedCockpitEvents(workspaceDir) {
 		const root = resolveSharedTelemetryRoot(workspaceDir);
 		const filePath = join(root, ".pantheon", "telemetry", "cockpit-events.ndjson");
 		if (!existsSync(filePath)) return [];
-		const lines = readFileSync(filePath, "utf8").split(/\r?\n/).filter(Boolean);
-		const out = [];
-		for (const line of lines.slice(-80)) try {
-			const parsed = JSON.parse(line);
-			if (typeof parsed.kind === "string" && typeof parsed.detail === "string") {
-				const attentionCategory = typeof parsed.attentionCategory === "string" && VALID_ATTENTION_CATEGORIES.has(parsed.attentionCategory) ? parsed.attentionCategory : void 0;
-				out.push({
-					kind: parsed.kind,
-					timestamp: typeof parsed.timestamp === "number" ? parsed.timestamp : Date.now(),
-					agent: typeof parsed.agent === "string" ? parsed.agent : "pantheon",
-					detail: parsed.detail,
-					severity: parsed.severity === "ok" || parsed.severity === "warn" || parsed.severity === "error" ? parsed.severity : "info",
-					...typeof parsed.seq === "number" && Number.isFinite(parsed.seq) ? { seq: parsed.seq } : {},
-					...typeof parsed.threadId === "string" && parsed.threadId ? { threadId: parsed.threadId } : {},
-					...typeof parsed.stepKey === "string" && parsed.stepKey ? { stepKey: parsed.stepKey } : {},
-					...attentionCategory !== void 0 ? { attentionCategory } : {},
-					...(() => {
-						const findings = parseReviewFindings(parsed.findings);
-						return findings.length > 0 ? { findings } : {};
-					})(),
-					...extractReviewVerdictMeta(parsed)
-				});
-			}
-		} catch {}
-		return out;
+		return cachedByFile(filePath, () => parseCockpitEvents(readLogTail(filePath)));
 	} catch {
 		return [];
 	}
+}
+function parseCockpitEvents(lines) {
+	const out = [];
+	for (const line of lines.slice(-80)) try {
+		const parsed = JSON.parse(line);
+		if (typeof parsed.kind === "string" && typeof parsed.detail === "string") {
+			const attentionCategory = typeof parsed.attentionCategory === "string" && VALID_ATTENTION_CATEGORIES.has(parsed.attentionCategory) ? parsed.attentionCategory : void 0;
+			out.push({
+				kind: parsed.kind,
+				timestamp: typeof parsed.timestamp === "number" ? parsed.timestamp : Date.now(),
+				agent: typeof parsed.agent === "string" ? parsed.agent : "pantheon",
+				detail: parsed.detail,
+				severity: parsed.severity === "ok" || parsed.severity === "warn" || parsed.severity === "error" ? parsed.severity : "info",
+				...typeof parsed.seq === "number" && Number.isFinite(parsed.seq) ? { seq: parsed.seq } : {},
+				...typeof parsed.threadId === "string" && parsed.threadId ? { threadId: parsed.threadId } : {},
+				...typeof parsed.stepKey === "string" && parsed.stepKey ? { stepKey: parsed.stepKey } : {},
+				...attentionCategory !== void 0 ? { attentionCategory } : {},
+				...(() => {
+					const findings = parseReviewFindings(parsed.findings);
+					return findings.length > 0 ? { findings } : {};
+				})(),
+				...extractReviewVerdictMeta(parsed)
+			});
+		}
+	} catch {}
+	return out;
 }
 const WATERFALL_TRACE_ID_RE = /^[0-9a-f]{32}$/;
 const WATERFALL_SPAN_ID_RE = /^[0-9a-f]{16}$/;
@@ -6647,39 +6659,11 @@ function loadWaterfallProjection(workspaceDir, limit = 100) {
 		const root = resolveSharedTelemetryRoot(workspaceDir);
 		const filePath = join(root, ".pantheon", "telemetry", "waterfall.jsonl");
 		if (!existsSync(filePath)) return empty;
-		const lines = readFileSync(filePath, "utf8").split(/\r?\n/).filter((line) => line.trim().length > 0);
-		if (lines.length === 0) return empty;
-		const windowLines = lines.slice(-Math.max(1, Math.min(100, Math.trunc(limit) || 100)));
-		const spans = [];
-		let corruptLines = 0;
-		for (const line of windowLines) try {
-			const parsed = JSON.parse(line);
-			if (parsed.kind !== "span" || !isWaterfallTraceId(parsed.traceId) || !isWaterfallSpanId(parsed.spanId) || typeof parsed.name !== "string" || typeof parsed.traceparent !== "string") {
-				corruptLines += 1;
-				continue;
-			}
-			const attributes = isRecordValue(parsed.attributes) ? sanitizeWaterfallAttributes(parsed.attributes) : {};
-			const genAiName = attributes["gen_ai.operation.name"];
-			spans.push({
-				name: parsed.name,
-				operationName: typeof genAiName === "string" && genAiName ? genAiName : parsed.name,
-				traceId: parsed.traceId,
-				spanId: parsed.spanId,
-				...isWaterfallSpanId(parsed.parentSpanId) ? { parentSpanId: parsed.parentSpanId } : {},
-				timestamp: typeof parsed.timestamp === "number" ? parsed.timestamp : 0,
-				durationMs: typeof parsed.durationMs === "number" && Number.isFinite(parsed.durationMs) ? parsed.durationMs : 0,
-				status: parsed.status === "error" ? "error" : "ok",
-				attributes
-			});
-		} catch {
-			corruptLines += 1;
-		}
-		return {
-			state: spans.length > 0 ? "ok" : "corrupt",
-			spans,
-			corruptLines,
-			scannedLines: windowLines.length
-		};
+		const max = Math.max(1, Math.min(100, Math.trunc(limit) || 100));
+		return cachedByFile(filePath, () => {
+			const lines = readLogTail(filePath);
+			return lines.length === 0 ? empty : parseWaterfall(lines.slice(-max));
+		}, `${filePath}#${max}`);
 	} catch {
 		return {
 			state: "corrupt",
@@ -6688,6 +6672,38 @@ function loadWaterfallProjection(workspaceDir, limit = 100) {
 			scannedLines: 0
 		};
 	}
+}
+function parseWaterfall(windowLines) {
+	const spans = [];
+	let corruptLines = 0;
+	for (const line of windowLines) try {
+		const parsed = JSON.parse(line);
+		if (parsed.kind !== "span" || !isWaterfallTraceId(parsed.traceId) || !isWaterfallSpanId(parsed.spanId) || typeof parsed.name !== "string" || typeof parsed.traceparent !== "string") {
+			corruptLines += 1;
+			continue;
+		}
+		const attributes = isRecordValue(parsed.attributes) ? sanitizeWaterfallAttributes(parsed.attributes) : {};
+		const genAiName = attributes["gen_ai.operation.name"];
+		spans.push({
+			name: parsed.name,
+			operationName: typeof genAiName === "string" && genAiName ? genAiName : parsed.name,
+			traceId: parsed.traceId,
+			spanId: parsed.spanId,
+			...isWaterfallSpanId(parsed.parentSpanId) ? { parentSpanId: parsed.parentSpanId } : {},
+			timestamp: typeof parsed.timestamp === "number" ? parsed.timestamp : 0,
+			durationMs: typeof parsed.durationMs === "number" && Number.isFinite(parsed.durationMs) ? parsed.durationMs : 0,
+			status: parsed.status === "error" ? "error" : "ok",
+			attributes
+		});
+	} catch {
+		corruptLines += 1;
+	}
+	return {
+		state: spans.length > 0 ? "ok" : "corrupt",
+		spans,
+		corruptLines,
+		scannedLines: windowLines.length
+	};
 }
 function buildOutcomeThreads(messages, isPt) {
 	if (messages.length === 0) return {
@@ -7082,13 +7098,13 @@ function buildCockpitSnapshot(input) {
 	const maxMs = input.children.reduce((m, c) => Math.max(m, endOf(c)), 0);
 	const safeMin = Number.isFinite(minMs) ? minMs : 0;
 	const safeMax = maxMs > safeMin ? maxMs : safeMin + 1e3;
-	const windowed = safeMax - safeMin > SWARM_TIMELINE_WINDOW_MS;
-	const winMin = windowed ? safeMax - SWARM_TIMELINE_WINDOW_MS : safeMin;
-	const swarmRows = input.children.map((c) => ({
+	const windowed = safeMax - safeMin > TEAM_TIMELINE_WINDOW_MS;
+	const winMin = windowed ? safeMax - TEAM_TIMELINE_WINDOW_MS : safeMin;
+	const teamRows = input.children.map((c) => ({
 		...c,
 		durationSec: Math.max(0, Math.round((endOf(c) - c.startedAt) / 100) / 10),
 		ganttBar: formatGanttBar(Math.max(c.startedAt, winMin), Math.max(Math.max(c.startedAt, winMin) + 1, endOf(c)), winMin, safeMax, 24, ascii),
-		activityLine: c.status === "running" ? formatSwarmActivity(c.activity) : ""
+		activityLine: c.status === "running" ? formatWorkerActivity(c.activity) : ""
 	}));
 	const waitingCount = input.children.filter((c) => c.status === "running" && (c.attention === "permission" || c.attention === "question")).length;
 	const artifactCounts = {
@@ -7163,14 +7179,14 @@ function buildCockpitSnapshot(input) {
 			artifactCounts,
 			recentArtifacts
 		},
-		swarm: {
+		team: {
 			activeCount: runningCount,
 			completedCount,
 			failedCount,
 			waitingCount,
 			totalCost: childCost,
 			timelineAxis: formatTimelineAxis((safeMax - winMin) / 1e3, 24, windowed ? "-30m" : "0s", windowed ? "now" : void 0, ascii),
-			rows: swarmRows
+			rows: teamRows
 		},
 		threads,
 		interactions,
@@ -7224,17 +7240,17 @@ function formatCockpitReplayArtifact(snapshot, now = /* @__PURE__ */ new Date())
 		const replyPart = edge.replyToSeq !== void 0 ? ` (re:#${edge.replyToSeq})` : "";
 		seqLines.push(`  ${cleanFrom}->>${cleanTarget}: #${edge.seq}${tagPart}${replyPart}`);
 	}
-	for (const row of snapshot.swarm.rows.slice(0, 12)) {
+	for (const row of snapshot.team.rows.slice(0, 12)) {
 		const cleanAgent = ensureParticipant(row.agent);
 		seqLines.push(`  Zeus->>${cleanAgent}: ${row.kind} ($${row.cost.toFixed(3)}, ${row.durationSec}s)`);
 		seqLines.push(`  ${cleanAgent}-->>Zeus: ${row.status}`);
 	}
-	if (interactionEdges.length === 0 && snapshot.swarm.rows.length === 0) {
+	if (interactionEdges.length === 0 && snapshot.team.rows.length === 0) {
 		seqLines.push("  You->>Zeus: active session telemetry snapshot");
 		seqLines.push("  Zeus-->>You: Flightdeck gate check");
 	}
 	seqLines.push("```");
-	const ganttRows = snapshot.swarm.rows.length > 0 ? snapshot.swarm.rows.map((r) => `| \`@${r.agent}\` | ${r.status} | \`${r.ganttBar}\` | ${r.durationSec}s | $${r.cost.toFixed(4)} |`).join("\n") : "| _none_ | — | `░░░░░░░░░░░░` | 0s | $0.0000 |";
+	const ganttRows = snapshot.team.rows.length > 0 ? snapshot.team.rows.map((r) => `| \`@${r.agent}\` | ${r.status} | \`${r.ganttBar}\` | ${r.durationSec}s | $${r.cost.toFixed(4)} |`).join("\n") : "| _none_ | — | `░░░░░░░░░░░░` | 0s | $0.0000 |";
 	const stepLines = snapshot.flightdeck.stepsCorrupt ? "- **⚠ `step-ledger.json` is unreadable (corrupt)** — step state is unknown, not empty. Inspect `.pantheon/ledger/` (`*.corrupt.<ts>` quarantine or a manual repair)." : snapshot.flightdeck.steps.length > 0 ? snapshot.flightdeck.steps.map((s) => `- **${s.stepKey}** (\`${s.state}\`, \`@${s.agent}\`) — ${s.objective}`).join("\n") : "- No step-ledger entries recorded.";
 	const eventLines = snapshot.flightdeck.logs.length > 0 ? snapshot.flightdeck.logs.map((e) => `- \`[${e.kind}]\` **@${e.agent}**: ${e.detail}`).join("\n") : "- No semantic bus events recorded.";
 	const attentionLines = snapshot.attention.length > 0 ? snapshot.attention.map((a) => {
@@ -7276,7 +7292,7 @@ function formatCockpitReplayArtifact(snapshot, now = /* @__PURE__ */ new Date())
 			"",
 			threadLines,
 			"",
-			"## Swarm Concurrency Timeline",
+			"## Team timeline",
 			"",
 			"| Agent | Status | Gantt Window | Duration | Cost |",
 			"|---|---|---|---|---|",
@@ -8150,7 +8166,7 @@ function AttentionPanel(props) {
 							const selected = () => props.firstRow !== void 0 && row() === props.selectedRow();
 							const resolved = () => isAttentionItemResolved(item, {
 								steps: props.snapshot().flightdeck.steps,
-								children: props.snapshot().swarm.rows
+								children: props.snapshot().team.rows
 							});
 							const agent = `@${item.agent}`;
 							const tone = () => resolved() ? props.ui.muted() : item.category === "failure" ? props.ui.error() : props.ui.warning();
@@ -8253,7 +8269,7 @@ function OverviewPage(props) {
 	const leftWidth = () => panelWidth(props, wide() ? .6 : 1);
 	const rightWidth = () => panelWidth(props, wide() ? .4 : 1);
 	const overview = () => props.snapshot().overview;
-	const running = () => props.snapshot().swarm.rows.filter((row) => row.status === "running");
+	const running = () => props.snapshot().team.rows.filter((row) => row.status === "running");
 	const issues = () => overview().surfaces.filter((s) => /^(missing|ausente|unreadable|ilegível)/.test(s.status));
 	const steps = () => props.snapshot().flightdeck;
 	return createComponent(Columns, {
@@ -8269,7 +8285,7 @@ function OverviewPage(props) {
 				get note() {
 					return props.isPt() ? "2 abrir" : "2 open";
 				},
-				onNoteClick: () => props.setTab("swarm")
+				onNoteClick: () => props.setTab("team")
 			})), createComponent(Panel, {
 				get ui() {
 					return props.ui;
@@ -8280,7 +8296,7 @@ function OverviewPage(props) {
 				get note() {
 					return props.isPt() ? "2 equipe" : "2 team";
 				},
-				onNoteClick: () => props.setTab("swarm"),
+				onNoteClick: () => props.setTab("team"),
 				get children() {
 					return createComponent(Show, {
 						get when() {
@@ -8665,7 +8681,7 @@ function TeamPage(props) {
 	const clip = clipper(props);
 	const wide = () => props.cols() >= WIDE_COLS;
 	const width = () => panelWidth(props);
-	const team = () => props.snapshot().swarm;
+	const team = () => props.snapshot().team;
 	const timeline = createMemo(() => {
 		const rows = team().rows;
 		const to = Math.max(...rows.map((r) => r.status === "running" ? r.startedAt + r.durationSec * 1e3 : r.updatedAt));
@@ -9442,7 +9458,7 @@ const TABS = [
 		pt: "Visão geral"
 	},
 	{
-		id: "swarm",
+		id: "team",
 		en: "Team",
 		pt: "Equipe"
 	},
@@ -9502,7 +9518,7 @@ function CockpitView(props) {
 	const [selection, setSelection] = createSignal({ index: 0 });
 	const [showDetail, setShowDetail] = createSignal(false);
 	/** Subagent view mode on Team tab: flat Gantt list vs nested tree + execution waves. */
-	const [swarmView, setSwarmView] = createSignal("flat");
+	const [teamView, setTeamView] = createSignal("flat");
 	/** Slug of the expanded Deepwork plan (click or press `d` to cycle/expand/collapse). */
 	const [expandedDeepwork, setExpandedDeepwork] = createSignal(null);
 	/** Attention item keys cleared after resolving (#605). Active unresolved alerts are never cleared. */
@@ -9529,14 +9545,14 @@ function CockpitView(props) {
 	const innerWidth = () => Math.max(20, Math.min(120, cols() - 4));
 	const footerHint = () => {
 		const pt = isPt();
-		const team = tab() === "swarm";
+		const team = tab() === "team";
 		const steps = tab() === "flightdeck";
 		const hints = [
 			pt ? "esc sair" : "esc close",
 			pt ? "1-3 telas" : "1-3 pages",
 			pt ? `${sym("↑↓", "jk")} mover` : `${sym("↑↓", "jk")} move`,
 			tab() === "overview" ? pt ? "enter abrir documento" : "enter open document" : pt ? "enter detalhes" : "enter details",
-			...team && snapshot().swarm.waitingCount > 0 ? [pt ? "w responder quem espera" : "w answer who waits"] : [],
+			...team && snapshot().team.waitingCount > 0 ? [pt ? "w responder quem espera" : "w answer who waits"] : [],
 			...team ? [pt ? "o abrir conversa" : "o open session"] : [],
 			...team ? [pt ? "t árvore" : "t tree"] : [],
 			...steps ? [pt ? "d plano" : "d plan", pt ? "v diagnóstico" : "v diagnostics"] : [],
@@ -9577,15 +9593,15 @@ function CockpitView(props) {
 	});
 	const resolvedAttentionCount = createMemo(() => visibleAttention().filter((item) => isAttentionItemResolved(item, {
 		steps: snapshot().flightdeck.steps,
-		children: snapshot().swarm.rows
+		children: snapshot().team.rows
 	})).length);
-	const swarmTree = createMemo(() => buildSubagentTree(snapshot().swarm.rows, { ascii: noColor() }));
+	const teamTree = createMemo(() => buildSubagentTree(snapshot().team.rows, { ascii: noColor() }));
 	/** Ids of the rows the arrows can reach on this tab, in drawn order. */
 	const rowKeys = () => {
 		const snap = snapshot();
-		if (tab() === "swarm") {
-			const workerCount = swarmView() === "tree" ? Math.min(40, swarmTree().flat.length) : Math.min(40, snap.swarm.rows.length);
-			const workerKeys = swarmView() === "tree" ? swarmTree().flat.slice(0, workerCount).map((node) => node.entry.id) : snap.swarm.rows.slice(0, workerCount).map((r) => r.id);
+		if (tab() === "team") {
+			const workerCount = teamView() === "tree" ? Math.min(40, teamTree().flat.length) : Math.min(40, snap.team.rows.length);
+			const workerKeys = teamView() === "tree" ? teamTree().flat.slice(0, workerCount).map((node) => node.entry.id) : snap.team.rows.slice(0, workerCount).map((r) => r.id);
 			const attnKeys = visibleAttention().slice(0, 6).map((item) => `attn:${attentionItemKey(item)}`);
 			return [...workerKeys, ...attnKeys];
 		}
@@ -9602,7 +9618,7 @@ function CockpitView(props) {
 		if (rowKeys()[index] !== selection().key) setSelectedRow(index);
 	});
 	const jumpToAttentionItem = (item) => {
-		const target = resolveAttentionTarget(item, snapshot().swarm.rows);
+		const target = resolveAttentionTarget(item, snapshot().team.rows);
 		if (target.kind === "step") {
 			cockpitController?.setTab("flightdeck");
 			const idx = snapshot().flightdeck.steps.findIndex((s) => s.stepKey === target.stepKey);
@@ -9638,11 +9654,11 @@ function CockpitView(props) {
 			scroll: (pages) => scrollRef?.scrollBy?.(pages, "viewport"),
 			scrollTo: (edge) => scrollRef?.scrollTo?.(edge === "top" ? 0 : Number.MAX_SAFE_INTEGER),
 			openWorker: () => {
-				const row = tab() === "swarm" ? snapshot().swarm.rows[selectedRow()] : void 0;
+				const row = tab() === "team" ? snapshot().team.rows[selectedRow()] : void 0;
 				if (row) cockpitProviders.openSession?.(row.id);
 			},
 			openWaiting: () => {
-				const row = snapshot().swarm.rows.find((r) => r.attention === "permission" || r.attention === "question");
+				const row = snapshot().team.rows.find((r) => r.attention === "permission" || r.attention === "question");
 				if (row) cockpitProviders.openSession?.(row.id);
 			},
 			nextTab: () => {
@@ -9669,7 +9685,7 @@ function CockpitView(props) {
 					cockpitController?.openArtifacts();
 					return;
 				}
-				if (tab() === "swarm") {
+				if (tab() === "team") {
 					const selKey = rowKeys()[selectedRow()];
 					if (selKey?.startsWith("attn:")) {
 						const targetKey = selKey.slice(5);
@@ -9683,7 +9699,7 @@ function CockpitView(props) {
 				setShowDetail((v) => !v);
 			},
 			toggleTreeView: () => {
-				setSwarmView((v) => v === "flat" ? "tree" : "flat");
+				setTeamView((v) => v === "flat" ? "tree" : "flat");
 				setSelection({ index: 0 });
 			},
 			toggleDeepwork: () => {
@@ -9712,7 +9728,7 @@ function CockpitView(props) {
 			clearResolved: () => {
 				const result = clearResolvedAlerts(visibleAttention(), {
 					steps: snapshot().flightdeck.steps,
-					children: snapshot().swarm.rows
+					children: snapshot().team.rows
 				});
 				if (result.clearedKeys.length === 0) {
 					setAlertNotice(isPt() ? "0 alertas resolvidos" : "0 resolved alerts");
@@ -9762,8 +9778,8 @@ function CockpitView(props) {
 		};
 	};
 	const tabBadge = (id) => {
-		if (id === "swarm") {
-			const { activeCount } = snapshot().swarm;
+		if (id === "team") {
+			const { activeCount } = snapshot().team;
 			return activeCount > 0 ? ` ${activeCount}` : "";
 		}
 		if (id === "flightdeck") {
@@ -9890,12 +9906,12 @@ function CockpitView(props) {
 		}), null);
 		insert(_el$0, createComponent(Show, {
 			get when() {
-				return tab() === "swarm";
+				return tab() === "team";
 			},
 			get children() {
 				return createComponent(TeamPage, mergeProps(page, {
-					tree: swarmTree,
-					treeView: () => swarmView() === "tree",
+					tree: teamTree,
+					treeView: () => teamView() === "tree",
 					toggleTree: () => cockpitController?.toggleTreeView(),
 					notice: alertNotice,
 					resolvedCount: resolvedAttentionCount,
@@ -10016,7 +10032,7 @@ function setupPantheonCockpit(context, resolveCwd, providers = {}) {
 			title: "Team tab",
 			bind: "2",
 			run: () => {
-				cockpitController?.setTab("swarm");
+				cockpitController?.setTab("team");
 			}
 		},
 		{
@@ -17305,11 +17321,6 @@ function formatSidebarUpdateBadge(currentVersion, availableVersion, isPt, maxCel
 	if (!raw) return null;
 	return clipToCellWidth(formatStatusGlyph(raw, ascii), maxCells);
 }
-/** Single-line active plan label clamped to `maxCells` so it never wraps a trailing glyph. */
-function formatSidebarActivePlan(title, isPt, maxCells = 28, ascii = false) {
-	const prefix = formatStatusGlyph(isPt ? "▸ Plano: " : "▸ Plan: ", ascii);
-	return `${prefix}${clipToCellWidth(title, Math.max(1, maxCells - cellWidth(prefix)))}`;
-}
 /** Concise command hints that fit gracefully on narrow 50-col terminals (#605). */
 function formatHomeCommandHints(isPt, columns) {
 	if (typeof columns === "number" && Number.isFinite(columns) && columns < 80) return isPt ? "/cockpit · /artifacts · /todo · /settings" : "/cockpit · /artifacts · /todo · /settings";
@@ -18326,28 +18337,6 @@ function sidebarMoneyLines(label, value) {
 	const gap = 28 - cellWidth(label) - cellWidth(value);
 	return gap >= 1 ? [`${label}${" ".repeat(gap)}${value}`] : [...sidebarTextLines(label), ...sidebarTextLines(value)];
 }
-/** Keep the existing OpenCode periods together when possible. */
-function contextSpendLines(value) {
-	const match = /^(.*\S)\s+(<?\$\S+)$/.exec(value);
-	return match?.[1] && match[2] && cellWidth(value) <= 28 ? sidebarMoneyLines(match[1], match[2]) : sidebarTextLines(value);
-}
-/** Keep ordinary rows aligned; give oversized values their own lines. */
-function modelUsageRowLines(row) {
-	const single = modelUsageRowText(row);
-	if (cellWidth(single) <= 28) return [single];
-	return [
-		...sidebarTextLines(row.model),
-		...sidebarTextLines(`Tokens ${row.tokens}`),
-		...sidebarTextLines(`USD ${row.cost}`)
-	];
-}
-/** Muted aggregate line for the models beyond the cap (`… +2  $0.03`). Null
-*  when every model fits. Pure. */
-function hiddenModelUsageText(hidden, hiddenCost) {
-	if (!Number.isFinite(hidden) || hidden <= 0) return null;
-	const cost = formatUsageCost(hiddenCost);
-	return cost === null ? `… +${hidden}` : `… +${hidden}  ${cost}`;
-}
 /** Bucket for a session the host published without an agent id. */
 const UNKNOWN_AGENT = "?";
 /** Agent key of a session or message: the trimmed id when it is a non-empty
@@ -18538,11 +18527,6 @@ function ceilingTodoItems(items, maxVisible = 6) {
 		visible,
 		hidden: Math.max(0, ordered.length - visible.length)
 	};
-}
-/** Overflow line (`… +3`); null when every item fits. Pure. */
-function hiddenTodoText(hidden) {
-	if (!Number.isFinite(hidden) || hidden <= 0) return null;
-	return `… +${Math.round(hidden)}`;
 }
 /** Narrow a `VcsFileStatus["status"]` value read off a loose payload. */
 function isGitChangeStatus(value) {
@@ -19246,7 +19230,7 @@ function agentFromChildTitle(title) {
 	const mention = /@([a-zA-Z0-9_-]+)/.exec(title);
 	return mention?.[1] ? mention[1].toLowerCase() : null;
 }
-/** Cockpit Swarm rows from the same collector the sidebar and Dispatch panel
+/** Cockpit team rows from the same collector the sidebar and Dispatch panel
 *  use, including the task description, live activity and attention flags. */
 function collectCockpitChildren(context, sessionID) {
 	const now = Date.now();
@@ -21193,7 +21177,7 @@ function SidebarInner(props) {
 		get actions() {
 			return {
 				cockpit: () => openPantheonCockpit(context, resolveSidebarCwd(context)),
-				team: () => openPantheonCockpit(context, resolveSidebarCwd(context), "swarm"),
+				team: () => openPantheonCockpit(context, resolveSidebarCwd(context), "team"),
 				history: () => openDispatchPanel(context),
 				updates: () => void openPantheonSettings(context, { initialTab: "updates" }),
 				compact: compact.run,
@@ -21877,6 +21861,6 @@ const plugin = Plugin.define({
 		return cleanup;
 	}
 });
-export { CONTEXT_BAR_CELLS, CONTEXT_BAR_EMPTY_CELL, CONTEXT_BAR_FILLED_CELL, DELEGATION_CHILD_STATUS_GRACE_MS, DISPATCH_AGENT_CEILING, DISPATCH_AGENT_WIDTH, DISPATCH_COST_WIDTH, DISPATCH_COUNT_WIDTH, DISPATCH_DONE_MARKER, DISPATCH_DURATION_WIDTH, DISPATCH_GROUP_COST_WIDTH, DISPATCH_KIND_ORIGIN_LABELS, DISPATCH_MAX_LINES, DISPATCH_MAX_WIDTH, DISPATCH_MIN_AGENT_WIDTH, DISPATCH_MODEL_WIDTH, DISPATCH_PANEL_AGENT_WIDTH, DISPATCH_PANEL_COMMANDS, DISPATCH_PANEL_COST_WIDTH, DISPATCH_PANEL_DASH, DISPATCH_PANEL_DURATION_WIDTH, DISPATCH_PANEL_EMPTY_TEXT, DISPATCH_PANEL_FULLSCREEN_BADGE, DISPATCH_PANEL_HEADER_MARKER, DISPATCH_PANEL_KIND_WIDTH, DISPATCH_PANEL_MIN_AGENT_WIDTH, DISPATCH_PANEL_NAME, DISPATCH_PANEL_PAGE_SIZE, DISPATCH_PANEL_RULE_CHAR, DISPATCH_PANEL_SELECTION_GUTTER, DISPATCH_PANEL_SELECTION_MARKER, DISPATCH_PANEL_TITLE_WIDTH, DISPATCH_PANEL_TOAST, DISPATCH_PANEL_WIDE_MIN_WIDTH, DISPATCH_RUNNING_CEILING, GIT_ARROW_DOWN, GIT_ARROW_UP, GIT_CHANGES_DEBOUNCE_MS, GIT_CLI_DEBOUNCE_MS, GIT_CLI_MAX_BUFFER, GIT_CLI_MIN_INTERVAL_MS, GIT_CLI_TIMEOUT_MS, HEADER_MAX_WIDTH, MODEL_USAGE_COST_WIDTH, MODEL_USAGE_DEBOUNCE_MS, MODEL_USAGE_MESSAGE_LIMIT, MODEL_USAGE_MODEL_WIDTH, MODEL_USAGE_SESSION_LIMIT, MODEL_USAGE_TOKEN_WIDTH, MODEL_USAGE_VISIBLE_CEILING, PRESET_MARKER, RUNNING_JOBS_CEILING, SIDEBAR_REFRESH_EVENTS, SIDEBAR_WAITING_LABEL, SPEND_30D_LABEL, SPEND_30D_MS, SPEND_LINE_SEPARATOR, SPEND_PROBE_TOLERANCE_MS, SPEND_PROBE_WINDOW_MS, SPEND_REFRESH_DEBOUNCE_MS, SPEND_TODAY_LABEL, TODO_TEXT_WIDTH, TODO_VISIBLE_CEILING, UNKNOWN_AGENT, agentKey, buildDispatchBlock, cacheHitPercent, cacheHitRate, ceilingModelUsage, ceilingTodoItems, cellWidth, childAgentRowText, classifyDispatchKind, classifyToolPart, clipToCellWidth, collectChildAgentUsage, collectCockpitChildren, collectCockpitTelemetry, collectDispatch, collectModelUsage, collectSubagentCalls, collectWarmupTargets, completedSummaryText, computeContextUsage, computeSubagentSpend, contextBar, contextBarFilled, contextBlockRows, contextPerformanceLine, contextSpendLine, contextSpendLines, contextUsageTone, countGitChanges, countSessionCompactions, countToolCalls, countUserTurns, createDispatchPanelModel, createFooterModel, createSidebarModel, plugin as default, defaultGitExec, delegationStateFromOutcome, delegationStateFromStatus, detectDelegationCompletions, dispatchAgentText, dispatchElapsed, dispatchHeaderSummary, dispatchKindFromAgent, dispatchKindFromPrefix, dispatchKindSuffix, dispatchModelText, dispatchPanelCell, dispatchPanelDetail, dispatchPanelFooter, dispatchPanelHeader, dispatchPanelKeymapLayer, dispatchPanelLayout, dispatchPanelMarker, dispatchPanelRangeText, dispatchPanelRowText, dispatchPanelRows, dispatchPanelRule, dispatchPanelTitle, dispatchPanelWindow, dispatchTokenLine, dispatchTokens, dispatchTotalCost, enrichDispatchEntries, extractChildActivity, extractCompactionInfo, extractTokenAnatomy, failedSuffixText, formatCompactionBadge, formatContextWindow, formatDispatchCost, formatDispatchDuration, formatGitChanges, formatGitSnapshot, formatHomeCommandHints, formatPromptFooterText, formatRunningJobLine, formatRunningJobsSummary, formatSidebarActivePlan, formatSidebarUpdateBadge, formatSpendUSD, formatSpent, formatStatusGlyph, formatSubagentSpendLine, formatTokenAnatomyLine, formatTokenAnatomySplit, formatTokenCount, formatToolCallLine, formatToolDomainLine, formatTurnCostLine, formatTurnCostUSD, formatTurnsBadge, formatUsageCost, formatUsageTokens, gitProbeAllowed, hiddenChildAgentsText, hiddenModelUsageText, hiddenTodoText, isNoColorEnv, isTodoStatus, isValidSessionID, lastAssistantWithTokens, latestTodoItems, latestTurnCost, messageTokensTotal, modelRefID, modelUsageRowLines, modelUsageRowText, modelUsageRows, navigateToSession, normalizeSessionStats, normalizeTokenCounters, openDispatchPanel, openTodoPanel, orderDispatchEntries, orderTodoItems, padCell, parseGitAheadBehind, parseGitStatusPorcelain, parsePresetOverrides, parseTodoItems, performDispatchPanelAction, presetFromEnv, presetHeaderLine, providerIDFromModels, providerIDFromRef, readGitSnapshot, readRunningJobs, resetSpendUnit, resolveActiveModelRef, resolveActivePresetForTui, resolveContextLimit, resolveGateStatus, resolveModelContextSnapshot, resolvePromptHints, resolveThemeIsLight, resolvedSpendUnit, runDispatchPanelCommand, runningChildRowText, shortModelID, shortSessionID, sidebarMoneyLines, sidebarPlaceholder, sidebarTextLines, spendWindows, spinnerFrame, startOfLocalDay, statsCost, statsRangeMatches, summarizeToolDomains, toDelegationView, toDispatchEntry, todoRowText, todoTone, transcriptWindow, truncateLabel, turnTokensPerSecond, withBlockSpacers };
+export { CONTEXT_BAR_CELLS, CONTEXT_BAR_EMPTY_CELL, CONTEXT_BAR_FILLED_CELL, DELEGATION_CHILD_STATUS_GRACE_MS, DISPATCH_AGENT_CEILING, DISPATCH_AGENT_WIDTH, DISPATCH_COST_WIDTH, DISPATCH_COUNT_WIDTH, DISPATCH_DONE_MARKER, DISPATCH_DURATION_WIDTH, DISPATCH_GROUP_COST_WIDTH, DISPATCH_KIND_ORIGIN_LABELS, DISPATCH_MAX_LINES, DISPATCH_MAX_WIDTH, DISPATCH_MIN_AGENT_WIDTH, DISPATCH_MODEL_WIDTH, DISPATCH_PANEL_AGENT_WIDTH, DISPATCH_PANEL_COMMANDS, DISPATCH_PANEL_COST_WIDTH, DISPATCH_PANEL_DASH, DISPATCH_PANEL_DURATION_WIDTH, DISPATCH_PANEL_EMPTY_TEXT, DISPATCH_PANEL_FULLSCREEN_BADGE, DISPATCH_PANEL_HEADER_MARKER, DISPATCH_PANEL_KIND_WIDTH, DISPATCH_PANEL_MIN_AGENT_WIDTH, DISPATCH_PANEL_NAME, DISPATCH_PANEL_PAGE_SIZE, DISPATCH_PANEL_RULE_CHAR, DISPATCH_PANEL_SELECTION_GUTTER, DISPATCH_PANEL_SELECTION_MARKER, DISPATCH_PANEL_TITLE_WIDTH, DISPATCH_PANEL_TOAST, DISPATCH_PANEL_WIDE_MIN_WIDTH, DISPATCH_RUNNING_CEILING, GIT_ARROW_DOWN, GIT_ARROW_UP, GIT_CHANGES_DEBOUNCE_MS, GIT_CLI_DEBOUNCE_MS, GIT_CLI_MAX_BUFFER, GIT_CLI_MIN_INTERVAL_MS, GIT_CLI_TIMEOUT_MS, HEADER_MAX_WIDTH, MODEL_USAGE_COST_WIDTH, MODEL_USAGE_DEBOUNCE_MS, MODEL_USAGE_MESSAGE_LIMIT, MODEL_USAGE_MODEL_WIDTH, MODEL_USAGE_SESSION_LIMIT, MODEL_USAGE_TOKEN_WIDTH, MODEL_USAGE_VISIBLE_CEILING, PRESET_MARKER, RUNNING_JOBS_CEILING, SIDEBAR_REFRESH_EVENTS, SIDEBAR_WAITING_LABEL, SPEND_30D_LABEL, SPEND_30D_MS, SPEND_LINE_SEPARATOR, SPEND_PROBE_TOLERANCE_MS, SPEND_PROBE_WINDOW_MS, SPEND_REFRESH_DEBOUNCE_MS, SPEND_TODAY_LABEL, TODO_TEXT_WIDTH, TODO_VISIBLE_CEILING, UNKNOWN_AGENT, agentKey, buildDispatchBlock, cacheHitPercent, cacheHitRate, ceilingModelUsage, ceilingTodoItems, cellWidth, childAgentRowText, classifyDispatchKind, classifyToolPart, clipToCellWidth, collectChildAgentUsage, collectCockpitChildren, collectCockpitTelemetry, collectDispatch, collectModelUsage, collectSubagentCalls, collectWarmupTargets, completedSummaryText, computeContextUsage, computeSubagentSpend, contextBar, contextBarFilled, contextBlockRows, contextPerformanceLine, contextSpendLine, contextUsageTone, countGitChanges, countSessionCompactions, countToolCalls, countUserTurns, createDispatchPanelModel, createFooterModel, createSidebarModel, plugin as default, defaultGitExec, delegationStateFromOutcome, delegationStateFromStatus, detectDelegationCompletions, dispatchAgentText, dispatchElapsed, dispatchHeaderSummary, dispatchKindFromAgent, dispatchKindFromPrefix, dispatchKindSuffix, dispatchModelText, dispatchPanelCell, dispatchPanelDetail, dispatchPanelFooter, dispatchPanelHeader, dispatchPanelKeymapLayer, dispatchPanelLayout, dispatchPanelMarker, dispatchPanelRangeText, dispatchPanelRowText, dispatchPanelRows, dispatchPanelRule, dispatchPanelTitle, dispatchPanelWindow, dispatchTokenLine, dispatchTokens, dispatchTotalCost, enrichDispatchEntries, extractChildActivity, extractCompactionInfo, extractTokenAnatomy, failedSuffixText, formatCompactionBadge, formatContextWindow, formatDispatchCost, formatDispatchDuration, formatGitChanges, formatGitSnapshot, formatHomeCommandHints, formatPromptFooterText, formatRunningJobLine, formatRunningJobsSummary, formatSidebarUpdateBadge, formatSpendUSD, formatSpent, formatStatusGlyph, formatSubagentSpendLine, formatTokenAnatomyLine, formatTokenAnatomySplit, formatTokenCount, formatToolCallLine, formatToolDomainLine, formatTurnCostLine, formatTurnCostUSD, formatTurnsBadge, formatUsageCost, formatUsageTokens, gitProbeAllowed, hiddenChildAgentsText, isNoColorEnv, isTodoStatus, isValidSessionID, lastAssistantWithTokens, latestTodoItems, latestTurnCost, messageTokensTotal, modelRefID, modelUsageRowText, modelUsageRows, navigateToSession, normalizeSessionStats, normalizeTokenCounters, openDispatchPanel, openTodoPanel, orderDispatchEntries, orderTodoItems, padCell, parseGitAheadBehind, parseGitStatusPorcelain, parsePresetOverrides, parseTodoItems, performDispatchPanelAction, presetFromEnv, presetHeaderLine, providerIDFromModels, providerIDFromRef, readGitSnapshot, readRunningJobs, resetSpendUnit, resolveActiveModelRef, resolveActivePresetForTui, resolveContextLimit, resolveGateStatus, resolveModelContextSnapshot, resolvePromptHints, resolveThemeIsLight, resolvedSpendUnit, runDispatchPanelCommand, runningChildRowText, shortModelID, shortSessionID, sidebarMoneyLines, sidebarPlaceholder, sidebarTextLines, spendWindows, spinnerFrame, startOfLocalDay, statsCost, statsRangeMatches, summarizeToolDomains, toDelegationView, toDispatchEntry, todoRowText, todoTone, transcriptWindow, truncateLabel, turnTokensPerSecond, withBlockSpacers };
 
 //# sourceMappingURL=tui.js.map

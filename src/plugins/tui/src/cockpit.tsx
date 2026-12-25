@@ -49,7 +49,7 @@ const ROUTE_MODE = 'pantheon-cockpit'
 const TABS: ReadonlyArray<{ readonly id: CockpitTabId; readonly en: string; readonly pt: string }> =
   [
     { id: 'overview', en: 'Overview', pt: 'Visão geral' },
-    { id: 'swarm', en: 'Team', pt: 'Equipe' },
+    { id: 'team', en: 'Team', pt: 'Equipe' },
     { id: 'flightdeck', en: 'Steps', pt: 'Etapas' },
   ]
 
@@ -151,7 +151,7 @@ export function CockpitView(props: {
   const [selection, setSelection] = createSignal<RowSelection>({ index: 0 })
   const [showDetail, setShowDetail] = createSignal(false)
   /** Subagent view mode on Team tab: flat Gantt list vs nested tree + execution waves. */
-  const [swarmView, setSwarmView] = createSignal<'flat' | 'tree'>('flat')
+  const [teamView, setTeamView] = createSignal<'flat' | 'tree'>('flat')
   /** Slug of the expanded Deepwork plan (click or press `d` to cycle/expand/collapse). */
   const [expandedDeepwork, setExpandedDeepwork] = createSignal<string | null>(null)
   /** Attention item keys cleared after resolving (#605). Active unresolved alerts are never cleared. */
@@ -178,7 +178,7 @@ export function CockpitView(props: {
   const innerWidth = () => Math.max(20, Math.min(120, cols() - 4))
   const footerHint = () => {
     const pt = isPt()
-    const team = tab() === 'swarm'
+    const team = tab() === 'team'
     const steps = tab() === 'flightdeck'
     const hints = [
       pt ? 'esc sair' : 'esc close',
@@ -191,7 +191,7 @@ export function CockpitView(props: {
         : pt
           ? 'enter detalhes'
           : 'enter details',
-      ...(team && snapshot().swarm.waitingCount > 0
+      ...(team && snapshot().team.waitingCount > 0
         ? [pt ? 'w responder quem espera' : 'w answer who waits']
         : []),
       ...(team ? [pt ? 'o abrir conversa' : 'o open session'] : []),
@@ -246,26 +246,26 @@ export function CockpitView(props: {
       visibleAttention().filter((item) =>
         isAttentionItemResolved(item, {
           steps: snapshot().flightdeck.steps,
-          children: snapshot().swarm.rows,
+          children: snapshot().team.rows,
         }),
       ).length,
   )
-  const swarmTree = createMemo(() => buildSubagentTree(snapshot().swarm.rows, { ascii: noColor() }))
+  const teamTree = createMemo(() => buildSubagentTree(snapshot().team.rows, { ascii: noColor() }))
 
   /** Ids of the rows the arrows can reach on this tab, in drawn order. */
   const rowKeys = (): string[] => {
     const snap = snapshot()
-    if (tab() === 'swarm') {
+    if (tab() === 'team') {
       const workerCount =
-        swarmView() === 'tree'
-          ? Math.min(WORKER_ROWS, swarmTree().flat.length)
-          : Math.min(WORKER_ROWS, snap.swarm.rows.length)
+        teamView() === 'tree'
+          ? Math.min(WORKER_ROWS, teamTree().flat.length)
+          : Math.min(WORKER_ROWS, snap.team.rows.length)
       const workerKeys =
-        swarmView() === 'tree'
-          ? swarmTree()
+        teamView() === 'tree'
+          ? teamTree()
               .flat.slice(0, workerCount)
               .map((node) => node.entry.id)
-          : snap.swarm.rows.slice(0, workerCount).map((r) => r.id)
+          : snap.team.rows.slice(0, workerCount).map((r) => r.id)
       const attnKeys = visibleAttention()
         .slice(0, ATTENTION_ROWS)
         .map((item) => `attn:${attentionItemKey(item)}`)
@@ -287,7 +287,7 @@ export function CockpitView(props: {
   const jumpToAttentionItem = (
     item: typeof snapshot extends () => { attention: readonly (infer A)[] } ? A : never,
   ) => {
-    const target = resolveAttentionTarget(item, snapshot().swarm.rows)
+    const target = resolveAttentionTarget(item, snapshot().team.rows)
     if (target.kind === 'step') {
       cockpitController?.setTab('flightdeck')
       const idx = snapshot().flightdeck.steps.findIndex((s) => s.stepKey === target.stepKey)
@@ -323,11 +323,11 @@ export function CockpitView(props: {
       scroll: (pages) => scrollRef?.scrollBy?.(pages, 'viewport'),
       scrollTo: (edge) => scrollRef?.scrollTo?.(edge === 'top' ? 0 : Number.MAX_SAFE_INTEGER),
       openWorker: () => {
-        const row = tab() === 'swarm' ? snapshot().swarm.rows[selectedRow()] : undefined
+        const row = tab() === 'team' ? snapshot().team.rows[selectedRow()] : undefined
         if (row) cockpitProviders.openSession?.(row.id)
       },
       openWaiting: () => {
-        const row = snapshot().swarm.rows.find(
+        const row = snapshot().team.rows.find(
           (r) => r.attention === 'permission' || r.attention === 'question',
         )
         if (row) cockpitProviders.openSession?.(row.id)
@@ -357,7 +357,7 @@ export function CockpitView(props: {
           cockpitController?.openArtifacts()
           return
         }
-        if (tab() === 'swarm') {
+        if (tab() === 'team') {
           const selKey = rowKeys()[selectedRow()]
           if (selKey?.startsWith('attn:')) {
             const targetKey = selKey.slice('attn:'.length)
@@ -371,7 +371,7 @@ export function CockpitView(props: {
         setShowDetail((v) => !v)
       },
       toggleTreeView: () => {
-        setSwarmView((v) => (v === 'flat' ? 'tree' : 'flat'))
+        setTeamView((v) => (v === 'flat' ? 'tree' : 'flat'))
         setSelection({ index: 0 })
       },
       toggleDeepwork: () => {
@@ -402,7 +402,7 @@ export function CockpitView(props: {
       clearResolved: () => {
         const result = clearResolvedAlerts(visibleAttention(), {
           steps: snapshot().flightdeck.steps,
-          children: snapshot().swarm.rows,
+          children: snapshot().team.rows,
         })
         if (result.clearedKeys.length === 0) {
           setAlertNotice(isPt() ? '0 alertas resolvidos' : '0 resolved alerts')
@@ -467,8 +467,8 @@ export function CockpitView(props: {
   }
 
   const tabBadge = (id: CockpitTabId): string => {
-    if (id === 'swarm') {
-      const { activeCount } = snapshot().swarm
+    if (id === 'team') {
+      const { activeCount } = snapshot().team
       return activeCount > 0 ? ` ${activeCount}` : ''
     }
     if (id === 'flightdeck') {
@@ -591,11 +591,11 @@ export function CockpitView(props: {
             openArtifact={(id) => cockpitProviders.openArtifacts?.(id || undefined)}
           />
         </Show>
-        <Show when={tab() === 'swarm'}>
+        <Show when={tab() === 'team'}>
           <TeamPage
             {...page}
-            tree={swarmTree}
-            treeView={() => swarmView() === 'tree'}
+            tree={teamTree}
+            treeView={() => teamView() === 'tree'}
             toggleTree={() => cockpitController?.toggleTreeView()}
             notice={alertNotice}
             resolvedCount={resolvedAttentionCount}
@@ -709,7 +709,7 @@ export function setupPantheonCockpit(
       title: 'Team tab',
       bind: '2',
       run: () => {
-        cockpitController?.setTab('swarm')
+        cockpitController?.setTab('team')
         return undefined
       },
     },

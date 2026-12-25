@@ -6,8 +6,8 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import {
   buildCockpitSnapshot,
-  formatSwarmActivity,
   formatTimelineAxis,
+  formatWorkerActivity,
 } from '../src/plugins/tui/src/cockpit-state.ts'
 import { cockpitSource, guiViewSource } from './helpers/tui-source.mjs'
 
@@ -28,7 +28,7 @@ function child(overrides) {
   }
 }
 
-test('swarm rows carry the task description and live activity of each subagent', () => {
+test('team rows carry the task description and live activity of each subagent', () => {
   const snap = buildCockpitSnapshot({
     workspaceDir: '',
     now: NOW,
@@ -44,21 +44,21 @@ test('swarm rows carry the task description and live activity of each subagent',
       child({ id: 'ses_done', description: 'Review diff' }),
     ],
   })
-  const run = snap.swarm.rows.find((r) => r.id === 'ses_run')
+  const run = snap.team.rows.find((r) => r.id === 'ses_run')
   assert.equal(run.description, 'Implement passkey API')
   assert.equal(run.activityLine, 'editing · auth.ts, api.ts')
   // A running child is measured up to `now`, not to its last update.
   assert.equal(run.durationSec, 20)
-  const done = snap.swarm.rows.find((r) => r.id === 'ses_done')
+  const done = snap.team.rows.find((r) => r.id === 'ses_done')
   assert.equal(done.activityLine, '')
   assert.equal(done.durationSec, 30)
 })
 
-test('formatSwarmActivity and formatTimelineAxis render compact, width-stable strings', () => {
-  assert.equal(formatSwarmActivity(undefined), '')
-  assert.equal(formatSwarmActivity({ tool: 'bash' }), 'bash')
+test('formatWorkerActivity and formatTimelineAxis render compact, width-stable strings', () => {
+  assert.equal(formatWorkerActivity(undefined), '')
+  assert.equal(formatWorkerActivity({ tool: 'bash' }), 'bash')
   assert.equal(
-    formatSwarmActivity({ verb: 'reading', files: ['a.ts', 'b.ts', 'c.ts'] }),
+    formatWorkerActivity({ verb: 'reading', files: ['a.ts', 'b.ts', 'c.ts'] }),
     'reading · a.ts, b.ts +1',
   )
   const axis = formatTimelineAxis(204.8, 24)
@@ -90,7 +90,7 @@ test('subagents waiting on permission or a question surface as decisions in the 
   assert.ok(cats.includes('failure:apollo'))
   const perm = snap.attention.find((a) => a.agent === 'brontes')
   assert.match(perm.detail, /Run migrations/)
-  assert.equal(snap.swarm.waitingCount, 2)
+  assert.equal(snap.team.waitingCount, 2)
 })
 
 test('overview never fabricates velocity and lists recent artifacts with counts', () => {
@@ -162,7 +162,7 @@ test('sidebar has no dead text: every row action is wired and used', () => {
   assert.match(block, /tasks: \(\) => openTodoPanel\(context\)/)
 })
 
-test('swarm Gantt is windowed to the last 30 minutes so old runs cannot squeeze live ones', () => {
+test('the team timeline is windowed to the last 30 minutes so old runs cannot squeeze live ones', () => {
   const old = child({
     id: 'old',
     startedAt: NOW - 5 * 86_400_000,
@@ -175,18 +175,18 @@ test('swarm Gantt is windowed to the last 30 minutes so old runs cannot squeeze 
     updatedAt: NOW - 2_000,
   })
   const snap = buildCockpitSnapshot({ workspaceDir: '', now: NOW, children: [old, live] })
-  const liveRow = snap.swarm.rows.find((r) => r.id === 'live')
-  const oldRow = snap.swarm.rows.find((r) => r.id === 'old')
+  const liveRow = snap.team.rows.find((r) => r.id === 'live')
+  const oldRow = snap.team.rows.find((r) => r.id === 'old')
   // The live run owns visible cells at the right edge, the old one is clamped left.
   assert.ok((liveRow.ganttBar.match(/█/g) ?? []).length >= 1)
   assert.ok(liveRow.ganttBar.endsWith('█'))
   assert.ok(oldRow.ganttBar.startsWith('█'))
-  assert.equal(snap.swarm.timelineAxis.startsWith('-30m'), true)
-  assert.equal(snap.swarm.timelineAxis.endsWith('now'), true)
-  assert.equal([...snap.swarm.timelineAxis].length, 24)
+  assert.equal(snap.team.timelineAxis.startsWith('-30m'), true)
+  assert.equal(snap.team.timelineAxis.endsWith('now'), true)
+  assert.equal([...snap.team.timelineAxis].length, 24)
   // Short histories keep the plain 0s axis.
   const flat = buildCockpitSnapshot({ workspaceDir: '', now: NOW, children: [live] })
-  assert.ok(flat.swarm.timelineAxis.startsWith('0s'))
+  assert.ok(flat.team.timelineAxis.startsWith('0s'))
 })
 
 test('Psychoscript cockpit uses host semantic tokens and service signals instead of DOM theme detection', () => {

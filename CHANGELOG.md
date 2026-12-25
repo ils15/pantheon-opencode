@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **delegation** — `ownedFiles` and `forbiddenFiles` are now enforced on the worker, and accept folders and globs
 - **delegation** — the stall event is `worker:stalled`; schedules saved with `swarm:stall:detected` keep working
 - **board** — `pantheon_board(action="status")` lists the running `workers` in place of the always-empty `activeJobs`
+- **tui** — the cockpit re-reads a file only after it changes, about 10 times less work per refresh on a large project
 - **tui** — redesigned the terminal cockpit: raised panels, one progress bar and plain wording in EN and pt-BR
 - **tui** — cockpit events, telemetry, traces and audit moved behind **Diagnostics** (`v`)
 - **tui** — the sidebar shows context, team, tasks, branch and documents on aligned lines, whoever waits for you first
