@@ -342,9 +342,9 @@ test('the standalone TUI lock preserves the root rolldown pin', () => {
   )
 })
 
-test('tsdown 0.23.10 and both lockfiles share the compatible rolldown pin', () => {
+test('tsdown 0.23.11 and both lockfiles share the compatible rolldown pin', () => {
   const expectedRolldown = '1.5.1'
-  const expectedTsdown = '0.23.10'
+  const expectedTsdown = '0.23.11'
   const rootTsdown = rootLock.packages?.['node_modules/tsdown']
   const standaloneTsdown = tuiLock.packages?.['node_modules/tsdown']
 
