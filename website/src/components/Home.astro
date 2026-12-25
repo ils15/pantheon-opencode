@@ -1,0 +1,535 @@
+---
+import type { ImageMetadata } from 'astro'
+import { Image } from 'astro:assets'
+import facts from '../data/facts.json'
+import { publishedSlugs } from '../../scripts/page-map.mjs'
+import { text } from './home-text.ts'
+
+interface Props {
+  lang: 'en' | 'pt'
+}
+const { lang } = Astro.props
+const t = text[lang]
+const root = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/${lang === 'pt' ? 'pt-br/' : ''}`
+const pages = new Set(publishedSlugs())
+const screens = import.meta.glob<{ default: ImageMetadata }>('../../../docs/assets/screens/*.png', {
+  eager: true,
+})
+const screen = (name: string) => {
+  const file = `../../../docs/assets/screens/${name}${lang === 'pt' ? '.pt-BR' : ''}.png`
+  const image = screens[file]
+  if (!image) throw new Error(`home: missing picture ${file}`)
+  return image.default
+}
+const number = new Intl.NumberFormat(lang === 'pt' ? 'pt-BR' : 'en-US')
+const install = 'opencode plugin add pantheon-opencode'
+const order = ['zeus', 'athena', 'apollo', 'brontes', 'aphrodite', 'demeter', 'themis', 'iris'] as const
+const next = t.next.filter(([, slug]) => pages.has(slug) || process.env.WIKI_PREVIEW === '1')
+---
+
+<div class="home not-content">
+  <section class="hero">
+    <div class="pitch">
+      <h1 id="_top">{t.headline}</h1>
+      <p>{t.lead}</p>
+      <div class="install">
+        <code><span aria-hidden="true">$ </span>{install}</code>
+        <button type="button" data-copy={install} data-done={t.copied}>{t.copy}</button>
+      </div>
+      <div class="actions">
+        <a class="primary" href={`${root}start/first-task/`}>{t.start}</a>
+        <a href="#path">{t.how}</a>
+      </div>
+    </div>
+    <Image
+      class="shot"
+      src={screen('terminal-overview')}
+      alt={t.screenAlt}
+      loading="eager"
+      widths={[640, 1000, 1614]}
+      sizes="(min-width: 64rem) 46rem, 100vw"
+    />
+  </section>
+
+  <section id="path">
+    <h2>{t.pathTitle}</h2>
+    <p class="lead">{t.pathLead}</p>
+    <ol class="path">
+      {
+        t.path.map(([name, who, does], index) => (
+          <>
+            {index > 0 && <li class:list={['gate', { you: index === 2 }]}><span>{t.gates[index - 1]}</span></li>}
+            <li class="stage">
+              <h3>{name}</h3>
+              <p>
+                <b>{who}</b> {does}
+              </p>
+            </li>
+          </>
+        ))
+      }
+    </ol>
+  </section>
+
+  <section>
+    <h2>{t.whoTitle}</h2>
+    <p class="lead">{t.whoLead}</p>
+    <table class="who">
+      <thead>
+        <tr>{t.whoHead.map((head) => <th scope="col">{head}</th>)}</tr>
+      </thead>
+      <tbody>
+        {
+          order.map((id) => {
+            const { edits, shell } = facts.agents[id]
+            return (
+              <tr>
+                <th scope="row">@{id}</th>
+                <td class="job">{t.roles[id]}</td>
+                <td data-label={t.whoHead[2]} class:list={[{ yes: edits }]}>
+                  {edits ? `✓ ${t.yes}` : t.no}
+                </td>
+                <td data-label={t.whoHead[3]} class:list={[{ yes: shell !== 'no' }]}>
+                  {shell === 'yes' ? (
+                    `✓ ${t.yes}`
+                  ) : shell === 'no' ? (
+                    t.no
+                  ) : (
+                    <>
+                      ✓ {t.only} <code>{shell.replaceAll(' *', '').replaceAll(', ', ' · ')}</code>
+                    </>
+                  )}
+                </td>
+              </tr>
+            )
+          })
+        }
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>{t.gainTitle}</h2>
+    <p class="lead">{t.gainLead}</p>
+    <div class="gains">
+      {
+        t.gains.map(([what, before, after, less]) => (
+          <figure>
+            <figcaption>
+              <span>{what}</span>
+              <strong>{less}</strong>
+            </figcaption>
+            <div class="bar">
+              <i style="width:100%" />
+              <span>{t.before}</span>
+              <b>{number.format(before)}</b>
+            </div>
+            <div class="bar now">
+              <i style={`width:${((after / before) * 100).toFixed(1)}%`} />
+              <span>{t.after}</span>
+              <b>{number.format(after)}</b>
+            </div>
+          </figure>
+        ))
+      }
+    </div>
+    <p class="note">{t.gainNote}</p>
+  </section>
+
+  <section>
+    <h2>{t.screensTitle}</h2>
+    <div class="screens">
+      {
+        t.screens.map(([name, file, caption]) => (
+          <figure>
+            <Image src={screen(file)} alt={`${name}: ${caption}`} widths={[640, 1227]} sizes="(min-width: 64rem) 36rem, 100vw" />
+            <figcaption>
+              <strong>{name}</strong> {caption}
+            </figcaption>
+          </figure>
+        ))
+      }
+    </div>
+    <p class="note">{t.screensNote}</p>
+  </section>
+
+  <section>
+    <h2>{t.nextTitle}</h2>
+    <ul class="next">
+      {
+        next.map(([situation, slug, what]) => (
+          <li>
+            <a href={pages.has(slug) ? `${root}${slug}/` : undefined}>{situation}</a>
+            <span>{what}</span>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+</div>
+
+<script>
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy]')) {
+    const label = button.textContent
+    button.addEventListener('click', async () => {
+      await navigator.clipboard.writeText(button.dataset.copy ?? '')
+      button.textContent = button.dataset.done ?? label
+      setTimeout(() => {
+        button.textContent = label
+      }, 1600)
+    })
+  }
+</script>
+
+<style>
+  .home {
+    --gap: clamp(4.5rem, 9vw, 7rem);
+    display: grid;
+    gap: var(--gap);
+    color: var(--sl-color-gray-2);
+    line-height: 1.6;
+  }
+  .home :is(h1, h2, h3) {
+    font-family: var(--pt-display);
+    color: var(--sl-color-white);
+    text-wrap: balance;
+    margin: 0;
+  }
+  .home h2 {
+    font-size: clamp(1.625rem, 3.2vw, 2.25rem);
+    font-weight: 730;
+    letter-spacing: -0.025em;
+    line-height: 1.15;
+  }
+  .home p {
+    margin: 0;
+  }
+  .lead {
+    max-width: 40rem;
+    margin-top: 0.75rem !important;
+    font-size: 1.0625rem;
+  }
+  .note {
+    max-width: 44rem;
+    margin-top: 1.25rem !important;
+    font-size: 0.875rem;
+    color: var(--sl-color-gray-3);
+  }
+
+  .hero {
+    display: grid;
+    gap: 2.75rem;
+    padding-top: clamp(1rem, 5vw, 3.5rem);
+  }
+  .hero h1 {
+    font-size: clamp(2.375rem, 6.2vw, 4rem);
+    font-weight: 780;
+    letter-spacing: -0.04em;
+    line-height: 1.03;
+  }
+  .hero .pitch > p {
+    max-width: 34rem;
+    margin-top: 1.25rem;
+    font-size: clamp(1.0625rem, 1.6vw, 1.1875rem);
+  }
+  .install {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    max-width: 30rem;
+    margin-top: 2rem;
+    padding: 0.375rem 0.375rem 0.375rem 1rem;
+    border: 1px solid var(--sl-color-hairline-light);
+    border-radius: 10px;
+    background: var(--pt-raised);
+  }
+  .install code {
+    overflow-x: auto;
+    white-space: nowrap;
+    font-family: var(--__sl-font-mono);
+    font-size: 0.875rem;
+    color: var(--sl-color-white);
+    background: none;
+  }
+  .install code span {
+    color: var(--sl-color-gray-3);
+  }
+  .install button {
+    flex: none;
+    min-height: 2.5rem;
+    padding: 0 0.875rem;
+    border: 0;
+    border-radius: 7px;
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--sl-color-white);
+    background: var(--sl-color-gray-6);
+    cursor: pointer;
+  }
+  .install button:hover {
+    background: var(--sl-color-gray-5);
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1.5rem;
+    margin-top: 1.25rem;
+  }
+  .actions a {
+    padding-block: 0.6875rem;
+    font-weight: 600;
+    text-decoration: none;
+    color: var(--sl-color-text-accent);
+  }
+  .actions .primary {
+    padding-inline: 1.25rem;
+    border-radius: 10px;
+    color: #ffffff;
+    background: #5b46e5;
+  }
+  .actions .primary:hover {
+    background: #4a37c9;
+  }
+  .shot {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 14px;
+  }
+
+  .path {
+    display: grid;
+    margin: 2.25rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .stage {
+    padding: 1.25rem 1.375rem 1.5rem;
+    border-radius: 12px;
+    background: var(--pt-raised);
+  }
+  .stage h3 {
+    font-size: 1.1875rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .stage p {
+    margin-top: 0.5rem;
+    font-size: 0.9375rem;
+  }
+  .stage b {
+    font-weight: 600;
+    color: var(--sl-color-text-accent);
+  }
+  .gate {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 3.5rem;
+    font-size: 0.8125rem;
+    line-height: 1.35;
+    text-align: center;
+    color: var(--sl-color-gray-3);
+    background: linear-gradient(var(--sl-color-gray-5), var(--sl-color-gray-5)) center / 2px 100% no-repeat;
+  }
+  .gate span {
+    padding: 0.3125rem 0.5rem;
+    border-radius: 7px;
+    background: var(--sl-color-bg);
+  }
+  .gate.you span {
+    font-weight: 600;
+    color: var(--pt-you);
+    background: var(--pt-you-bg);
+  }
+
+  .who {
+    width: 100%;
+    margin-top: 1.75rem;
+    border-collapse: collapse;
+    font-size: 0.9375rem;
+  }
+  .who :is(th, td) {
+    padding: 0.8125rem 1rem 0.8125rem 0;
+    border-bottom: 1px solid var(--sl-color-hairline);
+    text-align: start;
+    font-weight: 400;
+  }
+  .who thead th {
+    font-size: 0.8125rem;
+    color: var(--sl-color-gray-3);
+  }
+  .who tbody th {
+    font-weight: 600;
+    color: var(--sl-color-white);
+  }
+  .who td:not(.job) {
+    white-space: nowrap;
+    color: var(--sl-color-gray-3);
+  }
+  .who td.yes {
+    color: var(--pt-yes);
+    font-weight: 600;
+  }
+  .who code {
+    font-family: var(--__sl-font-mono);
+    font-size: 0.8125rem;
+    font-weight: 400;
+    background: none;
+  }
+
+  .gains {
+    display: grid;
+    gap: 2.25rem;
+    margin-top: 2rem;
+  }
+  .gains figure,
+  .screens figure {
+    margin: 0;
+  }
+  .gains figcaption {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0 1rem;
+    margin-bottom: 0.75rem;
+    color: var(--sl-color-white);
+  }
+  .gains strong {
+    font-family: var(--pt-display);
+    font-size: 1.5rem;
+    letter-spacing: -0.02em;
+  }
+  .bar {
+    position: relative;
+    display: flex;
+    justify-content: space-between;
+    margin-top: 0.375rem;
+    padding: 0.5rem 0.875rem;
+    border-radius: 7px;
+    overflow: hidden;
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+    background: var(--pt-raised);
+  }
+  .bar i {
+    position: absolute;
+    inset: 0 auto 0 0;
+    background: var(--sl-color-gray-5);
+  }
+  .bar.now i {
+    background: #5b46e5;
+  }
+  .bar :is(span, b) {
+    position: relative;
+    font-weight: 500;
+    color: var(--sl-color-white);
+  }
+  .bar.now span {
+    color: #ffffff;
+  }
+
+  .screens {
+    display: grid;
+    gap: 2rem;
+    margin-top: 2rem;
+  }
+  .screens img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 12px;
+  }
+  .screens figcaption {
+    margin-top: 0.875rem;
+    font-size: 0.9375rem;
+  }
+  .screens strong {
+    margin-inline-end: 0.375rem;
+    color: var(--sl-color-white);
+  }
+
+  .next {
+    margin: 1.5rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .next li {
+    display: grid;
+    gap: 0.125rem 1.5rem;
+    padding-block: 1rem;
+    border-top: 1px solid var(--sl-color-hairline);
+  }
+  .next a {
+    font-weight: 600;
+    text-decoration: none;
+    color: var(--sl-color-text-accent);
+  }
+  .next a:hover {
+    text-decoration: underline;
+  }
+
+  @media (max-width: 39.99rem) {
+    .who thead {
+      position: absolute;
+      clip-path: inset(50%);
+    }
+    .who tr {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      padding-block: 0.875rem;
+      border-bottom: 1px solid var(--sl-color-hairline);
+    }
+    .who :is(th, td) {
+      padding: 0;
+      border: 0;
+    }
+    .who :is(tbody th, .job) {
+      grid-column: 1 / -1;
+    }
+    .who td:not(.job) {
+      margin-top: 0.375rem;
+      font-size: 0.875rem;
+    }
+    .who td[data-label]::before {
+      content: attr(data-label) ': ';
+      font-weight: 400;
+      color: var(--sl-color-gray-3);
+    }
+  }
+
+  @media (min-width: 48rem) {
+    .path {
+      grid-template-columns: 1fr;
+    }
+    .next li {
+      grid-template-columns: 17rem 1fr;
+    }
+    .gains {
+      grid-template-columns: 1fr 1fr;
+      gap: 3rem;
+    }
+    .screens {
+      grid-template-columns: 1.2fr 1fr;
+      align-items: start;
+    }
+  }
+  @media (min-width: 64rem) {
+    .hero {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+      align-items: center;
+      gap: 3.5rem;
+    }
+    .path {
+      grid-template-columns: 1fr 6.5rem 1fr 6.5rem 1fr 6.5rem 1fr;
+    }
+    .gate {
+      padding-inline: 0.625rem;
+      background: linear-gradient(var(--sl-color-gray-5), var(--sl-color-gray-5)) center / 100% 2px no-repeat;
+    }
+  }
+</style>

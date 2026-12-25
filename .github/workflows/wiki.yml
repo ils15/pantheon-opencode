@@ -1,0 +1,43 @@
+name: Wiki
+
+# Builds the wiki and photographs it. It publishes nothing: docs.yml does that.
+on:
+  push:
+    branches: ['docs/wiki**']
+  pull_request:
+    paths: ['docs/**', 'website/**', 'src/agents/roster.json', '.github/workflows/wiki.yml']
+
+concurrency:
+  group: wiki-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.4.0'
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+        env:
+          WIKI_PREVIEW: '1'
+      - run: |
+          npm install --no-save --ignore-scripts playwright-core@1.66.1
+          node scripts/screenshots.mjs shots /pt-br/ /pt-br/start/first-task/ / /start/first-task/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: wiki-screenshots
+          path: website/shots
+          retention-days: 7

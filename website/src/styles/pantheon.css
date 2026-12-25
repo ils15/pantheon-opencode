@@ -1,0 +1,165 @@
+/* Pantheon wiki. Colors come from docs/design/visual-identity.md. */
+:root {
+  --sl-font: 'Inter Variable';
+  --sl-font-mono: 'JetBrains Mono Variable';
+  --pt-display: 'Plus Jakarta Sans Variable', 'Inter Variable', sans-serif;
+
+  --sl-color-white: #f5f3ff;
+  --sl-color-gray-1: #e4e3f2;
+  --sl-color-gray-2: #c3c5da;
+  --sl-color-gray-3: #9397b5;
+  --sl-color-gray-4: #5d6386;
+  --sl-color-gray-5: #29305a;
+  --sl-color-gray-6: #141a35;
+  --sl-color-black: #0b1020;
+
+  --sl-color-accent-low: #221d4a;
+  --sl-color-accent: #7c66ff;
+  --sl-color-accent-high: #bdb0ff;
+  --sl-color-text-invert: #0b1020;
+
+  --sl-color-bg-nav: #0b1020;
+  --sl-color-bg-sidebar: #0b1020;
+  --sl-color-hairline: #1f2648;
+  --sl-color-hairline-light: #29305a;
+  --sl-color-hairline-shade: #1f2648;
+
+  --pt-raised: #121830;
+  --pt-yes: #49d9ab;
+  --pt-you: #fbbf24;
+  --pt-you-bg: #2b2410;
+
+  --sl-content-width: 44rem;
+  --sl-line-height: 1.7;
+  --sl-text-h1: 2.25rem;
+  --sl-text-h2: 1.5rem;
+  --sl-text-h3: 1.1875rem;
+}
+
+:root[data-theme='light'] {
+  --sl-color-white: #0b1020;
+  --sl-color-gray-1: #1c2340;
+  --sl-color-gray-2: #353c5c;
+  --sl-color-gray-3: #59607f;
+  --sl-color-gray-4: #868ca8;
+  --sl-color-gray-5: #cfcee4;
+  --sl-color-gray-6: #ecebf7;
+  --sl-color-gray-7: #f7f6fd;
+  --sl-color-black: #ffffff;
+
+  --sl-color-accent-low: #e8e4ff;
+  --sl-color-accent: #5b46e5;
+  --sl-color-accent-high: #3f2fb0;
+  --sl-color-text-invert: #ffffff;
+
+  --sl-color-bg-nav: #ffffff;
+  --sl-color-bg-sidebar: #ffffff;
+  --sl-color-hairline: #e4e2f1;
+  --sl-color-hairline-light: #d9d7ea;
+  --sl-color-hairline-shade: #e4e2f1;
+
+  --pt-raised: #f7f6fd;
+  --pt-yes: #047857;
+  --pt-you: #b45309;
+  --pt-you-bg: #fff5e2;
+}
+
+@media (min-width: 50em) {
+  :root {
+    --sl-text-h1: 2.75rem;
+    --sl-text-h2: 1.75rem;
+    --sl-text-h3: 1.25rem;
+    --sl-text-h4: 1.0625rem;
+  }
+}
+
+/* Headings */
+h1#_top,
+.sl-markdown-content :is(h1, h2, h3, h4):not(:where(.not-content *)) {
+  font-family: var(--pt-display);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+h1#_top {
+  font-weight: 750;
+  line-height: 1.1;
+}
+.sl-markdown-content h2:not(:where(.not-content *)) {
+  font-weight: 700;
+  margin-top: 3.25rem;
+}
+
+.site-title {
+  font-family: var(--pt-display);
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  color: var(--sl-color-white);
+}
+
+/* The page's own lead: the first paragraph says what you get */
+.sl-markdown-content > p:first-child {
+  font-size: 1.1875rem;
+  line-height: 1.6;
+  color: var(--sl-color-gray-2);
+}
+
+/* Sidebar: quiet until you point at it */
+.sidebar-content .large {
+  font-family: var(--pt-display);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+.sidebar-content a {
+  border-radius: 7px;
+}
+.sidebar-content a[aria-current='page'],
+.sidebar-content a[aria-current='page']:is(:hover, :focus) {
+  background: var(--sl-color-accent-low);
+  color: var(--sl-color-accent-high);
+  font-weight: 600;
+}
+.sidebar-content a[data-unwritten] {
+  color: var(--sl-color-gray-4);
+  cursor: default;
+}
+
+/* Pictures of the screens sit on their own dark plate in both themes */
+.sl-markdown-content p > img {
+  border-radius: 12px;
+  border: 1px solid var(--sl-color-hairline-light);
+}
+.sl-markdown-content p:has(> img) + p > em:only-child {
+  display: block;
+  margin-top: -0.25rem;
+  font-style: normal;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--sl-color-gray-3);
+}
+
+/* Tables */
+.sl-markdown-content table:not(:where(.not-content *)) {
+  font-size: 0.9375rem;
+}
+.sl-markdown-content :is(th, td):not(:where(.not-content *)) {
+  border-color: var(--sl-color-hairline);
+  padding-block: 0.75rem;
+}
+.sl-markdown-content th:not(:where(.not-content *)) {
+  color: var(--sl-color-gray-3);
+  font-weight: 600;
+}
+
+.sl-markdown-content code:not(:where(.not-content *)) {
+  border-radius: 5px;
+}
+
+.starlight-aside {
+  border-radius: 10px;
+  border-inline-start: 0;
+}
+
+:focus-visible {
+  outline: 2px solid var(--sl-color-accent);
+  outline-offset: 3px;
+}
