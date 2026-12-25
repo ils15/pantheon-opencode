@@ -13,7 +13,6 @@ O suporte do Pantheon é declarado para a **família** OpenCode, e não para ver
 - **OpenCode 2.x — Suportado:** Esperado como compatível em toda a linha 2.x, incluindo versões publicadas depois deste documento; **medido** apenas nos hosts da tabela de evidências (o mais recente é 2.6.7). A partir da versão 2.0, o contrato legado V1 do OpenCode foi totalmente descontinuado. O Pantheon registra exclusivamente a superfície de plugin nativa documentada em [Arquitetura](ARCHITECTURE.md).
 - **Incompatibilidade Conhecida: OpenCode 2.0.22:** Essa versão específica não expõe o método `ctx.permission.assert`, o que impede a execução segura das regras de ordenação de permissões e leituras limitadas. Não utilize o Pantheon no OpenCode 2.0.22.
 - **Node.js >= 26.3.0:** Requisito de piso do pacote para execução do plugin, do empacotador e da interface TUI.
-- **Python >= 3.11 (Opcional):** Necessário apenas se você for utilizar os servidores MCP locais em Python.
 
 | Linha do Pantheon | OpenCode 1.19.x | OpenCode 2.x | OpenCode 2.0.22 |
 |---|---|---|---|

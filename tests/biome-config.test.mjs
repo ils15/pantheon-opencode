@@ -52,7 +52,6 @@ const allowedExclusions = [
   // Generated W1 T1 baseline report: machine-readable data, not source. The
   // harness emits multi-line short arrays that Biome's JSON formatter would
   // collapse on every regeneration, so the artifact is kept out of the linter.
-  '!benchmarks/beta2/baseline-t1.json',
   // Latency bench reports: same reason — generated data written by
   // bench/bin/bench.mjs on every run, never hand-edited source.
   '!bench/results/*.json',
@@ -83,7 +82,7 @@ test('Biome exclusions do not cover application or fixture source', () => {
     'src/plugin.ts',
     'scripts/versioning.mjs',
     'src/plugins/tui/src/index.ts',
-    '.pantheon/code-mode/checkpoint_session.py',
+    'scripts/heuristic-scan.mjs',
     'tests/fixtures/opencode-hook-canary/index.ts',
   ]
 

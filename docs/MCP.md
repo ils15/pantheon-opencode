@@ -4,11 +4,10 @@
 
 Pantheon ships one Node MCP bridge (`src/mcp/pantheon-mcp-server.mjs`, exported
 as `./mcp`) serving the five local stdio servers — project memory, persistence,
-resources, confined script execution, and vision — with zero Python
-dependencies. Register each server you want by hand (below); nothing starts on
-its own. The Python FastMCP servers under `scripts/` and `src/mcp/*.py` are the
-legacy opt-in path, kept for existing manual registrations. This page owns MCP
-setup, entrypoints, allowlists, and pins. Tool signatures live in
+resources, confined script execution, and vision. Register each server you want
+by hand (below); nothing starts on its own. The older Python servers were removed
+in 2.13: see [Upgrading](UPGRADING.md#the-python-servers-are-gone-213). This page
+owns MCP setup, entrypoints and allowlists. Tool signatures live in
 [MCP Tools](mcp-tools.md); memory policy lives in [Memory](MEMORY.md).
 
 ```mermaid
@@ -30,19 +29,14 @@ flowchart LR
     Host <-->|"stdio (JSON-RPC)"| Vis
 
     Mem <--> DB1[("memory.db")]
-    Pers <--> DB2[("persistence.db")]
+    Pers <--> DB1
 ```
 
 ## Runtime pins
 
-Default: the shipped Node bridge needs only Node `>=26.3.0` — no venv and no
-Python packages. `package.json` exports it as `./mcp`
+The bridge needs only Node `>=26.3.0`. `package.json` exports it as `./mcp`
 (`src/mcp/pantheon-mcp-server.mjs`); per-server entries pass `--server <name>`
 (see the bridge header for the five names and `all`).
-
-Legacy Python path only: those servers pin `mcp==2.2.0` and `fastmcp==4.1.2`
-(`src/mcp/requirements-mcp.txt`); creating that isolated venv by hand is part
-of opting into them.
 
 ## Entrypoints
 
@@ -51,34 +45,9 @@ The default entrypoint for every server below is the one Node bridge:
 `pantheon-resources`, `pantheon-memory`, `pantheon-persistence`,
 `pantheon-code-mode`, `pantheon-vision`, or `all`).
 
-Legacy Python entrypoints (**DEPRECATED** since v2.8.0; opt-in only for
-existing manual registrations, removal is a follow-up) — each is a real
-script, not a shared `server.py`. The Node bridge's `pantheon-memory` and
-`pantheon-persistence` servers are canonical: they share the unified SQLite
-WAL store (`.pantheon/memory/memory.db`) and V2 signatures with the native
-plugin tools via `src/pantheon/memory-store.mjs`. The Python servers share
-tool names with those surfaces but neither signatures nor stores:
-
-| Server | Entrypoint | Tools | Resources |
-|---|---|---|---|
-| `pantheon-resources` | `scripts/mcp_resources.py` | — | 4 static + 6 templates |
-| `pantheon-code-mode` | `scripts/code_mode.py` | 2 | 1 static + 1 template |
-| `pantheon-memory` | `scripts/memory_mcp.py` | 9 | — |
-| `pantheon-persistence` | `scripts/mcp_persistence.py` | 6 | — |
-| `pantheon-vision` | `src/mcp/pantheon_vision.py` | 3 | — |
-
-The entrypoints were renamed away from the shared `*_server.py` token. Because
-that rename breaks any config still carrying a literal old path, the stale →
-current basename map lives in one place:
-`MCP_ENTRYPOINT_RENAMES` (`scripts/install/config-migration.mjs`).
-
-| Old | New |
-|---|---|
-| `mcp_resources_server.py` | `mcp_resources.py` |
-| `code_mode_server.py` | `code_mode.py` |
-| `memory_mcp_server.py` | `memory_mcp.py` |
-| `mcp_persistence_server.py` | `mcp_persistence.py` |
-| `pantheon_vision_server.py` | `pantheon_vision.py` |
+`pantheon-memory` and `pantheon-persistence` use the same SQLite file
+(`.pantheon/memory/memory.db`) and the same signatures as the plugin's own tools, through
+`src/pantheon/memory-store.mjs`.
 
 **Registration is manual.** No plugin code writes `mcp` configuration and the
 old `install-mcp.mjs` helper is gone; add the bridge entry by hand under
@@ -87,12 +56,7 @@ hand is yours to keep working: see
 [Adding a custom MCP server](#adding-a-custom-mcp-server) for the config shape
 and [Per-agent allowlists](#per-agent-allowlists) for the agent-side grant.
 
-The canonical `pantheon-memory` runtime is the Node bridge above (unified
-store, `src/pantheon/memory-store.mjs`); it also serves `memory_link` and
-`memory_traverse` for the typed memory graph. `src/mcp/memory_mcp.py` is
-DEPRECATED (legacy opt-in only, removal follow-up); `scripts/memory_mcp.py`
-delegates to it for existing registrations. Do not maintain a second source
-copy.
+`pantheon-memory` also serves `memory_link` and `memory_traverse` for the typed memory graph.
 
 ## OpenCode configuration
 
@@ -123,8 +87,6 @@ its own Node process, about 52 MB of memory (measured on Node 26.4, Linux).
   }
 }
 ```
-
-Legacy Python registrations keep the `<venv-python> <script.py>` shape from the entrypoint table above.
 
 Restart the client after changing MCP configuration. Servers are separate OS
 processes launched by the host.
@@ -191,89 +153,56 @@ Contract evidence is recorded in
 ## pantheon-resources
 
 Read-only resource server exposing Pantheon framework metadata. No tools, only
-resources and templates. The Node bridge serves `pantheon://agents`,
-`pantheon://skills`, `pantheon://routing` and the two `pantheon://deepwork/`
-templates; the remaining entries exist only on the DEPRECATED Python server.
+resources and templates.
 
 | URI | Description |
 |---|---|
 | `pantheon://routing` | Canonical delegation rules and handoff contracts |
 | `pantheon://agents` | All 8 canonical agents with roles from frontmatter |
 | `pantheon://skills` | All skills with descriptions |
-| `pantheon://eval` | Latest certification scores from the `plugin_eval` namespace |
 | `pantheon://agents/{agent_name}` | One agent file by name (case-insensitive) |
 | `pantheon://deepwork/{slug}` | `PLAN.md` for a deepwork task |
 | `pantheon://deepwork/{slug}/status` | `STATUS.md` for a deepwork task |
-| `pantheon://memory-bank/{path}` | One file under `.pantheon/memory-bank/` (path traversal blocked) |
 | `pantheon://skills/{name}` | One skill's `SKILL.md` |
-| `pantheon://eval/{plugin}` | One certification report |
 
-`pantheon://memory-bank/{path}` reads project documentation on demand; those
-files are not automatically loaded. The evaluation resources read the global
-Memory SQLite database in the `plugin_eval` namespace, which is an
-organizational filter, not an access-control boundary.
+Files under `.pantheon/memory-bank/` are not resources: read them as project files.
 
 ## pantheon-code-mode
 
 Confined script execution from `.pantheon/code-mode/`, with a 30-second
-timeout. It exposes two tools: `execute_code_script(script_name)` runs an
-approved script, and `approve_code_script(script_name)` records or refreshes its
-SHA-256 in the manifest. Resources list the available scripts and show one
-script's content.
+timeout. It exposes two tools: `execute_code_script(script, args?)` runs an
+approved script, and `approve_code_script(script)` records or refreshes its
+SHA-256 in the manifest.
 
 Scripts run only when explicitly approved and recorded in the manifest with
 their SHA-256; a missing manifest, an unlisted script or a changed file is
-rejected. On the Node bridge both tools take the filename as `script`. See [Code Mode](reference/code-mode.md) for the approval
+rejected. See [Code Mode](reference/code-mode.md) for the approval
 contract and status codes.
 
 ## pantheon-memory
 
 Persistent SQLite memory with FTS5/BM25 lexical search. It registers six
 `memory_*` tools plus `memory_link`, `memory_traverse` and three `code_*`
-codemap tools; the canonical source is
-the Node bridge (`src/mcp/pantheon-mcp-server.mjs`), sharing the unified
-store with the native tools. The legacy Python source
-(`src/mcp/memory_mcp.py`) is DEPRECATED. The database defaults to
-`~/.config/opencode/memory/memory.db`, with `PANTHEON_HOME` and
-`XDG_CONFIG_HOME` overrides.
+codemap tools, on the project's `.pantheon/memory/memory.db`, shared with the
+plugin's own tools. `PANTHEON_PROJECT` picks another project.
 
 Tool signatures are in [MCP Tools](mcp-tools.md); the size cap, TTL, search
 policy, and error contract are in [Memory](MEMORY.md).
 
 ## pantheon-persistence
 
-Session checkpoints plus manual session goals. On the canonical Node bridge
-the surface is exactly six tools: `context_save`, `context_get`,
-`goal_create`, `goal_get`, `goal_update`, and `goal_done`, backed by the
-unified store (the six-tool description below of session partitioning
-applies to the DEPRECATED Python surface). The KV table is internal
-checkpoint storage; former KV
-management, context list/statistics, rehydration, and summary operations are not
-registered.
+Session checkpoints (`context_save`, `context_get`), manual goals (`goal_create`,
+`goal_get`, `goal_update`, `goal_done`) and three key-value tools (`persistence_save`,
+`persistence_load`, `persistence_list`), on the same store.
 
 No Pantheon agent uses the goal tools; OpenCode's `/goal` does that work. They stay for
-other MCP clients. Goals are partitioned by OpenCode session id; the session id is a
-correlation key, not authentication. See
-[Memory](MEMORY.md#manual-session-goals) for permissions, TTL defaults, size
-bounds, and migration of an existing database.
+other MCP clients. See [Memory](MEMORY.md#manual-session-goals).
 
 ## pantheon-vision
 
-The Node bridge serves only `vision_describe`, which answers that the native
-plugin tool must be used. `--server all` leaves it out. Everything below describes the DEPRECATED Python server.
-
-Three tools: `vision_describe(path, prompt?, session_id?)`,
-`vision_ocr(path, session_id?)`, and `vision_analyze(path, session_id?)`.
-
-`session_id` is the caller's OpenCode session id. The MCP runs in a separate
-process the host hands no session id to, so the plugin forwards it; the server
-sends it to a Zen endpoint as the required `x-opencode-session` header (never to
-a non-Zen host, and never logged).
-
-The server resolves `PANTHEON_OPENCODE_API_KEY` or `OPENCODE_API_KEY`, then the
-standard OpenCode auth store. It always talks to the OpenCode Zen endpoints.
-Images degrade through native model → this MCP server → deterministic local
-extraction; the tool never fabricates content. Bifrost remains opt-in only.
+It serves only `vision_describe`, which answers that the plugin's own `vision_describe`
+must be used. `--server all` leaves it out. For images in OpenCode, see
+[Vision](guides/vision.md).
 
 ## Adding a custom MCP server
 
@@ -377,18 +306,15 @@ collateral damage: an external `SIGTERM` on a `server.py` pattern took down 20
 processes across four workspaces within 91 ms.
 
 Kill by PID or by port. Find the PID with a full path
-(`pgrep -f '/absolute/path/to/memory_mcp.py'`) and `kill <pid>`, or stop the
-client that owns it. The entrypoint rename away from `*_server.py` is defense in
-depth; the PID/port rule still governs.
+(`pgrep -f '/absolute/path/to/pantheon-mcp-server.mjs'`) and `kill <pid>`, or stop the
+client that owns it.
 
 ## Troubleshooting
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | Server not found | Not in MCP config | Add it under `mcp` in `opencode.json`, then restart |
-| Server will not start | Bridge path wrong, or (legacy Python) venv issue | Check the `node … --server <name>` command in your `mcp` entry; for a legacy Python entry, check its interpreter, script path, and that `fastmcp` is installed in that venv |
+| Server will not start | Wrong path, or an entry for a Python server that no longer ships | Check the `node … --server <name>` command in your `mcp` entry |
 | `memory_recall` empty | No entries stored | Call `memory_store` first |
 | Code-mode script not found | Wrong path | Script must be in `.pantheon/code-mode/` |
-| Vision returns metadata only | No gateway credential | Set `PANTHEON_OPENCODE_API_KEY` / `OPENCODE_API_KEY` or run `opencode auth login` |
-| Path traversal error | Invalid URI segment | Use flat filenames for `pantheon://memory-bank/{path}` |
 | Agent says it lacks a tool | MCP not declared in frontmatter | Add an `mcp_tools:` entry and restart OpenCode |

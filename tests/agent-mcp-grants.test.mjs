@@ -1,26 +1,25 @@
 /** Machine-check the canonical per-agent MCP grant declarations. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
 const AGENTS_DIR = join(ROOT, 'src', 'agents')
-const MCP_DIR = join(ROOT, 'src', 'mcp')
 const MCP_REGISTRY = join(ROOT, '.pantheon', 'mcp-registry.yml')
 
-// These map installed server IDs to their canonical decorator-bearing sources;
-// tool and resource names themselves are discovered from Python AST below.
-const SERVER_SOURCES = {
-  'pantheon-resources': 'mcp_resources.py',
-  'pantheon-code-mode': 'code_mode.py',
-  'pantheon-memory': 'memory_mcp.py',
-  'pantheon-persistence': 'mcp_persistence.py',
-  'pantheon-vision': 'pantheon_vision.py',
-}
+const SERVER = join(ROOT, 'src', 'mcp', 'pantheon-mcp-server.mjs')
+const SERVERS = [
+  'pantheon-resources',
+  'pantheon-code-mode',
+  'pantheon-memory',
+  'pantheon-persistence',
+  'pantheon-vision',
+]
 
 // Exact grants by bundled agent. Arrays are tool-name sets; `all` is retained
 // for the resource-only server so changing that declaration is also reviewed.
@@ -31,7 +30,7 @@ const EXPECTED_AGENT_MCP_GRANTS = {
     'pantheon-code-mode': ['execute_code_script'],
     'pantheon-memory': ['memory_search'],
     'pantheon-resources': 'all',
-    'pantheon-vision': ['vision_analyze', 'vision_describe', 'vision_ocr'],
+    'pantheon-vision': ['vision_describe'],
   },
   apollo: {
     'pantheon-memory': ['code_neighbors', 'code_query', 'memory_search'],
@@ -79,104 +78,43 @@ const EXPECTED_AGENT_MCP_GRANTS = {
 // be reviewed and added here explicitly; the test also rejects stale entries.
 const UNREACHABLE_BY_ANY_AGENT = {
   'pantheon-code-mode': ['approve_code_script'],
-  'pantheon-memory': ['code_index'],
+  'pantheon-memory': ['code_index', 'memory_link', 'memory_traverse'],
   // Kept for external MCP clients; in OpenCode the host's own /goal does this.
-  'pantheon-persistence': ['goal_create', 'goal_done', 'goal_get', 'goal_update'],
+  'pantheon-persistence': [
+    'goal_create',
+    'goal_done',
+    'goal_get',
+    'goal_update',
+    'persistence_list',
+    'persistence_load',
+    'persistence_save',
+  ],
 }
 
-const PYTHON_REGISTRATION_SCANNER = `
-import ast
-import json
-import sys
-
-sources = json.load(sys.stdin)
-registrations = []
-for filename, source in sources.items():
-    tree = ast.parse(source, filename=filename)
-    for node in ast.walk(tree):
-        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
-        for decorator in node.decorator_list:
-            call = decorator if isinstance(decorator, ast.Call) else None
-            target = call.func if call else decorator
-            if not isinstance(target, ast.Attribute) or target.attr not in {"tool", "resource"}:
-                continue
-            if not isinstance(target.value, ast.Name) or target.value.id != "mcp":
-                raise ValueError(
-                    f"{filename}:{node.lineno}: @{target.attr} decorator uses receiver "
-                    f"{ast.dump(target.value, include_attributes=False)}; expected the literal mcp instance."
-                )
-            if target.attr == "tool":
-                name_node = next(
-                    (kw.value for kw in call.keywords if kw.arg == "name"), None
-                ) if call else None
-                if name_node is None and call and call.args:
-                    name_node = call.args[0]
-                name = ast.literal_eval(name_node) if name_node is not None else node.name
-            else:
-                if call is None or not call.args:
-                    raise ValueError(f"{filename}:{node.lineno}: resource URI is not literal")
-                name = ast.literal_eval(call.args[0])
-            if not isinstance(name, str) or not name:
-                raise ValueError(f"{filename}:{node.lineno}: registration name is not a non-empty string")
-            registrations.append({
-                "file": filename,
-                "kind": target.attr,
-                "name": name,
-                "function": node.name,
-                "line": node.lineno,
-            })
-
-print(json.dumps(registrations))
-`
-
+/** Ask each server for its tools, exactly as an MCP client does. */
 function discoverRuntimeRegistrations() {
-  const sources = Object.fromEntries(
-    readdirSync(MCP_DIR)
-      .filter((filename) => filename.endsWith('.py'))
-      .sort()
-      .map((filename) => [filename, readFileSync(join(MCP_DIR, filename), 'utf8')]),
+  return Object.fromEntries(
+    SERVERS.map((server) => {
+      const input = ['tools/list', 'resources/templates/list']
+        .map((method, id) => JSON.stringify({ jsonrpc: '2.0', id, method, params: {} }))
+        .join('\n')
+      const run = spawnSync(process.execPath, [SERVER, '--server', server], {
+        encoding: 'utf8',
+        input: `${input}\n`,
+        timeout: 30_000,
+        env: { ...process.env, PANTHEON_PROJECT: mkdtempSync(join(tmpdir(), 'pantheon-grants-')) },
+      })
+      assert.equal(run.status, 0, run.stderr)
+      const answers = run.stdout
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line).result)
+      return [
+        server,
+        { tools: answers[0]?.tools ?? [], resources: answers[1]?.resourceTemplates ?? [] },
+      ]
+    }),
   )
-  const result = spawnSync('python3', ['-c', PYTHON_REGISTRATION_SCANNER], {
-    encoding: 'utf8',
-    input: JSON.stringify(sources),
-  })
-  assert.equal(
-    result.status,
-    0,
-    `Could not derive MCP registrations from src/mcp/*.py:\n${result.stderr || result.stdout}`,
-  )
-
-  const registry = Object.fromEntries(
-    Object.keys(SERVER_SOURCES).map((server) => [server, { tools: [], resources: [] }]),
-  )
-  const serverForSource = new Map(
-    Object.entries(SERVER_SOURCES).map(([server, filename]) => [filename, server]),
-  )
-  for (const registration of JSON.parse(result.stdout)) {
-    const filename = basename(registration.file)
-    const server = serverForSource.get(filename)
-    assert.ok(
-      server,
-      `Unmapped @mcp.${registration.kind} registration ${registration.name} at ` +
-        `src/mcp/${filename}:${registration.line}; add its server/source mapping to this test.`,
-    )
-    const names = registry[server][registration.kind === 'tool' ? 'tools' : 'resources']
-    assert.ok(
-      !names.some((entry) => entry.name === registration.name),
-      `Duplicate runtime @mcp.${registration.kind} name ${registration.name} on ${server} ` +
-        `(src/mcp/${filename}:${registration.line}).`,
-    )
-    names.push(registration)
-  }
-
-  for (const [server, source] of Object.entries(SERVER_SOURCES)) {
-    assert.ok(
-      registry[server].tools.length + registry[server].resources.length > 0,
-      `${server} has no discoverable runtime registrations in src/mcp/${source}.`,
-    )
-  }
-  return registry
 }
 
 function parseMcpToolsFrontmatter(markdown, filename) {
@@ -260,7 +198,7 @@ function formatUnreachableDocs(unreachable) {
   return [
     '## Unreachable by any agent',
     '',
-    'These tools are registered by the runtime sources but no bundled agent grants them. This is intentional pending a future evidence-based grant; the list is verified against the MCP decorators and agent frontmatter by `tests/agent-mcp-grants.test.mjs`.',
+    "These tools are registered by the runtime sources but no bundled agent grants them. This is intentional pending a future evidence-based grant; the list is verified against the server's tool list and the agent frontmatter by `tests/agent-mcp-grants.test.mjs`.",
     '',
     '| Server | Exposed tools with no agent grant |',
     '|--------|-----------------------------------|',
@@ -278,7 +216,7 @@ test('bundled agent MCP grants match runtime registrations and documented unreac
   const registry = discoverRuntimeRegistrations()
   const agents = readBundledAgents()
   const agentNames = new Set()
-  const grantedByServer = new Map(Object.keys(SERVER_SOURCES).map((server) => [server, new Set()]))
+  const grantedByServer = new Map(SERVERS.map((server) => [server, new Set()]))
 
   assert.deepEqual(
     agents.map(({ name }) => name).sort(),
@@ -337,7 +275,7 @@ test('bundled agent MCP grants match runtime registrations and documented unreac
         const exposed = runtime.tools.some((entry) => entry.name === tool)
         assert.ok(
           exposed,
-          `Agent ${agent.name} grants ${server}/${tool}, but src/mcp/${SERVER_SOURCES[server]} has no matching @mcp.tool registration.`,
+          `Agent ${agent.name} grants ${server}/${tool}, but the server has no such tool.`,
         )
         grantedByServer.get(server).add(tool)
       }
@@ -375,49 +313,5 @@ test('bundled agent MCP grants match runtime registrations and documented unreac
     documentedSection,
     expectedSection,
     'docs/mcp-tools.md unreachable-tools section must exactly match the source-derived grant reality.',
-  )
-})
-
-test('Python AST registration scanner accepts supported decorators and rejects renamed MCP receivers', () => {
-  const accepted = spawnSync('python3', ['-c', PYTHON_REGISTRATION_SCANNER], {
-    encoding: 'utf8',
-    input: JSON.stringify({
-      'decorator-fixtures.py': [
-        '@mcp.tool',
-        'def bare_form(): pass',
-        '@mcp.tool()',
-        'def no_args_form(): pass',
-        '@mcp.tool("positional_name")',
-        'def positional_form(): pass',
-        '@mcp.tool(name="keyword_name")',
-        'def keyword_form(): pass',
-      ].join('\n'),
-    }),
-  })
-  assert.equal(
-    accepted.status,
-    0,
-    `AST scanner rejected a supported @mcp.tool form:\n${accepted.stderr || accepted.stdout}`,
-  )
-  assert.deepEqual(
-    JSON.parse(accepted.stdout).map(({ name }) => name),
-    ['bare_form', 'no_args_form', 'positional_name', 'keyword_name'],
-  )
-
-  const renamed = spawnSync('python3', ['-c', PYTHON_REGISTRATION_SCANNER], {
-    encoding: 'utf8',
-    input: JSON.stringify({
-      'renamed-mcp.py': 'other = object()\n@other.tool()\ndef hidden_tool(): pass\n',
-    }),
-  })
-  assert.notEqual(
-    renamed.status,
-    0,
-    'AST scanner must reject a non-literal mcp decorator receiver.',
-  )
-  assert.match(
-    renamed.stderr,
-    /expected the literal mcp instance/,
-    'Receiver error should explain that the canonical FastMCP instance must be named mcp.',
   )
 })

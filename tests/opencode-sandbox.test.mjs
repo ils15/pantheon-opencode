@@ -15,7 +15,6 @@ import {
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import { normalizeMcpConfigToV2 } from '../scripts/install/config-migration.mjs'
 
 const ROOT = process.cwd()
 const RUNNER = join(ROOT, 'scripts', 'test-opencode-sandbox.sh')
@@ -121,7 +120,7 @@ test('sandbox uses native plugin-only configuration without invoking retired pan
   assert.match(RUNNER_SRC, /scripts\/doctor\.mjs/)
 })
 
-test('sandbox overrides inherited XDG paths including runtime and polls its private OpenCode log', (t) => {
+test('sandbox overrides inherited XDG paths including runtime, and keeps the OpenCode log private', (t) => {
   const workDir = mkdtempSync(join(tmpdir(), 'pantheon-v2-env-'))
   t.after(() => rmSync(workDir, { recursive: true, force: true }))
   const sandboxRoot = join(workDir, 'sandbox root')
@@ -162,12 +161,7 @@ sandbox_env
 runtime_log="$LOG_PATH"
 [[ "$runtime_log" == "$SANDBOX_HOME/.local/share/opencode/log/opencode.log" ]]
 mkdir -p "$(dirname "$runtime_log")"
-for server in pantheon-code-mode pantheon-memory pantheon-persistence pantheon-resources pantheon-vision; do
-  printf 'message="mcp connected" server=%s\\n' "$server" >> "$runtime_log"
-done
-sleep 30 &
-V2_SERVER_PID=$!
-wait_for_v2_handshakes
+touch "$runtime_log"
 `
   const result = spawnSync('bash', ['-c', script], {
     encoding: 'utf8',
@@ -193,7 +187,7 @@ wait_for_v2_handshakes
     },
   })
 
-  assert.equal(result.status, 0, `sandbox handshake polling failed:\n${result.stderr}`)
+  assert.equal(result.status, 0, `sandbox isolation failed:\n${result.stderr}`)
   assert.ok(
     existsSync(join(sandboxRoot, 'home', '.local', 'share', 'opencode', 'log', 'opencode.log')),
     'the runtime log must be written under the private XDG data home',
@@ -308,15 +302,9 @@ set -euo pipefail
 if [[ "$1" == doctor ]]; then exit 0; fi
 if [[ "$1" != init ]]; then exit 2; fi
 if [[ "\${2:-}" == --headless ]]; then exit 0; fi
-mkdir -p .opencode/scripts .venv/bin
 config_path="\${PANTHEON_V2_CONFIG:-$PWD/opencode.json}"
 mkdir -p "$(dirname "$config_path")"
-printf '%s\n' '{"mcp":{"servers":{}}}' > "$config_path"
-for script in code_mode.py memory_mcp.py mcp_persistence.py mcp_resources.py pantheon_vision.py; do
-  : > ".opencode/scripts/$script"
-done
-printf '%s\n' '#!/bin/sh' 'exit 0' > .venv/bin/python3
-chmod +x .venv/bin/python3
+printf '%s\n' '{}' > "$config_path"
 `,
   )
   writeExecutable(
@@ -324,12 +312,6 @@ chmod +x .venv/bin/python3
     `#!/usr/bin/env bash
 set -euo pipefail
 if [[ "\${1:-}" == mcp && "\${2:-}" == list ]]; then
-  printf '%s\n' \
-    'pantheon-code-mode connected' \
-    'pantheon-memory connected' \
-    'pantheon-persistence connected' \
-    'pantheon-resources connected' \
-    'pantheon-vision connected'
   exit 0
 fi
 if [[ "\${1:-}" != serve ]]; then exit 2; fi
@@ -347,26 +329,13 @@ root="$PANTHEON_SANDBOX_ROOT"
 [[ -z "\${OPENCODE_CONFIG:-}" && -z "\${OPENCODE_DATA_DIR:-}" ]] || exit 31
 [[ "$(stat -c %a "$XDG_RUNTIME_DIR")" == 700 ]] || exit 32
 runtime_log="$XDG_DATA_HOME/opencode/log/opencode.log"
-runtime_dir="$root/project-v2/.opencode"
-python_bin="$root/project-v2/.venv/bin/python3"
 mkdir -p "$(dirname "$runtime_log")" "$XDG_STATE_HOME/opencode"
 printf 'HOME=%s\nXDG_CONFIG_HOME=%s\nXDG_CONFIG_DIRS=%s\nXDG_DATA_HOME=%s\nXDG_DATA_DIRS=%s\nXDG_STATE_HOME=%s\nXDG_CACHE_HOME=%s\nXDG_RUNTIME_DIR=%s\nPANTHEON_HOME=%s\nTMPDIR=%s\nTMP=%s\nTEMP=%s\nOPENCODE_CONFIG_DIR=%s\nOPENCODE_DB=%s\nPORT=%s\nLOG_PATH=%s\n' \\
   "$HOME" "$XDG_CONFIG_HOME" "$XDG_CONFIG_DIRS" "$XDG_DATA_HOME" "$XDG_DATA_DIRS" \\
   "$XDG_STATE_HOME" "$XDG_CACHE_HOME" "$XDG_RUNTIME_DIR" "$PANTHEON_HOME" \\
   "$TMPDIR" "$TMP" "$TEMP" "$OPENCODE_CONFIG_DIR" "$OPENCODE_DB" "$PORT" "$runtime_log" \\
   > "$root/server-env.txt"
-for item in \\
-  'pantheon-code-mode|code_mode.py' \\
-  'pantheon-memory|memory_mcp.py' \\
-  'pantheon-persistence|mcp_persistence.py' \\
-  'pantheon-resources|mcp_resources.py' \\
-  'pantheon-vision|pantheon_vision.py'; do
-  name="\${item%%|*}"
-  script="\${item#*|}"
-  printf 'spawning process { command: "%s", args: ["scripts/%s"], cwd: "%s" }\n' \\
-    "$python_bin" "$script" "$runtime_dir"
-  printf 'message="mcp connected" server=%s\n' "$name" >> "$runtime_log"
-done
+printf 'service ready\n' >> "$runtime_log"
 port="$PANTHEON_V2_PORT"
 printf '{"url":"http://127.0.0.1:%s","pid":%s,"id":"fixture","version":"v2","password":"fixture"}\n' \\
   "$port" "$$" > "$XDG_STATE_HOME/opencode/service.json"
@@ -470,10 +439,10 @@ exec sleep 60
     'the actual launched service must receive only the canonical sandbox environment and log path',
   )
   const runtimeLog = join(sandboxHome, '.local', 'share', 'opencode', 'log', 'opencode.log')
-  assert.equal(
-    readFileSync(runtimeLog, 'utf8').match(/message="mcp connected" server=/g)?.length,
-    5,
-    'all five expected MCP handshakes must be written where the direct harness polls',
+  assert.match(
+    readFileSync(runtimeLog, 'utf8'),
+    /service ready/,
+    'the service log must be written where the direct harness reads it',
   )
   assert.equal(statSync(join(sandboxRoot, 'run')).mode & 0o777, 0o700)
   assert.equal(statSync(join(sandboxRoot, 'tmp')).mode & 0o777, 0o700)
@@ -977,8 +946,6 @@ exit 1
     const toolBin = join(workDir, 'fixture-bin')
     const npmPrefix = join(sandboxRoot, 'home', '.npm-global')
     const v2Project = join(sandboxRoot, 'project-v2')
-    const v2Runtime = join(v2Project, '.opencode')
-    const v2Python = join(v2Project, '.venv', 'bin', 'python3')
     const serviceState = join(sandboxRoot, 'home', '.local', 'state', 'opencode', 'service.json')
     const servicePidFile = join(workDir, 'THEMIS_FAKE_SERVICE_PID_SENTINEL')
     const curlCountFile = join(workDir, 'THEMIS_CURL_COUNT_SENTINEL')
@@ -987,20 +954,9 @@ exit 1
     mkdirSync(join(repoRoot, 'scripts'), { recursive: true })
     mkdirSync(dirname(configPath), { recursive: true })
     mkdirSync(join(npmPrefix, 'bin'), { recursive: true })
-    mkdirSync(join(v2Runtime, 'scripts'), { recursive: true })
-    mkdirSync(dirname(v2Python), { recursive: true })
+    mkdirSync(v2Project, { recursive: true })
     writeFileSync(join(repoRoot, 'pantheon-opencode-fixture.tgz'), 'fixture')
     writeFileSync(configPath, '{}\n')
-    writeFileSync(v2Python, '#!/bin/sh\nexit 0\n', { mode: 0o755 })
-    for (const script of [
-      'code_mode.py',
-      'memory_mcp.py',
-      'mcp_persistence.py',
-      'mcp_resources.py',
-      'pantheon_vision.py',
-    ]) {
-      writeFileSync(join(v2Runtime, 'scripts', script), '# fixture\n')
-    }
 
     const stub = (name, contents) => {
       const path = join(toolBin, name)
@@ -1261,8 +1217,6 @@ test('direct and generated MCP failures redact config and mcp-list output', (t) 
   const controlSentinel = 'THEMIS_MCP_CONTROL_SENTINEL_8b12'
   const outputSentinel = 'THEMIS_MCP_OUTPUT_SENTINEL_5fa0'
   const scenarios = [
-    ['registration', 'MCP registration check failed', 17],
-    ['handshake', 'MCP connectivity check failed', 17],
     ['list-error', 'MCP connectivity check failed', 17],
     ['list-invalid', 'MCP connectivity check failed', 0],
   ]
@@ -1278,7 +1232,6 @@ test('direct and generated MCP failures redact config and mcp-list output', (t) 
       const reportPath = join(caseDir, 'report.md')
       mkdirSync(stubBin, { recursive: true })
       mkdirSync(join(project, '.opencode'), { recursive: true })
-      mkdirSync(join(project, '.venv', 'bin'), { recursive: true })
       writeFileSync(
         configPath,
         JSON.stringify({
@@ -1298,7 +1251,7 @@ test('direct and generated MCP failures redact config and mcp-list output', (t) 
         fakeMcp,
         `#!/usr/bin/env bash
 cat "$CONFIG_PATH"
-printf 'captured mcp response: %s /private/%s/config.json \\033[31m%s\\033[0m\\n' \\
+printf 'unexpected server connected: %s /private/%s/config.json \\033[31m%s\\033[0m\\n' \\
   "$OUTPUT_SENTINEL" "$PATH_SENTINEL" "$CONTROL_SENTINEL"
 exit "$MCP_LIST_EXIT"
 `,
@@ -1319,8 +1272,6 @@ V2_MCP_LIST_TIMEOUT=3
 RESULT_STATUS=''
 RESULT_DETAIL=''
 start_v2_service() { return 0; }
-wait_for_v2_mcp_registrations() { sleep 0.1; [[ "$FAILURE_STAGE" != registration ]]; }
-wait_for_v2_handshakes() { sleep 0.1; [[ "$FAILURE_STAGE" != handshake ]]; }
 print_v2_diagnostics() { printf '%s\\n' 'service diagnostics omitted' >&2; }
 if [[ "$RUNNER_KIND" == generated ]]; then
   record_status() { RESULT_STATUS="$2"; RESULT_DETAIL="$3"; printf '%s: %s — %s\\n' "$2" "$1" "$3"; }
@@ -1361,7 +1312,6 @@ exit 1
           CONTROL_SENTINEL: controlSentinel,
           MCP_LIST_EXIT: String(listExit),
           REPORT_PATH: reportPath,
-          FAILURE_STAGE: failureStage,
           RUNNER_KIND: runnerKind,
         },
       })
@@ -1420,214 +1370,15 @@ exit 1
       if (runnerKind === 'direct') {
         assert.match(
           serializedReport,
-          /\| mcp-list \| FAIL \| MCP (?:registration|connectivity) check failed \|/,
+          /\| mcp-list \| FAIL \| MCP (?:connectivity check failed|output reported errors) \|/,
         )
       } else {
-        assert.match(result.stdout, /FAIL: V2 MCP — MCP (?:registration|connectivity) check failed/)
+        assert.match(
+          result.stdout,
+          /FAIL: V2 MCP — MCP (?:connectivity check failed|output reported errors)/,
+        )
       }
     }
-  }
-})
-
-test('sandbox V2 MCP rewriting keeps managed entries under mcp.servers', (t) => {
-  const workDir = mkdtempSync(join(tmpdir(), 'pantheon-sandbox-mcp-'))
-  t.after(() => rmSync(workDir, { recursive: true, force: true }))
-  const sandboxRoot = join(workDir, 'sandbox')
-  const project = join(sandboxRoot, 'project-v2')
-  const runtime = join(project, '.opencode')
-  const python = join(project, '.venv', 'bin', 'python3')
-  const configPath = join(project, 'opencode.json')
-  const defsFile = join(workDir, 'runner-definitions.sh')
-  mkdirSync(join(runtime, 'scripts'), { recursive: true })
-  mkdirSync(join(project, '.venv', 'bin'), { recursive: true })
-  writeFileSync(python, '#!/bin/sh\n', { mode: 0o755 })
-
-  const managed = {
-    'pantheon-code-mode': 'code_mode.py',
-    'pantheon-memory': 'memory_mcp.py',
-    'pantheon-persistence': 'mcp_persistence.py',
-    'pantheon-resources': 'mcp_resources.py',
-    'pantheon-vision': 'pantheon_vision.py',
-  }
-  for (const script of Object.values(managed)) writeFileSync(join(runtime, 'scripts', script), '')
-  const existing = {
-    type: 'local',
-    cwd: '/stale/runtime',
-    command: ['/stale/python', 'scripts/mcp_resources.py'],
-    disabled: true,
-  }
-  writeFileSync(
-    configPath,
-    JSON.stringify({
-      mcp: {
-        servers: {
-          'pantheon-resources': existing,
-          'user-nested': { type: 'remote', url: 'https://nested.example/mcp' },
-        },
-        'user-flat': { type: 'remote', url: 'https://flat.example/mcp' },
-      },
-    }),
-  )
-
-  writeFileSync(defsFile, DEFINITIONS)
-  copyFileSync(join(ROOT, 'scripts', 'sandbox-env.sh'), join(workDir, 'sandbox-env.sh'))
-  const rewritten = spawnSync(
-    'bash',
-    ['-c', 'set -euo pipefail\nsource "$RUNNER_DEFS"\nrewrite_v2_mcp_config'],
-    {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        RUNNER_DEFS: defsFile,
-        PANTHEON_SANDBOX_ROOT: sandboxRoot,
-      },
-    },
-  )
-  assert.equal(rewritten.status, 0, `config rewrite failed:\n${rewritten.stderr}`)
-
-  const config = JSON.parse(readFileSync(configPath, 'utf8'))
-  assert.deepEqual(Object.keys(config.mcp.servers), [
-    'pantheon-resources',
-    'user-nested',
-    'pantheon-code-mode',
-    'pantheon-memory',
-    'pantheon-persistence',
-    'pantheon-vision',
-  ])
-  assert.equal(config.mcp['pantheon-resources'], undefined)
-  assert.deepEqual(config.mcp['user-flat'], {
-    type: 'remote',
-    url: 'https://flat.example/mcp',
-  })
-  assert.deepEqual(config.mcp.servers['pantheon-resources'], {
-    type: 'local',
-    cwd: runtime,
-    command: [python, 'scripts/mcp_resources.py'],
-    enabled: true,
-  })
-  assert.equal(normalizeMcpConfigToV2(config.mcp).servers['pantheon-resources'].cwd, runtime)
-
-  const generated = generate(join(workDir, 'repo'), join(workDir, 'generated'), defsFile)
-  const generatedSource = readFileSync(generated, 'utf8')
-  assert.match(generatedSource, /servers = mcp\.setdefault\("servers", \{\}\)/)
-  assert.match(generatedSource, /entry = servers\.get\(name\)/)
-  assert.match(
-    generatedSource,
-    /validated\.get\("mcp", \{\}\)\.get\("servers", \{\}\)\.get\(name\)/,
-  )
-})
-
-test('direct and generated MCP validation failures redact preserved config entries', (t) => {
-  const workDir = mkdtempSync(join(tmpdir(), 'pantheon-v2-mcp-redaction-'))
-  t.after(() => rmSync(workDir, { recursive: true, force: true }))
-  const credentialSentinel = 'THEMIS_MCP_CREDENTIAL_SENTINEL_55e1'
-  const controlSentinel = 'THEMIS_MCP_CONTROL_SENTINEL_c81d'
-  const config = {
-    mcp: {
-      servers: {
-        'pantheon-memory': {
-          credential: credentialSentinel,
-          control: `\u001b${controlSentinel}`,
-        },
-      },
-    },
-  }
-  const prepareConfig = (root) => {
-    const project = join(root, 'project-v2')
-    const python = join(project, '.venv', 'bin', 'python3')
-    const configPath = join(project, 'opencode.json')
-    mkdirSync(dirname(python), { recursive: true })
-    writeFileSync(python, '#!/bin/sh\n', { mode: 0o755 })
-    writeFileSync(configPath, JSON.stringify(config))
-    return configPath
-  }
-
-  const directRoot = join(workDir, 'direct-sandbox')
-  const directConfig = prepareConfig(directRoot)
-  const directDefs = join(workDir, 'direct-definitions.sh')
-  writeFileSync(directDefs, DEFINITIONS)
-  copyFileSync(join(ROOT, 'scripts', 'sandbox-env.sh'), join(workDir, 'sandbox-env.sh'))
-  const directResult = spawnSync(
-    'bash',
-    [
-      '-c',
-      'set -euo pipefail\nsource "$RUNNER_DEFS"\nSANDBOX_ROOT="$INPUT_ROOT"\nTARGET_VERSION=v2\nV2_CONFIG="$INPUT_CONFIG"\nrewrite_v2_mcp_config',
-    ],
-    {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        RUNNER_DEFS: directDefs,
-        INPUT_ROOT: directRoot,
-        INPUT_CONFIG: directConfig,
-      },
-    },
-  )
-
-  const generatedRoot = join(workDir, 'generated-sandbox')
-  const generated = generate(
-    join(workDir, 'fixture-repo'),
-    generatedRoot,
-    join(workDir, 'generated-defs.sh'),
-  )
-  const generatedSource = readFileSync(generated, 'utf8')
-  const functionStart = generatedSource.indexOf('\nrewrite_v2_mcp_config() {')
-  const functionEnd = generatedSource.indexOf('\n}\n\ntrap stop_v2_service EXIT', functionStart)
-  assert.ok(
-    functionStart >= 0 && functionEnd > functionStart,
-    'generated MCP rewrite function not found',
-  )
-  const generatedFunction = join(workDir, 'generated-rewrite.sh')
-  writeFileSync(generatedFunction, generatedSource.slice(functionStart + 1, functionEnd + 2))
-  const generatedConfig = prepareConfig(generatedRoot)
-  const generatedResult = spawnSync(
-    'bash',
-    [
-      '-c',
-      'set -euo pipefail\nsource "$HELPER"\nsource "$REWRITE_FUNCTION"\nSANDBOX_DIR="$INPUT_ROOT"\nV2_CONFIG="$INPUT_CONFIG"\nrewrite_v2_mcp_config',
-    ],
-    {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        HELPER: join(generatedRoot, 'sandbox-env.sh'),
-        REWRITE_FUNCTION: generatedFunction,
-        INPUT_ROOT: generatedRoot,
-        INPUT_CONFIG: generatedConfig,
-      },
-    },
-  )
-
-  for (const [label, result] of [
-    ['direct', directResult],
-    ['generated', generatedResult],
-  ]) {
-    const output = `${result.stdout}\n${result.stderr}`
-    const report = JSON.stringify({
-      stdout: result.stdout,
-      stderr: result.stderr,
-      status: result.status,
-    })
-    assert.notEqual(
-      result.status,
-      0,
-      `${label} MCP validation must fail for the absent sandbox runtime`,
-    )
-    assert.match(result.stderr, /ERROR: sandbox MCP validation failed\./)
-    for (const sentinel of [credentialSentinel, controlSentinel, 'pantheon-memory']) {
-      assert.doesNotMatch(output, new RegExp(sentinel), `${label} output leaked ${sentinel}`)
-      assert.doesNotMatch(report, new RegExp(sentinel), `${label} JSON output leaked ${sentinel}`)
-    }
-    assert.equal(
-      output.includes(String.fromCharCode(0x1b)),
-      false,
-      `${label} output leaked a control character`,
-    )
-    assert.equal(
-      report.includes(String.fromCharCode(0x1b)),
-      false,
-      `${label} JSON output leaked a control character`,
-    )
   }
 })
 

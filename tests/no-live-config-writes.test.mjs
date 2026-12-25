@@ -243,35 +243,6 @@ export function findViolations(src) {
   return { violations, allowed }
 }
 
-/**
- * Python equivalent: subprocess.run/call/Popen/check_output with npm
- * install/ci, or a direct spawn of a config-writing script. test:ci runs the
- * .py tests, so an unscanned Python test could sail straight through.
- * @param {string} src
- * @returns {{ violations: string[], allowed: string[] }}
- */
-export function findPythonViolations(src) {
-  const violations = []
-  const allowed = []
-  const lines = src.split('\n')
-  lines.forEach((line, i) => {
-    if (!/subprocess\.(run|call|check_call|check_output|Popen)\s*\(/.test(line)) return
-    const window = lines.slice(i, i + 6).join('\n')
-    const isNpm = /['"]npm['"]/.test(window) && /\b(install|ci)\b/.test(window)
-    const isScript = SIDE_EFFECTING_SCRIPTS.some((s) => window.includes(s))
-    if (!isNpm && !isScript) return
-    if (new RegExp(REDIRECT_KEY).test(window)) return
-    if (isNpm && /--ignore-scripts/.test(window)) return
-    const reason = exemptionFor(lines, i)
-    if (reason) {
-      allowed.push(`line ${i + 1}: ${reason}`)
-      return
-    }
-    violations.push(`line ${i + 1}: python subprocess without a config-dir redirect`)
-  })
-  return { violations, allowed }
-}
-
 // ── The guard itself ───────────────────────────────────────────────────────
 
 test('no test spawns a config-dir writer without redirecting the target', () => {
@@ -282,9 +253,7 @@ test('no test spawns a config-dir writer without redirecting the target', () => 
   const allowed = []
   for (const file of files) {
     const src = readFileSync(file, 'utf8')
-    const { violations: v, allowed: a } = file.endsWith('.py')
-      ? findPythonViolations(src)
-      : findViolations(src)
+    const { violations: v, allowed: a } = findViolations(src)
     for (const item of v) violations.push(`${relative(ROOT, file)} ${item}`)
     for (const item of a) allowed.push(`${relative(ROOT, file)} ${item}`)
   }
@@ -444,57 +413,4 @@ test('a documented guard:allow exemption suppresses and is reported', () => {
   assert.deepEqual(violations, [])
   assert.equal(allowed.length, 1)
   assert.match(allowed[0], /guard:allow|fixture/)
-})
-
-test('python subprocess calls are scanned too', () => {
-  const bad = `import subprocess
-subprocess.run(['npm', 'install', tarball], check=True)
-`
-  assert.equal(findPythonViolations(bad).violations.length, 1)
-  const badScript = `import subprocess
-subprocess.run(['node', 'scripts/postinstall.mjs'], check=True)
-`
-  assert.equal(findPythonViolations(badScript).violations.length, 1)
-  const good = `import os, subprocess
-subprocess.run(['npm', 'install', tarball], env={**os.environ, 'XDG_CONFIG_HOME': sandbox})
-`
-  assert.deepEqual(findPythonViolations(good).violations, [])
-  assert.deepEqual(
-    findPythonViolations(`import subprocess\nsubprocess.run(['git','status'])\n`).violations,
-    [],
-  )
-})
-
-test('a python guard:allow exemption is honoured, and its absence re-flags', () => {
-  // The exemption lookup was once handed a character offset where a line index
-  // was expected, so the looked-up lines were always undefined and a legitimate
-  // python exemption could never be applied. If the escape hatch cannot be
-  // reached, the first false positive gets the whole guard deleted instead.
-  const exempted = `import subprocess
-# guard:allow fixture package whose postinstall is a local no-op stub
-subprocess.run(['npm', 'install', tarball], check=True)
-`
-  const withReason = findPythonViolations(exempted)
-  assert.deepEqual(withReason.violations, [], 'the guard:allow line must suppress the violation')
-  assert.equal(withReason.allowed.length, 1)
-  assert.match(withReason.allowed[0], /no-op stub/)
-
-  // Same source with the reason removed must be flagged again — the exemption
-  // has to come from the stated reason, not from an incidental match.
-  const withoutReason = exempted.replace(
-    '# guard:allow fixture package whose postinstall is a local no-op stub\n',
-    '',
-  )
-  const reFlagged = findPythonViolations(withoutReason)
-  assert.equal(reFlagged.violations.length, 1, 'removing the reason must re-flag the call')
-  assert.deepEqual(reFlagged.allowed, [])
-
-  // A bare marker with no reason is not an exemption.
-  assert.equal(
-    findPythonViolations(`import subprocess
-# guard:allow
-subprocess.run(['npm', 'install', tarball], check=True)
-`).violations.length,
-    1,
-  )
 })

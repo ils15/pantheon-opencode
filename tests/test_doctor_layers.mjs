@@ -7,13 +7,11 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  checkCodeModeDir,
   checkPluginVersionDrift,
   classifyAgentsMdFreshness,
   classifyNodeSqliteProbe,
   classifyPermissionTaskCheck,
   classifyPluginVersionDrift,
-  classifyRequiredRuntimeFile,
   collectMcpConfigs,
   collectRegisteredPluginRefs,
   countSkippedFindings,
@@ -23,12 +21,9 @@ import {
   hasPermissionTask,
   isValidAgentFile,
   probeNodeSqlite,
-  resolveCodeModeDir,
   resolveInstalledPackageRoot,
   resolveOpenCodeConfigDir,
-  resolveRuntimePython,
   summaryMessage,
-  validateRequiredRuntimeFile,
 } from '../scripts/doctor.mjs'
 
 const ROOT = resolve(join(dirname(fileURLToPath(import.meta.url)), '..'))
@@ -105,14 +100,6 @@ assert.equal(
 assert.equal(classifyPermissionTaskCheck('global', 1, 1), 'error')
 assert.equal(classifyPermissionTaskCheck('sandbox', 1, 1), 'error')
 assert.equal(classifyPermissionTaskCheck('lite', 1, 1), 'skip')
-assert.equal(classifyRequiredRuntimeFile(true), 'present')
-assert.equal(
-  classifyRequiredRuntimeFile(false),
-  'error',
-  'missing runtime requirements are blocking rather than advisory',
-)
-const missingRequirements = join(tmpdir(), 'pantheon-doctor-requirements-does-not-exist.txt')
-assert.equal(validateRequiredRuntimeFile(missingRequirements).ok, false)
 
 // User config resolution must follow the same isolated HOME/XDG/PANTHEON_HOME
 // roots used by init/OpenCode, rather than the doctor's current working dir.
@@ -145,19 +132,6 @@ try {
     resolveOpenCodeConfigDir({ HOME: sandboxHome, PANTHEON_HOME: sandboxConfigDir }),
     sandboxConfigDir,
     'PANTHEON_HOME takes precedence and is already the config root',
-  )
-
-  const checkout = join(sandboxHome, 'checkout')
-  mkdirSync(join(checkout, '.opencode'), { recursive: true })
-  assert.equal(
-    resolveRuntimePython({ target: checkout, env: {} }),
-    'python3',
-    'a checkout without a pre-existing venv falls back to PATH python3',
-  )
-  assert.equal(
-    resolveRuntimePython({ target: checkout, env: { PANTHEON_PYTHON: '/opt/ci/python' } }),
-    '/opt/ci/python',
-    'PANTHEON_PYTHON explicitly selects the CI interpreter',
   )
 } finally {
   rmSync(sandboxHome, { recursive: true, force: true })
@@ -262,8 +236,8 @@ try {
   )
   assert.equal(
     textGhGrepReport.status,
-    2,
-    'text doctor completes with its expected unrelated fixture errors',
+    0,
+    'a project with only an MCP entry of its own has no blocking error',
   )
   assert.doesNotMatch(
     `${textGhGrepReport.stdout}\n${textGhGrepReport.stderr}`,
@@ -299,11 +273,7 @@ try {
     jsonGhGrepReport.summary.exit_code,
     'JSON process exit code matches the completed doctor report',
   )
-  assert.equal(
-    jsonGhGrepProcess.status,
-    2,
-    'JSON doctor exits with the expected unrelated fixture errors',
-  )
+  assert.equal(jsonGhGrepProcess.status, 0, 'the JSON report agrees: no blocking error')
   assert.equal(
     jsonGhGrepReport.findings.some(({ code }) => code === 'doctor_failure'),
     false,
@@ -403,8 +373,8 @@ try {
     const output = `${context7Report.stdout}\n${context7Report.stderr}`
     assert.equal(
       context7Report.status,
-      2,
-      `malformed Context7 argv ${JSON.stringify(command)} completes with expected fixture errors`,
+      0,
+      `malformed Context7 argv ${JSON.stringify(command)} is a warning, not a blocking error`,
     )
     assert.doesNotMatch(
       output,
@@ -801,50 +771,6 @@ try {
 // ---------------------------------------------------------------------------
 // F.2 Code-mode scripts directory check
 // ---------------------------------------------------------------------------
-
-// Project layout: missing <target>/.opencode/.pantheon/code-mode is created
-// with a warning (no throw, no exit-code change beyond warnings).
-const codeModeFixture = mkdtempSync(join(tmpdir(), 'pantheon-doctor-codemode-'))
-try {
-  mkdirSync(join(codeModeFixture, '.opencode'), { recursive: true })
-  const created = checkCodeModeDir({ target: codeModeFixture })
-  assert.equal(
-    created,
-    join(codeModeFixture, '.opencode', '.pantheon', 'code-mode'),
-    'F.2 resolves the project runtime code-mode dir',
-  )
-  // Second call: dir now exists → pass path, no creation needed.
-  const existing = checkCodeModeDir({ target: codeModeFixture })
-  assert.equal(existing, created, 'F.2 is idempotent when the dir exists')
-} finally {
-  rmSync(codeModeFixture, { recursive: true, force: true })
-}
-
-// F.2 parity with the MCP resolver (_has_usable_scripts): an EMPTY project
-// overlay must NOT mask a lower-priority `.pantheon/code-mode` that actually
-// ships scripts. Before the fix, existsSync let the empty overlay win and the
-// manifest check reported a false missing-manifest error.
-const overlayFixture = mkdtempSync(join(tmpdir(), 'pantheon-doctor-codemode-overlay-'))
-try {
-  const emptyOverlay = join(overlayFixture, '.opencode', '.pantheon', 'code-mode')
-  mkdirSync(emptyOverlay, { recursive: true })
-  const seeded = join(overlayFixture, '.pantheon', 'code-mode')
-  mkdirSync(seeded, { recursive: true })
-  writeFileSync(join(seeded, 'seed.sh'), '#!/usr/bin/env bash\necho seed\n')
-
-  assert.equal(
-    resolveCodeModeDir({ target: overlayFixture }),
-    seeded,
-    'F.2 skips an empty overlay and resolves the seeded project dir',
-  )
-  assert.equal(
-    checkCodeModeDir({ target: overlayFixture }),
-    seeded,
-    'F.2 check uses the same usability rule as the MCP resolver',
-  )
-} finally {
-  rmSync(overlayFixture, { recursive: true, force: true })
-}
 
 // ---------------------------------------------------------------------------
 // H3. Plugin version drift (issue #158)

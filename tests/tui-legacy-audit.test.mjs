@@ -227,4 +227,33 @@ describe('tui legacy-audit scanner & cleaner', () => {
       rmSync(tmp, { recursive: true, force: true })
     }
   })
+
+  it('keeps a store whose data it could not copy', () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'pantheon-tui-keep-'))
+    try {
+      const persistence = join(tmp, 'project', '.pantheon', 'persistence')
+      mkdirSync(persistence, { recursive: true })
+      mkdirSync(join(tmp, 'global'), { recursive: true })
+      const goals = new DatabaseSync(join(persistence, 'project.db'))
+      goals.exec(
+        "CREATE TABLE pantheon_goals (goal_id TEXT); INSERT INTO pantheon_goals VALUES ('g')",
+      )
+      goals.close()
+      writeFileSync(join(persistence, 'global.db'), 'not a database')
+      const cleaned = cleanLegacyArtifacts({
+        workspaceDir: join(tmp, 'project'),
+        globalConfigDir: join(tmp, 'global'),
+        cacheDir: join(tmp, 'cache'),
+      })
+      for (const name of ['project.db', 'global.db']) {
+        assert.equal(existsSync(join(persistence, name)), true, name)
+        assert.ok(
+          cleaned.errors.some((error) => error.path.endsWith(name)),
+          name,
+        )
+      }
+    } finally {
+      rmSync(tmp, { recursive: true, force: true })
+    }
+  })
 })

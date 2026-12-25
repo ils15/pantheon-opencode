@@ -1145,7 +1145,9 @@ function readCanonicalCommandTemplate(commandName: string, fallbackDescription: 
       if (existsSync(mdPath)) {
         const raw = readFileSync(mdPath, 'utf8')
         const body = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '').trim()
-        if (body) return body
+        // Helper scripts ship beside the commands, wherever the host installed the package.
+        const scripts = path.resolve(dir, '..', 'scripts')
+        if (body) return body.replaceAll('{{PANTHEON_SCRIPTS}}', () => scripts)
       }
     }
   } catch {
@@ -4174,6 +4176,9 @@ export const plugin: Plugin = {
             ? ` (migrated ${migrationReport.memoriesMigrated} memory record(s))`
             : ''),
       )
+    }
+    for (const store of migrationReport?.storesSetAside ?? []) {
+      appendV2HookLog(`[legacy-migration] Could not read an old store; kept it as ${store}`)
     }
 
     const lifecycle = createV2InstanceLifecycle()

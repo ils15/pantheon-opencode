@@ -40,8 +40,8 @@ job id when a job has no `name:` override):
 - `Analyze (javascript-typescript)`
 
 > **CodeQL reports one check per matrix language.** The advanced workflow in
-> `codeql.yml` produces `Analyze (actions)`, `Analyze (javascript-typescript)`
-> and `Analyze (python)`; a bare `CodeQL` context never reports on this
+> `codeql.yml` produces `Analyze (actions)` and
+> `Analyze (javascript-typescript)`; a bare `CodeQL` context never reports on this
 > repository, so requiring it would lock `main` permanently. Discover the real
 > names — and confirm they pass on `main` — before registering them:
 >

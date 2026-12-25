@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-/**
- * The only authoritative list of versioned manifests and lockfiles.
- *
- * Keep this list deliberately boring: release/version scripts import it rather
- * than maintaining their own, subtly different lists.
- */
-import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import {
   closeSync,
@@ -40,14 +33,6 @@ export const MANIFEST_INVENTORY = Object.freeze([
     kind: 'json',
     name: 'pantheon',
     valuePath: ['name'],
-  }),
-  Object.freeze({
-    id: 'python-manifest',
-    role: 'manifest',
-    file: 'pyproject.toml',
-    kind: 'toml',
-    name: 'pantheon',
-    valuePath: ['project', 'name'],
   }),
   Object.freeze({
     id: 'tui-manifest',
@@ -95,22 +80,6 @@ export const LOCK_INVENTORY = Object.freeze(
   MANIFEST_INVENTORY.filter(({ role }) => role === 'lock'),
 )
 
-function readToml(file, text) {
-  const result = execFileSync(
-    'python3',
-    ['-c', 'import json,sys,tomllib; print(json.dumps(tomllib.loads(sys.stdin.read())))'],
-    { input: text, encoding: 'utf8' },
-  )
-  let parsed
-  try {
-    parsed = JSON.parse(result)
-  } catch (error) {
-    throw new Error(`invalid TOML in ${file}: parser returned invalid JSON (${error.message})`)
-  }
-  if (!parsed || typeof parsed !== 'object') throw new Error(`invalid TOML in ${file}`)
-  return parsed
-}
-
 function readCff(file, text) {
   const match = /^version:\s*([^\s#]+)\s*(?:#.*)?$/m.exec(text)
   if (!match) throw new Error(`${file} is missing top-level version metadata`)
@@ -121,7 +90,6 @@ function readDocument(root, entry) {
   const path = join(root, entry.file)
   if (!existsSync(path)) throw new Error(`manifest inventory file is missing: ${entry.file}`)
   const text = readFileSync(path, 'utf8')
-  if (entry.kind === 'toml') return { entry, path, text, data: readToml(entry.file, text) }
   if (entry.kind === 'cff') return { entry, path, text, data: readCff(entry.file, text) }
   let data
   try {
@@ -147,10 +115,7 @@ function assertSemver(version, label) {
 
 function manifestVersion(document) {
   const { entry, data } = document
-  const version =
-    entry.role === 'manifest'
-      ? (data.version ?? valueAt(data, ['project', 'version']))
-      : data.version
+  const version = data.version
   if (typeof version !== 'string' || version.length === 0) {
     throw new Error(`${entry.file} is missing version`)
   }
@@ -326,31 +291,12 @@ function replaceJsonStringValues(text, paths, version, file) {
   return updated
 }
 
-function replaceTomlProjectVersion(text, version, file) {
-  const projectHeader = /^\[project\]\s*$/m.exec(text)
-  if (!projectHeader) throw new Error(`${file} is missing [project] metadata`)
-  const projectStart = projectHeader.index + projectHeader[0].length
-  const nextTable = text.slice(projectStart).search(/^\s*\[/m)
-  const projectEnd = nextTable === -1 ? text.length : projectStart + nextTable
-  const project = text.slice(projectStart, projectEnd)
-  const versionPattern = /^(\s*version\s*=\s*)(["'])([^"'\r\n]+)\2([^\r\n]*)$/m
-  const match = versionPattern.exec(project)
-  if (!match) throw new Error(`${file} is missing project version metadata`)
-  const replacement = `${match[1]}${match[2]}${version}${match[2]}${match[4]}`
-  return (
-    text.slice(0, projectStart) +
-    project.replace(versionPattern, replacement) +
-    text.slice(projectEnd)
-  )
-}
-
 function prepareDocumentVersion(document, version) {
   const { entry, text } = document
   if (entry.role === 'metadata') {
     const current = manifestVersion(document)
     return text.split(current).join(version)
   }
-  if (entry.kind === 'toml') return replaceTomlProjectVersion(text, version, entry.file)
   const paths =
     entry.role === 'lock'
       ? entry.file === 'package-lock.json'

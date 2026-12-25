@@ -437,48 +437,11 @@ version supporting the OpenCode V1 contract** (owner decision, 2026-11-07): the
 next minor. This is a limit of automatic release validation, not a change to
 the support policy.
 
-#### Python test environment (CI `test-suite`)
-
-The Python suite imports `fastmcp`/`mcp` at collection time, so its verdict only
-means something against the pins in [`src/mcp/requirements-mcp.txt`](https://github.com/ils15/pantheon-opencode/blob/main/src/mcp/requirements-mcp.txt). The CI `test-suite` job
-therefore does **not** use the runner's ambient interpreter:
-
-- the `test-suite` job creates `$RUNNER_TEMP/ci-venv` with `python3 -m venv`
-  from the interpreter pinned by `actions/setup-python`
-  (`python-version: '3.12'`, i.e. CPython 3.12.x on `ubuntu-latest`; the
-  package metadata declares `requires-python >= 3.11`), installs
-  `coverage pytest pyyaml`, `pytest-asyncio==1.3.0`, and
-  `-r src/mcp/requirements-mcp.txt -r src/mcp/requirements-vision.txt`;
-- `PANTHEON_PYTHON` is exported to that venv and `npm run test:ci` / `doctor.mjs`
-  resolve Python through it. A set-but-missing or non-executable
-  `PANTHEON_PYTHON` is a hard failure, never a fallback to the ambient
-  `python3`;
-- `pip check` and an explicit assertion that every `==` pin in both
-  requirements files is installed at exactly that version run **before** pytest.
-  A failed venv creation, download, install, or pin assertion aborts the job
-  (fail-closed via `set -euo pipefail`); no failure is downgraded to a skip;
-- `actions/setup-python`'s `cache: pip` still applies: the venv's pip shares
-  `~/.cache/pip`, so the download cache is reused while the install itself
-  stays isolated.
-
-Local equivalent of the CI Python step:
-
-```bash
-python3 -m venv /tmp/pantheon-gate-venv
-/tmp/pantheon-gate-venv/bin/python -m pip install -r src/mcp/requirements-mcp.txt -r src/mcp/requirements-vision.txt
-PANTHEON_PYTHON=/tmp/pantheon-gate-venv/bin/python npm run test:ci
-```
-
-Running `pytest` on an interpreter without these pins is not evidence: with
-`fastmcp 3.4.2` / `mcp 1.28.0` on `PATH`, `tests/test_persistence_goals.py`
-fails at **collection** by design, which is an environment defect, not a
-product defect.
-
 ## Test tiers
 
 - **Default (developer loop):** `npm run test:node` runs `tests/*.mjs`,
   `tests/pantheon/*.mjs` and `tests/eval/*.mjs`; `npm run test:ts` runs the
-  TypeScript tests; `npm run test:ci` runs the Python ones.
+  TypeScript tests.
 - **Install and sandbox tests:** `npm run test:install` runs the cleanup, sandbox
   and packaged-install tests.
 - **On a real host:** `npm run test:host-permissions` and
@@ -486,21 +449,12 @@ product defect.
 
 ### Coverage contract
 
-- **Required:** Python [`src/mcp`](https://github.com/ils15/pantheon-opencode/tree/main/src/mcp) branch coverage **≥ 80%**
-  (`coverage report --fail-under=80`) and the [`src/plugin.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts) line
-  measurement (`npm run coverage:plugin`). Both run in `ci.yml`.
+- **Required:** the [`src/plugin.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts) line
+  measurement (`npm run coverage:plugin`), in `ci.yml`.
 - **Not PASS:** Node coverage (`npm run coverage`) is report-only and enforces
   no threshold; TypeScript under [`src/`](https://github.com/ils15/pantheon-opencode/tree/main/src) outside the plugin measurement is
   unmeasured. Neither may be cited as evidence that a threshold passed.
 - No new threshold is introduced by this contract.
-
-## Memory MCP packaging
-
-[`src/mcp/memory_mcp.py`](https://github.com/ils15/pantheon-opencode/blob/main/src/mcp/memory_mcp.py) is the canonical Memory MCP server. The
-`scripts/memory_mcp.py` source-tree entrypoint delegates to it; both files ship in
-the package, and nothing copies one over the other at install time.
-`tests/test_mcp_scripts_sync.py` checks that the compatibility entrypoint exposes
-the same tool list as the canonical server.
 
 ---
 

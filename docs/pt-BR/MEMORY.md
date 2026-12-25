@@ -69,8 +69,8 @@ A chave vem de `OPENROUTER_API_KEY`, ou de `OPENCODE_API_KEY` ou `OPENCODE_GO_AP
 O namespace padrão é `default`. Use namespaces nomeados quando as entradas tiverem um dono ou propósito específico (ex: `architecture`, `conventions`, `testing`).
 
 ### Limites e Governança
-- **Teto por Entrada:** Gravações que excedam 65.536 bytes (64 KiB) serializados em UTF-8 são terminantemente recusadas (para evitar perda silenciosa de dados). O erro reporta o tamanho real, o teto e a variável de ambiente que permite ajustá-lo (`PANTHEON_MEMORY_MAX_ENTRY_BYTES`).
-- **Expiração (TTL):** Entradas podem ter tempo de vida determinado em segundos. Entradas expiradas são ocultadas das buscas, mas nunca apagadas automaticamente; a expurgação é explícita, via `memory_forget(expired_only=true)`.
+- **Teto por entrada:** um valor acima de 65.536 bytes (64 KiB, em UTF-8) é recusado, nunca cortado.
+- **Expiração:** `expires_at` (uma data ISO-8601) dá um fim à entrada. Depois dela, busca, leitura e listagem deixam a entrada de fora.
 
 ---
 

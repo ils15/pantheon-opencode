@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import {
-  checkCodeModeManifest,
-  resolveCodeModeDir,
-  validateCodeModeManifest,
-} from '../scripts/doctor.mjs'
+import { validateCodeModeManifest } from '../scripts/doctor.mjs'
 
 function fixture(t, entries = 1) {
   const dir = join(tmpdir(), `pantheon-doctor-${process.pid}-${Date.now()}-${Math.random()}`)
@@ -30,7 +27,6 @@ function writeManifest(dir, data) {
 }
 
 test('doctor manifest validator exports the required checks', () => {
-  assert.equal(typeof checkCodeModeManifest, 'function')
   assert.equal(typeof validateCodeModeManifest, 'function')
 })
 
@@ -107,19 +103,25 @@ test('doctor ignores local eval scripts outside the runtime manifest', (t) => {
   assert.deepEqual(validateCodeModeManifest(dir), { ok: true, count: 1, total: 1 })
 })
 
-test('test_doctor_manifest_respects_pantheon_project', (t) => {
+test('doctor accepts a project with no code-mode script, and warns about an unapproved one', (t) => {
   const { dir } = fixture(t)
+  const run = (project) => {
+    const doctor = join(import.meta.dirname, '..', 'scripts', 'doctor.mjs')
+    const home = join(dir, 'home')
+    mkdirSync(home, { recursive: true })
+    const { stdout } = spawnSync(process.execPath, [doctor, '--profile=lite', '--verbose'], {
+      cwd: project,
+      encoding: 'utf8',
+      env: { ...process.env, HOME: home, PANTHEON_HOME: home, PANTHEON_PROJECT: project },
+    })
+    return stdout.split('F.2 Code-Mode Scripts')[1].split('H2 Installed Version')[0]
+  }
   const project = join(dir, 'project')
-  mkdirSync(join(project, '.pantheon', 'code-mode'), { recursive: true })
-  // A project candidate must be USABLE (contain a .py/.sh script) to win the
-  // project-first resolution — parity with _has_usable_scripts in the MCP.
-  writeFileSync(join(project, '.pantheon', 'code-mode', 'script-0.py'), 'print(0)\n')
-  writeFileSync(
-    join(project, '.pantheon', 'code-mode', 'manifest.json'),
-    readFileSync(join(dir, 'manifest.json')),
-  )
-  assert.equal(
-    resolveCodeModeDir({ target: '/wrong-target', env: { PANTHEON_PROJECT: project } }),
-    join(project, '.pantheon', 'code-mode'),
-  )
+  const codeMode = join(project, '.pantheon', 'code-mode')
+  mkdirSync(project)
+  assert.match(run(project), /No code-mode scripts in this project/)
+  mkdirSync(codeMode, { recursive: true })
+  writeFileSync(join(codeMode, 'report.mjs'), 'console.log(1)\n')
+  assert.match(run(project), /⚠️ Code-mode manifest missing.*approve_code_script/)
+  assert.doesNotMatch(run(project), /❌/)
 })

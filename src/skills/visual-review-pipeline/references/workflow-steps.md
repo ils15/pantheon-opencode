@@ -93,8 +93,7 @@ action only and never authorizes unrelated edits or reverts.
   assets), plus `aspect` and `resolution` (`1K` / `2K` / `4K`).
 - **Keep every returned image.** Variants are deliverables, not throwaway
   drafts; name them deterministically and review each keepsake with the usual
-  one-pass-per-image policy (`vision_describe` once per image, `vision_ocr` only
-  for text extraction).
+  one-pass-per-image policy (`vision_describe` once per image).
 
 ### `generate_video`
 

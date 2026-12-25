@@ -38,7 +38,7 @@ flowchart TD
 
     VisionHook --> ModelCheck{"Active Model supports Vision?"}
     ModelCheck -->|Yes| NativePass["Pass image directly to model via multimodal API"]
-    ModelCheck -->|Text-only| FallbackServer["Invoke pantheon_vision MCP (describeImagesNative)"]
+    ModelCheck -->|Text-only| FallbackServer["Ask a vision model (vision_describe)"]
 
     FallbackServer --> StructuralDesc["Extract Layout, Text, Colors, and WCAG Metrics"]
     StructuralDesc --> SystemContext["Inject Structural Description into System Context"]
@@ -54,7 +54,7 @@ flowchart TD
 
 If your active chat model does not natively support multimodal vision:
 * Pantheon **does not fail** or throw an unsupported model error.
-* Pantheon automatically delegates image inspection to the configured vision server (`describeImagesNative` / Zen Go), extracting layout structure, visible text, buttons, numbers, and color palettes.
+* Pantheon automatically sends the image to a model that can see (`vision_describe`), extracting layout structure, visible text, buttons, numbers, and color palettes.
 * The text model receives this high-fidelity description and implements the requested change seamlessly.
 
 ---
@@ -93,8 +93,13 @@ Or set `visionModel` in the config file. `/pantheon-vision` writes
 Resolution order is env `PANTHEON_VISION_MODEL` → config `visionModel` (project,
 then user) → active preset `vision.model` → automatic discovery in the host
 catalog → built-in default. `PANTHEON_VISION_MODE` overrides the config `mode`.
-The full precedence, credential rules, and degradation chain are in
-[MCP](../MCP.md#pantheon-vision).
+A pinned model that cannot read images is dropped, and
+the automatic choice takes over.
+
+For the credential, Pantheon uses `PANTHEON_OPENCODE_API_KEY`, then
+`OPENCODE_API_KEY`, then the login you already made in OpenCode for that model's
+provider. With no usable model or credential, `vision_describe` says so in its answer;
+it never invents a description.
 
 ---
 
@@ -102,7 +107,7 @@ The full precedence, credential rules, and degradation chain are in
 
 Newer OpenCode hosts can expose media tools alongside vision. Pantheon uses them
 only when the current session exposes them — never as a hard dependency. Older
-hosts keep the existing `vision_describe` and MCP flows.
+hosts keep the existing `vision_describe` flow.
 
 - **`generate_image`** — mockups, illustrations, and visual assets. Pass up to
   **16 reference images** together with `aspect` and `resolution` (`1K`, `2K`,
