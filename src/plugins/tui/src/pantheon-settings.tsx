@@ -24,21 +24,24 @@
  * report beta.2: navigation "stopped working" was exactly that theft).
  */
 import { execFile } from 'node:child_process'
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@opencode/plugin/tui/context'
+import { useTerminalDimensions } from '@opentui/solid'
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from 'solid-js'
 import {
   buildAutonomyTab,
-  DEFAULT_DECISION_BUDGETS,
   type DecisionBudgets,
   parseUsd,
+  readDecisionBudgets,
+  writeDecisionBudgets,
 } from './autonomy-state.ts'
 import {
   applyDecisionRow,
   buildDecisionTab,
   type DecisionConfigRead,
+  orderDecisionDraft,
   readDecisionRouterConfig,
   setDecisionEnabled,
   writeDecisionRouterConfig,
@@ -111,6 +114,7 @@ import {
   clearTuiDraftPreview,
   mutateTuiPrefs,
   resolveAccentColor,
+  resolveThemeIsLight,
   setTuiDraftPreview,
   tuiPrefs,
 } from './tui-prefs.ts'
@@ -238,55 +242,6 @@ function writeProjectOverridesToDisk(workspaceDir: string, overrides: EffectiveO
 function userOpenCodeConfigPath(): string {
   const xdgConfig = process.env.XDG_CONFIG_HOME ?? join(process.env.HOME ?? '', '.config')
   return join(xdgConfig, 'opencode', 'opencode.json')
-}
-
-/** Read the decision budgets from decision-router.json's `budget` envelope (fail-open). */
-function readDecisionBudgets(): DecisionBudgets {
-  const fallback = { ...DEFAULT_DECISION_BUDGETS }
-  try {
-    const path = join(
-      process.env.XDG_CONFIG_HOME ?? join(process.env.HOME ?? '', '.config'),
-      'pantheon',
-      'decision-router.json',
-    )
-    const parsed = JSON.parse(readFileSync(path, 'utf8')) as { budget?: Partial<DecisionBudgets> }
-    const raw = parsed?.budget
-    if (raw && typeof raw === 'object') {
-      return {
-        monthlyUsd:
-          typeof raw.monthlyUsd === 'number' && raw.monthlyUsd > 0
-            ? raw.monthlyUsd
-            : fallback.monthlyUsd,
-        perDecisionUsd:
-          typeof raw.perDecisionUsd === 'number' && raw.perDecisionUsd > 0
-            ? raw.perDecisionUsd
-            : fallback.perDecisionUsd,
-      }
-    }
-  } catch {
-    /* fail-open */
-  }
-  return fallback
-}
-
-/** Merge the `budget` envelope into decision-router.json (0600 preserved). */
-function writeDecisionBudget(budgets: { monthlyUsd: number; perDecisionUsd: number }): void {
-  const path = join(
-    process.env.XDG_CONFIG_HOME ?? join(process.env.HOME ?? '', '.config'),
-    'pantheon',
-    'decision-router.json',
-  )
-  let doc: Record<string, unknown> = {}
-  try {
-    const parsed = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>
-    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) doc = parsed
-  } catch {
-    throw new Error('decision-router.json unreadable — repair via `decision-router setup-model`')
-  }
-  doc.budget = { ...budgets }
-  const temp = `${path}.tui.tmp`
-  writeFileSync(temp, `${JSON.stringify(doc, null, 2)}\n`, { mode: 0o600 })
-  renameSync(temp, path)
 }
 
 function decisionAuthStorePath(): string {
@@ -417,6 +372,44 @@ export function SettingsWindow(props: {
   onMouseDown?: () => void
 }) {
   const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === 'pt-BR'
+  let dims: (() => { width: number; height: number }) | undefined
+  try {
+    dims = useTerminalDimensions()
+  } catch {
+    dims = undefined
+  }
+  const termCols = () => {
+    const w = dims?.()?.width
+    return typeof w === 'number' && Number.isFinite(w) && w > 0 ? w : 100
+  }
+  const nameWidth = () => {
+    const cols = termCols()
+    if (cols >= 150) return 38
+    if (cols >= 120) return 32
+    if (cols < 80) return 20
+    return NAME_WIDTH
+  }
+  const valueWidth = () => {
+    const cols = termCols()
+    if (cols >= 150) return 44
+    if (cols >= 120) return 38
+    if (cols < 80) return 24
+    return VALUE_WIDTH
+  }
+  let scrollboxRef: any
+  const rowRefs = new Map<string, any>()
+  createEffect(() => {
+    const id = props.selectedId()
+    if (!id) return
+    const el = rowRefs.get(id)
+    if (el && scrollboxRef) {
+      try {
+        scrollboxRef.scrollChildIntoView?.(el)
+      } catch {
+        /* scrollbox helper unavailable in mock/older host */
+      }
+    }
+  })
   const accent = () => props.warn ?? (props.light ? '#5b46e5' : '#a896ff')
   const accentFg = () => (props.light ? '#ffffff' : '#0b1020')
   const selectedBg = () => (props.light ? '#e4e4e7' : '#262626')
@@ -525,6 +518,8 @@ export function SettingsWindow(props: {
         return 'atualizado'
       case 'none':
         return 'nenhum'
+      case 'inherit':
+        return 'herdar'
       default:
         return val
     }
@@ -582,7 +577,7 @@ export function SettingsWindow(props: {
                   paddingLeft={1}
                   paddingRight={1}
                   flexShrink={0}
-                  {...(isActive() ? { backgroundColor: selectedBg() } : {})}
+                  backgroundColor={isActive() ? selectedBg() : 'transparent'}
                 >
                   <text
                     wrapMode="none"
@@ -611,6 +606,9 @@ export function SettingsWindow(props: {
       {/* ── Main Body: Scrollable content panel ── */}
       <box flexDirection="column" flexGrow={1} flexBasis={0} minHeight={0} overflow="hidden">
         <scrollbox
+          ref={(el: any) => {
+            scrollboxRef = el
+          }}
           flexGrow={1}
           flexBasis={0}
           minHeight={0}
@@ -646,7 +644,9 @@ export function SettingsWindow(props: {
                           : row.id.startsWith('autonomy.gradient.')
                             ? 6
                             : 0
-                    const coreBudget = () => VALUE_WIDTH - decoLen() - (staged() ? 2 : 0)
+                    const colNameWidth = () => nameWidth()
+                    const colValueWidth = () => valueWidth()
+                    const coreBudget = () => colValueWidth() - decoLen() - (staged() ? 2 : 0)
                     const valueCell = () => {
                       const formatted = formatValueDisplay(display())
                       // Middle-ellipsize model refs so provider + :variant survive.
@@ -665,7 +665,7 @@ export function SettingsWindow(props: {
                       const detail = isSelected()
                         ? settingsRowDetail(row, {
                             displayValue: formatValueDisplay(display()),
-                            nameWidth: NAME_WIDTH,
+                            nameWidth: colNameWidth(),
                             valueWidth: coreBudget(),
                           })
                         : undefined
@@ -676,25 +676,29 @@ export function SettingsWindow(props: {
                     }
                     return (
                       <box
+                        ref={(el: any) => {
+                          if (el) rowRefs.set(row.id, el)
+                          else rowRefs.delete(row.id)
+                        }}
                         flexDirection="row"
-                        {...(isSelected() ? { backgroundColor: selectedBg() } : {})}
+                        backgroundColor={isSelected() ? selectedBg() : 'transparent'}
                         onMouseDown={() => {
                           props.onSelectRow?.(row.id)
                         }}
                       >
-                        <box width={NAME_WIDTH + 2} flexShrink={0}>
+                        <box width={colNameWidth() + 2} flexShrink={0}>
                           <text
                             wrapMode="none"
                             fg={isSelected() ? accent() : props.fg}
                             {...(isSelected() ? { attributes: 1 } : {})}
                           >
-                            {`${gutter()}${padCellsEnd(ellipsizeEnd(row.name, NAME_WIDTH), NAME_WIDTH)}`}
+                            {`${gutter()}${padCellsEnd(ellipsizeEnd(row.name, colNameWidth()), colNameWidth())}`}
                           </text>
                         </box>
                         <box width={2} flexShrink={0} />
                         <Show when={row.value !== '' && row.value !== undefined}>
                           <box
-                            width={VALUE_WIDTH}
+                            width={colValueWidth()}
                             flexShrink={0}
                             onMouseDown={() => {
                               props.onSelectRow?.(row.id)
@@ -706,7 +710,10 @@ export function SettingsWindow(props: {
                               fg={isSelected() ? selectedFg() : staged() ? accent() : props.muted}
                               {...(isSelected() || staged() ? { attributes: 1 } : {})}
                             >
-                              {padCellsEnd(`${valueCell()}${staged() ? ' ●' : ''}`, VALUE_WIDTH)}
+                              {padCellsEnd(
+                                `${valueCell()}${staged() ? ' ●' : ''}`,
+                                colValueWidth(),
+                              )}
                             </text>
                           </box>
                           <box width={2} flexShrink={0} />
@@ -732,12 +739,18 @@ export function SettingsWindow(props: {
       <Show when={props.notice() !== undefined}>
         <text
           fg={
-            props.notice()?.startsWith('[OK]') || props.notice()?.startsWith('saved')
+            props.notice()?.startsWith('[OK]') ||
+            props.notice()?.startsWith('saved') ||
+            props.notice()?.startsWith('salva') ||
+            props.notice()?.startsWith('salvo')
               ? props.fg
               : (props.warn ?? props.muted)
           }
         >
-          {props.notice()?.startsWith('[OK]') || props.notice()?.startsWith('saved')
+          {props.notice()?.startsWith('[OK]') ||
+          props.notice()?.startsWith('saved') ||
+          props.notice()?.startsWith('salva') ||
+          props.notice()?.startsWith('salvo')
             ? props.notice()
             : `[WARN] ${props.notice()}`}
         </text>
@@ -1002,11 +1015,13 @@ function createWindowController(
 
   const presetInput = () => {
     void presetTick()
+    const projectPath = projectActivePresetPath(workspaceDir)
     return {
       globalName: readActivePresetMarker(globalActivePresetPath())?.name ?? null,
-      projectName: readActivePresetMarker(projectActivePresetPath())?.name ?? null,
-      visionModel: readConfiguredVisionModel(),
-      agentOverrides: readAgentModelOverrides(projectActivePresetPath()),
+      projectName: readActivePresetMarker(projectPath)?.name ?? null,
+      visionModel: readConfiguredVisionModel(workspaceDir),
+      agentOverrides: readAgentModelOverrides(projectPath),
+      workspaceDir,
     }
   }
 
@@ -1060,6 +1075,7 @@ function createWindowController(
         runningVersion: currentVersion,
         nodeVersion: process.versions.node,
         load: load(),
+        languagePref: lang,
       }),
       buildAboutTab(currentVersion, {
         nodeVersion: process.versions.node,
@@ -1117,12 +1133,17 @@ function createWindowController(
 
   const runUpdateNow = () => {
     if (updating()) return
+    const isPt = resolveLanguage(tuiPrefs().layout?.language) === 'pt-BR'
     const channel = selectedChannel()
     const pkgSpec = channel === 'beta' ? 'pantheon-opencode@beta' : 'pantheon-opencode'
     const finishSuccess = () => {
       setUpdating(false)
       setAvailableUpdateVersion(null)
-      setNotice('[OK] plugin updated — restart OpenCode to reload')
+      setNotice(
+        isPt
+          ? '[OK] plugin atualizado — reinicie o OpenCode para recarregar'
+          : '[OK] plugin updated — restart OpenCode to reload',
+      )
       execFile(
         'opencode',
         ['reload'],
@@ -1132,12 +1153,14 @@ function createWindowController(
       try {
         context.ui.toast?.show?.({
           variant: 'info',
-          message: 'Pantheon plugin updated! Restart OpenCode if the TUI footer does not refresh.',
+          message: isPt
+            ? 'Plugin Pantheon atualizado! Reinicie o OpenCode se o rodapé da TUI não atualizar.'
+            : 'Pantheon plugin updated! Restart OpenCode if the TUI footer does not refresh.',
         })
       } catch {}
     }
     setUpdating(true)
-    setNotice(`updating plugin (${pkgSpec})…`)
+    setNotice(isPt ? `atualizando plugin (${pkgSpec})…` : `updating plugin (${pkgSpec})…`)
     execFile(
       'opencode',
       ['plugin', 'update', pkgSpec],
@@ -1163,20 +1186,32 @@ function createWindowController(
               (npmErr) => {
                 setUpdating(false)
                 if (npmErr) {
-                  setNotice(`run in terminal: opencode plugin update ${pkgSpec}`)
+                  setNotice(
+                    isPt
+                      ? `execute no terminal: opencode plugin update ${pkgSpec}`
+                      : `run in terminal: opencode plugin update ${pkgSpec}`,
+                  )
                   try {
                     context.ui.toast?.show?.({
                       variant: 'warning',
-                      message: `Update requires terminal permissions: run \`opencode plugin update ${pkgSpec}\``,
+                      message: isPt
+                        ? `Atualização requer permissão no terminal: execute \`opencode plugin update ${pkgSpec}\``
+                        : `Update requires terminal permissions: run \`opencode plugin update ${pkgSpec}\``,
                     })
                   } catch {}
                 } else {
                   setAvailableUpdateVersion(null)
-                  setNotice('[OK] update complete — restart OpenCode to reload the plugin')
+                  setNotice(
+                    isPt
+                      ? '[OK] atualização concluída — reinicie o OpenCode para recarregar o plugin'
+                      : '[OK] update complete — restart OpenCode to reload the plugin',
+                  )
                   try {
                     context.ui.toast?.show?.({
                       variant: 'info',
-                      message: 'Pantheon updated successfully!',
+                      message: isPt
+                        ? 'Pantheon atualizado com sucesso!'
+                        : 'Pantheon updated successfully!',
                     })
                   } catch {}
                 }
@@ -1325,7 +1360,13 @@ function createWindowController(
         }
       }
       if (!canWriteOverrides(load())) {
-        return { ok: false, reason: 'overrides file unreadable — repair with `doctor --fix`' }
+        const isPt = resolveLanguage(tuiPrefs().layout?.language) === 'pt-BR'
+        return {
+          ok: false,
+          reason: isPt
+            ? 'arquivo de overrides ilegível — revise em Configurações -> Atualizações -> Legado e Deriva'
+            : 'overrides file unreadable — review in Settings -> Updates -> Legacy & Drift',
+        }
       }
       const nextGlobal = setOverrideState(
         load().global,
@@ -1362,13 +1403,25 @@ function createWindowController(
     if (
       id === 'decision.selection.mode' ||
       id === 'decision.selection.target' ||
-      id === 'decision.consent'
+      id === 'decision.consent' ||
+      id.startsWith('decision.route.')
     ) {
       const current = decision()
       if (current.corrupt) {
         return {
           ok: false,
           reason: 'decision-router.json unreadable — repair via `decision-router setup-model`',
+        }
+      }
+      if (
+        id === 'decision.consent' &&
+        value === 'granted' &&
+        current.config.selection.mode === 'local' &&
+        Object.keys(current.config.routes).length === 0
+      ) {
+        return {
+          ok: false,
+          reason: 'local mode cannot grant egress consent — select a remote mode or model first',
         }
       }
       const staged = applyDecisionRow(current.config, id, value)
@@ -1397,7 +1450,7 @@ function createWindowController(
     if (id.startsWith('preset.agent.')) {
       const agent = id.slice('preset.agent.'.length)
       try {
-        const path = projectActivePresetPath()
+        const path = projectActivePresetPath(workspaceDir)
         if (value === PRESET_NONE) clearAgentModelOverride(path, agent)
         else writeAgentModelOverride(path, agent, value)
         setPresetTick((tick) => tick + 1)
@@ -1411,7 +1464,7 @@ function createWindowController(
     }
     if (id === 'preset.vision_model') {
       try {
-        writeConfiguredVisionModel(value)
+        writeConfiguredVisionModel(value, workspaceDir)
         setPresetTick((tick) => tick + 1)
         return { ok: true }
       } catch (error) {
@@ -1427,13 +1480,10 @@ function createWindowController(
       const next = { ...budgets() }
       if (id === 'autonomy.budget.monthly') next.monthlyUsd = parsed
       else next.perDecisionUsd = parsed
-      try {
-        writeDecisionBudget(next)
-        setBudgets(next)
-        return { ok: true }
-      } catch {
-        return { ok: false, reason: 'budget write failed' }
-      }
+      const written = writeDecisionBudgets(next)
+      if (!written.ok) return { ok: false, reason: written.reason }
+      setBudgets(next)
+      return { ok: true }
     }
     if (id.startsWith('tui.')) {
       try {
@@ -1461,11 +1511,12 @@ function createWindowController(
       return
     }
     const writer: DraftWriter = dispatchWrite
-    const { applied, failed } = applyDraft(draft(), writer)
+    const { applied, failed } = applyDraft(orderDecisionDraft(draft()), writer)
     if (applied.length > 0) {
       setDraft(settledDraft(draft(), applied))
       setLoad(readOverridesLoad(workspaceDir))
       setDecision(readDecisionRouterConfig())
+      setBudgets(readDecisionBudgets())
       setPresetTick((tick) => tick + 1)
     }
     if (failed.length > 0) {
@@ -1475,8 +1526,8 @@ function createWindowController(
     } else {
       setNotice(
         isPt
-          ? `salva(s) ${applied.length} alteração(ões)`
-          : `saved ${applied.length} change${applied.length === 1 ? '' : 's'}`,
+          ? `[OK] ${applied.length} ${applied.length === 1 ? 'alteração salva' : 'alterações salvas'}`
+          : `[OK] saved ${applied.length} change${applied.length === 1 ? '' : 's'}`,
       )
       if (confirmExit()) {
         exit()
@@ -1507,6 +1558,7 @@ function createWindowController(
   }
 
   const close = () => {
+    const isPt = resolveLanguage(tuiPrefs().layout?.language) === 'pt-BR'
     const staged = draftCount(draft())
     if (staged > 0 && !confirmExit()) {
       setConfirmExit(true)
@@ -1518,7 +1570,9 @@ function createWindowController(
       try {
         context.ui.toast?.show?.({
           variant: 'info',
-          message: `settings: ${staged} staged change${staged === 1 ? '' : 's'} discarded`,
+          message: isPt
+            ? `configurações: ${staged} ${staged === 1 ? 'alteração descartada' : 'alterações descartadas'}`
+            : `settings: ${staged} staged change${staged === 1 ? '' : 's'} discarded`,
         })
       } catch {
         /* toast unavailable */
@@ -1528,6 +1582,7 @@ function createWindowController(
   }
 
   const discard = () => {
+    const isPt = resolveLanguage(tuiPrefs().layout?.language) === 'pt-BR'
     const staged = draftCount(draft())
     clearTuiDraftPreview()
     setDraft({})
@@ -1536,7 +1591,9 @@ function createWindowController(
       try {
         context.ui.toast?.show?.({
           variant: 'info',
-          message: `settings: ${staged} staged change${staged === 1 ? '' : 's'} discarded`,
+          message: isPt
+            ? `configurações: ${staged} ${staged === 1 ? 'alteração descartada' : 'alterações descartadas'}`
+            : `settings: ${staged} staged change${staged === 1 ? '' : 's'} discarded`,
         })
       } catch {
         /* toast unavailable */
@@ -1656,7 +1713,8 @@ function SettingsPage(props: {
     navigateBack(context, returnRoute !== undefined ? { returnRoute } : {}),
   )
   const theme = context.theme?.text ?? {}
-  const light = () => (context as any).themeMode === 'light'
+  const light = () =>
+    resolveThemeIsLight(tuiPrefs().theme?.mode, (context as any).themeMode === 'light')
   const warn = () => {
     const pref = tuiPrefs().theme?.accent
     if (pref && pref !== 'host' && pref !== 'pantheon') {
@@ -1745,7 +1803,8 @@ let dialogDismiss: () => void = () => {}
 function openSettingsDialog(context: Context): void {
   const controller = createWindowController(context, () => dialogDismiss())
   const theme = context.theme?.text ?? {}
-  const light = () => (context as any).themeMode === 'light'
+  const light = () =>
+    resolveThemeIsLight(tuiPrefs().theme?.mode, (context as any).themeMode === 'light')
   const warn = () => {
     const pref = tuiPrefs().theme?.accent
     if (pref && pref !== 'host' && pref !== 'pantheon') {
@@ -1924,7 +1983,8 @@ function InSessionSettingsWindow(props: { context: Context; sessionID: string })
   pageApi = controller.api
 
   const theme = (context as any).theme?.text ?? {}
-  const light = () => (context as any).themeMode === 'light'
+  const light = () =>
+    resolveThemeIsLight(tuiPrefs().theme?.mode, (context as any).themeMode === 'light')
   const warn = () => {
     const pref = tuiPrefs().theme?.accent
     if (pref && pref !== 'host' && pref !== 'pantheon') {
@@ -2137,6 +2197,15 @@ export function setupPantheonSettings(
         return undefined
       },
     })),
+    {
+      id: 'pantheon.settings.tab.10',
+      title: 'Jump to tab 10 (About)',
+      bind: '0',
+      run: () => {
+        pageApi?.jumpTab(9)
+        return undefined
+      },
+    },
   ]
   // The PAGE layer: scoped to the mode the page pushes while mounted, so the
   // composer's base-mode layers sleep and escape/q reach the close command

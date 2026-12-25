@@ -3,6 +3,8 @@
  * code blocks displayed inside the `/pantheon-artifacts` terminal reader.
  */
 
+import { cellWidth, clipToCellWidth, GRAPHEMES } from './sidebar-width.ts'
+
 interface FlowNode {
   readonly id: string
   label: string
@@ -81,16 +83,29 @@ function parseNodeToken(token: string): { id: string; label?: string } {
 }
 
 function truncateText(text: string, maxLen: number): string {
-  if (maxLen <= 1) return text.slice(0, Math.max(0, maxLen))
-  if (text.length <= maxLen) return text
-  return `${text.slice(0, maxLen - 1)}…`
+  return clipToCellWidth(text, maxLen)
 }
 
 function drawBox(label: string, maxWidth: number, indent = ''): string[] {
-  const innerLimit = Math.max(8, maxWidth - indent.length - 4)
+  const innerLimit = Math.max(8, maxWidth - cellWidth(indent) - 4)
   const text = truncateText(label, innerLimit)
-  const bar = '─'.repeat(text.length + 2)
+  const bar = '─'.repeat(cellWidth(text) + 2)
   return [`${indent}╭${bar}╮`, `${indent}│ ${text} │`, `${indent}╰${bar}╯`]
+}
+
+/** Write `text` into a cell-indexed buffer starting at `col`, reserving an
+ *  empty sentinel slot after two-cell glyphs so borders stay column-aligned. */
+function writeAtCell(row: string[], col: number, text: string, maxCols: number): void {
+  let x = col
+  for (const { segment } of GRAPHEMES.segment(text)) {
+    const w = Math.max(0, cellWidth(segment))
+    if (w === 0) continue
+    if (x >= 0 && x + w <= maxCols) {
+      row[x] = segment
+      for (let d = 1; d < w; d += 1) row[x + d] = ''
+    }
+    x += w
+  }
 }
 
 const ARROW_PATTERN = String.raw`(?:(?:-->|-\.->|==>)\|([^|]+)\||--\s+([^->\n]+?)\s+-->|-\.\s*([^.]+?)\s*\.->|==\s*([^=]+?)\s*==>|-->|-\.->|==>|---)`
@@ -193,9 +208,9 @@ function renderHorizontalChain(
 ): string[] | null {
   if (chain.length < 2 || chain.length > 5) return null
   const boxes = chain.map((n) => drawBox(n.label, 28))
-  const edgeWidths = edges.map((e) => (e.label ? Math.max(5, e.label.length + 4) : 4))
+  const edgeWidths = edges.map((e) => (e.label ? Math.max(5, cellWidth(e.label) + 4) : 4))
   const totalW =
-    boxes.reduce((sum, b) => sum + (b[0]?.length ?? 0), 0) +
+    boxes.reduce((sum, b) => sum + cellWidth(b[0] ?? ''), 0) +
     edgeWidths.reduce((sum, w) => sum + w, 0)
   if (totalW > maxWidth) return null
 
@@ -213,7 +228,9 @@ function renderHorizontalChain(
       const lbl = edges[i]?.label
       const stem = edges[i]?.dashed ? '╌' : '─'
       const arrowMid = `${stem.repeat(ew - 1)}►`
-      const arrowTop = lbl ? ` ${lbl}`.padEnd(ew, ' ') : ' '.repeat(ew)
+      const arrowTop = lbl
+        ? ` ${lbl}${' '.repeat(Math.max(0, ew - cellWidth(lbl) - 1))}`
+        : ' '.repeat(ew)
       top.push(arrowTop)
       mid.push(arrowMid)
       bot.push(' '.repeat(ew))
@@ -434,18 +451,17 @@ function renderSequence(lines: readonly string[], maxWidth: number): string[] | 
       const id = ids[i]
       if (!id) continue
       const label = truncateText(participants.get(id) ?? id, 12)
-      const boxW = label.length + 4
+      const labelW = cellWidth(label)
+      const boxW = labelW + 4
       const start = Math.max(0, (centers[i] ?? 0) - Math.floor(boxW / 2))
-      const top = `╭${'─'.repeat(label.length + 2)}╮`
+      const top = `╭${'─'.repeat(labelW + 2)}╮`
       const mid = `│ ${label} │`
-      const bot = `╰${'─'.repeat(label.length + 2)}╯`
-      for (let k = 0; k < boxW; k += 1) {
-        if (start + k < totalW) {
-          topLine[start + k] = top[k]
-          midLine[start + k] = mid[k]
-          botLine[start + k] = k === (centers[i] ?? 0) - start ? '┬' : bot[k]
-        }
-      }
+      const bot = `╰${'─'.repeat(labelW + 2)}╯`
+      writeAtCell(topLine, start, top, totalW)
+      writeAtCell(midLine, start, mid, totalW)
+      writeAtCell(botLine, start, bot, totalW)
+      const center = centers[i] ?? 0
+      if (center >= 0 && center < totalW) botLine[center] = '┬'
     }
     out.push(topLine.join('').trimEnd(), midLine.join('').trimEnd(), botLine.join('').trimEnd())
 
@@ -461,14 +477,30 @@ function renderSequence(lines: readonly string[], maxWidth: number): string[] | 
       if (iFrom < 0 || iTo < 0) continue
       const cFrom = centers[iFrom] ?? 0
       const cTo = centers[iTo] ?? 0
+      if (iFrom === iTo) {
+        const selfLabel = truncateText(msg.text, Math.max(6, maxWidth - cFrom - 4))
+        const labelRow = emptyLifelines()
+        writeAtCell(
+          labelRow,
+          cFrom + 2,
+          `↻ ${selfLabel}`,
+          Math.max(totalW, cFrom + 4 + cellWidth(selfLabel)),
+        )
+        out.push(labelRow.join('').trimEnd())
+        const arrowRow = emptyLifelines()
+        const wire = msg.dashed ? '┄' : '─'
+        if (cFrom < totalW) arrowRow[cFrom] = '├'
+        if (cFrom + 1 < totalW) arrowRow[cFrom + 1] = wire
+        if (cFrom + 2 < totalW) arrowRow[cFrom + 2] = '╮'
+        out.push(arrowRow.join('').trimEnd())
+        continue
+      }
       const left = Math.min(cFrom, cTo)
       const right = Math.max(cFrom, cTo)
 
       const labelRow = emptyLifelines()
       const msgText = truncateText(msg.text, Math.max(6, right - left - 2))
-      for (let k = 0; k < msgText.length; k += 1) {
-        if (left + 2 + k < totalW) labelRow[left + 2 + k] = msgText[k]
-      }
+      writeAtCell(labelRow, left + 2, msgText, totalW)
       out.push(labelRow.join('').trimEnd())
 
       const arrowRow = emptyLifelines()
@@ -535,6 +567,9 @@ export function renderMermaidToUnicode(
 
   return {
     header: '[Mermaid Diagram]',
-    lines: rawLines.map((l) => `  ${l.trim()}`).filter((l) => l.trim().length > 0),
+    lines: rawLines
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0)
+      .map((l) => truncateText(`  ${l}`, maxWidth)),
   }
 }

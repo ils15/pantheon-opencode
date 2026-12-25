@@ -16,6 +16,7 @@ import { useTerminalDimensions } from '@opentui/solid'
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js'
 import { handleMouseClick, stopMouseEvent } from './mouse-click'
 import { resolveLanguage } from './settings-i18n'
+import { resolveThemeIsLight } from './sidebar-width'
 import {
   filterTodos,
   formatTodoPanelRows,
@@ -154,7 +155,7 @@ export function TodoDialogContent(props: {
               <box
                 paddingLeft={1}
                 paddingRight={1}
-                {...(active() ? { backgroundColor: selectedBg } : {})}
+                backgroundColor={active() ? selectedBg : undefined}
                 onMouseDown={stopMouseEvent}
                 onMouseUp={(event: any) => handleMouseClick(event, () => props.onFilter(filter))}
               >
@@ -175,7 +176,12 @@ export function TodoDialogContent(props: {
         {rule()}
       </text>
 
-      <box flexDirection="column" minHeight={rowWindow()} marginTop={1}>
+      <scrollbox
+        flexDirection="column"
+        minHeight={rowWindow()}
+        maxHeight={rowWindow() + 2}
+        marginTop={1}
+      >
         <Show
           when={rows().length > 0}
           fallback={
@@ -200,7 +206,7 @@ export function TodoDialogContent(props: {
               return (
                 <box
                   flexDirection="column"
-                  {...(sel() ? { backgroundColor: selectedBg } : {})}
+                  backgroundColor={sel() ? selectedBg : undefined}
                   onMouseDown={stopMouseEvent}
                   onMouseUp={(event: any) => handleMouseClick(event, () => props.onSelect(idx()))}
                 >
@@ -225,7 +231,7 @@ export function TodoDialogContent(props: {
             </text>
           </Show>
         </Show>
-      </box>
+      </scrollbox>
 
       <text fg={props.muted} marginTop={1}>
         {rule()}
@@ -255,8 +261,17 @@ export function openTodoDialog(context: Context, readItems: () => readonly TodoI
     setSelected(0)
   }
 
+  let disposeLayer: (() => void) | undefined
+  const cleanupLayer = () => {
+    try {
+      disposeLayer?.()
+    } catch {
+      /* already disposed */
+    }
+    disposeLayer = undefined
+  }
   try {
-    context.keymap.layer(() => ({
+    const registered = (context.keymap as any).layer(() => ({
       mode: 'global',
       priority: 1,
       enabled: () => open(),
@@ -303,8 +318,15 @@ export function openTodoDialog(context: Context, readItems: () => readonly TodoI
         },
       ],
     }))
+    if (typeof registered === 'function') disposeLayer = registered
+    else if (typeof registered?.dispose === 'function') disposeLayer = () => registered.dispose()
   } catch {
     /* keymap unavailable — host chrome handles ESC */
+  }
+
+  const close = () => {
+    setOpen(false)
+    cleanupLayer()
   }
 
   dismiss = () => {
@@ -313,56 +335,59 @@ export function openTodoDialog(context: Context, readItems: () => readonly TodoI
     } catch {
       /* already closed */
     }
-    setOpen(false)
+    close()
   }
 
   setOpen(true)
   try {
     const theme = context.theme?.text ?? {}
     const feedback = (theme?.feedback as any) ?? {}
-    const light = (context as any).themeMode === 'light'
-    context.ui.dialog.show(
-      () => {
-        // Follow the agent: re-read the transcript while the dialog is mounted.
-        onMount(() => {
-          const timer = setInterval(() => {
-            try {
-              setItems(readItems())
-              setSelected((cur) => Math.min(cur, Math.max(0, visibleCount() - 1)))
-            } catch {
-              /* keep the last good list */
-            }
-          }, REFRESH_MS)
-          onCleanup(() => clearInterval(timer))
-        })
-        return (
-          <TodoDialogHost onWidth={setPanelWidth} onRowWindow={setRowWindow}>
-            <TodoDialogContent
-              items={items}
-              filter={filter}
-              selected={selected}
-              isPt={isPt}
-              light={light}
-              panelWidth={panelWidth()}
-              rowWindow={rowWindow()}
-              fg={theme.base}
-              muted={theme.muted}
-              accent={light ? '#5b46e5' : '#a896ff'}
-              accentFg={light ? '#ffffff' : '#0b1020'}
-              success={light ? '#047857' : (feedback?.success?.base ?? '#49d9ab')}
-              info={light ? '#1d4ed8' : feedback?.info?.base}
-              selectedBg={light ? '#e4e4e7' : '#262626'}
-              onSelect={(idx) => setSelected(idx)}
-              onFilter={applyFilter}
-              onClose={dismiss}
-            />
-          </TodoDialogHost>
-        )
-      },
-      () => setOpen(false),
+    const light = resolveThemeIsLight(
+      tuiPrefs().theme?.mode,
+      (context as any).themeMode === 'light',
     )
+    context.ui.dialog.show(() => {
+      // Follow the agent: re-read the transcript while the dialog is mounted.
+      onMount(() => {
+        const timer = setInterval(() => {
+          try {
+            setItems(readItems())
+            setSelected((cur) => Math.min(cur, Math.max(0, visibleCount() - 1)))
+          } catch {
+            /* keep the last good list */
+          }
+        }, REFRESH_MS)
+        onCleanup(() => {
+          clearInterval(timer)
+          cleanupLayer()
+        })
+      })
+      return (
+        <TodoDialogHost onWidth={setPanelWidth} onRowWindow={setRowWindow}>
+          <TodoDialogContent
+            items={items}
+            filter={filter}
+            selected={selected}
+            isPt={isPt}
+            light={light}
+            panelWidth={panelWidth()}
+            rowWindow={rowWindow()}
+            fg={theme.base}
+            muted={theme.muted}
+            accent={light ? '#5b46e5' : '#a896ff'}
+            accentFg={light ? '#ffffff' : '#0b1020'}
+            success={light ? '#047857' : (feedback?.success?.base ?? '#49d9ab')}
+            info={light ? '#1d4ed8' : feedback?.info?.base}
+            selectedBg={light ? '#e4e4e7' : '#262626'}
+            onSelect={(idx) => setSelected(idx)}
+            onFilter={applyFilter}
+            onClose={dismiss}
+          />
+        </TodoDialogHost>
+      )
+    }, close)
     context.ui.dialog.set({ size: 'large', centered: true })
   } catch {
-    setOpen(false)
+    close()
   }
 }

@@ -128,6 +128,11 @@ describe('Bilingual settings tabs rendering', () => {
     assert.equal(tabPt.title, 'Gates')
     assert.equal(tabPt.groups[0].title, 'Skills instaladas')
     assert.equal(tabPt.groups[1].title, 'Portões de execução')
+    assert.equal(tabPt.groups[1].rows[1].name, 'Portão de risco J1')
+    assert.match(
+      tabPt.groups[1].rows[1].description ?? tabPt.groups[1].rows[1].note,
+      /aprovação humana/,
+    )
   })
 
   it('renders Preset tab localized in pt-BR', () => {

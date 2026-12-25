@@ -1,5 +1,5 @@
-/** Conservative content budget; the host sidebar slot does not report its runtime width. */
-export const SIDEBAR_CONTENT_WIDTH = 34
+/** Right sidebar usable content width (32-col slot minus 2 border cells and 2 padding cells). */
+export const SIDEBAR_CONTENT_WIDTH = 28
 
 export const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 
@@ -126,4 +126,29 @@ export function cellWidth(value: string): number {
   let width = 0
   for (const { segment } of GRAPHEMES.segment(value)) width += graphemeWidth(segment)
   return width
+}
+
+/** Clip `value` to at most `maxCells` terminal cells on grapheme boundaries,
+ *  appending `ellipsis` (default `'…'`) when truncated. Wide CJK/emoji glyphs
+ *  are never split. Pure. */
+export function clipToCellWidth(value: string, maxCells: number, ellipsis = '…'): string {
+  const budget = Math.max(0, Math.floor(maxCells))
+  if (budget === 0 || value === '') return ''
+  if (cellWidth(value) <= budget) return value
+  const ellipsisWidth = ellipsis ? cellWidth(ellipsis) : 0
+  const target = ellipsisWidth > 0 && budget > ellipsisWidth ? budget - ellipsisWidth : budget
+  let out = ''
+  let used = 0
+  for (const { segment } of GRAPHEMES.segment(value)) {
+    const w = graphemeWidth(segment)
+    if (used + w > target) break
+    out += segment
+    used += w
+  }
+  return ellipsisWidth > 0 && budget > ellipsisWidth ? `${out}${ellipsis}` : out
+}
+
+/** Resolve effective light-theme flag from `tui.theme.mode` (`'light' | 'dark' | 'auto'`). */
+export function resolveThemeIsLight(mode: string | undefined, hostIsLight: boolean): boolean {
+  return mode === 'light' ? true : mode === 'dark' ? false : hostIsLight
 }

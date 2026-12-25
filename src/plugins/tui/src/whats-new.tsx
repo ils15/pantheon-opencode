@@ -18,27 +18,42 @@
  * pages — a big changelog can never overflow the terminal; the footer points
  * at the complete CHANGELOG.md.
  *
- * Deliberately V2-only: the two dist entries are self-contained (the V1
- * sidebar mirrors the preset resolver rather than importing it) because any
- * module shared by both entries becomes a content-hashed chunk in dist/,
- * changing the artifact shape the byte-reproducible-dist gate pins. The V1
- * generation (OpenCode 1.x, legacy) does not show the window; the pure
- * modules here are generation-agnostic, so a V1 mirror can follow the
- * documented inline-replica precedent if it is ever wanted.
- *
  * Dismissal always funnels into `markSeenWhatsNew` (idempotent), so the window
  * is shown exactly once per version. Every failure path is silent: missing
  * CHANGELOG.md, unreadable state, a host API that throws — the window simply
  * does not show (fail-open, like the rest of the plugin).
  */
 import type { Context } from '@opencode/plugin/tui/context'
-import { createSignal, For, Show } from 'solid-js'
+import { useTerminalDimensions } from '@opentui/solid'
+import { createEffect, createSignal, For, onCleanup, Show } from 'solid-js'
 import { handleMouseClick, stopMouseEvent } from './mouse-click'
 import { resolveLanguage } from './settings-i18n'
+import { resolveThemeIsLight } from './sidebar-width'
 import { tuiPrefs } from './tui-prefs'
 import { readChangelogForBundle, resolveRunningVersion } from './whats-new-highlights.ts'
 import { openWhatsNew, type WhatsNewViewData, wrapWhatsNewLine } from './whats-new-open.ts'
 import { defaultWhatsNewStatePath } from './whats-new-state.ts'
+
+const WHATS_NEW_WIDTH = 72
+
+export function whatsNewWidthForColumns(columns: number | undefined): number {
+  if (typeof columns !== 'number' || !Number.isFinite(columns)) return WHATS_NEW_WIDTH
+  return Math.max(44, Math.min(WHATS_NEW_WIDTH, Math.floor(columns) - 16))
+}
+
+function WhatsNewHost(props: {
+  readonly onWidth: (width: number) => void
+  readonly children: any
+}) {
+  let dims: (() => { height: number; width: number }) | undefined
+  try {
+    dims = useTerminalDimensions()
+  } catch {
+    dims = undefined
+  }
+  createEffect(() => props.onWidth(whatsNewWidthForColumns(dims?.().width)))
+  return props.children
+}
 
 /** Window body: title, rule, the current page (wrapped), footer action bar with OK button. */
 export function WhatsNewContent(props: {
@@ -46,6 +61,8 @@ export function WhatsNewContent(props: {
   page: () => number
   pageCount: () => number
   isPt?: boolean
+  light?: boolean
+  panelWidth?: number
   fg?: any
   muted?: any
   warn?: any
@@ -54,17 +71,23 @@ export function WhatsNewContent(props: {
   onPrev?: () => void
 }) {
   const isPt = () => props.isPt ?? resolveLanguage(tuiPrefs().layout?.language) === 'pt-BR'
+  const panelWidth = () => props.panelWidth ?? WHATS_NEW_WIDTH
+  const light = () => props.light === true
+  const badgeBg = () => props.warn ?? (light() ? '#b45309' : '#fba970')
+  const badgeFg = () => (light() ? '#ffffff' : '#000000')
+  const buttonBg = () => (light() ? '#e4e4e7' : '#262626')
+  const buttonFg = () => (light() ? '#18181b' : '#ffffff')
   const rows = () => {
     const current = props.data.pages[Math.min(props.page(), props.pageCount() - 1)] ?? []
     const wrapped: string[] = []
-    for (const line of current) wrapped.push(...wrapWhatsNewLine(line, 72))
+    for (const line of current) wrapped.push(...wrapWhatsNewLine(line, panelWidth()))
     return wrapped
   }
   return (
     <box
       flexDirection="column"
       borderStyle="rounded"
-      borderColor={props.warn ?? '#fba970'}
+      borderColor={badgeBg()}
       paddingLeft={2}
       paddingRight={2}
       paddingTop={1}
@@ -74,14 +97,14 @@ export function WhatsNewContent(props: {
       <box flexDirection="row" alignItems="center" justifyContent="space-between">
         <box flexDirection="row" alignItems="center">
           <box
-            backgroundColor={props.warn ?? '#fba970'}
+            backgroundColor={badgeBg()}
             paddingLeft={1}
             paddingRight={1}
             marginRight={1}
             flexShrink={0}
           >
-            <text fg="#000000" attributes={1} wrapMode="none">
-              {'NOVIDADES'}
+            <text fg={badgeFg()} attributes={1} wrapMode="none">
+              {isPt() ? 'NOVIDADES' : "WHAT'S NEW"}
             </text>
           </box>
           <text attributes={1} fg={props.fg} wrapMode="none">
@@ -101,7 +124,7 @@ export function WhatsNewContent(props: {
 
       {/* Divider */}
       <box flexDirection="row" height={1} marginTop={1} marginBottom={1}>
-        <text fg={props.muted}>{'─'.repeat(72)}</text>
+        <text fg={props.muted}>{'─'.repeat(panelWidth())}</text>
       </box>
 
       {/* Content items */}
@@ -120,7 +143,7 @@ export function WhatsNewContent(props: {
 
       {/* Divider before footer */}
       <box flexDirection="row" height={1} marginTop={1}>
-        <text fg={props.muted}>{'─'.repeat(72)}</text>
+        <text fg={props.muted}>{'─'.repeat(panelWidth())}</text>
       </box>
 
       {/* Bottom Action Bar: Pagination + Modern OK Button */}
@@ -128,27 +151,27 @@ export function WhatsNewContent(props: {
         <box flexDirection="row" alignItems="center">
           <Show when={props.pageCount() > 1}>
             <box
-              backgroundColor="#262626"
+              backgroundColor={buttonBg()}
               paddingLeft={1}
               paddingRight={1}
               marginRight={1}
               onMouseDown={stopMouseEvent}
               onMouseUp={(event: any) => handleMouseClick(event, props.onPrev)}
             >
-              <text fg="#ffffff">{isPt() ? '‹ Anterior' : '‹ Prev'}</text>
+              <text fg={buttonFg()}>{isPt() ? '‹ Anterior' : '‹ Prev'}</text>
             </box>
             <text fg={props.muted} marginRight={1}>
               {`${props.page() + 1} / ${props.pageCount()}`}
             </text>
             <box
-              backgroundColor="#262626"
+              backgroundColor={buttonBg()}
               paddingLeft={1}
               paddingRight={1}
               marginRight={1}
               onMouseDown={stopMouseEvent}
               onMouseUp={(event: any) => handleMouseClick(event, props.onNext)}
             >
-              <text fg="#ffffff">{isPt() ? 'Próxima ›' : 'Next ›'}</text>
+              <text fg={buttonFg()}>{isPt() ? 'Próxima ›' : 'Next ›'}</text>
             </box>
           </Show>
           <text fg={props.muted}>
@@ -158,13 +181,13 @@ export function WhatsNewContent(props: {
 
         {/* Prominent OK Button */}
         <box
-          backgroundColor={props.warn ?? '#fba970'}
+          backgroundColor={badgeBg()}
           paddingLeft={2}
           paddingRight={2}
           onMouseDown={stopMouseEvent}
           onMouseUp={(event: any) => handleMouseClick(event, props.onClose)}
         >
-          <text fg="#000000" attributes={1}>
+          <text fg={badgeFg()} attributes={1}>
             {isPt() ? 'OK, Entendido' : 'OK, Got it'}
           </text>
         </box>
@@ -190,12 +213,22 @@ export async function maybeShowWhatsNew(
 
     const [open, setOpen] = createSignal(false)
     const [page, setPage] = createSignal(0)
+    const [panelWidth, setPanelWidth] = createSignal(WHATS_NEW_WIDTH)
     let viewData: WhatsNewViewData | undefined
     const pageCount = () => Math.max(1, Math.ceil(viewData?.pages.length ?? 1))
     let dismiss: () => void = () => {}
+    let disposeLayer: (() => void) | undefined
+    const cleanupLayer = () => {
+      try {
+        disposeLayer?.()
+      } catch {
+        /* already disposed */
+      }
+      disposeLayer = undefined
+    }
     try {
       // Gated layer: inert (all keys fall through) while the window is closed.
-      context.keymap.layer(() => ({
+      const registered = (context.keymap as any).layer(() => ({
         mode: 'global',
         enabled: () => open(),
         commands: [
@@ -241,6 +274,8 @@ export async function maybeShowWhatsNew(
           },
         ],
       }))
+      if (typeof registered === 'function') disposeLayer = registered
+      else if (typeof registered?.dispose === 'function') disposeLayer = () => registered.dispose()
     } catch {
       /* keymap API unavailable — the host dialog chrome still dismisses (ESC) */
     }
@@ -253,6 +288,7 @@ export async function maybeShowWhatsNew(
       show: (render, onClose) => {
         const close = () => {
           setOpen(false)
+          cleanupLayer()
           onClose()
         }
         dismiss = () => {
@@ -268,25 +304,34 @@ export async function maybeShowWhatsNew(
         setOpen(true)
         try {
           const theme = context.theme?.text ?? {}
-          const warn = (theme?.feedback as any)?.warning?.base ?? '#fba970'
-          context.ui.dialog.show(
-            () => (
-              <WhatsNewContent
-                data={viewData as WhatsNewViewData}
-                page={page}
-                pageCount={pageCount}
-                fg={theme.base}
-                muted={theme.muted}
-                warn={warn}
-                onClose={dismiss}
-                onNext={() => setPage((current) => Math.min(current + 1, pageCount() - 1))}
-                onPrev={() => setPage((current) => Math.max(current - 1, 0))}
-              />
-            ),
-            close,
+          const light = resolveThemeIsLight(
+            tuiPrefs().theme?.mode,
+            (context as any).themeMode === 'light',
           )
+          const warn = (theme?.feedback as any)?.warning?.base ?? (light ? '#b45309' : '#fba970')
+          context.ui.dialog.show(() => {
+            onCleanup(() => cleanupLayer())
+            return (
+              <WhatsNewHost onWidth={setPanelWidth}>
+                <WhatsNewContent
+                  data={viewData as WhatsNewViewData}
+                  page={page}
+                  pageCount={pageCount}
+                  light={light}
+                  panelWidth={panelWidth()}
+                  fg={theme.base}
+                  muted={theme.muted}
+                  warn={warn}
+                  onClose={dismiss}
+                  onNext={() => setPage((current) => Math.min(current + 1, pageCount() - 1))}
+                  onPrev={() => setPage((current) => Math.max(current - 1, 0))}
+                />
+              </WhatsNewHost>
+            )
+          }, close)
           context.ui.dialog.set({ size: 'large', centered: true })
         } catch {
+          cleanupLayer()
           /* dialog stack unavailable — fail-open, retried on the next start */
         }
       },

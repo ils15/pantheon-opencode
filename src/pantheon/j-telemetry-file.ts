@@ -16,10 +16,15 @@
  * oldest) so a long session cannot grow it unbounded.
  */
 
+import { closeSync, lstatSync, openSync, readSync } from 'node:fs'
 import { appendFile, mkdir, rename, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
 const MAX_FILE_BYTES = 1_048_576
+const DEFAULT_SUMMARY_MAX_LINES = 200
+const DEFAULT_SUMMARY_MAX_BYTES = 262_144
+const MAX_SUMMARY_LINES = 1_000
+const MAX_RECENT_ENTRIES = 20
 
 /** Default mirror target: the established Pantheon logs directory. */
 export function defaultMirrorPath(cwd: string = process.cwd()): string {
@@ -122,5 +127,194 @@ export function createJTelemetryMirror(options: {
         return Promise.resolve()
       }
     },
+  }
+}
+
+export interface JTelemetryEntry {
+  readonly ts?: string
+  readonly point?: string
+  readonly mode?: string
+  readonly effect?: string
+  readonly decision?: string
+  readonly reason?: string
+  readonly requestedModel?: string
+  readonly effectiveModel?: string
+  readonly recommendedDecision?: string
+  readonly executedDecision?: string
+  readonly outcome?: string
+  readonly fallbackReason?: string
+  readonly embeddingModel?: string
+  readonly latencyMs?: number
+  readonly inputTokens?: number
+  readonly outputTokens?: number
+  readonly cachedTokens?: number
+  readonly allowance?: number
+  readonly providerCostUsd?: number
+  readonly embeddingDimensions?: number
+}
+
+export interface JTelemetrySummary {
+  readonly total: number
+  readonly blocks: number
+  readonly warns: number
+  readonly shadows: number
+  readonly avgLatencyMs: number | null
+  readonly totalCostUsd: number | null
+  readonly byGate: Readonly<Record<string, number>>
+  readonly recent: readonly JTelemetryEntry[]
+}
+
+export interface ReadJTelemetrySummaryOptions {
+  readonly maxLines?: number
+  readonly maxBytes?: number
+  readonly path?: string
+}
+
+function emptyJTelemetrySummary(): JTelemetrySummary {
+  return {
+    total: 0,
+    blocks: 0,
+    warns: 0,
+    shadows: 0,
+    avgLatencyMs: null,
+    totalCostUsd: null,
+    byGate: {},
+    recent: [],
+  }
+}
+
+function sanitizeTelemetryLine(parsed: unknown): JTelemetryEntry | null {
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+  const source = parsed as Record<string, unknown>
+  const entry: Record<string, unknown> = {}
+  if (typeof source.ts === 'string' && source.ts.length <= 64) {
+    entry.ts = source.ts
+  }
+  for (const field of ALLOWED_STRING_FIELDS) {
+    const value = source[field]
+    if (typeof value === 'string' && value.length <= 200) {
+      entry[field] = value
+    }
+  }
+  for (const field of ALLOWED_NUMBER_FIELDS) {
+    const value = source[field]
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+      entry[field] = value
+    }
+  }
+  return entry as JTelemetryEntry
+}
+
+/**
+ * Bounded, sanitized tail-reader for `.pantheon/logs/j-telemetry.jsonl`.
+ * Missing, symlinked, or non-regular files return an empty summary.
+ * Corrupt JSON lines are skipped silently.
+ */
+export function readJTelemetrySummary(
+  workspaceDir: string,
+  options: ReadJTelemetrySummaryOptions = {},
+): JTelemetrySummary {
+  const filePath = options.path ?? defaultMirrorPath(workspaceDir)
+  const rawMaxLines = options.maxLines ?? DEFAULT_SUMMARY_MAX_LINES
+  const maxLines = Math.min(Math.max(Math.floor(rawMaxLines), 1), MAX_SUMMARY_LINES)
+  const rawMaxBytes = options.maxBytes ?? DEFAULT_SUMMARY_MAX_BYTES
+  const maxBytes = Math.min(Math.max(Math.floor(rawMaxBytes), 1024), MAX_FILE_BYTES)
+
+  let fileSize = 0
+  try {
+    const info = lstatSync(filePath)
+    if (!info.isFile() || info.isSymbolicLink()) return emptyJTelemetrySummary()
+    fileSize = info.size
+  } catch {
+    return emptyJTelemetrySummary()
+  }
+  if (fileSize <= 0) return emptyJTelemetrySummary()
+
+  const readLen = Math.min(fileSize, maxBytes)
+  const offset = fileSize - readLen
+  let content = ''
+  let fd: number | undefined
+  try {
+    fd = openSync(filePath, 'r')
+    const buffer = Buffer.allocUnsafe(readLen)
+    let totalRead = 0
+    while (totalRead < readLen) {
+      const n = readSync(fd, buffer, totalRead, readLen - totalRead, offset + totalRead)
+      if (n === 0) break
+      totalRead += n
+    }
+    content = buffer.subarray(0, totalRead).toString('utf8')
+  } catch {
+    return emptyJTelemetrySummary()
+  } finally {
+    if (fd !== undefined) {
+      try {
+        closeSync(fd)
+      } catch {
+        /* best-effort close */
+      }
+    }
+  }
+
+  let lines = content.split(/\r?\n/)
+  // If we started mid-file, drop the likely truncated first line.
+  if (offset > 0 && lines.length > 0) lines = lines.slice(1)
+  lines = lines.filter((line) => line.trim().length > 0)
+  if (lines.length > maxLines) lines = lines.slice(lines.length - maxLines)
+
+  let total = 0
+  let blocks = 0
+  let warns = 0
+  let shadows = 0
+  let latencySum = 0
+  let latencyCount = 0
+  let costSum = 0
+  let costCount = 0
+  const byGate: Record<string, number> = {}
+  const entries: JTelemetryEntry[] = []
+
+  for (const line of lines) {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(line)
+    } catch {
+      continue
+    }
+    const entry = sanitizeTelemetryLine(parsed)
+    if (entry === null) continue
+    total += 1
+    const effect = (entry.effect ?? '').toLowerCase()
+    const decision = (entry.decision ?? '').toLowerCase()
+    const mode = (entry.mode ?? '').toLowerCase()
+    if (effect === 'block' || effect === 'deny' || decision === 'block') blocks += 1
+    if (effect === 'warn' || effect === 'ask' || mode === 'warn') warns += 1
+    if (mode === 'shadow') shadows += 1
+    if (typeof entry.latencyMs === 'number') {
+      latencySum += entry.latencyMs
+      latencyCount += 1
+    }
+    if (typeof entry.providerCostUsd === 'number') {
+      costSum += entry.providerCostUsd
+      costCount += 1
+    }
+    const gate = entry.point && entry.point.length > 0 ? entry.point : 'unknown'
+    byGate[gate] = (byGate[gate] ?? 0) + 1
+    entries.push(entry)
+  }
+
+  const recent =
+    entries.length > MAX_RECENT_ENTRIES
+      ? entries.slice(entries.length - MAX_RECENT_ENTRIES).reverse()
+      : [...entries].reverse()
+
+  return {
+    total,
+    blocks,
+    warns,
+    shadows,
+    avgLatencyMs: latencyCount > 0 ? Math.round((latencySum / latencyCount) * 10) / 10 : null,
+    totalCostUsd: costCount > 0 ? Math.round(costSum * 1_000_000) / 1_000_000 : null,
+    byGate,
+    recent,
   }
 }

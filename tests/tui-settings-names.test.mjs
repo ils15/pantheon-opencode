@@ -138,7 +138,7 @@ describe('builders keep full strings (single clamp at render)', () => {
     const pt = buildGatesTab(load, 'pt-BR', 'global')
       .groups.flatMap((g) => g.rows)
       .find((r) => r.id === 'gate.skill-code-review-checklist')
-    assert.equal(pt.name, 'Code review checklist skill (projeto)')
+    assert.equal(pt.name, 'Skill de checklist de revisão (projeto)')
   })
 
   it('changelog: title is NOT pre-sliced; the render clamp is the only clamp', () => {

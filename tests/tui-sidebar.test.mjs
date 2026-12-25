@@ -1157,20 +1157,26 @@ test('Context gauge: 12 cells, rounded fill, clamped, and no bar without a perce
 })
 
 test('long Context spend and model amounts fit without losing financial values', async () => {
+  const { SIDEBAR_CONTENT_WIDTH } = await import('../src/plugins/tui/src/sidebar-width.ts')
   const { cellWidth, contextSpendLine, contextSpendLines, sidebarMoneyLines, modelUsageRowLines } =
     await loadV2()
   const spend = contextSpendLine({ today: 123456789012345, thirtyDays: 987654321098765 })
   const spendLines = contextSpendLines(spend)
-  assert.ok(spendLines.every((line) => cellWidth(line) <= 34))
+  assert.ok(spendLines.every((line) => cellWidth(line) <= SIDEBAR_CONTENT_WIDTH))
   for (const part of ['hoje', '$123456789012345.00', '30d', '$987654321098765.00']) {
     assert.ok(spendLines.join(' ').includes(part))
   }
   const row = { model: 'long-model', tokens: '123456789012345K', cost: '$123456789012345.00' }
   const lines = modelUsageRowLines(row)
-  assert.ok(lines.every((line) => cellWidth(line) <= 34))
+  assert.ok(lines.every((line) => cellWidth(line) <= SIDEBAR_CONTENT_WIDTH))
   for (const part of Object.values(row)) assert.ok(lines.join(' ').includes(part))
-  assert.equal(cellWidth(sidebarMoneyLines('spent in session', '$0.42')[0]), 34)
-  assert.equal(cellWidth(contextSpendLines('OpenCode · hoje $0.42 · 30d $9.80')[0]), 34)
+  assert.equal(cellWidth(sidebarMoneyLines('spent in session', '$0.42')[0]), SIDEBAR_CONTENT_WIDTH)
+  assert.equal(cellWidth(contextSpendLines('hoje $0.42 · 30d $9.80')[0]), SIDEBAR_CONTENT_WIDTH)
+  assert.ok(
+    contextSpendLines('OpenCode · hoje $0.42 · 30d $9.80').every(
+      (line) => cellWidth(line) <= SIDEBAR_CONTENT_WIDTH,
+    ),
+  )
 })
 
 test('model usage sums real message cost/tokens, omits zero cost, caps at 3 + aggregate', async () => {

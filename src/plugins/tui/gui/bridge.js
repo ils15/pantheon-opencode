@@ -8,11 +8,11 @@
  * host `Http.FetchAsync` service (`network` capability). The reply is
  * normalized into bounded, plain-data shapes before any render sees it.
  *
- * RPC path: opt-in only (`cockpitRpc: true` plugin option), disabled by
- * default. `Server.RpcAsync("pantheon.bridge", method, input)` requires the
- * host `server-rpc` capability (not declared while the Pantheon server RPC
- * registration is unverified), so writes fail closed until the server part is
- * registered, the capability is added, and the registration probe succeeds.
+ * RPC path: enabled when `cockpitRpc: true` (the Cockpit window default;
+ * `createBridge` defaults `cockpitRpc` to false when called standalone).
+ * `Server.RpcAsync("pantheon.bridge", method, input, { directory })` requires
+ * the host `server-rpc` capability declared in `plugin.toml`, and writes fail
+ * closed until the `pantheon.bridge` registration probe succeeds.
  * `server-write` would also satisfy the call but grants far more; do not use it.
  */
 
@@ -50,6 +50,26 @@ const VALID_BOARD_TAGS = Object.freeze([
   'note',
 ])
 const GUI_SETTINGS_KEYS = Object.freeze(['tab', 'locale', 'full'])
+const SETTINGS_SECTIONS = Object.freeze([
+  'gates',
+  'decisionRouter',
+  'presets',
+  'tui',
+  'autonomy',
+  'j1',
+  'updates',
+  'changelog',
+  'doctor',
+  'about',
+])
+const APPLY_SETTINGS_KEYS = Object.freeze([
+  'gates',
+  'decisionRouter',
+  'presets',
+  'tui',
+  'autonomy',
+  'updates',
+])
 const VALID_TABS = Object.freeze(['team', 'board', 'runs', 'flightdeck', 'artifacts', 'settings'])
 const VALID_LOCALES = Object.freeze(['auto', 'en', 'pt'])
 const SERVER_SETTINGS_STORAGE_KEY = 'pantheon.gui.settings'
@@ -446,6 +466,77 @@ function normalizeReviewVerdict(raw) {
   return Object.keys(out).length > 0 ? out : null
 }
 
+function nullableFiniteNumber(value) {
+  const number = finiteNumber(value)
+  return number === undefined || number < 0 ? null : number
+}
+
+function normalizeJTelemetry(raw) {
+  if (!isPlainObject(raw)) return undefined
+  const total = nonNegInt(safeGet(raw, 'total')) ?? 0
+  const blocks = nonNegInt(safeGet(raw, 'blocks')) ?? 0
+  const warns = nonNegInt(safeGet(raw, 'warns')) ?? 0
+  const shadows = nonNegInt(safeGet(raw, 'shadows')) ?? 0
+  const avgLatencyMs = nullableFiniteNumber(safeGet(raw, 'avgLatencyMs'))
+  const totalCostUsd = nullableFiniteNumber(safeGet(raw, 'totalCostUsd'))
+  const byGate = {}
+  const rawByGate = safeGet(raw, 'byGate')
+  if (isPlainObject(rawByGate)) {
+    let keys = []
+    try {
+      keys = Object.keys(rawByGate)
+    } catch {
+      keys = []
+    }
+    let count = 0
+    for (const key of keys) {
+      if (count >= 50 || DANGEROUS_KEYS.has(key)) continue
+      const safeKey = optionalString(key, 64)
+      if (!safeKey) continue
+      const entry = safeGet(rawByGate, key)
+      if (isPlainObject(entry)) {
+        byGate[safeKey] = {
+          total: nonNegInt(safeGet(entry, 'total')) ?? 0,
+          blocks: nonNegInt(safeGet(entry, 'blocks')) ?? 0,
+          warns: nonNegInt(safeGet(entry, 'warns')) ?? 0,
+          shadows: nonNegInt(safeGet(entry, 'shadows')) ?? 0,
+        }
+      } else {
+        byGate[safeKey] = nonNegInt(entry) ?? 0
+      }
+      count += 1
+    }
+  }
+  const recent = []
+  for (const item of safeArray(safeGet(raw, 'recent'), 50)) {
+    if (!isPlainObject(item)) continue
+    const entry = {}
+    withOptional(entry, 'gate', optionalString(safeGet(item, 'gate'), 64))
+    withOptional(entry, 'decision', optionalString(safeGet(item, 'decision'), 64))
+    withOptional(entry, 'mode', optionalString(safeGet(item, 'mode'), 32))
+    withOptional(entry, 'latencyMs', nullableFiniteNumber(safeGet(item, 'latencyMs')))
+    withOptional(entry, 'costUsd', nullableFiniteNumber(safeGet(item, 'costUsd')))
+    withOptional(entry, 'timestamp', optionalString(safeGet(item, 'timestamp'), 64))
+    withOptional(entry, 'reason', optionalString(safeGet(item, 'reason'), 256))
+    if (Object.keys(entry).length > 0) recent.push(entry)
+  }
+  return { total, blocks, warns, shadows, avgLatencyMs, totalCostUsd, byGate, recent }
+}
+
+function normalizeCosts(raw) {
+  if (!isPlainObject(raw)) return undefined
+  const rawSource = optionalString(safeGet(raw, 'source'), 32)
+  const source = rawSource === 'ledger' ? 'ledger' : 'unreported'
+  return {
+    todayUsd: nullableFiniteNumber(safeGet(raw, 'todayUsd')),
+    monthUsd: nullableFiniteNumber(safeGet(raw, 'monthUsd')),
+    dailyCapUsd: nullableFiniteNumber(safeGet(raw, 'dailyCapUsd')),
+    monthlyCapUsd: nullableFiniteNumber(safeGet(raw, 'monthlyCapUsd')),
+    perCallCapUsd: nullableFiniteNumber(safeGet(raw, 'perCallCapUsd')),
+    source,
+  }
+}
+
 /** Build a bounded plain-data snapshot from any untrusted envelope shape. */
 function normalizeSnapshot(data) {
   if (!isPlainObject(data)) throw new Error('snapshot must be a JSON object')
@@ -472,6 +563,11 @@ function normalizeSnapshot(data) {
     const normalized = normalizeReviewVerdict(rv)
     if (normalized) reviewVerdicts.push(normalized)
   }
+  const jTelemetry = normalizeJTelemetry(safeGet(data, 'jTelemetry'))
+  const costs = normalizeCosts(safeGet(data, 'costs'))
+  const deepwork = safeGet(data, 'deepwork')
+  const waterfall = safeGet(data, 'waterfall')
+  const approvals = safeGet(data, 'approvals')
   return {
     schema: COCKPIT_SCHEMA,
     version: optionalString(safeGet(data, 'version'), 64) || 'unknown',
@@ -485,7 +581,94 @@ function normalizeSnapshot(data) {
     orchestration,
     board: normalizeBoard(safeGet(data, 'board')),
     ...(reviewVerdicts.length > 0 ? { reviewVerdicts } : {}),
+    ...(jTelemetry !== undefined ? { jTelemetry } : {}),
+    ...(costs !== undefined ? { costs } : {}),
+    ...(isPlainObject(deepwork) ? { deepwork } : {}),
+    ...(isPlainObject(waterfall) ? { waterfall } : {}),
+    ...(Array.isArray(approvals) ? { approvals: approvals.slice(0, 50) } : {}),
   }
+}
+
+function normalizeSettingsPayload(raw) {
+  if (!isPlainObject(raw)) return null
+  const out = {}
+  let keys = []
+  try {
+    keys = Object.keys(raw)
+  } catch {
+    return null
+  }
+  for (const key of keys) {
+    if (DANGEROUS_KEYS.has(key)) continue
+    const val = safeGet(raw, key)
+    if (val === undefined) continue
+    if (SETTINGS_SECTIONS.includes(key)) {
+      if (
+        isPlainObject(val) ||
+        Array.isArray(val) ||
+        typeof val === 'string' ||
+        typeof val === 'number' ||
+        typeof val === 'boolean' ||
+        val === null
+      ) {
+        out[key] = val
+      }
+    } else if (
+      typeof val === 'string' ||
+      typeof val === 'number' ||
+      typeof val === 'boolean' ||
+      val === null
+    ) {
+      out[key] = val
+    } else if (Array.isArray(val)) {
+      out[key] = val.slice(0, 50)
+    } else if (isPlainObject(val)) {
+      out[key] = val
+    }
+  }
+  return out
+}
+
+function buildDiagnosticsText(input) {
+  const ctx = isPlainObject(input) ? input : {}
+  const info = isPlainObject(ctx.info) ? ctx.info : {}
+  const snapshotState = isPlainObject(ctx.snapshotState) ? ctx.snapshotState : {}
+  const snapshot = isPlainObject(snapshotState.snapshot) ? snapshotState.snapshot : null
+  const artifacts = isPlainObject(ctx.artifacts) ? ctx.artifacts : {}
+  const artifactItems = Array.isArray(artifacts.items) ? artifacts.items : []
+  const prefs = isPlainObject(ctx.prefs) ? ctx.prefs : {}
+  const fetchedAt = finiteNumber(snapshotState.fetchedAt) ?? 0
+  const fetchedLabel =
+    fetchedAt > 0
+      ? (() => {
+          try {
+            return new Date(fetchedAt).toISOString()
+          } catch {
+            return String(fetchedAt)
+          }
+        })()
+      : 'never'
+  return [
+    'Pantheon Cockpit diagnostics (Psychoscript GUI contract 1.22)',
+    `Schema: ${stringField(info.schema, 64, COCKPIT_SCHEMA)}`,
+    `Endpoint: ${stringField(info.baseUrl, 128, ['http://', '127.0.0.1', ':', String(DEFAULT_COCKPIT_PORT)].join(''))} (host ${stringField(info.host, 64, '127.0.0.1')}, port ${stringField(info.port, 16, String(DEFAULT_COCKPIT_PORT))}, transport ${stringField(info.transport, 32, 'auto')})`,
+    'Capabilities: network, server-rpc (host server-rpc capability is the only gate for RPC writes, no Pantheon-level auth; server-write is never requested)',
+    `RPC: ${stringField(info.rpcId, 64, BRIDGE_RPC_ID)} server registration exists with feature-detect (no-op on old hosts) · option ${info.rpcEnabled === true ? 'enabled' : 'disabled'} · transport ${info.rpcTransport === true ? 'Server.RpcAsync present' : 'unavailable'} · probe ${info.rpcReady === true ? 'ready' : info.rpcChecked === true ? 'failed' : 'not run'}`,
+    `RPC status: ${stringField(info.rpcStatusError, 512, 'none') || 'none'}`,
+    `Token: ${info.tokenRejected === true ? 'rejected (control characters)' : info.tokenConfigured === true ? 'configured (value never shown)' : 'not configured'}`,
+    `Snapshot: ${stringField(snapshotState.status, 32, 'idle')}${
+      snapshot
+        ? ` · v${stringField(snapshot.version, 64, '?')} · ${stringField(snapshot.kind, 64, '?')}/${stringField(snapshot.source, 64, '?')} · parity ${stringField(snapshot.parity, 128, '?')} · generated ${stringField(snapshot.generatedAt, 64, 'n/a') || 'n/a'}`
+        : ''
+    }`,
+    `Fetched: ${fetchedLabel}`,
+    `Error: ${stringField(snapshotState.error, 512, 'none') || 'none'}`,
+    `Theme: ${stringField(ctx.theme, 64, '') || 'host default'} · Locale: ${stringField(ctx.locale, 16, 'en')}`,
+    `Artifacts: ${stringField(artifacts.status, 32, 'idle')} (${artifactItems.length})`,
+    'Storage split: window preferences live in the host Store (prefs); server settings are a separate copy in pantheon.gui.settings via RPC saveSettings, which this window does not read back',
+    `Privacy: full snapshot ${prefs.full === true ? 'on (?full=1)' : 'off'}`,
+    'Diagnostics contain no secrets; the cockpit token is only reported as configured/not set.',
+  ].join('\n')
 }
 
 function validateSnapshot(data, baseUrl) {
@@ -513,7 +696,7 @@ function normalizeHttpResponse(raw, baseUrl) {
       baseUrl,
       message:
         `Pantheon cockpit endpoint ${baseUrl} returned no response. ` +
-        'Enable the loopback cockpit with PANTHEON_COCKPIT=1 (matching PANTHEON_COCKPIT_PORT/PANTHEON_COCKPIT_TOKEN) or register the Pantheon server RPC bridge (a confirmar).',
+        'Enable the loopback cockpit with PANTHEON_COCKPIT=1 (matching PANTHEON_COCKPIT_PORT/PANTHEON_COCKPIT_TOKEN) or ensure the Pantheon server RPC bridge is registered.',
     }
   }
   const status = safeGet(raw, 'status')
@@ -533,7 +716,7 @@ function normalizeHttpResponse(raw, baseUrl) {
         : 'unreachable'
   let message =
     `Pantheon cockpit endpoint ${baseUrl} is unavailable (${reason}). ` +
-    'Enable the loopback cockpit with PANTHEON_COCKPIT=1 (matching PANTHEON_COCKPIT_PORT/PANTHEON_COCKPIT_TOKEN) or register the Pantheon server RPC bridge (a confirmar).'
+    'Enable the loopback cockpit with PANTHEON_COCKPIT=1 (matching PANTHEON_COCKPIT_PORT/PANTHEON_COCKPIT_TOKEN) or ensure the Pantheon server RPC bridge is registered.'
   let code = 'http_error'
   if (statusCode === 0) code = 'unreachable'
   else if (statusCode === 401) {
@@ -551,9 +734,32 @@ function createBridge(services) {
   const input = services && typeof services === 'object' ? services : {}
   const http = input.http || null
   const server = input.server || null
+  const getDirectory = typeof input.getDirectory === 'function' ? input.getDirectory : null
   const config = normalizeOptions(input.options)
+  const optionDirectory =
+    input.options &&
+    typeof input.options === 'object' &&
+    typeof input.options.directory === 'string'
+      ? input.options.directory
+      : ''
   const baseUrl = baseUrlOf(config)
   let rpcStatus = { checked: false, ready: false, error: null }
+
+  function resolveDirectory() {
+    let raw = ''
+    if (getDirectory) {
+      try {
+        const value = getDirectory()
+        if (typeof value === 'string') raw = value
+      } catch {
+        raw = ''
+      }
+    }
+    if (!raw && optionDirectory) raw = optionDirectory
+    const trimmed = typeof raw === 'string' ? raw.trim() : ''
+    if (trimmed.length === 0 || hasControlChars(trimmed)) return undefined
+    return trimmed
+  }
 
   function rpcTransportAvailable() {
     return Boolean(server && typeof server.RpcAsync === 'function')
@@ -566,7 +772,7 @@ function createBridge(services) {
         code: 'rpc_disabled',
         source: 'rpc',
         message:
-          'Pantheon server RPC is opt-in and disabled by default. The pantheon.bridge server registration exists with feature-detect; enable cockpitRpc=true only with host server-rpc capability approval and after the bridge probe succeeds (Desktop v2.6.0 validation pending, a confirmar).',
+          'Pantheon server RPC is disabled in bridge options (cockpitRpc is not true). Enable cockpitRpc=true with host server-rpc capability approval and a passing bridge probe.',
       }
     }
     if (!rpcTransportAvailable()) {
@@ -584,7 +790,7 @@ function createBridge(services) {
         source: 'rpc',
         message:
           rpcStatus.error ||
-          'Pantheon server RPC bridge registration/health check has not succeeded (a confirmar); writes stay disabled.',
+          'Pantheon server RPC bridge registration/health check has not succeeded; writes stay disabled.',
       }
     }
     return null
@@ -630,12 +836,16 @@ function createBridge(services) {
         baseUrl,
         message:
           'The host Http service is not available in this window. ' +
-          'Enable the loopback cockpit with PANTHEON_COCKPIT=1 or register the Pantheon server RPC bridge (a confirmar).',
+          'Enable the loopback cockpit with PANTHEON_COCKPIT=1 or ensure the Pantheon server RPC bridge is registered.',
       }
     }
     const headers = { accept: 'application/json' }
     if (config.token !== undefined) headers[COCKPIT_TOKEN_HEADER] = config.token
-    const url = `${baseUrl}/snapshot${full ? '?full=1' : ''}`
+    const params = []
+    if (full) params.push('full=1')
+    const directory = resolveDirectory()
+    if (directory) params.push(`directory=${encodeURIComponent(directory)}`)
+    const url = `${baseUrl}/snapshot${params.length > 0 ? `?${params.join('&')}` : ''}`
     try {
       const raw = await http.FetchAsync({
         url,
@@ -676,7 +886,11 @@ function createBridge(services) {
   async function rpcCall(method, payload) {
     let raw
     try {
-      raw = await server.RpcAsync(BRIDGE_RPC_ID, method, payload === undefined ? {} : payload)
+      const directory = resolveDirectory()
+      const rpcInput = payload === undefined ? {} : payload
+      raw = directory
+        ? await server.RpcAsync(BRIDGE_RPC_ID, method, rpcInput, { directory })
+        : await server.RpcAsync(BRIDGE_RPC_ID, method, rpcInput)
     } catch (error) {
       return {
         ok: false,
@@ -717,8 +931,49 @@ function createBridge(services) {
       }
       const jsonValue = safeGet(raw, 'json')
       const textValue = safeGet(raw, 'text')
-      const data = jsonValue !== undefined ? jsonValue : parseJson(textValue)
-      return { ok: true, status: status || 200, data, source: 'rpc' }
+      const outer = jsonValue !== undefined ? jsonValue : parseJson(textValue)
+      // OpenCode v2.6.7 server.rpc wraps handler output in `{ output: <handlerReturn> }`.
+      const unwrapped =
+        isPlainObject(outer) && Object.hasOwn(outer, 'output') ? safeGet(outer, 'output') : outer
+      // gui-rpc-bridge wraps handler replies in `{ ok, status, json?, error? }`.
+      if (
+        isPlainObject(unwrapped) &&
+        typeof safeGet(unwrapped, 'ok') === 'boolean' &&
+        typeof safeGet(unwrapped, 'status') === 'number' &&
+        Number.isFinite(safeGet(unwrapped, 'status'))
+      ) {
+        const innerOk = safeGet(unwrapped, 'ok')
+        const innerStatus = safeGet(unwrapped, 'status')
+        if (!innerOk) {
+          const innerError = safeGet(unwrapped, 'error')
+          const reason =
+            typeof innerError === 'string' && innerError.length > 0
+              ? innerStatus > 0
+                ? `HTTP ${innerStatus}: ${innerError}`
+                : innerError
+              : innerStatus > 0
+                ? `HTTP ${innerStatus}`
+                : 'request failed'
+          return {
+            ok: false,
+            code: innerStatus === 403 ? 'forbidden' : 'rpc_failed',
+            status: innerStatus,
+            source: 'rpc',
+            message: `Pantheon server RPC ${BRIDGE_RPC_ID}.${method} failed (${reason}).`,
+          }
+        }
+        const innerJson = safeGet(unwrapped, 'json')
+        const innerText = safeGet(unwrapped, 'text')
+        const innerData = innerJson !== undefined ? innerJson : parseJson(innerText)
+        return {
+          ok: true,
+          status: innerStatus || status || 200,
+          data: innerData,
+          json: innerData,
+          source: 'rpc',
+        }
+      }
+      return { ok: true, status: status || 200, data: unwrapped, json: unwrapped, source: 'rpc' }
     } catch (error) {
       return {
         ok: false,
@@ -736,7 +991,7 @@ function createBridge(services) {
         checked: true,
         ready: false,
         error:
-          'Pantheon server RPC is opt-in and disabled by default; the pantheon.bridge server registration exists with feature-detect (set cockpitRpc=true only with host server-rpc approval; Desktop v2.6.0 validation pending, a confirmar).',
+          'Pantheon server RPC is disabled in bridge options (cockpitRpc is not true). Enable cockpitRpc=true with host server-rpc capability approval.',
       }
       return { ok: false, code: 'rpc_disabled', source: 'rpc', message: rpcStatus.error }
     }
@@ -993,10 +1248,83 @@ function createBridge(services) {
     return rpcCall('runAction', { action, input: payload })
   }
 
+  async function fetchSettingsHttp() {
+    if (config.tokenRejected) {
+      return {
+        ok: false,
+        code: 'invalid_token',
+        status: 0,
+        source: 'http',
+        baseUrl,
+        message:
+          'Plugin option cockpitToken contains control characters or only whitespace and was rejected; no request was sent.',
+      }
+    }
+    if (!http || typeof http.FetchAsync !== 'function') {
+      return {
+        ok: false,
+        code: 'http_unavailable',
+        status: 0,
+        source: 'http',
+        baseUrl,
+        message: 'Http.FetchAsync is not available in this host.',
+      }
+    }
+    const headers = { accept: 'application/json' }
+    if (config.token !== undefined) headers[COCKPIT_TOKEN_HEADER] = config.token
+    const directory = resolveDirectory()
+    const settingsUrl = `${baseUrl}/settings${directory ? `?directory=${encodeURIComponent(directory)}` : ''}`
+    try {
+      const raw = await http.FetchAsync({
+        url: settingsUrl,
+        method: 'GET',
+        headers,
+        timeout: 15,
+      })
+      const response = normalizeHttpResponse(raw, baseUrl)
+      if (!response.ok) return response
+      const normalized = normalizeSettingsPayload(response.data)
+      if (!normalized) {
+        return {
+          ok: false,
+          code: 'invalid_response',
+          status: response.status,
+          source: 'http',
+          baseUrl,
+          message: 'Pantheon settings response was not a JSON object.',
+        }
+      }
+      return {
+        ok: true,
+        status: response.status || 200,
+        data: normalized,
+        json: normalized,
+        source: 'http',
+        readOnly: true,
+      }
+    } catch (error) {
+      return {
+        ok: false,
+        code: 'http_exception',
+        status: 0,
+        source: 'http',
+        baseUrl,
+        message: `Pantheon settings request to ${baseUrl} failed: ${errorText(error)}`,
+      }
+    }
+  }
+
   async function readSettings() {
     const gate = rpcGateError()
-    if (gate) return gate
-    return rpcCall('readSettings', {})
+    if (!gate) {
+      const rpcResult = await rpcCall('readSettings', {})
+      if (rpcResult?.ok) {
+        const raw = rpcResult.json ?? rpcResult.data
+        const normalized = normalizeSettingsPayload(raw) ?? raw
+        return { ...rpcResult, data: normalized, json: normalized }
+      }
+    }
+    return fetchSettingsHttp()
   }
 
   async function applySettings(patch) {
@@ -1009,17 +1337,23 @@ function createBridge(services) {
       }
     }
     const keys = Object.keys(patch)
-    if (keys.length === 0 || keys.some((key) => key !== 'decisionRouter' && key !== 'gates')) {
+    if (keys.length === 0 || keys.some((key) => !APPLY_SETTINGS_KEYS.includes(key))) {
       return {
         ok: false,
         code: 'invalid_input',
         source: 'rpc',
-        message: 'Settings patch must contain only decisionRouter or gates.',
+        message: `Settings patch must contain only allowed sections: ${APPLY_SETTINGS_KEYS.join(', ')}.`,
       }
     }
     const gate = rpcGateError()
     if (gate) return gate
-    return rpcCall('applySettings', patch)
+    const rpcResult = await rpcCall('applySettings', patch)
+    if (rpcResult?.ok) {
+      const raw = rpcResult.json ?? rpcResult.data
+      const normalized = normalizeSettingsPayload(raw) ?? raw
+      return { ...rpcResult, data: normalized, json: normalized }
+    }
+    return rpcResult
   }
 
   return {
@@ -1042,11 +1376,16 @@ module.exports = {
   BRIDGE_METHODS,
   READ_ONLY_ACTIONS,
   GUI_SETTINGS_KEYS,
+  SETTINGS_SECTIONS,
+  APPLY_SETTINGS_KEYS,
   SERVER_SETTINGS_STORAGE_KEY,
   MAX_BOARD_BODY_LENGTH,
+  VALID_BOARD_TAGS,
   LIMITS,
   normalizeOptions,
   normalizeSnapshot,
+  normalizeSettingsPayload,
+  buildDiagnosticsText,
   validateSnapshot,
   createBridge,
 }

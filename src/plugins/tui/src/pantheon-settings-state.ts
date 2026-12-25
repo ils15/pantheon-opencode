@@ -153,6 +153,8 @@ export interface SettingsBehavior {
   kind: 'install' | 'runtime'
   title: string
   description: string
+  titlePt?: string
+  descriptionPt?: string
 }
 
 /** Mirrors routing.yml `behaviors:` — drift-pinned by the registry test. */
@@ -162,36 +164,48 @@ export const SETTINGS_BEHAVIORS: readonly SettingsBehavior[] = Object.freeze([
     kind: 'install',
     title: 'Auto-continue skill',
     description: 'Continue multi-step todos while keeping safety gates.',
+    titlePt: 'Skill de continuação automática',
+    descriptionPt: 'Continua tarefas em múltiplas etapas mantendo os portões de segurança.',
   },
   {
     id: 'skill-tdd-with-agents',
     kind: 'install',
     title: 'TDD with agents skill',
     description: 'RED, GREEN, REFACTOR test-driven implementation.',
+    titlePt: 'Skill TDD com agentes',
+    descriptionPt: 'Implementação orientada a testes: RED, GREEN, REFACTOR.',
   },
   {
     id: 'skill-code-review-checklist',
     kind: 'install',
     title: 'Code review checklist skill',
     description: 'Systematic code review and quality gates.',
+    titlePt: 'Skill de checklist de revisão',
+    descriptionPt: 'Revisão sistemática de código e portões de qualidade.',
   },
   {
     id: 'skill-prompt-refinery',
     kind: 'install',
     title: 'Prompt refinery skill',
     description: 'Vague requests refined — silent adjust, >> full contract.',
+    titlePt: 'Skill de refinamento de prompt',
+    descriptionPt: 'Refina pedidos vagos — ajuste silencioso, >> contrato completo.',
   },
   {
     id: 'gate-context-pruner',
     kind: 'runtime',
     title: 'Context pruner',
     description: 'Prunes repeated tool output before summarization.',
+    titlePt: 'Poda de contexto',
+    descriptionPt: 'Remove saídas repetidas de ferramentas antes da sumarização.',
   },
   {
     id: 'gate-j1-risk-gate',
     kind: 'runtime',
     title: 'J1 risk gate',
     description: 'High-risk tool calls demand explicit human approval.',
+    titlePt: 'Portão de risco J1',
+    descriptionPt: 'Chamadas de alto risco exigem aprovação humana explícita.',
   },
 ])
 
@@ -477,9 +491,13 @@ export function buildGatesTab(
       ? isBehaviorDisabled({ ...load.global, ...load.project }, behavior.id)
       : isBehaviorDisabled(load.global, behavior.id)
     const writable = editingProject ? true : !fromProject && canWriteOverrides(load)
+    const title = isPt ? (behavior.titlePt ?? behavior.title) : behavior.title
+    const description = isPt
+      ? (behavior.descriptionPt ?? behavior.description)
+      : behavior.description
     return {
       id: `gate.${behavior.id}`,
-      name: fromProject ? `${behavior.title} (${isPt ? 'projeto' : 'project'})` : behavior.title,
+      name: fromProject ? `${title} (${isPt ? 'projeto' : 'project'})` : title,
       value: (editingProject ? effective : isBehaviorDisabled(merged, behavior.id))
         ? 'disabled'
         : 'enabled',
@@ -493,7 +511,7 @@ export function buildGatesTab(
             ? isPt
               ? 'salva em .pantheon/overrides.json (escopo do projeto)'
               : 'saves to .pantheon/overrides.json (project scope)'
-            : behavior.description,
+            : description,
     }
   }
   const install = SETTINGS_BEHAVIORS.filter((behavior) => behavior.kind === 'install')
@@ -588,7 +606,7 @@ export const NATIVE_TOOL_GROUPS: readonly NativeToolGroup[] = Object.freeze([
     id: 'edit',
     en: 'Edit & Execution',
     pt: 'Edição & Execução',
-    tools: ['hashline_edit', 'shell', 'todowrite', 'todoread'],
+    tools: ['hashline_edit', 'todowrite', 'todoread'],
   },
   {
     id: 'governance',
@@ -606,6 +624,7 @@ export const NATIVE_TOOL_GROUPS: readonly NativeToolGroup[] = Object.freeze([
       'pantheon_worktree',
       'pantheon_strategy',
       'pantheon_board',
+      'pantheon_host_automations',
     ],
   },
 ])

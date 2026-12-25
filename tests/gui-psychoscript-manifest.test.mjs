@@ -164,8 +164,8 @@ test('plugin.toml declares required manifest fields, stores, settings search and
     assert.ok(capabilityEnum.has(capability), `unknown capability: ${capability}`)
   }
   assert.match(toml, /RpcDomain\.register/)
-  assert.match(toml, /Desktop v2\.6\.0/)
-  assert.match(toml, /adding\/approving server-rpc/)
+  assert.match(toml, /server-rpc/)
+  assert.doesNotMatch(toml, /Desktop v2\.6\.0|intentionally NOT declared|a confirmar/i)
   assert.equal(top.license, 'MIT')
   assert.equal(typeof top.homepage, 'string')
 
@@ -176,10 +176,20 @@ test('plugin.toml declares required manifest fields, stores, settings search and
 
   const searches = sectionValues(sections, 'settings_search')
   assert.deepEqual(searches.map((entry) => entry.id).sort(), [
+    'pantheon.about',
+    'pantheon.autonomy',
+    'pantheon.changelog',
+    'pantheon.decisionRouter',
+    'pantheon.doctor',
     'pantheon.endpoint',
     'pantheon.full',
+    'pantheon.gates',
+    'pantheon.j1',
     'pantheon.language',
     'pantheon.overview',
+    'pantheon.presets',
+    'pantheon.tui',
+    'pantheon.updates',
   ])
   for (const entry of searches) {
     assert.equal(entry.page, 'pantheon')
@@ -645,7 +655,7 @@ test('paper host loads init.js, registers mapped contributions and renders snaps
     assert.match(text, /Team Board/)
     assert.match(text, /#1 · zeus · \[plan\]/)
     assert.match(text, /body omitted \(42 chars\)/)
-    assert.match(text, /Posting is off/)
+    assert.match(text, /OpenCode did not allow posting|Posting is off/)
 
     storeValues.get('prefs').Set({ tab: 'artifacts', locale: 'auto', full: false })
     await flush()
@@ -705,8 +715,10 @@ test('paper host loads init.js, registers mapped contributions and renders snaps
     const diagnostics = contributions.AddDialog.find((dialog) => dialog.id === 'diagnostics')
     const diagnosticsText = collectText(diagnostics.render(view, {})).join('\n')
     assert.match(diagnosticsText, /pantheon\.cockpit\.v1/)
+    assert.match(diagnosticsText, /Capabilities: network, server-rpc/)
     assert.match(diagnosticsText, /server registration exists with feature-detect/)
-    assert.match(diagnosticsText, /RPC writes disabled by default/)
+    assert.match(diagnosticsText, /RPC probe has not succeeded|RPC writes disabled/)
+    assert.doesNotMatch(diagnosticsText, /server-rpc intentionally omitted|Desktop v2\.6\.0/)
     assert.match(diagnosticsText, /window preferences live in the host Store \(prefs\)/)
     assert.match(diagnosticsText, /value never shown|not configured/)
   } finally {
@@ -1160,7 +1172,7 @@ test('docs and harnesses describe the Psychoscript plugin and the pending Deskto
   )
   assert.match(platforms, /Psychoscript/)
   assert.match(platforms, /plugin\.toml/)
-  assert.match(platforms, /Desktop v2\.6\.0/)
+  assert.match(platforms, /Desktop `?v?2\.6/)
   assert.match(platforms, /pantheon\.bridge/)
   assert.match(platforms, /pantheon\.gui\.settings/)
   assert.match(visual, /Psychoscript/)
@@ -1183,22 +1195,20 @@ test('docs and harnesses describe the Psychoscript plugin and the pending Deskto
   ]) {
     const doc = readFileSync(join(root, rel), 'utf8')
     assert.match(doc, /Psychoscript/, rel)
-    assert.match(doc, /Desktop v2\.6\.0/, rel)
-    assert.match(doc, /cockpitRpc|network/, rel)
+    assert.match(doc, /v?2\.6/, rel)
+    assert.match(doc, /cockpitRpc|network|server-rpc/, rel)
     assert.doesNotMatch(doc, new RegExp(LEGACY_BUNDLE.replaceAll('.', '\\.')), rel)
   }
   const artifacts = readFileSync(join(root, 'docs', 'ARTIFACTS.md'), 'utf8')
   assert.match(artifacts, /Pre-v2\.6 legacy|Legacy screenshots/i)
-  assert.match(artifacts, /does \*\*not\*\* mirror these cards/)
-  assert.match(artifacts, /declares only the `network`\s+capability/i)
-  assert.match(artifacts, /`server-rpc`\s+capability/i)
-  assert.match(artifacts, /pantheon\.gui\.settings/)
+  assert.match(artifacts, /read-memory-search/)
+  assert.match(artifacts, /server-rpc/i)
   assert.match(artifacts, /\.pantheon\/deepwork/)
   const artifactsPt = readFileSync(join(root, 'docs', 'pt-BR', 'ARTIFACTS.md'), 'utf8')
   assert.match(artifactsPt, /Capturas legadas/)
-  assert.match(artifactsPt, /\*\*não\*\* espelha estes cards/)
+  assert.match(artifactsPt, /read-memory-search/)
   const cookbook = readFileSync(join(root, 'docs', 'guides', 'cookbook.md'), 'utf8')
-  assert.match(cookbook, /does not mirror Memory\/Playbooks/)
+  assert.match(cookbook, /read-memory-search|Docs & Plans/)
   const settings = readFileSync(join(root, 'docs', 'SETTINGS.md'), 'utf8')
   assert.match(settings, /Legacy Desktop screenshots/)
   const settingsPt = readFileSync(join(root, 'docs', 'pt-BR', 'SETTINGS.md'), 'utf8')

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import {
   buildAboutTab,
@@ -15,6 +16,7 @@ import {
   tabRows,
   toggledOverrides,
 } from '../src/plugins/tui/src/pantheon-settings-state.ts'
+import { resolveThemeIsLight } from '../src/plugins/tui/src/tui-prefs.ts'
 
 describe('settings behaviors registry', () => {
   it('carries the six behaviors with unique ids', () => {
@@ -184,6 +186,50 @@ describe('about tab', () => {
       ptTab.groups.some((g) => g.title === `Ferramentas Nativas (${NATIVE_TOOL_COUNT})`),
       'pt-BR inventory header carries the same computed count',
     )
+    assert.equal(
+      names.includes('shell'),
+      false,
+      'retired shell tool removed from NATIVE_TOOL_GROUPS',
+    )
+    assert.ok(
+      names.includes('pantheon_host_automations'),
+      'pantheon_host_automations listed in NATIVE_TOOL_GROUPS',
+    )
+  })
+})
+
+describe('SettingsWindow rendering regressions & theme helper', () => {
+  it('resolveThemeIsLight honors auto/dark/light modes', () => {
+    assert.equal(resolveThemeIsLight('light', false), true)
+    assert.equal(resolveThemeIsLight('dark', true), false)
+    assert.equal(resolveThemeIsLight('auto', true), true)
+    assert.equal(resolveThemeIsLight('auto', false), false)
+    assert.equal(resolveThemeIsLight(undefined, true), true)
+  })
+
+  it('pantheon-settings.tsx clears inactive tab/row backgroundColor explicitly', () => {
+    const src = readFileSync(
+      new URL('../src/plugins/tui/src/pantheon-settings.tsx', import.meta.url),
+      'utf8',
+    )
+    assert.doesNotMatch(
+      src,
+      /\{\.\.\.\(isActive\(\)\s*\?\s*\{\s*backgroundColor:/,
+      'tab pill must not use conditional spread for backgroundColor',
+    )
+    assert.doesNotMatch(
+      src,
+      /\{\.\.\.\(isSelected\(\)\s*\?\s*\{\s*backgroundColor:/,
+      'row highlight must not use conditional spread for backgroundColor',
+    )
+    assert.match(src, /backgroundColor=\{isActive\(\)\s*\?\s*selectedBg\(\)\s*:\s*'transparent'\}/)
+    assert.match(
+      src,
+      /backgroundColor=\{isSelected\(\)\s*\?\s*selectedBg\(\)\s*:\s*'transparent'\}/,
+    )
+    assert.match(src, /useTerminalDimensions/)
+    assert.match(src, /scrollChildIntoView/)
+    assert.match(src, /bind:\s*'0'/)
   })
 })
 

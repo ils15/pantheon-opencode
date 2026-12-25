@@ -45,7 +45,25 @@ import {
 } from './artifacts-state.ts'
 import { handleMouseClick, stopMouseEvent } from './mouse-click'
 import { resolveLanguage } from './settings-i18n'
+import { cellWidth, clipToCellWidth, GRAPHEMES, resolveThemeIsLight } from './sidebar-width'
 import { tuiPrefs } from './tui-prefs'
+
+function clipTailToCellWidth(value: string, maxCells: number): string {
+  const budget = Math.max(0, Math.floor(maxCells))
+  if (budget === 0 || value === '') return ''
+  if (cellWidth(value) <= budget) return value
+  if (budget <= 1) return clipToCellWidth(value, budget, '')
+  const segments = [...GRAPHEMES.segment(value)].map((s) => s.segment)
+  let used = 1 // reserve 1 cell for leading '…'
+  let start = segments.length
+  while (start > 0) {
+    const w = cellWidth(segments[start - 1] ?? '')
+    if (used + w > budget) break
+    used += w
+    start -= 1
+  }
+  return `…${segments.slice(start).join('')}`
+}
 
 /** Rows of the list view before it scrolls. */
 const LIST_WINDOW = 12
@@ -254,9 +272,7 @@ export function ArtifactsDialogContent(props: {
                     {`[${artifactKindBadge(entry().kind, props.isPt).toUpperCase()}] `}
                   </text>
                   <text attributes={1} fg={fg} wrapMode="none">
-                    {entry().title.length > titleLimit
-                      ? `${entry().title.slice(0, titleLimit - 1)}…`
-                      : entry().title}
+                    {clipToCellWidth(entry().title, titleLimit)}
                   </text>
                 </box>
               )
@@ -308,9 +324,7 @@ export function ArtifactsDialogContent(props: {
                   <box
                     paddingLeft={1}
                     paddingRight={1}
-                    {...(active()
-                      ? { backgroundColor: props.palette.selectedBg ?? '#262626' }
-                      : {})}
+                    backgroundColor={active() ? (props.palette.selectedBg ?? '#262626') : undefined}
                     onMouseDown={stopMouseEvent}
                     onMouseUp={(event: any) =>
                       handleMouseClick(event, () => props.onFilter(filter))
@@ -428,16 +442,10 @@ export function ArtifactsDialogContent(props: {
                   const { titleMax, pathMax } = listColLayout(progressTag.length)
                   const kindTag =
                     `[${artifactKindBadge(entry.kind, props.isPt).toUpperCase()}]`.padEnd(13)
-                  const title = (
-                    entry.title.length > titleMax
-                      ? `${entry.title.slice(0, titleMax - 1)}…`
-                      : entry.title
-                  ).padEnd(titleMax + 1)
+                  const clippedTitle = clipToCellWidth(entry.title, titleMax)
+                  const title = `${clippedTitle}${' '.repeat(Math.max(0, titleMax + 1 - cellWidth(clippedTitle)))}`
                   const age = formatArtifactAge(entry.modifiedMs, props.now, props.isPt).padStart(5)
-                  const pathTail =
-                    entry.relPath.length > pathMax
-                      ? `…${entry.relPath.slice(-(pathMax - 1))}`
-                      : entry.relPath
+                  const pathTail = clipTailToCellWidth(entry.relPath, pathMax)
                   const allDone =
                     progress !== '' &&
                     entry.tasksDone !== undefined &&
@@ -445,9 +453,9 @@ export function ArtifactsDialogContent(props: {
                   return (
                     <box
                       flexDirection="row"
-                      {...(isSelected()
-                        ? { backgroundColor: props.palette.selectedBg ?? '#262626' }
-                        : {})}
+                      backgroundColor={
+                        isSelected() ? (props.palette.selectedBg ?? '#262626') : undefined
+                      }
                       onMouseDown={stopMouseEvent}
                       onMouseUp={(event: any) =>
                         handleMouseClick(event, () => {
@@ -689,7 +697,7 @@ export function artifactListWindowForRows(rows: number | undefined, fullscreen =
 function resolveArtifactPalette(context: Context): ArtifactPalette {
   const theme = context.theme?.text ?? {}
   const feedback = (theme?.feedback as any) ?? {}
-  const light = (context as any).themeMode === 'light'
+  const light = resolveThemeIsLight(tuiPrefs().theme?.mode, (context as any).themeMode === 'light')
   return {
     fg: theme.base,
     muted: theme.muted,
@@ -1383,18 +1391,32 @@ export function openArtifactsDialog(
       : {}),
   })
 
+  let disposeLayer: (() => void) | undefined
+  const cleanupLayer = () => {
+    try {
+      disposeLayer?.()
+    } catch {
+      /* already disposed */
+    }
+    disposeLayer = undefined
+  }
   try {
-    context.keymap.layer(() => ({
+    const registered = (context.keymap as any).layer(() => ({
       mode: 'global',
       priority: 1,
       enabled: () => session.controller.open(),
       commands: buildArtifactsCommands(() => session.controller),
     }))
+    if (typeof registered === 'function') disposeLayer = registered
+    else if (typeof registered?.dispose === 'function') disposeLayer = () => registered.dispose()
   } catch {
     /* keymap unavailable — host chrome handles ESC */
   }
 
-  const close = () => session.setOpen(false)
+  const close = () => {
+    session.setOpen(false)
+    cleanupLayer()
+  }
   dismiss = () => {
     try {
       context.ui.dialog.clear()
@@ -1409,6 +1431,6 @@ export function openArtifactsDialog(
     context.ui.dialog.show(session.renderView, close)
     context.ui.dialog.set({ size: 'xlarge', centered: true })
   } catch {
-    session.setOpen(false)
+    close()
   }
 }

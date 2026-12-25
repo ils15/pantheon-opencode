@@ -8,16 +8,14 @@ id = "pantheon"
 name = "Pantheon Cockpit"
 version = "2.11.1"
 contract = "1.22"
-description = "Pantheon Desktop cockpit: read-only Team, Board, Runs, Steps and Artifacts views over the Pantheon headless cockpit envelope, plus settings, commands and diagnostics. RPC writes are opt-in (cockpitRpc=true) and disabled by default until explicit opt-in, host capability approval and the bridge probe succeed."
+description = "Pantheon Desktop cockpit: Team, Board, Runs, Steps and Artifacts views over the Pantheon headless cockpit envelope, plus Pantheon settings, commands and diagnostics via the pantheon.bridge server RPC (with read-only loopback HTTP fallback)."
 entry = "init.js"
-# network: GET /snapshot from the loopback headless cockpit endpoint (read-only path).
-# The pantheon.bridge server RPC is registered server-side via RpcDomain.register
-# with feature-detect (no-op on old hosts), but host server-rpc capability is
-# intentionally NOT declared here yet pending real OpenCode Desktop v2.6.0
-# validation (manual gate, a confirmar). RPC writes stay disabled by default:
-# opting in later requires cockpitRpc=true AND adding/approving server-rpc,
-# never the broader server-write, which also covers device pairing and sending
-# composer attachments.
+# network: GET /snapshot and GET /settings from the loopback headless cockpit endpoint (read-only fallback).
+# server-rpc: calls the pantheon.bridge server RPC registered server-side via
+# RpcDomain.register with feature-detect (no-op on old hosts). Writes stay gated
+# behind host server-rpc approval and a passing bridge probe, and never request
+# the broader server-write capability (which also covers device pairing and
+# sending composer attachments).
 capabilities = ["network", "server-rpc"]
 authors = ["ils15"]
 homepage = "https://github.com/ils15/pantheon-opencode"
@@ -50,3 +48,63 @@ id = "pantheon.endpoint"
 page = "pantheon"
 title = "Pantheon cockpit endpoint"
 keywords = "pantheon endpoint port rpc server diagnostics"
+
+[[settings_search]]
+id = "pantheon.gates"
+page = "pantheon"
+title = "Behavior Gates"
+keywords = "pantheon gates behaviors rules scope global project replace"
+
+[[settings_search]]
+id = "pantheon.decisionRouter"
+page = "pantheon"
+title = "Decision Router"
+keywords = "pantheon decision router model egress consent routes credentials go zen openrouter"
+
+[[settings_search]]
+id = "pantheon.presets"
+page = "pantheon"
+title = "Presets"
+keywords = "pantheon presets routing profile active"
+
+[[settings_search]]
+id = "pantheon.tui"
+page = "pantheon"
+title = "TUI & Visual Preferences"
+keywords = "pantheon tui ui visual theme accent language layout surface bar meter"
+
+[[settings_search]]
+id = "pantheon.autonomy"
+page = "pantheon"
+title = "Autonomy & Budgets"
+keywords = "pantheon autonomy budget cap usd daily monthly schedules ladder"
+
+[[settings_search]]
+id = "pantheon.j1"
+page = "pantheon"
+title = "J1 Risk Gate"
+keywords = "pantheon j1 risk gate mode threshold shadow enforce telemetry"
+
+[[settings_search]]
+id = "pantheon.updates"
+page = "pantheon"
+title = "Updates & Legacy Cleanup"
+keywords = "pantheon updates channel stable beta legacy cleanup scan migrate purge"
+
+[[settings_search]]
+id = "pantheon.changelog"
+page = "pantheon"
+title = "Changelog"
+keywords = "pantheon changelog releases version highlights"
+
+[[settings_search]]
+id = "pantheon.doctor"
+page = "pantheon"
+title = "Doctor & Semantic Memory"
+keywords = "pantheon doctor diagnostics health checks semantic memory opt-in consent"
+
+[[settings_search]]
+id = "pantheon.about"
+page = "pantheon"
+title = "About Pantheon"
+keywords = "pantheon about version contract agents tools commands"

@@ -139,7 +139,7 @@
     "@commitlint/config-conventional": "21.3.0",
     "@opencode-ai/plugin": "1.19.6",
     "@opencode-ai/sdk": "1.19.6",
-    "@opencode/plugin": "2.6.6",
+    "@opencode/plugin": "2.6.7",
     "ajv": "8.20.0",
     "esbuild": "0.28.2",
     "tsx": "4.23.16",

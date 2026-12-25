@@ -2,11 +2,16 @@
  * Pantheon server-part RPC bridge for the Psychoscript Cockpit GUI
  * (`C1b-RPC`; deepwork `opencode-v26-alignment`).
  *
- * VERIFIED SERVER CONTRACT (`@opencode/plugin@2.4.1` promise types + adapter,
- * local `opencode v2.6.0` binary embeds `Plugin.Rpc.fromEffect` / `Rpc.register`):
- * - the server plugin receives `context.rpc: RpcDomain` with
- *   `register(definition, handlers): Promise<Registration>`; `Registration`
+ * VERIFIED SERVER CONTRACT (`@opencode/plugin@2.6.x` promise types + adapter,
+ * OpenCode `v2.6.7` binary embeds `Plugin.Rpc.fromEffect` / `Rpc.register`):
+ * - the server plugin receives `context.rpc` built via
+ *   `Object.assign(clientFn, { register })` (`typeof context.rpc === 'function'`,
+ *   or an object carrying `register` in test doubles), where
+ *   `register(definition, handlers): Promise<Registration>` and `Registration`
  *   exposes `dispose()`.
+ * - `Rpc` maintains an independent registry per `Location` (`directory`), so
+ *   registrations are tracked per normalized workspace directory rather than
+ *   through a process-wide singleton.
  * - a definition is `Rpc.PortableDefinition` (`@opencode/schema/rpc`):
  *   `{ id, methods: { [name]: { input, output, errors? } }, events: {} }`,
  *   where `input`/`output` are StandardSchemaV1 or plain JSON Schema objects.
@@ -16,13 +21,14 @@
  * - a handler is `(input, context) => Promise<output>`.
  *
  * CLIENT CONTRACT (`src/plugins/tui/gui/bridge.js`):
- * - `Server.RpcAsync("pantheon.bridge", method, input)` calls one of
- *   `snapshot`, `postBoardMessage`, `saveSettings`, `runAction`.
- * - the client parses a JSON-like envelope `{ ok: true, status, json }` or
- *   `{ ok: false, status, error }`. This module returns exactly that portable
- *   output shape. How Desktop wraps the handler output inside `Server.RpcAsync`
- *   before handing it to the window is `(a confirmar)` — no Desktop runtime is
- *   installed here.
+ * - `Server.RpcAsync("pantheon.bridge", method, input, { directory })` calls
+ *   one of the six server handlers: `snapshot`, `postBoardMessage`,
+ *   `saveSettings`, `readSettings`, `applySettings`, `runAction`.
+ * - this module returns the portable envelope `{ ok: true, status, json }` or
+ *   `{ ok: false, status, error }`. On OpenCode `v2.6.7`, the server HTTP RPC
+ *   handler wraps handler output as `{ output: <handlerReturn> }` and the
+ *   Desktop host returns `{ ok, status, json: { output: <handlerReturn> }, text, error }`,
+ *   which `bridge.js` unwraps.
  *
  * SECURITY POSTURE:
  * - feature-detected: on hosts without `context.rpc.register` registration is a
@@ -137,6 +143,14 @@ function hasControlCharacters(value: string): boolean {
 const READ_ONLY_ACTION_SET: ReadonlySet<string> = new Set(READ_ONLY_ACTIONS)
 const GUI_SETTINGS_KEY_SET: ReadonlySet<string> = new Set(GUI_SETTINGS_KEYS)
 const SNAPSHOT_KEYS: ReadonlySet<string> = new Set(['full'])
+const ALLOWED_APPLY_SETTINGS_KEYS: ReadonlySet<string> = new Set([
+  'gates',
+  'decisionRouter',
+  'presets',
+  'tui',
+  'autonomy',
+  'updates',
+])
 const BOARD_KEYS: ReadonlySet<string> = new Set(['body', 'channel', 'tag'])
 const RUN_ACTION_KEYS: ReadonlySet<string> = new Set(['action', 'input'])
 const ARTIFACT_KEYS: ReadonlySet<string> = new Set(['path'])
@@ -205,11 +219,16 @@ export interface GuiRpcHandlers {
 export interface GuiRpcHandlerDependencies {
   readonly workspaceDir: string
   readonly settingsStore?: GuiSettingsStore
-  readonly readSettings?: (workspaceDir: string) => GuiSettingsSnapshot
+  readonly readSettings?: (
+    workspaceDir: string,
+  ) => Promise<GuiSettingsSnapshot> | GuiSettingsSnapshot
   readonly applySettings?: (
     workspaceDir: string,
     patch: unknown,
-  ) => { ok: true; snapshot: GuiSettingsSnapshot } | { ok: false; error: string }
+  ) =>
+    | Promise<{ ok: true; snapshot: GuiSettingsSnapshot } | { ok: false; error: string }>
+    | { ok: true; snapshot: GuiSettingsSnapshot }
+    | { ok: false; error: string }
   readonly buildSnapshot?: (workspaceDir: string, options: { readonly full?: boolean }) => unknown
   readonly appendBoardMessage?: (
     workspaceDir: string,
@@ -373,8 +392,12 @@ export function createGuiRpcDefinition(): GuiRpcDefinition {
         input: {
           type: 'object',
           properties: {
-            decisionRouter: { type: 'object' },
             gates: { type: 'object' },
+            decisionRouter: { type: 'object' },
+            presets: { type: 'object' },
+            tui: { type: 'object' },
+            autonomy: { type: 'object' },
+            updates: { type: 'object' },
           },
           additionalProperties: false,
           minProperties: 1,
@@ -912,7 +935,7 @@ function createReadSettingsHandler(deps: GuiRpcHandlerDependencies): GuiRpcHandl
   return async () => {
     const reader =
       deps.readSettings ?? ((workspaceDir: string) => readGuiSettingsSnapshot({ workspaceDir }))
-    const snapshot = reader(deps.workspaceDir)
+    const snapshot = await reader(deps.workspaceDir)
     return okEnvelope(snapshot)
   }
 }
@@ -922,10 +945,17 @@ function createApplySettingsHandler(deps: GuiRpcHandlerDependencies): GuiRpcHand
     if (!isRecord(input)) {
       return errorEnvelope(400, 'invalid_settings_patch')
     }
+    if (checkKeys(input, ALLOWED_APPLY_SETTINGS_KEYS) !== 'ok') {
+      return errorEnvelope(400, 'invalid_settings_patch')
+    }
+    const keys = ownKeys(input) ?? []
+    if (keys.length === 0) {
+      return errorEnvelope(400, 'invalid_settings_patch')
+    }
     const applier =
       deps.applySettings ??
       ((workspaceDir: string, patch: unknown) => applyGuiSettingsPatch(patch, { workspaceDir }))
-    const result = applier(deps.workspaceDir, input)
+    const result = await applier(deps.workspaceDir, input)
     if (!result.ok) {
       return errorEnvelope(400, result.error)
     }
@@ -977,8 +1007,10 @@ function rpcRegisterFromContext(context: unknown): RpcRegisterLike | undefined {
   try {
     if (!isRecord(context)) return undefined
     const rpc = context.rpc
-    if (!isRecord(rpc)) return undefined
-    const register = rpc.register
+    // In OpenCode 2.6.x, `context.rpc` is created via `Object.assign(clientFn, { register })`,
+    // so `typeof rpc === 'function'` on real hosts (and an object in test doubles).
+    if ((typeof rpc !== 'object' && typeof rpc !== 'function') || rpc === null) return undefined
+    const register = (rpc as { register?: unknown }).register
     if (typeof register !== 'function') return undefined
     return (definition, handlers) =>
       (register as (this: unknown, definition: unknown, handlers: unknown) => unknown).call(
@@ -995,28 +1027,60 @@ interface RegistrationLike {
   dispose?: unknown
 }
 
-let activeRegistration: { readonly dispose: () => Promise<void> } | undefined
+function normalizeWorkspaceKey(workspaceDir: string): string {
+  const normalized = resolve(workspaceDir.trim())
+  return process.platform === 'win32' ? normalized.toLowerCase() : normalized
+}
 
-/** Dispose the currently registered bridge, if any. Never throws. */
-export async function disposeGuiRpcBridge(): Promise<void> {
-  const current = activeRegistration
-  if (current === undefined) return
-  activeRegistration = undefined
-  try {
-    await current.dispose()
-  } catch {
-    /* best-effort */
+const activeRegistrations = new Map<string, { readonly dispose: () => Promise<void> }>()
+
+/**
+ * Dispose registered GUI RPC bridge(s). Never throws.
+ *
+ * When `workspaceDir` is provided, only that workspace's registration is
+ * disposed (leaving other workspaces intact). With no argument, every
+ * registered workspace bridge in the process is disposed.
+ */
+export async function disposeGuiRpcBridge(workspaceDir?: string): Promise<void> {
+  if (workspaceDir !== undefined) {
+    const key = normalizeWorkspaceKey(workspaceDir)
+    const current = activeRegistrations.get(key)
+    if (current === undefined) return
+    activeRegistrations.delete(key)
+    try {
+      await current.dispose()
+    } catch {
+      /* best-effort */
+    }
+    return
   }
+  const entries = [...activeRegistrations.values()]
+  activeRegistrations.clear()
+  if (entries.length === 0) return
+  await Promise.allSettled(
+    entries.map(async (entry) => {
+      try {
+        await entry.dispose()
+      } catch {
+        /* best-effort */
+      }
+    }),
+  )
 }
 
 export interface RegisterGuiRpcOptions {
   readonly workspaceDir?: string
   readonly settingsStore?: GuiSettingsStore
-  readonly readSettings?: (workspaceDir: string) => GuiSettingsSnapshot
+  readonly readSettings?: (
+    workspaceDir: string,
+  ) => Promise<GuiSettingsSnapshot> | GuiSettingsSnapshot
   readonly applySettings?: (
     workspaceDir: string,
     patch: unknown,
-  ) => { ok: true; snapshot: GuiSettingsSnapshot } | { ok: false; error: string }
+  ) =>
+    | Promise<{ ok: true; snapshot: GuiSettingsSnapshot } | { ok: false; error: string }>
+    | { ok: true; snapshot: GuiSettingsSnapshot }
+    | { ok: false; error: string }
   readonly log?: (line: string) => void
 }
 
@@ -1032,15 +1096,22 @@ function safeLog(log: RegisterGuiRpcOptions['log'], line: string): void {
 /**
  * Register `pantheon.bridge` on a host server plugin context.
  *
- * Idempotent per process: a previous registration is disposed before the new
- * one is installed (hot reload). On hosts without `context.rpc.register` this
- * is a no-op with `registered: false` and never throws.
+ * Idempotent per workspace: a previous registration for the SAME workspace is
+ * disposed before the new one is installed (hot reload), while registrations
+ * for other open workspaces remain active. On hosts without
+ * `context.rpc.register` this is a no-op with `registered: false` and never
+ * throws.
  */
 export async function registerGuiRpcBridge(
   context: unknown,
   options: RegisterGuiRpcOptions = {},
 ): Promise<GuiRpcBridgeHandle> {
-  await disposeGuiRpcBridge()
+  const workspaceDir =
+    typeof options.workspaceDir === 'string' && options.workspaceDir.trim().length > 0
+      ? options.workspaceDir.trim()
+      : process.cwd()
+  const workspaceKey = normalizeWorkspaceKey(workspaceDir)
+  await disposeGuiRpcBridge(workspaceDir)
   const rpcRegister = rpcRegisterFromContext(context)
   if (rpcRegister === undefined) {
     return {
@@ -1049,15 +1120,13 @@ export async function registerGuiRpcBridge(
       dispose: async () => {},
     }
   }
-  const workspaceDir =
-    typeof options.workspaceDir === 'string' && options.workspaceDir.trim().length > 0
-      ? options.workspaceDir.trim()
-      : process.cwd()
   const settingsStore = options.settingsStore ?? settingsStoreFromContext(context)
   const definition = createGuiRpcDefinition()
   const handlers = createGuiRpcHandlers({
     workspaceDir,
     ...(settingsStore === undefined ? {} : { settingsStore }),
+    ...(options.readSettings === undefined ? {} : { readSettings: options.readSettings }),
+    ...(options.applySettings === undefined ? {} : { applySettings: options.applySettings }),
   })
 
   let registration: unknown
@@ -1088,7 +1157,9 @@ export async function registerGuiRpcBridge(
   const dispose = async (): Promise<void> => {
     if (disposed) return
     disposed = true
-    if (activeRegistration?.dispose === dispose) activeRegistration = undefined
+    if (activeRegistrations.get(workspaceKey)?.dispose === dispose) {
+      activeRegistrations.delete(workspaceKey)
+    }
     try {
       const registrationDispose = (registration as RegistrationLike).dispose
       if (typeof registrationDispose === 'function') {
@@ -1105,7 +1176,7 @@ export async function registerGuiRpcBridge(
     handlers,
     dispose,
   }
-  activeRegistration = { dispose }
+  activeRegistrations.set(workspaceKey, { dispose })
   return handle
 }
 

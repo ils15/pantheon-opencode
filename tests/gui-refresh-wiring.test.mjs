@@ -34,10 +34,15 @@ async function withWindow(run, { full = false } = {}) {
       Changed: signal('session'),
     },
     Http: {
-      FetchAsync: (request) =>
+      FetchAsync: (...args) =>
         new Promise((resolve) => {
+          const [request] = args
+          assert.equal(args.length, 1, 'Psychoscript Http.FetchAsync takes one request object')
+          assert.equal(typeof request, 'object')
+          assert.equal(typeof request?.url, 'string')
           requests.push({
-            url: String(request.url ?? request),
+            url: request.url,
+            request,
             answer: (body) =>
               resolve({ ok: true, status: 200, text: JSON.stringify(body), json: body }),
           })
@@ -108,9 +113,16 @@ const find = (node, wanted) => {
   return null
 }
 
+const snapshotRequests = (host) =>
+  host.requests.filter((entry) => /\/snapshot(?:\?|$)/.test(entry.url))
+const settingsRequests = (host) =>
+  host.requests.filter((entry) => /\/settings(?:\?|$)/.test(entry.url))
+
 test('a burst of session events queues one refresh, and the refresh reads the endpoint', async () => {
   await withWindow(async (host) => {
-    host.requests[0].answer(snapshot())
+    assert.equal(snapshotRequests(host).length, 1)
+    assert.equal(settingsRequests(host).length, 1)
+    snapshotRequests(host)[0].answer(snapshot())
     await flush()
     const queued = () => host.timers.filter((timer) => timer.seconds === 5)
     for (const status of ['busy', 'idle', 'busy']) {
@@ -120,13 +132,13 @@ test('a burst of session events queues one refresh, and the refresh reads the en
     assert.equal(queued().length, 1)
     queued()[0].callback()
     await flush()
-    assert.equal(host.requests.length, 2)
+    assert.equal(snapshotRequests(host).length, 2)
   })
 })
 
 test('the poll reads again only while something is in progress', async () => {
   await withWindow(async (host) => {
-    host.requests[0].answer(snapshot())
+    snapshotRequests(host)[0].answer(snapshot())
     await flush()
     const poll = async () => {
       host.timers
@@ -136,22 +148,22 @@ test('the poll reads again only while something is in progress', async () => {
       await flush()
     }
     await poll()
-    assert.equal(host.requests.length, 1, 'idle project')
+    assert.equal(snapshotRequests(host).length, 1, 'idle project')
     host.sessions = [{ id: 'child', parentId: 'top', serverId: 'local', status: 'busy' }]
     await poll()
-    assert.equal(host.requests.length, 2, 'busy subagent')
+    assert.equal(snapshotRequests(host).length, 2, 'busy subagent')
   })
 })
 
 test('turning the full snapshot off discards an unredacted read that was already running', async () => {
   await withWindow(
     async (host) => {
-      assert.match(host.requests[0].url, /full=1/)
+      assert.match(snapshotRequests(host)[0].url, /full=1/)
       const tree = host.added.AddSettingsPage[0].render(view, {})
       const toggle = find(tree, (node) => node.type === 'switch' && node.args[0].checked === true)
       assert.ok(toggle, 'full snapshot switch missing')
       toggle.args[0].onChange({ checked: false })
-      host.requests[0].answer(
+      snapshotRequests(host)[0].answer(
         snapshot({
           full: true,
           steps: [{ stepKey: 'secret-step', state: 'done', objective: 'private text' }],
@@ -159,8 +171,8 @@ test('turning the full snapshot off discards an unredacted read that was already
       )
       await flush()
       assert.doesNotMatch(panel(host), /secret-step|private text/)
-      assert.equal(host.requests.length, 2, 'a redacted read must follow')
-      assert.doesNotMatch(host.requests[1].url, /full=1/)
+      assert.equal(snapshotRequests(host).length, 2, 'a redacted read must follow')
+      assert.doesNotMatch(snapshotRequests(host)[1].url, /full=1/)
     },
     { full: true },
   )

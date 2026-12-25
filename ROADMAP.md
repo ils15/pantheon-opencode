@@ -44,7 +44,7 @@ No dates or commitments attach to this section. Each candidate is gated on evide
 
 Deferred to the 2.9.x line; out of scope for the 2.8.1 patch (no dates or commitments attach):
 
-- **Interactive actions in Desktop GUI** — approve/edit/schedule from GUI deferred; 2.8.1 ships read-only mirror.
+- **Interactive actions in Desktop GUI** — *(shipped via `capabilities = ["network", "server-rpc"]`, never `server-write`, with 10 Settings tabs including two-step explicit confirmation for `Updates & Legacy Cleanup`, multi-workspace RPC + `:4747` `?directory=` loopback fallback, and 6-tab Cockpit with List | Tree | Cards | Timeline & Execution Waves).*
 - **Full schedule/workflow creation/edit forms** — deferred; 2.8.1 ships read/status surfaces.
 - **Interactive/visual memory graph** — deferred; 2.8.1 ships read-only browser/traversal data.
 - **Workflow execution controls** — deferred; 2.8.1 ships status only.

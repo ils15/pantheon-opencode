@@ -13,15 +13,22 @@ import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show }
 import { formatApprovalCountdown } from './approvals-state.ts'
 import { artifactKindBadge, formatTaskProgress } from './artifacts-state.ts'
 import {
+  attentionItemKey,
   buildCockpitSnapshot,
+  buildSubagentTree,
   type CockpitChildEntry,
   type CockpitLogEntry,
   type CockpitTabId,
+  clearResolvedAlerts,
+  clipText,
   formatCockpitDuration,
   formatReviewVerdictMeta,
   formatReviewVerdictStatus,
   formatStepDetail,
+  isAttentionItemResolved,
+  isNoColorEnv,
   type RowSelection,
+  resolveAttentionTarget,
   selectedIndex,
   writeCockpitReplayArtifact,
 } from './cockpit-state.ts'
@@ -64,6 +71,9 @@ let cockpitController:
       openWorker: () => void
       openWaiting: () => void
       toggleDetail: () => void
+      toggleTreeView: () => void
+      toggleDeepwork: () => void
+      clearResolved: () => void
       openArtifacts: () => void
       exportReplay: () => void
       refresh: () => void
@@ -160,13 +170,6 @@ function kindTone(kind: 'plan' | 'report' | 'adr', light = false): string {
         : '#49d9ab'
 }
 
-function clipText(text: string, maxLen: number): string {
-  if (maxLen <= 0) return ''
-  if (text.length <= maxLen) return text
-  if (maxLen === 1) return '…'
-  return `${text.slice(0, maxLen - 1)}…`
-}
-
 /** Swarm agent column (cells): widens at >=80 cols so canonical agent names
  *  fit; narrow panes keep the historic 8/11 clips. Full name lives in the
  *  row detail (`agent=…`) on selection. */
@@ -205,10 +208,18 @@ export function CockpitView(props: {
   pendingInitialTab = 'overview'
   const [selection, setSelection] = createSignal<RowSelection>({ index: 0 })
   const [showDetail, setShowDetail] = createSignal(false)
-  /** Slug of the expanded Deepwork plan (click a plan header to expand/collapse). */
+  /** Subagent view mode on Team tab: flat Gantt list vs nested tree + execution waves. */
+  const [swarmView, setSwarmView] = createSignal<'flat' | 'tree'>('flat')
+  /** Slug of the expanded Deepwork plan (click or press `d` to cycle/expand/collapse). */
   const [expandedDeepwork, setExpandedDeepwork] = createSignal<string | null>(null)
+  /** Attention item keys cleared after resolving (#605). Active unresolved alerts are never cleared. */
+  const [clearedAlertKeys, setClearedAlertKeys] = createSignal<ReadonlySet<string>>(new Set())
+  const [alertNotice, setAlertNotice] = createSignal<string | null>(null)
   const [exportNote, setExportNote] = createSignal<string | null>(null)
   const [tick, setTick] = createSignal(0)
+  const noColor = () => isNoColorEnv()
+  const sym = (unicode: string, asciiFallback: string) => (noColor() ? asciiFallback : unicode)
+  const clip = (text: string, maxCells: number) => clipText(text, maxCells, noColor())
   let scrollRef: any
   let dims: (() => { width: number; height: number }) | undefined
   try {
@@ -239,9 +250,12 @@ export function CockpitView(props: {
     const hints = [
       pt ? 'Esc sair' : 'Esc close',
       pt ? '1-3 abas' : '1-3 tabs',
-      pt ? '↑↓ mover' : '↑↓ move',
-      ...(team ? [pt ? 'o abrir conversa' : 'o open chat'] : []),
-      ...(team && snapshot().swarm.waitingCount > 0 ? [pt ? 'w quem espera' : 'w waiting'] : []),
+      pt ? `${sym('↑↓', 'jk')} mover` : `${sym('↑↓', 'jk')} move`,
+      ...(team ? [pt ? 'o abrir' : 'o open'] : []),
+      ...(team ? [pt ? 't árvore' : 't tree'] : []),
+      ...(team && snapshot().swarm.waitingCount > 0 ? [pt ? 'w espera' : 'w waiting'] : []),
+      pt ? 'd deepwork' : 'd deepwork',
+      pt ? 'c limpar' : 'c clear',
       pt ? 'PgUp/PgDn rolar' : 'PgUp/PgDn scroll',
       pt ? 'Enter detalhe' : 'Enter detail',
       'a docs',
@@ -249,8 +263,9 @@ export function CockpitView(props: {
     ]
     // Most useful first; whatever does not fit is left out whole instead of cut mid-word.
     let line = ''
+    const sep = sym(' · ', ' | ')
     for (const hint of hints) {
-      const candidate = line ? `${line} · ${hint}` : hint
+      const candidate = line ? `${line}${sep}${hint}` : hint
       if (cellWidth(candidate) > innerWidth()) break
       line = candidate
     }
@@ -289,14 +304,45 @@ export function CockpitView(props: {
       children: safeChildren(props.context, sid),
       events: collectHostLogs(),
       isPt: isPt(),
+      ascii: noColor(),
       now: Date.now(),
     })
   })
 
+  const visibleAttention = createMemo(() => {
+    const cleared = clearedAlertKeys()
+    return snapshot().attention.filter((item) => !cleared.has(attentionItemKey(item)))
+  })
+  const resolvedAttentionCount = createMemo(
+    () =>
+      visibleAttention().filter((item) =>
+        isAttentionItemResolved(item, {
+          steps: snapshot().flightdeck.steps,
+          children: snapshot().swarm.rows,
+        }),
+      ).length,
+  )
+  const swarmTree = createMemo(() => buildSubagentTree(snapshot().swarm.rows, { ascii: noColor() }))
+
   /** Ids of the rows the arrows can reach on this tab, in drawn order. */
   const rowKeys = (): string[] => {
     const snap = snapshot()
-    if (tab() === 'swarm') return snap.swarm.rows.slice(0, WORKER_ROWS).map((r) => r.id)
+    if (tab() === 'swarm') {
+      const workerCount =
+        swarmView() === 'tree'
+          ? Math.min(WORKER_ROWS, swarmTree().flat.length)
+          : Math.min(WORKER_ROWS, snap.swarm.rows.length)
+      const workerKeys =
+        swarmView() === 'tree'
+          ? swarmTree()
+              .flat.slice(0, workerCount)
+              .map((node) => node.entry.id)
+          : snap.swarm.rows.slice(0, workerCount).map((r) => r.id)
+      const attnKeys = visibleAttention()
+        .slice(0, 6)
+        .map((item) => `attn:${attentionItemKey(item)}`)
+      return [...workerKeys, ...attnKeys]
+    }
     if (tab() === 'flightdeck') {
       return snap.flightdeck.steps.slice(0, STEP_ROWS).map((s) => s.stepKey)
     }
@@ -318,10 +364,17 @@ export function CockpitView(props: {
   const auditDecisions = () => snapshot().audit?.decisionsRecent ?? []
   const auditVerdicts = () => snapshot().audit?.verdictsRecent ?? []
 
-  const fg = () => props.context?.theme?.text?.base
-  const muted = () => props.context?.theme?.text?.muted ?? fg()
-  const isLight = () => props.context?.themeMode === 'light'
+  const colorOr = (color: string | undefined) => (noColor() ? undefined : color)
+  const fg = () => colorOr(props.context?.theme?.text?.base)
+  const muted = () => colorOr(props.context?.theme?.text?.muted ?? props.context?.theme?.text?.base)
+  const isLight = () => {
+    const mode = tuiPrefs().theme?.mode
+    if (mode === 'light') return true
+    if (mode === 'dark') return false
+    return props.context?.themeMode === 'light'
+  }
   const accent = () => {
+    if (noColor()) return undefined
     const pref = tuiPrefs().theme?.accent
     if (pref && pref !== 'host' && pref !== 'pantheon') {
       return resolveAccentColor(pref, props.context?.theme)
@@ -331,8 +384,35 @@ export function CockpitView(props: {
     return isLight() ? '#5b46e5' : '#a896ff'
   }
   const success = () =>
-    isLight() ? '#047857' : (props.context?.theme?.text?.feedback?.success?.base ?? '#49d9ab')
-  const errFg = () => props.context?.theme?.text?.feedback?.error?.base ?? accent()
+    noColor()
+      ? undefined
+      : isLight()
+        ? '#047857'
+        : (props.context?.theme?.text?.feedback?.success?.base ?? '#49d9ab')
+  const errFg = () =>
+    noColor() ? undefined : (props.context?.theme?.text?.feedback?.error?.base ?? accent())
+  const warnFg = () => (noColor() ? undefined : isLight() ? '#b45309' : '#fbbf24')
+
+  const jumpToAttentionItem = (
+    item: typeof snapshot extends () => { attention: readonly (infer A)[] } ? A : never,
+  ) => {
+    const target = resolveAttentionTarget(item, snapshot().swarm.rows)
+    if (target.kind === 'step') {
+      cockpitController?.setTab('flightdeck')
+      const idx = snapshot().flightdeck.steps.findIndex((s) => s.stepKey === target.stepKey)
+      if (idx >= 0) {
+        setSelection({ index: idx, key: target.stepKey })
+        setShowDetail(true)
+        scrollRef?.scrollChildIntoView?.(rowId(idx))
+      }
+      return
+    }
+    if (target.kind === 'session') {
+      cockpitProviders.openSession?.(target.sessionID)
+      return
+    }
+    cockpitController?.setTab(target.tab)
+  }
 
   onMount(() => {
     setCockpitOpen(true)
@@ -382,8 +462,67 @@ export function CockpitView(props: {
         scrollRef?.scrollChildIntoView?.(rowId(next))
       },
       toggleDetail: () => {
-        if (tab() === 'overview') cockpitController?.openArtifacts()
-        else setShowDetail((v) => !v)
+        if (tab() === 'overview') {
+          cockpitController?.openArtifacts()
+          return
+        }
+        if (tab() === 'swarm') {
+          const selKey = rowKeys()[selectedRow()]
+          if (selKey?.startsWith('attn:')) {
+            const targetKey = selKey.slice('attn:'.length)
+            const item = visibleAttention().find((a) => attentionItemKey(a) === targetKey)
+            if (item) {
+              jumpToAttentionItem(item)
+              return
+            }
+          }
+        }
+        setShowDetail((v) => !v)
+      },
+      toggleTreeView: () => {
+        setSwarmView((v) => (v === 'flat' ? 'tree' : 'flat'))
+        setSelection({ index: 0 })
+      },
+      toggleDeepwork: () => {
+        const plans = snapshot().deepwork?.plans ?? []
+        if (tab() !== 'flightdeck') {
+          cockpitController?.setTab('flightdeck')
+          setExpandedDeepwork(plans[0]?.slug ?? null)
+          return
+        }
+        if (plans.length === 0) {
+          setExpandedDeepwork(null)
+          return
+        }
+        const cur = expandedDeepwork()
+        if (!cur) {
+          setExpandedDeepwork(plans[0]?.slug ?? null)
+          return
+        }
+        const idx = plans.findIndex((p) => p.slug === cur)
+        setExpandedDeepwork(
+          idx >= 0 && idx + 1 < plans.length ? (plans[idx + 1]?.slug ?? null) : null,
+        )
+      },
+      clearResolved: () => {
+        const result = clearResolvedAlerts(visibleAttention(), {
+          steps: snapshot().flightdeck.steps,
+          children: snapshot().swarm.rows,
+        })
+        if (result.clearedKeys.length === 0) {
+          setAlertNotice(isPt() ? '0 alertas resolvidos' : '0 resolved alerts')
+          return
+        }
+        setClearedAlertKeys((prev) => {
+          const next = new Set(prev)
+          for (const k of result.clearedKeys) next.add(k)
+          return next
+        })
+        setAlertNotice(
+          isPt()
+            ? `${result.clearedKeys.length} alerta(s) resolvido(s) limpo(s)`
+            : `Cleared ${result.clearedKeys.length} resolved alert(s)`,
+        )
       },
       openArtifacts: () => {
         if (!cockpitProviders.openArtifacts) return
@@ -422,13 +561,13 @@ export function CockpitView(props: {
       paddingLeft={2}
       paddingRight={2}
       paddingTop={(termRows() ?? 0) >= 30 ? 1 : 0}
-      {...(termRows() ? { height: termRows() } : {})}
+      height={termRows() || undefined}
     >
       {/* Header Bar */}
       <box flexDirection="row" justifyContent="space-between" flexShrink={0} height={1}>
         <box flexDirection="row">
           <text fg={accent()} attributes={1}>
-            {'◈ PANTHEON COCKPIT '}
+            {`${sym('◈', '*')} PANTHEON COCKPIT `}
           </text>
           <text fg={fg()}>
             {formatCockpitHeader(snapshot().sessionTitle, snapshot().modelName, headerBudget())}
@@ -472,7 +611,7 @@ export function CockpitView(props: {
       </box>
 
       <text fg={muted()} flexShrink={0} height={1} wrapMode="none">
-        {'─'.repeat(innerWidth())}
+        {sym('─', '-').repeat(innerWidth())}
       </text>
 
       <scrollbox
@@ -535,13 +674,17 @@ export function CockpitView(props: {
                     item.status.startsWith('ilegível')
                   const isIdle = item.status === 'idle' || item.status === 'ocioso'
                   const dotColor = isIssue ? errFg() : isIdle ? muted() : success()
-                  const dotGlyph = isIssue ? '  ✗ ' : isIdle ? '  ○ ' : '  ● '
+                  const dotGlyph = isIssue
+                    ? `  ${sym('✗', 'x')} `
+                    : isIdle
+                      ? `  ${sym('○', 'o')} `
+                      : `  ${sym('●', '*')} `
                   return (
                     <box flexDirection="row">
                       <text fg={dotColor}>{dotGlyph}</text>
-                      <text fg={fg()}>{clipText(item.label, labelWidth).padEnd(labelWidth)}</text>
+                      <text fg={fg()}>{clip(item.label, labelWidth).padEnd(labelWidth)}</text>
                       <text fg={isIssue ? errFg() : muted()}>
-                        {` ${clipText(item.status, statusMax)}`}
+                        {` ${clip(item.status, statusMax)}`}
                       </text>
                     </box>
                   )
@@ -587,13 +730,17 @@ export function CockpitView(props: {
                           handleMouseClick(event, () => cockpitProviders.openArtifacts?.(art.id))
                         }
                       >
-                        <text fg={sel() ? accent() : muted()}>{sel() ? '  ▸ ' : '    '}</text>
-                        <text fg={kindTone(art.kind, isLight())}>{kindTag.padEnd(11)}</text>
+                        <text fg={sel() ? accent() : muted()}>
+                          {sel() ? `  ${sym('▸', '>')} ` : '    '}
+                        </text>
+                        <text fg={colorOr(kindTone(art.kind, isLight()))}>
+                          {kindTag.padEnd(11)}
+                        </text>
                         <Show when={progressBadge !== ''}>
                           <text fg={allTasksDone ? success() : accent()}>{progressBadge}</text>
                         </Show>
                         <text fg={sel() ? fg() : muted()} attributes={sel() ? 1 : 0}>
-                          {clipText(art.title, titleMax).padEnd(titleMax + 1)}
+                          {clip(art.title, titleMax).padEnd(titleMax + 1)}
                         </text>
                         <text fg={muted()}>{art.age}</text>
                       </box>
@@ -610,109 +757,273 @@ export function CockpitView(props: {
           <box flexDirection="column" marginTop={1}>
             <text fg={fg()} attributes={1}>
               {isPt()
-                ? `● ${snapshot().swarm.activeCount} ativos  ◐ ${snapshot().swarm.waitingCount} aguardando  ✓ ${snapshot().swarm.completedCount} concluídos  ✗ ${snapshot().swarm.failedCount} falhas  · ${formatCost(snapshot().swarm.totalCost, 4)}${cols() >= 100 ? `  · ${snapshot().threads.totalMessages} msgs (#${snapshot().threads.headSeq})` : ''}  · ${snapshot().attention.length} atenção`
-                : `● ${snapshot().swarm.activeCount} active  ◐ ${snapshot().swarm.waitingCount} waiting  ✓ ${snapshot().swarm.completedCount} done  ✗ ${snapshot().swarm.failedCount} failed  · ${formatCost(snapshot().swarm.totalCost, 4)}${cols() >= 100 ? `  · ${snapshot().threads.totalMessages} msgs (#${snapshot().threads.headSeq})` : ''}  · ${snapshot().attention.length} attn`}
+                ? `${sym('●', '*')} ${snapshot().swarm.activeCount} ativos  ${sym('◐', '~')} ${snapshot().swarm.waitingCount} aguardando  ${sym('✓', '+')} ${snapshot().swarm.completedCount} concluídos  ${sym('✗', 'x')} ${snapshot().swarm.failedCount} falhas  ${sym('·', '|')} ${formatCost(snapshot().swarm.totalCost, 4)}${cols() >= 100 ? `  ${sym('·', '|')} ${snapshot().threads.totalMessages} msgs (#${snapshot().threads.headSeq})` : ''}  ${sym('·', '|')} ${visibleAttention().length} atenção`
+                : `${sym('●', '*')} ${snapshot().swarm.activeCount} active  ${sym('◐', '~')} ${snapshot().swarm.waitingCount} waiting  ${sym('✓', '+')} ${snapshot().swarm.completedCount} done  ${sym('✗', 'x')} ${snapshot().swarm.failedCount} failed  ${sym('·', '|')} ${formatCost(snapshot().swarm.totalCost, 4)}${cols() >= 100 ? `  ${sym('·', '|')} ${snapshot().threads.totalMessages} msgs (#${snapshot().threads.headSeq})` : ''}  ${sym('·', '|')} ${visibleAttention().length} attn`}
             </text>
 
             {/* Team & Timeline */}
             <box marginTop={1} flexDirection="column">
-              <text fg={accent()} attributes={1}>
-                {isPt() ? 'EQUIPE & CRONOLOGIA' : 'TEAM & TIMELINE'}
-              </text>
+              <box flexDirection="row" justifyContent="space-between">
+                <text fg={accent()} attributes={1}>
+                  {swarmView() === 'tree'
+                    ? isPt()
+                      ? 'EQUIPE — ÁRVORE & ONDAS'
+                      : 'TEAM — TREE & WAVES'
+                    : isPt()
+                      ? 'EQUIPE & CRONOLOGIA'
+                      : 'TEAM & TIMELINE'}
+                </text>
+                <box
+                  onMouseDown={stopMouseEvent}
+                  onMouseUp={(event: any) =>
+                    handleMouseClick(event, () => cockpitController?.toggleTreeView())
+                  }
+                >
+                  <text fg={accent()}>
+                    {swarmView() === 'tree'
+                      ? isPt()
+                        ? '[ t: Lista ]'
+                        : '[ t: Flat ]'
+                      : isPt()
+                        ? '[ t: Árvore ]'
+                        : '[ t: Tree ]'}
+                  </text>
+                </box>
+              </box>
               <Show
                 when={snapshot().swarm.rows.length > 0}
                 fallback={<text fg={muted()}>{t(I18N.cockpit.noSubagents, lang())}</text>}
               >
-                <For each={snapshot().swarm.rows.slice(0, WORKER_ROWS)}>
-                  {(row, idx) => {
-                    const sel = () => idx() === selectedRow()
-                    const waiting = row.attention === 'permission' || row.attention === 'question'
-                    const marker = waiting
-                      ? '◐'
-                      : row.status === 'running'
-                        ? '●'
-                        : row.status === 'failed'
-                          ? '✗'
-                          : row.status === 'interrupted'
-                            ? '◌'
-                            : '✓'
-                    const color = waiting
-                      ? isLight()
-                        ? '#b45309'
-                        : '#fbbf24'
-                      : swarmStatusColor(row.status, isLight())
-                    const desc = row.description ?? row.kind
-                    return (
-                      <box
-                        id={rowId(idx())}
-                        flexDirection="column"
-                        onMouseDown={stopMouseEvent}
-                        onMouseUp={(event: any) =>
-                          handleMouseClick(event, () => {
-                            setSelectedRow(idx())
-                            setShowDetail((v) => !v)
-                          })
-                        }
-                      >
-                        <box flexDirection="row">
-                          <text fg={sel() ? accent() : muted()}>{`${sel() ? '▸' : ' '} `}</text>
-                          <text fg={color}>{`${marker} `}</text>
-                          <text
-                            fg={sel() ? accent() : fg()}
-                            attributes={row.status === 'running' ? 1 : 0}
-                          >
-                            {`@${clipText(row.agent, cockpitAgentWidth(cols())).padEnd(cockpitAgentWidth(cols()))} `}
-                          </text>
-                          <text fg={color}>{`${row.ganttBar} `}</text>
-                          <text
-                            fg={muted()}
-                          >{`${formatCockpitDuration(row.durationSec).padStart(6)} `}</text>
-                          <text fg={success()}>{`${formatCost(row.cost).padStart(6)} `}</text>
-                          <text fg={sel() ? fg() : muted()}>
-                            {desc.length > descMax() ? `${desc.slice(0, descMax() - 1)}…` : desc}
-                          </text>
-                        </box>
-                        <Show when={waiting}>
-                          <text fg={isLight() ? '#b45309' : '#fbbf24'}>
-                            {`      ⚠ ${row.attention === 'permission' ? (isPt() ? 'aguardando sua permissão' : 'waiting for your permission') : isPt() ? 'aguardando sua resposta' : 'waiting for your answer'}`}
-                          </text>
-                        </Show>
-                        <Show when={!waiting && row.activityLine !== ''}>
-                          <text fg={muted()}>{`      ↳ ${row.activityLine}`}</text>
-                        </Show>
-                        <Show when={sel() && showDetail()}>
-                          <text fg={muted()}>
-                            {`      id=${row.id} agent=${row.agent} kind=${row.kind} tokens=${row.tokens} model=${row.model ?? 'inherited'}${row.background ? ' background' : ''}`}
-                          </text>
+                <Show
+                  when={swarmView() === 'flat'}
+                  fallback={
+                    <box flexDirection="column">
+                      <For each={swarmTree().flat.slice(0, WORKER_ROWS)}>
+                        {(node, idx) => {
+                          const row = node.entry
+                          const sel = () => idx() === selectedRow()
+                          const waiting =
+                            row.attention === 'permission' || row.attention === 'question'
+                          const marker = waiting
+                            ? sym('◐', '~')
+                            : row.status === 'running'
+                              ? sym('●', '*')
+                              : row.status === 'failed'
+                                ? sym('✗', 'x')
+                                : row.status === 'interrupted'
+                                  ? sym('◌', '.')
+                                  : sym('✓', '+')
+                          const color = waiting
+                            ? warnFg()
+                            : colorOr(swarmStatusColor(row.status, isLight()))
+                          const orphanTag = node.isOrphan ? (isPt() ? ' [órfão]' : ' [orphan]') : ''
+                          const desc = row.description ?? row.kind
+                          return (
+                            <box
+                              id={rowId(idx())}
+                              flexDirection="column"
+                              onMouseDown={stopMouseEvent}
+                              onMouseUp={(event: any) =>
+                                handleMouseClick(event, () => {
+                                  setSelectedRow(idx())
+                                  setShowDetail((v) => !v)
+                                })
+                              }
+                            >
+                              <box flexDirection="row">
+                                <text
+                                  fg={sel() ? accent() : muted()}
+                                >{`${sel() ? sym('▸', '>') : ' '} `}</text>
+                                <text fg={muted()}>{node.prefix}</text>
+                                <text fg={color}>{`${marker} `}</text>
+                                <text
+                                  fg={sel() ? accent() : fg()}
+                                  attributes={row.status === 'running' ? 1 : 0}
+                                >
+                                  {`@${row.agent}${orphanTag} `}
+                                </text>
+                                <text
+                                  fg={muted()}
+                                >{`${formatCockpitDuration(row.durationSec)} `}</text>
+                                <text fg={success()}>{`${formatCost(row.cost)} `}</text>
+                                <text fg={sel() ? fg() : muted()}>
+                                  {clip(
+                                    desc,
+                                    Math.max(
+                                      8,
+                                      innerWidth() - cellWidth(node.prefix) - row.agent.length - 26,
+                                    ),
+                                  )}
+                                </text>
+                              </box>
+                              <Show when={sel() && showDetail()}>
+                                <text fg={muted()}>
+                                  {`      id=${row.id}${row.parentID ? ` parent=${row.parentID}` : ''} agent=${row.agent} kind=${row.kind} tokens=${row.tokens}`}
+                                </text>
+                              </Show>
+                            </box>
+                          )
+                        }}
+                      </For>
+                      <Show when={swarmTree().cycleCount > 0}>
+                        <text fg={warnFg()}>
+                          {isPt()
+                            ? `  ${sym('⚠', '!')} ${swarmTree().cycleCount} ciclo(s) de subagente protegido(s)`
+                            : `  ${sym('⚠', '!')} ${swarmTree().cycleCount} subagent cycle(s) broken safely`}
+                        </text>
+                      </Show>
+                      <box marginTop={1} flexDirection="column">
+                        <text fg={accent()} attributes={1}>
+                          {isPt() ? 'ONDAS DE EXECUÇÃO' : 'EXECUTION WAVES'}
+                        </text>
+                        <Show
+                          when={(snapshot().flightdeck.executionWaves?.waves.length ?? 0) > 0}
+                          fallback={
+                            <text fg={muted()}>
+                              {isPt()
+                                ? `  ${sym('○', 'o')} nenhuma onda de execução registrada`
+                                : `  ${sym('○', 'o')} no execution waves recorded`}
+                            </text>
+                          }
+                        >
+                          <For each={snapshot().flightdeck.executionWaves?.waves ?? []}>
+                            {(wave) => (
+                              <text fg={wave.blocked > 0 ? errFg() : muted()}>
+                                {clip(
+                                  `  Wave ${wave.wave}: ${wave.steps.length} step(s) (${wave.done} done, ${wave.active} active, ${wave.blocked} blocked, ${wave.pending} pending) — ${wave.steps.map((s) => s.stepKey).join(', ')}`,
+                                  Math.max(12, innerWidth() - 2),
+                                )}
+                              </text>
+                            )}
+                          </For>
+                          <Show when={snapshot().flightdeck.executionWaves?.hasCycles}>
+                            <text fg={warnFg()}>
+                              {isPt()
+                                ? `  ${sym('⚠', '!')} Ciclo detectado em: ${snapshot().flightdeck.executionWaves?.cycleStepKeys.join(', ')}`
+                                : `  ${sym('⚠', '!')} Dependency cycle detected: ${snapshot().flightdeck.executionWaves?.cycleStepKeys.join(', ')}`}
+                            </text>
+                          </Show>
                         </Show>
                       </box>
-                    )
-                  }}
-                </For>
-                <text
-                  fg={muted()}
-                >{`${' '.repeat(cockpitAgentWidth(cols()) + 6)}${snapshot().swarm.timelineAxis}`}</text>
-                <Show when={snapshot().swarm.rows.length > WORKER_ROWS}>
-                  <text fg={muted()}>
-                    {isPt()
-                      ? `  mais ${snapshot().swarm.rows.length - WORKER_ROWS} não exibidos`
-                      : `  ${snapshot().swarm.rows.length - WORKER_ROWS} more not shown`}
-                  </text>
+                    </box>
+                  }
+                >
+                  <For each={snapshot().swarm.rows.slice(0, WORKER_ROWS)}>
+                    {(row, idx) => {
+                      const sel = () => idx() === selectedRow()
+                      const waiting = row.attention === 'permission' || row.attention === 'question'
+                      const marker = waiting
+                        ? sym('◐', '~')
+                        : row.status === 'running'
+                          ? sym('●', '*')
+                          : row.status === 'failed'
+                            ? sym('✗', 'x')
+                            : row.status === 'interrupted'
+                              ? sym('◌', '.')
+                              : sym('✓', '+')
+                      const color = waiting
+                        ? warnFg()
+                        : colorOr(swarmStatusColor(row.status, isLight()))
+                      const desc = row.description ?? row.kind
+                      return (
+                        <box
+                          id={rowId(idx())}
+                          flexDirection="column"
+                          onMouseDown={stopMouseEvent}
+                          onMouseUp={(event: any) =>
+                            handleMouseClick(event, () => {
+                              setSelectedRow(idx())
+                              setShowDetail((v) => !v)
+                            })
+                          }
+                        >
+                          <box flexDirection="row">
+                            <text
+                              fg={sel() ? accent() : muted()}
+                            >{`${sel() ? sym('▸', '>') : ' '} `}</text>
+                            <text fg={color}>{`${marker} `}</text>
+                            <text
+                              fg={sel() ? accent() : fg()}
+                              attributes={row.status === 'running' ? 1 : 0}
+                            >
+                              {`@${clip(row.agent, cockpitAgentWidth(cols())).padEnd(cockpitAgentWidth(cols()))} `}
+                            </text>
+                            <text fg={color}>{`${row.ganttBar} `}</text>
+                            <text
+                              fg={muted()}
+                            >{`${formatCockpitDuration(row.durationSec).padStart(6)} `}</text>
+                            <text fg={success()}>{`${formatCost(row.cost).padStart(6)} `}</text>
+                            <text fg={sel() ? fg() : muted()}>{clip(desc, descMax())}</text>
+                          </box>
+                          <Show when={waiting}>
+                            <text fg={warnFg()}>
+                              {`      ${sym('⚠', '!')} ${row.attention === 'permission' ? (isPt() ? 'aguardando sua permissão' : 'waiting for your permission') : isPt() ? 'aguardando sua resposta' : 'waiting for your answer'}`}
+                            </text>
+                          </Show>
+                          <Show when={!waiting && row.activityLine !== ''}>
+                            <text fg={muted()}>{`      ${sym('↳', '>')} ${row.activityLine}`}</text>
+                          </Show>
+                          <Show when={sel() && showDetail()}>
+                            <text fg={muted()}>
+                              {`      id=${row.id} agent=${row.agent} kind=${row.kind} tokens=${row.tokens} model=${row.model ?? 'inherited'}${row.background ? ' background' : ''}`}
+                            </text>
+                          </Show>
+                        </box>
+                      )
+                    }}
+                  </For>
+                  <text
+                    fg={muted()}
+                  >{`${' '.repeat(cockpitAgentWidth(cols()) + 6)}${snapshot().swarm.timelineAxis}`}</text>
+                  <Show when={snapshot().swarm.rows.length > WORKER_ROWS}>
+                    <text fg={muted()}>
+                      {isPt()
+                        ? `  mais ${snapshot().swarm.rows.length - WORKER_ROWS} não exibidos`
+                        : `  ${snapshot().swarm.rows.length - WORKER_ROWS} more not shown`}
+                    </text>
+                  </Show>
                 </Show>
               </Show>
             </box>
 
             {/* Needs Your Attention */}
             <box marginTop={1} flexDirection="column">
-              <text fg={accent()} attributes={1}>
-                {isPt() ? 'PRECISA DA SUA ATENÇÃO' : 'NEEDS YOUR ATTENTION'}
-              </text>
+              <box flexDirection="row" justifyContent="space-between">
+                <text fg={accent()} attributes={1}>
+                  {isPt() ? 'PRECISA DA SUA ATENÇÃO' : 'NEEDS YOUR ATTENTION'}
+                </text>
+                <box flexDirection="row" gap={1}>
+                  <Show when={alertNotice()}>{(note) => <text fg={success()}>{note()}</text>}</Show>
+                  <Show when={resolvedAttentionCount() > 0}>
+                    <box
+                      onMouseDown={stopMouseEvent}
+                      onMouseUp={(event: any) =>
+                        handleMouseClick(event, () => cockpitController?.clearResolved())
+                      }
+                    >
+                      <text fg={accent()}>
+                        {isPt()
+                          ? `[ c: Limpar resolvidos (${resolvedAttentionCount()}) ]`
+                          : `[ c: Clear resolved (${resolvedAttentionCount()}) ]`}
+                      </text>
+                    </box>
+                  </Show>
+                </box>
+              </box>
               <Show
-                when={snapshot().attention.length > 0}
+                when={visibleAttention().length > 0}
                 fallback={<text fg={muted()}>{t(I18N.cockpit.noAttentionItems, lang())}</text>}
               >
-                <For each={snapshot().attention.slice(0, 6)}>
-                  {(item) => {
+                <For each={visibleAttention().slice(0, 6)}>
+                  {(item, aIdx) => {
+                    const workerLen = Math.min(
+                      WORKER_ROWS,
+                      swarmView() === 'tree'
+                        ? swarmTree().flat.length
+                        : snapshot().swarm.rows.length,
+                    )
+                    const rowIdx = () => workerLen + aIdx()
+                    const sel = () => rowIdx() === selectedRow()
                     const refs = [
                       item.seq !== undefined ? `#${item.seq}` : undefined,
                       item.stepKey ? `step=${item.stepKey}` : undefined,
@@ -720,8 +1031,13 @@ export function CockpitView(props: {
                       .filter(Boolean)
                       .join(' ')
                     const badge = formatAttentionBadge(item.category)
-                    const tone =
-                      item.category === 'decision' || item.category === 'failure'
+                    const resolved = isAttentionItemResolved(item, {
+                      steps: snapshot().flightdeck.steps,
+                      children: snapshot().swarm.rows,
+                    })
+                    const tone = resolved
+                      ? muted()
+                      : item.category === 'decision' || item.category === 'failure'
                         ? errFg()
                         : accent()
                     const detailMax = Math.max(
@@ -731,12 +1047,23 @@ export function CockpitView(props: {
                         (refs ? refs.length + 1 : 0) -
                         item.agent.length -
                         item.title.length -
-                        11,
+                        12,
                     )
                     return (
-                      <text fg={tone}>
-                        {`  [${badge}] ${refs ? `${refs} ` : ''}@${item.agent}: ${item.title} — ${clipText(item.detail, detailMax)}`}
-                      </text>
+                      <box
+                        id={rowId(rowIdx())}
+                        onMouseDown={stopMouseEvent}
+                        onMouseUp={(event: any) =>
+                          handleMouseClick(event, () => {
+                            setSelectedRow(rowIdx())
+                            jumpToAttentionItem(item)
+                          })
+                        }
+                      >
+                        <text fg={sel() ? accent() : tone} attributes={sel() ? 1 : 0}>
+                          {`${sel() ? sym('▸', '>') : ' '} [${badge}${resolved ? ' ok' : ''}] ${refs ? `${refs} ` : ''}@${item.agent}: ${item.title} ${sym('—', '-')} ${clip(item.detail, detailMax)}`}
+                        </text>
+                      </box>
                     )
                   }}
                 </For>
@@ -909,7 +1236,7 @@ export function CockpitView(props: {
                         }
                       >
                         <text fg={sel() ? accent() : baseColor} attributes={sel() ? 1 : 0}>
-                          {`  ${sel() ? '▸' : ' '} ${clipText(st.stepKey, keyWidth).padEnd(keyWidth)} [${st.state.padEnd(stateWidth)}] @${st.agent}  ${clipText(st.objective, objMax)}`}
+                          {`  ${sel() ? sym('▸', '>') : ' '} ${clip(st.stepKey, keyWidth).padEnd(keyWidth)} [${st.state.padEnd(stateWidth)}] @${st.agent}  ${clip(st.objective, objMax)}`}
                         </text>
                         <Show when={sel() && showDetail()}>
                           <text fg={fg()}>{`      ${st.objective}`}</text>
@@ -987,15 +1314,15 @@ export function CockpitView(props: {
                           fg={plan.state === 'corrupt' ? errFg() : fg()}
                           attributes={expanded() ? 1 : 0}
                         >
-                          {clipText(
-                            `  ${expanded() ? '▾' : '▸'} ${plan.slug} — ${plan.title} [${plan.tasksDone}/${plan.tasksTotal} ${isPt() ? 'concluídas' : 'done'}] ${decisionBadge}${blockedBadge ? ` ${blockedBadge}` : ''}${stateBadge ? ` ${stateBadge}` : ''}${plan.updatedAt ? ` updated=${plan.updatedAt}` : ''}`,
+                          {clip(
+                            `  ${expanded() ? sym('▾', 'v') : sym('▸', '>')} ${plan.slug} ${sym('—', '-')} ${plan.title} [${plan.tasksDone}/${plan.tasksTotal} ${isPt() ? 'concluídas' : 'done'}] ${decisionBadge}${blockedBadge ? ` ${blockedBadge}` : ''}${stateBadge ? ` ${stateBadge}` : ''}${plan.updatedAt ? ` updated=${plan.updatedAt}` : ''}`,
                             Math.max(10, innerWidth() - 2),
                           )}
                         </text>
                         <Show when={plan.state === 'corrupt'}>
                           <text fg={errFg()}>
-                            {clipText(
-                              `      ⚠ ${isPt() ? 'plan.json corrompido — estado desconhecido' : 'corrupt plan.json — state unknown'}${plan.error ? `: ${plan.error}` : ''}`,
+                            {clip(
+                              `      ${sym('⚠', '!')} ${isPt() ? 'plan.json corrompido — estado desconhecido' : 'corrupt plan.json — state unknown'}${plan.error ? `: ${plan.error}` : ''}`,
                               Math.max(10, innerWidth() - 8),
                             )}
                           </text>
@@ -1123,6 +1450,50 @@ export function CockpitView(props: {
                     )
                   }}
                 </For>
+              </Show>
+            </box>
+
+            {/* J-Series Telemetry (bounded .pantheon/logs/j-telemetry.jsonl) */}
+            <box marginTop={1} flexDirection="column">
+              <text fg={accent()} attributes={1}>
+                {isPt() ? 'TELEMETRIA J-SERIES (J1/J3/J4)' : 'J-SERIES TELEMETRY (J1/J3/J4)'}
+              </text>
+              <For each={['J1', 'J3', 'J4'] as const}>
+                {(ptKey) => {
+                  const ptData = () => snapshot().flightdeck.jTelemetry?.points[ptKey]
+                  const hits = () => {
+                    const d = ptData()
+                    return d && snapshot().flightdeck.jTelemetry?.state === 'ok'
+                      ? String(d.hits)
+                      : '—'
+                  }
+                  const blocks = () => {
+                    const d = ptData()
+                    return d && snapshot().flightdeck.jTelemetry?.state === 'ok'
+                      ? String(d.blocks)
+                      : '—'
+                  }
+                  const latency = () => {
+                    const ms = ptData()?.avgLatencyMs
+                    return typeof ms === 'number' ? `${ms.toFixed(1)}ms` : '—'
+                  }
+                  const cost = () => {
+                    const usd = ptData()?.totalCostUsd
+                    return typeof usd === 'number' ? `$${usd.toFixed(4)}` : '—'
+                  }
+                  return (
+                    <text fg={muted()}>
+                      {`  ${ptKey}  hits=${hits()}  blocks=${blocks()}  latency=${latency()}  cost=${cost()}`}
+                    </text>
+                  )
+                }}
+              </For>
+              <Show when={(snapshot().flightdeck.jTelemetry?.corruptLines ?? 0) > 0}>
+                <text fg={warnFg()}>
+                  {isPt()
+                    ? `  ${sym('⚠', '!')} linhas corrompidas ignoradas: ${snapshot().flightdeck.jTelemetry?.corruptLines ?? 0}`
+                    : `  ${sym('⚠', '!')} corrupt lines skipped: ${snapshot().flightdeck.jTelemetry?.corruptLines ?? 0}`}
+                </text>
               </Show>
             </box>
 
@@ -1346,7 +1717,7 @@ export function CockpitView(props: {
       </scrollbox>
 
       <text fg={muted()} flexShrink={0} height={1} wrapMode="none">
-        {'─'.repeat(innerWidth())}
+        {sym('─', '-').repeat(innerWidth())}
       </text>
       <text fg={muted()} flexShrink={0} height={1} wrapMode="none">
         {footerHint()}
@@ -1530,6 +1901,33 @@ export function setupPantheonCockpit(
       bind: 'enter',
       run: () => {
         cockpitController?.toggleDetail()
+        return undefined
+      },
+    },
+    {
+      id: 'pantheon.cockpit.tree-toggle',
+      title: 'Toggle subagent tree and waves view',
+      bind: 't',
+      run: () => {
+        cockpitController?.toggleTreeView()
+        return undefined
+      },
+    },
+    {
+      id: 'pantheon.cockpit.deepwork',
+      title: 'Toggle Deepwork plan inspection',
+      bind: 'd',
+      run: () => {
+        cockpitController?.toggleDeepwork()
+        return undefined
+      },
+    },
+    {
+      id: 'pantheon.cockpit.clear-resolved',
+      title: 'Clear resolved attention alerts',
+      bind: 'c',
+      run: () => {
+        cockpitController?.clearResolved()
         return undefined
       },
     },

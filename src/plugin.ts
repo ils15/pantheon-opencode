@@ -123,7 +123,7 @@ import {
 } from './pantheon/bounded-read.ts'
 import { getSharedBus } from './pantheon/bus.ts'
 import { wireCockpitBusRecorder } from './pantheon/cockpit-events.ts'
-import { startCockpitServer } from './pantheon/cockpit-http.ts'
+import { registerSharedCockpitWorkspace } from './pantheon/cockpit-http.ts'
 import { recordCommandInvocation } from './pantheon/command-autorouting.ts'
 import { buildCompactionContext } from './pantheon/compaction-context.ts'
 import {
@@ -3913,7 +3913,7 @@ export const plugin: Plugin = {
     // non-loopback host) are FATAL and propagate out of setup: an explicitly
     // enabled cockpit must never bind something else or silently stay down.
     // Disabled is the default and creates no server object at all.
-    const cockpit = startCockpitServer({
+    const cockpit = registerSharedCockpitWorkspace({
       workspaceDir: hostLocationDir ?? process.cwd(),
       log: (line) => {
         appendV2HookLog(`[cockpit] ${line}`)
@@ -3956,6 +3956,10 @@ export const plugin: Plugin = {
     }))
     if (guiRpc.registered) {
       appendV2HookLog(`[gui-rpc] registered ${GUI_RPC_ID} (${GUI_RPC_METHODS.join(', ')})`)
+    } else {
+      appendV2HookLog(
+        `[gui-rpc] not registered (${GUI_RPC_ID}): reason=${guiRpc.reason ?? 'unknown'}`,
+      )
     }
     const stopGuiRpc = () => {
       void guiRpc.dispose().catch(() => {

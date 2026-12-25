@@ -1,11 +1,10 @@
 /**
  * autonomy-state.ts — the Autonomy tab of the settings window.
  *
- * DECISION BUDGETS — monthly/per-decision USD caps stored in
- * decision-router.json's companion `decision-budget` semantics. The caps the CLI
- * writes via setup-model flags; here they are read from the decision-router.json
- * envelope extension `budget` (v2 superset — the exact-key validator tolerates it
- * via the documented envelope) and applied live per gated call.
+ * DECISION BUDGETS — monthly/per-decision USD caps persisted in the canonical
+ * SQLite budget ledger (`~/.local/state/pantheon/decision-budget.sqlite`,
+ * `user_caps` table, stored as integer USD micros). Never reads or mutates
+ * `decision-router.json` (which enforces an exact 6-key fail-closed schema).
  *
  * The decision-gradiente (decide-solo → Jev → human) is DOCUMENTED here, not
  * enforced: J1 owns the risk axis, budgets own the money axis — this tab
@@ -14,6 +13,11 @@
  * Read-only live surface (F4): when the caller supplies a `schedules` load
  * (from `schedules-state.ts`), this builder appends the schedule group.
  */
+import { lstatSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { homedir } from 'node:os'
+import { isAbsolute, join, resolve } from 'node:path'
+import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite'
 import type { SettingsTab } from './pantheon-settings-state.ts'
 import type { SchedulesLoad } from './schedules-state.ts'
 import { I18N, t } from './settings-i18n.ts'
@@ -48,6 +52,174 @@ export const PER_DECISION_USD_CYCLE: readonly string[] = Object.freeze(
 export function parseUsd(cell: string): number | null {
   const value = Number(cell.replace('$', ''))
   return Number.isFinite(value) && value > 0 ? value : null
+}
+
+const BUDGET_DB_FILENAME = 'decision-budget.sqlite'
+const BUDGET_APPLICATION_ID = 0x50424c31
+const BUDGET_SUPPORTED_VERSIONS = new Set([3, 4])
+const MICROS_PER_USD = 1_000_000
+
+export type BudgetWriteResult = { ok: true } | { ok: false; reason: string }
+
+/** Resolve the canonical SQLite budget ledger path (`~/.local/state/pantheon/decision-budget.sqlite`). */
+export function decisionBudgetDbPath(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  const xdgStateHome = env.XDG_STATE_HOME
+  const home = env.HOME && isAbsolute(env.HOME) ? env.HOME : homedir()
+  const base =
+    xdgStateHome && isAbsolute(xdgStateHome) ? xdgStateHome : join(home, '.local', 'state')
+  return resolve(base, 'pantheon', BUDGET_DB_FILENAME)
+}
+
+function loadDatabaseSync(): typeof DatabaseSyncType {
+  const req = typeof require === 'function' ? require : createRequire(import.meta.url)
+  const { DatabaseSync } = req('node:sqlite') as typeof import('node:sqlite')
+  return DatabaseSync
+}
+
+function hasSupportedBudgetSchema(db: DatabaseSyncType): boolean {
+  const applicationId = (
+    db.prepare('PRAGMA application_id').get() as { application_id?: number } | undefined
+  )?.application_id
+  const userVersion = (
+    db.prepare('PRAGMA user_version').get() as { user_version?: number } | undefined
+  )?.user_version
+  return (
+    applicationId === BUDGET_APPLICATION_ID &&
+    typeof userVersion === 'number' &&
+    BUDGET_SUPPORTED_VERSIONS.has(userVersion)
+  )
+}
+
+function usdToMicros(value: number): number | null {
+  if (!Number.isFinite(value) || value <= 0) return null
+  const micros = Math.round(value * MICROS_PER_USD)
+  return Number.isSafeInteger(micros) && micros > 0 ? micros : null
+}
+
+/**
+ * Read monthly/per-decision USD caps from the canonical SQLite budget ledger
+ * (`decision-budget.sqlite`, `user_caps` table). Strictly read-only: never
+ * creates or migrates the database, and never touches `decision-router.json`.
+ */
+export function readDecisionBudgets(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): DecisionBudgets {
+  const fallback = { ...DEFAULT_DECISION_BUDGETS }
+  const dbPath = decisionBudgetDbPath(env)
+  try {
+    const stat = lstatSync(dbPath)
+    if (!stat.isFile() || stat.isSymbolicLink()) return fallback
+  } catch {
+    return fallback
+  }
+  let db: DatabaseSyncType | undefined
+  try {
+    const DatabaseSync = loadDatabaseSync()
+    db = new DatabaseSync(dbPath, { readOnly: true })
+    if (!hasSupportedBudgetSchema(db)) return fallback
+    const row = db
+      .prepare('SELECT monthly_cap_micros, per_decision_cap_micros FROM user_caps WHERE id = 1')
+      .get() as
+      | { monthly_cap_micros?: number | bigint; per_decision_cap_micros?: number | bigint }
+      | undefined
+    if (!row) return fallback
+    const monthlyMicros = Number(row.monthly_cap_micros)
+    const perDecisionMicros = Number(row.per_decision_cap_micros)
+    return {
+      monthlyUsd:
+        Number.isFinite(monthlyMicros) && monthlyMicros > 0
+          ? monthlyMicros / MICROS_PER_USD
+          : fallback.monthlyUsd,
+      perDecisionUsd:
+        Number.isFinite(perDecisionMicros) && perDecisionMicros > 0
+          ? perDecisionMicros / MICROS_PER_USD
+          : fallback.perDecisionUsd,
+    }
+  } catch {
+    return fallback
+  } finally {
+    try {
+      db?.close()
+    } catch {
+      /* ignore close errors */
+    }
+  }
+}
+
+/**
+ * Persist monthly/per-decision USD caps to the canonical SQLite budget ledger
+ * (`decision-budget.sqlite`, `user_caps` table). Fails safely with a clear
+ * reason if the ledger DB does not exist yet or cannot be written, and NEVER
+ * touches `decision-router.json`.
+ */
+export function writeDecisionBudgets(
+  budgets: DecisionBudgets,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): BudgetWriteResult {
+  const monthlyCapMicros = usdToMicros(budgets.monthlyUsd)
+  const perDecisionCapMicros = usdToMicros(budgets.perDecisionUsd)
+  if (monthlyCapMicros === null || perDecisionCapMicros === null) {
+    return { ok: false, reason: 'invalid USD budget cap' }
+  }
+  const dbPath = decisionBudgetDbPath(env)
+  let stat: ReturnType<typeof lstatSync>
+  try {
+    stat = lstatSync(dbPath)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') {
+      return {
+        ok: false,
+        reason: 'budget ledger not initialized — configure via `decision-router setup-model` first',
+      }
+    }
+    return { ok: false, reason: 'budget ledger path is inaccessible' }
+  }
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) {
+    return { ok: false, reason: 'budget ledger path is not a private regular file' }
+  }
+  if (typeof process.getuid === 'function' && stat.uid !== process.getuid()) {
+    return { ok: false, reason: 'budget ledger must be owned by the current user' }
+  }
+  let db: DatabaseSyncType | undefined
+  try {
+    const DatabaseSync = loadDatabaseSync()
+    db = new DatabaseSync(dbPath)
+    db.exec('PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;')
+    if (!hasSupportedBudgetSchema(db)) {
+      return { ok: false, reason: 'budget ledger has an unsupported or incompatible schema' }
+    }
+    const timestamp = Date.now()
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      db.prepare(
+        `INSERT INTO user_caps (id, monthly_cap_micros, per_decision_cap_micros, updated_at_ms)
+         VALUES (1, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET monthly_cap_micros = excluded.monthly_cap_micros,
+                                       per_decision_cap_micros = excluded.per_decision_cap_micros,
+                                       updated_at_ms = excluded.updated_at_ms`,
+      ).run(monthlyCapMicros, perDecisionCapMicros, timestamp)
+      db.exec('COMMIT')
+    } catch (txError) {
+      try {
+        db.exec('ROLLBACK')
+      } catch {
+        /* preserve original error */
+      }
+      throw txError
+    }
+    return { ok: true }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    return { ok: false, reason: `budget ledger write failed (${message})` }
+  } finally {
+    try {
+      db?.close()
+    } catch {
+      /* ignore close errors */
+    }
+  }
 }
 
 type AutonomyGroup = SettingsTab['groups'][number]

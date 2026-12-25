@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, join, parse, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import { assertNoSymlinkAncestors, writeFileAtomically } from './verify.mjs'
 
 /** Versioned, non-secret installer preference for the advisory decision router. */
@@ -182,13 +182,19 @@ export function createDecisionRouterConfig(provider, egressConsent = false) {
  * and the native route resolver.)
  */
 
+function resolveEffectiveHome(env = process.env) {
+  if (env.HOME && isAbsolute(env.HOME)) return env.HOME
+  if (env.USERPROFILE && isAbsolute(env.USERPROFILE)) return env.USERPROFILE
+  return homedir()
+}
+
 /**
  * Resolve Pantheon's private non-secret user configuration path.
  * @param {Readonly<Record<string, string | undefined>>} [env]
  */
 export function resolveUserDecisionRouterConfigPath(env = process.env) {
   const xdg = env.XDG_CONFIG_HOME
-  const home = env.HOME && isAbsolute(env.HOME) ? env.HOME : homedir()
+  const home = resolveEffectiveHome(env)
   const root = xdg && isAbsolute(xdg) ? xdg : join(home, '.config')
   return resolve(root, 'pantheon', 'decision-router.json')
 }
@@ -432,13 +438,16 @@ export function resolveUserDecisionRouterCandidate(config, capValidCandidates = 
 }
 
 /** Read only a private user-level JSON file. Invalid contents fail closed. */
-export function readUserDecisionRouterConfig({ env = process.env } = {}) {
+export function readUserDecisionRouterConfig({
+  env = process.env,
+  platform = process.platform,
+} = {}) {
   const filePath = resolveUserDecisionRouterConfigPath(env)
   try {
     assertNoSymlinkAncestors(filePath)
-    assertTrustedDirectoryChain(dirname(filePath), { env })
+    assertTrustedDirectoryChain(dirname(filePath), { env, platform })
     const stat = lstatSync(filePath)
-    assertPrivatePath(stat, true)
+    assertPrivatePath(stat, true, { platform })
     const parsed = JSON.parse(readFileSync(filePath, 'utf8'))
     return migrateUserDecisionRouterConfig(parsed)
   } catch (error) {
@@ -448,7 +457,10 @@ export function readUserDecisionRouterConfig({ env = process.env } = {}) {
 }
 
 /** Persist only non-secret preference data in a user-owned 0600 file. */
-export function writeUserDecisionRouterConfig(config, { env = process.env } = {}) {
+export function writeUserDecisionRouterConfig(
+  config,
+  { env = process.env, platform = process.platform } = {},
+) {
   const normalized = migrateUserDecisionRouterConfig(config)
   const matchesInput = JSON.stringify(normalized) === JSON.stringify(config)
   const isValidV2Upgrade =
@@ -464,11 +476,11 @@ export function writeUserDecisionRouterConfig(config, { env = process.env } = {}
   assertNoSymlinkAncestors(directory, { includeLeaf: false })
   mkdirSync(directory, { recursive: true, mode: 0o700 })
   assertNoSymlinkAncestors(directory)
-  assertTrustedDirectoryChain(directory, { env })
-  assertPrivateDirectory(directory)
+  assertTrustedDirectoryChain(directory, { env, platform })
+  assertPrivateDirectory(directory, { platform })
   try {
     const existing = lstatSync(filePath)
-    assertPrivatePath(existing, true)
+    assertPrivatePath(existing, true, { platform })
   } catch (error) {
     if (error?.code !== 'ENOENT') throw error
   }
@@ -666,9 +678,15 @@ function cloneDefaultUserConfig() {
   }
 }
 
-function assertPrivatePath(stat, isFile) {
+function assertPrivatePath(stat, isFile, { platform = process.platform } = {}) {
   if (stat.isSymbolicLink() || (isFile ? !stat.isFile() : !stat.isDirectory())) {
     throw new Error('Decision-router configuration path is not a regular private path')
+  }
+  if (platform === 'win32') {
+    // Windows does not expose POSIX getuid or 0o077 mode bits; symlink/reparse
+    // point rejection above plus user-home confinement in
+    // assertTrustedDirectoryChain enforce the boundary.
+    return
   }
   if (typeof process.getuid !== 'function' || stat.uid !== process.getuid()) {
     throw new Error('Decision-router configuration must be owned by the current user')
@@ -677,9 +695,23 @@ function assertPrivatePath(stat, isFile) {
     throw new Error('Decision-router configuration permissions must be private')
 }
 
-function assertPrivateDirectory(directory) {
+function assertPrivateDirectory(directory, { platform = process.platform } = {}) {
   const stat = lstatSync(directory)
-  assertPrivatePath(stat, false)
+  assertPrivatePath(stat, false, { platform })
+}
+
+function assertWindowsUserHomeConfinement(directory, env = process.env) {
+  const home = resolve(resolveEffectiveHome(env))
+  const homeRoot = parse(home).root
+  if (!home || home === homeRoot) {
+    throw new Error('Decision-router configuration requires a valid user home directory')
+  }
+  const normalizedHome = home.toLowerCase()
+  const normalizedTarget = resolve(directory).toLowerCase()
+  const rel = relative(normalizedHome, normalizedTarget)
+  if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+    throw new Error('Decision-router configuration path must stay within the user home directory')
+  }
 }
 
 function isPermittedGroupWritable(_current, env = process.env) {
@@ -699,14 +731,22 @@ function isPermittedGroupWritable(_current, env = process.env) {
   return false
 }
 
-function assertTrustedDirectoryChain(directory, { env = process.env } = {}) {
+function assertTrustedDirectoryChain(
+  directory,
+  { env = process.env, platform = process.platform } = {},
+) {
   const absolute = resolve(directory)
   const root = parse(absolute).root
   const parts = absolute.slice(root.length).split(sep).filter(Boolean)
   let current = root
-  const uid = process.getuid?.()
-  if (uid === undefined)
+  const isWin32 = platform === 'win32'
+  if (isWin32) {
+    assertWindowsUserHomeConfinement(absolute, env)
+  }
+  const uid = isWin32 ? undefined : process.getuid?.()
+  if (!isWin32 && uid === undefined) {
     throw new Error('Decision-router configuration requires user ownership checks')
+  }
   for (const part of parts) {
     current = join(current, part)
     let stat
@@ -719,6 +759,7 @@ function assertTrustedDirectoryChain(directory, { env = process.env } = {}) {
     if (!stat.isDirectory() || stat.isSymbolicLink()) {
       throw new Error('Decision-router configuration path contains a non-directory component')
     }
+    if (isWin32) continue
     const mode = stat.mode & 0o7777
     const isSticky = (mode & 0o1000) !== 0
     const isSystemOrUser = stat.uid === uid || stat.uid === 0 || (isSticky && stat.uid === 65534)
@@ -741,7 +782,7 @@ function assertTrustedDirectoryChain(directory, { env = process.env } = {}) {
 /** Host config file the TypeSafe provisioner merges into. */
 function resolveHostOpenCodeConfigPath(env) {
   const xdg = env.XDG_CONFIG_HOME
-  const home = env.HOME && isAbsolute(env.HOME) ? env.HOME : homedir()
+  const home = resolveEffectiveHome(env)
   const root = xdg && isAbsolute(xdg) ? xdg : join(home, '.config')
   return resolve(root, 'opencode', 'opencode.json')
 }

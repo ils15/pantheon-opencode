@@ -7,21 +7,21 @@ O Pantheon oferece uma interface TUI interativa e não destrutiva dentro do Open
 presente na **tela inicial (Home)**, **autocomplete de comandos**, **barra lateral da
 sessão**, **Mission Control Cockpit (`/pantheon-cockpit`)**, **`/pantheon-settings`**,
 **`/pantheon-artifacts`**, **`/pantheon-todo`** e no **OpenCode Desktop Cockpit**
-reduzido e somente leitura (Psychoscript `src/plugins/tui/gui/plugin.toml`:
-`TitlebarItem`, `ComposerPill`, `SettingsPage`, `Panel`/comandos/diálogos
-abastecidos pelo envelope loopback `PANTHEON_COCKPIT=1` e artefatos confinados
-do workspace). O plugin pede apenas a capability `network` (o Desktop pede para habilitar o
-plugin e lista a capability), suficiente para o caminho loopback somente
-leitura; `server-rpc` fica intencionalmente omitida enquanto a validação no
-Desktop v2.6.0 real estiver pendente. O RPC de servidor `pantheon.bridge` é
-registrado no servidor (Fase 0.6, `RpcDomain.register`, feature-detect), mas
-escritas da GUI continuam desabilitadas por padrão e exigem `cockpitRpc: true`
-explícito, aprovação da capability `server-rpc` do host (o único portão RPC;
-sem auth do Pantheon) e probe bem-sucedido. Prefs da janela usam o `Store` do
-host (`prefs`); o `saveSettings` do servidor grava uma cópia separada permitida
-em plugin storage `pantheon.gui.settings`. Artefatos são somente Markdown sob
-`.pantheon/deepwork`, `.pantheon/reports`, `docs/adr`. A validação manual no
-OpenCode Desktop v2.6.0 continua pendente.
+(Psychoscript `src/plugins/tui/gui/plugin.toml`, contrato `1.22`: `TitlebarItem`,
+`ComposerPill`, `SettingsPage` de 10 abas com 14 entradas `[[settings_search]]`
+e `Panel`/comandos/diálogos de 6 abas). O plugin declara
+`capabilities = ["network", "server-rpc"]` (nunca `server-write`). O RPC
+`pantheon.bridge` é registrado no servidor (Fase 0.6, `RpcDomain.register`,
+feature-detect) com suporte a chamadas multi-workspace via `{ directory }` e
+unwrap do envelope `{ output }` do OpenCode v2.6.7. No endpoint loopback
+compartilhado `:4747` (`PANTHEON_COCKPIT=1`), `GET /snapshot` e
+`GET /settings` somente leitura aceitam `?directory=` como fallback. Prefs da
+janela ficam no `Store` do host (`prefs`); os limites de orçamento da Autonomia
+vivem no SQLite `~/.local/state/pantheon/decision-budget.sqlite` (nunca gravados
+em `decision-router.json`). O Decision Router suporta `routes` no schema v3, IDs
+estruturais de modelos OpenCode Go/Zen/OpenRouter e
+`opencode-go-jev/gemini-decision-2`. Artefatos são somente Markdown sob
+`.pantheon/deepwork`, `.pantheon/reports` e `docs/adr`.
 
 ---
 
@@ -44,7 +44,7 @@ OpenCode Desktop v2.6.0 continua pendente.
 | Comando | Alias / Paleta | O que abre |
 |---|---|---|
 | `/pantheon-settings` | `Pantheon: Settings` | Janela interativa de 10 abas (`docked` / `dialog` / `fullscreen`, incluindo **Atualizações** & **Changelog**) |
-| `/pantheon-cockpit` | `/cockpit` · `Pantheon: Mission Control Cockpit` | Cockpit de Controle em 3 páginas (`Visão Geral`, `Equipe`, `Segurança & Passos` — esta última também carrega seções somente leitura de Deepwork, Waterfall e Auditoria abaixo da dobra) — também abre o Cockpit Psychoscript reduzido e somente leitura de 6 abas no Desktop (validação Desktop v2.6.0 pendente) |
+| `/pantheon-cockpit` | `/cockpit` · `Pantheon: Mission Control Cockpit` | Cockpit TUI de 3 páginas (`Visão Geral`, `Equipe` com Árvore & Execution Waves, `Segurança & Passos` com resumo `j-telemetry.jsonl`, Deepwork, Waterfall e Auditoria) — também abre o Cockpit Psychoscript de 6 abas no Desktop |
 | `/pantheon-artifacts` | `/artifacts` · `Pantheon: Docs & Planos` | Leitor em tela cheia (`ui.router` `<scrollbox>`) e modal para `Plano`, `Relatório` e `Decisão (ADR)` com busca e progresso `[feitos/total]` |
 | `/pantheon-todo` | `Pantheon: Tarefas` | Painel interativo de Tarefas da sessão com texto quebrado, filtro (`f`) e atualização ao vivo |
 
