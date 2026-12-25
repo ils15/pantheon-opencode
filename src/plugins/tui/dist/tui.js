@@ -13768,7 +13768,7 @@ async function readChangelogForBundle(bundleUrl) {
 }
 /** The ambient build-time version, or null outside a tsdown build. */
 function embeddedVersion() {
-	return "2.12.0";
+	return "2.13.0";
 }
 /**
 * Resolve the running Pantheon version for the what's-new window: the plugin
@@ -13951,7 +13951,7 @@ function persistUpdateCheckState(previous, latest) {
 	} catch {}
 }
 function resolveRunningVersion() {
-	return "2.12.0";
+	return "2.13.0";
 }
 const NAME_WIDTH = 24;
 const VALUE_WIDTH = 32;
@@ -20252,7 +20252,7 @@ function updateCheckStateFile() {
 *  version via toast, and keeps the persistent Home/Sidebar badge updated. */
 async function checkForPantheonUpdate(context) {
 	const { statePath, readState } = updateCheckStateFile();
-	const currentVersion = "2.12.0";
+	const currentVersion = "2.13.0";
 	const initialState = readState();
 	setAvailableUpdateVersion(resolveCachedAvailableUpdate(currentVersion, initialState));
 	const nowMs = Date.now();
@@ -21009,7 +21009,7 @@ function Sidebar(props) {
 			setProp(_el$, "paddingLeft", 1);
 			setProp(_el$, "paddingRight", 1);
 			setProp(_el$2, "attributes", 1);
-			insert(_el$2, `Pantheon v2.12.0`);
+			insert(_el$2, `Pantheon v2.13.0`);
 			insert(_el$3, (() => {
 				var _c$ = memo(() => resolveLanguage(tuiPrefs().layout?.language) === "pt-BR");
 				return () => _c$() ? `Erro no painel: ${err?.message ?? "desconhecido"}` : `Panel error: ${err?.message ?? "unknown"}`;
@@ -21077,7 +21077,7 @@ function SidebarInner(props) {
 	const ui = createCockpitPalette(context);
 	const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === "pt-BR";
 	const has = (key) => model.blocks().some((entry) => entry.key === key);
-	const availableUpdate = useAvailableUpdate("2.12.0");
+	const availableUpdate = useAvailableUpdate("2.13.0");
 	const artifacts = useWorkspaceArtifacts(context);
 	const activePlan = () => artifacts().find((entry) => entry.kind === "plan");
 	const compact = createCompactAction(context, model.activeSessionID, isPt);
@@ -21130,9 +21130,9 @@ function SidebarInner(props) {
 	return createComponent(SidebarView, {
 		ui,
 		isPt,
-		version: () => tuiPrefs().sidebar.header.version ? "2.12.0" : null,
+		version: () => tuiPrefs().sidebar.header.version ? "2.13.0" : null,
 		preset: () => tuiPrefs().sidebar.header.preset ? presetHeaderLine(model.preset().name ?? "", model.provider()).replace(`▸ `, "") : null,
-		update: () => formatSidebarUpdateBadge("2.12.0", availableUpdate(), isPt(), 28, ui.noColor()),
+		update: () => formatSidebarUpdateBadge("2.13.0", availableUpdate(), isPt(), 28, ui.noColor()),
 		safety: () => {
 			const status = model.gateStatus();
 			return status.startsWith("○") ? null : formatStatusGlyph(status, ui.noColor());
@@ -21525,7 +21525,7 @@ function useWorkspaceArtifacts(context) {
 *  this keeps a compact Pantheon line visible on the home footer meanwhile. */
 function HomeStatus(props) {
 	const preset = useActivePreset(props.context).preset;
-	const availableUpdate = useAvailableUpdate("2.12.0");
+	const availableUpdate = useAvailableUpdate("2.13.0");
 	const artifacts = useWorkspaceArtifacts(props.context);
 	const activePlan = () => artifacts().find((entry) => entry.kind === "plan");
 	const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === "pt-BR";
@@ -21545,7 +21545,7 @@ function HomeStatus(props) {
 		return olympus();
 	};
 	const muted = () => props.context.theme?.text?.muted ?? props.context.theme?.text?.base;
-	const updateBadge = () => formatUpdateBadge("2.12.0", availableUpdate(), {
+	const updateBadge = () => formatUpdateBadge("2.13.0", availableUpdate(), {
 		isPt: isPt(),
 		compact: true
 	});
@@ -21572,7 +21572,7 @@ function HomeStatus(props) {
 			}));
 			setProp(_el$24, "attributes", 1);
 			insert(_el$24, () => formatStatusGlyph("◈ ", noColor));
-			insert(_el$25, () => `Pantheon v2.12.0${preset().name ? ` ${formatStatusGlyph("▸", noColor)} ${preset().name}` : ""}`);
+			insert(_el$25, () => `Pantheon v2.13.0${preset().name ? ` ${formatStatusGlyph("▸", noColor)} ${preset().name}` : ""}`);
 			insert(_el$22, createComponent(Show, {
 				get when() {
 					return updateBadge();
@@ -21737,7 +21737,7 @@ function PromptFooter(props) {
 const plugin = Plugin.define({
 	id: "pantheon.tui",
 	setup(context) {
-		const currentVer = "2.12.0";
+		const currentVer = "2.13.0";
 		const globalState = globalThis;
 		const existing = globalState[SINGLETON];
 		if (existing) {
