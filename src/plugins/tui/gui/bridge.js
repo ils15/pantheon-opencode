@@ -993,10 +993,71 @@ function createBridge(services) {
     return rpcCall('runAction', { action, input: payload })
   }
 
+  async function fetchSettingsHttp() {
+    if (!http || typeof http.FetchAsync !== 'function') {
+      return {
+        ok: false,
+        code: 'http_unavailable',
+        status: 0,
+        source: 'http',
+        baseUrl,
+        message: 'Http.FetchAsync is not available in this host.',
+      }
+    }
+    try {
+      const headers = { Accept: 'application/json' }
+      if (config.token) headers[COCKPIT_TOKEN_HEADER] = config.token
+      const response = await http.FetchAsync(`${baseUrl}/settings`, {
+        method: 'GET',
+        headers,
+      })
+      const status = typeof response?.status === 'number' ? response.status : 0
+      if (!response?.ok) {
+        return {
+          ok: false,
+          code: 'http_error',
+          status,
+          source: 'http',
+          baseUrl,
+          message: `Pantheon settings request failed (HTTP ${status}).`,
+        }
+      }
+      const data =
+        response.json !== undefined
+          ? response.json
+          : typeof response.text === 'string'
+            ? parseJson(response.text)
+            : undefined
+      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        return {
+          ok: false,
+          code: 'invalid_response',
+          status,
+          source: 'http',
+          baseUrl,
+          message: 'Pantheon settings response was not a JSON object.',
+        }
+      }
+      return { ok: true, status: status || 200, json: data, source: 'http', readOnly: true }
+    } catch (error) {
+      return {
+        ok: false,
+        code: 'http_exception',
+        status: 0,
+        source: 'http',
+        baseUrl,
+        message: `Pantheon settings request to ${baseUrl} failed: ${errorText(error)}`,
+      }
+    }
+  }
+
   async function readSettings() {
     const gate = rpcGateError()
-    if (gate) return gate
-    return rpcCall('readSettings', {})
+    if (!gate) {
+      const rpcResult = await rpcCall('readSettings', {})
+      if (rpcResult?.ok) return { ...rpcResult, json: rpcResult.data ?? rpcResult.json }
+    }
+    return fetchSettingsHttp()
   }
 
   async function applySettings(patch) {

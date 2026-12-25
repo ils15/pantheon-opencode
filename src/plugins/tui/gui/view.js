@@ -2008,23 +2008,33 @@ function renderPantheonSettingsSection(ui, view, state) {
       ui.spacer(),
       ui.button({
         key: 'settings-load-rpc',
-        text: tr(locale, 'Load from server', 'Carregar do servidor'),
+        text: tr(locale, 'Refresh settings', 'Atualizar config'),
         size: 'small',
         variant: 'outline',
-        disabled: !rpcReady,
         loading: asText(settingsState.status, '') === 'loading',
         onPress: view.Handler(() => actions.loadServerSettings?.()),
       }),
     ]),
   ]
 
-  if (!rpcReady) {
+  if (!rpcReady && settingsState.readOnly === true) {
     nodes.push(
       ui.text(
         tr(
           locale,
-          'Server RPC unavailable on this host. Full settings stay read-only until server-rpc is approved and connected (use /pantheon-settings in TUI meanwhile).',
-          'RPC do servidor indisponível neste host. As configurações completas ficam somente leitura até server-rpc ser aprovado e conectado (use /pantheon-settings no TUI enquanto isso).',
+          'Read-only via loopback HTTP (OpenCode server-rpc returned HTTP 400 on this host). Use /pantheon-settings in TUI to edit.',
+          'Somente leitura via HTTP loopback (server-rpc do OpenCode retornou HTTP 400 neste host). Use /pantheon-settings no TUI para editar.',
+        ),
+        { size: 11, color: 'text-weak', wrap: true },
+      ),
+    )
+  } else if (!rpcReady && !data) {
+    nodes.push(
+      ui.text(
+        tr(
+          locale,
+          'Server RPC unavailable on this host. Click Refresh settings to try read-only loopback HTTP (or use /pantheon-settings in TUI).',
+          'RPC do servidor indisponível neste host. Clique em Atualizar config para ler via HTTP loopback (ou use /pantheon-settings no TUI).',
         ),
         { size: 11, color: 'text-weak', wrap: true },
       ),
@@ -2435,7 +2445,7 @@ function renderBody(ui, view, state) {
   if (endpointError) content.push(endpointError)
   content.push(renderAttention(ui, view, state))
   if (state.tab === 'settings') {
-    content.push(renderSettingsContent(ui, view, state, { showOpenButton: true }))
+    content.push(renderSettingsContent(ui, view, state, { showOpenButton: false }))
     return content
   }
   // Documents come from the workspace, so they stay readable while the endpoint is down.

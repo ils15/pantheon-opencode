@@ -716,7 +716,13 @@ module.exports = plugin.defineWindow((ctx) => {
     fire()
     const result = await bridge.readSettings()
     if (result?.ok) {
-      settingsState = { status: 'ready', error: '', data: result.json || null }
+      settingsState = {
+        status: 'ready',
+        error: '',
+        source: result.source || 'rpc',
+        readOnly: result.readOnly === true || result.source === 'http',
+        data: result.json || null,
+      }
     } else {
       settingsState = {
         status: 'unavailable',
@@ -914,6 +920,7 @@ module.exports = plugin.defineWindow((ctx) => {
   schedule(refresh)
   schedule(loadArtifacts)
   schedule(checkRpcRegistration)
+  schedule(loadServerSettings)
   poll()
 
   ctx.AddPanel({

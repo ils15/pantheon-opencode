@@ -38,6 +38,7 @@ import {
   listBoardChannels,
   readBoardMessages,
 } from './board-messages.ts'
+import { readGuiSettingsSnapshot } from './gui-settings-adapter.ts'
 import { buildDependencyGraph, type DependencyGraph } from './step-dependencies.ts'
 import {
   readStepLedgerSnapshot,
@@ -553,6 +554,17 @@ function createRequestHandler(
           },
           head,
         )
+        return
+      }
+
+      if (url.pathname === '/settings') {
+        try {
+          const settings = readGuiSettingsSnapshot({ workspaceDir })
+          sendJson(res, 200, settings, head)
+        } catch (error) {
+          log(`cockpit settings failed: ${error instanceof Error ? error.message : String(error)}`)
+          sendJson(res, 500, { error: 'settings_failed' }, head)
+        }
         return
       }
 
