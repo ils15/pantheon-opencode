@@ -1,0 +1,29 @@
+# Desktop
+
+In OpenCode Desktop 2.6 or newer, a **Pantheon** button opens a window with what the terminal shows on three pages, and the settings.
+
+> [!NOTE]
+> The Desktop window has been tested in a simulator, not yet in a full session of the real app. If something does not open, [tell us](https://github.com/ils15/pantheon-opencode/issues) and use the terminal meanwhile.
+
+## The six tabs
+
+| Tab | What it shows |
+|---|---|
+| **Overview** | What needs you, who is working, the progress and the cost. |
+| **Subagents** | Each agent called, with its task and its state. |
+| **Steps** | The steps and what blocks each one. |
+| **Messages** | What the agents told each other. |
+| **Documents** | Plans, reports and decisions. |
+| **Settings** | The same as `/pantheon-settings`. |
+
+![Overview tab in Desktop](../assets/screens/desktop-overview.png)
+
+![Subagents tab in Desktop](../assets/screens/desktop-subagents.png)
+
+![Steps tab in Desktop](../assets/screens/desktop-steps.png)
+
+*Pantheon's own window, opened in the simulator with sample data.*
+
+## What it changes on your computer
+
+The window reads the project's `.pantheon/` files. It writes only your settings, the messages you send to the agents and the clean-up you confirm in a second step. Approvals stay in the conversation.

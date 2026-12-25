@@ -1,0 +1,51 @@
+# Limits and approvals
+
+Pantheon always blocks some things, asks about others and does the rest alone. This page says which is which.
+
+## Always blocked
+
+| What | Detail |
+|---|---|
+| Edits by those who do not build | `@zeus`, `@athena`, `@apollo`, `@themis` and `@iris` do not edit your code, not even through the terminal. |
+| Two agents in the same file | A worker that edits outside its own files is refused. |
+| More than four at once | The fifth waits, and the dashboard says for whom. |
+| A subagent calling a subagent | Only the one who talks to you hands out work. |
+| Saying it is done without proof | A task in a plan closes only with evidence. See [Steps and proof](steps.md). |
+
+## Asks first
+
+- **Decisions in the plan.** What changes the direction becomes a question with options and a recommendation.
+- **The whole plan**, before the first line of code.
+- **An edit the rules stopped.** You can allow it. The yes is for that exact edit only, for 15 minutes. With no answer, it stays stopped.
+- **Merging a worker's branch** that nobody reviewed.
+
+An agent called by another one never asks you. It hands the question back, and its caller asks. That way you do not get three windows at once.
+
+## Spending limits
+
+Both live in the environment of the terminal where you open OpenCode:
+
+```bash
+export PANTHEON_MAX_WORKERS=2
+export PANTHEON_MAX_MISSION_COST_USD=5
+opencode
+```
+
+- **Workers at the same time:** from 1 to 32. The default is 4, and `0` removes the limit.
+- **Cost of the conversation:** above this value no new worker starts. The ones already running finish. Without the variable there is no ceiling. If your provider does not report the cost, the limit cannot act.
+
+## Risk filter, optional
+
+The Risk Filter (J1) scores the risk of each command before it runs. It comes turned off, because each score is a paid call to a model.
+
+| `PANTHEON_J1_RISK_SCORE` | What happens |
+|---|---|
+| not set | Off. |
+| `shadow` | Only records the score. |
+| `enforce` | Blocks from 0.8 up, or from the value in `PANTHEON_J1_ENFORCE_THRESHOLD`. |
+
+## What is not a guarantee
+
+- **The review by `@themis` depends on `@zeus` calling it.** Nothing forces that. If it matters, ask for it.
+- **The limits protect against mistakes, not attacks.** Another program on your computer can change the same files.
+- **Your `permissions` win.** If you allow `edit` for `@themis`, it edits.
