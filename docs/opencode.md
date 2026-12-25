@@ -212,6 +212,14 @@ is the only supported way to land that branch:
   with `review_required` when the branch was never reviewed, was blocked, or
   changed after the review. `allowUnreviewed: true` skips this when the user asks
   for it, and the step keeps `ephemeral.mergedUnreviewed: true`.
+- **The checks run again on the merged files.** `apply` repeats the verification command
+  the step recorded, plus those of the slices already merged on the same base, for up to
+  2 minutes in total. When one fails the merge is undone before any commit, the branch
+  stays, and `check_failed` carries the command and the end of its output. Only a plain
+  call to a known test, lint or type runner is repeated; anything else, a tool that is
+  not installed or a run that takes too long is reported in `check` and undoes nothing.
+  `PANTHEON_MERGE_CHECK` turns this off or names the one command to run, and
+  `allowFailedCheck: true` keeps a failing merge when the user asks for it.
 - **Preview never touches your checkout.** The trial merge runs through
   `git merge-tree --write-tree --name-only` (git ≥ 2.38); older git merges inside
   a disposable worktree at

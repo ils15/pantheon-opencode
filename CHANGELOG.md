@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **plugin** — a third identical call in a row with the same result gets a short note, so the agent changes approach
 - **delegation** — `spawn_ephemeral` roles `challenger` (tries to prove a risky plan wrong) and `tracer` (finds a cause); both change nothing
 - **review** — after two refused repairs the work changes hands once: the cause is traced and another worker takes it
+- **delegation** — a merged worker branch has its checks repeated on the merged files, and a failure undoes the merge
 - **bench** — `bench/bin/context-cost.mjs` measures each agent's request on a real host, with no paid call
 
 ### Changed

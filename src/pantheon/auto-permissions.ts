@@ -612,6 +612,21 @@ function splitStrictSegments(command: string): StrictShellToken[][] | null {
   return segments
 }
 
+/**
+ * Words of one plain command (no pipe, chain, redirect or expansion), without its
+ * harmless env prefix, for a caller that starts the process itself. `undefined`
+ * when the text is anything more than that.
+ */
+export function strictCommand(command: string): string[] | undefined {
+  const segments = splitStrictSegments(command)
+  const [segment] = segments ?? []
+  if (!segment || segments?.length !== 1) return undefined
+  let index = 0
+  while (index < segment.length && isAllowedEnvAssignment(segment[index])) index += 1
+  const words = segment.slice(index).map((token) => token.value)
+  return words[0] && !words[0].includes('=') ? words : undefined
+}
+
 function stripAnyEnvAssignments(segment: StrictShellToken[]): StrictShellToken[] {
   let index = 0
   while (index < segment.length && isAnyEnvAssignment(segment[index])) {

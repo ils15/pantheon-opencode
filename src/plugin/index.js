@@ -1347,6 +1347,15 @@ function splitStrictSegments(command) {
   segments.push(current);
   return segments;
 }
+function strictCommand(command) {
+  const segments = splitStrictSegments(command);
+  const [segment] = segments ?? [];
+  if (!segment || segments?.length !== 1) return void 0;
+  let index = 0;
+  while (index < segment.length && isAllowedEnvAssignment(segment[index])) index += 1;
+  const words = segment.slice(index).map((token) => token.value);
+  return words[0] && !words[0].includes("=") ? words : void 0;
+}
 function stripAnyEnvAssignments(segment) {
   let index = 0;
   while (index < segment.length && isAnyEnvAssignment(segment[index])) {
@@ -7262,6 +7271,160 @@ async function restoreGitCheckpoint(cwd, treeHash) {
   }
 }
 
+// src/pantheon/merge-check.ts
+import { spawn } from "node:child_process";
+var MERGE_CHECK_ENV = "PANTHEON_MERGE_CHECK";
+var MERGE_CHECK_BUDGET_MS = 12e4;
+var MAX_COMMANDS = 4;
+var MAX_OUTPUT_CHARS = 2e3;
+var SCRIPT_RE = /^(?:test|check|lint|typecheck|type-check)(?:[:_-][\w:.-]+)?$/;
+var TEST_FILE_RE = /(?:^|[./_-])(?:test|tests|spec)(?:[./_-]|$)/;
+var REWRITE_FLAG_RE = /^(?:--fix(?:-.*)?|--write|--unsafe|--apply(?:-.*)?|-u|--update(?:-?snapshots?)?|--snapshot-update|--watch(?:All)?)(?:=|$)/i;
+var NODE_TOOLS = {
+  vitest: () => true,
+  jest: () => true,
+  mocha: () => true,
+  tsc: () => true,
+  eslint: () => true,
+  biome: (args) => ["check", "ci", "lint"].includes(args[0] ?? ""),
+  playwright: (args) => args[0] === "test",
+  tsx: (args) => args.some((arg) => arg === "--test" || TEST_FILE_RE.test(arg))
+};
+function repeatableCheck(command) {
+  const parsed = strictCommand(command);
+  if (!parsed) return void 0;
+  const [bin = "", ...args] = parsed;
+  if (args.some((arg) => REWRITE_FLAG_RE.test(arg))) return void 0;
+  switch (bin) {
+    case "node":
+      return args.includes("--test") && !args.some((arg) => /^(?:-[^-]*[epr]|--(?:eval|print|require|import|loader))/.test(arg)) ? parsed : void 0;
+    case "npm":
+    case "pnpm":
+    case "yarn":
+    case "bun": {
+      const script = args[0] === "run" ? args[1] : args[0];
+      return script && SCRIPT_RE.test(script) ? parsed : void 0;
+    }
+    case "npx": {
+      const rest = args[0] === "--no-install" || args[0] === "--no" ? args.slice(1) : args;
+      const tool = NODE_TOOLS[rest[0] ?? ""];
+      return tool?.(rest.slice(1)) ? ["npx", "--no-install", ...rest] : void 0;
+    }
+    case "python":
+    case "python3":
+      return args[0] === "-m" && args[1] === "pytest" ? parsed : void 0;
+    case "pytest":
+      return parsed;
+    case "ruff":
+      return args[0] === "check" ? parsed : void 0;
+    case "cargo":
+      return ["test", "check", "clippy"].includes(args[0] ?? "") ? parsed : void 0;
+    case "go":
+      return ["test", "vet"].includes(args[0] ?? "") ? parsed : void 0;
+    default:
+      return NODE_TOOLS[bin]?.(args) ? parsed : void 0;
+  }
+}
+function planMergeCheck(ledger, stepKey, baseHead, env = process.env) {
+  const setting = (env[MERGE_CHECK_ENV] ?? "auto").trim();
+  if (/^(?:off|0|false)$/i.test(setting))
+    return { kind: "skip", reason: `${MERGE_CHECK_ENV} is off` };
+  if (setting && !/^auto$/i.test(setting)) return { kind: "run", commands: [{ command: setting }] };
+  if (!autoPermissionsEnabled(env)) {
+    return {
+      kind: "skip",
+      reason: "PANTHEON_AUTO_PERMISSIONS is off, so nothing runs without your yes"
+    };
+  }
+  const neighbours = Object.values(ledger.steps).filter(
+    (step) => step.stepKey !== stepKey && step.ephemeral?.mergedAt && step.ephemeral.baseHead === baseHead
+  );
+  const byCommand = /* @__PURE__ */ new Map();
+  for (const step of [ledger.steps[stepKey], ...neighbours]) {
+    const command = step?.verificationCommand?.trim();
+    if (!step || !command || !repeatableCheck(command)) continue;
+    byCommand.set(command, [...byCommand.get(command) ?? [], step.stepKey]);
+  }
+  const commands = [...byCommand].slice(0, MAX_COMMANDS).map(([command, stepKeys]) => ({ command, stepKeys }));
+  return commands.length > 0 ? { kind: "run", commands } : {
+    kind: "skip",
+    reason: "the step recorded no test, lint or type command that can be repeated"
+  };
+}
+function runProcess(argv, cwd, timeoutMs) {
+  return new Promise((resolve34) => {
+    let output = "";
+    let timedOut = false;
+    const [bin = "", ...args] = argv;
+    const group = process.platform !== "win32";
+    const child = spawn(bin, args, {
+      cwd,
+      detached: group,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+      // Inherited, this one makes a nested `node --test` report success without running.
+      env: { ...process.env, CI: process.env.CI ?? "1", NODE_TEST_CONTEXT: void 0 }
+    });
+    const keep = (chunk) => {
+      output = (output + chunk.toString("utf8")).slice(-MAX_OUTPUT_CHARS * 4);
+    };
+    child.stdout?.on("data", keep);
+    child.stderr?.on("data", keep);
+    const timer = setTimeout(() => {
+      timedOut = true;
+      try {
+        if (group && child.pid) process.kill(-child.pid, "SIGKILL");
+        else child.kill("SIGKILL");
+      } catch {
+      }
+    }, timeoutMs);
+    child.once("error", (error) => {
+      clearTimeout(timer);
+      resolve34({ exitCode: null, output, timedOut, startError: error.message });
+    });
+    child.once("close", (exitCode) => {
+      clearTimeout(timer);
+      resolve34({ exitCode, output, timedOut });
+    });
+  });
+}
+async function runMergeCheck(plan, cwd, budgetMs = MERGE_CHECK_BUDGET_MS) {
+  if (plan.kind === "skip") return { status: "not_run", reason: plan.reason };
+  const deadline = Date.now() + budgetMs;
+  const runs = [];
+  for (const { command, stepKeys } of plan.commands) {
+    const argv = stepKeys ? repeatableCheck(command) : strictCommand(command);
+    if (!argv) {
+      return {
+        status: "not_run",
+        runs,
+        reason: `${MERGE_CHECK_ENV} must be one plain command, without pipes, redirects or "&&"`
+      };
+    }
+    const startedAt = Date.now();
+    const outcome = await runProcess(argv, cwd, Math.max(1, deadline - startedAt));
+    if (outcome.startError) {
+      return {
+        status: "not_run",
+        runs,
+        reason: `"${command}" could not start: ${outcome.startError}`
+      };
+    }
+    runs.push({ command, exitCode: outcome.exitCode, durationMs: Date.now() - startedAt });
+    const output = outcome.output.trim().slice(-MAX_OUTPUT_CHARS);
+    if (outcome.timedOut) {
+      return {
+        status: "timed_out",
+        runs,
+        output,
+        reason: `the checks took over ${budgetMs / 1e3} s`
+      };
+    }
+    if (outcome.exitCode !== 0) return { status: "failed", runs, output };
+  }
+  return { status: "passed", runs };
+}
+
 // src/pantheon/worktree-orchestrator.ts
 import { execFile as execFile2 } from "node:child_process";
 import { accessSync, constants as constants2, existsSync as existsSync9, mkdirSync as mkdirSync7, realpathSync as realpathSync7 } from "node:fs";
@@ -8559,7 +8722,37 @@ async function applyMerge(ctx) {
           };
         }
         if (input.onAfterMerge) await input.onAfterMerge();
-        return await finishMerge({ ...ctx, approved: stillApproved }, preMergeSnapshot, lock);
+        const check = await runMergeCheck(
+          planMergeCheck(readStepLedger(sharedRoot), stepKey, baseHead),
+          root
+        );
+        if (check.status === "failed" && input.allowFailedCheck !== true) {
+          const recovery = await recoverFromFailedMerge(root, {
+            treeHash: preMergeSnapshot.treeHash,
+            statusFingerprint: statusPrint
+          });
+          return {
+            ...base,
+            ok: false,
+            error: "check_failed",
+            branch,
+            baseHead,
+            head: headNow,
+            changes: mergeFiles,
+            check,
+            tokenValid: false,
+            branchKept: true,
+            noOp: recovery.treeRestored && !recovery.mergeStatePresent,
+            treeUntouched: false,
+            recovery,
+            treeRestored: recovery.treeRestored,
+            ...recovery.restoredTree ? { restoredTree: recovery.restoredTree } : {},
+            ...recovery.restoreFailed ? { restoreFailed: recovery.restoreFailed } : {},
+            message: `"${check.runs?.at(-1)?.command}" failed on the merged files (exit ${check.runs?.at(-1)?.exitCode}).`,
+            hint: recovery.treeRestored ? "The merge was undone and the branch kept. Send check.output to the owner of this slice, then review and preview again." : "The merge could NOT be fully undone: recover from recovery.restoreFailed.checkpoint."
+          };
+        }
+        return await finishMerge({ ...ctx, approved: stillApproved, check }, preMergeSnapshot, lock);
       } catch (err) {
         const recovery = preMerge?.treeHash ? await recoverFromFailedMerge(root, {
           treeHash: preMerge.treeHash,
@@ -8605,7 +8798,8 @@ async function finishMerge(ctx, preMerge, lock) {
     currentBranch,
     warnings,
     input,
-    now
+    now,
+    check
   } = ctx;
   let committed = false;
   let commitHash;
@@ -8730,6 +8924,7 @@ async function finishMerge(ctx, preMerge, lock) {
       delete ephemeral.discardedAt;
       if (approved) delete ephemeral.mergedUnreviewed;
       else ephemeral.mergedUnreviewed = true;
+      if (check) ephemeral.mergeCheck = check.status;
       target.ephemeral = ephemeral;
       target.updatedAt = mergedAt;
       return { recorded: true, step: target };
@@ -8760,7 +8955,7 @@ async function finishMerge(ctx, preMerge, lock) {
       from: "zeus",
       to: [workerRole],
       tag: "done",
-      body: committed ? `[done] @${workerRole} merged ${branch} into ${currentBranch} as commit ${commitHash?.slice(0, 12) ?? "(unknown)"}` : `[done] @${workerRole} merged ${branch} into ${currentBranch} (squash, changes left unstaged for review)`
+      body: `${committed ? `[done] @${workerRole} merged ${branch} into ${currentBranch} as commit ${commitHash?.slice(0, 12) ?? "(unknown)"}` : `[done] @${workerRole} merged ${branch} into ${currentBranch} (squash, changes left unstaged for review)`}${check ? `; checks: ${check.status.replace("_", " ")}` : ""}`
     });
   } catch {
   }
@@ -8781,6 +8976,7 @@ async function finishMerge(ctx, preMerge, lock) {
     unstaged: !committed,
     branchKept: true,
     mergedAt,
+    ...check ? { check } : {},
     metadataRecorded: recorded.recorded,
     ...metadataError ? { metadataError } : {},
     ...metadataError ? {
@@ -9173,10 +9369,10 @@ function parseSkillSearchOutput(raw, { limit = DEFAULT_LIMIT } = {}) {
   }
   return found;
 }
-async function searchSkills(query, { limit = DEFAULT_LIMIT, owner, spawn: spawn3 = spawnAsync } = {}) {
+async function searchSkills(query, { limit = DEFAULT_LIMIT, owner, spawn: spawn4 = spawnAsync } = {}) {
   const args = ["skills", "find", String(query)];
   if (owner !== void 0) args.push("--owner", String(owner));
-  const result = await spawn3("npx", args, {
+  const result = await spawn4("npx", args, {
     encoding: "utf8",
     timeout: FIND_TIMEOUT_MS,
     stdio: ["ignore", "pipe", "pipe"]
@@ -9190,7 +9386,7 @@ async function searchSkills(query, { limit = DEFAULT_LIMIT, owner, spawn: spawn3
   }
   const entries = parseSkillSearchOutput(raw, { limit });
   if (entries.length === 0) {
-    const retry = await spawn3("npx", args, {
+    const retry = await spawn4("npx", args, {
       encoding: "utf8",
       timeout: FIND_TIMEOUT_MS,
       stdio: ["ignore", "pipe", "pipe"]
@@ -9205,8 +9401,8 @@ async function searchSkills(query, { limit = DEFAULT_LIMIT, owner, spawn: spawn3
 }
 var GITHUB_TIMEOUT_MS = 1e4;
 var ANTHROPIC_SKILLS_REPO = "anthropics/skills";
-async function searchAnthropicCatalog(query, { limit = DEFAULT_LIMIT, spawn: spawn3 = spawnAsync } = {}) {
-  const result = await spawn3(
+async function searchAnthropicCatalog(query, { limit = DEFAULT_LIMIT, spawn: spawn4 = spawnAsync } = {}) {
+  const result = await spawn4(
     "gh",
     ["api", `repos/${ANTHROPIC_SKILLS_REPO}/contents/skills`, "--jq", ".[].name"],
     { encoding: "utf8", timeout: GITHUB_TIMEOUT_MS, stdio: ["ignore", "pipe", "pipe"] }
@@ -9231,10 +9427,10 @@ async function searchAnthropicCatalog(query, { limit = DEFAULT_LIMIT, spawn: spa
     }))
   };
 }
-async function searchGithubSkills(query, { limit = DEFAULT_LIMIT, spawn: spawn3 = spawnAsync } = {}) {
+async function searchGithubSkills(query, { limit = DEFAULT_LIMIT, spawn: spawn4 = spawnAsync } = {}) {
   const terms = String(query).split(/\s+/).filter((term) => term.length > 1).slice(0, 3).map((term) => encodeURIComponent(term)).join("+");
   if (terms === "") return { ok: true, entries: [] };
-  const result = await spawn3(
+  const result = await spawn4(
     "gh",
     ["api", `search/code?q=filename:SKILL.md+${terms}&per_page=${Math.min(limit, 10)}`],
     { encoding: "utf8", timeout: GITHUB_TIMEOUT_MS, stdio: ["ignore", "pipe", "pipe"] }
@@ -9269,14 +9465,14 @@ async function searchGithubSkills(query, { limit = DEFAULT_LIMIT, spawn: spawn3 
 var SKILL_SEARCH_SOURCES = Object.freeze(["anthropic", "skills-sh", "github"]);
 var SEARCH_CACHE = /* @__PURE__ */ new Map();
 var CACHE_TTL_MS = 24 * 60 * 60 * 1e3;
-async function searchSkillSources(query, { limit = DEFAULT_LIMIT, owner, sources = SKILL_SEARCH_SOURCES, spawn: spawn3 = spawnAsync } = {}) {
+async function searchSkillSources(query, { limit = DEFAULT_LIMIT, owner, sources = SKILL_SEARCH_SOURCES, spawn: spawn4 = spawnAsync } = {}) {
   const cacheKey = JSON.stringify({
     query: String(query).toLowerCase().trim(),
     limit,
     owner,
     sources
   });
-  if (spawn3 === spawnAsync && SEARCH_CACHE.has(cacheKey)) {
+  if (spawn4 === spawnAsync && SEARCH_CACHE.has(cacheKey)) {
     const cached = SEARCH_CACHE.get(cacheKey);
     if (Date.now() - cached.timestamp < CACHE_TTL_MS) {
       return cached.result;
@@ -9287,7 +9483,7 @@ async function searchSkillSources(query, { limit = DEFAULT_LIMIT, owner, sources
   const failures = [];
   const settled = await Promise.all(
     sources.map(async (source) => {
-      const result = source === "anthropic" ? await searchAnthropicCatalog(query, { limit: perTier, spawn: spawn3 }) : source === "skills-sh" ? await searchSkills(query, { limit: perTier, owner, spawn: spawn3 }) : source === "github" ? await searchGithubSkills(query, { limit: perTier, spawn: spawn3 }) : { ok: false, error: `unknown source: ${source}` };
+      const result = source === "anthropic" ? await searchAnthropicCatalog(query, { limit: perTier, spawn: spawn4 }) : source === "skills-sh" ? await searchSkills(query, { limit: perTier, owner, spawn: spawn4 }) : source === "github" ? await searchGithubSkills(query, { limit: perTier, spawn: spawn4 }) : { ok: false, error: `unknown source: ${source}` };
       return { source, result };
     })
   );
@@ -9312,7 +9508,7 @@ async function searchSkillSources(query, { limit = DEFAULT_LIMIT, owner, sources
     entries: out.slice(0, limit),
     failures
   };
-  if (spawn3 === spawnAsync && finalResult.ok && failures.length === 0) {
+  if (spawn4 === spawnAsync && finalResult.ok && failures.length === 0) {
     SEARCH_CACHE.set(cacheKey, { timestamp: Date.now(), result: finalResult });
   }
   return finalResult;
@@ -18714,7 +18910,7 @@ async function autoRollbackStep(cwd, step, baselineTree, force) {
 function createStepLedgerTool(fallbackDir, sessionDomain) {
   return {
     name: "pantheon_step_ledger",
-    description: "Manage atomic Step-Ledger execution contracts with hard verification gates, Git checkpoints, bugfix reproduction tracking, and isolated sub-session step runner. Lifecycle: init_step | execute_step -> [record_reproduction] -> record_mutation -> record_verification -> complete_step | rollback_step | unblock_step | status. Ephemeral handoff: spawn_ephemeral -> verify_ephemeral -> merge_ephemeral (preview mints a single-use MERGE- token; apply squashes it unstaged, or discard deletes the branch).",
+    description: "Manage atomic Step-Ledger execution contracts with hard verification gates, Git checkpoints, bugfix reproduction tracking, and isolated sub-session step runner. Lifecycle: init_step | execute_step -> [record_reproduction] -> record_mutation -> record_verification -> complete_step | rollback_step | unblock_step | status. Ephemeral handoff: spawn_ephemeral -> verify_ephemeral -> merge_ephemeral (preview mints a single-use MERGE- token; apply squashes it unstaged and repeats the recorded checks, undoing the merge when one fails, or discard deletes the branch).",
     input: {
       type: "object",
       additionalProperties: false,
@@ -18889,6 +19085,10 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
           type: "boolean",
           description: "merge_ephemeral apply: land a branch without an approved review. Only when the user asked for it; recorded on the step."
         },
+        allowFailedCheck: {
+          type: "boolean",
+          description: "merge_ephemeral apply: keep the merge although its checks failed. Only when the user asked for it; recorded on the step."
+        },
         commit: {
           type: "boolean",
           description: "merge_ephemeral apply: commit the squash instead of leaving it unstaged (default false, review-first)"
@@ -18962,6 +19162,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             ...typeof input.allowDirty === "boolean" ? { allowDirty: input.allowDirty } : {},
             ...typeof input.commit === "boolean" ? { commit: input.commit } : {},
             ...input.allowUnreviewed === true ? { allowUnreviewed: true } : {},
+            ...input.allowFailedCheck === true ? { allowFailedCheck: true } : {},
             ...typeof input.cascade === "boolean" ? { cascade: input.cascade } : {},
             ...callerSidMerge ? { sessionID: callerSidMerge } : {}
           });
@@ -25648,7 +25849,7 @@ function createReadEnhancer() {
 }
 
 // src/pantheon/lsp-diagnostics.ts
-import { execFile as execFile6, spawn } from "node:child_process";
+import { execFile as execFile6, spawn as spawn2 } from "node:child_process";
 import { createHash as createHash12 } from "node:crypto";
 import { existsSync as existsSync25, mkdirSync as mkdirSync15, readFileSync as readFileSync23 } from "node:fs";
 import { createConnection } from "node:net";
@@ -25889,7 +26090,7 @@ async function queryStdioLspDiagnostics(filePath, options) {
   return new Promise((resolvePromise) => {
     let settled = false;
     let buf = Buffer.alloc(0);
-    const child = spawn(bin, args, {
+    const child = spawn2(bin, args, {
       cwd: options.cwd,
       stdio: ["pipe", "pipe", "ignore"],
       windowsHide: true
@@ -32986,7 +33187,7 @@ function rolePermissionRules(id, permission) {
 import { randomUUID as randomUUID9 } from "node:crypto";
 
 // src/plugins/hook-runner.ts
-import { spawn as spawn2 } from "node:child_process";
+import { spawn as spawn3 } from "node:child_process";
 import path4 from "node:path";
 import { fileURLToPath as fileURLToPath6 } from "node:url";
 var HOOK_TIMEOUT_MS = 15e3;
@@ -33048,7 +33249,7 @@ function runHook(script, payload, opts = {}) {
     };
     let child;
     try {
-      child = spawn2(scriptPath, [], spawnOpts);
+      child = spawn3(scriptPath, [], spawnOpts);
     } catch (err) {
       settle({
         code: 1,

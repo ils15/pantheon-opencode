@@ -140,6 +140,10 @@ Novos jobs em segundo plano desse agente recebem apelidos como `bro-1`, não `he
 - **Trabalho recusado troca de mãos.** Depois que o `@themis` recusa dois reparos do mesmo
   trabalho, ele vai uma vez para um worker que ainda não mexeu nele, com a causa levantada
   antes. Se for recusado de novo, quem decide é você.
+- **A branch de um worker é testada depois de integrada.** O `merge_ephemeral` repete as
+  verificações registradas sobre os arquivos já juntos e desfaz a integração quando uma
+  falha. `PANTHEON_MERGE_CHECK=off` desliga isso, e um comando único, como `npm test`,
+  troca o que é executado.
 - **`ownedFiles` e `forbiddenFiles` são aplicados.** Um worker que edita fora dos
   seus arquivos é recusado, e dois workers não podem ter o mesmo arquivo.
 - **`pantheon_board(action="status")`** devolve `workers` no lugar de `activeJobs`.
