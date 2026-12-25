@@ -103,6 +103,11 @@ test('spawnEphemeralWorker creates disposable worktree, posts #seq board claim/d
     assert.equal(board.messages.length, 2)
     assert.equal(board.messages[0]?.tag, 'claim')
     assert.equal(board.messages[0]?.ephemeral?.role, 'db-migrator')
+    assert.equal(
+      board.messages[0]?.body.includes('Run ephemeral schema slice'),
+      false,
+      'auto-claim body must not leak raw worker objective prompt',
+    )
     assert.equal(board.messages[1]?.tag, 'done')
     assert.equal(board.messages[1]?.replyToSeq, 1)
     assert.equal(board.messages[1]?.ephemeral?.status, 'cleaned')
@@ -750,6 +755,69 @@ test('spawn_ephemeral rejects project agents with mode: primary or name mismatch
     assert.equal(mismatchRes.ok, false)
     assert.match(mismatchRes.error ?? '', /resolve=name-mismatch/)
     assert.equal(createCalls, 0)
+  } finally {
+    rmSync(parent, { recursive: true, force: true })
+  }
+})
+
+test('spawnEphemeralWorker joins coordination thread, forwards replyToSeq, and omits raw objective (#634)', async () => {
+  const parent = mkdtempSync(join(tmpdir(), 'pantheon-eph-634-'))
+  const repoDir = join(parent, 'repo')
+  try {
+    initGitRepo(repoDir)
+    const sessionDomain = {
+      create: async () => ({ id: 'ses-634' }),
+      prompt: async () => ({ ok: true }),
+      remove: async () => ({}),
+    }
+
+    const { appendBoardMessage } = await import('../../src/pantheon/board-messages.ts')
+    const coordMsg = await appendBoardMessage(repoDir, {
+      channel: 'swarm',
+      threadId: 'tw2-e2e',
+      goal: 'teamwork-e2e-r2',
+      from: 'zeus',
+      to: ['brontes'],
+      tag: 'handoff',
+      body: 'Start round 2',
+    })
+
+    const res = await spawnEphemeralWorker({
+      sessionDomain,
+      cwd: repoDir,
+      stepKey: 'tw2-status',
+      role: 'status-worker',
+      objective: 'SECRET_PROMPT_LINE_SHOULD_NOT_APPEAR_ON_BOARD',
+      threadId: 'tw2-e2e',
+      goal: 'teamwork-e2e-r2',
+      workstream: 'status-slice',
+      replyToSeq: coordMsg.seq,
+      isolateWorktree: false,
+    })
+    assert.ok(res.claimSeq, 'auto-claim message must be posted')
+
+    const fallbackRes = await spawnEphemeralWorker({
+      sessionDomain,
+      cwd: repoDir,
+      stepKey: 'tw2-docs',
+      role: 'docs-worker',
+      objective: 'ANOTHER_RAW_PROMPT',
+      goal: 'teamwork-e2e-r2',
+      isolateWorktree: false,
+    })
+    assert.ok(fallbackRes.claimSeq, 'fallback auto-claim message must be posted')
+
+    const board = readBoardMessages(repoDir, { since: 0 })
+    const claim1 = board.messages.find((m) => m.stepKey === 'tw2-status' && m.tag === 'claim')
+    const claim2 = board.messages.find((m) => m.stepKey === 'tw2-docs' && m.tag === 'claim')
+    assert.ok(claim1)
+    assert.ok(claim2)
+    assert.equal(claim1.threadId, 'tw2-e2e')
+    assert.equal(claim1.replyToSeq, coordMsg.seq)
+    assert.equal(claim1.body.includes('SECRET_PROMPT_LINE_SHOULD_NOT_APPEAR_ON_BOARD'), false)
+    assert.equal(claim1.body.includes('[status-slice]'), true)
+    assert.equal(claim2.threadId, 'teamwork-e2e-r2')
+    assert.equal(claim2.body.includes('ANOTHER_RAW_PROMPT'), false)
   } finally {
     rmSync(parent, { recursive: true, force: true })
   }

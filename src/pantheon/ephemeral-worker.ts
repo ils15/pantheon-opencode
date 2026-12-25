@@ -161,6 +161,7 @@ export interface SpawnEphemeralWorkerInput {
   readonly parentSessionID?: string
   readonly extraContext?: string
   readonly threadId?: string
+  readonly replyToSeq?: number
   readonly goal?: string
   readonly workstream?: string
   readonly maxTurns?: number
@@ -536,7 +537,7 @@ export async function spawnEphemeralWorker(
   }
 
   const workerId = `eph-${role}-${Date.now()}`
-  const threadId = input.threadId?.trim() || input.stepKey
+  const threadId = input.threadId?.trim() || input.goal?.trim() || input.stepKey
   const bus = getSharedBus()
   const rawRecipients = Array.isArray(input.to)
     ? input.to.map((entry) => entry.trim().replace(/^@/, '').toLowerCase()).filter(Boolean)
@@ -610,15 +611,11 @@ export async function spawnEphemeralWorker(
       }
     }
 
-    const claimSummary =
-      input.objective
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .find((line) => line.length > 0) ?? ''
-    const boundedClaimSummary =
-      claimSummary.length > 200 ? `${claimSummary.slice(0, 197)}...` : claimSummary
+    const claimLabel = input.workstream?.trim() ?? ''
+    const boundedClaimLabel =
+      claimLabel.length > 120 ? `${claimLabel.slice(0, 117)}...` : claimLabel
     const claimRecipients = Array.from(new Set([...recipients, DEFAULT_VERIFIER_AGENT]))
-    const replyToSeqRaw = (input as { replyToSeq?: unknown }).replyToSeq
+    const replyToSeqRaw = input.replyToSeq
     const replyToSeq =
       typeof replyToSeqRaw === 'number' && Number.isInteger(replyToSeqRaw) && replyToSeqRaw > 0
         ? replyToSeqRaw
@@ -633,7 +630,7 @@ export async function spawnEphemeralWorker(
       from: role,
       to: claimRecipients,
       tag: 'claim',
-      body: `[claim] Ephemeral worker (${role} on @${baseAgent}) starting step ${input.stepKey}${boundedClaimSummary ? `: ${boundedClaimSummary}` : ''}`,
+      body: `[claim] Ephemeral worker (${role} on @${baseAgent}) starting step ${input.stepKey}${boundedClaimLabel ? ` [${boundedClaimLabel}]` : ''}`,
       ephemeral: {
         role,
         baseAgent,

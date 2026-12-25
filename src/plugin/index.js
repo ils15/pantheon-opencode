@@ -11044,7 +11044,7 @@ async function spawnEphemeralWorker(input) {
     );
   }
   const workerId = `eph-${role}-${Date.now()}`;
-  const threadId = input.threadId?.trim() || input.stepKey;
+  const threadId = input.threadId?.trim() || input.goal?.trim() || input.stepKey;
   const bus = getSharedBus();
   const rawRecipients = Array.isArray(input.to) ? input.to.map((entry) => entry.trim().replace(/^@/, "").toLowerCase()).filter(Boolean) : [];
   const recipients = rawRecipients.length > 0 ? Array.from(new Set(rawRecipients)) : ["zeus"];
@@ -11110,8 +11110,8 @@ async function spawnEphemeralWorker(input) {
         baseHead = void 0;
       }
     }
-    const claimSummary = input.objective.split(/\r?\n/).map((line) => line.trim()).find((line) => line.length > 0) ?? "";
-    const boundedClaimSummary = claimSummary.length > 200 ? `${claimSummary.slice(0, 197)}...` : claimSummary;
+    const claimLabel = input.workstream?.trim() ?? "";
+    const boundedClaimLabel = claimLabel.length > 120 ? `${claimLabel.slice(0, 117)}...` : claimLabel;
     const claimRecipients = Array.from(/* @__PURE__ */ new Set([...recipients, DEFAULT_VERIFIER_AGENT]));
     const replyToSeqRaw = input.replyToSeq;
     const replyToSeq = typeof replyToSeqRaw === "number" && Number.isInteger(replyToSeqRaw) && replyToSeqRaw > 0 ? replyToSeqRaw : void 0;
@@ -11125,7 +11125,7 @@ async function spawnEphemeralWorker(input) {
       from: role,
       to: claimRecipients,
       tag: "claim",
-      body: `[claim] Ephemeral worker (${role} on @${baseAgent}) starting step ${input.stepKey}${boundedClaimSummary ? `: ${boundedClaimSummary}` : ""}`,
+      body: `[claim] Ephemeral worker (${role} on @${baseAgent}) starting step ${input.stepKey}${boundedClaimLabel ? ` [${boundedClaimLabel}]` : ""}`,
       ephemeral: {
         role,
         baseAgent,
@@ -19256,6 +19256,22 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
           items: { type: "string" },
           description: 'Optional recipient handles for spawn_ephemeral final [done]/[blocker] handoff (default ["zeus"], e.g. ["themis"])'
         },
+        threadId: {
+          type: "string",
+          description: "Optional coordination board threadId for spawn_ephemeral claim/[done] messages (defaults to goal, then stepKey)"
+        },
+        replyToSeq: {
+          type: "number",
+          description: "Optional board message #seq that the spawn_ephemeral auto-claim replies to"
+        },
+        goal: {
+          type: "string",
+          description: "Optional coordination goal slug/label for spawn_ephemeral board messages"
+        },
+        workstream: {
+          type: "string",
+          description: "Optional structured workstream label shown in the spawn_ephemeral auto-claim message (avoids leaking raw objective text)"
+        },
         extraContext: {
           type: "string",
           description: "Optional bounded context for isolated execute_step sub-session"
@@ -19594,7 +19610,11 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             } : {},
             ...typeof input.autoVerify === "boolean" ? { autoVerify: input.autoVerify } : {},
             ...typeof input.verifierAgent === "string" && input.verifierAgent.trim() ? { verifierAgent: input.verifierAgent.trim() } : {},
-            ...Array.isArray(input.to) ? { to: input.to.filter((entry) => typeof entry === "string") } : {}
+            ...Array.isArray(input.to) ? { to: input.to.filter((entry) => typeof entry === "string") } : {},
+            ...typeof input.threadId === "string" && input.threadId.trim() ? { threadId: input.threadId.trim() } : {},
+            ...typeof input.replyToSeq === "number" && Number.isInteger(input.replyToSeq) && input.replyToSeq > 0 ? { replyToSeq: input.replyToSeq } : {},
+            ...typeof input.goal === "string" && input.goal.trim() ? { goal: input.goal.trim() } : {},
+            ...typeof input.workstream === "string" && input.workstream.trim() ? { workstream: input.workstream.trim() } : {}
           });
           return jsonResult4(ephOut);
         }
