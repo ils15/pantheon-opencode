@@ -39,6 +39,10 @@ with zero external Python dependency, automatically available in any workspace v
   [Ephemeral branch merge](#ephemeral-branch-merge)),
   `pantheon_review_verdict` (typed `@themis` verdict + bounded `ctx.session.synthetic` remediation),
   `pantheon_deepwork`, `pantheon_agent_forge` (including `detect_stack`), and `pantheon_skill_search`.
+- **Pull request feedback:** `pantheon_pr_feedback` reads the failing checks and open comments of a
+  GitHub pull request through your own `gh` login and says which agent fixes each part. It cuts each
+  log to the lines that explain the failure, keeps comments from outside the repository apart, and
+  only reads. Pushing and replying still wait for your yes.
 - **Editing, LSP diagnostics, telemetry & routing:** `hashline_edit` (workspace-confined
   relative paths + post-edit TypeScript/Pyright/stdio + pooled TCP LSP proxy via `PANTHEON_LSP_TCP_ENDPOINTS`),
   `todowrite`/`todoread`, `pantheon_cost`, `pantheon_model`, and `pantheon_local_decision` (Zeus-only advisory selector).

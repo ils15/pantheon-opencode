@@ -621,6 +621,7 @@ export const NATIVE_TOOL_GROUPS: readonly NativeToolGroup[] = Object.freeze([
       'pantheon_agent_forge',
       'pantheon_local_decision',
       'pantheon_review_verdict',
+      'pantheon_pr_feedback',
       'pantheon_worktree',
       'pantheon_strategy',
       'pantheon_board',
