@@ -1,0 +1,16 @@
+---
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro'
+import Home from '../components/Home.astro'
+import { text } from '../components/home-text.ts'
+---
+
+<StarlightPage
+  frontmatter={{
+    title: text.en.title,
+    description: text.en.description,
+    template: 'splash',
+    hero: { title: text.en.title },
+  }}
+>
+  <Home lang="en" />
+</StarlightPage>

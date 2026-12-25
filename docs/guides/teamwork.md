@@ -1,0 +1,49 @@
+# Put a team on it
+
+`/pantheon-teamwork` takes one goal, splits it into parts that do not touch each other, and puts up to four agents on them at the same time.
+
+```text
+/pantheon-teamwork Translate the settings screens. Each screen in src/screens/settings/ is independent. Done when no text is left in the code and the tests pass.
+```
+
+## What happens
+
+1. **Questions first.** If the goal is unclear, you answer before anything starts.
+2. **The plan.** Each part has an owner, its files and its proof. You approve it.
+3. **The work.** Each agent works in [its own copy](../concepts/parallel.md) of the project.
+4. **The review.** Whoever wrote a part does not approve it.
+5. **The merge.** One part at a time, with the tests again after each one.
+
+## Follow the team
+
+In `/pantheon-cockpit`, the **Team** page shows who is doing what, for how long and at what cost.
+
+![Team page of the dashboard](../assets/screens/terminal-team.png)
+
+*Pantheon's screen, drawn with sample data.*
+
+Press `t` to see the order between the parts, and `o` to open an agent's conversation.
+
+## Good goals and bad goals
+
+| Works well | Works badly |
+|---|---|
+| Twelve screens with the same change | One screen with twelve changes |
+| Tests for modules that do not depend on each other | Rewriting the center of the system |
+| A route and a screen, once the format between them is settled | A route and a screen, with the format still open |
+
+If the goal has no parts that can run apart, Pantheon says so and uses one agent.
+
+## Change how many work at once
+
+The default is four. For fewer or more, set it before opening OpenCode:
+
+```bash
+export PANTHEON_MAX_WORKERS=2
+```
+
+More agents spend faster, and do not always finish earlier: someone still has to review and merge everything.
+
+## Deepwork or team?
+
+Both use the same kind of plan. Use [a project in phases](big-project.md) when one step depends on another. Use the team when the parts are independent.

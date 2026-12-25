@@ -1,34 +1,13 @@
-# Exemplo: CLI Repo Health
+# Example: Repo Health
 
-Este exemplo demonstra uma ferramenta de linha de comando simples, rápida e testável em TypeScript/Node.js, construída seguindo a filosofia de **fast-path execution** dos agentes `@talos` e `@brontes` do Pantheon.
+A small terminal program that gives a project a score from 0 to 100. The wiki uses it in [Your first task](https://github.com/ils15/pantheon-opencode/blob/main/docs/start/first-task.md).
 
----
-
-## ⚡ Como Funciona
-
-A ferramenta inspeciona o repositório atual e gera um diagnóstico de saúde com pontuação de 0 a 100, verificando:
-* Estado limpo do Git (arquivos não comitados)
-* Presença de `package.json` com script `test`
-* Presença de documentação `README.md`
-
----
-
-## 🚀 Como Executar
-
-### 1. Rodar os Testes
+It looks at three things: whether Git has uncommitted files, whether `package.json` has a `test` script and whether there is a `README.md`.
 
 ```bash
-node --test tests/cli.test.mjs
-```
-
-### 2. Executar a CLI
-
-```bash
+npm test
 node bin/repo-health.mjs
-```
-
-Ou formato JSON:
-
-```bash
 node bin/repo-health.mjs --json
 ```
+
+There is nothing to install.

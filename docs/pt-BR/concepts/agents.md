@@ -1,0 +1,59 @@
+# Os oito agentes
+
+Cada agente tem um papel e um limite. O limite é uma regra no OpenCode: ele recusa a ação e nem mostra a ferramenta ao agente.
+
+## Quem coordena
+
+**`@zeus`** recebe seus pedidos, escolhe quem faz e mostra o resultado. Não escreve código e não roda comandos. Só grava planos e notas em `.pantheon/`.
+
+**`@athena`** planeja. Lê o projeto e devolve etapas, riscos e como conferir cada uma. Não escreve nada.
+
+## Quem constrói
+
+**`@brontes`** cuida de servidor, APIs, scripts e infraestrutura, em TypeScript, Python, Go, Rust ou Java.
+
+**`@aphrodite`** cuida de telas: componentes, estilo, celular e acessibilidade. Também usa imagens como referência.
+
+**`@demeter`** cuida de dados: tabelas, migrações, consultas lentas.
+
+## Quem confere e procura
+
+**`@themis`** revisa. Roda testes, linters e verificações de segurança, mas não altera seus arquivos nem o histórico do Git.
+
+**`@apollo`** procura. Lê muitos arquivos de uma vez e responde com o caminho e a linha. Não edita e não roda comandos.
+
+## Quem registra
+
+**`@iris`** cuida do Git e do GitHub: commits, pull requests, versões. Também guarda decisões do projeto. Roda só `git`, `gh` e comandos de leitura.
+
+## Trabalhadores temporários
+
+Para partes que podem andar sozinhas, `@zeus` abre trabalhadores de uma tarefa só. Cada um recebe uma cópia separada do projeto e some quando termina.
+
+| Trabalhador | Para quê |
+|---|---|
+| `hotfix` | Um conserto pequeno e isolado. |
+| `infra-ci` | Docker, CI e publicação. |
+| `ai-pipeline` | Código que usa modelos de IA. |
+| `observability` | Registros, métricas e rastros. |
+| `geospatial` | Mapas e dados geográficos. |
+| `memory-adr` | Procurar ou registrar uma decisão. |
+| `memory-consolidate` | Juntar memórias repetidas. |
+| `challenger` | Tentar provar que um plano está errado. Não muda nada. |
+| `tracer` | Achar a causa de um defeito. Não muda nada. |
+
+## Mudar um limite
+
+Suas `permissions` no `opencode.json` valem mais que as do Pantheon. Este exemplo deixa `@iris` rodar comandos do npm:
+
+```json
+{
+  "agents": {
+    "iris": {
+      "permissions": [{ "action": "shell", "resource": "npm *", "effect": "allow" }]
+    }
+  }
+}
+```
+
+A tabela completa está em [Agentes e permissões](../reference/agents.md).

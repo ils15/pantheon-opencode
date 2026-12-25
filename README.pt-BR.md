@@ -1,137 +1,66 @@
-![Pantheon — Orquestração Multiagente para o OpenCode](docs/assets/brand/pantheon-banner.png)
+![Pantheon para OpenCode](docs/assets/brand/pantheon-banner.png)
 
 # Pantheon
 
-> **Código com múltiplos agentes, sem complicação.**
+O Pantheon é um plugin do [OpenCode](https://opencode.ai/) com 8 agentes especializados. Você faz um pedido, ele escolhe quem planeja, quem escreve e quem revisa, e traz até você só o que precisa da sua decisão.
 
-**Um plugin de orquestração multiagente para o OpenCode** que leva um pedido do plano até o código testado e revisado com 8 papéis especializados, TDD obrigatório e portões explícitos de aprovação humana — sem abrir mão do controle do repositório.
+[Wiki](https://ils15.github.io/pantheon-opencode/) · [English](README.md) · [Novidades](CHANGELOG.md) · [Licença MIT](LICENSE)
 
-[English](README.md) · [Portal de Docs](https://ils15.github.io/pantheon-opencode/pt-BR/) · [Glossário](docs/pt-BR/reference/glossary.md) · [Repositório](https://github.com/ils15/pantheon-opencode) · [Licença MIT](LICENSE)
+![Painel no terminal: o que precisa de você, quem está trabalhando e quantas etapas estão prontas](docs/assets/screens/terminal-overview.pt-BR.png)
 
-[![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-blue)](LICENSE)
-[![Node](https://img.shields.io/badge/node-%E2%89%A526.3.0-339933)](package.json)
-[![OpenCode](https://img.shields.io/badge/opencode-2.x-black)](https://opencode.ai/)
-[![Docs](https://img.shields.io/badge/docs-portal-indigo)](https://ils15.github.io/pantheon-opencode/pt-BR/)
+## Comece
 
----
+Você precisa do OpenCode 2.x e do Node.js 26.3 ou mais novo.
 
-## 1. O que é o Pantheon?
-
-O Pantheon é um plugin nativo para o **OpenCode 2.x** (TUI no terminal e OpenCode Desktop). Em vez de pedir a um único prompt sobrecarregado que planeje, escreva, teste e revise tudo ao mesmo tempo, o Pantheon coordena uma equipe com papéis bem definidos, checagens de segurança integradas e painéis visuais ao vivo.
-
-## 2. Que problema ele resolve?
-
-Quando um único agente de IA planeja, edita, roda testes e declara que terminou na mesma janela de contexto, testes são pulados, regressões passam despercebidas e mudanças ficam difíceis de auditar. O Pantheon separa **planejamento**, **implementação** e **auditoria independente** para que nada seja concluído sem provas reais e sua aprovação.
-
-## 3. Por que usar? (Agente Único vs. Equipe Orquestrada)
-
-| Dimensão | Agente Único | Equipe Orquestrada Pantheon |
-|---|---|---|
-| **Contexto & Foco** | Um único prompt acumula arquitetura, código e logs até estourar. | Cada especialista recebe um escopo delimitado; exploradores leem sem editar. |
-| **Qualidade & Testes** | Costuma pular testes ou alterar asserções para passar. | Construtor escreve testes que falham primeiro (TDD); Revisora audita em modo leitura. |
-| **Controle & Segurança** | Edições soltas e suposições silenciosas. | Portões interativos (`question`), Filtro de Risco (J1) e pontos de restauração no Git. |
-| **Visibilidade** | Apenas histórico linear do chat. | Painel ao vivo no terminal e janela no Desktop, com o que precisa de você sempre no topo. |
-| **Edições Pequenas** | Rápido para ajustes de 1 arquivo. | Ajustes simples e claros pulam o planejamento automaticamente e verificam em segundos. |
-
-## 4. Como funciona?
-
-```mermaid
-flowchart LR
-    Voce(["👤 Você"]) -->|"Pedido"| Coord["⚡ Coordenador (Zeus)"]
-    Coord -->|"Claro e delimitado"| Build["🛠️ Construtor (Brontes)"]
-    Coord -->|"Tarefa complexa"| Plan["🏛️ Arquiteta (Athena)"]
-    Plan -->|"Pesquisa somente leitura"| Explore["🔍 Explorador (Apollo)"]
-    Plan -.->|"Portão de aprovação"| Voce
-    Coord -->|"Frentes em paralelo"| Build
-    Build -->|"Auditoria independente"| Review["⚖️ Revisora (Themis)"]
-    Review -->|"Entrega verificada"| Voce
+```bash
+opencode plugin add pantheon-opencode
+opencode
 ```
 
-### Os 8 Papéis Canônicos
-
-| Papel (Agente) | Responsabilidade |
-|---|---|
-| **Coordenador (`@zeus`)** | Roteia o trabalho por risco e escopo, abre portões de aprovação e entrega resultados verificados. |
-| **Arquiteta (`@athena`)** | Desenha planos em fases, grafos de dependências e critérios de aceite. |
-| **Explorador (`@apollo`)** | Batedor somente leitura que mapeia arquivos e fluxos sem alterar o código. |
-| **Construtor (`@brontes`)** | Implementa backend, APIs e infraestrutura em TDD (`RED → GREEN → REFACTOR`). |
-| **UI/UX (`@aphrodite`)** | Constrói componentes visuais acessíveis, layouts e estilos. |
-| **Dados (`@demeter`)** | Cuida de schemas de banco, migrações, queries e pipelines de dados. |
-| **Custódia (`@iris`)** | Gerencia fluxos no GitHub, releases e memória persistente do projeto. |
-| **Revisora (`@themis`)** | Auditora independente somente leitura que verifica testes, lint e segurança. |
-
-> Precisa de ajuda paralela temporária? O Pantheon também cria subagentes temporários de tarefa única em worktrees Git isoladas (compartilhando `.pantheon/memory` por padrão; use `PANTHEON_ISOLATE_WORKTREE_MEMORY=1` para isolar).
-
-[Modelos por agente](docs/ROUTE-VALIDATION.md) — escolha um por agente em `/pantheon-settings` ou no seu `opencode.json`; `opencode models` lista o que o seu host oferece. Cada projeto pode escolher IDs novos sem atualizar o Pantheon.
-
-### Telas
-
-**No terminal**, uma barra lateral mostra contexto, custo, a equipe e suas tarefas enquanto você trabalha. `/pantheon-cockpit` abre um painel completo com três páginas:
-
-- **Visão geral:** o que precisa de você, quem está trabalhando, o progresso e os documentos recentes.
-- **Equipe:** cada subagente com sua tarefa, tempo e custo, além das mensagens que eles trocam.
-- **Etapas:** o que está pronto, em andamento, bloqueado ou na fila. A tecla `v` abre o diagnóstico.
-
-![Painel do terminal, página Visão geral](docs/assets/screens/terminal-overview.pt-BR.png)
-
-**No OpenCode Desktop**, o botão **Pantheon** abre as mesmas informações em seis abas: Visão geral, Subagentes, Etapas, Mensagens, Documentos e Ajustes. O que espera sua aprovação fica sempre no topo.
-
-![Janela do Desktop, aba Visão geral](docs/assets/screens/desktop-overview.pt-BR.png)
-
-Planos, relatórios e decisões abrem com `/pantheon-artifacts`, tarefas com `/pantheon-todo` e preferências com `/pantheon-settings`, cuja aba **Sobre** lista o toolset nativo. Mais imagens e todas as teclas estão em [Configurações & TUI](docs/pt-BR/SETTINGS.md); os detalhes técnicos do Desktop estão em [Platforms](docs/PLATFORMS.md) (em inglês).
-
-## 5. Como começar (3 passos)
-
-Requisitos: [OpenCode](https://opencode.ai/docs/) **2.x** e Node.js **≥ 26.3.0** ([compatibilidade](docs/pt-BR/COMPATIBILITY.md)).
-
-1. **Instale como plugin nativo do OpenCode** (zero arquivos copiados, funciona em qualquer pasta):
-   ```bash
-   opencode plugin add pantheon-opencode
-   ```
-2. **Inicie o OpenCode** (atualizações usam `opencode plugin update pantheon-opencode` ou `/pantheon-settings` → **Atualizações**):
-   ```bash
-   opencode
-   ```
-3. **Despache sua primeira tarefa** no chat:
-   ```text
-   @zeus Adicione exportação CSV ao endpoint de relatórios com testes unitários
-   /pantheon-deepwork "Implemente o fluxo de autenticação OAuth2 PKCE"
-   ```
-
-> **Primeira vez com os termos do Pantheon?** Leia o [Glossário em Linguagem Simples](docs/pt-BR/reference/glossary.md) — ele traduz cada termo da interface (Deepwork, Etapas, Mensagens, Documentos, Filtro de Risco) para português direto.
-
----
-
-## Estrutura
+Depois, no chat:
 
 ```text
-src/agents/       8 definições canônicas de agentes (roster.json + build-roster)
-src/pantheon/     tools nativas TypeScript, Especialistas Sob Medida, Etapas, memória FTS5, codemap
-src/skills/       17 skills carregadas sob demanda
-src/mcp/          ponte MCP nativa em Node.js (pantheon-mcp-server.mjs)
-src/plugins/      plugin do OpenCode + TUI de alta densidade e Cockpit Desktop
-scripts/          build, doctor, test-slice, ferramental de release
-docs/             portal de documentação bilíngue (EN & pt-BR)
-examples/         projetos de referência executáveis
-tests/            suítes de teste em Node e TypeScript
+@zeus Adicione exportação em CSV à rota de relatórios, com teste.
 ```
 
-## Documentação
+O passo a passo, com um projeto de exemplo, está em [Sua primeira tarefa](docs/pt-BR/start/first-task.md).
 
-| Comece por | Aprofunde |
+## O que muda no seu dia
+
+- **Mudança pequena continua pequena.** Um pedido claro vai direto para o agente que faz, sem plano nem reunião.
+- **Trabalho grande vira um plano que você aprova.** `/pantheon-deepwork` divide em etapas, guarda o andamento e continua em outra sessão.
+- **Quem revisa não edita.** `@themis` lê a mudança e roda os testes, mas o OpenCode recusa qualquer edição dela.
+- **Trabalho em paralelo sem atropelo.** Até quatro agentes ao mesmo tempo, e nunca dois donos do mesmo arquivo.
+- **Você vê o que acontece.** O painel mostra cada agente, a tarefa, o tempo e o custo, no terminal e no Desktop.
+
+## Quem faz o quê
+
+| Agente | Cuida de | Edita código |
+|---|---|:---:|
+| `@zeus` | Seus pedidos, e quem faz cada um | não |
+| `@athena` | Planos e arquitetura | não |
+| `@apollo` | Achar coisas no código | não |
+| `@brontes` | Servidor, terminal e infraestrutura | sim |
+| `@aphrodite` | Telas e acessibilidade | sim |
+| `@demeter` | Banco de dados e migrações | sim |
+| `@themis` | Revisão, testes e segurança | não |
+| `@iris` | Git, versões e notas do projeto | não |
+
+## Quanto custa em contexto
+
+Na 2.13, ler quatro arquivos por inteiro gasta 46% menos tokens de entrada que na 2.12: de 127.915 para 68.655. Medido no OpenCode 2.6.7 com um modelo simulado, que mostra o que é enviado e não a qualidade das respostas. O teste e os números por agente estão em [Resultados medidos](docs/pt-BR/gains/measured.md).
+
+## Para saber mais
+
+| Você quer | Leia |
 |---|---|
-| [Portal de docs](https://ils15.github.io/pantheon-opencode/pt-BR/) | [Arquitetura](docs/pt-BR/ARCHITECTURE.md) |
-| [Glossário em Linguagem Simples](docs/pt-BR/reference/glossary.md) | [Visão geral e roteamento](docs/OVERVIEW.md) |
-| [Início rápido](docs/pt-BR/QUICKSTART.md) | [Modos de execução](docs/guides/execution-modes.md) |
-| [Instalação](docs/pt-BR/INSTALLATION.md) | [Matriz de capacidade dos agentes](docs/pt-BR/AGENT-CAPABILITY-MATRIX.md) |
-| [Primeiro projeto ponta a ponta](docs/pt-BR/guides/first-project.md) | [Permissões, gates e delegação](docs/PERMISSIONS-QUALITY-DELEGATION.md) |
-| [Configurações, comandos e telas](docs/pt-BR/SETTINGS.md) | [Documentos (`/pantheon-artifacts`)](docs/pt-BR/ARTIFACTS.md) |
-| [Livro de Receitas (Cookbook)](docs/pt-BR/guides/cookbook.md) | [Destaques de versões](docs/releases/highlights.md) |
-| [Usar a partir de um agente externo](docs/pt-BR/guides/external-agents.md) | [Integração com Hermes Agent](docs/guides/hermes-integration.md) |
-| [CHANGELOG](CHANGELOG.md) | [Como Contribuir](CONTRIBUTING.md) |
+| Instalar, atualizar ou remover | [Instalar](docs/pt-BR/start/install.md) e [Atualizar](docs/pt-BR/help/upgrade.md) |
+| Entender como funciona | [O caminho de um pedido](docs/pt-BR/concepts/request-path.md) |
+| Conduzir um trabalho em fases | [Um projeto em fases](docs/pt-BR/guides/big-project.md) |
+| Conhecer telas, comandos e teclas | [Terminal](docs/pt-BR/screens/terminal.md) e [Comandos e teclas](docs/pt-BR/reference/commands.md) |
+| Escolher modelos e limitar o gasto | [Modelos e custo](docs/pt-BR/guides/models-and-cost.md) |
+| Resolver um problema | [Problemas comuns](docs/pt-BR/help/problems.md) |
+| Copiar pedidos prontos | [Receitas](docs/pt-BR/guides/cookbook.md) |
+| Contribuir | [CONTRIBUTING](CONTRIBUTING.md) |
 
-Exemplos executáveis: [dashboard SaaS](examples/saas-dashboard/) e [CLI de saúde do repositório](examples/cli-tool/).
-
-## Licença
-
-MIT — veja [LICENSE](LICENSE). Citação via DOI de conceito Zenodo [10.5281/zenodo.22650136](https://doi.org/10.5281/zenodo.22650136) ([CITATION.cff](CITATION.cff)).
+Para citar o projeto, use o DOI [10.5281/zenodo.22650136](https://doi.org/10.5281/zenodo.22650136).

@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 500" width="520" height="500" role="img" aria-label="Trabalho em paralelo"><style>
+:root{--bg:#f7f6fd;--card:#fff;--line:#cfcee4;--text:#0b1020;--soft:#59607f;--gold:#b45309;--goldbg:#fff4d6}
+@media (prefers-color-scheme:dark){:root{--bg:#121830;--card:#1c2340;--line:#3d4675;--text:#f5f3ff;--soft:#a3a7c4;--gold:#fbbf24;--goldbg:#2b2410}}
+.bg{fill:var(--bg)}.card{fill:var(--card);stroke:var(--line);stroke-width:1.5}.you{fill:var(--goldbg);stroke:var(--gold);stroke-width:1.5}
+.dash{fill:none;stroke:var(--line);stroke-width:1.5;stroke-dasharray:5 5}
+text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;fill:var(--text);font-size:16px;text-anchor:middle}
+.b{font-weight:650}.s{font-size:14px;fill:var(--soft)}.g{fill:var(--gold);font-weight:650}.l{text-anchor:start}
+.a{fill:none;stroke:var(--soft);stroke-width:1.8;marker-end:url(#m)}.arrow{fill:var(--soft)}
+</style><defs><marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrow" d="M0 0 10 5 0 10z"/></marker></defs>
+<rect class="bg" width="520" height="500" rx="14"/>
+<rect class="card" x="170" y="20" width="180" height="56" rx="10"/>
+<text x="260" y="44" class="b">@zeus</text>
+<text x="260" y="64" class="s">divide o trabalho</text>
+<rect class="dash" x="15" y="108" width="490" height="112" rx="12"/>
+<text x="260" y="132" class="s">cada um na sua cópia do projeto</text>
+<rect class="card" x="30" y="146" width="140" height="56" rx="10"/>
+<text x="100" y="170" class="b">@brontes</text>
+<text x="100" y="190" class="s">a API</text>
+<rect class="card" x="190" y="146" width="140" height="56" rx="10"/>
+<text x="260" y="170" class="b">@aphrodite</text>
+<text x="260" y="190" class="s">a tela</text>
+<rect class="card" x="350" y="146" width="140" height="56" rx="10"/>
+<text x="420" y="170" class="b">@demeter</text>
+<text x="420" y="190" class="s">a tabela</text>
+<path class="a" d="M210 76C210 96 100 92 100 144"/>
+<path class="a" d="M260 76V108"/>
+<path class="a" d="M310 76C310 96 420 92 420 144"/>
+<path class="a" d="M100 202C100 246 180 240 206 254"/>
+<path class="a" d="M260 202V254"/>
+<path class="a" d="M420 202C420 246 340 240 314 254"/>
+<rect class="card" x="170" y="256" width="180" height="56" rx="10"/>
+<text x="260" y="280" class="b">@themis</text>
+<text x="260" y="300" class="s">revisa cada branch</text>
+<path class="a" d="M260 312V340"/>
+<rect class="card" x="110" y="342" width="300" height="56" rx="10"/>
+<text x="260" y="366" class="b">Junta uma por vez</text>
+<text x="260" y="386" class="s">e os testes rodam de novo a cada uma</text>
+<path class="a" d="M260 398V424"/>
+<rect class="you" x="170" y="426" width="180" height="38" rx="10"/>
+<text x="260" y="451" class="b">Seu projeto</text>
+<text x="260" y="486" class="s">se um teste falha, a junção é desfeita</text>
+</svg>

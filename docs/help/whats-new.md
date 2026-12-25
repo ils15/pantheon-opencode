@@ -1,0 +1,17 @@
+# What's new
+
+## 2.13
+
+- **A calmer dashboard.** It opens on what needs you. The rest comes after.
+- **Limits that hold.** At most four agents at once, one owner per file and an alert when someone goes quiet.
+- **Less text per message.** The specialists carry from 20% to 51% less, and a file is read in one go. See [the numbers](../gains/measured.md).
+- **Roles that hold.** Who coordinates does not edit your code, and only the agent you talk to asks you.
+- **Done means proven.** A step needs proof, and every goal needs a step.
+- **Reserve models.** If the provider goes down, the work can [go on with another](../guides/models-and-cost.md). Off by default.
+- **Pull requests.** Pantheon reads the failures and the comments and hands each one to the right agent.
+
+Some commands left, because OpenCode already does the same. See [Upgrade](upgrade.md).
+
+## 2.12 and older
+
+The detailed list of every version is in the [CHANGELOG](https://github.com/ils15/pantheon-opencode/blob/main/CHANGELOG.md), and the packages are on the [releases page](https://github.com/ils15/pantheon-opencode/releases).

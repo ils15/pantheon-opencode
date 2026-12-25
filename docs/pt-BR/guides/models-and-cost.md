@@ -1,0 +1,83 @@
+# Modelos e custo
+
+O Pantheon não vende nem inclui modelos. Cada agente usa o que você escolher no OpenCode, e a conta vem do provedor.
+
+## Escolha um modelo para cada agente
+
+Em `/pantheon-settings` → **Modelos**, cada agente tem uma linha. Uma linha vazia usa o modelo da conversa.
+
+Para usar um modelo fora da lista, escreva em `.pantheon/active-preset.json`:
+
+```json
+{
+  "version": 1,
+  "overrides": {
+    "agents": {
+      "zeus": { "model": "provider-a/large", "variant": "medium" },
+      "apollo": { "model": "provider-a/small" },
+      "themis": { "model": "provider-b/large" }
+    }
+  }
+}
+```
+
+Os nomes acima são exemplos. `opencode models` lista os de verdade.
+
+## Onde um modelo melhor compensa
+
+| Agente | Sugestão |
+|---|---|
+| `@zeus`, `@athena` | Um modelo forte. Uma decisão ruim aqui estraga tudo o que vem depois. |
+| `@themis` | Um modelo **diferente** do que escreve. O mesmo modelo tende a repetir o mesmo erro. |
+| `@brontes`, `@aphrodite`, `@demeter` | Um bom modelo de código. É aqui que fica a maior parte do uso. |
+| `@apollo`, `@iris` | Um barato. Buscar e escrever commits pedem pouco. |
+
+São sugestões, não medições.
+
+## Veja quanto gastou
+
+```text
+@zeus Quanto gastamos nos últimos 7 dias, por agente?
+```
+
+O número vem do banco que o OpenCode guarda no seu computador. Se o provedor não informa o preço, a linha mostra `—` e o total avisa que é parcial.
+
+No painel, o custo da conversa atual aparece na primeira página.
+
+## Defina um teto
+
+```bash
+export PANTHEON_MAX_MISSION_COST_USD=5
+```
+
+Acima dele, nenhum agente novo começa. Os que já estão trabalhando terminam.
+
+## Tenha um reserva
+
+Se o provedor cair ou sua cota acabar, o Pantheon pode seguir com outro modelo. Vem desligado, porque outro modelo é outra conta. No `opencode.jsonc`:
+
+```json
+{
+  "plugins": [
+    {
+      "package": "pantheon-opencode",
+      "options": {
+        "fallback_models": {
+          "zeus": ["provider-b/large"],
+          "*": ["provider-b/small"]
+        }
+      }
+    }
+  ]
+}
+```
+
+`*` vale para os agentes sem lista própria. A troca aparece na conversa, e depois de 30 minutos o Pantheon volta para o primeiro modelo.
+
+## Gaste menos
+
+- Para um trabalho pequeno, chame o agente direto em vez de `@zeus`.
+- Comece uma conversa nova para um assunto novo. A antiga é enviada de novo a cada mensagem.
+- Não divida trabalho pequeno entre agentes: cada um começa lendo.
+
+O que já foi medido está em [Resultados medidos](../gains/measured.md).

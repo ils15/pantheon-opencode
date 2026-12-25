@@ -12,7 +12,7 @@ const zeusTimeoutRetry = readPrompt('../src/instructions/zeus-timeout-retry.inst
 const subtaskPrompt = readPrompt('../prompts/subtask.prompt.md')
 const returnContract = readPrompt('../src/instructions/agent-return-format.instructions.md')
 const delegationQuality = readPrompt('../docs/PERMISSIONS-QUALITY-DELEGATION.md')
-const readme = readPrompt('../README.md')
+const architecture = readPrompt('../docs/ARCHITECTURE.md')
 // The council dispatch-brief rules moved to the council-agora skill reference (prompt-budget
 // fix). Asserting them there keeps the guarantee while the always-on body stays minimal.
 const councilSynthesis = readPrompt(
@@ -270,7 +270,10 @@ test('delegation complexity uses qualitative routing rather than fixed size thre
     assert.match(delegationQuality, factor)
   }
   assert.doesNotMatch(delegationQuality, /at most 2 files and at most 10 lines/i)
-  assert.match(readme, /handoff brief[\s\S]*qualitative/i)
+  assert.match(
+    architecture,
+    /handoff brief: objective\/result, bounded\s+scope and acceptance criteria/i,
+  )
 })
 
 test('delegated return contracts stay specific to implementation, discovery, planning, and council', () => {

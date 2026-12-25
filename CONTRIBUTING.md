@@ -72,17 +72,23 @@ elsewhere:
 
 Other rules:
 
-- **English is canonical.** Only `README.pt-BR.md` and
-  `docs/UPGRADING.pt-BR.md` are maintained in Portuguese, each with a
-  `<!-- synced-from: <english-file> @ <short-sha> -->` header. Every other page
-  is English-only.
+- **The wiki has two languages.** Its pages are listed in
+  `website/scripts/page-map.mjs`. Each one is `docs/<slug>.md` in English and
+  `docs/pt-BR/<slug>.md` in Portuguese, and a page without both files is not
+  published. Change both in the same pull request. Technical references outside
+  that list are English-only.
 - **Links from `docs/` to repository files** use absolute
   `https://github.com/ils15/pantheon-opencode/blob/main/<path>` URLs, because
   the published site only contains `docs/`. Links between published pages use
   relative paths with a valid anchor.
 - Run `npm run docs:lint` before opening a PR. It checks relative Markdown
   targets, anchors, and links that escape `docs/`.
-- Run `mkdocs build --strict` with the docs virtualenv; it must exit 0.
+- Preview the wiki with `npm ci && npm run dev` in `website/`. The build fails
+  on a broken link, and `node website/scripts/check-reference.mjs` fails when a
+  reference page and the code disagree.
+- The public site changes only when a maintainer runs the **Docs** workflow by
+  hand. A merge or a release tag does not publish it.
+- A pull request that only edits text under `docs/` skips the heavy CI jobs.
 - PRs that add or change a feature, environment variable, or command update the
   README and, when the fact has a designated home, that page too — without
   copying the fact into a second home.
@@ -123,6 +129,9 @@ Coverage is report-only except for the V2 plugin floor described in
   Desktop window, drawn from the interface code with sample data, in English and
   Portuguese (`.pt-BR`). Redraw them when a screen changes, and never present
   them as captures of a live session.
+- `docs/assets/live/` holds screens of a real OpenCode terminal, saved as SVG by
+  `node website/scripts/capture-terminal.mjs`. It needs `tmux`, an `opencode`
+  binary and `npm ci`, and it calls no model.
 - `docs/assets/tui/` holds captures of a live terminal, never retouched. Flows
   that move are recorded from the VHS tapes in the same folder.
 

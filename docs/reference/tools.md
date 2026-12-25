@@ -1,0 +1,53 @@
+# Tools
+
+What Pantheon adds to the tools OpenCode already has. You do not call them: you ask, and the agent uses them. The page helps when one shows up on the screen or in a permission.
+
+## Code
+
+| Tool | What it does |
+|---|---|
+| `ast_search` | Searches by the structure of the code, such as "every call to `fetch`" |
+| `ast_rewrite` | Changes every match at once, and shows it before |
+| `hashline_edit` | Edits lines by a mark, and refuses if the file changed since it was read |
+| `code_index` | Makes an index of the project's functions and files |
+| `code_query` | Searches that index |
+| `code_neighbors` | Says who calls and who is called by a function |
+
+## Memory
+
+| Tool | What it does |
+|---|---|
+| `memory_store` | Saves a fact |
+| `memory_search` | Searches by words |
+| `memory_recall` | Opens one by its name |
+| `memory_list`, `memory_stats` | Lists, and says how much there is |
+| `memory_forget` | Deletes |
+| `memory_link`, `memory_traverse` | Links facts and follows the links |
+| `context_save`, `context_get` | Saves and opens a resume point |
+
+## Coordination
+
+| Tool | What it does |
+|---|---|
+| `pantheon_deepwork` | Creates and updates plans |
+| `pantheon_step_ledger` | Steps, workers, proof, merging and undoing |
+| `pantheon_board` | Messages between agents |
+| `pantheon_review_verdict` | Records the verdict of a review |
+| `pantheon_pr_feedback` | Reads the failures and comments of a pull request |
+| `pantheon_strategy` | Records which ways of working went right |
+
+## The rest
+
+| Tool | What it does |
+|---|---|
+| `pantheon_cost` | Adds up tokens and cost |
+| `pantheon_agent_forge` | Creates, lists and removes agents |
+| `pantheon_skill_search` | Searches for skills |
+| `pantheon_local_decision`, `pantheon_jev_decide` | Help `@zeus` choose. The first is free, the second makes paid calls and needs to be turned on |
+| `pantheon_host_automations` | Hands schedules to OpenCode, when it supports them |
+| `pantheon_bounded_read` | Reads part of a file, when OpenCode allows it |
+| `vision_describe` | Describes a picture |
+
+## Outside OpenCode
+
+`pantheon-mcp --server all` offers part of this to other programs, through MCP. The names and arguments are in the [MCP list](../mcp-tools.md).
