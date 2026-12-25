@@ -104,6 +104,23 @@ Novos jobs em segundo plano desse agente recebem apelidos como `bro-1`, não `he
 - **O arquivo do roteador de decisões passa para a versão 3** na próxima vez que for salvo. Se
   você voltar para a 2.10, ela lê o arquivo como desligado e é preciso configurar de novo.
 
+## O que mudou de comportamento na 2.13
+
+- **Os limites de workers são aplicados.** Até 4 subagentes rodam ao mesmo tempo
+  em uma conversa, e um subagente não abre outro. Use `PANTHEON_MAX_WORKERS`
+  (1 a 32, ou `0` para não limitar) para mudar, e `PANTHEON_MAX_MISSION_COST_USD`
+  para impedir novos acima de um custo.
+- **`ownedFiles` e `forbiddenFiles` são aplicados.** Um worker que edita fora dos
+  seus arquivos é recusado, e dois workers não podem ter o mesmo arquivo.
+- **`pantheon_board(action="status")`** devolve `workers` no lugar de `activeJobs`.
+- **O evento de trabalho parado é `worker:stalled`.** Agendamentos salvos com
+  `swarm:stall:detected` continuam funcionando.
+- **`.pantheon/board/state.json` não é mais gravado.** Você pode apagá-lo.
+- **O painel mudou.** As páginas são Visão geral, Equipe e Etapas; eventos,
+  rastros e auditoria ficam na tecla `v`. Veja [Configurações & TUI](pt-BR/SETTINGS.md).
+
+Os detalhes dos limites estão em [variáveis de ambiente](reference/env-vars.md#parallel-workers) (em inglês).
+
 ## O goal loop saiu (2.11)
 
 O Pantheon não tem mais goal loop próprio nem

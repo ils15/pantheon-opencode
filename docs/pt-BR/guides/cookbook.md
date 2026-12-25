@@ -232,19 +232,21 @@ Omita `effort` se o modelo não tiver variantes. Recarregue a configuração do 
 
 ---
 
-## Receita 13: Observabilidade em Tempo Real no Terminal e Desktop (`/pantheon-cockpit`, `/pantheon-artifacts`, `/pantheon-todo`)
+## Receita 13: Acompanhar o Trabalho ao Vivo (`/pantheon-cockpit`, `/pantheon-artifacts`, `/pantheon-todo`)
 
-**Cenário:** Acompanhar subagentes, portões, Step-Ledger, diagramas Mermaid e progresso do Todo direto na TUI ou no Desktop.
+**Cenário:** ver quem está trabalhando, o que travou e o que precisa de você, sem sair do OpenCode.
 
-![Aba Flightdeck do Pantheon Mission Control Cockpit](../../assets/tui/cockpit-flightdeck.png)
+![Painel do terminal, página Etapas](../../assets/screens/terminal-steps.pt-BR.png)
 
-- **`/pantheon-cockpit`** (ou `/cockpit`) — abre o Mission Control Cockpit em 3 abas na TUI (com fallback `NO_COLOR`/ASCII, toggle **Árvore & Execution Waves**, leitor limitado de `j-telemetry.jsonl`, atalho Deepwork `d` e atalho `c` para limpar alertas resolvidos, `#605`) ou o Cockpit **Psychoscript** de 6 abas no Desktop via `TitlebarItem` `Pantheon` / `ComposerPill`: *Equipe & Fluxo* (com **Execution Waves**), *Mural da Equipe*, *Execuções & Subagentes* (**Lista | Árvore | Cards | Timeline**), *Segurança & Passos* (métricas `j-telemetry.jsonl` e aprovações), *Docs & Planos* (`read-memory-search`), *Config & Custos* (resumo honesto de custos e orçamento). O painel Desktop declara `capabilities = ["network", "server-rpc"]` (nunca `server-write`): `pantheon.bridge` faz RPC multi-workspace (`{ directory }`, unwrap do envelope `{ output }` do v2.6.7) e o endpoint loopback compartilhado `:4747` (`PANTHEON_COCKPIT=1`) fornece fallback somente leitura `GET /snapshot` e `GET /settings` com `?directory=`. Prefs da janela usam o `Store` do host.
-  No Desktop, clique num subagente em **Execuções & Subagentes** para abri-lo, ou use `/pantheon-waiting` para ir ao que precisa de você.
-  - `1 Visão Geral`: velocidade de tokens, medidor de contexto, saúde das superfícies (**Ferramentas & Saúde**), **Docs & Planos** recentes (`[feitos/total]`).
-  - `2 Equipe`: linha do tempo Gantt concorrente e toggle Árvore + **Execution Waves** (`t`), `o` abre o subagente selecionado, `w` o que espera por você, custo por subagente, agrupamento **Objetivos & Frentes** do `Mural da Equipe` (referências `#seq` e badges de workers efêmeros) e fila ranqueada **Precisa da sua atenção** (`decision > failure > review > stuck > quota`; `Enter` para ir ao item, `c` para limpar alertas resolvidos).
-  - `3 Segurança & Passos`: **Resumo das Etapas** (só etapas registradas), resumo limitado de `j-telemetry.jsonl` (J1/J3/J4), estados de **Etapas das Tarefas** (`spawn_ephemeral` e alertas do watchdog no `Mural da Equipe`), stream de eventos cross-process e atalho **`x` (`Exportar Relatório de Execução`)** para `.pantheon/reports/`. Abaixo da dobra, também carrega **Planos Deepwork** somente leitura (atalho `d`; `[feitas/total]`, selos de decisões pendentes e bloqueadas, planos corrompidos sinalizados como estado desconhecido), uma faixa **Cascata / Rastros** (spans persistidos com status `✓`/`✗`, ids curtos de trace/span, durações) e uma seção **Auditoria** (caixa de aprovações somente leitura — aprovar/rejeitar continua no fluxo do chat — mais recibos de política/Jev com hash `✓`/`✗` e vereditos de revisão só com resumo). A fila de atenção ranqueia `decision > failure > review > stuck > quota`; `decision` vem apenas de tags `question`/`deadlock` do board (e de esperas ao vivo de permissão/pergunta), nunca inferida de texto arbitrário.
-- **`/pantheon-artifacts`** (ou `/artifacts`) — leitor **Docs & Planos** (`Plano`, `Relatório`, `Decisão (ADR)`) em tela cheia (`ui.router` `<scrollbox>`) e modal com busca ao vivo `/`, atualização `r`, progresso `[feitos/total]`, tabelas com bordas e diagramas Mermaid Unicode. Abaixo da lista, subseções somente leitura de **Memória** (estatísticas + hits FTS conduzidos pela busca, com vizinhos a 1 salto) e **Playbooks** (excertos provados/candidatos; conteúdo anti-padrão excluído) ficam no visualizador TUI. A aba **Docs & Planos** do Desktop lista artefatos Markdown confinados (`.pantheon/deepwork`, `.pantheon/reports`, `docs/adr`; `.md`/`.markdown`) renderizados com `ui.markdown`, mais busca ao vivo somente leitura `read-memory-search` via RPC `pantheon.bridge`.
-- **`/pantheon-todo`** — abre o painel interativo de **Tarefas** da sessão (ou clique no bloco **Tarefas** da sidebar) com texto quebrado, filtro `f` e atualização ao vivo via `todowrite`.
+1. Rode **`/pantheon-cockpit`** (ou `/cockpit`). No terminal ele abre três páginas (`1 Visão geral`, `2 Equipe`, `3 Etapas`); no OpenCode Desktop, uma janela com seis abas.
+2. Comece por **Precisa de você**, no topo. No terminal, `w` abre o subagente que está esperando; no Desktop, clique nele na lista ou use `/pantheon-waiting`.
+3. Em **Equipe**, `Enter` mostra os detalhes de um subagente e `o` abre a sessão dele. `t` mostra a árvore e a ordem de execução.
+4. Em **Etapas**, uma etapa bloqueada diz o motivo. `d` abre os planos Deepwork.
+5. Se algo parecer errado, `v` abre o diagnóstico (eventos, decisões automáticas, rastros, auditoria) e `x` exporta um relatório para `.pantheon/reports/`.
+
+**`/pantheon-artifacts`** (ou `/artifacts`) abre planos, relatórios e decisões, com `/` para buscar. No terminal ele também busca na memória do projeto; no Desktop a mesma busca usa `read-memory-search`. **`/pantheon-todo`** abre as tarefas da sessão, com `f` para filtrar.
+
+Todas as teclas estão em [Configurações & TUI](../SETTINGS.md#3-painel-e-barra-lateral). Como a janela do Desktop se conecta está em [Platforms](../../PLATFORMS.md#desktop-plugin-contract) (em inglês).
 
 ---
 

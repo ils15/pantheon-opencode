@@ -100,6 +100,23 @@ New background jobs of this agent get aliases such as `bro-1` instead of `her-1`
 - **The decision router file becomes version 3** the next time it is saved. If you go back to
   2.10, it reads that file as disabled and you have to configure the router again.
 
+## Behavior that changed in 2.13
+
+- **Worker limits are enforced.** Up to 4 subagents run at the same time in a
+  conversation, and a subagent cannot open another. Set `PANTHEON_MAX_WORKERS`
+  (1 to 32, or `0` for no limit) to change it, and `PANTHEON_MAX_MISSION_COST_USD`
+  to stop new ones above a cost.
+- **`ownedFiles` and `forbiddenFiles` are enforced.** A worker that edits outside
+  its files is refused, and two workers cannot own the same file.
+- **`pantheon_board(action="status")`** returns `workers` instead of `activeJobs`.
+- **The stall event is `worker:stalled`.** Saved schedules that use
+  `swarm:stall:detected` keep working.
+- **`.pantheon/board/state.json` is no longer written.** You can delete it.
+- **The dashboard changed.** The pages are Overview, Team and Steps, and events,
+  traces and audit are behind `v`. See [Settings & TUI](SETTINGS.md).
+
+Details of the limits are in [environment variables](reference/env-vars.md#parallel-workers).
+
 ## The goal loop is gone (2.11)
 
 Pantheon no longer has its own goal loop or idle todo

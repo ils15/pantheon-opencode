@@ -53,8 +53,9 @@ Pantheon's visual identity unifies the **Terminal TUI**, **OpenCode Desktop Cock
 
 ## 7. Screenshot Capture Standards
 
-- **Desktop GUI validation (Psychoscript):** `npm run docs:screenshots:gui` (`scripts/capture-gui-screenshots.mjs`) is a dry **paper-host** validator: it reads the manifest/export, loads `src/plugins/tui/gui/init.js` with mocked `@opencode/plugin` (`defineWindow`/`defineApp`) and `@opencode/ui` nodes, renders every contribution and tab against a seeded `pantheon.cockpit.v1` fixture, and writes no files. It cannot produce Rune screenshots; the existing PNGs in `docs/assets/gui/` (`cockpit-team.png`, `cockpit-runs.png`, `cockpit-flightdeck.png`, `cockpit-artifacts.png`, `artifact-reader.png`, `artifact-reader-light.png`) are pre-v2.6 artifacts and must be regenerated only during the pending manual **OpenCode Desktop v2.6.0** visual validation.
-- **TUI Captures (`docs/assets/tui/`):** Captured at clean terminal geometries (`80` / `120` / `150` cols) in both dark and light modes, never overwriting crisp PNGs with blank/stalled captures.
+- **Desktop GUI validation (Psychoscript):** `npm run docs:screenshots:gui` (`scripts/capture-gui-screenshots.mjs`) is a dry **paper-host** validator: it reads the manifest/export, loads `src/plugins/tui/gui/init.js` with mocked `@opencode/plugin` (`defineWindow`/`defineApp`) and `@opencode/ui` nodes, renders every contribution and tab against a seeded `pantheon.cockpit.v1` fixture, and writes no files. Checking the look in a real **OpenCode Desktop v2.6.0** or later is still a manual step.
+- **Pictures of the screens (`docs/assets/screens/`):** drawn from the real interface code with sample data, in English and Portuguese (`.pt-BR`). Redraw them when a screen changes. They are illustrations, not captures of a live session.
+- **Terminal captures (`docs/assets/tui/`):** taken from a live session, never retouched.
 
 ## 8. Host Media Recipes (v2.6+, Feature-Detect)
 

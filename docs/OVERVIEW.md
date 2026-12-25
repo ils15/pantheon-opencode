@@ -12,7 +12,7 @@ You stay in charge of every decision and every merge.
 ```mermaid
 flowchart LR
     U["You"] --> Z["Zeus<br/>orchestrator"]
-    Z -->|"delegates"| S["8 specialists + ephemeral<br/>brontes · aphrodite · demeter · themis …"]
+    Z -->|"delegates"| S["7 specialists + ephemeral<br/>brontes · aphrodite · demeter · themis …"]
     Z -->|"ambiguous route"| J["Jev decision router<br/>typed · budgeted · reversible"]
     J -->|"orders · ranks · verifies"| S
     S -->|"last resort"| M["Native MCP<br/>memory · persistence · vision<br/>code-mode · resources"]
@@ -50,13 +50,14 @@ flowchart LR
 
 ## Why use it
 
-- **Fast-Track execution:** Bounded micro-edits (<= 2 files, <= 50 lines) bypass all heavy ceremony and verify in < 10 seconds.
-- **Mandatory test slicing:** Sub-second targeted test execution instead of running sluggish repository-wide test suites during dev loops.
-- **Execution proof receipts:** Cryptographic SHA-256 fingerprinting on modified files and test slice exit codes prevents false-positive task reports.
-- **KV-cache prefix optimization:** Strict invariant-first prompt layering maximizes LLM cache hits (up to 90% cost and latency savings).
-- **Reactive event bus & zero polling:** Process-wide in-memory event bus delivers instant updates across jobs and agents without disk polling.
-- **Themis local reflex loops:** Specialist self-healing resolves isolated lint and test slice discrepancies before escalating to Zeus.
-- **Assertive council (`/pantheon`):** Parallel specialist consultations resolved decisively via domain authority, evidence weight (reproducible `file:line` claims, one vote per model), and JEV multi-criteria decisions — with dissent recorded instead of silent overrides.
+- **Small edits stay small:** a clear, low-risk change skips the planning ceremony. The route depends on complexity and risk, not on a file or line count.
+- **Targeted tests:** during development only the tests related to the change run. The full suite is for CI and releases.
+- **Proof of each step:** the ledger keeps the SHA-256 of the changed files and the exit code of the checks, so "done" can be verified.
+- **Worker limits that hold:** at most 4 subagents at a time per conversation, no subagent opens another, and two of them never own the same file. See [environment variables](reference/env-vars.md).
+- **A watchdog for stuck work:** a worker that goes silent, or that the provider refuses, raises an alert in the dashboard.
+- **Prompt cache in mind:** the fixed part of each prompt comes first, so the provider can reuse it.
+- **Self-repair first:** a specialist fixes its own lint and test failures before involving Zeus.
+- **Council (`/pantheon`):** two or three specialists answer the same question in parallel. Zeus decides by domain authority and evidence, and records who disagreed.
 - **You stay in charge:** Pantheon supports your judgment; it never silently alters permissions or runs unapproved destructive actions.
 - **Non-destructive upgrades:** Updating Pantheon (`opencode plugin update pantheon-opencode`) swaps the loaded package version; nothing is copied into your config, so user models, presets, permissions, and custom configs are untouched.
 
@@ -64,6 +65,6 @@ flowchart LR
 
 ## Next
 
-- [Execution modes](guides/execution-modes.md) — Fast-Track, Council and Deepwork in detail
-- [Settings & TUI window](SETTINGS.md) — gates, presets, updates, personalization
+- [Execution modes](guides/execution-modes.md) — small edits, council and Deepwork in detail
+- [Settings & TUI](SETTINGS.md) — screens, keys, gates, presets, updates
 - [Agent Capability Matrix](AGENT-CAPABILITY-MATRIX.md) — what each of the 8 canonical agents can and cannot do

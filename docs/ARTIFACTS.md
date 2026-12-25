@@ -81,12 +81,7 @@ tags, footnote refs, backslash escapes) is cleaned instead of leaking raw
 markers. The list scrolls, shows each artifact's age and `[done/total]` progress,
 and keeps a per-kind count.
 
-Related surfaces: **Cockpit → Overview** lists the three most recent artifacts
-with `[done/total]` badges (`a` / `Enter` opens the reader). The **Desktop
-cockpit** (Psychoscript, see section 3) has a reduced read-only *Docs & Plans*
-tab that lists confined workspace plans/reports/ADRs and renders the selected
-Markdown with `ui.markdown`; it does not carry live search, kind filters, or
-the Memory/Playbooks subsections.
+The dashboard's **Overview** page lists the three most recent documents; `a` opens them all.
 
 ### Memory & Playbooks — Read-Only Subsections (2.8)
 
@@ -107,17 +102,10 @@ corrupt store banners honestly instead of posing as empty.
   anti-pattern rule text never appears. Corrupt files are counted and
   bannered while valid playbooks still list.
 
-The Desktop **Docs & Plans** tab exposes live read-only **Memory** search via
-the `read-memory-search` method on the `pantheon.bridge` RPC (parameterized
-read-only SQLite); Playbooks cards stay in the TUI `/pantheon-artifacts` viewer.
-Anti-pattern content still never reaches any rendered line.
-
 The TUI follows the host's light and dark themes (selection fills and the
 semantic colors are chosen per theme mode):
 
 ![Artifact reader in the light theme](assets/tui/artifacts-reader-light.png)
-
-![Cockpit Swarm in the light theme](assets/tui/cockpit-swarm-light.png)
 
 ### Interactive Todo (`/pantheon-todo`)
 
@@ -130,85 +118,13 @@ the agent works.
 
 ---
 
-## 3. Viewing Artifacts & Cockpit in OpenCode Desktop
+## 3. Documents in OpenCode Desktop
 
-OpenCode Desktop v2.6.7+ loads the Pantheon cockpit as a **Psychoscript GUI
-plugin** folder (`src/plugins/tui/gui/plugin.toml` exported by
-`./gui-experimental`; plain CommonJS `init.js` + `bridge.js` + `view.js` +
-`sessions.js` + `paths.js`; contract `1.22`). The legacy Electron/SolidJS bundle and build config were removed;
-Desktop no longer loads that legacy `./gui-experimental` target. The plugin
-maps these surfaces onto the documented `ctx.Add*`/`ui.*` contract:
+The **Documents** tab, or `/pantheon-artifacts`, lists the Markdown files (`.md`, `.markdown`) in `.pantheon/deepwork`, `.pantheon/reports` and `docs/adr`, and no other folder. Files over 512 KiB are not opened. You can sort by name, type or date and filter by type.
 
-- **Pantheon `TitlebarItem`**, read-only **`ComposerPill`** (shortcuts to
-  Cockpit, Board, Docs & Plans, Settings) and 10-tab **`SettingsPage`**
-  (`Gates`, `Decision Router`, `Presets`, `Visual (TUI/UI)`,
-  `Autonomy & Budgets`, `J1 Risk Gate`, `Updates & Legacy Cleanup` with
-  two-step explicit confirmation, `Changelog`, `Doctor` + Semantic Memory,
-  `About`; 14 `[[settings_search]]` entries; window prefs live in the host
-  `Store`).
-- **Pantheon Cockpit `Panel` (six tabs):** **Team & Flow** (with **Execution
-  Waves**), **Team Board**, **Runs & Subagents** (**List | Tree | Cards |
-  Timeline**), **Safety & Steps** (with bounded `j-telemetry.jsonl` metrics and
-  approvals), **Docs & Plans** (with `read-memory-search`), and **Settings &
-  Costs** (with an honest Costs & Budget Summary) — also opened by
-  `/pantheon-cockpit`, `/pantheon-artifacts`, `/pantheon-settings`, and the
-  **Pantheon Cockpit** / **Diagnostics** dialogs. The panel reads Pantheon's
-  loopback headless envelope (`pantheon.cockpit.v1`, `GET /snapshot` and
-  read-only `GET /settings` on `PANTHEON_COCKPIT=1`, scoped with `?directory=`
-  on the shared `:4747` server, default-redacted, `?full=1` explicit opt-in)
-  and calls `pantheon.bridge` RPC for live reads/writes.
-- **Subagents & approvals:** **Runs & Subagents** lists the subagents OpenCode
-  reported to the window, with state, agent, model and cost. Those waiting for an
-  approval or an answer come first, also show on every other tab and in the
-  composer pill, and open with one press or `/pantheon-waiting`. A state the host
-  did not send reads "State not reported".
-- **Freshness:** the header shows when the data was read, and says it is outdated
-  after a failed read. It refreshes when a subagent changes state and every 20 s
-  while work is in progress.
-- **Docs & Plans tab & `/pantheon-artifacts` command:** lists **Markdown only**
-  artifacts (`.md`/`.markdown`) under exactly `.pantheon/deepwork`,
-  `.pantheon/reports`, and `docs/adr` through `Workspace.ListDirAsync` /
-  `ReadFileAsync` (client `paths.js` rejects traversal/absolute/outside-root/
-  control paths, and Workspace confinement is defense-in-depth; no broader
-  workspace file read) and renders the selected artifact with `ui.markdown`.
-  The server `read-artifact` RPC enforces the same roots/extensions and only
-  regular files ≤512 KiB; the client also skips listed entries above 512 KiB
-  and refuses oversized reads. The table sorts by name, type or date and filters by
-  type. Live search, `[done/total]` badges and the Memory/Playbooks cards are not part of the reduced Desktop tab (the TUI
-  `/pantheon-artifacts` viewer above keeps them).
-- **Writes, capabilities & trust:** the plugin declares
-  `capabilities = ["network", "server-rpc"]` — never the broader
-  `server-write`. `network` covers the loopback GET fallback (`GET /snapshot`
-  and `GET /settings` with `?directory=`). `server-rpc` calls the
-  `pantheon.bridge` server RPC registered server-side in `src/plugin.ts`
-  Phase 0.6 via `RpcDomain.register` with feature-detect (no-op on old hosts;
-  methods `snapshot`, `postBoardMessage`, `readSettings`, `applySettings`,
-  `runAction`, `read-artifact`, `read-memory-search`), passing `{ directory }`
-  and unwrapping OpenCode v2.6.7's `{ output }` envelope. Writes are gated by
-  host `server-rpc` approval and a passing bridge probe (`updates.clean` /
-  `updates.purge` additionally require explicit `confirm: true`). Window
-  preferences live in the host `Store` (`prefs`).
-- **Desktop sandbox helper:** run `bash scripts/test-desktop-sandbox.sh --prepare`
-  to stage the `gui/plugin.toml` folder + TUI dist and seed a local validation
-  workspace with sample plans, reports, ADRs, board messages, and ledger entries.
-  `scripts/capture-gui-screenshots.mjs` is a dry paper-host validator only and
-  writes no PNGs.
+**Semantic Memory Search** on the same tab reads the project memory through the `read-memory-search` server call, read-only. The list search, the `[done/total]` progress and the playbook cards exist only in the terminal viewer.
 
-> **Legacy screenshots:** the images below (`assets/gui/*.png`) were captured
-> from the pre-v2.6 Electron/SolidJS Cockpit and are kept as historical
-> artifacts.
-
-![Pre-v2.6 legacy Team & Flow screenshot](assets/gui/cockpit-team.png)
-
-![Pre-v2.6 legacy Runs & Subagents screenshot](assets/gui/cockpit-runs.png)
-
-![Pre-v2.6 legacy Docs & Plans screenshot](assets/gui/cockpit-artifacts.png)
-
-![Pre-v2.6 legacy artifact reader screenshot](assets/gui/artifact-reader.png)
-
-![Pre-v2.6 legacy light-theme artifact reader screenshot](assets/gui/artifact-reader-light.png)
-
-![Pre-v2.6 legacy Flightdeck screenshot](assets/gui/cockpit-flightdeck.png)
+The Desktop window is a Psychoscript plugin with `server-rpc` access. Its technical contract, for OpenCode Desktop v2.6 and later, is described once, in [Platforms](PLATFORMS.md#desktop-plugin-contract).
 
 OpenCode Desktop renders GitHub-Flavored Markdown inline:
 

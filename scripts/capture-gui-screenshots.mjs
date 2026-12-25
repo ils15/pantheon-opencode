@@ -15,8 +15,7 @@
  *
  * It does not produce PNGs and does not claim visual parity. Real Desktop
  * screenshots and host runtime validation remain a manual gate (Desktop
- * v2.6.0) tracked by the C1b report; the legacy PNGs in docs/assets/gui stay
- * as pre-2.6 artifacts until that gate runs.
+ * v2.6.0) tracked by the C1b report.
  *
  * Usage:
  *   node scripts/capture-gui-screenshots.mjs

@@ -145,7 +145,7 @@ Cinco servidores locais stdio em Python acompanham o pacote. Cada ponto de entra
 | `pantheon-persistence` | `scripts/mcp_persistence.py` | 6 | — |
 | `pantheon-vision` | `src/mcp/pantheon_vision.py` | 3 | — |
 
-Os pontos de entrada foram renomeados para longe do token compartilhado `*_server.py`; o mapa de nome antigo → atual é `MCP_ENTRYPOINT_RENAMES` em `scripts/install/config-migration.mjs:521`. O Pantheon **não** registra esses servidores: nenhum código do plugin escreve configuração `mcp` e o antigo helper `install-mcp.mjs` não existe mais, então o registro é manual. Configuração, allowlists e o caminho manual estão em [Servidores MCP](../MCP.md).
+Os pontos de entrada foram renomeados para longe do token compartilhado `*_server.py`; o mapa de nome antigo → atual é `MCP_ENTRYPOINT_RENAMES` em `scripts/install/config-migration.mjs`. O Pantheon **não** registra esses servidores: nenhum código do plugin escreve configuração `mcp` e o antigo helper `install-mcp.mjs` não existe mais, então o registro é manual. Configuração, allowlists e o caminho manual estão em [Servidores MCP](../MCP.md).
 
 ---
 

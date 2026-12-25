@@ -1,6 +1,6 @@
 # 🏛️ Bem-vindo à Wiki do Pantheon
 
-> **Pantheon v2.7.x** é um framework de orquestração multi-agente nativo para o **OpenCode 2.x**: agentes especializados, skills canônicas, ferramentas TypeScript nativas, `/pantheon-cockpit` e uma TUI completa no terminal e Desktop.
+> **Pantheon** é um framework de orquestração multi-agente nativo para o **OpenCode 2.x**: agentes especializados, skills canônicas, ferramentas TypeScript nativas, `/pantheon-cockpit` e uma TUI completa no terminal e Desktop.
 
 ---
 
@@ -8,7 +8,7 @@
 
 | Página da Wiki | Descrição |
 |---|---|
-| [Tour Visual: TUI, Settings & Artefatos](TUI-and-Artifacts.md) | Prints reais do `/pantheon-settings`, `/pantheon-artifacts`, `/pantheon-cockpit` e o bloco Dispatch da sidebar |
+| [Tour Visual: TUI, Settings & Artefatos](TUI-and-Artifacts.md) | Prints reais do `/pantheon-settings`, `/pantheon-artifacts`, `/pantheon-cockpit` e da barra lateral |
 | [Matriz de Agentes](Agent-Matrix.md) | Quem é quem no Olimpo: permissões, ferramentas e papéis dos agentes |
 | [Guia do Deepwork](Deepwork-Guide.md) | Planejamento arquitetural em JSON, DAGs Mermaid, step ledger e `/pantheon-artifacts` |
 | [Pantheon Vision](Pantheon-Vision.md) | Como colar imagens e configurar o modelo de visão sem poluir o chat |
@@ -31,7 +31,7 @@ opencode
 /pantheon-settings
 ```
 
-![Tela inicial do OpenCode com Pantheon v2.2.0](../docs/assets/tui/home-status.png)
+![Tela inicial do OpenCode com o Pantheon](../docs/assets/tui/home-status.png)
 
 ---
 
@@ -41,9 +41,9 @@ Digite `/pantheon` no compositor (ou pressione `Ctrl+P`) para acessar ajustes, n
 
 ![Autocomplete de comandos /pantheon](../docs/assets/tui/commands-autocomplete.png)
 
-Durante a execução, a barra lateral exibe contexto, uso de cache, ferramentas, status do portão `J1` e o resumo consolidado do **Dispatch** por especialista:
+Durante a execução, a barra lateral exibe contexto, uso de cache, ferramentas, a equipe trabalhando agora e as tarefas:
 
-![Sidebar ao vivo com Dispatch e telemetria de sessão](../docs/assets/tui/session-sidebar.png)
+![Barra lateral](../docs/assets/screens/terminal-sidebar.pt-BR.png)
 
 ---
 

@@ -291,7 +291,7 @@ execute_code_script("lint-and-test.sh", args=["backend/"])
 The local vision server accepts local paths, `file:` URIs, data URIs, and HTTP(S)
 image URLs. The plugin first tries its configured native gateway, then falls
 back to this MCP. Bifrost is not a default dependency; use it only through an
-explicit `PANTHEON_VISION_TOOL` or `imageAnalysisTool` setting.
+explicit `imageAnalysisTool` setting.
 
 | Tool | Signature | Description |
 |------|-----------|-------------|

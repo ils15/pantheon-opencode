@@ -39,4 +39,4 @@ On-demand detail for the always-on `# Zeus Memory Operations` rules in
 - Temporary `context_save`/`context_get` checkpoints are not durable memory writes.
 - Record shape: `key="council:<yyyy-mm-dd>:<slug>"`, JSON-stringify both `value` and `metadata`,
   and keep it to question, recommendation, specialists, confidence, unresolved trade-off, timestamp.
-- `BackgroundJobBoard` runtime bookkeeping is not memory and is never written as a decision.
+- Bookkeeping of running workers is not memory and is never written as a decision.

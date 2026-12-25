@@ -4,17 +4,9 @@ Only variables that change Pantheon behavior are listed. Test-only and internal
 diagnostic variables are not user knobs. Values are read at process start unless
 noted.
 
-## Host gate — retired variables
+## Host gate
 
-> **Retired — no reader in the codebase.** `OPENCODE_VERSION` and `OPENCODE_BIN`
-> were read by `scripts/install/opencode-version.mjs`, which was deleted with the
-> native-plugin migration, so setting either changes nothing (some test harnesses
-> still set `OPENCODE_VERSION=v2`; it is ignored). What they used to mean: `v2`
-> pinned the host gate and skipped the probe, `v1` or any other value was refused,
-> and an `OPENCODE_BIN` basename of `opencode2` resolved to 2.x without probing.
-> They stay documented only so a reader who finds them in older text knows why.
-
-The live host gate needs no variable: the plugin reads the version the host reports
+The host gate needs no variable: the plugin reads the version the host reports
 at load and refuses below `2.0.0`. It is described once in
 [Compatibility](../COMPATIBILITY.md#the-host-gate).
 
@@ -76,7 +68,6 @@ Backend resolution and report dimensions are in
 | `PANTHEON_VISION_MODEL` | unset | Highest-precedence vision model pin. An explicit pin that does not qualify (non-Zen, text-only, or absent from the catalog) is discarded and automatic selection takes over. |
 | `PANTHEON_OPENCODE_API_KEY` | unset | OpenCode Zen credential for native vision and the vision MCP. |
 | `OPENCODE_API_KEY` | unset | Shared fallback credential for Zen endpoints. |
-| `PANTHEON_VISION_TOOL` | unset | Opts into the Bifrost vision tool; Bifrost is never the default. |
 
 Model precedence and the degradation chain are in [MCP](../MCP.md#pantheon-vision).
 
@@ -112,8 +103,8 @@ than the listed truthy values leaves the feature off.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PANTHEON_V2_P7_LOOP` | unset (off) | `1`, `on` or `true` enables the P7 loop adapter on `session.execution.succeeded`. It counts executions and writes `effect: none` observations to an in-memory, bounded collector that the plugin never reads back (it is exposed only to tests); it does not enforce loop limits. The 12-execution cap (`P7_LOOP_MAX_EXECUTIONS`) is advisory: no measured host surface signals a new user turn, so the streak is not claimed to reset. |
-| `PANTHEON_V2_P8_GUARDRAIL` | unset (off) | `1`, `on` or `true` would enable the P8 guardrail on `permission.evaluate` only. It can only narrow, and it remains **off**: C8 closed by measurement, and the verdict is that the declared rules match no delivered payload, so the point is recorded as `advisory` and narrows nothing. A written `deny` is honoured by the host, but no declared rule can produce one. `execute.before` remains the only hard barrier. |
+| `PANTHEON_P7_LOOP` | unset (off) | `1`, `on` or `true` enables the P7 loop adapter on `session.execution.succeeded`. It counts executions and writes `effect: none` observations to an in-memory, bounded collector that the plugin never reads back (it is exposed only to tests); it does not enforce loop limits. The 12-execution cap (`P7_LOOP_MAX_EXECUTIONS`) is advisory: no measured host surface signals a new user turn, so the streak is not claimed to reset. |
+| `PANTHEON_P8_GUARDRAIL` | unset (off) | `1`, `on` or `true` would enable the P8 guardrail on `permission.evaluate` only. It can only narrow, and it remains **off**: C8 closed by measurement, and the verdict is that the declared rules match no delivered payload, so the point is recorded as `advisory` and narrows nothing. A written `deny` is honoured by the host, but no declared rule can produce one. `execute.before` remains the only hard barrier. |
 | `PANTHEON_J1_RISK_SCORE` | unset (off) | `1`, `on` or `true` enables the J1 risk-score shadow gate on `execute.before` for write/execute tool calls (bash/shell and webfetch, file writes). Each observed call fires ONE bounded native Jev decision through the same gate chain as `pantheon_jev_decide` (config, consent, budget reservation, `decision.egress` permission) and records `effect: none` shadow records (reason tokens like `risk-3-intent-yes`, `skip-timeout`) to the in-memory, bounded collector the plugin never reads back. The request carries no user content: tool name token, scope class and the tool input's sha256 only. Fail-open on every failure mode; fired without awaiting the hook, self-bounded at 2s, never retried. Shadow never blocks — the only reachable verdict is `observe`. See [V2 Native Decisions](native-decisions.md#j1-risk-score-gate-shadow). |
 | `PANTHEON_J3_ESCALATION` | unset (off) | `1`, `on` or `true` enables the J3 turn-complexity escalation **shadow** classifier on `execute.before` for delegate dispatches (the native `subagent` tool). Each dispatch fires ONE bounded native Jev decision through the same gate chain as `pantheon_jev_decide` (config, consent, budget reservation, `decision.egress` permission) asking one score question ("complexity of this delegation", 2–10 levels) and records `effect: none` shadow records (reason tokens like `esc-cheap-c2`, `esc-main-c-na`, `skip-timeout`). The request carries no user content: delegate agent token, Brief sha256, Brief length and the local risk-word flag only — the Brief text never leaves the machine. Local rails (risk words, user-pinned model, >8,000-char Brief) and every unsure or timed-out answer force the main model. **Shadow only: the recorded verdict never changes the dispatched model in this phase** — the per-agent override mechanism exists behind a tested seam for a separately reviewed activation. Fired without awaiting the hook, self-bounded at 2s, never retried. See [V2 Native Decisions](native-decisions.md#j3-turn-complexity-escalation-shadow). |
 | `PANTHEON_JEV_AUTO_ROLLOVER` | unset (off) | When set to `1`, a 1-month `PERIOD_MISMATCH` on a gated `pantheon_jev_decide` call automatically advances the budget ledger's active UTC month to the current UTC month (subject to `confirmBudgetPeriod` single-month rules). Default is off (`PERIOD_MISMATCH` returns a typed refusal with the exact `decision-router period confirm` hint). |

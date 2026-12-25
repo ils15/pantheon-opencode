@@ -20,7 +20,7 @@ Certifique-se de que seu ambiente atende aos seguintes requisitos:
 
 ### Instalação Nativa como Plugin do OpenCode (Fluxo Único na v2.2.2+)
 
-Um único comando registra em memória os 8 agentes canônicos, 26 skills, 8 comandos de servidor (mais 4 comandos TUI), o toolset nativo em TypeScript e as interfaces TUI/Desktop, sem copiar arquivos redundantes para o disco (e limpando automaticamente MCPs Python legados e cópias antigas da TUI/CLI):
+Um único comando registra em memória os 8 agentes canônicos, 26 skills, 9 comandos de servidor (mais 4 comandos TUI), o toolset nativo em TypeScript e as interfaces TUI/Desktop, sem copiar arquivos redundantes para o disco (e limpando automaticamente MCPs Python legados e cópias antigas da TUI/CLI):
 
 ```bash
 opencode plugin add pantheon-opencode
@@ -50,28 +50,32 @@ opencode
 
 > **Subagentes em Segundo Plano:** Sessões locais do OpenCode v2.6.0 podem criar e enviar mensagens a outras sessões diretamente, sem ativar uma flag. O step runner do Pantheon (`src/pantheon/step-runner.ts`) usa as APIs nativas `ctx.session.*`.
 
-### O que você verá na interface:
-- **Barra Lateral & Cockpit (TUI):** Exibe a versão ativa do Pantheon, preset, estado do Git, **Contexto** com contadores por domínio (`mem`, `ctx`, `code`, `edit`, `shell`), **Tarefas** (clicável ou `/pantheon-todo`), **Subagentes (Dispatch)** com verbos ao vivo e badges `?`/`!`, além do **Mission Control Cockpit** (`/pantheon-cockpit` · *Visão Geral*, *Equipe*, *Segurança & Passos*) e **Docs & Planos** em tela cheia (`/pantheon-artifacts`).
-- **Cockpit no Desktop (OpenCode Desktop v2.6.7+):** um plugin **Psychoscript** (`src/plugins/tui/gui/plugin.toml`, contrato `1.22`) adiciona `TitlebarItem` (**Pantheon**), `ComposerPill`, página **Configurações** de 10 abas (`Gates`, `Decision Router`, `Presets`, `Visual (TUI/UI)`, `Autonomy & Budgets`, `J1 Risk Gate`, `Updates & Legacy Cleanup` com confirmação explícita em dois passos, `Changelog`, `Doctor` + Memória Semântica, `About`; 14 entradas `[[settings_search]]`) e o **Pantheon Cockpit** de 6 abas (*Equipe & Fluxo* com **Execution Waves**, *Mural da Equipe*, *Execuções & Subagentes* com **Lista | Árvore | Cards | Timeline**, *Segurança & Passos* com métricas `j-telemetry.jsonl`, *Docs & Planos* com `read-memory-search`, *Config & Custos* com resumo honesto de custos e orçamento). Declara `capabilities = ["network", "server-rpc"]` (nunca `server-write`): `pantheon.bridge` faz RPC multi-workspace (com `{ directory }` e unwrap do envelope `{ output }` do v2.6.7), enquanto o endpoint loopback compartilhado `:4747` (`PANTHEON_COCKPIT=1`) fornece fallback somente leitura `GET /snapshot` e `GET /settings` com `?directory=`. Prefs da janela usam o `Store` do host.
-- **Anúncios Interativos de Atualização e Novidades:** Ao atualizar, abre o diálogo **NOVIDADES** automaticamente, e o badge clicável `↑ vX.Y.Z` abre `/pantheon-settings` → **Atualizações**.
+### O que você verá
 
-![Visão Geral do Pantheon Cockpit na TUI](../assets/tui/cockpit-overview.png)
+- **Barra lateral (terminal):** versão e preset do Pantheon, contexto e custo, a equipe trabalhando agora e suas tarefas. Clique em um bloco para abri-lo.
+- **Painel (`/pantheon-cockpit`):** três páginas, **Visão geral**, **Equipe** e **Etapas**. O que precisa de você fica no topo; `w` abre o subagente que está esperando.
+- **Documentos e tarefas:** `/pantheon-artifacts` abre planos, relatórios e decisões; `/pantheon-todo` abre as tarefas da sessão.
+- **OpenCode Desktop:** o botão **Pantheon** na barra de título abre as mesmas informações em seis abas, e o Pantheon ganha uma página própria nas configurações do Desktop. Versões e detalhes técnicos estão em [Platforms](../PLATFORMS.md) (em inglês).
+- **Atualizações:** depois de atualizar, o cartão **Novidades** abre uma vez. O selo `↑ vX.Y.Z` abre `/pantheon-settings` → **Atualizações**.
+- **Imagens:** cole uma captura de tela (`Ctrl+V` / `Cmd+V`) ou use `vision_describe` quando seu catálogo tiver um modelo com visão.
 
-![Captura legada pré-v2.6 do Cockpit Desktop](../assets/gui/cockpit-team.png)
+![Painel do terminal, página Equipe](../assets/screens/terminal-team.pt-BR.png)
 
-### Glossário em Linguagem Simples
+![Janela do Desktop, aba Visão geral](../assets/screens/desktop-overview.pt-BR.png)
+
+### Palavras que você vai encontrar
 
 | Termo | Significado |
 |---|---|
-| **Deepwork** | Modo de projeto salvo em múltiplas fases que continua entre sessões. |
-| **Mural da Equipe** | Feed compartilhado de coordenação entre agentes (você pode ler e responder). |
-| **Etapas das Tarefas** | Checklist verificado de passos concluídos e testes executados. |
-| **Segurança & Passos** | Fila de ações: aprovações pendentes, bloqueios e progresso das etapas. |
-| **Docs & Planos** | Visualizador de `Plano`, `Relatório` e `Decisão (ADR)` em Markdown. |
-| **Execuções & Subagentes** | Execuções ativas e concluídas de subagentes temporários. |
-| **Worktree** | Cópia isolada do repositório para agentes em paralelo não colidirem. |
-| **Filtro de Risco (J1)** | Portão de segurança que registra, avisa ou bloqueia ações arriscadas antes da aprovação. |
-- **Suporte Multimodal Nativo (Pantheon Vision):** Cole uma captura de tela (`Ctrl+V` / `Cmd+V`) ou use `vision_describe` quando o catálogo de modelos do host estiver exposto.
+| **Deepwork** | Projeto salvo em fases, que continua em outra sessão. |
+| **Etapas** | A lista do trabalho, com quem faz cada etapa e se ela foi verificada. |
+| **Mensagens** | O que os agentes dizem uns aos outros. Você pode ler e responder. |
+| **Documentos** | Planos, relatórios e decisões de arquitetura (ADR). |
+| **Subagente** | Um agente aberto para uma única tarefa. |
+| **Worktree** | Cópia separada do repositório, para agentes em paralelo não colidirem. |
+| **Filtro de Risco (J1)** | Checagem que registra, avisa ou bloqueia ações arriscadas. |
+
+A lista completa está no [glossário](reference/glossary.md).
 
 ---
 

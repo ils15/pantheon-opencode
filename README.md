@@ -30,7 +30,7 @@ When a single AI agent plans, edits, runs tests, and declares victory in the sam
 | **Context & Focus** | One prompt holds architecture, code, and test logs until it overflows. | Each specialist works with a bounded brief; explorers read without editing. |
 | **Quality & Testing** | Often skips tests or edits assertions to make them pass. | Builder writes failing tests first (TDD); Reviewer audits read-only before completion. |
 | **Control & Safety** | Unstructured edits and hidden assumptions. | Interactive approval gates (`question` tool), Risk Filter (J1), and saved Git snapshots. |
-| **Visibility** | Linear chat scrollback only. | Live Terminal TUI (`Cockpit`, `Tasks`, `Docs & Plans`) and 6-tab OpenCode Desktop Cockpit. |
+| **Visibility** | Linear chat scrollback only. | Live terminal dashboard and Desktop window, with whatever needs you at the top. |
 | **Small Edits** | Fast for 1-file tweaks. | Small, clear edits bypass planning ceremony automatically and verify in seconds. |
 
 ## 4. How does it work?
@@ -60,24 +60,25 @@ flowchart LR
 | **Custodian (`@iris`)** | Manages GitHub workflows, releases, and persistent project memory. |
 | **Reviewer (`@themis`)** | Independent read-only auditor that verifies tests, lint, and security before sign-off. |
 
-> Need temporary parallel help? Pantheon also spawns single-task subagents (`Runs & Subagents`) in isolated Git worktrees (sharing `.pantheon/memory` by default; set `PANTHEON_ISOLATE_WORKTREE_MEMORY=1` to isolate). Every dispatch uses a concise, role-specific handoff brief routed by qualitative complexity and risk rather than fixed file or line thresholds.
+> Need temporary parallel help? Pantheon also spawns single-task subagents in isolated Git worktrees (sharing `.pantheon/memory` by default; set `PANTHEON_ISOLATE_WORKTREE_MEMORY=1` to isolate). Every dispatch uses a concise, role-specific handoff brief routed by qualitative complexity and risk rather than fixed file or line thresholds.
 
 [Per-agent models](docs/ROUTE-VALIDATION.md) — use the `catalog` action of `pantheon_model` to inspect OpenCode's local, gateway and hosted models. Projects can select new IDs without a Pantheon update.
 
-### Visual Surfaces (Terminal TUI & OpenCode Desktop)
+### Screens
 
-- **Terminal TUI:** live sidebar (`Context`, `Tasks`, `Subagents (Dispatch)`), **Mission Control Cockpit** (`/pantheon-cockpit` · *Overview*, *Team* with Tree & Execution Waves, *Safety & Steps* with bounded `j-telemetry.jsonl` metrics, `NO_COLOR`/ASCII & `#605` alert clearing), full-screen **Docs & Plans** (`/pantheon-artifacts`), interactive **Tasks** (`/pantheon-todo`), and 10-tab `/pantheon-settings` (the **native toolset**, listed under **About**).
-- **OpenCode Desktop (aligned to `@opencode/plugin` `2.6.7`, contract `1.22`):** **Pantheon** titlebar button, live status pill, 10-tab **Settings** page (14 `[[settings_search]]` entries, two-step confirmation for **Updates & Legacy Cleanup**), and 6-tab **Pantheon Cockpit** (*Team & Flow* with **Execution Waves**, *Team Board*, *Runs & Subagents* with **List | Tree | Cards | Timeline**, *Safety & Steps* with `j-telemetry.jsonl`, *Docs & Plans* with `read-memory-search`, *Settings & Costs* with honest Costs & Budget Summary). Uses `capabilities = ["network", "server-rpc"]` (never `server-write`).
+**In the terminal**, a sidebar shows context, cost, the team and your tasks while you work. `/pantheon-cockpit` opens a full dashboard with three pages:
 
-![Pantheon Desktop Cockpit — Team & Flow](docs/assets/gui/cockpit-team.png)
+- **Overview:** what needs you, who is working now, progress and recent documents.
+- **Team:** every subagent with its task, time and cost, plus the messages they exchange.
+- **Steps:** what is done, in progress, blocked or waiting. Press `v` for diagnostics.
 
-![Pantheon Desktop Cockpit — Runs & Subagents](docs/assets/gui/cockpit-runs.png)
+![Terminal dashboard, Overview page](docs/assets/screens/terminal-overview.png)
 
-| Terminal TUI | Desktop Docs & Plans Reader |
-|---|---|
-| ![Pantheon TUI Cockpit Overview](docs/assets/tui/cockpit-overview.png) | ![Desktop Artifact Reader](docs/assets/gui/artifact-reader.png) |
+**In OpenCode Desktop**, a **Pantheon** button opens the same information in six tabs: Overview, Subagents, Steps, Messages, Documents and Settings. Whatever waits for your approval stays at the top.
 
-![Pantheon TUI Docs & Plans Reader](docs/assets/tui/artifacts-reader.png)
+![Desktop window, Overview tab](docs/assets/screens/desktop-overview.png)
+
+Plans, reports and decisions open with `/pantheon-artifacts`, tasks with `/pantheon-todo`, and preferences with `/pantheon-settings`, whose **About** tab lists the native toolset. More pictures and every key are in [Settings & TUI](docs/SETTINGS.md); the Desktop technical details are in [Platforms](docs/PLATFORMS.md).
 
 ## 5. How to start (3 steps)
 
@@ -97,7 +98,7 @@ Requirements: [OpenCode](https://opencode.ai/docs/) **2.x** and Node.js **≥ 26
    /pantheon-deepwork "Implement OAuth2 PKCE authentication flow"
    ```
 
-> **New to Pantheon terms?** Read the [Plain-Language Glossary](docs/reference/glossary.md) — it maps every UI term (`Deepwork`, `Team Board`, `Task Steps`, `Safety & Steps`, `Docs & Plans`, `Risk Filter (J1)`) to plain English.
+> **New to Pantheon terms?** Read the [Plain-Language Glossary](docs/reference/glossary.md) — it maps every UI term (Deepwork, Steps, Messages, Documents, Risk Filter) to plain English.
 
 ---
 
@@ -108,7 +109,7 @@ src/agents/       8 canonical agent definitions (roster.json + build-roster)
 src/pantheon/     native TypeScript tools, Custom Specialists, Task Steps, FTS5 memory, codemap
 src/skills/       26 skills loaded on demand
 src/mcp/          native Node.js MCP bridge (pantheon-mcp-server.mjs)
-src/plugins/      OpenCode plugin + high-density TUI sidebar & Desktop Cockpit
+src/plugins/      OpenCode plugin + terminal sidebar, dashboard and Desktop window
 scripts/          build, doctor, test-slice, release tooling
 docs/             bilingual documentation portal (EN & pt-BR)
 examples/         runnable reference projects
@@ -124,7 +125,7 @@ tests/            Node and TypeScript test suites
 | [Quick Start](docs/QUICKSTART.md) | [Execution modes](docs/guides/execution-modes.md) |
 | [Installation](docs/INSTALLATION.md) | [Agent Capability Matrix](docs/AGENT-CAPABILITY-MATRIX.md) |
 | [First project end-to-end](docs/guides/first-project.md) | [Permissions, gates & delegation](docs/PERMISSIONS-QUALITY-DELEGATION.md) |
-| [Settings & TUI window](docs/SETTINGS.md) | [Docs & Plans (`/pantheon-artifacts`)](docs/ARTIFACTS.md) |
+| [Settings, commands and screens](docs/SETTINGS.md) | [Documents (`/pantheon-artifacts`)](docs/ARTIFACTS.md) |
 | [Practical Cookbook](docs/guides/cookbook.md) | [Release highlights](docs/releases/highlights.md) |
 | [Use from an external agent](docs/guides/external-agents.md) | [Hermes Agent integration](docs/guides/hermes-integration.md) |
 | [CHANGELOG](CHANGELOG.md) | [Contributing](CONTRIBUTING.md) |

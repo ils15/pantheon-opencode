@@ -2388,7 +2388,7 @@ export function probeWorkspaceSurfaces(opts: {
       status: guardrailsStatus,
     },
     {
-      label: isPt ? 'Docs & Planos (Mermaid)' : 'Docs & Plans (Mermaid)',
+      label: isPt ? 'Documentos (Mermaid)' : 'Documents (Mermaid)',
       status: isPt
         ? `${opts.artifactCounts.plan} plano · ${opts.artifactCounts.report} rel. · ${opts.artifactCounts.adr} ADR`
         : `${opts.artifactCounts.plan} plan · ${opts.artifactCounts.report} report · ${opts.artifactCounts.adr} ADR`,

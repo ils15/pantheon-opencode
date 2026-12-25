@@ -1171,27 +1171,28 @@ test('workspace path guards reject traversal, absolute, outside and control path
   assert.equal(paths.validateArtifactFilePath('docs/adr/0001-passkey.markdown').ok, true)
 })
 
-test('docs and harnesses describe the Psychoscript plugin and the pending Desktop v2.6.0 manual gate', () => {
-  const platforms = readFileSync(join(root, 'docs', 'PLATFORMS.md'), 'utf8')
-  const visual = readFileSync(join(root, 'docs', 'design', 'visual-identity.md'), 'utf8')
-  const strategy = readFileSync(
-    join(root, 'docs', 'internal', 'visual-improvement-strategy.md'),
-    'utf8',
-  )
-  assert.match(platforms, /Psychoscript/)
-  assert.match(platforms, /plugin\.toml/)
-  assert.match(platforms, /Desktop `?v?2\.6/)
-  assert.match(platforms, /pantheon\.bridge/)
-  assert.match(platforms, /pantheon\.gui\.settings/)
-  assert.match(visual, /Psychoscript/)
-  assert.match(visual, /plugin\.toml/)
-  assert.match(visual, /Desktop v2\.6\.0/)
-  assert.match(strategy, /Psychoscript|plugin\.toml/)
-  assert.match(strategy, /Desktop v2\.6\.0/)
-  for (const text of [platforms, visual, strategy]) {
-    assert.doesNotMatch(text, new RegExp(LEGACY_BUNDLE.replaceAll('.', '\\.')))
+test('the Desktop contract is documented once and the other pages link to it', () => {
+  const read = (rel) => readFileSync(join(root, rel), 'utf8')
+  const platforms = read('docs/PLATFORMS.md')
+  assert.match(platforms, /## Desktop plugin contract/)
+  for (const fact of [
+    /Psychoscript/,
+    /plugin\.toml/,
+    /Desktop `?v?2\.6/,
+    /pantheon\.bridge/,
+    /pantheon\.gui\.settings/,
+    /server-rpc/,
+    /read-memory-search/,
+    /\.pantheon\/deepwork/,
+  ]) {
+    assert.match(platforms, fact)
   }
-  for (const rel of [
+  const visual = read('docs/design/visual-identity.md')
+  const strategy = read('docs/internal/visual-improvement-strategy.md')
+  assert.match(visual, /Psychoscript/)
+  assert.match(visual, /Desktop v2\.6\.0/)
+  assert.match(strategy, /Desktop v2\.6\.0/)
+  const pages = [
     'docs/ARTIFACTS.md',
     'docs/QUICKSTART.md',
     'docs/SETTINGS.md',
@@ -1200,27 +1201,11 @@ test('docs and harnesses describe the Psychoscript plugin and the pending Deskto
     'docs/pt-BR/QUICKSTART.md',
     'docs/pt-BR/SETTINGS.md',
     'docs/pt-BR/guides/cookbook.md',
-  ]) {
-    const doc = readFileSync(join(root, rel), 'utf8')
-    assert.match(doc, /Psychoscript/, rel)
-    assert.match(doc, /v?2\.6/, rel)
-    assert.match(doc, /cockpitRpc|network|server-rpc/, rel)
-    assert.doesNotMatch(doc, new RegExp(LEGACY_BUNDLE.replaceAll('.', '\\.')), rel)
+  ]
+  for (const rel of pages) assert.match(read(rel), /PLATFORMS\.md/, rel)
+  for (const text of [platforms, visual, strategy, ...pages.map(read)]) {
+    assert.doesNotMatch(text, new RegExp(LEGACY_BUNDLE.replaceAll('.', '\\.')))
   }
-  const artifacts = readFileSync(join(root, 'docs', 'ARTIFACTS.md'), 'utf8')
-  assert.match(artifacts, /Pre-v2\.6 legacy|Legacy screenshots/i)
-  assert.match(artifacts, /read-memory-search/)
-  assert.match(artifacts, /server-rpc/i)
-  assert.match(artifacts, /\.pantheon\/deepwork/)
-  const artifactsPt = readFileSync(join(root, 'docs', 'pt-BR', 'ARTIFACTS.md'), 'utf8')
-  assert.match(artifactsPt, /Capturas legadas/)
-  assert.match(artifactsPt, /read-memory-search/)
-  const cookbook = readFileSync(join(root, 'docs', 'guides', 'cookbook.md'), 'utf8')
-  assert.match(cookbook, /read-memory-search|Docs & Plans/)
-  const settings = readFileSync(join(root, 'docs', 'SETTINGS.md'), 'utf8')
-  assert.match(settings, /Legacy Desktop screenshots/)
-  const settingsPt = readFileSync(join(root, 'docs', 'pt-BR', 'SETTINGS.md'), 'utf8')
-  assert.match(settingsPt, /Capturas legadas do Desktop/)
   const capture = readFileSync(join(root, 'scripts', 'capture-gui-screenshots.mjs'), 'utf8')
   assert.match(capture, /paper host/i)
   assert.match(capture, /no PNGs written/i)

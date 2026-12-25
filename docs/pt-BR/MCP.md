@@ -55,7 +55,7 @@ Pontos de entrada Python legados (apenas opt-in) — cada um é um script real e
 | `pantheon-persistence` | `scripts/mcp_persistence.py` | 6 | — |
 | `pantheon-vision` | `src/mcp/pantheon_vision.py` | 3 | — |
 
-Os pontos de entrada foram renomeados para longe do token compartilhado `*_server.py`; o mapa de nome antigo → atual é `MCP_ENTRYPOINT_RENAMES` (`scripts/install/config-migration.mjs:521`).
+Os pontos de entrada foram renomeados para longe do token compartilhado `*_server.py`; o mapa de nome antigo → atual é `MCP_ENTRYPOINT_RENAMES` (`scripts/install/config-migration.mjs`).
 
 **O registro é manual.** Nenhum código do plugin escreve configuração `mcp` e o antigo helper `install-mcp.mjs` não existe mais; adicione a entrada da bridge manualmente na seção de configuração abaixo. Um servidor que você adiciona manualmente é responsabilidade sua: veja [Adicionando um servidor MCP customizado](../MCP.md#adding-a-custom-mcp-server) para o formato da config e [Allowlists por agente](#allowlists-de-permisses-por-agente) para a concessão do lado do agente.
 

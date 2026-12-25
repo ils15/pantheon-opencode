@@ -350,8 +350,7 @@ A single `npm ci --ignore-scripts` at the root installs the root project **and**
 the TUI subpackage; there is no second install step, and
 `npm ci --prefix src/plugins/tui` is not part of any workflow.
 
-`npm ci` is the only accepted path: there is no fallback to `npm install`, and
-`PANTHEON_ALLOW_NPM_INSTALL_FALLBACK` is not a supported escape hatch.
+`npm ci` is the only accepted path: there is no fallback to `npm install`.
 
 ### Why `overrides: { "rolldown": "1.5.1" }` exists
 

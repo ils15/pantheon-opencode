@@ -3,7 +3,7 @@
 The Pantheon TUI no longer ships a quota surface. The native quota panel, the
 sidebar quota block, usage history, and the `pantheon.quota` RPC were removed
 in 1.6.2; the sidebar keeps only the non-quota blocks (Pantheon version,
-preset/source, git state, `Context`, `Todo`, `Dispatch`).
+preset/source, git state, `Context`, `Team`, `Tasks`).
 
 ## Recommended: the community plugin
 

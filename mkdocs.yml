@@ -88,7 +88,7 @@ nav:
       - Execution Modes: guides/execution-modes.md
   - 5. Planning & Docs:
       - Deepwork Blueprint: guides/deepwork.md
-      - Docs & Plans (`/pantheon-artifacts`): ARTIFACTS.md
+      - Documents (`/pantheon-artifacts`): ARTIFACTS.md
       - Pantheon Vision: guides/vision.md
   - 6. Visual Surfaces (TUI & Desktop):
       - Settings, Cockpit & TUI: SETTINGS.md
@@ -134,7 +134,7 @@ nav:
           - Utilitário CLI (@brontes): pt-BR/guides/cli-tool.md
           - Blueprint Deepwork: pt-BR/guides/deepwork.md
           - Agentes Externos: pt-BR/guides/external-agents.md
-          - Docs & Planos (`/pantheon-artifacts`): pt-BR/ARTIFACTS.md
+          - Documentos (`/pantheon-artifacts`): pt-BR/ARTIFACTS.md
           - Configurações & TUI: pt-BR/SETTINGS.md
           - Visão Multimodal: pt-BR/guides/vision.md
           - Livro de Receitas (Cookbook): pt-BR/guides/cookbook.md
