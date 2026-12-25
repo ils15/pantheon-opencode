@@ -48,6 +48,16 @@ test('plans and records stay writable for the agents that keep them', () => {
   assert.equal(effect(rulesOf('themis'), 'edit', '.pantheon/reports/x.md'), 'deny')
 })
 
+test('@iris runs git and gh, reads their output, and runs nothing else', () => {
+  const rules = rulesOf('iris')
+  for (const command of ['git status', 'gh pr list', 'head -3', 'cat', 'grep x']) {
+    assert.equal(effect(rules, 'shell', command), 'allow', command)
+  }
+  for (const command of ['node x.js', 'npm test', 'python3 -c x', 'gitx', 'sed -i s/a/b/ f']) {
+    assert.equal(effect(rules, 'shell', command), 'deny', command)
+  }
+})
+
 test('shell is denied exactly where the roster denies it', () => {
   for (const id of ids) {
     const expected = roster[id]?.permission.shell === 'deny' ? 'deny' : 'allow'

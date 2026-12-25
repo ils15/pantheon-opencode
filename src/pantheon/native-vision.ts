@@ -12,6 +12,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { resolveActivePreset } from './presets.mjs'
 import { isValidSessionId } from './session-guard.ts'
+import { type UserLanguage, userLanguage } from './user-language.ts'
 import {
   describeImagesNative,
   NATIVE_MAX_TOKENS,
@@ -34,30 +35,30 @@ const DEFAULT_MODEL = 'opencode-go/mimo-v2.6-flash'
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024
 const MAX_REDIRECTS = 3
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
-/**
- * Generic describe instruction — byte-identical to the pre-contextual fixed
- * IMAGE_PROMPT, so a turn without a user question behaves exactly as before.
- */
-const IMAGE_PROMPT_GENERIC =
-  'Descreva fielmente a imagem anexada. Inclua conteúdo, texto visível, layout e objetos; ' +
-  'declare incerteza em vez de adivinhar e responda em português claro.'
+/** What the vision model is asked, in the language the user chose. */
+const IMAGE_PROMPTS = {
+  en: {
+    describe:
+      'Describe the attached image faithfully. Include content, visible text, layout and ' +
+      'objects; say when you are unsure instead of guessing, and answer in clear English.',
+    question: 'User question: ',
+  },
+  'pt-BR': {
+    describe:
+      'Descreva fielmente a imagem anexada. Inclua conteúdo, texto visível, layout e objetos; ' +
+      'declare incerteza em vez de adivinhar e responda em português claro.',
+    question: 'Pergunta do usuário: ',
+  },
+} as const
 
-/**
- * Describe-prompt template with the `{userText}` slot. Substitution is
- * single-pass (`buildV2ImagePrompt`): the question is inserted via a function
- * replacement and never re-scanned, so `{imageList}`-style literals inside the
- * user's text stay inert data. The question is capped by
- * `truncateUserText` (payload bound); empty/whitespace falls back to the
- * generic prompt above.
- */
-const IMAGE_PROMPT_TEMPLATE = `${IMAGE_PROMPT_GENERIC}
-Pergunta do usuário: {userText}`
-
-/** Fill `{userText}` into the describe template (single pass, injection-safe). */
-export function buildV2ImagePrompt(userText?: string): string {
+/** Describe prompt plus the user's question, which is capped and never re-scanned. */
+export function buildV2ImagePrompt(
+  userText?: string,
+  language: UserLanguage = userLanguage(),
+): string {
+  const prompt = IMAGE_PROMPTS[language]
   const question = truncateUserText(userText ?? '')
-  if (!question) return IMAGE_PROMPT_GENERIC
-  return IMAGE_PROMPT_TEMPLATE.replace('{userText}', () => question)
+  return question ? `${prompt.describe}\n${prompt.question}${question}` : prompt.describe
 }
 
 const IMAGE_URI_PATTERN = /\.(?:png|jpe?g|webp|gif)(?:[?#].*)?$/i

@@ -261,6 +261,7 @@ export interface HeadlessStep {
   readonly verificationAttempts?: number
   readonly verificationFailures?: number
   readonly verificationExitCode?: number
+  readonly verificationEvidence?: string
   /** Delegation dispatches the ledger performed for this step (no token keys: S5-5). */
   readonly hops?: number
   readonly lastMutationAt: number | null
@@ -376,6 +377,7 @@ function reduceStep(entry: StepLedgerEntry, full: boolean): HeadlessStep {
     ...optional('verificationAttempts', entry.verificationAttempts),
     ...optional('verificationFailures', entry.verificationFailures),
     ...optional('verificationExitCode', entry.verificationExitCode),
+    ...optional('verificationEvidence', entry.verificationEvidence),
     ...optional('hops', entry.hops),
   }
   if (!full) return base

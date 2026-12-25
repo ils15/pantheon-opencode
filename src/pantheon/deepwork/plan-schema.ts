@@ -10,12 +10,27 @@ import { z } from 'zod'
 export const PlanAcceptanceKindSchema = z.enum(['test', 'command', 'file', 'manual'])
 export type PlanAcceptanceKind = z.infer<typeof PlanAcceptanceKindSchema>
 
+/**
+ * What proves a criterion or a task. `observed` means the plugin saw the
+ * command run and recorded its exit code; `declared` is the agent's word.
+ */
+export const PlanEvidenceSchema = z.object({
+  source: z.enum(['observed', 'declared']),
+  recorded_at: z.string(),
+  agent: z.string().optional(),
+  command: z.string().optional(),
+  exit_code: z.number().int().optional(),
+  note: z.string().optional(),
+})
+export type PlanEvidence = z.infer<typeof PlanEvidenceSchema>
+
 export const PlanAcceptanceCriterionSchema = z.object({
   kind: PlanAcceptanceKindSchema,
   check: z.string().min(1),
   fails_now: z.boolean().default(true),
   verified: z.boolean().default(false),
   proof: z.string().optional(),
+  evidence: PlanEvidenceSchema.optional(),
 })
 export type PlanAcceptanceCriterion = z.infer<typeof PlanAcceptanceCriterionSchema>
 
@@ -38,12 +53,15 @@ export const PlanTaskSchema = z.object({
   state: TaskStateSchema.default('pending'),
   depends_on: z.array(z.string()).default([]),
   parallel_safe: z.boolean().default(false),
+  /** Goals of `done_when` this task delivers: G1 is the first one. */
+  covers: z.array(z.string()).optional(),
   acceptance: z.array(PlanAcceptanceCriterionSchema).default([]),
   result: z
     .object({
       summary: z.string().optional(),
       verified_at: z.string().optional(),
       artifacts: z.array(z.string()).optional(),
+      evidence: PlanEvidenceSchema.optional(),
     })
     .optional(),
 })
@@ -74,13 +92,18 @@ export const PlanMetadataSchema = z.object({
   created_at: z.string(),
   updated_at: z.string(),
   version: z.number().int().default(1),
+  /**
+   * True on plans whose goals must each have a task before work starts. Plans
+   * created before 2.13 lack it and are not held to the rule.
+   */
+  goals_need_tasks: z.boolean().optional(),
 })
 export type PlanMetadata = z.infer<typeof PlanMetadataSchema>
 
 export const DeepworkPlanSchema = z.object({
   plan_id: z.string().min(1),
   title: z.string().min(1),
-  intent: z.string().default('Plano de deepwork estruturado.'),
+  intent: z.string().default('Structured Deepwork plan.'),
   done_when: z.array(z.string()).default([]),
   decisions_needed: z.array(PlanDecisionSchema).default([]),
   risks: z.array(PlanRiskSchema).default([]),

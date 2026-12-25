@@ -29,42 +29,63 @@ When a Deepwork workflow is initiated via `/pantheon-deepwork` or `@zeus`, Panth
 
 ### The `plan.json` Format
 
+A task is written like this:
+
 ```json
 {
-  "plan_id": "PLAN_001_csv-export",
-  "created_at": "2026-11-13T10:00:00Z",
+  "plan_id": "csv-export",
+  "title": "CSV export",
   "intent": "Add asynchronous CSV metrics report export to the dashboard",
-  "tier": "lite",
   "done_when": [
-    "npm test tests/metrics-export.test.ts exits 0",
-    "GET /api/reports/csv responds with Content-Type text/csv"
+    "The export test passes",
+    "The dashboard has an export button"
   ],
   "tasks": [
     {
-      "task_id": "T1",
+      "id": "T01",
       "title": "Backend streaming CSV route",
-      "owner": "@brontes",
+      "agent": "brontes",
+      "covers": ["G1"],
       "depends_on": [],
       "parallel_safe": true,
-      "verification": {
-        "command": "node --test tests/metrics-api.test.mjs",
-        "fails_now": true
-      }
+      "acceptance": [
+        { "kind": "test", "check": "node --test tests/metrics-api.test.mjs", "fails_now": true }
+      ]
     },
     {
-      "task_id": "T2",
+      "id": "T02",
       "title": "Export button with loading state",
-      "owner": "@aphrodite",
-      "depends_on": ["T1"],
-      "parallel_safe": false,
-      "verification": {
-        "command": "npm test",
-        "fails_now": true
-      }
+      "agent": "aphrodite",
+      "covers": ["G2"],
+      "depends_on": ["T01"],
+      "acceptance": [{ "kind": "test", "check": "npm test", "fails_now": true }]
     }
   ]
 }
 ```
+
+### Every goal needs a task
+
+`covers` lists the `done_when` goals a task delivers: `G1` is the first one. A
+goal no task covers is shown in the plan, and **no task starts until each goal
+has one**. Set it on `init`, or later with `update_task` and `covers`, or add a
+task with `add_tasks`. A plan with a single task needs no `covers`.
+
+### Done needs proof
+
+A task becomes done when the tasks it depends on are done and each acceptance
+criterion has evidence. `verify_acceptance` records it, and `PLAN.md` shows the
+command, its exit code, when it ran, which agent ran it, and where it comes from:
+
+- **seen by Pantheon:** the plugin watched that exact command end with exit code 0.
+- **declared by the agent:** the agent says so, and nobody else saw it.
+
+If Pantheon saw the command fail, the criterion cannot pass, whatever the agent
+says. A task without criteria needs a `summary` of what was delivered. Plans from
+before 2.13 still open, keep going without `covers`, and show finished tasks
+without a record as **no evidence**.
+
+The plan and the messages follow the language chosen in the Pantheon settings.
 
 ---
 

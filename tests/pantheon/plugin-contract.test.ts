@@ -4495,8 +4495,8 @@ async function main(): Promise<void> {
     assert.equal(content[0]?.type, 'text', 'an image part must not reach a text-only provider')
     assert.equal(
       content[0]?.text,
-      'Imagem removida do histórico antes do envio ao provedor textual.',
-      'the placeholder is V1’s, not a V2 invention',
+      'Image removed from the history before sending it to a text-only provider.',
+      'a text-only provider gets a placeholder in place of the image',
     )
     assert.equal(
       content[1]?.type,

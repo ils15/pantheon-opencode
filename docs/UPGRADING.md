@@ -108,6 +108,17 @@ New background jobs of this agent get aliases such as `bro-1` instead of `her-1`
   `docs/adr/`. If you relied on one of them editing files, ask a builder such as
   `@brontes`, or allow `edit` for that agent in your own `permissions`, which
   still win.
+- **`@iris` and `@themis` cannot write source through the terminal either.** `@iris`
+  runs `git`, `gh` and commands that only read, such as `head` and `grep`. `@themis`
+  runs any check, but not formatters that rewrite files or git commands that change
+  the tree. To give `@iris` another program, allow it for that agent in your own
+  `permissions`, for example `{ "action": "shell", "resource": "npm *", "effect": "allow" }`.
+- **A Deepwork task is done only with proof.** Marking it `done` is refused while a
+  dependency is open or a criterion has no evidence. In new plans, no task starts
+  until each `done_when` goal has a task, set with `covers`. Plans you already have
+  keep going without that. See [Deepwork](guides/deepwork.md#every-goal-needs-a-task).
+- **Deepwork writes in your language.** `PLAN.md` and its messages follow the language
+  in the Pantheon settings, and are in English when nothing says otherwise.
 - **Agents see only the tools of their role.** Image and video tools stay with
   `@zeus` and `@aphrodite`; sessions, worktrees, scheduled jobs, goals, costs, presets
   and agent creation stay with `@zeus`. Storing memory stays with `@zeus` and `@iris`.

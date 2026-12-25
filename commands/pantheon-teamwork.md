@@ -13,7 +13,7 @@ A team costs more than one agent. If the objective has no parts that can run apa
 - When scope, acceptance or an irreversible choice is unclear, ask with the native `question` tool before starting any worker. Skip this for clear requests.
 
 ### 2. Plan
-- Create the plan with `pantheon_deepwork` (`action: init`): tasks with acceptance criteria and dependencies, `decisions` and `done_when`. Record each answer with `resolve_decision`.
+- Create the plan with `pantheon_deepwork` (`action: init`): tasks with acceptance criteria and dependencies, `decisions` and `done_when`, and in each task the goals it `covers` (`G1` is the first). No task starts while a goal has none. Record each answer with `resolve_decision`.
 - Do not start a task while a decision it depends on is open.
 - Ask the user to approve the plan before the first worker.
 
@@ -29,6 +29,7 @@ A team costs more than one agent. If the objective has no parts that can run apa
 - For a disputed or irreversible decision, ask for two or three independent opinions through `/pantheon`, then let the user decide.
 
 ### 5. Finish
+- Record each criterion with `verify_acceptance` and the exact `command` you ran. A task without evidence, or with an open dependency, does not become done.
 - Check `done_when` against real command output, update the plan and report what is done, what is not and what was not checked.
 
 ## Objective:
