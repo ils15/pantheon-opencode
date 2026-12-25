@@ -151,86 +151,98 @@ test('external control mode can also be declared via context.controlMode', async
   }
 })
 
-test('autonomous mode preserves 2-attempt cap and resets on APPROVE', async () => {
+test('two refused repairs change hands once, then the user decides; an authorized APPROVE starts over', async () => {
   const dir = makeTempDir()
-  let syntheticCalls = 0
+  const calls: Array<{ sessionID: string; text: string }> = []
+  const switched: string[] = []
   try {
     const tool = createReviewVerdictTool({
-      synthetic: async () => {
-        syntheticCalls += 1
+      switchAgent: async (input) => {
+        switched.push(input.agent)
+      },
+      synthetic: async (input) => {
+        calls.push({ sessionID: input.sessionID, text: input.text })
       },
     })
     const ctx = { sessionID: 'ses_auto_cap', agent: 'themis', directory: dir }
+    const block = (summary: string) => callTool(tool, { verdict: 'BLOCK', summary }, ctx)
 
-    const r1 = await callTool(tool, { verdict: 'BLOCK', summary: 'Fail 1' }, ctx)
+    const r1 = await block('Fail 1')
     assert.equal(r1.remediationState, 'fix_requested')
     assert.equal(r1.remediationAttempt, 1)
     assert.equal(r1.maxRemediations, MAX_AUTO_REMEDIATIONS)
-
-    const r2 = await callTool(tool, { verdict: 'BLOCK', summary: 'Fail 2' }, ctx)
-    assert.equal(r2.remediationState, 'fix_requested')
+    const r2 = await block('Fail 2')
     assert.equal(r2.remediationAttempt, 2)
+    assert.equal(r2.handover, undefined)
 
-    const r3 = await callTool(tool, { verdict: 'BLOCK', summary: 'Fail 3' }, ctx)
-    assert.equal(r3.remediationState, 'cap_exhausted')
-    assert.equal(r3.syntheticTriggered, false)
-    assert.equal(syntheticCalls, 2)
+    const r3 = await block('Fail 3')
+    assert.equal(r3.remediationState, 'fix_requested')
+    assert.equal(r3.handover, true)
+    const text = calls[2]?.text ?? ''
+    assert.match(text, /Do not send this work back/)
+    assert.match(text, /role="tracer"/)
+    for (const summary of ['Fail 1', 'Fail 2', 'Fail 3']) assert.ok(text.includes(summary))
+    assert.deepEqual(switched, ['brontes', 'brontes', 'zeus'])
 
-    // Unauthorized APPROVE / APPROVE_WITH_NOTES (missing hasEvidence) must NOT reset the cap
-    const unauthApprove = await callTool(tool, { verdict: 'APPROVE', summary: 'No evidence' }, ctx)
-    assert.equal(unauthApprove.canApprove, false)
-    const r3b = await callTool(tool, { verdict: 'BLOCK', summary: 'Fail 3b' }, ctx)
-    assert.equal(r3b.remediationState, 'cap_exhausted')
-    assert.equal(syntheticCalls, 2)
-
-    const unauthNotes = await callTool(
+    const r4 = await block('Fail 4')
+    assert.equal(r4.remediationState, 'cap_exhausted')
+    assert.equal(r4.syntheticTriggered, false)
+    assert.match(String(r4.nextStep), /decision for the user/)
+    // The specialist that took over does not get a fresh allowance of its own.
+    const other = await callTool(
       tool,
-      { verdict: 'APPROVE_WITH_NOTES', summary: 'Notes without evidence' },
+      { verdict: 'BLOCK', summary: 'Fail 5', targetAgent: 'aphrodite' },
       ctx,
     )
-    assert.equal(unauthNotes.canApprove, false)
-    const r3c = await callTool(tool, { verdict: 'BLOCK', summary: 'Fail 3c' }, ctx)
-    assert.equal(r3c.remediationState, 'cap_exhausted')
-    assert.equal(syntheticCalls, 2)
+    assert.equal(other.remediationState, 'cap_exhausted')
+    assert.equal(calls.length, 3)
 
-    // Authorized APPROVE (hasEvidence: true) resets the counter
-    const approve = await callTool(
-      tool,
-      { verdict: 'APPROVE', summary: 'Fixed', hasEvidence: true },
-      ctx,
-    )
-    assert.equal(approve.remediationState, 'verdict_recorded')
-    assert.equal(approve.canApprove, true)
+    // An approval without evidence changes nothing.
+    for (const verdict of ['APPROVE', 'APPROVE_WITH_NOTES']) {
+      const unproven = await callTool(tool, { verdict, summary: 'No evidence' }, ctx)
+      assert.equal(unproven.canApprove, false)
+      assert.equal((await block('Still failing')).remediationState, 'cap_exhausted')
+    }
 
-    const r4 = await callTool(tool, { verdict: 'BLOCK', summary: 'New regression' }, ctx)
-    assert.equal(r4.remediationState, 'fix_requested')
-    assert.equal(r4.remediationAttempt, 1)
-    assert.equal(syntheticCalls, 3)
+    for (const verdict of ['APPROVE', 'APPROVE_WITH_NOTES']) {
+      const approved = await callTool(tool, { verdict, summary: 'Fixed', hasEvidence: true }, ctx)
+      assert.equal(approved.canApprove, true)
+      const again = await block('New regression')
+      assert.equal(again.remediationState, 'fix_requested')
+      assert.equal(again.remediationAttempt, 1)
+      await block('b')
+      await block('c')
+      assert.equal((await block('d')).remediationState, 'cap_exhausted')
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
 
-    // Exhaust again, then confirm authorized APPROVE_WITH_NOTES (hasEvidence: true) also resets the cap
-    const r5 = await callTool(tool, { verdict: 'BLOCK', summary: 'Fail 2b' }, ctx)
-    assert.equal(r5.remediationState, 'fix_requested')
-    assert.equal(r5.remediationAttempt, 2)
-    const r6 = await callTool(tool, { verdict: 'BLOCK', summary: 'Fail 3d' }, ctx)
-    assert.equal(r6.remediationState, 'cap_exhausted')
-    assert.equal(syntheticCalls, 4)
-
-    const approveWithNotes = await callTool(
-      tool,
-      {
-        verdict: 'APPROVE_WITH_NOTES',
-        summary: 'Fixed with non-blocking notes',
-        hasEvidence: true,
+test('refusals add up across Themis sessions, and separate steps do not mix', async () => {
+  const dir = makeTempDir()
+  const calls: string[] = []
+  try {
+    const tool = createReviewVerdictTool({
+      get: async () => ({ parentID: 'ses_zeus' }),
+      synthetic: async (input) => {
+        calls.push(input.sessionID)
       },
-      ctx,
-    )
-    assert.equal(approveWithNotes.remediationState, 'verdict_recorded')
-    assert.equal(approveWithNotes.canApprove, true)
-
-    const r7 = await callTool(tool, { verdict: 'BLOCK', summary: 'Later regression' }, ctx)
-    assert.equal(r7.remediationState, 'fix_requested')
-    assert.equal(r7.remediationAttempt, 1)
-    assert.equal(syntheticCalls, 5)
+    })
+    // Every review runs in a new child session of the same conversation.
+    const review = (n: number, stepKey?: string) =>
+      callTool(
+        tool,
+        { verdict: 'BLOCK', summary: `Fail ${n}`, ...(stepKey ? { stepKey } : {}) },
+        { sessionID: `ses_themis_${n}`, agent: 'themis', directory: dir },
+      )
+    assert.equal((await review(1, 'api')).remediationAttempt, 1)
+    assert.equal((await review(2, 'api')).remediationAttempt, 2)
+    assert.equal((await review(3, 'ui')).remediationAttempt, 1)
+    assert.equal((await review(4, 'api')).handover, true)
+    assert.equal((await review(5, 'api')).remediationState, 'cap_exhausted')
+    assert.equal((await review(6, 'ui')).remediationAttempt, 2)
+    assert.deepEqual([...new Set(calls)], ['ses_zeus'])
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

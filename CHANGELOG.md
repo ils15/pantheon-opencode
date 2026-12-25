@@ -28,6 +28,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **delegation** — a refused launch names who holds the slot or the files, and the step says why it waits in both cockpits
 - **config** — plugin option `read_tags` (`auto`, `always`, `off`) for the line refs that `hashline_edit` uses
 - **plugin** — a third identical call in a row with the same result gets a short note, so the agent changes approach
+- **delegation** — `spawn_ephemeral` roles `challenger` (tries to prove a risky plan wrong) and `tracer` (finds a cause); both change nothing
+- **review** — after two refused repairs the work changes hands once: the cause is traced and another worker takes it
 - **bench** — `bench/bin/context-cost.mjs` measures each agent's request on a real host, with no paid call
 
 ### Changed
@@ -62,6 +64,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **approvals** — a yes to a blocked edit or a high-risk call never unlocked it on OpenCode 2.6; now it does
 - **approvals** — only your answer counts: the word "approve" inside the question can no longer pass for a yes
 - **approvals** — a yes given to `@zeus` unlocks the exact call its subagent was refused
+- **review** — refused repairs were counted per review session, so each new review started the count again
+- **delegation** — a read-only worker had to record a test run to finish; now its report is the result
 - **plugin** — removed a policy message sent on every prompt in a format OpenCode always refused
 - **delegation** — file ownership was never applied: nothing registered an owner, so every edit passed
 - **delegation** — the stall watchdog watched a list nobody filled; it now follows every running worker

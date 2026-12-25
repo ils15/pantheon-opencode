@@ -1277,7 +1277,8 @@ export function createStepLedgerTool(
         agent: { type: 'string', description: 'Assigned specialist agent' },
         role: {
           type: 'string',
-          description: 'Dynamic ephemeral worker role slug (for spawn_ephemeral)',
+          description:
+            'Worker role slug for spawn_ephemeral. Built in: `challenger` tries to prove a risky plan or change wrong, `tracer` finds the cause of a failure that survived repairs; both change nothing and answer with a report.',
         },
         baseAgent: {
           type: 'string',
@@ -1297,7 +1298,8 @@ export function createStepLedgerTool(
         },
         isolateWorktree: {
           type: 'boolean',
-          description: 'Create disposable sibling git worktree for spawn_ephemeral (default true)',
+          description:
+            'Create disposable sibling git worktree for spawn_ephemeral (default true; challenger and tracer work in the project itself)',
         },
         keepWorktree: {
           type: 'boolean',

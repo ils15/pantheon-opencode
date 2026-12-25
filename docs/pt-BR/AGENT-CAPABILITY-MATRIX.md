@@ -54,7 +54,7 @@ demais agentes herdam o `deny` padrão do host.
 ## 2. O que Cada Agente PODE e NÃO PODE Fazer
 
 ### @zeus (Orquestrador)
-- **PODE:** Decidir fluxos, despachar especialistas ou workers `spawn_ephemeral` (`hotfix`, `infra-ci`, `ai-pipeline`, `observability`, `geospatial`, `memory-adr`), coordenar `pantheon_board`, arbitrar dúvidas via Jev (`pantheon_jev_decide`), abrir perguntas interativas (`question`), ler até 400 linhas por chamada para roteamento rápido (2 arquivos, 2 chamadas e 32 KB por mensagem).
+- **PODE:** Decidir fluxos, despachar especialistas ou workers `spawn_ephemeral` (`hotfix`, `infra-ci`, `ai-pipeline`, `observability`, `geospatial`, `memory-adr`, `challenger`, `tracer`), coordenar `pantheon_board`, arbitrar dúvidas via Jev (`pantheon_jev_decide`), abrir perguntas interativas (`question`), ler até 400 linhas por chamada para roteamento rápido (2 arquivos, 2 chamadas e 32 KB por mensagem).
 - **NÃO PODE:** Editar código diretamente (`edit: deny`), executar comandos no terminal (`bash: deny`), pedir ao usuário para rodar comandos de terminal, ou realizar varreduras recursivas em `.git/**` ou `node_modules/**`.
 
 ### @athena (Arquiteta)
