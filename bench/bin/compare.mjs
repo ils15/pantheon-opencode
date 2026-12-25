@@ -1,0 +1,301 @@
+#!/usr/bin/env node
+/**
+ * Does the team earn its cost? Runs the same small tasks on several setups with
+ * the same model, judges each result by running it, and stops at a spending cap.
+ *
+ * THIS CALLS PAID MODELS, through whatever account the local `opencode` is
+ * signed in to. It never runs in CI and refuses to start without --max-usd.
+ *
+ * Usage:
+ *   node bench/bin/compare.mjs --model <provider/model> --max-usd <n>
+ *     [--arm team=. --arm short=<other checkout> --arm single=none]
+ *     [--config opencode.json] [--rounds 2] [--tasks label,cursor] [--price in,out,cached] [--plan]
+ *
+ * An arm is a name and the checkout whose plugin it loads; `none` is OpenCode
+ * alone with its own `build` agent. --plan prints the runs and calls nothing.
+ * --config adds a base OpenCode config, for a provider declared by hand.
+ * --price (US$ per million tokens) is needed when the host has no price for the
+ * model: without a cost there is no cap.
+ */
+
+import { execFileSync, spawn } from 'node:child_process'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { fileURLToPath } from 'node:url'
+import { COMPARE_TASKS } from '../fixtures/compare-tasks.mjs'
+import { median } from '../lib/aggregate.mjs'
+import { assertNoSecrets } from '../lib/redact.mjs'
+import { extractSessionId, parseEvents, resolveBenchEnv } from '../lib/runner.mjs'
+
+const RUN_LIMIT_MS = 10 * 60_000
+const POLL_MS = 2_000
+const RESULTS = resolve(import.meta.dirname, '..', 'results')
+
+export function parseCompareArgs(argv) {
+  const options = {
+    arms: [],
+    rounds: 2,
+    tasks: null,
+    model: null,
+    maxUsd: null,
+    price: null,
+    plan: false,
+  }
+  const number = (value, name, ok) => {
+    const parsed = Number(value)
+    if (!Number.isFinite(parsed) || !ok(parsed)) throw new Error(`${name}: "${value}" is not valid`)
+    return parsed
+  }
+  for (let i = 0; i < argv.length; i += 1) {
+    const flag = argv[i]
+    if (flag === '--plan') {
+      options.plan = true
+      continue
+    }
+    const value = argv[++i]
+    if (value === undefined) throw new Error(`${flag} needs a value`)
+    if (flag === '--model') options.model = value
+    else if (flag === '--max-usd') options.maxUsd = number(value, flag, (n) => n > 0)
+    else if (flag === '--rounds')
+      options.rounds = number(value, flag, (n) => Number.isInteger(n) && n > 0)
+    else if (flag === '--config') options.config = JSON.parse(readFileSync(value, 'utf8'))
+    else if (flag === '--tasks') options.tasks = value.split(',')
+    else if (flag === '--price') {
+      const [input, output, cached] = value
+        .split(',')
+        .map((part) => number(part, flag, (n) => n >= 0))
+      if (cached === undefined) throw new Error('--price needs input,output,cached')
+      options.price = { input, output, cached }
+    } else if (flag === '--arm') {
+      const [name, path] = value.split('=')
+      if (!name || !path) throw new Error('--arm needs name=path or name=none')
+      options.arms.push({ name, plugin: path === 'none' ? null : resolve(path) })
+    } else throw new Error(`unknown flag ${flag}`)
+  }
+  if (options.arms.length === 0) {
+    options.arms = [
+      { name: 'team', plugin: resolve(import.meta.dirname, '..', '..') },
+      { name: 'single', plugin: null },
+    ]
+  }
+  if (!options.model) throw new Error('--model is required: every arm uses the same one')
+  if (options.maxUsd === null) throw new Error('--max-usd is required: these runs cost money')
+  for (const { name, plugin } of options.arms) {
+    if (plugin && !existsSync(join(plugin, 'src', 'plugin'))) {
+      throw new Error(`arm "${name}": ${plugin} is not a Pantheon checkout`)
+    }
+  }
+  const unknown = options.tasks?.find((id) => !COMPARE_TASKS.some((task) => task.id === id))
+  if (unknown) throw new Error(`unknown task ${unknown}`)
+  return options
+}
+
+/** Every task on every arm, each round starting from another arm so none is always first. */
+export function planRuns({ arms, rounds, tasks }) {
+  const chosen = COMPARE_TASKS.filter((task) => !tasks || tasks.includes(task.id))
+  const runs = []
+  for (let round = 0; round < rounds; round += 1) {
+    chosen.forEach((task, index) => {
+      for (let i = 0; i < arms.length; i += 1) {
+        runs.push({ task, arm: arms[(i + index + round) % arms.length], round: round + 1 })
+      }
+    })
+  }
+  return runs
+}
+
+/** What a session and its children used. The dearer of the host's cost and the given price. */
+export function usageOf(database, root, price) {
+  const empty = { usd: 0, input: 0, output: 0, cached: 0, sessions: 0 }
+  if (!root || !existsSync(database)) return empty
+  const db = new DatabaseSync(database, { readOnly: true })
+  try {
+    const row = db
+      .prepare(
+        `WITH RECURSIVE tree(id) AS (SELECT ? UNION SELECT s.id FROM session_v2 s JOIN tree ON s.parent_id = tree.id)
+         SELECT count(*) sessions, coalesce(sum(cost),0) usd,
+                coalesce(sum(tokens_input + tokens_cache_write),0) input,
+                coalesce(sum(tokens_output + tokens_reasoning),0) output,
+                coalesce(sum(tokens_cache_read),0) cached
+         FROM session_v2 WHERE id IN tree`,
+      )
+      .get(root)
+    const priced = price
+      ? (row.input * price.input + row.output * price.output + row.cached * price.cached) / 1e6
+      : 0
+    return { ...row, usd: Math.max(row.usd, priced) }
+  } catch {
+    return empty // busy: the next look reads it
+  } finally {
+    db.close()
+  }
+}
+
+function configFor(arm, { model, config: base }, home) {
+  const folder = join(home, `config-${arm.name}`)
+  mkdirSync(join(folder, 'opencode'), { recursive: true })
+  writeFileSync(
+    join(folder, 'opencode', 'opencode.json'),
+    JSON.stringify({ ...base, model, small_model: model, plugins: arm.plugin ? [arm.plugin] : [] }),
+  )
+  return folder
+}
+
+function sandbox(task, home) {
+  const dir = mkdtempSync(join(home, `${task.id}-`))
+  for (const [file, text] of Object.entries(task.files)) {
+    mkdirSync(dirname(join(dir, file)), { recursive: true })
+    writeFileSync(join(dir, file), text)
+  }
+  const git = (...args) => execFileSync('git', args, { cwd: dir, stdio: 'ignore' })
+  git('init', '-q')
+  git('add', '-A')
+  git('-c', 'user.name=bench', '-c', 'user.email=bench@localhost', 'commit', '-qm', 'start')
+  return dir
+}
+
+/** One run. Killed when it passes its time or what is left of the budget. */
+function runTask({ task, arm }, { model, home, configs, price, left, database }) {
+  const dir = sandbox(task, home)
+  const env = resolveBenchEnv(process.env, { configDir: configs.get(arm.name), cwd: dir })
+  const args = ['run', '--format', 'json', '--standalone', '--auto', '--archived']
+  args.push('--agent', arm.plugin ? 'zeus' : 'build', '--model', model, task.prompt)
+  const started = performance.now()
+  return new Promise((done) => {
+    const child = spawn('opencode', args, { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    let err = ''
+    let stopped = null
+    let session = null
+    child.stdout.on('data', (chunk) => {
+      out += chunk
+      session ??= extractSessionId(parseEvents(out))
+    })
+    child.stderr.on('data', (chunk) => {
+      err = (err + chunk).slice(-2_000)
+    })
+    const watch = setInterval(() => {
+      if (performance.now() - started > RUN_LIMIT_MS) stopped = 'time limit'
+      else if (usageOf(database, session, price).usd > left) stopped = 'spending cap'
+      if (stopped) child.kill('SIGKILL')
+    }, POLL_MS)
+    const finish = async (exitCode) => {
+      clearInterval(watch)
+      const seconds = Math.round((performance.now() - started) / 1_000)
+      const why = await Promise.resolve()
+        .then(() => task.check(dir))
+        .then(
+          () => null,
+          (error) => String(error?.message ?? error).slice(0, 300),
+        )
+      done({
+        passed: why === null,
+        why,
+        stopped,
+        exitCode,
+        seconds,
+        ...usageOf(database, session, price),
+        ...(exitCode === 0 || stopped ? {} : { stderr: err.slice(-500) }),
+      })
+    }
+    child.on('error', (error) => {
+      err = error.message
+      finish(null)
+    })
+    child.on('close', finish)
+  })
+}
+
+export function summarize(records, arms) {
+  return arms.map(({ name }) => {
+    const all = records.filter((record) => record.arm === name)
+    const passed = all.filter((record) => record.passed)
+    const middle = (pick) => (all.length ? median(all.map(pick)) : null)
+    const usd = all.reduce((sum, record) => sum + record.usd, 0)
+    return {
+      arm: name,
+      runs: all.length,
+      passed: passed.length,
+      usd: Number(usd.toFixed(4)),
+      usdPerPass: passed.length ? Number((usd / passed.length).toFixed(4)) : null,
+      medianSeconds: middle((record) => record.seconds),
+      medianInput: middle((record) => record.input + record.cached),
+      medianOutput: middle((record) => record.output),
+    }
+  })
+}
+
+async function main() {
+  const options = parseCompareArgs(process.argv.slice(2))
+  const runs = planRuns(options)
+  console.log(
+    `${runs.length} runs, ${options.arms.map((arm) => arm.name).join(' x ')}, ${options.model}, cap US$ ${options.maxUsd}`,
+  )
+  if (options.plan) return
+  const data = process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share')
+  const database = join(data, 'opencode', 'opencode.db')
+  const home = mkdtempSync(join(tmpdir(), 'pantheon-compare-'))
+  const configs = new Map(options.arms.map((arm) => [arm.name, configFor(arm, options, home)]))
+  const records = []
+  let spent = 0
+  let dearest = 0
+  let end = 'complete'
+  mkdirSync(RESULTS, { recursive: true })
+  const file = join(RESULTS, `compare-${new Date().toISOString().replace(/[:.]/g, '-')}.json`)
+  for (const run of runs) {
+    // Room for one more run like the dearest so far, so the cap is not hit halfway through one.
+    if (spent + dearest > options.maxUsd) {
+      end = `stopped before run ${records.length + 1}: the cap would be passed`
+      break
+    }
+    const left = options.maxUsd - spent
+    const result = await runTask(run, { ...options, home, configs, left, database })
+    records.push({
+      task: run.task.id,
+      group: run.task.group,
+      arm: run.arm.name,
+      round: run.round,
+      ...result,
+    })
+    spent += result.usd
+    dearest = Math.max(dearest, result.usd)
+    console.log(
+      `${String(records.length).padStart(3)}/${runs.length} ${run.task.id} ${run.arm.name}: ${result.passed ? 'ok' : `failed (${result.stopped ?? result.why})`} US$ ${result.usd.toFixed(3)} (${spent.toFixed(2)})`,
+    )
+    if (result.usd === 0 && result.input + result.output > 0) {
+      end = 'stopped: the host reports no cost for this model; pass --price'
+    } else if (result.input + result.output === 0) {
+      end = 'stopped: the model was not reached; check the sign-in and the model name'
+    } else if (result.stopped === 'spending cap') end = 'stopped: spending cap reached'
+    const report = {
+      model: options.model,
+      maxUsd: options.maxUsd,
+      spentUsd: Number(spent.toFixed(4)),
+      end,
+      summary: summarize(records, options.arms),
+      records,
+    }
+    assertNoSecrets(report)
+    writeFileSync(file, `${JSON.stringify(report, null, 2)}\n`)
+    if (end !== 'complete') break
+  }
+  console.log(end)
+  console.table(summarize(records, options.arms))
+  console.log(`${file}\nsandboxes: ${home} (${readdirSync(home).length})`)
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(`compare: ${error.message}`)
+    process.exitCode = 2
+  })
+}
