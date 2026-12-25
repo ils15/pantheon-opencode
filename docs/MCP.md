@@ -70,7 +70,7 @@ tool names with those surfaces but neither signatures nor stores:
 The entrypoints were renamed away from the shared `*_server.py` token. Because
 that rename breaks any config still carrying a literal old path, the stale →
 current basename map lives in one place:
-`MCP_ENTRYPOINT_RENAMES` (`scripts/install/config-migration.mjs:521`).
+`MCP_ENTRYPOINT_RENAMES` (`scripts/install/config-migration.mjs`).
 
 | Old | New |
 |---|---|
@@ -314,9 +314,9 @@ mcp_tools:
 | **my-tools** | `analyze_dependency(package, depth?)` | Check a dependency for known vulnerabilities |
 ```
 
-**4. Set access control.** V1 uses `permission.mcp.<server>`; on V2 use the
-native `<server>_*` rule described above. Start with `ask` for a new server and
-downgrade to `allow` only after verifying read-only safety.
+**4. Set access control.** Use the native `<server>_*` rule described above.
+Start with `deny` for a new server and change it to `allow` only after checking
+that its tools are read-only. `ask` hides the tool instead of prompting.
 
 ### Worked example: GitHub MCP over stdio
 

@@ -15,50 +15,28 @@ extension. All three share the same `opencode.json` (`plugins: ["pantheon-openco
   roster, the skills, the server slash commands, the native TypeScript toolset,
   security/edit guardrails, worktree shared `.pantheon/` stores, and GFM/Mermaid
   artifacts work in both.
-- **CLI TUI (`./tui`):** the `@opentui/solid` sidebar (`Context`, `Todo`,
-  `Dispatch` — clicking **Dispatch** opens the full-width panel), plus the
-  interactive TUI commands (`/pantheon-cockpit`, `/pantheon-artifacts`,
-  `/pantheon-todo`, `/pantheon-settings`) and automatic one-time **What's New**
-  dialog on version upgrades.
-- **Desktop GUI (`./gui-experimental`):** Psychoscript GUI plugin folder
-  (`src/plugins/tui/gui/plugin.toml` + plain CommonJS `init.js`, `bridge.js`,
-  `view.js`, `sessions.js`, `paths.js`; contract `1.22`, aligned to OpenCode
-  Desktop `2.6.7` / `@opencode/plugin` `2.6.7`; no Electron/SolidJS build step). It
-  declares `capabilities = ["network", "server-rpc"]` — never the broader
-  `server-write` capability. `network` covers the loopback read-only fallback
-  (`GET /snapshot` and `GET /settings` on `PANTHEON_COCKPIT=1`, scoped with
-  `?directory=` on the shared `:4747` server for multi-workspace setups).
-  `server-rpc` calls the `pantheon.bridge` server RPC registered in
-  `src/plugin.ts` Phase 0.6 via `RpcDomain.register` with feature-detect (no-op
-  on old hosts; dispose on teardown; methods `snapshot`, `postBoardMessage`,
-  `readSettings`, `applySettings`, `runAction`, `read-artifact`,
-  `read-memory-search`). Host `server-rpc` approval and a passing bridge probe
-  gate writes (no Pantheon-level auth; RPC IDs are host-global; multi-workspace
-  calls pass `{ directory }` and unwrap OpenCode v2.6.7's `{ output }` envelope).
-  Window preferences live in the host `Store` (`prefs`), while `saveSettings`
-  stores allowlisted Cockpit keys under `pantheon.gui.settings`. Artifacts are Markdown
-  only (`.md`/`.markdown`) under `.pantheon/deepwork`, `.pantheon/reports`, and
-  `docs/adr` (client `paths.js` + workspace confinement defense-in-depth; the
-  server enforces the same roots/extensions and regular files ≤512 KiB).
-  Mapped surfaces: `Panel` (**Pantheon Cockpit**, 6 tabs: **Team & Flow** with
-  **Execution Waves**, **Team Board**, **Runs & Subagents** with **List | Tree |
-  Cards | Timeline**, **Safety & Steps** with bounded `j-telemetry.jsonl`
-  metrics and approvals, **Docs & Plans** with `read-memory-search`, and
-  **Settings & Costs** with an honest Costs & Budget Summary), `TitlebarItem`
-  (**Pantheon**), `ComposerPill` (`pantheon.status`), `SettingsPage`
-  (**Pantheon**, 10 tabs — `Gates`, `Decision Router`, `Presets`,
-  `Visual (TUI/UI)`, `Autonomy & Budgets`, `J1 Risk Gate`,
-  `Updates & Legacy Cleanup` with two-step explicit `confirm: true`
-  confirmation, `Changelog`, `Doctor` + Semantic Memory, and `About` — with 14
-  `[[settings_search]]` entries), `/pantheon-cockpit`, `/pantheon-artifacts`,
-  `/pantheon-settings`, `/pantheon-waiting` commands, and **Pantheon Cockpit**
-  / **Diagnostics** dialogs. The legacy pre-v2.6 CommonJS/Electron bundle and
-  its tsdown config were removed; OpenCode 2.6+ ignores that legacy export
-  target and loads only `plugin.toml`.
-  Sandbox staging helper: `bash scripts/test-desktop-sandbox.sh --prepare`.
+- **CLI TUI (`./tui`):** the `@opentui/solid` sidebar (`Context`, `Team`, `Tasks`), the interactive commands (`/pantheon-cockpit`, `/pantheon-artifacts`, `/pantheon-todo`, `/pantheon-settings`) and the **What's New** card, which opens once after an upgrade. See [Settings & TUI](SETTINGS.md).
+- **Desktop GUI (`./gui-experimental`):** a **Pantheon** button, a status pill in the composer, a settings page and a six-tab window. The technical contract is [below](#desktop-plugin-contract).
 - **Windows:** WSL2 (Linux) is the fully supported environment today; native
   `win32` outside WSL2 currently rejects POSIX `getuid`/`0o077` config guards in
   `pantheon_model` / `pantheon_local_decision` and assumes `/bin/bash` in `shell`.
+
+## Desktop plugin contract
+
+This is the only page that describes how the Desktop window connects to Pantheon.
+
+- **Format:** a Psychoscript plugin folder, `src/plugins/tui/gui/`, with `plugin.toml` and plain CommonJS files. No build step. Contract `1.22`, aligned with OpenCode Desktop `2.6.7` and `@opencode/plugin` `2.6.7`. OpenCode Desktop v2.6 and later load only `plugin.toml`.
+- **Screens:** a `Panel` with six tabs (**Overview**, **Subagents**, **Steps**, **Messages**, **Documents**, **Settings**; ids `team`, `runs`, `flightdeck`, `board`, `artifacts`, `settings`), a `TitlebarItem`, a `ComposerPill` (`pantheon.status`), and a `SettingsPage` with ten sections and 14 `[[settings_search]]` entries.
+- **Commands:** `/pantheon-cockpit`, `/pantheon-artifacts`, `/pantheon-settings` and `/pantheon-waiting`.
+- **Subagents:** the list is what OpenCode reported to the window. Those waiting for an approval or an answer come first and also show on the other tabs. A state that OpenCode did not send reads "State not reported".
+- **Freshness:** the header says when the data was read, and says so when a read failed. It refreshes when a subagent changes state, and every 20 seconds while work is in progress.
+- **Capabilities:** `["network", "server-rpc"]`, never the broader `server-write`.
+  - `server-rpc` calls `pantheon.bridge`, which `src/plugin.ts` registers through `RpcDomain.register` when the host has it. Methods: `snapshot`, `postBoardMessage`, `readSettings`, `applySettings`, `runAction`, `read-artifact`, `read-memory-search`. Each call passes `{ directory }`, so several workspaces work side by side, and accepts the `{ output }` envelope of OpenCode 2.6.7.
+  - `network` is the read-only fallback: `GET /snapshot` and `GET /settings?directory=` on the [headless server](#headless-cockpit-on-a-vps-ssh-tunnel) (`PANTHEON_COCKPIT=1`, port `4747`).
+- **Writes:** they need OpenCode's own `server-rpc` approval and a successful probe of the bridge. Pantheon adds no login of its own, and RPC ids are global to the host. `updates.clean` and `updates.purge` also need `confirm: true`, which the window asks for in a second step.
+- **Files:** only Markdown (`.md`, `.markdown`) under `.pantheon/deepwork`, `.pantheon/reports` and `docs/adr`, regular files up to 512 KiB. Both the window (`paths.js`) and the server check it.
+- **Preferences:** window preferences live in the host `Store` (`prefs`); allowed dashboard keys are saved under `pantheon.gui.settings`.
+- **Local testing:** `bash scripts/test-desktop-sandbox.sh --prepare` stages the plugin with sample data. `scripts/capture-gui-screenshots.mjs` only validates the window without a real Desktop and writes no images.
 
 ## Install
 
@@ -179,6 +157,7 @@ Default mode (`GET /` or `GET /snapshot`) does not "filter" free text — it
 |---|---|
 | `steps[].objective` | `steps[].objectiveLength` |
 | `steps[].cascadeReason` | `steps[].cascadeReasonLength` |
+| `steps[].blockReason` | its code only, such as `worker_limit` |
 | board `goal` (threads, channel headers, messages) | `goalLength` |
 | board `workstream` (threads, channel headers, messages) | `workstreamLength` |
 | board message `body` | `bodyLength` |
@@ -312,9 +291,7 @@ place.
 
 OpenCode can run as an ACP-compatible agent for editors such as Zed,
 JetBrains, or Neovim. Start the server with `opencode acp`; it communicates over
-JSON-RPC on stdio. ACP does not change the selected plugin contract: V1
-hook/delegate behavior still depends on V1 host events, and the V2 plugin
-remains its own surface. Verify the registration in `opencode.json` before
+JSON-RPC on stdio. The plugin is the same as in the terminal. Verify the registration in `opencode.json` before
 relying on a feature.
 
 For Zed, add this to `~/.config/zed/settings.json`:

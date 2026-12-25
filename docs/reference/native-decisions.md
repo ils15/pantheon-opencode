@@ -623,7 +623,7 @@ The **discovery pipeline** binds these steps into one measured ladder
 ## Verification boundary
 
 The focused tests (`tests/pantheon/jev-decisions.test.ts`,
-`tests/pantheon/v2-native-decisions.test.ts`,
+`tests/pantheon/native-decisions.test.ts`,
 `tests/pantheon/jev-rank-verify.test.ts`) are offline: the native API is a
 typed stub, the budget ledger runs on a temp database, and the success path
 runs with `globalThis.fetch` replaced by a throwing spy to prove the native

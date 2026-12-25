@@ -112,7 +112,7 @@ test('overview never fabricates velocity and lists recent artifacts with counts'
       empty.overview.recentArtifacts.map((a) => `${a.kind}:${a.title}:${a.age}`),
       ['report:Audit Report:5m', 'plan:Passkey Plan:2h'],
     )
-    const surface = empty.overview.surfaces.find((s) => s.label.startsWith('Docs & Plans'))
+    const surface = empty.overview.surfaces.find((s) => s.label.startsWith('Documents'))
     assert.equal(surface.status, '1 plan · 1 report · 0 ADR')
   } finally {
     rmSync(tmp, { recursive: true, force: true })

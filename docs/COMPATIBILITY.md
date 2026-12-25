@@ -72,7 +72,7 @@ and **refuses** the load below `2.0.0` (`MIN_SUPPORTED_HOST_VERSION`,
 `src/pantheon/install-guard.mjs`) with an explicit
 `OpenCode >= 2.0.0 required` message naming the version it saw. The same check
 also refuses a package below the minimum Pantheon line, one without the `./tui`
-export, and one without the V2 agent roster (`inspectPantheonInstall`).
+export, and one without the agent roster (`inspectPantheonInstall`).
 
 The host half of that gate is **advisory**, and deliberately so:
 
@@ -95,16 +95,6 @@ case itself as the runtime reduction `host-version-unknown`.
 There is no binary `--version` probe and no install-time decision to make: the
 host either loads the plugin or reports the refusal.
 
-> **Retired — no reader in the codebase.** `OPENCODE_VERSION` and
-> `OPENCODE_BIN` were read by `scripts/install/opencode-version.mjs`, which has
-> been **deleted**, together with the installer that called it. Nothing in the
-> repository reads either variable today — test harnesses may still set
-> `OPENCODE_VERSION=v2`, and it is ignored. The resolution order those variables
-> fed (explicit pin, an `opencode2` binary basename, then a sandboxed
-> `--version` probe) is a record of what the deleted script did; it is not a
-> current escape hatch, and no current failure is fixed by setting either
-> variable.
-
 ## Config registration and the host's config merge
 
 There is no config-writing step in this package. Registration is the host's own
@@ -126,21 +116,9 @@ spec — plus legacy MCP blocks (`inspectAndCleanLegacyConfigs`,
 `src/pantheon/legacy-store-migration.mjs`). It removes or replaces those
 entries; it translates no permission or agent keys.
 
-The retired installer did more than that, and **none of it has a replacement**:
-
-- it copied seven frontmatter keys (colour, description, mode, hidden,
-  temperature, the model-invocation flag, `permission`) into per-agent config
-  blocks;
-- it derived native MCP permission rules from each agent's `mcp_tools`
-  allowlist;
-- it filled in top-level defaults only when absent — `default_agent`, a
-  `permission` object, `permission.skill`, the `permission.bash` dev allowlist
-  and per-server `permission.mcp.*`;
-- it translated V1 permission keys to 2.x action names.
-
-If your config needs any of that, write it by hand. The modules survive under
-`scripts/install/` (`config-migration.mjs`, `mcp-permissions.mjs`), but no
-shipped code path calls them; only tests do.
+Pantheon writes no other config. Per-agent permissions, MCP rules and defaults
+such as `default_agent` are yours to write; the forms the host evaluates are in
+[Permissions](PERMISSIONS-QUALITY-DELEGATION.md).
 
 ### Console workspace config precedence (OpenCode 2.6.0)
 
@@ -151,7 +129,7 @@ agent transform treats that merged state as host-owned:
 
 - it mutates only its own roster agent IDs (`agents/roster.json`), provisioning
   missing roster entries and leaving unknown Console/host agents untouched and
-  never removed. The one exception is the V1 cleanup, which still removes
+  never removed. The one exception is the cleanup of old installs, which removes
   agents whose IDs are in `LEGACY_AGENT_IDS` (`artemis`, `gaia`, `hephaestus`,
   `mnemosyne`, `nyx`, `prometheus`, `talos`);
 - it preserves an explicit host/Console `default_agent`: `draft.default('zeus')`
@@ -177,27 +155,6 @@ with the mocked Console draft in
 `tests/pantheon/console-precedence.test.ts`; confirm on a live v2.6.0 host that
 a Console `default_agent` and Console-defined agents survive a Pantheon load
 before treating that precedence as measured.
-
-## Historical note: OpenCode 1.19.x (removed in 2.0)
-
-2.0 requires OpenCode 2.x. The V1 plugin line was removed. Of its old
-registrations, only stale references are still recognized, for cleanup: a
-singular `plugin` key entry and a `src/plugins/pantheon-hooks.ts` path are
-stripped or migrated, never registered — the hooks file no longer exists in
-this package, and `src/plugin.ts` today is the entry of the one remaining
-plugin, not a V1 identity.
-
-The V1 surface is kept here for history: it registered six tools
-(`hashline_edit`, the three `pantheon_goal_*` tools, `pantheon_cost`,
-`pantheon_model`), the BackgroundJobBoard lifecycle, the V1 event/tool hooks,
-and the V1 compaction path.
-
-On OpenCode `1.19.4`, with `bash`, `write`, and `edit` set to `deny` and `read`
-set to `allow`, the host makes `bash` and `write` unavailable, produces no side
-effect, and `read` still works. The proof is config-level, not hook-based: the
-probe recorded zero `permission.ask` invocations. The permission request goes
-to the client instead (`permission.asked`, `GET /permission`, then
-`POST /permission/{id}/reply`), and a client `reject` does block the call.
 
 ## The OpenCode 2 path
 
@@ -230,7 +187,6 @@ explicitly so the gap is visible instead of being implied as coverage.
 
 | Host | Contract | Evidence |
 |---|---|---|
-| `1.19.4` | V1 (historical) | `bench/results/p05-permission-matrix-2026-10-22.md` |
 | `2.0.29` | 2.x | `bench/results/p05-permission-matrix-2026-10-22.md`; `bench/results/f4a-v229-admission-identity-2026-10-14.md` |
 | `2.0.30` | 2.x | `bench/results/p05-permission-matrix-2026-10-22.md` |
 | `2.1.0` | 2.x | `bench/results/p05-permission-matrix-2026-10-22.md` |

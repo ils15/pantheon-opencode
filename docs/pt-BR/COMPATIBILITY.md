@@ -42,7 +42,7 @@ versão que o contexto do plugin reporta (`detectHostVersion`, `src/plugin.ts`) 
 `src/pantheon/install-guard.mjs`), com a mensagem explícita
 `OpenCode >= 2.0.0 required` informando a versão vista. A mesma verificação
 também recusa um pacote abaixo da linha mínima do Pantheon, um pacote sem o
-export `./tui` e um pacote sem o roster de agentes V2 (`inspectPantheonInstall`).
+export `./tui` e um pacote sem o roster de agentes (`inspectPantheonInstall`).
 
 A metade do portão referente ao **host** é **consultiva**, e isso é deliberado:
 
@@ -65,15 +65,6 @@ plugin registra o caso de versão ilegível como a redução em runtime
 
 Não existe sondagem de binário (`--version`) nem decisão no momento da
 instalação: ou o host carrega o plugin, ou reporta a recusa.
-
-> **Aposentado — nenhum leitor no código.** `OPENCODE_VERSION` e `OPENCODE_BIN`
-> eram lidos por `scripts/install/opencode-version.mjs`, que foi **deletado**
-> junto com o instalador que o chamava. Nada no repositório lê essas variáveis
-> hoje — harnesses de teste ainda podem definir `OPENCODE_VERSION=v2`, e o valor
-> é ignorado. A ordem de resolução que elas alimentavam (pin explícito, basename
-> de binário `opencode2`, sondagem `--version` em sandbox) é o registro do que o
-> script deletado fazia; não é um escape hatch atual, e nenhuma falha atual é
-> resolvida definindo qualquer uma delas.
 
 ---
 
@@ -102,25 +93,16 @@ blocos MCP legados (`inspectAndCleanLegacyConfigs`,
 `src/pantheon/legacy-store-migration.mjs`). Ela remove ou substitui essas
 entradas; não traduz chaves de permissão nem de agente.
 
-O instalador aposentado fazia mais, e **nada disso tem substituto**: copiava sete
-chaves de frontmatter (cor, descrição, modo, hidden, temperature, o flag de
-invocação de modelo e `permission`) para blocos de configuração por agente;
-derivava regras nativas de permissão MCP a partir do allowlist `mcp_tools` de
-cada agente; preenchia padrões de topo apenas quando ausentes (`default_agent`,
-um objeto `permission`, `permission.skill`, o allowlist de desenvolvimento em
-`permission.bash` e `permission.mcp.*` por servidor); e traduzia chaves de
-permissão V1 para os nomes de ação 2.x. Se sua configuração precisa de algo
-disso, escreva à mão: os módulos continuam em `scripts/install/`
-(`config-migration.mjs`, `mcp-permissions.mjs`), mas nenhum caminho de código
-distribuído os chama; apenas os testes.
+O Pantheon não escreve nenhuma outra configuração. Permissões por agente, regras
+MCP e padrões como `default_agent` são seus para escrever; as formas que o host
+avalia estão em [Permissions](../PERMISSIONS-QUALITY-DELEGATION.md) (em inglês).
 
 ---
 
 ## Evidências medidas, versões não medidas e TUI (OpenTUI 0.8)
 
 A tabela completa de versões verificadas e o registro de cada evidência ficam na
-[versão em inglês](../COMPATIBILITY.md#verified-versions-evidence): `1.19.4`
-(histórico V1), `2.0.29`, `2.0.30`, `2.1.0`, `2.1.2`, `2.1.3`, `2.3.2`, `2.6.0` e `2.6.7`
+[versão em inglês](../COMPATIBILITY.md#verified-versions-evidence): `2.0.29`, `2.0.30`, `2.1.0`, `2.1.2`, `2.1.3`, `2.3.2`, `2.6.0` e `2.6.7`
 foram medidos. **`2.4.x` e `2.5.x` não foram medidos** — o portão de release
 (`host`) fixava a matriz em `2.0.29` e `2.1.3` (`DEFAULT_MATRIX`,
 `scripts/release-gates.mjs`), então essas linhas aparecem como não medidas, e

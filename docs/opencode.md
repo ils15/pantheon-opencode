@@ -45,7 +45,7 @@ with zero external Python dependency, automatically available in any workspace v
   `shell` is the host's own tool: Pantheon does not replace it. `hashline_edit` and
   `ast_rewrite` ask the host for `edit` permission before writing, like the native `edit`.
 - **Native worktree orchestration & commands:** `ctx.worktree.transform` (`create`, `remove`,
-  `list`) in `<project-parent>/.pantheon-worktrees/<repo>/<task>`, plus **8 server slash commands**
+  `list`) in `<project-parent>/.pantheon-worktrees/<repo>/<task>`, plus **9 server slash commands**
   and **4 interactive TUI commands** (`/pantheon-cockpit`, `/pantheon-artifacts`,
   `/pantheon-todo`, `/pantheon-settings`).
 - **Host-conditional tools:** `vision_describe` when the host exposes its model catalog,
@@ -343,75 +343,30 @@ one connection per **remote** server across all open directories, and
 `pool: false` on such a server opts it out in favour of one connection per
 directory.
 
-## Dispatch sidebar block
+## Sidebar team block
 
-The native sidebar shows the Pantheon version, active preset/source, git
-state, a `Context` block with thousands-separated tokens and `<percent>% used of
-<window>` (blue ≤25%, green ≤50%, yellow ≤90%, red above), `$<spent> spent`, and
-a muted `cache <n>% · <n.n> tok/s` line.
+The native sidebar shows the Pantheon version and preset, then **Context** (tokens used, window, spent, last answer, cache), **Team** and **Tasks**. Every block opens something when clicked.
 
-One aggregated `Dispatch` block covers the whole child set:
+**Team** covers the whole tree of child sessions:
 
-- header `◈ Dispatch · <n> rodando · $<cost>`, summing every child, live and
-  finished;
-- one row per live child (`⠸ <agent>·<kind>[·<verb>][?|!] $<cost> <duration>`,
-  newest first, three then `… +N rodando`), surfacing real-time activity verbs
-  (`edit`, `code`, `bash`, `ask`, `err`) and attention badges (`?` waiting for
-  permission/question, `!` error);
-- finished children rolled up per agent: `✓ <total> · $<sum> · <M> agentes`
-  (plus `· <F> falhas` when any child failed), up to three
-  `<agent> ×<count>·<kind>  $<sum>` rows and `… +K  $<sum>` beyond — never one
-  row per session.
+- one row per live subagent, with its time and cost. The ones waiting for you say so and come first. A click opens the subagent's session;
+- the finished and failed ones become one line with two counts. A click opens the full history (the `pantheon.dispatch` panel below).
 
-The `·<kind>` suffix says why the child exists: `coun`/`plan`/`revw`/`eph`/`swm`/
-`disc` from an explicit `[council]`/`[plan]`/`[review]`/`[ephemeral]`/`[swarm]`/`[discovery]`
-prefix on the `subagent` description, otherwise from the agent
-(`athena`→plan, `themis`→revw, `apollo`→disc, anything else→`oth`).
-`council` is never inferred from an agent. A `~` after the kind marks a
-background child.
+The block is omitted when the session has no subagent. It is added with `append` claims, so the native prompt footer keeps its own line, and Pantheon only adds the preset and the number of active subagents to it while some are running.
 
-The block stays within eight lines and is omitted entirely when the session has
-no child. It is added with `append` claims: the native prompt footer keeps its
-own line, and Pantheon only appends `▸<preset> · ✦<n> ativos` while delegations
-are running.
+![Pantheon sidebar](assets/screens/terminal-sidebar.png)
 
-![Pantheon sidebar with the aggregated Dispatch block](assets/tui/session-sidebar.png)
+## Subagent history panel
 
-*OpenCode 2.3.2 · pantheon-opencode 2.2.0 — live session capture (`Dispatch` roll-up per agent, token telemetry, and git status).*
+`pantheon.dispatch` is a full-width view in the host's `session.panel` slot, drawn from the same data as the sidebar block, so a subagent is never listed twice. (The standalone `/dispatch` command was consolidated into `/pantheon-cockpit`.)
 
-## Dispatch panel (via Sidebar)
+The header counts running, finished and failed subagents and adds up the cost. Each row is one subagent, running first and then by most recent activity. The detail pane shows the title or description it was opened with, its model, input, output, reasoning and cache tokens, why it was opened, and its parent. `—` means that OpenCode did not report the value.
 
-Clicking the sidebar **Dispatch** block opens
-`pantheon.dispatch` in the host's `session.panel` slot: a full-width view of the
-same delegation tree, rendered from the same collector as the sidebar block, so
-a child is never listed twice. (The standalone `/dispatch` slash command was
-consolidated into `/pantheon-cockpit`.)
+The reason comes from a `[council]`, `[plan]`, `[review]`, `[ephemeral]`, `[swarm]` or `[discovery]` prefix on the description, and otherwise from the agent (`athena` plans, `themis` reviews, `apollo` explores). `council` is never guessed from an agent.
 
-The header is `◈ Dispatch — <session>` (+ `[fullscreen]`) with counters for the
-whole tree (`2 rodando · 70 concluídos · 1 falha · $3.59`; a zero counter is
-omitted) over one row per child — `⠋ brontes    plan   $0.09  14m34s` — running
-first, then most recent activity, with `✓`/`✗`/`○`/`?` for
-completed/failed/interrupted/unknown. The detail pane shows the selected child's
-title or spawning description, short id, model, in/out/reasoning/cache tokens,
-kind evidence, and parent id; `—` means the host did not publish it.
+Panels with 72 columns or more put the detail beside the list, and narrower ones put it below. Keys: `k`/`up`, `j`/`down`, `home`, `end`, `pageup`, `pagedown`, `enter`, `f` for full screen, `escape`/`q`. They work only while the panel has focus.
 
-Panels at least 72 columns put the detail beside the list; narrower ones stack
-it under the list and truncate per column. Keys are namespaced and bound
-(`k`/`up`, `j`/`down`, `home`, `end`, `pageup`, `pagedown`, `enter`, `f`,
-`escape`/`q`) and live inside the panel claim, so they stay inert while the
-panel is not focused. The list is paged at ten rows and selection is held by
-session id.
-
-The panel reads only host-cached state — no session sync, no child
-`message.list`, no HTTP — and its 80 ms spinner tick exists only while the panel
-is open with something running. Opening it requires an open session; otherwise
-Pantheon toasts `Open a session to view Dispatch` instead of inventing a
-route. Jumping from a row to the child session is a documented TODO: no
-`session` router destination is verified for a child id.
-
-![Full-width /dispatch panel showing child tree and detail pane](assets/tui/dispatch-panel.png)
-
-*OpenCode 2.3.2 · pantheon-opencode 2.2.0 — live `[fullscreen]` `/dispatch` panel capture.*
+The panel reads only what OpenCode already has in memory: no session sync, no message list, no HTTP. It needs an open session.
 
 ## Plan before approval
 

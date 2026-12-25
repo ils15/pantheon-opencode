@@ -29,8 +29,7 @@ estruturais de modelos OpenCode Go/Zen/OpenRouter e
 
 - **Tela inicial (Home) & Barra lateral:** exibe o selo de versão ativo do Pantheon
   (abrindo `/pantheon-settings` direto em diálogo centralizado), além de blocos
-  clicáveis para `▸ Plan`, `◈ Artefatos (N)`, `◈ Cockpit`, `◈ Dispatch`, tools/gate
-  e `Todo`.
+  clicáveis para o plano, os documentos, o painel, a equipe e as tarefas.
 
 ![Tela inicial do OpenCode com Pantheon ativo](../assets/tui/home-status.png)
 
@@ -43,12 +42,12 @@ estruturais de modelos OpenCode Go/Zen/OpenRouter e
 
 | Comando | Alias / Paleta | O que abre |
 |---|---|---|
-| `/pantheon-settings` | `Pantheon: Settings` | Janela interativa de 10 abas (`docked` / `dialog` / `fullscreen`, incluindo **Atualizações** & **Changelog**) |
-| `/pantheon-cockpit` | `/cockpit` · `Pantheon: Mission Control Cockpit` | Cockpit TUI de 3 páginas (`Visão Geral`, `Equipe` com Árvore & Execution Waves, `Segurança & Passos` com resumo `j-telemetry.jsonl`, Deepwork, Waterfall e Auditoria) — também abre o Cockpit Psychoscript de 6 abas no Desktop |
-| `/pantheon-artifacts` | `/artifacts` · `Pantheon: Docs & Planos` | Leitor em tela cheia (`ui.router` `<scrollbox>`) e modal para `Plano`, `Relatório` e `Decisão (ADR)` com busca e progresso `[feitos/total]` |
-| `/pantheon-todo` | `Pantheon: Tarefas` | Painel interativo de Tarefas da sessão com texto quebrado, filtro (`f`) e atualização ao vivo |
+| `/pantheon-settings` | `Pantheon: Configurações & Preferências` | Janela interativa de 10 abas (`docked` / `dialog` / `fullscreen`, incluindo **Atualizações** & **Changelog**) |
+| `/pantheon-cockpit` | `/cockpit` · `Pantheon: Painel` | Painel: três páginas no terminal (`Visão geral`, `Equipe`, `Etapas`) e seis abas no OpenCode Desktop |
+| `/pantheon-artifacts` | `/artifacts` · `Pantheon: Ver planos, relatórios e decisões` | Planos, relatórios e decisões (ADR), com busca e progresso `[feitos/total]` |
+| `/pantheon-todo` | `Pantheon: Tarefas da Sessão (Todo)` | Painel interativo de Tarefas da sessão com texto quebrado, filtro (`f`) e atualização ao vivo |
 
-> **Comandos TUI consolidados:** `/pantheon-updates`, `/pantheon-whats-new` (`/whats-new`) e `/dispatch` (`/pantheon-dispatch`) foram removidos da lista de comandos em favor de `/pantheon-settings` (abas Atualizações/Changelog), anúncio automático de **What's New**, `/pantheon-cockpit` e clique direto no bloco **Dispatch** da barra lateral.
+> **Comandos TUI consolidados:** `/pantheon-updates`, `/pantheon-whats-new` (`/whats-new`) e `/dispatch` (`/pantheon-dispatch`) foram removidos da lista de comandos em favor de `/pantheon-settings` (abas Atualizações/Changelog), anúncio automático de **What's New**, `/pantheon-cockpit` e pelo bloco **Equipe** da barra lateral.
 
 Todos os painéis suportam **teclado** (`Tab`, `↑`/`↓`, `←`/`→`, `Enter`, `Ctrl+S`,
 `Ctrl+R`, `Esc`) e **mouse** (clique em abas, linhas, seletores e botões).
@@ -190,72 +189,70 @@ Um grupo somente leitura aparece abaixo:
 
 ---
 
-## 3. Diálogos e Painéis Relacionados
+## 3. Painel e barra lateral
 
-- **TUI Mission Control Cockpit (`/pantheon-cockpit`):** cockpit operacional de 3
-  páginas (`Overview`, `Equipe` Gantt + trilha semântica, `Segurança & Passos` resumo das etapas;
-  IDs de aba `swarm` e `flightdeck` inalterados)
-  navegável via `1–3`, `Tab`, setas e `PgUp`/`PgDn` (`o` abre o subagente
-  selecionado, `w` o que espera você) ou clicando no selo `◈ Cockpit` da tela inicial.
-  Abaixo da dobra de `Segurança & Passos`, três seções somente leitura da TUI
-  (a aba **Segurança & Passos** do Cockpit Psychoscript reduzido no Desktop
-  mostra apenas resumos persistidos de ledger/prontidão; estas seções não são
-  espelhadas lá):
+### Painel do terminal (`/pantheon-cockpit`)
 
-  - **Planos Deepwork** — cada plano `plan.json` como `[feitas/total]`, selo de
-    decisões pendentes, contagem de bloqueadas/falhas e carimbo `updated=`;
-    expandir um plano mostra tarefas, decisões pendentes e a contagem de
-    critérios `done_when`. Um `plan.json` corrompido exibe "estado
-    desconhecido, não vazio".
-  - **Cascata / Rastros** — spans persistidos de
-    `.pantheon/telemetry/waterfall.jsonl` (status `✓`/`✗`, ids curtos de
-    trace/span, duração); linhas corrompidas são contadas e ignoradas, nunca
-    escondidas.
-  - **Auditoria** — caixa de aprovações durável (pendentes computadas primeiro
-    com contagem regressiva, depois histórico; **somente leitura** — aprovar/
-    rejeitar continua no fluxo de aprovação do chat), recibos de decisão de
-    política/Jev com hash `✓`/`✗` (recibos inválidos são listados, não
-    confiados) e vereditos de revisão — apenas resumo, salvo quando uma análise
-    por lente foi registrada ("somente resumo — nenhuma análise por lente
-    registrada").
+| Página | O que mostra |
+|---|---|
+| **1 Visão geral** | O que precisa de você, quem está trabalhando, o progresso das etapas, contexto e custo, documentos recentes e, quando houver, os problemas. |
+| **2 Equipe** | Cada subagente com tarefa, estado, tempo e custo, os objetivos a que servem e as conversas entre agentes. `t` mostra a árvore e a ordem de execução. |
+| **3 Etapas** | Cada etapa com responsável e estado, e os planos Deepwork (`d` abre). |
 
-  Duas regras menores de honestidade acompanham: a fila **Precisa da sua
-  atenção** é ranqueada `decision > failure > review > stuck > quota`, e
-  `decision` só nasce de tags `question`/`deadlock` do board (e de esperas ao
-  vivo de permissão/pergunta de filhos) — nunca inferida de texto arbitrário.
+![Página Visão geral](../assets/screens/terminal-overview.pt-BR.png)
 
-![Cockpit Mission Control — aba Overview](../assets/tui/cockpit-overview.png)
+![Página Equipe](../assets/screens/terminal-team.pt-BR.png)
 
-![Cockpit Mission Control — aba Equipe](../assets/tui/cockpit-swarm.png)
+![Página Etapas](../assets/screens/terminal-steps.pt-BR.png)
 
-![Cockpit Mission Control — aba Segurança & Passos](../assets/tui/cockpit-flightdeck.png)
+| Tecla | Efeito |
+|---|---|
+| `1`–`3`, `Tab` | Troca de página |
+| `↑` `↓`, `PgUp` `PgDn`, `Home` `End` | Move e rola |
+| `Enter` | Detalhes da linha selecionada |
+| `o` | Abre a sessão do subagente selecionado |
+| `w` | Abre o subagente que espera por você |
+| `t` | Lista de subagentes, ou árvore e ordem de execução |
+| `d` | Planos Deepwork |
+| `v` | Diagnóstico |
+| `a` | Documentos |
+| `c` | Limpa os alertas resolvidos |
+| `x` | Exporta o relatório da execução para `.pantheon/reports/` |
+| `r` | Atualiza |
+| `Esc`, `q` | Fecha |
 
-> **Capturas legadas do Desktop:** as três imagens abaixo são capturas
-> Electron/SolidJS pré-v2.6 mantidas como histórico; não representam a
-> renderização Psychoscript atual e ficam pendentes de regeneração na
-> validação manual do Desktop v2.6.0.
+**Precisa de você** ordena os itens por tipo: decisões, falhas, revisões, trabalho parado e, por fim, cota. Uma decisão só vem de uma pergunta registrada por um agente ou de um pedido de permissão ao vivo, nunca de adivinhar um texto.
 
-![Captura legada pré-v2.6 da seção Planos Deepwork do Cockpit Desktop](../assets/gui/cockpit-deepwork.png)
+**O diagnóstico (`v`)** guarda o que só interessa quando algo parece errado. Tudo ali é somente leitura:
 
-![Captura legada pré-v2.6 da seção Waterfall do Cockpit Desktop](../assets/gui/cockpit-waterfall.png)
+- **Eventos recentes** e as decisões automáticas do filtro de risco, do sandbox de ferramentas e das checagens de ciclo de vida, lidas de `.pantheon/telemetry/j-telemetry.jsonl` com limite de tamanho.
+- **Rastros** de `.pantheon/telemetry/waterfall.jsonl`. Linhas danificadas são contadas e puladas, nunca escondidas.
+- **Auditoria:** aprovações, recibos de decisão com a conferência do hash e vereditos de revisão. Você aprova ou recusa no chat, não aqui.
 
-![Captura legada pré-v2.6 da seção Auditoria do Cockpit Desktop](../assets/gui/cockpit-audit.png)
+Um `plan.json` ou ledger danificado aparece como "estado desconhecido", nunca como vazio. O painel funciona com `NO_COLOR` e tem versão em ASCII. Os ids de página `overview` e `flightdeck` não mudaram; `swarm` virou `team`.
 
-- **`What's New`:** card paginado exibido automaticamente uma vez ao atualizar a
-  versão, com navegação (`‹ Anterior` / `Próxima ›`) e botão dedicado
-  (`OK, Entendido`). Veja [The What's-new TUI window](../reference/whats-new.md).
+### Barra lateral
+
+A barra lateral mostra versão e preset, uso de contexto e custo, a equipe e suas tarefas. Clique em **Equipe** para abrir o painel nessa página, em um subagente para abrir a sessão dele, ou na linha dos concluídos para ver o histórico completo. Veja [OpenCode 2.x](../opencode.md#sidebar-team-block).
+
+![Barra lateral](../assets/screens/terminal-sidebar.pt-BR.png)
+
+### OpenCode Desktop
+
+O botão **Pantheon** abre uma janela com seis abas: **Visão geral**, **Subagentes**, **Etapas**, **Mensagens**, **Documentos** e **Ajustes**. Ajustes tem as mesmas dez seções do `/pantheon-settings`. Como a janela se conecta e o que ela pode gravar está em [Platforms](../PLATFORMS.md) (em inglês).
+
+![Aba Subagentes](../assets/screens/desktop-subagents.pt-BR.png)
+
+![Aba Etapas](../assets/screens/desktop-steps.pt-BR.png)
+
+### Outros diálogos
+
+- **Novidades** abre uma vez depois de atualizar, com páginas e botão de fechar. Veja [The What's-new TUI window](../reference/whats-new.md).
 
 ![Janela What's New na TUI do OpenCode](../assets/tui/whats-new.png)
 
-- **Visualizador `/pantheon-artifacts`:** explore planos, relatórios e ADRs em
-  tela cheia (`<scrollbox>`) ou modal no terminal, com subseções somente
-  leitura de **Memória** e **Playbooks** abaixo da listagem — veja
-  [Artefatos & `/pantheon-artifacts`](ARTIFACTS.md).
-- **Todo interativo (`/pantheon-todo`):** acompanhe os itens `todowrite` com
-  texto quebrado, filtro por status (`f`) e atualização ao vivo.
-- **Sidebar ao vivo & Painel Dispatch:** acompanhe tokens, cache e custo de cada
-  subagente clicando no bloco **Dispatch** da sidebar — veja
-  [OpenCode 2.x](../opencode.md#dispatch-sidebar-block).
+- **Documentos (`/pantheon-artifacts`)** lê planos, relatórios e decisões, com **Memória** e **Playbooks** somente leitura abaixo da lista. Veja [Artefatos](ARTIFACTS.md).
+- **Tarefas (`/pantheon-todo`)** mostra os itens `todowrite` da sessão com filtro por estado (`f`) e atualização ao vivo.
 
 ---
 

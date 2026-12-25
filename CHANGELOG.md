@@ -31,6 +31,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **tui** — the sidebar shows context, team, tasks, branch and documents on aligned lines, whoever waits for you first
 - **tui** — the Desktop cockpit uses the same words: **Overview**, **Subagents**, **Steps**, **Messages**, **Documents**, **Settings**
 
+- **docs** — every page was checked against the code, with new pictures of the screens in English and Portuguese
+- **docs** — the Desktop contract is described once, in Platforms, and the roadmap lists only what comes next
+
 ### Removed
 - **delegation** — the unused background job board, its `.pantheon/board/state.json` file and the wait-cycle detector nothing fed
 
@@ -43,6 +46,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **tui** — the cockpit and the sidebar no longer wrap or overlap at 80 and 50 columns
 - **tui** — a worker with an unknown state is no longer marked as done, and Portuguese words no longer leak into the English screens
 - **tui** — the Desktop subagent tree no longer labels every direct subagent as detached
+- **docs** — `PANTHEON_P7_LOOP` and `PANTHEON_P8_GUARDRAIL` were documented with names the code never read
 
 ## [v2.12.0] - 2026-12-25
 

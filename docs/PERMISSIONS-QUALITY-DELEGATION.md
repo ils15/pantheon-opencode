@@ -20,7 +20,7 @@ Three terms are used throughout, with fixed meanings:
 **Scope.** Behaviour of the OpenCode host itself is out of scope for verification:
 this repository does not vendor the host's source, and its own ambient type
 declaration records that the agent-config surface is not typed here
-([`src/opencode.d.ts:4`](https://github.com/ils15/pantheon-opencode/blob/main/src/opencode.d.ts#L4)). Where the answer lives in the host, this document says so
+([`src/opencode.d.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/opencode.d.ts)). Where the answer lives in the host, this document says so
 rather than guessing.
 
 ---
@@ -32,7 +32,7 @@ rather than guessing.
 2. [Agent permissions: three layers at once](#2-agent-permissions-three-layers-at-once)
    - [Which permission layer is load-bearing](#which-permission-layer-is-load-bearing)
 3. [Delegation](#3-delegation)
-   - [Delegation by host generation](#delegation-by-host-generation)
+   - [What you can rely on at runtime](#35-what-you-can-rely-on-at-runtime)
 4. [Disagreements between layers](#4-disagreements-between-layers)
 5. [Unverified, and the evidence that would settle it](#5-open-questions-and-known-issues)
 
@@ -67,7 +67,7 @@ The quality gate spans three distinct layers that must not be conflated:
 3. **Remaining limitations** (what is *not* guaranteed for every delivery):
    - **No universal reviewer-invocation gate:** no global pre-merge or pre-delivery hook in this repository forces `@themis` to be invoked on every sensitive change. If a workflow skips calling `@themis`, nothing blocks the delivery automatically.
    - **Tool-level vs delivery-level verification:** `pantheon_review_verdict` validates its own enum and summary; it does **not** automatically verify git diff hashes or test receipts unless a caller/coordinator invokes `reconcileReviewVerdict` (or equivalent revision/evidence checks).
-   - **Advisory scanners/hooks:** `scripts/themis_heuristic_scan.py` (invoked only via `pantheon-audit` by hand) and `scripts/hooks/validate-post-conditions.sh` (counts `REVIEW-*` filenames and always `exit 0`) cannot block a change.
+   - **Advisory scanner:** `scripts/themis_heuristic_scan.py` is run by hand from `pantheon-audit` and cannot block a change.
 
 > **Historical note:** Earlier revisions of this guide stated that no code in this repository read a review verdict. That is no longer true: `pantheon_review_verdict`, `strategy-store.ts`, `ephemeral-worker.ts`, `review-lenses.ts`, and `verdict-contract.ts` all process verdicts. What remains prompt-level is *invoking* the reviewer consistently on every risk-qualifying change.
 
@@ -76,12 +76,12 @@ failing-closed gates, but they are not the reviewer:
 
 | Gate | Mechanism | Where |
 |---|---|---|
-| Read-only sessions may not mutate | `tool.execute.before` throws | [`src/pantheon/delegation-enforce.ts:181`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L181) (blocked-tool set, including `task`/`subagent`), [`src/plugin.ts:101`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L101) |
-| A child session may not delegate again | same guard, child-session branch; V2 permission hook checks `parentID` | [`src/pantheon/delegation-enforce.ts:353`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L353) |
-| Caller/target delegation matrix | same guard, `isDelegationAllowed` (V1; V2 uses the permission hook — see [§3.5](#35-per-host-generation-what-you-can-rely-on)) | [`src/pantheon/delegation-enforce.ts:138`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L138) |
-| The orchestrator's source-read policy denies checked source targets | `zeusReadGuard` throws for denied targets | [`src/pantheon/delegation-enforce.ts:313`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L313), wired on V1 from the `chat.params` agent map ([`src/plugin.ts:502`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L502)) and on V2 from the `execute.before` event agent ([`src/plugin.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts)) |
+| Read-only sessions may not mutate | `tool.execute.before` throws | [`src/pantheon/delegation-enforce.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts) (blocked-tool set, including `task`/`subagent`), [`src/plugin.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts) |
+| A child session may not delegate again | same guard, child-session branch; the permission hook also checks `parentID` | [`src/pantheon/delegation-enforce.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts) |
+| Caller/target delegation matrix | the permission hook, when the host exposes it (see [§3.5](#35-what-you-can-rely-on-at-runtime)) | [`src/pantheon/delegation-enforce.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts) |
+| The orchestrator's source-read policy denies checked source targets | `zeusReadGuard` throws for denied targets | [`src/pantheon/delegation-enforce.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts), fed by the agent of the `execute.before` event ([`src/plugin.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts)) |
 | Code-mode scripts must be approved | SHA-256 manifest, opt-in | [`src/mcp/code_mode.py`](https://github.com/ils15/pantheon-opencode/blob/main/src/mcp/code_mode.py) via `approve_code_script` |
-| Routing/frontmatter consistency | repo validator script | `scripts/validate-routing.mjs:313` |
+| Routing/frontmatter consistency | repo validator script | `scripts/validate-routing.mjs` |
 | Secrets | pre-commit gitleaks + CI scan | `.pre-commit-config.yaml:7` |
 
 Zeus' `grep` guard requires an explicit, non-empty `path` resolving to an
@@ -93,7 +93,7 @@ project. This blocks source reads through stable symlink aliases and prevents
 recursive expansion. It rejects every `include` filter because the host's
 relative glob base and basename matching semantics are not established. An
 exact allowed docs file with a normal text query (for example,
-`path: "docs/PLAN.md"`, `pattern: "secret"`) remains searchable. Other agents'
+`path: "docs/OVERVIEW.md"`, `pattern: "secret"`) remains searchable. Other agents'
 grep behavior is unchanged.
 
 This check does not pin an inode or make checking and opening the path atomic:
@@ -105,14 +105,14 @@ not make symlink source reads impossible under adversarial concurrent mutation.
 
 **One of those is stronger than "repo validator script" suggests — with one hole in it
 (dated fact).** The routing validator runs as a named step inside the `validate` job
-(`.github/workflows/ci.yml:92-93`), and the workflow triggers on `pull_request` against
+(`.github/workflows/ci.yml`), and the workflow triggers on `pull_request` against
 `main` and `develop`. **Routing and frontmatter validity is therefore CI-enforced on
 every pull request**, and a failing check fails the job. The residue is the trigger
 list: the workflow has no `push:` trigger, so a commit pushed straight to `main` is
 ungated. Verified 2026-10-04 at `80bac52`.
 
 **Not enforced as a general review contract.** The repository has focused 80% gates
-for Python MCP code and the V2 TypeScript plugin, but they do not guarantee that the
+for Python MCP code and the TypeScript plugin, but they do not guarantee that the
 reviewer runs on every risk-qualifying change. While `pantheon_review_verdict` and
 `verdict-contract.ts` handle structured verdict validation, `BLOCK` remediation, and
 fail-closed reconciliation, invoking IntentGate, post-delegation review, and deprecation
@@ -164,7 +164,7 @@ review applies and how an escape hatch is recorded.
 ### 1.4 Full task versus subtask: a qualitative risk decision
 
 The current decision is in the orchestrator's instructions
-([`src/instructions/zeus-timeout-retry.instructions.md:76`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/zeus-timeout-retry.instructions.md#L76)). It has no file-count or
+([`src/instructions/zeus-timeout-retry.instructions.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/zeus-timeout-retry.instructions.md)). It has no file-count or
 line-count threshold. Choose the lightest route that safely meets the request by
 considering uncertainty, specialist domain, dependencies, risk, and verification:
 
@@ -193,10 +193,8 @@ use, which is not always what the hatch's name suggests.
 
 | Hatch | Where | Consequence on use |
 |---|---|---|
-| Classify as a subtask | [`src/instructions/zeus-timeout-retry.instructions.md:92`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/zeus-timeout-retry.instructions.md#L92) | Reviewer is never invoked. Nothing downstream fails. The transcript contains no review verdict, and no code checks for one. **This is the widest hatch and the only one with no trace.** |
-| `PANTHEON_HOOKS_LOG=1` | [`src/pantheon/logger.ts:97`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/logger.ts#L97), [`src/plugins/pantheon-hooks.ts:192`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugins/pantheon-hooks.ts#L192) | Console echo of the file-only log. Does not change enforcement. |
-| `PANTHEON_TOASTS=off` | [`src/plugins/pantheon-hooks.ts:76`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugins/pantheon-hooks.ts#L76) | TUI notifications suppressed by category. Every suppressed toast is still written to the structured log and the hook log, so the trail stays auditable at any setting. |
-| `OPENCODE_VERSION`, `OPENCODE_BIN` | nothing — retired | **Not a hatch, and not a gate switch.** Both were read by `scripts/install/opencode-version.mjs`, which is deleted; nothing reads either today. The live host gate reads the version the host reports at plugin load and refuses below `2.0.0` ([Compatibility](COMPATIBILITY.md#the-host-gate)). |
+| Classify as a subtask | [`src/instructions/zeus-timeout-retry.instructions.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/zeus-timeout-retry.instructions.md) | Reviewer is never invoked. Nothing downstream fails. The transcript contains no review verdict, and no code checks for one. **This is the widest hatch and the only one with no trace.** |
+| `PANTHEON_HOOKS_LOG=1` | [`src/pantheon/logger.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/logger.ts) | Console echo of the file-only log. Does not change enforcement. |
 | `git commit --no-verify` | `.pre-commit-config.yaml:7` | Skips the secret gate. The config comment names this a security violation; nothing in the repo prevents it. |
 | Editing a decorative layer | see [§2.7](#27-the-agent-table-in-agentsglobalmd) | Silently no-ops. This is the failure mode most likely to waste someone's time, because it produces no error. |
 
@@ -230,15 +228,15 @@ Selected examples, to show the shapes in use:
 
 | Agent | Shape | Citation |
 |---|---|---|
-| `zeus` | flat allows plus `task: {"*": allow}` | [`src/agents/zeus.md:11`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/zeus.md#L11) |
-| `brontes` | flat allows plus `task: {"*": deny, apollo: allow}` | [`src/agents/brontes.md:15`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/brontes.md#L15) |
-| `themis` | flat allows **and** flat denies on mutating tools | [`src/agents/themis.md:12`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/themis.md#L12) |
-| `iris` | nested command globs under `bash` | [`src/agents/iris.md:13`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/iris.md#L13) |
-| `apollo` | flat denies, no shell | [`src/agents/apollo.md:11`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/apollo.md#L11) |
+| `zeus` | flat allows plus `task: {"*": allow}` | [`src/agents/zeus.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/zeus.md) |
+| `brontes` | flat allows plus `task: {"*": deny, apollo: allow}` | [`src/agents/brontes.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/brontes.md) |
+| `themis` | flat allows **and** flat denies on mutating tools | [`src/agents/themis.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/themis.md) |
+| `iris` | nested command globs under `bash` | [`src/agents/iris.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/iris.md) |
+| `apollo` | flat denies, no shell | [`src/agents/apollo.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/apollo.md) |
 
 The per-agent `delegation` intent also appears in `mode:` (`subagent` / `all` / `primary`).
 Only `mode` — plus `temperature`, `reasoning_effort` and the body — reaches the host, through the
-roster the plugin registers ([`src/plugin.ts:707`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L707)). No agent file declares `visible:` or a `tools:` map.
+roster the plugin registers ([`src/plugin.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts)). No agent file declares `visible:` or a `tools:` map.
 
 ### 2.3 Layer 2 — `routing.yml`: what is read, and what is not
 
@@ -247,11 +245,11 @@ Measured, per top-level block, by searching [`src/`](https://github.com/ils15/pa
 
 | Block | Runtime consumer |
 |---|---|
-| `presets:` | **Read.** [`src/pantheon/presets.mjs:187`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/presets.mjs#L187) |
-| `presets.<n>.agents.<a>.model` | **Read.** `applyPreset`, [`src/pantheon/presets.mjs:495`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/presets.mjs#L495) (assignment at `:496`) |
-| `agents:` (roles, capabilities, skills, model mapping) | Partly — the validator reads it, and the advisory local decision router reads `skills` ([`src/pantheon/local-orchestration.ts:305`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/local-orchestration.ts#L305)); the plugin does not |
-| `permission.task:` | **Read at runtime**, by the advisory local decision router ([`src/pantheon/local-orchestration.ts:115`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/local-orchestration.ts#L115), applied at `:280`). The plugin's enforcement matrix is code, not this file |
-| `fallback_chains:` | **No code reader.** Prompt text ([`src/instructions/zeus-timeout-retry.instructions.md:31`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/zeus-timeout-retry.instructions.md#L31)) plus one shape assertion ([`tests/agent-instruction-routing.test.mjs:146`](https://github.com/ils15/pantheon-opencode/blob/main/tests/agent-instruction-routing.test.mjs#L146)) |
+| `presets:` | **Read.** [`src/pantheon/presets.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/presets.mjs) |
+| `presets.<n>.agents.<a>.model` | **Read.** `applyPreset`, [`src/pantheon/presets.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/presets.mjs) (assignment at `:496`) |
+| `agents:` (roles, capabilities, skills, model mapping) | Partly — the validator reads it, and the advisory local decision router reads `skills` ([`src/pantheon/local-orchestration.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/local-orchestration.ts)); the plugin does not |
+| `permission.task:` | **Read at runtime**, by the advisory local decision router ([`src/pantheon/local-orchestration.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/local-orchestration.ts), applied at `:280`). The plugin's enforcement matrix is code, not this file |
+| `fallback_chains:` | **No code reader.** Prompt text ([`src/instructions/zeus-timeout-retry.instructions.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/zeus-timeout-retry.instructions.md)) plus one shape assertion ([`tests/agent-instruction-routing.test.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/tests/agent-instruction-routing.test.mjs)) |
 | `auto_continue:` | **Removed** — no consumer. OpenCode's `/goal` continues a session |
 | `background_job_board:` | **Removed** — no consumer. The limit on parallel workers is an environment variable ([§3.1](#31-two-mechanisms-and-what-each-is-for)) |
 | `background_delegation:` | Comment references only, plus parity tests on `read_only_agents` and `retry_count` |
@@ -263,10 +261,10 @@ Three of these deserve their own note.
 **`permission.task:` is read, and its value contradicts the frontmatter without changing behaviour.**
 [`src/routing.yml`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml) declares a single global rule, `"*": allow`. Every agent's
 frontmatter instead declares `"*": deny` except the orchestrator's
-(`scripts/validate-routing.mjs:341`). The reader is the advisory local decision router:
+(`scripts/validate-routing.mjs`). The reader is the advisory local decision router:
 `parsePolicy` requires a non-empty `permission.task` and fails closed to "policy
-unavailable" without it ([`src/pantheon/local-orchestration.ts:115`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/local-orchestration.ts#L115)),
-and a canonical-routing test pins `"*": allow` ([`tests/pantheon/local-decision-router.test.ts:333`](https://github.com/ils15/pantheon-opencode/blob/main/tests/pantheon/local-decision-router.test.ts#L333)).
+unavailable" without it ([`src/pantheon/local-orchestration.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/local-orchestration.ts)),
+and a canonical-routing test pins `"*": allow` ([`tests/pantheon/local-decision-router.test.ts`](https://github.com/ils15/pantheon-opencode/blob/main/tests/pantheon/local-decision-router.test.ts)).
 Because `isAgentAllowed` treats `"*": allow` as "no restriction", the YAML narrows
 nothing: the enforced matrix is `src/pantheon/delegation-policy.ts` and
 `src/pantheon/delegation-enforce.ts`. A second loader,
@@ -274,8 +272,8 @@ nothing: the enforced matrix is `src/pantheon/delegation-policy.ts` and
 router is the only reader of this block.
 
 **Only one function reads `presets.<n>.agents.<a>.model`.**
-The live reader is `applyPreset` ([`src/pantheon/presets.mjs:411`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/presets.mjs#L411)), which walks
-`resolved.agents` at [`src/pantheon/presets.mjs:432`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/presets.mjs#L432) and writes `config.agent[a].model`.
+The live reader is `applyPreset` ([`src/pantheon/presets.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/presets.mjs)), which walks
+`resolved.agents` at [`src/pantheon/presets.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/presets.mjs) and writes `config.agent[a].model`.
 Its duplicate `loadRoutingAgentModels` performed the same read with **no
 production caller anywhere** and has been removed. Do not add a second loader
 for the same block.
@@ -289,9 +287,9 @@ path (`src/plugin.ts` wires it; the logic is
 
 | Guard | What it refuses | Where |
 |---|---|---|
-| `DEFAULT_BLOCKED_TOOLS` | A mutating tool call in a read-only session. The set is the blocked-tool default for those sessions, including the native `task` (V1) and `subagent` (V2) delegation tools, so a read-only agent cannot spawn children even without the permission hook. | [`delegation-enforce.ts:191`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L191), applied at `:521` |
-| The caller/target matrix (`isDelegationAllowed`) | A delegation the matrix does not admit: orchestrator → anyone, `athena`/`brontes` → `apollo` only, everything else denied. | [`delegation-enforce.ts:138`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L138) |
-| `zeusReadGuard` | The orchestrator's `read`/`glob`/`grep` of checked source, tests and scripts. | [`delegation-enforce.ts:313`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L313) |
+| `DEFAULT_BLOCKED_TOOLS` | A mutating tool call in a read-only session. The set is the blocked-tool default for those sessions, including the native delegation tools (`task` and `subagent`), so a read-only agent cannot spawn children even without the permission hook. | [`delegation-enforce.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts), applied at `:521` |
+| The caller/target matrix (`isDelegationAllowed`) | A delegation the matrix does not admit: orchestrator → anyone, `athena`/`brontes` → `apollo` only, everything else denied. | [`delegation-enforce.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts) |
+| `zeusReadGuard` | The orchestrator's `read`/`glob`/`grep` of checked source, tests and scripts. | [`delegation-enforce.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts) |
 
 The read guard's rules are stated in [§1.2](#12-what-the-reviewer-enforces-and-what-it-does-not):
 a non-empty `path` resolving to an existing regular file inside the project root,
@@ -302,7 +300,7 @@ check, so it is a policy boundary against ordinary or accidental access, not
 isolation from a process that can mutate the workspace concurrently.
 
 On a host that exposes the permission domain, the same delegation matrix is also
-enforced through `permission.evaluate` ([§3.5](#35-per-host-generation-what-you-can-rely-on)).
+enforced through `permission.evaluate` ([§3.5](#35-what-you-can-rely-on-at-runtime)).
 On a host that does not, the matrix is still enforced by the tool hook above; what
 is lost is the earlier hook point, not the rule.
 
@@ -336,7 +334,7 @@ either, so their output never reaches a config on a machine that installed with
 - top-level defaults, seeded only when absent: `default_agent`, a `permission`
   object, `permission.skill`, the `permission.bash` dev allowlist, and per-server
   `permission.mcp.*`;
-- a V1→V2 permission translation with a six-entry action map and a passthrough for
+- a translation of the old `permission` object with a six-entry action map and a passthrough for
   keys no host measurement had covered.
 
 None of it is automated today. The `permission:` block and the `mcp_tools` list in
@@ -348,7 +346,7 @@ own `opencode.json`, and read the guards in
 The conversion table survives as a **vocabulary of host action names** — measured
 facts about the host, not about the retired converter:
 
-| V1 key | 2.x action | Kind |
+| Old key | 2.x action | Kind |
 |---|---|---|
 | `bash` | `shell` | rename |
 | `task` | `subagent` | rename |
@@ -359,7 +357,7 @@ facts about the host, not about the retired converter:
 
 `bash` and `task` are renames; `write` is an alias of `edit`. Every measured host
 evaluates a `write` tool call under the action name `edit`, so a rule written as
-`write` would never be the rule that decides the call — both V1 keys collapse onto
+`write` would never be the rule that decides the call — both old keys collapse onto
 `edit`. The remaining three entries are identity mappings.
 
 Keys outside the table keep their own spelling. `read` coincides with the host
@@ -386,7 +384,7 @@ confirmed nor refuted.
   broader `deny` inside its own scope; outside that scope the broad `deny` still
   applies. Restrictiveness (`allow` → `ask` → unrecognized → `deny`) only breaks
   ties between rules of the *same* specificity.
-- **A V1 `permission` object and a V2 `permissions` array in the same config:** the
+- **An old `permission` object and a `permissions` array in the same config:** the
   host reads `permissions`; a `permission` object alone is inert. Nothing in the
   package merges or rewrites either — that was the converter's job, and it has no
   caller.
@@ -397,11 +395,6 @@ lets the `allow` win, and nothing in the package re-sorts your config. No canoni
 agent file demonstrates a resource-scoped allow today — the shipped blocks are flat
 tool keys plus a `task:` map — so this rule only bites once you write a scoped rule
 yourself.
-
-**The retired known debt is closed with the writer.** The installer wrote the V1
-spelling `permission` while 2.x reads `permissions`, and its per-agent overwrite
-could replace a hand-written `permissions` array. Neither can happen now: there is
-no writer. Nothing in the package touches your permission keys.
 
 #### MCP rules: the form the host evaluates
 
@@ -415,8 +408,8 @@ this round, the host synthesises the action **`<server>_<tool>`** and always pas
 | `{action: "<server>_*", resource: "*", effect: "allow"}` | **Allows** — the same gate, opposite effect. |
 | `{action: "<server>_<tool>", resource: "*", effect: "deny" \| "allow"}` | Matches that one tool — the per-tool form a hand-written config uses alongside `_*`. |
 | `{action: "<server>_*", resource: "*", effect: "ask"}` | **Not a prompt.** The host hides the tool instead. `ask` is not expressible for MCP in 2.x. |
-| `permission.mcp.<server>: allow \| deny` (the V1 object shape) | **Inert to the host.** Nothing rewrites it any more, so it gates nothing; write the `{action, resource, effect}` rule instead. |
-| `permission.mcp.<server>: ask` (the V1 object shape) | **Inert**, and it hides nothing either: no rule and no warning is produced. |
+| `permission.mcp.<server>: allow \| deny` (the old object shape) | **Inert to the host.** Nothing rewrites it any more, so it gates nothing; write the `{action, resource, effect}` rule instead. |
+| `permission.mcp.<server>: ask` (the old object shape) | **Inert**, and it hides nothing either: no rule and no warning is produced. |
 | `{action: "mcp", resource: …, effect: …}` | **Inert.** The action name is never produced for an MCP call. |
 | Any `resource` other than `"*"` on an MCP rule | **Inert.** The host supplies `["*"]` itself. |
 
@@ -504,7 +497,7 @@ distinction that has already bitten this project, and the difference has two hal
    same tool are enforced by different code, nothing stops a future edit from
    changing one and not the other, and no validator compares them — the routing
    validator checks `permission.task` only
-   (`scripts/validate-routing.mjs:313`), and `tools:` is not in its schema.
+   (`scripts/validate-routing.mjs`), and `tools:` is not in its schema.
 2. **Different failure modes, and the repository's own files disagree about which
    one a deny produces.** A `permission:` deny means the call is refused. A `tools:`
    entry is a declaration about tool availability; whether it hides the tool or
@@ -526,15 +519,6 @@ an agent's frontmatter or body will not change the table. The build check verifi
 artifact against the generator, so it detects a stale generated file but does not
 compare the table with canonical agent definitions. The project `AGENTS.md` is a
 separate generated artifact for repository setup and conventions.
-
-**Corrected — the legacy generator described here is retired.** An earlier revision of this
-section described a legacy generator, `scripts/install/agents-md.mjs`, as a packaged
-standalone script whose dynamic frontmatter parser would omit Zeus because
-[`src/agents/zeus.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/zeus.md) has no `name:` field. Both claims are false:
-
-- the script **does not exist** (deleted; no packaged standalone generator remains,
-  and repository search finds no importer), and
-- [`src/agents/zeus.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/zeus.md) **does** declare `name: zeus`.
 
 The active build uses `scripts/build-agents-md.mjs`, which emits both
 project and global artifacts and keeps all 8 agents in the shared table.
@@ -604,14 +588,14 @@ Three layers again, and this time they do not all agree.
 
 | Layer | Says | Enforced by |
 |---|---|---|
-| Frontmatter `permission.task` | Orchestrator: `"*": allow`. `brontes`/`athena`: `"*": deny, apollo: allow`. All others: `"*": deny`. | Nothing today, unless you write the rules into your own config. The block reaches no config file ([§2.4](#24-layer-3-the-plugins-runtime-guards)). Where a config carries such rules, the host applies these glob semantics — **measured, PASS**: D1 lets `apollo` complete with 1 child session, D2 denies `demeter` with 0 child sessions ([`bench/results/p05-permission-matrix-2026-10-22.md:75-76`](https://github.com/ils15/pantheon-opencode/blob/main/bench/results/p05-permission-matrix-2026-10-22.md#L75-L76); [§5](#5-open-questions-and-known-issues) row 5) |
-| Routing matrix (`agents.<a>.subagent_can_delegate_to`) | Same intent, per agent. Enforced as a consistency invariant by the repo validator (`scripts/validate-routing.mjs:236`) and `can_delegate` by `scripts/validate-routing.mjs:214`. | The validator, not the runtime |
-| Runtime matrix (`isDelegationAllowed`) | Orchestrator → any Pantheon agent or vouched project agent; `athena`/`brontes` → `apollo` only; host built-ins `general`/`explore` denied for every Pantheon caller; **everything else denied** ([`src/pantheon/delegation-enforce.ts:138`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L138)) | **The plugin's tool hook** |
+| Frontmatter `permission.task` | Orchestrator: `"*": allow`. `brontes`/`athena`: `"*": deny, apollo: allow`. All others: `"*": deny`. | Nothing today, unless you write the rules into your own config. The block reaches no config file ([§2.4](#24-layer-3-the-plugins-runtime-guards)). Where a config carries such rules, the host applies these glob semantics — **measured, PASS**: D1 lets `apollo` complete with 1 child session, D2 denies `demeter` with 0 child sessions ([`bench/results/p05-permission-matrix-2026-10-22.md`](https://github.com/ils15/pantheon-opencode/blob/main/bench/results/p05-permission-matrix-2026-10-22.md); [§5](#5-open-questions-and-known-issues) row 5) |
+| Routing matrix (`agents.<a>.subagent_can_delegate_to`) | Same intent, per agent. Enforced as a consistency invariant by the repo validator (`scripts/validate-routing.mjs`) and `can_delegate` by `scripts/validate-routing.mjs`. | The validator, not the runtime |
+| Runtime matrix (`isDelegationAllowed`) | Orchestrator → any Pantheon agent or vouched project agent; `athena`/`brontes` → `apollo` only; host built-ins `general`/`explore` denied for every Pantheon caller; **everything else denied** ([`src/pantheon/delegation-enforce.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts)) | **The plugin's tool hook** |
 
 The runtime matrix is a hard-coded two-line function, not a table read from
 `routing.yml`. Its glob gate is dead in the plugin: the guard is constructed without
-the option that supplies the globs ([`src/plugin.ts:101`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L101)), so the glob check
-short-circuits on its fail-open branch ([`src/pantheon/permission-globs.ts:60`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/permission-globs.ts#L60)).
+the option that supplies the globs ([`src/plugin.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts)), so the glob check
+short-circuits on its fail-open branch ([`src/pantheon/permission-globs.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/permission-globs.ts)).
 
 **The ledger path checks the same matrix.** `execute_step` and `spawn_ephemeral`
 create the child session themselves, so the host's permission hook never sees
@@ -620,28 +604,28 @@ them. They run the matrix on their own before taking a slot.
 ### 3.3 The fallback chain
 
 Defined once, in the orchestrator's instructions
-([`src/instructions/zeus-timeout-retry.instructions.md:42-47`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/zeus-timeout-retry.instructions.md#L42-L47)): a per-agent ordered list
+([`src/instructions/zeus-timeout-retry.instructions.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/zeus-timeout-retry.instructions.md)): a per-agent ordered list
 of substitutes, plus a per-role table of timeouts and retry counts, plus an
 escalation protocol.
 
 **Nothing in the repository executes it.** The routing-matrix validator does not read
 `fallback_chains`, and a repo-wide search for a code consumer returns nothing — only a
 test that asserts the block's shape
-([`tests/agent-instruction-routing.test.mjs:146`](https://github.com/ils15/pantheon-opencode/blob/main/tests/agent-instruction-routing.test.mjs#L146)). The chain is
+([`tests/agent-instruction-routing.test.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/tests/agent-instruction-routing.test.mjs)). The chain is
 model-executed text. Two consequences:
 
 - **The timeouts in the routing file are decorative.** `background_delegation.timeout_ms`
-  ([`src/routing.yml:395`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml#L395)) has no consumer; the table that is actually presented to the
+  ([`src/routing.yml`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml)) has no consumer; the table that is actually presented to the
   orchestrator is in the instructions file. Where the two disagree, the instructions
   win because they are what the model reads.
 - **No chain step invokes anything.** Every entry is a decision the orchestrator
   makes, including the terminal ones. For the reviewer and the GitHub/memory-bank
   owner the chain terminates at the orchestrator itself
-  ([`src/routing.yml:366-369`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml#L366-L369)), so those
+  ([`src/routing.yml`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml)), so those
   two have no route out of the chain except a message to the user.
 
 One part of the chain has a code analogue, and it is worth not confusing the two:
-the empty-result guard ([`src/pantheon/task-result-guard.ts:14`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/task-result-guard.ts#L14)) converts an empty
+the empty-result guard ([`src/pantheon/task-result-guard.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/task-result-guard.ts)) converts an empty
 delegation result into an explicit error so the caller sees a failure rather than
 silence. That is a *failure detector*, not a fallback — it triggers no substitute
 agent.
@@ -649,10 +633,10 @@ agent.
 ### 3.4 Session reuse
 
 The reuse protocol is in the instructions
-([`src/instructions/zeus-timeout-retry.instructions.md:68`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/zeus-timeout-retry.instructions.md#L68)): before dispatching,
+([`src/instructions/zeus-timeout-retry.instructions.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/zeus-timeout-retry.instructions.md)): before dispatching,
 check for a prior session with that agent and continue it, passing the files already
 examined. The retention count is `background_delegation.session_max`
-([`src/routing.yml:399`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml#L399)) — **decorative**; no consumer. So the numeric bound is
+([`src/routing.yml`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml)) — **decorative**; no consumer. So the numeric bound is
 whatever the instructions say, and the YAML value is not the limit.
 
 Two reuse mechanisms exist and are unrelated to each other: host-level session
@@ -665,36 +649,18 @@ subagents with the parent session when that session is moved. Pantheon's step ru
 change is implied, and this is recorded as an informational manual validation item to
 confirm on a real v2.6.0 host rather than a guarantee verified here.
 
-## Delegation by host generation
+### 3.5 What you can rely on at runtime
 
-The delegation mechanics above are the package's; what a planner can rely on
-depends on which plugin contract the running host actually exercises.
+The plugin keeps an explicit list of what the running host does not offer, in
+[`src/pantheon/unsupported.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/unsupported.mjs), which `doctor` also reads.
 
-### 3.5 Per host generation: what you can rely on
-
-**This section is conditional by construction.** "V1" and "V2" here name the two
-plugin contracts Pantheon has shipped. They are not statements about any
-particular host build. Nothing selects between them at install time any more: the
-retired installer wrote a different plugin set per contract and stripped the
-other's entries, and no replacement does that. The V1 column is retained because
-the measurements behind it were taken against that contract; it is not a
-configuration this package can put you in.
-
-The V2 adapter maintains an explicit list of what it does not implement, seeded in a
-plain-`.mjs` module the plugin and `doctor` read
-([`src/pantheon/unsupported.mjs:55`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/unsupported.mjs#L55)). Two of those entries decide what a
-planner may rely on.
-
-#### Delegation: available on both contracts, but with a different enforcement floor
-
-Native delegation is available on both contracts — it is the host's engine.
-
-| Relied-on property | V1 contract | V2 contract |
-|---|---|---|
-| Native delegation available | Yes | Yes |
-| Read-only agents blocked from mutating tools and delegation (`task`/`subagent`) | Yes | Yes |
-| Child-session delegation denied (host nesting depth 2 included) | Yes — `tool.execute.before` child branch | **Conditional — Yes when the host exposes `ctx.permission.hook`; otherwise host policy only** |
-| **Caller/target matrix enforced** | **Yes** | **Conditional — Yes when the host exposes `ctx.permission.hook`; otherwise unavailable** |
+| Property | Holds |
+|---|---|
+| Native delegation available | Always. It is the host's engine. |
+| Read-only agents cannot use mutating tools or delegate | Always |
+| Worker limits, one owner per file, watchdog ([§3.1](#31-two-mechanisms-and-what-each-is-for)) | Always |
+| A child session cannot delegate | When the host exposes `ctx.permission.hook`; otherwise only by host policy |
+| Who may delegate to whom | When the host exposes `ctx.permission.hook`; otherwise unavailable |
 
 **OpenCode v2.6.0 subagent semantics.** The host raised the default subagent nesting
 depth from 1 to 2 and allows `general` to spawn child subagents; local sessions can
@@ -705,8 +671,8 @@ callers and is unaffected by the wider host defaults:
 - `general` and `explore` remain denied for every Pantheon caller, at any depth,
   including depth-2 children. A project file shadowing those names cannot admit them.
 - A child session (`parentID` present) cannot delegate, so the host's depth-2
-  default does not create Pantheon grandchildren on V1 or on a V2 host with the
-  permission hook.
+  default does not create Pantheon grandchildren on a host with the permission
+  hook.
 - Custom project agents are admitted per the matrix: `zeus` only, and only when the
   project-agent predicate vouches for the target; other Pantheon callers gain no
   edge.
@@ -724,53 +690,23 @@ tool origin and fail closed when it is missing. This is the boundary where a nat
 caller is not interceptable by policy; the live host contract attaches `agent` to
 the event, so the passthrough is a defensive fallback rather than the measured path.
 
-The V1 cell is enforced by the V1 tool hook (`createEnforcementGuard`), not by
-the `permission.ask` hook. **`permission.ask` does not fire on OpenCode 1.19.x**:
-on `1.19.4` (measured 2026-10-22) the V1 probe recorded zero `permission.ask`
-invocations. The generations differ in the **mechanism**, not in the string: the
-exact `permission.ask` string is absent from both binaries, while V2 evaluates
-the request in `permission.evaluate` (proved by the V2 matrix). On that host the
-read-only guarantee is **config-level** — with `bash`/`write`/`edit: deny` and
-`read: allow`, the host makes `bash` and `write` unavailable and produces no side
-effect, while `read` keeps working. The permission request goes to the client
-instead (`permission.asked`, `GET /permission`,
-`POST /permission/{id}/reply`), where a client `reject` does block. The probe is
-[`tests/canary/run-v1-permission-proof.sh`](https://github.com/ils15/pantheon-opencode/blob/main/tests/canary/run-v1-permission-proof.sh) driving
-[`tests/canary/v1-permission-canary.test.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/tests/canary/v1-permission-canary.test.mjs); results are in the
-[permission-matrix evidence](https://github.com/ils15/pantheon-opencode/blob/main/bench/results/p05-permission-matrix-2026-10-22.md).
-
-The V2 matrix is implemented by `registerV2PermissionHook`
-([`src/plugin.ts:3046-3274`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L3046-L3274), registered best-effort at [`src/plugin.ts:3580`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L3580)),
-which calls `evaluateV2Delegation`
-([`src/pantheon/delegation-policy.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-policy.ts)). That decision is: Zeus may
+The matrix is implemented by `registerV2PermissionHook` in
+[`src/plugin.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts), registered best-effort, which calls
+`evaluateV2Delegation` in
+[`src/pantheon/delegation-policy.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-policy.ts). Zeus may
 target any Pantheon agent or vouched custom project agent; Athena and Brontes may
-target Apollo only; every other Pantheon caller is denied; `general`/`explore` are
-denied for every Pantheon caller (including depth-2 children); a child session
-(`parentID` present) is denied; native/non-roster callers pass through for native
-targets. It is **not** implemented by `createEnforcementGuard`.
+target Apollo only; every other Pantheon caller is denied; `general` and `explore`
+are denied for every Pantheon caller; a child session (`parentID` present) is
+denied; callers outside the roster pass through for native targets.
 
-The guard is built without `getSessionAgent`, `isRootSession` or
-`isChildSession` ([`src/plugin.ts:2480-2482`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L2480-L2482)), for two reasons that are easy to
-conflate:
-
-1. **Missing `getSessionAgent` — wiring.** V2 learns the active agent from the
-   `execute.before` event itself and keeps no session→agent map, so there is no
-   lookup to hand the guard: it would call
-   `isDelegationAllowed(undefined, target)`, which returns `false` for an
-   undefined caller ([`src/pantheon/delegation-enforce.ts:145`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L145)) and throw *caller
-   agent is unavailable*. This branch is skipped entirely when `isRootSession`
-   is undefined.
-2. **Unwired hierarchy — design.** `SessionHierarchyRegistry` gates exactly two
-   things: the depth-2 child deny and the root-session gate. Left unseeded,
-   `isChild` is `false` for every session, so depth-2 would never fire on a
-   genuine child. An unseeded session reports as a *root*, and `true` **passes**
-   the root gate ([`src/pantheon/delegation-enforce.ts:109-116`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts#L109-L116)) — it does not deny.
+The tool guard (`createEnforcementGuard`) does not carry this matrix, because the
+`execute.before` event names the active agent but not the session tree. It still
+denies mutating tools in a read-only session.
 
 The Zeus read guard is a **separate call in the same `execute.before` handler**,
 fed from the event's own `agent` field, so identifiable `read`/`glob`/`grep`
-targets in `src/`, `tests/` or `scripts/` by Zeus throw on V2 exactly as on V1 —
-and V2 denies the case-varied `Zeus` identity too, because it normalizes the
-event agent before the exact-match predicate (issue #264).
+targets in `src/`, `tests/` or `scripts/` by Zeus throw. The agent name is
+normalized first, so `Zeus` and `zeus` are the same caller.
 
 The guard normalizes paths and checks every path-bearing argument, not just the
 first one: `./src/x`, `src\x` and `/repo/src/x` are the same source tree as
@@ -785,8 +721,7 @@ and any other resolution failure (a symlink loop, for example) are DENIALS.
 Component walks are capped at 64; exceeding the cap also denies. Resolution
 lives at the CALL SITES (`createGuardPathResolver` in
 `src/pantheon/guard-path.ts`), not in the predicate: `zeusReadGuard` stays pure
-and synchronous, and both the V1 (`tool.execute.before`) and V2
-(`execute.before`) paths hand it the same resolver. This is a pre-execution
+and synchronous, and the `execute.before` handler hands it the resolver. This is a pre-execution
 path check, not an inode pin or atomic check-and-open: a process with workspace
 write access can race the check by mutating the filesystem before the host opens
 the target. The guard is a policy boundary against ordinary or accidental
@@ -794,13 +729,13 @@ access, not isolation against a hostile local process; adversarial concurrent
 mutation can still enable a symlink source read.
 
 **Conservative glob boundary:** Zeus may glob exact, non-wildcard paths such as
-`docs/PLAN.md`. Any `glob` path or pattern containing `*`, `?`, brackets, braces,
+`docs/OVERVIEW.md`. Any `glob` path or pattern containing `*`, `?`, brackets, braces,
 or parentheses is denied before host expansion, including `**/*.ts`,
 `*/*/*.ts`, `docs/*/**/*.ts`, and otherwise docs-anchored wildcard patterns.
 The guard does not assume or claim host glob expansion or symlink-follow
 behavior; since it cannot safely preflight expansion, it fails closed on all
 wildcard patterns. Direct `path` arguments to `grep` and `glob` are still
-resolved and checked independently. The V2-only `pantheon_bounded_read` tool
+resolved and checked independently. The `pantheon_bounded_read` tool
 applies the same restriction
 to its own targets (`src/`, `tests/`, `scripts/` are refused with
 `PATH_DENIED`) while keeping docs, config, the memory bank and `.pantheon/`
@@ -810,18 +745,9 @@ that is a symlink; the guard only refuses a target that RESOLVES into a denied
 root, so a link inside `docs/` stays readable and the native `read` resolution
 is still the host's.
 
-**Unwired, not impossible.** V2's `session.created` event carries
-`properties.info.parentID`, so live sessions could be seeded in
-`onSessionCreated`; what V2 lacks is V1's `client.session.list()` startup seed,
-because `PluginContext` exposes no `client`. Whether a live host populates
-`info.parentID` on that event is not measured by the repository.
-
-The consequence is narrower than a missing matrix: the guard still denies
-mutating tools in a read-only session (`task` included), but it does not carry
-the caller→target policy. The matrix lives in the permission hook, and that hook
-exists only when the host exposes `ctx.permission.hook`. If the host lacks it or
+The matrix lives in the permission hook, and that hook exists only when the host exposes `ctx.permission.hook`. If the host lacks it or
 registration fails, `markUnsupported('permission-hook')`
-([`src/plugin.ts:3055`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L3055)) and the matrix is **unavailable**; host
+([`src/plugin.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts)) and the matrix is **unavailable**; host
 permissions remain in control.
 
 **Runtime evidence.** The runtime canary on OpenCode `v2.0.29` proves both sides:
@@ -829,9 +755,9 @@ an allowed Zeus→Apollo root dispatch is admitted, while a matrix-valid
 Athena→Apollo call from a child is denied and creates no grandchild; an invalid
 Athena→Demeter root dispatch is denied without a child or extra model request
 ([the runtime admission evidence](https://github.com/ils15/pantheon-opencode/blob/main/bench/results/f4a-v229-admission-identity-2026-10-14.md)).
-Reproduce with `bash tests/canary/run-v2-permission-proof.sh`.
+The automated check is `npm run test:host-permissions`.
 
-**What this means for planning:** on the V2 contract, the caller/target matrix
+**What this means for planning:** the caller/target matrix
 (Zeus may target any Pantheon agent; Athena and Brontes may target Apollo only;
 every other caller is denied) is a **control when the host registers the
 permission hook**, and a **convention when it does not**. Read the install's
@@ -874,12 +800,12 @@ layers themselves are described in section 2.
 | `routing.yml` timeouts vs the instructions timeout table | Two independent sources; the instructions table is what the model sees. |
 | `permission:` vs `tools:` | Two mechanisms, no validator comparing them, different failure modes. |
 | Frontmatter `permission:` vs the plugin's guards | The frontmatter block is intent; only the guards in [§2.4](#24-layer-3-the-plugins-runtime-guards) and your own config refuse a call. |
-| A V1 `permission` object vs the 2.x `permissions` array | The host reads `permissions`; the V1 object is inert, and nothing rewrites it any more. |
-| INSTALLATION's V2 permission example vs the host's form | Write `{action, resource, effect}` yourself; no converter normalises anything. |
+| The old `permission` object vs the 2.x `permissions` array | The host reads `permissions`; the old object is inert, and nothing rewrites it any more. |
+| INSTALLATION's permission example vs the host's form | Write `{action, resource, effect}` yourself; no converter normalises anything. |
 | Orchestrator depth counter vs session hierarchy | The plugin's parent-child hierarchy is the enforced mechanism. |
 | `AGENTS.global.md` role table vs canonical agents | The table is a generator string, not rendered. |
-| Broad coverage report vs focused gates | The broad report is report-only; Python MCP and V2 plugin have separate 80% gates. |
-| `permission.mcp.*` vs what the host evaluates | The host evaluates `<server>_<tool>`/`<server>_*`; the V1 key is inert and nothing translates it. |
+| Broad coverage report vs focused gates | The broad report is report-only; Python MCP and the plugin have separate 80% gates. |
+| `permission.mcp.*` vs what the host evaluates | The host evaluates `<server>_<tool>`/`<server>_*`; the old key is inert and nothing translates it. |
 
 ## 5. Open questions and known issues
 
@@ -888,7 +814,7 @@ product limitations. They are not silently `UNVERIFIED`:
 
 - **Measured and recorded:** action-name coverage, the MCP action form,
   last-match-wins specificity, and the `permission.task` glob on every matrix
-  host. `2.0.22` is outside the action-name matrix because it lacks the V2
+  host. `2.0.22` is outside the action-name matrix because it lacks the
   surface, not because it failed.
 - **Verifiable in this release:** whether `tools` and `permission` interact by
   hiding or failing; whether `mcp_tools`, `visible`, `skills`, and
@@ -919,8 +845,8 @@ Where another document is authoritative, this one defers to it:
 - Reviewer contract, layers, verdicts — the reviewer agent's own file
 - Delegation engine contract and its removal — [Architecture](ARCHITECTURE.md#delegation-mechanics)
 - Install, generation pinning, background delegation setup — [INSTALLATION](INSTALLATION.md)
-- Per-generation behaviour differences and the V2 conditional enforcement — [UPGRADING](UPGRADING.md)
+- What changed between versions — [UPGRADING](UPGRADING.md)
 - Design rationale for delegation, sync and memory tiers — [ARCHITECTURE](ARCHITECTURE.md)
 - Orchestrator protocol: timeouts, fallback chains, the subtask decision tree,
   session reuse — the orchestrator's instructions, consolidated into `AGENTS.global.md`
-- Per-agent model routing — retired V1 analysis, kept for history in `docs/archive/model-routing.md` (not published)
+- Models per agent — [Route validation](ROUTE-VALIDATION.md)

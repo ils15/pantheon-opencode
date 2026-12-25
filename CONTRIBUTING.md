@@ -118,28 +118,31 @@ Tests that require a real install are opt-in via `npm run test:install`.
 Coverage is report-only except for the V2 plugin floor described in
 `docs/internal/validation.md`.
 
-## TUI media captures
+## Pictures in the docs
 
-The OpenCode V2 page embeds terminal captures under `docs/assets/tui/`. They are
-recorded from committed VHS tapes — never mocked, retouched, or composed.
+- `docs/assets/screens/` holds pictures of the dashboard, the sidebar and the
+  Desktop window, drawn from the interface code with sample data, in English and
+  Portuguese (`.pt-BR`). Redraw them when a screen changes, and never present
+  them as captures of a live session.
+- `docs/assets/tui/` holds captures of a live terminal, never retouched. Flows
+  that move are recorded from the VHS tapes in the same folder.
 
 Prerequisites: `vhs`, `ttyd`, and `ffmpeg` on `PATH`, plus an isolated sandbox
 install with a provider credential. Check and record:
 
 ```bash
 npm run docs:media -- --check   # names every missing prerequisite
-scripts/test-opencode-v2-sandbox.sh --prepare
+scripts/test-opencode-sandbox.sh --prepare
 npm run docs:media              # records every docs/assets/tui/*.tape
 npm run docs:media sidebar   # or one tape
 ```
 
 Rules:
 
-- One tape per flow, committed next to its output. A media slot in the docs must
-  name the tape that produces it; an image with no tape is a defect.
+- One tape per flow, committed next to its output.
 - Every tape pins `Set Shell`, `Set FontSize`, `Set Width`/`Set Height`, the
   theme, and explicit `Sleep` values. Do not race keystrokes.
-- Captures come from a real run: the Dispatch block only renders real child
+- Captures come from a real run: the team block only renders real child
   sessions, so there is no offline fixture path.
 - `.gitattributes` keeps `*.tape` LF and marks `*.gif`/`*.png` binary.
 - Do not commit build output, frames, or scratch recordings; only the `.tape`

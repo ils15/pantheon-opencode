@@ -1,6 +1,6 @@
 # 🖥️ Tour Visual: TUI, Configurações & Artefatos
 
-> Guia visual completo das interfaces nativas do Pantheon `v2.7.x` no OpenCode 2.x.
+> Guia visual completo das interfaces nativas do Pantheon no OpenCode 2.x.
 > Documentação de referência: [Configurações & TUI](../docs/pt-BR/SETTINGS.md) · [Artefatos](../docs/pt-BR/ARTIFACTS.md).
 
 ---
@@ -34,19 +34,23 @@ Verifique canal npm (`latest`/`beta`), execute limpeza segura de caches antigos 
 
 ---
 
-## 2. Mission Control Cockpit (`/pantheon-cockpit`)
+## 2. Painel (`/pantheon-cockpit`)
 
-Painel de observabilidade ao vivo em 3 abas (`1–3` ou `Tab`), com `Overview` (tokens/velocidade, gauges, health/work map), `Swarm` (árvore de delegação, barras Gantt concorrentes e stream semântico) e `Flightdeck` (matriz de permissões/gates J1 e telemetria):
+Três páginas ao vivo (`1`–`3` ou `Tab`): **Visão geral** (o que precisa de você, quem trabalha agora, progresso e custo), **Equipe** (cada subagente com tarefa, tempo e custo) e **Etapas** (o que está pronto, em andamento ou bloqueado). `v` abre o diagnóstico.
 
-![Cockpit Overview](../docs/assets/tui/cockpit-overview.png)
+![Página Visão geral](../docs/assets/screens/terminal-overview.pt-BR.png)
 
-![Cockpit Swarm](../docs/assets/tui/cockpit-swarm.png)
+![Página Equipe](../docs/assets/screens/terminal-team.pt-BR.png)
 
-![Cockpit Flightdeck](../docs/assets/tui/cockpit-flightdeck.png)
+![Página Etapas](../docs/assets/screens/terminal-steps.pt-BR.png)
+
+No OpenCode Desktop, o botão **Pantheon** abre as mesmas informações em seis abas:
+
+![Janela do Desktop, aba Visão geral](../docs/assets/screens/desktop-overview.pt-BR.png)
 
 ---
 
-## 2. Visualizador de Artefatos (`/pantheon-artifacts`)
+## 3. Visualizador de Artefatos (`/pantheon-artifacts`)
 
 Liste e leia planos Deepwork (`.pantheon/deepwork/*/PLAN.md`), relatórios (`.pantheon/reports/*.md`) e ADRs (`docs/adr/*.md`) com paginação no terminal — inclusive a partir de git worktrees ligadas ao repositório principal:
 
@@ -56,10 +60,10 @@ Liste e leia planos Deepwork (`.pantheon/deepwork/*/PLAN.md`), relatórios (`.pa
 
 ---
 
-## 3. Dispatch & `What's New` (superfícies atuais)
+## 4. Equipe na barra lateral & `What's New`
 
-Acompanhe cada subagente filho com tokens e custo no bloco **Dispatch** da sidebar (clique) ou na aba **Equipe** do `/pantheon-cockpit`. Atualizações e destaques da versão ficam no `/pantheon-settings` (aba **Atualizações**; o card **What's New** aparece automaticamente após atualizar):
+Acompanhe cada subagente filho com tempo e custo no bloco **Equipe** da barra lateral ou na página **Equipe** do `/pantheon-cockpit`. Atualizações e destaques da versão ficam no `/pantheon-settings` (aba **Atualizações**; o card **What's New** aparece automaticamente após atualizar):
 
-![Dispatch nas superfícies atuais](../docs/assets/tui/dispatch-panel.png)
+![Barra lateral](../docs/assets/screens/terminal-sidebar.pt-BR.png)
 
 ![Janela What's New no OpenCode](../docs/assets/tui/whats-new.png)

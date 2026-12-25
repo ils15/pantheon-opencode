@@ -393,8 +393,7 @@ The release evidence is fail-closed and has one artifact identity:
   pack` is not a valid replacement;
 - the tarball and GitHub tag/release are bound to the same full `TARGET_SHA`.
 
-Any `npm ci` failure blocks the run. There is no `npm install` fallback, and
-`PANTHEON_ALLOW_NPM_INSTALL_FALLBACK` is not part of the current contract.
+Any `npm ci` failure blocks the run. There is no `npm install` fallback.
 
 ### Five release gates (+ CI test suites)
 
@@ -477,14 +476,13 @@ product defect.
 
 ## Test tiers
 
-- **Default (developer loop):** `npm run test:node` runs `tests/*.mjs` and
-  `tests/pantheon/*.mjs` **excluding** `tests/install-opencode.test.mjs` and
-  `tests/install-e2e.test.mjs`. A bare `node --test` over those files skips
-  their cases with an explicit reason unless the tier is opted into.
-- **Heavy tier (optional locally, mandatory in CI):**
-  `npm run test:install` sets `PANTHEON_RUN_INSTALL_TESTS=1` and runs both
-  real-install files. `npm test` / `test:all` does not include it, so the local
-  loop stays fast; `.github/workflows/ci.yml` (`test-suite`) always runs it.
+- **Default (developer loop):** `npm run test:node` runs `tests/*.mjs`,
+  `tests/pantheon/*.mjs` and `tests/eval/*.mjs`; `npm run test:ts` runs the
+  TypeScript tests; `npm run test:ci` runs the Python ones.
+- **Install and sandbox tests:** `npm run test:install` runs the cleanup, sandbox
+  and packaged-install tests.
+- **On a real host:** `npm run test:host-permissions` and
+  `npm run test:acceptance:host`.
 
 ### Coverage contract
 

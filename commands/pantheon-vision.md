@@ -80,7 +80,7 @@ not being described, switching between native and tool mode.
        `vision.model` > automatic discovery > default `opencode-go/mimo-v2.5`.
     - **Tool fallback:** `imageAnalysisTool` (default
       `pantheon_vision_vision_describe`). Bifrost is opt-in only when
-      explicitly selected here or through `PANTHEON_VISION_TOOL`.
+      explicitly selected here.
 
 4. **Save the config**
    - The `--set` in step 3 already merged `visionModel` atomically

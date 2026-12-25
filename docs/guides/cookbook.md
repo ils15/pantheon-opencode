@@ -232,19 +232,21 @@ Omit `effort` for models without variants. Reload project configuration and insp
 
 ---
 
-## Recipe 13: Real-Time Terminal & Desktop Mission Control (`/pantheon-cockpit`, `/pantheon-artifacts`, `/pantheon-todo`)
+## Recipe 13: Follow the Work Live (`/pantheon-cockpit`, `/pantheon-artifacts`, `/pantheon-todo`)
 
-**Scenario:** Monitor active subagents, gates, Step-Ledger state, Mermaid plans, and Todo progress without leaving OpenCode CLI or Desktop.
+**Scenario:** see who is working, what is blocked and what needs you, without leaving OpenCode.
 
-![Pantheon Mission Control Cockpit Flightdeck tab](../assets/tui/cockpit-flightdeck.png)
+![Terminal dashboard, Steps page](../assets/screens/terminal-steps.png)
 
-- **`/pantheon-cockpit`** (or `/cockpit`) — opens the 3-tab TUI Mission Control dashboard (with `NO_COLOR`/ASCII fallback, Team **Tree & Execution Waves** toggle, bounded `j-telemetry.jsonl` reader, Deepwork shortcut `d`, and clear-resolved-alerts shortcut `c`, `#605`) or the 6-tab Desktop **Psychoscript** Cockpit via the `Pantheon` `TitlebarItem` / `ComposerPill`: *Team & Flow* (with **Execution Waves**), *Team Board*, *Runs & Subagents* (**List | Tree | Cards | Timeline**), *Safety & Steps* (`j-telemetry.jsonl` metrics and approvals), *Docs & Plans* (`read-memory-search`), *Settings & Costs* (honest Costs & Budget Summary). The Desktop panel declares `capabilities = ["network", "server-rpc"]` (never `server-write`): `pantheon.bridge` handles multi-workspace RPC (`{ directory }`, v2.6.7 `{ output }` envelope unwrapping) and the shared `:4747` loopback endpoint (`PANTHEON_COCKPIT=1`) provides read-only `GET /snapshot` and `GET /settings` fallback with `?directory=`. Window prefs use the host `Store`.
-  Press one of the subagents in the Desktop **Runs & Subagents** tab to open it, or run `/pantheon-waiting` to go to the one that needs you.
-  - `1 Overview`: token velocity, context meter, runtime health (**Tools & Health**), recent **Docs & Plans** (`[done/total]`).
-  - `2 Team`: subagent concurrency Gantt timeline and Tree + **Execution Waves** toggle (`t`), `o` opens the selected subagent, `w` the one waiting for you, per-agent cost breakdown, **Goals & Workstreams** grouping from `Team Board` (`#seq` refs and ephemeral worker badges), and the ranked **Needs Your Attention** queue (`decision > failure > review > stuck > quota`; `Enter` to jump, `c` to clear resolved alerts).
-  - `3 Safety & Steps`: `Step Summary` (counts of recorded steps only), bounded `j-telemetry.jsonl` J1/J3/J4 summary, `Task Steps` states (`spawn_ephemeral` + `Team Board` watchdog alerts), live cross-process event stream, and **`x` Export Replay Trace** to `.pantheon/reports/`. Below the fold it also carries read-only **Deepwork Plans** (`d` shortcut; `[done/total]`, pending-decision and blocked badges, corrupt plans bannered as state-unknown), a **Waterfall / Traces** strip (persisted spans with `✓`/`✗` status, short trace/span ids, durations), and an **Audit** section (approvals inbox read-only — approve/reject stays in the chat approval flow — plus policy/Jev receipts with hash `✓`/`✗`, and summary-only review verdicts). The attention queue ranks `decision > failure > review > stuck > quota`; `decision` comes only from board `question`/`deadlock` tags (and live permission/question waits), never inferred from arbitrary text.
-- **`/pantheon-artifacts`** (or `/artifacts`) — full-screen (`ui.router` `<scrollbox>`) & modal **Docs & Plans** viewer (`Plan`, `Report`, `Decision (ADR)`) with `/` live search, `r` refresh, `[done/total]` plan progress, box-drawn tables, and Unicode Mermaid diagrams. Below the list, read-only **Memory** (stats + search-box-driven FTS hits with 1-hop neighbors) and **Playbooks** (proven/candidate excerpts; anti-pattern content excluded) subsections live in the TUI viewer. The Desktop **Docs & Plans** tab lists confined Markdown artifacts (`.pantheon/deepwork`, `.pantheon/reports`, `docs/adr`; `.md`/`.markdown`) rendered with `ui.markdown`, plus live read-only `read-memory-search` over the `pantheon.bridge` RPC.
-- **`/pantheon-todo`** — open the interactive session **Tasks** panel (or click the sidebar **Tasks** block) with wrapped text, `f` status filter, and live `todowrite` updates.
+1. Run **`/pantheon-cockpit`** (or `/cockpit`). In the terminal it opens three pages (`1 Overview`, `2 Team`, `3 Steps`); in OpenCode Desktop, a window with six tabs.
+2. Start with **Needs you**, at the top. In the terminal, `w` opens the subagent waiting for you; in Desktop, press it in the list or run `/pantheon-waiting`.
+3. On **Team**, press `Enter` for a subagent's details and `o` to open its session. `t` shows the tree and the execution order.
+4. On **Steps**, a blocked step says why. `d` opens the Deepwork plans.
+5. If something looks wrong, `v` opens the diagnostics (events, automatic decisions, traces, audit), and `x` exports a report to `.pantheon/reports/`.
+
+**`/pantheon-artifacts`** (or `/artifacts`) opens plans, reports and decisions, with `/` to search. In the terminal it also searches the project memory; in Desktop the same search runs through `read-memory-search`. **`/pantheon-todo`** opens the session tasks, with `f` to filter.
+
+All keys are in [Settings & TUI](../SETTINGS.md#3-dashboard-dialogs-and-panels). How the Desktop window connects is in [Platforms](../PLATFORMS.md#desktop-plugin-contract).
 
 ---
 

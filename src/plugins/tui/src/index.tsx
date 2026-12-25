@@ -187,8 +187,8 @@ export function formatHomeCommandHints(isPt: boolean, columns: number | undefine
       : '/cockpit · /artifacts · /todo · /settings'
   }
   return isPt
-    ? 'Atalhos: /pantheon-cockpit (Equipe) · /pantheon-artifacts (Docs & Planos) · /pantheon-todo (Tarefas) · /pantheon-settings'
-    : 'Commands: /pantheon-cockpit (Team) · /pantheon-artifacts (Docs & Plans) · /pantheon-todo (Tasks) · /pantheon-settings'
+    ? 'Atalhos: /pantheon-cockpit (Equipe) · /pantheon-artifacts (Documentos) · /pantheon-todo (Tarefas) · /pantheon-settings'
+    : 'Commands: /pantheon-cockpit (Team) · /pantheon-artifacts (Documents) · /pantheon-todo (Tasks) · /pantheon-settings'
 }
 
 /** Localized PromptFooter status line with optional ASCII glyph fallback. */
@@ -5583,8 +5583,8 @@ function PantheonSettingsCommandLayer(props: { context: any }) {
       {
         id: 'pantheon.cockpit.open',
         title: isPt()
-          ? 'Pantheon: Painel da Equipe & Segurança (Cockpit)'
-          : 'Pantheon: Team & Safety Cockpit',
+          ? 'Pantheon: Painel (equipe, etapas e pendências)'
+          : 'Pantheon: Dashboard (team, steps, what needs you)',
         group: 'Pantheon',
         palette: true,
         slash: { name: 'pantheon-cockpit', aliases: ['cockpit'] },
@@ -5712,8 +5712,8 @@ function HomeStatus(props: { context: any }) {
             >
               <text fg={muted()}>
                 {isPt()
-                  ? ` · Docs & Planos (${artifacts().length})`
-                  : ` · Docs & Plans (${artifacts().length})`}
+                  ? ` · Documentos (${artifacts().length})`
+                  : ` · Documents (${artifacts().length})`}
               </text>
             </box>
           </Show>

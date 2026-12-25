@@ -184,7 +184,7 @@ script, not a shared `server.py`:
 
 The entrypoints were renamed away from the shared `*_server.py` token; the
 stale → current basename map is `MCP_ENTRYPOINT_RENAMES` in
-`scripts/install/config-migration.mjs:521`. Pantheon does **not** register these
+`scripts/install/config-migration.mjs`. Pantheon does **not** register these
 servers: no plugin code writes `mcp` configuration and the old `install-mcp.mjs`
 helper is gone, so registration is manual. Setup, allowlists, and the manual
 path are in [MCP](MCP.md).

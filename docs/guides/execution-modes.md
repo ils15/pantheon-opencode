@@ -8,20 +8,20 @@ Pantheon balances speed and rigor through three distinct execution modes:
 ```mermaid
 flowchart TD
     Req["User Request"] --> Size{"Scope / Risk"}
-    Size -->|"≤ 2 files · ≤ 50 lines<br/>routine fix / typo / CSS"| Fast["Fast-Track<br/>(Sub-10s · Inline Test Slicing)"]
+    Size -->|"Clear and low risk<br/>routine fix / typo / CSS"| Fast["Fast-Track<br/>(No planning · Targeted tests)"]
     Size -->|"Architecture / Tech choice<br/>Security / Multi-stakeholder"| Council["Council Synthesis (/pantheon)<br/>(2-3 Specialists in Parallel · Domain Authority)"]
     Size -->|"Multi-phase feature<br/>Heavy refactor · Breaking changes"| Deep["Deepwork (/pantheon-deepwork)<br/>(Athena Plan · Phase Gates · Checkpoints)"]
 ```
 
-## 1. Fast-Track & test slicing (micro-edits < 10s)
+## 1. Fast-Track & targeted tests
 
 For routine bug fixes, style adjustments, or localized refactors:
 
-- **No planning ceremony:** directly executes bounded changes.
+- **No planning ceremony:** a clear, low-risk change goes straight to the builder. The route depends on complexity and risk, not on a file or line count.
 - **Targeted test slicing:** runs ONLY the test slice relevant to the modified file
   (e.g. `node --test tests/foo.test.mjs` or `pytest -k <func>`). Full repository test
   suites are reserved for CI and release gates.
-- **Single-turn delivery:** verifies and completes in under 10 seconds.
+- **Single-turn delivery:** the change and its check come back in the same answer.
 
 ## 2. Assertive council synthesis (`/pantheon`)
 

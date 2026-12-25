@@ -7056,7 +7056,7 @@ function probeWorkspaceSurfaces(opts) {
 			status: guardrailsStatus
 		},
 		{
-			label: isPt ? "Docs & Planos (Mermaid)" : "Docs & Plans (Mermaid)",
+			label: isPt ? "Documentos (Mermaid)" : "Documents (Mermaid)",
 			status: isPt ? `${opts.artifactCounts.plan} plano · ${opts.artifactCounts.report} rel. · ${opts.artifactCounts.adr} ADR` : `${opts.artifactCounts.plan} plan · ${opts.artifactCounts.report} report · ${opts.artifactCounts.adr} ADR`
 		}
 	];
@@ -17324,7 +17324,7 @@ function formatSidebarUpdateBadge(currentVersion, availableVersion, isPt, maxCel
 /** Concise command hints that fit gracefully on narrow 50-col terminals (#605). */
 function formatHomeCommandHints(isPt, columns) {
 	if (typeof columns === "number" && Number.isFinite(columns) && columns < 80) return isPt ? "/cockpit · /artifacts · /todo · /settings" : "/cockpit · /artifacts · /todo · /settings";
-	return isPt ? "Atalhos: /pantheon-cockpit (Equipe) · /pantheon-artifacts (Docs & Planos) · /pantheon-todo (Tarefas) · /pantheon-settings" : "Commands: /pantheon-cockpit (Team) · /pantheon-artifacts (Docs & Plans) · /pantheon-todo (Tasks) · /pantheon-settings";
+	return isPt ? "Atalhos: /pantheon-cockpit (Equipe) · /pantheon-artifacts (Documentos) · /pantheon-todo (Tarefas) · /pantheon-settings" : "Commands: /pantheon-cockpit (Team) · /pantheon-artifacts (Documents) · /pantheon-todo (Tasks) · /pantheon-settings";
 }
 /** Localized PromptFooter status line with optional ASCII glyph fallback. */
 function formatPromptFooterText(presetName, runningCount, isPt, ascii = false) {
@@ -21483,7 +21483,7 @@ function PantheonSettingsCommandLayer(props) {
 			},
 			{
 				id: "pantheon.cockpit.open",
-				title: isPt() ? "Pantheon: Painel da Equipe & Segurança (Cockpit)" : "Pantheon: Team & Safety Cockpit",
+				title: isPt() ? "Pantheon: Painel (equipe, etapas e pendências)" : "Pantheon: Dashboard (team, steps, what needs you)",
 				group: "Pantheon",
 				palette: true,
 				slash: {
@@ -21612,7 +21612,7 @@ function HomeStatus(props) {
 					}));
 					insert(_el$27, (() => {
 						var _c$2 = memo(() => !!isPt());
-						return () => _c$2() ? ` · Docs & Planos (${artifacts().length})` : ` · Docs & Plans (${artifacts().length})`;
+						return () => _c$2() ? ` · Documentos (${artifacts().length})` : ` · Documents (${artifacts().length})`;
 					})());
 					effect((_$p) => setProp(_el$27, "fg", muted(), _$p));
 					return _el$26;

@@ -30,7 +30,7 @@ Quando um único agente de IA planeja, edita, roda testes e declara que terminou
 | **Contexto & Foco** | Um único prompt acumula arquitetura, código e logs até estourar. | Cada especialista recebe um escopo delimitado; exploradores leem sem editar. |
 | **Qualidade & Testes** | Costuma pular testes ou alterar asserções para passar. | Construtor escreve testes que falham primeiro (TDD); Revisora audita em modo leitura. |
 | **Controle & Segurança** | Edições soltas e suposições silenciosas. | Portões interativos (`question`), Filtro de Risco (J1) e pontos de restauração no Git. |
-| **Visibilidade** | Apenas histórico linear do chat. | TUI ao vivo (`Cockpit`, `Tarefas`, `Docs & Planos`) e Pantheon Cockpit de 6 abas no Desktop. |
+| **Visibilidade** | Apenas histórico linear do chat. | Painel ao vivo no terminal e janela no Desktop, com o que precisa de você sempre no topo. |
 | **Edições Pequenas** | Rápido para ajustes de 1 arquivo. | Ajustes simples e claros pulam o planejamento automaticamente e verificam em segundos. |
 
 ## 4. Como funciona?
@@ -60,24 +60,25 @@ flowchart LR
 | **Custódia (`@iris`)** | Gerencia fluxos no GitHub, releases e memória persistente do projeto. |
 | **Revisora (`@themis`)** | Auditora independente somente leitura que verifica testes, lint e segurança. |
 
-> Precisa de ajuda paralela temporária? O Pantheon também cria subagentes temporários de tarefa única (`Execuções & Subagentes`) em worktrees Git isoladas (compartilhando `.pantheon/memory` por padrão; use `PANTHEON_ISOLATE_WORKTREE_MEMORY=1` para isolar).
+> Precisa de ajuda paralela temporária? O Pantheon também cria subagentes temporários de tarefa única em worktrees Git isoladas (compartilhando `.pantheon/memory` por padrão; use `PANTHEON_ISOLATE_WORKTREE_MEMORY=1` para isolar).
 
 [Modelos por agente](docs/ROUTE-VALIDATION.md) — use a ação `catalog` da ferramenta `pantheon_model` para consultar modelos locais, de gateways e de serviços comerciais disponíveis no catálogo do OpenCode. Cada projeto pode escolher IDs novos sem atualizar o Pantheon.
 
-### Superfícies Visuais (TUI & OpenCode Desktop)
+### Telas
 
-- **TUI no Terminal:** barra lateral ao vivo (`Contexto`, `Tarefas`, `Subagentes (Dispatch)`), **Mission Control Cockpit** (`/pantheon-cockpit` · *Visão Geral*, *Equipe*, *Segurança & Passos*), **Docs & Planos** em tela cheia (`/pantheon-artifacts`), **Tarefas** interativas (`/pantheon-todo`) e `/pantheon-settings` (o **toolset nativo**, listado em **Sobre**).
-- **OpenCode Desktop:** botão **Pantheon** na barra superior, indicador de status ao vivo, página de Configurações e **Pantheon Cockpit** de 6 abas (*Equipe & Fluxo*, *Mural da Equipe*, *Execuções & Subagentes*, *Segurança & Passos*, *Docs & Planos*, *Config & Custos*).
+**No terminal**, uma barra lateral mostra contexto, custo, a equipe e suas tarefas enquanto você trabalha. `/pantheon-cockpit` abre um painel completo com três páginas:
 
-![Cockpit Desktop do Pantheon — Equipe & Fluxo](docs/assets/gui/cockpit-team.png)
+- **Visão geral:** o que precisa de você, quem está trabalhando, o progresso e os documentos recentes.
+- **Equipe:** cada subagente com sua tarefa, tempo e custo, além das mensagens que eles trocam.
+- **Etapas:** o que está pronto, em andamento, bloqueado ou na fila. A tecla `v` abre o diagnóstico.
 
-![Cockpit Desktop do Pantheon — Execuções & Subagentes](docs/assets/gui/cockpit-runs.png)
+![Painel do terminal, página Visão geral](docs/assets/screens/terminal-overview.pt-BR.png)
 
-| TUI no Terminal | Leitor de Docs & Planos no Desktop |
-|---|---|
-| ![Visão Geral do Cockpit TUI](docs/assets/tui/cockpit-overview.png) | ![Leitor de Artefatos no Desktop](docs/assets/gui/artifact-reader.png) |
+**No OpenCode Desktop**, o botão **Pantheon** abre as mesmas informações em seis abas: Visão geral, Subagentes, Etapas, Mensagens, Documentos e Ajustes. O que espera sua aprovação fica sempre no topo.
 
-![Leitor de Docs & Planos na TUI](docs/assets/tui/artifacts-reader.png)
+![Janela do Desktop, aba Visão geral](docs/assets/screens/desktop-overview.pt-BR.png)
+
+Planos, relatórios e decisões abrem com `/pantheon-artifacts`, tarefas com `/pantheon-todo` e preferências com `/pantheon-settings`, cuja aba **Sobre** lista o toolset nativo. Mais imagens e todas as teclas estão em [Configurações & TUI](docs/pt-BR/SETTINGS.md); os detalhes técnicos do Desktop estão em [Platforms](docs/PLATFORMS.md) (em inglês).
 
 ## 5. Como começar (3 passos)
 
@@ -97,7 +98,7 @@ Requisitos: [OpenCode](https://opencode.ai/docs/) **2.x** e Node.js **≥ 26.3.0
    /pantheon-deepwork "Implemente o fluxo de autenticação OAuth2 PKCE"
    ```
 
-> **Primeira vez com os termos do Pantheon?** Leia o [Glossário em Linguagem Simples](docs/pt-BR/reference/glossary.md) — ele traduz cada termo da interface (`Deepwork`, `Mural da Equipe`, `Etapas das Tarefas`, `Segurança & Passos`, `Docs & Planos`, `Filtro de Risco (J1)`) para português direto.
+> **Primeira vez com os termos do Pantheon?** Leia o [Glossário em Linguagem Simples](docs/pt-BR/reference/glossary.md) — ele traduz cada termo da interface (Deepwork, Etapas, Mensagens, Documentos, Filtro de Risco) para português direto.
 
 ---
 
@@ -124,7 +125,7 @@ tests/            suítes de teste em Node e TypeScript
 | [Início rápido](docs/pt-BR/QUICKSTART.md) | [Modos de execução](docs/guides/execution-modes.md) |
 | [Instalação](docs/pt-BR/INSTALLATION.md) | [Matriz de capacidade dos agentes](docs/pt-BR/AGENT-CAPABILITY-MATRIX.md) |
 | [Primeiro projeto ponta a ponta](docs/pt-BR/guides/first-project.md) | [Permissões, gates e delegação](docs/PERMISSIONS-QUALITY-DELEGATION.md) |
-| [Configurações e janela TUI](docs/pt-BR/SETTINGS.md) | [Docs & Planos (`/pantheon-artifacts`)](docs/pt-BR/ARTIFACTS.md) |
+| [Configurações, comandos e telas](docs/pt-BR/SETTINGS.md) | [Documentos (`/pantheon-artifacts`)](docs/pt-BR/ARTIFACTS.md) |
 | [Livro de Receitas (Cookbook)](docs/pt-BR/guides/cookbook.md) | [Destaques de versões](docs/releases/highlights.md) |
 | [Usar a partir de um agente externo](docs/pt-BR/guides/external-agents.md) | [Integração com Hermes Agent](docs/guides/hermes-integration.md) |
 | [CHANGELOG](CHANGELOG.md) | [Como Contribuir](CONTRIBUTING.md) |

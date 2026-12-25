@@ -32,6 +32,6 @@ Peça ao **`@zeus`** um worker efêmero de `hotfix` (agente base `brontes`) para
 ```
 
 ### 8. Onde vejo custos da sessão, subagentes e documentações completas?
-- **Sidebar ao vivo & `/pantheon-cockpit`:** mostram tokens, cache, tool calls e custo agregado por subagente (clique no bloco Dispatch da sidebar ou abra o cockpit).
+- **Sidebar ao vivo & `/pantheon-cockpit`:** mostram tokens, cache, tool calls e custo agregado por subagente (clique no bloco Equipe da barra lateral ou abra o painel).
 - **Tool `pantheon_cost`:** consulta detalhada por período/sessão.
 - **Guias completos:** [Documentação PT-BR](../docs/pt-BR/index.md) · [English Docs](../docs/index.md) · [Site Oficial](https://ils15.github.io/pantheon-opencode/).

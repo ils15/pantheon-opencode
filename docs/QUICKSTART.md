@@ -20,7 +20,7 @@ Ensure your environment satisfies the following requirements:
 
 ### Native OpenCode Plugin Install (Only Supported Flow in v2.2.2+)
 
-One command registers the 8 canonical agents, 26 skills, 8 server commands (plus 4 TUI commands), the native TypeScript toolset, and TUI/Desktop surfaces in-process with zero copied files on disk (and automatically cleans legacy Python MCPs and old TUI/CLI copies):
+One command registers the 8 canonical agents, 26 skills, 9 server commands (plus 4 TUI commands), the native TypeScript toolset, and TUI/Desktop surfaces in-process with zero copied files on disk (and automatically cleans legacy Python MCPs and old TUI/CLI copies):
 
 ```bash
 opencode plugin add pantheon-opencode
@@ -50,28 +50,32 @@ opencode
 
 > **Background Subagents:** OpenCode v2.6.0 local sessions can create and message other sessions directly without enabling a flag. Pantheon's step runner (`src/pantheon/step-runner.ts`) uses the native `ctx.session.*` APIs.
 
-### What you will see:
-- **Rich Sidebar & Cockpit (TUI):** Displays the active Pantheon version, model preset, Git state, **Context** with native-tool counters (`mem`, `ctx`, `code`, `edit`, `shell`), **Tasks** (clickable or `/pantheon-todo`), **Subagents (Dispatch)** with live activity verbs and `?`/`!` badges, plus **Mission Control Cockpit** (`/pantheon-cockpit` · *Overview*, *Team*, *Safety & Steps*) and full-screen **Docs & Plans** (`/pantheon-artifacts`).
-- **Desktop Cockpit (OpenCode Desktop v2.6.7+):** a **Psychoscript** plugin (`src/plugins/tui/gui/plugin.toml`, contract `1.22`) adds a **Pantheon** `TitlebarItem`, `ComposerPill`, 10-tab **Settings** page (`Gates`, `Decision Router`, `Presets`, `Visual (TUI/UI)`, `Autonomy & Budgets`, `J1 Risk Gate`, `Updates & Legacy Cleanup` with two-step explicit confirmation, `Changelog`, `Doctor` + Semantic Memory, `About`; 14 `[[settings_search]]` entries), and 6-tab **Pantheon Cockpit** (*Team & Flow* with **Execution Waves**, *Team Board*, *Runs & Subagents* with **List | Tree | Cards | Timeline**, *Safety & Steps* with `j-telemetry.jsonl` metrics, *Docs & Plans* with `read-memory-search`, *Settings & Costs* with an honest Costs & Budget Summary). It declares `capabilities = ["network", "server-rpc"]` (never `server-write`): `pantheon.bridge` handles multi-workspace RPC (with `{ directory }` scoping and v2.6.7 `{ output }` envelope unwrapping), while the shared `:4747` loopback endpoint (`PANTHEON_COCKPIT=1`) provides read-only `GET /snapshot` and `GET /settings` fallback with `?directory=`. Window prefs use the host `Store`.
-- **Interactive Update & What's New Dialogs:** Upgrading opens a dismissable **What's New** dialog automatically, and clickable `↑ vX.Y.Z` badges jump straight to `/pantheon-settings` → **Updates**.
+### What you will see
 
-![Pantheon Cockpit Overview in OpenCode TUI](assets/tui/cockpit-overview.png)
+- **Sidebar (terminal):** the Pantheon version and preset, context and cost, the team working now, and your tasks. Click a block to open it.
+- **Dashboard (`/pantheon-cockpit`):** three pages, **Overview**, **Team** and **Steps**. Whatever needs you is at the top; `w` opens the subagent that is waiting for you.
+- **Documents and tasks:** `/pantheon-artifacts` opens plans, reports and decisions; `/pantheon-todo` opens the session tasks.
+- **OpenCode Desktop:** a **Pantheon** button in the title bar opens the same information in six tabs, and Pantheon gets its own page in the Desktop settings. See [Platforms](PLATFORMS.md) for versions and technical details.
+- **Updates:** after an upgrade a **What's New** card opens once. The `↑ vX.Y.Z` badge opens `/pantheon-settings` → **Updates**.
+- **Images:** paste a screenshot (`Ctrl+V` / `Cmd+V`), or call `vision_describe` when your model catalog has a vision model.
 
-![Pre-v2.6 legacy Desktop Cockpit screenshot](assets/gui/cockpit-team.png)
+![Terminal dashboard, Team page](assets/screens/terminal-team.png)
 
-### Plain-Language Glossary
+![Desktop window, Overview tab](assets/screens/desktop-overview.png)
+
+### Words you will meet
 
 | Term | Meaning |
 |---|---|
-| **Deepwork** | Saved multi-phase project mode that resumes across sessions. |
-| **Team Board** | Shared agent coordination feed where you can read and reply. |
-| **Task Steps** | Verified checklist of completed steps and test runs. |
-| **Safety & Steps** | Action queue: pending approvals, blockers, and step progress. |
-| **Docs & Plans** | `Plan`, `Report`, and `Decision (ADR)` Markdown viewer. |
-| **Runs & Subagents** | Active and completed temporary single-task subagents. |
-| **Worktree** | Isolated copy of the repo so parallel agents do not collide. |
-| **Risk Filter (J1)** | Safety gate that logs, warns, or blocks risky actions before approval. |
-- **Native Multimodal Vision (Pantheon Vision):** Paste a screenshot (`Ctrl+V` / `Cmd+V`) or call `vision_describe` when exposed by the host model catalog.
+| **Deepwork** | A project saved in phases, which resumes in another session. |
+| **Steps** | The checklist of work, with who does each step and whether it was verified. |
+| **Messages** | What the agents tell each other. You can read and reply. |
+| **Documents** | Plans, reports and architecture decisions (ADR). |
+| **Subagent** | An agent opened for one task. |
+| **Worktree** | A separate copy of the repository, so parallel agents do not collide. |
+| **Risk Filter (J1)** | A check that logs, warns about or blocks risky actions. |
+
+The [glossary](reference/glossary.md) has the complete list.
 
 ---
 

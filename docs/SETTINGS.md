@@ -29,8 +29,7 @@ budget caps live in SQLite `~/.local/state/pantheon/decision-budget.sqlite`
 
 - **Home screen & Sidebar:** displays the active Pantheon status badge
   (opening `/pantheon-settings` directly in a centered large floating dialog)
-  plus clickable `▸ Plan`, `◈ Artefatos (N)`, `◈ Cockpit`, `◈ Dispatch`, tools/gate,
-  and `Todo` blocks.
+  plus clickable blocks for the plan, documents, dashboard, team and tasks.
 
 ![OpenCode Home screen with Pantheon active](assets/tui/home-status.png)
 
@@ -44,12 +43,12 @@ budget caps live in SQLite `~/.local/state/pantheon/decision-budget.sqlite`
 
 | Command | Alias / Palette | What it opens |
 |---|---|---|
-| `/pantheon-settings` | `Pantheon: Settings` | 10-tab interactive settings window (`docked` / `dialog` / `fullscreen`, including **Updates** & **Changelog**) |
-| `/pantheon-cockpit` | `/cockpit` · `Pantheon: Mission Control Cockpit` | 3-page TUI Mission Control Cockpit (`Overview`, `Team` with Tree & Execution Waves, `Safety & Steps` with bounded `j-telemetry.jsonl` summary, Deepwork, Waterfall, and Audit) — also opens the 6-tab Psychoscript Desktop Cockpit |
-| `/pantheon-artifacts` | `/artifacts` · `Pantheon: Docs & Plans` | Full-screen (`ui.router` `<scrollbox>`) & modal viewer for `Plan`, `Report`, and `Decision (ADR)` files with search & `[done/total]` progress |
-| `/pantheon-todo` | `Pantheon: Tasks` | Interactive session Tasks panel with wrapped text, status filter (`f`), and live updates |
+| `/pantheon-settings` | `Pantheon: Settings & Preferences` | 10-tab interactive settings window (`docked` / `dialog` / `fullscreen`, including **Updates** & **Changelog**) |
+| `/pantheon-cockpit` | `/cockpit` · `Pantheon: Dashboard` | Dashboard: three pages in the terminal (`Overview`, `Team`, `Steps`), six tabs in OpenCode Desktop |
+| `/pantheon-artifacts` | `/artifacts` · `Pantheon: Browse plans, reports & architecture decisions` | Plans, reports and decisions (ADR), with search and `[done/total]` progress |
+| `/pantheon-todo` | `Pantheon: Session Tasks (Todo)` | Interactive session Tasks panel with wrapped text, status filter (`f`), and live updates |
 
-> **Consolidated TUI commands:** `/pantheon-updates`, `/pantheon-whats-new` (`/whats-new`), and `/dispatch` (`/pantheon-dispatch`) were retired from the slash-command list in favor of `/pantheon-settings` (Updates/Changelog tabs), automatic upgrade **What's New**, `/pantheon-cockpit`, and clicking the sidebar **Dispatch** block directly.
+> **Consolidated TUI commands:** `/pantheon-updates`, `/pantheon-whats-new` (`/whats-new`), and `/dispatch` (`/pantheon-dispatch`) were retired from the slash-command list in favor of `/pantheon-settings` (Updates/Changelog tabs), automatic upgrade **What's New**, `/pantheon-cockpit`, and the sidebar **Team** block.
 
 All interactive dialogs support both **keyboard navigation** (`Tab`, `↑`/`↓`,
 `←`/`→`, `Enter`, `Ctrl+S`, `Ctrl+R`, `Esc`) and **mouse clicks** (tabs, rows,
@@ -187,68 +186,70 @@ One read-only live group sits below them:
 
 ---
 
-## 3. Related Interactive Dialogs & Panels
+## 3. Dashboard, dialogs and panels
 
-- **TUI Mission Control Cockpit (`/pantheon-cockpit`):** unified 3-page operational
-  cockpit (`Overview`, `Team` Gantt & activity stream, `Safety & Steps` step summary;
-  tab IDs `swarm` and `flightdeck` unchanged),
-  navigable via `1–3`, `Tab`, arrows and `PgUp`/`PgDn` (`o` opens the selected
-  subagent, `w` the one waiting for you) and from the Home `◈ Cockpit` badge. Below the
-  fold of `Safety & Steps`, three read-only TUI sections (the reduced Desktop
-  Psychoscript **Safety & Steps** tab shows only persisted ledger/readiness
-  summaries; these sections are not mirrored there):
+### Terminal dashboard (`/pantheon-cockpit`)
 
-  - **Deepwork Plans** — each `plan.json` plan as `[done/total]`, a
-    pending-decisions badge, blocked/failed count, and `updated=` stamp;
-    expanding a plan shows its tasks, pending decisions, and `done_when`
-    criteria count. A corrupt `plan.json` banners "state unknown, not empty".
-  - **Waterfall / Traces** — persisted spans from
-    `.pantheon/telemetry/waterfall.jsonl` (`✓`/`✗` status, short trace/span
-    ids, duration); corrupt lines are counted and skipped, never hidden.
-  - **Audit** — the durable approvals inbox (computed-pending first with a
-    countdown, then history; **read-only** — approve/reject stays in the chat
-    approval flow), policy/Jev decision receipts with hash `✓`/`✗` (invalid
-    receipts are listed, not trusted), and review verdicts — summary-only unless a lens
-    breakdown was recorded ("summary only — no lens breakdown recorded").
+| Page | What it shows |
+|---|---|
+| **1 Overview** | What needs you, who is working now, step progress, context and cost, recent documents, and problems when there are any. |
+| **2 Team** | Every subagent with its task, state, time and cost, the goals they serve, and the messages between agents. `t` switches to the tree and execution order. |
+| **3 Steps** | Each step with its owner and state, and the Deepwork plans (`d` opens them). |
 
-  Two smaller honesty rules ride along: the **Needs Your Attention** queue is
-  ranked `decision > failure > review > stuck > quota`, and `decision` is
-  only ever sourced from board `question`/`deadlock` tags (and live child
-  permission/question waits) — never inferred from arbitrary text.
+![Overview page](assets/screens/terminal-overview.png)
 
-![Pantheon Mission Control Cockpit Overview tab](assets/tui/cockpit-overview.png)
+![Team page](assets/screens/terminal-team.png)
 
-![Pantheon Mission Control Cockpit Team tab](assets/tui/cockpit-swarm.png)
+![Steps page](assets/screens/terminal-steps.png)
 
-![Pantheon Mission Control Cockpit Safety & Steps tab](assets/tui/cockpit-flightdeck.png)
+| Key | Effect |
+|---|---|
+| `1`–`3`, `Tab` | Change page |
+| `↑` `↓`, `PgUp` `PgDn`, `Home` `End` | Move and scroll |
+| `Enter` | Details of the selected row |
+| `o` | Open the selected subagent's session |
+| `w` | Open the subagent waiting for you |
+| `t` | Subagent list, or tree and execution order |
+| `d` | Deepwork plans |
+| `v` | Diagnostics |
+| `a` | Documents |
+| `c` | Clear resolved alerts |
+| `x` | Export the run report to `.pantheon/reports/` |
+| `r` | Refresh |
+| `Esc`, `q` | Close |
 
-> **Legacy Desktop screenshots:** the three images below are pre-v2.6
-> Electron/SolidJS captures kept as history; they are not current Psychoscript
-> rendering and remain pending regeneration during manual Desktop v2.6.0
-> validation.
+**Needs you** orders items by kind: decisions, failures, reviews, stuck work, then quota. A decision comes only from a question an agent recorded or from a live permission request, never from guessing at text.
 
-![Pre-v2.6 legacy Desktop Cockpit Deepwork Plans screenshot](assets/gui/cockpit-deepwork.png)
+**Diagnostics (`v`)** holds what you need only when something looks wrong. All of it is read-only:
 
-![Pre-v2.6 legacy Desktop Cockpit Waterfall screenshot](assets/gui/cockpit-waterfall.png)
+- **Recent events**, and the automatic decisions of the risk filter, tool sandbox and lifecycle checks, read from `.pantheon/telemetry/j-telemetry.jsonl` with a size limit.
+- **Traces** from `.pantheon/telemetry/waterfall.jsonl`. Damaged lines are counted and skipped, never hidden.
+- **Audit:** approvals, decision receipts with their hash check, and review verdicts. You approve or refuse in the chat, not here.
 
-![Pre-v2.6 legacy Desktop Cockpit Audit screenshot](assets/gui/cockpit-audit.png)
+A damaged `plan.json` or ledger is shown as "state unknown", never as empty. The dashboard works with `NO_COLOR` and falls back to ASCII. The page ids `overview` and `flightdeck` did not change; `swarm` became `team`.
 
-- **What's New:** rounded card layout shown once automatically on version
-  upgrade, with pagination (`‹ Anterior` / `Próxima ›`) and dedicated close
-  button (`OK, Entendido` / `OK, Got it`). See
-  [The What's-new TUI window](reference/whats-new.md).
+### Sidebar
+
+The sidebar shows the version and preset, context use and cost, the team and your tasks. Click **Team** to open the dashboard on that page, a subagent to open its session, or the line with the finished ones to see the full history. See [OpenCode 2.x](opencode.md#sidebar-team-block).
+
+![Sidebar](assets/screens/terminal-sidebar.png)
+
+### OpenCode Desktop
+
+The **Pantheon** button opens a window with six tabs: **Overview**, **Subagents**, **Steps**, **Messages**, **Documents** and **Settings**. Settings has the same ten sections as `/pantheon-settings`. How it connects and what it may write is in [Platforms](PLATFORMS.md).
+
+![Subagents tab](assets/screens/desktop-subagents.png)
+
+![Steps tab](assets/screens/desktop-steps.png)
+
+### Other dialogs
+
+- **What's New** opens once after an upgrade, with pages and a close button. See [The What's-new TUI window](reference/whats-new.md).
 
 ![What's New dialog in OpenCode TUI](assets/tui/whats-new.png)
 
-- **Built-in Artifacts Viewer (`/pantheon-artifacts`):** inspect Deepwork `PLAN.md`,
-  reports, and ADRs in full-screen `<scrollbox>` or modal mode without leaving
-  your session, with read-only **Memory** and **Playbooks** subsections below
-  the list — see [Artifacts & `/pantheon-artifacts`](ARTIFACTS.md).
-- **Interactive Todo (`/pantheon-todo`):** inspect wrapped session `todowrite`
-  items with status filter (`f`) and live updates.
-- **Live Sidebar & Dispatch Panel:** track token/cache telemetry and subagent
-  costs in real time by clicking the sidebar **Dispatch** block — see
-  [OpenCode 2.x](opencode.md#dispatch-sidebar-block).
+- **Documents (`/pantheon-artifacts`)** reads plans, reports and decisions, with read-only **Memory** and **Playbooks** below the list. See [Artifacts](ARTIFACTS.md).
+- **Tasks (`/pantheon-todo`)** shows the session's `todowrite` items with a status filter (`f`) and live updates.
 
 ---
 
