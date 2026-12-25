@@ -24,7 +24,7 @@ import {
   parseTraceparent,
   type TraceContext,
 } from './otel-exporter.ts'
-import { assistantTexts, readSessionTranscript } from './session-transcript.ts'
+import { assistantTexts, finalReport, readSessionTranscript } from './session-transcript.ts'
 import {
   readStepLedger,
   type StepState,
@@ -80,6 +80,9 @@ export interface StepFinishPayload {
 }
 
 export const DEFAULT_WALL_CLOCK_MS = 300_000
+/** An implementer's result is its diff; a researcher's result is the report itself. */
+const MAX_REPORT_CHARS = 1_500
+const MAX_REPORT_ONLY_CHARS = 8_000
 
 export type StepHaltReason = 'wall_clock_exceeded' | 'max_cost_exceeded'
 
@@ -96,6 +99,8 @@ export interface AtomicStepRunInput {
   /** Directory a new sub-session must work in; the run aborts if the host refuses it. */
   readonly sessionDirectory?: string
   readonly extraContext?: string
+  /** The worker changes nothing: its final message is the result, so no test run can prove it. */
+  readonly reportOnly?: boolean
   readonly cleanupSession?: boolean
   readonly reuseSessionID?: string
   readonly maxTurns?: number
@@ -124,6 +129,8 @@ export interface AtomicStepRunResult {
   readonly reusedSession?: boolean
   readonly turnsUsed?: number
   readonly finishPayload?: StepFinishPayload
+  /** What the worker answered at the end, when no parent session receives it from the host. */
+  readonly report?: string
   readonly haltedReason?: StepHaltReason
   readonly elapsedMs?: number
   readonly costUsd?: number
@@ -482,6 +489,8 @@ export function buildAtomicStepPrompt(input: {
   readonly objective: string
   readonly agent: string
   readonly extraContext?: string
+  /** The worker changes nothing: its final message is the result, so no test run can prove it. */
+  readonly reportOnly?: boolean
   readonly ownedFiles?: readonly string[]
   readonly forbiddenFiles?: readonly string[]
   readonly traceparent?: string
@@ -499,10 +508,19 @@ export function buildAtomicStepPrompt(input: {
     ...(owned.length > 0 ? [`ownedFiles: ${owned.join(', ')}`] : []),
     ...(forbidden.length > 0 ? [`forbiddenFiles: ${forbidden.join(', ')}`] : []),
     '',
-    'Rules:',
-    `1. Operate strictly on the objective above; report mutations with pantheon_step_ledger(action="record_mutation", stepKey="${input.stepKey}", files=[...]).`,
-    `2. Run targeted verification and record via pantheon_step_ledger(action="record_verification", stepKey="${input.stepKey}", command="...", exitCode=0).`,
-    `3. Finish by calling pantheon_step_ledger(action="complete_step", stepKey="${input.stepKey}").`,
+    ...(input.reportOnly
+      ? [
+          'Rules:',
+          '1. Change no file, and run only commands that read or test.',
+          '2. Your final message is the result, and only that message is delivered: put everything in it.',
+          '3. Do not call `pantheon_step_ledger`; the step closes when you finish.',
+        ]
+      : [
+          'Rules:',
+          `1. Operate strictly on the objective above; report mutations with pantheon_step_ledger(action="record_mutation", stepKey="${input.stepKey}", files=[...]).`,
+          `2. Run targeted verification and record via pantheon_step_ledger(action="record_verification", stepKey="${input.stepKey}", command="...", exitCode=0).`,
+          `3. Finish by calling pantheon_step_ledger(action="complete_step", stepKey="${input.stepKey}").`,
+        ]),
   ]
   if (owned.length > 0) {
     lines.push(
@@ -790,6 +808,7 @@ export async function runAtomicStepSubSession(
               objective,
               agent,
               ...(input.extraContext !== undefined ? { extraContext: input.extraContext } : {}),
+              ...(input.reportOnly ? { reportOnly: true } : {}),
               ...(input.ownedFiles !== undefined ? { ownedFiles: input.ownedFiles } : {}),
               ...(input.forbiddenFiles !== undefined
                 ? { forbiddenFiles: input.forbiddenFiles }
@@ -801,7 +820,9 @@ export async function runAtomicStepSubSession(
               `stepKey: ${stepKey}`,
               `traceparent: ${traceContext.traceparent}`,
               `objective: ${objective}`,
-              `Finish verification via pantheon_step_ledger(action="record_verification") and complete via pantheon_step_ledger(action="complete_step", stepKey="${stepKey}").`,
+              input.reportOnly
+                ? 'Write the complete result now, as your final message.'
+                : `Finish verification via pantheon_step_ledger(action="record_verification") and complete via pantheon_step_ledger(action="complete_step", stepKey="${stepKey}").`,
             ].join('\n')
 
       const remainingMs = Math.max(1, wallClockMs - (Date.now() - startedAt))
@@ -854,6 +875,12 @@ export async function runAtomicStepSubSession(
       if (isTerminal) {
         break
       }
+      if (input.reportOnly) {
+        const written = await readSessionTranscript(sessionDomain, activeSessionId).catch(
+          () => undefined,
+        )
+        if (finalReport(written, 1) !== undefined) break
+      }
 
       const postTurnElapsed = Date.now() - startedAt
       if (postTurnElapsed > wallClockMs) {
@@ -873,6 +900,13 @@ export async function runAtomicStepSubSession(
       /* best-effort transcript inspection */
     }
     const tokenUsage = extractSessionTokenUsage(rawMessages)
+    const report = finalReport(
+      rawMessages,
+      input.reportOnly ? MAX_REPORT_ONLY_CHARS : MAX_REPORT_CHARS,
+    )
+    // A child's last message reaches its parent from the host itself; repeating it
+    // here would only make the parent pay for it twice.
+    const reportField = report === undefined || input.parentSessionID ? {} : { report }
     persistStepTokenUsage(ledgerRoot, stepKey, tokenUsage)
     tokensPersisted = true
 
@@ -892,6 +926,7 @@ export async function runAtomicStepSubSession(
         ...(tokenUsage?.input !== undefined ? { tokensIn: tokenUsage.input } : {}),
         ...(tokenUsage?.output !== undefined ? { tokensOut: tokenUsage.output } : {}),
         ...(latest?.state !== undefined ? { stepState: latest.state } : {}),
+        ...reportField,
         ...(haltError !== undefined ? { error: haltError } : {}),
       }
     }
@@ -899,6 +934,15 @@ export async function runAtomicStepSubSession(
     const finishPayload =
       rawMessages === undefined ? undefined : extractFinishPayloadFromMessages(rawMessages)
 
+    if (input.reportOnly && report !== undefined) {
+      updateStepLedger(ledgerRoot, (ledger) => {
+        const entry = ledger.steps[stepKey]
+        if (entry && entry.state !== 'done') {
+          entry.state = 'done'
+          entry.updatedAt = new Date().toISOString()
+        }
+      })
+    }
     const latest = readStepLedger(ledgerRoot).steps[stepKey]
     const payloadMissingError =
       input.requireFinishPayload === true && finishPayload === undefined
@@ -920,6 +964,7 @@ export async function runAtomicStepSubSession(
       ...(latest?.state !== undefined ? { stepState: latest.state } : {}),
       ...(latest?.receiptId !== undefined ? { receiptId: latest.receiptId } : {}),
       ...(finishPayload !== undefined ? { finishPayload } : {}),
+      ...reportField,
       ...(payloadMissingError !== undefined ? { error: payloadMissingError } : {}),
     }
   } catch (err: unknown) {

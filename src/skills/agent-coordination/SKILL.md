@@ -38,6 +38,11 @@ Only slices with separate files and interfaces fixed beforehand, one worktree ea
 - `worker:stalled` (`[alert]` from the watchdog): check `pantheon_board(action="status")` or `read(tag="alert")` before dispatching again.
 - `pantheon_step_ledger(action="spawn_ephemeral")`: a short-lived worker in its own worktree that cleans up after itself.
 
+## Challenge and change of hands
+
+- Before building a risky plan (auth, schema, public contract, data, or hard to undo), spawn one `challenger`: `pantheon_step_ledger(action="spawn_ephemeral", role="challenger")`. It returns at most 3 objections with evidence. Answer each, then build. Skip it for anything bounded and easy to undo.
+- When `@themis` refuses the same work twice after repairs, do not send it back to the same agent. Spawn a `tracer` for the cause, give the cause to a worker that has not touched the code, and review again. Refused once more: stop and ask the user.
+
 Models come from the presets in `src/routing.yml`. Files a phase leaves behind: `skill: artifact-management`.
 
 ## Routing

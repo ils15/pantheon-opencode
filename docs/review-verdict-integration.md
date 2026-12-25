@@ -4,7 +4,7 @@ This document defines the integration contract for `pantheon_review_verdict` (`s
 
 ## Why
 
-In standalone mode, Pantheon resumes the parent session with a bounded synthetic remediation turn after a `BLOCK` verdict (capped at `MAX_AUTO_REMEDIATIONS = 2` per session+agent). When an external orchestrator also owns task resumption, both systems could dispatch a fix for the same review.
+In standalone mode, Pantheon resumes the parent session with a bounded synthetic remediation turn after a `BLOCK` verdict (at most `MAX_AUTO_REMEDIATIONS = 2` repairs by the same agent, then one change of hands). When an external orchestrator also owns task resumption, both systems could dispatch a fix for the same review.
 
 Assigning resumption ownership **before** review execution prevents duplicate remediation without coupling Pantheon core to any specific external product or scheduler.
 
@@ -12,7 +12,7 @@ Assigning resumption ownership **before** review execution prevents duplicate re
 
 | Mode | How to declare | On `BLOCK` |
 |---|---|---|
-| `autonomous` (default) | Omit `controlMode` (or pass `controlMode: 'autonomous'`) | Records verdict, persists `fix_requested`, calls `switchAgent`/`synthetic` up to `MAX_AUTO_REMEDIATIONS = 2` per `sessionID:targetAgent` |
+| `autonomous` (default) | Omit `controlMode` (or pass `controlMode: 'autonomous'`) | Records verdict, persists `fix_requested`, calls `switchAgent`/`synthetic` for 2 repairs, then once more with `handover: true`. Refusals are counted in the parent session, per `stepKey` when given and per agent otherwise |
 | `external` | Pass `{ controlMode: 'external' }` to `createReviewVerdictTool(sessionDomain, options)` or `context.controlMode = 'external'` | Records and returns structured verdict + `findings` WITHOUT calling `switchAgent` or `synthetic` |
 
 ## Remediation Lifecycle States
@@ -25,7 +25,7 @@ Assigning resumption ownership **before** review execution prevents duplicate re
 | `fix_requested` | Remediation request was issued/persisted; execution start is **not** confirmed yet |
 | `start_confirmed` | Execution start was explicitly confirmed (via `{ started: true }` / `{ confirmed: true }` or `confirmRemediationStart`) |
 | `dispatch_failed` | Dispatch failed (`dispatchError` set); reconcile before retrying |
-| `cap_exhausted` | Autonomous `MAX_AUTO_REMEDIATIONS` limit reached; no further auto-dispatch |
+| `cap_exhausted` | Two repairs and the change of hands were refused; no further auto-dispatch. `nextStep` asks the caller to bring the decision to the user |
 
 ## Idempotency, Recovery & Reconciliation
 

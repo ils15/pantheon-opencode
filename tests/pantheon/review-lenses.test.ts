@@ -502,7 +502,7 @@ test('aggregation: minor-only and clean inputs PASS (notes only)', () => {
 
 // --- review-verdict compatibility ----------------------------------------------
 
-test('converter feeds existing verdict tool and preserves max-2 synthetic remediation', async () => {
+test('converter feeds existing verdict tool and preserves two repairs and one change of hands', async () => {
   assert.equal(MAX_AUTO_REMEDIATIONS, 2)
   const agg = aggregateLensResults([
     manualResult({
@@ -531,7 +531,7 @@ test('converter feeds existing verdict tool and preserves max-2 synthetic remedi
       syntheticCalls.push(input as Record<string, unknown>)
     },
   })
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
     const res = JSON.parse(
       (
         await tool.execute(
@@ -547,7 +547,8 @@ test('converter feeds existing verdict tool and preserves max-2 synthetic remedi
     ) as { ok: boolean; syntheticTriggered: boolean }
     assert.equal(res.ok, true)
   }
-  assert.equal(syntheticCalls.length, 2, 'lens layer must not add remediation turns')
+  assert.equal(syntheticCalls.length, 3, 'lens layer must not add remediation turns')
+  assert.match(String(syntheticCalls[2]?.text ?? ''), /CHANGE OF HANDS/)
   assert.match(String(syntheticCalls[0]?.text ?? ''), /src\/x\.ts:10/)
 })
 

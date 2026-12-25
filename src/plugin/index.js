@@ -9036,6 +9036,23 @@ async function readSessionTranscript(session, sessionID) {
   const data = raw?.data;
   return Array.isArray(data) ? data : void 0;
 }
+var MIN_REPORT_CHARS = 200;
+function finalReport(entries, maxChars) {
+  if (!Array.isArray(entries)) return void 0;
+  let last;
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    const text2 = assistantTexts(entries[i]).join("\n").trim();
+    if (!text2) continue;
+    last ??= text2;
+    if (text2.length >= MIN_REPORT_CHARS) {
+      last = text2;
+      break;
+    }
+  }
+  if (last === void 0 || last.length <= maxChars) return last;
+  return `${last.slice(0, maxChars)}
+[report cut at ${maxChars} characters]`;
+}
 function assistantTexts(entry) {
   if (!entry || typeof entry !== "object") return [];
   const rec = entry;
@@ -9770,6 +9787,8 @@ async function interruptOrAbortSession(domain, sessionID) {
 
 // src/pantheon/step-runner.ts
 var DEFAULT_WALL_CLOCK_MS = 3e5;
+var MAX_REPORT_CHARS = 1500;
+var MAX_REPORT_ONLY_CHARS = 8e3;
 var VALID_FINISH_STATUS = /* @__PURE__ */ new Set(["complete", "partial", "failed"]);
 function validateStepFinishPayload(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
@@ -9945,10 +9964,17 @@ function buildAtomicStepPrompt(input) {
     ...owned.length > 0 ? [`ownedFiles: ${owned.join(", ")}`] : [],
     ...forbidden.length > 0 ? [`forbiddenFiles: ${forbidden.join(", ")}`] : [],
     "",
-    "Rules:",
-    `1. Operate strictly on the objective above; report mutations with pantheon_step_ledger(action="record_mutation", stepKey="${input.stepKey}", files=[...]).`,
-    `2. Run targeted verification and record via pantheon_step_ledger(action="record_verification", stepKey="${input.stepKey}", command="...", exitCode=0).`,
-    `3. Finish by calling pantheon_step_ledger(action="complete_step", stepKey="${input.stepKey}").`
+    ...input.reportOnly ? [
+      "Rules:",
+      "1. Change no file, and run only commands that read or test.",
+      "2. Your final message is the result, and only that message is delivered: put everything in it.",
+      "3. Do not call `pantheon_step_ledger`; the step closes when you finish."
+    ] : [
+      "Rules:",
+      `1. Operate strictly on the objective above; report mutations with pantheon_step_ledger(action="record_mutation", stepKey="${input.stepKey}", files=[...]).`,
+      `2. Run targeted verification and record via pantheon_step_ledger(action="record_verification", stepKey="${input.stepKey}", command="...", exitCode=0).`,
+      `3. Finish by calling pantheon_step_ledger(action="complete_step", stepKey="${input.stepKey}").`
+    ]
   ];
   if (owned.length > 0) {
     lines.push(
@@ -10164,6 +10190,7 @@ async function runAtomicStepSubSession(input) {
         objective,
         agent,
         ...input.extraContext !== void 0 ? { extraContext: input.extraContext } : {},
+        ...input.reportOnly ? { reportOnly: true } : {},
         ...input.ownedFiles !== void 0 ? { ownedFiles: input.ownedFiles } : {},
         ...input.forbiddenFiles !== void 0 ? { forbiddenFiles: input.forbiddenFiles } : {},
         traceparent: traceContext.traceparent
@@ -10172,7 +10199,7 @@ async function runAtomicStepSubSession(input) {
         `stepKey: ${stepKey}`,
         `traceparent: ${traceContext.traceparent}`,
         `objective: ${objective}`,
-        `Finish verification via pantheon_step_ledger(action="record_verification") and complete via pantheon_step_ledger(action="complete_step", stepKey="${stepKey}").`
+        input.reportOnly ? "Write the complete result now, as your final message." : `Finish verification via pantheon_step_ledger(action="record_verification") and complete via pantheon_step_ledger(action="complete_step", stepKey="${stepKey}").`
       ].join("\n");
       const remainingMs = Math.max(1, wallClockMs - (Date.now() - startedAt));
       const runTurn = async () => {
@@ -10216,6 +10243,12 @@ async function runAtomicStepSubSession(input) {
       if (isTerminal) {
         break;
       }
+      if (input.reportOnly) {
+        const written = await readSessionTranscript(sessionDomain, activeSessionId).catch(
+          () => void 0
+        );
+        if (finalReport(written, 1) !== void 0) break;
+      }
       const postTurnElapsed = Date.now() - startedAt;
       if (postTurnElapsed > wallClockMs) {
         haltedReason = "wall_clock_exceeded";
@@ -10230,6 +10263,11 @@ async function runAtomicStepSubSession(input) {
     } catch {
     }
     const tokenUsage = extractSessionTokenUsage(rawMessages);
+    const report = finalReport(
+      rawMessages,
+      input.reportOnly ? MAX_REPORT_ONLY_CHARS : MAX_REPORT_CHARS
+    );
+    const reportField = report === void 0 || input.parentSessionID ? {} : { report };
     persistStepTokenUsage(ledgerRoot, stepKey, tokenUsage);
     tokensPersisted = true;
     if (haltedReason !== void 0) {
@@ -10248,10 +10286,20 @@ async function runAtomicStepSubSession(input) {
         ...tokenUsage?.input !== void 0 ? { tokensIn: tokenUsage.input } : {},
         ...tokenUsage?.output !== void 0 ? { tokensOut: tokenUsage.output } : {},
         ...latest2?.state !== void 0 ? { stepState: latest2.state } : {},
+        ...reportField,
         ...haltError !== void 0 ? { error: haltError } : {}
       };
     }
     const finishPayload = rawMessages === void 0 ? void 0 : extractFinishPayloadFromMessages(rawMessages);
+    if (input.reportOnly && report !== void 0) {
+      updateStepLedger(ledgerRoot, (ledger) => {
+        const entry = ledger.steps[stepKey];
+        if (entry && entry.state !== "done") {
+          entry.state = "done";
+          entry.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        }
+      });
+    }
     const latest = readStepLedger(ledgerRoot).steps[stepKey];
     const payloadMissingError = input.requireFinishPayload === true && finishPayload === void 0 ? "missing valid step finish payload" : void 0;
     const ok2 = latest?.state === "done" && payloadMissingError === void 0;
@@ -10270,6 +10318,7 @@ async function runAtomicStepSubSession(input) {
       ...latest?.state !== void 0 ? { stepState: latest.state } : {},
       ...latest?.receiptId !== void 0 ? { receiptId: latest.receiptId } : {},
       ...finishPayload !== void 0 ? { finishPayload } : {},
+      ...reportField,
       ...payloadMissingError !== void 0 ? { error: payloadMissingError } : {}
     };
   } catch (err) {
@@ -10341,6 +10390,22 @@ var EPHEMERAL_ARCHETYPES = Object.freeze(
       baseAgent: "iris",
       readOnly: false,
       description: "Memory-bank consolidation, deduplication, and archival."
+    },
+    challenger: {
+      role: "challenger",
+      baseAgent: "themis",
+      readOnly: true,
+      sharedTree: true,
+      description: "Tries to prove a risky plan or change wrong before it is built or merged.",
+      brief: "Try to prove it wrong. Return at most 3 objections, worst first, each with its evidence (file:line, or a command and its output) and the smallest change that answers it. No evidence, no objection: do not list style, taste or a doubt you did not check. End with STANDS or CHANGE FIRST. Do not call `pantheon_review_verdict`."
+    },
+    tracer: {
+      role: "tracer",
+      baseAgent: "themis",
+      readOnly: true,
+      sharedTree: true,
+      description: "Finds the cause of a failure that survived repairs, without fixing it.",
+      brief: "Find the cause; fix nothing. Reproduce the failure, name 2 or 3 competing causes, and run the check that rules each one out. Return the cause that survived with its file:line and the evidence, the test that should fail because of it, and why the earlier repairs missed it. If none survived, say what is still unknown. Do not call `pantheon_review_verdict`."
     }
   }
 );
@@ -10517,7 +10582,7 @@ async function spawnEphemeralWorker(input) {
   const archetype = resolveEphemeralArchetype(rawRole);
   const role = archetype?.role ?? rawRole;
   const effectiveReadOnly = input.readOnly ?? archetype?.readOnly ?? false;
-  const defaultBase = input.readOnly !== void 0 ? input.readOnly ? "apollo" : "brontes" : archetype?.baseAgent ?? (effectiveReadOnly ? "apollo" : "brontes");
+  const defaultBase = input.readOnly !== void 0 && input.readOnly !== archetype?.readOnly ? input.readOnly ? "apollo" : "brontes" : archetype?.baseAgent ?? (effectiveReadOnly ? "apollo" : "brontes");
   const baseAgent = typeof input.baseAgent === "string" && input.baseAgent.trim() ? canonicalAgentName(input.baseAgent.trim().replace(/^@/, "").toLowerCase()) : defaultBase;
   const failEarly = (error) => ({
     ok: false,
@@ -10583,8 +10648,11 @@ async function spawnEphemeralWorker(input) {
   let tokensOut;
   let verification;
   let runError;
+  let report;
+  const reportOnly = enforceReadOnly || effectiveReadOnly && NON_EDIT_AGENTS.has(baseAgent);
   try {
-    if (input.isolateWorktree !== false && existsSync13(join14(sharedRoot, ".git"))) {
+    const isolate2 = input.isolateWorktree ?? archetype?.sharedTree !== true;
+    if (isolate2 && existsSync13(join14(sharedRoot, ".git"))) {
       const candidateDir = resolvePantheonWorktreePath(
         sharedRoot,
         `eph-${input.stepKey}-${Date.now()}`
@@ -10644,6 +10712,7 @@ async function spawnEphemeralWorker(input) {
       `baseAgent: ${baseAgent}`,
       `readOnly: ${effectiveReadOnly}`,
       ...archetype ? [`archetype: ${archetype.description}`] : [],
+      ...archetype?.brief ? [archetype.brief] : [],
       ...projectAgent ? [`projectAgent: ${projectAgent.path}`] : [],
       ...sortedSkillLines.length > 0 ? ["", "Skills:", SKILL_PATH_HINT, ...sortedSkillLines] : [],
       ...input.extraContext?.trim() ? ["", input.extraContext.trim()] : [],
@@ -10661,6 +10730,7 @@ async function spawnEphemeralWorker(input) {
       cleanupSession: true,
       ...worktreeDir !== void 0 ? { sessionDirectory: worktreeDir } : {},
       extraContext: contextLines.join("\n"),
+      ...reportOnly ? { reportOnly: true } : {},
       ...input.parentSessionID !== void 0 ? { parentSessionID: input.parentSessionID } : {},
       maxTurns: input.maxTurns ?? DEFAULT_EPHEMERAL_MAX_TURNS,
       wallClockMs: input.wallClockMs ?? DEFAULT_WALL_CLOCK_MS,
@@ -10677,6 +10747,7 @@ async function spawnEphemeralWorker(input) {
     costUsd = runRes.costUsd;
     tokensIn = runRes.tokensIn;
     tokensOut = runRes.tokensOut;
+    report = runRes.report;
     if (!runRes.ok && runRes.error) {
       runError = runRes.error;
     }
@@ -10818,6 +10889,7 @@ async function spawnEphemeralWorker(input) {
     ...costUsd !== void 0 ? { costUsd } : {},
     ...tokensIn !== void 0 ? { tokensIn } : {},
     ...tokensOut !== void 0 ? { tokensOut } : {},
+    ...report !== void 0 ? { report } : {},
     ...verification !== void 0 ? { verification } : {},
     ...runError !== void 0 ? { error: runError } : {}
   };
@@ -18675,7 +18747,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
         agent: { type: "string", description: "Assigned specialist agent" },
         role: {
           type: "string",
-          description: "Dynamic ephemeral worker role slug (for spawn_ephemeral)"
+          description: "Worker role slug for spawn_ephemeral. Built in: `challenger` tries to prove a risky plan or change wrong, `tracer` finds the cause of a failure that survived repairs; both change nothing and answer with a report."
         },
         baseAgent: {
           type: "string",
@@ -18692,7 +18764,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
         },
         isolateWorktree: {
           type: "boolean",
-          description: "Create disposable sibling git worktree for spawn_ephemeral (default true)"
+          description: "Create disposable sibling git worktree for spawn_ephemeral (default true; challenger and tracer work in the project itself)"
         },
         keepWorktree: {
           type: "boolean",
@@ -39111,6 +39183,7 @@ function resolveControlMode(optionMode, context) {
   if (rec.controlMode === "external") return "external";
   return "autonomous";
 }
+var CAP_EXHAUSTED_NEXT_STEP = "No automatic repair is left. Return this to your caller as a decision for the user: what keeps failing, what was tried, and the options.";
 function didSyntheticConfirmStart(value) {
   if (!value || typeof value !== "object") return false;
   const rec = value;
@@ -39143,6 +39216,8 @@ function buildPayloadFromRecord(record2, extra) {
     syntheticTriggered,
     ...record2.syntheticSessionID ? { syntheticSessionID: record2.syntheticSessionID } : {},
     ...record2.remediationAttempt > 0 ? { remediationAttempt: record2.remediationAttempt, maxRemediations: MAX_AUTO_REMEDIATIONS } : {},
+    ...record2.handover ? { handover: true } : {},
+    ...record2.state === "cap_exhausted" ? { nextStep: CAP_EXHAUSTED_NEXT_STEP } : {},
     ...extra?.replayed ? { replayed: true } : {},
     ...extra?.strategy ? { strategy: extra.strategy } : {}
   };
@@ -39186,8 +39261,24 @@ function formatRemediationPrompt(params) {
   lines.push("Remediate the blocking issues above and re-run targeted verification.");
   return lines.join("\n");
 }
+function formatHandoverPrompt(params) {
+  const findings = params.findings.map(
+    (f) => `- [${f.severity}]${f.file ? ` (${f.file}${f.line ? `:${f.line}` : ""})` : ""} ${f.message}`
+  );
+  return [
+    "[THEMIS REVIEW BLOCK \u2014 CHANGE OF HANDS]",
+    `@${params.targetAgent} had ${MAX_AUTO_REMEDIATIONS} repairs refused. Do not send this work back to it or to its session.`,
+    '1. Find the cause first: `pantheon_step_ledger(action="spawn_ephemeral", role="tracer")` with the refusals below.',
+    "2. Give the traced cause to a worker with no history here: another specialist if the cause is in its domain, otherwise a new session of the same one.",
+    "3. Send the result to @themis. If it is refused again, stop and ask the user.",
+    "Refused so far:",
+    ...params.refusals.map((summary) => `- ${summary}`),
+    ...findings.length > 0 ? ["Open findings:", ...findings] : []
+  ].join("\n");
+}
 function createReviewVerdictTool(sessionDomain, options) {
-  const remediationCounts = /* @__PURE__ */ new Map();
+  const refusals = /* @__PURE__ */ new Map();
+  const handedOver = /* @__PURE__ */ new Set();
   const attemptStore = options?.attemptStore ?? createInMemoryReviewAttemptStore();
   const now = options?.now ?? (() => Date.now());
   return {
@@ -39388,41 +39479,47 @@ function createReviewVerdictTool(sessionDomain, options) {
         updatedAt: timestamp
       };
       attemptStore.set(record2);
+      let rootSessionID = sessionID ?? "";
+      if (controlMode === "autonomous" && sessionID && typeof sessionDomain?.get === "function") {
+        const info = await sessionDomain.get({ sessionID }).catch(() => void 0);
+        if (typeof info?.parentID === "string" && info.parentID.trim()) {
+          rootSessionID = info.parentID.trim();
+        }
+      }
+      const workKey = `${rootSessionID}:${stepKey ? `step:${stepKey}` : targetAgent}`;
       if (verdict === "BLOCK" && controlMode === "autonomous" && sessionID) {
         if (typeof sessionDomain?.synthetic === "function") {
-          const key = `${sessionID}:${targetAgent}`;
-          const prev = remediationCounts.get(key) ?? 0;
-          if (prev >= MAX_AUTO_REMEDIATIONS) {
+          const prior = refusals.get(workKey) ?? [];
+          const prev = prior.length;
+          const handover = prev === MAX_AUTO_REMEDIATIONS;
+          if (prev > MAX_AUTO_REMEDIATIONS || !stepKey && handedOver.has(rootSessionID)) {
             record2 = { ...record2, state: "cap_exhausted", updatedAt: now() };
             attemptStore.set(record2);
           } else {
             const remediationAttempt = prev + 1;
-            remediationCounts.set(key, remediationAttempt);
+            const history = [...prior, summary];
+            refusals.set(workKey, history);
+            if (handover && !stepKey) handedOver.add(rootSessionID);
             record2 = {
               ...record2,
               state: "fix_requested",
               fixRequested: true,
               remediationAttempt,
+              ...handover ? { handover: true } : {},
               updatedAt: now()
             };
             attemptStore.set(record2);
-            const text2 = formatRemediationPrompt({ verdict, summary, targetAgent, findings });
+            const text2 = handover ? formatHandoverPrompt({ targetAgent, refusals: history, findings }) : formatRemediationPrompt({ verdict, summary, targetAgent, findings });
             try {
-              let dispatchSid = sessionID;
-              if (typeof sessionDomain.get === "function") {
-                const info = await sessionDomain.get({ sessionID }).catch(() => void 0);
-                if (typeof info?.parentID === "string" && info.parentID.trim()) {
-                  dispatchSid = info.parentID.trim();
-                }
-              }
+              const dispatchSid = rootSessionID;
               if (dispatchSid === sessionID && typeof sessionDomain.switchAgent === "function") {
-                await sessionDomain.switchAgent({ sessionID: dispatchSid, agent: targetAgent }).catch(() => {
+                await sessionDomain.switchAgent({ sessionID: dispatchSid, agent: handover ? "zeus" : targetAgent }).catch(() => {
                 });
               }
               const syntheticResult = await sessionDomain.synthetic({
                 sessionID: dispatchSid,
                 text: text2,
-                description: `Themis BLOCK remediation -> @${targetAgent}`,
+                description: handover ? `Themis BLOCK: change of hands from @${targetAgent}` : `Themis BLOCK remediation -> @${targetAgent}`,
                 metadata: { targetAgent, verdict, remediationAttempt, attemptId, reviewId },
                 resume: true
               });
@@ -39449,7 +39546,8 @@ function createReviewVerdictTool(sessionDomain, options) {
           }
         }
       } else if (verdict !== "BLOCK" && canApprove === true && sessionID) {
-        remediationCounts.delete(`${sessionID}:${targetAgent}`);
+        refusals.delete(workKey);
+        if (!stepKey) handedOver.delete(rootSessionID);
       }
       getSharedBus().emit("review:verdict", {
         verdict,

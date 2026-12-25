@@ -54,7 +54,7 @@ inherits the host default deny.
 ## 3. What Each Agent CAN and CANNOT Do
 
 ### @zeus (Orchestrator)
-- **CAN:** Decide task flow, dispatch specialists or `spawn_ephemeral` workers (`hotfix`, `infra-ci`, `ai-pipeline`, `observability`, `geospatial`, `memory-adr`), coordinate `pantheon_board`, arbitrate via Jev (`pantheon_jev_decide`), prompt human decisions (`question`), read up to 400 lines per call for fast routing (2 files, 2 calls and 32 KB per message).
+- **CAN:** Decide task flow, dispatch specialists or `spawn_ephemeral` workers (`hotfix`, `infra-ci`, `ai-pipeline`, `observability`, `geospatial`, `memory-adr`, `challenger`, `tracer`), coordinate `pantheon_board`, arbitrate via Jev (`pantheon_jev_decide`), prompt human decisions (`question`), read up to 400 lines per call for fast routing (2 files, 2 calls and 32 KB per message).
 - **CANNOT:** Edit code directly (`edit: deny`), execute commands in terminal (`bash: deny`), ask user to run terminal commands, or perform broad recursive scans across `.git/**` or `node_modules/**`.
 
 ### @athena (Architect)

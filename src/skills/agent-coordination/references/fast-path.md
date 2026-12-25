@@ -28,7 +28,7 @@ If ANY condition is violated, route via **Deep-Track** (Specialist $\to$ `@themi
    - Small bug, typo, isolated CSS, backend logic, single endpoint: dispatch to `@brontes` (or `pantheon_step_ledger(action="spawn_ephemeral", role="hotfix")`).
    - Frontend component, style: dispatch to `@aphrodite`.
 4. **Inline Verification & `@themis` Review Cycle:** For low-risk bounded edits, the specialist runs the sliced test (`tdd-with-agents`, test slicing), verifies GREEN, and completes without a separate review phase. When review is required or triggered by regression/risk, model review as a **bounded cycle** (`implement -> @themis review -> remediate findings -> @themis re-verify`, max 2 reflex iterations) rather than a one-way handoff.
-5. **Hard Escalation Boundary:** If the fix unexpectedly breaks unrelated tests, touches 3+ files, exhausts the 2-iteration `@themis` review cycle, or uncovers architectural debt, abort Fast-Path immediately and escalate to `@zeus` for Deep-Track orchestration.
+5. **Hard Escalation Boundary:** If the fix unexpectedly breaks unrelated tests, touches 3+ files, exhausts the 2-iteration `@themis` review cycle (then the work changes hands, see `SKILL.md`), or uncovers architectural debt, abort Fast-Path immediately and escalate to `@zeus` for Deep-Track orchestration.
 
 ### Execution Guardrails (TRIGGER / VERIFY / ON FAILURE)
 
