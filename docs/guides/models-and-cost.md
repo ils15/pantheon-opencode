@@ -1,0 +1,83 @@
+# Models and cost
+
+Pantheon does not sell or include models. Each agent uses the one you choose in OpenCode, and the bill comes from the provider.
+
+## Choose a model for each agent
+
+In `/pantheon-settings` → **Models**, each agent has a line. An empty line uses the model of the conversation.
+
+To use a model that is not in the list, write it in `.pantheon/active-preset.json`:
+
+```json
+{
+  "version": 1,
+  "overrides": {
+    "agents": {
+      "zeus": { "model": "provider-a/large", "variant": "medium" },
+      "apollo": { "model": "provider-a/small" },
+      "themis": { "model": "provider-b/large" }
+    }
+  }
+}
+```
+
+The names above are examples. `opencode models` lists the real ones.
+
+## Where a better model pays off
+
+| Agent | Suggestion |
+|---|---|
+| `@zeus`, `@athena` | A strong model. A bad decision here spoils everything after it. |
+| `@themis` | A model **different** from the one that writes. The same model tends to repeat the same mistake. |
+| `@brontes`, `@aphrodite`, `@demeter` | A good code model. This is where most of the use is. |
+| `@apollo`, `@iris` | A cheap one. Searching and writing commits ask for little. |
+
+These are suggestions, not measurements.
+
+## See what you spent
+
+```text
+@zeus How much did we spend in the last 7 days, by agent?
+```
+
+The number comes from the database OpenCode keeps on your computer. If the provider does not report a price, the line shows `—` and the total says it is partial.
+
+In the dashboard, the cost of the current conversation shows on the first page.
+
+## Set a ceiling
+
+```bash
+export PANTHEON_MAX_MISSION_COST_USD=5
+```
+
+Above it, no new agent starts. The ones already working finish.
+
+## Have a reserve
+
+If the provider goes down or your quota ends, Pantheon can go on with another model. It comes turned off, because another model is another bill. In `opencode.jsonc`:
+
+```json
+{
+  "plugins": [
+    {
+      "package": "pantheon-opencode",
+      "options": {
+        "fallback_models": {
+          "zeus": ["provider-b/large"],
+          "*": ["provider-b/small"]
+        }
+      }
+    }
+  ]
+}
+```
+
+`*` is for the agents without a list of their own. The change shows in the conversation, and after 30 minutes Pantheon goes back to the first model.
+
+## Spend less
+
+- For a small job, call the agent directly instead of `@zeus`.
+- Start a new conversation for a new subject. The old one is sent again with every message.
+- Do not split small work between agents: each one starts by reading.
+
+What has been measured is in [Measured results](../gains/measured.md).

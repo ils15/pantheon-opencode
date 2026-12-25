@@ -41,6 +41,31 @@ jobs:
       - run: |
           git fetch -q --depth 1 origin gh-pages && git worktree add -q ../old-site FETCH_HEAD
           WIKI_DIST="$PWD/../old-site" node scripts/screenshots.mjs shots/before /latest/pt-BR/QUICKSTART/ /latest/pt-BR/ || true
+      # Temporary: real screens and real numbers of the current version.
+      - if: ${{ !cancelled() && github.event_name == 'push' }}
+        working-directory: .
+        run: |
+          npm ci --ignore-scripts && npm install --prefix /tmp/host @opencode/cli@2.6.7
+          bin=$(find /tmp/host -path '*cli-linux-x64/bin/opencode' -type f | head -1); chmod +x "$bin"
+          mkdir -p website/shots/live
+          node website/scripts/capture-terminal.mjs --bin "$bin" --out website/shots/live > website/shots/live/log.txt 2>&1 || true
+          node bench/bin/context-cost.mjs --bin "$bin" > website/shots/live/context-cost.txt 2>&1 || true
+          node bench/bin/context-cost.mjs --bin "$bin" --plugin none --agents build >> website/shots/live/context-cost.txt 2>&1 || true
+          cd website && cat > svg.mjs <<'JS'
+          import { chromium } from 'playwright-core'
+          import { readdirSync } from 'node:fs'
+          const browser = await chromium.launch({ channel: 'chrome' })
+          for (const colorScheme of ['dark', 'light']) {
+            const page = await browser.newPage({ colorScheme, deviceScaleFactor: 1.5 })
+            for (const dir of ['shots/live', '../docs/assets/diagrams']) for (const file of readdirSync(dir).filter((f) => f.endsWith('.svg'))) {
+              if (colorScheme === 'light' && dir === 'shots/live') continue
+              await page.goto(`file://${process.cwd()}/${dir}/${file}`)
+              await page.locator('svg').first().screenshot({ path: `shots/live/${file}.${colorScheme}.png` })
+            }
+          }
+          await browser.close()
+          JS
+          node svg.mjs || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
