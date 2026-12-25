@@ -5197,7 +5197,7 @@ async function main(): Promise<void> {
   const HASHLINE_TAG = /(?:^|\n)\s*[0-9]+#[A-Za-z0-9]+\|/
 
   test('V2 execute.after augments a completed read with hashline tags (not a no-op)', async () => {
-    const captured = await setupCapturingToolHooks()
+    const captured = await setupCapturingToolHooks({ options: { read_tags: 'always' } })
     assert.equal(typeof captured.after, 'function', 'plugin must register execute.after')
     const event: Record<string, unknown> = {
       tool: 'read',
@@ -5216,7 +5216,10 @@ async function main(): Promise<void> {
 
   test('V2 execute.after honours ctx.options.context_sandbox (disabled)', async () => {
     const captured = await setupCapturingToolHooks({
-      options: { context_sandbox: { enabled: false, limits: { read: { maxLines: 1 } } } },
+      options: {
+        read_tags: 'always',
+        context_sandbox: { enabled: false, limits: { read: { maxLines: 1 } } },
+      },
     })
     const event: Record<string, unknown> = {
       tool: 'read',

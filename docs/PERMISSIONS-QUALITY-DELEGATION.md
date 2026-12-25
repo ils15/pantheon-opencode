@@ -337,11 +337,23 @@ either, so their output never reaches a config on a machine that installed with
 - a translation of the old `permission` object with a six-entry action map and a passthrough for
   keys no host measurement had covered.
 
-None of it is automated today. The `permission:` block and the `mcp_tools` list in
-an agent file are statements of intent; the config the host reads is the one you
-write. There is no generated config to inspect for the current answer: read your
-own `opencode.json`, and read the guards in
-[§2.4](#24-layer-3-the-plugins-runtime-guards).
+Nothing writes your config today. When the plugin registers a Pantheon agent it adds
+that agent's own limits as host rules (`src/pantheon/role-permissions.ts`): the
+denials of `edit`, `shell`, `hashline_edit`, `ast_rewrite`, `pantheon_worktree` and
+`task` from its `permission:` block, and the host's image, video and session tools when
+its role does not use them. The host then refuses the call and leaves the tool out of
+the agent's request. `@zeus` may still write under `.pantheon/`, and `@iris` there and
+under `docs/adr/`.
+
+Your rules are applied after these, so yours win. To let `@zeus` edit files, for example:
+
+```json
+{ "agents": { "zeus": { "permissions": [{ "action": "edit", "resource": "*", "effect": "allow" }] } } }
+```
+
+A rule that allows everything (`action: "*"`) lifts them as well. The rest of the block,
+such as `execute: deny`, and the `mcp_tools` list are statements of intent; the guards in
+[§2.4](#24-layer-3-the-plugins-runtime-guards) apply on top.
 
 The conversion table survives as a **vocabulary of host action names** — measured
 facts about the host, not about the retired converter:

@@ -124,7 +124,7 @@ function resolveFile(
 function resolveRef(raw: string, file: string, lines: readonly string[]): ResolvedRef | string {
   const m = HASHLINE_REF_RE.exec(raw)
   if (!m) {
-    return `hashline_edit: invalid ref "${raw}" — expected "LINE#TAG" (e.g. "12#XJ")`
+    return `hashline_edit: invalid ref "${raw}" — expected "LINE#TAG" (e.g. "12#XJ"). Read the file again: from now on read shows the ref of every line.`
   }
   const line = Number(m[1])
   const tag = m[2]

@@ -122,7 +122,7 @@ var require_paths = __commonJS({
 });
 
 // src/plugin.ts
-import { appendFileSync as appendFileSync3, existsSync as existsSync37, mkdirSync as mkdirSync21, readdirSync as readdirSync14, readFileSync as readFileSync34 } from "node:fs";
+import { appendFileSync as appendFileSync3, existsSync as existsSync37, mkdirSync as mkdirSync22, readdirSync as readdirSync14, readFileSync as readFileSync34 } from "node:fs";
 import { realpath as realpathAsync } from "node:fs/promises";
 import path5 from "node:path";
 import { fileURLToPath as fileURLToPath8 } from "node:url";
@@ -25543,8 +25543,10 @@ function createReadEnhancer() {
 
 // src/pantheon/lsp-diagnostics.ts
 import { execFile as execFile6, spawn } from "node:child_process";
-import { existsSync as existsSync25, readFileSync as readFileSync23 } from "node:fs";
+import { createHash as createHash12 } from "node:crypto";
+import { existsSync as existsSync25, mkdirSync as mkdirSync15, readFileSync as readFileSync23 } from "node:fs";
 import { createConnection } from "node:net";
+import { homedir as homedir7 } from "node:os";
 import { basename as basename8, dirname as dirname16, extname as extname2, join as join26, relative as relative9, resolve as resolve22 } from "node:path";
 import { pathToFileURL as pathToFileURL2 } from "node:url";
 import { promisify as promisify6 } from "node:util";
@@ -25874,9 +25876,47 @@ async function defaultRunner(cmd, args, options) {
     return {
       stdout: rec.stdout ?? "",
       stderr: rec.stderr ?? "",
-      exitCode: typeof rec.code === "number" ? rec.code : 1
+      exitCode: typeof rec.code === "number" ? rec.code : 1,
+      ...rec.killed === true ? { timedOut: true } : {}
     };
   }
+}
+var SLOW_PROJECT_PAUSE_MS = 30 * 6e4;
+var WARM_UP_TIMEOUT_MS = 12e4;
+var pausedProjects = /* @__PURE__ */ new Map();
+function buildInfoPath(tsConfig) {
+  try {
+    const base = process.env.XDG_CACHE_HOME?.trim() || join26(homedir7(), ".cache");
+    const dir = join26(base, "pantheon", "tsc");
+    mkdirSync15(dir, { recursive: true, mode: 448 });
+    const name = createHash12("sha256").update(tsConfig).digest("hex").slice(0, 24);
+    return join26(dir, `${name}.tsbuildinfo`);
+  } catch {
+    return null;
+  }
+}
+async function runProjectCheck(runner, tscBin, tsConfig, options) {
+  const pausedUntil = pausedProjects.get(tsConfig);
+  if (pausedUntil !== void 0) {
+    if (Date.now() < pausedUntil) return null;
+    pausedProjects.delete(tsConfig);
+  }
+  const info = buildInfoPath(tsConfig);
+  const args = ["--noEmit", "--pretty", "false", "--skipLibCheck", "-p", tsConfig];
+  if (info !== null) args.push("--incremental", "--tsBuildInfoFile", info);
+  const res = await runner(tscBin, args, options);
+  if (res.timedOut !== true) return res;
+  pausedProjects.set(tsConfig, Date.now() + SLOW_PROJECT_PAUSE_MS);
+  if (info !== null) {
+    void runner(tscBin, args, { cwd: options.cwd, timeoutMs: WARM_UP_TIMEOUT_MS }).then(
+      (warm) => {
+        if (warm.timedOut !== true) pausedProjects.delete(tsConfig);
+      },
+      () => {
+      }
+    );
+  }
+  return null;
 }
 function findAncestorTool(startDir, relParts) {
   let cur = resolve22(startDir);
@@ -26007,20 +26047,24 @@ async function runPostEditDiagnostics(filePath, options = {}) {
       const tscBin = findAncestorTool(cwd, ["node_modules", ".bin", "tsc"]);
       if (!tscBin) return null;
       const tsConfig = findNearestTsConfig(absFile, cwd);
-      const args = tsConfig ? ["--noEmit", "--pretty", "false", "--skipLibCheck", "-p", tsConfig] : [
-        "--noEmit",
-        "--pretty",
-        "false",
-        "--skipLibCheck",
-        "--target",
-        "esnext",
-        "--module",
-        "nodenext",
-        "--moduleResolution",
-        "nodenext",
-        absFile
-      ];
-      const res = await runner(tscBin, args, { cwd, timeoutMs });
+      const res = tsConfig ? await runProjectCheck(runner, tscBin, tsConfig, { cwd, timeoutMs }) : await runner(
+        tscBin,
+        [
+          "--noEmit",
+          "--pretty",
+          "false",
+          "--skipLibCheck",
+          "--target",
+          "esnext",
+          "--module",
+          "nodenext",
+          "--moduleResolution",
+          "nodenext",
+          absFile
+        ],
+        { cwd, timeoutMs }
+      );
+      if (res === null) return null;
       const items = parseTscOutput(`${res.stdout}
 ${res.stderr}`, absFile, cwd);
       getSharedBus().emit("lsp:diagnostics", {
@@ -26079,6 +26123,11 @@ function createTaskResultGuard(options) {
 }
 
 // src/pantheon/execute-after.ts
+function resolveReadTagsMode(options) {
+  const raw = options?.read_tags;
+  return raw === "always" || raw === "off" ? raw : "auto";
+}
+var MAX_TAGGED_SESSIONS = 256;
 function extractText(result, tool) {
   const childOutput = isChildDispatchTool(tool) && result.output !== null && typeof result.output === "object" && !Array.isArray(result.output) ? result.output.output : void 0;
   if (typeof childOutput === "string" && childOutput.trim() !== "") {
@@ -26155,10 +26204,22 @@ function createV2ExecuteAfter(options = {}) {
   const taskResultGuard = createTaskResultGuard();
   const sandbox = createContextSandbox(options.sandbox ?? DEFAULT_CONFIG);
   const readEnhancer = createReadEnhancer();
+  const readTags = options.readTags ?? "auto";
+  const taggedSessions = /* @__PURE__ */ new Set();
   return async function v2ExecuteAfter(event) {
     try {
       if (event === null || typeof event !== "object" || Array.isArray(event)) return;
       const payload = event;
+      if (payload.tool === "hashline_edit" && typeof payload.sessionID === "string") {
+        taggedSessions.delete(payload.sessionID);
+        taggedSessions.add(payload.sessionID);
+        if (taggedSessions.size > MAX_TAGGED_SESSIONS) {
+          for (const oldest of taggedSessions) {
+            taggedSessions.delete(oldest);
+            break;
+          }
+        }
+      }
       if (payload.status !== "completed") return;
       const result = payload.result;
       if (result === null || typeof result !== "object" || Array.isArray(result)) return;
@@ -26176,7 +26237,9 @@ function createV2ExecuteAfter(options = {}) {
       const output = { output: original.text };
       await taskResultGuard(input, output);
       await sandbox(input, output);
-      await readEnhancer(input, output);
+      if (readTags === "always" || readTags === "auto" && taggedSessions.has(sessionID)) {
+        await readEnhancer(input, output);
+      }
       const lowerTool = tool.trim().toLowerCase();
       if (lowerTool === "edit" || lowerTool === "write" || lowerTool === "hashline_edit" || lowerTool === "ast_rewrite") {
         const explicitCwd = typeof options.cwd === "function" ? options.cwd() : options.cwd;
@@ -27164,7 +27227,7 @@ function isThenable(value) {
 }
 
 // src/pantheon/hook-engine.ts
-import { appendFileSync as appendFileSync2, mkdirSync as mkdirSync15 } from "node:fs";
+import { appendFileSync as appendFileSync2, mkdirSync as mkdirSync16 } from "node:fs";
 import { join as join28 } from "node:path";
 var SECRET_SCAN_MARKER = "[SECRET SCAN]";
 var BIFROST_TOKEN_PREFIX = `${"sk"}${"-bf-"}`;
@@ -27298,7 +27361,7 @@ function delegationTimestamp(now) {
 function appendDelegationAuditLine(line) {
   try {
     const dir = resolveDelegationLogDir();
-    mkdirSync15(dir, { recursive: true });
+    mkdirSync16(dir, { recursive: true });
     appendFileSync2(join28(dir, "delegations.log"), `${JSON.stringify(line)}
 `, "utf8");
     return true;
@@ -27367,12 +27430,12 @@ function formatterApplies(tool, input) {
 }
 
 // src/pantheon/host-automations-bridge.ts
-import { createHash as createHash12 } from "node:crypto";
+import { createHash as createHash13 } from "node:crypto";
 import { resolve as resolve26 } from "node:path";
 
 // src/pantheon/trigger-scheduler.ts
 import { randomUUID as randomUUID7 } from "node:crypto";
-import { existsSync as existsSync28, mkdirSync as mkdirSync16, readFileSync as readFileSync24, renameSync as renameSync7, rmSync as rmSync7, writeFileSync as writeFileSync11 } from "node:fs";
+import { existsSync as existsSync28, mkdirSync as mkdirSync17, readFileSync as readFileSync24, renameSync as renameSync7, rmSync as rmSync7, writeFileSync as writeFileSync11 } from "node:fs";
 import { dirname as dirname17, join as join29, resolve as resolve25 } from "node:path";
 var SCHEDULES_SCHEMA_VERSION = 1;
 var ScheduleStoreCorruptError = class extends Error {
@@ -27430,7 +27493,7 @@ var ScheduleStore = class {
   /** Atomic persist: same-directory temp file + rename (crash-safe). */
   saveAll(schedules) {
     const dir = dirname17(this.filePath);
-    mkdirSync16(dir, { recursive: true });
+    mkdirSync17(dir, { recursive: true });
     const tmpPath = join29(dir, `.schedules.json.tmp-${process.pid}-${randomUUID7()}`);
     try {
       writeFileSync11(
@@ -27809,7 +27872,7 @@ function mapScheduleToHostAutomation(schedule) {
   }
 }
 function hashHostAutomationDescriptor(descriptor) {
-  return createHash12("sha256").update(JSON.stringify(descriptor)).digest("hex");
+  return createHash13("sha256").update(JSON.stringify(descriptor)).digest("hex");
 }
 function parseActionTimeout(action) {
   const timeout = safeGet4(action, "timeout");
@@ -29816,7 +29879,7 @@ function consumeJevVerifyResult(response, request) {
 }
 
 // src/pantheon/jev-risk-gate.ts
-import { createHash as createHash13 } from "node:crypto";
+import { createHash as createHash14 } from "node:crypto";
 var J1_RISK_GATE_FLAG_ENV = "PANTHEON_J1_RISK_SCORE";
 var J1_RISK_GATE_POINT = "J1";
 var J1_RISK_GATE_TIMEOUT_MS = 2e3;
@@ -29888,7 +29951,7 @@ function hashToolInput(input) {
       serialized = "unserializable-tool-input";
     }
   }
-  return createHash13("sha256").update(serialized, "utf8").digest("hex");
+  return createHash14("sha256").update(serialized, "utf8").digest("hex");
 }
 var RISK_LEVELS = Object.freeze(
   Array.from({ length: J1_RISK_SCORE_LEVEL_COUNT }, (_, index) => {
@@ -30813,7 +30876,7 @@ function createV2JevDecisionDefinition(runtime) {
 }
 
 // src/pantheon/jev-escalation.ts
-import { createHash as createHash14 } from "node:crypto";
+import { createHash as createHash15 } from "node:crypto";
 
 // src/pantheon/model-overrides.ts
 import { closeSync as closeSync6, constants as constants4, fstatSync, openSync as openSync6, readFileSync as readFileSync27 } from "node:fs";
@@ -31452,7 +31515,7 @@ function createJ3EscalationObserver(options) {
       const hasRiskWord = containsRiskWord(briefText);
       const built = classifyTurnComplexity({
         delegateId,
-        stateHash: createHash14("sha256").update(briefText, "utf8").digest("hex"),
+        stateHash: createHash15("sha256").update(briefText, "utf8").digest("hex"),
         stateLength,
         hasRiskWord
       });
@@ -31530,7 +31593,7 @@ import { readFile as readFile4 } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
-import { homedir as homedir8 } from "node:os";
+import { homedir as homedir9 } from "node:os";
 import { join as join34, resolve as resolve27 } from "node:path";
 import { fileURLToPath as fileURLToPath5 } from "node:url";
 
@@ -31540,11 +31603,11 @@ function isValidSessionId(id) {
 }
 
 // src/pantheon/vision.ts
-import { createHash as createHash15, randomUUID as randomUUID8 } from "node:crypto";
+import { createHash as createHash16, randomUUID as randomUUID8 } from "node:crypto";
 import {
   chmodSync as chmodSync4,
   existsSync as existsSync29,
-  mkdirSync as mkdirSync17,
+  mkdirSync as mkdirSync18,
   readdirSync as readdirSync10,
   readFileSync as readFileSync28,
   renameSync as renameSync8,
@@ -31553,7 +31616,7 @@ import {
   writeFileSync as writeFileSync12
 } from "node:fs";
 import { readFile as readFile3, unlink } from "node:fs/promises";
-import { homedir as homedir7, tmpdir as tmpdir3 } from "node:os";
+import { homedir as homedir8, tmpdir as tmpdir3 } from "node:os";
 import { join as join33 } from "node:path";
 var TEMP_DIR_NAME = "pantheon-vision";
 var TEMP_FILE_GRACE_MS = 12e4;
@@ -31746,7 +31809,7 @@ function legacyZenBaseURL(modelID) {
   return null;
 }
 function defaultAuthStateDir() {
-  const dataHome = process.env.XDG_DATA_HOME || join33(homedir7(), ".local", "share");
+  const dataHome = process.env.XDG_DATA_HOME || join33(homedir8(), ".local", "share");
   return join33(dataHome, "opencode");
 }
 function v2CredentialDbPath(stateDir, env) {
@@ -31958,7 +32021,7 @@ function writeTempImageSync(data, mime) {
   } catch {
   }
   const dir = join33(tmpdir3(), TEMP_DIR_NAME);
-  mkdirSync17(dir, { recursive: true, mode: 448 });
+  mkdirSync18(dir, { recursive: true, mode: 448 });
   chmodSync4(dir, 448);
   const filePath = join33(dir, `${hashContent2(data)}.${getExtensionForMime(mime)}`);
   if (!fileHasContent(filePath, data)) writeFileAtomicSync(filePath, data);
@@ -32108,7 +32171,7 @@ async function describeImagesNative(payloads, target, prompt = NATIVE_PROMPT, ma
   }
 }
 function hashContent2(content) {
-  return createHash15("sha256").update(content).digest("hex");
+  return createHash16("sha256").update(content).digest("hex");
 }
 var MAX_PROMPT_USER_TEXT_CHARS = 2e3;
 function truncateUserText(text2, maxChars = MAX_PROMPT_USER_TEXT_CHARS) {
@@ -32286,7 +32349,7 @@ function selectV2VisionModel(available, preferred) {
   })[0];
 }
 function activePresetCandidates2(directory) {
-  const home = process.env.HOME || homedir8();
+  const home = process.env.HOME || homedir9();
   const xdg = process.env.XDG_CONFIG_HOME || join34(home, ".config");
   return [
     join34(directory, ".pantheon", "active-preset.json"),
@@ -32295,7 +32358,7 @@ function activePresetCandidates2(directory) {
   ];
 }
 async function configuredVisionModel(directory) {
-  const home = process.env.HOME || homedir8();
+  const home = process.env.HOME || homedir9();
   const xdg = process.env.XDG_CONFIG_HOME || join34(home, ".config");
   const paths = [
     join34(directory, ".opencode", "opencode-vision.json"),
@@ -32465,7 +32528,7 @@ async function imageAttachment(value, directory, signal) {
   } else if (url) {
     throw new Error("only file, HTTP, HTTPS, and base64 image sources are supported");
   } else {
-    const expanded = source.startsWith("~/") ? join34(homedir8(), source.slice(2)) : source;
+    const expanded = source.startsWith("~/") ? join34(homedir9(), source.slice(2)) : source;
     localPath = resolve27(directory, expanded);
   }
   let bytes;
@@ -32487,7 +32550,7 @@ function discoverActiveSessionId(directory) {
     if (isValidSessionId(val)) return val;
   }
   try {
-    const dataHome = process.env.XDG_DATA_HOME || join34(homedir8(), ".local", "share");
+    const dataHome = process.env.XDG_DATA_HOME || join34(homedir9(), ".local", "share");
     const dbPath = process.env.OPENCODE_DB || join34(dataHome, "opencode", "opencode.db");
     if (!existsSync30(dbPath)) return void 0;
     const sqlite = __require("node:sqlite");
@@ -32559,7 +32622,7 @@ function createV2VisionTool(runtime) {
         }
         stage = "resolve OpenCode Zen authentication";
         const modelID = modelKey(model);
-        const dataHome = process.env.XDG_DATA_HOME || join34(homedir8(), ".local", "share");
+        const dataHome = process.env.XDG_DATA_HOME || join34(homedir9(), ".local", "share");
         const target = await resolveNativeVisionTarget({
           preset: { vision: { model: modelID } },
           env: { ...process.env, PANTHEON_VISION_MODEL: modelID },
@@ -32704,6 +32767,62 @@ function evaluateReproductionGate(params) {
     stepKey: activeStep.stepKey,
     message: `[Reproduction-Gate] Blocked production edit on bugfix step "${activeStep.stepKey}" for @${normalizedAgent}: run fault localization + a failing RED test/probe first (test files are allowed) and record it via pantheon_step_ledger(action="record_reproduction", stepKey="${activeStep.stepKey}", command="...", exitCode=1).`
   };
+}
+
+// src/pantheon/role-permissions.ts
+var HOST_ACTIONS = [
+  ["edit", "edit"],
+  ["hashline_edit", "hashline_edit"],
+  ["ast_rewrite", "ast_rewrite"],
+  ["pantheon_worktree", "pantheon_worktree"],
+  ["shell", "shell"],
+  ["task", "subagent"]
+];
+var NOTES = {
+  zeus: [".pantheon/*"],
+  iris: [".pantheon/*", "docs/adr/*"]
+};
+var MEDIA_AGENTS = /* @__PURE__ */ new Set(["zeus", "aphrodite"]);
+var MEDIA_ACTIONS = ["generate_image", "generate_video"];
+var SESSION_ACTIONS = [
+  "opencode_session_create",
+  "opencode_session_move",
+  "opencode_worktree_create"
+];
+function rolePermissionRules(id, permission) {
+  if (permission === null || typeof permission !== "object" || Array.isArray(permission)) return [];
+  const declared = permission;
+  const rules = [];
+  for (const [name, action] of HOST_ACTIONS) {
+    const value = Object.hasOwn(declared, name) ? declared[name] : void 0;
+    if (value === "deny") {
+      rules.push({ action, resource: "*", effect: "deny" });
+      if (action === "edit") {
+        for (const resource of NOTES[id] ?? []) rules.push({ action, resource, effect: "allow" });
+      }
+      continue;
+    }
+    if (name !== "task" || value === null || typeof value !== "object") continue;
+    const targets = value;
+    if (targets["*"] === "deny") rules.push({ action, resource: "*", effect: "deny" });
+    for (const [target, effect] of Object.entries(targets)) {
+      if (target !== "*" && effect === "allow") {
+        rules.push({ action, resource: target, effect: "allow" });
+      }
+    }
+    if (targets["*"] === "allow") {
+      for (const target of DENIED_DELEGATION_TARGETS) {
+        rules.push({ action, resource: target, effect: "deny" });
+      }
+    }
+  }
+  if (!MEDIA_AGENTS.has(id)) {
+    for (const action of MEDIA_ACTIONS) rules.push({ action, resource: "*", effect: "deny" });
+  }
+  if (id !== "zeus") {
+    for (const action of SESSION_ACTIONS) rules.push({ action, resource: "*", effect: "deny" });
+  }
+  return rules;
 }
 
 // src/pantheon/shell-hooks.ts
@@ -33789,14 +33908,14 @@ async function registerStepHook(options) {
 // src/pantheon/agent-forge-tool.ts
 import {
   existsSync as existsSync32,
-  mkdirSync as mkdirSync18,
+  mkdirSync as mkdirSync19,
   readdirSync as readdirSync11,
   readFileSync as readFileSync30,
   realpathSync as realpathSync16,
   rmSync as rmSync8,
   writeFileSync as writeFileSync13
 } from "node:fs";
-import { homedir as homedir9 } from "node:os";
+import { homedir as homedir10 } from "node:os";
 import { join as join36, resolve as resolve29, sep as sep14 } from "node:path";
 
 // scripts/stack-detector.mjs
@@ -33965,8 +34084,8 @@ function isValidAgentSlug(value) {
   return typeof value === "string" && SAFE_AGENT_NAME_RE.test(value) && !value.includes("..") && !value.includes("/") && !value.includes("\\");
 }
 function resolveAgentsDir(workspaceDir, scope = "project") {
-  const dir = scope === "global" ? join36(process.env.XDG_CONFIG_HOME || join36(homedir9(), ".config"), "opencode", "agents") : join36(workspaceDir, ".opencode", "agents");
-  mkdirSync18(dir, { recursive: true });
+  const dir = scope === "global" ? join36(process.env.XDG_CONFIG_HOME || join36(homedir10(), ".config"), "opencode", "agents") : join36(workspaceDir, ".opencode", "agents");
+  mkdirSync19(dir, { recursive: true });
   return realpathSync16(dir);
 }
 function formatAgentPath(scope, agentsDir, fileName) {
@@ -34815,8 +34934,8 @@ function createAstTools(fallbackDir, editPermission) {
 }
 
 // src/pantheon/codemap-tools.ts
-import { createHash as createHash16 } from "node:crypto";
-import { existsSync as existsSync33, mkdirSync as mkdirSync19, readdirSync as readdirSync13, readFileSync as readFileSync32, realpathSync as realpathSync17, statSync as statSync12 } from "node:fs";
+import { createHash as createHash17 } from "node:crypto";
+import { existsSync as existsSync33, mkdirSync as mkdirSync20, readdirSync as readdirSync13, readFileSync as readFileSync32, realpathSync as realpathSync17, statSync as statSync12 } from "node:fs";
 import { extname as extname4, join as join38, relative as relative12, resolve as resolve31, sep as sep15 } from "node:path";
 import { DatabaseSync as DatabaseSync7 } from "node:sqlite";
 var IGNORED_DIRS = /* @__PURE__ */ new Set([
@@ -34844,7 +34963,7 @@ var SUPPORTED_EXT_LANG = {
 var codemapDbCache = /* @__PURE__ */ new Map();
 function getCodemapDb(workspaceDir) {
   const memoryDir = join38(workspaceDir, ".pantheon", "memory");
-  mkdirSync19(memoryDir, { recursive: true });
+  mkdirSync20(memoryDir, { recursive: true });
   const canonicalBase = realpathSync17(memoryDir);
   const dbPath = resolve31(canonicalBase, "memory.db");
   const prefix = canonicalBase.endsWith(sep15) ? canonicalBase : `${canonicalBase}${sep15}`;
@@ -35150,7 +35269,7 @@ function createCodemapTools(fallbackDir) {
             if (!lang) continue;
             const relFile = relative12(canonicalRoot, filePath).replace(/\\/g, "/");
             const content = readFileSync32(filePath, "utf8");
-            const hash = createHash16("sha256").update(content).digest("hex");
+            const hash = createHash17("sha256").update(content).digest("hex");
             const existing = db.prepare("SELECT hash FROM code_files WHERE path = ?").get(relFile);
             if (!force && existing?.hash === hash) {
               skipped += 1;
@@ -35318,12 +35437,12 @@ import { fileURLToPath as fileURLToPath7 } from "node:url";
 import { z } from "zod";
 
 // src/plugins/tui/src/cost-data.ts
-import { homedir as homedir11 } from "node:os";
+import { homedir as homedir12 } from "node:os";
 import { join as join40 } from "node:path";
 
 // src/plugins/tui/src/model-pricing.ts
-import { existsSync as existsSync34, mkdirSync as mkdirSync20, readFileSync as readFileSync33, renameSync as renameSync9, writeFileSync as writeFileSync15 } from "node:fs";
-import { homedir as homedir10 } from "node:os";
+import { existsSync as existsSync34, mkdirSync as mkdirSync21, readFileSync as readFileSync33, renameSync as renameSync9, writeFileSync as writeFileSync15 } from "node:fs";
+import { homedir as homedir11 } from "node:os";
 import { dirname as dirname18, join as join39 } from "node:path";
 var MODELS_DEV_URL = "https://models.dev/api.json";
 var PRICING_CACHE_VERSION = 1;
@@ -35333,7 +35452,7 @@ function resolvePricingCacheDir(env = process.env) {
   const explicit = env.PANTHEON_HOME?.trim();
   if (explicit !== void 0 && explicit !== "") return explicit;
   const xdg = env.XDG_CONFIG_HOME?.trim();
-  const base = xdg !== void 0 && xdg !== "" ? xdg : join39(homedir10(), ".config");
+  const base = xdg !== void 0 && xdg !== "" ? xdg : join39(homedir11(), ".config");
   return join39(base, "opencode");
 }
 function resolvePricingCachePath(env = process.env) {
@@ -35477,7 +35596,7 @@ function readPricingCache(cachePath) {
 function writePricingCache(cachePath, catalog) {
   const temp = `${cachePath}.tmp-${process.pid}`;
   try {
-    mkdirSync20(dirname18(cachePath), { recursive: true });
+    mkdirSync21(dirname18(cachePath), { recursive: true });
     writeFileSync15(temp, `${JSON.stringify(catalog)}
 `, "utf8");
     renameSync9(temp, cachePath);
@@ -35627,7 +35746,7 @@ var VERSION_SOURCES = {
 };
 function defaultDbPath() {
   const xdg = process.env.XDG_DATA_HOME;
-  const dataHome = xdg !== void 0 && xdg !== "" ? xdg : join40(homedir11(), ".local", "share");
+  const dataHome = xdg !== void 0 && xdg !== "" ? xdg : join40(homedir12(), ".local", "share");
   return join40(dataHome, "opencode", "opencode.db");
 }
 function requestedVersion() {
@@ -37689,7 +37808,7 @@ function resolveFile(file, ctx, fallbackDir) {
 function resolveRef(raw, file, lines) {
   const m = HASHLINE_REF_RE.exec(raw);
   if (!m) {
-    return `hashline_edit: invalid ref "${raw}" \u2014 expected "LINE#TAG" (e.g. "12#XJ")`;
+    return `hashline_edit: invalid ref "${raw}" \u2014 expected "LINE#TAG" (e.g. "12#XJ"). Read the file again: from now on read shows the ref of every line.`;
   }
   const line = Number(m[1]);
   const tag = m[2];
@@ -37941,7 +38060,7 @@ function createV2LocalDecisionDefinition(options = {}) {
 import { randomBytes as randomBytes2 } from "node:crypto";
 import { constants as constants6 } from "node:fs";
 import { lstat as lstat2, mkdir as mkdir5, open as open3, rename as rename4, unlink as unlink2 } from "node:fs/promises";
-import { homedir as homedir12 } from "node:os";
+import { homedir as homedir13 } from "node:os";
 import { basename as basename9, dirname as dirname20, join as join44, resolve as resolve33 } from "node:path";
 import { z as z6 } from "zod";
 var SAFE_PRESET_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -38098,14 +38217,14 @@ function projectConfigPath(options) {
 }
 function defaultGlobalConfigPath(options) {
   const env = envValue(options);
-  const home = env.HOME?.trim() || homedir12();
+  const home = env.HOME?.trim() || homedir13();
   const xdg = env.XDG_CONFIG_HOME?.trim() || join44(home, ".config");
   return join44(xdg, "opencode", "opencode.json");
 }
 function globalConfigCandidates(options) {
   if (options.globalConfigPath !== void 0) return [options.globalConfigPath];
   const canonical = defaultGlobalConfigPath(options);
-  const home = envValue(options).HOME?.trim() || homedir12();
+  const home = envValue(options).HOME?.trim() || homedir13();
   const legacy = join44(home, ".opencode", "opencode.json");
   return [.../* @__PURE__ */ new Set([canonical, legacy])];
 }
@@ -40337,6 +40456,11 @@ function transformAgents(draft) {
                 req.body.reasoning_effort = def.reasoning_effort;
               }
             }
+            if (Array.isArray(current.permissions)) {
+              current.permissions.push(
+                ...rolePermissionRules(canonicalAgentName(id), def.permission)
+              );
+            }
             denyUngrantedSkills(current.permissions, def.skills, bundledSkills);
             const override = rosterOverrides[canonicalAgentName(id)];
             if (override) {
@@ -41059,6 +41183,41 @@ function warnContextPrunerConfigOnce(options) {
   }
 }
 var V2_VISION_HISTORY_TEXT = /* @__PURE__ */ new Map();
+var MAX_KNOWN_SESSIONS = 512;
+function createChildSessionLookup(session) {
+  const known = /* @__PURE__ */ new Map();
+  return (sessionID) => {
+    const cached = known.get(sessionID);
+    if (cached !== void 0) return cached;
+    const answer = (async () => {
+      const info = await session.get?.call(session, { sessionID });
+      const parentID = info?.parentID ?? info?.data?.parentID;
+      return typeof parentID === "string" && parentID !== "";
+    })();
+    if (known.size >= MAX_KNOWN_SESSIONS) {
+      for (const oldest of known.keys()) {
+        known.delete(oldest);
+        break;
+      }
+    }
+    known.set(sessionID, answer);
+    answer.catch(() => known.delete(sessionID));
+    return answer;
+  };
+}
+function hideSubagentFromChild(event, isChild) {
+  const request = event;
+  const { agent, sessionID, tools } = request ?? {};
+  if (typeof agent !== "string" || !PANTHEON_AGENTS.has(canonicalAgentName(agent))) return void 0;
+  if (typeof sessionID !== "string" || !tools || !Object.hasOwn(tools, "subagent")) return void 0;
+  return isChild(sessionID).then(
+    (child) => {
+      if (child) delete tools.subagent;
+    },
+    () => {
+    }
+  );
+}
 async function registerV2SessionHooks(context, lifecycle) {
   warnContextPrunerConfigOnce(context.options);
   const host = hostDomains(context);
@@ -41069,8 +41228,10 @@ async function registerV2SessionHooks(context, lifecycle) {
   const prunerConfig = resolveContextPrunerConfig(context.options);
   let registered = false;
   try {
+    const childSessions = createChildSessionLookup(sessionCtx);
     const contextReg = await sessionCtx.hook("context", (event) => {
       if (lifecycle?.isDisposed()) return;
+      const hidden = hideSubagentFromChild(event, childSessions);
       try {
         if (process.env.PANTHEON_HOOK_CANARY_LIFETIME_PROOF) {
           try {
@@ -41107,6 +41268,7 @@ async function registerV2SessionHooks(context, lifecycle) {
         }
       } catch {
       }
+      return hidden;
     });
     lifecycle?.trackRegistration(contextReg);
     registered = true;
@@ -41144,18 +41306,6 @@ ${visualContext}`;
           }
         }
         await applyDecisionRouterToPrompt(admission, userRequest);
-        try {
-          const sid = admission?.sessionID;
-          const instrEntry = sessionCtx.instructions?.entry;
-          if (typeof sid === "string" && typeof instrEntry?.put === "function") {
-            await instrEntry.put({
-              sessionID: sid,
-              key: "pantheon.policy",
-              text: POLICY
-            });
-          }
-        } catch {
-        }
         observePromptSurface(admission, (record2) => {
           promptSurfaceSink.emit({ ...record2, mode: "shadow" });
         });
@@ -41182,7 +41332,7 @@ function appendV2HookLog(line) {
   if (body === "") return false;
   try {
     const dir = path5.join(process.cwd(), ".pantheon", "logs");
-    mkdirSync21(dir, { recursive: true });
+    mkdirSync22(dir, { recursive: true });
     appendFileSync3(path5.join(dir, "hooks.log"), `${body}
 `, "utf8");
     return true;
@@ -41581,6 +41731,7 @@ async function registerV2ToolHooks(context, subagentOrigins, boundedReadOrigins,
   try {
     const v2ExecuteAfter = createV2ExecuteAfter({
       sandbox: resolveV2SandboxConfig(context.options),
+      readTags: resolveReadTagsMode(context.options),
       cwd: () => activeHostWorkspaceDir ?? process.cwd()
     });
     const afterReg = await toolCtx.hook("execute.after", async (event) => {
@@ -42230,6 +42381,7 @@ var plugin_default = plugin;
 export {
   UNSUPPORTED_FEATURES,
   V2_UNSUPPORTED_FEATURES,
+  createChildSessionLookup,
   plugin_default as default,
   disposePlugin,
   getHostAutomationsBridgeForTests,
@@ -42245,6 +42397,7 @@ export {
   getPromptSurfaceTelemetrySinkForTests,
   getStepHookTelemetryForTests,
   getUnsupportedFeatures,
+  hideSubagentFromChild,
   plugin,
   setCanonicalRosterForTests,
   setSecretScanRunnerForTests,

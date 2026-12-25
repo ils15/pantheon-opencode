@@ -59,6 +59,43 @@ test('runPostEditDiagnostics surfaces TypeScript type diagnostics for edited fil
   }
 })
 
+test('a project too large for the limit makes one edit wait, not every edit', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pantheon-slow-tsc-'))
+  const previousCache = process.env.XDG_CACHE_HOME
+  process.env.XDG_CACHE_HOME = join(dir, 'cache')
+  try {
+    writeFileSync(join(dir, 'tsconfig.json'), '{}')
+    const file = join(dir, 'a.ts')
+    writeFileSync(file, 'export const a = 1\n')
+    const timeouts: number[] = []
+    let finishWarmUp: () => void = () => {}
+    const slow = { stdout: '', stderr: '', exitCode: 1, timedOut: true }
+    const found = { stdout: 'a.ts(1,14): error TS2322: Bad.', stderr: '', exitCode: 2 }
+    const runner = async (_cmd: string, args: string[], options: { timeoutMs: number }) => {
+      timeouts.push(options.timeoutMs)
+      assert.ok(args.includes('--incremental'))
+      const info = args[args.indexOf('--tsBuildInfoFile') + 1] ?? ''
+      assert.ok(info.startsWith(join(dir, 'cache')), 'the cache stays out of the project tree')
+      if (timeouts.length === 1) return slow
+      if (timeouts.length === 2) await new Promise<void>((done) => (finishWarmUp = done))
+      return found
+    }
+    const check = () => runPostEditDiagnostics(file, { cwd: dir, runner, timeoutMs: 50 })
+
+    assert.equal(await check(), null)
+    assert.equal(await check(), null)
+    assert.deepEqual(timeouts, [50, 120_000], 'the second edit runs no check of its own')
+
+    finishWarmUp()
+    await new Promise((done) => setImmediate(done))
+    assert.match((await check()) ?? '', /TS2322/, 'checks resume once the cache is filled')
+  } finally {
+    if (previousCache === undefined) delete process.env.XDG_CACHE_HOME
+    else process.env.XDG_CACHE_HOME = previousCache
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('execute.after wires LSP diagnostics after edits alongside editLint', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pantheon-exec-after-lsp-'))
   try {

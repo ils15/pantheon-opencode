@@ -12,8 +12,10 @@
  */
 
 import { execFile, spawn } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { createConnection, type Socket } from 'node:net'
+import { homedir } from 'node:os'
 import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
@@ -34,6 +36,8 @@ export interface DiagnosticsExecResult {
   readonly stdout: string
   readonly stderr: string
   readonly exitCode: number
+  /** The process was killed because it outlived `timeoutMs`. */
+  readonly timedOut?: boolean
 }
 
 export type DiagnosticsRunner = (
@@ -480,13 +484,77 @@ async function defaultRunner(
     })
     return { stdout: stdout ?? '', stderr: stderr ?? '', exitCode: 0 }
   } catch (err: unknown) {
-    const rec = err as { stdout?: string; stderr?: string; code?: number | string }
+    const rec = err as {
+      stdout?: string
+      stderr?: string
+      code?: number | string
+      killed?: boolean
+    }
     return {
       stdout: rec.stdout ?? '',
       stderr: rec.stderr ?? '',
       exitCode: typeof rec.code === 'number' ? rec.code : 1,
+      ...(rec.killed === true ? { timedOut: true } : {}),
     }
   }
+}
+
+/** How long a project whose check timed out goes without one. */
+const SLOW_PROJECT_PAUSE_MS = 30 * 60_000
+/** Limit for the one unattended check that fills a slow project's cache. */
+const WARM_UP_TIMEOUT_MS = 120_000
+/** `tsconfig.json` path → time until which its checks are skipped. */
+const pausedProjects = new Map<string, number>()
+
+/**
+ * Where `tsc` keeps what it learned about a project, so the next check reads
+ * only what changed. Outside the project, so nothing shows up in its git status.
+ */
+function buildInfoPath(tsConfig: string): string | null {
+  try {
+    const base = process.env.XDG_CACHE_HOME?.trim() || join(homedir(), '.cache')
+    const dir = join(base, 'pantheon', 'tsc')
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    const name = createHash('sha256').update(tsConfig).digest('hex').slice(0, 24)
+    return join(dir, `${name}.tsbuildinfo`)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Check a project with `tsc`. An edit never waits twice for a project that is
+ * too large for the limit: after one timeout its checks pause while a single
+ * check in the background fills the cache, and resume once that one finishes.
+ */
+async function runProjectCheck(
+  runner: DiagnosticsRunner,
+  tscBin: string,
+  tsConfig: string,
+  options: { cwd: string; timeoutMs: number },
+): Promise<DiagnosticsExecResult | null> {
+  const pausedUntil = pausedProjects.get(tsConfig)
+  if (pausedUntil !== undefined) {
+    if (Date.now() < pausedUntil) return null
+    pausedProjects.delete(tsConfig)
+  }
+  const info = buildInfoPath(tsConfig)
+  const args = ['--noEmit', '--pretty', 'false', '--skipLibCheck', '-p', tsConfig]
+  if (info !== null) args.push('--incremental', '--tsBuildInfoFile', info)
+  const res = await runner(tscBin, args, options)
+  if (res.timedOut !== true) return res
+  pausedProjects.set(tsConfig, Date.now() + SLOW_PROJECT_PAUSE_MS)
+  if (info !== null) {
+    void runner(tscBin, args, { cwd: options.cwd, timeoutMs: WARM_UP_TIMEOUT_MS }).then(
+      (warm) => {
+        if (warm.timedOut !== true) pausedProjects.delete(tsConfig)
+      },
+      () => {
+        /* stays paused */
+      },
+    )
+  }
+  return null
 }
 
 function findAncestorTool(startDir: string, relParts: readonly string[]): string | null {
@@ -658,22 +726,26 @@ export async function runPostEditDiagnostics(
       const tscBin = findAncestorTool(cwd, ['node_modules', '.bin', 'tsc'])
       if (!tscBin) return null
       const tsConfig = findNearestTsConfig(absFile, cwd)
-      const args = tsConfig
-        ? ['--noEmit', '--pretty', 'false', '--skipLibCheck', '-p', tsConfig]
-        : [
-            '--noEmit',
-            '--pretty',
-            'false',
-            '--skipLibCheck',
-            '--target',
-            'esnext',
-            '--module',
-            'nodenext',
-            '--moduleResolution',
-            'nodenext',
-            absFile,
-          ]
-      const res = await runner(tscBin, args, { cwd, timeoutMs })
+      const res = tsConfig
+        ? await runProjectCheck(runner, tscBin, tsConfig, { cwd, timeoutMs })
+        : await runner(
+            tscBin,
+            [
+              '--noEmit',
+              '--pretty',
+              'false',
+              '--skipLibCheck',
+              '--target',
+              'esnext',
+              '--module',
+              'nodenext',
+              '--moduleResolution',
+              'nodenext',
+              absFile,
+            ],
+            { cwd, timeoutMs },
+          )
+      if (res === null) return null
       const items = parseTscOutput(`${res.stdout}\n${res.stderr}`, absFile, cwd)
       getSharedBus().emit('lsp:diagnostics', {
         file: relative(cwd, absFile) || absFile,
