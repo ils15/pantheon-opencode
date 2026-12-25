@@ -18,12 +18,16 @@
  */
 
 import { type HostFormField, hasForm } from './host-capabilities.ts'
+import { type UserLanguage, userLanguage } from './user-language.ts'
 
 /** Field key the approval question is asked under inside the form. */
 export const APPROVAL_FORM_DECISION_KEY = 'decision'
 
-/** Default bounded wait for a human form answer (1 minute). */
-export const APPROVAL_FORM_DEFAULT_TIMEOUT_MS = 60_000
+/**
+ * Default bounded wait for a human form answer (5 minutes). After it the caller
+ * asks in the conversation, which has no limit.
+ */
+export const APPROVAL_FORM_DEFAULT_TIMEOUT_MS = 300_000
 
 /** Default polling cadence while a form is pending. */
 export const APPROVAL_FORM_DEFAULT_POLL_INTERVAL_MS = 200
@@ -83,6 +87,7 @@ export interface ApprovalFormRequest {
   readonly timeoutMs?: number
   readonly pollIntervalMs?: number
   readonly signal?: AbortSignal
+  readonly language?: UserLanguage
 }
 
 export type ApprovalFormDecisionKind =
@@ -273,20 +278,23 @@ export async function requestApprovalViaForm(
 
     if (isAborted(request.signal)) return decided('cancelled', undefined, { reason: 'aborted' })
 
-    const title = request.title ?? `Approval needed (${request.kind})`
+    const portuguese = (request.language ?? userLanguage()) === 'pt-BR'
+    const title = request.title ?? (portuguese ? 'Autorizar esta chamada?' : 'Allow this call?')
     const description =
       request.description ??
-      `Approve the protected call ${request.tool === undefined ? request.marker : `${request.tool} (${request.marker})`}?`
+      `${portuguese ? 'Autoriza a chamada protegida' : 'Approve the protected call'} ${request.tool === undefined ? request.marker : `${request.tool} (${request.marker})`}?`
     const fields: HostFormField[] = [
       {
         key: APPROVAL_FORM_DECISION_KEY,
         title,
         description,
-        type: 'select',
+        // The host has no `select`: a choice is a string field with options.
+        type: 'string',
         required: true,
+        custom: false,
         options: [
-          { value: 'approve', label: 'Approve' },
-          { value: 'deny', label: 'Deny' },
+          { value: 'approve', label: portuguese ? 'Autorizar esta vez' : 'Allow this once' },
+          { value: 'deny', label: portuguese ? 'Negar' : 'Deny' },
         ],
       },
     ]

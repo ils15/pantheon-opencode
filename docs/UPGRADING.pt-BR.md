@@ -112,6 +112,18 @@ Novos jobs em segundo plano desse agente recebem apelidos como `bro-1`, não `he
   `docs/adr/`. Se você contava com um deles editando arquivos, peça a um construtor
   como `@brontes`, ou libere `edit` para esse agente nas suas `permissions`, que
   continuam valendo mais.
+- **`@iris` e `@themis` também não gravam código pelo terminal.** `@iris` roda `git`,
+  `gh` e comandos que só leem, como `head` e `grep`. `@themis` roda qualquer
+  verificação, mas não formatadores que reescrevem arquivos nem comandos do git que
+  mudam a árvore. Para dar outro programa à `@iris`, libere-o para esse agente nas suas
+  `permissions`, por exemplo `{ "action": "shell", "resource": "npm *", "effect": "allow" }`.
+- **Uma tarefa do Deepwork só conclui com prova.** Marcar `done` é recusado enquanto
+  houver dependência aberta ou critério sem evidência. Em planos novos, nenhuma tarefa
+  começa até cada objetivo do `done_when` ter uma tarefa, indicada em `covers`. Os
+  planos que você já tem seguem sem isso. Veja o
+  [Deepwork](pt-BR/guides/deepwork.md#todo-objetivo-precisa-de-uma-tarefa).
+- **O Deepwork escreve no seu idioma.** O `PLAN.md` e as mensagens seguem o idioma das
+  configurações do Pantheon, e ficam em inglês quando nada indica outro.
 - **Cada agente vê só as ferramentas do seu papel.** Imagem e vídeo ficam com
   `@zeus` e `@aphrodite`; sessões, worktrees, agendamentos, metas, custos, presets e
   criação de agentes ficam com `@zeus`. Gravar memória fica com `@zeus` e `@iris`.

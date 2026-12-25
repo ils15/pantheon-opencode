@@ -21,13 +21,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Less context per request** — specialists get requests 18% to 49% smaller, and a file is read in one call
 - **Roles that hold** — `@zeus`, `@athena`, `@themis` and `@iris` cannot edit your source, and only the agent you talk to asks you
 - **One plain name** — the agents working together are the **Team**; what you saved under `swarm` still opens
-- **Docs you can trust** — every page checked against the code, with new pictures in English and Portuguese
+- **Done means proven** — a Deepwork task needs evidence and finished dependencies, and every goal needs a task
 
 ### Added
 - **delegation** — `PANTHEON_MAX_WORKERS` (default 4) and an optional `PANTHEON_MAX_MISSION_COST_USD` ceiling per conversation
 - **delegation** — a refused launch names who holds the slot or the files, and the step says why it waits in both cockpits
 - **config** — plugin option `read_tags` (`auto`, `always`, `off`) for the line refs that `hashline_edit` uses
 - **plugin** — a third identical call in a row with the same result gets a short note, so the agent changes approach
+- **deepwork** — evidence keeps the command, exit code, time and agent, and says if Pantheon saw it run or the agent declared it
+- **deepwork** — `covers` ties each task to the `done_when` goals it delivers, and `add_tasks` extends a plan
+- **deepwork** — plans, messages and image prompts follow the language chosen in the settings, with English as the default
 - **delegation** — `spawn_ephemeral` roles `challenger` (tries to prove a risky plan wrong) and `tracer` (finds a cause); both change nothing
 - **review** — after two refused repairs the work changes hands once: the cause is traced and another worker takes it
 - **delegation** — a merged worker branch has its checks repeated on the merged files, and a failure undoes the merge
@@ -36,6 +39,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 - **agents** — the host hides from each agent the tools its role denies; your own `permissions` still win
+- **agents** — `@iris` runs only `git`, `gh` and commands that read; `@themis` runs any check, but nothing that changes files or history
+- **deepwork** — no task starts with an open dependency or while a `done_when` goal has no task; plans from before 2.13 are exempt
 - **agents** — a subagent no longer has the `question` tool: it returns `decisions_needed` and its caller asks you
 - **agents** — image, video and session tools are offered only to the agents whose prompts use them
 - **agents** — worktree and scheduling tools and the two skills about OpenCode itself are offered only to `@zeus`
@@ -71,7 +76,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **plugin** — removed a policy message sent on every prompt in a format OpenCode always refused
 - **delegation** — file ownership was never applied: nothing registered an owner, so every edit passed
 - **delegation** — the stall watchdog watched a list nobody filled; it now follows every running worker
-- **delegation** — `job:terminal` schedules now run, because workers announce when they end
+- **permissions** — `@themis` and `@iris` could still write your source through the shell; those writes now need the `edit` permission
+- **delegation** — a script that changes files outside its worker's step is reported to the worker right after it runs
+- **deepwork** — `done` was accepted with no proof and with open dependencies; now it is refused, saying what is missing
+- **delegation** — a step's verification uses the exit code Pantheon saw, not the one the agent reports
+- **approvals** — a blocked edit opens OpenCode's own window to allow or deny it; the field we sent was one the host does not have
+- **cost** — `pantheon_cost` in the first answer of a new history says to ask again later, not that the database is unknown
 - **board** — `wait` stops after 10 minutes at most, so a forgotten wait cannot hold a turn
 - **approvals** — approval forms and messages are in English, no longer half in Portuguese
 - **tui** — the cockpit and the sidebar no longer wrap or overlap at 80 and 50 columns

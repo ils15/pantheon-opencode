@@ -11,22 +11,36 @@ import { appendFile, mkdir, readdir, readFile, rename, writeFile } from 'node:fs
 import { join } from 'node:path'
 import { createExecutionReceipt } from '../execution-receipt.ts'
 import { ThemisReflexController } from '../themis-reflex.ts'
+import { type UserLanguage, userLanguage } from '../user-language.ts'
 import { generateMarkdownDocument } from './plan-projection.ts'
+import {
+  buildEvidence,
+  describeGoals,
+  type EvidenceInput,
+  missingForDone,
+  openDependencies,
+  resolveGoalRefs,
+  uncoveredGoals,
+} from './plan-rules.ts'
 import {
   type DeepworkPlan,
   DeepworkPlanSchema,
   type PlanAcceptanceCriterion,
   type PlanAcceptanceKind,
   type PlanDecision,
+  PlanEvidenceSchema,
   type PlanMetadata,
   type PlanRisk,
   type PlanTask,
   type TaskState,
 } from './plan-schema.ts'
+import { planTexts } from './plan-texts.ts'
 
 export interface JournalEvent {
   type:
     | 'plan_created'
+    | 'tasks_added'
+    | 'goals_covered'
     | 'task_started'
     | 'task_finished'
     | 'task_failed'
@@ -129,11 +143,16 @@ export function inferAcceptanceKind(check: string): PlanAcceptanceKind {
  * Resilient to agent variations: owner vs agent, @-prefixes, array of strings for acceptance,
  * choices in decisions, and string phases.
  */
-export function normalizePlanData(data: unknown, fallbackSlug = 'plan'): DeepworkPlan {
+export function normalizePlanData(
+  data: unknown,
+  fallbackSlug = 'plan',
+  language: UserLanguage = 'en',
+): DeepworkPlan {
+  const texts = planTexts(language)
   const obj = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>
   const slug = String(obj.plan_id ?? obj.slug ?? fallbackSlug).trim() || fallbackSlug
   const title = String(obj.title ?? slug).trim() || slug
-  const intent = String(obj.intent ?? '').trim() || 'Plano de deepwork estruturado.'
+  const intent = String(obj.intent ?? '').trim() || texts.defaultIntent
   const done_when = Array.isArray(obj.done_when)
     ? obj.done_when.map((s) => String(s).trim()).filter(Boolean)
     : []
@@ -147,7 +166,7 @@ export function normalizePlanData(data: unknown, fallbackSlug = 'plan'): Deepwor
   const decisions_needed: PlanDecision[] = rawDecisions.map((d: unknown, idx: number) => {
     const dec = (d && typeof d === 'object' ? d : {}) as Record<string, unknown>
     const id = String(dec.id ?? `D${String(idx + 1).padStart(2, '0')}`).trim()
-    const question = String(dec.question ?? dec.title ?? 'Decisão necessária').trim()
+    const question = String(dec.question ?? dec.title ?? texts.defaultDecision).trim()
     const rawOptions = Array.isArray(dec.options)
       ? dec.options
       : typeof dec.options === 'string'
@@ -177,7 +196,7 @@ export function normalizePlanData(data: unknown, fallbackSlug = 'plan'): Deepwor
     const risk = (r && typeof r === 'object' ? r : {}) as Record<string, unknown>
     return {
       id: String(risk.id ?? `R${String(idx + 1).padStart(2, '0')}`).trim(),
-      description: String(risk.description ?? risk.risk ?? '').trim() || 'Risco não especificado',
+      description: String(risk.description ?? risk.risk ?? '').trim() || texts.defaultRisk,
       mitigation: typeof risk.mitigation === 'string' ? risk.mitigation : undefined,
     }
   })
@@ -226,6 +245,8 @@ export function normalizePlanData(data: unknown, fallbackSlug = 'plan'): Deepwor
     const depends_on = Array.isArray(rawDepends)
       ? rawDepends.map((dep) => String(dep).trim()).filter(Boolean)
       : []
+    const rawCovers = Array.isArray(task.covers) ? task.covers : undefined
+    const covers = rawCovers && resolveGoalRefs({ done_when }, rawCovers)
     const parallel_safe = Boolean(task.parallel_safe ?? task.parallelSafe ?? task.parallel)
 
     const rawAcceptance = Array.isArray(task.acceptance)
@@ -267,6 +288,7 @@ export function normalizePlanData(data: unknown, fallbackSlug = 'plan'): Deepwor
         fails_now: typeof acc.fails_now === 'boolean' ? acc.fails_now : true,
         verified: Boolean(acc.verified),
         proof: typeof acc.proof === 'string' ? acc.proof : undefined,
+        evidence: PlanEvidenceSchema.safeParse(acc.evidence).data,
       }
     })
 
@@ -282,6 +304,7 @@ export function normalizePlanData(data: unknown, fallbackSlug = 'plan'): Deepwor
           artifacts: Array.isArray(rawResult.artifacts)
             ? rawResult.artifacts.map((art) => String(art))
             : undefined,
+          evidence: PlanEvidenceSchema.safeParse(rawResult.evidence).data,
         }
       : undefined
 
@@ -294,6 +317,7 @@ export function normalizePlanData(data: unknown, fallbackSlug = 'plan'): Deepwor
       state,
       depends_on,
       parallel_safe,
+      ...(covers === undefined ? {} : { covers }),
       acceptance,
       result,
     }
@@ -308,6 +332,7 @@ export function normalizePlanData(data: unknown, fallbackSlug = 'plan'): Deepwor
     created_at: typeof rawMeta.created_at === 'string' ? rawMeta.created_at : now,
     updated_at: typeof rawMeta.updated_at === 'string' ? rawMeta.updated_at : now,
     version: typeof rawMeta.version === 'number' ? rawMeta.version : 1,
+    ...(rawMeta.goals_need_tasks === true ? { goals_need_tasks: true } : {}),
   }
 
   return computeTaskReadiness({
@@ -343,7 +368,7 @@ export async function readPlan(cwd = process.cwd(), slug: string): Promise<Deepw
   try {
     parsed = JSON.parse(raw)
   } catch (err: unknown) {
-    throw new Error(`Plano '${slug}' em ${path} contém JSON inválido: ${(err as Error).message}`)
+    throw new Error(`Plan '${slug}' in ${path} is not valid JSON: ${(err as Error).message}`)
   }
 
   const result = DeepworkPlanSchema.safeParse(parsed)
@@ -362,7 +387,7 @@ export async function readPlan(cwd = process.cwd(), slug: string): Promise<Deepw
   }
 
   const issues = result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join(', ')
-  throw new Error(`Plano '${slug}' em ${path} falhou na validação de schema: ${issues}`)
+  throw new Error(`Plan '${slug}' in ${path} does not match the plan schema: ${issues}`)
 }
 
 const planLocks = new Map<string, Promise<unknown>>()
@@ -393,7 +418,11 @@ export async function withPlanLock<T>(cwd: string, slug: string, fn: () => Promi
 /**
  * Write the canonical JSON plan atomically and update PLAN.md projection.
  */
-export async function writePlan(cwd = process.cwd(), plan: DeepworkPlan): Promise<void> {
+export async function writePlan(
+  cwd = process.cwd(),
+  plan: DeepworkPlan,
+  language: UserLanguage = userLanguage(),
+): Promise<void> {
   const dir = deepworkPlanDir(cwd, plan.plan_id)
   await mkdir(dir, { recursive: true })
 
@@ -417,7 +446,7 @@ export async function writePlan(cwd = process.cwd(), plan: DeepworkPlan): Promis
   // Projection write for PLAN.md
   const mdPath = deepworkPlanMdPath(cwd, plan.plan_id)
   const mdTmp = `${mdPath}.tmp.${randomSuffix}`
-  const mdContent = generateMarkdownDocument(normalized)
+  const mdContent = generateMarkdownDocument(normalized, language)
   await writeFile(mdTmp, mdContent, 'utf8')
   await rename(mdTmp, mdPath)
 }
@@ -462,7 +491,7 @@ export interface TaskLaunchGuardResult {
  * PR8 fail-closed launch guard: a spec-dependent step must not launch
  * (`pending`/`ready` -> `in_progress`) while plan decisions are pending, or
  * while the spec is empty (plan `done_when` AND the task's acceptance both
- * empty). Pure — the enforcement point is `updateTaskState` below.
+ * empty), while a dependency is open, or while a goal has no task. Pure — the enforcement point is `updateTaskState` below.
  */
 export function evaluateTaskLaunchGuard(plan: DeepworkPlan, taskId: string): TaskLaunchGuardResult {
   const reasons: string[] = []
@@ -479,7 +508,67 @@ export function evaluateTaskLaunchGuard(plan: DeepworkPlan, taskId: string): Tas
   if (plan.done_when.length === 0 && task.acceptance.length === 0) {
     reasons.push('launch guard: spec empty (plan done_when and task acceptance both empty)')
   }
+  const open = openDependencies(plan, task)
+  if (open.length > 0) {
+    reasons.push(`launch guard: ${taskId} depends on ${open.join(', ')}, not done yet`)
+  }
+  const goals = plan.metadata.goals_need_tasks === true ? uncoveredGoals(plan) : []
+  if (goals.length > 0) {
+    reasons.push(
+      `launch guard: goal(s) without a task: ${describeGoals(goals)}. Say which task delivers ` +
+        'each one with `update_task` and `covers`, or add a task with `add_tasks`',
+    )
+  }
   return { ok: reasons.length === 0, reasons }
+}
+
+export interface UpdateTaskOptions extends EvidenceInput {
+  readonly language?: UserLanguage | undefined
+  /** Goals the task delivers; replaces the list it had. */
+  readonly covers?: readonly unknown[] | undefined
+}
+
+/**
+ * Append tasks to an existing plan, for a goal nobody covers or a fix that a
+ * review asked for.
+ */
+export async function addPlanTasks(
+  cwd: string,
+  slug: string,
+  tasks: readonly unknown[],
+  language: UserLanguage = 'en',
+): Promise<{ plan: DeepworkPlan; added: string[] }> {
+  return withPlanLock(cwd, slug, async () => {
+    const plan = await readPlan(cwd, slug)
+    if (!plan) throw new Error(`Deepwork plan "${slug}" not found`)
+    const taken = new Set(plan.tasks.map((task) => task.id))
+    const fresh = normalizePlanData({ done_when: plan.done_when, tasks }, slug).tasks.map(
+      (task) => ({
+        ...task,
+        state: 'pending' as const,
+      }),
+    )
+    for (const [index, task] of fresh.entries()) {
+      const given = (tasks[index] as { id?: unknown } | null)?.id
+      if (given === undefined) {
+        let next = taken.size + 1
+        while (taken.has(`T${String(next).padStart(2, '0')}`)) next++
+        task.id = `T${String(next).padStart(2, '0')}`
+      }
+      if (taken.has(task.id)) throw new Error(`Task "${task.id}" already exists in plan "${slug}"`)
+      taken.add(task.id)
+    }
+    const added = fresh.map((task) => task.id)
+    await writePlan(cwd, { ...plan, tasks: [...plan.tasks, ...fresh] }, language)
+    await appendJournal(cwd, slug, {
+      type: 'tasks_added',
+      timestamp: new Date().toISOString(),
+      payload: { tasks: added },
+    })
+    const next = await readPlan(cwd, slug)
+    if (!next) throw new Error(`Deepwork plan "${slug}" not found`)
+    return { plan: next, added }
+  })
 }
 
 /**
@@ -489,8 +578,9 @@ export async function updateTaskState(
   cwd = process.cwd(),
   slug: string,
   taskId: string,
-  state: TaskState,
+  state: TaskState | undefined,
   result?: { summary?: string; verified_at?: string; artifacts?: string[] },
+  options: UpdateTaskOptions = {},
 ): Promise<DeepworkPlan> {
   return withPlanLock(cwd, slug, async () => {
     const plan = await readPlan(cwd, slug)
@@ -504,12 +594,12 @@ export async function updateTaskState(
       throw new Error(`Task "${taskId}" not found in plan "${slug}"`)
     }
 
-    // PR8 launch guard (fail-closed): launching a spec-dependent step from
-    // `pending`/`ready` is refused while decisions are pending or the spec
-    // is empty. Re-entering `in_progress` from `in_progress` is unaffected.
+    // PR8 launch guard (fail-closed). A task already started, or reopened after
+    // it was done, is not launched again.
     if (
       state === 'in_progress' &&
-      (existingTask.state === 'pending' || existingTask.state === 'ready')
+      existingTask.state !== 'in_progress' &&
+      existingTask.state !== 'done'
     ) {
       const guard = evaluateTaskLaunchGuard(plan, taskId)
       if (!guard.ok) {
@@ -517,26 +607,48 @@ export async function updateTaskState(
       }
     }
 
+    const covers = options.covers && resolveGoalRefs(plan, options.covers)
     const updatedResult = result
       ? { ...(existingTask.result ?? {}), ...result }
       : existingTask.result
 
     const updatedTask: PlanTask = {
       ...existingTask,
-      state,
+      state: state ?? existingTask.state,
+      ...(covers === undefined ? {} : { covers }),
       ...(updatedResult !== undefined ? { result: updatedResult } : {}),
+    }
+
+    if (state === 'done' && existingTask.state !== 'done') {
+      // Without criteria, what the agent says it delivered is the evidence.
+      if (updatedTask.acceptance.length === 0) {
+        updatedTask.result = {
+          ...updatedTask.result,
+          evidence: buildEvidence({
+            ...options,
+            proof: options.proof ?? updatedTask.result?.summary,
+          }),
+        }
+      }
+      const missing = missingForDone(plan, updatedTask)
+      if (missing.length > 0) {
+        throw new Error(
+          `Task "${taskId}" is not done yet: ${missing.join('; ')}. Verify each criterion with ` +
+            '`verify_acceptance` and its evidence; the task is marked done with the last one.',
+        )
+      }
     }
 
     const updatedTasks = [...plan.tasks]
     updatedTasks[taskIndex] = updatedTask
 
     const nextPlan: DeepworkPlan = { ...plan, tasks: updatedTasks }
-    await writePlan(cwd, nextPlan)
+    await writePlan(cwd, nextPlan, options.language)
 
     await appendJournal(cwd, slug, {
-      type: 'task_state_changed',
+      type: state === undefined ? 'goals_covered' : 'task_state_changed',
       timestamp: new Date().toISOString(),
-      payload: { taskId, state, result },
+      payload: { taskId, state, result, ...(covers === undefined ? {} : { covers }) },
     })
 
     return (await readPlan(cwd, slug)) ?? nextPlan
@@ -557,6 +669,7 @@ export async function verifyTaskAcceptance(
   checkIndex: number,
   verified: boolean,
   proof?: string,
+  options: Omit<EvidenceInput, 'proof'> & { readonly language?: UserLanguage | undefined } = {},
 ): Promise<DeepworkPlan> {
   return withPlanLock(cwd, slug, async () => {
     const plan = await readPlan(cwd, slug)
@@ -575,25 +688,32 @@ export async function verifyTaskAcceptance(
       throw new Error(`Acceptance criterion index ${checkIndex} not found in task "${taskId}"`)
     }
 
+    const runsACommand = currentAcc.kind === 'test' || currentAcc.kind === 'command'
+    const evidence = verified
+      ? buildEvidence({ ...options, proof }, runsACommand ? currentAcc.check : undefined)
+      : undefined
     const updatedAcceptance = [...task.acceptance]
-    const resolvedProof = proof ?? currentAcc.proof
+    const resolvedProof =
+      proof ?? (evidence?.command === undefined ? currentAcc.proof : `${evidence.command} → exit 0`)
+    const { evidence: _previous, ...criterion } = currentAcc
     updatedAcceptance[checkIndex] = {
-      ...currentAcc,
+      ...criterion,
       verified,
       ...(resolvedProof !== undefined ? { proof: resolvedProof } : {}),
+      ...(evidence !== undefined ? { evidence } : {}),
     }
 
     const allVerified = updatedAcceptance.every((acc) => acc.verified)
+    const verifiedTask: PlanTask = { ...task, acceptance: updatedAcceptance }
+    if (missingForDone(plan, verifiedTask).length === 0) verifiedTask.state = 'done'
+    // A criterion that stopped passing reopens the task.
+    else if (!verified && task.state === 'done') verifiedTask.state = 'in_progress'
 
     const updatedTasks = [...plan.tasks]
-    updatedTasks[taskIndex] = {
-      ...task,
-      acceptance: updatedAcceptance,
-      state: allVerified ? 'done' : task.state,
-    }
+    updatedTasks[taskIndex] = verifiedTask
 
     const nextPlan: DeepworkPlan = { ...plan, tasks: updatedTasks }
-    await writePlan(cwd, nextPlan)
+    await writePlan(cwd, nextPlan, options.language)
 
     const taskKey = `${slug}:${taskId}`
     const agentId = task.agent ?? 'specialist'
@@ -610,7 +730,7 @@ export async function verifyTaskAcceptance(
             { path: `${slug}/${taskId}#${checkIndex}`, content: resolvedProof ?? 'verified' },
           ],
           testSlice: {
-            command: currentAcc.check,
+            command: evidence?.command ?? currentAcc.check,
             exitCode: 0,
             durationMs: 0,
           },
@@ -638,6 +758,7 @@ export async function verifyTaskAcceptance(
         verified,
         proof,
         allVerified,
+        ...(evidence ? { evidence } : {}),
         ...(receiptId ? { receiptId } : {}),
         ...(reflexAction ? { reflexAction } : {}),
       },
@@ -655,6 +776,7 @@ export async function resolvePlanDecision(
   slug: string,
   decisionId: string,
   chosen: string,
+  language?: UserLanguage,
 ): Promise<DeepworkPlan> {
   return withPlanLock(cwd, slug, async () => {
     const plan = await readPlan(cwd, slug)
@@ -678,7 +800,7 @@ export async function resolvePlanDecision(
     }
 
     const nextPlan: DeepworkPlan = { ...plan, decisions_needed: updatedDecisions }
-    await writePlan(cwd, nextPlan)
+    await writePlan(cwd, nextPlan, language)
 
     await appendJournal(cwd, slug, {
       type: 'decision_resolved',

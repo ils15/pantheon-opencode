@@ -8,12 +8,16 @@
 import { z } from 'zod'
 import { resolveToolCwd } from '../tool-context.ts'
 import type { V2ToolDef, V2ToolResult } from '../tools.ts'
+import { type UserLanguage, userLanguage } from '../user-language.ts'
 import {
   buildApprovalQuestion,
   generateChatProjection,
   generateMermaidDag,
 } from './plan-projection.ts'
+import { describeGoals, missingForDone, uncoveredGoals } from './plan-rules.ts'
+import { planTexts } from './plan-texts.ts'
 import {
+  addPlanTasks,
   appendJournal,
   deepworkPlanJsonPath,
   deepworkPlanMdPath,
@@ -35,6 +39,7 @@ const DeepworkToolInputSchema = z.object({
       'update_task',
       'verify_acceptance',
       'resolve_decision',
+      'add_tasks',
       'list',
       'get_approval_question',
     ])
@@ -50,6 +55,9 @@ const DeepworkToolInputSchema = z.object({
   checkIndex: z.number().int().min(0).optional(),
   verified: z.boolean().optional(),
   proof: z.string().optional(),
+  command: z.string().optional(),
+  exitCode: z.number().int().optional(),
+  covers: z.array(z.union([z.string(), z.number()])).optional(),
   decisionId: z.string().optional(),
   choice: z.string().optional(),
   summary: z.string().optional(),
@@ -58,11 +66,19 @@ const DeepworkToolInputSchema = z.object({
 
 export type DeepworkToolInput = z.infer<typeof DeepworkToolInputSchema>
 
-export function createDeepworkTool(cwd = process.cwd()): V2ToolDef {
+function stringField(context: unknown, key: string): string | undefined {
+  const value = (context as Record<string, unknown> | null | undefined)?.[key]
+  return typeof value === 'string' && value !== '' ? value : undefined
+}
+
+export function createDeepworkTool(
+  cwd = process.cwd(),
+  languageOf: () => UserLanguage = userLanguage,
+): V2ToolDef {
   return {
     name: 'pantheon_deepwork',
     description:
-      'Manage canonical Deepwork plans (.pantheon/deepwork/<slug>/plan.json, journal.ndjson, PLAN.md). Track DAG dependencies, update task states, record fail-first verification receipts, and inspect compact chat projections.',
+      'Manage canonical Deepwork plans (.pantheon/deepwork/<slug>/plan.json, journal.ndjson, PLAN.md). Track DAG dependencies, update task states, verify acceptance criteria with evidence, and inspect compact chat projections. Every `done_when` goal needs a task that covers it before work starts, and a task is done only with its dependencies done and evidence for each criterion.',
     input: {
       type: 'object',
       properties: {
@@ -74,6 +90,7 @@ export function createDeepworkTool(cwd = process.cwd()): V2ToolDef {
             'update_task',
             'verify_acceptance',
             'resolve_decision',
+            'add_tasks',
             'list',
             'get_approval_question',
           ],
@@ -93,7 +110,8 @@ export function createDeepworkTool(cwd = process.cwd()): V2ToolDef {
         },
         tasks: {
           type: 'array',
-          description: 'List of structured tasks with acceptance criteria (for init).',
+          description:
+            'Structured tasks with acceptance criteria (for init and add_tasks). In each, `covers` lists the done_when goals it delivers: G1 is the first one.',
         },
         decisions: {
           type: 'array',
@@ -122,7 +140,17 @@ export function createDeepworkTool(cwd = process.cwd()): V2ToolDef {
         },
         proof: {
           type: 'string',
-          description: 'Evidence snippet, command output, or test receipt.',
+          description: 'What was checked and what came out, when no command proves it.',
+        },
+        command: {
+          type: 'string',
+          description:
+            'The exact command that proves the criterion. Run it first: Pantheon compares it with what it saw run.',
+        },
+        exitCode: { type: 'number', description: 'Exit code of `command`.' },
+        covers: {
+          type: 'array',
+          description: 'For update_task: done_when goals the task delivers (G1, G2…).',
         },
         decisionId: {
           type: 'string',
@@ -147,23 +175,29 @@ export function createDeepworkTool(cwd = process.cwd()): V2ToolDef {
     async execute(input: Record<string, unknown>, context: unknown): Promise<V2ToolResult> {
       const parsed = DeepworkToolInputSchema.parse(input)
       const effectiveCwd = resolveToolCwd(context, cwd)
+      const language = languageOf()
+      const t = planTexts(language)
+      const required = (name: string): Error => new Error(t.paramRequired(name, parsed.action))
+      const evidence = {
+        command: parsed.command,
+        exitCode: parsed.exitCode,
+        agent: stringField(context, 'agent'),
+        sessionID: stringField(context, 'sessionID'),
+        language,
+      }
 
       if (parsed.action === 'list') {
         const plans = await listPlans(effectiveCwd)
         if (plans.length === 0) {
           return {
-            output: 'Nenhum plano de Deepwork encontrado em .pantheon/deepwork/.',
+            output: t.noPlans,
             title: 'Deepwork: List',
           }
         }
-        const lines = [
-          '### Planos de Deepwork Disponíveis:',
-          '| Slug | Título | Progresso | Atualizado em |',
-          '|---|---|---|---|',
-        ]
+        const lines = [`### ${t.plansHeading}`, t.plansTable, '|---|---|---|---|']
         for (const p of plans) {
           lines.push(
-            `| \`${p.slug}\` | ${p.title} | ${p.done_count}/${p.tasks_count} tarefas | ${p.updated_at} |`,
+            `| \`${p.slug}\` | ${p.title} | ${t.planTasks(p.done_count, p.tasks_count)} | ${p.updated_at} |`,
           )
         }
         return {
@@ -174,7 +208,7 @@ export function createDeepworkTool(cwd = process.cwd()): V2ToolDef {
 
       const slug = parsed.slug?.trim()
       if (!slug) {
-        throw new Error(`O parâmetro 'slug' é obrigatório para a ação '${parsed.action}'.`)
+        throw new Error(t.slugRequired(parsed.action))
       }
 
       if (parsed.action === 'init') {
@@ -186,19 +220,24 @@ export function createDeepworkTool(cwd = process.cwd()): V2ToolDef {
             done_when: parsed.done_when,
             decisions_needed: parsed.decisions,
             tasks: parsed.tasks,
+            metadata: { goals_need_tasks: true },
           },
           slug,
+          language,
         )
+        // A new plan starts from what is proven, not from what is claimed.
+        const reopened = initialPlan.tasks.filter(
+          (task) => task.state === 'done' && missingForDone(initialPlan, task).length > 0,
+        )
+        for (const task of reopened) task.state = 'pending'
 
         await withPlanLock(effectiveCwd, slug, async () => {
           const existingPlan = await readPlan(effectiveCwd, slug)
           if (existingPlan && !parsed.force) {
-            const doneCount = existingPlan.tasks.filter((t) => t.state === 'done').length
-            throw new Error(
-              `Plano de Deepwork '${slug}' já existe em .pantheon/deepwork/${slug}/plan.json (${doneCount}/${existingPlan.tasks.length} tarefas concluídas). Use 'status' para inspecionar ou passe force=true explicitamente para sobrescrever.`,
-            )
+            const doneCount = existingPlan.tasks.filter((task) => task.state === 'done').length
+            throw new Error(t.planExists(slug, doneCount, existingPlan.tasks.length))
           }
-          await writePlan(effectiveCwd, initialPlan)
+          await writePlan(effectiveCwd, initialPlan, language)
           await appendJournal(effectiveCwd, slug, {
             type: 'plan_created',
             timestamp: new Date().toISOString(),
@@ -211,15 +250,16 @@ export function createDeepworkTool(cwd = process.cwd()): V2ToolDef {
           })
         })
 
-        const projection = generateChatProjection(initialPlan, effectiveCwd)
-        const approvalQ = buildApprovalQuestion(initialPlan)
+        const projection = generateChatProjection(initialPlan, effectiveCwd, language)
+        const goals = uncoveredGoals(initialPlan)
+        const approvalQ = buildApprovalQuestion(initialPlan, language)
         const todoPayload = {
-          todos: initialPlan.tasks.map((t) => ({
-            content: `[${t.id}] ${t.title}`,
+          todos: initialPlan.tasks.map((task) => ({
+            content: `[${task.id}] ${task.title}`,
             status:
-              t.state === 'done'
+              task.state === 'done'
                 ? 'completed'
-                : t.state === 'in_progress'
+                : task.state === 'in_progress'
                   ? 'in_progress'
                   : 'pending',
           })),
@@ -227,16 +267,20 @@ export function createDeepworkTool(cwd = process.cwd()): V2ToolDef {
 
         return {
           output: [
-            `✅ Plano de Deepwork '${initialPlan.title}' inicializado com sucesso em \`.pantheon/deepwork/${slug}/\`!`,
-            `- 🔗 **Deeplink PLAN.md:** [Abrir PLAN.md](file://${deepworkPlanMdPath(effectiveCwd, slug)})`,
-            `- 🔗 **Deeplink plan.json:** [Abrir plan.json](file://${deepworkPlanJsonPath(effectiveCwd, slug)})`,
+            `✅ ${t.planCreated(initialPlan.title, slug)}`,
+            `- 🔗 [${t.openPlan}](file://${deepworkPlanMdPath(effectiveCwd, slug)})`,
+            `- 🔗 [${t.openJson}](file://${deepworkPlanJsonPath(effectiveCwd, slug)})`,
+            ...(goals.length > 0 ? [`⚠️ ${t.uncoveredAtStart(describeGoals(goals))}`] : []),
+            ...(reopened.length > 0
+              ? [`⚠️ ${t.reopened(reopened.map((task) => task.id).join(', '))}`]
+              : []),
             '',
             projection,
             '',
-            '**TUI Todo Sync:** Espelhe as tarefas chamando `todowrite` com:',
+            t.todoSync,
             `\`\`\`json\n${JSON.stringify(todoPayload, null, 2)}\n\`\`\``,
             '',
-            '**Pergunta de Aprovação Nativa (Gate 1):**',
+            `**${t.approvalQuestion}**`,
             `\`${JSON.stringify(approvalQ)}\``,
           ].join('\n'),
           title: `Deepwork Init: ${slug}`,
@@ -245,20 +289,20 @@ export function createDeepworkTool(cwd = process.cwd()): V2ToolDef {
 
       const currentPlan = await readPlan(effectiveCwd, slug)
       if (!currentPlan) {
-        throw new Error(`Plano de Deepwork '${slug}' não encontrado.`)
+        throw new Error(t.planMissing(slug))
       }
 
       if (parsed.action === 'status') {
-        const projection = generateChatProjection(currentPlan, effectiveCwd)
-        const dag = generateMermaidDag(currentPlan)
+        const projection = generateChatProjection(currentPlan, effectiveCwd, language)
+        const dag = generateMermaidDag(currentPlan, language)
         return {
-          output: [projection, '', '#### Grafo de Dependências (DAG):', dag].join('\n'),
+          output: [projection, '', `#### ${t.dagHeading}`, dag].join('\n'),
           title: `Deepwork Status: ${slug}`,
         }
       }
 
       if (parsed.action === 'get_approval_question') {
-        const q = buildApprovalQuestion(currentPlan)
+        const q = buildApprovalQuestion(currentPlan, language)
         return {
           output: JSON.stringify(q, null, 2),
           title: `Deepwork Approval Question: ${slug}`,
@@ -266,8 +310,8 @@ export function createDeepworkTool(cwd = process.cwd()): V2ToolDef {
       }
 
       if (parsed.action === 'update_task') {
-        if (!parsed.taskId) throw new Error("Parâmetro 'taskId' obrigatório para update_task.")
-        if (!parsed.state) throw new Error("Parâmetro 'state' obrigatório para update_task.")
+        if (!parsed.taskId) throw required('taskId')
+        if (!parsed.state && !parsed.covers) throw required('state')
 
         const resultMeta: { summary?: string } = {}
         if (parsed.summary !== undefined) {
@@ -279,25 +323,25 @@ export function createDeepworkTool(cwd = process.cwd()): V2ToolDef {
           parsed.taskId,
           parsed.state,
           resultMeta,
+          { ...evidence, proof: parsed.proof, covers: parsed.covers },
         )
-        const projection = generateChatProjection(updated, effectiveCwd)
+        const covers = updated.tasks.find((task) => task.id === parsed.taskId)?.covers ?? []
+        const projection = generateChatProjection(updated, effectiveCwd, language)
         return {
           output: [
-            `Tarefa **[${parsed.taskId}]** atualizada para \`${parsed.state}\`.`,
+            ...(parsed.state ? [t.taskUpdated(parsed.taskId, parsed.state)] : []),
+            ...(parsed.covers ? [t.taskCovers(parsed.taskId, covers.join(', '))] : []),
             '',
             projection,
           ].join('\n'),
-          title: `Deepwork Task: ${parsed.taskId} -> ${parsed.state}`,
+          title: `Deepwork Task: ${parsed.taskId} -> ${parsed.state ?? covers.join(', ')}`,
         }
       }
 
       if (parsed.action === 'verify_acceptance') {
-        if (!parsed.taskId)
-          throw new Error("Parâmetro 'taskId' obrigatório para verify_acceptance.")
-        if (parsed.checkIndex === undefined)
-          throw new Error("Parâmetro 'checkIndex' obrigatório para verify_acceptance.")
-        if (parsed.verified === undefined)
-          throw new Error("Parâmetro 'verified' obrigatório para verify_acceptance.")
+        if (!parsed.taskId) throw required('taskId')
+        if (parsed.checkIndex === undefined) throw required('checkIndex')
+        if (parsed.verified === undefined) throw required('verified')
 
         const updated = await verifyTaskAcceptance(
           effectiveCwd,
@@ -306,44 +350,64 @@ export function createDeepworkTool(cwd = process.cwd()): V2ToolDef {
           parsed.checkIndex,
           parsed.verified,
           parsed.proof,
+          evidence,
         )
-        const projection = generateChatProjection(updated, effectiveCwd)
+        const task = updated.tasks.find((item) => item.id === parsed.taskId)
+        const recorded = task?.acceptance[parsed.checkIndex]?.evidence
+        const missing =
+          task && task.state !== 'done' && task.acceptance.every((item) => item.verified)
+            ? missingForDone(updated, task)
+            : []
+        const projection = generateChatProjection(updated, effectiveCwd, language)
         return {
           output: [
-            `Critério de aceite #${parsed.checkIndex} da tarefa **[${parsed.taskId}]** verificado: ${parsed.verified ? '✅ PASS' : '❌ FAIL'}.`,
-            parsed.proof ? `*Evidência/Receipt:* \`${parsed.proof}\`` : '',
+            t.criterionVerified(parsed.checkIndex, parsed.taskId, parsed.verified),
+            ...(recorded
+              ? [
+                  `*${t.evidence} (${recorded.source === 'observed' ? t.observed : t.declared}):* ` +
+                    `\`${recorded.command ?? recorded.note ?? ''}\``,
+                ]
+              : []),
+            ...(missing.length > 0 ? [t.stillOpen(parsed.taskId, missing.join('; '))] : []),
             '',
             projection,
-          ]
-            .filter(Boolean)
-            .join('\n'),
+          ].join('\n'),
           title: `Deepwork Verify: ${parsed.taskId} [${parsed.checkIndex}]`,
         }
       }
 
+      if (parsed.action === 'add_tasks') {
+        if (!parsed.tasks || parsed.tasks.length === 0) throw required('tasks')
+        const { plan, added } = await addPlanTasks(effectiveCwd, slug, parsed.tasks, language)
+        return {
+          output: [
+            t.tasksAdded(added.join(', ')),
+            '',
+            generateChatProjection(plan, effectiveCwd, language),
+          ].join('\n'),
+          title: `Deepwork Add: ${added.join(', ')}`,
+        }
+      }
+
       if (parsed.action === 'resolve_decision') {
-        if (!parsed.decisionId)
-          throw new Error("Parâmetro 'decisionId' obrigatório para resolve_decision.")
-        if (!parsed.choice) throw new Error("Parâmetro 'choice' obrigatório para resolve_decision.")
+        if (!parsed.decisionId) throw required('decisionId')
+        if (!parsed.choice) throw required('choice')
 
         const updated = await resolvePlanDecision(
           effectiveCwd,
           slug,
           parsed.decisionId,
           parsed.choice,
+          language,
         )
-        const projection = generateChatProjection(updated, effectiveCwd)
+        const projection = generateChatProjection(updated, effectiveCwd, language)
         return {
-          output: [
-            `Decisão **[${parsed.decisionId}]** resolvida com a opção: "${parsed.choice}".`,
-            '',
-            projection,
-          ].join('\n'),
+          output: [t.decisionResolved(parsed.decisionId, parsed.choice), '', projection].join('\n'),
           title: `Deepwork Decision: ${parsed.decisionId}`,
         }
       }
 
-      throw new Error(`Ação '${parsed.action}' não reconhecida.`)
+      throw new Error(`Unknown Deepwork action '${parsed.action}'.`)
     },
   }
 }

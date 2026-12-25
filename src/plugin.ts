@@ -268,6 +268,7 @@ import {
 } from './pantheon/model-overrides.ts'
 import type { NativeDecisionRequest } from './pantheon/native-decisions.ts'
 import { buildV2VisionPromptContext, type V2VisionRuntime } from './pantheon/native-vision.ts'
+import { observeShellResult } from './pantheon/observed-commands.ts'
 import { buildPlaybookContextBlock } from './pantheon/playbook-loop.ts'
 import {
   createProjectAgentTargetPredicate,
@@ -277,6 +278,8 @@ import { buildPrefixCachedPrompt } from './pantheon/prompt-cache-order.ts'
 import { evaluateReproductionGate } from './pantheon/reproduction-gate.ts'
 import { rolePermissionRules } from './pantheon/role-permissions.ts'
 import { createV2ShellHooks, type V2ShellRunner } from './pantheon/shell-hooks.ts'
+import { assertRoleShellCall } from './pantheon/shell-role-guard.ts'
+import { appendResultNotice, createShellTreeWatch } from './pantheon/shell-tree-watch.ts'
 import { checkShellWriteLease } from './pantheon/shell-write-guard.ts'
 import { extractSkillMetadata, scanInstalledSkills } from './pantheon/skill-search-tool.ts'
 import {
@@ -3178,6 +3181,13 @@ async function registerV2ToolHooks(
   // two registration paths stay consistent.
   const resolveGuardPath = createGuardPathResolver(host.location?.directory || process.cwd())
 
+  const roleEditGate = createEditPermissionGate(
+    typeof host.permission?.assert === 'function'
+      ? host.permission.assert.bind(host.permission)
+      : undefined,
+  )
+  const shellTreeWatch = createShellTreeWatch()
+
   let registered = false
   let beforeRegistered = false
 
@@ -3317,7 +3327,7 @@ async function registerV2ToolHooks(
             // back as `fallthrough` and the existing `question` handoff below
             // runs unchanged. Only an explicit affirmative answer approves.
             const gFormResult =
-              gSessionID !== '' && gHash !== ''
+              gSessionID !== '' && gSessionID === ownSessionID && gHash !== ''
                 ? await requestApprovalViaForm(host, {
                     sessionID: gSessionID,
                     actionHash: gHash,
@@ -3330,11 +3340,17 @@ async function registerV2ToolHooks(
                       : {}),
                   })
                 : undefined
-            if (gFormResult !== undefined && gFormResult.fallthrough === false) {
+            // Nobody answered the window in time: ask in the conversation instead.
+            if (
+              gFormResult !== undefined &&
+              gFormResult.fallthrough === false &&
+              gFormResult.decision !== 'timeout'
+            ) {
               if (!isApprovedFormDecision(gFormResult)) {
                 throw new Error(
-                  `[guardrail] approval was not granted in the host form ` +
-                    `(${gFormResult.decision}): ${guardrailVerdict.message ?? 'edit blocked'}`,
+                  `[guardrail] the user did not allow this edit (${gFormResult.decision}): ` +
+                    `${guardrailVerdict.pattern} in "${guardrailVerdict.targetPath}". Do not ask again ` +
+                    'or work around it: fix the violation in the code, or leave it and say so.',
                 )
               }
               const resolved = resolveApprovalAnswer(gSessionID, gHash)
@@ -3387,11 +3403,33 @@ async function registerV2ToolHooks(
             typeof rawCommand === 'string' ? rawCommand : '',
           )
           if (shellDenial !== undefined) throw new Error(shellDenial)
+          const shellAgent = normalizeDelegationAgent(agent) ?? ''
+          const shellCall = (event ?? {}) as { id?: unknown; messageID?: unknown }
+          const shellRoot = activeHostWorkspaceDir ?? process.cwd()
+          await assertRoleShellCall({
+            agent: shellAgent,
+            command: typeof rawCommand === 'string' ? rawCommand : '',
+            workdir: shellArgs.workdir,
+            baseDir: shellRoot,
+            context: {
+              sessionID: input.sessionID,
+              messageID: shellCall.messageID,
+              id: shellCall.id,
+              agent,
+            },
+            gate: roleEditGate,
+          })
           if (typeof rawCommand === 'string' && rawCommand.trim() !== '') {
             const shellLeaseVerdict = checkShellWriteLease(input.sessionID, rawCommand)
             if (!shellLeaseVerdict.allowed) {
               throw new Error(shellLeaseVerdict.reason ?? 'File lease violation')
             }
+            await shellTreeWatch.before({
+              callID: typeof shellCall.id === 'string' ? shellCall.id : '',
+              sessionID: input.sessionID,
+              agent: shellAgent,
+              rootDir: shellRoot,
+            })
           }
         }
         const boundedReadOrigin = boundedReadOrigins?.capture(event)
@@ -3472,7 +3510,7 @@ async function registerV2ToolHooks(
               // below byte-for-byte. Never echo the tool input (may hold the
               // flagged secret); only the tool name and risk score are shown.
               const j1FormResult =
-                sessionID !== ''
+                sessionID !== '' && sessionID === ownSessionID
                   ? await requestApprovalViaForm(host, {
                       sessionID,
                       actionHash: inputHash,
@@ -3486,7 +3524,11 @@ async function registerV2ToolHooks(
                       ...(typeof enforceEvent.tool === 'string' ? { tool: enforceEvent.tool } : {}),
                     })
                   : undefined
-              if (j1FormResult !== undefined && j1FormResult.fallthrough === false) {
+              if (
+                j1FormResult !== undefined &&
+                j1FormResult.fallthrough === false &&
+                j1FormResult.decision !== 'timeout'
+              ) {
                 if (isApprovedFormDecision(j1FormResult)) {
                   const resolved = resolveApprovalAnswer(sessionID, inputHash)
                   if (resolved.allowed) {
@@ -3621,7 +3663,16 @@ async function registerV2ToolHooks(
         } catch {
           // The minter is best-effort; a parse failure just means no approval (fail-closed).
         }
+        observeShellResult(event)
         await v2ExecuteAfter(event)
+        const finished = (event ?? {}) as { id?: unknown; sessionID?: unknown }
+        if (typeof finished.id === 'string' && typeof finished.sessionID === 'string') {
+          const notice = await shellTreeWatch.after({
+            callID: finished.id,
+            sessionID: finished.sessionID,
+          })
+          if (notice !== undefined) appendResultNotice(event, notice)
+        }
         // Formatter + delegation audit STOP (#266). Awaited for the same
         // reason V1 awaits it: the log record should exist before the tool
         // result is surfaced. Failures are swallowed inside the module.

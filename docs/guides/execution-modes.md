@@ -68,9 +68,9 @@ For multi-phase tasks spanning 10+ turns or multiple sessions:
 - **Dependency DAG:** automatically projects task dependencies into live Mermaid diagrams
   (`flowchart LR`) inside `PLAN.md` and chat status.
 - **Fail-first acceptance:** every task defines concrete acceptance criteria
-  (`kind: test|command|file|manual`, `fails_now: true`) verified with cryptographic receipts.
+  (`kind: test|command|file|manual`, `fails_now: true`) recorded with the command that proves them. A task is done only with that evidence and its dependencies done, and no task starts while a `done_when` goal has none.
 - **Tool automation (`pantheon_deepwork`):** structured tool for `init`, `status`,
-  `update_task`, `verify_acceptance`, and `resolve_decision`. Resiliently normalizes complex
+  `update_task`, `verify_acceptance`, `resolve_decision`, and `add_tasks`. Resiliently normalizes complex
   multi-decision plans, single-option constraints, string criteria, and agent aliases with atomic file locking.
 - **Resumability:** checkpoints persisted to `.pantheon/deepwork/<slug>/`. Resume anytime
   with `/pantheon-deepwork --resume <slug>`.

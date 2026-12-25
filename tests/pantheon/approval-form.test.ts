@@ -369,3 +369,25 @@ test('PANTHEON_NON_INTERACTIVE skips ctx.session.form polling and fails closed w
     else process.env.PANTHEON_NON_INTERACTIVE = previous
   }
 })
+
+test('the choice is a string field with options, in the chosen language', async () => {
+  for (const [language, allow] of [
+    ['en', 'Allow this once'],
+    ['pt-BR', 'Autorizar esta vez'],
+  ] as const) {
+    let field: Recorded = {}
+    const host = formHost({
+      create: (input) => {
+        field = (input.fields as [Recorded])[0]
+        return { id: 'frm_lang' }
+      },
+      get: () => ({ state: { status: 'answered', answer: { decision: 'approve' } } }),
+    })
+    const result = await requestApprovalViaForm(host, { ...REQUEST, language })
+    assert.equal(isApprovedFormDecision(result), true)
+    assert.equal(field.type, 'string', 'the host has no `select` type')
+    assert.equal(field.custom, false)
+    const [first] = field.options as Array<{ label: string }>
+    assert.equal(first?.label, allow)
+  }
+})
