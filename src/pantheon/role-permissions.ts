@@ -40,6 +40,31 @@ const NOTES: Readonly<Record<string, readonly string[]>> = {
   iris: ['.pantheon/*', 'docs/adr/*'],
 }
 
+/**
+ * Commands that only read or print. An agent held to a few programs still pipes
+ * them (`git log | head`) and builds messages with `$(cat <<EOF …)`. Host 2.6.7
+ * lets these through by itself; older ones need the rule. A redirect to a file
+ * is checked apart, in shell-role-guard.ts.
+ */
+const READING_COMMANDS = [
+  'cat',
+  'cd',
+  'cut',
+  'date',
+  'echo',
+  'grep',
+  'head',
+  'jq',
+  'ls',
+  'printf',
+  'sort',
+  'tail',
+  'tr',
+  'true',
+  'uniq',
+  'wc',
+] as const
+
 /** Agents whose prompt uses the host's image and video tools. */
 const MEDIA_AGENTS: ReadonlySet<string> = new Set(['zeus', 'aphrodite'])
 const MEDIA_ACTIONS = ['generate_image', 'generate_video'] as const
@@ -99,7 +124,21 @@ export function rolePermissionRules(id: string, permission: unknown): HostPermis
       }
       continue
     }
-    if (name !== 'task' || value === null || typeof value !== 'object') continue
+    if (value === null || typeof value !== 'object') continue
+    if (name === 'shell') {
+      // Only the listed commands. The host checks each command of a compound
+      // line on its own, so `git status && node x` is refused for `node x`.
+      rules.push({ action, resource: '*', effect: 'deny' })
+      for (const [pattern, effect] of Object.entries(value)) {
+        if (effect === 'allow') rules.push({ action, resource: pattern, effect })
+      }
+      for (const command of READING_COMMANDS) {
+        rules.push({ action, resource: command, effect: 'allow' })
+        rules.push({ action, resource: `${command} *`, effect: 'allow' })
+      }
+      continue
+    }
+    if (name !== 'task') continue
     const targets = value as Record<string, unknown>
     if (targets['*'] === 'deny') rules.push({ action, resource: '*', effect: 'deny' })
     for (const [target, effect] of Object.entries(targets)) {

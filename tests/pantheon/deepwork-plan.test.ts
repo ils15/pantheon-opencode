@@ -148,7 +148,7 @@ describe('Dependency DAG & Task Readiness', () => {
 describe('Projections (Markdown & Mermaid)', () => {
   it('generates a compact chat projection with decisions first', () => {
     const plan = samplePlan()
-    const chat = generateChatProjection(plan)
+    const chat = generateChatProjection(plan, process.cwd(), 'pt-BR')
     const lines = chat.split('\n')
 
     assert.ok(lines.length <= 15, `chat projection should be <= 15 lines, got ${lines.length}`)
@@ -173,7 +173,7 @@ describe('Projections (Markdown & Mermaid)', () => {
 
   it('generates markdown document strictly without HTML tags', () => {
     const plan = samplePlan()
-    const md = generateMarkdownDocument(plan)
+    const md = generateMarkdownDocument(plan, 'pt-BR')
 
     assert.match(md, /# Deepwork: Migração de Autenticação para JWT/)
     assert.match(md, /## 1\. Intenção & Objetivos/)
@@ -185,11 +185,11 @@ describe('Projections (Markdown & Mermaid)', () => {
 
   it('builds native OpenCode question payloads for approval and decisions', () => {
     const plan = samplePlan()
-    const approval = buildApprovalQuestion(plan)
+    const approval = buildApprovalQuestion(plan, 'pt-BR')
     assert.match(approval.question, /Deseja aprovar o plano/)
     assert.equal(approval.options[0].startsWith('(Recomendado)'), true)
 
-    const decision = buildDecisionQuestion(plan.decisions_needed[0])
+    const decision = buildDecisionQuestion(plan.decisions_needed[0], 'pt-BR')
     assert.match(decision.question, /Decisão necessária \[D01\]/)
     assert.equal(decision.options.length, 3)
   })
@@ -297,7 +297,7 @@ describe('pantheon_deepwork Tool execution', () => {
   it('executes init, status, update_task, and verify_acceptance via tool', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pantheon-deepwork-test-'))
     try {
-      const tool = createDeepworkTool(dir)
+      const tool = createDeepworkTool(dir, () => 'pt-BR')
       const context = { directory: dir }
 
       // Init
@@ -399,7 +399,7 @@ describe('pantheon_deepwork Tool execution', () => {
   it('prevents data loss and ENOENT during concurrent resolve_decision calls', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'deepwork-concurrency-'))
     try {
-      const tool = createDeepworkTool(dir)
+      const tool = createDeepworkTool(dir, () => 'pt-BR')
       const slug = 'concurrent-decisions'
       const decisions = Array.from({ length: 6 }, (_, i) => ({
         id: `D0${i + 1}`,
@@ -455,7 +455,7 @@ describe('pantheon_deepwork Tool execution', () => {
     const dir = mkdtempSync(join(tmpdir(), 'deepwork-workspace-'))
     try {
       // Injected workspace directory (like host.location?.directory)
-      const tool = createDeepworkTool(dir)
+      const tool = createDeepworkTool(dir, () => 'pt-BR')
       const slug = 'workspace-plan'
 
       const initResult = await tool.execute(
@@ -481,7 +481,7 @@ describe('pantheon_deepwork Tool execution', () => {
   it('handles multi-decision plans, single-option decisions, string acceptance criteria, and owner aliases', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'deepwork-multi-dec-'))
     try {
-      const tool = createDeepworkTool(dir)
+      const tool = createDeepworkTool(dir, () => 'pt-BR')
       const slug = 'webhook-dispatcher-test'
 
       // Blueprint-like payload: 9 decisions (one with single option), string criteria, owner with @

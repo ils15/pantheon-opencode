@@ -29,64 +29,65 @@ Quando uma tarefa de Deepwork é iniciada pelo comando `/pantheon-deepwork` ou p
 
 ### O `plan.json` (A Verdade Estruturada)
 
+Uma tarefa é escrita assim:
+
 ```json
 {
-  "plan_id": "PLAN_001_csv-export",
-  "created_at": "2026-11-13T10:00:00Z",
+  "plan_id": "csv-export",
+  "title": "Exportação em CSV",
   "intent": "Adicionar exportação assíncrona de relatórios para CSV no painel",
-  "tier": "lite",
   "done_when": [
-    "npm test tests/metrics-export.test.ts retorna 0",
-    "Endpoint GET /api/reports/csv responde com Content-Type text/csv"
+    "O teste da exportação passa",
+    "O painel tem um botão de exportar"
   ],
   "tasks": [
     {
-      "id": "T1",
-      "title": "Escrever testes de contrato do streaming CSV",
-      "specialist": "@brontes",
-      "touches": ["tests/metrics-export.test.ts"],
+      "id": "T01",
+      "title": "Rota de streaming do CSV",
+      "agent": "brontes",
+      "covers": ["G1"],
       "depends_on": [],
       "parallel_safe": true,
-      "gate": "test",
-      "state": "pending",
       "acceptance": [
-        { "check": "npm test tests/metrics-export.test.ts", "fails_now": true }
+        { "kind": "test", "check": "node --test tests/metrics-api.test.mjs", "fails_now": true }
       ]
     },
     {
-      "id": "T2",
-      "title": "Implementar gerador de stream de CSV",
-      "specialist": "@brontes",
-      "touches": ["src/api/reports.ts"],
-      "depends_on": ["T1"],
-      "parallel_safe": false,
-      "gate": "typecheck",
-      "state": "pending"
-    },
-    {
-      "id": "T3",
-      "title": "Adicionar botão de exportação e feedback na UI",
-      "specialist": "@aphrodite",
-      "touches": ["src/components/ReportView.tsx"],
-      "depends_on": ["T2"],
-      "parallel_safe": false,
-      "gate": "lint",
-      "state": "pending"
+      "id": "T02",
+      "title": "Botão de exportar com estado de carregamento",
+      "agent": "aphrodite",
+      "covers": ["G2"],
+      "depends_on": ["T01"],
+      "acceptance": [{ "kind": "test", "check": "npm test", "fails_now": true }]
     }
-  ],
-  "decisions_needed": [
-    {
-      "id": "D1",
-      "question": "Formato de codificação do arquivo CSV:",
-      "options": ["(Recomendado) UTF-8 com BOM (compatível com Excel)", "UTF-8 puro"],
-      "blocks": ["T2"]
-    }
-  ],
-  "risks": [
-    { "what": "Exaustão de memória em relatórios gigantes", "mitigation": "Streaming por chunks" }
   ]
 }
 ```
+
+### Todo objetivo precisa de uma tarefa
+
+`covers` lista os objetivos do `done_when` que a tarefa entrega: `G1` é o
+primeiro. Um objetivo que nenhuma tarefa cobre aparece no plano, e **nenhuma
+tarefa começa enquanto houver objetivo sem tarefa**. Defina no `init`, ou depois
+com `update_task` e `covers`, ou inclua uma tarefa com `add_tasks`. Um plano de
+uma tarefa só não precisa de `covers`.
+
+### Concluir exige prova
+
+Uma tarefa fica concluída quando as tarefas de que ela depende estão concluídas e
+cada critério de aceite tem evidência. O `verify_acceptance` registra, e o
+`PLAN.md` mostra o comando, o código de saída, a hora, o agente que rodou e de
+onde veio a evidência:
+
+- **vista pelo Pantheon:** o plugin viu esse mesmo comando terminar com código 0.
+- **declarada pelo agente:** o agente diz que sim, e ninguém mais viu.
+
+Se o Pantheon viu o comando falhar, o critério não passa, diga o agente o que
+disser. Uma tarefa sem critérios precisa de um `summary` do que foi entregue.
+Planos de antes da 2.13 continuam abrindo, seguem sem `covers` e mostram as
+tarefas concluídas sem registro como **sem evidência**.
+
+O plano e as mensagens seguem o idioma escolhido nas configurações do Pantheon.
 
 ---
 

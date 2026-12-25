@@ -56,6 +56,7 @@ import {
   restoreGitCheckpoint,
   stripPantheonFromTree,
 } from './git-checkpoint.ts'
+import { type EvidenceSource, findObservedCommand } from './observed-commands.ts'
 import { findOwnedFilesOverlap } from './owned-patterns.ts'
 import {
   buildDependencyGraph,
@@ -121,6 +122,10 @@ export interface StepLedgerEntry {
   lastVerifiedAt: number | null
   verificationCommand?: string
   verificationExitCode?: number
+  /** `observed` when the plugin saw that command end; `declared` is the agent's word. */
+  verificationEvidence?: EvidenceSource
+  /** Agent that ran (observed) or reported (declared) the verification. */
+  verifiedBy?: string
   /** Number of `record_verification` calls (success and failure) for this step. */
   verificationAttempts?: number
   /**
@@ -622,6 +627,28 @@ export function canTransitionStepToDone(step: StepLedgerEntry): {
     }
   }
   return { allowed: true }
+}
+
+/**
+ * How `command` ended. What the plugin saw wins over the exit code the agent
+ * passes; without either, the command counts as failed.
+ */
+function commandOutcome(
+  command: string,
+  input: Readonly<Record<string, unknown>>,
+  context: unknown,
+): { exitCode: number; evidence: EvidenceSource; agent?: string } {
+  const caller = (context ?? {}) as { sessionID?: unknown; agent?: unknown }
+  const run = findObservedCommand(
+    command,
+    typeof caller.sessionID === 'string' ? caller.sessionID : undefined,
+  )
+  const agent = run?.agent ?? (typeof caller.agent === 'string' ? caller.agent : undefined)
+  return {
+    exitCode: run?.exitCode ?? (typeof input.exitCode === 'number' ? input.exitCode : 1),
+    evidence: run === undefined ? 'declared' : 'observed',
+    ...(agent === undefined ? {} : { agent }),
+  }
 }
 
 function jsonResult(payload: unknown): PantheonToolResult {
@@ -1866,7 +1893,7 @@ export function createStepLedgerTool(
 
         if (action === 'record_reproduction') {
           const command = typeof input.command === 'string' ? input.command.trim() : ''
-          const exitCode = typeof input.exitCode === 'number' ? input.exitCode : 1
+          const { exitCode } = commandOutcome(command, input, context)
           if (!command) return jsonResult({ ok: false, error: 'command is required' })
           if (exitCode === 0) {
             return jsonResult({
@@ -2069,7 +2096,7 @@ export function createStepLedgerTool(
 
         if (action === 'record_verification') {
           const command = typeof input.command === 'string' ? input.command.trim() : ''
-          const exitCode = typeof input.exitCode === 'number' ? input.exitCode : 1
+          const { exitCode, evidence, agent: verifiedBy } = commandOutcome(command, input, context)
           const durationMs = typeof input.durationMs === 'number' ? input.durationMs : 0
           if (!command) return jsonResult({ ok: false, error: 'command is required' })
 
@@ -2078,6 +2105,9 @@ export function createStepLedgerTool(
             if (!entry) return { kind: 'missing' as const }
             entry.verificationCommand = command
             entry.verificationExitCode = exitCode
+            entry.verificationEvidence = evidence
+            if (verifiedBy === undefined) delete entry.verifiedBy
+            else entry.verifiedBy = verifiedBy
             entry.lastVerifiedAt = now
             entry.verificationAttempts = (entry.verificationAttempts ?? 0) + 1
             if (exitCode !== 0) {
