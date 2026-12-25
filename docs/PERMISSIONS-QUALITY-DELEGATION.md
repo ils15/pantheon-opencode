@@ -253,7 +253,7 @@ Measured, per top-level block, by searching [`src/`](https://github.com/ils15/pa
 | `permission.task:` | **Read at runtime**, by the advisory local decision router ([`src/pantheon/local-orchestration.ts:115`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/local-orchestration.ts#L115), applied at `:280`). The plugin's enforcement matrix is code, not this file |
 | `fallback_chains:` | **No code reader.** Prompt text ([`src/instructions/zeus-timeout-retry.instructions.md:31`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/zeus-timeout-retry.instructions.md#L31)) plus one shape assertion ([`tests/agent-instruction-routing.test.mjs:146`](https://github.com/ils15/pantheon-opencode/blob/main/tests/agent-instruction-routing.test.mjs#L146)) |
 | `auto_continue:` | **Removed** — no consumer. OpenCode's `/goal` continues a session |
-| `background_job_board:` | **Removed** — no consumer; board values are hard-coded in `src/pantheon/shared-board.ts` |
+| `background_job_board:` | **Removed** — no consumer. The limit on parallel workers is an environment variable ([§3.1](#31-two-mechanisms-and-what-each-is-for)) |
 | `background_delegation:` | Comment references only, plus parity tests on `read_only_agents` and `retry_count` |
 | `handoffs:` | Read by the validator, for referential integrity only |
 | `delegation:`, `intent_gate:`, `todo_enforcer:`, `hashline:`, `full_auto:` | **Deleted** — no consumer in `src/`, `scripts/` or `tests/`. The validator's only read (`delegation.zeus`, check G5b) duplicated its own G5c check and was removed with the block |
@@ -272,12 +272,6 @@ nothing: the enforced matrix is `src/pantheon/delegation-policy.ts` and
 `src/pantheon/delegation-enforce.ts`. A second loader,
 `loadRoutingPermissionTask`, was uncalled and has been removed; the advisory
 router is the only reader of this block.
-
-**`background_job_board:` was decorative; its values live in code.**
-The YAML block declared `max_concurrent_per_agent: 3`, a signal directory and
-a persistence path, identical to the hard-coded values in the shared-board
-factory ([`src/pantheon/shared-board.ts:24`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/shared-board.ts#L24)–`34`).
-The block was removed; changing the code is the only way to change the board.
 
 **Only one function reads `presets.<n>.agents.<a>.model`.**
 The live reader is `applyPreset` ([`src/pantheon/presets.mjs:411`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/presets.mjs#L411)), which walks
@@ -572,37 +566,37 @@ host notifies the parent when the child goes idle, so there is no synchronous
 dispatch to prefer. Keep an explicit conversation checklist when no
 todo-write tool is exposed, and do not claim native todos were updated.
 
-**The background job board.** A pure-TypeScript state machine
-([`src/pantheon/background-job-board.ts:26`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/background-job-board.ts#L26)) with states
-`running → completed | error | cancelled → reconciled` and a restricted transition
-table ([`src/pantheon/background-job-board.ts:47`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/background-job-board.ts#L47)). **This mechanism does not
-delegate anything.** It is a bookkeeping mirror, plus a concurrency counter. Its one
-runtime entry point is a best-effort post-hoc mirror of a native dispatch
-([`src/plugins/pantheon-hooks.ts:798`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugins/pantheon-hooks.ts#L798)), and what the mirror is for is stated in the
-source: so the finalize path writes a terminal report and the TUI tracks the child
-end-to-end.
+**The active-worker registry.** Every dispatch takes a slot before it starts and
+gives it back when it ends ([`src/pantheon/active-workers.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/active-workers.ts)).
+This covers the native `subagent` call and the two ledger actions `execute_step`
+and `spawn_ephemeral`, so the limits below hold across all of them.
 
-Three consequences a planner needs:
+| Limit | Default | Refusal |
+|---|---|---|
+| Workers running at once, per conversation | 4 (`PANTHEON_MAX_WORKERS`) | `worker_limit`, with who is running |
+| Depth | 1, fixed | `worker_depth` |
+| Cost per conversation | none (`PANTHEON_MAX_MISSION_COST_USD`) | `worker_cost_limit`, with what was spent |
+| Owner per file | one worker | `owned_files_taken`, with the files and their owner |
 
-1. **The board cannot start work.** There is no dispatch path through it. Planning a
-   workflow "on the board" means planning on a mechanism that only observes.
-2. **The board's only admission control is concurrency** — a running-count cap per
-   agent ([`src/pantheon/background-job-board.ts:507`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/background-job-board.ts#L507)), not a permissions check.
-3. **Its mirror failure is silent by design.** The mirror is fire-and-forget and its
-   rejection handler is an empty catch ([`src/plugins/pantheon-hooks.ts:804`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugins/pantheon-hooks.ts#L804)). When
-   the cap is reached the mirror throws and the catch discards it: the delegation
-   still runs, and the job simply never appears on the board. Verified: the cap
-   check is at [`src/pantheon/background-job-board.ts:259`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/background-job-board.ts#L259), reached only from the
-   mirror.
+A refused step keeps its place in the ledger and starts on the next try. The
+step shows the reason in the terminal and Desktop cockpits. When the host
+reports no cost, the cost is unknown and the ceiling does not act.
 
-The board methods are internal APIs, not root tools. `waitForTerminal`,
-`markReconciled` and `formatForPrompt` have callers in tests and historical
-instructions, but that does not make them callable by Zeus. The reported Beta 10
-root inventory exposed no board tool; instructions must not ask Zeus to call
-`registerLaunch`, `markReconciled`, `recoverRunningJobs` or `formatForPrompt`.
-No board-based tracking or crash-recovery guarantee is available to the root
-orchestrator. The host child-session lifecycle and internal board mirror are
-separate mechanisms.
+**File ownership.** `ownedFiles` and `forbiddenFiles` on a step bind its worker
+before the first prompt and end with it. An entry is a file, a folder or a glob.
+The edit tools and the shell guard refuse a write outside them. The system temp
+folder stays open to every worker. Native subagents declare no files, so they are
+counted but not confined. The shell guard reads redirections and common commands
+such as `sed -i`, `cp`, `mv` and `rm`; a script that writes files on its own is
+not caught.
+
+**The watchdog.** A worker whose session shows no activity for 5 minutes, or 15
+while a tool runs, raises an alert for Zeus on the board and in the cockpit. So
+does one the model provider is refusing. Alerts are spaced out and stop after
+three ([`src/pantheon/worker-watchdog.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/worker-watchdog.ts)).
+
+The registry lives in memory. After a restart it starts empty, and work that was
+running is not resumed.
 
 ### 3.2 Who may delegate to whom
 
@@ -619,15 +613,9 @@ The runtime matrix is a hard-coded two-line function, not a table read from
 the option that supplies the globs ([`src/plugin.ts:101`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L101)), so the glob check
 short-circuits on its fail-open branch ([`src/pantheon/permission-globs.ts:60`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/permission-globs.ts#L60)).
 
-**Where the two execution paths stand.** The native path and the board path do not
-share a permission source. The native path consults the runtime matrix; the board path
-consults a concurrency count. They produce the same answer today — but only because
-the orchestrator is the only caller either admits, and because the matrix allows the
-orchestrator anything. **A caller that could reach the board without going through the
-native path would face a concurrency cap and no permission check at all.** This is the
-disagreement worth knowing about: the routing matrix is enforced by exactly one of the
-two paths, and that path is the one that depends on the host supporting native
-delegation.
+**The ledger path checks the same matrix.** `execute_step` and `spawn_ephemeral`
+create the child session themselves, so the host's permission hook never sees
+them. They run the matrix on their own before taking a slot.
 
 ### 3.3 The fallback chain
 
@@ -852,66 +840,6 @@ that a read-only agent cannot delegate does not depend on that matrix: Apollo is
 the only read-only agent today, and `task` is in its blocked-tool list, so the
 read-only guard enforces it even when the matrix is unavailable.
 
-#### The board: available on V1, absent on V2
-
-This is the part with no existing documentation, and the part whose absence is now
-**announced** rather than silent — in `doctor`.
-
-**On the V2 contract there is no board.** Not "a reduced board" — the state machine,
-the store and the client it needs are all reachable only from the V1 plugin, which
-the V2 contract does not register. The adapter lists `board-transitions` as absent
-for exactly this reason: the board's writers need a store and a client that the V2
-plugin context does not expose ([`src/pantheon/unsupported.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/unsupported.mjs)). The four
-`goal_create`/`goal_get`/`goal_update`/`goal_done` tools are a separate,
-file-backed surface (`<workdir>/.pantheon/goals`) and remain registered on V2.
-
-**The board is still inert.** It has no writer: the transitions below are
-driven from V1's event hook and from `pantheon-hooks.ts`, neither of which a
-V2-only install loads, and the reduction is declared as `board-transitions`.
-
-| Board capability | V1 contract | V2 contract |
-|---|---|---|
-| Dispatch mirrored onto the board | Yes | No |
-| Terminal audit log | Yes | No |
-| Periodic pruning of old jobs | Yes | No |
-| Restart handling for persisted `running` records (marks errored; does not resume work) | Yes | No |
-| `markReconciled` / `formatForPrompt` / `waitForTerminal` | Internal API; no root-callable tool observed | Not applicable to the V2 plugin state described above |
-
-**Planning against the board on the V2 contract still produces no error and no failed
-dispatch** — the work runs, because the work runs on the native engine, and the
-board-shaped bookkeeping simply does not happen. A workflow whose step is "register the
-job, then poll the board for completion" still hangs on the poll with a job that was
-never registered.
-
-What changed is the **notice**, not the capability. `doctor` states the reduction
-instead of leaving a planner to infer it from silence: a standing health finding,
-section H4, at `warn` level when the V2 generation is registered
-(`scripts/doctor.mjs`). It never changes the exit code: a V2 install is a supported
-configuration, not a broken one.
-
-`doctor` reads the same frozen seed the plugin builds its live list from
-([`src/pantheon/unsupported.mjs:55`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/unsupported.mjs#L55)), so the report cannot state a reduction
-the plugin does not, or miss one it does. The notice does not help a workflow
-*mid-flight*: it arrives before you depend on the board, not when a dispatch goes
-unrecorded.
-
-Two V1-specific behaviours worth stating conditionally as well, since both are
-recorded as observations of specific host builds rather than as guarantees:
-
-- **Restart handling (not job recovery).** On restart, jobs left in `running` are marked errored
-  ([`src/plugin.ts:55`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts#L55)). Old jobs are not resumed and child work is not restarted.
-  The persisted reports remain historical records. See
-  [INSTALLATION](INSTALLATION.md).
-- **Background completion observability.** The finalize path is driven by an idle
-  event plus a periodic scan. Whether a background child's completion is observable
-  at all is recorded in the source as host-build-dependent
-  ([`src/plugins/pantheon-hooks.ts:1359`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugins/pantheon-hooks.ts#L1359)). Plan completion detection on the idle path
-  and treat an absent completion as possible.
-
-**The reader's rule:** before planning on the job board, on goal tools, or on any
-caller/target restriction, establish which contract the target install resolved. All
-three are safe on V1; none of the three is available on V2.
-
 ### 3.6 Proportionality and overhead evaluation
 
 For a clear, bounded, reversible, low-uncertainty, non-sensitive task, route to one
@@ -943,14 +871,11 @@ layers themselves are described in section 2.
 | Disagreement | Consequence |
 |---|---|
 | `routing.yml` global `permission.task` vs per-agent frontmatter | The YAML reads as a global default but is decorative; neither reaches a config file unless you write it there. |
-| `routing.yml` board settings vs the shared-board factory | Same values, two sources; editing the YAML no-ops. |
 | `routing.yml` timeouts vs the instructions timeout table | Two independent sources; the instructions table is what the model sees. |
 | `permission:` vs `tools:` | Two mechanisms, no validator comparing them, different failure modes. |
 | Frontmatter `permission:` vs the plugin's guards | The frontmatter block is intent; only the guards in [§2.4](#24-layer-3-the-plugins-runtime-guards) and your own config refuse a call. |
 | A V1 `permission` object vs the 2.x `permissions` array | The host reads `permissions`; the V1 object is inert, and nothing rewrites it any more. |
 | INSTALLATION's V2 permission example vs the host's form | Write `{action, resource, effect}` yourself; no converter normalises anything. |
-| Routing matrix vs board path | The matrix is enforced on the native path only. |
-| Board concurrency cap vs root dispatch | The per-agent cap is internal and does not bound root `subagent` concurrency. |
 | Orchestrator depth counter vs session hierarchy | The plugin's parent-child hierarchy is the enforced mechanism. |
 | `AGENTS.global.md` role table vs canonical agents | The table is a generator string, not rendered. |
 | Broad coverage report vs focused gates | The broad report is report-only; Python MCP and V2 plugin have separate 80% gates. |

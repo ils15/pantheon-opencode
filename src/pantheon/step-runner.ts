@@ -11,6 +11,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { getSharedBus } from './bus.ts'
 import { appendWaterfallSpan } from './cockpit-events.ts'
+import { acquireFileLease, releaseFileLease } from './file-leases.ts'
 import { anchorCheckpointTree, captureGitCheckpoint } from './git-checkpoint.ts'
 import { interruptOrAbortSession } from './host-native-actions.ts'
 import {
@@ -103,6 +104,8 @@ export interface AtomicStepRunInput {
   readonly maxCostUsd?: number
   readonly ownedFiles?: readonly string[]
   readonly forbiddenFiles?: readonly string[]
+  /** Called with the sub-session before its first prompt. */
+  readonly onSession?: (sessionID: string) => void
   readonly getSessionCostUsd?: (
     sessionID: string,
   ) => Promise<number | undefined> | number | undefined
@@ -752,6 +755,17 @@ export async function runAtomicStepSubSession(
     }
 
     const activeSessionId = createdId as string
+    input.onSession?.(activeSessionId)
+    // The declared files become a boundary before the worker reads its first
+    // word; the edit and shell guards enforce it from here on.
+    if ((input.ownedFiles?.length ?? 0) > 0 || (input.forbiddenFiles?.length ?? 0) > 0) {
+      acquireFileLease(activeSessionId, {
+        role: agent,
+        ownedFiles: input.ownedFiles ?? [],
+        forbiddenFiles: input.forbiddenFiles ?? [],
+        rootDir: input.sessionDirectory ?? cwd,
+      })
+    }
     // One hop per dispatch, the initial one included; extra turns in this same
     // sub-session are not new delegations.
     dispatchAttempted = true
@@ -937,6 +951,7 @@ export async function runAtomicStepSubSession(
       error: err instanceof Error ? err.message : String(err),
     }
   } finally {
+    if (createdId) releaseFileLease(createdId)
     if (
       !reusedSession &&
       createdId &&

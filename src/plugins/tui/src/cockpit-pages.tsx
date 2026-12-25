@@ -137,7 +137,7 @@ function AttentionPanel(
             const resolved = () =>
               isAttentionItemResolved(item, {
                 steps: props.snapshot().flightdeck.steps,
-                children: props.snapshot().swarm.rows,
+                children: props.snapshot().team.rows,
               })
             const agent = `@${item.agent}`
             const tone = () =>
@@ -244,7 +244,7 @@ export function OverviewPage(
   const leftWidth = () => panelWidth(props, wide() ? 0.6 : 1)
   const rightWidth = () => panelWidth(props, wide() ? 0.4 : 1)
   const overview = () => props.snapshot().overview
-  const running = () => props.snapshot().swarm.rows.filter((row) => row.status === 'running')
+  const running = () => props.snapshot().team.rows.filter((row) => row.status === 'running')
   const issues = () =>
     overview().surfaces.filter((s) => /^(missing|ausente|unreadable|ilegível)/.test(s.status))
   const steps = () => props.snapshot().flightdeck
@@ -258,13 +258,13 @@ export function OverviewPage(
             width={leftWidth()}
             limit={4}
             note={props.isPt() ? '2 abrir' : '2 open'}
-            onNoteClick={() => props.setTab('swarm')}
+            onNoteClick={() => props.setTab('team')}
           />
           <Panel
             ui={props.ui}
             title={props.isPt() ? 'Trabalhando agora' : 'Working now'}
             note={props.isPt() ? '2 equipe' : '2 team'}
-            onNoteClick={() => props.setTab('swarm')}
+            onNoteClick={() => props.setTab('team')}
           >
             <Show
               when={running().length > 0}
@@ -437,7 +437,7 @@ function Meter(props: {
   )
 }
 
-type WorkerRow = CockpitSnapshot['swarm']['rows'][number]
+type WorkerRow = CockpitSnapshot['team']['rows'][number]
 
 /** A worker: who and what on the first line, what it is doing right now on the second. */
 function WorkerLines(
@@ -563,7 +563,7 @@ export function TeamPage(
   const clip = clipper(props)
   const wide = () => props.cols() >= WIDE_COLS
   const width = () => panelWidth(props)
-  const team = () => props.snapshot().swarm
+  const team = () => props.snapshot().team
   const timeline = createMemo(() => {
     const rows = team().rows
     const to = Math.max(

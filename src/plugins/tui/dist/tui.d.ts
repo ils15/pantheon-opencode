@@ -138,8 +138,6 @@ export declare function isNoColorEnv(env?: Record<string, string | undefined>): 
 export declare function formatStatusGlyph(text: string, ascii: boolean): string;
 /** Compact single-line update badge clamped to `maxCells` so it never wraps awkwardly. */
 export declare function formatSidebarUpdateBadge(currentVersion: string, availableVersion: string | null | undefined, isPt: boolean, maxCells?: number, ascii?: boolean): string | null;
-/** Single-line active plan label clamped to `maxCells` so it never wraps a trailing glyph. */
-export declare function formatSidebarActivePlan(title: string, isPt: boolean, maxCells?: number, ascii?: boolean): string;
 /** Concise command hints that fit gracefully on narrow 50-col terminals (#605). */
 export declare function formatHomeCommandHints(isPt: boolean, columns: number | undefined): string;
 /** Localized PromptFooter status line with optional ASCII glyph fallback. */
@@ -414,13 +412,6 @@ export declare function modelUsageRowText(row: ModelUsageRow): string;
 export declare function sidebarTextLines(value: string): string[];
 /** Align a monetary value when it fits, otherwise preserve it on a new line. */
 export declare function sidebarMoneyLines(label: string, value: string): string[];
-/** Keep the existing OpenCode periods together when possible. */
-export declare function contextSpendLines(value: string): string[];
-/** Keep ordinary rows aligned; give oversized values their own lines. */
-export declare function modelUsageRowLines(row: ModelUsageRow): string[];
-/** Muted aggregate line for the models beyond the cap (`… +2  $0.03`). Null
- *  when every model fits. Pure. */
-export declare function hiddenModelUsageText(hidden: number, hiddenCost: number): string | null;
 /** Bucket for a session the host published without an agent id. */
 export declare const UNKNOWN_AGENT = "?";
 /** Agent key of a session or message: the trimmed id when it is a non-empty
@@ -466,8 +457,6 @@ export type TodoCeiling = {
 };
 /** Order then cap the list at `maxVisible`. Pure. */
 export declare function ceilingTodoItems(items: readonly TodoItem[], maxVisible?: number): TodoCeiling;
-/** Overflow line (`… +3`); null when every item fits. Pure. */
-export declare function hiddenTodoText(hidden: number): string | null;
 export type GitChangeCounts = {
   added: number;
   modified: number;
@@ -789,7 +778,7 @@ export declare function toDispatchEntry(child: any, status: string | undefined, 
  *  deduplicated before the walk, so a duplicate can never double a row or its
  *  cost. */
 export declare function collectDispatch(context: any, sessionID: string | undefined, options?: CollectDispatchOptions): DispatchEntry[];
-/** Cockpit Swarm rows from the same collector the sidebar and Dispatch panel
+/** Cockpit team rows from the same collector the sidebar and Dispatch panel
  *  use, including the task description, live activity and attention flags. */
 export declare function collectCockpitChildren(context: any, sessionID: string | undefined): Array<CockpitChildEntry & {
   readonly parentID?: string;

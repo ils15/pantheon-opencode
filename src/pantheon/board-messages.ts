@@ -16,10 +16,9 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { appendFile, mkdir, readFile } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
+import { listActiveWorkers, maxWorkersPerMission, type WorkerKind } from './active-workers.ts'
 import { canonicalAgentName } from './agent-names.mjs'
-import type { BackgroundJobBoard, BackgroundJobRecord } from './background-job-board.ts'
 import { type BoardMessageEventPayload, type BoardMessageTag, getSharedBus } from './bus.ts'
-import { getSharedBoard } from './shared-board.ts'
 import { resolveSharedPantheonRoot, resolveToolCwd } from './tool-context.ts'
 import type { PantheonToolDef, PantheonToolResult } from './tools.ts'
 
@@ -100,12 +99,19 @@ export interface BoardStatusSummary {
     readonly lastTag?: BoardMessageTag
     readonly updatedAt: number
   }>
-  readonly activeJobs: ReadonlyArray<
-    Pick<
-      BackgroundJobRecord,
-      'taskID' | 'alias' | 'agent' | 'state' | 'updatedAt' | 'terminalUnreconciled'
-    >
-  >
+  /** Live view of this process; always empty for a reader outside the host. */
+  readonly workers: {
+    readonly active: ReadonlyArray<{
+      readonly agent: string
+      readonly kind: WorkerKind
+      readonly stepKey?: string
+      readonly ownedFiles: readonly string[]
+      readonly runningMs: number
+      readonly idleMs: number
+    }>
+    /** `null` when unlimited. */
+    readonly limit: number | null
+  }
   readonly recentAlerts: readonly BoardMessage[]
 }
 
@@ -132,6 +138,8 @@ const DEFAULT_THREAD_ID = 'main'
 const DEFAULT_READ_LIMIT = 20
 const MAX_READ_LIMIT = 100
 const DEFAULT_WAIT_TIMEOUT_MS = 30_000
+/** A forgotten wait must not hold the agent's turn forever. */
+const MAX_WAIT_TIMEOUT_MS = 10 * 60_000
 
 function getWriteQueues(): Map<string, Promise<unknown>> {
   const host = globalThis as { [QUEUE_KEY]?: Map<string, Promise<unknown>> }
@@ -635,11 +643,8 @@ export function readBoardMessages(
   return { head, messages }
 }
 
-/** Combine persisted board threads/messages with active `BackgroundJobBoard` status. */
-export function getBoardStatus(
-  workspaceDir: string,
-  board: BackgroundJobBoard = getSharedBoard(),
-): BoardStatusSummary {
+/** Combine persisted board threads and messages with the workers running now. */
+export function getBoardStatus(workspaceDir: string): BoardStatusSummary {
   const filePath = resolveBoardMessagesPath(workspaceDir, false)
   const all = readAllMessagesSync(filePath)
   const head = all.reduce((max, m) => Math.max(m.seq, max), 0)
@@ -697,19 +702,24 @@ export function getBoardStatus(
 
   const threads = Array.from(threadMap.values()).sort((a, b) => b.updatedAt - a.updatedAt)
   const channels = Array.from(new Set(threads.map((t) => t.channel))).sort()
-  const activeJobs = board.list().map((job) => ({
-    taskID: job.taskID,
-    alias: job.alias,
-    agent: job.agent,
-    state: job.state,
-    updatedAt: job.updatedAt,
-    terminalUnreconciled: job.terminalUnreconciled,
-  }))
+  const now = Date.now()
+  const limit = maxWorkersPerMission()
+  const workers = {
+    active: listActiveWorkers(now).map((worker) => ({
+      agent: worker.agent,
+      kind: worker.kind,
+      ...(worker.stepKey ? { stepKey: worker.stepKey } : {}),
+      ownedFiles: worker.ownedFiles,
+      runningMs: now - worker.startedAt,
+      idleMs: now - worker.lastActivityAt,
+    })),
+    limit: Number.isFinite(limit) ? limit : null,
+  }
   const recentAlerts = all
     .filter((m) => m.tag === 'alert' || m.tag === 'blocker' || m.tag === 'deadlock')
     .slice(-10)
 
-  return { head, channels, threads, activeJobs, recentAlerts }
+  return { head, channels, threads, workers, recentAlerts }
 }
 
 export interface WaitBoardMessagesOptions {
@@ -748,7 +758,7 @@ export function waitForBoardMessages(
     typeof options.timeoutMs === 'number' &&
     Number.isFinite(options.timeoutMs) &&
     options.timeoutMs >= 0
-      ? options.timeoutMs
+      ? Math.min(options.timeoutMs, MAX_WAIT_TIMEOUT_MS)
       : DEFAULT_WAIT_TIMEOUT_MS
 
   const initialHead = readBoardMessages(workspaceDir, { limit: 1 }).head

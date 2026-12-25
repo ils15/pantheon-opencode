@@ -15,14 +15,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### 🆕 What's New
 - **A calmer cockpit** — terminal and Desktop open on what needs you, then on who is working and how far the steps are
+- **Limits that hold** — up to 4 workers at once, one owner per file, and an alert when a worker goes quiet
+
+### Added
+- **delegation** — `PANTHEON_MAX_WORKERS` (default 4) and an optional `PANTHEON_MAX_MISSION_COST_USD` ceiling per conversation
+- **delegation** — a refused launch names who holds the slot or the files, and the step says why it waits in both cockpits
 
 ### Changed
+- **delegation** — `ownedFiles` and `forbiddenFiles` are now enforced on the worker, and accept folders and globs
+- **delegation** — the stall event is `worker:stalled`; schedules saved with `swarm:stall:detected` keep working
+- **board** — `pantheon_board(action="status")` lists the running `workers` in place of the always-empty `activeJobs`
+- **tui** — the cockpit re-reads a file only after it changes, about 10 times less work per refresh on a large project
 - **tui** — redesigned the terminal cockpit: raised panels, one progress bar and plain wording in EN and pt-BR
 - **tui** — cockpit events, telemetry, traces and audit moved behind **Diagnostics** (`v`)
 - **tui** — the sidebar shows context, team, tasks, branch and documents on aligned lines, whoever waits for you first
 - **tui** — the Desktop cockpit uses the same words: **Overview**, **Subagents**, **Steps**, **Messages**, **Documents**, **Settings**
 
+### Removed
+- **delegation** — the unused background job board, its `.pantheon/board/state.json` file and the wait-cycle detector nothing fed
+
 ### Fixed
+- **delegation** — file ownership was never applied: nothing registered an owner, so every edit passed
+- **delegation** — the stall watchdog watched a list nobody filled; it now follows every running worker
+- **delegation** — `job:terminal` schedules now run, because workers announce when they end
+- **board** — `wait` stops after 10 minutes at most, so a forgotten wait cannot hold a turn
+- **approvals** — approval forms and messages are in English, no longer half in Portuguese
 - **tui** — the cockpit and the sidebar no longer wrap or overlap at 80 and 50 columns
 - **tui** — a worker with an unknown state is no longer marked as done, and Portuguese words no longer leak into the English screens
 - **tui** — the Desktop subagent tree no longer labels every direct subagent as detached

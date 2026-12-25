@@ -31,6 +31,13 @@ import {
   writeSync,
 } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
+import {
+  bindWorkerSession,
+  claimWorker,
+  releaseWorker,
+  type WorkerClaim,
+  type WorkerKind,
+} from './active-workers.ts'
 import { canonicalAgentName } from './agent-names.mjs'
 import { getSharedBus } from './bus.ts'
 import { isCallerAllowedToTarget } from './delegation-policy.ts'
@@ -49,6 +56,7 @@ import {
   restoreGitCheckpoint,
   stripPantheonFromTree,
 } from './git-checkpoint.ts'
+import { findOwnedFilesOverlap } from './owned-patterns.ts'
 import {
   buildDependencyGraph,
   cascadeBlock,
@@ -70,7 +78,6 @@ import {
 import { ThemisReflexController } from './themis-reflex.ts'
 import { resolveMemoryStoreCwd, resolveSharedPantheonRoot, resolveToolCwd } from './tool-context.ts'
 import type { PantheonToolDef, PantheonToolResult } from './tools.ts'
-import { stripTrailingSlashes } from './trailing-slashes.ts'
 
 export type StepState = 'pending' | 'in_progress' | 'done' | 'blocked' | 'rolled_back'
 export type StepTaskType = 'feature' | 'bugfix' | 'refactor' | 'chore'
@@ -128,6 +135,11 @@ export interface StepLedgerEntry {
   blockedBy?: string[]
   /** Explicit, never-silent reason a cascade invalidation blocked this step. */
   cascadeReason?: string
+  /**
+   * Why the last launch was refused: a code, optionally followed by `: detail`.
+   * Cleared when the step starts.
+   */
+  blockReason?: string
   /** Owned file paths/globs (lease boundary + worker prompt contract). */
   ownedFiles?: string[]
   /** File paths/globs the worker must never modify. */
@@ -681,6 +693,7 @@ function claimStepForLaunch(
     const gate = evaluateLaunchGate(entry, ledger)
     if (!gate.ok) return { ok: false as const, gate }
     const resumed = entry.state === 'blocked'
+    delete entry.blockReason
     if (entry.state === 'pending' || entry.state === 'blocked') {
       entry.state = 'in_progress'
       entry.updatedAt = nowIso
@@ -707,49 +720,6 @@ function dependencyFailurePayload(
     ...(error === 'cycle_detected' ? { cycles: result.cycles, path: result.cycles[0] } : {}),
     issues: result.issues,
   }
-}
-
-function normalizeOwnedPattern(raw: string): string {
-  return stripTrailingSlashes(
-    raw
-      .trim()
-      .replace(/\\/g, '/')
-      .replace(/^(?:\.\/)+/, ''),
-  )
-}
-
-function ownedPatternToRegex(pattern: string): RegExp {
-  const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&')
-  const regexBody = escaped.replace(/\*\*/g, '.*').replace(/\*/g, '[^/]*')
-  return new RegExp(`^${regexBody}$`)
-}
-
-function patternsOverlap(rawA: string, rawB: string): boolean {
-  const a = normalizeOwnedPattern(rawA)
-  const b = normalizeOwnedPattern(rawB)
-  if (!a || !b) return false
-  if (a === b) return true
-  if (a.includes('*') && ownedPatternToRegex(a).test(b)) return true
-  if (b.includes('*') && ownedPatternToRegex(b).test(a)) return true
-  // Prefix overlap when both use wildcard suffixes (e.g. `src/a/**` vs `src/a/sub/**`)
-  const prefixA = a.split('*')[0] ?? ''
-  const prefixB = b.split('*')[0] ?? ''
-  if (a.includes('*') && b.includes('*')) {
-    return prefixA.startsWith(prefixB) || prefixB.startsWith(prefixA)
-  }
-  return false
-}
-
-function findOwnedFilesOverlap(filesA: readonly string[], filesB: readonly string[]): string[] {
-  const overlaps = new Set<string>()
-  for (const a of filesA) {
-    for (const b of filesB) {
-      if (patternsOverlap(a, b)) {
-        overlaps.add(normalizeOwnedPattern(a))
-      }
-    }
-  }
-  return [...overlaps]
 }
 
 function validateSameWaveOwnedFilesOverlap(
@@ -830,6 +800,67 @@ function enforceCallerTargetMatrix(
     }
   }
   return undefined
+}
+
+function callerSessionID(context: unknown): string | undefined {
+  const raw = (context as { sessionID?: unknown } | undefined)?.sessionID
+  return typeof raw === 'string' && raw ? raw : undefined
+}
+
+/** True only when the host confirms the caller is a child session. */
+async function isChildSession(
+  sessionDomain: SubSessionDomainLike,
+  sessionID: string | undefined,
+): Promise<boolean> {
+  if (!sessionID || typeof sessionDomain.get !== 'function') return false
+  try {
+    const session = (await sessionDomain.get({ sessionID })) as { parentID?: unknown } | null
+    return typeof session?.parentID === 'string' && session.parentID !== ''
+  } catch {
+    return false
+  }
+}
+
+function declaredFiles(raw: unknown, fromLedger: readonly string[] | undefined): string[] {
+  if (!Array.isArray(raw)) return [...(fromLedger ?? [])]
+  return raw.filter(
+    (entry): entry is string => typeof entry === 'string' && entry.trim().length > 0,
+  )
+}
+
+/** Take a worker slot for a ledger dispatch, before the step changes state. */
+async function claimStepWorker(input: {
+  readonly context: unknown
+  readonly sessionDomain: SubSessionDomainLike
+  readonly cwd: string
+  readonly kind: WorkerKind
+  readonly agent: string
+  readonly stepKey: string
+  readonly ownedFiles: readonly string[]
+}): Promise<WorkerClaim> {
+  const caller = callerSessionID(input.context)
+  const callerIsWorker = await isChildSession(input.sessionDomain, caller)
+  const rootDir = resolveSharedPantheonRoot(input.cwd)
+  const slot = claimWorker({
+    missionID: caller ?? rootDir,
+    kind: input.kind,
+    agent: input.agent,
+    rootDir,
+    stepKey: input.stepKey,
+    ownedFiles: input.ownedFiles,
+    callerIsWorker,
+  })
+  if (!slot.ok) {
+    // The screens read the ledger, so the reason lives next to the step.
+    updateStepLedger(input.cwd, (ledger) => {
+      const entry = ledger.steps[input.stepKey]
+      if (!entry) return
+      entry.blockReason = slot.files
+        ? `${slot.error}: ${slot.files.join(', ')} → ${slot.owner ?? ''}`
+        : slot.error
+    })
+  }
+  return slot
 }
 
 export interface CheckpointScrubOutcome {
@@ -1455,10 +1486,7 @@ export function createStepLedgerTool(
               error: 'branches array is required for verify_ephemeral',
             })
           }
-          const parentSid =
-            typeof (context as { sessionID?: unknown } | undefined)?.sessionID === 'string'
-              ? ((context as { sessionID?: string }).sessionID ?? undefined)
-              : undefined
+          const parentSid = callerSessionID(context)
           const verifyOut = await verifyEphemeralBranches({
             branches,
             sharedRoot: resolveSharedPantheonRoot(cwd),
@@ -1596,36 +1624,6 @@ export function createStepLedgerTool(
           })
           if (!outcome.ok) return jsonResult(outcome.failure)
 
-          const callerSid =
-            typeof (context as { sessionID?: unknown } | undefined)?.sessionID === 'string'
-              ? (context as { sessionID: string }).sessionID
-              : undefined
-          const leaseHook = (
-            globalThis as {
-              __pantheonFileLeases?: {
-                acquireFileLease?: (opts: {
-                  sessionID: string
-                  holder: string
-                  ownedFiles?: readonly string[]
-                  forbiddenFiles?: readonly string[]
-                  cwd?: string
-                }) => Promise<void> | void
-              }
-            }
-          ).__pantheonFileLeases
-          if (
-            callerSid &&
-            leaseHook?.acquireFileLease &&
-            (ownedFiles.length > 0 || forbiddenFiles.length > 0)
-          ) {
-            await leaseHook.acquireFileLease({
-              sessionID: callerSid,
-              holder: agent,
-              ownedFiles,
-              forbiddenFiles,
-              cwd,
-            })
-          }
           return jsonResult({
             ok: true,
             step: outcome.entry,
@@ -1651,11 +1649,14 @@ export function createStepLedgerTool(
               : (launchStore.steps[key]?.agent ?? 'brontes')
           const delegationDenial = enforceCallerTargetMatrix(context, agent, 'execute_step', key)
           if (delegationDenial) return jsonResult(delegationDenial)
-          const effectiveOwnedFiles = Array.isArray(input.ownedFiles)
-            ? input.ownedFiles.filter(
-                (entry): entry is string => typeof entry === 'string' && entry.trim().length > 0,
-              )
-            : (launchStore.steps[key]?.ownedFiles ?? [])
+          const effectiveOwnedFiles = declaredFiles(
+            input.ownedFiles,
+            launchStore.steps[key]?.ownedFiles,
+          )
+          const effectiveForbiddenFiles = declaredFiles(
+            input.forbiddenFiles,
+            launchStore.steps[key]?.forbiddenFiles,
+          )
           const overlapCheck = validateSameWaveOwnedFilesOverlap(
             key,
             launchStore.steps[key]?.dependsOn,
@@ -1663,8 +1664,21 @@ export function createStepLedgerTool(
             launchStore.steps,
           )
           if (!overlapCheck.ok) return jsonResult(overlapCheck.failure)
+          const slot = await claimStepWorker({
+            context,
+            sessionDomain,
+            cwd,
+            kind: 'step',
+            agent,
+            stepKey: key,
+            ownedFiles: effectiveOwnedFiles,
+          })
+          if (!slot.ok) return jsonResult({ ...slot, stepKey: key })
           const claim = claimStepForLaunch(cwd, key, nowIso)
-          if (!claim.ok) return jsonResult({ ...claim.gate, stepKey: key })
+          if (!claim.ok) {
+            releaseWorker(slot.worker.id, 'error')
+            return jsonResult({ ...claim.gate, stepKey: key })
+          }
           const rawTaskType = input.taskType
           const taskType: StepTaskType | undefined =
             rawTaskType === 'feature' ||
@@ -1673,53 +1687,49 @@ export function createStepLedgerTool(
             rawTaskType === 'chore'
               ? rawTaskType
               : launchStore.steps[key]?.taskType
-          const parentSid =
-            typeof (context as { sessionID?: unknown } | undefined)?.sessionID === 'string'
-              ? ((context as { sessionID?: string }).sessionID ?? undefined)
-              : undefined
-          const runOut = await runAtomicStepSubSession({
-            sessionDomain,
-            cwd,
-            stepKey: key,
-            objective,
-            agent,
-            ...(taskType ? { taskType } : {}),
-            ...(parentSid ? { parentSessionID: parentSid } : {}),
-            ...(typeof input.extraContext === 'string' ? { extraContext: input.extraContext } : {}),
-            ...(typeof input.cleanupSession === 'boolean'
-              ? { cleanupSession: input.cleanupSession }
-              : {}),
-            ...(typeof input.reuseSessionID === 'string' && input.reuseSessionID.trim()
-              ? { reuseSessionID: input.reuseSessionID.trim() }
-              : {}),
-            ...(typeof input.maxTurns === 'number' && Number.isInteger(input.maxTurns)
-              ? { maxTurns: input.maxTurns }
-              : {}),
-            ...(typeof input.wallClockMs === 'number' && Number.isFinite(input.wallClockMs)
-              ? { wallClockMs: input.wallClockMs }
-              : {}),
-            ...(typeof input.maxCostUsd === 'number' && Number.isFinite(input.maxCostUsd)
-              ? { maxCostUsd: input.maxCostUsd }
-              : {}),
-            ...(Array.isArray(input.ownedFiles)
-              ? {
-                  ownedFiles: input.ownedFiles.filter(
-                    (entry): entry is string => typeof entry === 'string',
-                  ),
-                }
-              : {}),
-            ...(Array.isArray(input.forbiddenFiles)
-              ? {
-                  forbiddenFiles: input.forbiddenFiles.filter(
-                    (entry): entry is string => typeof entry === 'string',
-                  ),
-                }
-              : {}),
-            ...(Array.isArray(input.to)
-              ? { to: input.to.filter((entry): entry is string => typeof entry === 'string') }
-              : {}),
-          })
-          return jsonResult(runOut)
+          const parentSid = callerSessionID(context)
+          let ok = false
+          try {
+            const runOut = await runAtomicStepSubSession({
+              sessionDomain,
+              cwd,
+              stepKey: key,
+              objective,
+              agent,
+              ...(taskType ? { taskType } : {}),
+              ...(parentSid ? { parentSessionID: parentSid } : {}),
+              ...(typeof input.extraContext === 'string'
+                ? { extraContext: input.extraContext }
+                : {}),
+              ...(typeof input.cleanupSession === 'boolean'
+                ? { cleanupSession: input.cleanupSession }
+                : {}),
+              ...(typeof input.reuseSessionID === 'string' && input.reuseSessionID.trim()
+                ? { reuseSessionID: input.reuseSessionID.trim() }
+                : {}),
+              ...(typeof input.maxTurns === 'number' && Number.isInteger(input.maxTurns)
+                ? { maxTurns: input.maxTurns }
+                : {}),
+              ...(typeof input.wallClockMs === 'number' && Number.isFinite(input.wallClockMs)
+                ? { wallClockMs: input.wallClockMs }
+                : {}),
+              ...(typeof input.maxCostUsd === 'number' && Number.isFinite(input.maxCostUsd)
+                ? { maxCostUsd: input.maxCostUsd }
+                : {}),
+              ...(effectiveOwnedFiles.length > 0 ? { ownedFiles: effectiveOwnedFiles } : {}),
+              ...(effectiveForbiddenFiles.length > 0
+                ? { forbiddenFiles: effectiveForbiddenFiles }
+                : {}),
+              onSession: (sessionID) => bindWorkerSession(slot.worker.id, sessionID),
+              ...(Array.isArray(input.to)
+                ? { to: input.to.filter((entry): entry is string => typeof entry === 'string') }
+                : {}),
+            })
+            ok = runOut.ok
+            return jsonResult(runOut)
+          } finally {
+            releaseWorker(slot.worker.id, ok ? 'completed' : 'error')
+          }
         }
 
         if (action === 'spawn_ephemeral') {
@@ -1747,11 +1757,14 @@ export function createStepLedgerTool(
             key,
           )
           if (delegationDenial) return jsonResult(delegationDenial)
-          const effectiveOwnedFiles = Array.isArray(input.ownedFiles)
-            ? input.ownedFiles.filter(
-                (entry): entry is string => typeof entry === 'string' && entry.trim().length > 0,
-              )
-            : (launchStore.steps[key]?.ownedFiles ?? [])
+          const effectiveOwnedFiles = declaredFiles(
+            input.ownedFiles,
+            launchStore.steps[key]?.ownedFiles,
+          )
+          const effectiveForbiddenFiles = declaredFiles(
+            input.forbiddenFiles,
+            launchStore.steps[key]?.forbiddenFiles,
+          )
           const overlapCheck = validateSameWaveOwnedFilesOverlap(
             key,
             launchStore.steps[key]?.dependsOn,
@@ -1759,87 +1772,96 @@ export function createStepLedgerTool(
             launchStore.steps,
           )
           if (!overlapCheck.ok) return jsonResult(overlapCheck.failure)
+          const slot = await claimStepWorker({
+            context,
+            sessionDomain,
+            cwd,
+            kind: 'ephemeral',
+            agent: targetBaseAgent,
+            stepKey: key,
+            ownedFiles: effectiveOwnedFiles,
+          })
+          if (!slot.ok) return jsonResult({ ...slot, stepKey: key })
           const claim = claimStepForLaunch(cwd, key, nowIso)
-          if (!claim.ok) return jsonResult({ ...claim.gate, stepKey: key })
+          if (!claim.ok) {
+            releaseWorker(slot.worker.id, 'error')
+            return jsonResult({ ...claim.gate, stepKey: key })
+          }
           const role =
             typeof input.role === 'string' && input.role.trim()
               ? input.role.trim()
               : deriveEphemeralRoleSlug(`worker-${key}`)
-          const parentSid =
-            typeof (context as { sessionID?: unknown } | undefined)?.sessionID === 'string'
-              ? ((context as { sessionID?: string }).sessionID ?? undefined)
-              : undefined
-          const ephOut = await spawnEphemeralWorker({
-            sessionDomain,
-            cwd,
-            stepKey: key,
-            role,
-            objective,
-            ...(typeof input.baseAgent === 'string' && input.baseAgent.trim()
-              ? { baseAgent: input.baseAgent.trim() }
-              : {}),
-            ...(typeof input.readOnly === 'boolean' ? { readOnly: input.readOnly } : {}),
-            ...(Array.isArray(input.skills)
-              ? {
-                  skills: input.skills.filter(
-                    (entry): entry is string => typeof entry === 'string',
-                  ),
-                }
-              : {}),
-            ...(typeof input.isolateWorktree === 'boolean'
-              ? { isolateWorktree: input.isolateWorktree }
-              : {}),
-            ...(typeof input.keepWorktree === 'boolean'
-              ? { keepWorktree: input.keepWorktree }
-              : {}),
-            ...(parentSid ? { parentSessionID: parentSid } : {}),
-            ...(typeof input.extraContext === 'string' ? { extraContext: input.extraContext } : {}),
-            ...(typeof input.maxTurns === 'number' && Number.isInteger(input.maxTurns)
-              ? { maxTurns: input.maxTurns }
-              : {}),
-            ...(typeof input.wallClockMs === 'number' && Number.isFinite(input.wallClockMs)
-              ? { wallClockMs: input.wallClockMs }
-              : {}),
-            ...(typeof input.maxCostUsd === 'number' && Number.isFinite(input.maxCostUsd)
-              ? { maxCostUsd: input.maxCostUsd }
-              : {}),
-            ...(Array.isArray(input.ownedFiles)
-              ? {
-                  ownedFiles: input.ownedFiles.filter(
-                    (entry): entry is string => typeof entry === 'string',
-                  ),
-                }
-              : {}),
-            ...(Array.isArray(input.forbiddenFiles)
-              ? {
-                  forbiddenFiles: input.forbiddenFiles.filter(
-                    (entry): entry is string => typeof entry === 'string',
-                  ),
-                }
-              : {}),
-            ...(typeof input.autoVerify === 'boolean' ? { autoVerify: input.autoVerify } : {}),
-            ...(typeof input.verifierAgent === 'string' && input.verifierAgent.trim()
-              ? { verifierAgent: input.verifierAgent.trim() }
-              : {}),
-            ...(Array.isArray(input.to)
-              ? { to: input.to.filter((entry): entry is string => typeof entry === 'string') }
-              : {}),
-            ...(typeof input.threadId === 'string' && input.threadId.trim()
-              ? { threadId: input.threadId.trim() }
-              : {}),
-            ...(typeof input.replyToSeq === 'number' &&
-            Number.isInteger(input.replyToSeq) &&
-            input.replyToSeq > 0
-              ? { replyToSeq: input.replyToSeq }
-              : {}),
-            ...(typeof input.goal === 'string' && input.goal.trim()
-              ? { goal: input.goal.trim() }
-              : {}),
-            ...(typeof input.workstream === 'string' && input.workstream.trim()
-              ? { workstream: input.workstream.trim() }
-              : {}),
-          })
-          return jsonResult(ephOut)
+          const parentSid = callerSessionID(context)
+          let ok = false
+          try {
+            const ephOut = await spawnEphemeralWorker({
+              sessionDomain,
+              cwd,
+              stepKey: key,
+              role,
+              objective,
+              ...(typeof input.baseAgent === 'string' && input.baseAgent.trim()
+                ? { baseAgent: input.baseAgent.trim() }
+                : {}),
+              ...(typeof input.readOnly === 'boolean' ? { readOnly: input.readOnly } : {}),
+              ...(Array.isArray(input.skills)
+                ? {
+                    skills: input.skills.filter(
+                      (entry): entry is string => typeof entry === 'string',
+                    ),
+                  }
+                : {}),
+              ...(typeof input.isolateWorktree === 'boolean'
+                ? { isolateWorktree: input.isolateWorktree }
+                : {}),
+              ...(typeof input.keepWorktree === 'boolean'
+                ? { keepWorktree: input.keepWorktree }
+                : {}),
+              ...(parentSid ? { parentSessionID: parentSid } : {}),
+              ...(typeof input.extraContext === 'string'
+                ? { extraContext: input.extraContext }
+                : {}),
+              ...(typeof input.maxTurns === 'number' && Number.isInteger(input.maxTurns)
+                ? { maxTurns: input.maxTurns }
+                : {}),
+              ...(typeof input.wallClockMs === 'number' && Number.isFinite(input.wallClockMs)
+                ? { wallClockMs: input.wallClockMs }
+                : {}),
+              ...(typeof input.maxCostUsd === 'number' && Number.isFinite(input.maxCostUsd)
+                ? { maxCostUsd: input.maxCostUsd }
+                : {}),
+              ...(effectiveOwnedFiles.length > 0 ? { ownedFiles: effectiveOwnedFiles } : {}),
+              ...(effectiveForbiddenFiles.length > 0
+                ? { forbiddenFiles: effectiveForbiddenFiles }
+                : {}),
+              onSession: (sessionID) => bindWorkerSession(slot.worker.id, sessionID),
+              ...(typeof input.autoVerify === 'boolean' ? { autoVerify: input.autoVerify } : {}),
+              ...(typeof input.verifierAgent === 'string' && input.verifierAgent.trim()
+                ? { verifierAgent: input.verifierAgent.trim() }
+                : {}),
+              ...(Array.isArray(input.to)
+                ? { to: input.to.filter((entry): entry is string => typeof entry === 'string') }
+                : {}),
+              ...(typeof input.threadId === 'string' && input.threadId.trim()
+                ? { threadId: input.threadId.trim() }
+                : {}),
+              ...(typeof input.replyToSeq === 'number' &&
+              Number.isInteger(input.replyToSeq) &&
+              input.replyToSeq > 0
+                ? { replyToSeq: input.replyToSeq }
+                : {}),
+              ...(typeof input.goal === 'string' && input.goal.trim()
+                ? { goal: input.goal.trim() }
+                : {}),
+              ...(typeof input.workstream === 'string' && input.workstream.trim()
+                ? { workstream: input.workstream.trim() }
+                : {}),
+            })
+            ok = ephOut.ok
+            return jsonResult(ephOut)
+          } finally {
+            releaseWorker(slot.worker.id, ok ? 'completed' : 'error')
+          }
         }
 
         if (action === 'record_reproduction') {
@@ -2006,23 +2028,6 @@ export function createStepLedgerTool(
             })
           }
 
-          const callerSidRb =
-            typeof (context as { sessionID?: unknown } | undefined)?.sessionID === 'string'
-              ? (context as { sessionID: string }).sessionID
-              : undefined
-          const releaseHookRb = (
-            globalThis as {
-              __pantheonFileLeases?: {
-                releaseFileLease?: (opts: {
-                  sessionID: string
-                  holder: string
-                }) => Promise<void> | void
-              }
-            }
-          ).__pantheonFileLeases?.releaseFileLease
-          if (callerSidRb && releaseHookRb) {
-            await releaseHookRb({ sessionID: callerSidRb, holder: step.agent })
-          }
           getSharedBus().emit('step:rollback', {
             stepKey: key,
             reason: 'manual_rollback_step',
@@ -2296,23 +2301,6 @@ export function createStepLedgerTool(
             return jsonResult({ ok: false, error: outcome.reason, step: outcome.step })
           }
 
-          const callerSidDone =
-            typeof (context as { sessionID?: unknown } | undefined)?.sessionID === 'string'
-              ? (context as { sessionID: string }).sessionID
-              : undefined
-          const releaseHookDone = (
-            globalThis as {
-              __pantheonFileLeases?: {
-                releaseFileLease?: (opts: {
-                  sessionID: string
-                  holder: string
-                }) => Promise<void> | void
-              }
-            }
-          ).__pantheonFileLeases?.releaseFileLease
-          if (callerSidDone && releaseHookDone) {
-            await releaseHookDone({ sessionID: callerSidDone, holder: outcome.step.agent })
-          }
           const latest = readStepLedger(cwd)
           for (const dependent of outcome.unlocked) {
             const dependentEntry = latest.steps[dependent]

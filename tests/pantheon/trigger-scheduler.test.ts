@@ -678,18 +678,46 @@ test('capability seed: no goal-loop or todo-enforcer entry, board-transitions bl
     'utf8',
   )
   const boardBlock = [
-    '  // DESIGN DECISION, not a pending feature. `BackgroundJobBoard` is a tracked',
-    '  // record of work already running in this process: it is NOT a scheduler and',
-    '  // will not own schedule state, a durable queue or a timer. Recurring and',
-    '  // automated work belong to the HOST, which already owns that durable state;',
-    '  // a second durable queue here would be a competing source of truth. So a',
-    '  // V2-only install does not wire the V1 writers (the `onTerminal` audit line,',
-    '  // terminal reports on `session.idle`, the dispatch mirror) that the removed',
-    "  // generation's event hook and `pantheon-hooks.ts` drove. The board instance",
-    '  // stays reachable through the injected bridge and inert by design. Do not',
-    '  // "restore" this by adding a scheduler to the board.',
+    '  // DESIGN DECISION, not a pending feature. The active-worker registry records',
+    '  // work already running in this process: it is NOT a scheduler and will not own',
+    '  // schedule state, a durable queue or a timer. Recurring and automated work',
+    '  // belong to the HOST, which already owns that durable state; a second durable',
+    '  // queue here would be a competing source of truth. Do not "restore" this by',
+    '  // adding a scheduler to the registry.',
     "  'board-transitions',",
   ].join('\n')
   assert.ok(source.includes(boardBlock), 'board-transitions seed block must stay byte-identical')
   assert.ok(!source.includes("'goal-loop',"), 'goal-loop seed entry must be gone')
+})
+
+test('a schedule saved with the old stall event name still runs', async () => {
+  const bus = new PantheonBus()
+  const fired: string[] = []
+  const scheduler = new TriggerScheduler({
+    bus,
+    enabled: true,
+    onFire: async (ctx) => {
+      fired.push(ctx.eventName ?? '')
+      return { changedFiles: ['a.ts'] }
+    },
+  })
+  scheduler.addSchedule({
+    id: 'old-stall',
+    on: 'swarm:stall:detected' as never,
+    action: { kind: 'k' },
+  })
+  scheduler.start()
+  bus.emit('worker:stalled', {
+    taskID: 't',
+    alias: 't',
+    agent: 'brontes',
+    parentSessionID: 's',
+    reason: 'no_progress',
+    idleMs: 1,
+    attempt: 1,
+    timestamp: 1,
+  })
+  await scheduler.settled()
+  scheduler.dispose()
+  assert.deepEqual(fired, ['worker:stalled'])
 })

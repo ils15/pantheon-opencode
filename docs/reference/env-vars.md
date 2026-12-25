@@ -86,6 +86,15 @@ Model precedence and the degradation chain are in [MCP](../MCP.md#pantheon-visio
 |---|---|---|
 | `PANTHEON_MODEL_PRESET` | unset | Legacy preset selector. The runtime ignores static presets and applies only explicit per-agent project overrides. |
 
+## Parallel workers
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PANTHEON_MAX_WORKERS` | `4` | Workers one conversation can have running at the same time, native subagents included. From `1` to `32`; `0` removes the limit. Anything else falls back to the default. |
+| `PANTHEON_MAX_MISSION_COST_USD` | unset (no ceiling) | Once the conversation and its workers have cost this much, no new worker starts. Uses the cost OpenCode reports; when it reports none, the cost is unknown and nothing is blocked. Running workers are not stopped. |
+
+A worker never starts another worker. That limit is fixed.
+
 ## Local decision recommendation
 
 | Variable | Default | Purpose |

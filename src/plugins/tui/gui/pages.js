@@ -433,11 +433,23 @@ const REASONS = Object.freeze({
   missing_verification_evidence: ['nobody checked the result', 'ninguém verificou o resultado'],
   review_finding: ['the review found a problem', 'a revisão achou um problema'],
   stale_approval: ['the approval is out of date', 'a aprovação ficou desatualizada'],
+  worker_limit: [
+    'too many workers at once, waiting for a free slot',
+    'muitos agentes ao mesmo tempo, esperando vaga',
+  ],
+  worker_depth: ['a worker cannot start another worker', 'um agente não pode chamar outro'],
+  worker_cost_limit: ['the mission reached its cost ceiling', 'a missão chegou ao teto de custo'],
+  owned_files_taken: ['another worker has these files', 'outro agente está com estes arquivos'],
 })
 
-function reasonText(locale, code) {
-  if (REASONS[code]) return tr(locale, REASONS[code][0], REASONS[code][1])
-  return /^[a-z]+(?:_[a-z]+)+$/.test(code) ? code.replaceAll('_', ' ') : code
+/** A reason is a code, sometimes with `: detail` after it (which files, whose). */
+function reasonText(locale, reason) {
+  const [, code, detail] = /^([a-z]+(?:_[a-z]+)+)(?:: (.+))?$/s.exec(reason) || []
+  if (!code) return reason
+  const words = REASONS[code]
+    ? tr(locale, REASONS[code][0], REASONS[code][1])
+    : code.replaceAll('_', ' ')
+  return detail ? `${words}: ${detail}` : words
 }
 
 function stepReason(locale, step) {

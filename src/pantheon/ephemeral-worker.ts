@@ -114,38 +114,6 @@ export function resolveEphemeralArchetype(roleOrAlias: string): EphemeralArchety
   return undefined
 }
 
-export interface FileLeaseHook {
-  readonly acquireFileLease?: (input: {
-    readonly sharedRoot: string
-    readonly stepKey: string
-    readonly holder: string
-    readonly ownedFiles: readonly string[]
-    readonly forbiddenFiles?: readonly string[]
-  }) =>
-    | Promise<{
-        readonly ok: boolean
-        readonly error?: string
-        readonly conflicts?: readonly string[]
-      }>
-    | { readonly ok: boolean; readonly error?: string; readonly conflicts?: readonly string[] }
-  readonly releaseFileLease?: (input: {
-    readonly sharedRoot: string
-    readonly stepKey: string
-    readonly holder: string
-  }) => Promise<void> | void
-}
-
-function resolveFileLeaseHook(input: SpawnEphemeralWorkerInput): FileLeaseHook | undefined {
-  const globalHook = (globalThis as { __pantheonFileLeases?: FileLeaseHook }).__pantheonFileLeases
-  const acquireFileLease = input.acquireFileLease ?? globalHook?.acquireFileLease
-  const releaseFileLease = input.releaseFileLease ?? globalHook?.releaseFileLease
-  if (!acquireFileLease && !releaseFileLease) return undefined
-  return {
-    ...(acquireFileLease ? { acquireFileLease } : {}),
-    ...(releaseFileLease ? { releaseFileLease } : {}),
-  }
-}
-
 export interface SpawnEphemeralWorkerInput {
   readonly sessionDomain: SubSessionDomainLike
   readonly cwd: string
@@ -174,8 +142,8 @@ export interface SpawnEphemeralWorkerInput {
   readonly getSessionCostUsd?: (
     sessionID: string,
   ) => Promise<number | undefined> | number | undefined
-  readonly acquireFileLease?: FileLeaseHook['acquireFileLease']
-  readonly releaseFileLease?: FileLeaseHook['releaseFileLease']
+  /** Called with the worker's session before its first prompt. */
+  readonly onSession?: (sessionID: string) => void
   readonly to?: readonly string[]
 }
 
@@ -545,8 +513,6 @@ export async function spawnEphemeralWorker(
   const recipients = rawRecipients.length > 0 ? Array.from(new Set(rawRecipients)) : ['zeus']
 
   const worktreeDriver = createPantheonWorktreeDefinition()
-  const leaseHook = resolveFileLeaseHook(input)
-  let leaseAcquired = false
   let worktreeDir: string | undefined
   let worktreeCreated = false
   let worktreeCleaned = false
@@ -568,30 +534,6 @@ export async function spawnEphemeralWorker(
   let runError: string | undefined
 
   try {
-    if (input.ownedFiles && input.ownedFiles.length > 0 && leaseHook?.acquireFileLease) {
-      const leaseRes = await leaseHook.acquireFileLease({
-        sharedRoot,
-        stepKey: input.stepKey,
-        holder: role,
-        ownedFiles: input.ownedFiles,
-        ...(input.forbiddenFiles !== undefined ? { forbiddenFiles: input.forbiddenFiles } : {}),
-      })
-      if (!leaseRes.ok) {
-        return {
-          ok: false,
-          workerId,
-          role,
-          baseAgent,
-          stepKey: input.stepKey,
-          worktreeCleaned: false,
-          error:
-            leaseRes.error ??
-            `file lease conflict${leaseRes.conflicts?.length ? `: ${leaseRes.conflicts.join(', ')}` : ''}`,
-        }
-      }
-      leaseAcquired = true
-    }
-
     if (input.isolateWorktree !== false && existsSync(join(sharedRoot, '.git'))) {
       const candidateDir = resolvePantheonWorktreePath(
         sharedRoot,
@@ -683,6 +625,7 @@ export async function spawnEphemeralWorker(
       ...(input.maxCostUsd !== undefined ? { maxCostUsd: input.maxCostUsd } : {}),
       ...(input.ownedFiles !== undefined ? { ownedFiles: input.ownedFiles } : {}),
       ...(input.forbiddenFiles !== undefined ? { forbiddenFiles: input.forbiddenFiles } : {}),
+      ...(input.onSession !== undefined ? { onSession: input.onSession } : {}),
       ...(input.getSessionCostUsd !== undefined
         ? { getSessionCostUsd: input.getSessionCostUsd }
         : {}),
@@ -805,18 +748,6 @@ export async function spawnEphemeralWorker(
       finalSeq = finalMsg.seq
     } catch {
       /* best-effort board finalization */
-    }
-
-    if (leaseAcquired && leaseHook?.releaseFileLease) {
-      try {
-        await leaseHook.releaseFileLease({
-          sharedRoot,
-          stepKey: input.stepKey,
-          holder: role,
-        })
-      } catch {
-        /* best-effort lease release */
-      }
     }
 
     if (worktreeCleaned) {

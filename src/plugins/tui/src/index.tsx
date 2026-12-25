@@ -178,17 +178,6 @@ export function formatSidebarUpdateBadge(
   return clipToCellWidth(formatStatusGlyph(raw, ascii), maxCells)
 }
 
-/** Single-line active plan label clamped to `maxCells` so it never wraps a trailing glyph. */
-export function formatSidebarActivePlan(
-  title: string,
-  isPt: boolean,
-  maxCells = SIDEBAR_CONTENT_WIDTH,
-  ascii = false,
-): string {
-  const prefix = formatStatusGlyph(isPt ? '▸ Plano: ' : '▸ Plan: ', ascii)
-  return `${prefix}${clipToCellWidth(title, Math.max(1, maxCells - cellWidth(prefix)))}`
-}
-
 /** Concise command hints that fit gracefully on narrow 50-col terminals (#605). */
 export function formatHomeCommandHints(isPt: boolean, columns: number | undefined): string {
   const narrow = typeof columns === 'number' && Number.isFinite(columns) && columns < 80
@@ -1522,33 +1511,6 @@ export function sidebarMoneyLines(label: string, value: string): string[] {
     : [...sidebarTextLines(label), ...sidebarTextLines(value)]
 }
 
-/** Keep the existing OpenCode periods together when possible. */
-export function contextSpendLines(value: string): string[] {
-  const match = /^(.*\S)\s+(<?\$\S+)$/.exec(value)
-  return match?.[1] && match[2] && cellWidth(value) <= SIDEBAR_CONTENT_WIDTH
-    ? sidebarMoneyLines(match[1], match[2])
-    : sidebarTextLines(value)
-}
-
-/** Keep ordinary rows aligned; give oversized values their own lines. */
-export function modelUsageRowLines(row: ModelUsageRow): string[] {
-  const single = modelUsageRowText(row)
-  if (cellWidth(single) <= SIDEBAR_CONTENT_WIDTH) return [single]
-  return [
-    ...sidebarTextLines(row.model),
-    ...sidebarTextLines(`Tokens ${row.tokens}`),
-    ...sidebarTextLines(`USD ${row.cost}`),
-  ]
-}
-
-/** Muted aggregate line for the models beyond the cap (`… +2  $0.03`). Null
- *  when every model fits. Pure. */
-export function hiddenModelUsageText(hidden: number, hiddenCost: number): string | null {
-  if (!Number.isFinite(hidden) || hidden <= 0) return null
-  const cost = formatUsageCost(hiddenCost)
-  return cost === null ? `… +${hidden}` : `… +${hidden}  ${cost}`
-}
-
 /* ─── Child agent bucket ──────────────────────────────────
  * `SessionInfo.agent` is the host's per-session agent id, so the `Dispatch`
  * block groups the delegation tree by that field alone — no extra request, no
@@ -1798,12 +1760,6 @@ export function ceilingTodoItems(
   const ordered = orderTodoItems(items)
   const visible = ordered.slice(0, Math.max(0, maxVisible))
   return { visible, hidden: Math.max(0, ordered.length - visible.length) }
-}
-
-/** Overflow line (`… +3`); null when every item fits. Pure. */
-export function hiddenTodoText(hidden: number): string | null {
-  if (!Number.isFinite(hidden) || hidden <= 0) return null
-  return `… +${Math.round(hidden)}`
 }
 
 /* ─── Git change counts ───────────────────────────────────
@@ -2765,7 +2721,7 @@ function agentFromChildTitle(title: string | null): string | null {
   return mention?.[1] ? mention[1].toLowerCase() : null
 }
 
-/** Cockpit Swarm rows from the same collector the sidebar and Dispatch panel
+/** Cockpit team rows from the same collector the sidebar and Dispatch panel
  *  use, including the task description, live activity and attention flags. */
 export function collectCockpitChildren(
   context: any,
@@ -5370,7 +5326,7 @@ function SidebarInner(props: SidebarProps): JSX.Element {
       plan={() => activePlan()?.title ?? null}
       actions={{
         cockpit: () => openPantheonCockpit(context, resolveSidebarCwd(context)),
-        team: () => openPantheonCockpit(context, resolveSidebarCwd(context), 'swarm'),
+        team: () => openPantheonCockpit(context, resolveSidebarCwd(context), 'team'),
         history: () => openDispatchPanel(context),
         updates: () => void openPantheonSettings(context, { initialTab: 'updates' }),
         compact: compact.run,

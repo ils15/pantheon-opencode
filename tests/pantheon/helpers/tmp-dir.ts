@@ -16,16 +16,9 @@ export function tmpDelegationDir(prefix = 'pantheon-del-'): string {
 /**
  * Allocate an isolated PROJECT directory and `process.chdir()` into it.
  *
- * The BackgroundJobBoard singleton persists to the RELATIVE path
- * `.pantheon/board/state.json` (src/pantheon/shared-board.ts) and the
- * delegation writers use relative `.pantheon/delegations` / signal dirs.
- * A test that imports the real `src/plugin.ts` and calls
- * `pantheon_delegate.execute` MUST call this BEFORE the first
- * `getSharedBoard()` (i.e. before importing the plugin) — otherwise the
- * registered job leaks into the repo's real board as a phantom
- * `running`/`error` row that never expires.
- *
- * Mirrors the isolation already used by native-task-board.test.ts.
+ * The delegation writers use the RELATIVE paths `.pantheon/delegations` and
+ * signal dirs. A test that imports the real `src/plugin.ts` and delegates MUST
+ * call this first, otherwise its records leak into the repo's own `.pantheon`.
  */
 export function useTmpProjectDir(prefix = 'pantheon-project-'): string {
   const dir = mkdtempSync(join(tmpdir(), prefix))

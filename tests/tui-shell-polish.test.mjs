@@ -84,7 +84,6 @@ test('index.tsx propagates parentID, clamps sidebar lines, handles NO_COLOR/ASCI
   assert.ok(index.includes('...(entry.parentID ? { parentID: entry.parentID } : {}),'))
   // sidebar single-line clamping
   assert.ok(index.includes('export function formatSidebarUpdateBadge('))
-  assert.ok(index.includes('export function formatSidebarActivePlan('))
   // NO_COLOR / ASCII fallback (#605)
   assert.ok(index.includes('export function isNoColorEnv('))
   assert.ok(index.includes('export function formatStatusGlyph('))

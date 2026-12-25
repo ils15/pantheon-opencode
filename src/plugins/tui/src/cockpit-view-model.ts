@@ -91,15 +91,25 @@ export const REASONS: Readonly<Record<string, readonly [en: string, pt: string]>
   missing_verification_evidence: ['nobody checked the result', 'ninguém verificou o resultado'],
   review_finding: ['the review found a problem', 'a revisão achou um problema'],
   stale_approval: ['the approval is out of date', 'a aprovação ficou desatualizada'],
+  worker_limit: [
+    'too many workers at once, waiting for a free slot',
+    'muitos agentes ao mesmo tempo, esperando vaga',
+  ],
+  worker_depth: ['a worker cannot start another worker', 'um agente não pode chamar outro'],
+  worker_cost_limit: ['the mission reached its cost ceiling', 'a missão chegou ao teto de custo'],
+  owned_files_taken: ['another worker has these files', 'outro agente está com estes arquivos'],
 }
 
-/** A sentence written by an agent passes unchanged; a code becomes words. */
-export const reasonText = (reason: string, isPt: boolean): string =>
-  pick(
-    REASONS[reason],
-    isPt,
-    /^[a-z]+(?:_[a-z]+)+$/.test(reason) ? reason.replaceAll('_', ' ') : reason,
-  )
+/**
+ * A reason is a code, sometimes with `: detail` after it (which files, whose).
+ * A sentence written by an agent passes unchanged.
+ */
+export function reasonText(reason: string, isPt: boolean): string {
+  const [, code, detail] = /^([a-z]+(?:_[a-z]+)+)(?:: (.+))?$/s.exec(reason) ?? []
+  if (!code) return reason
+  const words = pick(REASONS[code], isPt, code.replaceAll('_', ' '))
+  return detail ? `${words}: ${detail}` : words
+}
 
 /** What happened, in words: the board tag, the leading mentions and the session id go away. */
 export function attentionText(item: CockpitAttentionItem): string {

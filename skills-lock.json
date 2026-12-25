@@ -1,5 +1,5 @@
 {
-  "src/skills/agent-coordination/SKILL.md": "0ec8a0988dd2a36e13dd144f6478c81e208ff69d6fddd94922650b0ec0af5480",
+  "src/skills/agent-coordination/SKILL.md": "0a3c6d46a105a867ded4ae7fd4eec126f281392a2dcb5e584feb028b03edc475",
   "src/skills/agent-forge/SKILL.md": "df353b2c51beb7cf803ba4f9cf54b048db5169bc072eddf2d32d03da8ffbf4f3",
   "src/skills/artifact-management/references/artifact-templates.md": "30c574bdd02958ce1d9ebe495f87c8d0d9fdd7fc3e14cca6c7b8de9554d56f7a",
   "src/skills/artifact-management/SKILL.md": "8abbb4d6fd6b99687a778337c6505231208ee9b1521947cf1f061d6131d4d9ec",
@@ -11,7 +11,7 @@
   "src/skills/codemap/SKILL.md": "d21b3fa66b931b29dcf1ec0f0fcf1ec28514642a9f33f96e4b2901a0be74c72d",
   "src/skills/context-compression/SKILL.md": "4d8368309ec72fefac69ad5cddd43650647d0bc684b6f8bf3cacc004edb56ef5",
   "src/skills/council-agora/references/council-synthesis-protocol.md": "f6eaa20c46662e99d5bc96fd58e5888cb98d4742bd39e265e315d61becce11d4",
-  "src/skills/council-agora/SKILL.md": "79117c64c4d6c27adc8d73ef48c751e96f44a4a9c6d75618f953bc882cf5d09e",
+  "src/skills/council-agora/SKILL.md": "e22d986aaa5520adfd0346bafe8857e2dfd1d03bff875f0c573e37e27308e469",
   "src/skills/fast-path-execution/references/subtask-delegation.md": "7e55bc53fca46733f28ca58dd88d993d3a0adab59be747be0ae2d384582825a2",
   "src/skills/fast-path-execution/SKILL.md": "b14b6bd30f3a2f356da0b0b4d023e67f14daf824495fc5d17a88d71bd1923197",
   "src/skills/git-workflow-and-versioning/SKILL.md": "685a94041f1b4ce2a430301f517b89102055696267c369a7e8fb191606659276",

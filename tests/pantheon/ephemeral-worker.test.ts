@@ -8,12 +8,12 @@ import { readBoardMessages } from '../../src/pantheon/board-messages.ts'
 import { type EphemeralWorkerEventPayload, getSharedBus } from '../../src/pantheon/bus.ts'
 import {
   deriveEphemeralRoleSlug,
-  type FileLeaseHook,
   partitionBranchesForVerifiers,
   resolveEphemeralArchetype,
   spawnEphemeralWorker,
   verifyEphemeralBranches,
 } from '../../src/pantheon/ephemeral-worker.ts'
+import { type FileLeaseRecord, getFileLease } from '../../src/pantheon/file-leases.ts'
 import { createStepLedgerTool, readStepLedger } from '../../src/pantheon/step-ledger.ts'
 
 function initGitRepo(dir: string): void {
@@ -500,47 +500,19 @@ test('verifyEphemeralBranches spawns 1 verifier per 2-4 branches, runs git diff 
   }
 })
 
-test('spawnEphemeralWorker integrates globalThis.__pantheonFileLeases, wallClockMs/maxCostUsd, and autoVerify', async () => {
+test('spawnEphemeralWorker holds a file lease while it runs, honors limits, and auto-verifies', async () => {
   const parent = mkdtempSync(join(tmpdir(), 'pantheon-eph-lease-'))
   const repoDir = join(parent, 'repo')
-  const prevLeases = (globalThis as { __pantheonFileLeases?: FileLeaseHook }).__pantheonFileLeases
   try {
     initGitRepo(repoDir)
-    const leaseEvents: string[] = []
-    ;(globalThis as { __pantheonFileLeases?: FileLeaseHook }).__pantheonFileLeases = {
-      acquireFileLease: ({ stepKey, ownedFiles }) => {
-        leaseEvents.push(`acquire:${stepKey}:${ownedFiles.join(',')}`)
-        if (ownedFiles.includes('conflict.ts')) {
-          return { ok: false, error: 'lease held by another worker', conflicts: ['conflict.ts'] }
-        }
-        return { ok: true }
-      },
-      releaseFileLease: ({ stepKey }) => {
-        leaseEvents.push(`release:${stepKey}`)
-      },
-    }
-
-    const conflictRes = await spawnEphemeralWorker({
-      sessionDomain: {
-        create: async () => ({ id: 'ses-never' }),
-        prompt: async () => ({ ok: true }),
-      },
-      cwd: repoDir,
-      stepKey: 'lease-conflict',
-      role: 'lease-worker',
-      objective: 'Should fail fast on lease conflict',
-      ownedFiles: ['conflict.ts'],
-      isolateWorktree: false,
-    })
-    assert.equal(conflictRes.ok, false)
-    assert.match(conflictRes.error ?? '', /lease held by another worker/)
-
+    let leaseAtFirstPrompt: FileLeaseRecord | undefined
     let capturedPrompt = ''
     const sessionDomain = {
       create: async (opts?: { agent?: string }) => ({ id: `ses-${opts?.agent ?? 'w'}` }),
       prompt: async (input: { sessionID: string; text: string }) => {
         if (input.sessionID === 'ses-brontes') {
           capturedPrompt = input.text
+          leaseAtFirstPrompt = getFileLease(input.sessionID)
           const wtMatch = /worktree:\s*(\S+)/.exec(input.text)
           const wt = wtMatch?.[1]
           assert.ok(wt)
@@ -596,17 +568,10 @@ test('spawnEphemeralWorker integrates globalThis.__pantheonFileLeases, wallClock
     // and the ledger must say so explicitly rather than leave stale figures.
     assert.equal(autoVerifiedStep?.tokensIn, null)
     assert.equal(autoVerifiedStep?.tokensOut, null)
-    assert.deepEqual(leaseEvents, [
-      'acquire:lease-conflict:conflict.ts',
-      'acquire:lease-ok:leased.ts',
-      'release:lease-ok',
-    ])
+    assert.deepEqual(leaseAtFirstPrompt?.ownedFiles, ['leased.ts'])
+    assert.deepEqual(leaseAtFirstPrompt?.forbiddenFiles, ['secret.ts'])
+    assert.equal(getFileLease('ses-brontes'), undefined, 'the lease ends with the worker')
   } finally {
-    if (prevLeases === undefined) {
-      delete (globalThis as { __pantheonFileLeases?: FileLeaseHook }).__pantheonFileLeases
-    } else {
-      ;(globalThis as { __pantheonFileLeases?: FileLeaseHook }).__pantheonFileLeases = prevLeases
-    }
     rmSync(parent, { recursive: true, force: true })
   }
 })

@@ -107,6 +107,17 @@ import type {
   ReferenceDraft,
   SkillDraft,
 } from '@opencode-ai/plugin/v2/promise'
+import {
+  bindNativeChild,
+  claimWorker,
+  endWorkerSession,
+  forgetMission,
+  markWorkerProviderError,
+  markWorkerTool,
+  recordSessionCost,
+  releaseNativeCall,
+  touchWorkerSession,
+} from './pantheon/active-workers.ts'
 import { canonicalAgentName, LEGACY_AGENT_NAMES } from './pantheon/agent-names.mjs'
 import {
   formatNonInteractiveApprovalError,
@@ -262,12 +273,12 @@ import {
   type StepHookAdapter,
   type StepHookTelemetry,
 } from './pantheon/step-hook-adapter.ts'
-import { wireSwarmWatchdog } from './pantheon/swarm-watchdog.ts'
 import { CATALOG_NAMESPACES, type CatalogOptions, placeInCatalog } from './pantheon/tool-catalog.ts'
 import { resolveSharedPantheonRoot } from './pantheon/tool-context.ts'
 import { createV2ToolDefinitions, type V2ToolResult } from './pantheon/tools.ts'
 import { UNSUPPORTED_FEATURE_SEED } from './pantheon/unsupported.mjs'
 import { modelAcceptsImages, sanitizeVisionHistory } from './pantheon/vision.ts'
+import { wireWorkerWatchdog } from './pantheon/worker-watchdog.ts'
 import { createPantheonWorktreeDefinition } from './pantheon/worktree-orchestrator.ts'
 import type { HookPayload, HookResult } from './plugins/hook-runner.ts'
 
@@ -1901,6 +1912,7 @@ function subscribeV2Events(
     try {
       // biome-ignore lint/style/noNonNullAssertion: subscribe guaranteed by guard above
       for await (const event of eventCtx.subscribe!({ signal: controller.signal })) {
+        observeWorkerEvent(event)
         await handleV2SessionEvent(event)
         try {
           loopPoint.observe(event)
@@ -1944,6 +1956,55 @@ function subscribeV2Events(
 
   return () => controller.abort()
 }
+
+/**
+ * Keep the active-worker registry in step with the host: which child session
+ * belongs to which delegation, what it costs, whether it still moves, and when
+ * it ends. Reads both event shapes (`data` and the older `properties.info`).
+ */
+function observeWorkerEvent(event: V2SessionEvent): void {
+  const asRecord = (value: unknown): Record<string, unknown> =>
+    value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : {}
+  const text = (value: unknown): string | undefined =>
+    typeof value === 'string' && value !== '' ? value : undefined
+  const data = { ...asRecord(event.properties), ...asRecord(event.data) }
+  const info = asRecord(data.info)
+  const sessionID = text(data.sessionID) ?? text(info.id)
+  if (sessionID === undefined) return
+
+  switch (event.type) {
+    case 'session.created': {
+      const parentID = text(data.parentID) ?? text(info.parentID)
+      const agent = text(data.agent) ?? text(info.agent)
+      if (parentID) bindNativeChild({ sessionID, parentID, ...(agent ? { agent } : {}) })
+      return
+    }
+    case 'session.usage.updated':
+      if (typeof data.cost === 'number') recordSessionCost(sessionID, data.cost)
+      touchWorkerSession(sessionID)
+      return
+    case 'session.retry.scheduled': {
+      const reason = JSON.stringify(data.error ?? data.message ?? '')
+      if (PROVIDER_LIMIT_RE.test(reason)) markWorkerProviderError(sessionID)
+      return
+    }
+    case 'session.execution.succeeded':
+      endWorkerSession(sessionID, false)
+      return
+    case 'session.execution.failed':
+    case 'session.execution.interrupted':
+      endWorkerSession(sessionID, true)
+      return
+    case 'session.deleted':
+      endWorkerSession(sessionID, true)
+      forgetMission(sessionID)
+      return
+    default:
+      if (event.type.startsWith('session.')) touchWorkerSession(sessionID)
+  }
+}
+
+const PROVIDER_LIMIT_RE = /quota|rate.?limit|too many requests|\b429\b|overloaded/i
 
 /**
  * Route a V2 session event to the appropriate handler.
@@ -3124,8 +3185,8 @@ async function registerV2ToolHooks(
             if (gFormResult !== undefined && gFormResult.fallthrough === false) {
               if (!isApprovedFormDecision(gFormResult)) {
                 throw new Error(
-                  `[guardrail] aprovação não concedida pelo formulário do host ` +
-                    `(${gFormResult.decision}): ${guardrailVerdict.message ?? 'edição bloqueada'}`,
+                  `[guardrail] approval was not granted in the host form ` +
+                    `(${gFormResult.decision}): ${guardrailVerdict.message ?? 'edit blocked'}`,
                 )
               }
               const resolved = resolveApprovalAnswer(gSessionID, gHash)
@@ -3211,8 +3272,8 @@ async function registerV2ToolHooks(
           // block's visible form. Unavailability never denies (fail-open by
           // design: a dead budget must not brick every shell call).
           if (j1Mode === 'enforce') {
-            // The approval path (field beta.21: "exigir uma aprovação explícita
-            // para execução" — a deny must be askable, not destructive): an
+            // The approval path (a deny must be askable,
+            // not destructive): an
             // approved retry of the EXACT call (session + input hash, TTL
             // bounded) passes without re-asking.
             const enforceEvent = event as { tool?: unknown; input?: unknown; sessionID?: unknown }
@@ -3262,11 +3323,11 @@ async function registerV2ToolHooks(
                       actionHash: inputHash,
                       kind: 'j1',
                       marker: j1Marker,
-                      title: 'Aprovação necessária: chamada de alto risco (J1)',
+                      title: 'Approval needed: high-risk call (J1)',
                       description:
-                        `Risco ${verdict.riskScore?.toFixed(2)} >= threshold. ` +
-                        `Ferramenta: ${typeof enforceEvent.tool === 'string' ? enforceEvent.tool : 'desconhecida'}. ` +
-                        'Aprovar esta exata chamada?',
+                        `Risk ${verdict.riskScore?.toFixed(2)} is at or above the threshold. ` +
+                        `Tool: ${typeof enforceEvent.tool === 'string' ? enforceEvent.tool : 'unknown'}. ` +
+                        'Approve this exact call?',
                       ...(typeof enforceEvent.tool === 'string' ? { tool: enforceEvent.tool } : {}),
                     })
                   : undefined
@@ -3280,18 +3341,18 @@ async function registerV2ToolHooks(
                   }
                 }
                 throw new Error(
-                  `[J1 enforce] risco ${verdict.riskScore?.toFixed(2)} >= threshold — ` +
-                    `aprovação não concedida pelo formulário do host (${j1FormResult.decision}); ` +
-                    'siga sem o passo arriscado ou entregue a execução manual ao usuário.',
+                  `[J1 enforce] risk ${verdict.riskScore?.toFixed(2)} >= threshold — ` +
+                    `approval was not granted in the host form (${j1FormResult.decision}); ` +
+                    'go on without the risky step or hand the manual run to the user.',
                 )
               }
               throw new Error(
-                `[J1 enforce] risco ${verdict.riskScore?.toFixed(2)} >= threshold ` +
-                  `— APROVAÇÃO EXPLÍCITA NECESSÁRIA: use a tool question com o nome ` +
-                  `"${j1Marker}" perguntando ao USUÁRIO se aprova esta exata chamada ` +
-                  '(apresente a ferramenta e o que ela faria, sem executá-la nem contorná-la). ' +
-                  'Se ele aprovar, reintente a MESMA chamada — ela passará. Se ele recusar, siga sem o ' +
-                  'passo arriscado ou entregue a execução manual a ele.',
+                `[J1 enforce] risk ${verdict.riskScore?.toFixed(2)} >= threshold ` +
+                  `— EXPLICIT APPROVAL NEEDED: use the question tool named ` +
+                  `"${j1Marker}" to ask the USER whether they approve this exact call ` +
+                  '(say which tool and what it would do, without running or working around it). ' +
+                  'If they approve, retry the SAME call and it will pass. If they decline, go on ' +
+                  'without the risky step or hand the manual run to them.',
               )
             }
           } else {
@@ -3310,11 +3371,28 @@ async function registerV2ToolHooks(
         ) {
           void j3Observer(event)
         }
+        // Last gate before a native delegation starts: a free slot in this
+        // mission. Nothing after it can deny, so a taken slot always has a
+        // running worker behind it.
+        const subagentInfo = extractSubagentLifecycleInfo(event)
+        if (subagentInfo?.sessionID && subagentInfo.callID) {
+          const slot = claimWorker({
+            missionID: subagentInfo.sessionID,
+            kind: 'subagent',
+            agent: subagentInfo.agent,
+            rootDir: activeHostWorkspaceDir ?? process.cwd(),
+            callID: subagentInfo.callID,
+          })
+          if (!slot.ok) {
+            subagentOrigins.forget(event)
+            throw new Error(slot.message)
+          }
+        }
+        if (typeof input.sessionID === 'string') markWorkerTool(input.sessionID, true)
         // Delegation audit START record (#266). Deliberately AFTER every guard
         // and the secret scan: a denied call must not leave a start record with
         // no matching stop. The formatter/stop halves run in `execute.after`.
         await shellHooks.before(event)
-        const subagentInfo = extractSubagentLifecycleInfo(event)
         if (subagentInfo !== undefined) {
           getSharedBus().emit('subagent:start', {
             ...subagentInfo,
@@ -3354,6 +3432,8 @@ async function registerV2ToolHooks(
       try {
         subagentOrigins.forget(event)
         boundedReadOrigins?.forget(event)
+        const afterSession = (event as { sessionID?: unknown } | null)?.sessionID
+        if (typeof afterSession === 'string') markWorkerTool(afterSession, false)
         // J1 approval minter: the user's affirmative answer to a
         // `j1-approval-<hash12>` question mints the hash-pinned, TTL-bounded
         // approval the enforce gate checks. Only the OBSERVED host result can
@@ -3404,6 +3484,9 @@ async function registerV2ToolHooks(
         const subagentInfo = extractSubagentLifecycleInfo(event)
         if (subagentInfo !== undefined) {
           const afterRecord = (event ?? {}) as { error?: unknown }
+          if (subagentInfo.callID) {
+            releaseNativeCall(subagentInfo.callID, Boolean(afterRecord.error))
+          }
           getSharedBus().emit('subagent:stop', {
             ...subagentInfo,
             status: afterRecord.error ? 'error' : 'completed',
@@ -3553,6 +3636,9 @@ async function registerV2PermissionHook(
         }
         event.effect = 'deny'
         event.message = `Pantheon delegation denied: ${reason}`
+        // A denied delegation never runs, so its slot goes back now.
+        const callID = (event.source as { id?: unknown } | undefined)?.id
+        if (typeof callID === 'string') releaseNativeCall(callID, true)
         if (event.effect !== 'deny') {
           throw new Error(
             `permission event is not mutable; denying V2 permission evaluation (${reason})`,
@@ -4170,7 +4256,7 @@ export const plugin: Plugin = {
       // of this workspace (PR13); decisions surface in the cockpit stream.
       configureApprovalCheckpointStore({ workspaceDir: hostLocationDir })
       const stopRecorder = wireCockpitBusRecorder(hostLocationDir)
-      const stopWatchdog = wireSwarmWatchdog(hostLocationDir)
+      const stopWatchdog = wireWorkerWatchdog(hostLocationDir)
       let busStopped = false
       const safeBusCleanup = () => {
         if (busStopped) return

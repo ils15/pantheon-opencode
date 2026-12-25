@@ -5,7 +5,7 @@
  * background job tracking, and reactive verification.
  *
  * Process-global singleton anchored in globalThis.__pantheonSharedBus,
- * matching the dual-plugin deduplication architecture in shared-board.ts.
+ * matching the dual-plugin deduplication architecture in active-workers.ts.
  *
  * Pure TypeScript — zero external dependencies.
  *
@@ -171,14 +171,24 @@ export interface BoardMessageEventPayload {
   readonly timestamp: number
 }
 
-export interface SwarmStallDetectedEventPayload {
+export interface WorkerStalledEventPayload {
   readonly taskID: string
   readonly alias: string
   readonly agent: string
   readonly parentSessionID: string
-  readonly reason: 'no_progress' | 'unreconciled_terminal' | 'quota_exhausted'
+  readonly reason: 'no_progress' | 'quota_exhausted'
   readonly idleMs: number
   readonly attempt: number
+  readonly stepKey?: string
+  readonly timestamp: number
+}
+
+/** A worker was not started: a limit was reached or its files have an owner. */
+export interface WorkerRefusedEventPayload {
+  readonly agent: string
+  readonly missionID: string
+  readonly code: 'worker_limit' | 'worker_depth' | 'worker_cost_limit' | 'owned_files_taken'
+  readonly message: string
   readonly stepKey?: string
   readonly timestamp: number
 }
@@ -216,10 +226,7 @@ export interface StepExecutedEventPayload extends TraceContextEventFields {
 }
 
 export interface PantheonEventMap {
-  'job:created': JobEventPayload
-  'job:updated': JobEventPayload
   'job:terminal': JobEventPayload
-  'job:reconciled': { readonly taskID: string; readonly alias: string; readonly timestamp: number }
   'themis:reflex:discrepancy': ThemisReflexEventPayload
   'themis:reflex:resolved': ThemisReflexEventPayload
   'themis:reflex:escalated': ThemisReflexEventPayload
@@ -233,7 +240,8 @@ export interface PantheonEventMap {
   'step:executed': StepExecutedEventPayload
   'reproduction:gate': ReproductionGateEventPayload
   'board:message': BoardMessageEventPayload
-  'swarm:stall:detected': SwarmStallDetectedEventPayload
+  'worker:stalled': WorkerStalledEventPayload
+  'worker:refused': WorkerRefusedEventPayload
   'ephemeral:worker': EphemeralWorkerEventPayload
   'subagent:start': SubagentLifecycleEventPayload
   'subagent:stop': SubagentLifecycleEventPayload

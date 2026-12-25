@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 import {
   acquireFileLease,
@@ -106,5 +109,34 @@ test('globalThis registry shares leases across distinct module references', () =
     assert.equal(registry.has(sid), true)
   } finally {
     releaseFileLease(sid)
+  }
+})
+
+test('globs, folders, scratch files and symlinked roots resolve like a person would expect', () => {
+  const sid = 'ses-lease-globs'
+  const real = mkdtempSync(join(tmpdir(), 'pantheon-lease-'))
+  const link = `${real}-link`
+  try {
+    acquireFileLease(sid, {
+      role: 'brontes',
+      rootDir: '/repo/app',
+      ownedFiles: ['src/api/**', 'docs/*.{md,txt}', 'tests'],
+    })
+    const allowed = (path: string) => checkFileLease(sid, path).allowed
+    assert.equal(allowed('src/api/v1/routes.ts'), true)
+    assert.equal(allowed('docs/API.md'), true)
+    assert.equal(allowed('tests/deep/a.test.ts'), true)
+    assert.equal(allowed('docs/guides/API.md'), false)
+    assert.equal(allowed('src/web/app.ts'), false)
+    assert.equal(allowed(join(tmpdir(), 'notes.txt')), true, 'the temp folder is nobody’s')
+
+    symlinkSync(real, link)
+    acquireFileLease(sid, { role: 'brontes', rootDir: link, ownedFiles: ['a.ts'] })
+    assert.equal(allowed(join(realpathSync(real), 'a.ts')), true)
+    assert.equal(allowed(join(link, 'b.ts')), false, 'a project inside temp stays guarded')
+  } finally {
+    releaseFileLease(sid)
+    rmSync(link, { force: true })
+    rmSync(real, { recursive: true, force: true })
   }
 })

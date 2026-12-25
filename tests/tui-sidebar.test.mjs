@@ -1156,29 +1156,6 @@ test('Context gauge: 12 cells, rounded fill, clamped, and no bar without a perce
   }
 })
 
-test('long Context spend and model amounts fit without losing financial values', async () => {
-  const { SIDEBAR_CONTENT_WIDTH } = await import('../src/plugins/tui/src/sidebar-width.ts')
-  const { cellWidth, contextSpendLine, contextSpendLines, sidebarMoneyLines, modelUsageRowLines } =
-    await loadV2()
-  const spend = contextSpendLine({ today: 123456789012345, thirtyDays: 987654321098765 })
-  const spendLines = contextSpendLines(spend)
-  assert.ok(spendLines.every((line) => cellWidth(line) <= SIDEBAR_CONTENT_WIDTH))
-  for (const part of ['hoje', '$123456789012345.00', '30d', '$987654321098765.00']) {
-    assert.ok(spendLines.join(' ').includes(part))
-  }
-  const row = { model: 'long-model', tokens: '123456789012345K', cost: '$123456789012345.00' }
-  const lines = modelUsageRowLines(row)
-  assert.ok(lines.every((line) => cellWidth(line) <= SIDEBAR_CONTENT_WIDTH))
-  for (const part of Object.values(row)) assert.ok(lines.join(' ').includes(part))
-  assert.equal(cellWidth(sidebarMoneyLines('spent in session', '$0.42')[0]), SIDEBAR_CONTENT_WIDTH)
-  assert.equal(cellWidth(contextSpendLines('hoje $0.42 · 30d $9.80')[0]), SIDEBAR_CONTENT_WIDTH)
-  assert.ok(
-    contextSpendLines('OpenCode · hoje $0.42 · 30d $9.80').every(
-      (line) => cellWidth(line) <= SIDEBAR_CONTENT_WIDTH,
-    ),
-  )
-})
-
 test('model usage sums real message cost/tokens, omits zero cost, caps at 3 + aggregate', async () => {
   const {
     collectModelUsage,
@@ -1188,7 +1165,6 @@ test('model usage sums real message cost/tokens, omits zero cost, caps at 3 + ag
     formatUsageTokens,
     modelUsageRows,
     modelUsageRowText,
-    hiddenModelUsageText,
     MODEL_USAGE_MODEL_WIDTH,
     MODEL_USAGE_VISIBLE_CEILING,
   } = await loadV2()
@@ -1324,9 +1300,6 @@ test('model usage sums real message cost/tokens, omits zero cost, caps at 3 + ag
   assert.equal(capped.hidden, 2)
   assert.equal(formatSpent(capped.hiddenCost), '$0.03', 'the overflow line aggregates real cost')
   assert.equal(capped.hiddenTokens, 2)
-  assert.equal(hiddenModelUsageText(capped.hidden, capped.hiddenCost), '… +2  $0.03')
-  assert.equal(hiddenModelUsageText(0, 0), null)
-  assert.equal(hiddenModelUsageText(Number.NaN, 0), null)
 })
 
 test('sidebar model aggregates per-model cost across root and family messages', async () => {
@@ -2014,14 +1987,8 @@ test('latestTodoItems: the last completed todowrite wins and bad input is ignore
 })
 
 test('Todo rows: markers per status, group order, cap of 6 and 28-char truncation', async () => {
-  const {
-    todoRowText,
-    orderTodoItems,
-    ceilingTodoItems,
-    hiddenTodoText,
-    todoTone,
-    TODO_TEXT_WIDTH,
-  } = await loadV2()
+  const { todoRowText, orderTodoItems, ceilingTodoItems, todoTone, TODO_TEXT_WIDTH } =
+    await loadV2()
 
   const items = [
     { content: 'done work', status: 'completed' },
@@ -2076,9 +2043,6 @@ test('Todo rows: markers per status, group order, cap of 6 and 28-char truncatio
   const capped = ceilingTodoItems(eight)
   assert.equal(capped.visible.length, 6, 'the block shows at most six rows')
   assert.equal(capped.hidden, 2)
-  assert.equal(hiddenTodoText(capped.hidden), '… +2')
-  assert.equal(hiddenTodoText(0), null)
-  assert.equal(hiddenTodoText(Number.NaN), null)
 
   const orderedCap = ceilingTodoItems([...eight, { content: 'live', status: 'in_progress' }])
   assert.equal(orderedCap.visible[0].content, 'live', 'live work is never pushed past the cap')

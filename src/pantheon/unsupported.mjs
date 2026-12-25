@@ -81,16 +81,12 @@ export const UNSUPPORTED_FEATURE_SEED = Object.freeze([
   // there is no producer for the host-reported remaining context budget and
   // the block is not injected into the compaction context.
   'tool-ceiling',
-  // DESIGN DECISION, not a pending feature. `BackgroundJobBoard` is a tracked
-  // record of work already running in this process: it is NOT a scheduler and
-  // will not own schedule state, a durable queue or a timer. Recurring and
-  // automated work belong to the HOST, which already owns that durable state;
-  // a second durable queue here would be a competing source of truth. So a
-  // V2-only install does not wire the V1 writers (the `onTerminal` audit line,
-  // terminal reports on `session.idle`, the dispatch mirror) that the removed
-  // generation's event hook and `pantheon-hooks.ts` drove. The board instance
-  // stays reachable through the injected bridge and inert by design. Do not
-  // "restore" this by adding a scheduler to the board.
+  // DESIGN DECISION, not a pending feature. The active-worker registry records
+  // work already running in this process: it is NOT a scheduler and will not own
+  // schedule state, a durable queue or a timer. Recurring and automated work
+  // belong to the HOST, which already owns that durable state; a second durable
+  // queue here would be a competing source of truth. Do not "restore" this by
+  // adding a scheduler to the registry.
   'board-transitions',
 ])
 

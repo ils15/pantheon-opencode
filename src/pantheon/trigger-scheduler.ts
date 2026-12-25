@@ -3,9 +3,9 @@
  * (v2.8.0, PR6).
  *
  * DESIGN BOUNDARY (explicit, from `unsupported.mjs` 'board-transitions'):
- * `BackgroundJobBoard` is a tracked record of work already running in this
- * process; it is NOT a scheduler and must never own schedule state, a
- * durable queue, or a timer. This engine is the separate, decoupled owner
+ * the active-worker registry records work already running in this process;
+ * it is NOT a scheduler and must never own schedule state, a durable queue,
+ * or a timer. This engine is the separate, decoupled owner
  * of schedule state. The board-transitions seed entry is untouched.
  *
  * OPT-IN: the engine is OFF by default (`enabled: false`). `start()` is a
@@ -20,12 +20,12 @@
  * pattern). Workspace-local because schedules are workspace intent a user
  * can inspect/edit; NOT inside the PR13 ledger (that file is the single
  * approval-checkpoints/decisions store and must not become a third
- * collection), and NOT on the BackgroundJobBoard (see above). A corrupt
+ * collection), and NOT in the active-worker registry (see above). A corrupt
  * store file fails closed ({@link ScheduleStoreCorruptError}).
  *
  * TRIGGERS: 5-field cron (with IANA `timezone`), `intervalMs`, and reactive
  * bus events (`board:message`, `step:unlocked`, `job:terminal`,
- * `review:verdict`, `swarm:stall:detected`) with an optional shallow
+ * `review:verdict`, `worker:stalled`) with an optional shallow
  * payload filter. `maxRunsPerWindow` + `windowMs` rate-limit starts.
  *
  * SAFETY PER RUN:
@@ -63,7 +63,7 @@ import type { GateReserveResult } from './policy-gates.ts'
 
 /** Bus events a schedule may react to (the PR6 reactive seam). */
 export type ScheduleTriggerEvent =
-  'board:message' | 'step:unlocked' | 'job:terminal' | 'review:verdict' | 'swarm:stall:detected'
+  'board:message' | 'step:unlocked' | 'job:terminal' | 'review:verdict' | 'worker:stalled'
 
 export type ScheduleActionRisk = 'normal' | 'destructive' | 'high-risk'
 
@@ -623,12 +623,22 @@ export type ScheduleValidation =
   | { readonly ok: true; readonly schedule: ScheduleRecord }
   | { readonly ok: false; readonly errors: readonly string[] }
 
+/** Names saved by earlier versions, still accepted in `schedules.json`. */
+const RENAMED_TRIGGER_EVENTS: Readonly<Record<string, ScheduleTriggerEvent>> = {
+  'swarm:stall:detected': 'worker:stalled',
+}
+
+function currentEventNames(on: ScheduleRecord['on']): ScheduleTriggerEvent[] {
+  const events = on === undefined ? [] : Array.isArray(on) ? on : [on]
+  return events.map((event) => RENAMED_TRIGGER_EVENTS[event] ?? event)
+}
+
 const TRIGGER_EVENTS: ReadonlySet<string> = new Set([
   'board:message',
   'step:unlocked',
   'job:terminal',
   'review:verdict',
-  'swarm:stall:detected',
+  'worker:stalled',
 ])
 
 function isValidTimezone(timezone: string): boolean {
@@ -681,8 +691,7 @@ export function validateSchedule(input: ScheduleRecord): ScheduleValidation {
     errors.push("only overlapPolicy 'skip' is supported")
   }
   if (hasEvent) {
-    const events = Array.isArray(input.on) ? input.on : [input.on]
-    for (const event of events) {
+    for (const event of currentEventNames(input.on)) {
       if (!TRIGGER_EVENTS.has(event)) errors.push(`unsupported trigger event: ${String(event)}`)
     }
   }
@@ -1368,7 +1377,7 @@ export class TriggerScheduler {
     if (isHostMirrored(record)) return
     if (this.bus === undefined || record.on === undefined) return
     if (runtime.unsubscribes.length > 0) return // already subscribed
-    const events = Array.isArray(record.on) ? record.on : [record.on]
+    const events = currentEventNames(record.on)
     const on = this.bus.on.bind(this.bus) as (
       event: string,
       listener: (payload: Record<string, unknown>) => void,
@@ -1498,7 +1507,7 @@ export const SCHEDULE_TRIGGER_EVENTS: readonly ScheduleTriggerEvent[] = Object.f
   'step:unlocked',
   'job:terminal',
   'review:verdict',
-  'swarm:stall:detected',
+  'worker:stalled',
 ])
 
 export type { PantheonEventName }

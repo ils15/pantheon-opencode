@@ -28,7 +28,7 @@ import { cockpitSource, guiViewSource } from './helpers/tui-source.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 
-test('cockpit-state builds Overview, Swarm Gantt bars, Work Map, and Flightdeck Gate Matrix cleanly', () => {
+test('cockpit-state builds Overview, Team Gantt bars, Work Map, and Flightdeck Gate Matrix cleanly', () => {
   const dir = mkdtempSync(join(tmpdir(), 'pantheon-cockpit-'))
   try {
     mkdirSync(join(dir, '.pantheon', 'ledger'), { recursive: true })
@@ -115,8 +115,8 @@ test('cockpit-state builds Overview, Swarm Gantt bars, Work Map, and Flightdeck 
     assert.equal(snapshot.overview.contextPercent, 24)
     assert.equal(snapshot.overview.subagentCount, 2)
 
-    assert.equal(snapshot.swarm.rows.length, 2)
-    assert.ok(snapshot.swarm.rows[0]?.ganttBar.includes('█'))
+    assert.equal(snapshot.team.rows.length, 2)
+    assert.ok(snapshot.team.rows[0]?.ganttBar.includes('█'))
 
     assert.equal(snapshot.flightdeck.steps.length, 2)
     assert.equal(snapshot.flightdeck.logs.length, 2)
@@ -425,7 +425,7 @@ test('cockpit-state ranks attention queue decision > failure > review > stuck > 
   }
 })
 
-test('cockpit.tsx and settings-i18n.ts expose bilingual Swarm threads and attention queue UI', async () => {
+test('cockpit.tsx and settings-i18n.ts expose bilingual team threads and attention queue UI', async () => {
   const { I18N, t } = await import('../src/plugins/tui/src/settings-i18n.ts')
   assert.ok(I18N.cockpit)
   assert.notEqual(t(I18N.cockpit.attentionQueue, 'pt-BR'), t(I18N.cockpit.attentionQueue, 'en'))
@@ -1141,7 +1141,7 @@ test('clearResolvedAlerts removes only resolved alerts and resolveAttentionTarge
   })
   assert.deepEqual(resolveAttentionTarget(items[3], children), {
     kind: 'session',
-    tab: 'swarm',
+    tab: 'team',
     sessionID: 'ses-fail',
   })
 })
@@ -1187,7 +1187,7 @@ test('NO_COLOR / ASCII mode renders pure ASCII gauges, bars, axes, and step summ
   })
   assert.match(snap.overview.contextGauge, /^\[[#-]{20}\] 50%$/)
   assert.match(snap.overview.velocityBars, /^[#=\-.]+$/)
-  assert.match(snap.swarm.rows[0]?.ganttBar ?? '', /^[#-]+$/)
+  assert.match(snap.team.rows[0]?.ganttBar ?? '', /^[#-]+$/)
   assert.match(snap.flightdeck.gateSummary, /^[\x20-\x7e]+$/)
 })
 

@@ -259,8 +259,7 @@ export function createHashlineEditTool(fallbackDir?: string, editPermission?: Ed
 
       let out = working.join('\n')
       if (hadTrailingNewline && !out.endsWith('\n')) out += '\n'
-      // Atomic write (tmp + rename — same pattern as file-persistence.ts
-      // writeState / background-job-board.ts writeSignal): a mid-write crash
+      // Atomic write (tmp + rename): a mid-write crash
       // leaves at most a `.tmp-<pid>` file, never partial target content.
       // The tmp file is best-effort cleaned up if the write or rename fails.
       const tmpPath = `${target}.tmp-${process.pid}`
