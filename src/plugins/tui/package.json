@@ -28,7 +28,7 @@
   "devDependencies": {
     "@profullstack/hqtui": "0.17.0",
     "rolldown-plugin-solid": "0.2.1",
-    "tsdown": "0.23.10"
+    "tsdown": "0.23.11"
   },
   "overrides": {
     "@babel/core": "7.29.7",
