@@ -6402,6 +6402,11 @@ function parseEphemeralMeta(raw) {
 		...typeof obj.worktreeDir === "string" && obj.worktreeDir ? { worktreeDir: obj.worktreeDir } : {}
 	};
 }
+/** Board channel as shown; `swarm` is the name versions before 2.13 wrote for `team`. */
+function boardChannelName(value) {
+	const name = typeof value === "string" ? value.trim() : "";
+	return name === "" || name === "swarm" ? "team" : name;
+}
 function loadPersistedBoardMessages(workspaceDir) {
 	try {
 		const root = resolveSharedTelemetryRoot(workspaceDir);
@@ -6422,7 +6427,7 @@ function parseBoardMessages(lines) {
 		out.push({
 			seq: parsed.seq,
 			timestamp: typeof parsed.timestamp === "number" ? parsed.timestamp : 0,
-			channel: typeof parsed.channel === "string" && parsed.channel.trim() ? parsed.channel.trim() : "swarm",
+			channel: boardChannelName(parsed.channel),
 			threadId: typeof parsed.threadId === "string" && parsed.threadId.trim() ? parsed.threadId.trim() : "general",
 			from: parsed.from,
 			mentions: Array.isArray(parsed.mentions) ? parsed.mentions.filter((m) => typeof m === "string") : [],
@@ -18845,7 +18850,8 @@ const DISPATCH_PREFIX_KINDS = [
 	["hotfix", "eph"],
 	["plan", "plan"],
 	["review", "revw"],
-	["swarm", "swm"]
+	["team", "team"],
+	["swarm", "team"]
 ];
 /** Agent → kind, consulted only when the description declares no prefix.
 *  `council` is deliberately absent — see the section comment. */

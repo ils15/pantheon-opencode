@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 - **delegation** — `ownedFiles` and `forbiddenFiles` are now enforced on the worker, and accept folders and globs
+- **board** — "swarm" is now **Team** (**Equipe** in pt-BR): channel `team`, prefix `[team]`; `swarm` keeps working and old messages stay
 - **delegation** — the stall event is `worker:stalled`; schedules saved with `swarm:stall:detected` keep working
 - **board** — `pantheon_board(action="status")` lists the running `workers` in place of the always-empty `activeJobs`
 - **tui** — the cockpit re-reads a file only after it changes, about 10 times less work per refresh on a large project

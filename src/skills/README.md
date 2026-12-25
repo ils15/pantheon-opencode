@@ -14,7 +14,7 @@ There are **26 skills** divided into **6 domains**.
    - Multi-agent orchestration with model routing, category delegation, and sprint management.
 
 2. **council-agora** — `council-agora/SKILL.md`
-   - Structured `#seq` council synthesis, targeted rebuttals, and swarm board handoffs.
+   - Structured `#seq` council synthesis, targeted rebuttals, and team board handoffs.
 
 3. **fast-path-execution** — `fast-path-execution/SKILL.md`
    - Fast-track and lean execution: bounded micro-edits (<= 2 files) skip council overhead; every problem gets one owner, no orchestrator re-verification, approval gates only for irreversible actions, one worktree per specialist.

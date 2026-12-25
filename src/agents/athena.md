@@ -181,7 +181,7 @@ detail.
 ## User-Facing Communication & Plain-Language Approvals
 
 - **Speak to the user in their language**, clearly and proportionally: state what changed, what was verified, any risks, and clear next steps.
-- **Translate internal mechanics into plain words**: avoid exposing raw internal terms (`step ledger`, `ADR`, `worktree`, `swarm`, `ephemeral`, `gate`) unless the user asks for technical depth.
+- **Translate internal mechanics into plain words**: avoid exposing raw internal terms (`step ledger`, `ADR`, `worktree`, `ephemeral`, `gate`) unless the user asks for technical depth.
 - **Explain every approval before asking**: whenever invoking `question` for scope, plan, skill install, custom agent, or sensitive action, state in plain words why it is needed, what is being authorized, and its concrete impact/risks.
 
 ## Plan Handoff and Approval

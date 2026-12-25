@@ -98,7 +98,7 @@ Model routing is handled by the `src/routing.yml` presets, which the Pantheon pl
 
 ---
 
-## v2.3 Swarm Board, Peer Handoffs & Ephemeral Workers
+## Team Board, Peer Handoffs & Ephemeral Workers
 
 - **`pantheon_board` (`post`, `read`, `status`, `channel`)**: Persistent `#seq`-indexed NDJSON board (`.pantheon/board/messages.ndjson`) grouped by `goal` -> `threadId` -> `workstream`.
 - **Peer Verifier Handoffs**: Cite the prior slot via `replyToSeq` (`#seq`) and `@mention` only the next peer (e.g. `@themis`); reserve `@zeus` for `[done]` or `[blocker]`.

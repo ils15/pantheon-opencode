@@ -109,6 +109,9 @@ New background jobs of this agent get aliases such as `bro-1` instead of `her-1`
 - **`ownedFiles` and `forbiddenFiles` are enforced.** A worker that edits outside
   its files is refused, and two workers cannot own the same file.
 - **`pantheon_board(action="status")`** returns `workers` instead of `activeJobs`.
+- **"Swarm" is now "Team".** The default channel of `pantheon_board` is `team`.
+  Messages and threads saved under `swarm` appear in `team`, and calls that still
+  ask for `swarm` reach the same conversation.
 - **The stall event is `worker:stalled`.** Saved schedules that use
   `swarm:stall:detected` keep working.
 - **`.pantheon/board/state.json` is no longer written.** You can delete it.

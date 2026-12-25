@@ -33,6 +33,6 @@ For long-running or multi-phase tasks expected to run > 5 turns only:
 
 Use checkpoints only for long-running or multi-phase work when `context_save` and `context_get` are available; never add persistence calls for a bounded task. Save once at a meaningful boundary using `content=JSON.stringify(state)` and an explicit session ID; `state` is an object with object-valued `phase`/`goal`/`delegations`/`heartbeat` fields plus an array `tail`, and omit an unset `goal`. A successful save needs no immediate read: do not retrieve it after every dispatch, and read one only when resuming with a known session ID; checkpoints expire after 4h.
 
-## Watchdog & Swarm Handoffs
+## Watchdog & Team Handoffs
 
 On a `worker:stalled` `[alert]` from the Plugin Stall Watchdog, check `pantheon_board(action="status")` or `(action="read", tag="alert")` before re-dispatching. Peer `#seq` verifier handoffs and `pantheon_step_ledger(action="spawn_ephemeral")` slice workers: `src/skills/council-agora/SKILL.md` §4.

@@ -5142,7 +5142,7 @@ async function main(): Promise<void> {
     assert.strictEqual(f1, f2)
   })
 
-  test('setup wires pantheon_board and swarm watchdog with clean v2Dispose', async () => {
+  test('setup wires pantheon_board and the worker watchdog with clean v2Dispose', async () => {
     const tempDir = mkdtempSync(join(tmpdir(), 'pantheon-v2-board-contract-'))
     const registered: Array<{
       name: string

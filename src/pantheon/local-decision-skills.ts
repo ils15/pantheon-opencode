@@ -40,7 +40,15 @@ const KEYWORDS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   'code-review-checklist': ['review', 'reviews', 'pull request', 'feedback', 'checklist'],
   codemap: ['codemap', 'structure', 'codebase', 'unfamiliar', 'repository', 'overview'],
   'context-compression': ['compact', 'compaction', 'compress', 'context', 'checkpoint', 'resume'],
-  'council-agora': ['council-agora', 'council', 'agora', 'rebuttal', 'rebuttals', 'swarm board'],
+  'council-agora': [
+    'council-agora',
+    'council',
+    'agora',
+    'rebuttal',
+    'rebuttals',
+    'team board',
+    'swarm board',
+  ],
   'fast-path-execution': [
     'fast-path-execution',
     'fast-path',

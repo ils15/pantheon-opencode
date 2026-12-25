@@ -1,5 +1,5 @@
 /**
- * Persistent `#seq` Swarm & Council Board Store (`board-messages.ts`).
+ * Persistent `#seq` Team & Council Board Store (`board-messages.ts`).
  *
  * Append-only NDJSON message log stored at
  * `<sharedRoot>/.pantheon/board/messages.ndjson` (resolved via
@@ -133,13 +133,21 @@ const SEQ_CACHE_KEY = '__pantheonBoardMessageSeqCache'
 const IDENTITY_REGISTRY_KEY = '__pantheonBoardIdentityRegistry'
 const MENTION_WAKEUP_KEY = '__pantheonBoardMentionWakeups'
 const MENTION_WAKEUP_BUS_UNSUB_KEY = '__pantheonBoardMentionWakeupBusUnsub'
-const DEFAULT_CHANNEL = 'swarm'
+const DEFAULT_CHANNEL = 'team'
+/** Channel names written by earlier versions, read as their current name. */
+const RENAMED_CHANNELS: ReadonlyMap<string, string> = new Map([['swarm', DEFAULT_CHANNEL]])
 const DEFAULT_THREAD_ID = 'main'
 const DEFAULT_READ_LIMIT = 20
 const MAX_READ_LIMIT = 100
 const DEFAULT_WAIT_TIMEOUT_MS = 30_000
 /** A forgotten wait must not hold the agent's turn forever. */
 const MAX_WAIT_TIMEOUT_MS = 10 * 60_000
+
+/** Trimmed channel name with old names mapped to the current one; undefined when empty. */
+function channelName(value: unknown): string | undefined {
+  const name = typeof value === 'string' ? value.trim() : ''
+  return name === '' ? undefined : (RENAMED_CHANNELS.get(name) ?? name)
+}
 
 function getWriteQueues(): Map<string, Promise<unknown>> {
   const host = globalThis as { [QUEUE_KEY]?: Map<string, Promise<unknown>> }
@@ -371,10 +379,7 @@ function parseBoardMessageLine(line: string): BoardMessage | null {
     return {
       seq: parsed.seq,
       timestamp: typeof parsed.timestamp === 'number' ? parsed.timestamp : Date.now(),
-      channel:
-        typeof parsed.channel === 'string' && parsed.channel.trim()
-          ? parsed.channel.trim()
-          : DEFAULT_CHANNEL,
+      channel: channelName(parsed.channel) ?? DEFAULT_CHANNEL,
       threadId:
         typeof parsed.threadId === 'string' && parsed.threadId.trim()
           ? parsed.threadId.trim()
@@ -442,12 +447,28 @@ function threadHeaderKey(channel: string, threadId: string): string {
   return `${channel}::${threadId}`
 }
 
+/** Headers saved under an old channel name move to the current one; on a clash the newest wins. */
+function withCurrentChannelNames(
+  store: Record<string, BoardChannelHeader>,
+): Record<string, BoardChannelHeader> {
+  const out: Record<string, BoardChannelHeader> = {}
+  for (const [savedKey, header] of Object.entries(store)) {
+    const channel = channelName(header?.channel)
+    const renamed = channel !== undefined && channel !== header.channel
+    const key = renamed ? threadHeaderKey(channel, header.threadId) : savedKey
+    const other = out[key]
+    if (other !== undefined && (other.updatedAt ?? 0) >= (header.updatedAt ?? 0)) continue
+    out[key] = renamed ? { ...header, channel } : header
+  }
+  return out
+}
+
 function readThreadsStoreSync(filePath: string): Record<string, BoardChannelHeader> {
   if (!existsSync(filePath)) return {}
   try {
     const raw = JSON.parse(readFileSync(filePath, 'utf8')) as unknown
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
-    return raw as Record<string, BoardChannelHeader>
+    return withCurrentChannelNames(raw as Record<string, BoardChannelHeader>)
   } catch {
     return {}
   }
@@ -463,10 +484,7 @@ export async function upsertBoardChannel(
     readonly workstream?: string
   },
 ): Promise<BoardChannelHeader> {
-  const channel =
-    typeof input.channel === 'string' && input.channel.trim()
-      ? input.channel.trim()
-      : DEFAULT_CHANNEL
+  const channel = channelName(input.channel) ?? DEFAULT_CHANNEL
   const threadId = input.threadId.trim() || DEFAULT_THREAD_ID
   const threadsPath = resolveBoardThreadsPath(workspaceDir, true)
 
@@ -510,10 +528,7 @@ export async function appendBoardMessage(
   }
   const filePath = resolveBoardMessagesPath(workspaceDir, true)
   const threadsPath = resolveBoardThreadsPath(workspaceDir, false)
-  const channel =
-    typeof input.channel === 'string' && input.channel.trim()
-      ? input.channel.trim()
-      : DEFAULT_CHANNEL
+  const channel = channelName(input.channel) ?? DEFAULT_CHANNEL
   const threadId =
     typeof input.threadId === 'string' && input.threadId.trim()
       ? input.threadId.trim()
@@ -608,8 +623,7 @@ export function readBoardMessages(
     typeof filter.mention === 'string' && filter.mention.trim()
       ? normalizeAgentToken(filter.mention)
       : undefined
-  const channelFilter =
-    typeof filter.channel === 'string' && filter.channel.trim() ? filter.channel.trim() : undefined
+  const channelFilter = channelName(filter.channel)
   const threadFilter =
     typeof filter.threadId === 'string' && filter.threadId.trim()
       ? filter.threadId.trim()
@@ -744,10 +758,7 @@ export function waitForBoardMessages(
   workspaceDir: string,
   options: WaitBoardMessagesOptions = {},
 ): Promise<WaitBoardMessagesResult> {
-  const channelFilter =
-    typeof options.channel === 'string' && options.channel.trim()
-      ? options.channel.trim()
-      : undefined
+  const channelFilter = channelName(options.channel)
   const targetToken =
     typeof options.target === 'string' && options.target.trim()
       ? normalizeAgentToken(options.target)
@@ -837,7 +848,7 @@ export function createBoardTool(fallbackDir?: string): PantheonToolDef {
   return {
     name: 'pantheon_board',
     description:
-      'Persistent #seq-indexed Swarm & Council Board (actions: post | read | status | channel | wait). ' +
+      'Persistent #seq-indexed Team & Council Board (actions: post | read | status | channel | wait). ' +
       'Supports @mentions, replyToSeq citations, semantic tags ([claim], [handoff], [question], ' +
       '[rebuttal], [consensus], [deadlock], [done], [blocker], [alert], [note]), reactive wait, and thread metadata.',
     input: {
@@ -853,7 +864,7 @@ export function createBoardTool(fallbackDir?: string): PantheonToolDef {
         body: { type: 'string', description: 'Message content for action=post' },
         channel: {
           type: 'string',
-          description: 'Logical board channel (e.g. swarm, council). Default: swarm',
+          description: 'Logical board channel (e.g. team, council). Default: team',
         },
         threadId: { type: 'string', description: 'Thread identifier within the channel' },
         goal: { type: 'string', description: 'Goal title for thread grouping' },

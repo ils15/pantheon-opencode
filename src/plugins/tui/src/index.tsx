@@ -2162,7 +2162,7 @@ export function presetHeaderLine(presetName: string, providerID: string | null):
  * that cannot be correlated to a call degrades to `{ null, 'unavailable' }`
  * instead of a guess. Pure. */
 
-export type DispatchKind = 'coun' | 'plan' | 'revw' | 'eph' | 'swm' | 'disc' | 'oth'
+export type DispatchKind = 'coun' | 'plan' | 'revw' | 'eph' | 'team' | 'disc' | 'oth'
 export type DispatchKindOrigin = 'prefix' | 'agent' | 'unavailable'
 
 /** One classification plus the evidence that produced it. */
@@ -2176,7 +2176,9 @@ const DISPATCH_PREFIX_KINDS: ReadonlyArray<readonly [string, DispatchKind]> = [
   ['hotfix', 'eph'],
   ['plan', 'plan'],
   ['review', 'revw'],
-  ['swarm', 'swm'],
+  ['team', 'team'],
+  // Prefix used before 2.13.
+  ['swarm', 'team'],
 ]
 
 /** Agent → kind, consulted only when the description declares no prefix.

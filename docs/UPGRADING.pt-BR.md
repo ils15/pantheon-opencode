@@ -113,6 +113,9 @@ Novos jobs em segundo plano desse agente recebem apelidos como `bro-1`, não `he
 - **`ownedFiles` e `forbiddenFiles` são aplicados.** Um worker que edita fora dos
   seus arquivos é recusado, e dois workers não podem ter o mesmo arquivo.
 - **`pantheon_board(action="status")`** devolve `workers` no lugar de `activeJobs`.
+- **"Swarm" agora é "Equipe" (Team).** O canal padrão do `pantheon_board` é `team`.
+  As mensagens e conversas salvas em `swarm` aparecem em `team`, e chamadas que
+  ainda pedem `swarm` chegam à mesma conversa.
 - **O evento de trabalho parado é `worker:stalled`.** Agendamentos salvos com
   `swarm:stall:detected` continuam funcionando.
 - **`.pantheon/board/state.json` não é mais gravado.** Você pode apagá-lo.

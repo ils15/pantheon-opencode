@@ -973,10 +973,17 @@ function renderBoard(ui, view, state, rawSnapshot) {
   const board = asObject(safeGet(asObject(rawSnapshot), 'board'))
   const messages = objectItems(safeGet(board, 'messages'), 200)
   const channels = stringItems(safeGet(board, 'channels'), 200)
-  const channelOptions = channels.length > 0 ? channels : ['general']
-  const selectedChannel = asText(state.boardChannel, channelOptions[0] || 'general')
+  const selectedChannel = asText(state.boardChannel, channels[0] || 'general')
   const selectedTag = asText(state.boardTag, 'note')
   const ready = asBool(bridge.rpcReady)
+  const channelLabels = {
+    team: tr(locale, 'Team', 'Equipe'),
+    council: tr(locale, 'Council', 'Conselho'),
+  }
+  const channelOptions = (channels.length > 0 ? channels : ['general']).map((value) => ({
+    value,
+    label: channelLabels[value] ?? value,
+  }))
   const tagOptions = VALID_BOARD_TAGS.map((tag) => ({
     value: tag,
     label: pair(locale, MESSAGE_TAGS[tag], tag),

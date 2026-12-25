@@ -3187,10 +3187,10 @@ test('Dispatch kind: the description prefix wins, the agent is only the fallback
       { kind: 'revw', origin: 'prefix' },
       { kind: 'eph', origin: 'prefix' },
       { kind: 'eph', origin: 'prefix' },
-      { kind: 'swm', origin: 'prefix' },
+      { kind: 'team', origin: 'prefix' },
       { kind: 'disc', origin: 'prefix' },
     ],
-    'council/plan/review/ephemeral/hotfix/swarm/discovery → coun/plan/revw/eph/eph/swm/disc',
+    'council/plan/review/ephemeral/hotfix/swarm/discovery → coun/plan/revw/eph/eph/team/disc',
   )
 
   // Case-insensitive and space-tolerant inside the brackets.
@@ -3198,7 +3198,8 @@ test('Dispatch kind: the description prefix wins, the agent is only the fallback
   assert.equal(dispatchKindFromPrefix('[  Council  ] round'), 'coun')
   assert.equal(dispatchKindFromPrefix('[HotFix] css'), 'eph')
   assert.equal(dispatchKindFromPrefix('[Ephemeral] hotfix'), 'eph')
-  assert.equal(dispatchKindFromPrefix('[Swarm] workers'), 'swm')
+  assert.equal(dispatchKindFromPrefix('[Swarm] workers'), 'team')
+  assert.equal(dispatchKindFromPrefix('[team] workers'), 'team')
 
   // The prefix is the declared intent, so it beats the agent it was sent to.
   assert.deepEqual(
@@ -3504,7 +3505,7 @@ test('Dispatch rows carry the kind glued to the label, and a group only when it 
   )
 
   // The width budget holds for every combination, model present or not.
-  const kinds = [null, 'coun', 'plan', 'revw', 'eph', 'swm', 'disc', 'oth']
+  const kinds = [null, 'coun', 'plan', 'revw', 'eph', 'team', 'disc', 'oth']
   const widths = []
   for (const kind of kinds) {
     for (const background of [true, false]) {

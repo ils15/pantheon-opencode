@@ -2892,12 +2892,17 @@ var VALID_TAGS = /* @__PURE__ */ new Set([
 var QUEUE_KEY = "__pantheonBoardMessageQueues";
 var SEQ_CACHE_KEY = "__pantheonBoardMessageSeqCache";
 var IDENTITY_REGISTRY_KEY = "__pantheonBoardIdentityRegistry";
-var DEFAULT_CHANNEL = "swarm";
+var DEFAULT_CHANNEL = "team";
+var RENAMED_CHANNELS = /* @__PURE__ */ new Map([["swarm", DEFAULT_CHANNEL]]);
 var DEFAULT_THREAD_ID = "main";
 var DEFAULT_READ_LIMIT = 20;
 var MAX_READ_LIMIT = 100;
 var DEFAULT_WAIT_TIMEOUT_MS = 3e4;
 var MAX_WAIT_TIMEOUT_MS = 10 * 6e4;
+function channelName(value) {
+  const name = typeof value === "string" ? value.trim() : "";
+  return name === "" ? void 0 : RENAMED_CHANNELS.get(name) ?? name;
+}
 function getWriteQueues() {
   const host = globalThis;
   if (host[QUEUE_KEY] instanceof Map) return host[QUEUE_KEY];
@@ -3002,7 +3007,7 @@ function parseBoardMessageLine(line) {
     return {
       seq: parsed.seq,
       timestamp: typeof parsed.timestamp === "number" ? parsed.timestamp : Date.now(),
-      channel: typeof parsed.channel === "string" && parsed.channel.trim() ? parsed.channel.trim() : DEFAULT_CHANNEL,
+      channel: channelName(parsed.channel) ?? DEFAULT_CHANNEL,
       threadId: typeof parsed.threadId === "string" && parsed.threadId.trim() ? parsed.threadId.trim() : DEFAULT_THREAD_ID,
       from: typeof parsed.from === "string" && parsed.from.trim() ? parsed.from.trim() : "unknown",
       mentions,
@@ -3053,18 +3058,30 @@ async function readHeadSeqFromDisk(filePath) {
 function threadHeaderKey(channel, threadId) {
   return `${channel}::${threadId}`;
 }
+function withCurrentChannelNames(store) {
+  const out = {};
+  for (const [savedKey, header] of Object.entries(store)) {
+    const channel = channelName(header?.channel);
+    const renamed = channel !== void 0 && channel !== header.channel;
+    const key = renamed ? threadHeaderKey(channel, header.threadId) : savedKey;
+    const other = out[key];
+    if (other !== void 0 && (other.updatedAt ?? 0) >= (header.updatedAt ?? 0)) continue;
+    out[key] = renamed ? { ...header, channel } : header;
+  }
+  return out;
+}
 function readThreadsStoreSync(filePath) {
   if (!existsSync4(filePath)) return {};
   try {
     const raw = JSON.parse(readFileSync3(filePath, "utf8"));
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-    return raw;
+    return withCurrentChannelNames(raw);
   } catch {
     return {};
   }
 }
 async function upsertBoardChannel(workspaceDir, input) {
-  const channel = typeof input.channel === "string" && input.channel.trim() ? input.channel.trim() : DEFAULT_CHANNEL;
+  const channel = channelName(input.channel) ?? DEFAULT_CHANNEL;
   const threadId = input.threadId.trim() || DEFAULT_THREAD_ID;
   const threadsPath = resolveBoardThreadsPath(workspaceDir, true);
   return enqueueSerialized(threadsPath, async () => {
@@ -3098,7 +3115,7 @@ async function appendBoardMessage(workspaceDir, input) {
   }
   const filePath = resolveBoardMessagesPath(workspaceDir, true);
   const threadsPath = resolveBoardThreadsPath(workspaceDir, false);
-  const channel = typeof input.channel === "string" && input.channel.trim() ? input.channel.trim() : DEFAULT_CHANNEL;
+  const channel = channelName(input.channel) ?? DEFAULT_CHANNEL;
   const threadId = typeof input.threadId === "string" && input.threadId.trim() ? input.threadId.trim() : DEFAULT_THREAD_ID;
   const message = await enqueueSerialized(filePath, async () => {
     await mkdir(dirname3(filePath), { recursive: true });
@@ -3159,7 +3176,7 @@ function readBoardMessages(workspaceDir, filter = {}) {
   const head = all.reduce((max, m) => Math.max(m.seq, max), 0);
   const seqSet = Array.isArray(filter.seqs) && filter.seqs.length > 0 ? new Set(filter.seqs.filter((n) => Number.isInteger(n) && n >= 1)) : null;
   const mentionTarget = typeof filter.mention === "string" && filter.mention.trim() ? normalizeAgentToken(filter.mention) : void 0;
-  const channelFilter = typeof filter.channel === "string" && filter.channel.trim() ? filter.channel.trim() : void 0;
+  const channelFilter = channelName(filter.channel);
   const threadFilter = typeof filter.threadId === "string" && filter.threadId.trim() ? filter.threadId.trim() : void 0;
   const stepKeyFilter = typeof filter.stepKey === "string" && filter.stepKey.trim() ? filter.stepKey.trim() : void 0;
   const filtered = all.filter((msg) => {
@@ -3237,7 +3254,7 @@ function getBoardStatus(workspaceDir) {
   return { head, channels, threads, workers, recentAlerts };
 }
 function waitForBoardMessages(workspaceDir, options = {}) {
-  const channelFilter = typeof options.channel === "string" && options.channel.trim() ? options.channel.trim() : void 0;
+  const channelFilter = channelName(options.channel);
   const targetToken = typeof options.target === "string" && options.target.trim() ? normalizeAgentToken(options.target) : void 0;
   const mentionsOnly = options.mentions_only !== false;
   const mentionFilter = mentionsOnly ? targetToken : void 0;
@@ -3299,7 +3316,7 @@ function jsonResult(payload) {
 function createBoardTool(fallbackDir) {
   return {
     name: "pantheon_board",
-    description: "Persistent #seq-indexed Swarm & Council Board (actions: post | read | status | channel | wait). Supports @mentions, replyToSeq citations, semantic tags ([claim], [handoff], [question], [rebuttal], [consensus], [deadlock], [done], [blocker], [alert], [note]), reactive wait, and thread metadata.",
+    description: "Persistent #seq-indexed Team & Council Board (actions: post | read | status | channel | wait). Supports @mentions, replyToSeq citations, semantic tags ([claim], [handoff], [question], [rebuttal], [consensus], [deadlock], [done], [blocker], [alert], [note]), reactive wait, and thread metadata.",
     input: {
       type: "object",
       additionalProperties: false,
@@ -3313,7 +3330,7 @@ function createBoardTool(fallbackDir) {
         body: { type: "string", description: "Message content for action=post" },
         channel: {
           type: "string",
-          description: "Logical board channel (e.g. swarm, council). Default: swarm"
+          description: "Logical board channel (e.g. team, council). Default: team"
         },
         threadId: { type: "string", description: "Thread identifier within the channel" },
         goal: { type: "string", description: "Goal title for thread grouping" },
@@ -8737,7 +8754,7 @@ async function finishMerge(ctx, preMerge, lock) {
   const workerRole = recorded.recorded ? targetStep?.ephemeral?.role ?? targetStep?.agent ?? "zeus" : "zeus";
   try {
     await appendBoardMessage(sharedRoot, {
-      channel: "swarm",
+      channel: "team",
       threadId: stepKey,
       stepKey,
       from: "zeus",
@@ -9339,7 +9356,7 @@ var PANTHEON_SKILL_CATALOG = Object.freeze([
   { id: "context-compression", description: "Explicit compaction and resumable checkpoints." },
   {
     id: "council-agora",
-    description: "Structured #seq council synthesis, targeted rebuttals, and swarm board handoffs."
+    description: "Structured #seq council synthesis, targeted rebuttals, and team board handoffs."
   },
   {
     id: "fast-path-execution",
@@ -10587,7 +10604,7 @@ async function spawnEphemeralWorker(input) {
     const replyToSeqRaw = input.replyToSeq;
     const replyToSeq = typeof replyToSeqRaw === "number" && Number.isInteger(replyToSeqRaw) && replyToSeqRaw > 0 ? replyToSeqRaw : void 0;
     const claimMsg = await appendBoardMessage(sharedRoot, {
-      channel: "swarm",
+      channel: "team",
       threadId,
       ...replyToSeq !== void 0 ? { replyToSeq } : {},
       ...input.goal !== void 0 ? { goal: input.goal } : {},
@@ -10729,7 +10746,7 @@ async function spawnEphemeralWorker(input) {
     const branchNote = preservedBranch ? ` (branch: ${preservedBranch}${diffSummary ? `; diff: ${diffSummary}` : ""})` : preserveError ? ` (worktree kept due to preserve error: ${preserveError})` : "";
     try {
       const finalMsg = await appendBoardMessage(sharedRoot, {
-        channel: "swarm",
+        channel: "team",
         threadId,
         ...input.goal !== void 0 ? { goal: input.goal } : {},
         ...input.workstream !== void 0 ? { workstream: input.workstream } : {},
@@ -10981,7 +10998,7 @@ ${d.patch || "(empty diff)"}`)
       let boardSeq;
       try {
         const msg = await appendBoardMessage(sharedRoot, {
-          channel: "swarm",
+          channel: "team",
           threadId: input.threadId?.trim() || target.stepKey,
           stepKey: target.stepKey,
           from: verifierAgent,
@@ -22476,7 +22493,15 @@ var KEYWORDS = Object.freeze({
   "code-review-checklist": ["review", "reviews", "pull request", "feedback", "checklist"],
   codemap: ["codemap", "structure", "codebase", "unfamiliar", "repository", "overview"],
   "context-compression": ["compact", "compaction", "compress", "context", "checkpoint", "resume"],
-  "council-agora": ["council-agora", "council", "agora", "rebuttal", "rebuttals", "swarm board"],
+  "council-agora": [
+    "council-agora",
+    "council",
+    "agora",
+    "rebuttal",
+    "rebuttals",
+    "team board",
+    "swarm board"
+  ],
   "fast-path-execution": [
     "fast-path-execution",
     "fast-path",

@@ -620,7 +620,7 @@ export declare const HEADER_MAX_WIDTH = 28;
  *  cut first when the row overflows, so the preset name is never the casualty;
  *  a missing provider leaves the preset alone (no `unknown` placeholder). */
 export declare function presetHeaderLine(presetName: string, providerID: string | null): string;
-export type DispatchKind = 'coun' | 'plan' | 'revw' | 'eph' | 'swm' | 'disc' | 'oth';
+export type DispatchKind = 'coun' | 'plan' | 'revw' | 'eph' | 'team' | 'disc' | 'oth';
 export type DispatchKindOrigin = 'prefix' | 'agent' | 'unavailable';
 /** One classification plus the evidence that produced it. */
 export type DispatchKindLabel = {

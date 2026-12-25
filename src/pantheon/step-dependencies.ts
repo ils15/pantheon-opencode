@@ -10,10 +10,7 @@
  * 3. which `pending` steps are currently launchable (`readyStepKeys`),
  * 4. what to invalidate when a completed/rolled-back step changes (`cascadeBlock`).
  *
- * Cycle detection is re-implemented here (canonical rotation + dedupe) rather
- * than imported from `swarm-watchdog.ts`: the watchdog's wait graph is agent
- * ordering state, not step scheduling state, and coupling them would make
- * either module's tests depend on the other's globals.
+ * Cycles are found by canonical rotation and deduplicated.
  *
  * @module pantheon/step-dependencies
  */
