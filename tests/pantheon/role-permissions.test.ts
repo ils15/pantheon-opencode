@@ -81,6 +81,16 @@ test('image and video tools stay with the agents whose prompts use them', () => 
   }
 })
 
+test('only the orchestrator gets worktrees, scheduled jobs and the skills about OpenCode', () => {
+  for (const id of ids) {
+    const expected = id === 'zeus' ? 'allow' : 'deny'
+    assert.equal(effect(rulesOf(id), 'opencode_worktree_remove', '*'), expected, id)
+    assert.equal(effect(rulesOf(id), 'automation_*', '*'), expected, id)
+    assert.equal(effect(rulesOf(id), 'skill', 'opencode'), expected, id)
+    assert.equal(effect(rulesOf(id), 'skill', 'test-slicing'), 'allow', id)
+  }
+})
+
 test('a malformed roster entry adds no rule', () => {
   for (const value of [undefined, null, 'deny', ['edit']]) {
     assert.deepEqual(rolePermissionRules('zeus', value), [])

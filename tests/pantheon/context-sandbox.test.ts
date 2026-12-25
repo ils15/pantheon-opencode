@@ -182,9 +182,10 @@ async function main() {
     'resolveSandboxConfig: undefined/null/empty/non-object/invalid → defaults (fail-open)',
     async () => {
       const def = resolveSandboxConfig(undefined)
-      assert.equal(def.enabled, true)
+      assert.equal(def.enabled, false, 'nothing is cut unless the user asks for it')
       assert.deepEqual(def.limits, DEFAULT_LIMITS)
-      assert.equal(resolveSandboxConfig(null).enabled, true)
+      assert.equal(resolveSandboxConfig(null).enabled, false)
+      assert.equal(resolveSandboxConfig({}).enabled, true, 'writing the block turns it on')
       assert.deepEqual(resolveSandboxConfig({}).limits.read, DEFAULT_LIMITS.read)
       assert.deepEqual(resolveSandboxConfig('bad'), def)
       assert.deepEqual(resolveSandboxConfig(42), def)
@@ -220,7 +221,7 @@ async function main() {
       ['webfetch', makeChars(6000), 'Content truncated'],
     ] as const
     for (const [tool, raw, marker] of cases) {
-      const handler = createContextSandbox()
+      const handler = createContextSandbox(resolveSandboxConfig({}))
       const output = { title: tool, output: raw, metadata: {} as Record<string, unknown> }
       await handler({ tool, sessionID: 'ses1', callID: 'c1' }, output)
       assert.ok(output.output.includes(marker), `${tool} must truncate`)
@@ -232,7 +233,7 @@ async function main() {
   await testAsync(
     'handler: within limit untouched, existing metadata preserved + merged',
     async () => {
-      const handler = createContextSandbox()
+      const handler = createContextSandbox(resolveSandboxConfig({}))
       const original = makeLines(10)
       const within = {
         title: 'read',
@@ -277,7 +278,7 @@ async function main() {
       await liveHandler(input, liveOut)
       assert.equal(liveOut.output, original, 'live config update must be respected')
 
-      const passthrough = createContextSandbox()
+      const passthrough = createContextSandbox(resolveSandboxConfig({}))
       const bash = makeLines(1000)
       const bashOut = { title: 'bash', output: bash, metadata: {} as Record<string, unknown> }
       await passthrough({ tool: 'bash', sessionID: 'ses1', callID: 'c1' }, bashOut)
@@ -301,7 +302,7 @@ async function main() {
 
   // ── integration: sandbox before hashline enhancer ──────────────────────
   await testAsync('integration: sandbox then readEnhancer — tags on kept lines only', async () => {
-    const sandbox = createContextSandbox()
+    const sandbox = createContextSandbox(resolveSandboxConfig({}))
     const enhancer = createReadEnhancer()
     const input = { tool: 'read', sessionID: 'ses1', callID: 'c1' }
     const output: { title: string; output: string; metadata?: Record<string, unknown> } = {
@@ -321,7 +322,7 @@ async function main() {
   })
 
   await testAsync('integration: enhancer is a no-op for non-read (grep)', async () => {
-    const sandbox = createContextSandbox()
+    const sandbox = createContextSandbox(resolveSandboxConfig({}))
     const enhancer = createReadEnhancer()
     const input = { tool: 'grep', sessionID: 'ses1', callID: 'c1' }
     const output = { title: 'grep', output: makeGrepLines(30), metadata: {} }

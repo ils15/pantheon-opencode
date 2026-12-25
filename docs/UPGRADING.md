@@ -109,12 +109,15 @@ New background jobs of this agent get aliases such as `bro-1` instead of `her-1`
   `@brontes`, or allow `edit` for that agent in your own `permissions`, which
   still win.
 - **Agents see only the tools of their role.** Image and video tools stay with
-  `@zeus` and `@aphrodite`, and opening sessions stays with `@zeus`.
+  `@zeus` and `@aphrodite`; sessions, worktrees and scheduled jobs stay with `@zeus`.
 - **Only the agent you talk to asks you.** A subagent hands its open question back to
   the agent that called it, usually `@zeus`, and that agent asks. Opened directly, any
   agent can still ask.
 - **Your yes to a blocked edit now counts.** It releases that exact edit for 15
   minutes. A no, or no answer, keeps it blocked.
+- **`read`, `grep`, `glob` and `webfetch` are no longer cut by Pantheon.** A `read` of over
+  200 lines used to arrive as 60. OpenCode's own limits still apply (2,000 lines or
+  50 KB a page). A `context_sandbox` block in the plugin's options brings the cut back.
 - **`read` shows line refs only in sessions that use `hashline_edit`.** The plugin
   option `read_tags` (`auto`, `always`, `off`) changes that.
 - **Worker limits are enforced.** Up to 4 subagents run at the same time in a

@@ -44,12 +44,18 @@ const NOTES: Readonly<Record<string, readonly string[]>> = {
 const MEDIA_AGENTS: ReadonlySet<string> = new Set(['zeus', 'aphrodite'])
 const MEDIA_ACTIONS = ['generate_image', 'generate_video'] as const
 
-/** Opening or moving sessions and worktrees belongs to the orchestrator. */
-const SESSION_ACTIONS = [
+/** Sessions, worktrees and scheduled jobs belong to the orchestrator. */
+const ORCHESTRATOR_ACTIONS = [
   'opencode_session_create',
   'opencode_session_move',
   'opencode_worktree_create',
+  'opencode_worktree_list',
+  'opencode_worktree_remove',
+  'automation_*',
 ] as const
+
+/** Host skills about OpenCode itself; no specialist's work needs them. */
+const HOST_SKILLS = ['opencode', 'report'] as const
 
 /**
  * The rules for one roster agent, broad denials first so later ones narrow
@@ -89,7 +95,8 @@ export function rolePermissionRules(id: string, permission: unknown): HostPermis
     for (const action of MEDIA_ACTIONS) rules.push({ action, resource: '*', effect: 'deny' })
   }
   if (id !== 'zeus') {
-    for (const action of SESSION_ACTIONS) rules.push({ action, resource: '*', effect: 'deny' })
+    for (const action of ORCHESTRATOR_ACTIONS) rules.push({ action, resource: '*', effect: 'deny' })
+    for (const resource of HOST_SKILLS) rules.push({ action: 'skill', resource, effect: 'deny' })
   }
   return rules
 }
