@@ -34,6 +34,7 @@
  * @module pantheon/execute-after
  */
 
+import { createHash } from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
@@ -241,6 +242,42 @@ function writeText(
   }
 }
 
+/** Identical calls in a row before the model is told. */
+const REPEAT_NOTICE_AT = 3
+const MAX_REPEAT_SESSIONS = 512
+
+/**
+ * Notice when a session makes the same call and gets the same result again and
+ * again: each round resends the whole context for nothing new. It only tells the
+ * model; nothing is blocked, because waiting on a slow job can look the same.
+ */
+export function createRepeatNotice(): (
+  sessionID: string,
+  tool: string,
+  input: unknown,
+  result: string,
+) => string | undefined {
+  const last = new Map<string, { call: string; count: number }>()
+  return (sessionID, tool, input, result) => {
+    if (sessionID === '') return undefined
+    const call = createHash('sha256')
+      .update(JSON.stringify([tool, input ?? null, result]))
+      .digest('base64')
+    const previous = last.get(sessionID)
+    const count = previous?.call === call ? previous.count + 1 : 1
+    last.delete(sessionID)
+    last.set(sessionID, { call, count })
+    if (last.size > MAX_REPEAT_SESSIONS) {
+      for (const oldest of last.keys()) {
+        last.delete(oldest)
+        break
+      }
+    }
+    if (count < REPEAT_NOTICE_AT) return undefined
+    return `[Pantheon: identical call ${count} times in a row, same result. Use what you have or change the approach.]`
+  }
+}
+
 /**
  * Build the V2 `execute.after` handler that runs the V1 parity chain.
  *
@@ -255,6 +292,7 @@ export function createV2ExecuteAfter(
   const readEnhancer = createReadEnhancer()
   const readTags = options.readTags ?? 'auto'
   const taggedSessions = new Set<string>()
+  const repeatNotice = createRepeatNotice()
 
   return async function v2ExecuteAfter(event: unknown): Promise<void> {
     try {
@@ -377,6 +415,9 @@ export function createV2ExecuteAfter(
           }
         }
       }
+
+      const notice = repeatNotice(sessionID, tool, payload.input, original.text)
+      if (notice !== undefined) output.output = `${output.output}\n\n${notice}`
 
       if (output.output !== original.text) {
         writeText(result as V2ToolResult, original.field, output.output, original.text, tool)

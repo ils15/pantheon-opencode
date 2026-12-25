@@ -22,19 +22,31 @@ the first request. OpenCode alone is 6,372.
 
 | Agent | 2.12.0 | Now | Change |
 |---|---:|---:|---:|
-| `@zeus` | 13,232 | 12,667 | -4% |
-| `@athena` | 10,283 | 7,290 | -29% |
-| `@apollo` | 7,874 | 4,346 | -45% |
-| `@brontes` | 10,368 | 8,466 | -18% |
-| `@aphrodite` | 9,611 | 8,209 | -15% |
-| `@demeter` | 8,991 | 6,553 | -27% |
-| `@themis` | 10,636 | 7,535 | -29% |
-| `@iris` | 8,310 | 5,846 | -30% |
+| `@zeus` | 13,232 | 12,673 | -4% |
+| `@athena` | 10,283 | 6,953 | -32% |
+| `@apollo` | 7,874 | 4,008 | -49% |
+| `@brontes` | 10,368 | 8,133 | -22% |
+| `@aphrodite` | 9,611 | 7,876 | -18% |
+| `@demeter` | 8,991 | 6,220 | -31% |
+| `@themis` | 10,636 | 7,198 | -32% |
+| `@iris` | 8,310 | 5,513 | -34% |
 
 An agent called by another one also loses the `question` tool, and `@athena` and
 `@brontes` the `subagent` tool: a child neither delegates nor asks you. Without `question`
 each child request is about 245 tokens smaller (o200k tokenizer). Each request stays an exact prefix of the next one, so
 the provider's prompt cache keeps working; the script fails when it does not.
+
+## What a read returns
+
+An agent gets the page OpenCode returns: up to 2,000 lines or 50 KB, with the offset to
+continue from. Until 2.12.0 Pantheon cut any `read` of more than 200 lines to 60, so a longer
+file took several calls, and each call sends the whole conversation again. `@brontes` reading four
+files in full (902 lines), on the mock model: 9 requests and 127,915 input tokens before, 5
+and 68,655 now, 46% less.
+
+To cut more than OpenCode does, add a `context_sandbox` block to the plugin's options, for
+example `{ "context_sandbox": { "limits": { "webfetch": { "maxChars": 20000, "keepHead": 20000 } } } }`.
+Writing the block also turns on the stricter defaults for the tools it does not name.
 
 Skill stacking is the intended lever: `pantheon_jev_decide` `mode: "skills"`
 picks what to load per task instead of carrying everything always.

@@ -1,8 +1,11 @@
 /**
  * Tool Output Sandboxing — Context Window Optimization (v2 P0)
  *
- * Truncates oversized tool outputs before they flood the context window.
- * Pure truncation with metadata — no tiktoken, no LLM summarization (YAGNI).
+ * Optional extra cut for tool outputs, off by default. OpenCode 2 already bounds
+ * them (a read page is 2,000 lines or 50 KB, grep and glob stop at 100 results)
+ * and says how to read on. The old default here cut a read of more than 200 lines
+ * to 60, also when the agent had asked for that exact range, so reading one file
+ * took several calls that each resent the whole context.
  *
  * Hook: tool.execute.after — intercepts read/grep/glob/webfetch outputs.
  *
@@ -39,7 +42,7 @@ export interface ContextSandboxConfig {
   limits: SandboxToolLimits
 }
 
-/** Default limits — sensatos, cobrem 80% do problema com ~30 LOC. */
+/** Limits used when `context_sandbox` is turned on without its own. */
 export const DEFAULT_LIMITS: SandboxToolLimits = {
   read: { maxLines: 200, keepHead: 50, keepTail: 10 },
   grep: { maxResults: 20, keepTop: 10 },
@@ -48,7 +51,7 @@ export const DEFAULT_LIMITS: SandboxToolLimits = {
 }
 
 export const DEFAULT_CONFIG: ContextSandboxConfig = {
-  enabled: true,
+  enabled: false,
   limits: DEFAULT_LIMITS,
 }
 
@@ -165,7 +168,8 @@ export function sandboxOutput(
 // ─── Plugin hook factory ───────────────────────────────────────────────
 
 /**
- * Resolve sandbox config from opencode.json `context_sandbox` block.
+ * Resolve sandbox config from opencode.json `context_sandbox` block. Writing the
+ * block turns it on unless it says `enabled: false`; without it nothing is cut.
  * Fail-open: any missing/invalid field falls back to defaults.
  */
 export function resolveSandboxConfig(raw?: unknown): ContextSandboxConfig {

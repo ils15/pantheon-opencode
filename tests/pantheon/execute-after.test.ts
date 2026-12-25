@@ -110,8 +110,12 @@ async function main() {
 
   // ── context-sandbox parity ─────────────────────────────────────────────
   await testAsync('oversized read is truncated AND kept lines stay tagged', async () => {
+    const cutting = createV2ExecuteAfter({
+      readTags: 'always',
+      sandbox: resolveSandboxConfig({}),
+    })
     const event = completedEvent({ result: { output: makeLines(250) } })
-    await handler(event)
+    await cutting(event)
     const out = (event.result as { output: string }).output
     assert.ok(out.includes('[TRUNCATED:'), 'expected sandbox truncation marker')
     assert.match(out, HASHLINE_TAG_RE, 'kept lines must keep hashline tags')
@@ -119,6 +123,38 @@ async function main() {
     assert.equal(meta?.truncated, true)
     assert.equal(meta?.sandbox, 'read')
   })
+
+  await testAsync('by default the agent gets the whole page OpenCode returned', async () => {
+    const whole = createV2ExecuteAfter()
+    for (const [tool, output] of [
+      ['read', makeLines(1500)],
+      ['grep', makeLines(100)],
+      ['webfetch', 'x'.repeat(40_000)],
+    ] as const) {
+      const event = completedEvent({ tool, result: { output } })
+      await whole(event)
+      assert.equal((event.result as { output: string }).output, output, tool)
+    }
+  })
+
+  await testAsync(
+    'the third identical call in a row is pointed out, a new result resets it',
+    async () => {
+      const chain = createV2ExecuteAfter()
+      const call = async (output: string, sessionID = 'ses_repeat', path = 'a.ts') => {
+        const event = completedEvent({ sessionID, input: { path }, result: { output } })
+        await chain(event)
+        return (event.result as { output: string }).output
+      }
+      assert.equal(await call('same'), 'same')
+      assert.equal(await call('same'), 'same')
+      assert.equal(await call('same', 'ses_other'), 'same', 'sessions are counted apart')
+      assert.match(await call('same'), /^same\n\n\[Pantheon: identical call 3 times/)
+      assert.equal(await call('changed'), 'changed')
+      assert.equal(await call('same'), 'same')
+      assert.equal(await call('same', 'ses_repeat', 'b.ts'), 'same', 'another file is another call')
+    },
+  )
 
   await testAsync('sandbox disabled config: no truncation, tags still applied', async () => {
     const disabled = createV2ExecuteAfter({
@@ -180,7 +216,7 @@ async function main() {
     const event = completedEvent({
       result: { output: makeLines(250), metadata: { keep: 'me' } },
     })
-    await handler(event)
+    await createV2ExecuteAfter({ sandbox: resolveSandboxConfig({}) })(event)
     const meta = (event.result as { metadata: Record<string, unknown> }).metadata
     assert.equal(meta.keep, 'me')
     assert.equal(meta.truncated, true)

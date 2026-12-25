@@ -25372,6 +25372,7 @@ Fix these issues on the edited lines before moving on.`;
 }
 
 // src/pantheon/execute-after.ts
+import { createHash as createHash13 } from "node:crypto";
 import { existsSync as existsSync26, statSync as statSync8 } from "node:fs";
 import { resolve as resolve23 } from "node:path";
 
@@ -25383,7 +25384,7 @@ var DEFAULT_LIMITS = {
   webfetch: { maxChars: 5e3, keepHead: 2e3 }
 };
 var DEFAULT_CONFIG = {
-  enabled: true,
+  enabled: false,
   limits: DEFAULT_LIMITS
 };
 function sandboxRead(output, limits = DEFAULT_LIMITS.read) {
@@ -26219,12 +26220,34 @@ function writeText(result, field, text2, originalText, tool) {
     result.content = rewriteChildContentMirror(result.content, originalText, text2);
   }
 }
+var REPEAT_NOTICE_AT = 3;
+var MAX_REPEAT_SESSIONS = 512;
+function createRepeatNotice() {
+  const last = /* @__PURE__ */ new Map();
+  return (sessionID, tool, input, result) => {
+    if (sessionID === "") return void 0;
+    const call = createHash13("sha256").update(JSON.stringify([tool, input ?? null, result])).digest("base64");
+    const previous = last.get(sessionID);
+    const count = previous?.call === call ? previous.count + 1 : 1;
+    last.delete(sessionID);
+    last.set(sessionID, { call, count });
+    if (last.size > MAX_REPEAT_SESSIONS) {
+      for (const oldest of last.keys()) {
+        last.delete(oldest);
+        break;
+      }
+    }
+    if (count < REPEAT_NOTICE_AT) return void 0;
+    return `[Pantheon: identical call ${count} times in a row, same result. Use what you have or change the approach.]`;
+  };
+}
 function createV2ExecuteAfter(options = {}) {
   const taskResultGuard = createTaskResultGuard();
   const sandbox = createContextSandbox(options.sandbox ?? DEFAULT_CONFIG);
   const readEnhancer = createReadEnhancer();
   const readTags = options.readTags ?? "auto";
   const taggedSessions = /* @__PURE__ */ new Set();
+  const repeatNotice = createRepeatNotice();
   return async function v2ExecuteAfter(event) {
     try {
       if (event === null || typeof event !== "object" || Array.isArray(event)) return;
@@ -26309,6 +26332,10 @@ ${lspDiagnostic}`;
           }
         }
       }
+      const notice = repeatNotice(sessionID, tool, payload.input, original.text);
+      if (notice !== void 0) output.output = `${output.output}
+
+${notice}`;
       if (output.output !== original.text) {
         writeText(result, original.field, output.output, original.text, tool);
       }
@@ -27449,7 +27476,7 @@ function formatterApplies(tool, input) {
 }
 
 // src/pantheon/host-automations-bridge.ts
-import { createHash as createHash13 } from "node:crypto";
+import { createHash as createHash14 } from "node:crypto";
 import { resolve as resolve26 } from "node:path";
 
 // src/pantheon/trigger-scheduler.ts
@@ -27891,7 +27918,7 @@ function mapScheduleToHostAutomation(schedule) {
   }
 }
 function hashHostAutomationDescriptor(descriptor) {
-  return createHash13("sha256").update(JSON.stringify(descriptor)).digest("hex");
+  return createHash14("sha256").update(JSON.stringify(descriptor)).digest("hex");
 }
 function parseActionTimeout(action) {
   const timeout = safeGet4(action, "timeout");
@@ -29898,7 +29925,7 @@ function consumeJevVerifyResult(response, request) {
 }
 
 // src/pantheon/jev-risk-gate.ts
-import { createHash as createHash14 } from "node:crypto";
+import { createHash as createHash15 } from "node:crypto";
 var J1_RISK_GATE_FLAG_ENV = "PANTHEON_J1_RISK_SCORE";
 var J1_RISK_GATE_POINT = "J1";
 var J1_RISK_GATE_TIMEOUT_MS = 2e3;
@@ -29970,7 +29997,7 @@ function hashToolInput(input) {
       serialized = "unserializable-tool-input";
     }
   }
-  return createHash14("sha256").update(serialized, "utf8").digest("hex");
+  return createHash15("sha256").update(serialized, "utf8").digest("hex");
 }
 var RISK_LEVELS = Object.freeze(
   Array.from({ length: J1_RISK_SCORE_LEVEL_COUNT }, (_, index) => {
@@ -30895,7 +30922,7 @@ function createV2JevDecisionDefinition(runtime) {
 }
 
 // src/pantheon/jev-escalation.ts
-import { createHash as createHash15 } from "node:crypto";
+import { createHash as createHash16 } from "node:crypto";
 
 // src/pantheon/model-overrides.ts
 import { closeSync as closeSync6, constants as constants4, fstatSync, openSync as openSync6, readFileSync as readFileSync27 } from "node:fs";
@@ -31534,7 +31561,7 @@ function createJ3EscalationObserver(options) {
       const hasRiskWord = containsRiskWord(briefText);
       const built = classifyTurnComplexity({
         delegateId,
-        stateHash: createHash15("sha256").update(briefText, "utf8").digest("hex"),
+        stateHash: createHash16("sha256").update(briefText, "utf8").digest("hex"),
         stateLength,
         hasRiskWord
       });
@@ -31622,7 +31649,7 @@ function isValidSessionId(id) {
 }
 
 // src/pantheon/vision.ts
-import { createHash as createHash16, randomUUID as randomUUID8 } from "node:crypto";
+import { createHash as createHash17, randomUUID as randomUUID8 } from "node:crypto";
 import {
   chmodSync as chmodSync4,
   existsSync as existsSync29,
@@ -32190,7 +32217,7 @@ async function describeImagesNative(payloads, target, prompt = NATIVE_PROMPT, ma
   }
 }
 function hashContent2(content) {
-  return createHash16("sha256").update(content).digest("hex");
+  return createHash17("sha256").update(content).digest("hex");
 }
 var MAX_PROMPT_USER_TEXT_CHARS = 2e3;
 function truncateUserText(text2, maxChars = MAX_PROMPT_USER_TEXT_CHARS) {
@@ -32803,11 +32830,15 @@ var NOTES = {
 };
 var MEDIA_AGENTS = /* @__PURE__ */ new Set(["zeus", "aphrodite"]);
 var MEDIA_ACTIONS = ["generate_image", "generate_video"];
-var SESSION_ACTIONS = [
+var ORCHESTRATOR_ACTIONS = [
   "opencode_session_create",
   "opencode_session_move",
-  "opencode_worktree_create"
+  "opencode_worktree_create",
+  "opencode_worktree_list",
+  "opencode_worktree_remove",
+  "automation_*"
 ];
+var HOST_SKILLS = ["opencode", "report"];
 function rolePermissionRules(id, permission) {
   if (permission === null || typeof permission !== "object" || Array.isArray(permission)) return [];
   const declared = permission;
@@ -32839,7 +32870,8 @@ function rolePermissionRules(id, permission) {
     for (const action of MEDIA_ACTIONS) rules.push({ action, resource: "*", effect: "deny" });
   }
   if (id !== "zeus") {
-    for (const action of SESSION_ACTIONS) rules.push({ action, resource: "*", effect: "deny" });
+    for (const action of ORCHESTRATOR_ACTIONS) rules.push({ action, resource: "*", effect: "deny" });
+    for (const resource of HOST_SKILLS) rules.push({ action: "skill", resource, effect: "deny" });
   }
   return rules;
 }
@@ -34953,7 +34985,7 @@ function createAstTools(fallbackDir, editPermission) {
 }
 
 // src/pantheon/codemap-tools.ts
-import { createHash as createHash17 } from "node:crypto";
+import { createHash as createHash18 } from "node:crypto";
 import { existsSync as existsSync33, mkdirSync as mkdirSync20, readdirSync as readdirSync13, readFileSync as readFileSync32, realpathSync as realpathSync17, statSync as statSync12 } from "node:fs";
 import { extname as extname4, join as join38, relative as relative12, resolve as resolve31, sep as sep15 } from "node:path";
 import { DatabaseSync as DatabaseSync7 } from "node:sqlite";
@@ -35288,7 +35320,7 @@ function createCodemapTools(fallbackDir) {
             if (!lang) continue;
             const relFile = relative12(canonicalRoot, filePath).replace(/\\/g, "/");
             const content = readFileSync32(filePath, "utf8");
-            const hash = createHash17("sha256").update(content).digest("hex");
+            const hash = createHash18("sha256").update(content).digest("hex");
             const existing = db.prepare("SELECT hash FROM code_files WHERE path = ?").get(relFile);
             if (!force && existing?.hash === hash) {
               skipped += 1;
