@@ -48,15 +48,18 @@ O passo a passo, com um projeto de exemplo, está em [Sua primeira tarefa](docs/
 
 ## Quanto custa em contexto
 
-Na 2.13, ler quatro arquivos por inteiro gasta 46% menos tokens de entrada que na 2.12: de 127.915 para 68.655. Medido no OpenCode 2.6.7 com um modelo simulado, que mostra o que é enviado e não a qualidade das respostas. O teste e os números por agente estão em [Desempenho](docs/reference/performance.md).
+Na 2.13, ler quatro arquivos por inteiro gasta 46% menos tokens de entrada que na 2.12: de 127.915 para 68.655. Medido no OpenCode 2.6.7 com um modelo simulado, que mostra o que é enviado e não a qualidade das respostas. O teste e os números por agente estão em [Resultados medidos](docs/pt-BR/gains/measured.md).
 
 ## Para saber mais
 
 | Você quer | Leia |
 |---|---|
-| Instalar, atualizar ou remover | [Instalação](docs/pt-BR/INSTALLATION.md) |
-| Conduzir um trabalho em fases | [Deepwork](docs/pt-BR/guides/deepwork.md) |
-| Conhecer telas, comandos e teclas | [Telas e ajustes](docs/pt-BR/SETTINGS.md) |
+| Instalar, atualizar ou remover | [Instalar](docs/pt-BR/start/install.md) e [Atualizar](docs/pt-BR/help/upgrade.md) |
+| Entender como funciona | [O caminho de um pedido](docs/pt-BR/concepts/request-path.md) |
+| Conduzir um trabalho em fases | [Um projeto em fases](docs/pt-BR/guides/big-project.md) |
+| Conhecer telas, comandos e teclas | [Terminal](docs/pt-BR/screens/terminal.md) e [Comandos e teclas](docs/pt-BR/reference/commands.md) |
+| Escolher modelos e limitar o gasto | [Modelos e custo](docs/pt-BR/guides/models-and-cost.md) |
+| Resolver um problema | [Problemas comuns](docs/pt-BR/help/problems.md) |
 | Copiar pedidos prontos | [Receitas](docs/pt-BR/guides/cookbook.md) |
 | Contribuir | [CONTRIBUTING](CONTRIBUTING.md) |
 

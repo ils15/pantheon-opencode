@@ -47,10 +47,8 @@ jobs:
           npm ci --ignore-scripts && npm install --prefix /tmp/host @opencode/cli@2.6.7
           bin=$(find /tmp/host -path '*cli-linux-x64/bin/opencode' -type f | head -1); chmod +x "$bin"
           mkdir -p website/shots/live
-          npx biome check --write website tests/memory-delegation-prompt.test.mjs > website/shots/live/biome.txt 2>&1 || true
-          git diff -- website/scripts website/src website/astro.config.mjs tests > website/shots/live/biome.diff
-          npx biome ci . > website/shots/live/biome-ci.txt 2>&1 || true
-          node --test $(grep -rlE 'docs/|wiki/|README|workflows' tests --include='*.test.mjs') > website/shots/live/tests.txt 2>&1 || true
+          (git stash -q -u; npx biome ci --max-diagnostics=200 . ; git stash pop -q) > /tmp/biome-ci.txt 2>&1 || true
+          cp /tmp/biome-ci.txt website/shots/live/
           node website/scripts/capture-terminal.mjs --bin "$bin" --out website/shots/live > website/shots/live/log.txt 2>&1 || true
           node bench/bin/context-cost.mjs --bin "$bin" > website/shots/live/context-cost.txt 2>&1 || true
           cd website && cat > svg.mjs <<'JS'

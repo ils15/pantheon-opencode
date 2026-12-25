@@ -35,7 +35,14 @@ const TEXT = {
     lang: 'C.UTF-8',
     ready: 'Pantheon',
     settings: ['Models', 'Appearance', 'Autonomy', 'Updates', 'Diagnostics'],
-    plan: ['CSV export', 'Let people download the metrics', 'The export test passes', 'The dashboard has an export button', 'Export route', 'Export button'],
+    plan: [
+      'CSV export',
+      'Let people download the metrics',
+      'The export test passes',
+      'The dashboard has an export button',
+      'Export route',
+      'Export button',
+    ],
     report: '# Security audit\n\nNo open problem in the sign-in or in the export route.\n',
     adr: '# 001: Dates in UTC\n\nThe app runs in three time zones, so the API only speaks UTC.\n',
   },
@@ -43,8 +50,16 @@ const TEXT = {
     lang: 'pt_BR.UTF-8',
     ready: 'Pantheon',
     settings: ['Modelos', 'Visual', 'Autonomia', 'Atualizações', 'Diagnóstico'],
-    plan: ['Exportação CSV', 'Deixar as pessoas baixarem as métricas', 'O teste da exportação passa', 'O painel tem um botão de exportar', 'Rota de exportação', 'Botão de exportar'],
-    report: '# Auditoria de segurança\n\nNenhum problema aberto no login nem na rota de exportação.\n',
+    plan: [
+      'Exportação CSV',
+      'Deixar as pessoas baixarem as métricas',
+      'O teste da exportação passa',
+      'O painel tem um botão de exportar',
+      'Rota de exportação',
+      'Botão de exportar',
+    ],
+    report:
+      '# Auditoria de segurança\n\nNenhum problema aberto no login nem na rota de exportação.\n',
     adr: '# 001: Datas em UTC\n\nO sistema roda em três fusos, então a API só fala UTC.\n',
   },
 }
@@ -53,7 +68,10 @@ async function project(root, text, locale) {
   const dir = join(root, 'my-dashboard')
   cpSync(join(REPO, 'examples', 'saas-dashboard'), dir, { recursive: true })
   rmSync(join(dir, '.pantheon'), { recursive: true, force: true })
-  const git = (...rest) => execFileSync('git', ['-c', 'user.name=me', '-c', 'user.email=me@example.com', ...rest], { cwd: dir })
+  const git = (...rest) =>
+    execFileSync('git', ['-c', 'user.name=me', '-c', 'user.email=me@example.com', ...rest], {
+      cwd: dir,
+    })
   git('init', '-q', '-b', 'main')
   git('add', '.')
   git('commit', '-qm', 'starting point')
@@ -74,7 +92,13 @@ async function project(root, text, locale) {
           name: 'Example',
           id: 'example',
           options: { baseURL: 'http://127.0.0.1:9/v1', apiKey: 'none' },
-          models: { model: { name: 'Example model', tool_call: true, limit: { context: 128000, output: 8192 } } },
+          models: {
+            model: {
+              name: 'Example model',
+              tool_call: true,
+              limit: { context: 128000, output: 8192 },
+            },
+          },
         },
       },
     }),
@@ -94,11 +118,35 @@ async function project(root, text, locale) {
         done_when: [goal1, goal2],
         tasks: [
           {
-            id: 'T01', title: task1, agent: 'brontes', covers: ['G1'], depends_on: [], state: 'done',
-            acceptance: [{ kind: 'test', check, fails_now: true, verified: true, evidence: { source: 'observed', command: check, exit_code: 0, recorded_at: now, agent: 'brontes' } }],
+            id: 'T01',
+            title: task1,
+            agent: 'brontes',
+            covers: ['G1'],
+            depends_on: [],
+            state: 'done',
+            acceptance: [
+              {
+                kind: 'test',
+                check,
+                fails_now: true,
+                verified: true,
+                evidence: {
+                  source: 'observed',
+                  command: check,
+                  exit_code: 0,
+                  recorded_at: now,
+                  agent: 'brontes',
+                },
+              },
+            ],
           },
           {
-            id: 'T02', title: task2, agent: 'aphrodite', covers: ['G2'], depends_on: ['T01'], state: 'in_progress',
+            id: 'T02',
+            title: task2,
+            agent: 'aphrodite',
+            covers: ['G2'],
+            depends_on: ['T01'],
+            state: 'in_progress',
             acceptance: [{ kind: 'test', check: 'npm test', fails_now: true }],
           },
         ],
@@ -119,15 +167,37 @@ function terminal(root, cwd, text) {
     return path
   }
   const socket = `pantheon-shots-${process.pid}`
-  const tmux = (...rest) => execFileSync('tmux', ['-u', '-L', socket, '-f', '/dev/null', ...rest], { encoding: 'utf8' })
+  const tmux = (...rest) =>
+    execFileSync('tmux', ['-u', '-L', socket, '-f', '/dev/null', ...rest], { encoding: 'utf8' })
   const env = {
-    PATH: process.env.PATH, TERM: 'tmux-256color', COLORTERM: 'truecolor', LANG: text.lang, LC_ALL: text.lang,
-    HOME: dir('home'), XDG_CONFIG_HOME: dir('config'), XDG_DATA_HOME: dir('data'),
-    XDG_STATE_HOME: dir('state'), XDG_CACHE_HOME: dir('cache'), XDG_RUNTIME_DIR: dir('runtime'),
+    PATH: process.env.PATH,
+    TERM: 'tmux-256color',
+    COLORTERM: 'truecolor',
+    LANG: text.lang,
+    LC_ALL: text.lang,
+    HOME: dir('home'),
+    XDG_CONFIG_HOME: dir('config'),
+    XDG_DATA_HOME: dir('data'),
+    XDG_STATE_HOME: dir('state'),
+    XDG_CACHE_HOME: dir('cache'),
+    XDG_RUNTIME_DIR: dir('runtime'),
     OPENCODE_DISABLE_AUTOUPDATE: '1',
   }
   const start = Object.entries(env).map(([key, value]) => `${key}=${value}`)
-  tmux('new-session', '-d', '-x', String(SMALL[0]), '-y', String(SMALL[1]), '-c', cwd, 'env', '-i', ...start, args.bin)
+  tmux(
+    'new-session',
+    '-d',
+    '-x',
+    String(SMALL[0]),
+    '-y',
+    String(SMALL[1]),
+    '-c',
+    cwd,
+    'env',
+    '-i',
+    ...start,
+    args.bin,
+  )
   tmux('set', '-g', 'status', 'off')
   tmux('set', '-ga', 'terminal-overrides', ',*:Tc')
   let size = SMALL
@@ -230,7 +300,14 @@ for (const [locale, text] of Object.entries(TEXT)) {
       if (wanted.length === 0 || wanted.includes(name)) {
         mkdirSync(args.out, { recursive: true })
         const shot = term.screen(true).replaceAll(cwd, '~/my-dashboard')
-        writeFileSync(join(args.out, `${name}${suffix}.svg`), ansiToSvg(shot, { title: `Pantheon: ${name}`, columns: term.size()[0], crop: CROPS[name] }))
+        writeFileSync(
+          join(args.out, `${name}${suffix}.svg`),
+          ansiToSvg(shot, {
+            title: `Pantheon: ${name}`,
+            columns: term.size()[0],
+            crop: CROPS[name],
+          }),
+        )
         writeFileSync(join(args.out, `${name}${suffix}.txt`), term.screen())
       }
       await leave?.()

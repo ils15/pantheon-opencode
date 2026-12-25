@@ -18,7 +18,11 @@ export const text = {
     path: [
       ['You ask', '@zeus', 'reads the request and picks who does it. It never writes code.'],
       ['Plan', '@athena', 'breaks a big job into steps with a check for each one.'],
-      ['Build', '@brontes, @aphrodite, @demeter', 'write the test first, then the code, up to four at a time.'],
+      [
+        'Build',
+        '@brontes, @aphrodite, @demeter',
+        'write the test first, then the code, up to four at a time.',
+      ],
       ['Review', '@themis', 'reads the change and runs the tests. It cannot edit what it reviews.'],
     ],
     gates: ['only when you ask for a plan', 'you approve the plan', 'for risky changes'],
@@ -51,7 +55,11 @@ export const text = {
       'The model is simulated: this measures what is sent, not the quality of the answers. The comparison is with the previous Pantheon, not with other tools.',
     screensTitle: 'You see the work, not just the answer',
     screens: [
-      ['Terminal', 'terminal-team', 'Every agent with its task, time and cost, and whatever is waiting for you at the top.'],
+      [
+        'Terminal',
+        'terminal-team',
+        'Every agent with its task, time and cost, and whatever is waiting for you at the top.',
+      ],
       ['Desktop', 'desktop-overview', 'The same information in the OpenCode Desktop window.'],
     ],
     screensNote:
@@ -62,7 +70,11 @@ export const text = {
     next: [
       ['I have never used it', 'start/first-task', 'Install it and ask for a small change.'],
       ['I have a big job', 'guides/big-project', 'Work in phases that continue another day.'],
-      ['I want to know if it is safe', 'concepts/limits', 'What it blocks, what it asks, what it does alone.'],
+      [
+        'I want to know if it is safe',
+        'concepts/limits',
+        'What it blocks, what it asks, what it does alone.',
+      ],
       ['I am looking up a command', 'reference/commands', 'Every command and key on one page.'],
     ],
   },
@@ -84,7 +96,11 @@ export const text = {
     path: [
       ['Você pede', '@zeus', 'lê o pedido e escolhe quem faz. Ele nunca escreve código.'],
       ['Plano', '@athena', 'divide um trabalho grande em etapas, cada uma com sua conferência.'],
-      ['Código', '@brontes, @aphrodite, @demeter', 'escrevem o teste primeiro e depois o código, até quatro ao mesmo tempo.'],
+      [
+        'Código',
+        '@brontes, @aphrodite, @demeter',
+        'escrevem o teste primeiro e depois o código, até quatro ao mesmo tempo.',
+      ],
       ['Revisão', '@themis', 'lê a mudança e roda os testes. Ela não pode editar o que revisa.'],
     ],
     gates: ['só quando você pede um plano', 'você aprova o plano', 'nas mudanças de risco'],
@@ -117,7 +133,11 @@ export const text = {
       'O modelo é simulado: isto mede o que é enviado, não a qualidade das respostas. A comparação é com o Pantheon anterior, não com outras ferramentas.',
     screensTitle: 'Você vê o trabalho, não só a resposta',
     screens: [
-      ['Terminal', 'terminal-team', 'Cada agente com sua tarefa, tempo e custo, e o que espera por você no topo.'],
+      [
+        'Terminal',
+        'terminal-team',
+        'Cada agente com sua tarefa, tempo e custo, e o que espera por você no topo.',
+      ],
       ['Desktop', 'desktop-overview', 'As mesmas informações na janela do OpenCode Desktop.'],
     ],
     screensNote:
@@ -127,8 +147,16 @@ export const text = {
     nextTitle: 'Por onde seguir',
     next: [
       ['Nunca usei', 'start/first-task', 'Instale e peça uma mudança pequena.'],
-      ['Tenho um trabalho grande', 'guides/big-project', 'Trabalhe em fases que continuam outro dia.'],
-      ['Quero saber se é seguro', 'concepts/limits', 'O que ele bloqueia, o que pergunta e o que faz sozinho.'],
+      [
+        'Tenho um trabalho grande',
+        'guides/big-project',
+        'Trabalhe em fases que continuam outro dia.',
+      ],
+      [
+        'Quero saber se é seguro',
+        'concepts/limits',
+        'O que ele bloqueia, o que pergunta e o que faz sozinho.',
+      ],
       ['Procuro um comando', 'reference/commands', 'Todos os comandos e teclas numa página.'],
     ],
   },

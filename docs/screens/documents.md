@@ -6,7 +6,7 @@ Plans, reports and decisions are Markdown files in your project. `/pantheon-arti
 
 | Kind | Where it is | Who writes it |
 |---|---|---|
-| Plan | `.pantheon/deepwork/<name>/PLAN.md` | `@athena` and `@zeus` |
+| Plan | `.pantheon/deepwork/` | `@athena` and `@zeus` |
 | Report | `.pantheon/reports/` | `@apollo`, `@themis` or you, with `x` in the dashboard |
 | Decision (ADR) | `docs/adr/` | `@iris` |
 

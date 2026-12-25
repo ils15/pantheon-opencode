@@ -48,15 +48,18 @@ The walkthrough, with a sample project, is in [Your first task](docs/start/first
 
 ## What it costs in context
 
-In 2.13, reading four files in full takes 46% fewer input tokens than in 2.12: from 127,915 to 68,655. Measured on OpenCode 2.6.7 with a simulated model, which shows what is sent and not the quality of the answers. The test and the numbers per agent are in [Performance](docs/reference/performance.md).
+In 2.13, reading four files in full takes 46% fewer input tokens than in 2.12: from 127,915 to 68,655. Measured on OpenCode 2.6.7 with a simulated model, which shows what is sent and not the quality of the answers. The test and the numbers per agent are in [Measured results](docs/gains/measured.md).
 
 ## Read more
 
 | You want to | Read |
 |---|---|
-| Install, upgrade or remove | [Installation](docs/INSTALLATION.md) |
-| Run a job in phases | [Deepwork](docs/guides/deepwork.md) |
-| Learn the screens, commands and keys | [Screens and settings](docs/SETTINGS.md) |
+| Install, upgrade or remove | [Install](docs/start/install.md) and [Upgrade](docs/help/upgrade.md) |
+| Understand how it works | [The path of a request](docs/concepts/request-path.md) |
+| Run a job in phases | [A project in phases](docs/guides/big-project.md) |
+| Learn the screens, commands and keys | [Terminal](docs/screens/terminal.md) and [Commands and keys](docs/reference/commands.md) |
+| Choose models and limit what you spend | [Models and cost](docs/guides/models-and-cost.md) |
+| Solve a problem | [Common problems](docs/help/problems.md) |
 | Copy ready-made requests | [Recipes](docs/guides/cookbook.md) |
 | Contribute | [CONTRIBUTING](CONTRIBUTING.md) |
 

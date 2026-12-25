@@ -270,7 +270,10 @@ test('delegation complexity uses qualitative routing rather than fixed size thre
     assert.match(delegationQuality, factor)
   }
   assert.doesNotMatch(delegationQuality, /at most 2 files and at most 10 lines/i)
-  assert.match(architecture, /handoff brief: objective\/result, bounded\s+scope and acceptance criteria/i)
+  assert.match(
+    architecture,
+    /handoff brief: objective\/result, bounded\s+scope and acceptance criteria/i,
+  )
 })
 
 test('delegated return contracts stay specific to implementation, discovery, planning, and council', () => {

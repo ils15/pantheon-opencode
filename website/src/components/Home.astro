@@ -1,8 +1,8 @@
 ---
-import type { ImageMetadata } from 'astro'
 import { Image } from 'astro:assets'
-import facts from '../data/facts.json'
+import type { ImageMetadata } from 'astro'
 import { PAGE_MAP, publishedSlugs } from '../../scripts/page-map.mjs'
+import facts from '../data/facts.json'
 import { text } from './home-text.ts'
 
 interface Props {
@@ -25,7 +25,16 @@ const screen = (name: string) => {
 }
 const number = new Intl.NumberFormat(lang === 'pt' ? 'pt-BR' : 'en-US')
 const install = 'opencode plugin add pantheon-opencode'
-const order = ['zeus', 'athena', 'apollo', 'brontes', 'aphrodite', 'demeter', 'themis', 'iris'] as const
+const order = [
+  'zeus',
+  'athena',
+  'apollo',
+  'brontes',
+  'aphrodite',
+  'demeter',
+  'themis',
+  'iris',
+] as const
 const sections = PAGE_MAP.map((section) => ({
   title: section[lang],
   pages: section.pages

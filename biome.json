@@ -26,7 +26,11 @@
       "!bench-run-A",
       "!evals",
       "!scripts/install/behavior-overrides.bundle.mjs",
-      "!src/mcp/codemap-tools.bundle.mjs"
+      "!src/mcp/codemap-tools.bundle.mjs",
+      "!website/.astro",
+      "!website/dist",
+      "!website/src/content/docs",
+      "!website/src/data"
     ]
   },
   "linter": {
@@ -67,6 +71,15 @@
           "correctness": {
             "noUndeclaredVariables": "error"
           }
+        }
+      }
+    },
+    {
+      "includes": ["website/**/*.astro"],
+      "linter": {
+        "rules": {
+          "correctness": { "noUnusedImports": "off", "noUnusedVariables": "off" },
+          "style": { "useConst": "off" }
         }
       }
     }

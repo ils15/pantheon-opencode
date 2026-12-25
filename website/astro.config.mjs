@@ -7,6 +7,8 @@ const preview = process.env.WIKI_PREVIEW === '1'
 export default defineConfig({
   site: 'https://ils15.github.io',
   base: process.env.WIKI_BASE ?? '/pantheon-opencode',
+  // Straight quotes and `--option` stay as they are written.
+  markdown: { smartypants: false },
   integrations: [
     starlight({
       title: 'Pantheon',
