@@ -345,6 +345,16 @@ its role does not use them. The host then refuses the call and leaves the tool o
 the agent's request. `@zeus` may still write under `.pantheon/`, and `@iris` there and
 under `docs/adr/`.
 
+Two tools depend on the session, not on the role. When a Pantheon agent runs as a
+subagent, `subagent` and `question` leave its request: a child does not delegate, and
+only the agent you are talking to asks you. A child ends its result with
+`decisions_needed` and that agent asks. Open a conversation directly with `@brontes`, for
+example, and it can ask you as before.
+
+The same holds for an edit guardrail or a high-risk call that needs your approval. The
+child reports the marker (`guardrail-approval-…`), its caller asks you, and after a yes the
+exact same call passes for 15 minutes. Your yes covers that call only.
+
 Your rules are applied after these, so yours win. To let `@zeus` edit files, for example:
 
 ```json
