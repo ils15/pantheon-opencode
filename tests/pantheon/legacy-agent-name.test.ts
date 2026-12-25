@@ -21,7 +21,6 @@ import {
 } from '../../src/pantheon/board-messages.ts'
 import { isDelegationAllowed } from '../../src/pantheon/delegation-enforce.ts'
 import { isCallerAllowedToTarget } from '../../src/pantheon/delegation-policy.ts'
-import { createModelCommand } from '../../src/pantheon/model-command.ts'
 import { readModelConfigurationDetailed } from '../../src/pantheon/model-overrides.ts'
 import { isAgentAllowed } from '../../src/pantheon/permission-globs.ts'
 import { resolveActivePreset } from '../../src/pantheon/presets.mjs'
@@ -82,23 +81,11 @@ test(
 
 test(
   'writing the override replaces the legacy key instead of leaving two',
-  withDir(async (dir) => {
+  withDir((dir) => {
     const agentsOf = (file: string) => JSON.parse(readFileSync(file, 'utf8')).overrides.agents
     const file = writePreset(dir, { hermes: { model: 'opencode/old' } })
     writeAgentModelOverride(file, 'brontes', MODEL)
     assert.deepEqual(agentsOf(file), { brontes: { model: MODEL } })
-
-    writePreset(dir, { hermes: { model: 'opencode/old' } })
-    const out = await createModelCommand({
-      cwd: dir,
-      activePresetCandidates: [file],
-      env: {},
-    }).pantheon_model.execute(
-      { action: 'set', agent: 'hermes', model: MODEL, scope: 'project' },
-      { sessionID: 'root', agent: 'zeus' },
-    )
-    assert.match(out, /brontes/)
-    assert.deepEqual(Object.keys(agentsOf(file)), ['brontes'])
   }),
 )
 

@@ -71,7 +71,6 @@ const ARTIFACT_BUDGETS = [
  */
 const PROMPT_BUDGETS = {
   'debug-issue.prompt.md': 1_350,
-  'focus.prompt.md': 1_200,
   'implement-feature.prompt.md': 2_250,
   'optimize-database.prompt.md': 1_450,
   'orchestrate-with-zeus.prompt.md': 12_900,

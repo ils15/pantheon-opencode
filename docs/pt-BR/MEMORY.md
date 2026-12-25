@@ -78,7 +78,7 @@ O namespace padrão é `default`. Use namespaces nomeados quando as entradas tiv
 
 Gerencia o estado efêmero durante a execução de tarefas complexas e fluxos do Deepwork:
 - **`context_save` / `context_get`**: Salva o estado intermediário de uma tarefa antes que uma operação pesada ou uma compactação de contexto ocorra.
-- **`goal_create`, `goal_get`, `goal_update`, `goal_done`**: Rastreia metas explícitas da sessão atual, permitindo que o usuário ou o `@zeus` consultem o progresso a qualquer momento.
+- **`goal_create`, `goal_get`, `goal_update`, `goal_done`**: Metas manuais, só no servidor MCP: para outros clientes e para ler metas salvas antes da 2.13. No OpenCode, use o `/goal <objetivo>`.
 
 ---
 

@@ -125,7 +125,7 @@ Novos jobs em segundo plano desse agente recebem apelidos como `bro-1`, não `he
 - **O Deepwork escreve no seu idioma.** O `PLAN.md` e as mensagens seguem o idioma das
   configurações do Pantheon, e ficam em inglês quando nada indica outro.
 - **Cada agente vê só as ferramentas do seu papel.** Imagem e vídeo ficam com
-  `@zeus` e `@aphrodite`; sessões, worktrees, agendamentos, metas, custos, presets e
+  `@zeus` e `@aphrodite`; sessões, worktrees, agendamentos, custos, presets e
   criação de agentes ficam com `@zeus`. Gravar memória fica com `@zeus` e `@iris`.
 - **As 26 skills viraram 17.** `fast-path-execution` e `auto-continue` estão em
   `agent-coordination`; `test-slicing` em `tdd-with-agents`; `verification-planning` em
@@ -135,6 +135,20 @@ Novos jobs em segundo plano desse agente recebem apelidos como `bro-1`, não `he
   OpenCode precisam dos novos. `session-goal`, `loop-engineering` e `context-compression`
   saíram: o `/goal` e a compactação do OpenCode fazem esse trabalho. Um override de
   `skill-auto-continue` não vale mais; use `skill-agent-coordination`.
+- **O que o OpenCode já faz saiu do Pantheon.**
+
+  | Removido | Use no lugar |
+  |---|---|
+  | `/pantheon-focus` (`/focus`) e as tools `goal_*` | `/goal <objetivo>`, do OpenCode |
+  | `/pantheon-model` e `pantheon_model` | `/pantheon-settings` → **Modelos**, ou `agents.<id>.model` no `opencode.json`; `opencode models` lista o catálogo |
+  | `pantheon_worktree` | As worktrees do próprio OpenCode; cada worker do Pantheon ainda ganha a sua |
+
+  Os modelos que você escolheu por agente continuam valendo. As metas salvas ficam em
+  `.pantheon/`, e o [servidor MCP](MEMORY.md#manual-session-goals) ainda as lê.
+- **Opções que não faziam nada saíram.** `background_delegation` e `platforms` no
+  `routing.yml`, e o `policy.json`, nunca foram aplicados. Agendamentos por evento (`on`)
+  nunca dispararam; eles ainda são listados, e os agendamentos cron continuam
+  sincronizando com as automações do OpenCode.
 - **Só o agente com quem você conversa pergunta a você.** Um subagente devolve a dúvida
   a quem o chamou, em geral `@zeus`, e esse agente pergunta. Aberto direto, qualquer
   agente ainda pode perguntar.
@@ -181,8 +195,8 @@ continuar uma sessão.
 - **Nada a mudar na sua configuração.** Um `options.goal_loop` antigo, um override
   `gate-idle-todo-enforcer` e a variável `PANTHEON_TODO_ENFORCER` são ignorados.
   Você pode apagá-los. O `doctor` avisa sobre o override até lá.
-- **As tools `goal_create`, `goal_get`, `goal_update` e `goal_done` ficam.** Elas
-  registram uma meta; não continuam a sessão.
+- **As tools `goal_*`** ficaram até a 2.13. Elas registravam uma meta; não continuavam a
+  sessão.
 - Arquivos antigos `.pantheon/goals/<sessionID>.json` ficam no lugar e não são lidos.
 
 ## O piso 2.3.0

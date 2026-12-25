@@ -220,7 +220,7 @@ MCP bridge (`src/mcp/pantheon-mcp-server.mjs`) share one implementation,
 `.pantheon/memory/memory.db`. The file holds the pre-existing `memories`
 table (FTS5/BM25, unchanged schema) beside three additive tables:
 `context_checkpoints` (for `context_save`/`context_get`), `manual_goals`
-(for the manual `goal_*` tools), and `memory_edges` (light typed graph edges
+(for the manual goals of the MCP bridge), and `memory_edges` (light typed graph edges
 written by `memory_link` and read by `memory_traverse`, e.g. `decision
 —affects→ file`, `bugfix —caused_by→ pattern`, `step —superseded_by→ step`;
 traversal is depth-bounded, default 2 hops, clamped to 5). All canonical V2
@@ -245,27 +245,25 @@ surfaced as manual goals, or overwritten.
 
 ## Manual session goals
 
-The canonical surfaces (native plugin tools and the Node MCP bridge) share
-the `goal_*` signatures and the unified store above. The DEPRECATED legacy
+OpenCode's `/goal <objective>` keeps a session working until an objective is met; see
+[Working until a goal is met](opencode.md#working-until-a-goal-is-met). Pantheon's plugin
+no longer has goal tools (2.13). The Node MCP bridge keeps them for other MCP clients and
+for reading goals saved before, on the unified store above. The DEPRECATED legacy
 Python persistence surface diverges in both:
 
-- **Native plugin / Node bridge tools**:
+- **Node bridge tools**:
   `goal_create(id?, title, criteria?)`, `goal_get(id?)`,
   `goal_update(id, status?, notes?)`, and `goal_done(id, summary?)`. They
   read and write the unified `manual_goals` table, mirrored to one JSON file
   per goal under `.pantheon/goals/*.json` — `status` starts `active`,
   `goal_done` sets `completed`, and `goal_update` takes progress text in
-  `notes`, not `progress`. Ids are interchangeable between these two
-  surfaces.
+  `notes`, not `progress`.
 - **Persistence MCP tools** (table above): `goal_create(title, description?)`,
   `goal_get(goal_id?)`, `goal_update(goal_id, expected_version, title?,
   description?, clear_description?)`, and `goal_done(goal_id,
-  expected_version)`. Canonical agent frontmatter grants this MCP set only
-  to Zeus; all other agents are denied it.
+  expected_version)`. No Pantheon agent is granted this set.
 
-A manual goal is a record. It does not start another turn. To keep a session
-working until an objective is met, use OpenCode's `/goal <objective>`; see
-[Working until a goal is met](opencode.md#working-until-a-goal-is-met).
+A manual goal is a record. It does not start another turn.
 
 Do not pass ids to the DEPRECATED Python surface: a canonical `id` names a
 `manual_goals` row (mirrored to a JSON file), while a Python `goal_id` names

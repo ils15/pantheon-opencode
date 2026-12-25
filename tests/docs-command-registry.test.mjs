@@ -119,7 +119,7 @@ describe('command registry validation', () => {
     assert.ok(findings.some((f) => /retired/.test(f) && f.includes('whats-new')))
   })
 
-  test('accepts the current server(9) + TUI(4) shape without a golden exact set', async () => {
+  test('accepts the current server(7) + TUI(4) shape without a golden exact set', async () => {
     const { extractCommandRegistry, validateCommandRegistry } = await import(SCRIPT)
     const registry = extractCommandRegistry({
       pluginSource: readFileSync(join(ROOT, 'src/plugin.ts'), 'utf8'),
@@ -132,9 +132,7 @@ describe('command registry validation', () => {
       'pantheon-deepwork',
       'pantheon-teamwork',
       'pantheon-audit',
-      'pantheon-focus',
       'pantheon-forge',
-      'pantheon-model',
       'pantheon-optimize',
       'pantheon-vision',
     ]) {
@@ -151,7 +149,6 @@ describe('command registry validation', () => {
     assert.deepEqual(byName.get('pantheon-cockpit').aliases, ['cockpit'])
     assert.deepEqual(byName.get('pantheon-artifacts').aliases, ['artifacts'])
     assert.deepEqual(byName.get('pantheon-teamwork').aliases, ['teamwork'])
-    assert.deepEqual(byName.get('pantheon-focus').aliases, ['focus'])
     assert.deepEqual(byName.get('pantheon-forge').aliases, ['forge'])
     assert.deepEqual(byName.get('pantheon-audit').aliases, ['audit'])
   })
@@ -211,16 +208,5 @@ describe('draft.add alias spike (host contract)', () => {
     // no aliases field — aliases must be separate draft.add registrations.
     assert.match(pluginSource, /aliases/)
     assert.match(pluginSource, /alias of \/\$\{cmd\.name\}|alias of/)
-    const canonical = /const CANONICAL_SLASH_COMMANDS[\s\S]*?=\s*\[([\s\S]*?)\n\]/.exec(
-      pluginSource,
-    )
-    assert.ok(canonical, 'CANONICAL_SLASH_COMMANDS block must exist')
-    // /pantheon-model stays registered (dual path: commands/*.md + draft.add)
-    // but carries a VISIBLE deprecation hint — never a silent removal.
-    assert.match(canonical[1], /name:\s*'pantheon-model'/)
-    assert.match(canonical[1], /deprecat/i)
-    assert.ok(existsSync(join(ROOT, 'commands/pantheon-model.md')))
-    const md = readFileSync(join(ROOT, 'commands/pantheon-model.md'), 'utf8')
-    assert.match(md, /deprecat/i)
   })
 })

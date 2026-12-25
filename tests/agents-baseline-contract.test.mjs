@@ -20,7 +20,7 @@ const councilSynthesis = read(
   '../src/skills/council-agora/references/council-synthesis-protocol.md',
 )
 const councilAlwaysOn = read('../src/instructions/zeus-council-synthesis.instructions.md')
-const routing = read('../src/routing.yml')
+const _routing = read('../src/routing.yml')
 const subtaskPrompt = read('../prompts/subtask.prompt.md')
 const longRuns = read('../src/skills/agent-coordination/references/auto-continue.md')
 const zeusPrompt = read('../src/agents/zeus.md')
@@ -101,7 +101,6 @@ test('Zeus forwards visual context to implementation agents without discarding u
 })
 
 test('delegation retry guidance uses one retry before protected fallbacks', () => {
-  assert.match(routing, /background_delegation:[\s\S]*?retry_count:\s*1\b/)
   assert.match(antiStall, /at most one corrected retry per\s+agent\/task/i)
   assert.match(antiStall, /transient dispatch failure/i)
   assert.match(timeoutRetry, /one retry after the initial attempt/i)

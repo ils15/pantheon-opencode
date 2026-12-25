@@ -337,32 +337,6 @@ fallback_chains:
   iris:
     - zeus
 
-platforms:
-  opencode:
-    display_name: OpenCode
-    tools:
-      delegate_agent: agent
-      delegate_subagent: task
-      ask_user: question
-      search_codebase: grep
-      search_files: glob
-      read_file: read
-      run_bash: bash
-      web_fetch: webfetch
-      web_search: websearch
-    capabilities:
-    - agent_delegation
-    - subagent_delegation
-    - bash_execution
-    - web_fetch
-    - web_search
-background_delegation:
-  timeout_ms: 900000        # 15 min
-  poll_ms: 250
-  prune_ttl_ms: 86400000    # 24h
-  read_only_agents: [apollo]
-  session_max: 3
-  retry_count: 1              # one retry after an initial transient failure; no retry loops
 # ── permission.task — glob rules for which subagents an agent may invoke
 # (last matching rule wins; a deny removes the agent from the delegate tool
 # description entirely). Read at runtime by the advisory local decision

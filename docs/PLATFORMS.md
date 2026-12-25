@@ -19,7 +19,7 @@ extension. All three share the same `opencode.json` (`plugins: ["pantheon-openco
 - **Desktop GUI (`./gui-experimental`):** a **Pantheon** button, a status pill in the composer, a settings page and a six-tab window. The technical contract is [below](#desktop-plugin-contract).
 - **Windows:** WSL2 (Linux) is the fully supported environment today; native
   `win32` outside WSL2 currently rejects POSIX `getuid`/`0o077` config guards in
-  `pantheon_model` / `pantheon_local_decision` and assumes `/bin/bash` in `shell`.
+  `pantheon_local_decision` and assumes `/bin/bash` in `shell`.
 
 ## Desktop plugin contract
 

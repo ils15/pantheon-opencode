@@ -45,7 +45,7 @@ const VALID_BODY = `
 <!-- pantheon:cookbook-version v2.2 -->
 Uses /pantheon, /pantheon-forge, /pantheon-cockpit,
 ast_search, ast_rewrite, hashline_edit, pantheon_step_ledger,
-pantheon_worktree, pantheon_review_verdict, detect_stack,
+pantheon_review_verdict, detect_stack,
 pantheon_agent_forge, memory_search, APPROVE, APPROVE_WITH_NOTES, BLOCK.
 `
 

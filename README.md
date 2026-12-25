@@ -62,7 +62,7 @@ flowchart LR
 
 > Need temporary parallel help? Pantheon also spawns single-task subagents in isolated Git worktrees (sharing `.pantheon/memory` by default; set `PANTHEON_ISOLATE_WORKTREE_MEMORY=1` to isolate). Every dispatch uses a concise, role-specific handoff brief routed by qualitative complexity and risk rather than fixed file or line thresholds.
 
-[Per-agent models](docs/ROUTE-VALIDATION.md) — use the `catalog` action of `pantheon_model` to inspect OpenCode's local, gateway and hosted models. Projects can select new IDs without a Pantheon update.
+[Per-agent models](docs/ROUTE-VALIDATION.md) — choose one per agent in `/pantheon-settings` or in your `opencode.json`; `opencode models` lists what your host offers. Projects can select new IDs without a Pantheon update.
 
 ### Screens
 

@@ -26,7 +26,6 @@ const HOST_ACTIONS: ReadonlyArray<readonly [roster: string, host: string]> = [
   ['edit', 'edit'],
   ['hashline_edit', 'hashline_edit'],
   ['ast_rewrite', 'ast_rewrite'],
-  ['pantheon_worktree', 'pantheon_worktree'],
   ['shell', 'shell'],
   ['task', 'subagent'],
 ]
@@ -90,10 +89,8 @@ const ROLE_TOOLS: ReadonlyArray<readonly [action: string, agents: readonly strin
   ['pantheon_host_automations', ['zeus']],
   ['pantheon_jev_decide', ['zeus']],
   ['pantheon_local_decision', ['zeus']],
-  ['pantheon_model', ['zeus']],
   ['pantheon_skill_search', ['zeus']],
   ['context_*', ['zeus']],
-  ['goal_*', ['zeus']],
   ['pantheon_deepwork', ['zeus', 'athena', 'themis']],
   ['pantheon_strategy', ['zeus', 'athena', 'themis']],
   ['pantheon_review_verdict', ['zeus', 'themis']],

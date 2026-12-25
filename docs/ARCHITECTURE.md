@@ -93,12 +93,12 @@ The plugin is registered under the plural `plugins` key (via
 tool-hook registration in `src/plugin.ts` is fed by the native tool definitions
 in `src/pantheon/tools.ts` and sibling TypeScript modules:
 
-- **Core editing, cost, model & routing:** `hashline_edit`, `pantheon_cost`,
-  `pantheon_model`, and `pantheon_local_decision` (Zeus-only advisory selector).
-- **FTS5 memory, checkpoints & goals (`native-memory-tools.ts`, shared across
+- **Core editing, cost & routing:** `hashline_edit`, `pantheon_cost`,
+  and `pantheon_local_decision` (Zeus-only advisory selector).
+- **FTS5 memory & checkpoints (`native-memory-tools.ts`, shared across
   linked git worktrees):** `memory_store`, `memory_recall`, `memory_search`,
-  `memory_forget`, `memory_stats`, `context_save`, `context_get`,
-  `goal_create`, `goal_get`, `goal_update`, and `goal_done`.
+  `memory_forget`, `memory_stats`, `context_save`, and
+  `context_get`.
 - **Structural codemap, Step-Ledger & orchestration:** `code_index`,
   `code_query`, `code_neighbors` (with automatic orphan pruning),
   `pantheon_step_ledger`, `pantheon_deepwork`, `pantheon_agent_forge`,

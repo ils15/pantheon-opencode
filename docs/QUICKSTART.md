@@ -20,7 +20,7 @@ Ensure your environment satisfies the following requirements:
 
 ### Native OpenCode Plugin Install (Only Supported Flow in v2.2.2+)
 
-One command registers the 8 canonical agents, 17 skills, 9 server commands (plus 4 TUI commands), the native TypeScript toolset, and TUI/Desktop surfaces in-process with zero copied files on disk (and automatically cleans legacy Python MCPs and old TUI/CLI copies):
+One command registers the 8 canonical agents, 17 skills, 7 server commands (plus 4 TUI commands), the native TypeScript toolset, and TUI/Desktop surfaces in-process with zero copied files on disk (and automatically cleans legacy Python MCPs and old TUI/CLI copies):
 
 ```bash
 opencode plugin add pantheon-opencode

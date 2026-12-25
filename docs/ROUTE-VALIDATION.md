@@ -4,13 +4,13 @@ OpenCode owns the model inventory. Pantheon accepts any well-formed model ID, so
 
 ## 1. See which models exist
 
-Use [OpenCode providers](https://opencode.ai/docs/providers/) to configure local runtimes and custom gateways. Then call `pantheon_model` with `action: "catalog"` or inspect `ctx.model.list()` inside a host integration. The Settings cycle remains a shortlist.
+Use [OpenCode providers](https://opencode.ai/docs/providers/) to configure local runtimes and custom gateways. Then run `opencode models`, or inspect `ctx.model.list()` inside a host integration. The Settings cycle remains a shortlist.
 
 The adapter accepts V2 variant objects such as `[{ "id": "customFast" }]`, string arrays and keyed maps. It discards disabled variants, headers, request bodies and settings. An empty list confirms no enabled variants. Omitting the field leaves support unreported.
 
 ## 2. Choose a model per agent
 
-1. **OpenCode native config:** [agents](https://opencode.ai/docs/agents/) accept [model selectors](https://opencode.ai/docs/models/) such as `provider/org/model#variant`. The first slash separates the provider. A subagent without an explicit selection can inherit its parent's model. In Pantheon, pass the variant separately as `effort` to the tool or `variant` in the file. Preserve case.
+1. **OpenCode native config:** [agents](https://opencode.ai/docs/agents/) accept [model selectors](https://opencode.ai/docs/models/) such as `provider/org/model#variant`. The first slash separates the provider. A subagent without an explicit selection can inherit its parent's model. In Pantheon, pass the variant separately, as `variant` in the file. Preserve case.
 2. **Pantheon project overrides (`.pantheon/active-preset.json`):** declare project-scoped overrides under `overrides.agents`:
 
 ```json

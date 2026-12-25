@@ -94,7 +94,6 @@ test('image and video tools stay with the agents whose prompts use them', () => 
 test('each Pantheon tool goes to the roles that use it, and every role keeps the shared ones', () => {
   const allowed = (tool: string) => ids.filter((id) => effect(rulesOf(id), tool, '*') === 'allow')
   assert.deepEqual(allowed('pantheon_agent_forge'), ['zeus'])
-  assert.deepEqual(allowed('goal_*'), ['zeus'])
   assert.deepEqual(allowed('pantheon_review_verdict').sort(), ['themis', 'zeus'])
   assert.deepEqual(allowed('memory_store').sort(), ['iris', 'zeus'])
   for (const shared of ['pantheon_board', 'pantheon_step_ledger', 'memory_search', 'code_query']) {
