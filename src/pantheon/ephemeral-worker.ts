@@ -610,16 +610,30 @@ export async function spawnEphemeralWorker(
       }
     }
 
+    const claimSummary =
+      input.objective
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .find((line) => line.length > 0) ?? ''
+    const boundedClaimSummary =
+      claimSummary.length > 200 ? `${claimSummary.slice(0, 197)}...` : claimSummary
+    const claimRecipients = Array.from(new Set([...recipients, DEFAULT_VERIFIER_AGENT]))
+    const replyToSeqRaw = (input as { replyToSeq?: unknown }).replyToSeq
+    const replyToSeq =
+      typeof replyToSeqRaw === 'number' && Number.isInteger(replyToSeqRaw) && replyToSeqRaw > 0
+        ? replyToSeqRaw
+        : undefined
     const claimMsg = await appendBoardMessage(sharedRoot, {
       channel: 'swarm',
       threadId,
+      ...(replyToSeq !== undefined ? { replyToSeq } : {}),
       ...(input.goal !== undefined ? { goal: input.goal } : {}),
       ...(input.workstream !== undefined ? { workstream: input.workstream } : {}),
       stepKey: input.stepKey,
       from: role,
-      to: ['zeus'],
+      to: claimRecipients,
       tag: 'claim',
-      body: `[claim] Ephemeral worker (${role} on @${baseAgent}) starting step ${input.stepKey}: ${input.objective}`,
+      body: `[claim] Ephemeral worker (${role} on @${baseAgent}) starting step ${input.stepKey}${boundedClaimSummary ? `: ${boundedClaimSummary}` : ''}`,
       ephemeral: {
         role,
         baseAgent,
@@ -922,20 +936,26 @@ function parseVerifierVerdict(
   const messages = transcript
     .map((entry) => assistantTexts(entry).join('\n').trimEnd())
     .filter((text) => text !== '')
-  const name = new RegExp(`(?<![\\w/-])${branch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`)
-  const lines = messages.flatMap((text) => text.split(/\r?\n/))
-  if (lines.some((line) => name.test(line) && /\bBLOCK/i.test(line))) return 'BLOCK'
+  const escaped = branch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const name = new RegExp(`(?<![\\w/-])${escaped}(?![\\w-])`)
+  const allLines = messages.flatMap((text) => text.split(/\r?\n/))
+  if (allLines.some((line) => name.test(line) && /\bBLOCK/i.test(line))) return 'BLOCK'
 
-  for (const line of (messages.at(-1) ?? '').split(/\r?\n/).reverse()) {
+  const lastLines = (messages.at(-1) ?? '').split(/\r?\n/).reverse()
+  let foundInLastBlock: 'APPROVE' | 'BLOCK' | undefined
+  for (const line of lastLines) {
     if (line.trim() === '') continue
     // Four spaces are quoted code. A list marker, heading, table bar, bold or code around the name is decoration.
     const plain = line.replace(/[*`|]/g, ' ').replace(/^ {0,3}(?:[-#]+ +)?/, '')
     const [, subject, word] =
       /^(\S+?)\s*[:\s]\s*(APPROVE\s*$|APPROVE_WITH_NOTES\b|BLOCK\b)/.exec(plain) ?? []
-    if (word === undefined) return undefined
-    if (subject === branch) return 'APPROVE'
+    if (word === undefined) return foundInLastBlock
+    if (subject === branch) {
+      if (/^BLOCK\b/i.test(word)) return 'BLOCK'
+      foundInLastBlock = 'APPROVE'
+    }
   }
-  return undefined
+  return foundInLastBlock
 }
 
 /**
@@ -1080,6 +1100,17 @@ export async function verifyEphemeralBranches(
             await input.sessionDomain.wait({ sessionID: verifierSessionId })
           }
           transcript = await readSessionTranscript(input.sessionDomain, verifierSessionId)
+          // Bounded poll: host transcripts can lag briefly right after wait().
+          const retryDelaysMs = [150, 300, 600]
+          for (const delayMs of retryDelaysMs) {
+            const allHaveVerdict = batch.every(
+              (target) => parseVerifierVerdict(transcript ?? [], target.branch) !== undefined,
+            )
+            if (allHaveVerdict) break
+            await new Promise((resolve) => setTimeout(resolve, delayMs))
+            const next = await readSessionTranscript(input.sessionDomain, verifierSessionId)
+            if (Array.isArray(next) && next.length > (transcript?.length ?? 0)) transcript = next
+          }
         } else {
           batchError = 'verifier session.create returned no session id'
         }

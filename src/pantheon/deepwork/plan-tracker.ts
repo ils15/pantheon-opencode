@@ -222,18 +222,21 @@ export function normalizePlanData(data: unknown, fallbackSlug = 'plan'): Deepwor
       ? (rawState as TaskState)
       : 'pending'
 
-    const depends_on = Array.isArray(task.depends_on)
-      ? task.depends_on.map((dep) => String(dep).trim()).filter(Boolean)
+    const rawDepends = task.depends_on ?? task.dependsOn
+    const depends_on = Array.isArray(rawDepends)
+      ? rawDepends.map((dep) => String(dep).trim()).filter(Boolean)
       : []
-    const parallel_safe = Boolean(task.parallel_safe ?? task.parallel)
+    const parallel_safe = Boolean(task.parallel_safe ?? task.parallelSafe ?? task.parallel)
 
     const rawAcceptance = Array.isArray(task.acceptance)
       ? task.acceptance
       : Array.isArray(task.acceptance_criteria)
         ? task.acceptance_criteria
-        : Array.isArray(task.criteria)
-          ? task.criteria
-          : []
+        : Array.isArray(task.acceptanceCriteria)
+          ? task.acceptanceCriteria
+          : Array.isArray(task.criteria)
+            ? task.criteria
+            : []
 
     const acceptance: PlanAcceptanceCriterion[] = rawAcceptance.map((a: unknown) => {
       if (typeof a === 'string') {
