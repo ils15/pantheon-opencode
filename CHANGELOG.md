@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - **docs** — every page was checked against the code, with new pictures of the screens in English and Portuguese
 - **docs** — the Desktop contract is described once, in Platforms, and the roadmap lists only what comes next
+- **deps** — js-yaml 5.6.1 and tsdown 0.23.11, and the last GitHub Action used by tag is pinned by commit
 
 ### Removed
 - **delegation** — the unused background job board, its `.pantheon/board/state.json` file and the wait-cycle detector nothing fed

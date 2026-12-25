@@ -354,12 +354,12 @@ the TUI subpackage; there is no second install step, and
 
 ### Why `overrides: { "rolldown": "1.5.1" }` exists
 
-`tsdown@0.23.10` requires `rolldown: "~1.5.0"`. The exact `1.5.1` override
+`tsdown@0.23.11` requires `rolldown: "~1.5.0"`. The exact `1.5.1` override
 satisfies that range and keeps the workspace and standalone TUI installs on the
 same bundler, whose minifier output is part of the committed bundle. Pinning
 tsdown alone does not pin its dependency; a direct `devDependency` would not hold
 either because Node resolution can prefer a nearer nested copy. The root and
-standalone TUI overrides both enforce the same version. tsdown 0.23.10's engine
+standalone TUI overrides both enforce the same version. tsdown 0.23.11's engine
 range (`^22.18.0 || ^24.11.0 || >=26.0.0`) includes the project's declared Node
 support floor (`>=26.3.0`).
 
