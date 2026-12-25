@@ -113,7 +113,16 @@ Novos jobs em segundo plano desse agente recebem apelidos como `bro-1`, não `he
   como `@brontes`, ou libere `edit` para esse agente nas suas `permissions`, que
   continuam valendo mais.
 - **Cada agente vê só as ferramentas do seu papel.** Imagem e vídeo ficam com
-  `@zeus` e `@aphrodite`; sessões, worktrees e agendamentos ficam com `@zeus`.
+  `@zeus` e `@aphrodite`; sessões, worktrees, agendamentos, metas, custos, presets e
+  criação de agentes ficam com `@zeus`. Gravar memória fica com `@zeus` e `@iris`.
+- **As 26 skills viraram 17.** `fast-path-execution` e `auto-continue` estão em
+  `agent-coordination`; `test-slicing` em `tdd-with-agents`; `verification-planning` em
+  `spec-driven-development`; `security-hardening` em `code-review-checklist`;
+  `incremental-implementation` em `git-workflow-and-versioning`. As ferramentas do Pantheon
+  ainda aceitam os nomes antigos, mas a ferramenta `skill` e as regras de permissão do
+  OpenCode precisam dos novos. `session-goal`, `loop-engineering` e `context-compression`
+  saíram: o `/goal` e a compactação do OpenCode fazem esse trabalho. Um override de
+  `skill-auto-continue` não vale mais; use `skill-agent-coordination`.
 - **Só o agente com quem você conversa pergunta a você.** Um subagente devolve a dúvida
   a quem o chamou, em geral `@zeus`, e esse agente pergunta. Aberto direto, qualquer
   agente ainda pode perguntar.

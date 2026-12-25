@@ -21,8 +21,7 @@ const councilSynthesis = readPrompt(
 const sessionAgents = ['aphrodite', 'demeter', 'brontes'].map((agent) =>
   readPrompt(`../src/agents/${agent}.md`),
 )
-const autoContinue = readPrompt('../src/skills/auto-continue/SKILL.md')
-const contextCompression = readPrompt('../src/skills/context-compression/SKILL.md')
+const autoContinue = readPrompt('../src/skills/agent-coordination/references/auto-continue.md')
 const architectureGuide = readPrompt('../docs/ARCHITECTURE.md')
 const memoryGuide = readPrompt('../docs/MEMORY.md')
 const mcpGuide = readPrompt('../docs/mcp-tools.md')
@@ -158,7 +157,7 @@ test('checkpoint use avoids a redundant read after successful save', () => {
   // The checkpoint contract moved to references/ (cost inventory beta.27) —
   // the core keeps the pointer, the detail keeps the contract.
   const autoContinueDetails = readPrompt(
-    '../src/skills/auto-continue/references/auto-continue-details.md',
+    '../src/skills/agent-coordination/references/auto-continue-details.md',
   )
   assert.match(autoContinue, /auto-continue-details/, 'the core points at the details file')
   assert.match(autoContinueDetails, /only when `context_save` and `context_get` are explicitly/i)
@@ -170,11 +169,7 @@ test('checkpoint use avoids a redundant read after successful save', () => {
     /only for long-running or multi-phase work when `context_save` and `context_get` are available/i,
   )
   assert.match(zeusAntiStall, /Do not retrieve it after every dispatch/i)
-  assert.match(
-    contextCompression,
-    /does not create an automatic compression, memory, or checkpoint workflow/i,
-  )
-  assert.match(contextCompression, /Create a persistence checkpoint only when the user asks/i)
+  assert.match(autoContinue, /Create a persistence checkpoint only when the user asks/i)
 })
 
 test('memory documentation describes the current low-call policy and current API', () => {

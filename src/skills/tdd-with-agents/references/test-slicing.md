@@ -1,8 +1,3 @@
----
-name: test-slicing
-description: "Targeted test execution — map changed files directly to their narrow test slice instead of running full suites."
----
-
 # Test Slicing (Observable & Enforceable)
 
 > **Never run unconstrained repository-wide test suites for isolated edits. Map modified files directly to their narrow, sub-10s test slice to eliminate test fatigue, conserve tokens, and maintain high developer velocity.**

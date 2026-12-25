@@ -10,7 +10,7 @@
  *        - Review-cycle (Themis) effect (single-pass inline vs. bounded Themis review)
  *
  * Prompt and skill token footprints are measured directly from `src/agents/*.md`
- * and `src/skills/fast-path-execution/SKILL.md` in the repository so results stay
+ * and `src/skills/agent-coordination/SKILL.md` in the repository so results stay
  * grounded in actual prompt sizes.
  *
  * Usage:
@@ -65,7 +65,7 @@ export function measureRepoPromptFootprints(repoRoot = DEFAULT_REPO_ROOT) {
     }
   }
 
-  const fastPathSkillPath = join(repoRoot, 'src', 'skills', 'fast-path-execution', 'SKILL.md')
+  const fastPathSkillPath = join(repoRoot, 'src', 'skills', 'agent-coordination', 'SKILL.md')
   const fastPathSkillTokens = existsSync(fastPathSkillPath)
     ? estimateTokens(readFileSync(fastPathSkillPath, 'utf8'))
     : 1_200

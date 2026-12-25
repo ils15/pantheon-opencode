@@ -20,7 +20,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 // @ts-expect-error scripts/skill-search.mjs is a plain Node ESM script without bundled .d.ts
 import { searchSkillSources } from '../../scripts/skill-search.mjs'
-import { PANTHEON_SKILL_CATALOG } from './pantheon-decision-catalog.ts'
+import { PANTHEON_SKILL_CATALOG, RENAMED_SKILLS } from './pantheon-decision-catalog.ts'
 import { resolveToolCwd } from './tool-context.ts'
 import type { V2ToolDef } from './tools.ts'
 
@@ -169,6 +169,16 @@ export function scanInstalledSkills(
   scanDir(join(cwd, 'skills'), 'project')
 
   return map
+}
+
+/** Look an id up, following a 2.13 merge when the old skill itself is not installed. */
+export function findInstalledSkill(
+  installed: ReadonlyMap<string, InstalledSkillRecord>,
+  id: string,
+): InstalledSkillRecord | undefined {
+  const key = id.trim().toLowerCase()
+  const renamed = RENAMED_SKILLS[key]
+  return installed.get(key) ?? (renamed ? installed.get(renamed) : undefined)
 }
 
 export interface SkillSearchOutput {

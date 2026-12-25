@@ -2,7 +2,7 @@
  * skill-fast-path-guardrails.test.mjs — the five rules are structural, not prose.
  *
  * Scope of the claim, stated up front so nobody mistakes this file for a
- * behavioural gate: it greps ONE prose artifact (src/skills/fast-path-execution/
+ * behavioural gate: it greps ONE prose artifact (src/skills/agent-coordination/
  * SKILL.md). A grep over markdown can only prove that the required structure is
  * present and that the rules no longer live where a fact is allowed to live. It
  * cannot prove an agent obeys them — that is what the verifiers named inside the
@@ -24,7 +24,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url))
-const SKILL = join(REPO_ROOT, 'src', 'skills', 'fast-path-execution', 'SKILL.md')
+const SKILL = join(REPO_ROOT, 'src', 'skills', 'agent-coordination', 'references', 'fast-path.md')
 const source = readFileSync(SKILL, 'utf8')
 
 const GUARDRAILS_HEADING = '### Execution Guardrails (TRIGGER / VERIFY / ON FAILURE)'

@@ -464,16 +464,16 @@ assert.equal(isBoundedTask({ touchedFilesCount: -1 }), false)
 const fastPath = selectDelegationWorkflow({
   touchedFilesCount: 2,
   estimatedDiffLines: 30,
-  requiredSkills: ['test-slicing'],
+  requiredSkills: ['tdd-with-agents'],
 })
 assert.equal(fastPath.workflow, 'fast-path')
-assert.equal(fastPath.defaultSkill, 'fast-path-execution')
+assert.equal(fastPath.defaultSkill, 'agent-coordination')
 assert.equal(fastPath.preferSkillOverPersona, true)
 assert.equal(fastPath.skipAthenaPlanning, true)
 assert.equal(fastPath.skipCouncil, true)
 assert.equal(fastPath.reviewCycle.reviewer, 'themis')
 assert.equal(fastPath.reviewCycle.mode, 'inline-self-check')
-assert.match(fastPath.reason, /test-slicing/)
+assert.match(fastPath.reason, /tdd-with-agents/)
 
 const fastPathWithReviewCycle = selectDelegationWorkflow({
   touchedFilesCount: 1,

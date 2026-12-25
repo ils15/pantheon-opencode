@@ -355,7 +355,7 @@ export interface CachePreservationPlan {
 
 export interface WorkflowSelection {
   workflow: WorkflowMode
-  defaultSkill: 'fast-path-execution' | 'spec-driven-development'
+  defaultSkill: 'agent-coordination' | 'spec-driven-development'
   preferSkillOverPersona: boolean
   skipAthenaPlanning: boolean
   skipCouncil: boolean
@@ -477,7 +477,7 @@ export function buildCachePreservationPlan(
 }
 
 /**
- * Determine whether a task satisfies the boundedness criteria for fast-path-execution.
+ * Determine whether a task satisfies the boundedness criteria for the fast path.
  * Bounded tasks touch <= 2 files, <= 50 diff lines (when estimated), carry low risk,
  * and have clear, non-ambiguous scope without an explicit plan/deepwork request.
  */
@@ -516,7 +516,7 @@ export function createReviewCycle(
 
 /**
  * Select the default workflow for a task.
- * Bounded tasks default to `fast-path-execution`, favoring attached skills over
+ * Bounded tasks default to the fast path (`agent-coordination`), favoring attached skills over
  * spawning extra domain personas, preserving prompt KV cache, and modeling any required review as a @themis cycle.
  */
 export function selectDelegationWorkflow(input: BoundedTaskInput): WorkflowSelection {
@@ -528,7 +528,7 @@ export function selectDelegationWorkflow(input: BoundedTaskInput): WorkflowSelec
     const cacheStrategy = buildCachePreservationPlan('fast-path', parallelization.parallelize)
     return {
       workflow: 'fast-path',
-      defaultSkill: 'fast-path-execution',
+      defaultSkill: 'agent-coordination',
       preferSkillOverPersona: true,
       skipAthenaPlanning: true,
       skipCouncil: true,
@@ -541,8 +541,8 @@ export function selectDelegationWorkflow(input: BoundedTaskInput): WorkflowSelec
       }),
       reason:
         input.requiredSkills && input.requiredSkills.length > 0
-          ? `Bounded task (<= ${FAST_PATH_MAX_FILES} files): defaulting to fast-path-execution with skill(s) [${input.requiredSkills.join(', ')}] on a single specialist`
-          : `Bounded task (<= ${FAST_PATH_MAX_FILES} files): defaulting to fast-path-execution on a single specialist`,
+          ? `Bounded task (<= ${FAST_PATH_MAX_FILES} files): defaulting to the fast path with skill(s) [${input.requiredSkills.join(', ')}] on a single specialist`
+          : `Bounded task (<= ${FAST_PATH_MAX_FILES} files): defaulting to the fast path on a single specialist`,
     }
   }
 

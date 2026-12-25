@@ -88,7 +88,7 @@ copy instead.
 
 ### `Gates` — Scoped Behavior & Guardrails
 Toggle edit scope (`global` vs `project`), installed governance skills
-(`Auto-continue`, `TDD with agents`, `Code review checklist`, `Prompt refinery`),
+(`Agent coordination`, `TDD with agents`, `Code review checklist`, `Prompt refinery`),
 and execution gates (`Context pruner`, `J1 risk gate`),
 persisting atomically to `pantheon-overrides.json`.
 

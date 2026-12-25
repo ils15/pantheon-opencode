@@ -1,8 +1,3 @@
----
-name: auto-continue
-description: "Auto-continue through todos with idle detection and safety gates. Use for multi-step orchestration."
----
-
 # Auto-Continue Mode
 
 Disciplined automatic continuation through multi-step tasks. Eliminates unnecessary pauses while preserving mandatory safety gates.
@@ -74,7 +69,14 @@ Full-auto may continue only within a task and scope the user explicitly authoriz
 
 ---
 
-## Checkpoint content contract (format safety — keep in core)
+## Context and checkpoints
+
+- OpenCode's native compaction handles context pressure. Never compress, score or summarize by hand, and make no extra call because a phase ended.
+- Create a persistence checkpoint only when the user asks to preserve progress, or when authorized work will span sessions and would lose state. Use `context_save` once, and `context_get` only when resuming.
+- Keep the objective and phase, what is done and the next step, decisions, blockers, what was verified, and external actions whose outcome is unknown, marked not to be repeated until checked.
+- Never checkpoint secrets, transcripts, tool logs or guesses. If the save fails, say so and keep the handoff in the conversation.
+
+### Content contract
 
 When checkpointing via `context_save`: `content=JSON.stringify(state)` and an
 explicit `session_id`; `state` must be an OBJECT (its `goal`/`phase`/
@@ -88,7 +90,7 @@ placeholder.
 
 | Action / trigger | Reference |
 |---|---|
-| A delegation times out, you need a cooldown template or the tracking-table format, or you are about to checkpoint | [references/auto-continue-details.md](references/auto-continue-details.md) |
+| A delegation times out, you need a cooldown template or the tracking-table format, or you are about to checkpoint | [auto-continue-details.md](auto-continue-details.md) |
 
 A missing reference interrupts the action — read nothing in its place, never improvise from memory.
 
@@ -99,5 +101,5 @@ A missing reference interrupts the action — read nothing in its place, never i
 The cooldown templates, timeout/retry enforcement (the single authority is
 `src/instructions/zeus-timeout-retry.instructions.md` — force-fed via AGENTS.md),
 tracking-table format, worked examples and the checkpoint rules live in
-`references/auto-continue-details.md` — read it ONLY when a delegation times out,
+`auto-continue-details.md` — read it ONLY when a delegation times out,
 you need a cooldown template, or you are about to checkpoint.

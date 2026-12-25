@@ -148,7 +148,7 @@ test('the ./plugin export loads from a clean production-only consumer', () => {
         '  },',
         '})',
         "if (!agents.has('zeus') || agents.size < 8) throw new Error('expected >=8 agents, got ' + String(agents.size))",
-        "if (skills.size < 25) throw new Error('expected >=25 skills, got ' + String(skills.size))",
+        "if (skills.size < 17) throw new Error('expected >=17 skills, got ' + String(skills.size))",
         "if (commands.size < 8) throw new Error('expected >=8 commands, got ' + String(commands.size))",
         "const refPath = refs.get('pantheon-agents')?.path",
         "if (!refPath || !existsSync(refPath)) throw new Error('missing reference file: ' + String(refPath))",

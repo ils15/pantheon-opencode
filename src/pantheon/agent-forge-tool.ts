@@ -31,7 +31,7 @@ import { join, resolve, sep } from 'node:path'
 import { canonicalAgentName } from './agent-names.mjs'
 import { PANTHEON_AGENTS } from './delegation-policy.ts'
 import type { AgentForgePermissionGate } from './host-edit-permission.ts'
-import { scanInstalledSkills } from './skill-search-tool.ts'
+import { findInstalledSkill, scanInstalledSkills } from './skill-search-tool.ts'
 import { detectRepositoryStacks } from './stack-detector.ts'
 import { resolveToolCwd } from './tool-context.ts'
 import type { PantheonToolDef, PantheonToolResult } from './tools.ts'
@@ -106,10 +106,10 @@ function validateAndResolveSkills(
   const resolved: string[] = []
   const unknownSkills: string[] = []
   for (const id of requested) {
-    const record = installed.get(id.toLowerCase())
+    const record = findInstalledSkill(installed, id)
     if (!record) {
       unknownSkills.push(id)
-    } else {
+    } else if (!resolved.includes(record.id)) {
       resolved.push(record.id)
     }
   }

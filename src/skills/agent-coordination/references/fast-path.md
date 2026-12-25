@@ -1,13 +1,8 @@
----
-name: fast-path-execution
-description: "Fast-track and lean execution protocol. Bounded micro-edits (<= 2 files) skip council overhead; every problem gets one owner, no orchestrator re-verification, approval gates only for irreversible actions, and one worktree per specialist."
----
-
 # Fast-Path Execution (Default Bounded Workflow)
 
 > **Default workflow for bounded tasks.** Bounded changes do not require a multi-agent council or planning phase. Favor loading skills into one specialist over spawning domain personas, verify inline, and model any needed `@themis` review as a bounded cycle.
 >
-> Lightweight subtask delegation (single-specialist mode, return contract, review cycle): [`references/subtask-delegation.md`](references/subtask-delegation.md).
+> Lightweight subtask delegation (single-specialist mode, return contract, review cycle): [`subtask-delegation.md`](subtask-delegation.md).
 
 ## Eligibility Criteria (Fast-Track)
 
@@ -32,7 +27,7 @@ If ANY condition is violated, route via **Deep-Track** (Specialist $\to$ `@themi
 3. **Dedicated Lane:**
    - Small bug, typo, isolated CSS, backend logic, single endpoint: dispatch to `@brontes` (or `pantheon_step_ledger(action="spawn_ephemeral", role="hotfix")`).
    - Frontend component, style: dispatch to `@aphrodite`.
-4. **Inline Verification & `@themis` Review Cycle:** For low-risk bounded edits, the specialist runs the sliced test (`test-slicing`), verifies GREEN, and completes without a separate review phase. When review is required or triggered by regression/risk, model review as a **bounded cycle** (`implement -> @themis review -> remediate findings -> @themis re-verify`, max 2 reflex iterations) rather than a one-way handoff.
+4. **Inline Verification & `@themis` Review Cycle:** For low-risk bounded edits, the specialist runs the sliced test (`tdd-with-agents`, test slicing), verifies GREEN, and completes without a separate review phase. When review is required or triggered by regression/risk, model review as a **bounded cycle** (`implement -> @themis review -> remediate findings -> @themis re-verify`, max 2 reflex iterations) rather than a one-way handoff.
 5. **Hard Escalation Boundary:** If the fix unexpectedly breaks unrelated tests, touches 3+ files, exhausts the 2-iteration `@themis` review cycle, or uncovers architectural debt, abort Fast-Path immediately and escalate to `@zeus` for Deep-Track orchestration.
 
 ### Execution Guardrails (TRIGGER / VERIFY / ON FAILURE)
@@ -103,6 +98,6 @@ Receipt format: `[PASS|FAIL] <cmd> (targets, duration)`, e.g. `[PASS] pytest tes
 
 | Action / trigger | Reference |
 |---|---|
-| Needing lightweight subtask mode in detail: when it applies, fast-path criteria, the `subtask_summary` return contract, and the boundary with full-feature modes | [references/subtask-delegation.md](references/subtask-delegation.md) |
+| Needing lightweight subtask mode in detail: when it applies, fast-path criteria, the `subtask_summary` return contract, and the boundary with full-feature modes | [subtask-delegation.md](subtask-delegation.md) |
 
 A missing reference interrupts the action — read nothing in its place, never improvise from memory.

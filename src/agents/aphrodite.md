@@ -33,13 +33,10 @@ mcp_tools:
   pantheon-code-mode: [execute_code_script]
   pantheon-vision: [vision_describe, vision_ocr, vision_analyze]
 skills:
-  - fast-path-execution
-  - incremental-implementation
-  - loop-engineering
+  - git-workflow-and-versioning
   - reflect
   - simplify
   - tdd-with-agents
-  - test-slicing
   - visual-review-pipeline
   - worktrees
 ---
@@ -159,7 +156,7 @@ After implementing UI components:
 - Partial results NOT allowed — must complete or fail
 
 ## Skills
-Frontend: `tdd-with-agents`, `visual-review-pipeline`, `incremental-implementation`
+Frontend: `tdd-with-agents`, `visual-review-pipeline`, `git-workflow-and-versioning`
 
 ## Domain conventions doc
 

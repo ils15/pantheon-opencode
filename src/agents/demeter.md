@@ -34,8 +34,7 @@ mcp_tools:
   pantheon-memory: [memory_search]
   pantheon-code-mode: [execute_code_script]
 skills:
-  - incremental-implementation
-  - loop-engineering
+  - git-workflow-and-versioning
   - reflect
   - simplify
   - tdd-with-agents
@@ -144,7 +143,7 @@ Use supplied ADR/memory context when relevant. For every schema/data migration, 
 - Partial results NOT allowed — must complete or fail
 
 ## Skills
-`tdd-with-agents`, `incremental-implementation`
+`tdd-with-agents`, `git-workflow-and-versioning`
 
 ## Domain conventions doc
 

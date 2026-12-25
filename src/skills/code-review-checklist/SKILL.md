@@ -1,6 +1,6 @@
 ---
 name: code-review-checklist
-description: "Systematic code review with quality gates, security audit, and parallel checks. Use for structured feedback on pull requests."
+description: "Code review with quality gates and a security pass (OWASP, secrets, dependencies, MCP). Use for structured feedback on a change."
 ---
 
 # Code Review Checklist
@@ -99,5 +99,6 @@ For comprehensive reviews, run 5 checks simultaneously:
 | Action / trigger | Reference |
 |---|---|
 | Executing the itemized review pass (Correctness, Quality, Testing, Security, Documentation) or the SOLID check | [references/review-checklists.md](references/review-checklists.md) |
+| Auth, input handling, secrets, dependencies, containers or MCP servers changed | [references/security.md](references/security.md) |
 
 A missing reference interrupts the action — read nothing in its place, never improvise from memory.

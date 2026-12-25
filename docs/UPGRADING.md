@@ -109,7 +109,16 @@ New background jobs of this agent get aliases such as `bro-1` instead of `her-1`
   `@brontes`, or allow `edit` for that agent in your own `permissions`, which
   still win.
 - **Agents see only the tools of their role.** Image and video tools stay with
-  `@zeus` and `@aphrodite`; sessions, worktrees and scheduled jobs stay with `@zeus`.
+  `@zeus` and `@aphrodite`; sessions, worktrees, scheduled jobs, goals, costs, presets
+  and agent creation stay with `@zeus`. Storing memory stays with `@zeus` and `@iris`.
+- **26 skills became 17.** `fast-path-execution` and `auto-continue` are in
+  `agent-coordination`; `test-slicing` in `tdd-with-agents`; `verification-planning` in
+  `spec-driven-development`; `security-hardening` in `code-review-checklist`;
+  `incremental-implementation` in `git-workflow-and-versioning`. Pantheon's own tools still
+  accept the old names, but OpenCode's `skill` tool and permission rules need the new ones.
+  `session-goal`, `loop-engineering` and `context-compression` are gone: OpenCode's `/goal`
+  and compaction do that work. An override for `skill-auto-continue` no longer applies; use
+  `skill-agent-coordination`.
 - **Only the agent you talk to asks you.** A subagent hands its open question back to
   the agent that called it, usually `@zeus`, and that agent asks. Opened directly, any
   agent can still ask.

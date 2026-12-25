@@ -110,11 +110,13 @@ describe('gates tab', () => {
   })
 
   it('global rows stay cyclable and reflect the merged state', () => {
-    const tab = buildGatesTab(load_fixture({ 'skill-auto-continue': { action: 'disable' } }, {}))
-    const row = tabRows(tab).find((row) => row.id === 'gate.skill-auto-continue')
+    const tab = buildGatesTab(
+      load_fixture({ 'skill-agent-coordination': { action: 'disable' } }, {}),
+    )
+    const row = tabRows(tab).find((row) => row.id === 'gate.skill-agent-coordination')
     assert.equal(row.value, 'disabled')
     assert.deepEqual(row.cycle, GATES_ENABLED_CYCLE)
-    assert.equal(row.note, 'Continue multi-step todos while keeping safety gates.')
+    assert.equal(row.note, 'Fast path, when to continue without asking, and safety gates.')
   })
 
   it('a corrupt global file takes the cycle away (writes refused)', () => {

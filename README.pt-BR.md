@@ -107,7 +107,7 @@ Requisitos: [OpenCode](https://opencode.ai/docs/) **2.x** e Node.js **≥ 26.3.0
 ```text
 src/agents/       8 definições canônicas de agentes (roster.json + build-roster)
 src/pantheon/     tools nativas TypeScript, Especialistas Sob Medida, Etapas, memória FTS5, codemap
-src/skills/       26 skills carregadas sob demanda
+src/skills/       17 skills carregadas sob demanda
 src/mcp/          ponte MCP nativa em Node.js (pantheon-mcp-server.mjs)
 src/plugins/      plugin do OpenCode + TUI de alta densidade e Cockpit Desktop
 scripts/          build, doctor, test-slice, ferramental de release

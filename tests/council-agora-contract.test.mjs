@@ -25,10 +25,10 @@ test('v2.3 council-agora skill exists, fits budget, and is wired to zeus + routi
   assert.match(skill, /replyToSeq/)
   assert.match(skill, /\[consensus\]/)
   assert.match(skill, /\[deadlock\]/)
-  assert.match(skill, /spawn_ephemeral/)
+  assert.match(skill, /skill: agent-coordination/, 'handoffs and workers live in one place')
 
   const skillsReadme = read('src/skills/README.md')
-  assert.match(skillsReadme, /\*\*26 skills\*\*/)
+  assert.match(skillsReadme, /\*\*17 skills\*\*/)
   assert.match(skillsReadme, /council-agora/)
 
   const routing = load(read('src/routing.yml'))

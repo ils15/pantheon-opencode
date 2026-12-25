@@ -1,6 +1,6 @@
 ---
 name: tdd-with-agents
-description: "TDD enforcement with RED→GREEN→REFACTOR cycle and advanced testing patterns. Use for test-driven development across all layers."
+description: "Test-driven development (RED→GREEN→REFACTOR) and test slicing: run only the narrow test that proves a change. Use when writing or running tests."
 ---
 
 # TDD with Agents
@@ -29,7 +29,7 @@ Use RED → GREEN → REFACTOR for behavior-changing implementation where a mean
 - **Complete Feature Suites / Multi-Endpoint Modules:** Do NOT repeat a 3-turn RED-wait-GREEN loop for every single function (which causes turn explosion and sluggishness). Instead:
   1. Author the cohesive test specification covering the new contract/suite.
   2. Implement the module components satisfying that contract.
-  3. Run the targeted test slice ONCE via `test-slicing` (< 100ms).
+  3. Run the targeted test slice ONCE.
   4. Iterate only on assertions that fail.
 - **Lint-First Fast Gate:** Run static syntax/lint checks (`biome check`, `ruff check`) before launching test runners. Fixing typos and missing imports at the lint gate saves up to 80% of test turnaround time.
 
@@ -54,6 +54,20 @@ Use RED → GREEN → REFACTOR for behavior-changing implementation where a mean
 
 ---
 
+## Test Slicing
+
+Run the narrowest check that proves the change, never the whole suite for an isolated edit.
+
+- Prefer the repository's own selector (`npm run test:slice`, `pytest tests/test_<file>.py -k <func>`); otherwise map the changed file to its test file.
+- Widen to the package only when the change crosses a module boundary, a public contract, a schema or a security boundary.
+- After a fix, rerun only the failed test, then its file once. Do not rerun what already passed on unchanged code.
+- No direct test? Say `[Test Mapping Gap]` and run the closest slice plus lint and types.
+- Report the receipt: command, targets, duration, and what was left for CI.
+
+Commands per runtime, receipt format and timeouts: [references/test-slicing.md](references/test-slicing.md).
+
+---
+
 ## Coverage Rules
 
 - Follow a repository's explicit coverage threshold when the changed code is in its measurement scope; do not manufacture a coverage target for docs, formatting, or a tiny isolated edit.
@@ -70,7 +84,7 @@ Use RED → GREEN → REFACTOR for behavior-changing implementation where a mean
 2. Author test specification (RED)
 3. Implement minimal code (GREEN)
 4. Refactor and optimize (REFACTOR)
-5. Run targeted test slice via test-slicing (< 100ms)
+5. Run the targeted test slice
 6. Themis reviews sensitive or material changes, checking changed behavior and applicable quality gates
 7. Escalate unmet repository or safety-critical test requirements
 ```
@@ -93,6 +107,7 @@ Use RED → GREEN → REFACTOR for behavior-changing implementation where a mean
 | Action / trigger | Reference |
 |---|---|
 | Writing tests for a specific layer (Brontes/Aphrodite/Demeter) or assigning per-agent test duties | [references/testing-by-layer.md](references/testing-by-layer.md) |
+| Choosing the test command for a runtime, or writing the test receipt | [references/test-slicing.md](references/test-slicing.md) |
 | When risk or surface warrants E2E, load, contract, mutation, or visual-regression testing | [references/advanced-testing-patterns.md](references/advanced-testing-patterns.md) |
 
 A missing reference interrupts the action — read nothing in its place, never improvise from memory.

@@ -6876,7 +6876,7 @@ function selectDelegationWorkflow(input) {
     const cacheStrategy2 = buildCachePreservationPlan("fast-path", parallelization.parallelize);
     return {
       workflow: "fast-path",
-      defaultSkill: "fast-path-execution",
+      defaultSkill: "agent-coordination",
       preferSkillOverPersona: true,
       skipAthenaPlanning: true,
       skipCouncil: true,
@@ -6887,7 +6887,7 @@ function selectDelegationWorkflow(input) {
         required: reviewRequired,
         trigger: reviewRequired ? "explicit-review-requested" : "bounded-fast-path-default"
       }),
-      reason: input.requiredSkills && input.requiredSkills.length > 0 ? `Bounded task (<= ${FAST_PATH_MAX_FILES} files): defaulting to fast-path-execution with skill(s) [${input.requiredSkills.join(", ")}] on a single specialist` : `Bounded task (<= ${FAST_PATH_MAX_FILES} files): defaulting to fast-path-execution on a single specialist`
+      reason: input.requiredSkills && input.requiredSkills.length > 0 ? `Bounded task (<= ${FAST_PATH_MAX_FILES} files): defaulting to the fast path with skill(s) [${input.requiredSkills.join(", ")}] on a single specialist` : `Bounded task (<= ${FAST_PATH_MAX_FILES} files): defaulting to the fast path on a single specialist`
     };
   }
   const cacheStrategy = buildCachePreservationPlan("deep-track", parallelization.parallelize);
@@ -9343,54 +9343,45 @@ if (invokedDirectly) {
 
 // src/pantheon/pantheon-decision-catalog.ts
 var PANTHEON_SKILL_CATALOG = Object.freeze([
-  { id: "agent-coordination", description: "Multi-agent orchestration, routing, and delegation." },
+  {
+    id: "agent-coordination",
+    description: "Delegation: fast path, when to continue, gates, workers."
+  },
   {
     id: "agent-forge",
     description: "Forge a new OpenCode agent on demand \u2014 interview, draft, confirm."
   },
   { id: "artifact-management", description: "Structured artifacts for planned or risky work." },
-  { id: "auto-continue", description: "Continue multi-step todos while keeping safety gates." },
   { id: "clonedeps", description: "Clone dependency source locally for inspection." },
-  { id: "code-review-checklist", description: "Systematic code review and quality gates." },
+  { id: "code-review-checklist", description: "Code review, quality gates and security pass." },
   { id: "codemap", description: "Map repository structure before deep reading." },
-  { id: "context-compression", description: "Explicit compaction and resumable checkpoints." },
   {
     id: "council-agora",
     description: "Structured #seq council synthesis, targeted rebuttals, and team board handoffs."
   },
   {
-    id: "fast-path-execution",
-    description: "Fast-track and lean execution: one owner, no re-verification, gates only for irreversible actions."
+    id: "git-workflow-and-versioning",
+    description: "Thin slices, atomic commits, short branches."
   },
-  { id: "git-workflow-and-versioning", description: "Atomic commits and versioning workflow." },
-  { id: "incremental-implementation", description: "Thin, testable, rollback-safe slices." },
   {
     id: "instruction-forge",
     description: "Write and maintain instructions \u2014 one home per rule, tested triggers."
   },
-  { id: "loop-engineering", description: "Controlled iterative refinement cycles." },
   { id: "memory-bank", description: "Memory-bank structure, rules, and maintenance." },
   { id: "reflect", description: "Turn repeated workflow friction into reusable assets." },
-  { id: "security-hardening", description: "Security gate: OWASP, secrets, dependencies." },
-  { id: "session-goal", description: "Pin the session objective against scope creep." },
   { id: "simplify", description: "Behavior-preserving code simplification." },
   {
     id: "spec-driven-development",
-    description: "Spec-first requirements and acceptance criteria."
+    description: "Requirements, acceptance criteria, verification plan."
   },
   {
     id: "tdd-with-agents",
-    description: "RED, GREEN, REFACTOR test-driven implementation."
-  },
-  {
-    id: "test-slicing",
-    description: "Targeted test execution \u2014 run exact test slice instead of full suite."
+    description: "RED, GREEN, REFACTOR with only the narrow test slice."
   },
   {
     id: "prompt-refinery",
     description: "Refine a vague multi-concern request \u2014 silent adjust, >> full contract."
   },
-  { id: "verification-planning", description: "Plan the evidence path before changing code." },
   {
     id: "visual-review-pipeline",
     description: "Automated visual review with screenshots and fixes."
@@ -9423,6 +9414,14 @@ var PANTHEON_AGENT_IDS = AGENT_IDS;
 function isPantheonSkillId(value) {
   return typeof value === "string" && SKILL_IDS.has(value);
 }
+var RENAMED_SKILLS = Object.freeze({
+  "auto-continue": "agent-coordination",
+  "fast-path-execution": "agent-coordination",
+  "incremental-implementation": "git-workflow-and-versioning",
+  "security-hardening": "code-review-checklist",
+  "test-slicing": "tdd-with-agents",
+  "verification-planning": "spec-driven-development"
+});
 
 // src/pantheon/skill-search-tool.ts
 function readYamlScalar(yaml, key) {
@@ -9526,6 +9525,11 @@ function scanInstalledSkills(cwd = process.cwd()) {
   scanDir(join12(cwd, ".agents", "skills"), "project");
   scanDir(join12(cwd, "skills"), "project");
   return map;
+}
+function findInstalledSkill(installed, id) {
+  const key = id.trim().toLowerCase();
+  const renamed = RENAMED_SKILLS[key];
+  return installed.get(key) ?? (renamed ? installed.get(renamed) : void 0);
 }
 var TOOL_DESCRIPTION = "Advisory discovery tool for skills. Queries installed Pantheon skills and external registries (Anthropic catalog, skills.sh, GitHub). Returns matched skill IDs, descriptions, install counts, and provenance tiers. Zeus uses this to recommend project-scoped skills (.agents/skills/) before proactively prompting the user via the question tool.";
 var SKILL_SEARCH_INPUT_SCHEMA = {
@@ -10487,7 +10491,7 @@ function resolveSkillLines(sharedRoot, skills) {
   for (const raw of skills) {
     const id = typeof raw === "string" ? raw.trim() : "";
     if (!id) continue;
-    const rec = installed.get(id.toLowerCase());
+    const rec = findInstalledSkill(installed, id);
     if (!rec) {
       unknown.push(id);
       continue;
@@ -22484,67 +22488,28 @@ var KEYWORDS = Object.freeze({
     "orchestration",
     "route",
     "routing",
-    "subagent"
-  ],
-  "agent-forge": ["agent-forge", "forge", "new agent", "create agent", "custom agent", "archetype"],
-  "artifact-management": ["artifact", "artifacts", "planned", "multi-phase", "impl"],
-  "auto-continue": ["continue", "continuation", "todo", "todos", "multi-step", "idle"],
-  clonedeps: ["clone", "dependency", "dependencies", "internals", "library", "package"],
-  "code-review-checklist": ["review", "reviews", "pull request", "feedback", "checklist"],
-  codemap: ["codemap", "structure", "codebase", "unfamiliar", "repository", "overview"],
-  "context-compression": ["compact", "compaction", "compress", "context", "checkpoint", "resume"],
-  "council-agora": [
-    "council-agora",
-    "council",
-    "agora",
-    "rebuttal",
-    "rebuttals",
-    "team board",
-    "swarm board"
-  ],
-  "fast-path-execution": [
-    "fast-path-execution",
+    "subagent",
     "fast-path",
     "fast path",
     "fast-track",
-    "lean execution"
+    "lean execution",
+    "continue",
+    "continuation",
+    "todo",
+    "todos",
+    "multi-step",
+    "checkpoint",
+    "resume"
   ],
-  "git-workflow-and-versioning": [
-    "commit",
-    "commits",
-    "git",
-    "branch",
-    "version",
-    "release",
-    "tag",
-    "changelog"
-  ],
-  "incremental-implementation": [
-    "increment",
-    "incremental",
-    "slice",
-    "slices",
-    "implement",
-    "implementation"
-  ],
-  "instruction-forge": [
-    "instruction-forge",
-    "agents.md",
-    "claude.md",
-    "instruction",
-    "instructions"
-  ],
-  "loop-engineering": ["loop", "iterate", "iteration", "refine", "refinement", "cycle"],
-  "memory-bank": ["memory", "adr", "adrs", "documentation", "docs", "knowledge"],
-  "prompt-refinery": [
-    "prompt-refinery",
-    "refine prompt",
-    "vague request",
-    "ambiguous request",
-    "multi-concern"
-  ],
-  reflect: ["reflect", "reflection", "retro", "retrospective", "friction", "workflow"],
-  "security-hardening": [
+  "agent-forge": ["agent-forge", "forge", "new agent", "create agent", "custom agent", "archetype"],
+  "artifact-management": ["artifact", "artifacts", "planned", "multi-phase", "impl"],
+  clonedeps: ["clone", "dependency", "dependencies", "internals", "library", "package"],
+  "code-review-checklist": [
+    "review",
+    "reviews",
+    "pull request",
+    "feedback",
+    "checklist",
     "security",
     "secure",
     "owasp",
@@ -22555,7 +22520,46 @@ var KEYWORDS = Object.freeze({
     "cve",
     "audit"
   ],
-  "session-goal": ["goal", "objective", "scope", "alignment", "session"],
+  codemap: ["codemap", "structure", "codebase", "unfamiliar", "repository", "overview"],
+  "council-agora": [
+    "council-agora",
+    "council",
+    "agora",
+    "rebuttal",
+    "rebuttals",
+    "team board",
+    "swarm board"
+  ],
+  "git-workflow-and-versioning": [
+    "commit",
+    "commits",
+    "git",
+    "branch",
+    "version",
+    "release",
+    "tag",
+    "changelog",
+    "increment",
+    "incremental",
+    "slice",
+    "slices"
+  ],
+  "instruction-forge": [
+    "instruction-forge",
+    "agents.md",
+    "claude.md",
+    "instruction",
+    "instructions"
+  ],
+  "memory-bank": ["memory", "adr", "adrs", "documentation", "docs", "knowledge"],
+  "prompt-refinery": [
+    "prompt-refinery",
+    "refine prompt",
+    "vague request",
+    "ambiguous request",
+    "multi-concern"
+  ],
+  reflect: ["reflect", "reflection", "retro", "retrospective", "friction", "workflow"],
   simplify: [
     "simplify",
     "simplification",
@@ -22571,17 +22575,27 @@ var KEYWORDS = Object.freeze({
     "requirements",
     "prd",
     "acceptance",
-    "criteria"
-  ],
-  "tdd-with-agents": ["tdd", "test", "tests", "testing", "pytest", "vitest", "jest", "coverage"],
-  "test-slicing": ["test-slicing", "test slice", "targeted test", "focused test", "exact test"],
-  "verification-planning": [
+    "criteria",
     "verification",
     "verify",
     "evidence",
     "validation",
     "validate",
     "reproduce"
+  ],
+  "tdd-with-agents": [
+    "tdd",
+    "test",
+    "tests",
+    "testing",
+    "pytest",
+    "vitest",
+    "jest",
+    "coverage",
+    "test slice",
+    "targeted test",
+    "focused test",
+    "exact test"
   ],
   "visual-review-pipeline": [
     "visual",
@@ -22949,12 +22963,12 @@ function readConfig() {
   }
 }
 var AGENT_SKILL_FALLBACK = Object.freeze({
-  athena: ["spec-driven-development", "verification-planning"],
+  athena: ["artifact-management", "spec-driven-development"],
   apollo: ["codemap"],
-  themis: ["code-review-checklist", "security-hardening"],
-  brontes: ["incremental-implementation", "tdd-with-agents"],
-  aphrodite: ["incremental-implementation", "visual-review-pipeline"],
-  demeter: ["incremental-implementation", "tdd-with-agents"],
+  themis: ["code-review-checklist", "tdd-with-agents"],
+  brontes: ["git-workflow-and-versioning", "tdd-with-agents"],
+  aphrodite: ["git-workflow-and-versioning", "visual-review-pipeline"],
+  demeter: ["git-workflow-and-versioning", "tdd-with-agents"],
   iris: ["artifact-management", "git-workflow-and-versioning", "memory-bank"]
 });
 var FILE_COUNT_RE = /\b(\d+)\s+(?:files?|arquivos?)\b/i;
@@ -32838,6 +32852,23 @@ var ORCHESTRATOR_ACTIONS = [
   "opencode_worktree_remove",
   "automation_*"
 ];
+var ROLE_TOOLS = [
+  ["pantheon_agent_forge", ["zeus"]],
+  ["pantheon_cost", ["zeus"]],
+  ["pantheon_host_automations", ["zeus"]],
+  ["pantheon_jev_decide", ["zeus"]],
+  ["pantheon_local_decision", ["zeus"]],
+  ["pantheon_model", ["zeus"]],
+  ["pantheon_skill_search", ["zeus"]],
+  ["context_*", ["zeus"]],
+  ["goal_*", ["zeus"]],
+  ["pantheon_deepwork", ["zeus", "athena", "themis"]],
+  ["pantheon_strategy", ["zeus", "athena", "themis"]],
+  ["pantheon_review_verdict", ["zeus", "themis"]],
+  ["memory_store", ["zeus", "iris"]],
+  ["memory_forget", ["zeus", "iris"]],
+  ["memory_link", ["zeus", "iris"]]
+];
 var HOST_SKILLS = ["opencode", "report"];
 function rolePermissionRules(id, permission) {
   if (permission === null || typeof permission !== "object" || Array.isArray(permission)) return [];
@@ -32865,6 +32896,9 @@ function rolePermissionRules(id, permission) {
         rules.push({ action, resource: target, effect: "deny" });
       }
     }
+  }
+  for (const [action, agents] of ROLE_TOOLS) {
+    if (!agents.includes(id)) rules.push({ action, resource: "*", effect: "deny" });
   }
   if (!MEDIA_AGENTS.has(id)) {
     for (const action of MEDIA_ACTIONS) rules.push({ action, resource: "*", effect: "deny" });
@@ -34161,10 +34195,10 @@ function validateAndResolveSkills(rawSkills, cwd) {
   const resolved = [];
   const unknownSkills = [];
   for (const id of requested) {
-    const record2 = installed.get(id.toLowerCase());
+    const record2 = findInstalledSkill(installed, id);
     if (!record2) {
       unknownSkills.push(id);
-    } else {
+    } else if (!resolved.includes(record2.id)) {
       resolved.push(record2.id);
     }
   }

@@ -31,12 +31,9 @@ mcp_tools:
   pantheon-memory: [memory_search]
 skills:
   - code-review-checklist
-  - loop-engineering
   - reflect
-  - security-hardening
   - simplify
   - tdd-with-agents
-  - test-slicing
   - worktrees
 ---
 
@@ -87,7 +84,7 @@ Quality & security gate for all Pantheon agents. Three-layer review with IntentG
   - **Sensitive 1-file change** (auth, security, secrets, permissions, data/schema, or public contract in a single file): **full Layer 1.5–3 review required** — a 1-file diff is never exempt.
   - **Local reversible fix** (bounded, non-sensitive, easily revertible change with a passing focused slice): lightweight Layer 1.5 + targeted diff and slice sanity check.
   - **Cross-module contract change** (API, shared schema, exported types/verdicts, or multi-module interface): **full Layer 1.5–3 review required**, checking callers and contract consistency.
-- NEVER run the entire test suite. Run only the narrow test slice via `test-slicing`.
+- NEVER run the entire test suite. Run only the narrow test slice (`tdd-with-agents`).
 - Scanning and auditing code inside active worktrees (`.pantheon-worktrees/**`), the `.pantheon/` directory (`.pantheon/**`), and Deepwork verification criteria is fully permitted without restriction. Avoid broad recursive scans across `.git/**` or `node_modules/**`.
 
 ## Required Evidence Before Approving
@@ -211,7 +208,7 @@ Estimated time: ~60% of review effort
 - **Intent vs Code Evolution**: IntentGate assesses whether the requested problem was addressed, NOT whether the solution adopted valid technical helpers or refactorings. Do not block IntentGate if the code solves the request with legitimate collateral adjustments.
 - **Direct Action without Evasion**: If the review or audit needs to validate a fact, verify it directly using available tools. Do not produce verbose rationalizations about why an innocuous check could hypothetically violate a gate.
 - [ ] Verify applicable coverage requirements only when measurable and relevant to the changed code; do not impose a universal percentage on typos, documentation, or isolated micro-edits
-- [ ] Slice tests pass (ALWAYS use `test-slicing` to run only tests for changed code; NEVER run whole test suites like global `npm test` or unconstrained `pytest` during review, which cause timeouts and token waste)
+- [ ] Slice tests pass (run only tests for changed code; NEVER run whole test suites like global `npm test` or unconstrained `pytest` during review, which cause timeouts and token waste)
 - [ ] No critical vulnerabilities (OWASP)
 - [ ] No deprecated or obsolete libraries
 - [ ] IntentGate passed (code solves the right problem)

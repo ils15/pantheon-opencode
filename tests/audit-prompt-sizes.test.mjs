@@ -15,19 +15,19 @@ test('estimateTokens uses deterministic chars/4 ceiling', () => {
   assert.equal(estimateTokens('abcde'), 2)
 })
 
-test('auditPromptSizes covers all 8 agents and 26 skills in the repository', () => {
+test('auditPromptSizes covers all 8 agents and 17 skills in the repository', () => {
   const audit = auditPromptSizes()
   assert.equal(audit.agents.length, 8)
-  assert.equal(audit.skills.length, 26)
-  assert.equal(audit.totals.all.count, 34)
+  assert.equal(audit.skills.length, 17)
+  assert.equal(audit.totals.all.count, 25)
   assert.ok(audit.totals.agents.estimatedTokens > 0)
   assert.ok(audit.totals.skills.estimatedTokens > 0)
   assert.ok(audit.agents.some((a) => a.name === 'zeus'))
-  assert.ok(audit.skills.some((s) => s.name === 'fast-path-execution'))
+  assert.ok(audit.skills.some((s) => s.name === 'agent-coordination'))
 
   const report = formatPromptAuditReport(audit)
   assert.match(report, /Pantheon Prompt Size Audit/)
-  assert.match(report, /34 \(8 agents \+ 26 skills\)/)
+  assert.match(report, /25 \(8 agents \+ 17 skills\)/)
 })
 
 test('auditPromptSizes flags warn and over thresholds deterministically', () => {

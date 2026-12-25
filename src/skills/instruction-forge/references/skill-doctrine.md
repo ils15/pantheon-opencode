@@ -32,7 +32,7 @@ Write it as the ONE line a busy router sees among 22.
 - the `## Routing` table + the interruption rule.
 
 Everything else — worked examples, long checklists, edge cases, fixtures —
-moves to `references/`. The split precedent is `auto-continue`: 2,656 →
+moves to `references/`. The split precedent was `auto-continue`: 2,656 →
 1,003 tokens core, details under demand.
 
 ## The Routing section (mandatory when references/ exists)

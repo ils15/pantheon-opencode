@@ -2,7 +2,7 @@
 
 On-demand detail for the always-on `# SUBTASK DISPATCH (Lightweight Delegation)` contract in
 `src/instructions/zeus-timeout-retry.instructions.md`, and for the
-`fast-path-execution` skill's review cycle.
+fast path's review cycle ([fast-path.md](fast-path.md)).
 
 ## When subtask mode applies
 
@@ -32,7 +32,7 @@ how the result can be verified — not from a fixed file or line count.
 
 ## Boundary with other modes
 
-- Full-feature work with phased plans goes through `skill: agent-coordination`
-  (sprint workflow, gates).
+- Full-feature work with phased plans follows the planned path and gates in
+  [`SKILL.md`](../SKILL.md).
 - Review escalation is a bounded cycle: `implement -> @themis review -> remediate -> re-verify`,
   max 2 reflex iterations, then escalate to `@zeus`.

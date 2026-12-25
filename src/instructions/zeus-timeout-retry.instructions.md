@@ -39,4 +39,4 @@ Subtask is a bounded, low-risk delegation mode that **skips** the standard artif
 - **Fast-path criteria (all must hold):** clear, bounded, reversible, low-uncertainty scope; no auth/security, data/schema, destructive, broad/material, or user-visible API risk; no Themis/audit handoff.
 - Use one correct specialist for one bounded task; that specialist, not a routine Apollo pass, inspects the local context.
 - Return contract: implementation agents use the `## subtask_summary` fields from `## Agent Return Format`; investigations, plans, and council responses keep their role-specific formats.
-- Mode boundaries and return-field detail: `src/skills/fast-path-execution/references/subtask-delegation.md`.
+- Mode boundaries and return-field detail: `src/skills/agent-coordination/references/subtask-delegation.md`.

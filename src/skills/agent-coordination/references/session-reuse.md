@@ -1,10 +1,4 @@
-# Session Goal — Session Reuse (Cross-Task Continuity)
-
-Detail companion for `SKILL.md`. Read on demand when deciding whether a
-follow-up delegation reuses an agent session or starts fresh. Goal pinning,
-alignment checks, and persistence guardrails stay in `SKILL.md`.
-
----
+# Reusing an agent session
 
 Reuse agent sessions between related delegations to avoid re-reading files and re-building context.
 

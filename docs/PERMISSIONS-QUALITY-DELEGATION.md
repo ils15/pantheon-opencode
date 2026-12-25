@@ -342,7 +342,9 @@ that agent's own limits as host rules (`src/pantheon/role-permissions.ts`): the
 denials of `edit`, `shell`, `hashline_edit`, `ast_rewrite`, `pantheon_worktree` and
 `task` from its `permission:` block, and the host's image, video and session tools when
 its role does not use them. Worktree and scheduling tools, and the host's skills about
-OpenCode itself, stay with `@zeus`. The host then refuses the call and leaves the tool out of
+OpenCode itself, stay with `@zeus`. Pantheon's own tools follow the same rule: goals, cost,
+presets, schedules and agent creation are for `@zeus`, review verdicts for `@zeus` and
+`@themis`, and storing memory for `@zeus` and `@iris`. The host then refuses the call and leaves the tool out of
 the agent's request. `@zeus` may still write under `.pantheon/`, and `@iris` there and
 under `docs/adr/`.
 

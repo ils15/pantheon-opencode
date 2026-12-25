@@ -4,97 +4,73 @@
 
 Skills are reference modules loaded on demand by agents. Each skill provides domain-specific knowledge — architecture patterns, security checklists, optimization strategies, and implementation guides. Agents load skills when their task matches the skill's description, keeping context focused and token-efficient.
 
-There are **26 skills** divided into **6 domains**.
+There are **17 skills** divided into **6 domains**.
 
 ## Skills by Domain
 
 ### Domain 1: Orchestration & Workflow
 
 1. **agent-coordination** — `agent-coordination/SKILL.md`
-   - Multi-agent orchestration with model routing, category delegation, and sprint management.
-
+   - Fast path for small fixes, when to continue without asking, gates, board and temporary workers.
 2. **council-agora** — `council-agora/SKILL.md`
-   - Structured `#seq` council synthesis, targeted rebuttals, and team board handoffs.
-
-3. **fast-path-execution** — `fast-path-execution/SKILL.md`
-   - Fast-track and lean execution: bounded micro-edits (<= 2 files) skip council overhead; every problem gets one owner, no orchestrator re-verification, approval gates only for irreversible actions, one worktree per specialist.
-
-4. **artifact-management** — `artifact-management/SKILL.md`
-   - Structured artifact trail for feature implementations — plans, implementations, reviews, and decisions.
-
-5. **auto-continue** — `auto-continue/SKILL.md`
-   - Auto-continue through todos with idle detection and safety gates for multi-step orchestration.
-
-6. **context-compression** — `context-compression/SKILL.md`
-   - Native compaction guidance and explicit checkpoint rules; no automatic compression MCP calls.
-
-7. **memory-bank** — `memory-bank/SKILL.md`
-   - Memory bank rules, structure, and optimization — complete guide to Pantheon memory management.
-
-8. **session-goal** — `session-goal/SKILL.md`
-   - Pin session objectives to prevent scope creep across long multi-agent sessions.
+   - Independent positions, targeted rebuttals and a synthesis for a hard decision.
+3. **artifact-management** — `artifact-management/SKILL.md`
+   - Plans, reports and decision records for multi-phase or risky work.
+4. **memory-bank** — `memory-bank/SKILL.md`
+   - Memory bank rules, structure and maintenance.
 
 ### Domain 2: Development Tools
 
-9. **clonedeps** — `clonedeps/SKILL.md`
-   - Clones dependency source locally so agents can inspect library internals, understand behavior, and debug integration issues.
-
-10. **git-workflow-and-versioning** — `git-workflow-and-versioning/SKILL.md`
-    - Atomic commits, conventional commits, trunk-based development workflow.
-
-11. **incremental-implementation** — `incremental-implementation/SKILL.md`
-    - Implement in thin vertical slices — one commit per task, testable, rollback-safe.
-
-12. **loop-engineering** — `loop-engineering/SKILL.md`
-    - Iterative refinement pattern for complex problems — solve, review, improve, repeat in controlled cycles.
-
-13. **reflect** — `reflect/SKILL.md`
-    - Turns repeated workflow friction into reusable skills, agents, or configuration improvements.
-
-14. **simplify** — `simplify/SKILL.md`
-    - Behavior-preserving code simplification for readability, maintainability, and reduced complexity.
-
-15. **worktrees** — `worktrees/SKILL.md`
-    - Git worktrees as safe, isolated coding lanes for risky or parallel work without affecting the main workspace.
+5. **clonedeps** — `clonedeps/SKILL.md`
+   - Clones dependency source locally so agents can inspect library internals.
+6. **git-workflow-and-versioning** — `git-workflow-and-versioning/SKILL.md`
+   - Thin testable slices, one atomic conventional commit each, short branches.
+7. **reflect** — `reflect/SKILL.md`
+   - Turns repeated workflow friction into reusable skills, agents or configuration.
+8. **simplify** — `simplify/SKILL.md`
+   - Behavior-preserving code simplification.
+9. **worktrees** — `worktrees/SKILL.md`
+   - Isolated git worktrees for risky or parallel work.
 
 ### Domain 3: Quality & Security
 
-16. **code-review-checklist** — `code-review-checklist/SKILL.md`
-    - Systematic code review with quality gates, security audit, and parallel checks for structured feedback.
-
-17. **security-hardening** — `security-hardening/SKILL.md`
-    - Security gate — OWASP, SAST, secrets detection, MCP hardening, dependency audit.
-
-18. **tdd-with-agents** — `tdd-with-agents/SKILL.md`
-    - TDD enforcement with RED→GREEN→REFACTOR cycle and advanced testing patterns across all layers.
-
-19. **test-slicing** — `test-slicing/SKILL.md`
-    - Targeted test execution — map changed files directly to their narrow test slice instead of running full suites.
+10. **code-review-checklist** — `code-review-checklist/SKILL.md`
+    - Code review with quality gates and a security pass (OWASP, secrets, dependencies, MCP).
+11. **tdd-with-agents** — `tdd-with-agents/SKILL.md`
+    - RED→GREEN→REFACTOR and test slicing: only the narrow test that proves a change.
 
 ### Domain 4: Planning
 
-20. **codemap** — `codemap/SKILL.md`
-    - Generates hierarchical repository maps so agents understand codebase structure without re-reading every file.
-
-21. **spec-driven-development** — `spec-driven-development/SKILL.md`
-    - Define requirements via spec-first before any code — PRD, edge cases, acceptance criteria.
-
-22. **verification-planning** — `verification-planning/SKILL.md`
-    - Plans an evidence path before non-trivial changes, ensuring changes are testable and verifiable.
+12. **codemap** — `codemap/SKILL.md`
+    - Hierarchical repository maps, so agents do not re-read every file.
+13. **spec-driven-development** — `spec-driven-development/SKILL.md`
+    - Requirements, edge cases, acceptance criteria and verification plan before code.
 
 ### Domain 5: Frontend Development
 
-23. **visual-review-pipeline** — `visual-review-pipeline/SKILL.md`
-    - Automated visual review pipeline — Playwright screenshots, self-analysis, fix loop, escalation.
+14. **visual-review-pipeline** — `visual-review-pipeline/SKILL.md`
+    - Screenshots, self-analysis, fix loop, escalation.
 
 ### Domain 6: Meta
 
-24. **agent-forge** — `agent-forge/SKILL.md`
-    - Forge a new OpenCode agent on demand — interview, canonical draft, confirm, write to project or user scope; never shadows a specialist.
-25. **prompt-refinery** — `prompt-refinery/SKILL.md`
-    - Turn a vague multi-concern request into a usable brief — silent internal adjust by default; the full contract is only via `>>`.
-26. **instruction-forge** — `instruction-forge/SKILL.md`
-    - Write and maintain AI instructions — where a rule lives, the contract, and testing that it fires (references/ for the doctrine).
+15. **agent-forge** — `agent-forge/SKILL.md`
+    - Forge a new OpenCode agent: interview, draft, confirm; never shadows a specialist.
+16. **prompt-refinery** — `prompt-refinery/SKILL.md`
+    - Turn a vague request into a usable brief, silently by default; the full contract only via `>>`.
+17. **instruction-forge** — `instruction-forge/SKILL.md`
+    - Where a rule lives, its contract, and testing that it fires.
+
+### Folded in 2.13
+
+| Before | Now in |
+|---|---|
+| `fast-path-execution`, `auto-continue` | `agent-coordination` |
+| `test-slicing` | `tdd-with-agents` |
+| `verification-planning` | `spec-driven-development` |
+| `security-hardening` | `code-review-checklist` |
+| `incremental-implementation` | `git-workflow-and-versioning` |
+
+`session-goal`, `loop-engineering` and `context-compression` were removed: OpenCode's own `/goal` and compaction do that work.
 
 ## Skills File Structure
 

@@ -81,13 +81,32 @@ test('image and video tools stay with the agents whose prompts use them', () => 
   }
 })
 
+test('each Pantheon tool goes to the roles that use it, and every role keeps the shared ones', () => {
+  const allowed = (tool: string) => ids.filter((id) => effect(rulesOf(id), tool, '*') === 'allow')
+  assert.deepEqual(allowed('pantheon_agent_forge'), ['zeus'])
+  assert.deepEqual(allowed('goal_*'), ['zeus'])
+  assert.deepEqual(allowed('pantheon_review_verdict').sort(), ['themis', 'zeus'])
+  assert.deepEqual(allowed('memory_store').sort(), ['iris', 'zeus'])
+  for (const shared of ['pantheon_board', 'pantheon_step_ledger', 'memory_search', 'code_query']) {
+    assert.deepEqual(allowed(shared), ids, shared)
+  }
+  // What a roster entry grants by name must reach the agent.
+  for (const id of ids) {
+    for (const [tool, value] of Object.entries(roster[id]?.permission ?? {})) {
+      if (tool.startsWith('pantheon_') && value !== 'deny') {
+        assert.equal(effect(rulesOf(id), tool, '*'), 'allow', `${id} ${tool}`)
+      }
+    }
+  }
+})
+
 test('only the orchestrator gets worktrees, scheduled jobs and the skills about OpenCode', () => {
   for (const id of ids) {
     const expected = id === 'zeus' ? 'allow' : 'deny'
     assert.equal(effect(rulesOf(id), 'opencode_worktree_remove', '*'), expected, id)
     assert.equal(effect(rulesOf(id), 'automation_*', '*'), expected, id)
     assert.equal(effect(rulesOf(id), 'skill', 'opencode'), expected, id)
-    assert.equal(effect(rulesOf(id), 'skill', 'test-slicing'), 'allow', id)
+    assert.equal(effect(rulesOf(id), 'skill', 'made-up-skill'), 'allow', id)
   }
 })
 

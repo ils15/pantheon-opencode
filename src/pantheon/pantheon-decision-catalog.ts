@@ -12,55 +12,45 @@ export interface DecisionCatalogEntry {
 }
 
 export const PANTHEON_SKILL_CATALOG: readonly DecisionCatalogEntry[] = Object.freeze([
-  { id: 'agent-coordination', description: 'Multi-agent orchestration, routing, and delegation.' },
+  {
+    id: 'agent-coordination',
+    description: 'Delegation: fast path, when to continue, gates, workers.',
+  },
   {
     id: 'agent-forge',
     description: 'Forge a new OpenCode agent on demand — interview, draft, confirm.',
   },
   { id: 'artifact-management', description: 'Structured artifacts for planned or risky work.' },
-  { id: 'auto-continue', description: 'Continue multi-step todos while keeping safety gates.' },
   { id: 'clonedeps', description: 'Clone dependency source locally for inspection.' },
-  { id: 'code-review-checklist', description: 'Systematic code review and quality gates.' },
+  { id: 'code-review-checklist', description: 'Code review, quality gates and security pass.' },
   { id: 'codemap', description: 'Map repository structure before deep reading.' },
-  { id: 'context-compression', description: 'Explicit compaction and resumable checkpoints.' },
   {
     id: 'council-agora',
     description: 'Structured #seq council synthesis, targeted rebuttals, and team board handoffs.',
   },
   {
-    id: 'fast-path-execution',
-    description:
-      'Fast-track and lean execution: one owner, no re-verification, gates only for irreversible actions.',
+    id: 'git-workflow-and-versioning',
+    description: 'Thin slices, atomic commits, short branches.',
   },
-  { id: 'git-workflow-and-versioning', description: 'Atomic commits and versioning workflow.' },
-  { id: 'incremental-implementation', description: 'Thin, testable, rollback-safe slices.' },
   {
     id: 'instruction-forge',
     description: 'Write and maintain instructions — one home per rule, tested triggers.',
   },
-  { id: 'loop-engineering', description: 'Controlled iterative refinement cycles.' },
   { id: 'memory-bank', description: 'Memory-bank structure, rules, and maintenance.' },
   { id: 'reflect', description: 'Turn repeated workflow friction into reusable assets.' },
-  { id: 'security-hardening', description: 'Security gate: OWASP, secrets, dependencies.' },
-  { id: 'session-goal', description: 'Pin the session objective against scope creep.' },
   { id: 'simplify', description: 'Behavior-preserving code simplification.' },
   {
     id: 'spec-driven-development',
-    description: 'Spec-first requirements and acceptance criteria.',
+    description: 'Requirements, acceptance criteria, verification plan.',
   },
   {
     id: 'tdd-with-agents',
-    description: 'RED, GREEN, REFACTOR test-driven implementation.',
-  },
-  {
-    id: 'test-slicing',
-    description: 'Targeted test execution — run exact test slice instead of full suite.',
+    description: 'RED, GREEN, REFACTOR with only the narrow test slice.',
   },
   {
     id: 'prompt-refinery',
     description: 'Refine a vague multi-concern request — silent adjust, >> full contract.',
   },
-  { id: 'verification-planning', description: 'Plan the evidence path before changing code.' },
   {
     id: 'visual-review-pipeline',
     description: 'Automated visual review with screenshots and fixes.',
@@ -128,3 +118,16 @@ export function agentCatalogSubset(ids: readonly string[]): DecisionCatalogEntry
     description: entry.description,
   }))
 }
+
+/**
+ * Skills that were folded into another one in 2.13. A name an older note, forged
+ * agent or project file still uses keeps resolving to the skill that carries it.
+ */
+export const RENAMED_SKILLS: Readonly<Record<string, string>> = Object.freeze({
+  'auto-continue': 'agent-coordination',
+  'fast-path-execution': 'agent-coordination',
+  'incremental-implementation': 'git-workflow-and-versioning',
+  'security-hardening': 'code-review-checklist',
+  'test-slicing': 'tdd-with-agents',
+  'verification-planning': 'spec-driven-development',
+})

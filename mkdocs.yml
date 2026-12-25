@@ -1,6 +1,6 @@
 site_name: Pantheon
 site_url: https://ils15.github.io/pantheon-opencode/
-site_description: Multi-agent orchestration framework for OpenCode — 8 canonical agents, on-demand ephemeral workers, and 26 skills
+site_description: Multi-agent orchestration framework for OpenCode — 8 canonical agents, on-demand ephemeral workers, and 17 skills
 repo_url: https://github.com/ils15/pantheon-opencode
 edit_uri: edit/main/docs/
 

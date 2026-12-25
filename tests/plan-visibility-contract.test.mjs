@@ -127,8 +127,8 @@ test('/pantheon-deepwork gates discovery and implementation on the visible plan 
 })
 
 test('agent coordination defines Gate 1 in the main conversation', () => {
-  assert.match(coordination, /Athena returns the complete PLAN to Zeus/i)
-  assert.match(coordination, /Zeus displays the full PLAN in the main conversation/i)
+  assert.match(coordination, /athena` returns the complete plan to Zeus/i)
+  assert.match(coordination, /Zeus displays the full plan in the main conversation/i)
   assert.match(coordination, /complete revised plan and repeats Gate 1/i)
 })
 

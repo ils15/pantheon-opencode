@@ -722,13 +722,13 @@ async function main(): Promise<void> {
         },
       }) as never,
     )
-    assert.ok(addedSkills.size >= 24, `expected bundled skills registered, got ${addedSkills.size}`)
+    assert.ok(addedSkills.size >= 16, `expected bundled skills registered, got ${addedSkills.size}`)
     assert.equal(
       addedSkills.has('tdd-with-agents'),
       false,
       'existing user/project skill must take precedence over bundled default',
     )
-    assert.ok(addedSkills.has('session-goal'))
+    assert.ok(addedSkills.has('agent-coordination'))
 
     let sourceDirRegistered: string | undefined
     await plugin.setup(
@@ -775,9 +775,9 @@ async function main(): Promise<void> {
   test('a Pantheon agent is denied exactly the bundled skills its roster entry does not grant', async () => {
     type Rule = { action: string; resource: string; effect: string }
     const workspace = mkdtempSync(join(tmpdir(), 'pantheon-skill-grants-'))
-    const own = join(workspace, '.agents', 'skills', 'security-hardening')
+    const own = join(workspace, '.agents', 'skills', 'visual-review-pipeline')
     mkdirSync(own, { recursive: true })
-    writeFileSync(join(own, 'SKILL.md'), '---\nname: security-hardening\n---\n# mine\n')
+    writeFileSync(join(own, 'SKILL.md'), '---\nname: visual-review-pipeline\n---\n# mine\n')
     const agents = new Map<string, { id: string; permissions: Rule[] }>()
     try {
       await plugin.setup(
@@ -819,7 +819,7 @@ async function main(): Promise<void> {
             .sort(),
           bundled
             // The workspace has its own copy of this one, so it is never denied.
-            .filter((skill) => skill !== 'security-hardening' && !entry.skills.includes(skill))
+            .filter((skill) => skill !== 'visual-review-pipeline' && !entry.skills.includes(skill))
             .map((skill) => `skill:${skill}:deny`)
             .sort(),
           id,

@@ -134,21 +134,15 @@ agents:
     skills:
     - agent-coordination
     - agent-forge
-    - instruction-forge
     - artifact-management
-    - auto-continue
-    - council-agora
-    - prompt-refinery
     - codemap
-    - context-compression
-    - fast-path-execution
-    - incremental-implementation
-    - loop-engineering
+    - council-agora
+    - instruction-forge
+    - prompt-refinery
     - reflect
-    - session-goal
     - simplify
-    - test-slicing
-    - verification-planning
+    - spec-driven-development
+    - tdd-with-agents
     - worktrees
   athena:
     role: Strategic planner
@@ -168,12 +162,10 @@ agents:
     - pantheon_resources
     skills:
     - artifact-management
-    - loop-engineering
     - memory-bank
     - reflect
     - simplify
     - spec-driven-development
-    - verification-planning
     - worktrees
   apollo:
     role: Investigation scout
@@ -191,9 +183,7 @@ agents:
     - pantheon_resources
     subagent_can_delegate_to: []
     skills:
-    - auto-continue
     - codemap
-    - loop-engineering
     - reflect
     - simplify
     - worktrees
@@ -216,14 +206,10 @@ agents:
     skills:
     - clonedeps
     - code-review-checklist
-    - fast-path-execution
     - git-workflow-and-versioning
-    - incremental-implementation
-    - loop-engineering
     - reflect
     - simplify
     - tdd-with-agents
-    - test-slicing
     - worktrees
   aphrodite:
     role: Frontend specialist
@@ -242,13 +228,10 @@ agents:
     - pantheon_resources_memory_bank
     - pantheon_code_mode
     skills:
-    - fast-path-execution
-    - incremental-implementation
-    - loop-engineering
+    - git-workflow-and-versioning
     - reflect
     - simplify
     - tdd-with-agents
-    - test-slicing
     - visual-review-pipeline
     - worktrees
   demeter:
@@ -268,8 +251,7 @@ agents:
     - memory_recall
     - pantheon_code_mode
     skills:
-    - incremental-implementation
-    - loop-engineering
+    - git-workflow-and-versioning
     - reflect
     - simplify
     - tdd-with-agents
@@ -292,12 +274,9 @@ agents:
     - pantheon_code_mode
     skills:
     - code-review-checklist
-    - loop-engineering
     - reflect
-    - security-hardening
     - simplify
     - tdd-with-agents
-    - test-slicing
     - worktrees
   iris:
     role: GitHub & memory custody
@@ -322,12 +301,9 @@ agents:
     - pantheon_code_mode
     skills:
     - artifact-management
-    - context-compression
     - git-workflow-and-versioning
-    - loop-engineering
     - memory-bank
     - reflect
-    - session-goal
     - simplify
     - worktrees
 
@@ -416,9 +392,9 @@ permission:
 # here first, then the override. secret-scan is deliberately absent: it is
 # not user-overridable.
 behaviors:
-  - id: skill-auto-continue
+  - id: skill-agent-coordination
     kind: install
-    owner: src/skills/auto-continue/SKILL.md
+    owner: src/skills/agent-coordination/SKILL.md
   - id: skill-tdd-with-agents
     kind: install
     owner: src/skills/tdd-with-agents/SKILL.md

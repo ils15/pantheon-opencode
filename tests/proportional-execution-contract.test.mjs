@@ -6,7 +6,7 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
 const zeus = read('../src/agents/zeus.md')
 const timeoutRetry = read('../src/instructions/zeus-timeout-retry.instructions.md')
 const routing = read('../src/routing.yml')
-const autoContinue = read('../src/skills/auto-continue/SKILL.md')
+const autoContinue = read('../src/skills/agent-coordination/references/auto-continue.md')
 const artifacts = read('../src/skills/artifact-management/SKILL.md')
 const tdd = read('../src/skills/tdd-with-agents/SKILL.md')
 const generated = read('../AGENTS.md')
@@ -58,7 +58,7 @@ test('automatic execution is bounded and never bypasses sensitive actions', () =
   // The gate table moved to references/ (cost inventory beta.27); the core
   // keeps the never-bypass posture, the detail keeps the per-gate rules.
   const autoContinueDetails = read(
-    '../src/skills/auto-continue/references/auto-continue-details.md',
+    '../src/skills/agent-coordination/references/auto-continue-details.md',
   )
   assert.match(autoContinue, /full-auto/i)
   assert.match(autoContinueDetails, /Never auto|never auto-bypass/i)

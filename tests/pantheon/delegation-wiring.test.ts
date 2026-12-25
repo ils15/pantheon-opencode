@@ -68,7 +68,7 @@ test('decideLocalForTurn exposes fast-path workflowGuidance on bounded signals',
   assert.equal(decision.schemaVersion, 1)
   assert.ok(decision.workflowGuidance)
   assert.equal(decision.workflowGuidance.workflow, 'fast-path')
-  assert.equal(decision.workflowGuidance.defaultSkill, 'fast-path-execution')
+  assert.equal(decision.workflowGuidance.defaultSkill, 'agent-coordination')
   assert.equal(decision.workflowGuidance.skipAthenaPlanning, true)
   assert.equal(decision.workflowGuidance.parallelization.parallelize, false)
   assert.equal(decision.workflowGuidance.cacheStrategy.avoidMidSessionAgentSwitch, true)

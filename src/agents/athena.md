@@ -35,12 +35,10 @@ mcp_tools:
     - code_neighbors
 skills:
   - artifact-management
-  - loop-engineering
   - memory-bank
   - reflect
   - simplify
   - spec-driven-development
-  - verification-planning
   - worktrees
 ---
 

@@ -22,7 +22,7 @@ const councilSynthesis = read(
 const councilAlwaysOn = read('../src/instructions/zeus-council-synthesis.instructions.md')
 const routing = read('../src/routing.yml')
 const subtaskPrompt = read('../prompts/subtask.prompt.md')
-const contextCompression = read('../src/skills/context-compression/SKILL.md')
+const longRuns = read('../src/skills/agent-coordination/references/auto-continue.md')
 const zeusPrompt = read('../src/agents/zeus.md')
 const aphroditePrompt = read('../src/agents/aphrodite.md')
 
@@ -261,14 +261,11 @@ test('council agreement is derived from visible responses, not first-round guess
 })
 
 test('context compression relies on native compaction and explicit checkpoints', () => {
-  assert.match(contextCompression, /native compaction/i)
-  assert.match(contextCompression, /only when the user asks/i)
-  assert.match(contextCompression, /context_save/)
-  assert.match(contextCompression, /context_get/)
-  assert.doesNotMatch(
-    contextCompression,
-    /compress-inline\.py|execute_code_script|priority scoring/i,
-  )
+  assert.match(longRuns, /native compaction/i)
+  assert.match(longRuns, /only when the user asks/i)
+  assert.match(longRuns, /context_save/)
+  assert.match(longRuns, /context_get/)
+  assert.doesNotMatch(longRuns, /compress-inline\.py|execute_code_script|priority scoring/i)
 
   for (const agent of ['aphrodite', 'demeter', 'brontes']) {
     const source = read(`../src/agents/${agent}.md`)
