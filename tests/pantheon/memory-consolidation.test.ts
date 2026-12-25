@@ -1,7 +1,7 @@
 /**
  * Memory consolidation (v2.8.0 PR3) — unified SQLite store tests.
  *
- * Covers: V2 signature parity for the memory/context/goal tools, idempotent
+ * Covers: V2 signature parity for the memory/context tools, idempotent
  * no-loss migration from legacy file-backed persistence/goals + a Python-shaped
  * memory.db, typed graph edges with bounded multi-hop traversal, cross-surface
  * (native <-> Node MCP bridge) parity on the same store, and GoalStore
@@ -56,7 +56,17 @@ function nativeTools(dir: string): Map<string, V2ToolDef> {
   return new Map(createNativeMemoryAndPersistenceTools(dir).map((tool) => [tool.name, tool]))
 }
 
-test('V2 parity: memory/context/goal tools keep canonical shapes on the unified store', async (t) => {
+/** A goal saved by an earlier version, read straight from the unified store. */
+function savedGoal(dir: string, id: string): { title?: string } | undefined {
+  const db = new DatabaseSync(join(dir, '.pantheon', 'memory', 'memory.db'), { readOnly: true })
+  try {
+    return db.prepare('SELECT title FROM manual_goals WHERE id = ?').get(id)
+  } finally {
+    db.close()
+  }
+}
+
+test('V2 parity: memory/context tools keep canonical shapes on the unified store', async (t) => {
   const dir = makeWorkspace(t)
   const tools = nativeTools(dir)
   const ctx = { directory: dir, sessionID: 'ses_cons_1' }
@@ -88,30 +98,6 @@ test('V2 parity: memory/context/goal tools keep canonical shapes on the unified 
   assert.equal(got.namespace, 'checkpoints')
   assert.match(String(got.content), /"current":2|"current": 2/)
 
-  const created = await callTool(
-    tools,
-    'goal_create',
-    { id: 'goal-parity', title: 'Consolidate stores', criteria: ['No record loss'] },
-    ctx,
-  )
-  assert.equal(created.ok, true)
-  assert.equal((created.goal as Record<string, unknown>).status, 'active')
-
-  const updated = await callTool(
-    tools,
-    'goal_update',
-    { id: 'goal-parity', status: 'paused', notes: 'halfway' },
-    ctx,
-  )
-  assert.equal(updated.ok, true)
-  assert.equal((updated.goal as Record<string, unknown>).notes, 'halfway')
-
-  const done = await callTool(tools, 'goal_done', { id: 'goal-parity', summary: 'shipped' }, ctx)
-  assert.equal((done.goal as Record<string, unknown>).status, 'completed')
-
-  const latest = await callTool(tools, 'goal_get', {}, ctx)
-  assert.equal(latest.id, 'goal-parity')
-
   // Records live in the unified SQLite store, not only in JSON files.
   const dbPath = join(dir, '.pantheon', 'memory', 'memory.db')
   assert.ok(existsSync(dbPath), 'unified memory.db must exist')
@@ -121,11 +107,6 @@ test('V2 parity: memory/context/goal tools keep canonical shapes on the unified 
       .prepare('SELECT session_id FROM context_checkpoints WHERE namespace = ? AND session_id = ?')
       .get('checkpoints', 'ses_123')
     assert.ok(ctxRow, 'context checkpoint must be stored in SQLite')
-    const goalRow = db
-      .prepare('SELECT id, status FROM manual_goals WHERE id = ?')
-      .get('goal-parity')
-    assert.ok(goalRow, 'manual goal must be stored in SQLite')
-    assert.equal((goalRow as Record<string, unknown>).status, 'completed')
     const journal = db.prepare('PRAGMA journal_mode').get() as Record<string, unknown>
     assert.equal(String(journal.journal_mode), 'wal')
   } finally {
@@ -224,8 +205,7 @@ test('migration: legacy files + Python-shaped memory.db migrate without loss, id
   assert.equal(checkpoint.session_id, 'ses_legacy')
   assert.equal(checkpoint.revision, 3)
 
-  const goal = await callTool(tools, 'goal_get', { id: 'goal-legacy' }, ctx)
-  assert.equal(goal.title, 'Legacy goal')
+  assert.equal(savedGoal(dir, 'goal-legacy')?.title, 'Legacy goal')
 
   const report = migrateFileBackedStores(dir)
   assert.equal(report.contextsMigrated, 0, 'second migration must not re-insert contexts')
@@ -254,26 +234,8 @@ test('GoalStore non-collision: session goal files are neither migrated nor overw
   const originalBytes = JSON.stringify(sessionGoal, null, 2)
   writeFileSync(sessionGoalPath, originalBytes)
 
-  const tools = nativeTools(dir)
-  const ctx = { directory: dir, sessionID: 'ses_loop_1' }
-
-  // goal_* must not surface the GoalStore record as a manual goal.
-  const notFound = await callTool(tools, 'goal_get', { id: 'ses_loop_1' }, ctx)
-  assert.equal(notFound.ok, false)
-  assert.equal(notFound.error, 'not_found')
-
-  // A manual goal whose id collides with the session filename must not
-  // overwrite the GoalStore file (DB holds the record; mirror is guarded).
-  const created = await callTool(
-    tools,
-    'goal_create',
-    { id: 'ses_loop_1', title: 'Manual goal sharing a filename' },
-    ctx,
-  )
-  assert.equal(created.ok, true)
-  assert.equal(readFileSync(sessionGoalPath, 'utf8'), originalBytes)
-
   const report = migrateFileBackedStores(dir)
+  assert.equal(savedGoal(dir, 'ses_loop_1'), undefined)
   assert.ok(report.goalStoreSkipped >= 1, 'GoalStore-shaped files must be skipped by migration')
   assert.equal(readFileSync(sessionGoalPath, 'utf8'), originalBytes)
 })
@@ -411,8 +373,7 @@ test('cross-surface parity: Node MCP bridge and native tools share one store', a
   )
   assert.equal(recalled.value, 'Written through the MCP bridge')
 
-  const goal = await callTool(tools, 'goal_get', { id: 'goal-bridge' }, ctx)
-  assert.equal(goal.title, 'Bridge goal')
+  assert.equal(savedGoal(dir, 'goal-bridge')?.title, 'Bridge goal')
 
   const traversed = await callTool(
     tools,

@@ -64,12 +64,6 @@ export const UNSUPPORTED_FEATURE_SEED = Object.freeze([
   // registered via `SkillEditor.add()` / `SkillDraft.source()` and only marks
   // `'skill-transform'` at runtime when a host lacks both helpers.
   'integration-transform',
-  // NOT a reduction: `goal_create`, `goal_get`, `goal_update` and `goal_done`
-  // ARE registered on the V2 surface (`createNativeMemoryAndPersistenceTools`
-  // in `src/pantheon/native-memory-tools.ts`, pushed by `src/pantheon/tools.ts`).
-  // They are file-backed (`<workdir>/.pantheon/goals`) and need no board or
-  // loop client, so a `goal-tools` marker would claim a
-  // loss the user does not have. Do not re-add it without removing the tools.
   // Todo preservation across compaction (`todo-preserve.ts`): V1 captures the
   // session's todo list in `experimental.session.compacting`, activates the
   // snapshot on `session.compacted` and rewrites the first post-compaction

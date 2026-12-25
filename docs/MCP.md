@@ -140,7 +140,7 @@ that agent; unrelated user MCP servers are untouched.
 
 | Agent | Resources | Code-mode | Memory | Persistence | Vision |
 |---|---|---|---|---|---|
-| **zeus** | all | — | search | context_save, context_get, goal_create, goal_get, goal_update, goal_done | describe |
+| **zeus** | all | — | search | context_save, context_get | describe |
 | **athena** | all | — | search, code_query, code_neighbors | — | — |
 | **apollo** | all | — | search, code_query, code_neighbors | — | — |
 | **brontes** | all | execute script | search | — | — |
@@ -251,7 +251,8 @@ checkpoint storage; former KV
 management, context list/statistics, rehydration, and summary operations are not
 registered.
 
-Goals are Zeus-only and partitioned by OpenCode session id; the session id is a
+No Pantheon agent uses the goal tools; OpenCode's `/goal` does that work. They stay for
+other MCP clients. Goals are partitioned by OpenCode session id; the session id is a
 correlation key, not authentication. See
 [Memory](MEMORY.md#manual-session-goals) for permissions, TTL defaults, size
 bounds, and migration of an existing database.

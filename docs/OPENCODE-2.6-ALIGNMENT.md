@@ -51,8 +51,7 @@ usable:
 - **Dangerous `rm` scanner:** detects wrappers (`bash -c/-cl/-cx/-lc`), `${HOME}`,
   `~`, `$HOME`, `/`, and `/*`, without false positives on quoted text.
 
-Evidence: `tests/pantheon/auto-permissions.test.ts` (23/23) and
-`tests/pantheon/policy-gates.test.ts` (54/54). User-facing rules are in
+Evidence: `tests/pantheon/auto-permissions.test.ts`. User-facing rules are in
 [Permissions, Gates & Delegation](PERMISSIONS-QUALITY-DELEGATION.md).
 
 ### Host compatibility and contracts (A2–A7)
@@ -167,9 +166,7 @@ All are feature-detected with a working fallback on older hosts:
   - Cron with timezone (UTC default in both directions), `every` with resolved
     timezone, directory/projectID scoping, and orphan sweep.
   - Idempotent `pantheon:<id>` markers plus a hash stored in
-    `.pantheon/schedules.json`; live `TriggerScheduler` reconciliation and
-    reload (`reloadFromStore`) preserve in-flight fires and re-arm changed
-    triggers.
+    `.pantheon/schedules.json`. OpenCode is the only scheduler.
   - Millisecond duration precision, shell timeout clamped to the host 10-minute
     foreground cap, import restricted to `pantheon:*` skipping `paused`/`done`
     with drift detection.

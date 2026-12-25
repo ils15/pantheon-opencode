@@ -52,8 +52,7 @@ desenvolvimento benignos utilizáveis:
 - **Scanner de `rm` perigoso:** detecta wrappers (`bash -c/-cl/-cx/-lc`),
   `${HOME}`, `~`, `$HOME`, `/` e `/*`, sem falso positivo em texto entre aspas.
 
-Evidência: `tests/pantheon/auto-permissions.test.ts` (23/23) e
-`tests/pantheon/policy-gates.test.ts` (54/54). As regras para o usuário estão em
+Evidência: `tests/pantheon/auto-permissions.test.ts`. As regras para o usuário estão em
 [Permissões, Portões & Delegação](../PERMISSIONS-QUALITY-DELEGATION.md).
 
 ### Compatibilidade e contratos do host (A2–A7)
@@ -176,9 +175,7 @@ Todas são feature-detectadas e têm fallback funcional em hosts antigos:
   - Cron com timezone (UTC default nos dois sentidos), `every` com timezone
     resolvido, escopo por directory/projectID e varredura de órfãos.
   - Marcadores idempotentes `pantheon:<id>` mais hash em
-    `.pantheon/schedules.json`; reconciliação e reload ao vivo do
-    `TriggerScheduler` (`reloadFromStore`) preservam disparos em voo e re-armam
-    triggers alterados.
+    `.pantheon/schedules.json`. O OpenCode é o único scheduler.
   - Precisão de duração em milissegundos, timeout de shell limitado ao teto de
     10 minutos do host para foreground, import restrito a `pantheon:*` pulando
     `paused`/`done` com detecção de drift.

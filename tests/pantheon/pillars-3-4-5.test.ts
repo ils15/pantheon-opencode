@@ -12,7 +12,6 @@ import { detectRepositoryStacks } from '../../src/pantheon/stack-detector.ts'
 import { createStepLedgerTool } from '../../src/pantheon/step-ledger.ts'
 import {
   createPantheonWorktreeDefinition,
-  createWorktreeTool,
   resolvePantheonWorktreePath,
 } from '../../src/pantheon/worktree-orchestrator.ts'
 
@@ -52,24 +51,6 @@ test('worktree-orchestrator enforces sibling .pantheon-worktrees path and manage
 
     await def.remove({ directory: created.directory, force: true }, { signal: ac.signal })
     assert.equal(existsSync(created.directory), false)
-
-    // Also test direct agent tool interface `pantheon_worktree`
-    const wtTool = createWorktreeTool(repo)
-    const wtCreated = JSON.parse(
-      (await wtTool.execute({ action: 'create', task: 'feat-tool' }, { directory: repo })).output,
-    ) as { ok: boolean; directory: string }
-    assert.equal(wtCreated.ok, true)
-    assert.ok(existsSync(wtCreated.directory))
-    assert.equal(wtCreated.directory.startsWith(repo), false)
-    const wtRemoved = JSON.parse(
-      (
-        await wtTool.execute(
-          { action: 'remove', directory: wtCreated.directory, force: true },
-          { directory: repo },
-        )
-      ).output,
-    ) as { ok: boolean }
-    assert.equal(wtRemoved.ok, true)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

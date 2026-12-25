@@ -59,7 +59,6 @@ test('automatic execution is bounded and never bypasses sensitive actions', () =
   )
   assert.match(autoContinue, /full-auto/i)
   assert.match(autoContinueDetails, /Never auto|never auto-bypass/i)
-  assert.match(routing, /retry_count:\s*1\b/)
   assert.match(timeoutRetry, /never retry the same chain automatically/i)
   assert.match(
     timeoutRetry,

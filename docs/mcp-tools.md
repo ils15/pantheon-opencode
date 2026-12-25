@@ -233,16 +233,14 @@ Expired checkpoints are filtered on reads, not automatically purged.
 |------|-----------|-------------|-------------|
 | `context_save` | `(slug, key, content, session_id, ttl?, scope?, revision?)` | Save a bounded session checkpoint and update its latest pointer | Zeus |
 | `context_get` | `(slug, key?, session_id?, legacy?, scope?)` | Read session-qualified checkpoint content | Zeus |
-| `goal_create` | `(title, description?)` | Create the caller session's active manual goal | Zeus |
-| `goal_get` | `(goal_id?)` | Read the caller session's active or latest completed goal | Zeus |
-| `goal_update` | `(goal_id, expected_version, title?, description?, clear_description?)` | Edit goal fields with optimistic version checking | Zeus |
-| `goal_done` | `(goal_id, expected_version)` | Complete the caller session's goal | Zeus |
+| `goal_create` | `(title, description?)` | Create the caller session's active manual goal | No bundled agent |
+| `goal_get` | `(goal_id?)` | Read the caller session's active or latest completed goal | No bundled agent |
+| `goal_update` | `(goal_id, expected_version, title?, description?, clear_description?)` | Edit goal fields with optimistic version checking | No bundled agent |
+| `goal_done` | `(goal_id, expected_version)` | Complete the caller session's goal | No bundled agent |
 
-Goal tools are Zeus-only because goals are session-scoped and cannot be read
-across sessions. Athena and Themis run in child sessions and cannot read Zeus's
-goal; as root they cannot create a goal in their own session because only Zeus
-has `goal_create`. Manual goals do not enable automatic continuation;
-OpenCode's `/goal` does. See [Memory](MEMORY.md#manual-session-goals) for details.
+Pantheon's agents do not use the goal tools: in OpenCode, `/goal` does that work. They
+stay for other MCP clients and for reading goals saved by earlier versions. See
+[Memory](MEMORY.md#manual-session-goals).
 
 ---
 
@@ -313,7 +311,6 @@ MCP servers listed above.
 
 | Tool | Arguments | What it reports |
 |------|-----------|-----------------|
-| `pantheon_model` | `action?: status\|show\|set\|reset`, plus action-specific agent/model/effort and optional `scope: project` | V2 manual overrides are **project-only**: status reads project configuration, and the agent transform applies only explicit project per-agent model/variant overrides; global files are neither read nor applied. `set`/`reset` reject `scope: global` and any `confirm`/`authorize_global` fields before writing. Global overrides require separate explicit human authorization in a future surface and are not supported by this tool; flags in the same tool call are not approval. V2 ignores static preset markers and `PANTHEON_MODEL_PRESET`, leaving host defaults intact otherwise. Invalid or malformed project overrides preserve the host model and expose warnings via status. The V2 server plugin has no documented toast or other proactive user-visible notification API during transform, so no toast/proactive warning is promised. V1 behavior remains legacy. |
 | `pantheon_cost` | `days?: 1..365` (default `7`), `session?: <root session id>`, `refreshPricing?: boolean` | Read-only token totals and USD cost by agent and phase, by model, and by session, in a rolling `days × 24-hour` window from query time. It is not a calendar-day or session window. |
 | `pantheon_local_decision` | `schemaVersion: 1`, structured candidate agent/skill/resource IDs, `domain?`, `gateStatus`, bounded `complexity` dimensions | Zeus-only (identity from the host tool context) local advisory selector over the caller-supplied candidates. Deterministic, offline, fail-closed; never dispatches, searches, or changes grants. Obvious work should skip it and go straight to native `subagent`. |
 | `pantheon_jev_decide` | `schemaVersion: 1`, `state: string (≤12k)`, `questions: 1–4` typed (`choice` 2–16 options, `score` 2–10 levels, `predicate`) | Zeus-only advisory typed decisions answered by the Jev decision model through the host's native Decisions API (no Pantheon transport). Registers only on hosts exposing that API; refuses without enabled config, egress consent, a cap-valid ledger candidate, or a host permission allow; settles the budget reservation from host-reported cost. Returns validated answers with confidence plus `effect: 'none'` — advice only. |
@@ -532,3 +529,4 @@ These tools are registered by the runtime sources but no bundled agent grants th
 |--------|-----------------------------------|
 | pantheon-code-mode | `approve_code_script` |
 | pantheon-memory | `code_index` |
+| pantheon-persistence | `goal_create`, `goal_done`, `goal_get`, `goal_update` |

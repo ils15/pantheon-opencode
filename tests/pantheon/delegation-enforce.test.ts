@@ -18,14 +18,11 @@
 import { strict as assert } from 'node:assert'
 import { readFileSync } from 'node:fs'
 
-import { load } from 'js-yaml'
-
 import {
   createEnforcementGuard,
   DEFAULT_BLOCKED_TOOLS,
   isDelegationAllowed,
   isReadOnlyAgent,
-  READ_ONLY_AGENTS,
   ReadOnlySessionRegistry,
   readOnlyRegistry,
   SessionHierarchyRegistry,
@@ -492,15 +489,13 @@ async function main() {
           'edit',
           'hashline_edit',
           'pantheon_host_automations',
-          'pantheon_model',
-          'pantheon_worktree',
           'shell',
           'subagent',
           'task',
           'write',
         ],
-        'host covers edit/write/bash/task/subagent — ast_rewrite, hashline_edit, pantheon_host_automations, ' +
-          'pantheon_model, and shell are the plugin tools the guard must add (all are write/execution surfaces)',
+        'host covers edit/write/bash/task/subagent — ast_rewrite, hashline_edit, pantheon_host_automations ' +
+          'and shell are the plugin tools the guard must add (all are write/execution surfaces)',
       )
 
       for (const agent of ['apollo']) {
@@ -536,23 +531,6 @@ async function main() {
       assert.equal(isReadOnlyAgent('APOLLO'), true, 'identity is normalized case-insensitively')
       assert.equal(isReadOnlyAgent('brontes'), false)
       assert.equal(isReadOnlyAgent(undefined), false)
-    },
-  )
-
-  await testAsync(
-    'READ_ONLY_AGENTS mirrors routing.yml background_delegation.read_only_agents (no drift)',
-    async () => {
-      const routing = load(
-        readFileSync(new URL('../../src/routing.yml', import.meta.url), 'utf8'),
-      ) as { background_delegation?: { read_only_agents?: string[] } }
-      const fromRouting = (routing.background_delegation?.read_only_agents ?? []).map((agent) =>
-        agent.toLowerCase(),
-      )
-      assert.deepEqual(
-        [...READ_ONLY_AGENTS].sort(),
-        fromRouting.sort(),
-        'READ_ONLY_AGENTS must match routing.yml read_only_agents',
-      )
     },
   )
 

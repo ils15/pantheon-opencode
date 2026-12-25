@@ -62,7 +62,7 @@ flowchart LR
 
 > Precisa de ajuda paralela temporária? O Pantheon também cria subagentes temporários de tarefa única em worktrees Git isoladas (compartilhando `.pantheon/memory` por padrão; use `PANTHEON_ISOLATE_WORKTREE_MEMORY=1` para isolar).
 
-[Modelos por agente](docs/ROUTE-VALIDATION.md) — use a ação `catalog` da ferramenta `pantheon_model` para consultar modelos locais, de gateways e de serviços comerciais disponíveis no catálogo do OpenCode. Cada projeto pode escolher IDs novos sem atualizar o Pantheon.
+[Modelos por agente](docs/ROUTE-VALIDATION.md) — escolha um por agente em `/pantheon-settings` ou no seu `opencode.json`; `opencode models` lista o que o seu host oferece. Cada projeto pode escolher IDs novos sem atualizar o Pantheon.
 
 ### Telas
 

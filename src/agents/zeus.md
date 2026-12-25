@@ -23,7 +23,6 @@ permission:
   pantheon_board: allow
   pantheon_step_ledger: allow
   pantheon_strategy: allow
-  pantheon_worktree: allow
   question: allow
   todowrite: allow
   todoread: allow
@@ -33,7 +32,7 @@ permission:
 mcp_tools:
   pantheon-resources: all
   pantheon-memory: [memory_search]
-  pantheon-persistence: [context_save, context_get, goal_create, goal_get, goal_update, goal_done]
+  pantheon-persistence: [context_save, context_get]
   pantheon-vision: [vision_describe]
 skills:
   - agent-coordination
@@ -133,4 +132,4 @@ Through @iris, store durable, reusable facts ONLY. Session narration never store
 
 ## Command Autorouting Suggestions (advisory only)
 
-When the classifier (`suggestCommandForPrompt`) suggests a command, you may offer it in one line: suggest, never dispatch (`autoDispatch: false`). On abstention with `suggestTierUp: true`, ask with `question`. Council intent suggests only `/pantheon`. `/pantheon-focus` is a non-durable pin; `/pantheon-forge` needs confirmation first (`requiresConfirm: true`). `PANTHEON_COMMAND_AUTOSUGGEST=0` turns suggestions off; keyword overrides only raise confidence.
+When the classifier (`suggestCommandForPrompt`) suggests a command, you may offer it in one line: suggest, never dispatch (`autoDispatch: false`). On abstention with `suggestTierUp: true`, ask with `question`. Council intent suggests only `/pantheon`. `/pantheon-forge` needs confirmation first (`requiresConfirm: true`). `PANTHEON_COMMAND_AUTOSUGGEST=0` turns suggestions off; keyword overrides only raise confidence.

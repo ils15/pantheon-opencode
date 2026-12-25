@@ -175,8 +175,8 @@ describe('about tab', () => {
     assert.ok(codeEn?.value.includes('5 tools'), 'EN codemap & AST tools row present')
     assert.ok(codeEn?.note.includes('ast_search'), 'EN codemap & AST row lists ast_search')
     assert.ok(
-      govEn?.note.includes('pantheon_review_verdict') && govEn?.note.includes('pantheon_worktree'),
-      'EN governance row lists review verdict and worktree tool',
+      govEn?.note.includes('pantheon_review_verdict'),
+      'EN governance row lists review verdict',
     )
     assert.ok(enRows.some((r) => r.id === 'about.tools.edit' && r.note.includes('hashline_edit')))
 

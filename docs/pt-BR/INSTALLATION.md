@@ -137,38 +137,25 @@ slash.
 | Superfície | O que faz |
 |---|---|
 | `/pantheon-settings` | O painel de configuração: **Gates**, **Decisão**, **Preset**, **TUI**, **Autonomia**, **Segurança J1**, **Atualizações**, **Changelog**, **Doctor**, **Sobre**. A aba J1 é apenas status (modo/limiar vêm de env e são lidos na inicialização); **Autonomia** também lista agendamentos somente leitura. |
-| `/pantheon-model` | Overrides de modelo por agente (veja abaixo). |
 | `/pantheon-vision` | Modo de visão, modelo de visão e fallback de ferramenta (veja abaixo). |
 | `/pantheon-audit` | Auditoria em três camadas: varredura heurística → revisão profunda da Themis → OWASP Top 10. |
 | `/pantheon-optimize` | Arquiva ou limpa sessões de deepwork concluídas, poda logs antigos e consolida entradas duplicadas de memória. |
 | `/pantheon-deepwork` | Tarefa multifase com checkpoints persistidos e portões de revisão. |
 | `/pantheon-teamwork` | Trabalho em equipe coordenado: entrevista, um plano registrado, workers isolados em paralelo e merges revisados. |
 | `/pantheon-forge` | Detecta o stack do projeto e gera agentes especialistas sob medida. |
-| `/pantheon-focus` | Fixa o objetivo de trabalho desta conversa (somente sessão). |
 | `/pantheon` | Síntese por conselho multiperspectiva. |
 
-### Overrides de modelo (`pantheon_model`)
+### Modelo por agente
 
-Não existe assistente de modelo na instalação. Os overrides por agente pertencem à
-tool `pantheon_model` e ao comando `/pantheon-model`; ambos escrevem
-`active-preset.json` e nunca escrevem `.env` nem `model`/`small_model` de topo.
+Cada agente usa o modelo do chat, a menos que você escolha outro, de uma destas formas:
 
-```text
-/pantheon-model status
-/pantheon-model set --agent brontes --model opencode-go/gpt-5.6-terra --effort medium --scope project
-/pantheon-model reset --agent brontes --scope project
-```
+- **`/pantheon-settings` → Modelos:** uma linha por agente, salva para este projeto em
+  `.pantheon/active-preset.json`.
+- **O seu `opencode.json`:** `agents.<id>.model`, como em qualquer agente do OpenCode. Rode
+  `opencode models` para listar todos os modelos disponíveis.
 
-A tool expõe ações explícitas `status`, `show`, `set` e `reset`, sem assistente:
-somente projeto, rejeitando `scope=global` e flags de autorização na mesma chamada.
-O comando `/pantheon-model` sem argumentos equivale a `status`; o `set`/`reset` do
-comando aceitam `--scope project|global`, e uma mudança global exige `confirm` +
-`authorize_global` explícitos. Os valores usam `provider/model-id`; modelo
-desconhecido, esforço inválido ou agente não canônico são rejeitados (um esforço
-válido acima do teto do modelo é limitado com aviso), e um modelo text-only pedido
-para visão gera aviso. Sem override, o modelo do host permanece intacto; delegados
-herdam o modelo do chat pai nativamente. Veja
-[Ferramentas MCP](../mcp-tools.md#opencode-plugin-tools).
+O Pantheon nunca escreve `.env` nem `model` ou `small_model` de topo. Veja
+[Modelos por agente](../ROUTE-VALIDATION.md) (em inglês).
 
 ### Visão
 
@@ -215,8 +202,8 @@ Para trabalho paralelo ou de risco, o local persistente recomendado é
 (por exemplo `/home/user/.pantheon-worktrees/My Project/feature-name`). Use o
 basename exato do diretório do projeto, incluindo espaços; não normalize para slug.
 Isso é orientação para agentes apenas — instalação e carregamento do plugin não
-criam worktrees nem diretórios; `pantheon_worktree` e as ferramentas de workers
-efêmeros os criam apenas quando invocadas.
+criam worktrees nem diretórios; as ferramentas de workers efêmeros os criam apenas
+quando invocadas.
 
 ---
 

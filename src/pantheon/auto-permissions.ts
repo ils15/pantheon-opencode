@@ -45,17 +45,6 @@ export interface AutoPermissionEvent {
 export interface AutoPermissionOptions {
   cwd?: string
   env?: Record<string, string | undefined>
-  /**
-   * PR17 policy-as-code effect (see policy-gates.ts), pre-resolved by the
-   * caller. Tighten-only: the policy layer sits ABOVE the auto-allow rules
-   * below but BELOW this engine's supreme floor — the kill-switch
-   * (`disabled`) and host `deny` are returned untouched, dangerous-command
-   * and read-only-role hard-denies still fire first, and a policy `allow`
-   * never loosens anything.
-   */
-  policyEffect?: 'allow' | 'ask' | 'deny'
-  /** Reason surfaced when the policy layer tightens the engine result. */
-  policyReason?: string
 }
 
 export interface AutoPermissionResult {
@@ -1024,44 +1013,10 @@ export function isUnconstrainedTestSuite(command: string): boolean {
 }
 
 /**
- * Evaluate an OpenCode V2 permission event and apply the PR17 policy seam.
- * The inner engine runs first (kill-switch, host deny/allow preservation,
- * dangerous-command and role hard-denies); the policy layer may then only
- * TIGHTEN an `allow` to `ask`/`deny`. It can never loosen a deny, act while
- * the kill-switch is off, or build an approval of any kind.
+ * Evaluate an OpenCode V2 permission event. When it is safe to auto-allow, sets
+ * `event.effect = 'allow'`. Hard denies and the kill switch stay supreme.
  */
 export function evaluateAutoPermission(
-  event: AutoPermissionEvent,
-  options: AutoPermissionOptions = {},
-): AutoPermissionResult {
-  const result = evaluateAutoPermissionInner(event, options)
-  const policyEffect = options.policyEffect
-  if (
-    policyEffect === undefined ||
-    result.decision === 'disabled' ||
-    result.decision === 'preserve-deny'
-  ) {
-    return result
-  }
-  if (policyEffect === 'deny') {
-    event.effect = 'deny'
-    if (typeof event.message !== 'string' || event.message === '') {
-      event.message = `Pantheon policy gate denied: ${options.policyReason ?? 'policy-deny'}`
-    }
-    return { decision: 'deny', reason: options.policyReason ?? 'policy-deny' }
-  }
-  if (policyEffect === 'ask' && event.effect === 'allow') {
-    event.effect = 'ask'
-    return { decision: 'passthrough', reason: options.policyReason ?? 'policy-ask' }
-  }
-  return result
-}
-
-/**
- * Inner engine: if safe to auto-allow, sets `event.effect = 'allow'`.
- * Hard-deny and kill-switch semantics live here and stay supreme.
- */
-function evaluateAutoPermissionInner(
   event: AutoPermissionEvent,
   options: AutoPermissionOptions = {},
 ): AutoPermissionResult {

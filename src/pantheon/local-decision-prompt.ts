@@ -251,17 +251,16 @@ function commandSuggestionGuidance(suggestion: CommandAutoroutingSuggestion): st
   const confirmSuffix = suggestion.requiresConfirm
     ? '; explicit user confirmation required first'
     : ''
-  const pinSuffix = suggestion.pinScope ? '; conversation-only non-durable pin' : ''
   if (suggestion.command) {
     return (
       `\n[${COMMAND_SUGGESTION_MARKER}] Pantheon command suggestion ` +
-      `(advisory only, never dispatched): ${suggestion.command}${confirmSuffix}${pinSuffix}.`
+      `(advisory only, never dispatched): ${suggestion.command}${confirmSuffix}.`
     )
   }
   if (suggestion.councilTierHint) {
     return (
       `\n[${COMMAND_SUGGESTION_MARKER}] Pantheon tier hint ` +
-      `(advisory only, never dispatched): ${suggestion.councilTierHint} tier${confirmSuffix}${pinSuffix}.`
+      `(advisory only, never dispatched): ${suggestion.councilTierHint} tier${confirmSuffix}.`
     )
   }
   return null

@@ -45,7 +45,7 @@ At sprint close:
 | Task records | Iris (on request) | `_tasks/TASK000X-*.md` |
 | Architecture decisions | Iris (on request) | `_notes/NOTE000X-*.md` |
 | Reusable durable fact or decision | Agent with explicit `memory_store` grant, when retention is warranted | `pantheon-memory` |
-| Conversation-only goal | Current session instructions / `/pantheon-focus` | Not durable; no `/memories/session/` store |
+| Goal of this session | OpenCode's `/goal` | Kept by OpenCode, not by Pantheon |
 | Project narrative and ADRs | Iris on explicit request | `.pantheon/memory-bank/` |
 
 ---
