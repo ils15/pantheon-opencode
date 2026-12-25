@@ -19,11 +19,8 @@ test('small bounded changes use direct, proportionate execution', () => {
     zeus,
     /(?:trabalho delimitado ao especialista|route directly to the specialist|bounded deliverable)/i,
   )
-  assert.match(zeus, /(?:não force planejamento|do not force planning)/i)
-  assert.match(
-    zeus,
-    /(?:Nunca dispare council para correção pequena|never invoke council for small fixes)/i,
-  )
+  assert.match(zeus, /no @athena, no plan approval and no council/i)
+  assert.match(zeus, /(?:Nunca dispare council para correção pequena|never for small fixes)/i)
   assert.match(artifacts, /trivial|bounded/i)
   assert.match(artifacts, /read-only/i)
   assert.match(tdd, /micro|small|proportionate/i)

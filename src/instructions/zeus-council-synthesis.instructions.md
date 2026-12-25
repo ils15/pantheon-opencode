@@ -7,18 +7,12 @@ fallback: shared
 
 # INLINE COUNCIL SYNTHESIS — /pantheon
 
-Material trade-offs, architecture/security, technology selection, multi-stakeholder calls.
+For material trade-offs, architecture, security and technology choices. Before dispatching, open the `council-agora` skill and `src/skills/council-agora/references/council-synthesis-protocol.md`: they hold the channel, rebuttal and arbitration steps. These rules always apply:
 
-## Always-On Contract
-
-1. **Dispatch:** after the `council_decisions` search (`## Memory Protocol`), open `pantheon_board(action="channel", channel="council", threadId="<slug>")`, then 2–3 agents via root `subagent`, independent first-round briefs (`agreement_signals` omitted or `none`); post each `## specialist_response` as `#seq`.
-2. **Evidence is the test:** the signal is falsifiable claims per position with `file:line` or command output (High>=3,Med>=1); consensus is a decision mechanism, never evidence. Factual conflict escalates to rebuttal **however many positions agree**.
-3. **One vote per model:** same-model agents are one vote (`suggested_model`, roster.json); prefer positions whose model differs from the judge's.
-4. **New evidence or nothing:** one targeted rebuttal on a surviving conflict; restating or agreeing contributes nothing; each states one line: what evidence would change my view. Agreement without a new fact is not consensus.
-5. **Judge, not participant:** arbitrate Domain Authority Precedence, then evidence weight (`file:line`/command beats assertion), then the user; overriding an evidenced majority records dissent with the contradicting `#seq` and reason, never silently.
-6. **Convergence tags:** `[consensus]` → post `tag="consensus"` with `replyToSeq`, then synthesize. `[deadlock]` → post `tag="deadlock"`, Cockpit Attention Queue `decision`, escalate 2–3 options via native `question`.
-7. **Synthesis keys:** Specialist Perspectives, Agreements, Divergences & Arbitration (dissent recorded), Recommendation & Action Checklist; `agreement_rate` descriptive only.
-8. **Council metric:** did the rebuttal change any position? If not, the outcome was verification, not deliberation; prefer 1 specialist + 1 verifier next time.
-9. **Audit gate:** `@themis` checks the synthesis against raw responses (representation, divergences, dissent, attribution, confidence) citing the council `#seq`.
-
-Full detail: `src/skills/council-agora/references/council-synthesis-protocol.md`.
+1. 2–3 agents with independent first-round briefs, each answer posted as `#seq` on `pantheon_board(action="channel", channel="council", threadId="<slug>")`.
+2. Evidence decides (`file:line` or command output), never the count of votes: consensus is a decision mechanism, never evidence. Same-model agents are one vote.
+3. A conflict of fact gets one targeted rebuttal, however many positions agree. Agreement without a new fact is not consensus.
+4. You judge, you do not vote: Domain Authority Precedence, then evidence weight, then the user. Overriding an evidenced majority records the dissent and its `#seq`.
+5. Converge with `tag="consensus"` (`[consensus]`) and `replyToSeq`. A `[deadlock]` goes to the Cockpit Attention Queue and to the user as 2–3 options through the native `question` tool.
+6. Synthesis: Specialist Perspectives, Agreements, Divergences & Arbitration, Recommendation & Action Checklist (`agreement_rate` descriptive only). `@themis` audits it against the raw responses.
+7. Did the rebuttal change any position? If not, next time prefer 1 specialist + 1 verifier.

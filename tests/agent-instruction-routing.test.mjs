@@ -137,7 +137,7 @@ test('generated Zeus prompt avoids duplicating canonical memory and stall protoc
   )
   assert.match(
     zeusSource,
-    /(?:Use Apollo à parte apenas se a pesquisa for o entregável ou bloquear a escolha do especialista|Use Apollo separately only if research is the deliverable itself or blocks choosing the specialist)/i,
+    /(?:Use Apollo à parte apenas se a pesquisa for o entregável ou bloquear a escolha do especialista|Broad read-only research, when it is the deliverable or decides the route)/i,
   )
 })
 

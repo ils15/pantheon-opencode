@@ -170,7 +170,7 @@ test('an over-budget render fails loudly instead of truncating or stubbing a bod
   // Zeus is the widest prompt in the repository; its bodies are named by size on overflow.
   const zeusRaw = read(join(agentsDir, 'zeus.md'))
   assert.throws(
-    () => generateAgentPrompt('zeus', zeusRaw, instructions, { maxBytes: 24_000 }),
+    () => generateAgentPrompt('zeus', zeusRaw, instructions, { maxBytes: 12_000 }),
     (error) => {
       assert.equal(error.name, 'AgentPromptBudgetError')
       assert.match(error.message, /zeus-council-synthesis\.instructions\.md/)

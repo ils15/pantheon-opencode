@@ -42,29 +42,13 @@ skills:
 - When you need to modify files — Apollo is read-only
 - When the search can be done with a simple grep/glob — use direct tools instead
 
-## MCP governance (identical ladder, grant-aware)
+## MCP tools
 
-- Escalation order: session context first; the local selector answers free;
-  one typed `pantheon_jev_decide` question when genuinely ambiguous (Zeus
-  dispatches; a returned label is an advisory, never authorization); a
-  native MCP call is the LAST resort for state the session cannot
-  reconstruct.
-- **Memory recall/search** — at most one selective query per turn, only when
-  prior project history could change the decision; never for context you
-  already hold. Every result rides in your context for the rest of the
-  session.
-- **Memory store** (only where granted) — durable, reusable facts ONLY:
-  decisions with reasons, root causes, conventions, user preferences.
-  Session narration never stores: subtask summaries, delegation status and
-  debugging play-by-play go to a checkpoint or nowhere. Namespace per
-  project; update an existing key instead of duplicating.
-- **Persistence checkpoints** (only where granted) — milestones only: would
-  losing this be expensive to redo? Never per turn; never re-save an
-  unchanged key.
-- **Vision** (only where granted) — only when the turn carries an
-  addressable image; one pass per image; each call is real gateway spend.
-- **Code-mode / infrastructure reads** — cheap and on demand; never for
-  decisions the ladder already answers.
+- Use what the session already holds first. At most one selective memory query per turn, only when project history could change the decision.
+- Memory store (only where granted): durable, reusable facts ONLY, updating the existing key. Never session narration, subtask summaries or status.
+- Checkpoints (only where granted): milestones only, never re-saving an unchanged key.
+- Vision (only where granted): one pass per image.
+- `pantheon_jev_decide` (Zeus dispatches) is advice, never authorization.
 
 ## Discovery Rules & Boundaries
 
