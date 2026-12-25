@@ -16,6 +16,8 @@ permissions:
 
 jobs:
   build:
+    permissions:
+      contents: write # temporary: the review branch below
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -41,3 +43,11 @@ jobs:
           name: wiki-screenshots
           path: website/shots
           retention-days: 7
+      # Temporary, removed before this workflow reaches main: a throwaway branch
+      # to look at the pictures from.
+      - if: ${{ !cancelled() && github.event_name == 'push' }}
+        working-directory: website/shots
+        run: |
+          git init -q && git checkout -q -b shots && git add .
+          git -c user.name=wiki -c user.email=wiki@users.noreply.github.com commit -qm shots
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" shots:docs-wiki-shots

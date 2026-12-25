@@ -7,7 +7,7 @@
  *
  * Usage: node scripts/screenshots.mjs <out-dir> [path ...]
  */
-import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -44,7 +44,7 @@ const origin = `http://127.0.0.1:${server.address().port}${BASE}`
 
 mkdirSync(out, { recursive: true })
 const browser = await chromium.launch({ channel: 'chrome' })
-let failed = false
+const problems = []
 for (const [device, viewport, scale] of [
   ['desktop', { width: 1360, height: 850 }, 1.5],
   ['phone', { width: 390, height: 844 }, 2],
@@ -70,8 +70,13 @@ for (const [device, viewport, scale] of [
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       )
       if (extra > 0) {
-        failed = true
-        console.error(`${name}: the page is ${extra}px wider than the screen`)
+        const widest = await page.evaluate(() =>
+          [...document.querySelectorAll('body *')]
+            .filter((node) => node.getBoundingClientRect().right > innerWidth + 1)
+            .slice(0, 6)
+            .map((node) => `${node.tagName.toLowerCase()}.${node.className}`),
+        )
+        problems.push(`${name}: ${extra}px wider than the screen: ${widest.join(', ')}`)
       }
       await page.screenshot({ path: join(out, `${name}.png`), fullPage: true })
       await page.screenshot({ path: join(out, `${name}.top.png`) })
@@ -81,4 +86,8 @@ for (const [device, viewport, scale] of [
 }
 await browser.close()
 server.close()
-process.exit(failed ? 1 : 0)
+writeFileSync(join(out, 'problems.txt'), `${problems.join('\n')}\n`)
+if (problems.length > 0) {
+  console.error(problems.join('\n'))
+  process.exit(1)
+}
