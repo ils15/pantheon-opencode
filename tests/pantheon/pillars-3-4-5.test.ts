@@ -184,21 +184,23 @@ test('pantheon_review_verdict emits bus event and routes bounded SessionSyntheti
     assert.match(String(syntheticCalls[0]?.text ?? ''), /BLOCK/)
     assert.match(String(syntheticCalls[0]?.text ?? ''), /src\/auth\.ts/)
 
-    // Bounded at 2 per session+agent so a third consecutive BLOCK stops auto-looping
-    await tool.execute(
-      { verdict: 'BLOCK', summary: 'Still failing', targetAgent: 'brontes' },
-      { sessionID: 'ses_review_1', agent: 'themis', directory: dir },
-    )
-    const res3 = JSON.parse(
+    // Two repairs and one change of hands, then a further BLOCK stops auto-looping
+    for (const summary of ['Still failing', 'Still failing x3']) {
+      await tool.execute(
+        { verdict: 'BLOCK', summary, targetAgent: 'brontes' },
+        { sessionID: 'ses_review_1', agent: 'themis', directory: dir },
+      )
+    }
+    const res4 = JSON.parse(
       (
         await tool.execute(
-          { verdict: 'BLOCK', summary: 'Still failing x3', targetAgent: 'brontes' },
+          { verdict: 'BLOCK', summary: 'Still failing x4', targetAgent: 'brontes' },
           { sessionID: 'ses_review_1', agent: 'themis', directory: dir },
         )
       ).output,
     ) as { syntheticTriggered: boolean }
-    assert.equal(syntheticCalls.length, 2, 'remediation synthetic dispatch must stay bounded')
-    assert.equal(res3.syntheticTriggered, false)
+    assert.equal(syntheticCalls.length, 3, 'remediation synthetic dispatch must stay bounded')
+    assert.equal(res4.syntheticTriggered, false)
   } finally {
     off()
     rmSync(dir, { recursive: true, force: true })

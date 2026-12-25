@@ -144,6 +144,12 @@ New background jobs of this agent get aliases such as `bro-1` instead of `her-1`
   conversation, and a subagent cannot open another. Set `PANTHEON_MAX_WORKERS`
   (1 to 32, or `0` for no limit) to change it, and `PANTHEON_MAX_MISSION_COST_USD`
   to stop new ones above a cost.
+- **Refused work changes hands.** After `@themis` refuses two repairs of the same work,
+  it goes once to a worker that has not touched it, with the cause traced first. If that is
+  refused too, you decide.
+- **A merged worker branch is tested.** `merge_ephemeral` repeats the recorded checks on
+  the merged files and undoes the merge when one fails. `PANTHEON_MERGE_CHECK=off` stops
+  it, and any single command, such as `npm test`, replaces what it runs.
 - **`ownedFiles` and `forbiddenFiles` are enforced.** A worker that edits outside
   its files is refused, and two workers cannot own the same file.
 - **`pantheon_board(action="status")`** returns `workers` instead of `activeJobs`.

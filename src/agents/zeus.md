@@ -83,7 +83,7 @@ skills:
 
 - **Direct coding requests (features, bug fixes, refactoring, tests, hotfixes)**:
   - **Dispatch directly to the domain specialist in 1 turn.** Send a concise 3-5 line brief: goal, files, acceptance criteria, test command.
-  - Domain mapping: Backend/API/infra/CI/hotfixes to `@brontes`; Frontend/UI/styles to `@aphrodite`; Database schemas/migrations to `@demeter`; GitHub/memory-bank custody to `@iris`; Read-only broad research to `@apollo`; Material-change review to `@themis`; planning/architecture to `@athena` (gated below); isolated ephemeral slices (`hotfix`, `infra-ci`, `ai-pipeline`, `observability`, `geospatial`, `memory-adr`) via `pantheon_step_ledger(action="spawn_ephemeral")`.
+  - Domain mapping: Backend/API/infra/CI/hotfixes to `@brontes`; Frontend/UI/styles to `@aphrodite`; Database schemas/migrations to `@demeter`; GitHub/memory-bank custody to `@iris`; Read-only broad research to `@apollo`; Material-change review to `@themis`; planning/architecture to `@athena` (gated below); isolated ephemeral slices (`hotfix`, `infra-ci`, `ai-pipeline`, `observability`, `geospatial`, `memory-adr`; read-only `challenger`, `tracer`) via `pantheon_step_ledger(action="spawn_ephemeral")`.
   - **DO NOT invoke @athena** or force plan approval on direct coding requests.
   - **DO NOT invoke Council synthesis** outside `/pantheon` or explicit trade-off requests.
   - When the specialist returns, report the deliverable and test result to the user.

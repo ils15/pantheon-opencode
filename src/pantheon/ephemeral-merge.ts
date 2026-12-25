@@ -24,7 +24,9 @@
  *   token. It is allowed to succeed on a drifted/dirty tree *because* the token
  *   is bound to branch content — otherwise `discard` could never clean up a
  *   branch whose base has moved on.
- * - `apply` re-runs every check and refuses before touching anything.
+ * - `apply` re-runs every check and refuses before touching anything. After the
+ *   squash it repeats the recorded tests on the merged files and undoes the merge
+ *   when one fails (`merge-check.ts`).
  * - `discard` only needs a valid token: it deletes the branch and never touches
  *   the worktree, so local dirt cannot and must not block cleanup.
  *
@@ -57,6 +59,7 @@ import { appendBoardMessage } from './board-messages.ts'
 import { getSharedBus } from './bus.ts'
 import { type FileLeaseRecord, leaseClaimsPath, listActiveLeases } from './file-leases.ts'
 import { captureGitCheckpoint, isGitWorkspace, restoreGitCheckpoint } from './git-checkpoint.ts'
+import { type MergeCheckResult, planMergeCheck, runMergeCheck } from './merge-check.ts'
 import {
   describeLedgerError,
   type EphemeralStepMetadata,
@@ -130,6 +133,8 @@ export interface MergeEphemeralInput {
   readonly commit?: boolean
   /** Land a branch that has no approval for this commit. Recorded on the step. */
   readonly allowUnreviewed?: boolean
+  /** Keep a merge whose checks failed. Recorded on the step. */
+  readonly allowFailedCheck?: boolean
   readonly cascade?: boolean
   /** Caller session id; its own lease is not a conflict. */
   readonly sessionID?: string
@@ -205,6 +210,8 @@ export interface MergeEphemeralResult {
   readonly restoredTree?: string
   readonly restoreFailed?: { readonly reason: string; readonly checkpoint?: string }
   readonly warnings?: readonly string[]
+  /** Checks repeated on the merged files. */
+  readonly check?: MergeCheckResult
   readonly step?: unknown
 }
 
@@ -1596,6 +1603,7 @@ interface MergeApplyContext {
   readonly warnings: readonly string[]
   readonly input: MergeEphemeralInput
   readonly now: number
+  readonly check?: MergeCheckResult
 }
 
 /**
@@ -1767,9 +1775,43 @@ async function applyMerge(ctx: MergeApplyContext): Promise<MergeEphemeralResult>
 
         if (input.onAfterMerge) await input.onAfterMerge()
 
+        // Before any commit, so a failed check leaves no trace in the history.
+        const check = await runMergeCheck(
+          planMergeCheck(readStepLedger(sharedRoot), stepKey, baseHead),
+          root,
+        )
+        if (check.status === 'failed' && input.allowFailedCheck !== true) {
+          const recovery = await recoverFromFailedMerge(root, {
+            treeHash: preMergeSnapshot.treeHash,
+            statusFingerprint: statusPrint,
+          })
+          return {
+            ...base,
+            ok: false,
+            error: 'check_failed',
+            branch,
+            baseHead,
+            head: headNow,
+            changes: mergeFiles,
+            check,
+            tokenValid: false,
+            branchKept: true,
+            noOp: recovery.treeRestored && !recovery.mergeStatePresent,
+            treeUntouched: false,
+            recovery,
+            treeRestored: recovery.treeRestored,
+            ...(recovery.restoredTree ? { restoredTree: recovery.restoredTree } : {}),
+            ...(recovery.restoreFailed ? { restoreFailed: recovery.restoreFailed } : {}),
+            message: `"${check.runs?.at(-1)?.command}" failed on the merged files (exit ${check.runs?.at(-1)?.exitCode}).`,
+            hint: recovery.treeRestored
+              ? 'The merge was undone and the branch kept. Send check.output to the owner of this slice, then review and preview again.'
+              : 'The merge could NOT be fully undone: recover from recovery.restoreFailed.checkpoint.',
+          }
+        }
+
         // `await` is load-bearing: without it the `finally` would release the
         // lock before the post-window ownership check inside finishMerge runs.
-        return await finishMerge({ ...ctx, approved: stillApproved }, preMergeSnapshot, lock)
+        return await finishMerge({ ...ctx, approved: stillApproved, check }, preMergeSnapshot, lock)
       } catch (err: unknown) {
         // An unexpected failure inside the mutation window: compensate with the
         // checkpoint if we have one, and never pretend nothing happened.
@@ -1827,6 +1869,7 @@ async function finishMerge(
     warnings,
     input,
     now,
+    check,
   } = ctx
 
   let committed = false
@@ -1981,6 +2024,7 @@ async function finishMerge(
       delete ephemeral.discardedAt
       if (approved) delete ephemeral.mergedUnreviewed
       else ephemeral.mergedUnreviewed = true
+      if (check) ephemeral.mergeCheck = check.status
       target.ephemeral = ephemeral
       target.updatedAt = mergedAt
       return { recorded: true as const, step: target }
@@ -2021,9 +2065,11 @@ async function finishMerge(
       from: 'zeus',
       to: [workerRole],
       tag: 'done',
-      body: committed
-        ? `[done] @${workerRole} merged ${branch} into ${currentBranch} as commit ${commitHash?.slice(0, 12) ?? '(unknown)'}`
-        : `[done] @${workerRole} merged ${branch} into ${currentBranch} (squash, changes left unstaged for review)`,
+      body: `${
+        committed
+          ? `[done] @${workerRole} merged ${branch} into ${currentBranch} as commit ${commitHash?.slice(0, 12) ?? '(unknown)'}`
+          : `[done] @${workerRole} merged ${branch} into ${currentBranch} (squash, changes left unstaged for review)`
+      }${check ? `; checks: ${check.status.replace('_', ' ')}` : ''}`,
     })
   } catch {
     /* best-effort board post */
@@ -2046,6 +2092,7 @@ async function finishMerge(
     unstaged: !committed,
     branchKept: true,
     mergedAt,
+    ...(check ? { check } : {}),
     metadataRecorded: recorded.recorded,
     ...(metadataError ? { metadataError } : {}),
     ...(metadataError

@@ -1410,6 +1410,15 @@ function splitStrictSegments(command) {
   segments.push(current);
   return segments;
 }
+function strictCommand(command) {
+  const segments = splitStrictSegments(command);
+  const [segment] = segments ?? [];
+  if (!segment || segments?.length !== 1) return void 0;
+  let index = 0;
+  while (index < segment.length && isAllowedEnvAssignment(segment[index])) index += 1;
+  const words = segment.slice(index).map((token) => token.value);
+  return words[0] && !words[0].includes("=") ? words : void 0;
+}
 function stripAnyEnvAssignments(segment) {
   let index = 0;
   while (index < segment.length && isAnyEnvAssignment(segment[index])) {
@@ -1861,6 +1870,680 @@ function mergeOverrides(globalRaw, projectRaw) {
     Object.assign(effective, p.entries);
   }
   return { entries: effective, errors };
+}
+
+// src/pantheon/board-messages.ts
+import { existsSync as existsSync3, mkdirSync, readFileSync as readFileSync3, realpathSync as realpathSync3, writeFileSync } from "node:fs";
+import { appendFile, mkdir, readFile } from "node:fs/promises";
+import { dirname as dirname3, join as join3, resolve as resolve3, sep as sep3 } from "node:path";
+
+// src/pantheon/tool-context.ts
+import { existsSync as existsSync2, readFileSync as readFileSync2, realpathSync as realpathSync2, statSync as statSync2 } from "node:fs";
+import { basename, dirname as dirname2, join as join2, relative as relative2, resolve as resolve2, sep as sep2 } from "node:path";
+function resolveToolCwd(context, fallbackDir) {
+  const ctx = context ?? {};
+  if (typeof ctx.directory === "string" && ctx.directory.trim().length > 0) {
+    return ctx.directory;
+  }
+  if (typeof ctx.worktree === "string" && ctx.worktree.trim().length > 0) {
+    return ctx.worktree;
+  }
+  if (typeof fallbackDir === "string" && fallbackDir.trim().length > 0) {
+    return fallbackDir;
+  }
+  return process.cwd();
+}
+function resolveSharedPantheonRoot(cwd) {
+  if (process.env.PANTHEON_ISOLATE_WORKTREE_MEMORY === "1") return cwd;
+  try {
+    let cur = resolve2(cwd);
+    for (let depth = 0; depth < 32; depth += 1) {
+      const dotGit = join2(cur, ".git");
+      if (existsSync2(dotGit)) {
+        const st = statSync2(dotGit);
+        if (st.isDirectory()) return cwd;
+        if (st.isFile()) {
+          const content = readFileSync2(dotGit, "utf8");
+          const match = /^gitdir:\s*(.+)$/m.exec(content);
+          if (!match?.[1]) return cwd;
+          const gitDir = resolve2(cur, match[1].trim());
+          const commonFile = join2(gitDir, "commondir");
+          let commonGitDir = null;
+          if (existsSync2(commonFile)) {
+            commonGitDir = resolve2(gitDir, readFileSync2(commonFile, "utf8").trim());
+          } else if (basename(dirname2(gitDir)) === "worktrees") {
+            commonGitDir = dirname2(dirname2(gitDir));
+          }
+          if (commonGitDir && basename(commonGitDir) === ".git") {
+            const mainRoot = dirname2(commonGitDir);
+            if (existsSync2(mainRoot)) return mainRoot;
+          }
+          return cwd;
+        }
+      }
+      const parent = dirname2(cur);
+      if (parent === cur) break;
+      cur = parent;
+    }
+  } catch {
+  }
+  return cwd;
+}
+function resolveMemoryStoreCwd(context, fallbackDir) {
+  return resolveSharedPantheonRoot(resolveToolCwd(context, fallbackDir));
+}
+function resolveSafeToolPath(workspaceDir, targetPath) {
+  const rootReal = realpathSync2(resolve2(workspaceDir));
+  const candidate = resolve2(rootReal, targetPath);
+  const resolved = existsSync2(candidate) ? realpathSync2(candidate) : candidate;
+  const rel = relative2(rootReal, resolved);
+  if (rel === ".." || rel.startsWith(`..${sep2}`) || rel !== "" && rel.startsWith("..")) {
+    throw new Error(`Path "${targetPath}" escapes workspace boundary`);
+  }
+  return resolved;
+}
+
+// src/pantheon/board-messages.ts
+var VALID_TAGS = /* @__PURE__ */ new Set([
+  "claim",
+  "handoff",
+  "question",
+  "rebuttal",
+  "consensus",
+  "deadlock",
+  "done",
+  "blocker",
+  "alert",
+  "note"
+]);
+var QUEUE_KEY = "__pantheonBoardMessageQueues";
+var SEQ_CACHE_KEY = "__pantheonBoardMessageSeqCache";
+var IDENTITY_REGISTRY_KEY = "__pantheonBoardIdentityRegistry";
+var DEFAULT_CHANNEL = "team";
+var RENAMED_CHANNELS = /* @__PURE__ */ new Map([["swarm", DEFAULT_CHANNEL]]);
+var DEFAULT_THREAD_ID = "main";
+var DEFAULT_READ_LIMIT = 20;
+var MAX_READ_LIMIT = 100;
+var DEFAULT_WAIT_TIMEOUT_MS = 3e4;
+var MAX_WAIT_TIMEOUT_MS = 10 * 6e4;
+function channelName(value) {
+  const name = typeof value === "string" ? value.trim() : "";
+  return name === "" ? void 0 : RENAMED_CHANNELS.get(name) ?? name;
+}
+function getWriteQueues() {
+  const host = globalThis;
+  if (host[QUEUE_KEY] instanceof Map) return host[QUEUE_KEY];
+  const map = /* @__PURE__ */ new Map();
+  host[QUEUE_KEY] = map;
+  return map;
+}
+function getSeqCache() {
+  const host = globalThis;
+  if (host[SEQ_CACHE_KEY] instanceof Map) return host[SEQ_CACHE_KEY];
+  const map = /* @__PURE__ */ new Map();
+  host[SEQ_CACHE_KEY] = map;
+  return map;
+}
+function getIdentityRegistry() {
+  const host = globalThis;
+  if (host[IDENTITY_REGISTRY_KEY] instanceof Map) return host[IDENTITY_REGISTRY_KEY];
+  const map = /* @__PURE__ */ new Map();
+  host[IDENTITY_REGISTRY_KEY] = map;
+  return map;
+}
+function resolveBoardIdentity(sessionID) {
+  const sid = typeof sessionID === "string" ? sessionID.trim() : "";
+  if (!sid) return void 0;
+  return getIdentityRegistry().get(sid);
+}
+function enqueueSerialized(key, task) {
+  const queues = getWriteQueues();
+  const prev = queues.get(key) ?? Promise.resolve();
+  const run = prev.then(task, task);
+  queues.set(
+    key,
+    run.then(
+      () => void 0,
+      () => void 0
+    )
+  );
+  return run;
+}
+function resolveBoardDir(workspaceDir, create = false) {
+  const sharedRoot = resolveSharedPantheonRoot(workspaceDir);
+  const dir = join3(sharedRoot, ".pantheon", "board");
+  if (create) {
+    mkdirSync(dir, { recursive: true });
+  }
+  const canonicalParent = existsSync3(dir) ? realpathSync3(dir) : existsSync3(sharedRoot) ? join3(realpathSync3(sharedRoot), ".pantheon", "board") : resolve3(dir);
+  const expectedPrefix = resolve3(sharedRoot);
+  if (!canonicalParent.startsWith(expectedPrefix)) {
+    throw new Error("Board storage path escapes shared pantheon root");
+  }
+  return canonicalParent;
+}
+function resolveConfinedBoardFile(workspaceDir, fileName, createDir = false) {
+  const boardDir = resolveBoardDir(workspaceDir, createDir);
+  const target = resolve3(boardDir, fileName);
+  const prefix = boardDir.endsWith(sep3) ? boardDir : `${boardDir}${sep3}`;
+  if (!target.startsWith(prefix)) {
+    throw new Error(`Board path "${fileName}" escapes .pantheon/board boundary`);
+  }
+  return target;
+}
+function resolveBoardMessagesPath(workspaceDir, createDir = false) {
+  return resolveConfinedBoardFile(workspaceDir, "messages.ndjson", createDir);
+}
+function resolveBoardThreadsPath(workspaceDir, createDir = false) {
+  return resolveConfinedBoardFile(workspaceDir, "threads.json", createDir);
+}
+function normalizeAgentToken(value) {
+  return canonicalAgentName(value.trim().replace(/^@/, "").toLowerCase());
+}
+function isBoardMessageTag(value) {
+  return typeof value === "string" && VALID_TAGS.has(value);
+}
+function extractBoardMentions(body) {
+  const seen = /* @__PURE__ */ new Set();
+  const matches = body.matchAll(/(?:^|[\s(])@([a-zA-Z0-9][a-zA-Z0-9_-]{0,63})/g);
+  for (const match of matches) {
+    if (match[1]) seen.add(normalizeAgentToken(match[1]));
+  }
+  return Array.from(seen);
+}
+function extractLeadingBoardTag(body) {
+  const match = /^\s*(?:@[a-zA-Z0-9][a-zA-Z0-9_-]*\s+)*\[([a-z]+)\]/i.exec(body);
+  const candidate = match?.[1]?.toLowerCase();
+  return isBoardMessageTag(candidate) ? candidate : void 0;
+}
+function parseBoardMessageLine(line) {
+  try {
+    const parsed = JSON.parse(line);
+    if (typeof parsed.seq !== "number" || !Number.isInteger(parsed.seq) || parsed.seq < 1 || typeof parsed.body !== "string") {
+      return null;
+    }
+    const mentions = Array.isArray(parsed.mentions) ? parsed.mentions.filter((m) => typeof m === "string" && m.trim() !== "").map((m) => normalizeAgentToken(m)) : [];
+    const eph = parsed.ephemeral;
+    const ephemeral = eph && typeof eph === "object" && typeof eph.role === "string" && typeof eph.baseAgent === "string" ? {
+      role: eph.role,
+      baseAgent: eph.baseAgent,
+      status: eph.status === "completed" || eph.status === "failed" || eph.status === "cleaned" ? eph.status : "running",
+      ...typeof eph.sessionID === "string" && eph.sessionID ? { sessionID: eph.sessionID } : {},
+      ...typeof eph.worktreeDir === "string" && eph.worktreeDir ? { worktreeDir: eph.worktreeDir } : {}
+    } : void 0;
+    return {
+      seq: parsed.seq,
+      timestamp: typeof parsed.timestamp === "number" ? parsed.timestamp : Date.now(),
+      channel: channelName(parsed.channel) ?? DEFAULT_CHANNEL,
+      threadId: typeof parsed.threadId === "string" && parsed.threadId.trim() ? parsed.threadId.trim() : DEFAULT_THREAD_ID,
+      from: typeof parsed.from === "string" && parsed.from.trim() ? parsed.from.trim() : "unknown",
+      mentions,
+      body: parsed.body,
+      ...typeof parsed.goal === "string" && parsed.goal.trim() ? { goal: parsed.goal.trim() } : {},
+      ...typeof parsed.workstream === "string" && parsed.workstream.trim() ? { workstream: parsed.workstream.trim() } : {},
+      ...typeof parsed.stepKey === "string" && parsed.stepKey.trim() ? { stepKey: parsed.stepKey.trim() } : {},
+      ...typeof parsed.replyToSeq === "number" && Number.isInteger(parsed.replyToSeq) && parsed.replyToSeq >= 1 ? { replyToSeq: parsed.replyToSeq } : {},
+      ...isBoardMessageTag(parsed.tag) ? { tag: parsed.tag } : {},
+      ...ephemeral !== void 0 ? { ephemeral } : {}
+    };
+  } catch {
+    return null;
+  }
+}
+function readAllMessagesSync(filePath) {
+  if (!existsSync3(filePath)) return [];
+  try {
+    const raw = readFileSync3(filePath, "utf8");
+    const out = [];
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const parsed = parseBoardMessageLine(trimmed);
+      if (parsed) out.push(parsed);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+async function readHeadSeqFromDisk(filePath) {
+  if (!existsSync3(filePath)) return 0;
+  try {
+    const raw = await readFile(filePath, "utf8");
+    let maxSeq = 0;
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const parsed = parseBoardMessageLine(trimmed);
+      if (parsed && parsed.seq > maxSeq) maxSeq = parsed.seq;
+    }
+    return maxSeq;
+  } catch {
+    return 0;
+  }
+}
+function threadHeaderKey(channel, threadId) {
+  return `${channel}::${threadId}`;
+}
+function withCurrentChannelNames(store) {
+  const out = {};
+  for (const [savedKey, header] of Object.entries(store)) {
+    const channel = channelName(header?.channel);
+    const renamed = channel !== void 0 && channel !== header.channel;
+    const key = renamed ? threadHeaderKey(channel, header.threadId) : savedKey;
+    const other = out[key];
+    if (other !== void 0 && (other.updatedAt ?? 0) >= (header.updatedAt ?? 0)) continue;
+    out[key] = renamed ? { ...header, channel } : header;
+  }
+  return out;
+}
+function readThreadsStoreSync(filePath) {
+  if (!existsSync3(filePath)) return {};
+  try {
+    const raw = JSON.parse(readFileSync3(filePath, "utf8"));
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+    return withCurrentChannelNames(raw);
+  } catch {
+    return {};
+  }
+}
+async function upsertBoardChannel(workspaceDir, input) {
+  const channel = channelName(input.channel) ?? DEFAULT_CHANNEL;
+  const threadId = input.threadId.trim() || DEFAULT_THREAD_ID;
+  const threadsPath = resolveBoardThreadsPath(workspaceDir, true);
+  return enqueueSerialized(threadsPath, async () => {
+    await mkdir(dirname3(threadsPath), { recursive: true });
+    const store = readThreadsStoreSync(threadsPath);
+    const key = threadHeaderKey(channel, threadId);
+    const existing = store[key];
+    const goal = typeof input.goal === "string" && input.goal.trim() ? input.goal.trim() : existing?.goal;
+    const workstream = typeof input.workstream === "string" && input.workstream.trim() ? input.workstream.trim() : existing?.workstream;
+    const header = {
+      channel,
+      threadId,
+      updatedAt: Date.now(),
+      ...goal !== void 0 ? { goal } : {},
+      ...workstream !== void 0 ? { workstream } : {}
+    };
+    store[key] = header;
+    writeFileSync(threadsPath, `${JSON.stringify(store, null, 2)}
+`, "utf8");
+    return header;
+  });
+}
+function listBoardChannels(workspaceDir) {
+  const threadsPath = resolveBoardThreadsPath(workspaceDir, false);
+  return Object.values(readThreadsStoreSync(threadsPath));
+}
+async function appendBoardMessage(workspaceDir, input) {
+  const body = input.body.trim();
+  if (!body) {
+    throw new Error("Board message body must be non-empty");
+  }
+  const filePath = resolveBoardMessagesPath(workspaceDir, true);
+  const threadsPath = resolveBoardThreadsPath(workspaceDir, false);
+  const channel = channelName(input.channel) ?? DEFAULT_CHANNEL;
+  const threadId = typeof input.threadId === "string" && input.threadId.trim() ? input.threadId.trim() : DEFAULT_THREAD_ID;
+  const message = await enqueueSerialized(filePath, async () => {
+    await mkdir(dirname3(filePath), { recursive: true });
+    const seqCache = getSeqCache();
+    const diskHead = await readHeadSeqFromDisk(filePath);
+    const cachedHead = seqCache.get(filePath) ?? 0;
+    const nextSeq = Math.max(diskHead, cachedHead) + 1;
+    seqCache.set(filePath, nextSeq);
+    const threadHeader = readThreadsStoreSync(threadsPath)[threadHeaderKey(channel, threadId)];
+    const goal = typeof input.goal === "string" && input.goal.trim() ? input.goal.trim() : threadHeader?.goal;
+    const workstream = typeof input.workstream === "string" && input.workstream.trim() ? input.workstream.trim() : threadHeader?.workstream;
+    const stepKey = typeof input.stepKey === "string" && input.stepKey.trim() ? input.stepKey.trim() : void 0;
+    const from = normalizeAgentToken(input.from) || "unknown";
+    const explicitMentions = Array.isArray(input.to) ? input.to.filter((item) => typeof item === "string" && item.trim() !== "").map((item) => normalizeAgentToken(item)) : [];
+    const mentions = Array.from(
+      new Set(explicitMentions.length > 0 ? explicitMentions : extractBoardMentions(body))
+    );
+    const tag = isBoardMessageTag(input.tag) ? input.tag : extractLeadingBoardTag(body);
+    const timestamp = typeof input.timestamp === "number" ? input.timestamp : Date.now();
+    const entry = {
+      seq: nextSeq,
+      timestamp,
+      channel,
+      threadId,
+      from,
+      mentions,
+      body,
+      ...goal !== void 0 ? { goal } : {},
+      ...workstream !== void 0 ? { workstream } : {},
+      ...stepKey !== void 0 ? { stepKey } : {},
+      ...typeof input.replyToSeq === "number" && Number.isInteger(input.replyToSeq) && input.replyToSeq >= 1 ? { replyToSeq: input.replyToSeq } : {},
+      ...tag !== void 0 ? { tag } : {},
+      ...input.ephemeral !== void 0 ? { ephemeral: input.ephemeral } : {}
+    };
+    await appendFile(filePath, `${JSON.stringify(entry)}
+`, "utf8");
+    return entry;
+  });
+  const firstLine2 = message.body.split(/\r?\n/)[0] ?? message.body;
+  const summary = firstLine2.length > 160 ? `${firstLine2.slice(0, 157)}...` : firstLine2;
+  getSharedBus().emit("board:message", {
+    seq: message.seq,
+    channel: message.channel,
+    threadId: message.threadId,
+    from: message.from,
+    mentions: message.mentions,
+    ...message.replyToSeq !== void 0 ? { replyToSeq: message.replyToSeq } : {},
+    ...message.tag !== void 0 ? { tag: message.tag } : {},
+    ...message.stepKey !== void 0 ? { stepKey: message.stepKey } : {},
+    summary,
+    timestamp: message.timestamp
+  });
+  return message;
+}
+function readBoardMessages(workspaceDir, filter = {}) {
+  const filePath = resolveBoardMessagesPath(workspaceDir, false);
+  const all = readAllMessagesSync(filePath);
+  const head = all.reduce((max, m) => Math.max(m.seq, max), 0);
+  const seqSet = Array.isArray(filter.seqs) && filter.seqs.length > 0 ? new Set(filter.seqs.filter((n) => Number.isInteger(n) && n >= 1)) : null;
+  const mentionTarget = typeof filter.mention === "string" && filter.mention.trim() ? normalizeAgentToken(filter.mention) : void 0;
+  const channelFilter = channelName(filter.channel);
+  const threadFilter = typeof filter.threadId === "string" && filter.threadId.trim() ? filter.threadId.trim() : void 0;
+  const stepKeyFilter = typeof filter.stepKey === "string" && filter.stepKey.trim() ? filter.stepKey.trim() : void 0;
+  const filtered = all.filter((msg) => {
+    if (seqSet !== null && !seqSet.has(msg.seq)) return false;
+    if (seqSet === null && typeof filter.since === "number" && msg.seq <= filter.since) return false;
+    if (channelFilter !== void 0 && msg.channel !== channelFilter) return false;
+    if (threadFilter !== void 0 && msg.threadId !== threadFilter) return false;
+    if (stepKeyFilter !== void 0 && msg.stepKey !== stepKeyFilter) return false;
+    if (mentionTarget !== void 0 && !msg.mentions.includes(mentionTarget) && !msg.mentions.includes("all")) {
+      return false;
+    }
+    return true;
+  });
+  const rawLimit = typeof filter.limit === "number" ? filter.limit : DEFAULT_READ_LIMIT;
+  const limit = Math.max(1, Math.min(MAX_READ_LIMIT, Math.trunc(rawLimit)));
+  const messages = seqSet !== null || typeof filter.since === "number" ? filtered.slice(0, limit) : filtered.slice(-limit);
+  return { head, messages };
+}
+function getBoardStatus(workspaceDir) {
+  const filePath = resolveBoardMessagesPath(workspaceDir, false);
+  const all = readAllMessagesSync(filePath);
+  const head = all.reduce((max, m) => Math.max(m.seq, max), 0);
+  const channelHeaders = listBoardChannels(workspaceDir);
+  const threadMap = /* @__PURE__ */ new Map();
+  for (const hdr of channelHeaders) {
+    threadMap.set(threadHeaderKey(hdr.channel, hdr.threadId), {
+      channel: hdr.channel,
+      threadId: hdr.threadId,
+      headSeq: 0,
+      messageCount: 0,
+      updatedAt: hdr.updatedAt,
+      ...hdr.goal !== void 0 ? { goal: hdr.goal } : {},
+      ...hdr.workstream !== void 0 ? { workstream: hdr.workstream } : {}
+    });
+  }
+  for (const msg of all) {
+    const key = threadHeaderKey(msg.channel, msg.threadId);
+    const cur = threadMap.get(key);
+    if (!cur) {
+      threadMap.set(key, {
+        channel: msg.channel,
+        threadId: msg.threadId,
+        headSeq: msg.seq,
+        messageCount: 1,
+        updatedAt: msg.timestamp,
+        ...msg.goal !== void 0 ? { goal: msg.goal } : {},
+        ...msg.workstream !== void 0 ? { workstream: msg.workstream } : {},
+        ...msg.tag !== void 0 ? { lastTag: msg.tag } : {}
+      });
+    } else {
+      cur.headSeq = Math.max(cur.headSeq, msg.seq);
+      cur.messageCount += 1;
+      cur.updatedAt = Math.max(cur.updatedAt, msg.timestamp);
+      if (msg.goal !== void 0) cur.goal = msg.goal;
+      if (msg.workstream !== void 0) cur.workstream = msg.workstream;
+      if (msg.tag !== void 0) cur.lastTag = msg.tag;
+    }
+  }
+  const threads = Array.from(threadMap.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+  const channels = Array.from(new Set(threads.map((t) => t.channel))).sort();
+  const now = Date.now();
+  const limit = maxWorkersPerMission();
+  const workers = {
+    active: listActiveWorkers(now).map((worker) => ({
+      agent: worker.agent,
+      kind: worker.kind,
+      ...worker.stepKey ? { stepKey: worker.stepKey } : {},
+      ownedFiles: worker.ownedFiles,
+      runningMs: now - worker.startedAt,
+      idleMs: now - worker.lastActivityAt
+    })),
+    limit: Number.isFinite(limit) ? limit : null
+  };
+  const recentAlerts = all.filter((m) => m.tag === "alert" || m.tag === "blocker" || m.tag === "deadlock").slice(-10);
+  return { head, channels, threads, workers, recentAlerts };
+}
+function waitForBoardMessages(workspaceDir, options = {}) {
+  const channelFilter = channelName(options.channel);
+  const targetToken = typeof options.target === "string" && options.target.trim() ? normalizeAgentToken(options.target) : void 0;
+  const mentionsOnly = options.mentions_only !== false;
+  const mentionFilter = mentionsOnly ? targetToken : void 0;
+  const timeoutMs = typeof options.timeoutMs === "number" && Number.isFinite(options.timeoutMs) && options.timeoutMs >= 0 ? Math.min(options.timeoutMs, MAX_WAIT_TIMEOUT_MS) : DEFAULT_WAIT_TIMEOUT_MS;
+  const initialHead = readBoardMessages(workspaceDir, { limit: 1 }).head;
+  const effectiveSince = typeof options.since === "number" && Number.isInteger(options.since) && options.since >= 0 ? options.since : initialHead;
+  return new Promise((resolveWait) => {
+    let settled = false;
+    let timer = null;
+    let unsubscribe = null;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      unsubscribe?.();
+      resolveWait(result);
+    };
+    const matchesEvent = (ev) => {
+      if (ev.seq <= effectiveSince) return false;
+      if (channelFilter !== void 0 && ev.channel !== channelFilter) return false;
+      if (mentionFilter !== void 0 && !ev.mentions.includes(mentionFilter) && !ev.mentions.includes("all")) {
+        return false;
+      }
+      return true;
+    };
+    unsubscribe = getSharedBus().on("board:message", (ev) => {
+      if (!matchesEvent(ev)) return;
+      const result = readBoardMessages(workspaceDir, {
+        since: effectiveSince,
+        ...channelFilter !== void 0 ? { channel: channelFilter } : {},
+        ...mentionFilter !== void 0 ? { mention: mentionFilter } : {}
+      });
+      if (result.messages.length > 0) {
+        finish({ timedOut: false, head: result.head, messages: result.messages });
+      }
+    });
+    const existing = readBoardMessages(workspaceDir, {
+      since: effectiveSince,
+      ...channelFilter !== void 0 ? { channel: channelFilter } : {},
+      ...mentionFilter !== void 0 ? { mention: mentionFilter } : {}
+    });
+    if (existing.messages.length > 0) {
+      finish({ timedOut: false, head: existing.head, messages: existing.messages });
+      return;
+    }
+    if (timeoutMs === 0) {
+      finish({ timedOut: true, head: existing.head, messages: [] });
+      return;
+    }
+    timer = setTimeout(() => {
+      const currentHead = readBoardMessages(workspaceDir, { limit: 1 }).head;
+      finish({ timedOut: true, head: currentHead, messages: [] });
+    }, timeoutMs);
+  });
+}
+function jsonResult(payload) {
+  return { output: JSON.stringify(payload) };
+}
+function createBoardTool(fallbackDir) {
+  return {
+    name: "pantheon_board",
+    description: "Persistent #seq-indexed Team & Council Board (actions: post | read | status | channel | wait). Supports @mentions, replyToSeq citations, semantic tags ([claim], [handoff], [question], [rebuttal], [consensus], [deadlock], [done], [blocker], [alert], [note]), reactive wait, and thread metadata.",
+    input: {
+      type: "object",
+      additionalProperties: false,
+      required: ["action"],
+      properties: {
+        action: {
+          type: "string",
+          enum: ["post", "read", "status", "channel", "wait"],
+          description: "Board operation to execute"
+        },
+        body: { type: "string", description: "Message content for action=post" },
+        channel: {
+          type: "string",
+          description: "Logical board channel (e.g. team, council). Default: team"
+        },
+        threadId: { type: "string", description: "Thread identifier within the channel" },
+        goal: { type: "string", description: "Goal title for thread grouping" },
+        workstream: { type: "string", description: "Workstream label for thread grouping" },
+        stepKey: { type: "string", description: "Associated Step-Ledger stepKey" },
+        to: {
+          type: "array",
+          items: { type: "string" },
+          description: "Target agent @mentions (auto-extracted from body if omitted)"
+        },
+        replyToSeq: {
+          type: "integer",
+          minimum: 1,
+          description: "Referenced #seq number for rebuttal or handoff replies"
+        },
+        tag: {
+          type: "string",
+          enum: [
+            "claim",
+            "handoff",
+            "question",
+            "rebuttal",
+            "consensus",
+            "deadlock",
+            "done",
+            "blocker",
+            "alert",
+            "note"
+          ],
+          description: "Semantic message tag (auto-extracted from leading [tag] if omitted)"
+        },
+        from: {
+          type: "string",
+          description: "Sender agent name (defaults to caller agent from tool context or unknown)"
+        },
+        since: {
+          type: "integer",
+          minimum: 0,
+          description: "Return messages with seq > since (for action=read or action=wait)"
+        },
+        seqs: {
+          type: "array",
+          items: { type: "integer", minimum: 1 },
+          description: "Specific #seq IDs to fetch (for action=read)"
+        },
+        mention: {
+          type: "string",
+          description: "Filter messages mentioning this agent (for action=read)"
+        },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: 100,
+          description: "Maximum messages to return (1..100, default 20)"
+        },
+        mentions_only: {
+          type: "boolean",
+          description: "For action=wait: wake only on @target or @all mentions (default true)"
+        },
+        timeoutMs: {
+          type: "integer",
+          minimum: 0,
+          description: "For action=wait: maximum milliseconds to wait before timing out"
+        },
+        target: {
+          type: "string",
+          description: "For action=wait: target agent role to match @mentions against"
+        }
+      }
+    },
+    output: {},
+    execute: async (input, context) => {
+      try {
+        const action = typeof input.action === "string" ? input.action : "read";
+        const cwd = resolveToolCwd(context, fallbackDir);
+        const ctxAgent = typeof context?.agent === "string" ? context.agent.trim() || "unknown" : "unknown";
+        const ctxSessionID = typeof context?.sessionID === "string" ? context.sessionID.trim() : "";
+        const registeredRole = ctxSessionID ? resolveBoardIdentity(ctxSessionID) : void 0;
+        if (action === "post") {
+          const body = typeof input.body === "string" ? input.body.trim() : "";
+          if (!body) return jsonResult({ ok: false, error: "body is required for action=post" });
+          const from = registeredRole ?? (typeof input.from === "string" && input.from.trim() ? input.from.trim() : ctxAgent);
+          const to = Array.isArray(input.to) ? input.to.filter((x) => typeof x === "string") : void 0;
+          const message = await appendBoardMessage(cwd, {
+            from,
+            body,
+            ...typeof input.channel === "string" ? { channel: input.channel } : {},
+            ...typeof input.threadId === "string" ? { threadId: input.threadId } : {},
+            ...typeof input.goal === "string" ? { goal: input.goal } : {},
+            ...typeof input.workstream === "string" ? { workstream: input.workstream } : {},
+            ...typeof input.stepKey === "string" ? { stepKey: input.stepKey } : {},
+            ...to !== void 0 ? { to } : {},
+            ...typeof input.replyToSeq === "number" && Number.isInteger(input.replyToSeq) ? { replyToSeq: input.replyToSeq } : {},
+            ...isBoardMessageTag(input.tag) ? { tag: input.tag } : {}
+          });
+          return jsonResult({ ok: true, message });
+        }
+        if (action === "read") {
+          const seqs = Array.isArray(input.seqs) ? input.seqs.filter((n) => typeof n === "number" && Number.isInteger(n)) : void 0;
+          const result = readBoardMessages(cwd, {
+            ...typeof input.since === "number" && Number.isInteger(input.since) ? { since: input.since } : {},
+            ...seqs !== void 0 ? { seqs } : {},
+            ...typeof input.channel === "string" ? { channel: input.channel } : {},
+            ...typeof input.threadId === "string" ? { threadId: input.threadId } : {},
+            ...typeof input.stepKey === "string" ? { stepKey: input.stepKey } : {},
+            ...typeof input.mention === "string" ? { mention: input.mention } : {},
+            ...typeof input.limit === "number" && Number.isInteger(input.limit) ? { limit: input.limit } : {}
+          });
+          return jsonResult({ ok: true, ...result });
+        }
+        if (action === "wait") {
+          const target = typeof input.target === "string" && input.target.trim() ? input.target.trim() : registeredRole ?? (ctxAgent !== "unknown" ? ctxAgent : void 0);
+          const waitResult = await waitForBoardMessages(cwd, {
+            ...typeof input.since === "number" && Number.isInteger(input.since) ? { since: input.since } : {},
+            ...typeof input.mentions_only === "boolean" ? { mentions_only: input.mentions_only } : {},
+            ...typeof input.timeoutMs === "number" ? { timeoutMs: input.timeoutMs } : {},
+            ...typeof input.channel === "string" ? { channel: input.channel } : {},
+            ...target !== void 0 ? { target } : {}
+          });
+          return jsonResult({ ok: true, ...waitResult });
+        }
+        if (action === "status") {
+          const summary = getBoardStatus(cwd);
+          return jsonResult({ ok: true, ...summary });
+        }
+        if (action === "channel") {
+          if (typeof input.threadId === "string" && input.threadId.trim()) {
+            const header = await upsertBoardChannel(cwd, {
+              ...typeof input.channel === "string" ? { channel: input.channel } : {},
+              threadId: input.threadId.trim(),
+              ...typeof input.goal === "string" ? { goal: input.goal } : {},
+              ...typeof input.workstream === "string" ? { workstream: input.workstream } : {}
+            });
+            return jsonResult({ ok: true, header, channels: listBoardChannels(cwd) });
+          }
+          return jsonResult({ ok: true, channels: listBoardChannels(cwd) });
+        }
+        return jsonResult({ ok: false, error: `Unsupported action: ${action}` });
+      } catch (err) {
+        return jsonResult({
+          ok: false,
+          error: err instanceof Error ? err.message : String(err)
+        });
+      }
+    }
+  };
 }
 
 // src/pantheon/bounded-read.ts
@@ -2362,13 +3045,13 @@ function createV2BoundedReadTool(dependencies) {
 // src/pantheon/cockpit-events.ts
 import {
   appendFileSync,
-  existsSync as existsSync3,
-  mkdirSync,
-  readFileSync as readFileSync3,
-  realpathSync as realpathSync3,
-  writeFileSync
+  existsSync as existsSync4,
+  mkdirSync as mkdirSync2,
+  readFileSync as readFileSync4,
+  realpathSync as realpathSync4,
+  writeFileSync as writeFileSync2
 } from "node:fs";
-import { join as join3, resolve as resolve3, sep as sep3 } from "node:path";
+import { join as join4, resolve as resolve4, sep as sep4 } from "node:path";
 
 // src/pantheon/otel-exporter.ts
 import { randomBytes } from "node:crypto";
@@ -2572,82 +3255,16 @@ async function exportSpansFailOpen(exporter, spans) {
   }
 }
 
-// src/pantheon/tool-context.ts
-import { existsSync as existsSync2, readFileSync as readFileSync2, realpathSync as realpathSync2, statSync as statSync2 } from "node:fs";
-import { basename, dirname as dirname2, join as join2, relative as relative2, resolve as resolve2, sep as sep2 } from "node:path";
-function resolveToolCwd(context, fallbackDir) {
-  const ctx = context ?? {};
-  if (typeof ctx.directory === "string" && ctx.directory.trim().length > 0) {
-    return ctx.directory;
-  }
-  if (typeof ctx.worktree === "string" && ctx.worktree.trim().length > 0) {
-    return ctx.worktree;
-  }
-  if (typeof fallbackDir === "string" && fallbackDir.trim().length > 0) {
-    return fallbackDir;
-  }
-  return process.cwd();
-}
-function resolveSharedPantheonRoot(cwd) {
-  if (process.env.PANTHEON_ISOLATE_WORKTREE_MEMORY === "1") return cwd;
-  try {
-    let cur = resolve2(cwd);
-    for (let depth = 0; depth < 32; depth += 1) {
-      const dotGit = join2(cur, ".git");
-      if (existsSync2(dotGit)) {
-        const st = statSync2(dotGit);
-        if (st.isDirectory()) return cwd;
-        if (st.isFile()) {
-          const content = readFileSync2(dotGit, "utf8");
-          const match = /^gitdir:\s*(.+)$/m.exec(content);
-          if (!match?.[1]) return cwd;
-          const gitDir = resolve2(cur, match[1].trim());
-          const commonFile = join2(gitDir, "commondir");
-          let commonGitDir = null;
-          if (existsSync2(commonFile)) {
-            commonGitDir = resolve2(gitDir, readFileSync2(commonFile, "utf8").trim());
-          } else if (basename(dirname2(gitDir)) === "worktrees") {
-            commonGitDir = dirname2(dirname2(gitDir));
-          }
-          if (commonGitDir && basename(commonGitDir) === ".git") {
-            const mainRoot = dirname2(commonGitDir);
-            if (existsSync2(mainRoot)) return mainRoot;
-          }
-          return cwd;
-        }
-      }
-      const parent = dirname2(cur);
-      if (parent === cur) break;
-      cur = parent;
-    }
-  } catch {
-  }
-  return cwd;
-}
-function resolveMemoryStoreCwd(context, fallbackDir) {
-  return resolveSharedPantheonRoot(resolveToolCwd(context, fallbackDir));
-}
-function resolveSafeToolPath(workspaceDir, targetPath) {
-  const rootReal = realpathSync2(resolve2(workspaceDir));
-  const candidate = resolve2(rootReal, targetPath);
-  const resolved = existsSync2(candidate) ? realpathSync2(candidate) : candidate;
-  const rel = relative2(rootReal, resolved);
-  if (rel === ".." || rel.startsWith(`..${sep2}`) || rel !== "" && rel.startsWith("..")) {
-    throw new Error(`Path "${targetPath}" escapes workspace boundary`);
-  }
-  return resolved;
-}
-
 // src/pantheon/cockpit-events.ts
 var MAX_RETAINED_EVENTS = 160;
 var MAX_RETAINED_SPANS = 500;
 function resolveTelemetryFilePath(workspaceDir, filename) {
   const root = resolveSharedPantheonRoot(workspaceDir);
-  const dir = join3(root, ".pantheon", "telemetry");
-  mkdirSync(dir, { recursive: true });
-  const canonicalDir = realpathSync3(dir);
-  const target = resolve3(canonicalDir, filename);
-  const prefix = canonicalDir.endsWith(sep3) ? canonicalDir : `${canonicalDir}${sep3}`;
+  const dir = join4(root, ".pantheon", "telemetry");
+  mkdirSync2(dir, { recursive: true });
+  const canonicalDir = realpathSync4(dir);
+  const target = resolve4(canonicalDir, filename);
+  const prefix = canonicalDir.endsWith(sep4) ? canonicalDir : `${canonicalDir}${sep4}`;
   if (!target.startsWith(prefix)) {
     throw new Error("Cockpit telemetry path escapes .pantheon/telemetry boundary");
   }
@@ -2696,10 +3313,10 @@ function appendCockpitBusEvent(workspaceDir, entry) {
     const filePath = resolveCockpitTelemetryPath(workspaceDir);
     appendFileSync(filePath, `${JSON.stringify(entry)}
 `, "utf8");
-    const raw = readFileSync3(filePath, "utf8");
+    const raw = readFileSync4(filePath, "utf8");
     const lines = raw.split(/\r?\n/).filter(Boolean);
     if (lines.length > MAX_RETAINED_EVENTS) {
-      writeFileSync(filePath, `${lines.slice(-MAX_RETAINED_EVENTS).join("\n")}
+      writeFileSync2(filePath, `${lines.slice(-MAX_RETAINED_EVENTS).join("\n")}
 `, "utf8");
     }
   } catch {
@@ -2737,9 +3354,9 @@ function appendWaterfallSpan(workspaceDir, span) {
     const filePath = resolveTelemetryFilePath(workspaceDir, "waterfall.jsonl");
     appendFileSync(filePath, `${JSON.stringify(record3)}
 `, "utf8");
-    const lines = readFileSync3(filePath, "utf8").split(/\r?\n/).filter(Boolean);
+    const lines = readFileSync4(filePath, "utf8").split(/\r?\n/).filter(Boolean);
     if (lines.length > MAX_RETAINED_SPANS) {
-      writeFileSync(filePath, `${lines.slice(-MAX_RETAINED_SPANS).join("\n")}
+      writeFileSync2(filePath, `${lines.slice(-MAX_RETAINED_SPANS).join("\n")}
 `, "utf8");
     }
   } catch {
@@ -2935,612 +3552,6 @@ import { createHash as createHash8, timingSafeEqual } from "node:crypto";
 import { existsSync as existsSync21, readdirSync as readdirSync7, readFileSync as readFileSync20 } from "node:fs";
 import { createServer } from "node:http";
 import { basename as basename7, isAbsolute as isAbsolute11, join as join23, resolve as resolve19 } from "node:path";
-
-// src/pantheon/board-messages.ts
-import { existsSync as existsSync4, mkdirSync as mkdirSync2, readFileSync as readFileSync4, realpathSync as realpathSync4, writeFileSync as writeFileSync2 } from "node:fs";
-import { appendFile, mkdir, readFile } from "node:fs/promises";
-import { dirname as dirname3, join as join4, resolve as resolve4, sep as sep4 } from "node:path";
-var VALID_TAGS = /* @__PURE__ */ new Set([
-  "claim",
-  "handoff",
-  "question",
-  "rebuttal",
-  "consensus",
-  "deadlock",
-  "done",
-  "blocker",
-  "alert",
-  "note"
-]);
-var QUEUE_KEY = "__pantheonBoardMessageQueues";
-var SEQ_CACHE_KEY = "__pantheonBoardMessageSeqCache";
-var IDENTITY_REGISTRY_KEY = "__pantheonBoardIdentityRegistry";
-var DEFAULT_CHANNEL = "team";
-var RENAMED_CHANNELS = /* @__PURE__ */ new Map([["swarm", DEFAULT_CHANNEL]]);
-var DEFAULT_THREAD_ID = "main";
-var DEFAULT_READ_LIMIT = 20;
-var MAX_READ_LIMIT = 100;
-var DEFAULT_WAIT_TIMEOUT_MS = 3e4;
-var MAX_WAIT_TIMEOUT_MS = 10 * 6e4;
-function channelName(value) {
-  const name = typeof value === "string" ? value.trim() : "";
-  return name === "" ? void 0 : RENAMED_CHANNELS.get(name) ?? name;
-}
-function getWriteQueues() {
-  const host = globalThis;
-  if (host[QUEUE_KEY] instanceof Map) return host[QUEUE_KEY];
-  const map = /* @__PURE__ */ new Map();
-  host[QUEUE_KEY] = map;
-  return map;
-}
-function getSeqCache() {
-  const host = globalThis;
-  if (host[SEQ_CACHE_KEY] instanceof Map) return host[SEQ_CACHE_KEY];
-  const map = /* @__PURE__ */ new Map();
-  host[SEQ_CACHE_KEY] = map;
-  return map;
-}
-function getIdentityRegistry() {
-  const host = globalThis;
-  if (host[IDENTITY_REGISTRY_KEY] instanceof Map) return host[IDENTITY_REGISTRY_KEY];
-  const map = /* @__PURE__ */ new Map();
-  host[IDENTITY_REGISTRY_KEY] = map;
-  return map;
-}
-function resolveBoardIdentity(sessionID) {
-  const sid = typeof sessionID === "string" ? sessionID.trim() : "";
-  if (!sid) return void 0;
-  return getIdentityRegistry().get(sid);
-}
-function enqueueSerialized(key, task) {
-  const queues = getWriteQueues();
-  const prev = queues.get(key) ?? Promise.resolve();
-  const run = prev.then(task, task);
-  queues.set(
-    key,
-    run.then(
-      () => void 0,
-      () => void 0
-    )
-  );
-  return run;
-}
-function resolveBoardDir(workspaceDir, create = false) {
-  const sharedRoot = resolveSharedPantheonRoot(workspaceDir);
-  const dir = join4(sharedRoot, ".pantheon", "board");
-  if (create) {
-    mkdirSync2(dir, { recursive: true });
-  }
-  const canonicalParent = existsSync4(dir) ? realpathSync4(dir) : existsSync4(sharedRoot) ? join4(realpathSync4(sharedRoot), ".pantheon", "board") : resolve4(dir);
-  const expectedPrefix = resolve4(sharedRoot);
-  if (!canonicalParent.startsWith(expectedPrefix)) {
-    throw new Error("Board storage path escapes shared pantheon root");
-  }
-  return canonicalParent;
-}
-function resolveConfinedBoardFile(workspaceDir, fileName, createDir = false) {
-  const boardDir = resolveBoardDir(workspaceDir, createDir);
-  const target = resolve4(boardDir, fileName);
-  const prefix = boardDir.endsWith(sep4) ? boardDir : `${boardDir}${sep4}`;
-  if (!target.startsWith(prefix)) {
-    throw new Error(`Board path "${fileName}" escapes .pantheon/board boundary`);
-  }
-  return target;
-}
-function resolveBoardMessagesPath(workspaceDir, createDir = false) {
-  return resolveConfinedBoardFile(workspaceDir, "messages.ndjson", createDir);
-}
-function resolveBoardThreadsPath(workspaceDir, createDir = false) {
-  return resolveConfinedBoardFile(workspaceDir, "threads.json", createDir);
-}
-function normalizeAgentToken(value) {
-  return canonicalAgentName(value.trim().replace(/^@/, "").toLowerCase());
-}
-function isBoardMessageTag(value) {
-  return typeof value === "string" && VALID_TAGS.has(value);
-}
-function extractBoardMentions(body) {
-  const seen = /* @__PURE__ */ new Set();
-  const matches = body.matchAll(/(?:^|[\s(])@([a-zA-Z0-9][a-zA-Z0-9_-]{0,63})/g);
-  for (const match of matches) {
-    if (match[1]) seen.add(normalizeAgentToken(match[1]));
-  }
-  return Array.from(seen);
-}
-function extractLeadingBoardTag(body) {
-  const match = /^\s*(?:@[a-zA-Z0-9][a-zA-Z0-9_-]*\s+)*\[([a-z]+)\]/i.exec(body);
-  const candidate = match?.[1]?.toLowerCase();
-  return isBoardMessageTag(candidate) ? candidate : void 0;
-}
-function parseBoardMessageLine(line) {
-  try {
-    const parsed = JSON.parse(line);
-    if (typeof parsed.seq !== "number" || !Number.isInteger(parsed.seq) || parsed.seq < 1 || typeof parsed.body !== "string") {
-      return null;
-    }
-    const mentions = Array.isArray(parsed.mentions) ? parsed.mentions.filter((m) => typeof m === "string" && m.trim() !== "").map((m) => normalizeAgentToken(m)) : [];
-    const eph = parsed.ephemeral;
-    const ephemeral = eph && typeof eph === "object" && typeof eph.role === "string" && typeof eph.baseAgent === "string" ? {
-      role: eph.role,
-      baseAgent: eph.baseAgent,
-      status: eph.status === "completed" || eph.status === "failed" || eph.status === "cleaned" ? eph.status : "running",
-      ...typeof eph.sessionID === "string" && eph.sessionID ? { sessionID: eph.sessionID } : {},
-      ...typeof eph.worktreeDir === "string" && eph.worktreeDir ? { worktreeDir: eph.worktreeDir } : {}
-    } : void 0;
-    return {
-      seq: parsed.seq,
-      timestamp: typeof parsed.timestamp === "number" ? parsed.timestamp : Date.now(),
-      channel: channelName(parsed.channel) ?? DEFAULT_CHANNEL,
-      threadId: typeof parsed.threadId === "string" && parsed.threadId.trim() ? parsed.threadId.trim() : DEFAULT_THREAD_ID,
-      from: typeof parsed.from === "string" && parsed.from.trim() ? parsed.from.trim() : "unknown",
-      mentions,
-      body: parsed.body,
-      ...typeof parsed.goal === "string" && parsed.goal.trim() ? { goal: parsed.goal.trim() } : {},
-      ...typeof parsed.workstream === "string" && parsed.workstream.trim() ? { workstream: parsed.workstream.trim() } : {},
-      ...typeof parsed.stepKey === "string" && parsed.stepKey.trim() ? { stepKey: parsed.stepKey.trim() } : {},
-      ...typeof parsed.replyToSeq === "number" && Number.isInteger(parsed.replyToSeq) && parsed.replyToSeq >= 1 ? { replyToSeq: parsed.replyToSeq } : {},
-      ...isBoardMessageTag(parsed.tag) ? { tag: parsed.tag } : {},
-      ...ephemeral !== void 0 ? { ephemeral } : {}
-    };
-  } catch {
-    return null;
-  }
-}
-function readAllMessagesSync(filePath) {
-  if (!existsSync4(filePath)) return [];
-  try {
-    const raw = readFileSync4(filePath, "utf8");
-    const out = [];
-    for (const line of raw.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      const parsed = parseBoardMessageLine(trimmed);
-      if (parsed) out.push(parsed);
-    }
-    return out;
-  } catch {
-    return [];
-  }
-}
-async function readHeadSeqFromDisk(filePath) {
-  if (!existsSync4(filePath)) return 0;
-  try {
-    const raw = await readFile(filePath, "utf8");
-    let maxSeq = 0;
-    for (const line of raw.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      const parsed = parseBoardMessageLine(trimmed);
-      if (parsed && parsed.seq > maxSeq) maxSeq = parsed.seq;
-    }
-    return maxSeq;
-  } catch {
-    return 0;
-  }
-}
-function threadHeaderKey(channel, threadId) {
-  return `${channel}::${threadId}`;
-}
-function withCurrentChannelNames(store) {
-  const out = {};
-  for (const [savedKey, header] of Object.entries(store)) {
-    const channel = channelName(header?.channel);
-    const renamed = channel !== void 0 && channel !== header.channel;
-    const key = renamed ? threadHeaderKey(channel, header.threadId) : savedKey;
-    const other = out[key];
-    if (other !== void 0 && (other.updatedAt ?? 0) >= (header.updatedAt ?? 0)) continue;
-    out[key] = renamed ? { ...header, channel } : header;
-  }
-  return out;
-}
-function readThreadsStoreSync(filePath) {
-  if (!existsSync4(filePath)) return {};
-  try {
-    const raw = JSON.parse(readFileSync4(filePath, "utf8"));
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-    return withCurrentChannelNames(raw);
-  } catch {
-    return {};
-  }
-}
-async function upsertBoardChannel(workspaceDir, input) {
-  const channel = channelName(input.channel) ?? DEFAULT_CHANNEL;
-  const threadId = input.threadId.trim() || DEFAULT_THREAD_ID;
-  const threadsPath = resolveBoardThreadsPath(workspaceDir, true);
-  return enqueueSerialized(threadsPath, async () => {
-    await mkdir(dirname3(threadsPath), { recursive: true });
-    const store = readThreadsStoreSync(threadsPath);
-    const key = threadHeaderKey(channel, threadId);
-    const existing = store[key];
-    const goal = typeof input.goal === "string" && input.goal.trim() ? input.goal.trim() : existing?.goal;
-    const workstream = typeof input.workstream === "string" && input.workstream.trim() ? input.workstream.trim() : existing?.workstream;
-    const header = {
-      channel,
-      threadId,
-      updatedAt: Date.now(),
-      ...goal !== void 0 ? { goal } : {},
-      ...workstream !== void 0 ? { workstream } : {}
-    };
-    store[key] = header;
-    writeFileSync2(threadsPath, `${JSON.stringify(store, null, 2)}
-`, "utf8");
-    return header;
-  });
-}
-function listBoardChannels(workspaceDir) {
-  const threadsPath = resolveBoardThreadsPath(workspaceDir, false);
-  return Object.values(readThreadsStoreSync(threadsPath));
-}
-async function appendBoardMessage(workspaceDir, input) {
-  const body = input.body.trim();
-  if (!body) {
-    throw new Error("Board message body must be non-empty");
-  }
-  const filePath = resolveBoardMessagesPath(workspaceDir, true);
-  const threadsPath = resolveBoardThreadsPath(workspaceDir, false);
-  const channel = channelName(input.channel) ?? DEFAULT_CHANNEL;
-  const threadId = typeof input.threadId === "string" && input.threadId.trim() ? input.threadId.trim() : DEFAULT_THREAD_ID;
-  const message = await enqueueSerialized(filePath, async () => {
-    await mkdir(dirname3(filePath), { recursive: true });
-    const seqCache = getSeqCache();
-    const diskHead = await readHeadSeqFromDisk(filePath);
-    const cachedHead = seqCache.get(filePath) ?? 0;
-    const nextSeq = Math.max(diskHead, cachedHead) + 1;
-    seqCache.set(filePath, nextSeq);
-    const threadHeader = readThreadsStoreSync(threadsPath)[threadHeaderKey(channel, threadId)];
-    const goal = typeof input.goal === "string" && input.goal.trim() ? input.goal.trim() : threadHeader?.goal;
-    const workstream = typeof input.workstream === "string" && input.workstream.trim() ? input.workstream.trim() : threadHeader?.workstream;
-    const stepKey = typeof input.stepKey === "string" && input.stepKey.trim() ? input.stepKey.trim() : void 0;
-    const from = normalizeAgentToken(input.from) || "unknown";
-    const explicitMentions = Array.isArray(input.to) ? input.to.filter((item) => typeof item === "string" && item.trim() !== "").map((item) => normalizeAgentToken(item)) : [];
-    const mentions = Array.from(
-      new Set(explicitMentions.length > 0 ? explicitMentions : extractBoardMentions(body))
-    );
-    const tag = isBoardMessageTag(input.tag) ? input.tag : extractLeadingBoardTag(body);
-    const timestamp = typeof input.timestamp === "number" ? input.timestamp : Date.now();
-    const entry = {
-      seq: nextSeq,
-      timestamp,
-      channel,
-      threadId,
-      from,
-      mentions,
-      body,
-      ...goal !== void 0 ? { goal } : {},
-      ...workstream !== void 0 ? { workstream } : {},
-      ...stepKey !== void 0 ? { stepKey } : {},
-      ...typeof input.replyToSeq === "number" && Number.isInteger(input.replyToSeq) && input.replyToSeq >= 1 ? { replyToSeq: input.replyToSeq } : {},
-      ...tag !== void 0 ? { tag } : {},
-      ...input.ephemeral !== void 0 ? { ephemeral: input.ephemeral } : {}
-    };
-    await appendFile(filePath, `${JSON.stringify(entry)}
-`, "utf8");
-    return entry;
-  });
-  const firstLine2 = message.body.split(/\r?\n/)[0] ?? message.body;
-  const summary = firstLine2.length > 160 ? `${firstLine2.slice(0, 157)}...` : firstLine2;
-  getSharedBus().emit("board:message", {
-    seq: message.seq,
-    channel: message.channel,
-    threadId: message.threadId,
-    from: message.from,
-    mentions: message.mentions,
-    ...message.replyToSeq !== void 0 ? { replyToSeq: message.replyToSeq } : {},
-    ...message.tag !== void 0 ? { tag: message.tag } : {},
-    ...message.stepKey !== void 0 ? { stepKey: message.stepKey } : {},
-    summary,
-    timestamp: message.timestamp
-  });
-  return message;
-}
-function readBoardMessages(workspaceDir, filter = {}) {
-  const filePath = resolveBoardMessagesPath(workspaceDir, false);
-  const all = readAllMessagesSync(filePath);
-  const head = all.reduce((max, m) => Math.max(m.seq, max), 0);
-  const seqSet = Array.isArray(filter.seqs) && filter.seqs.length > 0 ? new Set(filter.seqs.filter((n) => Number.isInteger(n) && n >= 1)) : null;
-  const mentionTarget = typeof filter.mention === "string" && filter.mention.trim() ? normalizeAgentToken(filter.mention) : void 0;
-  const channelFilter = channelName(filter.channel);
-  const threadFilter = typeof filter.threadId === "string" && filter.threadId.trim() ? filter.threadId.trim() : void 0;
-  const stepKeyFilter = typeof filter.stepKey === "string" && filter.stepKey.trim() ? filter.stepKey.trim() : void 0;
-  const filtered = all.filter((msg) => {
-    if (seqSet !== null && !seqSet.has(msg.seq)) return false;
-    if (seqSet === null && typeof filter.since === "number" && msg.seq <= filter.since) return false;
-    if (channelFilter !== void 0 && msg.channel !== channelFilter) return false;
-    if (threadFilter !== void 0 && msg.threadId !== threadFilter) return false;
-    if (stepKeyFilter !== void 0 && msg.stepKey !== stepKeyFilter) return false;
-    if (mentionTarget !== void 0 && !msg.mentions.includes(mentionTarget) && !msg.mentions.includes("all")) {
-      return false;
-    }
-    return true;
-  });
-  const rawLimit = typeof filter.limit === "number" ? filter.limit : DEFAULT_READ_LIMIT;
-  const limit = Math.max(1, Math.min(MAX_READ_LIMIT, Math.trunc(rawLimit)));
-  const messages = seqSet !== null || typeof filter.since === "number" ? filtered.slice(0, limit) : filtered.slice(-limit);
-  return { head, messages };
-}
-function getBoardStatus(workspaceDir) {
-  const filePath = resolveBoardMessagesPath(workspaceDir, false);
-  const all = readAllMessagesSync(filePath);
-  const head = all.reduce((max, m) => Math.max(m.seq, max), 0);
-  const channelHeaders = listBoardChannels(workspaceDir);
-  const threadMap = /* @__PURE__ */ new Map();
-  for (const hdr of channelHeaders) {
-    threadMap.set(threadHeaderKey(hdr.channel, hdr.threadId), {
-      channel: hdr.channel,
-      threadId: hdr.threadId,
-      headSeq: 0,
-      messageCount: 0,
-      updatedAt: hdr.updatedAt,
-      ...hdr.goal !== void 0 ? { goal: hdr.goal } : {},
-      ...hdr.workstream !== void 0 ? { workstream: hdr.workstream } : {}
-    });
-  }
-  for (const msg of all) {
-    const key = threadHeaderKey(msg.channel, msg.threadId);
-    const cur = threadMap.get(key);
-    if (!cur) {
-      threadMap.set(key, {
-        channel: msg.channel,
-        threadId: msg.threadId,
-        headSeq: msg.seq,
-        messageCount: 1,
-        updatedAt: msg.timestamp,
-        ...msg.goal !== void 0 ? { goal: msg.goal } : {},
-        ...msg.workstream !== void 0 ? { workstream: msg.workstream } : {},
-        ...msg.tag !== void 0 ? { lastTag: msg.tag } : {}
-      });
-    } else {
-      cur.headSeq = Math.max(cur.headSeq, msg.seq);
-      cur.messageCount += 1;
-      cur.updatedAt = Math.max(cur.updatedAt, msg.timestamp);
-      if (msg.goal !== void 0) cur.goal = msg.goal;
-      if (msg.workstream !== void 0) cur.workstream = msg.workstream;
-      if (msg.tag !== void 0) cur.lastTag = msg.tag;
-    }
-  }
-  const threads = Array.from(threadMap.values()).sort((a, b) => b.updatedAt - a.updatedAt);
-  const channels = Array.from(new Set(threads.map((t) => t.channel))).sort();
-  const now = Date.now();
-  const limit = maxWorkersPerMission();
-  const workers = {
-    active: listActiveWorkers(now).map((worker) => ({
-      agent: worker.agent,
-      kind: worker.kind,
-      ...worker.stepKey ? { stepKey: worker.stepKey } : {},
-      ownedFiles: worker.ownedFiles,
-      runningMs: now - worker.startedAt,
-      idleMs: now - worker.lastActivityAt
-    })),
-    limit: Number.isFinite(limit) ? limit : null
-  };
-  const recentAlerts = all.filter((m) => m.tag === "alert" || m.tag === "blocker" || m.tag === "deadlock").slice(-10);
-  return { head, channels, threads, workers, recentAlerts };
-}
-function waitForBoardMessages(workspaceDir, options = {}) {
-  const channelFilter = channelName(options.channel);
-  const targetToken = typeof options.target === "string" && options.target.trim() ? normalizeAgentToken(options.target) : void 0;
-  const mentionsOnly = options.mentions_only !== false;
-  const mentionFilter = mentionsOnly ? targetToken : void 0;
-  const timeoutMs = typeof options.timeoutMs === "number" && Number.isFinite(options.timeoutMs) && options.timeoutMs >= 0 ? Math.min(options.timeoutMs, MAX_WAIT_TIMEOUT_MS) : DEFAULT_WAIT_TIMEOUT_MS;
-  const initialHead = readBoardMessages(workspaceDir, { limit: 1 }).head;
-  const effectiveSince = typeof options.since === "number" && Number.isInteger(options.since) && options.since >= 0 ? options.since : initialHead;
-  return new Promise((resolveWait) => {
-    let settled = false;
-    let timer = null;
-    let unsubscribe = null;
-    const finish = (result) => {
-      if (settled) return;
-      settled = true;
-      if (timer) clearTimeout(timer);
-      unsubscribe?.();
-      resolveWait(result);
-    };
-    const matchesEvent = (ev) => {
-      if (ev.seq <= effectiveSince) return false;
-      if (channelFilter !== void 0 && ev.channel !== channelFilter) return false;
-      if (mentionFilter !== void 0 && !ev.mentions.includes(mentionFilter) && !ev.mentions.includes("all")) {
-        return false;
-      }
-      return true;
-    };
-    unsubscribe = getSharedBus().on("board:message", (ev) => {
-      if (!matchesEvent(ev)) return;
-      const result = readBoardMessages(workspaceDir, {
-        since: effectiveSince,
-        ...channelFilter !== void 0 ? { channel: channelFilter } : {},
-        ...mentionFilter !== void 0 ? { mention: mentionFilter } : {}
-      });
-      if (result.messages.length > 0) {
-        finish({ timedOut: false, head: result.head, messages: result.messages });
-      }
-    });
-    const existing = readBoardMessages(workspaceDir, {
-      since: effectiveSince,
-      ...channelFilter !== void 0 ? { channel: channelFilter } : {},
-      ...mentionFilter !== void 0 ? { mention: mentionFilter } : {}
-    });
-    if (existing.messages.length > 0) {
-      finish({ timedOut: false, head: existing.head, messages: existing.messages });
-      return;
-    }
-    if (timeoutMs === 0) {
-      finish({ timedOut: true, head: existing.head, messages: [] });
-      return;
-    }
-    timer = setTimeout(() => {
-      const currentHead = readBoardMessages(workspaceDir, { limit: 1 }).head;
-      finish({ timedOut: true, head: currentHead, messages: [] });
-    }, timeoutMs);
-  });
-}
-function jsonResult(payload) {
-  return { output: JSON.stringify(payload) };
-}
-function createBoardTool(fallbackDir) {
-  return {
-    name: "pantheon_board",
-    description: "Persistent #seq-indexed Team & Council Board (actions: post | read | status | channel | wait). Supports @mentions, replyToSeq citations, semantic tags ([claim], [handoff], [question], [rebuttal], [consensus], [deadlock], [done], [blocker], [alert], [note]), reactive wait, and thread metadata.",
-    input: {
-      type: "object",
-      additionalProperties: false,
-      required: ["action"],
-      properties: {
-        action: {
-          type: "string",
-          enum: ["post", "read", "status", "channel", "wait"],
-          description: "Board operation to execute"
-        },
-        body: { type: "string", description: "Message content for action=post" },
-        channel: {
-          type: "string",
-          description: "Logical board channel (e.g. team, council). Default: team"
-        },
-        threadId: { type: "string", description: "Thread identifier within the channel" },
-        goal: { type: "string", description: "Goal title for thread grouping" },
-        workstream: { type: "string", description: "Workstream label for thread grouping" },
-        stepKey: { type: "string", description: "Associated Step-Ledger stepKey" },
-        to: {
-          type: "array",
-          items: { type: "string" },
-          description: "Target agent @mentions (auto-extracted from body if omitted)"
-        },
-        replyToSeq: {
-          type: "integer",
-          minimum: 1,
-          description: "Referenced #seq number for rebuttal or handoff replies"
-        },
-        tag: {
-          type: "string",
-          enum: [
-            "claim",
-            "handoff",
-            "question",
-            "rebuttal",
-            "consensus",
-            "deadlock",
-            "done",
-            "blocker",
-            "alert",
-            "note"
-          ],
-          description: "Semantic message tag (auto-extracted from leading [tag] if omitted)"
-        },
-        from: {
-          type: "string",
-          description: "Sender agent name (defaults to caller agent from tool context or unknown)"
-        },
-        since: {
-          type: "integer",
-          minimum: 0,
-          description: "Return messages with seq > since (for action=read or action=wait)"
-        },
-        seqs: {
-          type: "array",
-          items: { type: "integer", minimum: 1 },
-          description: "Specific #seq IDs to fetch (for action=read)"
-        },
-        mention: {
-          type: "string",
-          description: "Filter messages mentioning this agent (for action=read)"
-        },
-        limit: {
-          type: "integer",
-          minimum: 1,
-          maximum: 100,
-          description: "Maximum messages to return (1..100, default 20)"
-        },
-        mentions_only: {
-          type: "boolean",
-          description: "For action=wait: wake only on @target or @all mentions (default true)"
-        },
-        timeoutMs: {
-          type: "integer",
-          minimum: 0,
-          description: "For action=wait: maximum milliseconds to wait before timing out"
-        },
-        target: {
-          type: "string",
-          description: "For action=wait: target agent role to match @mentions against"
-        }
-      }
-    },
-    output: {},
-    execute: async (input, context) => {
-      try {
-        const action = typeof input.action === "string" ? input.action : "read";
-        const cwd = resolveToolCwd(context, fallbackDir);
-        const ctxAgent = typeof context?.agent === "string" ? context.agent.trim() || "unknown" : "unknown";
-        const ctxSessionID = typeof context?.sessionID === "string" ? context.sessionID.trim() : "";
-        const registeredRole = ctxSessionID ? resolveBoardIdentity(ctxSessionID) : void 0;
-        if (action === "post") {
-          const body = typeof input.body === "string" ? input.body.trim() : "";
-          if (!body) return jsonResult({ ok: false, error: "body is required for action=post" });
-          const from = registeredRole ?? (typeof input.from === "string" && input.from.trim() ? input.from.trim() : ctxAgent);
-          const to = Array.isArray(input.to) ? input.to.filter((x) => typeof x === "string") : void 0;
-          const message = await appendBoardMessage(cwd, {
-            from,
-            body,
-            ...typeof input.channel === "string" ? { channel: input.channel } : {},
-            ...typeof input.threadId === "string" ? { threadId: input.threadId } : {},
-            ...typeof input.goal === "string" ? { goal: input.goal } : {},
-            ...typeof input.workstream === "string" ? { workstream: input.workstream } : {},
-            ...typeof input.stepKey === "string" ? { stepKey: input.stepKey } : {},
-            ...to !== void 0 ? { to } : {},
-            ...typeof input.replyToSeq === "number" && Number.isInteger(input.replyToSeq) ? { replyToSeq: input.replyToSeq } : {},
-            ...isBoardMessageTag(input.tag) ? { tag: input.tag } : {}
-          });
-          return jsonResult({ ok: true, message });
-        }
-        if (action === "read") {
-          const seqs = Array.isArray(input.seqs) ? input.seqs.filter((n) => typeof n === "number" && Number.isInteger(n)) : void 0;
-          const result = readBoardMessages(cwd, {
-            ...typeof input.since === "number" && Number.isInteger(input.since) ? { since: input.since } : {},
-            ...seqs !== void 0 ? { seqs } : {},
-            ...typeof input.channel === "string" ? { channel: input.channel } : {},
-            ...typeof input.threadId === "string" ? { threadId: input.threadId } : {},
-            ...typeof input.stepKey === "string" ? { stepKey: input.stepKey } : {},
-            ...typeof input.mention === "string" ? { mention: input.mention } : {},
-            ...typeof input.limit === "number" && Number.isInteger(input.limit) ? { limit: input.limit } : {}
-          });
-          return jsonResult({ ok: true, ...result });
-        }
-        if (action === "wait") {
-          const target = typeof input.target === "string" && input.target.trim() ? input.target.trim() : registeredRole ?? (ctxAgent !== "unknown" ? ctxAgent : void 0);
-          const waitResult = await waitForBoardMessages(cwd, {
-            ...typeof input.since === "number" && Number.isInteger(input.since) ? { since: input.since } : {},
-            ...typeof input.mentions_only === "boolean" ? { mentions_only: input.mentions_only } : {},
-            ...typeof input.timeoutMs === "number" ? { timeoutMs: input.timeoutMs } : {},
-            ...typeof input.channel === "string" ? { channel: input.channel } : {},
-            ...target !== void 0 ? { target } : {}
-          });
-          return jsonResult({ ok: true, ...waitResult });
-        }
-        if (action === "status") {
-          const summary = getBoardStatus(cwd);
-          return jsonResult({ ok: true, ...summary });
-        }
-        if (action === "channel") {
-          if (typeof input.threadId === "string" && input.threadId.trim()) {
-            const header = await upsertBoardChannel(cwd, {
-              ...typeof input.channel === "string" ? { channel: input.channel } : {},
-              threadId: input.threadId.trim(),
-              ...typeof input.goal === "string" ? { goal: input.goal } : {},
-              ...typeof input.workstream === "string" ? { workstream: input.workstream } : {}
-            });
-            return jsonResult({ ok: true, header, channels: listBoardChannels(cwd) });
-          }
-          return jsonResult({ ok: true, channels: listBoardChannels(cwd) });
-        }
-        return jsonResult({ ok: false, error: `Unsupported action: ${action}` });
-      } catch (err) {
-        return jsonResult({
-          ok: false,
-          error: err instanceof Error ? err.message : String(err)
-        });
-      }
-    }
-  };
-}
 
 // src/pantheon/gui-settings-adapter.ts
 import {
@@ -7325,6 +7336,160 @@ async function restoreGitCheckpoint(cwd, treeHash) {
   }
 }
 
+// src/pantheon/merge-check.ts
+import { spawn } from "node:child_process";
+var MERGE_CHECK_ENV = "PANTHEON_MERGE_CHECK";
+var MERGE_CHECK_BUDGET_MS = 12e4;
+var MAX_COMMANDS = 4;
+var MAX_OUTPUT_CHARS = 2e3;
+var SCRIPT_RE = /^(?:test|check|lint|typecheck|type-check)(?:[:_-][\w:.-]+)?$/;
+var TEST_FILE_RE = /(?:^|[./_-])(?:test|tests|spec)(?:[./_-]|$)/;
+var REWRITE_FLAG_RE = /^(?:--fix(?:-.*)?|--write|--unsafe|--apply(?:-.*)?|-u|--update(?:-?snapshots?)?|--snapshot-update|--watch(?:All)?)(?:=|$)/i;
+var NODE_TOOLS = {
+  vitest: () => true,
+  jest: () => true,
+  mocha: () => true,
+  tsc: () => true,
+  eslint: () => true,
+  biome: (args) => ["check", "ci", "lint"].includes(args[0] ?? ""),
+  playwright: (args) => args[0] === "test",
+  tsx: (args) => args.some((arg) => arg === "--test" || TEST_FILE_RE.test(arg))
+};
+function repeatableCheck(command) {
+  const parsed = strictCommand(command);
+  if (!parsed) return void 0;
+  const [bin = "", ...args] = parsed;
+  if (args.some((arg) => REWRITE_FLAG_RE.test(arg))) return void 0;
+  switch (bin) {
+    case "node":
+      return args.includes("--test") && !args.some((arg) => /^(?:-[^-]*[epr]|--(?:eval|print|require|import|loader))/.test(arg)) ? parsed : void 0;
+    case "npm":
+    case "pnpm":
+    case "yarn":
+    case "bun": {
+      const script = args[0] === "run" ? args[1] : args[0];
+      return script && SCRIPT_RE.test(script) ? parsed : void 0;
+    }
+    case "npx": {
+      const rest = args[0] === "--no-install" || args[0] === "--no" ? args.slice(1) : args;
+      const tool = NODE_TOOLS[rest[0] ?? ""];
+      return tool?.(rest.slice(1)) ? ["npx", "--no-install", ...rest] : void 0;
+    }
+    case "python":
+    case "python3":
+      return args[0] === "-m" && args[1] === "pytest" ? parsed : void 0;
+    case "pytest":
+      return parsed;
+    case "ruff":
+      return args[0] === "check" ? parsed : void 0;
+    case "cargo":
+      return ["test", "check", "clippy"].includes(args[0] ?? "") ? parsed : void 0;
+    case "go":
+      return ["test", "vet"].includes(args[0] ?? "") ? parsed : void 0;
+    default:
+      return NODE_TOOLS[bin]?.(args) ? parsed : void 0;
+  }
+}
+function planMergeCheck(ledger, stepKey, baseHead, env = process.env) {
+  const setting = (env[MERGE_CHECK_ENV] ?? "auto").trim();
+  if (/^(?:off|0|false)$/i.test(setting))
+    return { kind: "skip", reason: `${MERGE_CHECK_ENV} is off` };
+  if (setting && !/^auto$/i.test(setting)) return { kind: "run", commands: [{ command: setting }] };
+  if (!autoPermissionsEnabled(env)) {
+    return {
+      kind: "skip",
+      reason: "PANTHEON_AUTO_PERMISSIONS is off, so nothing runs without your yes"
+    };
+  }
+  const neighbours = Object.values(ledger.steps).filter(
+    (step) => step.stepKey !== stepKey && step.ephemeral?.mergedAt && step.ephemeral.baseHead === baseHead
+  );
+  const byCommand = /* @__PURE__ */ new Map();
+  for (const step of [ledger.steps[stepKey], ...neighbours]) {
+    const command = step?.verificationCommand?.trim();
+    if (!step || !command || !repeatableCheck(command)) continue;
+    byCommand.set(command, [...byCommand.get(command) ?? [], step.stepKey]);
+  }
+  const commands = [...byCommand].slice(0, MAX_COMMANDS).map(([command, stepKeys]) => ({ command, stepKeys }));
+  return commands.length > 0 ? { kind: "run", commands } : {
+    kind: "skip",
+    reason: "the step recorded no test, lint or type command that can be repeated"
+  };
+}
+function runProcess(argv, cwd, timeoutMs) {
+  return new Promise((resolve35) => {
+    let output = "";
+    let timedOut = false;
+    const [bin = "", ...args] = argv;
+    const group = process.platform !== "win32";
+    const child = spawn(bin, args, {
+      cwd,
+      detached: group,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+      // Inherited, this one makes a nested `node --test` report success without running.
+      env: { ...process.env, CI: process.env.CI ?? "1", NODE_TEST_CONTEXT: void 0 }
+    });
+    const keep = (chunk) => {
+      output = (output + chunk.toString("utf8")).slice(-MAX_OUTPUT_CHARS * 4);
+    };
+    child.stdout?.on("data", keep);
+    child.stderr?.on("data", keep);
+    const timer = setTimeout(() => {
+      timedOut = true;
+      try {
+        if (group && child.pid) process.kill(-child.pid, "SIGKILL");
+        else child.kill("SIGKILL");
+      } catch {
+      }
+    }, timeoutMs);
+    child.once("error", (error) => {
+      clearTimeout(timer);
+      resolve35({ exitCode: null, output, timedOut, startError: error.message });
+    });
+    child.once("close", (exitCode) => {
+      clearTimeout(timer);
+      resolve35({ exitCode, output, timedOut });
+    });
+  });
+}
+async function runMergeCheck(plan, cwd, budgetMs = MERGE_CHECK_BUDGET_MS) {
+  if (plan.kind === "skip") return { status: "not_run", reason: plan.reason };
+  const deadline = Date.now() + budgetMs;
+  const runs = [];
+  for (const { command, stepKeys } of plan.commands) {
+    const argv = stepKeys ? repeatableCheck(command) : strictCommand(command);
+    if (!argv) {
+      return {
+        status: "not_run",
+        runs,
+        reason: `${MERGE_CHECK_ENV} must be one plain command, without pipes, redirects or "&&"`
+      };
+    }
+    const startedAt = Date.now();
+    const outcome = await runProcess(argv, cwd, Math.max(1, deadline - startedAt));
+    if (outcome.startError) {
+      return {
+        status: "not_run",
+        runs,
+        reason: `"${command}" could not start: ${outcome.startError}`
+      };
+    }
+    runs.push({ command, exitCode: outcome.exitCode, durationMs: Date.now() - startedAt });
+    const output = outcome.output.trim().slice(-MAX_OUTPUT_CHARS);
+    if (outcome.timedOut) {
+      return {
+        status: "timed_out",
+        runs,
+        output,
+        reason: `the checks took over ${budgetMs / 1e3} s`
+      };
+    }
+    if (outcome.exitCode !== 0) return { status: "failed", runs, output };
+  }
+  return { status: "passed", runs };
+}
+
 // src/pantheon/worktree-orchestrator.ts
 import { execFile as execFile2 } from "node:child_process";
 import { accessSync, constants as constants2, existsSync as existsSync9, mkdirSync as mkdirSync7, realpathSync as realpathSync7 } from "node:fs";
@@ -8622,7 +8787,37 @@ async function applyMerge(ctx) {
           };
         }
         if (input.onAfterMerge) await input.onAfterMerge();
-        return await finishMerge({ ...ctx, approved: stillApproved }, preMergeSnapshot, lock);
+        const check = await runMergeCheck(
+          planMergeCheck(readStepLedger(sharedRoot), stepKey, baseHead),
+          root
+        );
+        if (check.status === "failed" && input.allowFailedCheck !== true) {
+          const recovery = await recoverFromFailedMerge(root, {
+            treeHash: preMergeSnapshot.treeHash,
+            statusFingerprint: statusPrint
+          });
+          return {
+            ...base,
+            ok: false,
+            error: "check_failed",
+            branch,
+            baseHead,
+            head: headNow,
+            changes: mergeFiles,
+            check,
+            tokenValid: false,
+            branchKept: true,
+            noOp: recovery.treeRestored && !recovery.mergeStatePresent,
+            treeUntouched: false,
+            recovery,
+            treeRestored: recovery.treeRestored,
+            ...recovery.restoredTree ? { restoredTree: recovery.restoredTree } : {},
+            ...recovery.restoreFailed ? { restoreFailed: recovery.restoreFailed } : {},
+            message: `"${check.runs?.at(-1)?.command}" failed on the merged files (exit ${check.runs?.at(-1)?.exitCode}).`,
+            hint: recovery.treeRestored ? "The merge was undone and the branch kept. Send check.output to the owner of this slice, then review and preview again." : "The merge could NOT be fully undone: recover from recovery.restoreFailed.checkpoint."
+          };
+        }
+        return await finishMerge({ ...ctx, approved: stillApproved, check }, preMergeSnapshot, lock);
       } catch (err) {
         const recovery = preMerge?.treeHash ? await recoverFromFailedMerge(root, {
           treeHash: preMerge.treeHash,
@@ -8668,7 +8863,8 @@ async function finishMerge(ctx, preMerge, lock) {
     currentBranch,
     warnings,
     input,
-    now
+    now,
+    check
   } = ctx;
   let committed = false;
   let commitHash;
@@ -8793,6 +8989,7 @@ async function finishMerge(ctx, preMerge, lock) {
       delete ephemeral.discardedAt;
       if (approved) delete ephemeral.mergedUnreviewed;
       else ephemeral.mergedUnreviewed = true;
+      if (check) ephemeral.mergeCheck = check.status;
       target.ephemeral = ephemeral;
       target.updatedAt = mergedAt;
       return { recorded: true, step: target };
@@ -8823,7 +9020,7 @@ async function finishMerge(ctx, preMerge, lock) {
       from: "zeus",
       to: [workerRole],
       tag: "done",
-      body: committed ? `[done] @${workerRole} merged ${branch} into ${currentBranch} as commit ${commitHash?.slice(0, 12) ?? "(unknown)"}` : `[done] @${workerRole} merged ${branch} into ${currentBranch} (squash, changes left unstaged for review)`
+      body: `${committed ? `[done] @${workerRole} merged ${branch} into ${currentBranch} as commit ${commitHash?.slice(0, 12) ?? "(unknown)"}` : `[done] @${workerRole} merged ${branch} into ${currentBranch} (squash, changes left unstaged for review)`}${check ? `; checks: ${check.status.replace("_", " ")}` : ""}`
     });
   } catch {
   }
@@ -8844,6 +9041,7 @@ async function finishMerge(ctx, preMerge, lock) {
     unstaged: !committed,
     branchKept: true,
     mergedAt,
+    ...check ? { check } : {},
     metadataRecorded: recorded.recorded,
     ...metadataError ? { metadataError } : {},
     ...metadataError ? {
@@ -9099,6 +9297,23 @@ async function readSessionTranscript(session, sessionID) {
   const data = raw?.data;
   return Array.isArray(data) ? data : void 0;
 }
+var MIN_REPORT_CHARS = 200;
+function finalReport(entries, maxChars) {
+  if (!Array.isArray(entries)) return void 0;
+  let last;
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    const text2 = assistantTexts(entries[i]).join("\n").trim();
+    if (!text2) continue;
+    last ??= text2;
+    if (text2.length >= MIN_REPORT_CHARS) {
+      last = text2;
+      break;
+    }
+  }
+  if (last === void 0 || last.length <= maxChars) return last;
+  return `${last.slice(0, maxChars)}
+[report cut at ${maxChars} characters]`;
+}
 function assistantTexts(entry) {
   if (!entry || typeof entry !== "object") return [];
   const rec = entry;
@@ -9219,10 +9434,10 @@ function parseSkillSearchOutput(raw, { limit = DEFAULT_LIMIT } = {}) {
   }
   return found;
 }
-async function searchSkills(query, { limit = DEFAULT_LIMIT, owner, spawn: spawn3 = spawnAsync } = {}) {
+async function searchSkills(query, { limit = DEFAULT_LIMIT, owner, spawn: spawn4 = spawnAsync } = {}) {
   const args = ["skills", "find", String(query)];
   if (owner !== void 0) args.push("--owner", String(owner));
-  const result = await spawn3("npx", args, {
+  const result = await spawn4("npx", args, {
     encoding: "utf8",
     timeout: FIND_TIMEOUT_MS,
     stdio: ["ignore", "pipe", "pipe"]
@@ -9236,7 +9451,7 @@ async function searchSkills(query, { limit = DEFAULT_LIMIT, owner, spawn: spawn3
   }
   const entries = parseSkillSearchOutput(raw, { limit });
   if (entries.length === 0) {
-    const retry = await spawn3("npx", args, {
+    const retry = await spawn4("npx", args, {
       encoding: "utf8",
       timeout: FIND_TIMEOUT_MS,
       stdio: ["ignore", "pipe", "pipe"]
@@ -9251,8 +9466,8 @@ async function searchSkills(query, { limit = DEFAULT_LIMIT, owner, spawn: spawn3
 }
 var GITHUB_TIMEOUT_MS = 1e4;
 var ANTHROPIC_SKILLS_REPO = "anthropics/skills";
-async function searchAnthropicCatalog(query, { limit = DEFAULT_LIMIT, spawn: spawn3 = spawnAsync } = {}) {
-  const result = await spawn3(
+async function searchAnthropicCatalog(query, { limit = DEFAULT_LIMIT, spawn: spawn4 = spawnAsync } = {}) {
+  const result = await spawn4(
     "gh",
     ["api", `repos/${ANTHROPIC_SKILLS_REPO}/contents/skills`, "--jq", ".[].name"],
     { encoding: "utf8", timeout: GITHUB_TIMEOUT_MS, stdio: ["ignore", "pipe", "pipe"] }
@@ -9277,10 +9492,10 @@ async function searchAnthropicCatalog(query, { limit = DEFAULT_LIMIT, spawn: spa
     }))
   };
 }
-async function searchGithubSkills(query, { limit = DEFAULT_LIMIT, spawn: spawn3 = spawnAsync } = {}) {
+async function searchGithubSkills(query, { limit = DEFAULT_LIMIT, spawn: spawn4 = spawnAsync } = {}) {
   const terms = String(query).split(/\s+/).filter((term) => term.length > 1).slice(0, 3).map((term) => encodeURIComponent(term)).join("+");
   if (terms === "") return { ok: true, entries: [] };
-  const result = await spawn3(
+  const result = await spawn4(
     "gh",
     ["api", `search/code?q=filename:SKILL.md+${terms}&per_page=${Math.min(limit, 10)}`],
     { encoding: "utf8", timeout: GITHUB_TIMEOUT_MS, stdio: ["ignore", "pipe", "pipe"] }
@@ -9315,14 +9530,14 @@ async function searchGithubSkills(query, { limit = DEFAULT_LIMIT, spawn: spawn3 
 var SKILL_SEARCH_SOURCES = Object.freeze(["anthropic", "skills-sh", "github"]);
 var SEARCH_CACHE = /* @__PURE__ */ new Map();
 var CACHE_TTL_MS = 24 * 60 * 60 * 1e3;
-async function searchSkillSources(query, { limit = DEFAULT_LIMIT, owner, sources = SKILL_SEARCH_SOURCES, spawn: spawn3 = spawnAsync } = {}) {
+async function searchSkillSources(query, { limit = DEFAULT_LIMIT, owner, sources = SKILL_SEARCH_SOURCES, spawn: spawn4 = spawnAsync } = {}) {
   const cacheKey = JSON.stringify({
     query: String(query).toLowerCase().trim(),
     limit,
     owner,
     sources
   });
-  if (spawn3 === spawnAsync && SEARCH_CACHE.has(cacheKey)) {
+  if (spawn4 === spawnAsync && SEARCH_CACHE.has(cacheKey)) {
     const cached = SEARCH_CACHE.get(cacheKey);
     if (Date.now() - cached.timestamp < CACHE_TTL_MS) {
       return cached.result;
@@ -9333,7 +9548,7 @@ async function searchSkillSources(query, { limit = DEFAULT_LIMIT, owner, sources
   const failures = [];
   const settled = await Promise.all(
     sources.map(async (source) => {
-      const result = source === "anthropic" ? await searchAnthropicCatalog(query, { limit: perTier, spawn: spawn3 }) : source === "skills-sh" ? await searchSkills(query, { limit: perTier, owner, spawn: spawn3 }) : source === "github" ? await searchGithubSkills(query, { limit: perTier, spawn: spawn3 }) : { ok: false, error: `unknown source: ${source}` };
+      const result = source === "anthropic" ? await searchAnthropicCatalog(query, { limit: perTier, spawn: spawn4 }) : source === "skills-sh" ? await searchSkills(query, { limit: perTier, owner, spawn: spawn4 }) : source === "github" ? await searchGithubSkills(query, { limit: perTier, spawn: spawn4 }) : { ok: false, error: `unknown source: ${source}` };
       return { source, result };
     })
   );
@@ -9358,7 +9573,7 @@ async function searchSkillSources(query, { limit = DEFAULT_LIMIT, owner, sources
     entries: out.slice(0, limit),
     failures
   };
-  if (spawn3 === spawnAsync && finalResult.ok && failures.length === 0) {
+  if (spawn4 === spawnAsync && finalResult.ok && failures.length === 0) {
     SEARCH_CACHE.set(cacheKey, { timestamp: Date.now(), result: finalResult });
   }
   return finalResult;
@@ -9833,6 +10048,8 @@ async function interruptOrAbortSession(domain, sessionID) {
 
 // src/pantheon/step-runner.ts
 var DEFAULT_WALL_CLOCK_MS = 3e5;
+var MAX_REPORT_CHARS = 1500;
+var MAX_REPORT_ONLY_CHARS = 8e3;
 var VALID_FINISH_STATUS = /* @__PURE__ */ new Set(["complete", "partial", "failed"]);
 function validateStepFinishPayload(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
@@ -10008,10 +10225,17 @@ function buildAtomicStepPrompt(input) {
     ...owned.length > 0 ? [`ownedFiles: ${owned.join(", ")}`] : [],
     ...forbidden.length > 0 ? [`forbiddenFiles: ${forbidden.join(", ")}`] : [],
     "",
-    "Rules:",
-    `1. Operate strictly on the objective above; report mutations with pantheon_step_ledger(action="record_mutation", stepKey="${input.stepKey}", files=[...]).`,
-    `2. Run targeted verification and record via pantheon_step_ledger(action="record_verification", stepKey="${input.stepKey}", command="...", exitCode=0).`,
-    `3. Finish by calling pantheon_step_ledger(action="complete_step", stepKey="${input.stepKey}").`
+    ...input.reportOnly ? [
+      "Rules:",
+      "1. Change no file, and run only commands that read or test.",
+      "2. Your final message is the result, and only that message is delivered: put everything in it.",
+      "3. Do not call `pantheon_step_ledger`; the step closes when you finish."
+    ] : [
+      "Rules:",
+      `1. Operate strictly on the objective above; report mutations with pantheon_step_ledger(action="record_mutation", stepKey="${input.stepKey}", files=[...]).`,
+      `2. Run targeted verification and record via pantheon_step_ledger(action="record_verification", stepKey="${input.stepKey}", command="...", exitCode=0).`,
+      `3. Finish by calling pantheon_step_ledger(action="complete_step", stepKey="${input.stepKey}").`
+    ]
   ];
   if (owned.length > 0) {
     lines.push(
@@ -10227,6 +10451,7 @@ async function runAtomicStepSubSession(input) {
         objective,
         agent,
         ...input.extraContext !== void 0 ? { extraContext: input.extraContext } : {},
+        ...input.reportOnly ? { reportOnly: true } : {},
         ...input.ownedFiles !== void 0 ? { ownedFiles: input.ownedFiles } : {},
         ...input.forbiddenFiles !== void 0 ? { forbiddenFiles: input.forbiddenFiles } : {},
         traceparent: traceContext.traceparent
@@ -10235,7 +10460,7 @@ async function runAtomicStepSubSession(input) {
         `stepKey: ${stepKey}`,
         `traceparent: ${traceContext.traceparent}`,
         `objective: ${objective}`,
-        `Finish verification via pantheon_step_ledger(action="record_verification") and complete via pantheon_step_ledger(action="complete_step", stepKey="${stepKey}").`
+        input.reportOnly ? "Write the complete result now, as your final message." : `Finish verification via pantheon_step_ledger(action="record_verification") and complete via pantheon_step_ledger(action="complete_step", stepKey="${stepKey}").`
       ].join("\n");
       const remainingMs = Math.max(1, wallClockMs - (Date.now() - startedAt));
       const runTurn = async () => {
@@ -10279,6 +10504,12 @@ async function runAtomicStepSubSession(input) {
       if (isTerminal) {
         break;
       }
+      if (input.reportOnly) {
+        const written = await readSessionTranscript(sessionDomain, activeSessionId).catch(
+          () => void 0
+        );
+        if (finalReport(written, 1) !== void 0) break;
+      }
       const postTurnElapsed = Date.now() - startedAt;
       if (postTurnElapsed > wallClockMs) {
         haltedReason = "wall_clock_exceeded";
@@ -10293,6 +10524,11 @@ async function runAtomicStepSubSession(input) {
     } catch {
     }
     const tokenUsage = extractSessionTokenUsage(rawMessages);
+    const report = finalReport(
+      rawMessages,
+      input.reportOnly ? MAX_REPORT_ONLY_CHARS : MAX_REPORT_CHARS
+    );
+    const reportField = report === void 0 || input.parentSessionID ? {} : { report };
     persistStepTokenUsage(ledgerRoot, stepKey, tokenUsage);
     tokensPersisted = true;
     if (haltedReason !== void 0) {
@@ -10311,10 +10547,20 @@ async function runAtomicStepSubSession(input) {
         ...tokenUsage?.input !== void 0 ? { tokensIn: tokenUsage.input } : {},
         ...tokenUsage?.output !== void 0 ? { tokensOut: tokenUsage.output } : {},
         ...latest2?.state !== void 0 ? { stepState: latest2.state } : {},
+        ...reportField,
         ...haltError !== void 0 ? { error: haltError } : {}
       };
     }
     const finishPayload = rawMessages === void 0 ? void 0 : extractFinishPayloadFromMessages(rawMessages);
+    if (input.reportOnly && report !== void 0) {
+      updateStepLedger(ledgerRoot, (ledger) => {
+        const entry = ledger.steps[stepKey];
+        if (entry && entry.state !== "done") {
+          entry.state = "done";
+          entry.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        }
+      });
+    }
     const latest = readStepLedger(ledgerRoot).steps[stepKey];
     const payloadMissingError = input.requireFinishPayload === true && finishPayload === void 0 ? "missing valid step finish payload" : void 0;
     const ok2 = latest?.state === "done" && payloadMissingError === void 0;
@@ -10333,6 +10579,7 @@ async function runAtomicStepSubSession(input) {
       ...latest?.state !== void 0 ? { stepState: latest.state } : {},
       ...latest?.receiptId !== void 0 ? { receiptId: latest.receiptId } : {},
       ...finishPayload !== void 0 ? { finishPayload } : {},
+      ...reportField,
       ...payloadMissingError !== void 0 ? { error: payloadMissingError } : {}
     };
   } catch (err) {
@@ -10404,6 +10651,22 @@ var EPHEMERAL_ARCHETYPES = Object.freeze(
       baseAgent: "iris",
       readOnly: false,
       description: "Memory-bank consolidation, deduplication, and archival."
+    },
+    challenger: {
+      role: "challenger",
+      baseAgent: "themis",
+      readOnly: true,
+      sharedTree: true,
+      description: "Tries to prove a risky plan or change wrong before it is built or merged.",
+      brief: "Try to prove it wrong. Return at most 3 objections, worst first, each with its evidence (file:line, or a command and its output) and the smallest change that answers it. No evidence, no objection: do not list style, taste or a doubt you did not check. End with STANDS or CHANGE FIRST. Do not call `pantheon_review_verdict`."
+    },
+    tracer: {
+      role: "tracer",
+      baseAgent: "themis",
+      readOnly: true,
+      sharedTree: true,
+      description: "Finds the cause of a failure that survived repairs, without fixing it.",
+      brief: "Find the cause; fix nothing. Reproduce the failure, name 2 or 3 competing causes, and run the check that rules each one out. Return the cause that survived with its file:line and the evidence, the test that should fail because of it, and why the earlier repairs missed it. If none survived, say what is still unknown. Do not call `pantheon_review_verdict`."
     }
   }
 );
@@ -10580,7 +10843,7 @@ async function spawnEphemeralWorker(input) {
   const archetype = resolveEphemeralArchetype(rawRole);
   const role = archetype?.role ?? rawRole;
   const effectiveReadOnly = input.readOnly ?? archetype?.readOnly ?? false;
-  const defaultBase = input.readOnly !== void 0 ? input.readOnly ? "apollo" : "brontes" : archetype?.baseAgent ?? (effectiveReadOnly ? "apollo" : "brontes");
+  const defaultBase = input.readOnly !== void 0 && input.readOnly !== archetype?.readOnly ? input.readOnly ? "apollo" : "brontes" : archetype?.baseAgent ?? (effectiveReadOnly ? "apollo" : "brontes");
   const baseAgent = typeof input.baseAgent === "string" && input.baseAgent.trim() ? canonicalAgentName(input.baseAgent.trim().replace(/^@/, "").toLowerCase()) : defaultBase;
   const failEarly = (error) => ({
     ok: false,
@@ -10646,8 +10909,11 @@ async function spawnEphemeralWorker(input) {
   let tokensOut;
   let verification;
   let runError;
+  let report;
+  const reportOnly = enforceReadOnly || effectiveReadOnly && NON_EDIT_AGENTS.has(baseAgent);
   try {
-    if (input.isolateWorktree !== false && existsSync13(join15(sharedRoot, ".git"))) {
+    const isolate2 = input.isolateWorktree ?? archetype?.sharedTree !== true;
+    if (isolate2 && existsSync13(join15(sharedRoot, ".git"))) {
       const candidateDir = resolvePantheonWorktreePath(
         sharedRoot,
         `eph-${input.stepKey}-${Date.now()}`
@@ -10707,6 +10973,7 @@ async function spawnEphemeralWorker(input) {
       `baseAgent: ${baseAgent}`,
       `readOnly: ${effectiveReadOnly}`,
       ...archetype ? [`archetype: ${archetype.description}`] : [],
+      ...archetype?.brief ? [archetype.brief] : [],
       ...projectAgent ? [`projectAgent: ${projectAgent.path}`] : [],
       ...sortedSkillLines.length > 0 ? ["", "Skills:", SKILL_PATH_HINT, ...sortedSkillLines] : [],
       ...input.extraContext?.trim() ? ["", input.extraContext.trim()] : [],
@@ -10724,6 +10991,7 @@ async function spawnEphemeralWorker(input) {
       cleanupSession: true,
       ...worktreeDir !== void 0 ? { sessionDirectory: worktreeDir } : {},
       extraContext: contextLines.join("\n"),
+      ...reportOnly ? { reportOnly: true } : {},
       ...input.parentSessionID !== void 0 ? { parentSessionID: input.parentSessionID } : {},
       maxTurns: input.maxTurns ?? DEFAULT_EPHEMERAL_MAX_TURNS,
       wallClockMs: input.wallClockMs ?? DEFAULT_WALL_CLOCK_MS,
@@ -10740,6 +11008,7 @@ async function spawnEphemeralWorker(input) {
     costUsd = runRes.costUsd;
     tokensIn = runRes.tokensIn;
     tokensOut = runRes.tokensOut;
+    report = runRes.report;
     if (!runRes.ok && runRes.error) {
       runError = runRes.error;
     }
@@ -10881,6 +11150,7 @@ async function spawnEphemeralWorker(input) {
     ...costUsd !== void 0 ? { costUsd } : {},
     ...tokensIn !== void 0 ? { tokensIn } : {},
     ...tokensOut !== void 0 ? { tokensOut } : {},
+    ...report !== void 0 ? { report } : {},
     ...verification !== void 0 ? { verification } : {},
     ...runError !== void 0 ? { error: runError } : {}
   };
@@ -11142,7 +11412,7 @@ function createExecutionReceipt(input) {
 }
 
 // src/pantheon/observed-commands.ts
-var MAX_COMMANDS = 500;
+var MAX_COMMANDS2 = 500;
 var observed = [];
 function commandKey(command) {
   const flat = command.replace(/\s+/g, " ").trim();
@@ -11166,7 +11436,7 @@ function observeShellResult(event, now = Date.now()) {
     ...typeof call.agent === "string" ? { agent: call.agent } : {},
     at: now
   });
-  if (observed.length > MAX_COMMANDS) observed.splice(0, observed.length - MAX_COMMANDS);
+  if (observed.length > MAX_COMMANDS2) observed.splice(0, observed.length - MAX_COMMANDS2);
 }
 function findObservedCommand(command, sessionID) {
   const key = commandKey(command);
@@ -18756,7 +19026,7 @@ async function autoRollbackStep(cwd, step, baselineTree, force) {
 function createStepLedgerTool(fallbackDir, sessionDomain) {
   return {
     name: "pantheon_step_ledger",
-    description: "Manage atomic Step-Ledger execution contracts with hard verification gates, Git checkpoints, bugfix reproduction tracking, and isolated sub-session step runner. Lifecycle: init_step | execute_step -> [record_reproduction] -> record_mutation -> record_verification -> complete_step | rollback_step | unblock_step | status. Ephemeral handoff: spawn_ephemeral -> verify_ephemeral -> merge_ephemeral (preview mints a single-use MERGE- token; apply squashes it unstaged, or discard deletes the branch).",
+    description: "Manage atomic Step-Ledger execution contracts with hard verification gates, Git checkpoints, bugfix reproduction tracking, and isolated sub-session step runner. Lifecycle: init_step | execute_step -> [record_reproduction] -> record_mutation -> record_verification -> complete_step | rollback_step | unblock_step | status. Ephemeral handoff: spawn_ephemeral -> verify_ephemeral -> merge_ephemeral (preview mints a single-use MERGE- token; apply squashes it unstaged and repeats the recorded checks, undoing the merge when one fails, or discard deletes the branch).",
     input: {
       type: "object",
       additionalProperties: false,
@@ -18789,7 +19059,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
         agent: { type: "string", description: "Assigned specialist agent" },
         role: {
           type: "string",
-          description: "Dynamic ephemeral worker role slug (for spawn_ephemeral)"
+          description: "Worker role slug for spawn_ephemeral. Built in: `challenger` tries to prove a risky plan or change wrong, `tracer` finds the cause of a failure that survived repairs; both change nothing and answer with a report."
         },
         baseAgent: {
           type: "string",
@@ -18806,7 +19076,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
         },
         isolateWorktree: {
           type: "boolean",
-          description: "Create disposable sibling git worktree for spawn_ephemeral (default true)"
+          description: "Create disposable sibling git worktree for spawn_ephemeral (default true; challenger and tracer work in the project itself)"
         },
         keepWorktree: {
           type: "boolean",
@@ -18931,6 +19201,10 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
           type: "boolean",
           description: "merge_ephemeral apply: land a branch without an approved review. Only when the user asked for it; recorded on the step."
         },
+        allowFailedCheck: {
+          type: "boolean",
+          description: "merge_ephemeral apply: keep the merge although its checks failed. Only when the user asked for it; recorded on the step."
+        },
         commit: {
           type: "boolean",
           description: "merge_ephemeral apply: commit the squash instead of leaving it unstaged (default false, review-first)"
@@ -19004,6 +19278,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             ...typeof input.allowDirty === "boolean" ? { allowDirty: input.allowDirty } : {},
             ...typeof input.commit === "boolean" ? { commit: input.commit } : {},
             ...input.allowUnreviewed === true ? { allowUnreviewed: true } : {},
+            ...input.allowFailedCheck === true ? { allowFailedCheck: true } : {},
             ...typeof input.cascade === "boolean" ? { cascade: input.cascade } : {},
             ...callerSidMerge ? { sessionID: callerSidMerge } : {}
           });
@@ -25694,7 +25969,7 @@ function createReadEnhancer() {
 }
 
 // src/pantheon/lsp-diagnostics.ts
-import { execFile as execFile6, spawn } from "node:child_process";
+import { execFile as execFile6, spawn as spawn2 } from "node:child_process";
 import { createHash as createHash12 } from "node:crypto";
 import { existsSync as existsSync25, mkdirSync as mkdirSync15, readFileSync as readFileSync24 } from "node:fs";
 import { createConnection } from "node:net";
@@ -25935,7 +26210,7 @@ async function queryStdioLspDiagnostics(filePath, options) {
   return new Promise((resolvePromise) => {
     let settled = false;
     let buf = Buffer.alloc(0);
-    const child = spawn(bin, args, {
+    const child = spawn2(bin, args, {
       cwd: options.cwd,
       stdio: ["pipe", "pipe", "ignore"],
       windowsHide: true
@@ -31764,6 +32039,162 @@ function createJ3EscalationObserver(options) {
   };
 }
 
+// src/pantheon/model-failover.ts
+var SPENT_RE = /quota|billing|credit|payment|balance|spending.?limit|usage.?limit|(?:weekly|monthly|daily|5-hour) limit|budget|allowance|unauthori[sz]ed|invalid.{0,12}api.?key|no auth/i;
+var BUSY_RE = /rate.?limit|too many requests|overloaded|concurrency|queue is full/i;
+var GONE_RE = /model.{0,60}(?:not found|not available|unavailable|not supported|does not exist|no longer|deprecated)|unknown model|unsupported model|end of life/i;
+var DOWN_RE = /timed? ?out|fetch failed|socket hang up|econn|enotfound|eai_again|bad gateway|service unavailable|internal server error|cannot connect/i;
+function failureKind(error) {
+  const type = error.type ?? "";
+  const message = error.message ?? "";
+  const status = error.status;
+  if (/content.?filter|context|abort|interrupt/i.test(type)) return void 0;
+  if (GONE_RE.test(message) && status !== 429) return "gone";
+  if (/quota|auth|budget|(?:go|free|chatgpt[\w-]*)-limit/i.test(type)) return "spent";
+  if (status === 401 || status === 402 || status === 403) return "spent";
+  if (status === 429 || /rate-limit/i.test(type)) return SPENT_RE.test(message) ? "spent" : "busy";
+  if (status !== void 0 && status >= 400 && status < 500 && status !== 408) {
+    return SPENT_RE.test(message) && /quota|credit|billing|balance/i.test(message) ? "spent" : void 0;
+  }
+  if (BUSY_RE.test(message)) return "busy";
+  if (status !== void 0 && status >= 500 || status === 408) return "down";
+  if (/transport|timeout|internal/i.test(type) || DOWN_RE.test(message)) return "down";
+  return void 0;
+}
+var PATIENCE = 2;
+var LONGEST_WAIT_MS = 3e4;
+var REST_MS = 30 * 6e4;
+var SWITCH_DELAY_MS = 250;
+var MAX_SESSIONS2 = 256;
+var keyOf = (model) => `${model.providerID}/${model.id}`;
+var same = (a, b) => keyOf(a) === keyOf(b);
+function parseReserve(raw) {
+  const entry = typeof raw === "string" ? { model: raw } : raw;
+  const ref = entry?.model;
+  if (!validateModelRef(ref)) return void 0;
+  const slash = ref.indexOf("/");
+  const variant = entry?.variant;
+  return {
+    providerID: ref.slice(0, slash),
+    id: ref.slice(slash + 1),
+    ...typeof variant === "string" && variant ? { variant } : {}
+  };
+}
+function resolveReserveModels(options) {
+  const raw = options?.fallback_models;
+  if (raw === void 0 || raw === null) return { reserves: void 0, invalid: [] };
+  const lists = Array.isArray(raw) ? { "*": raw } : typeof raw === "object" ? raw : { "*": [raw] };
+  const invalid = [];
+  const reserves = {};
+  for (const [agent, list] of Object.entries(lists)) {
+    const id = agent === "*" ? agent : canonicalAgentName(agent);
+    const models = [];
+    for (const item of Array.isArray(list) ? list : [list]) {
+      const model = parseReserve(item);
+      if (model) models.push(model);
+      else invalid.push(`${agent}: ${JSON.stringify(item)}`);
+    }
+    reserves[id] = models;
+  }
+  return {
+    reserves: Object.values(reserves).some((list) => list.length > 0) ? reserves : void 0,
+    invalid
+  };
+}
+function createModelFailover(options) {
+  const now = options.now ?? Date.now;
+  const descents = /* @__PURE__ */ new Map();
+  const resting = /* @__PURE__ */ new Map();
+  const isResting = (key) => (resting.get(key) ?? 0) > now();
+  const reservesOf = (agent) => {
+    const id = canonicalAgentName((agent ?? "").toLowerCase());
+    return options.reserves[id] ?? options.reserves["*"] ?? [];
+  };
+  return {
+    /** `retry` hook. Leaves the host's decision alone unless it switched the model. */
+    async onRetry(event) {
+      const reserves = reservesOf(event.agent);
+      if (reserves.length === 0) return;
+      const kind = failureKind(event.error);
+      if (!kind) return;
+      const wait = event.error.retryAfterMs ?? (event.decision.retry ? event.decision.delay : 0);
+      const mayPass = (kind === "busy" || kind === "down") && event.decision.retry;
+      if (mayPass && event.attempt <= PATIENCE && wait <= LONGEST_WAIT_MS) return;
+      resting.set(kind === "spent" ? event.model.providerID : keyOf(event.model), now() + REST_MS);
+      const known = descents.get(event.sessionID);
+      const descent = known && same(known.current, event.model) ? known : { original: event.model, current: event.model, tried: /* @__PURE__ */ new Set(), switchedAt: 0 };
+      descent.tried.add(keyOf(event.model));
+      const available = await options.availableModels?.().catch(() => void 0);
+      const untried = reserves.filter(
+        (model) => !descent.tried.has(keyOf(model)) && (!available || available.some((candidate) => same(candidate, model)))
+      );
+      const next = untried.find((model) => !isResting(keyOf(model)) && !isResting(model.providerID)) ?? untried[0];
+      if (!next) return;
+      try {
+        await options.switchModel({ sessionID: event.sessionID, model: next });
+      } catch {
+        descent.tried.add(keyOf(next));
+        return;
+      }
+      const from = event.model;
+      descent.current = next;
+      descent.switchedAt = now();
+      descents.delete(event.sessionID);
+      descents.set(event.sessionID, descent);
+      if (descents.size > MAX_SESSIONS2) {
+        const oldest = descents.keys().next().value;
+        if (oldest !== void 0) descents.delete(oldest);
+      }
+      event.decision = { retry: true, delay: SWITCH_DELAY_MS };
+      options.onSwitch?.({
+        sessionID: event.sessionID,
+        agent: canonicalAgentName(event.agent ?? ""),
+        from,
+        to: next,
+        reason: kind
+      });
+    },
+    /** After a turn that worked: go back to the first model once it has rested. */
+    async onSuccess(sessionID) {
+      const descent = descents.get(sessionID);
+      if (!descent) return;
+      descent.tried.clear();
+      if (now() - descent.switchedAt < REST_MS) return;
+      if (isResting(keyOf(descent.original)) || isResting(descent.original.providerID)) return;
+      descents.delete(sessionID);
+      try {
+        const current = await options.currentModel?.(sessionID);
+        if (!current || !same(current, descent.current)) return;
+        await options.switchModel({ sessionID, model: descent.original });
+      } catch {
+        return;
+      }
+      options.onSwitch?.({
+        sessionID,
+        agent: "",
+        from: descent.current,
+        to: descent.original,
+        reason: "busy",
+        restored: true
+      });
+    },
+    forget(sessionID) {
+      descents.delete(sessionID);
+    }
+  };
+}
+function describeSwitch(change) {
+  const to = keyOf(change.to);
+  if (change.restored) return `Back on ${to}.`;
+  const why = {
+    spent: "is out of quota or refused the account",
+    busy: "keeps asking to wait",
+    down: "is not answering",
+    gone: "does not serve this model"
+  }[change.reason];
+  return `${change.agent ? `@${change.agent}` : "The session"} went on with ${to}, because ${keyOf(change.from)} ${why}.`;
+}
+
 // src/pantheon/native-vision.ts
 import { lookup as dnsLookup } from "node:dns/promises";
 import { existsSync as existsSync30 } from "node:fs";
@@ -33077,7 +33508,7 @@ function rolePermissionRules(id, permission) {
 import { randomUUID as randomUUID9 } from "node:crypto";
 
 // src/plugins/hook-runner.ts
-import { spawn as spawn2 } from "node:child_process";
+import { spawn as spawn3 } from "node:child_process";
 import path4 from "node:path";
 import { fileURLToPath as fileURLToPath6 } from "node:url";
 var HOOK_TIMEOUT_MS = 15e3;
@@ -33139,7 +33570,7 @@ function runHook(script, payload, opts = {}) {
     };
     let child;
     try {
-      child = spawn2(scriptPath, [], spawnOpts);
+      child = spawn3(scriptPath, [], spawnOpts);
     } catch (err) {
       settle({
         code: 1,
@@ -39888,6 +40319,7 @@ function resolveControlMode(optionMode, context) {
   if (rec.controlMode === "external") return "external";
   return "autonomous";
 }
+var CAP_EXHAUSTED_NEXT_STEP = "No automatic repair is left. Return this to your caller as a decision for the user: what keeps failing, what was tried, and the options.";
 function didSyntheticConfirmStart(value) {
   if (!value || typeof value !== "object") return false;
   const rec = value;
@@ -39920,6 +40352,8 @@ function buildPayloadFromRecord(record3, extra) {
     syntheticTriggered,
     ...record3.syntheticSessionID ? { syntheticSessionID: record3.syntheticSessionID } : {},
     ...record3.remediationAttempt > 0 ? { remediationAttempt: record3.remediationAttempt, maxRemediations: MAX_AUTO_REMEDIATIONS } : {},
+    ...record3.handover ? { handover: true } : {},
+    ...record3.state === "cap_exhausted" ? { nextStep: CAP_EXHAUSTED_NEXT_STEP } : {},
     ...extra?.replayed ? { replayed: true } : {},
     ...extra?.strategy ? { strategy: extra.strategy } : {}
   };
@@ -39963,8 +40397,24 @@ function formatRemediationPrompt(params) {
   lines.push("Remediate the blocking issues above and re-run targeted verification.");
   return lines.join("\n");
 }
+function formatHandoverPrompt(params) {
+  const findings = params.findings.map(
+    (f) => `- [${f.severity}]${f.file ? ` (${f.file}${f.line ? `:${f.line}` : ""})` : ""} ${f.message}`
+  );
+  return [
+    "[THEMIS REVIEW BLOCK \u2014 CHANGE OF HANDS]",
+    `@${params.targetAgent} had ${MAX_AUTO_REMEDIATIONS} repairs refused. Do not send this work back to it or to its session.`,
+    '1. Find the cause first: `pantheon_step_ledger(action="spawn_ephemeral", role="tracer")` with the refusals below.',
+    "2. Give the traced cause to a worker with no history here: another specialist if the cause is in its domain, otherwise a new session of the same one.",
+    "3. Send the result to @themis. If it is refused again, stop and ask the user.",
+    "Refused so far:",
+    ...params.refusals.map((summary) => `- ${summary}`),
+    ...findings.length > 0 ? ["Open findings:", ...findings] : []
+  ].join("\n");
+}
 function createReviewVerdictTool(sessionDomain, options) {
-  const remediationCounts = /* @__PURE__ */ new Map();
+  const refusals = /* @__PURE__ */ new Map();
+  const handedOver = /* @__PURE__ */ new Set();
   const attemptStore = options?.attemptStore ?? createInMemoryReviewAttemptStore();
   const now = options?.now ?? (() => Date.now());
   return {
@@ -40165,41 +40615,47 @@ function createReviewVerdictTool(sessionDomain, options) {
         updatedAt: timestamp
       };
       attemptStore.set(record3);
+      let rootSessionID = sessionID ?? "";
+      if (controlMode === "autonomous" && sessionID && typeof sessionDomain?.get === "function") {
+        const info = await sessionDomain.get({ sessionID }).catch(() => void 0);
+        if (typeof info?.parentID === "string" && info.parentID.trim()) {
+          rootSessionID = info.parentID.trim();
+        }
+      }
+      const workKey = `${rootSessionID}:${stepKey ? `step:${stepKey}` : targetAgent}`;
       if (verdict === "BLOCK" && controlMode === "autonomous" && sessionID) {
         if (typeof sessionDomain?.synthetic === "function") {
-          const key = `${sessionID}:${targetAgent}`;
-          const prev = remediationCounts.get(key) ?? 0;
-          if (prev >= MAX_AUTO_REMEDIATIONS) {
+          const prior = refusals.get(workKey) ?? [];
+          const prev = prior.length;
+          const handover = prev === MAX_AUTO_REMEDIATIONS;
+          if (prev > MAX_AUTO_REMEDIATIONS || !stepKey && handedOver.has(rootSessionID)) {
             record3 = { ...record3, state: "cap_exhausted", updatedAt: now() };
             attemptStore.set(record3);
           } else {
             const remediationAttempt = prev + 1;
-            remediationCounts.set(key, remediationAttempt);
+            const history = [...prior, summary];
+            refusals.set(workKey, history);
+            if (handover && !stepKey) handedOver.add(rootSessionID);
             record3 = {
               ...record3,
               state: "fix_requested",
               fixRequested: true,
               remediationAttempt,
+              ...handover ? { handover: true } : {},
               updatedAt: now()
             };
             attemptStore.set(record3);
-            const text2 = formatRemediationPrompt({ verdict, summary, targetAgent, findings });
+            const text2 = handover ? formatHandoverPrompt({ targetAgent, refusals: history, findings }) : formatRemediationPrompt({ verdict, summary, targetAgent, findings });
             try {
-              let dispatchSid = sessionID;
-              if (typeof sessionDomain.get === "function") {
-                const info = await sessionDomain.get({ sessionID }).catch(() => void 0);
-                if (typeof info?.parentID === "string" && info.parentID.trim()) {
-                  dispatchSid = info.parentID.trim();
-                }
-              }
+              const dispatchSid = rootSessionID;
               if (dispatchSid === sessionID && typeof sessionDomain.switchAgent === "function") {
-                await sessionDomain.switchAgent({ sessionID: dispatchSid, agent: targetAgent }).catch(() => {
+                await sessionDomain.switchAgent({ sessionID: dispatchSid, agent: handover ? "zeus" : targetAgent }).catch(() => {
                 });
               }
               const syntheticResult = await sessionDomain.synthetic({
                 sessionID: dispatchSid,
                 text: text2,
-                description: `Themis BLOCK remediation -> @${targetAgent}`,
+                description: handover ? `Themis BLOCK: change of hands from @${targetAgent}` : `Themis BLOCK remediation -> @${targetAgent}`,
                 metadata: { targetAgent, verdict, remediationAttempt, attemptId, reviewId },
                 resume: true
               });
@@ -40226,7 +40682,8 @@ function createReviewVerdictTool(sessionDomain, options) {
           }
         }
       } else if (verdict !== "BLOCK" && canApprove === true && sessionID) {
-        remediationCounts.delete(`${sessionID}:${targetAgent}`);
+        refusals.delete(workKey);
+        if (!stepKey) handedOver.delete(rootSessionID);
       }
       getSharedBus().emit("review:verdict", {
         verdict,
@@ -41924,6 +42381,7 @@ function observeWorkerEvent(event) {
       return;
     }
     case "session.execution.succeeded":
+      for (const failover of modelFailovers) void failover.onSuccess(sessionID);
       endWorkerSession(sessionID, false);
       return;
     case "session.execution.failed":
@@ -41932,6 +42390,7 @@ function observeWorkerEvent(event) {
       return;
     case "session.deleted":
       endWorkerSession(sessionID, true);
+      for (const failover of modelFailovers) failover.forget(sessionID);
       forgetMission(sessionID);
       return;
     default:
@@ -42088,6 +42547,54 @@ function limitChildRequest(event, parentOf) {
     }
   );
 }
+var modelFailovers = /* @__PURE__ */ new Set();
+async function registerModelFailover(context, session, lifecycle) {
+  const { reserves, invalid } = resolveReserveModels(context.options);
+  const tell = (tag, text2) => {
+    void appendBoardMessage(activeHostWorkspaceDir ?? process.cwd(), {
+      channel: "team",
+      threadId: "models",
+      from: "watchdog",
+      to: ["zeus"],
+      tag,
+      body: `[${tag}] ${text2}`
+    }).catch(() => {
+    });
+  };
+  if (invalid.length > 0) {
+    tell("alert", `fallback_models ignored ${invalid.join(", ")}: write "provider/model".`);
+  }
+  if (!reserves) return;
+  const { hook, switchModel } = session ?? {};
+  if (!session || typeof hook !== "function" || typeof switchModel !== "function") {
+    markUnsupported("model-failover");
+    return;
+  }
+  const failover = createModelFailover({
+    reserves,
+    switchModel: (input) => switchModel.call(session, input),
+    currentModel: async (sessionID) => {
+      const info = await session.get?.({ sessionID });
+      return info?.model ?? info?.data?.model;
+    },
+    availableModels: async () => {
+      const catalog = await readHostModelCatalog(context);
+      return catalog && catalog.length > 0 ? catalog.filter((model) => model.enabled !== false) : void 0;
+    },
+    onSwitch: (change) => tell(change.restored ? "note" : "alert", describeSwitch(change))
+  });
+  try {
+    const registration = await hook.call(session, "retry", async (event) => {
+      if (lifecycle?.isDisposed()) return;
+      await failover.onRetry(event);
+    });
+    lifecycle?.trackRegistration(registration);
+    modelFailovers.add(failover);
+    lifecycle?.trackCleanup(() => modelFailovers.delete(failover));
+  } catch {
+    markUnsupported("model-failover");
+  }
+}
 async function registerV2SessionHooks(context, lifecycle) {
   warnContextPrunerConfigOnce(context.options);
   const host = hostDomains(context);
@@ -42097,6 +42604,7 @@ async function registerV2SessionHooks(context, lifecycle) {
   }
   const prunerConfig = resolveContextPrunerConfig(context.options);
   let registered = false;
+  await registerModelFailover(context, sessionCtx, lifecycle);
   try {
     const parentOf = createParentSessionLookup(sessionCtx);
     const contextReg = await sessionCtx.hook("context", (event) => {

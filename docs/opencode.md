@@ -212,6 +212,14 @@ is the only supported way to land that branch:
   with `review_required` when the branch was never reviewed, was blocked, or
   changed after the review. `allowUnreviewed: true` skips this when the user asks
   for it, and the step keeps `ephemeral.mergedUnreviewed: true`.
+- **The checks run again on the merged files.** `apply` repeats the verification command
+  the step recorded, plus those of the slices already merged on the same base, for up to
+  2 minutes in total. When one fails the merge is undone before any commit, the branch
+  stays, and `check_failed` carries the command and the end of its output. Only a plain
+  call to a known test, lint or type runner is repeated; anything else, a tool that is
+  not installed or a run that takes too long is reported in `check` and undoes nothing.
+  `PANTHEON_MERGE_CHECK` turns this off or names the one command to run, and
+  `allowFailedCheck: true` keeps a failing merge when the user asks for it.
 - **Preview never touches your checkout.** The trial merge runs through
   `git merge-tree --write-tree --name-only` (git ≥ 2.38); older git merges inside
   a disposable worktree at
@@ -448,6 +456,37 @@ The same object takes `read_tags`. `hashline_edit` needs a short ref on every li
 `read` result, and those refs make a file about 16% longer for the model. With `auto`
 (the default) they appear in a session from its first `hashline_edit` call on; `always`
 adds them to every read, and `off` never does.
+
+### Reserve models
+
+`fallback_models`, in the same object, lists the models a session may go on with when its
+own fails. It is off until you write it, because another model is another bill.
+
+```json
+{
+  "package": "pantheon-opencode",
+  "options": {
+    "fallback_models": {
+      "zeus": ["provider-b/large", { "model": "provider-c/large", "variant": "high" }],
+      "iris": [],
+      "*": ["provider-b/small"]
+    }
+  }
+}
+```
+
+The names above are examples. A plain list serves every agent; `*` serves the agents without a list, and an
+empty list leaves that agent without a reserve.
+
+- **When it switches:** at once when the provider is out of quota, refuses the account or
+  asks for a wait over 30 seconds, and after one more try when it is busy or down. An
+  invalid request, a full context or a content filter never switches the model.
+- **Which one:** the first of your list that OpenCode can call now, leaving providers that
+  just failed for last. When none is left, OpenCode's own retry decides as before.
+- **What you see:** OpenCode marks the change in the conversation, and the Team board gets
+  an alert with the reason. `PANTHEON_MAX_MISSION_COST_USD` still applies.
+- **Going back:** after 30 minutes the session returns to its first model at the end of a
+  turn that worked, unless you picked another one meanwhile.
 
 Memory retrieval
 uses the `pantheon-memory` MCP only when an agent explicitly calls

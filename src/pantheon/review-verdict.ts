@@ -8,7 +8,10 @@
  * Resumption control modes:
  * - `'autonomous'` (default): Pantheon dispatches a bounded
  *   `ctx.session.synthetic` remediation turn when `verdict === 'BLOCK'`
- *   (hard-capped at `MAX_AUTO_REMEDIATIONS` per session+agent).
+ *   (hard-capped at `MAX_AUTO_REMEDIATIONS` per piece of work). When both
+ *   repairs are refused, one last turn changes hands: the cause is traced and
+ *   the work goes to a worker that has not touched it. A refusal after that
+ *   ends in `cap_exhausted`, for the user to decide.
  * - `'external'`: an external orchestrator owns resumption; `BLOCK` records
  *   and returns the structured verdict and findings WITHOUT calling
  *   `switchAgent` or `synthetic`.
@@ -89,6 +92,8 @@ export interface ReviewAttemptRecord {
   readonly syntheticSessionID?: string
   readonly executorId?: string
   readonly remediationAttempt: number
+  /** Set on the turn that takes the work away from an agent with two refused repairs. */
+  readonly handover?: true
   readonly createdAt: number
   readonly updatedAt: number
 }
@@ -128,7 +133,7 @@ export interface ReconcileAttemptResult {
   readonly error?: string
 }
 
-/** Hard bound on auto-remediation synthetic turns per session+agent (lens layer must not add turns). */
+/** Repairs the same agent gets before the work changes hands (lens layer must not add turns). */
 export const MAX_AUTO_REMEDIATIONS = 2
 
 /**
@@ -367,6 +372,10 @@ function resolveControlMode(
   return 'autonomous'
 }
 
+const CAP_EXHAUSTED_NEXT_STEP =
+  'No automatic repair is left. Return this to your caller as a decision for the user: ' +
+  'what keeps failing, what was tried, and the options.'
+
 function didSyntheticConfirmStart(value: unknown): boolean {
   if (!value || typeof value !== 'object') return false
   const rec = value as Record<string, unknown>
@@ -411,6 +420,8 @@ function buildPayloadFromRecord(
     ...(record.remediationAttempt > 0
       ? { remediationAttempt: record.remediationAttempt, maxRemediations: MAX_AUTO_REMEDIATIONS }
       : {}),
+    ...(record.handover ? { handover: true } : {}),
+    ...(record.state === 'cap_exhausted' ? { nextStep: CAP_EXHAUSTED_NEXT_STEP } : {}),
     ...(extra?.replayed ? { replayed: true } : {}),
     ...(extra?.strategy ? { strategy: extra.strategy } : {}),
   }
@@ -472,11 +483,36 @@ export function formatRemediationPrompt(params: {
   return lines.join('\n')
 }
 
+/** Prompt of the turn that takes refused work away from the agent that wrote it. */
+export function formatHandoverPrompt(params: {
+  targetAgent: string
+  refusals: readonly string[]
+  findings: readonly ReviewFinding[]
+}): string {
+  const findings = params.findings.map(
+    (f) =>
+      `- [${f.severity}]${f.file ? ` (${f.file}${f.line ? `:${f.line}` : ''})` : ''} ${f.message}`,
+  )
+  return [
+    '[THEMIS REVIEW BLOCK — CHANGE OF HANDS]',
+    `@${params.targetAgent} had ${MAX_AUTO_REMEDIATIONS} repairs refused. Do not send this work back to it or to its session.`,
+    '1. Find the cause first: `pantheon_step_ledger(action="spawn_ephemeral", role="tracer")` with the refusals below.',
+    '2. Give the traced cause to a worker with no history here: another specialist if the cause is in its domain, otherwise a new session of the same one.',
+    '3. Send the result to @themis. If it is refused again, stop and ask the user.',
+    'Refused so far:',
+    ...params.refusals.map((summary) => `- ${summary}`),
+    ...(findings.length > 0 ? ['Open findings:', ...findings] : []),
+  ].join('\n')
+}
+
 export function createReviewVerdictTool(
   sessionDomain?: ReviewSyntheticSessionDomain,
   options?: ReviewVerdictToolOptions,
 ): PantheonToolDef {
-  const remediationCounts = new Map<string, number>()
+  // Refusals of one piece of work, counted in the session that dispatches the repair:
+  // every review opens a new Themis child, so its own session id would never repeat.
+  const refusals = new Map<string, string[]>()
+  const handedOver = new Set<string>()
   const attemptStore = options?.attemptStore ?? createInMemoryReviewAttemptStore()
   const now = options?.now ?? (() => Date.now())
 
@@ -748,16 +784,31 @@ export function createReviewVerdictTool(
       }
       attemptStore.set(record)
 
+      let rootSessionID = sessionID ?? ''
+      if (controlMode === 'autonomous' && sessionID && typeof sessionDomain?.get === 'function') {
+        const info = (await sessionDomain.get({ sessionID }).catch(() => undefined)) as
+          | { parentID?: unknown }
+          | null
+          | undefined
+        if (typeof info?.parentID === 'string' && info.parentID.trim()) {
+          rootSessionID = info.parentID.trim()
+        }
+      }
+      const workKey = `${rootSessionID}:${stepKey ? `step:${stepKey}` : targetAgent}`
+
       if (verdict === 'BLOCK' && controlMode === 'autonomous' && sessionID) {
         if (typeof sessionDomain?.synthetic === 'function') {
-          const key = `${sessionID}:${targetAgent}`
-          const prev = remediationCounts.get(key) ?? 0
-          if (prev >= MAX_AUTO_REMEDIATIONS) {
+          const prior = refusals.get(workKey) ?? []
+          const prev = prior.length
+          const handover = prev === MAX_AUTO_REMEDIATIONS
+          if (prev > MAX_AUTO_REMEDIATIONS || (!stepKey && handedOver.has(rootSessionID))) {
             record = { ...record, state: 'cap_exhausted', updatedAt: now() }
             attemptStore.set(record)
           } else {
             const remediationAttempt = prev + 1
-            remediationCounts.set(key, remediationAttempt)
+            const history = [...prior, summary]
+            refusals.set(workKey, history)
+            if (handover && !stepKey) handedOver.add(rootSessionID)
             // Persist `fix_requested` BEFORE calling synthetic so a restart
             // between decision and dispatch leaves an auditable record.
             record = {
@@ -765,31 +816,27 @@ export function createReviewVerdictTool(
               state: 'fix_requested',
               fixRequested: true,
               remediationAttempt,
+              ...(handover ? { handover: true as const } : {}),
               updatedAt: now(),
             }
             attemptStore.set(record)
 
-            const text = formatRemediationPrompt({ verdict, summary, targetAgent, findings })
+            const text = handover
+              ? formatHandoverPrompt({ targetAgent, refusals: history, findings })
+              : formatRemediationPrompt({ verdict, summary, targetAgent, findings })
             try {
-              let dispatchSid = sessionID
-              if (typeof sessionDomain.get === 'function') {
-                const info = (await sessionDomain.get({ sessionID }).catch(() => undefined)) as
-                  | { parentID?: unknown }
-                  | null
-                  | undefined
-                if (typeof info?.parentID === 'string' && info.parentID.trim()) {
-                  dispatchSid = info.parentID.trim()
-                }
-              }
+              const dispatchSid = rootSessionID
               if (dispatchSid === sessionID && typeof sessionDomain.switchAgent === 'function') {
                 await sessionDomain
-                  .switchAgent({ sessionID: dispatchSid, agent: targetAgent })
+                  .switchAgent({ sessionID: dispatchSid, agent: handover ? 'zeus' : targetAgent })
                   .catch(() => {})
               }
               const syntheticResult = await sessionDomain.synthetic({
                 sessionID: dispatchSid,
                 text,
-                description: `Themis BLOCK remediation -> @${targetAgent}`,
+                description: handover
+                  ? `Themis BLOCK: change of hands from @${targetAgent}`
+                  : `Themis BLOCK remediation -> @${targetAgent}`,
                 metadata: { targetAgent, verdict, remediationAttempt, attemptId, reviewId },
                 resume: true,
               })
@@ -816,7 +863,8 @@ export function createReviewVerdictTool(
           }
         }
       } else if (verdict !== 'BLOCK' && canApprove === true && sessionID) {
-        remediationCounts.delete(`${sessionID}:${targetAgent}`)
+        refusals.delete(workKey)
+        if (!stepKey) handedOver.delete(rootSessionID)
       }
 
       getSharedBus().emit('review:verdict', {

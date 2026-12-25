@@ -27,6 +27,28 @@ export async function readSessionTranscript(
   return Array.isArray(data) ? data : undefined
 }
 
+const MIN_REPORT_CHARS = 200
+
+/**
+ * The report a worker leaves behind: its latest substantial answer, or its last
+ * words when it never wrote one.
+ */
+export function finalReport(entries: unknown, maxChars: number): string | undefined {
+  if (!Array.isArray(entries)) return undefined
+  let last: string | undefined
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    const text = assistantTexts(entries[i]).join('\n').trim()
+    if (!text) continue
+    last ??= text
+    if (text.length >= MIN_REPORT_CHARS) {
+      last = text
+      break
+    }
+  }
+  if (last === undefined || last.length <= maxChars) return last
+  return `${last.slice(0, maxChars)}\n[report cut at ${maxChars} characters]`
+}
+
 /**
  * Text the model answered with in one entry. Prompts, tool output and
  * reasoning are left out: they can quote a verdict without being one.

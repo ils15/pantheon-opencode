@@ -43,6 +43,10 @@ export interface EphemeralArchetypeSpec {
   readonly baseAgent: KnownAgent
   readonly readOnly: boolean
   readonly description: string
+  /** What the worker must do and return, added to its prompt. */
+  readonly brief?: string
+  /** Runs in the project itself, so it also sees work that is not committed yet. */
+  readonly sharedTree?: true
 }
 
 /** Canonical v2.3 ephemeral worker archetypes replacing the 6 retired fixed agents. */
@@ -89,6 +93,30 @@ export const EPHEMERAL_ARCHETYPES: Readonly<Record<string, EphemeralArchetypeSpe
       baseAgent: 'iris',
       readOnly: false,
       description: 'Memory-bank consolidation, deduplication, and archival.',
+    },
+    challenger: {
+      role: 'challenger',
+      baseAgent: 'themis',
+      readOnly: true,
+      sharedTree: true,
+      description: 'Tries to prove a risky plan or change wrong before it is built or merged.',
+      brief:
+        'Try to prove it wrong. Return at most 3 objections, worst first, each with its evidence ' +
+        '(file:line, or a command and its output) and the smallest change that answers it. ' +
+        'No evidence, no objection: do not list style, taste or a doubt you did not check. ' +
+        'End with STANDS or CHANGE FIRST. Do not call `pantheon_review_verdict`.',
+    },
+    tracer: {
+      role: 'tracer',
+      baseAgent: 'themis',
+      readOnly: true,
+      sharedTree: true,
+      description: 'Finds the cause of a failure that survived repairs, without fixing it.',
+      brief:
+        'Find the cause; fix nothing. Reproduce the failure, name 2 or 3 competing causes, and run ' +
+        'the check that rules each one out. Return the cause that survived with its file:line and ' +
+        'the evidence, the test that should fail because of it, and why the earlier repairs missed ' +
+        'it. If none survived, say what is still unknown. Do not call `pantheon_review_verdict`.',
     },
   },
 )
@@ -171,6 +199,8 @@ export interface SpawnEphemeralWorkerResult {
   /** Provider-reported tokens for the worker dispatch; absent when the host reported none. */
   readonly tokensIn?: number
   readonly tokensOut?: number
+  /** The worker's final message, when no parent session receives it from the host. */
+  readonly report?: string
   readonly verification?: VerifyEphemeralBranchesResult
   readonly error?: string
 }
@@ -449,7 +479,7 @@ export async function spawnEphemeralWorker(
   const role = archetype?.role ?? rawRole
   const effectiveReadOnly = input.readOnly ?? archetype?.readOnly ?? false
   const defaultBase =
-    input.readOnly !== undefined
+    input.readOnly !== undefined && input.readOnly !== archetype?.readOnly
       ? input.readOnly
         ? 'apollo'
         : 'brontes'
@@ -532,9 +562,13 @@ export async function spawnEphemeralWorker(
   let tokensOut: number | undefined
   let verification: VerifyEphemeralBranchesResult | undefined
   let runError: string | undefined
+  let report: string | undefined
+  // An explicit baseAgent that can edit still supersedes a read-only archetype.
+  const reportOnly = enforceReadOnly || (effectiveReadOnly && NON_EDIT_AGENTS.has(baseAgent))
 
   try {
-    if (input.isolateWorktree !== false && existsSync(join(sharedRoot, '.git'))) {
+    const isolate = input.isolateWorktree ?? archetype?.sharedTree !== true
+    if (isolate && existsSync(join(sharedRoot, '.git'))) {
       const candidateDir = resolvePantheonWorktreePath(
         sharedRoot,
         `eph-${input.stepKey}-${Date.now()}`,
@@ -601,6 +635,7 @@ export async function spawnEphemeralWorker(
       `baseAgent: ${baseAgent}`,
       `readOnly: ${effectiveReadOnly}`,
       ...(archetype ? [`archetype: ${archetype.description}`] : []),
+      ...(archetype?.brief ? [archetype.brief] : []),
       ...(projectAgent ? [`projectAgent: ${projectAgent.path}`] : []),
       ...(sortedSkillLines.length > 0 ? ['', 'Skills:', SKILL_PATH_HINT, ...sortedSkillLines] : []),
       ...(input.extraContext?.trim() ? ['', input.extraContext.trim()] : []),
@@ -619,6 +654,7 @@ export async function spawnEphemeralWorker(
       cleanupSession: true,
       ...(worktreeDir !== undefined ? { sessionDirectory: worktreeDir } : {}),
       extraContext: contextLines.join('\n'),
+      ...(reportOnly ? { reportOnly: true } : {}),
       ...(input.parentSessionID !== undefined ? { parentSessionID: input.parentSessionID } : {}),
       maxTurns: input.maxTurns ?? DEFAULT_EPHEMERAL_MAX_TURNS,
       wallClockMs: input.wallClockMs ?? DEFAULT_WALL_CLOCK_MS,
@@ -638,6 +674,7 @@ export async function spawnEphemeralWorker(
     costUsd = runRes.costUsd
     tokensIn = runRes.tokensIn
     tokensOut = runRes.tokensOut
+    report = runRes.report
     if (!runRes.ok && runRes.error) {
       runError = runRes.error
     }
@@ -804,6 +841,7 @@ export async function spawnEphemeralWorker(
     ...(costUsd !== undefined ? { costUsd } : {}),
     ...(tokensIn !== undefined ? { tokensIn } : {}),
     ...(tokensOut !== undefined ? { tokensOut } : {}),
+    ...(report !== undefined ? { report } : {}),
     ...(verification !== undefined ? { verification } : {}),
     ...(runError !== undefined ? { error: runError } : {}),
   }
