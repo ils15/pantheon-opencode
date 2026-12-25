@@ -153,9 +153,15 @@ function terminal(root, cwd, text) {
   }
 }
 
-/** Each scene leaves the app where it found it: on the home screen. */
+/** The scenes run in this order, in one session. */
 const SCENES = {
-  async home() {},
+  // A new version shows this window once, on top of the home screen.
+  async 'whats-new'(term) {
+    return () => term.press('Escape')
+  },
+  async home() {
+    await pause(1000)
+  },
   async commands(term) {
     term.type('/pantheon')
     await pause(1500)
@@ -165,12 +171,15 @@ const SCENES = {
     term.type('/pantheon-artifacts')
     await pause(1200)
     term.press('Enter')
-    await term.until('csv-export')
+    await term.until('PLAN.md')
   },
   async 'document-open'(term) {
     term.press('Enter')
     await pause(1500)
-    return () => term.press('Escape')
+    return async () => {
+      term.press('Escape')
+      await pause(800)
+    }
   },
   async 'settings-models'(term) {
     await pause(500)
@@ -212,6 +221,9 @@ for (const [locale, text] of Object.entries(TEXT)) {
       await leave?.()
       await pause(500)
     }
+  } catch (error) {
+    process.exitCode = 1
+    console.error(`${locale}: ${error.message}`)
   } finally {
     term.close()
     rmSync(root, { recursive: true, force: true, maxRetries: 5 })

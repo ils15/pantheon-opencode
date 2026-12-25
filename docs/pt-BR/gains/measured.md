@@ -1,0 +1,58 @@
+# Resultados medidos
+
+Estes são os números que temos, como cada um foi obtido e o que ele não prova.
+
+> [!IMPORTANT]
+> Todos contam **tokens enviados**, com um modelo simulado que responde sempre igual. Não medem a qualidade do código, o tempo nem a sua conta. A comparação com modelos de verdade ainda está por fazer.
+
+## Ler quatro arquivos inteiros
+
+Um agente lê quatro arquivos, 902 linhas ao todo, da primeira à última.
+
+| | Chamadas ao modelo | Tokens enviados |
+|---|---:|---:|
+| Pantheon 2.12 | 9 | 127.915 |
+| Pantheon 2.13 | 5 | 68.655 |
+
+**46% a menos.** Até a 2.12, o Pantheon cortava arquivos longos, e o agente tinha de pedir o resto várias vezes. Cada nova chamada envia a conversa inteira de novo.
+
+## O mesmo trabalho com três agentes
+
+`@zeus` passa o trabalho a outros dois e junta o resultado, sempre com o mesmo roteiro.
+
+| | Tokens enviados |
+|---|---:|
+| Pantheon 2.12 | 137.649 |
+| Pantheon 2.13 | 98.093 |
+
+**29% a menos**, porque cada agente agora recebe só as ferramentas do seu papel.
+
+## O que cada agente carrega
+
+O tamanho da primeira mensagem, antes do seu pedido: instruções mais ferramentas. O OpenCode sem o Pantheon envia 6.372 tokens.
+
+| Agente | 2.12 | 2.13 | Mudança |
+|---|---:|---:|---:|
+| `@zeus` | 13.232 | 12.296 | −7% |
+| `@athena` | 10.283 | 6.838 | −34% |
+| `@apollo` | 7.874 | 3.890 | −51% |
+| `@brontes` | 10.368 | 7.870 | −24% |
+| `@aphrodite` | 9.611 | 7.670 | −20% |
+| `@demeter` | 8.991 | 6.159 | −31% |
+| `@themis` | 10.636 | 7.028 | −34% |
+| `@iris` | 8.310 | 5.330 | −36% |
+
+O custo de ter um coordenador está aqui: falar com `@zeus` começa com cerca do dobro do que o OpenCode envia sozinho. Por isso, para um trabalho pequeno, vale [chamar o agente direto](../guides/small-change.md).
+
+## Repita a medição
+
+```bash
+git clone https://github.com/ils15/pantheon-opencode.git
+cd pantheon-opencode
+npm ci
+node bench/bin/context-cost.mjs --bin "$(which opencode)"
+```
+
+Ele abre um OpenCode de verdade em uma pasta temporária, com um modelo falso. Não custa nada e não toca nos seus arquivos.
+
+*Medido em 25 de dezembro de 2026, no OpenCode 2.6.7. Um token foi contado como quatro caracteres.*

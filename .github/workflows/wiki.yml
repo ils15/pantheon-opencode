@@ -36,11 +36,7 @@ jobs:
           WIKI_PREVIEW: '1'
       - run: |
           npm install --no-save --ignore-scripts playwright-core@1.66.1
-          node scripts/screenshots.mjs shots /pt-br/ /pt-br/start/first-task/ / /start/first-task/
-      # Temporary: the published page that the first guide replaces.
-      - run: |
-          git fetch -q --depth 1 origin gh-pages && git worktree add -q ../old-site FETCH_HEAD
-          WIKI_DIST="$PWD/../old-site" node scripts/screenshots.mjs shots/before /latest/pt-BR/QUICKSTART/ /latest/pt-BR/ || true
+          node scripts/screenshots.mjs shots /pt-br/ /pt-br/concepts/request-path/ /concepts/parallel/ /pt-br/screens/settings/ /pt-br/gains/measured/ /reference/commands/ /pt-br/reference/tools/ /pt-br/guides/big-project/
       # Temporary: real screens and real numbers of the current version.
       - if: ${{ !cancelled() && github.event_name == 'push' }}
         working-directory: .
