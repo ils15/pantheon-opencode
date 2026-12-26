@@ -10,6 +10,8 @@
 - **Pronto quer dizer provado.** Uma etapa precisa de prova, e todo objetivo precisa de uma etapa.
 - **Pausar e parar.** Segure a equipe ou pare tudo pelo painel. O que foi alterado fica.
 - **Modelos reserva.** Se o provedor cair, o trabalho pode [seguir com outro](../guides/models-and-cost.md). Vem desligado.
+- **Projetos grandes.** O mapa do código cobre o projeto inteiro, não só os primeiros 500 arquivos. Em um projeto com 21 mil arquivos, a busca por estrutura leva um segundo; antes, travava o OpenCode por 14.
+- **Notas fora do Git.** A pasta `.pantheon/` fica [fora dos seus commits](../reference/files.md) sozinha.
 - **Pull requests.** O Pantheon lê as falhas e os comentários e `@zeus` resolve um por um.
 
 Alguns comandos saíram, porque o OpenCode já faz o mesmo. Veja [Atualizar](upgrade.md).

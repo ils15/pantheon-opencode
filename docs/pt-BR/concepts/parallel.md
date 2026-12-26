@@ -17,6 +17,8 @@ projetos/
         └── tela-de-pedidos/  @aphrodite trabalha aqui
 ```
 
+Cada cópia parte do seu último commit. Se você tem mudanças sem commit, o agente não as vê; o Pantheon avisa a ele e ao `@zeus` quais são esses arquivos. Para um trabalho que depende delas, faça o commit antes. O projeto precisa de pelo menos um commit para usar cópias.
+
 ## Um dono por arquivo
 
 Cada trabalhador recebe a lista de arquivos que pode mudar. Se tentar outro, a edição é recusada. Se dois precisam do mesmo arquivo, um espera o outro.

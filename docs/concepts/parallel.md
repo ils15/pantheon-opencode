@@ -17,6 +17,8 @@ projects/
         └── orders-screen/  @aphrodite works here
 ```
 
+Each copy starts from your last commit. If you have changes that are not committed, the worker does not see them; Pantheon tells it and `@zeus` which files those are. For work that builds on them, commit first. A project needs at least one commit to use copies.
+
 ## One owner per file
 
 Each worker gets the list of files it may change. If it tries another one, the edit is refused. If two need the same file, one waits for the other.
