@@ -35,7 +35,7 @@ import { listV2UnsupportedFeatures } from '../../src/pantheon/unsupported.mjs'
 export const V2_REGISTERED_TOOLS = Object.freeze(['hashline_edit', 'pantheon_cost'])
 
 /** Tools registered only when the host exposes the API they need. */
-export const V2_HOST_DEPENDENT_TOOLS = Object.freeze(['vision_describe', 'pantheon_bounded_read'])
+export const V2_HOST_DEPENDENT_TOOLS = Object.freeze(['vision_describe'])
 
 /** Session hooks V2 registers. */
 export const V2_SESSION_HOOKS = Object.freeze(['context', 'prompt', 'compaction'])

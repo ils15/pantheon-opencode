@@ -49,9 +49,7 @@ with zero external Python dependency, automatically available in any workspace v
 - **Worktrees & commands:** each parallel worker runs in its own git worktree in `<project-parent>/.pantheon-worktrees/<repo>/<task>`, plus **7 server slash commands**
   and **4 interactive TUI commands** (`/pantheon-cockpit`, `/pantheon-artifacts`,
   `/pantheon-todo`, `/pantheon-settings`).
-- **Host-conditional tools:** `vision_describe` when the host exposes its model catalog,
-  and `pantheon_bounded_read` when the host exposes its permission and session APIs
-  (root Zeus sessions only).
+- **Host-conditional tool:** `vision_describe`, when the host exposes its model catalog.
 
 ## Step dependencies and readiness
 
@@ -759,9 +757,6 @@ The plugin reports these gaps through `getUnsupportedFeatures()` (the seed in
 Everything else the removed generation wired is here: the
 compaction context, vision history sanitization, the post-write formatter, and
 the delegation audit trail (start/stop records joined on `delegation_id`).
-
-`pantheon_bounded_read` refuses `src/`, `tests/` and `scripts/`; docs, config, the
-memory bank and `.pantheon/` remain readable.
 
 ### Working until a goal is met
 

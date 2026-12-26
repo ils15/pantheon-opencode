@@ -3,11 +3,9 @@
  *
  * Registers:
  * - self-sufficient tools via V2 tool.transform (hashline_edit, pantheon_cost, …)
- *   plus up to 2 host-dependent ones: native
- *   `vision_describe` when the host exposes the V2 model catalog (it resolves
+ *   plus `vision_describe` when the host exposes the V2 model catalog (it resolves
  *   OpenCode Zen auth and sends images directly to the selected multimodal
- *   model), and `pantheon_bounded_read` when the host exposes its permission
- *   and session APIs (root Zeus sessions only).
+ *   model).
  * - 4 event subscriptions (session.created, deleted, error, compacted)
  * - Session hooks (prompt, context, compaction), plus the feature-detected
  *   OpenCode 2.6 `experimental.step` single step-hook adapter (B2)
@@ -132,11 +130,6 @@ import {
 import { evaluateAutoPermission, shellCallDenial } from './pantheon/auto-permissions.ts'
 import { type EffectiveOverrides, mergeOverrides } from './pantheon/behavior-overrides.ts'
 import { appendBoardMessage } from './pantheon/board-messages.ts'
-import {
-  BOUNDED_READ_TOOL,
-  createV2BoundedReadTool,
-  type V2BoundedReadOriginRegistry,
-} from './pantheon/bounded-read.ts'
 import { briefContext } from './pantheon/brief-context.ts'
 import { getSharedBus } from './pantheon/bus.ts'
 import { wireCockpitBusRecorder } from './pantheon/cockpit-events.ts'
@@ -1549,7 +1542,6 @@ function createV2InstanceLifecycle(): V2InstanceLifecycle {
 
 async function registerV2Tools(
   context: PluginContext,
-  boundedRead?: ReturnType<typeof createV2BoundedReadTool>['definition'],
   lifecycle?: V2InstanceLifecycle,
 ): Promise<boolean> {
   const host = hostDomains(context)
@@ -1598,7 +1590,6 @@ async function registerV2Tools(
       host.location?.directory,
       hostCatalog,
     )
-    if (boundedRead !== undefined) toolDefs.push(boundedRead)
     if (activeHostAutomationsBridge !== undefined) {
       toolDefs.push(createHostAutomationsToolDefinition(activeHostAutomationsBridge))
     }
@@ -1651,10 +1642,7 @@ async function registerV2Tools(
  *
  * Returns a cleanup function, or undefined if the API is unavailable.
  */
-function subscribeV2Events(
-  context: PluginContext,
-  onTurnEnd?: (sessionID: string) => void,
-): (() => void) | undefined {
+function subscribeV2Events(context: PluginContext): (() => void) | undefined {
   const eventCtx = hostDomains(context).event
 
   if (!eventCtx?.subscribe) {
@@ -1668,32 +1656,6 @@ function subscribeV2Events(
       for await (const event of eventCtx.subscribe!({ signal: controller.signal })) {
         observeWorkerEvent(event)
         await handleV2SessionEvent(event)
-        // KNOWN DEFECT, out of scope for Phase 4a: this branch and
-        // `handleV2SessionEvent`'s `session.compacted` case key on types the
-        // measured host never delivers — `session.idle` 0/11 runs and
-        // `session.compacted` 0/11 (PROBE-C, F-12). The live turn-end signal
-        // is `session.execution.succeeded`, observed above. The branches are
-        // left untouched on purpose; removing them is a separate change.
-        if (
-          event.type === 'session.idle' ||
-          event.type === 'session.deleted' ||
-          event.type === 'session.execution.succeeded'
-        ) {
-          const properties = event.properties ?? {}
-          const data = (event as { data?: Record<string, unknown> }).data ?? {}
-          const info = properties.info
-          const infoID =
-            info !== null && typeof info === 'object' ? (info as { id?: unknown }).id : undefined
-          const sessionID =
-            typeof properties.sessionID === 'string'
-              ? properties.sessionID
-              : typeof data.sessionID === 'string'
-                ? data.sessionID
-                : typeof infoID === 'string'
-                  ? infoID
-                  : undefined
-          if (sessionID) onTurnEnd?.(sessionID)
-        }
       }
     } catch (err: unknown) {
       if (err instanceof Error && err.name === 'AbortError') return
@@ -2841,7 +2803,6 @@ function extractSubagentLifecycleInfo(
 async function registerV2ToolHooks(
   context: PluginContext,
   subagentOrigins: V2SubagentOriginRegistry,
-  boundedReadOrigins?: V2BoundedReadOriginRegistry,
   lifecycle?: V2InstanceLifecycle,
 ): Promise<{ registered: boolean; beforeRegistered: boolean }> {
   const host = hostDomains(context)
@@ -3132,19 +3093,6 @@ async function registerV2ToolHooks(
             })
           }
         }
-        const boundedReadOrigin = boundedReadOrigins?.capture(event)
-        const eventTool = (event as V2ToolExecuteBeforeEvent | null)?.tool
-        if (eventTool === BOUNDED_READ_TOOL && boundedReadOrigin === undefined) {
-          throw new Error('BOUND_READ_UNAUTHORIZED')
-        }
-        if (boundedReadOrigin !== undefined) {
-          writeV2AdmissionProof('tool.execute.before bounded-read', {
-            sessionID: boundedReadOrigin.sessionID,
-            messageID: boundedReadOrigin.messageID,
-            callID: boundedReadOrigin.callID,
-            agent: boundedReadOrigin.agent,
-          })
-        }
         const origin = subagentOrigins.capture(event)
         if (origin !== undefined) {
           writeV2AdmissionProof('tool.execute.before', { ...origin })
@@ -3211,7 +3159,6 @@ async function registerV2ToolHooks(
       const benchStartedAt = Date.now()
       try {
         subagentOrigins.forget(event)
-        boundedReadOrigins?.forget(event)
         const afterSession = (event as { sessionID?: unknown } | null)?.sessionID
         if (typeof afterSession === 'string') markWorkerTool(afterSession, false)
         // The user's yes to a blocked edit, read from the OBSERVED `question`
@@ -3545,71 +3492,6 @@ function writeV2AdmissionProof(label: string, detail: Record<string, unknown>): 
   }
 }
 
-async function prepareV2BoundedRead(
-  context: PluginContext,
-): Promise<ReturnType<typeof createV2BoundedReadTool> | undefined> {
-  const host = hostDomains(context)
-  const directory = host.location?.directory
-  const projectID = host.location?.project?.id
-  const session = host.session
-  const permission = host.permission
-  if (
-    typeof directory !== 'string' ||
-    directory.trim() === '' ||
-    typeof projectID !== 'string' ||
-    projectID.trim() === '' ||
-    typeof session?.get !== 'function' ||
-    typeof permission?.assert !== 'function' ||
-    typeof host.event?.subscribe !== 'function' ||
-    typeof host.tool?.transform !== 'function' ||
-    typeof host.tool?.hook !== 'function'
-  ) {
-    markUnsupported('bounded-read')
-    return undefined
-  }
-
-  const rootDirectory = await realpathAsync(directory).catch(() => undefined)
-  if (rootDirectory === undefined) {
-    markUnsupported('bounded-read')
-    return undefined
-  }
-
-  return createV2BoundedReadTool({
-    rootDirectory,
-    projectID,
-    getSession: (sessionID) => {
-      if (typeof session.get !== 'function') throw new Error('session lookup unavailable')
-      return session.get.call(session, { sessionID })
-    },
-    assertPermission: (request) => {
-      if (typeof permission.assert !== 'function') throw new Error('permission API unavailable')
-      return permission.assert.call(permission, request)
-    },
-    scanContent: async ({ content, agent, sessionID, callID }) => {
-      try {
-        const scan = await secretScanRunner({
-          tool_name: BOUNDED_READ_TOOL,
-          tool_input: { content },
-          agent_id: agent,
-          session_id: sessionID,
-        })
-        const decision = evaluateSecretScanResult(scan)
-        if (decision.action === 'allow') return 'allow'
-        const reason = decision.action === 'fail-closed' ? decision.reason : 'content-match'
-        appendV2HookLog(
-          `[SECRET SCAN] bounded read withheld session=${sessionID} callID=${callID} reason=${reason}`,
-        )
-        return decision.action === 'fail-closed' ? 'unavailable' : 'deny'
-      } catch {
-        appendV2HookLog(
-          `[SECRET SCAN] bounded read withheld session=${sessionID} callID=${callID} reason=scanner-failure`,
-        )
-        return 'unavailable'
-      }
-    },
-  })
-}
-
 /** Cleanup function type. */
 type CleanupFn = () => void
 
@@ -3812,8 +3694,6 @@ export const plugin: Plugin = {
     const subagentOrigins = new V2SubagentOriginRegistry({
       isAllowedNonCanonicalTarget: isAllowedProjectAgentTarget,
     })
-    const boundedRead = await prepareV2BoundedRead(context).catch(() => undefined)
-    if (boundedRead === undefined) markUnsupported('bounded-read')
 
     // ─── Phase 2: V2 Permission Hook (best-effort) ───────────────────
     // Registered before the event subscription and session hooks so the
@@ -3822,7 +3702,7 @@ export const plugin: Plugin = {
     await registerV2PermissionHook(context, subagentOrigins, lifecycle).catch(() => false)
 
     // ─── Phase 3: V2 Event Subscription (best-effort) ────────────────
-    const eventCleanup = subscribeV2Events(context, boundedRead?.clearSession)
+    const eventCleanup = subscribeV2Events(context)
     if (eventCleanup) {
       let eventCleaned = false
       const safeEventCleanup = () => {
@@ -3916,26 +3796,15 @@ export const plugin: Plugin = {
     }
 
     // ─── Phase 5: V2 Tool Hooks (best-effort) ────────────────────────
-    const toolHookResult = await registerV2ToolHooks(
-      context,
-      subagentOrigins,
-      boundedRead?.origins,
-      lifecycle,
-    ).catch(() => ({ registered: false, beforeRegistered: false }))
+    const toolHookResult = await registerV2ToolHooks(context, subagentOrigins, lifecycle).catch(
+      () => ({ registered: false, beforeRegistered: false }),
+    )
     if (!toolHookResult.registered) {
       markUnsupported('tool-execute-hooks')
     }
 
     // ─── Phase 6: V2 Tool Registration (best-effort) ─────────────────
-    const boundedReadDefinition = toolHookResult.beforeRegistered
-      ? boundedRead?.definition
-      : undefined
-    if (boundedRead !== undefined && boundedReadDefinition === undefined) {
-      markUnsupported('bounded-read')
-    }
-    const toolsRegistered = await registerV2Tools(context, boundedReadDefinition, lifecycle).catch(
-      () => false,
-    )
+    const toolsRegistered = await registerV2Tools(context, lifecycle).catch(() => false)
     if (!toolsRegistered) markUnsupported('tool-transform')
 
     if (typeof setupHost.worktree?.transform === 'function') {
