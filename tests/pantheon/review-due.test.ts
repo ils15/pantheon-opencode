@@ -7,6 +7,7 @@ import test, { type TestContext } from 'node:test'
 import {
   createReviewDue,
   filesDueForReview,
+  formatReviewDiff,
   formatReviewDue,
 } from '../../src/pantheon/review-due.ts'
 
@@ -17,7 +18,8 @@ test('names what a mistake would damage, and leaves the rest alone', () => {
   assert.equal(why('src/orders.ts', "+db.exec('ALTER TABLE orders ADD COLUMN x')"), 'stored data')
   assert.equal(why('src/auth/session.ts'), 'access or secrets')
   assert.equal(why('src/loginForm.tsx'), 'access or secrets')
-  assert.equal(why('src/api/users.ts'), 'API')
+  assert.equal(why('src/api/users.ts', '-  return user\n+  return { user }'), 'API')
+  assert.equal(why('src/api/users.ts', '+  added()'), undefined, 'a new route breaks nobody')
   for (const path of [
     'src/tokenizer.ts',
     'src/rapid.ts',
@@ -80,8 +82,8 @@ test('told with the report, told once more at the end, then silent', async (t) =
   write('src/api/users.ts', 'export const a = 2\n')
   assert.match((await due.workerDone('s')) ?? '', /src\/api\/users\.ts \(API\)/)
   assert.equal(await due.workerDone('s'), undefined)
-  assert.match(due.rootDone('s') ?? '', /was not reviewed/)
-  assert.equal(due.rootDone('s'), undefined)
+  assert.match((await due.rootDone('s')) ?? '', /was not reviewed/)
+  assert.equal(await due.rootDone('s'), undefined)
 })
 
 test('a review settles it, and a repair after it is seen again', async (t) => {
@@ -91,9 +93,10 @@ test('a review settles it, and a repair after it is seen again', async (t) => {
   write('src/api/users.ts', 'export const a = 2\n')
   git('commit', '-qam', 'work') // committed work counts too
   assert.ok(await due.workerDone('s'))
-  await due.delegated('s', 'themis', dir)
+  const diff = (await due.delegated('s', 'themis', dir)) ?? ''
+  assert.match(diff, /### src\/api\/users\.ts[\s\S]*-export const a = 1[\s\S]*\+export const a = 2/)
   assert.equal(await due.workerDone('s'), undefined, 'the reviewer finishing is no new change')
-  assert.equal(due.rootDone('s'), undefined)
+  assert.equal(await due.rootDone('s'), undefined)
   await due.delegated('s', 'brontes', dir)
   write('src/api/users.ts', 'export const a = 3\n')
   assert.ok(await due.workerDone('s'))
@@ -106,7 +109,7 @@ test('quiet for a plain change, for what was there before, and without git', asy
   await due.delegated('s', 'brontes', dir)
   write('src/label.ts', 'export const b = 2\n')
   assert.equal(await due.workerDone('s'), undefined)
-  assert.equal(due.rootDone('s'), undefined)
+  assert.equal(await due.rootDone('s'), undefined)
   due.newRequest('s')
   assert.equal(await due.workerDone('s'), undefined)
 
@@ -115,4 +118,24 @@ test('quiet for a plain change, for what was there before, and without git', asy
   await due.delegated('p', 'brontes', plain)
   writeFileSync(join(plain, 'schema.sql'), 'create table a (b int);')
   assert.equal(await due.workerDone('p'), undefined)
+})
+
+test('what the coordinator changes itself is watched too', async (t) => {
+  const { dir, write } = repo(t)
+  const due = createReviewDue()
+  await due.ownChange('s', dir)
+  write('src/api/users.ts', 'export const a = 2\n')
+  assert.match((await due.rootDone('s')) ?? '', /REVIEW DUE/)
+  assert.match((await due.rootDone('s')) ?? '', /was not reviewed/)
+  assert.equal(await due.rootDone('s'), undefined)
+})
+
+test('the diff starts with the files that asked for the review and says what it left out', () => {
+  const text = formatReviewDiff([
+    { path: 'src/label.ts', diff: '+a' },
+    { path: 'db/schema.sql', diff: '+create table a (b int);' },
+    { path: 'src/big.ts', diff: `+${'x'.repeat(40_000)}` },
+  ])
+  assert.ok(text.indexOf('db/schema.sql') < text.indexOf('src/label.ts'))
+  assert.match(text, /Not shown, open them: src\/big\.ts/)
 })

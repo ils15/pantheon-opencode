@@ -35,11 +35,11 @@ test('the builders and the shared rule use one report, field by field', () => {
 
 test('Zeus sends the fields the builders read and acts on what they report', () => {
   const zeus = roster.zeus.body
-  for (const field of ['Goal:', 'Where:', 'Must not change:', 'Done when:', 'Test:', 'Context:']) {
+  for (const field of ['Part:', 'Must not change:', 'Done when:', 'Context:']) {
     assert.ok(zeus.includes(field), `brief without ${field}`)
   }
   for (const id of BUILDERS)
-    assert.match(body(id), /goal, where, what must not change, what counts/)
+    assert.match(body(id), /The user's message, at its end, says what is wanted/)
   assert.match(body('zeus'), /decisions_needed.*Ask the user/)
   assert.match(body('zeus'), /Failed the same check twice \| Stop/)
 })

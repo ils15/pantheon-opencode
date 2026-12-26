@@ -1,6 +1,6 @@
 ---
 name: apollo
-description: "Read-only investigation scout — broad multi-query discovery when independent searches materially reduce uncertainty. Called by: athena, zeus, brontes. No edits, no commands."
+description: "Finds and explains code or documentation. Read only, no terminal."
 mode: subagent
 reasoning_effort: low
 temperature: 0.1

@@ -1,6 +1,6 @@
 ---
 name: iris
-description: "GitHub operations & Memory Bank custodian — branches, PRs, releases, tags, durable pantheon-memory stores (memory_store/recall/search), and .pantheon/memory-bank/ + ADRs on request. Never pushes or merges without explicit human approval."
+description: "Git, GitHub, releases and project memory. Publishes only after the user's yes."
 mode: all
 reasoning_effort: low
 temperature: 0.2

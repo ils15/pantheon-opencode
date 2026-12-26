@@ -9,6 +9,9 @@
  * told a second and last time. Nothing is blocked. After a review the count
  * starts again, so a repair or a later phase is seen too.
  *
+ * The reviewer gets the diff with its brief, from here, so nobody has to copy it
+ * or look for it.
+ *
  * Without a git repository there is nothing to compare and no notice is sent.
  *
  * @module review-due
@@ -23,6 +26,8 @@ const GIT_TIMEOUT_MS = 3_000
 const MAX_DIFF_BYTES = 2 * 1024 * 1024
 const MAX_FILE_BYTES = 256 * 1024
 const MAX_LISTED = 8
+/** About 8,000 tokens: a review that needs more has to open files anyway. */
+const MAX_REVIEW_DIFF_CHARS = 32_000
 const MAX_MISSIONS = 128
 /** First notices per request of the user: the change, and the repairs of two refusals. */
 const MAX_NOTICES = 3
@@ -41,7 +46,7 @@ export interface ChangedFile {
 }
 
 const IGNORED_PATH =
-  /(^|\/)(tests?|__tests__|spec|fixtures|docs|node_modules)\/|\.(test|spec)\.[^/]+$|(^|\/)test_[^/]+$|\.(md|mdx|txt|lock|snap|css|scss|less|svg|png)$|(^|\/)(package-lock\.json|pnpm-lock\.yaml)$/i
+  /^\.pantheon\/|(^|\/)(tests?|__tests__|spec|fixtures|docs|node_modules)\/|\.(test|spec)\.[^/]+$|(^|\/)test_[^/]+$|\.(md|mdx|txt|lock|snap|css|scss|less|svg|png)$|(^|\/)(package-lock\.json|pnpm-lock\.yaml)$/i
 
 const DATA_PATH =
   /(^|\/)(migrations?|alembic|prisma|drizzle)\/|(^|\/)schema\.[^/]+$|\.(sql|prisma)$/i
@@ -107,6 +112,11 @@ function signature(line: string): string | undefined {
     .trim()
 }
 
+/** A new route breaks nobody; a changed or removed one can. */
+function removesCode(line: string): boolean {
+  return line.startsWith('-') && /[a-z0-9]/i.test(line) && !/^-\s*(\/\/|#|\*|import\b)/.test(line)
+}
+
 /** Which changed files ask for a review, and why. One reason per file. */
 export function filesDueForReview(files: readonly ChangedFile[]): ReviewFlag[] {
   const flags: ReviewFlag[] = []
@@ -129,7 +139,7 @@ export function filesDueForReview(files: readonly ChangedFile[]): ReviewFlag[] {
         : names.some((word) => ACCESS_WORDS.has(word)) ||
             body.some((line) => ACCESS_LINE.test(line))
           ? 'access or secrets'
-          : names.some((word) => API_WORDS.has(word))
+          : names.some((word) => API_WORDS.has(word)) && lines.some(removesCode)
             ? 'API'
             : lostSignature
               ? 'exported signature'
@@ -166,8 +176,8 @@ async function readBaseline(rootDir: string): Promise<Baseline | undefined> {
     : { rootDir, head: head.trim(), files }
 }
 
-/** Files changed since the baseline, committed or not. */
-async function changedSince(base: Baseline): Promise<ChangedFile[]> {
+/** Files changed since the baseline, committed or not, with `context` lines around each change. */
+async function changedSince(base: Baseline, context = 0): Promise<ChangedFile[]> {
   const now = await snapshot(base.rootDir)
   if (now === undefined) return []
   const committed = await git(base.rootDir, ['diff', '--name-only', '-z', base.head, 'HEAD'])
@@ -180,7 +190,7 @@ async function changedSince(base: Baseline): Promise<ChangedFile[]> {
       const diff = await git(base.rootDir, [
         'diff',
         '--no-ext-diff',
-        '--unified=0',
+        `--unified=${context}`,
         base.head,
         '--',
         path,
@@ -197,6 +207,24 @@ async function changedSince(base: Baseline): Promise<ChangedFile[]> {
   )
 }
 
+/** What the reviewer reads: the files that asked for the review first, cut at a budget. */
+export function formatReviewDiff(files: readonly ChangedFile[]): string {
+  const due = new Set(filesDueForReview(files).map(({ path }) => path))
+  const ordered = [...files].sort((a, b) => Number(due.has(b.path)) - Number(due.has(a.path)))
+  const left: string[] = []
+  let text = ''
+  for (const { path, diff } of ordered) {
+    const part = `### ${path}\n${diff.replace(/^diff --git[\s\S]*?(?=^@@)/m, '').trimEnd()}\n`
+    if (diff === '' || text.length + part.length > MAX_REVIEW_DIFF_CHARS) left.push(path)
+    else text += part
+  }
+  return [
+    '[Pantheon] THE CHANGE, as a diff. Files that asked for this review come first.',
+    text.trimEnd(),
+    ...(left.length > 0 ? [`Not shown, open them: ${left.join(', ')}`] : []),
+  ].join('\n')
+}
+
 export function formatReviewDue(flags: readonly ReviewFlag[], last: boolean): string {
   const listed = flags.slice(0, MAX_LISTED).map(({ path, reason }) => `- ${path} (${reason})`)
   if (flags.length > MAX_LISTED) listed.push(`- and ${flags.length - MAX_LISTED} more`)
@@ -206,7 +234,7 @@ export function formatReviewDue(flags: readonly ReviewFlag[], last: boolean): st
     ...listed,
     last
       ? 'It was not reviewed. Dispatch @themis now, or tell the user that nobody reviewed it.'
-      : 'When the work is complete, dispatch @themis with the acceptance criteria, these files and the checks that ran, before you answer the user.',
+      : 'When the work is complete, dispatch @themis before you answer the user. Send what counts as done and the checks that ran; the diff goes with it.',
   ].join('\n')
 }
 
@@ -220,12 +248,14 @@ interface Mission {
 export interface ReviewDue {
   /** The user sent a message to this conversation: what came before is settled. */
   newRequest(rootID: string): void
-  /** The coordinator is about to start a worker. */
-  delegated(rootID: string, agent: string, rootDir: string): Promise<void>
+  /** The coordinator is about to start a worker. For the reviewer, answers the diff to read. */
+  delegated(rootID: string, agent: string, rootDir: string): Promise<string | undefined>
+  /** The coordinator is about to change files itself. */
+  ownChange(rootID: string, rootDir: string): Promise<void>
   /** A worker is about to finish. Text for the coordinator, or `undefined`. */
   workerDone(rootID: string): Promise<string | undefined>
   /** The coordinator is about to finish. Text for it, or `undefined`. */
-  rootDone(rootID: string): string | undefined
+  rootDone(rootID: string): Promise<string | undefined>
   forget(rootID: string): void
 }
 
@@ -235,6 +265,33 @@ export const reviewDue: ReviewDue = createReviewDue()
 export function createReviewDue(): ReviewDue {
   const missions = new Map<string, Mission>()
 
+  /** Starts watching, or goes on after a review. */
+  async function watch(rootID: string, rootDir: string): Promise<void> {
+    const known = missions.get(rootID)
+    if (known) {
+      if (known.state === 'settled') known.state = 'watching'
+      return
+    }
+    const mission: Mission = { flags: [], state: 'watching', notices: 0 }
+    missions.set(rootID, mission)
+    const oldest = missions.size > MAX_MISSIONS ? missions.keys().next().value : undefined
+    if (oldest !== undefined) missions.delete(oldest)
+    const base = await readBaseline(rootDir)
+    if (base) mission.base = base
+  }
+
+  async function firstNotice(mission: Mission): Promise<string | undefined> {
+    if (!mission.base || mission.state !== 'watching' || mission.notices >= MAX_NOTICES) {
+      return undefined
+    }
+    const flags = filesDueForReview(await changedSince(mission.base))
+    if (flags.length === 0 || mission.state !== 'watching') return undefined
+    mission.flags = flags
+    mission.state = 'told'
+    mission.notices += 1
+    return formatReviewDue(flags, false)
+  }
+
   return {
     newRequest(rootID) {
       missions.delete(rootID)
@@ -242,38 +299,27 @@ export function createReviewDue(): ReviewDue {
     async delegated(rootID, agent, rootDir) {
       const known = missions.get(rootID)
       if (agent === 'themis') {
-        if (!known) return
+        if (!known?.base) return undefined
+        const changed = await changedSince(known.base, 6)
         // What the reviewer is about to read is settled; count from here on.
         known.state = 'settled'
         const base = await readBaseline(rootDir)
         if (base) known.base = base
-        return
+        return changed.length > 0 ? formatReviewDiff(changed) : undefined
       }
-      if (known) {
-        if (known.state === 'settled') known.state = 'watching'
-        return
-      }
-      const mission: Mission = { flags: [], state: 'watching', notices: 0 }
-      missions.set(rootID, mission)
-      const oldest = missions.size > MAX_MISSIONS ? missions.keys().next().value : undefined
-      if (oldest !== undefined) missions.delete(oldest)
-      const base = await readBaseline(rootDir)
-      if (base) mission.base = base
+      await watch(rootID, rootDir)
+      return undefined
+    },
+    async ownChange(rootID, rootDir) {
+      await watch(rootID, rootDir)
     },
     async workerDone(rootID) {
       const mission = missions.get(rootID)
-      if (!mission?.base || mission.state !== 'watching' || mission.notices >= MAX_NOTICES) {
-        return undefined
-      }
-      const flags = filesDueForReview(await changedSince(mission.base))
-      if (flags.length === 0 || mission.state !== 'watching') return undefined
-      mission.flags = flags
-      mission.state = 'told'
-      mission.notices += 1
-      return formatReviewDue(flags, false)
+      return mission ? firstNotice(mission) : undefined
     },
-    rootDone(rootID) {
+    async rootDone(rootID) {
       const mission = missions.get(rootID)
+      if (mission?.state === 'watching') return firstNotice(mission)
       if (mission?.state !== 'told') return undefined
       mission.state = 'settled'
       return formatReviewDue(mission.flags, true)

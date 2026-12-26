@@ -137,6 +137,7 @@ import {
   createV2BoundedReadTool,
   type V2BoundedReadOriginRegistry,
 } from './pantheon/bounded-read.ts'
+import { briefContext } from './pantheon/brief-context.ts'
 import { getSharedBus } from './pantheon/bus.ts'
 import { wireCockpitBusRecorder } from './pantheon/cockpit-events.ts'
 import { registerSharedCockpitWorkspace } from './pantheon/cockpit-http.ts'
@@ -293,7 +294,7 @@ export const V2_UNSUPPORTED_FEATURES: string[] = [...UNSUPPORTED_FEATURE_SEED]
 // ─── Constants ───────────────────────────────────────────────────────────
 
 const POLICY_MARKER = '<!-- pantheon-policy -->'
-const POLICY = `${POLICY_MARKER}\nFollow Pantheon routing policy: delegate implementation work to the named specialist and do not claim work was performed without verification.`
+const POLICY = `${POLICY_MARKER}\nPantheon routing policy: work goes where your instructions send it. Report as done only what a command or an observation showed.`
 
 /** 2.0.16 `system` on a session hook payload is `Array<SystemPart>`. */
 interface SystemPart {
@@ -1749,6 +1750,7 @@ function observeWorkerEvent(event: V2SessionEvent): void {
       for (const failover of modelFailovers) failover.forget(sessionID)
       forgetMission(sessionID)
       reviewDue.forget(sessionID)
+      briefContext.forget(sessionID)
       return
     default:
       if (event.type.startsWith('session.')) touchWorkerSession(sessionID)
@@ -2260,7 +2262,7 @@ async function registerV2SessionHooks(
             ? await reviewDue.workerDone(parentID)
             : waiting
               ? undefined
-              : reviewDue.rootDone(sessionID)
+              : await reviewDue.rootDone(sessionID)
         if (text === undefined) return
         await sessionCtx.synthetic?.({
           sessionID: parentID ?? sessionID,
@@ -2293,7 +2295,12 @@ async function registerV2SessionHooks(
           messageID?: unknown
           prompt?: { text?: unknown; files?: unknown; skills?: unknown }
         } | null
-        if (typeof admission?.sessionID === 'string') reviewDue.newRequest(admission.sessionID)
+        if (typeof admission?.sessionID === 'string') {
+          reviewDue.newRequest(admission.sessionID)
+          if (typeof admission.prompt?.text === 'string') {
+            briefContext.newRequest(admission.sessionID, admission.prompt.text)
+          }
+        }
         const prompt = admission?.prompt
         if (!prompt || typeof prompt.text !== 'string') return
         if (!prompt.text.includes('<!-- pantheon-visual-context -->')) {
@@ -2919,14 +2926,23 @@ async function registerV2ToolHooks(
         // propagating to the host, not be swallowed as a scanner failure.
         await v2EnforcementGuard(input, output)
         if (input.tool === 'subagent' || input.tool === 'task') {
-          const call = (output.args ?? {}) as { agent?: unknown; subagent_type?: unknown }
-          await reviewDue
-            .delegated(
-              input.sessionID,
-              normalizeDelegationAgent(call.agent ?? call.subagent_type) ?? '',
-              activeHostWorkspaceDir ?? process.cwd(),
-            )
-            .catch(() => {})
+          const call = (output.args ?? {}) as {
+            agent?: unknown
+            subagent_type?: unknown
+            sessionID?: unknown
+            prompt?: unknown
+          }
+          const target = normalizeDelegationAgent(call.agent ?? call.subagent_type) ?? ''
+          const diff = await reviewDue
+            .delegated(input.sessionID, target, activeHostWorkspaceDir ?? process.cwd())
+            .catch(() => undefined)
+          if (typeof call.prompt === 'string') {
+            const request =
+              typeof call.sessionID === 'string' && call.sessionID !== ''
+                ? undefined
+                : briefContext.forWorker(input.sessionID, target, call.prompt)
+            call.prompt = [call.prompt, request, diff].filter(Boolean).join('\n\n')
+          }
         }
         // Non-interactive Gate 1 protection: OpenCode cancels `question` with
         // "Continue without an answer", which lets headless runs silently treat

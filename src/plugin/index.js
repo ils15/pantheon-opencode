@@ -4351,6 +4351,40 @@ function createV2BoundedReadTool(dependencies) {
   };
 }
 
+// src/pantheon/brief-context.ts
+var MAX_REQUEST_CHARS = 8e3;
+var MAX_ROOTS = 128;
+var WITHOUT_REQUEST = /* @__PURE__ */ new Set(["apollo", "iris"]);
+var briefContext = createBriefContext();
+function createBriefContext() {
+  const requests = /* @__PURE__ */ new Map();
+  return {
+    newRequest(rootID, text3) {
+      const words2 = text3.replace(/<!-- pantheon-visual-context -->[\s\S]*$/, "").trim();
+      if (words2 === "") return;
+      requests.delete(rootID);
+      requests.set(rootID, words2);
+      const oldest = requests.size > MAX_ROOTS ? requests.keys().next().value : void 0;
+      if (oldest !== void 0) requests.delete(oldest);
+    },
+    forWorker(rootID, agent, brief) {
+      const request = requests.get(rootID);
+      if (request === void 0 || WITHOUT_REQUEST.has(agent) || brief.includes(request)) {
+        return void 0;
+      }
+      const shown = request.length > MAX_REQUEST_CHARS ? `${request.slice(0, MAX_REQUEST_CHARS)}
+[cut: ${request.length - MAX_REQUEST_CHARS} characters more]` : request;
+      return [
+        "[Pantheon] THE USER'S MESSAGE, word for word. Your part is what the brief above says; exact names, values and limits come from here.",
+        shown
+      ].join("\n");
+    },
+    forget(rootID) {
+      requests.delete(rootID);
+    }
+  };
+}
+
 // src/pantheon/cockpit-http.ts
 import { createHash as createHash11, timingSafeEqual } from "node:crypto";
 import { existsSync as existsSync22, readdirSync as readdirSync7, readFileSync as readFileSync22 } from "node:fs";
@@ -29697,9 +29731,10 @@ var GIT_TIMEOUT_MS = 3e3;
 var MAX_DIFF_BYTES = 2 * 1024 * 1024;
 var MAX_FILE_BYTES = 256 * 1024;
 var MAX_LISTED2 = 8;
+var MAX_REVIEW_DIFF_CHARS = 32e3;
 var MAX_MISSIONS = 128;
 var MAX_NOTICES = 3;
-var IGNORED_PATH = /(^|\/)(tests?|__tests__|spec|fixtures|docs|node_modules)\/|\.(test|spec)\.[^/]+$|(^|\/)test_[^/]+$|\.(md|mdx|txt|lock|snap|css|scss|less|svg|png)$|(^|\/)(package-lock\.json|pnpm-lock\.yaml)$/i;
+var IGNORED_PATH = /^\.pantheon\/|(^|\/)(tests?|__tests__|spec|fixtures|docs|node_modules)\/|\.(test|spec)\.[^/]+$|(^|\/)test_[^/]+$|\.(md|mdx|txt|lock|snap|css|scss|less|svg|png)$|(^|\/)(package-lock\.json|pnpm-lock\.yaml)$/i;
 var DATA_PATH = /(^|\/)(migrations?|alembic|prisma|drizzle)\/|(^|\/)schema\.[^/]+$|\.(sql|prisma)$/i;
 var API_WORDS = /* @__PURE__ */ new Set([
   "api",
@@ -29750,6 +29785,9 @@ function signature(line) {
   if (!EXPORTED_LINE.test(text3)) return void 0;
   return text3.replace(/\s*(=>|\{|:\s*$).*$/, "").replace(/\s+/g, " ").trim();
 }
+function removesCode(line) {
+  return line.startsWith("-") && /[a-z0-9]/i.test(line) && !/^-\s*(\/\/|#|\*|import\b)/.test(line);
+}
 function filesDueForReview(files) {
   const flags = [];
   for (const { path: path6, diff } of files) {
@@ -29765,7 +29803,7 @@ function filesDueForReview(files) {
       const old = signature(line.slice(1));
       return old !== void 0 && !added.has(old);
     });
-    const reason = DATA_PATH.test(path6) || body.some((line) => DATA_LINE.test(line)) ? "stored data" : names.some((word) => ACCESS_WORDS.has(word)) || body.some((line) => ACCESS_LINE.test(line)) ? "access or secrets" : names.some((word) => API_WORDS.has(word)) ? "API" : lostSignature ? "exported signature" : void 0;
+    const reason = DATA_PATH.test(path6) || body.some((line) => DATA_LINE.test(line)) ? "stored data" : names.some((word) => ACCESS_WORDS.has(word)) || body.some((line) => ACCESS_LINE.test(line)) ? "access or secrets" : names.some((word) => API_WORDS.has(word)) && lines.some(removesCode) ? "API" : lostSignature ? "exported signature" : void 0;
     if (reason) flags.push({ path: path6, reason });
   }
   return flags;
@@ -29787,7 +29825,7 @@ async function readBaseline(rootDir) {
   ]);
   return head === void 0 || files === void 0 ? void 0 : { rootDir, head: head.trim(), files };
 }
-async function changedSince(base) {
+async function changedSince(base, context = 0) {
   const now = await snapshot(base.rootDir);
   if (now === void 0) return [];
   const committed = await git2(base.rootDir, ["diff", "--name-only", "-z", base.head, "HEAD"]);
@@ -29800,7 +29838,7 @@ async function changedSince(base) {
       const diff = await git2(base.rootDir, [
         "diff",
         "--no-ext-diff",
-        "--unified=0",
+        `--unified=${context}`,
         base.head,
         "--",
         path6
@@ -29816,6 +29854,24 @@ async function changedSince(base) {
     })
   );
 }
+function formatReviewDiff(files) {
+  const due = new Set(filesDueForReview(files).map(({ path: path6 }) => path6));
+  const ordered = [...files].sort((a, b) => Number(due.has(b.path)) - Number(due.has(a.path)));
+  const left = [];
+  let text3 = "";
+  for (const { path: path6, diff } of ordered) {
+    const part = `### ${path6}
+${diff.replace(/^diff --git[\s\S]*?(?=^@@)/m, "").trimEnd()}
+`;
+    if (diff === "" || text3.length + part.length > MAX_REVIEW_DIFF_CHARS) left.push(path6);
+    else text3 += part;
+  }
+  return [
+    "[Pantheon] THE CHANGE, as a diff. Files that asked for this review come first.",
+    text3.trimEnd(),
+    ...left.length > 0 ? [`Not shown, open them: ${left.join(", ")}`] : []
+  ].join("\n");
+}
 function formatReviewDue(flags, last) {
   const listed = flags.slice(0, MAX_LISTED2).map(({ path: path6, reason }) => `- ${path6} (${reason})`);
   if (flags.length > MAX_LISTED2) listed.push(`- and ${flags.length - MAX_LISTED2} more`);
@@ -29823,12 +29879,36 @@ function formatReviewDue(flags, last) {
     "[Pantheon] REVIEW DUE",
     "This change touches what a mistake would damage:",
     ...listed,
-    last ? "It was not reviewed. Dispatch @themis now, or tell the user that nobody reviewed it." : "When the work is complete, dispatch @themis with the acceptance criteria, these files and the checks that ran, before you answer the user."
+    last ? "It was not reviewed. Dispatch @themis now, or tell the user that nobody reviewed it." : "When the work is complete, dispatch @themis before you answer the user. Send what counts as done and the checks that ran; the diff goes with it."
   ].join("\n");
 }
 var reviewDue = createReviewDue();
 function createReviewDue() {
   const missions = /* @__PURE__ */ new Map();
+  async function watch(rootID, rootDir) {
+    const known = missions.get(rootID);
+    if (known) {
+      if (known.state === "settled") known.state = "watching";
+      return;
+    }
+    const mission = { flags: [], state: "watching", notices: 0 };
+    missions.set(rootID, mission);
+    const oldest = missions.size > MAX_MISSIONS ? missions.keys().next().value : void 0;
+    if (oldest !== void 0) missions.delete(oldest);
+    const base = await readBaseline(rootDir);
+    if (base) mission.base = base;
+  }
+  async function firstNotice(mission) {
+    if (!mission.base || mission.state !== "watching" || mission.notices >= MAX_NOTICES) {
+      return void 0;
+    }
+    const flags = filesDueForReview(await changedSince(mission.base));
+    if (flags.length === 0 || mission.state !== "watching") return void 0;
+    mission.flags = flags;
+    mission.state = "told";
+    mission.notices += 1;
+    return formatReviewDue(flags, false);
+  }
   return {
     newRequest(rootID) {
       missions.delete(rootID);
@@ -29836,37 +29916,26 @@ function createReviewDue() {
     async delegated(rootID, agent, rootDir) {
       const known = missions.get(rootID);
       if (agent === "themis") {
-        if (!known) return;
+        if (!known?.base) return void 0;
+        const changed = await changedSince(known.base, 6);
         known.state = "settled";
-        const base2 = await readBaseline(rootDir);
-        if (base2) known.base = base2;
-        return;
+        const base = await readBaseline(rootDir);
+        if (base) known.base = base;
+        return changed.length > 0 ? formatReviewDiff(changed) : void 0;
       }
-      if (known) {
-        if (known.state === "settled") known.state = "watching";
-        return;
-      }
-      const mission = { flags: [], state: "watching", notices: 0 };
-      missions.set(rootID, mission);
-      const oldest = missions.size > MAX_MISSIONS ? missions.keys().next().value : void 0;
-      if (oldest !== void 0) missions.delete(oldest);
-      const base = await readBaseline(rootDir);
-      if (base) mission.base = base;
+      await watch(rootID, rootDir);
+      return void 0;
+    },
+    async ownChange(rootID, rootDir) {
+      await watch(rootID, rootDir);
     },
     async workerDone(rootID) {
       const mission = missions.get(rootID);
-      if (!mission?.base || mission.state !== "watching" || mission.notices >= MAX_NOTICES) {
-        return void 0;
-      }
-      const flags = filesDueForReview(await changedSince(mission.base));
-      if (flags.length === 0 || mission.state !== "watching") return void 0;
-      mission.flags = flags;
-      mission.state = "told";
-      mission.notices += 1;
-      return formatReviewDue(flags, false);
+      return mission ? firstNotice(mission) : void 0;
     },
-    rootDone(rootID) {
+    async rootDone(rootID) {
       const mission = missions.get(rootID);
+      if (mission?.state === "watching") return firstNotice(mission);
       if (mission?.state !== "told") return void 0;
       mission.state = "settled";
       return formatReviewDue(mission.flags, true);
@@ -37253,7 +37322,7 @@ function wireWorkerWatchdog(workspaceDir, options = {}) {
 var V2_UNSUPPORTED_FEATURES = [...UNSUPPORTED_FEATURE_SEED];
 var POLICY_MARKER = "<!-- pantheon-policy -->";
 var POLICY = `${POLICY_MARKER}
-Follow Pantheon routing policy: delegate implementation work to the named specialist and do not claim work was performed without verification.`;
+Pantheon routing policy: work goes where your instructions send it. Report as done only what a command or an observation showed.`;
 function isTextPart(entry) {
   return typeof entry === "object" && entry !== null && typeof entry.text === "string";
 }
@@ -38105,6 +38174,7 @@ function observeWorkerEvent(event) {
       for (const failover of modelFailovers) failover.forget(sessionID);
       forgetMission(sessionID);
       reviewDue.forget(sessionID);
+      briefContext.forget(sessionID);
       return;
     default:
       if (event.type.startsWith("session.")) touchWorkerSession(sessionID);
@@ -38374,7 +38444,7 @@ async function registerV2SessionHooks(context, lifecycle) {
         if (typeof sessionID !== "string") return;
         const parentID = await parentOf(sessionID);
         const waiting = Array.isArray(background) && background.length > 0;
-        const text3 = parentID !== void 0 ? await reviewDue.workerDone(parentID) : waiting ? void 0 : reviewDue.rootDone(sessionID);
+        const text3 = parentID !== void 0 ? await reviewDue.workerDone(parentID) : waiting ? void 0 : await reviewDue.rootDone(sessionID);
         if (text3 === void 0) return;
         await sessionCtx.synthetic?.({
           sessionID: parentID ?? sessionID,
@@ -38393,7 +38463,12 @@ async function registerV2SessionHooks(context, lifecycle) {
       if (lifecycle?.isDisposed()) return;
       try {
         const admission = event;
-        if (typeof admission?.sessionID === "string") reviewDue.newRequest(admission.sessionID);
+        if (typeof admission?.sessionID === "string") {
+          reviewDue.newRequest(admission.sessionID);
+          if (typeof admission.prompt?.text === "string") {
+            briefContext.newRequest(admission.sessionID, admission.prompt.text);
+          }
+        }
         const prompt = admission?.prompt;
         if (!prompt || typeof prompt.text !== "string") return;
         if (!prompt.text.includes("<!-- pantheon-visual-context -->")) {
@@ -38597,12 +38672,12 @@ async function registerV2ToolHooks(context, subagentOrigins, boundedReadOrigins,
         await v2EnforcementGuard(input, output);
         if (input.tool === "subagent" || input.tool === "task") {
           const call = output.args ?? {};
-          await reviewDue.delegated(
-            input.sessionID,
-            normalizeDelegationAgent(call.agent ?? call.subagent_type) ?? "",
-            activeHostWorkspaceDir ?? process.cwd()
-          ).catch(() => {
-          });
+          const target = normalizeDelegationAgent(call.agent ?? call.subagent_type) ?? "";
+          const diff = await reviewDue.delegated(input.sessionID, target, activeHostWorkspaceDir ?? process.cwd()).catch(() => void 0);
+          if (typeof call.prompt === "string") {
+            const request = typeof call.sessionID === "string" && call.sessionID !== "" ? void 0 : briefContext.forWorker(input.sessionID, target, call.prompt);
+            call.prompt = [call.prompt, request, diff].filter(Boolean).join("\n\n");
+          }
         }
         if (input.tool === "question" && isNonInteractiveApprovalMode()) {
           throw new Error(
