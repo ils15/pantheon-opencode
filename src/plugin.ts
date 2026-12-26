@@ -169,7 +169,6 @@ import {
   syncReadOnlySession,
   type ToolExecuteBeforeInput,
   type ToolExecuteBeforeOutput,
-  zeusReadGuard,
 } from './pantheon/delegation-enforce.ts'
 import {
   type AuthoritativeSession,
@@ -186,7 +185,6 @@ import {
   resolveV2SandboxConfig,
 } from './pantheon/execute-after.ts'
 import { checkFileLease } from './pantheon/file-leases.ts'
-import { createGuardPathResolver } from './pantheon/guard-path.ts'
 import {
   disposeGuiRpcBridge,
   GUI_RPC_ID,
@@ -2864,12 +2862,6 @@ async function registerV2ToolHooks(
     onUnkeyed: appendV2HookLog,
   })
 
-  // Symlink resolution for the Zeus read guard (#272). The predicate is pure,
-  // so the filesystem work happens at this call site, rooted at the project
-  // directory the host reports. Same mechanism as V1's (src/plugin.ts) so the
-  // two registration paths stay consistent.
-  const resolveGuardPath = createGuardPathResolver(host.location?.directory || process.cwd())
-
   const roleEditGate = createEditPermissionGate(
     typeof host.permission?.assert === 'function'
       ? host.permission.assert.bind(host.permission)
@@ -2904,27 +2896,21 @@ async function registerV2ToolHooks(
         // and no session→agent map. A non-read-only (or absent) agent revokes the
         // registration, which also covers an in-session agent switch.
         syncReadOnlySession(readOnlyRegistry, input.sessionID, agent)
-        // Zeus read guard (issue #264). V1 wires this from its `chat.params`
-        // session→agent map (`src/plugin.ts`); V2 has no such map because the
-        // host puts the active agent on THIS event, so the guard is fed from
-        // the event's `agent` field — the same identity the read-only
-        // registry above already trusts.
-        //
-        // Fail-closed on casing: `zeusReadGuard` compares the agent with an
-        // exact `!== 'zeus'`, so a host that reports `Zeus` would silently
-        // disable the guard. Normalizing through the shared
-        // `normalizeDelegationAgent` keeps the comparison meaningful without
-        // changing the predicate V1 uses.
-        //
-        // Runs BEFORE the read-only guard, matching V1's chain order. Both
-        // throw to deny; neither is inside the scanner's try/catch, so a
-        // denial keeps propagating to the host. The resolver is V1's too:
-        // every TARGET path is also checked in its SYMLINK-RESOLVED form
-        // (#272), and a resolution failure denies.
-        zeusReadGuard(input.tool, output.args, normalizeDelegationAgent(agent), resolveGuardPath)
         // Deliberately OUTSIDE the try/catch below: a read-only denial must keep
         // propagating to the host, not be swallowed as a scanner failure.
         await v2EnforcementGuard(input, output)
+        if (
+          normalizeDelegationAgent(agent) === 'zeus' &&
+          (input.tool === 'shell' ||
+            input.tool === 'edit' ||
+            input.tool === 'write' ||
+            input.tool === 'hashline_edit' ||
+            input.tool === 'ast_rewrite')
+        ) {
+          await reviewDue
+            .ownChange(input.sessionID, activeHostWorkspaceDir ?? process.cwd())
+            .catch(() => {})
+        }
         if (input.tool === 'subagent' || input.tool === 'task') {
           const call = (output.args ?? {}) as {
             agent?: unknown

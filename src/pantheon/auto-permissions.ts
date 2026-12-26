@@ -60,19 +60,13 @@ export interface AutoPermissionResult {
 }
 
 /** Agents strictly forbidden from mutating workspace files or executing arbitrary shell commands. */
-const READ_ONLY_AGENTS: ReadonlySet<string> = new Set(['zeus', 'athena', 'apollo'])
+const READ_ONLY_AGENTS: ReadonlySet<string> = new Set(['athena', 'apollo'])
 
 /** Agents forbidden from editing source files directly (reviewers, git/release ops, memory). */
-export const NON_EDIT_AGENTS: ReadonlySet<string> = new Set([
-  'zeus',
-  'athena',
-  'apollo',
-  'themis',
-  'iris',
-])
+export const NON_EDIT_AGENTS: ReadonlySet<string> = new Set(['athena', 'apollo', 'themis', 'iris'])
 
 /** Agents forbidden from executing arbitrary shell commands. */
-export const NON_SHELL_AGENTS: ReadonlySet<string> = new Set(['zeus', 'athena', 'apollo'])
+export const NON_SHELL_AGENTS: ReadonlySet<string> = new Set(['athena', 'apollo'])
 
 /**
  * Allowed bare binary names for routine workspace development.
