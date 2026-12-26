@@ -246,7 +246,7 @@ import {
 } from './pantheon/project-agent-resolver.ts'
 import { buildPrefixCachedPrompt } from './pantheon/prompt-cache-order.ts'
 import { evaluateReproductionGate } from './pantheon/reproduction-gate.ts'
-import { reviewDue } from './pantheon/review-due.ts'
+import { resolveReviewer, reviewDue } from './pantheon/review-due.ts'
 import { rolePermissionRules } from './pantheon/role-permissions.ts'
 import { createV2ShellHooks, type V2ShellRunner } from './pantheon/shell-hooks.ts'
 import { assertRoleShellCall } from './pantheon/shell-role-guard.ts'
@@ -2157,6 +2157,7 @@ async function registerV2SessionHooks(
   // prompt cache and has no measured cost baseline. The compaction site below
   // applies the rules unconditionally.
   const prunerConfig = resolveContextPrunerConfig(context.options)
+  reviewDue.setReviewer(resolveReviewer(context.options))
 
   let registered = false
 

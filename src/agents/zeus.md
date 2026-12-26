@@ -62,7 +62,7 @@ Take the first row that fits.
 | Starts with `>>` | Open the `prompt-refinery` skill, show the brief, wait for approval | 0 |
 | Asks for a plan, or is `/pantheon-deepwork` | Dispatch @athena (section 6) | 1 |
 | Large and undecided: many steps that depend on each other **and** a choice that would change them | Dispatch @athena (section 6) | 1 |
-| Three or more independent parts, each with several files of its own and none in common | One specialist per part, in the same turn (sections 3 to 5) | 2 to 4 |
+| Three or more independent parts, each big enough to fill a session of its own (about ten files or more) and with none in common | One specialist per part, in the same turn (sections 3 to 5) | 2 to 4 |
 | A search across a large project whose reading you will not need afterwards | Dispatch @apollo | 1 |
 | Publishing: push, pull request, merge, release | @iris, after the user's yes to that step | 1 |
 | Everything else, small or large | Do it yourself (section 2) | 0 |
@@ -119,7 +119,7 @@ Leave out what you did not verify, or mark it `(to confirm)`.
 | Failed the same check twice | Stop. Say what was tried and what is known; do not try a third time with the same agent |
 | Changed an interface that others use | Brief whoever uses it before you finish |
 
-**Review.** When a change touches stored data, a schema, an API, access or secrets, the plugin sends you `REVIEW DUE` with the files. Dispatch @themis with what counts as done and the checks that ran, in a few lines; the diff goes with your brief. Without that notice, ask for a review only when the change alters what callers receive or what is kept on disk. On `BLOCK`, whoever made the change repairs it, you or the same child, and it is reviewed once more; notes go to the user and stop there.
+**Review.** When a change touches stored data, a schema, an API, access or secrets, the plugin sends you `REVIEW DUE` with the files and who looks at them. Do what it says before you answer. A brief for @themis says what counts as done and the checks that ran, in a few lines; the diff goes with it. Without that notice, ask for a review only when the change alters what callers receive or what is kept on disk. On `BLOCK`, whoever made the change repairs it, you or the same child, and it is reviewed once more; notes go to the user and stop there.
 
 ## 6. Plans
 

@@ -225,16 +225,32 @@ export function formatReviewDiff(files: readonly ChangedFile[]): string {
   ].join('\n')
 }
 
-export function formatReviewDue(flags: readonly ReviewFlag[], last: boolean): string {
+/** Who looks at a risky change before the user gets the answer. */
+export type Reviewer = 'themis' | 'self'
+const DEFAULT_REVIEWER: Reviewer = 'themis'
+
+/** Read `ctx.options.review`; anything unknown means the default. */
+export function resolveReviewer(options: unknown): Reviewer {
+  const raw = (options as { review?: unknown } | null | undefined)?.review
+  return raw === 'self' || raw === 'themis' ? raw : DEFAULT_REVIEWER
+}
+
+export function formatReviewDue(
+  flags: readonly ReviewFlag[],
+  last: boolean,
+  reviewer: Reviewer = 'themis',
+): string {
   const listed = flags.slice(0, MAX_LISTED).map(({ path, reason }) => `- ${path} (${reason})`)
   if (flags.length > MAX_LISTED) listed.push(`- and ${flags.length - MAX_LISTED} more`)
   return [
     '[Pantheon] REVIEW DUE',
     'This change touches what a mistake would damage:',
     ...listed,
-    last
-      ? 'It was not reviewed. Dispatch @themis now, or tell the user that nobody reviewed it.'
-      : 'When the work is complete, dispatch @themis before you answer the user. Send what counts as done and the checks that ran; the diff goes with it.',
+    reviewer === 'self'
+      ? 'Before you answer, read the change once as someone who did not write it: `git diff`, and the new files. For each one, look for the input that breaks it, old rows or callers it forgets, two requests at the same time, someone getting in, and a rule of the docs it ignores. Repair what you find and check the repair. If you find nothing, answer the user without telling about this look.'
+      : last
+        ? 'It was not reviewed. Dispatch @themis now, or tell the user that nobody reviewed it.'
+        : 'When the work is complete, dispatch @themis before you answer the user. Send what counts as done and the checks that ran; the diff goes with it.',
   ].join('\n')
 }
 
@@ -246,6 +262,8 @@ interface Mission {
 }
 
 export interface ReviewDue {
+  /** With `self`, one notice asks the coordinator to read its own change again. */
+  setReviewer(reviewer: Reviewer): void
   /** The user sent a message to this conversation: what came before is settled. */
   newRequest(rootID: string): void
   /** The coordinator is about to start a worker. For the reviewer, answers the diff to read. */
@@ -264,6 +282,7 @@ export const reviewDue: ReviewDue = createReviewDue()
 
 export function createReviewDue(): ReviewDue {
   const missions = new Map<string, Mission>()
+  let reviewer: Reviewer = DEFAULT_REVIEWER
 
   /** Starts watching, or goes on after a review. */
   async function watch(rootID: string, rootDir: string): Promise<void> {
@@ -289,10 +308,18 @@ export function createReviewDue(): ReviewDue {
     mission.flags = flags
     mission.state = 'told'
     mission.notices += 1
-    return formatReviewDue(flags, false)
+    if (reviewer === 'self') {
+      // Its own repairs would ask again: one look per request.
+      mission.notices = MAX_NOTICES
+      mission.state = 'settled'
+    }
+    return formatReviewDue(flags, false, reviewer)
   }
 
   return {
+    setReviewer(next) {
+      reviewer = next
+    },
     newRequest(rootID) {
       missions.delete(rootID)
     },
