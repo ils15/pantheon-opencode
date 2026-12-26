@@ -42,7 +42,20 @@ function gitStatus(cwd: string): Promise<string | undefined> {
   })
 }
 
-/** Changed paths with a fingerprint, so a second change to a dirty file shows. */
+/** What identifies a file's content on disk, whatever git's index says about it. */
+export function fileStamp(rootDir: string, path: string): string {
+  try {
+    const stat = lstatSync(join(rootDir, path))
+    return `${stat.mtimeMs}:${stat.size}`
+  } catch {
+    return 'absent'
+  }
+}
+
+/**
+ * Changed paths with a fingerprint, so a second change to a dirty file shows.
+ * Staging or unstaging a file changes nothing in it, so it does not count.
+ */
 export async function snapshot(rootDir: string): Promise<Snapshot | undefined> {
   const status = await gitStatus(rootDir)
   if (status === undefined) return undefined
@@ -50,14 +63,7 @@ export async function snapshot(rootDir: string): Promise<Snapshot | undefined> {
   for (const entry of status.split('\0')) {
     if (entry.length < 4) continue
     const path = entry.slice(3)
-    let stamp = 'absent'
-    try {
-      const stat = lstatSync(join(rootDir, path))
-      stamp = `${stat.mtimeMs}:${stat.size}`
-    } catch {
-      // A deleted file has no stamp.
-    }
-    files.set(path, `${entry.slice(0, 2)}:${stamp}`)
+    files.set(path, fileStamp(rootDir, path))
   }
   return files
 }

@@ -52,6 +52,14 @@ test('files a command writes go through the edit permission of the agent', async
 test('scratch files, /dev/null and the other agents are not asked about', async () => {
   assert.deepEqual(await asked('themis', 'npm test > /tmp/out.txt 2>/dev/null'), [])
   assert.deepEqual(await asked('themis', 'git diff --stat | head -5'), [])
+  assert.deepEqual(
+    await asked('themis', "node <<'EOF'\nconsole.log([1].map((x) => x + 1))\nEOF"),
+    [],
+  )
+  assert.deepEqual(
+    await asked('themis', 'TMP=$(mktemp -d); node server.js > $TMP/server.log 2>&1 & sleep 1'),
+    [],
+  )
   assert.deepEqual(await asked('brontes', 'echo x > src/a.ts'), [])
 })
 

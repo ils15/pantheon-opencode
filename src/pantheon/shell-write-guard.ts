@@ -134,6 +134,117 @@ function tokenizeShellCommand(command: string): ShellToken[] {
   return tokens
 }
 
+interface Heredocs {
+  /** The command without the text between `<<MARK` and `MARK`. */
+  readonly command: string
+  /** Those texts when a shell runs them (`bash <<EOF`), so they are commands too. */
+  readonly scripts: readonly string[]
+}
+
+/** Position just after the quote that closes the one at `start`. */
+function skipQuoted(text: string, start: number): number {
+  const quote = text[start]
+  let i = start + 1
+  while (i < text.length && text[i] !== quote) i += quote === '"' && text[i] === '\\' ? 2 : 1
+  return i + 1
+}
+
+/**
+ * Take the here-documents out: their text is data for the command, so an arrow
+ * function in it (`=> x.id`) is not a redirection.
+ */
+function takeHeredocs(command: string): Heredocs {
+  if (!command.includes('<<')) return { command, scripts: [] }
+  const scripts: string[] = []
+  let kept = ''
+  let line = ''
+  let waiting: { mark: string; tabs: boolean }[] = []
+  const runner = (part: string): boolean => {
+    const [head = ''] = part.trim().split(/\s+/)
+    return SUBSHELL_RUNNERS.has((head.split('/').pop() ?? head).toLowerCase())
+  }
+  let i = 0
+  while (i < command.length) {
+    const ch = command[i] ?? ''
+    if (ch === "'" || ch === '"') {
+      const end = skipQuoted(command, i)
+      line += command.slice(i, end)
+      i = end
+      continue
+    }
+    if (ch === '\\') {
+      line += command.slice(i, i + 2)
+      i += 2
+      continue
+    }
+    const start = /^<<(-?)[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|\\?([\w.-]+))/.exec(
+      command.slice(i, i + 200),
+    )
+    if (start !== null && command[i - 1] !== '<') {
+      waiting.push({
+        mark: start[2] ?? start[3] ?? start[4] ?? '',
+        tabs: start[1] === '-',
+      })
+      i += start[0].length
+      continue
+    }
+    line += ch
+    i++
+    if (ch !== '\n') continue
+    kept += line
+    const shell = waiting.length > 0 && line.split(/[;|&]/).some(runner)
+    line = ''
+    for (const { mark, tabs } of waiting) {
+      const from = i
+      const body: string[] = []
+      let closed = false
+      while (i < command.length && !closed) {
+        const end = command.indexOf('\n', i)
+        const raw = command.slice(i, end === -1 ? command.length : end)
+        i = end === -1 ? command.length : end + 1
+        closed = (tabs ? raw.replace(/^\t+/, '') : raw) === mark
+        if (!closed) body.push(raw)
+      }
+      // No end mark (`$((1<<2))`): not a here-document, so the lines stay commands.
+      if (!closed) i = from
+      else if (shell) scripts.push(body.join('\n'))
+    }
+    waiting = []
+  }
+  return { command: kept + line, scripts }
+}
+
+const TEMPORARY_VALUE =
+  /^["']?(?:\$\(|`)?(?:mktemp$|\/tmp\/|\/var\/tmp\/|\$\{?(\w+)\}?(?:\/|["']?$))/
+
+/** Variables the command itself points at a temporary folder, and nowhere else. */
+function temporaryVariables(command: string): ReadonlySet<string> {
+  const names = new Set<string>()
+  const lost = new Set<string>()
+  for (const [, name = '', value = ''] of command.matchAll(
+    /(?:^|[\s;&|(])([A-Za-z_]\w*)=([^\s;&|)]*)/g,
+  )) {
+    const temporary = TEMPORARY_VALUE.exec(value)
+    if (
+      temporary !== null &&
+      !value.includes('..') &&
+      (temporary[1] === undefined || names.has(temporary[1]))
+    )
+      names.add(name)
+    else lost.add(name)
+  }
+  for (const name of lost) names.delete(name)
+  return names
+}
+
+/** `$TMP/log` names a file of the temporary folder when the command says so. */
+function resolveTemporary(target: string, names: ReadonlySet<string>): string {
+  const variable = /^\$(?:\{(\w+)\}|(\w+))(?=\/|$)/.exec(target)
+  const name = variable?.[1] ?? variable?.[2]
+  if (variable === null || name === undefined || !names.has(name)) return target
+  return `/tmp/${name}${target.slice(variable[0].length)}`
+}
+
 function splitSegments(tokens: readonly ShellToken[]): ShellToken[][] {
   const segments: ShellToken[][] = []
   let current: ShellToken[] = []
@@ -356,8 +467,9 @@ function unwrapCommand(words: readonly ShellToken[]): readonly ShellToken[] {
 
 /** Every simple command in `command`, as words, with `sh -c '…'` opened up. */
 export function listShellCommands(command: string): string[][] {
-  const out: string[][] = []
-  for (const segment of splitSegments(tokenizeShellCommand(command))) {
+  const { command: text, scripts } = takeHeredocs(command)
+  const out: string[][] = scripts.flatMap(listShellCommands)
+  for (const segment of splitSegments(tokenizeShellCommand(text))) {
     const plain = segment.filter(
       (token, i) => token.kind === 'word' && segment[i - 1]?.kind !== 'redir',
     )
@@ -381,9 +493,11 @@ function extractDdTargets(args: readonly ShellToken[]): string[] {
  */
 export function extractShellWriteTargets(command: string): string[] {
   if (!command.trim()) return []
-  const tokens = tokenizeShellCommand(command)
+  const { command: plain, scripts } = takeHeredocs(command)
+  const temporary = temporaryVariables(plain)
+  const tokens = tokenizeShellCommand(plain)
   const segments = splitSegments(tokens)
-  const rawTargets: string[] = []
+  const rawTargets: string[] = scripts.flatMap(extractShellWriteTargets)
 
   for (const segment of segments) {
     const words: ShellToken[] = []
@@ -433,7 +547,8 @@ export function extractShellWriteTargets(command: string): string[] {
 
   const seen = new Set<string>()
   const deduped: string[] = []
-  for (const target of rawTargets) {
+  for (const raw of rawTargets) {
+    const target = resolveTemporary(raw, temporary)
     if (!isUsableTarget(target)) continue
     if (!seen.has(target)) {
       seen.add(target)

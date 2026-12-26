@@ -105,6 +105,38 @@ test('a review settles it, and a repair after it is seen again', async (t) => {
   assert.ok(await due.workerDone('s'))
 })
 
+test('staging, unstaging or committing what was reviewed asks for nothing again', async (t) => {
+  const { dir, git, write } = repo(t)
+  const due = createReviewDue()
+  await due.ownChange('ses', dir)
+  write('src/db.js', "db.exec('CREATE TABLE orders (id)')\n")
+  git('add', '-N', 'src/db.js')
+  assert.match((await due.rootDone('ses')) ?? '', /src\/db\.js \(stored data\)/)
+  await due.delegated('ses', 'themis', dir)
+
+  git('reset', '-q')
+  await due.ownChange('ses', dir)
+  assert.equal(await due.rootDone('ses'), undefined, 'the index changed, the file did not')
+
+  git('add', '-A')
+  git('commit', '-qm', 'reviewed')
+  await due.ownChange('ses', dir)
+  assert.equal(await due.rootDone('ses'), undefined, 'a commit changes no file')
+
+  write('src/db.js', "db.exec('CREATE TABLE orders (id, total)')\n")
+  assert.match((await due.rootDone('ses')) ?? '', /REVIEW DUE/, 'a later change still counts')
+})
+
+test('a file put back as it was is not a change', async (t) => {
+  const { dir, git, write } = repo(t)
+  const due = createReviewDue()
+  await due.ownChange('ses', dir)
+  write('src/api/users.ts', 'export const a = jwt\n')
+  git('checkout', '--', 'src/api/users.ts')
+  write('src/api/users.ts', 'export const a = 1\n')
+  assert.equal(await due.rootDone('ses'), undefined)
+})
+
 test('quiet for a plain change, for what was there before, and without git', async (t) => {
   const { dir, write } = repo(t)
   write('src/api/users.ts', 'the user was already editing this\n')

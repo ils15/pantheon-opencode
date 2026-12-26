@@ -19,7 +19,7 @@
 import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { changedPaths, snapshot } from './shell-tree-watch.ts'
+import { changedPaths, fileStamp, snapshot } from './shell-tree-watch.ts'
 
 const GIT_TIMEOUT_MS = 3_000
 const MAX_DIFF_BYTES = 2 * 1024 * 1024
@@ -180,12 +180,15 @@ async function changedSince(base: Baseline, context = 0): Promise<ChangedFile[]>
   const now = await snapshot(base.rootDir)
   if (now === undefined) return []
   const committed = await git(base.rootDir, ['diff', '--name-only', '-z', base.head, 'HEAD'])
-  const paths = new Set([
-    ...changedPaths(base.files, now),
-    ...(committed ?? '').split('\0').filter(Boolean),
-  ])
+  // Committing what was already seen leaves the file as it was: same content, no news.
+  const paths = [
+    ...new Set([
+      ...changedPaths(base.files, now),
+      ...(committed ?? '').split('\0').filter(Boolean),
+    ]),
+  ].filter((path) => base.files.get(path) !== fileStamp(base.rootDir, path))
   return Promise.all(
-    [...paths].map(async (path) => {
+    paths.map(async (path) => {
       const diff = await git(base.rootDir, [
         'diff',
         '--no-ext-diff',
@@ -195,6 +198,9 @@ async function changedSince(base: Baseline, context = 0): Promise<ChangedFile[]>
         path,
       ])
       if (diff) return { path, diff }
+      // No difference in a file the start already had: it was put back as it was.
+      const known = await git(base.rootDir, ['cat-file', '-e', `${base.head}:${path}`])
+      if (known !== undefined) return { path, diff: '' }
       try {
         const text = readFileSync(join(base.rootDir, path), 'utf8')
         const added = text.slice(0, MAX_FILE_BYTES).split('\n')
