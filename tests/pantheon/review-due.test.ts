@@ -9,6 +9,7 @@ import {
   filesDueForReview,
   formatReviewDiff,
   formatReviewDue,
+  resolveReviewer,
 } from '../../src/pantheon/review-due.ts'
 
 const why = (path: string, diff = '+x') => filesDueForReview([{ path, diff }])[0]?.reason
@@ -78,6 +79,7 @@ function repo(t: TestContext) {
 test('told with the report, told once more at the end, then silent', async (t) => {
   const { dir, write } = repo(t)
   const due = createReviewDue()
+  due.setReviewer('themis')
   await due.delegated('s', 'brontes', dir)
   write('src/api/users.ts', 'export const a = 2\n')
   assert.match((await due.workerDone('s')) ?? '', /src\/api\/users\.ts \(API\)/)
@@ -89,6 +91,7 @@ test('told with the report, told once more at the end, then silent', async (t) =
 test('a review settles it, and a repair after it is seen again', async (t) => {
   const { dir, git, write } = repo(t)
   const due = createReviewDue()
+  due.setReviewer('themis')
   await due.delegated('s', 'brontes', dir)
   write('src/api/users.ts', 'export const a = 2\n')
   git('commit', '-qam', 'work') // committed work counts too
@@ -106,6 +109,7 @@ test('quiet for a plain change, for what was there before, and without git', asy
   const { dir, write } = repo(t)
   write('src/api/users.ts', 'the user was already editing this\n')
   const due = createReviewDue()
+  due.setReviewer('themis')
   await due.delegated('s', 'brontes', dir)
   write('src/label.ts', 'export const b = 2\n')
   assert.equal(await due.workerDone('s'), undefined)
@@ -123,6 +127,7 @@ test('quiet for a plain change, for what was there before, and without git', asy
 test('what the coordinator changes itself is watched too', async (t) => {
   const { dir, write } = repo(t)
   const due = createReviewDue()
+  due.setReviewer('themis')
   await due.ownChange('s', dir)
   write('src/api/users.ts', 'export const a = 2\n')
   assert.match((await due.rootDone('s')) ?? '', /REVIEW DUE/)
@@ -138,4 +143,24 @@ test('the diff starts with the files that asked for the review and says what it 
   ])
   assert.ok(text.indexOf('db/schema.sql') < text.indexOf('src/label.ts'))
   assert.match(text, /Not shown, open them: src\/big\.ts/)
+})
+
+test('without a reviewer, Zeus reads his own risky change once per request', async (t) => {
+  const { dir, write } = repo(t)
+  const due = createReviewDue()
+  await due.ownChange('s', dir)
+  write('db/migrations/002.sql', 'alter table users add column a int;\n')
+  const notice = (await due.rootDone('s')) ?? ''
+  assert.match(notice, /read the change once as someone who did not write it/)
+  assert.match(notice, /forward and back over awkward rows/)
+  assert.doesNotMatch(notice, /@themis/)
+  await due.ownChange('s', dir)
+  write('db/migrations/002.sql', 'alter table users add column b int;\n')
+  assert.equal(await due.rootDone('s'), undefined, 'his repair does not ask again')
+})
+
+test('the reviewer is an option, and an unknown value keeps the default', () => {
+  assert.equal(resolveReviewer({ review: 'themis' }), 'themis')
+  assert.equal(resolveReviewer({ review: 'nobody' }), 'self')
+  assert.equal(resolveReviewer(undefined), 'self')
 })
