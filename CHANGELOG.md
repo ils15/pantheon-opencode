@@ -93,6 +93,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **delegation** — the unused background job board, its `.pantheon/board/state.json` file and the wait-cycle detector nothing fed
 
 ### Fixed
+- **plugin** — with no network, `pantheon_skill_search` held the agent for 15 s on every call; now 6 s once, then none for five minutes
 - **delegation** — a step whose process died is marked interrupted and can start again, instead of staying in progress
 - **board** — the sender of a message comes from OpenCode, so an agent can no longer sign as another
 - **config** — a decision limit unused for over a month could never open a new month again

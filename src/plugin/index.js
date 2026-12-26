@@ -9849,7 +9849,16 @@ async function searchGithubSkills(query, { limit = DEFAULT_LIMIT, spawn: spawn4 
 var SKILL_SEARCH_SOURCES = Object.freeze(["anthropic", "skills-sh", "github"]);
 var SEARCH_CACHE = /* @__PURE__ */ new Map();
 var CACHE_TTL_MS = 24 * 60 * 60 * 1e3;
-async function searchSkillSources(query, { limit = DEFAULT_LIMIT, owner, sources = SKILL_SEARCH_SOURCES, spawn: spawn4 = spawnAsync } = {}) {
+var UNREACHABLE_MS = 5 * 60 * 1e3;
+var unreachableUntil = /* @__PURE__ */ new Map();
+function withDeadline(spawn4, waitMs) {
+  const deadline = Date.now() + waitMs;
+  return (cmd, args, options = {}) => {
+    const left = Math.max(1, deadline - Date.now());
+    return spawn4(cmd, args, { ...options, timeout: Math.min(options.timeout ?? left, left) });
+  };
+}
+async function searchSkillSources(query, { limit = DEFAULT_LIMIT, owner, sources = SKILL_SEARCH_SOURCES, spawn: spawn4 = spawnAsync, waitMs } = {}) {
   const cacheKey = JSON.stringify({
     query: String(query).toLowerCase().trim(),
     limit,
@@ -9867,7 +9876,15 @@ async function searchSkillSources(query, { limit = DEFAULT_LIMIT, owner, sources
   const failures = [];
   const settled = await Promise.all(
     sources.map(async (source) => {
-      const result = source === "anthropic" ? await searchAnthropicCatalog(query, { limit: perTier, spawn: spawn4 }) : source === "skills-sh" ? await searchSkills(query, { limit: perTier, owner, spawn: spawn4 }) : source === "github" ? await searchGithubSkills(query, { limit: perTier, spawn: spawn4 }) : { ok: false, error: `unknown source: ${source}` };
+      if (waitMs !== void 0 && Date.now() < (unreachableUntil.get(source) ?? 0)) {
+        return { source, result: { ok: false, error: "did not answer in time a moment ago" } };
+      }
+      const started = Date.now();
+      const run = waitMs === void 0 ? spawn4 : withDeadline(spawn4, waitMs);
+      const result = source === "anthropic" ? await searchAnthropicCatalog(query, { limit: perTier, spawn: run }) : source === "skills-sh" ? await searchSkills(query, { limit: perTier, owner, spawn: run }) : source === "github" ? await searchGithubSkills(query, { limit: perTier, spawn: run }) : { ok: false, error: `unknown source: ${source}` };
+      if (waitMs !== void 0 && !result.ok && Date.now() - started >= waitMs) {
+        unreachableUntil.set(source, Date.now() + UNREACHABLE_MS);
+      }
       return { source, result };
     })
   );
@@ -10184,6 +10201,7 @@ function scoreSkillMatch(id, description, queryTokens) {
   }
   return { score, matchedTokens };
 }
+var EXTERNAL_WAIT_MS = 6e3;
 async function executeSkillSearch(input, options = {}) {
   const query = typeof input.query === "string" ? input.query.trim() : "";
   if (query.length === 0) {
@@ -10227,7 +10245,8 @@ async function executeSkillSearch(input, options = {}) {
     try {
       const extRes = await (options.searchExternal ?? searchSkillSources)(query, {
         limit,
-        sources: externalSources
+        sources: externalSources,
+        waitMs: EXTERNAL_WAIT_MS
       });
       if (Array.isArray(extRes.failures)) {
         failures.push(...extRes.failures);

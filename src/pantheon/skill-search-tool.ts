@@ -294,12 +294,15 @@ export function scoreSkillMatch(
 
 export type ExternalSearchFn = (
   query: string,
-  opts: { limit: number; sources: string[] },
+  opts: { limit: number; sources: string[]; waitMs?: number },
 ) => Promise<{
   ok?: boolean
   entries?: Array<{ skill: string; source: string; installs?: number | null; url?: string }>
   failures?: string[]
 }>
+
+/** The installed skills are ready at once; the agent waits no longer than this for the rest. */
+const EXTERNAL_WAIT_MS = 6_000
 
 export async function executeSkillSearch(
   input: Record<string, unknown>,
@@ -365,6 +368,7 @@ export async function executeSkillSearch(
       const extRes = await (options.searchExternal ?? searchSkillSources)(query, {
         limit,
         sources: externalSources,
+        waitMs: EXTERNAL_WAIT_MS,
       })
 
       if (Array.isArray(extRes.failures)) {
