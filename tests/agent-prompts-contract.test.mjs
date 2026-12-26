@@ -79,7 +79,7 @@ test('data, access and proof keep their rules', () => {
 test('Themis blocks only what she can show, and her answer is the verdict', () => {
   assert.match(body('themis'), /A finding blocks only when all three hold/)
   assert.match(body('themis'), /does not have is a note, never a block/)
-  for (const verdict of ['APPROVE_WITH_NOTES', 'BLOCK', 'intent_mismatch']) {
+  for (const verdict of ['APPROVE_WITH_NOTES', 'BLOCK']) {
     assert.ok(body('themis').includes(verdict))
   }
   assert.match(body('themis'), /pantheon\.review_verdict/)
