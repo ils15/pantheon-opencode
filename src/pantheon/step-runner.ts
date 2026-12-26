@@ -792,8 +792,8 @@ export async function runAtomicStepSubSession(
     telemetryDispatched = true
     telemetryHandoffAtMs = Date.now()
     telemetrySessionID = activeSessionId
-    countStepDelegationHop(ledgerRoot, stepKey)
     const cancelled = () => readStepLedger(ledgerRoot).steps[stepKey]?.state === 'cancelled'
+    countStepDelegationHop(ledgerRoot, stepKey)
     for (let turn = 1; turn <= maxTurns; turn += 1) {
       if (cancelled()) {
         haltedReason = 'cancelled'
