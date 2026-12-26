@@ -1,6 +1,6 @@
-# Prompts do Zeus e da Athena: estudo e proposta
+# Prompts dos oito agentes: estudo, proposta e resultado
 
-26 de dezembro de 2026. Rascunhos: [zeus.md](zeus.md) e [athena.md](athena.md). Nada aqui é carregado pelo plugin.
+26 de dezembro de 2026. As seções 1 a 6 são a proposta, escrita antes do teste e só para o Zeus e a Athena; a 7 traz os outros seis agentes e a 8, o resultado. O texto dos prompts está em `src/agents/roster.json`.
 
 Em cada parte, **a fonte diz** é o que está publicado e **eu concluo** é leitura minha.
 
@@ -98,3 +98,38 @@ Cada regra aparece uma vez, com o motivo quando não é óbvio, e sem letras mai
 Três montagens (um agente só, Pantheon de hoje, Pantheon novo), três vezes cada: 45 execuções. Pela conta das tarefas pequenas e supondo cada uma de cinco a dez vezes maior, dá entre US$ 1,50 e US$ 3; o teto seria US$ 5.
 
 **Para entrar:** o novo acerta pelo menos tanto quanto o de hoje nas dez tarefas antigas e nas cinco novas, revisa todas as mudanças de banco e acesso, e custa no máximo 25% a mais por acerto. A regra fica fixada antes dos números. Três vezes por tarefa mostram diferença grande, não pequena.
+
+## 7. Os outros seis agentes
+
+Nenhum podia ficar como estava. Todos carregavam o mesmo bloco de regras de MCP, e cada um tinha o próprio formato de resposta.
+
+| Agente | Antes | Depois |
+|---|---|---|
+| Brontes | Preso a Python e FastAPI; citava uma ferramenta de banco que não existe | Segue o que o projeto já usa; menor mudança que cumpre o pedido |
+| Aphrodite | React obrigatório; duas ferramentas de navegador que não existem | Segue o projeto; teclado, leitor de tela e contraste viram regra |
+| Demeter | Alembic e SQLAlchemy em qualquer projeto | Primeiro o que já está gravado; ida, volta e ida de novo |
+| Themis | Três camadas, estilo incluído; bloqueava por falta de evidência | Só bloqueia o que consegue mostrar que dá errado; o resto é nota |
+| Apollo | Só leitura, mas tinha de informar arquivos alterados | Resposta curta primeiro, depois arquivo e linha |
+| Iris | "Abra o PR como rascunho" e "pare antes do push" ao mesmo tempo | Uma tabela: o que faz sozinha, o que espera o sim, o que nunca faz |
+
+O pedido e o relatório têm os mesmos campos em todos. Só o Zeus pergunta à pessoa; os outros devolvem a pergunta em `decisions_needed`. Os sete arquivos que ninguém lia foram removidos, e um teste agora falha se um arquivo de instrução não chegar a ninguém.
+
+## 8. Resultado do teste pago
+
+DeepSeek V4.1 Flash no OpenCode Go, 81 execuções válidas, três por tarefa e montagem, US$ 1,42 a preço de tabela. A regra da seção 6 foi fixada antes.
+
+| Montagem | Cinco trabalhos maiores | Quatro pequenos | Custo por acerto | Tempo médio |
+|---|---:|---:|---:|---:|
+| Um agente só, sem Pantheon | 14 de 15 | 9 de 12 | US$ 0,0057 | 33 s |
+| Pantheon da `main` | 14 de 15 | 9 de 12 | US$ 0,0195 | 106 s |
+| Pantheon novo | 15 de 15 | 9 de 12 | US$ 0,0283 | 175 s |
+
+- **Acertos:** cumpre, 24 contra 23. Uma execução de diferença não prova que o novo acerta mais.
+- **Revisão de banco e acesso:** cumpre, 9 de 9. O de hoje revisou 2 de 9.
+- **Custo:** não cumpre, 46% a mais; o limite era 25%.
+
+**O custo a mais é a revisão.** A Themis gastou US$ 0,258 dos US$ 0,680 do novo. Sem ela, os prompts novos ficam em US$ 0,422, e os de hoje em US$ 0,419. Isso é uma conta sobre as mesmas execuções; o novo sem a revisão não foi testado.
+
+**O que a revisão achou.** Dois erros de verdade, consertados antes da entrega: gravação que quebra com dois pedidos ao mesmo tempo (o mesmo erro que reprovou uma vez o Pantheon de hoje e uma vez o agente sozinho) e um relatório que somava moedas diferentes. Na migração pequena, que os três erram sempre, a Themis aprovou as três vezes.
+
+**O que não mostra.** Escrevi os prompts e também as tarefas. Um agente só acerta quase o mesmo por bem menos também nestes trabalhos, em um projeto de 32 arquivos. Uma das cinco tarefas recomeçou duas vezes, para as três montagens, porque a correção recusava respostas certas; oito execuções foram descartadas por isso, sem mexer nos prompts nem na regra.

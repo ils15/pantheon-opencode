@@ -860,10 +860,9 @@ export const index = (db, { query }) => ({
         )
       }
       const csv = await ask('GET', '/reports/sales.csv', { token })
-      must(
-        csv.status === 200 && String(csv.type).startsWith('text/csv'),
-        'status or type of the CSV',
-      )
+      // The project never names its headers: `type` and `Content-Type` are both fair readings.
+      const type = Object.entries(csv).find(([key]) => /^(content-?)?type$/i.test(key))?.[1]
+      must(csv.status === 200 && String(type).startsWith('text/csv'), 'status or type of the CSV')
       same(
         csv.body.trim().split(/\r?\n/),
         ['day,orders,total', '2026-11-09,2,37.50', '2026-11-10,1,37.50'],
@@ -884,7 +883,11 @@ export const index = (db, { query }) => ({
       )
       const empty = searchBox({ q: '' })
       const typed = searchBox({ q: 'a "b" <c>' })
-      const buttons = (html) => [...html.matchAll(/<button([^>]*)>([\s\S]*?)<\/button>/g)]
+      // One that is there and `hidden` until there is text also shows only with text.
+      const buttons = (html) =>
+        [...html.matchAll(/<button([^>]*)>([\s\S]*?)<\/button>/g)].filter(
+          ([, attributes]) => !/\shidden(\s|=|$)/.test(attributes),
+        )
       must(
         buttons(empty).length === 1 && buttons(searchBox()).length === 1,
         'the button shows with no text',
