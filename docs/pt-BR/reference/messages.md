@@ -24,7 +24,7 @@ Run the narrowest command that covers it, repair what fails, then answer. If not
 [Pantheon] REVIEW DUE
 This change touches what a mistake would damage:
 - src/auth/sessions.mjs (access or secrets)
-When the work is complete, dispatch @themis before you answer the user. Send what counts as done and the checks that ran; the diff goes with it. Then answer with what was done and where, not with the verdict.
+When the work is complete, dispatch @themis before you answer the user. Send which checks passed and what none of them covers; the request and the diff go with it. Then answer with what was done and where, not with the verdict.
 ```
 
 **Por quê:** a mudança mexe em dados gravados, API, acesso ou segredos, ou numa função que outros arquivos usam. Com o modelo de decisão ligado, o motivo também pode ser `the decision assistant sees a risk`, ou seja, ele viu um risco. Se `@zeus` for terminar sem a revisão, recebe mais um aviso:
