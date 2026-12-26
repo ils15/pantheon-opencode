@@ -23,10 +23,9 @@ updates:
         exclude-patterns: ["@biomejs/biome"]
         update-types: ["minor", "patch"]
     ignore:
-      # OpenTUI 0.x asks for exactly one solid-js 1.x release. Solid 2 breaks the
-      # cockpit until OpenTUI supports it.
+      # OpenTUI 0.x asks for exactly one solid-js release, so it only moves
+      # together with OpenTUI, by hand.
       - dependency-name: "solid-js"
-        update-types: ["version-update:semver-major"]
 
   # --------------------------------------------------- npm (TUI plugin)
   - package-ecosystem: npm
@@ -44,10 +43,9 @@ updates:
         patterns: ["*"]
         update-types: ["minor", "patch"]
     ignore:
-      # OpenTUI 0.x asks for exactly one solid-js 1.x release. Solid 2 breaks the
-      # cockpit until OpenTUI supports it.
+      # OpenTUI 0.x asks for exactly one solid-js release, so it only moves
+      # together with OpenTUI, by hand.
       - dependency-name: "solid-js"
-        update-types: ["version-update:semver-major"]
 
   # ------------------------------------------------------------ npm (wiki)
   - package-ecosystem: npm
