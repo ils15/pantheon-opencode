@@ -265,6 +265,7 @@ import { CATALOG_NAMESPACES, type CatalogOptions, placeInCatalog } from './panth
 import { resolveSharedPantheonRoot } from './pantheon/tool-context.ts'
 import { createV2ToolDefinitions, type V2ToolResult } from './pantheon/tools.ts'
 import { uncheckedChange } from './pantheon/unchecked-change.ts'
+import { unfinishedTurn } from './pantheon/unfinished-turn.ts'
 import { UNSUPPORTED_FEATURE_SEED } from './pantheon/unsupported.mjs'
 import { hasImageParts, modelAcceptsImages, sanitizeVisionHistory } from './pantheon/vision.ts'
 import { wireWorkerWatchdog } from './pantheon/worker-watchdog.ts'
@@ -456,6 +457,8 @@ interface V2SessionDomain {
   abort?: (input: { readonly sessionID: string }) => Promise<unknown>
   /** Observed session-domain method carrier; probed but never invoked during setup. */
   messages?: (input: unknown) => Promise<unknown>
+  /** The messages the model has in view, newest last. */
+  context?: (input: { sessionID: string }) => Promise<unknown>
 }
 
 interface V2WorktreeDomain {
@@ -1735,6 +1738,7 @@ function observeWorkerEvent(event: V2SessionEvent): void {
       lastMessageOf.delete(sessionID)
       briefContext.forget(sessionID)
       uncheckedChange.forget(sessionID)
+      unfinishedTurn.forget(sessionID)
       return
     default:
       if (event.type.startsWith('session.')) touchWorkerSession(sessionID)
@@ -2151,11 +2155,17 @@ async function registerV2SessionHooks(
   reviewDue.setReviewer(resolveReviewer(context.options))
 
   const jevRuntime = buildV2JevRuntime(host)
-  reviewDue.setAdvisor(
+  const reviewAdvisor =
     jevRuntime &&
-      createReviewAdvisor({
-        runtime: jevRuntime,
-        messageOf: (sessionID) => lastMessageOf.get(sessionID),
+    createReviewAdvisor({
+      runtime: jevRuntime,
+      messageOf: (sessionID) => lastMessageOf.get(sessionID),
+    })
+  reviewDue.setAdvisor(
+    reviewAdvisor &&
+      (async (sessionID, files) => {
+        loadRuntimeOverrides()
+        return !gateDisabled('gate-jev-review-check') && (await reviewAdvisor(sessionID, files))
       }),
   )
 
@@ -2279,7 +2289,14 @@ async function registerV2SessionHooks(
             ? await reviewDue.workerDone(parentID)
             : waiting
               ? undefined
-              : [uncheckedChange.notice(sessionID), await reviewDue.rootDone(sessionID)]
+              : [
+                  uncheckedChange.notice(sessionID),
+                  await unfinishedTurn.notice(
+                    sessionID,
+                    async () => await sessionCtx.context?.({ sessionID }),
+                  ),
+                  await reviewDue.rootDone(sessionID),
+                ]
                   .filter(Boolean)
                   .join('\n\n') || undefined
         if (text === undefined) return
@@ -2317,6 +2334,7 @@ async function registerV2SessionHooks(
         if (typeof admission?.sessionID === 'string') {
           reviewDue.newRequest(admission.sessionID)
           uncheckedChange.newRequest(admission.sessionID)
+          unfinishedTurn.newRequest(admission.sessionID)
           if (typeof admission.prompt?.text === 'string') {
             briefContext.newRequest(admission.sessionID, admission.prompt.text)
           }
@@ -3250,6 +3268,9 @@ async function registerV2ToolHooks(
           input?: { path?: unknown; filePath?: unknown }
         }
         if (typeof afterSession === 'string' && work.status === 'completed') {
+          if (['edit', 'write', 'patch', 'hashline_edit', 'subagent'].includes(String(work.tool))) {
+            unfinishedTurn.edited(afterSession)
+          }
           if (work.tool === 'shell') uncheckedChange.ran(afterSession)
           else if (
             normalizeDelegationAgent(work.agent) === 'zeus' &&

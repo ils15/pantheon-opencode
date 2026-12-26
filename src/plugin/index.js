@@ -37387,6 +37387,57 @@ function createUncheckedChange() {
 }
 var uncheckedChange = createUncheckedChange();
 
+// src/pantheon/unfinished-turn.ts
+var MAX_SESSIONS3 = 512;
+var MAX_ANNOUNCEMENT_CHARS = 700;
+var ANNOUNCES = /^(?:(?:ok(?:ay)?|certo|perfeito|entendido|claro|combinado|great|sure|alright|understood|now|agora|vale|bien|ahora)\b[\s,.!:]*)*(?:(?:eu|i|yo)\s+)?(?:(?:vou|irei|vamos)\s+(?:agora\s+)?[a-zà-ú]+r\b|(?:i\s?['’]ll|will|i['’]m\s+going\s+to|am\s+going\s+to|let\s+me|let['’]s)\s+(?:now\s+)?[a-z]+|(?:voy|vamos)\s+a\s+(?:ahora\s+)?[a-zá-ú]+r\b)/i;
+var WAITS = /\?|\b(?:if you|once you|when you|after you|let me know|let me explain|waiting|wait for|your (?:ok|approval|confirmation)|not (?:able|possible)|can(?:'|’)?t|cannot|se (?:você|quiser|preferir|estiver)|quando você|assim que|depois que você|aguard\w+|esper\w+|confirm(?:e|ar|ação)|aprov\w+|autoriz\w+|não (?:consigo|posso|dá)|si (?:quieres|prefieres)|cuando (?:quieras|confirmes))/i;
+function announcesWork(text3) {
+  const plain = text3.replace(/[*_`#>]/g, "").trim();
+  return plain.length <= MAX_ANNOUNCEMENT_CHARS && ANNOUNCES.test(plain) && !WAITS.test(plain);
+}
+function lastAnswer(messages) {
+  if (!Array.isArray(messages)) return "";
+  for (const message of [...messages].reverse()) {
+    const { type, content } = message ?? {};
+    if (type === "user") return "";
+    if (type !== "assistant" || !Array.isArray(content)) continue;
+    return content.map(
+      (part) => part?.type === "text" && typeof part.text === "string" ? part.text : ""
+    ).join("\n").trim();
+  }
+  return "";
+}
+var NOTICE = [
+  "[Pantheon] NOT DONE YET",
+  "Your turn is ending on what you are about to do, and nothing was changed. After this answer nothing else runs.",
+  "If the user asked for that work, do it now and answer when it is done. If they only asked what you would do, repeat your answer."
+].join("\n");
+function createUnfinishedTurn() {
+  const open2 = /* @__PURE__ */ new Set();
+  return {
+    newRequest(sessionID) {
+      open2.delete(sessionID);
+      open2.add(sessionID);
+      if (open2.size > MAX_SESSIONS3) {
+        for (const oldest of open2) {
+          open2.delete(oldest);
+          break;
+        }
+      }
+    },
+    edited: (sessionID) => void open2.delete(sessionID),
+    async notice(sessionID, read) {
+      if (!open2.has(sessionID)) return void 0;
+      if (!announcesWork(lastAnswer(await read().catch(() => void 0)))) return void 0;
+      open2.delete(sessionID);
+      return NOTICE;
+    },
+    forget: (sessionID) => void open2.delete(sessionID)
+  };
+}
+var unfinishedTurn = createUnfinishedTurn();
+
 // src/pantheon/unsupported.mjs
 var UNSUPPORTED_FEATURE_SEED = Object.freeze([
   "legacy-hooks",
@@ -38388,6 +38439,7 @@ function observeWorkerEvent(event) {
       lastMessageOf.delete(sessionID);
       briefContext.forget(sessionID);
       uncheckedChange.forget(sessionID);
+      unfinishedTurn.forget(sessionID);
       return;
     default:
       if (event.type.startsWith("session.")) touchWorkerSession(sessionID);
@@ -38603,10 +38655,14 @@ async function registerV2SessionHooks(context, lifecycle) {
   const prunerConfig = resolveContextPrunerConfig(context.options);
   reviewDue.setReviewer(resolveReviewer(context.options));
   const jevRuntime = buildV2JevRuntime(host);
+  const reviewAdvisor = jevRuntime && createReviewAdvisor({
+    runtime: jevRuntime,
+    messageOf: (sessionID) => lastMessageOf.get(sessionID)
+  });
   reviewDue.setAdvisor(
-    jevRuntime && createReviewAdvisor({
-      runtime: jevRuntime,
-      messageOf: (sessionID) => lastMessageOf.get(sessionID)
+    reviewAdvisor && (async (sessionID, files) => {
+      loadRuntimeOverrides();
+      return !gateDisabled("gate-jev-review-check") && await reviewAdvisor(sessionID, files);
     })
   );
   let registered = false;
@@ -38682,7 +38738,14 @@ async function registerV2SessionHooks(context, lifecycle) {
         if (typeof sessionID !== "string") return;
         const parentID = await parentOf(sessionID);
         const waiting = Array.isArray(background) && background.length > 0;
-        const text3 = parentID !== void 0 ? await reviewDue.workerDone(parentID) : waiting ? void 0 : [uncheckedChange.notice(sessionID), await reviewDue.rootDone(sessionID)].filter(Boolean).join("\n\n") || void 0;
+        const text3 = parentID !== void 0 ? await reviewDue.workerDone(parentID) : waiting ? void 0 : [
+          uncheckedChange.notice(sessionID),
+          await unfinishedTurn.notice(
+            sessionID,
+            async () => await sessionCtx.context?.({ sessionID })
+          ),
+          await reviewDue.rootDone(sessionID)
+        ].filter(Boolean).join("\n\n") || void 0;
         if (text3 === void 0) return;
         await sessionCtx.synthetic?.({
           sessionID: parentID ?? sessionID,
@@ -38704,6 +38767,7 @@ async function registerV2SessionHooks(context, lifecycle) {
         if (typeof admission?.sessionID === "string") {
           reviewDue.newRequest(admission.sessionID);
           uncheckedChange.newRequest(admission.sessionID);
+          unfinishedTurn.newRequest(admission.sessionID);
           if (typeof admission.prompt?.text === "string") {
             briefContext.newRequest(admission.sessionID, admission.prompt.text);
           }
@@ -39121,6 +39185,9 @@ async function registerV2ToolHooks(context, subagentOrigins, lifecycle) {
         observeShellResult(event);
         const work = event ?? {};
         if (typeof afterSession === "string" && work.status === "completed") {
+          if (["edit", "write", "patch", "hashline_edit", "subagent"].includes(String(work.tool))) {
+            unfinishedTurn.edited(afterSession);
+          }
           if (work.tool === "shell") uncheckedChange.ran(afterSession);
           else if (normalizeDelegationAgent(work.agent) === "zeus" && (work.tool === "edit" || work.tool === "write" || work.tool === "hashline_edit")) {
             const target = work.input?.path ?? work.input?.filePath;

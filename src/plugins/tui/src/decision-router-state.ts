@@ -12,11 +12,13 @@
  * so the writer validates before persisting.
  *
  * One row decides everything: off, or the model that answers. Picking a model
- * and saving is the user's consent to send the question there, and the row says
- * where it goes. Turning it off takes the consent back.
+ * and saving is the user's consent to send the question, and the changed lines it
+ * is about, there. The row says where they go. Turning it off takes the consent back.
  */
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
+import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite'
 import type { SettingsRow, SettingsTab } from './pantheon-settings-state.ts'
 
 export const DECISION_CONFIG_SCHEMA_VERSION = 3
@@ -414,6 +416,38 @@ export function decisionAuthStorePath(env: Record<string, string | undefined> = 
   return join(root, 'opencode', 'auth.json')
 }
 
+/**
+ * Provider ids the user signed in to, by existence only: the keys themselves
+ * are never read. OpenCode 2.x keeps them in a table of `opencode.db`; older
+ * versions and other tools leave them in `auth.json`.
+ */
+export function readAuthProviders(
+  env: Record<string, string | undefined> = process.env,
+): Set<string> {
+  const names = new Set<string>()
+  const file = decisionAuthStorePath(env)
+  try {
+    for (const key of Object.keys(JSON.parse(readFileSync(file, 'utf8')))) names.add(key)
+  } catch {
+    // No such file.
+  }
+  let db: DatabaseSyncType | undefined
+  try {
+    const load = typeof require === 'function' ? require : createRequire(import.meta.url)
+    const { DatabaseSync } = load('node:sqlite') as typeof import('node:sqlite')
+    db = new DatabaseSync(join(dirname(file), 'opencode.db'), { readOnly: true })
+    const rows = db
+      .prepare('SELECT DISTINCT integration_id AS id FROM credential WHERE active = 1')
+      .all() as { id?: unknown }[]
+    for (const { id } of rows) if (typeof id === 'string') names.add(id)
+  } catch {
+    // No database, or a host that keeps its logins elsewhere.
+  } finally {
+    db?.close()
+  }
+  return names
+}
+
 /** Provider ids as they appear in the host auth store / config providers. */
 const PROVIDER_AUTH_NAMES: Readonly<Record<string, readonly string[]>> = Object.freeze({
   'openrouter-jev': Object.freeze(['openrouter']),
@@ -469,8 +503,8 @@ export function buildDecisionTab(
         ? 'escolha um modelo para ligar · o limite de gasto fica em Autonomia'
         : 'pick a model to turn it on · the spending limit is in Autonomy'
       : isPt
-        ? `envia a pergunta para ${service ?? 'o serviço escolhido'} · respeita o limite de gasto`
-        : `sends the question to ${service ?? 'the chosen service'} · stays within your spending limit`
+        ? `envia a pergunta, ou as linhas mudadas, para ${service ?? 'o serviço escolhido'} · respeita o limite de gasto`
+        : `sends the question, or the changed lines, to ${service ?? 'the chosen service'} · stays within your spending limit`
   const rows: SettingsRow[] = [
     {
       id: 'decision.model',
