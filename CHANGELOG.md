@@ -97,6 +97,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **plugin** — the code map stopped at 500 files without saying so; now it covers the project, and says who imports a file or a name
 - **plugin** — `ast_search` froze OpenCode for 14 s in a project with 21,000 files; now it answers in about 1 s, and skips ignored files
 - **delegation** — the step status listed every step ever run, 160,000 characters after 360; now open steps and the last ten finished
+- **plugin** — `.pantheon/` showed up as new files, one `git add -A` from a commit; now git leaves it out, with your `.gitignore` untouched
 - **delegation** — a step whose process died is marked interrupted and can start again, instead of staying in progress
 - **board** — the sender of a message comes from OpenCode, so an agent can no longer sign as another
 - **config** — a decision limit unused for over a month could never open a new month again
