@@ -53,6 +53,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **agents** — `@zeus` edits files and runs commands: he does the work himself and splits it only into three or more large independent parts
 - **agents** — the eight prompts were rewritten: each path, brief and stop condition is written once, in tables
 - **agents** — each agent lists only the skills of its work, and `@themis` gives her verdict in the answer, not through an extra tool
+- **plugin** — `code_query` and `code_neighbors` update the code map by themselves; it moved to `.pantheon/cache/`, away from your memories
 - **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
 - **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
 - **tui** — the Desktop settings speak plain words, and a button that saved something nothing read is gone
@@ -93,6 +94,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **delegation** — the unused background job board, its `.pantheon/board/state.json` file and the wait-cycle detector nothing fed
 
 ### Fixed
+- **plugin** — the code map stopped at 500 files without saying so; now it covers the project, and says who imports a file or a name
+- **plugin** — `ast_search` froze OpenCode for 14 s in a project with 21,000 files; now it answers in about 1 s, and skips ignored files
 - **delegation** — a step whose process died is marked interrupted and can start again, instead of staying in progress
 - **board** — the sender of a message comes from OpenCode, so an agent can no longer sign as another
 - **config** — a decision limit unused for over a month could never open a new month again

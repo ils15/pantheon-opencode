@@ -122,7 +122,7 @@ var require_paths = __commonJS({
 });
 
 // src/plugin.ts
-import { appendFileSync as appendFileSync3, existsSync as existsSync37, mkdirSync as mkdirSync23, readdirSync as readdirSync14, readFileSync as readFileSync37 } from "node:fs";
+import { appendFileSync as appendFileSync3, existsSync as existsSync37, mkdirSync as mkdirSync23, readdirSync as readdirSync12, readFileSync as readFileSync37 } from "node:fs";
 import { realpath as realpathAsync } from "node:fs/promises";
 import path4 from "node:path";
 import { fileURLToPath as fileURLToPath8 } from "node:url";
@@ -4063,8 +4063,8 @@ function parseArgs(input) {
   return { path: filePath, offset, limit };
 }
 function isWithin(root, target) {
-  const relative14 = path.relative(root, target);
-  return relative14 === "" || !relative14.startsWith(`..${path.sep}`) && relative14 !== ".." && !path.isAbsolute(relative14);
+  const relative15 = path.relative(root, target);
+  return relative15 === "" || !relative15.startsWith(`..${path.sep}`) && relative15 !== ".." && !path.isAbsolute(relative15);
 }
 function sensitivePath(relativePath) {
   const components = relativePath.split("/").map((component) => component.toLowerCase());
@@ -4681,8 +4681,8 @@ function readUserDecisionRouterConfig({
   try {
     assertNoSymlinkAncestors(filePath);
     assertTrustedDirectoryChain(dirname6(filePath), { env, platform });
-    const stat2 = lstatSync2(filePath);
-    assertPrivatePath(stat2, true, { platform });
+    const stat3 = lstatSync2(filePath);
+    assertPrivatePath(stat3, true, { platform });
     const parsed = JSON.parse(readFileSync8(filePath, "utf8"));
     return migrateUserDecisionRouterConfig(parsed);
   } catch (error) {
@@ -4791,22 +4791,22 @@ function cloneDefaultUserConfig() {
     routes: {}
   };
 }
-function assertPrivatePath(stat2, isFile, { platform = process.platform } = {}) {
-  if (stat2.isSymbolicLink() || (isFile ? !stat2.isFile() : !stat2.isDirectory())) {
+function assertPrivatePath(stat3, isFile, { platform = process.platform } = {}) {
+  if (stat3.isSymbolicLink() || (isFile ? !stat3.isFile() : !stat3.isDirectory())) {
     throw new Error("Decision-router configuration path is not a regular private path");
   }
   if (platform === "win32") {
     return;
   }
-  if (typeof process.getuid !== "function" || stat2.uid !== process.getuid()) {
+  if (typeof process.getuid !== "function" || stat3.uid !== process.getuid()) {
     throw new Error("Decision-router configuration must be owned by the current user");
   }
-  if ((stat2.mode & 63) !== 0)
+  if ((stat3.mode & 63) !== 0)
     throw new Error("Decision-router configuration permissions must be private");
 }
 function assertPrivateDirectory(directory, { platform = process.platform } = {}) {
-  const stat2 = lstatSync2(directory);
-  assertPrivatePath(stat2, false, { platform });
+  const stat3 = lstatSync2(directory);
+  assertPrivatePath(stat3, false, { platform });
 }
 function assertWindowsUserHomeConfinement(directory, env = process.env) {
   const home = resolve7(resolveEffectiveHome(env));
@@ -4845,20 +4845,20 @@ function assertTrustedDirectoryChain(directory, { env = process.env, platform = 
   }
   for (const part of parts) {
     current = join7(current, part);
-    let stat2;
+    let stat3;
     try {
-      stat2 = lstatSync2(current);
+      stat3 = lstatSync2(current);
     } catch (error) {
       if (error?.code === "ENOENT") return;
       throw error;
     }
-    if (!stat2.isDirectory() || stat2.isSymbolicLink()) {
+    if (!stat3.isDirectory() || stat3.isSymbolicLink()) {
       throw new Error("Decision-router configuration path contains a non-directory component");
     }
     if (isWin32) continue;
-    const mode = stat2.mode & 4095;
+    const mode = stat3.mode & 4095;
     const isSticky = (mode & 512) !== 0;
-    const isSystemOrUser = stat2.uid === uid || stat2.uid === 0 || isSticky && stat2.uid === 65534;
+    const isSystemOrUser = stat3.uid === uid || stat3.uid === 0 || isSticky && stat3.uid === 65534;
     if (!isSystemOrUser) {
       throw new Error("Decision-router configuration path has an untrusted owner");
     }
@@ -5809,9 +5809,9 @@ function ensureTrustedDirectoryChain(directoryPath) {
         if (mkdirError.code !== "EEXIST") throw mkdirError;
       }
     }
-    const stat2 = lstatSync3(current);
+    const stat3 = lstatSync3(current);
     const isFinalDirectory = current === absolute;
-    validateDirectoryTrust(stat2, uid, isFinalDirectory);
+    validateDirectoryTrust(stat3, uid, isFinalDirectory);
     if (isFinalDirectory) {
       chmodSync2(current, 448);
       validateDirectoryTrust(lstatSync3(current), uid, true);
@@ -5827,17 +5827,17 @@ function isPermittedGroupWritable2(env = process.env) {
   }
   return false;
 }
-function validateDirectoryTrust(stat2, uid, isFinalDirectory) {
-  if (!stat2.isDirectory() || stat2.isSymbolicLink()) {
+function validateDirectoryTrust(stat3, uid, isFinalDirectory) {
+  if (!stat3.isDirectory() || stat3.isSymbolicLink()) {
     throw new Error("Budget ledger path contains a non-directory or symlink ancestor");
   }
-  const mode = stat2.mode & 4095;
+  const mode = stat3.mode & 4095;
   const isSticky = (mode & 512) !== 0;
-  const isSystemOrUser = stat2.uid === uid || stat2.uid === 0 || isSticky && stat2.uid === 65534;
+  const isSystemOrUser = stat3.uid === uid || stat3.uid === 0 || isSticky && stat3.uid === 65534;
   if (!isSystemOrUser) {
     throw new Error("Budget ledger path contains an untrusted owner");
   }
-  if (isFinalDirectory && stat2.uid !== uid) {
+  if (isFinalDirectory && stat3.uid !== uid) {
     throw new Error("Budget ledger directory must be owned by the current user");
   }
   const worldWritable = (mode & 2) !== 0;
@@ -6093,8 +6093,8 @@ function readOverridesAt(overridePath, label) {
 function readActivePresetFromDisk(activePresetPath, fallback) {
   try {
     if (!existsSync8(activePresetPath)) return fallback;
-    const stat2 = lstatSync4(activePresetPath);
-    if (!stat2.isFile() || stat2.isSymbolicLink()) return fallback;
+    const stat3 = lstatSync4(activePresetPath);
+    if (!stat3.isFile() || stat3.isSymbolicLink()) return fallback;
     const parsed = JSON.parse(readFileSync9(activePresetPath, "utf8"));
     if (isPlainRecord3(parsed) && typeof parsed.preset === "string" && parsed.preset.trim()) {
       return parsed.preset.trim();
@@ -6108,8 +6108,8 @@ function readTuiPrefsFromDisk(env) {
   const prefsPath = resolveTuiPrefsPath(env);
   try {
     if (!existsSync8(prefsPath)) return { ...DEFAULT_TUI_PREFS };
-    const stat2 = lstatSync4(prefsPath);
-    if (!stat2.isFile() || stat2.isSymbolicLink()) return { ...DEFAULT_TUI_PREFS };
+    const stat3 = lstatSync4(prefsPath);
+    if (!stat3.isFile() || stat3.isSymbolicLink()) return { ...DEFAULT_TUI_PREFS };
     const parsed = JSON.parse(readFileSync9(prefsPath, "utf8"));
     if (!isPlainRecord3(parsed)) return { ...DEFAULT_TUI_PREFS };
     return {
@@ -6133,8 +6133,8 @@ function readUpdateChannelFromDisk(env) {
   const channelPath = resolveUpdateChannelPath(env);
   try {
     if (!existsSync8(channelPath)) return "stable";
-    const stat2 = lstatSync4(channelPath);
-    if (!stat2.isFile() || stat2.isSymbolicLink()) return "stable";
+    const stat3 = lstatSync4(channelPath);
+    if (!stat3.isFile() || stat3.isSymbolicLink()) return "stable";
     const parsed = JSON.parse(readFileSync9(channelPath, "utf8"));
     if (isPlainRecord3(parsed) && parsed.channel === "beta") return "beta";
     return "stable";
@@ -6148,8 +6148,8 @@ function readSchedulesSummary(workspaceDir) {
     if (!existsSync8(schedulesPath)) {
       return { status: "missing", total: 0, items: [] };
     }
-    const stat2 = lstatSync4(schedulesPath);
-    if (!stat2.isFile() || stat2.isSymbolicLink()) {
+    const stat3 = lstatSync4(schedulesPath);
+    if (!stat3.isFile() || stat3.isSymbolicLink()) {
       return { status: "corrupt", total: 0, items: [] };
     }
     const parsed = JSON.parse(readFileSync9(schedulesPath, "utf8"));
@@ -11563,15 +11563,15 @@ async function verifyEphemeralBranches(input) {
           "--end-of-options",
           `refs/heads/${target.branch}^{commit}`
         ])).trim();
-        const stat2 = (await runGit3(sharedRoot, ["diff", "--stat", `${baseRef}..${sha}`])).trim();
+        const stat3 = (await runGit3(sharedRoot, ["diff", "--stat", `${baseRef}..${sha}`])).trim();
         const fullPatch = await runGit3(sharedRoot, ["diff", `${baseRef}..${sha}`]);
         const patch = fullPatch.length > MAX_REVIEW_PATCH_CHARS ? `${fullPatch.slice(0, MAX_REVIEW_PATCH_CHARS)}
 [DIFF TRUNCATED: ${MAX_REVIEW_PATCH_CHARS} of ${fullPatch.length} characters. Read the rest with: git diff ${baseRef}..${sha}. BLOCK if you cannot.]` : fullPatch;
         diffs.push({
           target,
           sha,
-          ...stat2 ? {
-            diffSummary: stat2.split("\n").map((l) => l.trim()).join(" | ")
+          ...stat3 ? {
+            diffSummary: stat3.split("\n").map((l) => l.trim()).join(" | ")
           } : {},
           patch
         });
@@ -14748,13 +14748,13 @@ function traverseMemoryEdges(db, { fromType, fromId, maxDepth }) {
   ).all(fromType, fromId, depth);
   const nodes2 = [{ type: fromType, id: fromId, depth: 0 }];
   const seenNodes = /* @__PURE__ */ new Set([`${fromType}\0${fromId}`]);
-  const edges = [];
+  const edges2 = [];
   const seenEdges = /* @__PURE__ */ new Set();
   for (const row of rows) {
     const edgeKey = `${row.from_type}\0${row.from_id}\0${row.edge}\0${row.to_type}\0${row.to_id}`;
     if (!seenEdges.has(edgeKey)) {
       seenEdges.add(edgeKey);
-      edges.push({
+      edges2.push({
         from_type: row.from_type,
         from_id: row.from_id,
         edge: row.edge,
@@ -14769,7 +14769,7 @@ function traverseMemoryEdges(db, { fromType, fromId, maxDepth }) {
       nodes2.push({ type: row.to_type, id: row.to_id, depth: Number(row.depth) });
     }
   }
-  return { nodes: nodes2, edges, max_depth: depth };
+  return { nodes: nodes2, edges: edges2, max_depth: depth };
 }
 function persistenceBase(workspaceDir) {
   return join20(workspaceDir, ".pantheon", "persistence");
@@ -26076,8 +26076,8 @@ import { lstatSync as lstatSync6 } from "node:fs";
 import { DatabaseSync as DatabaseSync7 } from "node:sqlite";
 function classifyDbPath(dbPath) {
   try {
-    const stat2 = lstatSync6(dbPath);
-    return stat2.isFile() && !stat2.isSymbolicLink() ? "regular" : "unsafe";
+    const stat3 = lstatSync6(dbPath);
+    return stat3.isFile() && !stat3.isSymbolicLink() ? "regular" : "unsafe";
   } catch {
     return "missing";
   }
@@ -29536,8 +29536,8 @@ async function snapshot(rootDir) {
     const path5 = entry.slice(3);
     let stamp = "absent";
     try {
-      const stat2 = lstatSync7(join36(rootDir, path5));
-      stamp = `${stat2.mtimeMs}:${stat2.size}`;
+      const stat3 = lstatSync7(join36(rootDir, path5));
+      stamp = `${stat3.mtimeMs}:${stat3.size}`;
     } catch {
     }
     files.set(path5, `${entry.slice(0, 2)}:${stamp}`);
@@ -31724,8 +31724,81 @@ function createAgentForgeTool(fallbackDir, permission) {
 }
 
 // src/pantheon/ast-tools.ts
-import { readdirSync as readdirSync12, readFileSync as readFileSync34, statSync as statSync13, writeFileSync as writeFileSync15 } from "node:fs";
+import { readFileSync as readFileSync34, realpathSync as realpathSync16, writeFileSync as writeFileSync15 } from "node:fs";
+import { extname as extname4, join as join41, relative as relative13 } from "node:path";
+
+// src/pantheon/source-files.ts
+import { execFile as execFile9 } from "node:child_process";
+import { lstatSync as lstatSync8 } from "node:fs";
+import { readdir, stat } from "node:fs/promises";
 import { extname as extname3, join as join40, relative as relative12, resolve as resolve31 } from "node:path";
+var SKIPPED_DIRS = /* @__PURE__ */ new Set([
+  "node_modules",
+  "dist",
+  "build",
+  "coverage",
+  "__pycache__"
+]);
+var MAX_SOURCE_FILES = 5e4;
+var MAX_SOURCE_BYTES = 1e6;
+var SLICE_MS = 12;
+function createHostBreaks() {
+  let since = performance.now();
+  return async () => {
+    if (performance.now() - since < SLICE_MS) return;
+    await new Promise((done) => setImmediate(done));
+    since = performance.now();
+  };
+}
+function git3(root, args) {
+  return new Promise((done) => {
+    execFile9(
+      "git",
+      ["--literal-pathspecs", "ls-files", "-z", ...args],
+      { cwd: root, maxBuffer: 256 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } },
+      (error, stdout) => done(error ? void 0 : stdout.split("\0").filter(Boolean))
+    );
+  });
+}
+async function gitFiles(root, scope) {
+  const [tracked, added] = await Promise.all([
+    git3(root, ["--cached", "--recurse-submodules", "--", scope]),
+    git3(root, ["--others", "--exclude-standard", "--", scope])
+  ]);
+  if (!tracked || !added) return void 0;
+  const files = /* @__PURE__ */ new Set([...tracked, ...added]);
+  return files.size === 0 && scope !== "." ? void 0 : [...files];
+}
+async function walkedFiles(root, scope) {
+  const found = [];
+  const pending = [resolve31(root, scope)];
+  for (let dir = pending.pop(); dir !== void 0; dir = pending.pop()) {
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      if (entry.name.startsWith(".") || SKIPPED_DIRS.has(entry.name)) continue;
+      const path5 = join40(dir, entry.name);
+      if (entry.isDirectory()) pending.push(path5);
+      else if (entry.isFile()) found.push(relative12(root, path5));
+    }
+    if (found.length > MAX_SOURCE_FILES * 4) break;
+  }
+  return found;
+}
+function plainFile(path5) {
+  try {
+    const found = lstatSync8(path5);
+    return found.isFile() ? found : void 0;
+  } catch {
+    return void 0;
+  }
+}
+async function listSourceFiles(root, scope, extensions) {
+  const target = await stat(resolve31(root, scope));
+  if (target.isFile()) return { files: [scope.replace(/\\/g, "/")], truncated: false };
+  const listed = await gitFiles(root, scope) ?? await walkedFiles(root, scope);
+  const files = listed.map((path5) => path5.replace(/\\/g, "/")).filter((path5) => extensions.has(extname3(path5).toLowerCase()) && !path5.startsWith(".pantheon/")).sort();
+  return { files: files.slice(0, MAX_SOURCE_FILES), truncated: files.length > MAX_SOURCE_FILES };
+}
 
 // src/pantheon/utf8-file.ts
 function decodeUtf8(bytes) {
@@ -31737,7 +31810,6 @@ function decodeUtf8(bytes) {
 }
 
 // src/pantheon/ast-tools.ts
-var SKIP_DIRS = /* @__PURE__ */ new Set([".git", "node_modules", ".pantheon", ".venv", "dist", "build"]);
 var SUPPORTED_EXTS = /* @__PURE__ */ new Set([
   ".ts",
   ".tsx",
@@ -31754,32 +31826,22 @@ var SUPPORTED_EXTS = /* @__PURE__ */ new Set([
 ]);
 var OPEN_DELIMS = { "(": ")", "[": "]", "{": "}" };
 var CLOSE_DELIMS = /* @__PURE__ */ new Set([")", "]", "}"]);
-function computeLineIndex(source) {
-  const starts = [0];
-  for (let i = 0; i < source.length; i += 1) {
-    if (source.charCodeAt(i) === 10) starts.push(i + 1);
+function placeOf(source, offset) {
+  let line = 1;
+  let start = 0;
+  for (let at = source.indexOf("\n"); at !== -1 && at < offset; at = source.indexOf("\n", start)) {
+    line += 1;
+    start = at + 1;
   }
-  return starts;
+  return { line, column: offset - start + 1 };
 }
-function locateOffset(lineStarts, offset) {
-  let lo = 0;
-  let hi = lineStarts.length - 1;
-  while (lo <= hi) {
-    const mid = lo + hi >> 1;
-    if ((lineStarts[mid] ?? 0) <= offset) lo = mid + 1;
-    else hi = mid - 1;
-  }
-  const lineIdx = Math.max(0, hi);
-  return { line: lineIdx + 1, column: offset - (lineStarts[lineIdx] ?? 0) + 1 };
-}
-function tokenizeCode(source, isPattern = false) {
+function tokenizeCode(source, ext, isPattern = false) {
   const tokens2 = [];
-  const lineStarts = computeLineIndex(source);
+  const python = ext === ".py";
   const n = source.length;
   let i = 0;
   const push = (kind, start, end) => {
-    const pos = locateOffset(lineStarts, start);
-    tokens2.push({ kind, text: source.slice(start, end), start, end, ...pos });
+    tokens2.push({ kind, text: source.slice(start, end), start, end });
   };
   while (i < n) {
     const ch = source[i] ?? "";
@@ -31788,30 +31850,40 @@ function tokenizeCode(source, isPattern = false) {
       i += 1;
       continue;
     }
-    if (ch === "/" && next === "/") {
+    if (!python && ch === "/" && next === "/") {
       const nl = source.indexOf("\n", i + 2);
       i = nl < 0 ? n : nl + 1;
       continue;
     }
-    if (ch === "/" && next === "*") {
+    if (!python && ch === "/" && next === "*") {
       const end = source.indexOf("*/", i + 2);
       i = end < 0 ? n : end + 2;
       continue;
     }
-    if (ch === "#" && !source.slice(i).startsWith("#[")) {
+    if (python && ch === "#") {
       const nl = source.indexOf("\n", i + 1);
       i = nl < 0 ? n : nl + 1;
       continue;
     }
-    if (ch === '"' || ch === "'" || ch === "`") {
+    if (python && (source.startsWith('"""', i) || source.startsWith("'''", i))) {
+      const start = i;
+      const end = source.indexOf(source.slice(i, i + 3), i + 3);
+      i = end < 0 ? n : end + 3;
+      push("string", start, i);
+      continue;
+    }
+    const lifetime = ext === ".rs" && ch === "'" && /^'[A-Za-z_]\w*(?!')/.test(source.slice(i, i + 40));
+    if (!lifetime && (ch === '"' || ch === "'" || ch === "`")) {
       const quote = ch;
       const start = i;
+      const oneLine = ch !== "`" && ext !== ".rs";
       i += 1;
       while (i < n) {
         if (source[i] === "\\") {
           i += 2;
           continue;
         }
+        if (oneLine && source[i] === "\n") break;
         if (source[i] === quote) {
           i += 1;
           break;
@@ -31823,8 +31895,7 @@ function tokenizeCode(source, isPattern = false) {
     }
     if (isPattern && ch === "$") {
       const start = i;
-      const rest = source.slice(i);
-      const metaMatch = /^(\${1,3}[A-Za-z_][A-Za-z0-9_]*)/.exec(rest);
+      const metaMatch = /^(\${1,3}[A-Za-z_][A-Za-z0-9_]*)/.exec(source.slice(i));
       if (metaMatch?.[1]) {
         i += metaMatch[1].length;
         push("meta", start, i);
@@ -31946,28 +32017,35 @@ function matchTokensAt(code, codeTokens, startIdx, patTokens) {
   const endIdx = step(startIdx, 0);
   return endIdx !== null ? { endIdx, captures } : null;
 }
-function collectFiles(targetPath) {
-  const out = [];
-  const st = statSync13(targetPath);
-  if (st.isFile()) return [targetPath];
-  const walk = (dir) => {
-    for (const entry of readdirSync12(dir, { withFileTypes: true })) {
-      if (SKIP_DIRS.has(entry.name)) continue;
-      const full = join40(dir, entry.name);
-      if (entry.isDirectory()) walk(full);
-      else if (entry.isFile() && SUPPORTED_EXTS.has(extname3(entry.name).toLowerCase())) {
-        out.push(full);
-      }
+function readPattern(pattern) {
+  const read = /* @__PURE__ */ new Map();
+  return (ext) => {
+    let found = read.get(ext);
+    if (!found) {
+      const tokens2 = tokenizeCode(pattern, ext, true);
+      const words2 = tokens2.filter((token) => token.kind !== "meta").map((token) => token.text);
+      found = { tokens: tokens2, words: [...new Set(words2)].sort((a, b) => b.length - a.length) };
+      read.set(ext, found);
     }
+    return found;
   };
-  walk(targetPath);
-  return out;
 }
-function findAstMatchesInFile(absFile, relFile, pattern) {
-  const source = readFileSync34(absFile, "utf8");
-  const patTokens = tokenizeCode(pattern, true);
+async function filesToSearch(context, fallbackDir, path5) {
+  const root = realpathSync16(resolveToolCwd(context, fallbackDir));
+  const asked = typeof path5 === "string" && path5.trim() ? path5.trim() : ".";
+  const scope = relative13(root, resolveSafeToolPath(root, asked)).replace(/\\/g, "/") || ".";
+  return { root, ...await listSourceFiles(root, scope, SUPPORTED_EXTS) };
+}
+function findAstMatchesInFile(root, relFile, pattern) {
+  const absFile = join41(root, relFile);
+  const found = plainFile(absFile);
+  if (!found || found.size > MAX_SOURCE_BYTES) return [];
+  const ext = extname4(relFile).toLowerCase();
+  const { tokens: patTokens, words: words2 } = pattern(ext);
   if (patTokens.length === 0) return [];
-  const codeTokens = tokenizeCode(source, false);
+  const source = readFileSync34(absFile, "utf8");
+  if (!words2.every((word) => source.includes(word))) return [];
+  const codeTokens = tokenizeCode(source, ext);
   const matches = [];
   let idx = 0;
   while (idx < codeTokens.length) {
@@ -31978,24 +32056,23 @@ function findAstMatchesInFile(absFile, relFile, pattern) {
       idx += 1;
       continue;
     }
-    const found = matchTokensAt(source, codeTokens, idx, patTokens);
-    if (!found) {
+    const found2 = matchTokensAt(source, codeTokens, idx, patTokens);
+    if (!found2) {
       idx += 1;
       continue;
     }
     const firstTok = codeTokens[idx];
-    const lastTok = codeTokens[found.endIdx - 1] ?? firstTok;
-    if (firstTok && lastTok && found.endIdx > idx) {
+    const lastTok = codeTokens[found2.endIdx - 1] ?? firstTok;
+    if (firstTok && lastTok && found2.endIdx > idx) {
       matches.push({
         file: relFile,
-        line: firstTok.line,
-        column: firstTok.column,
+        ...placeOf(source, firstTok.start),
         startOffset: firstTok.start,
         endOffset: lastTok.end,
         match: source.slice(firstTok.start, lastTok.end),
-        captures: found.captures
+        captures: found2.captures
       });
-      idx = found.endIdx;
+      idx = found2.endIdx;
     } else {
       idx += 1;
     }
@@ -32036,32 +32113,33 @@ function createAstTools(fallbackDir, editPermission) {
       try {
         const pattern = typeof input.pattern === "string" ? input.pattern.trim() : "";
         if (!pattern) return jsonResult5({ ok: false, error: "pattern is required" });
-        const cwd = resolveToolCwd(context, fallbackDir);
-        const rawPath = typeof input.path === "string" && input.path.trim() ? input.path.trim() : ".";
-        const targetAbs = resolveSafeToolPath(cwd, rawPath);
         const limit = typeof input.limit === "number" && input.limit > 0 ? Math.min(200, Math.floor(input.limit)) : 50;
-        const files = collectFiles(targetAbs);
-        const results = [];
-        for (const f of files) {
-          const rel = relative12(resolve31(cwd), f).replace(/\\/g, "/") || f;
-          for (const m of findAstMatchesInFile(f, rel, pattern)) {
-            results.push({
-              file: m.file,
-              line: m.line,
-              column: m.column,
-              match: m.match,
-              captures: m.captures
-            });
-            if (results.length >= limit) break;
+        const { root, files, truncated } = await filesToSearch(context, fallbackDir, input.path);
+        const read = readPattern(pattern);
+        const pause = createHostBreaks();
+        const matches = [];
+        let scannedFiles = 0;
+        for (const file of files) {
+          await pause();
+          scannedFiles += 1;
+          for (const { startOffset, endOffset, ...match } of findAstMatchesInFile(
+            root,
+            file,
+            read
+          )) {
+            matches.push(match);
           }
-          if (results.length >= limit) break;
+          if (matches.length >= limit) break;
         }
+        const more = truncated || scannedFiles < files.length || matches.length > limit;
+        const shown = matches.slice(0, limit);
         return jsonResult5({
           ok: true,
           pattern,
-          scannedFiles: files.length,
-          total: results.length,
-          matches: results
+          scannedFiles,
+          total: shown.length,
+          ...more ? { more: true } : {},
+          matches: shown
         });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -32100,39 +32178,47 @@ function createAstTools(fallbackDir, editPermission) {
         const replacement = typeof input.replacement === "string" ? input.replacement : "";
         if (!pattern) return jsonResult5({ ok: false, error: "pattern is required" });
         if (!replacement) return jsonResult5({ ok: false, error: "replacement is required" });
-        const cwd = resolveToolCwd(context, fallbackDir);
-        const rawPath = typeof input.path === "string" && input.path.trim() ? input.path.trim() : ".";
-        const targetAbs = resolveSafeToolPath(cwd, rawPath);
+        const { root, files, truncated } = await filesToSearch(context, fallbackDir, input.path);
+        const read = readPattern(pattern);
+        const pause = createHostBreaks();
         const dryRun = input.dryRun === true;
-        const guardrail = evaluateEditGuardrail("ast_rewrite", {
-          filePath: targetAbs,
-          newString: replacement
-        });
-        if (!guardrail.allowed) {
+        const filesModified = [];
+        const skippedNotUtf8 = [];
+        const previews = [];
+        let totalReplacements = 0;
+        const targets = [];
+        for (const file of files) {
+          await pause();
+          if (findAstMatchesInFile(root, file, read).length > 0) targets.push(file);
+        }
+        const checked = targets.length > 0 ? targets : ["."];
+        for (const file of checked) {
+          const guardrail = evaluateEditGuardrail("ast_rewrite", {
+            filePath: join41(root, file),
+            newString: replacement
+          });
+          if (guardrail.allowed) continue;
           return jsonResult5({
             ok: false,
             error: guardrail.message ?? "Edit blocked by Pantheon guardrail"
           });
         }
-        const files = collectFiles(targetAbs);
-        const relOf = (f) => relative12(resolve31(cwd), f).replace(/\\/g, "/") || f;
-        const filesModified = [];
-        const skippedNotUtf8 = [];
-        const previews = [];
-        let totalReplacements = 0;
-        const targets = dryRun || editPermission === void 0 ? files : files.filter((f) => findAstMatchesInFile(f, relOf(f), pattern).length > 0);
         if (!dryRun && editPermission !== void 0) {
           try {
-            await editPermission(context, cwd, targets);
+            await editPermission(
+              context,
+              root,
+              targets.map((file) => join41(root, file))
+            );
           } catch (error) {
             denial = { error };
             throw error;
           }
         }
-        for (const f of targets) {
-          const rel = relOf(f);
-          const spans = findAstMatchesInFile(f, rel, pattern);
+        for (const rel of targets) {
+          const spans = findAstMatchesInFile(root, rel, read);
           if (spans.length === 0) continue;
+          const f = join41(root, rel);
           const original = decodeUtf8(readFileSync34(f));
           if (original === void 0) {
             skippedNotUtf8.push(rel);
@@ -32168,6 +32254,7 @@ function createAstTools(fallbackDir, editPermission) {
           pattern,
           replacements: totalReplacements,
           filesModified,
+          ...truncated ? { more: true } : {},
           ...skippedNotUtf8.length > 0 ? { skippedNotUtf8 } : {},
           previews
         });
@@ -32183,78 +32270,170 @@ function createAstTools(fallbackDir, editPermission) {
 
 // src/pantheon/codemap-tools.ts
 import { createHash as createHash17 } from "node:crypto";
-import { existsSync as existsSync33, mkdirSync as mkdirSync21, readdirSync as readdirSync13, readFileSync as readFileSync35, realpathSync as realpathSync16, statSync as statSync14 } from "node:fs";
-import { extname as extname4, join as join41, relative as relative13, resolve as resolve32, sep as sep16 } from "node:path";
+import { existsSync as existsSync33, mkdirSync as mkdirSync21, readFileSync as readFileSync35, realpathSync as realpathSync17 } from "node:fs";
+import { extname as extname5, join as join42, posix, relative as relative14, resolve as resolve32, sep as sep16 } from "node:path";
 import { DatabaseSync as DatabaseSync8 } from "node:sqlite";
-var IGNORED_DIRS = /* @__PURE__ */ new Set([
-  ".git",
-  "node_modules",
-  "dist",
-  "build",
-  ".venv",
-  "__pycache__",
-  ".pytest_cache",
-  ".pantheon",
-  ".opencode",
-  "coverage"
-]);
 var SUPPORTED_EXT_LANG = {
   ".ts": "typescript",
   ".tsx": "typescript",
+  ".mts": "typescript",
+  ".cts": "typescript",
   ".js": "javascript",
   ".jsx": "javascript",
   ".mjs": "javascript",
+  ".cjs": "javascript",
   ".py": "python",
   ".go": "go",
   ".rs": "rust"
 };
+var SOURCE_EXTENSIONS = new Set(Object.keys(SUPPORTED_EXT_LANG));
 var codemapDbCache = /* @__PURE__ */ new Map();
+var MAP_VERSION = 1;
+function dropOldMap(workspaceDir) {
+  const memory = join42(workspaceDir, ".pantheon", "memory", "memory.db");
+  if (!existsSync33(memory)) return;
+  const db = new DatabaseSync8(memory, { timeout: 1e3 });
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'code_files'").get()) return;
+    db.exec(
+      "DROP TABLE IF EXISTS code_entities; DROP TABLE IF EXISTS code_relations; DROP TABLE IF EXISTS code_files;"
+    );
+  } finally {
+    db.close();
+  }
+}
 function getCodemapDb(workspaceDir) {
-  const memoryDir = join41(workspaceDir, ".pantheon", "memory");
-  mkdirSync21(memoryDir, { recursive: true });
-  const canonicalBase = realpathSync16(memoryDir);
-  const dbPath = resolve32(canonicalBase, "memory.db");
-  const prefix = canonicalBase.endsWith(sep16) ? canonicalBase : `${canonicalBase}${sep16}`;
-  if (!dbPath.startsWith(prefix)) {
+  const cacheDir = join42(workspaceDir, ".pantheon", "cache");
+  mkdirSync21(cacheDir, { recursive: true });
+  const canonicalBase = realpathSync17(cacheDir);
+  if (!canonicalBase.startsWith(`${realpathSync17(workspaceDir)}${sep16}`)) {
     throw new Error("Path traversal denied for codemap database");
   }
+  const dbPath = join42(canonicalBase, "code-map.db");
   const cached = codemapDbCache.get(dbPath);
-  if (cached) return cached;
-  const db = new DatabaseSync8(dbPath);
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS code_files (
-      path TEXT PRIMARY KEY,
-      hash TEXT NOT NULL,
-      language TEXT NOT NULL,
-      indexed_at TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS code_entities (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      name TEXT NOT NULL,
-      kind TEXT NOT NULL,
-      file TEXT NOT NULL,
-      line INTEGER NOT NULL,
-      signature TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_code_entities_name ON code_entities(name);
-    CREATE INDEX IF NOT EXISTS idx_code_entities_file ON code_entities(file);
-    CREATE TABLE IF NOT EXISTS code_relations (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      source TEXT NOT NULL,
-      target TEXT NOT NULL,
-      kind TEXT NOT NULL,
-      file TEXT NOT NULL,
-      line INTEGER NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_code_relations_source ON code_relations(source);
-    CREATE INDEX IF NOT EXISTS idx_code_relations_target ON code_relations(target);
-  `);
+  if (cached && existsSync33(dbPath)) return cached;
+  const db = new DatabaseSync8(dbPath, { timeout: 5e3 });
+  const { user_version: version } = db.prepare("PRAGMA user_version").get();
+  if (version !== MAP_VERSION) {
+    inTransaction(db, () => {
+      db.exec(`
+        DROP TABLE IF EXISTS entities; DROP TABLE IF EXISTS relations; DROP TABLE IF EXISTS files;
+        CREATE TABLE files (
+          id INTEGER PRIMARY KEY,
+          path TEXT NOT NULL UNIQUE,
+          hash TEXT NOT NULL,
+          stamp TEXT NOT NULL
+        );
+        CREATE TABLE entities (
+          file INTEGER NOT NULL,
+          name TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          line INTEGER NOT NULL,
+          signature TEXT NOT NULL
+        );
+        CREATE INDEX entities_file ON entities(file);
+        CREATE TABLE relations (
+          file INTEGER NOT NULL,
+          line INTEGER NOT NULL,
+          kind TEXT NOT NULL,
+          source TEXT,
+          target TEXT NOT NULL,
+          path TEXT,
+          names TEXT
+        );
+        CREATE INDEX relations_file ON relations(file);
+        CREATE INDEX relations_path ON relations(path) WHERE path IS NOT NULL;
+        PRAGMA user_version = ${MAP_VERSION};
+      `);
+    });
+    try {
+      dropOldMap(workspaceDir);
+    } catch {
+    }
+  }
   codemapDbCache.set(dbPath, db);
   return db;
 }
+var JS_EXTENSION = /\.(?:[cm]?[jt]s|[jt]sx)$/;
+var JS_IMPORT = /^[ \t]*(?:import\s+(?:type\s+)?(?:([^'"`;()]{1,4000}?)\s*from\s*)?|export\s+(?:type\s+)?(\*(?:\s+as\s+[\w$]+)?|\{[^}'"`]{0,4000}\})\s*from\s*)['"]([^'"\n]+)['"]|\b(?:require|import)\(\s*['"]([^'"\n]+)['"]\s*\)/gm;
+var NOT_A_METHOD = /* @__PURE__ */ new Set([
+  "if",
+  "for",
+  "while",
+  "switch",
+  "catch",
+  "function",
+  "return",
+  "with",
+  "constructor"
+]);
+function importedPath(fromFile, specifier) {
+  const bare = specifier.split("?")[0] ?? specifier;
+  const relativeTo = /^\.{1,2}(?:\/|$)/.test(bare);
+  if (!relativeTo && !bare.includes("/")) return void 0;
+  const path5 = relativeTo ? posix.join("/", posix.dirname(fromFile), bare) : bare.replace(/^[@~#]?\//, "");
+  return path5.replace(JS_EXTENSION, "").replace(/\/index$/, "");
+}
+function importedNames(clause) {
+  if (clause === void 0) return [];
+  return clause.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "").split(/[{},]/).map((part) => part.trim().replace(/^type\s+/, "")).map((part) => part.startsWith("*") ? "" : part.split(/\s+as\s+/)[0] ?? "").filter((name) => /^[\w$]+$/.test(name));
+}
+function lineCounter(content) {
+  let line = 1;
+  let from = 0;
+  return (offset) => {
+    for (let at = content.indexOf("\n", from); at !== -1 && at < offset; ) {
+      line += 1;
+      from = at + 1;
+      at = content.indexOf("\n", from);
+    }
+    return line;
+  };
+}
+function jsImports(relPath, content) {
+  const relations = [];
+  const lineAt = lineCounter(content);
+  for (const match of content.matchAll(JS_IMPORT)) {
+    const target = match[3] ?? match[4];
+    if (target === void 0) continue;
+    const start = match.index + (match[0].length - match[0].trimStart().length);
+    const path5 = importedPath(relPath, target);
+    relations.push({
+      source: relPath,
+      target,
+      kind: "imports",
+      file: relPath,
+      line: lineAt(start),
+      names: importedNames(match[1] ?? match[2]),
+      ...path5 === void 0 ? {} : { path: path5 }
+    });
+  }
+  return relations;
+}
+function pythonPath(fromFile, module) {
+  const dots = /^\.*/.exec(module)?.[0].length ?? 0;
+  const rest = module.slice(dots).replaceAll(".", "/");
+  if (dots === 0) return rest;
+  return posix.join("/", posix.dirname(fromFile), "../".repeat(dots - 1), rest);
+}
+function methodName(trimmed) {
+  if (!trimmed.endsWith("{")) return void 0;
+  const head = /^(?:(?:public|private|protected|static|async|override|abstract|get|set)\s+)*\*?([A-Za-z_$#][\w$]*)\s*(?:<[^()]*>)?\(/.exec(
+    trimmed
+  );
+  if (!head?.[1] || NOT_A_METHOD.has(head[1])) return void 0;
+  let depth = 1;
+  let at = head[0].length;
+  for (; at < trimmed.length && depth > 0; at += 1) {
+    if (trimmed[at] === "(") depth += 1;
+    else if (trimmed[at] === ")") depth -= 1;
+  }
+  return depth === 0 && /^\s*(?::.*)?\{$/.test(trimmed.slice(at)) ? head[1] : void 0;
+}
 function extractSymbolsAndRelations(relPath, content, language) {
   const entities = [];
-  const relations = [];
+  const script = language === "typescript" || language === "javascript";
+  const relations = script ? jsImports(relPath, content) : [];
   const lines = content.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
     const rawLine = lines[i] ?? "";
@@ -32263,10 +32442,12 @@ function extractSymbolsAndRelations(relPath, content, language) {
     if (!trimmed || trimmed.startsWith("//") || trimmed.startsWith("#") || trimmed.startsWith("*")) {
       continue;
     }
-    if (language === "typescript" || language === "javascript") {
+    if (script) {
       const fnMatch = trimmed.match(
-        /^(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/
-      );
+        /^(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*[(<]/
+      ) ?? (/^\s/.test(rawLine) ? null : trimmed.match(
+        /^(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:function\b|\([^)]*$|\([^)]*\)[^=;]*=>|<|[\w$]+\s*=>)/
+      ));
       if (fnMatch?.[1]) {
         entities.push({
           name: fnMatch[1],
@@ -32278,7 +32459,7 @@ function extractSymbolsAndRelations(relPath, content, language) {
         continue;
       }
       const classMatch = trimmed.match(
-        /^(?:export\s+)?(?:default\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)(?:\s+extends\s+([A-Za-z_$][\w$]*))?/
+        /^(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)(?:<.*?>)?(?:\s+extends\s+([A-Za-z_$][\w$.]*))?/
       );
       if (classMatch?.[1]) {
         entities.push({
@@ -32299,7 +32480,9 @@ function extractSymbolsAndRelations(relPath, content, language) {
         }
         continue;
       }
-      const ifaceMatch = trimmed.match(/^(?:export\s+)?(interface|type)\s+([A-Za-z_$][\w$]*)/);
+      const ifaceMatch = trimmed.match(
+        /^(?:export\s+)?(?:declare\s+)?(?:const\s+)?(interface|type|enum)\s+([A-Za-z_$][\w$]*)/
+      );
       if (ifaceMatch?.[1] && ifaceMatch[2]) {
         entities.push({
           name: ifaceMatch[2],
@@ -32310,7 +32493,7 @@ function extractSymbolsAndRelations(relPath, content, language) {
         });
         continue;
       }
-      const constMatch = trimmed.match(/^export\s+(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=/);
+      const constMatch = trimmed.match(/^export\s+(?:const|let)\s+([A-Za-z_$][\w$]*)\s*[:=]/);
       if (constMatch?.[1]) {
         entities.push({
           name: constMatch[1],
@@ -32321,14 +32504,14 @@ function extractSymbolsAndRelations(relPath, content, language) {
         });
         continue;
       }
-      const importMatch = trimmed.match(/from\s+['"]([^'"]+)['"]/);
-      if (importMatch?.[1] && trimmed.startsWith("import ")) {
-        relations.push({
-          source: relPath,
-          target: importMatch[1],
-          kind: "imports",
+      const method = /^\s/.test(rawLine) ? methodName(trimmed) : void 0;
+      if (method !== void 0) {
+        entities.push({
+          name: method,
+          kind: "method",
           file: relPath,
-          line: lineNo
+          line: lineNo,
+          signature: trimmed.slice(0, 120)
         });
       }
     } else if (language === "python") {
@@ -32363,15 +32546,20 @@ function extractSymbolsAndRelations(relPath, content, language) {
         }
         continue;
       }
-      const pyImportMatch = trimmed.match(/^(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))/);
-      const targetMod = pyImportMatch?.[1] ?? pyImportMatch?.[2];
-      if (targetMod) {
+      const from = /^from\s+([\w.]+)\s+import\s+\(?\s*([^)#]*)/.exec(trimmed);
+      const modules = from?.[1] ? [from[1]] : (/^import\s+([\w., ]+)/.exec(trimmed)?.[1] ?? "").split(",");
+      const names = (from?.[2] ?? "").split(",").map((name) => name.trim().split(/\s+as\s+/)[0] ?? "").filter((name) => /^\w+$/.test(name));
+      for (const entry of modules) {
+        const module = entry.trim().split(/\s+as\s+/)[0] ?? "";
+        if (!module) continue;
         relations.push({
           source: relPath,
-          target: targetMod,
+          target: module,
           kind: "imports",
           file: relPath,
-          line: lineNo
+          line: lineNo,
+          path: pythonPath(relPath, module),
+          names
         });
       }
     } else if (language === "go") {
@@ -32385,8 +32573,32 @@ function extractSymbolsAndRelations(relPath, content, language) {
           signature: trimmed.slice(0, 120)
         });
       }
+      const goType = trimmed.match(/^type\s+([A-Za-z_]\w*)\s+(?:struct|interface)\b/);
+      if (goType?.[1]) {
+        entities.push({
+          name: goType[1],
+          kind: "type",
+          file: relPath,
+          line: lineNo,
+          signature: trimmed.slice(0, 120)
+        });
+      }
     } else if (language === "rust") {
-      const rsFnMatch = trimmed.match(/^(?:pub\s+)?(?:async\s+)?fn\s+([A-Za-z_]\w*)/);
+      const rsType = trimmed.match(
+        /^(?:pub(?:\([^)]*\))?\s+)?(?:struct|enum|trait)\s+([A-Za-z_]\w*)/
+      );
+      if (rsType?.[1]) {
+        entities.push({
+          name: rsType[1],
+          kind: "type",
+          file: relPath,
+          line: lineNo,
+          signature: trimmed.slice(0, 120)
+        });
+      }
+      const rsFnMatch = trimmed.match(
+        /^(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+([A-Za-z_]\w*)/
+      );
       if (rsFnMatch?.[1]) {
         entities.push({
           name: rsFnMatch[1],
@@ -32400,80 +32612,170 @@ function extractSymbolsAndRelations(relPath, content, language) {
   }
   return { entities, relations };
 }
-function collectSourceFiles(currentDir, maxFiles = 500) {
-  const results = [];
-  function walk(dir) {
-    if (results.length >= maxFiles) return;
-    let entries;
-    try {
-      entries = readdirSync13(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      if (results.length >= maxFiles) return;
-      const name = String(entry.name);
-      if (entry.isDirectory()) {
-        if (!IGNORED_DIRS.has(name) && !name.startsWith(".")) {
-          walk(join41(dir, name));
-        }
-      } else if (entry.isFile()) {
-        const ext = extname4(name).toLowerCase();
-        if (ext in SUPPORTED_EXT_LANG) {
-          results.push(join41(dir, name));
-        }
-      }
-    }
-  }
-  walk(currentDir);
-  return results;
-}
 function jsonResult6(payload) {
   return { output: JSON.stringify(payload) };
 }
-function deleteIndexedFile(db, relFile) {
-  db.prepare("DELETE FROM code_entities WHERE file = ?").run(relFile);
-  db.prepare("DELETE FROM code_relations WHERE file = ?").run(relFile);
-  db.prepare("DELETE FROM code_files WHERE path = ?").run(relFile);
-}
-function pruneMissingFilesInScope(db, canonicalRoot, subRel) {
-  const cleanScope = stripTrailingSlashes(subRel.replace(/\\/g, "/").replace(/^\.\//, ""));
-  const rows = cleanScope === "" || cleanScope === "." ? db.prepare("SELECT path FROM code_files").all() : db.prepare("SELECT path FROM code_files WHERE path = ? OR path LIKE ? ESCAPE '\\'").all(cleanScope, `${cleanScope.replace(/[\\%_]/g, "\\$&")}/%`);
-  let pruned = 0;
-  for (const row of rows) {
-    if (typeof row?.path !== "string") continue;
-    if (!existsSync33(resolve32(canonicalRoot, row.path))) {
-      deleteIndexedFile(db, row.path);
-      pruned += 1;
-    }
-  }
-  return pruned;
-}
-function filterAndPruneExistingRows(db, canonicalRoot, rows) {
-  const kept = [];
-  const missing = /* @__PURE__ */ new Set();
-  for (const row of rows) {
-    const file = typeof row.file === "string" ? row.file : "";
-    if (!file) {
-      kept.push(row);
-      continue;
-    }
-    if (missing.has(file) || !existsSync33(resolve32(canonicalRoot, file))) {
-      if (!missing.has(file)) {
-        missing.add(file);
-        deleteIndexedFile(db, file);
+var FILES_PER_SAVE = 100;
+function saveMappedFiles(db, batch) {
+  if (batch.length === 0) return;
+  const addFile = db.prepare(
+    `INSERT INTO files (path, hash, stamp) VALUES (?, ?, ?)
+     ON CONFLICT(path) DO UPDATE SET hash = excluded.hash, stamp = excluded.stamp RETURNING id`
+  );
+  const dropEntities = db.prepare("DELETE FROM entities WHERE file = ?");
+  const dropRelations = db.prepare("DELETE FROM relations WHERE file = ?");
+  const addEntity = db.prepare(
+    "INSERT INTO entities (file, name, kind, line, signature) VALUES (?, ?, ?, ?, ?)"
+  );
+  const addRelation = db.prepare(
+    "INSERT INTO relations (file, line, kind, source, target, path, names) VALUES (?, ?, ?, ?, ?, ?, ?)"
+  );
+  inTransaction(db, () => {
+    for (const { file, hash, stamp, symbols } of batch) {
+      const { id } = addFile.get(file, hash, stamp);
+      if (!symbols) continue;
+      dropEntities.run(id);
+      dropRelations.run(id);
+      for (const e of symbols.entities) addEntity.run(id, e.name, e.kind, e.line, e.signature);
+      for (const r of symbols.relations) {
+        const names = r.names?.length ? `,${r.names.join(",")},` : null;
+        const source = r.source === file ? null : r.source;
+        addRelation.run(id, r.line, r.kind, source, r.target, r.path ?? null, names);
       }
+    }
+  });
+}
+function inTransaction(db, work) {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    work();
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+function forgetFiles(db, ids) {
+  if (ids.length === 0) return;
+  inTransaction(db, () => {
+    for (const from of ["entities WHERE file", "relations WHERE file", "files WHERE id"]) {
+      const drop = db.prepare(`DELETE FROM ${from} = ?`);
+      for (const id of ids) drop.run(id);
+    }
+  });
+}
+async function refreshCodeMap(db, root, scope, force) {
+  const pause = createHostBreaks();
+  const { files, truncated } = await listSourceFiles(root, scope, SOURCE_EXTENSIONS);
+  const known = new Map(
+    db.prepare("SELECT id, path, hash, stamp FROM files").all().map((row) => [row.path, row])
+  );
+  const kept = /* @__PURE__ */ new Set();
+  let batch = [];
+  const save = () => {
+    saveMappedFiles(db, batch);
+    batch = [];
+  };
+  let indexed = 0;
+  let skipped = 0;
+  let entities = 0;
+  let relations = 0;
+  let tooLarge = 0;
+  for (const file of files) {
+    await pause();
+    const path5 = join42(root, file);
+    const found = plainFile(path5);
+    if (!found) continue;
+    if (found.size > MAX_SOURCE_BYTES) {
+      tooLarge += 1;
       continue;
     }
-    kept.push(row);
+    kept.add(file);
+    const stamp = `${found.mtimeMs}:${found.size}`;
+    const before = known.get(file);
+    if (!force && before?.stamp === stamp) {
+      skipped += 1;
+      continue;
+    }
+    const content = readFileSync35(path5, "utf8");
+    const hash = createHash17("sha256").update(content).digest("hex");
+    const language = SUPPORTED_EXT_LANG[extname5(file).toLowerCase()] ?? "";
+    if (!force && before?.hash === hash) {
+      batch.push({ file, hash, stamp });
+      skipped += 1;
+    } else {
+      const symbols = extractSymbolsAndRelations(file, content, language);
+      batch.push({ file, hash, stamp, symbols });
+      indexed += 1;
+      entities += symbols.entities.length;
+      relations += symbols.relations.length;
+    }
+    if (batch.length >= FILES_PER_SAVE) save();
   }
-  return kept;
+  save();
+  const inScope = (file) => scope === "." || file === scope || file.startsWith(`${scope}/`);
+  const gone = [...known.values()].filter(({ path: path5 }) => inScope(path5) && !kept.has(path5)).map(({ id }) => id);
+  forgetFiles(db, gone);
+  return { indexed, skipped, pruned: gone.length, entities, relations, tooLarge, truncated };
+}
+var refreshing = /* @__PURE__ */ new Map();
+async function currentMap(root) {
+  const db = getCodemapDb(root);
+  let running = refreshing.get(root);
+  if (!running) {
+    running = refreshCodeMap(db, root, ".", false).finally(() => refreshing.delete(root));
+    refreshing.set(root, running);
+  }
+  const { truncated } = await running;
+  const { files } = db.prepare("SELECT COUNT(*) AS files FROM files").get();
+  return { db, coverage: { filesInMap: files, ...truncated ? { truncated: true } : {} } };
+}
+function importPathsOf(file) {
+  const ext = extname5(file).toLowerCase();
+  const bare = file.slice(0, file.length - ext.length).replace(/\/(?:index|__init__)$/, "");
+  const parts = bare.split("/");
+  const shortest = ext === ".py" ? 1 : 2;
+  const ends = parts.slice(0, Math.max(0, parts.length - shortest + 1)).map((_, i) => parts.slice(i).join("/"));
+  return [`/${bare}`, ...ends];
+}
+var NEIGHBOR_LIMIT = 50;
+function edges(db, where, values) {
+  const from = `FROM relations JOIN files ON files.id = relations.file WHERE ${where}`;
+  const { total } = db.prepare(`SELECT COUNT(*) AS total ${from}`).get(...values);
+  const shown = db.prepare(
+    `SELECT COALESCE(source, files.path) AS source, target, kind, files.path AS file, line
+       ${from} ORDER BY kind, files.path, line LIMIT ${NEIGHBOR_LIMIT}`
+  ).all(...values);
+  return { shown, total };
+}
+var NO_EDGES = { shown: [], total: 0 };
+function outgoingEdges(db, target, isFile) {
+  return edges(db, isFile ? "files.path = ?" : "source = ?", [target]);
+}
+function incomingEdges(db, target, isFile) {
+  if (isFile) {
+    const paths = importPathsOf(target);
+    const holes = paths.map(() => "?").join(", ");
+    return edges(db, `relations.path IN (${holes}) AND files.path <> ?`, [...paths, target]);
+  }
+  return edges(db, "(target = ? OR names LIKE ? ESCAPE '\\')", [
+    target,
+    `%,${target.replace(/[\\%_]/g, "\\$&")},%`
+  ]);
 }
 function createCodemapTools(fallbackDir) {
+  const rootOf = (context) => realpathSync17(resolveToolCwd(context, fallbackDir));
+  const answer = async (work) => {
+    try {
+      return jsonResult6(await work());
+    } catch (err) {
+      return jsonResult6({ ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  };
   return [
     {
       name: "code_index",
-      description: "Index codebase symbols (functions, classes, interfaces, types) and import/inheritance edges into SQLite.",
+      description: "Build the code map again, for the whole project or one folder. Rarely needed: code_query and code_neighbors already bring the map up to date before they answer.",
       input: {
         type: "object",
         additionalProperties: false,
@@ -32482,89 +32784,28 @@ function createCodemapTools(fallbackDir) {
             type: "string",
             description: "Optional relative subdirectory or file path within the workspace to index"
           },
-          force: {
-            type: "boolean",
-            description: "Re-index files even when SHA-256 hash is unchanged"
-          }
+          force: { type: "boolean", description: "Read every file again, even unchanged ones" }
         }
       },
       output: {},
-      execute: async (input, context) => {
-        try {
-          const cwd = resolveToolCwd(context, fallbackDir);
-          const canonicalRoot = realpathSync16(cwd);
-          const subPath = typeof input.path === "string" && input.path.trim() ? input.path.trim() : ".";
-          const targetPath = resolve32(canonicalRoot, subPath);
-          const rootPrefix = canonicalRoot.endsWith(sep16) ? canonicalRoot : `${canonicalRoot}${sep16}`;
-          if (targetPath !== canonicalRoot && !targetPath.startsWith(rootPrefix)) {
-            return jsonResult6({ ok: false, error: "path escapes workspace root" });
-          }
-          if (!existsSync33(targetPath)) {
-            return jsonResult6({ ok: false, error: `path not found: ${subPath}` });
-          }
-          const force = input.force === true;
-          const db = getCodemapDb(canonicalRoot);
-          const st = statSync14(targetPath);
-          const files = st.isFile() ? [targetPath] : collectSourceFiles(targetPath);
-          let indexed = 0;
-          let skipped = 0;
-          let entitiesCount = 0;
-          let relationsCount = 0;
-          const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-          for (const filePath of files) {
-            const ext = extname4(filePath).toLowerCase();
-            const lang = SUPPORTED_EXT_LANG[ext];
-            if (!lang) continue;
-            const relFile = relative13(canonicalRoot, filePath).replace(/\\/g, "/");
-            const content = readFileSync35(filePath, "utf8");
-            const hash = createHash17("sha256").update(content).digest("hex");
-            const existing = db.prepare("SELECT hash FROM code_files WHERE path = ?").get(relFile);
-            if (!force && existing?.hash === hash) {
-              skipped += 1;
-              continue;
-            }
-            const { entities, relations } = extractSymbolsAndRelations(relFile, content, lang);
-            db.prepare("DELETE FROM code_entities WHERE file = ?").run(relFile);
-            db.prepare("DELETE FROM code_relations WHERE file = ?").run(relFile);
-            const insertEnt = db.prepare(
-              "INSERT INTO code_entities (name, kind, file, line, signature) VALUES (?, ?, ?, ?, ?)"
-            );
-            for (const ent of entities) {
-              insertEnt.run(ent.name, ent.kind, ent.file, ent.line, ent.signature);
-              entitiesCount += 1;
-            }
-            const insertRel = db.prepare(
-              "INSERT INTO code_relations (source, target, kind, file, line) VALUES (?, ?, ?, ?, ?)"
-            );
-            for (const rel of relations) {
-              insertRel.run(rel.source, rel.target, rel.kind, rel.file, rel.line);
-              relationsCount += 1;
-            }
-            db.prepare(
-              "INSERT OR REPLACE INTO code_files (path, hash, language, indexed_at) VALUES (?, ?, ?, ?)"
-            ).run(relFile, hash, lang, nowIso);
-            indexed += 1;
-          }
-          const pruned = st.isFile() ? 0 : pruneMissingFilesInScope(db, canonicalRoot, relative13(canonicalRoot, targetPath));
-          return jsonResult6({
-            ok: true,
-            indexed,
-            skipped,
-            pruned,
-            entities: entitiesCount,
-            relations: relationsCount
-          });
-        } catch (err) {
-          return jsonResult6({
-            ok: false,
-            error: err instanceof Error ? err.message : String(err)
-          });
+      execute: (input, context) => answer(async () => {
+        const root = rootOf(context);
+        const asked = typeof input.path === "string" && input.path.trim() ? input.path.trim() : ".";
+        const target = resolve32(root, asked);
+        if (target !== root && !target.startsWith(root.endsWith(sep16) ? root : `${root}${sep16}`)) {
+          return { ok: false, error: "path escapes workspace root" };
         }
-      }
+        if (!existsSync33(target)) return { ok: false, error: `path not found: ${asked}` };
+        const scope = relative14(root, target).replace(/\\/g, "/") || ".";
+        return {
+          ok: true,
+          ...await refreshCodeMap(getCodemapDb(root), root, scope, input.force === true)
+        };
+      })
     },
     {
       name: "code_query",
-      description: "Query indexed symbols (functions, classes, interfaces, types) by name prefix or substring.",
+      description: "Find where a function, method, class, interface or type is defined, by name or part of it. Covers TypeScript, JavaScript, Python, Go and Rust; files git ignores are left out.",
       input: {
         type: "object",
         additionalProperties: false,
@@ -32573,50 +32814,32 @@ function createCodemapTools(fallbackDir) {
           query: { type: "string", description: "Symbol name or substring to search for" },
           kind: {
             type: "string",
-            description: "Optional filter: function, class, interface, type, variable"
+            description: "Optional filter: function, method, class, interface, type, variable"
           },
           limit: { type: "number", description: "Max results (default 25)" }
         }
       },
       output: {},
-      execute: async (input, context) => {
-        try {
-          const q = typeof input.query === "string" ? input.query.trim() : "";
-          if (!q) return jsonResult6({ ok: false, error: "query is required", results: [] });
-          const limit = typeof input.limit === "number" && Number.isFinite(input.limit) && input.limit > 0 ? Math.min(Math.floor(input.limit), 100) : 25;
-          const cwd = resolveToolCwd(context, fallbackDir);
-          const canonicalRoot = realpathSync16(cwd);
-          const db = getCodemapDb(canonicalRoot);
-          const escaped = q.replace(/[\\%_]/g, "\\$&");
-          let sql = `
-            SELECT name, kind, file, line, signature
-            FROM code_entities
-            WHERE name LIKE ? ESCAPE '\\'
-          `;
-          const params = [`%${escaped}%`];
-          if (typeof input.kind === "string" && input.kind.trim()) {
-            sql += " AND kind = ?";
-            params.push(input.kind.trim());
-          }
-          sql += " ORDER BY CASE WHEN name = ? THEN 0 WHEN name LIKE ? THEN 1 ELSE 2 END, file, line LIMIT ?";
-          params.push(q, `${escaped}%`, limit);
-          const rows = filterAndPruneExistingRows(
-            db,
-            canonicalRoot,
-            db.prepare(sql).all(...params)
-          );
-          return jsonResult6({ ok: true, count: rows.length, results: rows });
-        } catch (err) {
-          return jsonResult6({
-            ok: false,
-            error: err instanceof Error ? err.message : String(err)
-          });
-        }
-      }
+      execute: (input, context) => answer(async () => {
+        const q = typeof input.query === "string" ? input.query.trim() : "";
+        if (!q) return { ok: false, error: "query is required", results: [] };
+        const limit = typeof input.limit === "number" && Number.isFinite(input.limit) && input.limit > 0 ? Math.min(Math.floor(input.limit), 100) : 25;
+        const { db, coverage } = await currentMap(rootOf(context));
+        const escaped = q.replace(/[\\%_]/g, "\\$&");
+        const kind = typeof input.kind === "string" ? input.kind.trim() : "";
+        const results = db.prepare(
+          `SELECT name, kind, files.path AS file, line, signature
+               FROM entities JOIN files ON files.id = entities.file
+               WHERE name LIKE ? ESCAPE '\\' ${kind ? "AND kind = ?" : ""}
+               ORDER BY CASE WHEN name = ? THEN 0 WHEN name LIKE ? ESCAPE '\\' THEN 1 ELSE 2 END, files.path, line
+               LIMIT ?`
+        ).all(`%${escaped}%`, ...kind ? [kind] : [], q, `${escaped}%`, limit);
+        return { ok: true, count: results.length, results, ...coverage };
+      })
     },
     {
       name: "code_neighbors",
-      description: "Find structural neighbors (imports, callers, subclasses) for a symbol or file path.",
+      description: "For a file: what it imports and which files import it. For a symbol: which files import it, and which classes extend it. TypeScript, JavaScript and Python. For calls, use grep.",
       input: {
         type: "object",
         additionalProperties: false,
@@ -32631,67 +32854,44 @@ function createCodemapTools(fallbackDir) {
         }
       },
       output: {},
-      execute: async (input, context) => {
-        try {
-          const target = typeof input.target === "string" ? input.target.trim() : "";
-          if (!target) return jsonResult6({ ok: false, error: "target is required", neighbors: [] });
-          const direction = typeof input.direction === "string" ? input.direction : "both";
-          const cwd = resolveToolCwd(context, fallbackDir);
-          const canonicalRoot = realpathSync16(cwd);
-          const db = getCodemapDb(canonicalRoot);
-          const escaped = target.replace(/[\\%_]/g, "\\$&");
-          const outgoing = direction === "incoming" ? [] : filterAndPruneExistingRows(
-            db,
-            canonicalRoot,
-            db.prepare(
-              `SELECT source, target, kind, file, line
-                       FROM code_relations
-                       WHERE source = ? OR source LIKE ? ESCAPE '\\'
-                       LIMIT 50`
-            ).all(target, `%${escaped}%`)
-          );
-          const incoming = direction === "outgoing" ? [] : filterAndPruneExistingRows(
-            db,
-            canonicalRoot,
-            db.prepare(
-              `SELECT source, target, kind, file, line
-                       FROM code_relations
-                       WHERE target = ? OR target LIKE ? ESCAPE '\\'
-                       LIMIT 50`
-            ).all(target, `%${escaped}%`)
-          );
-          return jsonResult6({
-            ok: true,
-            target,
-            outgoing,
-            incoming
-          });
-        } catch (err) {
-          return jsonResult6({
-            ok: false,
-            error: err instanceof Error ? err.message : String(err)
-          });
-        }
-      }
+      execute: (input, context) => answer(async () => {
+        const target = typeof input.target === "string" ? input.target.trim() : "";
+        if (!target) return { ok: false, error: "target is required", neighbors: [] };
+        const { db, coverage } = await currentMap(rootOf(context));
+        const file = target.replace(/\\/g, "/").replace(/^\.\//, "");
+        const isFile = db.prepare("SELECT 1 FROM files WHERE path = ?").get(file) !== void 0;
+        const name = isFile ? file : target;
+        const outgoing = input.direction === "incoming" ? NO_EDGES : outgoingEdges(db, name, isFile);
+        const incoming = input.direction === "outgoing" ? NO_EDGES : incomingEdges(db, name, isFile);
+        return {
+          ok: true,
+          target,
+          outgoing: outgoing.shown,
+          incoming: incoming.shown,
+          // The lists stop at a limit; these say how many there really are.
+          totals: { outgoing: outgoing.total, incoming: incoming.total },
+          ...coverage
+        };
+      })
     }
   ];
 }
 
 // src/pantheon/cost-command.ts
-import { execFile as execFile9 } from "node:child_process";
-import { accessSync as accessSync2, constants as constants5, existsSync as existsSync35, statSync as statSync15 } from "node:fs";
-import { delimiter, dirname as dirname19, join as join44 } from "node:path";
+import { execFile as execFile10 } from "node:child_process";
+import { accessSync as accessSync2, constants as constants5, existsSync as existsSync35, statSync as statSync13 } from "node:fs";
+import { delimiter, dirname as dirname19, join as join45 } from "node:path";
 import { fileURLToPath as fileURLToPath7 } from "node:url";
 import { z } from "zod";
 
 // src/plugins/tui/src/cost-data.ts
 import { homedir as homedir13 } from "node:os";
-import { join as join43 } from "node:path";
+import { join as join44 } from "node:path";
 
 // src/plugins/tui/src/model-pricing.ts
 import { existsSync as existsSync34, mkdirSync as mkdirSync22, readFileSync as readFileSync36, renameSync as renameSync10, writeFileSync as writeFileSync16 } from "node:fs";
 import { homedir as homedir12 } from "node:os";
-import { dirname as dirname18, join as join42 } from "node:path";
+import { dirname as dirname18, join as join43 } from "node:path";
 var MODELS_DEV_URL = "https://models.dev/api.json";
 var PRICING_CACHE_VERSION = 1;
 var PRICING_TTL_MS = 24 * 60 * 60 * 1e3;
@@ -32700,11 +32900,11 @@ function resolvePricingCacheDir(env = process.env) {
   const explicit = env.PANTHEON_HOME?.trim();
   if (explicit !== void 0 && explicit !== "") return explicit;
   const xdg = env.XDG_CONFIG_HOME?.trim();
-  const base = xdg !== void 0 && xdg !== "" ? xdg : join42(homedir12(), ".config");
-  return join42(base, "opencode");
+  const base = xdg !== void 0 && xdg !== "" ? xdg : join43(homedir12(), ".config");
+  return join43(base, "opencode");
 }
 function resolvePricingCachePath(env = process.env) {
-  return join42(resolvePricingCacheDir(env), "cache", "models-dev.json");
+  return join43(resolvePricingCacheDir(env), "cache", "models-dev.json");
 }
 function isRecord13(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -32805,14 +33005,14 @@ function indexCatalog(providers) {
   }
   return { index, modelIndex };
 }
-function snapshotFromCatalog(catalog, now, ttlMs, refreshing) {
+function snapshotFromCatalog(catalog, now, ttlMs, refreshing2) {
   const { index, modelIndex } = indexCatalog(catalog.providers);
   return {
     index,
     modelIndex,
     fetchedAt: catalog.fetchedAt,
     stale: Math.max(0, now - catalog.fetchedAt) > ttlMs,
-    refreshing
+    refreshing: refreshing2
   };
 }
 function unavailableSnapshot(reason) {
@@ -32994,8 +33194,8 @@ var VERSION_SOURCES = {
 };
 function defaultDbPath() {
   const xdg = process.env.XDG_DATA_HOME;
-  const dataHome = xdg !== void 0 && xdg !== "" ? xdg : join43(homedir13(), ".local", "share");
-  return join43(dataHome, "opencode", "opencode.db");
+  const dataHome = xdg !== void 0 && xdg !== "" ? xdg : join44(homedir13(), ".local", "share");
+  return join44(dataHome, "opencode", "opencode.db");
 }
 function requestedVersion() {
   const configured = process.env.PANTHEON_OPENCODE_VERSION;
@@ -33790,14 +33990,14 @@ var NODE_SQLITE_MIN_VERSION = "22.5";
 function defaultIsExecutable(path5) {
   try {
     accessSync2(path5, constants5.X_OK);
-    return statSync15(path5).isFile();
+    return statSync13(path5).isFile();
   } catch {
     return false;
   }
 }
 function defaultExecFile(file, args) {
   return new Promise((resolve34, reject) => {
-    execFile9(file, [...args], { encoding: "utf8", windowsHide: true }, (error, stdout, stderr) => {
+    execFile10(file, [...args], { encoding: "utf8", windowsHide: true }, (error, stdout, stderr) => {
       if (error) {
         const failure = error;
         if (typeof failure.stdout !== "string") failure.stdout = stdout;
@@ -33817,7 +34017,7 @@ function resolveNodeFromPath(env, isExecutable = defaultIsExecutable) {
   for (const dir of pathValue.split(delimiter)) {
     if (dir === "") continue;
     for (const ext of extensions) {
-      const candidate = join44(dir, `node${ext}`);
+      const candidate = join45(dir, `node${ext}`);
       if (isExecutable(candidate)) return candidate;
     }
   }
@@ -33881,7 +34081,7 @@ async function queryWithCliFallback(dbPath, days, deps) {
   const env = deps?.env ?? process.env;
   const execFileAsync7 = deps?.execFile ?? defaultExecFile;
   const isExecutable = deps?.isExecutable ?? defaultIsExecutable;
-  const costScript = join44(__dirname, "..", "..", "scripts", "cost.mjs");
+  const costScript = join45(__dirname, "..", "..", "scripts", "cost.mjs");
   if (!existsSync35(costScript)) {
     throw new Error(`CLI fallback script not found: ${costScript}`);
   }
@@ -34031,7 +34231,7 @@ ${renderMarkdown(query, days, pricing)}`;
 import { z as z3 } from "zod";
 
 // src/pantheon/deepwork/plan-projection.ts
-import { join as join45 } from "node:path";
+import { join as join46 } from "node:path";
 
 // src/pantheon/deepwork/plan-rules.ts
 function planGoals(plan) {
@@ -34285,8 +34485,8 @@ function generateChatProjection(plan, cwd = process.cwd(), language = userLangua
   const readyTasks = plan.tasks.filter((t2) => t2.state === "ready");
   const nextTask = inProgressTasks[0] || readyTasks[0] || plan.tasks.find((t2) => t2.state === "pending");
   const percent = totalTasks > 0 ? Math.round(doneTasks / totalTasks * 100) : 0;
-  const absPlanMd = join45(cwd, ".pantheon", "deepwork", plan.plan_id, "PLAN.md");
-  const absPlanJson = join45(cwd, ".pantheon", "deepwork", plan.plan_id, "plan.json");
+  const absPlanMd = join46(cwd, ".pantheon", "deepwork", plan.plan_id, "PLAN.md");
+  const absPlanJson = join46(cwd, ".pantheon", "deepwork", plan.plan_id, "plan.json");
   const lines = [];
   lines.push(`### Deepwork: ${plan.title} (\`${plan.plan_id}\`)`);
   lines.push(
@@ -34479,8 +34679,8 @@ function buildApprovalQuestion(plan, language = userLanguage()) {
 
 // src/pantheon/deepwork/plan-tracker.ts
 import { existsSync as existsSync36 } from "node:fs";
-import { appendFile as appendFile3, mkdir as mkdir3, readdir, readFile as readFile4, rename, writeFile } from "node:fs/promises";
-import { join as join46 } from "node:path";
+import { appendFile as appendFile3, mkdir as mkdir3, readdir as readdir2, readFile as readFile4, rename, writeFile } from "node:fs/promises";
+import { join as join47 } from "node:path";
 
 // src/pantheon/deepwork/plan-schema.ts
 import { z as z2 } from "zod";
@@ -34567,7 +34767,7 @@ var DeepworkPlanSchema = z2.object({
 
 // src/pantheon/deepwork/plan-tracker.ts
 function deepworkRootDir(cwd = process.cwd()) {
-  return join46(cwd, ".pantheon", "deepwork");
+  return join47(cwd, ".pantheon", "deepwork");
 }
 function deepworkPlanDir(cwd = process.cwd(), slug) {
   const safeSlug = String(slug ?? "").trim();
@@ -34576,16 +34776,16 @@ function deepworkPlanDir(cwd = process.cwd(), slug) {
       `Invalid deepwork plan slug "${slug}": path traversal or separator characters are not allowed`
     );
   }
-  return join46(deepworkRootDir(cwd), safeSlug);
+  return join47(deepworkRootDir(cwd), safeSlug);
 }
 function deepworkPlanJsonPath(cwd = process.cwd(), slug) {
-  return join46(deepworkPlanDir(cwd, slug), "plan.json");
+  return join47(deepworkPlanDir(cwd, slug), "plan.json");
 }
 function deepworkPlanMdPath(cwd = process.cwd(), slug) {
-  return join46(deepworkPlanDir(cwd, slug), "PLAN.md");
+  return join47(deepworkPlanDir(cwd, slug), "PLAN.md");
 }
 function deepworkJournalPath(cwd = process.cwd(), slug) {
-  return join46(deepworkPlanDir(cwd, slug), "journal.ndjson");
+  return join47(deepworkPlanDir(cwd, slug), "journal.ndjson");
 }
 function computeTaskReadiness(plan) {
   const doneIds = new Set(plan.tasks.filter((t) => t.state === "done").map((t) => t.id));
@@ -35064,7 +35264,7 @@ async function resolvePlanDecision(cwd = process.cwd(), slug, decisionId, chosen
 async function listPlans(cwd = process.cwd()) {
   const root = deepworkRootDir(cwd);
   if (!existsSync36(root)) return [];
-  const entries = await readdir(root, { withFileTypes: true });
+  const entries = await readdir2(root, { withFileTypes: true });
   const result = [];
   for (const entry of entries) {
     if (entry.isDirectory()) {
@@ -35425,7 +35625,7 @@ ${JSON.stringify(todoPayload, null, 2)}
 }
 
 // src/pantheon/hashline/tool.ts
-import { chmod, readFile as readFile5, realpath as realpath2, rename as rename2, rm, stat, writeFile as writeFile2 } from "node:fs/promises";
+import { chmod, readFile as readFile5, realpath as realpath2, rename as rename2, rm, stat as stat2, writeFile as writeFile2 } from "node:fs/promises";
 import { isAbsolute as isAbsolute14, resolve as resolve33, sep as sep17 } from "node:path";
 import { z as z4 } from "zod";
 var hashlineEditOpArgs = {
@@ -35520,7 +35720,7 @@ function createHashlineEditTool(fallbackDir, editPermission) {
           }
         }
         bytes = await readFile5(target);
-        mode = (await stat(target)).mode & 4095;
+        mode = (await stat2(target)).mode & 4095;
       } catch {
         return `hashline_edit: cannot read "${file}" \u2014 check the path and try again`;
       }
@@ -35569,7 +35769,7 @@ function createHashlineEditTool(fallbackDir, editPermission) {
 }
 
 // src/pantheon/pr-feedback.ts
-import { execFile as execFile10 } from "node:child_process";
+import { execFile as execFile11 } from "node:child_process";
 var MAX_LOGS = 5;
 var MAX_COMMENTS = 20;
 var MAX_COMMENT_CHARS = 600;
@@ -35584,7 +35784,7 @@ var FAILED = /* @__PURE__ */ new Set([
   "error"
 ]);
 var runGh = (args, cwd) => new Promise((resolve34, reject) => {
-  execFile10(
+  execFile11(
     "gh",
     [...args],
     { cwd, timeout: 3e4, maxBuffer: 32 * 1024 * 1024, windowsHide: true },
@@ -35774,7 +35974,7 @@ async function readByRest(gh, cwd, repo, pr) {
 }
 async function findPullRequest(gh, cwd, repo) {
   const branch = await new Promise((resolve34) => {
-    execFile10(
+    execFile11(
       "git",
       ["branch", "--show-current"],
       { cwd, timeout: 5e3 },
@@ -37865,7 +38065,7 @@ function transformSkills(draft) {
   const editor = draft;
   if (typeof editor.add === "function") {
     try {
-      const entries = readdirSync14(skillsDir, { withFileTypes: true }).sort(
+      const entries = readdirSync12(skillsDir, { withFileTypes: true }).sort(
         (a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0
       );
       for (const entry of entries) {
