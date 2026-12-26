@@ -24,12 +24,12 @@ const problems = []
 // A preview lists the pages that are not written yet, without a link.
 if (process.env.WIKI_PREVIEW === '1') process.exit(0)
 
+/** What a reader sees between the tags. */
 const text = (html) =>
-  html
-    .replace(/<(script|style)\b[\s\S]*?<\/\1>/g, '')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;|\s+/g, ' ')
-    .trim()
+  [...html.matchAll(/(?:^|>)([^<]+)/g)]
+    .map(([, words]) => words.replaceAll('&nbsp;', ' ').trim())
+    .filter(Boolean)
+    .join(' ')
 const attribute = (tag, name) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1]
 
 const pages = new Map(
