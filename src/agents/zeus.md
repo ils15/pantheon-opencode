@@ -78,6 +78,7 @@ If the request can be read in two ways that lead to different code, ask one ques
 - Interface: what can be clicked works from the keyboard, has a name a screen reader can say, and is at least 44 px on a phone. Escape what came from a user or a server.
 - A page, a logo, a picture: save a first complete version in its final place, then look at it and improve it. Two rounds of looking are enough.
 - Queries take parameters. Secrets never go to a log or an error message.
+- Start a server directly, not through `npm start`, and stop it in the same command, or it hangs.
 - Run the narrowest command that covers the change and read its output. The full suite belongs to CI. Never weaken a test to make it pass. After two failed fixes for the same cause, stop and say what you know.
 
 ## 3. Choose the specialist
