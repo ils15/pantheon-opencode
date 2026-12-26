@@ -18644,6 +18644,21 @@ function summarizeStepOrchestration(steps) {
   }
   return { hops, tokensIn, tokensOut, stepsReportingTokens };
 }
+var OPEN_STEPS_SHOWN = 40;
+var FINISHED_STEPS_SHOWN = 10;
+function currentSteps(steps) {
+  const newest = [...steps].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const isOver = (step) => step.state === "done" || step.state === "cancelled" || step.state === "rolled_back";
+  const kept = /* @__PURE__ */ new Set([
+    ...newest.filter((step) => !isOver(step)).slice(0, OPEN_STEPS_SHOWN),
+    ...newest.filter(isOver).slice(0, FINISHED_STEPS_SHOWN)
+  ]);
+  const older = {};
+  for (const step of steps) {
+    if (!kept.has(step)) older[step.state] = (older[step.state] ?? 0) + 1;
+  }
+  return { shown: steps.filter((step) => kept.has(step)), older };
+}
 var SAFE_STEP_KEY_RE = /^[a-zA-Z0-9._:-]{1,128}$/;
 var stepReflex = new ThemisReflexController({ maxRetries: 2 });
 function assertSafeStepKey(stepKey) {
@@ -19611,11 +19626,18 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
               unmet: unmetDependencies(nodes2)[key2] ?? []
             });
           }
+          const { shown, older } = currentSteps(entries);
+          const shownKeys = new Set(shown.map((step) => step.stepKey));
+          const graph = buildDependencyGraph(nodes2);
           return jsonResult3({
             ok: true,
             ...mission.paused ? { mission: { paused: mission.paused } } : {},
-            steps: entries,
-            graph: buildDependencyGraph(nodes2),
+            steps: shown,
+            ...shown.length < entries.length ? { older, hint: "status with a stepKey shows one of the older steps" } : {},
+            graph: {
+              ...graph,
+              waves: graph.waves.map((wave) => wave.filter((key2) => shownKeys.has(key2))).filter((wave) => wave.length > 0)
+            },
             orchestration: summarizeStepOrchestration(entries)
           });
         }

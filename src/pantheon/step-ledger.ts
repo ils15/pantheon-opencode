@@ -247,6 +247,33 @@ export interface StepLedgerStore {
   steps: Record<string, StepLedgerEntry>
 }
 
+const OPEN_STEPS_SHOWN = 40
+const FINISHED_STEPS_SHOWN = 10
+
+/**
+ * What `status` shows without a `stepKey`: open work and the last finished
+ * steps. The ledger keeps every step ever run, and a long project's answer grew
+ * past what the host lets through, which cut the newest steps.
+ */
+export function currentSteps(steps: readonly StepLedgerEntry[]): {
+  readonly shown: StepLedgerEntry[]
+  /** How many steps of each state are left out. */
+  readonly older: Partial<Record<StepState, number>>
+} {
+  const newest = [...steps].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  const isOver = (step: StepLedgerEntry): boolean =>
+    step.state === 'done' || step.state === 'cancelled' || step.state === 'rolled_back'
+  const kept = new Set([
+    ...newest.filter((step) => !isOver(step)).slice(0, OPEN_STEPS_SHOWN),
+    ...newest.filter(isOver).slice(0, FINISHED_STEPS_SHOWN),
+  ])
+  const older: Partial<Record<StepState, number>> = {}
+  for (const step of steps) {
+    if (!kept.has(step)) older[step.state] = (older[step.state] ?? 0) + 1
+  }
+  return { shown: steps.filter((step) => kept.has(step)), older }
+}
+
 const SAFE_STEP_KEY_RE = /^[a-zA-Z0-9._:-]{1,128}$/
 const stepReflex = new ThemisReflexController({ maxRetries: 2 })
 
@@ -1637,11 +1664,22 @@ export function createStepLedgerTool(
               unmet: unmetDependencies(nodes)[key] ?? [],
             })
           }
+          const { shown, older } = currentSteps(entries)
+          const shownKeys = new Set(shown.map((step) => step.stepKey))
+          const graph = buildDependencyGraph(nodes)
           return jsonResult({
             ok: true,
             ...(mission.paused ? { mission: { paused: mission.paused } } : {}),
-            steps: entries,
-            graph: buildDependencyGraph(nodes),
+            steps: shown,
+            ...(shown.length < entries.length
+              ? { older, hint: 'status with a stepKey shows one of the older steps' }
+              : {}),
+            graph: {
+              ...graph,
+              waves: graph.waves
+                .map((wave) => wave.filter((key) => shownKeys.has(key)))
+                .filter((wave) => wave.length > 0),
+            },
             orchestration: summarizeStepOrchestration(entries),
           })
         }
