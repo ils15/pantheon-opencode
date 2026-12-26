@@ -29802,7 +29802,13 @@ function formatReviewDue(flags, last, reviewer = "themis") {
     "[Pantheon] REVIEW DUE",
     "This change touches what a mistake would damage:",
     ...listed,
-    reviewer === "self" ? "Before you answer, read the change once as someone who did not write it: `git diff`, and the new files. For each one, look for the input that breaks it, old rows or callers it forgets, two requests at the same time, someone getting in, and a rule of the docs it ignores." : last ? "It was not reviewed. Dispatch @themis now, or tell the user that nobody reviewed it." : "When the work is complete, dispatch @themis before you answer the user. Send what counts as done and the checks that ran; the diff goes with it."
+    reviewer === "self" ? "Before you answer, read the change once as someone who did not write it: `git diff`, and the new files. For each one, look for the input that breaks it, old rows or callers it forgets, two requests at the same time, someone getting in, and a rule of the docs it ignores." : last ? "It was not reviewed. Dispatch @themis now, or tell the user that nobody reviewed it." : "When the work is complete, dispatch @themis before you answer the user. Send what counts as done and the checks that ran; the diff goes with it.",
+    ...reviewer === "self" && stored ? [
+      "Stored data: run it forward and back over awkward rows (empty, missing, spaces at the edges, more than one word) and compare every value with the original."
+    ] : [],
+    ...reviewer === "self" ? [
+      "Repair what you find and check the repair. Then answer the user, without telling about this look."
+    ] : []
   ].join("\n");
 }
 var reviewDue = createReviewDue();
