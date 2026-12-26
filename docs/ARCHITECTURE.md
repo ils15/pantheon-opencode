@@ -105,9 +105,6 @@ in `src/pantheon/tools.ts` and sibling TypeScript modules:
   `pantheon_pr_feedback`, and `pantheon_skill_search`.
 - **Host-dependent tools:**
   - `vision_describe` — added when `ctx.model.list` is exposed (`src/pantheon/native-vision.ts`).
-  - `pantheon_bounded_read` — added when `tool.execute.before` and host
-    permission/session APIs are exposed (`src/pantheon/bounded-read.ts`; root
-    Zeus sessions only).
   - Native `todowrite`/`todoread` are preserved from the host whenever already
     registered so OpenCode's native Todo panel stays authoritative.
 

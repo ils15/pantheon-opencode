@@ -1288,8 +1288,6 @@ function writeProjectConfig(
     pluginEntry = './.opencode/plugins/real',
     permissionProbe = false,
     permissionAskProbe = false,
-    boundedReadProbe = false,
-    boundedReadDenyProbe = false,
     subagentAdmissionProbe = false,
     emptySubagentResultProbe = false,
     subagentCaller = 'athena',
@@ -1317,26 +1315,15 @@ function writeProjectConfig(
               ],
             }
           : {}),
-        ...(permissionAskProbe || boundedReadProbe || boundedReadDenyProbe
+        ...(permissionAskProbe
           ? {
               permissions: [
                 {
                   action: 'read',
                   resource: '*',
-                  effect: boundedReadDenyProbe ? 'deny' : 'ask',
+                  effect: 'ask',
                 },
               ],
-            }
-          : {}),
-        ...(boundedReadProbe || boundedReadDenyProbe
-          ? {
-              default_agent: 'zeus',
-              agents: {
-                zeus: {
-                  mode: 'primary',
-                  system: 'Use the dedicated bounded file reader for the live canary request.',
-                },
-              },
             }
           : {}),
         ...(subagentAdmissionProbe
@@ -1597,11 +1584,6 @@ const result = await tools.vision_describe({
 return JSON.stringify({ result });
 `.trim()
 
-const boundedReadScript = `
-const result = await tools.pantheon.bounded_read({ path: 'bounded.txt', offset: 1, limit: 2 });
-return JSON.stringify({ result });
-`.trim()
-
 /**
  * The rendered text of every `execute` tool call, oldest first.
  *
@@ -1694,8 +1676,6 @@ async function runCanary(
     requireHashlineTool = true,
     permissionProbe = false,
     permissionAskProbe = false,
-    boundedReadProbe = false,
-    boundedReadDenyProbe = false,
     subagentAdmissionProbe = false,
     emptySubagentResultProbe = false,
     subagentCaller = 'athena',
@@ -1704,9 +1684,6 @@ async function runCanary(
 ) {
   const sandbox = makeSandbox()
   writeFileSync(sandbox.targetFile, TARGET_BODY)
-  if (boundedReadProbe || boundedReadDenyProbe) {
-    writeFileSync(join(sandbox.projectDir, 'bounded.txt'), TARGET_BODY)
-  }
   const scripts = [
     PREFLIGHT_SCRIPT,
     CATALOG_SCRIPT,
@@ -1722,8 +1699,6 @@ async function runCanary(
           'return await tools.permission_ask_probe({});',
         ]
       : []),
-    ...(boundedReadProbe ? [boundedReadScript, boundedReadScript, boundedReadScript] : []),
-    ...(boundedReadDenyProbe ? [boundedReadScript] : []),
     ...(subagentAdmissionProbe
       ? [
           {
@@ -1748,7 +1723,7 @@ async function runCanary(
   try {
     model = await startMockModel(scripts, { emptySubagentResultProbe })
     writePlugins(sandbox, pluginSource, {
-      permissionProbe: permissionProbe || boundedReadProbe || boundedReadDenyProbe,
+      permissionProbe,
       permissionAskProbe,
     })
     writeProjectConfig(sandbox, model.baseURL, {
@@ -1758,8 +1733,6 @@ async function runCanary(
           : './.opencode/plugins/real',
       permissionProbe,
       permissionAskProbe,
-      boundedReadProbe,
-      boundedReadDenyProbe,
       subagentAdmissionProbe,
       emptySubagentResultProbe,
       subagentCaller,
@@ -1877,34 +1850,6 @@ async function runCanary(
       }
       observation.savedBefore = savedBefore?.data ?? []
       observation.savedAfter = (await host.savedPermissions())?.data ?? []
-    }
-
-    if (boundedReadProbe) {
-      observation.boundedReadSavedBefore = (await host.savedPermissions())?.data ?? []
-      observation.boundedReadRequests = []
-      for (const [index, reply] of ['once', 'once', 'once'].entries()) {
-        const sessionID = index < 2 ? host.sessionID : await host.createSession()
-        const pending = await host.promptWithPermissionReply(
-          `exercise Pantheon bounded read and answer ${reply}`,
-          reply,
-          'zeus',
-          sessionID,
-        )
-        observation.boundedReadRequests.push({
-          sessionID,
-          action: pending.action,
-          resources: pending.resources,
-          save: pending.save,
-          reply,
-          output: executeTexts(await host.transcript()).at(-1) ?? '',
-        })
-      }
-      observation.boundedReadSavedAfter = (await host.savedPermissions())?.data ?? []
-    }
-
-    if (boundedReadDenyProbe) {
-      await host.prompt('exercise Pantheon bounded read under host deny', { agent: 'zeus' })
-      observation.boundedReadDenyOutput = executeTexts(await host.transcript()).at(-1) ?? ''
     }
 
     if (subagentAdmissionProbe) {
@@ -3308,8 +3253,6 @@ let live = null
 let mutant = null
 let permissionLive = null
 let permissionAskLive = null
-let boundedReadLive = null
-let boundedReadDenyLive = null
 let identityGapLive = null
 let childBoundaryLive = null
 let emptyChildLive = null
@@ -3318,8 +3261,6 @@ let mcpGating = null
 let rootsBefore = null
 const permissionProbeEnabled = process.env.PANTHEON_TOOL_CANARY_PERMISSION_PROBE === '1'
 const permissionAskProbeEnabled = process.env.PANTHEON_TOOL_CANARY_PERMISSION_ASK === '1'
-const boundedReadProbeEnabled = process.env.PANTHEON_TOOL_CANARY_BOUNDED_READ === '1'
-const boundedReadDenyProbeEnabled = process.env.PANTHEON_TOOL_CANARY_BOUNDED_READ_DENY === '1'
 const permissionMatrixEnabled = process.env.PANTHEON_TOOL_CANARY_PERMISSION_MATRIX === '1'
 const mcpGatingEnabled = process.env.PANTHEON_TOOL_CANARY_MCP_GATING === '1'
 
@@ -3367,12 +3308,6 @@ before(
         permissionProbe: true,
         permissionAskProbe: true,
       })
-    }
-    if (boundedReadProbeEnabled) {
-      boundedReadLive = await runCanary(realPluginShim(), { boundedReadProbe: true })
-    }
-    if (boundedReadDenyProbeEnabled) {
-      boundedReadDenyLive = await runCanary(realPluginShim(), { boundedReadDenyProbe: true })
     }
     if (permissionMatrixEnabled) {
       permissionMatrix = await runPermissionMatrix()
@@ -4298,85 +4233,6 @@ test('V2 native ask/reply works and an empty save scope does not persist an alwa
     assert.equal(typeof execution.source.messageID, 'string')
     assert.equal(typeof execution.source.id, 'string')
   }
-})
-
-test('Pantheon bounded read is registered, asks per call, and returns only its bounded text window', {
-  skip: skipped || !boundedReadProbeEnabled,
-}, () => {
-  assert.ok(
-    boundedReadLive?.observation,
-    `no bounded-read host probe dump was written: ${boundedReadLive?.diagnose?.() ?? 'probe did not run'}`,
-  )
-  const tool = boundedReadLive.observation.toolList.find(
-    (entry) => entry.name === 'pantheon_bounded_read',
-  )
-  assert.ok(
-    tool?.hasOutput,
-    'the real host did not register the bounded reader with its output schema',
-  )
-
-  const requests = boundedReadLive.boundedReadRequests
-  assert.equal(requests.length, 3)
-  for (const [index, reply] of ['once', 'once', 'once'].entries()) {
-    const request = requests[index]
-    assert.equal(request.reply, reply)
-    assert.equal(request.action, 'read')
-    assert.deepEqual(request.resources, [join(boundedReadLive.sandbox.projectDir, 'bounded.txt')])
-    assert.deepEqual(request.save ?? [], [], 'bounded reader requested a persistent permission')
-    assert.ok(request.output.includes('CANARY-ALPHA-LINE'))
-    assert.ok(request.output.includes('CANARY-BETA-LINE'))
-    assert.equal(request.output.includes('CANARY-GAMMA-LINE'), false)
-  }
-  assert.deepEqual(
-    boundedReadLive.boundedReadSavedAfter,
-    boundedReadLive.boundedReadSavedBefore,
-    'an always reply with an empty save scope persisted permission',
-  )
-
-  const proofLines = boundedReadLive.permissionProof.split('\n').filter(Boolean)
-  const origins = proofLines
-    .filter((line) => line.startsWith('tool.execute.before bounded-read '))
-    .map((line) => JSON.parse(line.slice('tool.execute.before bounded-read '.length)))
-  const boundedSessionIDs = new Set(requests.map((request) => request.sessionID))
-  const rows = boundedReadLive.observation.permissionEvents.filter(
-    (event) =>
-      event.action === 'read' &&
-      boundedSessionIDs.has(event.sessionID) &&
-      (event.resources ?? []).includes(join(boundedReadLive.sandbox.projectDir, 'bounded.txt')),
-  )
-  assert.equal(origins.length, 3, JSON.stringify(origins))
-  assert.equal(rows.length, 3, JSON.stringify(rows))
-  for (const origin of origins) {
-    const event = rows.find((row) => row.source?.id === origin.callID)
-    assert.ok(event, `permission source did not match tool origin ${origin.callID}`)
-    assert.equal(origin.sessionID, event.sessionID)
-    assert.ok(boundedSessionIDs.has(origin.sessionID))
-    assert.equal(origin.agent, 'zeus')
-    assert.equal(event.effect, 'ask')
-    assert.equal(event.source?.type, 'tool')
-    assert.equal(event.source.messageID, origin.messageID)
-    assert.equal(event.session?.id, event.sessionID)
-    assert.equal(event.session?.parentID, undefined)
-    assert.ok(!event.session?.keys?.includes('parentID'))
-    assert.equal(event.session?.projectID, event.locationProjectID)
-  }
-})
-
-test('Pantheon bounded read returns no content when the host denies its exact file permission', {
-  skip: skipped || !boundedReadDenyProbeEnabled,
-}, () => {
-  assert.ok(boundedReadDenyLive?.observation, 'the denied bounded-read host probe did not run')
-  assert.ok(boundedReadDenyLive.boundedReadDenyOutput.includes('TOOL_DENIED'))
-  assert.equal(boundedReadDenyLive.boundedReadDenyOutput.includes('CANARY-ALPHA-LINE'), false)
-  assert.equal(boundedReadDenyLive.boundedReadDenyOutput.includes('CANARY-BETA-LINE'), false)
-
-  const origin = boundedReadDenyLive.permissionProof
-    .split('\n')
-    .filter((line) => line.startsWith('tool.execute.before bounded-read '))
-    .map((line) => JSON.parse(line.slice('tool.execute.before bounded-read '.length)))
-  assert.equal(origin.length, 1, JSON.stringify(origin))
-  assert.equal(origin[0].sessionID, boundedReadDenyLive.rootSessionID)
-  assert.equal(origin[0].agent, 'zeus')
 })
 
 test('F4A rejects a disallowed V2 subagent dispatch without a persisted child or extra model request', {

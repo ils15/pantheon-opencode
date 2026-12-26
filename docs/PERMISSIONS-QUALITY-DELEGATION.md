@@ -683,9 +683,8 @@ The tool guard (`createEnforcementGuard`) does not carry this matrix, because th
 denies mutating tools in a read-only session.
 
 Until 2.12 a further guard kept Zeus from reading `src/`, `tests/` and `scripts/`, because he
-only coordinated. He now does the work, so that guard is gone. The `pantheon_bounded_read` tool
-still refuses those folders (`PATH_DENIED`) and any symlink; Zeus reads code with the host's own
-`read`.
+only coordinated. He now does the work, so that guard is gone, and so is the `pantheon_bounded_read` tool that
+stood in for `read` outside those folders. Zeus reads with the host's own `read`.
 
 The matrix lives in the permission hook, and that hook exists only when the host exposes `ctx.permission.hook`. If the host lacks it or
 registration fails, `markUnsupported('permission-hook')`

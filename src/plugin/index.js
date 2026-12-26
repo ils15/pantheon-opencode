@@ -71,8 +71,8 @@ var require_paths = __commonJS({
       }
       return { ok: true, path: parts.join("/") };
     }
-    function isWithinArtifactRoots(path5) {
-      return ARTIFACT_ROOTS2.some((root) => path5 === root || path5.startsWith(`${root}/`));
+    function isWithinArtifactRoots(path4) {
+      return ARTIFACT_ROOTS2.some((root) => path4 === root || path4.startsWith(`${root}/`));
     }
     function validateArtifactDirPath(value) {
       const checked = validateWorkspaceRelativePath(value);
@@ -123,8 +123,7 @@ var require_paths = __commonJS({
 
 // src/plugin.ts
 import { appendFileSync as appendFileSync3, existsSync as existsSync37, mkdirSync as mkdirSync23, readdirSync as readdirSync12, readFileSync as readFileSync37 } from "node:fs";
-import { realpath as realpathAsync } from "node:fs/promises";
-import path4 from "node:path";
+import path3 from "node:path";
 import { fileURLToPath as fileURLToPath8 } from "node:url";
 
 // src/pantheon/active-workers.ts
@@ -184,8 +183,8 @@ function readMission(root) {
     ) : []
   };
 }
-function withLock(path5, run) {
-  const lock = `${path5}.lock`;
+function withLock(path4, run) {
+  const lock = `${path4}.lock`;
   const deadline = Date.now() + LOCK_WAIT_MS;
   for (; ; ) {
     try {
@@ -220,17 +219,17 @@ function withLock(path5, run) {
   }
 }
 function updateMission(root, change) {
-  const path5 = missionPath(root);
-  mkdirSync(dirname(path5), { recursive: true });
-  return withLock(path5, () => {
+  const path4 = missionPath(root);
+  mkdirSync(dirname(path4), { recursive: true });
+  return withLock(path4, () => {
     const current = readMission(root);
     const next = change(current);
     if (!next) return current;
     const saved = { version: 1, ...next, journal: next.journal.slice(-MAX_JOURNAL) };
-    const tmp = `${path5}.tmp.${process.pid}`;
+    const tmp = `${path4}.tmp.${process.pid}`;
     writeFileSync(tmp, `${JSON.stringify(saved, null, 2)}
 `, "utf8");
-    renameSync(tmp, path5);
+    renameSync(tmp, path4);
     return next;
   });
 }
@@ -374,10 +373,10 @@ function getSharedBus() {
 }
 
 // src/pantheon/trailing-slashes.ts
-function stripTrailingSlashes(path5) {
-  let end = path5.length;
-  while (end > 0 && path5[end - 1] === "/") end--;
-  return path5.slice(0, end);
+function stripTrailingSlashes(path4) {
+  let end = path4.length;
+  while (end > 0 && path4[end - 1] === "/") end--;
+  return path4.slice(0, end);
 }
 
 // src/pantheon/owned-patterns.ts
@@ -420,10 +419,10 @@ function globToRegex(glob) {
   body += ")".repeat(braceDepth);
   return new RegExp(`^${body}$`);
 }
-function ownedPatternMatches(path5, pattern) {
-  if (path5 === pattern) return true;
-  if (GLOB_CHARS_RE.test(pattern)) return globToRegex(pattern).test(path5);
-  return path5.startsWith(pattern.endsWith("/") ? pattern : `${pattern}/`);
+function ownedPatternMatches(path4, pattern) {
+  if (path4 === pattern) return true;
+  if (GLOB_CHARS_RE.test(pattern)) return globToRegex(pattern).test(path4);
+  return path4.startsWith(pattern.endsWith("/") ? pattern : `${pattern}/`);
 }
 function literalPrefix(pattern) {
   const at = pattern.search(GLOB_CHARS_RE);
@@ -878,15 +877,15 @@ function preferencesPath(env) {
   return join3(absolute(env.XDG_CONFIG_HOME) ?? join3(home, ".config"), "pantheon", "tui-prefs.json");
 }
 function savedPreference(env) {
-  const path5 = preferencesPath(env);
+  const path4 = preferencesPath(env);
   try {
-    const { mtimeMs } = statSync3(path5);
-    const cached = cache.get(path5);
+    const { mtimeMs } = statSync3(path4);
+    const cached = cache.get(path4);
     if (cached?.mtimeMs === mtimeMs) return cached.preference;
-    const parsed = JSON.parse(readFileSync3(path5, "utf8"));
+    const parsed = JSON.parse(readFileSync3(path4, "utf8"));
     const language = parsed.layout?.language;
     const preference = typeof language === "string" ? language : "auto";
-    cache.set(path5, { mtimeMs, preference });
+    cache.set(path4, { mtimeMs, preference });
     return preference;
   } catch {
     return "auto";
@@ -1926,17 +1925,17 @@ function resolveCockpitTelemetryPath(workspaceDir) {
   return resolveTelemetryFilePath(workspaceDir, "cockpit-events.ndjson");
 }
 function validatedReviewVerdictFields(source) {
-  const nonEmpty3 = (v) => typeof v === "string" && v.trim() ? v.trim() : void 0;
+  const nonEmpty2 = (v) => typeof v === "string" && v.trim() ? v.trim() : void 0;
   const nonNegInt = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.trunc(v) : void 0;
-  const remediationState = nonEmpty3(source.remediationState);
+  const remediationState = nonEmpty2(source.remediationState);
   const remediationAttempt = nonNegInt(source.remediationAttempt);
   const maxRemediations = nonNegInt(source.maxRemediations);
-  const blockReason = nonEmpty3(source.blockReason);
-  const controlMode = nonEmpty3(source.controlMode);
-  const reviewId = nonEmpty3(source.reviewId);
-  const attemptId = nonEmpty3(source.attemptId);
-  const expectedRevision = nonEmpty3(source.expectedRevision);
-  const reviewedRevision = nonEmpty3(source.reviewedRevision);
+  const blockReason = nonEmpty2(source.blockReason);
+  const controlMode = nonEmpty2(source.controlMode);
+  const reviewId = nonEmpty2(source.reviewId);
+  const attemptId = nonEmpty2(source.attemptId);
+  const expectedRevision = nonEmpty2(source.expectedRevision);
+  const reviewedRevision = nonEmpty2(source.reviewedRevision);
   return {
     ...remediationState !== void 0 ? { remediationState } : {},
     ...remediationAttempt !== void 0 ? { remediationAttempt } : {},
@@ -2315,11 +2314,11 @@ import { dirname as dirname4, isAbsolute as isAbsolute2, relative as relative2, 
 function nonEmpty(value) {
   return typeof value === "string" && value.trim() !== "" ? value : void 0;
 }
-function toPosix(path5) {
-  return sep3 === "\\" ? path5.replaceAll("\\", "/") : path5;
+function toPosix(path4) {
+  return sep3 === "\\" ? path4.replaceAll("\\", "/") : path4;
 }
-function realOrSelf(path5) {
-  return existsSync4(path5) ? realpathSync3(path5) : path5;
+function realOrSelf(path4) {
+  return existsSync4(path4) ? realpathSync3(path4) : path4;
 }
 function requestOrigin(context) {
   const ctx = context ?? {};
@@ -2336,8 +2335,8 @@ function requestOrigin(context) {
     ...messageID === void 0 || id === void 0 ? {} : { source: { type: "tool", messageID, id } }
   };
 }
-function relativeInside(base, path5) {
-  const rel = relative2(base, path5);
+function relativeInside(base, path4) {
+  const rel = relative2(base, path4);
   if (rel === ".." || rel.startsWith(`..${sep3}`) || isAbsolute2(rel)) return void 0;
   return toPosix(rel);
 }
@@ -2353,12 +2352,12 @@ function createEditPermissionGate(assert) {
     const resources = /* @__PURE__ */ new Set();
     const external = /* @__PURE__ */ new Set();
     for (const file of files) {
-      const path5 = resolve4(base, file);
-      const real = realOrSelf(path5);
+      const path4 = resolve4(base, file);
+      const real = realOrSelf(path4);
       const inside = relativeInside(realBase, real);
       if (inside === void 0) external.add(toPosix(`${dirname4(real)}${sep3}*`));
       resources.add(inside ?? toPosix(real));
-      const asNamed = relativeInside(base, path5);
+      const asNamed = relativeInside(base, path4);
       if (asNamed !== void 0) resources.add(asNamed);
     }
     if (external.size > 0) {
@@ -2375,15 +2374,15 @@ function createEditPermissionGate(assert) {
 }
 var AGENT_FORGE_ACTION = "pantheon_agent_forge";
 function createAgentForgePermissionGate(assert) {
-  return async (context, path5) => {
+  return async (context, path4) => {
     if (assert === void 0) {
       throw new Error("agent change denied: this OpenCode host exposes no permission API to check");
     }
     await assert({
       ...requestOrigin(context),
       action: AGENT_FORGE_ACTION,
-      resources: [path5],
-      save: [path5]
+      resources: [path4],
+      save: [path4]
     });
   };
 }
@@ -3845,491 +3844,6 @@ function createBoardTool(fallbackDir) {
           error: err instanceof Error ? err.message : String(err)
         });
       }
-    }
-  };
-}
-
-// src/pantheon/bounded-read.ts
-import { constants } from "node:fs";
-import { lstat, open, realpath } from "node:fs/promises";
-import path from "node:path";
-
-// src/pantheon/read-scope.ts
-var ZEUS_DENIED_CODE_ROOTS = [
-  "src",
-  "test",
-  "tests",
-  "script",
-  "scripts"
-];
-
-// src/pantheon/bounded-read.ts
-var BOUNDED_READ_TOOL = "pantheon_bounded_read";
-var BOUNDED_READ_MAX_CALLS = 2;
-var BOUNDED_READ_MAX_FILES = 2;
-var BOUNDED_READ_MAX_LINES = 400;
-var BOUNDED_READ_MAX_BYTES = 32 * 1024;
-var BYTES_PER_CALL = BOUNDED_READ_MAX_BYTES / BOUNDED_READ_MAX_CALLS;
-var ORIGIN_TTL_MS = 6e4;
-var MAX_SESSIONS = 256;
-var READ_CHUNK_BYTES = 1;
-var DENIED_COMPONENTS = /* @__PURE__ */ new Set([
-  ".aws",
-  ".config",
-  ".docker",
-  ".gnupg",
-  ".kube",
-  ".netrc",
-  ".npmrc",
-  ".pypirc",
-  ".ssh",
-  ".git",
-  "auth",
-  "authentication",
-  "database",
-  "db",
-  "global",
-  "migration",
-  "migrations",
-  "schema",
-  "schemas",
-  "data",
-  "dataset",
-  "datasets",
-  "authorized_keys",
-  "credentials",
-  "id_ed25519",
-  "id_rsa",
-  "known_hosts",
-  "secrets"
-]);
-var DENIED_EXTENSIONS = /* @__PURE__ */ new Set([
-  ".cer",
-  ".crt",
-  ".der",
-  ".jks",
-  ".key",
-  ".p12",
-  ".p7b",
-  ".p7c",
-  ".pem",
-  ".pfx",
-  ".pub",
-  ".sqlite",
-  ".sqlite3",
-  ".db",
-  ".sql"
-]);
-var DENIED_CODE_ROOTS = new Set(ZEUS_DENIED_CODE_ROOTS);
-var DENIED_MEDIA_EXTENSIONS = /* @__PURE__ */ new Set([
-  ".avif",
-  ".bmp",
-  ".gif",
-  ".heic",
-  ".heif",
-  ".ico",
-  ".jpeg",
-  ".jpg",
-  ".png",
-  ".svg",
-  ".webp",
-  ".pdf",
-  ".mp3",
-  ".mp4",
-  ".wav",
-  ".zip",
-  ".gz",
-  ".tar",
-  ".7z",
-  ".a",
-  ".class",
-  ".dll",
-  ".docx",
-  ".dylib",
-  ".exe",
-  ".jar",
-  ".odt",
-  ".ods",
-  ".otf",
-  ".o",
-  ".pptx",
-  ".pyc",
-  ".rar",
-  ".so",
-  ".ttf",
-  ".wasm",
-  ".woff",
-  ".woff2",
-  ".xlsx",
-  ".xz"
-]);
-function isRecord3(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function nonEmpty2(value) {
-  return typeof value === "string" && value.trim() !== "" ? value.trim() : void 0;
-}
-function originKey(sessionID, messageID, callID) {
-  return JSON.stringify([sessionID, messageID, callID]);
-}
-function budgetKey(sessionID, messageID) {
-  return JSON.stringify([sessionID, messageID]);
-}
-var V2BoundedReadOriginRegistry = class {
-  entries = /* @__PURE__ */ new Map();
-  capture(rawEvent, now = Date.now()) {
-    this.prune(now);
-    if (!isRecord3(rawEvent) || rawEvent.tool !== BOUNDED_READ_TOOL || !isRecord3(rawEvent.input)) {
-      return void 0;
-    }
-    const identity = {
-      sessionID: nonEmpty2(rawEvent.sessionID),
-      messageID: nonEmpty2(rawEvent.messageID),
-      callID: nonEmpty2(rawEvent.id),
-      agent: nonEmpty2(rawEvent.agent),
-      relativePath: validateRelativePath(rawEvent.input.path) ? rawEvent.input.path : void 0
-    };
-    if (identity.sessionID === void 0 || identity.messageID === void 0 || identity.callID === void 0 || identity.agent !== "zeus" || identity.relativePath === void 0 || this.entries.size >= MAX_SESSIONS) {
-      return void 0;
-    }
-    const origin = {
-      sessionID: identity.sessionID,
-      messageID: identity.messageID,
-      callID: identity.callID,
-      agent: identity.agent,
-      relativePath: identity.relativePath
-    };
-    this.entries.set(originKey(origin.sessionID, origin.messageID, origin.callID), {
-      ...origin,
-      capturedAt: now
-    });
-    return origin;
-  }
-  consume(identity, now = Date.now()) {
-    this.prune(now);
-    const key = originKey(identity.sessionID, identity.messageID, identity.callID);
-    const origin = this.entries.get(key);
-    this.entries.delete(key);
-    if (origin === void 0 || identity.agent !== origin.agent || identity.relativePath !== origin.relativePath) {
-      return void 0;
-    }
-    const { capturedAt: _capturedAt, ...result } = origin;
-    return result;
-  }
-  forget(rawEvent) {
-    if (!isRecord3(rawEvent)) return;
-    const sessionID = nonEmpty2(rawEvent.sessionID);
-    const messageID = nonEmpty2(rawEvent.messageID);
-    const callID = nonEmpty2(rawEvent.id);
-    if (sessionID && messageID && callID) {
-      this.entries.delete(originKey(sessionID, messageID, callID));
-    }
-  }
-  clearSession(sessionID) {
-    for (const [key, entry] of this.entries) {
-      if (entry.sessionID === sessionID) this.entries.delete(key);
-    }
-  }
-  prune(now) {
-    for (const [key, entry] of this.entries) {
-      if (now - entry.capturedAt > ORIGIN_TTL_MS) this.entries.delete(key);
-    }
-  }
-};
-function validateRelativePath(value) {
-  if (typeof value !== "string" || value.length === 0 || value.length > 240) return false;
-  if (value.startsWith("/") || value.startsWith("\\") || value.includes("\\") || value.includes("\0") || value.includes(":") || value.includes("*") || value.includes("?") || value.includes("[") || value.includes("]") || value.includes("{") || value.includes("}") || value.includes("%") || value.startsWith("~")) {
-    return false;
-  }
-  const components = value.split("/");
-  if (components.some((component) => component === "" || component === "." || component === "..")) {
-    return false;
-  }
-  return components.every(
-    (component) => [...component].every((character) => {
-      const code = character.charCodeAt(0);
-      return code > 31 && code !== 127;
-    })
-  );
-}
-function parseArgs(input) {
-  if (Object.keys(input).some((key) => !["path", "offset", "limit"].includes(key))) return void 0;
-  const filePath = input.path;
-  const offset = input.offset;
-  const limit = input.limit;
-  if (!validateRelativePath(filePath) || !Number.isSafeInteger(offset) || offset < 1 || !Number.isSafeInteger(limit) || limit < 1 || limit > BOUNDED_READ_MAX_LINES) {
-    return void 0;
-  }
-  return { path: filePath, offset, limit };
-}
-function isWithin(root, target) {
-  const relative15 = path.relative(root, target);
-  return relative15 === "" || !relative15.startsWith(`..${path.sep}`) && relative15 !== ".." && !path.isAbsolute(relative15);
-}
-function sensitivePath(relativePath) {
-  const components = relativePath.split("/").map((component) => component.toLowerCase());
-  const leaf = components.at(-1) ?? "";
-  const extension = path.extname(leaf);
-  return (
-    // Code goes through the ordinary `read`; docs, config and `.pantheon/` are what this tool is for.
-    DENIED_CODE_ROOTS.has(components[0] ?? "") || components.some(
-      (component) => DENIED_COMPONENTS.has(component) || component.startsWith(".env") || /(^|[._-])(auth|authentication|data|dataset|datasets|database|db|schema|schemas|global|migration|migrations)([._-]|$)/.test(
-        component
-      )
-    ) || /(^|[._-])(secret|token|credential|credentials|password|private)([._-]|$)/.test(leaf) || DENIED_EXTENSIONS.has(extension) || DENIED_MEDIA_EXTENSIONS.has(extension)
-  );
-}
-function errorResult(code) {
-  return { output: code };
-}
-function hasParent(session) {
-  return Object.hasOwn(session, "parentID");
-}
-async function readLineWindow(filePath, offset, limit, byteCap) {
-  const before = await lstat(filePath);
-  if (before.isSymbolicLink()) throw new Error("PATH_DENIED");
-  if (!before.isFile() || before.nlink > 1) throw new Error("PATH_DENIED");
-  let file;
-  try {
-    file = await open(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-    const opened = await file.stat();
-    if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino || opened.nlink > 1) {
-      throw new Error("CHANGED");
-    }
-    const chunks = [];
-    const inspectedChunks = [];
-    const buffer = Buffer.allocUnsafe(READ_CHUNK_BYTES);
-    let position = 0;
-    let currentLine = 1;
-    let linesRead = 0;
-    let selectedBytes = 0;
-    let inspectedBytes = 0;
-    let currentLineHasBytes = false;
-    let intervalComplete = false;
-    while (inspectedBytes < byteCap) {
-      const size = Math.min(buffer.length, byteCap - inspectedBytes);
-      const read = await file.read(buffer, 0, size, position);
-      if (read.bytesRead === 0) break;
-      position += read.bytesRead;
-      inspectedBytes += read.bytesRead;
-      inspectedChunks.push(Buffer.from(buffer.subarray(0, read.bytesRead)));
-      let consumed = 0;
-      let selectedStart = -1;
-      for (; consumed < read.bytesRead; consumed++) {
-        const byte = buffer.readUInt8(consumed);
-        if (byte === 0 || byte < 32 && byte !== 9 && byte !== 10 && byte !== 13 || byte === 127) {
-          throw new Error("PATH_DENIED");
-        }
-        const selected = currentLine >= offset && currentLine < offset + limit;
-        if (selected) {
-          if (selectedStart === -1) selectedStart = consumed;
-          currentLineHasBytes = true;
-        }
-        if (byte === 10) {
-          if (selected) linesRead += 1;
-          currentLine += 1;
-          currentLineHasBytes = false;
-          if (currentLine >= offset + limit) {
-            intervalComplete = true;
-            consumed += 1;
-            break;
-          }
-        } else if (!selected && currentLine >= offset && currentLine < offset + limit) {
-          currentLineHasBytes = true;
-        }
-      }
-      if (selectedStart !== -1) {
-        const selectedEnd = consumed;
-        const selectedChunk = Buffer.from(buffer.subarray(selectedStart, selectedEnd));
-        selectedBytes += selectedChunk.length;
-        if (selectedBytes > byteCap) throw new Error("BUDGET_EXCEEDED");
-        chunks.push(selectedChunk);
-      }
-      if (intervalComplete) break;
-      if (read.bytesRead < size) break;
-    }
-    if (!intervalComplete && currentLineHasBytes && currentLine >= offset && currentLine < offset + limit) {
-      linesRead += 1;
-    }
-    if (!intervalComplete && inspectedBytes === byteCap && currentLine < offset + limit) {
-      throw new Error("BUDGET_EXCEEDED");
-    }
-    try {
-      new TextDecoder("utf-8", { fatal: true }).decode(
-        Buffer.concat(inspectedChunks, inspectedBytes)
-      );
-    } catch {
-      throw new Error("PATH_DENIED");
-    }
-    const bytes = Buffer.concat(chunks, selectedBytes);
-    let content;
-    try {
-      content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    } catch {
-      throw new Error("PATH_DENIED");
-    }
-    return { content, linesRead, bytes: selectedBytes };
-  } finally {
-    await file?.close().catch(() => void 0);
-  }
-}
-function createV2BoundedReadTool(dependencies) {
-  const origins = new V2BoundedReadOriginRegistry();
-  const budgets = /* @__PURE__ */ new Map();
-  const reserve = (sessionID, messageID, root, args) => {
-    const key = budgetKey(sessionID, messageID);
-    let budget = budgets.get(key);
-    if (budget === void 0) {
-      if (budgets.size >= MAX_SESSIONS) return "UNAVAILABLE";
-      budget = {
-        sessionID,
-        messageID,
-        root,
-        files: /* @__PURE__ */ new Set(),
-        calls: 0,
-        lines: 0,
-        bytes: 0,
-        sealed: false
-      };
-      budgets.set(key, budget);
-    }
-    if (budget.root !== root || budget.sealed) return "SCOPE_DENIED";
-    if (budget.files.has(args.path)) return "SCOPE_DENIED";
-    if (budget.calls + 1 > BOUNDED_READ_MAX_CALLS || budget.files.size + 1 > BOUNDED_READ_MAX_FILES || budget.lines + args.limit > BOUNDED_READ_MAX_LINES || budget.bytes + BYTES_PER_CALL > BOUNDED_READ_MAX_BYTES) {
-      budget.sealed = true;
-      return "BUDGET_EXCEEDED";
-    }
-    budget.calls += 1;
-    budget.files.add(args.path);
-    budget.lines += args.limit;
-    budget.bytes += BYTES_PER_CALL;
-    return void 0;
-  };
-  const definition = {
-    name: BOUNDED_READ_TOOL,
-    description: "Read a small line range from one exact text file inside the current project. Root Zeus only; two files and 400 lines total per assistant message. Denies the code roots Zeus must delegate (src/, tests/, scripts/), recognized sensitive scopes, and known binary/media formats; returns only bounded valid UTF-8 text after secret scanning. No directories or fallback reading.",
-    input: {
-      type: "object",
-      additionalProperties: false,
-      required: ["path", "offset", "limit"],
-      properties: {
-        path: {
-          type: "string",
-          minLength: 1,
-          description: "Exact relative file path inside the current project; no globs or traversal."
-        },
-        offset: {
-          type: "integer",
-          minimum: 1,
-          description: "First line to return, starting at 1."
-        },
-        limit: {
-          type: "integer",
-          minimum: 1,
-          maximum: BOUNDED_READ_MAX_LINES,
-          description: "Number of lines requested; at most 400 lines total across this turn."
-        }
-      }
-    },
-    output: {},
-    async execute(rawInput, rawContext) {
-      const args = parseArgs(rawInput);
-      if (args === void 0) return errorResult("ARGUMENT_INVALID");
-      if (!isRecord3(rawContext)) return errorResult("BOUND_READ_UNAUTHORIZED");
-      const sessionID = nonEmpty2(rawContext.sessionID);
-      const messageID = nonEmpty2(rawContext.messageID);
-      const callID = nonEmpty2(rawContext.id);
-      const agent = nonEmpty2(rawContext.agent);
-      if (!sessionID || !messageID || !callID || agent !== "zeus") {
-        return errorResult("BOUND_READ_UNAUTHORIZED");
-      }
-      const origin = origins.consume({
-        sessionID,
-        messageID,
-        callID,
-        agent,
-        relativePath: args.path
-      });
-      if (origin === void 0) return errorResult("BOUND_READ_UNAUTHORIZED");
-      let sessionValue;
-      try {
-        sessionValue = await dependencies.getSession(sessionID);
-      } catch {
-        return errorResult("BOUND_READ_UNAUTHORIZED");
-      }
-      if (!isRecord3(sessionValue)) return errorResult("BOUND_READ_UNAUTHORIZED");
-      const session = sessionValue;
-      if (session.id !== sessionID || hasParent(session) || session.projectID !== dependencies.projectID) {
-        return errorResult("BOUND_READ_UNAUTHORIZED");
-      }
-      const root = path.resolve(dependencies.rootDirectory);
-      const target = path.resolve(root, ...args.path.split("/"));
-      if (!isWithin(root, target) || sensitivePath(args.path)) return errorResult("PATH_DENIED");
-      const reservationError = reserve(sessionID, messageID, root, args);
-      if (reservationError !== void 0) return errorResult(reservationError);
-      try {
-        await dependencies.assertPermission({
-          sessionID,
-          agent,
-          action: "read",
-          resources: [target],
-          save: [],
-          source: { type: "tool", messageID, id: callID }
-        });
-      } catch {
-        return errorResult("TOOL_DENIED");
-      }
-      const rootInfo = await lstat(root).catch(() => void 0);
-      if (!rootInfo?.isDirectory() || rootInfo.isSymbolicLink()) return errorResult("PATH_DENIED");
-      const components = args.path.split("/");
-      let cursor = root;
-      for (const [index, component] of components.entries()) {
-        cursor = path.join(cursor, component);
-        const info = await lstat(cursor).catch(() => void 0);
-        if (info === void 0 || info.isSymbolicLink()) return errorResult("PATH_DENIED");
-        if (index < components.length - 1 && !info.isDirectory()) return errorResult("PATH_DENIED");
-        if (index === components.length - 1 && !info.isFile()) return errorResult("PATH_DENIED");
-      }
-      const targetReal = await realpath(target).catch(() => void 0);
-      if (targetReal === void 0 || !isWithin(root, targetReal)) return errorResult("PATH_DENIED");
-      try {
-        const result = await readLineWindow(targetReal, args.offset, args.limit, BYTES_PER_CALL);
-        const scanDecision = await dependencies.scanContent({
-          content: result.content,
-          agent,
-          sessionID,
-          messageID,
-          callID
-        });
-        if (scanDecision !== "allow") {
-          return errorResult(scanDecision === "deny" ? "SCOPE_DENIED" : "UNAVAILABLE");
-        }
-        return {
-          output: JSON.stringify({
-            path: args.path,
-            offset: args.offset,
-            linesRead: result.linesRead,
-            bytes: result.bytes,
-            status: result.linesRead === 0 ? "empty" : "ok",
-            content: result.content
-          })
-        };
-      } catch (error) {
-        const code = error instanceof Error ? error.message : "";
-        return errorResult(
-          ["CHANGED", "BUDGET_EXCEEDED", "PATH_DENIED"].includes(code) ? code : "UNAVAILABLE"
-        );
-      }
-    }
-  };
-  return {
-    definition,
-    origins,
-    clearSession(sessionID) {
-      for (const [key, budget] of budgets) {
-        if (budget.sessionID === sessionID) budgets.delete(key);
-      }
-      origins.clearSession(sessionID);
     }
   };
 }
@@ -6930,15 +6444,15 @@ function shortestPath(adjacency, from, to) {
       seen.add(next);
       previous.set(next, current);
       if (next === to) {
-        const path5 = [to];
+        const path4 = [to];
         let cursor = to;
         while (cursor !== from) {
           const parent = previous.get(cursor);
           if (parent === void 0) break;
-          path5.unshift(parent);
+          path4.unshift(parent);
           cursor = parent;
         }
-        return path5;
+        return path4;
       }
       queue.push(next);
     }
@@ -6973,9 +6487,9 @@ function cyclesThroughStep(nodes2, stepKey) {
   const cycles = [];
   for (const dep of deps) {
     if (dep === stepKey) continue;
-    const path5 = shortestPath(adjacency, dep, stepKey);
-    if (!path5) continue;
-    cycles.push(canonicalizeCycle([stepKey, ...path5.slice(0, -1)]));
+    const path4 = shortestPath(adjacency, dep, stepKey);
+    if (!path4) continue;
+    cycles.push(canonicalizeCycle([stepKey, ...path4.slice(0, -1)]));
   }
   return dedupeCycles(cycles);
 }
@@ -7041,8 +6555,8 @@ function detectDependencyCycles(nodes2) {
         candidates.push([only, only]);
         continue;
       }
-      const path5 = shortestPath(restricted, dep, only);
-      if (path5) candidates.push([only, ...path5]);
+      const path4 = shortestPath(restricted, dep, only);
+      if (path4) candidates.push([only, ...path4]);
     }
     if (candidates.length === 0) continue;
     candidates.sort((a, b) => a.length - b.length || compareKeys(a.join(">"), b.join(">")));
@@ -7224,9 +6738,9 @@ var PANTHEON_AGENTS = /* @__PURE__ */ new Set([
   "iris"
 ]);
 var DENIED_DELEGATION_TARGETS = /* @__PURE__ */ new Set(["general", "explore"]);
-var ORIGIN_TTL_MS2 = 6e4;
+var ORIGIN_TTL_MS = 6e4;
 var MAX_PENDING_ORIGINS = 256;
-function originKey2(sessionID, messageID, callID) {
+function originKey(sessionID, messageID, callID) {
   return JSON.stringify([sessionID, messageID, callID]);
 }
 function nonEmptyString(value) {
@@ -7265,7 +6779,7 @@ var V2SubagentOriginRegistry = class {
       return void 0;
     }
     const origin = { sessionID, messageID, callID, caller, target };
-    this.entries.set(originKey2(sessionID, messageID, callID), { ...origin, capturedAt: now });
+    this.entries.set(originKey(sessionID, messageID, callID), { ...origin, capturedAt: now });
     return origin;
   }
   /** Remove and return the matching origin, so one tool event authorizes once. */
@@ -7277,7 +6791,7 @@ var V2SubagentOriginRegistry = class {
     const messageID = nonEmptyString(source.messageID);
     const callID = nonEmptyString(source.id);
     if (sessionID === void 0 || messageID === void 0 || callID === void 0) return void 0;
-    const key = originKey2(sessionID, messageID, callID);
+    const key = originKey(sessionID, messageID, callID);
     const origin = this.entries.get(key);
     this.entries.delete(key);
     if (origin === void 0) return void 0;
@@ -7293,11 +6807,11 @@ var V2SubagentOriginRegistry = class {
     const messageID = nonEmptyString(event.messageID);
     const callID = nonEmptyString(event.id);
     if (sessionID === void 0 || messageID === void 0 || callID === void 0) return;
-    this.entries.delete(originKey2(sessionID, messageID, callID));
+    this.entries.delete(originKey(sessionID, messageID, callID));
   }
   prune(now) {
     for (const [key, origin] of this.entries) {
-      if (now - origin.capturedAt > ORIGIN_TTL_MS2) this.entries.delete(key);
+      if (now - origin.capturedAt > ORIGIN_TTL_MS) this.entries.delete(key);
     }
   }
 };
@@ -7387,7 +6901,7 @@ import { promisify as promisify3 } from "node:util";
 // src/pantheon/file-leases.ts
 import { realpathSync as realpathSync6 } from "node:fs";
 import { tmpdir } from "node:os";
-import path2 from "node:path";
+import path from "node:path";
 var LEASE_REGISTRY_KEY = "__pantheonFileLeases";
 var WINDOWS_DRIVE_RE = /^([a-zA-Z]):\//;
 function getLeaseRegistry() {
@@ -7406,7 +6920,7 @@ function stripTrailingSlash(forwardPath) {
 }
 function canonicalizeForwardPath(raw) {
   const forward = raw.replace(/\\/g, "/");
-  const normalized = path2.posix.normalize(forward);
+  const normalized = path.posix.normalize(forward);
   const driveNormalized = normalized.replace(
     WINDOWS_DRIVE_RE,
     (_m, drive) => `${drive.toLowerCase()}:/`
@@ -7674,7 +7188,7 @@ async function stripPantheonFromTree(cwd, treeHash) {
 }
 async function changedCheckpointPaths(cwd, fromTree, toTree) {
   const out = await runGit(resolve10(cwd), ["diff-tree", "-r", "-z", "--name-only", fromTree, toTree]);
-  return out.split("\0").filter((path5) => path5 !== "" && !isPantheonRuntimePath(path5));
+  return out.split("\0").filter((path4) => path4 !== "" && !isPantheonRuntimePath(path4));
 }
 async function restoreGitCheckpoint(cwd, treeHash) {
   const root = resolve10(cwd);
@@ -7873,7 +7387,7 @@ async function runMergeCheck(plan, cwd, budgetMs = MERGE_CHECK_BUDGET_MS) {
 
 // src/pantheon/worktree-orchestrator.ts
 import { execFile as execFile2 } from "node:child_process";
-import { accessSync, constants as constants2, existsSync as existsSync10, mkdirSync as mkdirSync9, realpathSync as realpathSync7 } from "node:fs";
+import { accessSync, constants, existsSync as existsSync10, mkdirSync as mkdirSync9, realpathSync as realpathSync7 } from "node:fs";
 import { basename as basename3, dirname as dirname9, join as join11, resolve as resolve11 } from "node:path";
 import { promisify as promisify2 } from "node:util";
 var execFileAsync2 = promisify2(execFile2);
@@ -7925,7 +7439,7 @@ async function assertWorktreeHooks(source, targetDir, signal) {
         continue;
       }
       try {
-        accessSync(file, constants2.X_OK);
+        accessSync(file, constants.X_OK);
       } catch {
         problems.push(`${hook} is not executable`);
       }
@@ -8399,9 +7913,9 @@ var MergeLockError = class extends Error {
 function sleepMs(ms) {
   return new Promise((resolve35) => setTimeout(resolve35, ms));
 }
-function mergeLockToken(path5) {
+function mergeLockToken(path4) {
   try {
-    return readFileSync10(path5, "utf8").trim() || void 0;
+    return readFileSync10(path4, "utf8").trim() || void 0;
   } catch {
     return void 0;
   }
@@ -8419,16 +7933,16 @@ function pidIsAlive(pid) {
     return err.code === "EPERM";
   }
 }
-function breakStaleMergeLock(path5, observed2) {
-  const quarantine = `${path5}.stale.${process.pid}.${Date.now()}`;
+function breakStaleMergeLock(path4, observed2) {
+  const quarantine = `${path4}.stale.${process.pid}.${Date.now()}`;
   try {
-    renameSync5(path5, quarantine);
+    renameSync5(path4, quarantine);
   } catch {
     return;
   }
   if (mergeLockToken(quarantine) !== observed2) {
     try {
-      linkSync(quarantine, path5);
+      linkSync(quarantine, path4);
     } catch {
     }
     try {
@@ -8442,12 +7956,12 @@ function breakStaleMergeLock(path5, observed2) {
   } catch {
   }
 }
-async function acquireMergeLock(path5) {
+async function acquireMergeLock(path4) {
   const token = `${process.pid}:${randomUUID5()}:${Date.now()}`;
   const deadline = Date.now() + MERGE_LOCK_WAIT_MS;
   for (; ; ) {
     try {
-      const fd = openSync4(path5, "wx");
+      const fd = openSync4(path4, "wx");
       try {
         writeSync(fd, `${token}
 `);
@@ -8455,45 +7969,45 @@ async function acquireMergeLock(path5) {
         closeSync4(fd);
       }
       const timer = setInterval(() => {
-        if (mergeLockToken(path5) !== token) return;
+        if (mergeLockToken(path4) !== token) return;
         try {
           const now = /* @__PURE__ */ new Date();
-          utimesSync(path5, now, now);
+          utimesSync(path4, now, now);
         } catch {
         }
       }, MERGE_LOCK_HEARTBEAT_MS);
       timer.unref();
       return {
-        path: path5,
+        path: path4,
         token,
         stopHeartbeat: () => clearInterval(timer)
       };
     } catch (err) {
       if (err.code !== "EEXIST") throw err;
     }
-    const observed2 = mergeLockToken(path5);
+    const observed2 = mergeLockToken(path4);
     if (mergeLockPid(observed2) === process.pid) {
-      throw new MergeLockError("merge_busy", `another apply in this process holds ${path5}`);
+      throw new MergeLockError("merge_busy", `another apply in this process holds ${path4}`);
     }
     const ownerPid = mergeLockPid(observed2);
     if (ownerPid !== void 0 && !pidIsAlive(ownerPid)) {
-      breakStaleMergeLock(path5, observed2);
+      breakStaleMergeLock(path4, observed2);
       continue;
     }
     let age;
     try {
-      age = Date.now() - statSync5(path5).mtimeMs;
+      age = Date.now() - statSync5(path4).mtimeMs;
     } catch {
       continue;
     }
     if (age > MERGE_LOCK_STALE_MS) {
-      breakStaleMergeLock(path5, observed2);
+      breakStaleMergeLock(path4, observed2);
       continue;
     }
     if (Date.now() >= deadline) {
       throw new MergeLockError(
         "merge_busy",
-        `held by ${ownerPid === void 0 ? "an unreadable/ownerless lock" : `pid ${ownerPid}`} for ${Math.round(age)}ms (${path5})`
+        `held by ${ownerPid === void 0 ? "an unreadable/ownerless lock" : `pid ${ownerPid}`} for ${Math.round(age)}ms (${path4})`
       );
     }
     await sleepMs(25);
@@ -9833,14 +9347,14 @@ async function searchGithubSkills(query, { limit = DEFAULT_LIMIT, spawn: spawn4 
     ok: true,
     entries: items.slice(0, limit).map((item) => {
       const repo = String(item?.repository?.full_name ?? "unknown/repo");
-      const path5 = String(item?.path ?? "SKILL.md");
-      const parts = path5.split("/").filter(Boolean);
+      const path4 = String(item?.path ?? "SKILL.md");
+      const parts = path4.split("/").filter(Boolean);
       const name = parts.length >= 2 ? parts[parts.length - 2] : repo.split("/").at(-1) || "skill";
       const branch = String(item?.repository?.default_branch ?? "main");
       return {
         skill: `${repo}@${name}`,
         installs: null,
-        url: `https://github.com/${repo}/blob/${branch}/${path5}`,
+        url: `https://github.com/${repo}/blob/${branch}/${path4}`,
         source: "github"
       };
     })
@@ -10316,7 +9830,7 @@ import { existsSync as existsSync13, readFileSync as readFileSync13 } from "node
 import { join as join15 } from "node:path";
 
 // src/pantheon/host-native-actions.ts
-function isRecord4(value) {
+function isRecord3(value) {
   try {
     return typeof value === "object" && value !== null && !Array.isArray(value);
   } catch {
@@ -10343,7 +9857,7 @@ async function interruptOrAbortSession(domain, sessionID) {
   if (typeof sessionID !== "string" || sessionID.trim() === "") {
     return { method: "none" };
   }
-  if (!isRecord4(domain)) return { method: "none" };
+  if (!isRecord3(domain)) return { method: "none" };
   let interruptError;
   const interrupt = safeGet3(domain, "interrupt");
   if (typeof interrupt === "function") {
@@ -11814,10 +11328,10 @@ async function stopSessions(sessionDomain, sessionIDs) {
   }
 }
 function cancelOpenSteps(root, only) {
-  const open3 = (step) => OPEN_STATES.has(step.state) && (only === void 0 || step.stepKey === only);
-  if (!Object.values(readStepLedger(root).steps).some(open3)) return [];
+  const open2 = (step) => OPEN_STATES.has(step.state) && (only === void 0 || step.stepKey === only);
+  if (!Object.values(readStepLedger(root).steps).some(open2)) return [];
   return updateStepLedger(root, (ledger) => {
-    const closed = Object.values(ledger.steps).filter(open3);
+    const closed = Object.values(ledger.steps).filter(open2);
     for (const step of closed) {
       step.state = "cancelled";
       step.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
@@ -11916,14 +11430,14 @@ function recoverInterruptedSteps(root, now = Date.now()) {
 }
 function wireMissionControl(workspaceDir, sessionDomain, pollMs = POLL_MS) {
   const root = resolveSharedPantheonRoot(workspaceDir);
-  const path5 = missionPath(root);
+  const path4 = missionPath(root);
   let seenAt = 0;
   let busy = false;
   const look = async () => {
     if (busy) return;
     let mtime;
     try {
-      mtime = statSync7(path5).mtimeMs;
+      mtime = statSync7(path4).mtimeMs;
     } catch {
       return;
     }
@@ -12304,8 +11818,8 @@ var SHIPPED_CODE_MODE_SHA256 = /* @__PURE__ */ new Set([
   "d3185cef07ff8b57d5a98d6c06a5b71504186ad2112fdb5a1ff48b0214d9cd3c",
   "de2641a4da0f26e9653f320d44763e5b5ed698cf9c701c103c5c82f91175376f"
 ]);
-function fileSha256(path5) {
-  return createHash6("sha256").update(readFileSync16(path5)).digest("hex");
+function fileSha256(path4) {
+  return createHash6("sha256").update(readFileSync16(path4)).digest("hex");
 }
 function isPlainObject2(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -14851,9 +14365,9 @@ function writeContextFile(workspaceDir, record2) {
   writeFileSync9(join20(dir, `${sessionId}.json`), JSON.stringify(record2, null, 2), "utf8");
   return true;
 }
-function readJsonFile(path5) {
+function readJsonFile(path4) {
   try {
-    return JSON.parse(readFileSync18(path5, "utf8"));
+    return JSON.parse(readFileSync18(path4, "utf8"));
   } catch {
     return void 0;
   }
@@ -15981,10 +15495,10 @@ function renderPlaybook(stack, rules, maxLines, updatedAt) {
   return `${lines.join("\n")}
 `;
 }
-function readPlaybookFile(path5, fallbackStack) {
-  if (!existsSync20(path5)) return null;
+function readPlaybookFile(path4, fallbackStack) {
+  if (!existsSync20(path4)) return null;
   try {
-    return parsePlaybook(readFileSync20(path5, "utf8"), fallbackStack);
+    return parsePlaybook(readFileSync20(path4, "utf8"), fallbackStack);
   } catch {
     return null;
   }
@@ -16048,11 +15562,11 @@ function enforceFileCap(cwd, maxFiles, protectPath) {
 }
 function applyPlaybookDelta(cwd, delta, opts = {}) {
   const stack = sanitizePlaybookStack(delta.stack);
-  const path5 = playbookPath(cwd, stack);
+  const path4 = playbookPath(cwd, stack);
   const rule = singleLine(delta.rule, MAX_RULE_CHARS);
   const rootCause = singleLine(delta.rootCause, MAX_CAUSE_CHARS);
   const id = delta.id ?? playbookDeltaId(stack, rule);
-  const base = { ok: true, stack, path: path5, id, rule, rootCause };
+  const base = { ok: true, stack, path: path4, id, rule, rootCause };
   if (!rule)
     return {
       ...base,
@@ -16062,7 +15576,7 @@ function applyPlaybookDelta(cwd, delta, opts = {}) {
       ruleCount: 0,
       error: "rule is required"
     };
-  const existing = readPlaybookFile(path5, stack);
+  const existing = readPlaybookFile(path4, stack);
   const maxLines = opts.maxLines ?? existing?.maxLines ?? DEFAULT_PLAYBOOK_MAX_LINES;
   const maxFiles = opts.maxFiles ?? DEFAULT_PLAYBOOK_MAX_FILES;
   const nowIso = (opts.now ?? /* @__PURE__ */ new Date()).toISOString();
@@ -16084,8 +15598,8 @@ function applyPlaybookDelta(cwd, delta, opts = {}) {
   };
   const { kept } = enforceLineCap([...rules, next], 9, maxLines, id);
   mkdirSync14(playbooksDir(cwd), { recursive: true });
-  writeFileSync10(path5, renderPlaybook(stack, kept, maxLines, nowIso), "utf8");
-  enforceFileCap(cwd, maxFiles, path5);
+  writeFileSync10(path4, renderPlaybook(stack, kept, maxLines, nowIso), "utf8");
+  enforceFileCap(cwd, maxFiles, path4);
   return { ...base, applied: true, deduplicated: false, ruleCount: kept.length };
 }
 function isExpired2(rule, now, ttlDays) {
@@ -16168,8 +15682,8 @@ function getPlaybookExcerpt(cwd, opts = {}) {
   const maxChars = Math.max(40, Math.floor(opts.maxChars ?? DEFAULT_EXCERPT_MAX_CHARS));
   const paths = opts.stack ? [playbookPath(cwd, opts.stack)] : listPlaybookFiles(cwd);
   const eligible = [];
-  for (const path5 of paths) {
-    const parsed = readPlaybookFile(path5, opts.stack ?? "");
+  for (const path4 of paths) {
+    const parsed = readPlaybookFile(path4, opts.stack ?? "");
     if (!parsed) continue;
     for (const r of parsed.rules) {
       if (r.status === "anti_pattern") continue;
@@ -17226,17 +16740,17 @@ function parseCssRules(css) {
   const walk = (text3) => {
     let i = 0;
     while (i < text3.length) {
-      const open3 = text3.indexOf("{", i);
-      if (open3 === -1) return;
-      const selector = text3.slice(i, open3).trim();
+      const open2 = text3.indexOf("{", i);
+      if (open2 === -1) return;
+      const selector = text3.slice(i, open2).trim();
       let depth = 1;
-      let j = open3 + 1;
+      let j = open2 + 1;
       while (j < text3.length && depth > 0) {
         if (text3[j] === "{") depth++;
         else if (text3[j] === "}") depth--;
         j++;
       }
-      const body = text3.slice(open3 + 1, depth === 0 ? j - 1 : j);
+      const body = text3.slice(open2 + 1, depth === 0 ? j - 1 : j);
       if (selector.startsWith("@")) walk(body);
       else if (selector.length > 0) rules.push({ selector, body });
       i = j;
@@ -21203,11 +20717,11 @@ ${PANTHEON_COMPACTION_DIRECTIVE}`, playbook];
 
 // src/pantheon/compaction-payload.ts
 var COMPACTION_CANARY_ENV = "PANTHEON_COMPACTION_CANARY";
-function isRecord5(value) {
+function isRecord4(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isValidSystemEntry(entry) {
-  return typeof entry === "string" || isRecord5(entry);
+  return typeof entry === "string" || isRecord4(entry);
 }
 function isValidSystemCarrier(system) {
   if (typeof system === "string") return true;
@@ -21216,10 +20730,10 @@ function isValidSystemCarrier(system) {
 }
 function resolveCompactionSessionID(event) {
   try {
-    if (!isRecord5(event)) return void 0;
+    if (!isRecord4(event)) return void 0;
     const top = event.sessionID;
     if (typeof top === "string" && top.trim() !== "") return top;
-    if (!isRecord5(event.session)) return void 0;
+    if (!isRecord4(event.session)) return void 0;
     const nested = event.session.id;
     if (typeof nested === "string" && nested.trim() !== "") return nested;
   } catch {
@@ -21228,7 +20742,7 @@ function resolveCompactionSessionID(event) {
 }
 function parseCompactionPayload(event) {
   try {
-    if (!isRecord5(event)) return null;
+    if (!isRecord4(event)) return null;
     const messages = event.messages;
     if (!Array.isArray(messages)) return null;
     const system = event.system;
@@ -21245,7 +20759,7 @@ function parseCompactionPayload(event) {
 }
 function appendCompactionSystemBlocks(payload, blocks) {
   try {
-    if (!isRecord5(payload) || blocks.length === 0) return false;
+    if (!isRecord4(payload) || blocks.length === 0) return false;
     const system = payload.system;
     if (typeof system === "string") {
       payload.system = [
@@ -21288,7 +20802,7 @@ function carrierShape(value) {
 function describeCompactionPayloadForCanary(event) {
   try {
     const eventType = Array.isArray(event) ? "array" : event === null ? "null" : typeof event;
-    if (!isRecord5(event)) return JSON.stringify({ eventType });
+    if (!isRecord4(event)) return JSON.stringify({ eventType });
     let keys = [];
     try {
       keys = Object.keys(event).slice(0, 50).map((key) => key.slice(0, 80)).sort();
@@ -21300,7 +20814,7 @@ function describeCompactionPayloadForCanary(event) {
       eventType,
       keys,
       sessionIDType: event.sessionID === void 0 ? "absent" : typeof event.sessionID,
-      nestedSessionIDType: isRecord5(nested) && nested.id !== void 0 ? typeof nested.id : "absent",
+      nestedSessionIDType: isRecord4(nested) && nested.id !== void 0 ? typeof nested.id : "absent",
       messages: carrierShape(event.messages),
       system: carrierShape(event.system)
     };
@@ -21669,7 +21183,7 @@ var ENV_PRECONDITION = /^env:[A-Z_][A-Z0-9_]*$/;
 function isWorkflowPrecondition(value) {
   return value === "clean-tree" || STACK_PRECONDITION.test(value) || ENV_PRECONDITION.test(value);
 }
-function isRecord6(value) {
+function isRecord5(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function resolveNameSet(values, fallback) {
@@ -21685,7 +21199,7 @@ function valueMatchesType(value, type) {
 }
 function parseWorkflowManifest(data, options = {}) {
   const errors = [];
-  if (!isRecord6(data)) {
+  if (!isRecord5(data)) {
     return { ok: false, errors: ["manifest: must be an object"] };
   }
   const agents = resolveNameSet(options.agents, [...PANTHEON_AGENTS]);
@@ -21742,7 +21256,7 @@ function parseInputs(raw, errors) {
   const inputs = [];
   const seen = /* @__PURE__ */ new Set();
   raw.forEach((entry, i) => {
-    if (!isRecord6(entry)) {
+    if (!isRecord5(entry)) {
       errors.push(`inputs[${i}]: must be an object`);
       return;
     }
@@ -21824,7 +21338,7 @@ function parseStages(raw, errors, agents, archetypes) {
   const stages = [];
   const seen = /* @__PURE__ */ new Set();
   raw.forEach((entry, i) => {
-    if (!isRecord6(entry)) {
+    if (!isRecord5(entry)) {
       errors.push(`stages[${i}]: must be an object`);
       return;
     }
@@ -21900,7 +21414,7 @@ function parseGates(raw, errors, stages) {
   const gates = [];
   const seen = /* @__PURE__ */ new Set();
   raw.forEach((entry, i) => {
-    if (!isRecord6(entry)) {
+    if (!isRecord5(entry)) {
       errors.push(`gates[${i}]: must be an object`);
       return;
     }
@@ -23741,8 +23255,8 @@ ${RULE}
 
 // src/pantheon/gui-rpc-bridge.ts
 var import_paths = __toESM(require_paths(), 1);
-import { constants as constants3, existsSync as existsSync27, realpathSync as realpathSync14 } from "node:fs";
-import { open as open2 } from "node:fs/promises";
+import { constants as constants2, existsSync as existsSync27, realpathSync as realpathSync14 } from "node:fs";
+import { open } from "node:fs/promises";
 import { isAbsolute as isAbsolute12, join as join28, relative as relative10, resolve as resolve25, sep as sep13 } from "node:path";
 import { DatabaseSync as DatabaseSync6 } from "node:sqlite";
 var GUI_RPC_ID = "pantheon.bridge";
@@ -23789,7 +23303,7 @@ var VALID_LOCALE_VALUES = Object.freeze(["auto", "en", "pt"]);
 var VALID_TABS = new Set(VALID_TAB_VALUES);
 var VALID_LOCALES = new Set(VALID_LOCALE_VALUES);
 var SAFE_CHANNEL_RE = /^[A-Za-z0-9._:-]{1,64}$/;
-var O_NOFOLLOW_FLAG = typeof constants3.O_NOFOLLOW === "number" ? constants3.O_NOFOLLOW : 0;
+var O_NOFOLLOW_FLAG = typeof constants2.O_NOFOLLOW === "number" ? constants2.O_NOFOLLOW : 0;
 function hasControlCharacters(value) {
   for (let index = 0; index < value.length; index += 1) {
     const code = value.charCodeAt(index);
@@ -23822,7 +23336,7 @@ function okEnvelope(json) {
 function errorEnvelope(status, error) {
   return { ok: false, status, error };
 }
-function isRecord7(value) {
+function isRecord6(value) {
   try {
     return typeof value === "object" && value !== null && !Array.isArray(value);
   } catch {
@@ -23997,7 +23511,7 @@ function createSnapshotHandler(deps) {
     try {
       let full = false;
       if (rawInput !== void 0 && rawInput !== null) {
-        if (!isRecord7(rawInput)) return errorEnvelope(400, "invalid_input");
+        if (!isRecord6(rawInput)) return errorEnvelope(400, "invalid_input");
         const keys = checkKeys(rawInput, SNAPSHOT_KEYS);
         if (keys !== "ok") return errorEnvelope(400, "invalid_input");
         const own = ownKeys(rawInput) ?? [];
@@ -24011,7 +23525,7 @@ function createSnapshotHandler(deps) {
         }
       }
       const snapshot2 = buildSnapshot(deps.workspaceDir, { full });
-      if (!isRecord7(snapshot2)) return errorEnvelope(500, "snapshot_failed");
+      if (!isRecord6(snapshot2)) return errorEnvelope(500, "snapshot_failed");
       return okEnvelope(snapshot2);
     } catch {
       return errorEnvelope(500, "snapshot_failed");
@@ -24022,7 +23536,7 @@ function createPostBoardMessageHandler(deps) {
   const append = deps.appendBoardMessage ?? appendBoardMessage;
   return async (rawInput) => {
     try {
-      if (!isRecord7(rawInput)) return errorEnvelope(400, "invalid_input");
+      if (!isRecord6(rawInput)) return errorEnvelope(400, "invalid_input");
       if (checkKeys(rawInput, BOARD_KEYS) !== "ok") return errorEnvelope(400, "invalid_input");
       const keys = ownKeys(rawInput) ?? [];
       const bodyRead = readField(rawInput, "body");
@@ -24097,7 +23611,7 @@ function sanitizeStoredSettings(stored) {
 function createSaveSettingsHandler(deps) {
   return async (rawInput) => {
     try {
-      if (!isRecord7(rawInput)) return errorEnvelope(400, "invalid_input");
+      if (!isRecord6(rawInput)) return errorEnvelope(400, "invalid_input");
       if (checkKeys(rawInput, GUI_SETTINGS_KEY_SET) !== "ok") {
         return errorEnvelope(400, "unknown_setting_key");
       }
@@ -24120,7 +23634,7 @@ function createSaveSettingsHandler(deps) {
       } catch {
         return errorEnvelope(503, "settings_store_unavailable");
       }
-      const current = isRecord7(stored) ? sanitizeStoredSettings(stored) : {};
+      const current = isRecord6(stored) ? sanitizeStoredSettings(stored) : {};
       const next = { ...current, ...patch };
       try {
         await deps.settingsStore.set(next);
@@ -24191,7 +23705,7 @@ async function readArtifactFromWorkspace(workspaceDir, relativePath) {
   let handle;
   try {
     try {
-      handle = await open2(resolved, constants3.O_RDONLY | O_NOFOLLOW_FLAG);
+      handle = await open(resolved, constants2.O_RDONLY | O_NOFOLLOW_FLAG);
     } catch (error) {
       if (isErrno(error, "ENOENT") || isErrno(error, "ENOTDIR")) {
         return { ok: false, status: 404, error: "artifact_not_found" };
@@ -24338,7 +23852,7 @@ function createRunActionHandler(deps) {
   const searchMemory = deps.searchMemory ?? searchLocalMemory;
   return async (rawInput) => {
     try {
-      if (!isRecord7(rawInput)) return errorEnvelope(400, "invalid_input");
+      if (!isRecord6(rawInput)) return errorEnvelope(400, "invalid_input");
       if (checkKeys(rawInput, RUN_ACTION_KEYS) !== "ok") {
         return errorEnvelope(400, "invalid_input");
       }
@@ -24356,7 +23870,7 @@ function createRunActionHandler(deps) {
         const inputRead = readField(rawInput, "input");
         if (!inputRead.ok) return errorEnvelope(400, "invalid_input");
         if (inputRead.value !== void 0) {
-          if (!isRecord7(inputRead.value)) return errorEnvelope(400, "invalid_input");
+          if (!isRecord6(inputRead.value)) return errorEnvelope(400, "invalid_input");
           inner = inputRead.value;
         }
       }
@@ -24387,7 +23901,7 @@ function createRunActionHandler(deps) {
         } catch {
           return errorEnvelope(500, "memory_search_failed");
         }
-        if (!isRecord7(result) || typeof result.count !== "number" || !Array.isArray(result.results)) {
+        if (!isRecord6(result) || typeof result.count !== "number" || !Array.isArray(result.results)) {
           return errorEnvelope(500, "memory_search_failed");
         }
         return okEnvelope({ ok: true, count: result.count, results: result.results });
@@ -24400,7 +23914,7 @@ function createRunActionHandler(deps) {
 }
 function createControlMissionHandler(deps) {
   return async (rawInput) => {
-    if (!isRecord7(rawInput) || checkKeys(rawInput, MISSION_KEYS) !== "ok") {
+    if (!isRecord6(rawInput) || checkKeys(rawInput, MISSION_KEYS) !== "ok") {
       return errorEnvelope(400, "invalid_input");
     }
     const command = readField(rawInput, "command");
@@ -24446,7 +23960,7 @@ function createReadSettingsHandler(deps) {
 }
 function createApplySettingsHandler(deps) {
   return async (input) => {
-    if (!isRecord7(input)) {
+    if (!isRecord6(input)) {
       return errorEnvelope(400, "invalid_settings_patch");
     }
     if (checkKeys(input, ALLOWED_APPLY_SETTINGS_KEYS) !== "ok") {
@@ -24477,9 +23991,9 @@ function createGuiRpcHandlers(deps) {
 }
 function settingsStoreFromContext(context) {
   try {
-    if (!isRecord7(context)) return void 0;
+    if (!isRecord6(context)) return void 0;
     const storage = context.storage;
-    if (!isRecord7(storage)) return void 0;
+    if (!isRecord6(storage)) return void 0;
     const get = storage.get;
     const set = storage.set;
     if (typeof get !== "function" || typeof set !== "function") return void 0;
@@ -24500,7 +24014,7 @@ function settingsStoreFromContext(context) {
 }
 function rpcRegisterFromContext(context) {
   try {
-    if (!isRecord7(context)) return void 0;
+    if (!isRecord6(context)) return void 0;
     const rpc = context.rpc;
     if (typeof rpc !== "object" && typeof rpc !== "function" || rpc === null) return void 0;
     const register = rpc.register;
@@ -24586,7 +24100,7 @@ async function registerGuiRpcBridge(context, options = {}) {
       }
     };
   }
-  if (!isRecord7(registration)) {
+  if (!isRecord6(registration)) {
     return {
       registered: false,
       reason: "registration-invalid",
@@ -26011,7 +25525,7 @@ function createHostAutomationsToolDefinition(bridge) {
 // src/pantheon/host-model-catalog.ts
 var MAX_SANE_PRICE_PER_MTOK = 1e5;
 var MAX_SANE_CONTEXT_LIMIT = 1e8;
-function isRecord8(value) {
+function isRecord7(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function finiteNumber(value) {
@@ -26028,7 +25542,7 @@ function positiveLimit(value) {
   return Math.floor(parsed);
 }
 function readCost(raw) {
-  if (!isRecord8(raw)) return void 0;
+  if (!isRecord7(raw)) return void 0;
   const input = nonNegativePrice(raw.input ?? raw.inputPerMTok);
   const output = nonNegativePrice(raw.output ?? raw.outputPerMTok);
   if (input === void 0 || output === void 0) return void 0;
@@ -26042,7 +25556,7 @@ function readCost(raw) {
   };
 }
 function readLimit(raw) {
-  if (!isRecord8(raw)) return void 0;
+  if (!isRecord7(raw)) return void 0;
   const context = positiveLimit(raw.context);
   const input = positiveLimit(raw.input);
   const output = positiveLimit(raw.output);
@@ -26057,22 +25571,22 @@ function readVariants(raw) {
   const ids = /* @__PURE__ */ new Set();
   function add(id, value) {
     if (typeof id !== "string" || !id.trim()) return;
-    if (value !== true && !isRecord8(value)) return;
-    if (isRecord8(value) && (value.disabled === true || value.enabled === false)) return;
+    if (value !== true && !isRecord7(value)) return;
+    if (isRecord7(value) && (value.disabled === true || value.enabled === false)) return;
     ids.add(id.trim());
   }
   if (Array.isArray(raw)) {
     for (const value of raw) {
       if (typeof value === "string") add(value, true);
-      else if (isRecord8(value)) add(value.id, value);
+      else if (isRecord7(value)) add(value.id, value);
     }
-  } else if (isRecord8(raw)) {
+  } else if (isRecord7(raw)) {
     for (const [id, value] of Object.entries(raw)) add(id, value);
   } else return void 0;
   return [...ids];
 }
 function parseModelEntry(value, containerProviderID) {
-  if (!isRecord8(value)) return void 0;
+  if (!isRecord7(value)) return void 0;
   const rawID = value.id ?? value.modelID ?? value.modelId;
   const rawProvider = value.providerID ?? value.providerId ?? value.provider ?? value.provider_id ?? containerProviderID;
   if (typeof rawID !== "string" || rawID.trim() === "" || typeof rawProvider !== "string" || rawProvider.trim() === "") {
@@ -26082,7 +25596,7 @@ function parseModelEntry(value, containerProviderID) {
   const providerID = rawProvider.trim();
   const cost = readCost(value.cost);
   const limit = readLimit(value.limit);
-  const rawType = value.type ?? (isRecord8(value.capabilities) ? value.capabilities.type : void 0);
+  const rawType = value.type ?? (isRecord7(value.capabilities) ? value.capabilities.type : void 0);
   const type = typeof rawType === "string" && rawType.trim() !== "" ? rawType.trim() : void 0;
   const enabled = value.disabled === true ? false : typeof value.enabled === "boolean" ? value.enabled : void 0;
   const variants = readVariants(value.variants);
@@ -26105,9 +25619,9 @@ function scopedModelEntries(models, providerID) {
     }
     return scoped;
   }
-  if (!isRecord8(models)) return scoped;
+  if (!isRecord7(models)) return scoped;
   for (const [modelKey2, value] of Object.entries(models)) {
-    if (isRecord8(value) && value.id === void 0 && value.modelID === void 0) {
+    if (isRecord7(value) && value.id === void 0 && value.modelID === void 0) {
       scoped.push({
         value: { id: modelKey2, ...value },
         ...providerKey === void 0 ? {} : { providerID: providerKey }
@@ -26125,22 +25639,22 @@ function providerScopedEntries(providers) {
   const scoped = [];
   if (Array.isArray(providers)) {
     for (const provider of providers) {
-      if (!isRecord8(provider)) continue;
+      if (!isRecord7(provider)) continue;
       const providerID = typeof provider.id === "string" ? provider.id : typeof provider.providerID === "string" ? provider.providerID : void 0;
       scoped.push(...scopedModelEntries(provider.models, providerID));
     }
     return scoped;
   }
-  if (!isRecord8(providers)) return void 0;
+  if (!isRecord7(providers)) return void 0;
   for (const [providerID, provider] of Object.entries(providers)) {
-    if (!isRecord8(provider)) continue;
+    if (!isRecord7(provider)) continue;
     scoped.push(...scopedModelEntries(provider.models, providerID));
   }
   return scoped;
 }
 function catalogEntries(payload) {
   if (Array.isArray(payload)) return payload.map((value) => ({ value }));
-  if (!isRecord8(payload)) return void 0;
+  if (!isRecord7(payload)) return void 0;
   if (Array.isArray(payload.data)) return payload.data.map((value) => ({ value }));
   if (Array.isArray(payload.models)) return payload.models.map((value) => ({ value }));
   if (payload.providers !== void 0) return providerScopedEntries(payload.providers);
@@ -26771,7 +26285,7 @@ var KEY_MATERIAL_PATTERNS = Object.freeze([
   /\b[a-z0-9._-]+\.(?:key|pem|p12|pfx|kdbx)\b/i
 ]);
 var CREDENTIAL_ASSIGNMENT_PATTERN = /\b(?:password|passwd|secret|token|api[-_]?key|credential)s?\s*[:=]\s*\S+/i;
-function isRecord9(value) {
+function isRecord8(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isBoundedCount(value) {
@@ -26784,7 +26298,7 @@ function isHostileCriterion(criterion) {
   return CREDENTIAL_ASSIGNMENT_PATTERN.test(criterion);
 }
 function buildQualityScoreRequest(input) {
-  const record2 = isRecord9(input) ? input : void 0;
+  const record2 = isRecord8(input) ? input : void 0;
   const delegateId = record2?.delegateId;
   if (typeof delegateId !== "string" || !TOKEN_PATTERN.test(delegateId) || !PANTHEON_AGENTS.has(delegateId)) {
     return { ok: false, reasonCode: "INPUT_INVALID" };
@@ -26794,7 +26308,7 @@ function buildQualityScoreRequest(input) {
     return { ok: false, reasonCode: "INPUT_INVALID" };
   }
   const metrics = record2?.resultMetrics;
-  if (!isRecord9(metrics)) return { ok: false, reasonCode: "INPUT_INVALID" };
+  if (!isRecord8(metrics)) return { ok: false, reasonCode: "INPUT_INVALID" };
   if (!isBoundedCount(metrics.outputChars)) return { ok: false, reasonCode: "INPUT_INVALID" };
   const taskDurationMs = metrics.taskDurationMs;
   if (taskDurationMs !== null && !isBoundedCount(taskDurationMs)) {
@@ -26869,7 +26383,7 @@ var REVIEW_ENVELOPE_KEYS = /* @__PURE__ */ new Set([
   "criteria"
 ]);
 function buildJevReviewRequest(input) {
-  if (!isRecord9(input)) return { ok: false, reasonCode: "REVIEW_INPUT_INVALID" };
+  if (!isRecord8(input)) return { ok: false, reasonCode: "REVIEW_INPUT_INVALID" };
   for (const key of Object.keys(input)) {
     if (!REVIEW_ENVELOPE_KEYS.has(key)) return { ok: false, reasonCode: "REVIEW_INPUT_INVALID" };
   }
@@ -26943,7 +26457,7 @@ function isHostileProse(value) {
 function isBoundedNonBlankString2(value, max) {
   return typeof value === "string" && value.trim().length > 0 && value.length <= max;
 }
-function isRecord10(value) {
+function isRecord9(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 var RANK_ENVELOPE_KEYS = /* @__PURE__ */ new Set([
@@ -26953,7 +26467,7 @@ var RANK_ENVELOPE_KEYS = /* @__PURE__ */ new Set([
   "candidates"
 ]);
 function buildJevRankRequest(input) {
-  if (!isRecord10(input)) return { ok: false, reasonCode: "RANK_INPUT_INVALID" };
+  if (!isRecord9(input)) return { ok: false, reasonCode: "RANK_INPUT_INVALID" };
   for (const key of Object.keys(input)) {
     if (!RANK_ENVELOPE_KEYS.has(key)) return { ok: false, reasonCode: "RANK_INPUT_INVALID" };
   }
@@ -26970,7 +26484,7 @@ function buildJevRankRequest(input) {
   const seen = /* @__PURE__ */ new Set();
   const choices = [];
   for (const raw of rawCandidates) {
-    if (!isRecord10(raw)) return { ok: false, reasonCode: "CANDIDATE_INVALID" };
+    if (!isRecord9(raw)) return { ok: false, reasonCode: "CANDIDATE_INVALID" };
     const extraKeys = Object.keys(raw).filter((key) => key !== "id" && key !== "description");
     if (extraKeys.length > 0) return { ok: false, reasonCode: "CANDIDATE_INVALID" };
     const id = raw.id;
@@ -27015,7 +26529,7 @@ var ORDER_ENVELOPE_KEYS = /* @__PURE__ */ new Set([
 var ORDER_MAX_CANDIDATES = JEV_DECISION_MAX_QUESTIONS;
 var ORDER_STATE_TEMPLATE = "Advisory ordering. The caller supplied a task and 2-4 candidates; each question scores ONE candidate for fit against the stated task. Score each candidate on its own terms. Nothing is enforced. The score is an ORDINAL on the 2..10 rubric (10 = exact fit), never a probability.";
 function buildJevOrderRequest(input) {
-  if (!isRecord10(input)) return { ok: false, reasonCode: "ORDER_INPUT_INVALID" };
+  if (!isRecord9(input)) return { ok: false, reasonCode: "ORDER_INPUT_INVALID" };
   for (const key of Object.keys(input)) {
     if (!ORDER_ENVELOPE_KEYS.has(key)) return { ok: false, reasonCode: "ORDER_INPUT_INVALID" };
   }
@@ -27036,7 +26550,7 @@ function buildJevOrderRequest(input) {
   const seen = /* @__PURE__ */ new Set();
   const candidates = [];
   for (const raw of rawCandidates) {
-    if (!isRecord10(raw)) return { ok: false, reasonCode: "ORDER_CANDIDATE_INVALID" };
+    if (!isRecord9(raw)) return { ok: false, reasonCode: "ORDER_CANDIDATE_INVALID" };
     const extraKeys = Object.keys(raw).filter((key) => key !== "id" && key !== "description");
     if (extraKeys.length > 0) return { ok: false, reasonCode: "ORDER_CANDIDATE_INVALID" };
     const id = raw.id;
@@ -27107,7 +26621,7 @@ function verifyInstructions(claim) {
   return `Assess the following claim on its own terms and answer the probability that it holds. Claim: "${claim}". Higher means the claim is more likely to hold. This is advisory verification; nothing is enforced.`;
 }
 function buildJevVerifyRequest(input) {
-  if (!isRecord10(input)) return { ok: false, reasonCode: "VERIFY_INPUT_INVALID" };
+  if (!isRecord9(input)) return { ok: false, reasonCode: "VERIFY_INPUT_INVALID" };
   for (const key of Object.keys(input)) {
     if (!VERIFY_ENVELOPE_KEYS.has(key)) return { ok: false, reasonCode: "VERIFY_INPUT_INVALID" };
   }
@@ -27120,7 +26634,7 @@ function buildJevVerifyRequest(input) {
   const seen = /* @__PURE__ */ new Set();
   const questions = [];
   for (const raw of rawClaims) {
-    if (!isRecord10(raw)) return { ok: false, reasonCode: "CLAIM_INVALID" };
+    if (!isRecord9(raw)) return { ok: false, reasonCode: "CLAIM_INVALID" };
     const extraKeys = Object.keys(raw).filter((key) => key !== "name" && key !== "claim");
     if (extraKeys.length > 0) return { ok: false, reasonCode: "CLAIM_INVALID" };
     const name = raw.name;
@@ -27829,7 +27343,7 @@ function createV2JevDecisionDefinition(runtime) {
 }
 
 // src/pantheon/model-overrides.ts
-import { closeSync as closeSync6, constants as constants4, fstatSync, openSync as openSync6, readFileSync as readFileSync29 } from "node:fs";
+import { closeSync as closeSync6, constants as constants3, fstatSync, openSync as openSync6, readFileSync as readFileSync29 } from "node:fs";
 import { join as join33 } from "node:path";
 
 // src/pantheon/presets.mjs
@@ -27946,12 +27460,12 @@ function visionBrokenOnGateway(model, providerID) {
   return GATEWAY_BROKEN_VISION_MODELS.has(segment);
 }
 function loadPresetDefs(routingPath) {
-  const path5 = routingPath ?? fileURLToPath4(new URL("../routing.yml", import.meta.url));
+  const path4 = routingPath ?? fileURLToPath4(new URL("../routing.yml", import.meta.url));
   let raw;
   try {
-    raw = readFileSync28(path5, "utf8");
+    raw = readFileSync28(path4, "utf8");
   } catch (err) {
-    throw new Error(`presets: failed to load routing.yml: ${path5} \u2014 ${err.message}`);
+    throw new Error(`presets: failed to load routing.yml: ${path4} \u2014 ${err.message}`);
   }
   let routing;
   try {
@@ -28054,7 +27568,7 @@ function isStandardEffort(value) {
   return value === "low" || value === "medium" || value === "high" || value === "max";
 }
 var KNOWN_AGENTS_SET = new Set(KNOWN_AGENTS);
-function isRecord11(value) {
+function isRecord10(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isVariant(value) {
@@ -28079,8 +27593,8 @@ var NonRegularPresetFileError = class extends Error {
   }
 };
 function readPresetFile(candidate, fileSystem = { openSync: openSync6, fstatSync, readFileSync: readFileSync29, closeSync: closeSync6 }) {
-  const noFollowFlag = constants4.O_NOFOLLOW;
-  const nonBlockFlag = constants4.O_NONBLOCK;
+  const noFollowFlag = constants3.O_NOFOLLOW;
+  const nonBlockFlag = constants3.O_NONBLOCK;
   if (noFollowFlag === void 0 || noFollowFlag === 0 || nonBlockFlag === void 0 || nonBlockFlag === 0) {
     throw new SecurePresetReadUnavailableError();
   }
@@ -28088,7 +27602,7 @@ function readPresetFile(candidate, fileSystem = { openSync: openSync6, fstatSync
   try {
     fileDescriptor = fileSystem.openSync(
       candidate,
-      constants4.O_RDONLY | noFollowFlag | nonBlockFlag
+      constants3.O_RDONLY | noFollowFlag | nonBlockFlag
     );
     if (!fileSystem.fstatSync(fileDescriptor).isFile()) {
       throw new NonRegularPresetFileError();
@@ -28108,7 +27622,7 @@ function parseOverrides(value, warnings, rejected) {
       rejected?.push({ agent, reason: "unsupported_agent" });
       continue;
     }
-    const entry = isRecord11(raw) ? raw : void 0;
+    const entry = isRecord10(raw) ? raw : void 0;
     const hasVariant = entry !== void 0 && Object.hasOwn(entry, "variant");
     const variant = hasVariant ? entry?.variant : entry?.reasoning_effort;
     const model = entry?.model;
@@ -28187,7 +27701,7 @@ function readModelConfigurationDetailed(options = {}) {
       readFailure = true;
       break;
     }
-    if (!isRecord11(raw)) {
+    if (!isRecord10(raw)) {
       warnings.push(
         "Project model configuration has an invalid shape; correct active-preset.json. Manual overrides were not applied."
       );
@@ -28197,14 +27711,14 @@ function readModelConfigurationDetailed(options = {}) {
     if (Object.hasOwn(raw, "preset")) fileMarkerPresent = true;
     let parsedOverrides = {};
     if (Object.hasOwn(raw, "overrides")) {
-      if (!isRecord11(raw.overrides)) {
+      if (!isRecord10(raw.overrides)) {
         warnings.push(
           "Project model configuration has an invalid `overrides` object; expected an object in active-preset.json. The project file contributed no manual overrides."
         );
         readFailure = true;
         break;
       } else if (Object.hasOwn(raw.overrides, "agents")) {
-        if (!isRecord11(raw.overrides.agents)) {
+        if (!isRecord10(raw.overrides.agents)) {
           warnings.push(
             "Project model configuration has invalid `overrides.agents`; expected an object in active-preset.json. The project file contributed no manual overrides."
           );
@@ -28236,7 +27750,7 @@ function applyModelOverride(agent, override) {
     return;
   }
   const separator = override.model.indexOf("/");
-  const previous = isRecord11(agent.model) ? agent.model : {};
+  const previous = isRecord10(agent.model) ? agent.model : {};
   const model = {
     ...previous,
     providerID: override.model.slice(0, separator),
@@ -28283,7 +27797,7 @@ var PATIENCE = 2;
 var LONGEST_WAIT_MS = 3e4;
 var REST_MS = 30 * 6e4;
 var SWITCH_DELAY_MS = 250;
-var MAX_SESSIONS2 = 256;
+var MAX_SESSIONS = 256;
 var keyOf = (model) => `${model.providerID}/${model.id}`;
 var same = (a, b) => keyOf(a) === keyOf(b);
 function parseReserve(raw) {
@@ -28359,7 +27873,7 @@ function createModelFailover(options) {
       descent.switchedAt = now();
       descents.delete(event.sessionID);
       descents.set(event.sessionID, descent);
-      if (descents.size > MAX_SESSIONS2) {
+      if (descents.size > MAX_SESSIONS) {
         const oldest = descents.keys().next().value;
         if (oldest !== void 0) descents.delete(oldest);
       }
@@ -28749,18 +28263,18 @@ function getExtensionForMime(mime) {
   return MIME_TO_EXTENSION[mime.toLowerCase()] ?? "png";
 }
 var tempFileLRU = /* @__PURE__ */ new Map();
-function touchTempFile(path5, now = Date.now()) {
-  tempFileLRU.delete(path5);
-  tempFileLRU.set(path5, now);
+function touchTempFile(path4, now = Date.now()) {
+  tempFileLRU.delete(path4);
+  tempFileLRU.set(path4, now);
 }
 async function enforceTempFileCap(maxFiles = TEMP_MAX_FILES, graceMs = TEMP_FILE_GRACE_MS, now = Date.now()) {
   let evicted = 0;
-  for (const [path5, touchedAt] of tempFileLRU) {
+  for (const [path4, touchedAt] of tempFileLRU) {
     if (tempFileLRU.size <= maxFiles) break;
     if (now - touchedAt <= graceMs) continue;
-    tempFileLRU.delete(path5);
+    tempFileLRU.delete(path4);
     try {
-      await unlink(path5);
+      await unlink(path4);
     } catch {
     }
     evicted += 1;
@@ -28782,16 +28296,16 @@ function adoptOrphanTempImages(dir = defaultTempDir(), now = Date.now()) {
   const candidates = [];
   for (const name of names) {
     if (!TEMP_IMAGE_NAME.test(name)) continue;
-    const path5 = join34(dir, name);
-    if (tempFileLRU.has(path5)) continue;
+    const path4 = join34(dir, name);
+    if (tempFileLRU.has(path4)) continue;
     try {
-      candidates.push({ path: path5, mtimeMs: statSync12(path5).mtimeMs });
+      candidates.push({ path: path4, mtimeMs: statSync12(path4).mtimeMs });
     } catch {
     }
   }
   candidates.sort((a, b) => a.mtimeMs - b.mtimeMs);
-  for (const { path: path5, mtimeMs } of candidates) {
-    tempFileLRU.set(path5, Math.min(mtimeMs, now));
+  for (const { path: path4, mtimeMs } of candidates) {
+    tempFileLRU.set(path4, Math.min(mtimeMs, now));
   }
   return candidates.length;
 }
@@ -28805,10 +28319,10 @@ function sweepStrayTempWrites(dir = defaultTempDir(), now = Date.now(), graceMs 
   let swept = 0;
   for (const name of names) {
     if (!TEMP_STRAY_NAME.test(name)) continue;
-    const path5 = join34(dir, name);
+    const path4 = join34(dir, name);
     try {
-      if (now - statSync12(path5).mtimeMs <= graceMs) continue;
-      unlinkSync6(path5);
+      if (now - statSync12(path4).mtimeMs <= graceMs) continue;
+      unlinkSync6(path4);
       swept += 1;
     } catch {
     }
@@ -29101,9 +28615,9 @@ function imageReference(uri, mime, name) {
   if (!/^data:image\//i.test(uri)) {
     return `${JSON.stringify(name)} at ${JSON.stringify(uri)}`;
   }
-  const path5 = saveDataUrlImageSync(uri, mime);
-  if (path5) {
-    return `${JSON.stringify(name)} at ${JSON.stringify(path5)}`;
+  const path4 = saveDataUrlImageSync(uri, mime);
+  if (path4) {
+    return `${JSON.stringify(name)} at ${JSON.stringify(path4)}`;
   }
   return `${JSON.stringify(name)} (inline attachment; data URI omitted)`;
 }
@@ -29206,9 +28720,9 @@ async function configuredVisionModel(directory) {
     join35(directory, ".opencode", "opencode-vision.json"),
     join35(xdg, "opencode", "opencode-vision.json")
   ];
-  for (const path5 of paths) {
+  for (const path4 of paths) {
     try {
-      const parsed = JSON.parse(await readFile4(path5, "utf8"));
+      const parsed = JSON.parse(await readFile4(path4, "utf8"));
       if (typeof parsed.visionModel === "string" && parsed.visionModel.trim()) {
         return parsed.visionModel.trim();
       }
@@ -29639,20 +29153,20 @@ async function snapshot(rootDir) {
   const files = /* @__PURE__ */ new Map();
   for (const entry of status.split("\0")) {
     if (entry.length < 4) continue;
-    const path5 = entry.slice(3);
+    const path4 = entry.slice(3);
     let stamp = "absent";
     try {
-      const stat3 = lstatSync7(join36(rootDir, path5));
+      const stat3 = lstatSync7(join36(rootDir, path4));
       stamp = `${stat3.mtimeMs}:${stat3.size}`;
     } catch {
     }
-    files.set(path5, `${entry.slice(0, 2)}:${stamp}`);
+    files.set(path4, `${entry.slice(0, 2)}:${stamp}`);
   }
   return files;
 }
 function changedPaths(before, after) {
   const paths = /* @__PURE__ */ new Set([...before.keys(), ...after.keys()]);
-  return [...paths].filter((path5) => before.get(path5) !== after.get(path5)).sort();
+  return [...paths].filter((path4) => before.get(path4) !== after.get(path4)).sort();
 }
 function createShellTreeWatch() {
   const pending = /* @__PURE__ */ new Map();
@@ -29678,7 +29192,7 @@ function createShellTreeWatch() {
       if (now === void 0) return void 0;
       const lease = getFileLease(sessionID);
       const outside = changedPaths(watch.before, now).filter(
-        (path5) => lease === void 0 || !checkFileLease(sessionID, join36(watch.rootDir, path5)).allowed
+        (path4) => lease === void 0 || !checkFileLease(sessionID, join36(watch.rootDir, path4)).allowed
       );
       if (outside.length === 0) return void 0;
       const listed = outside.slice(0, MAX_LISTED).join(", ");
@@ -29754,8 +29268,8 @@ var ACCESS_WORDS = /* @__PURE__ */ new Set([
 var DATA_LINE = /\b(create|alter|drop|truncate)\s+(table|index|view|trigger)\b|\badd\s+column\b/i;
 var ACCESS_LINE = /\b(jwt|bcrypt|argon2|scrypt|createHmac|timingSafeEqual|set-cookie|access-control-allow-\w+)\b/i;
 var EXPORTED_LINE = /^(export\s+(default\s+)?(async\s+)?(function|class)\s.*|export\s+const\s+\w+\s*=\s*(async\s*)?\(.*|def\s+[a-z]\w*\(.*|func\s+(\([^)]*\)\s*)?[A-Z].*|pub\s+(async\s+)?fn\s.*)/;
-function words(path5) {
-  return path5.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/);
+function words(path4) {
+  return path4.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/);
 }
 function signature(line) {
   const text3 = line.trimEnd();
@@ -29767,9 +29281,9 @@ function removesCode(line) {
 }
 function filesDueForReview(files) {
   const flags = [];
-  for (const { path: path5, diff } of files) {
-    if (IGNORED_PATH.test(path5)) continue;
-    const names = words(path5);
+  for (const { path: path4, diff } of files) {
+    if (IGNORED_PATH.test(path4)) continue;
+    const names = words(path4);
     const lines = diff.split("\n").filter((line) => /^[+-](?![+-]{2} )/.test(line));
     const body = lines.map((line) => line.slice(1));
     const added = new Set(
@@ -29780,8 +29294,8 @@ function filesDueForReview(files) {
       const old = signature(line.slice(1));
       return old !== void 0 && !added.has(old);
     });
-    const reason = DATA_PATH.test(path5) || body.some((line) => DATA_LINE.test(line)) ? "stored data" : names.some((word) => ACCESS_WORDS.has(word)) || body.some((line) => ACCESS_LINE.test(line)) ? "access or secrets" : names.some((word) => API_WORDS.has(word)) && lines.some(removesCode) ? "API" : lostSignature ? "exported signature" : void 0;
-    if (reason) flags.push({ path: path5, reason });
+    const reason = DATA_PATH.test(path4) || body.some((line) => DATA_LINE.test(line)) ? "stored data" : names.some((word) => ACCESS_WORDS.has(word)) || body.some((line) => ACCESS_LINE.test(line)) ? "access or secrets" : names.some((word) => API_WORDS.has(word)) && lines.some(removesCode) ? "API" : lostSignature ? "exported signature" : void 0;
+    if (reason) flags.push({ path: path4, reason });
   }
   return flags;
 }
@@ -29811,36 +29325,36 @@ async function changedSince(base, context = 0) {
     ...(committed ?? "").split("\0").filter(Boolean)
   ]);
   return Promise.all(
-    [...paths].map(async (path5) => {
+    [...paths].map(async (path4) => {
       const diff = await git3(base.rootDir, [
         "diff",
         "--no-ext-diff",
         `--unified=${context}`,
         base.head,
         "--",
-        path5
+        path4
       ]);
-      if (diff) return { path: path5, diff };
+      if (diff) return { path: path4, diff };
       try {
-        const text3 = readFileSync31(join37(base.rootDir, path5), "utf8");
+        const text3 = readFileSync31(join37(base.rootDir, path4), "utf8");
         const added = text3.slice(0, MAX_FILE_BYTES).split("\n");
-        return { path: path5, diff: added.map((line) => `+${line}`).join("\n") };
+        return { path: path4, diff: added.map((line) => `+${line}`).join("\n") };
       } catch {
-        return { path: path5, diff: "" };
+        return { path: path4, diff: "" };
       }
     })
   );
 }
 function formatReviewDiff(files) {
-  const due = new Set(filesDueForReview(files).map(({ path: path5 }) => path5));
+  const due = new Set(filesDueForReview(files).map(({ path: path4 }) => path4));
   const ordered = [...files].sort((a, b) => Number(due.has(b.path)) - Number(due.has(a.path)));
   const left = [];
   let text3 = "";
-  for (const { path: path5, diff } of ordered) {
-    const part = `### ${path5}
+  for (const { path: path4, diff } of ordered) {
+    const part = `### ${path4}
 ${diff.replace(/^diff --git[\s\S]*?(?=^@@)/m, "").trimEnd()}
 `;
-    if (diff === "" || text3.length + part.length > MAX_REVIEW_DIFF_CHARS) left.push(path5);
+    if (diff === "" || text3.length + part.length > MAX_REVIEW_DIFF_CHARS) left.push(path4);
     else text3 += part;
   }
   return [
@@ -29855,7 +29369,7 @@ function resolveReviewer(options) {
   return raw === "self" || raw === "themis" ? raw : DEFAULT_REVIEWER;
 }
 function formatReviewDue(flags, last, reviewer = "themis") {
-  const listed = flags.slice(0, MAX_LISTED2).map(({ path: path5, reason }) => `- ${path5} (${reason})`);
+  const listed = flags.slice(0, MAX_LISTED2).map(({ path: path4, reason }) => `- ${path4} (${reason})`);
   if (flags.length > MAX_LISTED2) listed.push(`- and ${flags.length - MAX_LISTED2} more`);
   const stored = flags.some(({ reason }) => reason === "stored data");
   return [
@@ -30055,7 +29569,7 @@ import { randomUUID as randomUUID10 } from "node:crypto";
 
 // src/plugins/hook-runner.ts
 import { spawn as spawn3 } from "node:child_process";
-import path3 from "node:path";
+import path2 from "node:path";
 import { fileURLToPath as fileURLToPath6 } from "node:url";
 var HOOK_TIMEOUT_MS = 15e3;
 var HOOK_MAX_BUFFER = 10 * 1024 * 1024;
@@ -30073,7 +29587,7 @@ function hookEnv(payload, extra) {
   };
 }
 function runHook(script, payload, opts = {}) {
-  const scriptPath = path3.join(opts.cwd ?? resolveHooksDir(), script);
+  const scriptPath = path2.join(opts.cwd ?? resolveHooksDir(), script);
   const timeout = opts.timeout ?? HOOK_TIMEOUT_MS;
   let serializedPayload;
   try {
@@ -30795,9 +30309,9 @@ function reviewCommandDenial(command) {
   }
   return void 0;
 }
-function insideTemp(path5) {
+function insideTemp(path4) {
   return [tmpdir4(), "/tmp", "/var/tmp"].some((dir) => {
-    const rel = relative11(dir, path5);
+    const rel = relative11(dir, path4);
     return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep14}`) && !isAbsolute13(rel);
   });
 }
@@ -30815,7 +30329,7 @@ async function assertRoleShellCall(options) {
     if (denial !== void 0) throw new Error(denial);
   }
   const start = startingDirectory(baseDir, options.workdir, command);
-  const files = extractShellWriteTargets(command).map((target) => resolve29(start, target)).filter((path5) => !insideTemp(path5) && !path5.startsWith("/dev/"));
+  const files = extractShellWriteTargets(command).map((target) => resolve29(start, target)).filter((path4) => !insideTemp(path4) && !path4.startsWith("/dev/"));
   if (files.length === 0) return;
   try {
     await gate(context, baseDir, files);
@@ -30832,7 +30346,7 @@ var STEP_HOOK_NAME = "experimental.step";
 var STEP_DEDUP_DEFAULT_MAX = 512;
 var MAX_TRACKED_SESSIONS = 256;
 var MAX_MESSAGE_SIGNATURE_ITEMS = 8;
-function isRecord12(value) {
+function isRecord11(value) {
   try {
     return typeof value === "object" && value !== null && !Array.isArray(value);
   } catch {
@@ -30850,7 +30364,7 @@ function safeGet5(record2, key) {
 function safePath2(ctx, ...keys) {
   let current = ctx;
   for (const key of keys) {
-    const record2 = isRecord12(current) ? current : void 0;
+    const record2 = isRecord11(current) ? current : void 0;
     if (record2 === void 0) return void 0;
     current = safeGet5(record2, key);
   }
@@ -30882,7 +30396,7 @@ function hasExplicitStepMarker2(ctx) {
       }
       continue;
     }
-    if (isRecord12(hooks)) {
+    if (isRecord11(hooks)) {
       const entry = safeGet5(hooks, STEP_HOOK_NAME);
       if (entry !== void 0 && entry !== null && entry !== false) return true;
     }
@@ -30947,7 +30461,7 @@ function normalizeStepHookEvent(raw) {
   let payloadKeys = [];
   let top;
   try {
-    if (isRecord12(raw)) {
+    if (isRecord11(raw)) {
       top = raw;
       payloadKeys = Object.keys(raw).sort().slice(0, 32);
     }
@@ -30957,27 +30471,27 @@ function normalizeStepHookEvent(raw) {
   }
   const properties = top === void 0 ? void 0 : (() => {
     const value = safeGet5(top, "properties");
-    return isRecord12(value) ? value : void 0;
+    return isRecord11(value) ? value : void 0;
   })();
   const data = top === void 0 ? void 0 : (() => {
     const value = safeGet5(top, "data");
-    return isRecord12(value) ? value : void 0;
+    return isRecord11(value) ? value : void 0;
   })();
   const sessionObject = top === void 0 ? void 0 : (() => {
     const value = safeGet5(top, "session");
-    return isRecord12(value) ? value : void 0;
+    return isRecord11(value) ? value : void 0;
   })();
   const infoObject = top === void 0 ? void 0 : (() => {
     const value = safeGet5(top, "info");
-    return isRecord12(value) ? value : void 0;
+    return isRecord11(value) ? value : void 0;
   })();
   const propertiesInfo = properties === void 0 ? void 0 : (() => {
     const value = safeGet5(properties, "info");
-    return isRecord12(value) ? value : void 0;
+    return isRecord11(value) ? value : void 0;
   })();
   const dataInfo = data === void 0 ? void 0 : (() => {
     const value = safeGet5(data, "info");
-    return isRecord12(value) ? value : void 0;
+    return isRecord11(value) ? value : void 0;
   })();
   const sessionID = readSessionIDFrom(top) ?? readSessionIDFrom(sessionObject) ?? asNonEmptyString(safeGet5(sessionObject, "id")) ?? readSessionIDFrom(properties) ?? readSessionIDFrom(propertiesInfo) ?? readSessionIDFrom(data) ?? readSessionIDFrom(dataInfo) ?? readSessionIDFrom(infoObject);
   const stepID = readStepIDFrom(top) ?? readStepIDFrom(properties) ?? readStepIDFrom(data) ?? readStepIDFrom(sessionObject);
@@ -31673,9 +31187,9 @@ function createAgentForgeTool(fallbackDir, permission) {
     output: {},
     execute: async (input, context) => {
       let denial;
-      const authorize = async (path5) => {
+      const authorize = async (path4) => {
         try {
-          await permission?.(context, path5);
+          await permission?.(context, path4);
         } catch (error) {
           denial = { error };
           throw error;
@@ -31882,17 +31396,17 @@ async function walkedFiles(root, scope) {
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
       if (entry.name.startsWith(".") || SKIPPED_DIRS.has(entry.name)) continue;
-      const path5 = join40(dir, entry.name);
-      if (entry.isDirectory()) pending.push(path5);
-      else if (entry.isFile()) found.push(relative12(root, path5));
+      const path4 = join40(dir, entry.name);
+      if (entry.isDirectory()) pending.push(path4);
+      else if (entry.isFile()) found.push(relative12(root, path4));
     }
     if (found.length > MAX_SOURCE_FILES * 4) break;
   }
   return found;
 }
-function plainFile(path5) {
+function plainFile(path4) {
   try {
-    const found = lstatSync8(path5);
+    const found = lstatSync8(path4);
     return found.isFile() ? found : void 0;
   } catch {
     return void 0;
@@ -31902,7 +31416,7 @@ async function listSourceFiles(root, scope, extensions) {
   const target = await stat(resolve32(root, scope));
   if (target.isFile()) return { files: [scope.replace(/\\/g, "/")], truncated: false };
   const listed = await gitFiles(root, scope) ?? await walkedFiles(root, scope);
-  const files = listed.map((path5) => path5.replace(/\\/g, "/")).filter((path5) => extensions.has(extname3(path5).toLowerCase()) && !path5.startsWith(".pantheon/")).sort();
+  const files = listed.map((path4) => path4.replace(/\\/g, "/")).filter((path4) => extensions.has(extname3(path4).toLowerCase()) && !path4.startsWith(".pantheon/")).sort();
   return { files: files.slice(0, MAX_SOURCE_FILES), truncated: files.length > MAX_SOURCE_FILES };
 }
 
@@ -32136,9 +31650,9 @@ function readPattern(pattern) {
     return found;
   };
 }
-async function filesToSearch(context, fallbackDir, path5) {
+async function filesToSearch(context, fallbackDir, path4) {
   const root = realpathSync16(resolveToolCwd(context, fallbackDir));
-  const asked = typeof path5 === "string" && path5.trim() ? path5.trim() : ".";
+  const asked = typeof path4 === "string" && path4.trim() ? path4.trim() : ".";
   const scope = relative13(root, resolveSafeToolPath(root, asked)).replace(/\\/g, "/") || ".";
   return { root, ...await listSourceFiles(root, scope, SUPPORTED_EXTS) };
 }
@@ -32477,8 +31991,8 @@ function importedPath(fromFile, specifier) {
   const bare = specifier.split("?")[0] ?? specifier;
   const relativeTo = /^\.{1,2}(?:\/|$)/.test(bare);
   if (!relativeTo && !bare.includes("/")) return void 0;
-  const path5 = relativeTo ? posix.join("/", posix.dirname(fromFile), bare) : bare.replace(/^[@~#]?\//, "");
-  return path5.replace(JS_EXTENSION, "").replace(/\/index$/, "");
+  const path4 = relativeTo ? posix.join("/", posix.dirname(fromFile), bare) : bare.replace(/^[@~#]?\//, "");
+  return path4.replace(JS_EXTENSION, "").replace(/\/index$/, "");
 }
 function importedNames(clause) {
   if (clause === void 0) return [];
@@ -32503,7 +32017,7 @@ function jsImports(relPath, content) {
     const target = match[3] ?? match[4];
     if (target === void 0) continue;
     const start = match.index + (match[0].length - match[0].trimStart().length);
-    const path5 = importedPath(relPath, target);
+    const path4 = importedPath(relPath, target);
     relations.push({
       source: relPath,
       target,
@@ -32511,7 +32025,7 @@ function jsImports(relPath, content) {
       file: relPath,
       line: lineAt(start),
       names: importedNames(match[1] ?? match[2]),
-      ...path5 === void 0 ? {} : { path: path5 }
+      ...path4 === void 0 ? {} : { path: path4 }
     });
   }
   return relations;
@@ -32789,8 +32303,8 @@ async function refreshCodeMap(db, root, scope, force) {
   let tooLarge = 0;
   for (const file of files) {
     await pause();
-    const path5 = join42(root, file);
-    const found = plainFile(path5);
+    const path4 = join42(root, file);
+    const found = plainFile(path4);
     if (!found) continue;
     if (found.size > MAX_SOURCE_BYTES) {
       tooLarge += 1;
@@ -32803,7 +32317,7 @@ async function refreshCodeMap(db, root, scope, force) {
       skipped += 1;
       continue;
     }
-    const content = readFileSync35(path5, "utf8");
+    const content = readFileSync35(path4, "utf8");
     const hash = createHash17("sha256").update(content).digest("hex");
     const language = SUPPORTED_EXT_LANG[extname5(file).toLowerCase()] ?? "";
     if (!force && before?.hash === hash) {
@@ -32820,7 +32334,7 @@ async function refreshCodeMap(db, root, scope, force) {
   }
   save();
   const inScope = (file) => scope === "." || file === scope || file.startsWith(`${scope}/`);
-  const gone = [...known.values()].filter(({ path: path5 }) => inScope(path5) && !kept.has(path5)).map(({ id }) => id);
+  const gone = [...known.values()].filter(({ path: path4 }) => inScope(path4) && !kept.has(path4)).map(({ id }) => id);
   forgetFiles(db, gone);
   return { indexed, skipped, pruned: gone.length, entities, relations, tooLarge, truncated };
 }
@@ -32985,7 +32499,7 @@ function createCodemapTools(fallbackDir) {
 
 // src/pantheon/cost-command.ts
 import { execFile as execFile11 } from "node:child_process";
-import { accessSync as accessSync2, constants as constants5, existsSync as existsSync35, statSync as statSync13 } from "node:fs";
+import { accessSync as accessSync2, constants as constants4, existsSync as existsSync35, statSync as statSync13 } from "node:fs";
 import { delimiter, dirname as dirname20, join as join45 } from "node:path";
 import { fileURLToPath as fileURLToPath7 } from "node:url";
 import { z } from "zod";
@@ -33012,7 +32526,7 @@ function resolvePricingCacheDir(env = process.env) {
 function resolvePricingCachePath(env = process.env) {
   return join43(resolvePricingCacheDir(env), "cache", "models-dev.json");
 }
-function isRecord13(value) {
+function isRecord12(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function finiteNumber2(value) {
@@ -33034,7 +32548,7 @@ function buildPrice(input, output, cacheRead, cacheWrite) {
   };
 }
 function parseNormalizedPrice(value) {
-  if (!isRecord13(value)) return void 0;
+  if (!isRecord12(value)) return void 0;
   return buildPrice(
     nonNegativePrice2(value.inputPerMTok),
     nonNegativePrice2(value.outputPerMTok),
@@ -33043,10 +32557,10 @@ function parseNormalizedPrice(value) {
   );
 }
 function parseNormalizedProviders(value) {
-  if (!isRecord13(value)) return void 0;
+  if (!isRecord12(value)) return void 0;
   const providers = {};
   for (const [providerId, models] of Object.entries(value)) {
-    if (!isRecord13(models)) continue;
+    if (!isRecord12(models)) continue;
     const priced = {};
     for (const [modelId, price] of Object.entries(models)) {
       const parsed = parseNormalizedPrice(price);
@@ -33057,9 +32571,9 @@ function parseNormalizedProviders(value) {
   return Object.keys(providers).length === 0 ? void 0 : providers;
 }
 function parseModelPrice(model) {
-  if (!isRecord13(model)) return void 0;
+  if (!isRecord12(model)) return void 0;
   const cost = model.cost;
-  if (!isRecord13(cost)) return void 0;
+  if (!isRecord12(cost)) return void 0;
   return buildPrice(
     nonNegativePrice2(cost.input),
     nonNegativePrice2(cost.output),
@@ -33068,12 +32582,12 @@ function parseModelPrice(model) {
   );
 }
 function parseCatalogPayload(payload) {
-  if (!isRecord13(payload)) return void 0;
+  if (!isRecord12(payload)) return void 0;
   const providers = {};
   for (const [providerId, provider] of Object.entries(payload)) {
-    if (!isRecord13(provider)) continue;
+    if (!isRecord12(provider)) continue;
     const models = provider.models;
-    if (!isRecord13(models)) continue;
+    if (!isRecord12(models)) continue;
     const priced = {};
     for (const [modelId, model] of Object.entries(models)) {
       const price = parseModelPrice(model);
@@ -33131,7 +32645,7 @@ function unavailableSnapshot(reason) {
   };
 }
 function parseCachedCatalog(raw) {
-  if (!isRecord13(raw)) return void 0;
+  if (!isRecord12(raw)) return void 0;
   if (raw.version !== PRICING_CACHE_VERSION) return void 0;
   const fetchedAt = finiteNumber2(raw.fetchedAt);
   if (fetchedAt === void 0) return void 0;
@@ -34093,10 +33607,10 @@ function renderMarkdown(query, days, pricing) {
   return lines.join("\n");
 }
 var NODE_SQLITE_MIN_VERSION = "22.5";
-function defaultIsExecutable(path5) {
+function defaultIsExecutable(path4) {
   try {
-    accessSync2(path5, constants5.X_OK);
-    return statSync13(path5).isFile();
+    accessSync2(path4, constants4.X_OK);
+    return statSync13(path4).isFile();
   } catch {
     return false;
   }
@@ -34386,8 +33900,8 @@ function taskHasEvidence(task) {
 }
 function missingForDone(plan, task) {
   const missing = [];
-  const open3 = openDependencies(plan, task);
-  if (open3.length > 0) missing.push(`depends on ${open3.join(", ")}, not done yet`);
+  const open2 = openDependencies(plan, task);
+  if (open2.length > 0) missing.push(`depends on ${open2.join(", ")}, not done yet`);
   task.acceptance.forEach((criterion, index) => {
     if (!criterion.verified) {
       missing.push(`criterion #${index} (${criterion.check}) not verified`);
@@ -35060,10 +34574,10 @@ function normalizePlanData(data, fallbackSlug = "plan", language = "en") {
   });
 }
 async function readPlan(cwd = process.cwd(), slug) {
-  const path5 = deepworkPlanJsonPath(cwd, slug);
+  const path4 = deepworkPlanJsonPath(cwd, slug);
   let raw;
   try {
-    raw = await readFile5(path5, "utf8");
+    raw = await readFile5(path4, "utf8");
   } catch (err) {
     if (err.code === "ENOENT") {
       return null;
@@ -35074,7 +34588,7 @@ async function readPlan(cwd = process.cwd(), slug) {
   try {
     parsed = JSON.parse(raw);
   } catch (err) {
-    throw new Error(`Plan '${slug}' in ${path5} is not valid JSON: ${err.message}`);
+    throw new Error(`Plan '${slug}' in ${path4} is not valid JSON: ${err.message}`);
   }
   const result = DeepworkPlanSchema.safeParse(parsed);
   if (result.success) {
@@ -35089,7 +34603,7 @@ async function readPlan(cwd = process.cwd(), slug) {
   } catch {
   }
   const issues = result.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join(", ");
-  throw new Error(`Plan '${slug}' in ${path5} does not match the plan schema: ${issues}`);
+  throw new Error(`Plan '${slug}' in ${path4} does not match the plan schema: ${issues}`);
 }
 var planLocks = /* @__PURE__ */ new Map();
 async function withPlanLock(cwd, slug, fn) {
@@ -35156,9 +34670,9 @@ function evaluateTaskLaunchGuard(plan, taskId) {
   if (plan.done_when.length === 0 && task.acceptance.length === 0) {
     reasons.push("launch guard: spec empty (plan done_when and task acceptance both empty)");
   }
-  const open3 = openDependencies(plan, task);
-  if (open3.length > 0) {
-    reasons.push(`launch guard: ${taskId} depends on ${open3.join(", ")}, not done yet`);
+  const open2 = openDependencies(plan, task);
+  if (open2.length > 0) {
+    reasons.push(`launch guard: ${taskId} depends on ${open2.join(", ")}, not done yet`);
   }
   const goals = plan.metadata.goals_need_tasks === true ? uncoveredGoals(plan) : [];
   if (goals.length > 0) {
@@ -35731,7 +35245,7 @@ ${JSON.stringify(todoPayload, null, 2)}
 }
 
 // src/pantheon/hashline/tool.ts
-import { chmod, readFile as readFile6, realpath as realpath2, rename as rename2, rm, stat as stat2, writeFile as writeFile2 } from "node:fs/promises";
+import { chmod, readFile as readFile6, realpath, rename as rename2, rm, stat as stat2, writeFile as writeFile2 } from "node:fs/promises";
 import { isAbsolute as isAbsolute14, resolve as resolve34, sep as sep17 } from "node:path";
 import { z as z4 } from "zod";
 var hashlineEditOpArgs = {
@@ -35818,9 +35332,9 @@ function createHashlineEditTool(fallbackDir, editPermission) {
       let target;
       let mode;
       try {
-        target = await realpath2(file);
+        target = await realpath(file);
         if (!isAbsolute14(args.file)) {
-          const base = await realpath2(resolveToolCwd(ctx, fallbackDir));
+          const base = await realpath(resolveToolCwd(ctx, fallbackDir));
           if (!target.startsWith(base.endsWith(sep17) ? base : base + sep17)) {
             return `hashline_edit: file "${args.file}" links outside the worktree (to "${target}") \u2014 path containment denied`;
           }
@@ -36029,7 +35543,7 @@ async function readByQuery(gh, cwd, repo, pr) {
   };
 }
 async function readByRest(gh, cwd, repo, pr) {
-  const get = async (path5) => JSON.parse(await gh(["api", `repos/${repo}/${path5}`], cwd));
+  const get = async (path4) => JSON.parse(await gh(["api", `repos/${repo}/${path4}`], cwd));
   const data = obj(await get(`pulls/${pr}`));
   const head = str(obj(data.head).sha) ?? "";
   const [runs, inline, reviews, talk] = await Promise.all([
@@ -36089,10 +35603,10 @@ async function findPullRequest(gh, cwd, repo) {
   });
   if (!branch) throw new Error("no branch is checked out; pass the pull request number");
   const head = encodeURIComponent(`${repo.split("/")[0]}:${branch}`);
-  const open3 = arr(
+  const open2 = arr(
     JSON.parse(await gh(["api", `repos/${repo}/pulls?state=open&head=${head}`], cwd))
   );
-  const found = num(open3[0]?.number);
+  const found = num(open2[0]?.number);
   if (!found) throw new Error(`branch "${branch}" has no open pull request; pass its number`);
   return found;
 }
@@ -37090,7 +36604,7 @@ var HASHLINE_EDIT_INPUT = {
   }
 };
 var HASHLINE_OPS = /* @__PURE__ */ new Set(["replace", "append", "prepend", "delete"]);
-function isRecord14(value) {
+function isRecord13(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function coerceHashlineEditArgs(input) {
@@ -37104,7 +36618,7 @@ function coerceHashlineEditArgs(input) {
   }
   const edits = [];
   for (const [i, raw] of rawEdits.entries()) {
-    if (!isRecord14(raw)) {
+    if (!isRecord13(raw)) {
       return { ok: false, error: `hashline_edit: edit (index ${i}) must be an object` };
     }
     const op = raw.op;
@@ -37377,7 +36891,7 @@ function createV2ToolDefinitions(visionRuntime, shadow = {}, jevRuntime, hostLoc
 }
 
 // src/pantheon/unchecked-change.ts
-var MAX_SESSIONS3 = 512;
+var MAX_SESSIONS2 = 512;
 var NOTHING_TO_RUN = /\.(?:md|mdx|txt|css|scss|less|svg|png|jpe?g|gif|webp|ico)$/i;
 function createUncheckedChange() {
   const sessions = /* @__PURE__ */ new Map();
@@ -37385,7 +36899,7 @@ function createUncheckedChange() {
     newRequest(sessionID) {
       sessions.delete(sessionID);
       sessions.set(sessionID, { files: /* @__PURE__ */ new Set(), told: false });
-      if (sessions.size > MAX_SESSIONS3) {
+      if (sessions.size > MAX_SESSIONS2) {
         for (const oldest of sessions.keys()) {
           sessions.delete(oldest);
           break;
@@ -37669,8 +37183,8 @@ function loadRuntimeOverrides(workspaceDir) {
         return void 0;
       }
     };
-    const globalRaw = read(path4.join(resolveGlobalOverrideDir(), "pantheon-overrides.json"));
-    const projectRaw = read(path4.join(effectiveDir, ".pantheon", "overrides.json"));
+    const globalRaw = read(path3.join(resolveGlobalOverrideDir(), "pantheon-overrides.json"));
+    const projectRaw = read(path3.join(effectiveDir, ".pantheon", "overrides.json"));
     runtimeOverrides = mergeOverrides(globalRaw, projectRaw).entries;
   } catch {
     runtimeOverrides = {};
@@ -37678,8 +37192,8 @@ function loadRuntimeOverrides(workspaceDir) {
 }
 function resolveGlobalOverrideDir() {
   const env = process.env.XDG_CONFIG_HOME;
-  const base = env?.startsWith("/") ? env : path4.join(process.env.HOME ?? "", ".config");
-  return path4.join(base, "opencode");
+  const base = env?.startsWith("/") ? env : path3.join(process.env.HOME ?? "", ".config");
+  return path3.join(base, "opencode");
 }
 function gateDisabled(behaviorId) {
   return runtimeOverrides[behaviorId]?.action === "disable";
@@ -37697,7 +37211,7 @@ function readCanonicalRoster() {
       fileURLToPath8(new URL("../src/agents/roster.json", import.meta.url)),
       fileURLToPath8(new URL("../../src/agents/roster.json", import.meta.url)),
       fileURLToPath8(new URL("src/agents/roster.json", import.meta.url)),
-      path4.join(process.cwd(), "src", "agents", "roster.json")
+      path3.join(process.cwd(), "src", "agents", "roster.json")
     ];
     for (const p of candidates) {
       if (existsSync37(p)) {
@@ -37790,7 +37304,7 @@ function transformAgents(draft) {
   try {
     const modelConfiguration = readModelConfigurationDetailed({
       candidates: [
-        path4.join(activeHostWorkspaceDir ?? process.cwd(), ".pantheon", "active-preset.json")
+        path3.join(activeHostWorkspaceDir ?? process.cwd(), ".pantheon", "active-preset.json")
       ]
     });
     configuredOverrides = modelConfiguration.overrides;
@@ -37970,7 +37484,7 @@ function resolveCanonicalCommandsDir() {
     fileURLToPath8(new URL("../src/commands", import.meta.url)),
     fileURLToPath8(new URL("../../src/commands", import.meta.url)),
     fileURLToPath8(new URL("src/commands", import.meta.url)),
-    path4.join(activeHostWorkspaceDir ?? process.cwd(), "src", "commands")
+    path3.join(activeHostWorkspaceDir ?? process.cwd(), "src", "commands")
   ];
   for (const candidate of candidates) {
     if (existsSync37(candidate)) return candidate;
@@ -37981,11 +37495,11 @@ function readCanonicalCommandTemplate(commandName, fallbackDescription) {
   try {
     const dir = resolveCanonicalCommandsDir();
     if (dir) {
-      const mdPath = path4.join(dir, `${commandName}.md`);
+      const mdPath = path3.join(dir, `${commandName}.md`);
       if (existsSync37(mdPath)) {
         const raw = readFileSync37(mdPath, "utf8");
         const body = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "").trim();
-        const scripts = path4.resolve(dir, "..", "scripts");
+        const scripts = path3.resolve(dir, "..", "scripts");
         if (body) return body.replaceAll("{{PANTHEON_SCRIPTS}}", () => scripts);
       }
     }
@@ -38009,10 +37523,10 @@ function discoverWorkflowManifestsForTransform() {
     const builtinCandidates = [
       fileURLToPath8(new URL("workflows", import.meta.url)),
       fileURLToPath8(new URL("../workflows", import.meta.url)),
-      path4.join(activeHostWorkspaceDir ?? process.cwd(), "src", "workflows")
+      path3.join(activeHostWorkspaceDir ?? process.cwd(), "src", "workflows")
     ];
     const builtinDir = builtinCandidates.find((candidate) => existsSync37(candidate));
-    const projectDir = path4.join(activeHostWorkspaceDir ?? process.cwd(), ".opencode", "workflows");
+    const projectDir = path3.join(activeHostWorkspaceDir ?? process.cwd(), ".opencode", "workflows");
     return discoverWorkflowManifests({
       ...builtinDir !== void 0 ? { builtinDir } : {},
       projectDir
@@ -38145,7 +37659,7 @@ function resolveCanonicalSkillsDir() {
     fileURLToPath8(new URL("../src/skills", import.meta.url)),
     fileURLToPath8(new URL("../../src/skills", import.meta.url)),
     fileURLToPath8(new URL("src/skills", import.meta.url)),
-    path4.join(activeHostWorkspaceDir ?? process.cwd(), "src", "skills")
+    path3.join(activeHostWorkspaceDir ?? process.cwd(), "src", "skills")
   ];
   for (const candidate of candidates) {
     if (existsSync37(candidate)) return candidate;
@@ -38177,7 +37691,7 @@ function transformSkills(draft) {
       for (const entry of entries) {
         if (!entry.isDirectory()) continue;
         const skillId = entry.name;
-        const skillMdPath = path4.join(skillsDir, skillId, "SKILL.md");
+        const skillMdPath = path3.join(skillsDir, skillId, "SKILL.md");
         if (!existsSync37(skillMdPath)) continue;
         try {
           if (typeof editor.get === "function" && editor.get(skillId)) continue;
@@ -38284,7 +37798,7 @@ function createV2InstanceLifecycle() {
     dispose
   };
 }
-async function registerV2Tools(context, boundedRead, lifecycle) {
+async function registerV2Tools(context, lifecycle) {
   const host = hostDomains(context);
   const toolCtx = host.tool;
   if (!toolCtx?.transform) {
@@ -38313,7 +37827,6 @@ async function registerV2Tools(context, boundedRead, lifecycle) {
       host.location?.directory,
       hostCatalog
     );
-    if (boundedRead !== void 0) toolDefs.push(boundedRead);
     if (activeHostAutomationsBridge !== void 0) {
       toolDefs.push(createHostAutomationsToolDefinition(activeHostAutomationsBridge));
     }
@@ -38343,7 +37856,7 @@ async function registerV2Tools(context, boundedRead, lifecycle) {
     return false;
   }
 }
-function subscribeV2Events(context, onTurnEnd) {
+function subscribeV2Events(context) {
   const eventCtx = hostDomains(context).event;
   if (!eventCtx?.subscribe) {
     return void 0;
@@ -38354,14 +37867,6 @@ function subscribeV2Events(context, onTurnEnd) {
       for await (const event of eventCtx.subscribe({ signal: controller.signal })) {
         observeWorkerEvent(event);
         await handleV2SessionEvent(event);
-        if (event.type === "session.idle" || event.type === "session.deleted" || event.type === "session.execution.succeeded") {
-          const properties = event.properties ?? {};
-          const data = event.data ?? {};
-          const info = properties.info;
-          const infoID = info !== null && typeof info === "object" ? info.id : void 0;
-          const sessionID = typeof properties.sessionID === "string" ? properties.sessionID : typeof data.sessionID === "string" ? data.sessionID : typeof infoID === "string" ? infoID : void 0;
-          if (sessionID) onTurnEnd?.(sessionID);
-        }
       }
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") return;
@@ -38749,9 +38254,9 @@ function appendV2HookLog(line) {
   const body = masked.split("\n").map((part) => part.trim()).filter((part) => part !== "").map((part) => `[${stamp}] ${part}`).join("\n");
   if (body === "") return false;
   try {
-    const dir = path4.join(process.cwd(), ".pantheon", "logs");
+    const dir = path3.join(process.cwd(), ".pantheon", "logs");
     mkdirSync23(dir, { recursive: true });
-    appendFileSync3(path4.join(dir, "hooks.log"), `${body}
+    appendFileSync3(path3.join(dir, "hooks.log"), `${body}
 `, "utf8");
     return true;
   } catch {
@@ -38877,7 +38382,7 @@ function extractSubagentLifecycleInfo(event) {
     ...description ? { description } : {}
   };
 }
-async function registerV2ToolHooks(context, subagentOrigins, boundedReadOrigins, lifecycle) {
+async function registerV2ToolHooks(context, subagentOrigins, lifecycle) {
   const host = hostDomains(context);
   const toolCtx = host.tool;
   if (!toolCtx?.hook) {
@@ -39049,19 +38554,6 @@ async function registerV2ToolHooks(context, subagentOrigins, boundedReadOrigins,
             });
           }
         }
-        const boundedReadOrigin = boundedReadOrigins?.capture(event);
-        const eventTool = event?.tool;
-        if (eventTool === BOUNDED_READ_TOOL && boundedReadOrigin === void 0) {
-          throw new Error("BOUND_READ_UNAUTHORIZED");
-        }
-        if (boundedReadOrigin !== void 0) {
-          writeV2AdmissionProof("tool.execute.before bounded-read", {
-            sessionID: boundedReadOrigin.sessionID,
-            messageID: boundedReadOrigin.messageID,
-            callID: boundedReadOrigin.callID,
-            agent: boundedReadOrigin.agent
-          });
-        }
         const origin = subagentOrigins.capture(event);
         if (origin !== void 0) {
           writeV2AdmissionProof("tool.execute.before", { ...origin });
@@ -39110,7 +38602,6 @@ async function registerV2ToolHooks(context, subagentOrigins, boundedReadOrigins,
       const benchStartedAt = Date.now();
       try {
         subagentOrigins.forget(event);
-        boundedReadOrigins?.forget(event);
         const afterSession = event?.sessionID;
         if (typeof afterSession === "string") markWorkerTool(afterSession, false);
         try {
@@ -39329,56 +38820,6 @@ function writeV2AdmissionProof(label, detail) {
   } catch {
   }
 }
-async function prepareV2BoundedRead(context) {
-  const host = hostDomains(context);
-  const directory = host.location?.directory;
-  const projectID = host.location?.project?.id;
-  const session = host.session;
-  const permission = host.permission;
-  if (typeof directory !== "string" || directory.trim() === "" || typeof projectID !== "string" || projectID.trim() === "" || typeof session?.get !== "function" || typeof permission?.assert !== "function" || typeof host.event?.subscribe !== "function" || typeof host.tool?.transform !== "function" || typeof host.tool?.hook !== "function") {
-    markUnsupported("bounded-read");
-    return void 0;
-  }
-  const rootDirectory = await realpathAsync(directory).catch(() => void 0);
-  if (rootDirectory === void 0) {
-    markUnsupported("bounded-read");
-    return void 0;
-  }
-  return createV2BoundedReadTool({
-    rootDirectory,
-    projectID,
-    getSession: (sessionID) => {
-      if (typeof session.get !== "function") throw new Error("session lookup unavailable");
-      return session.get.call(session, { sessionID });
-    },
-    assertPermission: (request) => {
-      if (typeof permission.assert !== "function") throw new Error("permission API unavailable");
-      return permission.assert.call(permission, request);
-    },
-    scanContent: async ({ content, agent, sessionID, callID }) => {
-      try {
-        const scan = await secretScanRunner({
-          tool_name: BOUNDED_READ_TOOL,
-          tool_input: { content },
-          agent_id: agent,
-          session_id: sessionID
-        });
-        const decision = evaluateSecretScanResult(scan);
-        if (decision.action === "allow") return "allow";
-        const reason = decision.action === "fail-closed" ? decision.reason : "content-match";
-        appendV2HookLog(
-          `[SECRET SCAN] bounded read withheld session=${sessionID} callID=${callID} reason=${reason}`
-        );
-        return decision.action === "fail-closed" ? "unavailable" : "deny";
-      } catch {
-        appendV2HookLog(
-          `[SECRET SCAN] bounded read withheld session=${sessionID} callID=${callID} reason=scanner-failure`
-        );
-        return "unavailable";
-      }
-    }
-  });
-}
 var activeCleanups = [];
 var plugin = {
   id: "pantheon-opencode",
@@ -39511,10 +38952,8 @@ var plugin = {
     const subagentOrigins = new V2SubagentOriginRegistry({
       isAllowedNonCanonicalTarget: isAllowedProjectAgentTarget
     });
-    const boundedRead = await prepareV2BoundedRead(context).catch(() => void 0);
-    if (boundedRead === void 0) markUnsupported("bounded-read");
     await registerV2PermissionHook(context, subagentOrigins, lifecycle).catch(() => false);
-    const eventCleanup = subscribeV2Events(context, boundedRead?.clearSession);
+    const eventCleanup = subscribeV2Events(context);
     if (eventCleanup) {
       let eventCleaned = false;
       const safeEventCleanup = () => {
@@ -39579,22 +39018,13 @@ var plugin = {
         `[step-hook] experimental.step not registered; legacy hooks remain active (source=${stepHookRegistration?.detection.source ?? "absent"})`
       );
     }
-    const toolHookResult = await registerV2ToolHooks(
-      context,
-      subagentOrigins,
-      boundedRead?.origins,
-      lifecycle
-    ).catch(() => ({ registered: false, beforeRegistered: false }));
+    const toolHookResult = await registerV2ToolHooks(context, subagentOrigins, lifecycle).catch(
+      () => ({ registered: false, beforeRegistered: false })
+    );
     if (!toolHookResult.registered) {
       markUnsupported("tool-execute-hooks");
     }
-    const boundedReadDefinition = toolHookResult.beforeRegistered ? boundedRead?.definition : void 0;
-    if (boundedRead !== void 0 && boundedReadDefinition === void 0) {
-      markUnsupported("bounded-read");
-    }
-    const toolsRegistered = await registerV2Tools(context, boundedReadDefinition, lifecycle).catch(
-      () => false
-    );
+    const toolsRegistered = await registerV2Tools(context, lifecycle).catch(() => false);
     if (!toolsRegistered) markUnsupported("tool-transform");
     if (typeof setupHost.worktree?.transform === "function") {
       try {

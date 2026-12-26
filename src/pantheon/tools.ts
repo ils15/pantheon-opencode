@@ -4,8 +4,7 @@
  *
  * A tool is served here when it needs only the filesystem, the host's own
  * database or a runtime the caller passes in: `vision_describe` needs the host
- * model catalog, and `pantheon_bounded_read` is appended by the plugin when the
- * host exposes its permission and session APIs.
+ * model catalog.
  *
  * ## The output declaration is mandatory
  *

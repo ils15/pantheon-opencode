@@ -45,7 +45,6 @@ What Pantheon adds to the tools OpenCode already has. You do not call them: you 
 | `pantheon_skill_search` | Searches for skills |
 | `pantheon_jev_decide` | Asks a specialist model when `@zeus` hesitates. It makes paid calls and needs to be turned on |
 | `pantheon_host_automations` | Hands schedules to OpenCode, when it supports them |
-| `pantheon_bounded_read` | Reads part of a file, when OpenCode allows it |
 | `vision_describe` | Describes a picture |
 
 ## Outside OpenCode

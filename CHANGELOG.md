@@ -83,6 +83,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **deps** — js-yaml 5.6.1, tsdown 0.23.11 and Biome 2.6.12, and the last GitHub Action used by tag is pinned by commit
 
 ### Removed
+- **plugin** — `pantheon_bounded_read`: it stood in for `read` while `@zeus` could not open the code, and now he can
 - **permissions** — the guard that kept `@zeus` from reading `src/`, `tests/` and `scripts/`: he now works on them
 - **config** — the Risk Filter (J1), per-type decision models, the local selector, command suggestions and their variables; see UPGRADING
 - **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read

@@ -23,8 +23,7 @@ every other 2.x minor is **expected** to work on the same contract and is
 - **Known broken: OpenCode 2.0.22.** It does not expose
   `ctx.permission.assert` (`src/plugin.ts`;
   `bench/results/p05-permission-matrix-2026-10-22.md:169`), so Pantheon's
-  permission-ordering and bounded-read paths fail there. Do not install
-  Pantheon on 2.0.22.
+  permission-ordering path fails there. Do not install Pantheon on 2.0.22.
 - **Node.js >=26.3.0** is the package floor. The `node:sqlite` >=22.5 threshold for
   `pantheon_cost` is a capability threshold, not the package floor.
 
@@ -235,7 +234,6 @@ back; 2.6-only types are never imported at runtime.
 Pantheon support boundary, not a claim that 1.7 lacked OpenCode 2 support.
 
 - **OpenCode 2.0.22 is known broken.** It does not expose
-  `ctx.permission.assert`, so the permission-ordering and bounded-read paths
-  cannot run there. It is the only known-broken host in the supported family.
+  `ctx.permission.assert`, so the permission-ordering path cannot run there. It is the only known-broken host in the supported family.
 - A supported host is not required to have a measurement row. The table above
   is evidence; the supported family is the boundary.
