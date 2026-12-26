@@ -65,6 +65,7 @@ export const PAGE_MAP = [
     pages: [
       ['gains/measured', 'Measured results', 'Resultados medidos'],
       ['gains/examples', 'Real jobs', 'Trabalhos de verdade'],
+      ['gains/bakery', 'A bakery, from zero', 'Uma padaria do zero'],
       ['gains/compare', 'With and without Pantheon', 'Com e sem o Pantheon'],
     ],
   },

@@ -61,6 +61,29 @@
   "yaml": { "formatter": { "enabled": false }, "linter": { "enabled": false } },
   "overrides": [
     {
+      "includes": ["bench/everyday/inputs/**", "bench/everyday/reference/**"],
+      "linter": {
+        "rules": {
+          "a11y": {
+            "useButtonType": "off"
+          },
+          "complexity": {
+            "noImportantStyles": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["bench/everyday/checks/**"],
+      "linter": {
+        "rules": {
+          "performance": {
+            "useDomNodeTextContent": "off"
+          }
+        }
+      }
+    },
+    {
       "includes": ["src/plugins/tui/src/**", "src/plugins/tui/gui/**"],
       "javascript": {
         "globals": ["task", "__PANTHEON_VERSION__"]

@@ -43,3 +43,5 @@ $('entrada').onsubmit=async(e)=>{e.preventDefault();avisa();const f=new FormData
   try{const r=await api('POST','/api/login',Object.fromEntries(f));if(r.usuario.papel!=='equipe')throw Error('Só a equipe entra no painel.');token=r.token;localStorage.setItem('painel',token);await busca()}catch(e){avisa(e.message)}}
 tela();if(token)busca().catch(e=>avisa(e.message));setInterval(()=>token&&busca().catch(()=>{}),10000)
 </script>
+
+</html>

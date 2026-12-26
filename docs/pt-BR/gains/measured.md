@@ -78,6 +78,29 @@ O que isso não mostra:
 - **Que a revisão acha mais.** Dois leitores olharam 42 mudanças sem saber de quem eram. As que `@themis` revisou não tinham menos defeitos graves que as que `@zeus` releu. Era o mesmo modelo nos dois papéis.
 - **Trabalhos grandes ou outros modelos.** Nenhum projeto passou de 32 arquivos, nenhum levou horas, e foi um modelo barato só.
 
+## Trabalhos do dia a dia, do zero
+
+Depois do lançamento, demos ao Pantheon 2.13.0 seis trabalhos do dia a dia para uma padaria inventada: logo, site, API, painel da equipe, app de celular e uma mudança num sistema em uso. O mesmo modelo, quatro vezes cada trabalho.
+
+| | Pronto para usar | Itens certos | Custo de cada vez | Tempo médio |
+|---|---:|---:|---:|---:|
+| Pantheon 2.13.0 | 21 de 24 | 331 de 364 | US$ 0,053 | 11 min |
+| Um agente sozinho | 23 de 24 | 360 de 364 | US$ 0,051 | 9 min |
+
+**Um agente sozinho acertou mais.** O Pantheon não entregou nada em três vezes: duas logos que não saíram de uma pasta temporária e um site que ficou na promessa. [Veja tudo o que fizeram](bakery.md).
+
+## Um conserto que não entrou
+
+Uma migração pequena falha desde os primeiros testes, e `@themis` aprova. Tentamos dizer aos dois agentes o que procurar, nessa migração e em quatro trabalhos novos com dados guardados, cinco vezes cada.
+
+| | Certos | Custo de cada vez |
+|---|---:|---:|
+| Pantheon 2.13.0 | 19 de 25 | US$ 0,008 |
+| Com o conserto | 19 de 25 | US$ 0,013 |
+| Um agente sozinho | 21 de 25 | US$ 0,007 |
+
+Ele acertou a migração duas vezes, contra nenhuma antes, mas perdeu duas vezes em outro trabalho e custou 58% mais. Pela regra escrita antes do teste, fica de fora.
+
 ## O teste anterior
 
 Antes da mudança, dez tarefas pequenas, cinco vezes cada, no mesmo modelo:

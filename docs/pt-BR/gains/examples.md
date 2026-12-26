@@ -4,6 +4,8 @@ Estes são trabalhos que demos mesmo ao Pantheon, com o pedido, como o resultado
 
 Todos são públicos, em [`bench/fixtures`](https://github.com/ils15/pantheon-opencode/tree/main/bench/fixtures), em inglês. Aqui os pedidos estão traduzidos. Ninguém lê o código e dá uma nota: um programa roda o que o agente entregou e compara com a resposta certa.
 
+Para ver trabalhos com imagem, há [a padaria](bakery.md): logo, site e app feitos do zero.
+
 ## Cinco trabalhos numa loja
 
 Um projeto de 32 arquivos, com banco de dados, API, páginas e testes que já passam. Cada trabalho tem uma armadilha que o pedido não conta, como os de verdade.

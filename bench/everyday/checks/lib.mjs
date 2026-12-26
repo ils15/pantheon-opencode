@@ -35,7 +35,7 @@ export function checklist() {
       } catch (error) {
         why =
           String(error?.message ?? error)
-            .replace(/\u001b\[\d+m/g, '')
+            .replaceAll(/\p{Cc}\[\d+m/gu, '')
             .slice(0, 300) || 'failed'
       }
       clearTimeout(timer)

@@ -5,7 +5,8 @@ import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { parseCompareArgs, planRuns, usageOf } from '../bench/bin/compare.mjs'
+import { parseCompareArgs, planRuns, score, usageOf } from '../bench/bin/compare.mjs'
+import { EVERYDAY_TASKS } from '../bench/everyday/tasks.mjs'
 import { COMPARE_TASKS } from '../bench/fixtures/compare-tasks.mjs'
 import { LARGE_TASKS } from '../bench/fixtures/compare-tasks-large.mjs'
 
@@ -32,6 +33,23 @@ for (const task of [...COMPARE_TASKS, ...LARGE_TASKS]) {
     await task.check(copy({ ...task.files, ...task.solution }))
   })
 }
+
+// The page checks need a Chromium, named by BENCH_BROWSER: only the API runs without one.
+for (const task of EVERYDAY_TASKS)
+  test(`everyday job "${task.id}": its checklist refuses the untouched folder and accepts the right answer`, {
+    skip: task.id !== 'api' && !process.env.BENCH_BROWSER && 'BENCH_BROWSER is not set',
+  }, async (t) => {
+    const make = (solved) => {
+      const dir = mkdtempSync(join(tmpdir(), `everyday-${task.id}-`))
+      t.after(() => rmSync(dir, { recursive: true, force: true }))
+      task.prepare(dir)
+      if (solved) task.solution(dir)
+      return dir
+    }
+    assert.ok(score(await task.check(make(false), {}), task.items).why, 'untouched must not pass')
+    const right = score(await task.check(make(true), {}), task.items)
+    assert.deepEqual([right.points, right.wrong], [task.items, []])
+  })
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 
