@@ -47,7 +47,7 @@ Notes:
 - `PANTHEON_PROJECT` must be an **absolute path** to the target repository (used for project-first resolution of code mode, codemap, and persistence).
 - **Keep the `tools.include` allowlist.** Hermes treats a configured MCP server as `trust: full` unless told otherwise, and `--server all` also serves `approve_code_script` and `execute_code_script`. An agent holding both can approve and run its own script, so leave them out when Hermes takes messages from chat gateways. Approve scripts yourself, from an interactive session.
 - Read-only tools carry the MCP `readOnlyHint` annotation, which clients may use to tell lookups from writes. It is a hint, not access control.
-- Run `code_index` once per repository, and again after large changes, before relying on `code_query` or `code_neighbors`.
+- `code_query` and `code_neighbors` bring the code map up to date before they answer. The first question in a large repository takes a few seconds.
 - The agent catalog, routing rules and Deepwork files are MCP resources (`pantheon://agents`, `pantheon://routing`, `pantheon://deepwork/{slug}`). Hermes exposes them through its own resource utilities.
 - Image analysis is not available over this bridge. Send images to a coding session with `opencode run --file <image>`.
 - If `pantheon-opencode` is not installed globally on `PATH`, replace `command: pantheon-mcp` with `command: node` and prepend `/path/to/pantheon-opencode/src/mcp/pantheon-mcp-server.mjs` to `args`.

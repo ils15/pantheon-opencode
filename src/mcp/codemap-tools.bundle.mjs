@@ -4,9 +4,82 @@
 
 // src/pantheon/codemap-tools.ts
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { extname, join, relative, resolve, sep } from "node:path";
+import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { extname as extname2, join as join2, posix, relative as relative2, resolve as resolve2, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+
+// src/pantheon/source-files.ts
+import { execFile } from "node:child_process";
+import { lstatSync } from "node:fs";
+import { readdir, stat } from "node:fs/promises";
+import { extname, join, relative, resolve } from "node:path";
+var SKIPPED_DIRS = /* @__PURE__ */ new Set([
+  "node_modules",
+  "dist",
+  "build",
+  "coverage",
+  "__pycache__"
+]);
+var MAX_SOURCE_FILES = 5e4;
+var MAX_SOURCE_BYTES = 1e6;
+var SLICE_MS = 12;
+function createHostBreaks() {
+  let since = performance.now();
+  return async () => {
+    if (performance.now() - since < SLICE_MS) return;
+    await new Promise((done) => setImmediate(done));
+    since = performance.now();
+  };
+}
+function git(root, args) {
+  return new Promise((done) => {
+    execFile(
+      "git",
+      ["--literal-pathspecs", "ls-files", "-z", ...args],
+      { cwd: root, maxBuffer: 256 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } },
+      (error, stdout) => done(error ? void 0 : stdout.split("\0").filter(Boolean))
+    );
+  });
+}
+async function gitFiles(root, scope) {
+  const [tracked, added] = await Promise.all([
+    git(root, ["--cached", "--recurse-submodules", "--", scope]),
+    git(root, ["--others", "--exclude-standard", "--", scope])
+  ]);
+  if (!tracked || !added) return void 0;
+  const files = /* @__PURE__ */ new Set([...tracked, ...added]);
+  return files.size === 0 && scope !== "." ? void 0 : [...files];
+}
+async function walkedFiles(root, scope) {
+  const found = [];
+  const pending = [resolve(root, scope)];
+  for (let dir = pending.pop(); dir !== void 0; dir = pending.pop()) {
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      if (entry.name.startsWith(".") || SKIPPED_DIRS.has(entry.name)) continue;
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) pending.push(path);
+      else if (entry.isFile()) found.push(relative(root, path));
+    }
+    if (found.length > MAX_SOURCE_FILES * 4) break;
+  }
+  return found;
+}
+function plainFile(path) {
+  try {
+    const found = lstatSync(path);
+    return found.isFile() ? found : void 0;
+  } catch {
+    return void 0;
+  }
+}
+async function listSourceFiles(root, scope, extensions) {
+  const target = await stat(resolve(root, scope));
+  if (target.isFile()) return { files: [scope.replace(/\\/g, "/")], truncated: false };
+  const listed = await gitFiles(root, scope) ?? await walkedFiles(root, scope);
+  const files = listed.map((path) => path.replace(/\\/g, "/")).filter((path) => extensions.has(extname(path).toLowerCase()) && !path.startsWith(".pantheon/")).sort();
+  return { files: files.slice(0, MAX_SOURCE_FILES), truncated: files.length > MAX_SOURCE_FILES };
+}
 
 // src/pantheon/tool-context.ts
 function resolveToolCwd(context, fallbackDir) {
@@ -23,83 +96,168 @@ function resolveToolCwd(context, fallbackDir) {
   return process.cwd();
 }
 
-// src/pantheon/trailing-slashes.ts
-function stripTrailingSlashes(path) {
-  let end = path.length;
-  while (end > 0 && path[end - 1] === "/") end--;
-  return path.slice(0, end);
-}
-
 // src/pantheon/codemap-tools.ts
-var IGNORED_DIRS = /* @__PURE__ */ new Set([
-  ".git",
-  "node_modules",
-  "dist",
-  "build",
-  ".venv",
-  "__pycache__",
-  ".pytest_cache",
-  ".pantheon",
-  ".opencode",
-  "coverage"
-]);
 var SUPPORTED_EXT_LANG = {
   ".ts": "typescript",
   ".tsx": "typescript",
+  ".mts": "typescript",
+  ".cts": "typescript",
   ".js": "javascript",
   ".jsx": "javascript",
   ".mjs": "javascript",
+  ".cjs": "javascript",
   ".py": "python",
   ".go": "go",
   ".rs": "rust"
 };
+var SOURCE_EXTENSIONS = new Set(Object.keys(SUPPORTED_EXT_LANG));
 var codemapDbCache = /* @__PURE__ */ new Map();
+var MAP_VERSION = 1;
+function dropOldMap(workspaceDir) {
+  const memory = join2(workspaceDir, ".pantheon", "memory", "memory.db");
+  if (!existsSync(memory)) return;
+  const db = new DatabaseSync(memory, { timeout: 1e3 });
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'code_files'").get()) return;
+    db.exec(
+      "DROP TABLE IF EXISTS code_entities; DROP TABLE IF EXISTS code_relations; DROP TABLE IF EXISTS code_files;"
+    );
+  } finally {
+    db.close();
+  }
+}
 function getCodemapDb(workspaceDir) {
-  const memoryDir = join(workspaceDir, ".pantheon", "memory");
-  mkdirSync(memoryDir, { recursive: true });
-  const canonicalBase = realpathSync(memoryDir);
-  const dbPath = resolve(canonicalBase, "memory.db");
-  const prefix = canonicalBase.endsWith(sep) ? canonicalBase : `${canonicalBase}${sep}`;
-  if (!dbPath.startsWith(prefix)) {
+  const cacheDir = join2(workspaceDir, ".pantheon", "cache");
+  mkdirSync(cacheDir, { recursive: true });
+  const canonicalBase = realpathSync(cacheDir);
+  if (!canonicalBase.startsWith(`${realpathSync(workspaceDir)}${sep}`)) {
     throw new Error("Path traversal denied for codemap database");
   }
+  const dbPath = join2(canonicalBase, "code-map.db");
   const cached = codemapDbCache.get(dbPath);
-  if (cached) return cached;
-  const db = new DatabaseSync(dbPath);
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS code_files (
-      path TEXT PRIMARY KEY,
-      hash TEXT NOT NULL,
-      language TEXT NOT NULL,
-      indexed_at TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS code_entities (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      name TEXT NOT NULL,
-      kind TEXT NOT NULL,
-      file TEXT NOT NULL,
-      line INTEGER NOT NULL,
-      signature TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_code_entities_name ON code_entities(name);
-    CREATE INDEX IF NOT EXISTS idx_code_entities_file ON code_entities(file);
-    CREATE TABLE IF NOT EXISTS code_relations (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      source TEXT NOT NULL,
-      target TEXT NOT NULL,
-      kind TEXT NOT NULL,
-      file TEXT NOT NULL,
-      line INTEGER NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_code_relations_source ON code_relations(source);
-    CREATE INDEX IF NOT EXISTS idx_code_relations_target ON code_relations(target);
-  `);
+  if (cached && existsSync(dbPath)) return cached;
+  const db = new DatabaseSync(dbPath, { timeout: 5e3 });
+  const { user_version: version } = db.prepare("PRAGMA user_version").get();
+  if (version !== MAP_VERSION) {
+    inTransaction(db, () => {
+      db.exec(`
+        DROP TABLE IF EXISTS entities; DROP TABLE IF EXISTS relations; DROP TABLE IF EXISTS files;
+        CREATE TABLE files (
+          id INTEGER PRIMARY KEY,
+          path TEXT NOT NULL UNIQUE,
+          hash TEXT NOT NULL,
+          stamp TEXT NOT NULL
+        );
+        CREATE TABLE entities (
+          file INTEGER NOT NULL,
+          name TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          line INTEGER NOT NULL,
+          signature TEXT NOT NULL
+        );
+        CREATE INDEX entities_file ON entities(file);
+        CREATE TABLE relations (
+          file INTEGER NOT NULL,
+          line INTEGER NOT NULL,
+          kind TEXT NOT NULL,
+          source TEXT,
+          target TEXT NOT NULL,
+          path TEXT,
+          names TEXT
+        );
+        CREATE INDEX relations_file ON relations(file);
+        CREATE INDEX relations_path ON relations(path) WHERE path IS NOT NULL;
+        PRAGMA user_version = ${MAP_VERSION};
+      `);
+    });
+    try {
+      dropOldMap(workspaceDir);
+    } catch {
+    }
+  }
   codemapDbCache.set(dbPath, db);
   return db;
 }
+var JS_EXTENSION = /\.(?:[cm]?[jt]s|[jt]sx)$/;
+var JS_IMPORT = /^[ \t]*(?:import\s+(?:type\s+)?(?:([^'"`;()]{1,4000}?)\s*from\s*)?|export\s+(?:type\s+)?(\*(?:\s+as\s+[\w$]+)?|\{[^}'"`]{0,4000}\})\s*from\s*)['"]([^'"\n]+)['"]|\b(?:require|import)\(\s*['"]([^'"\n]+)['"]\s*\)/gm;
+var NOT_A_METHOD = /* @__PURE__ */ new Set([
+  "if",
+  "for",
+  "while",
+  "switch",
+  "catch",
+  "function",
+  "return",
+  "with",
+  "constructor"
+]);
+function importedPath(fromFile, specifier) {
+  const bare = specifier.split("?")[0] ?? specifier;
+  const relativeTo = /^\.{1,2}(?:\/|$)/.test(bare);
+  if (!relativeTo && !bare.includes("/")) return void 0;
+  const path = relativeTo ? posix.join("/", posix.dirname(fromFile), bare) : bare.replace(/^[@~#]?\//, "");
+  return path.replace(JS_EXTENSION, "").replace(/\/index$/, "");
+}
+function importedNames(clause) {
+  if (clause === void 0) return [];
+  return clause.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "").split(/[{},]/).map((part) => part.trim().replace(/^type\s+/, "")).map((part) => part.startsWith("*") ? "" : part.split(/\s+as\s+/)[0] ?? "").filter((name) => /^[\w$]+$/.test(name));
+}
+function lineCounter(content) {
+  let line = 1;
+  let from = 0;
+  return (offset) => {
+    for (let at = content.indexOf("\n", from); at !== -1 && at < offset; ) {
+      line += 1;
+      from = at + 1;
+      at = content.indexOf("\n", from);
+    }
+    return line;
+  };
+}
+function jsImports(relPath, content) {
+  const relations = [];
+  const lineAt = lineCounter(content);
+  for (const match of content.matchAll(JS_IMPORT)) {
+    const target = match[3] ?? match[4];
+    if (target === void 0) continue;
+    const start = match.index + (match[0].length - match[0].trimStart().length);
+    const path = importedPath(relPath, target);
+    relations.push({
+      source: relPath,
+      target,
+      kind: "imports",
+      file: relPath,
+      line: lineAt(start),
+      names: importedNames(match[1] ?? match[2]),
+      ...path === void 0 ? {} : { path }
+    });
+  }
+  return relations;
+}
+function pythonPath(fromFile, module) {
+  const dots = /^\.*/.exec(module)?.[0].length ?? 0;
+  const rest = module.slice(dots).replaceAll(".", "/");
+  if (dots === 0) return rest;
+  return posix.join("/", posix.dirname(fromFile), "../".repeat(dots - 1), rest);
+}
+function methodName(trimmed) {
+  if (!trimmed.endsWith("{")) return void 0;
+  const head = /^(?:(?:public|private|protected|static|async|override|abstract|get|set)\s+)*\*?([A-Za-z_$#][\w$]*)\s*(?:<[^()]*>)?\(/.exec(
+    trimmed
+  );
+  if (!head?.[1] || NOT_A_METHOD.has(head[1])) return void 0;
+  let depth = 1;
+  let at = head[0].length;
+  for (; at < trimmed.length && depth > 0; at += 1) {
+    if (trimmed[at] === "(") depth += 1;
+    else if (trimmed[at] === ")") depth -= 1;
+  }
+  return depth === 0 && /^\s*(?::.*)?\{$/.test(trimmed.slice(at)) ? head[1] : void 0;
+}
 function extractSymbolsAndRelations(relPath, content, language) {
   const entities = [];
-  const relations = [];
+  const script = language === "typescript" || language === "javascript";
+  const relations = script ? jsImports(relPath, content) : [];
   const lines = content.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
     const rawLine = lines[i] ?? "";
@@ -108,10 +266,12 @@ function extractSymbolsAndRelations(relPath, content, language) {
     if (!trimmed || trimmed.startsWith("//") || trimmed.startsWith("#") || trimmed.startsWith("*")) {
       continue;
     }
-    if (language === "typescript" || language === "javascript") {
+    if (script) {
       const fnMatch = trimmed.match(
-        /^(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/
-      );
+        /^(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*[(<]/
+      ) ?? (/^\s/.test(rawLine) ? null : trimmed.match(
+        /^(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:function\b|\([^)]*$|\([^)]*\)[^=;]*=>|<|[\w$]+\s*=>)/
+      ));
       if (fnMatch?.[1]) {
         entities.push({
           name: fnMatch[1],
@@ -123,7 +283,7 @@ function extractSymbolsAndRelations(relPath, content, language) {
         continue;
       }
       const classMatch = trimmed.match(
-        /^(?:export\s+)?(?:default\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)(?:\s+extends\s+([A-Za-z_$][\w$]*))?/
+        /^(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)(?:<.*?>)?(?:\s+extends\s+([A-Za-z_$][\w$.]*))?/
       );
       if (classMatch?.[1]) {
         entities.push({
@@ -144,7 +304,9 @@ function extractSymbolsAndRelations(relPath, content, language) {
         }
         continue;
       }
-      const ifaceMatch = trimmed.match(/^(?:export\s+)?(interface|type)\s+([A-Za-z_$][\w$]*)/);
+      const ifaceMatch = trimmed.match(
+        /^(?:export\s+)?(?:declare\s+)?(?:const\s+)?(interface|type|enum)\s+([A-Za-z_$][\w$]*)/
+      );
       if (ifaceMatch?.[1] && ifaceMatch[2]) {
         entities.push({
           name: ifaceMatch[2],
@@ -155,7 +317,7 @@ function extractSymbolsAndRelations(relPath, content, language) {
         });
         continue;
       }
-      const constMatch = trimmed.match(/^export\s+(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=/);
+      const constMatch = trimmed.match(/^export\s+(?:const|let)\s+([A-Za-z_$][\w$]*)\s*[:=]/);
       if (constMatch?.[1]) {
         entities.push({
           name: constMatch[1],
@@ -166,14 +328,14 @@ function extractSymbolsAndRelations(relPath, content, language) {
         });
         continue;
       }
-      const importMatch = trimmed.match(/from\s+['"]([^'"]+)['"]/);
-      if (importMatch?.[1] && trimmed.startsWith("import ")) {
-        relations.push({
-          source: relPath,
-          target: importMatch[1],
-          kind: "imports",
+      const method = /^\s/.test(rawLine) ? methodName(trimmed) : void 0;
+      if (method !== void 0) {
+        entities.push({
+          name: method,
+          kind: "method",
           file: relPath,
-          line: lineNo
+          line: lineNo,
+          signature: trimmed.slice(0, 120)
         });
       }
     } else if (language === "python") {
@@ -208,15 +370,20 @@ function extractSymbolsAndRelations(relPath, content, language) {
         }
         continue;
       }
-      const pyImportMatch = trimmed.match(/^(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))/);
-      const targetMod = pyImportMatch?.[1] ?? pyImportMatch?.[2];
-      if (targetMod) {
+      const from = /^from\s+([\w.]+)\s+import\s+\(?\s*([^)#]*)/.exec(trimmed);
+      const modules = from?.[1] ? [from[1]] : (/^import\s+([\w., ]+)/.exec(trimmed)?.[1] ?? "").split(",");
+      const names = (from?.[2] ?? "").split(",").map((name) => name.trim().split(/\s+as\s+/)[0] ?? "").filter((name) => /^\w+$/.test(name));
+      for (const entry of modules) {
+        const module = entry.trim().split(/\s+as\s+/)[0] ?? "";
+        if (!module) continue;
         relations.push({
           source: relPath,
-          target: targetMod,
+          target: module,
           kind: "imports",
           file: relPath,
-          line: lineNo
+          line: lineNo,
+          path: pythonPath(relPath, module),
+          names
         });
       }
     } else if (language === "go") {
@@ -230,8 +397,32 @@ function extractSymbolsAndRelations(relPath, content, language) {
           signature: trimmed.slice(0, 120)
         });
       }
+      const goType = trimmed.match(/^type\s+([A-Za-z_]\w*)\s+(?:struct|interface)\b/);
+      if (goType?.[1]) {
+        entities.push({
+          name: goType[1],
+          kind: "type",
+          file: relPath,
+          line: lineNo,
+          signature: trimmed.slice(0, 120)
+        });
+      }
     } else if (language === "rust") {
-      const rsFnMatch = trimmed.match(/^(?:pub\s+)?(?:async\s+)?fn\s+([A-Za-z_]\w*)/);
+      const rsType = trimmed.match(
+        /^(?:pub(?:\([^)]*\))?\s+)?(?:struct|enum|trait)\s+([A-Za-z_]\w*)/
+      );
+      if (rsType?.[1]) {
+        entities.push({
+          name: rsType[1],
+          kind: "type",
+          file: relPath,
+          line: lineNo,
+          signature: trimmed.slice(0, 120)
+        });
+      }
+      const rsFnMatch = trimmed.match(
+        /^(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+([A-Za-z_]\w*)/
+      );
       if (rsFnMatch?.[1]) {
         entities.push({
           name: rsFnMatch[1],
@@ -245,80 +436,170 @@ function extractSymbolsAndRelations(relPath, content, language) {
   }
   return { entities, relations };
 }
-function collectSourceFiles(currentDir, maxFiles = 500) {
-  const results = [];
-  function walk(dir) {
-    if (results.length >= maxFiles) return;
-    let entries;
-    try {
-      entries = readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      if (results.length >= maxFiles) return;
-      const name = String(entry.name);
-      if (entry.isDirectory()) {
-        if (!IGNORED_DIRS.has(name) && !name.startsWith(".")) {
-          walk(join(dir, name));
-        }
-      } else if (entry.isFile()) {
-        const ext = extname(name).toLowerCase();
-        if (ext in SUPPORTED_EXT_LANG) {
-          results.push(join(dir, name));
-        }
-      }
-    }
-  }
-  walk(currentDir);
-  return results;
-}
 function jsonResult(payload) {
   return { output: JSON.stringify(payload) };
 }
-function deleteIndexedFile(db, relFile) {
-  db.prepare("DELETE FROM code_entities WHERE file = ?").run(relFile);
-  db.prepare("DELETE FROM code_relations WHERE file = ?").run(relFile);
-  db.prepare("DELETE FROM code_files WHERE path = ?").run(relFile);
-}
-function pruneMissingFilesInScope(db, canonicalRoot, subRel) {
-  const cleanScope = stripTrailingSlashes(subRel.replace(/\\/g, "/").replace(/^\.\//, ""));
-  const rows = cleanScope === "" || cleanScope === "." ? db.prepare("SELECT path FROM code_files").all() : db.prepare("SELECT path FROM code_files WHERE path = ? OR path LIKE ? ESCAPE '\\'").all(cleanScope, `${cleanScope.replace(/[\\%_]/g, "\\$&")}/%`);
-  let pruned = 0;
-  for (const row of rows) {
-    if (typeof row?.path !== "string") continue;
-    if (!existsSync(resolve(canonicalRoot, row.path))) {
-      deleteIndexedFile(db, row.path);
-      pruned += 1;
-    }
-  }
-  return pruned;
-}
-function filterAndPruneExistingRows(db, canonicalRoot, rows) {
-  const kept = [];
-  const missing = /* @__PURE__ */ new Set();
-  for (const row of rows) {
-    const file = typeof row.file === "string" ? row.file : "";
-    if (!file) {
-      kept.push(row);
-      continue;
-    }
-    if (missing.has(file) || !existsSync(resolve(canonicalRoot, file))) {
-      if (!missing.has(file)) {
-        missing.add(file);
-        deleteIndexedFile(db, file);
+var FILES_PER_SAVE = 100;
+function saveMappedFiles(db, batch) {
+  if (batch.length === 0) return;
+  const addFile = db.prepare(
+    `INSERT INTO files (path, hash, stamp) VALUES (?, ?, ?)
+     ON CONFLICT(path) DO UPDATE SET hash = excluded.hash, stamp = excluded.stamp RETURNING id`
+  );
+  const dropEntities = db.prepare("DELETE FROM entities WHERE file = ?");
+  const dropRelations = db.prepare("DELETE FROM relations WHERE file = ?");
+  const addEntity = db.prepare(
+    "INSERT INTO entities (file, name, kind, line, signature) VALUES (?, ?, ?, ?, ?)"
+  );
+  const addRelation = db.prepare(
+    "INSERT INTO relations (file, line, kind, source, target, path, names) VALUES (?, ?, ?, ?, ?, ?, ?)"
+  );
+  inTransaction(db, () => {
+    for (const { file, hash, stamp, symbols } of batch) {
+      const { id } = addFile.get(file, hash, stamp);
+      if (!symbols) continue;
+      dropEntities.run(id);
+      dropRelations.run(id);
+      for (const e of symbols.entities) addEntity.run(id, e.name, e.kind, e.line, e.signature);
+      for (const r of symbols.relations) {
+        const names = r.names?.length ? `,${r.names.join(",")},` : null;
+        const source = r.source === file ? null : r.source;
+        addRelation.run(id, r.line, r.kind, source, r.target, r.path ?? null, names);
       }
+    }
+  });
+}
+function inTransaction(db, work) {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    work();
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+function forgetFiles(db, ids) {
+  if (ids.length === 0) return;
+  inTransaction(db, () => {
+    for (const from of ["entities WHERE file", "relations WHERE file", "files WHERE id"]) {
+      const drop = db.prepare(`DELETE FROM ${from} = ?`);
+      for (const id of ids) drop.run(id);
+    }
+  });
+}
+async function refreshCodeMap(db, root, scope, force) {
+  const pause = createHostBreaks();
+  const { files, truncated } = await listSourceFiles(root, scope, SOURCE_EXTENSIONS);
+  const known = new Map(
+    db.prepare("SELECT id, path, hash, stamp FROM files").all().map((row) => [row.path, row])
+  );
+  const kept = /* @__PURE__ */ new Set();
+  let batch = [];
+  const save = () => {
+    saveMappedFiles(db, batch);
+    batch = [];
+  };
+  let indexed = 0;
+  let skipped = 0;
+  let entities = 0;
+  let relations = 0;
+  let tooLarge = 0;
+  for (const file of files) {
+    await pause();
+    const path = join2(root, file);
+    const found = plainFile(path);
+    if (!found) continue;
+    if (found.size > MAX_SOURCE_BYTES) {
+      tooLarge += 1;
       continue;
     }
-    kept.push(row);
+    kept.add(file);
+    const stamp = `${found.mtimeMs}:${found.size}`;
+    const before = known.get(file);
+    if (!force && before?.stamp === stamp) {
+      skipped += 1;
+      continue;
+    }
+    const content = readFileSync(path, "utf8");
+    const hash = createHash("sha256").update(content).digest("hex");
+    const language = SUPPORTED_EXT_LANG[extname2(file).toLowerCase()] ?? "";
+    if (!force && before?.hash === hash) {
+      batch.push({ file, hash, stamp });
+      skipped += 1;
+    } else {
+      const symbols = extractSymbolsAndRelations(file, content, language);
+      batch.push({ file, hash, stamp, symbols });
+      indexed += 1;
+      entities += symbols.entities.length;
+      relations += symbols.relations.length;
+    }
+    if (batch.length >= FILES_PER_SAVE) save();
   }
-  return kept;
+  save();
+  const inScope = (file) => scope === "." || file === scope || file.startsWith(`${scope}/`);
+  const gone = [...known.values()].filter(({ path }) => inScope(path) && !kept.has(path)).map(({ id }) => id);
+  forgetFiles(db, gone);
+  return { indexed, skipped, pruned: gone.length, entities, relations, tooLarge, truncated };
+}
+var refreshing = /* @__PURE__ */ new Map();
+async function currentMap(root) {
+  const db = getCodemapDb(root);
+  let running = refreshing.get(root);
+  if (!running) {
+    running = refreshCodeMap(db, root, ".", false).finally(() => refreshing.delete(root));
+    refreshing.set(root, running);
+  }
+  const { truncated } = await running;
+  const { files } = db.prepare("SELECT COUNT(*) AS files FROM files").get();
+  return { db, coverage: { filesInMap: files, ...truncated ? { truncated: true } : {} } };
+}
+function importPathsOf(file) {
+  const ext = extname2(file).toLowerCase();
+  const bare = file.slice(0, file.length - ext.length).replace(/\/(?:index|__init__)$/, "");
+  const parts = bare.split("/");
+  const shortest = ext === ".py" ? 1 : 2;
+  const ends = parts.slice(0, Math.max(0, parts.length - shortest + 1)).map((_, i) => parts.slice(i).join("/"));
+  return [`/${bare}`, ...ends];
+}
+var NEIGHBOR_LIMIT = 50;
+function edges(db, where, values) {
+  const from = `FROM relations JOIN files ON files.id = relations.file WHERE ${where}`;
+  const { total } = db.prepare(`SELECT COUNT(*) AS total ${from}`).get(...values);
+  const shown = db.prepare(
+    `SELECT COALESCE(source, files.path) AS source, target, kind, files.path AS file, line
+       ${from} ORDER BY kind, files.path, line LIMIT ${NEIGHBOR_LIMIT}`
+  ).all(...values);
+  return { shown, total };
+}
+var NO_EDGES = { shown: [], total: 0 };
+function outgoingEdges(db, target, isFile) {
+  return edges(db, isFile ? "files.path = ?" : "source = ?", [target]);
+}
+function incomingEdges(db, target, isFile) {
+  if (isFile) {
+    const paths = importPathsOf(target);
+    const holes = paths.map(() => "?").join(", ");
+    return edges(db, `relations.path IN (${holes}) AND files.path <> ?`, [...paths, target]);
+  }
+  return edges(db, "(target = ? OR names LIKE ? ESCAPE '\\')", [
+    target,
+    `%,${target.replace(/[\\%_]/g, "\\$&")},%`
+  ]);
 }
 function createCodemapTools(fallbackDir) {
+  const rootOf = (context) => realpathSync(resolveToolCwd(context, fallbackDir));
+  const answer = async (work) => {
+    try {
+      return jsonResult(await work());
+    } catch (err) {
+      return jsonResult({ ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  };
   return [
     {
       name: "code_index",
-      description: "Index codebase symbols (functions, classes, interfaces, types) and import/inheritance edges into SQLite.",
+      description: "Build the code map again, for the whole project or one folder. Rarely needed: code_query and code_neighbors already bring the map up to date before they answer.",
       input: {
         type: "object",
         additionalProperties: false,
@@ -327,89 +608,28 @@ function createCodemapTools(fallbackDir) {
             type: "string",
             description: "Optional relative subdirectory or file path within the workspace to index"
           },
-          force: {
-            type: "boolean",
-            description: "Re-index files even when SHA-256 hash is unchanged"
-          }
+          force: { type: "boolean", description: "Read every file again, even unchanged ones" }
         }
       },
       output: {},
-      execute: async (input, context) => {
-        try {
-          const cwd = resolveToolCwd(context, fallbackDir);
-          const canonicalRoot = realpathSync(cwd);
-          const subPath = typeof input.path === "string" && input.path.trim() ? input.path.trim() : ".";
-          const targetPath = resolve(canonicalRoot, subPath);
-          const rootPrefix = canonicalRoot.endsWith(sep) ? canonicalRoot : `${canonicalRoot}${sep}`;
-          if (targetPath !== canonicalRoot && !targetPath.startsWith(rootPrefix)) {
-            return jsonResult({ ok: false, error: "path escapes workspace root" });
-          }
-          if (!existsSync(targetPath)) {
-            return jsonResult({ ok: false, error: `path not found: ${subPath}` });
-          }
-          const force = input.force === true;
-          const db = getCodemapDb(canonicalRoot);
-          const st = statSync(targetPath);
-          const files = st.isFile() ? [targetPath] : collectSourceFiles(targetPath);
-          let indexed = 0;
-          let skipped = 0;
-          let entitiesCount = 0;
-          let relationsCount = 0;
-          const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-          for (const filePath of files) {
-            const ext = extname(filePath).toLowerCase();
-            const lang = SUPPORTED_EXT_LANG[ext];
-            if (!lang) continue;
-            const relFile = relative(canonicalRoot, filePath).replace(/\\/g, "/");
-            const content = readFileSync(filePath, "utf8");
-            const hash = createHash("sha256").update(content).digest("hex");
-            const existing = db.prepare("SELECT hash FROM code_files WHERE path = ?").get(relFile);
-            if (!force && existing?.hash === hash) {
-              skipped += 1;
-              continue;
-            }
-            const { entities, relations } = extractSymbolsAndRelations(relFile, content, lang);
-            db.prepare("DELETE FROM code_entities WHERE file = ?").run(relFile);
-            db.prepare("DELETE FROM code_relations WHERE file = ?").run(relFile);
-            const insertEnt = db.prepare(
-              "INSERT INTO code_entities (name, kind, file, line, signature) VALUES (?, ?, ?, ?, ?)"
-            );
-            for (const ent of entities) {
-              insertEnt.run(ent.name, ent.kind, ent.file, ent.line, ent.signature);
-              entitiesCount += 1;
-            }
-            const insertRel = db.prepare(
-              "INSERT INTO code_relations (source, target, kind, file, line) VALUES (?, ?, ?, ?, ?)"
-            );
-            for (const rel of relations) {
-              insertRel.run(rel.source, rel.target, rel.kind, rel.file, rel.line);
-              relationsCount += 1;
-            }
-            db.prepare(
-              "INSERT OR REPLACE INTO code_files (path, hash, language, indexed_at) VALUES (?, ?, ?, ?)"
-            ).run(relFile, hash, lang, nowIso);
-            indexed += 1;
-          }
-          const pruned = st.isFile() ? 0 : pruneMissingFilesInScope(db, canonicalRoot, relative(canonicalRoot, targetPath));
-          return jsonResult({
-            ok: true,
-            indexed,
-            skipped,
-            pruned,
-            entities: entitiesCount,
-            relations: relationsCount
-          });
-        } catch (err) {
-          return jsonResult({
-            ok: false,
-            error: err instanceof Error ? err.message : String(err)
-          });
+      execute: (input, context) => answer(async () => {
+        const root = rootOf(context);
+        const asked = typeof input.path === "string" && input.path.trim() ? input.path.trim() : ".";
+        const target = resolve2(root, asked);
+        if (target !== root && !target.startsWith(root.endsWith(sep) ? root : `${root}${sep}`)) {
+          return { ok: false, error: "path escapes workspace root" };
         }
-      }
+        if (!existsSync(target)) return { ok: false, error: `path not found: ${asked}` };
+        const scope = relative2(root, target).replace(/\\/g, "/") || ".";
+        return {
+          ok: true,
+          ...await refreshCodeMap(getCodemapDb(root), root, scope, input.force === true)
+        };
+      })
     },
     {
       name: "code_query",
-      description: "Query indexed symbols (functions, classes, interfaces, types) by name prefix or substring.",
+      description: "Find where a function, method, class, interface or type is defined, by name or part of it. Covers TypeScript, JavaScript, Python, Go and Rust; files git ignores are left out.",
       input: {
         type: "object",
         additionalProperties: false,
@@ -418,50 +638,32 @@ function createCodemapTools(fallbackDir) {
           query: { type: "string", description: "Symbol name or substring to search for" },
           kind: {
             type: "string",
-            description: "Optional filter: function, class, interface, type, variable"
+            description: "Optional filter: function, method, class, interface, type, variable"
           },
           limit: { type: "number", description: "Max results (default 25)" }
         }
       },
       output: {},
-      execute: async (input, context) => {
-        try {
-          const q = typeof input.query === "string" ? input.query.trim() : "";
-          if (!q) return jsonResult({ ok: false, error: "query is required", results: [] });
-          const limit = typeof input.limit === "number" && Number.isFinite(input.limit) && input.limit > 0 ? Math.min(Math.floor(input.limit), 100) : 25;
-          const cwd = resolveToolCwd(context, fallbackDir);
-          const canonicalRoot = realpathSync(cwd);
-          const db = getCodemapDb(canonicalRoot);
-          const escaped = q.replace(/[\\%_]/g, "\\$&");
-          let sql = `
-            SELECT name, kind, file, line, signature
-            FROM code_entities
-            WHERE name LIKE ? ESCAPE '\\'
-          `;
-          const params = [`%${escaped}%`];
-          if (typeof input.kind === "string" && input.kind.trim()) {
-            sql += " AND kind = ?";
-            params.push(input.kind.trim());
-          }
-          sql += " ORDER BY CASE WHEN name = ? THEN 0 WHEN name LIKE ? THEN 1 ELSE 2 END, file, line LIMIT ?";
-          params.push(q, `${escaped}%`, limit);
-          const rows = filterAndPruneExistingRows(
-            db,
-            canonicalRoot,
-            db.prepare(sql).all(...params)
-          );
-          return jsonResult({ ok: true, count: rows.length, results: rows });
-        } catch (err) {
-          return jsonResult({
-            ok: false,
-            error: err instanceof Error ? err.message : String(err)
-          });
-        }
-      }
+      execute: (input, context) => answer(async () => {
+        const q = typeof input.query === "string" ? input.query.trim() : "";
+        if (!q) return { ok: false, error: "query is required", results: [] };
+        const limit = typeof input.limit === "number" && Number.isFinite(input.limit) && input.limit > 0 ? Math.min(Math.floor(input.limit), 100) : 25;
+        const { db, coverage } = await currentMap(rootOf(context));
+        const escaped = q.replace(/[\\%_]/g, "\\$&");
+        const kind = typeof input.kind === "string" ? input.kind.trim() : "";
+        const results = db.prepare(
+          `SELECT name, kind, files.path AS file, line, signature
+               FROM entities JOIN files ON files.id = entities.file
+               WHERE name LIKE ? ESCAPE '\\' ${kind ? "AND kind = ?" : ""}
+               ORDER BY CASE WHEN name = ? THEN 0 WHEN name LIKE ? ESCAPE '\\' THEN 1 ELSE 2 END, files.path, line
+               LIMIT ?`
+        ).all(`%${escaped}%`, ...kind ? [kind] : [], q, `${escaped}%`, limit);
+        return { ok: true, count: results.length, results, ...coverage };
+      })
     },
     {
       name: "code_neighbors",
-      description: "Find structural neighbors (imports, callers, subclasses) for a symbol or file path.",
+      description: "For a file: what it imports and which files import it. For a symbol: which files import it, and which classes extend it. TypeScript, JavaScript and Python. For calls, use grep.",
       input: {
         type: "object",
         additionalProperties: false,
@@ -476,48 +678,25 @@ function createCodemapTools(fallbackDir) {
         }
       },
       output: {},
-      execute: async (input, context) => {
-        try {
-          const target = typeof input.target === "string" ? input.target.trim() : "";
-          if (!target) return jsonResult({ ok: false, error: "target is required", neighbors: [] });
-          const direction = typeof input.direction === "string" ? input.direction : "both";
-          const cwd = resolveToolCwd(context, fallbackDir);
-          const canonicalRoot = realpathSync(cwd);
-          const db = getCodemapDb(canonicalRoot);
-          const escaped = target.replace(/[\\%_]/g, "\\$&");
-          const outgoing = direction === "incoming" ? [] : filterAndPruneExistingRows(
-            db,
-            canonicalRoot,
-            db.prepare(
-              `SELECT source, target, kind, file, line
-                       FROM code_relations
-                       WHERE source = ? OR source LIKE ? ESCAPE '\\'
-                       LIMIT 50`
-            ).all(target, `%${escaped}%`)
-          );
-          const incoming = direction === "outgoing" ? [] : filterAndPruneExistingRows(
-            db,
-            canonicalRoot,
-            db.prepare(
-              `SELECT source, target, kind, file, line
-                       FROM code_relations
-                       WHERE target = ? OR target LIKE ? ESCAPE '\\'
-                       LIMIT 50`
-            ).all(target, `%${escaped}%`)
-          );
-          return jsonResult({
-            ok: true,
-            target,
-            outgoing,
-            incoming
-          });
-        } catch (err) {
-          return jsonResult({
-            ok: false,
-            error: err instanceof Error ? err.message : String(err)
-          });
-        }
-      }
+      execute: (input, context) => answer(async () => {
+        const target = typeof input.target === "string" ? input.target.trim() : "";
+        if (!target) return { ok: false, error: "target is required", neighbors: [] };
+        const { db, coverage } = await currentMap(rootOf(context));
+        const file = target.replace(/\\/g, "/").replace(/^\.\//, "");
+        const isFile = db.prepare("SELECT 1 FROM files WHERE path = ?").get(file) !== void 0;
+        const name = isFile ? file : target;
+        const outgoing = input.direction === "incoming" ? NO_EDGES : outgoingEdges(db, name, isFile);
+        const incoming = input.direction === "outgoing" ? NO_EDGES : incomingEdges(db, name, isFile);
+        return {
+          ok: true,
+          target,
+          outgoing: outgoing.shown,
+          incoming: incoming.shown,
+          // The lists stop at a limit; these say how many there really are.
+          totals: { outgoing: outgoing.total, incoming: incoming.total },
+          ...coverage
+        };
+      })
     }
   ];
 }

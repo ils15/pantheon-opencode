@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
-import { createCodemapTools } from '../../src/pantheon/codemap-tools.ts'
+import { createCodemapTools, extractSymbolsAndRelations } from '../../src/pantheon/codemap-tools.ts'
 import { createStepLedgerTool } from '../../src/pantheon/step-ledger.ts'
 import type { PantheonToolDef } from '../../src/pantheon/tools.ts'
 
@@ -227,4 +229,146 @@ test('codemap prunes deleted files on query, neighbors, and re-index', async () 
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+/** A git project holding `files`, removed after `work`. */
+async function inProject(
+  files: Record<string, string>,
+  work: (dir: string) => Promise<void>,
+): Promise<void> {
+  const dir = mkdtempSync(join(tmpdir(), 'pantheon-codemap-project-'))
+  try {
+    execFileSync('git', ['init', '-q'], { cwd: dir })
+    for (const [file, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, file)), { recursive: true })
+      writeFileSync(join(dir, file), content, 'utf8')
+    }
+    await work(dir)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+const files = (edges: unknown): string[] =>
+  (edges as Array<{ file: string }>).map((edge) => edge.file)
+
+test('a query finds a symbol past the 500th file, without an index call, and skips ignored files', async () => {
+  const many = Object.fromEntries(
+    Array.from({ length: 620 }, (_, i) => [`src/m${i}.ts`, `export function made${i}() {}\n`]),
+  )
+  await inProject(
+    {
+      ...many,
+      'src/zz.ts': 'export function theLast() {}\n',
+      '.gitignore': 'out/\n',
+      'out/gen.ts': 'export function theLast() {}\n',
+    },
+    async (dir) => {
+      const tools = new Map(createCodemapTools(dir).map((t) => [t.name, t]))
+      const found = await callTool(tools, 'code_query', { query: 'theLast' }, { directory: dir })
+      assert.deepEqual(files(found.results), ['src/zz.ts'])
+      assert.equal(found.filesInMap, 621)
+      writeFileSync(join(dir, 'src', 'zz.ts'), 'export function renamed() {}\n', 'utf8')
+      const after = await callTool(tools, 'code_query', { query: 'renamed' }, { directory: dir })
+      assert.equal(after.count, 1)
+      assert.equal(existsSync(join(dir, '.pantheon', 'memory')), false)
+    },
+  )
+})
+
+test('neighbors name the files that import a file or a symbol, however the import is written', async () => {
+  await inProject(
+    {
+      'src/auth/token.ts': 'export function verify() {}\nexport class Base {}\n',
+      'src/auth/index.ts': "export { verify } from './token.js'\n",
+      'src/app.ts': "import {\n  verify,\n  type Base as Root,\n} from './auth/token'\n",
+      'src/alias.ts': "import * as all from '@/auth/token'\n",
+      'src/lazy.js': "const t = await import('./auth/token.ts')\nconst u = require('./auth')\n",
+      'other/token.ts': 'export const verify = 1\n',
+      'other/near.ts': "import { nothing } from './token'\n",
+      'py/pkg/queue.py': 'class Queue:\n    pass\n',
+      'py/pkg/run.py': 'from .queue import Queue\nfrom pkg.queue import Queue as Q\n',
+    },
+    async (dir) => {
+      const tools = new Map(createCodemapTools(dir).map((t) => [t.name, t]))
+      const incoming = async (target: string): Promise<string[]> => {
+        const near = await callTool(tools, 'code_neighbors', { target }, { directory: dir })
+        assert.equal((near.totals as { incoming: number }).incoming, files(near.incoming).length)
+        return files(near.incoming).sort()
+      }
+      assert.deepEqual(await incoming('src/auth/token.ts'), [
+        'src/alias.ts',
+        'src/app.ts',
+        'src/auth/index.ts',
+        'src/lazy.js',
+      ])
+      assert.deepEqual(await incoming('./src/auth/index.ts'), ['src/lazy.js'])
+      assert.deepEqual(await incoming('other/token.ts'), ['other/near.ts'])
+      assert.deepEqual(await incoming('verify'), ['src/app.ts', 'src/auth/index.ts'])
+      assert.deepEqual(await incoming('Base'), ['src/app.ts'])
+      assert.deepEqual(await incoming('py/pkg/queue.py'), ['py/pkg/run.py', 'py/pkg/run.py'])
+    },
+  )
+})
+
+test('methods, arrow functions, enums and Go and Rust types are found', () => {
+  const names = (file: string, language: string, lines: string[]): string[] =>
+    extractSymbolsAndRelations(file, lines.join('\n'), language).entities.map(
+      (entity) => `${entity.kind} ${entity.name}`,
+    )
+  assert.deepEqual(
+    names('a.ts', 'typescript', [
+      'export class Store<T> extends Base<T> {',
+      '  private async load(id: string, done: () => void): Promise<void> {',
+      '    if (id) {',
+      '    items.forEach((item) => {',
+      '    describe("x", () => {',
+      '  }',
+      '}',
+      'export const run = async (a: number) => a',
+      'const pick = (a) => a',
+      'export const LIMIT = 3',
+      'export enum Kind {}',
+      'export function make<T>(x: T) {}',
+    ]),
+    [
+      'class Store',
+      'method load',
+      'function run',
+      'function pick',
+      'variable LIMIT',
+      'type Kind',
+      'function make',
+    ],
+  )
+  assert.deepEqual(names('a.go', 'go', ['type Server struct {', 'func (s *Server) Run() {']), [
+    'type Server',
+    'function Run',
+  ])
+  assert.deepEqual(names('a.rs', 'rust', ['pub struct Node {', 'pub(crate) async fn go() {']), [
+    'type Node',
+    'function go',
+  ])
+})
+
+test('an older map leaves the memory database, and the memories stay', async () => {
+  await inProject({ 'a.ts': 'export function one() {}\n' }, async (dir) => {
+    const memory = join(dir, '.pantheon', 'memory')
+    mkdirSync(memory, { recursive: true })
+    const old = new DatabaseSync(join(memory, 'memory.db'))
+    old.exec(
+      "CREATE TABLE code_files (path TEXT); CREATE TABLE code_entities (name TEXT); CREATE TABLE kept (note TEXT); INSERT INTO kept VALUES ('mine')",
+    )
+    old.close()
+    const tools = new Map(createCodemapTools(dir).map((t) => [t.name, t]))
+    await callTool(tools, 'code_query', { query: 'one' }, { directory: dir })
+    const now = new DatabaseSync(join(memory, 'memory.db'))
+    const tables = now.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()
+    assert.deepEqual(
+      tables.map((row) => row.name),
+      ['kept'],
+    )
+    assert.equal(now.prepare('SELECT note FROM kept').get()?.note, 'mine')
+    now.close()
+  })
 })

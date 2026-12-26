@@ -386,11 +386,9 @@ permissions under the host user's OS account. The API/data boundary is therefore
 not limited to the repository: granted `pantheon-memory` tools operate on the
 user's global Memory database (`~/.config/opencode/memory/memory.db` by default;
 `PANTHEON_HOME` / `XDG_CONFIG_HOME` can override the root). `code_query` and
-`code_neighbors` read that global database's code index. Its `code_files` table
-has no project column, so results can include entities from any project
-previously indexed on this machine; these grants do not provide per-project
-isolation. No agent is granted `code_index`; its server-side path-confinement
-guard is defense in depth, not a project-isolation boundary for query results.
+`code_neighbors` read only the project's own code map, in
+`.pantheon/cache/code-map.db`, which they keep up to date and which is safe to
+delete. No agent is granted `code_index`.
 Granted `pantheon-persistence` checkpoint tools can operate on the
 user's global database (`~/.config/opencode/persistence/global.db` by default)
 or the active project database (`.pantheon/persistence/project.db`), according

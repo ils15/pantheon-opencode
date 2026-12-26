@@ -11,10 +11,11 @@
  *     suppression shortcuts (`ts-ignore`, `eslint-disable`, etc.) are blocked.
  */
 
-import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { extname, join, relative, resolve } from 'node:path'
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { extname, join, relative } from 'node:path'
 import { evaluateEditGuardrail } from './edit-guardrails.ts'
 import type { EditPermissionGate } from './host-edit-permission.ts'
+import { createHostBreaks, listSourceFiles, MAX_SOURCE_BYTES, plainFile } from './source-files.ts'
 import { resolveSafeToolPath, resolveToolCwd } from './tool-context.ts'
 import type { PantheonToolDef, PantheonToolResult } from './tools.ts'
 import { decodeUtf8 } from './utf8-file.ts'
@@ -24,11 +25,8 @@ interface Token {
   readonly text: string
   readonly start: number
   readonly end: number
-  readonly line: number
-  readonly column: number
 }
 
-const SKIP_DIRS = new Set(['.git', 'node_modules', '.pantheon', '.venv', 'dist', 'build'])
 const SUPPORTED_EXTS = new Set([
   '.ts',
   '.tsx',
@@ -47,38 +45,25 @@ const SUPPORTED_EXTS = new Set([
 const OPEN_DELIMS: Record<string, string> = { '(': ')', '[': ']', '{': '}' }
 const CLOSE_DELIMS = new Set([')', ']', '}'])
 
-function computeLineIndex(source: string): number[] {
-  const starts = [0]
-  for (let i = 0; i < source.length; i += 1) {
-    if (source.charCodeAt(i) === 10) starts.push(i + 1)
+/** Line and column of `offset`, both from 1. */
+function placeOf(source: string, offset: number): { line: number; column: number } {
+  let line = 1
+  let start = 0
+  for (let at = source.indexOf('\n'); at !== -1 && at < offset; at = source.indexOf('\n', start)) {
+    line += 1
+    start = at + 1
   }
-  return starts
+  return { line, column: offset - start + 1 }
 }
 
-function locateOffset(
-  lineStarts: readonly number[],
-  offset: number,
-): { line: number; column: number } {
-  let lo = 0
-  let hi = lineStarts.length - 1
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1
-    if ((lineStarts[mid] ?? 0) <= offset) lo = mid + 1
-    else hi = mid - 1
-  }
-  const lineIdx = Math.max(0, hi)
-  return { line: lineIdx + 1, column: offset - (lineStarts[lineIdx] ?? 0) + 1 }
-}
-
-function tokenizeCode(source: string, isPattern = false): Token[] {
+function tokenizeCode(source: string, ext: string, isPattern = false): Token[] {
   const tokens: Token[] = []
-  const lineStarts = computeLineIndex(source)
+  const python = ext === '.py'
   const n = source.length
   let i = 0
 
   const push = (kind: Token['kind'], start: number, end: number) => {
-    const pos = locateOffset(lineStarts, start)
-    tokens.push({ kind, text: source.slice(start, end), start, end, ...pos })
+    tokens.push({ kind, text: source.slice(start, end), start, end })
   }
 
   while (i < n) {
@@ -91,32 +76,44 @@ function tokenizeCode(source: string, isPattern = false): Token[] {
     }
 
     // Comments (always skipped so patterns never hit comments)
-    if (ch === '/' && next === '/') {
+    if (!python && ch === '/' && next === '/') {
       const nl = source.indexOf('\n', i + 2)
       i = nl < 0 ? n : nl + 1
       continue
     }
-    if (ch === '/' && next === '*') {
+    if (!python && ch === '/' && next === '*') {
       const end = source.indexOf('*/', i + 2)
       i = end < 0 ? n : end + 2
       continue
     }
-    if (ch === '#' && !source.slice(i).startsWith('#[')) {
+    if (python && ch === '#') {
       const nl = source.indexOf('\n', i + 1)
       i = nl < 0 ? n : nl + 1
       continue
     }
 
     // Quoted strings & backticks
-    if (ch === '"' || ch === "'" || ch === '`') {
+    if (python && (source.startsWith('"""', i) || source.startsWith("'''", i))) {
+      const start = i
+      const end = source.indexOf(source.slice(i, i + 3), i + 3)
+      i = end < 0 ? n : end + 3
+      push('string', start, i)
+      continue
+    }
+    const lifetime =
+      ext === '.rs' && ch === "'" && /^'[A-Za-z_]\w*(?!')/.test(source.slice(i, i + 40))
+    if (!lifetime && (ch === '"' || ch === "'" || ch === '`')) {
       const quote = ch
       const start = i
+      // A quote inside a regular expression opens no string: the end of the line closes it.
+      const oneLine = ch !== '`' && ext !== '.rs'
       i += 1
       while (i < n) {
         if (source[i] === '\\') {
           i += 2
           continue
         }
+        if (oneLine && source[i] === '\n') break
         if (source[i] === quote) {
           i += 1
           break
@@ -130,8 +127,7 @@ function tokenizeCode(source: string, isPattern = false): Token[] {
     // Metavariables in patterns ($VAR or $$$ARGS)
     if (isPattern && ch === '$') {
       const start = i
-      const rest = source.slice(i)
-      const metaMatch = /^(\${1,3}[A-Za-z_][A-Za-z0-9_]*)/.exec(rest)
+      const metaMatch = /^(\${1,3}[A-Za-z_][A-Za-z0-9_]*)/.exec(source.slice(i))
       if (metaMatch?.[1]) {
         i += metaMatch[1].length
         push('meta', start, i)
@@ -282,22 +278,39 @@ function matchTokensAt(
   return endIdx !== null ? { endIdx, captures } : null
 }
 
-function collectFiles(targetPath: string): string[] {
-  const out: string[] = []
-  const st = statSync(targetPath)
-  if (st.isFile()) return [targetPath]
-  const walk = (dir: string) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (SKIP_DIRS.has(entry.name)) continue
-      const full = join(dir, entry.name)
-      if (entry.isDirectory()) walk(full)
-      else if (entry.isFile() && SUPPORTED_EXTS.has(extname(entry.name).toLowerCase())) {
-        out.push(full)
-      }
+/** A pattern read once per language, with the words a file must hold to be worth reading. */
+type PatternReader = (ext: string) => { tokens: readonly Token[]; words: readonly string[] }
+
+function readPattern(pattern: string): PatternReader {
+  const read = new Map<string, ReturnType<PatternReader>>()
+  return (ext) => {
+    let found = read.get(ext)
+    if (!found) {
+      const tokens = tokenizeCode(pattern, ext, true)
+      const words = tokens.filter((token) => token.kind !== 'meta').map((token) => token.text)
+      found = { tokens, words: [...new Set(words)].sort((a, b) => b.length - a.length) }
+      read.set(ext, found)
     }
+    return found
   }
-  walk(targetPath)
-  return out
+}
+
+interface SearchScope {
+  readonly root: string
+  /** Relative to the root. */
+  readonly files: readonly string[]
+  readonly truncated: boolean
+}
+
+async function filesToSearch(
+  context: unknown,
+  fallbackDir: string | undefined,
+  path: unknown,
+): Promise<SearchScope> {
+  const root = realpathSync(resolveToolCwd(context, fallbackDir))
+  const asked = typeof path === 'string' && path.trim() ? path.trim() : '.'
+  const scope = relative(root, resolveSafeToolPath(root, asked)).replace(/\\/g, '/') || '.'
+  return { root, ...(await listSourceFiles(root, scope, SUPPORTED_EXTS)) }
 }
 
 interface AstMatchSpan {
@@ -310,11 +323,20 @@ interface AstMatchSpan {
   readonly captures: Record<string, string>
 }
 
-function findAstMatchesInFile(absFile: string, relFile: string, pattern: string): AstMatchSpan[] {
-  const source = readFileSync(absFile, 'utf8')
-  const patTokens = tokenizeCode(pattern, true)
+function findAstMatchesInFile(
+  root: string,
+  relFile: string,
+  pattern: PatternReader,
+): AstMatchSpan[] {
+  const absFile = join(root, relFile)
+  const found = plainFile(absFile)
+  if (!found || found.size > MAX_SOURCE_BYTES) return []
+  const ext = extname(relFile).toLowerCase()
+  const { tokens: patTokens, words } = pattern(ext)
   if (patTokens.length === 0) return []
-  const codeTokens = tokenizeCode(source, false)
+  const source = readFileSync(absFile, 'utf8')
+  if (!words.every((word) => source.includes(word))) return []
+  const codeTokens = tokenizeCode(source, ext)
   const matches: AstMatchSpan[] = []
 
   let idx = 0
@@ -336,8 +358,7 @@ function findAstMatchesInFile(absFile: string, relFile: string, pattern: string)
     if (firstTok && lastTok && found.endIdx > idx) {
       matches.push({
         file: relFile,
-        line: firstTok.line,
-        column: firstTok.column,
+        ...placeOf(source, firstTok.start),
         startOffset: firstTok.start,
         endOffset: lastTok.end,
         match: source.slice(firstTok.start, lastTok.end),
@@ -392,45 +413,38 @@ export function createAstTools(
       try {
         const pattern = typeof input.pattern === 'string' ? input.pattern.trim() : ''
         if (!pattern) return jsonResult({ ok: false, error: 'pattern is required' })
-        const cwd = resolveToolCwd(context, fallbackDir)
-        const rawPath =
-          typeof input.path === 'string' && input.path.trim() ? input.path.trim() : '.'
-        const targetAbs = resolveSafeToolPath(cwd, rawPath)
         const limit =
           typeof input.limit === 'number' && input.limit > 0
             ? Math.min(200, Math.floor(input.limit))
             : 50
 
-        const files = collectFiles(targetAbs)
-        const results: Array<{
-          file: string
-          line: number
-          column: number
-          match: string
-          captures: Record<string, string>
-        }> = []
-
-        for (const f of files) {
-          const rel = relative(resolve(cwd), f).replace(/\\/g, '/') || f
-          for (const m of findAstMatchesInFile(f, rel, pattern)) {
-            results.push({
-              file: m.file,
-              line: m.line,
-              column: m.column,
-              match: m.match,
-              captures: m.captures,
-            })
-            if (results.length >= limit) break
+        const { root, files, truncated } = await filesToSearch(context, fallbackDir, input.path)
+        const read = readPattern(pattern)
+        const pause = createHostBreaks()
+        const matches: Array<Omit<AstMatchSpan, 'startOffset' | 'endOffset'>> = []
+        let scannedFiles = 0
+        for (const file of files) {
+          await pause()
+          scannedFiles += 1
+          for (const { startOffset, endOffset, ...match } of findAstMatchesInFile(
+            root,
+            file,
+            read,
+          )) {
+            matches.push(match)
           }
-          if (results.length >= limit) break
+          if (matches.length >= limit) break
         }
+        const more = truncated || scannedFiles < files.length || matches.length > limit
+        const shown = matches.slice(0, limit)
 
         return jsonResult({
           ok: true,
           pattern,
-          scannedFiles: files.length,
-          total: results.length,
-          matches: results,
+          scannedFiles,
+          total: shown.length,
+          ...(more ? { more: true } : {}),
+          matches: shown,
         })
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : String(err)
@@ -473,52 +487,55 @@ export function createAstTools(
         if (!pattern) return jsonResult({ ok: false, error: 'pattern is required' })
         if (!replacement) return jsonResult({ ok: false, error: 'replacement is required' })
 
-        const cwd = resolveToolCwd(context, fallbackDir)
-        const rawPath =
-          typeof input.path === 'string' && input.path.trim() ? input.path.trim() : '.'
-        const targetAbs = resolveSafeToolPath(cwd, rawPath)
+        const { root, files, truncated } = await filesToSearch(context, fallbackDir, input.path)
+        const read = readPattern(pattern)
+        const pause = createHostBreaks()
         const dryRun = input.dryRun === true
 
-        const guardrail = evaluateEditGuardrail('ast_rewrite', {
-          filePath: targetAbs,
-          newString: replacement,
-        })
-        if (!guardrail.allowed) {
-          return jsonResult({
-            ok: false,
-            error: guardrail.message ?? 'Edit blocked by Pantheon guardrail',
-          })
-        }
-
-        const files = collectFiles(targetAbs)
-        const relOf = (f: string): string => relative(resolve(cwd), f).replace(/\\/g, '/') || f
         const filesModified: string[] = []
         const skippedNotUtf8: string[] = []
         const previews: Array<{ file: string; line: number; before: string; after: string }> = []
         let totalReplacements = 0
 
+        const targets: string[] = []
+        for (const file of files) {
+          await pause()
+          if (findAstMatchesInFile(root, file, read).length > 0) targets.push(file)
+        }
+        const checked = targets.length > 0 ? targets : ['.']
+        for (const file of checked) {
+          const guardrail = evaluateEditGuardrail('ast_rewrite', {
+            filePath: join(root, file),
+            newString: replacement,
+          })
+          if (guardrail.allowed) continue
+          return jsonResult({
+            ok: false,
+            error: guardrail.message ?? 'Edit blocked by Pantheon guardrail',
+          })
+        }
         // One request covers every file, before the first write, so a denial
         // never leaves a half-applied rewrite.
-        const targets =
-          dryRun || editPermission === undefined
-            ? files
-            : files.filter((f) => findAstMatchesInFile(f, relOf(f), pattern).length > 0)
         if (!dryRun && editPermission !== undefined) {
           try {
-            await editPermission(context, cwd, targets)
+            await editPermission(
+              context,
+              root,
+              targets.map((file) => join(root, file)),
+            )
           } catch (error: unknown) {
             denial = { error }
             throw error
           }
         }
 
-        for (const f of targets) {
-          const rel = relOf(f)
+        for (const rel of targets) {
           // Matched again after the approval: the file may have changed while
           // the host was waiting for an answer.
-          const spans = findAstMatchesInFile(f, rel, pattern)
+          const spans = findAstMatchesInFile(root, rel, read)
           if (spans.length === 0) continue
 
+          const f = join(root, rel)
           const original = decodeUtf8(readFileSync(f))
           if (original === undefined) {
             skippedNotUtf8.push(rel)
@@ -557,6 +574,7 @@ export function createAstTools(
           pattern,
           replacements: totalReplacements,
           filesModified,
+          ...(truncated ? { more: true } : {}),
           ...(skippedNotUtf8.length > 0 ? { skippedNotUtf8 } : {}),
           previews,
         })

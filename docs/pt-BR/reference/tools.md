@@ -9,9 +9,9 @@ O que o Pantheon acrescenta às ferramentas que o OpenCode já tem. Você não a
 | `ast_search` | Busca pela estrutura do código, como "toda chamada a `fetch`" |
 | `ast_rewrite` | Muda todas as ocorrências de uma vez, e mostra antes |
 | `hashline_edit` | Edita linhas por uma marca, e recusa se o arquivo mudou desde a leitura |
-| `code_index` | Faz um índice das funções e arquivos do projeto |
-| `code_query` | Busca nesse índice |
-| `code_neighbors` | Diz quem chama e quem é chamado por uma função |
+| `code_index` | Refaz o mapa do código; as duas abaixo já o mantêm em dia |
+| `code_query` | Acha onde uma função, um método, uma classe ou um tipo foi definido |
+| `code_neighbors` | Diz o que um arquivo importa e quais arquivos importam um arquivo ou um nome |
 
 ## Memória
 
