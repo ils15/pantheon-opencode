@@ -137,6 +137,46 @@ test('a file put back as it was is not a change', async (t) => {
   assert.equal(await due.rootDone('ses'), undefined)
 })
 
+test('an advisor may ask for a review no rule sees, once per request', async (t) => {
+  const { dir, write } = repo(t)
+  const due = createReviewDue()
+  const asked: string[][] = []
+  let risky = false
+  due.setAdvisor(async (session, files) => {
+    asked.push([session, ...files.map(({ path, diff }) => `${path} ${diff.includes('+')}`)])
+    return risky
+  })
+  await due.ownChange('a', dir)
+  write('src/label.ts', 'export const b = 2\n')
+  write('README.md', 'words\n')
+  assert.equal(await due.workerDone('a'), undefined)
+  assert.equal(asked.length, 0, 'only when the whole work is about to end')
+  assert.equal(await due.rootDone('a'), undefined, 'a no changes nothing')
+  assert.deepEqual(asked, [['a', 'src/label.ts true']], 'what needs no review is not sent')
+
+  risky = true
+  assert.equal(await due.rootDone('a'), undefined, 'one question per request')
+  due.newRequest('a')
+  await due.ownChange('a', dir)
+  write('src/label.ts', 'export const b = 3\n')
+  assert.match(
+    (await due.rootDone('a')) ?? '',
+    /src\/label\.ts \(the decision assistant sees a risk\)/,
+  )
+
+  due.newRequest('a')
+  await due.ownChange('a', dir)
+  write('src/api/users.ts', 'export const a = 2\n')
+  assert.match((await due.rootDone('a')) ?? '', /\(API\)/)
+  assert.equal(asked.length, 2, 'a rule that already says yes needs no question')
+
+  due.setAdvisor(() => Promise.reject(new Error('down')))
+  due.newRequest('b')
+  await due.ownChange('b', dir)
+  write('src/label.ts', 'export const b = 4\n')
+  assert.equal(await due.rootDone('b'), undefined, 'a failing advisor never stops the work')
+})
+
 test('quiet for a plain change, for what was there before, and without git', async (t) => {
   const { dir, write } = repo(t)
   write('src/api/users.ts', 'the user was already editing this\n')

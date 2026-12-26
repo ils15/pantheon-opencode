@@ -112,6 +112,7 @@ import {
   touchWorkerSession,
 } from './pantheon/active-workers.ts'
 import { canonicalAgentName, LEGACY_AGENT_NAMES } from './pantheon/agent-names.mjs'
+import { computeActionHash } from './pantheon/approval-checkpoint-store.ts'
 import {
   formatNonInteractiveApprovalError,
   isApprovedFormDecision,
@@ -123,6 +124,7 @@ import {
   childApprovalHandoff,
   configureApprovalCheckpointStore,
   createApprovalCheckpoint,
+  getApprovalCheckpointStore,
   hasApproval,
   resolveApprovalAnswer,
 } from './pantheon/approvals.ts'
@@ -207,7 +209,8 @@ import {
   MIN_SUPPORTED_HOST_VERSION,
 } from './pantheon/install-guard.mjs'
 import type { V2JevDecisionRuntime } from './pantheon/jev-decision-tool.ts'
-import { specialistCallerAllowlist } from './pantheon/jev-decision-tool.ts'
+import { decisionsAreOn, specialistCallerAllowlist } from './pantheon/jev-decision-tool.ts'
+import { createReviewAdvisor } from './pantheon/jev-review-check.ts'
 import {
   ensureLegacyStoresMigratedOnce,
   resolveSafeGlobalConfigDir,
@@ -1473,6 +1476,19 @@ function buildV2JevRuntime(host: ReturnType<typeof hostDomains>): V2JevDecisionR
     // Sync-or-async host skill list; absent/throwing falls back to the
     // catalog-only preset inside the tool.
     listSkills: async () => skillList?.call(skillDomain),
+    record: ({ sessionID, label, provider, model, request, answers }) => {
+      if (activeHostWorkspaceDir === undefined) return
+      getApprovalCheckpointStore().appendDecisionReceipt({
+        policyVersion: 1,
+        decision: `Jev, ${label}`,
+        provider,
+        model,
+        inputHash: computeActionHash(request),
+        verdict: answers,
+        effect: answers,
+        sessionID,
+      })
+    },
     ...(permissionAssert === undefined ? {} : { permissionAssert }),
   }
 }
@@ -1716,6 +1732,7 @@ function observeWorkerEvent(event: V2SessionEvent): void {
       for (const failover of modelFailovers) failover.forget(sessionID)
       forgetMission(sessionID)
       reviewDue.forget(sessionID)
+      lastMessageOf.delete(sessionID)
       briefContext.forget(sessionID)
       uncheckedChange.forget(sessionID)
       return
@@ -1988,6 +2005,15 @@ export function createParentSessionLookup(
 }
 
 /** Tools only the conversation the user is in may use. */
+/** Last message each session acted in, for the questions asked when its turn ends. */
+const lastMessageOf = new Map<string, string>()
+
+/** Told to Zeus only while the user has decisions turned on. */
+const DECISIONS_NOTE =
+  'Decisions are on. For a small choice you would otherwise go back and forth on, ask `pantheon_jev_decide` ' +
+  'one short question (yes or no, a pick or a rating): it answers in about a second. It is advice, and you ' +
+  'decide. Not for what the user must choose or what a command can check. If it refuses, go on without it.'
+
 const ROOT_ONLY_TOOLS = ['subagent', 'question'] as const
 
 /** What a child is told in place of the `question` tool. */
@@ -2124,6 +2150,15 @@ async function registerV2SessionHooks(
   const prunerConfig = resolveContextPrunerConfig(context.options)
   reviewDue.setReviewer(resolveReviewer(context.options))
 
+  const jevRuntime = buildV2JevRuntime(host)
+  reviewDue.setAdvisor(
+    jevRuntime &&
+      createReviewAdvisor({
+        runtime: jevRuntime,
+        messageOf: (sessionID) => lastMessageOf.get(sessionID),
+      }),
+  )
+
   let registered = false
 
   await registerModelFailover(context, sessionCtx, lifecycle)
@@ -2158,7 +2193,13 @@ async function registerV2SessionHooks(
         // policy as a part. Junk entries are ignored; a non-array,
         // non-string system is left untouched. Never throws (fail-open).
         const ctx = event as
-          | { system?: unknown; messages?: unknown; model?: unknown; sessionID?: unknown }
+          | {
+              system?: unknown
+              messages?: unknown
+              model?: unknown
+              sessionID?: unknown
+              agent?: unknown
+            }
           | null
           | undefined
         if (ctx == null) return
@@ -2169,6 +2210,10 @@ async function registerV2SessionHooks(
           if (typeof ctx.system === 'string') ctx.system = normalized
           if (!hasPolicyMarker(normalized)) {
             normalized.push({ type: 'text', text: POLICY } satisfies SystemPart)
+          }
+          // Only when the user turned it on: a tool that always refuses is worth no words.
+          if (jevRuntime && ctx.agent === 'zeus' && decisionsAreOn()) {
+            normalized.push({ type: 'text', text: DECISIONS_NOTE } satisfies SystemPart)
           }
         }
         // Opt-in DCP: same engine as the compaction site, but per-request
@@ -2877,11 +2922,14 @@ async function registerV2ToolHooks(
         // Deliberately OUTSIDE the try/catch below: a read-only denial must keep
         // propagating to the host, not be swallowed as a scanner failure.
         await v2EnforcementGuard(input, output)
+        const { messageID } = (event ?? {}) as { messageID?: unknown }
+        if (typeof messageID === 'string') lastMessageOf.set(input.sessionID, messageID)
         if (
           normalizeDelegationAgent(agent) === 'zeus' &&
           (input.tool === 'shell' ||
             input.tool === 'edit' ||
             input.tool === 'write' ||
+            input.tool === 'patch' ||
             input.tool === 'hashline_edit' ||
             input.tool === 'ast_rewrite')
         ) {
