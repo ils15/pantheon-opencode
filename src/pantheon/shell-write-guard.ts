@@ -9,6 +9,7 @@
  * @module pantheon/shell-write-guard
  */
 
+import { tmpdir } from 'node:os'
 import { checkFileLease, type FileLeaseCheckResult, getFileLease } from './file-leases.ts'
 
 type TokenKind = 'word' | 'redir' | 'sep'
@@ -242,7 +243,7 @@ function resolveTemporary(target: string, names: ReadonlySet<string>): string {
   const variable = /^\$(?:\{(\w+)\}|(\w+))(?=\/|$)/.exec(target)
   const name = variable?.[1] ?? variable?.[2]
   if (variable === null || name === undefined || !names.has(name)) return target
-  return `/tmp/${name}${target.slice(variable[0].length)}`
+  return `${tmpdir()}/${name}${target.slice(variable[0].length)}`
 }
 
 function splitSegments(tokens: readonly ShellToken[]): ShellToken[][] {
