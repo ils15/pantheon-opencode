@@ -3,9 +3,9 @@ export const text = {
   en: {
     title: 'Pantheon',
     description:
-      'Pantheon is an OpenCode plugin that splits a coding request among eight agents with fixed roles, and shows you what each one is doing.',
+      'Pantheon is an OpenCode plugin: one agent does the work, seven specialists help when it pays, and you see what each one is doing.',
     headline: ['Ask once.', 'A team plans, builds and reviews.'],
-    lead: 'Pantheon is an OpenCode plugin. It splits your request among eight agents with fixed roles, and brings to you only what needs your decision.',
+    lead: 'Pantheon is an OpenCode plugin. One agent does the work, seven specialists come in when they help, and only what needs your decision reaches you.',
     start: 'Do your first task',
     how: 'See how it works',
     copy: 'Copy',
@@ -14,14 +14,18 @@ export const text = {
       'Pantheon dashboard in the terminal: requests waiting for you, two agents working, one of six steps done',
     pathTitle: 'The path of a request',
     pathLead:
-      'A clear, small change goes straight to the agent who builds it. A big one starts with a plan that you approve.',
+      'Almost everything stays with @zeus, who does the work. A big job can start with a plan that you approve.',
     path: [
-      ['You ask', '@zeus', 'reads the request and picks who does it. It never writes code.'],
+      [
+        'You ask',
+        '@zeus',
+        'reads the request and chooses the path. If one agent is enough, it does the work itself.',
+      ],
       ['Plan', '@athena', 'breaks a big job into steps with a check for each one.'],
       [
         'Build',
-        '@brontes, @aphrodite, @demeter',
-        'write the test first, then the code, up to four at a time.',
+        '@zeus',
+        'writes the change and its test. Large independent parts go to @brontes, @aphrodite and @demeter, up to four at a time.',
       ],
       ['Review', '@themis', 'reads the change and runs the tests. It cannot edit what it reviews.'],
     ],
@@ -34,7 +38,7 @@ export const text = {
     no: 'no',
     only: 'only',
     roles: {
-      zeus: 'Your requests, and who does each one',
+      zeus: 'Your requests: does the work, or calls who helps',
       athena: 'Plans and architecture',
       apollo: 'Finding things in the code',
       brontes: 'Server, terminal and infrastructure',
@@ -81,9 +85,9 @@ export const text = {
   pt: {
     title: 'Pantheon',
     description:
-      'O Pantheon é um plugin do OpenCode que divide um pedido de código entre oito agentes com papéis fixos e mostra o que cada um está fazendo.',
+      'O Pantheon é um plugin do OpenCode: um agente faz o trabalho, sete especialistas ajudam quando compensa, e você vê o que cada um está fazendo.',
     headline: ['Peça uma vez.', 'Uma equipe planeja, faz e revisa.'],
-    lead: 'O Pantheon é um plugin do OpenCode. Ele divide seu pedido entre oito agentes com papéis fixos e traz até você só o que precisa da sua decisão.',
+    lead: 'O Pantheon é um plugin do OpenCode. Um agente faz o trabalho, sete especialistas entram quando ajudam, e só chega até você o que precisa da sua decisão.',
     start: 'Faça sua primeira tarefa',
     how: 'Veja como funciona',
     copy: 'Copiar',
@@ -92,14 +96,18 @@ export const text = {
       'Painel do Pantheon no terminal: pedidos esperando você, dois agentes trabalhando, uma de seis etapas pronta',
     pathTitle: 'O caminho de um pedido',
     pathLead:
-      'Uma mudança pequena e clara vai direto para o agente que faz. Uma grande começa por um plano que você aprova.',
+      'Quase tudo fica com @zeus, que faz o trabalho. Um trabalho grande pode começar por um plano que você aprova.',
     path: [
-      ['Você pede', '@zeus', 'lê o pedido e escolhe quem faz. Ele nunca escreve código.'],
+      [
+        'Você pede',
+        '@zeus',
+        'lê o pedido e escolhe o caminho. Se um agente basta, ele mesmo faz o trabalho.',
+      ],
       ['Plano', '@athena', 'divide um trabalho grande em etapas, cada uma com sua conferência.'],
       [
         'Código',
-        '@brontes, @aphrodite, @demeter',
-        'escrevem o teste primeiro e depois o código, até quatro ao mesmo tempo.',
+        '@zeus',
+        'escreve a mudança e o teste dela. Partes grandes e independentes vão para @brontes, @aphrodite e @demeter, até quatro ao mesmo tempo.',
       ],
       ['Revisão', '@themis', 'lê a mudança e roda os testes. Ela não pode editar o que revisa.'],
     ],
@@ -112,7 +120,7 @@ export const text = {
     no: 'não',
     only: 'só',
     roles: {
-      zeus: 'Seus pedidos, e quem faz cada um',
+      zeus: 'Seus pedidos: faz o trabalho, ou chama quem ajuda',
       athena: 'Planos e arquitetura',
       apollo: 'Achar coisas no código',
       brontes: 'Servidor, terminal e infraestrutura',
