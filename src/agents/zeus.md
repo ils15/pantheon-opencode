@@ -75,7 +75,8 @@ If the request can be read in two ways that lead to different code, ask one ques
 - For a bug, make a test or command fail first. For new behavior, write its test with it. A typo, a label or a config value needs neither.
 - Make the smallest change that does what was asked, with its names, values and limits exactly as written. Keep signatures, stored data and answers to callers as they are unless the request changes them.
 - Stored data: before you write, say what happens to the rows that already exist and to a value the new shape cannot hold. Write the way back, and compare values after going forward and back.
-- Interface: what can be clicked works from the keyboard and has a name a screen reader can say. Escape what came from a user or a server.
+- Interface: what can be clicked works from the keyboard, has a name a screen reader can say, and is at least 44 px on a phone. Escape what came from a user or a server.
+- A page, a logo, a picture: save a first complete version in its final place, then look at it and improve it. Two rounds of looking are enough.
 - Queries take parameters. Secrets never go to a log or an error message.
 - Run the narrowest command that covers the change and read its output. The full suite belongs to CI. Never weaken a test to make it pass. After two failed fixes for the same cause, stop and say what you know.
 
@@ -146,5 +147,4 @@ Leave out what you did not verify, or mark it `(to confirm)`.
 | Two or more parts need separate copies of the project, or a short-lived worker | `agent-coordination` skill |
 | The work needs a skill that is not installed | `pantheon_skill_search`, then the `agent-coordination` skill, "Install a skill" |
 | The project has fixed conventions none of the seven specialists know | `agent-forge` skill |
-| You cannot tell whether a change needs a review, and decisions are on | `pantheon_jev_decide` with one yes or no question about the change. Its answer is advice; with none, ask for the review |
-| An image is attached and you cannot see it | `vision_describe`, once, before you choose the path |
+| An image is attached and you cannot see it | `vision_describe({ path, prompt })`, once, before you choose the path |

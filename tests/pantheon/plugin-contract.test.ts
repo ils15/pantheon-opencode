@@ -878,7 +878,7 @@ async function main(): Promise<void> {
         session: {
           get: async ({ sessionID }: { sessionID: string }) => ({
             sessionID,
-            model: { providerID: 'openai', modelID: 'gpt-4o' },
+            model: { providerID: 'openai', id: 'gpt-4o' },
           }),
           hook: async (name: string, handler: typeof nativePromptHandler) => {
             if (name === 'prompt') nativePromptHandler = handler
@@ -3125,7 +3125,7 @@ async function main(): Promise<void> {
     }
   })
 
-  test('the context hook replaces image parts with the V1 placeholder text', async () => {
+  test('a picture reaches the model that sees it, and the others learn how to have it described', async () => {
     let contextHandler: ((event: unknown) => void | Promise<void>) | undefined
     await plugin.setup(
       makeBaseContext({
@@ -3135,12 +3135,19 @@ async function main(): Promise<void> {
             return { dispose: async () => {} }
           },
         },
+        model: {
+          list: async () => [
+            { providerID: 'p', id: 'blind', capabilities: { input: ['text'] } },
+            { providerID: 'p', id: 'sees', capabilities: { input: ['text', 'image'] } },
+          ],
+        },
       }) as never,
     )
     assert.equal(typeof contextHandler, 'function')
 
-    const payload = {
+    const history = (model: unknown) => ({
       sessionID: 'ses-native-vision-history',
+      model,
       system: [],
       messages: [
         {
@@ -3158,15 +3165,24 @@ async function main(): Promise<void> {
           ],
         },
       ],
+    })
+    // The shape the host sends, a model it does not list, and no model at all:
+    // the host itself protects the ones it knows to be text-only.
+    for (const model of [
+      { providerID: 'p', id: 'sees' },
+      { providerID: 'p', id: 'new' },
+      undefined,
+    ]) {
+      const kept = history(model)
+      await contextHandler?.(kept)
+      assert.deepEqual(kept.messages, history(model).messages, JSON.stringify(model))
     }
+
+    const payload = history({ providerID: 'p', id: 'blind' })
     await contextHandler?.(payload)
     const content = (payload.messages[0]?.content ?? []) as Array<{ type: string; text?: string }>
     assert.equal(content[0]?.type, 'text', 'an image part must not reach a text-only provider')
-    assert.equal(
-      content[0]?.text,
-      'Image removed from the history before sending it to a text-only provider.',
-      'a text-only provider gets a placeholder in place of the image',
-    )
+    assert.match(content[0]?.text ?? '', /vision_describe\(\{ path/, 'it says how to see it')
     assert.equal(
       content[1]?.type,
       'text',
