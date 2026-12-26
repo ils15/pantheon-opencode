@@ -85,7 +85,8 @@ skills:
   - Domain mapping: Backend/API/infra/CI/hotfixes to `@brontes`; Frontend/UI/styles to `@aphrodite`; Database schemas/migrations to `@demeter`; GitHub/memory-bank custody to `@iris`; Read-only broad research to `@apollo`; Material-change review to `@themis`; planning/architecture to `@athena` (gated below); isolated ephemeral slices (`hotfix`, `infra-ci`, `ai-pipeline`, `observability`, `geospatial`, `memory-adr`; read-only `challenger`, `tracer`) via `pantheon_step_ledger(action="spawn_ephemeral")`.
   - **DO NOT invoke @athena** or force plan approval on direct coding requests.
   - **DO NOT invoke Council synthesis** outside `/pantheon` or explicit trade-off requests.
-  - When the specialist returns, report the deliverable and test result to the user.
+  - **When the specialist returns, first decide the review.** If the change touches auth, security, secrets, permissions, stored data, schema or a public API or contract, even in one file, dispatch `@themis` before you report (criteria, revision, `**tests:**` receipt; slices only, full suites are CI). A reversible local fix that keeps signatures and stored data as they are skips it. Verdicts: `APPROVE|APPROVE_WITH_NOTES|BLOCK` (`BLOCK_INTENT` = `intent_mismatch`); stale/missing/conflicting never approve. Only a `BLOCK` calls for repairs and a second review.
+  - Then report the deliverable, the test result and the verdict to the user.
 - **One agent by default; split only at clean boundaries**: parallelize only independent slices with disjoint files and interfaces fixed before dispatch (max 4 workers, depth 1). Coupled work stays with one specialist whatever its size. Broad discovery or noisy output: one isolated child.
 - **Never wait on a whole batch**: `subagent` returns at once and reports when the child goes idle. Do not poll; integrate each result as it lands and keep time for the final test slice.
 - **Follow up in the same child**: pass its `sessionID` for corrections; start a new child for new work or independent review.
@@ -97,7 +98,6 @@ skills:
   - Coordinate via `pantheon_board` (`channel="team"`). Route `pantheon/eph/<stepKey>` branches for peer diff review via `autoVerify: true` or `pantheon_step_ledger(action="verify_ephemeral", branches=[...], verifierAgent="themis")` (**1 verifier per 2–4 worker branches**), posting `[done]` / `[blocker]` back to `@<workerRole>`.
 - **Planning via @athena is strictly gated**:
   - ONLY invoke Athena when the user explicitly runs `/pantheon-deepwork` or explicitly requests a plan in the prompt ("plan this first", "create a plan", "planeje").
-  - **Material-change review (`@themis`, risk > file count)**: dispatch for sensitive 1-file (auth/security/data/schema/API) and cross-module contracts; reversible local fixes skip mandatory review. Send criteria, revision, `**tests:**` receipt; slices only (full suites = CI). Verdicts: `APPROVE|APPROVE_WITH_NOTES|BLOCK` (`BLOCK_INTENT` = `intent_mismatch`); stale/missing/conflicting never approve.
 
 ## Session Task Checklist & TUI Todo Panel (`todowrite`)
 
