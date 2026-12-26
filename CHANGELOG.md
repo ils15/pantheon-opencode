@@ -79,7 +79,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **tui** — the Desktop cockpit uses the same words: **Overview**, **Subagents**, **Steps**, **Messages**, **Documents**, **Settings**
 - **docs** — a new wiki, in English and Portuguese, with pictures of the real screens; it replaces the old guides
 - **docs** — the Desktop contract is described once, in Platforms, and the roadmap lists only what comes next
-- **deps** — js-yaml 5.6.1 and tsdown 0.23.11, and the last GitHub Action used by tag is pinned by commit
+- **deps** — js-yaml 5.6.1, tsdown 0.23.11 and Biome 2.6.12, and the last GitHub Action used by tag is pinned by commit
 
 ### Removed
 - **permissions** — the guard that kept `@zeus` from reading `src/`, `tests/` and `scripts/`: he now works on them
