@@ -21,6 +21,7 @@
  * --tasks-file runs the array of tasks a module exports, for scenarios kept out of this repo.
  * --diffs saves what each run changed.
  * --config adds a base OpenCode config, for a provider declared by hand.
+ * --decisions opencode-go-jev/jev-1.16 turns that decision model on for the arms with Pantheon.
  * Agents can read outside their sandbox. Keep this folder and its answers out of the
  * checkouts you compare: remove `bench/` and `tests/` from those copies first.
  * --price (US$ per million tokens) is needed when the host has no price for the
@@ -88,7 +89,11 @@ export function parseCompareArgs(argv) {
     else if (flag === '--rounds')
       options.rounds = number(value, flag, (n) => Number.isInteger(n) && n > 0)
     else if (flag === '--config') options.config = JSON.parse(readFileSync(value, 'utf8'))
-    else if (flag === '--set') {
+    else if (flag === '--decisions') {
+      const [provider, decisionModel] = value.split(/\/(.*)/)
+      if (!decisionModel) throw new Error('--decisions needs provider/model')
+      options.decisions = { provider, model: decisionModel }
+    } else if (flag === '--set') {
       if (!Object.hasOwn(SETS, value))
         throw new Error(`--set: "${value}" is not ${Object.keys(SETS).join(', ')}`)
       options.set = value
@@ -185,13 +190,28 @@ export function usageOf(database, root, price) {
   }
 }
 
-function configFor(arm, { model, config: base }, home) {
+function configFor(arm, { model, config: base, decisions }, home) {
   const folder = join(home, `config-${arm.name}`)
   mkdirSync(join(folder, 'opencode'), { recursive: true })
   writeFileSync(
     join(folder, 'opencode', 'opencode.json'),
     JSON.stringify({ ...base, model, small_model: model, plugins: arm.plugin ? [arm.plugin] : [] }),
   )
+  if (decisions && arm.plugin) {
+    mkdirSync(join(folder, 'pantheon'), { mode: 0o700 })
+    writeFileSync(
+      join(folder, 'pantheon', 'decision-router.json'),
+      JSON.stringify({
+        schema_version: 3,
+        enabled: true,
+        egress_consent: true,
+        enabled_candidates: [decisions],
+        routes: {},
+        selection: { mode: 'explicit', ...decisions },
+      }),
+      { mode: 0o600 },
+    )
+  }
   return folder
 }
 

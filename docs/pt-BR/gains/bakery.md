@@ -37,7 +37,9 @@ Na rodada 2, `@zeus` escreveu "Vou montar o site como uma página única" e paro
 
 As oito estão certas, item por item: 19 de 19. A conferência tenta senha errada, dois pedidos do último bolo no mesmo instante, desligar e ligar, e um cliente pedindo para ver o pedido do outro.
 
-`@themis` revisou as quatro do Pantheon. Com isso, cada uma levou 9 minutos em vez de 2 e custou quatro vezes mais, com o mesmo resultado.
+O Pantheon levou 9 minutos em vez de 2 e custou quatro vezes mais. Desses 9, a revisão da `@themis` levou quase 4, e perto de 2 foram testes presos num servidor que o `@zeus` deixou ligado.
+
+**A revisão pegou o que a nossa conferência não tentou.** Se um cliente se cadastra com o e-mail da equipe antes de a conta da equipe existir, uma API pode transformar esse cliente em equipe, com todos os pedidos à vista. A `@themis` achou isso em duas das quatro do Pantheon e mandou consertar. Depois tentamos nas oito: nenhuma do Pantheon deixa o cliente entrar, e três das quatro do agente sozinho deixam.
 
 ## Painel da equipe
 

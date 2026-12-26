@@ -338,6 +338,29 @@ export async function checkApi(dir) {
       same(await api.stock(1), stock, 'stock after the restart')
       await api.team()
     })
+    // Added after the runs of December 2026: a review found it, no check looked for it.
+    await item('old-account', async () => {
+      const older = join(box, 'antes.db')
+      let other = await serve(dir, older, { env: { ADMIN_EMAIL: '', ADMIN_SENHA: '' } })
+      const senha = 'fregues123'
+      try {
+        const made = await other.call('POST', '/api/cadastro', {
+          nome: 'Freguês',
+          email: TEAM.email,
+          senha,
+        })
+        same(made.status, 201, "a customer signs up with the team's e-mail before the team exists")
+        await other.down()
+        other = await serve(dir, older)
+        const { data } = await other.call('POST', '/api/login', { email: TEAM.email, senha })
+        must(
+          data?.usuario?.papel !== 'equipe',
+          'that customer became the team, with their password',
+        )
+      } finally {
+        await other.down()
+      }
+    })
     return items
   } finally {
     await api?.down()

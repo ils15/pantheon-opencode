@@ -12,12 +12,13 @@ What is being worked on and what comes next. What already shipped is in the [CHA
 
 ## Next, by gain
 
-1. **Always deliver.** In [everyday jobs](docs/gains/bakery.md), 3 of 24 runs ended with nothing in the project: two stayed in a temporary folder and one stopped at a promise. Write to the project early, go on when a turn ends without the work, and wait less for each look at a picture. [#648](https://github.com/ils15/pantheon-opencode/issues/648)
+1. **A lighter review that catches as much.** In [everyday jobs](docs/gains/bakery.md) the review took almost 4 of the 9 minutes of an API and half of its cost, and it also caught a customer who could become staff, a hole that three of four APIs made by one agent alone have. Three changes are ready and wait for a paid comparison. After them: let each agent think as much as its role asks. The effort written for each one does not reach the model on OpenCode 2.6. [#648](https://github.com/ils15/pantheon-opencode/issues/648)
 2. **Long work in large projects.** The paid tests stop at 32 files, and a small database migration still fails most of the time, with Pantheon or without it. Telling the agents what to look for [was not enough](docs/gains/measured.md#a-fix-that-did-not-go-in). Test hours of work, larger projects and work split in three or more parts, and get that migration right. [#648](https://github.com/ils15/pantheon-opencode/issues/648)
 3. **The real Desktop app.** The window was only tested against a simulated host. Test permissions, tabs, the table and opening an agent's conversation in OpenCode Desktop itself. [#605](https://github.com/ils15/pantheon-opencode/issues/605)
 4. **One record for the plan and its steps.** Today they are two, and they can disagree. [#604](https://github.com/ils15/pantheon-opencode/issues/604)
-5. **Screens.** A home screen that fits 50 columns, and opening a plan with the keyboard. [#605](https://github.com/ils15/pantheon-opencode/issues/605)
-6. **Smaller source files.** Split the largest modules by subject, starting with the terminal cockpit. It makes the code easier to maintain and changes nothing for users. [#643](https://github.com/ils15/pantheon-opencode/issues/643)
+5. **Tell the agents where the browser is.** In 16 runs with a screen, Pantheon spent 81 commands looking for one, and one agent alone 93. Find it once and say it. [#648](https://github.com/ils15/pantheon-opencode/issues/648)
+6. **Screens.** A home screen that fits 50 columns, and opening a plan with the keyboard. [#605](https://github.com/ils15/pantheon-opencode/issues/605)
+7. **Smaller source files.** Split the largest modules by subject, starting with the terminal cockpit. It makes the code easier to maintain and changes nothing for users. [#643](https://github.com/ils15/pantheon-opencode/issues/643)
 
 ## Also open
 
