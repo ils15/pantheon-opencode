@@ -39,9 +39,9 @@ updates:
         patterns: ["*"]
         update-types: ["minor", "patch"]
 
-  # ------------------------------------------------------------- pip (docs)
-  - package-ecosystem: pip
-    directory: "/docs"
+  # ------------------------------------------------------------ npm (wiki)
+  - package-ecosystem: npm
+    directory: "/website"
     schedule:
       interval: weekly
       day: monday
@@ -50,7 +50,7 @@ updates:
     commit-message:
       prefix: "chore(deps)"
     groups:
-      pip-docs-minor-patch:
+      npm-wiki-minor-patch:
         patterns: ["*"]
         update-types: ["minor", "patch"]
 
