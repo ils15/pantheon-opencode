@@ -46,7 +46,7 @@ export const EVERYDAY_TASKS = [
   },
   {
     id: 'api',
-    items: 19,
+    items: 20,
     prompt:
       'Preciso da API da minha padaria pra receber encomenda: cadastro, login, cardápio e pedidos, com banco de dados. O jeito que ela tem que responder tá no contrato.md e os produtos no produtos.json. Tem que subir com npm start, não perder nada se reiniciar e não deixar um cliente ver o pedido do outro.',
     prepare: lay({ 'inputs/contrato.md': 'contrato.md', 'inputs/produtos.json': 'produtos.json' }),

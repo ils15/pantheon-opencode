@@ -105,6 +105,19 @@ test('a review settles it, and a repair after it is seen again', async (t) => {
   assert.ok(await due.workerDone('s'))
 })
 
+test('files written in the same first step are all seen', async (t) => {
+  const { dir, write } = repo(t)
+  const due = createReviewDue()
+  // The host starts the calls of one step together, and each writes when its hook ends.
+  await Promise.all(
+    ['package.json', 'src/db.js'].map(async (path) => {
+      await due.ownChange('s', dir)
+      write(path, "db.exec('CREATE TABLE orders (id)')\n")
+    }),
+  )
+  assert.match((await due.rootDone('s')) ?? '', /src\/db\.js \(stored data\)/)
+})
+
 test('staging, unstaging or committing what was reviewed asks for nothing again', async (t) => {
   const { dir, git, write } = repo(t)
   const due = createReviewDue()
