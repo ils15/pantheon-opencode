@@ -9,6 +9,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import {
   existsSync,
   lstatSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -1504,6 +1505,48 @@ test('R-e the reproduction gate reports an unreadable ledger instead of failing 
       f.includes('.corrupt.'),
     )
     assert.equal(quarantined.length, 1)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('status shows open steps and the last finished ones, however many the ledger holds', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pantheon-step-status-'))
+  try {
+    mkdirSync(join(dir, '.pantheon', 'ledger'), { recursive: true })
+    const at = (minute: number): string =>
+      new Date(1_700_000_000_000 + minute * 60_000).toISOString()
+    const step = (stepKey: string, state: string, minute: number, dependsOn: string[] = []) => ({
+      stepKey,
+      objective: 'work '.repeat(20),
+      agent: 'brontes',
+      state,
+      mutatedFiles: ['src/a.ts'],
+      lastMutationAt: null,
+      lastVerifiedAt: null,
+      dependsOn,
+      updatedAt: at(minute),
+    })
+    const entries = [
+      step('waiting', 'pending', 0, ['done-499']),
+      ...Array.from({ length: 500 }, (_, i) => step(`done-${i}`, 'done', i + 1)),
+      step('dropped', 'cancelled', 2),
+    ]
+    writeFileSync(
+      join(dir, '.pantheon', 'ledger', 'step-ledger.json'),
+      JSON.stringify({ version: 1, steps: Object.fromEntries(entries.map((e) => [e.stepKey, e])) }),
+    )
+    const tool = createStepLedgerTool(dir)
+    const { output } = await tool.execute({ action: 'status' }, { directory: dir })
+    assert.ok(output.length < 8_000, `status took ${output.length} characters`)
+    const status = JSON.parse(output)
+    const keys = status.steps.map((entry: { stepKey: string }) => entry.stepKey)
+    assert.equal(keys.length, 11)
+    assert.ok(keys.includes('waiting') && keys.includes('done-499') && keys.includes('done-490'))
+    assert.deepEqual(status.older, { done: 490, cancelled: 1 })
+    assert.deepEqual(status.graph.ready, ['waiting'])
+    const one = await tool.execute({ action: 'status', stepKey: 'done-3' }, { directory: dir })
+    assert.equal(JSON.parse(one.output).step.stepKey, 'done-3')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
