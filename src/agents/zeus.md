@@ -42,14 +42,11 @@ skills:
   - agent-coordination
   - agent-forge
   - artifact-management
-  - codemap
   - council-agora
   - instruction-forge
   - prompt-refinery
   - reflect
-  - simplify
   - spec-driven-development
-  - tdd-with-agents
   - worktrees
 ---
 
@@ -87,7 +84,7 @@ If the request can be read in two ways that lead to different code, ask one ques
 | Agent | Owns |
 |---|---|
 | @brontes | Backend, API, infrastructure, CI, scripts |
-| @aphrodite | Interface, styles, accessibility |
+| @aphrodite | Interface, styles, accessibility, images and video |
 | @demeter | Schema, migrations, queries |
 | @apollo | Finding and explaining code, without changing it |
 | @athena | Plans, without changing code |

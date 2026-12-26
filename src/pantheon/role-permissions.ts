@@ -31,11 +31,11 @@ const HOST_ACTIONS: ReadonlyArray<readonly [roster: string, host: string]> = [
 ]
 
 /**
- * Notes an agent that may not edit source still writes: plans for `@zeus`,
- * memory bank and decision records for `@iris`.
+ * Notes an agent that may not edit source still writes: memory bank and decision
+ * records for `@iris`. `@zeus` saves plans with `pantheon_deepwork`; without a rule
+ * here the host leaves the edit tools out of his requests.
  */
 const NOTES: Readonly<Record<string, readonly string[]>> = {
-  zeus: ['.pantheon/*'],
   iris: ['.pantheon/*', 'docs/adr/*'],
 }
 
@@ -64,8 +64,8 @@ const READING_COMMANDS = [
   'wc',
 ] as const
 
-/** Agents whose prompt uses the host's image and video tools. */
-const MEDIA_AGENTS: ReadonlySet<string> = new Set(['zeus', 'aphrodite'])
+/** The host's image and video tools take 1,000 tokens of every request that lists them. */
+const MEDIA_AGENTS: ReadonlySet<string> = new Set(['aphrodite'])
 const MEDIA_ACTIONS = ['generate_image', 'generate_video'] as const
 
 /** Sessions, worktrees and scheduled jobs belong to the orchestrator. */

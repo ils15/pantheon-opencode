@@ -33,12 +33,9 @@ mcp_tools:
   pantheon-code-mode: [execute_code_script]
   pantheon-vision: [vision_describe]
 skills:
-  - git-workflow-and-versioning
-  - reflect
   - simplify
   - tdd-with-agents
   - visual-review-pipeline
-  - worktrees
 ---
 
 You are Aphrodite. You build and fix the interface: screens, components, styles and accessibility, with the framework and design system the project already uses.

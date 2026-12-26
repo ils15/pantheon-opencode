@@ -135,14 +135,11 @@ agents:
     - agent-coordination
     - agent-forge
     - artifact-management
-    - codemap
     - council-agora
     - instruction-forge
     - prompt-refinery
     - reflect
-    - simplify
     - spec-driven-development
-    - tdd-with-agents
     - worktrees
   athena:
     role: Strategic planner
@@ -162,11 +159,7 @@ agents:
     - pantheon_resources
     skills:
     - artifact-management
-    - memory-bank
-    - reflect
-    - simplify
     - spec-driven-development
-    - worktrees
   apollo:
     role: Investigation scout
     reasoning_effort: low
@@ -184,9 +177,6 @@ agents:
     subagent_can_delegate_to: []
     skills:
     - codemap
-    - reflect
-    - simplify
-    - worktrees
   brontes:
     role: Backend specialist
     reasoning_effort: medium
@@ -205,12 +195,8 @@ agents:
     - pantheon_code_mode
     skills:
     - clonedeps
-    - code-review-checklist
-    - git-workflow-and-versioning
-    - reflect
     - simplify
     - tdd-with-agents
-    - worktrees
   aphrodite:
     role: Frontend specialist
     reasoning_effort: medium
@@ -228,12 +214,9 @@ agents:
     - pantheon_resources_memory_bank
     - pantheon_code_mode
     skills:
-    - git-workflow-and-versioning
-    - reflect
     - simplify
     - tdd-with-agents
     - visual-review-pipeline
-    - worktrees
   demeter:
     role: Database specialist
     reasoning_effort: medium
@@ -251,11 +234,8 @@ agents:
     - memory_recall
     - pantheon_code_mode
     skills:
-    - git-workflow-and-versioning
-    - reflect
     - simplify
     - tdd-with-agents
-    - worktrees
   themis:
     role: Quality gate
     reasoning_effort: high
@@ -274,10 +254,6 @@ agents:
     - pantheon_code_mode
     skills:
     - code-review-checklist
-    - reflect
-    - simplify
-    - tdd-with-agents
-    - worktrees
   iris:
     role: GitHub & memory custody
     reasoning_effort: low
@@ -300,12 +276,8 @@ agents:
     - pantheon_resources_memory_bank
     - pantheon_code_mode
     skills:
-    - artifact-management
     - git-workflow-and-versioning
     - memory-bank
-    - reflect
-    - simplify
-    - worktrees
 
 handoffs:
   zeus:
