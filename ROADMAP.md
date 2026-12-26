@@ -2,24 +2,30 @@
 
 What is being worked on and what comes next. What already shipped is in the [CHANGELOG](CHANGELOG.md), supported hosts are in [Compatibility](docs/COMPATIBILITY.md), and packages are on the [releases page](https://github.com/ils15/pantheon-opencode/releases). No dates are promised here.
 
-## Now: 2.13
+## Released: 2.13
 
-- **New screens** in the terminal and in OpenCode Desktop, with what needs you at the top.
-- **Limits that hold:** how many subagents run at once, how deep they nest and which files each one owns are now checked in code.
-- **Less context, stricter roles:** each agent gets only the tools its role allows, and OpenCode refuses the rest.
-- **Documentation review:** pages match what the code does, with new pictures.
+- **`@zeus` does the work** and calls other agents only when they add something; `@themis` reviews what is risky.
+- **New screens** in the terminal and in OpenCode Desktop, with pause and stop, and what needs you at the top.
+- **Limits that hold:** how many agents run at once, which files each one owns and what each role may do are checked in code.
+- **Large projects:** the code map covers the whole project, and searching it does not freeze OpenCode.
+- **A new wiki** in English and Portuguese.
 
-## Next
+## Next, by gain
+
+1. **Long work in large projects.** The paid tests stop at 32 files, and a small database migration still failed in every setup we ran, with Pantheon or without it. Test hours of work, larger projects and work split in three or more parts, and get that migration right. [#648](https://github.com/ils15/pantheon-opencode/issues/648)
+2. **The real Desktop app.** The window was only tested against a simulated host. Test permissions, tabs, the table and opening an agent's conversation in OpenCode Desktop itself. [#605](https://github.com/ils15/pantheon-opencode/issues/605)
+3. **One record for the plan and its steps.** Today they are two, and they can disagree. [#604](https://github.com/ils15/pantheon-opencode/issues/604)
+4. **Screens.** A home screen that fits 50 columns, and opening a plan with the keyboard. [#605](https://github.com/ils15/pantheon-opencode/issues/605)
+5. **Smaller source files.** Split the largest modules by subject, starting with the terminal cockpit. It makes the code easier to maintain and changes nothing for users. [#643](https://github.com/ils15/pantheon-opencode/issues/643)
+
+## Also open
 
 | Theme | Issue |
 |---|---|
-| One record for the whole mission, with resume, pause and cancel | [#604](https://github.com/ils15/pantheon-opencode/issues/604) |
-| Evidence and dependencies required before a task counts as done | [#603](https://github.com/ils15/pantheon-opencode/issues/603) |
 | Show the model actually used, its cost and why something is blocked | [#588](https://github.com/ils15/pantheon-opencode/issues/588) |
 | Check model, provider and variant before delegating | [#583](https://github.com/ils15/pantheon-opencode/issues/583) |
 | Memory, checkpoints and task state without duplicate writes | [#586](https://github.com/ils15/pantheon-opencode/issues/586) |
-| Measure a team of agents against a single agent | [#606](https://github.com/ils15/pantheon-opencode/issues/606) |
-| Finish modernizing the terminal and Desktop screens | [#605](https://github.com/ils15/pantheon-opencode/issues/605) |
+| When to work directly, coordinate or plan in depth | [#587](https://github.com/ils15/pantheon-opencode/issues/587) |
 
 The reasoning behind the order is in [#608](https://github.com/ils15/pantheon-opencode/issues/608).
 
@@ -35,7 +41,7 @@ Each of these stays as it is until measurements say otherwise.
 ## Known gaps
 
 - The acceptance test against a real host (`PANTHEON_ACCEPTANCE_HOST=1`) is run by hand. CI runs the in-process mode.
-- The new Desktop window of 2.13 was tested against a simulated host, not yet in a real OpenCode Desktop.
+- The Desktop window was tested against a simulated host, not yet in a real OpenCode Desktop.
 - The npm `beta` and `next` tags are moved by hand when the registry refuses the automatic move.
 
 ## How a proposal gets in

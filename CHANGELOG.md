@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
-## [v2.13.0] - 2026-12-25
+## [v2.13.0] - 2026-12-26
 
 ### 🆕 What's New
 - **Zeus does the work** — other agents come in only when they add something: 36% cheaper per correct job in our test
