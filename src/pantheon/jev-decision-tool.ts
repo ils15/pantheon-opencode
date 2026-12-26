@@ -105,6 +105,46 @@ export interface V2JevDecisionRuntime {
   readonly listAgents?: () => Promise<unknown>
   /** Host permission kill-switch (`ctx.permission.assert`), when present. */
   readonly permissionAssert?: (input: Record<string, unknown>) => Promise<unknown>
+  /** Keeps a trace of each answer, for the cockpit. */
+  readonly record?: (trace: JevTrace) => void
+}
+
+/** One answered call, as the cockpit lists it. The question's text stays out. */
+export interface JevTrace {
+  readonly sessionID: string
+  /** What asked: `question`, a mode of the tool, or `review check`. */
+  readonly label: string
+  readonly provider: string
+  readonly model: string
+  readonly request: NativeDecisionRequest
+  /** The answers in a few words, such as `needs_review 90%`. */
+  readonly answers: string
+}
+
+function describeAnswers(response: unknown, request: NativeDecisionRequest): string {
+  const said = consumeJevDecisionResult(response, request).answers.map((answer) =>
+    answer.type === 'predicate'
+      ? `${answer.name} ${Math.round((answer.probability ?? 0) * 100)}%`
+      : `${answer.name} ${answer.choice ?? answer.score ?? answer.type}`,
+  )
+  return said.join(', ').slice(0, 200) || 'no answer'
+}
+
+let onCache: { at: number; on: boolean } | undefined
+
+/** Whether the user turned decisions on. Read from disk at most every few seconds. */
+export function decisionsAreOn(now = Date.now()): boolean {
+  if (onCache === undefined || now - onCache.at > 5_000 || now < onCache.at) {
+    let on = false
+    try {
+      const { enabled, egress_consent, selection } = readUserDecisionRouterConfig()
+      on = enabled && egress_consent && selection.mode !== 'local'
+    } catch {
+      // Unreadable settings: the tool says why when it is asked.
+    }
+    onCache = { at: now, on }
+  }
+  return onCache.on
 }
 
 /** Logical permission resource: no endpoint URL exists on the native route. */
@@ -251,7 +291,7 @@ export type GatedNativeJevFailure = Exclude<
 >
 
 /** The minimal runtime slice the gate chain needs. */
-export type GatedNativeJevRuntime = Pick<V2JevDecisionRuntime, 'decide'> & {
+export type GatedNativeJevRuntime = Pick<V2JevDecisionRuntime, 'decide' | 'record'> & {
   /** Host permission kill-switch (`ctx.permission.assert`), when present. */
   readonly permissionAssert?: (input: Record<string, unknown>) => Promise<unknown>
   /**
@@ -414,6 +454,8 @@ export async function runGatedNativeJevCall(params: {
   readonly prepare: (
     route: ResolvedNativeDecisionRoute,
   ) => JevDecisionPreparation | Promise<JevDecisionPreparation>
+  /** What asks, for the trace. */
+  readonly label?: string
   /** Longest wait for the answer; {@link JEV_TIMEOUT_MS} by default. */
   readonly timeoutMs?: number
 }): Promise<GatedNativeJevCallResult> {
@@ -575,6 +617,19 @@ export async function runGatedNativeJevCall(params: {
     const reconciliation = settle(ledger, response)
     if (reconciliation?.status !== 'reconciled') {
       return { ok: false, reasonCode: 'USAGE_UNRECONCILED' }
+    }
+
+    try {
+      params.runtime.record?.({
+        sessionID,
+        label: params.label ?? 'question',
+        provider: selection.selection.route.model.providerID,
+        model,
+        request: prepared.request,
+        answers: describeAnswers(response, prepared.request),
+      })
+    } catch {
+      // The trace is a convenience; the answer is paid for and valid.
     }
 
     return {
@@ -825,6 +880,7 @@ export async function runJevDecision(
     sessionID: context?.sessionID,
     messageID: context?.messageID,
     agent: caller,
+    label: typeof requested.mode === 'string' ? requested.mode : 'question',
     runtime,
     prepare: async (route) =>
       prebuilt !== undefined
