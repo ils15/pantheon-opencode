@@ -29480,7 +29480,8 @@ function evaluateReproductionGate(params) {
 
 // src/pantheon/review-due.ts
 import { execFile as execFile9 } from "node:child_process";
-import { readFileSync as readFileSync31 } from "node:fs";
+import { mkdtempSync, readFileSync as readFileSync31, rmSync as rmSync8, writeFileSync as writeFileSync14 } from "node:fs";
+import { tmpdir as tmpdir4 } from "node:os";
 import { join as join37 } from "node:path";
 
 // src/pantheon/shell-tree-watch.ts
@@ -29704,7 +29705,33 @@ async function changedSince(base, context = 0) {
     })
   );
 }
-function formatReviewDiff(files) {
+function readText(rootDir, path4) {
+  try {
+    const text3 = readFileSync31(join37(rootDir, path4), "utf8");
+    return text3.length > MAX_FILE_BYTES ? void 0 : text3;
+  } catch {
+    return void 0;
+  }
+}
+async function diffFrom(before, rootDir, path4) {
+  const dir = mkdtempSync(join37(tmpdir4(), "pantheon-review-"));
+  try {
+    const old = join37(dir, "before");
+    writeFileSync14(old, before, { mode: 384 });
+    return await new Promise((done) => {
+      execFile9(
+        "git",
+        ["diff", "--no-index", "--no-ext-diff", "--unified=6", "--", old, join37(rootDir, path4)],
+        { cwd: dir, timeout: GIT_TIMEOUT_MS, maxBuffer: MAX_DIFF_BYTES },
+        // Status 1 is how git says that the two differ.
+        (error, stdout) => done(error && error.code !== 1 ? void 0 : stdout)
+      );
+    });
+  } finally {
+    rmSync8(dir, { recursive: true, force: true });
+  }
+}
+function formatReviewDiff(files, again = false) {
   const due = new Set(filesDueForReview(files).map(({ path: path4 }) => path4));
   const ordered = [...files].sort((a, b) => Number(due.has(b.path)) - Number(due.has(a.path)));
   const left = [];
@@ -29717,7 +29744,7 @@ ${diff.replace(/^diff --git[\s\S]*?(?=^@@)/m, "").trimEnd()}
     else text3 += part;
   }
   return [
-    "[Pantheon] THE CHANGE, as a diff. Files that asked for this review come first.",
+    again ? "[Pantheon] THE REPAIR: what changed since your last look, as a diff. What you already read is not repeated." : "[Pantheon] THE CHANGE, as a diff. Files that asked for this review come first.",
     text3.trimEnd(),
     ...left.length > 0 ? [`Not shown, open them: ${left.join(", ")}`] : []
   ].join("\n");
@@ -29761,7 +29788,8 @@ function createReviewDue() {
       flags: [],
       state: "watching",
       notices: 0,
-      advised: false
+      advised: false,
+      seen: /* @__PURE__ */ new Map()
     };
     missions.set(rootID, mission);
     const oldest = missions.size > MAX_MISSIONS ? missions.keys().next().value : void 0;
@@ -29806,7 +29834,7 @@ function createReviewDue() {
     newRequest(rootID) {
       missions.delete(rootID);
     },
-    async delegated(rootID, agent, rootDir) {
+    async delegated(rootID, agent, rootDir, again = false) {
       const known = missions.get(rootID);
       if (agent === "themis") {
         if (!known?.base) return void 0;
@@ -29814,7 +29842,20 @@ function createReviewDue() {
         known.state = "settled";
         const base = await readBaseline(rootDir);
         if (base) known.base = base;
-        return changed.length > 0 ? formatReviewDiff(changed) : void 0;
+        const repair = again && changed.some(({ path: path4 }) => known.seen.has(path4));
+        const shown = repair ? await Promise.all(
+          changed.map(async (file) => {
+            const before = known.seen.get(file.path);
+            const since = before === void 0 ? void 0 : await diffFrom(before, rootDir, file.path);
+            return since ? { path: file.path, diff: since } : file;
+          })
+        ) : changed;
+        for (const { path: path4 } of changed) {
+          const text3 = readText(rootDir, path4);
+          if (text3 === void 0) known.seen.delete(path4);
+          else known.seen.set(path4, text3);
+        }
+        return changed.length > 0 ? formatReviewDiff(shown, repair) : void 0;
       }
       await watch(rootID, rootDir);
       return void 0;
@@ -30254,11 +30295,11 @@ function createV2ShellHooks(options = {}) {
 }
 
 // src/pantheon/shell-role-guard.ts
-import { tmpdir as tmpdir5 } from "node:os";
+import { tmpdir as tmpdir6 } from "node:os";
 import { isAbsolute as isAbsolute13, relative as relative11, resolve as resolve29, sep as sep14 } from "node:path";
 
 // src/pantheon/shell-write-guard.ts
-import { tmpdir as tmpdir4 } from "node:os";
+import { tmpdir as tmpdir5 } from "node:os";
 var REDIR_PREFIXES = ["1>>", "2>>", "&>>", "1>", "2>", "&>", ">>", ">|", "<>", ">"];
 var IGNORED_TARGETS = /* @__PURE__ */ new Set(["/dev/null", "nul"]);
 var SUBSHELL_RUNNERS = /* @__PURE__ */ new Set(["bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell", "cmd"]);
@@ -30439,7 +30480,7 @@ function resolveTemporary(target, names) {
   const variable = /^\$(?:\{(\w+)\}|(\w+))(?=\/|$)/.exec(target);
   const name = variable?.[1] ?? variable?.[2];
   if (variable === null || name === void 0 || !names.has(name)) return target;
-  return `${tmpdir4()}/${name}${target.slice(variable[0].length)}`;
+  return `${tmpdir5()}/${name}${target.slice(variable[0].length)}`;
 }
 function splitSegments(tokens2) {
   const segments = [];
@@ -30783,7 +30824,7 @@ function reviewCommandDenial(command) {
   return void 0;
 }
 function insideTemp(path4) {
-  return [tmpdir5(), "/tmp", "/var/tmp"].some((dir) => {
+  return [tmpdir6(), "/tmp", "/var/tmp"].some((dir) => {
     const rel = relative11(dir, path4);
     return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep14}`) && !isAbsolute13(rel);
   });
@@ -31253,8 +31294,8 @@ import {
   readdirSync as readdirSync11,
   readFileSync as readFileSync33,
   realpathSync as realpathSync15,
-  rmSync as rmSync8,
-  writeFileSync as writeFileSync14
+  rmSync as rmSync9,
+  writeFileSync as writeFileSync15
 } from "node:fs";
 import { homedir as homedir11 } from "node:os";
 import { join as join39, resolve as resolve31, sep as sep15 } from "node:path";
@@ -31724,7 +31765,7 @@ function createAgentForgeTool(fallbackDir, permission) {
             return jsonResult4({ ok: false, error: "agent_not_found", name });
           }
           await authorize(formatAgentPath(scope, agentsDir, `${name}.md`));
-          rmSync8(filePath, { force: true });
+          rmSync9(filePath, { force: true });
           return jsonResult4({ ok: true, removed: true, name });
         }
         if (action === "create") {
@@ -31789,7 +31830,7 @@ function createAgentForgeTool(fallbackDir, permission) {
             ...mcpCheck.mcpTools ? { mcpTools: mcpCheck.mcpTools } : {}
           });
           await authorize(formatAgentPath(scope, agentsDir, `${name}.md`));
-          writeFileSync14(filePath, markdown, {
+          writeFileSync15(filePath, markdown, {
             encoding: "utf8",
             flag: input.overwrite === true ? "w" : "wx"
           });
@@ -31817,7 +31858,7 @@ function createAgentForgeTool(fallbackDir, permission) {
 }
 
 // src/pantheon/ast-tools.ts
-import { readFileSync as readFileSync34, realpathSync as realpathSync16, writeFileSync as writeFileSync15 } from "node:fs";
+import { readFileSync as readFileSync34, realpathSync as realpathSync16, writeFileSync as writeFileSync16 } from "node:fs";
 import { extname as extname4, join as join41, relative as relative13 } from "node:path";
 
 // src/pantheon/source-files.ts
@@ -32330,7 +32371,7 @@ function createAstTools(fallbackDir, editPermission) {
           }
           updated += original.slice(cursor);
           if (!dryRun && updated !== original) {
-            writeFileSync15(f, updated, "utf8");
+            writeFileSync16(f, updated, "utf8");
           }
           if (updated !== original) filesModified.push(rel);
         }
@@ -32982,7 +33023,7 @@ import { homedir as homedir13 } from "node:os";
 import { join as join44 } from "node:path";
 
 // src/plugins/tui/src/model-pricing.ts
-import { existsSync as existsSync34, mkdirSync as mkdirSync22, readFileSync as readFileSync36, renameSync as renameSync10, writeFileSync as writeFileSync16 } from "node:fs";
+import { existsSync as existsSync34, mkdirSync as mkdirSync22, readFileSync as readFileSync36, renameSync as renameSync10, writeFileSync as writeFileSync17 } from "node:fs";
 import { homedir as homedir12 } from "node:os";
 import { dirname as dirname19, join as join43 } from "node:path";
 var MODELS_DEV_URL = "https://models.dev/api.json";
@@ -33138,7 +33179,7 @@ function writePricingCache(cachePath, catalog) {
   const temp = `${cachePath}.tmp-${process.pid}`;
   try {
     mkdirSync22(dirname19(cachePath), { recursive: true });
-    writeFileSync16(temp, `${JSON.stringify(catalog)}
+    writeFileSync17(temp, `${JSON.stringify(catalog)}
 `, "utf8");
     renameSync10(temp, cachePath);
     return true;
@@ -38999,7 +39040,12 @@ async function registerV2ToolHooks(context, subagentOrigins, lifecycle) {
           if (typeof call.sessionID === "string" && !/^ses_\w{8,}$/.test(call.sessionID)) {
             delete call.sessionID;
           }
-          const diff = await reviewDue.delegated(input.sessionID, target, activeHostWorkspaceDir ?? process.cwd()).catch(() => void 0);
+          const diff = await reviewDue.delegated(
+            input.sessionID,
+            target,
+            activeHostWorkspaceDir ?? process.cwd(),
+            typeof call.sessionID === "string" && call.sessionID !== ""
+          ).catch(() => void 0);
           if (typeof call.prompt === "string") {
             const request = typeof call.sessionID === "string" && call.sessionID !== "" ? void 0 : briefContext.forWorker(input.sessionID, target, call.prompt);
             call.prompt = [call.prompt, request, diff].filter(Boolean).join("\n\n");

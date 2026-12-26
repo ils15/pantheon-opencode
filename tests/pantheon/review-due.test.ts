@@ -105,6 +105,32 @@ test('a review settles it, and a repair after it is seen again', async (t) => {
   assert.ok(await due.workerDone('s'))
 })
 
+test('the same reviewer gets only the repair, another one gets the whole change', async (t) => {
+  const { dir, write } = repo(t)
+  const due = createReviewDue()
+  const lines = Array.from({ length: 60 }, (_, i) => `const line${i} = ${i}`)
+  await due.ownChange('s', dir)
+  write('src/login.js', lines.join('\n'))
+  const first = (await due.delegated('s', 'themis', dir)) ?? ''
+  assert.match(first, /THE CHANGE[\s\S]*\+const line0 = 0[\s\S]*\+const line59 = 59/)
+
+  await due.ownChange('s', dir)
+  write('src/login.js', lines.join('\n').replace('line30 = 30', 'line30 = -1'))
+  write('src/extra.js', 'const added = 1\n')
+  assert.ok(await due.rootDone('s'), 'the repair of a risky file is seen')
+  const repair = (await due.delegated('s', 'themis', dir, true)) ?? ''
+  assert.match(repair, /THE REPAIR[\s\S]*-const line30 = 30\n\+const line30 = -1/)
+  assert.match(repair, /\+const added = 1/, 'a file it never saw is shown whole')
+  assert.doesNotMatch(repair, /line0 = 0|line59|before|pantheon-review-/)
+
+  await due.ownChange('s', dir)
+  write('src/login.js', lines.join('\n').replace('line30 = 30', 'line30 = -2'))
+  assert.match(
+    (await due.delegated('s', 'themis', dir)) ?? '',
+    /THE CHANGE[\s\S]*\+const line0 = 0/,
+  )
+})
+
 test('files written in the same first step are all seen', async (t) => {
   const { dir, write } = repo(t)
   const due = createReviewDue()

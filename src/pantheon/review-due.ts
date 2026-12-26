@@ -9,7 +9,8 @@
  * starts again, so a repair or a later phase is seen too.
  *
  * The reviewer gets the diff with its brief, from here, so nobody has to copy it
- * or look for it.
+ * or look for it. When the same reviewer looks again after a repair, it gets only
+ * what changed since its last look.
  *
  * When no rule applies and the user turned decisions on, an advisor is asked once
  * per request (jev-review-check.ts). It can only add a review.
@@ -20,7 +21,8 @@
  */
 
 import { execFile } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { changedPaths, fileStamp, snapshot } from './shell-tree-watch.ts'
 
@@ -220,8 +222,41 @@ async function changedSince(base: Baseline, context = 0): Promise<ChangedFile[]>
   )
 }
 
+function readText(rootDir: string, path: string): string | undefined {
+  try {
+    const text = readFileSync(join(rootDir, path), 'utf8')
+    return text.length > MAX_FILE_BYTES ? undefined : text
+  } catch {
+    return undefined
+  }
+}
+
+/** The difference between a text seen before and the file as it is now. */
+async function diffFrom(
+  before: string,
+  rootDir: string,
+  path: string,
+): Promise<string | undefined> {
+  const dir = mkdtempSync(join(tmpdir(), 'pantheon-review-'))
+  try {
+    const old = join(dir, 'before')
+    writeFileSync(old, before, { mode: 0o600 })
+    return await new Promise((done) => {
+      execFile(
+        'git',
+        ['diff', '--no-index', '--no-ext-diff', '--unified=6', '--', old, join(rootDir, path)],
+        { cwd: dir, timeout: GIT_TIMEOUT_MS, maxBuffer: MAX_DIFF_BYTES },
+        // Status 1 is how git says that the two differ.
+        (error, stdout) => done(error && error.code !== 1 ? undefined : stdout),
+      )
+    })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
 /** What the reviewer reads: the files that asked for the review first, cut at a budget. */
-export function formatReviewDiff(files: readonly ChangedFile[]): string {
+export function formatReviewDiff(files: readonly ChangedFile[], again = false): string {
   const due = new Set(filesDueForReview(files).map(({ path }) => path))
   const ordered = [...files].sort((a, b) => Number(due.has(b.path)) - Number(due.has(a.path)))
   const left: string[] = []
@@ -232,7 +267,9 @@ export function formatReviewDiff(files: readonly ChangedFile[]): string {
     else text += part
   }
   return [
-    '[Pantheon] THE CHANGE, as a diff. Files that asked for this review come first.',
+    again
+      ? '[Pantheon] THE REPAIR: what changed since your last look, as a diff. What you already read is not repeated.'
+      : '[Pantheon] THE CHANGE, as a diff. Files that asked for this review come first.',
     text.trimEnd(),
     ...(left.length > 0 ? [`Not shown, open them: ${left.join(', ')}`] : []),
   ].join('\n')
@@ -287,6 +324,8 @@ interface Mission {
   notices: number
   /** The advisor answered for this request. */
   advised: boolean
+  /** The changed files as the reviewer last read them. */
+  seen: Map<string, string>
 }
 
 /** Whether a change no rule flagged still looks risky. */
@@ -299,8 +338,16 @@ export interface ReviewDue {
   setAdvisor(advisor: RiskAdvisor | undefined): void
   /** The user sent a message to this conversation: what came before is settled. */
   newRequest(rootID: string): void
-  /** The coordinator is about to start a worker. For the reviewer, answers the diff to read. */
-  delegated(rootID: string, agent: string, rootDir: string): Promise<string | undefined>
+  /**
+   * The coordinator is about to start a worker. For the reviewer, answers the diff to read;
+   * `again` means that the same reviewer goes on, so it gets only what changed since.
+   */
+  delegated(
+    rootID: string,
+    agent: string,
+    rootDir: string,
+    again?: boolean,
+  ): Promise<string | undefined>
   /** The coordinator is about to change files itself. */
   ownChange(rootID: string, rootDir: string): Promise<void>
   /** A worker is about to finish. Text for the coordinator, or `undefined`. */
@@ -333,6 +380,7 @@ export function createReviewDue(): ReviewDue {
       state: 'watching',
       notices: 0,
       advised: false,
+      seen: new Map(),
     }
     missions.set(rootID, mission)
     const oldest = missions.size > MAX_MISSIONS ? missions.keys().next().value : undefined
@@ -389,7 +437,7 @@ export function createReviewDue(): ReviewDue {
     newRequest(rootID) {
       missions.delete(rootID)
     },
-    async delegated(rootID, agent, rootDir) {
+    async delegated(rootID, agent, rootDir, again = false) {
       const known = missions.get(rootID)
       if (agent === 'themis') {
         if (!known?.base) return undefined
@@ -398,7 +446,23 @@ export function createReviewDue(): ReviewDue {
         known.state = 'settled'
         const base = await readBaseline(rootDir)
         if (base) known.base = base
-        return changed.length > 0 ? formatReviewDiff(changed) : undefined
+        const repair = again && changed.some(({ path }) => known.seen.has(path))
+        const shown = repair
+          ? await Promise.all(
+              changed.map(async (file) => {
+                const before = known.seen.get(file.path)
+                const since =
+                  before === undefined ? undefined : await diffFrom(before, rootDir, file.path)
+                return since ? { path: file.path, diff: since } : file
+              }),
+            )
+          : changed
+        for (const { path } of changed) {
+          const text = readText(rootDir, path)
+          if (text === undefined) known.seen.delete(path)
+          else known.seen.set(path, text)
+        }
+        return changed.length > 0 ? formatReviewDiff(shown, repair) : undefined
       }
       await watch(rootID, rootDir)
       return undefined
