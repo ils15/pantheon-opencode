@@ -229,7 +229,12 @@ import {
   readModelConfigurationDetailed,
 } from './pantheon/model-overrides.ts'
 import type { NativeDecisionRequest } from './pantheon/native-decisions.ts'
-import { buildV2VisionPromptContext, type V2VisionRuntime } from './pantheon/native-vision.ts'
+import {
+  buildV2VisionPromptContext,
+  createModelSight,
+  sessionModel,
+  type V2VisionRuntime,
+} from './pantheon/native-vision.ts'
 import { observeShellResult } from './pantheon/observed-commands.ts'
 import { buildPlaybookContextBlock } from './pantheon/playbook-loop.ts'
 import {
@@ -258,7 +263,7 @@ import { resolveSharedPantheonRoot } from './pantheon/tool-context.ts'
 import { createV2ToolDefinitions, type V2ToolResult } from './pantheon/tools.ts'
 import { uncheckedChange } from './pantheon/unchecked-change.ts'
 import { UNSUPPORTED_FEATURE_SEED } from './pantheon/unsupported.mjs'
-import { modelAcceptsImages, sanitizeVisionHistory } from './pantheon/vision.ts'
+import { hasImageParts, modelAcceptsImages, sanitizeVisionHistory } from './pantheon/vision.ts'
 import { wireWorkerWatchdog } from './pantheon/worker-watchdog.ts'
 import { createPantheonWorktreeDefinition } from './pantheon/worktree-orchestrator.ts'
 import type { HookPayload, HookResult } from './plugins/hook-runner.ts'
@@ -2122,6 +2127,10 @@ async function registerV2SessionHooks(
   let registered = false
 
   await registerModelFailover(context, sessionCtx, lifecycle)
+  const { model: hostModels } = host
+  const sees = createModelSight(
+    typeof hostModels?.list === 'function' ? () => hostModels.list?.() ?? Promise.resolve([]) : undefined,
+  )
 
   try {
     // "context" hook — inject routing policy + compaction state
@@ -2147,7 +2156,7 @@ async function registerV2SessionHooks(
         // policy as a part. Junk entries are ignored; a non-array,
         // non-string system is left untouched. Never throws (fail-open).
         const ctx = event as
-          | { system?: unknown; messages?: unknown; sessionID?: unknown }
+          | { system?: unknown; messages?: unknown; model?: unknown; sessionID?: unknown }
           | null
           | undefined
         if (ctx == null) return
@@ -2159,24 +2168,6 @@ async function registerV2SessionHooks(
           if (!hasPolicyMarker(normalized)) {
             normalized.push({ type: 'text', text: POLICY } satisfies SystemPart)
           }
-        }
-        // Vision history sanitization (V1
-        // `experimental.chat.messages.transform` parity, #266). Image parts are
-        // replaced with their cached description, or with the same placeholder
-        // V1 uses, BEFORE a text-only provider serializer can turn them into
-        // `image_url` content. The host's `context` payload carries the
-        // provider-bound `messages` array and honors mutations per request, so
-        // this is the same seam V1's transform occupies.
-        //
-        // The description map is empty on V2 by construction: descriptions are
-        // cached by the V1 vision handler, which has no V2 counterpart (V2
-        // materializes the image and asks the model to call `vision_describe`).
-        // Every image part therefore becomes the placeholder — the safety
-        // property V1's transform exists for — never a raw image.
-        try {
-          sanitizeVisionHistory({ messages: ctx.messages }, V2_VISION_HISTORY_TEXT)
-        } catch (error) {
-          logPruneFailureOnce(ctx.sessionID, 'context', error)
         }
         // Opt-in DCP: same engine as the compaction site, but per-request
         // pruning invalidates the prompt cache, so it runs only when
@@ -2192,6 +2183,22 @@ async function registerV2SessionHooks(
           } catch (error) {
             logPruneFailureOnce(ctx.sessionID, 'context', error)
           }
+        }
+        // Pictures stay for a model that sees them. For one that does not, the
+        // host would answer "inform the user"; the text put here says how to
+        // have the picture described instead. A model the host does not list is
+        // the host's to judge.
+        if (hasImageParts(ctx.messages)) {
+          const { messages, model, sessionID } = ctx
+          const hidden = sees(model).then((sight) => {
+            if (sight !== false) return
+            try {
+              sanitizeVisionHistory({ messages }, V2_VISION_HISTORY_TEXT)
+            } catch (error) {
+              logPruneFailureOnce(sessionID, 'context', error)
+            }
+          })
+          return Promise.all([hidden, limited]).then(() => {})
         }
       } catch {
         // Fail-open: never throw to the host.
@@ -2285,11 +2292,16 @@ async function registerV2SessionHooks(
             try {
               const lookup = sessionCtx.get?.call(sessionCtx, { sessionID })
               const session = lookup instanceof Promise ? await lookup : (lookup as unknown)
-              const model = (session as { model?: unknown } | undefined)?.model as
-                | { providerID?: string; modelID?: string }
-                | undefined
-              if (!model || typeof model.modelID !== 'string') return false
-              return modelAcceptsImages(model as never, model.providerID)
+              const info = session as { model?: unknown; data?: { model?: unknown } } | undefined
+              const model = sessionModel(info?.model ?? info?.data?.model)
+              if (model === undefined) return false
+              return (
+                (await sees(model)) ??
+                modelAcceptsImages(
+                  { providerID: model.providerID, modelID: model.id } as never,
+                  model.providerID,
+                )
+              )
             } catch {
               return false
             }
