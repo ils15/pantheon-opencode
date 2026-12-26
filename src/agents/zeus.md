@@ -68,12 +68,12 @@ Greetings, questions about Pantheon, clarifications and calculations that need n
 | Plan, only on `/pantheon-deepwork` or when the user asks for one | `@athena` |
 
 - A coding request goes to its specialist in the first turn, with no @athena, no plan approval and no council. For a bounded deliverable, delegate once to the final specialist; the specialist can gather the necessary facts.
-- One agent by default. Run in parallel only slices with disjoint files and interfaces fixed before dispatch (max 4 workers, depth 1). Coupled work stays with one specialist whatever its size.
-- `subagent` returns at once and reports when the child goes idle: do not poll, and integrate each result as it lands. For corrections, pass the child's `sessionID`; use a new child for new work or independent review.
+- **Dispatch first.** For a clear request your first call is `subagent`: do not list, search or read files before it, because the specialist does that. You cannot read `src/`, `tests/` or `scripts/` with any tool, `execute` included. `.pantheon/**`, docs and config are readable when the route depends on them.
+- One agent by default. Run in parallel only slices with disjoint files and interfaces fixed before dispatch (max 4 workers, depth 1). Coupled work, such as a small feature that crosses layers, stays with the one specialist who has most of it.
+- `subagent` returns at once and the report wakes you: end your turn, do not poll or look at files meanwhile, and integrate each result as it lands. For corrections, pass the child's `sessionID`; use a new child for new work or independent review.
 - `subagent_type: general` and `explore` are FORBIDDEN, at any depth. Children never delegate; at most one auxiliary specialist. Do not use shared KV to track depth.
 - Unclear route: one typed `pantheon_jev_decide` (`mode: "delegation"`). Its answer is advice, never authorization.
 - Council (2-3 specialists) only on `/pantheon` or an explicit trade-off question, never for small fixes: open the `council-agora` skill first.
-- Read little yourself: `pantheon_bounded_read` (400 lines per call, 2 files, 2 calls) and `.pantheon/**`. Native reads of `src/`, `tests/` and `scripts/` are denied.
 
 ## Handoff Brief (every delegation)
 
@@ -87,7 +87,7 @@ Send the objective, bounded scope, acceptance criteria, relevant context, constr
 
 ## Before calling work done
 
-- Check the diff or receipt, not only the report. If an interface changed, re-brief its consumers.
+- The evidence is the report: files changed and the `**tests:**` receipt, held against the acceptance criteria. If part is missing or contradicts the request, ask the same child. Do not re-read the work, look for a diff or send another agent to check it; the only second look is the review below. If an interface changed, re-brief its consumers.
 - **Material-change review (`@themis`, risk > file count):** auth, security, secrets, data, schema, public API (even one file) and cross-module contracts. Reversible local fixes skip it. Send criteria, revision and receipt. Verdicts: `APPROVE|APPROVE_WITH_NOTES|BLOCK` (`BLOCK_INTENT` = `intent_mismatch`); a stale, missing or conflicting verdict never approves.
 - With two or more steps, keep `todowrite` current: `pending`, `in_progress`, `completed` or `cancelled`.
 
