@@ -18,12 +18,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### 🆕 What's New
 - **A calmer cockpit** — terminal and Desktop open on what needs you, then on who is working and how far the steps are
 - **Limits that hold** — up to 4 workers at once, one owner per file, and an alert when a worker goes quiet
-- **Less context per request** — specialists get requests 18% to 49% smaller, and a file is read in one call
 - **Roles that hold** — `@zeus`, `@athena`, `@themis` and `@iris` cannot edit your source, and only the agent you talk to asks you
-- **One plain name** — the agents working together are the **Team**; what you saved under `swarm` still opens
+- **Pause and stop** — hold the team or stop everything from the cockpit, the Desktop or a request; changed files stay
+- **Less context per request** — specialists get requests 18% to 49% smaller, and a file is read in one call
 - **Done means proven** — a Deepwork task needs evidence and finished dependencies, and every goal needs a task
 
 ### Added
+- **delegation** — pause, resume and stop: `p` and `s` in the cockpit, buttons in the Desktop, and `*_mission` actions in the step ledger
+- **delegation** — cancel or hand over one step, and a journal of every pause, stop and change in `mission.json`
 - **delegation** — `PANTHEON_MAX_WORKERS` (default 4) and an optional `PANTHEON_MAX_MISSION_COST_USD` ceiling per conversation
 - **delegation** — a refused launch names who holds the slot or the files, and the step says why it waits in both cockpits
 - **config** — plugin option `read_tags` (`auto`, `always`, `off`) for the line refs that `hashline_edit` uses
@@ -40,6 +42,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **bench** — `bench/bin/context-cost.mjs` measures each agent's request on a real host, with no paid call
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — the Desktop settings speak plain words, and a button that saved something nothing read is gone
+- **tui** — each image profile shows the model that reads images, which is all it changes
 - **agents** — the host hides from each agent the tools its role denies; your own `permissions` still win
 - **agents** — `@iris` runs only `git`, `gh` and commands that read; `@themis` runs any check, but nothing that changes files or history
 - **deepwork** — no task starts with an open dependency or while a `done_when` goal has no task; plans from before 2.13 are exempt
@@ -64,6 +70,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **deps** — js-yaml 5.6.1 and tsdown 0.23.11, and the last GitHub Action used by tag is pinned by commit
 
 ### Removed
+- **config** — the Risk Filter (J1), per-type decision models, the local selector, command suggestions and their variables; see UPGRADING
 - **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 - **commands** — `/pantheon-focus` and the `goal_*` tools: use OpenCode's `/goal`; saved goals stay readable through the MCP server
 - **commands** — `/pantheon-model` and `pantheon_model`: use the Models tab, or `agents.<id>.model` in `opencode.json`
@@ -73,6 +80,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **delegation** — the unused background job board, its `.pantheon/board/state.json` file and the wait-cycle detector nothing fed
 
 ### Fixed
+- **delegation** — a step whose process died is marked interrupted and can start again, instead of staying in progress
+- **board** — the sender of a message comes from OpenCode, so an agent can no longer sign as another
+- **config** — a decision limit unused for over a month could never open a new month again
+- **tui** — What's New wraps between words, follows your language, and plan diagrams no longer show raw code
+- **tui** — the Desktop now lists your schedules; the list was always empty
 - **plugin** — the cleanup of old files could delete your own scripts in `.pantheon/code-mode/`; now only Pantheon's old copies go
 - **plugin** — moving old Python data could fail on a saved checkpoint and then delete that database, goals included; now it is read, and one that cannot be is kept
 - **commands** — `/pantheon-audit` could not find its quick scan on most installs; now the plugin gives its exact path
@@ -117,6 +129,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **pantheon** — `pantheon_step_ledger` `spawn_ephemeral` now declares and forwards `threadId`, `replyToSeq`, `goal`, and `workstream` (#637)
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 - **tui** — bumped `@opencode/plugin` to `2.6.7` (keeping `contract = "1.22"` and `capabilities = ["network", "server-rpc"]`, never `server-write`) (#636)
 - **docs** — synchronized 13 EN and pt-BR documentation files (`README.md`, `ROADMAP.md`, `QUICKSTART`, `PLATFORMS`, `SETTINGS`, `ARTIFACTS`, `OPENCODE-2.6-ALIGNMENT`, cookbooks) (#636)
 
@@ -170,6 +185,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **docs** — research reports on the decision and memory layers (pt-BR), a snapshot of 2.10.0
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 - **plugin** — Pantheon tools are grouped by namespace in the host catalog, so each agent's system prompt is about 2,300 characters shorter
 - **plugin** — Code Mode calls `tools.memory.store(...)` instead of `tools.memory_store(...)`; tool ids, permission rules and hooks stay the same
 - **plugin** — `todowrite` and `memory_search` show their signature up front, so using them no longer needs a `search` first
@@ -185,6 +203,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **memory** — `memory_search` skips Portuguese function words and matches short words exactly, so common words no longer flood the results
 
 ### Removed
+- **config** — the Risk Filter (J1), per-type decision models, the local selector, command suggestions and their variables; see UPGRADING
 - **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 - **plugin** — the goal loop (`options.goal_loop`, now ignored): nothing ever started it. Use OpenCode's `/goal <objective>`; the `goal_*` tools stay
 - **plugin** — the idle todo enforcer and `PANTHEON_TODO_ENFORCER`: OpenCode 2.x lacks the session methods it needed
@@ -231,6 +250,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **tui** — TUI cockpit: `o` opens the selected subagent, `w` the one waiting; PgUp/PgDn/Home/End scroll
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 - **ledger** — `merge_ephemeral` needs an approved review of the exact commit; `allowUnreviewed: true` skips it and is recorded
 - **ledger** — approval counts only as `<branch>: APPROVE` at the end of the review, any BLOCK wins, and only themis, athena, apollo or a read-only project agent can review
 - **commands** — `/pantheon-teamwork` now describes only what runs: plan, isolated workers, review per branch and reviewed merges
@@ -252,6 +274,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **agents** — `hermes` still works as a hidden alias and in saved models, ledger, strategy history and task rules; it is removed in 3.0
 
 ### Removed
+- **config** — the Risk Filter (J1), per-type decision models, the local selector, command suggestions and their variables; see UPGRADING
 - **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 - **pantheon** — 17 modules that nothing in the package ever called, among them best-of-N, tiered council and its `counselor` role, A2A, SWE-eval and route validation
 - **tui** — cockpit and About rows that existed only for those modules: best-of-n, counsel receipts, teamwork messages, A2A and SWE-eval
@@ -318,6 +341,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **docs** — add `docs/guides/hermes-integration.md`, `OPENCODE-2.6-ALIGNMENT.md` (EN/pt-BR), and Recipe 15 in cookbooks
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 - **gui** — replace legacy `gui.tsx` / `dist/gui-experimental.cjs` with CommonJS Psychoscript plugin under `src/plugins/tui/gui/`
 - **tui** — upgrade `@opentui/core` and `@opentui/solid` to `0.9.18` and remove hardcoded `200_000` context fallback
 
@@ -356,12 +382,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **docs** — document OpenCode `2.6.0` alignment in `docs/OPENCODE-2.6-ALIGNMENT.md` (EN and pt-BR) and add `scripts/host-acceptance-smoke.mjs`
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 - **tui** — bump `@opentui/core` and `@opentui/solid` to `0.9.18` and replace the hardcoded `200k` context fallback with an explicit unavailable state
 - **gui** — point `package.json` `./gui-experimental` export at `./src/plugins/tui/gui/plugin.toml` and convert `capture-gui-screenshots.mjs` to a paper-host validator
 - **code-mode** — make `PANTHEON_CODE_MODE_TIMEOUT` configurable (1–300 s, default 30 s) and remove obsolete `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS`
 - **release** — add OpenCode `2.6.0` boundary to `scripts/release-gates.mjs` and require the Psychoscript GUI files in the tarball payload
 
 ### Removed
+- **config** — the Risk Filter (J1), per-type decision models, the local selector, command suggestions and their variables; see UPGRADING
 - **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 - **gui** — remove legacy Electron/SolidJS GUI bundle (`src/plugins/tui/src/gui.tsx`, `tsdown.gui.config.ts`, `tsconfig.gui.json`, `dist/gui-experimental.cjs`)
 
@@ -405,6 +435,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **policy** — add policy decision gates (PR17)
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 - **commands** — contract the command registry, fix stale audits, and deprecate `pantheon-model`
 - **roadmap** — align the roadmap to v2.7.4 and record evidence-gated architecture decisions
 
@@ -426,6 +459,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [v2.7.3] - 2026-12-12
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 - **prompts** — rendered Zeus prompt measured via `generateAgentPrompt`: 31,932 bytes now vs 38,448 at v2.5.1, same method (T10)
 - **prompts** — the historical −19% cut figure was not reproduced same-method (cut commit: 38,448 → 31,524 bytes) and is not restated here (T10)
 - **packaging** — brand PNGs in `docs/assets/brand/` stay repo-docs-only: no runtime/TUI/GUI code loads them from the installed package (T05)
@@ -440,6 +476,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [v2.7.2] - 2026-12-12
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 - **docs** — Node support range corrected: 26.0–26.2 are outside the supported range; the floor is `>=26.3.0`
 - **docs** — `MEMORY.md` now documents both `goal_*` surfaces (native plugin tools and Persistence MCP), which share names but not signatures or stores
 - **mcp** — MCP docs now present the shipped Node bridge (`src/mcp/pantheon-mcp-server.mjs`) as the default runtime; the Python servers are legacy opt-in
@@ -473,10 +512,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **host** — the host probe records `appVersion`, `sessionKeys`, and whether `session.messages` is present
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 - **bench** — the version parser prefers the `opencode` version line and only falls back to the first version triplet
 - **optimize** — `scripts/optimize.mjs` no longer advertises the retired `pantheon-opencode optimize` CLI in its header
 
 ### Removed
+- **config** — the Risk Filter (J1), per-type decision models, the local selector, command suggestions and their variables; see UPGRADING
 - **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 - **install-guard** — removed the dead `hostGate` surface; the guard returns `hostVersion`, `reasons`, and the `host-version-unknown` marker
 
@@ -515,6 +558,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **cockpit** — step details show `hops=` and `tokens=`, rendering `tokens=unreported` when the host reports nothing; the headless snapshot carries hops only, per its S5-5 redaction contract
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 - **skills** — `roster.json` is the only authored source of skill grants; agent frontmatter and `src/routing.yml` `agents.<id>.skills` are generated from it
 - **skills** — `scripts/routing-skills.mjs` rewrites only the skills items inside each agent block, so presets, capabilities, and formatting survive byte for byte
 - **roster** — `build:roster` renders both projections, and `check:routing-skills` joins `check:generated` as a drift gate
@@ -540,6 +586,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **capabilities** — the reduction seed reports `goal-loop`: the Autonomy tab persists `maxContinuations`/cooldown but no runner in the tree reads them yet
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 - 💥 **migration** — nothing changes for end users beyond `opencode plugin update pantheon-opencode`
 - 💥 **migration** — `routing.yml` no longer accepts `auto_continue` or `background_job_board` (never read); delete both blocks from forks
 - 💥 **migration** — `pantheon.schema.json` is no longer shipped; read `plugin.json` and `src/routing.yml` instead
@@ -556,6 +605,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **plugin** — `board-transitions` now states the decision (the board is not a scheduler; recurring work belongs to the host) instead of implying a pending feature
 
 ### Removed
+- **config** — the Risk Filter (J1), per-type decision models, the local selector, command suggestions and their variables; see UPGRADING
 - **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 - **schema** — deleted `pantheon.schema.json` and dropped it from `package.json#files`
 - **prompts** — deleted `prompts/dynamic/agora-generated.txt` and `prompts/dynamic/orchestrate-generated.txt`
@@ -570,6 +620,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [v2.5.2] - 2026-12-10
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 - **instructions** — cut zeus prompt 19% and close delegation gaps
 
 ### Fixed
@@ -595,6 +648,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **roster** — added `schema_version: 2`, `suggested_model`, `scopes` (`write_scope`, `allowed_shell_patterns`), and read-only permission lint in `check:roster`
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 - 💥 **roster** — `roster.json` now requires `schema_version >= 2`, `suggested_model`, `scopes`, and `permission.execute: "deny"` on read-only agents (`apollo`, `athena`, `zeus`)
 - **skill-search** — async API with accurate scoring (short tokens match whole name segments only); Zeus resolves skill paths via `pantheon_skill_search`
 - **ephemeral-worker** — explicit `readOnly: true` is enforced (rejects mutating base agents, discards worktree mutations) and dynamic metadata moves after static prefix lines
@@ -625,6 +681,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **docs** — added bilingual Glossary (`docs/reference/glossary.md`, `pt-BR`), `Accessible Communication Policy` (`AGENTS.global.md`), `capture-gui-screenshots.mjs`, and `test-desktop-sandbox.sh`
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 - **ui** — unified accessible EN/pt-BR labels (`Docs & Plans`, `Team & Flow`, `Team Board`, `Runs & Subagents`, `Safety & Steps`, `Risk Filter (J1)`, `Smart Routing`) across TUI and Desktop
 - **tui** — Dispatch, tools/gate, version and Tasks rows in the sidebar are clickable; actionable items carry a `›`
 - **commands** — consolidated 16 commands to 12: folded `/pantheon-consolidate` into `/pantheon-optimize --consolidate` and retired `/pantheon-updates`, `/pantheon-whats-new`, and `/dispatch`
@@ -633,6 +692,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **docs** — rewrote `README.md` / `README.pt-BR.md` as product landing pages with comparison table and screenshots, and reorganized `mkdocs.yml` into a 10-stage progressive journey
 
 ### Removed
+- **config** — the Risk Filter (J1), per-type decision models, the local selector, command suggestions and their variables; see UPGRADING
 - **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 - **commands** — removed `/pantheon-consolidate`, `/pantheon-updates`, `/pantheon-whats-new` (`/whats-new`), and `/dispatch` (`/pantheon-dispatch`)
 
@@ -663,6 +723,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **guardrails** — `scripts/guardrails.mjs` and a `doctor` section covering hook reachability, stale locks, shared checkouts and ignore preconditions (#514)
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 - **deps** — refresh the TUI toolchain and regenerate both lockfiles (#502)
 - **ci** — `PR_MERGE_TOKEN` so merges trigger CI on main (#499)
 - **biome** — ignore `.pantheon/deepwork` so local lint stops scanning a gitignored runtime artefact, while tracked `.pantheon/**` files keep their coverage
@@ -725,6 +788,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Legacy Agent & Command Cleanup**: Purges obsolete V1 agents and `pantheon-settings.md` from config scopes and agent transforms.
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **node-engine** — lowered `MIN_SUPPORTED_NODE_VERSION` and `engines.node` from `26.4.0` to `26.3.0` across manifests, doctor, and docs.
 - **tui** — enabled `sidebar.blocks.todo` by default with modern single-glyph markers and completion counter.
@@ -745,6 +811,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Load-Time & TUI Compatibility Guards**: Fails loudly with remediation on sub-2.3.0 packages, host `<2.0`, or drifted TUI singletons.
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **install-guard** — added `assertSupportedPantheonInstall` and `MIN_SUPPORTED_HOST_VERSION` (`2.0.0`) checks at plugin startup.
 - **release** — added `Reconcile and assert npm dist-tags` gate in `.github/workflows/release.yml` to align `beta` and drop stale `next` tags.
@@ -774,6 +843,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **tui** — added `Goal -> Threads -> Workstreams`, ranked Attention Queue in `/pantheon-cockpit`, and `eph`/`swm` `/dispatch` labels.
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **roster** — consolidated 14→8 canonical agents (`zeus`, `athena`, `apollo`, `themis`, `hermes`, `aphrodite`, `demeter`, `iris`).
 - **step-runner** — added `validateStepFinishPayload`, `reuseSessionID` multi-turn reuse, and `forkStepContext` helper.
@@ -788,6 +860,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **In-App Data Purge & Native Sandbox**: Added confirmed TUI data purge in `/pantheon-settings` and plugin-only sandbox verification.
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **install** — retired `bin/pantheon-init.mjs`, `scripts/install/opencode.mjs`, `scripts/sync-tui.mjs`, `scripts/install-mcp.mjs`, and 21 CLI-installer helpers; simplified `postinstall.mjs`.
 - **tui** — updated `/pantheon-settings` Updates tab with two-step `Purge Pantheon data` (`purgeAllPantheonData`) and updated `doctor-state.ts`.
@@ -839,6 +914,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **tui** — `artifacts.tsx`, `mermaid-ascii.ts`, `legacy-audit.ts`: added `/pantheon-artifacts` Unicode Mermaid viewer, Sidebar/Home quick links, `Native Tools (30)`, and stale npm cache cleanup.
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **plugin** — `src/plugin.ts`, `tools.ts`, `delegation-enforce.ts`: registers all 30 native tools and 9 server commands, preserves `todowrite`/`todoread`, removes `/pantheon-settings` duplicate.
 - **agents** — `src/agents/roster.json`: updated all 14 canonical agents with permissions and prompts for `ast_search`, `pantheon_worktree`, `execute_step`, and `pantheon_review_verdict`.
@@ -846,6 +924,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **docs** — updated `README.md`, `README.pt-BR.md`, `ROADMAP.md`, `docs/`, and `wiki/` with complete v2.2.0 architecture, 30 tools, Cockpit guides, and live TUI screenshots.
 
 ### Removed
+- **config** — the Risk Filter (J1), per-type decision models, the local selector, command suggestions and their variables; see UPGRADING
 - **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 
 - **tui** — removed the placeholder `Quotas & Spend` (`Cotas & Gastos`) tab from `/pantheon-settings`.
@@ -873,6 +952,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Persistent TUI Update Announcement**: Shows `↑ vX.Y.Z` in Home footer and Sidebar header plus localized toast notifications.
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **tui** — `update-notice.ts`, `index.tsx`, `pantheon-settings.tsx`: hydrate cached update badges at boot, poll every 6h, and run `opencode plugin update` + reload.
 
@@ -883,6 +965,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Unified Model Override Naming**: Removed legacy `V2` prefixes from model-override, escalation, and what's-new APIs and messages.
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **pantheon** — `model-overrides.ts`, `model-command.ts`, `jev-escalation.ts`, `plugin.ts`: rename `applyModelOverride`, `applyModelOverrides`, `readModelConfiguration` and drop `V2` diagnostics.
 - **tui** — `whats-new.tsx`, `index.tsx`: rename `maybeShowWhatsNewV2` to `maybeShowWhatsNew`.
@@ -943,6 +1028,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **pantheon** — `src/pantheon/legacy-store-migration.mjs`: adds `scanLegacyArtifacts` and `cleanLegacyArtifacts` with scope confinement.
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **tui** — `update-status.ts`, `pantheon-settings.tsx`, `index.tsx`: channel-aware update check, `gates.scope` switcher, and Legacy & Drift panel.
 - **docs** — `README.md`, `README.pt-BR.md`, `bin/pantheon-init.mjs`: marks `npx pantheon-opencode init` deprecated in favor of `opencode plugin add`.
@@ -1075,6 +1163,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **skills** — added dynamic filesystem scanner for `.opencode/skills` and `.agents/skills` returning real path and scope.
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **tests (#444)** — enhanced `test-slice.mjs` with risk escalation triggers, validation scope reporting, and pending CI gate receipts.
 - **instructions (#444)** — updated `test-economy` and `test-slicing` with risk-based validation protocol, anti-panic rules, and CLI mandate.
@@ -1133,6 +1224,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **auto-permissions** — added `src/pantheon/auto-permissions.ts` with unconstrained test suite interception (`isUnconstrainedTestSuite`).
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **agents** — synchronized all 14 agent prompts from typed `src/agents/roster.json` manifest.
 - **instructions** — updated `test-economy.instructions.md` and `agent-return-format.instructions.md` to require observable test execution receipts.
@@ -1155,6 +1249,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **docs** — added `pt-BR/COMPATIBILITY.md`, expanded `pt-BR/INSTALLATION.md` with CLI flag matrix and flowchart, and expanded `cookbook.md` to 12 practical recipes in EN and PT-BR.
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **docs** — revised Quick Start in EN and PT-BR with accurate routing, Fast-Track vs Deepwork distinction, native question gate flow, and Mermaid execution lifecycle diagrams.
 
@@ -1178,6 +1275,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **wiki** — comprehensive GitHub Wiki mirror in `wiki/` (`Home.md`, `Agent-Matrix.md`, `Deepwork-Guide.md`, `Pantheon-Vision.md`, `FAQ.md`).
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **agents** — updated `@zeus`, `@athena`, and `prompt-refinery` to forbid dumping open questions into chat; required interactive `question` tool with marked `(Recomendado)` defaults.
 - **core** — renamed internal markers to `<!-- pantheon-policy -->` and `<!-- pantheon-visual-context -->`; cleaned up legacy V2 file names.
@@ -1199,6 +1299,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **tui** — Portuguese localization across tabs, rich system metadata in About tab, and formatted status badges (`< ativado >`, `< desativado >`).
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **agents** — updated Zeus rules in `src/agents/zeus.md` and prompts to forbid manual terminal commands and enforce project-isolated `.agents/skills/`.
 
@@ -1228,10 +1331,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **orchestration** — `buildPrefixCachedPrompt` aligning agent prompts with provider KV-cache prefix retention specifications.
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **agents** — distilled system prompts for Talos and Apollo stripping generic MCP governance to maximize fast-path throughput.
 
 ### Removed
+- **config** — the Risk Filter (J1), per-type decision models, the local selector, command suggestions and their variables; see UPGRADING
 - **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 
 - **cli** — remove obsolete V1 legacy wizard documentation and comments in `model-command.ts`.
@@ -1252,6 +1359,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Interactive Question Prompts**: Native question tool integration for prompt refinery disambiguation and plan approval gates.
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **tui** — align row labels and group titles across Decision, Autonomy, and J1 Safety in PT-BR and EN.
 - **planning** — decouple Athena plan into chat-friendly Executive Decision Contract and disk-based deep technical blueprint.
@@ -1291,6 +1401,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **routing** — permanent interactive target selector cycler row in the Decision tab across all modes.
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **council** — modernized Zeus council synthesis with Domain Authority matrix and Mermaid graph.
 - **planning** — modernized Athena strategic planning template with sub-10s test slicing.
@@ -1321,6 +1434,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **install** — decision-layer extras (J1/J3 shadow gates, specialist callers) ship pre-checked in the interactive setup.
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **routing** — the J1 escalation ladder: off / shadow / warn / enforce via `PANTHEON_J1_RISK_SCORE`, with `PANTHEON_J1_ENFORCE_THRESHOLD` (default 0.8).
 - **routing** — enforce denies a high-risk call with the HANDOFF CONTRACT: the agent presents the refused call for your manual decision; your approval mints a hash-pinned, TTL-bounded pass.
@@ -1336,6 +1452,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **OpenCode V1 contract (1.19.x)** — supported through this release, deprecated afterward: the next minor targets OpenCode 2.x only.
 
 ### Removed
+- **config** — the Risk Filter (J1), per-type decision models, the local selector, command suggestions and their variables; see UPGRADING
 - **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 
 - **The lexical skills prefilter** — replaced by the full-catalog offer (the filter dropped the exact skill the state described).
@@ -1377,6 +1494,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **routing** — Named-behavior overrides registered in routing.yml with pure loader and quarantine fallback.
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **agents** — Condensed Hermes, Zeus, and Apollo prompts by up to 70%, eliminating tutorial boilerplate and saving >8,000 tokens per turn.
 - **instructions** — Standardized all agent instructions and repository headers to English with zero-emoji enforcement.
@@ -1385,6 +1505,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **council** — Assertive synthesis protocol with Domain Authority precedence and JEV arbitration.
 
 ### Removed
+- **config** — the Risk Filter (J1), per-type decision models, the local selector, command suggestions and their variables; see UPGRADING
 - **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 
 - 💥 **host** — Removed OpenCode V1 runtime contract, shims, and legacy bridge per ADR-0014.
@@ -1409,6 +1530,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Pruning CLI**: Added --deepwork and --worktrees flags to scripts/prune.mjs with clean reporting.
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **agents** — Zeus prompt condensed to 73 lines with fast bypass and bounded read permissions.
 - **agents** — Themis, Apollo, Athena, Hermes, and Zeus instructions standardized to English.
@@ -1445,6 +1569,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **tests** — regression tests in tests/tui-prefs.test.mjs (12 tests) and unit tests in tests/pantheon/skill-search-tool.test.ts.
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **agents** — Apollo and Prometheus token compaction: removed 203 duplicated lines of Hermes backend code, saving 5,500 tokens per turn.
 - **agents** — pragmatism directive: injected safe diagnostic authorization across Zeus, Themis, and Apollo to end analysis paralysis.
@@ -1479,6 +1606,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **skills** — skill-search ranks lexical relevance before the canonical boost ('webapp-testing' buried 'contract-testing')
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **install** — a TTY `init` is banner → preview → ONE authorization; runtime config lives in `/pantheon-settings` or explicit flags
 
@@ -1496,6 +1626,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **tui** — settings gains a **TUI** tab: sidebar header lines/blocks, Context detail rows, gauge style (`both/bar/percent/off`), footer lines — durable storage, live on save
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **install** — the interactive wizard is removed: a TTY `init` is banner → preview → ONE authorization (default no); runtime config lives in `/pantheon-settings` or explicit flags
 
@@ -1530,6 +1663,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **tui** — Doctor section: install-version drift (H2), Node floor, overrides-file validation (K), decision-config health — file-derived checks only; process/network checks stay in `pantheon-opencode doctor`
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **tui** — the typecheck gate points at real files: the old includes referenced deleted V2 entries, so nothing had been type-checked since the rewrite; the settings modules typecheck under the repo's strict settings and update-notice's latent violations are fixed
 
@@ -1550,6 +1686,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **tui** — `/pantheon-settings` window (palette: `Pantheon: Settings`): keyboard-first toggles for the runtime gates, writing the global `pantheon-overrides.json` the installer and doctor consume
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **plugin** — one generation, canonical names: src/plugin.ts, decision-* modules, tui/server TUI, PANTHEON_* env vars
 - **installer** — the probe must confirm OpenCode 2.x before any write; the singular plugin key is legacy cleanup; version-gate tests speak the refusal contract
@@ -1560,6 +1699,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **vision** — temp-dir reconciliation: restart orphans in `pantheon-vision` become visible to the LRU disk cap again, and crash strays (`.tmp-<pid>`) are swept age-guarded
 
 ### Removed
+- **config** — the Risk Filter (J1), per-type decision models, the local selector, command suggestions and their variables; see UPGRADING
 - **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 
 - **plugin** — the OpenCode V1 contract (1.19.x hosts): V1 plugin, bridge, hooks, goal-loop lifecycle, tool-ceiling, presets application
@@ -1739,6 +1879,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **agents** — The zeus usage policy is measured, not decorative: `memory_store` takes durable, reusable facts only (session narration goes to a checkpoint or nowhere; per-project namespaces; update instead of duplicate), checkpoints fire at milestones only (never per turn, never re-saving an unchanged key), and vision runs one pass per image (zeus and aphrodite) — each vision call is real gateway spend. The contradictory store phrases that produced the narration excess are gone, pinned by `tests/agent-mcp-policy.test.mjs`.
 
@@ -1753,6 +1896,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [v1.6.3-beta.9] - 2026-11-04
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **agents** — The live scorecard now runs the full 13-specialist catalog (was a 5-agent sample); first full-catalog run: 6 exact hits, 2 domain-adjacent judgment calls, measured per agent.
 - **agents** — Zeus gains consolidated MCP call-timing rules: when to recall, when to store, when to checkpoint, when vision fires, and the escalation order (local selector -> Jev -> MCP last resort).
@@ -1797,6 +1943,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [v1.6.3-beta.2] - 2026-11-04
 
 ### Removed
+- **config** — the Risk Filter (J1), per-type decision models, the local selector, command suggestions and their variables; see UPGRADING
 - **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 
 - **routing** — The Console Jev **free variant** route (`opencode-console-jev-free` / `jev-1.13-free`) is removed from the matrix, the wizard, and the ledger: the free tier is rate-limited hard enough to 429 mid-work (field-measured), which is exactly the failure mode a decision route must not have. Existing configs selecting it degrade to skip with a fix hint pointing at the Zen-credited route (`OPENCODE_API_KEY`) or the TypeSafe direct route.
@@ -1830,6 +1977,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **install** — `--opencode-version v1` keeps its deprecation warning on this line; Pantheon 2.0 refuses it outright.
 
 ### Removed
+- **config** — the Risk Filter (J1), per-type decision models, the local selector, command suggestions and their variables; see UPGRADING
 - **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 
 - **tui** — The native `/quota` panel, the sidebar quota block, usage history, go-key diagnostics, and the `pantheon.quota` RPC; see the community replacement below.
@@ -1896,6 +2044,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **routing** — Jev refusals carry the sanitized error CLASS in a `detail` field (`TypeError`, `RangeError`, …): enough to tell a detached-call failure from a host-side data failure, while the message (which can carry paths or provider detail) never reaches the chat.
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **tui** — The native quota surface is removed: the `/quota` panel, the sidebar quota block, usage history, the go-key diagnostics, and the `pantheon.quota` RPC no longer ship. The recommended community plugin [`@slkiser/opencode-quota`](https://github.com/slkiser/opencode-quota) covers provider quota and usage (OpenCode 2.0.26+; an `npx` installer path exists for 1.x hosts) — see [Quota & usage](docs/tui-v2-quota-providers.md). `pantheon_cost` and the sidebar `Context` block are unaffected.
 - **routing** — The visible `&lt;!-- pantheon-decision-router:v1 … --&gt;` marker is no longer appended to the prompt: the host chat rendered the HTML comment to the user. The router keeps running (shadow observation, telemetry, budget, presets); measured evidence showed every prompt mutation was a no-op (F-24, F-08/F-09), so no behavioral routing is lost.
@@ -1912,6 +2063,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **install** — `init --decision-model typesafe-jev/jev-1.14.0` merges the TypeSafe provider entry additively into the user's `opencode.json`; only the sign-in remains.
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **agents** — Every agent frontmatter declares terminal permissions under `shell:` — the action a measured 2.2.5 host actually evaluates (canary-recorded evidence: a `shell` deny is enforced while `bash` falls through unruled).
 - **agents** — Deny intents keep a `bash:` twin; the former `bash:`-only keys never matched, which made specialists' terminal grants inconsistent.
@@ -1928,6 +2082,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **install** — The capability notice prints only under `--verbose`.
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **performance** — The in-process secret scan is gated to exfil-capable tools (shell, file writes, web); read-only tools skip it, unknown names stay scanned (fail-closed).
 - **agents** — Zeus must never ask the user to type terminal commands: terminal work dispatches to a bash-capable specialist.
@@ -1939,6 +2096,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **install** — Added `init --decision-model <provider>/<model> --decision-monthly-usd N --decision-per-decision-usd N` to activate the Jev decision route during installation (the same chain as `decision-router setup-model`; `--decision-no-consent` refuses consent), and the post-install next steps now include the optional decision-model path in English and Portuguese.
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **performance** — The per-tool-call secret scan and the per-dispatch delegation audit now run in-process (`v2-hook-engine.ts`): same patterns, masked trail, exit-code contract, fail-closed classifier, and `delegations.log` artifacts — without the former one `bash` child per tool call and two more per delegation (each also spawning `python3`). Post-write formatting spawns only when the tool call touched a formattable file.
 - **agents** — Specialist prompts carry two-tier verification (small bounded fix → change plus one targeted proof; material change → full discipline), replacing the unconditional TDD mandate in Hermes; Aphrodite and Talos gained the same tier note.
@@ -1952,6 +2112,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **install** — Added `decision-router doctor`: read-only diagnosis of the whole native decision route (config, consent, selection, budget admission, unresolved holds, best-effort host-catalog probe) printing the exact command to run for each failing gate.
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **agents** — Modernized the Zeus system prompt: pruned stale release-history sections, kept the operational guards, and granted `pantheon_jev_decide` in the agent permission frontmatter so new installs get the advisory tool without manual config edits.
 - **docs** — Documented ready-to-copy decision-provider examples (TypeSafe direct, OpenRouter-hosted Jev) with the catalog caveat that the flat `opencode models` list can omit decision-typed models.
@@ -1970,6 +2133,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **docs** — Documented the native gate chain, routes, and verification boundary in one reference (`docs/reference/native-decisions.md`) and indexed the decision-layer references in the docs nav; added a real-host canary assertion for the new tool's registration.
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **security** — Removed the direct-fetch decision-provider path entirely (runner, payload protocol, fetch-path usage verifier, per-turn provider cache): Pantheon owns no transport, and the only egress is the host's native layer behind the enabled/consent/budget/permission chain. The per-turn prompt hook stays local-only.
 - **security** — The budget ledger now treats a host-reported zero cost as a real zero (releasing the hold) while still freezing user/provider/model buckets when actual cost exceeds the reservation.
@@ -2000,6 +2166,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **docs** — The `local-decision-router` subpath is TypeScript source needing the host runtime or a transpiler; the published CLI uses the committed ESM bundle.
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **security** — Decision egress is fail-closed: a missing gate, cap, period, or credential means zero requests; V1 stays local-only.
 - **release** — `prepack` now runs the `check:decision-router` drift gate, so a stale ledger bundle cannot be packed or published.
@@ -2018,6 +2187,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [v1.6.2-beta.3] - 2026-10-29
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **install** — Direct `init` uses matching TTY/headless component defaults; Python runtime and prompt templates are opt-in, and `--yes` suppresses prompts without skipping preview or drift checks.
 - **install** — Runtime health checks verify SQLite FTS5 capability and fail when it is unavailable.
@@ -2041,6 +2213,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [v1.6.2-beta.1] - 2026-10-27
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **agents** — V2 compiles declared skills into per-agent allowlists; metadata, routing, and installed skills are checked for drift.
 - **memory** — Recall stays an explicit `memory_search` MCP call, session checkpoints are reserved for cross-session handoff, and native OpenCode compaction owns active-history summarization.
@@ -2049,6 +2224,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **install** — Existing native V2 permission arrays remain authoritative; legacy defaults are seeded only when no V2 array exists.
 
 ### Removed
+- **config** — the Risk Filter (J1), per-type decision models, the local selector, command suggestions and their variables; see UPGRADING
 - **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 
 - **plugin** — Removed ambient V2 memory injection and its debug environment variable; the legacy `memory_injection` option is ignored if preserved in an existing config.
@@ -2060,6 +2236,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **docs** — Corrected code-mode tool signatures and agent grants, polished 1.6.x docs with translations/evidence links, and fixed the docs-site entry point (#270).
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **plugin** — V2 wires the read guard and bridge and restores supported context, image-history, formatter, and delegation-audit behavior (#264–#267).
 - **plugin** — V2 reports host gaps `idle-todo-enforcer`, `todo-restore`, `tool-ceiling`, and `board-transitions` instead of claiming full parity.
@@ -2081,6 +2260,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Deprecated
 
 ### Removed
+- **config** — the Risk Filter (J1), per-type decision models, the local selector, command suggestions and their variables; see UPGRADING
 - **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 
 ## [v1.6.0] - 2026-10-22
@@ -2099,6 +2279,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - When the goal schema is absent, the goal tools return the exact migration command.
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - V2 installs no longer duplicate global and project instruction context, reducing the first-request payload.
 - Memory entries are capped at 64 KiB, can expire via `ttl_seconds`, and `memory_search` returns typed errors when the store is unreadable.
@@ -2112,6 +2295,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 **Upgrade required:** `npm install -g pantheon-opencode@beta && pantheon-opencode update` — see [UPGRADING.md](docs/UPGRADING.md).
 
 ### Removed
+- **config** — the Risk Filter (J1), per-type decision models, the local selector, command suggestions and their variables; see UPGRADING
 - **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 
 - Twelve Persistence KV and context-management tools are unregistered; checkpoints and manual goals remain.
@@ -2622,6 +2806,9 @@ Pre-release history (1.6.0-beta.*) is archived in [docs/internal/changelog-prere
 
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **CI fail-closed:** `ci.yml` no longer falls back from `npm ci` to
   `npm install`, and pytest/audit failures are no longer swallowed. The
@@ -2670,6 +2857,9 @@ Pre-release history (1.6.0-beta.*) is archived in [docs/internal/changelog-prere
 ## [1.5.0] - 2026-09-01 (candidate)
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **MCP flat map:** the installer and config migration keep MCP servers as the
   named top-level map — the `mcp.servers` wrapper is rejected by OpenCode
@@ -2692,6 +2882,9 @@ Pre-release history (1.6.0-beta.*) is archived in [docs/internal/changelog-prere
 ## [v1.4.3] - 2026-09-03
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - Synchronized the 1.4.3 release version across `package.json`,
   `package-lock.json`, `plugin.json`, `pyproject.toml`, and the TUI package.
@@ -2699,10 +2892,16 @@ Pre-release history (1.6.0-beta.*) is archived in [docs/internal/changelog-prere
 ## [v1.4.2] - 2026-08-27
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 - Synchronized release metadata across project manifests.
 ## [1.4.1] - 2026-08-26 (candidate)
 
 ### Changed
+- **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
+- **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
+- **tui** — each image profile shows the model that reads images, which is all it changes
 
 - **Delegation output:** removed the legacy delegate echo path. Terminal visibility now uses the board, list/read tools, file-only audit logs, and TUI toasts; chat transcript delivery remains disabled.
 - **Model inheritance:** child sessions no longer receive a hardcoded `model` or `small_model`. Only an explicitly active routing profile (or an explicit delegate model) supplies an override; otherwise OpenCode inherits the parent model.

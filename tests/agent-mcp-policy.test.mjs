@@ -54,8 +54,8 @@ test('no agent instructs always-on memory or persistence usage', () => {
 const MCP_GOVERNANCE_BLOCK = [
   '## MCP governance (identical ladder, grant-aware)',
   '',
-  '- Escalation order: session context first; the local selector answers free;',
-  '  one typed `pantheon_jev_decide` question when genuinely ambiguous (Zeus',
+  '- Escalation order: session context first; then one typed',
+  '  `pantheon_jev_decide` question when genuinely ambiguous (Zeus',
   '  dispatches; a returned label is an advisory, never authorization); a',
   '  native MCP call is the LAST resort for state the session cannot',
   '  reconstruct.',

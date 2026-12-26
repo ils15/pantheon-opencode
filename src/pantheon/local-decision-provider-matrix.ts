@@ -15,21 +15,6 @@ import type { BudgetProvider } from './local-decision-budget.ts'
 export type DecisionProviderId = 'openrouter-jev' | 'opencode-go-jev' | 'opencode-console-jev'
 
 /**
- * `providers.<id>.discovery.format` values the OpenCode 2.6 host accepts for
- * custom providers. The host performs gateway discovery and publishes the
- * resulting models through its catalog (`ctx.model.list()`); Pantheon never
- * fetches a provider discovery endpoint itself. Documented for presets/custom
- * providers in `docs/reference/native-decisions.md`.
- */
-export const ACCEPTED_PROVIDER_DISCOVERY_FORMATS = Object.freeze([
-  'openai',
-  'openrouter',
-  'litellm',
-] as const)
-
-export type ProviderDiscoveryFormat = (typeof ACCEPTED_PROVIDER_DISCOVERY_FORMATS)[number]
-
-/**
  * Single provider matrix. Model and accounting IDs come from the canonical
  * config so the route resolver and the ledger can never drift silently.
  */

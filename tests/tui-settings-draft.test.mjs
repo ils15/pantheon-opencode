@@ -140,15 +140,15 @@ describe('applyDraft (injected writers; the disk never runs in tests)', () => {
 
 describe('setOverrideState (the cycler save path keeps toggle semantics)', () => {
   it('writes an explicit disable and removes it on explicit enable', () => {
-    const disabled = setOverrideState({}, 'gate-j1-risk-gate', 'disabled')
-    assert.equal(isBehaviorDisabled(disabled, 'gate-j1-risk-gate'), true)
-    const enabled = setOverrideState(disabled, 'gate-j1-risk-gate', 'enabled')
-    assert.equal('gate-j1-risk-gate' in enabled, false)
+    const disabled = setOverrideState({}, 'gate-context-pruner', 'disabled')
+    assert.equal(isBehaviorDisabled(disabled, 'gate-context-pruner'), true)
+    const enabled = setOverrideState(disabled, 'gate-context-pruner', 'enabled')
+    assert.equal('gate-context-pruner' in enabled, false)
   })
 
   it('a no-op target returns the SAME object (no write, no churn)', () => {
-    const disabled = setOverrideState({}, 'gate-j1-risk-gate', 'disabled')
-    assert.equal(setOverrideState(disabled, 'gate-j1-risk-gate', 'disabled'), disabled)
+    const disabled = setOverrideState({}, 'gate-context-pruner', 'disabled')
+    assert.equal(setOverrideState(disabled, 'gate-context-pruner', 'disabled'), disabled)
   })
 
   it('a replace entry survives disable and is restored on enable', () => {
@@ -179,19 +179,6 @@ describe('autonomy tab (budgets)', () => {
     const monthly = rows.find((r) => r.id === 'autonomy.budget.monthly')
     assert.equal(monthly.value, '$5')
     assert.ok(monthly.cycle?.includes('$10'))
-  })
-
-  it('the gradient rows document the decision ladder without cyclers', async () => {
-    const { buildAutonomyTab } = await import('../src/plugins/tui/src/autonomy-state.ts')
-    const rows = buildAutonomyTab({
-      budgets: { monthlyUsd: 5, perDecisionUsd: 0.1 },
-    }).groups.at(-1).rows
-    assert.equal(rows.length, 3)
-    for (const row of rows)
-      assert.equal(row.cycle, undefined, 'the gradient is documented, not enforced here')
-    assert.ok(rows.some((r) => r.name === 'Decide solo' || r.name === 'Decisão solo'))
-    assert.ok(rows.some((r) => r.name === 'Jev decides' || r.name === 'Decisão Jev'))
-    assert.ok(rows.some((r) => r.name === 'Human decides' || r.name === 'Aprovação humana'))
   })
 
   it('parseUsd accepts the cycle cells and rejects junk', async () => {

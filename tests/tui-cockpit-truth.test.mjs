@@ -31,6 +31,8 @@ test('a project with no recorded steps counts zero, whatever events and subagent
     pending: 0,
     blocked: 0,
     rolledBack: 0,
+    interrupted: 0,
+    total: 0,
   })
 })
 
@@ -71,17 +73,6 @@ test('a cockpit opened in a worktree reads the ledger kept in the main checkout'
   } finally {
     rmSync(base, { recursive: true, force: true })
   }
-})
-
-test('built TUI: the safety line claims protection only when the gate blocks', async () => {
-  const { resolveGateStatus } = await import('../src/plugins/tui/dist/tui.js')
-  const line = (value) => resolveGateStatus(value ? { PANTHEON_J1_RISK_SCORE: value } : {})
-  assert.equal(line(), '○ Safety: off')
-  assert.equal(line('warn'), line('shadow'))
-  assert.doesNotMatch(line('shadow'), /✓/)
-  assert.match(line('enforce'), /^✓/)
-  const overridden = resolveGateStatus({ PANTHEON_J1_RISK_SCORE: 'enforce' }, false, true)
-  assert.equal(overridden, '○ Safety: off', 'the settings override turns the gate off')
 })
 
 test('the selection follows its row when the list is re-sorted, and never falls off the end', () => {

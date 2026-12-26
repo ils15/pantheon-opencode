@@ -30,11 +30,16 @@ import { handleMouseClick, stopMouseEvent } from './mouse-click'
 import { resolveLanguage } from './settings-i18n'
 import { resolveThemeIsLight } from './sidebar-width'
 import { tuiPrefs } from './tui-prefs'
-import { readChangelogForBundle, resolveRunningVersion } from './whats-new-highlights.ts'
+import {
+  readChangelogForBundle,
+  resolveRunningVersion,
+  whatsNewTitle,
+} from './whats-new-highlights.ts'
 import { openWhatsNew, type WhatsNewViewData, wrapWhatsNewLine } from './whats-new-open.ts'
 import { defaultWhatsNewStatePath } from './whats-new-state.ts'
 
-const WHATS_NEW_WIDTH = 72
+/** What fits inside the host's large dialog, 88 columns with this window's frame. */
+const WHATS_NEW_WIDTH = 80
 
 export function whatsNewWidthForColumns(columns: number | undefined): number {
   if (typeof columns !== 'number' || !Number.isFinite(columns)) return WHATS_NEW_WIDTH
@@ -108,7 +113,7 @@ export function WhatsNewContent(props: {
             </text>
           </box>
           <text attributes={1} fg={props.fg} wrapMode="none">
-            {props.data.title}
+            {whatsNewTitle(props.data.version, isPt())}
           </text>
         </box>
         <box
@@ -131,9 +136,13 @@ export function WhatsNewContent(props: {
       <box flexDirection="column" minHeight={8}>
         <For each={rows()}>
           {(line: string) => {
-            const isBullet = line.startsWith('• ')
+            const isBullet = /^(?:•| ) /.test(line)
             return (
-              <text fg={isBullet ? props.fg : props.muted} {...(isBullet ? { attributes: 1 } : {})}>
+              <text
+                fg={isBullet ? props.fg : props.muted}
+                {...(isBullet ? { attributes: 1 } : {})}
+                wrapMode="word"
+              >
                 {line}
               </text>
             )

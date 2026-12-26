@@ -46,7 +46,7 @@ When confronting architectural crossroads, technology evaluations, or security t
 - **Recorded dissent:** Zeus judges and does not participate; when the synthesis contradicts an
   evidenced position, the dissent is written to the board with its `#seq` and reason, never silently.
 - **JEV multi-criteria decision:** if trade-offs balance competing requirements equally,
-  Zeus invokes `pantheon_jev_decide` (or the local decision matrix) to rank candidates
+  Zeus invokes `pantheon_jev_decide` to rank candidates
   deterministically in one tool call.
 - **Council metric:** each synthesis states whether the rebuttal changed any position; a council
   where nothing moved came from verification, not deliberation, and that class of question is

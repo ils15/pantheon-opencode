@@ -13,15 +13,15 @@ You stay in charge of every decision and every merge.
 flowchart LR
     U["You"] --> Z["Zeus<br/>orchestrator"]
     Z -->|"delegates"| S["7 specialists + ephemeral<br/>brontes · aphrodite · demeter · themis …"]
-    Z -->|"ambiguous route"| J["Jev decision router<br/>typed · budgeted · reversible"]
+    Z -->|"ambiguous route"| J["Decision model<br/>optional · within your limit"]
     J -->|"orders · ranks · verifies"| S
     S -->|"last resort"| M["Native MCP<br/>memory · persistence · vision<br/>code-mode · resources"]
-    Z --> G["J1 risk gate<br/>off / shadow / warn / enforce"]
-    G -->|"high risk"| H["Human approval"]
+    Z --> G["Your permissions<br/>allow / ask / deny"]
+    G -->|"ask"| H["Human approval"]
 ```
 
-**The escalation ladder every agent follows**: session context first → free local
-selector → one typed Jev decision when genuinely ambiguous → native MCP call only as
+**The escalation ladder every agent follows**: session context first → one typed
+decision when genuinely ambiguous → native MCP call only as
 the last resort for state the session cannot reconstruct.
 
 ```mermaid

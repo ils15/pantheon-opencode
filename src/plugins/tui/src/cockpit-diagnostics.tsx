@@ -27,7 +27,7 @@ export function CockpitDiagnostics(props: {
 }): JSX.Element {
   const { ui, lang, snapshot, innerWidth, selectedRow, showDetail } = props
   const isPt = () => lang() === 'pt-BR'
-  const { muted, text: fg, error: errFg, warning: warnFg, sym } = ui
+  const { muted, text: fg, error: errFg } = ui
   const auditPending = () =>
     (snapshot().audit?.approvals.checkpoints ?? []).filter((c) => c.status === 'pending')
   const auditHistory = () =>
@@ -67,46 +67,6 @@ export function CockpitDiagnostics(props: {
               )
             }}
           </For>
-        </Show>
-      </box>
-
-      {/* J-Series Telemetry (bounded .pantheon/logs/j-telemetry.jsonl) */}
-      <box marginTop={1} flexDirection="column">
-        <text fg={fg()} attributes={1}>
-          {isPt() ? 'TELEMETRIA J-SERIES (J1/J3/J4)' : 'J-SERIES TELEMETRY (J1/J3/J4)'}
-        </text>
-        <For each={['J1', 'J3', 'J4'] as const}>
-          {(ptKey) => {
-            const ptData = () => snapshot().flightdeck.jTelemetry?.points[ptKey]
-            const hits = () => {
-              const d = ptData()
-              return d && snapshot().flightdeck.jTelemetry?.state === 'ok' ? String(d.hits) : '—'
-            }
-            const blocks = () => {
-              const d = ptData()
-              return d && snapshot().flightdeck.jTelemetry?.state === 'ok' ? String(d.blocks) : '—'
-            }
-            const latency = () => {
-              const ms = ptData()?.avgLatencyMs
-              return typeof ms === 'number' ? `${ms.toFixed(1)}ms` : '—'
-            }
-            const cost = () => {
-              const usd = ptData()?.totalCostUsd
-              return typeof usd === 'number' ? `$${usd.toFixed(4)}` : '—'
-            }
-            return (
-              <text fg={muted()}>
-                {`  ${ptKey}  hits=${hits()}  blocks=${blocks()}  latency=${latency()}  cost=${cost()}`}
-              </text>
-            )
-          }}
-        </For>
-        <Show when={(snapshot().flightdeck.jTelemetry?.corruptLines ?? 0) > 0}>
-          <text fg={warnFg()}>
-            {isPt()
-              ? `  ${sym('⚠', '!')} linhas corrompidas ignoradas: ${snapshot().flightdeck.jTelemetry?.corruptLines ?? 0}`
-              : `  ${sym('⚠', '!')} corrupt lines skipped: ${snapshot().flightdeck.jTelemetry?.corruptLines ?? 0}`}
-          </text>
         </Show>
       </box>
 

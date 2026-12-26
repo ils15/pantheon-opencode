@@ -7,7 +7,6 @@
       "!dist",
       "!scripts/decision-router-budget.mjs",
       "!scripts/decision-router-budget-gates.mjs",
-      "!scripts/decision-router-egress.mjs",
       "!tests/integration",
       "!.mypy_cache",
       "!.pytest_cache",

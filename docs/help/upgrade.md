@@ -23,6 +23,8 @@ Your plans, memory and settings stay as they are.
 | `@zeus` or `@iris` editing your code | Refused. Ask `@brontes`, or [allow it](../concepts/limits.md). |
 | Marking a step as done without proof | Refused. See [Steps and proof](../concepts/steps.md). |
 | Several agents asking at once | Only the one you talk to asks. |
+| Risk Filter (J1) and its variables | OpenCode's `permissions`. See [Limits](../concepts/limits.md). |
+| Smart Routing, with one model for each kind of decision | One model, in **Decisions**. |
 
 Everything, with the rarer cases, is in the [upgrade guide](../UPGRADING.md).
 

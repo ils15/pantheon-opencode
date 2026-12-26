@@ -23,6 +23,8 @@ Seus planos, memória e ajustes continuam como estão.
 | `@zeus` ou `@iris` editando seu código | Recusado. Peça a `@brontes`, ou [libere](../concepts/limits.md). |
 | Marcar uma etapa como pronta sem prova | Recusado. Veja [Etapas e provas](../concepts/steps.md). |
 | Vários agentes perguntando ao mesmo tempo | Só pergunta aquele com quem você fala. |
+| Filtro de Risco (J1) e suas variáveis | As `permissions` do OpenCode. Veja [Limites](../concepts/limits.md). |
+| Roteamento Inteligente, com um modelo por tipo de decisão | Um modelo só, em **Decisões**. |
 
 Tudo, com os casos mais raros, está no [guia de atualização](../../UPGRADING.pt-BR.md).
 

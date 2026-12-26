@@ -108,6 +108,8 @@ function glyphForState(state) {
   if (value === 'in_progress') return '◐'
   if (value === 'blocked') return '✗'
   if (value === 'rolled_back') return '↺'
+  if (value === 'interrupted') return '◌'
+  if (value === 'cancelled') return '–'
   if (value === 'pending') return '○'
   return '·'
 }
@@ -117,7 +119,7 @@ function toneForState(state) {
   if (value === 'done') return 'status-success'
   if (value === 'in_progress') return 'accent'
   if (value === 'blocked') return 'status-danger'
-  if (value === 'rolled_back') return 'status-warning'
+  if (value === 'rolled_back' || value === 'interrupted') return 'status-warning'
   return 'text-weak'
 }
 
@@ -129,16 +131,20 @@ function countSteps(steps) {
     blocked: 0,
     pending: 0,
     rolledBack: 0,
+    interrupted: 0,
     other: 0,
   }
   for (const step of objectItems(steps)) {
-    counts.total += 1
     const state = asText(safeGet(step, 'state'), '')
+    // Called off by the user: neither done nor still to do.
+    if (state === 'cancelled') continue
+    counts.total += 1
     if (state === 'done') counts.done += 1
     else if (state === 'in_progress') counts.inProgress += 1
     else if (state === 'blocked') counts.blocked += 1
     else if (state === 'pending') counts.pending += 1
     else if (state === 'rolled_back') counts.rolledBack += 1
+    else if (state === 'interrupted') counts.interrupted += 1
     else counts.other += 1
   }
   return counts

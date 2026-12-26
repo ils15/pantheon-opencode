@@ -187,7 +187,12 @@ export interface WorkerStalledEventPayload {
 export interface WorkerRefusedEventPayload {
   readonly agent: string
   readonly missionID: string
-  readonly code: 'worker_limit' | 'worker_depth' | 'worker_cost_limit' | 'owned_files_taken'
+  readonly code:
+    | 'mission_paused'
+    | 'worker_limit'
+    | 'worker_depth'
+    | 'worker_cost_limit'
+    | 'owned_files_taken'
   readonly message: string
   readonly stepKey?: string
   readonly timestamp: number

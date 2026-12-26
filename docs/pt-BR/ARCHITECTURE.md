@@ -69,8 +69,8 @@ O plugin é registrado sob a chave plural `plugins` (via
 `src/plugin/index.js` é compilado a partir de `src/plugin.ts` e registra as
 ferramentas nativas em TypeScript (`src/pantheon/`), dispensando runtime Python:
 
-- **Edição, custo e roteamento:** `hashline_edit`, `pantheon_cost`
-  e `pantheon_local_decision` (somente Zeus).
+- **Edição, custo e roteamento:** `hashline_edit` e
+  `pantheon_cost`.
 - **Memória FTS5 e checkpoints (`native-memory-tools.ts`, compartilhado
   entre worktrees Git):** `memory_store`, `memory_recall`, `memory_search`,
   `memory_forget`, `memory_stats`, `context_save` e `context_get`.
@@ -116,7 +116,7 @@ O Pantheon não distribui instalador e não faz geração em runtime: o pacote �
 - A migração única de legados inspeciona os diretórios de configuração e remove sobras do Pantheon que consegue identificar: entrada singular `plugin`, entradas MCP Python antigas, diretórios copiados da TUI e arquivos copiados de agentes/comandos/skills da instalação por cópia aposentada. Ela nunca escreve agentes, skills ou entradas MCP.
 - Entradas de plugins e MCPs de terceiros são estritamente preservadas e nunca convertidas.
 
-O pacote expõe o plugin como a exportação importável `pantheon-opencode/plugin`; o subcaminho `pantheon-opencode/local-decision-router` é a fonte TypeScript do roteador de decisões. Não há exportação de ponte e não há segundo contrato: o plugin opera de forma independente com degradação graciosa.
+O pacote expõe o plugin como a exportação importável `pantheon-opencode/plugin`. Não há exportação de ponte e não há segundo contrato: o plugin opera de forma independente com degradação graciosa.
 
 ---
 

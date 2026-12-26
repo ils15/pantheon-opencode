@@ -50,7 +50,6 @@ of repeating it.
 
 | Topic | Page |
 |---|---|
-| Local decision router (per-turn advisory selector) | [Local Decision Router](reference/local-decision-router.md) |
 | Native Jev Decisions tool and gate chain | [Native Decisions](reference/native-decisions.md) |
 | Offline protocol for evaluating agent routing and task complexity | [Offline Evaluation](reference/offline-evaluation.md) |
 | Performance costs and tuning knobs | [Performance](reference/performance.md) |

@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1103.2 348" width="1103.2" height="348" role="img" aria-label="Pantheon: documents" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="16" xml:space="preserve">
 <rect width="100%" height="100%" rx="10" fill="#0a0a0a"/>
 <rect x="14" y="34" width="19.2" height="20" fill="#080808"/>
-<rect x="33.2" y="34" width="144" height="20" fill="#a896ff"/>
-<rect x="177.2" y="34" width="892.8" height="20" fill="#080808"/>
+<rect x="33.2" y="34" width="115.2" height="20" fill="#a896ff"/>
+<rect x="148.4" y="34" width="921.6" height="20" fill="#080808"/>
 <rect x="14" y="74" width="19.2" height="20" fill="#080808"/>
 <rect x="33.2" y="74" width="86.4" height="20" fill="#262626"/>
 <rect x="119.6" y="74" width="940.8" height="20" fill="#080808"/>
@@ -223,8 +223,8 @@
 <path d="M1017.2 124H1022" stroke="#808080" stroke-width="1.2"/>
 <path d="M1022 124H1026.8" stroke="#808080" stroke-width="1.2"/>
 <path d="M1026.8 124H1031.6" stroke="#808080" stroke-width="1.2"/>
-<text x="42.8" y="48.8" fill="#0b1020" textLength="124.8" lengthAdjust="spacingAndGlyphs" font-weight="700">DOCS &amp; PLANOS</text>
-<text x="186.8" y="48.8" fill="#ffffff" textLength="316.8" lengthAdjust="spacingAndGlyphs" font-weight="700">Planos, Relatórios &amp; Decisões (3)</text>
+<text x="42.8" y="48.8" fill="#0b1020" textLength="96" lengthAdjust="spacingAndGlyphs" font-weight="700">DOCUMENTOS</text>
+<text x="158" y="48.8" fill="#ffffff" textLength="316.8" lengthAdjust="spacingAndGlyphs" font-weight="700">Planos, Relatórios &amp; Decisões (3)</text>
 <text x="686" y="48.8" fill="#808080" textLength="115.2" lengthAdjust="spacingAndGlyphs">[ m: Modal ]</text>
 <text x="810.8" y="48.8" fill="#808080" textLength="144" lengthAdjust="spacingAndGlyphs">[ ↻ Atualizar ]</text>
 <text x="964.4" y="48.8" fill="#808080" textLength="105.6" lengthAdjust="spacingAndGlyphs">[ Esc / Q ]</text>

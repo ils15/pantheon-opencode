@@ -9,15 +9,18 @@
 | Aba | Para quê |
 |---|---|
 | **Portões** | Ligar ou desligar conferências e skills, em todos os projetos ou só neste. |
-| **Roteamento Inteligente** | Um ajudante opcional que decide quando um pedido é ambíguo. Usa chamadas pagas e tem orçamento. |
+| **Decisões** | Um modelo opcional que os agentes consultam quando há dúvida entre opções. Faz chamadas pagas, dentro do seu limite. |
 | **Modelos** | O modelo de cada agente e o que olha imagens. |
 | **Visual (TUI)** | Idioma, espaçamento, o que aparece na barra lateral. |
-| **Autonomia** | Limites de gasto do Roteamento Inteligente e os trabalhos agendados, só para leitura. |
-| **Filtro de Risco (J1)** | Mostra se o filtro está ligado. Você liga com uma [variável](../reference/environment.md). |
+| **Autonomia** | Quanto esse modelo pode gastar, por mês e por consulta, e os trabalhos agendados, só para leitura. |
 | **Atualizações** | Procura versão nova e limpa arquivos antigos. |
 | **Novidades** | O que mudou em cada versão. |
 | **Diagnóstico** | Diz se falta algo ou se algo está errado na instalação. |
 | **Sobre** | Versão, ferramentas e comandos. |
+
+## Ligar o modelo de decisão
+
+Ele vem desligado. Escolha um modelo em **Decisões** e salve. O limite começa em US$ 5 por mês e US$ 0,10 por consulta; mude em **Autonomia**. Quando o limite do mês acaba, o assistente para até o mês seguinte.
 
 ## Trocar o idioma
 

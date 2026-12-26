@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { buildAutonomyTab } from '../src/plugins/tui/src/autonomy-state.ts'
 import { buildDecisionTab } from '../src/plugins/tui/src/decision-router-state.ts'
-import { buildJ1Tab } from '../src/plugins/tui/src/j1-gate-status.ts'
 import {
   buildAboutTab,
   buildChangelogTab,
@@ -58,9 +57,8 @@ describe('TUI settings i18n resolution', () => {
 
   it('translates known entries using t helper', async () => {
     const { I18N } = await import('../src/plugins/tui/src/settings-i18n.ts')
-    assert.equal(t(I18N.tabs.decision, 'pt-BR'), 'Decisão (Jev)')
-    assert.equal(t(I18N.tabs.decision, 'en'), 'Decision (Jev)')
-    assert.equal(t(I18N.tabs.safety, 'pt-BR'), 'Filtro de Risco (J1) — status')
+    assert.equal(t(I18N.autonomy.notScheduled, 'pt-BR'), 'não está rodando')
+    assert.equal(t(I18N.autonomy.notScheduled, 'en'), 'not running')
   })
 })
 
@@ -84,17 +82,9 @@ describe('Bilingual settings tabs rendering', () => {
     )
     assert.equal(tabPt.title, 'Decisão')
     const rows = tabPt.groups.flatMap((g) => g.rows)
-    const routerRow = rows.find((r) => r.id === 'decision.enabled')
-    assert.equal(routerRow.name, 'Assistente Jev')
-    assert.match(routerRow.note, /tempo real/)
-
-    const targetRow = rows.find((r) => r.id === 'decision.selection.target')
-    assert.ok(targetRow !== undefined, 'decision target is permanently visible in v2.0.1')
-    assert.equal(targetRow.name, 'Modelo de Decisão')
-    assert.match(targetRow.note, /ciclar seleciona modelo remoto/)
-
-    const consentRow = rows.find((r) => r.id === 'decision.consent')
-    assert.equal(consentRow.name, 'Acesso à Nuvem')
+    const choice = rows.find((r) => r.id === 'decision.model')
+    assert.equal(choice.name, 'Assistente')
+    assert.match(choice.note, /escolha um modelo para ligar/)
   })
 
   it('renders Autonomy tab localized in pt-BR', () => {
@@ -105,22 +95,10 @@ describe('Bilingual settings tabs rendering', () => {
     assert.equal(tabPt.title, 'Autonomia')
     const rows = tabPt.groups.flatMap((g) => g.rows)
     const monthly = rows.find((r) => r.id === 'autonomy.budget.monthly')
-    assert.equal(monthly.name, 'Teto Mensal (USD)')
-    assert.match(monthly.note, /USD para arbitragem/)
+    assert.equal(monthly.name, 'Por mês')
+    assert.match(monthly.note, /até o mês seguinte/)
     const perDecision = rows.find((r) => r.id === 'autonomy.budget.perDecision')
-    assert.equal(perDecision.name, 'Teto por Consulta')
-
-    const soloRow = rows.find((r) => r.id === 'autonomy.gradient.solo')
-    assert.equal(soloRow.name, 'Decisão solo')
-    assert.equal(soloRow.value, 'autônomo')
-
-    const jevRow = rows.find((r) => r.id === 'autonomy.gradient.jev')
-    assert.equal(jevRow.name, 'Decisão Jev')
-    assert.equal(jevRow.value, 'arbitrado')
-
-    const humanRow = rows.find((r) => r.id === 'autonomy.gradient.human')
-    assert.equal(humanRow.name, 'Aprovação humana')
-    assert.equal(humanRow.value, 'revisão humana')
+    assert.equal(perDecision.name, 'Por consulta')
   })
 
   it('renders Gates tab localized in pt-BR', () => {
@@ -128,20 +106,15 @@ describe('Bilingual settings tabs rendering', () => {
     assert.equal(tabPt.title, 'Gates')
     assert.equal(tabPt.groups[0].title, 'Skills instaladas')
     assert.equal(tabPt.groups[1].title, 'Portões de execução')
-    assert.equal(tabPt.groups[1].rows[1].name, 'Portão de risco J1')
-    assert.match(
-      tabPt.groups[1].rows[1].description ?? tabPt.groups[1].rows[1].note,
-      /aprovação humana/,
-    )
   })
 
   it('renders Preset tab localized in pt-BR', () => {
     const tabPt = buildPresetTab({ globalName: 'go-fast', projectName: null }, 'pt-BR')
     assert.equal(tabPt.title, 'Preset')
-    assert.equal(tabPt.groups[0].title, 'Predefinição de modelo')
+    assert.equal(tabPt.groups[0].title, 'Leitura de imagens')
     const presetRow = tabPt.groups[0].rows.find((r) => r.id === 'preset')
-    assert.equal(presetRow.name, 'Predefinição')
-    assert.match(presetRow.note, /gravação atômica/)
+    assert.equal(presetRow.name, 'Perfil')
+    assert.match(presetRow.note, /só o modelo que lê imagens/)
   })
 
   it('renders About tab localized in pt-BR with rich system metadata', () => {
@@ -150,7 +123,6 @@ describe('Bilingual settings tabs rendering', () => {
       platform: 'linux',
       preset: 'go-fast',
       decisionEnabled: true,
-      j1Mode: 'enforce',
       languagePref: 'pt-BR',
     })
     assert.equal(tabPt.title, 'Sobre')
@@ -163,7 +135,6 @@ describe('Bilingual settings tabs rendering', () => {
     assert.equal(rows.find((r) => r.id === 'about.behaviors').name, 'Comportamentos')
     assert.equal(rows.find((r) => r.id === 'about.preset').value, 'go-fast')
     assert.equal(rows.find((r) => r.id === 'about.decision').value, 'ativado')
-    assert.equal(rows.find((r) => r.id === 'about.j1').value, 'enforce')
   })
 
   it('renders Changelog tab cleanly without duplicated titles', () => {
@@ -182,17 +153,6 @@ describe('Bilingual settings tabs rendering', () => {
     const itemRow = tabPt.groups[0].rows[0]
     assert.equal(itemRow.value, '', 'value column is empty to avoid title overlap')
     assert.equal(itemRow.note, 'Auto-detect environments and relax directory trust checks.')
-  })
-
-  it('renders J1 safety tab localized in pt-BR', () => {
-    const tabPt = buildJ1Tab({ PANTHEON_J1_RISK_SCORE: 'shadow' }, false, 'pt-BR')
-    assert.equal(tabPt.title, 'Segurança J1')
-    const rows = tabPt.groups.flatMap((g) => g.rows)
-    const modeRow = rows.find((r) => r.id === 'j1.mode')
-    assert.equal(modeRow.name, 'Modo de Operação')
-    assert.match(modeRow.note, /telemetria/)
-    const gateRow = rows.find((r) => r.id === 'j1.gate')
-    assert.equal(gateRow.name, 'Portão de Segurança')
   })
 
   it('renders TUI tab localized in pt-BR', () => {

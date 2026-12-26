@@ -102,7 +102,7 @@ export function generateMermaidDag(
   // Nodes definition
   for (const task of plan.tasks) {
     const cleanTitle = task.title.replace(/["\\]/g, "'")
-    lines.push(`  ${task.id}["[${task.id}] ${cleanTitle}"]`)
+    lines.push(`  ${task.id}["${task.id} ${cleanTitle}"]`)
   }
 
   // Edges definition

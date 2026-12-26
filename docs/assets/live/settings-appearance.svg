@@ -3,15 +3,25 @@
 <rect x="14" y="14" width="1401.6" height="20" fill="#080808"/>
 <rect x="14" y="34" width="1401.6" height="20" fill="#080808"/>
 <rect x="14" y="54" width="1401.6" height="20" fill="#080808"/>
-<rect x="14" y="74" width="336" height="20" fill="#080808"/>
-<rect x="350" y="74" width="172.8" height="20" fill="#262626"/>
-<rect x="522.8" y="74" width="892.8" height="20" fill="#080808"/>
+<rect x="14" y="74" width="297.6" height="20" fill="#080808"/>
+<rect x="311.6" y="74" width="172.8" height="20" fill="#262626"/>
+<rect x="484.4" y="74" width="931.2" height="20" fill="#080808"/>
 <rect x="14" y="94" width="1401.6" height="20" fill="#080808"/>
-<rect x="14" y="114" width="1401.6" height="20" fill="#080808"/>
-<rect x="14" y="134" width="1401.6" height="20" fill="#080808"/>
-<rect x="14" y="154" width="1401.6" height="20" fill="#080808"/>
-<rect x="14" y="174" width="1401.6" height="20" fill="#080808"/>
-<rect x="14" y="194" width="1065.6" height="20" fill="#080808"/>
+<rect x="14" y="114" width="1065.6" height="20" fill="#080808"/>
+<rect x="1079.6" y="114" width="9.6" height="20" fill="#252527"/>
+<rect x="1089.2" y="114" width="326.4" height="20" fill="#080808"/>
+<rect x="14" y="134" width="1065.6" height="20" fill="#080808"/>
+<rect x="1079.6" y="134" width="9.6" height="20" fill="#252527"/>
+<rect x="1089.2" y="134" width="326.4" height="20" fill="#080808"/>
+<rect x="14" y="154" width="1065.6" height="20" fill="#080808"/>
+<rect x="1079.6" y="154" width="9.6" height="20" fill="#252527"/>
+<rect x="1089.2" y="154" width="326.4" height="20" fill="#080808"/>
+<rect x="14" y="174" width="19.2" height="20" fill="#080808"/>
+<rect x="33.2" y="174" width="1046.4" height="20" fill="#262626"/>
+<rect x="1079.6" y="174" width="9.6" height="20" fill="#252527"/>
+<rect x="1089.2" y="174" width="326.4" height="20" fill="#080808"/>
+<rect x="14" y="194" width="19.2" height="20" fill="#080808"/>
+<rect x="33.2" y="194" width="1046.4" height="20" fill="#262626"/>
 <rect x="1079.6" y="194" width="9.6" height="20" fill="#252527"/>
 <rect x="1089.2" y="194" width="326.4" height="20" fill="#080808"/>
 <rect x="14" y="214" width="1065.6" height="20" fill="#080808"/>
@@ -20,12 +30,10 @@
 <rect x="14" y="234" width="1065.6" height="20" fill="#080808"/>
 <rect x="1079.6" y="234" width="9.6" height="20" fill="#252527"/>
 <rect x="1089.2" y="234" width="326.4" height="20" fill="#080808"/>
-<rect x="14" y="254" width="19.2" height="20" fill="#080808"/>
-<rect x="33.2" y="254" width="1046.4" height="20" fill="#262626"/>
+<rect x="14" y="254" width="1065.6" height="20" fill="#080808"/>
 <rect x="1079.6" y="254" width="9.6" height="20" fill="#252527"/>
 <rect x="1089.2" y="254" width="326.4" height="20" fill="#080808"/>
-<rect x="14" y="274" width="19.2" height="20" fill="#080808"/>
-<rect x="33.2" y="274" width="1046.4" height="20" fill="#262626"/>
+<rect x="14" y="274" width="1065.6" height="20" fill="#080808"/>
 <rect x="1079.6" y="274" width="9.6" height="20" fill="#252527"/>
 <rect x="1089.2" y="274" width="326.4" height="20" fill="#080808"/>
 <rect x="14" y="294" width="1065.6" height="20" fill="#080808"/>
@@ -414,6 +422,7 @@
 <path d="M1410.8 104V114" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 114V124" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 124V134" stroke="#808080" stroke-width="1.2"/>
+<rect x="1079.6" y="114" width="9.6" height="20" fill="#9a9ea3"/>
 <path d="M1103.6 114V124" stroke="#808080" stroke-width="1.2"/>
 <path d="M1103.6 124V134" stroke="#808080" stroke-width="1.2"/>
 <path d="M1113.2 114V124" stroke="#808080" stroke-width="1.2"/>
@@ -422,6 +431,7 @@
 <path d="M1410.8 124V134" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 134V144" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 144V154" stroke="#808080" stroke-width="1.2"/>
+<rect x="1079.6" y="134" width="9.6" height="20" fill="#9a9ea3"/>
 <path d="M1103.6 134V144" stroke="#808080" stroke-width="1.2"/>
 <path d="M1103.6 144V154" stroke="#808080" stroke-width="1.2"/>
 <path d="M1113.2 134V144" stroke="#808080" stroke-width="1.2"/>
@@ -430,6 +440,7 @@
 <path d="M1410.8 144V154" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 154V164" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 164V174" stroke="#808080" stroke-width="1.2"/>
+<rect x="1079.6" y="154" width="9.6" height="20" fill="#9a9ea3"/>
 <path d="M1103.6 154V164" stroke="#808080" stroke-width="1.2"/>
 <path d="M1103.6 164V174" stroke="#808080" stroke-width="1.2"/>
 <path d="M1113.2 154V164" stroke="#808080" stroke-width="1.2"/>
@@ -438,6 +449,7 @@
 <path d="M1410.8 164V174" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 174V184" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 184V194" stroke="#808080" stroke-width="1.2"/>
+<rect x="1079.6" y="174" width="9.6" height="20" fill="#9a9ea3"/>
 <path d="M1103.6 174V184" stroke="#808080" stroke-width="1.2"/>
 <path d="M1103.6 184V194" stroke="#808080" stroke-width="1.2"/>
 <path d="M1113.2 174V184" stroke="#808080" stroke-width="1.2"/>
@@ -509,7 +521,7 @@
 <path d="M1410.8 324V334" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 334V344" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 344V354" stroke="#808080" stroke-width="1.2"/>
-<rect x="1079.6" y="334" width="9.6" height="20" fill="#9a9ea3"/>
+<rect x="1079.6" y="334" width="9.6" height="10" fill="#9a9ea3"/>
 <path d="M1103.6 334V344" stroke="#808080" stroke-width="1.2"/>
 <path d="M1103.6 344V354" stroke="#808080" stroke-width="1.2"/>
 <path d="M1113.2 334V344" stroke="#808080" stroke-width="1.2"/>
@@ -598,6 +610,10 @@
 <path d="M1410.8 544V554" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 554V564" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 564V574" stroke="#808080" stroke-width="1.2"/>
+<path d="M820.4 564H825.2" stroke="#808080" stroke-width="3"/>
+<path d="M825.2 564H830" stroke="#808080" stroke-width="3"/>
+<path d="M830 564H834.8" stroke="#808080" stroke-width="1.2"/>
+<path d="M834.8 564H839.6" stroke="#808080" stroke-width="1.2"/>
 <path d="M1103.6 554V564" stroke="#808080" stroke-width="1.2"/>
 <path d="M1103.6 564V574" stroke="#808080" stroke-width="1.2"/>
 <path d="M1113.2 554V564" stroke="#808080" stroke-width="1.2"/>
@@ -606,6 +622,8 @@
 <path d="M1410.8 564V574" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 574V584" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 584V594" stroke="#808080" stroke-width="1.2"/>
+<rect x="762.8" y="574" width="9.6" height="20" fill="#808080"/>
+<rect x="772.4" y="574" width="9.6" height="20" fill="#808080" opacity="0.25"/>
 <path d="M1103.6 574V584" stroke="#808080" stroke-width="1.2"/>
 <path d="M1103.6 584V594" stroke="#808080" stroke-width="1.2"/>
 <path d="M1113.2 574V584" stroke="#808080" stroke-width="1.2"/>
@@ -942,59 +960,67 @@
 <text x="1319.6" y="48.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">2.13.0 ›</text>
 <text x="1127.6" y="68.8" fill="#808080" textLength="67.2" lengthAdjust="spacingAndGlyphs">default</text>
 <text x="42.8" y="88.8" fill="#808080" textLength="48" lengthAdjust="spacingAndGlyphs" font-weight="700">Gates</text>
-<text x="119.6" y="88.8" fill="#808080" textLength="124.8" lengthAdjust="spacingAndGlyphs" font-weight="700">Smart Routing</text>
-<text x="273.2" y="88.8" fill="#808080" textLength="57.6" lengthAdjust="spacingAndGlyphs" font-weight="700">Models</text>
-<text x="359.6" y="88.8" fill="#f5a742" textLength="153.6" lengthAdjust="spacingAndGlyphs" font-weight="700">Appearance (TUI)</text>
-<text x="542" y="88.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">Autonomy</text>
-<text x="647.6" y="88.8" fill="#808080" textLength="240" lengthAdjust="spacingAndGlyphs">Risk Filter (J1) — status</text>
-<text x="916.4" y="88.8" fill="#808080" textLength="67.2" lengthAdjust="spacingAndGlyphs">Updates</text>
+<text x="119.6" y="88.8" fill="#808080" textLength="86.4" lengthAdjust="spacingAndGlyphs" font-weight="700">Decisions</text>
+<text x="234.8" y="88.8" fill="#808080" textLength="57.6" lengthAdjust="spacingAndGlyphs" font-weight="700">Models</text>
+<text x="321.2" y="88.8" fill="#f5a742" textLength="153.6" lengthAdjust="spacingAndGlyphs" font-weight="700">Appearance (TUI)</text>
+<text x="503.6" y="88.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">Autonomy</text>
+<text x="609.2" y="88.8" fill="#808080" textLength="67.2" lengthAdjust="spacingAndGlyphs">Updates</text>
+<text x="705.2" y="88.8" fill="#808080" textLength="96" lengthAdjust="spacingAndGlyphs">What's New</text>
+<text x="830" y="88.8" fill="#808080" textLength="105.6" lengthAdjust="spacingAndGlyphs">Diagnostics</text>
+<text x="964.4" y="88.8" fill="#808080" textLength="48" lengthAdjust="spacingAndGlyphs">About</text>
+<text x="1060.4" y="88.8" fill="#808080" textLength="28.8" lengthAdjust="spacingAndGlyphs">esc</text>
 <text x="1127.6" y="88.8" fill="#808080" textLength="192" lengthAdjust="spacingAndGlyphs">Waiting for session…</text>
-<text x="42.8" y="128.8" fill="#808080" textLength="96" lengthAdjust="spacingAndGlyphs">What's New</text>
-<text x="167.6" y="128.8" fill="#808080" textLength="105.6" lengthAdjust="spacingAndGlyphs">Diagnostics</text>
-<text x="302" y="128.8" fill="#808080" textLength="48" lengthAdjust="spacingAndGlyphs">About</text>
+<text x="33.2" y="128.8" fill="#808080" textLength="652.8" lengthAdjust="spacingAndGlyphs">Language, accent colors, gauges, and sidebar layout in the terminal.</text>
 <text x="1127.6" y="128.8" fill="#ffffff" textLength="67.2" lengthAdjust="spacingAndGlyphs" font-weight="700">Context</text>
 <text x="1127.6" y="148.8" fill="#808080" textLength="48" lengthAdjust="spacingAndGlyphs">Today</text>
 <text x="1348.4" y="148.8" fill="#ffffff" textLength="48" lengthAdjust="spacingAndGlyphs">$0.00</text>
-<text x="42.8" y="168.8" fill="#808080" textLength="28.8" lengthAdjust="spacingAndGlyphs">esc</text>
+<text x="33.2" y="168.8" fill="#f5a742" textLength="144" lengthAdjust="spacingAndGlyphs" font-weight="700">Preset &amp; Layout</text>
 <text x="1127.6" y="168.8" fill="#808080" textLength="67.2" lengthAdjust="spacingAndGlyphs">30 days</text>
 <text x="1348.4" y="168.8" fill="#ffffff" textLength="48" lengthAdjust="spacingAndGlyphs">$0.00</text>
-<text x="33.2" y="208.8" fill="#808080" textLength="652.8" lengthAdjust="spacingAndGlyphs">Language, accent colors, gauges, and sidebar layout in the terminal.</text>
+<text x="33.2" y="188.8" fill="#f5a742" textLength="144" lengthAdjust="spacingAndGlyphs" font-weight="700">▸ Layout preset</text>
+<text x="378.8" y="188.8" fill="#ffffff" textLength="144" lengthAdjust="spacingAndGlyphs" font-weight="700">&lt; comfortable &gt;</text>
+<text x="762.8" y="188.8" fill="#e5e7eb" textLength="268.8" lengthAdjust="spacingAndGlyphs">comfortable | compact — sets</text>
+<text x="762.8" y="208.8" fill="#e5e7eb" textLength="163.2" lengthAdjust="spacingAndGlyphs">spacing &amp; borders</text>
 <text x="1127.6" y="208.8" fill="#ffffff" textLength="38.4" lengthAdjust="spacingAndGlyphs">main</text>
 <text x="1377.2" y="208.8" fill="#f5a742" textLength="19.2" lengthAdjust="spacingAndGlyphs">?6</text>
+<text x="52.4" y="228.8" fill="#ffffff" textLength="86.4" lengthAdjust="spacingAndGlyphs">Separator</text>
+<text x="378.8" y="228.8" fill="#808080" textLength="96" lengthAdjust="spacingAndGlyphs">&lt; spaces &gt;</text>
+<text x="762.8" y="228.8" fill="#808080" textLength="316.8" lengthAdjust="spacingAndGlyphs">spaces | pipes | dots | slashes —</text>
 <text x="1127.6" y="228.8" fill="#808080" textLength="249.6" lengthAdjust="spacingAndGlyphs">Plan: Deepwork: CSV export</text>
 <text x="1386.8" y="228.8" fill="#808080" textLength="9.6" lengthAdjust="spacingAndGlyphs">›</text>
-<text x="33.2" y="248.8" fill="#f5a742" textLength="144" lengthAdjust="spacingAndGlyphs" font-weight="700">Preset &amp; Layout</text>
+<text x="762.8" y="248.8" fill="#808080" textLength="172.8" lengthAdjust="spacingAndGlyphs">status line glyphs</text>
 <text x="1127.6" y="248.8" fill="#808080" textLength="86.4" lengthAdjust="spacingAndGlyphs">Documents</text>
 <text x="1367.6" y="248.8" fill="#808080" textLength="28.8" lengthAdjust="spacingAndGlyphs">3 ›</text>
-<text x="33.2" y="268.8" fill="#f5a742" textLength="144" lengthAdjust="spacingAndGlyphs" font-weight="700">▸ Layout preset</text>
-<text x="378.8" y="268.8" fill="#ffffff" textLength="144" lengthAdjust="spacingAndGlyphs" font-weight="700">&lt; comfortable &gt;</text>
-<text x="762.8" y="268.8" fill="#e5e7eb" textLength="268.8" lengthAdjust="spacingAndGlyphs">comfortable | compact — sets</text>
-<text x="762.8" y="288.8" fill="#e5e7eb" textLength="163.2" lengthAdjust="spacingAndGlyphs">spacing &amp; borders</text>
-<text x="52.4" y="308.8" fill="#ffffff" textLength="86.4" lengthAdjust="spacingAndGlyphs">Separator</text>
-<text x="378.8" y="308.8" fill="#808080" textLength="96" lengthAdjust="spacingAndGlyphs">&lt; spaces &gt;</text>
-<text x="762.8" y="308.8" fill="#808080" textLength="316.8" lengthAdjust="spacingAndGlyphs">spaces | pipes | dots | slashes —</text>
-<text x="762.8" y="328.8" fill="#808080" textLength="172.8" lengthAdjust="spacingAndGlyphs">status line glyphs</text>
-<text x="52.4" y="348.8" fill="#ffffff" textLength="153.6" lengthAdjust="spacingAndGlyphs">Settings surface</text>
-<text x="378.8" y="348.8" fill="#808080" textLength="96" lengthAdjust="spacingAndGlyphs">&lt; docked &gt;</text>
-<text x="762.8" y="348.8" fill="#808080" textLength="220.8" lengthAdjust="spacingAndGlyphs">docked (above prompt) |</text>
-<text x="762.8" y="368.8" fill="#808080" textLength="297.6" lengthAdjust="spacingAndGlyphs">fullscreen router page | dialog</text>
-<text x="762.8" y="388.8" fill="#808080" textLength="67.2" lengthAdjust="spacingAndGlyphs">overlay</text>
-<text x="52.4" y="408.8" fill="#ffffff" textLength="163.2" lengthAdjust="spacingAndGlyphs">Language / Idioma</text>
-<text x="378.8" y="408.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">&lt; auto &gt;</text>
-<text x="762.8" y="408.8" fill="#808080" textLength="316.8" lengthAdjust="spacingAndGlyphs">auto (detect via timezone/locale)</text>
-<text x="762.8" y="428.8" fill="#808080" textLength="249.6" lengthAdjust="spacingAndGlyphs">| pt-BR (Português) | en (</text>
-<text x="762.8" y="448.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">English)</text>
-<text x="33.2" y="488.8" fill="#f5a742" textLength="134.4" lengthAdjust="spacingAndGlyphs" font-weight="700">Colors &amp; Theme</text>
-<text x="52.4" y="508.8" fill="#ffffff" textLength="96" lengthAdjust="spacingAndGlyphs">Theme mode</text>
-<text x="378.8" y="508.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">&lt; auto &gt;</text>
-<text x="762.8" y="508.8" fill="#808080" textLength="288" lengthAdjust="spacingAndGlyphs">auto (follow OpenCode theme) |</text>
-<text x="762.8" y="528.8" fill="#808080" textLength="115.2" lengthAdjust="spacingAndGlyphs">dark | light</text>
-<text x="52.4" y="548.8" fill="#ffffff" textLength="115.2" lengthAdjust="spacingAndGlyphs">Accent color</text>
-<text x="378.8" y="548.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">&lt; host &gt;</text>
-<text x="762.8" y="548.8" fill="#808080" textLength="307.2" lengthAdjust="spacingAndGlyphs">host (follow theme) | pantheon |</text>
-<text x="762.8" y="568.8" fill="#808080" textLength="316.8" lengthAdjust="spacingAndGlyphs">emerald | cyan | amber | purple |</text>
-<text x="762.8" y="588.8" fill="#808080" textLength="38.4" lengthAdjust="spacingAndGlyphs">rose</text>
-<text x="33.2" y="628.8" fill="#f5a742" textLength="124.8" lengthAdjust="spacingAndGlyphs" font-weight="700">Bars &amp; Gauges</text>
+<text x="52.4" y="268.8" fill="#ffffff" textLength="153.6" lengthAdjust="spacingAndGlyphs">Settings surface</text>
+<text x="378.8" y="268.8" fill="#808080" textLength="96" lengthAdjust="spacingAndGlyphs">&lt; docked &gt;</text>
+<text x="762.8" y="268.8" fill="#808080" textLength="220.8" lengthAdjust="spacingAndGlyphs">docked (above prompt) |</text>
+<text x="762.8" y="288.8" fill="#808080" textLength="297.6" lengthAdjust="spacingAndGlyphs">fullscreen router page | dialog</text>
+<text x="762.8" y="308.8" fill="#808080" textLength="67.2" lengthAdjust="spacingAndGlyphs">overlay</text>
+<text x="52.4" y="328.8" fill="#ffffff" textLength="163.2" lengthAdjust="spacingAndGlyphs">Language / Idioma</text>
+<text x="378.8" y="328.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">&lt; auto &gt;</text>
+<text x="762.8" y="328.8" fill="#808080" textLength="316.8" lengthAdjust="spacingAndGlyphs">auto (detect via timezone/locale)</text>
+<text x="762.8" y="348.8" fill="#808080" textLength="249.6" lengthAdjust="spacingAndGlyphs">| pt-BR (Português) | en (</text>
+<text x="762.8" y="368.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">English)</text>
+<text x="33.2" y="408.8" fill="#f5a742" textLength="134.4" lengthAdjust="spacingAndGlyphs" font-weight="700">Colors &amp; Theme</text>
+<text x="52.4" y="428.8" fill="#ffffff" textLength="96" lengthAdjust="spacingAndGlyphs">Theme mode</text>
+<text x="378.8" y="428.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">&lt; auto &gt;</text>
+<text x="762.8" y="428.8" fill="#808080" textLength="288" lengthAdjust="spacingAndGlyphs">auto (follow OpenCode theme) |</text>
+<text x="762.8" y="448.8" fill="#808080" textLength="115.2" lengthAdjust="spacingAndGlyphs">dark | light</text>
+<text x="52.4" y="468.8" fill="#ffffff" textLength="115.2" lengthAdjust="spacingAndGlyphs">Accent color</text>
+<text x="378.8" y="468.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">&lt; host &gt;</text>
+<text x="762.8" y="468.8" fill="#808080" textLength="307.2" lengthAdjust="spacingAndGlyphs">host (follow theme) | pantheon |</text>
+<text x="762.8" y="488.8" fill="#808080" textLength="316.8" lengthAdjust="spacingAndGlyphs">emerald | cyan | amber | purple |</text>
+<text x="762.8" y="508.8" fill="#808080" textLength="38.4" lengthAdjust="spacingAndGlyphs">rose</text>
+<text x="33.2" y="548.8" fill="#f5a742" textLength="124.8" lengthAdjust="spacingAndGlyphs" font-weight="700">Bars &amp; Gauges</text>
+<text x="52.4" y="568.8" fill="#ffffff" textLength="86.4" lengthAdjust="spacingAndGlyphs">Bar shape</text>
+<text x="378.8" y="568.8" fill="#808080" textLength="96" lengthAdjust="spacingAndGlyphs">&lt; smooth &gt;</text>
+<text x="762.8" y="568.8" fill="#808080" textLength="57.6" lengthAdjust="spacingAndGlyphs">line (</text>
+<text x="839.6" y="568.8" fill="#808080" textLength="240" lengthAdjust="spacingAndGlyphs">) | block (▰▱) | smooth (</text>
+<text x="782" y="588.8" fill="#808080" textLength="259.2" lengthAdjust="spacingAndGlyphs">) | ascii (=) | dots (●○) |</text>
+<text x="762.8" y="608.8" fill="#808080" textLength="67.2" lengthAdjust="spacingAndGlyphs">braille</text>
+<text x="52.4" y="628.8" fill="#ffffff" textLength="86.4" lengthAdjust="spacingAndGlyphs">Bar width</text>
+<text x="378.8" y="628.8" fill="#808080" textLength="115.2" lengthAdjust="spacingAndGlyphs">&lt; standard &gt;</text>
+<text x="762.8" y="628.8" fill="#808080" textLength="278.4" lengthAdjust="spacingAndGlyphs">standard (12) | compact (8) |</text>
 <text x="42.8" y="648.8" fill="#ffffff" textLength="48" lengthAdjust="spacingAndGlyphs">Close</text>
 <text x="129.2" y="648.8" fill="#ffffff" textLength="96" lengthAdjust="spacingAndGlyphs">Reset page</text>
 <text x="263.6" y="648.8" fill="#ffffff" textLength="76.8" lengthAdjust="spacingAndGlyphs">Defaults</text>

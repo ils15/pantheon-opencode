@@ -228,7 +228,7 @@ const stepLegend = (props: CockpitPageProps): string => {
   return [
     [s.done, pt ? (s.done === 1 ? 'pronta' : 'prontas') : 'done'],
     [s.inProgress, pt ? 'em andamento' : 'in progress'],
-    [s.blocked + s.rolledBack, pt ? 'com problema' : 'with a problem'],
+    [s.blocked + s.rolledBack + s.interrupted, pt ? 'com problema' : 'with a problem'],
     [s.pending, pt ? 'na fila' : 'waiting'],
   ]
     .filter(([count]) => Number(count) > 0)
@@ -290,7 +290,7 @@ export function OverviewPage(
             title={props.isPt() ? 'Etapas' : 'Steps'}
             note={
               steps().steps.length > 0
-                ? `${steps().stepSummary.done}/${steps().steps.length}`
+                ? `${steps().stepSummary.done}/${steps().stepSummary.total}`
                 : undefined
             }
             onNoteClick={() => props.setTab('flightdeck')}
@@ -816,7 +816,9 @@ export function StepsPage(
         ui={props.ui}
         title={props.isPt() ? 'Etapas' : 'Steps'}
         note={
-          deck().steps.length > 0 ? `${deck().stepSummary.done}/${deck().steps.length}` : undefined
+          deck().steps.length > 0
+            ? `${deck().stepSummary.done}/${deck().stepSummary.total}`
+            : undefined
         }
       >
         <Show when={deck().stepsCorrupt}>

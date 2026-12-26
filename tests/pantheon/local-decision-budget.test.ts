@@ -282,7 +282,7 @@ async function testExplicitAdvanceIsOneMonthAndAtomicAcrossProcesses(): Promise<
       clock: () => Date.parse('2026-01-15T00:00:00.000Z'),
     })
     configure(ledger, { period: '2026-01' })
-    assert.equal(ledger.confirmBudgetPeriod('2026-01', '2026-03').reason, 'not-next-month')
+    assert.equal(ledger.confirmBudgetPeriod('2026-01', '2026-03').reason, 'wall-clock-mismatch')
     assert.equal(ledger.confirmBudgetPeriod('2026-01', '2025-12').reason, 'backwards')
     assert.equal(ledger.getActiveBudgetPeriod(), '2026-01')
     ledger.close()

@@ -135,7 +135,7 @@ slash.
 
 | Superfície | O que faz |
 |---|---|
-| `/pantheon-settings` | O painel de configuração: **Gates**, **Decisão**, **Preset**, **TUI**, **Autonomia**, **Segurança J1**, **Atualizações**, **Changelog**, **Doctor**, **Sobre**. A aba J1 é apenas status (modo/limiar vêm de env e são lidos na inicialização); **Autonomia** também lista agendamentos somente leitura. |
+| `/pantheon-settings` | O painel de configuração: **Gates**, **Decisão**, **Preset**, **TUI**, **Autonomia**, **Atualizações**, **Changelog**, **Doctor**, **Sobre**. **Autonomia** também lista agendamentos somente leitura. |
 | `/pantheon-vision` | Modo de visão, modelo de visão e fallback de ferramenta (veja abaixo). |
 | `/pantheon-audit` | Auditoria em três camadas: varredura heurística → revisão profunda da Themis → OWASP Top 10. |
 | `/pantheon-optimize` | Arquiva ou limpa sessões de deepwork concluídas, poda logs antigos e consolida entradas duplicadas de memória. |
@@ -174,13 +174,12 @@ visão → extração local) e as regras de credencial estão em
 
 A tool consultiva `pantheon_jev_decide`, exclusiva do Zeus, registra
 automaticamente em hosts que expõem a API nativa de Decisions, e não faz nada até
-você configurar a rota de decisão no nível do usuário. Essa configuração é um JSON
+você escolher um modelo em `/pantheon-settings` → **Decisão**. Sua escolha é um JSON
 em `$XDG_CONFIG_HOME/pantheon/decision-router.json` (padrão
 `~/.config/pantheon/decision-router.json`), escrito com modo `0600`, mais o ledger
 de admissão SQLite em `$XDG_STATE_HOME/pantheon/decision-budget.sqlite`.
 
 O contrato dos stores, a cadeia de portões e os candidatos de provedor estão em
-[Roteador local de decisão](../reference/local-decision-router.md) e
 [Decisões nativas](../reference/native-decisions.md). Ajuste de desempenho (custo de
 hooks, orçamento de prompt, tiers de modelo) está em
 [Desempenho](../reference/performance.md).

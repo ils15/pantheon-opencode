@@ -898,7 +898,7 @@ export function createBoardTool(fallbackDir?: string): PantheonToolDef {
         },
         from: {
           type: 'string',
-          description: 'Sender agent name (defaults to caller agent from tool context or unknown)',
+          description: 'Sender name, used only when the host does not say who is calling',
         },
         since: {
           type: 'integer',
@@ -953,9 +953,9 @@ export function createBoardTool(fallbackDir?: string): PantheonToolDef {
         if (action === 'post') {
           const body = typeof input.body === 'string' ? input.body.trim() : ''
           if (!body) return jsonResult({ ok: false, error: 'body is required for action=post' })
-          const from =
-            registeredRole ??
-            (typeof input.from === 'string' && input.from.trim() ? input.from.trim() : ctxAgent)
+          // Who is writing comes from the host, never from what the writer says.
+          const claimed = typeof input.from === 'string' ? input.from.trim() : ''
+          const from = registeredRole ?? (ctxAgent !== 'unknown' ? ctxAgent : claimed || 'unknown')
           const to = Array.isArray(input.to)
             ? input.to.filter((x): x is string => typeof x === 'string')
             : undefined

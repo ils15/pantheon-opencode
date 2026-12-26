@@ -36,6 +36,8 @@ Digite `/pantheon` no OpenCode para ver todos. Alguns têm nome curto.
 | `Enter` | Detalhes da linha |
 | `o` | Abre a conversa do agente selecionado |
 | `w` | Abre o agente que espera por você |
+| `p` | Pausa, e retoma |
+| `s` | Para todos os agentes. Pergunta antes. |
 | `t` | Lista de agentes, ou ordem entre as tarefas |
 | `d` | Planos |
 | `a` | Documentos |

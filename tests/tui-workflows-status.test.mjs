@@ -9,7 +9,6 @@ import { buildCockpitSnapshot } from '../src/plugins/tui/src/cockpit-state.ts'
 import {
   buildAboutTab,
   CANONICAL_SLASH_COMMANDS_REPLICA,
-  readCommandAutosuggestState,
   tabRows,
 } from '../src/plugins/tui/src/pantheon-settings-state.ts'
 import { I18N } from '../src/plugins/tui/src/settings-i18n.ts'
@@ -167,7 +166,7 @@ test('canonical slash commands replica is drift-pinned against src/plugin.ts tex
   assert.deepEqual(replica, expected, 'TUI replica matches plugin.ts CANONICAL_SLASH_COMMANDS')
 })
 
-test('About tab Commands & automation: aliases, workflows, autosuggest env, counter', () => {
+test('About tab Commands & automation: aliases, workflows, counter', () => {
   withDir((ws) => {
     const builtin = join(ws, 'src', 'workflows')
     writeManifest(builtin, 'pantheon-alpha.json', validManifest('pantheon-alpha', '1.0.0'))
@@ -179,7 +178,6 @@ test('About tab Commands & automation: aliases, workflows, autosuggest env, coun
     const tab = buildAboutTab('2.8.0', {
       languagePref: 'en',
       workflowDiscovery: discovery,
-      env: { PANTHEON_COMMAND_AUTOSUGGEST: '0' },
     })
     const group = tab.groups.find((g) => g.title === 'Commands & automation')
     assert.ok(group, 'commands group present (appended last)')
@@ -197,8 +195,6 @@ test('About tab Commands & automation: aliases, workflows, autosuggest env, coun
     assert.match(alpha?.name ?? '', /pantheon-alpha@1\.0\.0/)
     assert.match(alpha?.value ?? '', /2 stages/)
     assert.match(alpha?.note ?? '', /human_approval/)
-    assert.equal(rows.get('about.autosuggest')?.value, 'disabled')
-    assert.match(rows.get('about.autosuggest')?.note ?? '', /PANTHEON_COMMAND_AUTOSUGGEST/)
     assert.match(rows.get('about.commands.counter')?.value ?? '', /in-memory/)
     assert.match(rows.get('about.commands.counter')?.note ?? '', /not readable from the TUI/)
     for (const row of tabRows(tab)) {
@@ -209,30 +205,17 @@ test('About tab Commands & automation: aliases, workflows, autosuggest env, coun
   const emptyTab = buildAboutTab('2.8.0', {
     languagePref: 'en',
     workflowDiscovery: emptyWorkflowDiscovery(),
-    env: {},
   })
   const emptyRows = new Map(tabRows(emptyTab).map((r) => [r.id, r]))
   assert.equal(emptyRows.get('about.workflows')?.value, 'no manifests discovered')
-  assert.equal(
-    emptyRows.get('about.autosuggest')?.value,
-    'enabled',
-    'unset env keeps suggestions on',
-  )
-
-  const unknown = readCommandAutosuggestState(undefined)
-  assert.equal(unknown.source, 'unknown')
-  assert.equal(readCommandAutosuggestState({ PANTHEON_COMMAND_AUTOSUGGEST: 'off' }).enabled, false)
-  assert.equal(readCommandAutosuggestState({ PANTHEON_COMMAND_AUTOSUGGEST: '1' }).enabled, true)
 
   const ptTab = buildAboutTab('2.8.0', {
     languagePref: 'pt-BR',
     workflowDiscovery: emptyWorkflowDiscovery(),
-    env: { PANTHEON_COMMAND_AUTOSUGGEST: '0' },
   })
   const ptGroup = ptTab.groups.find((g) => g.title === 'Comandos & automação')
   assert.ok(ptGroup, 'PT group title localized')
   const ptRows = new Map(tabRows(ptTab).map((r) => [r.id, r]))
-  assert.equal(ptRows.get('about.autosuggest')?.value, 'desativado')
   assert.match(ptRows.get('about.workflows')?.note ?? '', /estrutural/)
 })
 

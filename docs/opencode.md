@@ -43,7 +43,7 @@ with zero external Python dependency, automatically available in any workspace v
   only reads. Pushing and replying still wait for your yes.
 - **Editing, LSP diagnostics, telemetry & routing:** `hashline_edit` (workspace-confined
   relative paths + post-edit TypeScript/Pyright/stdio + pooled TCP LSP proxy via `PANTHEON_LSP_TCP_ENDPOINTS`),
-  `todowrite`/`todoread`, `pantheon_cost`, and `pantheon_local_decision` (Zeus-only advisory selector).
+  `todowrite`/`todoread`, and `pantheon_cost`.
   `shell` is the host's own tool: Pantheon does not replace it. `hashline_edit` and
   `ast_rewrite` ask the host for `edit` permission before writing, like the native `edit`.
 - **Worktrees & commands:** each parallel worker runs in its own git worktree in `<project-parent>/.pantheon-worktrees/<repo>/<task>`, plus **7 server slash commands**

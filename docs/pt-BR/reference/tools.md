@@ -30,7 +30,7 @@ O que o Pantheon acrescenta às ferramentas que o OpenCode já tem. Você não a
 | Ferramenta | O que faz |
 |---|---|
 | `pantheon_deepwork` | Cria e atualiza planos |
-| `pantheon_step_ledger` | Etapas, trabalhadores, provas, juntar e desfazer |
+| `pantheon_step_ledger` | Etapas, trabalhadores, provas, juntar, desfazer, pausar e cancelar |
 | `pantheon_board` | Mensagens entre agentes |
 | `pantheon_review_verdict` | Registra o veredito de uma revisão |
 | `pantheon_pr_feedback` | Lê as falhas e os comentários de um pull request |
@@ -43,7 +43,7 @@ O que o Pantheon acrescenta às ferramentas que o OpenCode já tem. Você não a
 | `pantheon_cost` | Soma tokens e custo |
 | `pantheon_agent_forge` | Cria, lista e remove agentes |
 | `pantheon_skill_search` | Procura skills |
-| `pantheon_local_decision`, `pantheon_jev_decide` | Ajudam `@zeus` a escolher. A primeira é grátis, a segunda faz chamadas pagas e precisa ser ligada |
+| `pantheon_jev_decide` | Consulta um modelo especializado quando `@zeus` está em dúvida. Faz chamadas pagas e precisa ser ligada |
 | `pantheon_host_automations` | Entrega agendamentos ao OpenCode, quando ele tem suporte |
 | `pantheon_bounded_read` | Lê parte de um arquivo, quando o OpenCode permite |
 | `vision_describe` | Descreve uma imagem |

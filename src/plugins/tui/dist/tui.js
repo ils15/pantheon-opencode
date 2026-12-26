@@ -1,6 +1,6 @@
 import { createComponent, createElement, createTextNode, effect, insert, insertNode, memo, mergeProps, setProp, spread, use, useKeyboard, useTerminalDimensions } from "@opentui/solid";
 import { execFile } from "node:child_process";
-import { chmodSync, closeSync, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -8,7 +8,7 @@ import { Plugin } from "@opencode/plugin/tui";
 import { ErrorBoundary, For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 // \0rolldown/runtime.js
 var __require = /* #__PURE__ */ (() => createRequire(import.meta.url))();
 // src/agent-names.ts
@@ -59,123 +59,7 @@ function resolveLanguage(preference = "auto", env = typeof process !== "undefine
 	return "en";
 }
 const I18N = {
-	tabs: {
-		decision: {
-			en: "Decision (Jev)",
-			pt: "Decisão (Jev)"
-		},
-		autonomy: {
-			en: "Autonomy",
-			pt: "Autonomia"
-		},
-		safety: {
-			en: "Risk Filter (J1) — status",
-			pt: "Filtro de Risco (J1) — status"
-		},
-		tui: {
-			en: "TUI",
-			pt: "TUI"
-		}
-	},
-	decision: {
-		groupRouter: {
-			en: "Decision Router (Jev Assistant)",
-			pt: "Assistente de Decisão (Jev)"
-		},
-		groupCredentials: {
-			en: "Credentials (status only — values never enter the window)",
-			pt: "Credenciais (apenas status — valores protegidos)"
-		},
-		routerName: {
-			en: "Router (Decision Assistant)",
-			pt: "Assistente Jev"
-		},
-		routerNote: {
-			en: "applies live — enables intelligent route arbitration and candidate ranking",
-			pt: "aplica em tempo real — motor de arbitragem inteligente e ranking de rotas"
-		},
-		modelName: {
-			en: "Decision model",
-			pt: "Modelo de Decisão"
-		},
-		modelNote: {
-			en: "local routes on-device (free); auto/explicit pick a remote decision model",
-			pt: "local decide no seu PC (grátis); auto/explícito usa modelo nuvem (OpenRouter)"
-		},
-		selectionModeName: {
-			en: "Selection mode",
-			pt: "Modo de operação"
-		},
-		selectionModeNote: {
-			en: "local routes on-device; auto/explicit pick a remote decision model",
-			pt: "local decide no dispositivo; auto/explícito usa modelo remoto"
-		},
-		egressName: {
-			en: "Cloud API access (Egress)",
-			pt: "Acesso à Nuvem (Egress)"
-		},
-		egressNoteGranted: {
-			en: "granted = remote decision routes may call their gateway (budget-capped)",
-			pt: "permitido = rotas remotas podem consultar a API (com limite de orçamento)"
-		},
-		egressNoteNotGranted: {
-			en: "not granted = remote routes blocked; local heuristic decisions only",
-			pt: "não permitido = chamadas remotas bloqueadas; apenas heurística local"
-		},
-		candidatesName: {
-			en: "Active candidates",
-			pt: "Candidatos ativos"
-		}
-	},
 	autonomy: {
-		groupBudgets: {
-			en: "Decision budgets (applies live per gated call)",
-			pt: "Orçamento Jev (teto financeiro de proteção)"
-		},
-		monthlyCapName: {
-			en: "Monthly cap",
-			pt: "Teto mensal (USD)"
-		},
-		monthlyCapNote: {
-			en: "monthly USD ceiling for gated arbitrator decisions",
-			pt: "teto mensal em dólares para decisões do assistente Jev"
-		},
-		perDecisionCapName: {
-			en: "Per-decision cap",
-			pt: "Teto por consulta (USD)"
-		},
-		perDecisionCapNote: {
-			en: "price cap — gated decisions above this are refused",
-			pt: "teto por decisão — consultas remotas que excederem são recusadas"
-		},
-		groupGradient: {
-			en: "Decision gradient (reference policy · J1 owns the risk axis)",
-			pt: "Níveis de Decisão & Segurança (Referência)"
-		},
-		soloName: {
-			en: "Decide solo",
-			pt: "Decisão direta"
-		},
-		soloNote: {
-			en: "reversible & low-risk edits, routine fixes (no gate)",
-			pt: "edições reversíveis e baixo risco, sem portão de bloqueio"
-		},
-		jevName: {
-			en: "Jev decides",
-			pt: "Decisão Jev"
-		},
-		jevNote: {
-			en: "typed ambiguity & candidate ranking (budget-capped)",
-			pt: "ambiguidade e ranking de skills com teto de orçamento"
-		},
-		humanName: {
-			en: "Human decides",
-			pt: "Aprovação humana"
-		},
-		humanNote: {
-			en: "high-risk & destructive operations (J1 gate)",
-			pt: "ações de alto risco e destrutivas (portão de segurança J1)"
-		},
 		groupSchedules: {
 			en: "Schedules (read-only · .pantheon/schedules.json)",
 			pt: "Agendamentos (somente leitura · .pantheon/schedules.json)"
@@ -184,13 +68,17 @@ const I18N = {
 			en: "Schedules",
 			pt: "Agendamentos"
 		},
-		mirroredValue: {
-			en: "mirrored to host automation",
-			pt: "espelhado em automação do host"
-		},
 		scheduledByHost: {
-			en: "scheduled by host",
-			pt: "agendado pelo host"
+			en: "runs in OpenCode",
+			pt: "roda no OpenCode"
+		},
+		notScheduled: {
+			en: "not running",
+			pt: "não está rodando"
+		},
+		notScheduledNote: {
+			en: "ask Zeus to sync the schedules with OpenCode",
+			pt: "peça ao Zeus para sincronizar os agendamentos com o OpenCode"
 		},
 		corruptValue: {
 			en: "corrupt",
@@ -233,32 +121,6 @@ const I18N = {
 		antiPatternSection: {
 			en: "Anti-pattern playbooks (content excluded from excerpts):",
 			pt: "Playbooks anti-pattern (conteúdo excluído dos excertos):"
-		},
-		nextComputedByRunner: {
-			en: "next computed by runner",
-			pt: "próxima calculada pelo runner"
-		}
-	},
-	safety: {
-		groupSafety: {
-			en: "Safety & Risk Level (J1 Gate)",
-			pt: "Nível de Proteção & Portão de Risco (J1)"
-		},
-		modeName: {
-			en: "Protection mode",
-			pt: "Modo de proteção"
-		},
-		thresholdName: {
-			en: "Enforce threshold",
-			pt: "Teto para bloqueio"
-		},
-		thresholdNote: {
-			en: "deny at or above · 0..1 · default 0.8",
-			pt: "bloqueia em ou acima de · 0..1 · padrão 0.8"
-		},
-		gateName: {
-			en: "Safety gate",
-			pt: "Portão de segurança"
 		}
 	},
 	aboutCommands: {
@@ -314,30 +176,6 @@ const I18N = {
 			en: "+{n} more not listed (cap 50)",
 			pt: "+{n} mais não listados (limite 50)"
 		},
-		autosuggestName: {
-			en: "Command autosuggest",
-			pt: "Sugestão de comandos"
-		},
-		autosuggestEnabledValue: {
-			en: "enabled",
-			pt: "ativado"
-		},
-		autosuggestDisabledValue: {
-			en: "disabled",
-			pt: "desativado"
-		},
-		autosuggestUnknownValue: {
-			en: "unknown in this process",
-			pt: "desconhecido neste processo"
-		},
-		autosuggestNote: {
-			en: "kill-switch env PANTHEON_COMMAND_AUTOSUGGEST (0/false/off/no disables)",
-			pt: "env de desligamento PANTHEON_COMMAND_AUTOSUGGEST (0/false/off/no desativa)"
-		},
-		autosuggestUnknownNote: {
-			en: "environment not readable in this process",
-			pt: "ambiente não legível neste processo"
-		},
 		counterName: {
 			en: "Usage counter",
 			pt: "Contador de uso"
@@ -352,38 +190,6 @@ const I18N = {
 		}
 	},
 	cockpit: {
-		attentionQueue: {
-			en: "Attention Queue",
-			pt: "Fila de Atenção"
-		},
-		outcomeThreads: {
-			en: "Outcome Threads (Goal -> Threads -> Workstreams)",
-			pt: "Threads por Objetivo (Goal -> Threads -> Workstreams)"
-		},
-		workersGantt: {
-			en: "Workers & Concurrency Gantt",
-			pt: "Workers & Linha do Tempo Gantt"
-		},
-		runtimeSurfaces: {
-			en: "Runtime Surfaces & Health",
-			pt: "Superfícies de Execução & Saúde"
-		},
-		stepLedgerTitle: {
-			en: "Step-Ledger & Active Tasks",
-			pt: "Step-Ledger & Tarefas Ativas"
-		},
-		eventStreamTitle: {
-			en: "Semantic Event Stream",
-			pt: "Fluxo de Eventos Semânticos"
-		},
-		generalGoal: {
-			en: "General",
-			pt: "Geral"
-		},
-		interactionGraph: {
-			en: "@mention Interaction Graph",
-			pt: "Grafo de Interações (@mention)"
-		},
 		auditTitle: {
 			en: "AUDIT",
 			pt: "AUDITORIA"
@@ -583,7 +389,7 @@ function emptyWorkflowDiscovery() {
 		builtinDirsScanned: []
 	};
 }
-function isRecord$4(value) {
+function isRecord$5(value) {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isNonEmptyString(value) {
@@ -597,7 +403,7 @@ function isNonEmptyString(value) {
 * the server CI gate (`check:workflows`).
 */
 function evaluateWorkflowStructure(data) {
-	if (!isRecord$4(data)) return {
+	if (!isRecord$5(data)) return {
 		status: "invalid-structure",
 		reason: "manifest must be an object"
 	};
@@ -627,7 +433,7 @@ function gateKindsOf(data) {
 	const seen = /* @__PURE__ */ new Set();
 	const kinds = [];
 	for (const gate of data.gates) {
-		if (!isRecord$4(gate) || !isNonEmptyString(gate.kind) || seen.has(gate.kind)) continue;
+		if (!isRecord$5(gate) || !isNonEmptyString(gate.kind) || seen.has(gate.kind)) continue;
 		seen.add(gate.kind);
 		kinds.push(gate.kind);
 	}
@@ -635,7 +441,7 @@ function gateKindsOf(data) {
 }
 function entryFromUnknown(data, source, fileName) {
 	const structure = evaluateWorkflowStructure(data);
-	const record = isRecord$4(data) ? data : {};
+	const record = isRecord$5(data) ? data : {};
 	return {
 		id: isNonEmptyString(record.id) ? record.id : fileStem(fileName),
 		version: typeof record.version === "string" ? record.version : "",
@@ -686,7 +492,7 @@ function scanDir(dir, source, state) {
 		try {
 			const parsed = JSON.parse(readFileSync(filePath, "utf8"));
 			entry = entryFromUnknown(parsed, source, fileName);
-			key = isRecord$4(parsed) && isNonEmptyString(parsed.id) ? `id:${parsed.id}` : `file:${filePath}`;
+			key = isRecord$5(parsed) && isNonEmptyString(parsed.id) ? `id:${parsed.id}` : `file:${filePath}`;
 		} catch (error) {
 			state.corruptCount += 1;
 			const detail = error instanceof Error ? error.message : String(error);
@@ -895,14 +701,6 @@ const SETTINGS_BEHAVIORS = Object.freeze([
 		description: "Prunes repeated tool output before summarization.",
 		titlePt: "Poda de contexto",
 		descriptionPt: "Remove saídas repetidas de ferramentas antes da sumarização."
-	},
-	{
-		id: "gate-j1-risk-gate",
-		kind: "runtime",
-		title: "J1 risk gate",
-		description: "High-risk tool calls demand explicit human approval.",
-		titlePt: "Portão de risco J1",
-		descriptionPt: "Chamadas de alto risco exigem aprovação humana explícita."
 	}
 ]);
 new Set(SETTINGS_BEHAVIORS.map((b) => b.id));
@@ -1181,7 +979,6 @@ const NATIVE_TOOL_GROUPS = Object.freeze([
 			"pantheon_deepwork",
 			"pantheon_step_ledger",
 			"pantheon_agent_forge",
-			"pantheon_local_decision",
 			"pantheon_review_verdict",
 			"pantheon_pr_feedback",
 			"pantheon_strategy",
@@ -1218,43 +1015,6 @@ const CANONICAL_SLASH_COMMANDS_REPLICA = Object.freeze([
 ]);
 /** Alias count summed from {@link CANONICAL_SLASH_COMMANDS_REPLICA} (never a literal). */
 const CANONICAL_ALIAS_COUNT = CANONICAL_SLASH_COMMANDS_REPLICA.reduce((total, cmd) => total + (cmd.aliases?.length ?? 0), 0);
-/** Kill-switch env replicated from `command-autorouting.ts` (`COMMAND_AUTOSUGGEST_ENV`). */
-const COMMAND_AUTOSUGGEST_ENV_VAR = "PANTHEON_COMMAND_AUTOSUGGEST";
-const AUTOSUGGEST_DISABLED_VALUES = /* @__PURE__ */ new Set([
-	"0",
-	"false",
-	"off",
-	"no"
-]);
-/**
-* Read the autosuggest kill-switch in THIS process. `process.env` is
-* available in the TUI runtime (the doctor/preset readers use the same
-* default-param pattern), so the state is honestly env-derived; a missing
-* env surface (GUI without node env) reports `unknown`, never a guess.
-* The host-session usage counter (`getCommandUsageCounts`) lives in the
-* host process memory and is NOT readable from here — the About row says
-* so instead of inventing persistence.
-*/
-function readCommandAutosuggestState(env) {
-	if (env === void 0) return {
-		enabled: false,
-		source: "unknown"
-	};
-	try {
-		const raw = env[COMMAND_AUTOSUGGEST_ENV_VAR];
-		const normalized = (raw ?? "").trim().toLowerCase();
-		return {
-			enabled: !AUTOSUGGEST_DISABLED_VALUES.has(normalized),
-			source: "env",
-			...raw !== void 0 ? { raw } : {}
-		};
-	} catch {
-		return {
-			enabled: false,
-			source: "unknown"
-		};
-	}
-}
 function buildAboutTab(version, extra) {
 	const isPt = extra?.languagePref === "pt-BR";
 	const sysRows = [{
@@ -1274,26 +1034,17 @@ function buildAboutTab(version, extra) {
 		value: `v${extra.nodeVersion}`,
 		note: extra.platform ? `${isPt ? "plataforma" : "platform"}: ${extra.platform}` : ""
 	});
-	const govRows = [
-		{
-			id: "about.preset",
-			name: isPt ? "Predefinição" : "Active Preset",
-			value: extra?.preset ?? "none",
-			note: isPt ? "modelo global ativo do Pantheon" : "global model preset active in Pantheon"
-		},
-		{
-			id: "about.decision",
-			name: isPt ? "Assistente Jev" : "Decision Router",
-			value: extra?.decisionEnabled ? isPt ? "ativado" : "enabled" : isPt ? "desativado" : "disabled",
-			note: isPt ? "arbitragem de modelos e candidatos" : "model and candidate arbitration"
-		},
-		{
-			id: "about.j1",
-			name: isPt ? "Portão J1" : "J1 Risk Gate",
-			value: extra?.j1Mode ?? "off",
-			note: isPt ? "portão de risco de segurança operacional" : "operational safety risk score gate"
-		}
-	];
+	const govRows = [{
+		id: "about.preset",
+		name: isPt ? "Predefinição" : "Active Preset",
+		value: extra?.preset ?? "none",
+		note: isPt ? "modelo global ativo do Pantheon" : "global model preset active in Pantheon"
+	}, {
+		id: "about.decision",
+		name: isPt ? "Assistente de decisão" : "Decision assistant",
+		value: extra?.decisionEnabled ? isPt ? "ativado" : "enabled" : isPt ? "desativado" : "disabled",
+		note: isPt ? "modelo que os agentes consultam na dúvida" : "model the agents ask when unsure"
+	}];
 	const refRows = [{
 		id: "about.license",
 		name: isPt ? "Licença" : "License",
@@ -1340,7 +1091,6 @@ function buildAboutTab(version, extra) {
 	} catch {
 		discovery = emptyWorkflowDiscovery();
 	}
-	const autosuggest = readCommandAutosuggestState(extra?.env ?? (typeof process !== "undefined" ? process.env : void 0));
 	const aliasNote = CANONICAL_SLASH_COMMANDS_REPLICA.map((cmd) => cmd.aliases !== void 0 && cmd.aliases.length > 0 ? `${cmd.name} (${cmd.aliases.map((alias) => `/${alias}`).join(", ")})` : cmd.name).join(", ");
 	const commandRows = [{
 		id: "about.commands",
@@ -1379,11 +1129,6 @@ function buildAboutTab(version, extra) {
 		note: t(I18N.aboutCommands.workflowsStructuralNote, lang)
 	});
 	commandRows.push({
-		id: "about.autosuggest",
-		name: t(I18N.aboutCommands.autosuggestName, lang),
-		value: autosuggest.source === "unknown" ? t(I18N.aboutCommands.autosuggestUnknownValue, lang) : autosuggest.enabled ? t(I18N.aboutCommands.autosuggestEnabledValue, lang) : t(I18N.aboutCommands.autosuggestDisabledValue, lang),
-		note: autosuggest.source === "unknown" ? t(I18N.aboutCommands.autosuggestUnknownNote, lang) : `${t(I18N.aboutCommands.autosuggestNote, lang)}${autosuggest.raw !== void 0 ? ` (${COMMAND_AUTOSUGGEST_ENV_VAR}=${autosuggest.raw})` : ""}`
-	}, {
 		id: "about.commands.counter",
 		name: t(I18N.aboutCommands.counterName, lang),
 		value: t(I18N.aboutCommands.counterValue, lang),
@@ -1747,6 +1492,11 @@ function parseNodeToken(token) {
 	if (trimmed === "[*]") return {
 		id: "__star__",
 		label: "●"
+	};
+	const quoted = /^([A-Za-z0-9_.:-]+)\s*[[({]+\s*"([^"]*)"\s*[\])}]+$/.exec(trimmed);
+	if (quoted?.[1]) return {
+		id: quoted[1],
+		label: cleanLabel(quoted[2] ?? "")
 	};
 	const match = /^([A-Za-z0-9_.:-]+)\s*(?:\[\[([^\]]*)\]\]|\(\(([^)]*)\)\)|\(\[([^\]]*)\]\)|\{\{([^}]*)\}\}|\[([^\]]*)\]|\(([^)]*)\)|\{([^}]*)\})?$/.exec(trimmed);
 	if (!match) return {
@@ -3805,7 +3555,7 @@ function ArtifactsDialogContent(props) {
 		setProp(_el$4, "marginRight", 1);
 		setProp(_el$5, "fg", accentFg);
 		setProp(_el$5, "attributes", 1);
-		insert(_el$5, () => props.isPt ? "DOCS & PLANOS" : "DOCS & PLANS");
+		insert(_el$5, () => props.isPt ? "DOCUMENTOS" : "DOCUMENTS");
 		insert(_el$3, createComponent(Show, {
 			get when() {
 				return memo(() => props.mode() === "read")() && activeEntry();
@@ -4332,7 +4082,7 @@ function ArtifactsDialogContent(props) {
 		setProp(_el$40, "wrapMode", "none");
 		insert(_el$40, (() => {
 			var _c$2 = memo(() => props.mode() === "read");
-			return () => _c$2() ? props.fullscreen ? "↑/↓/j/k scroll · n/p pg · g/G · r · b lista · esc" : "b list · n/p · g/G · r · esc" : memo(() => !!searching())() ? props.isPt ? "digite · backspace · enter manter · esc limpar" : "type · backspace · enter keep · esc clear" : memo(() => props.lineWidth < 72)() ? "↑/↓ · / · f · r · enter · esc" : props.isPt ? "↑/↓ · / buscar · f filtro · r atualiz · enter · esc" : "↑/↓ · / search · f filter · r refresh · enter · esc";
+			return () => _c$2() ? `${props.fullscreen ? props.isPt ? "↑/↓/j/k rolar · " : "↑/↓/j/k scroll · " : ""}n/p · g/G · r · b ${props.isPt ? "lista" : "list"} · esc` : memo(() => !!searching())() ? props.isPt ? "digite · backspace · enter manter · esc limpar" : "type · backspace · enter keep · esc clear" : memo(() => props.lineWidth < 72)() ? "↑/↓ · / · f · r · enter · esc" : props.isPt ? "↑/↓ · / buscar · f filtro · r atualiz · enter · esc" : "↑/↓ · / search · f filter · r refresh · enter · esc";
 		})());
 		insertNode(_el$41, _el$42);
 		setProp(_el$41, "backgroundColor", accent);
@@ -5155,7 +4905,7 @@ function loadStoreFile(dir) {
 		missing: false
 	};
 }
-function isRecord$3(value) {
+function isRecord$4(value) {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function clampLimit(limit, cap) {
@@ -5178,7 +4928,7 @@ const ACTION_HASH_RE = /^(?:[0-9a-f]{12}|[0-9a-f]{64})$/;
 const HEX64_RE = /^[0-9a-f]{64}$/;
 const DECISION_KINDS = /* @__PURE__ */ new Set(["policy-decision", "grant"]);
 function parseCheckpointRecord(raw) {
-	if (!isRecord$3(raw)) return null;
+	if (!isRecord$4(raw)) return null;
 	if (typeof raw.id !== "string" || raw.id === "") return null;
 	if (typeof raw.actionHash !== "string" || !ACTION_HASH_RE.test(raw.actionHash)) return null;
 	if (typeof raw.sessionID !== "string" || raw.sessionID === "") return null;
@@ -5281,7 +5031,7 @@ function readApprovalCheckpoints(dir, options = {}) {
 	};
 }
 function parseDecisionRecord(raw) {
-	if (!isRecord$3(raw)) return null;
+	if (!isRecord$4(raw)) return null;
 	if (typeof raw.id !== "string" || raw.id === "") return null;
 	if (typeof raw.decision !== "string" || raw.decision === "") return null;
 	if (typeof raw.verdict !== "string" || raw.verdict === "") return null;
@@ -5411,7 +5161,7 @@ function clampTail(value, fallback, cap) {
 	if (value === void 0 || !Number.isFinite(value)) return fallback;
 	return Math.max(0, Math.min(cap, Math.trunc(value)));
 }
-function isRecord$2(value) {
+function isRecord$3(value) {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function stringField(record, key) {
@@ -5510,7 +5260,7 @@ function readJournalTailText(journalPath) {
 	}
 }
 function journalTaskId(parsed) {
-	const payload = isRecord$2(parsed.payload) ? parsed.payload : void 0;
+	const payload = isRecord$3(parsed.payload) ? parsed.payload : void 0;
 	const candidates = [
 		payload?.taskId,
 		payload?.task_id,
@@ -5560,7 +5310,7 @@ function readDeepworkJournal(planDir, maxTail = 50) {
 	let corruptLines = 0;
 	for (const line of window) try {
 		const parsed = JSON.parse(line);
-		if (!isRecord$2(parsed) || typeof parsed.type !== "string" || !parsed.type.trim()) {
+		if (!isRecord$3(parsed) || typeof parsed.type !== "string" || !parsed.type.trim()) {
 			corruptLines += 1;
 			continue;
 		}
@@ -5584,7 +5334,7 @@ function readDeepworkJournal(planDir, maxTail = 50) {
 function parseTasks(raw) {
 	if (!Array.isArray(raw)) return [];
 	return raw.map((entry, idx) => {
-		const task = isRecord$2(entry) ? entry : {};
+		const task = isRecord$3(entry) ? entry : {};
 		const id = stringField(task, "id") || `T${String(idx + 1).padStart(2, "0")}`;
 		const title = stringField(task, "title") || stringField(task, "name") || `Task ${idx + 1}`;
 		const rawState = (stringField(task, "state") || stringField(task, "status") || "pending").toLowerCase();
@@ -5598,7 +5348,7 @@ function parseTasks(raw) {
 function parseDecisions(raw) {
 	if (!Array.isArray(raw)) return [];
 	return raw.map((entry, idx) => {
-		const decision = isRecord$2(entry) ? entry : {};
+		const decision = isRecord$3(entry) ? entry : {};
 		const chosen = stringField(decision, "chosen") || stringField(decision, "choice") || void 0;
 		const status = stringField(decision, "status").toLowerCase() === "resolved" || chosen !== void 0 ? "resolved" : "pending";
 		return {
@@ -5642,14 +5392,14 @@ function readOnePlan(root, slugDir, journalTailLimit) {
 	} catch (err) {
 		return emptyPlanEntry(slugDir, "corrupt", journalTail, updatedFromJournal, (err instanceof Error ? err.message : String(err)).slice(0, 160));
 	}
-	if (!isRecord$2(parsed)) return emptyPlanEntry(slugDir, "corrupt", journalTail, updatedFromJournal, "plan.json is not a JSON object");
+	if (!isRecord$3(parsed)) return emptyPlanEntry(slugDir, "corrupt", journalTail, updatedFromJournal, "plan.json is not a JSON object");
 	const slug = stringField(parsed, "plan_id") || stringField(parsed, "slug") || slugDir;
 	const title = stringField(parsed, "title") || slug;
 	const tasksAll = parseTasks(parsed.tasks);
 	const decisionsAll = parseDecisions(Array.isArray(parsed.decisions_needed) ? parsed.decisions_needed : parsed.decisions);
 	const pendingDecisions = decisionsAll.filter((d) => d.status === "pending");
 	const doneWhenAll = Array.isArray(parsed.done_when) ? parsed.done_when.filter((value) => typeof value === "string").map((value) => value.trim()).filter(Boolean) : [];
-	const metadata = isRecord$2(parsed.metadata) ? parsed.metadata : {};
+	const metadata = isRecord$3(parsed.metadata) ? parsed.metadata : {};
 	const updatedAt = updatedFromJournal || stringField(metadata, "updated_at") || stringField(metadata, "updatedAt");
 	return {
 		slug,
@@ -5704,6 +5454,161 @@ function listDeepworkPlans(dir, opts) {
 		overflowCount: Math.max(0, all.length - 20),
 		corruptCount
 	};
+}
+// src/mission-state.ts
+/**
+* mission-state.ts — is this project's work running, paused or being cancelled.
+*
+* One small file, `.pantheon/ledger/mission.json`, written by the cockpit (the
+* user pressed a key or a button) and by the server (Zeus was asked to in the
+* conversation). The two can live in different processes, so the file is the
+* message between them: a pause is read before every worker starts, and a
+* cancel is a request that the server carries out and marks as done.
+*
+* Only `node:` imports: the terminal, the desktop window and the server share it.
+*/
+const LOCK_STALE_MS = 5e3;
+const LOCK_WAIT_MS = 1e3;
+function missionPath(root) {
+	return join(root, ".pantheon", "ledger", "mission.json");
+}
+const isRecord$2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+const text = (value) => typeof value === "string" && value !== "" ? value : void 0;
+const actor = (value) => value === "zeus" || value === "pantheon" ? value : "user";
+/** The mission as saved. A missing or damaged file means nothing is on hold. */
+function readMission(root) {
+	let raw;
+	try {
+		raw = JSON.parse(readFileSync(missionPath(root), "utf8"));
+	} catch {
+		return { journal: [] };
+	}
+	if (!isRecord$2(raw)) return { journal: [] };
+	const pausedAt = isRecord$2(raw.paused) ? text(raw.paused.at) : void 0;
+	const cancelId = isRecord$2(raw.cancel) ? text(raw.cancel.id) : void 0;
+	const paused = raw.paused;
+	const cancel = raw.cancel;
+	const reason = pausedAt ? text(paused.reason) : void 0;
+	const sessionID = cancelId ? text(cancel.sessionID) : void 0;
+	const doneAt = cancelId ? text(cancel.doneAt) : void 0;
+	return {
+		...pausedAt ? { paused: {
+			at: pausedAt,
+			by: actor(paused.by),
+			...reason ? { reason } : {}
+		} } : {},
+		...cancelId ? { cancel: {
+			id: cancelId,
+			at: text(cancel.at) ?? "",
+			by: actor(cancel.by),
+			...sessionID ? { sessionID } : {},
+			...doneAt ? { doneAt } : {},
+			...typeof cancel.stopped === "number" ? { stopped: cancel.stopped } : {}
+		} } : {},
+		journal: Array.isArray(raw.journal) ? raw.journal.filter((entry) => isRecord$2(entry) && typeof entry.at === "string" && typeof entry.action === "string") : []
+	};
+}
+function withLock(path, run) {
+	const lock = `${path}.lock`;
+	const deadline = Date.now() + LOCK_WAIT_MS;
+	for (;;) try {
+		closeSync(openSync(lock, "wx"));
+		break;
+	} catch (error) {
+		if (error.code !== "EEXIST") throw error;
+		let age = 0;
+		try {
+			age = Date.now() - statSync(lock).mtimeMs;
+		} catch {
+			continue;
+		}
+		if (age > LOCK_STALE_MS) {
+			try {
+				unlinkSync(lock);
+			} catch {}
+			continue;
+		}
+		if (Date.now() >= deadline) throw new Error("mission.json is being written by someone else");
+		Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+	}
+	try {
+		return run();
+	} finally {
+		try {
+			unlinkSync(lock);
+		} catch {}
+	}
+}
+/** Read, change and save the mission in one step. Return `undefined` to change nothing. */
+function updateMission(root, change) {
+	const path = missionPath(root);
+	mkdirSync(dirname(path), { recursive: true });
+	return withLock(path, () => {
+		const current = readMission(root);
+		const next = change(current);
+		if (!next) return current;
+		const saved = {
+			version: 1,
+			...next,
+			journal: next.journal.slice(-100)
+		};
+		const tmp = `${path}.tmp.${process.pid}`;
+		writeFileSync(tmp, `${JSON.stringify(saved, null, 2)}\n`, "utf8");
+		renameSync(tmp, path);
+		return next;
+	});
+}
+function missionEvent(action, by, extra = {}) {
+	return {
+		at: (/* @__PURE__ */ new Date()).toISOString(),
+		action,
+		by,
+		...extra
+	};
+}
+/** No new worker starts from now on. The ones already working finish their step. */
+function pauseMission(root, by, reason) {
+	return updateMission(root, (mission) => {
+		if (mission.paused) return void 0;
+		const event = missionEvent("paused", by, reason ? { detail: reason } : {});
+		return {
+			...mission,
+			paused: {
+				at: event.at,
+				by,
+				...reason ? { reason } : {}
+			},
+			journal: [...mission.journal, event]
+		};
+	});
+}
+function resumeMission(root, by) {
+	return updateMission(root, (mission) => {
+		if (!mission.paused) return void 0;
+		const { paused: _paused, ...rest } = mission;
+		return {
+			...rest,
+			journal: [...mission.journal, missionEvent("resumed", by)]
+		};
+	});
+}
+/** Ask the server to stop every worker and close the open steps. Also lifts a pause. */
+function requestMissionCancel(root, by, sessionID) {
+	return updateMission(root, (mission) => {
+		if (mission.cancel && !mission.cancel.doneAt) return void 0;
+		const event = missionEvent("cancelled", by);
+		const { paused: _paused, ...rest } = mission;
+		return {
+			...rest,
+			cancel: {
+				id: randomUUID(),
+				at: event.at,
+				by,
+				...sessionID ? { sessionID } : {}
+			},
+			journal: [...mission.journal, event]
+		};
+	});
 }
 // src/cockpit-state.ts
 /**
@@ -5998,169 +5903,6 @@ function computeExecutionWaves(steps) {
 		cycleStepKeys
 	};
 }
-const J_TELEMETRY_MAX_BYTES = 262144;
-const J_POINT_RE = /^(J[134])(?:\b|[_:-])/i;
-function emptyPointSummary(point) {
-	return {
-		point,
-		hits: 0,
-		blocks: 0,
-		avgLatencyMs: null,
-		totalCostUsd: null
-	};
-}
-function emptyJTelemetrySummary(state = "empty", corruptLines = 0) {
-	return {
-		state,
-		totalLines: 0,
-		corruptLines,
-		truncated: false,
-		points: {
-			J1: emptyPointSummary("J1"),
-			J3: emptyPointSummary("J3"),
-			J4: emptyPointSummary("J4")
-		}
-	};
-}
-function isJTelemetryBlockRecord(rec) {
-	for (const field of [
-		"effect",
-		"decision",
-		"executedDecision",
-		"outcome"
-	]) {
-		const raw = rec[field];
-		if (typeof raw !== "string") continue;
-		const val = raw.trim().toLowerCase();
-		if (val === "block" || val === "blocked" || val === "deny" || val === "denied") return true;
-	}
-	return false;
-}
-/**
-* Standalone, zero-`src/pantheon`-import bounded tail-reader for
-* `.pantheon/logs/j-telemetry.jsonl`. Missing files return `state: 'empty'`,
-* corrupt/invalid lines are skipped and counted, reads are bounded by bytes
-* and lines, and only numeric aggregates are returned (zero secrets/prompts).
-*/
-function readJTelemetrySummary(workspaceDir, options) {
-	if (!workspaceDir) return emptyJTelemetrySummary("empty");
-	const maxBytes = Math.max(1024, Math.min(J_TELEMETRY_MAX_BYTES, Math.trunc(options?.maxBytes ?? 262144)));
-	const maxLines = Math.max(1, Math.min(500, Math.trunc(options?.maxLines ?? 500)));
-	try {
-		const root = resolveSharedTelemetryRoot(workspaceDir);
-		const filePath = join(root, ".pantheon", "logs", "j-telemetry.jsonl");
-		if (!existsSync(filePath)) return emptyJTelemetrySummary("empty");
-		const fd = openSync(filePath, "r");
-		let text = "";
-		let truncated = false;
-		try {
-			const size = fstatSync(fd).size;
-			if (size === 0) return emptyJTelemetrySummary("empty");
-			const start = Math.max(0, size - maxBytes);
-			const len = size - start;
-			truncated = start > 0;
-			const buf = Buffer.allocUnsafe(len);
-			let readTotal = 0;
-			while (readTotal < len) {
-				const bytes = readSync(fd, buf, readTotal, len - readTotal, start + readTotal);
-				if (bytes <= 0) break;
-				readTotal += bytes;
-			}
-			text = buf.subarray(0, readTotal).toString("utf8");
-			if (start > 0) {
-				const firstNewline = text.indexOf("\n");
-				text = firstNewline >= 0 ? text.slice(firstNewline + 1) : "";
-			}
-		} finally {
-			closeSync(fd);
-		}
-		const nonEmpty = text.split(/\r?\n/).filter((line) => line.trim().length > 0);
-		if (nonEmpty.length === 0) return emptyJTelemetrySummary("empty");
-		const windowLines = nonEmpty.slice(-maxLines);
-		if (nonEmpty.length > maxLines) truncated = true;
-		const acc = {
-			J1: {
-				hits: 0,
-				blocks: 0,
-				latencySum: 0,
-				latencyCount: 0,
-				costSum: 0,
-				costCount: 0
-			},
-			J3: {
-				hits: 0,
-				blocks: 0,
-				latencySum: 0,
-				latencyCount: 0,
-				costSum: 0,
-				costCount: 0
-			},
-			J4: {
-				hits: 0,
-				blocks: 0,
-				latencySum: 0,
-				latencyCount: 0,
-				costSum: 0,
-				costCount: 0
-			}
-		};
-		let validLines = 0;
-		let corruptLines = 0;
-		for (const line of windowLines) {
-			let parsed;
-			try {
-				parsed = JSON.parse(line);
-			} catch {
-				corruptLines += 1;
-				continue;
-			}
-			if (!isRecordValue(parsed) || typeof parsed.point !== "string") {
-				corruptLines += 1;
-				continue;
-			}
-			const match = J_POINT_RE.exec(parsed.point.trim());
-			if (!match?.[1]) {
-				corruptLines += 1;
-				continue;
-			}
-			const bucket = acc[match[1].toUpperCase()];
-			validLines += 1;
-			bucket.hits += 1;
-			if (isJTelemetryBlockRecord(parsed)) bucket.blocks += 1;
-			if (typeof parsed.latencyMs === "number" && Number.isFinite(parsed.latencyMs) && parsed.latencyMs >= 0) {
-				bucket.latencySum += parsed.latencyMs;
-				bucket.latencyCount += 1;
-			}
-			if (typeof parsed.providerCostUsd === "number" && Number.isFinite(parsed.providerCostUsd) && parsed.providerCostUsd >= 0) {
-				bucket.costSum += parsed.providerCostUsd;
-				bucket.costCount += 1;
-			}
-		}
-		const finalize = (point) => {
-			const b = acc[point];
-			return {
-				point,
-				hits: b.hits,
-				blocks: b.blocks,
-				avgLatencyMs: b.latencyCount > 0 ? Math.round(b.latencySum / b.latencyCount * 10) / 10 : null,
-				totalCostUsd: b.costCount > 0 ? Math.round(b.costSum * 1e6) / 1e6 : null
-			};
-		};
-		return {
-			state: validLines > 0 ? "ok" : "corrupt",
-			totalLines: validLines,
-			corruptLines,
-			truncated,
-			points: {
-				J1: finalize("J1"),
-				J3: finalize("J3"),
-				J4: finalize("J4")
-			}
-		};
-	} catch {
-		return emptyJTelemetrySummary("corrupt", 1);
-	}
-}
 /** Stable key identifying an attention item across refreshes. */
 function attentionItemKey(item) {
 	if (item.seq !== void 0) return `seq:${item.seq}:${item.category}`;
@@ -6171,7 +5913,7 @@ function attentionItemKey(item) {
 function isAttentionItemResolved(item, context) {
 	if (item.stepKey) {
 		const step = context.steps.find((s) => s.stepKey === item.stepKey);
-		if (step && step.state === "done") return true;
+		if (step && (step.state === "done" || step.state === "cancelled")) return true;
 	}
 	const idMatch = /\(([^()\s]+)\)\s*$/.exec(item.detail);
 	if (idMatch?.[1]) {
@@ -6278,9 +6020,12 @@ function readLogTail(filePath) {
 		closeSync(fd);
 	}
 }
+/** The runtime writes to the main checkout unless isolation is on. A ledger left in a worktree is stale. */
+function missionRoot(workspaceDir) {
+	return process.env.PANTHEON_ISOLATE_WORKTREE_MEMORY === "1" ? workspaceDir : resolveSharedTelemetryRoot(workspaceDir);
+}
 function loadStepEntries(workspaceDir) {
-	const root = process.env.PANTHEON_ISOLATE_WORKTREE_MEMORY === "1" ? workspaceDir : resolveSharedTelemetryRoot(workspaceDir);
-	const ledgerPath = join(root, ".pantheon", "ledger", "step-ledger.json");
+	const ledgerPath = join(missionRoot(workspaceDir), ".pantheon", "ledger", "step-ledger.json");
 	if (!existsSync(ledgerPath)) return {
 		entries: [],
 		corrupt: false
@@ -6886,7 +6631,11 @@ function buildRankedAttentionQueue(params) {
 			...ev.threadId !== void 0 ? { threadId: ev.threadId } : {}
 		});
 	}
-	for (const st of steps) if (st.state === "blocked" || st.state === "rolled_back") {
+	for (const st of steps) if ([
+		"blocked",
+		"rolled_back",
+		"interrupted"
+	].includes(st.state)) {
 		if (!items.some((i) => i.category === "failure" && i.stepKey === st.stepKey)) {
 			const parsedTs = Date.parse(st.updatedAt);
 			pushItem("failure", isPt ? `Passo ${st.state}` : `Step ${st.state}`, st.objective || st.stepKey, st.agent, Number.isFinite(parsedTs) ? parsedTs : 0, { stepKey: st.stepKey });
@@ -7072,7 +6821,6 @@ function buildCockpitSnapshot(input) {
 		corruptLines: 0,
 		scannedLines: 0
 	};
-	const jTelemetry = input.workspaceDir ? readJTelemetrySummary(input.workspaceDir) : emptyJTelemetrySummary("empty");
 	const stepLedger = input.workspaceDir ? loadStepEntries(input.workspaceDir) : {
 		entries: [],
 		corrupt: false
@@ -7142,7 +6890,9 @@ function buildCockpitSnapshot(input) {
 		inProgress: inState("in_progress"),
 		pending: inState("pending"),
 		blocked: inState("blocked"),
-		rolledBack: inState("rolled_back")
+		rolledBack: inState("rolled_back"),
+		interrupted: inState("interrupted"),
+		total: steps.length - inState("cancelled")
 	};
 	const velocityBlocks = input.children.length > 0 ? input.children.slice(0, 14).map((c) => ascii ? c.tokens > 2e4 ? "#" : c.tokens > 1e4 ? "=" : c.tokens > 3e3 ? "-" : "." : c.tokens > 2e4 ? "█" : c.tokens > 1e4 ? "▆" : c.tokens > 3e3 ? "▄" : "▂").join("") : "";
 	return {
@@ -7163,7 +6913,7 @@ function buildCockpitSnapshot(input) {
 				hasLiveActivity: events.length > 0 || input.children.length > 0 || boardMessages.length > 0,
 				events,
 				stepsDone,
-				stepsTotal: steps.length,
+				stepsTotal: stepSummary.total,
 				stepsCorrupt: stepLedger.corrupt,
 				artifactCounts,
 				isPt
@@ -7190,6 +6940,7 @@ function buildCockpitSnapshot(input) {
 			events,
 			boardMessages
 		}),
+		mission: readMission(missionRoot(input.workspaceDir)),
 		flightdeck: {
 			stepSummary,
 			gateSummary: formatStepSummary(stepSummary, isPt, ascii),
@@ -7197,8 +6948,7 @@ function buildCockpitSnapshot(input) {
 			stepsCorrupt: stepLedger.corrupt,
 			logs: events,
 			waterfall,
-			executionWaves,
-			jTelemetry
+			executionWaves
 		}
 	};
 }
@@ -7322,17 +7072,16 @@ function writeCockpitReplayArtifact(workspaceDir, snapshot, now = /* @__PURE__ *
 function CockpitDiagnostics(props) {
 	const { ui, lang, snapshot, innerWidth, selectedRow, showDetail } = props;
 	const isPt = () => lang() === "pt-BR";
-	const { muted, text: fg, error: errFg, warning: warnFg, sym } = ui;
+	const { muted, text: fg, error: errFg } = ui;
 	const auditPending = () => (snapshot().audit?.approvals.checkpoints ?? []).filter((c) => c.status === "pending");
 	const auditHistory = () => (snapshot().audit?.approvals.checkpoints ?? []).filter((c) => c.status !== "pending");
 	const auditDecisions = () => snapshot().audit?.decisionsRecent ?? [];
 	const auditVerdicts = () => snapshot().audit?.verdictsRecent ?? [];
 	return (() => {
-		var _el$ = createElement("box"), _el$2 = createElement("box"), _el$3 = createElement("text"), _el$4 = createElement("box"), _el$5 = createElement("text"), _el$7 = createElement("box"), _el$8 = createElement("text"), _el$1 = createElement("box"), _el$10 = createElement("text"), _el$11 = createElement("text"), _el$12 = createElement("text"), _el$17 = createElement("text"), _el$20 = createElement("text");
+		var _el$ = createElement("box"), _el$2 = createElement("box"), _el$3 = createElement("text"), _el$4 = createElement("box"), _el$5 = createElement("text"), _el$8 = createElement("box"), _el$9 = createElement("text"), _el$0 = createElement("text"), _el$1 = createElement("text"), _el$14 = createElement("text"), _el$17 = createElement("text");
 		insertNode(_el$, _el$2);
 		insertNode(_el$, _el$4);
-		insertNode(_el$, _el$7);
-		insertNode(_el$, _el$1);
+		insertNode(_el$, _el$8);
 		setProp(_el$, "flexDirection", "column");
 		insertNode(_el$2, _el$3);
 		setProp(_el$2, "marginTop", 1);
@@ -7345,10 +7094,10 @@ function CockpitDiagnostics(props) {
 			},
 			get fallback() {
 				return (() => {
-					var _el$21 = createElement("text");
-					insert(_el$21, () => isPt() ? "  (nenhum evento de telemetria capturado ainda)" : "  (no bus telemetry events captured yet)");
-					effect((_$p) => setProp(_el$21, "fg", muted(), _$p));
-					return _el$21;
+					var _el$18 = createElement("text");
+					insert(_el$18, () => isPt() ? "  (nenhum evento de telemetria capturado ainda)" : "  (no bus telemetry events captured yet)");
+					effect((_$p) => setProp(_el$18, "fg", muted(), _$p));
+					return _el$18;
 				})();
 			},
 			get children() {
@@ -7360,23 +7109,23 @@ function CockpitDiagnostics(props) {
 						const detailMax = Math.max(12, innerWidth() - ev.kind.length - ev.agent.length - 8);
 						const showLogDetail = () => snapshot().flightdeck.steps.length === 0 && idx() === selectedRow() && showDetail();
 						return (() => {
-							var _el$22 = createElement("box"), _el$23 = createElement("text");
-							insertNode(_el$22, _el$23);
-							setProp(_el$22, "flexDirection", "column");
-							insert(_el$23, () => `  [${ev.kind}] @${ev.agent}: ${clipText(ev.detail, detailMax)}`);
-							insert(_el$22, createComponent(Show, {
+							var _el$19 = createElement("box"), _el$20 = createElement("text");
+							insertNode(_el$19, _el$20);
+							setProp(_el$19, "flexDirection", "column");
+							insert(_el$20, () => `  [${ev.kind}] @${ev.agent}: ${clipText(ev.detail, detailMax)}`);
+							insert(_el$19, createComponent(Show, {
 								get when() {
 									return showLogDetail();
 								},
 								get children() {
-									var _el$24 = createElement("text");
-									insert(_el$24, () => `      ${ev.detail}`);
-									effect((_$p) => setProp(_el$24, "fg", fg(), _$p));
-									return _el$24;
+									var _el$21 = createElement("text");
+									insert(_el$21, () => `      ${ev.detail}`);
+									effect((_$p) => setProp(_el$21, "fg", fg(), _$p));
+									return _el$21;
 								}
 							}), null);
-							effect((_$p) => setProp(_el$23, "fg", ev.severity === "error" ? errFg() : muted(), _$p));
-							return _el$22;
+							effect((_$p) => setProp(_el$20, "fg", ev.severity === "error" ? errFg() : muted(), _$p));
+							return _el$19;
 						})();
 					}
 				});
@@ -7386,82 +7135,31 @@ function CockpitDiagnostics(props) {
 		setProp(_el$4, "marginTop", 1);
 		setProp(_el$4, "flexDirection", "column");
 		setProp(_el$5, "attributes", 1);
-		insert(_el$5, () => isPt() ? "TELEMETRIA J-SERIES (J1/J3/J4)" : "J-SERIES TELEMETRY (J1/J3/J4)");
-		insert(_el$4, createComponent(For, {
-			each: [
-				"J1",
-				"J3",
-				"J4"
-			],
-			children: (ptKey) => {
-				const ptData = () => snapshot().flightdeck.jTelemetry?.points[ptKey];
-				const hits = () => {
-					const d = ptData();
-					return d && snapshot().flightdeck.jTelemetry?.state === "ok" ? String(d.hits) : "—";
-				};
-				const blocks = () => {
-					const d = ptData();
-					return d && snapshot().flightdeck.jTelemetry?.state === "ok" ? String(d.blocks) : "—";
-				};
-				const latency = () => {
-					const ms = ptData()?.avgLatencyMs;
-					return typeof ms === "number" ? `${ms.toFixed(1)}ms` : "—";
-				};
-				const cost = () => {
-					const usd = ptData()?.totalCostUsd;
-					return typeof usd === "number" ? `$${usd.toFixed(4)}` : "—";
-				};
-				return (() => {
-					var _el$25 = createElement("text");
-					insert(_el$25, () => `  ${ptKey}  hits=${hits()}  blocks=${blocks()}  latency=${latency()}  cost=${cost()}`);
-					effect((_$p) => setProp(_el$25, "fg", muted(), _$p));
-					return _el$25;
-				})();
-			}
-		}), null);
+		insert(_el$5, () => `${isPt() ? "CASCATA / RASTROS" : "WATERFALL / TRACES"} (${snapshot().flightdeck.waterfall?.spans?.length ?? 0})`);
 		insert(_el$4, createComponent(Show, {
 			get when() {
-				return (snapshot().flightdeck.jTelemetry?.corruptLines ?? 0) > 0;
+				return snapshot().flightdeck.waterfall?.state === "corrupt";
 			},
 			get children() {
 				var _el$6 = createElement("text");
 				insert(_el$6, (() => {
 					var _c$ = memo(() => !!isPt());
-					return () => _c$() ? `  ${sym("⚠", "!")} linhas corrompidas ignoradas: ${snapshot().flightdeck.jTelemetry?.corruptLines ?? 0}` : `  ${sym("⚠", "!")} corrupt lines skipped: ${snapshot().flightdeck.jTelemetry?.corruptLines ?? 0}`;
+					return () => _c$() ? `  ⚠ waterfall.jsonl corrompido — nenhum span válido (linhas corrompidas ignoradas: ${snapshot().flightdeck.waterfall?.corruptLines ?? 0})` : `  ⚠ waterfall.jsonl corrupt — no valid spans (corrupt lines skipped: ${snapshot().flightdeck.waterfall?.corruptLines ?? 0})`;
 				})());
-				effect((_$p) => setProp(_el$6, "fg", warnFg(), _$p));
+				effect((_$p) => setProp(_el$6, "fg", errFg(), _$p));
 				return _el$6;
 			}
 		}), null);
-		insertNode(_el$7, _el$8);
-		setProp(_el$7, "marginTop", 1);
-		setProp(_el$7, "flexDirection", "column");
-		setProp(_el$8, "attributes", 1);
-		insert(_el$8, () => `${isPt() ? "CASCATA / RASTROS" : "WATERFALL / TRACES"} (${snapshot().flightdeck.waterfall?.spans?.length ?? 0})`);
-		insert(_el$7, createComponent(Show, {
-			get when() {
-				return snapshot().flightdeck.waterfall?.state === "corrupt";
-			},
-			get children() {
-				var _el$9 = createElement("text");
-				insert(_el$9, (() => {
-					var _c$2 = memo(() => !!isPt());
-					return () => _c$2() ? `  ⚠ waterfall.jsonl corrompido — nenhum span válido (linhas corrompidas ignoradas: ${snapshot().flightdeck.waterfall?.corruptLines ?? 0})` : `  ⚠ waterfall.jsonl corrupt — no valid spans (corrupt lines skipped: ${snapshot().flightdeck.waterfall?.corruptLines ?? 0})`;
-				})());
-				effect((_$p) => setProp(_el$9, "fg", errFg(), _$p));
-				return _el$9;
-			}
-		}), null);
-		insert(_el$7, createComponent(Show, {
+		insert(_el$4, createComponent(Show, {
 			get when() {
 				return (snapshot().flightdeck.waterfall?.spans?.length ?? 0) > 0;
 			},
 			get fallback() {
 				return (() => {
-					var _el$26 = createElement("text");
-					insert(_el$26, () => isPt() ? "  ○ nenhum span de cascata ainda" : "  ○ no waterfall spans yet");
-					effect((_$p) => setProp(_el$26, "fg", muted(), _$p));
-					return _el$26;
+					var _el$22 = createElement("text");
+					insert(_el$22, () => isPt() ? "  ○ nenhum span de cascata ainda" : "  ○ no waterfall spans yet");
+					effect((_$p) => setProp(_el$22, "fg", muted(), _$p));
+					return _el$22;
 				})();
 			},
 			get children() {
@@ -7470,60 +7168,60 @@ function CockpitDiagnostics(props) {
 						return (snapshot().flightdeck.waterfall?.spans ?? []).slice(-8);
 					},
 					children: (span) => (() => {
-						var _el$27 = createElement("text");
-						insert(_el$27, () => clipText(`  [${span.status}] ${span.operationName} trace=${span.traceId.slice(0, 8)} span=${span.spanId.slice(0, 8)} parent=${span.parentSpanId ? span.parentSpanId.slice(0, 8) : "root"} ${Math.round(span.durationMs)}ms`, Math.max(10, innerWidth() - 2)));
-						effect((_$p) => setProp(_el$27, "fg", span.status === "error" ? errFg() : muted(), _$p));
-						return _el$27;
+						var _el$23 = createElement("text");
+						insert(_el$23, () => clipText(`  [${span.status}] ${span.operationName} trace=${span.traceId.slice(0, 8)} span=${span.spanId.slice(0, 8)} parent=${span.parentSpanId ? span.parentSpanId.slice(0, 8) : "root"} ${Math.round(span.durationMs)}ms`, Math.max(10, innerWidth() - 2)));
+						effect((_$p) => setProp(_el$23, "fg", span.status === "error" ? errFg() : muted(), _$p));
+						return _el$23;
 					})()
 				}), createComponent(Show, {
 					get when() {
 						return (snapshot().flightdeck.waterfall?.corruptLines ?? 0) > 0;
 					},
 					get children() {
-						var _el$0 = createElement("text");
-						insert(_el$0, (() => {
-							var _c$3 = memo(() => !!isPt());
-							return () => _c$3() ? `  linhas corrompidas ignoradas: ${snapshot().flightdeck.waterfall?.corruptLines ?? 0}` : `  corrupt lines skipped: ${snapshot().flightdeck.waterfall?.corruptLines ?? 0}`;
+						var _el$7 = createElement("text");
+						insert(_el$7, (() => {
+							var _c$2 = memo(() => !!isPt());
+							return () => _c$2() ? `  linhas corrompidas ignoradas: ${snapshot().flightdeck.waterfall?.corruptLines ?? 0}` : `  corrupt lines skipped: ${snapshot().flightdeck.waterfall?.corruptLines ?? 0}`;
 						})());
-						effect((_$p) => setProp(_el$0, "fg", muted(), _$p));
-						return _el$0;
+						effect((_$p) => setProp(_el$7, "fg", muted(), _$p));
+						return _el$7;
 					}
 				})];
 			}
 		}), null);
-		insertNode(_el$1, _el$10);
-		insertNode(_el$1, _el$11);
-		insertNode(_el$1, _el$12);
-		insertNode(_el$1, _el$17);
-		insertNode(_el$1, _el$20);
-		setProp(_el$1, "marginTop", 1);
-		setProp(_el$1, "flexDirection", "column");
-		setProp(_el$10, "attributes", 1);
-		insert(_el$10, () => `${t(I18N.cockpit.auditTitle, lang())} (${snapshot().audit?.approvalsSummary.pendingCount ?? 0} ${isPt() ? "pendentes" : "pending"})`);
-		insert(_el$11, () => t(I18N.cockpit.auditReadOnlyNote, lang()));
-		setProp(_el$12, "attributes", 1);
-		insert(_el$12, () => `  ${t(I18N.cockpit.approvalsTitle, lang())}`);
-		insert(_el$1, createComponent(Show, {
+		insertNode(_el$8, _el$9);
+		insertNode(_el$8, _el$0);
+		insertNode(_el$8, _el$1);
+		insertNode(_el$8, _el$14);
+		insertNode(_el$8, _el$17);
+		setProp(_el$8, "marginTop", 1);
+		setProp(_el$8, "flexDirection", "column");
+		setProp(_el$9, "attributes", 1);
+		insert(_el$9, () => `${t(I18N.cockpit.auditTitle, lang())} (${snapshot().audit?.approvalsSummary.pendingCount ?? 0} ${isPt() ? "pendentes" : "pending"})`);
+		insert(_el$0, () => t(I18N.cockpit.auditReadOnlyNote, lang()));
+		setProp(_el$1, "attributes", 1);
+		insert(_el$1, () => `  ${t(I18N.cockpit.approvalsTitle, lang())}`);
+		insert(_el$8, createComponent(Show, {
 			get when() {
 				return snapshot().audit?.approvalsSummary.corrupt;
 			},
 			get children() {
-				var _el$13 = createElement("text");
-				insert(_el$13, () => clipText(`  ⚠ ${isPt() ? "approval-checkpoints.json corrompido — estado desconhecido (não vazio)" : "approval-checkpoints.json corrupt — state unknown (not empty)"} (${snapshot().audit?.approvalsSummary.corruptEntries ?? 0} ${isPt() ? "registro(s) corrompido(s)" : "corrupt entr(ies)"})${snapshot().audit?.approvals.error ? `: ${snapshot().audit?.approvals.error}` : ""}`, Math.max(10, innerWidth() - 2)));
-				effect((_$p) => setProp(_el$13, "fg", errFg(), _$p));
-				return _el$13;
+				var _el$10 = createElement("text");
+				insert(_el$10, () => clipText(`  ⚠ ${isPt() ? "approval-checkpoints.json corrompido — estado desconhecido (não vazio)" : "approval-checkpoints.json corrupt — state unknown (not empty)"} (${snapshot().audit?.approvalsSummary.corruptEntries ?? 0} ${isPt() ? "registro(s) corrompido(s)" : "corrupt entr(ies)"})${snapshot().audit?.approvals.error ? `: ${snapshot().audit?.approvals.error}` : ""}`, Math.max(10, innerWidth() - 2)));
+				effect((_$p) => setProp(_el$10, "fg", errFg(), _$p));
+				return _el$10;
 			}
-		}), _el$17);
-		insert(_el$1, createComponent(Show, {
+		}), _el$14);
+		insert(_el$8, createComponent(Show, {
 			get when() {
 				return auditPending().length > 0;
 			},
 			get fallback() {
 				return (() => {
-					var _el$28 = createElement("text");
-					insert(_el$28, () => t(I18N.cockpit.noPendingApprovals, lang()));
-					effect((_$p) => setProp(_el$28, "fg", muted(), _$p));
-					return _el$28;
+					var _el$24 = createElement("text");
+					insert(_el$24, () => t(I18N.cockpit.noPendingApprovals, lang()));
+					effect((_$p) => setProp(_el$24, "fg", muted(), _$p));
+					return _el$24;
 				})();
 			},
 			get children() {
@@ -7532,48 +7230,48 @@ function CockpitDiagnostics(props) {
 						return auditPending().slice(0, 5);
 					},
 					children: (cp) => (() => {
-						var _el$29 = createElement("text");
-						insert(_el$29, () => clipText(`  [${cp.status}] ${cp.id.slice(0, 16)} ${cp.tool ?? cp.stepKey ?? "approval"}${cp.stepKey && cp.tool ? ` · ${cp.stepKey}` : ""} · ${formatApprovalCountdown(cp.expiresInMs ?? 0, isPt())}`, Math.max(10, innerWidth() - 2)));
-						effect((_$p) => setProp(_el$29, "fg", muted(), _$p));
-						return _el$29;
+						var _el$25 = createElement("text");
+						insert(_el$25, () => clipText(`  [${cp.status}] ${cp.id.slice(0, 16)} ${cp.tool ?? cp.stepKey ?? "approval"}${cp.stepKey && cp.tool ? ` · ${cp.stepKey}` : ""} · ${formatApprovalCountdown(cp.expiresInMs ?? 0, isPt())}`, Math.max(10, innerWidth() - 2)));
+						effect((_$p) => setProp(_el$25, "fg", muted(), _$p));
+						return _el$25;
 					})()
 				}), createComponent(Show, {
 					get when() {
 						return (snapshot().audit?.approvalsSummary.pendingCount ?? 0) > 5;
 					},
 					get children() {
-						var _el$14 = createElement("text");
-						insert(_el$14, (() => {
-							var _c$4 = memo(() => !!isPt());
-							return () => _c$4() ? `  +${(snapshot().audit?.approvalsSummary.pendingCount ?? 0) - 5} aprovação(ões) pendente(s) não listada(s)` : `  +${(snapshot().audit?.approvalsSummary.pendingCount ?? 0) - 5} more pending approval(s) not listed`;
+						var _el$11 = createElement("text");
+						insert(_el$11, (() => {
+							var _c$3 = memo(() => !!isPt());
+							return () => _c$3() ? `  +${(snapshot().audit?.approvalsSummary.pendingCount ?? 0) - 5} aprovação(ões) pendente(s) não listada(s)` : `  +${(snapshot().audit?.approvalsSummary.pendingCount ?? 0) - 5} more pending approval(s) not listed`;
 						})());
-						effect((_$p) => setProp(_el$14, "fg", muted(), _$p));
-						return _el$14;
+						effect((_$p) => setProp(_el$11, "fg", muted(), _$p));
+						return _el$11;
 					}
 				})];
 			}
-		}), _el$17);
-		insert(_el$1, createComponent(Show, {
+		}), _el$14);
+		insert(_el$8, createComponent(Show, {
 			get when() {
 				return auditHistory().length > 0;
 			},
 			get children() {
 				return [
 					(() => {
-						var _el$15 = createElement("text");
-						insert(_el$15, () => `  ${isPt() ? "Histórico" : "History"}`);
-						effect((_$p) => setProp(_el$15, "fg", muted(), _$p));
-						return _el$15;
+						var _el$12 = createElement("text");
+						insert(_el$12, () => `  ${isPt() ? "Histórico" : "History"}`);
+						effect((_$p) => setProp(_el$12, "fg", muted(), _$p));
+						return _el$12;
 					})(),
 					createComponent(For, {
 						get each() {
 							return auditHistory().slice(0, 5);
 						},
 						children: (cp) => (() => {
-							var _el$30 = createElement("text");
-							insert(_el$30, () => clipText(`  [${cp.status}] ${cp.id.slice(0, 16)} ${cp.tool ?? cp.stepKey ?? "approval"}${cp.stepKey && cp.tool ? ` · ${cp.stepKey}` : ""}${cp.approver ? ` · ${cp.approver}` : ""}${cp.reason ? ` · ${cp.reason}` : ""}`, Math.max(10, innerWidth() - 2)));
-							effect((_$p) => setProp(_el$30, "fg", muted(), _$p));
-							return _el$30;
+							var _el$26 = createElement("text");
+							insert(_el$26, () => clipText(`  [${cp.status}] ${cp.id.slice(0, 16)} ${cp.tool ?? cp.stepKey ?? "approval"}${cp.stepKey && cp.tool ? ` · ${cp.stepKey}` : ""}${cp.approver ? ` · ${cp.approver}` : ""}${cp.reason ? ` · ${cp.reason}` : ""}`, Math.max(10, innerWidth() - 2)));
+							effect((_$p) => setProp(_el$26, "fg", muted(), _$p));
+							return _el$26;
 						})()
 					}),
 					createComponent(Show, {
@@ -7581,44 +7279,44 @@ function CockpitDiagnostics(props) {
 							return (snapshot().audit?.approvalsSummary.totalCheckpoints ?? 0) - (snapshot().audit?.approvalsSummary.pendingCount ?? 0) > Math.min(5, auditHistory().length);
 						},
 						get children() {
-							var _el$16 = createElement("text");
-							insert(_el$16, (() => {
-								var _c$5 = memo(() => !!isPt());
-								return () => _c$5() ? `  +${(snapshot().audit?.approvalsSummary.totalCheckpoints ?? 0) - (snapshot().audit?.approvalsSummary.pendingCount ?? 0) - Math.min(5, auditHistory().length)} no histórico não listado(s) (limite 50)` : `  +${(snapshot().audit?.approvalsSummary.totalCheckpoints ?? 0) - (snapshot().audit?.approvalsSummary.pendingCount ?? 0) - Math.min(5, auditHistory().length)} more in history not listed (cap 50)`;
+							var _el$13 = createElement("text");
+							insert(_el$13, (() => {
+								var _c$4 = memo(() => !!isPt());
+								return () => _c$4() ? `  +${(snapshot().audit?.approvalsSummary.totalCheckpoints ?? 0) - (snapshot().audit?.approvalsSummary.pendingCount ?? 0) - Math.min(5, auditHistory().length)} no histórico não listado(s) (limite 50)` : `  +${(snapshot().audit?.approvalsSummary.totalCheckpoints ?? 0) - (snapshot().audit?.approvalsSummary.pendingCount ?? 0) - Math.min(5, auditHistory().length)} more in history not listed (cap 50)`;
 							})());
-							effect((_$p) => setProp(_el$16, "fg", muted(), _$p));
-							return _el$16;
+							effect((_$p) => setProp(_el$13, "fg", muted(), _$p));
+							return _el$13;
 						}
 					})
 				];
 			}
-		}), _el$17);
-		setProp(_el$17, "attributes", 1);
-		insert(_el$17, () => `  ${t(I18N.cockpit.policyReceiptsTitle, lang())} (${snapshot().audit?.decisions.totalDecisions ?? 0})`);
-		insert(_el$1, createComponent(Show, {
+		}), _el$14);
+		setProp(_el$14, "attributes", 1);
+		insert(_el$14, () => `  ${t(I18N.cockpit.policyReceiptsTitle, lang())} (${snapshot().audit?.decisions.totalDecisions ?? 0})`);
+		insert(_el$8, createComponent(Show, {
 			get when() {
 				return (snapshot().audit?.decisions.invalidHashCount ?? 0) > 0;
 			},
 			get children() {
-				var _el$18 = createElement("text");
-				insert(_el$18, (() => {
-					var _c$6 = memo(() => !!isPt());
-					return () => _c$6() ? `  ⚠ ${snapshot().audit?.decisions.invalidHashCount ?? 0} recibo(s) com hash inválido — listados, não confiáveis` : `  ⚠ ${snapshot().audit?.decisions.invalidHashCount ?? 0} receipt(s) with invalid hash — listed, not trusted`;
+				var _el$15 = createElement("text");
+				insert(_el$15, (() => {
+					var _c$5 = memo(() => !!isPt());
+					return () => _c$5() ? `  ⚠ ${snapshot().audit?.decisions.invalidHashCount ?? 0} recibo(s) com hash inválido — listados, não confiáveis` : `  ⚠ ${snapshot().audit?.decisions.invalidHashCount ?? 0} receipt(s) with invalid hash — listed, not trusted`;
 				})());
-				effect((_$p) => setProp(_el$18, "fg", errFg(), _$p));
-				return _el$18;
+				effect((_$p) => setProp(_el$15, "fg", errFg(), _$p));
+				return _el$15;
 			}
-		}), _el$20);
-		insert(_el$1, createComponent(Show, {
+		}), _el$17);
+		insert(_el$8, createComponent(Show, {
 			get when() {
 				return auditDecisions().length > 0;
 			},
 			get fallback() {
 				return (() => {
-					var _el$31 = createElement("text");
-					insert(_el$31, () => t(I18N.cockpit.noPolicyDecisions, lang()));
-					effect((_$p) => setProp(_el$31, "fg", muted(), _$p));
-					return _el$31;
+					var _el$27 = createElement("text");
+					insert(_el$27, () => t(I18N.cockpit.noPolicyDecisions, lang()));
+					effect((_$p) => setProp(_el$27, "fg", muted(), _$p));
+					return _el$27;
 				})();
 			},
 			get children() {
@@ -7627,39 +7325,39 @@ function CockpitDiagnostics(props) {
 						return auditDecisions();
 					},
 					children: (d) => (() => {
-						var _el$32 = createElement("text");
-						insert(_el$32, () => clipText(`  ${d.decision} → ${d.effect} · policy v${d.policyVersion} · ses ${d.sessionID.slice(0, 12)} · hash ${d.hashValid ? "✓" : "✗"}`, Math.max(10, innerWidth() - 2)));
-						effect((_$p) => setProp(_el$32, "fg", d.hashValid ? muted() : errFg(), _$p));
-						return _el$32;
+						var _el$28 = createElement("text");
+						insert(_el$28, () => clipText(`  ${d.decision} → ${d.effect} · policy v${d.policyVersion} · ses ${d.sessionID.slice(0, 12)} · hash ${d.hashValid ? "✓" : "✗"}`, Math.max(10, innerWidth() - 2)));
+						effect((_$p) => setProp(_el$28, "fg", d.hashValid ? muted() : errFg(), _$p));
+						return _el$28;
 					})()
 				}), createComponent(Show, {
 					get when() {
 						return (snapshot().audit?.decisions.totalDecisions ?? 0) > auditDecisions().length;
 					},
 					get children() {
-						var _el$19 = createElement("text");
-						insert(_el$19, (() => {
-							var _c$7 = memo(() => !!isPt());
-							return () => _c$7() ? `  +${(snapshot().audit?.decisions.totalDecisions ?? 0) - auditDecisions().length} recibo(s) não listados` : `  +${(snapshot().audit?.decisions.totalDecisions ?? 0) - auditDecisions().length} more receipt(s) not listed`;
+						var _el$16 = createElement("text");
+						insert(_el$16, (() => {
+							var _c$6 = memo(() => !!isPt());
+							return () => _c$6() ? `  +${(snapshot().audit?.decisions.totalDecisions ?? 0) - auditDecisions().length} recibo(s) não listados` : `  +${(snapshot().audit?.decisions.totalDecisions ?? 0) - auditDecisions().length} more receipt(s) not listed`;
 						})());
-						effect((_$p) => setProp(_el$19, "fg", muted(), _$p));
-						return _el$19;
+						effect((_$p) => setProp(_el$16, "fg", muted(), _$p));
+						return _el$16;
 					}
 				})];
 			}
-		}), _el$20);
-		setProp(_el$20, "attributes", 1);
-		insert(_el$20, () => `  ${t(I18N.cockpit.reviewVerdictsTitle, lang())} (${auditVerdicts().length})`);
-		insert(_el$1, createComponent(Show, {
+		}), _el$17);
+		setProp(_el$17, "attributes", 1);
+		insert(_el$17, () => `  ${t(I18N.cockpit.reviewVerdictsTitle, lang())} (${auditVerdicts().length})`);
+		insert(_el$8, createComponent(Show, {
 			get when() {
 				return auditVerdicts().length > 0;
 			},
 			get fallback() {
 				return (() => {
-					var _el$33 = createElement("text");
-					insert(_el$33, () => t(I18N.cockpit.noReviewVerdicts, lang()));
-					effect((_$p) => setProp(_el$33, "fg", muted(), _$p));
-					return _el$33;
+					var _el$29 = createElement("text");
+					insert(_el$29, () => t(I18N.cockpit.noReviewVerdicts, lang()));
+					effect((_$p) => setProp(_el$29, "fg", muted(), _$p));
+					return _el$29;
 				})();
 			},
 			get children() {
@@ -7672,29 +7370,29 @@ function CockpitDiagnostics(props) {
 						const metaLine = formatReviewVerdictMeta(v);
 						const isError = v.severity === "error" || statusLabel === "blocked" || statusLabel.startsWith("blocked:") || statusLabel.startsWith("stalled:");
 						return (() => {
-							var _el$34 = createElement("box"), _el$35 = createElement("text");
-							insertNode(_el$34, _el$35);
-							setProp(_el$34, "flexDirection", "column");
-							insert(_el$35, () => clipText(`  [${v.verdict}] [${statusLabel}] @${v.agent}: ${v.summary}`, Math.max(10, innerWidth() - 2)));
-							insert(_el$34, createComponent(Show, {
+							var _el$30 = createElement("box"), _el$31 = createElement("text");
+							insertNode(_el$30, _el$31);
+							setProp(_el$30, "flexDirection", "column");
+							insert(_el$31, () => clipText(`  [${v.verdict}] [${statusLabel}] @${v.agent}: ${v.summary}`, Math.max(10, innerWidth() - 2)));
+							insert(_el$30, createComponent(Show, {
 								when: metaLine !== "",
 								get children() {
-									var _el$36 = createElement("text");
-									insert(_el$36, () => clipText(`      ${metaLine}`, Math.max(10, innerWidth() - 6)));
-									effect((_$p) => setProp(_el$36, "fg", muted(), _$p));
-									return _el$36;
+									var _el$32 = createElement("text");
+									insert(_el$32, () => clipText(`      ${metaLine}`, Math.max(10, innerWidth() - 6)));
+									effect((_$p) => setProp(_el$32, "fg", muted(), _$p));
+									return _el$32;
 								}
 							}), null);
-							insert(_el$34, createComponent(Show, {
+							insert(_el$30, createComponent(Show, {
 								get when() {
 									return (v.lensBreakdown?.length ?? 0) > 0;
 								},
 								get fallback() {
 									return (() => {
-										var _el$37 = createElement("text");
-										insert(_el$37, () => `      ${t(I18N.cockpit.summaryOnlyNoLens, lang())}`);
-										effect((_$p) => setProp(_el$37, "fg", muted(), _$p));
-										return _el$37;
+										var _el$33 = createElement("text");
+										insert(_el$33, () => `      ${t(I18N.cockpit.summaryOnlyNoLens, lang())}`);
+										effect((_$p) => setProp(_el$33, "fg", muted(), _$p));
+										return _el$33;
 									})();
 								},
 								get children() {
@@ -7703,31 +7401,30 @@ function CockpitDiagnostics(props) {
 											return v.lensBreakdown ?? [];
 										},
 										children: (lens) => (() => {
-											var _el$38 = createElement("text");
-											insert(_el$38, () => clipText(`      lens ${lens.lens}: ${lens.count} finding(s)${lens.ruleIds.length > 0 ? ` (${lens.ruleIds.join(", ")})` : ""}`, Math.max(10, innerWidth() - 6)));
-											effect((_$p) => setProp(_el$38, "fg", muted(), _$p));
-											return _el$38;
+											var _el$34 = createElement("text");
+											insert(_el$34, () => clipText(`      lens ${lens.lens}: ${lens.count} finding(s)${lens.ruleIds.length > 0 ? ` (${lens.ruleIds.join(", ")})` : ""}`, Math.max(10, innerWidth() - 6)));
+											effect((_$p) => setProp(_el$34, "fg", muted(), _$p));
+											return _el$34;
 										})()
 									});
 								}
 							}), null);
-							effect((_$p) => setProp(_el$35, "fg", isError ? errFg() : muted(), _$p));
-							return _el$34;
+							effect((_$p) => setProp(_el$31, "fg", isError ? errFg() : muted(), _$p));
+							return _el$30;
 						})();
 					}
 				});
 			}
 		}), null);
 		effect((_p$) => {
-			var _v$ = fg(), _v$2 = fg(), _v$3 = fg(), _v$4 = fg(), _v$5 = muted(), _v$6 = fg(), _v$7 = fg(), _v$8 = fg();
+			var _v$ = fg(), _v$2 = fg(), _v$3 = fg(), _v$4 = muted(), _v$5 = fg(), _v$6 = fg(), _v$7 = fg();
 			_v$ !== _p$.e && (_p$.e = setProp(_el$3, "fg", _v$, _p$.e));
 			_v$2 !== _p$.t && (_p$.t = setProp(_el$5, "fg", _v$2, _p$.t));
-			_v$3 !== _p$.a && (_p$.a = setProp(_el$8, "fg", _v$3, _p$.a));
-			_v$4 !== _p$.o && (_p$.o = setProp(_el$10, "fg", _v$4, _p$.o));
-			_v$5 !== _p$.i && (_p$.i = setProp(_el$11, "fg", _v$5, _p$.i));
-			_v$6 !== _p$.n && (_p$.n = setProp(_el$12, "fg", _v$6, _p$.n));
+			_v$3 !== _p$.a && (_p$.a = setProp(_el$9, "fg", _v$3, _p$.a));
+			_v$4 !== _p$.o && (_p$.o = setProp(_el$0, "fg", _v$4, _p$.o));
+			_v$5 !== _p$.i && (_p$.i = setProp(_el$1, "fg", _v$5, _p$.i));
+			_v$6 !== _p$.n && (_p$.n = setProp(_el$14, "fg", _v$6, _p$.n));
 			_v$7 !== _p$.s && (_p$.s = setProp(_el$17, "fg", _v$7, _p$.s));
-			_v$8 !== _p$.h && (_p$.h = setProp(_el$20, "fg", _v$8, _p$.h));
 			return _p$;
 		}, {
 			e: void 0,
@@ -7736,8 +7433,7 @@ function CockpitDiagnostics(props) {
 			o: void 0,
 			i: void 0,
 			n: void 0,
-			s: void 0,
-			h: void 0
+			s: void 0
 		});
 		return _el$;
 	})();
@@ -7907,6 +7603,14 @@ function stepGlyph(ui, state) {
 		glyph: ui.sym("↺", "<"),
 		color: ui.error()
 	};
+	if (state === "interrupted") return {
+		glyph: ui.sym("◌", "."),
+		color: ui.warning()
+	};
+	if (state === "cancelled") return {
+		glyph: ui.sym("–", "-"),
+		color: ui.muted()
+	};
 	return {
 		glyph: ui.sym("○", "o"),
 		color: ui.muted()
@@ -7918,7 +7622,9 @@ const STEP_STATES = {
 	in_progress: ["in progress", "em andamento"],
 	pending: ["waiting", "na fila"],
 	blocked: ["blocked", "bloqueada"],
-	rolled_back: ["rolled back", "revertida"]
+	rolled_back: ["rolled back", "revertida"],
+	interrupted: ["interrupted", "interrompida"],
+	cancelled: ["cancelled", "cancelada"]
 };
 const WORKER_STATES = {
 	running: ["running", "trabalhando"],
@@ -7977,6 +7683,7 @@ const REASONS = {
 	missing_verification_evidence: ["nobody checked the result", "ninguém verificou o resultado"],
 	review_finding: ["the review found a problem", "a revisão achou um problema"],
 	stale_approval: ["the approval is out of date", "a aprovação ficou desatualizada"],
+	mission_paused: ["the mission is paused", "a missão está pausada"],
 	worker_limit: ["too many workers at once, waiting for a free slot", "muitos agentes ao mesmo tempo, esperando vaga"],
 	worker_depth: ["a worker cannot start another worker", "um agente não pode chamar outro"],
 	worker_cost_limit: ["the mission reached its cost ceiling", "a missão chegou ao teto de custo"],
@@ -8005,12 +7712,34 @@ function attentionLabel(item, isPt) {
 		default: return isPt ? "Cota" : "Quota";
 	}
 }
+/** How long the screen keeps saying that everything was stopped. */
+const CANCEL_NOTICE_MS = 6e4;
+/** Something is running or still to do, so there is something to pause or stop. */
+const hasLiveMission = (counts) => counts.running > 0 || counts.open > 0;
+const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+/** The question asked before everything stops. */
+function stopQuestion(counts, isPt) {
+	const what = [counts.running > 0 ? isPt ? `para ${plural(counts.running, "agente", "agentes")}` : `stops ${plural(counts.running, "agent", "agents")}` : "", counts.open > 0 ? isPt ? `cancela ${plural(counts.open, "etapa", "etapas")}` : `cancels ${plural(counts.open, "step", "steps")}` : ""].filter(Boolean).join(isPt ? " e " : " and ");
+	return isPt ? `Parar tudo? Isso ${what}. Os arquivos já alterados ficam.` : `Stop everything? This ${what}. Files already changed stay.`;
+}
+/** One sentence about a pause or a stop, or nothing when the work simply goes on. */
+function missionNotice(mission, counts, now, isPt) {
+	if (mission?.cancel && !mission.cancel.doneAt) return isPt ? "Parando tudo…" : "Stopping…";
+	if (mission?.paused) {
+		const { running } = counts;
+		if (isPt) return running > 0 ? `Pausada. Nenhum agente novo começa; ${plural(running, "ainda termina a etapa", "ainda terminam a etapa")}.` : "Pausada. Nenhum agente novo começa.";
+		return running > 0 ? `Paused. No new agent starts; ${running} still finishing a step.` : "Paused. No new agent starts.";
+	}
+	const last = mission?.journal.at(-1);
+	if (last?.action === "resumed" && now - Date.parse(last.at) < CANCEL_NOTICE_MS) return isPt ? "Retomada. Peça ao Zeus para continuar." : "Resumed. Ask Zeus to carry on.";
+	if (mission?.cancel?.doneAt && now - Date.parse(mission.cancel.doneAt) < CANCEL_NOTICE_MS) return isPt ? "Tudo parado. Os arquivos já alterados ficaram." : "Everything stopped. Files already changed stayed.";
+}
 /** Split `width` cells between the step states. A state with steps never rounds down to nothing. */
 function stepProgressSegments(summary, width) {
 	const counts = [
 		["done", summary.done],
 		["active", summary.inProgress],
-		["blocked", summary.blocked + summary.rolledBack],
+		["blocked", summary.blocked + summary.rolledBack + summary.interrupted],
 		["empty", summary.pending]
 	];
 	const total = counts.reduce((sum, [, count]) => sum + count, 0);
@@ -8251,7 +7980,7 @@ const stepLegend = (props) => {
 	return [
 		[s.done, pt ? s.done === 1 ? "pronta" : "prontas" : "done"],
 		[s.inProgress, pt ? "em andamento" : "in progress"],
-		[s.blocked + s.rolledBack, pt ? "com problema" : "with a problem"],
+		[s.blocked + s.rolledBack + s.interrupted, pt ? "com problema" : "with a problem"],
 		[s.pending, pt ? "na fila" : "waiting"]
 	].filter(([count]) => Number(count) > 0).map(([count, label]) => `${count} ${label}`).join(", ");
 };
@@ -8330,7 +8059,7 @@ function OverviewPage(props) {
 						return props.isPt() ? "Etapas" : "Steps";
 					},
 					get note() {
-						return memo(() => steps().steps.length > 0)() ? `${steps().stepSummary.done}/${steps().steps.length}` : void 0;
+						return memo(() => steps().steps.length > 0)() ? `${steps().stepSummary.done}/${steps().stepSummary.total}` : void 0;
 					},
 					onNoteClick: () => props.setTab("flightdeck"),
 					get children() {
@@ -9045,7 +8774,7 @@ function StepsPage(props) {
 				return props.isPt() ? "Etapas" : "Steps";
 			},
 			get note() {
-				return memo(() => deck().steps.length > 0)() ? `${deck().stepSummary.done}/${deck().steps.length}` : void 0;
+				return memo(() => deck().steps.length > 0)() ? `${deck().stepSummary.done}/${deck().stepSummary.total}` : void 0;
 			},
 			get children() {
 				return [createComponent(Show, {
@@ -9518,6 +9247,8 @@ function CockpitView(props) {
 	const [alertNotice, setAlertNotice] = createSignal(null);
 	/** Events, telemetry, traces and audit stay closed until asked for. */
 	const [diagnosticsOpen, setDiagnosticsOpen] = createSignal(false);
+	/** The user pressed stop once; the next press does it. */
+	const [confirmStop, setConfirmStop] = createSignal(false);
 	const [exportNote, setExportNote] = createSignal(null);
 	const [tick, setTick] = createSignal(0);
 	const ui = createCockpitPalette(props.context, () => (termRows() ?? 40) < 24);
@@ -9539,8 +9270,12 @@ function CockpitView(props) {
 		const pt = isPt();
 		const team = tab() === "team";
 		const steps = tab() === "flightdeck";
+		if (confirmStop()) return pt ? "s parar tudo   esc voltar" : "s stop everything   esc go back";
+		const live = hasLiveMission(missionCounts());
 		const hints = [
 			pt ? "esc sair" : "esc close",
+			...snapshot().mission?.paused ? [pt ? "p retomar" : "p resume"] : live ? [pt ? "p pausar" : "p pause"] : [],
+			...live ? [pt ? "s parar tudo" : "s stop all"] : [],
 			pt ? "1-3 telas" : "1-3 pages",
 			pt ? `${sym("↑↓", "jk")} mover` : `${sym("↑↓", "jk")} move`,
 			tab() === "overview" ? pt ? "enter abrir documento" : "enter open document" : pt ? "enter detalhes" : "enter details",
@@ -9587,6 +9322,34 @@ function CockpitView(props) {
 		steps: snapshot().flightdeck.steps,
 		children: snapshot().team.rows
 	})).length);
+	/** Whoever works now, and the steps still to do. */
+	const missionCounts = () => {
+		const { stepSummary: s } = snapshot().flightdeck;
+		return {
+			running: snapshot().team.activeCount,
+			open: s.inProgress + s.pending + s.blocked + s.interrupted
+		};
+	};
+	const changeMission = (change) => {
+		setConfirmStop(false);
+		try {
+			change();
+		} catch {
+			setExportNote("mission_failed");
+		}
+		setTick((t) => t + 1);
+	};
+	const missionLine = () => {
+		if (confirmStop()) return {
+			text: stopQuestion(missionCounts(), isPt()),
+			color: ui.error()
+		};
+		const text = missionNotice(snapshot().mission, missionCounts(), Date.now(), isPt());
+		return text ? {
+			text,
+			color: ui.warning()
+		} : void 0;
+	};
 	const teamTree = createMemo(() => buildSubagentTree(snapshot().team.rows, { ascii: noColor() }));
 	/** Ids of the rows the arrows can reach on this tab, in drawn order. */
 	const rowKeys = () => {
@@ -9749,7 +9512,19 @@ function CockpitView(props) {
 				}
 			},
 			refresh: () => setTick((t) => t + 1),
-			close: props.onClose
+			togglePause: () => {
+				const root = missionRoot(props.workspaceDir);
+				changeMission(() => snapshot().mission?.paused ? resumeMission(root, "user") : hasLiveMission(missionCounts()) && pauseMission(root, "user"));
+			},
+			stopAll: () => {
+				if (!hasLiveMission(missionCounts())) return;
+				if (!confirmStop()) {
+					setConfirmStop(true);
+					return;
+				}
+				changeMission(() => requestMissionCancel(missionRoot(props.workspaceDir), "user", activeSid()));
+			},
+			close: () => confirmStop() ? setConfirmStop(false) : props.onClose()
 		};
 		onCleanup(() => {
 			clearInterval(timer);
@@ -9776,26 +9551,19 @@ function CockpitView(props) {
 		}
 		if (id === "flightdeck") {
 			const { steps, stepSummary } = snapshot().flightdeck;
-			return steps.length > 0 ? ` ${stepSummary.done}/${steps.length}` : "";
+			return steps.length > 0 ? ` ${stepSummary.done}/${stepSummary.total}` : "";
 		}
 		return "";
 	};
 	const diagnosticsSummary = () => {
-		const { logs, waterfall, jTelemetry } = snapshot().flightdeck;
+		const { logs, waterfall } = snapshot().flightdeck;
 		const audit = snapshot().audit;
-		const points = jTelemetry?.points;
-		const decisions = points ? points.J1.hits + points.J3.hits + points.J4.hits : 0;
 		const spans = waterfall?.spans.length ?? 0;
 		const pending = audit?.approvalsSummary.pendingCount ?? 0;
-		const damaged = [
-			waterfall?.state === "corrupt",
-			jTelemetry?.state === "corrupt",
-			audit?.approvalsSummary.corrupt
-		].filter(Boolean).length;
+		const damaged = [waterfall?.state === "corrupt", audit?.approvalsSummary.corrupt].filter(Boolean).length;
 		const pt = isPt();
 		return [
 			pt ? `${logs.length} eventos` : `${logs.length} events`,
-			pt ? `${decisions} decisões automáticas` : `${decisions} automatic decisions`,
 			pt ? `${spans} rastros` : `${spans} traces`,
 			pt ? `${pending} aprovações pendentes` : `${pending} pending approvals`,
 			...damaged > 0 ? [pt ? `ilegíveis: ${damaged}` : `unreadable: ${damaged}`] : []
@@ -9882,6 +9650,28 @@ function CockpitView(props) {
 				})();
 			}
 		}));
+		insert(_el$, createComponent(Show, {
+			get when() {
+				return missionLine();
+			},
+			children: (line) => (() => {
+				var _el$12 = createElement("text");
+				setProp(_el$12, "attributes", 1);
+				setProp(_el$12, "flexShrink", 0);
+				setProp(_el$12, "wrapMode", "word");
+				insert(_el$12, () => line().text);
+				effect((_p$) => {
+					var _v$11 = line().color, _v$12 = (termRows() ?? 0) >= 24 ? 1 : 0;
+					_v$11 !== _p$.e && (_p$.e = setProp(_el$12, "fg", _v$11, _p$.e));
+					_v$12 !== _p$.t && (_p$.t = setProp(_el$12, "marginTop", _v$12, _p$.t));
+					return _p$;
+				}, {
+					e: void 0,
+					t: void 0
+				});
+				return _el$12;
+			})()
+		}), _el$0);
 		use((el) => {
 			scrollRef = el;
 		}, _el$0);
@@ -9938,7 +9728,7 @@ function CockpitView(props) {
 		setProp(_el$1, "wrapMode", "none");
 		insert(_el$1, (() => {
 			var _c$2 = memo(() => !!exportNote());
-			return () => _c$2() ? clipText(exportNote() === "export_failed" ? isPt() ? "Não consegui exportar." : "The export failed." : isPt() ? `Exportado em ${exportNote()}` : `Exported to ${exportNote()}`, innerWidth(), noColor()) : footerHint();
+			return () => _c$2() ? clipText(exportNote() === "mission_failed" ? isPt() ? "Não consegui gravar o pedido em .pantheon/ledger." : "The request could not be saved in .pantheon/ledger." : exportNote() === "export_failed" ? isPt() ? "Não consegui exportar." : "The export failed." : isPt() ? `Exportado em ${exportNote()}` : `Exported to ${exportNote()}`, innerWidth(), noColor()) : footerHint();
 		})());
 		effect((_p$) => {
 			var _v$ = (termRows() ?? 0) >= 30 ? 1 : 0, _v$2 = termRows() || void 0, _v$3 = ui.accent(), _v$4 = ui.text(), _v$5 = ui.muted(), _v$6 = ui.muted(), _v$7 = (termRows() ?? 0) >= 24 ? 1 : 0, _v$8 = (termRows() ?? 0) >= 24 ? 1 : 0, _v$9 = exportNote() ? ui.success() : ui.muted();
@@ -10156,6 +9946,22 @@ function setupPantheonCockpit(context, resolveCwd, providers = {}) {
 			}
 		},
 		{
+			id: "pantheon.cockpit.pause",
+			title: "Pause or resume the mission",
+			bind: "p",
+			run: () => {
+				cockpitController?.togglePause();
+			}
+		},
+		{
+			id: "pantheon.cockpit.stop",
+			title: "Stop every agent (asks first)",
+			bind: "s",
+			run: () => {
+				cockpitController?.stopAll();
+			}
+		},
+		{
 			id: "pantheon.cockpit.artifacts",
 			title: "Open artifacts from Cockpit",
 			bind: "a",
@@ -10332,77 +10138,6 @@ function formatSpent(cost) {
 	const value = numberOrNull$1(cost);
 	if (value === null || value < 0) return null;
 	return `$${value.toFixed(2)}`;
-}
-// src/j1-gate-status.ts
-const J1_FLAG_ENV = "PANTHEON_J1_RISK_SCORE";
-const J1_THRESHOLD_ENV = "PANTHEON_J1_ENFORCE_THRESHOLD";
-const J1_THRESHOLD_DEFAULT = .8;
-/** `1`/`on`/`true` map to `shadow` for back-compatibility with the shipped setup. */
-const FLAG_ON = /* @__PURE__ */ new Set([
-	"1",
-	"on",
-	"true",
-	"shadow"
-]);
-function j1ModeFromEnv(env = process.env) {
-	const raw = (env["PANTHEON_J1_RISK_SCORE"] ?? "").trim().toLowerCase();
-	if (raw === "enforce") return "enforce";
-	if (raw === "warn") return "warn";
-	return FLAG_ON.has(raw) ? "shadow" : "off";
-}
-/** Invalid or out-of-range values fall back to the default — a typo must not disable the gate. */
-function j1ThresholdFromEnv(env = process.env) {
-	const text = (env["PANTHEON_J1_ENFORCE_THRESHOLD"] ?? "").trim();
-	if (text === "") return J1_THRESHOLD_DEFAULT;
-	const raw = Number(text);
-	if (!Number.isFinite(raw) || raw < 0 || raw > 1) return J1_THRESHOLD_DEFAULT;
-	return raw;
-}
-const MODE_DESCRIPTION_EN = {
-	off: "nothing fires (hard zero)",
-	shadow: "observe + record; invisible in the session",
-	warn: "RESERVED — behaves as shadow in this release",
-	enforce: "high-risk scores DENY the tool call (fail-open on gate unavailability)"
-};
-const MODE_DESCRIPTION_PT = {
-	off: "desativado (hard zero)",
-	shadow: "observa + registra telemetria (modo silencioso)",
-	warn: "RESERVADO (RESERVED) — comporta-se como shadow nesta versão",
-	enforce: "alto risco bloqueia a ferramenta (fail-open se indisponível)"
-};
-function buildJ1Tab(env, disabledByOverride, languagePref) {
-	const isPt = resolveLanguage(languagePref) === "pt-BR";
-	const mode = j1ModeFromEnv(env);
-	const threshold = j1ThresholdFromEnv(env);
-	const gateState = disabledByOverride ? "disabled via overrides" : mode === "off" ? "off (env unset)" : "active";
-	const desc = isPt ? MODE_DESCRIPTION_PT[mode] : MODE_DESCRIPTION_EN[mode];
-	return {
-		id: "j1",
-		title: isPt ? "Segurança J1" : "J1 Safety",
-		groups: [{
-			title: isPt ? "Portão de Segurança (J1)" : "Safety Risk Gate (J1)",
-			rows: [
-				{
-					id: "j1.mode",
-					name: isPt ? "Modo de Operação" : "Operation Mode",
-					value: mode,
-					note: `${desc} · ${isPt ? "reinício necessário (restart applies)" : "restart applies"}`
-				},
-				{
-					id: "j1.threshold",
-					name: isPt ? "Limiar de bloqueio" : "Enforce threshold",
-					value: String(threshold),
-					note: isPt ? "bloqueia em ou acima · 0..1 · padrão 0.8" : "deny at or above · 0..1 · default 0.8"
-				},
-				{
-					id: "j1.gate",
-					name: isPt ? "Portão de Segurança" : "Safety Risk Gate",
-					value: gateState,
-					note: `${J1_FLAG_ENV} / ${J1_THRESHOLD_ENV} · ${isPt ? "lido na inicialização" : "read once at startup"}`
-				}
-			]
-		}]
-	};
 }
 // src/model-usage-limits.ts
 /** Shared bounds for cached recent model-usage aggregation. */
@@ -10816,7 +10551,7 @@ function writeDecisionBudgets(budgets, env = process.env) {
 	} catch (error) {
 		if (error?.code === "ENOENT") return {
 			ok: false,
-			reason: "budget ledger not initialized — configure via `decision-router setup-model` first"
+			reason: "the limit can change after the first question to the assistant"
 		};
 		return {
 			ok: false,
@@ -10847,6 +10582,7 @@ function writeDecisionBudgets(budgets, env = process.env) {
          ON CONFLICT(id) DO UPDATE SET monthly_cap_micros = excluded.monthly_cap_micros,
                                        per_decision_cap_micros = excluded.per_decision_cap_micros,
                                        updated_at_ms = excluded.updated_at_ms`).run(monthlyCapMicros, perDecisionCapMicros, timestamp);
+			for (const table of ["provider_caps", "model_caps"]) db.prepare(`UPDATE ${table} SET monthly_cap_micros = ?, per_decision_cap_micros = ?, updated_at_ms = ?`).run(monthlyCapMicros, perDecisionCapMicros, timestamp);
 			db.exec("COMMIT");
 		} catch (txError) {
 			try {
@@ -10873,7 +10609,7 @@ function buildSchedulesGroup(input) {
 		id: "autonomy.schedules.summary",
 		name: t(I18N.autonomy.schedulesName, lang),
 		value: schedules.state === "corrupt" ? "?" : `${schedules.totalSchedules}`,
-		note: schedules.state === "corrupt" ? input.isPt ? "store corrompido — runner falha fechado, estado desconhecido (não vazio)" : "store corrupt — runner fails closed, state unknown (not empty)" : input.isPt ? "somente leitura — pausar/remover agendamentos chega em fase posterior" : "read-only — pause/remove actions arrive in a later phase"
+		note: schedules.state === "corrupt" ? input.isPt ? "arquivo corrompido: não dá para saber o que está agendado" : "corrupt file: what is scheduled is unknown" : input.isPt ? "quem roda é o OpenCode 2.6 ou mais novo; aqui é só leitura" : "OpenCode 2.6 or newer runs them; read-only here"
 	}];
 	if (schedules.corruptCount > 0) rows.push({
 		id: "autonomy.schedules.corrupt",
@@ -10883,15 +10619,14 @@ function buildSchedulesGroup(input) {
 	});
 	schedules.schedules.slice(0, 10).forEach((schedule, index) => {
 		const expr = schedule.cron !== void 0 ? schedule.cron : schedule.intervalMs !== void 0 ? `interval ${schedule.intervalMs}ms` : schedule.triggerEvents.length > 0 ? schedule.triggerEvents.join(", ") : "—";
-		const nextText = schedule.nextRunSource === "host" ? t(I18N.autonomy.scheduledByHost, lang) : schedule.nextRunSource === "runner" ? t(I18N.memoryPlaybooks.nextComputedByRunner, lang) : schedule.nextRunText;
-		const value = schedule.hostMirrored && schedule.enabled ? t(I18N.autonomy.mirroredValue, lang) : schedule.enabledText;
-		const mirrorNote = schedule.hostMirrored && schedule.enabled ? input.isPt ? ` · origem: espelhado em automação do host (${schedule.hostAutomationId ?? "?"}) · timer local ignorado (skipped_mirrored)` : ` · source: mirrored to host automation (${schedule.hostAutomationId ?? "?"}) · local timer skipped (skipped_mirrored)` : "";
+		const value = !schedule.enabled ? input.isPt ? "desativado" : "disabled" : schedule.hostMirrored ? t(I18N.autonomy.scheduledByHost, lang) : t(I18N.autonomy.notScheduled, lang);
+		const hint = schedule.enabled && !schedule.hostMirrored ? ` · ${t(I18N.autonomy.notScheduledNote, lang)}` : "";
 		const rate = schedule.maxRunsPerWindow !== void 0 ? ` · max ${schedule.maxRunsPerWindow}/${schedule.windowMs ?? "?"}ms` : "";
 		rows.push({
 			id: `autonomy.schedules.entry.${index}`,
 			name: schedule.id,
 			value,
-			note: `${schedule.kind} · ${expr}${schedule.timezone ? ` · ${schedule.timezone}` : ""}${rate}${mirrorNote} · next: ${nextText} (${schedule.nextRunSource})`
+			note: `${schedule.kind} · ${expr}${schedule.timezone ? ` · ${schedule.timezone}` : ""}${rate}${hint}`
 		});
 	});
 	const hiddenByBuilder = Math.max(0, schedules.schedules.length - 10);
@@ -10911,85 +10646,27 @@ function buildAutonomyTab(input) {
 	return {
 		id: "autonomy",
 		title: isPt ? "Autonomia" : "Autonomy",
-		groups: [
-			{
-				title: isPt ? "Orçamentos de Decisão (Jev)" : "Decision Budgets (Jev)",
-				rows: [{
-					id: "autonomy.budget.monthly",
-					name: isPt ? "Teto Mensal (USD)" : "Monthly Budget Cap",
-					value: formatUsd(input.budgets.monthlyUsd),
-					cycle: MONTHLY_USD_CYCLE,
-					note: isPt ? "teto mensal em USD para arbitragem do Jev" : "monthly USD ceiling for gated arbitrator decisions"
-				}, {
-					id: "autonomy.budget.perDecision",
-					name: isPt ? "Teto por Consulta" : "Per-Decision Cap",
-					value: formatUsd(input.budgets.perDecisionUsd),
-					cycle: PER_DECISION_USD_CYCLE,
-					note: isPt ? "teto de custo por decisão — acima disso é recusada" : "price cap — gated decisions above this are refused"
-				}]
-			},
-			...input.schedules ? [buildSchedulesGroup({
-				schedules: input.schedules,
-				isPt
-			})] : [],
-			{
-				title: isPt ? "Gradiente de Decisão (política de referência · governado por J1 e Orçamentos)" : "Decision Gradient (reference policy · governed by J1 & Budgets)",
-				rows: [
-					{
-						id: "autonomy.gradient.solo",
-						name: isPt ? "Decisão solo" : "Decide solo",
-						value: isPt ? "autônomo" : "autonomous",
-						note: isPt ? "ações rotineiras de baixo risco · reversível sem travas (sem portão)" : "reversible & low-risk edits, routine fixes (no gate)"
-					},
-					{
-						id: "autonomy.gradient.jev",
-						name: isPt ? "Decisão Jev" : "Jev decides",
-						value: isPt ? "arbitrado" : "arbitrated",
-						note: isPt ? "ambiguidade de tipos e rotas · configurado nos Tetos de Orçamento acima" : "typed ambiguity & candidate ranking · configured via Budgets above"
-					},
-					{
-						id: "autonomy.gradient.human",
-						name: isPt ? "Aprovação humana" : "Human decides",
-						value: isPt ? "revisão humana" : "human review",
-						note: isPt ? "ações destrutivas e de alto risco · configurado no limiar do Portão J1" : "high-risk & destructive operations · configured via J1 Gate"
-					}
-				]
-			}
-		]
+		groups: [{
+			title: isPt ? "Limite de gasto do assistente de decisão" : "Decision assistant spending limit",
+			rows: [{
+				id: "autonomy.budget.monthly",
+				name: isPt ? "Por mês" : "Per month",
+				value: formatUsd(input.budgets.monthlyUsd),
+				cycle: MONTHLY_USD_CYCLE,
+				note: isPt ? "passou disso, o assistente para até o mês seguinte" : "past this, the assistant stops until next month"
+			}, {
+				id: "autonomy.budget.perDecision",
+				name: isPt ? "Por consulta" : "Per question",
+				value: formatUsd(input.budgets.perDecisionUsd),
+				cycle: PER_DECISION_USD_CYCLE,
+				note: isPt ? "uma consulta mais cara que isso é recusada" : "a question that costs more than this is refused"
+			}]
+		}, ...input.schedules ? [buildSchedulesGroup({
+			schedules: input.schedules,
+			isPt
+		})] : []]
 	};
 }
-// src/decision-router-state.ts
-/**
-* decision-router-state.ts — the Decision Model section of the settings window.
-*
-* TUI-local replica of the user-level decision-router config
-* (scripts/install/decision-router-config.mjs — the bundle must stay
-* self-contained); tests/tui-decision-router-state.test.mjs pins the schema
-* version, the exact key set and the provider matrix against that source.
-*
-* The runtime re-reads this file on EVERY gated call (jev-decision-tool.ts),
-* so a write here applies live — no restart. The strict exact-key schema is
-* load-bearing: any unknown key fail-closes the runtime to disabled/local,
-* so the writer validates before persisting.
-*
-* Egress consent is toggled explicitly in this tab (and revoked automatically
-* per D9 whenever the remote target or mode changes); enabling remote routes
-* without granted consent is refused.
-*/
-const DECISION_ENABLED_CYCLE = Object.freeze(["enabled", "disabled"]);
-/** Allowed decision-type keys for per-route model overrides (drift-pinned against canonical config). */
-const DECISION_TYPES = Object.freeze([
-	"J1",
-	"J2",
-	"J3",
-	"J4",
-	"classification",
-	"routing",
-	"ranking",
-	"verify",
-	"review",
-	"escalation"
-]);
 /** Exact top-level key set — anything else fail-closes the runtime. */
 const DECISION_CONFIG_KEYS = Object.freeze([
 	"egress_consent",
@@ -11013,9 +10690,7 @@ const DECISION_KNOWN_PROVIDERS = Object.freeze([
 	"opencode-go-jev",
 	"opencode-console-jev"
 ]);
-const DECISION_CONSENT_CYCLE = Object.freeze(["not granted", "granted"]);
-/** provider → default model, straight from the runtime matrix (drift-pinned in tests). */
-const DECISION_KNOWN_MODELS = Object.freeze({
+Object.freeze({
 	"openrouter-jev": "typesafe/jev-1.16",
 	"opencode-go-jev": "jev-1.16",
 	"opencode-console-jev": "jev-1.13-free"
@@ -11092,13 +10767,6 @@ const DECISION_TARGET_CYCLE = Object.freeze([
 	"opencode-console-jev/gemini-decision-1",
 	"opencode-console-jev/gpt-6-luna-decision"
 ]);
-const DECISION_ROUTE_NONE = "inherit";
-const DECISION_ROUTE_CYCLE = Object.freeze([
-	DECISION_ROUTE_NONE,
-	"local",
-	"auto",
-	...DECISION_TARGET_CYCLE
-]);
 const LEGACY_V1_CONFIG_KEYS = Object.freeze([
 	"egress_consent",
 	"enabled_candidates",
@@ -11126,10 +10794,17 @@ function readDecisionRouterConfig(env = process.env) {
 			corrupt: true
 		};
 	}
-	if (isValidDecisionConfig(raw)) return {
-		config: raw,
-		corrupt: false
-	};
+	if (isValidDecisionConfig(raw)) {
+		const egress_consent = raw.selection.mode === "local" ? false : raw.egress_consent;
+		return {
+			config: {
+				...raw,
+				egress_consent,
+				routes: {}
+			},
+			corrupt: false
+		};
+	}
 	const migratedV2 = migrateV2DecisionConfig(raw);
 	if (migratedV2 !== null) return {
 		config: migratedV2,
@@ -11219,11 +10894,6 @@ function isKnownDecisionRouterCandidate(value) {
 	const entry = value;
 	return typeof entry.provider === "string" && typeof entry.model === "string" && DECISION_KNOWN_PROVIDERS.includes(entry.provider) && isValidDecisionRouterModelId(entry.model);
 }
-function sameSelection(left, right) {
-	if (left.mode !== right.mode) return false;
-	if (left.mode !== "explicit") return true;
-	return left.provider === right.provider && left.model === right.model;
-}
 /** The exact-key, exact-shape validation the runtime applies (fail-closed otherwise). */
 function isValidDecisionConfig(value) {
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
@@ -11247,10 +10917,6 @@ function isValidDecisionConfig(value) {
 		seenCandidates.add(key);
 	}
 	if (typeof record.routes !== "object" || record.routes === null || Array.isArray(record.routes)) return false;
-	for (const [decisionType, routeSelection] of Object.entries(record.routes)) {
-		if (!DECISION_TYPES.includes(decisionType)) return false;
-		if (!isValidSelection(routeSelection)) return false;
-	}
 	return true;
 }
 function isValidSelection(value) {
@@ -11266,16 +10932,6 @@ function isValidSelection(value) {
 }
 /** Stable serializer: exact keys in sorted order, 2-space, trailing newline. */
 function serializeDecisionConfig(config) {
-	const routes = {};
-	for (const key of Object.keys(config.routes).sort()) {
-		const entry = config.routes[key];
-		if (!entry) continue;
-		routes[key] = {
-			mode: entry.mode,
-			...entry.model !== void 0 ? { model: entry.model } : {},
-			...entry.provider !== void 0 ? { provider: entry.provider } : {}
-		};
-	}
 	const ordered = {
 		egress_consent: config.egress_consent,
 		enabled: config.enabled,
@@ -11283,7 +10939,7 @@ function serializeDecisionConfig(config) {
 			model: candidate.model,
 			provider: candidate.provider
 		})),
-		routes,
+		routes: {},
 		schema_version: config.schema_version,
 		selection: {
 			mode: config.selection.mode,
@@ -11292,29 +10948,6 @@ function serializeDecisionConfig(config) {
 		}
 	};
 	return `${JSON.stringify(ordered, null, 2)}\n`;
-}
-/**
-* Enable/disable the router in a config copy. The guard mirrors the runtime's
-* fail-close: with remote candidates or per-type routes and no egress consent,
-* an enabled flag would be a lie — enabling requires consent, or a local-only
-* selection. Never mutates `egress_consent` implicitly — consent is staged via
-* its own row.
-*/
-function setDecisionEnabled(config, enabled) {
-	if (enabled) {
-		const hasRoutes = Object.keys(config.routes).length > 0;
-		if (!(config.selection.mode === "local" && !hasRoutes) && (config.enabled_candidates.length > 0 || hasRoutes) && !config.egress_consent) return {
-			ok: false,
-			reason: "remote candidates need egress consent — toggle Egress consent in this tab, then enable"
-		};
-	}
-	return {
-		ok: true,
-		config: {
-			...config,
-			enabled
-		}
-	};
 }
 /** Atomic-ish write mirroring the canonical writer's privacy posture (0600). */
 function writeDecisionRouterConfig(config, env = process.env) {
@@ -11329,149 +10962,47 @@ function writeDecisionRouterConfig(config, env = process.env) {
 	renameSync(temp, path);
 	chmodSync(path, 384);
 }
-const DECISION_SELECTION_CYCLE = Object.freeze([
-	"local",
-	"auto",
-	"explicit"
-]);
-const DECISION_DRAFT_ORDER = Object.freeze({
-	"decision.selection.mode": 1,
-	"decision.selection.target": 2,
-	"decision.consent": 3,
-	"decision.enabled": 4
-});
+/** The row's current value: off, `provider/model`, or `auto` when the CLI set it. */
+function decisionChoice(config) {
+	const { selection } = config;
+	if (!config.enabled || !config.egress_consent || selection.mode === "local") return "off";
+	if (selection.mode === "auto") return "auto";
+	return `${selection.provider ?? ""}/${selection.model ?? ""}`;
+}
 /**
-* Order staged settings so `decision.selection.*` and `decision.consent` are
-* always applied BEFORE `decision.enabled` (and selection updates before
-* consent, so D9 consent revocation never undoes a consent granted in the same
-* Ctrl+S save). Non-decision keys keep their original relative order.
+* Turn the row's value into a config: `off`, or a model that is then enabled,
+* the only candidate, and allowed to receive the question. Null = not a choice.
 */
-function orderDecisionDraft(draft) {
-	const nonDecision = [];
-	const decision = [];
-	for (const entry of Object.entries(draft)) if (Object.hasOwn(DECISION_DRAFT_ORDER, entry[0]) || entry[0].startsWith("decision.route.")) decision.push(entry);
-	else nonDecision.push(entry);
-	const orderOf = (key) => key.startsWith("decision.route.") ? 2 : DECISION_DRAFT_ORDER[key] ?? 99;
-	decision.sort((a, b) => orderOf(a[0]) - orderOf(b[0]));
-	return Object.fromEntries([...nonDecision, ...decision]);
-}
-/** Stage a selection/consent row into a config copy; unknown or invalid rows are no-ops. */
-function applyDecisionRow(config, id, value) {
-	const next = {
+function applyDecisionChoice(config, value) {
+	if (value === "off") return {
 		...config,
-		selection: { ...config.selection },
-		enabled_candidates: [...config.enabled_candidates],
-		routes: { ...config.routes }
+		enabled: false,
+		egress_consent: false
 	};
-	switch (id) {
-		case "decision.selection.mode": {
-			const mode = value;
-			if (mode !== "local" && mode !== "auto" && mode !== "explicit") return config;
-			if (mode === "local") {
-				next.selection = { mode: "local" };
-				next.enabled_candidates = [];
-				if (Object.keys(next.routes).length === 0 || !sameSelection(next.selection, config.selection)) next.egress_consent = false;
-				return next;
-			}
-			if (mode === "auto") {
-				next.selection = { mode: "auto" };
-				if (!sameSelection(next.selection, config.selection)) next.egress_consent = false;
-				return next;
-			}
-			const fallbackProvider = DECISION_KNOWN_PROVIDERS[0] ?? "openrouter-jev";
-			const fallbackModel = DECISION_KNOWN_MODELS[fallbackProvider] ?? "typesafe/jev-1.16";
-			const existingExplicit = config.selection.mode === "explicit" && isKnownDecisionRouterCandidate(config.selection) ? {
-				provider: config.selection.provider,
-				model: config.selection.model
-			} : void 0;
-			const firstCandidate = config.enabled_candidates.find(isKnownDecisionRouterCandidate);
-			const chosen = existingExplicit ?? firstCandidate ?? {
-				provider: fallbackProvider,
-				model: fallbackModel
-			};
-			next.selection = {
-				mode: "explicit",
-				provider: chosen.provider,
-				model: chosen.model
-			};
-			if (!next.enabled_candidates.some((candidate) => candidate.provider === chosen.provider && candidate.model === chosen.model)) next.enabled_candidates = [{
-				provider: chosen.provider,
-				model: chosen.model
-			}];
-			if (!sameSelection(next.selection, config.selection)) next.egress_consent = false;
-			return next;
-		}
-		case "decision.selection.target": {
-			const separator = value.indexOf("/");
-			if (separator <= 0) return config;
-			const provider = value.slice(0, separator);
-			const model = value.slice(separator + 1);
-			if (!DECISION_KNOWN_PROVIDERS.includes(provider)) return config;
-			if (!isValidDecisionRouterModelId(model)) return config;
-			next.selection = {
-				mode: "explicit",
-				provider,
-				model
-			};
-			next.enabled_candidates = [{
-				provider,
-				model
-			}];
-			if (!sameSelection(next.selection, config.selection)) next.egress_consent = false;
-			return next;
-		}
-		case "decision.consent": {
-			if (value !== "granted" && value !== "not granted") return config;
-			const granted = value === "granted";
-			if (granted && config.selection.mode === "local" && Object.keys(config.routes).length === 0) return config;
-			next.egress_consent = granted;
-			return next;
-		}
-		default:
-			if (id.startsWith("decision.route.")) {
-				const decisionType = id.slice(15);
-				if (!DECISION_TYPES.includes(decisionType)) return config;
-				const previous = config.routes[decisionType];
-				if (value === "inherit" || value === "none" || value === "") {
-					if (previous === void 0) return config;
-					const nextRoutes = { ...config.routes };
-					delete nextRoutes[decisionType];
-					next.routes = nextRoutes;
-					next.egress_consent = false;
-					return next;
-				}
-				if (value === "local" || value === "auto") {
-					const replacement = { mode: value };
-					if (previous !== void 0 && sameSelection(previous, replacement)) return config;
-					next.routes = {
-						...config.routes,
-						[decisionType]: replacement
-					};
-					next.egress_consent = false;
-					return next;
-				}
-				const separator = value.indexOf("/");
-				if (separator <= 0) return config;
-				const provider = value.slice(0, separator);
-				const model = value.slice(separator + 1);
-				if (!DECISION_KNOWN_PROVIDERS.includes(provider)) return config;
-				if (!isValidDecisionRouterModelId(model)) return config;
-				const replacement = {
-					mode: "explicit",
-					provider,
-					model
-				};
-				if (previous !== void 0 && sameSelection(previous, replacement)) return config;
-				next.routes = {
-					...config.routes,
-					[decisionType]: replacement
-				};
-				next.egress_consent = false;
-				return next;
-			}
-			return config;
-	}
+	const separator = value.indexOf("/");
+	if (separator <= 0) return null;
+	const candidate = {
+		provider: value.slice(0, separator),
+		model: value.slice(separator + 1)
+	};
+	if (!isKnownDecisionRouterCandidate(candidate)) return null;
+	return {
+		...config,
+		enabled: true,
+		egress_consent: true,
+		selection: {
+			mode: "explicit",
+			...candidate
+		},
+		enabled_candidates: [candidate]
+	};
 }
+/** Who receives the question, by provider id. */
+const DECISION_SERVICE_NAMES = Object.freeze({
+	"openrouter-jev": "OpenRouter",
+	"opencode-go-jev": "OpenCode Go",
+	"opencode-console-jev": "OpenCode"
+});
 /** Provider ids as they appear in the host auth store / config providers. */
 const PROVIDER_AUTH_NAMES = Object.freeze({
 	"openrouter-jev": Object.freeze(["openrouter"]),
@@ -11495,79 +11026,36 @@ function credentialStatus(provider, env, authProviders, configProviders) {
 function buildDecisionTab(read, env = process.env, authProviders = /* @__PURE__ */ new Set(), configProviders = /* @__PURE__ */ new Set(), languagePref) {
 	const isPt = languagePref === "pt-BR";
 	const { config, corrupt } = read;
-	const rows = [{
-		id: "decision.enabled",
-		name: isPt ? "Assistente Jev" : "Jev Assistant",
-		value: config.enabled ? "enabled" : "disabled",
-		...corrupt ? {} : { cycle: DECISION_ENABLED_CYCLE },
-		note: corrupt ? isPt ? "config inválida — runtime fail-closes; repare via `decision-router setup-model`" : "config unreadable/invalid — runtime fail-closes; repair via `decision-router setup-model`" : isPt ? "aplica em tempo real — arbitragem de decisões relida a cada chamada" : "applies live — the runtime re-reads this on every gated call"
-	}, {
-		id: "decision.selection.mode",
-		name: isPt ? "Modo de Operação" : "Operation Mode",
-		value: config.selection.mode,
-		...corrupt ? {} : { cycle: DECISION_SELECTION_CYCLE },
-		note: isPt ? "local = no seu PC (grátis); auto/explícito = modelo nuvem (OpenRouter)" : "local routes on-device; auto/explicit pick a remote decision model"
-	}];
-	const explicitTarget = config.selection.provider ? `${config.selection.provider}/${config.selection.model ?? ""}` : DECISION_TARGET_CYCLE[0] ?? "openrouter-jev/typesafe/jev-1.16";
-	const targetCycle = config.selection.provider && config.selection.model && DECISION_KNOWN_PROVIDERS.includes(config.selection.provider) && isValidDecisionRouterModelId(config.selection.model) && !DECISION_TARGET_CYCLE.includes(explicitTarget) ? [explicitTarget, ...DECISION_TARGET_CYCLE] : DECISION_TARGET_CYCLE;
-	rows.push({
-		id: "decision.selection.target",
-		name: isPt ? "Modelo de Decisão" : "Decision Model",
-		value: config.selection.mode === "local" ? config.selection.provider ? `${config.selection.provider}/${config.selection.model ?? ""}` : "local (on-device)" : explicitTarget,
-		...corrupt ? {} : { cycle: targetCycle },
-		note: isPt ? config.selection.mode === "local" ? "ciclar seleciona modelo remoto e ativa modo explícito" : "provedor/modelo ativo — define candidato para arbitragem" : config.selection.mode === "local" ? "cycle to select a remote model and activate explicit mode" : "provider/model — sets the candidate list"
-	});
-	if ((config.enabled_candidates?.length ?? 0) > 0) rows.push({
-		id: "decision.candidates",
-		name: isPt ? "Candidatos ativos" : "Candidates",
-		value: String(config.enabled_candidates.length),
-		note: config.egress_consent ? config.enabled_candidates.map((candidate) => `${candidate.provider}/${candidate.model}`).join(", ") : isPt ? "egress consent NÃO concedido — rotas remotas bloqueadas" : "egress consent NOT granted — remote routes fail closed"
-	});
-	rows.push({
-		id: "decision.consent",
-		name: isPt ? "Acesso à Nuvem" : "Cloud API Access",
-		value: config.egress_consent ? "granted" : "not granted",
-		...corrupt ? {} : { cycle: DECISION_CONSENT_CYCLE },
-		note: isPt ? config.egress_consent ? "granted = rotas remotas podem consultar gateway de API (com teto de custo)" : "not granted = chamadas remotas bloqueadas; requer granted para nuvem" : config.egress_consent ? "granted = remote decision routes may call their gateway (budget-capped)" : "not granted = remote routes fail closed; grant to allow cloud calls"
-	});
-	const routeRows = DECISION_TYPES.map((decisionType) => {
-		const route = config.routes?.[decisionType];
-		const value = route === void 0 ? DECISION_ROUTE_NONE : route.mode === "explicit" ? `${route.provider ?? ""}/${route.model ?? ""}` : route.mode;
-		const cycle = value !== "inherit" && !DECISION_ROUTE_CYCLE.includes(value) ? [value, ...DECISION_ROUTE_CYCLE] : DECISION_ROUTE_CYCLE;
-		return {
-			id: `decision.route.${decisionType}`,
-			name: decisionType,
-			value,
-			...corrupt ? {} : { cycle },
-			note: isPt ? "inherit = usa seleção global · alterar revoga egress consent (D9)" : "inherit = use global selection · changing revokes egress consent (D9)"
-		};
-	});
+	const value = decisionChoice(config);
+	const service = DECISION_SERVICE_NAMES[value.slice(0, Math.max(0, value.indexOf("/")))];
+	const cycle = ["off", ...DECISION_TARGET_CYCLE];
+	if (!cycle.includes(value)) cycle.splice(1, 0, value);
+	const note = corrupt ? isPt ? "arquivo inválido, por isso está desligado · escolha um modelo para refazer" : "invalid file, so it stays off · pick a model to write it again" : value === "off" ? isPt ? "escolha um modelo para ligar · o limite de gasto fica em Autonomia" : "pick a model to turn it on · the spending limit is in Autonomy" : isPt ? `envia a pergunta para ${service ?? "o serviço escolhido"} · respeita o limite de gasto` : `sends the question to ${service ?? "the chosen service"} · stays within your spending limit`;
 	return {
 		id: "decision",
 		title: isPt ? "Decisão" : "Decision",
-		groups: [
-			{
-				title: isPt ? "Assistente de Decisão (Jev)" : "Decision Assistant (Jev)",
-				rows
-			},
-			{
-				title: isPt ? "Rotas por Tipo (schema v3)" : "Per-type Routes (schema v3)",
-				rows: routeRows
-			},
-			{
-				title: isPt ? "Credenciais (status apenas — valores nunca gravados na janela)" : "Credentials (status only — values never enter the window)",
-				rows: DECISION_KNOWN_PROVIDERS.map((provider) => {
-					const status = credentialStatus(provider, env, authProviders, configProviders);
-					const credential = DECISION_PROVIDER_CREDENTIALS[provider] ?? { note: "" };
-					return {
-						id: `decision.key.${provider}`,
-						name: provider,
-						value: status === "missing" ? "MISSING" : status,
-						note: isPt ? credential.notePt ?? credential.note : credential.note
-					};
-				})
-			}
-		]
+		groups: [{
+			title: isPt ? "Assistente de decisão" : "Decision assistant",
+			rows: [{
+				id: "decision.model",
+				name: isPt ? "Assistente" : "Assistant",
+				value,
+				cycle,
+				note
+			}]
+		}, {
+			title: isPt ? "Chaves (a janela só mostra se existem)" : "Keys (the window only shows if they exist)",
+			rows: DECISION_KNOWN_PROVIDERS.map((provider) => {
+				const status = credentialStatus(provider, env, authProviders, configProviders);
+				const credential = DECISION_PROVIDER_CREDENTIALS[provider] ?? { note: "" };
+				return {
+					id: `decision.key.${provider}`,
+					name: provider,
+					value: status === "missing" ? "MISSING" : status,
+					note: isPt ? credential.notePt ?? credential.note : credential.note
+				};
+			})
+		}]
 	};
 }
 // src/update-notice.ts
@@ -13288,10 +12776,10 @@ function buildPresetTab(input, languagePref) {
 	const isPt = languagePref === "pt-BR";
 	const rows = [{
 		id: "preset",
-		name: isPt ? "Predefinição" : "Preset",
+		name: isPt ? "Perfil" : "Profile",
 		value: input.globalName ?? "none",
 		cycle: PRESET_CYCLE,
-		note: isPt ? "marcador global · gravação atômica, backup .bak · none = padrão OpenCode" : "global marker · atomic write, .bak backup · none = opencode defaults"
+		note: isPt ? "escolhe só o modelo que lê imagens · os agentes ficam na lista abaixo" : "picks only the model that reads images · agents are in the list below"
 	}];
 	if (input.projectName !== null) {
 		const projectPath = projectActivePresetPath(input.workspaceDir);
@@ -13310,7 +12798,7 @@ function buildPresetTab(input, languagePref) {
 		note: isPt ? "modelo para inspeção de imagens (vision_describe) · salvo em opencode-vision.json" : "model for image inspection (vision_describe) · saved in opencode-vision.json"
 	});
 	const groups = [{
-		title: isPt ? "Predefinição de modelo" : "Model preset",
+		title: isPt ? "Leitura de imagens" : "Reading images",
 		rows
 	}];
 	if (input.agentOverrides !== void 0) {
@@ -13326,7 +12814,7 @@ function buildPresetTab(input, languagePref) {
 				name: agent,
 				value: override?.model ?? "none",
 				cycle,
-				note: override ? isPt ? `override de projeto · ${modelRefWithVariant(override.model, override.variant)}${override.variant ? ` · effort ${override.variant}` : ""} — none remove; global via ferramenta pantheon_model` : `project override · ${modelRefWithVariant(override.model, override.variant)}${override.variant ? ` · effort ${override.variant}` : ""} — none removes; global via the pantheon_model tool` : isPt ? "sem override — herda preset/modelo do chat; ciclar define override de projeto" : "no override — inherits preset/chat model; cycle sets a project override"
+				note: override ? isPt ? `fixado neste projeto · ${modelRefWithVariant(override.model, override.variant)}${override.variant ? ` · effort ${override.variant}` : ""} · none volta ao do chat · para todos os projetos: pantheon_model` : `pinned for this project · ${modelRefWithVariant(override.model, override.variant)}${override.variant ? ` · effort ${override.variant}` : ""} · none goes back to the chat model · for every project: pantheon_model` : isPt ? "usa o modelo do chat · troque para fixar um neste projeto" : "uses the chat model · change it to pin one for this project"
 			};
 		});
 		groups.push({
@@ -13340,57 +12828,11 @@ function buildPresetTab(input, languagePref) {
 		groups
 	};
 }
-const SCHEDULE_SOURCE_TEXT = Object.freeze({
-	local: "local runner",
-	host: "mirrored to host automation"
-});
-/**
-* True when a persisted record carries a non-empty `hostAutomationId`
-* (same predicate as the server's `isHostMirrored`, replicated locally).
-*/
-function isHostMirroredSchedule(record) {
-	return typeof record.hostAutomationId === "string" && record.hostAutomationId.trim() !== "";
-}
 function isRecord(value) {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function finiteNumber(value) {
 	return typeof value === "number" && Number.isFinite(value) ? value : void 0;
-}
-function isoText(ms) {
-	return new Date(ms).toISOString();
-}
-/** Next-run display for one persisted record (see module header honesty rules). */
-function scheduleNextRunDisplay(record) {
-	if (isHostMirroredSchedule(record)) {
-		if (record.enabled === false) return {
-			text: "—",
-			source: "none"
-		};
-		return {
-			text: "scheduled by host",
-			source: "host"
-		};
-	}
-	const stored = finiteNumber(record.nextRunAt);
-	if (stored !== void 0) return {
-		text: isoText(stored),
-		source: "stored"
-	};
-	const intervalMs = finiteNumber(record.intervalMs);
-	const lastRunAt = finiteNumber(record.lastRunAt);
-	if (intervalMs !== void 0 && intervalMs > 0 && lastRunAt !== void 0) return {
-		text: isoText(lastRunAt + intervalMs),
-		source: "derived-interval"
-	};
-	if (record.cron !== void 0 || intervalMs !== void 0 && intervalMs > 0) return {
-		text: "next computed by runner",
-		source: "runner"
-	};
-	return {
-		text: "—",
-		source: "none"
-	};
 }
 function nonEmptyString(value) {
 	return typeof value === "string" && value.trim() !== "" ? value : void 0;
@@ -13414,22 +12856,8 @@ function toEntry(record) {
 		for (const value of record.on) if (typeof value === "string" && value !== "") triggerEvents.push(value);
 	}
 	const kind = cron !== void 0 ? "cron" : intervalMs !== void 0 ? "interval" : triggerEvents.length > 0 ? "event" : "unknown";
-	const action = isRecord(record.action) ? record.action : void 0;
 	const hostAutomationId = nonEmptyString(record.hostAutomationId);
-	const hostAutomationHash = nonEmptyString(record.hostAutomationHash);
-	const hostAutomationSyncedAt = finiteNumber(record.hostAutomationSyncedAt);
 	const hostMirrored = hostAutomationId !== void 0;
-	const source = hostMirrored ? "host" : "local";
-	const enabled = record.enabled !== false;
-	const next = scheduleNextRunDisplay({
-		...enabled ? {} : { enabled: false },
-		...cron !== void 0 ? { cron } : {},
-		...intervalMs !== void 0 ? { intervalMs } : {},
-		...hostAutomationId !== void 0 ? { hostAutomationId } : {},
-		...finiteNumber(record.nextRunAt) !== void 0 ? { nextRunAt: finiteNumber(record.nextRunAt) } : {},
-		...finiteNumber(record.lastRunAt) !== void 0 ? { lastRunAt: finiteNumber(record.lastRunAt) } : {}
-	});
-	const storedNext = finiteNumber(record.nextRunAt);
 	return {
 		id: String(record.id),
 		kind,
@@ -13437,23 +12865,11 @@ function toEntry(record) {
 		intervalMs,
 		timezone: typeof record.timezone === "string" && record.timezone !== "" ? record.timezone : void 0,
 		triggerEvents,
-		enabled,
-		enabledText: !enabled ? "disabled" : hostMirrored ? "mirrored to host automation" : "enabled",
+		enabled: record.enabled !== false,
 		hostMirrored,
 		hostAutomationId,
-		hostAutomationHash,
-		hostAutomationSyncedAt,
-		source,
-		sourceText: SCHEDULE_SOURCE_TEXT[source],
 		maxRunsPerWindow: finiteNumber(record.maxRunsPerWindow),
-		windowMs: finiteNumber(record.windowMs),
-		lastRunAt: finiteNumber(record.lastRunAt),
-		runCount: finiteNumber(record.runCount),
-		lastOutcome: typeof record.lastOutcome === "string" ? record.lastOutcome : void 0,
-		nextRunAtText: !hostMirrored && storedNext !== void 0 ? isoText(storedNext) : void 0,
-		nextRunText: next.text,
-		nextRunSource: next.source,
-		actionKind: typeof action?.kind === "string" ? action.kind : void 0
+		windowMs: finiteNumber(record.windowMs)
 	};
 }
 /**
@@ -13753,8 +13169,8 @@ function extractHighlights(changelogText, version) {
 	};
 }
 /** Window title — mirrors the sidebar's `Pantheon v<version>` convention. */
-function whatsNewTitle(version) {
-	return `O que há de novo — Pantheon v${String(version).trim().replace(/^v/i, "")}`;
+function whatsNewTitle(version, isPt = false) {
+	return `${isPt ? "O que há de novo" : "What's new"} — Pantheon v${String(version).trim().replace(/^v/i, "")}`;
 }
 /** Flat display lines for the window: group headings, `• ` bullets, `+N more`. */
 function whatsNewLines(highlights) {
@@ -14029,11 +13445,10 @@ function SettingsWindow(props) {
 		const pt = isPt();
 		switch (tabItem.id) {
 			case "gates": return pt ? "Portões" : "Gates";
-			case "decision": return pt ? "Roteamento Inteligente" : "Smart Routing";
+			case "decision": return pt ? "Decisões" : "Decisions";
 			case "preset": return pt ? "Modelos" : "Models";
 			case "tui": return pt ? "Visual (TUI)" : "Appearance (TUI)";
 			case "autonomy": return pt ? "Autonomia" : "Autonomy";
-			case "j1": return pt ? "Filtro de Risco (J1) — status" : "Risk Filter (J1) — status";
 			case "updates": return pt ? "Atualizações" : "Updates";
 			case "changelog": return pt ? "Novidades" : "What's New";
 			case "doctor": return pt ? "Diagnóstico" : "Diagnostics";
@@ -14045,17 +13460,13 @@ function SettingsWindow(props) {
 		const pt = isPt();
 		switch (tabId) {
 			case "gates": return pt ? "Ative ou desative verificações automáticas do Pantheon neste projeto." : "Enable or disable automatic Pantheon safety checks for this project.";
-			case "decision": return pt ? "Escolha se decisões difíceis rodam no seu PC (grátis) ou em modelos na nuvem." : "Choose whether tough routing calls run locally (free) or on cloud models.";
-			case "j1": return pt ? "Apenas status — filtro de risco antes de ações destrutivas ou externas (definido via env, lido na inicialização; nada aqui altera)." : "Status only — risk check before destructive or external tool calls (configured via env, read at startup; nothing here changes it).";
+			case "decision": return pt ? "Um modelo especializado que os agentes podem consultar quando há dúvida entre opções." : "A specialist model the agents may ask when they hesitate between options.";
 			case "tui": return pt ? "Idioma, cores, barras e layout da barra lateral no terminal." : "Language, accent colors, gauges, and sidebar layout in the terminal.";
-			case "autonomy": return pt ? "Limites mensais de gasto, orçamentos de decisão e agendamentos." : "Monthly spend limits, decision budgets, and schedules.";
+			case "autonomy": return pt ? "Quanto o assistente de decisão pode gastar e o que roda sozinho." : "What the decision assistant may spend, and what runs on its own.";
 			default: return;
 		}
 	};
 	const formatValueDisplay = (val) => {
-		if (val === "shadow") return isPt() ? "só registrar (shadow)" : "log only (shadow)";
-		if (val === "warn") return isPt() ? "avisar" : "warn";
-		if (val === "enforce") return isPt() ? "bloquear" : "block";
 		if (!isPt()) return val;
 		switch (val) {
 			case "active": return "ativo";
@@ -14650,7 +14061,6 @@ function createWindowController(context, exit) {
 				languagePref: lang,
 				schedules: listSchedules(workspaceDir)
 			}),
-			buildJ1Tab(process.env, isBehaviorDisabled(mergedOverrides(load()), "gate-j1-risk-gate"), lang),
 			buildUpdatesTab({
 				...updatesInput(),
 				languagePref: lang
@@ -14667,7 +14077,6 @@ function createWindowController(context, exit) {
 				platform: process.platform,
 				preset: readActivePresetMarker(globalActivePresetPath())?.name ?? null,
 				decisionEnabled: decision().config.enabled,
-				j1Mode: j1ModeFromEnv(),
 				languagePref: lang
 			})
 		];
@@ -14931,50 +14340,17 @@ function createWindowController(context, exit) {
 				};
 			}
 		}
-		if (id === "decision.enabled") {
+		if (id === "decision.model") {
 			const current = decision();
-			if (current.corrupt) return {
-				ok: false,
-				reason: "decision-router.json unreadable — repair via `decision-router setup-model`"
-			};
-			const guarded = setDecisionEnabled(current.config, value === "enabled");
-			if (!guarded.ok) return {
-				ok: false,
-				reason: guarded.reason
-			};
-			try {
-				writeDecisionRouterConfig(guarded.config);
-				setDecision({
-					config: guarded.config,
-					corrupt: false
-				});
-				return { ok: true };
-			} catch {
-				return {
-					ok: false,
-					reason: "decision-router disk write failed"
-				};
-			}
-		}
-		if (id === "decision.selection.mode" || id === "decision.selection.target" || id === "decision.consent" || id.startsWith("decision.route.")) {
-			const current = decision();
-			if (current.corrupt) return {
-				ok: false,
-				reason: "decision-router.json unreadable — repair via `decision-router setup-model`"
-			};
-			if (id === "decision.consent" && value === "granted" && current.config.selection.mode === "local" && Object.keys(current.config.routes).length === 0) return {
-				ok: false,
-				reason: "local mode cannot grant egress consent — select a remote mode or model first"
-			};
-			const staged = applyDecisionRow(current.config, id, value);
-			if (staged === current.config) return {
+			const next = applyDecisionChoice(current.corrupt ? DEFAULT_DECISION_CONFIG : current.config, value);
+			if (next === null) return {
 				ok: false,
 				reason: "unknown or invalid value"
 			};
 			try {
-				writeDecisionRouterConfig(staged);
+				writeDecisionRouterConfig(next);
 				setDecision({
-					config: staged,
+					config: next,
 					corrupt: false
 				});
 				return { ok: true };
@@ -15059,7 +14435,7 @@ function createWindowController(context, exit) {
 			return;
 		}
 		const writer = dispatchWrite;
-		const { applied, failed } = applyDraft(orderDecisionDraft(draft()), writer);
+		const { applied, failed } = applyDraft(draft(), writer);
 		if (applied.length > 0) {
 			setDraft(settledDraft(draft(), applied));
 			setLoad(readOverridesLoad(workspaceDir));
@@ -15763,7 +15139,6 @@ async function openPantheonSettings(context, options = {}) {
 				"preset",
 				"tui",
 				"autonomy",
-				"j1",
 				"updates",
 				"changelog",
 				"doctor",
@@ -15949,17 +15324,6 @@ function SidebarView(props) {
 							return ui.accent();
 						}
 					});
-				}
-			})
-		}), null);
-		insert(_el$8, createComponent(Show, {
-			get when() {
-				return props.safety();
-			},
-			children: (safety) => createComponent(Line, {
-				ui,
-				get left() {
-					return safety();
 				}
 			})
 		}), null);
@@ -16938,19 +16302,19 @@ async function defaultWhatsNewStatePath(env = process.env, home = homedir()) {
 const WHATS_NEW_CLOSE_HINT = "esc/q close";
 /** Hint variant when the highlights span more than one page. */
 const WHATS_NEW_PAGES_HINT = "esc/q close · n next · p back";
-/** Hard-wrap one display line into rows of at most `width` columns (>= 10). */
+/** Wrap one display line between words, at most `width` columns (>= 10); `• ` items hang by two. */
 function wrapWhatsNewLine(line, width) {
 	const bounded = Number.isInteger(width) && width > 10 ? width : 76;
-	const text = String(line);
-	if (text.length <= bounded) return [text];
+	let rest = String(line);
+	const hang = rest.startsWith("• ") ? "  " : "";
 	const rows = [];
-	let rest = text;
 	while (rest.length > bounded) {
-		rows.push(rest.slice(0, bounded));
-		rest = rest.slice(bounded);
+		const space = rest.lastIndexOf(" ", bounded);
+		const cut = space > hang.length ? space : bounded;
+		rows.push(rest.slice(0, cut));
+		rest = hang + rest.slice(cut).trimStart();
 	}
-	if (rest.length > 0) rows.push(rest);
-	return rows;
+	return [...rows, rest];
 }
 /** Slice display lines into fixed-size pages (>= 1 page, empty-safe). */
 function paginateWhatsNewLines(lines, pageSize = 14) {
@@ -16974,7 +16338,6 @@ async function openWhatsNew(input) {
 	const pages = paginateWhatsNewLines(lines);
 	const data = {
 		version,
-		title: whatsNewTitle(version),
 		lines,
 		pages,
 		hint: pages.length > 1 ? WHATS_NEW_PAGES_HINT : WHATS_NEW_CLOSE_HINT
@@ -16985,7 +16348,8 @@ async function openWhatsNew(input) {
 	return true;
 }
 // src/whats-new.tsx
-const WHATS_NEW_WIDTH = 72;
+/** What fits inside the host's large dialog, 88 columns with this window's frame. */
+const WHATS_NEW_WIDTH = 80;
 function whatsNewWidthForColumns(columns) {
 	if (typeof columns !== "number" || !Number.isFinite(columns)) return WHATS_NEW_WIDTH;
 	return Math.max(44, Math.min(WHATS_NEW_WIDTH, Math.floor(columns) - 16));
@@ -17047,7 +16411,7 @@ function WhatsNewContent(props) {
 		insert(_el$5, () => isPt() ? "NOVIDADES" : "WHAT'S NEW");
 		setProp(_el$6, "attributes", 1);
 		setProp(_el$6, "wrapMode", "none");
-		insert(_el$6, () => props.data.title);
+		insert(_el$6, () => whatsNewTitle(props.data.version, isPt()));
 		insertNode(_el$7, _el$8);
 		setProp(_el$7, "flexShrink", 0);
 		setProp(_el$7, "onMouseDown", stopMouseEvent);
@@ -17067,12 +16431,12 @@ function WhatsNewContent(props) {
 				return rows();
 			},
 			children: (line) => {
-				const isBullet = line.startsWith("• ");
+				const isBullet = /^(?:•| ) /.test(line);
 				return (() => {
 					var _el$23 = createElement("text");
 					spread(_el$23, mergeProps({ get fg() {
 						return isBullet ? props.fg : props.muted;
-					} }, isBullet ? { attributes: 1 } : {}), true);
+					} }, isBullet ? { attributes: 1 } : {}, { "wrapMode": "word" }), true);
 					insert(_el$23, line);
 					return _el$23;
 				})();
@@ -18241,16 +17605,6 @@ function formatTurnsBadge(count, locale = "en") {
 	const resolved = locale === "auto" ? resolveLanguage("auto") : locale;
 	if (resolved === "pt-BR" || resolved === "pt") return count === 1 ? "↻ 1 turno" : `↻ ${count} turnos`;
 	return `↻ ${count} turn${count === 1 ? "" : "s"}`;
-}
-/**
-* Only `enforce` protects anything. `warn` is reserved and behaves as `shadow`, which only records.
-* This is the configuration: the TUI cannot see whether the host offers the Decisions API.
-*/
-function resolveGateStatus(env = process.env, isPt = false, disabledByOverride = false) {
-	const mode = disabledByOverride ? "off" : j1ModeFromEnv(env);
-	if (mode === "enforce") return isPt ? "✓ Segurança: configurada para bloquear" : "✓ Safety: set to block";
-	if (mode === "off") return isPt ? "○ Segurança: desligada" : "○ Safety: off";
-	return isPt ? "◌ Segurança: só registra" : "◌ Safety: log only";
 }
 /** Column widths for one model row (labels are muted, numbers right-aligned). */
 const MODEL_USAGE_MODEL_WIDTH = 12;
@@ -20918,8 +20272,6 @@ function createSidebarModel(context, sessionID, gitExec = defaultGitExec) {
 		if (!usage) return null;
 		return `${formatTokenCount(usage.tokens)} / ${formatContextWindow(usage.limit)}`;
 	});
-	const overrides = readOverridesLoad();
-	const gateStatus = createMemo(() => resolveGateStatus(process.env, resolveLanguage(tuiPrefs().layout?.language) === "pt-BR", isBehaviorDisabled(mergedOverrides(overrides), "gate-j1-risk-gate")));
 	const isPinned = createMemo(() => isSessionPinned(activeSessionID()));
 	const blocks = createMemo(() => {
 		const prefs = tuiPrefs();
@@ -21021,7 +20373,6 @@ function createSidebarModel(context, sessionID, gitExec = defaultGitExec) {
 		tokenAnatomySplit,
 		performanceSplit,
 		contextRatioLine,
-		gateStatus,
 		isPinned
 	};
 }
@@ -21161,10 +20512,6 @@ function SidebarInner(props) {
 		version: () => tuiPrefs().sidebar.header.version ? "2.13.0" : null,
 		preset: () => tuiPrefs().sidebar.header.preset ? presetHeaderLine(model.preset().name ?? "", model.provider()).replace(`▸ `, "") : null,
 		update: () => formatSidebarUpdateBadge("2.13.0", availableUpdate(), isPt(), 28, ui.noColor()),
-		safety: () => {
-			const status = model.gateStatus();
-			return status.startsWith("○") ? null : formatStatusGlyph(status, ui.noColor());
-		},
 		placeholder: () => sidebarPlaceholder(props.sessionID ?? model.activeSessionID()) === null ? null : isPt() ? "Esperando a conversa…" : SIDEBAR_WAITING_LABEL,
 		get pinned() {
 			return model.isPinned;
@@ -21895,6 +21242,6 @@ const plugin = Plugin.define({
 		return cleanup;
 	}
 });
-export { CONTEXT_BAR_CELLS, CONTEXT_BAR_EMPTY_CELL, CONTEXT_BAR_FILLED_CELL, DELEGATION_CHILD_STATUS_GRACE_MS, DISPATCH_AGENT_CEILING, DISPATCH_AGENT_WIDTH, DISPATCH_COST_WIDTH, DISPATCH_COUNT_WIDTH, DISPATCH_DONE_MARKER, DISPATCH_DURATION_WIDTH, DISPATCH_GROUP_COST_WIDTH, DISPATCH_KIND_ORIGIN_LABELS, DISPATCH_MAX_LINES, DISPATCH_MAX_WIDTH, DISPATCH_MIN_AGENT_WIDTH, DISPATCH_MODEL_WIDTH, DISPATCH_PANEL_AGENT_WIDTH, DISPATCH_PANEL_COMMANDS, DISPATCH_PANEL_COST_WIDTH, DISPATCH_PANEL_DASH, DISPATCH_PANEL_DURATION_WIDTH, DISPATCH_PANEL_EMPTY_TEXT, DISPATCH_PANEL_FULLSCREEN_BADGE, DISPATCH_PANEL_HEADER_MARKER, DISPATCH_PANEL_KIND_WIDTH, DISPATCH_PANEL_MIN_AGENT_WIDTH, DISPATCH_PANEL_NAME, DISPATCH_PANEL_PAGE_SIZE, DISPATCH_PANEL_RULE_CHAR, DISPATCH_PANEL_SELECTION_GUTTER, DISPATCH_PANEL_SELECTION_MARKER, DISPATCH_PANEL_TITLE_WIDTH, DISPATCH_PANEL_TOAST, DISPATCH_PANEL_WIDE_MIN_WIDTH, DISPATCH_RUNNING_CEILING, GIT_ARROW_DOWN, GIT_ARROW_UP, GIT_CHANGES_DEBOUNCE_MS, GIT_CLI_DEBOUNCE_MS, GIT_CLI_MAX_BUFFER, GIT_CLI_MIN_INTERVAL_MS, GIT_CLI_TIMEOUT_MS, HEADER_MAX_WIDTH, MODEL_USAGE_COST_WIDTH, MODEL_USAGE_DEBOUNCE_MS, MODEL_USAGE_MESSAGE_LIMIT, MODEL_USAGE_MODEL_WIDTH, MODEL_USAGE_SESSION_LIMIT, MODEL_USAGE_TOKEN_WIDTH, MODEL_USAGE_VISIBLE_CEILING, PRESET_MARKER, RUNNING_JOBS_CEILING, SIDEBAR_REFRESH_EVENTS, SIDEBAR_WAITING_LABEL, SPEND_30D_LABEL, SPEND_30D_MS, SPEND_LINE_SEPARATOR, SPEND_PROBE_TOLERANCE_MS, SPEND_PROBE_WINDOW_MS, SPEND_REFRESH_DEBOUNCE_MS, SPEND_TODAY_LABEL, TODO_TEXT_WIDTH, TODO_VISIBLE_CEILING, UNKNOWN_AGENT, agentKey, buildDispatchBlock, cacheHitPercent, cacheHitRate, ceilingModelUsage, ceilingTodoItems, cellWidth, childAgentRowText, classifyDispatchKind, classifyToolPart, clipToCellWidth, collectChildAgentUsage, collectCockpitChildren, collectCockpitTelemetry, collectDispatch, collectModelUsage, collectSubagentCalls, collectWarmupTargets, completedSummaryText, computeContextUsage, computeSubagentSpend, contextBar, contextBarFilled, contextBlockRows, contextPerformanceLine, contextSpendLine, contextUsageTone, countGitChanges, countSessionCompactions, countToolCalls, countUserTurns, createDispatchPanelModel, createFooterModel, createSidebarModel, plugin as default, defaultGitExec, delegationStateFromOutcome, delegationStateFromStatus, detectDelegationCompletions, dispatchAgentText, dispatchElapsed, dispatchHeaderSummary, dispatchKindFromAgent, dispatchKindFromPrefix, dispatchKindSuffix, dispatchModelText, dispatchPanelCell, dispatchPanelDetail, dispatchPanelFooter, dispatchPanelHeader, dispatchPanelKeymapLayer, dispatchPanelLayout, dispatchPanelMarker, dispatchPanelRangeText, dispatchPanelRowText, dispatchPanelRows, dispatchPanelRule, dispatchPanelTitle, dispatchPanelWindow, dispatchTokenLine, dispatchTokens, dispatchTotalCost, enrichDispatchEntries, extractChildActivity, extractCompactionInfo, extractTokenAnatomy, failedSuffixText, formatCompactionBadge, formatContextWindow, formatDispatchCost, formatDispatchDuration, formatGitChanges, formatGitSnapshot, formatHomeCommandHints, formatPromptFooterText, formatRunningJobLine, formatRunningJobsSummary, formatSidebarUpdateBadge, formatSpendUSD, formatSpent, formatStatusGlyph, formatSubagentSpendLine, formatTokenAnatomyLine, formatTokenAnatomySplit, formatTokenCount, formatToolCallLine, formatToolDomainLine, formatTurnCostLine, formatTurnCostUSD, formatTurnsBadge, formatUsageCost, formatUsageTokens, gitProbeAllowed, hiddenChildAgentsText, isNoColorEnv, isTodoStatus, isValidSessionID, lastAssistantWithTokens, latestTodoItems, latestTurnCost, messageTokensTotal, modelRefID, modelUsageRowText, modelUsageRows, navigateToSession, normalizeSessionStats, normalizeTokenCounters, openDispatchPanel, openTodoPanel, orderDispatchEntries, orderTodoItems, padCell, parseGitAheadBehind, parseGitStatusPorcelain, parsePresetOverrides, parseTodoItems, performDispatchPanelAction, presetFromEnv, presetHeaderLine, providerIDFromModels, providerIDFromRef, readGitSnapshot, readRunningJobs, resetSpendUnit, resolveActiveModelRef, resolveActivePresetForTui, resolveContextLimit, resolveGateStatus, resolveModelContextSnapshot, resolvePromptHints, resolveThemeIsLight, resolvedSpendUnit, runDispatchPanelCommand, runningChildRowText, shortModelID, shortSessionID, sidebarMoneyLines, sidebarPlaceholder, sidebarTextLines, spendWindows, spinnerFrame, startOfLocalDay, statsCost, statsRangeMatches, summarizeToolDomains, toDelegationView, toDispatchEntry, todoRowText, todoTone, transcriptWindow, truncateLabel, turnTokensPerSecond, withBlockSpacers };
+export { CONTEXT_BAR_CELLS, CONTEXT_BAR_EMPTY_CELL, CONTEXT_BAR_FILLED_CELL, DELEGATION_CHILD_STATUS_GRACE_MS, DISPATCH_AGENT_CEILING, DISPATCH_AGENT_WIDTH, DISPATCH_COST_WIDTH, DISPATCH_COUNT_WIDTH, DISPATCH_DONE_MARKER, DISPATCH_DURATION_WIDTH, DISPATCH_GROUP_COST_WIDTH, DISPATCH_KIND_ORIGIN_LABELS, DISPATCH_MAX_LINES, DISPATCH_MAX_WIDTH, DISPATCH_MIN_AGENT_WIDTH, DISPATCH_MODEL_WIDTH, DISPATCH_PANEL_AGENT_WIDTH, DISPATCH_PANEL_COMMANDS, DISPATCH_PANEL_COST_WIDTH, DISPATCH_PANEL_DASH, DISPATCH_PANEL_DURATION_WIDTH, DISPATCH_PANEL_EMPTY_TEXT, DISPATCH_PANEL_FULLSCREEN_BADGE, DISPATCH_PANEL_HEADER_MARKER, DISPATCH_PANEL_KIND_WIDTH, DISPATCH_PANEL_MIN_AGENT_WIDTH, DISPATCH_PANEL_NAME, DISPATCH_PANEL_PAGE_SIZE, DISPATCH_PANEL_RULE_CHAR, DISPATCH_PANEL_SELECTION_GUTTER, DISPATCH_PANEL_SELECTION_MARKER, DISPATCH_PANEL_TITLE_WIDTH, DISPATCH_PANEL_TOAST, DISPATCH_PANEL_WIDE_MIN_WIDTH, DISPATCH_RUNNING_CEILING, GIT_ARROW_DOWN, GIT_ARROW_UP, GIT_CHANGES_DEBOUNCE_MS, GIT_CLI_DEBOUNCE_MS, GIT_CLI_MAX_BUFFER, GIT_CLI_MIN_INTERVAL_MS, GIT_CLI_TIMEOUT_MS, HEADER_MAX_WIDTH, MODEL_USAGE_COST_WIDTH, MODEL_USAGE_DEBOUNCE_MS, MODEL_USAGE_MESSAGE_LIMIT, MODEL_USAGE_MODEL_WIDTH, MODEL_USAGE_SESSION_LIMIT, MODEL_USAGE_TOKEN_WIDTH, MODEL_USAGE_VISIBLE_CEILING, PRESET_MARKER, RUNNING_JOBS_CEILING, SIDEBAR_REFRESH_EVENTS, SIDEBAR_WAITING_LABEL, SPEND_30D_LABEL, SPEND_30D_MS, SPEND_LINE_SEPARATOR, SPEND_PROBE_TOLERANCE_MS, SPEND_PROBE_WINDOW_MS, SPEND_REFRESH_DEBOUNCE_MS, SPEND_TODAY_LABEL, TODO_TEXT_WIDTH, TODO_VISIBLE_CEILING, UNKNOWN_AGENT, agentKey, buildDispatchBlock, cacheHitPercent, cacheHitRate, ceilingModelUsage, ceilingTodoItems, cellWidth, childAgentRowText, classifyDispatchKind, classifyToolPart, clipToCellWidth, collectChildAgentUsage, collectCockpitChildren, collectCockpitTelemetry, collectDispatch, collectModelUsage, collectSubagentCalls, collectWarmupTargets, completedSummaryText, computeContextUsage, computeSubagentSpend, contextBar, contextBarFilled, contextBlockRows, contextPerformanceLine, contextSpendLine, contextUsageTone, countGitChanges, countSessionCompactions, countToolCalls, countUserTurns, createDispatchPanelModel, createFooterModel, createSidebarModel, plugin as default, defaultGitExec, delegationStateFromOutcome, delegationStateFromStatus, detectDelegationCompletions, dispatchAgentText, dispatchElapsed, dispatchHeaderSummary, dispatchKindFromAgent, dispatchKindFromPrefix, dispatchKindSuffix, dispatchModelText, dispatchPanelCell, dispatchPanelDetail, dispatchPanelFooter, dispatchPanelHeader, dispatchPanelKeymapLayer, dispatchPanelLayout, dispatchPanelMarker, dispatchPanelRangeText, dispatchPanelRowText, dispatchPanelRows, dispatchPanelRule, dispatchPanelTitle, dispatchPanelWindow, dispatchTokenLine, dispatchTokens, dispatchTotalCost, enrichDispatchEntries, extractChildActivity, extractCompactionInfo, extractTokenAnatomy, failedSuffixText, formatCompactionBadge, formatContextWindow, formatDispatchCost, formatDispatchDuration, formatGitChanges, formatGitSnapshot, formatHomeCommandHints, formatPromptFooterText, formatRunningJobLine, formatRunningJobsSummary, formatSidebarUpdateBadge, formatSpendUSD, formatSpent, formatStatusGlyph, formatSubagentSpendLine, formatTokenAnatomyLine, formatTokenAnatomySplit, formatTokenCount, formatToolCallLine, formatToolDomainLine, formatTurnCostLine, formatTurnCostUSD, formatTurnsBadge, formatUsageCost, formatUsageTokens, gitProbeAllowed, hiddenChildAgentsText, isNoColorEnv, isTodoStatus, isValidSessionID, lastAssistantWithTokens, latestTodoItems, latestTurnCost, messageTokensTotal, modelRefID, modelUsageRowText, modelUsageRows, navigateToSession, normalizeSessionStats, normalizeTokenCounters, openDispatchPanel, openTodoPanel, orderDispatchEntries, orderTodoItems, padCell, parseGitAheadBehind, parseGitStatusPorcelain, parsePresetOverrides, parseTodoItems, performDispatchPanelAction, presetFromEnv, presetHeaderLine, providerIDFromModels, providerIDFromRef, readGitSnapshot, readRunningJobs, resetSpendUnit, resolveActiveModelRef, resolveActivePresetForTui, resolveContextLimit, resolveModelContextSnapshot, resolvePromptHints, resolveThemeIsLight, resolvedSpendUnit, runDispatchPanelCommand, runningChildRowText, shortModelID, shortSessionID, sidebarMoneyLines, sidebarPlaceholder, sidebarTextLines, spendWindows, spinnerFrame, startOfLocalDay, statsCost, statsRangeMatches, summarizeToolDomains, toDelegationView, toDispatchEntry, todoRowText, todoTone, transcriptWindow, truncateLabel, turnTokensPerSecond, withBlockSpacers };
 
 //# sourceMappingURL=tui.js.map

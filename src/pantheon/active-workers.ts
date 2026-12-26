@@ -11,8 +11,10 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import { readMission } from '../plugins/tui/src/mission-state.ts'
 import { getSharedBus } from './bus.ts'
 import { findOwnedFilesOverlap } from './owned-patterns.ts'
+import { resolveSharedPantheonRoot } from './tool-context.ts'
 
 const REGISTRY_KEY = '__pantheonActiveWorkers' as const
 
@@ -33,7 +35,7 @@ const MAX_TRACKED_CHILDREN = 2_000
 
 export type WorkerKind = 'step' | 'ephemeral' | 'subagent'
 export type WorkerRefusalCode =
-  'worker_limit' | 'worker_depth' | 'worker_cost_limit' | 'owned_files_taken'
+  'mission_paused' | 'worker_limit' | 'worker_depth' | 'worker_cost_limit' | 'owned_files_taken'
 
 export interface ActiveWorker {
   readonly id: string
@@ -135,6 +137,15 @@ function describe(worker: ActiveWorker): string {
 }
 
 function refusal(input: WorkerClaimInput, now: number): Extract<WorkerClaim, { ok: false }> | null {
+  if (readMission(resolveSharedPantheonRoot(input.rootDir)).paused) {
+    return {
+      ok: false,
+      error: 'mission_paused',
+      message:
+        'The user paused this mission, so no new worker starts. Say what is waiting and end your turn; ' +
+        'the user resumes it in the cockpit (key p) or by asking you to.',
+    }
+  }
   const active = [...registry().workers.values()]
   if (input.callerIsWorker || active.some((worker) => worker.sessionID === input.missionID)) {
     return {

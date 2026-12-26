@@ -19,7 +19,7 @@ import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, extname, relative, resolve } from 'node:path'
 import { promisify } from 'node:util'
-import { approvalInputHash } from './j1-approvals.ts'
+import { approvalInputHash } from './approvals.ts'
 
 const execFileAsync = promisify(execFile)
 

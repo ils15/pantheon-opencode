@@ -23,7 +23,8 @@
  * CLIENT CONTRACT (`src/plugins/tui/gui/bridge.js`):
  * - `Server.RpcAsync("pantheon.bridge", method, input, { directory })` calls
  *   one of the six server handlers: `snapshot`, `postBoardMessage`,
- *   `saveSettings`, `readSettings`, `applySettings`, `runAction`.
+ *   `saveSettings`, `readSettings`, `applySettings`, `runAction`,
+ *   `controlMission`.
  * - this module returns the portable envelope `{ ok: true, status, json }` or
  *   `{ ok: false, status, error }`. On OpenCode `v2.6.7`, the server HTTP RPC
  *   handler wraps handler output as `{ output: <handlerReturn> }` and the
@@ -70,6 +71,12 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { ARTIFACT_FILE_EXTENSIONS, ARTIFACT_ROOTS } from '../plugins/tui/gui/paths.js'
 import {
+  pauseMission,
+  readMission,
+  requestMissionCancel,
+  resumeMission,
+} from '../plugins/tui/src/mission-state.ts'
+import {
   appendBoardMessage as appendBoardMessageDefault,
   type BoardMessage,
   type BoardMessageTag,
@@ -91,7 +98,9 @@ export const GUI_RPC_METHODS = Object.freeze([
   'readSettings',
   'applySettings',
   'runAction',
+  'controlMission',
 ] as const)
+export const MISSION_COMMANDS = Object.freeze(['pause', 'resume', 'stop'] as const)
 export const READ_ONLY_ACTIONS = Object.freeze(['read-artifact', 'read-memory-search'] as const)
 export const GUI_SETTINGS_KEYS = Object.freeze(['tab', 'locale', 'full'] as const)
 export const GUI_SETTINGS_STORAGE_KEY = 'pantheon.gui.settings'
@@ -151,6 +160,9 @@ const ALLOWED_APPLY_SETTINGS_KEYS: ReadonlySet<string> = new Set([
   'autonomy',
   'updates',
 ])
+const MISSION_KEYS: ReadonlySet<string> = new Set(['command', 'sessionID'])
+const STOP_WAIT_MS = 3_000
+const SAFE_SESSION_RE = /^[A-Za-z0-9_-]{1,128}$/
 const BOARD_KEYS: ReadonlySet<string> = new Set(['body', 'channel', 'tag'])
 const RUN_ACTION_KEYS: ReadonlySet<string> = new Set(['action', 'input'])
 const ARTIFACT_KEYS: ReadonlySet<string> = new Set(['path'])
@@ -214,6 +226,7 @@ export interface GuiRpcHandlers {
   readonly readSettings: GuiRpcHandler
   readonly applySettings: GuiRpcHandler
   readonly runAction: GuiRpcHandler
+  readonly controlMission: GuiRpcHandler
 }
 
 export interface GuiRpcHandlerDependencies {
@@ -427,6 +440,18 @@ export function createGuiRpcDefinition(): GuiRpcDefinition {
               },
             },
           ],
+        },
+        output: { type: 'object' },
+      },
+      controlMission: {
+        input: {
+          type: 'object',
+          properties: {
+            command: { type: 'string', enum: [...MISSION_COMMANDS] },
+            sessionID: { type: 'string', maxLength: 128, pattern: '^[A-Za-z0-9_-]+$' },
+          },
+          required: ['command'],
+          additionalProperties: false,
         },
         output: { type: 'object' },
       },
@@ -921,6 +946,39 @@ function createRunActionHandler(deps: GuiRpcHandlerDependencies): GuiRpcHandler 
   }
 }
 
+/** Pause, resume or stop the workers. The server's mission control carries a stop out. */
+function createControlMissionHandler(deps: GuiRpcHandlerDependencies): GuiRpcHandler {
+  return async (rawInput: unknown): Promise<RpcEnvelope> => {
+    if (!isRecord(rawInput) || checkKeys(rawInput, MISSION_KEYS) !== 'ok') {
+      return errorEnvelope(400, 'invalid_input')
+    }
+    const command = readField(rawInput, 'command')
+    const session = readField(rawInput, 'sessionID')
+    const sessionID = session.ok ? session.value : undefined
+    if (sessionID !== undefined) {
+      if (typeof sessionID !== 'string' || !SAFE_SESSION_RE.test(sessionID)) {
+        return errorEnvelope(400, 'invalid_input')
+      }
+    }
+    const root = resolveSharedPantheonRoot(deps.workspaceDir)
+    try {
+      if (command.ok && command.value === 'pause') pauseMission(root, 'user')
+      else if (command.ok && command.value === 'resume') resumeMission(root, 'user')
+      else if (command.ok && command.value === 'stop') {
+        requestMissionCancel(root, 'user', sessionID)
+        // Mission control picks it up within a second; answer with the result.
+        const deadline = Date.now() + STOP_WAIT_MS
+        while (readMission(root).cancel?.doneAt === undefined && Date.now() < deadline) {
+          await new Promise((wake) => setTimeout(wake, 100))
+        }
+      } else return errorEnvelope(400, 'invalid_input')
+      return okEnvelope({ ok: true })
+    } catch {
+      return errorEnvelope(500, 'mission_write_failed')
+    }
+  }
+}
+
 function wrapHandler(method: string, handler: GuiRpcHandler): GuiRpcHandler {
   return async (input: unknown, context?: unknown): Promise<RpcEnvelope> => {
     try {
@@ -972,6 +1030,7 @@ export function createGuiRpcHandlers(deps: GuiRpcHandlerDependencies): GuiRpcHan
     readSettings: wrapHandler('readSettings', createReadSettingsHandler(deps)),
     applySettings: wrapHandler('applySettings', createApplySettingsHandler(deps)),
     runAction: wrapHandler('runAction', createRunActionHandler(deps)),
+    controlMission: wrapHandler('controlMission', createControlMissionHandler(deps)),
   }
 }
 

@@ -68,6 +68,9 @@ function splitOperandsOutsideDelimiters(text: string): string[] {
 function parseNodeToken(token: string): { id: string; label?: string } {
   const trimmed = token.trim()
   if (trimmed === '[*]') return { id: '__star__', label: '●' }
+  // A quoted label may hold any bracket: `T01["[T01] Export route"]`.
+  const quoted = /^([A-Za-z0-9_.:-]+)\s*[[({]+\s*"([^"]*)"\s*[\])}]+$/.exec(trimmed)
+  if (quoted?.[1]) return { id: quoted[1], label: cleanLabel(quoted[2] ?? '') }
 
   const match =
     /^([A-Za-z0-9_.:-]+)\s*(?:\[\[([^\]]*)\]\]|\(\(([^)]*)\)\)|\(\[([^\]]*)\]\)|\{\{([^}]*)\}\}|\[([^\]]*)\]|\(([^)]*)\)|\{([^}]*)\})?$/.exec(

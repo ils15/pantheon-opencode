@@ -6,7 +6,7 @@ This guide defines the product contract for choosing between **Direct**, **Stand
 
 | Mode | When to Use | Entry Role & Behavior | Planning / Review Gates |
 |---|---|---|---|
-| **Direct** | Closed scope, low risk, simple rollback, objective test | Eligible specialist as direct entry (when project config allows primary mode). Skips Zeus coordination and Athena planning. | Focused test slice + self-check; escalate if risk grows. |
+| **Direct** | `fast-path` in `src/pantheon/delegation-policy.ts` | Advice in the prompt; nothing enforces which agent takes a direct request. |
 | **Standard** | Cross-component dependencies or bounded technical decision | Zeus coordinates the needed specialists directly without invoking Athena planning. | Risk-based `@themis` review (see `docs/PERMISSIONS-QUALITY-DELEGATION.md`). |
 | **Deep** | Sensitive, hard-to-reverse, or architectural change | Explicit planning request to `@athena` (e.g., `/pantheon-deepwork` / `/pantheon` / explicit user ask), alternatives, rollback, and acceptance criteria before approval-gated actions. | Athena plan + Gate 1 approval + `@themis` review. |
 
@@ -46,6 +46,5 @@ These results come from the models and benchmarks in each paper. They support th
 ## Restoring Previous Behavior
 
 Because no default mode is changed here:
-- Leave `PANTHEON_LOCAL_DECISION_ROUTER` unset (or `0`) to keep the advisory local router disabled.
 - Use Zeus's existing fast-path default and explicit `/pantheon-deepwork` / `/pantheon` invocation for Athena planning.
 - Revisit changing defaults only after measuring cost, quality, and time-to-accept with the 12-case benchmark (`bench/lib/eval-suite.mjs`, #585).

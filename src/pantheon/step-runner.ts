@@ -79,12 +79,14 @@ export interface StepFinishPayload {
   readonly receiptId?: string
 }
 
+const CANCELLED_ERROR = 'The user cancelled this step. Do not start it again unless they ask.'
+
 export const DEFAULT_WALL_CLOCK_MS = 300_000
 /** An implementer's result is its diff; a researcher's result is the report itself. */
 const MAX_REPORT_CHARS = 1_500
 const MAX_REPORT_ONLY_CHARS = 8_000
 
-export type StepHaltReason = 'wall_clock_exceeded' | 'max_cost_exceeded'
+export type StepHaltReason = 'wall_clock_exceeded' | 'max_cost_exceeded' | 'cancelled'
 
 export interface AtomicStepRunInput {
   readonly sessionDomain: SubSessionDomainLike
@@ -791,7 +793,13 @@ export async function runAtomicStepSubSession(
     telemetryHandoffAtMs = Date.now()
     telemetrySessionID = activeSessionId
     countStepDelegationHop(ledgerRoot, stepKey)
+    const cancelled = () => readStepLedger(ledgerRoot).steps[stepKey]?.state === 'cancelled'
     for (let turn = 1; turn <= maxTurns; turn += 1) {
+      if (cancelled()) {
+        haltedReason = 'cancelled'
+        haltError = CANCELLED_ERROR
+        break
+      }
       const preTurnElapsed = Date.now() - startedAt
       if (preTurnElapsed > wallClockMs || (wallClockMs === 0 && turn >= 1)) {
         haltedReason = 'wall_clock_exceeded'
@@ -857,6 +865,11 @@ export async function runAtomicStepSubSession(
         break
       }
 
+      if (cancelled()) {
+        haltedReason = 'cancelled'
+        haltError = CANCELLED_ERROR
+        break
+      }
       const snapshot = readStepLedger(ledgerRoot).steps[stepKey]
       const isTerminal =
         snapshot?.state === 'done' ||
@@ -937,7 +950,7 @@ export async function runAtomicStepSubSession(
     if (input.reportOnly && report !== undefined) {
       updateStepLedger(ledgerRoot, (ledger) => {
         const entry = ledger.steps[stepKey]
-        if (entry && entry.state !== 'done') {
+        if (entry && entry.state !== 'done' && entry.state !== 'cancelled') {
           entry.state = 'done'
           entry.updatedAt = new Date().toISOString()
         }
@@ -986,6 +999,8 @@ export async function runAtomicStepSubSession(
       persistStepTokenUsage(ledgerRoot, stepKey, undefined)
     }
     await finishTelemetry('error')
+    // Stopping the session makes the host's `wait` reject; say why it stopped.
+    const cancelled = readStepLedger(ledgerRoot).steps[stepKey]?.state === 'cancelled'
     return {
       ok: false,
       stepKey,
@@ -993,7 +1008,8 @@ export async function runAtomicStepSubSession(
       ...(createdId !== undefined ? { sessionID: createdId } : {}),
       reusedSession,
       ...(turnsUsed > 0 ? { turnsUsed } : {}),
-      error: err instanceof Error ? err.message : String(err),
+      ...(cancelled ? { haltedReason: 'cancelled' as const } : {}),
+      error: cancelled ? CANCELLED_ERROR : err instanceof Error ? err.message : String(err),
     }
   } finally {
     if (createdId) releaseFileLease(createdId)

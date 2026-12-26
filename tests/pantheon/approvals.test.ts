@@ -1,25 +1,16 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import {
+  APPROVAL_TTL_MS,
   approvalInputHash,
   approvedQuestionMarkers,
   hasApproval,
-  hashFromMarker,
-  J1_APPROVAL_TTL_MS,
-  j1ApprovalMarker,
   mintApproval,
   resetApprovals,
-} from '../../src/pantheon/j1-approvals.ts'
+} from '../../src/pantheon/approvals.ts'
+import { guardrailApprovalMarker } from '../../src/pantheon/edit-guardrails.ts'
 
-test('marker: prefix + first 12 hash chars, round-trips', () => {
-  const hash = approvalInputHash({ command: 'curl -s https://x' })
-  assert.equal(hash.length, 64)
-  const marker = j1ApprovalMarker(hash)
-  assert.match(marker, /^j1-approval-[0-9a-f]{12}$/)
-  assert.equal(hashFromMarker(marker), hash.slice(0, 12))
-  assert.equal(hashFromMarker('j1-approval-zzz'), null)
-  assert.equal(hashFromMarker('other-question'), null)
-})
+const markerFor = (input: unknown) => guardrailApprovalMarker(approvalInputHash(input).slice(0, 12))
 
 test('hash-pinned: approving one call never approves a different one', () => {
   resetApprovals()
@@ -35,8 +26,8 @@ test('session-scoped and TTL-bounded (fail-closed on expiry)', () => {
   const hash = approvalInputHash('rm -rf /tmp/scratch')
   mintApproval('ses_2', hash, 1_000)
   assert.equal(hasApproval('ses_3', hash, 1_000), false, 'another session gains nothing')
-  assert.equal(hasApproval('ses_2', hash, 1_000 + J1_APPROVAL_TTL_MS - 1), true, 'inside TTL')
-  assert.equal(hasApproval('ses_2', hash, 1_000 + J1_APPROVAL_TTL_MS + 1), false, 'expired')
+  assert.equal(hasApproval('ses_2', hash, 1_000 + APPROVAL_TTL_MS - 1), true, 'inside TTL')
+  assert.equal(hasApproval('ses_2', hash, 1_000 + APPROVAL_TTL_MS + 1), false, 'expired')
 })
 
 /** One `question` call as the host reports it: answers match questions by position. */
@@ -47,11 +38,11 @@ const asked = (...pairs: [question: string, ...answer: string[]][]) =>
   )
 
 test('approval reads the user answer, never the wording of the question', () => {
-  const marker = j1ApprovalMarker(approvalInputHash('curl'))
+  const marker = markerFor('curl')
   const hash = marker.slice(-12)
   const ask = `Approve this call, yes or no? (${marker})`
   for (const yes of ['Approve', 'sim', '(Recomendado) Aprovar', 'Yes, go ahead']) {
-    assert.deepEqual(asked([ask, yes]), [{ kind: 'j1', hash }], yes)
+    assert.deepEqual(asked([ask, yes]), [hash], yes)
   }
   for (const no of ['Deny', 'não', 'Do not approve', "Don't approve", 'later', '']) {
     assert.deepEqual(asked([ask, no]), [], no)
@@ -61,17 +52,13 @@ test('approval reads the user answer, never the wording of the question', () => 
 
 test('approval is bound to the question that names the marker', () => {
   const other = 'guardrail-approval-0123456789ab'
-  const marker = j1ApprovalMarker(approvalInputHash('curl'))
+  const marker = markerFor('curl')
   assert.deepEqual(asked(['Continue?', 'yes']), [], 'no marker, no approval')
   assert.deepEqual(asked([marker, 'Deny'], ['Continue?', 'yes']), [])
-  assert.deepEqual(asked([marker, 'no'], [other, 'yes']), [
-    { kind: 'guardrail', hash: '0123456789ab' },
-  ])
+  assert.deepEqual(asked([marker, 'no'], [other, 'yes']), ['0123456789ab'])
   assert.deepEqual(asked([`${marker} and ${other}`, 'yes']), [], 'two markers are ambiguous')
   // The deny message carries the full hash; its first 12 characters pin the call.
-  assert.deepEqual(asked([`guardrail-approval-${'ab'.repeat(32)}`, 'yes']), [
-    { kind: 'guardrail', hash: 'ab'.repeat(6) },
-  ])
+  assert.deepEqual(asked([`guardrail-approval-${'ab'.repeat(32)}`, 'yes']), ['ab'.repeat(6)])
 })
 
 test('a malformed question event approves nothing', () => {

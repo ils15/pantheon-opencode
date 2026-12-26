@@ -117,7 +117,7 @@ sudo systemctl status opencode-serve
 
 ### Fail-fast approval guidance (`PANTHEON_NON_INTERACTIVE=1`)
 
-In interactive TUI sessions, approval gates (such as J1 enforce and edit guardrails) wait on `ctx.session.form` (60s poll) or hand off to `question`. In unattended VPS runs (`opencode serve`, `opencode run`, `cron`), no user is attached to the TUI to answer.
+In interactive TUI sessions, approval gates (such as edit guardrails) wait on `ctx.session.form` (60s poll) or hand off to `question`. In unattended VPS runs (`opencode serve`, `opencode run`, `cron`), no user is attached to the TUI to answer.
 
 - Setting `PANTHEON_NON_INTERACTIVE=1` (also accepts `true`, `deny`, `fail-closed`, case-insensitive) skips the 60s form wait and `question` handoff and **fails fast** with a deterministic error (`[non-interactive] approval required for <marker> ...`).
 - `--auto` approves every host permission that is not explicitly denied. It does not answer Pantheon's own gates, so add explicit `deny` rules for anything an unattended run must never do.

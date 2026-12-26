@@ -30,13 +30,11 @@ import { NON_EDIT_AGENTS } from './auto-permissions.ts'
 import { createBoardTool } from './board-messages.ts'
 import { createCodemapTools } from './codemap-tools.ts'
 import { createCostCommand } from './cost-command.ts'
-import type { ShadowSink } from './decision-shadow.ts'
 import { createDeepworkTool } from './deepwork/deepwork-tool.ts'
 import { createHashlineEditTool, type HashlineToolResult } from './hashline/tool.ts'
 import { type HostToolCalls, hasToolCall } from './host-capabilities.ts'
 import type { AgentForgePermissionGate, EditPermissionGate } from './host-edit-permission.ts'
 import { createV2JevDecisionDefinition, type V2JevDecisionRuntime } from './jev-decision-tool.ts'
-import { createV2LocalDecisionDefinition } from './local-decision-tool.ts'
 import { createNativeMemoryAndPersistenceTools } from './native-memory-tools.ts'
 import { createV2VisionTool, type V2VisionRuntime } from './native-vision.ts'
 import { createPrFeedbackTool } from './pr-feedback.ts'
@@ -423,15 +421,8 @@ function createCostTool(hostCatalog: unknown): V2ToolDef {
 
 // ─── Tool set ───────────────────────────────────────────────────────────
 
-/**
- * Optional shadow sinks wired at tool registration.
- *
- * `complexity` belongs to P3, whose declared host surface is `tool.invoke`: the
- * local selector's own input carries the complexity vector and gate status, so
- * the observation is constructed where the payload can actually feed it.
- */
+/** Host capabilities that some tools need at registration. */
 export interface V2ToolShadowOptions {
-  readonly complexitySink?: ShadowSink
   readonly sessionDomain?: ReviewSyntheticSessionDomain & SubSessionDomainLike
   /** Host `edit` permission check for the tools that write workspace files. */
   readonly editPermission?: EditPermissionGate
@@ -587,11 +578,6 @@ export function createV2ToolDefinitions(
     },
     createCostTool(hostCatalog),
   ]
-  definitions.push(
-    createV2LocalDecisionDefinition({
-      ...(shadow.complexitySink === undefined ? {} : { sink: shadow.complexitySink }),
-    }),
-  )
   definitions.push(todowriteTool)
   definitions.push(todoreadTool)
   definitions.push(createV2SkillSearchDefinition(hostLocationDirectory))

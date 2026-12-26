@@ -32,6 +32,7 @@ import {
   emptyDeepworkPlansLoad,
   listDeepworkPlans,
 } from './deepwork-state.ts'
+import { type Mission, readMission } from './mission-state.ts'
 import { cellWidth, GRAPHEMES } from './sidebar-width.ts'
 
 export type {
@@ -415,6 +416,8 @@ export interface CockpitSnapshot {
   }
   readonly interactions: BoardInteractionGraph
   readonly attention: readonly CockpitAttentionItem[]
+  /** Paused, being cancelled, or neither (additive; absent in hand-built snapshots). */
+  readonly mission?: Mission
   readonly flightdeck: {
     readonly stepSummary: CockpitStepSummary
     readonly gateSummary: string
@@ -427,7 +430,6 @@ export interface CockpitSnapshot {
     /** Topological execution waves derived from step `dependsOn` (additive). */
     readonly executionWaves?: CockpitExecutionWavesResult
     /** Bounded `.pantheon/logs/j-telemetry.jsonl` summary (additive). */
-    readonly jTelemetry?: JTelemetrySummary
   }
 }
 
@@ -525,6 +527,9 @@ export interface CockpitStepSummary {
   readonly pending: number
   readonly blocked: number
   readonly rolledBack: number
+  readonly interrupted: number
+  /** Recorded steps, without the ones the user cancelled. */
+  readonly total: number
 }
 
 /** Counts of recorded steps only; events and subagents are different things and stay out. */
@@ -814,201 +819,6 @@ export function computeExecutionWaves(
   return { waves, hasCycles, cycleStepKeys }
 }
 
-// --- Bounded j-telemetry.jsonl reader (zero src/pantheon imports) ---
-
-export type JTelemetryPoint = 'J1' | 'J3' | 'J4'
-
-export interface JTelemetryPointSummary {
-  readonly point: JTelemetryPoint
-  readonly hits: number
-  readonly blocks: number
-  readonly avgLatencyMs: number | null
-  readonly totalCostUsd: number | null
-}
-
-export interface JTelemetrySummary {
-  readonly state: 'empty' | 'ok' | 'corrupt'
-  readonly totalLines: number
-  readonly corruptLines: number
-  readonly truncated: boolean
-  readonly points: Readonly<Record<JTelemetryPoint, JTelemetryPointSummary>>
-}
-
-export const J_TELEMETRY_MAX_BYTES = 262_144
-export const J_TELEMETRY_MAX_LINES = 500
-const J_POINT_RE = /^(J[134])(?:\b|[_:-])/i
-
-function emptyPointSummary(point: JTelemetryPoint): JTelemetryPointSummary {
-  return { point, hits: 0, blocks: 0, avgLatencyMs: null, totalCostUsd: null }
-}
-
-function emptyJTelemetrySummary(
-  state: 'empty' | 'corrupt' = 'empty',
-  corruptLines = 0,
-): JTelemetrySummary {
-  return {
-    state,
-    totalLines: 0,
-    corruptLines,
-    truncated: false,
-    points: {
-      J1: emptyPointSummary('J1'),
-      J3: emptyPointSummary('J3'),
-      J4: emptyPointSummary('J4'),
-    },
-  }
-}
-
-function isJTelemetryBlockRecord(rec: Record<string, unknown>): boolean {
-  for (const field of ['effect', 'decision', 'executedDecision', 'outcome'] as const) {
-    const raw = rec[field]
-    if (typeof raw !== 'string') continue
-    const val = raw.trim().toLowerCase()
-    if (val === 'block' || val === 'blocked' || val === 'deny' || val === 'denied') return true
-  }
-  return false
-}
-
-/**
- * Standalone, zero-`src/pantheon`-import bounded tail-reader for
- * `.pantheon/logs/j-telemetry.jsonl`. Missing files return `state: 'empty'`,
- * corrupt/invalid lines are skipped and counted, reads are bounded by bytes
- * and lines, and only numeric aggregates are returned (zero secrets/prompts).
- */
-export function readJTelemetrySummary(
-  workspaceDir: string,
-  options?: { readonly maxBytes?: number; readonly maxLines?: number },
-): JTelemetrySummary {
-  if (!workspaceDir) return emptyJTelemetrySummary('empty')
-  const maxBytes = Math.max(
-    1024,
-    Math.min(J_TELEMETRY_MAX_BYTES, Math.trunc(options?.maxBytes ?? J_TELEMETRY_MAX_BYTES)),
-  )
-  const maxLines = Math.max(
-    1,
-    Math.min(J_TELEMETRY_MAX_LINES, Math.trunc(options?.maxLines ?? J_TELEMETRY_MAX_LINES)),
-  )
-  try {
-    const root = resolveSharedTelemetryRoot(workspaceDir)
-    const filePath = join(root, '.pantheon', 'logs', 'j-telemetry.jsonl')
-    if (!existsSync(filePath)) return emptyJTelemetrySummary('empty')
-
-    const fd = openSync(filePath, 'r')
-    let text = ''
-    let truncated = false
-    try {
-      const size = fstatSync(fd).size
-      if (size === 0) return emptyJTelemetrySummary('empty')
-      const start = Math.max(0, size - maxBytes)
-      const len = size - start
-      truncated = start > 0
-      const buf = Buffer.allocUnsafe(len)
-      let readTotal = 0
-      while (readTotal < len) {
-        const bytes = readSync(fd, buf, readTotal, len - readTotal, start + readTotal)
-        if (bytes <= 0) break
-        readTotal += bytes
-      }
-      text = buf.subarray(0, readTotal).toString('utf8')
-      if (start > 0) {
-        const firstNewline = text.indexOf('\n')
-        text = firstNewline >= 0 ? text.slice(firstNewline + 1) : ''
-      }
-    } finally {
-      closeSync(fd)
-    }
-
-    const nonEmpty = text.split(/\r?\n/).filter((line) => line.trim().length > 0)
-    if (nonEmpty.length === 0) return emptyJTelemetrySummary('empty')
-    const windowLines = nonEmpty.slice(-maxLines)
-    if (nonEmpty.length > maxLines) truncated = true
-
-    const acc: Record<
-      JTelemetryPoint,
-      {
-        hits: number
-        blocks: number
-        latencySum: number
-        latencyCount: number
-        costSum: number
-        costCount: number
-      }
-    > = {
-      J1: { hits: 0, blocks: 0, latencySum: 0, latencyCount: 0, costSum: 0, costCount: 0 },
-      J3: { hits: 0, blocks: 0, latencySum: 0, latencyCount: 0, costSum: 0, costCount: 0 },
-      J4: { hits: 0, blocks: 0, latencySum: 0, latencyCount: 0, costSum: 0, costCount: 0 },
-    }
-
-    let validLines = 0
-    let corruptLines = 0
-    for (const line of windowLines) {
-      let parsed: unknown
-      try {
-        parsed = JSON.parse(line)
-      } catch {
-        corruptLines += 1
-        continue
-      }
-      if (!isRecordValue(parsed) || typeof parsed.point !== 'string') {
-        corruptLines += 1
-        continue
-      }
-      const match = J_POINT_RE.exec(parsed.point.trim())
-      if (!match?.[1]) {
-        corruptLines += 1
-        continue
-      }
-      const point = match[1].toUpperCase() as JTelemetryPoint
-      const bucket = acc[point]
-      validLines += 1
-      bucket.hits += 1
-      if (isJTelemetryBlockRecord(parsed)) bucket.blocks += 1
-      if (
-        typeof parsed.latencyMs === 'number' &&
-        Number.isFinite(parsed.latencyMs) &&
-        parsed.latencyMs >= 0
-      ) {
-        bucket.latencySum += parsed.latencyMs
-        bucket.latencyCount += 1
-      }
-      if (
-        typeof parsed.providerCostUsd === 'number' &&
-        Number.isFinite(parsed.providerCostUsd) &&
-        parsed.providerCostUsd >= 0
-      ) {
-        bucket.costSum += parsed.providerCostUsd
-        bucket.costCount += 1
-      }
-    }
-
-    const finalize = (point: JTelemetryPoint): JTelemetryPointSummary => {
-      const b = acc[point]
-      return {
-        point,
-        hits: b.hits,
-        blocks: b.blocks,
-        avgLatencyMs:
-          b.latencyCount > 0 ? Math.round((b.latencySum / b.latencyCount) * 10) / 10 : null,
-        totalCostUsd: b.costCount > 0 ? Math.round(b.costSum * 1_000_000) / 1_000_000 : null,
-      }
-    }
-
-    return {
-      state: validLines > 0 ? 'ok' : 'corrupt',
-      totalLines: validLines,
-      corruptLines,
-      truncated,
-      points: {
-        J1: finalize('J1'),
-        J3: finalize('J3'),
-        J4: finalize('J4'),
-      },
-    }
-  } catch {
-    return emptyJTelemetrySummary('corrupt', 1)
-  }
-}
-
 // --- Attention alert resolution & keyboard navigation helpers (#605) ---
 
 /** Stable key identifying an attention item across refreshes. */
@@ -1028,7 +838,7 @@ export function isAttentionItemResolved(
 ): boolean {
   if (item.stepKey) {
     const step = context.steps.find((s) => s.stepKey === item.stepKey)
-    if (step && step.state === 'done') return true
+    if (step && (step.state === 'done' || step.state === 'cancelled')) return true
   }
   const idMatch = /\(([^()\s]+)\)\s*$/.exec(item.detail)
   if (idMatch?.[1]) {
@@ -1170,13 +980,15 @@ function readLogTail(filePath: string): string[] {
   }
 }
 
+/** The runtime writes to the main checkout unless isolation is on. A ledger left in a worktree is stale. */
+export function missionRoot(workspaceDir: string): string {
+  return process.env.PANTHEON_ISOLATE_WORKTREE_MEMORY === '1'
+    ? workspaceDir
+    : resolveSharedTelemetryRoot(workspaceDir)
+}
+
 function loadStepEntries(workspaceDir: string): StepLedgerLoad {
-  // The runtime writes to the main checkout unless isolation is on. A ledger left in a worktree is stale.
-  const root =
-    process.env.PANTHEON_ISOLATE_WORKTREE_MEMORY === '1'
-      ? workspaceDir
-      : resolveSharedTelemetryRoot(workspaceDir)
-  const ledgerPath = join(root, '.pantheon', 'ledger', 'step-ledger.json')
+  const ledgerPath = join(missionRoot(workspaceDir), '.pantheon', 'ledger', 'step-ledger.json')
   if (!existsSync(ledgerPath)) return { entries: [], corrupt: false }
   try {
     return cachedByFile(ledgerPath, () => parseStepLedger(ledgerPath))
@@ -2131,7 +1943,7 @@ function buildRankedAttentionQueue(params: {
   }
 
   for (const st of steps) {
-    if (st.state === 'blocked' || st.state === 'rolled_back') {
+    if (['blocked', 'rolled_back', 'interrupted'].includes(st.state)) {
       const hasStepFailure = items.some((i) => i.category === 'failure' && i.stepKey === st.stepKey)
       if (!hasStepFailure) {
         const parsedTs = Date.parse(st.updatedAt)
@@ -2423,9 +2235,6 @@ export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
   const waterfall = input.workspaceDir
     ? loadWaterfallProjection(input.workspaceDir)
     : { state: 'empty' as const, spans: [], corruptLines: 0, scannedLines: 0 }
-  const jTelemetry = input.workspaceDir
-    ? readJTelemetrySummary(input.workspaceDir)
-    : emptyJTelemetrySummary('empty')
   const stepLedger = input.workspaceDir
     ? loadStepEntries(input.workspaceDir)
     : { entries: [], corrupt: false }
@@ -2514,6 +2323,8 @@ export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
     pending: inState('pending'),
     blocked: inState('blocked'),
     rolledBack: inState('rolled_back'),
+    interrupted: inState('interrupted'),
+    total: steps.length - inState('cancelled'),
   }
 
   const velocityBlocks =
@@ -2558,7 +2369,7 @@ export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
         hasLiveActivity: events.length > 0 || input.children.length > 0 || boardMessages.length > 0,
         events,
         stepsDone,
-        stepsTotal: steps.length,
+        stepsTotal: stepSummary.total,
         stepsCorrupt: stepLedger.corrupt,
         artifactCounts,
         isPt,
@@ -2591,6 +2402,7 @@ export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
       events,
       boardMessages,
     }),
+    mission: readMission(missionRoot(input.workspaceDir)),
     flightdeck: {
       stepSummary,
       gateSummary: formatStepSummary(stepSummary, isPt, ascii),
@@ -2599,7 +2411,6 @@ export function buildCockpitSnapshot(input: CockpitInput): CockpitSnapshot {
       logs: events,
       waterfall,
       executionWaves,
-      jTelemetry,
     },
   }
 }

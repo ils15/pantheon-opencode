@@ -205,7 +205,7 @@ describe('builders keep full strings (single clamp at render)', () => {
       new Set(),
       'en',
     )
-    const row = tab.groups.flatMap((g) => g.rows).find((r) => r.id === 'decision.selection.target')
+    const row = tab.groups.flatMap((g) => g.rows).find((r) => r.id === 'decision.model')
     assert.equal(row.value, 'provider/long-decision-model:high')
     const cell = ellipsizeSettingsValue(row.value, 24)
     assert.ok(cell.startsWith('provider/') && cell.endsWith(':high'), cell)
@@ -217,16 +217,9 @@ describe('builders keep full strings (single clamp at render)', () => {
 describe('IA copy (titles/subtitles, tab ids and order unchanged)', () => {
   const win = read('src/plugins/tui/src/pantheon-settings.tsx')
 
-  it('J1 tab reads status-only in both languages', () => {
-    assert.ok(win.includes("'Risk Filter (J1) — status'"), 'EN J1 title must say status-only')
-    assert.ok(win.includes("'Filtro de Risco (J1) — status'"), 'PT J1 title must say status-only')
-    assert.ok(win.includes('Status only'), 'EN J1 subtitle must say status only')
-    assert.ok(win.includes('Apenas status'), 'PT J1 subtitle must say status only')
-  })
-
   it('Autonomy helper promises no session loop (the host /goal owns it)', () => {
-    assert.ok(win.includes('decision budgets, and schedules.'), 'EN autonomy helper')
-    assert.ok(win.includes('orçamentos de decisão e agendamentos.'), 'PT autonomy helper')
+    assert.ok(win.includes('What the decision assistant may spend'), 'EN autonomy helper')
+    assert.ok(win.includes('Quanto o assistente de decisão pode gastar'), 'PT autonomy helper')
     assert.ok(!/auto-continue loop|continuação automática/.test(win), 'no loop promise left')
   })
 
@@ -237,7 +230,6 @@ describe('IA copy (titles/subtitles, tab ids and order unchanged)', () => {
       'buildPresetTab',
       'buildTuiTab',
       'buildAutonomyTab',
-      'buildJ1Tab',
       'buildUpdatesTab',
       'buildChangelogTab',
       'buildDoctorTab',

@@ -34,15 +34,17 @@ opencode
 - **Trabalhadores ao mesmo tempo:** de 1 a 32. O padrão é 4, e `0` tira o limite.
 - **Custo da conversa:** acima do valor, nenhum trabalhador novo começa. Os que já estão rodando terminam. Sem essa variável não há teto. Se o seu provedor não informa o custo, o limite não tem como agir.
 
-## Filtro de risco, opcional
+## Comandos perigosos
 
-O Filtro de Risco (J1) dá uma nota de risco a cada comando antes de ele rodar. Vem desligado, porque cada nota é uma chamada paga a um modelo.
+Para que um comando peça sua aprovação, ou seja proibido, use as `permissions` do próprio OpenCode:
 
-| `PANTHEON_J1_RISK_SCORE` | O que acontece |
-|---|---|
-| não definida | Desligado. |
-| `shadow` | Só anota a nota. |
-| `enforce` | Bloqueia a partir de 0,8, ou do valor em `PANTHEON_J1_ENFORCE_THRESHOLD`. |
+```json
+{ "permissions": [{ "action": "shell", "resource": "git push *", "effect": "ask" }] }
+```
+
+## Pausar ou parar
+
+No painel, `p` pausa: nenhum agente novo começa, e quem está trabalhando termina a etapa. `s` para tudo, depois de perguntar. Os arquivos já alterados ficam. Você também pode pedir a `@zeus` para pausar, retomar ou cancelar.
 
 ## O que não é uma garantia
 

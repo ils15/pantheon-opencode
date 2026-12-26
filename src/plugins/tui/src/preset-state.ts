@@ -364,12 +364,12 @@ export function buildPresetTab(input: PresetSectionInput, languagePref?: string)
   const rows: SettingsRow[] = [
     {
       id: 'preset',
-      name: isPt ? 'Predefinição' : 'Preset',
+      name: isPt ? 'Perfil' : 'Profile',
       value: input.globalName ?? PRESET_NONE,
       cycle: PRESET_CYCLE,
       note: isPt
-        ? 'marcador global · gravação atômica, backup .bak · none = padrão OpenCode'
-        : 'global marker · atomic write, .bak backup · none = opencode defaults',
+        ? 'escolhe só o modelo que lê imagens · os agentes ficam na lista abaixo'
+        : 'picks only the model that reads images · agents are in the list below',
     },
   ]
   if (input.projectName !== null) {
@@ -395,7 +395,7 @@ export function buildPresetTab(input: PresetSectionInput, languagePref?: string)
     })
   }
   const groups: SettingsTab['groups'] = [
-    { title: isPt ? 'Predefinição de modelo' : 'Model preset', rows },
+    { title: isPt ? 'Leitura de imagens' : 'Reading images', rows },
   ]
   if (input.agentOverrides !== undefined) {
     const agentRows: SettingsRow[] = AGENT_MODEL_IDS.map((agent) => {
@@ -412,11 +412,11 @@ export function buildPresetTab(input: PresetSectionInput, languagePref?: string)
         // the FULL ref incl. :variant so a clamped value never hides it (F2).
         note: override
           ? isPt
-            ? `override de projeto · ${modelRefWithVariant(override.model, override.variant)}${override.variant ? ` · effort ${override.variant}` : ''} — none remove; global via ferramenta pantheon_model`
-            : `project override · ${modelRefWithVariant(override.model, override.variant)}${override.variant ? ` · effort ${override.variant}` : ''} — none removes; global via the pantheon_model tool`
+            ? `fixado neste projeto · ${modelRefWithVariant(override.model, override.variant)}${override.variant ? ` · effort ${override.variant}` : ''} · none volta ao do chat · para todos os projetos: pantheon_model`
+            : `pinned for this project · ${modelRefWithVariant(override.model, override.variant)}${override.variant ? ` · effort ${override.variant}` : ''} · none goes back to the chat model · for every project: pantheon_model`
           : isPt
-            ? 'sem override — herda preset/modelo do chat; ciclar define override de projeto'
-            : 'no override — inherits preset/chat model; cycle sets a project override',
+            ? 'usa o modelo do chat · troque para fixar um neste projeto'
+            : 'uses the chat model · change it to pin one for this project',
       }
     })
     groups.push({

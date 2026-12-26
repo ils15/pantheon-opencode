@@ -358,11 +358,6 @@ export declare function formatCompactionBadge(info: number | CompactionInfo | nu
 /** Conta mensagens do usuário para mensurar turnos da sessão. Pure. */
 export declare function countUserTurns(messages: readonly any[] | null | undefined): number;
 export declare function formatTurnsBadge(count: number, locale?: string): string | null;
-/**
- * Only `enforce` protects anything. `warn` is reserved and behaves as `shadow`, which only records.
- * This is the configuration: the TUI cannot see whether the host offers the Decisions API.
- */
-export declare function resolveGateStatus(env?: Record<string, string | undefined>, isPt?: boolean, disabledByOverride?: boolean): string;
 /** Column widths for one model row (labels are muted, numbers right-aligned). */
 export declare const MODEL_USAGE_MODEL_WIDTH = 12;
 export declare const MODEL_USAGE_TOKEN_WIDTH = 6;
@@ -1233,8 +1228,6 @@ export type SidebarModel = {
   } | null>;
   /** Proporção do contexto (ex: "48K / 200K"). */
   contextRatioLine: Accessor<string | null>;
-  /** Status do portão de validação/segurança (ex: "✓ Gate: tests pass"). */
-  gateStatus: Accessor<string>;
   /** Se a sessão ativa está fixada. */
   isPinned: Accessor<boolean>;
 };
