@@ -17,6 +17,7 @@ git add -f .pantheon/overrides.json
 | `.pantheon/ledger/` | Steps, proof, approvals and pauses | Yes, with no work in progress |
 | `.pantheon/board/messages.ndjson` | Messages between agents | Yes |
 | `.pantheon/memory/memory.db` | The [memory](../concepts/memory.md) | Only if you want it to forget |
+| `.pantheon/cache/code-map.db` | The map of functions, types and imports | Yes, it is built again |
 | `.pantheon/playbooks/` | Ways of working that went right | Yes |
 | `.pantheon/telemetry/`, `.pantheon/logs/` | Events and logs, only on your computer | Yes |
 | `.pantheon/active-preset.json` | The models you chose | It goes back to the default |
