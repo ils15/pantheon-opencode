@@ -453,7 +453,7 @@ The host writes the entry in its object form when you register with
 That object is the place to put `context_pruner` — a bare-string entry leaves
 the host with no options at all. `enabled` defaults to `false`.
 
-Results are kept short without losing anything: a file read twice unchanged comes back as a note, and the
+Results leave out what the model does not need: a file read twice unchanged comes back as a note, and the
 output of a command loses colors, overwritten progress and the lines of passing tests. Set
 `options.lean_results` to `false` to get every line.
 
