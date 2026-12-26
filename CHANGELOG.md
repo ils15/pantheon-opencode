@@ -93,6 +93,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **delegation** — the unused background job board, its `.pantheon/board/state.json` file and the wait-cycle detector nothing fed
 
 ### Fixed
+- **delegation** — a temporary worker starts from the last commit; now it and `@zeus` are told which uncommitted files it did not see
+- **delegation** — in a project with no commit yet, a temporary worker failed with a raw git error; now it says to make a first commit
 - **delegation** — a step whose process died is marked interrupted and can start again, instead of staying in progress
 - **board** — the sender of a message comes from OpenCode, so an agent can no longer sign as another
 - **config** — a decision limit unused for over a month could never open a new month again

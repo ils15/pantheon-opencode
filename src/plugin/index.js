@@ -11030,6 +11030,26 @@ async function runGit3(cwd, args) {
   });
   return stdout;
 }
+var UNCOMMITTED_SHOWN = 10;
+async function uncommittedFiles(root, ownedFiles = []) {
+  const listed = await Promise.all([
+    runGit3(root, ["diff", "--name-only", "-z", "HEAD"]),
+    runGit3(root, ["ls-files", "--others", "--exclude-standard", "-z"])
+  ]).catch(() => []);
+  const files = [...new Set(listed.flatMap((out) => out.split("\0")))].filter(
+    (file) => file !== "" && !file.startsWith(".pantheon/")
+  );
+  if (files.length === 0) return void 0;
+  const owned = files.filter(
+    (file) => ownedFiles.some((pattern) => ownedPatternMatches(file, normalizeOwnedPattern(pattern)))
+  );
+  const first = new Set(owned);
+  return {
+    files: [...owned, ...files.filter((file) => !first.has(file))].slice(0, UNCOMMITTED_SHOWN),
+    total: files.length,
+    note: "This worker started from the last commit and did not see these changes." + (owned.length > 0 ? ` It worked on an older version of ${owned.slice(0, 3).join(", ")}: compare before you merge.` : "")
+  };
+}
 function sanitizeEphemeralBranchStep(stepKey) {
   const cleaned = stepKey.replace(/[^a-zA-Z0-9._/-]/g, "-").replace(/\.{2,}/g, "-").replace(/^[-./]+|[-./]+$/g, "");
   return cleaned || `step-${Date.now()}`;
@@ -11223,6 +11243,7 @@ async function spawnEphemeralWorker(input) {
   let worktreeCreated = false;
   let worktreeCleaned = false;
   let baseHead;
+  let uncommitted;
   let preservedBranch;
   let diffSummary;
   let preserveError;
@@ -11243,6 +11264,15 @@ async function spawnEphemeralWorker(input) {
   try {
     const isolate = input.isolateWorktree ?? archetype?.sharedTree !== true;
     if (isolate && existsSync14(join16(sharedRoot, ".git"))) {
+      const hasCommit = await runGit3(sharedRoot, ["rev-parse", "--verify", "-q", "HEAD"]).catch(
+        () => ""
+      );
+      if (hasCommit === "") {
+        throw new Error(
+          "this project has no commit yet, and a temporary worker starts from the last commit. Make a first commit, or do this step without a temporary worker."
+        );
+      }
+      uncommitted = await uncommittedFiles(sharedRoot, input.ownedFiles);
       const candidateDir = resolvePantheonWorktreePath(
         sharedRoot,
         `eph-${input.stepKey}-${Date.now()}`
@@ -11308,6 +11338,9 @@ async function spawnEphemeralWorker(input) {
       ...input.extraContext?.trim() ? ["", input.extraContext.trim()] : [],
       // Place dynamic per-worker metadata after static context so the prompt prefix stays cacheable.
       `worktree: ${effectiveCwd}`,
+      ...uncommitted ? [
+        `The user has ${uncommitted.total} uncommitted file(s) that you do not see here, such as ${uncommitted.files.slice(0, 5).join(", ")}. If one of them matters to this step, say so in your report.`
+      ] : [],
       `boardSeq: #${claimSeq}`
     ];
     const runRes = await runAtomicStepSubSession({
@@ -11468,6 +11501,7 @@ async function spawnEphemeralWorker(input) {
       isolation: typeof input.sessionDomain.move === "function" ? "enforced" : "advisory"
     } : {},
     worktreeCleaned,
+    ...uncommitted !== void 0 ? { uncommitted } : {},
     ...preservedBranch !== void 0 ? { branch: preservedBranch } : {},
     ...baseHead !== void 0 ? { baseHead } : {},
     ...diffSummary !== void 0 ? { diffSummary } : {},

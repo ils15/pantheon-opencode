@@ -22,6 +22,7 @@ import { appendBoardMessage } from './board-messages.ts'
 import { getSharedBus } from './bus.ts'
 import { DENIED_DELEGATION_TARGETS, PANTHEON_AGENTS } from './delegation-policy.ts'
 import { type KnownAgent, RETIRED_AGENT_ALIASES } from './model-agents.ts'
+import { normalizeOwnedPattern, ownedPatternMatches } from './owned-patterns.ts'
 import { resolveDelegationTarget } from './project-agent-resolver.ts'
 import { assistantTexts, readSessionTranscript } from './session-transcript.ts'
 import { findInstalledSkill, scanInstalledSkills } from './skill-search-tool.ts'
@@ -186,6 +187,7 @@ export interface SpawnEphemeralWorkerResult {
   /** `advisory`: the host cannot rebind a session, so the worktree is only a prompt instruction. */
   readonly isolation?: 'enforced' | 'advisory'
   readonly worktreeCleaned: boolean
+  readonly uncommitted?: UncommittedFiles
   readonly branch?: string
   /** Commit the disposable worktree started from; the merge gate's drift anchor. */
   readonly baseHead?: string
@@ -252,6 +254,46 @@ async function runGit(cwd: string, args: readonly string[]): Promise<string> {
     windowsHide: true,
   })
   return stdout
+}
+
+export interface UncommittedFiles {
+  /** The step's own files first, then the rest, up to {@link UNCOMMITTED_SHOWN}. */
+  readonly files: readonly string[]
+  readonly total: number
+  readonly note: string
+}
+
+const UNCOMMITTED_SHOWN = 10
+
+/**
+ * The user's changes that are not committed yet. A temporary worker starts from
+ * the last commit and does not see them, and nobody was told.
+ */
+async function uncommittedFiles(
+  root: string,
+  ownedFiles: readonly string[] = [],
+): Promise<UncommittedFiles | undefined> {
+  const listed = await Promise.all([
+    runGit(root, ['diff', '--name-only', '-z', 'HEAD']),
+    runGit(root, ['ls-files', '--others', '--exclude-standard', '-z']),
+  ]).catch(() => [])
+  const files = [...new Set(listed.flatMap((out) => out.split('\0')))].filter(
+    (file) => file !== '' && !file.startsWith('.pantheon/'),
+  )
+  if (files.length === 0) return undefined
+  const owned = files.filter((file) =>
+    ownedFiles.some((pattern) => ownedPatternMatches(file, normalizeOwnedPattern(pattern))),
+  )
+  const first = new Set(owned)
+  return {
+    files: [...owned, ...files.filter((file) => !first.has(file))].slice(0, UNCOMMITTED_SHOWN),
+    total: files.length,
+    note:
+      'This worker started from the last commit and did not see these changes.' +
+      (owned.length > 0
+        ? ` It worked on an older version of ${owned.slice(0, 3).join(', ')}: compare before you merge.`
+        : ''),
+  }
 }
 
 function sanitizeEphemeralBranchStep(stepKey: string): string {
@@ -547,6 +589,7 @@ export async function spawnEphemeralWorker(
   let worktreeCreated = false
   let worktreeCleaned = false
   let baseHead: string | undefined
+  let uncommitted: UncommittedFiles | undefined
   let preservedBranch: string | undefined
   let diffSummary: string | undefined
   let preserveError: string | undefined
@@ -569,6 +612,16 @@ export async function spawnEphemeralWorker(
   try {
     const isolate = input.isolateWorktree ?? archetype?.sharedTree !== true
     if (isolate && existsSync(join(sharedRoot, '.git'))) {
+      const hasCommit = await runGit(sharedRoot, ['rev-parse', '--verify', '-q', 'HEAD']).catch(
+        () => '',
+      )
+      if (hasCommit === '') {
+        throw new Error(
+          'this project has no commit yet, and a temporary worker starts from the last commit. ' +
+            'Make a first commit, or do this step without a temporary worker.',
+        )
+      }
+      uncommitted = await uncommittedFiles(sharedRoot, input.ownedFiles)
       const candidateDir = resolvePantheonWorktreePath(
         sharedRoot,
         `eph-${input.stepKey}-${Date.now()}`,
@@ -641,6 +694,12 @@ export async function spawnEphemeralWorker(
       ...(input.extraContext?.trim() ? ['', input.extraContext.trim()] : []),
       // Place dynamic per-worker metadata after static context so the prompt prefix stays cacheable.
       `worktree: ${effectiveCwd}`,
+      ...(uncommitted
+        ? [
+            `The user has ${uncommitted.total} uncommitted file(s) that you do not see here, such as ${uncommitted.files.slice(0, 5).join(', ')}. ` +
+              'If one of them matters to this step, say so in your report.',
+          ]
+        : []),
       `boardSeq: #${claimSeq}`,
     ]
 
@@ -830,6 +889,7 @@ export async function spawnEphemeralWorker(
         }
       : {}),
     worktreeCleaned,
+    ...(uncommitted !== undefined ? { uncommitted } : {}),
     ...(preservedBranch !== undefined ? { branch: preservedBranch } : {}),
     ...(baseHead !== undefined ? { baseHead } : {}),
     ...(diffSummary !== undefined ? { diffSummary } : {}),
