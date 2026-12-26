@@ -9,9 +9,9 @@ What Pantheon adds to the tools OpenCode already has. You do not call them: you 
 | `ast_search` | Searches by the structure of the code, such as "every call to `fetch`" |
 | `ast_rewrite` | Changes every match at once, and shows it before |
 | `hashline_edit` | Edits lines by a mark, and refuses if the file changed since it was read |
-| `code_index` | Makes an index of the project's functions and files |
-| `code_query` | Searches that index |
-| `code_neighbors` | Says who calls and who is called by a function |
+| `code_index` | Builds the code map again; the two below already keep it up to date |
+| `code_query` | Finds where a function, method, class or type is defined |
+| `code_neighbors` | Says what a file imports and which files import a file or a name |
 
 ## Memory
 

@@ -48,7 +48,7 @@ Generate a hierarchical map of the codebase to understand its structure, key mod
 
 ## Integração @apollo
 Antes de glob/grep manual, tente `code_query`:
-- `code_query("MyClass")` → busca FTS5 por entidade
-- Fallback para glob/grep se não indexado ou query vazia
-- `code_index` não está disponível sob os grants atuais: nenhum agente recebeu essa permissão. Os resultados de consulta dependem de um índice já existente.
-- `code_neighbors(entity_id, depth=2)` para grafo de imports/calls
+- `code_query("MyClass")` → onde a função, o método, a classe ou o tipo foi definido
+- `code_neighbors("src/auth.ts")` → o que o arquivo importa e quem o importa; com um nome, quem importa esse nome
+- O mapa se atualiza sozinho a cada consulta: resultado vazio quer dizer que o nome não existe em TypeScript, JavaScript, Python, Go ou Rust
+- Para saber quem chama uma função, use grep

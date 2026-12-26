@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -325,5 +326,49 @@ test('execute.after resolves relative paths and ast_rewrite filesModified agains
     assert.match(hashlineEvent.result.output, /\[LSP-Diagnostics\]/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('ast_search leaves ignored files and links out, and a quote in a regex hides nothing', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pantheon-ast-project-'))
+  const outside = mkdtempSync(join(tmpdir(), 'pantheon-ast-outside-'))
+  try {
+    execFileSync('git', ['init', '-q'], { cwd: dir })
+    writeFileSync(join(outside, 'secret.ts'), 'log(outside)\n')
+    symlinkSync(join(outside, 'secret.ts'), join(dir, 'link.ts'))
+    mkdirSync(join(dir, 'out'))
+    writeFileSync(join(dir, '.gitignore'), 'out/\n')
+    writeFileSync(join(dir, 'out', 'gen.ts'), 'log(generated)\n')
+    writeFileSync(
+      join(dir, 'a.ts'),
+      "const quote = /'/\nthis.#count = log(first)\n// log(comment)\nlog(second)\n",
+    )
+    writeFileSync(join(dir, 'b.py'), 'half = a // log(third)\n# log(comment)\n')
+    const [search, rewrite] = createAstTools(dir)
+    const run = async (tool: typeof search, input: Record<string, unknown>) =>
+      JSON.parse((await tool?.execute(input, { directory: dir }))?.output ?? '{}')
+    const all = await run(search, { pattern: 'log($X)' })
+    assert.deepEqual(
+      all.matches.map((m: { file: string; line: number; column: number; match: string }) => [
+        m.file,
+        m.line,
+        m.column,
+        m.match,
+      ]),
+      [
+        ['a.ts', 2, 15, 'log(first)'],
+        ['a.ts', 4, 1, 'log(second)'],
+        ['b.py', 1, 13, 'log(third)'],
+      ],
+    )
+    assert.equal(all.more, undefined)
+    assert.equal((await run(search, { pattern: 'log($X)', limit: 1 })).more, true)
+    assert.equal((await run(search, { pattern: 'log($X)', path: 'out' })).total, 1)
+    await run(rewrite, { pattern: 'log($X)', replacement: 'note($X)' })
+    assert.equal(readFileSync(join(outside, 'secret.ts'), 'utf8'), 'log(outside)\n')
+    assert.equal(readFileSync(join(dir, 'out', 'gen.ts'), 'utf8'), 'log(generated)\n')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(outside, { recursive: true, force: true })
   }
 })
