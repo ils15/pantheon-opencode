@@ -29780,9 +29780,11 @@ function createReviewDue() {
     const known = missions.get(rootID);
     if (known) {
       if (known.state === "settled") known.state = "watching";
+      await known.ready;
       return;
     }
     const mission = {
+      ready: Promise.resolve(),
       flags: [],
       state: "watching",
       notices: 0,
@@ -29792,8 +29794,11 @@ function createReviewDue() {
     missions.set(rootID, mission);
     const oldest = missions.size > MAX_MISSIONS ? missions.keys().next().value : void 0;
     if (oldest !== void 0) missions.delete(oldest);
-    const base = await readBaseline(rootDir);
-    if (base) mission.base = base;
+    mission.ready = readBaseline(rootDir).then((base) => {
+      if (base) mission.base = base;
+    }).catch(() => {
+    });
+    await mission.ready;
   }
   async function advised(rootID, mission, changed) {
     const files = changed.filter(({ path: path4, diff }) => diff !== "" && !IGNORED_PATH.test(path4));

@@ -317,6 +317,8 @@ export function formatReviewDue(
 
 interface Mission {
   base?: Baseline
+  /** The files as they were are being read; nothing may change them before it ends. */
+  ready: Promise<void>
   flags: ReviewFlag[]
   state: 'watching' | 'told' | 'settled'
   notices: number
@@ -368,9 +370,12 @@ export function createReviewDue(): ReviewDue {
     const known = missions.get(rootID)
     if (known) {
       if (known.state === 'settled') known.state = 'watching'
+      // Several files written in one step: the first call is still reading how they were.
+      await known.ready
       return
     }
     const mission: Mission = {
+      ready: Promise.resolve(),
       flags: [],
       state: 'watching',
       notices: 0,
@@ -380,8 +385,12 @@ export function createReviewDue(): ReviewDue {
     missions.set(rootID, mission)
     const oldest = missions.size > MAX_MISSIONS ? missions.keys().next().value : undefined
     if (oldest !== undefined) missions.delete(oldest)
-    const base = await readBaseline(rootDir)
-    if (base) mission.base = base
+    mission.ready = readBaseline(rootDir)
+      .then((base) => {
+        if (base) mission.base = base
+      })
+      .catch(() => {})
+    await mission.ready
   }
 
   /** The files to look at when no rule flagged any, and the advisor sees a risk. */

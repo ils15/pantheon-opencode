@@ -34,7 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - **agents** — a page, a logo or a picture is saved in its final place first and improved after, with at most two rounds of looking
 - **decisions** — a question waits at most 15 seconds for its answer
-- **docs** — the bakery page says what the test led us to fix
+- **docs** — the bakery page says what the test led us to fix, and what the review caught that our check did not try
 - **docs** — the wiki's home page shows one request from start to end, the test with a real model and what the review missed
 - **docs** — the first guides show what each command answers, and the example program speaks English
 
@@ -42,6 +42,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **vision** — images were removed from the conversation for every model; now only for one the catalog says cannot see them, with a line on how to have them described
 - **vision** — `vision_describe` accepts `image_path` and `image`, the names agents try first
 - **agents** — a turn that only announces the work, with no file changed, no longer ends there
+- **review** — when `@zeus` started by writing several files at once, the review saw only part of them
 - **review** — staging, unstaging or committing reviewed work asked for a second review
 - **permissions** — text inside a here-document (`=>`) and files in a `mktemp` folder were taken for writes to the project and denied to `@themis` and to workers with owned files
 - **decisions** — a call the provider refused held US$ 0.10 until the end of the month; about 50 of them blocked the model
