@@ -342,6 +342,7 @@ export async function checkApp(dir, { shots } = {}) {
       const buy = button(page, /fazer pedido/i)
         .filter({ visible: true })
         .first()
+      await buy.scrollIntoViewIfNeeded()
       const at = await buy.boundingBox()
       for (let i = 0; i < 3; i += 1)
         await page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2)
@@ -388,7 +389,9 @@ export async function checkApp(dir, { shots } = {}) {
       )
       await sleep(500)
       await context.setOffline(false)
-      await sleep(2_500)
+      // Some apps keep the order and send it by themselves: they get time for that first.
+      const alone = async () => must((await orders()).length > before, 'not yet')
+      await until(alone, 12_000).catch(() => {})
       if ((await orders()).length === before) {
         must((await cart()).includes('Suco de caju'), 'the cart was lost')
         await send()
