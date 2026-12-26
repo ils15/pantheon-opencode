@@ -227,7 +227,7 @@ export function formatReviewDiff(files: readonly ChangedFile[]): string {
 
 /** Who looks at a risky change before the user gets the answer. */
 export type Reviewer = 'themis' | 'self'
-const DEFAULT_REVIEWER: Reviewer = 'themis'
+const DEFAULT_REVIEWER: Reviewer = 'self'
 
 /** Read `ctx.options.review`; anything unknown means the default. */
 export function resolveReviewer(options: unknown): Reviewer {

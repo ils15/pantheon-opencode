@@ -453,9 +453,11 @@ The host writes the entry in its object form when you register with
 That object is the place to put `context_pruner` — a bare-string entry leaves
 the host with no options at all. `enabled` defaults to `false`.
 
-Results leave out what the model does not need: a file read twice unchanged comes back as a note, and the
-output of a command loses colors, overwritten progress and the lines of passing tests. Set
-`options.lean_results` to `false` to get every line.
+Command output reaches the model without colors, overwritten progress and the lines of passing
+tests. Set `options.lean_results` to `false` to get every line.
+
+`options.review` says who looks at a change that touches stored data, an API, access or secrets
+before the answer: `self` (the default) has Zeus read it once more, `themis` sends it to the reviewer.
 
 The same object takes `read_tags`. `hashline_edit` needs a short ref on every line of a
 `read` result, and those refs make a file about 16% longer for the model. With `auto`

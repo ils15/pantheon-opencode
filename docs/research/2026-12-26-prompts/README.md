@@ -133,3 +133,30 @@ DeepSeek V4.1 Flash no OpenCode Go, 81 execuções válidas, três por tarefa e 
 **O que a revisão achou.** Dois erros de verdade, consertados antes da entrega: gravação que quebra com dois pedidos ao mesmo tempo (o mesmo erro que reprovou uma vez o Pantheon de hoje e uma vez o agente sozinho) e um relatório que somava moedas diferentes. Na migração pequena, que os três erram sempre, a Themis aprovou as três vezes.
 
 **O que não mostra.** Escrevi os prompts e também as tarefas. Um agente só acerta quase o mesmo por bem menos também nestes trabalhos, em um projeto de 32 arquivos. Uma das cinco tarefas recomeçou duas vezes, para as três montagens, porque a correção recusava respostas certas; oito execuções foram descartadas por isso, sem mexer nos prompts nem na regra.
+
+## 9. Segunda rodada: mais barato, com cenários que ninguém viu
+
+A seção 8 mostrou onde ia o dinheiro: abrir vários agentes. Esta rodada compara três formas mais baratas, no mesmo modelo, por US$ 3,25.
+
+- **Equipe, com revisão leve:** o Zeus continua mandando, e a Themis já recebe o trecho mudado.
+- **Zeus faz, a Themis revisa:** o Zeus trabalha sozinho quando um engenheiro bastaria. A Themis revisa o que mexe em banco, API, acesso ou segredo.
+- **Zeus faz e confere:** igual, mas em vez de chamar a Themis o plugin manda o Zeus reler a mudança arriscada uma vez, com uma lista do que procurar.
+
+**Ajuste, nos nove trabalhos da seção 8.** A equipe com revisão leve saiu: 12 de 15, a US$ 0,028 por acerto. Ler as conversas mostrou três desperdícios, consertados antes da prova: a ferramenta de veredito custava uns 15 mil tokens e mandava o mesmo bloqueio duas vezes; o Zeus repetia uma chamada com um código de sessão inventado; e o aviso de releitura saía três vezes.
+
+**Prova final.** Doze cenários escritos por quem não viu os prompts, em Python, Go, TypeScript, Ruby, PHP, SQL, bash e HTML, guardados até os prompts ficarem congelados. Três vezes cada, e um deles quatro.
+
+| Forma | Acertos | Custo por acerto | Tempo médio |
+|---|---:|---:|---:|
+| Pantheon da `main` | 35 de 37 | US$ 0,0191 | 132 s |
+| Zeus faz, a Themis revisa | 35 de 37 | US$ 0,0123 | 99 s |
+| Zeus faz e confere | 35 de 37 | US$ 0,0115 | 91 s |
+| Um agente só, sem Pantheon | 33 de 36 | US$ 0,0111 | 80 s |
+
+A regra, fixada antes: acertar pelo menos o mesmo que hoje, revisar o que é arriscado, não custar mais por acerto, e no empate ganha a mais barata. As duas formas passam. **Zeus faz e confere** ganha no desempate, com 40% menos por acerto (entre 25% e 54% menos por execução, com 95% de confiança). A diferença entre as duas é de 7%, dentro do acaso.
+
+**O que a Themis acrescenta.** Dois avaliadores leram 42 mudanças de banco, API e acesso sem saber de quem eram, e só contaram defeitos que reproduziram. Nas duas tarefas da prova, nenhum defeito grave em forma nenhuma. Nas quatro tarefas maiores, quatro defeitos graves em sete mudanças revisadas pela Themis e dois em sete relidas pelo Zeus. Com o mesmo modelo nos dois papéis, a segunda pessoa não achou mais do que a releitura. A Themis continua disponível, a pedido ou com `review: "themis"`.
+
+**Skills, MCP e hooks.** Cada agente ficou só com as skills e ferramentas do seu trabalho: o texto fixo do Zeus caiu de 7,9 mil para 5,9 mil tokens quando só coordena. Os servidores MCP do Pantheon somam de 0 a 90 tokens por pedido e uns 50 MB de memória cada. Dos hooks novos, o que tira os testes que passaram agiu em uma de cada cinco execuções; o que avisa de mudança sem teste, em uma ou duas de cada cem; o de releitura de arquivo, nenhuma vez, e por isso sai.
+
+**O que não mostra.** A prova foi fácil: quase todos acertam quase tudo, então ela mede custo, não quem acerta mais. O agente sozinho ainda custa o mesmo, com 33 de 36. Nenhum projeto passou de 32 arquivos, só um modelo foi testado, e trabalho de horas, em que uma equipe pode ajudar, ficou de fora.

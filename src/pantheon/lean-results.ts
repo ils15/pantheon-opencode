@@ -2,62 +2,14 @@
  * Tool results without what the model gains nothing from.
  *
  * Every line of a result is sent again with each later request of the session, so
- * a second copy of a file or two hundred passing tests cost much more than once.
- * Only exact repeats and known noise go, and the model is told what went.
+ * two hundred passing tests cost much more than once. Only known noise and
+ * repeated lines go, and the model is told what went.
  *
  * @module pantheon/lean-results
  */
 
-import { createHash } from 'node:crypto'
-
 /** Shorter texts are not worth a note in their place. */
 const MIN_SAVING = 400
-const MAX_SESSIONS = 512
-const MAX_READS = 200
-
-/**
- * A read that returns what the same session already got for the same lines.
- * Said once: a model that asks again right away no longer sees the first
- * result (the host clears old ones), and gets the whole text.
- */
-export function createUnchangedRead(): {
-  check(sessionID: string, input: unknown, text: string): string | undefined
-  forget(sessionID: string): void
-} {
-  const sessions = new Map<string, Map<string, { hash: string; told: boolean }>>()
-  return {
-    check(sessionID, input, text) {
-      if (sessionID === '' || text.length < MIN_SAVING) return undefined
-      let reads = sessions.get(sessionID)
-      if (reads === undefined) {
-        reads = new Map()
-        sessions.set(sessionID, reads)
-        if (sessions.size > MAX_SESSIONS) dropOldest(sessions)
-      }
-      const key = JSON.stringify(input ?? null)
-      const hash = createHash('sha256').update(text).digest('base64')
-      const before = reads.get(key)
-      const repeat = before?.hash === hash && !before.told
-      reads.delete(key)
-      reads.set(key, { hash, told: repeat })
-      if (reads.size > MAX_READS) dropOldest(reads)
-      return repeat
-        ? '[Pantheon: nothing changed since you read these lines in this conversation. Use that result, or read once more if you no longer see it.]'
-        : undefined
-    },
-    forget: (sessionID) => void sessions.delete(sessionID),
-  }
-}
-
-/** The plugin's one record: read by the tool hook, cleared when a session is cut or deleted. */
-export const unchangedRead = createUnchangedRead()
-
-function dropOldest(map: Map<string, unknown>): void {
-  for (const oldest of map.keys()) {
-    map.delete(oldest)
-    return
-  }
-}
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: terminal colors are control characters
 const TERMINAL_CODES = /\x1b\[[0-9;?]*[A-Za-z]/g
