@@ -20,9 +20,15 @@
 
 ## Ligar o modelo de decisão
 
-Ele vem desligado. Escolha um modelo em **Decisões** e salve. O limite começa em US$ 5 por mês e US$ 0,10 por consulta; mude em **Autonomia**. Quando o limite do mês acaba, os agentes deixam de consultá-lo até o mês seguinte, e o trabalho continua. Pergunta que o provedor recusa não custa nada e não conta.
+Ele vem desligado. Escolha um modelo em **Decisões** e salve. Todos os da lista funcionam do mesmo jeito; no OpenCode Go sugerimos o `gemini-decision-2`, que [foi melhor no nosso teste](../../reference/native-decisions.md#what-we-measured) (em inglês). O limite começa em US$ 5 por mês e US$ 0,10 por consulta; mude em **Autonomia**. Quando o limite do mês acaba, os agentes deixam de consultá-lo até o mês seguinte, e o trabalho continua. Pergunta que o provedor recusa não custa nada e não conta.
 
-Ligado, ele também dá [um segundo olhar em toda mudança](../guides/review.md#um-segundo-olhar-em-toda-mudança) antes da resposta. Se não responder, confira se o OpenCode é 2.2 ou mais novo; o aviso na conversa diz o que falta.
+Ligado, ele atua em três lugares:
+
+- **Em toda mudança:** antes da resposta, o Pantheon pergunta a ele se a mudança [precisa de um segundo olhar](../guides/review.md#um-segundo-olhar-em-toda-mudança). Este é automático.
+- **Em escolhas pequenas:** `@zeus` pode perguntar qual skill, agente ou opção serve melhor.
+- **Num conselho que não concorda:** `@zeus` pode usá-lo para pesar as últimas opções.
+
+Ele só aconselha. Se não responder, confira se o OpenCode é 2.2.1 ou mais novo; o aviso na conversa diz o que falta.
 
 ## Trocar o idioma
 

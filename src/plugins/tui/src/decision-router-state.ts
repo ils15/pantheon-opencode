@@ -75,7 +75,7 @@ export const DECISION_KNOWN_PROVIDERS: readonly string[] = Object.freeze([
 /** provider → default model, straight from the runtime matrix (drift-pinned in tests). */
 export const DECISION_KNOWN_MODELS: Readonly<Record<string, string>> = Object.freeze({
   'openrouter-jev': 'typesafe/jev-1.16',
-  'opencode-go-jev': 'jev-1.16',
+  'opencode-go-jev': 'gemini-decision-2',
   'opencode-console-jev': 'jev-1.13-free',
 })
 
@@ -94,10 +94,10 @@ export const DECISION_KNOWN_MODEL_LISTS: Readonly<Record<string, readonly string
       'openai/gpt-6-luna-decisions',
     ]),
     'opencode-go-jev': Object.freeze([
+      'gemini-decision-2',
+      'gemini-decision-1',
       'jev-1.16',
       'jev-1.14',
-      'gemini-decision-1',
-      'gemini-decision-2',
       'gpt-6-luna-decision',
     ]),
     'opencode-console-jev': Object.freeze([
@@ -144,10 +144,10 @@ export const DECISION_TARGET_CYCLE: readonly string[] = Object.freeze([
   'openrouter-jev/liquid/d1.3',
   'openrouter-jev/perplexity/pplx-decider-v1.3:free',
   'openrouter-jev/openai/gpt-6-luna-decisions',
+  'opencode-go-jev/gemini-decision-2',
+  'opencode-go-jev/gemini-decision-1',
   'opencode-go-jev/jev-1.16',
   'opencode-go-jev/jev-1.14',
-  'opencode-go-jev/gemini-decision-1',
-  'opencode-go-jev/gemini-decision-2',
   'opencode-go-jev/gpt-6-luna-decision',
   'opencode-console-jev/jev-1.13-free',
   'opencode-console-jev/jev-1.16',
@@ -402,11 +402,18 @@ export function applyDecisionChoice(
 }
 
 /** Who receives the question, by provider id. */
-const DECISION_SERVICE_NAMES: Readonly<Record<string, string>> = Object.freeze({
+export const DECISION_SERVICE_NAMES: Readonly<Record<string, string>> = Object.freeze({
   'openrouter-jev': 'OpenRouter',
   'opencode-go-jev': 'OpenCode Go',
   'opencode-console-jev': 'OpenCode',
 })
+
+/** What the window shows for a stored choice: the service and the model, not the id. */
+export function decisionChoiceLabel(value: string): string {
+  const slash = value.indexOf('/')
+  const service = DECISION_SERVICE_NAMES[value.slice(0, Math.max(0, slash))]
+  return service === undefined ? value : `${service} · ${value.slice(slash + 1)}`
+}
 
 /** The host's provider auth store (`opencode auth login` writes here). */
 export function decisionAuthStorePath(env: Record<string, string | undefined> = process.env) {
@@ -529,7 +536,7 @@ export function buildDecisionTab(
           const credential = DECISION_PROVIDER_CREDENTIALS[provider] ?? { note: '' }
           return {
             id: `decision.key.${provider}`,
-            name: provider,
+            name: DECISION_SERVICE_NAMES[provider] ?? provider,
             value: status === 'missing' ? 'MISSING' : status,
             note: isPt ? (credential.notePt ?? credential.note) : credential.note,
           }

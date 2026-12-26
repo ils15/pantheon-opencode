@@ -84,7 +84,20 @@ Três leitores compararam 13 pares de logos, sites, painéis e apps sem saber de
 
 ## O que arrumamos depois deste teste
 
-A [2.13.1](../help/whats-new.md) muda o que estas rodadas mostraram. Os números daqui são da 2.13.0, e ainda não repetimos os trabalhos.
+A [2.13.1](../help/whats-new.md) muda o que estas rodadas mostraram. Os números acima são da 2.13.0.
+
+No mesmo dia repetimos quatro dos seis trabalhos com a 2.13.1, no mesmo modelo. Os 13 resultados servem para usar:
+
+| | 2.13.0: prontos | 2.13.1: prontos | 2.13.0: custo e tempo | 2.13.1: custo e tempo |
+|---|---:|---:|---:|---:|
+| Logo | 2 de 4 | 3 de 3 | US$ 0,062, 23 min | US$ 0,048, 8 min |
+| Site | 3 de 4 | 3 de 3 | US$ 0,070, 12 min | US$ 0,078, 12 min |
+| API | 4 de 4 | 4 de 4 | US$ 0,050, 9 min | US$ 0,033, 4 min |
+| Mudança | 4 de 4 | 3 de 3 | US$ 0,032, 4 min | US$ 0,047, 5 min |
+
+São poucas rodadas, em outra máquina, então diferença pequena não quer dizer nada. Também tentamos uma revisão mais leve, e com ela um cliente voltou a virar equipe em duas de seis APIs. [Ela ficou de fora](https://github.com/ils15/pantheon-opencode/blob/main/bench/everyday/PLAN.md) (em inglês).
+
+O que mudou:
 
 1. **Imagens.** O Pantheon escondia do modelo os desenhos que ele tinha acabado de fazer, até de um modelo que enxerga. `@zeus` precisava pedir a outro modelo cada olhada: umas 130, quase meio minuto cada, e 23 desistiram depois de 60 segundos. Agora ele mesmo olha.
 2. **Arquivos no projeto cedo.** A primeira versão completa vai para o lugar final antes de ser melhorada.

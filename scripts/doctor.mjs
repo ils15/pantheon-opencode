@@ -2855,11 +2855,11 @@ function checkBehaviorOverrides(args) {
 }
 
 export function checkDecisionRouter(_args = {}) {
-  section('L. Decision Router & JEV Runtime')
+  section('L. Decision models')
   const env = process.env
   const configPath = resolveUserDecisionRouterConfigPath(env)
   if (!existsSync(configPath)) {
-    pass('decision-router.json is not configured (optional JEV routing inactive)', {
+    pass('decision-router.json is not configured (the decision assistant is off)', {
       code: 'decision_router_absent',
       classification: 'config',
     })

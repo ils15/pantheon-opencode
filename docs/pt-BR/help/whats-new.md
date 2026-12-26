@@ -4,6 +4,7 @@
 
 - **As imagens chegam ao modelo.** Um modelo que enxerga agora olha as imagens ele mesmo. Antes o Pantheon as escondia, e desenhos e páginas demoravam muito mais ou nem vinham.
 - **O modelo de decisão trabalha por você.** Ligado, ele olha [toda mudança pronta](../guides/review.md#um-segundo-olhar-em-toda-mudança) e pede revisão quando vê risco. Antes, nada o chamava.
+- **Qualquer modelo de decisão.** Jev, Gemini Decision e GPT-6 Luna funcionam do mesmo jeito, e [comparamos cinco](../../reference/native-decisions.md#what-we-measured) (em inglês). As telas dizem "assistente de decisão".
 - **Ele entende perguntas simples.** E, quando não pode responder, diz por quê e não gasta o seu limite.
 - **Promessa não é resposta.** Um agente que para em "vou montar agora" é [avisado para fazer](../reference/messages.md#o-trabalho-foi-anunciado-não-feito).
 - **Menos alarme falso.** `@themis` não é bloqueada por comandos inofensivos, e um commit não pede uma segunda revisão.

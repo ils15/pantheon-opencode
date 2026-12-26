@@ -325,7 +325,13 @@ test('Decisions is one choice: a model turns it on with consent, off takes it ba
   const chosen = on.nodes.find((n) => n.type === 'select').args[0]
   assert.equal(chosen.value, 'opencode-go-jev/jev-1.16')
   const row = on.nodes.find((n) => n.args[0]?.id === 'dr.model').args[0]
-  assert.match(row.description, /Sends the question to OpenCode Go/)
+  assert.match(row.description, /Sends the question, or the changed lines, to OpenCode Go/)
+  assert.ok(
+    chosen.options.some(
+      (o) => o.value === 'opencode-go-jev/jev-1.16' && o.label === 'OpenCode Go · jev-1.16',
+    ),
+    'the window names the service, the stored value keeps its id',
+  )
   chosen.onChange({ value: 'off' })
   assert.deepEqual(on.staged, [{ enabled: false, egress_consent: false }])
 })

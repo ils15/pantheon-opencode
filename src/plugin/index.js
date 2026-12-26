@@ -4021,10 +4021,10 @@ var DECISION_ROUTER_MODELS = Object.freeze({
     "openai/gpt-6-luna-decisions"
   ]),
   "opencode-go-jev": Object.freeze([
+    "gemini-decision-2",
+    "gemini-decision-1",
     "jev-1.16",
     "jev-1.14",
-    "gemini-decision-1",
-    "gemini-decision-2",
     "gpt-6-luna-decision"
   ]),
   "opencode-console-jev": Object.freeze([
@@ -27477,7 +27477,7 @@ async function runJevDecision(rawInput, toolContext2, runtime) {
     frozen: result.call.frozen
   });
 }
-var TOOL_DESCRIPTION2 = 'Ask the decision assistant (Jev) for quick advice on a small choice. It answers in about a second with a probability, a pick or a score. Only Zeus asks. `state` says in up to 12,000 characters what the question is about; write no secrets in it. Your own question: `questions: [{ type: "predicate", name: "needs_review", instructions: "Does this change need a second look?" }]`. Type "predicate" answers yes or no as a probability; "choice" takes `choices` and picks one; "score" takes `levels` and rates. Up to 4 questions at once. Ready-made ways, with `mode`: "skills" names the skills that fit the task in `state`; "delegation" names a specialist or none; "rank" picks the best of 2-20 `candidates` and rates it; "order" sorts 2-4 `candidates` by fit (a rating from 2 to 10, not a probability); "verify" checks 1-4 `claims` against the evidence in `state` (PASS, FAIL, UNVERIFIABLE, or BLOCK when there was no usable answer); "review" rates a delegated result by its shape and your criteria, without sending its text. It is advice: it runs nothing, dispatches nobody and changes no permission. It only answers when the user turned decisions on and within their spending limit. A refusal says why in `hint`: decide without it and do not insist.';
+var TOOL_DESCRIPTION2 = 'Ask the decision assistant for quick advice on a small choice. It answers in about a second with a probability, a pick or a score. Only Zeus asks. `state` says in up to 12,000 characters what the question is about; write no secrets in it. Your own question: `questions: [{ type: "predicate", name: "needs_review", instructions: "Does this change need a second look?" }]`. Type "predicate" answers yes or no as a probability; "choice" takes `choices` and picks one; "score" takes `levels` and rates. Up to 4 questions at once. Ready-made ways, with `mode`: "skills" names the skills that fit the task in `state`; "delegation" names a specialist or none; "rank" picks the best of 2-20 `candidates` and rates it; "order" sorts 2-4 `candidates` by fit (a rating from 2 to 10, not a probability); "verify" checks 1-4 `claims` against the evidence in `state` (PASS, FAIL, UNVERIFIABLE, or BLOCK when there was no usable answer); "review" rates a delegated result by its shape and your criteria, without sending its text. It is advice: it runs nothing, dispatches nobody and changes no permission. It only answers when the user turned decisions on and within their spending limit. A refusal says why in `hint`: decide without it and do not insist.';
 function optionSchema(key) {
   return {
     anyOf: [
@@ -38277,7 +38277,7 @@ function buildV2JevRuntime(host) {
       if (activeHostWorkspaceDir === void 0) return;
       getApprovalCheckpointStore().appendDecisionReceipt({
         policyVersion: 1,
-        decision: `Jev, ${label}`,
+        decision: `Decision assistant, ${label}`,
         provider,
         model,
         inputHash: computeActionHash(request),

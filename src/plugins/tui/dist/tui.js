@@ -203,12 +203,12 @@ const I18N = {
 			pt: "  ○ nenhuma aprovação pendente"
 		},
 		policyReceiptsTitle: {
-			en: "Policy & Jev receipts",
-			pt: "Recibos de política & Jev"
+			en: "Policy & decision receipts",
+			pt: "Recibos de política e de decisão"
 		},
 		noPolicyDecisions: {
-			en: "  ○ no policy/Jev decision receipts recorded yet",
-			pt: "  ○ nenhum recibo de decisão de política/Jev registrado ainda"
+			en: "  ○ no policy or decision receipts recorded yet",
+			pt: "  ○ nenhum recibo de política ou de decisão registrado ainda"
 		},
 		reviewVerdictsTitle: {
 			en: "Review verdicts",
@@ -705,10 +705,10 @@ const SETTINGS_BEHAVIORS = Object.freeze([
 	{
 		id: "gate-jev-review-check",
 		kind: "runtime",
-		title: "Jev review check",
-		description: "With decisions on, Jev reads the changed lines and may ask for a review.",
-		titlePt: "Checagem de revisão do Jev",
-		descriptionPt: "Com as decisões ligadas, o Jev lê as linhas mudadas e pode pedir revisão."
+		title: "Assistant review check",
+		description: "With decisions on, the decision assistant reads the changed lines and may ask for a review.",
+		titlePt: "Revisão pelo assistente",
+		descriptionPt: "Com as decisões ligadas, o assistente de decisão lê as linhas mudadas e pode pedir revisão."
 	}
 ]);
 new Set(SETTINGS_BEHAVIORS.map((b) => b.id));
@@ -10700,7 +10700,7 @@ const DECISION_KNOWN_PROVIDERS = Object.freeze([
 ]);
 Object.freeze({
 	"openrouter-jev": "typesafe/jev-1.16",
-	"opencode-go-jev": "jev-1.16",
+	"opencode-go-jev": "gemini-decision-2",
 	"opencode-console-jev": "jev-1.13-free"
 });
 Object.freeze({
@@ -10716,10 +10716,10 @@ Object.freeze({
 		"openai/gpt-6-luna-decisions"
 	]),
 	"opencode-go-jev": Object.freeze([
+		"gemini-decision-2",
+		"gemini-decision-1",
 		"jev-1.16",
 		"jev-1.14",
-		"gemini-decision-1",
-		"gemini-decision-2",
 		"gpt-6-luna-decision"
 	]),
 	"opencode-console-jev": Object.freeze([
@@ -10762,10 +10762,10 @@ const DECISION_TARGET_CYCLE = Object.freeze([
 	"openrouter-jev/liquid/d1.3",
 	"openrouter-jev/perplexity/pplx-decider-v1.3:free",
 	"openrouter-jev/openai/gpt-6-luna-decisions",
+	"opencode-go-jev/gemini-decision-2",
+	"opencode-go-jev/gemini-decision-1",
 	"opencode-go-jev/jev-1.16",
 	"opencode-go-jev/jev-1.14",
-	"opencode-go-jev/gemini-decision-1",
-	"opencode-go-jev/gemini-decision-2",
 	"opencode-go-jev/gpt-6-luna-decision",
 	"opencode-console-jev/jev-1.13-free",
 	"opencode-console-jev/jev-1.16",
@@ -11011,6 +11011,12 @@ const DECISION_SERVICE_NAMES = Object.freeze({
 	"opencode-go-jev": "OpenCode Go",
 	"opencode-console-jev": "OpenCode"
 });
+/** What the window shows for a stored choice: the service and the model, not the id. */
+function decisionChoiceLabel(value) {
+	const slash = value.indexOf("/");
+	const service = DECISION_SERVICE_NAMES[value.slice(0, Math.max(0, slash))];
+	return service === void 0 ? value : `${service} · ${value.slice(slash + 1)}`;
+}
 /** The host's provider auth store (`opencode auth login` writes here). */
 function decisionAuthStorePath(env = process.env) {
 	const xdgData = env.XDG_DATA_HOME;
@@ -11087,7 +11093,7 @@ function buildDecisionTab(read, env = process.env, authProviders = /* @__PURE__ 
 				const credential = DECISION_PROVIDER_CREDENTIALS[provider] ?? { note: "" };
 				return {
 					id: `decision.key.${provider}`,
-					name: provider,
+					name: DECISION_SERVICE_NAMES[provider] ?? provider,
 					value: status === "missing" ? "MISSING" : status,
 					note: isPt ? credential.notePt ?? credential.note : credential.note
 				};
@@ -13493,7 +13499,8 @@ function SettingsWindow(props) {
 			default: return;
 		}
 	};
-	const formatValueDisplay = (val) => {
+	const formatValueDisplay = (value) => {
+		const val = decisionChoiceLabel(value);
 		if (!isPt()) return val;
 		switch (val) {
 			case "active": return "ativo";

@@ -1,5 +1,5 @@
 /**
- * The explicit V2 tool surface for native Jev Decisions.
+ * The explicit V2 tool surface for native Decisions, whichever model answers.
  *
  * This is the one production call site for the native Decisions scaffold. The
  * surface is an explicit tool invocation, which resolves the hook path's
@@ -302,7 +302,7 @@ export type GatedNativeJevRuntime = Pick<V2JevDecisionRuntime, 'decide' | 'recor
   readonly specialistCallers?: readonly string[]
 }
 
-/** One completed, settled native Jev call: gates passed, usage reconciled. */
+/** One completed, settled native decision call: gates passed, usage reconciled. */
 export interface GatedNativeJevCall {
   /** The route the config + ledger gates selected. */
   readonly selection: NativeJevRouteSelection
@@ -434,7 +434,7 @@ function prepareBudget(
 }
 
 /**
- * Run ONE native Jev decision through the full gate chain:
+ * Run ONE native decision through the full gate chain:
  * user-level config (`enabled`, `egress_consent`) → route via
  * `resolveNativeJevRoute` with the ledger's admission check → host permission
  * kill-switch on `decision.egress` → caller-supplied request preparation →
@@ -779,7 +779,7 @@ export async function readHostAgents(
 }
 
 /**
- * Run one explicit, gate-checked native Jev decision. Every failure path
+ * Run one explicit, gate-checked native decision. Every failure path
  * returns a bounded refusal JSON; the only caller-visible success output is
  * the validated advice with `effect: 'none'`.
  *
@@ -1057,7 +1057,7 @@ export async function runJevDecision(
 }
 
 const TOOL_DESCRIPTION =
-  'Ask the decision assistant (Jev) for quick advice on a small choice. It answers in about a second ' +
+  'Ask the decision assistant for quick advice on a small choice. It answers in about a second ' +
   'with a probability, a pick or a score. Only Zeus asks. `state` says in up to 12,000 characters what ' +
   'the question is about; write no secrets in it. ' +
   'Your own question: `questions: [{ type: "predicate", name: "needs_review", instructions: "Does this ' +

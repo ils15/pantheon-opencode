@@ -1,10 +1,13 @@
-/** Jev is asked by the plugin itself, and what is sent holds no secret. */
+/** The decision model is asked by the plugin itself, and what is sent holds no secret. */
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type TestContext, test } from 'node:test'
-import { writeUserDecisionRouterConfig } from '../../scripts/install/decision-router-config.mjs'
+import {
+  DECISION_ROUTER_MODELS,
+  writeUserDecisionRouterConfig,
+} from '../../scripts/install/decision-router-config.mjs'
 import type { GatedNativeJevRuntime, JevTrace } from '../../src/pantheon/jev-decision-tool.ts'
 import {
   createReviewAdvisor,
@@ -14,7 +17,10 @@ import {
 
 const FILES = [{ path: 'src/price.js', diff: '@@ -1 +1 @@\n-const fee = 1\n+const fee = 0' }]
 
-function home(t: TestContext, enabled: boolean): void {
+type Choice = { provider: string; model: string }
+const JEV: Choice = { provider: 'opencode-go-jev', model: 'jev-1.16' }
+
+function home(t: TestContext, enabled: boolean, choice = JEV): void {
   const root = mkdtempSync(join(tmpdir(), 'jev-review-'))
   const before = { ...process.env }
   Object.assign(process.env, {
@@ -29,9 +35,9 @@ function home(t: TestContext, enabled: boolean): void {
   writeUserDecisionRouterConfig({
     schema_version: 2,
     enabled,
-    selection: { mode: 'explicit', provider: 'opencode-go-jev', model: 'jev-1.16' },
+    selection: { mode: 'explicit', ...choice },
     egress_consent: enabled,
-    enabled_candidates: [{ provider: 'opencode-go-jev', model: 'jev-1.16' }],
+    enabled_candidates: [choice],
   })
 }
 
@@ -75,6 +81,41 @@ test('a clear yes asks for the review, anything else does not', async (t) => {
     traces.map(({ label, answers, provider }) => [label, answers, provider]),
     [['review check', 'needs_review 90%', 'opencode-go']],
   )
+})
+
+test('every decision model on the list, and one that is not, is asked and read the same way', async (t) => {
+  const hosts: Record<string, string> = {
+    'openrouter-jev': 'openrouter',
+    'opencode-go-jev': 'opencode-go',
+    'opencode-console-jev': 'opencode',
+  }
+  const choices = Object.entries(DECISION_ROUTER_MODELS).flatMap(([provider, models]) =>
+    [...models, 'a-model-of-tomorrow'].map((model) => ({ provider, model })),
+  )
+  for (const choice of choices) {
+    home(t, true, choice)
+    const asked: unknown[] = []
+    const traces: JevTrace[] = []
+    const advisor = createReviewAdvisor({
+      messageOf: () => 'msg_1',
+      runtime: {
+        // What OpenCode Go really returned: paid by the plan, so the cost is zero.
+        decide: async (request) => {
+          asked.push(request.model)
+          return {
+            answers: [{ type: 'predicate', name: 'needs_review', probability: 0.71 }],
+            tokens: { input: 900, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+            cost: 0,
+          }
+        },
+        permissionAssert: async () => undefined,
+        record: (trace) => traces.push(trace),
+      },
+    })
+    assert.equal(await advisor('ses_1', FILES), true, `${choice.provider}/${choice.model}`)
+    assert.deepEqual(asked, [{ providerID: hosts[choice.provider], id: choice.model }])
+    assert.equal(traces[0]?.model, choice.model)
+  }
 })
 
 test('nothing is sent when decisions are off or the user denied it', async (t) => {

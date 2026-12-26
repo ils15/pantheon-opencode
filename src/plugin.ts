@@ -483,7 +483,7 @@ interface V2GenerateDomain {
  * about are declared; everything else stays unknown, and each member is
  * re-checked at the call site.
  *
- * - `generate.decisions` — the native Jev route. Feature-detected by
+ * - `generate.decisions` — the native Decisions route. Feature-detected by
  *   `buildV2JevRuntime`; the tool is not registered without it, and the loss is
  *   reported as `jev-decision-tool`.
  *
@@ -1483,7 +1483,7 @@ function buildV2JevRuntime(host: ReturnType<typeof hostDomains>): V2JevDecisionR
       if (activeHostWorkspaceDir === undefined) return
       getApprovalCheckpointStore().appendDecisionReceipt({
         policyVersion: 1,
-        decision: `Jev, ${label}`,
+        decision: `Decision assistant, ${label}`,
         provider,
         model,
         inputHash: computeActionHash(request),
@@ -1592,7 +1592,7 @@ async function registerV2Tools(
     const visionReady = typeof modelListFn === 'function'
     if (!visionReady) markUnsupported('vision-tool')
     const visionRuntime = visionReady ? ({ model } as V2VisionRuntime) : undefined
-    // The native Jev tool needs BOTH the V2 model catalog (route resolution)
+    // The native decision tool needs BOTH the V2 model catalog (route resolution)
     // and the host's native Decisions API. A host without either simply does
     // not get the tool — same feature-detect discipline as vision_describe.
     const decisionsFn = host.experimental?.generate?.decisions

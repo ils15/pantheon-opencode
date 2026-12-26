@@ -59,7 +59,7 @@ Every change in src/auth/ needs a review by @themis before it is called done.
 
 Those rules look at names and words. A wrong price or a careless retry gets past them. If you turn on the [decision model](../screens/settings.md#turn-on-the-decision-model), Pantheon asks it one question before each answer: does this change need a review? A clear yes brings the same notice.
 
-It sends the names of the changed files and the changed lines, without what looks like a secret, to the provider you picked. The cost comes out of your spending limit. To keep the model and turn only this off, use **Jev review check** in `/pantheon-settings`.
+It sends the names of the changed files and the changed lines, without what looks like a secret, to the provider you picked. The cost comes out of your spending limit. To keep the model and turn only this off, use **Assistant review check** in `/pantheon-settings`.
 
 ## Choose who reviews
 

@@ -38,6 +38,7 @@ import {
   DECISION_TARGET_CYCLE,
   DEFAULT_DECISION_CONFIG,
   decisionChoice,
+  decisionChoiceLabel,
   isValidDecisionConfig,
   isValidDecisionRouterModelId,
   readAuthProviders,
@@ -344,6 +345,25 @@ describe('disk I/O', () => {
 
 describe('decision section rows', () => {
   const row = (tab) => tab.groups.flatMap((g) => g.rows).find((r) => r.id === 'decision.model')
+
+  it('shows the service and the model instead of the id', () => {
+    assert.equal(
+      decisionChoiceLabel('opencode-go-jev/gemini-decision-2'),
+      'OpenCode Go · gemini-decision-2',
+    )
+    assert.equal(
+      decisionChoiceLabel('openrouter-jev/typesafe/jev-1.16'),
+      'OpenRouter · typesafe/jev-1.16',
+    )
+    for (const other of ['off', 'auto', 'opencode-go/deepseek-v4.1-flash']) {
+      assert.equal(decisionChoiceLabel(other), other)
+    }
+    const names = buildDecisionTab({ config: config(), corrupt: false })
+      .groups.flatMap((g) => g.rows)
+      .filter((r) => r.id.startsWith('decision.key.'))
+      .map((r) => r.name)
+    assert.deepEqual(names, ['OpenRouter', 'OpenCode Go', 'OpenCode'])
+  })
 
   it('has one row to change, and it says who receives the question', () => {
     const on = applyDecisionChoice(config(), ON)

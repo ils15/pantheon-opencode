@@ -82,6 +82,13 @@ const DECISION_SERVICES = Object.freeze({
   'opencode-console-jev': 'OpenCode',
 })
 
+/** Shows the service and the model; the stored value keeps its id. */
+function decisionOption(value) {
+  const slash = value.indexOf('/')
+  const service = DECISION_SERVICES[value.slice(0, Math.max(0, slash))]
+  return { value, label: service ? `${service} · ${value.slice(slash + 1)}` : value }
+}
+
 const TUI_LAYOUT_OPTIONS = Object.freeze(['comfortable', 'compact'])
 
 const TUI_THEME_OPTIONS = Object.freeze(['auto', 'dark', 'light'])
@@ -574,7 +581,10 @@ function renderDecisionRouterSettingsTab(ui, view, state, data) {
     ),
   ]
   if (on && !models.includes(value)) models.unshift(value)
-  const options = [{ value: 'off', label: tr(locale, 'off', 'desligado') }, ...models]
+  const options = [
+    { value: 'off', label: tr(locale, 'off', 'desligado') },
+    ...models.map(decisionOption),
+  ]
   const service = asText(DECISION_SERVICES[provider], provider)
   const credentials = asObject(safeGet(dr, 'credentials'))
 
@@ -598,8 +608,8 @@ function renderDecisionRouterSettingsTab(ui, view, state, data) {
                 )
               : tr(
                   locale,
-                  `Sends the question to ${service} and stays within your spending limit.`,
-                  `Envia a pergunta para ${service} e respeita o seu limite de gasto.`,
+                  `Sends the question, or the changed lines, to ${service} and stays within your spending limit.`,
+                  `Envia a pergunta, ou as linhas mudadas, para ${service} e respeita o seu limite de gasto.`,
                 ),
         },
         selectNode(ui, view, 'dr-model-select', options, value, !rpcReady, (next) => {
