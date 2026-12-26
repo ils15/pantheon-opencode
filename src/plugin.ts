@@ -246,6 +246,7 @@ import {
 } from './pantheon/project-agent-resolver.ts'
 import { buildPrefixCachedPrompt } from './pantheon/prompt-cache-order.ts'
 import { evaluateReproductionGate } from './pantheon/reproduction-gate.ts'
+import { reviewDue } from './pantheon/review-due.ts'
 import { rolePermissionRules } from './pantheon/role-permissions.ts'
 import { createV2ShellHooks, type V2ShellRunner } from './pantheon/shell-hooks.ts'
 import { assertRoleShellCall } from './pantheon/shell-role-guard.ts'
@@ -438,7 +439,13 @@ interface V2PermissionDomain {
 interface V2SessionDomain {
   hook?: (name: string, handler: (event: unknown) => void | Promise<void>) => Promise<unknown>
   get?: (input: { sessionID: string }) => Promise<unknown>
-  synthetic?: (input: { sessionID: string; text: string; agent?: string }) => Promise<unknown>
+  synthetic?: (input: {
+    sessionID: string
+    text: string
+    agent?: string
+    /** `false` leaves the text waiting for the next time the session wakes. */
+    resume?: boolean
+  }) => Promise<unknown>
   switchModel?: (input: { sessionID: string; model: ReserveModel }) => Promise<unknown>
   /** OpenCode 2.6+ structured approvals; absent on older hosts, always checked. */
   form?: HostFormApi
@@ -1741,6 +1748,7 @@ function observeWorkerEvent(event: V2SessionEvent): void {
       endWorkerSession(sessionID, true)
       for (const failover of modelFailovers) failover.forget(sessionID)
       forgetMission(sessionID)
+      reviewDue.forget(sessionID)
       return
     default:
       if (event.type.startsWith('session.')) touchWorkerSession(sessionID)
@@ -2232,6 +2240,44 @@ async function registerV2SessionHooks(
   }
 
   try {
+    // "experimental.idle" hook: a worker or the coordinator is about to finish.
+    // See review-due.ts for the rule; a host without the hook has no notice.
+    const parentOf = createParentSessionLookup(sessionCtx)
+    const idleReg = await sessionCtx.hook('experimental.idle', async (event: unknown) => {
+      if (lifecycle?.isDisposed()) return
+      try {
+        const { sessionID, background } = (event ?? {}) as {
+          sessionID?: unknown
+          background?: unknown
+        }
+        if (typeof sessionID !== 'string') return
+        const parentID = await parentOf(sessionID)
+        const waiting = Array.isArray(background) && background.length > 0
+        // The worker's notice waits in the coordinator's session, so it arrives
+        // with the report that is about to wake it.
+        const text =
+          parentID !== undefined
+            ? await reviewDue.workerDone(parentID)
+            : waiting
+              ? undefined
+              : reviewDue.rootDone(sessionID)
+        if (text === undefined) return
+        await sessionCtx.synthetic?.({
+          sessionID: parentID ?? sessionID,
+          text,
+          ...(parentID !== undefined ? { resume: false } : {}),
+        })
+      } catch {
+        // Fail-open: a missing notice must not stop a turn from ending.
+      }
+    })
+    lifecycle?.trackRegistration(idleReg)
+    registered = true
+  } catch {
+    // Idle hook not supported
+  }
+
+  try {
     // "prompt" hook — preserve attached image references and add model-visible
     // instructions so Zeus can inspect visual context and pass it to the
     // implementation specialist before editing.
@@ -2247,6 +2293,7 @@ async function registerV2SessionHooks(
           messageID?: unknown
           prompt?: { text?: unknown; files?: unknown; skills?: unknown }
         } | null
+        if (typeof admission?.sessionID === 'string') reviewDue.newRequest(admission.sessionID)
         const prompt = admission?.prompt
         if (!prompt || typeof prompt.text !== 'string') return
         if (!prompt.text.includes('<!-- pantheon-visual-context -->')) {
@@ -2871,6 +2918,16 @@ async function registerV2ToolHooks(
         // Deliberately OUTSIDE the try/catch below: a read-only denial must keep
         // propagating to the host, not be swallowed as a scanner failure.
         await v2EnforcementGuard(input, output)
+        if (input.tool === 'subagent' || input.tool === 'task') {
+          const call = (output.args ?? {}) as { agent?: unknown; subagent_type?: unknown }
+          await reviewDue
+            .delegated(
+              input.sessionID,
+              normalizeDelegationAgent(call.agent ?? call.subagent_type) ?? '',
+              activeHostWorkspaceDir ?? process.cwd(),
+            )
+            .catch(() => {})
+        }
         // Non-interactive Gate 1 protection: OpenCode cancels `question` with
         // "Continue without an answer", which lets headless runs silently treat
         // unanswered gates as approved. Fail fast instead.

@@ -122,7 +122,7 @@ var require_paths = __commonJS({
 });
 
 // src/plugin.ts
-import { appendFileSync as appendFileSync3, existsSync as existsSync37, mkdirSync as mkdirSync23, readdirSync as readdirSync14, readFileSync as readFileSync36 } from "node:fs";
+import { appendFileSync as appendFileSync3, existsSync as existsSync37, mkdirSync as mkdirSync23, readdirSync as readdirSync14, readFileSync as readFileSync37 } from "node:fs";
 import { realpath as realpathAsync } from "node:fs/promises";
 import path5 from "node:path";
 import { fileURLToPath as fileURLToPath8 } from "node:url";
@@ -2206,8 +2206,8 @@ var NEGATIVE = /* @__PURE__ */ new Set([
   ...["n\xE3o", "nao", "negar", "recusar", "rejeitar", "cancelar"]
 ]);
 function isAffirmativeAnswer(answer) {
-  const words = answer.toLowerCase().match(/[\p{L}']+/gu) ?? [];
-  return words.some((word) => AFFIRMATIVE.has(word)) && !words.some((word) => NEGATIVE.has(word));
+  const words2 = answer.toLowerCase().match(/[\p{L}']+/gu) ?? [];
+  return words2.some((word) => AFFIRMATIVE.has(word)) && !words2.some((word) => NEGATIVE.has(word));
 }
 function approvedQuestionMarkers(input, result) {
   const questions = input?.questions;
@@ -2574,40 +2574,40 @@ function baseCommandName(value) {
   return slash === -1 ? value : value.slice(slash + 1);
 }
 function stripLeadingDangerWrappers(segment) {
-  let words = segment.slice();
+  let words2 = segment.slice();
   let changed = true;
-  while (changed && words.length > 0) {
+  while (changed && words2.length > 0) {
     changed = false;
-    while (words.length > 0 && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0] ?? "")) {
-      words = words.slice(1);
+    while (words2.length > 0 && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words2[0] ?? "")) {
+      words2 = words2.slice(1);
       changed = true;
     }
-    if (words.length > 0 && baseCommandName(words[0] ?? "") === "env") {
-      words = words.slice(1);
+    if (words2.length > 0 && baseCommandName(words2[0] ?? "") === "env") {
+      words2 = words2.slice(1);
       changed = true;
-      while (words.length > 0) {
-        const current = words[0] ?? "";
+      while (words2.length > 0) {
+        const current = words2[0] ?? "";
         if (current === "--") {
-          words = words.slice(1);
+          words2 = words2.slice(1);
           break;
         }
         if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(current)) {
-          words = words.slice(1);
+          words2 = words2.slice(1);
           continue;
         }
         if (current === "-u" || current === "--unset" || current === "-C" || current === "--chdir") {
-          words = words.slice(2);
+          words2 = words2.slice(2);
           continue;
         }
         if (current.startsWith("-") && current !== "-") {
-          words = words.slice(1);
+          words2 = words2.slice(1);
           continue;
         }
         break;
       }
     }
   }
-  return words;
+  return words2;
 }
 function shellScriptArgument(args) {
   for (let i = 0; i < args.length; i += 1) {
@@ -2651,13 +2651,13 @@ function isDangerousRmArgs(args) {
 function containsDangerousRm(command, depth = 0) {
   if (depth > 5) return false;
   for (const segment of splitDangerSegments(command)) {
-    const words = stripLeadingDangerWrappers(segment);
-    const commandWord = words[0];
+    const words2 = stripLeadingDangerWrappers(segment);
+    const commandWord = words2[0];
     if (commandWord === void 0) continue;
     const name = baseCommandName(commandWord);
-    if (name === "rm" && isDangerousRmArgs(words.slice(1))) return true;
+    if (name === "rm" && isDangerousRmArgs(words2.slice(1))) return true;
     if (SHELL_INTERPRETERS.has(name)) {
-      const script = shellScriptArgument(words.slice(1));
+      const script = shellScriptArgument(words2.slice(1));
       if (script !== null && containsDangerousRm(script, depth + 1)) return true;
     }
   }
@@ -2800,8 +2800,8 @@ function strictCommand(command) {
   if (!segment || segments?.length !== 1) return void 0;
   let index = 0;
   while (index < segment.length && isAllowedEnvAssignment(segment[index])) index += 1;
-  const words = segment.slice(index).map((token) => token.value);
-  return words[0] && !words[0].includes("=") ? words : void 0;
+  const words2 = segment.slice(index).map((token) => token.value);
+  return words2[0] && !words2[0].includes("=") ? words2 : void 0;
 }
 function stripAnyEnvAssignments(segment) {
   let index = 0;
@@ -3055,22 +3055,22 @@ function isSafeDevCommand(command) {
 function matchesUnconstrainedSuiteSegment(segment) {
   const commandTokens = stripAnyEnvAssignments(segment);
   if (commandTokens.length === 0) return false;
-  const words = commandTokens.map((token) => token.kind === "word" ? token.value : "");
-  if (words.some((word) => word === "")) return false;
-  const [cmd] = words;
+  const words2 = commandTokens.map((token) => token.kind === "word" ? token.value : "");
+  if (words2.some((word) => word === "")) return false;
+  const [cmd] = words2;
   if (!cmd) return false;
   if (cmd === "npm" || cmd === "pnpm" || cmd === "yarn" || cmd === "bun") {
-    let rest2 = words.slice(1);
+    let rest2 = words2.slice(1);
     if (rest2[0] === "run") rest2 = rest2.slice(1);
     if (rest2.length === 2 && rest2[1] === "--") rest2 = rest2.slice(0, 1);
     return rest2.length === 1 && (rest2[0] === "test" || rest2[0] === "test:all");
   }
-  if (cmd === "pytest") return words.length === 1;
-  if ((cmd === "python" || cmd === "python3") && words.length === 3) {
-    return /^-[^-]*m/.test(words[1] ?? "") && words[2] === "pytest";
+  if (cmd === "pytest") return words2.length === 1;
+  if ((cmd === "python" || cmd === "python3") && words2.length === 3) {
+    return /^-[^-]*m/.test(words2[1] ?? "") && words2[2] === "pytest";
   }
-  if (cmd === "cargo") return words.length === 2 && words[1] === "test";
-  let rest = words;
+  if (cmd === "cargo") return words2.length === 2 && words2[1] === "test";
+  let rest = words2;
   if (rest[0] === "npx") rest = rest.slice(1);
   if (rest[0] === "vitest" || rest[0] === "jest") {
     return rest.length === 1 || rest.length === 2 && rest[1] === "run";
@@ -6942,9 +6942,9 @@ function dedupeCycles(cycles) {
   const seen = /* @__PURE__ */ new Set();
   const out = [];
   for (const cycle of cycles) {
-    const signature = cycle.join(">");
-    if (seen.has(signature)) continue;
-    seen.add(signature);
+    const signature2 = cycle.join(">");
+    if (seen.has(signature2)) continue;
+    seen.add(signature2);
     out.push(cycle);
   }
   return out.sort((a, b) => compareKeys(a.join(">"), b.join(">")));
@@ -11700,8 +11700,8 @@ function createExecutionReceipt(input) {
       sizeBytes: buf.length
     };
   });
-  const signature = computeReceiptSignature(input.taskID, input.agent, timestamp, files);
-  const receiptId = `rcpt_${signature.slice(0, 16)}`;
+  const signature2 = computeReceiptSignature(input.taskID, input.agent, timestamp, files);
+  const receiptId = `rcpt_${signature2.slice(0, 16)}`;
   let status = "UNVERIFIED";
   if (input.testSlice) {
     status = input.testSlice.exitCode === 0 ? "VERIFIED" : "FAILED";
@@ -11714,7 +11714,7 @@ function createExecutionReceipt(input) {
     files,
     testSlice: input.testSlice,
     timestamp,
-    signature
+    signature: signature2
   };
   getSharedBus().emit("agent:execution:receipt", receipt);
   return receipt;
@@ -15081,9 +15081,9 @@ var MEMORY_FTS_STOPWORDS = /* @__PURE__ */ new Set([
   "\xE0s"
 ]);
 function buildMemoryFtsQuery(rawQuery) {
-  const words = rawQuery.split(/\s+/).map((raw) => raw.replace(/^[?!.,;:()[\]{}<>]+|[?!.,;:()[\]{}<>]+$/g, "")).filter((word) => word.length >= 2).filter((word) => !MEMORY_FTS_STOPWORDS.has(word.toLowerCase()));
-  if (words.length === 0) return "";
-  return words.map((word) => {
+  const words2 = rawQuery.split(/\s+/).map((raw) => raw.replace(/^[?!.,;:()[\]{}<>]+|[?!.,;:()[\]{}<>]+$/g, "")).filter((word) => word.length >= 2).filter((word) => !MEMORY_FTS_STOPWORDS.has(word.toLowerCase()));
+  if (words2.length === 0) return "";
+  return words2.map((word) => {
     const escaped = word.replace(/"/g, '""');
     return word.length >= MEMORY_FTS_MIN_PREFIX_LEN ? `"${escaped}"*` : `"${escaped}"`;
   }).join(" OR ");
@@ -29600,6 +29600,283 @@ function evaluateReproductionGate(params) {
   };
 }
 
+// src/pantheon/review-due.ts
+import { execFile as execFile8 } from "node:child_process";
+import { readFileSync as readFileSync31 } from "node:fs";
+import { join as join37 } from "node:path";
+
+// src/pantheon/shell-tree-watch.ts
+import { execFile as execFile7 } from "node:child_process";
+import { lstatSync as lstatSync8 } from "node:fs";
+import { join as join36 } from "node:path";
+var STATUS_TIMEOUT_MS = 2e3;
+var MAX_PENDING = 64;
+var MAX_LISTED = 10;
+function gitStatus(cwd) {
+  return new Promise((done) => {
+    execFile7(
+      "git",
+      ["--no-optional-locks", "status", "--porcelain=v1", "-z", "-uall", "--no-renames"],
+      { cwd, timeout: STATUS_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 },
+      (error, stdout) => done(error ? void 0 : stdout)
+    );
+  });
+}
+async function snapshot(rootDir) {
+  const status = await gitStatus(rootDir);
+  if (status === void 0) return void 0;
+  const files = /* @__PURE__ */ new Map();
+  for (const entry of status.split("\0")) {
+    if (entry.length < 4) continue;
+    const path6 = entry.slice(3);
+    let stamp = "absent";
+    try {
+      const stat2 = lstatSync8(join36(rootDir, path6));
+      stamp = `${stat2.mtimeMs}:${stat2.size}`;
+    } catch {
+    }
+    files.set(path6, `${entry.slice(0, 2)}:${stamp}`);
+  }
+  return files;
+}
+function changedPaths(before, after) {
+  const paths = /* @__PURE__ */ new Set([...before.keys(), ...after.keys()]);
+  return [...paths].filter((path6) => before.get(path6) !== after.get(path6)).sort();
+}
+function createShellTreeWatch() {
+  const pending = /* @__PURE__ */ new Map();
+  return {
+    async before({ callID, sessionID, agent, rootDir }) {
+      const lease = getFileLease(sessionID);
+      if (callID === "" || agent !== "themis" && lease === void 0) return;
+      const root = lease?.rootDir ?? rootDir;
+      const shared = listActiveWorkers().some(
+        (worker) => worker.sessionID !== sessionID && worker.rootDir === root
+      );
+      if (shared) return;
+      const state = await snapshot(root);
+      if (state === void 0) return;
+      pending.set(callID, { rootDir: root, before: state });
+      if (pending.size > MAX_PENDING) pending.delete([...pending.keys()][0] ?? "");
+    },
+    async after({ callID, sessionID }) {
+      const watch = pending.get(callID);
+      if (watch === void 0) return void 0;
+      pending.delete(callID);
+      const now = await snapshot(watch.rootDir);
+      if (now === void 0) return void 0;
+      const lease = getFileLease(sessionID);
+      const outside = changedPaths(watch.before, now).filter(
+        (path6) => lease === void 0 || !checkFileLease(sessionID, join36(watch.rootDir, path6)).allowed
+      );
+      if (outside.length === 0) return void 0;
+      const listed = outside.slice(0, MAX_LISTED).join(", ");
+      const more = outside.length > MAX_LISTED ? ` and ${outside.length - MAX_LISTED} more` : "";
+      const files = `${listed}${more}`;
+      return lease === void 0 ? `[Pantheon] This command changed files, and a reviewer changes none: ${files}. Name them in your report so they can be undone.` : `[Pantheon] This command changed files outside your step: ${files}. Undo what you did not mean to change, and name the rest in your report.`;
+    }
+  };
+}
+function appendResultNotice(event, notice) {
+  const result = event?.result;
+  if (result === null || typeof result !== "object") return;
+  const target = result;
+  if (Array.isArray(target.content)) {
+    target.content = [...target.content, { type: "text", text: notice }];
+  } else if (typeof target.content === "string") {
+    target.content = `${target.content}
+${notice}`;
+  } else if (typeof target.output === "string") {
+    target.output = `${target.output}
+${notice}`;
+  }
+}
+
+// src/pantheon/review-due.ts
+var GIT_TIMEOUT_MS = 3e3;
+var MAX_DIFF_BYTES = 2 * 1024 * 1024;
+var MAX_FILE_BYTES = 256 * 1024;
+var MAX_LISTED2 = 8;
+var MAX_MISSIONS = 128;
+var MAX_NOTICES = 3;
+var IGNORED_PATH = /(^|\/)(tests?|__tests__|spec|fixtures|docs|node_modules)\/|\.(test|spec)\.[^/]+$|(^|\/)test_[^/]+$|\.(md|mdx|txt|lock|snap)$|(^|\/)(package-lock\.json|pnpm-lock\.yaml)$/i;
+var DATA_PATH = /(^|\/)(migrations?|alembic|prisma|drizzle)\/|(^|\/)schema\.[^/]+$|\.(sql|prisma)$/i;
+var API_WORDS = /* @__PURE__ */ new Set([
+  "api",
+  "controller",
+  "controllers",
+  "endpoint",
+  "endpoints",
+  "graphql",
+  "openapi",
+  "proto",
+  "route",
+  "router",
+  "routers",
+  "routes",
+  "swagger"
+]);
+var ACCESS_WORDS = /* @__PURE__ */ new Set([
+  "acl",
+  "auth",
+  "authn",
+  "authorization",
+  "authz",
+  "cors",
+  "credential",
+  "credentials",
+  "csrf",
+  "jwt",
+  "login",
+  "oauth",
+  "password",
+  "passwords",
+  "permission",
+  "permissions",
+  "rbac",
+  "secret",
+  "secrets",
+  "session",
+  "sessions"
+]);
+var DATA_LINE = /\b(create|alter|drop|truncate)\s+(table|index|view|trigger)\b|\badd\s+column\b/i;
+var ACCESS_LINE = /\b(jwt|bcrypt|argon2|scrypt|createHmac|timingSafeEqual|set-cookie|access-control-allow-\w+)\b/i;
+var EXPORTED_LINE = /^(export\s+(default\s+)?(async\s+)?(function|class)\s.*|export\s+const\s+\w+\s*=\s*(async\s*)?\(.*|def\s+[a-z]\w*\(.*|func\s+(\([^)]*\)\s*)?[A-Z].*|pub\s+(async\s+)?fn\s.*)/;
+function words(path6) {
+  return path6.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/);
+}
+function signature(line) {
+  const text3 = line.trimEnd();
+  if (!EXPORTED_LINE.test(text3)) return void 0;
+  return text3.replace(/\s*(=>|\{|:\s*$).*$/, "").replace(/\s+/g, " ").trim();
+}
+function filesDueForReview(files) {
+  const flags = [];
+  for (const { path: path6, diff } of files) {
+    if (IGNORED_PATH.test(path6)) continue;
+    const names = words(path6);
+    const lines = diff.split("\n").filter((line) => /^[+-](?![+-]{2} )/.test(line));
+    const body = lines.map((line) => line.slice(1));
+    const added = new Set(
+      lines.filter((line) => line.startsWith("+")).map((line) => signature(line.slice(1)))
+    );
+    const lostSignature = lines.some((line) => {
+      if (!line.startsWith("-")) return false;
+      const old = signature(line.slice(1));
+      return old !== void 0 && !added.has(old);
+    });
+    const reason = DATA_PATH.test(path6) || body.some((line) => DATA_LINE.test(line)) ? "stored data" : names.some((word) => ACCESS_WORDS.has(word)) || body.some((line) => ACCESS_LINE.test(line)) ? "access or secrets" : names.some((word) => API_WORDS.has(word)) ? "API" : lostSignature ? "exported signature" : void 0;
+    if (reason) flags.push({ path: path6, reason });
+  }
+  return flags;
+}
+function git2(cwd, args) {
+  return new Promise((done) => {
+    execFile8(
+      "git",
+      ["--no-optional-locks", ...args],
+      { cwd, timeout: GIT_TIMEOUT_MS, maxBuffer: MAX_DIFF_BYTES },
+      (error, stdout) => done(error ? void 0 : stdout)
+    );
+  });
+}
+async function readBaseline(rootDir) {
+  const [head, files] = await Promise.all([
+    git2(rootDir, ["rev-parse", "--verify", "HEAD"]),
+    snapshot(rootDir)
+  ]);
+  return head === void 0 || files === void 0 ? void 0 : { rootDir, head: head.trim(), files };
+}
+async function changedSince(base) {
+  const now = await snapshot(base.rootDir);
+  if (now === void 0) return [];
+  const committed = await git2(base.rootDir, ["diff", "--name-only", "-z", base.head, "HEAD"]);
+  const paths = /* @__PURE__ */ new Set([
+    ...changedPaths(base.files, now),
+    ...(committed ?? "").split("\0").filter(Boolean)
+  ]);
+  return Promise.all(
+    [...paths].map(async (path6) => {
+      const diff = await git2(base.rootDir, [
+        "diff",
+        "--no-ext-diff",
+        "--unified=0",
+        base.head,
+        "--",
+        path6
+      ]);
+      if (diff) return { path: path6, diff };
+      try {
+        const text3 = readFileSync31(join37(base.rootDir, path6), "utf8");
+        const added = text3.slice(0, MAX_FILE_BYTES).split("\n");
+        return { path: path6, diff: added.map((line) => `+${line}`).join("\n") };
+      } catch {
+        return { path: path6, diff: "" };
+      }
+    })
+  );
+}
+function formatReviewDue(flags, last) {
+  const listed = flags.slice(0, MAX_LISTED2).map(({ path: path6, reason }) => `- ${path6} (${reason})`);
+  if (flags.length > MAX_LISTED2) listed.push(`- and ${flags.length - MAX_LISTED2} more`);
+  return [
+    "[Pantheon] REVIEW DUE",
+    "This change touches what a mistake would damage:",
+    ...listed,
+    last ? "It was not reviewed. Dispatch @themis now, or tell the user that nobody reviewed it." : "When the work is complete, dispatch @themis with the acceptance criteria, these files and the checks that ran, before you answer the user."
+  ].join("\n");
+}
+var reviewDue = createReviewDue();
+function createReviewDue() {
+  const missions = /* @__PURE__ */ new Map();
+  return {
+    newRequest(rootID) {
+      missions.delete(rootID);
+    },
+    async delegated(rootID, agent, rootDir) {
+      const known = missions.get(rootID);
+      if (agent === "themis") {
+        if (!known) return;
+        known.state = "settled";
+        const base2 = await readBaseline(rootDir);
+        if (base2) known.base = base2;
+        return;
+      }
+      if (known) {
+        if (known.state === "settled") known.state = "watching";
+        return;
+      }
+      const mission = { flags: [], state: "watching", notices: 0 };
+      missions.set(rootID, mission);
+      const oldest = missions.size > MAX_MISSIONS ? missions.keys().next().value : void 0;
+      if (oldest !== void 0) missions.delete(oldest);
+      const base = await readBaseline(rootDir);
+      if (base) mission.base = base;
+    },
+    async workerDone(rootID) {
+      const mission = missions.get(rootID);
+      if (!mission?.base || mission.state !== "watching" || mission.notices >= MAX_NOTICES) {
+        return void 0;
+      }
+      const flags = filesDueForReview(await changedSince(mission.base));
+      if (flags.length === 0 || mission.state !== "watching") return void 0;
+      mission.flags = flags;
+      mission.state = "told";
+      mission.notices += 1;
+      return formatReviewDue(flags, false);
+    },
+    rootDone(rootID) {
+      const mission = missions.get(rootID);
+      if (mission?.state !== "told") return void 0;
+      mission.state = "settled";
+      return formatReviewDue(mission.flags, true);
+    },
+    forget(rootID) {
+      missions.delete(rootID);
+    }
+  };
+}
+
 // src/pantheon/role-permissions.ts
 var HOST_ACTIONS = [
   ["edit", "edit"],
@@ -30296,16 +30573,16 @@ function extractSubshellCommand(cmdLower, args) {
   return void 0;
 }
 var WRAPPERS = /* @__PURE__ */ new Set(["env", "command", "sudo", "nohup", "time", "exec", "nice"]);
-function unwrapCommand(words) {
+function unwrapCommand(words2) {
   let i = 0;
-  while (i < words.length) {
-    const value = words[i]?.value ?? "";
+  while (i < words2.length) {
+    const value = words2[i]?.value ?? "";
     const wrapper = WRAPPERS.has(value.split("/").pop() ?? value);
     if (!wrapper && !/^[A-Za-z_]\w*=/.test(value)) break;
     i++;
-    if (wrapper) while (i < words.length && (words[i]?.value ?? "").startsWith("-")) i++;
+    if (wrapper) while (i < words2.length && (words2[i]?.value ?? "").startsWith("-")) i++;
   }
-  return words.slice(i);
+  return words2.slice(i);
 }
 function listShellCommands(command) {
   const out = [];
@@ -30331,7 +30608,7 @@ function extractShellWriteTargets(command) {
   const segments = splitSegments(tokens2);
   const rawTargets = [];
   for (const segment of segments) {
-    const words = [];
+    const words2 = [];
     for (let i = 0; i < segment.length; i++) {
       const tok = segment[i];
       if (!tok) continue;
@@ -30343,9 +30620,9 @@ function extractShellWriteTargets(command) {
         }
         continue;
       }
-      words.push(tok);
+      words2.push(tok);
     }
-    const [head, ...args] = unwrapCommand(words);
+    const [head, ...args] = unwrapCommand(words2);
     if (!head) continue;
     const cmdBase = head.value.split("/").pop() ?? head.value;
     const cmdLower = cmdBase.toLowerCase();
@@ -30482,93 +30759,6 @@ async function assertRoleShellCall(options) {
       `shell denied: '${agent}' may not write ${files.map((file) => relative11(baseDir, file) || file).join(", ")}. Leave the change to the agent that owns the file.`,
       { cause: error }
     );
-  }
-}
-
-// src/pantheon/shell-tree-watch.ts
-import { execFile as execFile7 } from "node:child_process";
-import { lstatSync as lstatSync8 } from "node:fs";
-import { join as join36 } from "node:path";
-var STATUS_TIMEOUT_MS = 2e3;
-var MAX_PENDING = 64;
-var MAX_LISTED = 10;
-function gitStatus(cwd) {
-  return new Promise((done) => {
-    execFile7(
-      "git",
-      ["--no-optional-locks", "status", "--porcelain=v1", "-z", "-uall", "--no-renames"],
-      { cwd, timeout: STATUS_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 },
-      (error, stdout) => done(error ? void 0 : stdout)
-    );
-  });
-}
-async function snapshot(rootDir) {
-  const status = await gitStatus(rootDir);
-  if (status === void 0) return void 0;
-  const files = /* @__PURE__ */ new Map();
-  for (const entry of status.split("\0")) {
-    if (entry.length < 4) continue;
-    const path6 = entry.slice(3);
-    let stamp = "absent";
-    try {
-      const stat2 = lstatSync8(join36(rootDir, path6));
-      stamp = `${stat2.mtimeMs}:${stat2.size}`;
-    } catch {
-    }
-    files.set(path6, `${entry.slice(0, 2)}:${stamp}`);
-  }
-  return files;
-}
-function changedPaths(before, after) {
-  const paths = /* @__PURE__ */ new Set([...before.keys(), ...after.keys()]);
-  return [...paths].filter((path6) => before.get(path6) !== after.get(path6)).sort();
-}
-function createShellTreeWatch() {
-  const pending = /* @__PURE__ */ new Map();
-  return {
-    async before({ callID, sessionID, agent, rootDir }) {
-      const lease = getFileLease(sessionID);
-      if (callID === "" || agent !== "themis" && lease === void 0) return;
-      const root = lease?.rootDir ?? rootDir;
-      const shared = listActiveWorkers().some(
-        (worker) => worker.sessionID !== sessionID && worker.rootDir === root
-      );
-      if (shared) return;
-      const state = await snapshot(root);
-      if (state === void 0) return;
-      pending.set(callID, { rootDir: root, before: state });
-      if (pending.size > MAX_PENDING) pending.delete([...pending.keys()][0] ?? "");
-    },
-    async after({ callID, sessionID }) {
-      const watch = pending.get(callID);
-      if (watch === void 0) return void 0;
-      pending.delete(callID);
-      const now = await snapshot(watch.rootDir);
-      if (now === void 0) return void 0;
-      const lease = getFileLease(sessionID);
-      const outside = changedPaths(watch.before, now).filter(
-        (path6) => lease === void 0 || !checkFileLease(sessionID, join36(watch.rootDir, path6)).allowed
-      );
-      if (outside.length === 0) return void 0;
-      const listed = outside.slice(0, MAX_LISTED).join(", ");
-      const more = outside.length > MAX_LISTED ? ` and ${outside.length - MAX_LISTED} more` : "";
-      const files = `${listed}${more}`;
-      return lease === void 0 ? `[Pantheon] This command changed files, and a reviewer changes none: ${files}. Name them in your report so they can be undone.` : `[Pantheon] This command changed files outside your step: ${files}. Undo what you did not mean to change, and name the rest in your report.`;
-    }
-  };
-}
-function appendResultNotice(event, notice) {
-  const result = event?.result;
-  if (result === null || typeof result !== "object") return;
-  const target = result;
-  if (Array.isArray(target.content)) {
-    target.content = [...target.content, { type: "text", text: notice }];
-  } else if (typeof target.content === "string") {
-    target.content = `${target.content}
-${notice}`;
-  } else if (typeof target.output === "string") {
-    target.output = `${target.output}
-${notice}`;
   }
 }
 
@@ -30809,10 +30999,10 @@ function deriveStepKey(step) {
   if (step.stepID !== void 0) {
     return `step:${step.sessionID ?? ""}:${step.stepID}`;
   }
-  const signature = fnv1a(
+  const signature2 = fnv1a(
     `${step.sessionID ?? ""}|${step.first === void 0 ? "u" : String(step.first)}|${step.messageCount}|${stableSignature(step.raw)}`
   );
-  return `anon:${step.sessionID ?? ""}:${signature}`;
+  return `anon:${step.sessionID ?? ""}:${signature2}`;
 }
 var StepDeduplicator = class {
   seen = /* @__PURE__ */ new Map();
@@ -31009,26 +31199,26 @@ import {
   existsSync as existsSync32,
   mkdirSync as mkdirSync20,
   readdirSync as readdirSync11,
-  readFileSync as readFileSync32,
+  readFileSync as readFileSync33,
   realpathSync as realpathSync16,
   rmSync as rmSync8,
   writeFileSync as writeFileSync14
 } from "node:fs";
 import { homedir as homedir11 } from "node:os";
-import { join as join38, resolve as resolve30, sep as sep15 } from "node:path";
+import { join as join39, resolve as resolve30, sep as sep15 } from "node:path";
 
 // scripts/stack-detector.mjs
-import { existsSync as existsSync31, readFileSync as readFileSync31 } from "node:fs";
-import { join as join37, resolve as resolve29 } from "node:path";
+import { existsSync as existsSync31, readFileSync as readFileSync32 } from "node:fs";
+import { join as join38, resolve as resolve29 } from "node:path";
 function detectRepositoryStacks(workspaceDir) {
   const root = resolve29(workspaceDir);
   const stacks = [];
   const suggestedSpecialists = [];
   const suggestedDocs = /* @__PURE__ */ new Set();
-  const pkgPath = join37(root, "package.json");
+  const pkgPath = join38(root, "package.json");
   if (existsSync31(pkgPath)) {
     try {
-      const pkg = JSON.parse(readFileSync31(pkgPath, "utf8"));
+      const pkg = JSON.parse(readFileSync32(pkgPath, "utf8"));
       const deps = { ...pkg.dependencies, ...pkg.devDependencies };
       const frameworks = [];
       for (const fw of [
@@ -31079,12 +31269,12 @@ function detectRepositoryStacks(workspaceDir) {
     } catch {
     }
   }
-  const pyProjPath = join37(root, "pyproject.toml");
-  const reqPath = join37(root, "requirements.txt");
+  const pyProjPath = join38(root, "pyproject.toml");
+  const reqPath = join38(root, "requirements.txt");
   if (existsSync31(pyProjPath) || existsSync31(reqPath)) {
     const rawPy = [
-      existsSync31(pyProjPath) ? readFileSync31(pyProjPath, "utf8") : "",
-      existsSync31(reqPath) ? readFileSync31(reqPath, "utf8") : ""
+      existsSync31(pyProjPath) ? readFileSync32(pyProjPath, "utf8") : "",
+      existsSync31(reqPath) ? readFileSync32(reqPath, "utf8") : ""
     ].join("\n").toLowerCase();
     const frameworks = [];
     for (const fw of ["fastapi", "django", "flask", "sqlalchemy", "pydantic", "pytest"]) {
@@ -31110,9 +31300,9 @@ function detectRepositoryStacks(workspaceDir) {
     });
     suggestedDocs.add(pyManifest);
   }
-  const goModPath = join37(root, "go.mod");
+  const goModPath = join38(root, "go.mod");
   if (existsSync31(goModPath)) {
-    const rawGo = readFileSync31(goModPath, "utf8").toLowerCase();
+    const rawGo = readFileSync32(goModPath, "utf8").toLowerCase();
     const frameworks = ["gin", "echo", "fiber", "chi"].filter((fw) => rawGo.includes(fw));
     stacks.push({
       id: "go",
@@ -31131,9 +31321,9 @@ function detectRepositoryStacks(workspaceDir) {
     });
     suggestedDocs.add("go.mod");
   }
-  const cargoPath = join37(root, "Cargo.toml");
+  const cargoPath = join38(root, "Cargo.toml");
   if (existsSync31(cargoPath)) {
-    const rawCargo = readFileSync31(cargoPath, "utf8").toLowerCase();
+    const rawCargo = readFileSync32(cargoPath, "utf8").toLowerCase();
     const frameworks = ["tokio", "axum", "actix-web", "serde", "sqlx"].filter(
       (fw) => rawCargo.includes(fw)
     );
@@ -31183,12 +31373,12 @@ function isValidAgentSlug(value) {
   return typeof value === "string" && SAFE_AGENT_NAME_RE.test(value) && !value.includes("..") && !value.includes("/") && !value.includes("\\");
 }
 function resolveAgentsDir(workspaceDir, scope = "project") {
-  const dir = scope === "global" ? join38(process.env.XDG_CONFIG_HOME || join38(homedir11(), ".config"), "opencode", "agents") : join38(workspaceDir, ".opencode", "agents");
+  const dir = scope === "global" ? join39(process.env.XDG_CONFIG_HOME || join39(homedir11(), ".config"), "opencode", "agents") : join39(workspaceDir, ".opencode", "agents");
   mkdirSync20(dir, { recursive: true });
   return realpathSync16(dir);
 }
 function formatAgentPath(scope, agentsDir, fileName) {
-  return scope === "global" ? join38(agentsDir, fileName) : `.opencode/agents/${fileName}`;
+  return scope === "global" ? join39(agentsDir, fileName) : `.opencode/agents/${fileName}`;
 }
 function resolveConfinedAgentFile(agentsDir, name) {
   const filePath = resolve30(agentsDir, `${name}.md`);
@@ -31448,7 +31638,7 @@ function createAgentForgeTool(fallbackDir, permission) {
           const files = readdirSync11(agentsDir).filter((f) => f.endsWith(".md") && f.toLowerCase() !== "readme.md").sort();
           const agents = files.map((file) => {
             const id = file.replace(/\.md$/, "");
-            const raw = readFileSync32(join38(agentsDir, file), "utf8");
+            const raw = readFileSync33(join39(agentsDir, file), "utf8");
             const descMatch = raw.match(/^description:\s*(.+)$/m);
             return {
               name: id,
@@ -31474,7 +31664,7 @@ function createAgentForgeTool(fallbackDir, permission) {
             ok: true,
             name,
             path: formatAgentPath(scope, agentsDir, `${name}.md`),
-            content: readFileSync32(filePath, "utf8")
+            content: readFileSync33(filePath, "utf8")
           });
         }
         if (action === "remove") {
@@ -31575,8 +31765,8 @@ function createAgentForgeTool(fallbackDir, permission) {
 }
 
 // src/pantheon/ast-tools.ts
-import { readdirSync as readdirSync12, readFileSync as readFileSync33, statSync as statSync14, writeFileSync as writeFileSync15 } from "node:fs";
-import { extname as extname3, join as join39, relative as relative12, resolve as resolve31 } from "node:path";
+import { readdirSync as readdirSync12, readFileSync as readFileSync34, statSync as statSync14, writeFileSync as writeFileSync15 } from "node:fs";
+import { extname as extname3, join as join40, relative as relative12, resolve as resolve31 } from "node:path";
 
 // src/pantheon/utf8-file.ts
 function decodeUtf8(bytes) {
@@ -31804,7 +31994,7 @@ function collectFiles(targetPath) {
   const walk = (dir) => {
     for (const entry of readdirSync12(dir, { withFileTypes: true })) {
       if (SKIP_DIRS.has(entry.name)) continue;
-      const full = join39(dir, entry.name);
+      const full = join40(dir, entry.name);
       if (entry.isDirectory()) walk(full);
       else if (entry.isFile() && SUPPORTED_EXTS.has(extname3(entry.name).toLowerCase())) {
         out.push(full);
@@ -31815,7 +32005,7 @@ function collectFiles(targetPath) {
   return out;
 }
 function findAstMatchesInFile(absFile, relFile, pattern) {
-  const source = readFileSync33(absFile, "utf8");
+  const source = readFileSync34(absFile, "utf8");
   const patTokens = tokenizeCode(pattern, true);
   if (patTokens.length === 0) return [];
   const codeTokens = tokenizeCode(source, false);
@@ -31984,7 +32174,7 @@ function createAstTools(fallbackDir, editPermission) {
           const rel = relOf(f);
           const spans = findAstMatchesInFile(f, rel, pattern);
           if (spans.length === 0) continue;
-          const original = decodeUtf8(readFileSync33(f));
+          const original = decodeUtf8(readFileSync34(f));
           if (original === void 0) {
             skippedNotUtf8.push(rel);
             continue;
@@ -32034,8 +32224,8 @@ function createAstTools(fallbackDir, editPermission) {
 
 // src/pantheon/codemap-tools.ts
 import { createHash as createHash17 } from "node:crypto";
-import { existsSync as existsSync33, mkdirSync as mkdirSync21, readdirSync as readdirSync13, readFileSync as readFileSync34, realpathSync as realpathSync17, statSync as statSync15 } from "node:fs";
-import { extname as extname4, join as join40, relative as relative13, resolve as resolve32, sep as sep16 } from "node:path";
+import { existsSync as existsSync33, mkdirSync as mkdirSync21, readdirSync as readdirSync13, readFileSync as readFileSync35, realpathSync as realpathSync17, statSync as statSync15 } from "node:fs";
+import { extname as extname4, join as join41, relative as relative13, resolve as resolve32, sep as sep16 } from "node:path";
 import { DatabaseSync as DatabaseSync8 } from "node:sqlite";
 var IGNORED_DIRS = /* @__PURE__ */ new Set([
   ".git",
@@ -32061,7 +32251,7 @@ var SUPPORTED_EXT_LANG = {
 };
 var codemapDbCache = /* @__PURE__ */ new Map();
 function getCodemapDb(workspaceDir) {
-  const memoryDir = join40(workspaceDir, ".pantheon", "memory");
+  const memoryDir = join41(workspaceDir, ".pantheon", "memory");
   mkdirSync21(memoryDir, { recursive: true });
   const canonicalBase = realpathSync17(memoryDir);
   const dbPath = resolve32(canonicalBase, "memory.db");
@@ -32266,12 +32456,12 @@ function collectSourceFiles(currentDir, maxFiles = 500) {
       const name = String(entry.name);
       if (entry.isDirectory()) {
         if (!IGNORED_DIRS.has(name) && !name.startsWith(".")) {
-          walk(join40(dir, name));
+          walk(join41(dir, name));
         }
       } else if (entry.isFile()) {
         const ext = extname4(name).toLowerCase();
         if (ext in SUPPORTED_EXT_LANG) {
-          results.push(join40(dir, name));
+          results.push(join41(dir, name));
         }
       }
     }
@@ -32367,7 +32557,7 @@ function createCodemapTools(fallbackDir) {
             const lang = SUPPORTED_EXT_LANG[ext];
             if (!lang) continue;
             const relFile = relative13(canonicalRoot, filePath).replace(/\\/g, "/");
-            const content = readFileSync34(filePath, "utf8");
+            const content = readFileSync35(filePath, "utf8");
             const hash = createHash17("sha256").update(content).digest("hex");
             const existing = db.prepare("SELECT hash FROM code_files WHERE path = ?").get(relFile);
             if (!force && existing?.hash === hash) {
@@ -32529,20 +32719,20 @@ function createCodemapTools(fallbackDir) {
 }
 
 // src/pantheon/cost-command.ts
-import { execFile as execFile8 } from "node:child_process";
+import { execFile as execFile9 } from "node:child_process";
 import { accessSync as accessSync2, constants as constants5, existsSync as existsSync35, statSync as statSync16 } from "node:fs";
-import { delimiter, dirname as dirname19, join as join43 } from "node:path";
+import { delimiter, dirname as dirname19, join as join44 } from "node:path";
 import { fileURLToPath as fileURLToPath7 } from "node:url";
 import { z } from "zod";
 
 // src/plugins/tui/src/cost-data.ts
 import { homedir as homedir13 } from "node:os";
-import { join as join42 } from "node:path";
+import { join as join43 } from "node:path";
 
 // src/plugins/tui/src/model-pricing.ts
-import { existsSync as existsSync34, mkdirSync as mkdirSync22, readFileSync as readFileSync35, renameSync as renameSync10, writeFileSync as writeFileSync16 } from "node:fs";
+import { existsSync as existsSync34, mkdirSync as mkdirSync22, readFileSync as readFileSync36, renameSync as renameSync10, writeFileSync as writeFileSync16 } from "node:fs";
 import { homedir as homedir12 } from "node:os";
-import { dirname as dirname18, join as join41 } from "node:path";
+import { dirname as dirname18, join as join42 } from "node:path";
 var MODELS_DEV_URL = "https://models.dev/api.json";
 var PRICING_CACHE_VERSION = 1;
 var PRICING_TTL_MS = 24 * 60 * 60 * 1e3;
@@ -32551,11 +32741,11 @@ function resolvePricingCacheDir(env = process.env) {
   const explicit = env.PANTHEON_HOME?.trim();
   if (explicit !== void 0 && explicit !== "") return explicit;
   const xdg = env.XDG_CONFIG_HOME?.trim();
-  const base = xdg !== void 0 && xdg !== "" ? xdg : join41(homedir12(), ".config");
-  return join41(base, "opencode");
+  const base = xdg !== void 0 && xdg !== "" ? xdg : join42(homedir12(), ".config");
+  return join42(base, "opencode");
 }
 function resolvePricingCachePath(env = process.env) {
-  return join41(resolvePricingCacheDir(env), "cache", "models-dev.json");
+  return join42(resolvePricingCacheDir(env), "cache", "models-dev.json");
 }
 function isRecord13(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -32687,7 +32877,7 @@ function parseCachedCatalog(raw) {
 function readPricingCache(cachePath) {
   try {
     if (!existsSync34(cachePath)) return void 0;
-    return parseCachedCatalog(JSON.parse(readFileSync35(cachePath, "utf8")));
+    return parseCachedCatalog(JSON.parse(readFileSync36(cachePath, "utf8")));
   } catch {
     return void 0;
   }
@@ -32845,8 +33035,8 @@ var VERSION_SOURCES = {
 };
 function defaultDbPath() {
   const xdg = process.env.XDG_DATA_HOME;
-  const dataHome = xdg !== void 0 && xdg !== "" ? xdg : join42(homedir13(), ".local", "share");
-  return join42(dataHome, "opencode", "opencode.db");
+  const dataHome = xdg !== void 0 && xdg !== "" ? xdg : join43(homedir13(), ".local", "share");
+  return join43(dataHome, "opencode", "opencode.db");
 }
 function requestedVersion() {
   const configured = process.env.PANTHEON_OPENCODE_VERSION;
@@ -33648,7 +33838,7 @@ function defaultIsExecutable(path6) {
 }
 function defaultExecFile(file, args) {
   return new Promise((resolve34, reject) => {
-    execFile8(file, [...args], { encoding: "utf8", windowsHide: true }, (error, stdout, stderr) => {
+    execFile9(file, [...args], { encoding: "utf8", windowsHide: true }, (error, stdout, stderr) => {
       if (error) {
         const failure = error;
         if (typeof failure.stdout !== "string") failure.stdout = stdout;
@@ -33668,7 +33858,7 @@ function resolveNodeFromPath(env, isExecutable = defaultIsExecutable) {
   for (const dir of pathValue.split(delimiter)) {
     if (dir === "") continue;
     for (const ext of extensions) {
-      const candidate = join43(dir, `node${ext}`);
+      const candidate = join44(dir, `node${ext}`);
       if (isExecutable(candidate)) return candidate;
     }
   }
@@ -33732,7 +33922,7 @@ async function queryWithCliFallback(dbPath, days, deps) {
   const env = deps?.env ?? process.env;
   const execFileAsync7 = deps?.execFile ?? defaultExecFile;
   const isExecutable = deps?.isExecutable ?? defaultIsExecutable;
-  const costScript = join43(__dirname, "..", "..", "scripts", "cost.mjs");
+  const costScript = join44(__dirname, "..", "..", "scripts", "cost.mjs");
   if (!existsSync35(costScript)) {
     throw new Error(`CLI fallback script not found: ${costScript}`);
   }
@@ -33882,7 +34072,7 @@ ${renderMarkdown(query, days, pricing)}`;
 import { z as z3 } from "zod";
 
 // src/pantheon/deepwork/plan-projection.ts
-import { join as join44 } from "node:path";
+import { join as join45 } from "node:path";
 
 // src/pantheon/deepwork/plan-rules.ts
 function planGoals(plan) {
@@ -33893,7 +34083,7 @@ function resolveGoalRefs(plan, refs) {
   const ids = refs.map((ref) => {
     const text3 = String(ref).trim();
     const goal = goals.find(
-      ({ id, text: words }) => id === text3.toUpperCase() || id === `G${text3}` || words.toLowerCase() === text3.toLowerCase()
+      ({ id, text: words2 }) => id === text3.toUpperCase() || id === `G${text3}` || words2.toLowerCase() === text3.toLowerCase()
     );
     if (goal === void 0) {
       throw new Error(
@@ -34136,8 +34326,8 @@ function generateChatProjection(plan, cwd = process.cwd(), language = userLangua
   const readyTasks = plan.tasks.filter((t2) => t2.state === "ready");
   const nextTask = inProgressTasks[0] || readyTasks[0] || plan.tasks.find((t2) => t2.state === "pending");
   const percent = totalTasks > 0 ? Math.round(doneTasks / totalTasks * 100) : 0;
-  const absPlanMd = join44(cwd, ".pantheon", "deepwork", plan.plan_id, "PLAN.md");
-  const absPlanJson = join44(cwd, ".pantheon", "deepwork", plan.plan_id, "plan.json");
+  const absPlanMd = join45(cwd, ".pantheon", "deepwork", plan.plan_id, "PLAN.md");
+  const absPlanJson = join45(cwd, ".pantheon", "deepwork", plan.plan_id, "plan.json");
   const lines = [];
   lines.push(`### Deepwork: ${plan.title} (\`${plan.plan_id}\`)`);
   lines.push(
@@ -34331,7 +34521,7 @@ function buildApprovalQuestion(plan, language = userLanguage()) {
 // src/pantheon/deepwork/plan-tracker.ts
 import { existsSync as existsSync36 } from "node:fs";
 import { appendFile as appendFile3, mkdir as mkdir3, readdir, readFile as readFile4, rename, writeFile } from "node:fs/promises";
-import { join as join45 } from "node:path";
+import { join as join46 } from "node:path";
 
 // src/pantheon/deepwork/plan-schema.ts
 import { z as z2 } from "zod";
@@ -34418,7 +34608,7 @@ var DeepworkPlanSchema = z2.object({
 
 // src/pantheon/deepwork/plan-tracker.ts
 function deepworkRootDir(cwd = process.cwd()) {
-  return join45(cwd, ".pantheon", "deepwork");
+  return join46(cwd, ".pantheon", "deepwork");
 }
 function deepworkPlanDir(cwd = process.cwd(), slug) {
   const safeSlug = String(slug ?? "").trim();
@@ -34427,16 +34617,16 @@ function deepworkPlanDir(cwd = process.cwd(), slug) {
       `Invalid deepwork plan slug "${slug}": path traversal or separator characters are not allowed`
     );
   }
-  return join45(deepworkRootDir(cwd), safeSlug);
+  return join46(deepworkRootDir(cwd), safeSlug);
 }
 function deepworkPlanJsonPath(cwd = process.cwd(), slug) {
-  return join45(deepworkPlanDir(cwd, slug), "plan.json");
+  return join46(deepworkPlanDir(cwd, slug), "plan.json");
 }
 function deepworkPlanMdPath(cwd = process.cwd(), slug) {
-  return join45(deepworkPlanDir(cwd, slug), "PLAN.md");
+  return join46(deepworkPlanDir(cwd, slug), "PLAN.md");
 }
 function deepworkJournalPath(cwd = process.cwd(), slug) {
-  return join45(deepworkPlanDir(cwd, slug), "journal.ndjson");
+  return join46(deepworkPlanDir(cwd, slug), "journal.ndjson");
 }
 function computeTaskReadiness(plan) {
   const doneIds = new Set(plan.tasks.filter((t) => t.state === "done").map((t) => t.id));
@@ -35420,7 +35610,7 @@ function createHashlineEditTool(fallbackDir, editPermission) {
 }
 
 // src/pantheon/pr-feedback.ts
-import { execFile as execFile9 } from "node:child_process";
+import { execFile as execFile10 } from "node:child_process";
 var MAX_LOGS = 5;
 var MAX_COMMENTS = 20;
 var MAX_COMMENT_CHARS = 600;
@@ -35435,7 +35625,7 @@ var FAILED = /* @__PURE__ */ new Set([
   "error"
 ]);
 var runGh = (args, cwd) => new Promise((resolve34, reject) => {
-  execFile9(
+  execFile10(
     "gh",
     [...args],
     { cwd, timeout: 3e4, maxBuffer: 32 * 1024 * 1024, windowsHide: true },
@@ -35625,7 +35815,7 @@ async function readByRest(gh, cwd, repo, pr) {
 }
 async function findPullRequest(gh, cwd, repo) {
   const branch = await new Promise((resolve34) => {
-    execFile9(
+    execFile10(
       "git",
       ["branch", "--show-current"],
       { cwd, timeout: 5e3 },
@@ -37173,7 +37363,7 @@ function loadRuntimeOverrides(workspaceDir) {
   try {
     const read = (filePath) => {
       try {
-        return readFileSync36(filePath, "utf8");
+        return readFileSync37(filePath, "utf8");
       } catch {
         return void 0;
       }
@@ -37210,7 +37400,7 @@ function readCanonicalRoster() {
     ];
     for (const p of candidates) {
       if (existsSync37(p)) {
-        const raw = readFileSync36(p, "utf8");
+        const raw = readFileSync37(p, "utf8");
         const data = JSON.parse(raw);
         if (data && typeof data.agents === "object") return data.agents;
       }
@@ -37492,7 +37682,7 @@ function readCanonicalCommandTemplate(commandName, fallbackDescription) {
     if (dir) {
       const mdPath = path5.join(dir, `${commandName}.md`);
       if (existsSync37(mdPath)) {
-        const raw = readFileSync36(mdPath, "utf8");
+        const raw = readFileSync37(mdPath, "utf8");
         const body = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "").trim();
         const scripts = path5.resolve(dir, "..", "scripts");
         if (body) return body.replaceAll("{{PANTHEON_SCRIPTS}}", () => scripts);
@@ -37690,7 +37880,7 @@ function transformSkills(draft) {
         if (!existsSync37(skillMdPath)) continue;
         try {
           if (typeof editor.get === "function" && editor.get(skillId)) continue;
-          const raw = readFileSync36(skillMdPath, "utf8");
+          const raw = readFileSync37(skillMdPath, "utf8");
           const { name, description } = extractSkillMetadata(raw, skillId);
           editor.add({
             id: skillId,
@@ -37914,6 +38104,7 @@ function observeWorkerEvent(event) {
       endWorkerSession(sessionID, true);
       for (const failover of modelFailovers) failover.forget(sessionID);
       forgetMission(sessionID);
+      reviewDue.forget(sessionID);
       return;
     default:
       if (event.type.startsWith("session.")) touchWorkerSession(sessionID);
@@ -38175,10 +38366,34 @@ async function registerV2SessionHooks(context, lifecycle) {
   } catch {
   }
   try {
+    const parentOf = createParentSessionLookup(sessionCtx);
+    const idleReg = await sessionCtx.hook("experimental.idle", async (event) => {
+      if (lifecycle?.isDisposed()) return;
+      try {
+        const { sessionID, background } = event ?? {};
+        if (typeof sessionID !== "string") return;
+        const parentID = await parentOf(sessionID);
+        const waiting = Array.isArray(background) && background.length > 0;
+        const text3 = parentID !== void 0 ? await reviewDue.workerDone(parentID) : waiting ? void 0 : reviewDue.rootDone(sessionID);
+        if (text3 === void 0) return;
+        await sessionCtx.synthetic?.({
+          sessionID: parentID ?? sessionID,
+          text: text3,
+          ...parentID !== void 0 ? { resume: false } : {}
+        });
+      } catch {
+      }
+    });
+    lifecycle?.trackRegistration(idleReg);
+    registered = true;
+  } catch {
+  }
+  try {
     const promptReg = await sessionCtx.hook("prompt", async (event) => {
       if (lifecycle?.isDisposed()) return;
       try {
         const admission = event;
+        if (typeof admission?.sessionID === "string") reviewDue.newRequest(admission.sessionID);
         const prompt = admission?.prompt;
         if (!prompt || typeof prompt.text !== "string") return;
         if (!prompt.text.includes("<!-- pantheon-visual-context -->")) {
@@ -38296,8 +38511,8 @@ function evaluateSecretScanResult(scan) {
   if (!Number.isInteger(scan.code)) {
     return { action: "fail-closed", reason: "scanner-malformed-output" };
   }
-  for (const [signature, reason] of SCANNER_INFRA_FAILURES) {
-    if (scan.stderr.startsWith(signature)) return { action: "fail-closed", reason };
+  for (const [signature2, reason] of SCANNER_INFRA_FAILURES) {
+    if (scan.stderr.startsWith(signature2)) return { action: "fail-closed", reason };
   }
   if (scan.code === 0) return { action: "allow" };
   if (scan.code === 2) return { action: "block" };
@@ -38380,6 +38595,15 @@ async function registerV2ToolHooks(context, subagentOrigins, boundedReadOrigins,
         syncReadOnlySession(readOnlyRegistry, input.sessionID, agent);
         zeusReadGuard(input.tool, output.args, normalizeDelegationAgent(agent), resolveGuardPath);
         await v2EnforcementGuard(input, output);
+        if (input.tool === "subagent" || input.tool === "task") {
+          const call = output.args ?? {};
+          await reviewDue.delegated(
+            input.sessionID,
+            normalizeDelegationAgent(call.agent ?? call.subagent_type) ?? "",
+            activeHostWorkspaceDir ?? process.cwd()
+          ).catch(() => {
+          });
+        }
         if (input.tool === "question" && isNonInteractiveApprovalMode()) {
           throw new Error(
             `${formatNonInteractiveApprovalError("question")} \u2014 DO NOT proceed as if approved; stop and report the pending decision or plan state from disk.`

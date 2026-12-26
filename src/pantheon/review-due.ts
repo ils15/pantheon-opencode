@@ -1,0 +1,285 @@
+/**
+ * Says when a finished change needs a review, so the rule does not depend on a
+ * prompt being followed.
+ *
+ * Git is read when the coordinator starts a delegation and again when the
+ * worker is about to finish. If what changed in between touches stored data, an
+ * API, access or secrets, the coordinator is told, together with the worker's
+ * report. If it is about to finish without having asked for the review, it is
+ * told a second and last time. Nothing is blocked. After a review the count
+ * starts again, so a repair or a later phase is seen too.
+ *
+ * Without a git repository there is nothing to compare and no notice is sent.
+ *
+ * @module review-due
+ */
+
+import { execFile } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { changedPaths, snapshot } from './shell-tree-watch.ts'
+
+const GIT_TIMEOUT_MS = 3_000
+const MAX_DIFF_BYTES = 2 * 1024 * 1024
+const MAX_FILE_BYTES = 256 * 1024
+const MAX_LISTED = 8
+const MAX_MISSIONS = 128
+/** First notices per request of the user: the change, and the repairs of two refusals. */
+const MAX_NOTICES = 3
+
+export type ReviewReason = 'stored data' | 'API' | 'access or secrets' | 'exported signature'
+
+export interface ReviewFlag {
+  readonly path: string
+  readonly reason: ReviewReason
+}
+
+export interface ChangedFile {
+  readonly path: string
+  /** Added and removed lines, each with its `+` or `-`. Empty when unknown. */
+  readonly diff: string
+}
+
+const IGNORED_PATH =
+  /(^|\/)(tests?|__tests__|spec|fixtures|docs|node_modules)\/|\.(test|spec)\.[^/]+$|(^|\/)test_[^/]+$|\.(md|mdx|txt|lock|snap)$|(^|\/)(package-lock\.json|pnpm-lock\.yaml)$/i
+
+const DATA_PATH =
+  /(^|\/)(migrations?|alembic|prisma|drizzle)\/|(^|\/)schema\.[^/]+$|\.(sql|prisma)$/i
+const API_WORDS = new Set([
+  'api',
+  'controller',
+  'controllers',
+  'endpoint',
+  'endpoints',
+  'graphql',
+  'openapi',
+  'proto',
+  'route',
+  'router',
+  'routers',
+  'routes',
+  'swagger',
+])
+const ACCESS_WORDS = new Set([
+  'acl',
+  'auth',
+  'authn',
+  'authorization',
+  'authz',
+  'cors',
+  'credential',
+  'credentials',
+  'csrf',
+  'jwt',
+  'login',
+  'oauth',
+  'password',
+  'passwords',
+  'permission',
+  'permissions',
+  'rbac',
+  'secret',
+  'secrets',
+  'session',
+  'sessions',
+])
+
+const DATA_LINE = /\b(create|alter|drop|truncate)\s+(table|index|view|trigger)\b|\badd\s+column\b/i
+const ACCESS_LINE =
+  /\b(jwt|bcrypt|argon2|scrypt|createHmac|timingSafeEqual|set-cookie|access-control-allow-\w+)\b/i
+const EXPORTED_LINE =
+  /^(export\s+(default\s+)?(async\s+)?(function|class)\s.*|export\s+const\s+\w+\s*=\s*(async\s*)?\(.*|def\s+[a-z]\w*\(.*|func\s+(\([^)]*\)\s*)?[A-Z].*|pub\s+(async\s+)?fn\s.*)/
+
+function words(path: string): string[] {
+  return path
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+}
+
+/** The signature part of a line: what callers see, without the body. */
+function signature(line: string): string | undefined {
+  const text = line.trimEnd()
+  if (!EXPORTED_LINE.test(text)) return undefined
+  return text
+    .replace(/\s*(=>|\{|:\s*$).*$/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/** Which changed files ask for a review, and why. One reason per file. */
+export function filesDueForReview(files: readonly ChangedFile[]): ReviewFlag[] {
+  const flags: ReviewFlag[] = []
+  for (const { path, diff } of files) {
+    if (IGNORED_PATH.test(path)) continue
+    const names = words(path)
+    const lines = diff.split('\n').filter((line) => /^[+-](?![+-]{2} )/.test(line))
+    const body = lines.map((line) => line.slice(1))
+    const added = new Set(
+      lines.filter((line) => line.startsWith('+')).map((line) => signature(line.slice(1))),
+    )
+    const lostSignature = lines.some((line) => {
+      if (!line.startsWith('-')) return false
+      const old = signature(line.slice(1))
+      return old !== undefined && !added.has(old)
+    })
+    const reason: ReviewReason | undefined =
+      DATA_PATH.test(path) || body.some((line) => DATA_LINE.test(line))
+        ? 'stored data'
+        : names.some((word) => ACCESS_WORDS.has(word)) ||
+            body.some((line) => ACCESS_LINE.test(line))
+          ? 'access or secrets'
+          : names.some((word) => API_WORDS.has(word))
+            ? 'API'
+            : lostSignature
+              ? 'exported signature'
+              : undefined
+    if (reason) flags.push({ path, reason })
+  }
+  return flags
+}
+
+function git(cwd: string, args: readonly string[]): Promise<string | undefined> {
+  return new Promise((done) => {
+    execFile(
+      'git',
+      ['--no-optional-locks', ...args],
+      { cwd, timeout: GIT_TIMEOUT_MS, maxBuffer: MAX_DIFF_BYTES },
+      (error, stdout) => done(error ? undefined : stdout),
+    )
+  })
+}
+
+interface Baseline {
+  readonly rootDir: string
+  readonly head: string
+  readonly files: ReadonlyMap<string, string>
+}
+
+async function readBaseline(rootDir: string): Promise<Baseline | undefined> {
+  const [head, files] = await Promise.all([
+    git(rootDir, ['rev-parse', '--verify', 'HEAD']),
+    snapshot(rootDir),
+  ])
+  return head === undefined || files === undefined
+    ? undefined
+    : { rootDir, head: head.trim(), files }
+}
+
+/** Files changed since the baseline, committed or not. */
+async function changedSince(base: Baseline): Promise<ChangedFile[]> {
+  const now = await snapshot(base.rootDir)
+  if (now === undefined) return []
+  const committed = await git(base.rootDir, ['diff', '--name-only', '-z', base.head, 'HEAD'])
+  const paths = new Set([
+    ...changedPaths(base.files, now),
+    ...(committed ?? '').split('\0').filter(Boolean),
+  ])
+  return Promise.all(
+    [...paths].map(async (path) => {
+      const diff = await git(base.rootDir, [
+        'diff',
+        '--no-ext-diff',
+        '--unified=0',
+        base.head,
+        '--',
+        path,
+      ])
+      if (diff) return { path, diff }
+      try {
+        const text = readFileSync(join(base.rootDir, path), 'utf8')
+        const added = text.slice(0, MAX_FILE_BYTES).split('\n')
+        return { path, diff: added.map((line) => `+${line}`).join('\n') }
+      } catch {
+        return { path, diff: '' }
+      }
+    }),
+  )
+}
+
+export function formatReviewDue(flags: readonly ReviewFlag[], last: boolean): string {
+  const listed = flags.slice(0, MAX_LISTED).map(({ path, reason }) => `- ${path} (${reason})`)
+  if (flags.length > MAX_LISTED) listed.push(`- and ${flags.length - MAX_LISTED} more`)
+  return [
+    '[Pantheon] REVIEW DUE',
+    'This change touches what a mistake would damage:',
+    ...listed,
+    last
+      ? 'It was not reviewed. Dispatch @themis now, or tell the user that nobody reviewed it.'
+      : 'When the work is complete, dispatch @themis with the acceptance criteria, these files and the checks that ran, before you answer the user.',
+  ].join('\n')
+}
+
+interface Mission {
+  base?: Baseline
+  flags: ReviewFlag[]
+  state: 'watching' | 'told' | 'settled'
+  notices: number
+}
+
+export interface ReviewDue {
+  /** The user sent a message to this conversation: what came before is settled. */
+  newRequest(rootID: string): void
+  /** The coordinator is about to start a worker. */
+  delegated(rootID: string, agent: string, rootDir: string): Promise<void>
+  /** A worker is about to finish. Text for the coordinator, or `undefined`. */
+  workerDone(rootID: string): Promise<string | undefined>
+  /** The coordinator is about to finish. Text for it, or `undefined`. */
+  rootDone(rootID: string): string | undefined
+  forget(rootID: string): void
+}
+
+/** Shared by the hooks that see delegations and the ones that see a turn end. */
+export const reviewDue: ReviewDue = createReviewDue()
+
+export function createReviewDue(): ReviewDue {
+  const missions = new Map<string, Mission>()
+
+  return {
+    newRequest(rootID) {
+      missions.delete(rootID)
+    },
+    async delegated(rootID, agent, rootDir) {
+      const known = missions.get(rootID)
+      if (agent === 'themis') {
+        if (!known) return
+        // What the reviewer is about to read is settled; count from here on.
+        known.state = 'settled'
+        const base = await readBaseline(rootDir)
+        if (base) known.base = base
+        return
+      }
+      if (known) {
+        if (known.state === 'settled') known.state = 'watching'
+        return
+      }
+      const mission: Mission = { flags: [], state: 'watching', notices: 0 }
+      missions.set(rootID, mission)
+      const oldest = missions.size > MAX_MISSIONS ? missions.keys().next().value : undefined
+      if (oldest !== undefined) missions.delete(oldest)
+      const base = await readBaseline(rootDir)
+      if (base) mission.base = base
+    },
+    async workerDone(rootID) {
+      const mission = missions.get(rootID)
+      if (!mission?.base || mission.state !== 'watching' || mission.notices >= MAX_NOTICES) {
+        return undefined
+      }
+      const flags = filesDueForReview(await changedSince(mission.base))
+      if (flags.length === 0 || mission.state !== 'watching') return undefined
+      mission.flags = flags
+      mission.state = 'told'
+      mission.notices += 1
+      return formatReviewDue(flags, false)
+    },
+    rootDone(rootID) {
+      const mission = missions.get(rootID)
+      if (mission?.state !== 'told') return undefined
+      mission.state = 'settled'
+      return formatReviewDue(mission.flags, true)
+    },
+    forget(rootID) {
+      missions.delete(rootID)
+    },
+  }
+}
