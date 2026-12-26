@@ -10,7 +10,7 @@
 
 1. `@athena` reads the project and writes the plan.
 2. You see the whole plan, answer the open decisions and approve it.
-3. The builders do the steps, in order or in parallel.
+3. `@zeus` does the steps in order, or gives independent ones to the builders, in parallel.
 4. `@themis` reviews at the end of each phase.
 5. `@zeus` checks the goals and tells you what is left.
 

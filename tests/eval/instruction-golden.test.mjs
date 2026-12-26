@@ -9,11 +9,9 @@
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { test } from 'node:test'
-import { fileURLToPath } from 'node:url'
 import {
-  generateAgentPrompt,
   generateGlobalAgentsMd,
   generateProjectAgentsMd,
   logicalLineCount,
@@ -22,8 +20,6 @@ import {
   readInstructions,
   writeAgentsMdManaged,
 } from '../../scripts/build-agents-md.mjs'
-
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 
 test('the managed region carves around user content and never clobbers it', () => {
   const dir = mkdtempSync(join(tmpdir(), 'pantheon-eval-carve-'))
@@ -80,29 +76,6 @@ test('shared instructions land in the global artifact and never in the project o
     assert.ok(
       !project.includes(signature),
       `shared ${instr.file} body must NOT appear in the project artifact (zero-overlap)`,
-    )
-  }
-})
-
-test('agent-scoped instructions reach only their agents', () => {
-  const instructions = readInstructions()
-  const scoped = instructions.filter((i) => i.agents.length > 0 && !i.agents.includes('*'))
-  assert.ok(scoped.length > 0, 'the fixture expects at least one agent-scoped instruction')
-  for (const instr of scoped) {
-    const agent = instr.agents[0]
-    const promptBody = readFileSync(join(ROOT, 'src', 'agents', `${agent}.md`), 'utf8')
-    const prompt = generateAgentPrompt(agent, promptBody, instructions)
-    const signature = instr.body
-      .split('\n')
-      .find((l) => l.trim().length > 0)
-      .slice(0, 60)
-    assert.ok(prompt.includes(signature), `${instr.file} must ride ${agent}'s prompt`)
-    const other = instr.agents.includes('zeus') ? 'aphrodite' : 'zeus'
-    const otherBody = readFileSync(join(ROOT, 'src', 'agents', `${other}.md`), 'utf8')
-    const otherPrompt = generateAgentPrompt(other, otherBody, instructions)
-    assert.ok(
-      !otherPrompt.includes(signature),
-      `${instr.file} must NOT ride ${other}'s prompt (scoped to ${instr.agents.join(',')})`,
     )
   }
 })

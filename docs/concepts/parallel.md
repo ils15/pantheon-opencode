@@ -33,10 +33,10 @@ A branch without an approved review does not go in, unless you ask for it.
 
 ## When not to split
 
-Splitting has a cost: each agent starts from nothing and reads part of the project again. One agent is cheaper and safer when:
+Splitting has a cost: each agent starts from nothing and reads part of the project again. `@zeus` does the work alone when:
 
 - the parts touch the same files;
 - one part depends on what the other decides;
-- the whole job is small.
+- there are fewer than three parts, or they are small.
 
 To hand a whole goal to a team, use [`/pantheon-teamwork`](../guides/teamwork.md).

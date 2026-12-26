@@ -6,8 +6,8 @@ This guide defines the product contract for choosing between **Direct**, **Stand
 
 | Mode | When to Use | Entry Role & Behavior | Planning / Review Gates |
 |---|---|---|---|
-| **Direct** | `fast-path` in `src/pantheon/delegation-policy.ts` | Advice in the prompt; nothing enforces which agent takes a direct request. |
-| **Standard** | Cross-component dependencies or bounded technical decision | Zeus coordinates the needed specialists directly without invoking Athena planning. | Risk-based `@themis` review (see `docs/PERMISSIONS-QUALITY-DELEGATION.md`). |
+| **Direct** | Anything one good engineer would do | Zeus does the work himself. | Targeted test; `@themis` when the change touches stored data, an API, access or secrets. |
+| **Standard** | Cross-component dependencies or bounded technical decision | Zeus does it, or calls the needed specialists for independent parts, without invoking Athena planning. | Risk-based `@themis` review (see `docs/PERMISSIONS-QUALITY-DELEGATION.md`). |
 | **Deep** | Sensitive, hard-to-reverse, or architectural change | Explicit planning request to `@athena` (e.g., `/pantheon-deepwork` / `/pantheon` / explicit user ask), alternatives, rollback, and acceptance criteria before approval-gated actions. | Athena plan + Gate 1 approval + `@themis` review. |
 
 Deterministic queries that do not require inference (status reads, lint/check scripts, static lookups) should run directly as deterministic commands/tools without delegating to an LLM agent.
@@ -16,7 +16,7 @@ Deterministic queries that do not require inference (status reads, lint/check sc
 
 | Proposed Mode | Current Code Equivalent | Status |
 |---|---|---|
-| **Direct** | `fast-path` in `src/pantheon/delegation-policy.ts` | Advice in the prompt; nothing enforces which agent takes a direct request. |
+| **Direct** | `fast-path` in `src/pantheon/delegation-policy.ts` | Advice in the prompt; nothing enforces that Zeus works alone. |
 | **Standard** | Zeus fast-path orchestration + risk-based `@themis` review (`src/agents/zeus.md`) | `delegation-policy.ts` exposes 2 enum values (`fast-path` \| `deep-track`). `files > 2`, `diff > 50` or `risk === 'medium'` select `deep-track` and require review, but since v2.9.1 they keep `skipAthenaPlanning: true`: only an explicit request sets it to `false`, as in `zeus.md`. |
 | **Deep** | `deep-track` with explicit planning request (`src/agents/zeus.md`) | Aligned with Athena handoff + Gate 1 approval. Errors, timeouts, quota exhaustion, or cancelled questions must **never** escalate the mode or grant authorization. |
 
@@ -26,7 +26,7 @@ One agent is the default. `assessParallelization` recommends more workers only w
 
 | Situation | Choice | Why |
 |---|---|---|
-| Coupled change, any size | One specialist | On tightly coupled coding benchmarks, generic multi-agent setups scored below a single agent ([When to Use Subagents](https://arxiv.org/abs/2609.19759)). |
+| Coupled change, any size | Zeus alone | On tightly coupled coding benchmarks, generic multi-agent setups scored below a single agent ([When to Use Subagents](https://arxiv.org/abs/2609.19759)). |
 | Broad discovery, noisy logs, unbiased review | One isolated child | The gain is a clean context, not more workers. |
 | Independent slices with disjoint files | 2 to 4 workers, depth 1 | In the same paper, four agents at depth 1 did best in the authors' ablation, and more agents or depth did not. |
 | Slices that share an interface | Fix the interface first, then split | Exchanging checked contracts and findings instead of free-form messages improved team scores ([AECP](https://arxiv.org/abs/2610.06481)). |

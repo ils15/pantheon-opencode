@@ -10,7 +10,7 @@
 
 1. `@athena` lê o projeto e escreve o plano.
 2. Você vê o plano inteiro, responde às decisões em aberto e aprova.
-3. Os construtores fazem as etapas, em ordem ou em paralelo.
+3. `@zeus` faz as etapas em ordem, ou passa as independentes aos construtores, em paralelo.
 4. `@themis` revisa no fim de cada fase.
 5. `@zeus` confere os objetivos e diz o que falta.
 

@@ -137,6 +137,7 @@ import {
   createV2BoundedReadTool,
   type V2BoundedReadOriginRegistry,
 } from './pantheon/bounded-read.ts'
+import { briefContext } from './pantheon/brief-context.ts'
 import { getSharedBus } from './pantheon/bus.ts'
 import { wireCockpitBusRecorder } from './pantheon/cockpit-events.ts'
 import { registerSharedCockpitWorkspace } from './pantheon/cockpit-http.ts'
@@ -168,7 +169,6 @@ import {
   syncReadOnlySession,
   type ToolExecuteBeforeInput,
   type ToolExecuteBeforeOutput,
-  zeusReadGuard,
 } from './pantheon/delegation-enforce.ts'
 import {
   type AuthoritativeSession,
@@ -185,7 +185,6 @@ import {
   resolveV2SandboxConfig,
 } from './pantheon/execute-after.ts'
 import { checkFileLease } from './pantheon/file-leases.ts'
-import { createGuardPathResolver } from './pantheon/guard-path.ts'
 import {
   disposeGuiRpcBridge,
   GUI_RPC_ID,
@@ -246,6 +245,7 @@ import {
 } from './pantheon/project-agent-resolver.ts'
 import { buildPrefixCachedPrompt } from './pantheon/prompt-cache-order.ts'
 import { evaluateReproductionGate } from './pantheon/reproduction-gate.ts'
+import { resolveReviewer, reviewDue } from './pantheon/review-due.ts'
 import { rolePermissionRules } from './pantheon/role-permissions.ts'
 import { createV2ShellHooks, type V2ShellRunner } from './pantheon/shell-hooks.ts'
 import { assertRoleShellCall } from './pantheon/shell-role-guard.ts'
@@ -263,6 +263,7 @@ import {
 import { CATALOG_NAMESPACES, type CatalogOptions, placeInCatalog } from './pantheon/tool-catalog.ts'
 import { resolveSharedPantheonRoot } from './pantheon/tool-context.ts'
 import { createV2ToolDefinitions, type V2ToolResult } from './pantheon/tools.ts'
+import { uncheckedChange } from './pantheon/unchecked-change.ts'
 import { UNSUPPORTED_FEATURE_SEED } from './pantheon/unsupported.mjs'
 import { modelAcceptsImages, sanitizeVisionHistory } from './pantheon/vision.ts'
 import { wireWorkerWatchdog } from './pantheon/worker-watchdog.ts'
@@ -292,7 +293,7 @@ export const V2_UNSUPPORTED_FEATURES: string[] = [...UNSUPPORTED_FEATURE_SEED]
 // ─── Constants ───────────────────────────────────────────────────────────
 
 const POLICY_MARKER = '<!-- pantheon-policy -->'
-const POLICY = `${POLICY_MARKER}\nFollow Pantheon routing policy: delegate implementation work to the named specialist and do not claim work was performed without verification.`
+const POLICY = `${POLICY_MARKER}\nPantheon routing policy: work goes where your instructions send it. Report as done only what a command or an observation showed.`
 
 /** 2.0.16 `system` on a session hook payload is `Array<SystemPart>`. */
 interface SystemPart {
@@ -438,7 +439,13 @@ interface V2PermissionDomain {
 interface V2SessionDomain {
   hook?: (name: string, handler: (event: unknown) => void | Promise<void>) => Promise<unknown>
   get?: (input: { sessionID: string }) => Promise<unknown>
-  synthetic?: (input: { sessionID: string; text: string; agent?: string }) => Promise<unknown>
+  synthetic?: (input: {
+    sessionID: string
+    text: string
+    agent?: string
+    /** `false` leaves the text waiting for the next time the session wakes. */
+    resume?: boolean
+  }) => Promise<unknown>
   switchModel?: (input: { sessionID: string; model: ReserveModel }) => Promise<unknown>
   /** OpenCode 2.6+ structured approvals; absent on older hosts, always checked. */
   form?: HostFormApi
@@ -1741,6 +1748,9 @@ function observeWorkerEvent(event: V2SessionEvent): void {
       endWorkerSession(sessionID, true)
       for (const failover of modelFailovers) failover.forget(sessionID)
       forgetMission(sessionID)
+      reviewDue.forget(sessionID)
+      briefContext.forget(sessionID)
+      uncheckedChange.forget(sessionID)
       return
     default:
       if (event.type.startsWith('session.')) touchWorkerSession(sessionID)
@@ -2145,6 +2155,7 @@ async function registerV2SessionHooks(
   // prompt cache and has no measured cost baseline. The compaction site below
   // applies the rules unconditionally.
   const prunerConfig = resolveContextPrunerConfig(context.options)
+  reviewDue.setReviewer(resolveReviewer(context.options))
 
   let registered = false
 
@@ -2232,6 +2243,46 @@ async function registerV2SessionHooks(
   }
 
   try {
+    // "experimental.idle" hook: a worker or the coordinator is about to finish.
+    // See review-due.ts for the rule; a host without the hook has no notice.
+    const parentOf = createParentSessionLookup(sessionCtx)
+    const idleReg = await sessionCtx.hook('experimental.idle', async (event: unknown) => {
+      if (lifecycle?.isDisposed()) return
+      try {
+        const { sessionID, background } = (event ?? {}) as {
+          sessionID?: unknown
+          background?: unknown
+        }
+        if (typeof sessionID !== 'string') return
+        const parentID = await parentOf(sessionID)
+        const waiting = Array.isArray(background) && background.length > 0
+        // The worker's notice waits in the coordinator's session, so it arrives
+        // with the report that is about to wake it.
+        const text =
+          parentID !== undefined
+            ? await reviewDue.workerDone(parentID)
+            : waiting
+              ? undefined
+              : [uncheckedChange.notice(sessionID), await reviewDue.rootDone(sessionID)]
+                  .filter(Boolean)
+                  .join('\n\n') || undefined
+        if (text === undefined) return
+        await sessionCtx.synthetic?.({
+          sessionID: parentID ?? sessionID,
+          text,
+          ...(parentID !== undefined ? { resume: false } : {}),
+        })
+      } catch {
+        // Fail-open: a missing notice must not stop a turn from ending.
+      }
+    })
+    lifecycle?.trackRegistration(idleReg)
+    registered = true
+  } catch {
+    // Idle hook not supported
+  }
+
+  try {
     // "prompt" hook — preserve attached image references and add model-visible
     // instructions so Zeus can inspect visual context and pass it to the
     // implementation specialist before editing.
@@ -2247,6 +2298,13 @@ async function registerV2SessionHooks(
           messageID?: unknown
           prompt?: { text?: unknown; files?: unknown; skills?: unknown }
         } | null
+        if (typeof admission?.sessionID === 'string') {
+          reviewDue.newRequest(admission.sessionID)
+          uncheckedChange.newRequest(admission.sessionID)
+          if (typeof admission.prompt?.text === 'string') {
+            briefContext.newRequest(admission.sessionID, admission.prompt.text)
+          }
+        }
         const prompt = admission?.prompt
         if (!prompt || typeof prompt.text !== 'string') return
         if (!prompt.text.includes('<!-- pantheon-visual-context -->')) {
@@ -2657,9 +2715,6 @@ interface V2ToolExecuteBeforeEvent {
  * `parentID` is denied". Both are proved in
  * tests/pantheon/plugin-contract.test.ts and
  * tests/pantheon/delegation-policy.test.ts.
- *
- * The Zeus read guard is a SEPARATE call in the same `execute.before` handler
- * (issue #264), fed from the same event `agent`; it is not part of this guard.
  */
 const v2EnforcementGuard = createEnforcementGuard({
   getReadOnlySessions: () => readOnlyRegistry.sessionIDs(),
@@ -2810,12 +2865,6 @@ async function registerV2ToolHooks(
     onUnkeyed: appendV2HookLog,
   })
 
-  // Symlink resolution for the Zeus read guard (#272). The predicate is pure,
-  // so the filesystem work happens at this call site, rooted at the project
-  // directory the host reports. Same mechanism as V1's (src/plugin.ts) so the
-  // two registration paths stay consistent.
-  const resolveGuardPath = createGuardPathResolver(host.location?.directory || process.cwd())
-
   const roleEditGate = createEditPermissionGate(
     typeof host.permission?.assert === 'function'
       ? host.permission.assert.bind(host.permission)
@@ -2850,27 +2899,44 @@ async function registerV2ToolHooks(
         // and no session→agent map. A non-read-only (or absent) agent revokes the
         // registration, which also covers an in-session agent switch.
         syncReadOnlySession(readOnlyRegistry, input.sessionID, agent)
-        // Zeus read guard (issue #264). V1 wires this from its `chat.params`
-        // session→agent map (`src/plugin.ts`); V2 has no such map because the
-        // host puts the active agent on THIS event, so the guard is fed from
-        // the event's `agent` field — the same identity the read-only
-        // registry above already trusts.
-        //
-        // Fail-closed on casing: `zeusReadGuard` compares the agent with an
-        // exact `!== 'zeus'`, so a host that reports `Zeus` would silently
-        // disable the guard. Normalizing through the shared
-        // `normalizeDelegationAgent` keeps the comparison meaningful without
-        // changing the predicate V1 uses.
-        //
-        // Runs BEFORE the read-only guard, matching V1's chain order. Both
-        // throw to deny; neither is inside the scanner's try/catch, so a
-        // denial keeps propagating to the host. The resolver is V1's too:
-        // every TARGET path is also checked in its SYMLINK-RESOLVED form
-        // (#272), and a resolution failure denies.
-        zeusReadGuard(input.tool, output.args, normalizeDelegationAgent(agent), resolveGuardPath)
         // Deliberately OUTSIDE the try/catch below: a read-only denial must keep
         // propagating to the host, not be swallowed as a scanner failure.
         await v2EnforcementGuard(input, output)
+        if (
+          normalizeDelegationAgent(agent) === 'zeus' &&
+          (input.tool === 'shell' ||
+            input.tool === 'edit' ||
+            input.tool === 'write' ||
+            input.tool === 'hashline_edit' ||
+            input.tool === 'ast_rewrite')
+        ) {
+          await reviewDue
+            .ownChange(input.sessionID, activeHostWorkspaceDir ?? process.cwd())
+            .catch(() => {})
+        }
+        if (input.tool === 'subagent' || input.tool === 'task') {
+          const call = (output.args ?? {}) as {
+            agent?: unknown
+            subagent_type?: unknown
+            sessionID?: unknown
+            prompt?: unknown
+          }
+          const target = normalizeDelegationAgent(call.agent ?? call.subagent_type) ?? ''
+          // A made-up id ("ses") fails the call, and models repeat it. A new child does the work.
+          if (typeof call.sessionID === 'string' && !/^ses_\w{8,}$/.test(call.sessionID)) {
+            delete call.sessionID
+          }
+          const diff = await reviewDue
+            .delegated(input.sessionID, target, activeHostWorkspaceDir ?? process.cwd())
+            .catch(() => undefined)
+          if (typeof call.prompt === 'string') {
+            const request =
+              typeof call.sessionID === 'string' && call.sessionID !== ''
+                ? undefined
+                : briefContext.forWorker(input.sessionID, target, call.prompt)
+            call.prompt = [call.prompt, request, diff].filter(Boolean).join('\n\n')
+          }
+        }
         // Non-interactive Gate 1 protection: OpenCode cancels `question` with
         // "Continue without an answer", which lets headless runs silently treat
         // unanswered gates as approved. Fail fast instead.
@@ -3137,6 +3203,7 @@ async function registerV2ToolHooks(
     const v2ExecuteAfter = createV2ExecuteAfter({
       sandbox: resolveV2SandboxConfig(context.options),
       readTags: resolveReadTagsMode(context.options),
+      lean: (context.options as { lean_results?: unknown } | undefined)?.lean_results !== false,
       cwd: () => activeHostWorkspaceDir ?? process.cwd(),
     })
     const afterReg = await toolCtx.hook('execute.after', async (event: unknown) => {
@@ -3167,6 +3234,22 @@ async function registerV2ToolHooks(
           // The minter is best-effort; a parse failure just means no approval (fail-closed).
         }
         observeShellResult(event)
+        const work = (event ?? {}) as {
+          agent?: unknown
+          status?: unknown
+          tool?: unknown
+          input?: { path?: unknown; filePath?: unknown }
+        }
+        if (typeof afterSession === 'string' && work.status === 'completed') {
+          if (work.tool === 'shell') uncheckedChange.ran(afterSession)
+          else if (
+            normalizeDelegationAgent(work.agent) === 'zeus' &&
+            (work.tool === 'edit' || work.tool === 'write' || work.tool === 'hashline_edit')
+          ) {
+            const target = work.input?.path ?? work.input?.filePath
+            uncheckedChange.edited(afterSession, typeof target === 'string' ? target : '')
+          }
+        }
         await v2ExecuteAfter(event)
         const finished = (event ?? {}) as { id?: unknown; sessionID?: unknown }
         if (typeof finished.id === 'string' && typeof finished.sessionID === 'string') {

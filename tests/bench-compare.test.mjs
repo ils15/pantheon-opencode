@@ -7,6 +7,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { parseCompareArgs, planRuns, usageOf } from '../bench/bin/compare.mjs'
 import { COMPARE_TASKS } from '../bench/fixtures/compare-tasks.mjs'
+import { LARGE_TASKS } from '../bench/fixtures/compare-tasks-large.mjs'
 
 const write = (dir, files) => {
   for (const [file, text] of Object.entries(files)) {
@@ -15,14 +16,20 @@ const write = (dir, files) => {
   }
 }
 
-for (const task of COMPARE_TASKS) {
+for (const task of [...COMPARE_TASKS, ...LARGE_TASKS]) {
   test(`compare task "${task.id}": its check fails before the work and passes after it`, async (t) => {
-    const dir = mkdtempSync(join(tmpdir(), 'compare-task-'))
-    t.after(() => rmSync(dir, { recursive: true, force: true }))
-    write(dir, task.files)
-    await assert.rejects(async () => task.check(dir), 'the untouched repository must not pass')
-    write(dir, task.solution)
-    await task.check(dir)
+    const copy = (files) => {
+      const dir = mkdtempSync(join(tmpdir(), 'compare-task-'))
+      t.after(() => rmSync(dir, { recursive: true, force: true }))
+      write(dir, files)
+      return dir
+    }
+    const untouched = copy(task.files)
+    await assert.rejects(
+      async () => task.check(untouched),
+      'the untouched repository must not pass',
+    )
+    await task.check(copy({ ...task.files, ...task.solution }))
   })
 }
 
@@ -56,6 +63,10 @@ test('compare gives every arm every task and does not always start with the same
   const runs = planRuns({ arms, rounds: 2, tasks: null })
   assert.equal(runs.length, COMPARE_TASKS.length * 3 * 2)
   assert.equal(new Set(runs.map((r) => `${r.task.id}/${r.arm.name}/${r.round}`)).size, runs.length)
+  assert.equal(
+    planRuns({ arms, rounds: 1, tasks: null, set: 'large' }).length,
+    LARGE_TASKS.length * 3,
+  )
   assert.equal(new Set(runs.filter((_, i) => i % 3 === 0).map((r) => r.arm.name)).size, 3)
 })
 
@@ -63,9 +74,9 @@ test('compare counts the children of a session and takes the dearer price', () =
   const file = join(mkdtempSync(join(tmpdir(), 'compare-db-')), 'opencode.db')
   const db = new DatabaseSync(file)
   db.exec(
-    'CREATE TABLE session_v2 (id TEXT, parent_id TEXT, cost REAL, tokens_input INT, tokens_output INT, tokens_reasoning INT, tokens_cache_read INT, tokens_cache_write INT)',
+    'CREATE TABLE session_v2 (id TEXT, parent_id TEXT, agent TEXT, cost REAL, tokens_input INT, tokens_output INT, tokens_reasoning INT, tokens_cache_read INT, tokens_cache_write INT)',
   )
-  const add = db.prepare('INSERT INTO session_v2 VALUES (?, ?, ?, 1000, 100, 0, 5000, 0)')
+  const add = db.prepare("INSERT INTO session_v2 VALUES (?, ?, 'themis', ?, 1000, 100, 0, 5000, 0)")
   add.run('root', null, 0.1)
   add.run('child', 'root', 0.2)
   add.run('grandchild', 'child', 0.3)

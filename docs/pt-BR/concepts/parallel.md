@@ -33,10 +33,10 @@ Um *branch* sem revisão aprovada não entra, a menos que você peça.
 
 ## Quando não dividir
 
-Dividir custa: cada agente começa do zero e lê parte do projeto de novo. Fica mais barato e mais seguro com um agente só quando:
+Dividir custa: cada agente começa do zero e lê parte do projeto de novo. `@zeus` faz sozinho quando:
 
 - as partes mexem nos mesmos arquivos;
 - uma parte depende do que a outra decidir;
-- o trabalho todo é pequeno.
+- são menos de três partes, ou elas são pequenas.
 
 Para mandar um objetivo inteiro para uma equipe, use [`/pantheon-teamwork`](../guides/teamwork.md).

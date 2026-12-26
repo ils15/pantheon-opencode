@@ -2,13 +2,15 @@
 
 Each agent has one role and one limit. The limit is a rule in OpenCode: it refuses the action and does not even show the tool to the agent.
 
-## Who coordinates
+## Who takes your request
 
-**`@zeus`** takes your requests, picks who does each one and shows you the result. It writes no code and runs no commands. It only saves plans and notes in `.pantheon/`.
+**`@zeus`** takes your requests and does the work: it reads the code, changes it, runs the tests and shows you the result. It calls another agent only for what that agent adds: independent parts done at the same time, a plan for something large, or a review of a risky change.
 
 **`@athena`** plans. It reads the project and returns steps, risks and how to check each one. It writes nothing.
 
-## Who builds
+## Who builds a part
+
+`@zeus` calls these three when a job has independent parts, or you call one yourself.
 
 **`@brontes`** handles servers, APIs, scripts and infrastructure, in TypeScript, Python, Go, Rust or Java.
 

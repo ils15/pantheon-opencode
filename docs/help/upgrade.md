@@ -20,7 +20,8 @@ Your plans, memory and settings stay as they are.
 | `/pantheon-focus`, `/focus` | OpenCode's `/goal <goal>` |
 | `/pantheon-model` | `/pantheon-settings` → **Models** |
 | "Swarm" | **Team**. Old messages still open. |
-| `@zeus` or `@iris` editing your code | Refused. Ask `@brontes`, or [allow it](../concepts/limits.md). |
+| `@zeus` only handing out work | It now does the work, so it edits files and runs commands. To hold it back, [write a rule](../concepts/limits.md). |
+| `@iris` or `@themis` editing your code | Refused. Ask `@zeus`, or [allow it](../concepts/limits.md). |
 | Marking a step as done without proof | Refused. See [Steps and proof](../concepts/steps.md). |
 | Several agents asking at once | Only the one you talk to asks. |
 | Risk Filter (J1) and its variables | OpenCode's `permissions`. See [Limits](../concepts/limits.md). |

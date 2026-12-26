@@ -6,7 +6,7 @@ Pantheon always blocks some things, asks about others and does the rest alone. T
 
 | What | Detail |
 |---|---|
-| Edits by those who do not build | `@zeus`, `@athena`, `@apollo`, `@themis` and `@iris` do not edit your code, not even through the terminal. |
+| Edits by those who do not build | `@athena`, `@apollo`, `@themis` and `@iris` do not edit your code, not even through the terminal. |
 | Two agents in the same file | A worker that edits outside its own files is refused. |
 | More than four at once | The fifth waits, and the dashboard says for whom. |
 | A subagent calling a subagent | Only the one who talks to you hands out work. |
@@ -48,6 +48,6 @@ In the dashboard, `p` pauses: no new agent starts, and the ones working finish t
 
 ## What is not a guarantee
 
-- **The review by `@themis` depends on `@zeus` calling it.** Nothing forces that. If it matters, ask for it.
+- **The review by `@themis` is a notice, not a lock.** Pantheon tells `@zeus` when a change needs one, and `@zeus` can still finish without it. If it matters, ask for it.
 - **The limits protect against mistakes, not attacks.** Another program on your computer can change the same files.
 - **Your `permissions` win.** If you allow `edit` for `@themis`, it edits.

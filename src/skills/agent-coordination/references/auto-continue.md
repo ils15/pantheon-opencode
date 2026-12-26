@@ -90,7 +90,7 @@ placeholder.
 
 | Action / trigger | Reference |
 |---|---|
-| A delegation times out, you need a cooldown template or the tracking-table format, or you are about to checkpoint | [auto-continue-details.md](auto-continue-details.md) |
+| A delegation times out, you need a cooldown template, or you are about to checkpoint | [auto-continue-details.md](auto-continue-details.md) |
 
 A missing reference interrupts the action — read nothing in its place, never improvise from memory.
 
@@ -98,8 +98,6 @@ A missing reference interrupts the action — read nothing in its place, never i
 
 ## Details under demand
 
-The cooldown templates, timeout/retry enforcement (the single authority is
-`src/instructions/zeus-timeout-retry.instructions.md` — force-fed via AGENTS.md),
-tracking-table format, worked examples and the checkpoint rules live in
+The cooldown templates, what to do when an agent goes silent, worked examples and the checkpoint rules live in
 `auto-continue-details.md` — read it ONLY when a delegation times out,
 you need a cooldown template, or you are about to checkpoint.

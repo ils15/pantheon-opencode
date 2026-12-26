@@ -3,7 +3,7 @@
 These are the numbers we have, how each one was obtained and what it does not prove.
 
 > [!IMPORTANT]
-> The first three count **tokens sent**, with a simulated model that always answers the same. They do not measure the quality of the code, the time or your bill. The [last one](#compare-with-real-models) uses a real model.
+> The first three count **tokens sent**, with a simulated model that always answers the same. They do not measure the quality of the code, the time or your bill. The [last ones](#the-same-jobs-with-a-real-model) use a real model.
 
 ## Reading four whole files
 
@@ -33,16 +33,16 @@ The size of the first message, before your request: instructions plus tools. Ope
 
 | Agent | 2.12 | 2.13 | Change |
 |---|---:|---:|---:|
-| `@zeus` | 13,232 | 12,332 | −7% |
-| `@athena` | 10,283 | 6,832 | −34% |
-| `@apollo` | 7,874 | 3,884 | −51% |
-| `@brontes` | 10,368 | 7,864 | −24% |
-| `@aphrodite` | 9,611 | 7,664 | −20% |
-| `@demeter` | 8,991 | 6,153 | −32% |
-| `@themis` | 10,636 | 7,022 | −34% |
-| `@iris` | 8,310 | 5,324 | −36% |
+| `@zeus` | 13,232 | 7,877 | −40% |
+| `@athena` | 10,283 | 4,375 | −57% |
+| `@apollo` | 7,874 | 3,368 | −57% |
+| `@brontes` | 10,368 | 5,391 | −48% |
+| `@aphrodite` | 9,611 | 5,881 | −39% |
+| `@demeter` | 8,991 | 4,790 | −47% |
+| `@themis` | 10,636 | 4,118 | −61% |
+| `@iris` | 8,310 | 4,699 | −43% |
 
-The cost of having a coordinator is here: talking to `@zeus` starts with about twice what OpenCode sends alone. That is why, for a small job, it is worth [calling the agent directly](../guides/small-change.md).
+Talking to `@zeus` starts with 24% more than OpenCode sends alone. In 2.12 it was twice as much.
 
 ## Repeat the measurement
 
@@ -55,18 +55,39 @@ node bench/bin/context-cost.mjs --bin "$(which opencode)"
 
 It opens a real OpenCode in a temporary folder, with a fake model. It costs nothing and touches none of your files.
 
-## Compare with real models
+## The same jobs with a real model
 
-The same repository has a comparison of ten small tasks, with the team and with a single agent. It runs the result of each one to know whether it is right, and says the cost per correct task.
+In 2.13, `@zeus` started doing the work instead of handing all of it out, with `@themis` reviewing what is risky. To know whether that is better, we wrote twelve jobs that nobody had used while adjusting the agents, in Python, Go, TypeScript, Ruby, PHP, SQL, bash and HTML. Each result is run to know whether it is right.
 
-With DeepSeek V4.1 Flash, five runs of each task:
+With DeepSeek V4.1 Flash, three runs of each job:
+
+| | Correct | Cost per correct job | Mean time |
+|---|---:|---:|---:|
+| Before: `@zeus` only hands out work | 35 of 37 | US$ 0.0191 | 132 s |
+| **Now: `@zeus` does it, `@themis` reviews** | 35 of 37 | US$ 0.0123 | 99 s |
+| With [`review: "self"`](../guides/review.md#choose-who-reviews): `@zeus` reads it again | 35 of 37 | US$ 0.0115 | 91 s |
+| One agent, without Pantheon | 33 of 36 | US$ 0.0111 | 80 s |
+
+**The same number right, for 36% less.** Repeating the test, the saving should fall between 20% and 50%. `@themis` reviewed all 7 runs that needed it, against 2 of 7 before.
+
+What this does not show:
+
+- **That it gets more right.** Almost everyone got almost everything right, so the test measures cost.
+- **That it is cheaper than one agent.** It is not: it costs about 10% more.
+- **That it is faster.** The mean fell 25%, but the times vary so much that it may be chance.
+- **That the review finds more.** Two readers looked at 42 changes without knowing whose they were. The ones `@themis` reviewed did not have fewer serious defects than the ones `@zeus` read again. It was the same model in both roles.
+- **Large jobs or other models.** No project had more than 32 files, none took hours, and it was one cheap model.
+
+## The earlier test
+
+Before the change, ten small tasks, five runs of each, on the same model:
 
 | | Correct | Cost per correct task | Mean time |
 |---|---:|---:|---:|
 | One agent, without Pantheon | 45 of 50 | US$ 0.0024 | 16 s |
-| The team, starting at `@zeus` | 45 of 50 | US$ 0.0071 | 42 s |
+| The team, when `@zeus` only handed out work | 45 of 50 | US$ 0.0071 | 42 s |
 
-**On small tasks, the team got the same number right and cost about three times as much.** For them, [call the agent directly](../guides/small-change.md). The test has no large job, which is what the team is for, so it does not say whether the team pays off there. It is one cheap model, and five runs per task do not show small differences. [The details](../reference/performance.md).
+The team got the same number right and cost about three times as much. That is why `@zeus` now does the work itself. [The details](../reference/performance.md).
 
 To repeat it:
 
@@ -77,4 +98,4 @@ node bench/bin/compare.mjs --model <provider/model> --max-usd 10 --plan
 > [!WARNING]
 > With `--plan`, it only lists what it would do. Without it, it **makes paid calls** on your account, up to the ceiling in `--max-usd`.
 
-*Measured on December 25 and 26, 2026, on OpenCode 2.6.7. In the token tables, one token was counted as four characters.*
+*Measured on December 25 and 26, 2026, on OpenCode 2.6.7. In the token tables, one token was counted as four characters. The first two tables are from before the last cut in the agents' text, so today's numbers are a little lower.*

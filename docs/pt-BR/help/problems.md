@@ -21,7 +21,7 @@ Sua linha pode estar presa a uma versão, como `pantheon-opencode@2.12.0`. Troqu
 
 É um destes casos:
 
-- **Não é o papel dele.** `@zeus`, `@athena`, `@apollo`, `@themis` e `@iris` não editam seu código. Peça a `@brontes`, `@aphrodite` ou `@demeter`.
+- **Não é o papel dele.** `@athena`, `@apollo`, `@themis` e `@iris` não editam seu código. Peça a `@zeus`, `@brontes`, `@aphrodite` ou `@demeter`.
 - **O arquivo é de outro agente.** A mensagem diz de quem. Espere ele terminar.
 - **Uma regra sua nega.** Olhe `permissions` no `opencode.json`.
 

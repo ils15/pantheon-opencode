@@ -6,7 +6,6 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -1545,7 +1544,7 @@ async function main(): Promise<void> {
   })
 
   test('rejected transform does not prevent later session hook registrations', () => {
-    assert.deepEqual(case4Hooks, ['context', 'prompt', 'compaction'])
+    assert.deepEqual(case4Hooks, ['context', 'experimental.idle', 'prompt', 'compaction'])
   })
 
   test('one rejected hook registration leaves later hooks and permission setup active', async () => {
@@ -1585,6 +1584,7 @@ async function main(): Promise<void> {
     assert.deepEqual(hookAttempts, [
       'permission:evaluate',
       'session:context',
+      'session:experimental.idle',
       'session:prompt',
       'tool:execute.before',
       'tool:execute.after',
@@ -3011,7 +3011,9 @@ async function main(): Promise<void> {
       }
     }
     assert.match((await run('brontes', 'sudo rm -rf /')) ?? '', /destructive/)
-    assert.match((await run('zeus', 'ls')) ?? '', /not permitted|READ-ONLY/)
+    assert.match((await run('athena', 'ls')) ?? '', /not permitted|READ-ONLY/)
+    assert.equal(await run('zeus', 'ls'), null)
+    assert.match((await run('zeus', 'sudo rm -rf /')) ?? '', /destructive/)
     assert.equal(await run('brontes', 'ls'), null)
   })
 
@@ -3059,285 +3061,6 @@ async function main(): Promise<void> {
       denial = err instanceof Error ? err.message : String(err)
     }
     assert.match(denial ?? '', /READ-ONLY/)
-  })
-
-  // ─── Zeus Read Guard (issue #264, integration) ───────────────────────
-  //
-  // Same discipline as the read-only section above: the handler is the one
-  // `plugin.setup` registered, driven with the host's event shape. V1 wires
-  // `zeusReadGuard` from its `chat.params` session→agent map; V2 had no call
-  // site at all, so on a V2-only install Zeus could read `src/` directly while
-  // docs/PERMISSIONS-QUALITY-DELEGATION.md claimed the guard blocks it.
-  // Deleting the call from src/plugin.ts must drop THESE tests.
-
-  console.log('\n🚫 Zeus Read Guard Tests')
-
-  /** Drive the registered handler and return the denial message, if any. */
-  async function readGuardDenial(
-    before: (event: unknown) => void | Promise<void>,
-    event: { tool: string; agent: string; input: Record<string, unknown> },
-  ): Promise<string | null> {
-    try {
-      await before({
-        tool: event.tool,
-        sessionID: 'ses_v2_read_guard',
-        agent: event.agent,
-        messageID: 'msg_read_guard',
-        id: 'call_read_guard',
-        input: event.input,
-      })
-      return null
-    } catch (err: unknown) {
-      return err instanceof Error ? err.message : String(err)
-    }
-  }
-
-  test('Zeus is DENIED a `read` of src/ through the V2 registration path', async () => {
-    const denial = await readGuardDenial(apolloCaptured.before as (e: unknown) => Promise<void>, {
-      tool: 'read',
-      agent: 'zeus',
-      input: { filePath: 'src/plugin.ts' },
-    })
-    assert.ok(denial !== null, 'Zeus must not read source directly on V2 — delegate to @apollo')
-    assert.match(denial, /Zeus cannot read src\/plugin\.ts — delegate to @apollo/)
-  })
-
-  test('Zeus is DENIED `glob` and `grep` of tests/ and scripts/', async () => {
-    for (const [tool, input] of [
-      ['glob', { pattern: 'tests/pantheon/*.test.ts' }],
-      ['grep', { pattern: 'scripts/hooks/scan-secrets.sh' }],
-    ] as const) {
-      const denial = await readGuardDenial(apolloCaptured.before as (e: unknown) => Promise<void>, {
-        tool,
-        agent: 'zeus',
-        input,
-      })
-      assert.ok(denial !== null, `Zeus must not ${tool} over source, tests or scripts`)
-      assert.match(denial, /delegate to @apollo/)
-    }
-  })
-
-  test('the read guard exempts the paths Zeus legitimately reads', async () => {
-    for (const input of [
-      { filePath: 'README.md' },
-      { filePath: 'docs/PERMISSIONS-QUALITY-DELEGATION.md' },
-      { filePath: '.pantheon/routing.yml' },
-      { filePath: '.pantheon/memory-bank/memories/notes.md' },
-    ]) {
-      const denial = await readGuardDenial(apolloCaptured.before as (e: unknown) => Promise<void>, {
-        tool: 'read',
-        agent: 'zeus',
-        input,
-      })
-      assert.equal(denial, null, `Zeus must keep reading ${JSON.stringify(input)}`)
-    }
-  })
-
-  test('the read guard is scoped to Zeus, not a blanket block on reads', async () => {
-    for (const agent of ['apollo', 'demeter', 'brontes', 'iris']) {
-      const denial = await readGuardDenial(apolloCaptured.before as (e: unknown) => Promise<void>, {
-        tool: 'read',
-        agent,
-        input: { filePath: 'src/plugin.ts' },
-      })
-      assert.equal(denial, null, `${agent} must keep reading source directly`)
-    }
-  })
-
-  test('Zeus grep requires an explicit path and rejects all include filters at V2 registration', async () => {
-    const before = apolloCaptured.before as (e: unknown) => Promise<void>
-    for (const input of [
-      { pattern: 'secret' },
-      { path: '', pattern: 'secret' },
-      { path: '..', pattern: 'secret' },
-      { path: 'docs/PLAN.md', pattern: 'secret', include: 'plugin.ts' },
-    ]) {
-      const denial = await readGuardDenial(before, {
-        tool: 'grep',
-        agent: 'zeus',
-        input,
-      })
-      assert.ok(denial !== null, `V2 must deny Zeus grep ${JSON.stringify(input)}`)
-      assert.match(denial, /delegate to @apollo/)
-    }
-
-    assert.equal(
-      await readGuardDenial(before, {
-        tool: 'grep',
-        agent: 'brontes',
-        input: { pattern: 'secret' },
-      }),
-      null,
-      'non-Zeus grep without a path remains unchanged',
-    )
-  })
-
-  test('the read guard denies a case-varied Zeus identity (fail-closed on casing)', async () => {
-    const denial = await readGuardDenial(apolloCaptured.before as (e: unknown) => Promise<void>, {
-      tool: 'read',
-      agent: 'Zeus',
-      input: { filePath: 'src/plugin.ts' },
-    })
-    assert.ok(denial !== null, 'a `Zeus` agent id must not slip past the exact-match predicate')
-    assert.match(denial, /delegate to @apollo/)
-  })
-
-  // ─── Zeus Read Guard: symlink escapes (#272, integration) ────────────
-  //
-  // The guard matched the path STRING, so `docs/link → ../src` reached a denied
-  // root after `realpath` and still passed, while `pantheon_bounded_read`
-  // refused the same path. The fix resolves at the CALL SITE (the predicate
-  // stays pure), which is why these drive the registered handler with a
-  // project root that contains REAL symlinks — deleting the resolver argument
-  // from src/plugin.ts must drop THESE tests.
-
-  console.log('\n🔗 Zeus Read Guard Symlink Tests (#272)')
-
-  const guardSymlinkRoot = mkdtempSync(join(tmpdir(), 'pantheon-guard-symlink-'))
-  mkdirSync(join(guardSymlinkRoot, 'src'), { recursive: true })
-  mkdirSync(join(guardSymlinkRoot, 'src', '.pantheon'), { recursive: true })
-  mkdirSync(join(guardSymlinkRoot, '.pantheon'), { recursive: true })
-  mkdirSync(join(guardSymlinkRoot, 'memories'), { recursive: true })
-  mkdirSync(join(guardSymlinkRoot, 'docs'), { recursive: true })
-  writeFileSync(join(guardSymlinkRoot, 'src', 'plugin.ts'), 'export const x = 1\n')
-  writeFileSync(join(guardSymlinkRoot, 'src', '.pantheon', 'secret.ts'), 'secret\n')
-  writeFileSync(join(guardSymlinkRoot, '.pantheon', 'routing.yml'), 'routing: true\n')
-  writeFileSync(join(guardSymlinkRoot, 'memories', 'notes.md'), '# notes\n')
-  writeFileSync(join(guardSymlinkRoot, 'docs', 'PLAN.md'), '# plan\n')
-  symlinkSync('plugin.ts', join(guardSymlinkRoot, 'src', 'readme.md'))
-  symlinkSync('../src', join(guardSymlinkRoot, 'docs', 'link'))
-  symlinkSync('../src/.pantheon/secret.ts', join(guardSymlinkRoot, 'docs', 'alias'))
-  symlinkSync('../src/missing.ts', join(guardSymlinkRoot, 'docs', 'broken'))
-  symlinkSync('.', join(guardSymlinkRoot, 'docs', 'self'))
-  symlinkSync('loop', join(guardSymlinkRoot, 'docs', 'loop'))
-  const symlinkCaptured = await setupCapturingToolHooks({
-    location: { directory: guardSymlinkRoot },
-  })
-
-  test('V2 path: Zeus is DENIED read/glob/grep through a link into src/', async () => {
-    const before = symlinkCaptured.before as (e: unknown) => void | Promise<void>
-    for (const [tool, input] of [
-      ['read', { filePath: 'docs/link/plugin.ts' }],
-      ['read', { filePath: 'src/readme.md' }],
-      ['glob', { pattern: 'docs/link/**/*.ts' }],
-      ['grep', { path: 'docs/link', pattern: 'TODO' }],
-      ['read', { filePath: 'src/.pantheon/secret.ts' }],
-      ['read', { filePath: 'docs/alias' }],
-      ['grep', { path: 'docs/alias', pattern: 'secret' }],
-      ['glob', { path: 'docs/alias', pattern: 'docs/PLAN.md' }],
-    ] as const) {
-      const denial = await readGuardDenial(before, { tool, agent: 'zeus', input })
-      assert.ok(denial !== null, `Zeus must not ${tool} through docs/link — delegate to @apollo`)
-      assert.match(denial, /delegate to @apollo/)
-    }
-  })
-
-  test('V2 registered grep: only exact project docs files work for Zeus', async () => {
-    const before = symlinkCaptured.before as (e: unknown) => void | Promise<void>
-    for (const path of ['..', '.', '/', process.cwd(), 'docs/link']) {
-      const denial = await readGuardDenial(before, {
-        tool: 'grep',
-        agent: 'zeus',
-        input: { path, pattern: 'secret' },
-      })
-      assert.ok(denial !== null, `Zeus grep path ${path} must be denied`)
-      assert.match(denial, /delegate to @apollo/)
-    }
-
-    assert.equal(
-      await readGuardDenial(before, {
-        tool: 'grep',
-        agent: 'zeus',
-        input: { path: 'docs/PLAN.md', pattern: 'secret' },
-      }),
-      null,
-      'an exact docs file remains searchable',
-    )
-    assert.equal(
-      await readGuardDenial(before, {
-        tool: 'grep',
-        agent: 'brontes',
-        input: { path: '..', pattern: 'secret' },
-      }),
-      null,
-      'non-Zeus grep paths remain unaffected',
-    )
-  })
-
-  test('V2 path: Zeus fails closed on wildcard traversal globs but allows exact docs paths', async () => {
-    const before = symlinkCaptured.before as (e: unknown) => void | Promise<void>
-    for (const pattern of ['**/*.ts', '*/*/*.ts', 'docs/*/**/*.ts']) {
-      const denial = await readGuardDenial(before, {
-        tool: 'glob',
-        agent: 'zeus',
-        input: { pattern },
-      })
-      assert.ok(denial !== null, `wildcard glob ${pattern} must be denied`)
-      assert.match(denial, /delegate to @apollo/)
-    }
-    for (const input of [
-      { filePath: '.pantheon/routing.yml' },
-      { filePath: 'memories/notes.md' },
-    ]) {
-      assert.equal(
-        await readGuardDenial(before, { tool: 'read', agent: 'zeus', input }),
-        null,
-        `root exception ${JSON.stringify(input)} stays readable`,
-      )
-    }
-    assert.equal(
-      await readGuardDenial(before, {
-        tool: 'glob',
-        agent: 'zeus',
-        input: { pattern: 'docs/PLAN.md' },
-      }),
-      null,
-    )
-  })
-
-  test('V2 path: missing targets, a dangling symlink, and a symlink loop are denied', async () => {
-    const before = symlinkCaptured.before as (e: unknown) => void | Promise<void>
-    for (const input of [
-      { filePath: 'docs/link/missing/nested.ts' },
-      { filePath: 'docs/broken' },
-      { filePath: 'src/not-present.ts' },
-      { filePath: 'docs/loop/x.ts' },
-    ]) {
-      const denial = await readGuardDenial(before, { tool: 'read', agent: 'zeus', input })
-      assert.ok(denial !== null, `${JSON.stringify(input)} must be denied`)
-      assert.match(denial, /delegate to @apollo/)
-    }
-  })
-
-  test('V2 path: a link to an ALLOWED root stays readable and non-Zeus is unaffected', async () => {
-    const before = symlinkCaptured.before as (e: unknown) => void | Promise<void>
-    assert.equal(
-      await readGuardDenial(before, {
-        tool: 'read',
-        agent: 'zeus',
-        input: { filePath: 'docs/self/PLAN.md' },
-      }),
-      null,
-      'a link into docs/ is not a blanket deny',
-    )
-    assert.equal(
-      await readGuardDenial(before, {
-        tool: 'read',
-        agent: 'brontes',
-        input: { filePath: 'docs/link/plugin.ts' },
-      }),
-      null,
-      'non-Zeus agents are unaffected',
-    )
-    assert.equal(
-      await readGuardDenial(before, {
-        tool: 'glob',
-        agent: 'zeus',
-        input: { pattern: 'docs/PLAN.md' },
-      }),
-      null,
-      'ordinary docs globbing is not blanket-denied',
-    )
   })
 
   // ─── V1 parity on V2 (#266) ──────────────────────────────────────────
@@ -4891,10 +4614,6 @@ async function main(): Promise<void> {
 
   if (previousNonInteractiveFlag === undefined) delete process.env.PANTHEON_NON_INTERACTIVE
   else process.env.PANTHEON_NON_INTERACTIVE = previousNonInteractiveFlag
-
-  // The #272 fixture created real symlinks; remove the tree once the tests
-  // that read it have run.
-  rmSync(guardSymlinkRoot, { recursive: true, force: true })
 
   console.log(`\n📊 Results: ${passed} passed, ${failed} failed`)
   console.log(`📋 Unsupported features: ${V2_UNSUPPORTED_FEATURES.join(', ')}`)

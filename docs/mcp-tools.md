@@ -178,8 +178,8 @@ with bash, `.py` with python3 and anything else with Node.
 
 These are exact `mcp_tools.pantheon-code-mode` frontmatter grants, not a bash
 permission: `iris` allows only the scoped commands `git *` and `gh *` while holding
-`edit: deny` and `execute_code_script`. Zeus has no code-mode grant; its prompt
-records that `execute_code_script` was removed and that execution is delegated.
+`edit: deny` and `execute_code_script`. Zeus has no code-mode grant: it runs
+commands in the host's `shell`.
 
 **Use cases by agent** (illustrative, not exhaustive):
 | Agent | Typical scripts |

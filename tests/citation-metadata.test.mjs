@@ -42,7 +42,7 @@ test('every surface that states the agent count states the roster count', () => 
     agentCount(zenodo.description, /(\d+) canonical agents (?:plus|\+) on-demand/, '.zenodo.json'),
     rosterCount,
   )
-  assert.equal(agentCount(readme, /with (\d+) specialized agents/, 'README.md'), rosterCount)
+  assert.equal(agentCount(readme, /with (\d+) agents/, 'README.md'), rosterCount)
   assert.equal(
     agentCount(cffValue(citation, 'abstract'), /(\d+) canonical agents/, 'CITATION.cff abstract'),
     rosterCount,

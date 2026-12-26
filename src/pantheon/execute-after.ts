@@ -45,6 +45,7 @@ import {
 } from './context-sandbox.ts'
 import { type PostEditLintOptions, runPostEditLint } from './edit-guardrails.ts'
 import { createReadEnhancer } from './hashline/read-enhancer.ts'
+import { leanShellOutput } from './lean-results.ts'
 import { type PostEditDiagnosticsOptions, runPostEditDiagnostics } from './lsp-diagnostics.ts'
 import {
   createTaskResultGuard,
@@ -94,6 +95,8 @@ export interface V2ExecuteAfterOptions {
   sandbox?: ContextSandboxConfig
   /** When `read` results carry hashline tags. Defaults to `auto`. */
   readTags?: ReadTagsMode
+  /** Colors, progress and passing tests stay out of command results. On unless `false`. */
+  lean?: boolean
   /** Active workspace root used to resolve relative edited paths. */
   cwd?: string | (() => string | undefined)
   /** Configure or disable per-edit diff-scoped lint diagnostics. */
@@ -348,6 +351,9 @@ export function createV2ExecuteAfter(
 
       await taskResultGuard(input, output)
       await sandbox(input, output)
+      if (options.lean !== false && (tool === 'shell' || tool === 'bash')) {
+        output.output = leanShellOutput(output.output)
+      }
       if (readTags === 'always' || (readTags === 'auto' && taggedSessions.has(sessionID))) {
         await readEnhancer(input, output)
       }

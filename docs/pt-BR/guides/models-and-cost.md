@@ -27,9 +27,10 @@ Os nomes acima são exemplos. `opencode models` lista os de verdade.
 
 | Agente | Sugestão |
 |---|---|
-| `@zeus`, `@athena` | Um modelo forte. Uma decisão ruim aqui estraga tudo o que vem depois. |
+| `@zeus` | Um bom modelo de código: ele faz a maior parte do trabalho, e é aqui que fica quase todo o uso. |
+| `@athena` | Um modelo forte. Um plano ruim estraga tudo o que vem depois. |
 | `@themis` | Um modelo **diferente** do que escreve. O mesmo modelo tende a repetir o mesmo erro. |
-| `@brontes`, `@aphrodite`, `@demeter` | Um bom modelo de código. É aqui que fica a maior parte do uso. |
+| `@brontes`, `@aphrodite`, `@demeter` | Um bom modelo de código. Entram nas partes em paralelo ou quando você chama. |
 | `@apollo`, `@iris` | Um barato. Buscar e escrever commits pedem pouco. |
 
 São sugestões, não medições.
@@ -76,7 +77,7 @@ Se o provedor cair ou sua cota acabar, o Pantheon pode seguir com outro modelo. 
 
 ## Gaste menos
 
-- Para um trabalho pequeno, chame o agente direto em vez de `@zeus`.
+- Peça a `@zeus` e deixe ele escolher. Ele trabalha sozinho, a menos que outro agente acrescente algo.
 - Comece uma conversa nova para um assunto novo. A antiga é enviada de novo a cada mensagem.
 - Não divida trabalho pequeno entre agentes: cada um começa lendo.
 

@@ -1,28 +1,28 @@
 ---
-description: "Standardized return format for agent delegation results"
+description: "The report every agent hands back to the coordinator"
 name: "Agent Return Format"
 agents: ["*"]
 ---
 
 # Agent Return Format
 
-All agents check each result against the request and evidence; remove unrelated work, generic filler, unsupported claims, and unnecessary complexity; state uncertainty and preserve safety constraints. Implementation agents (Brontes, Aphrodite, Demeter) MUST return results to Zeus in this format:
+Check each result against the request before you hand it back: remove unrelated work, unsupported claims and filler, and say what you could not prove. An agent that changed something ends with this report:
 
-## subtask_summary
-**files_changed:** [list of file paths, one per line]
-**summary:** What was done, in 2-3 sentences
-**tests:** [PASS | WARN | FAIL] `<command>` (targets: N, duration: <X>s, selection: <reason>)
-**coverage:** X% (if applicable)
-**tokens:** ~N input / ~M output (estimated)
-**status:** complete | partial (reason) | escalated (reason)
-**blockers:** [list any blockers or null]
-**memory_context:** {"refs":[{"namespace":"<safe namespace>","key":"<safe key>"}],"takeaway":"<concise relevant takeaway>"} (optional only if memory affected; non-sensitive refs/takeaway, no secrets or copied memory; only in this summary, not Apollo/Athena or council formats)
+```text
+Result: done | partial | blocked
+Changed: <path>: <what>, one line each, or "nothing"
+Checked: <each "Done when"> → <command and result, or what you saw>
+Not checked: <what you could not prove, and why>, or "nothing"
+decisions_needed: <question, two or three options, your pick first>, or "none"
+```
 
-For investigation agents (Apollo, Athena), return structured findings: key findings as bullets, file paths with line numbers, code snippets of max 3 lines.
+`decisions_needed` replaces a question to the user: only Zeus asks the user, with the native `question` tool. Report no token counts and no memory content.
 
-### Athena Plan Handoff
+Three agents hand back something else:
 
-When Zeus delegates Athena through the root `subagent` dispatch, its final task result MUST contain the complete Markdown plan (not a summary, artifact path, or approval question): goal, scope and assumptions, phases, affected files or areas, dependencies, verification, risks, open questions, acceptance criteria — unknowns marked, never guessed. This supersedes the structured-findings format. Athena must not call `question`, pause for user input, or ask for approval in the child session. Zeus publishes the full plan before approval UI, never bundling them; if order is not guaranteed, Zeus asks in plain text afterwards. For Open Questions or decisions needed, Zeus prompts via the native `question` tool with structured options and marked recommended defaults, never leaving inert text bullets. Direct Athena invocations show the complete plan before requesting approval.
+- **Apollo** answers the question first, then the places as `path:line`.
+- **Athena** hands back the complete plan in Markdown, never a summary or a path. Zeus shows the whole plan to the user before asking for approval.
+- **Themis** hands back a verdict and the findings that block, apart from suggestions.
 
 ## Council Specialist Response Format
 

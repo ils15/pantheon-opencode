@@ -37,15 +37,25 @@ Com o programa `gh` do GitHub instalado e conectado, o Pantheon lê os testes qu
 @zeus Olhe o pull request 42 e conserte o que está falhando.
 ```
 
-Ele corta cada registro até a parte que explica a falha e entrega cada problema ao agente certo. Comentários de gente de fora do projeto aparecem separados para você, e nenhum agente obedece a eles.
+Ele corta cada registro até a parte que explica a falha e diz a que área cada problema pertence. `@zeus` conserta. Comentários de gente de fora do projeto aparecem separados para você, e nenhum agente obedece a eles.
 
 ## Garanta que ela aconteça
 
-`@zeus` chama uma revisão para mudanças de risco, mas nada obriga. Para ter sempre, escreva no `AGENTS.md` do seu projeto, que todo agente lê:
+Quando uma mudança mexe em dados gravados, API, acesso ou segredos, o Pantheon avisa `@zeus` para chamar `@themis`. É um aviso, não uma trava. Para ter sempre, escreva no `AGENTS.md` do seu projeto, que todo agente lê:
 
 ```markdown
 Toda mudança em src/auth/ precisa de revisão da @themis antes de ser dada como pronta.
 ```
+
+## Escolha quem revisa
+
+Quem revisa é `@themis`. Para gastar um pouco menos, `@zeus` pode reler ele mesmo a mudança de risco, com uma lista do que procurar. No `opencode.jsonc`:
+
+```json
+{ "plugins": [{ "package": "pantheon-opencode", "options": { "review": "self" } }] }
+```
+
+No [nosso teste](../gains/measured.md) os dois acertaram o mesmo tanto, e `self` custou 7% menos, diferença que pode ser acaso. Com um **modelo diferente** para `@themis`, a mudança ganha uma segunda opinião que uma releitura não dá; quanto isso vale, ainda não medimos.
 
 > [!NOTE]
 > Uma revisão feita por um modelo acha muita coisa, não tudo. No que não pode falhar, uma pessoa lê também.

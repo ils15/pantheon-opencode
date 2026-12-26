@@ -74,7 +74,7 @@ Map concrete risks directly to their contingency actions:
 - A bounded, reversible fix should be investigated only as far as needed, implemented, verified with focused checks, and returned as a concise summary. Do not create PLAN, IMPL, or REVIEW artifacts for it.
 - Read-only lookup or trivial discovery needs no DISC artifact; use one only when findings are broad enough to be reused or drive a material decision.
 - The absence of an artifact never waives Themis review or human approval for auth/security, data/schema/migrations, production-impacting work, or sensitive actions.
-- Zeus does not implement or write artifacts directly; he coordinates the specialist agents who generate and review them.
+- Zeus saves plans with `pantheon_deepwork`; other artifacts are written by whoever does the work.
 
 ---
 

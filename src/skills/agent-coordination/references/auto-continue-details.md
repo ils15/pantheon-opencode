@@ -42,33 +42,17 @@ goes idle. Wait for that message; do not poll. Pass the `sessionID` to continue 
 child. Do not assume `task_status`, `cancel_task`, or board-based tracking/recovery tools
 are available, and do not claim that jobs are being tracked or recovered.
 
-When a delegated agent does not respond in time, enforce the timeout policy defined in
-`src/instructions/zeus-timeout-retry.instructions.md`.
+No timer in Pantheon stops a delegated agent. When one has gone silent:
 
-**That file is the single authority** for per-role timeouts, retry counts, fallback chains, and
-whether partial results are acceptable. It is force-fed into every session via `AGENTS.md`; this
-skill is opt-in. Do not restate those values here — a copy in this skill is precisely what drifted
-out of sync with them. If a dispatch times out, read the role's row from the instruction file.
+1. The watchdog posts `worker:stalled` on the board. Read it before you act.
+2. Continue the same session with one short message that asks for what it has. Only a
+   read-only agent may hand back a partial answer.
+3. If the dispatch itself failed (crash, empty result), send it once more.
+4. If it fails again, tell the user what was tried. Do not send the work to an agent that
+   cannot do it.
 
-### Partial Results on Timeout
-
-Whether an agent may return partial results is the **Partial Results OK?** column in that table.
-Only agents marked YES there may return partial — never implementers, never reviewers.
-
-**How to signal partial timeout:**
-When dispatching, set the expectation explicitly:
-```
-@apollo Search for all auth-related files. If you hit timeout, return whatever you have found so far — partial results are acceptable.
-```
-
-### Timeout Tracking Table
-
-Maintain an in-context (not persistent/native) checklist of delegations when needed:
-
-| Agent | Started | Timeout | Status | Partial OK? |
-|-------|---------|---------|--------|-------------|
-| apollo | T+0s | T+60s | complete | YES |
-| brontes | T+0s | T+180s | in progress | NO |
+A failed test, validation or migration is a result to diagnose, never a reason to send the
+same brief again.
 
 ---
 
@@ -114,7 +98,7 @@ ID so the `latest` pointer survives compaction. `state` must be an object — ne
 
 ### Heartbeat Check
 - Check heartbeat only when checkpoint tools are available and the workflow needs a durable resume.
-- Write a heartbeat after anti-stall recovery only when the current session exposes checkpoint tools.
+- Write a heartbeat after recovering from a stall only when the current session exposes checkpoint tools.
 
 ### Checkpoint Rules
 1. Save checkpoints only for long-running/multi-phase work, context-loss risk, or substantive parallel work — not a one-off command or bounded fix

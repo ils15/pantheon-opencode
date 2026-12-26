@@ -4,7 +4,7 @@ O que cada agente pode fazer se você não mudar nada. As suas `permissions` no 
 
 | Agente | Edita arquivos | Roda comandos | Pergunta a você | Chama outros |
 |---|---|---|---|---|
-| `@zeus` | Só `.pantheon/` | Não | Sim | Todos |
+| `@zeus` | Sim | Sim | Sim | Todos |
 | `@athena` | Não | Não | Sim | `@apollo` |
 | `@apollo` | Não | Não | Não | Não |
 | `@brontes` | Sim | Sim | Sim | `@apollo` |
@@ -21,7 +21,7 @@ O que cada agente pode fazer se você não mudar nada. As suas `permissions` no 
 
 | Agente | Pastas |
 |---|---|
-| `@brontes` | `src/`, `scripts/`, `tests/` |
+| `@zeus`, `@brontes` | `src/`, `scripts/`, `tests/` |
 | `@aphrodite` | `src/`, `tests/`, `docs/ui/` |
 | `@demeter` | `src/`, `tests/`, `docs/data/` e as pastas de migração: `migrations/`, `alembic/`, `prisma/`, `drizzle/` |
 

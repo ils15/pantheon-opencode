@@ -49,7 +49,7 @@ test('every canonical agent declares suggested_model and scopes', () => {
 })
 
 test('read-only agents deny edit, bash, shell, and execute with empty scopes', () => {
-  for (const name of ['apollo', 'athena', 'zeus']) {
+  for (const name of ['apollo', 'athena']) {
     const agent = roster.agents[name]
     assert.deepEqual(agent.scopes.write_scope, [], `${name} write_scope must be empty`)
     assert.deepEqual(
@@ -87,15 +87,19 @@ test('lintRoster rejects missing schema_version, missing suggested_model, and un
   assert.ok(lintRoster(badWriteScope).some((e) => e.includes('write_scope must be empty')))
 
   const badShellScope = structuredClone(roster)
-  badShellScope.agents.zeus.scopes.allowed_shell_patterns = ['git *']
+  badShellScope.agents.apollo.scopes.allowed_shell_patterns = ['git *']
   assert.ok(lintRoster(badShellScope).some((e) => e.includes('allowed_shell_patterns')))
 })
 
 test('formatFrontmatter emits suggested_model and scopes', () => {
   const fm = formatFrontmatter(roster.agents.zeus)
   assert.match(fm, /^suggested_model: opencode-go\/gpt-5\.6-sol$/m)
-  assert.match(fm, /^scopes:\n {2}write_scope: \[\]\n {2}allowed_shell_patterns: \[\]$/m)
+  assert.match(fm, /^scopes:\n {2}write_scope:\n {4}- "src\/\*\*"$/m)
   assert.match(fm, /^ {2}execute: deny$/m)
+  assert.match(
+    formatFrontmatter(roster.agents.athena),
+    /^scopes:\n {2}write_scope: \[\]\n {2}allowed_shell_patterns: \[\]$/m,
+  )
 })
 
 test('build-roster.mjs --check exits 0 on the synchronized repo', () => {

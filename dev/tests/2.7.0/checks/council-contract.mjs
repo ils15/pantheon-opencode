@@ -21,19 +21,17 @@ import {
   upsertBoardChannel,
 } from '../../../../src/pantheon/board-messages.ts'
 
-const INSTRUCTION_PATH = 'src/instructions/zeus-council-synthesis.instructions.md'
 const PROTOCOL_PATH = 'src/skills/council-agora/references/council-synthesis-protocol.md'
 const CONVERGENCE_TAGS = new Set(['consensus', 'deadlock', 'rebuttal'])
 
 /**
  * Every shipped file that declares or enforces the council agreement
- * contract — the same five homes pinned in
+ * contract — the same homes pinned in
  * `tests/council-agora-contract.test.mjs`. A numeric agreement gate in ANY
  * home breaks the contract; checking only the first two let the other
  * three drift unchecked.
  */
 export const COUNCIL_HOMES = [
-  INSTRUCTION_PATH,
   PROTOCOL_PATH,
   'src/skills/council-agora/SKILL.md',
   'src/instructions/agent-return-format.instructions.md',
@@ -66,8 +64,8 @@ export function assertCouncilHomesClean(textsByHome) {
   }
 }
 
-/** Contract assertions over the always-on instruction and the full protocol. */
-export function assertCouncilContract({ instruction, protocol }) {
+/** Contract assertions over the full protocol, the one home of the contract. */
+export function assertCouncilContract({ protocol }) {
   assert.match(protocol, /never the decision gate/i, 'protocol must name the descriptive-only rule')
   assert.match(
     protocol,
@@ -96,22 +94,6 @@ export function assertCouncilContract({ instruction, protocol }) {
     'protocol must require new evidence in a rebuttal',
   )
 
-  assert.match(
-    instruction,
-    /however many positions agree/i,
-    'always-on instruction must escalate independent of agreement count',
-  )
-  assert.match(
-    instruction,
-    /`agreement_rate` descriptive only/i,
-    'always-on instruction must label agreement_rate descriptive only',
-  )
-  assert.match(
-    instruction,
-    /tag="consensus"` with `replyToSeq`/i,
-    'always-on instruction must require replyToSeq on consensus',
-  )
-
   // The falsifiable part: no decision threshold may gate on agreement.
   assert.doesNotMatch(
     protocol,
@@ -119,11 +101,6 @@ export function assertCouncilContract({ instruction, protocol }) {
     'protocol must not compare agreement_rate against a threshold',
   )
   assert.doesNotMatch(protocol, /below\s*50\s*%/i, 'protocol must not reinstate the 50% gate')
-  assert.doesNotMatch(
-    instruction,
-    /agreement_rate`?\s*(?:<|<=|below|under)/i,
-    'instruction must not compare agreement_rate against a threshold',
-  )
 }
 
 /**
@@ -283,12 +260,11 @@ export async function run(ctx) {
   const mutantRoot = tempRoot(ctx.scratchBase, 'council-contract-mutant')
   const threadRoot = tempRoot(ctx.scratchBase, 'council-thread-negative')
   try {
-    const instruction = ctx.readRepo(INSTRUCTION_PATH)
     const protocol = ctx.readRepo(PROTOCOL_PATH)
     const homesText = Object.fromEntries(COUNCIL_HOMES.map((home) => [home, ctx.readRepo(home)]))
 
     ctx.record.assertion('council contract holds on the real protocol text', () => {
-      assertCouncilContract({ instruction, protocol })
+      assertCouncilContract({ protocol })
     })
 
     ctx.record.assertion('no numeric agreement gate in any council protocol home', () => {
@@ -305,7 +281,6 @@ export async function run(ctx) {
       'agreement-rate gate reintroduced in a scratch protocol copy',
       () => {
         assertCouncilContract({
-          instruction,
           protocol: readFileSync(join(mutantRoot, 'protocol.md'), 'utf8'),
         })
       },
@@ -318,7 +293,7 @@ export async function run(ctx) {
     ctx.record.control(
       'descriptive-only rule deleted in a scratch protocol copy',
       () => {
-        assertCouncilContract({ instruction, protocol: stripped })
+        assertCouncilContract({ protocol: stripped })
       },
       /must name the descriptive-only rule/,
     )

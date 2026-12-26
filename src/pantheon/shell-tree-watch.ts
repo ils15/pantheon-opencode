@@ -43,7 +43,7 @@ function gitStatus(cwd: string): Promise<string | undefined> {
 }
 
 /** Changed paths with a fingerprint, so a second change to a dirty file shows. */
-async function snapshot(rootDir: string): Promise<Snapshot | undefined> {
+export async function snapshot(rootDir: string): Promise<Snapshot | undefined> {
   const status = await gitStatus(rootDir)
   if (status === undefined) return undefined
   const files = new Map<string, string>()
@@ -62,7 +62,7 @@ async function snapshot(rootDir: string): Promise<Snapshot | undefined> {
   return files
 }
 
-function changedPaths(before: Snapshot, after: Snapshot): string[] {
+export function changedPaths(before: Snapshot, after: Snapshot): string[] {
   const paths = new Set([...before.keys(), ...after.keys()])
   return [...paths].filter((path) => before.get(path) !== after.get(path)).sort()
 }

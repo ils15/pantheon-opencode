@@ -52,19 +52,20 @@ mcp_tools:                          # ONLY registered servers/tools; 'all' or ex
 skills: []                          # add only installed, reviewed skills
 ---
 
-## MCP governance (identical ladder, grant-aware)
-<copy the governance ladder block verbatim from any canonical agent — the
-escalation order and cost rules are identical for every agent.>
+<One or two sentences: what it owns and what it never does.>
 
-## Role
-<2-4 sentences: what it owns, what it NEVER does, and where it escalates.>
+## How to work
+<the order it decides in: read the brief, change, prove, report>
+
+## Report
+<the block from "Agent Return Format", unchanged>
 ```
 
 Rules that are NOT optional:
 
 - **No collision** — the id must differ from every canonical agent and every already-forged agent in scope; on collision, propose a distinguishable name.
 - **Grants must exist** — every `mcp_tools` entry names a server/tool that is actually registered; an exact list beats `all` whenever the role is narrow.
-- **Governance identical** — the ladder block is byte-copied from a canonical agent; a forged agent never invents its own escalation rules.
+- **Same report** — the report block is the one in `## Agent Return Format`, so Zeus reads every agent the same way.
 - **Never overwrite** — if the target file exists, show it and ask before replacing.
 - **Routing honesty** — project agents are picked up by the host automatically; do not claim they are in `routing.yml` or the decision catalogs (those are package-level and validated by tests).
 - **Referência de fluxo**: o `skill-creator` da Anthropic (entender objetivo → quando ativa → formato → como testar → rascunho → iterar) é o precedentes do nosso interview → draft → confirm.

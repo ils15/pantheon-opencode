@@ -10,7 +10,7 @@
  * 1. Hard deny preservation: explicit host `deny` is NEVER overridden.
  * 2. Catastrophic command rejection: dangerous operations (`rm -rf /`, `sudo`,
  *    arbitrary remote execution `curl | sh`, system path alteration) are strictly denied.
- * 3. Read-only role isolation: read-only agents (`zeus`, `athena`, `apollo`, `gaia`)
+ * 3. Read-only role isolation: read-only agents (`athena`, `apollo`, `gaia`)
  *    are never permitted to execute mutating tools or arbitrary shell commands.
  * 4. Safe dev tool grant: routine developer commands (`node`, `python3`, `npm`,
  *    `git`, `mkdir`, `cat`, `ls`, local test scripts, etc.) and Pantheon native
@@ -60,19 +60,13 @@ export interface AutoPermissionResult {
 }
 
 /** Agents strictly forbidden from mutating workspace files or executing arbitrary shell commands. */
-const READ_ONLY_AGENTS: ReadonlySet<string> = new Set(['zeus', 'athena', 'apollo'])
+const READ_ONLY_AGENTS: ReadonlySet<string> = new Set(['athena', 'apollo'])
 
 /** Agents forbidden from editing source files directly (reviewers, git/release ops, memory). */
-export const NON_EDIT_AGENTS: ReadonlySet<string> = new Set([
-  'zeus',
-  'athena',
-  'apollo',
-  'themis',
-  'iris',
-])
+export const NON_EDIT_AGENTS: ReadonlySet<string> = new Set(['athena', 'apollo', 'themis', 'iris'])
 
 /** Agents forbidden from executing arbitrary shell commands. */
-export const NON_SHELL_AGENTS: ReadonlySet<string> = new Set(['zeus', 'athena', 'apollo'])
+export const NON_SHELL_AGENTS: ReadonlySet<string> = new Set(['athena', 'apollo'])
 
 /**
  * Allowed bare binary names for routine workspace development.

@@ -16,14 +16,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [v2.13.0] - 2026-12-25
 
 ### 🆕 What's New
-- **A calmer cockpit** — terminal and Desktop open on what needs you, then on who is working and how far the steps are
+- **Zeus does the work** — other agents come in only when they add something: 36% cheaper per correct job in our test
+- **A calmer cockpit** — it opens on what needs you, then on who is working, and it can pause or stop the team
 - **Limits that hold** — up to 4 workers at once, one owner per file, and an alert when a worker goes quiet
-- **Roles that hold** — `@zeus`, `@athena`, `@themis` and `@iris` cannot edit your source, and only the agent you talk to asks you
-- **Pause and stop** — hold the team or stop everything from the cockpit, the Desktop or a request; changed files stay
-- **Less context per request** — specialists get requests 18% to 49% smaller, and a file is read in one call
+- **Roles that hold** — `@athena`, `@themis` and `@iris` cannot edit your source, and only the agent you talk to asks you
+- **Less context per request** — every agent starts 39% to 61% smaller, and a file is read in one call
 - **Done means proven** — a Deepwork task needs evidence and finished dependencies, and every goal needs a task
 
 ### Added
+- **agents** — when a change touches stored data, an API, access or secrets, the plugin tells `@zeus` to call `@themis`, with the diff attached
+- **config** — plugin option `review`: `themis` (default) reviews risky changes, `self` has `@zeus` read them again, about 7% cheaper
+- **config** — plugin option `lean_results`: command output arrives without the lines of passing tests; on by default
+- **delegation** — a specialist receives your message word for word with its brief, so nothing is lost in the retelling
+- **agents** — a change left with no check run is pointed out once before the answer
 - **delegation** — pause, resume and stop: `p` and `s` in the cockpit, buttons in the Desktop, and `*_mission` actions in the step ledger
 - **delegation** — cancel or hand over one step, and a journal of every pause, stop and change in `mission.json`
 - **delegation** — `PANTHEON_MAX_WORKERS` (default 4) and an optional `PANTHEON_MAX_MISSION_COST_USD` ceiling per conversation
@@ -40,9 +45,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **github** — `pantheon_pr_feedback` reads the failing checks and open comments of a pull request and says which agent fixes each part
 - **bench** — `bench/bin/compare.mjs` compares the team with a single agent on ten checked tasks, under a spending cap
 - **docs** — first comparison on a real model: on small tasks the team passed as many as one agent, at about three times the cost
+- **bench** — `compare.mjs` takes your own tasks with `--tasks-file` and keeps each run's changes with `--diffs`
+- **docs** — second comparison, on twelve unseen jobs: same number right as before for 36% less; one agent alone still costs about 10% less
 - **bench** — `bench/bin/context-cost.mjs` measures each agent's request on a real host, with no paid call
 
 ### Changed
+- **agents** — `@zeus` edits files and runs commands: he does the work himself and splits it only into three or more large independent parts
+- **agents** — the eight prompts were rewritten: each path, brief and stop condition is written once, in tables
+- **agents** — each agent lists only the skills of its work, and `@themis` gives her verdict in the answer, not through an extra tool
 - **config** — the decision layer is one optional model, picked in **Decisions**; picking it turns it on with a US$ 5 monthly limit
 - **config** — the limit in **Autonomy** covers every provider and model, and each month opens by itself
 - **tui** — the Desktop settings speak plain words, and a button that saved something nothing read is gone
@@ -72,6 +82,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **deps** — js-yaml 5.6.1 and tsdown 0.23.11, and the last GitHub Action used by tag is pinned by commit
 
 ### Removed
+- **permissions** — the guard that kept `@zeus` from reading `src/`, `tests/` and `scripts/`: he now works on them
 - **config** — the Risk Filter (J1), per-type decision models, the local selector, command suggestions and their variables; see UPGRADING
 - **mcp** — the old Python servers and scripts, about 11,700 lines: the Node server covers them, and saved data is still read
 - **commands** — `/pantheon-focus` and the `goal_*` tools: use OpenCode's `/goal`; saved goals stay readable through the MCP server
@@ -90,7 +101,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **plugin** — the cleanup of old files could delete your own scripts in `.pantheon/code-mode/`; now only Pantheon's old copies go
 - **plugin** — moving old Python data could fail on a saved checkpoint and then delete that database, goals included; now it is read, and one that cannot be is kept
 - **commands** — `/pantheon-audit` could not find its quick scan on most installs; now the plugin gives its exact path
-- **permissions** — the `edit: deny` of `@zeus`, `@athena`, `@themis` and `@iris` never reached the host, so they could edit any file
+- **permissions** — the `edit: deny` of `@athena`, `@themis` and `@iris` never reached the host, so they could edit any file
 - **plugin** — a `read` of over 200 lines reached the agent as 60, even for a range it asked for; now it gets the page
 - **plugin** — long `grep`, `glob` and `webfetch` results are no longer cut below OpenCode's own limits
 - **approvals** — a yes to a blocked edit or a high-risk call never unlocked it on OpenCode 2.6; now it does

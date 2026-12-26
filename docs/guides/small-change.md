@@ -1,15 +1,16 @@
 # A small change
 
-For a small and clear job, call the agent that does it. You skip the hand-over and use less of your model.
+For a small and clear job, ask `@zeus`: it does the work itself, without a plan or a meeting.
 
-## Ask the right agent
+## Or call a specialist
+
+When you know the area, a specialist starts with less text than `@zeus`, and with the skills of that area. Nobody reviews the change unless you ask.
 
 | You want to change | Call |
 |---|---|
 | Server, script, terminal, tests, CI | `@brontes` |
 | Screen, style, accessibility | `@aphrodite` |
 | Table, migration, query | `@demeter` |
-| You do not know | `@zeus` |
 
 ## Write a request that works
 
