@@ -15,7 +15,17 @@ Quando o comando passa, o registro diz de onde veio a informação:
 - **Visto pelo Pantheon:** o plugin viu aquele comando exato terminar bem.
 - **Declarado pelo agente:** o agente disse que passou, e mais ninguém viu.
 
-Se o Pantheon viu o comando falhar, o critério não passa, diga o agente o que disser.
+Se o Pantheon viu o comando falhar, o critério não passa, diga o agente o que disser. Esta é a resposta real a um agente que registrou "5 testes passaram" quando dois tinham falhado:
+
+```text
+`npm test` ended with exit code 1, so it does not prove this. Fix it, run it again, and then record the result.
+```
+
+Ou seja: o comando terminou com erro, então não prova nada. E isto é o que volta quando ele tenta fechar a etapa assim mesmo:
+
+```text
+Task "T01" is not done yet: criterion #0 (npm test) not verified.
+```
 
 ## Consertos começam pelo defeito
 

@@ -28,6 +28,8 @@ When a single agent plans, writes, tests and says it is done, nobody checks. The
 | A large feature | An approved plan, steps with proof, parallel work. We have not measured whether this gets more right. |
 | A question about the code | `@zeus` answers. `@apollo` answers with no way to change anything. |
 
+To decide with facts, see [real jobs and what came out](../gains/examples.md) and the [frequent questions](../help/questions.md).
+
 ## Next
 
 [Install it](install.md) and do [your first task](first-task.md).

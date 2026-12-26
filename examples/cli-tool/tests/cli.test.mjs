@@ -16,7 +16,7 @@ test('repo health checker evaluation logic', async (t) => {
     const res = checkRepoHealth(temp)
     assert.ok(res.score < 100)
     assert.ok(res.issues.length > 0)
-    assert.match(res.status, /REGULAR|CRÍTICO/)
+    assert.match(res.status, /FAIR|CRITICAL/)
   })
 
   await t.test('evaluates valid package.json and README', () => {

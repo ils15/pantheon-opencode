@@ -13,8 +13,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+### Added
+- **docs** — four wiki pages: real jobs and what came out, notices and refusals, what leaves your computer, and frequent questions
+
+### Changed
+- **docs** — the wiki's home page shows one request from start to end, the test with a real model and what the review missed
+- **docs** — the first guides show what each command answers, and the example program speaks English
+
 ### Fixed
 - **docs** — the wiki's home page lists its pages again, says what `@zeus` does in 2.13, and an empty page now stops the build
+- **docs** — the last check of the first guide passed even without the change; it now fails before and passes after
+- **docs** — the link check accepts headings with accents
 
 ## [v2.13.0] - 2026-12-26
 

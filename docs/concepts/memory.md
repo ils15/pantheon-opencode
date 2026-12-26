@@ -22,6 +22,16 @@ Only `@zeus` and `@iris` write. The other agents look things up.
 @zeus What have we decided about dates?
 ```
 
+In the memory it looks like this, and the second request finds it:
+
+```json
+{
+  "namespace": "project",
+  "key": "dates-utc",
+  "value": "Dates in the API are always in UTC, because the app runs in three time zones."
+}
+```
+
 Write the reason too. "UTC" alone does not tell anyone whether it can change.
 
 ## How the search works

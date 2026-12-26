@@ -123,14 +123,14 @@ export function stripTags(text) {
   return output
 }
 
-/** Approximate the slug Python-Markdown/mkdocs produces for a heading. */
+/** The slug GitHub and the wiki give a heading: accented letters stay. */
 export function slugify(text) {
   return stripTags(text)
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/[`*_~]/g, '')
     .toLowerCase()
-    .replace(/[^\w\s-]/gu, '')
+    .replace(/[^\p{L}\p{M}\p{N}_\s-]/gu, '')
     .trim()
     .replace(/[-\s]+/g, '-')
     .replace(/^[-_]+|[-_]+$/g, '')

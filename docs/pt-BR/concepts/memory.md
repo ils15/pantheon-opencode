@@ -22,6 +22,16 @@ Só `@zeus` e `@iris` gravam. Os outros agentes consultam.
 @zeus O que já decidimos sobre datas?
 ```
 
+Na memória fica assim, e o segundo pedido acha:
+
+```json
+{
+  "namespace": "project",
+  "key": "datas-utc",
+  "value": "As datas da API são sempre em UTC, porque o app roda em três fusos."
+}
+```
+
 Escreva o motivo junto. "UTC" sozinho não diz a ninguém se pode mudar.
 
 ## Como a busca funciona

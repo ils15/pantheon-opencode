@@ -13,6 +13,45 @@ O que o Pantheon acrescenta às ferramentas que o OpenCode já tem. Você não a
 | `code_query` | Acha onde uma função, um método, uma classe ou um tipo foi definido |
 | `code_neighbors` | Diz o que um arquivo importa e quais arquivos importam um arquivo ou um nome |
 
+### O que elas respondem
+
+`code_query`, para `getMetricsSnapshot` no projeto de exemplo [`saas-dashboard`](https://github.com/ils15/pantheon-opencode/tree/main/examples/saas-dashboard):
+
+```json
+{
+  "name": "getMetricsSnapshot",
+  "kind": "function",
+  "file": "src/server/metrics.mjs",
+  "line": 16,
+  "signature": "export function getMetricsSnapshot() {"
+}
+```
+
+`code_neighbors`, para o arquivo `src/server/metrics.mjs`, diz quem quebra se ele mudar:
+
+```json
+{ "source": "src/server/index.mjs", "target": "./metrics.mjs", "kind": "imports", "line": 7 }
+```
+
+`ast_rewrite`, para trocar `console.log($A)` por `logger.info($A)`, mostra antes de mudar:
+
+```json
+{
+  "dryRun": true,
+  "replacements": 1,
+  "previews": [
+    {
+      "file": "src/server/index.mjs",
+      "line": 55,
+      "before": "console.log(`[saas-dashboard] Server listening on http://localhost:${port}`)",
+      "after": "logger.info(`[saas-dashboard] Server listening on http://localhost:${port}`)"
+    }
+  ]
+}
+```
+
+`$A` vale por qualquer trecho de código. Uma busca de texto mudaria também comentários e frases entre aspas; esta muda só as chamadas de verdade.
+
 ## Memória
 
 | Ferramenta | O que faz |

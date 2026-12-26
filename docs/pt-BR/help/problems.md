@@ -25,6 +25,8 @@ Sua linha pode estar presa a uma versão, como `pantheon-opencode@2.12.0`. Troqu
 - **O arquivo é de outro agente.** A mensagem diz de quem. Espere ele terminar.
 - **Uma regra sua nega.** Olhe `permissions` no `opencode.json`.
 
+A mensagem exata, e o que fazer com ela, estão em [Avisos e recusas](../reference/messages.md).
+
 ## Uma etapa não fecha
 
 Falta prova, ou outra etapa precisa terminar antes. No painel, página `3`, o motivo aparece abaixo da etapa.

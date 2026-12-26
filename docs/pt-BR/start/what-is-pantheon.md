@@ -28,6 +28,8 @@ Quando um só agente planeja, escreve, testa e diz que terminou, ninguém confer
 | Um recurso grande | Plano aprovado, etapas com prova, trabalho em paralelo. Ainda não medimos se isso acerta mais. |
 | Uma pergunta sobre o código | `@zeus` responde. `@apollo` responde sem ter como mudar nada. |
 
+Para decidir com fatos, veja [trabalhos de verdade e o que saiu deles](../gains/examples.md) e as [perguntas frequentes](../help/questions.md).
+
 ## Próximo passo
 
 [Instale](install.md) e faça [sua primeira tarefa](first-task.md).
