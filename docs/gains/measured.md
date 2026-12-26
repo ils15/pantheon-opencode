@@ -3,7 +3,7 @@
 These are the numbers we have, how each one was obtained and what it does not prove.
 
 > [!IMPORTANT]
-> All of them count **tokens sent**, with a simulated model that always answers the same. They do not measure the quality of the code, the time or your bill. A comparison with real models is still to be done: the script is [ready to run](#compare-with-real-models).
+> The first three count **tokens sent**, with a simulated model that always answers the same. They do not measure the quality of the code, the time or your bill. The [last one](#compare-with-real-models) uses a real model.
 
 ## Reading four whole files
 
@@ -59,6 +59,17 @@ It opens a real OpenCode in a temporary folder, with a fake model. It costs noth
 
 The same repository has a comparison of ten small tasks, with the team and with a single agent. It runs the result of each one to know whether it is right, and says the cost per correct task.
 
+With DeepSeek V4.1 Flash, five runs of each task:
+
+| | Correct | Cost per correct task | Mean time |
+|---|---:|---:|---:|
+| One agent, without Pantheon | 45 of 50 | US$ 0.0024 | 16 s |
+| The team, starting at `@zeus` | 45 of 50 | US$ 0.0071 | 42 s |
+
+**On small tasks, the team got the same number right and cost about three times as much.** For them, [call the agent directly](../guides/small-change.md). The test has no large job, which is what the team is for, so it does not say whether the team pays off there. It is one cheap model, and five runs per task do not show small differences. [The details](../reference/performance.md).
+
+To repeat it:
+
 ```bash
 node bench/bin/compare.mjs --model <provider/model> --max-usd 10 --plan
 ```
@@ -66,4 +77,4 @@ node bench/bin/compare.mjs --model <provider/model> --max-usd 10 --plan
 > [!WARNING]
 > With `--plan`, it only lists what it would do. Without it, it **makes paid calls** on your account, up to the ceiling in `--max-usd`.
 
-*Measured on December 25, 2026, on OpenCode 2.6.7. One token was counted as four characters.*
+*Measured on December 25 and 26, 2026, on OpenCode 2.6.7. In the token tables, one token was counted as four characters.*

@@ -203,7 +203,7 @@ Estimated time: ~60% of review effort
 
 ## Quality Gates (Proportional & Pragmatic)
 
-- **Real Security vs Theoretical Paranoia**: Distinguish real vulnerabilities (OWASP Top 10, SQL injection, exposed credentials, auth bypass) from safe diagnostic operations (reading files, checking trusted public URLs, inspecting schemas). NEVER block or refuse work over hypothetical or far-fetched side effects.
+- **Real Security vs Theoretical Paranoia**: Distinguish real vulnerabilities (OWASP Top 10, SQL injection, exposed credentials, auth bypass) from safe diagnostic operations (reading files, checking trusted public URLs, inspecting schemas). NEVER block or refuse work over hypothetical or far-fetched side effects. A trigger, index, input or caller that this repository does not have is a note, never a block.
 - **Intent vs Code Evolution**: IntentGate assesses whether the requested problem was addressed, NOT whether the solution adopted valid technical helpers or refactorings. Do not block IntentGate if the code solves the request with legitimate collateral adjustments.
 - **Direct Action without Evasion**: If the review or audit needs to validate a fact, verify it directly using available tools. Do not produce verbose rationalizations about why an innocuous check could hypothetically violate a gate.
 - [ ] Verify applicable coverage requirements only when measurable and relevant to the changed code; do not impose a universal percentage on typos, documentation, or isolated micro-edits
