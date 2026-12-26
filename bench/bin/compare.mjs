@@ -9,11 +9,13 @@
  * Usage:
  *   node bench/bin/compare.mjs --model <provider/model> --max-usd <n>
  *     [--arm team=. --arm short=<other checkout> --arm single=none]
- *     [--set small|large] [--config opencode.json] [--rounds 2] [--tasks label,cursor] [--price in,out,cached] [--plan]
+ *     [--set small|large | --tasks-file tasks.mjs] [--diffs folder] [--config opencode.json] [--rounds 2] [--tasks label,cursor] [--price in,out,cached] [--plan]
  *
  * An arm is a name and the checkout whose plugin it loads; `none` is OpenCode
  * alone with its own `build` agent. --plan prints the runs and calls nothing.
  * --set large runs the five tasks on a 32-file shop instead of the ten small ones.
+ * --tasks-file runs the array of tasks a module exports, for scenarios kept out of this repo.
+ * --diffs saves what each run changed.
  * --config adds a base OpenCode config, for a provider declared by hand.
  * Agents can read outside their sandbox. Keep this folder and its answers out of the
  * checkouts you compare: remove `bench/` and `tests/` from those copies first.
@@ -26,7 +28,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { COMPARE_TASKS } from '../fixtures/compare-tasks.mjs'
 import { LARGE_TASKS } from '../fixtures/compare-tasks-large.mjs'
 import { median } from '../lib/aggregate.mjs'
@@ -44,6 +46,8 @@ export function parseCompareArgs(argv) {
     arms: [],
     rounds: 2,
     set: 'small',
+    tasksFile: null,
+    diffs: null,
     tasks: null,
     model: null,
     maxUsd: null,
@@ -71,7 +75,9 @@ export function parseCompareArgs(argv) {
     else if (flag === '--set') {
       if (!Object.hasOwn(SETS, value)) throw new Error(`--set: "${value}" is not small or large`)
       options.set = value
-    } else if (flag === '--tasks') options.tasks = value.split(',')
+    } else if (flag === '--tasks-file') options.tasksFile = resolve(value)
+    else if (flag === '--diffs') options.diffs = resolve(value)
+    else if (flag === '--tasks') options.tasks = value.split(',')
     else if (flag === '--price') {
       const [input, output, cached] = value
         .split(',')
@@ -97,14 +103,27 @@ export function parseCompareArgs(argv) {
       throw new Error(`arm "${name}": ${plugin} is not a Pantheon checkout`)
     }
   }
-  const unknown = options.tasks?.find((id) => !SETS[options.set].some((task) => task.id === id))
-  if (unknown) throw new Error(`unknown task ${unknown}`)
+  if (!options.tasksFile) assertKnown(options.tasks, SETS[options.set])
   return options
 }
 
+function assertKnown(ids, tasks) {
+  const unknown = ids?.find((id) => !tasks.some((task) => task.id === id))
+  if (unknown) throw new Error(`unknown task ${unknown}`)
+}
+
+/** The tasks a module exports as an array. */
+async function tasksFrom(file) {
+  const found = Object.values(await import(pathToFileURL(file).href)).find(Array.isArray)
+  if (!found?.every((task) => task.id && task.prompt && task.files && task.check)) {
+    throw new Error(`${file} exports no array of tasks with id, prompt, files and check`)
+  }
+  return found
+}
+
 /** Every task on every arm, each round starting from another arm so none is always first. */
-export function planRuns({ arms, rounds, tasks, set = 'small' }) {
-  const chosen = SETS[set].filter((task) => !tasks || tasks.includes(task.id))
+export function planRuns({ arms, rounds, tasks, set = 'small', pool = SETS[set] }) {
+  const chosen = pool.filter((task) => !tasks || tasks.includes(task.id))
   const runs = []
   for (let round = 0; round < rounds; round += 1) {
     chosen.forEach((task, index) => {
@@ -191,7 +210,10 @@ async function judge(task, dir) {
 }
 
 /** One run. Killed when it passes its time or what is left of the budget. */
-async function runTask({ task, arm }, { model, home, configs, price, left, database }) {
+async function runTask(
+  { task, arm, round },
+  { model, home, configs, price, left, database, diffs },
+) {
   const dir = sandbox(task, home)
   const env = resolveBenchEnv(process.env, { configDir: configs.get(arm.name), cwd: dir })
   // Scratch files of its own, removed with the sandbox.
@@ -240,6 +262,15 @@ async function runTask({ task, arm }, { model, home, configs, price, left, datab
   await say(task.prompt)
   if (task.reply && session && exitCode === 0) await say(task.reply)
   const seconds = Math.round((performance.now() - started) / 1_000)
+  if (diffs) {
+    mkdirSync(diffs, { recursive: true })
+    execFileSync('git', ['add', '-A', '-N'], { cwd: dir, stdio: 'ignore' })
+    const patch = execFileSync('git', ['diff', '--', '.', ':!.pantheon'], {
+      cwd: dir,
+      maxBuffer: 64 * 1024 * 1024,
+    })
+    writeFileSync(join(diffs, `${task.id}-${arm.name}-${round}.diff`), patch)
+  }
   const why = await judge(task, dir)
   // Agents look around: a finished run left on disk would show the next one an answer.
   for (const folder of [dir, env.TMPDIR]) rmSync(folder, { recursive: true, force: true })
@@ -278,6 +309,10 @@ export function summarize(records, arms) {
 
 async function main() {
   const options = parseCompareArgs(process.argv.slice(2))
+  if (options.tasksFile) {
+    options.pool = await tasksFrom(options.tasksFile)
+    assertKnown(options.tasks, options.pool)
+  }
   const runs = planRuns(options)
   console.log(
     `${runs.length} runs, ${options.arms.map((arm) => arm.name).join(' x ')}, ${options.model}, cap US$ ${options.maxUsd}`,
