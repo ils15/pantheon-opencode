@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { tmpdir } from 'node:os'
 import test from 'node:test'
 import { acquireFileLease, releaseFileLease } from '../../src/pantheon/file-leases.ts'
 import {
@@ -56,9 +57,9 @@ test('the text of a here-document is data, unless a shell runs it', () => {
 
 test('a variable set to a temporary folder in the command names a scratch file', () => {
   assert.deepEqual(extractShellWriteTargets('TMP=$(mktemp -d) && node a.js > "$TMP/log" 2>&1'), [
-    '/tmp/TMP/log',
+    `${tmpdir()}/TMP/log`,
   ])
-  assert.deepEqual(extractShellWriteTargets('D=/tmp/x; E=$D/y; rm -rf $E'), ['/tmp/E'])
+  assert.deepEqual(extractShellWriteTargets('D=/tmp/x; E=$D/y; rm -rf $E'), [`${tmpdir()}/E`])
   assert.deepEqual(extractShellWriteTargets('D=/tmp/x; D=src; echo > $D/a.ts'), ['$D/a.ts'])
   assert.deepEqual(extractShellWriteTargets('D=/tmp/../repo; echo > $D/a.ts'), ['$D/a.ts'])
   assert.deepEqual(extractShellWriteTargets('echo > $D/a.ts'), ['$D/a.ts'])

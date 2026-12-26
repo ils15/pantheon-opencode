@@ -30243,10 +30243,11 @@ function createV2ShellHooks(options = {}) {
 }
 
 // src/pantheon/shell-role-guard.ts
-import { tmpdir as tmpdir4 } from "node:os";
+import { tmpdir as tmpdir5 } from "node:os";
 import { isAbsolute as isAbsolute13, relative as relative11, resolve as resolve29, sep as sep14 } from "node:path";
 
 // src/pantheon/shell-write-guard.ts
+import { tmpdir as tmpdir4 } from "node:os";
 var REDIR_PREFIXES = ["1>>", "2>>", "&>>", "1>", "2>", "&>", ">>", ">|", "<>", ">"];
 var IGNORED_TARGETS = /* @__PURE__ */ new Set(["/dev/null", "nul"]);
 var SUBSHELL_RUNNERS = /* @__PURE__ */ new Set(["bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell", "cmd"]);
@@ -30427,7 +30428,7 @@ function resolveTemporary(target, names) {
   const variable = /^\$(?:\{(\w+)\}|(\w+))(?=\/|$)/.exec(target);
   const name = variable?.[1] ?? variable?.[2];
   if (variable === null || name === void 0 || !names.has(name)) return target;
-  return `/tmp/${name}${target.slice(variable[0].length)}`;
+  return `${tmpdir4()}/${name}${target.slice(variable[0].length)}`;
 }
 function splitSegments(tokens2) {
   const segments = [];
@@ -30771,7 +30772,7 @@ function reviewCommandDenial(command) {
   return void 0;
 }
 function insideTemp(path4) {
-  return [tmpdir4(), "/tmp", "/var/tmp"].some((dir) => {
+  return [tmpdir5(), "/tmp", "/var/tmp"].some((dir) => {
     const rel = relative11(dir, path4);
     return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep14}`) && !isAbsolute13(rel);
   });
